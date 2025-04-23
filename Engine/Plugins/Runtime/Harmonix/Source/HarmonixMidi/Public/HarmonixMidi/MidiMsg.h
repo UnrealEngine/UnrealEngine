@@ -4,6 +4,8 @@
 
 #include "MidiMsg.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 class FMidiWriter;
 struct FMidiTrack;
 
@@ -16,7 +18,7 @@ using FMidiTextRepository = TArray<FString>;
 	* to keep the midi data footprint small on disk and in memory. 
 	*/
 USTRUCT()
-struct HARMONIXMIDI_API FMidiMsg
+struct FMidiMsg
 {
 	GENERATED_BODY()
 
@@ -30,11 +32,11 @@ public:
 		Runtime = 16
 	};
 
-	static FMidiMsg CreateNoteOn(int32 Channel, int32 Note, int32 Velocity);
-	static FMidiMsg CreateNoteOff(int32 Channel, int32 Note);
-	static FMidiMsg CreateControlChange(uint8 Channel, uint8 ControlNumber, uint8 Value);
-	static FMidiMsg CreateText(uint16 InTextIndex, uint8 InTextType);
-	static float GetPitchBendFromData(int8 Data1, int8 Data2);
+	static UE_API FMidiMsg CreateNoteOn(int32 Channel, int32 Note, int32 Velocity);
+	static UE_API FMidiMsg CreateNoteOff(int32 Channel, int32 Note);
+	static UE_API FMidiMsg CreateControlChange(uint8 Channel, uint8 ControlNumber, uint8 Value);
+	static UE_API FMidiMsg CreateText(uint16 InTextIndex, uint8 InTextType);
+	static UE_API float GetPitchBendFromData(int8 Data1, int8 Data2);
 
 	EType MsgType() const   { return Type;                   }
 	bool  IsStd() const     { return Type == EType::Std;     }
@@ -53,16 +55,16 @@ public:
 	bool  IsTimeSignature() const { return Type == EType::TimeSig; }
 
 	/** Construct a standard (std) midi message */
-	FMidiMsg(uint8 InStatus, uint8 InData1, uint8 InData2);
+	UE_API FMidiMsg(uint8 InStatus, uint8 InData1, uint8 InData2);
 	uint8 GetStdStatus()     const { check(Type == EType::Std); return Status; }
 	uint8 GetStdData1()      const { check(Type == EType::Std); return Data1; }
 	uint8 GetStdData2()      const { check(Type == EType::Std); return Data2; }
 	uint8 GetStdChannel()    const { check(Type == EType::Std); return Harmonix::Midi::Constants::GetChannel(Status); }
 	uint8 GetStdStatusType() const { check(Type == EType::Std); return Harmonix::Midi::Constants::GetType(Status); }
-	float GetPitchBendFromData() const;
+	UE_API float GetPitchBendFromData() const;
 
 	/** Construct a midi tempo message */
-	FMidiMsg(int32 MicrosecPerQuarterNote);
+	UE_API FMidiMsg(int32 MicrosecPerQuarterNote);
 	int32 GetMicrosecPerQuarterNote() const
 	{
 		check(Type == EType::Tempo);
@@ -70,7 +72,7 @@ public:
 	}
 
 	/** Construct a midi time signature message */
-	FMidiMsg(uint8 Numerator, uint8 Denominator);
+	UE_API FMidiMsg(uint8 Numerator, uint8 Denominator);
 	uint8 GetTimeSigNumerator()  const { check(Type == EType::TimeSig); return Numerator;   }
 	uint8 GetTimeSigDenominator()  const { check(Type == EType::TimeSig); return Denominator; }
 
@@ -79,13 +81,13 @@ public:
 	uint16 GetTextIndex()   const { check(Type == EType::Text); return TextIndex; }
 	uint8  GetTextType()    const { check(Type == EType::Text); return TextType;  }
 
-	void SetNoteOnVelocity(uint8 Velocity);
+	UE_API void SetNoteOnVelocity(uint8 Velocity);
 
-	void WriteStdMidi(int32 Tick, FMidiWriter& writer, const FMidiTrack& track) const;
+	UE_API void WriteStdMidi(int32 Tick, FMidiWriter& writer, const FMidiTrack& track) const;
 		
-	static FString ToString(const FMidiMsg& Message, const FMidiTrack* Track = nullptr);
+	static UE_API FString ToString(const FMidiMsg& Message, const FMidiTrack* Track = nullptr);
 
-	bool Serialize(FArchive& Archive);
+	UE_API bool Serialize(FArchive& Archive);
 
 	explicit FORCEINLINE FMidiMsg(EForceInit)
 		: Type(EType::Std)
@@ -183,3 +185,5 @@ struct TStructOpsTypeTraits<FMidiMsg> : public TStructOpsTypeTraitsBase2<FMidiMs
 };
 
 #pragma pack(pop)
+
+#undef UE_API

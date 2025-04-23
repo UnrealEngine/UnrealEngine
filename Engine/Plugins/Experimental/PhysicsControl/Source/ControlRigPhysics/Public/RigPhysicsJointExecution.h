@@ -12,12 +12,14 @@
 
 #include "RigPhysicsJointExecution.generated.h"
 
+#define UE_API CONTROLRIGPHYSICS_API
+
 /**
  * Adds a new physics body as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta = (DisplayName = "Add Physics Joint Component", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The owner of the newly created component (must be set/valid)
@@ -58,7 +60,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsB
 
 // Sets the joint for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Joint Properties", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointData : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetJointData : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -69,7 +71,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointData : public FRigUnit_Ph
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsJointComponentKey;
@@ -80,7 +82,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointData : public FRigUnit_Ph
 
 // Sets the joint drive for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Joint Drive Properties", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointDriveData : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetJointDriveData : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -91,7 +93,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointDriveData : public FRigUn
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsJointComponentKey;
@@ -102,12 +104,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointDriveData : public FRigUn
 
 // Helper to simplify creation of joint data
 USTRUCT(meta = (DisplayName = "Make Joint Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationJointData : public FRigUnit_PhysicsBase
+struct FRigUnit_MakeArticulationJointData : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// Degrees, twist, swing1, swing2
 	// -ve indicates the limit range is free
@@ -129,12 +131,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationJointData : public FRigUni
 
 // Helper to simplify creation of articulation drive data
 USTRUCT(meta = (DisplayName = "Make Articulation Drive Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationDriveData : public FRigUnit_PhysicsBase
+struct FRigUnit_MakeArticulationDriveData : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	// Whether to enable the angular drive
@@ -174,12 +176,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationDriveData : public FRigUni
 
 // Helper to simplify creation of drive data
 USTRUCT(meta = (DisplayName = "Make Drive Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_MakeDriveData : public FRigUnit_PhysicsBase
+struct FRigUnit_MakeDriveData : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// Whether to enable the linear drive (not normally used for character joints)
 	UPROPERTY(meta = (Input))
@@ -240,3 +242,4 @@ struct CONTROLRIGPHYSICS_API FRigUnit_MakeDriveData : public FRigUnit_PhysicsBas
 };
 
 
+#undef UE_API

@@ -10,8 +10,8 @@
 
 class UVehicleSimBaseComponent;
 
-UCLASS(ClassGroup = (ModularVehicle), hidecategories = (PlanarMovement, "Components|Movement|Planar", Activation, "Components|Activation"))
-class CHAOSMODULARVEHICLEENGINE_API ASimModuleActor : public AActor
+UCLASS(MinimalAPI, ClassGroup = (ModularVehicle), hidecategories = (PlanarMovement, "Components|Movement|Planar", Activation, "Components|Activation"))
+class ASimModuleActor : public AActor
 {
 	GENERATED_UCLASS_BODY()
 

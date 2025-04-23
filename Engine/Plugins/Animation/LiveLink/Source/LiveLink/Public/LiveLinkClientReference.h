@@ -4,11 +4,15 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API LIVELINK_API
+
 class ILiveLinkClient;
 
 /** References the live link client */
-struct LIVELINK_API FLiveLinkClientReference
+struct FLiveLinkClientReference
 {
 public:
-	ILiveLinkClient* GetClient() const;
+	UE_API ILiveLinkClient* GetClient() const;
 };
+
+#undef UE_API

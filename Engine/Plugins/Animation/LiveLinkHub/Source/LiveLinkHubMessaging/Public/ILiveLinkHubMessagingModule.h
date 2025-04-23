@@ -10,19 +10,21 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API LIVELINKHUBMESSAGING_API
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnHubConnectionEstablished, FGuid SourceId);
 
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkHubMessaging, Display, All);
 
 
-class LIVELINKHUBMESSAGING_API FLiveLinkHubInstanceId
+class FLiveLinkHubInstanceId
 {
 public:
-	explicit FLiveLinkHubInstanceId(FGuid Guid);
-	explicit FLiveLinkHubInstanceId(FStringView NamedId);
+	UE_API explicit FLiveLinkHubInstanceId(FGuid Guid);
+	UE_API explicit FLiveLinkHubInstanceId(FStringView NamedId);
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 private:
 	/** Variant holding the actual instance ID. */
@@ -31,7 +33,7 @@ private:
 
 enum class ELiveLinkTopologyMode : uint8;
 
-class LIVELINKHUBMESSAGING_API ILiveLinkHubMessagingModule : public IModuleInterface
+class ILiveLinkHubMessagingModule : public IModuleInterface
 {
 public:
 	/** Delegate called when a connection is established to a livelink hub. */
@@ -49,3 +51,5 @@ public:
 	/** Get the ID for this running instance. Returns an empty guid if this isn't running as part of LiveLinkHub. */
 	virtual FLiveLinkHubInstanceId GetInstanceId() const = 0;
 };
+
+#undef UE_API

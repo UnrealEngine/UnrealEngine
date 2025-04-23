@@ -8,20 +8,22 @@
 #include "PropertySets/CreateMeshObjectTypeProperties.h"
 #include "SplitMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UMaterialInterface;
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USplitMeshesToolBuilder : public UMultiTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class USplitMeshesToolBuilder : public UMultiTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual UMultiTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 	virtual bool RequiresInputSelection() const override { return false; }
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 // Methods for splitting meshes
@@ -38,8 +40,8 @@ enum class ESplitMeshesMethod : uint8
 	ByPolyGroup
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USplitMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USplitMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -66,18 +68,18 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USplitMeshesTool : public UMultiTargetWithSelectionTool
+UCLASS(MinimalAPI)
+class USplitMeshesTool : public UMultiTargetWithSelectionTool
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	UPROPERTY()
 	TObjectPtr<USplitMeshesToolProperties> BasicProperties;
@@ -105,7 +107,7 @@ protected:
 
 	int32 NoSplitCount = 0;
 
-	void UpdateSplitMeshes();
+	UE_API void UpdateSplitMeshes();
 
 private:
 	// Preview how the meshes are to be split
@@ -114,5 +116,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> PreviewMaterial = nullptr;
 
-	void UpdatePreviewVisibility(bool bShowPreview);
+	UE_API void UpdatePreviewVisibility(bool bShowPreview);
 };
+
+#undef UE_API

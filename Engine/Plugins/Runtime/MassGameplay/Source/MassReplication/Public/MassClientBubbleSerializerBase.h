@@ -7,6 +7,8 @@
 #include "Net/Serialization/FastArraySerializer.h"
 #include "MassClientBubbleSerializerBase.generated.h"
 
+#define UE_API MASSREPLICATION_API
+
 
 class UWorld;
 class UMassSpawnerSubsystem;
@@ -18,19 +20,19 @@ class IClientBubbleHandlerInterface;
  * This class mainly provides the base automation with the IClientBubbleHandlerInterface
  */
 USTRUCT()
-struct MASSREPLICATION_API FMassClientBubbleSerializerBase : public FFastArraySerializer
+struct FMassClientBubbleSerializerBase : public FFastArraySerializer
 {
 	GENERATED_BODY()
 
 public:
 
 #if UE_REPLICATION_COMPILE_CLIENT_CODE
-	void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize) const;
-	void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize) const;
-	void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize) const;
+	UE_API void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize) const;
+	UE_API void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize) const;
+	UE_API void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize) const;
 #endif //UE_REPLICATION_COMPILE_CLIENT_CODE
 
-	void InitializeForWorld(UWorld& InWorld);
+	UE_API void InitializeForWorld(UWorld& InWorld);
 
 	UWorld* GetWorld() const { return World; }
 	UMassSpawnerSubsystem* GetSpawnerSubsystem() const { return SpawnerSubsystem; }
@@ -40,7 +42,7 @@ public:
 	void SetClientHandler(IClientBubbleHandlerInterface& InClientHandler) { ClientHandler = &InClientHandler; }
 	IClientBubbleHandlerInterface* GetClientHandler() const { return ClientHandler; }
 
-	void ShutDown();
+	UE_API void ShutDown();
 
 private:
 	UPROPERTY(Transient)
@@ -57,3 +59,5 @@ private:
 	/** Pointer to the IClientBubbleHandlerInterface derived class in the class derived from this one */
 	IClientBubbleHandlerInterface* ClientHandler = nullptr;
 };
+
+#undef UE_API

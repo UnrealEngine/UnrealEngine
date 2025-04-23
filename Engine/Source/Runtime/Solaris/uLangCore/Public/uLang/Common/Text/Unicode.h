@@ -4,6 +4,8 @@
 
 #include "uLang/Common/Common.h"
 
+#define UE_API ULANGCORE_API
+
 namespace uLang
 {
 // UTF-8 Context
@@ -35,13 +37,13 @@ struct SUTF8CodePoint
 
 
 /// Helper class providing useful unicode functionality
-class ULANGCORE_API CUnicode
+class CUnicode
 {
 public:
 
     // Tables for doing fast whitespace character lookup [Any non-ASCII character will result in false.]
-    static const bool _ASCIITable_Whitespace[BYTE_RANGE];     // space, tab, newline, carriage return
-    static const bool _ASCIITable_Identifier[BYTE_RANGE];     // A-Z, a-z, 1-9, _
+    static UE_API const bool _ASCIITable_Whitespace[BYTE_RANGE];     // space, tab, newline, carriage return
+    static UE_API const bool _ASCIITable_Identifier[BYTE_RANGE];     // A-Z, a-z, 1-9, _
 
     ULANG_FORCEINLINE static bool IsWhitespaceASCII(const UTF8Char Ch) { return _ASCIITable_Whitespace[Ch]; }
     ULANG_FORCEINLINE static bool IsDigitASCII(const UTF8Char Ch)      { return (unsigned(Ch) - unsigned('0')) < 10u; }
@@ -52,7 +54,7 @@ public:
     ULANG_FORCEINLINE static UTF8Char ToUpper_ASCII(const UTF8Char Ch) { return IsLowerASCII(Ch) ? Ch - ('a' - 'A') : Ch; }
 
     static SUniCodePointLength DecodeUTF8(const UTF8Char * Text, size_t TextByteLength);
-    static SUTF8CodePoint EncodeUTF8(UniCodePoint CodePoint);
+    static UE_API SUTF8CodePoint EncodeUTF8(UniCodePoint CodePoint);
 
     /// uLang-specific detection of identifier code points
     static bool IsIdentifierStart(UniCodePoint CodePoint); ///< Identifier start?
@@ -61,10 +63,10 @@ public:
 
 private:
 
-    static SUniCodePointLength DecodeUTF8NonASCII(const UTF8Char * Text, size_t TextByteLength);
+    static UE_API SUniCodePointLength DecodeUTF8NonASCII(const UTF8Char * Text, size_t TextByteLength);
 
-    static bool IsIdentifierStartNonASCII(UniCodePoint CodePoint);
-    static bool IsIdentifierTailNonASCII(UniCodePoint CodePoint);
+    static UE_API bool IsIdentifierStartNonASCII(UniCodePoint CodePoint);
+    static UE_API bool IsIdentifierTailNonASCII(UniCodePoint CodePoint);
 
 };
 
@@ -121,3 +123,5 @@ ULANG_FORCEINLINE bool CUnicode::IsIdentifierTail(UniCodePoint CodePoint)
 }
 
 } // uLang namespace
+
+#undef UE_API

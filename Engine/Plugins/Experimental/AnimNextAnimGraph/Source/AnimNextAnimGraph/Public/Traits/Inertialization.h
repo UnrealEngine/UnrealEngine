@@ -17,7 +17,7 @@ namespace UE::AnimNext
 	 *
 	 * Data contained in an InertializationRequest
 	 */
-	struct ANIMNEXTANIMGRAPH_API FInertializationRequest
+	struct FInertializationRequest
 	{
 		// Request Blend Time
 		float BlendTime = 0.0f;
@@ -28,7 +28,7 @@ namespace UE::AnimNext
 	 *
 	 * State data required by the DeadBlending node when extrapolating the pose.
 	 */
-	struct ANIMNEXTANIMGRAPH_API FDeadBlendingState
+	struct FDeadBlendingState
 	{
 		inline void Empty()
 		{
@@ -71,7 +71,7 @@ namespace UE::AnimNext
  * Inertialization Request Event Object
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextInertializationRequestEvent : public FAnimNextTraitEvent
+struct FAnimNextInertializationRequestEvent : public FAnimNextTraitEvent
 {
 	GENERATED_BODY()
 	DECLARE_ANIM_TRAIT_EVENT(FAnimNextInertializationRequestEvent, FAnimNextTraitEvent)

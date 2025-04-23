@@ -10,6 +10,8 @@
 #include "RewindDebugger/AnimNextTrace.h"
 #include "AnimNextDataInterfaceInstance.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 class UAnimNextDataInterface;
 struct FAnimNextModuleInjectionComponent;
 
@@ -20,11 +22,11 @@ namespace UE::AnimNext
 
 // Base struct for data interface-derived instances
 USTRUCT()
-struct ANIMNEXT_API FAnimNextDataInterfaceInstance
+struct FAnimNextDataInterfaceInstance
 {
 	GENERATED_BODY()
 	
-	FAnimNextDataInterfaceInstance();
+	UE_API FAnimNextDataInterfaceInstance();
 
 	// Get the data interface asset that this instance represents
 	const UAnimNextDataInterface* GetDataInterface() const
@@ -55,7 +57,7 @@ struct ANIMNEXT_API FAnimNextDataInterfaceInstance
 	// @param    InVariableIndex    The index into the data interface of the variable
 	// @param    InVariableName     The name of the variable
 	// @param    InVariableProperty The property of the variable
-	uint8* GetMemoryForVariable(int32 InVariableIndex, FName InVariableName, const FProperty* InVariableProperty) const;
+	UE_API uint8* GetMemoryForVariable(int32 InVariableIndex, FName InVariableName, const FProperty* InVariableProperty) const;
 
 	// Get a variable's value given its name.
 	// @param	InVariableName		The name of the variable to get the value of
@@ -89,9 +91,9 @@ struct ANIMNEXT_API FAnimNextDataInterfaceInstance
 
 private:
 	// Helper function for GetVariable
-	EPropertyBagResult GetVariableInternal(FName InVariableName, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
+	UE_API EPropertyBagResult GetVariableInternal(FName InVariableName, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
 	// Helper function for SetVariable
-	EPropertyBagResult SetVariableInternal(const FName InVariableName, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
+	UE_API EPropertyBagResult SetVariableInternal(const FName InVariableName, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
 
 protected:
 	// Hard reference to the asset used to create this instance to ensure we can release it safely
@@ -114,6 +116,8 @@ protected:
 	
 #if ANIMNEXT_TRACE_ENABLED
 	uint64 UniqueId;
-	volatile static int64 NextUniqueId;
+	UE_API volatile static int64 NextUniqueId;
 #endif 
 };
+
+#undef UE_API

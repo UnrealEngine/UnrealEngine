@@ -15,23 +15,23 @@ class IPCGGraphExecutionSource;
 * Simple helper class to factorize the logic for gathering dynamic tracking keys and pushing them to the component.
 * Only work for settings that override CanDynamicalyTrackKeys.
 */
-struct PCG_API FPCGDynamicTrackingHelper
+struct FPCGDynamicTrackingHelper
 {
 public:
 	/** Enable dynamic tracking, will cache the weak ptr of the component and optionally resize the array for keys. */
-	void EnableAndInitialize(const FPCGContext* InContext, int32 OptionalNumElements = 0);
+	PCG_API void EnableAndInitialize(const FPCGContext* InContext, int32 OptionalNumElements = 0);
 
 	/** Add the key to the tracking, will be uniquely added to the array. */
-	void AddToTracking(FPCGSelectionKey&& InKey, bool bIsCulled);
+	PCG_API void AddToTracking(FPCGSelectionKey&& InKey, bool bIsCulled);
 
 	/** Push all the tracked keys to the ceched component if still valid and the same as the context. */
-	void Finalize(const FPCGContext* InContext);
+	PCG_API void Finalize(const FPCGContext* InContext);
 
 	/** Convenient function to push just a single tracking key to the component. */
-	static void AddSingleDynamicTrackingKey(FPCGContext* InContext, FPCGSelectionKey&& InKey, bool bIsCulled);
+	static PCG_API void AddSingleDynamicTrackingKey(FPCGContext* InContext, FPCGSelectionKey&& InKey, bool bIsCulled);
 
 	/** Convenience function to push just a single selector as a tracking key to the component. */
-	static void AddSingleDynamicTrackingKey(FPCGContext* InContext, const FPCGActorSelectorSettings& InSelector);
+	static PCG_API void AddSingleDynamicTrackingKey(FPCGContext* InContext, const FPCGActorSelectorSettings& InSelector);
 
 private:
 	bool bDynamicallyTracked = false;

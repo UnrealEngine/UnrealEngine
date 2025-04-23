@@ -6,18 +6,20 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 
+#define UE_API DAYSEQUENCE_API
+
 class UDaySequencePlayer;
 
 namespace UE::DaySequence
 {
-class DAYSEQUENCE_API FOverrideUpdateIntervalHandle
+class FOverrideUpdateIntervalHandle
 {
 public:
-	FOverrideUpdateIntervalHandle(UDaySequencePlayer* InPlayer);
-	~FOverrideUpdateIntervalHandle();
+	UE_API FOverrideUpdateIntervalHandle(UDaySequencePlayer* InPlayer);
+	UE_API ~FOverrideUpdateIntervalHandle();
 
-	void StartOverriding();
-	void StopOverriding();
+	UE_API void StartOverriding();
+	UE_API void StopOverriding();
 
 private:
 	TWeakObjectPtr<UDaySequencePlayer> WeakPlayer;
@@ -26,7 +28,7 @@ private:
 };
 }
 
-class DAYSEQUENCE_API IDaySequencePlayer
+class IDaySequencePlayer
 {
 public:
 	
@@ -40,3 +42,5 @@ public:
 
 	virtual TSharedPtr<UE::DaySequence::FOverrideUpdateIntervalHandle> GetOverrideUpdateIntervalHandle() = 0;
 };
+
+#undef UE_API

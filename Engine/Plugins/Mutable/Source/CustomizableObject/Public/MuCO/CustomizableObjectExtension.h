@@ -82,8 +82,8 @@ struct FInputPinDataContainer
  * To create a new extension, make a subclass of this class and register it by calling
  * ICustomizableObjectModule::Get().RegisterExtension().
  */
-UCLASS()
-class CUSTOMIZABLEOBJECT_API UCustomizableObjectExtension : public UObject
+UCLASS(MinimalAPI)
+class UCustomizableObjectExtension : public UObject
 {
 	GENERATED_BODY() 
 public:

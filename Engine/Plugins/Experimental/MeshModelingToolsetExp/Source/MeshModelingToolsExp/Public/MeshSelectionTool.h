@@ -13,6 +13,8 @@
 #include "Selections/GeometrySelection.h"
 #include "MeshSelectionTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UMeshStatisticsProperties;
 class UMeshElementsVisualizer;
 class UMeshUVChannelProperties;
@@ -22,14 +24,14 @@ class UMeshSelectionTool;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshSelectionToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UMeshSelectionToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual void InitializeNewTool(UMeshSurfacePointTool* Tool, const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(UMeshSurfacePointTool* Tool, const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -66,8 +68,8 @@ enum class EMeshSelectionToolActions
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshSelectionToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshSelectionToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -76,14 +78,14 @@ public:
 
 	void Initialize(UMeshSelectionTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	void PostAction(EMeshSelectionToolActions Action);
+	UE_API void PostAction(EMeshSelectionToolActions Action);
 };
 
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshSelectionEditActions : public UMeshSelectionToolActionPropertySet
+UCLASS(MinimalAPI)
+class UMeshSelectionEditActions : public UMeshSelectionToolActionPropertySet
 {
 	GENERATED_BODY()
 
@@ -163,8 +165,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshSelectionMeshEditActions : public UMeshSelectionToolActionPropertySet
+UCLASS(MinimalAPI)
+class UMeshSelectionMeshEditActions : public UMeshSelectionToolActionPropertySet
 {
 	GENERATED_BODY()
 
@@ -275,8 +277,8 @@ enum class EMeshFacesColorMode
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshSelectionToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshSelectionToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -307,22 +309,22 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshSelectionTool : public UDynamicMeshBrushTool, public IInteractiveToolNestedAcceptCancelAPI
+UCLASS(MinimalAPI)
+class UMeshSelectionTool : public UDynamicMeshBrushTool, public IInteractiveToolNestedAcceptCancelAPI
 {
 	GENERATED_BODY()
 
 public:
-	UMeshSelectionTool();
+	UE_API UMeshSelectionTool();
 
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
+	UE_API virtual void Setup() override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -330,27 +332,27 @@ public:
 	virtual bool CanAccept() const override { return Super::CanAccept(); }		// allow selection w/o modified mesh to allow for use as just a selection tool
 
 	// UBaseBrushTool overrides
-	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
-	virtual void OnBeginDrag(const FRay& Ray) override;
-	virtual void OnUpdateDrag(const FRay& Ray) override;
-	virtual void OnEndDrag(const FRay& Ray) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
+	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
+	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
+	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 
 	// IInteractiveToolCameraFocusAPI implementation
-	virtual FBox GetWorldSpaceFocusBox() override;
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
 
 	// IInteractiveToolCancelAPI
-	virtual bool SupportsNestedCancelCommand() override;
-	virtual bool CanCurrentlyNestedCancel() override;
-	virtual bool ExecuteNestedCancelCommand() override;
+	UE_API virtual bool SupportsNestedCancelCommand() override;
+	UE_API virtual bool CanCurrentlyNestedCancel() override;
+	UE_API virtual bool ExecuteNestedCancelCommand() override;
 
 	// input selection support
-	virtual void SetGeometrySelection(UE::Geometry::FGeometrySelection&& SelectionIn);
+	UE_API virtual void SetGeometrySelection(UE::Geometry::FGeometrySelection&& SelectionIn);
 
 
 public:
 
-	virtual void RequestAction(EMeshSelectionToolActions ActionType);
+	UE_API virtual void RequestAction(EMeshSelectionToolActions ActionType);
 
 	UPROPERTY()
 	TObjectPtr<UMeshSelectionToolProperties> SelectionProps;
@@ -374,14 +376,14 @@ public:
 	TObjectPtr<UPolygroupLayersProperties> PolygroupLayerProperties = nullptr;
 
 protected:
-	virtual UMeshSelectionToolActionPropertySet* CreateEditActions();
+	UE_API virtual UMeshSelectionToolActionPropertySet* CreateEditActions();
 	virtual void AddSubclassPropertySets() {}
 
 protected:
 
-	virtual void ApplyStamp(const FBrushStampData& Stamp);
+	UE_API virtual void ApplyStamp(const FBrushStampData& Stamp);
 
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 protected:
 
@@ -398,7 +400,7 @@ protected:
 	// note: ideally this octree would be part of PreviewMesh!
 	TUniquePtr<UE::Geometry::FDynamicMeshOctree3> Octree;
 	bool bOctreeValid = false;
-	TUniquePtr<UE::Geometry::FDynamicMeshOctree3>& GetOctree();
+	UE_API TUniquePtr<UE::Geometry::FDynamicMeshOctree3>& GetOctree();
 
 	EMeshSelectionElementType SelectionType = EMeshSelectionElementType::Face;
 
@@ -407,70 +409,71 @@ protected:
 	FBrushStampData LastStamp;
 	bool bStampPending;
 
-	void UpdateFaceSelection(const FBrushStampData& Stamp, const TArray<int>& BrushROI);
+	UE_API void UpdateFaceSelection(const FBrushStampData& Stamp, const TArray<int>& BrushROI);
 
 
 	// temp
 	TArray<int> IndexBuf;
 	TArray<int32> TemporaryBuffer;
 	TSet<int32> TemporarySet;
-	void CalculateVertexROI(const FBrushStampData& Stamp, TArray<int>& VertexROI);
-	void CalculateTriangleROI(const FBrushStampData& Stamp, TArray<int>& TriangleROI);
+	UE_API void CalculateVertexROI(const FBrushStampData& Stamp, TArray<int>& VertexROI);
+	UE_API void CalculateTriangleROI(const FBrushStampData& Stamp, TArray<int>& TriangleROI);
 	TArray<int> PreviewBrushROI;
 	TBitArray<> SelectedVertices;
 	TBitArray<> SelectedTriangles;
-	void OnExternalSelectionChange();
+	UE_API void OnExternalSelectionChange();
 
-	void OnRegionHighlightUpdated(const TArray<int32>& Triangles);
-	void OnRegionHighlightUpdated(const TSet<int32>& Triangles);
-	void OnRegionHighlightUpdated();
-	void UpdateVisualization(bool bSelectionModified);
+	UE_API void OnRegionHighlightUpdated(const TArray<int32>& Triangles);
+	UE_API void OnRegionHighlightUpdated(const TSet<int32>& Triangles);
+	UE_API void OnRegionHighlightUpdated();
+	UE_API void UpdateVisualization(bool bSelectionModified);
 	bool bFullMeshInvalidationPending = false;
 	bool bColorsUpdatePending = false;
-	FColor GetCurrentFaceColor(const FDynamicMesh3* Mesh, int TriangleID);
-	void CacheUVIslandIDs();
+	UE_API FColor GetCurrentFaceColor(const FDynamicMesh3* Mesh, int TriangleID);
+	UE_API void CacheUVIslandIDs();
 	TArray<int> TriangleToUVIsland;
 
 	// selection change
 	FMeshSelectionChangeBuilder* ActiveSelectionChange = nullptr;
-	void BeginChange(bool bAdding);
-	TUniquePtr<FToolCommandChange> EndChange();
-	void CancelChange();
+	UE_API void BeginChange(bool bAdding);
+	UE_API TUniquePtr<FToolCommandChange> EndChange();
+	UE_API void CancelChange();
 
 
 	// actions
 
 	bool bHavePendingAction = false;
 	EMeshSelectionToolActions PendingAction;
-	virtual void ApplyAction(EMeshSelectionToolActions ActionType);
+	UE_API virtual void ApplyAction(EMeshSelectionToolActions ActionType);
 
-	void SelectAll();
-	void ClearSelection();
-	void InvertSelection();
-	void GrowShrinkSelection(bool bGrow);
-	void ExpandToConnected();
-	void SelectAllByMaterial();
+	UE_API void SelectAll();
+	UE_API void ClearSelection();
+	UE_API void InvertSelection();
+	UE_API void GrowShrinkSelection(bool bGrow);
+	UE_API void ExpandToConnected();
+	UE_API void SelectAllByMaterial();
 
-	void SelectLargestComponent(bool bWeightByArea);
-	void OptimizeSelection();
+	UE_API void SelectLargestComponent(bool bWeightByArea);
+	UE_API void OptimizeSelection();
 
-	void DeleteSelectedTriangles();
-	void DisconnectSelectedTriangles(); // disconnects edges between selected and not-selected triangles; keeps all triangles in the same mesh
-	void SeparateSelectedTriangles(bool bDeleteSelected); // separates out selected triangles to a new mesh, optionally removing them from the current mesh
-	void FlipSelectedTriangles();
-	void AssignNewGroupToSelectedTriangles();
+	UE_API void DeleteSelectedTriangles();
+	UE_API void DisconnectSelectedTriangles(); // disconnects edges between selected and not-selected triangles; keeps all triangles in the same mesh
+	UE_API void SeparateSelectedTriangles(bool bDeleteSelected); // separates out selected triangles to a new mesh, optionally removing them from the current mesh
+	UE_API void FlipSelectedTriangles();
+	UE_API void AssignNewGroupToSelectedTriangles();
 
-	void SmoothSelectionBoundary();
+	UE_API void SmoothSelectionBoundary();
 
 	TSharedPtr<UE::Geometry::FPolygroupSet, ESPMode::ThreadSafe> ActiveGroupSet;
-	void OnSelectedGroupLayerChanged();
-	void UpdateActiveGroupLayer();
+	UE_API void OnSelectedGroupLayerChanged();
+	UE_API void UpdateActiveGroupLayer();
 
 	// if true, mesh has been edited
 	bool bHaveModifiedMesh = false;
 
-	virtual void ApplyShutdownAction(EToolShutdownType ShutdownType);
+	UE_API virtual void ApplyShutdownAction(EToolShutdownType ShutdownType);
 };
 
 
 
+#undef UE_API

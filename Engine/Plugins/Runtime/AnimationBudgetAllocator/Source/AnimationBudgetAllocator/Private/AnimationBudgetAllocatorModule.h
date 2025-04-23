@@ -6,20 +6,22 @@
 #include "IAnimationBudgetAllocatorModule.h"
 #include "Engine/World.h"
 
+#define UE_API ANIMATIONBUDGETALLOCATOR_API
+
 class FAnimationBudgetAllocator;
 
-class ANIMATIONBUDGETALLOCATOR_API FAnimationBudgetAllocatorModule : public IAnimationBudgetAllocatorModule, public FGCObject
+class FAnimationBudgetAllocatorModule : public IAnimationBudgetAllocatorModule, public FGCObject
 {
 public:
 	// IAnimationBudgetAllocatorModule interface
-	virtual IAnimationBudgetAllocator* GetBudgetAllocatorForWorld(UWorld* World) override;
+	UE_API virtual IAnimationBudgetAllocator* GetBudgetAllocatorForWorld(UWorld* World) override;
 
 	// IModuleInterface interface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FAnimationBudgetAllocatorModule");
@@ -27,10 +29,10 @@ public:
 
 private:
 	/** Handle world initialization */
-	void HandleWorldInit(UWorld* World, const UWorld::InitializationValues IVS);
+	UE_API void HandleWorldInit(UWorld* World, const UWorld::InitializationValues IVS);
 
 	/** Handle world cleanup */
-	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+	UE_API void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 
 	/** Delegate handles for hooking into UWorld lifetimes */
 	FDelegateHandle PreWorldInitializationHandle;
@@ -39,3 +41,5 @@ private:
 	/** Map of world->budgeter */
 	TMap<TObjectPtr<UWorld>, FAnimationBudgetAllocator*> WorldAnimationBudgetAllocators;
 };
+
+#undef UE_API

@@ -8,15 +8,17 @@
 #include "StructUtils/InstancedStruct.h"
 #include "OutputBoolColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 USTRUCT(DisplayName = "Output Bool", Meta = (Category = "Output", Tooltip = "A column which writes a Bool value."))
-struct CHOOSER_API FOutputBoolColumn : public FChooserColumnBase
+struct FOutputBoolColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	public:
-	FOutputBoolColumn();
+	UE_API FOutputBoolColumn();
 	virtual bool HasFilters() const override { return false; }
 	virtual bool HasOutputs() const override { return true; }
-	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
+	UE_API virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
 	
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterBoolBase", ToolTip="The Bool property this column will write to"), Category = "Hidden")
 	FInstancedStruct InputValue;
@@ -24,8 +26,8 @@ struct CHOOSER_API FOutputBoolColumn : public FChooserColumnBase
 #if WITH_EDITOR
 	mutable bool TestValue=false;
 
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 	virtual void CopyFallback(FChooserColumnBase& SourceColumn) override { bFallbackValue = static_cast<FOutputBoolColumn&>(SourceColumn).bFallbackValue; }
 #endif
 	
@@ -53,3 +55,5 @@ struct CHOOSER_API FOutputBoolColumn : public FChooserColumnBase
 
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterBoolBase);
 };
+
+#undef UE_API

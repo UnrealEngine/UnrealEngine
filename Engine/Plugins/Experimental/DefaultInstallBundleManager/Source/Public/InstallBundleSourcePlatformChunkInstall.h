@@ -9,7 +9,7 @@
 #include "Containers/Ticker.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 
-class DEFAULTINSTALLBUNDLEMANAGER_API FInstallBundleSourcePlatformChunkInstall : public FInstallBundleSourcePlatformBase
+class FInstallBundleSourcePlatformChunkInstall : public FInstallBundleSourcePlatformBase
 {
 private:
 
@@ -55,44 +55,44 @@ private:
 
 	
 public:
-	FInstallBundleSourcePlatformChunkInstall( IPlatformChunkInstall* InPlatformChunkInstall);
+	DEFAULTINSTALLBUNDLEMANAGER_API FInstallBundleSourcePlatformChunkInstall( IPlatformChunkInstall* InPlatformChunkInstall);
 	FInstallBundleSourcePlatformChunkInstall(const FInstallBundleSourcePlatformChunkInstall& Other) = delete;
 	FInstallBundleSourcePlatformChunkInstall& operator=(const FInstallBundleSourcePlatformChunkInstall& Other) = delete;
-	virtual ~FInstallBundleSourcePlatformChunkInstall();
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual ~FInstallBundleSourcePlatformChunkInstall();
 
 private:
 
-	bool Tick(float dt);
+	DEFAULTINSTALLBUNDLEMANAGER_API bool Tick(float dt);
 
-	void TickUpdateChunkOrder();
+	DEFAULTINSTALLBUNDLEMANAGER_API void TickUpdateChunkOrder();
 
 	// IInstallBundleSource Interface
 public:
-	virtual FInstallBundleSourceInitInfo Init(
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual FInstallBundleSourceInitInfo Init(
 		TSharedRef<InstallBundleUtil::FContentRequestStatsMap> InRequestStats,
 		TSharedPtr<IAnalyticsProviderET> AnalyticsProvider,
 		TSharedPtr<InstallBundleUtil::PersistentStats::FPersistentStatContainerBase> InPersistentStatsContainer) override;
 
-	virtual void AsyncInit(FInstallBundleSourceInitDelegate Callback) override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual void AsyncInit(FInstallBundleSourceInitDelegate Callback) override;
 
-	virtual void GetContentState(TArrayView<const FName> BundleNames, EInstallBundleGetContentStateFlags Flags, FInstallBundleGetContentStateDelegate Callback) override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual void GetContentState(TArrayView<const FName> BundleNames, EInstallBundleGetContentStateFlags Flags, FInstallBundleGetContentStateDelegate Callback) override;
 
-	virtual EInstallBundleSourceBundleSkipReason GetBundleSkipReason(FName BundleName) const override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual EInstallBundleSourceBundleSkipReason GetBundleSkipReason(FName BundleName) const override;
 
-	virtual void RequestUpdateContent(FRequestUpdateContentBundleContext Context) override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual void RequestUpdateContent(FRequestUpdateContentBundleContext Context) override;
 
-	virtual void RequestReleaseContent(FRequestReleaseContentBundleContext BundleContext) override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual void RequestReleaseContent(FRequestReleaseContentBundleContext BundleContext) override;
 
-	virtual void CancelBundles(TArrayView<const FName> BundleNames) override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual void CancelBundles(TArrayView<const FName> BundleNames) override;
 
-	virtual TOptional<FInstallBundleSourceProgress> GetBundleProgress(FName BundleName) const override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual TOptional<FInstallBundleSourceProgress> GetBundleProgress(FName BundleName) const override;
 
 protected:
-	virtual bool QueryPersistentBundleInfo(FInstallBundleSourcePersistentBundleInfo& SourceBundleInfo) const override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual bool QueryPersistentBundleInfo(FInstallBundleSourcePersistentBundleInfo& SourceBundleInfo) const override;
 
-	void OnNamedChunkInstall(const FNamedChunkCompleteCallbackParam& Param);
+	DEFAULTINSTALLBUNDLEMANAGER_API void OnNamedChunkInstall(const FNamedChunkCompleteCallbackParam& Param);
 
-	FName GetNamedChunkForBundle(FName BundleName) const;
+	DEFAULTINSTALLBUNDLEMANAGER_API FName GetNamedChunkForBundle(FName BundleName) const;
 
 private:
 	FTSTicker::FDelegateHandle TickHandle;

@@ -6,14 +6,18 @@
 #include "Templates/SharedPointer.h"
 #include "ParameterDictionary.h"
 
+#define UE_API ELECTRAHTTPSTREAM_API
+
 class IElectraHTTPStream;
 
-class ELECTRAHTTPSTREAM_API FPlatformElectraHTTPStreamGeneric
+class FPlatformElectraHTTPStreamGeneric
 {
 public:
-	static void Startup();
-	static void Shutdown();
-	static TSharedPtr<IElectraHTTPStream, ESPMode::ThreadSafe> Create(const Electra::FParamDict& InOptions);
+	static UE_API void Startup();
+	static UE_API void Shutdown();
+	static UE_API TSharedPtr<IElectraHTTPStream, ESPMode::ThreadSafe> Create(const Electra::FParamDict& InOptions);
 };
 
 typedef FPlatformElectraHTTPStreamGeneric FPlatformElectraHTTPStream;
+
+#undef UE_API

@@ -8,6 +8,8 @@
 
 #include "TypedParameter.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 /**
  * constrain the types allowed for TypedVariant
  * simplify the blueprint customization and ui/ux
@@ -45,7 +47,7 @@ enum class EParameterType : uint8
  * Serializes as an FVariant, which serializes the value as a byte array.
  */
 USTRUCT()
-struct HARMONIXDSP_API FTypedParameter
+struct FTypedParameter
 {
 	GENERATED_BODY()
 
@@ -126,15 +128,15 @@ struct HARMONIXDSP_API FTypedParameter
 	 *
 	 * @param Type - the new type
 	 */
-	void SetType(EParameterType Type);
+	UE_API void SetType(EParameterType Type);
 
 	/**
 	 * Gets the type this parameter represents
 	 */
-	EParameterType GetType() const;
+	UE_API EParameterType GetType() const;
 
 	// custom struct serialization
-	bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 
 	template<typename T>
 	static bool FindMappedValue(const TMap<FName, FTypedParameter>& ParameterMap, FName Name, T& OutValue)
@@ -186,3 +188,5 @@ struct TStructOpsTypeTraits<FTypedParameter> : public TStructOpsTypeTraitsBase2<
 		WithSerializer = true,
 	};
 };
+
+#undef UE_API

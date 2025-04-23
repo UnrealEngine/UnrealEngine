@@ -9,6 +9,8 @@
 #include "MassExternalSubsystemTraits.h"
 #include "MassReplicationSubsystem.generated.h"
 
+#define UE_API MASSREPLICATION_API
+
 struct FMassEntityManager;
 class UMassLODSubsystem;
 class AMassClientBubbleInfoBase;
@@ -90,14 +92,14 @@ namespace UE::MassReplication
  *  ClientBubbles relate to the player controller that owns the parent UNetConnection to a Client machine.
  *  ClientReplicationInfo relate to all the player controllers that have a parent or child UNetConnection to a single Client machine (split screen etc).
  */
-UCLASS()
-class MASSREPLICATION_API UMassReplicationSubsystem : public UMassSubsystemBase
+UCLASS(MinimalAPI)
+class UMassReplicationSubsystem : public UMassSubsystemBase
 {
 	GENERATED_BODY()
 
 public:
 
-	UMassReplicationSubsystem();
+	UE_API UMassReplicationSubsystem();
 
 	enum class EFindOrAddMassEntityInfo : uint8
 	{
@@ -112,7 +114,7 @@ public:
 	}
 
 	/** Retrieve network id from Mass handle. */
-	FMassNetworkID GetNetIDFromHandle(const FMassEntityHandle Handle) const;
+	UE_API FMassNetworkID GetNetIDFromHandle(const FMassEntityHandle Handle) const;
 
 	static inline FMassNetworkID GetNextAvailableMassNetID() { return FMassNetworkID(++CurrentNetMassCounter); }
 
@@ -190,7 +192,7 @@ public:
 		return *const_cast<FMassClientReplicationInfo*>(&GetClientReplicationInfoChecked(Handle));
 	}
 
-	void SynchronizeClientsAndViewers();
+	UE_API void SynchronizeClientsAndViewers();
 
 	/** 
 	 * Registers BubbleInfoClass with the system. These are created one per client as clients join. This function can be called multiple times with
@@ -199,10 +201,10 @@ public:
 	 * instances per BubbleInfoClass. This must not be called after AddClient or SynchronizeClientsAndViewers is called
 	 * @return FMassBubbleInfoClassHandle Handle to the BubbleInfoClass, this will be an invalid handle if its not been created
 	 */
-	FMassBubbleInfoClassHandle RegisterBubbleInfoClass(const TSubclassOf<AMassClientBubbleInfoBase>& BubbleInfoClass);
+	UE_API FMassBubbleInfoClassHandle RegisterBubbleInfoClass(const TSubclassOf<AMassClientBubbleInfoBase>& BubbleInfoClass);
 
 	/** @return FMassBubbleInfoClassHandle Handle to the BubbleInfoClass, this will be an invalid handle if BubbleInfoClass can not be found */
-	FMassBubbleInfoClassHandle GetBubbleInfoClassHandle(const TSubclassOf<AMassClientBubbleInfoBase>& BubbleInfoClass) const;
+	UE_API FMassBubbleInfoClassHandle GetBubbleInfoClassHandle(const TSubclassOf<AMassClientBubbleInfoBase>& BubbleInfoClass) const;
 
 	const FReplicationHashGrid2D& GetGrid() const { return ReplicationGrid; }
 	FReplicationHashGrid2D& GetGridMutable() { return ReplicationGrid; }
@@ -212,16 +214,16 @@ public:
 	/** 
 	 * Must be called immediately after an Entity is added to the simulation and after FindAndUpdateOrAddMassEntityInfo has been called
 	 */
-	void SetEntity(const FMassNetworkID NetworkID, const FMassEntityHandle Entity);
+	UE_API void SetEntity(const FMassNetworkID NetworkID, const FMassEntityHandle Entity);
 
 	/** 
 	 * Resets the item with NetworkID in the  EntityInfoMap if its currently Set / Valid and its the most recent ReplicationID. In this case the FMassEntityHandle that was reset is returned.
 	 * Otherwise FMassEntityHandle::IsSet() will be false on the returned FMassEntityHandle
 	 * Must be called after SetEntity and just before the Entity is removed on the client. This sets the Entity member of the AddToEntityInfoMap item to FMassEntityHandle so it will be not IsSet() 
 	 */
-	FMassEntityHandle ResetEntityIfValid(const FMassNetworkID NetworkID, int32 ReplicationID);
+	UE_API FMassEntityHandle ResetEntityIfValid(const FMassNetworkID NetworkID, int32 ReplicationID);
 
-	void RemoveFromEntityInfoMap(const FMassNetworkID NetworkID);
+	UE_API void RemoveFromEntityInfoMap(const FMassNetworkID NetworkID);
 
 	/** 
 	 * Finds or adds an FMassReplicationEntityInfo to the EntityInfoMap for an Entity with NetWorkID. This will update the ReplicationID if an older one is found but it does not change the 
@@ -232,15 +234,15 @@ public:
 	 * @param OutMassEntityInfo retrieved or added FMassReplicationEntityInfo
 	 * @return EFindOrAddMassEntityInfo, result of the function call
 	 */
-	EFindOrAddMassEntityInfo FindAndUpdateOrAddMassEntityInfo(const FMassNetworkID NetworkID, int32 ReplicationID, const FMassReplicationEntityInfo*& OutMassEntityInfo);
+	UE_API EFindOrAddMassEntityInfo FindAndUpdateOrAddMassEntityInfo(const FMassNetworkID NetworkID, int32 ReplicationID, const FMassReplicationEntityInfo*& OutMassEntityInfo);
 
 	/** 
 	 * Finds the FMassReplicationEntityInfo for the Entity with NetworkID. NetworkID must be valid and nullptr is returned if we can't find it. Note FMassReplicationEntityInfo::IsSet() may be false,
 	 * in which case this Entity has been removed from the client simulation (but we are still storing the ReplicationID between Removes and Adds!
 	 */
-	const FMassReplicationEntityInfo* FindMassEntityInfo(const FMassNetworkID NetworkID) const;
+	UE_API const FMassReplicationEntityInfo* FindMassEntityInfo(const FMassNetworkID NetworkID) const;
 
-	FMassEntityHandle FindEntity(const FMassNetworkID NetworkID) const;
+	UE_API FMassEntityHandle FindEntity(const FMassNetworkID NetworkID) const;
 
 	const TMap<FMassNetworkID, FMassReplicationEntityInfo>& GetEntityInfoMap() const { return EntityInfoMap; }
 
@@ -258,12 +260,12 @@ public:
 
 protected:
 	// USubsystem BEGIN
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	// USubsystem END
 	
 #if UE_REPLICATION_COMPILE_CLIENT_CODE
-	FMassReplicationEntityInfo* FindMassEntityInfoMutable(const FMassNetworkID NetworkID);
+	UE_API FMassReplicationEntityInfo* FindMassEntityInfoMutable(const FMassNetworkID NetworkID);
 #endif // UE_REPLICATION_COMPILE_CLIENT_CODE
 
 	/** Adds a Client and sets up all the data relevant to the bubble. Where there are multiple viewers for
@@ -271,21 +273,21 @@ protected:
 	 *  @param ViewerHandle handle to viewer to add as a client. This must be UMassLODSubsystem->IsValidViewer()
 	 *  @param InController associated with the viewer
 	 */
-	void AddClient(FMassViewerHandle ViewerHandle, APlayerController& InController);
+	UE_API void AddClient(FMassViewerHandle ViewerHandle, APlayerController& InController);
 
 	/** Removes a Client and removes up all the data relevant to the bubble
 	 *  @param ClientHandle handle to client to remove. This must be ClientHandleManager.IsValidHandle()
 	 */
-	void RemoveClient(FMassClientHandle ClientHandle);
+	UE_API void RemoveClient(FMassClientHandle ClientHandle);
 
 	/** @return true if we should shrink the number of handles. */
-	bool SynchronizeClients(const TArray<FViewerInfo>& Viewers);
-	void SynchronizeClientViewers(const TArray<FViewerInfo>& Viewers);
+	UE_API bool SynchronizeClients(const TArray<FViewerInfo>& Viewers);
+	UE_API void SynchronizeClientViewers(const TArray<FViewerInfo>& Viewers);
 
-	void DebugCheckArraysAreInSync();
+	UE_API void DebugCheckArraysAreInSync();
 
 protected:
-	static uint32 CurrentNetMassCounter;
+	static UE_API uint32 CurrentNetMassCounter;
 
 	TSharedPtr<FMassEntityManager> EntityManager;
 
@@ -346,3 +348,5 @@ struct TMassExternalSubsystemTraits<UMassReplicationSubsystem> final
 		ThreadSafeWrite = false
 	};
 };
+
+#undef UE_API

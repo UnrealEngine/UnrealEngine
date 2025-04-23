@@ -7,6 +7,8 @@
 
 #include "LiveLinkSettings.generated.h"
 
+#define UE_API LIVELINK_API
+
 class ULiveLinkFrameInterpolationProcessor;
 class ULiveLinkFramePreProcessor;
 class ULiveLinkRole;
@@ -20,13 +22,13 @@ class ULiveLinkPreset;
  * Settings for LiveLinkRole.
  */
 USTRUCT()
-struct LIVELINK_API FLiveLinkRoleProjectSetting
+struct FLiveLinkRoleProjectSetting
 {
 	GENERATED_BODY()
 
 public:
 	FLiveLinkRoleProjectSetting() = default;
-	FLiveLinkRoleProjectSetting(TSubclassOf<ULiveLinkSubjectSettings> DefaultSettingsClass);
+	UE_API FLiveLinkRoleProjectSetting(TSubclassOf<ULiveLinkSubjectSettings> DefaultSettingsClass);
 
 public:
 	/** The role of the current setting. */
@@ -46,8 +48,8 @@ public:
 	TArray<TSubclassOf<ULiveLinkFramePreProcessor>> FramePreProcessors;
 };
 
-UCLASS(config=EditorPerProjectUserSettings)
-class LIVELINK_API ULiveLinkUserSettings : public UObject
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class ULiveLinkUserSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -63,16 +65,16 @@ public:
 /**
  * Settings for LiveLink.
  */
-UCLASS(config=Game, defaultconfig)
-class LIVELINK_API ULiveLinkSettings : public UObject
+UCLASS(MinimalAPI, config=Game, defaultconfig)
+class ULiveLinkSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	ULiveLinkSettings();
+	UE_API ULiveLinkSettings();
 
 	//~ Begin UObject Interface
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 	//~ End UObject Interface
 
 public:
@@ -164,7 +166,7 @@ public:
 	uint8 TextSizeSubject;
 
 public:
-	FLiveLinkRoleProjectSetting GetDefaultSettingForRole(TSubclassOf<ULiveLinkRole> Role) const;
+	UE_API FLiveLinkRoleProjectSetting GetDefaultSettingForRole(TSubclassOf<ULiveLinkRole> Role) const;
 
 	UE_DEPRECATED(5.1, "PresetSaveDir was moved into LiveLinkUserSettings. Please use ULiveLinkUserSettings::GetPresetSaveDir().")
 	const FDirectoryPath& GetPresetSaveDir() const { return GetDefault<ULiveLinkUserSettings>()->GetPresetSaveDir(); }
@@ -186,3 +188,5 @@ public:
 	UE_DEPRECATED(5.6, "Not used anymore in favor of using icons.")
 	FLinearColor GetInvalidColor() const { return FColor::Red; }
 };
+
+#undef UE_API

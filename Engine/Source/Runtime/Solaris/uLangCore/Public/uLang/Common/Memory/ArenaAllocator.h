@@ -5,6 +5,8 @@
 #include "uLang/Common/Memory/Allocator.h"
 #include "uLang/Common/Templates/Storage.h"
 
+#define UE_API ULANGCORE_API
+
 namespace uLang
 {
 
@@ -12,28 +14,28 @@ namespace uLang
 /// Memory blocks can not be individually deallocated
 /// Deleting this allocator will free all allocated memory
 /// NOT thread safe (on purpose, for efficiency)
-class ULANGCORE_API CArenaAllocator : public CAllocatorInstance
+class CArenaAllocator : public CAllocatorInstance
 {
 public:
 
-    CArenaAllocator(uint32_t ArenaSize);
-    ~CArenaAllocator();
+    UE_API CArenaAllocator(uint32_t ArenaSize);
+    UE_API ~CArenaAllocator();
 
-    void   Merge(CArenaAllocator && Other);
+    UE_API void   Merge(CArenaAllocator && Other);
 
     void * Allocate(uint32_t NumBytes);
-    void   DeallocateAll();
+    UE_API void   DeallocateAll();
 
 protected:
 
     enum { Alignment = 8 }; ///< Alignment is hardcoded to 8 for now
 
-    static void * Allocate(const CAllocatorInstance * This, size_t NumBytes);
-    static void * Reallocate(const CAllocatorInstance * This, void * Memory, size_t NumBytes);
-    static void   Deallocate(const CAllocatorInstance * This, void * Memory);
+    static UE_API void * Allocate(const CAllocatorInstance * This, size_t NumBytes);
+    static UE_API void * Reallocate(const CAllocatorInstance * This, void * Memory, size_t NumBytes);
+    static UE_API void   Deallocate(const CAllocatorInstance * This, void * Memory);
 
     // Get more memory
-    void AllocateNewArena();
+    UE_API void AllocateNewArena();
 
     /// Header of an arena, the allocated memory follows
     struct SArenaHeader
@@ -82,3 +84,5 @@ ULANG_FORCEINLINE void * CArenaAllocator::Allocate(uint32_t NumBytes)
 }
 
 }
+
+#undef UE_API

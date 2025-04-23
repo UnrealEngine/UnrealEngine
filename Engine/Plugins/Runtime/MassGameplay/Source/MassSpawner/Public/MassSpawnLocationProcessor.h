@@ -5,18 +5,22 @@
 #include "MassProcessor.h"
 #include "MassSpawnLocationProcessor.generated.h"
 
-UCLASS()
-class MASSSPAWNER_API UMassSpawnLocationProcessor : public UMassProcessor
+#define UE_API MASSSPAWNER_API
+
+UCLASS(MinimalAPI)
+class UMassSpawnLocationProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassSpawnLocationProcessor();
+	UE_API UMassSpawnLocationProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 	FRandomStream RandomStream;
 };
+
+#undef UE_API

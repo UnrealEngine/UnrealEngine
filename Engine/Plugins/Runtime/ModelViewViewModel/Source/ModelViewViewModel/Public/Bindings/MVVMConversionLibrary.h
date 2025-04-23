@@ -7,8 +7,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "MVVMConversionLibrary.generated.h"
 
-UCLASS()
-class MODELVIEWVIEWMODEL_API UMVVMConversionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMVVMConversionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 	

@@ -5,8 +5,8 @@
 #include "UObject/Interface.h"
 #include "IPCGNodeSourceTextProvider.generated.h"
 
-UINTERFACE()
-class PCG_API UPCGNodeSourceTextProvider : public UInterface
+UINTERFACE(MinimalAPI)
+class UPCGNodeSourceTextProvider : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -15,7 +15,7 @@ class PCG_API UPCGNodeSourceTextProvider : public UInterface
 * [EXPERIMENTAL] Interface for node source text editing widgets.
 * Note: This struct is subject to change without deprecation.
 */
-class PCG_API IPCGNodeSourceTextProvider
+class IPCGNodeSourceTextProvider
 {
 	GENERATED_BODY()
 

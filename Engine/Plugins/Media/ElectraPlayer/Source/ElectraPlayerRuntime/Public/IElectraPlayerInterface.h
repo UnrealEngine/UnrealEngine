@@ -12,6 +12,8 @@
 #include "IElectraPlayerDataCache.h"
 #include "MediaStreamMetadata.h"
 
+#define UE_API ELECTRAPLAYERRUNTIME_API
+
 class FVideoDecoderOutput;
 using FVideoDecoderOutputPtr = TSharedPtr<FVideoDecoderOutput, ESPMode::ThreadSafe>;
 class IAudioDecoderOutput;
@@ -354,18 +356,20 @@ public:
 	virtual void SetAsyncResourceReleaseNotification(IAsyncResourceReleaseNotifyContainer* AsyncResourceReleaseNotification) = 0;
 };
 
-class ELECTRAPLAYERRUNTIME_API FElectraPlayerRuntimeFactory
+class FElectraPlayerRuntimeFactory
 {
 public:
-	static IElectraPlayerInterface* CreatePlayer(const TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe>& AdapterDelegate,
+	static UE_API IElectraPlayerInterface* CreatePlayer(const TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe>& AdapterDelegate,
 												FElectraPlayerSendAnalyticMetricsDelegate& InSendAnalyticMetricsDelegate,
 												FElectraPlayerSendAnalyticMetricsPerMinuteDelegate& InSendAnalyticMetricsPerMinuteDelegate,
 												FElectraPlayerReportVideoStreamingErrorDelegate& InReportVideoStreamingErrorDelegate,
 												FElectraPlayerReportSubtitlesMetricsDelegate& InReportSubtitlesFileMetricsDelegate);
 };
 
-class ELECTRAPLAYERRUNTIME_API FElectraPlayerPlatform
+class FElectraPlayerPlatform
 {
 public:
-	static bool StartupPlatformResources(const Electra::FParamDict & Params = Electra::FParamDict());
+	static UE_API bool StartupPlatformResources(const Electra::FParamDict & Params = Electra::FParamDict());
 };
+
+#undef UE_API

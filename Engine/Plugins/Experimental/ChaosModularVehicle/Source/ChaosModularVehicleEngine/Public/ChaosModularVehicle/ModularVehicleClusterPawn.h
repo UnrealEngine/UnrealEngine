@@ -10,8 +10,8 @@
 class UClusterUnionVehicleComponent;
 class UModularVehicleBaseComponent;
 
-UCLASS()
-class CHAOSMODULARVEHICLEENGINE_API AModularVehicleClusterPawn: public APawn
+UCLASS(MinimalAPI)
+class AModularVehicleClusterPawn: public APawn
 {
 	GENERATED_UCLASS_BODY()
 

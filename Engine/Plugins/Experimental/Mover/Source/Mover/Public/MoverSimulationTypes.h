@@ -37,7 +37,7 @@ namespace CommonBlackboard
  * Filled out by a MovementMode during simulation tick to indicate its ending state, allowing for a residual time step and switching modes mid-tick
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FMovementModeTickEndState
+struct FMovementModeTickEndState
 {
 	GENERATED_BODY()
 	
@@ -68,7 +68,7 @@ struct MOVER_API FMovementModeTickEndState
  * of controls, or more abstract data. It is composed of a collection of typed structs that can be customized per project.
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverInputCmdContext
+struct FMoverInputCmdContext
 {
 	GENERATED_BODY()
 
@@ -105,7 +105,7 @@ public:
  *  that can be customized per project. Mover actors are required to have FMoverDefaultSyncState as one of these structs.
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverSyncState
+struct FMoverSyncState
 {
 	GENERATED_BODY()
 
@@ -179,7 +179,7 @@ public:
 
 // Auxiliary state that is input into the simulation (changes rarely)
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverAuxStateContext
+struct FMoverAuxStateContext
 {
 	GENERATED_BODY()
 
@@ -216,7 +216,7 @@ public:
  * Contains all state data for the start of a simulation tick
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverTickStartData
+struct FMoverTickStartData
 {
 	GENERATED_BODY()
 
@@ -241,7 +241,7 @@ struct MOVER_API FMoverTickStartData
  * Contains all state data produced by a simulation tick, including new simulation state
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverTickEndData
+struct FMoverTickEndData
 {
 	GENERATED_BODY()
 
@@ -266,7 +266,7 @@ struct MOVER_API FMoverTickEndData
 
 // Input parameters to provide context for SimulationTick functions
 USTRUCT(BlueprintType)
-struct MOVER_API FSimulationTickParams
+struct FSimulationTickParams
 {
 	GENERATED_BODY()
 
@@ -292,8 +292,8 @@ struct MOVER_API FSimulationTickParams
 	FProposedMove ProposedMove;
 };
 
-UINTERFACE(BlueprintType)
-class MOVER_API UMoverInputProducerInterface : public UInterface
+UINTERFACE(MinimalAPI, BlueprintType)
+class UMoverInputProducerInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -317,7 +317,7 @@ public:
  * See UMoverComponent::GetPredictedTrajectory
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverPredictTrajectoryParams
+struct FMoverPredictTrajectoryParams
 {
 	GENERATED_BODY()
 

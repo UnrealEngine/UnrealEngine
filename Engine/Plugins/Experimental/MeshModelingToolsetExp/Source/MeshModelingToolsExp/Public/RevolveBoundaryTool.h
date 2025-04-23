@@ -17,33 +17,35 @@
 
 #include "RevolveBoundaryTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 // Tool Builder
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API URevolveBoundaryToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class URevolveBoundaryToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API URevolveBoundaryOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class URevolveBoundaryOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 
-	TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<URevolveBoundaryTool> RevolveBoundaryTool;
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API URevolveBoundaryToolProperties : public URevolveProperties
+UCLASS(MinimalAPI)
+class URevolveBoundaryToolProperties : public URevolveProperties
 {
 	GENERATED_BODY()
 
@@ -79,23 +81,23 @@ protected:
  * Tool that revolves the boundary of a mesh around an axis to create a new mesh. Mainly useful for
  * revolving planar meshes. 
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API URevolveBoundaryTool : public UMeshBoundaryToolBase, public IClickBehaviorTarget
+UCLASS(MinimalAPI)
+class URevolveBoundaryTool : public UMeshBoundaryToolBase, public IClickBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnTick(float DeltaTime) override;
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 protected:
 
 	// Support for Ctrl+(Shift+)Clicking a boundary to align the revolution axis to that segment
@@ -123,13 +125,15 @@ protected:
 	FVector3d RevolutionAxisOrigin;
 	FVector3d RevolutionAxisDirection;
 
-	void GenerateAsset(const FDynamicMeshOpResult& Result);
-	void UpdateRevolutionAxis();
-	void StartPreview();
+	UE_API void GenerateAsset(const FDynamicMeshOpResult& Result);
+	UE_API void UpdateRevolutionAxis();
+	UE_API void StartPreview();
 
 	// IClickBehaviorTarget API
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	friend class URevolveBoundaryOperatorFactory;
 };
+
+#undef UE_API

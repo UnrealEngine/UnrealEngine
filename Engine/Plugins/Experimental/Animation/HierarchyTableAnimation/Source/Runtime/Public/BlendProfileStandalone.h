@@ -8,6 +8,8 @@
 
 #include "BlendProfileStandalone.generated.h"
 
+#define UE_API HIERARCHYTABLEANIMATIONRUNTIME_API
+
 UENUM()
 enum class EBlendProfileStandaloneType
 {
@@ -16,27 +18,27 @@ enum class EBlendProfileStandaloneType
 	BlendMask
 };
 
-UCLASS(EditInlineNew, BlueprintType)
-class HIERARCHYTABLEANIMATIONRUNTIME_API UBlendProfileStandalone : public UObject
+UCLASS(MinimalAPI, EditInlineNew, BlueprintType)
+class UBlendProfileStandalone : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	// Begin UObject
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
 	// End UObject
 
 #if WITH_EDITOR
-	void UpdateHierarchy();
+	UE_API void UpdateHierarchy();
 
-	void UpdateCachedData();
+	UE_API void UpdateCachedData();
 #endif
 
-	TObjectPtr<USkeleton> GetSkeleton() const;
+	UE_API TObjectPtr<USkeleton> GetSkeleton() const;
 
 public:
 	UPROPERTY(VisibleAnywhere, Category=Default, AssetRegistrySearchable)
@@ -64,3 +66,4 @@ private:
 
 };
 
+#undef UE_API

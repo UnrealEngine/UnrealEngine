@@ -9,6 +9,8 @@
 #include "PlayMontageCallbackProxy.h"
 #include "PlayMoverMontageCallbackProxy.generated.h"
 
+#define UE_API MOVER_API
+
 class UMoverComponent;
 class UAnimMontage;
 class USkeletalMeshComponent;
@@ -16,14 +18,14 @@ class USkeletalMeshComponent;
 // Runtime object used as a proxy to an async blueprint task node that runs animation montages on Mover actors. This leverages 
 // parent UPlayMontageCallbackProxy to perform animation, while adding an accompanying layered move to handle any root motion 
 // from the montage.
-UCLASS()
-class MOVER_API UPlayMoverMontageCallbackProxy : public UPlayMontageCallbackProxy
+UCLASS(MinimalAPI)
+class UPlayMoverMontageCallbackProxy : public UPlayMontageCallbackProxy
 {
 	GENERATED_UCLASS_BODY()
 
 	// Called to perform the query internally
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true"))
-	static UPlayMoverMontageCallbackProxy* CreateProxyObjectForPlayMoverMontage(
+	static UE_API UPlayMoverMontageCallbackProxy* CreateProxyObjectForPlayMoverMontage(
 		UMoverComponent* InMoverComponent,
 		UAnimMontage* MontageToPlay,
 		float PlayRate = 1.f,
@@ -32,11 +34,11 @@ class MOVER_API UPlayMoverMontageCallbackProxy : public UPlayMontageCallbackProx
 
 public:
 	//~ Begin UObject Interface
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface
 
 protected:
-	bool PlayMoverMontage(
+	UE_API bool PlayMoverMontage(
 		UMoverComponent* InMoverComponent,
 		USkeletalMeshComponent* InSkeletalMeshComponent,
 		UAnimMontage* MontageToPlay,
@@ -45,7 +47,9 @@ protected:
 		FName StartingSection);
 
 	UFUNCTION()
-	void OnMoverMontageEnded(FName IgnoredNotifyName);
+	UE_API void OnMoverMontageEnded(FName IgnoredNotifyName);
 
-	void UnbindMontageDelegates();
+	UE_API void UnbindMontageDelegates();
 };
+
+#undef UE_API

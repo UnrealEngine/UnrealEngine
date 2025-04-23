@@ -7,6 +7,8 @@
 #include "Math/Box.h"
 #include "PCGPoint.generated.h"
 
+#define UE_API PCG_API
+
 class IPCGAttributeAccessor;
 
 UENUM()
@@ -31,12 +33,12 @@ enum class EPCGPointProperties : uint8
 };
 
 USTRUCT(BlueprintType)
-struct PCG_API FPCGPoint
+struct FPCGPoint
 {
 	GENERATED_BODY()
 public:
 	FPCGPoint() = default;
-	FPCGPoint(const FTransform& InTransform, float InDensity, int32 InSeed);
+	UE_API FPCGPoint(const FTransform& InTransform, float InDensity, int32 InSeed);
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Properties)
 	FTransform Transform;
@@ -130,10 +132,10 @@ public:
 	using PointCustomPropertyGetter = TFunction<bool(const FPCGPoint&, void*)>;
 	using PointCustomPropertySetter = TFunction<bool(FPCGPoint&, const void*)>;
 
-	static bool HasCustomPropertyGetterSetter(FName Name);
-	static TUniquePtr<IPCGAttributeAccessor> CreateCustomPropertyAccessor(FName Name);
+	static UE_API bool HasCustomPropertyGetterSetter(FName Name);
+	static UE_API TUniquePtr<IPCGAttributeAccessor> CreateCustomPropertyAccessor(FName Name);
 
-	bool Serialize(FStructuredArchive::FSlot Slot);
+	UE_API bool Serialize(FStructuredArchive::FSlot Slot);
 };
 
 template<>
@@ -145,3 +147,5 @@ struct TStructOpsTypeTraits<FPCGPoint> : public TStructOpsTypeTraitsBase2<FPCGPo
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
+
+#undef UE_API

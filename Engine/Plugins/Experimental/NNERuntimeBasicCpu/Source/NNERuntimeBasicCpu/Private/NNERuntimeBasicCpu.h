@@ -11,6 +11,8 @@ DECLARE_LOG_CATEGORY_EXTERN(LogNNERuntimeBasicCPU, Log, All);
 
 #include "NNERuntimeBasicCpu.generated.h"
 
+#define UE_API NNERUNTIMEBASICCPU_API
+
 /**
  * This plugin is a basic, performant, cross-platform CPU runtime for NNE that supports simple models such as MLPs.
  * 
@@ -19,8 +21,8 @@ DECLARE_LOG_CATEGORY_EXTERN(LogNNERuntimeBasicCPU, Log, All);
  * is not to be a general purpose runtime, but rather to provide performant cross-platform implementations for simple
  * CPU models such as MLPs with minimal overhead and memory usage.
  */
-UCLASS()
-class NNERUNTIMEBASICCPU_API UNNERuntimeBasicCpuImpl : public UObject, public INNERuntime, public INNERuntimeCPU
+UCLASS(MinimalAPI)
+class UNNERuntimeBasicCpuImpl : public UObject, public INNERuntime, public INNERuntimeCPU
 {
 	GENERATED_BODY()
 
@@ -28,14 +30,16 @@ public:
 
 	virtual FString GetRuntimeName() const override { return TEXT("NNERuntimeBasicCpu"); };
 
-	virtual ECanCreateModelDataStatus CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const override;
-	virtual TSharedPtr<UE::NNE::FSharedModelData> CreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) override;
-	virtual FString GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const override;
+	UE_API virtual ECanCreateModelDataStatus CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const override;
+	UE_API virtual TSharedPtr<UE::NNE::FSharedModelData> CreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual FString GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const override;
 
-	virtual ECanCreateModelCPUStatus CanCreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) const override;
-	virtual TSharedPtr<UE::NNE::IModelCPU> CreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) override;
+	UE_API virtual ECanCreateModelCPUStatus CanCreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) const override;
+	UE_API virtual TSharedPtr<UE::NNE::IModelCPU> CreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) override;
 
 private:
 
-	static const uint32 Alignment;
+	static UE_API const uint32 Alignment;
 };
+
+#undef UE_API

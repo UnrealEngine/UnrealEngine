@@ -21,26 +21,26 @@ class UMassEntityTraitBase;
  * Derived configs can override parent features.
  */
 USTRUCT()
-struct MASSSPAWNER_API FMassEntityConfig
+struct FMassEntityConfig
 {
 	friend class UMassTemplateRegistry;
 
 	GENERATED_BODY()
 
-	FMassEntityConfig();
-	FMassEntityConfig(UObject& InOwner);
+	MASSSPAWNER_API FMassEntityConfig();
+	MASSSPAWNER_API FMassEntityConfig(UObject& InOwner);
 
 	/** Create entity template based on the features included in this config.
 	 *  @param World in which we are creating the template.
 	 */
-	const FMassEntityTemplate& GetOrCreateEntityTemplate(const UWorld& World) const;
+	MASSSPAWNER_API const FMassEntityTemplate& GetOrCreateEntityTemplate(const UWorld& World) const;
 
-	void DestroyEntityTemplate(const UWorld& World) const;
+	MASSSPAWNER_API void DestroyEntityTemplate(const UWorld& World) const;
 
 	/** 
 	 * Fetches the EntityTemplate for given World, fails a check if one cannot be found.
 	 */
-	const FMassEntityTemplate& GetEntityTemplateChecked(const UWorld& World) const;
+	MASSSPAWNER_API const FMassEntityTemplate& GetEntityTemplateChecked(const UWorld& World) const;
 
 	/** @return Parent config */
 	const UMassEntityConfigAsset* GetParent() const { return Parent; }
@@ -57,10 +57,10 @@ struct MASSSPAWNER_API FMassEntityConfig
 	}
 
 	/** Adds Trait to the collection of traits hosted by this FMassEntityConfig instance */
-	void AddTrait(UMassEntityTraitBase& Trait);
+	MASSSPAWNER_API void AddTrait(UMassEntityTraitBase& Trait);
 
 	/** Validates if the entity template is well built */
-	bool ValidateEntityTemplate(const UWorld& World);
+	MASSSPAWNER_API bool ValidateEntityTemplate(const UWorld& World);
 
 	void SetOwner(UObject& InOwner) { ConfigOwner = &InOwner; }
 
@@ -70,18 +70,18 @@ struct MASSSPAWNER_API FMassEntityConfig
 	
 #if WITH_EDITOR
 	/** Needs to be called when the given config is being duplicated - ensured the ConfigGuid remains unique */
-	void PostDuplicate(bool bDuplicateForPIE);
-	void ForceRegenerateGUID();
+	MASSSPAWNER_API void PostDuplicate(bool bDuplicateForPIE);
+	MASSSPAWNER_API void ForceRegenerateGUID();
 
-	UMassEntityTraitBase* FindMutableTrait(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch = false);
+	MASSSPAWNER_API UMassEntityTraitBase* FindMutableTrait(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch = false);
 #endif // WITH_EDITOR
 	
 protected:
 	/** Combines traits based on the config hierarchy and returns list of unique traits */
-	void GetCombinedTraits(TArray<UMassEntityTraitBase*>& OutTraits) const;
+	MASSSPAWNER_API void GetCombinedTraits(TArray<UMassEntityTraitBase*>& OutTraits) const;
 
 	/** Looks for a trait of the indicated type, accepting all child classes as well, unless bExactMatch == true */
-	UMassEntityTraitBase* FindTraitInternal(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch = false) const;
+	MASSSPAWNER_API UMassEntityTraitBase* FindTraitInternal(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch = false) const;
 
 	/** Reference to parent config asset */
 	UPROPERTY(Category = "Derived Traits", EditAnywhere)
@@ -99,16 +99,16 @@ private:
 	FGuid ConfigGuid;
 
 private:
-	void GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited) const;
-	const FMassEntityTemplate* GetEntityTemplateInternal(const UWorld& World, FMassEntityTemplateID& TemplateIDOut) const;
+	MASSSPAWNER_API void GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited) const;
+	MASSSPAWNER_API const FMassEntityTemplate* GetEntityTemplateInternal(const UWorld& World, FMassEntityTemplateID& TemplateIDOut) const;
 };
 
 /**
  * Agent Config asset allows to create shared configs that can be used as base for derived configs.
  * The asset can be used as is i.e. on a spawner, or you can use FMassEntityConfig to allow last minute changes at use site.
  */
-UCLASS(BlueprintType)
-class MASSSPAWNER_API UMassEntityConfigAsset : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UMassEntityConfigAsset : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -141,17 +141,17 @@ public:
 
 #if WITH_EDITOR
 	/** Called upon asset's dupllication. Ensured the underlying config's ConfigGuid remains unique */
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	MASSSPAWNER_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 
 	UFUNCTION(CallInEditor, Category = "Entity Config")
-	void ValidateEntityConfig();
+	MASSSPAWNER_API void ValidateEntityConfig();
 
 	/**
 	 * Returns a mutable instance of given trait class. If an instance of the given class can be found in
 	 * the hosted FMassEntityConfig then that instance is returned. Otherwise one will be created, added to
 	 * the FMassEntityConfig and returned.
 	 */
-	UMassEntityTraitBase* AddTrait(TSubclassOf<UMassEntityTraitBase> TraitClass);
+	MASSSPAWNER_API UMassEntityTraitBase* AddTrait(TSubclassOf<UMassEntityTraitBase> TraitClass);
 #endif // WITH_EDITOR
 
 protected:

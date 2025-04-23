@@ -3,11 +3,13 @@
 #pragma once
 
 #include "RHI.h"
+
+#define UE_API PCGCOMPUTE_API
  
 /**
  * Parameters to drive execution of a GPU texture readback. These mirror the fields in the texture readback compute shader (PCGTextureReadback.usf).
  */
-struct PCGCOMPUTE_API FPCGTextureReadbackDispatchParams
+struct FPCGTextureReadbackDispatchParams
 {
 	/** Source texture to sample from. Can be a UTexture2D or UTexture2DArray. */
 	FTextureRHIRef SourceTexture;
@@ -25,12 +27,14 @@ struct PCGCOMPUTE_API FPCGTextureReadbackDispatchParams
 /**
  * API for dispatching TextureReadback operations to the GPU.
  */
-class PCGCOMPUTE_API FPCGTextureReadbackInterface
+class FPCGTextureReadbackInterface
 {
 public:
-	static void Dispatch_RenderThread(FRHICommandListImmediate& RHICmdList, const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
-	static void Dispatch_GameThread(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
+	static UE_API void Dispatch_RenderThread(FRHICommandListImmediate& RHICmdList, const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
+	static UE_API void Dispatch_GameThread(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
 
 	/** Dispatches the texture readback compute shader. Can be called from any thread. */
-	static void Dispatch(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
+	static UE_API void Dispatch(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
 };
+
+#undef UE_API

@@ -5,20 +5,24 @@
 #include "MassObserverProcessor.h"
 #include "MassStationaryISMRepresentationFragmentDestructor.generated.h"
 
+#define UE_API MASSREPRESENTATION_API
+
 
 /** 
  * This class is responsible for cleaning up ISM instances visualizing stationary entities
  */
-UCLASS()
-class MASSREPRESENTATION_API UMassStationaryISMRepresentationFragmentDestructor : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassStationaryISMRepresentationFragmentDestructor : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassStationaryISMRepresentationFragmentDestructor();
+	UE_API UMassStationaryISMRepresentationFragmentDestructor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

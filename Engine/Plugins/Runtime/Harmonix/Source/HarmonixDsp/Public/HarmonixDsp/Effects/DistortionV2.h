@@ -9,58 +9,60 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
 
+#define UE_API HARMONIXDSP_API
+
 namespace Harmonix::Dsp::Effects
 {
 
-	class HARMONIXDSP_API FDistortionV2
+	class FDistortionV2
 	{
 	public:
-		FDistortionV2(uint32 SampleRate = 48000, uint32 MaxRenderBufferSize = 128);
-		void Setup(uint32 SampleRate, uint32 MaxRenderBufferSize);
+		UE_API FDistortionV2(uint32 SampleRate = 48000, uint32 MaxRenderBufferSize = 128);
+		UE_API void Setup(uint32 SampleRate, uint32 MaxRenderBufferSize);
 		virtual ~FDistortionV2() {};
 
-		void Process(const TArray<TArrayView<const float>>& InBuffer, const TArray<TArrayView<float>>& OutBuffer);
+		UE_API void Process(const TArray<TArrayView<const float>>& InBuffer, const TArray<TArrayView<float>>& OutBuffer);
 
-		void  SetInputGainDb(float InGainDb, bool Snap = false);
-		float GetInputGainDb() const;
+		UE_API void  SetInputGainDb(float InGainDb, bool Snap = false);
+		UE_API float GetInputGainDb() const;
 
-		void SetInputGain(float InGain, bool Snap = false);
+		UE_API void SetInputGain(float InGain, bool Snap = false);
 		float GetInputGain() const { return InputGain; }
 
-		void  SetOutputGainDb(float InGainDb, bool Snap = false);
-		float GetOutputGainDb() const;
+		UE_API void  SetOutputGainDb(float InGainDb, bool Snap = false);
+		UE_API float GetOutputGainDb() const;
 
-		void SetOutputGain(float InGain, bool Snap = false);
+		UE_API void SetOutputGain(float InGain, bool Snap = false);
 		float GetOutputGain() const { return OutputGain; }
 
-		void  SetDryGainDb(float InGainDb, bool Snap = false);
-		float GetDryGainDb() const;
+		UE_API void  SetDryGainDb(float InGainDb, bool Snap = false);
+		UE_API float GetDryGainDb() const;
 
-		void SetDryGain(float InGain, bool Snap = false);
+		UE_API void SetDryGain(float InGain, bool Snap = false);
 		float GetDryGain() const { return DryGain; }
 
-		void  SetWetGainDb(float InGainDb, bool Snap = false);
-		float GetWetGainDb() const;
+		UE_API void  SetWetGainDb(float InGainDb, bool Snap = false);
+		UE_API float GetWetGainDb() const;
 
-		void SetWetGain(float InGain, bool Snap = false);
+		UE_API void SetWetGain(float InGain, bool Snap = false);
 		float GetWetGain() const { return WetGain; }
 
-		void  SetMix(float Mix, bool Snap = false);
-		void  SetDCOffset(float Offset, bool Snap = false);
+		UE_API void  SetMix(float Mix, bool Snap = false);
+		UE_API void  SetDCOffset(float Offset, bool Snap = false);
 
 		float GetDCOffset() const { return DCAdjust; }
-		void  SetType(uint8 InType);
-		void  SetType(EDistortionTypeV2 Type);
+		UE_API void  SetType(uint8 InType);
+		UE_API void  SetType(EDistortionTypeV2 Type);
 		EDistortionTypeV2 GetType() const { return Type; }
-		void SetupFilter(int32 Index, const FDistortionFilterSettings& InSettings);
+		UE_API void SetupFilter(int32 Index, const FDistortionFilterSettings& InSettings);
 		int32  GetFilterPasses(int32 Index) { return FilterPasses[Index]; }
-		void SetOversample(bool Oversample, int32 RenderBufferSizeFrames);
+		UE_API void SetOversample(bool Oversample, int32 RenderBufferSizeFrames);
 		bool GetOversample() const { return DoOversampling; }
-		void SetSampleRate(uint32 SampleRate);
+		UE_API void SetSampleRate(uint32 SampleRate);
 
-		void Setup(const FDistortionSettingsV2& Settings, uint32 SampleRate, uint32 RenderBufferSizeFrames, bool Snap);
+		UE_API void Setup(const FDistortionSettingsV2& Settings, uint32 SampleRate, uint32 RenderBufferSizeFrames, bool Snap);
 
-		void Reset();
+		UE_API void Reset();
 
 		static const int32 kMaxChannels = 8;
 		static const int32 kMaxFilterPasses = 3;
@@ -90,8 +92,10 @@ namespace Harmonix::Dsp::Effects
 		uint32					SampleRate;
 
 		static const uint32   kNumFilterTaps = 32;
-		static const float    kOversamplingFilterTaps[kNumFilterTaps];
+		static UE_API const float    kOversamplingFilterTaps[kNumFilterTaps];
 
 		mutable FCriticalSection SettingsLock;
 	};
 }
+
+#undef UE_API

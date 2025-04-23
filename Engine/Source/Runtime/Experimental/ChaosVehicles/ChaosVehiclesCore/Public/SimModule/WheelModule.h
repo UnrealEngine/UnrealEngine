@@ -4,6 +4,8 @@
 
 #include "SimModule/TorqueSimModule.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 namespace Chaos
 {
 	struct FAllInputs;
@@ -11,7 +13,7 @@ namespace Chaos
 	class FClusterUnionPhysicsProxy;
 	struct FModuleNetData;
 
-	struct CHAOSVEHICLESCORE_API FWheelSimModuleData
+	struct FWheelSimModuleData
 		: public FTorqueSimModuleData
 		, public Chaos::TSimulationModuleTypeable<class FWheelSimModule,FWheelSimModuleData>
 	{
@@ -35,18 +37,18 @@ namespace Chaos
 
 	};
 
-	struct CHAOSVEHICLESCORE_API FWheelOutputData
+	struct FWheelOutputData
 		: public FSimOutputData
 		, public Chaos::TSimulationModuleTypeable<class FWheelSimModule,FWheelOutputData>
 	{
 		virtual FSimOutputData* MakeNewData() override { return FWheelOutputData::MakeNew(); }
 		static FSimOutputData* MakeNew() { return new FWheelOutputData(); }
 		
-		virtual void FillOutputState(const ISimulationModuleBase* SimModule) override;
-		virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha) override;
+		UE_API virtual void FillOutputState(const ISimulationModuleBase* SimModule) override;
+		UE_API virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha) override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		virtual FString ToString() override;
+		UE_API virtual FString ToString() override;
 #endif
 
 		bool bTouchingGround;
@@ -60,7 +62,7 @@ namespace Chaos
 		//PhysMaterial
 	};
 
-	struct CHAOSVEHICLESCORE_API FWheelSettings
+	struct FWheelSettings
 	{
 		FWheelSettings()
 			: Radius(30.0f)
@@ -118,12 +120,12 @@ namespace Chaos
 
 	};
 
-	class CHAOSVEHICLESCORE_API FWheelSimModule : public FWheelBaseInterface, public TSimModuleSettings<FWheelSettings>, public TSimulationModuleTypeable<FWheelSimModule>
+	class FWheelSimModule : public FWheelBaseInterface, public TSimModuleSettings<FWheelSettings>, public TSimulationModuleTypeable<FWheelSimModule>
 	{
 		friend FWheelOutputData;
 	public:
 		DEFINE_CHAOSSIMTYPENAME(FWheelSimModule);
-		FWheelSimModule(const FWheelSettings& Settings);
+		UE_API FWheelSimModule(const FWheelSettings& Settings);
 
 		virtual TSharedPtr<FModuleNetData> GenerateNetData(const int32 SimArrayIndex) const override
 		{
@@ -142,11 +144,11 @@ namespace Chaos
 
 		virtual const FString GetDebugName() const { return TEXT("Wheel"); }
 
-		virtual bool GetDebugString(FString& StringOut) const override;
+		UE_API virtual bool GetDebugString(FString& StringOut) const override;
 
-		virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
+		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 
-		virtual void Animate() override;
+		UE_API virtual void Animate() override;
 
 		virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override { return (InType & TorqueBased) || (InType & Velocity); }
 
@@ -189,7 +191,7 @@ namespace Chaos
 	};
 
 	
-	class CHAOSVEHICLESCORE_API FWheelSimFactory
+	class FWheelSimFactory
 			: public FSimFactoryModule<FWheelSimModuleData>
 			, public TSimulationModuleTypeable<FWheelSimModule,FWheelSimFactory>
 			, public TSimFactoryAutoRegister<FWheelSimFactory>
@@ -200,3 +202,5 @@ namespace Chaos
 	};
 
 } // namespace Chaos
+
+#undef UE_API

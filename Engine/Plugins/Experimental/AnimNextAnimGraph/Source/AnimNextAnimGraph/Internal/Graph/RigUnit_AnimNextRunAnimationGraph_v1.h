@@ -9,6 +9,8 @@
 
 #include "RigUnit_AnimNextRunAnimationGraph_v1.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 USTRUCT()
 struct FAnimNextRunGraphWorkData_v1
 {
@@ -20,12 +22,12 @@ struct FAnimNextRunGraphWorkData_v1
 
 /** Runs an animation graph */
 USTRUCT(meta=(Hidden, DisplayName="Run Graph (Deprecated)", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Trait,Stack"))
-struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextRunAnimationGraph_v1 : public FRigUnit_AnimNextBase
+struct FRigUnit_AnimNextRunAnimationGraph_v1 : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	UE_API void Execute();
 
 	// Graph to run
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, ExportAsReference="true"))
@@ -54,3 +56,5 @@ struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextRunAnimationGraph_v1 : public FRig
 	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "BeginExecution", meta = (Input, Output))
 	FAnimNextExecuteContext ExecuteContext;
 };
+
+#undef UE_API

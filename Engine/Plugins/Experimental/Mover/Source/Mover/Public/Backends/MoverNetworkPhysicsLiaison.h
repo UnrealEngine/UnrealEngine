@@ -8,6 +8,8 @@
 #include "PhysicsMover/PhysicsMoverSimulationTypes.h"
 #include "MoverNetworkPhysicsLiaison.generated.h"
 
+#define UE_API MOVER_API
+
 class UCommonLegacyMovementSettings;
 
 //@todo DanH: Rename to UMoverCharacterPhysicsLiaisonComponent
@@ -18,43 +20,45 @@ class UCommonLegacyMovementSettings;
  * MoverNetworkPhysicsLiaisonComponent: This component acts as a middleman between an actor's Mover component and the chaos physics network prediction system.
  * This class is set on a Mover component as the "back end".
  */
-UCLASS()
-class MOVER_API UMoverNetworkPhysicsLiaisonComponent : public UMoverNetworkPhysicsLiaisonComponentBase
+UCLASS(MinimalAPI)
+class UMoverNetworkPhysicsLiaisonComponent : public UMoverNetworkPhysicsLiaisonComponentBase
 {
 	GENERATED_BODY()
 
 public:
-	UMoverNetworkPhysicsLiaisonComponent();
+	UE_API UMoverNetworkPhysicsLiaisonComponent();
 
 	// UObject interface
-	virtual void OnRegister() override;
-	virtual bool HasValidPhysicsState() const override;
-	virtual void OnCreatePhysicsState() override;
-	virtual void OnDestroyPhysicsState() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual bool HasValidPhysicsState() const override;
+	UE_API virtual void OnCreatePhysicsState() override;
+	UE_API virtual void OnDestroyPhysicsState() override;
 
 #if WITH_EDITOR
-	virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const override;
+	UE_API virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const override;
 #endif
 	
-	virtual void ConsumeOutput_External(const FPhysicsMoverAsyncOutput& Output, const double OutputTimeInSeconds) override;
-	virtual void PostPhysicsUpdate_External() override;
-	virtual void OnContactModification_Internal(const FPhysicsMoverAsyncInput& Input, Chaos::FCollisionContactModifier& Modifier) const override;
+	UE_API virtual void ConsumeOutput_External(const FPhysicsMoverAsyncOutput& Output, const double OutputTimeInSeconds) override;
+	UE_API virtual void PostPhysicsUpdate_External() override;
+	UE_API virtual void OnContactModification_Internal(const FPhysicsMoverAsyncInput& Input, Chaos::FCollisionContactModifier& Modifier) const override;
 
 protected:
-	virtual bool HasValidState() const override;
+	UE_API virtual bool HasValidState() const override;
 
-	virtual bool CanProcessInputs_Internal(const FPhysicsMoverAsyncInput& Input) const override;
-	virtual void PerformProcessInputs_Internal(int32 PhysicsStep, float DeltaTime, const FPhysicsMoverAsyncInput& Input) const override;
-	virtual bool CanSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input) const override;
-	virtual void PerformPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, FPhysicsMoverAsyncOutput& Output) const override;
-	virtual Chaos::FPhysicsObject* GetControlledPhysicsObject() const override;
-	virtual void HandleComponentPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange) override;
+	UE_API virtual bool CanProcessInputs_Internal(const FPhysicsMoverAsyncInput& Input) const override;
+	UE_API virtual void PerformProcessInputs_Internal(int32 PhysicsStep, float DeltaTime, const FPhysicsMoverAsyncInput& Input) const override;
+	UE_API virtual bool CanSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input) const override;
+	UE_API virtual void PerformPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, FPhysicsMoverAsyncOutput& Output) const override;
+	UE_API virtual Chaos::FPhysicsObject* GetControlledPhysicsObject() const override;
+	UE_API virtual void HandleComponentPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange) override;
 	
-	void DestroyConstraint();
-	void SetupConstraint();
+	UE_API void DestroyConstraint();
+	UE_API void SetupConstraint();
 
-	void UpdateConstraintSettings();
+	UE_API void UpdateConstraintSettings();
 	
 	TUniquePtr<Chaos::FCharacterGroundConstraint> Constraint;
 	TObjectPtr<UCommonLegacyMovementSettings> CommonMovementSettings;
 };
+
+#undef UE_API

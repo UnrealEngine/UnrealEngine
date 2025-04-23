@@ -12,8 +12,10 @@
 
 #include "RigPhysicsJointComponent.generated.h"
 
+#define UE_API CONTROLRIGPHYSICS_API
+
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsJointComponent : public FRigBaseComponent
+struct FRigPhysicsJointComponent : public FRigBaseComponent
 {
 public:
 
@@ -45,16 +47,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsDriveData DriveData;
 
-	virtual void Save(FArchive& Ar) override;
-	virtual void Load(FArchive& Ar) override;
+	UE_API virtual void Save(FArchive& Ar) override;
+	UE_API virtual void Load(FArchive& Ar) override;
 
-	virtual bool CanBeAddedTo(
+	UE_API virtual bool CanBeAddedTo(
 		const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const override;
 
-	virtual void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey) override;
+	UE_API virtual void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey) override;
 
 	virtual FName GetDefaultComponentName() const override { return GetDefaultName(); }
 
 	static FName GetDefaultName() { return TEXT("PhysicsJoint"); }
 };
 
+#undef UE_API

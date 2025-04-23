@@ -7,6 +7,8 @@
 
 #include "BaseDaySequenceActor.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 class USkyAtmosphereComponent;
 class USkyLightComponent;
 class UVolumetricCloudComponent;
@@ -18,20 +20,20 @@ class UStaticMeshComponent;
  * A self-registering Day Sequence Actor with a simple set of lighting components (some of which are optional).
  * Can be used as-is or extended by derived classes (see ASunPositionDaySequenceActor).
  */
-UCLASS(Blueprintable, HideCategories=(Tags, Networking, LevelInstance))
-class DAYSEQUENCE_API ABaseDaySequenceActor
+UCLASS(MinimalAPI, Blueprintable, HideCategories=(Tags, Networking, LevelInstance))
+class ABaseDaySequenceActor
 	: public ADaySequenceActor
 {
 	GENERATED_BODY()
 
 public:
-	ABaseDaySequenceActor(const FObjectInitializer& Init);
+	UE_API ABaseDaySequenceActor(const FObjectInitializer& Init);
 
 protected:
 	
 	/** BeginPlay and OnConstruction overrides auto-register this actor with the DaySequenceSubsystem. */
-	virtual void BeginPlay() override;
-	virtual void OnConstruction(const FTransform& Transform) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void OnConstruction(const FTransform& Transform) override;
 
 protected:
 
@@ -60,3 +62,5 @@ protected:
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Day Sequence", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UStaticMeshComponent> SkySphereComponent;
 };
+
+#undef UE_API

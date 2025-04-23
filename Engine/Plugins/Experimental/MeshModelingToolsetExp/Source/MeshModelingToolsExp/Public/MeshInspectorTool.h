@@ -17,6 +17,8 @@
 #include "FaceGroupUtil.h"
 #include "MeshInspectorTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 // predeclarations
 struct FMeshDescription;
@@ -25,16 +27,16 @@ class UMaterialInstanceDynamic;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshInspectorToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UMeshInspectorToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -49,8 +51,8 @@ enum class EMeshInspectorToolDrawIndexMode : uint8
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshInspectorProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshInspectorProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -147,8 +149,8 @@ enum class EMeshInspectorMaterialMode : uint8
 
 
 // material settings for mesh inspector tool
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshInspectorMaterialProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshInspectorMaterialProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -176,7 +178,7 @@ public:
 	TArray<FString> UVChannelNamesList;
 
 	UFUNCTION()
-	const TArray<FString>& GetUVChannelNamesFunc() const;
+	UE_API const TArray<FString>& GetUVChannelNamesFunc() const;
 
 
 	/** Toggle flat shading on/off */
@@ -206,14 +208,14 @@ public:
 	TObjectPtr<UMaterialInstanceDynamic> ActiveCustomMaterial = nullptr;
 
 	// Needs custom restore in order to call setup
-	virtual void RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier = TEXT("")) override;
+	UE_API virtual void RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier = TEXT("")) override;
 
-	void Setup();
+	UE_API void Setup();
 
-	void UpdateMaterials();
-	UMaterialInterface* GetActiveOverrideMaterial() const;
+	UE_API void UpdateMaterials();
+	UE_API UMaterialInterface* GetActiveOverrideMaterial() const;
 	
-	void UpdateUVChannels(int32 UVChannelIndex, const TArray<FString>& UVChannelNames, bool bUpdateSelection = true);
+	UE_API void UpdateUVChannels(int32 UVChannelIndex, const TArray<FString>& UVChannelNames, bool bUpdateSelection = true);
 };
 
 
@@ -226,27 +228,27 @@ public:
 /**
  * Mesh Inspector Tool for visualizing mesh information
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshInspectorTool : public USingleSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UMeshInspectorTool : public USingleSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
-	UMeshInspectorTool();
+	UE_API UMeshInspectorTool();
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return false; }
-	virtual bool HasAccept() const override;
-	virtual bool CanAccept() const override;
+	UE_API virtual bool HasAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -256,8 +258,8 @@ public:
 
 public:
 
-	virtual void IncreaseLineWidthAction();
-	virtual void DecreaseLineWidthAction();
+	UE_API virtual void IncreaseLineWidthAction();
+	UE_API virtual void DecreaseLineWidthAction();
 
 protected:
 
@@ -291,19 +293,21 @@ protected:
 	TArray<int> GroupBoundaryEdges;
 	TArray<int> MissingUVTriangleEdges;
 
-	void UpdateVisualization();
-	void Precompute();
+	UE_API void UpdateVisualization();
+	UE_API void Precompute();
 
 	FViewCameraState CameraState;
 	FTransform LocalToWorldTransform;
 
 	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> MeshAABBTree;
-	UE::Geometry::FDynamicMeshAABBTree3* GetSpatial();
+	UE_API UE::Geometry::FDynamicMeshAABBTree3* GetSpatial();
 
 	TUniquePtr<UE::Geometry::FPolygroupSet> ActiveGroupSet;
-	void OnSelectedGroupLayerChanged();
-	void UpdateActiveGroupLayer();
+	UE_API void OnSelectedGroupLayerChanged();
+	UE_API void UpdateActiveGroupLayer();
 
 	bool bDrawGroupsDataValid = false;
 	UE::Geometry::FGroupVisualizationCache GroupVisualizationCache;
 };
+
+#undef UE_API

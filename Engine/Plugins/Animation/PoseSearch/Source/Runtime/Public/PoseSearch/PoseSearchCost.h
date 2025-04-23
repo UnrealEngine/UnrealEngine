@@ -5,7 +5,7 @@
 #include "PoseSearchCost.generated.h"
 
 USTRUCT()
-struct POSESEARCH_API FPoseSearchCost
+struct FPoseSearchCost
 {
 	GENERATED_BODY()
 public:

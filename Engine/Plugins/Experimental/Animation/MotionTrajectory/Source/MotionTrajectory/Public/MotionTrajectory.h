@@ -22,7 +22,7 @@ public:
 
 // Specifies the chosen domain parameters for trajectory sample retention and creation
 USTRUCT(BlueprintType, Category="Motion Trajectory")
-struct MOTIONTRAJECTORY_API FMotionTrajectorySettings
+struct FMotionTrajectorySettings
 {
 	GENERATED_BODY()
 

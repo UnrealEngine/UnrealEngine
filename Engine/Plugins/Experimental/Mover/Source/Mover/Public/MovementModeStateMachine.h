@@ -8,6 +8,8 @@
 #include "InstantMovementEffect.h"
 #include "MovementModeStateMachine.generated.h"
 
+#define UE_API MOVER_API
+
 struct FProposedMove;
 class UImmediateMovementModeTransition;
 class UMovementModeTransition;
@@ -18,49 +20,49 @@ class UMovementModeTransition;
  * - Queuing a mode that is already active will cause it to exit and re-enter
  * - Modes only switch during simulation tick
  */
- UCLASS()
-class MOVER_API UMovementModeStateMachine : public UObject
+ UCLASS(MinimalAPI)
+class UMovementModeStateMachine : public UObject
 {
 	 GENERATED_UCLASS_BODY()
 
 public:
-	void RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode=false);
-	void RegisterMovementMode(FName ModeName, TSubclassOf<UBaseMovementMode> ModeType, bool bIsDefaultMode=false);
+	UE_API void RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode=false);
+	UE_API void RegisterMovementMode(FName ModeName, TSubclassOf<UBaseMovementMode> ModeType, bool bIsDefaultMode=false);
 
-	void UnregisterMovementMode(FName ModeName);
-	void ClearAllMovementModes();
+	UE_API void UnregisterMovementMode(FName ModeName);
+	UE_API void ClearAllMovementModes();
 
-	void RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
-	void UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
-	void ClearAllGlobalTransitions();
+	UE_API void RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
+	UE_API void UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
+	UE_API void ClearAllGlobalTransitions();
 
-	void SetDefaultMode(FName NewDefaultModeName);
+	UE_API void SetDefaultMode(FName NewDefaultModeName);
 
-	void QueueNextMode(FName DesiredNextModeName, bool bShouldReenter=false);
-	void SetModeImmediately(FName DesiredModeName, bool bShouldReenter=false);
-	void ClearQueuedMode();
+	UE_API void QueueNextMode(FName DesiredNextModeName, bool bShouldReenter=false);
+	UE_API void SetModeImmediately(FName DesiredModeName, bool bShouldReenter=false);
+	UE_API void ClearQueuedMode();
 
-	void OnSimulationTick(USceneComponent* UpdatedComponent, UPrimitiveComponent* UpdatedPrimitive, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState);
- 	void OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
-	void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
+	UE_API void OnSimulationTick(USceneComponent* UpdatedComponent, UPrimitiveComponent* UpdatedPrimitive, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState);
+ 	UE_API void OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
+	UE_API void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
 
 	FName GetCurrentModeName() const { return CurrentModeName; }
 
-	const UBaseMovementMode* GetCurrentMode() const;
+	UE_API const UBaseMovementMode* GetCurrentMode() const;
 
-	const UBaseMovementMode* FindMovementMode(FName ModeName) const;
+	UE_API const UBaseMovementMode* FindMovementMode(FName ModeName) const;
 
-	void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
+	UE_API void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 	
- 	void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Effect);
+ 	UE_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Effect);
 
-	FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
+	UE_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 
- 	void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
+ 	UE_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
  	
 protected:
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UBaseMovementMode>> Modes;
@@ -95,12 +97,14 @@ private:
 	mutable FRWLock ModifiersQueueLock;
 	mutable FRWLock ModifierCancelQueueLock;
 
-	void ConstructDefaultModes();
-	void AdvanceToNextMode();
-	void FlushQueuedMovesToGroup(FLayeredMoveGroup& Group);
- 	void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
- 	void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
- 	void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
- 	bool ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState);
-	AActor* GetOwnerActor() const;
+	UE_API void ConstructDefaultModes();
+	UE_API void AdvanceToNextMode();
+	UE_API void FlushQueuedMovesToGroup(FLayeredMoveGroup& Group);
+ 	UE_API void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
+ 	UE_API void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
+ 	UE_API void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
+ 	UE_API bool ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState);
+	UE_API AActor* GetOwnerActor() const;
 };
+
+#undef UE_API

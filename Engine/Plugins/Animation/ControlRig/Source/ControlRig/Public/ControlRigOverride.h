@@ -36,7 +36,7 @@ public:
 	static inline constexpr int32 PathSeparatorLength = 2;
 	static inline constexpr TCHAR ArraySeparator = TEXT('[');
 
-	UE_API FControlRigOverrideValue()
+	FControlRigOverrideValue()
 	{}
 
 	// constructor given the path and the subject (the instance representing the memory)
@@ -371,7 +371,7 @@ public:
 	UE_API static UControlRigOverrideAsset* CreateOverrideAsset(const FString& InLongName);
 	UE_API static UControlRigOverrideAsset* CreateOverrideAssetInDeveloperFolder(const UObject* InSubject);
 
-	UE_API FControlRigOverrideChanged& OnChanged() { return OverrideChangedDelegate; }
+	FControlRigOverrideChanged& OnChanged() { return OverrideChangedDelegate; }
 	UE_API void BroadcastChanged();
 
 private:

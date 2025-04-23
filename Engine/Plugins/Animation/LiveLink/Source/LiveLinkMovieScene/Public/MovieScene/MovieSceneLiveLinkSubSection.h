@@ -9,6 +9,8 @@
 #include "Templates/SubclassOf.h"
 #include "MovieSceneLiveLinkSubSection.generated.h"
 
+#define UE_API LIVELINKMOVIESCENE_API
+
 class ULiveLinkRole;
 struct FMovieSceneChannelProxyData;
 
@@ -37,14 +39,14 @@ namespace MovieSceneLiveLinkSectionUtils
  * Base class to manage recording live link data structure properties
  * If user specifics data need to be managed in a certain way, create your own sub section
  */
-UCLASS(Abstract)
-class LIVELINKMOVIESCENE_API UMovieSceneLiveLinkSubSection : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UMovieSceneLiveLinkSubSection : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UMovieSceneLiveLinkSubSection(const FObjectInitializer& ObjectInitializer);
+	UE_API UMovieSceneLiveLinkSubSection(const FObjectInitializer& ObjectInitializer);
 	
 
 public:
@@ -53,7 +55,7 @@ public:
 	 * Called when creating the section for the first time. Will setup the subject role and the static data
 	 * Should create the channels associated with the subsection
 	 */
-	virtual void Initialize(TSubclassOf<ULiveLinkRole> InSubjectRole, const TSharedPtr<FLiveLinkStaticDataStruct>& InStaticData);
+	UE_API virtual void Initialize(TSubclassOf<ULiveLinkRole> InSubjectRole, const TSharedPtr<FLiveLinkStaticDataStruct>& InStaticData);
 
 	/**
 	 * Links the channels of the subsection to the sections's channels proxy
@@ -73,21 +75,21 @@ public:
 	/**
 	 * Gets the number of channels associated with this sub section
 	 */
-	virtual int32 GetChannelCount() const;
+	UE_API virtual int32 GetChannelCount() const;
 
 	/**
 	 * Return true if this sub section can manage the specified role
 	 */
 	virtual bool IsRoleSupported(const TSubclassOf<ULiveLinkRole>& RoleToSupport) const { return false; }
-	static TArray<TSubclassOf<UMovieSceneLiveLinkSubSection>> GetLiveLinkSubSectionForRole(const TSubclassOf<ULiveLinkRole>& RoleToSupport);
+	static UE_API TArray<TSubclassOf<UMovieSceneLiveLinkSubSection>> GetLiveLinkSubSectionForRole(const TSubclassOf<ULiveLinkRole>& RoleToSupport);
 
-	void SetStaticData(const TSharedPtr<FLiveLinkStaticDataStruct>& InStaticData);
+	UE_API void SetStaticData(const TSharedPtr<FLiveLinkStaticDataStruct>& InStaticData);
 
-	FLiveLinkPropertyData* GetPropertyData(int32 InPropertyIndex);
+	UE_API FLiveLinkPropertyData* GetPropertyData(int32 InPropertyIndex);
 
 public:
 	//~ UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 
 public:
@@ -102,3 +104,5 @@ public:
 protected:
 	TSharedPtr<FLiveLinkStaticDataStruct> StaticData;
 };
+
+#undef UE_API

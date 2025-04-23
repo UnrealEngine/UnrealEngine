@@ -7,6 +7,8 @@
 
 #include "NormalizeRotations.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 /*
  * Normalize Keyframe Rotations Task
  *
@@ -14,12 +16,14 @@
  * back the result onto the stack.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextNormalizeKeyframeRotationsTask : public FAnimNextEvaluationTask
+struct FAnimNextNormalizeKeyframeRotationsTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextNormalizeKeyframeRotationsTask)
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 };
+
+#undef UE_API

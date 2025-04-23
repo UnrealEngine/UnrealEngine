@@ -276,7 +276,7 @@ private:
 };
 
 
-class ELECTRADECODERS_API FElectraBitstreamWriter
+class FElectraBitstreamWriter
 {
 public:
 	FElectraBitstreamWriter()

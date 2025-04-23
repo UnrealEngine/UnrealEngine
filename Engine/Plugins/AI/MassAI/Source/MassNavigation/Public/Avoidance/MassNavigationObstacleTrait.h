@@ -5,12 +5,16 @@
 #include "MassEntityTraitBase.h"
 #include "MassNavigationObstacleTrait.generated.h"
 
-UCLASS(meta = (DisplayName = "Navigation Obstacle"))
-class MASSNAVIGATION_API UMassNavigationObstacleTrait : public UMassEntityTraitBase
+#define UE_API MASSNAVIGATION_API
+
+UCLASS(MinimalAPI, meta = (DisplayName = "Navigation Obstacle"))
+class UMassNavigationObstacleTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
 };
+
+#undef UE_API

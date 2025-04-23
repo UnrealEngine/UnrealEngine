@@ -6,6 +6,8 @@
 #include "AnimNextExecuteContext.h"
 #include "RigUnit_AnimNextGraphEvaluator.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FAnimNextGraphEvaluatorExecuteDefinition;
 
 /**
@@ -15,19 +17,21 @@ struct FAnimNextGraphEvaluatorExecuteDefinition;
  * It also holds all latent/lazy pins that the graph references in the editor.
  */
 USTRUCT(meta=(Hidden, DisplayName="Animation Runtime Output", Category="Events", NodeColor="1, 0, 0"))
-struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextGraphEvaluator : public FRigUnit_AnimNextBase
+struct FRigUnit_AnimNextGraphEvaluator : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
 	UPROPERTY(meta = (Input, Output))
 	FAnimNextExecuteContext ExecuteContext;
 
-	static void StaticExecute(FRigVMExtendedExecuteContext& RigVMExecuteContext, FRigVMMemoryHandleArray RigVMMemoryHandles, FRigVMPredicateBranchArray RigVMBranches);
+	static UE_API void StaticExecute(FRigVMExtendedExecuteContext& RigVMExecuteContext, FRigVMMemoryHandleArray RigVMMemoryHandles, FRigVMPredicateBranchArray RigVMBranches);
 
 	// The graph evaluator entry point is dynamically registered because it can have any number of latent pins with their own name/type
 	// RigVM requires a mapping between argument list and method name and so we register things manually
-	static void RegisterExecuteMethod(const FAnimNextGraphEvaluatorExecuteDefinition& ExecuteDefinition);
+	static UE_API void RegisterExecuteMethod(const FAnimNextGraphEvaluatorExecuteDefinition& ExecuteDefinition);
 
 	// Returns an existing execute method, if found. Otherwise, nullptr is returned.
-	static const FAnimNextGraphEvaluatorExecuteDefinition* FindExecuteMethod(uint32 ExecuteMethodHash);
+	static UE_API const FAnimNextGraphEvaluatorExecuteDefinition* FindExecuteMethod(uint32 ExecuteMethodHash);
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "NetworkPredictionDriver.h"
 #include "NetworkPredictionID.h"
 
+#define UE_API NETWORKPREDICTION_API
+
 enum ENetRole : int;
 struct FNetworkPredictionInstanceArchetype;
 struct FNetworkPredictionInstanceConfig;
@@ -129,7 +131,7 @@ class UGameInstance;
 template<typename Model>
 struct TNetworkedSimulationState;
 
-class NETWORKPREDICTION_API FNetworkPredictionTrace
+class FNetworkPredictionTrace
 {
 public:
 
@@ -141,33 +143,33 @@ public:
 		TraceSimulationCreated_Internal(ID, Builder);
 	}
 
-	static void TraceWorldFrameStart(UGameInstance* GameInstance, float DeltaSeconds);
-	static void TraceSimulationConfig(int32 TraceID, ENetRole NetRole, bool bHasNetConnection, const FNetworkPredictionInstanceArchetype& Archetype, const FNetworkPredictionInstanceConfig& Config, int32 ServiceMask);
+	static UE_API void TraceWorldFrameStart(UGameInstance* GameInstance, float DeltaSeconds);
+	static UE_API void TraceSimulationConfig(int32 TraceID, ENetRole NetRole, bool bHasNetConnection, const FNetworkPredictionInstanceArchetype& Archetype, const FNetworkPredictionInstanceConfig& Config, int32 ServiceMask);
 
-	static void TracePIEStart();
-	static void TraceWorldPreInit();
-	static void TraceSystemFault(const TCHAR* Fmt, ...);
+	static UE_API void TracePIEStart();
+	static UE_API void TraceWorldPreInit();
+	static UE_API void TraceSystemFault(const TCHAR* Fmt, ...);
 
-	static void TraceSimulationScope(int32 TraceID);
+	static UE_API void TraceSimulationScope(int32 TraceID);
 
-	static void TraceTick(int32 StartMS, int32 DeltaMS, int32 OutputFrame);
-	static void TraceSimTick(int32 TraceID);
+	static UE_API void TraceTick(int32 StartMS, int32 DeltaMS, int32 OutputFrame);
+	static UE_API void TraceSimTick(int32 TraceID);
 	// Used to lazy update user state after a simtick
-	static void TraceSimState(int32 TraceID);
+	static UE_API void TraceSimState(int32 TraceID);
 
-	static void TraceNetRecv(int32 Frame, int32 TimeMS);
+	static UE_API void TraceNetRecv(int32 Frame, int32 TimeMS);
 	
-	static void TraceReconcile(const FAnsiStringView& StrView); 
+	static UE_API void TraceReconcile(const FAnsiStringView& StrView); 
 
-	static void TraceShouldReconcile(int32 TraceID);
-	static void TraceRollbackInject(int32 TraceID);
+	static UE_API void TraceShouldReconcile(int32 TraceID);
+	static UE_API void TraceRollbackInject(int32 TraceID);
 
-	static void TracePushInputFrame(int32 Frame);
-	static void TraceFixedTickOffset(int32 Offset, bool bChanged);
-	static void TraceBufferedInput(int32 NumBufferedFrames, bool bFault);
-	static void TraceProduceInput(int32 TraceID);
+	static UE_API void TracePushInputFrame(int32 Frame);
+	static UE_API void TraceFixedTickOffset(int32 Offset, bool bChanged);
+	static UE_API void TraceBufferedInput(int32 NumBufferedFrames, bool bFault);
+	static UE_API void TraceProduceInput(int32 TraceID);
 
-	static void TraceOOBStateMod(int32 SimulationId, int32 Frame, const FAnsiStringView& StrView);
+	static UE_API void TraceOOBStateMod(int32 SimulationId, int32 Frame, const FAnsiStringView& StrView);
 
 	enum class ETraceUserState : uint8
 	{
@@ -259,13 +261,14 @@ public:
 
 private:
 
-	static void TraceSimulationCreated_Internal(FNetworkPredictionID ID, FStringBuilderBase& Builder);
+	static UE_API void TraceSimulationCreated_Internal(FNetworkPredictionID ID, FStringBuilderBase& Builder);
 
 	// ----------------------------------------------------------------------------------
 	
 
-	static void TraceUserState_Internal(ETraceUserState StateType, FAnsiStringBuilderBase& Builder);
+	static UE_API void TraceUserState_Internal(ETraceUserState StateType, FAnsiStringBuilderBase& Builder);
 
 	friend struct FScopedSimulationTraceHelper;
 };
 
+#undef UE_API

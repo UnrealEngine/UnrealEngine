@@ -20,6 +20,8 @@
 
 #include <type_traits>
 
+#define UE_API MUTABLERUNTIME_API
+
 class FString;
 
 namespace mu
@@ -207,7 +209,7 @@ namespace mu
     * The mesh also includes layout information for every texture channel for internal usage, and it can be ignored.
     * The meshes are always assumed to be triangle list primitives.
     */
-    class MUTABLERUNTIME_API FMesh : public FResource
+    class FMesh : public FResource
     {
 	public:
 
@@ -220,66 +222,66 @@ namespace mu
         //-----------------------------------------------------------------------------------------
 				
 		/** Create a new empty mesh that repreents an external resource mesh. */
-		static TSharedPtr<FMesh> CreateAsReference(uint32 ID, bool bForceLoad);
+		static UE_API TSharedPtr<FMesh> CreateAsReference(uint32 ID, bool bForceLoad);
 
         /** Deep clone this mesh. */
-        TSharedPtr<FMesh> Clone() const;
+        UE_API TSharedPtr<FMesh> Clone() const;
 		
 		/** Clone with flags allowing to not include some parts in the cloned mesh */
-		TSharedPtr<FMesh> Clone(EMeshCopyFlags Flags) const;
+		UE_API TSharedPtr<FMesh> Clone(EMeshCopyFlags Flags) const;
 
 		/** Copy form another mesh. */
-		void CopyFrom(const FMesh& From, EMeshCopyFlags Flags = EMeshCopyFlags::AllFlags);
+		UE_API void CopyFrom(const FMesh& From, EMeshCopyFlags Flags = EMeshCopyFlags::AllFlags);
 
         /** Serialisation */
-        static void Serialise(const FMesh* InMesh, FOutputArchive& Arch );
-        static TSharedPtr<FMesh> StaticUnserialise(FInputArchive& Arch);
+        static UE_API void Serialise(const FMesh* InMesh, FOutputArchive& Arch );
+        static UE_API TSharedPtr<FMesh> StaticUnserialise(FInputArchive& Arch);
 
 		// Resource interface
-		int32 GetDataSize() const override;
+		UE_API int32 GetDataSize() const override;
 
         //-----------------------------------------------------------------------------------------
         // Own interface
         //-----------------------------------------------------------------------------------------
 
 		/** Return true if this is a reference to an engine image. */
-		bool IsReference() const;
+		UE_API bool IsReference() const;
 
 		/** If true, this is a reference that must be resolved at compile time. */
-		bool IsForceLoad() const;
+		UE_API bool IsForceLoad() const;
 
 		/** Return the id of the engine referenced mesh. Only valid if IsReference. */
-		uint32 GetReferencedMesh() const;
+		UE_API uint32 GetReferencedMesh() const;
 
 		/** Mesh references can actually reference a morphed mesh. In that case you can set and get the morph with these functions. */
-		void SetReferencedMorph(const FString& MorphName);
-		const FString& GetReferencedMorph() const;
+		UE_API void SetReferencedMorph(const FString& MorphName);
+		UE_API const FString& GetReferencedMorph() const;
 
         //! \name Buffers
         //! \{
 
         //!
-        int32 GetIndexCount() const;
+        UE_API int32 GetIndexCount() const;
 
         /** Index buffers. They are owned by this mesh. */
-        FMeshBufferSet& GetIndexBuffers();
-        const FMeshBufferSet& GetIndexBuffers() const;
+        UE_API FMeshBufferSet& GetIndexBuffers();
+        UE_API const FMeshBufferSet& GetIndexBuffers() const;
 
         //
-        int32 GetVertexCount() const;
+        UE_API int32 GetVertexCount() const;
 
         /** Vertex buffers. They are owned by this mesh. */
-        FMeshBufferSet& GetVertexBuffers();
-        const FMeshBufferSet& GetVertexBuffers() const;
+        UE_API FMeshBufferSet& GetVertexBuffers();
+        UE_API const FMeshBufferSet& GetVertexBuffers() const;
 
-        int32 GetFaceCount() const;
+        UE_API int32 GetFaceCount() const;
 
         /**
 		 * Get the number of surfaces defined in this mesh. Surfaces are buffer-contiguous mesh
          * fragments that share common properties (usually material)
 		 */
-        int32 GetSurfaceCount() const;
-        void GetSurface(int32 SurfaceIndex,
+        UE_API int32 GetSurfaceCount() const;
+        UE_API void GetSurface(int32 SurfaceIndex,
                         int32& OutFirstVertex, int32& OutVertexCount,
                         int32& OutFirstIndex, int32& OutIndexCount,
 						int32& OutFirstBone, int32& OutBoneCount) const;
@@ -288,54 +290,54 @@ namespace mu
 		 * Return an internal id that can be used to match mesh surfaces and instance surfaces.
          * Only valid for meshes that are part of instances.
 		 */
-        uint32 GetSurfaceId(int32 SurfaceIndex) const;
+        UE_API uint32 GetSurfaceId(int32 SurfaceIndex) const;
 
         //! \}
 
 		/** Return true if the mesh has unique vertex IDs and they stored in an implicit way. 
 		* This is relevant for some mesh operations that will need to make them explicit so that the result is still correct.
 		*/
-		bool AreVertexIdsImplicit() const;
-		bool AreVertexIdsExplicit() const;
+		UE_API bool AreVertexIdsImplicit() const;
+		UE_API bool AreVertexIdsExplicit() const;
 
 		/** Create an explicit vertex buffer for vertex IDs if they are implicit. */
-		void MakeVertexIdsRelative();
+		UE_API void MakeVertexIdsRelative();
 
 		/** Ensure the format of an empty mesh includes explicit IDs. The mesh cannot have any vertex data. */
-		void MakeIdsExplicit();
+		UE_API void MakeIdsExplicit();
 
         //! \name Texture layouts
         //! \{
 
         //!
-        void AddLayout( TSharedPtr<const FLayout> );
+        UE_API void AddLayout( TSharedPtr<const FLayout> );
 
         //!
-        int32 GetLayoutCount() const;
+        UE_API int32 GetLayoutCount() const;
 
         //!
-		TSharedPtr<const FLayout> GetLayout( int32 Index) const;
+		UE_API TSharedPtr<const FLayout> GetLayout( int32 Index) const;
 
         //!
-        void SetLayout( int32 Index, TSharedPtr<const FLayout> );
+        UE_API void SetLayout( int32 Index, TSharedPtr<const FLayout> );
         //! \}
 
         //! \name Skeleton information
         //! \{
 
-        void SetSkeleton(TSharedPtr<const FSkeleton> );
-		TSharedPtr<const FSkeleton> GetSkeleton() const;
+        UE_API void SetSkeleton(TSharedPtr<const FSkeleton> );
+		UE_API TSharedPtr<const FSkeleton> GetSkeleton() const;
 
         //! \}
 
         //! \name PhysicsBody information
         //! \{
 
-        void SetPhysicsBody(TSharedPtr<const FPhysicsBody> );
-		TSharedPtr<const FPhysicsBody> GetPhysicsBody() const;
+        UE_API void SetPhysicsBody(TSharedPtr<const FPhysicsBody> );
+		UE_API TSharedPtr<const FPhysicsBody> GetPhysicsBody() const;
 
-		int32 AddAdditionalPhysicsBody(TSharedPtr<const FPhysicsBody>);
-		TSharedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
+		UE_API int32 AddAdditionalPhysicsBody(TSharedPtr<const FPhysicsBody>);
+		UE_API TSharedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
 		//int32 GetAdditionalPhysicsBodyExternalId(int32 I) const;
 
         //! \}
@@ -344,58 +346,58 @@ namespace mu
         //! \{
 
         //!
-        void SetTagCount( int32 Count );
+        UE_API void SetTagCount( int32 Count );
 
         //!
-        int32 GetTagCount() const;
+        UE_API int32 GetTagCount() const;
 
         //!
-        const FString& GetTag( int32 TagIndex ) const;
+        UE_API const FString& GetTag( int32 TagIndex ) const;
 
         //!
-        void SetTag( int32 TagIndex, const FString& Name );
+        UE_API void SetTag( int32 TagIndex, const FString& Name );
 
 		//!
-		void AddStreamedResource(uint64 ResourceId);
+		UE_API void AddStreamedResource(uint64 ResourceId);
 
 		//!
-		const TArray<uint64>& GetStreamedResources() const;
+		UE_API const TArray<uint64>& GetStreamedResources() const;
 
 		//!
-		int32 FindBonePose(const FBoneName& BoneName) const;
+		UE_API int32 FindBonePose(const FBoneName& BoneName) const;
 		
 		//!
-		void SetBonePoseCount(int32 Count);
+		UE_API void SetBonePoseCount(int32 Count);
 
 		//!
-		int32 GetBonePoseCount() const;
+		UE_API int32 GetBonePoseCount() const;
 
 		//!
-		void SetBonePose(int32 Index, const FBoneName& BoneName, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags);
+		UE_API void SetBonePose(int32 Index, const FBoneName& BoneName, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags);
 
 		//! @return - Bone identifier of the pose at 'Index'.
-		const FBoneName& GetBonePoseId(int32 BoneIndex) const;
+		UE_API const FBoneName& GetBonePoseId(int32 BoneIndex) const;
 
 		//! Return a matrix stored per bone. It is a set of 16-float values.
-		void GetBonePoseTransform(int32 BoneIndex, FTransform3f& Transform) const;
+		UE_API void GetBonePoseTransform(int32 BoneIndex, FTransform3f& Transform) const;
 
 		//! 
-		EBoneUsageFlags GetBoneUsageFlags(int32 BoneIndex) const;
+		UE_API EBoneUsageFlags GetBoneUsageFlags(int32 BoneIndex) const;
 
 		//! Set the bonemap of this mesh
-		void SetBoneMap(const TArray<FBoneName>& InBoneMap);
+		UE_API void SetBoneMap(const TArray<FBoneName>& InBoneMap);
 
 		//! Return an array containing the bonemaps of all surfaces in the mesh.
-		const TArray<FBoneName>& GetBoneMap() const;
+		UE_API const TArray<FBoneName>& GetBoneMap() const;
 
 		//!
-		int32 GetSkeletonIDsCount() const;
+		UE_API int32 GetSkeletonIDsCount() const;
 
 		//!
-		int32 GetSkeletonID(int32 SkeletonIndex) const;
+		UE_API int32 GetSkeletonID(int32 SkeletonIndex) const;
 
 		//!
-		void AddSkeletonID(int32 SkeletonID);
+		UE_API void AddSkeletonID(int32 SkeletonID);
 
         //! \}
 
@@ -403,7 +405,7 @@ namespace mu
 		 * Get an internal identifier used to reference this mesh in operations like deferred
          * mesh building, or instance updating.
 		 */
-        uint32 GetId() const;
+        UE_API uint32 GetId() const;
 
     
 	public:
@@ -552,7 +554,7 @@ namespace mu
 		}
 
 		/** Compare the mesh with another one, but ignore internal data like generated vertex indices. */
-		bool IsSimilar(const FMesh& Other) const;
+		UE_API bool IsSimilar(const FMesh& Other) const;
 
 
 		/**
@@ -570,37 +572,37 @@ namespace mu
 			bool DoMatch(int32 Vertex, int32 OtherVertex) const;
 		};
 
-		void GetVertexMap(const FMesh& Other, FVertexMatchMap& VertexMap, float Tolerance = 1e-3f) const;
+		UE_API void GetVertexMap(const FMesh& Other, FVertexMatchMap& VertexMap, float Tolerance = 1e-3f) const;
 
 		/** Compare the vertex attributes to check if they match. */
-		UE::Math::TIntVector3<uint32> GetFaceVertexIndices(int32 FaceIndex) const;
+		UE_API UE::Math::TIntVector3<uint32> GetFaceVertexIndices(int32 FaceIndex) const;
 
 		/** 
 		 * Return true if the given mesh has the same vertex and index formats, and in the same
 		 * buffer structure.
 		 */
-		bool HasCompatibleFormat(const FMesh* Other) const;
+		UE_API bool HasCompatibleFormat(const FMesh* Other) const;
 
 		/** Update the flags identifying the mesh format as some of the optimised formats. */
-		void ResetStaticFormatFlags() const;
+		UE_API void ResetStaticFormatFlags() const;
 
 		/** Create the surface data if not present. */
-		void EnsureSurfaceData();
+		UE_API void EnsureSurfaceData();
 
 		/** Check mesh buffer data for possible inconsistencies */
-		void CheckIntegrity() const;
+		UE_API void CheckIntegrity() const;
 
 		/** Return true if this mesh is closed. It is still closed if it has dangling vertices. */
-		bool IsClosed() const;
+		UE_API bool IsClosed() const;
 
 		/** 
 		 * Change the buffer descriptions so that all buffer indices start at 0 and are in the
 		 * same order than memory.
 		 */
-		void ResetBufferIndices();
+		UE_API void ResetBufferIndices();
 
 		/** Debug: get a text representation of the mesh */
-		void Log(FString& Out, int32 VertexLimit) const;
+		UE_API void Log(FString& Out, int32 VertexLimit) const;
     };
 
 
@@ -610,3 +612,4 @@ namespace mu
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EVertexColorUsage)
 }
 
+#undef UE_API

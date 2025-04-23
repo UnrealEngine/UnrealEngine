@@ -16,6 +16,8 @@
 #include "HarmonixMetasound/DataTypes/MidiClock.h"
 #include "HarmonixMetasound/DataTypes/MusicTransport.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace HarmonixMetasound::Nodes::MetronomeNode
 {
 	using namespace Metasound;
@@ -40,11 +42,11 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		DECLARE_METASOUND_PARAM_ALIAS(MidiClock);
 	}
  
-	class HARMONIXMETASOUND_API FMetronomeOperatorBase : public TExecutableOperator<FMetronomeOperatorBase>, public FMusicTransportControllable
+	class FMetronomeOperatorBase : public TExecutableOperator<FMetronomeOperatorBase>, public FMusicTransportControllable
 	{
 	public:
 
-		FMetronomeOperatorBase(const FBuildOperatorParams& InParams,
+		UE_API FMetronomeOperatorBase(const FBuildOperatorParams& InParams,
 			const FMusicTransportEventStreamReadRef& InTransport,
 			const bool  InLoop,
 			const int32 InLoopLengthBars,
@@ -54,14 +56,14 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 			const FFloatReadRef& InSpeedMultiplier,
 			const int32 InSeekPrerollBars);
 
-		virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override;
-		virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override;
+		UE_API virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override;
+		UE_API virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override;
 
-		void Reset(const FResetParams& Params);
-		void Execute();
+		UE_API void Reset(const FResetParams& Params);
+		UE_API void Execute();
 
 	protected:
-		void Init();
+		UE_API void Init();
 
 		//** INPUTS
 		FMusicTransportEventStreamReadRef TransportInPin;
@@ -88,14 +90,16 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		int32		 NextClockTickToProcess = 0;
 		bool		 bClocksArePreparedForExecute = true;
 
-		void BuildSongMaps(bool ResetToStart = true);
-		void UpdateMidi();
-		void AddTempoChangeForMidi(float TempoBPM);
-		virtual void HandleTimeSigChangeForMidi(int32 TimeSigNum, int32 TimeSigDenom);
-		void HandleTransportChange(int32 StartFrameIndex, EMusicPlayerTransportState NewTransportState);
-		void PrepareClocksForExecute();
-		void MarkClocksAsExecuted();
+		UE_API void BuildSongMaps(bool ResetToStart = true);
+		UE_API void UpdateMidi();
+		UE_API void AddTempoChangeForMidi(float TempoBPM);
+		UE_API virtual void HandleTimeSigChangeForMidi(int32 TimeSigNum, int32 TimeSigDenom);
+		UE_API void HandleTransportChange(int32 StartFrameIndex, EMusicPlayerTransportState NewTransportState);
+		UE_API void PrepareClocksForExecute();
+		UE_API void MarkClocksAsExecuted();
 
 		FMidiClock& GetDrivingMidiClock() { return LoopInPin ? *MonotonicallyIncreasingClock : (*MidiClockOutPin); }
 	};
 }
+
+#undef UE_API

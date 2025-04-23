@@ -9,9 +9,11 @@
 #include "Containers/StaticArray.h"
 #include "MassZoneGraphNavigationFragments.generated.h"
 
+#define UE_API MASSZONEGRAPHNAVIGATION_API
+
 
 USTRUCT()
-struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphNavigationParameters : public FMassConstSharedFragment
+struct FMassZoneGraphNavigationParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphNavigationParameters : public F
 
 /** Stores path request associated to a new movement action. This is used to replicate actions. */
 USTRUCT()
-struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphPathRequestFragment : public FMassFragment
+struct FMassZoneGraphPathRequestFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -38,7 +40,7 @@ struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphPathRequestFragment : public FM
 
 /** Describes current location on ZoneGraph */ 
 USTRUCT()
-struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphLaneLocationFragment : public FMassFragment
+struct FMassZoneGraphLaneLocationFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -54,7 +56,7 @@ struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphLaneLocationFragment : public F
 
 /** Describes part of a ZoneGraph lane. */
 USTRUCT()
-struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphCachedLaneFragment : public FMassFragment
+struct FMassZoneGraphCachedLaneFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -69,7 +71,7 @@ struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphCachedLaneFragment : public FMa
 	}
 
 	/** Caches portion of a lane from ZoneGraph. */
-	void CacheLaneData(const FZoneGraphStorage& ZoneGraphStorage, const FZoneGraphLaneHandle CurrentLaneHandle,
+	UE_API void CacheLaneData(const FZoneGraphStorage& ZoneGraphStorage, const FZoneGraphLaneHandle CurrentLaneHandle,
 					   const float CurrentDistanceAlongLane, const float TargetDistanceAlongLane, const float InflateDistance);
 
 	int32 FindSegmentIndexAtDistance(const float DistanceAlongPath) const
@@ -181,7 +183,7 @@ struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphCachedLaneFragment : public FMa
 };
 
 USTRUCT()
-struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphPathPoint
+struct FMassZoneGraphPathPoint
 {
 	GENERATED_BODY()
 
@@ -209,7 +211,7 @@ struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphPathPoint
 // - remove debug lane handle, and replace other with index
 // - see if we can remove move tangent?
 USTRUCT()
-struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphShortPathFragment : public FMassFragment
+struct FMassZoneGraphShortPathFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -233,10 +235,10 @@ struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphShortPathFragment : public FMas
 	}
 
 	/** Requests path along the current lane */
-	bool RequestPath(const FMassZoneGraphCachedLaneFragment& CachedLane, const FZoneGraphShortPathRequest& Request, const float CurrentDistanceAlongLane, const float AgentRadius);
+	UE_API bool RequestPath(const FMassZoneGraphCachedLaneFragment& CachedLane, const FZoneGraphShortPathRequest& Request, const float CurrentDistanceAlongLane, const float AgentRadius);
 
 	/** Requests path to stand at current position. */
-	bool RequestStand(const FMassZoneGraphCachedLaneFragment& CachedLane, const float CurrentDistanceAlongLane, const FVector& CurrentPosition);
+	UE_API bool RequestStand(const FMassZoneGraphCachedLaneFragment& CachedLane, const float CurrentDistanceAlongLane, const FVector& CurrentPosition);
 	
 	bool IsDone() const
 	{
@@ -278,7 +280,7 @@ struct MASSZONEGRAPHNAVIGATION_API FMassZoneGraphShortPathFragment : public FMas
 };
 
 USTRUCT()
-struct MASSZONEGRAPHNAVIGATION_API FMassLaneCacheBoundaryFragment : public FMassFragment
+struct FMassLaneCacheBoundaryFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -288,3 +290,5 @@ struct MASSZONEGRAPHNAVIGATION_API FMassLaneCacheBoundaryFragment : public FMass
 	/** Lane cached ID at last update. */
 	uint16 LastUpdateCacheID = 0;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 
 #include "PCGAttributePropertySelector.generated.h"
 
+#define UE_API PCG_API
+
 UENUM()
 enum class EPCGAttributePropertySelection
 {
@@ -42,7 +44,7 @@ class FPCGAttributePropertySelectorTests;
 * and the Output will have "@Source" default value (meaning, same thing as input).
 */
 USTRUCT(BlueprintType, meta = (Hidden))
-struct PCG_API FPCGAttributePropertySelector
+struct FPCGAttributePropertySelector
 {
 	GENERATED_BODY()
 
@@ -50,55 +52,55 @@ public:
 	FPCGAttributePropertySelector() = default;
 	virtual ~FPCGAttributePropertySelector() = default;
 
-	bool operator==(const FPCGAttributePropertySelector& Other) const;
-	bool IsSame(const FPCGAttributePropertySelector& Other, bool bIncludeExtraNames = true) const;
+	UE_API bool operator==(const FPCGAttributePropertySelector& Other) const;
+	UE_API bool IsSame(const FPCGAttributePropertySelector& Other, bool bIncludeExtraNames = true) const;
 
-	bool Reset();
-	bool ResetExtraNames();
+	UE_API bool Reset();
+	UE_API bool ResetExtraNames();
 	
 	// Setters, return true if something changed.
-	bool SetPointProperty(EPCGPointProperties InPointProperty, bool bResetExtraNames = true);
-	bool SetExtraProperty(EPCGExtraProperties InExtraProperty, bool bResetExtraNames = true);
-	bool SetAttributeName(FName InAttributeName, bool bResetExtraNames = true);
-	bool SetPropertyName(FName InPropertyName, bool bResetExtraNames = true);
-	bool SetDomainName(FName InDomainName, bool bResetExtraNames = true);
+	UE_API bool SetPointProperty(EPCGPointProperties InPointProperty, bool bResetExtraNames = true);
+	UE_API bool SetExtraProperty(EPCGExtraProperties InExtraProperty, bool bResetExtraNames = true);
+	UE_API bool SetAttributeName(FName InAttributeName, bool bResetExtraNames = true);
+	UE_API bool SetPropertyName(FName InPropertyName, bool bResetExtraNames = true);
+	UE_API bool SetDomainName(FName InDomainName, bool bResetExtraNames = true);
 
 	// Getters
 	EPCGAttributePropertySelection GetSelection() const { return Selection; }
 	const TArray<FString>& GetExtraNames() const { return ExtraNames; }
 	TArray<FString>& GetExtraNamesMutable() { return ExtraNames; }
 	FName GetAttributeName() const { return AttributeName; }
-	EPCGPointProperties GetPointProperty() const;
+	UE_API EPCGPointProperties GetPointProperty() const;
 	EPCGExtraProperties GetExtraProperty() const { return ExtraProperty; }
 	FName GetPropertyName() const { return PropertyName; }
 	FName GetDomainName() const { return DomainName; }
 
 	// Convenient function to know if it is a basic attribute (attribute and no extra names)
-	bool IsBasicAttribute() const;
+	UE_API bool IsBasicAttribute() const;
 
 	// Return the name of the selector.
-	FName GetName() const;
+	UE_API FName GetName() const;
 
 	// Returns qualified attribute/property name with the accessors.
-	FString ToString(bool bSkipDomain = false) const;
+	UE_API FString ToString(bool bSkipDomain = false) const;
 
 	// Returns attribute/property name only, with optional '@' qualifier for domains.
-	FString GetDomainString(bool bAddLeadingQualifier = true) const;
+	UE_API FString GetDomainString(bool bAddLeadingQualifier = true) const;
 	
 	// Returns attribute/property name only, with optional '$' qualifier for properties and '.'.
-	FString GetAttributePropertyString(bool bAddPropertyQualifier = true) const;
+	UE_API FString GetAttributePropertyString(bool bAddPropertyQualifier = true) const;
 
 	// Returns the accessor part of the selector, with optional leading '.' separator.
-	FString GetAttributePropertyAccessorsString(bool bAddLeadingSeparator) const;
+	UE_API FString GetAttributePropertyAccessorsString(bool bAddLeadingSeparator) const;
 
 	// Returns the text to display in the widget.
 	FText GetDisplayText(bool bSkipDomain = false) const { return FText::FromString(ToString(bSkipDomain)); }
 
 	// Return true if the underlying name is valid.
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	// Update the selector with an incoming string.
-	bool Update(const FString& NewValue);
+	UE_API bool Update(const FString& NewValue);
 
 	template <typename T>
 	static T CreateFromOtherSelector(const FPCGAttributePropertySelector& InOther)
@@ -180,17 +182,17 @@ public:
 		return GetName();
 	}
 
-	void ImportFromOtherSelector(const FPCGAttributePropertySelector& InOther);
+	UE_API void ImportFromOtherSelector(const FPCGAttributePropertySelector& InOther);
 
-	virtual void AddToCrc(FArchiveCrc32& Ar) const;
+	UE_API virtual void AddToCrc(FArchiveCrc32& Ar) const;
 
 	friend uint32 GetTypeHash(const FPCGAttributePropertySelector& Selector);
 
-	bool ExportTextItem(FString& ValueStr, FPCGAttributePropertySelector const& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
-	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+	UE_API bool ExportTextItem(FString& ValueStr, FPCGAttributePropertySelector const& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
+	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 
-	bool Serialize(FArchive& Ar);
-	void PostSerialize(const FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 protected:
 	UPROPERTY()
@@ -224,42 +226,42 @@ protected:
 
 /** Struct that will default on @Last (or @LastCreated for previously created selectors). */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGAttributePropertyInputSelector : public FPCGAttributePropertySelector
+struct FPCGAttributePropertyInputSelector : public FPCGAttributePropertySelector
 {
 	GENERATED_BODY()
 
-	FPCGAttributePropertyInputSelector();
+	UE_API FPCGAttributePropertyInputSelector();
 
 	/** Get a copy of the selector, with @Last replaced by the right selector. */
-	FPCGAttributePropertyInputSelector CopyAndFixLast(const UPCGData* InData) const;
+	UE_API FPCGAttributePropertyInputSelector CopyAndFixLast(const UPCGData* InData) const;
 
 	/** To support previously saved nodes, that used FPCGAttributePropertySelector, we need to define this function to de-serialize the new class using the old. And add a trait (see below). */
-	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
 	/** For older nodes, before the split between Input and Output, force any last attribute to be last created to preserve the old behavior. Will be called by the PCGSetting deprecation function. Not meant to be used otherwise. */
-	void ApplyDeprecation(int32 InPCGCustomVersion);
+	UE_API void ApplyDeprecation(int32 InPCGCustomVersion);
 };
 
 // Version where it doesn't make sense to have @Source, alias for FPCGAttributePropertySelector
 USTRUCT(BlueprintType)
-struct PCG_API FPCGAttributePropertyOutputNoSourceSelector : public FPCGAttributePropertySelector
+struct FPCGAttributePropertyOutputNoSourceSelector : public FPCGAttributePropertySelector
 {
 	GENERATED_BODY()
 
 	/** To support previously saved nodes, that used FPCGAttributePropertySelector, we need to define this function to de-serialize the new class using the old. And add a trait (see below). */
-	virtual bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API virtual bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 };
 
 /** Struct that will default on @Source. */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGAttributePropertyOutputSelector : public FPCGAttributePropertyOutputNoSourceSelector
+struct FPCGAttributePropertyOutputSelector : public FPCGAttributePropertyOutputNoSourceSelector
 {
 	GENERATED_BODY()
 
-	FPCGAttributePropertyOutputSelector();
+	UE_API FPCGAttributePropertyOutputSelector();
 
 	/** Get a copy of the selector, with @Source replaced by the right selector. Can add extra data for specific deprecation cases. */
-	FPCGAttributePropertyOutputSelector CopyAndFixSource(const FPCGAttributePropertyInputSelector* InSourceSelector, const UPCGData* InOptionalData = nullptr) const;
+	UE_API FPCGAttributePropertyOutputSelector CopyAndFixSource(const FPCGAttributePropertyInputSelector* InSourceSelector, const UPCGData* InOptionalData = nullptr) const;
 };
 
 
@@ -352,3 +354,5 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static FPCGAttributePropertyOutputSelector CopyAndFixSource(UPARAM(const, ref) const FPCGAttributePropertyOutputSelector& OutputSelector, const FPCGAttributePropertyInputSelector& InputSelector, const UPCGData* InOptionalData = nullptr);
 };
+
+#undef UE_API

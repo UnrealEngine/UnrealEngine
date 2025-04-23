@@ -8,6 +8,8 @@
 
 #include "HierarchyTableBlendProfile.generated.h"
 
+#define UE_API HIERARCHYTABLEANIMATIONRUNTIME_API
+
 USTRUCT()
 struct FMaskedAttributeWeightSerialised
 {
@@ -39,16 +41,16 @@ struct FMaskedCurveWeightSerialised
 };
 
 USTRUCT()
-struct HIERARCHYTABLEANIMATIONRUNTIME_API FBlendProfileStandaloneCachedData
+struct FBlendProfileStandaloneCachedData
 {
 	GENERATED_BODY()
 
 public:
-	void UnpackCachedData();
+	UE_API void UnpackCachedData();
 
-	void Init(TObjectPtr<UHierarchyTable> InHierarchyTable, const EBlendProfileMode InMode);
+	UE_API void Init(TObjectPtr<UHierarchyTable> InHierarchyTable, const EBlendProfileMode InMode);
 
-	void Reset();
+	UE_API void Reset();
 
 	struct FNamedFloat
 	{
@@ -74,17 +76,17 @@ public:
 		}
 	};
 
-	const TArray<float>& GetBoneBlendWeights() const;
+	UE_API const TArray<float>& GetBoneBlendWeights() const;
 
-	const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& GetCurveBlendWeights() const;
+	UE_API const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& GetCurveBlendWeights() const;
 
-	const TArray<FMaskedAttributeWeight>& GetAttributeBlendWeights() const;
+	UE_API const TArray<FMaskedAttributeWeight>& GetAttributeBlendWeights() const;
 
-	void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const;
+	UE_API void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const;
 
-	bool IsValidBoneIndex(const int32 BoneIndex) const;
+	UE_API bool IsValidBoneIndex(const int32 BoneIndex) const;
 	
-	TObjectPtr<USkeleton> GetSkeleton() const;
+	UE_API TObjectPtr<USkeleton> GetSkeleton() const;
 
 private:
 	UPROPERTY()
@@ -108,23 +110,23 @@ private:
 	TArray<FMaskedAttributeWeight> AttributeBlendWeights;
 };
 
-class HIERARCHYTABLEANIMATIONRUNTIME_API FHierarchyTableBlendProfile : public IBlendProfileInterface
+class FHierarchyTableBlendProfile : public IBlendProfileInterface
 {
 public:
 	FHierarchyTableBlendProfile() = default;
 	virtual ~FHierarchyTableBlendProfile() = default;
 
-	FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTable> InHierarchyTable, const EBlendProfileMode InMode);
+	UE_API FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTable> InHierarchyTable, const EBlendProfileMode InMode);
 
-	FHierarchyTableBlendProfile(const TObjectPtr<USkeleton> InSkeleton, const EBlendProfileMode InMode);
+	UE_API FHierarchyTableBlendProfile(const TObjectPtr<USkeleton> InSkeleton, const EBlendProfileMode InMode);
 
 	// IBlendProfileInterface
-	virtual float GetBoneBlendScale(int32 InBoneIdx) const override;
-	virtual int32 GetNumBlendEntries() const override;
-	virtual int32 GetPerBoneInterpolationIndex(const FCompactPoseBoneIndex& InCompactPoseBoneIndex, const FBoneContainer& BoneContainer, const IInterpolationIndexProvider::FPerBoneInterpolationData* Data) const override;
-	virtual int32 GetPerBoneInterpolationIndex(const FSkeletonPoseBoneIndex InSkeletonBoneIndex, const USkeleton* TargetSkeleton, const IInterpolationIndexProvider::FPerBoneInterpolationData* Data) const override;
-	virtual EBlendProfileMode GetMode() const override;
-	virtual TObjectPtr<USkeleton> GetSkeleton() const override;
+	UE_API virtual float GetBoneBlendScale(int32 InBoneIdx) const override;
+	UE_API virtual int32 GetNumBlendEntries() const override;
+	UE_API virtual int32 GetPerBoneInterpolationIndex(const FCompactPoseBoneIndex& InCompactPoseBoneIndex, const FBoneContainer& BoneContainer, const IInterpolationIndexProvider::FPerBoneInterpolationData* Data) const override;
+	UE_API virtual int32 GetPerBoneInterpolationIndex(const FSkeletonPoseBoneIndex InSkeletonBoneIndex, const USkeleton* TargetSkeleton, const IInterpolationIndexProvider::FPerBoneInterpolationData* Data) const override;
+	UE_API virtual EBlendProfileMode GetMode() const override;
+	UE_API virtual TObjectPtr<USkeleton> GetSkeleton() const override;
 
 	struct FMaskedAttributeWeight
 	{
@@ -138,12 +140,12 @@ public:
 		}
 	};
 
-	const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& GetCurveBlendWeights() const;
-	const TArray<FMaskedAttributeWeight>& GetAttributeBlendWeights() const;
+	UE_API const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& GetCurveBlendWeights() const;
+	UE_API const TArray<FMaskedAttributeWeight>& GetAttributeBlendWeights() const;
 
-	void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const;
+	UE_API void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const;
 
-	bool IsValidBoneIndex(const int32 BoneIndex) const;
+	UE_API bool IsValidBoneIndex(const int32 BoneIndex) const;
 
 private:
 	TObjectPtr<USkeleton> Skeleton;
@@ -156,3 +158,5 @@ private:
 
 	EBlendProfileMode Mode = EBlendProfileMode::WeightFactor;
 };
+
+#undef UE_API

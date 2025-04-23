@@ -7,6 +7,8 @@
 #include "HierarchicalHashGrid2D.h"
 #include "ZoneGraphBuilder.generated.h"
 
+#define UE_API ZONEGRAPH_API
+
 class AZoneGraphData;
 class UZoneShapeComponent;
 struct FZoneShapeLaneInternalLink;
@@ -14,7 +16,7 @@ struct FZoneShapeLaneInternalLink;
 typedef THierarchicalHashGrid2D<5, 4> FZoneGraphBuilderHashGrid2D;	// 5 levels of hierarchy, 4 ration between levels (biggest bucket 4^5 = 1024 cells)
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphBuilderRegisteredComponent
+struct FZoneGraphBuilderRegisteredComponent
 {
 	GENERATED_BODY()
 
@@ -32,7 +34,7 @@ struct ZONEGRAPH_API FZoneGraphBuilderRegisteredComponent
 
 // Build time data for UZoneShapeComponent
 USTRUCT()
-struct ZONEGRAPH_API FZoneShapeComponentBuildData
+struct FZoneShapeComponentBuildData
 {
 	GENERATED_BODY()
 
@@ -45,7 +47,7 @@ struct ZONEGRAPH_API FZoneShapeComponentBuildData
 
 // Build time data, can be used to map things between editor representation and baked data.
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphBuildData
+struct FZoneGraphBuildData
 {
 	GENERATED_BODY()
 
@@ -59,17 +61,17 @@ struct ZONEGRAPH_API FZoneGraphBuildData
 };
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphBuilder
+struct FZoneGraphBuilder
 {
 	GENERATED_BODY()
 
 public:
-	FZoneGraphBuilder();
-	~FZoneGraphBuilder();
+	UE_API FZoneGraphBuilder();
+	UE_API ~FZoneGraphBuilder();
 
-	void RegisterZoneShapeComponent(UZoneShapeComponent& ShapeComp);
-	void UnregisterZoneShapeComponent(UZoneShapeComponent& ShapeComp);
-	void OnZoneShapeComponentChanged(UZoneShapeComponent& ShapeComp);
+	UE_API void RegisterZoneShapeComponent(UZoneShapeComponent& ShapeComp);
+	UE_API void UnregisterZoneShapeComponent(UZoneShapeComponent& ShapeComp);
+	UE_API void OnZoneShapeComponentChanged(UZoneShapeComponent& ShapeComp);
 	const TArray<FZoneGraphBuilderRegisteredComponent>& GetRegisteredZoneShapeComponents() const { return ShapeComponents; }
 
 	bool NeedsRebuild() const { return bIsDirty; }
@@ -78,27 +80,27 @@ public:
 	 * @param AllZoneGraphData All Zone Graph data to update.
 	 * @param bForceRebuild If set will build graph even if it inputs have not changed.
 	 */
-	void BuildAll(const TArray<AZoneGraphData*>& AllZoneGraphData, const bool bForceRebuild);
+	UE_API void BuildAll(const TArray<AZoneGraphData*>& AllZoneGraphData, const bool bForceRebuild);
 
-	void FindShapeConnections(const UZoneShapeComponent& SourceShapeComp, TArray<FZoneShapeConnection>& OutShapeConnections) const;
+	UE_API void FindShapeConnections(const UZoneShapeComponent& SourceShapeComp, TArray<FZoneShapeConnection>& OutShapeConnections) const;
 
 	/** Converts single zone shape into a zone storage, used in UI for editing and rendering.
 	*/
-	static void BuildSingleShape(const UZoneShapeComponent& ShapeComp, const FMatrix& LocalToWorld, FZoneGraphStorage& OutZoneStorage);
+	static UE_API void BuildSingleShape(const UZoneShapeComponent& ShapeComp, const FMatrix& LocalToWorld, FZoneGraphStorage& OutZoneStorage);
 
 	/** Returns items that potentially touch the bounds in the HashGrid. Operates on grid level, can have false positives.
 	 * @param Bounds - Query bounding box.
 	 * @param OutResults - Result of the query, IDs of potentially overlapping items.
 	 */
-	void QueryHashGrid(const FBox& Bounds, TArray<FZoneGraphBuilderHashGrid2D::ItemIDType>& OutResults);
+	UE_API void QueryHashGrid(const FBox& Bounds, TArray<FZoneGraphBuilderHashGrid2D::ItemIDType>& OutResults);
 
 protected:
-	void Build(AZoneGraphData& ZoneGraphData);
-	void RequestRebuild();
-	void OnLaneProfileChanged(const FZoneLaneProfileRef& ChangedLaneProfileRef);
-	uint32 CalculateCombinedShapeHash(const AZoneGraphData& ZoneGraphData) const;
-	static void AppendShapeToZoneStorage(const UZoneShapeComponent& ShapeComp, const FMatrix& LocalToWorld, FZoneGraphStorage& OutZoneStorage, TArray<FZoneShapeLaneInternalLink>& OutInternalLinks, FZoneGraphBuildData* InBuildData = nullptr);
-	static void ConnectLanes(TArray<FZoneShapeLaneInternalLink>& InternalLinks, FZoneGraphStorage& OutZoneStorage);
+	UE_API void Build(AZoneGraphData& ZoneGraphData);
+	UE_API void RequestRebuild();
+	UE_API void OnLaneProfileChanged(const FZoneLaneProfileRef& ChangedLaneProfileRef);
+	UE_API uint32 CalculateCombinedShapeHash(const AZoneGraphData& ZoneGraphData) const;
+	static UE_API void AppendShapeToZoneStorage(const UZoneShapeComponent& ShapeComp, const FMatrix& LocalToWorld, FZoneGraphStorage& OutZoneStorage, TArray<FZoneShapeLaneInternalLink>& OutInternalLinks, FZoneGraphBuildData* InBuildData = nullptr);
+	static UE_API void ConnectLanes(TArray<FZoneShapeLaneInternalLink>& InternalLinks, FZoneGraphStorage& OutZoneStorage);
 
 	UPROPERTY(Transient)
 	TArray<FZoneGraphBuilderRegisteredComponent> ShapeComponents;
@@ -123,3 +125,5 @@ protected:
 	bool bSkipHashCheck = false;
 	bool bIsDirty = false;
 };
+
+#undef UE_API

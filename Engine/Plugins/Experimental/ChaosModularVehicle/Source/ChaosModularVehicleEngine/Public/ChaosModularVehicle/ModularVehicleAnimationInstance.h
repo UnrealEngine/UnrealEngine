@@ -8,6 +8,8 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "ModularVehicleAnimationInstance.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 class UModularVehicleBaseComponent;
 
 struct FModuleAnimationData
@@ -20,7 +22,7 @@ struct FModuleAnimationData
 
 /** Proxy override for this UAnimInstance-derived class */
 USTRUCT()
-	struct CHAOSMODULARVEHICLEENGINE_API FModularVehicleAnimationInstanceProxy : public FAnimInstanceProxy
+	struct FModularVehicleAnimationInstanceProxy : public FAnimInstanceProxy
 {
 	GENERATED_BODY()
 
@@ -36,10 +38,10 @@ USTRUCT()
 
 public:
 
-	void SetModularVehicleComponent(const UModularVehicleBaseComponent* InWheeledVehicleComponent);
+	UE_API void SetModularVehicleComponent(const UModularVehicleBaseComponent* InWheeledVehicleComponent);
 
 	/** FAnimInstanceProxy interface begin*/
-	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
+	UE_API virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
 	/** FAnimInstanceProxy interface end*/
 
 	const TArray<FModuleAnimationData>& GetModuleAnimData() const
@@ -51,14 +53,14 @@ private:
 	TArray<FModuleAnimationData> ModuleInstances;
 };
 
-UCLASS(transient)
-	class CHAOSMODULARVEHICLEENGINE_API UModularVehicleAnimationInstance : public UAnimInstance
+UCLASS(MinimalAPI, transient)
+	class UModularVehicleAnimationInstance : public UAnimInstance
 {
 	GENERATED_UCLASS_BODY()
 
 		/** Makes a montage jump to the end of a named section. */
 		UFUNCTION(BlueprintCallable, Category = "Animation")
-		class AModularVehicleClusterPawn* GetVehicle();
+		UE_API class AModularVehicleClusterPawn* GetVehicle();
 
 public:
 	TArray<TArray<FModuleAnimationData>> ModuleData;
@@ -77,9 +79,9 @@ public:
 
 private:
 	/** UAnimInstance interface begin*/
-	virtual void NativeInitializeAnimation() override;
-	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
-	virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override;
+	UE_API virtual void NativeInitializeAnimation() override;
+	UE_API virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+	UE_API virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override;
 	/** UAnimInstance interface end*/
 
 	FModularVehicleAnimationInstanceProxy AnimInstanceProxy;
@@ -89,3 +91,4 @@ private:
 };
 
 
+#undef UE_API

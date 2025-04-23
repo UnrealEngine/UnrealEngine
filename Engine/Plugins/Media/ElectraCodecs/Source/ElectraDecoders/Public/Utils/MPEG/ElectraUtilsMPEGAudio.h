@@ -5,6 +5,8 @@
 #include <CoreMinimal.h>
 #include <Containers/Array.h>
 
+#define UE_API ELECTRADECODERS_API
+
 namespace ElectraDecodersUtil
 {
 	namespace MPEG
@@ -67,14 +69,14 @@ namespace ElectraDecodersUtil
 		};
 
 
-		class ELECTRADECODERS_API FAACDecoderConfigurationRecord
+		class FAACDecoderConfigurationRecord
 		{
 		public:
-			FAACDecoderConfigurationRecord();
+			UE_API FAACDecoderConfigurationRecord();
 
-			bool ParseFrom(const void* Data, int64 Size);
-			void Reset();
-			const TArray<uint8>& GetCodecSpecificData() const;
+			UE_API bool ParseFrom(const void* Data, int64 Size);
+			UE_API void Reset();
+			UE_API const TArray<uint8>& GetCodecSpecificData() const;
 
 			inline bool Parse(const TConstArrayView<uint8>& InDCR)
 			{ return ParseFrom(InDCR.GetData(), InDCR.Num()); }
@@ -88,7 +90,7 @@ namespace ElectraDecodersUtil
 			inline FString GetCodecSpecifierRFC6381() const
 			{ return FString::Printf(TEXT("mp4a.40.%u"), ExtAOT ? ExtAOT : AOT); }
 
-			FString GetFormatInfo() const;
+			UE_API FString GetFormatInfo() const;
 
 			int32 SBRSignal;
 			int32 PSSignal;
@@ -137,3 +139,5 @@ namespace ElectraDecodersUtil
 	} // namespace MPEG
 
 } // namespace ElectraDecodersUtil
+
+#undef UE_API

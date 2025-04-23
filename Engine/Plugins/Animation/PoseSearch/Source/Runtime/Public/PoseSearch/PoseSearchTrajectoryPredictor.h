@@ -8,8 +8,8 @@
 struct FTransformTrajectory;
 
 
-UINTERFACE(BlueprintType, NotBlueprintable, Experimental)
-class POSESEARCH_API UPoseSearchTrajectoryPredictorInterface : public UInterface
+UINTERFACE(MinimalAPI, BlueprintType, NotBlueprintable, Experimental)
+class UPoseSearchTrajectoryPredictorInterface : public UInterface
 {
 	GENERATED_BODY()
 };

@@ -6,9 +6,11 @@
 
 #include "AnimNode_RemapCurvesFromMesh.generated.h"
 
+#define UE_API CURVEEXPRESSION_API
+
 
 USTRUCT(BlueprintInternalUseOnly)
-struct CURVEEXPRESSION_API FAnimNode_RemapCurvesFromMesh :
+struct FAnimNode_RemapCurvesFromMesh :
 	public FAnimNode_RemapCurvesBase
 {
 	GENERATED_BODY()
@@ -23,15 +25,15 @@ struct CURVEEXPRESSION_API FAnimNode_RemapCurvesFromMesh :
 	
 	// FAnimNode_Base interface
 	virtual bool HasPreUpdate() const override { return true; }
-	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 
-	bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 	
 private:
-	void ReinitializeMeshComponent(USkeletalMeshComponent* InNewSkeletalMeshComponent, USkeletalMeshComponent* InTargetMeshComponent);
-	void RefreshMeshComponent(USkeletalMeshComponent* InTargetMeshComponent);
+	UE_API void ReinitializeMeshComponent(USkeletalMeshComponent* InNewSkeletalMeshComponent, USkeletalMeshComponent* InTargetMeshComponent);
+	UE_API void RefreshMeshComponent(USkeletalMeshComponent* InTargetMeshComponent);
 
 	// this is source mesh references, so that we could compare and see if it has changed
 	TWeakObjectPtr<const USkeletalMeshComponent> CurrentlyUsedSourceMeshComponent;
@@ -51,3 +53,5 @@ template<> struct TStructOpsTypeTraits<FAnimNode_RemapCurvesFromMesh> : public T
 		WithSerializer = true
 	};
 };
+
+#undef UE_API

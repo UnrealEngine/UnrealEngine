@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,6 +7,8 @@
 #include "Animation/AnimNodeBase.h"
 
 #include "AnimNode_RemapCurvesBase.generated.h"
+
+#define UE_API CURVEEXPRESSION_API
 
 
 UENUM(BlueprintType)
@@ -19,7 +21,7 @@ enum class ERemapCurvesExpressionSource : uint8
 
 
 USTRUCT(BlueprintInternalUseOnly)
-struct CURVEEXPRESSION_API FAnimNode_RemapCurvesBase :
+struct FAnimNode_RemapCurvesBase :
 	public FAnimNode_Base  
 {
 	GENERATED_BODY()
@@ -45,34 +47,34 @@ struct CURVEEXPRESSION_API FAnimNode_RemapCurvesBase :
 	
 	
 	// FAnimNode_Base overrides
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
 	
 
 	// Parse and cache expressions defined in ExpressionList or CurveExpressions, depending on on use. 
-	void ParseAndCacheExpressions();
+	UE_API void ParseAndCacheExpressions();
 
 #if WITH_EDITOR
 	// Call to verify the expressions. Write out any warnings to the InReportingFunc function.
-	void VerifyExpressions(
+	UE_API void VerifyExpressions(
 		const USkeletalMeshComponent* InTargetComponent,
 		const USkeletalMeshComponent* InSourceComponent,
 		TFunction<void(FString)> InReportingFunc
 		) const;
 	
 	// Returns true if we're able to verify expressions at all. I.e. if the expression engine has not been initialized.
-	bool CanVerifyExpressions() const;	
+	UE_API bool CanVerifyExpressions() const;	
 #endif
 
 protected:
 	// Specialized serializer to serialize expression data.
-	void SerializeNode(FArchive& Ar, void* InNodeThisPtr, UScriptStruct* InNodeStruct);
+	UE_API void SerializeNode(FArchive& Ar, void* InNodeThisPtr, UScriptStruct* InNodeStruct);
 
-	const TMap<FName, CurveExpression::Evaluator::FExpressionObject>& GetCompiledAssignments() const;
-	const TArray<FName>& GetCompiledExpressionConstants() const;
+	UE_API const TMap<FName, CurveExpression::Evaluator::FExpressionObject>& GetCompiledAssignments() const;
+	UE_API const TArray<FName>& GetCompiledExpressionConstants() const;
 #if WITH_EDITOR
-	TMap<FName, FStringView> GetRawExpressions() const;
+	UE_API TMap<FName, FStringView> GetRawExpressions() const;
 #endif
 
 private:
@@ -85,3 +87,5 @@ private:
 	TMap<FName, CurveExpression::Evaluator::FExpressionObject> CachedExpressions;
 	TOptional<int32> ExpressionMapHash;
 };
+
+#undef UE_API

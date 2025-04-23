@@ -6,6 +6,8 @@
 #include "LiveLinkMessageBusFinder.h"
 #include "Misc/App.h"
 
+#define UE_API LIVELINK_API
+
 namespace ESelectInfo { enum Type : int; }
 template <typename ItemType> class SListView;
 
@@ -19,20 +21,20 @@ class STableViewBase;
 
 DECLARE_DELEGATE_OneParam(FOnLiveLinkMessageBusSourceSelected, FProviderPollResultPtr);
 
-class LIVELINK_API SLiveLinkMessageBusSourceFactory : public SCompoundWidget
+class SLiveLinkMessageBusSourceFactory : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SLiveLinkMessageBusSourceFactory) {}
 		SLATE_EVENT(FOnLiveLinkMessageBusSourceSelected, OnSourceSelected)
 		SLATE_ARGUMENT(UClass*, FactoryClass)
 	SLATE_END_ARGS()
 
-	~SLiveLinkMessageBusSourceFactory();
+	UE_API ~SLiveLinkMessageBusSourceFactory();
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
 	FProviderPollResultPtr GetSelectedSource() const { return SelectedResult; }
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
 
 private:
 	/** Represents a source with its latest time since it was polled successfully. */
@@ -50,10 +52,10 @@ private:
 
 private:
 	/** Create a widget entry in the source list based on a live link source. */
-	TSharedRef<ITableRow> MakeSourceListViewWidget(TSharedPtr<FLiveLinkSource> Source, const TSharedRef<STableViewBase>& OwnerTable) const;
+	UE_API TSharedRef<ITableRow> MakeSourceListViewWidget(TSharedPtr<FLiveLinkSource> Source, const TSharedRef<STableViewBase>& OwnerTable) const;
 
 	/** Handles selection changing in the list. */
-	void OnSourceListSelectionChanged(TSharedPtr<FLiveLinkSource> Source, ESelectInfo::Type SelectionType);
+	UE_API void OnSourceListSelectionChanged(TSharedPtr<FLiveLinkSource> Source, ESelectInfo::Type SelectionType);
 
 private:
 	/** The widgets displayed in the list. */
@@ -80,3 +82,5 @@ private:
 	/** Class of the factory that created this widget. */
 	UClass* FactoryClass = nullptr;
 };
+
+#undef UE_API

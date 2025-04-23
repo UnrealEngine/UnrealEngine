@@ -6,6 +6,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class FReferenceCollector;
 
 namespace UE::AnimNext
@@ -15,27 +17,27 @@ namespace UE::AnimNext
 	 * 
 	 * This interface exposes garbage collection reference tracking.
 	 */
-	struct ANIMNEXTANIMGRAPH_API IGarbageCollection : ITraitInterface
+	struct IGarbageCollection : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IGarbageCollection)
 
 
 		// Registers the provided binding for GC callback
 		// Once registered, AddReferencedObjects is called during GC to collect references
-		static void RegisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
+		static UE_API void RegisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
 
 		// Unregisters the provided binding from GC callback
-		static void UnregisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
+		static UE_API void UnregisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
 
 		// Called when garbage collection requests hard/strong object references
 		// @see UObject::AddReferencedObjects
-		virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const;
+		UE_API virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const;
 
 #if WITH_EDITOR
 		virtual bool IsInternal() const override { return true; }
 
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -55,3 +57,5 @@ namespace UE::AnimNext
 		const IGarbageCollection* GetInterface() const { return GetInterfaceTyped<IGarbageCollection>(); }
 	};
 }
+
+#undef UE_API

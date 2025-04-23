@@ -11,6 +11,8 @@
 #include "MassExternalSubsystemTraits.h"
 #include "ZoneGraphAnnotationSubsystem.generated.h"
 
+#define UE_API ZONEGRAPHANNOTATIONS_API
+
 class UZoneGraphAnnotationComponent;
 class AZoneGraphData;
 
@@ -18,7 +20,7 @@ class AZoneGraphData;
 /**
  * Struct holding combined tags for a specific ZoneGraphData.
  */
-struct ZONEGRAPHANNOTATIONS_API FZoneGraphDataAnnotationTags
+struct FZoneGraphDataAnnotationTags
 {
 	TArray<FZoneGraphTagMask> LaneTags;	// Combined array of tags from all Annotations.
 	FZoneGraphDataHandle DataHandle;	// Handle of the data
@@ -28,7 +30,7 @@ struct ZONEGRAPHANNOTATIONS_API FZoneGraphDataAnnotationTags
 /**
  * Annotation tags per zone graph data
  */
-struct ZONEGRAPHANNOTATIONS_API FZoneGraphAnnotationTagContainer
+struct FZoneGraphAnnotationTagContainer
 {
 	TArrayView<FZoneGraphTagMask> GetMutableAnnotationTagsForData(const FZoneGraphDataHandle DataHandle)
 	{
@@ -65,19 +67,19 @@ struct FRegisteredZoneGraphAnnotation
 /**
 * A subsystem managing Zonegraph Annotations.
 */
-UCLASS()
-class ZONEGRAPHANNOTATIONS_API UZoneGraphAnnotationSubsystem : public UTickableWorldSubsystem
+UCLASS(MinimalAPI)
+class UZoneGraphAnnotationSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 	
 public:
-	UZoneGraphAnnotationSubsystem();
+	UE_API UZoneGraphAnnotationSubsystem();
 
 	/** Registers Annotation component */
-	void RegisterAnnotationComponent(UZoneGraphAnnotationComponent& Component);
+	UE_API void RegisterAnnotationComponent(UZoneGraphAnnotationComponent& Component);
 	
 	/** Unregisters Annotation component */
-	void UnregisterAnnotationComponent(UZoneGraphAnnotationComponent& Component);
+	UE_API void UnregisterAnnotationComponent(UZoneGraphAnnotationComponent& Component);
 
 	/** Sends an event to the Annotations. */
 	template <typename T>
@@ -106,21 +108,21 @@ public:
 
 	/** Signals the subsystem to re-register all tags. */
 #if WITH_EDITOR
-	void ReregisterTagsInEditor();
+	UE_API void ReregisterTagsInEditor();
 #endif
 
 protected:
 
-	void PostZoneGraphDataAdded(const AZoneGraphData* ZoneGraphData);
-	void PreZoneGraphDataRemoved(const AZoneGraphData* ZoneGraphData);
+	UE_API void PostZoneGraphDataAdded(const AZoneGraphData* ZoneGraphData);
+	UE_API void PreZoneGraphDataRemoved(const AZoneGraphData* ZoneGraphData);
 
-	void AddToAnnotationLookup(UZoneGraphAnnotationComponent& Annotation, const FZoneGraphTagMask AnnotationTags);
-	void RemoveFromAnnotationLookup(UZoneGraphAnnotationComponent& Annotation);
+	UE_API void AddToAnnotationLookup(UZoneGraphAnnotationComponent& Annotation, const FZoneGraphTagMask AnnotationTags);
+	UE_API void RemoveFromAnnotationLookup(UZoneGraphAnnotationComponent& Annotation);
 	
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
-	virtual void Tick(float DeltaTime) override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual TStatId GetStatId() const override;
 
 	/** Array of registered components. */
 	UPROPERTY(Transient)
@@ -159,3 +161,5 @@ struct TMassExternalSubsystemTraits<UZoneGraphAnnotationSubsystem> final
 		ThreadSafeWrite = false
 	};
 };
+
+#undef UE_API

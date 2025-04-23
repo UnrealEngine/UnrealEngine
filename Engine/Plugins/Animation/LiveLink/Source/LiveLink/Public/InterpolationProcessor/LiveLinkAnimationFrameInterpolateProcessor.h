@@ -5,12 +5,14 @@
 #include "InterpolationProcessor/LiveLinkBasicFrameInterpolateProcessor.h"
 #include "LiveLinkAnimationFrameInterpolateProcessor.generated.h"
 
+#define UE_API LIVELINK_API
+
 
 /**
  * Default blending method for animation frames
  */
-UCLASS(meta=(DisplayName="Animation Interpolation"))
-class LIVELINK_API ULiveLinkAnimationFrameInterpolationProcessor : public ULiveLinkBasicFrameInterpolationProcessor
+UCLASS(MinimalAPI, meta=(DisplayName="Animation Interpolation"))
+class ULiveLinkAnimationFrameInterpolationProcessor : public ULiveLinkBasicFrameInterpolationProcessor
 {
 	GENERATED_BODY()
 
@@ -26,9 +28,11 @@ public:
 	};
 
 public:
-	virtual TSubclassOf<ULiveLinkRole> GetRole() const override;
-	virtual ULiveLinkFrameInterpolationProcessor::FWorkerSharedPtr FetchWorker() override;
+	UE_API virtual TSubclassOf<ULiveLinkRole> GetRole() const override;
+	UE_API virtual ULiveLinkFrameInterpolationProcessor::FWorkerSharedPtr FetchWorker() override;
 
 private:
 	TSharedPtr<FLiveLinkAnimationFrameInterpolationProcessorWorker, ESPMode::ThreadSafe> Instance;
 };
+
+#undef UE_API

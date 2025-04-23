@@ -9,13 +9,13 @@
 #include "StructUtils/InstancedStruct.h"
 #include "IChooserParameterBool.generated.h"
 
-UINTERFACE(NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class CHOOSER_API UChooserParameterBool : public UInterface
+UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+class UChooserParameterBool : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class CHOOSER_API IChooserParameterBool
+class IChooserParameterBool
 {
 	GENERATED_BODY()
 public:

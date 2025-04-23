@@ -6,6 +6,8 @@
 #include "MoveLibrary/MovementUtilsTypes.h"
 #include "MovementModifier.generated.h"
 
+#define UE_API MOVER_API
+
 class UMoverComponent;
 struct FMoverAuxStateContext;
 struct FMoverTimeStep;
@@ -20,7 +22,7 @@ struct FMoverInputCmdContext;
  * Handle to identify movement modifiers.
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FMovementModifierHandle
+struct FMovementModifierHandle
 {
 	GENERATED_BODY()
 
@@ -35,7 +37,7 @@ struct MOVER_API FMovementModifierHandle
 	}
 
 	/** Creates a new handle */
-	void GenerateHandle();
+	UE_API void GenerateHandle();
 	
 	bool operator==(const FMovementModifierHandle& Other) const
 	{
@@ -76,11 +78,11 @@ private:
  *		 but make sure anything used to compare is synced through the NetSerialize function.
  */
 USTRUCT(BlueprintInternalUseOnly)
-struct MOVER_API FMovementModifierBase
+struct FMovementModifierBase
 {
 	GENERATED_BODY()
 
-	FMovementModifierBase();
+	UE_API FMovementModifierBase();
 	virtual ~FMovementModifierBase() {}
 	
 	// This modifier will expire after a set amount of time if > 0. If 0, it will be ticked only once, regardless of time step. It will need to be manually ended if < 0. 
@@ -106,22 +108,22 @@ struct MOVER_API FMovementModifierBase
 	virtual void OnPostMovement(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) {}
 
 	/** Kicks off this modifier, allowing any initialization to occur. */
-	void StartModifier(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	UE_API void StartModifier(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
 	/** Ends this move, allowing any cleanup to occur. */
-	void EndModifier(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	UE_API void EndModifier(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
 	/** Runtime query whether this modifier is finished and can be destroyed. The default implementation is based on DurationMs. */
-	virtual bool IsFinished(float CurrentSimTimeMs) const;
+	UE_API virtual bool IsFinished(float CurrentSimTimeMs) const;
 	
 	// @return newly allocated copy of this FMovementModifier. Must be overridden by child classes
-	virtual FMovementModifierBase* Clone() const;
+	UE_API virtual FMovementModifierBase* Clone() const;
 
-	virtual void NetSerialize(FArchive& Ar);
+	UE_API virtual void NetSerialize(FArchive& Ar);
 
-	virtual UScriptStruct* GetScriptStruct() const;
+	UE_API virtual UScriptStruct* GetScriptStruct() const;
 
-	virtual FString ToSimpleString() const;
+	UE_API virtual FString ToSimpleString() const;
 
 	virtual void AddReferencedObjects(class FReferenceCollector& Collector) {}
 
@@ -130,18 +132,18 @@ struct MOVER_API FMovementModifierBase
 	 * Doesn't need to be overridden but more specific data to match is best
 	 * Note: Current default implementation only checks type and nothing else.
 	 */ 
-	virtual bool Matches(const FMovementModifierBase* Other) const;
+	UE_API virtual bool Matches(const FMovementModifierBase* Other) const;
 
-	FMovementModifierHandle GetHandle() const;
+	UE_API FMovementModifierHandle GetHandle() const;
 
-	void GenerateHandle();
+	UE_API void GenerateHandle();
 
 	/**
 	 * Used to write to a valid handle to a invalid handle
 	 * Currently used to write a local handle to modifiers that were added from a rollback so they don't have a handle yet
 	 * This is done to avoid queueing a modifier again as a local client applies potential input
 	 */
-	void OverwriteHandleIfInvalid(const FMovementModifierHandle& ValidModifierHandle);
+	UE_API void OverwriteHandleIfInvalid(const FMovementModifierHandle& ValidModifierHandle);
 
 	/**
   	 * Check modifier for a gameplay tag.
@@ -177,7 +179,7 @@ struct TStructOpsTypeTraits< FMovementModifierBase > : public TStructOpsTypeTrai
 
 // A collection of movement modifiers affecting a movable actor
 USTRUCT(BlueprintType)
-struct MOVER_API FMovementModifierGroup
+struct FMovementModifierGroup
 {
 	GENERATED_BODY()
 
@@ -186,38 +188,38 @@ struct MOVER_API FMovementModifierGroup
 	bool HasAnyMoves() const { return (!ActiveModifiers.IsEmpty() || !QueuedModifiers.IsEmpty()); }
 
 	/** Serialize all modifiers and their states for this group */
-	void NetSerialize(FArchive& Ar, uint8 MaxNumModifiersToSerialize = MAX_uint8);
+	UE_API void NetSerialize(FArchive& Ar, uint8 MaxNumModifiersToSerialize = MAX_uint8);
 	
-	void QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
+	UE_API void QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 
-	void CancelModifierFromHandle(const FMovementModifierHandle& HandleToCancel);
+	UE_API void CancelModifierFromHandle(const FMovementModifierHandle& HandleToCancel);
 	
 	// Generates active modifier list (by calling FlushModifierArrays) and returns the an array of all currently active modifiers
-	TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	UE_API TArray<TSharedPtr<FMovementModifierBase>> GenerateActiveModifiers(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 	
 	/** Copy operator - deep copy so it can be used for archiving/saving off moves */
-	FMovementModifierGroup& operator=(const FMovementModifierGroup& Other);
+	UE_API FMovementModifierGroup& operator=(const FMovementModifierGroup& Other);
 
 	/** Comparison operator - needs matching modifier along with identical states in those structs */
-	bool operator==(const FMovementModifierGroup& Other) const;
+	UE_API bool operator==(const FMovementModifierGroup& Other) const;
 
 	/** Comparison operator */
-	bool operator!=(const FMovementModifierGroup& Other) const;
+	UE_API bool operator!=(const FMovementModifierGroup& Other) const;
 
 	/** Exposes references to GC system */
-	void AddStructReferencedObjects(FReferenceCollector& Collector) const;
+	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
 
 	/** Get a simplified string representation of this group. Typically for debugging. */
-	FString ToSimpleString() const;
+	UE_API FString ToSimpleString() const;
 
 	/** Const access to active moves */
-	TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator GetActiveModifiersIterator() const;
+	UE_API TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator GetActiveModifiersIterator() const;
 	
 	/** Const access to queued moves */
-	TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator GetQueuedModifiersIterator() const;
+	UE_API TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator GetQueuedModifiersIterator() const;
 
 	// Clears active and queued modifiers
-	void Reset();
+	UE_API void Reset();
 	
 protected:
 	/** Movement modifiers that are currently active in this group */
@@ -227,10 +229,10 @@ protected:
 	TArray< TSharedPtr<FMovementModifierBase> > QueuedModifiers;
 	
 	// Clears out any finished or invalid modifiers and adds any queued modifiers to the active modifiers
-	void FlushModifierArrays(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
+	UE_API void FlushModifierArrays(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 	
 	/** Helper function for serializing array of movement modifiers */
-	static void NetSerializeMovementModifierArray(FArchive& Ar, TArray< TSharedPtr<FMovementModifierBase> >& ModifierArray, uint8 MaxNumModifiersToSerialize = MAX_uint8);
+	static UE_API void NetSerializeMovementModifierArray(FArchive& Ar, TArray< TSharedPtr<FMovementModifierBase> >& ModifierArray, uint8 MaxNumModifiersToSerialize = MAX_uint8);
 	
 
 };
@@ -247,3 +249,5 @@ struct TStructOpsTypeTraits<FMovementModifierGroup> : public TStructOpsTypeTrait
 		WithAddStructReferencedObjects = true,
 	};
 };
+
+#undef UE_API

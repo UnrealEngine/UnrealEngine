@@ -5,12 +5,14 @@
 #include "SimModule/TorqueSimModule.h"
 #include "SimModule/SimulationModuleBase.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 namespace Chaos
 {
 	struct FAllInputs;
 	class FSimModuleTree;
 
-	struct CHAOSVEHICLESCORE_API FEngineSimModuleData
+	struct FEngineSimModuleData
 		: public FTorqueSimModuleData
 		, public Chaos::TSimulationModuleTypeable<class FEngineSimModule,FEngineSimModuleData>
 	{
@@ -34,24 +36,24 @@ namespace Chaos
 
 	};
 
-	struct CHAOSVEHICLESCORE_API FEngineOutputData
+	struct FEngineOutputData
 		: public FSimOutputData
 		, public Chaos::TSimulationModuleTypeable<class FEngineSimModule,FEngineOutputData>
 	{
 		virtual FSimOutputData* MakeNewData() override { return FEngineOutputData::MakeNew(); }
 		static FSimOutputData* MakeNew() { return new FEngineOutputData(); }
 
-		virtual void FillOutputState(const ISimulationModuleBase* SimModule) override;
-		virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha) override;
+		UE_API virtual void FillOutputState(const ISimulationModuleBase* SimModule) override;
+		UE_API virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha) override;
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		virtual FString ToString() override;
+		UE_API virtual FString ToString() override;
 #endif
 
 		float RPM;
 		float Torque;
 	};
 
-	struct CHAOSVEHICLESCORE_API FEngineSettings
+	struct FEngineSettings
 	{
 		FEngineSettings()
 			: MaxTorque(300.f)
@@ -83,11 +85,11 @@ namespace Chaos
 		float EngineInertia;
 	};
 
-	class CHAOSVEHICLESCORE_API FEngineSimModule : public FTorqueSimModule, public TSimModuleSettings<FEngineSettings>, public TSimulationModuleTypeable<FEngineSimModule>
+	class FEngineSimModule : public FTorqueSimModule, public TSimModuleSettings<FEngineSettings>, public TSimulationModuleTypeable<FEngineSimModule>
 	{
 	public:
 		DEFINE_CHAOSSIMTYPENAME(FEngineSimModule);
-		FEngineSimModule(const FEngineSettings& Settings);
+		UE_API FEngineSimModule(const FEngineSettings& Settings);
 
 		virtual ~FEngineSimModule() {}
 
@@ -107,9 +109,9 @@ namespace Chaos
 
 		virtual const FString GetDebugName() const { return TEXT("Engine"); }
 
-		virtual bool GetDebugString(FString& StringOut) const override;
+		UE_API virtual bool GetDebugString(FString& StringOut) const override;
 
-		virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
+		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 
 		inline float GetEngineIdleSpeed() const { return EngineIdleSpeed; }
 		inline float GetEngineTorque(float ThrottlePosition, float EngineRPM);
@@ -123,7 +125,7 @@ namespace Chaos
 
 	};
 
-	class CHAOSVEHICLESCORE_API FEngineSimFactory
+	class FEngineSimFactory
 		: public FSimFactoryModule<FEngineSimModuleData>
 		, public TSimulationModuleTypeable<FEngineSimModule,FEngineSimFactory>
 		, public TSimFactoryAutoRegister<FEngineSimFactory>
@@ -134,3 +136,5 @@ namespace Chaos
 	};
 
 } // namespace Chaos
+
+#undef UE_API

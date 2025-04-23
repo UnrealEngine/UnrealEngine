@@ -47,11 +47,11 @@ enum class EMassActorEnabledType : uint8
 };
 
 USTRUCT()
-struct MASSREPRESENTATION_API FMassStaticMeshInstanceVisualizationMeshDesc
+struct FMassStaticMeshInstanceVisualizationMeshDesc
 {
 	GENERATED_BODY()
 
-	FMassStaticMeshInstanceVisualizationMeshDesc();
+	MASSREPRESENTATION_API FMassStaticMeshInstanceVisualizationMeshDesc();
 
 	/** A relative Transform from the parent, passed along to FMassISMCSharedData::LocalTransform */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
@@ -234,7 +234,7 @@ static_assert(sizeof(FStaticMeshInstanceVisualizationDescHandle) == sizeof(uint1
 class UInstancedStaticMeshComponent;
 
 
-struct MASSREPRESENTATION_API FMassISMCSharedData
+struct FMassISMCSharedData
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMassISMCSharedData() 
@@ -558,12 +558,12 @@ public:
 
 
 USTRUCT()
-struct MASSREPRESENTATION_API FMassLODSignificanceRange
+struct FMassLODSignificanceRange
 {
 	GENERATED_BODY()
 public:
 
-	void AddBatchedTransform(const FMassEntityHandle EntityHandle, const FTransform& Transform, const FTransform& PrevTransform, TConstArrayView<FISMCSharedDataKey> ExcludeStaticMeshRefs);
+	MASSREPRESENTATION_API void AddBatchedTransform(const FMassEntityHandle EntityHandle, const FTransform& Transform, const FTransform& PrevTransform, TConstArrayView<FISMCSharedDataKey> ExcludeStaticMeshRefs);
 
 	// Adds the specified struct reinterpreted as custom floats to our custom data. Individual members of the specified struct should always fit into a float.
 	// When adding any custom data, the custom data must be added for every instance.
@@ -588,14 +588,14 @@ public:
 		}
 	}
 
-	void AddBatchedCustomDataFloats(const TArray<float>& CustomFloats, const TArray<FISMCSharedDataKey>& ExcludeStaticMeshRefs);
+	MASSREPRESENTATION_API void AddBatchedCustomDataFloats(const TArray<float>& CustomFloats, const TArray<FISMCSharedDataKey>& ExcludeStaticMeshRefs);
 
 	/** Single-instance version of AddBatchedCustomData when called to add entities (as opposed to modify existing ones).*/
-	void AddInstance(const FMassEntityHandle EntityHandle, const FTransform& Transform);
+	MASSREPRESENTATION_API void AddInstance(const FMassEntityHandle EntityHandle, const FTransform& Transform);
 
-	void RemoveInstance(const FMassEntityHandle EntityHandle);
+	MASSREPRESENTATION_API void RemoveInstance(const FMassEntityHandle EntityHandle);
 
-	void WriteCustomDataFloatsAtStartIndex(int32 StaticMeshIndex, const TArrayView<float>& CustomFloats, const int32 FloatsPerInstance, const int32 StartIndex, const TArray<FISMCSharedDataKey>& ExcludeStaticMeshRefs);
+	MASSREPRESENTATION_API void WriteCustomDataFloatsAtStartIndex(int32 StaticMeshIndex, const TArrayView<float>& CustomFloats, const int32 FloatsPerInstance, const int32 StartIndex, const TArray<FISMCSharedDataKey>& ExcludeStaticMeshRefs);
 
 	/** LOD Significance range */
 	float MinSignificance;
@@ -619,7 +619,7 @@ public:
 };
 
 USTRUCT()
-struct MASSREPRESENTATION_API FMassInstancedStaticMeshInfo
+struct FMassInstancedStaticMeshInfo
 {
 	GENERATED_BODY()
 public:
@@ -632,7 +632,7 @@ public:
 	}
 
 	/** Clears out contents so that a given FMassInstancedStaticMeshInfo instance can be reused */
-	void Reset();
+	MASSREPRESENTATION_API void Reset();
 
 	const FStaticMeshInstanceVisualizationDesc& GetDesc() const
 	{
@@ -753,7 +753,7 @@ public:
 protected:
 
 	/** Destroy the visual instance */
-	void ClearVisualInstance(UInstancedStaticMeshComponent& ISMComponent);
+	MASSREPRESENTATION_API void ClearVisualInstance(UInstancedStaticMeshComponent& ISMComponent);
 
 	/** Information about this static mesh which will represent all instances */
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")

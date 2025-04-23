@@ -6,6 +6,8 @@
 
 #include "UIFColorBlock.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 class UImage;
 class UMaterialInterface;
 struct FStreamableHandle;
@@ -14,16 +16,16 @@ class UTexture2D;
 /**
  *
  */
-UCLASS(DisplayName = "Color Block UIFramework")
-class UIFRAMEWORK_API UUIFrameworkColorBlock : public UUIFrameworkWidget
+UCLASS(MinimalAPI, DisplayName = "Color Block UIFramework")
+class UUIFrameworkColorBlock : public UUIFrameworkWidget
 {
 	GENERATED_BODY()
 
 public:
-	UUIFrameworkColorBlock();
+	UE_API UUIFrameworkColorBlock();
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetColor(FLinearColor Tint);
+	UE_API void SetColor(FLinearColor Tint);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	FLinearColor GetColor() const
@@ -32,7 +34,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetDesiredSize(FVector2f DesiredSize);
+	UE_API void SetDesiredSize(FVector2f DesiredSize);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	FVector2f GetDesiredSize() const
@@ -40,14 +42,14 @@ public:
 		return DesiredSize;
 	}
 	
-	virtual void LocalOnUMGWidgetCreated() override;
+	UE_API virtual void LocalOnUMGWidgetCreated() override;
 
 private:
 	UFUNCTION()
-	void OnRep_Color();
+	UE_API void OnRep_Color();
 	
 	UFUNCTION()
-	void OnRep_DesiredSize();
+	UE_API void OnRep_DesiredSize();
 
 private:
 	UPROPERTY(ReplicatedUsing = OnRep_Color)
@@ -57,3 +59,4 @@ private:
 	FVector2f DesiredSize;
 };
 
+#undef UE_API

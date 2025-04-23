@@ -56,6 +56,8 @@
 #include "HarmonixDsp/AudioBuffer.h"
 #include "HAL/Platform.h"
 
+#define UE_API HARMONIXDSP_API
+
 namespace EWindowSize
 {
 	static constexpr int32 k128 = 128;
@@ -77,42 +79,42 @@ namespace EWindowSize
 	}
 }
 
-class HARMONIXDSP_API FSmbPitchShifter : public IStretcherAndPitchShifter
+class FSmbPitchShifter : public IStretcherAndPitchShifter
 {
 public:
 
-	FSmbPitchShifter(FName InFactoryName);
-	FSmbPitchShifter(FName InFactoryName, float InSampleRate);
+	UE_API FSmbPitchShifter(FName InFactoryName);
+	UE_API FSmbPitchShifter(FName InFactoryName, float InSampleRate);
 
-	FSmbPitchShifter();
-	FSmbPitchShifter(float InSampleRate);
+	UE_API FSmbPitchShifter();
+	UE_API FSmbPitchShifter(float InSampleRate);
 
-	virtual ~FSmbPitchShifter();
+	UE_API virtual ~FSmbPitchShifter();
 
-	static void Init();
+	static UE_API void Init();
 
 	void Configure() { Configure(kDefaultNumChannels, EWindowSize::Default, kDefaultOverlapFactor); }
-	void Configure(int32 InNumChannels, int32 InWindowSize, int32 InOverlapFactor);
-	void Configure(int32 InNumChannels, int32 InWindowSize, int32 InOverlapFactor, int32 MaxInputSamplesToCache);
+	UE_API void Configure(int32 InNumChannels, int32 InWindowSize, int32 InOverlapFactor);
+	UE_API void Configure(int32 InNumChannels, int32 InWindowSize, int32 InOverlapFactor, int32 MaxInputSamplesToCache);
 
-	virtual int32 GetLatencySamples() const override;
+	UE_API virtual int32 GetLatencySamples() const override;
 
-	void SetMonoCutoff(float FreqHz);
-	virtual void SetSampleRateAndReset(float InSampleRate) override;
+	UE_API void SetMonoCutoff(float FreqHz);
+	UE_API virtual void SetSampleRateAndReset(float InSampleRate) override;
 	virtual int32  GetInputFramesNeeded(int32 InNumOutFramesNeeded, float PitchShift, float SpeedShift) override { return InNumOutFramesNeeded; }
-	virtual void StereoPitchShift(float InPitchShift, int32 InNumSampsToProcess,
+	UE_API virtual void StereoPitchShift(float InPitchShift, int32 InNumSampsToProcess,
 		float* InLeftData, float* InRightData,
 		float* OutLeftData, float* OutRightData) override;
 
-	virtual double Render(TAudioBuffer<float>& OutputData, double Pos, int32 MaxFrame, double ResampleInc, double PitchShift, double Speed, bool MaintainPitchWhenSpeedChanges, bool ShouldHonorLoopPoints, const FGainMatrix& Gain) override;
+	UE_API virtual double Render(TAudioBuffer<float>& OutputData, double Pos, int32 MaxFrame, double ResampleInc, double PitchShift, double Speed, bool MaintainPitchWhenSpeedChanges, bool ShouldHonorLoopPoints, const FGainMatrix& Gain) override;
 
-	virtual bool TakeInput(TAudioBuffer<float>& InBuffer) override;
-	virtual bool InputSilence(int32 NumFrames) override;
-	virtual void StereoPitchShift(float InPitchShift, int32 InNumOutputFrame, float* OutLeftData, float* OutRightData) override;
+	UE_API virtual bool TakeInput(TAudioBuffer<float>& InBuffer) override;
+	UE_API virtual bool InputSilence(int32 NumFrames) override;
+	UE_API virtual void StereoPitchShift(float InPitchShift, int32 InNumOutputFrame, float* OutLeftData, float* OutRightData) override;
 
-	void PitchShift(float InPitchShift, int32 InNumSampsToProcess, float* InData, float* OutData, int32 ChannelIndex, int32 Stride);
+	UE_API void PitchShift(float InPitchShift, int32 InNumSampsToProcess, float* InData, float* OutData, int32 ChannelIndex, int32 Stride);
 
-	virtual void PitchShift(float InPitchShift, float InSpeed, TAudioBuffer<float>& OutBuffer) override;
+	UE_API virtual void PitchShift(float InPitchShift, float InSpeed, TAudioBuffer<float>& OutBuffer) override;
 
 	static const int32 kDefaultNumChannels = 2;
 	static const int32 kDefaultOverlapFactor = 4;
@@ -122,7 +124,7 @@ public:
 	virtual void Cleanup() override {}
 
 protected:
-	virtual void SetupAndResetImpl(const FTimeStretchConfig* ShifterSettings) override;
+	UE_API virtual void SetupAndResetImpl(const FTimeStretchConfig* ShifterSettings) override;
 
 private:
 	// A bunch of stereo buffers...
@@ -163,16 +165,16 @@ private:
 	TAudioBuffer<float> InputBuffer;
 	int32 InputFrameOffset = 0;
 
-	static float Window128[EWindowSize::k128];
-	static float Window256[EWindowSize::k256];
-	static float Window512[EWindowSize::k512];
-	static float Window1024[EWindowSize::k1024];
-	static float Window2048[EWindowSize::k2048];
-	static float Window4096[EWindowSize::k4096];
-	static bool  WindowsInitialized;
+	static UE_API float Window128[EWindowSize::k128];
+	static UE_API float Window256[EWindowSize::k256];
+	static UE_API float Window512[EWindowSize::k512];
+	static UE_API float Window1024[EWindowSize::k1024];
+	static UE_API float Window2048[EWindowSize::k2048];
+	static UE_API float Window4096[EWindowSize::k4096];
+	static UE_API bool  WindowsInitialized;
 
-	void InitializeWindows();
-	void Reset();
+	UE_API void InitializeWindows();
+	UE_API void Reset();
 
 	/**
 	 * The function Fft is a Fast Fourier Transform (FFT) implementation. 
@@ -180,6 +182,7 @@ private:
 	 * and an integer sign indicating whether the FFT should be performed in the forward or inverse direction. 
 	 * The function modifies the input array FftBuffer to store the output frequency-domain signal.
 	 */
-	void Fft(float* FftBuffer, int32 Sign);
+	UE_API void Fft(float* FftBuffer, int32 Sign);
 };
 
+#undef UE_API

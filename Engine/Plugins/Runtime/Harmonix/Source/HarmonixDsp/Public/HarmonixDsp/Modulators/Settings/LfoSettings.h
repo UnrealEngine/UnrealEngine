@@ -27,7 +27,7 @@ enum class ELfoTarget : uint8
 };
 
 USTRUCT(BlueprintType)
-struct HARMONIXDSP_API FLfoSettings
+struct FLfoSettings
 {
 	GENERATED_BODY()
 

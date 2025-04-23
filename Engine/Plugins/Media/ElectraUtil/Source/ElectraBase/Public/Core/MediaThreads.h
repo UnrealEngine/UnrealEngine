@@ -18,8 +18,10 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/Function.h"
 
+#define UE_API ELECTRABASE_API
 
-class ELECTRABASE_API FMediaRunnable : private TMediaNoncopyable<FMediaRunnable>, public FRunnable
+
+class FMediaRunnable : private TMediaNoncopyable<FMediaRunnable>, public FRunnable
 {
 public:
 	DECLARE_DELEGATE(FStartDelegate);
@@ -35,20 +37,20 @@ public:
 		int32 CoreAffinity = -1;
 	};
 
-	static void Startup();
-	static void Shutdown();
-	static void EnqueueAsyncTask(TFunction<void()>&& InFunctionToExecuteOnAsyncThread);
+	static UE_API void Startup();
+	static UE_API void Shutdown();
+	static UE_API void EnqueueAsyncTask(TFunction<void()>&& InFunctionToExecuteOnAsyncThread);
 
-	static FMediaRunnable* Create(int32 CoreAffinityMask, EThreadPriority Priority, uint32 StackSize, const FString& InThreadName);
-	static void Destroy(FMediaRunnable* Thread);
+	static UE_API FMediaRunnable* Create(int32 CoreAffinityMask, EThreadPriority Priority, uint32 StackSize, const FString& InThreadName);
+	static UE_API void Destroy(FMediaRunnable* Thread);
 
-	void Start(FStartDelegate Entry, bool bWaitRunning = false);
+	UE_API void Start(FStartDelegate Entry, bool bWaitRunning = false);
 
-	void SetDoneSignal(FMediaEvent* DoneSignal);
+	UE_API void SetDoneSignal(FMediaEvent* DoneSignal);
 
-	void SetName(const FString& InThreadName);
+	UE_API void SetName(const FString& InThreadName);
 
-	EThreadPriority ChangePriority(EThreadPriority NewPriority);
+	UE_API EThreadPriority ChangePriority(EThreadPriority NewPriority);
 
 	EThreadPriority PriorityGet() const
 	{
@@ -92,12 +94,12 @@ private:
 	uint32 StackSize = 0;
 	bool bIsStarted = false;
 
-	FMediaRunnable();
-	~FMediaRunnable();
+	UE_API FMediaRunnable();
+	UE_API ~FMediaRunnable();
 
-	void StartInternal();
-	uint32 Run() override;
-	void Exit() override;
+	UE_API void StartInternal();
+	UE_API uint32 Run() override;
+	UE_API void Exit() override;
 };
 
 
@@ -119,40 +121,40 @@ private:
  *            have the destructor wait for the thread itself by calling ThreadWaitDoneOnDelete(true)
  *            at some point prior to destruction - preferably before starting the thread.
  */
-class ELECTRABASE_API FMediaThread : private TMediaNoncopyable<FMediaThread>
+class FMediaThread : private TMediaNoncopyable<FMediaThread>
 {
 public:
-	virtual ~FMediaThread();
+	UE_API virtual ~FMediaThread();
 
 	// Default constructor. Uses system defaults if no values given.
-	FMediaThread(const char* AnsiName = nullptr);
+	UE_API FMediaThread(const char* AnsiName = nullptr);
 
 	// Set a thread priority other than the one given to the constructor before starting the thread.
-	void ThreadSetPriority(EThreadPriority Priority);
+	UE_API void ThreadSetPriority(EThreadPriority Priority);
 
 	// Set a core affinity before starting the thread. Defaults to -1 for no affinity (run on any core).
-	void ThreadSetCoreAffinity(int32 CoreAffinity);
+	UE_API void ThreadSetCoreAffinity(int32 CoreAffinity);
 
 	// Set a thread stack size other than the one given to the constructor before starting the thread.
-	void ThreadSetStackSize(uint32 StackSize);
+	UE_API void ThreadSetStackSize(uint32 StackSize);
 
 	// Set a thread name other than the one given to the constructor before starting the thread.
-	void ThreadSetName(const char* InAnsiThreadName);
+	UE_API void ThreadSetName(const char* InAnsiThreadName);
 
 	// Sets a new thread name once the thread is running.
-	void ThreadRename(const char* InAnsiThreadName);
+	UE_API void ThreadRename(const char* InAnsiThreadName);
 
 	// Sets whether or not the destructor needs to wait for the thread to have finished. Defaults to false. Useful when using this as a member variable.
-	void ThreadWaitDoneOnDelete(bool bWait);
+	UE_API void ThreadWaitDoneOnDelete(bool bWait);
 
 	// Waits for the thread to have finished.
-	void ThreadWaitDone();
+	UE_API void ThreadWaitDone();
 
 	// Starts the thread at the given function void(*)(void)
-	void ThreadStart(FMediaRunnable::FStartDelegate EntryFunction);
+	UE_API void ThreadStart(FMediaRunnable::FStartDelegate EntryFunction);
 
 	// Resets the thread to be started again. Must have waited for thread termination using ThreadWaitDone() first!
-	void ThreadReset();
+	UE_API void ThreadReset();
 
 private:
 	FMediaEvent SigDone;
@@ -164,3 +166,5 @@ private:
 	bool bIsStarted = false;;
 	bool bWaitDoneOnDelete = false;
 };
+
+#undef UE_API

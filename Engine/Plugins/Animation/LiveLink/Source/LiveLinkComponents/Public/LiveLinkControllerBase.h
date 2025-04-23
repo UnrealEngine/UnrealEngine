@@ -8,20 +8,22 @@
 #include "LiveLinkRole.h"
 #include "LiveLinkControllerBase.generated.h"
 
+#define UE_API LIVELINKCOMPONENTS_API
+
 struct FLiveLinkSubjectFrameData;
 
 class AActor;
 
 /**
  */
-UCLASS(Abstract, ClassGroup = (LiveLink), editinlinenew)
-class LIVELINKCOMPONENTS_API ULiveLinkControllerBase : public UObject
+UCLASS(MinimalAPI, Abstract, ClassGroup = (LiveLink), editinlinenew)
+class ULiveLinkControllerBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 
 	/** Initialize the controller at the first tick of its owner component. */
@@ -49,12 +51,12 @@ public:
 	/**
 	 * Sets the component this controller is driving
 	 */
-	virtual void SetAttachedComponent(UActorComponent* ActorComponent);
+	UE_API virtual void SetAttachedComponent(UActorComponent* ActorComponent);
 
 	/**
 	 * Sets the live link subject from which this controller is receiving data
 	 */
-	virtual void SetSelectedSubject(FLiveLinkSubjectRepresentation LiveLinkSubject);
+	UE_API virtual void SetSelectedSubject(FLiveLinkSubjectRepresentation LiveLinkSubject);
 
 	/**
 	 * Cleanup controller state before getting removed
@@ -71,25 +73,25 @@ public:
 	/**
 	 * Returns the component controlled by this controller
 	 */
-	UActorComponent* GetAttachedComponent() const;
+	UE_API UActorComponent* GetAttachedComponent() const;
 
 	/**
 	 * Callback to reset the AttachedComponent when the value of the ComponentPicker is changed
 	 */
-	void OnComponentToControlChanged();
+	UE_API void OnComponentToControlChanged();
 
 protected:
-	AActor* GetOuterActor() const;
+	UE_API AActor* GetOuterActor() const;
 
 public:
 
 	UE_DEPRECATED(4.25, "This function is deprecated. Use GetControllersForRole instead and use first element to have the same result.")
-	static TSubclassOf<ULiveLinkControllerBase> GetControllerForRole(const TSubclassOf<ULiveLinkRole>& RoleToSupport);
+	static UE_API TSubclassOf<ULiveLinkControllerBase> GetControllerForRole(const TSubclassOf<ULiveLinkRole>& RoleToSupport);
 
 	/**
 	 * Returns the list of ULiveLinkControllerBase classes that support the given role
 	 */
-	static TArray<TSubclassOf<ULiveLinkControllerBase>> GetControllersForRole(const TSubclassOf<ULiveLinkRole>& RoleToSupport);
+	static UE_API TArray<TSubclassOf<ULiveLinkControllerBase>> GetControllersForRole(const TSubclassOf<ULiveLinkRole>& RoleToSupport);
 
 protected:
 	/**
@@ -104,3 +106,5 @@ protected:
 
 	FLiveLinkSubjectRepresentation SelectedSubject;
 };
+
+#undef UE_API

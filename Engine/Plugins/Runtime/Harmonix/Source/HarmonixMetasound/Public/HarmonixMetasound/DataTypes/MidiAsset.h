@@ -8,9 +8,11 @@
 
 #include "HarmonixMidi/MidiFile.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace HarmonixMetasound
 {
-	class HARMONIXMETASOUND_API FMidiAsset
+	class FMidiAsset
 	{
 		FMidiFileProxyPtr MidiFileProxy;
 
@@ -20,9 +22,9 @@ namespace HarmonixMetasound
 		FMidiAsset(const FMidiAsset&) = default;
 		FMidiAsset& operator=(const FMidiAsset& Other) = default;
 
-		FMidiAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
+		UE_API FMidiAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
 
-		bool IsMidiValid() const;
+		UE_API bool IsMidiValid() const;
 
 		const FMidiFileProxyPtr& GetMidiProxy() const
 		{
@@ -47,3 +49,4 @@ namespace HarmonixMetasound
 // Declare reference types OUT of the namespace...
 DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(HarmonixMetasound::FMidiAsset, HARMONIXMETASOUND_API)
 
+#undef UE_API

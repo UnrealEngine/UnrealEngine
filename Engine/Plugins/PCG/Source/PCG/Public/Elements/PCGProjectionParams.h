@@ -26,7 +26,7 @@ enum class EPCGProjectionTagMergeMode : uint8
 
 /** Parameters that control projection behaviour. */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGProjectionParams
+struct FPCGProjectionParams
 {
 	GENERATED_BODY()
 

@@ -5,24 +5,28 @@
 #include "UObject/Interface.h"
 #include "MassActorPoolableInterface.generated.h"
 
-UINTERFACE(Blueprintable)
-class MASSACTORS_API UMassActorPoolableInterface : public UInterface
+#define UE_API MASSACTORS_API
+
+UINTERFACE(MinimalAPI, Blueprintable)
+class UMassActorPoolableInterface : public UInterface
 {
 	GENERATED_UINTERFACE_BODY()
 };
 
-class MASSACTORS_API IMassActorPoolableInterface : public IInterface
+class IMassActorPoolableInterface : public IInterface
 {
 	GENERATED_IINTERFACE_BODY()
 
 public:
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Mass|Actor Pooling")
-	bool CanBePooled();
+	UE_API bool CanBePooled();
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Mass|Actor Pooling")
-	void PrepareForPooling();
+	UE_API void PrepareForPooling();
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Mass|Actor Pooling")
-	void PrepareForGame();
+	UE_API void PrepareForGame();
 };
+
+#undef UE_API

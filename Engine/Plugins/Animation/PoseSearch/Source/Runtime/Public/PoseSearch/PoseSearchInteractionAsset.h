@@ -7,8 +7,10 @@
 #include "PoseSearch/PoseSearchRole.h"
 #include "PoseSearchInteractionAsset.generated.h"
 
+#define UE_API POSESEARCH_API
+
 USTRUCT(Experimental)
-struct POSESEARCH_API FPoseSearchInteractionAssetItem
+struct FPoseSearchInteractionAssetItem
 {
 	GENERATED_BODY()
 
@@ -43,8 +45,8 @@ struct POSESEARCH_API FPoseSearchInteractionAssetItem
 #endif // WITH_EDITORONLY_DATA
 };
 
-UCLASS(Experimental, BlueprintType, Category = "Animation|Pose Search")
-class POSESEARCH_API UPoseSearchInteractionAsset : public UMultiAnimAsset
+UCLASS(MinimalAPI, Experimental, BlueprintType, Category = "Animation|Pose Search")
+class UPoseSearchInteractionAsset : public UMultiAnimAsset
 {
 	GENERATED_BODY()
 
@@ -72,26 +74,28 @@ public:
 	bool bEnableDebugWarp = false;
 #endif // WITH_EDITORONLY_DATA
 
-	virtual bool IsLooping() const override;
-	virtual bool HasRootMotion() const override;
-	virtual float GetPlayLength(const FVector& BlendParameters) const override;
+	UE_API virtual bool IsLooping() const override;
+	UE_API virtual bool HasRootMotion() const override;
+	UE_API virtual float GetPlayLength(const FVector& BlendParameters) const override;
 
 	virtual int32 GetNumRoles() const override { return Items.Num(); }
 	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const override { return Items[RoleIndex].Role; }
 	
-	virtual UAnimationAsset* GetAnimationAsset(const UE::PoseSearch::FRole& Role) const override;
+	UE_API virtual UAnimationAsset* GetAnimationAsset(const UE::PoseSearch::FRole& Role) const override;
 
-	virtual FTransform GetOrigin(const UE::PoseSearch::FRole& Role) const override;
+	UE_API virtual FTransform GetOrigin(const UE::PoseSearch::FRole& Role) const override;
 
 #if WITH_EDITOR
-	FTransform GetDebugWarpOrigin(const UE::PoseSearch::FRole& Role, bool bComposeWithDebugWarpOffset) const;
-	virtual USkeletalMesh* GetPreviewMesh(const UE::PoseSearch::FRole& Role) const override;
+	UE_API FTransform GetDebugWarpOrigin(const UE::PoseSearch::FRole& Role, bool bComposeWithDebugWarpOffset) const;
+	UE_API virtual USkeletalMesh* GetPreviewMesh(const UE::PoseSearch::FRole& Role) const override;
 #endif // WITH_EDITOR
 
-	virtual void CalculateWarpTransforms(float Time, const TConstArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms, const TConstArrayView<const UMirrorDataTable*> MirrorDataTables = TConstArrayView<const UMirrorDataTable*>(), const TConstArrayView<bool> RelevantRoleIndexes = TConstArrayView<bool>()) const override;
+	UE_API virtual void CalculateWarpTransforms(float Time, const TConstArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms, const TConstArrayView<const UMirrorDataTable*> MirrorDataTables = TConstArrayView<const UMirrorDataTable*>(), const TConstArrayView<bool> RelevantRoleIndexes = TConstArrayView<bool>()) const override;
 	
-	FVector FindReferencePosition(const TArrayView<const FTransform> Transforms, const TArrayView<float> NormalizedWarpingWeightTranslation) const;
-	FQuat FindReferenceOrientation(const TArrayView<const FTransform> Transforms, const TArrayView<int32> SortedByWarpingWeightRotationItemIndex, const TArrayView<float> NormalizedWarpingWeightRotation) const;
-	FQuat FindReferenceOrientationNoBanking(const TArrayView<const FTransform> Transforms, const TArrayView<int32> SortedByWarpingWeightRotationItemIndex, const TArrayView<float> NormalizedWarpingWeightRotation) const;
-	FQuat FindReferenceOrientationFullBanking(const TArrayView<const FTransform> Transforms, const TArrayView<int32> SortedByWarpingWeightRotationItemIndex, const TArrayView<float> NormalizedWarpingWeightRotation) const;
+	UE_API FVector FindReferencePosition(const TArrayView<const FTransform> Transforms, const TArrayView<float> NormalizedWarpingWeightTranslation) const;
+	UE_API FQuat FindReferenceOrientation(const TArrayView<const FTransform> Transforms, const TArrayView<int32> SortedByWarpingWeightRotationItemIndex, const TArrayView<float> NormalizedWarpingWeightRotation) const;
+	UE_API FQuat FindReferenceOrientationNoBanking(const TArrayView<const FTransform> Transforms, const TArrayView<int32> SortedByWarpingWeightRotationItemIndex, const TArrayView<float> NormalizedWarpingWeightRotation) const;
+	UE_API FQuat FindReferenceOrientationFullBanking(const TArrayView<const FTransform> Transforms, const TArrayView<int32> SortedByWarpingWeightRotationItemIndex, const TArrayView<float> NormalizedWarpingWeightRotation) const;
 };
+
+#undef UE_API

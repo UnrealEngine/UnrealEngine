@@ -7,7 +7,7 @@
 
 namespace PCGPointOctree
 {
-	struct PCG_API FPointRef
+	struct FPointRef
 	{
 		FPointRef() = default;
 
@@ -21,7 +21,7 @@ namespace PCGPointOctree
 		FBoxSphereBounds Bounds;
 	};
 
-	struct PCG_API FPointRefSemantics
+	struct FPointRefSemantics
 	{
 		enum { MaxElementsPerLeaf = 16 };
 		enum { MinInclusiveElementsPerNode = 7 };

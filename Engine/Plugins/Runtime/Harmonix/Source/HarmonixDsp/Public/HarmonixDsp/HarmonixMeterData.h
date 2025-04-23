@@ -4,7 +4,9 @@
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeLock.h"
 
-class HARMONIXDSP_API FHarmonixMeterData
+#define UE_API HARMONIXDSP_API
+
+class FHarmonixMeterData
 {
 public:
 	FHarmonixMeterData(double InMin = 0.0)
@@ -96,10 +98,12 @@ public:
 private:
 	//HX_DLLAPI static HmxThreading::CritSec sAudioMeterCritSec;
 
-	static FCriticalSection sAudioMeterLock;
+	static UE_API FCriticalSection sAudioMeterLock;
 
 	mutable bool bShouldClearDataBeforeNextMerge;
 	double MinimumData;
 	double CurrentData;
 	mutable double PeakData;
 };
+
+#undef UE_API

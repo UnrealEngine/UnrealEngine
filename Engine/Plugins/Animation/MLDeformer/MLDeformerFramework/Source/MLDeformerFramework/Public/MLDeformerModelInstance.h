@@ -9,6 +9,8 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "MLDeformerModelInstance.generated.h"
 
+#define UE_API MLDEFORMERFRAMEWORK_API
+
 class UMLDeformerModel;
 class USkeletalMeshComponent;
 class UMLDeformerComponent;
@@ -23,8 +25,8 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("ML Deformer Inference"), STAT_MLDeformerInferenc
  * The main task of the model instance is to feed the neural network with the right input values and run the neural network
  * inference at runtime, and possibly do something with the output.
  */
-UCLASS()
-class MLDEFORMERFRAMEWORK_API UMLDeformerModelInstance
+UCLASS(MinimalAPI)
+class UMLDeformerModelInstance
 	: public UObject
 {
 	GENERATED_BODY()
@@ -33,8 +35,8 @@ public:
 	UMLDeformerModelInstance() = default;
 
 	// UObject overrides.
-	virtual void BeginDestroy() override;
-	virtual bool IsReadyForFinishDestroy() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual bool IsReadyForFinishDestroy() override;
 	// ~END UObject overrides.
 	
 	/**
@@ -43,7 +45,7 @@ public:
 	 * If you override this method, you probably also want to call the Init of this base class inside your overloaded method.
 	 * @param SkelMeshComponent The skeletal mesh component that we will grab bone transforms and curve values from.
 	 */
-	virtual void Init(USkeletalMeshComponent* SkelMeshComponent);
+	UE_API virtual void Init(USkeletalMeshComponent* SkelMeshComponent);
 
 	/**
 	 * Initialize this model, after the ML deformer component has been initialized.
@@ -65,7 +67,7 @@ public:
 	 * @param DeltaTime The delta time since the last frame, in seconds.
 	 * @param ModelWeight The weight of the model, between 0 and 1, where 0 means it has no influence, and 1 means it is fully active.
 	 */
-	virtual void Tick(float DeltaTime, float ModelWeight);
+	UE_API virtual void Tick(float DeltaTime, float ModelWeight);
 
 	/** 
 	 * Executed at the end of the tick. This is always executed when Tick is called, also if the model weight is 0 etc. 
@@ -83,7 +85,7 @@ public:
 	 * @return Returns the error string. When the returned string is empty, there were no errors and thus
 	 *         the specified skeletal mesh component is compatible.
 	 */
-	virtual FString CheckCompatibility(USkeletalMeshComponent* InSkelMeshComponent, bool bLogIssues=false);
+	UE_API virtual FString CheckCompatibility(USkeletalMeshComponent* InSkelMeshComponent, bool bLogIssues=false);
 
 	/**
 	 * Check if we are in a valid state for the deformer graph's data provider.
@@ -91,7 +93,7 @@ public:
 	 * and whether the neural network instance handle is valid.
 	 * @return Returns true if the data provider in would be in a valid state, otherwise false is returned.
 	 */
-	virtual bool IsValidForDataProvider() const;
+	UE_API virtual bool IsValidForDataProvider() const;
 
 #if WITH_EDITOR
 	/**
@@ -101,7 +103,7 @@ public:
 	 * Compatibility checks between the debug actor and the current model instance should be done inside this method.
 	 * This could for example copy over morph target weights etc.
 	 */
-	virtual void CopyDataFromCurrentDebugActor();
+	UE_API virtual void CopyDataFromCurrentDebugActor();
 
 	/**
 	 * Copy data from a specific debug actor.
@@ -115,60 +117,60 @@ public:
 	 * Set the frame index that we use to sample the ground truth vertex positions when showing the heat map in ground truth mode.
 	 * @param FrameIndex The frame number in the geometry cache that we sample the ground truth positions from.
 	 */
-	void SetGroundTruthFrameIndex(int32 FrameIndex);
+	UE_API void SetGroundTruthFrameIndex(int32 FrameIndex);
 
 	/**
 	 * Get the frame index that we use to sample the ground truth vertex positions when showing the heat map in ground truth mode.
 	 * @return The frame number inside the geometry cache that we sample the ground truth positions from.
 	 */
-	int32 GetGroundTruthFrameIndex() const;
+	UE_API int32 GetGroundTruthFrameIndex() const;
 #endif
 
 	/**
 	 * Is the deformer asset used compatible with the skeletal mesh component used during the Init call?
 	 * @return True if compatible, false if not.
 	 */
-	bool IsCompatible() const;
+	UE_API bool IsCompatible() const;
 
 	/** 
 	 * Get the compatibility error text. This will be a non-empty string in case IsCompatible() return false. 
 	 * @return Returns the string containing more information about the reasons for compatibility issues.
 	 */
-	const FString& GetCompatibilityErrorText() const;
+	UE_API const FString& GetCompatibilityErrorText() const;
 
 	/**
 	 * Get the skeletal mesh component we're working with.
 	 * @return A pointer to the skeletal mesh component.
 	 */
-	USkeletalMeshComponent* GetSkeletalMeshComponent() const;
+	UE_API USkeletalMeshComponent* GetSkeletalMeshComponent() const;
 
 	/** Update the compatibility status, as returned by IsCompatible() and GetCompatibilityErrorText(). */
-	void UpdateCompatibilityStatus();
+	UE_API void UpdateCompatibilityStatus();
 
 	/** Get the model that this is an instance of. */
-	UMLDeformerModel* GetModel() const;
+	UE_API UMLDeformerModel* GetModel() const;
 
 	/** Set the deformer model that this is an instance of. */
-	void SetModel(UMLDeformerModel* InModel);
+	UE_API void SetModel(UMLDeformerModel* InModel);
 
 	/**
 	 * Get the neural network inference handle.
 	 * @return Returns the handle. This is -1 for an invalid handle.
 	 */
 	UE_DEPRECATED(5.3, "The NNI API has been removed - please use NNE instead")
-	int32 GetNeuralNetworkInferenceHandle() const;
+	UE_API int32 GetNeuralNetworkInferenceHandle() const;
 
 	/** Set whether we had a successful call to UMLDeformerModel::PostMLDeformerComponentInit. */
-	void SetHasPostInitialized(bool bHasInitialized);
+	UE_API void SetHasPostInitialized(bool bHasInitialized);
 
 	/** Check whether we already called UMLDeformerModel::PostMLDeformerComponentInit. */
-	bool HasPostInitialized() const;
+	UE_API bool HasPostInitialized() const;
 
 	/**
 	 * Get the ML Deformer component that this instance is part of.
 	 * @return A pointer to the ML Deformer component.
 	 */
-	UMLDeformerComponent* GetMLDeformerComponent() const;
+	UE_API UMLDeformerComponent* GetMLDeformerComponent() const;
 
 	/**
 	 * Get the skeletal mesh component to get transforms from etc.
@@ -176,7 +178,7 @@ public:
 	 * of our own actor is returned.
 	 * @return The skeletal mesh component to grab input data from.
 	 */
-	USkeletalMeshComponent* GetFinalSkeletalMeshComponent() const;
+	UE_API USkeletalMeshComponent* GetFinalSkeletalMeshComponent() const;
 
 protected:
 	/**
@@ -188,7 +190,7 @@ protected:
 	 * input, then after calling this base class method, it will return 15 (2*6 + 3*1). You could call this base class method and then write data after that, starting
 	 * from the offset that is returned.
 	 */
-	virtual int64 SetNeuralNetworkInputValues(float* InputData, int64 NumInputFloats);
+	UE_API virtual int64 SetNeuralNetworkInputValues(float* InputData, int64 NumInputFloats);
 
 	/**
 	 * Setup the neural network for this frame.
@@ -222,7 +224,7 @@ protected:
 	 * @param StartIndex The index where we want to start writing the transformations to.
 	 * @return The new start index into the output buffer, to be used when you write more data after this.
 	 */
-	virtual int64 SetBoneTransforms(float* OutputBuffer, int64 OutputBufferSize, int64 StartIndex);
+	UE_API virtual int64 SetBoneTransforms(float* OutputBuffer, int64 OutputBufferSize, int64 StartIndex);
 
 	/**
 	 * Set the animation curve values inside a given output buffer, starting from a given StartIndex.
@@ -231,19 +233,19 @@ protected:
 	 * @param StartIndex The index where we want to start writing the weights to.
 	 * @return The new start index into the output buffer, to be used when you write more data after this.
 	 */
-	virtual int64 SetCurveValues(float* OutputBuffer, int64 OutputBufferSize, int64 StartIndex);
+	UE_API virtual int64 SetCurveValues(float* OutputBuffer, int64 OutputBufferSize, int64 StartIndex);
 
 	/**
 	 * Updates the bone transforms array.
 	 */
-	void UpdateBoneTransforms();
+	UE_API void UpdateBoneTransforms();
 
 	/** 
 	 * Check whether we have valid transforms in the skeletal mesh component.
 	 * When this returns false, we can't really execute the deformer.
 	 * @return Returns true if the skeletal mesh component, or its leader component has non-empty transform buffers.
 	 */
-	bool HasValidTransforms() const;
+	UE_API bool HasValidTransforms() const;
 
 protected:
 	/** The fence that let's us wait for all render commands to finish, before we continue. */
@@ -280,3 +282,5 @@ protected:
 	int32 GroundTruthFrameIndex = 0;
 #endif
 };
+
+#undef UE_API

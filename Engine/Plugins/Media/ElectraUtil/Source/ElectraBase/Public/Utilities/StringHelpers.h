@@ -40,7 +40,7 @@ namespace Electra
 		 * There is a known anomaly in the FString::TConstIterator. It iterates all TCHARs in the string *including* the terminating zero character.
 		 * This is not the behaviour we want and setup some helper iterator here which is not including the terminating zero.
 		 */
-		class ELECTRABASE_API FStringIterator
+		class FStringIterator
 		{
 		public:
 			FStringIterator(const FString& InString, int32 StartIndex = 0)

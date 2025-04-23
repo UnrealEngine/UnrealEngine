@@ -6,15 +6,17 @@
 #include "InstantMovementEffect.h"
 #include "BasicInstantMovementEffects.generated.h"
 
+#define UE_API MOVER_API
+
 /** Teleport: instantly moves an actor to a new location and rotation
  * For async-compatible teleportation, use AsyncTeleportEffect instead.
  */
 USTRUCT(BlueprintType, Category = "Mover|Instant Movement Effect", DisplayName = "Teleport Instant Movement Effect")
-struct MOVER_API FTeleportEffect : public FInstantMovementEffect
+struct FTeleportEffect : public FInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	FTeleportEffect();
+	UE_API FTeleportEffect();
 	virtual ~FTeleportEffect() {}
 
 	// Location to teleport to, in world space
@@ -29,43 +31,43 @@ struct MOVER_API FTeleportEffect : public FInstantMovementEffect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(EditCondition="bUseActorRotation==false", EditConditionHides))
 	FRotator TargetRotation;
 	
-	virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
 
-	virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
 
 /** Async Teleport: instantly moves an actor to a new location and rotation (compatible with async movement simulation) */
 USTRUCT(BlueprintType, Category = "Mover|Instant Movement Effect", DisplayName = "Async Teleport Instant Movement Effect")
-struct MOVER_API FAsyncTeleportEffect : public FTeleportEffect
+struct FAsyncTeleportEffect : public FTeleportEffect
 {
 	GENERATED_BODY()
 
-	virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
 
-	virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 };
 
 /** Jump Impulse: introduces an instantaneous upwards change in velocity. This overrides the existing 'up' component of the actor's current velocity
   * Note: this only applies the impulse for one tick!
   */
 USTRUCT(BlueprintType, Category = "Mover|Instant Movement Effect", DisplayName = "Jump Impulse Instant Movement Effect")
-struct MOVER_API FJumpImpulseEffect : public FInstantMovementEffect
+struct FJumpImpulseEffect : public FInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	FJumpImpulseEffect();
+	UE_API FJumpImpulseEffect();
 
 	virtual ~FJumpImpulseEffect() {}
 
@@ -73,28 +75,28 @@ struct MOVER_API FJumpImpulseEffect : public FInstantMovementEffect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
 	float UpwardsSpeed;
 
-	virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
 
-	virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
 
 /** Apply Velocity: provides an impulse velocity to the actor after (optionally) forcing them into a particular movement mode
   * Note: this only applies the impulse for one tick!
   */
 USTRUCT(BlueprintType, Category = "Mover|Instant Movement Effect", DisplayName = "Apply Velocity Instant Movement Effect")
-struct MOVER_API FApplyVelocityEffect : public FInstantMovementEffect
+struct FApplyVelocityEffect : public FInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	FApplyVelocityEffect();
+	UE_API FApplyVelocityEffect();
 	virtual ~FApplyVelocityEffect() {}
 
 	// Velocity to apply to the actor.
@@ -109,15 +111,17 @@ struct MOVER_API FApplyVelocityEffect : public FInstantMovementEffect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FName ForceMovementMode;
 
-	virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
 	
-	virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
+
+#undef UE_API

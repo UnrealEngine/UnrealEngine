@@ -7,45 +7,47 @@
 
 #include "DaySequenceModifierVolume.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 class ADaySequenceActor;
 class APawn;
 
 class UBoxComponent;
 class UDaySequenceModifierComponent;
 
-UCLASS(Blueprintable)
-class DAYSEQUENCE_API ADaySequenceModifierVolume : public AActor
+UCLASS(MinimalAPI, Blueprintable)
+class ADaySequenceModifierVolume : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	ADaySequenceModifierVolume(const FObjectInitializer& Init);
+	UE_API ADaySequenceModifierVolume(const FObjectInitializer& Init);
 
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnDaySequenceActorBound(ADaySequenceActor* InActor);
+	UE_API void OnDaySequenceActorBound(ADaySequenceActor* InActor);
 	
 protected:
 	//~ Begin AActor interface
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void OnConstruction(const FTransform& Transform) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void OnConstruction(const FTransform& Transform) override;
 	//~ End AActor interface
 	
 	/** Primary initialization entry point to clarify initialization control flow and to consolidate editor and runtime initialization. */
-	void Initialize();
-	void Deinitialize();
+	UE_API void Initialize();
+	UE_API void Deinitialize();
 	
 	/** Wrapper for SetupDaySequenceSubsystemCallbacks and BindToDaySequenceActor. */
-	void DaySequenceActorSetup();
+	UE_API void DaySequenceActorSetup();
 
 	/** Registers a callback that calls BindToDaySequenceActor when the world's current Day Sequence Actor changes. */
-	void SetupDaySequenceSubsystemCallbacks();
+	UE_API void SetupDaySequenceSubsystemCallbacks();
 
 	/** Binds all modifier components to the world's current Day Sequence Actor. */
-	void BindToDaySequenceActor();
+	UE_API void BindToDaySequenceActor();
 	
 	/** Initializes a modifier component for this player controller. Will create an additional component if necessary. */
-	void CreatePlayer(APlayerController* InPC);
+	UE_API void CreatePlayer(APlayerController* InPC);
 	
 protected:
 	UPROPERTY(VisibleAnywhere, Category = "Day Sequence", BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
@@ -74,3 +76,5 @@ private:
 
 	FDelegateHandle ActorSpawnedHandle;
 };
+
+#undef UE_API

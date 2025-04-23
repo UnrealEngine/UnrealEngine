@@ -6,16 +6,18 @@
 #include "AnimNextExecuteContext.h"
 #include "RigUnit_AnimNextBeginExecution.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 /**
  * Event for driving the skeleton hierarchy with variables and rig elements
  */
 USTRUCT(meta=(DisplayName="Execute", Category="Events", NodeColor="1, 0, 0", Keywords="Begin,Update,Tick,Forward,Event"))
-struct ANIMNEXT_API FRigUnit_AnimNextBeginExecution : public FRigUnit_AnimNextBase
+struct FRigUnit_AnimNextBeginExecution : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	UE_API void Execute();
 
 	virtual FName GetEventName() const override { return EventName; }
 	virtual bool CanOnlyExistOnce() const override { return true; }
@@ -24,5 +26,7 @@ struct ANIMNEXT_API FRigUnit_AnimNextBeginExecution : public FRigUnit_AnimNextBa
 	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "BeginExecution", meta = (Output))
 	FAnimNextExecuteContext ExecuteContext;
 
-	static FName EventName;
+	static UE_API FName EventName;
 };
+
+#undef UE_API

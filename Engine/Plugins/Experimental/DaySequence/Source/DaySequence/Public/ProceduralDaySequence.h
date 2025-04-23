@@ -9,6 +9,8 @@
 
 #include "ProceduralDaySequence.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 class ADaySequenceActor;
 class UDaySequence;
 
@@ -36,14 +38,14 @@ namespace UE::DaySequence
  * See FSunPositionSequence, FSunAngleSequence, and FSineSequence for examples.
  */
 USTRUCT(meta=(Hidden))
-struct DAYSEQUENCE_API FProceduralDaySequence
+struct FProceduralDaySequence
 {
 	GENERATED_BODY()
 	
 	virtual ~FProceduralDaySequence()
 	{}
 	
-	UDaySequence* GetSequence(ADaySequenceActor* InActor);
+	UE_API UDaySequence* GetSequence(ADaySequenceActor* InActor);
 
 	UPROPERTY(EditAnywhere, Category="Day Sequence")
 	FDaySequenceConditionSet Conditions;
@@ -54,3 +56,5 @@ protected:
 	
 	TWeakObjectPtr<ADaySequenceActor> WeakTargetActor = nullptr;
 };
+
+#undef UE_API

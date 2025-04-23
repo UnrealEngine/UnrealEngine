@@ -9,6 +9,8 @@
 
 #include "IGroupSynchronization.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class FMarkerTickContext;
 
 /**
@@ -94,19 +96,19 @@ namespace UE::AnimNext
 	 *
 	 * This interface exposes group synchronization related information and behavior.
 	 */
-	struct ANIMNEXTANIMGRAPH_API IGroupSynchronization : ITraitInterface
+	struct IGroupSynchronization : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IGroupSynchronization)
 
 		// Returns the group parameters used for synchronization
-		virtual FSyncGroupParameters GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const;
+		UE_API virtual FSyncGroupParameters GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const;
 
 		// Called by the sync group graph instance component to advance time
-		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const;
+		UE_API virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -132,3 +134,5 @@ namespace UE::AnimNext
 		const IGroupSynchronization* GetInterface() const { return GetInterfaceTyped<IGroupSynchronization>(); }
 	};
 }
+
+#undef UE_API

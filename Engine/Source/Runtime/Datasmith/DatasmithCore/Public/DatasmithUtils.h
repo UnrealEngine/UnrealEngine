@@ -18,33 +18,35 @@
 
 #include <stdint.h>
 
+#define UE_API DATASMITHCORE_API
+
 class FDatasmithMesh;
 class IDatasmithActorElement;
 class IDatasmithScene;
 struct FMeshDescription;
 struct FRawMesh;
 
-class DATASMITHCORE_API FDatasmithUtils
+class FDatasmithUtils
 {
 public:
-	static void SanitizeNameInplace(FString& InString);
-	static FString SanitizeName(FString InString);
-	static FString SanitizeObjectName(FString InString);
-	static FString SanitizeFileName(FString InString);
+	static UE_API void SanitizeNameInplace(FString& InString);
+	static UE_API FString SanitizeName(FString InString);
+	static UE_API FString SanitizeObjectName(FString InString);
+	static UE_API FString SanitizeFileName(FString InString);
 
 	/** Remove all non-printable characters from the string */
-	static void SanitizeStringInplace(FString& InString);
+	static UE_API void SanitizeStringInplace(FString& InString);
 
-	static int32 GetEnterpriseVersionAsInt();
-	static FString GetEnterpriseVersionAsString(bool bWithChangelist=false);
+	static UE_API int32 GetEnterpriseVersionAsInt();
+	static UE_API FString GetEnterpriseVersionAsString(bool bWithChangelist=false);
 
 	/** Returns the Datasmith data format version */
-	static float GetDatasmithFormatVersionAsFloat();
-	static int32 GetDatasmithFormatVersionAsInt();
-	static FString GetDatasmithFormatVersionAsString();
+	static UE_API float GetDatasmithFormatVersionAsFloat();
+	static UE_API int32 GetDatasmithFormatVersionAsInt();
+	static UE_API FString GetDatasmithFormatVersionAsString();
 
 	/** Returns the file extension without the dot, of the DatasmithScene. Currently udatasmith */
-	static const TCHAR* GetFileExtension();
+	static UE_API const TCHAR* GetFileExtension();
 
 	/**
 	 * Gets the file name and its extension.
@@ -55,15 +57,15 @@ public:
 	 * @param	OutFilename the filename (without extension), minus any path information.
 	 * @param	OutExtension the extension
 	 */
-	static void GetCleanFilenameAndExtension(const FString& InFilePath, FString& OutFilename, FString& OutExtension);
+	static UE_API void GetCleanFilenameAndExtension(const FString& InFilePath, FString& OutFilename, FString& OutExtension);
 
 	/** Returns the long name of Datasmith */
-	static const TCHAR* GetLongAppName();
+	static UE_API const TCHAR* GetLongAppName();
 	/** Returns the abbreviated name of Datasmith */
-	static const TCHAR* GetShortAppName();
+	static UE_API const TCHAR* GetShortAppName();
 
 	/** Computes the area of a triangle */
-	static float AreaTriangle3D(const FVector3f& v0, const FVector3f& v1, const FVector3f& v2);
+	static UE_API float AreaTriangle3D(const FVector3f& v0, const FVector3f& v1, const FVector3f& v2);
 
 	enum class EModelCoordSystem : uint8
 	{
@@ -136,7 +138,7 @@ public:
 		}
 	}
 
-	FTransform static ConvertTransform(EModelCoordSystem SourceCoordSystem, const FTransform& LocalTransform);
+	UE_API FTransform static ConvertTransform(EModelCoordSystem SourceCoordSystem, const FTransform& LocalTransform);
 
 	template<typename Type>
 	static UE::Math::TMatrix<Type> GetSymmetricMatrix(const UE::Math::TVector<Type>& Origin, const UE::Math::TVector<Type>& Normal)
@@ -182,7 +184,7 @@ public:
 	}
 };
 
-class DATASMITHCORE_API FDatasmithMeshUtils
+class FDatasmithMeshUtils
 {
 	/**
 	 * @param bValidateRawMesh this boolean indicate if the raw must be valid.
@@ -196,7 +198,7 @@ public:
 		Ignore, // do not generate a default UV. Conversion fails when no UV is available
 		GenerateBox, // generate a Box UV mapping on the resulting MeshDescription (see also FStaticMeshOperations::GenerateBoxUV)
 	};
-	static bool ToMeshDescription(FDatasmithMesh& DsMesh, FMeshDescription& MeshDescription, EUvGenerationPolicy UvGen=EUvGenerationPolicy::Ignore);
+	static UE_API bool ToMeshDescription(FDatasmithMesh& DsMesh, FMeshDescription& MeshDescription, EUvGenerationPolicy UvGen=EUvGenerationPolicy::Ignore);
 
 	/**
 	 * Validates that the given UV Channel does not contain a degenerated triangle.
@@ -204,19 +206,19 @@ public:
 	 * @param DsMesh	The DatasmithMesh to validate.
 	 * @param Channel	The UV channel to validate, starting at 0
 	 */
-	static bool IsUVChannelValid(const FDatasmithMesh& DsMesh, const int32 Channel);
+	static UE_API bool IsUVChannelValid(const FDatasmithMesh& DsMesh, const int32 Channel);
 
 	/**
 	 * Generate simple UV data at channel 0 for the base mesh and it's various LOD variants.
 	 *
 	 * @param Mesh    The DatasmithMesh in which the UV data will be created.
 	 */
-	static void CreateDefaultUVsWithLOD(FDatasmithMesh& Mesh);
+	static UE_API void CreateDefaultUVsWithLOD(FDatasmithMesh& Mesh);
 
 	/**
 	 * Build an array of point from a MeshDescription
 	 */
-	static void ExtractVertexPositions(const FMeshDescription& Mesh, TArray<FVector3f>& OutPositions);
+	static UE_API void ExtractVertexPositions(const FMeshDescription& Mesh, TArray<FVector3f>& OutPositions);
 };
 
 enum class EDSTextureUtilsError : int32
@@ -245,11 +247,11 @@ enum class EDSResizeTextureMode
 	NextPowerOfTwo
 };
 
-class DATASMITHCORE_API FDatasmithTextureUtils
+class FDatasmithTextureUtils
 {
 public:
-	static bool CalculateTextureHash(const TSharedPtr<class IDatasmithTextureElement>& TextureElement);
-	static void CalculateTextureHashes(const TSharedPtr<class IDatasmithScene>& Scene);
+	static UE_API bool CalculateTextureHash(const TSharedPtr<class IDatasmithTextureElement>& TextureElement);
+	static UE_API void CalculateTextureHashes(const TSharedPtr<class IDatasmithScene>& Scene);
 };
 
 /**
@@ -266,36 +268,36 @@ enum class ETransformChannelComponents : uint8
 };
 ENUM_CLASS_FLAGS(ETransformChannelComponents);
 
-class DATASMITHCORE_API FDatasmithAnimationUtils
+class FDatasmithAnimationUtils
 {
 public:
 	/** Utility to help handling the components of a channel independently of the transform type **/
-	static ETransformChannelComponents GetChannelTypeComponents(EDatasmithTransformChannels Channels, EDatasmithTransformType TransformType);
+	static UE_API ETransformChannelComponents GetChannelTypeComponents(EDatasmithTransformChannels Channels, EDatasmithTransformType TransformType);
 
 	/** Utility to help assembling a transform type's components into a EDatasmithTransformChannels enum **/
-	static EDatasmithTransformChannels SetChannelTypeComponents(ETransformChannelComponents Components, EDatasmithTransformType TransformType);
+	static UE_API EDatasmithTransformChannels SetChannelTypeComponents(ETransformChannelComponents Components, EDatasmithTransformType TransformType);
 };
 
-class DATASMITHCORE_API FDatasmithSceneUtils
+class FDatasmithSceneUtils
 {
 public:
-	static TArray<TSharedPtr<class IDatasmithCameraActorElement>> GetAllCameraActorsFromScene(const TSharedPtr<class IDatasmithScene>& Scene);
-	static TArray<TSharedPtr<class IDatasmithLightActorElement>> GetAllLightActorsFromScene(const TSharedPtr<class IDatasmithScene>& Scene);
-	static TArray<TSharedPtr<class IDatasmithMeshActorElement>> GetAllMeshActorsFromScene(const TSharedPtr<class IDatasmithScene>& Scene);
-	static TArray<TSharedPtr<class IDatasmithCustomActorElement>> GetAllCustomActorsFromScene(const TSharedPtr<class IDatasmithScene>& Scene);
+	static UE_API TArray<TSharedPtr<class IDatasmithCameraActorElement>> GetAllCameraActorsFromScene(const TSharedPtr<class IDatasmithScene>& Scene);
+	static UE_API TArray<TSharedPtr<class IDatasmithLightActorElement>> GetAllLightActorsFromScene(const TSharedPtr<class IDatasmithScene>& Scene);
+	static UE_API TArray<TSharedPtr<class IDatasmithMeshActorElement>> GetAllMeshActorsFromScene(const TSharedPtr<class IDatasmithScene>& Scene);
+	static UE_API TArray<TSharedPtr<class IDatasmithCustomActorElement>> GetAllCustomActorsFromScene(const TSharedPtr<class IDatasmithScene>& Scene);
 
 	using TActorHierarchy = TArray<TSharedPtr<class IDatasmithActorElement>, TInlineAllocator<8>>;
-	static bool FindActorHierarchy(const IDatasmithScene* Scene, const TSharedPtr<IDatasmithActorElement>& ToFind, TActorHierarchy& OutHierarchy);
+	static UE_API bool FindActorHierarchy(const IDatasmithScene* Scene, const TSharedPtr<IDatasmithActorElement>& ToFind, TActorHierarchy& OutHierarchy);
 
-	static bool IsMaterialIDUsedInScene(const TSharedPtr<class IDatasmithScene>& Scene, const TSharedPtr<class IDatasmithMaterialIDElement>& MaterialElement);
-	static bool IsPostProcessUsedInScene(const TSharedPtr<class IDatasmithScene>& Scene, const TSharedPtr<class IDatasmithPostProcessElement>& PostProcessElement);
+	static UE_API bool IsMaterialIDUsedInScene(const TSharedPtr<class IDatasmithScene>& Scene, const TSharedPtr<class IDatasmithMaterialIDElement>& MaterialElement);
+	static UE_API bool IsPostProcessUsedInScene(const TSharedPtr<class IDatasmithScene>& Scene, const TSharedPtr<class IDatasmithPostProcessElement>& PostProcessElement);
 
 	/**
 	 * Fixes all missing references, remove all unused meshes, materials, textures, etc
 	 * @param Scene Scene to perform the cleanup on
 	 * @param bRemoveUnused Indicates if the cleanup includes the removal of unused assets
 	 */
-	static void CleanUpScene(TSharedRef<class IDatasmithScene> Scene, bool bRemoveUnused = false);
+	static UE_API void CleanUpScene(TSharedRef<class IDatasmithScene> Scene, bool bRemoveUnused = false);
 };
 
 /**
@@ -304,17 +306,17 @@ public:
  * @note: This abstact class allows various implementation of the cache of known name.
  * Implementation could use a simple TSet, or reuse existing specific cache structure
  */
-class DATASMITHCORE_API FDatasmithUniqueNameProviderBase
+class FDatasmithUniqueNameProviderBase
 {
 public:
 	FDatasmithUniqueNameProviderBase() = default;
-	FDatasmithUniqueNameProviderBase(const FDatasmithUniqueNameProviderBase& Other);
-	FDatasmithUniqueNameProviderBase(FDatasmithUniqueNameProviderBase&& Other);
+	UE_API FDatasmithUniqueNameProviderBase(const FDatasmithUniqueNameProviderBase& Other);
+	UE_API FDatasmithUniqueNameProviderBase(FDatasmithUniqueNameProviderBase&& Other);
 
 	virtual ~FDatasmithUniqueNameProviderBase() = default;
 
-	FDatasmithUniqueNameProviderBase* operator=(const FDatasmithUniqueNameProviderBase& Other);
-	FDatasmithUniqueNameProviderBase* operator=(FDatasmithUniqueNameProviderBase&& Other);
+	UE_API FDatasmithUniqueNameProviderBase* operator=(const FDatasmithUniqueNameProviderBase& Other);
+	UE_API FDatasmithUniqueNameProviderBase* operator=(FDatasmithUniqueNameProviderBase&& Other);
 
 	/**
 	 * Generates a unique name
@@ -322,7 +324,7 @@ public:
 	 * @param CharBudget Max character allowed in the name.
 	 * @return FString unique name. Calling "Contains()" with this name will be false
 	 */
-	FString GenerateUniqueName(const FString& BaseName, int32 CharBudget=INT32_MAX);
+	UE_API FString GenerateUniqueName(const FString& BaseName, int32 CharBudget=INT32_MAX);
 
 	/**
 	 * Register a name as known
@@ -339,7 +341,7 @@ public:
 	/**
 	 * Flushes all known names
 	 */
-	virtual void Clear();
+	UE_API virtual void Clear();
 
 protected:
 
@@ -359,7 +361,7 @@ private:
 /**
  * Name provider with internal cache implemented with a simple TSet
  */
-class DATASMITHCORE_API FDatasmithUniqueNameProvider : public FDatasmithUniqueNameProviderBase
+class FDatasmithUniqueNameProvider : public FDatasmithUniqueNameProviderBase
 {
 public:
 	using Super = FDatasmithUniqueNameProviderBase;
@@ -378,3 +380,4 @@ private:
 	TSet<FString> KnownNames;
 };
 
+#undef UE_API

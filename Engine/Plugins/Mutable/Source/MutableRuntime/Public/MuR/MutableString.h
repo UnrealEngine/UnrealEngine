@@ -8,12 +8,14 @@
 #include "MuR/Serialisation.h"
 #include "MuR/SerialisationPrivate.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 
 namespace mu
 {
 
     /** Container for text string data. */
-    class MUTABLERUNTIME_API String : public FResource
+    class String : public FResource
 	{
 	public:
 
@@ -21,20 +23,20 @@ namespace mu
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
 
-		String(const FString&);
+		UE_API String(const FString&);
 
 		//! Deep clone this string.
-		TSharedPtr<String> Clone() const;
+		UE_API TSharedPtr<String> Clone() const;
 
 		// Resource interface
-		int32 GetDataSize() const override;
+		UE_API int32 GetDataSize() const override;
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 
 		//! Get the string data.
-		const FString& GetValue() const;
+		UE_API const FString& GetValue() const;
 
 	public:
 
@@ -51,3 +53,4 @@ namespace mu
 
 }
 
+#undef UE_API

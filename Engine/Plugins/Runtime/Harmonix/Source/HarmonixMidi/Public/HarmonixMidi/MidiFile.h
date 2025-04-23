@@ -12,13 +12,15 @@
 
 #include "MidiFile.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 class UAssetImportData;
 
 class FMidiFileProxy;
 using FMidiFileProxyPtr = TSharedPtr<FMidiFileProxy, ESPMode::ThreadSafe>;
 
 USTRUCT(BlueprintType, Meta = (DisplayName = "MIDI File Data"))
-struct HARMONIXMIDI_API FMidiFileData
+struct FMidiFileData
 #if CPP
 	: public ISongMapEvaluator
 #endif
@@ -31,7 +33,7 @@ struct HARMONIXMIDI_API FMidiFileData
 
 	virtual ~FMidiFileData() = default;
 
-	bool operator==(const FMidiFileData& Other) const;
+	UE_API bool operator==(const FMidiFileData& Other) const;
 
 	void Empty()
 	{
@@ -59,21 +61,21 @@ struct HARMONIXMIDI_API FMidiFileData
 	UPROPERTY(BlueprintReadOnly, Category = "MidiFile")
 	TArray<FMidiTrack> Tracks;
 
-	int32 GetLastEventTick() const;
+	UE_API int32 GetLastEventTick() const;
 
-	int32 FindTrackIndexByName(const FString& TrackName);
+	UE_API int32 FindTrackIndexByName(const FString& TrackName);
 	
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 
-	bool ConformToLength(int32 NewLengthTicks);
-	bool ConformToLengthGivenLastEventTick(int32 NewLastEventTick);
+	UE_API bool ConformToLength(int32 NewLengthTicks);
+	UE_API bool ConformToLengthGivenLastEventTick(int32 NewLastEventTick);
 
 	/**
 	* Adds a tempo change to the midi data at the given tick for the given track idx
 	* 
 	* asserts valid TrackIdx
 	*/
-	void AddTempoChange(int32 TrackIdx, int32 Tick, float TempoBPM);
+	UE_API void AddTempoChange(int32 TrackIdx, int32 Tick, float TempoBPM);
 	
 	/**
 	* Adds a Time Signature change to the next bar boundary from the input tick for the given track
@@ -83,11 +85,11 @@ struct HARMONIXMIDI_API FMidiFileData
 	* 
 	* asserts valid TrackIdx
 	*/
-	void AddTimeSigChange(int32 TrackIdx, int32 Tick, int32 TimeSigNum, int32 TimeSigDenom);
+	UE_API void AddTimeSigChange(int32 TrackIdx, int32 Tick, int32 TimeSigNum, int32 TimeSigDenom);
 
-	void ScanTracksForSongLengthChange();
+	UE_API void ScanTracksForSongLengthChange();
 
-	bool LengthIsAPerfectSubdivision() const;
+	UE_API bool LengthIsAPerfectSubdivision() const;
 
 	//** BEGIN ISongMapEvaluator Overrides ***********
 	virtual const FSongLengthData& GetSongLengthData() const override { return SongMaps.GetSongLengthData(); }
@@ -114,8 +116,8 @@ struct TStructOpsTypeTraits<FMidiFileData> : public TStructOpsTypeTraitsBase2<FM
  * This class can handle loading and saving standard midi files, as well
  * as serializing itself to standard Unreal Engine FArchives.
  */
-UCLASS(BlueprintType, Category="Music", Meta = (DisplayName = "Standard MIDI File"))
-class HARMONIXMIDI_API UMidiFile : public UObject, public IAudioProxyDataFactory, public IMusicMapSource
+UCLASS(MinimalAPI, BlueprintType, Category="Music", Meta = (DisplayName = "Standard MIDI File"))
+class UMidiFile : public UObject, public IAudioProxyDataFactory, public IMusicMapSource
 {
 	GENERATED_BODY()
 
@@ -128,24 +130,24 @@ public:
 		Success
 	};
 
-	UMidiFile();
+	UE_API UMidiFile();
 
 	// A comparison operator. This allows for differences in members related to how
 	// a midi file was generated/imported, but compares the underlying "renderable"
 	// midi data.
-	bool operator==(const UMidiFile& Other) const;
+	UE_API bool operator==(const UMidiFile& Other) const;
 
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	virtual void PostInitProperties() override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void PostInitProperties() override;
 
 	/** A method for importing a standard midi file, with the option of providing a pointer to an FSongMaps instance that will be populated during the load. */
-	ELoadResult LoadStdMidiFile(
+	UE_API ELoadResult LoadStdMidiFile(
 		const FString& FilePath,
 		int32 DesiredTicksPerQuarterNote = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt,
 		Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding = Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8,
 		bool EnsureNotFailed = true);
 	/** A method for importing a standard midi file, with the option of providing a pointer to an FSongMaps instance that will be populated during the load. */
-	ELoadResult LoadStdMidiFile(
+	UE_API ELoadResult LoadStdMidiFile(
 		void* Buffer,
 		int32 BufferSize,
 		const FString& FileName,
@@ -153,7 +155,7 @@ public:
 		Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding = Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8,
 		bool EnsureNotFailed = true);
 	/** A method for importing a standard midi file, with the option of providing a pointer to an FSongMaps instance that will be populated during the load. */
-	ELoadResult LoadStdMidiFile(
+	UE_API ELoadResult LoadStdMidiFile(
 		TSharedPtr<FArchive> Archive,
 		const FString& Filename,
 		int32 DesiredTicksPerQuarterNote = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt,
@@ -161,47 +163,47 @@ public:
 		bool EnsureNotFailed = true);
 
 	/** A method for exporting the midi track data to a standard midi file. */
-	void SaveStdMidiFile(const FString& FilePath) const;
+	UE_API void SaveStdMidiFile(const FString& FilePath) const;
 	/** A method for exporting the midi track data to a standard midi file. */
-	void SaveStdMidiFile(TSharedPtr<FArchive> Archive, const FString& Filename = FString()) const;
+	UE_API void SaveStdMidiFile(TSharedPtr<FArchive> Archive, const FString& Filename = FString()) const;
 
 	//** BEGIN IMusicMapSource
-	virtual void CreateFrameBasedMusicMap(UFrameBasedMusicMap* Map) const override;
-	virtual FMarkerProviderResults GatherMarkers(const UFrameBasedMusicMap* Map) const override;
+	UE_API virtual void CreateFrameBasedMusicMap(UFrameBasedMusicMap* Map) const override;
+	UE_API virtual FMarkerProviderResults GatherMarkers(const UFrameBasedMusicMap* Map) const override;
 	//** END IMusicMapSource
 
-	FMidiTrack* AddTrack(const FString& Name);
+	UE_API FMidiTrack* AddTrack(const FString& Name);
 
-	void Empty();
-	bool IsEmpty() const;
+	UE_API void Empty();
+	UE_API bool IsEmpty() const;
 
-	void SortAllTracks();
+	UE_API void SortAllTracks();
 
 	int32 GetNumTracks() const { return TheMidiData.Tracks.Num(); }
 	const FMidiTrack* GetTrack(int32 Index) const { return &TheMidiData.Tracks[Index]; }
 	FMidiTrack* GetTrack(int32 Index) { return &TheMidiData.Tracks[Index]; }
-	const FMidiTrack* FindTrackByName(const FString& TrackName) const;
-	int32 FindTrackIndexByName(const FString& TrackName) const;
+	UE_API const FMidiTrack* FindTrackByName(const FString& TrackName) const;
+	UE_API int32 FindTrackIndexByName(const FString& TrackName) const;
 
 	// Find the text event and return the tick or -1 if not found.
-	int32 FindTextEvent(const FString& EventText, const FString* TrackName = nullptr);
+	UE_API int32 FindTextEvent(const FString& EventText, const FString* TrackName = nullptr);
 	// Find the text event and return the tick or -1 if not found.
-	int32 FindTextEvent(const FString& EventText, int32 TrackIndex);
+	UE_API int32 FindTextEvent(const FString& EventText, int32 TrackIndex);
 
 	// Find all the ticks at which the text event occurs
-	TArray<int32> FindAllTextEvents(const FString& EventText, const FString* TrackName = nullptr);
-	void FindAllTextEvents(const FString& EventText, int32 TrackIndex, TArray<int32> OutIndexes);
+	UE_API TArray<int32> FindAllTextEvents(const FString& EventText, const FString* TrackName = nullptr);
+	UE_API void FindAllTextEvents(const FString& EventText, int32 TrackIndex, TArray<int32> OutIndexes);
 
 	FMidiTrackList& GetTracks() { return TheMidiData.Tracks; }
 	const FMidiTrackList& GetTracks() const { return TheMidiData.Tracks; }
 
-	void BuildConductorTrack();
+	UE_API void BuildConductorTrack();
 
 	/**
 	 * This function must be called if any changes are made to any of the tracks of this midi file. It will 
 	 * do various internal tasks necessary to assure the midi data is consistent and "playable".
 	 */
-	void ScanTracksForSongLengthChange();
+	UE_API void ScanTracksForSongLengthChange();
 
 	int32  GetLastEventTick() const { return TheMidiData.GetLastEventTick(); }
 
@@ -210,19 +212,19 @@ public:
 	// updated during Import in MidiFile
 	UPROPERTY(VisibleAnywhere, Instanced, Category = ImportSettings)
 	TObjectPtr<UAssetImportData> AssetImportData;
-	FString GetImportedSrcFilePath() const;
+	UE_API FString GetImportedSrcFilePath() const;
 
 	//The Start Bar of a Midi File
 	UPROPERTY(EditDefaultsOnly,BlueprintReadOnly,Category = "Midi File Start Bar")
 	int32 StartBar = 1;
 
 	//StartBar UPROPERTY callback 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	
 #if WITH_EDITOR
 
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
 #endif
 
@@ -235,26 +237,26 @@ public:
 	// (for "off-by-one" type small errors) or QuantizeLengthToSubdivision (when the
 	// error is large and the user should choose a specific subdivision and direction
 	// for conforming the file.
-	bool LengthIsAPerfectSubdivision() const;
+	UE_API bool LengthIsAPerfectSubdivision() const;
 
-	void QuantizeLengthToNearestPerfectSubdivision(const EMidiFileQuantizeDirection Direction);
+	UE_API void QuantizeLengthToNearestPerfectSubdivision(const EMidiFileQuantizeDirection Direction);
 
-	void QuantizeLengthToSubdivision(const EMidiFileQuantizeDirection Direction, const EMidiClockSubdivisionQuantization Subdivision);
+	UE_API void QuantizeLengthToSubdivision(const EMidiFileQuantizeDirection Direction, const EMidiClockSubdivisionQuantization Subdivision);
 
-	bool ConformToLength(int32 NewLengthTicks);
+	UE_API bool ConformToLength(int32 NewLengthTicks);
 
-	bool ConformToLengthGivenLastEventTick(int32 NewLastEventTick);
+	UE_API bool ConformToLengthGivenLastEventTick(int32 NewLastEventTick);
 
 	const FSongMaps* GetSongMaps() const { return &TheMidiData.SongMaps; }
 	FSongMaps* GetSongMaps() { return &TheMidiData.SongMaps; }
 
-	TSharedPtr<FMidiFileData> GetOrCreateRenderableCopy();
+	UE_API TSharedPtr<FMidiFileData> GetOrCreateRenderableCopy();
 
 	// IAudioProxyDataFactory
-	virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
+	UE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
 
 	// UObject
-	void BeginDestroy() override;
+	UE_API void BeginDestroy() override;
 
 protected:
 	UPROPERTY()
@@ -263,7 +265,7 @@ protected:
 	TSharedPtr<FMidiFileData> RenderableCopyOfMidiFileData;
 };
 
-class HARMONIXMIDI_API FMidiFileProxy : public Audio::TProxyData<FMidiFileProxy>
+class FMidiFileProxy : public Audio::TProxyData<FMidiFileProxy>
 {
 public:
 	IMPL_AUDIOPROXY_CLASS(FMidiFileProxy);
@@ -280,3 +282,5 @@ public:
 private:
 	TSharedPtr<FMidiFileData> MidiFileDataPtr;
 };
+
+#undef UE_API

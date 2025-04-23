@@ -27,8 +27,8 @@ class UWorldPartitionSubsystem;
 /**
  * Subsystem responsible for all visual of mass agents, will handle actors spawning and static mesh instances
  */
-UCLASS()
-class MASSREPRESENTATION_API UMassRepresentationSubsystem : public UMassSubsystemBase
+UCLASS(MinimalAPI)
+class UMassRepresentationSubsystem : public UMassSubsystemBase
 {
 	GENERATED_BODY()
 
@@ -38,30 +38,30 @@ public:
 	 * @param Desc is the information for the static mesh that will be instantiated later via AddStaticMeshInstance()
 	 * @return The index of the static mesh type 
 	 */
-	FStaticMeshInstanceVisualizationDescHandle FindOrAddStaticMeshDesc(const FStaticMeshInstanceVisualizationDesc& Desc);
+	MASSREPRESENTATION_API FStaticMeshInstanceVisualizationDescHandle FindOrAddStaticMeshDesc(const FStaticMeshInstanceVisualizationDesc& Desc);
 
 	/**
 	 * Creates a dedicated visual type described by host Desc and ties ISMComponent to it.
 	 * @note this is a helper function for a common "single ISMComponent" case. Calls AddVisualDescWithISMComponents under the hood.
 	 * @return The index of the visual type
 	 */
-	FStaticMeshInstanceVisualizationDescHandle AddVisualDescWithISMComponent(const FStaticMeshInstanceVisualizationDesc& Desc, UInstancedStaticMeshComponent& ISMComponent);
+	MASSREPRESENTATION_API FStaticMeshInstanceVisualizationDescHandle AddVisualDescWithISMComponent(const FStaticMeshInstanceVisualizationDesc& Desc, UInstancedStaticMeshComponent& ISMComponent);
 
 	/**
 	 * Creates a dedicated visual type described by host Desc and ties given ISMComponents to it.
 	 * @return The index of the visual type
 	 */
-	FStaticMeshInstanceVisualizationDescHandle AddVisualDescWithISMComponents(const FStaticMeshInstanceVisualizationDesc& Desc, TArrayView<TObjectPtr<UInstancedStaticMeshComponent>> ISMComponents);
+	MASSREPRESENTATION_API FStaticMeshInstanceVisualizationDescHandle AddVisualDescWithISMComponents(const FStaticMeshInstanceVisualizationDesc& Desc, TArrayView<TObjectPtr<UInstancedStaticMeshComponent>> ISMComponents);
 
 	/**
 	 * Fetches FMassISMCSharedData indicated by DescriptionIndex, or nullptr if it's not a valid index
 	 */
-	const FMassISMCSharedData* GetISMCSharedDataForDescriptionIndex(const int32 DescriptionIndex) const;
+	MASSREPRESENTATION_API const FMassISMCSharedData* GetISMCSharedDataForDescriptionIndex(const int32 DescriptionIndex) const;
 
 	/**
 	 * Fetches FMassISMCSharedData indicated by an ISMC, or nullptr if the ISMC is not represented by any shared data.
 	 */
-	const FMassISMCSharedData* GetISMCSharedDataForInstancedStaticMesh(const UInstancedStaticMeshComponent* ISMC) const;
+	MASSREPRESENTATION_API const FMassISMCSharedData* GetISMCSharedDataForInstancedStaticMesh(const UInstancedStaticMeshComponent* ISMC) const;
 
 	/**
 	 * Removes the visualization data associated with the given ISM component. Note that this is safe to do only when
@@ -70,28 +70,28 @@ public:
 	 * that case RemoveVisualDescByIndex will be called under the hood. 
 	 */
 	UE_DEPRECATED(5.4, "RemoveISMComponent has been deprecated in favor of RemoveVisualDescByIndex. Please use that instead.")
-	void RemoveISMComponent(UInstancedStaticMeshComponent& ISMComponent);
+	MASSREPRESENTATION_API void RemoveISMComponent(UInstancedStaticMeshComponent& ISMComponent);
 
 	/** 
 	 * Removes all data associated with a given VisualizationIndex. Note that this is safe to do only if there are no
 	 * entities relying on this index. No entity data patching will take place.
 	 */
-	void RemoveVisualDesc(const FStaticMeshInstanceVisualizationDescHandle VisualizationHandle);
+	MASSREPRESENTATION_API void RemoveVisualDesc(const FStaticMeshInstanceVisualizationDescHandle VisualizationHandle);
 
 	/** 
 	 * @return the array of all the static mesh instance component information
 	 */
-	FMassInstancedStaticMeshInfoArrayView GetMutableInstancedStaticMeshInfos();
+	MASSREPRESENTATION_API FMassInstancedStaticMeshInfoArrayView GetMutableInstancedStaticMeshInfos();
 
 	/** Mark render state of the static mesh instances dirty */
-	void DirtyStaticMeshInstances();
+	MASSREPRESENTATION_API void DirtyStaticMeshInstances();
 
 	/** 
 	 * Store the template actor uniquely and return an index to it 
 	 * @param ActorClass is a template actor class we will need to spawn for an agent 
 	 * @return The index of the template actor type
 	 */
-	int16 FindOrAddTemplateActor(const TSubclassOf<AActor>& ActorClass);
+	MASSREPRESENTATION_API int16 FindOrAddTemplateActor(const TSubclassOf<AActor>& ActorClass);
 
 	/** 
 	 * Get or spawn an actor from the TemplateActorIndex
@@ -105,7 +105,7 @@ public:
 	 * @return The spawned actor from the template actor type if ready
 	 * @todo should be renamed to GetOrRequestSpawnActorFromTemplate
 	 */
-	AActor* GetOrSpawnActorFromTemplate(const FMassEntityHandle MassAgent, const FTransform& Transform, const int16 TemplateActorIndex, FMassActorSpawnRequestHandle& InOutSpawnRequestHandle, float Priority = MAX_FLT,
+	MASSREPRESENTATION_API AActor* GetOrSpawnActorFromTemplate(const FMassEntityHandle MassAgent, const FTransform& Transform, const int16 TemplateActorIndex, FMassActorSpawnRequestHandle& InOutSpawnRequestHandle, float Priority = MAX_FLT,
 		FMassActorPreSpawnDelegate ActorPreSpawnDelegate = FMassActorPreSpawnDelegate(), FMassActorPostSpawnDelegate ActorPostSpawnDelegate = FMassActorPostSpawnDelegate());
 
 	/**
@@ -115,7 +115,7 @@ public:
 	 * @param SpawnRequestHandle [IN/OUT] previously requested spawn, gets invalidated as a result of this call.
 	 * @return True if spawning request was canceled
 	 */
-	bool CancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, FMassActorSpawnRequestHandle & SpawnRequestHandle);
+	MASSREPRESENTATION_API bool CancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, FMassActorSpawnRequestHandle & SpawnRequestHandle);
 
 	/**
 	 * Release an actor that is matching the TemplateActorIndex
@@ -125,7 +125,7 @@ public:
 	 * @param bImmediate means it needs to be done immediately and not queue for later
 	 * @return True if actor was released
 	 */
-	bool ReleaseTemplateActor(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease, bool bImmediate);
+	MASSREPRESENTATION_API bool ReleaseTemplateActor(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease, bool bImmediate);
 
 	/**
 	 * Release an actor or cancel its spawning if it is matching the TemplateActorIndex
@@ -135,7 +135,7 @@ public:
 	 * @param SpawnRequestHandle [IN/OUT] previously requested spawn, gets invalidated as a result of this call.
 	 * @return True if actor was released or spawning request was canceled
 	 */
-	bool ReleaseTemplateActorOrCancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease, FMassActorSpawnRequestHandle& SpawnRequestHandle);
+	MASSREPRESENTATION_API bool ReleaseTemplateActorOrCancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease, FMassActorSpawnRequestHandle& SpawnRequestHandle);
 
 
 	/**
@@ -144,40 +144,40 @@ public:
 	 * @param TemplateActorIndex is the template type of the actor to compare against
 	 * @return True if actor matches the template
 	 */
-	bool DoesActorMatchTemplate(const AActor& Actor, const int16 TemplateActorIndex) const;
+	MASSREPRESENTATION_API bool DoesActorMatchTemplate(const AActor& Actor, const int16 TemplateActorIndex) const;
 
-	TSubclassOf<AActor> GetTemplateActorClass(const int16 TemplateActorIndex);
+	MASSREPRESENTATION_API TSubclassOf<AActor> GetTemplateActorClass(const int16 TemplateActorIndex);
 
-	bool IsCollisionLoaded(const FName TargetGrid, const FTransform& Transform) const;
+	MASSREPRESENTATION_API bool IsCollisionLoaded(const FName TargetGrid, const FTransform& Transform) const;
 
 	/**
 	 * Responds to the FMassEntityTemplate getting destroyed, and releases reference to corresponding Actor in TemplateActors
 	 */
-	void ReleaseTemplate(const TSubclassOf<AActor>& ActorClass);
+	MASSREPRESENTATION_API void ReleaseTemplate(const TSubclassOf<AActor>& ActorClass);
 
 	/**
 	 * Release all references to static meshes and template actors
 	 * Use with caution, all entities using this representation subsystem must be destroy otherwise they will point to invalid resources */
-	void ReleaseAllResources();
+	MASSREPRESENTATION_API void ReleaseAllResources();
 
 	UMassActorSpawnerSubsystem* GetActorSpawnerSubsystem() const { return ActorSpawnerSubsystem; }
 
 protected:
 	// USubsystem BEGIN
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	MASSREPRESENTATION_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	MASSREPRESENTATION_API virtual void Deinitialize() override;
 	// USubsystem END
 
 	/** Needed for batching the update of static mesh transform */
-	void OnProcessingPhaseStarted(const float DeltaSeconds, const EMassProcessingPhase Phase) const;
+	MASSREPRESENTATION_API void OnProcessingPhaseStarted(const float DeltaSeconds, const EMassProcessingPhase Phase) const;
 
-	void OnMassAgentComponentEntityAssociated(const UMassAgentComponent& AgentComponent);
-	void OnMassAgentComponentEntityDetaching(const UMassAgentComponent& AgentComponent);
+	MASSREPRESENTATION_API void OnMassAgentComponentEntityAssociated(const UMassAgentComponent& AgentComponent);
+	MASSREPRESENTATION_API void OnMassAgentComponentEntityDetaching(const UMassAgentComponent& AgentComponent);
 
-	bool ReleaseTemplateActorInternal(const int16 TemplateActorIndex, AActor* ActorToRelease, bool bImmediate);
-	bool CancelSpawningInternal(const int16 TemplateActorIndex, FMassActorSpawnRequestHandle& SpawnRequestHandle);
+	MASSREPRESENTATION_API bool ReleaseTemplateActorInternal(const int16 TemplateActorIndex, AActor* ActorToRelease, bool bImmediate);
+	MASSREPRESENTATION_API bool CancelSpawningInternal(const int16 TemplateActorIndex, FMassActorSpawnRequestHandle& SpawnRequestHandle);
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static MASSREPRESENTATION_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 protected:
 

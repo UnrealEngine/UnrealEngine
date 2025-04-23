@@ -6,10 +6,12 @@
 
 #include "DaySequenceConditionTag.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 class ADaySequenceActor;
 
-UCLASS(Abstract, Blueprintable, Const)
-class DAYSEQUENCE_API UDaySequenceConditionTag
+UCLASS(MinimalAPI, Abstract, Blueprintable, Const)
+class UDaySequenceConditionTag
 	: public UObject
 {
 public:
@@ -20,18 +22,18 @@ public:
 	 * We do initialization here because there is some uncertainty about which blueprint
 	 * functions/events can be safely called while this object is still being constructed.
 	 */
-	void Initialize();
+	UE_API void Initialize();
 	
 	/* Evaluates a preconfigured boolean condition. */
 	UFUNCTION(BlueprintNativeEvent, Category = "General")
-	bool Evaluate() const;
+	UE_API bool Evaluate() const;
 
-	FString GetConditionName() const;
+	UE_API FString GetConditionName() const;
 	
 	DECLARE_MULTICAST_DELEGATE(FOnConditionValueChanged);
 	FOnConditionValueChanged& GetOnConditionValueChanged() { return OnConditionValueChanged; }
 	
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 	
 protected:
 	/**
@@ -41,14 +43,14 @@ protected:
 	 * can propagate those broadcasts to notify users of this condition that the condition needs reevaluating.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "General")
-	void SetupOnConditionValueChanged() const;
+	UE_API void SetupOnConditionValueChanged() const;
 	
 	/**
 	 * Derived classes should call this function to notify listeners that the underlying condition may have changed.
 	 * This will only trigger a broadcast if Evaluate() returns a different value than the last invocation of this function.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "General")
-	void BroadcastOnConditionValueChanged() const;
+	UE_API void BroadcastOnConditionValueChanged() const;
 
 protected:
 	/**
@@ -64,3 +66,5 @@ private:
 	/* This is an optional because it is unset until the first time BroadcastOnConditionValueChanged is called. */
 	mutable TOptional<bool> bCachedEvalResult;
 };
+
+#undef UE_API

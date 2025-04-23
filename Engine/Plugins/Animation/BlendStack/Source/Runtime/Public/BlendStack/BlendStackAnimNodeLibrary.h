@@ -8,6 +8,8 @@
 #include "AlphaBlend.h"
 #include "BlendStackAnimNodeLibrary.generated.h"
 
+#define UE_API BLENDSTACK_API
+
 struct FAnimNode_BlendStack;
 class UBlendProfile;
 
@@ -20,35 +22,35 @@ struct FBlendStackAnimNodeReference : public FAnimNodeReference
 };
 
 // Exposes operations that can be run on a Blend Stack node via Anim Node Functions such as "On Become Relevant" and "On Update".
-UCLASS(Experimental)
-class BLENDSTACK_API UBlendStackAnimNodeLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, Experimental)
+class UBlendStackAnimNodeLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 	/** Get a blend stack node context from an anim node context */
 	UFUNCTION(BlueprintCallable, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe, ExpandEnumAsExecs = "Result"))
-	static FBlendStackAnimNodeReference ConvertToBlendStackNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result);
+	static UE_API FBlendStackAnimNodeReference ConvertToBlendStackNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result);
 	
 	/** Get the current AnimationAsset that is playing from a Blend Stack Input node */
     UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-    static UAnimationAsset* GetCurrentBlendStackAnimAsset(const FAnimNodeReference& Node);
+    static UE_API UAnimationAsset* GetCurrentBlendStackAnimAsset(const FAnimNodeReference& Node);
 	
 	/** Get the current elapsed time of the animation that is playing from a Blend Stack Input node */
     UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-    static float GetCurrentBlendStackAnimAssetTime(const FAnimNodeReference& Node);
+    static UE_API float GetCurrentBlendStackAnimAssetTime(const FAnimNodeReference& Node);
 
 	/** Get if current anim is active */
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-	static bool GetCurrentBlendStackAnimIsActive(const FAnimNodeReference& Node);
+	static UE_API bool GetCurrentBlendStackAnimIsActive(const FAnimNodeReference& Node);
 
 	/** Get if we are currently mirrored from a Blend Stack Input node */
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-	static bool GetCurrentBlendStackAnimAssetMirrored(const FAnimNodeReference& Node);
+	static UE_API bool GetCurrentBlendStackAnimAssetMirrored(const FAnimNodeReference& Node);
 
 	/** Get current AssetMirrorTable from a Blend Stack Input node */
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-	static UMirrorDataTable* GetCurrentBlendStackAnimAssetMirrorTable(const FAnimNodeReference& Node);
+	static UE_API UMirrorDataTable* GetCurrentBlendStackAnimAssetMirrorTable(const FAnimNodeReference& Node);
 
 	/** Get a blend stack node context from an anim node context (pure) */
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe, DisplayName = "Convert to Blend Stack Node"))
@@ -60,10 +62,10 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe, DisplayName = "Force Blend On Next Update"))
-	static void ForceBlendNextUpdate(const FBlendStackAnimNodeReference& BlendStackNode);
+	static UE_API void ForceBlendNextUpdate(const FBlendStackAnimNodeReference& BlendStackNode);
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe, DisplayName = "Blend To"))
-	static void BlendTo(const FAnimUpdateContext& Context, 
+	static UE_API void BlendTo(const FAnimUpdateContext& Context, 
 						const FBlendStackAnimNodeReference& BlendStackNode, 
 						UAnimationAsset* AnimationAsset = nullptr,
 						float AnimationTime = 0.f,
@@ -76,7 +78,7 @@ public:
 
 	// Note: Experimental and subject to change!
 	UFUNCTION(BlueprintCallable, Category = "Animation|BlendStack|Experimental", meta = (BlueprintThreadSafe, DisplayName = "Blend To"))
-	static void BlendToWithSettings(const FAnimUpdateContext& Context, 
+	static UE_API void BlendToWithSettings(const FAnimUpdateContext& Context, 
 						const FBlendStackAnimNodeReference& BlendStackNode, 
 						UAnimationAsset* AnimationAsset = nullptr,
 						float AnimationTime = 0.f,
@@ -91,14 +93,16 @@ public:
 						float ActivationDelay = 0.f);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-    static UAnimationAsset* GetCurrentAsset(const FBlendStackAnimNodeReference& BlendStackNode);
+    static UE_API UAnimationAsset* GetCurrentAsset(const FBlendStackAnimNodeReference& BlendStackNode);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-    static float GetCurrentAssetTime(const FBlendStackAnimNodeReference& BlendStackNode);
+    static UE_API float GetCurrentAssetTime(const FBlendStackAnimNodeReference& BlendStackNode);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-    static float GetCurrentAssetTimeRemaining(const FBlendStackAnimNodeReference& BlendStackNode);
+    static UE_API float GetCurrentAssetTimeRemaining(const FBlendStackAnimNodeReference& BlendStackNode);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-    static bool IsCurrentAssetLooping(const FBlendStackAnimNodeReference& BlendStackNode);
+    static UE_API bool IsCurrentAssetLooping(const FBlendStackAnimNodeReference& BlendStackNode);
 };
+
+#undef UE_API

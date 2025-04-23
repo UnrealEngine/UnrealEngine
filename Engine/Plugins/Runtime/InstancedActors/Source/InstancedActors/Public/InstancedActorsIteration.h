@@ -9,6 +9,8 @@
 #include "UObject/ObjectPtr.h"
 #include "InstancedActorsIteration.generated.h"
 
+#define UE_API INSTANCEDACTORS_API
+
 
 class AInstancedActorsManager;
 class UInstancedActorsData;
@@ -20,12 +22,12 @@ struct FInstancedActorsInstanceIndex;
  * @see AInstancedActorsManager::ForEachInstance
  */
 USTRUCT()
-struct INSTANCEDACTORS_API FInstancedActorsIterationContext
+struct FInstancedActorsIterationContext
 {
 	GENERATED_BODY()
 
 	// Destructor to ensure no pending actions remain
-	~FInstancedActorsIterationContext();
+	UE_API ~FInstancedActorsIterationContext();
 
 	/**
 	 * Safely marks InstanceHandle for destruction at the end of iteration, to ensure iteration
@@ -35,7 +37,7 @@ struct INSTANCEDACTORS_API FInstancedActorsIterationContext
 	 * Note: This is safe to call before entity spawning as source instance data will simply be invalidated,
 	 *       preventing later entity spawning.
 	 */
-	void RemoveInstanceDeferred(const FInstancedActorsInstanceHandle& InstanceHandle);
+	UE_API void RemoveInstanceDeferred(const FInstancedActorsInstanceHandle& InstanceHandle);
 
 	/**
 	 * Safely marks all instances in InstanceData for destruction at the end of iteration, to ensure iteration
@@ -45,7 +47,7 @@ struct INSTANCEDACTORS_API FInstancedActorsIterationContext
 	 * Note: This is safe to call before entity spawning as source instance data will simply be invalidated,
 	 *       preventing later entity spawning.
 	 */
-	void RemoveAllInstancesDeferred(UInstancedActorsData& InstanceData);
+	UE_API void RemoveAllInstancesDeferred(UInstancedActorsData& InstanceData);
 
 	/**
 	 * Safely marks all instances in Manager for destruction at the end of iteration, to ensure iteration
@@ -55,10 +57,10 @@ struct INSTANCEDACTORS_API FInstancedActorsIterationContext
 	 * Note: This is safe to call before entity spawning as source instance data will simply be invalidated,
 	 *       preventing later entity spawning.
 	 */
-	void RemoveAllInstancesDeferred(AInstancedActorsManager& Manager);
+	UE_API void RemoveAllInstancesDeferred(AInstancedActorsManager& Manager);
 
 	/** Perform deferred instance removals **/
-	void FlushDeferredActions();
+	UE_API void FlushDeferredActions();
 
 private:
 
@@ -75,3 +77,5 @@ struct FScopedInstancedActorsIterationContext : public FInstancedActorsIteration
 		FlushDeferredActions();
 	}
 };
+
+#undef UE_API

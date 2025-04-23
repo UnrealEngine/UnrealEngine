@@ -6,6 +6,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FAnimNotifyEventReference;
 
 namespace UE::AnimNext
@@ -15,16 +17,16 @@ namespace UE::AnimNext
 	 *
 	 * This interface exposes a source of animation notify events
 	 */
-	struct ANIMNEXTANIMGRAPH_API INotifySource : ITraitInterface
+	struct INotifySource : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(INotifySource)
 
 		// Returns the events of this timeline in the specified time interval
-		virtual void GetNotifies(FExecutionContext& Context, const TTraitBinding<INotifySource>& Binding, float StartPosition, float Duration, bool bLooping, TArray<FAnimNotifyEventReference>& OutNotifies) const;
+		UE_API virtual void GetNotifies(FExecutionContext& Context, const TTraitBinding<INotifySource>& Binding, float StartPosition, float Duration, bool bLooping, TArray<FAnimNotifyEventReference>& OutNotifies) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -44,3 +46,5 @@ namespace UE::AnimNext
 		const INotifySource* GetInterface() const { return GetInterfaceTyped<INotifySource>(); }
 	};
 }
+
+#undef UE_API

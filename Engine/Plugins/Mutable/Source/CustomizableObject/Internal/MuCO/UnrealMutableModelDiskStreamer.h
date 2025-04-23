@@ -32,38 +32,38 @@ private:
 
 
 // Implementation of a mutable streamer using bulk storage.
-class CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkReader : public mu::FModelReader
+class FUnrealMutableModelBulkReader : public mu::FModelReader
 {
 public:
 	// 
-	~FUnrealMutableModelBulkReader();
+	CUSTOMIZABLEOBJECT_API ~FUnrealMutableModelBulkReader();
 
 	// Own interface
 
 	/** Make sure that the provided object can stream data. */
-	bool PrepareStreamingForObject(UCustomizableObject* Object);
+	CUSTOMIZABLEOBJECT_API bool PrepareStreamingForObject(UCustomizableObject* Object);
 
 #if WITH_EDITOR
 	/** Cancel any further streaming operations for the given object. This is necessary if the object compiled data is
 	 * going to be modified. This can only happen in the editor, when recompiling.
 	 * Any additional streaming requests for this object will fail.
 	 */
-	void CancelStreamingForObject(const UCustomizableObject* CustomizableObject);
+	CUSTOMIZABLEOBJECT_API void CancelStreamingForObject(const UCustomizableObject* CustomizableObject);
 
 	/** Checks if there are any streaming operations for the parameter object.
 	* @return true if there are streaming operations in flight
 	*/
-	bool AreTherePendingStreamingOperationsForObject(const UCustomizableObject* CustomizableObject) const;
+	CUSTOMIZABLEOBJECT_API bool AreTherePendingStreamingOperationsForObject(const UCustomizableObject* CustomizableObject) const;
 #endif
 
 	/** Release all the pending resources. This disables treamings for all objects. */
-	void EndStreaming();
+	CUSTOMIZABLEOBJECT_API void EndStreaming();
 
 	// mu::ModelReader interface
-	bool DoesBlockExist(const mu::FModel*, uint32 BlockKey) override;
-	FOperationID BeginReadBlock(const mu::FModel*, uint32 BlockKey, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback) override;
-	bool IsReadCompleted(FOperationID) override;
-	bool EndRead(FOperationID) override;
+	CUSTOMIZABLEOBJECT_API bool DoesBlockExist(const mu::FModel*, uint32 BlockKey) override;
+	CUSTOMIZABLEOBJECT_API FOperationID BeginReadBlock(const mu::FModel*, uint32 BlockKey, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback) override;
+	CUSTOMIZABLEOBJECT_API bool IsReadCompleted(FOperationID) override;
+	CUSTOMIZABLEOBJECT_API bool EndRead(FOperationID) override;
 
 protected:
 
@@ -123,16 +123,16 @@ private:
 
 
 // Implementation of a mutable streamer using bulk storage.
-class CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkWriterEditor : public mu::FModelWriter
+class FUnrealMutableModelBulkWriterEditor : public mu::FModelWriter
 {
 public:
 	// 
-	FUnrealMutableModelBulkWriterEditor(FArchive* InMainDataArchive = nullptr, FArchive* InStreamedDataArchive = nullptr);
+	CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkWriterEditor(FArchive* InMainDataArchive = nullptr, FArchive* InStreamedDataArchive = nullptr);
 
 	// mu::FModelWriter interface
-	void OpenWriteFile(uint32 BlockKey, bool bIsStreamable) override;
-	void Write(const void* pBuffer, uint64 size) override;
-	void CloseWriteFile() override;
+	CUSTOMIZABLEOBJECT_API void OpenWriteFile(uint32 BlockKey, bool bIsStreamable) override;
+	CUSTOMIZABLEOBJECT_API void Write(const void* pBuffer, uint64 size) override;
+	CUSTOMIZABLEOBJECT_API void CloseWriteFile() override;
 
 protected:
 
@@ -148,16 +148,16 @@ protected:
 
 
 // Implementation of a mutable streamer using bulk storage.
-class CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkWriterCook : public mu::FModelWriter
+class FUnrealMutableModelBulkWriterCook : public mu::FModelWriter
 {
 public:
 	// 
-	FUnrealMutableModelBulkWriterCook(FArchive* InMainDataArchive = nullptr, MutablePrivate::FModelStreamableData* InStreamedData = nullptr);
+	CUSTOMIZABLEOBJECT_API FUnrealMutableModelBulkWriterCook(FArchive* InMainDataArchive = nullptr, MutablePrivate::FModelStreamableData* InStreamedData = nullptr);
 
 	// mu::FModelWriter interface
-	void OpenWriteFile(uint32 BlockKey, bool bIsStreamable) override;
-	void Write(const void* pBuffer, uint64 size) override;
-	void CloseWriteFile() override;
+	CUSTOMIZABLEOBJECT_API void OpenWriteFile(uint32 BlockKey, bool bIsStreamable) override;
+	CUSTOMIZABLEOBJECT_API void Write(const void* pBuffer, uint64 size) override;
+	CUSTOMIZABLEOBJECT_API void CloseWriteFile() override;
 
 protected:
 

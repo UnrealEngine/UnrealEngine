@@ -7,6 +7,8 @@
 #include "Math/Quat.h"
 #include "Math/Vector.h"
 
+#define UE_API DATASMITHCORE_API
+
 enum class EDatasmithCurveInterpMode
 {
 	Linear,
@@ -14,7 +16,7 @@ enum class EDatasmithCurveInterpMode
 	Cubic
 };
 
-class DATASMITHCORE_API FDatasmithTextureSampler
+class FDatasmithTextureSampler
 {
 public:
 	FDatasmithTextureSampler()
@@ -88,7 +90,7 @@ public:
  * The transform values must be relative to the parent
  * The rotation is represented as Euler angles in degrees
  */
-struct DATASMITHCORE_API FDatasmithTransformFrameInfo
+struct FDatasmithTransformFrameInfo
 {
 	FDatasmithTransformFrameInfo(int32 InFrameNumber, const FVector& InVec)
 		: FrameNumber(InFrameNumber)
@@ -113,8 +115,8 @@ struct DATASMITHCORE_API FDatasmithTransformFrameInfo
 		, Z(InZ)
 	{}
 
-	bool operator==(const FDatasmithTransformFrameInfo& Other) const;
-	bool IsValid() const;
+	UE_API bool operator==(const FDatasmithTransformFrameInfo& Other) const;
+	UE_API bool IsValid() const;
 
 	int32 FrameNumber;
 
@@ -124,24 +126,26 @@ struct DATASMITHCORE_API FDatasmithTransformFrameInfo
 	double Y;
 	double Z;
 
-	static FDatasmithTransformFrameInfo InvalidFrameInfo;
+	static UE_API FDatasmithTransformFrameInfo InvalidFrameInfo;
 };
 
 /**
  * FDatasmithVisibilityFrameInfo holds the visibility value for a frame
  */
-struct DATASMITHCORE_API FDatasmithVisibilityFrameInfo
+struct FDatasmithVisibilityFrameInfo
 {
 	FDatasmithVisibilityFrameInfo(int32 InFrameNumber, bool bInVisible)
 		: FrameNumber(InFrameNumber)
 		, bVisible(bInVisible)
 	{}
 
-	bool operator==(const FDatasmithVisibilityFrameInfo& Other) const;
-	bool IsValid() const;
+	UE_API bool operator==(const FDatasmithVisibilityFrameInfo& Other) const;
+	UE_API bool IsValid() const;
 
 	int32 FrameNumber;
 	bool bVisible;
 
-	static FDatasmithVisibilityFrameInfo InvalidFrameInfo;
+	static UE_API FDatasmithVisibilityFrameInfo InvalidFrameInfo;
 };
+
+#undef UE_API

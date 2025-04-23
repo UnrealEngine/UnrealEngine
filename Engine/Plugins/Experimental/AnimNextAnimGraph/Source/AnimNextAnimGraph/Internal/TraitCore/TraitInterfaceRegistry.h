@@ -6,6 +6,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitInterfaceUID.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext::AnimGraph
 {
 	class FAnimNextAnimGraphModule;
@@ -20,26 +22,26 @@ namespace UE::AnimNext
 	 * 
 	 * @see FTraitInterface
 	 */
-	struct ANIMNEXTANIMGRAPH_API FTraitInterfaceRegistry final
+	struct FTraitInterfaceRegistry final
 	{
 		// Access the global registry
-		static FTraitInterfaceRegistry& Get();
+		static UE_API FTraitInterfaceRegistry& Get();
 
 		// Finds and returns the trait interface associated with the provided trait interface UID.
 		// If the trait interface is not registered, nullptr is returned.
-		const ITraitInterface* Find(FTraitInterfaceUID InterfaceUID) const;
+		UE_API const ITraitInterface* Find(FTraitInterfaceUID InterfaceUID) const;
 
 		// Registers a trait interface dynamically
-		void Register(const TSharedPtr<ITraitInterface>& TraitInterface);
+		UE_API void Register(const TSharedPtr<ITraitInterface>& TraitInterface);
 
 		// Unregisters a trait intrerface dynamically
-		void Unregister(const TSharedPtr<ITraitInterface>& TraitInterface);
+		UE_API void Unregister(const TSharedPtr<ITraitInterface>& TraitInterface);
 
 		// Returns a list of all registered trait interfaces
-		TArray<const ITraitInterface*> GetTraitInterfaces() const;
+		UE_API TArray<const ITraitInterface*> GetTraitInterfaces() const;
 
 		// Returns the number of registered trait interfaces
-		uint32 GetNum() const;
+		UE_API uint32 GetNum() const;
 
 	private:
 		FTraitInterfaceRegistry() = default;
@@ -49,12 +51,12 @@ namespace UE::AnimNext
 		FTraitInterfaceRegistry& operator=(FTraitInterfaceRegistry&&) = default;
 
 		// Static init lifetime functions
-		static void StaticRegister(const TSharedPtr<ITraitInterface>& TraitInterface);
-		static void StaticUnregister(const TSharedPtr<ITraitInterface>& TraitInterface);
+		static UE_API void StaticRegister(const TSharedPtr<ITraitInterface>& TraitInterface);
+		static UE_API void StaticUnregister(const TSharedPtr<ITraitInterface>& TraitInterface);
 
 		// Module lifetime functions
-		static void Init();
-		static void Destroy();
+		static UE_API void Init();
+		static UE_API void Destroy();
 
 		// Holds information for each registered trait
 		struct FRegistryEntry
@@ -69,3 +71,5 @@ namespace UE::AnimNext
 		friend struct FTraitInterfaceStaticInitHook;
 	};
 }
+
+#undef UE_API

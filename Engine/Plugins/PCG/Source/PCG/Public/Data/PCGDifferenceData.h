@@ -6,6 +6,8 @@
 
 #include "PCGDifferenceData.generated.h"
 
+#define UE_API PCG_API
+
 struct FPropertyChangedEvent;
 
 class UPCGUnionData;
@@ -26,65 +28,65 @@ enum class EPCGDifferenceMode : uint8
 	Discrete
 };
 
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGDifferenceData : public UPCGSpatialDataWithPointCache
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGDifferenceData : public UPCGSpatialDataWithPointCache
 {
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	void Initialize(const UPCGSpatialData* InData);
+	UE_API void Initialize(const UPCGSpatialData* InData);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Add Difference"))
-	void K2_AddDifference(const UPCGSpatialData* InDifference);
+	UE_API void K2_AddDifference(const UPCGSpatialData* InDifference);
 
 	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
 	void AddDifference(const UPCGSpatialData* InDifference) { AddDifference(nullptr, InDifference); }
 
-	void AddDifference(FPCGContext* InContext, const UPCGSpatialData* InDifference);
+	UE_API void AddDifference(FPCGContext* InContext, const UPCGSpatialData* InDifference);
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetDensityFunction(EPCGDifferenceDensityFunction InDensityFunction);
+	UE_API void SetDensityFunction(EPCGDifferenceDensityFunction InDensityFunction);
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	bool bDiffMetadata = true;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	// ~Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostLoad();
+	UE_API virtual void PostLoad();
 #endif
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Spatial; }
-	virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const override;
+	UE_API virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const override;
 
 protected:
-	virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const override;
-	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	UE_API virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const override;
+	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 
 public:
 	//~Begin UPCGSpatialData interface
-	virtual int GetDimension() const override;
-	virtual FBox GetBounds() const override;
-	virtual FBox GetStrictBounds() const override;
-	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
-	virtual bool HasNonTrivialTransform() const override;
+	UE_API virtual int GetDimension() const override;
+	UE_API virtual FBox GetBounds() const override;
+	UE_API virtual FBox GetStrictBounds() const override;
+	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	UE_API virtual bool HasNonTrivialTransform() const override;
 	virtual const UPCGSpatialData* FindFirstConcreteShapeFromNetwork() const override { return GetSource() ? GetSource()->FindFirstConcreteShapeFromNetwork() : nullptr; }
 
 protected:
-	virtual void InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
-	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	UE_API virtual void InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
+	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	//~End UPCGSpatialData interface
 
 public:
 	//~Begin UPCGSpatialDataWithPointCache interface
-	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
-	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
+	UE_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
+	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	//~End UPCGSpatialDataWithPointCache interface
 protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
@@ -99,7 +101,7 @@ protected:
 	UPROPERTY(BlueprintSetter = SetDensityFunction, EditAnywhere, Category = Settings)
 	EPCGDifferenceDensityFunction DensityFunction = EPCGDifferenceDensityFunction::Minimum;
 
-	const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, const UPCGBasePointData* SourcePointData, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, const UPCGBasePointData* SourcePointData, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 #if WITH_EDITOR
 	inline const UPCGSpatialData* GetSource() const { return RawPointerSource; }
@@ -120,3 +122,5 @@ private:
 	UPCGUnionData* RawPointerDifferencesUnion = nullptr;
 #endif
 };
+
+#undef UE_API

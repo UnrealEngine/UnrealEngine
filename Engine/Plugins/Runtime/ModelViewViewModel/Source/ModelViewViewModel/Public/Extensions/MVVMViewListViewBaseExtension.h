@@ -7,19 +7,21 @@
 #include "UObject/ObjectKey.h"
 #include "MVVMViewListViewBaseExtension.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 class UListViewBase;
 class UMVVMView;
 class UUserWidget;
 
-UCLASS()
-class MODELVIEWVIEWMODEL_API UMVVMViewListViewBaseClassExtension : public UMVVMViewClassExtension
+UCLASS(MinimalAPI)
+class UMVVMViewListViewBaseClassExtension : public UMVVMViewClassExtension
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UMVVMViewClassExtension overrides
-	virtual void OnSourcesInitialized(UUserWidget* UserWidget, UMVVMView* View, UMVVMViewExtension* Extension) override;
-	virtual void OnSourcesUninitialized(UUserWidget* UserWidget, UMVVMView* View, UMVVMViewExtension* Extension) override;
+	UE_API virtual void OnSourcesInitialized(UUserWidget* UserWidget, UMVVMView* View, UMVVMViewExtension* Extension) override;
+	UE_API virtual void OnSourcesUninitialized(UUserWidget* UserWidget, UMVVMView* View, UMVVMViewExtension* Extension) override;
 	//~ End UMVVMViewClassExtension overrides
 
 #if WITH_EDITOR
@@ -36,7 +38,7 @@ public:
 		FMVVMVCompiledFieldPath WidgetPath;
 	};
 
-	void Initialize(FInitListViewBaseExtensionArgs InArgs);
+	UE_API void Initialize(FInitListViewBaseExtensionArgs InArgs);
 #endif
 
 	FName GetEntryViewModelName() const
@@ -45,7 +47,7 @@ public:
 	}
 
 private:
-	void HandleSetViewModelOnEntryWidget(UUserWidget& EntryWidget, UUserWidget* OwningUserWidget, UListViewBase* ListWidget, FName EntryViewmodelName);
+	UE_API void HandleSetViewModelOnEntryWidget(UUserWidget& EntryWidget, UUserWidget* OwningUserWidget, UListViewBase* ListWidget, FName EntryViewmodelName);
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "MVVM Extension")
@@ -59,3 +61,5 @@ private:
 
 	TMap<FObjectKey, TWeakObjectPtr<UListViewBase>> CachedListViewWidgets;
 };
+
+#undef UE_API

@@ -6,15 +6,19 @@
 #include "IObjectChooser.h"
 #include "ObjectChooser_Class.generated.h"
 
+#define UE_API CHOOSER_API
+
 USTRUCT(DisplayName = "Class", Meta = (ResultType = "Class", Category = "Basic", Tooltip = "A reference to a Class.\nOnly for use in Choosers with ResultType set to Sub Class Of"))
-struct CHOOSER_API FClassChooser : public FObjectChooserBase
+struct FClassChooser : public FObjectChooserBase
 {
 	GENERATED_BODY()
 	
 	// FObjectChooserBase interface
-	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
-	virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	UE_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
+	UE_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
 public: 
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	TObjectPtr<UClass> Class;
 };
+
+#undef UE_API

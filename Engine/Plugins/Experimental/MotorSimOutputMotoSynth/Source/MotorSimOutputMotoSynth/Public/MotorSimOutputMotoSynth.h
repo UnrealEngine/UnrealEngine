@@ -6,16 +6,20 @@
 #include "SynthComponents/SynthComponentMoto.h"
 #include "MotorSimOutputMotoSynth.generated.h"
 
-UCLASS(ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
-class MOTORSIMOUTPUTMOTOSYNTH_API	UMotorSimOutputMotoSynth : public USynthComponentMoto, public IAudioMotorSimOutput
+#define UE_API MOTORSIMOUTPUTMOTOSYNTH_API
+
+UCLASS(MinimalAPI, ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
+class	UMotorSimOutputMotoSynth : public USynthComponentMoto, public IAudioMotorSimOutput
 {
 	GENERATED_BODY()
 
 	virtual ~UMotorSimOutputMotoSynth() override {};
 	
 public:
-	virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) override;
+	UE_API virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) override;
 
-	virtual void StartOutput() override;
-	virtual void StopOutput() override;
+	UE_API virtual void StartOutput() override;
+	UE_API virtual void StopOutput() override;
 };
+
+#undef UE_API

@@ -4,7 +4,7 @@
 
 #include "Modules/ModuleInterface.h"
 
-class CHAOSVEHICLESCORE_API FChaosVehiclesCoreModule : public IModuleInterface
+class FChaosVehiclesCoreModule : public IModuleInterface
 {
 public:
 

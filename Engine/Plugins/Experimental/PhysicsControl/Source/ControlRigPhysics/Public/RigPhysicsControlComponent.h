@@ -9,12 +9,14 @@
 
 #include "RigPhysicsControlComponent.generated.h"
 
+#define UE_API CONTROLRIGPHYSICS_API
+
 /**
  * A component that can be added to hierarchy elements (joints) to add the data required to control 
  * the simulation of them
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsControlComponent : public FRigBaseComponent
+struct FRigPhysicsControlComponent : public FRigBaseComponent
 {
 public:
 
@@ -56,16 +58,17 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
 	FPhysicsControlTarget ControlTarget;
 
-	virtual void Save(FArchive& A) override;
-	virtual void Load(FArchive& Ar) override;
+	UE_API virtual void Save(FArchive& A) override;
+	UE_API virtual void Load(FArchive& Ar) override;
 
-	virtual bool CanBeAddedTo(
+	UE_API virtual bool CanBeAddedTo(
 		const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const override;
 
-	virtual void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey) override;
+	UE_API virtual void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey) override;
 
 	virtual FName GetDefaultComponentName() const override { return GetDefaultName(); }
 
 	static FName GetDefaultName() { return TEXT("PhysicsControl"); }
 };
 
+#undef UE_API

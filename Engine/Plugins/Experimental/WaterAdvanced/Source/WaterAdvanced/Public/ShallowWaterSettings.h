@@ -11,14 +11,16 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "ShallowWaterSettings.generated.h"
 
-UCLASS(config = Engine, defaultconfig, meta=(DisplayName="Water Advanced"))
-class WATERADVANCED_API UShallowWaterSettings : public UDeveloperSettings
+#define UE_API WATERADVANCED_API
+
+UCLASS(MinimalAPI, config = Engine, defaultconfig, meta=(DisplayName="Water Advanced"))
+class UShallowWaterSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 	UShallowWaterSettings();
 	
 public:
-	virtual FName GetCategoryName() const override;
+	UE_API virtual FName GetCategoryName() const override;
 	
 	UPROPERTY(Config, BlueprintReadOnly, EditAnywhere, Category="Shallow Water Simulation")
 	TSoftObjectPtr<UNiagaraSystem> DefaultShallowWaterNiagaraSimulation;
@@ -52,3 +54,5 @@ public:
 	UPROPERTY(Config, BlueprintReadOnly, EditAnywhere, Category="Debug")
 	bool bVisualizeActivePawn;
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "GenericPlatform/GenericPlatformWebAuth.h"
 #include "WebAuth.h"
 
+#define UE_API WEBAUTH_API
+
 
 /**
  * Android implementation of Web Authentication
@@ -42,12 +44,13 @@ private:
 /**
  * Platform specific WebAuth implementations
  */
-class WEBAUTH_API FAndroidPlatformWebAuth : public FGenericPlatformWebAuth
+class FAndroidPlatformWebAuth : public FGenericPlatformWebAuth
 {
 public:
-	static IWebAuth* CreatePlatformWebAuth();
+	static UE_API IWebAuth* CreatePlatformWebAuth();
 };
 
 
 typedef FAndroidPlatformWebAuth FPlatformWebAuth;
 
+#undef UE_API

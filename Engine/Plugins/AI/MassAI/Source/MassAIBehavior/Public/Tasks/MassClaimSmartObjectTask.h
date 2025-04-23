@@ -24,7 +24,7 @@ namespace UE::MassBehavior
  * Tasks to claim a smart object from search results and release it when done.
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassClaimSmartObjectTaskInstanceData
+struct FMassClaimSmartObjectTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -37,21 +37,21 @@ struct MASSAIBEHAVIOR_API FMassClaimSmartObjectTaskInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "Claim SmartObject"))
-struct MASSAIBEHAVIOR_API FMassClaimSmartObjectTask : public FMassStateTreeTaskBase
+struct FMassClaimSmartObjectTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassClaimSmartObjectTaskInstanceData;
 
-	FMassClaimSmartObjectTask();
+	MASSAIBEHAVIOR_API FMassClaimSmartObjectTask();
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	MASSAIBEHAVIOR_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	MASSAIBEHAVIOR_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	MASSAIBEHAVIOR_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	MASSAIBEHAVIOR_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	MASSAIBEHAVIOR_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<FMassSmartObjectUserFragment> SmartObjectUserHandle;
 	TStateTreeExternalDataHandle<USmartObjectSubsystem> SmartObjectSubsystemHandle;

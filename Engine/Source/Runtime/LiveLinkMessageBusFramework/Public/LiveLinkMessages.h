@@ -6,15 +6,17 @@
 #include "LiveLinkTypes.h"
 #include "LiveLinkMessages.generated.h"
 
-struct LIVELINKMESSAGEBUSFRAMEWORK_API FLiveLinkMessageAnnotation
+#define UE_API LIVELINKMESSAGEBUSFRAMEWORK_API
+
+struct FLiveLinkMessageAnnotation
 {
-	static FName SubjectAnnotation;
-	static FName RoleAnnotation;
-	static FName OriginalSourceAnnotation;
+	static UE_API FName SubjectAnnotation;
+	static UE_API FName RoleAnnotation;
+	static UE_API FName OriginalSourceAnnotation;
 	/** Indicates what mode this instance is running in. */
-	static FName TopologyModeAnnotation;
+	static UE_API FName TopologyModeAnnotation;
 	/** Presense of this annotation informs providers that this client supports compressed animation payloads. */
-	static FName CompressedPayloadSupport;
+	static UE_API FName CompressedPayloadSupport;
 };
 
 UENUM()
@@ -148,3 +150,5 @@ struct UE_DEPRECATED(4.23, "FLiveLinkSubjectDataMessage is deprecated. Please us
 	double Time = 0.0;
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#undef UE_API

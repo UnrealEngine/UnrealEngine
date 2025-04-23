@@ -6,6 +6,8 @@
 #include "RigVMCore/RigVMTrait.h"
 #include "RigVMTrait_ModuleEventDependency.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 struct FTickFunction;
 
 // The relative ordering of a module dependency
@@ -39,11 +41,11 @@ namespace UE::AnimNext
 
 // A trait that acts as dependency that can be established between an external system and an AnimNext event
 USTRUCT(meta=(Hidden))
-struct ANIMNEXT_API FRigVMTrait_ModuleEventDependency : public FRigVMTrait
+struct FRigVMTrait_ModuleEventDependency : public FRigVMTrait
 {
 	GENERATED_BODY()
 
-	FRigVMTrait_ModuleEventDependency();
+	UE_API FRigVMTrait_ModuleEventDependency();
 
 	// Override point that adds the dependency
 	virtual void OnAddDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const {}
@@ -59,3 +61,5 @@ struct ANIMNEXT_API FRigVMTrait_ModuleEventDependency : public FRigVMTrait
 	UPROPERTY(EditAnywhere, Category="Dependency", meta=(CustomWidget=AnimNextModuleEvent))
 	FName EventName;
 };
+
+#undef UE_API

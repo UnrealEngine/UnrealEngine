@@ -6,6 +6,8 @@
 
 #include "RazerChromaDevicesDeveloperSettings.generated.h"
 
+#define UE_API RAZERCHROMADEVICES_API
+
 class URazerChromaAnimationAsset;
 
 /**
@@ -103,8 +105,8 @@ struct FRazerChromaAppInfo
 /**
  * Project settings for the Razer Chroma API in Unreal. 
  */
-UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Razer Chroma Settings"))
-class RAZERCHROMADEVICES_API URazerChromaDevicesDeveloperSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, Config=Game, DefaultConfig, meta=(DisplayName="Razer Chroma Settings"))
+class URazerChromaDevicesDeveloperSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -114,39 +116,39 @@ public:
 	* If true then on module startup with should use the Razer App Info to populate
 	* info about this application in Razer Synapse
 	*/
-	const bool ShouldUseChromaAppInfoForInit() const;
+	UE_API const bool ShouldUseChromaAppInfoForInit() const;
 
 	/**
 	* Returns the razer chroma app info
 	* 
 	* @see URazerChromaDevicesDeveloperSettings::AppInfo
 	*/
-	const FRazerChromaAppInfo& GetRazerAppInfo() const;
+	UE_API const FRazerChromaAppInfo& GetRazerAppInfo() const;
 
 	/**
 	* If true, Razer Chroma will be enabled.
 	* 
 	* @see URazerChromaDevicesDeveloperSettings::bIsRazerChromaEnabled
 	*/
-	const bool IsRazerChromaEnabled() const;
+	UE_API const bool IsRazerChromaEnabled() const;
 
 	/**
 	* If true, then a IInputDevice will be created for Razer Chroma. 
 	* 
 	* @see URazerChromaDevicesDeveloperSettings::bCreateRazerChromaInputDevice
 	*/
-	const bool ShouldCreateRazerInputDevice() const;
+	UE_API const bool ShouldCreateRazerInputDevice() const;
 
 	/**
 	* This is the chroma animation file that should play when there are no other 
 	* animations playing. 
 	*/
-	const URazerChromaAnimationAsset* GetIdleAnimation() const;
+	UE_API const URazerChromaAnimationAsset* GetIdleAnimation() const;
 	
 protected:
 
 	//~Begin UDeveloperSettings interface
-	virtual FName GetCategoryName() const override;
+	UE_API virtual FName GetCategoryName() const override;
 	//~End UDeveloperSettings interface
 
 	/**
@@ -202,3 +204,5 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "App Configuration", meta = (ConfigRestartRequired = true, EditCondition="bUseChromaAppInfoForInit"))
 	FRazerChromaAppInfo AppInfo = {};
 };
+
+#undef UE_API

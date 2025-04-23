@@ -305,8 +305,8 @@ public:
 	CONTROLRIG_API bool UnlinkOverrideAsset(UControlRigOverrideAsset* InContainer);
 	CONTROLRIG_API bool UnlinkAllOverrideAssets();
 	CONTROLRIG_API bool IsLinkedToOverrideAsset(const UControlRigOverrideAsset* InOverrideAsset) const;
-	CONTROLRIG_API FControlRigOverrideAssetsChanged& OnOverrideAssetsChanged() { return OverrideAssetsChangedDelegate; }
-	CONTROLRIG_API void SetSuspendOverrideAssetChangedDelegate(bool bSuspended)
+	FControlRigOverrideAssetsChanged& OnOverrideAssetsChanged() { return OverrideAssetsChangedDelegate; }
+	void SetSuspendOverrideAssetChangedDelegate(bool bSuspended)
 	{
 		bSuspendOverrideAssetChangedDelegate = bSuspended;
 	}
@@ -422,7 +422,7 @@ public:
 	CONTROLRIG_API FVector GetControlSpecifiedEulerAngle(const FRigControlElement* InControlElement, bool bIsInitial = false) const;
 
 	CONTROLRIG_API virtual const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() const;
-	CONTROLRIG_API const TMap<FString, FString>& GetShapeLibraryNameMap() const { return ShapeLibraryNameMap; }
+	const TMap<FString, FString>& GetShapeLibraryNameMap() const { return ShapeLibraryNameMap; }
 	CONTROLRIG_API virtual void CreateRigControlsForCurveContainer();
 	CONTROLRIG_API virtual void GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const;
 

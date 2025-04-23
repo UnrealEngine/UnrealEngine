@@ -9,6 +9,8 @@
 
 #include "InstancedActorsData.generated.h"
 
+#define UE_API INSTANCEDACTORS_API
+
 class AInstancedActorsManager;
 struct FInstancedActorsSettings;
 
@@ -40,8 +42,8 @@ private:
  * consistently loaded on both client and server.
  * @see AInstancedActorsManager
  */
-UCLASS(DefaultToInstanced)
-class INSTANCEDACTORS_API UInstancedActorsData : public UObject
+UCLASS(MinimalAPI, DefaultToInstanced)
+class UInstancedActorsData : public UObject
 {
 	GENERATED_BODY()
 
@@ -49,32 +51,32 @@ public:
 	friend AInstancedActorsManager;
 
 	// Called early in AInstancedActorsManager::InitializeModifyAndSpawnEntities to intitalize Settings, default visualization & Mass entity template
-	void Initialize();
+	UE_API void Initialize();
 
 	// Called in AInstancedActorsManager::InitializeModifyAndSpawnEntities to spawn Mass entities for each instance
-	void SpawnEntities();
+	UE_API void SpawnEntities();
 
 	// Called early in AInstancedActorsManager::EndPlay to reconstruct cooked data state from runtime Mass entities as best we can,
 	// then despawn all Mass entities and reset any other runtime instance data
-	void DespawnEntities();
+	UE_API void DespawnEntities();
 
 	// Called from the parent's AInstancedActorsManager::EndPlay. Can release the entity template and exemplar Actor from memory 
-	void Deinitialize();
+	UE_API void Deinitialize();
 
 	UFUNCTION(BlueprintPure, Category = InstancedActors)
-	AInstancedActorsManager* GetManager() const;
+	UE_API AInstancedActorsManager* GetManager() const;
 
-	AInstancedActorsManager& GetManagerChecked() const;
+	UE_API AInstancedActorsManager& GetManagerChecked() const;
 
 	// Returns the 'owning' UInstancedActorsData for EntityHandle by checking it's FInstancedActorsFragment (if any)
 	// returning nullptr for unknown entities.
-	static UInstancedActorsData* GetInstanceDataForEntity(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
+	static UE_API UInstancedActorsData* GetInstanceDataForEntity(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
 
-	FInstancedActorsInstanceIndex GetInstanceIndexForEntity(const FMassEntityHandle EntityHandle) const;
+	UE_API FInstancedActorsInstanceIndex GetInstanceIndexForEntity(const FMassEntityHandle EntityHandle) const;
 
-	FMassEntityHandle GetEntity(FInstancedActorsInstanceIndex InstanceIndex) const;
+	UE_API FMassEntityHandle GetEntity(FInstancedActorsInstanceIndex InstanceIndex) const;
 
-	void SetSharedInstancedActorDataStruct(FSharedStruct InSharedStruct);
+	UE_API void SetSharedInstancedActorDataStruct(FSharedStruct InSharedStruct);
 	
 	/** @return current Bulk LOD of this InstancedActorData instance */
 	EInstancedActorsBulkLOD GetBulkLOD() const
@@ -183,33 +185,33 @@ public:
 	float LowLODDrawDistance = FLT_MAX;
 
 	// Returns true if InstanceTransforms has been consumed to spawn Mass entities
-	bool HasSpawnedEntities() const;
+	UE_API bool HasSpawnedEntities() const;
 
 	bool CanHydrate() const;
 
 	// Returns the total instance count, including both valid & invalid instances e.g: GetNumFreeInstances() + NumValidInstances
 	// Useful for iterating by FInstancedActorsInstanceIndex or allocating same-sized instance data arrays
-	int32 GetNumInstances() const;
+	UE_API int32 GetNumInstances() const;
 
 	// Returns the current invalid instance count, if any (i.e: GetNumInstances() - NumValidInstances)
-	int32 GetNumFreeInstances() const;
+	UE_API int32 GetNumFreeInstances() const;
 
 	// Returns true if InstanceHandle refers to this instance data and we have current information for an
 	// instance at InstanceHandle.InstanceIndex
-	bool IsValidInstance(const FInstancedActorsInstanceHandle& InstanceHandle) const;
+	UE_API bool IsValidInstance(const FInstancedActorsInstanceHandle& InstanceHandle) const;
 	
 	// Performs setup after all Instances have been loaded. Canonically called from PostLoad(), but may need to be called manually
 	// if this UInstancedActorsData is created at cook/runtime
-	void SetupLoadedInstances();
+	UE_API void SetupLoadedInstances();
 
 #if WITH_EDITOR
 	// Add's an instance of this actor type at Transform
 	// @see AInstancedActorsManager::AddActorInstance
-	FInstancedActorsInstanceHandle AddInstance(const FTransform& Transform, const bool bWorldSpace = false);
+	UE_API FInstancedActorsInstanceHandle AddInstance(const FTransform& Transform, const bool bWorldSpace = false);
 
 	// Set/update the transform for an instance.
 	//
-	bool SetInstanceTransform(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& Transform, const bool bWorldSpace);
+	UE_API bool SetInstanceTransform(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& Transform, const bool bWorldSpace);
 
 	// Removes all instance data for InstanceHandle.
 	//
@@ -220,11 +222,11 @@ public:
 	// a fresh manager.
 	//
 	// @see IA.CompactInstances console command
-	bool RemoveInstance(const FInstancedActorsInstanceHandle& InstanceToRemove);
+	UE_API bool RemoveInstance(const FInstancedActorsInstanceHandle& InstanceToRemove);
 
 	// Iterates all ISMCs created in GetOrCreateActorInstanceData.
 	// @param InFunction						The function to call for each ISMC.
-	void ForEachEditorPreviewISMC(TFunctionRef<bool(UInstancedStaticMeshComponent& /*ISMComponent*/)> InFunction) const;
+	UE_API void ForEachEditorPreviewISMC(TFunctionRef<bool(UInstancedStaticMeshComponent& /*ISMComponent*/)> InFunction) const;
 #endif
 
 	// Removes RuntimeRemoveInstances as if they were never present i.e: these removals are not persisted as
@@ -233,7 +235,7 @@ public:
 	// destroys spawned entities.
 	//
 	// Note: Any RuntimeRemoveInstances that have already been removed are safely skipped.
-	void RuntimeRemoveInstances(TConstArrayView<FInstancedActorsInstanceIndex> RuntimeRemoveInstances);
+	UE_API void RuntimeRemoveInstances(TConstArrayView<FInstancedActorsInstanceIndex> RuntimeRemoveInstances);
 
 	// Removes all instances as if they were never present i.e: these removals are not persisted as
 	// if made by a player.
@@ -241,31 +243,31 @@ public:
 	// destroys spawned entities.
 	//
 	// Note: Any RuntimeRemoveInstances that have already been removed are safely skipped.
-	void RuntimeRemoveAllInstances();
+	UE_API void RuntimeRemoveAllInstances();
 
 	// Authority: Permanently destroy InstanceToDestroy by adding it to the persistent DestroyedInstances list
 	// and deleting it's Mass entity (deleting any Mass-spawned actors in turn).
 	// DestroyedInstances modifications are then replicated to clients.
 	// Non-authority: 'Predict' replicated destruction by removing the instance to prevent ISMC instance addition
 	// once actor destruction completes.
-	void DestroyInstance(FInstancedActorsInstanceIndex InstanceToDestroy);
+	UE_API void DestroyInstance(FInstancedActorsInstanceIndex InstanceToDestroy);
 
 	// Authority: `Eject` an instance by unlinking it's Actor from Mass, setting the actor to persist itself and
 	// then destroying the manager instance. This effectively transfers the actor to the persistence
 	// system.
 	// Non-authority: Perform the same unlinking and entity removal locally to release the Actor from Mass.
-	virtual void EjectInstanceActor(FInstancedActorsInstanceIndex InstanceToEject, AActor& ActorToEject);
+	UE_API virtual void EjectInstanceActor(FInstancedActorsInstanceIndex InstanceToEject, AActor& ActorToEject);
 
 	// Called in UInstancedActorsComponent::OnRep_InstanceHandle on clients to set ReplicatedActor as the current
 	// actor for Instance's mass entity. As we set bForceActorRepresentationWhileAvailable in UInstancedActorsVisualizationTrait
 	// this then forces the entity to switch to Actor representation on clients.
-	void SetReplicatedActor(FInstancedActorsInstanceIndex Instance, AActor& ReplicatedActor);
+	UE_API void SetReplicatedActor(FInstancedActorsInstanceIndex Instance, AActor& ReplicatedActor);
 
 	// Called in UInstancedActorsComponent::EndPlay on clients to clear / unset the current
 	// actor for Instance's mass entity.
 	// As we set bForceActorRepresentationWhileAvailable in UInstancedActorsVisualizationTrait
 	// this then allows the natural WantedRepresentationType (ISMC) to restore
-	void ClearReplicatedActor(FInstancedActorsInstanceIndex Instance, AActor& ExpectedActor);
+	UE_API void ClearReplicatedActor(FInstancedActorsInstanceIndex Instance, AActor& ExpectedActor);
 
 	// Returns the default visualization auto-created in BeginPlay from ActorClass and used
 	// by default for all spawned entities in BeginPlay.
@@ -306,13 +308,13 @@ public:
 	// for each VisualizationDesc.InstancedMeshes
 	// @warning No more than 254 visualizations may be registered at any time to allow for uint8 indexing.
 	// @return Index handle to refer to the registered visualization
-	uint8 AddVisualization(const FInstancedActorsVisualizationDesc& VisualizationDesc);
+	UE_API uint8 AddVisualization(const FInstancedActorsVisualizationDesc& VisualizationDesc);
 
 	// Register additional / alternate VisualizationDesc for instances to switch to, creating ISMC's
 	// for each VisualizationDesc.InstancedMeshes
 	// @warning No more than 254 visualizations may be registered at any time to allow for uint8 indexing.
 	// @return Index handle to refer to the registered visualization
-	uint8 AddVisualizationAsync(const FInstancedActorsSoftVisualizationDesc& SoftVisualizationDesc);
+	UE_API uint8 AddVisualizationAsync(const FInstancedActorsSoftVisualizationDesc& SoftVisualizationDesc);
 
 	// Iterates all currently 'allocated' visualizations previously added with AddVisualization or AddVisualizationAsync
 	// @param InFunction						The function to call for each allocated visualization.
@@ -320,7 +322,7 @@ public:
 	//											(FInstancedActorsVisualizationInfo::IsAsyncLoading() = true) which won't have been
 	//											initialized yet i.e: won't yet have a valid Desc, ISMComponents or MassStaticMeshDescIndex
 	//											yet.
-	void ForEachVisualization(TFunctionRef<bool(uint8 /*VisualizationIndex*/, const FInstancedActorsVisualizationInfo&  /*Visualization*/)> InFunction
+	UE_API void ForEachVisualization(TFunctionRef<bool(uint8 /*VisualizationIndex*/, const FInstancedActorsVisualizationInfo&  /*Visualization*/)> InFunction
 		, bool bSkipAsyncLoadingVisualizations = true) const;
 
 	// Switches InstanceToSwitch to use the 'visualization' at NewVisualizationIndex, previoulsy added via
@@ -331,67 +333,67 @@ public:
 	// to the instances entity. UInstancedActorsVisualizationSwitcherProcessor will then process this switch
 	// fragment to remove the current visualization's ISMC instances if any and setup NewVisualizationIndex
 	// to be instanced instead.
-	void SwitchInstanceVisualization(FInstancedActorsInstanceIndex InstanceToSwitch, uint8 NewVisualizationIndex);
+	UE_API void SwitchInstanceVisualization(FInstancedActorsInstanceIndex InstanceToSwitch, uint8 NewVisualizationIndex);
 
 	// Remove previously registered instance visualization, deleting all ISMC's
-	void RemoveVisualization(uint8 VisualizationIndex);
+	UE_API void RemoveVisualization(uint8 VisualizationIndex);
 
 	// Remove all previously registered instance visualization, deleting all ISMC's
-	void RemoveAllVisualizations();
+	UE_API void RemoveAllVisualizations();
 
 	// Called by UInstancedActorsRepresentationActorManagement when a managed actor is destroyed
-	void OnInstancedActorDestroyed(AActor& DestroyedActor, const FMassEntityHandle EntityHandle);
+	UE_API void OnInstancedActorDestroyed(AActor& DestroyedActor, const FMassEntityHandle EntityHandle);
 
 	// Called by UInstancedActorsRepresentationActorManagement when a managed actor is moved
 	// @return true if MovedActor was ejected
-	bool OnInstancedActorMoved(AActor& MovedActor, const FMassEntityHandle EntityHandle);
+	UE_API bool OnInstancedActorMoved(AActor& MovedActor, const FMassEntityHandle EntityHandle);
 
 	// Called when persistent data has been applied / restored
-	void OnPersistentDataRestored();
+	UE_API void OnPersistentDataRestored();
 
 	FORCEINLINE FInstancedActorsDeltaList& GetMutableInstanceDeltaList() { return InstanceDeltas; }
 
 	FORCEINLINE const FInstancedActorsDeltaList& GetInstanceDeltaList() const { return InstanceDeltas; }
 
 	// Called by FInstancedActorsDeltaList::PostReplicatedAdd and PostReplicatedChanged on InstanceDelta replication
-	void OnRep_InstanceDeltas(TConstArrayView<int32> UpdatedInstanceDeltaIndices);
+	UE_API void OnRep_InstanceDeltas(TConstArrayView<int32> UpdatedInstanceDeltaIndices);
 
 	// Called by FInstancedActorsDeltaList::PreReplicatedRemove on InstanceDelta removal replication (just before the actual array element removal)
-	void OnRep_PreRemoveInstanceDeltas(TConstArrayView<int32> RemovedInstanceDeltaIndices);
+	UE_API void OnRep_PreRemoveInstanceDeltas(TConstArrayView<int32> RemovedInstanceDeltaIndices);
 
 	// Called on both server and client to apply instance delta changes to mass entities
 	// On servers: Called by OnPersistentDataRestored after persistence record has deserialized the delta data
 	// On clients: Called by OnRep_InstanceDeltas when new delta data has replicated from the server
 	// @param InstanceDeltaIndices Indices into InsanceDeltas.GetInstanceDeltas() of the upated deltas to apply
-	void ApplyInstanceDeltas();
-	void ApplyInstanceDeltas(TConstArrayView<int32> InstanceDeltaIndices);
+	UE_API void ApplyInstanceDeltas();
+	UE_API void ApplyInstanceDeltas(TConstArrayView<int32> InstanceDeltaIndices);
 
 	// Called on clients by OnRep_PreRemoveInstanceDeltas to revert instance delta change to mass entities
 	// @param InstanceDeltaIndices Indices into InsanceDeltas.GetInstanceDeltas() of the deltas to revert
-	void RollbackInstanceDeltas(TConstArrayView<int32> InstanceDeltaIndices);
+	UE_API void RollbackInstanceDeltas(TConstArrayView<int32> InstanceDeltaIndices);
 
 	// Returns a string useful for identifying this instance data object withing it's owning manager
 	// @param bCompact if true, this IAD's pointer is used, otherwise the full manager object path is included
-	FString GetDebugName(bool bCompact = false) const;
+	UE_API FString GetDebugName(bool bCompact = false) const;
 
-	virtual void UpdateCullDistance();
+	UE_API virtual void UpdateCullDistance();
 
 	// mz@todo IA: move this section back
 	// Server-only. Used by LifecycleComponent & LifecycleProcessor to replicate & persist lifecycle changes
 	// @todo Provide generic fragment persistence & replication
-	void SetInstanceCurrentLifecyclePhase(FInstancedActorsInstanceIndex InstanceIndex, uint8 InCurrentLifecyclePhaseIndex);
+	UE_API void SetInstanceCurrentLifecyclePhase(FInstancedActorsInstanceIndex InstanceIndex, uint8 InCurrentLifecyclePhaseIndex);
 
 	// mz@todo IA: move this section back
 	// Server-only. Used by LifecycleComponent & LifecycleProcessor to remove replicated & persisted lifecycle
 	// changes (triggering a rollback to default values on clients)
 	// @todo Provide generic fragment persistence & replication
-	void RemoveInstanceLifecyclePhaseDelta(FInstancedActorsInstanceIndex InstanceIndex);
+	UE_API void RemoveInstanceLifecyclePhaseDelta(FInstancedActorsInstanceIndex InstanceIndex);
 
 	// mz@todo IA: move this section back
 	// Server-only. Used by LifecycleComponent & LifecycleProcessor to remove the lifecycle time elapsed
 	// delta record for InstanceIndex from InstanceDeltas (if any)
 	// @todo Provide generic fragment persistence & replication
-	void RemoveInstanceLifecyclePhaseTimeElapsedDelta(FInstancedActorsInstanceIndex InstanceIndex);
+	UE_API void RemoveInstanceLifecyclePhaseTimeElapsedDelta(FInstancedActorsInstanceIndex InstanceIndex);
 
 	int32 GetInstanceDataID() const { return (int32)ID; }
 
@@ -402,9 +404,9 @@ public:
 		return Entities.IsValidIndex(Index.GetIndex()) ? Entities[Index.GetIndex()] : FMassEntityHandle();
 	}
 
-	FMassEntityManager& GetMassEntityManagerChecked() const;
+	UE_API FMassEntityManager& GetMassEntityManagerChecked() const;
 
-	int32 GetEntityIndexFromCollisionIndex(const UInstancedStaticMeshComponent& ISMComponent, const int32 CollisionIndex) const;
+	UE_API int32 GetEntityIndexFromCollisionIndex(const UInstancedStaticMeshComponent& ISMComponent, const int32 CollisionIndex) const;
 
 	const FGameplayTagContainer& GetCombinedTags() const { return CombinedTags; }
 	
@@ -415,29 +417,29 @@ protected:
 	}
 
 	//~ Begin UObject Overrides
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
-	virtual void PostLoad() override;
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 #if UE_WITH_IRIS
-	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+	UE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 #endif
 	virtual bool IsNameStableForNetworking() const override { return true; }
 	//~ End UObject Overrides
 
 	// Called on BeginPlay to create default entity template
-	void CreateEntityTemplate(const AActor& ExemplarActor);
-	virtual void ModifyEntityTemplate(FMassEntityTemplateData& ModifiedTemplate, const AActor& ExemplarActor);
+	UE_API void CreateEntityTemplate(const AActor& ExemplarActor);
+	UE_API virtual void ModifyEntityTemplate(FMassEntityTemplateData& ModifiedTemplate, const AActor& ExemplarActor);
 
 	// Called from Deinitialize to destroy the owned FMassEntityTemplate  
-	void ReleaseEntityTemplate();
+	UE_API void ReleaseEntityTemplate();
 
 	// Helper function used in ApplyInstanceDeltas to apply a single delta
 	// @see ApplyInstanceDeltas
-	virtual void ApplyInstanceDelta(FMassEntityManager& EntityManager, const FInstancedActorsDelta& InstanceDelta, TArray<FInstancedActorsInstanceIndex>& OutEntitiesToRemove);
+	UE_API virtual void ApplyInstanceDelta(FMassEntityManager& EntityManager, const FInstancedActorsDelta& InstanceDelta, TArray<FInstancedActorsInstanceIndex>& OutEntitiesToRemove);
 
 	// Helper function used in RollbackInstanceDeltas to rollback a single delta
 	// @see RollbackInstanceDeltas
-	virtual void RollbackInstanceDelta(FMassEntityManager& EntityManager, const FInstancedActorsDelta& InstanceDelta);
+	UE_API virtual void RollbackInstanceDelta(FMassEntityManager& EntityManager, const FInstancedActorsDelta& InstanceDelta);
 
 	// Unlink InstanceToUnlink's Actor (if any) from Mass by clearing the entities reference to it
 	// and disconnecting from any subscribed actor signals, essentially 'forgetting' about the actor.
@@ -447,7 +449,7 @@ protected:
 	// would have otherwise force-destroyed the associated actor)
 	//
 	// @return The unlinked actor (if one was currently linked, nullptr otherwise)
-	AActor* UnlinkActor(FInstancedActorsInstanceIndex InstanceToUnlink);
+	UE_API AActor* UnlinkActor(FInstancedActorsInstanceIndex InstanceToUnlink);
 
 	// True if SetupLoadedInstances has ever been called
 	bool bHasSetupLoadedInstances : 1 = false;
@@ -477,12 +479,12 @@ protected:
 	// Adds or reuses a previously removed entry in InstanceVisualizations
 	// @return The 'visualization index` of the new or reused entry in InstanceVisualizations
 	// @see AddVisualization, AddVisualizationAsync
-	uint8 AllocateVisualization();
+	UE_API uint8 AllocateVisualization();
 
 	// Creates ISMCs for VisualizationDesc.InstancedMeshes, registers them with Mass and sets
 	// FInstancedActorsVisualizationInfo::MassStaticMeshDescIndex with the newly registed ISMC decription index
 	// @see AddVisualization, AddVisualizationAsync
-	void InitializeVisualization(uint8 AllocatedVisualizationIndex, const FInstancedActorsVisualizationDesc& VisualizationDesc);
+	UE_API void InitializeVisualization(uint8 AllocatedVisualizationIndex, const FInstancedActorsVisualizationDesc& VisualizationDesc);
 
 #if WITH_EDITORONLY_DATA
 	// ISMCs created in GetOrCreateActorInstanceData to match default visualizations ISMComponents for editor only preview of instances
@@ -534,3 +536,5 @@ inline bool UInstancedActorsData::CanHydrate() const
 {
 	return bCanHydrate;
 }
+
+#undef UE_API

@@ -5,23 +5,25 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 
 namespace mu
 {
     /** Settings class that can be used to create a customised System instance. */
-    class MUTABLERUNTIME_API FSettings
+    class FSettings
     {
     public:
 
         /** Record internal profiling data. Disabled by default. */
-        void SetProfile( bool bEnabled );
+        UE_API void SetProfile( bool bEnabled );
 
         /** Limit the maximum memory in bytes used by the mutable core.A low value will force
         * more streaming and higher instance construction times, but will use less memory while
         * building objects.
         * Defaults to 0, which disables the limit.
 		*/
-        void SetWorkingMemoryBytes( uint64 Bytes );
+        UE_API void SetWorkingMemoryBytes( uint64 Bytes );
 
         /** Set the quality for the image compression algorithms.
         * \param quality Quality level of the compression. Higher quality increases the instance
@@ -35,7 +37,7 @@ namespace mu
         * 3 - Best for tools
         * 4 - Maximum, with no time limits.
         */
-        void SetImageCompressionQuality( int32 Quality );
+        UE_API void SetImageCompressionQuality( int32 Quality );
 
     public:
 
@@ -47,3 +49,4 @@ namespace mu
 
 }
 
+#undef UE_API

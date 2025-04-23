@@ -10,6 +10,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API DATASMITHCORE_API
+
 class IDatasmithElement;
 class IDatasmithScene;
 namespace DirectLink { class FElementSnapshot; }
@@ -19,7 +21,7 @@ namespace DirectLink { class FSceneSnapshot; }
  * This class receives DirectLink scene snapshots, and convert them into a DatasmithScene.
  * A listener can be registered to be notified of a scene modification
  */
-class DATASMITHCORE_API FDatasmithSceneReceiver
+class FDatasmithSceneReceiver
 	: public DirectLink::ISceneReceiver
 {
 public:
@@ -35,20 +37,20 @@ public:
 	};
 
 public:
-	FDatasmithSceneReceiver();
+	UE_API FDatasmithSceneReceiver();
 
 	// Register a listner that will be notified of important scene edition events
 	void SetChangeListener(ISceneChangeListener* Listener) { ChangeListener = Listener; }
 
 	// Get the reconstructed DatasmithScene. Can be null.
-	TSharedPtr<IDatasmithScene> GetScene() const;
+	UE_API TSharedPtr<IDatasmithScene> GetScene() const;
 
 private: // DirectLink::ISceneReceiver API
-	virtual void FinalSnapshot(const DirectLink::FSceneSnapshot& SceneSnapshot) override;
+	UE_API virtual void FinalSnapshot(const DirectLink::FSceneSnapshot& SceneSnapshot) override;
 
 	struct FSceneState;
 
-	TUniquePtr<FSceneState> ParseSnapshot(const DirectLink::FSceneSnapshot& SceneSnapshot);
+	UE_API TUniquePtr<FSceneState> ParseSnapshot(const DirectLink::FSceneSnapshot& SceneSnapshot);
 
 private:
 	struct FDatasmithElementPointers : public DirectLink::IReferenceResolutionProvider
@@ -87,3 +89,4 @@ private:
 };
 
 
+#undef UE_API

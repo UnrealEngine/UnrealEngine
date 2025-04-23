@@ -7,6 +7,8 @@
 #include "RigVMHost.h"
 #include "AnimNextRigVMAsset.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 class UAnimNextVariableEntry;
 class UAnimNextRigVMAssetEditorData;
 struct FAnimNextModuleInstance;
@@ -23,8 +25,8 @@ namespace UE::AnimNext::UncookedOnly
 }
 
 /** Base class for all AnimNext assets that can host RigVM logic */
-UCLASS(Abstract)
-class ANIMNEXT_API UAnimNextRigVMAsset : public URigVMHost
+UCLASS(MinimalAPI, Abstract)
+class UAnimNextRigVMAsset : public URigVMHost
 {
 	GENERATED_BODY()
 
@@ -36,13 +38,13 @@ protected:
 	friend struct UE::AnimNext::FProxyVariablesContext;
 	friend struct UE::AnimNext::UncookedOnly::FUtils;
 
-	UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);
+	UE_API UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);
 
 	// UObject interface
-	virtual void BeginDestroy() override;
-	virtual void PostLoad() override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 
 public:
 	// Get public variable defaults property bag
@@ -53,7 +55,7 @@ public:
 
 private:
 	// URigVMHost interface
-	virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
+	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
 
 protected:
 	// The ExtendedExecuteContext object holds the common work data used by the RigVM internals. It is populated during the initial VM initialization.
@@ -79,3 +81,5 @@ protected:
 	TObjectPtr<UObject> EditorData;
 #endif
 };
+
+#undef UE_API

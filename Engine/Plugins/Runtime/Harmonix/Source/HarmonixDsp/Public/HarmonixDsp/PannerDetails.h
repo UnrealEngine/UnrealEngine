@@ -7,6 +7,8 @@
 
 #include "PannerDetails.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 class FArchive;
 
 
@@ -23,7 +25,7 @@ enum class EPannerMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct HARMONIXDSP_API FPannerDetails
+struct FPannerDetails
 {
 	GENERATED_BODY()
 
@@ -45,7 +47,7 @@ public:
 public:
 
 	static const uint8 kVersion = 0;
-	bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 
 	EPannerMode Mode;
 
@@ -186,3 +188,5 @@ struct TStructOpsTypeTraits<FPannerDetails> : public TStructOpsTypeTraitsBase2<F
 		WithSerializer = true,
 	};
 };
+
+#undef UE_API

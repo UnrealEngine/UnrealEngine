@@ -9,11 +9,13 @@
 
 #include "PCGDataLabelResolverDataInterface.generated.h"
 
+#define UE_API PCG_API
+
 class FPCGDataLabelResolverDataInterfaceParameters;
 
 /** Data interface for mapping from data label to data index. */
-UCLASS(ClassGroup = (Procedural))
-class PCG_API UPCGDataLabelResolverDataInterface : public UComputeDataInterface
+UCLASS(MinimalAPI, ClassGroup = (Procedural))
+class UPCGDataLabelResolverDataInterface : public UComputeDataInterface
 {
 	GENERATED_BODY()
 
@@ -21,11 +23,11 @@ public:
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("PCGDataLabelResolver"); }
 	bool CanSupportUnifiedDispatch() const override { return true; }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider() const override;
+	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	UE_API UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
 	/** Label of the pin being resolved. */
@@ -92,3 +94,5 @@ protected:
 	TArray<int32> DataIdToDataIndexMap;
 	FRDGBufferSRVRef DataIdToDataIndexBufferSRV = nullptr;
 };
+
+#undef UE_API

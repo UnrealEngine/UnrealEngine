@@ -4,10 +4,12 @@
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
 
+#define UE_API MLDEFORMERFRAMEWORK_API
+
 namespace UE::MLDeformer
 {
 	// Custom serialization version for backwards compatibility during de-serialization
-	struct MLDEFORMERFRAMEWORK_API FMLDeformerObjectVersion
+	struct FMLDeformerObjectVersion
 	{
 		FMLDeformerObjectVersion() = delete;
 	
@@ -31,6 +33,8 @@ namespace UE::MLDeformer
 		};
 
 		// The GUID for this custom version number.
-		const static FGuid GUID;
+		UE_API const static FGuid GUID;
 	};
 }	// namespace UE::MLDeformer
+
+#undef UE_API

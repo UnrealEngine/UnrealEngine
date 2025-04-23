@@ -5,11 +5,15 @@
 #include "MassEntityTraitBase.h"
 #include "MassZoneGraphAnnotationTrait.generated.h"
 
-UCLASS(meta = (DisplayName = "ZoneGraph Annotation"))
-class MASSAIBEHAVIOR_API UMassZoneGraphAnnotationTrait : public UMassEntityTraitBase
+#define UE_API MASSAIBEHAVIOR_API
+
+UCLASS(MinimalAPI, meta = (DisplayName = "ZoneGraph Annotation"))
+class UMassZoneGraphAnnotationTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 };
+
+#undef UE_API

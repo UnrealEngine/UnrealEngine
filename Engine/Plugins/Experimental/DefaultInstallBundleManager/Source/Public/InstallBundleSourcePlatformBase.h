@@ -9,33 +9,33 @@
 #include "Internationalization/Regex.h"
 
 
-class DEFAULTINSTALLBUNDLEMANAGER_API FInstallBundleSourcePlatformBase : public IInstallBundleSource
+class FInstallBundleSourcePlatformBase : public IInstallBundleSource
 {
 private:
 public:
-	FInstallBundleSourcePlatformBase();
+	DEFAULTINSTALLBUNDLEMANAGER_API FInstallBundleSourcePlatformBase();
 	FInstallBundleSourcePlatformBase(const FInstallBundleSourcePlatformBase& Other) = delete;
 	FInstallBundleSourcePlatformBase& operator=(const FInstallBundleSourcePlatformBase& Other) = delete;
-	virtual ~FInstallBundleSourcePlatformBase();
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual ~FInstallBundleSourcePlatformBase();
 
 
 	// IInstallBundleSource Interface
 public:
-	virtual FInstallBundleSourceType GetSourceType() const override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual FInstallBundleSourceType GetSourceType() const override;
 
-	virtual FInstallBundleSourceInitInfo Init(
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual FInstallBundleSourceInitInfo Init(
 		TSharedRef<InstallBundleUtil::FContentRequestStatsMap> InRequestStats,
 		TSharedPtr<IAnalyticsProviderET> AnalyticsProvider,
 		TSharedPtr<InstallBundleUtil::PersistentStats::FPersistentStatContainerBase> InPersistentStatsContainer) override;
 
 
-	virtual void AsyncInit_QueryBundleInfo(FInstallBundleSourceQueryBundleInfoDelegate Callback) override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual void AsyncInit_QueryBundleInfo(FInstallBundleSourceQueryBundleInfoDelegate Callback) override;
 
-	virtual EInstallBundleManagerInitState GetInitState() const override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual EInstallBundleManagerInitState GetInitState() const override;
 
-	virtual FString GetContentVersion() const override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual FString GetContentVersion() const override;
 
-	virtual TSet<FName> GetBundleDependencies(FName InBundleName, TSet<FName>* SkippedUnknownBundles /*= nullptr*/) const override;
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual TSet<FName> GetBundleDependencies(FName InBundleName, TSet<FName>* SkippedUnknownBundles /*= nullptr*/) const override;
 
 
 protected:

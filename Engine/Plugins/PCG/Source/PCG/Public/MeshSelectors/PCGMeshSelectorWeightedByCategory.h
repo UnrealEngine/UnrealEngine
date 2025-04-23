@@ -7,8 +7,10 @@
 
 #include "PCGMeshSelectorWeightedByCategory.generated.h"
 
+#define UE_API PCG_API
+
 USTRUCT(BlueprintType)
-struct PCG_API FPCGWeightedByCategoryEntryList
+struct FPCGWeightedByCategoryEntryList
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct PCG_API FPCGWeightedByCategoryEntryList
 	{}
 
 #if WITH_EDITOR
-	void ApplyDeprecation();
+	UE_API void ApplyDeprecation();
 #endif
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
@@ -70,3 +72,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, DisplayName = "By Attribute Material Overrides", Category = MeshSelector, meta = (EditCondition = "bUseAttributeMaterialOverrides"))
 	TArray<FName> MaterialOverrideAttributes;
 };
+
+#undef UE_API

@@ -5,8 +5,10 @@
 
 #include "CustomizableObjectIdentifier.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 USTRUCT(BlueprintType)
-struct CUSTOMIZABLEOBJECT_API FCustomizableObjectIdPair
+struct FCustomizableObjectIdPair
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -17,7 +19,7 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectIdPair
 	FString CustomizableObjectName;
 
 	FCustomizableObjectIdPair() { };
-	FCustomizableObjectIdPair(FString ObjectGroupName, FString ObjectName);
+	UE_API FCustomizableObjectIdPair(FString ObjectGroupName, FString ObjectName);
 
 	bool operator ==(const FCustomizableObjectIdPair& Other) const
 	{
@@ -33,3 +35,4 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectIdPair
 	}
 };
 
+#undef UE_API

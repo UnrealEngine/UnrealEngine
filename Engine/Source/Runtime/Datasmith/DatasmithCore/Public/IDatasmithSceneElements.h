@@ -14,6 +14,8 @@
 #include "Misc/SecureHash.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API DATASMITHCORE_API
+
 class IDatasmithCompositeTexture;
 class IDatasmithMaterialIDElement;
 class IDatasmithPostProcessElement;
@@ -22,7 +24,7 @@ class IDatasmithLevelSequenceElement;
 class IDatasmithLevelVariantSetsElement;
 
 /** Root class for every element in a Datasmith scene */
-class DATASMITHCORE_API IDatasmithElement : public DirectLink::ISceneGraphNode
+class IDatasmithElement : public DirectLink::ISceneGraphNode
 {
 public:
 	/** returns if this DatasmithElement is of a specified type */
@@ -48,7 +50,7 @@ public:
 	virtual FMD5Hash CalculateElementHash(bool bForce) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithKeyValueProperty : public IDatasmithElement
+class IDatasmithKeyValueProperty : public IDatasmithElement
 {
 public:
 	virtual ~IDatasmithKeyValueProperty() {}
@@ -67,7 +69,7 @@ public:
 };
 
 /** Base definition for Actor Elements like geometry instances, cameras or lights */
-class DATASMITHCORE_API IDatasmithActorElement : public IDatasmithElement
+class IDatasmithActorElement : public IDatasmithElement
 {
 public:
 	virtual ~IDatasmithActorElement() {}
@@ -163,7 +165,7 @@ public:
  * It won't add any instance to your scene, you'll need IDatasmithMeshActorElement for this.
  * Notice that several IDatasmithMeshActorElements could use the this geometry.
  */
-class DATASMITHCORE_API IDatasmithMeshElement : public IDatasmithElement
+class IDatasmithMeshElement : public IDatasmithElement
 {
 public:
 	virtual ~IDatasmithMeshElement() {}
@@ -263,7 +265,7 @@ public:
  * It doesn't define the actual geometry, you'll need IDatasmithMeshElement for this.
  * Notice that several IDatasmithMeshActorElements could use the same geometry.
  */
-class DATASMITHCORE_API IDatasmithMeshActorElement : public IDatasmithActorElement
+class IDatasmithMeshActorElement : public IDatasmithActorElement
 {
 public:
 	virtual ~IDatasmithMeshActorElement() {}
@@ -311,7 +313,7 @@ public:
 	virtual const TCHAR* GetCloth() const = 0;
 };
 
-class DATASMITHCORE_API IDatasmithHierarchicalInstancedStaticMeshActorElement : public IDatasmithMeshActorElement
+class IDatasmithHierarchicalInstancedStaticMeshActorElement : public IDatasmithMeshActorElement
 {
 public:
 	/**
@@ -349,7 +351,7 @@ public:
 	virtual void RemoveInstance(int32 InstanceIndex) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithLightActorElement : public IDatasmithActorElement
+class IDatasmithLightActorElement : public IDatasmithActorElement
 {
 public:
 	virtual ~IDatasmithLightActorElement() {}
@@ -434,7 +436,7 @@ public:
 	virtual void SetLightFunctionMaterial(const TCHAR* InMaterialName) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithPointLightElement : public IDatasmithLightActorElement
+class IDatasmithPointLightElement : public IDatasmithLightActorElement
 {
 public:
 	virtual void SetIntensityUnits(EDatasmithLightUnits InUnits) = 0;
@@ -459,7 +461,7 @@ public:
 	virtual void SetAttenuationRadius(float AttenuationRadius) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithSpotLightElement : public IDatasmithPointLightElement
+class IDatasmithSpotLightElement : public IDatasmithPointLightElement
 {
 public:
 	/** Get the inner cone angle for spot lights in degrees */
@@ -475,14 +477,14 @@ public:
 	virtual void SetOuterConeAngle(float OuterConeAngle) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithDirectionalLightElement : public IDatasmithLightActorElement
+class IDatasmithDirectionalLightElement : public IDatasmithLightActorElement
 {
 };
 
 /**
  * An area light is an emissive shape (light shape) with a light component (light type)
  */
-class DATASMITHCORE_API IDatasmithAreaLightElement : public IDatasmithSpotLightElement
+class IDatasmithAreaLightElement : public IDatasmithSpotLightElement
 {
 public:
 	/** Get the light shape Rectangle/Sphere/Disc/Cylinder */
@@ -509,11 +511,11 @@ public:
  *
  * Use the actor scale to drive the portal dimensions
  */
-class DATASMITHCORE_API IDatasmithLightmassPortalElement : public IDatasmithPointLightElement
+class IDatasmithLightmassPortalElement : public IDatasmithPointLightElement
 {
 };
 
-class DATASMITHCORE_API IDatasmithCameraActorElement : public IDatasmithActorElement
+class IDatasmithCameraActorElement : public IDatasmithActorElement
 {
 public:
 	virtual ~IDatasmithCameraActorElement() {}
@@ -576,7 +578,7 @@ public:
 	virtual void SetLookAtAllowRoll(bool bAllow) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithCustomActorElement : public IDatasmithActorElement
+class IDatasmithCustomActorElement : public IDatasmithActorElement
 {
 public:
 	/** The class name or path to the blueprint to instantiate. */
@@ -599,7 +601,7 @@ public:
 	virtual void RemoveProperty(const TSharedPtr< IDatasmithKeyValueProperty >& Property) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithLandscapeElement : public IDatasmithActorElement
+class IDatasmithLandscapeElement : public IDatasmithActorElement
 {
 public:
 	/** The path to the heightmap file */
@@ -611,7 +613,7 @@ public:
 	virtual const TCHAR* GetMaterial() const = 0;
 };
 
-class DATASMITHCORE_API IDatasmithMaterialIDElement : public IDatasmithElement
+class IDatasmithMaterialIDElement : public IDatasmithElement
 {
 public:
 	virtual ~IDatasmithMaterialIDElement() {}
@@ -620,11 +622,11 @@ public:
 	virtual void SetId(int32 Id) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithBaseMaterialElement : public IDatasmithElement
+class IDatasmithBaseMaterialElement : public IDatasmithElement
 {
 };
 
-class DATASMITHCORE_API IDatasmithMaterialElement : public IDatasmithBaseMaterialElement
+class IDatasmithMaterialElement : public IDatasmithBaseMaterialElement
 {
 public:
 	virtual ~IDatasmithMaterialElement() {}
@@ -648,7 +650,7 @@ public:
 	virtual const TSharedPtr< IDatasmithShaderElement >& GetShader(int32 InIndex) const = 0;
 };
 
-class DATASMITHCORE_API IDatasmithMaterialInstanceElement : public IDatasmithBaseMaterialElement
+class IDatasmithMaterialInstanceElement : public IDatasmithBaseMaterialElement
 {
 public:
 	virtual ~IDatasmithMaterialInstanceElement() {}
@@ -676,7 +678,7 @@ public:
 	virtual void AddProperty(const TSharedPtr< IDatasmithKeyValueProperty >& Property) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithDecalMaterialElement : public IDatasmithBaseMaterialElement
+class IDatasmithDecalMaterialElement : public IDatasmithBaseMaterialElement
 {
 public:
 	virtual ~IDatasmithDecalMaterialElement() {}
@@ -702,7 +704,7 @@ public:
 	virtual void SetNormalTexturePathName(const TCHAR* NormalTexturePathName) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithPostProcessElement : public IDatasmithElement
+class IDatasmithPostProcessElement : public IDatasmithElement
 {
 public:
 	/** Get color filter temperature in Kelvin */
@@ -757,7 +759,7 @@ public:
 };
 
 /** Represents the APostProcessVolume object */
-class DATASMITHCORE_API IDatasmithPostProcessVolumeElement : public IDatasmithActorElement
+class IDatasmithPostProcessVolumeElement : public IDatasmithActorElement
 {
 public:
 	/** The post process settings to use for this volume. */
@@ -773,7 +775,7 @@ public:
 	virtual void SetUnbound(bool bUnbound) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithEnvironmentElement : public IDatasmithLightActorElement
+class IDatasmithEnvironmentElement : public IDatasmithLightActorElement
 {
 public:
 	virtual ~IDatasmithEnvironmentElement() {}
@@ -794,7 +796,7 @@ public:
 	virtual void SetIsIlluminationMap(bool bIsIlluminationMap) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithTextureElement : public IDatasmithElement
+class IDatasmithTextureElement : public IDatasmithElement
 {
 public:
 	virtual ~IDatasmithTextureElement() {}
@@ -867,7 +869,7 @@ public:
 	virtual void SetSRGB(EDatasmithColorSpace Option) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithShaderElement : public IDatasmithElement
+class IDatasmithShaderElement : public IDatasmithElement
 {
 public:
 	/**
@@ -876,10 +878,10 @@ public:
 	 *
 	 * It has no effect if bDisableReflectionFresnel is set to true.
 	*/
-	static bool bUseRealisticFresnel;
+	static UE_API bool bUseRealisticFresnel;
 
 	/** If it is set to true no fresnel effect is applied on reflection and just a constant effect is assigned to the reflection slot */
-	static bool bDisableReflectionFresnel;
+	static UE_API bool bDisableReflectionFresnel;
 
 	virtual ~IDatasmithShaderElement() {}
 
@@ -1266,7 +1268,7 @@ public:
 	virtual void SetUseEmissiveForDynamicAreaLighting(bool InUseEmissiveForDynamicAreaLighting) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithCompositeTexture
+class IDatasmithCompositeTexture
 {
 public:
 	typedef TPair<float, const TCHAR*> ParamVal;
@@ -1404,7 +1406,7 @@ public:
 	virtual void ClearSurface() = 0;
 };
 
-class DATASMITHCORE_API IDatasmithMetaDataElement : public IDatasmithElement
+class IDatasmithMetaDataElement : public IDatasmithElement
 {
 public:
 	/** Gets the Datasmith element that is associated with this meta data, if any */
@@ -1432,7 +1434,7 @@ public:
 	virtual void ResetProperties() = 0;
 };
 
-class DATASMITHCORE_API IDatasmithDecalActorElement : public IDatasmithCustomActorElement
+class IDatasmithDecalActorElement : public IDatasmithCustomActorElement
 {
 public:
 	/** Get the Decal element size */
@@ -1460,7 +1462,7 @@ public:
 	virtual void SetSortOrder(int32) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithScene : public IDatasmithElement
+class IDatasmithScene : public IDatasmithElement
 {
 public:
 	virtual ~IDatasmithScene() {}
@@ -1812,3 +1814,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 using IDatasmithMasterMaterialElement UE_DEPRECATED(5.1, "IDatasmithMasterMaterialElement will not be supported in 5.2. Please use IDatasmithMaterialInstanceElement instead.") = IDatasmithMaterialInstanceElement;
+
+#undef UE_API

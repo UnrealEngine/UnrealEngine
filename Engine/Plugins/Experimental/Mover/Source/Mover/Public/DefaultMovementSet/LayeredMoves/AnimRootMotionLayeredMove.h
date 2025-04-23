@@ -6,6 +6,8 @@
 #include "LayeredMove.h"
 #include "AnimRootMotionLayeredMove.generated.h"
 
+#define UE_API MOVER_API
+
 class UAnimMontage;
 
 
@@ -14,11 +16,11 @@ class UAnimMontage;
  * is interrupted on the mesh.
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FLayeredMove_AnimRootMotion : public FLayeredMoveBase
+struct FLayeredMove_AnimRootMotion : public FLayeredMoveBase
 {
 	GENERATED_BODY()
 
-	FLayeredMove_AnimRootMotion();
+	UE_API FLayeredMove_AnimRootMotion();
 	virtual ~FLayeredMove_AnimRootMotion() {}
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -33,17 +35,17 @@ struct MOVER_API FLayeredMove_AnimRootMotion : public FLayeredMoveBase
 	float PlayRate;
 
 	// Generate a movement 
-	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
-	virtual FLayeredMoveBase* Clone() const override;
+	UE_API virtual FLayeredMoveBase* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
 
 template<>
@@ -54,3 +56,5 @@ struct TStructOpsTypeTraits< FLayeredMove_AnimRootMotion > : public TStructOpsTy
 		WithCopy = true
 	};
 };
+
+#undef UE_API

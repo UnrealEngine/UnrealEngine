@@ -12,23 +12,23 @@
 /**
  * Describes the SpawnPoints Generator when we want to leverage the points given by an EQS Query
  */
-UCLASS(BlueprintType, meta=(DisplayName="EQS SpawnPoints Generator"))
-class MASSSPAWNER_API UMassEntityEQSSpawnPointsGenerator : public UMassEntitySpawnDataGeneratorBase
+UCLASS(MinimalAPI, BlueprintType, meta=(DisplayName="EQS SpawnPoints Generator"))
+class UMassEntityEQSSpawnPointsGenerator : public UMassEntitySpawnDataGeneratorBase
 {	
 	GENERATED_BODY()
 
 public:
-	UMassEntityEQSSpawnPointsGenerator();
+	MASSSPAWNER_API UMassEntityEQSSpawnPointsGenerator();
 	
-	virtual void Generate(UObject& QueryOwner, TConstArrayView<FMassSpawnedEntityType> EntityTypes, int32 Count, FFinishedGeneratingSpawnDataSignature& FinishedGeneratingSpawnPointsDelegate) const override;
+	MASSSPAWNER_API virtual void Generate(UObject& QueryOwner, TConstArrayView<FMassSpawnedEntityType> EntityTypes, int32 Count, FFinishedGeneratingSpawnDataSignature& FinishedGeneratingSpawnPointsDelegate) const override;
 
 protected:
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	MASSSPAWNER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	void OnEQSQueryFinished(TSharedPtr<FEnvQueryResult> EQSResult, TArray<FMassEntitySpawnDataGeneratorResult> Results, FFinishedGeneratingSpawnDataSignature FinishedGeneratingSpawnPointsDelegate) const;
+	MASSSPAWNER_API void OnEQSQueryFinished(TSharedPtr<FEnvQueryResult> EQSResult, TArray<FMassEntitySpawnDataGeneratorResult> Results, FFinishedGeneratingSpawnDataSignature FinishedGeneratingSpawnPointsDelegate) const;
 
 	UPROPERTY(Category = "Query", EditAnywhere)
 	FEQSParametrizedQueryExecutionRequest EQSRequest;

@@ -6,11 +6,13 @@
 
 #include "SunPositionSequence.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 /**
  * A procedural sequence that animates a sun in a physically accurate way based on geographic data.
  */
 USTRUCT()
-struct DAYSEQUENCE_API FSunPositionSequence : public FProceduralDaySequence
+struct FSunPositionSequence : public FProceduralDaySequence
 {
 	GENERATED_BODY()
 
@@ -40,5 +42,7 @@ struct DAYSEQUENCE_API FSunPositionSequence : public FProceduralDaySequence
 	
 private:
 	
-	virtual void BuildSequence(UProceduralDaySequenceBuilder* InBuilder) override;
+	UE_API virtual void BuildSequence(UProceduralDaySequenceBuilder* InBuilder) override;
 };
+
+#undef UE_API

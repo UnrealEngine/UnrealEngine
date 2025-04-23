@@ -6,6 +6,8 @@
 #include "BoneContainer.h"
 #include "PoseSearchFeatureChannel_Heading.generated.h"
 
+#define UE_API POSESEARCH_API
+
 UENUM()
 enum class EHeadingAxis : uint8
 {
@@ -16,8 +18,8 @@ enum class EHeadingAxis : uint8
 	Num UMETA(Hidden)
 };
 
-UCLASS(EditInlineNew, Blueprintable, meta = (DisplayName = "Heading Channel"), CollapseCategories)
-class POSESEARCH_API UPoseSearchFeatureChannel_Heading : public UPoseSearchFeatureChannel
+UCLASS(MinimalAPI, EditInlineNew, Blueprintable, meta = (DisplayName = "Heading Channel"), CollapseCategories)
+class UPoseSearchFeatureChannel_Heading : public UPoseSearchFeatureChannel
 {
 	GENERATED_BODY()
 
@@ -95,33 +97,35 @@ public:
 #endif //WITH_EDITORONLY_DATA
 
 	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(BlueprintThreadSafe, DisplayName = "Get World Rotation"), Category = "Settings")
-	FQuat BP_GetWorldRotation(const UAnimInstance* AnimInstance) const;
+	UE_API FQuat BP_GetWorldRotation(const UAnimInstance* AnimInstance) const;
 
 	bool bUseBlueprintQueryOverride = false;
 
-	UPoseSearchFeatureChannel_Heading();
+	UE_API UPoseSearchFeatureChannel_Heading();
 
 	// UPoseSearchFeatureChannel interface
-	virtual bool Finalize(UPoseSearchSchema* Schema) override;
-	virtual void BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const override;
+	UE_API virtual bool Finalize(UPoseSearchSchema* Schema) override;
+	UE_API virtual void BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const override;
 
 	virtual EPermutationTimeType GetPermutationTimeType() const override { return PermutationTimeType; }
-	virtual void AddDependentChannels(UPoseSearchSchema* Schema) const override;
+	UE_API virtual void AddDependentChannels(UPoseSearchSchema* Schema) const override;
 
 #if ENABLE_DRAW_DEBUG
-	virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const override;
+	UE_API virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const override;
 #endif // ENABLE_DRAW_DEBUG
 
 #if WITH_EDITOR
-	virtual void FillWeights(TArrayView<float> Weights) const override;
-	virtual bool IndexAsset(UE::PoseSearch::FAssetIndexer& Indexer) const override;
-	virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
+	UE_API virtual void FillWeights(TArrayView<float> Weights) const override;
+	UE_API virtual bool IndexAsset(UE::PoseSearch::FAssetIndexer& Indexer) const override;
+	UE_API virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
 	virtual FName GetNormalizationGroup() const override { return NormalizationGroup; }
 
 	// IBoneReferenceSkeletonProvider interface
-	USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
+	UE_API USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
 #endif
 
-	FVector GetAxis(const FQuat& Rotation) const;
-	static void FindOrAddToSchema(UPoseSearchSchema* Schema, float SampleTimeOffset, const FName& BoneName, const UE::PoseSearch::FRole& Role, EHeadingAxis HeadingAxis = EHeadingAxis::X, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime);
+	UE_API FVector GetAxis(const FQuat& Rotation) const;
+	static UE_API void FindOrAddToSchema(UPoseSearchSchema* Schema, float SampleTimeOffset, const FName& BoneName, const UE::PoseSearch::FRole& Role, EHeadingAxis HeadingAxis = EHeadingAxis::X, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime);
 };
+
+#undef UE_API

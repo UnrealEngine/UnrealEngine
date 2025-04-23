@@ -17,6 +17,8 @@
 #include "Math/VectorRegister.h"
 #include "Misc/AssertionMacros.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 
 namespace mu
 {
@@ -145,121 +147,121 @@ namespace mu
 		void Unserialise(FInputArchive& Arch);
 	};
 
-	class MUTABLERUNTIME_API FPhysicsBody
+	class FPhysicsBody
 	{
 	public:
 		
-		TSharedPtr<FPhysicsBody> Clone() const;
+		UE_API TSharedPtr<FPhysicsBody> Clone() const;
 
 		//! Serialisation
-        static void Serialise( const FPhysicsBody*, FOutputArchive& );
-		static TSharedPtr<FPhysicsBody> StaticUnserialise( FInputArchive& );
+        static UE_API void Serialise( const FPhysicsBody*, FOutputArchive& );
+		static UE_API TSharedPtr<FPhysicsBody> StaticUnserialise( FInputArchive& );
 
         //bool operator==( const PhysicsBody& Other ) const;
 
-		void SetCustomId(int32 Id);
-		int32 GetCustomId() const;
+		UE_API void SetCustomId(int32 Id);
+		UE_API int32 GetCustomId() const;
 
-		void SetBodyCount(int32 B);
-		int32 GetBodyCount() const;
+		UE_API void SetBodyCount(int32 B);
+		UE_API int32 GetBodyCount() const;
 	
-		void SetBodyBoneId(int32 B, const FBoneName& BoneId);
-		const FBoneName& GetBodyBoneId(int32 B) const;
+		UE_API void SetBodyBoneId(int32 B, const FBoneName& BoneId);
+		UE_API const FBoneName& GetBodyBoneId(int32 B) const;
 		
-		void SetBodyCustomId(int32 B, int32 BodyCustomId);
-		int32 GetBodyCustomId(int32 B) const;
+		UE_API void SetBodyCustomId(int32 B, int32 BodyCustomId);
+		UE_API int32 GetBodyCustomId(int32 B) const;
 		
-		int32 GetSphereCount(int32 B) const;
-		int32 GetBoxCount(int32 B) const;
-		int32 GetConvexCount(int32 B) const;
-		int32 GetSphylCount(int32 B) const;
-		int32 GetTaperedCapsuleCount(int32 B) const;
+		UE_API int32 GetSphereCount(int32 B) const;
+		UE_API int32 GetBoxCount(int32 B) const;
+		UE_API int32 GetConvexCount(int32 B) const;
+		UE_API int32 GetSphylCount(int32 B) const;
+		UE_API int32 GetTaperedCapsuleCount(int32 B) const;
 		
-		void SetSphereCount(int32 B, int32 Count);
-		void SetBoxCount(int32 B, int32 Count);
-		void SetConvexCount(int32 B, int32 Count);
-		void SetSphylCount(int32 B, int32 Count);
-		void SetTaperedCapsuleCount(int32 B, int32 Count);
+		UE_API void SetSphereCount(int32 B, int32 Count);
+		UE_API void SetBoxCount(int32 B, int32 Count);
+		UE_API void SetConvexCount(int32 B, int32 Count);
+		UE_API void SetSphylCount(int32 B, int32 Count);
+		UE_API void SetTaperedCapsuleCount(int32 B, int32 Count);
 		
-		void SetSphere( 
+		UE_API void SetSphere( 
 				int32 B, int32 I, 
 				FVector3f Position, float Radius);
 
-		void SetBox( 
+		UE_API void SetBox( 
 				int32 B, int32 I, 
 				FVector3f Position, FQuat4f Orientation, FVector3f Size);
 
-		void SetConvexMesh( 
+		UE_API void SetConvexMesh( 
 				int32 B, int32 I,
 				TArrayView<const FVector3f> Vertices, TArrayView<const int32> Indices);
 
-		void SetConvexTransform( 
+		UE_API void SetConvexTransform( 
 				int32 B, int32 I, 
 				const FTransform3f& Transform);
 
-		void SetSphyl( 
+		UE_API void SetSphyl( 
 				int32 B, int32 I, 
 				FVector3f Position, FQuat4f Orientation, 
 				float Radius, float Length);
 
-		void SetTaperedCapsule( 
+		UE_API void SetTaperedCapsule( 
 				int32 B, int32 I, 
 				FVector3f Position, FQuat4f Orientation, 
 				float Radius0, float Radius1, float Length);
 
-		void SetSphereFlags(int32 B, int32 I, uint32 Flags);
-		void SetBoxFlags(int32 B, int32 I, uint32 Flags);
-		void SetConvexFlags(int32 B, int32 I, uint32 Flags);
-		void SetSphylFlags(int32 B, int32 I, uint32 Flags);
-		void SetTaperedCapsuleFlags(int32 B, int32 I, uint32 Flags);
+		UE_API void SetSphereFlags(int32 B, int32 I, uint32 Flags);
+		UE_API void SetBoxFlags(int32 B, int32 I, uint32 Flags);
+		UE_API void SetConvexFlags(int32 B, int32 I, uint32 Flags);
+		UE_API void SetSphylFlags(int32 B, int32 I, uint32 Flags);
+		UE_API void SetTaperedCapsuleFlags(int32 B, int32 I, uint32 Flags);
 
-		void SetSphereName(int32 B, int32 I, const char* Name);
-		void SetBoxName(int32 B, int32 I, const char* Name);
-		void SetConvexName(int32 B, int32 I, const char* Name);
-		void SetSphylName(int32 B, int32 I, const char* Name);
-		void SetTaperedCapsuleName(int32 B, int32 I, const char* Name);
+		UE_API void SetSphereName(int32 B, int32 I, const char* Name);
+		UE_API void SetBoxName(int32 B, int32 I, const char* Name);
+		UE_API void SetConvexName(int32 B, int32 I, const char* Name);
+		UE_API void SetSphylName(int32 B, int32 I, const char* Name);
+		UE_API void SetTaperedCapsuleName(int32 B, int32 I, const char* Name);
 	
-		void GetSphere( 
+		UE_API void GetSphere( 
 				int32 B, int32 I, 
 				FVector3f& OutPosition, float& OutRadius) const;
 
-		void GetBox( 
+		UE_API void GetBox( 
 				int32 B, int32 I, 
 				FVector3f& OutPosition, FQuat4f& OutOrientation, FVector3f& OutSize) const;
 
-		void GetConvex( 
+		UE_API void GetConvex( 
 				int32 B, int32 I, 
 				TArrayView<const FVector3f>& OutVertices, TArrayView<const int32>& OutIndices, FTransform3f& OutTransform) const;
 
-		void GetConvexMeshView(
+		UE_API void GetConvexMeshView(
 				int32 B, int32 I, 
 			    TArrayView<FVector3f>& OutVerticesView, TArrayView<int32>& OutIndicesView);
 
-		void GetConvexTransform(
+		UE_API void GetConvexTransform(
 				int32 B, int32 I,
 				FTransform3f& OutTransform) const;
 
-		void GetSphyl( 
+		UE_API void GetSphyl( 
 				int32 B, int32 I, 
 				FVector3f& OutPosition, FQuat4f& OutOrientation, 
 				float& OutRadius, float& OutLength) const;
 
-		void GetTaperedCapsule( 
+		UE_API void GetTaperedCapsule( 
 				int32 B, int32 I, 
 				FVector3f& OutPosition, FQuat4f& OutOrientation, 
 				float& OutRadius0, float& OutRadius1, float& OutLength) const;
 		
-		uint32 GetSphereFlags(int32 B, int32 I) const;
-		uint32 GetBoxFlags(int32 B, int32 I) const;
-		uint32 GetConvexFlags(int32 B, int32 I) const;
-		uint32 GetSphylFlags(int32 B, int32 I) const;
-		uint32 GetTaperedCapsuleFlags(int32 B, int32 I) const;
+		UE_API uint32 GetSphereFlags(int32 B, int32 I) const;
+		UE_API uint32 GetBoxFlags(int32 B, int32 I) const;
+		UE_API uint32 GetConvexFlags(int32 B, int32 I) const;
+		UE_API uint32 GetSphylFlags(int32 B, int32 I) const;
+		UE_API uint32 GetTaperedCapsuleFlags(int32 B, int32 I) const;
 
-		const FString& GetSphereName(int32 B, int32 I) const;
-		const FString& GetBoxName(int32 B, int32 I) const;
-		const FString& GetConvexName(int32 B, int32 I) const;
-		const FString& GetSphylName(int32 B, int32 I) const;
-		const FString& GetTaperedCapsuleName(int32 B, int32 I) const;
+		UE_API const FString& GetSphereName(int32 B, int32 I) const;
+		UE_API const FString& GetBoxName(int32 B, int32 I) const;
+		UE_API const FString& GetConvexName(int32 B, int32 I) const;
+		UE_API const FString& GetSphylName(int32 B, int32 I) const;
+		UE_API const FString& GetTaperedCapsuleName(int32 B, int32 I) const;
 
 	public:
 		int32 CustomId = -1;
@@ -271,8 +273,8 @@ namespace mu
 
 		bool bBodiesModified = false;
 
-        void Serialise(FOutputArchive& Arch) const;
-        void Unserialise(FInputArchive& Arch);
+        UE_API void Serialise(FOutputArchive& Arch) const;
+        UE_API void Unserialise(FInputArchive& Arch);
 
 		//!
 		inline bool operator==(const FPhysicsBody& Other) const
@@ -285,3 +287,5 @@ namespace mu
         }
 	};
 }
+
+#undef UE_API

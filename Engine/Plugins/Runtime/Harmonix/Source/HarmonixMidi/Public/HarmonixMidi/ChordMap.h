@@ -6,11 +6,13 @@
 
 #include "ChordMap.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 /**
  * Specifies the tonality of a given section of music.
  */
 USTRUCT()
-struct HARMONIXMIDI_API FChordMapPoint : public FMusicMapTimespanBase
+struct FChordMapPoint : public FMusicMapTimespanBase
 {
 	GENERATED_BODY()
 
@@ -42,7 +44,7 @@ public:
  * convention.
  */
 USTRUCT()
-struct HARMONIXMIDI_API FChordProgressionMap 
+struct FChordProgressionMap 
 {
 	GENERATED_BODY()
 
@@ -50,12 +52,12 @@ public:
 	FChordProgressionMap()
 		: TicksPerQuarterNote(Harmonix::Midi::Constants::GTicksPerQuarterNoteInt)
 	{}
-	bool operator==(const FChordProgressionMap& Other) const;
+	UE_API bool operator==(const FChordProgressionMap& Other) const;
 
-	void Finalize(int32 LastTick);
+	UE_API void Finalize(int32 LastTick);
 
-	void Copy(const FChordProgressionMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
-	bool IsEmpty() const;
+	UE_API void Copy(const FChordProgressionMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
+	UE_API bool IsEmpty() const;
 
 	/** Called by the midi file importer before map points are added to this map */
 	void SetTicksPerQuarterNote(int32 InTicksPerQuarterNote)
@@ -68,18 +70,18 @@ public:
 	 * take a duration or end tick! It is assumed to endure until 
 	 * the next existing chord or for the remainder of the song.
 	 */
-	void AddChord(FName Name, int32 StartTick, bool SortNow = false);
+	UE_API void AddChord(FName Name, int32 StartTick, bool SortNow = false);
 
-	const FChordMapPoint* GetPointInfoForTick(int32 Tick) const;
+	UE_API const FChordMapPoint* GetPointInfoForTick(int32 Tick) const;
 
 	/**
 	 * Returns the chord that applies to the specified Tick
 	 */
-	FName GetChordNameAtTick(int32 Tick) const;
+	UE_API FName GetChordNameAtTick(int32 Tick) const;
 
 	int32 GetNumChords() const { return Points.Num(); }
 	const TArray<FChordMapPoint>& GetChordList() const { return Points; }
-	const void GetChordListCopy(TArray<FChordMapPoint>& ChordList) const;
+	UE_API const void GetChordListCopy(TArray<FChordMapPoint>& ChordList) const;
 
 	/**
 	 * When the midi file importer finds a chord track, and constructs this map,
@@ -96,7 +98,7 @@ public:
 	 */
 	void SetTrack(int32 t) { ChordTrackIndex = t; }
 
-	void Empty();
+	UE_API void Empty();
 
 protected:
 	UPROPERTY()
@@ -107,3 +109,5 @@ protected:
 private:
 	int32 ChordTrackIndex = -1;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "MassCommonFragments.h"
 #include "MassTranslators_BehaviorTree.generated.h"
 
+#define UE_API MASSACTORS_API
+
 
 class UBehaviorTreeComponent;
 
@@ -16,17 +18,19 @@ struct FDataFragment_BehaviorTreeComponentWrapper : public FObjectWrapperFragmen
 	TWeakObjectPtr<UBehaviorTreeComponent> Component;
 };
 
-UCLASS()
-class MASSACTORS_API UMassTranslator_BehaviorTree : public UMassTranslator
+UCLASS(MinimalAPI)
+class UMassTranslator_BehaviorTree : public UMassTranslator
 {
 	GENERATED_BODY()
 
 public:
-	UMassTranslator_BehaviorTree();
+	UE_API UMassTranslator_BehaviorTree();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override {}
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

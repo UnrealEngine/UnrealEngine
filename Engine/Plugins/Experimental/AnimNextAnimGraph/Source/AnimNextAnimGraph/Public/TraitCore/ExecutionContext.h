@@ -20,6 +20,8 @@
 
 #include <type_traits>
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FAnimNextGraphInstance;
 class FMemStack;
 struct FRigVMDrawInterface;
@@ -45,24 +47,24 @@ namespace UE::AnimNext
 	 * The execution context aims to centralize the trait query API.
 	 * It is meant to be bound to a graph instance and re-used by the nodes/traits within.
 	 */
-	struct ANIMNEXTANIMGRAPH_API FExecutionContext
+	struct FExecutionContext
 	{
 		// Creates an unbound execution context
-		FExecutionContext();
+		UE_API FExecutionContext();
 
 		// Creates an execution context and binds it to the specified graph instance
-		explicit FExecutionContext(FAnimNextGraphInstance& InGraphInstance);
+		UE_API explicit FExecutionContext(FAnimNextGraphInstance& InGraphInstance);
 
 		// Derived types can control various features
 		virtual ~FExecutionContext() = default;
 
 		// Owner object our module instance belongs to. Usually the Anim Next Component. This access is NOT thread-safe.
-		const class UObject* GetHostObject() const;
+		UE_API const class UObject* GetHostObject() const;
 
 #if UE_ENABLE_DEBUG_DRAWING
 		// The world transform of our host. Usually the actor containing our Anim Next Component
 		// @TODO: Not thread-safe and should be replaced ASAP by a subsystem so we can use this in scene graph/mass. Doesn't work for non-actors.
-		const FTransform GetHostTransform() const;
+		UE_API const FTransform GetHostTransform() const;
 #endif
 
 		//////////////////////////////////////////////////////////////////////////
@@ -70,24 +72,24 @@ namespace UE::AnimNext
 		// In order to be used, the execution context must be bound to a valid root graph instance
 
 		// Binds the execution context to the specified graph instance if it differs from the currently bound instance
-		void BindTo(FAnimNextGraphInstance& InGraphInstance);
+		UE_API void BindTo(FAnimNextGraphInstance& InGraphInstance);
 
 		// Binds the execution context to the graph instance that owns the specified trait if it differs from the currently bound instance
-		void BindTo(const FWeakTraitPtr& TraitPtr);
+		UE_API void BindTo(const FWeakTraitPtr& TraitPtr);
 
 		// Returns whether or not this execution context is bound to a graph instance
-		bool IsBound() const;
+		UE_API bool IsBound() const;
 
 		// Returns whether or not this execution context is bound to the specified graph instance
 		// Returns true if the root graphs match
-		bool IsBoundTo(const FAnimNextGraphInstance& InGraphInstance) const;
+		UE_API bool IsBoundTo(const FAnimNextGraphInstance& InGraphInstance) const;
 
 		//////////////////////////////////////////////////////////////////////////
 		// The following functions allow creation of trait stack bindings
 
 		// Returns a trait stack binding to the stack that contains the specified trait pointer.
 		// Returns false if we failed to do so.
-		bool GetStack(const FWeakTraitPtr& TraitPtr, FTraitStackBinding& OutStackBinding) const;
+		UE_API bool GetStack(const FWeakTraitPtr& TraitPtr, FTraitStackBinding& OutStackBinding) const;
 
 
 
@@ -117,12 +119,12 @@ namespace UE::AnimNext
 		// Pops all scoped interfaces owned by the trait stack that contains the specified trait
 		// An interface can only be popped if it lives at the top of the stack
 		// Returns true if any scoped interfaces were popped, false otherwise
-		bool PopStackScopedInterfaces(const FTraitBinding& Binding);
+		UE_API bool PopStackScopedInterfaces(const FTraitBinding& Binding);
 
 		// Pops all scoped interfaces owned by the specified trait stack
 		// An interface can only be popped if it lives at the top of the stack
 		// Returns true if any scoped interfaces were popped, false otherwise
-		bool PopStackScopedInterfaces(const FTraitStackBinding& StackBinding);
+		UE_API bool PopStackScopedInterfaces(const FTraitStackBinding& StackBinding);
 
 		// Queries the scoped interface stack starting at the top for a trait that implements the specified interface.
 		// If no such trait exists, false is returned.
@@ -145,19 +147,19 @@ namespace UE::AnimNext
 
 		// Allocates a new node instance from a trait handle using the specified graph instance
 		// If the desired trait lives in the current parent, a weak handle to it will be returned
-		FTraitPtr AllocateNodeInstance(FAnimNextGraphInstance& GraphInstance, FAnimNextTraitHandle ChildTraitHandle) const;
+		UE_API FTraitPtr AllocateNodeInstance(FAnimNextGraphInstance& GraphInstance, FAnimNextTraitHandle ChildTraitHandle) const;
 
 		// Allocates a new node instance from a trait handle
 		// If the desired trait lives in the current parent, a weak handle to it will be returned
-		FTraitPtr AllocateNodeInstance(const FTraitBinding& ParentBinding, FAnimNextTraitHandle ChildTraitHandle) const;
+		UE_API FTraitPtr AllocateNodeInstance(const FTraitBinding& ParentBinding, FAnimNextTraitHandle ChildTraitHandle) const;
 
 		// Allocates a new node instance from a trait handle
 		// If the desired trait lives in the current parent, a weak handle to it will be returned
-		FTraitPtr AllocateNodeInstance(const FWeakTraitPtr& ParentBinding, FAnimNextTraitHandle ChildTraitHandle) const;
+		UE_API FTraitPtr AllocateNodeInstance(const FWeakTraitPtr& ParentBinding, FAnimNextTraitHandle ChildTraitHandle) const;
 
 		// Decrements the reference count of the provided node pointer and releases it if
 		// there are no more references remaining, reseting the pointer in the process
-		void ReleaseNodeInstance(FTraitPtr& NodePtr) const;
+		UE_API void ReleaseNodeInstance(FTraitPtr& NodePtr) const;
 
 
 
@@ -175,7 +177,7 @@ namespace UE::AnimNext
 		ComponentType* TryGetComponent() const;
 
 		// Returns const iterators to the graph instance component container
-		GraphInstanceComponentMapType::TConstIterator GetComponentIterator() const;
+		UE_API GraphInstanceComponentMapType::TConstIterator GetComponentIterator() const;
 
 
 
@@ -185,12 +187,12 @@ namespace UE::AnimNext
 		// Raises an input trait event
 		// Behavior is traversal dependent, see the derived type for your current traversal (e.g. IUpdate)
 		// Default behavior asserts
-		virtual void RaiseInputTraitEvent(FAnimNextTraitEventPtr Event);
+		UE_API virtual void RaiseInputTraitEvent(FAnimNextTraitEventPtr Event);
 
 		// Raises an output trait event
 		// Behavior is traversal dependent, see the derived type for your current traversal (e.g. IUpdate)
 		// Default behavior asserts
-		virtual void RaiseOutputTraitEvent(FAnimNextTraitEventPtr Event);
+		UE_API virtual void RaiseOutputTraitEvent(FAnimNextTraitEventPtr Event);
 
 
 
@@ -209,24 +211,24 @@ namespace UE::AnimNext
 
 #if UE_ENABLE_DEBUG_DRAWING
 		// Get the debug draw interface
-		FRigVMDrawInterface* GetDebugDrawInterface() const;
+		UE_API FRigVMDrawInterface* GetDebugDrawInterface() const;
 #endif
 	private:
 		// No copy or move
 		FExecutionContext(const FExecutionContext&) = delete;
 		FExecutionContext& operator=(const FExecutionContext&) = delete;
 
-		void PushScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding);
-		bool PopScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding);
-		bool GetScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, FTraitBinding& OutBinding) const;
-		void ForEachScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, TFunctionRef<bool(FTraitBinding& Binding)> InFunction) const;
-		FGraphInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
-		FGraphInstanceComponent& AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<FGraphInstanceComponent>&& Component) const;
+		UE_API void PushScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding);
+		UE_API bool PopScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding);
+		UE_API bool GetScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, FTraitBinding& OutBinding) const;
+		UE_API void ForEachScopedInterfaceImpl(FTraitInterfaceUID InterfaceUID, TFunctionRef<bool(FTraitBinding& Binding)> InFunction) const;
+		UE_API FGraphInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
+		UE_API FGraphInstanceComponent& AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<FGraphInstanceComponent>&& Component) const;
 
-		const FNodeDescription& GetNodeDescription(const FAnimNextGraphInstance& GraphInstance, FNodeHandle NodeHandle) const;
-		const FNodeDescription& GetNodeDescription(const FNodeInstance& NodeInstance) const;
-		const FNodeTemplate* GetNodeTemplate(const FNodeDescription& NodeDesc) const;
-		const FTrait* GetTrait(const FTraitTemplate& TraitDesc) const;
+		UE_API const FNodeDescription& GetNodeDescription(const FAnimNextGraphInstance& GraphInstance, FNodeHandle NodeHandle) const;
+		UE_API const FNodeDescription& GetNodeDescription(const FNodeInstance& NodeInstance) const;
+		UE_API const FNodeTemplate* GetNodeTemplate(const FNodeDescription& NodeDesc) const;
+		UE_API const FTrait* GetTrait(const FTraitTemplate& TraitDesc) const;
 
 	protected:
 		// The skeletal mesh component associated to the graph execution
@@ -356,3 +358,5 @@ namespace UE::AnimNext
 		return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
 	}
 }
+
+#undef UE_API

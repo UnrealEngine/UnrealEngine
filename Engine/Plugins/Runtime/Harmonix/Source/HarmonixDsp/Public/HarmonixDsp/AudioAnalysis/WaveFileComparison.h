@@ -3,18 +3,20 @@
 #pragma once
 #include "Audio.h"
 
+#define UE_API HARMONIXDSP_API
+
 class FString;
 class FArchive;
 
 namespace Harmonix::Dsp::AudioAnalysis 
 {
-	class HARMONIXDSP_API FWaveFileComparison
+	class FWaveFileComparison
 	{
 	public:
-		bool LoadForCompare(const FString& Wave1FilePath, const FString& Wave2FilePath);
-		bool LoadForCompare(FArchive& Wave1Archive, FArchive& Wave2Archive);
+		UE_API bool LoadForCompare(const FString& Wave1FilePath, const FString& Wave2FilePath);
+		UE_API bool LoadForCompare(FArchive& Wave1Archive, FArchive& Wave2Archive);
 
-		float GetPSNR(bool bCommonSizeOnly = true) const;
+		UE_API float GetPSNR(bool bCommonSizeOnly = true) const;
 
 	private:
 		struct FOneWaveFile
@@ -31,3 +33,5 @@ namespace Harmonix::Dsp::AudioAnalysis
 		bool bOk = false;
 	};
 }
+
+#undef UE_API

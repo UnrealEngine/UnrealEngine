@@ -7,6 +7,8 @@
 #include "DirectLinkParameterStore.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API DIRECTLINK_API
+
 class FArchive;
 
 namespace DirectLink
@@ -24,10 +26,10 @@ enum class ESerializationStatus
 };
 
 
-struct DIRECTLINK_API FReferenceSnapshot
+struct FReferenceSnapshot
 {
-	void Serialize(FArchive& Ar);
-	FElementHash Hash() const;
+	UE_API void Serialize(FArchive& Ar);
+	UE_API FElementHash Hash() const;
 
 	struct FReferenceGroup
 	{
@@ -40,22 +42,22 @@ struct DIRECTLINK_API FReferenceSnapshot
 
 
 
-class DIRECTLINK_API FElementSnapshot
+class FElementSnapshot
 {
 public:
 	FElementSnapshot() = default;
-	FElementSnapshot(const ISceneGraphNode& Node);
+	UE_API FElementSnapshot(const ISceneGraphNode& Node);
 
 	friend FArchive& operator<<(FArchive& Ar, FElementSnapshot& This);
 
-	ESerializationStatus Serialize(FArchive& Ar);
+	UE_API ESerializationStatus Serialize(FArchive& Ar);
 
-	FElementHash GetHash() const;
-	FElementHash GetDataHash() const; // #ue_directlink_sync: serialize hashs
-	FElementHash GetRefHash() const;
+	UE_API FElementHash GetHash() const;
+	UE_API FElementHash GetDataHash() const; // #ue_directlink_sync: serialize hashs
+	UE_API FElementHash GetRefHash() const;
 
-	void UpdateNodeReferences(IReferenceResolutionProvider& Resolver, ISceneGraphNode& Node) const;
-	void UpdateNodeData(ISceneGraphNode& Node) const;
+	UE_API void UpdateNodeReferences(IReferenceResolutionProvider& Resolver, ISceneGraphNode& Node) const;
+	UE_API void UpdateNodeData(ISceneGraphNode& Node) const;
 
 	FSceneGraphId GetNodeId() const { return NodeId; }
 
@@ -74,3 +76,5 @@ private:
 };
 
 } // namespace DirectLink
+
+#undef UE_API

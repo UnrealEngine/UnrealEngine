@@ -7,13 +7,13 @@
 
 #include "Templates/SharedPointer.h"
 
-class DATASMITHCORE_API IDatasmithBaseVariantElement : public IDatasmithElement
+class IDatasmithBaseVariantElement : public IDatasmithElement
 {
 public:
 	virtual bool IsSubType( const EDatasmithElementVariantSubType VariantSubType ) const = 0;
 };
 
-class DATASMITHCORE_API IDatasmithBasePropertyCaptureElement : public IDatasmithBaseVariantElement
+class IDatasmithBasePropertyCaptureElement : public IDatasmithBaseVariantElement
 {
 public:
 	virtual void SetPropertyPath(const FString& Path) = 0;
@@ -23,21 +23,21 @@ public:
 	virtual EDatasmithPropertyCategory GetCategory() const = 0;
 };
 
-class DATASMITHCORE_API IDatasmithPropertyCaptureElement : public IDatasmithBasePropertyCaptureElement
+class IDatasmithPropertyCaptureElement : public IDatasmithBasePropertyCaptureElement
 {
 public:
 	virtual void SetRecordedData(const uint8* Data, int32 NumBytes) = 0;
 	virtual const TArray<uint8>& GetRecordedData() const = 0;
 };
 
-class DATASMITHCORE_API IDatasmithObjectPropertyCaptureElement : public IDatasmithBasePropertyCaptureElement
+class IDatasmithObjectPropertyCaptureElement : public IDatasmithBasePropertyCaptureElement
 {
 public:
 	virtual void SetRecordedObject(TWeakPtr<IDatasmithElement> Object) = 0;
 	virtual TWeakPtr<IDatasmithElement> GetRecordedObject() const = 0;
 };
 
-class DATASMITHCORE_API IDatasmithActorBindingElement : public IDatasmithBaseVariantElement
+class IDatasmithActorBindingElement : public IDatasmithBaseVariantElement
 {
 public:
 	virtual void SetActor(TSharedPtr<IDatasmithActorElement> Actor) = 0;
@@ -49,7 +49,7 @@ public:
 	virtual void RemovePropertyCapture(const TSharedRef<IDatasmithBasePropertyCaptureElement>& Prop) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithVariantElement : public IDatasmithBaseVariantElement
+class IDatasmithVariantElement : public IDatasmithBaseVariantElement
 {
 public:
 	virtual void AddActorBinding(const TSharedRef<IDatasmithActorBindingElement>& Binding) = 0;
@@ -58,7 +58,7 @@ public:
 	virtual void RemoveActorBinding(const TSharedRef<IDatasmithActorBindingElement>& Binding) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithVariantSetElement : public IDatasmithBaseVariantElement
+class IDatasmithVariantSetElement : public IDatasmithBaseVariantElement
 {
 public:
 	virtual void AddVariant(const TSharedRef<IDatasmithVariantElement>& Variant) = 0;
@@ -67,7 +67,7 @@ public:
 	virtual void RemoveVariant(const TSharedRef<IDatasmithVariantElement>& Variant) = 0;
 };
 
-class DATASMITHCORE_API IDatasmithLevelVariantSetsElement : public IDatasmithBaseVariantElement
+class IDatasmithLevelVariantSetsElement : public IDatasmithBaseVariantElement
 {
 public:
 	virtual void AddVariantSet(const TSharedRef<IDatasmithVariantSetElement>& VariantSet) = 0;

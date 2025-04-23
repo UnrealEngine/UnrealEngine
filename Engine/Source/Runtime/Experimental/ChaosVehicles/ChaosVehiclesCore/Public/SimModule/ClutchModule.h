@@ -4,13 +4,15 @@
 
 #include "SimModule/TorqueSimModule.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 
 namespace Chaos
 {
 	struct FAllInputs;
 	class FSimModuleTree;
 
-	struct CHAOSVEHICLESCORE_API FClutchSettings
+	struct FClutchSettings
 	{
 		FClutchSettings()
 			: ClutchStrength(1.f)
@@ -22,7 +24,7 @@ namespace Chaos
 	};
 
 
-	struct CHAOSVEHICLESCORE_API FClutchSimModuleData : public FTorqueSimModuleData, public TSimulationModuleTypeable<class FClutchSimModule, FClutchSimModuleData>
+	struct FClutchSimModuleData : public FTorqueSimModuleData, public TSimulationModuleTypeable<class FClutchSimModule, FClutchSimModuleData>
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		FClutchSimModuleData(int NodeArrayIndex, const FString& InDebugString) : FTorqueSimModuleData(NodeArrayIndex, InDebugString) {}
@@ -54,11 +56,11 @@ namespace Chaos
 	/// Outputs - 
 	/// 
 	/// </summary>
-	class CHAOSVEHICLESCORE_API FClutchSimModule : public FTorqueSimModule, public TSimModuleSettings<FClutchSettings>, public TSimulationModuleTypeable<FClutchSimModule>
+	class FClutchSimModule : public FTorqueSimModule, public TSimModuleSettings<FClutchSettings>, public TSimulationModuleTypeable<FClutchSimModule>
 	{
 	public:
 		DEFINE_CHAOSSIMTYPENAME(FClutchSimModule);
-		FClutchSimModule(const FClutchSettings& Settings);
+		UE_API FClutchSimModule(const FClutchSettings& Settings);
 
 		virtual TSharedPtr<FModuleNetData> GenerateNetData(const int32 SimArrayIndex) const override
 		{
@@ -72,16 +74,16 @@ namespace Chaos
 
 		virtual const FString GetDebugName() const { return TEXT("Clutch"); }
 
-		virtual bool GetDebugString(FString& StringOut) const override;
+		UE_API virtual bool GetDebugString(FString& StringOut) const override;
 
-		virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem);
+		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem);
 
 	private:
 
 		float ClutchValue;
 	};
 	
-	class CHAOSVEHICLESCORE_API FClutchSimFactory
+	class FClutchSimFactory
 		: public FSimFactoryModule<FClutchSimModuleData>
 		, public TSimulationModuleTypeable<FClutchSimModule,FClutchSimFactory>
 		, public TSimFactoryAutoRegister<FClutchSimFactory>
@@ -92,3 +94,5 @@ namespace Chaos
 	};
 
 } // namespace Chaos
+
+#undef UE_API

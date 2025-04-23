@@ -11,13 +11,13 @@
 
 class UProxyTable;
 
-UINTERFACE(NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class PROXYTABLE_API UChooserParameterProxyTable : public UInterface
+UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+class UChooserParameterProxyTable : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class PROXYTABLE_API IChooserParameterProxyTable
+class IChooserParameterProxyTable
 {
 	GENERATED_BODY()
 public:

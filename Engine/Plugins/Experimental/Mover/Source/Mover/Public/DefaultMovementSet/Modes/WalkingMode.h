@@ -7,6 +7,8 @@
 #include "MoveLibrary/ModularMovement.h"
 #include "WalkingMode.generated.h"
 
+#define UE_API MOVER_API
+
 class UCommonLegacyMovementSettings;
 struct FFloorCheckResult;
 struct FRelativeBaseInfo;
@@ -28,24 +30,24 @@ enum class EStaticFloorCheckPolicy : uint8
 /**
  * WalkingMode: a default movement mode for traversing surfaces and movement bases (walking, running, sneaking, etc.)
  */
-UCLASS(Blueprintable, BlueprintType)
-class MOVER_API UWalkingMode : public UBaseMovementMode
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UWalkingMode : public UBaseMovementMode
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	// Returns the active turn generator. Note: you will need to cast the return value to the generator you expect to get, it can also be none
 	UFUNCTION(BlueprintPure, Category=Mover)
-	UObject* GetTurnGenerator();
+	UE_API UObject* GetTurnGenerator();
 
 	// Sets the active turn generator to use the class provided. Note: To set it back to the default implementation pass in none
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	void SetTurnGeneratorClass(UPARAM(meta=(MustImplement="/Script/Mover.TurnGeneratorInterface", AllowAbstract="false")) TSubclassOf<UObject> TurnGeneratorClass);
+	UE_API void SetTurnGeneratorClass(UPARAM(meta=(MustImplement="/Script/Mover.TurnGeneratorInterface", AllowAbstract="false")) TSubclassOf<UObject> TurnGeneratorClass);
 
 protected:
 
@@ -57,12 +59,14 @@ protected:
 	UPROPERTY(EditAnywhere, Instanced, Category=Mover, meta=(ObjectMustImplement="/Script/Mover.TurnGeneratorInterface"))
 	TObjectPtr<UObject> TurnGenerator;
 
-	virtual void OnRegistered(const FName ModeName) override; 
-	virtual void OnUnregistered() override;
+	UE_API virtual void OnRegistered(const FName ModeName) override; 
+	UE_API virtual void OnUnregistered() override;
 
-	void CaptureFinalState(USceneComponent* UpdatedComponent, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const;
+	UE_API void CaptureFinalState(USceneComponent* UpdatedComponent, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const;
 
-	FRelativeBaseInfo UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const;
+	UE_API FRelativeBaseInfo UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const;
 
 	TObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
 };
+
+#undef UE_API

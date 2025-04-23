@@ -8,6 +8,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "PoseSearchInteractionSubsystem.generated.h"
 
+#define UE_API POSESEARCH_API
+
 struct FPoseSearchContinuingProperties;
 class UAnimInstance;
 class UPoseSearchDatabase;
@@ -59,21 +61,21 @@ struct FTagToDatabases;
 //   Ultimately the MotionMatchInteraction_Pure will return the SearchResults associated to the requesting AnimInstance with information about what animation to play
 //   at what time with wich Role.
 
-UCLASS(Experimental, Category="Animation|Pose Search")
-class POSESEARCH_API UPoseSearchInteractionSubsystem : public UTickableWorldSubsystem
+UCLASS(MinimalAPI, Experimental, Category="Animation|Pose Search")
+class UPoseSearchInteractionSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	static UPoseSearchInteractionSubsystem* GetSubsystem_AnyThread(const UObject* AnimInstance);
+	static UE_API UPoseSearchInteractionSubsystem* GetSubsystem_AnyThread(const UObject* AnimInstance);
 
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
 	// it processes FPoseSearchInteractionAvailability(s) and creates/updates FInteractionIsland
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 	
-	virtual TStatId GetStatId() const override;
+	UE_API virtual TStatId GetStatId() const override;
 
 	// publishing FPoseSearchInteractionAvailability(s) for the requesting character (via AnimContext as UAnimInstance or UAnimNextComponent) 
 	// and getting the FPoseSearchBlueprintResult from the PREVIOUS Tick update
@@ -81,10 +83,10 @@ public:
 	// Either a PoseHistoryName or a PoseHistory are required to perform the associated motion matching searches
 	// if bValidateResultAgainstAvailabilities is true, the result will be validated against the currently published availabilities,
 	// that could differ from the previous frame one for this AnimContext, and discarded if not valid within the context of the new availabilities
-	void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
+	UE_API void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
 		FPoseSearchBlueprintResult& Result,	FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities);
 
-	void GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors = false);
+	UE_API void GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors = false);
 
 	TConstArrayView<UE::PoseSearch::FInteractionIsland*> GetInteractionIslands() const { return Islands; }
 
@@ -93,33 +95,33 @@ private:
 	friend struct UE::PoseSearch::FInteractionValidator;
 #endif // ENABLE_ANIM_DEBUG
 
-	UE::PoseSearch::FInteractionIsland& CreateIsland();
-	UE::PoseSearch::FInteractionIsland& GetAvailableIsland();
+	UE_API UE::PoseSearch::FInteractionIsland& CreateIsland();
+	UE_API UE::PoseSearch::FInteractionIsland& GetAvailableIsland();
 
-	void DestroyIsland(int32 Index);
-	void DestroyAllIslands();
-	void RegenerateAllIslands(float DeltaSeconds);
+	UE_API void DestroyIsland(int32 Index);
+	UE_API void DestroyAllIslands();
+	UE_API void RegenerateAllIslands(float DeltaSeconds);
 
 #if DO_CHECK
-	bool ValidateAllIslands() const;
+	UE_API bool ValidateAllIslands() const;
 #endif // DO_CHECK
 
-	void PopulateContinuingProperties(float DeltaSeconds, TArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts) const;
-	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext, bool bCompareOwningActors = false);
+	UE_API void PopulateContinuingProperties(float DeltaSeconds, TArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts) const;
+	UE_API UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext, bool bCompareOwningActors = false);
 	
 #if ENABLE_ANIM_DEBUG
-	void DebugDrawIslands() const;
-	void DebugLogTickDependencies() const;
+	UE_API void DebugDrawIslands() const;
+	UE_API void DebugLogTickDependencies() const;
 #endif // ENABLE_ANIM_DEBUG
 
-	void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory);
-	void GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const;
-	void GenerateSearchContexts(float DeltaSeconds, UE::PoseSearch::FInteractionSearchContexts& SearchContexts) const;
+	UE_API void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory);
+	UE_API void GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const;
+	UE_API void GenerateSearchContexts(float DeltaSeconds, UE::PoseSearch::FInteractionSearchContexts& SearchContexts) const;
 
-	void UpdateValidInteractionSearches();
-	static void OnInteractionStart(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
-	static void OnInteractionContinuing(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
-	static void OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
+	UE_API void UpdateValidInteractionSearches();
+	static UE_API void OnInteractionStart(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
+	static UE_API void OnInteractionContinuing(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
+	static UE_API void OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
 
 	// @todo: use a thread local storage data structure to make publishing availabilities lockless to avoid the need of AvailabilitiesMapMutex
 	// it could contain duplicated availabilities
@@ -131,3 +133,5 @@ private:
 
 	TArray<UE::PoseSearch::FValidInteractionSearch> ValidInteractionSearches;
 };
+
+#undef UE_API

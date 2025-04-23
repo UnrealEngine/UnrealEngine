@@ -13,7 +13,7 @@ class UWorld;
  *
  */
 USTRUCT()
-struct UIFRAMEWORK_API FUIFrameworkWidgetOwner
+struct FUIFrameworkWidgetOwner
 {
 	GENERATED_BODY()
 

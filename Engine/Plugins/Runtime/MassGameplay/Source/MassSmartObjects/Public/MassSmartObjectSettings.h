@@ -6,6 +6,8 @@
 #include "MassSettings.h"
 #include "MassSmartObjectSettings.generated.h"
 
+#define UE_API MASSSMARTOBJECTS_API
+
 #if WITH_EDITOR
 /** Called when annotation tag settings changed. */
 DECLARE_MULTICAST_DELEGATE(FOnAnnotationSettingsChanged);
@@ -14,8 +16,8 @@ DECLARE_MULTICAST_DELEGATE(FOnAnnotationSettingsChanged);
 /**
  * Settings for the MassSmartObject module.
  */
-UCLASS(config = Plugins, defaultconfig, DisplayName = "Mass SmartObject")
-class MASSSMARTOBJECTS_API UMassSmartObjectSettings : public UMassModuleSettings
+UCLASS(MinimalAPI, config = Plugins, defaultconfig, DisplayName = "Mass SmartObject")
+class UMassSmartObjectSettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
 
@@ -35,6 +37,8 @@ public:
 protected:
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 };
+
+#undef UE_API

@@ -8,13 +8,15 @@
 
 #include "MidiFunctionLibrary.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 struct FMidiSongPos;
 
 /**
 * Function library for FMidiNote and various midi note constants
 */
-UCLASS()
-class HARMONIXMIDI_API UMidiNoteFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMidiNoteFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -36,68 +38,70 @@ public:
 	static FMidiNote MakeLiteralMidiNote(FMidiNote Value) { return Value; }
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static FMidiNote GetMinMidiNote();
+	static UE_API FMidiNote GetMinMidiNote();
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static FMidiNote GetMaxMidiNote();
+	static UE_API FMidiNote GetMaxMidiNote();
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static uint8 GetMinNoteNumber();
+	static UE_API uint8 GetMinNoteNumber();
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static uint8 GetMaxNoteNumber();
+	static UE_API uint8 GetMaxNoteNumber();
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static int GetMaxNumNotes();
+	static UE_API int GetMaxNumNotes();
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static uint8 GetMinNoteVelocity();
+	static UE_API uint8 GetMinNoteVelocity();
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static uint8 GetMaxNoteVelocity();
+	static UE_API uint8 GetMaxNoteVelocity();
 };
 
 /**
 * Function library for converting Ticks to Beats and Beats to Ticks and other midi constants
 */
-UCLASS()
-class HARMONIXMIDI_API UMusicalTickFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMusicalTickFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static float GetTicksPerQuarterNote();
+	static UE_API float GetTicksPerQuarterNote();
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static int GetTicksPerQuarterNoteInt();
+	static UE_API int GetTicksPerQuarterNoteInt();
 	 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static float GetQuarterNotesPerTick();
+	static UE_API float GetQuarterNotesPerTick();
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static float TickToQuarterNote(float InTick);
+	static UE_API float TickToQuarterNote(float InTick);
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static float QuarterNoteToTick(float InQuarterNote);
+	static UE_API float QuarterNoteToTick(float InQuarterNote);
 };
 
 /**
 * Function library for FMidiSongPos
 */
-UCLASS()
-class HARMONIXMIDI_API UMidiSongPosFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMidiSongPosFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintPure, Category = "Midi", meta = (DisplayName = "Is MIDI Song Position Valid"))
-	static bool IsSongPosValid(const FMidiSongPos& SongPos);
+	static UE_API bool IsSongPosValid(const FMidiSongPos& SongPos);
 
 	UFUNCTION(BlueprintPure, Category = "Midi", meta = (DisplayName = "Lerp (MIDI Song Position)"))
-	static FMidiSongPos LerpSongPos(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
+	static UE_API FMidiSongPos LerpSongPos(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
 
 	UFUNCTION(BlueprintPure, Category="Midi", meta=(NativeMakeFunc, DisplayName = "Make MIDI Song Position from Time"))
-	static FMidiSongPos MakeSongPosFromTime(float TimeMs, float BeatsPerMinute, int32 TimeSignatureNumerator = 4, int32 TimeSignatureDenominator = 4, int32 StartBar = 1);
+	static UE_API FMidiSongPos MakeSongPosFromTime(float TimeMs, float BeatsPerMinute, int32 TimeSignatureNumerator = 4, int32 TimeSignatureDenominator = 4, int32 StartBar = 1);
 };
+
+#undef UE_API

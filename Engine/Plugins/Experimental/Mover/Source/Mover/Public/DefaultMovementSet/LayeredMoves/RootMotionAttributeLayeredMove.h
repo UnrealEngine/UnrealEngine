@@ -6,16 +6,18 @@
 #include "RootMotionModifier.h"
 #include "RootMotionAttributeLayeredMove.generated.h"
 
+#define UE_API MOVER_API
+
 /** 
  * Root Motion Attribute Move: handles root motion from a mesh's custom attribute, ignoring scaling.
  * Currently only supports Independent ticking mode, and allows controlled movement while jumping/falling or when a SkipAnimRootMotion tag is active.
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FLayeredMove_RootMotionAttribute : public FLayeredMoveBase
+struct FLayeredMove_RootMotionAttribute : public FLayeredMoveBase
 {
 	GENERATED_BODY()
 
-	FLayeredMove_RootMotionAttribute();
+	UE_API FLayeredMove_RootMotionAttribute();
 	virtual ~FLayeredMove_RootMotionAttribute() {}
 
 	// If true, any root motion rotations will be projected onto the movement plane (in worldspace), relative to the "up" direction. Otherwise, they'll be taken as-is.
@@ -29,17 +31,17 @@ protected:
 	FMotionWarpingUpdateContext WarpingContextForResim;
 
 	// Generate a movement 
-	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
-	virtual FLayeredMoveBase* Clone() const override;
+	UE_API virtual FLayeredMoveBase* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
 
 template<>
@@ -50,3 +52,5 @@ struct TStructOpsTypeTraits< FLayeredMove_RootMotionAttribute > : public TStruct
 		WithCopy = true
 	};
 };
+
+#undef UE_API

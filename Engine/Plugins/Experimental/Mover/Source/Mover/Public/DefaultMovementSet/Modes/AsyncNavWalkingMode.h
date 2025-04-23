@@ -8,6 +8,8 @@
 #include "NavWalkingMode.h"
 #include "AsyncNavWalkingMode.generated.h"
 
+#define UE_API MOVER_API
+
 class UNavMoverComponent;
 class INavigationDataInterface;
 class UCommonLegacyMovementSettings;
@@ -19,17 +21,17 @@ class UCommonLegacyMovementSettings;
  *	happening at the same time (which is fine for AI characters running on the server) but may cause issues if used on autonomous proxies.
  * This mode simulates movement without actually modifying any scene component(s).
  */
-UCLASS(Blueprintable, BlueprintType, Experimental)
-class MOVER_API UAsyncNavWalkingMode : public UBaseMovementMode
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Experimental)
+class UAsyncNavWalkingMode : public UBaseMovementMode
 {
 	GENERATED_BODY()
 
 public:
-	UAsyncNavWalkingMode();
+	UE_API UAsyncNavWalkingMode();
 
-	virtual void Activate() override;
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void Activate() override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
 	/**
 	 * Whether or not the actor should sweep for collision geometry while walking.
@@ -85,15 +87,15 @@ public:
 	 * @param NavData				NavigationDataInterface to search TestLocation for
 	 * @return True if projection was performed (successfully or not)
 	 */
-	virtual bool FindNavFloor(const FVector& TestLocation, FNavLocation& OutNavFloorLocation, const INavigationDataInterface* NavData) const;
+	UE_API virtual bool FindNavFloor(const FVector& TestLocation, FNavLocation& OutNavFloorLocation, const INavigationDataInterface* NavData) const;
 
 	// Returns the active turn generator. Note: you will need to cast the return value to the generator you expect to get, it can also be none
 	UFUNCTION(BlueprintPure, Category = Mover)
-	UObject* GetTurnGenerator();
+	UE_API UObject* GetTurnGenerator();
 
 	// Sets the active turn generator to use the class provided. Note: To set it back to the default implementation pass in none
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	void SetTurnGeneratorClass(UPARAM(meta = (MustImplement = "/Script/Mover.TurnGeneratorInterface", AllowAbstract = "false")) TSubclassOf<UObject> TurnGeneratorClass);
+	UE_API void SetTurnGeneratorClass(UPARAM(meta = (MustImplement = "/Script/Mover.TurnGeneratorInterface", AllowAbstract = "false")) TSubclassOf<UObject> TurnGeneratorClass);
 
 protected:
 	/** Associated Movement component that will actually move the actor */
@@ -111,24 +113,26 @@ protected:
 	TObjectPtr<UObject> TurnGenerator;
 	
 	/** Get Navigation data for the actor. Returns null if there is no associated nav data. */
-	const INavigationDataInterface* GetNavData() const;
+	UE_API const INavigationDataInterface* GetNavData() const;
 
 	/** Performs trace for ProjectLocationFromNavMesh */
-	virtual void FindBestNavMeshLocation(const FVector& TraceStart, const FVector& TraceEnd, const FVector& CurrentFeetLocation, const FVector& TargetNavLocation, FHitResult& OutHitResult) const;
+	UE_API virtual void FindBestNavMeshLocation(const FVector& TraceStart, const FVector& TraceEnd, const FVector& CurrentFeetLocation, const FVector& TargetNavLocation, FHitResult& OutHitResult) const;
 
 	/**
 	 * Attempts to better align navmesh walking actors with underlying geometry (sometimes
 	 * navmesh can differ quite significantly from geometry).
 	 * Updates CachedProjectedNavMeshHitResult, access this for more info about hits.
 	 */
-	virtual FVector ProjectLocationFromNavMesh(float DeltaSeconds, const FVector& CurrentFeetLocation, const FVector& TargetNavLocation, float UpOffset, float DownOffset);
+	UE_API virtual FVector ProjectLocationFromNavMesh(float DeltaSeconds, const FVector& CurrentFeetLocation, const FVector& TargetNavLocation, float UpOffset, float DownOffset);
 
 
-	virtual void OnRegistered(const FName ModeName) override;
-	virtual void OnUnregistered() override;
+	UE_API virtual void OnRegistered(const FName ModeName) override;
+	UE_API virtual void OnUnregistered() override;
 
-	void CaptureFinalState(const FVector FinalLocation, const FRotator FinalRotation, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const;
+	UE_API void CaptureFinalState(const FVector FinalLocation, const FRotator FinalRotation, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const;
 
 	TWeakObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
  
 };
+
+#undef UE_API

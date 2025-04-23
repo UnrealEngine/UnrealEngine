@@ -10,51 +10,53 @@
 
 #include "PCGStaticMeshSpawner.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGInstanceDataPackerBase;
 class UPCGMeshSelectorBase;
 class UPCGSpatialData;
 struct FPCGContext;
 class UStaticMesh;
 
-UCLASS(BlueprintType, ClassGroup = (Procedural), meta = (PrioritizeCategories = "Settings"))
-class PCG_API UPCGStaticMeshSpawnerSettings : public UPCGSettings
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (PrioritizeCategories = "Settings"))
+class UPCGStaticMeshSpawnerSettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer);
+	UE_API UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer);
 
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
-	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
+	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("StaticMeshSpawner")); }
-	virtual FText GetDefaultNodeTitle() const override;
+	UE_API virtual FText GetDefaultNodeTitle() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
-	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
+	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 #endif
 	virtual bool UseSeed() const override { return true; }
 
 protected:
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
-	virtual FPCGElementPtr CreateElement() const override;
+	UE_API virtual FPCGElementPtr CreateElement() const override;
 	// ~End UPCGSettings interface
 
 public:
 	// ~Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	// ~End UObject interface
 #endif
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetMeshSelectorType(TSubclassOf<UPCGMeshSelectorBase> InMeshSelectorType);
+	UE_API void SetMeshSelectorType(TSubclassOf<UPCGMeshSelectorBase> InMeshSelectorType);
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetInstancePackerType(TSubclassOf<UPCGInstanceDataPackerBase> InInstancePackerType);
+	UE_API void SetInstancePackerType(TSubclassOf<UPCGInstanceDataPackerBase> InInstancePackerType);
 
 public:
 	/** Defines the method of mesh selection per input data */
@@ -116,21 +118,23 @@ public:
 	bool bWarnOnIdenticalSpawn = true;
 
 protected:
-	void RefreshMeshSelector();
-	void RefreshInstancePacker();
+	UE_API void RefreshMeshSelector();
+	UE_API void RefreshInstancePacker();
 };
 
-class PCG_API FPCGStaticMeshSpawnerElement : public IPCGElement
+class FPCGStaticMeshSpawnerElement : public IPCGElement
 {
 public:
-	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
+	UE_API virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 
 protected:
-	virtual FPCGContext* CreateContext() override;
-	virtual bool PrepareDataInternal(FPCGContext* Context) const override;
-	virtual bool ExecuteInternal(FPCGContext* Context) const override;
-	virtual void AbortInternal(FPCGContext* Context) const override;
-	void SpawnStaticMeshInstances(FPCGStaticMeshSpawnerContext* Context, const FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;
+	UE_API virtual FPCGContext* CreateContext() override;
+	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
+	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	UE_API virtual void AbortInternal(FPCGContext* Context) const override;
+	UE_API void SpawnStaticMeshInstances(FPCGStaticMeshSpawnerContext* Context, const FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
 };
+
+#undef UE_API

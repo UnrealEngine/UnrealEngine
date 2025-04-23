@@ -5,6 +5,8 @@
 #include "RigUnit_AnimNextModuleEvents.h"
 #include "RigUnit_AnimNextModuleEventDependencies.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 class URigVMController;
 class URigVMNode;
 
@@ -18,14 +20,14 @@ public:
 };
 
 USTRUCT(meta=(Hidden, Category="Dependencies", NodeColor="0, 1, 1", Keywords="Prerequisite,Subsequent,TickFunction"))
-struct ANIMNEXT_API FRigUnit_AnimNextModuleDependenciesBase : public FRigUnit_AnimNextBase
+struct FRigUnit_AnimNextModuleDependenciesBase : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
 	FRigUnit_AnimNextModuleDependenciesBase() = default;
 
 	// FRigVMStruct interface
-	virtual TArray<FRigVMUserWorkflow> GetSupportedWorkflows(const UObject* InSubject) const override;
+	UE_API virtual TArray<FRigVMUserWorkflow> GetSupportedWorkflows(const UObject* InSubject) const override;
 
 	// The execution result
 	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "Events", meta = (Input, Output))
@@ -34,24 +36,26 @@ struct ANIMNEXT_API FRigUnit_AnimNextModuleDependenciesBase : public FRigUnit_An
 
 /** Adds execution dependencies between module events and other systems */
 USTRUCT(meta=(DisplayName="Add Dependencies"))
-struct ANIMNEXT_API FRigUnit_AnimNextModuleAddDependencies : public FRigUnit_AnimNextModuleDependenciesBase
+struct FRigUnit_AnimNextModuleAddDependencies : public FRigUnit_AnimNextModuleDependenciesBase
 {
 	GENERATED_BODY()
 
 	FRigUnit_AnimNextModuleAddDependencies() = default;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /** Removes execution dependencies between module events and some systems */
 USTRUCT(meta=(DisplayName="Remove Dependencies"))
-struct ANIMNEXT_API FRigUnit_AnimNextModuleRemoveDependencies : public FRigUnit_AnimNextModuleDependenciesBase
+struct FRigUnit_AnimNextModuleRemoveDependencies : public FRigUnit_AnimNextModuleDependenciesBase
 {
 	GENERATED_BODY()
 
 	FRigUnit_AnimNextModuleRemoveDependencies() = default;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
+
+#undef UE_API

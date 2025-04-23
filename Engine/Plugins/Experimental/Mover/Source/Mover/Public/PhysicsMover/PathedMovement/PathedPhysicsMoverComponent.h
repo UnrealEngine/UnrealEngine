@@ -6,46 +6,48 @@
 #include "PathedMovementTypes.h"
 #include "PathedPhysicsMoverComponent.generated.h"
 
+#define UE_API MOVER_API
+
 class UPathedPhysicsDebugDrawComponent;
 class UMoverPathedPhysicsLiaisonComponent;
 
-UCLASS(BlueprintType, meta = (BlueprintSpawnableComponent))
-class MOVER_API UPathedPhysicsMoverComponent : public UMoverComponent
+UCLASS(MinimalAPI, BlueprintType, meta = (BlueprintSpawnableComponent))
+class UPathedPhysicsMoverComponent : public UMoverComponent
 {
 	GENERATED_BODY()
 
 public:
-	UPathedPhysicsMoverComponent();
+	UE_API UPathedPhysicsMoverComponent();
 
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void InitializeComponent() override;
-	virtual void UninitializeComponent() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void UninitializeComponent() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	
 	UFUNCTION(BlueprintCallable, Category = PathedMover)
-	bool IsMoving() const;
+	UE_API bool IsMoving() const;
 
 	UFUNCTION(BlueprintCallable, Category = PathedMover)
-	void SetIsMoving(bool bShouldMove);
+	UE_API void SetIsMoving(bool bShouldMove);
 
 	UFUNCTION(BlueprintCallable, Category = PathedMover)
-	bool IsInReverse() const;
+	UE_API bool IsInReverse() const;
 
 	UFUNCTION(BlueprintCallable, Category = PathedMover)
-	void SetPlaybackDirection(bool bPlayForward);
+	UE_API void SetPlaybackDirection(bool bPlayForward);
 
 	UFUNCTION(BlueprintCallable, Category = PathedMover)
 	EPathedPhysicsPlaybackBehavior GetDefaultPlaybackBehavior() const { return DefaultPlaybackBehavior; }
 
 	UFUNCTION(BlueprintCallable, Category = PathedMover)
-	void SetDefaultPlaybackBehavior(EPathedPhysicsPlaybackBehavior PlaybackBehavior);
+	UE_API void SetDefaultPlaybackBehavior(EPathedPhysicsPlaybackBehavior PlaybackBehavior);
 
 	UFUNCTION(BlueprintCallable, Category = PathedMover)
-	bool IsJointEnabled() const;
+	UE_API bool IsJointEnabled() const;
 
 	bool ShouldMoveOnSpawn() const { return bAutoMoveOnSpawn; }
 
@@ -58,15 +60,15 @@ public:
 	 * If a more gradual origin shift is desired, it's up to the caller to set this with a small lerp delta each frame.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PathedMover)
-	void SetPathOriginTransform(const FTransform& NewPathOrigin);
+	UE_API void SetPathOriginTransform(const FTransform& NewPathOrigin);
 
 	UFUNCTION(BlueprintCallable, Category = PathedMover)
-	const FTransform& GetPathOriginTransform() const;
+	UE_API const FTransform& GetPathOriginTransform() const;
 
 	//@todo DanH: See if Core will let me move DEFINE_PASSKEY into the engine
 	//DEFINE_PASSKEY(UMoverPathedPhysicsLiaisonComponent, bool, IsMoving);
 	//void NotifyIsMovingChanged(FIsMovingPasskey bIsMoving);
-	void NotifyIsMovingChanged(bool bIsMoving);
+	UE_API void NotifyIsMovingChanged(bool bIsMoving);
 
 protected:
 	/** Whether to start moving along the path immediately upon beginning play */
@@ -108,3 +110,5 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UPathedPhysicsDebugDrawComponent> DebugDrawComp;
 };
+
+#undef UE_API

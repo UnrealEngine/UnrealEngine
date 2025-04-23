@@ -37,7 +37,7 @@ struct FMassNetworkID : public FSequentialIDBase
 
 /** Float encoded in int16, 1cm accuracy. */
 USTRUCT()
-struct MASSCOMMON_API FMassInt16Real
+struct FMassInt16Real
 {
 	GENERATED_BODY()
 
@@ -72,7 +72,7 @@ protected:
 
 /** Float encoded in int16, 10cm accuracy. */
 USTRUCT()
-struct MASSCOMMON_API FMassInt16Real10
+struct FMassInt16Real10
 {
 	GENERATED_BODY()
 
@@ -109,7 +109,7 @@ protected:
 
 /** Vector which components are in range [-1..1], encoded in signed bytes. */
 USTRUCT()
-struct MASSCOMMON_API FMassSnorm8Vector
+struct FMassSnorm8Vector
 {
 	GENERATED_BODY()
 
@@ -147,7 +147,7 @@ protected:
 
 /** Vector2D which components are in range [-1..1], encoded in signed bytes. */
 USTRUCT()
-struct MASSCOMMON_API FMassSnorm8Vector2D
+struct FMassSnorm8Vector2D
 {
 	GENERATED_BODY()
 
@@ -191,7 +191,7 @@ protected:
 
 /** Real in range [0..1], encoded in signed bytes. */
 USTRUCT()
-struct MASSCOMMON_API FMassUnorm8Real
+struct FMassUnorm8Real
 {
 	GENERATED_BODY()
 
@@ -221,7 +221,7 @@ protected:
 
 /** Vector encoded in int16, 1cm accuracy. */
 USTRUCT()
-struct MASSCOMMON_API FMassInt16Vector
+struct FMassInt16Vector
 {
 	GENERATED_BODY()
 
@@ -256,7 +256,7 @@ protected:
 
 /** Vector2D encoded in int16, 1cm accuracy. */
 USTRUCT()
-struct MASSCOMMON_API FMassInt16Vector2D
+struct FMassInt16Vector2D
 {
 	GENERATED_BODY()
 

@@ -6,19 +6,21 @@
 
 #include "PCGVolume.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGComponent;
 
-UCLASS(BlueprintType, DisplayName = "PCG Volume")
-class PCG_API APCGVolume : public AVolume
+UCLASS(MinimalAPI, BlueprintType, DisplayName = "PCG Volume")
+class APCGVolume : public AVolume
 {
 	GENERATED_BODY()
 
 public:
-	APCGVolume(const FObjectInitializer& ObjectInitializer);
+	UE_API APCGVolume(const FObjectInitializer& ObjectInitializer);
 
 	//~ Begin AActor Interface
 #if WITH_EDITOR
-	virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
+	UE_API virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
 	virtual FName GetCustomIconName() const { return NAME_None; }
 #endif // WITH_EDITOR
 	//~ End AActor Interface
@@ -26,3 +28,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PCG)
 	TObjectPtr<UPCGComponent> PCGComponent;
 };
+
+#undef UE_API

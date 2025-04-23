@@ -6,12 +6,14 @@
 
 #include "HarmonixDsp/Parameters/Parameter.h"
 
+#define UE_API HARMONIXDSP_API
+
 namespace Harmonix::Dsp::Effects
 {
 	/**
 	 * @brief A filter that cross-fades between a low-pass filter, the dry signal, and a high-pass filter on one "knob".
 	 */
-	class HARMONIXDSP_API FDjFilter
+	class FDjFilter
 	{
 	public:
 		/**
@@ -52,11 +54,11 @@ namespace Harmonix::Dsp::Effects
 		 */
 		Parameters::TParameter<float> DeadZoneSize{ 0.01f, 0.5f, 0.1f };
 
-		explicit FDjFilter(float InSampleRate);
+		UE_API explicit FDjFilter(float InSampleRate);
 		
-		void Reset(float InSampleRate);
+		UE_API void Reset(float InSampleRate);
 
-		void Process(const Audio::FAlignedFloatBuffer& InBuffer, Audio::FAlignedFloatBuffer& OutBuffer);
+		UE_API void Process(const Audio::FAlignedFloatBuffer& InBuffer, Audio::FAlignedFloatBuffer& OutBuffer);
 
 	private:
 		Audio::FStateVariableFilter Filter;
@@ -66,3 +68,5 @@ namespace Harmonix::Dsp::Effects
 		float LastWetGain;
 	};
 }
+
+#undef UE_API

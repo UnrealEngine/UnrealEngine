@@ -15,6 +15,8 @@
 
 #include "InstancedActorsManager.generated.h"
 
+#define UE_API INSTANCEDACTORS_API
+
 
 class UInstancedActorsModifierVolumeComponent;
 class UInstancedActorsSubsystem;
@@ -64,13 +66,13 @@ DECLARE_STATS_GROUP(TEXT("InstanceActor Rendering"), STATGROUP_InstancedActorsRe
  * Spawned and populated *offline* by UInstancedActorsSubsystem::InstanceActor. Offline population ensures client & server
  * both load the same stable instance data and can commonly refer to instances by index as such.
  */
-UCLASS(Config = Mass)
-class INSTANCEDACTORS_API AInstancedActorsManager : public APartitionActor, public ISMInstanceManager, public IActorInstanceManagerInterface
+UCLASS(MinimalAPI, Config = Mass)
+class AInstancedActorsManager : public APartitionActor, public ISMInstanceManager, public IActorInstanceManagerInterface
 {
 	GENERATED_BODY()
 
 public:
-	AInstancedActorsManager();
+	UE_API AInstancedActorsManager();
 
 	/** 
 	 * Adds modifiers already registered with InInstancedActorSubsystem and either calls InitializeModifyAndSpawnEntities to spawn
@@ -78,7 +80,7 @@ public:
 	 * Called either in BeginPlay if InInstancedActorSubsystem was already initialized or latently once it is, in
 	 * UInstancedActorsSubsystem::Initialize
 	 */
-	void OnAddedToSubsystem(UInstancedActorsSubsystem& InInstancedActorSubsystem, FInstancedActorsManagerHandle InManagerHandle);
+	UE_API void OnAddedToSubsystem(UInstancedActorsSubsystem& InInstancedActorSubsystem, FInstancedActorsManagerHandle InManagerHandle);
 
 	FInstancedActorsManagerHandle GetManagerHandle() const;
 
@@ -86,7 +88,7 @@ public:
 	 * Performs setup after all Instances have been loaded. Canonically called from PostLoad(), but may need to be called manually
 	 * if this AInstancedActorsManager is created at cook/runtime
 	 */
-	void SetupLoadedInstances();
+	UE_API void SetupLoadedInstances();
 
 	/** 
 	 * Initializes all PerActorClassInstanceData, applies pre-spawn modifiers, spawns entities then applies post-spawn modifiers.
@@ -94,14 +96,14 @@ public:
 	 * Called either directly in OnAddedToSubsystem or deferred and time-sliced in UInstancedActorsSubsystem::Tick if
 	 * IA.DeferSpawnEntities is enabled.
 	 */
-	void InitializeModifyAndSpawnEntities();
+	UE_API void InitializeModifyAndSpawnEntities();
 
 	/** @return true if InstanceTransforms have been consumed to spawn Mass entities in InitializeModifyAndSpawnEntities */
 	bool HasSpawnedEntities() const;
 
 #if WITH_EDITOR
 	/** Adds an instance of ActorClass at InstanceTransform location to instance data */
-	FInstancedActorsInstanceHandle AddActorInstance(TSubclassOf<AActor> ActorClass, FTransform InstanceTransform, bool bWorldSpace = true, const FInstancedActorsTagSet& AdditionalInstanceTags = FInstancedActorsTagSet());
+	UE_API FInstancedActorsInstanceHandle AddActorInstance(TSubclassOf<AActor> ActorClass, FTransform InstanceTransform, bool bWorldSpace = true, const FInstancedActorsTagSet& AdditionalInstanceTags = FInstancedActorsTagSet());
 
 	/**
 	 * Removes all instance data for InstanceHandle.
@@ -114,11 +116,11 @@ public:
 	 *
 	 * @see IA.CompactInstances console command
 	 */
-	bool RemoveActorInstance(const FInstancedActorsInstanceHandle& InstanceToRemove);
+	UE_API bool RemoveActorInstance(const FInstancedActorsInstanceHandle& InstanceToRemove);
 #endif
 
 	/** Searches PerActorClassInstanceData, returning the IAD with matching UInstancedActorsData::ID, if any(nullptr otherwise) */
-	UInstancedActorsData* FindInstanceDataByID(uint16 InstanceDataID) const;
+	UE_API UInstancedActorsData* FindInstanceDataByID(uint16 InstanceDataID) const;
 
 	/** @return the full set of instance data for this manager */
 	TConstArrayView<TObjectPtr<UInstancedActorsData>> GetAllInstanceData() const;
@@ -131,18 +133,18 @@ public:
 	 *
 	 * Note: Any RuntimeRemoveInstances that have already been removed are safely skipped.
 	 */
-	void RuntimeRemoveAllInstances();
+	UE_API void RuntimeRemoveAllInstances();
 
 	/** @return the current valid instance count (i.e: NumInstances - FreeList.Num()) sum for all instance datas */
-	int32 GetNumValidInstances() const;
+	UE_API int32 GetNumValidInstances() const;
 
-	bool HasAnyValidInstances() const;
+	UE_API bool HasAnyValidInstances() const;
 
 	/**
 	 * @return true if InstanceHandle refers to this manager and we have current information for an
 	 *	instance at InstanceHandle.InstanceIndex in InstanceHandle.InstancedActorData  
 	 */
-	bool IsValidInstance(const FInstancedActorsInstanceHandle& InstanceHandle) const;
+	UE_API bool IsValidInstance(const FInstancedActorsInstanceHandle& InstanceHandle) const;
 
 	/** @return world space cumulative instance bounds. Only valid after BeginPlay. */
 	FBox GetInstanceBounds() const;
@@ -167,8 +169,8 @@ public:
 	 * @param Operation Function to call for each instance found within QueryBounds
 	 * @return false if InOperation ever returned false to break iteration, true otherwise.
 	 */
-	bool ForEachInstance(FInstanceOperationFunc Operation) const;
-	bool ForEachInstance(FInstanceOperationFunc Operation, FInstancedActorsIterationContext& IterationContext, TOptional<FInstancedActorDataPredicateFunc> InstancedActorDataPredicate = TOptional<FInstancedActorDataPredicateFunc>()) const;
+	UE_API bool ForEachInstance(FInstanceOperationFunc Operation) const;
+	UE_API bool ForEachInstance(FInstanceOperationFunc Operation, FInstancedActorsIterationContext& IterationContext, TOptional<FInstancedActorDataPredicateFunc> InstancedActorDataPredicate = TOptional<FInstancedActorDataPredicateFunc>()) const;
 
 	/**
 	 * Call InOperation for each valid instance in this manager whose location falls within QueryBounds. Prior to entity spawning in BeginPlay, this iterates valid
@@ -190,7 +192,7 @@ public:
 	 * @param bTestActorsIfSpawned if true then when an instance is found to overlap given bounds, and it has an actor 
 	 *	spawned associated with it, then the actor itself will be tested against the bounds for more precise test.
 	 */
-	bool HasInstancesOfClass(const FBox& QueryBounds, TSubclassOf<AActor> ActorClass, const bool bTestActorsIfSpawned = false
+	UE_API bool HasInstancesOfClass(const FBox& QueryBounds, TSubclassOf<AActor> ActorClass, const bool bTestActorsIfSpawned = false
 		, const EInstancedActorsBulkLODMask AllowedLODs = EInstancedActorsBulkLODMask::All) const;
 
 	/** 
@@ -202,20 +204,20 @@ public:
 		, const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform & InstanceTransform);
 
 	/** Outputs instance metrics to Ar */
-	void AuditInstances(FOutputDevice& Ar, bool bDebugDraw = false, float DebugDrawDuration = 10.0f) const;
+	UE_API void AuditInstances(FOutputDevice& Ar, bool bDebugDraw = false, float DebugDrawDuration = 10.0f) const;
 
 	/** Called by IA.CompactInstances console command to fully remove FreeList instances */
-	void CompactInstances(FOutputDevice& Ar);
+	UE_API void CompactInstances(FOutputDevice& Ar);
 
-	void AddModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume);
-	void RemoveModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume);
-	void RemoveAllModifierVolumes();
+	UE_API void AddModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume);
+	UE_API void RemoveModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume);
+	UE_API void RemoveAllModifierVolumes();
 
 	/** Request the persistent data system to re-save this managers persistent data */
-	void RequestPersistentDataSave();
+	UE_API void RequestPersistentDataSave();
 
 	/** Helper function to deduce appropriate instanced static mesh bounds for ActorClass */
-	static FBox CalculateBounds(TSubclassOf<AActor> ActorClass);
+	static UE_API FBox CalculateBounds(TSubclassOf<AActor> ActorClass);
 
 	/** @return the Mass entity manager used to spawn entities. Valid only after BeginPlay */
 	TSharedPtr<FMassEntityManager> GetMassEntityManager() const;
@@ -227,30 +229,30 @@ public:
 
 	//~ Begin APartitionActor Overrides
 #if WITH_EDITOR
-	virtual uint32 GetDefaultGridSize(UWorld* InWorld) const override;
-	virtual FGuid GetGridGuid() const override;
-	void SetGridGuid(const FGuid& InGuid);
+	UE_API virtual uint32 GetDefaultGridSize(UWorld* InWorld) const override;
+	UE_API virtual FGuid GetGridGuid() const override;
+	UE_API void SetGridGuid(const FGuid& InGuid);
 #endif
 	//~ End APartitionActor Overrides
 
-	static void UpdateInstanceStats(int32 InstanceCount, EInstancedActorsBulkLOD LODMode, bool Increment);
+	static UE_API void UpdateInstanceStats(int32 InstanceCount, EInstancedActorsBulkLOD LODMode, bool Increment);
 
 	/**
 	 * Registers Components as related to InstanceData for IActorInstanceManagerInterface-related purposes.
 	 */
-	void RegisterInstanceDatasComponents(const UInstancedActorsData& InstanceData, TConstArrayView<TObjectPtr<UInstancedStaticMeshComponent>> Components);
+	UE_API void RegisterInstanceDatasComponents(const UInstancedActorsData& InstanceData, TConstArrayView<TObjectPtr<UInstancedStaticMeshComponent>> Components);
 
 	/**
 	 * Unregisters Component from IActorInstanceManagerInterface-related tracking. Note that the function will assert
 	 * whether the Component has been registered in the first place
 	 */
-	void UnregisterInstanceDatasComponent(UInstancedStaticMeshComponent& Component);
+	UE_API void UnregisterInstanceDatasComponent(UInstancedStaticMeshComponent& Component);
 
-	virtual void CreateISMComponents(const FInstancedActorsVisualizationDesc& VisualizationDesc, FConstSharedStruct SharedSettings
+	UE_API virtual void CreateISMComponents(const FInstancedActorsVisualizationDesc& VisualizationDesc, FConstSharedStruct SharedSettings
 		, TArray<TObjectPtr<UInstancedStaticMeshComponent>>& OutComponents, const bool bEditorPreviewISMCs = false);
 
 	//~ Begin UObject Overrides
-	virtual void Serialize(FStructuredArchive::FRecord Record) override;
+	UE_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	//~ End UObject Overrides
 
 protected:
@@ -259,25 +261,25 @@ protected:
 
 	//~ Begin AActor Overrides
 #if UE_WITH_IRIS
-	virtual void BeginReplication() override;
+	UE_API virtual void BeginReplication() override;
 #endif
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual bool IsHLODRelevant() const override;
-	virtual void PostLoad() override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual bool IsHLODRelevant() const override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual bool IsUserManaged() const override { return true; }
-	virtual void GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const override;
+	UE_API virtual void GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const override;
 #endif
 	//~ End AActor Overrides
 
 	//~ Begin IActorInstanceManagerInterface Overrides
-	virtual int32 ConvertCollisionIndexToInstanceIndex(int32 InIndex, const UPrimitiveComponent* RelevantComponent) const override;
-	virtual AActor* FindActor(const FActorInstanceHandle& Handle) override;
-	virtual AActor* FindOrCreateActor(const FActorInstanceHandle& Handle) override;
-	virtual UClass* GetRepresentedClass(const int32 InstanceIndex) const override;
-	virtual ULevel* GetLevelForInstance(const int32 InstanceIndex) const override;
-	virtual FTransform GetTransform(const FActorInstanceHandle& Handle) const override;
+	UE_API virtual int32 ConvertCollisionIndexToInstanceIndex(int32 InIndex, const UPrimitiveComponent* RelevantComponent) const override;
+	UE_API virtual AActor* FindActor(const FActorInstanceHandle& Handle) override;
+	UE_API virtual AActor* FindOrCreateActor(const FActorInstanceHandle& Handle) override;
+	UE_API virtual UClass* GetRepresentedClass(const int32 InstanceIndex) const override;
+	UE_API virtual ULevel* GetLevelForInstance(const int32 InstanceIndex) const override;
+	UE_API virtual FTransform GetTransform(const FActorInstanceHandle& Handle) const override;
 	//~ End IActorInstanceManagerInterface Overrides
 
 	/** 
@@ -287,37 +289,37 @@ protected:
 	 * 						In this case, we still need to read Record to seek the archive past this IAD record consistently.
 	 * @param TimeDelta		Real time in seconds since serialization (0 when saving)
 	 */
-	void SerializeInstancePersistenceData(FStructuredArchive::FRecord Record, UInstancedActorsData* InstanceData, int64 TimeDelta) const;
+	UE_API void SerializeInstancePersistenceData(FStructuredArchive::FRecord Record, UInstancedActorsData* InstanceData, int64 TimeDelta) const;
 
 	/** Despawns all entities spawned by individual UInstancedActorsData instances. */
-	virtual void DespawnAllEntities();
+	UE_API virtual void DespawnAllEntities();
 
 	/** Attempts to run any 'pending' modifiers in ModifierVolumes where are appropriate to run given HasSpawnedEntities
 	 * Called in BeginPlay prior to, and then again after SpawnEntities. Also called in AddModifierVolume.
 	 * @see UInstancedActorsModifierBase::bRequiresSpawnedEntities
 	 */
-	void TryRunPendingModifiers();
+	UE_API void TryRunPendingModifiers();
 
 	/** Called when persistent data has been applied / restored */
-	void OnPersistentDataRestored();
+	UE_API void OnPersistentDataRestored();
 
 	/** Calculate cumulative local space instance bounds for all PerActorClassInstanceData */
-	FBox CalculateLocalInstanceBounds() const;
+	UE_API FBox CalculateLocalInstanceBounds() const;
 
 #if WITH_EDITOR
 public:
 	/** Helper function to create and initialize per-actor-class UInstancedActorsData's, optionally further partitioned by AdditionalInstanceTags */
-	UInstancedActorsData& GetOrCreateActorInstanceData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags, bool bCreateEditorPreviewISMCs = true);
+	UE_API UInstancedActorsData& GetOrCreateActorInstanceData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags, bool bCreateEditorPreviewISMCs = true);
 
 protected:
-	virtual UInstancedActorsData* CreateNextInstanceActorData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags);
+	UE_API virtual UInstancedActorsData* CreateNextInstanceActorData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags);
 
 	/** Used to set the right properties on the editor ISMCs so we can do per-instance selection. */
-	virtual void PreRegisterAllComponents() override;
+	UE_API virtual void PreRegisterAllComponents() override;
 #endif
 
 	/** Configures given ISMComponent for editor-preview purposes */
-	static void SetUpEditorPreviewISMComponent(TNotNull<UInstancedStaticMeshComponent*> ISMComponent);
+	static UE_API void SetUpEditorPreviewISMComponent(TNotNull<UInstancedStaticMeshComponent*> ISMComponent);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedActorsSubsystem> InstancedActorSubsystem;
@@ -394,29 +396,29 @@ private:
 #endif
 
 	//~ Begin ISMInstanceManager Overrides
-	virtual FText GetSMInstanceDisplayName(const FSMInstanceId& InstanceId) const override;
-	virtual FText GetSMInstanceTooltip(const FSMInstanceId& InstanceId) const override;
-	virtual bool CanEditSMInstance(const FSMInstanceId& InstanceId) const override;
-	virtual bool CanMoveSMInstance(const FSMInstanceId& InstanceId, const ETypedElementWorldType WorldType) const override;
-	virtual bool GetSMInstanceTransform(const FSMInstanceId& InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace = false) const override;
-	virtual bool SetSMInstanceTransform(const FSMInstanceId& InstanceId, const FTransform& InstanceTransform, bool bWorldSpace = false, bool bMarkRenderStateDirty = false, bool bTeleport = false) override;
-	virtual void NotifySMInstanceMovementStarted(const FSMInstanceId& InstanceId) override;
-	virtual void NotifySMInstanceMovementOngoing(const FSMInstanceId& InstanceId) override;
-	virtual void NotifySMInstanceMovementEnded(const FSMInstanceId& InstanceId) override;
-	virtual void NotifySMInstanceSelectionChanged(const FSMInstanceId& InstanceId, const bool bIsSelected) override;
-	virtual bool DeleteSMInstances(TArrayView<const FSMInstanceId> InstanceIds) override;
-	virtual bool DuplicateSMInstances(TArrayView<const FSMInstanceId> InstanceIds, TArray<FSMInstanceId>& OutNewInstanceIds) override;
+	UE_API virtual FText GetSMInstanceDisplayName(const FSMInstanceId& InstanceId) const override;
+	UE_API virtual FText GetSMInstanceTooltip(const FSMInstanceId& InstanceId) const override;
+	UE_API virtual bool CanEditSMInstance(const FSMInstanceId& InstanceId) const override;
+	UE_API virtual bool CanMoveSMInstance(const FSMInstanceId& InstanceId, const ETypedElementWorldType WorldType) const override;
+	UE_API virtual bool GetSMInstanceTransform(const FSMInstanceId& InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace = false) const override;
+	UE_API virtual bool SetSMInstanceTransform(const FSMInstanceId& InstanceId, const FTransform& InstanceTransform, bool bWorldSpace = false, bool bMarkRenderStateDirty = false, bool bTeleport = false) override;
+	UE_API virtual void NotifySMInstanceMovementStarted(const FSMInstanceId& InstanceId) override;
+	UE_API virtual void NotifySMInstanceMovementOngoing(const FSMInstanceId& InstanceId) override;
+	UE_API virtual void NotifySMInstanceMovementEnded(const FSMInstanceId& InstanceId) override;
+	UE_API virtual void NotifySMInstanceSelectionChanged(const FSMInstanceId& InstanceId, const bool bIsSelected) override;
+	UE_API virtual bool DeleteSMInstances(TArrayView<const FSMInstanceId> InstanceIds) override;
+	UE_API virtual bool DuplicateSMInstances(TArrayView<const FSMInstanceId> InstanceIds, TArray<FSMInstanceId>& OutNewInstanceIds) override;
 	//~ End ISMInstanceManager Overrides
 
 	/**
 	 * Try to extract the actor from the provided handle or from associated Mass Entity.
 	 * When unable to retrieve it returns nullptr but also the associated EntityView so caller could reuse it to create the actor.
 	 */
-	AActor* FindActorInternal(const FActorInstanceHandle& Handle, FMassEntityView& OutEntityView, bool bEnsureOnMissingInstanceDataOrMassEntity) const;
+	UE_API AActor* FindActorInternal(const FActorInstanceHandle& Handle, FMassEntityView& OutEntityView, bool bEnsureOnMissingInstanceDataOrMassEntity) const;
 
-	AActor* GetActorForInstance(const UInstancedActorsData& InstanceData, const int32 InstancedActorIndex) const;
+	UE_API AActor* GetActorForInstance(const UInstancedActorsData& InstanceData, const int32 InstancedActorIndex) const;
 
-	FInstancedActorsInstanceHandle ActorInstanceHandleFromFSMInstanceId(const FSMInstanceId& InstanceId) const;
+	UE_API FInstancedActorsInstanceHandle ActorInstanceHandleFromFSMInstanceId(const FSMInstanceId& InstanceId) const;
 };
 
 
@@ -464,3 +466,5 @@ FORCEINLINE UInstancedActorsSubsystem& AInstancedActorsManager::GetInstancedActo
 	check(InstancedActorSubsystem);
 	return *InstancedActorSubsystem;
 }
+
+#undef UE_API

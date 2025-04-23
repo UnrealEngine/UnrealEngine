@@ -7,6 +7,8 @@
 #include "ConvexVolume.h"
 #include "MassLODTypes.h"
 
+#define UE_API MASSLOD_API
+
 #define DECLARE_CONDITIONAL_MEMBER_ACCESSORS( Condition, MemberType, MemberName ) \
 template <bool Condition, typename TemplateClass> static FORCEINLINE typename TEnableIf< Condition, MemberType>::Type Get##MemberName(TemplateClass& Obj, MemberType DefaultValue) { return Obj.MemberName; } \
 template <bool Condition, typename TemplateClass> static FORCEINLINE typename TEnableIf<!Condition, MemberType>::Type Get##MemberName(TemplateClass& Obj, MemberType DefaultValue) { return DefaultValue; } \
@@ -158,14 +160,14 @@ struct FViewerLODInfo
 /**
  * Base struct for the LOD calculation helpers
  */
-struct MASSLOD_API FMassLODBaseLogic
+struct FMassLODBaseLogic
 {
 	FMassLODBaseLogic(bool bShouldBuildFrustumData)
 		: bBuildFrustumData(bShouldBuildFrustumData)
 	{}
 
 protected:
-	void CacheViewerInformation(TConstArrayView<FViewerInfo> ViewerInfos);
+	UE_API void CacheViewerInformation(TConstArrayView<FViewerInfo> ViewerInfos);
 
 	/** Per viewer LOD information conditional fragment accessors */
 	DECLARE_CONDITIONAL_MEMBER_ARRAY_ACCESSORS(Condition, EMassLOD::Type, LODPerViewer);
@@ -196,3 +198,5 @@ private:
 	 */
 	bool bBuildFrustumData = true;
 };
+
+#undef UE_API

@@ -1,23 +1,27 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "MassProcessor.h"
 #include "MassNavMeshNavigationBoundaryProcessor.generated.h"
 
+#define UE_API MASSNAVMESHNAVIGATION_API
+
 /** Fills FMassNavigationEdgesFragment using FMassNavMeshShortPathFragment. */
-UCLASS()
-class MASSNAVMESHNAVIGATION_API UMassNavMeshNavigationBoundaryProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassNavMeshNavigationBoundaryProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassNavMeshNavigationBoundaryProcessor();
+	UE_API UMassNavMeshNavigationBoundaryProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

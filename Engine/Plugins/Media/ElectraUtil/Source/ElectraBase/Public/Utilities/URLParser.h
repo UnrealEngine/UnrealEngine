@@ -7,53 +7,55 @@
 #include "Containers/UnrealString.h"
 #include "Utilities/StringHelpers.h"
 
+#define UE_API ELECTRABASE_API
+
 
 namespace Electra
 {
 
-	class ELECTRABASE_API FURL_RFC3986
+	class FURL_RFC3986
 	{
 	public:
 		// Parses the given URL.
-		bool Parse(const FString& InURL);
+		UE_API bool Parse(const FString& InURL);
 		// Returns the scheme, if present. Does not include the :// sequence.
-		FString GetScheme() const;
+		UE_API FString GetScheme() const;
 		// Returns the host, if present.
-		FString GetHost() const;
+		UE_API FString GetHost() const;
 		// Returns the port, if present.
-		FString GetPort() const;
+		UE_API FString GetPort() const;
 		// Returns the path. Escape sequences will already be decoded.
-		FString GetPath() const;
+		UE_API FString GetPath() const;
 		// Returns the entire query string, if any, without the leading '?'. Escape sequences will still be present!
-		FString GetQuery() const;
+		UE_API FString GetQuery() const;
 		// Returns the fragment, if any, without the leading '#'. Escape sequences will already be decoded.
-		FString GetFragment() const;
+		UE_API FString GetFragment() const;
 		// Returns the full URL with or without query and fragment parts. Characters will be escaped if necessary.
-		FString Get(bool bIncludeQuery=true, bool bIncludeFragment=true);
+		UE_API FString Get(bool bIncludeQuery=true, bool bIncludeFragment=true);
 		// Returns the path (no scheme or host) with or without query and fragment parts. Characters will be escaped if necessary.
-		FString GetPath(bool bIncludeQuery, bool bIncludeFragment);
+		UE_API FString GetPath(bool bIncludeQuery, bool bIncludeFragment);
 		// Returns whether or not this URL is absolute (the scheme not being empty).
-		bool IsAbsolute() const;
+		UE_API bool IsAbsolute() const;
 		// Returns the path as individual components. Like GetPath() the components will have escape sequences already decoded.
-		bool GetPathComponents(TArray<FString>& OutPathComponents) const;
+		UE_API bool GetPathComponents(TArray<FString>& OutPathComponents) const;
 		// Returns the last path component (the "filename").
-		FString GetLastPathComponent() const;
+		UE_API FString GetLastPathComponent() const;
 		// Resolves the given (relative) URL against this one, which will be modified.
-		void ResolveWith(const FURL_RFC3986& Other);
+		UE_API void ResolveWith(const FURL_RFC3986& Other);
 		// Resolves a relative URL against this one.
-		FURL_RFC3986& ResolveWith(const FString& InChildURL);
+		UE_API FURL_RFC3986& ResolveWith(const FString& InChildURL);
 		// Resolves this URL (which should be relative) against the specified URL.
-		FURL_RFC3986& ResolveAgainst(const FString& InParentURL);
+		UE_API FURL_RFC3986& ResolveAgainst(const FString& InParentURL);
 
-		void SetScheme(const FString& InNewScheme);
-		void SetHost(const FString& InNewHost);
-		void SetPort(const FString& InNewPort);
-		void SetPath(const FString& InNewPath);
-		void SetQuery(const FString& InNewQuery);
-		void SetFragment(const FString& InNewFragment);
+		UE_API void SetScheme(const FString& InNewScheme);
+		UE_API void SetHost(const FString& InNewHost);
+		UE_API void SetPort(const FString& InNewPort);
+		UE_API void SetPath(const FString& InNewPath);
+		UE_API void SetQuery(const FString& InNewQuery);
+		UE_API void SetFragment(const FString& InNewFragment);
 
 		// Returns if this URL has the same origin as another one as per RFC 6454.
-		bool HasSameOriginAs(const FURL_RFC3986& Other);
+		UE_API bool HasSameOriginAs(const FURL_RFC3986& Other);
 
 		struct FQueryParam
 		{
@@ -61,31 +63,31 @@ namespace Electra
 			FString Value;
 		};
 		// Returns the query parameters as a list of name/value pairs.
-		void GetQueryParams(TArray<FQueryParam>& OutQueryParams, bool bPerformUrlDecoding, bool bSameNameReplacesValue=true);
+		UE_API void GetQueryParams(TArray<FQueryParam>& OutQueryParams, bool bPerformUrlDecoding, bool bSameNameReplacesValue=true);
 		// Returns the given query parameter string as a list of name/value pairs.
 		// The parameter string MUST NOT start with a '?'.
-		static void GetQueryParams(TArray<FQueryParam>& OutQueryParams, const FString& InQueryParameters, bool bPerformUrlDecoding, bool bSameNameReplacesValue=true);
+		static UE_API void GetQueryParams(TArray<FQueryParam>& OutQueryParams, const FString& InQueryParameters, bool bPerformUrlDecoding, bool bSameNameReplacesValue=true);
 
 		// Replaces query parameters in the URL.
-        void SetQueryParams(const TArray<FQueryParam>& InQueryParams);
+        UE_API void SetQueryParams(const TArray<FQueryParam>& InQueryParams);
 
 		// Updates existing parameters with new value or adds new parameters.
-        void AddOrUpdateQueryParams(const TArray<FQueryParam>& InQueryParams);
-		void AddOrUpdateQueryParams(const FString& InQueryParameters);
+        UE_API void AddOrUpdateQueryParams(const TArray<FQueryParam>& InQueryParams);
+		UE_API void AddOrUpdateQueryParams(const FString& InQueryParameters);
 
 		// Decodes %XX escaped sequences into their original characters. Appends to the output. Hence in and out must not be the same.
-		static bool UrlDecode(FString& OutResult, const FString& InUrlToDecode);
+		static UE_API bool UrlDecode(FString& OutResult, const FString& InUrlToDecode);
 		// Encodes characters not permitted in a URL into %XX escaped sequences. Appends to the output. Hence in and out must not be the same.
 		// A list of characters that should NOT be escaped, even if they normally would, can be passed. These characters must be strictly ASCII
 		// characters only. This is useful to prevent '/' path delimiters to be escaped if the string to be encoded represents a path.
-		static bool UrlEncode(FString& OutResult, const FString& InUrlToEncode, const FString& InCharsToKeep);
+		static UE_API bool UrlEncode(FString& OutResult, const FString& InUrlToEncode, const FString& InCharsToKeep);
 
 		// Returns the standard port for the given scheme. An empty string is returned if none is known.
-		static FString GetStandardPortForScheme(const FString& InScheme, bool bIgnoreCase=true);
+		static UE_API FString GetStandardPortForScheme(const FString& InScheme, bool bIgnoreCase=true);
 
 		// Returns a string containing the "sub-delims" chars that are permitted in the query string that do not
 		// need to be escaped.
-		static FString GetUrlEncodeSubDelimsChars();
+		static UE_API FString GetUrlEncodeSubDelimsChars();
 
 	private:
 		FString Scheme;
@@ -131,3 +133,4 @@ namespace Electra
 } // namespace Electra
 
 
+#undef UE_API

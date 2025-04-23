@@ -5,6 +5,8 @@
 
 #include "PCGDebug.generated.h"
 
+#define UE_API PCG_API
+
 class UStaticMesh;
 class UMaterialInterface;
 
@@ -17,12 +19,12 @@ enum class EPCGDebugVisScaleMethod : uint8
 };
 
 USTRUCT(BlueprintType)
-struct PCG_API FPCGDebugVisualizationSettings
+struct FPCGDebugVisualizationSettings
 {
 	GENERATED_BODY()
 
 public:
-	FPCGDebugVisualizationSettings();
+	UE_API FPCGDebugVisualizationSettings();
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Debug, meta = (ClampMin="0", EditCondition = "ScaleMethod != EPCGDebugVisScaleMethod::Extents && bDisplayProperties", EditConditionHides, HideEditConditionToggle))
 	float PointScale = 1.0f;
@@ -36,7 +38,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Debug, meta = (EditCondition = "bDisplayProperties", EditConditionHides, HideEditConditionToggle))
 	TSoftObjectPtr<UMaterialInterface> MaterialOverride;
 
-	TSoftObjectPtr<UMaterialInterface> GetMaterial() const;
+	UE_API TSoftObjectPtr<UMaterialInterface> GetMaterial() const;
 
 #if WITH_EDITORONLY_DATA
 	// This can be set false to hide the debugging properties.
@@ -44,3 +46,5 @@ public:
 	bool bDisplayProperties = true;
 #endif
 };
+
+#undef UE_API

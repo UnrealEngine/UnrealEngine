@@ -11,6 +11,8 @@
 
 #include "PCGPointData.generated.h"
 
+#define UE_API PCG_API
+
 struct FPCGProjectionParams;
 
 class AActor;
@@ -65,8 +67,8 @@ struct PCG_API UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointRefSemantics instea
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // TODO: Split this in "concrete" vs "api" class (needed for views)
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGPointData : public UPCGBasePointData
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGPointData : public UPCGBasePointData
 {
 	GENERATED_BODY()
 
@@ -74,50 +76,50 @@ public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointOctree instead")
 	typedef TOctree2<FPCGPointRef, FPCGPointRefSemantics> PointOctree;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//~Begin UObject Interface
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End UObject Interface
 
 	// Static helper to create an accessor on a data that doesn't yet exist, as accessors for point data don't rely on existing data.
-	static TUniquePtr<IPCGAttributeAccessor> CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false);
+	static UE_API TUniquePtr<IPCGAttributeAccessor> CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false);
 
 	// Get the functions to the accessor factory
-	static FPCGAttributeAccessorMethods GetPointAccessorMethods();
+	static UE_API FPCGAttributeAccessorMethods GetPointAccessorMethods();
 
 	// ~Begin UPCGBasePointData interface
 	virtual bool IsValidRef(const PCGPointOctree::FPointRef& InPointRef) const override { return Points.IsValidIndex(InPointRef.Index); }
 
-	virtual TArray<FTransform> GetTransformsCopy() const override;
+	UE_API virtual TArray<FTransform> GetTransformsCopy() const override;
 
-	virtual TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<float> GetDensityValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<FVector> GetBoundsMinValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<FVector> GetBoundsMaxValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<FVector4> GetColorValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<float> GetSteepnessValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<int32> GetSeedValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<int64> GetMetadataEntryValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<float> GetDensityValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<FVector> GetBoundsMinValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<FVector> GetBoundsMaxValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<FVector4> GetColorValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<float> GetSteepnessValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<int32> GetSeedValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<int64> GetMetadataEntryValueRange(bool bAllocate = true) override;
 
-	virtual TConstPCGValueRange<FTransform> GetConstTransformValueRange() const override;
-	virtual TConstPCGValueRange<float> GetConstDensityValueRange() const override;
-	virtual TConstPCGValueRange<FVector> GetConstBoundsMinValueRange() const override;
-	virtual TConstPCGValueRange<FVector> GetConstBoundsMaxValueRange() const override;
-	virtual TConstPCGValueRange<FVector4> GetConstColorValueRange() const override;
-	virtual TConstPCGValueRange<float> GetConstSteepnessValueRange() const override;
-	virtual TConstPCGValueRange<int32> GetConstSeedValueRange() const override;
-	virtual TConstPCGValueRange<int64> GetConstMetadataEntryValueRange() const override;
+	UE_API virtual TConstPCGValueRange<FTransform> GetConstTransformValueRange() const override;
+	UE_API virtual TConstPCGValueRange<float> GetConstDensityValueRange() const override;
+	UE_API virtual TConstPCGValueRange<FVector> GetConstBoundsMinValueRange() const override;
+	UE_API virtual TConstPCGValueRange<FVector> GetConstBoundsMaxValueRange() const override;
+	UE_API virtual TConstPCGValueRange<FVector4> GetConstColorValueRange() const override;
+	UE_API virtual TConstPCGValueRange<float> GetConstSteepnessValueRange() const override;
+	UE_API virtual TConstPCGValueRange<int32> GetConstSeedValueRange() const override;
+	UE_API virtual TConstPCGValueRange<int64> GetConstMetadataEntryValueRange() const override;
 	
-	virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) override;
+	UE_API virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) override;
 
-	virtual void CopyPointsTo(UPCGBasePointData* OutData, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const override;
+	UE_API virtual void CopyPointsTo(UPCGBasePointData* OutData, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const override;
 	// ~End UPCGBasePointData interface
 
 	// ~Begin UPCGSpatialData interface
 	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const { return this; }
 protected:
-	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	// ~End UPCGSpatialData interface
 
 public:
@@ -130,22 +132,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	virtual int32 GetNumPoints() const override { return Points.Num(); }
 
-	virtual void SetNumPoints(int32 InNumPoints, bool bInitializeValues = true) override;
+	UE_API virtual void SetNumPoints(int32 InNumPoints, bool bInitializeValues = true) override;
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	bool IsEmpty() const { return Points.IsEmpty(); }
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	FPCGPoint GetPoint(int32 Index) const;
+	UE_API FPCGPoint GetPoint(int32 Index) const;
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	void SetPoints(const TArray<FPCGPoint>& InPoints);
+	UE_API void SetPoints(const TArray<FPCGPoint>& InPoints);
 
-	TArray<FPCGPoint>& GetMutablePoints();
+	UE_API TArray<FPCGPoint>& GetMutablePoints();
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use GetPointOctree instead")
-	const PointOctree& GetOctree() const;
+	UE_API const PointOctree& GetOctree() const;
 	UE_DEPRECATED(5.6, "Use IsPointOctreeDirty instead")
 	bool IsOctreeDirty() const { return bOctreeOldIsDirty; }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -169,3 +171,5 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	mutable PointOctree Octree;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
+
+#undef UE_API

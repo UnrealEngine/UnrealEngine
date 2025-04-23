@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "TraitCore/TraitInterfaceUID.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	struct ITraitInterface;
@@ -33,7 +35,7 @@ namespace UE::AnimNext
 	 * 
 	 * Base type for all trait interfaces. Used for type safety.
 	 */
-	struct ANIMNEXTANIMGRAPH_API ITraitInterface
+	struct ITraitInterface
 	{
 		virtual ~ITraitInterface() {}
 
@@ -79,12 +81,14 @@ namespace UE::AnimNext
 	* This can be used during static init.
 	* See AUTO_REGISTER_ANIM_TRAIT_INTERFACE
 	*/
-	struct ANIMNEXTANIMGRAPH_API FTraitInterfaceStaticInitHook final
+	struct FTraitInterfaceStaticInitHook final
 	{
-		explicit FTraitInterfaceStaticInitHook(const TSharedPtr<UE::AnimNext::ITraitInterface>& InTraitInterface);
-		~FTraitInterfaceStaticInitHook();
+		UE_API explicit FTraitInterfaceStaticInitHook(const TSharedPtr<UE::AnimNext::ITraitInterface>& InTraitInterface);
+		UE_API ~FTraitInterfaceStaticInitHook();
 
 	private:
 		TSharedPtr<ITraitInterface> TraitInterface = nullptr;
 	};
 }
+
+#undef UE_API

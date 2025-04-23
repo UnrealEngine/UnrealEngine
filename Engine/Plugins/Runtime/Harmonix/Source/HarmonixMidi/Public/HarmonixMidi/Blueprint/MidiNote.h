@@ -4,6 +4,8 @@
 
 #include "MidiNote.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 /**
 * Helper struct for getting and assigning MidiNote values
 * Uses custom detail customization and custom pins for convenience in Editor
@@ -13,7 +15,7 @@
 * ranging from Midi::kMinNote to Midi::kMaxNote [0 - 127]
 */
 USTRUCT(BlueprintType, Meta = (DisplayName = "MIDI Note"))
-struct HARMONIXMIDI_API FMidiNote
+struct FMidiNote
 {
 	GENERATED_BODY()
 
@@ -39,25 +41,26 @@ struct HARMONIXMIDI_API FMidiNote
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Midi", meta=(ClampMin="0", ClampMax="127"))
 	uint8 NoteNumber = 60;
 
-	FText GetDisplayText() const;
+	UE_API FText GetDisplayText() const;
 
-	FName GetDisplayName() const;
+	UE_API FName GetDisplayName() const;
 
 	// note names formated enharmonic stile sharp with octave number (eg. C#4)
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	// takes a note name (eg C#4) and makes a FMidiNote struct from it
-	static FMidiNote FromString(const FString& NoteName);
+	static UE_API FMidiNote FromString(const FString& NoteName);
 
-	static uint8 NoteNumberFromString(const FString& NoteName);
+	static UE_API uint8 NoteNumberFromString(const FString& NoteName);
 
 #ifdef WITH_EDITOR
 
-	FString ToEditorString() const;
+	UE_API FString ToEditorString() const;
 
-	static FMidiNote FromEditorString(const FString& EditorName);
+	static UE_API FMidiNote FromEditorString(const FString& EditorName);
 
-	static uint8 NoteNumberFromEditorString(const FString& EditorName);
+	static UE_API uint8 NoteNumberFromEditorString(const FString& EditorName);
 #endif
 };
 
+#undef UE_API

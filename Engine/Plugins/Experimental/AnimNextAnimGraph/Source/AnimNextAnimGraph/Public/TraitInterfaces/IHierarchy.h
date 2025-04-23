@@ -36,13 +36,13 @@ namespace UE::AnimNext
 		ANIMNEXTANIMGRAPH_API static void GetStackChildren(const FExecutionContext& Context, const FTraitStackBinding& Binding, FChildrenArray& Children);
 
 		// Queries the trait stack of the specified binding and calls GetChildren for each trait, appending the result.
-		ANIMNEXTANIMGRAPH_API static void GetStackChildren(const FExecutionContext& Context, const FTraitBinding& Binding, FChildrenArray& Children);
+		static void GetStackChildren(const FExecutionContext& Context, const FTraitBinding& Binding, FChildrenArray& Children);
 
 		// Queries the trait stack and calls GetNumChildren for each trait, accumulating the result.
 		ANIMNEXTANIMGRAPH_API static uint32 GetNumStackChildren(const FExecutionContext& Context, const FTraitStackBinding& Binding);
 
 		// Queries the trait stack of the specified binding and calls GetNumChildren for each trait, accumulating the result.
-		ANIMNEXTANIMGRAPH_API static uint32 GetNumStackChildren(const FExecutionContext& Context, const FTraitBinding& Binding);
+		static uint32 GetNumStackChildren(const FExecutionContext& Context, const FTraitBinding& Binding);
 
 		// Queries the trait stack and then its forwarding children for a trait implementing the specified interface.
 		// The trait child found implementing the interface is returned

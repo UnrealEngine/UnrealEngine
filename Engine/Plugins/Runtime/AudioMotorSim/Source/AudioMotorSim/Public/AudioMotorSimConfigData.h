@@ -8,7 +8,7 @@
  *  Base struct containing configuration data for motor sim components
  */
 USTRUCT(BlueprintType)
-struct AUDIOMOTORSIM_API FAudioMotorSimConfigData
+struct FAudioMotorSimConfigData
 {
 	GENERATED_BODY()
 };

@@ -15,6 +15,8 @@
 
 #include "PCGPointArray.generated.h"
 
+#define UE_API PCG_API
+
 /**
  * Templated struct used to store NumValues of the same type.
  * If all values are equal then they are stored into the Value field and Values is not allocated
@@ -237,21 +239,21 @@ private:
 };
 
 USTRUCT()
-struct PCG_API FPCGPointArray
+struct FPCGPointArray
 {
 	GENERATED_BODY()
 public:
-	FPCGPointArray();
+	UE_API FPCGPointArray();
 
 	friend bool operator==(const FPCGPointArray&, const FPCGPointArray&) = default;
 
-	void SetNumPoints(int32 InNumPoints, bool bInitializeValues);
+	UE_API void SetNumPoints(int32 InNumPoints, bool bInitializeValues);
 	int32 GetNumPoints() const { return NumPoints; }
 		
-	EPCGPointNativeProperties GetAllocatedProperties() const;
-	void Allocate(EPCGPointNativeProperties InProperties);
-	void Free(EPCGPointNativeProperties InProperties);
-	void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements);
+	UE_API EPCGPointNativeProperties GetAllocatedProperties() const;
+	UE_API void Allocate(EPCGPointNativeProperties InProperties);
+	UE_API void Free(EPCGPointNativeProperties InProperties);
+	UE_API void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements);
 
 	SIZE_T GetSizeBytes() const
 	{
@@ -265,7 +267,7 @@ public:
 			+ MetadataEntry.GetSizeBytes();
 	}
 
-	TArray<FTransform> GetTransformCopy() const;
+	UE_API TArray<FTransform> GetTransformCopy() const;
 
 	TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate) { return Transform.GetValueRange(bAllocate, bInitializedValues); }
 	TPCGValueRange<float> GetDensityValueRange(bool bAllocate) { return Density.GetValueRange(bAllocate, bInitializedValues); }
@@ -344,9 +346,9 @@ public:
 	}
 
 	// WithSerializer & WithIdenticalViaEquality needed for this struct to properly serialize
-	bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 
-	void CopyPropertiesTo(FPCGPointArray& OutPointArray, int32 InStartReadIndex, int32 InStartWriteIndex, int32 Count, EPCGPointNativeProperties Properties) const;
+	UE_API void CopyPropertiesTo(FPCGPointArray& OutPointArray, int32 InStartReadIndex, int32 InStartWriteIndex, int32 Count, EPCGPointNativeProperties Properties) const;
 
 private:
 	friend class UPCGPointArrayData;
@@ -375,3 +377,5 @@ struct TStructOpsTypeTraits<FPCGPointArray> : public TStructOpsTypeTraitsBase2<F
 		WithIdenticalViaEquality = true,
 	};
 };
+
+#undef UE_API

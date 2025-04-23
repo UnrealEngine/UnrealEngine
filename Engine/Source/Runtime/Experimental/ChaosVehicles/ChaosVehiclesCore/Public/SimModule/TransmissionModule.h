@@ -4,6 +4,8 @@
 
 #include "SimModule/TorqueSimModule.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 
 namespace Chaos
 {
@@ -11,7 +13,7 @@ namespace Chaos
 	struct FAllInputs;
 	class FSimModuleTree;
 
-	struct CHAOSVEHICLESCORE_API FTransmissionSimModuleData
+	struct FTransmissionSimModuleData
 		: public FModuleNetData
 		, public Chaos::TSimulationModuleTypeable<FTransmissionSimModule,FTransmissionSimModuleData>
 	{
@@ -21,9 +23,9 @@ namespace Chaos
 		FTransmissionSimModuleData(int NodeArrayIndex) : FModuleNetData(NodeArrayIndex) {}
 #endif
 
-		virtual void FillSimState(ISimulationModuleBase* SimModule) override;
+		UE_API virtual void FillSimState(ISimulationModuleBase* SimModule) override;
 
-		virtual void FillNetState(const ISimulationModuleBase* SimModule) override;
+		UE_API virtual void FillNetState(const ISimulationModuleBase* SimModule) override;
 
 		virtual void Serialize(FArchive& Ar) override
 		{
@@ -32,10 +34,10 @@ namespace Chaos
 			Ar << CurrentGearChangeTime;
 		}
 
-		virtual void Lerp(const float LerpFactor, const FModuleNetData& Min, const FModuleNetData& Max) override;
+		UE_API virtual void Lerp(const float LerpFactor, const FModuleNetData& Min, const FModuleNetData& Max) override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		virtual FString ToString() const override;
+		UE_API virtual FString ToString() const override;
 #endif
 
 		int32 CurrentGear = 0;
@@ -43,24 +45,24 @@ namespace Chaos
 		float CurrentGearChangeTime = 0.0f;
 	};
 
-	struct CHAOSVEHICLESCORE_API FTransmissionOutputData
+	struct FTransmissionOutputData
 		: public FSimOutputData
 		, public Chaos::TSimulationModuleTypeable<FTransmissionSimModule,FTransmissionOutputData>
 	{
 		virtual FSimOutputData* MakeNewData() override { return FTransmissionOutputData::MakeNew(); }
 		static FSimOutputData* MakeNew() { return new FTransmissionOutputData(); }
 		
-		virtual void FillOutputState(const ISimulationModuleBase* SimModule) override;
-		virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha) override;
+		UE_API virtual void FillOutputState(const ISimulationModuleBase* SimModule) override;
+		UE_API virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha) override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		virtual FString ToString() override;
+		UE_API virtual FString ToString() override;
 #endif
 
 		int32 CurrentGear;
 	};
 
-	struct CHAOSVEHICLESCORE_API FTransmissionSettings
+	struct FTransmissionSettings
 	{
 		enum ETransType : uint8
 		{
@@ -102,14 +104,14 @@ namespace Chaos
 		bool AutoReverse;				// Arcade handling - holding Brake switches into reverse after vehicle has stopped
 	};
 
-	class CHAOSVEHICLESCORE_API FTransmissionSimModule : public FTorqueSimModule, public TSimModuleSettings<FTransmissionSettings>, public TSimulationModuleTypeable<FTransmissionSimModule>
+	class FTransmissionSimModule : public FTorqueSimModule, public TSimModuleSettings<FTransmissionSettings>, public TSimulationModuleTypeable<FTransmissionSimModule>
 	{
 		friend FTransmissionSimModuleData;
 		friend FTransmissionOutputData;
 
 	public:
 		DEFINE_CHAOSSIMTYPENAME(FTransmissionSimModule);
-		FTransmissionSimModule(const FTransmissionSettings& Settings);
+		UE_API FTransmissionSimModule(const FTransmissionSettings& Settings);
 
 		virtual TSharedPtr<FModuleNetData> GenerateNetData(const int32 SimArrayIndex) const override
 		{
@@ -128,21 +130,21 @@ namespace Chaos
 
 		virtual const FString GetDebugName() const { return TEXT("Transmission"); }
 
-		virtual bool GetDebugString(FString& StringOut) const override;
+		UE_API virtual bool GetDebugString(FString& StringOut) const override;
 
 		virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override { return FTorqueSimModule::IsBehaviourType(InType) || (InType & Velocity); }
 
-		virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
+		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 
 	protected:
 
 		/** set the target gear number to change to, can change gear immediately if specified
 		 *  i.e. rather than waiting for the gear change time to elapse
 		 */
-		void SetGear(int32 InGear, bool Immediate = false);
+		UE_API void SetGear(int32 InGear, bool Immediate = false);
 
 		/** Get the final combined gear ratio for the specified gear (reverse gears < 0, neutral 0, forward gears > 0) */
-		float GetGearRatio(int32 InGear) const;
+		UE_API float GetGearRatio(int32 InGear) const;
 
 		/** set the target gear to one higher than current target, will clamp gear index within rage */
 		void ChangeUp()
@@ -179,7 +181,7 @@ namespace Chaos
 		float GearHysteresisTimer;
 	};
 	
-	class CHAOSVEHICLESCORE_API FTransmissionSimFactory
+	class FTransmissionSimFactory
 		: public FSimFactoryModule<FTransmissionSimModuleData>
 		, public TSimulationModuleTypeable<FTransmissionSimModule,FTransmissionSimFactory>
 		, public TSimFactoryAutoRegister<FTransmissionSimFactory>
@@ -191,3 +193,5 @@ namespace Chaos
 
 
 } // namespace Chaos
+
+#undef UE_API

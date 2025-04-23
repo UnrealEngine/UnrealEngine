@@ -8,6 +8,8 @@
 #include "PoseSearch/PoseSearchRole.h"
 #include "PoseSearchFeatureChannel.generated.h"
 
+#define UE_API POSESEARCH_API
+
 class UPoseSearchSchema;
 
 UENUM()
@@ -79,25 +81,25 @@ typedef TStringBuilder<256> TLabelBuilder;
 #endif // WITH_EDITOR
 
 /** Helper class for extracting and encoding features into a float buffer */
-class POSESEARCH_API FFeatureVectorHelper
+class FFeatureVectorHelper
 {
 public:
-	static int32 GetVectorCardinality(EComponentStrippingVector ComponentStrippingVector);
-	static void EncodeVector(TArrayView<float> Values, int32 DataOffset, const FVector& Vector, EComponentStrippingVector ComponentStrippingVector, bool bNormalize);
-	static FVector DecodeVector(TConstArrayView<float> Values, int32 DataOffset, EComponentStrippingVector ComponentStrippingVector);
+	static UE_API int32 GetVectorCardinality(EComponentStrippingVector ComponentStrippingVector);
+	static UE_API void EncodeVector(TArrayView<float> Values, int32 DataOffset, const FVector& Vector, EComponentStrippingVector ComponentStrippingVector, bool bNormalize);
+	static UE_API FVector DecodeVector(TConstArrayView<float> Values, int32 DataOffset, EComponentStrippingVector ComponentStrippingVector);
 
-	static void EncodeVector2D(TArrayView<float> Values, int32 DataOffset, const FVector2D& Vector2D);
-	static FVector2D DecodeVector2D(TConstArrayView<float> Values, int32 DataOffset);
+	static UE_API void EncodeVector2D(TArrayView<float> Values, int32 DataOffset, const FVector2D& Vector2D);
+	static UE_API FVector2D DecodeVector2D(TConstArrayView<float> Values, int32 DataOffset);
 
-	static void EncodeFloat(TArrayView<float> Values, int32 DataOffset, const float Value);
-	static float DecodeFloat(TConstArrayView<float> Values, int32 DataOffset);
+	static UE_API void EncodeFloat(TArrayView<float> Values, int32 DataOffset, const float Value);
+	static UE_API float DecodeFloat(TConstArrayView<float> Values, int32 DataOffset);
 
-	static void Copy(TArrayView<float> Values, int32 DataOffset, int32 DataCardinality, TConstArrayView<float> OriginValues);
+	static UE_API void Copy(TArrayView<float> Values, int32 DataOffset, int32 DataCardinality, TConstArrayView<float> OriginValues);
 };
 
 } // namespace UE::PoseSearch
 
-class POSESEARCH_API IPoseSearchFilter
+class IPoseSearchFilter
 {
 public:
 	virtual ~IPoseSearchFilter() {}
@@ -111,8 +113,8 @@ public:
 
 //////////////////////////////////////////////////////////////////////////
 // Feature channels interface
-UCLASS(Abstract, BlueprintType, EditInlineNew)
-class POSESEARCH_API UPoseSearchFeatureChannel : public UObject, public IBoneReferenceSkeletonProvider, public IPoseSearchFilter
+UCLASS(MinimalAPI, Abstract, BlueprintType, EditInlineNew)
+class UPoseSearchFeatureChannel : public UObject, public IBoneReferenceSkeletonProvider, public IPoseSearchFilter
 {
 	GENERATED_BODY()
 
@@ -121,10 +123,10 @@ public:
 	int32 GetChannelDataOffset() const { checkSlow(ChannelDataOffset >= 0); return ChannelDataOffset; }
 
 	// Called during UPoseSearchSchema::Finalize to prepare the schema for this channel
-	virtual bool Finalize(UPoseSearchSchema* Schema) PURE_VIRTUAL(UPoseSearchFeatureChannel::Finalize, return false;);
+	UE_API virtual bool Finalize(UPoseSearchSchema* Schema) PURE_VIRTUAL(UPoseSearchFeatureChannel::Finalize, return false;);
 	
 	// Called at runtime to add this channel's data to the query pose vector
-	virtual void BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const PURE_VIRTUAL(UPoseSearchFeatureChannel::BuildQuery, );
+	UE_API virtual void BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const PURE_VIRTUAL(UPoseSearchFeatureChannel::BuildQuery, );
 
 	// UPoseSearchFeatureChannels can hold sub channels
 	virtual TArrayView<TObjectPtr<UPoseSearchFeatureChannel>> GetSubChannels() { return TArrayView<TObjectPtr<UPoseSearchFeatureChannel>>(); }
@@ -133,7 +135,7 @@ public:
 	virtual void AddDependentChannels(UPoseSearchSchema* Schema) const {}
 
 	virtual EPermutationTimeType GetPermutationTimeType() const { return EPermutationTimeType::UseSampleTime; }
-	static void GetPermutationTimeOffsets(EPermutationTimeType PermutationTimeType, float DesiredPermutationTimeOffset, float& OutPermutationSampleTimeOffset, float& OutPermutationOriginTimeOffset);
+	static UE_API void GetPermutationTimeOffsets(EPermutationTimeType PermutationTimeType, float DesiredPermutationTimeOffset, float& OutPermutationSampleTimeOffset, float& OutPermutationOriginTimeOffset);
 
 #if ENABLE_DRAW_DEBUG
 	// Draw this channel's data for the given pose vector
@@ -144,16 +146,16 @@ public:
 	// Called at database build time to collect feature weights.
 	// Weights is sized to the cardinality of the schema and the feature channel should write
 	// its weights at the channel's data offset. Channels should provide a weight for each dimension.
-	virtual void FillWeights(TArrayView<float> Weights) const PURE_VIRTUAL(UPoseSearchFeatureChannel::FillWeights, );
+	UE_API virtual void FillWeights(TArrayView<float> Weights) const PURE_VIRTUAL(UPoseSearchFeatureChannel::FillWeights, );
 
 	// Called at database build time to populate pose vectors with this channel's data
-	virtual bool IndexAsset(UE::PoseSearch::FAssetIndexer& Indexer) const PURE_VIRTUAL(UPoseSearchFeatureChannel::IndexAsset, return false;);
+	UE_API virtual bool IndexAsset(UE::PoseSearch::FAssetIndexer& Indexer) const PURE_VIRTUAL(UPoseSearchFeatureChannel::IndexAsset, return false;);
 
 	// returns the TLabelBuilder used editor side to identify this UPoseSearchFeatureChannel (for instance in the pose search debugger)
-	virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const;
+	UE_API virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const;
 
 	// returns true if the data associated to this channel can be normalized toghether with the associated with Other
-	virtual bool CanBeNormalizedWith(const UPoseSearchFeatureChannel* Other) const;
+	UE_API virtual bool CanBeNormalizedWith(const UPoseSearchFeatureChannel* Other) const;
 
 	// if this channel GetNormalizationGroup returns a valid FName, all the channels of the same class with the same cardinality, and the same NormalizationGroup, 
 	// will make CanBeNormalizedWith return true and will be normalized together.
@@ -161,19 +163,19 @@ public:
 	// left foot and right foot position and velocity, so you'd want those channels returning the same GetNormalizationGroup value
 	virtual FName GetNormalizationGroup() const { return FName(); }
 
-	const UPoseSearchSchema* GetSchema() const;
+	UE_API const UPoseSearchSchema* GetSchema() const;
 
-	virtual const UE::PoseSearch::FRole GetDefaultRole() const;
+	UE_API virtual const UE::PoseSearch::FRole GetDefaultRole() const;
 #endif
 
 	// IBoneReferenceSkeletonProvider interface
 	// Note this function is exclusively for FBoneReference details customization
-	USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
+	UE_API USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
 
 protected:
 #if WITH_EDITOR
-	void GetOuterLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat) const;
-	static void AppendLabelSeparator(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat, bool bTryUsingSpace = false);
+	UE_API void GetOuterLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat) const;
+	static UE_API void AppendLabelSeparator(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat, bool bTryUsingSpace = false);
 #endif //WITH_EDITOR
 	friend class ::UPoseSearchSchema;
 
@@ -183,3 +185,5 @@ protected:
 	UPROPERTY(Transient)
 	int32 ChannelCardinality = INDEX_NONE;
 };
+
+#undef UE_API

@@ -95,7 +95,7 @@ struct FMassSpawnDataGenerator
 };
 
 USTRUCT()
-struct MASSSPAWNER_API FReplicationTemplateIDFragment : public FMassFragment
+struct FReplicationTemplateIDFragment : public FMassFragment
 {
 	GENERATED_BODY()
 

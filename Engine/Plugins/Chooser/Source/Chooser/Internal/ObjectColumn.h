@@ -9,19 +9,21 @@
 #include "Serialization/MemoryReader.h"
 #include "ObjectColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 struct FBindingChainElement;
 
 USTRUCT(DisplayName = "Object Property Binding")
-struct CHOOSER_API FObjectContextProperty : public FChooserParameterObjectBase
+struct FObjectContextProperty : public FChooserParameterObjectBase
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Meta = (BindingType = "object", BindingColor = "ObjectPinTypeColor"), Category = "Binding")
 	FChooserObjectPropertyBinding Binding;
 
-	virtual bool GetValue(FChooserEvaluationContext& Context, FSoftObjectPath& OutResult) const override;
-	virtual bool GetValue(FChooserEvaluationContext& Context, UObject*& OutResult) const override;
-	virtual bool SetValue(FChooserEvaluationContext& Context, UObject* InValue) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, FSoftObjectPath& OutResult) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, UObject*& OutResult) const override;
+	UE_API virtual bool SetValue(FChooserEvaluationContext& Context, UObject* InValue) const override;
 
 	CHOOSER_PARAMETER_BOILERPLATE();
 
@@ -55,11 +57,11 @@ struct FChooserObjectRowData
 };
 
 USTRUCT(DisplayName = "Object", Meta = (Category = "Filter", Tooltip = "A column which filters rows by an input Object to specified Objects for each row."))
-struct CHOOSER_API FObjectColumn : public FChooserColumnBase
+struct FObjectColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 
-	FObjectColumn();
+	UE_API FObjectColumn();
 
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterObjectBase", ToolTip="The Object reference property this column will filter based on"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -74,7 +76,7 @@ struct CHOOSER_API FObjectColumn : public FChooserColumnBase
 	// should match the length of the Results array
 	TArray<FChooserObjectRowData> RowValues;
 
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 
 #if WITH_EDITOR
 	mutable FSoftObjectPath TestValue;
@@ -90,8 +92,8 @@ struct CHOOSER_API FObjectColumn : public FChooserColumnBase
 		TestValue.SetPath(Path);
 	}
 
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 #endif
 
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterObjectBase);
@@ -108,3 +110,5 @@ struct CHOOSER_API FObjectColumn : public FChooserColumnBase
 	}
 #endif
 };
+
+#undef UE_API

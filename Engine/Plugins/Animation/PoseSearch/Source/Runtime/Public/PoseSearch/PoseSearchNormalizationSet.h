@@ -6,13 +6,15 @@
 #include "Engine/DataAsset.h"
 #include "PoseSearchNormalizationSet.generated.h"
 
+#define UE_API POSESEARCH_API
+
 class UPoseSearchDatabase;
 
 /**
 * Data asset used to allow multiple Pose Search Databases to be normalized together.
 */
-UCLASS(BlueprintType, Category = "Animation|Pose Search", meta = (DisplayName = "Pose Search Normalization Set"))
-class POSESEARCH_API UPoseSearchNormalizationSet : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType, Category = "Animation|Pose Search", meta = (DisplayName = "Pose Search Normalization Set"))
+class UPoseSearchNormalizationSet : public UDataAsset
 {
 	GENERATED_BODY()
 	
@@ -20,5 +22,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "NormalizationSet")
 	TArray<TObjectPtr<const UPoseSearchDatabase>> Databases;
 
-	void AddUniqueDatabases(TArray<const UPoseSearchDatabase*>& UniqueDatabases) const;
+	UE_API void AddUniqueDatabases(TArray<const UPoseSearchDatabase*>& UniqueDatabases) const;
 };
+
+#undef UE_API

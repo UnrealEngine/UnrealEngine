@@ -6,7 +6,7 @@
 #include "DistortionSettings.generated.h"
 
 USTRUCT()
-struct HARMONIXDSP_API FDistortionFilterSettings
+struct FDistortionFilterSettings
 {
 	GENERATED_BODY()
 
@@ -32,7 +32,7 @@ enum class EDistortionTypeV1
 };
 
 USTRUCT()
-struct HARMONIXDSP_API FDistortionSettingsV1
+struct FDistortionSettingsV1
 {
 	GENERATED_BODY()
 
@@ -77,7 +77,7 @@ enum class EDistortionTypeV2
 };
 
 USTRUCT()
-struct HARMONIXDSP_API FDistortionSettingsV2
+struct FDistortionSettingsV2
 {
 	GENERATED_BODY()
 

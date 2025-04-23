@@ -215,15 +215,15 @@ struct FCompileParams
 };
 
 
-UCLASS( BlueprintType, config=Engine )
-class CUSTOMIZABLEOBJECT_API UCustomizableObject : public UObject
+UCLASS(MinimalAPI,  BlueprintType, config=Engine )
+class UCustomizableObject : public UObject
 {
 	friend UCustomizableObjectPrivate;
 	
 public:
 	GENERATED_BODY()
 
-	UCustomizableObject();
+	CUSTOMIZABLEOBJECT_API UCustomizableObject();
 
 #if WITH_EDITORONLY_DATA
 private:
@@ -347,104 +347,104 @@ private:
 public:
 	/** Get the number of components this Customizable Object has. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	int32 GetComponentCount() const;
+	CUSTOMIZABLEOBJECT_API int32 GetComponentCount() const;
 
 	/** Return the name of the component.
 	 *  @param ComponentIndex [0 - GetComponentCount). Index may not represent the same component between runs. To identify them use the name.
 	 *  @return NAME_None if the component does not exist. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FName GetComponentName(int32 ComponentIndex) const;
+	CUSTOMIZABLEOBJECT_API FName GetComponentName(int32 ComponentIndex) const;
 	
 	/** Get the number of parameters available in instances of this object. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	int32 GetParameterCount() const;
+	CUSTOMIZABLEOBJECT_API int32 GetParameterCount() const;
 
 	UE_DEPRECATED(5.6, "Use ContainsParameter instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	int32 FindParameter(const FString& Name) const;
+	CUSTOMIZABLEOBJECT_API int32 FindParameter(const FString& Name) const;
 
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	bool ContainsParameter(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API bool ContainsParameter(const FString& ParameterName) const;
 	
 	UE_DEPRECATED(5.6, "Use ParameterName signature instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	EMutableParameterType GetParameterType(int32 ParamIndex) const;
+	CUSTOMIZABLEOBJECT_API EMutableParameterType GetParameterType(int32 ParamIndex) const;
 
 	/** Get the type of a parameter from its name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	EMutableParameterType GetParameterTypeByName(const FString& Name) const; // TODO >5.6 rename to GetParameterType (with redirector). Name -> ParameterName (create redirector)
+	CUSTOMIZABLEOBJECT_API EMutableParameterType GetParameterTypeByName(const FString& Name) const; // TODO >5.6 rename to GetParameterType (with redirector). Name -> ParameterName (create redirector)
 	
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	const FString& GetParameterName(int32 ParamIndex) const;
+	CUSTOMIZABLEOBJECT_API const FString& GetParameterName(int32 ParamIndex) const;
 
 	UE_DEPRECATED(5.6, "Use ParameterName signature instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	int32 GetIntParameterNumOptions(int32 ParamIndex) const;
+	CUSTOMIZABLEOBJECT_API int32 GetIntParameterNumOptions(int32 ParamIndex) const;
 
 	UE_DEPRECATED(5.6, "Use ParameterName signature instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	const FString& GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;
+	CUSTOMIZABLEOBJECT_API const FString& GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;
 	
 	/** If the given parameter is enum int parameter, return how many possible values an enum parameter has. Otherwise, return 0. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	int32 GetEnumParameterNumValues(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API int32 GetEnumParameterNumValues(const FString& ParameterName) const;
 
 	/** Gets the Name of the value at position ValueIndex in the list of available values for the int parameter. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	const FString& GetEnumParameterValue(const FString& ParameterName, int32 ValueIndex) const;
+	CUSTOMIZABLEOBJECT_API const FString& GetEnumParameterValue(const FString& ParameterName, int32 ValueIndex) const;
 
 	/** Return true if the enum parameter contains this value a possible option. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	bool ContainsEnumParameterValue(const FString& ParameterName, const FString Value) const;
+	CUSTOMIZABLEOBJECT_API bool ContainsEnumParameterValue(const FString& ParameterName, const FString Value) const;
 	
 	UE_DEPRECATED(5.6, "Use ParameterName signature instead")
-	int32 FindIntParameterValue( int32 ParamIndex, const FString& Value ) const;
+	CUSTOMIZABLEOBJECT_API int32 FindIntParameterValue( int32 ParamIndex, const FString& Value ) const;
 
 	UE_DEPRECATED(5.6, "Use ParameterName signature instead")
-	FString FindIntParameterValueName(int32 ParamIndex, int32 ParamValue) const;
+	CUSTOMIZABLEOBJECT_API FString FindIntParameterValueName(int32 ParamIndex, int32 ParamValue) const;
 
 	UE_DEPRECATED(5.6, "Use GetComponentMeshReferenceSkeletalMesh instead")
-	USkeletalMesh* GetRefSkeletalMesh(int32 ObjectComponentIndex = 0) const;
+	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetRefSkeletalMesh(int32 ObjectComponentIndex = 0) const;
 
 	/** Given a Mesh Component name, return its reference Skeletal Mesh. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	USkeletalMesh* GetComponentMeshReferenceSkeletalMesh(const FName& Name) const;
+	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetComponentMeshReferenceSkeletalMesh(const FName& Name) const;
 	
 	/** Get the default value of a parameter of type Float.
 	  * @param ParameterName The name of the Float parameter to get the default value of.
 	  * @return The default value of the provided parameter name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	float GetFloatParameterDefaultValue(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API float GetFloatParameterDefaultValue(const FString& ParameterName) const;
 	
 	/** Get the default value of a parameter of type Int. 
 	  * @param ParameterName The name of the Int parameter to get the default value of.
 	  * @return The default value of the provided parameter name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	int32 GetEnumParameterDefaultValue(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API int32 GetEnumParameterDefaultValue(const FString& ParameterName) const;
 
 	UE_DEPRECATED(5.6, "Use GetEnumParameterDefaultValue instead")
-	int32 GetIntParameterDefaultValue(UPARAM(DisplayName = "Parameter Name") const FString& InParameterName) const;
+	CUSTOMIZABLEOBJECT_API int32 GetIntParameterDefaultValue(UPARAM(DisplayName = "Parameter Name") const FString& InParameterName) const;
  
 	/** Get the default value of a parameter of type Bool.
 	  * @param ParameterName The name of the Bool parameter to get the default value of.
 	  * @return The default value of the provided parameter name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	bool GetBoolParameterDefaultValue(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API bool GetBoolParameterDefaultValue(const FString& ParameterName) const;
 
 	/** Get the default value of a parameter of type Color.
 	  * @param ParameterName The name of the Color parameter to get the default value of.
 	  * @return The default value of the provided parameter name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FLinearColor GetColorParameterDefaultValue(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API FLinearColor GetColorParameterDefaultValue(const FString& ParameterName) const;
 	
 	/** Get the default value of a parameter of type Transform.
 	  * @param ParameterName The name of the Transform parameter to get the default value of.
 	  * @return The default value of the provided parameter name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FTransform GetTransformParameterDefaultValue(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API FTransform GetTransformParameterDefaultValue(const FString& ParameterName) const;
 	
 	UE_DEPRECATED(5.6, "Use the return FCustomizableObjectProjector signature instead")
-	void GetProjectorParameterDefaultValue(
+	CUSTOMIZABLEOBJECT_API void GetProjectorParameterDefaultValue(
 		UPARAM(DisplayName = "Parameter Name") const FString& InParameterName,
 		UPARAM(DisplayName = "Position") FVector3f& OutPos,
 		UPARAM(DisplayName = "Direction") FVector3f& OutDirection,
@@ -457,25 +457,25 @@ public:
 	  * @param ParameterName The name of the parameter to get the default value of.
 	  * @return A data structure containing all the default data for the targeted projector parameter. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FCustomizableObjectProjector GetProjectorParameterDefaultValue(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjectorParameterDefaultValue(const FString& ParameterName) const;
 	
 	/** Get the default value of a parameter of type Texture.
 	  * @param InParameterName The name of the Projector parameter to get the default value of.
 	  * @return An id representing the default parameter's texture. */
-	FName GetTextureParameterDefaultValue(const FString& InParameterName) const;
+	CUSTOMIZABLEOBJECT_API FName GetTextureParameterDefaultValue(const FString& InParameterName) const;
 
 	UE_DEPRECATED(5.6, "Use the ParameterName signature instead")
-	bool IsParameterMultidimensional(const int32& InParamIndex) const;
+	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(const int32& InParamIndex) const;
 	
 	/** Return true if the parameter at the index provided is multidimensional.
 	  * @param InParameterName The name of the parameter to check.
 	  * @return True if the parameter is multidimensional and false if it is not. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	bool IsParameterMultidimensional(UPARAM(DisplayName = "Parameter Name") const FString& InParameterName) const;
+	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(UPARAM(DisplayName = "Parameter Name") const FString& InParameterName) const;
 	
 	/** Compile the Customizable Object. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	void Compile(const FCompileParams& Params);
+	CUSTOMIZABLEOBJECT_API void Compile(const FCompileParams& Params);
 	
 #if WITH_EDITOR
 	/** DEPRECATED. Use Compile instead.
@@ -483,82 +483,82 @@ public:
 	  *	Compile the object if Automatic Compilation is enabled and has not been already compiled.
 	  * Automatic compilation can be enabled/disabled in the Mutable's Plugin Settings.
 	  * @return true if compiled */
-	bool ConditionalAutoCompile();
+	CUSTOMIZABLEOBJECT_API bool ConditionalAutoCompile();
 #endif
 
 	// UObject interface
-	virtual void PostLoad() override;
-	virtual void Serialize(FArchive& Ar) override;
+	CUSTOMIZABLEOBJECT_API virtual void PostLoad() override;
+	CUSTOMIZABLEOBJECT_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	virtual FString GetDesc() override;
-	virtual bool IsEditorOnly() const override;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
-	virtual void PostRename(UObject* OldOuter, const FName OldName) override;	
-	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
-	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	CUSTOMIZABLEOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	CUSTOMIZABLEOBJECT_API virtual FString GetDesc() override;
+	CUSTOMIZABLEOBJECT_API virtual bool IsEditorOnly() const override;
+	CUSTOMIZABLEOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	CUSTOMIZABLEOBJECT_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
+	CUSTOMIZABLEOBJECT_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;	
+	CUSTOMIZABLEOBJECT_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	CUSTOMIZABLEOBJECT_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
 #endif
 
 	UE_DEPRECATED(5.6, "Use StateName functions instead")
-	int32 FindState(const FString& Name) const;
+	CUSTOMIZABLEOBJECT_API int32 FindState(const FString& Name) const;
 
 	/** Return the number of object states that are defined in the CustomizableObject. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	int32 GetStateCount() const;
+	CUSTOMIZABLEOBJECT_API int32 GetStateCount() const;
 
 	/** Return the name of an object state from its index. */
 	UE_DEPRECATED(5.6, "Use StateName functions instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FString GetStateName(int32 StateIndex) const;
+	CUSTOMIZABLEOBJECT_API FString GetStateName(int32 StateIndex) const;
 
 	UE_DEPRECATED(5.6, "Use StateName signature instead")
-	int32 GetStateParameterCount(int32 StateIndex) const;
+	CUSTOMIZABLEOBJECT_API int32 GetStateParameterCount(int32 StateIndex) const;
 
 	UE_DEPRECATED(5.6, "Use StateName signature instead")
-	int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
+	CUSTOMIZABLEOBJECT_API int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
 
 	/** Return the number of parameters that are editable at runtime for a specific state. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	int32 GetStateParameterCount(const FString& StateName) const;
+	CUSTOMIZABLEOBJECT_API int32 GetStateParameterCount(const FString& StateName) const;
 
 	/** Return the name of one of the state's runtime parameters, by its index (from 0 to GetStateParameterCount - 1). */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FString GetStateParameterName(const FString& StateName, int32 ParameterIndex) const;
+	CUSTOMIZABLEOBJECT_API FString GetStateParameterName(const FString& StateName, int32 ParameterIndex) const;
 
 	UE_DEPRECATED(5.6, "Use StateName signature instead")
-	FString GetStateParameterName(int32 StateIndex, int32 ParameterIndex) const;
+	CUSTOMIZABLEOBJECT_API FString GetStateParameterName(int32 StateIndex, int32 ParameterIndex) const;
 	
 	/** Return the metadata associated to a parameter. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FMutableParamUIMetadata GetParameterUIMetadata(const FString& ParamName) const;
+	CUSTOMIZABLEOBJECT_API FMutableParamUIMetadata GetParameterUIMetadata(const FString& ParamName) const;
 
 	/** Return the metadata associated to the given enum parameter value. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FMutableParamUIMetadata GetEnumParameterValueUIMetadata(const FString& ParamName, const FString& OptionName) const; // TODO GMT Rename "OptionName" -> "Value" using core redirects
+	CUSTOMIZABLEOBJECT_API FMutableParamUIMetadata GetEnumParameterValueUIMetadata(const FString& ParamName, const FString& OptionName) const; // TODO GMT Rename "OptionName" -> "Value" using core redirects
 
 	UE_DEPRECATED(5.6, "Use GetEnumParameterValueUIMetadata instead")
-	FMutableParamUIMetadata GetIntParameterOptionUIMetadata(const FString& ParamName, const FString& OptionName) const;
+	CUSTOMIZABLEOBJECT_API FMutableParamUIMetadata GetIntParameterOptionUIMetadata(const FString& ParamName, const FString& OptionName) const;
 	
 	/** Returns the group type of the given integer parameter */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	ECustomizableObjectGroupType GetEnumParameterGroupType(const FString& ParamName) const;
+	CUSTOMIZABLEOBJECT_API ECustomizableObjectGroupType GetEnumParameterGroupType(const FString& ParamName) const;
 
 	UE_DEPRECATED(5.6, "Use GetEnumParameterGroupType instead")
-	ECustomizableObjectGroupType GetIntParameterGroupType(const FString& ParamName) const;
+	CUSTOMIZABLEOBJECT_API ECustomizableObjectGroupType GetIntParameterGroupType(const FString& ParamName) const;
 
 	/** Return the metadata associated to a state. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FMutableStateUIMetadata GetStateUIMetadata(const FString& StateName) const;
+	CUSTOMIZABLEOBJECT_API FMutableStateUIMetadata GetStateUIMetadata(const FString& StateName) const;
 
 #if WITH_EDITOR
 	/** Return the DataTables used by the given parameter and its value (if any). */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	TArray<TSoftObjectPtr<UDataTable>> GetEnumParameterValueDataTable(const FString& ParamName, const FString& Value);
+	CUSTOMIZABLEOBJECT_API TArray<TSoftObjectPtr<UDataTable>> GetEnumParameterValueDataTable(const FString& ParamName, const FString& Value);
 
 	UE_DEPRECATED(5.6, "Use GetEnumParameterValueDataTable instead")
-	TArray<TSoftObjectPtr<UDataTable>> GetIntParameterOptionDataTable(const FString& ParamName, const FString& OptionName);
+	CUSTOMIZABLEOBJECT_API TArray<TSoftObjectPtr<UDataTable>> GetIntParameterOptionDataTable(const FString& ParamName, const FString& OptionName);
 #endif
 	
 private:
@@ -593,31 +593,31 @@ private:
 	
 public:
 #if WITH_EDITORONLY_DATA
-	FPostCompileDelegate& GetPostCompileDelegate();
+	CUSTOMIZABLEOBJECT_API FPostCompileDelegate& GetPostCompileDelegate();
 #endif
 
 	/** Create a new instance of this object. The instance parameters will be initialized with the object default values. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	UCustomizableObjectInstance* CreateInstance();
+	CUSTOMIZABLEOBJECT_API UCustomizableObjectInstance* CreateInstance();
 	
 	/** Check if the CustomizableObject asset has been compiled. This will always be true in a packaged game, but it could be false in the editor.
 	 *  It may return false due to the Customizable Object still being loaded. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	bool IsCompiled() const;
+	CUSTOMIZABLEOBJECT_API bool IsCompiled() const;
 
 	/** Return true if the Customizable Object is still being loaded. It may take a few frames to load the Customizable Object. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	bool IsLoading() const;
+	CUSTOMIZABLEOBJECT_API bool IsLoading() const;
 	
 #if WITH_EDITOR
 	/** Return true if this Customizable Object has references to a parent Customizable Object. Only root Customizable Objects will return false. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	bool IsChildObject() const;
+	CUSTOMIZABLEOBJECT_API bool IsChildObject() const;
 #endif
 	
-	const UCustomizableObjectPrivate* GetPrivate() const;
+	CUSTOMIZABLEOBJECT_API const UCustomizableObjectPrivate* GetPrivate() const;
 
-	UCustomizableObjectPrivate* GetPrivate();
+	CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate* GetPrivate();
 	
 private:
 	/** BulkData that stores all in-game resources used by Mutable when generating instances.

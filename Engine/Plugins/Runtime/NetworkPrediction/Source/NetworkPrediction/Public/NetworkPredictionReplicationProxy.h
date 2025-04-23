@@ -5,6 +5,8 @@
 
 #include "NetworkPredictionReplicationProxy.generated.h"
 
+#define UE_API NETWORKPREDICTION_API
+
 struct FNetworkPredictionProxy;
 class UPackageMap;
 
@@ -32,14 +34,14 @@ struct FNetSerializeParams
 // Redirects NetSerialize to a dynamically set NetSerializeFunc.
 // This is how we hook into the replication systems role-based serialization
 USTRUCT()
-struct NETWORKPREDICTION_API FReplicationProxy
+struct FReplicationProxy
 {
 	GENERATED_BODY()
 
-	void Init(FNetworkPredictionProxy* InNetSimProxy, EReplicationProxyTarget InReplicationTarget);
-	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
-	void OnPreReplication();	
-	bool Identical(const FReplicationProxy* Other, uint32 PortFlags) const;
+	UE_API void Init(FNetworkPredictionProxy* InNetSimProxy, EReplicationProxyTarget InReplicationTarget);
+	UE_API bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	UE_API void OnPreReplication();	
+	UE_API bool Identical(const FReplicationProxy* Other, uint32 PortFlags) const;
 
 	TFunction<void(const FNetSerializeParams& P)> NetSerializeFunc;
 	FNetworkPredictionProxy* NetSimProxy = nullptr;
@@ -85,21 +87,21 @@ struct FReplicationProxySet
 //	and move them into the real buffers on the component in the RPC body (via ::NetSerialzeToProxy).
 // -------------------------------------------------------------------------------------------------------------------------------
 USTRUCT()
-struct NETWORKPREDICTION_API FServerReplicationRPCParameter
+struct FServerReplicationRPCParameter
 {
 	GENERATED_BODY()
 
 	// Receive flow: ctor() -> NetSerializetoProxy
 	FServerReplicationRPCParameter() : Proxy(nullptr)	{ }
-	void NetSerializeToProxy(FReplicationProxy& InProxy);
+	UE_API void NetSerializeToProxy(FReplicationProxy& InProxy);
 
 	// Send flow: ctor(Proxy) -> NetSerialize
 	FServerReplicationRPCParameter(FReplicationProxy& InProxy) : Proxy(&InProxy) { }
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 private:
 
-	static TArray<uint8> TempStorage;
+	static UE_API TArray<uint8> TempStorage;
 
 	FReplicationProxy* Proxy;
 	int64 CachedNumBits = -1;
@@ -119,13 +121,14 @@ struct TStructOpsTypeTraits<FServerReplicationRPCParameter> : public TStructOpsT
 // This is really a temp measure to make the system easier to drop in/try in a project without messing with your engine settings.
 // (bandwidth optimizations have not been done yet and the system in general hasn't been stressed with packetloss / gaps in command streams)
 // So, you are free to use this in your own code but it may be removed one day. Hopefully in general bandwidth limiting will also become more robust.
-struct NETWORKPREDICTION_API FScopedBandwidthLimitBypass
+struct FScopedBandwidthLimitBypass
 {
-	FScopedBandwidthLimitBypass(AActor* OwnerActor);
-	~FScopedBandwidthLimitBypass();
+	UE_API FScopedBandwidthLimitBypass(AActor* OwnerActor);
+	UE_API ~FScopedBandwidthLimitBypass();
 private:
 
 	int64 RestoreBits = 0;
 	class UNetConnection* CachedNetConnection = nullptr;
 };
 
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Dataflow/Interfaces/DataflowPhysicsSolver.h"
 #include "ClothComponent.generated.h"
 
+#define UE_API CHAOSCLOTHASSETENGINE_API
+
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 namespace Dataflow = UE::Dataflow;
 #else
@@ -51,36 +53,36 @@ private:
 /**
  * Cloth simulation component.
  */
-UCLASS(
+UCLASS(MinimalAPI, 
 	ClassGroup = Physics, 
 	Meta = (BlueprintSpawnableComponent, ToolTip = "Chaos Cloth Component"),
 	DisplayName = "Chaos Cloth Component",
 	HideCategories = (Object, "Mesh|SkeletalAsset", Constraints, Advanced, Cooking, Collision, Navigation))
-class CHAOSCLOTHASSETENGINE_API UChaosClothComponent : public USkinnedMeshComponent, public IDataflowPhysicsSolverInterface
+class UChaosClothComponent : public USkinnedMeshComponent, public IDataflowPhysicsSolverInterface
 {
 	GENERATED_BODY()
 public:
-	UChaosClothComponent(const FObjectInitializer& ObjectInitializer);
-	UChaosClothComponent(FVTableHelper& Helper);
-	~UChaosClothComponent();
+	UE_API UChaosClothComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosClothComponent(FVTableHelper& Helper);
+	UE_API ~UChaosClothComponent();
 
 	/** Set the cloth object used by this component, could be a cloth asset, an outfit asset, or any other type of asset inheriting from UChaosClothAssetBase. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Outfit Asset"))
-	void SetAsset(UChaosClothAssetBase* InAsset);
+	UE_API void SetAsset(UChaosClothAssetBase* InAsset);
 
 	/** Get the cloth object used by this component, could be a cloth asset, an outfit asset, or any other type of asset inheriting from UChaosClothAssetBase. */
 	UFUNCTION(BlueprintPure, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Outfit Asset"))
-	UChaosClothAssetBase* GetAsset() const;
+	UE_API UChaosClothAssetBase* GetAsset() const;
 
 	/** Set the cloth asset used by this component. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (DeprecatedFunction, Keywords = "Chaos Cloth Asset"))
 	UE_DEPRECATED(5.6, "Use SetAsset instead.")
-	void SetClothAsset(UChaosClothAsset* InClothAsset);
+	UE_API void SetClothAsset(UChaosClothAsset* InClothAsset);
 
 	/** Get the cloth asset used by this component. */
 	UFUNCTION(BlueprintPure, Category = "ClothComponent", Meta = (DeprecatedFunction, Keywords = "Chaos Cloth Asset"))
 	UE_DEPRECATED(5.6, "Use GetAsset instead.")
-	UChaosClothAsset* GetClothAsset() const;
+	UE_API UChaosClothAsset* GetClothAsset() const;
 
 	/** Reset the teleport mode. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Teleport"))
@@ -113,7 +115,7 @@ public:
 
 	/** Return whether or not the simulation is currently suspended. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Simulation Suspend"))
-	bool IsSimulationSuspended() const;
+	UE_API bool IsSimulationSuspended() const;
 
 	/** Set whether or not to enable simulation. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (UnsafeDuringActorConstruction, Keywords = "Chaos Cloth Simulation Enable"))
@@ -121,15 +123,15 @@ public:
 
 	/** Return whether or not the simulation is currently enabled. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Simulation Enable"))
-	bool IsSimulationEnabled() const;
+	UE_API bool IsSimulationEnabled() const;
 
 	/** Reset all cloth simulation config properties to the values stored in the original cloth asset.*/
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Config Property"))
-	void ResetConfigProperties();
+	UE_API void ResetConfigProperties();
 
 	/** Hard reset the cloth simulation by recreating the proxy. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "ClothComponent", Meta = (DisplayName = "Hard Reset Simulation", Keywords = "Chaos Cloth Recreate Simulation Proxy"))
-	void RecreateClothSimulationProxy();
+	UE_API void RecreateClothSimulationProxy();
 
 	/**
 	 * Find the current interactor for the cloth outfit associated with this cloth component.
@@ -140,7 +142,7 @@ public:
 	 * @param ClothSimulationModelName The name of the outfit model to retrieve the interactor for. Leave it empty to use the ModelIndex instead of when retieving the solver interactor.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent")
-	UChaosClothAssetInteractor* GetClothOutfitInteractor(int32 ModelIndex = 0, const FName ClothSimulationModelName = NAME_None);
+	UE_API UChaosClothAssetInteractor* GetClothOutfitInteractor(int32 ModelIndex = 0, const FName ClothSimulationModelName = NAME_None);
 
 	/**
 	 * Add a collision source for the cloth on this component.
@@ -150,26 +152,26 @@ public:
 	 * @param bUseSphylsOnly Whether to only use spheres and capsules from the collision sources (which is faster and matches the legacy behavior).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collision Source"))
-	void AddCollisionSource(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly = false);
+	UE_API void AddCollisionSource(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly = false);
 
 	/** Remove a cloth collision source matching the specified component and physics asset, */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collision Source"))
-	void RemoveCollisionSource(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset);
+	UE_API void RemoveCollisionSource(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset);
 
 	/** Remove all cloth collision sources matching the specified component. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collision Source"))
-	void RemoveCollisionSources(const USkinnedMeshComponent* SourceComponent);
+	UE_API void RemoveCollisionSources(const USkinnedMeshComponent* SourceComponent);
 
 	/** Remove all cloth collision sources. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collision Source"))
-	void ResetCollisionSources();
+	UE_API void ResetCollisionSources();
 
 	/** Return all collision sources currently assigned to this component. */
 	UE::Chaos::ClothAsset::FCollisionSources& GetCollisionSources() const { return *CollisionSources; }
 
 	/** Set whether or not to collide with the environment. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collide Environment"))
-	void SetCollideWithEnvironment(bool bCollide);
+	UE_API void SetCollideWithEnvironment(bool bCollide);
 
 	/** Set whether or not to collision with the environment is enabled. */
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collide Environment"))
@@ -180,7 +182,7 @@ public:
 	* This is supported only in the editor
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", meta = (DevelopmentOnly, UnsafeDuringActorConstruction = "true"))
-	void SetSimulateInEditor(const bool bNewSimulateState);
+	UE_API void SetSimulateInEditor(const bool bNewSimulateState);
 
 	/**
 	 * Return the property collections holding the runtime properties for this cloth component model (one per LOD).
@@ -216,7 +218,7 @@ public:
 	* @return Threshold value.
 	*/
 	UFUNCTION(BlueprintGetter, Category = ClothComponent)
-	float GetTeleportDistanceThreshold() const;
+	UE_API float GetTeleportDistanceThreshold() const;
 
 	/**
 	* Sets the teleportation distance threshold.
@@ -224,7 +226,7 @@ public:
 	* @param threshold Threshold value.
 	*/
 	UFUNCTION(BlueprintSetter, Category = ClothComponent)
-	void SetTeleportDistanceThreshold(float Threshold);
+	UE_API void SetTeleportDistanceThreshold(float Threshold);
 
 	/**
 	* Gets the teleportation rotation threshold.
@@ -232,7 +234,7 @@ public:
 	* @return Threshold in degrees.
 	*/
 	UFUNCTION(BlueprintGetter, Category = ClothComponent)
-	float GetTeleportRotationThreshold() const;
+	UE_API float GetTeleportRotationThreshold() const;
 
 	/**
 	* Sets the teleportation rotation threshold.
@@ -240,15 +242,15 @@ public:
 	* @param threshold Threshold in degrees.
 	*/
 	UFUNCTION(BlueprintSetter, Category = ClothComponent)
-	void SetTeleportRotationThreshold(float Threshold);
+	UE_API void SetTeleportRotationThreshold(float Threshold);
 
 #if WITH_EDITOR
 	/** Update config properties from the asset. Will only update existing values.*/
-	void UpdateConfigProperties();
+	UE_API void UpdateConfigProperties();
 #endif
 
 	/** Stalls on any currently running clothing simulations.*/
-	void WaitForExistingParallelClothSimulation_GameThread();
+	UE_API void WaitForExistingParallelClothSimulation_GameThread();
 
 #if WITH_EDITOR
 	/** This will cause the component to tick once in editor. Both flags will be consumed on that tick. Used for the cache adapter. */
@@ -257,62 +259,62 @@ public:
 
 protected:
 	//~ Begin UObject Interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
 	//~ Begin UActorComponent Interface
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual bool IsComponentTickEnabled() const override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-	virtual bool RequiresPreEndOfFrameSync() const override;
-	virtual void OnPreEndOfFrameSync() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual bool IsComponentTickEnabled() const override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual bool RequiresPreEndOfFrameSync() const override;
+	UE_API virtual void OnPreEndOfFrameSync() override;
 	//~ End UActorComponent Interface
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual void OnAttachmentChanged() override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual void OnAttachmentChanged() override;
 	//~ End USceneComponent Interface
 
 	//~ Begin USkinnedMeshComponent Interface
-	virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = nullptr) override;
-	virtual void GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutBlendWeight) const override;
-	virtual void SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAsset, bool bReinitPose = true) override;
-	virtual void GetAdditionalRequiredBonesForLeader(int32 LODIndex, TArray<FBoneIndexType>& InOutRequiredBones) const override;
-	virtual void FinalizeBoneTransform() override;
-	virtual FDelegateHandle RegisterOnBoneTransformsFinalizedDelegate(const FOnBoneTransformsFinalizedMultiCast::FDelegate& Delegate) override;
-	virtual void UnregisterOnBoneTransformsFinalizedDelegate(const FDelegateHandle& DelegateHandle) override;
+	UE_API virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = nullptr) override;
+	UE_API virtual void GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutBlendWeight) const override;
+	UE_API virtual void SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAsset, bool bReinitPose = true) override;
+	UE_API virtual void GetAdditionalRequiredBonesForLeader(int32 LODIndex, TArray<FBoneIndexType>& InOutRequiredBones) const override;
+	UE_API virtual void FinalizeBoneTransform() override;
+	UE_API virtual FDelegateHandle RegisterOnBoneTransformsFinalizedDelegate(const FOnBoneTransformsFinalizedMultiCast::FDelegate& Delegate) override;
+	UE_API virtual void UnregisterOnBoneTransformsFinalizedDelegate(const FDelegateHandle& DelegateHandle) override;
 	//~ End USkinnedMeshComponent Interface
 
 	// Begin IDataflowPhysicsSolverInterface overrides
 	virtual FString GetSimulationName() const override {return GetName();};
 	virtual FDataflowSimulationAsset& GetSimulationAsset() override {return SimulationAsset;};
 	virtual const FDataflowSimulationAsset& GetSimulationAsset() const override {return SimulationAsset;};
-	virtual FDataflowSimulationProxy* GetSimulationProxy() override;
-	virtual const FDataflowSimulationProxy* GetSimulationProxy() const  override;
-	virtual void BuildSimulationProxy() override;
-	virtual void ResetSimulationProxy() override;
-	virtual void WriteToSimulation(const float DeltaTime, const bool bAsyncTask) override;
-	virtual void ReadFromSimulation(const float DeltaTime, const bool bAsyncTask) override;
-	virtual void PreProcessSimulation(const float DeltaTime) override;
-	virtual void PostProcessSimulation(const float DeltaTime) override;
+	UE_API virtual FDataflowSimulationProxy* GetSimulationProxy() override;
+	UE_API virtual const FDataflowSimulationProxy* GetSimulationProxy() const  override;
+	UE_API virtual void BuildSimulationProxy() override;
+	UE_API virtual void ResetSimulationProxy() override;
+	UE_API virtual void WriteToSimulation(const float DeltaTime, const bool bAsyncTask) override;
+	UE_API virtual void ReadFromSimulation(const float DeltaTime, const bool bAsyncTask) override;
+	UE_API virtual void PreProcessSimulation(const float DeltaTime) override;
+	UE_API virtual void PostProcessSimulation(const float DeltaTime) override;
 	// End IDataflowPhysicsSolverInterface overrides
 
 	/** Override this function for setting up custom simulation proxies when the component is registered. */
-	virtual TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> CreateClothSimulationProxy();
+	UE_API virtual TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> CreateClothSimulationProxy();
 
 private:
-	void CreateClothSimulationProxyImpl();
-	void StartNewParallelSimulation(float DeltaTime);
-	void HandleExistingParallelSimulation();
-	bool ShouldWaitForParallelSimulationInTickComponent() const;
-	void UpdateComponentSpaceTransforms();
-	void UpdateVisibility();
-	void UpdateClothTeleport();
+	UE_API void CreateClothSimulationProxyImpl();
+	UE_API void StartNewParallelSimulation(float DeltaTime);
+	UE_API void HandleExistingParallelSimulation();
+	UE_API bool ShouldWaitForParallelSimulationInTickComponent() const;
+	UE_API void UpdateComponentSpaceTransforms();
+	UE_API void UpdateVisibility();
+	UE_API void UpdateClothTeleport();
 
 	friend UE::Chaos::ClothAsset::FClothComponentCacheAdapter;
 
@@ -420,3 +422,5 @@ private:
 	bool bTickOnceInEditor = false;
 #endif
 };
+
+#undef UE_API

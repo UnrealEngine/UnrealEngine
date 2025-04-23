@@ -5,20 +5,22 @@
 #include "MassProcessor.h"
 #include "DebugVisLocationProcessor.generated.h"
 
+#define UE_API MASSGAMEPLAYDEBUG_API
+
 class UMassDebugVisualizationComponent;
 struct FSimDebugVisFragment;
 
-UCLASS()
-class MASSGAMEPLAYDEBUG_API UDebugVisLocationProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UDebugVisLocationProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UDebugVisLocationProcessor();
+	UE_API UDebugVisLocationProcessor();
 	
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 	FMassEntityQuery AllLocationEntitiesQuery;
@@ -29,16 +31,17 @@ protected:
 //----------------------------------------------------------------------//
 //class UMassDebugger;
 
-UCLASS()
-class MASSGAMEPLAYDEBUG_API UMassProcessor_UpdateDebugVis : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassProcessor_UpdateDebugVis : public UMassProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassProcessor_UpdateDebugVis();
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API UMassProcessor_UpdateDebugVis();
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 protected:
 	FMassEntityQuery EntityQuery;
 };
 
+#undef UE_API

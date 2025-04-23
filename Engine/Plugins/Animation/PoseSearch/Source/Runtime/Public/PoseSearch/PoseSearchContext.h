@@ -11,6 +11,8 @@
 #include "PoseSearch/PoseSearchIndex.h"
 #include "PoseSearch/PoseSearchResult.h"
 
+#define UE_API POSESEARCH_API
+
 struct FTransformTrajectory;
 class UPoseSearchDatabase;
 class UPoseSearchFeatureChannel_Position;
@@ -68,36 +70,36 @@ enum class EPoseCandidateFlags : uint32
 ENUM_CLASS_FLAGS(EPoseCandidateFlags);
 
 #if ENABLE_DRAW_DEBUG
-struct POSESEARCH_API FDebugDrawParams
+struct FDebugDrawParams
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
-	FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
+	UE_API FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
 	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
-	FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
 	
-	const FSearchIndex* GetSearchIndex() const;
-	const UPoseSearchSchema* GetSchema() const;
+	UE_API const FSearchIndex* GetSearchIndex() const;
+	UE_API const UPoseSearchSchema* GetSchema() const;
 
-	float ExtractPermutationTime(TConstArrayView<float> PoseVector) const;
-	FVector ExtractPosition(TConstArrayView<float> PoseVector, float SampleTimeOffset, int8 SchemaBoneIdx, const FRole& Role, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE, float PermutationSampleTimeOffset = 0.f) const;
-	FQuat ExtractRotation(TConstArrayView<float> PoseVector, float SampleTimeOffset, int8 SchemaBoneIdx, const FRole& Role, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE, float PermutationSampleTimeOffset = 0.f) const;
-	FTransform GetRootBoneTransform(const FRole& Role, float SampleTimeOffset = 0.f) const;
+	UE_API float ExtractPermutationTime(TConstArrayView<float> PoseVector) const;
+	UE_API FVector ExtractPosition(TConstArrayView<float> PoseVector, float SampleTimeOffset, int8 SchemaBoneIdx, const FRole& Role, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE, float PermutationSampleTimeOffset = 0.f) const;
+	UE_API FQuat ExtractRotation(TConstArrayView<float> PoseVector, float SampleTimeOffset, int8 SchemaBoneIdx, const FRole& Role, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE, float PermutationSampleTimeOffset = 0.f) const;
+	UE_API FTransform GetRootBoneTransform(const FRole& Role, float SampleTimeOffset = 0.f) const;
 
-	void DrawLine(const FVector& LineStart, const FVector& LineEnd, const FColor& Color, float Thickness = 0.f) const;
-	void DrawPoint(const FVector& Position, const FColor& Color, float Thickness = 6.f) const;
-	void DrawCircle(const FVector& Center, const FVector& UpVector, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
-	void DrawCircle(const FMatrix& TransformMatrix, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
-	void DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float Width, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
-	void DrawSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
-	void DrawCentripetalCatmullRomSpline(TConstArrayView<FVector> Points, TConstArrayView<FColor> Colors, float Alpha, int32 NumSamplesPerSegment, float Thickness = 1.f) const;
+	UE_API void DrawLine(const FVector& LineStart, const FVector& LineEnd, const FColor& Color, float Thickness = 0.f) const;
+	UE_API void DrawPoint(const FVector& Position, const FColor& Color, float Thickness = 6.f) const;
+	UE_API void DrawCircle(const FVector& Center, const FVector& UpVector, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
+	UE_API void DrawCircle(const FMatrix& TransformMatrix, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
+	UE_API void DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float Width, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
+	UE_API void DrawSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
+	UE_API void DrawCentripetalCatmullRomSpline(TConstArrayView<FVector> Points, TConstArrayView<FColor> Colors, float Alpha, int32 NumSamplesPerSegment, float Thickness = 1.f) const;
 	
-	void DrawFeatureVector(TConstArrayView<float> PoseVector);
-	void DrawFeatureVector(int32 PoseIdx);
+	UE_API void DrawFeatureVector(TConstArrayView<float> PoseVector);
+	UE_API void DrawFeatureVector(int32 PoseIdx);
 
-	bool IsAnyWeightRelevant(const UPoseSearchFeatureChannel* Channel) const;
+	UE_API bool IsAnyWeightRelevant(const UPoseSearchFeatureChannel* Channel) const;
 
 private:
 	bool CanDraw() const;
@@ -142,13 +144,13 @@ struct FCachedChannel
 	int32 CachedQueryIndex = INDEX_NONE;
 };
 
-struct POSESEARCH_API FSearchContext
+struct FSearchContext
 {
 	UE_DEPRECATED(5.6, "Use other signaure instead")
-	FSearchContext(float InDesiredPermutationTimeOffset = 0.f, const FPoseIndicesHistory* InPoseIndicesHistory = nullptr,
+	UE_API FSearchContext(float InDesiredPermutationTimeOffset = 0.f, const FPoseIndicesHistory* InPoseIndicesHistory = nullptr,
 		const FSearchResult& InCurrentResult = FSearchResult(), const FFloatInterval& InPoseJumpThresholdTime = FFloatInterval(0.f, 0.f), bool bInUseCachedChannelData = false);
 
-	FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
+	UE_API FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 		const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch);
 
 	// deleting copies and moves since members could reference other members (e.g.: CurrentResultPoseVector could point to CurrentResultPoseVectorData, so it'll require proper copies and movers implementations)
@@ -157,58 +159,58 @@ struct POSESEARCH_API FSearchContext
 	FSearchContext& operator=(const FSearchContext& Other) = delete;
 	FSearchContext& operator=(FSearchContext&& Other) = delete;
 
-	void AddRole(const FRole& Role, FChooserEvaluationContext* AnimContext, const IPoseHistory* PoseHistory);
+	UE_API void AddRole(const FRole& Role, FChooserEvaluationContext* AnimContext, const IPoseHistory* PoseHistory);
 
 	// Returns the curve value of name CurveName at an offset time of SampleTimeOffset.
 	// If the curve is not found, assume value of 0, which is consistent with curve behavior in the animation update.
-	float GetSampleCurveValue(float SampleTimeOffset, const FName& CurveName, const FRole& SampleRole);
+	UE_API float GetSampleCurveValue(float SampleTimeOffset, const FName& CurveName, const FRole& SampleRole);
 
 	// Returns the rotation of the bone Schema.BoneReferences[SchemaSampleBoneIdx] at an offset time of SampleTimeOffset relative to the
 	// transform of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at an offset time of time OriginTimeOffset 
 	// Times will be processed by GetPermutationTimeOffsets(PermutationTimeType, ...)
-	FQuat GetSampleRotation(float SampleTimeOffset, float OriginTimeOffset, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, const FQuat* SampleBoneRotationWorldOverride = nullptr);
+	UE_API FQuat GetSampleRotation(float SampleTimeOffset, float OriginTimeOffset, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, const FQuat* SampleBoneRotationWorldOverride = nullptr);
 	
 	// Returns the position of the bone Schema.BoneReferences[SchemaSampleBoneIdx] at an offset time of SampleTimeOffset relative to the
 	// transform of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at an offset time of time OriginTimeOffset 
 	// Times will be processed by GetPermutationTimeOffsets(PermutationTimeType, ...)
-	FVector GetSamplePosition(float SampleTimeOffset, float OriginTimeOffset, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, const FVector* SampleBonePositionWorldOverride = nullptr);
+	UE_API FVector GetSamplePosition(float SampleTimeOffset, float OriginTimeOffset, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, const FVector* SampleBonePositionWorldOverride = nullptr);
 	
 	// Returns the delta velocity of the velocity of the bone Schema.BoneReferences[SchemaSampleBoneIdx] at an offset time of SampleTimeOffset minus
 	// the velocity of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at an offset time of time OriginTimeOffset 
 	// Times will be processed by GetPermutationTimeOffsets(PermutationTimeType, ...)
 	// if bUseCharacterSpaceVelocities is true, velocities will be computed in root bone space, rather than world space
-	FVector GetSampleVelocity(float SampleTimeOffset, float OriginTimeOffset, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, bool bUseCharacterSpaceVelocities = true, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, const FVector* SampleBoneVelocityWorldOverride = nullptr);
+	UE_API FVector GetSampleVelocity(float SampleTimeOffset, float OriginTimeOffset, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, bool bUseCharacterSpaceVelocities = true, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, const FVector* SampleBoneVelocityWorldOverride = nullptr);
 
-	void ResetCurrentBestCost();
-	void UpdateCurrentBestCost(const FPoseSearchCost& PoseSearchCost);
+	UE_API void ResetCurrentBestCost();
+	UE_API void UpdateCurrentBestCost(const FPoseSearchCost& PoseSearchCost);
 	float GetCurrentBestTotalCost() const { return CurrentBestTotalCost; }
 
-	TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
-	TConstArrayView<float> GetCachedQuery(const UPoseSearchSchema* Schema) const;
+	UE_API TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
+	UE_API TConstArrayView<float> GetCachedQuery(const UPoseSearchSchema* Schema) const;
 
-	bool IsCurrentResultFromDatabase(const UPoseSearchDatabase* Database) const;
-	bool CanUseCurrentResult() const;
+	UE_API bool IsCurrentResultFromDatabase(const UPoseSearchDatabase* Database) const;
+	UE_API bool CanUseCurrentResult() const;
 
 	TConstArrayView<float> GetCurrentResultPoseVector() const { return CurrentResultPoseVector; }
 
-	void UpdateCurrentResultPoseVector();
+	UE_API void UpdateCurrentResultPoseVector();
 	const FSearchResult& GetCurrentResult() const { return CurrentResult; }
 	const FFloatInterval& GetPoseJumpThresholdTime() const { return PoseJumpThresholdTime; }
 	const FPoseIndicesHistory* GetPoseIndicesHistory() const { return PoseIndicesHistory; }
 	
-	bool ArePoseHistoriesValid() const;
+	UE_API bool ArePoseHistoriesValid() const;
 	const TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>>& GetPoseHistories() const { return PoseHistories; }
-	const IPoseHistory* GetPoseHistory(const FRole& Role) const;
+	UE_API const IPoseHistory* GetPoseHistory(const FRole& Role) const;
 
 	float GetDesiredPermutationTimeOffset() const { return DesiredPermutationTimeOffset; }
 	
 	UE_DEPRECATED(5.6, "Use GetContext instead")
-	const UAnimInstance* GetAnimInstance(const FRole& Role) const;
+	UE_API const UAnimInstance* GetAnimInstance(const FRole& Role) const;
 	UE_DEPRECATED(5.6, "Use GetContext instead")
-	const UObject* GetAnimContext(const FRole& Role) const;
+	UE_API const UObject* GetAnimContext(const FRole& Role) const;
 
-	const FChooserEvaluationContext* GetContext(const FRole& Role) const;
-	FChooserEvaluationContext* GetContext(const FRole& Role);
+	UE_API const FChooserEvaluationContext* GetContext(const FRole& Role) const;
+	UE_API FChooserEvaluationContext* GetContext(const FRole& Role);
 	UE_DEPRECATED(5.6, "Use GetContexts instead")
 	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> GetAnimInstances() const 
 	{
@@ -241,7 +243,7 @@ struct POSESEARCH_API FSearchContext
 	const FPoseSearchEvent& GetEventToSearch() const { return EventToSearch; }
 	
 	// returns the world space transform of the bone SchemaBoneIdx at time SampleTime
-	FTransform GetWorldBoneTransformAtTime(float SampleTime, const FRole& SampleRole, int8 SchemaBoneIdx);
+	UE_API FTransform GetWorldBoneTransformAtTime(float SampleTime, const FRole& SampleRole, int8 SchemaBoneIdx);
 
 #if WITH_EDITOR
 	void SetAsyncBuildIndexInProgress() { bAsyncBuildIndexInProgress = true; }
@@ -251,9 +253,9 @@ struct POSESEARCH_API FSearchContext
 
 	bool AnyCachedQuery() const { return !CachedQueries.IsEmpty(); }
 	void AddNewFeatureVectorBuilder(const UPoseSearchSchema* Schema) { CachedQueries.Emplace(Schema); }
-	TArrayView<float> EditFeatureVector();
+	UE_API TArrayView<float> EditFeatureVector();
 	
-	const UPoseSearchFeatureChannel* GetCachedChannelData(uint32 ChannelUniqueIdentifier, const UPoseSearchFeatureChannel* Channel, TConstArrayView<float>& CachedChannelData);
+	UE_API const UPoseSearchFeatureChannel* GetCachedChannelData(uint32 ChannelUniqueIdentifier, const UPoseSearchFeatureChannel* Channel, TConstArrayView<float>& CachedChannelData);
 	bool IsUseCachedChannelData() const { return bUseCachedChannelData; }
 	void SetUseCachedChannelData(bool bInUseCachedChannelData) { bUseCachedChannelData = bInUseCachedChannelData; }
 	
@@ -263,10 +265,10 @@ struct POSESEARCH_API FSearchContext
 	void SetIsContinuingInteraction(bool bInIsContinuingInteraction) { bIsContinuingInteraction = bInIsContinuingInteraction; }
 
 private:
-	float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& SampleRole);
-	FVector GetSamplePositionInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FVector* SampleBonePositionWorldOverride = nullptr);
-	FQuat GetSampleRotationInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FQuat* SampleBoneRotationWorldOverride = nullptr);
-	FTransform GetWorldRootBoneTransformAtTime(float SampleTime, const FRole& SampleRole) const;
+	UE_API float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& SampleRole);
+	UE_API FVector GetSamplePositionInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FVector* SampleBonePositionWorldOverride = nullptr);
+	UE_API FQuat GetSampleRotationInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FQuat* SampleBoneRotationWorldOverride = nullptr);
+	UE_API FTransform GetWorldRootBoneTransformAtTime(float SampleTime, const FRole& SampleRole) const;
 	
 	TArray<FChooserEvaluationContext*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
 	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
@@ -419,3 +421,5 @@ private:
 };
 
 } // namespace UE::PoseSearch
+
+#undef UE_API

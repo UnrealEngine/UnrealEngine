@@ -6,8 +6,8 @@
 
 // base class for all settings you want to group with this plugin
 // allows configuration to appear in the "Harmonix"
-UCLASS(Abstract, EditInlineNew)
-class HARMONIX_API UHarmonixDeveloperSettings : public UObject
+UCLASS(MinimalAPI, Abstract, EditInlineNew)
+class UHarmonixDeveloperSettings : public UObject
 {
 	GENERATED_BODY()
 };

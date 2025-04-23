@@ -14,6 +14,8 @@
 #include "Serialization/MemoryReader.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API DIRECTLINK_API
+
 class FArchive;
 
 
@@ -51,10 +53,10 @@ private:
 /**
  * Diffable, and serializable to a buffer
  */
-class DIRECTLINK_API FParameterStoreSnapshot
+class FParameterStoreSnapshot
 {
 public:
-	void SerializeAll(FArchive& Ar);
+	UE_API void SerializeAll(FArchive& Ar);
 
 	template<typename T>
 	bool GetValueAs(int32 I, T& Out) const
@@ -80,14 +82,14 @@ public:
 		});
 	}
 
-	void AddParam(FName Name, Reflect::ESerialMethod StorageMethod, void* StorageLocation);
+	UE_API void AddParam(FName Name, Reflect::ESerialMethod StorageMethod, void* StorageLocation);
 
 	void ReserveParamCount(uint32 PropCount)
 	{
 		Parameters.Reserve(PropCount);
 	}
 
-	FElementHash Hash() const;
+	UE_API FElementHash Hash() const;
 
 private:
 	friend class FParameterStore; // for FParameterStore::Update
@@ -102,15 +104,15 @@ private:
 
 
 
-class DIRECTLINK_API FParameterStore
+class FParameterStore
 {
 public:
-	FParameterStore();
-	~FParameterStore();
-	FParameterStore(const FParameterStore&);
-	FParameterStore& operator=(const FParameterStore&);
-	FParameterStore(FParameterStore&&);
-	FParameterStore& operator=(FParameterStore&&);
+	UE_API FParameterStore();
+	UE_API ~FParameterStore();
+	UE_API FParameterStore(const FParameterStore&);
+	UE_API FParameterStore& operator=(const FParameterStore&);
+	UE_API FParameterStore(FParameterStore&&);
+	UE_API FParameterStore& operator=(FParameterStore&&);
 
 	template<typename T, typename S>
 	TStoreKey<T, S>& RegisterParameter(TStoreKey<T, S>& Key, FName Name)
@@ -127,10 +129,10 @@ public:
 		return Key;
 	}
 
-	uint32 GetParameterCount() const;
-	int32 GetParameterIndex(FName Name) const;
-	bool HasParameterNamed(FName Name) const;
-	FName GetParameterName(int32 Index) const;
+	UE_API uint32 GetParameterCount() const;
+	UE_API int32 GetParameterIndex(FName Name) const;
+	UE_API bool HasParameterNamed(FName Name) const;
+	UE_API FName GetParameterName(int32 Index) const;
 
 	template<typename T>
 	bool GetValueAs(FName ParameterName, T& Out) const
@@ -147,9 +149,9 @@ public:
 		return false;
 	}
 
-	FParameterStoreSnapshot Snapshot() const;
+	UE_API FParameterStoreSnapshot Snapshot() const;
 
-	void Update(const FParameterStoreSnapshot& NewValues);
+	UE_API void Update(const FParameterStoreSnapshot& NewValues);
 
 private:
 	struct FParameterDetails
@@ -162,7 +164,7 @@ private:
 };
 
 
-class DIRECTLINK_API FSnapshotProxy
+class FSnapshotProxy
 {
 public:
 	FSnapshotProxy(FParameterStoreSnapshot& Storage, bool bIsSaving)
@@ -192,3 +194,5 @@ private:
 };
 
 } // namespace DirectLink
+
+#undef UE_API

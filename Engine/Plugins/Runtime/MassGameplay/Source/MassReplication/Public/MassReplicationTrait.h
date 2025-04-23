@@ -6,16 +6,20 @@
 #include "MassReplicationFragments.h"
 #include "MassReplicationTrait.generated.h"
 
+#define UE_API MASSREPLICATION_API
 
-UCLASS(meta=(DisplayName="Replication"))
-class MASSREPLICATION_API UMassReplicationTrait : public UMassEntityTraitBase
+
+UCLASS(MinimalAPI, meta=(DisplayName="Replication"))
+class UMassReplicationTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
 	UPROPERTY(EditAnywhere, Category = "Mass|Replication")
 	FMassReplicationParameters Params;
 };
+
+#undef UE_API

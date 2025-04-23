@@ -9,6 +9,8 @@
 
 #include "RevolveSplineTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UConstructionPlaneMechanic;
 class URevolveSplineTool;
 
@@ -31,8 +33,8 @@ enum class ERevolveSplineSampleMode : uint8
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API URevolveSplineToolProperties : public URevolveProperties
+UCLASS(MinimalAPI)
+class URevolveSplineToolProperties : public URevolveProperties
 {
 	GENERATED_BODY()
 
@@ -91,8 +93,8 @@ enum class ERevolveSplineToolAction
 	ResetAxis
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API URevolveSplineToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class URevolveSplineToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -100,7 +102,7 @@ public:
 	TWeakObjectPtr<URevolveSplineTool> ParentTool;
 
 	void Initialize(URevolveSplineTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(ERevolveSplineToolAction Action);
+	UE_API void PostAction(ERevolveSplineToolAction Action);
 
 	/** Fit the axis to the current curve(by aligning it to the startand end points) */
 	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayPriority = 1))
@@ -111,31 +113,31 @@ public:
 /**
  * Revolves a selected spline to create a new mesh.
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API URevolveSplineTool : public UBaseMeshFromSplinesTool
+UCLASS(MinimalAPI)
+class URevolveSplineTool : public UBaseMeshFromSplinesTool
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual void RequestAction(ERevolveSplineToolAction ActionType);
+	UE_API virtual void RequestAction(ERevolveSplineToolAction ActionType);
 
 	// UInteractiveTool
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	// IDynamicMeshOperatorFactory
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
-	virtual FString GeneratedAssetBaseName() const override;
-	virtual FText TransactionName() const override;
+	UE_API virtual FString GeneratedAssetBaseName() const override;
+	UE_API virtual FText TransactionName() const override;
 
 protected:
 	// Update the profile curve and fit plane from spline
-	virtual void OnSplineUpdate() override;
+	UE_API virtual void OnSplineUpdate() override;
 
 	// Keep the result mesh in the same space as set by the operator result
 	virtual FTransform3d HandleOperatorTransform(const FDynamicMeshOpResult& OpResult) override
@@ -162,9 +164,9 @@ private:
 	FVector3d RevolutionAxisDirection;
 	// This duplicates Settings->AxisOrigin, but kept for cleanliness since we do need RevolutionAxisDirection
 	FVector3d RevolutionAxisOrigin;
-	void UpdateRevolutionAxis();
+	UE_API void UpdateRevolutionAxis();
 
-	void ResetAxis();
+	UE_API void ResetAxis();
 
 	FVector3d SplineFitPlaneOrigin;
 	FVector3d SplineFitPlaneNormal;
@@ -172,14 +174,14 @@ private:
 
 
 
-UCLASS(Transient)
-class MESHMODELINGTOOLSEXP_API URevolveSplineToolBuilder : public UBaseMeshFromSplinesToolBuilder
+UCLASS(MinimalAPI, Transient)
+class URevolveSplineToolBuilder : public UBaseMeshFromSplinesToolBuilder
 {
 	GENERATED_BODY()
 
 public:
 	/** @return new Tool instance initialized with selected spline source(s) */
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	virtual UE::Geometry::FIndex2i GetSupportedSplineCountRange() const override
 	{
@@ -187,3 +189,4 @@ public:
 	}
 };
 
+#undef UE_API

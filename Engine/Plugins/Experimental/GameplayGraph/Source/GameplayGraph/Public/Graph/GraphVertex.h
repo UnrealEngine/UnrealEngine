@@ -5,23 +5,25 @@
 
 #include "GraphVertex.generated.h"
 
+#define UE_API GAMEPLAYGRAPH_API
+
 /** Event for when the node has been removed from the graph. */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGraphVertexRemoved, const FGraphVertexHandle&);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnGraphVertexParentIslandSet, const FGraphVertexHandle&, const FGraphIslandHandle&);
 
-UCLASS()
-class GAMEPLAYGRAPH_API UGraphVertex : public UGraphElement
+UCLASS(MinimalAPI)
+class UGraphVertex : public UGraphElement
 {
 	GENERATED_BODY()
 public:
-	UGraphVertex();
+	UE_API UGraphVertex();
 
 	FGraphVertexHandle Handle() const
 	{
 		return FGraphVertexHandle{ GetUniqueIndex(), GetGraph()};
 	}
 
-	bool HasEdgeTo(const FGraphVertexHandle& Other) const;
+	UE_API bool HasEdgeTo(const FGraphVertexHandle& Other) const;
 	int32 NumEdges() const { return Edges.Num(); }
 
 	const FGraphIslandHandle& GetParentIsland() const { return ParentIsland; }
@@ -38,7 +40,7 @@ public:
 	const TSet<FGraphVertexHandle>& GetEdges() const { return Edges; }
 
 	/** Changes an edge vertex handle. The vertex must exist. */
-	void ChangeEdgeVertexHandle(const FGraphVertexHandle& OldVertexHandle, const FGraphVertexHandle& NewVertexHandle);
+	UE_API void ChangeEdgeVertexHandle(const FGraphVertexHandle& OldVertexHandle, const FGraphVertexHandle& NewVertexHandle);
 
 	FOnGraphVertexRemoved OnVertexRemoved;
 	FOnGraphVertexParentIslandSet OnParentIslandSet;
@@ -47,11 +49,11 @@ public:
 	friend class UGraphIsland;
 protected:
 
-	void AddEdgeTo(const FGraphVertexHandle& Node);
-	void RemoveEdge(const FGraphVertexHandle& AdjacentVertexHandle);
-	void SetParentIsland(const FGraphIslandHandle& Island);
+	UE_API void AddEdgeTo(const FGraphVertexHandle& Node);
+	UE_API void RemoveEdge(const FGraphVertexHandle& AdjacentVertexHandle);
+	UE_API void SetParentIsland(const FGraphIslandHandle& Island);
 
-	virtual void HandleOnVertexRemoved();
+	UE_API virtual void HandleOnVertexRemoved();
 private:
 
 	UPROPERTY()
@@ -60,3 +62,5 @@ private:
 	UPROPERTY()
 	FGraphIslandHandle ParentIsland;
 };
+
+#undef UE_API

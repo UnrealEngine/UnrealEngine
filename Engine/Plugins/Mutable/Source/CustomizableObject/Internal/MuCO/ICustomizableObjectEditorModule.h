@@ -36,7 +36,7 @@ extern const FName CustomizableObjectMacroLibraryEditorAppIdentifier;
 /**
  * Customizable object editor module interface
  */
-class CUSTOMIZABLEOBJECT_API ICustomizableObjectEditorModule : public IModuleInterface
+class ICustomizableObjectEditorModule : public IModuleInterface
 {
 public:
 	static ICustomizableObjectEditorModule* Get()

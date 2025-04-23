@@ -12,6 +12,8 @@
 #include "ReferencePose.h"
 #include "Misc/Crc.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 // If you wish to use a custom type with a stack in the FEvaluationVM, you'll have to enable
 // its usage through this macro to ensure that UE::AnimNext::GetTypeID() is declared.
 // Use this macro inside the UE::AnimNext namespace
@@ -106,7 +108,7 @@ namespace UE::AnimNext
 	 * 
 	 * Represents a named and typed VM stack.
 	 */
-	struct ANIMNEXTANIMGRAPH_API FEvaluationVMStack final
+	struct FEvaluationVMStack final
 	{
 		// Name of the stack
 		FName Name;
@@ -131,7 +133,7 @@ namespace UE::AnimNext
 		FEvaluationVMStack& operator=(FEvaluationVMStack&&) = default;
 
 		// The destructor will free remaining entries
-		~FEvaluationVMStack();
+		UE_API ~FEvaluationVMStack();
 	};
 
 	/*
@@ -142,17 +144,17 @@ namespace UE::AnimNext
 	 * 
 	 * @see FEvaluationProgram
 	 */
-	struct ANIMNEXTANIMGRAPH_API FEvaluationVM
+	struct FEvaluationVM
 	{
 		FEvaluationVM() = default;
-		FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UE::AnimNext::FReferencePose& InReferencePose, int32 InCurrentLOD);
+		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UE::AnimNext::FReferencePose& InReferencePose, int32 InCurrentLOD);
 
 		// Allow move
 		FEvaluationVM(FEvaluationVM&&) = default;
 		FEvaluationVM& operator=(FEvaluationVM&&) = default;
 
 		// Returns true if we are fully initialized
-		[[nodiscard]] bool IsValid() const;
+		[[nodiscard]] UE_API bool IsValid() const;
 
 		// Returns the evaluation flags
 		[[nodiscard]] EEvaluationFlags GetFlags() const { return EvaluationFlags; }
@@ -179,13 +181,13 @@ namespace UE::AnimNext
 		[[nodiscard]] ValueType* PeekValueMutable(const FEvaluationVMStackName& StackName, uint32 Offset);
 
 		// Trims internal containers to only use as much memory as required to avoid slack
-		void Shrink();
+		UE_API void Shrink();
 
 		// Returns a reference keyframe (bind pose or additive identity)
-		[[nodiscard]] FKeyframeState MakeReferenceKeyframe(bool bAdditiveKeyframe) const;
+		[[nodiscard]] UE_API FKeyframeState MakeReferenceKeyframe(bool bAdditiveKeyframe) const;
 
 		// Returns an uninitialized keyframe with memory pre-allocated
-		[[nodiscard]] FKeyframeState MakeUninitializedKeyframe(bool bAdditiveKeyframe) const;
+		[[nodiscard]] UE_API FKeyframeState MakeUninitializedKeyframe(bool bAdditiveKeyframe) const;
 
 		int32 GetCurrentLOD() const
 		{
@@ -197,13 +199,13 @@ namespace UE::AnimNext
 		FEvaluationVM& operator=(const FEvaluationVM&) = delete;
 
 		// Retrieves and optionally creates the stack (if not found) by the specified name
-		FEvaluationVMStack& GetOrCreateStack(const FEvaluationVMStackName& StackName, uint32 TypeID);
+		UE_API FEvaluationVMStack& GetOrCreateStack(const FEvaluationVMStackName& StackName, uint32 TypeID);
 
 		// Returns the specified stack if found, nullptr otherwise
-		FEvaluationVMStack* FindStack(const FEvaluationVMStackName& StackName, uint32 TypeID);
-		const FEvaluationVMStack* FindStack(const FEvaluationVMStackName& StackName, uint32 TypeID) const;
+		UE_API FEvaluationVMStack* FindStack(const FEvaluationVMStackName& StackName, uint32 TypeID);
+		UE_API const FEvaluationVMStack* FindStack(const FEvaluationVMStackName& StackName, uint32 TypeID) const;
 
-		const void* PeekValueImpl(const FEvaluationVMStackName& StackName, uint32 TypeID, uint32 Offset) const;
+		UE_API const void* PeekValueImpl(const FEvaluationVMStackName& StackName, uint32 TypeID, uint32 Offset) const;
 
 		// Various internal stacks that tasks can use (e.g. keyframe state)
 		TMap<FName, FEvaluationVMStack> InternalStacks;
@@ -305,3 +307,5 @@ namespace UE::AnimNext
 	extern ANIMNEXTANIMGRAPH_API const FEvaluationVMStackName KEYFRAME_STACK_NAME;
 	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FKeyframeState>)
 }
+
+#undef UE_API

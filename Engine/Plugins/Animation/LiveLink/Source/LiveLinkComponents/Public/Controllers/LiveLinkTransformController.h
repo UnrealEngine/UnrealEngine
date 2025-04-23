@@ -6,13 +6,15 @@
 #include "Roles/LiveLinkTransformTypes.h"
 #include "LiveLinkTransformController.generated.h"
 
+#define UE_API LIVELINKCOMPONENTS_API
+
 class ULiveLinkRole;
 
 struct FLiveLinkTransformStaticData;
 class USceneComponent;
 
 USTRUCT(Blueprintable)
-struct LIVELINKCOMPONENTS_API FLiveLinkTransformControllerData
+struct FLiveLinkTransformControllerData
 {
 	GENERATED_BODY()
 	
@@ -48,14 +50,14 @@ struct LIVELINKCOMPONENTS_API FLiveLinkTransformControllerData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LiveLink", AdvancedDisplay)
 	bool bTeleport = true;
 	
-	void ApplyTransform(USceneComponent* SceneComponent, const FTransform& Transform, const FLiveLinkTransformStaticData& StaticData) const;
-	void CheckForError(FName OwnerName, USceneComponent* SceneComponent) const;
+	UE_API void ApplyTransform(USceneComponent* SceneComponent, const FTransform& Transform, const FLiveLinkTransformStaticData& StaticData) const;
+	UE_API void CheckForError(FName OwnerName, USceneComponent* SceneComponent) const;
 };
 
 /**
  */
-UCLASS(BlueprintType)
-class LIVELINKCOMPONENTS_API ULiveLinkTransformController : public ULiveLinkControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class ULiveLinkTransformController : public ULiveLinkControllerBase
 {
 	GENERATED_BODY()
 
@@ -81,14 +83,16 @@ private:
 
 public:
 	//~Begin ULiveLinkControllerBase interface
-	virtual void OnEvaluateRegistered() override;
-	virtual void Tick(float DeltaTime, const FLiveLinkSubjectFrameData& SubjectData) override;
-	virtual bool IsRoleSupported(const TSubclassOf<ULiveLinkRole>& RoleToSupport) override;
-	virtual TSubclassOf<UActorComponent> GetDesiredComponentClass() const override;
-	virtual void SetAttachedComponent(UActorComponent* ActorComponent) override;
+	UE_API virtual void OnEvaluateRegistered() override;
+	UE_API virtual void Tick(float DeltaTime, const FLiveLinkSubjectFrameData& SubjectData) override;
+	UE_API virtual bool IsRoleSupported(const TSubclassOf<ULiveLinkRole>& RoleToSupport) override;
+	UE_API virtual TSubclassOf<UActorComponent> GetDesiredComponentClass() const override;
+	UE_API virtual void SetAttachedComponent(UActorComponent* ActorComponent) override;
 	//~End ULiveLinkControllerBase interface
 
 	//~ Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 };
+
+#undef UE_API

@@ -10,8 +10,10 @@
 
 #include "UObject/ObjectKey.h"
 
+#define UE_API PCG_API
+
 #if WITH_EDITOR
-class PCG_API FPCGGraphExecutionInspection
+class FPCGGraphExecutionInspection
 {
 public:
 	friend struct FPCGComponentInstanceData;
@@ -29,32 +31,32 @@ public:
 		PCGUtils::FCallTime Timer;
 	};
 
-	bool IsInspecting() const;
-	void EnableInspection();
-	void DisableInspection();
-	void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
-	const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const;
-	void ClearInspectionData(bool bClearPerNodeExecutionData = true);
+	UE_API bool IsInspecting() const;
+	UE_API void EnableInspection();
+	UE_API void DisableInspection();
+	UE_API void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
+	UE_API const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const;
+	UE_API void ClearInspectionData(bool bClearPerNodeExecutionData = true);
 
 	/** Whether a task for the given node and stack was executed during the last execution. */
-	bool WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const;
+	UE_API bool WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
 	/** Called at execution time each time a node has been executed. */
-	void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
+	UE_API void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
 		
-	TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> GetExecutedNodeStacks() const;
+	UE_API TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> GetExecutedNodeStacks() const;
 
 	/** Retrieve the inactive pin bitmask for the given node and stack in the last execution. */
-	uint64 GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const;
+	UE_API uint64 GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
 	/** Whether the given node was culled by a dynamic branch in the given stack. */
-	void NotifyNodeDynamicInactivePins(const UPCGNode* InNode, const FPCGStack* InStack, uint64 InactivePinBitmask) const;
+	UE_API void NotifyNodeDynamicInactivePins(const UPCGNode* InNode, const FPCGStack* InStack, uint64 InactivePinBitmask) const;
 
 	/** Did the given node produce one or more data items in the given stack during the last execution. */
-	bool HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const;
+	UE_API bool HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
 private:
-	void AddReferencedObjects(FReferenceCollector& Collector);
+	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	int32 InspectionCounter = 0;
 
@@ -75,3 +77,5 @@ private:
 	mutable FRWLock NodeToStackToInactivePinMaskLock;
 };
 #endif
+
+#undef UE_API

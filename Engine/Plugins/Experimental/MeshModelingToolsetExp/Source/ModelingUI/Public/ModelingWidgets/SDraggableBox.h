@@ -108,7 +108,7 @@ public:
 	MODELINGUI_API static TSharedRef<FDraggableBoxUIDragOperation> New(const TSharedRef<class SWidget>& InUIToBeDragged, const FVector2D InDecoratorOffset, 
 		const FVector2D& OwnerAreaSize, SDraggableBox::FOnDragComplete& OnDragComplete);
 
-	MODELINGUI_API virtual ~FDraggableBoxUIDragOperation() {}
+	virtual ~FDraggableBoxUIDragOperation() {}
 
 protected:
 	/** The constructor is protected, so that this class can only be instantiated as a shared pointer. */

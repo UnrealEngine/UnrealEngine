@@ -28,7 +28,7 @@ namespace UE::Mass
 
 //ID of the template an entity is using
 USTRUCT()
-struct MASSSPAWNER_API FMassEntityTemplateID
+struct FMassEntityTemplateID
 {
 	GENERATED_BODY()
 
@@ -82,7 +82,7 @@ public:
 		return (TotalHash != InvalidHash);
 	}
 
-	FString ToString() const;
+	MASSSPAWNER_API FString ToString() const;
 
 protected:
 	UPROPERTY(VisibleAnywhere, Category="Mass")
@@ -105,14 +105,14 @@ private:
  * FMassEntityTemplate the data will become immutable. 
  */
 USTRUCT()
-struct MASSSPAWNER_API FMassEntityTemplateData
+struct FMassEntityTemplateData
 {
 	GENERATED_BODY()
 
 	typedef TFunction<void(UObject& /*Owner*/, FMassEntityView& /*EntityView*/, const EMassTranslationDirection /*CurrentDirection*/)> FObjectFragmentInitializerFunction;
 
 	FMassEntityTemplateData() = default;
-	explicit FMassEntityTemplateData(const FMassEntityTemplate& InFinalizedTemplate);
+	MASSSPAWNER_API explicit FMassEntityTemplateData(const FMassEntityTemplate& InFinalizedTemplate);
 
 	bool IsEmpty() const;
 
@@ -310,11 +310,11 @@ struct MASSSPAWNER_API FMassEntityTemplateData
 
 	/** Compares contents of two archetypes (this and Other). Returns whether both are equivalent.
 	 *  @Note that the function can be slow, depending on how elaborate the template is. This function is meant for debugging purposes. */
-	bool SlowIsEquivalent(const FMassEntityTemplateData& Other) const;
+	MASSSPAWNER_API bool SlowIsEquivalent(const FMassEntityTemplateData& Other) const;
 
 	FMassArchetypeCreationParams& GetArchetypeCreationParams();
 
-	UE::Mass::FEntityBuilder CreateEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager) const;
+	MASSSPAWNER_API UE::Mass::FEntityBuilder CreateEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager) const;
 	
 protected:
 	FMassArchetypeCompositionDescriptor Composition;
@@ -336,16 +336,16 @@ protected:
  * Designed to never be changed. If a change is needed a copy of the hosted FMassEntityTemplateData needs to be made and 
  * used to create another finalized FMassEntityTemplate (via FMassEntityTemplateManager).
  */
-struct MASSSPAWNER_API FMassEntityTemplate final : public TSharedFromThis<FMassEntityTemplate> 
+struct FMassEntityTemplate final : public TSharedFromThis<FMassEntityTemplate> 
 {
 	friend TSharedFromThis<FMassEntityTemplate>;
 
 	FMassEntityTemplate() = default;
-	FMassEntityTemplate(const FMassEntityTemplateData& InData, FMassEntityManager& EntityManager, FMassEntityTemplateID InTemplateID);
-	FMassEntityTemplate(FMassEntityTemplateData&& InData, FMassEntityManager& EntityManager, FMassEntityTemplateID InTemplateID);
+	MASSSPAWNER_API FMassEntityTemplate(const FMassEntityTemplateData& InData, FMassEntityManager& EntityManager, FMassEntityTemplateID InTemplateID);
+	MASSSPAWNER_API FMassEntityTemplate(FMassEntityTemplateData&& InData, FMassEntityManager& EntityManager, FMassEntityTemplateID InTemplateID);
 
 	/** InArchetype is expected to be valid. The function will crash-check it. */
-	void SetArchetype(const FMassArchetypeHandle& InArchetype);
+	MASSSPAWNER_API void SetArchetype(const FMassArchetypeHandle& InArchetype);
 	const FMassArchetypeHandle& GetArchetype() const;
 
 	bool IsValid() const;
@@ -353,10 +353,10 @@ struct MASSSPAWNER_API FMassEntityTemplate final : public TSharedFromThis<FMassE
 	void SetTemplateID(FMassEntityTemplateID InTemplateID);
 	FMassEntityTemplateID GetTemplateID() const;
 
-	FString DebugGetDescription(FMassEntityManager* EntityManager = nullptr) const;
-	FString DebugGetArchetypeDescription(FMassEntityManager& EntityManager) const;
+	MASSSPAWNER_API FString DebugGetDescription(FMassEntityManager* EntityManager = nullptr) const;
+	MASSSPAWNER_API FString DebugGetArchetypeDescription(FMassEntityManager& EntityManager) const;
 
-	static TSharedRef<FMassEntityTemplate> MakeFinalTemplate(FMassEntityManager& EntityManager, FMassEntityTemplateData&& TempTemplateData, FMassEntityTemplateID InTemplateID);
+	static MASSSPAWNER_API TSharedRef<FMassEntityTemplate> MakeFinalTemplate(FMassEntityManager& EntityManager, FMassEntityTemplateData&& TempTemplateData, FMassEntityTemplateID InTemplateID);
 
 	//-----------------------------------------------------------------------------
 	// FMassEntityTemplateData getters
@@ -368,7 +368,7 @@ struct MASSSPAWNER_API FMassEntityTemplate final : public TSharedFromThis<FMassE
 	TConstArrayView<FInstancedStruct> GetInitialFragmentValues() const;
 	const FMassEntityTemplateData& GetTemplateData() const;
 
-	UE::Mass::FEntityBuilder CreateEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager) const;
+	MASSSPAWNER_API UE::Mass::FEntityBuilder CreateEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager) const;
 
 private:
 	FMassEntityTemplateData TemplateData;
@@ -377,10 +377,10 @@ private:
 };
 
 
-struct MASSSPAWNER_API FMassEntityTemplateIDFactory
+struct FMassEntityTemplateIDFactory
 {
-	static FMassEntityTemplateID Make(const FGuid& ConfigGuid);
-	static FMassEntityTemplateID MakeFlavor(const FMassEntityTemplateID& SourceTemplateID, const int32 Flavor);
+	static MASSSPAWNER_API FMassEntityTemplateID Make(const FGuid& ConfigGuid);
+	static MASSSPAWNER_API FMassEntityTemplateID MakeFlavor(const FMassEntityTemplateID& SourceTemplateID, const int32 Flavor);
 };
 
 

@@ -10,8 +10,8 @@
 #include "MusicEnvironmentClockSource.generated.h"
 
 // This class does not need to be modified.
-UINTERFACE(BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class MUSICENVIRONMENT_API UMusicEnvironmentClockSource : public UInterface
+UINTERFACE(MinimalAPI, BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+class UMusicEnvironmentClockSource : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -19,7 +19,7 @@ class MUSICENVIRONMENT_API UMusicEnvironmentClockSource : public UInterface
 /**
  * 
  */
-class MUSICENVIRONMENT_API IMusicEnvironmentClockSource
+class IMusicEnvironmentClockSource
 {
 	GENERATED_BODY()
 

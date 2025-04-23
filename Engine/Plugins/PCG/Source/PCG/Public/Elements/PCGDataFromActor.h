@@ -11,6 +11,8 @@
 
 #include "PCGDataFromActor.generated.h"
 
+#define UE_API PCG_API
+
 UENUM()
 enum class EPCGGetDataFromActorMode : uint8
 {
@@ -24,8 +26,8 @@ enum class EPCGGetDataFromActorMode : uint8
 };
 
 /** Builds a collection of PCG-compatible data from the selected actors. */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGDataFromActorSettings : public UPCGSettings
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGDataFromActorSettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
@@ -34,32 +36,32 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetActorData")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGDataFromActorSettings", "NodeTitle", "Get Actor Data"); }
-	virtual FText GetNodeTooltipText() const override;
+	UE_API virtual FText GetNodeTooltipText() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
-	virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
+	UE_API virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
 	virtual bool CanDynamicallyTrackKeys() const override { return true; }
-	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
+	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 #endif
 	virtual bool HasDynamicPins() const override { return true; }
-	virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
+	UE_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
 
-	virtual FString GetAdditionalTitleInformation() const override;
+	UE_API virtual FString GetAdditionalTitleInformation() const override;
 
 protected:
 #if WITH_EDITOR
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
+	UE_API virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 #endif
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 
-	virtual FPCGElementPtr CreateElement() const override;
+	UE_API virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings
 
 public:
 	//~Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~End UObject interface
 
@@ -68,12 +70,12 @@ public:
 	virtual EPCGDataType GetDataFilter() const { return EPCGDataType::Any; }
 
 	/** Override this to change the default value the selector will revert to when changing the actor selection type */
-	virtual TSubclassOf<AActor> GetDefaultActorSelectorClass() const;
+	UE_API virtual TSubclassOf<AActor> GetDefaultActorSelectorClass() const;
 
 protected:
 #if WITH_EDITOR
 	UFUNCTION()
-	virtual bool DisplayModeSettings() const;
+	UE_API virtual bool DisplayModeSettings() const;
 #endif
 
 public:
@@ -157,24 +159,26 @@ struct FPCGDataFromActorContext : public FPCGLoadObjectsFromPathContext
 #endif
 };
 
-class PCG_API FPCGDataFromActorElement : public IPCGElementWithCustomContext<FPCGDataFromActorContext>
+class FPCGDataFromActorElement : public IPCGElementWithCustomContext<FPCGDataFromActorContext>
 {
 public:
-	virtual bool IsCacheable(const UPCGSettings* InSettings) const override;
+	UE_API virtual bool IsCacheable(const UPCGSettings* InSettings) const override;
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
-	virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
+	UE_API virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
 	virtual bool ShouldComputeFullOutputDataCrc(FPCGContext* Context) const override { return true; }
 
 protected:
-	virtual bool PrepareDataInternal(FPCGContext* Context) const override;
-	virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
+	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
-	void GatherWaitTasks(AActor* FoundActor, FPCGContext* InContext, TArray<FPCGTaskId>& OutWaitTasks) const;
+	UE_API void GatherWaitTasks(AActor* FoundActor, FPCGContext* InContext, TArray<FPCGTaskId>& OutWaitTasks) const;
 
-	virtual void ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors, TArray<FPCGTaskId>& OutDynamicDependencies) const;
-	virtual void ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors) const;
-	virtual void ProcessActor(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, AActor* FoundActor) const;
+	UE_API virtual void ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors, TArray<FPCGTaskId>& OutDynamicDependencies) const;
+	UE_API virtual void ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors) const;
+	UE_API virtual void ProcessActor(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, AActor* FoundActor) const;
 
-	void MergeActorsIntoData(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors) const;
-	void CreateReferenceData(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& Actors) const;
+	UE_API void MergeActorsIntoData(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors) const;
+	UE_API void CreateReferenceData(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& Actors) const;
 };
+
+#undef UE_API

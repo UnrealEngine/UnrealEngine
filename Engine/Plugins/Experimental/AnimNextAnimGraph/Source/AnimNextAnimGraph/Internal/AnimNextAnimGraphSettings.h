@@ -9,6 +9,8 @@
 
 #include "AnimNextAnimGraphSettings.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FInstancedPropertyBag;
 class UAnimNextAnimationGraph;
 class UAnimNextAnimGraphSettings;
@@ -44,37 +46,37 @@ private:
 	int32 NextMappingIndex = INDEX_NONE;
 };
 
-UCLASS(Config=AnimNextAnimGraph, defaultconfig)
-class ANIMNEXTANIMGRAPH_API UAnimNextAnimGraphSettings : public UObject
+UCLASS(MinimalAPI, Config=AnimNextAnimGraph, defaultconfig)
+class UAnimNextAnimGraphSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	// Given an object, return an animation graph to instantiate and a set of native interface structs that can be used to communicate with the instance
-	const UAnimNextAnimationGraph* GetGraphFromObject(const UObject* InObject) const;
+	UE_API const UAnimNextAnimationGraph* GetGraphFromObject(const UObject* InObject) const;
 
 	// Given an object, return an animation graph to instantiate and a set of native interface structs that can be used to communicate with the instance
-	const UAnimNextAnimationGraph* GetGraphFromObject(const UObject* InObject, const FAnimNextDataInterfacePayload& InGraphPayload) const;
+	UE_API const UAnimNextAnimationGraph* GetGraphFromObject(const UObject* InObject, const FAnimNextDataInterfacePayload& InGraphPayload) const;
 
 	// Given an asset class, return whether an animation graph can be made via GetGraphFromObject.
-	bool CanGetGraphFromAssetClass(const UClass* InClass) const;
+	UE_API bool CanGetGraphFromAssetClass(const UClass* InClass) const;
 
 	// Given an object, return the name of the variable to inject into the graph's payload when making a payload for that object's graph (the
 	// 'Variable' property of its mapping.
-	FName GetInjectedVariableNameFromObject(const UObject* InObject) const;
+	UE_API FName GetInjectedVariableNameFromObject(const UObject* InObject) const;
 
 	// Given an object and the resulting graph, generate native interface payloads for the graph.
 	// If the native interface already exists in InOutGraphPayload, it will not be created by this call.
-	void GetNativePayloadFromGraph(const UObject* InObject, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload& InOutGraphPayload) const;
-	void GetNativePayloadFromGraph(const UObject* InObject, const UAnimNextAnimationGraph* InAnimationGraph, TArray<FInstancedStruct>& InOutGraphPayload) const;
+	UE_API void GetNativePayloadFromGraph(const UObject* InObject, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload& InOutGraphPayload) const;
+	UE_API void GetNativePayloadFromGraph(const UObject* InObject, const UAnimNextAnimationGraph* InAnimationGraph, TArray<FInstancedStruct>& InOutGraphPayload) const;
 
 	// Given an object and the resulting graph, generate an interface payload for the graph, regardless if a native payload exists for the graph.
 	// The generated instanced property bag will encompass public variables of ALL data interfaces implemented by the graph in one bundle
-	void GetNonNativePayloadFromGraph(const UObject* InObject, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload& InOutGraphPayload) const;
-	void GetNonNativePayloadFromGraph(const UObject* InObject, const UAnimNextAnimationGraph* InAnimationGraph, FInstancedPropertyBag& InOutGraphPayload) const;
+	UE_API void GetNonNativePayloadFromGraph(const UObject* InObject, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload& InOutGraphPayload) const;
+	UE_API void GetNonNativePayloadFromGraph(const UObject* InObject, const UAnimNextAnimationGraph* InAnimationGraph, FInstancedPropertyBag& InOutGraphPayload) const;
 
 	// Rebuild mappings (loading assets synchronously if required) for lookup
-	void LoadAndRebuildMappings(bool bLoadAsync);
+	UE_API void LoadAndRebuildMappings(bool bLoadAsync);
 
 	// Get the animation graph we run by default when hosting in a module
 	const UAnimNextAnimationGraph* GetDefaultRunGraphHost() const
@@ -84,19 +86,19 @@ public:
 
 	// Gets all allowed asset classes that users can reference that map via GetGraphFromObject
 	UFUNCTION()
-	static TArray<UClass*> GetAllowedAssetClasses();
+	static UE_API TArray<UClass*> GetAllowedAssetClasses();
 
 private:
 #if WITH_EDITOR
 	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	TArray<UClass*> GetAllowedAssetClassesImpl() const;
+	UE_API TArray<UClass*> GetAllowedAssetClassesImpl() const;
 
-	void OnDefaultRunGraphHostLoaded(const UAnimNextAnimationGraph* AnimationGraph, bool bLoadAsync);
-	void OnMappingAnimationGraphLoaded(const UAnimNextAnimationGraph* AnimationGraph, FAnimNextAssetGraphMapping& Mapping, int32 MappingIndex);
-	void FinalizeAsyncLoad();
+	UE_API void OnDefaultRunGraphHostLoaded(const UAnimNextAnimationGraph* AnimationGraph, bool bLoadAsync);
+	UE_API void OnMappingAnimationGraphLoaded(const UAnimNextAnimationGraph* AnimationGraph, FAnimNextAssetGraphMapping& Mapping, int32 MappingIndex);
+	UE_API void FinalizeAsyncLoad();
 	
 private:
 	// The animation graph we run by default when hosting in a module
@@ -117,3 +119,5 @@ private:
 	// Flag to verify correct mapping rebuild behavior during startup
 	std::atomic<bool> bMappingsBuiltAtLeastOnce = false;
 };
+
+#undef UE_API

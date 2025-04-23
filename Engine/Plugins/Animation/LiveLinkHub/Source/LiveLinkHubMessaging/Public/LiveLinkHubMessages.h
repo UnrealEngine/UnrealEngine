@@ -14,6 +14,8 @@
 
 #include "LiveLinkHubMessages.generated.h"
 
+#define UE_API LIVELINKHUBMESSAGING_API
+
 /** Whether if and how LiveLinkHub should auto-connect to UE clients on the network. */
 UENUM()
 enum class ELiveLinkHubAutoConnectMode : uint8
@@ -26,19 +28,19 @@ enum class ELiveLinkHubAutoConnectMode : uint8
 /** 
  * List of LiveLinkHub annotations.
  */
-struct LIVELINKHUBMESSAGING_API FLiveLinkHubMessageAnnotation
+struct FLiveLinkHubMessageAnnotation
 {
 	/**
 	 * Annotation put on MessageBus messages to indicate the type of provider used.
 	 * Absence of provider type means that the message comes from a regular LiveLinkProvider.
 	 */
-	static FName ProviderTypeAnnotation;
+	static UE_API FName ProviderTypeAnnotation;
 
 	/** Annotation to indicate if this source should be automatically added to the list of LiveLink sources. */
-	static FName AutoConnectModeAnnotation;
+	static UE_API FName AutoConnectModeAnnotation;
 
 	/** Instance ID annotation used to identify the running LLH instance. */
-	static FName IdAnnotation;
+	static UE_API FName IdAnnotation;
 };
 
 namespace UE::LiveLinkHub::Private
@@ -54,7 +56,7 @@ class ULiveLinkHubCustomTimeStep : public ULiveLinkCustomTimeStep
 };
 
 USTRUCT()
-struct LIVELINKHUBMESSAGING_API FLiveLinkHubCustomTimeStepSettings
+struct FLiveLinkHubCustomTimeStepSettings
 {
 	GENERATED_BODY()
 
@@ -79,7 +81,7 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubCustomTimeStepSettings
 	FFrameRate CustomTimeStepRate = FFrameRate(60, 1);
 
 	/** Assign the frame lock settings to the engine. */
-	void AssignCustomTimeStepToEngine() const;
+	UE_API void AssignCustomTimeStepToEngine() const;
 };
 
 UENUM()
@@ -97,7 +99,7 @@ enum class ELiveLinkHubTimecodeSource
 
 /** Special message to communicate / override time code used by the connected editor. */
 USTRUCT()
-struct LIVELINKHUBMESSAGING_API FLiveLinkHubTimecodeSettings
+struct FLiveLinkHubTimecodeSettings
 {
 	GENERATED_BODY()
 
@@ -129,7 +131,7 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubTimecodeSettings
 	ELiveLinkTimecodeProviderEvaluationType EvaluationType = ELiveLinkTimecodeProviderEvaluationType::Lerp;
 
 	/** Assign the settings to a new timecode provider and override the current engine settings. */
-	void AssignTimecodeSettingsAsProviderToEngine() const;
+	UE_API void AssignTimecodeSettingsAsProviderToEngine() const;
 };
 
 /** Status of a UE client connected to a live link hub. */
@@ -143,7 +145,7 @@ enum class ELiveLinkClientStatus
 
 /** Information related to an unreal client that is connecting to a livelink hub instance. */
 USTRUCT()
-struct LIVELINKHUBMESSAGING_API FLiveLinkClientInfoMessage
+struct FLiveLinkClientInfoMessage
 {
 	GENERATED_BODY()
 
@@ -182,7 +184,7 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkClientInfoMessage
 
 /** Special connection message used when connecting to a livelink hub that contains information about this client. */
 USTRUCT()
-struct LIVELINKHUBMESSAGING_API FLiveLinkHubConnectMessage
+struct FLiveLinkHubConnectMessage
 {
 	GENERATED_BODY()
 
@@ -193,7 +195,7 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubConnectMessage
 
 /** Special connection message used to tell a UE client or Hub that they should disconnect themselves. */
 USTRUCT()
-struct LIVELINKHUBMESSAGING_API FLiveLinkHubDisconnectMessage
+struct FLiveLinkHubDisconnectMessage
 {
 	GENERATED_BODY()
 
@@ -208,7 +210,7 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubDisconnectMessage
 
 /** Discovery message used by LiveLinkHubConnectionManager to find providers to connect to. */
 USTRUCT()
-struct LIVELINKHUBMESSAGING_API FLiveLinkHubDiscoveryMessage
+struct FLiveLinkHubDiscoveryMessage
 {
 	GENERATED_BODY()
 
@@ -248,3 +250,4 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubDiscoveryMessage
 
 
 
+#undef UE_API

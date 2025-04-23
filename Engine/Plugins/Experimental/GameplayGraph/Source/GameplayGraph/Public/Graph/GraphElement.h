@@ -6,6 +6,8 @@
 
 #include "GraphElement.generated.h"
 
+#define UE_API GAMEPLAYGRAPH_API
+
 class UGraph;
 
 UENUM()
@@ -17,23 +19,23 @@ enum class EGraphElementType
 	Unknown
 };
 
-UCLASS(abstract)
-class GAMEPLAYGRAPH_API UGraphElement : public UObject
+UCLASS(MinimalAPI, abstract)
+class UGraphElement : public UObject
 {
 	GENERATED_BODY()
 public:
-	explicit UGraphElement(EGraphElementType InElementType);
+	UE_API explicit UGraphElement(EGraphElementType InElementType);
 	EGraphElementType GetElementType() const { return ElementType; }
 
 	friend class UGraph;
 protected:
-	UGraphElement();
+	UE_API UGraphElement();
 
 	void SetUniqueIndex(FGraphUniqueIndex InUniqueIndex) { UniqueIndex = InUniqueIndex; }
 	FGraphUniqueIndex GetUniqueIndex() const { return UniqueIndex; }
 
-	void SetParentGraph(TObjectPtr<UGraph> InGraph);
-	TObjectPtr<UGraph> GetGraph() const;
+	UE_API void SetParentGraph(TObjectPtr<UGraph> InGraph);
+	UE_API TObjectPtr<UGraph> GetGraph() const;
 
 	/** Called when we create this element and prior to setting any properties. */
 	virtual void OnCreate() {}
@@ -49,3 +51,5 @@ private:
 	UPROPERTY()
 	TWeakObjectPtr<UGraph> ParentGraph;
 };
+
+#undef UE_API

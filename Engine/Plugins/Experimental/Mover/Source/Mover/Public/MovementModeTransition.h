@@ -6,6 +6,8 @@
 #include "UObject/Interface.h"
 #include "MovementModeTransition.generated.h"
 
+#define UE_API MOVER_API
+
 struct FSimulationTickParams;
 class UMoverComponent;
 
@@ -13,7 +15,7 @@ class UMoverComponent;
  * Results from a movement mode transition evaluation
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FTransitionEvalResult
+struct FTransitionEvalResult
 {
 	GENERATED_BODY()
 
@@ -25,27 +27,27 @@ struct MOVER_API FTransitionEvalResult
 	FName NextMode = NAME_None;
 
 
-	static const FTransitionEvalResult NoTransition;
+	static UE_API const FTransitionEvalResult NoTransition;
 };
 
 
 /**
  * Base class for all transitions
  */
-UCLASS(Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class MOVER_API UBaseMovementModeTransition : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UBaseMovementModeTransition : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 	
-	virtual void OnRegistered();
-	virtual void OnUnregistered();
+	UE_API virtual void OnRegistered();
+	UE_API virtual void OnUnregistered();
 
 	/** Gets the MoverComponent that ultimately owns this transition */
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (DisplayName = "Get Mover Component"))
-	UMoverComponent* K2_GetMoverComponent() const;
+	UE_API UMoverComponent* K2_GetMoverComponent() const;
 
 	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<UMoverComponent, MoverT>)>
 	MoverT* GetMoverComponent() const
@@ -60,13 +62,13 @@ public:
 	}
 
 	UFUNCTION(BlueprintNativeEvent, Category = MovementModeTransition)
-	FTransitionEvalResult Evaluate(const FSimulationTickParams& Params) const;
+	UE_API FTransitionEvalResult Evaluate(const FSimulationTickParams& Params) const;
 
 	UFUNCTION(BlueprintNativeEvent, Category = MovementModeTransition)
-	void Trigger(const FSimulationTickParams& Params);
+	UE_API void Trigger(const FSimulationTickParams& Params);
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
 	/** Settings object type that this mode depends on. May be shared with other transitions and movement modes. When the transition is added to a Mover Component, it will create a shared instance of this settings class. */
@@ -92,10 +94,10 @@ public:
 
 protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = MovementModeTransition, meta = (DisplayName = "On Registered", ScriptName = "OnRegistered"))
-	void K2_OnRegistered();
+	UE_API void K2_OnRegistered();
 	
 	UFUNCTION(BlueprintImplementableEvent, Category = MovementModeTransition, meta = (DisplayName = "On Unregistered", ScriptName = "OnUnregistered"))
-	void K2_OnUnregistered();
+	UE_API void K2_OnUnregistered();
 
 	UE_DEPRECATED(5.6, "OnEvaluate() has been replaced with an Evaluate() BlueprintNativeEvent. Rename your override to Evaluate_Implementation().")
 	virtual FTransitionEvalResult OnEvaluate(const FSimulationTickParams& Params) const final { return FTransitionEvalResult::NoTransition; }
@@ -106,18 +108,18 @@ protected:
 /**
  * Simple transition that evaluates true if a "next mode" is set. Used internally only by the Mover plugin. 
  */
-UCLASS()
-class MOVER_API UImmediateMovementModeTransition : public UBaseMovementModeTransition
+UCLASS(MinimalAPI)
+class UImmediateMovementModeTransition : public UBaseMovementModeTransition
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 	bool IsSet() const { return !NextMode.IsNone(); }
-	void SetNextMode(FName DesiredModeName, bool bShouldReenter = false);
-	void Clear();
+	UE_API void SetNextMode(FName DesiredModeName, bool bShouldReenter = false);
+	UE_API void Clear();
 
 	FName GetNextModeName() const { return NextMode; }
 	bool ShouldReenter() const { return bAllowModeReentry; }
@@ -128,3 +130,4 @@ private:
 
 
 
+#undef UE_API

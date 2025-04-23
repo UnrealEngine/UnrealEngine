@@ -24,7 +24,7 @@ enum class EMLDeformerMaskingMode : uint8
  * There will be an array of these structs, one for each bone.
  */
 USTRUCT()
-struct MLDEFORMERFRAMEWORK_API FMLDeformerMaskInfo
+struct FMLDeformerMaskInfo
 {
 	GENERATED_BODY()
 

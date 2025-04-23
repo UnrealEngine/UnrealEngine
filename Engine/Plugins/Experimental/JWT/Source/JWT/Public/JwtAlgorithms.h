@@ -6,20 +6,22 @@
 
 #include "JwtUtils.h"
 
+#define UE_API JWT_API
 
-class JWT_API FJwtAlgorithm_RS256
+
+class FJwtAlgorithm_RS256
 	: public IJwtAlgorithm
 {
 
 public:
 
-	FJwtAlgorithm_RS256();
+	UE_API FJwtAlgorithm_RS256();
 
 	FJwtAlgorithm_RS256(const FJwtAlgorithm_RS256&) = delete;
 
 	FJwtAlgorithm_RS256& operator=(const FJwtAlgorithm_RS256&) = delete;
 
-	~FJwtAlgorithm_RS256();
+	UE_API ~FJwtAlgorithm_RS256();
 
 public:
 
@@ -30,7 +32,7 @@ public:
 		return AlgorithmString;
 	}
 
-	virtual bool VerifySignature(
+	UE_API virtual bool VerifySignature(
 		const TArrayView<const uint8> EncodedMessage,
 		const TArrayView<const uint8> DecodedSignature) const override;
 
@@ -43,7 +45,7 @@ public:
 	 *
 	 * @return Whether the operation was successful
 	 */
-	bool SetPublicKey(const FStringView InPemKey);
+	UE_API bool SetPublicKey(const FStringView InPemKey);
 
 private:
 
@@ -52,7 +54,7 @@ private:
 	 *
 	 * @param Key The key pointer
 	 */
-	void DestroyKey(void* Key);
+	UE_API void DestroyKey(void* Key);
 
 protected:
 
@@ -68,3 +70,5 @@ private:
 	void* PublicKey = nullptr;
 
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 
 #include "GameInputDeveloperSettings.generated.h"
 
+#define UE_API GAMEINPUTBASE_API
+
 /**
  * Represents a single unique device that Microsoft's Game Input API detects.
  * Each device has a Vendor ID and  Product ID. It is possible (and common) for Game Input devices
@@ -21,12 +23,12 @@
  * You can also place a breakpoint on the device connection status changed to see the value there from the GameInputDeviceInfo.
  */
 USTRUCT()
-struct GAMEINPUTBASE_API FGameInputDeviceIdentifier
+struct FGameInputDeviceIdentifier
 {
 	GENERATED_BODY()
 
-	FGameInputDeviceIdentifier();
-	FGameInputDeviceIdentifier(uint16 InVendorId, uint16 InProductId);
+	UE_API FGameInputDeviceIdentifier();
+	UE_API FGameInputDeviceIdentifier(uint16 InVendorId, uint16 InProductId);
 
 	/** The Vendor ID of this device */
 	UPROPERTY(EditAnywhere, Config, Category = "Input Device")
@@ -37,8 +39,8 @@ struct GAMEINPUTBASE_API FGameInputDeviceIdentifier
 	uint16 ProductId;
 
 	GAMEINPUTBASE_API friend uint32 GetTypeHash(const FGameInputDeviceIdentifier& InId);
-	bool operator==(const FGameInputDeviceIdentifier& Other) const;
-	bool operator!=(const FGameInputDeviceIdentifier& Other) const;
+	UE_API bool operator==(const FGameInputDeviceIdentifier& Other) const;
+	UE_API bool operator!=(const FGameInputDeviceIdentifier& Other) const;
 
 	/**
 	 * Returns a string representing this Game Input device identifier.
@@ -46,7 +48,7 @@ struct GAMEINPUTBASE_API FGameInputDeviceIdentifier
 	 * For example:
 	 *		"VendorId: XXX ProductId XXX"
 	 */
-	FString ToString() const;
+	UE_API FString ToString() const;
 };
 
 /**
@@ -57,7 +59,7 @@ struct GAMEINPUTBASE_API FGameInputDeviceIdentifier
 * @see FGameInputControllerDeviceProcessor::ProcessControllerAxisState
 */
 USTRUCT()
-struct GAMEINPUTBASE_API FGameInputControllerAxisData
+struct FGameInputControllerAxisData
 {
 	GENERATED_BODY()
 	
@@ -117,7 +119,7 @@ enum class ERawDeviceReportTranslationBehavior : uint8
 * @see FGameInputRawDeviceProcessor::ProcessInput
 */
 USTRUCT()
-struct GAMEINPUTBASE_API FGameInputRawDeviceReportData
+struct FGameInputRawDeviceReportData
 {
 	GENERATED_BODY()
 	
@@ -185,11 +187,11 @@ struct GAMEINPUTBASE_API FGameInputRawDeviceReportData
 * Product ID match this one.
 */
 USTRUCT()
-struct GAMEINPUTBASE_API FGameInputDeviceConfiguration
+struct FGameInputDeviceConfiguration
 {
 	GENERATED_BODY()
 
-	FGameInputDeviceConfiguration();
+	UE_API FGameInputDeviceConfiguration();
 
 	/** The unique device vendor and product ID that can be used to ID this item at runtime. */
 	UPROPERTY(EditAnywhere, Config, Category = "Device Settings")
@@ -281,8 +283,8 @@ struct GameInputDeviceInfo;
 /**
  * Settings for Game Input that you may want to set per-platform.
  */
-UCLASS(config = Input, DefaultConfig)
-class GAMEINPUTBASE_API UGameInputPlatformSettings : public UPlatformSettings
+UCLASS(MinimalAPI, config = Input, DefaultConfig)
+class UGameInputPlatformSettings : public UPlatformSettings
 {
 	GENERATED_BODY()
 	
@@ -290,12 +292,12 @@ class GAMEINPUTBASE_API UGameInputPlatformSettings : public UPlatformSettings
 
 protected:
 
-	virtual void InitializePlatformDefaults() override;
+	UE_API virtual void InitializePlatformDefaults() override;
 	
 public:
 
 	/** Returns a pointer to Game Input settings on the current platform. */
-	static UGameInputPlatformSettings* Get();
+	static UE_API UGameInputPlatformSettings* Get();
 
 	/**
 	 * If true Game Input will process controller axis, button, and switch events
@@ -426,8 +428,8 @@ public:
 * These will allow you to enable and disable specific types of input devices within Game Input
 * as well as configure key mappings for generic controller types based on their unique vendor/product ID's.
 */
-UCLASS(config = Input, DefaultConfig, meta = (DisplayName = "Game Input Plugin Settings"))
-class GAMEINPUTBASE_API UGameInputDeveloperSettings : public UObject
+UCLASS(MinimalAPI, config = Input, DefaultConfig, meta = (DisplayName = "Game Input Plugin Settings"))
+class UGameInputDeveloperSettings : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -439,15 +441,15 @@ public:
 	* 
 	* @return Device Configuration for the given Game Input device. Null if it is not configured.
 	*/
-	[[nodiscard]] const FGameInputDeviceConfiguration* FindDeviceConfiguration(const GameInputDeviceInfo* const Info) const;
+	[[nodiscard]] UE_API const FGameInputDeviceConfiguration* FindDeviceConfiguration(const GameInputDeviceInfo* const Info) const;
 
 	/**
 	 * Returns a pointer to the device configuration that may exist for the given hardware ID
 	 */
-	const FGameInputDeviceConfiguration* FindDeviceConfiguration(const FGameInputDeviceIdentifier& HardwareID) const;
+	UE_API const FGameInputDeviceConfiguration* FindDeviceConfiguration(const FGameInputDeviceIdentifier& HardwareID) const;
 #endif	 // GAME_INPUT_SUPPORT
 
-	UGameInputDeveloperSettings(const FObjectInitializer& Initializer);
+	UE_API UGameInputDeveloperSettings(const FObjectInitializer& Initializer);
 
 protected:
 	
@@ -508,9 +510,11 @@ public:
 	 * meta=(GetOptions="GameInput.GameInputDeveloperSettings.GetControllerButtonMappingDataKeyOptions")
 	 */
 	UFUNCTION()
-	static const TArray<uint32>& GetControllerButtonMappingDataKeyOptions();
+	static UE_API const TArray<uint32>& GetControllerButtonMappingDataKeyOptions();
 
 protected:
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif	// WITH_EDITOR
 };
+
+#undef UE_API

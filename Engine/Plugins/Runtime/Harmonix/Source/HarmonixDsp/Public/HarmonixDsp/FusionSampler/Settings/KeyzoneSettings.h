@@ -12,13 +12,15 @@
 
 #include "KeyzoneSettings.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 class FSingletonFusionVoicePool;
 class USoundWave;
 class FSoundWaveProxy;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogKeyzoneSettings, Log, All);
 
-struct HARMONIXDSP_API FKeyzoneArgs
+struct FKeyzoneArgs
 {
 	FString SamplePath;
 	int8 RootNote = 60;
@@ -35,20 +37,20 @@ struct HARMONIXDSP_API FKeyzoneArgs
 };
 
 USTRUCT()
-struct HARMONIXDSP_API FKeyzoneSettings
+struct FKeyzoneSettings
 {
 	friend class FFusionPatchJsonImporter;
 
 	GENERATED_BODY()
 
-	FKeyzoneSettings();
+	UE_API FKeyzoneSettings();
 
 	FKeyzoneSettings(const FKeyzoneArgs& InArgs)
 	{
 		ApplyArgs(InArgs);
 	}
 
-	~FKeyzoneSettings();
+	UE_API ~FKeyzoneSettings();
 
 	void ApplyArgs(const FKeyzoneArgs& InArgs)
 	{
@@ -141,13 +143,13 @@ public:
 
 	TSharedPtr<FSingletonFusionVoicePool> SingletonFusionVoicePool = nullptr;
 
-	bool ContainsNoteAndVelocity(uint8 InNote, uint8 InVelocity) const;
-	void SetVolumeDb(float Db);
-	float GetVolumeDb() const;
+	UE_API bool ContainsNoteAndVelocity(uint8 InNote, uint8 InVelocity) const;
+	UE_API void SetVolumeDb(float Db);
+	UE_API float GetVolumeDb() const;
 	bool IsSingleton() const {  return SingletonFusionVoicePool != nullptr; }
 	bool IsNoteOnZone() const { return !bIsNoteOffZone; }
 
-	void InitProxyData(const Audio::FProxyDataInitParams& InitParams);
+	UE_API void InitProxyData(const Audio::FProxyDataInitParams& InitParams);
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditDefaultsOnly, Category = "Settings", Meta=(EditCondition="false"))
@@ -155,3 +157,5 @@ public:
 #endif
 
 };
+
+#undef UE_API

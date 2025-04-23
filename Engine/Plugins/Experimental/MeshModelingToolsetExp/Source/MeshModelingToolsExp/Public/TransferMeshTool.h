@@ -9,27 +9,29 @@
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 #include "TransferMeshTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UTransferMeshToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UTransferMeshToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
 /**
  * Standard properties of the Transfer operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UTransferMeshToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UTransferMeshToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -78,21 +80,23 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UTransferMeshTool : public UMultiSelectionMeshEditingTool,
+UCLASS(MinimalAPI)
+class UTransferMeshTool : public UMultiSelectionMeshEditingTool,
 	// Disallow auto-accept switch-away for the tool
 	public IInteractiveToolExclusiveToolAPI
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	UPROPERTY()
 	TObjectPtr<UTransferMeshToolProperties> BasicProperties;
 };
+
+#undef UE_API

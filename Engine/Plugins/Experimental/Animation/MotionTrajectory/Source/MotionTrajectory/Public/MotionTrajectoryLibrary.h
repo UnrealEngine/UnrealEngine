@@ -6,15 +6,17 @@
 #include "Animation/TrajectoryTypes.h"
 #include "MotionTrajectoryLibrary.generated.h"
 
+#define UE_API MOTIONTRAJECTORY_API
+
 class ACharacter;
 class UCharacterMovementComponent;
 
 USTRUCT(BlueprintType)
-struct MOTIONTRAJECTORY_API FTrajectorySamplingData
+struct FTrajectorySamplingData
 {
 	GENERATED_BODY()
 
-	void Init();
+	UE_API void Init();
 
 	// This should generally match the longest history required by a Motion Matching Database in the project.
 	// Motion Matching will use extrapolation to generate samples if the history doesn't contain enough samples.
@@ -42,14 +44,14 @@ struct MOTIONTRAJECTORY_API FTrajectorySamplingData
 };
 
 USTRUCT(BlueprintType)
-struct MOTIONTRAJECTORY_API FCharacterTrajectoryData
+struct FCharacterTrajectoryData
 {
 public:
 	GENERATED_BODY()
 
-	void UpdateDataFromCharacter(float DeltaSeconds, const ACharacter* Character);
+	UE_API void UpdateDataFromCharacter(float DeltaSeconds, const ACharacter* Character);
 
-	FVector StepCharacterMovementGroundPrediction(float DeltaSeconds, const FVector& InVelocity, const FVector& InAcceleration) const;
+	UE_API FVector StepCharacterMovementGroundPrediction(float DeltaSeconds, const FVector& InVelocity, const FVector& InAcceleration) const;
 
 	// If the character is forward facing (i.e. bOrientRotationToMovement is true), this controls how quickly the trajectory will rotate
 	// to face acceleration. It's common for this to differ from the rotation rate of the character, because animations are often authored 
@@ -100,22 +102,24 @@ public:
  * Set of functions to help populate a FPoseSearchQueryTrajectory for motion matching.
  * UCharacterTrajectoryComponent uses these functions, but they can also be used by a UAnimInstance to avoid the component.
  */
-struct MOTIONTRAJECTORY_API FMotionTrajectoryLibrary
+struct FMotionTrajectoryLibrary
 {
 public:
-	static void InitTrajectorySamples(FTransformTrajectory& Trajectory,
+	static UE_API void InitTrajectorySamples(FTransformTrajectory& Trajectory,
 		const FTrajectorySamplingData& SamplingData, const FVector& Position, const FQuat& Facing);
 
 	// Update history by tracking offsets that result from character intent (e.g. movement component velocity) and applying
 	// that to the current world transform. This works well on moving platforms as it only stores a history of movement
 	// that results from character intent, not movement from platforms.
-	static void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory, TArrayView<FVector> TranslationHistory,
+	static UE_API void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory, TArrayView<FVector> TranslationHistory,
 		const FCharacterTrajectoryData& CharacterTrajectoryData, const FTrajectorySamplingData& SamplingData, float DeltaSeconds);
 
 	// Update prediction by simulating the movement math for ground locomotion from UCharacterMovementComponent.
-	static void UpdatePrediction_SimulateCharacterMovement(FTransformTrajectory& Trajectory,
+	static UE_API void UpdatePrediction_SimulateCharacterMovement(FTransformTrajectory& Trajectory,
 		const FCharacterTrajectoryData& CharacterTrajectoryData, const FTrajectorySamplingData& SamplingData);
 
 private:
 	static FVector RemapVectorMagnitudeWithCurve(const FVector& Vector, bool bUseCurve, const FRuntimeFloatCurve& Curve);
 };
+
+#undef UE_API

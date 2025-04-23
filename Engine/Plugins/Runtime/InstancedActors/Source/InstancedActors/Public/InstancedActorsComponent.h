@@ -13,6 +13,8 @@
 #include "Templates/SharedPointer.h"
 #include "InstancedActorsComponent.generated.h"
 
+#define UE_API INSTANCEDACTORS_API
+
 
 class UInstancedActorsData;
 class UMassEntityTraitBase;
@@ -22,28 +24,28 @@ struct FMassEntityTemplateData;
 /** 
  * Provides Mass Entity reference and interop functions for Actors spawned via Instanced Actors on both client & server.
  */ 
-UCLASS(ClassGroup="Instanced Actors", Meta=(BlueprintSpawnableComponent))
-class INSTANCEDACTORS_API UInstancedActorsComponent : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup="Instanced Actors", Meta=(BlueprintSpawnableComponent))
+class UInstancedActorsComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UInstancedActorsComponent();
+	UE_API UInstancedActorsComponent();
 
 	/** 
 	 * Called on servers before InitializeComponent & BeginPlay in UServerInstancedActorsSpawnerSubsystem::SpawnActor for 
 	 * Actors spawned by the Instanced Actor system. 
      * Note: This is *not* called for BP constructed components which aren't added until after PreSpawnInit.
 	 */
-	virtual void OnServerPreSpawnInitForInstance(FInstancedActorsInstanceHandle InInstanceHandle);
+	UE_API virtual void OnServerPreSpawnInitForInstance(FInstancedActorsInstanceHandle InInstanceHandle);
 
 	/** 
 	 * Called on servers during InitializeComponent for Actors spawned by the Instanced Actor system. 
 	 * Note: This *is* called for both native *and* BP contructed components, as opposed to OnServerPreSpawnInitForInstance which is only
 	 * called for natively added components.
 	 */
-	virtual void InitializeComponentForInstance(FInstancedActorsInstanceHandle InInstanceHandle);
+	UE_API virtual void InitializeComponentForInstance(FInstancedActorsInstanceHandle InInstanceHandle);
 
 	/** 
 	 * Called on an 'exemplar' Actor's components for clients & servers during UInstancedActorsData::CreateEntityTemplate to provide 
@@ -114,12 +116,12 @@ public:
 	 * On servers, MassEntityHandle will be set in UInstancedActorsComponent::InitializeComponent (before component BeginPlay)
 	 * On clients, MassEntityHandle will be set after component BeginPlay.
 	 */
-	FMassEntityHandle GetMassEntityHandle() const;
+	UE_API FMassEntityHandle GetMassEntityHandle() const;
 
 	/** If HasMassEntity(), the Mass Entity Manager for MassEntityHandle */
-	TSharedPtr<FMassEntityManager> GetMassEntityManager() const;
+	UE_API TSharedPtr<FMassEntityManager> GetMassEntityManager() const;
 
-	FMassEntityManager& GetMassEntityManagerChecked() const;
+	UE_API FMassEntityManager& GetMassEntityManagerChecked() const;
 
 	/** 
 	 * If HasMassEntity(), adds a new default constructed FragmentType to this Instanced Actor's Mass entity, if not already 
@@ -175,15 +177,15 @@ protected:
 	FInstancedActorsInstanceHandle InstanceHandle;
 
 	UFUNCTION()
-	void OnRep_InstanceHandle();
+	UE_API void OnRep_InstanceHandle();
 
 	//~ Begin UObject Overrides
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//~ Begin UObject Overrides
 
 	//~ Begin AActorComponent Overrides
-	virtual void InitializeComponent() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	//~ End AActorComponent Overrides
 };
 
@@ -239,3 +241,5 @@ void UInstancedActorsComponent::RemoveFragmentDeferred()
 		GetMassEntityManagerChecked().Defer().RemoveFragment<FragmentType>(MassEntityHandle);
 	}
 }
+
+#undef UE_API

@@ -8,6 +8,8 @@
 
 #include "PCGMetadataTypesConstantStruct.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGParamData;
 
 // Deprecated: we support the path types natively now.
@@ -24,19 +26,19 @@ enum class EPCGMetadataTypesConstantStructStringMode
 * It will store all our values, and will display nicely depending on the type chosen
 */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGMetadataTypesConstantStruct
+struct FPCGMetadataTypesConstantStruct
 {
 	GENERATED_BODY()
 public:
 	template <typename Func>
 	decltype(auto) Dispatcher(Func Callback) const;
 
-	FString ToString() const;
-	FString TypeToString() const;
+	UE_API FString ToString() const;
+	UE_API FString TypeToString() const;
 
 #if WITH_EDITOR
 	/** This is not called by the engine because this is a USTRUCT, but it can be called from usages to perform deprecation. */
-	void OnPostLoad();
+	UE_API void OnPostLoad();
 #endif
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowsTypeChange", EditConditionHides, HideEditConditionToggle, ValidEnumValues = "Float, Double, Integer32, Integer64, Vector2, Vector, Vector4, Quaternion, Transform, String, Boolean, Rotator, Name, SoftObjectPath, SoftClassPath"))
@@ -146,3 +148,5 @@ decltype(auto) FPCGMetadataTypesConstantStruct::Dispatcher(Func Callback) const
 		return ReturnType{};
 	}
 }
+
+#undef UE_API

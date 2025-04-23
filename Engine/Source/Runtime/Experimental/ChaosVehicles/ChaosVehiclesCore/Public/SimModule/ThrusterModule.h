@@ -4,6 +4,8 @@
 
 #include "SimModule/SimulationModuleBase.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 
 namespace Chaos
 {
@@ -13,7 +15,7 @@ namespace Chaos
 	/// <summary>
 	/// Thruster settings
 	/// </summary>
-	struct CHAOSVEHICLESCORE_API FThrusterSettings
+	struct FThrusterSettings
 	{
 		FThrusterSettings()
 			: MaxThrustForce(0)
@@ -44,11 +46,11 @@ namespace Chaos
 	/// A vehicle component that transmits torque from one source to another, i.e. from an engine or differential to wheels
 	///
 	/// </summary>
-	class CHAOSVEHICLESCORE_API FThrusterSimModule : public ISimulationModuleBase, public TSimModuleSettings<FThrusterSettings>, public TSimulationModuleTypeable<FThrusterSimModule>
+	class FThrusterSimModule : public ISimulationModuleBase, public TSimModuleSettings<FThrusterSettings>, public TSimulationModuleTypeable<FThrusterSimModule>
 	{
 	public:
 		DEFINE_CHAOSSIMTYPENAME(FThrusterSimModule);
-		FThrusterSimModule(const FThrusterSettings& Settings);
+		UE_API FThrusterSimModule(const FThrusterSettings& Settings);
 
 		virtual TSharedPtr<FModuleNetData> GenerateNetData(const int32 NodeArrayIndex) const override { return nullptr; }
 
@@ -56,9 +58,9 @@ namespace Chaos
 
 		virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override { return (InType & NonFunctional); }
 
-		virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
+		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 
-		virtual void Animate() override;
+		UE_API virtual void Animate() override;
 
 		float GetSteerAngleDegrees() const { return SteerAngleDegrees; }
 
@@ -68,3 +70,5 @@ namespace Chaos
 
 
 } // namespace Chaos
+
+#undef UE_API

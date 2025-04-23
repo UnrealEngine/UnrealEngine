@@ -8,6 +8,8 @@
 #include "IObjectChooser.h"
 #include "ChooserPropertyAccess.generated.h"
 
+#define UE_API CHOOSER_API
+
 #if WITH_EDITOR
 struct FBindingChainElement;
 #endif
@@ -76,7 +78,7 @@ namespace UE::Chooser
 
 
 USTRUCT()
-struct CHOOSER_API FChooserPropertyBinding 
+struct FChooserPropertyBinding 
 {
 	GENERATED_BODY()
 
@@ -102,9 +104,9 @@ struct CHOOSER_API FChooserPropertyBinding
 
 	TSharedPtr<UE::Chooser::FCompiledBinding> CompiledBinding;
 
-	FName GetUniqueId() const;
+	UE_API FName GetUniqueId() const;
 
-	void Compile(IHasContextClass* HasContext, bool bForce = false);
+	UE_API void Compile(IHasContextClass* HasContext, bool bForce = false);
 	
 	template <typename T>
 	bool GetValuePtr(FChooserEvaluationContext& Context, T*& Value) const;
@@ -120,7 +122,7 @@ struct CHOOSER_API FChooserPropertyBinding
 };
 
 USTRUCT()
-struct CHOOSER_API FChooserEnumPropertyBinding : public FChooserPropertyBinding
+struct FChooserEnumPropertyBinding : public FChooserPropertyBinding
 {
 	GENERATED_BODY()
 	
@@ -128,12 +130,12 @@ struct CHOOSER_API FChooserEnumPropertyBinding : public FChooserPropertyBinding
 	UPROPERTY()
 	TObjectPtr<const UEnum> Enum = nullptr;
 
-	virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) override;
+	UE_API virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) override;
 #endif
 };
 
 USTRUCT()
-struct CHOOSER_API FChooserObjectPropertyBinding : public FChooserPropertyBinding
+struct FChooserObjectPropertyBinding : public FChooserPropertyBinding
 {
 	GENERATED_BODY()
 
@@ -141,12 +143,12 @@ struct CHOOSER_API FChooserObjectPropertyBinding : public FChooserPropertyBindin
 	UPROPERTY()
 	TObjectPtr<UClass> AllowedClass = nullptr;
 	
-	virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) override;
+	UE_API virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) override;
 #endif
 };
 
 USTRUCT()
-struct CHOOSER_API FChooserStructPropertyBinding : public FChooserPropertyBinding
+struct FChooserStructPropertyBinding : public FChooserPropertyBinding
 {
 	GENERATED_BODY()
 
@@ -154,7 +156,7 @@ struct CHOOSER_API FChooserStructPropertyBinding : public FChooserPropertyBindin
 	UPROPERTY()
 	TObjectPtr<UScriptStruct> StructType = nullptr;
 	
-	virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) override;
+	UE_API virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) override;
 #endif
 };
 
@@ -494,3 +496,4 @@ bool FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const
 	}
 #endif
 
+#undef UE_API

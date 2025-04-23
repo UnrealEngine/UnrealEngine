@@ -22,7 +22,7 @@
  * A single target for a control, which may be defined as an offset from the (implicit) animation target.
  */
 USTRUCT(BlueprintType)
-struct PHYSICSCONTROL_API FRigidBodyControlTarget
+struct FRigidBodyControlTarget
 {
 	GENERATED_BODY();
 
@@ -45,7 +45,7 @@ struct PHYSICSCONTROL_API FRigidBodyControlTarget
  * A set of targets for controls
  */
 USTRUCT(BlueprintType)
-struct PHYSICSCONTROL_API FRigidBodyControlTargets
+struct FRigidBodyControlTargets
 {
 	GENERATED_BODY();
 
@@ -58,7 +58,7 @@ struct PHYSICSCONTROL_API FRigidBodyControlTargets
  * A single kinematic target, which may be defined as an offset from the (implicit) animation target.
  */
 USTRUCT(BlueprintType)
-struct PHYSICSCONTROL_API FRigidBodyKinematicTarget
+struct FRigidBodyKinematicTarget
 {
 	GENERATED_BODY();
 
@@ -86,7 +86,7 @@ struct PHYSICSCONTROL_API FRigidBodyKinematicTarget
  * A set of kinematic targets
  */
 USTRUCT(BlueprintType)
-struct PHYSICSCONTROL_API FRigidBodyKinematicTargets
+struct FRigidBodyKinematicTargets
 {
 	GENERATED_BODY();
 

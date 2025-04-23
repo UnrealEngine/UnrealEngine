@@ -31,49 +31,49 @@ namespace UE::PoseSearch
 		Failed							// indexing failed
 	};
 
-	class POSESEARCH_API FAsyncPoseSearchDatabasesManagement : public FTickableGameObject, public FTickableCookObject, public FGCObject
+	class FAsyncPoseSearchDatabasesManagement : public FTickableGameObject, public FTickableCookObject, public FGCObject
 	{
 	public:
-		static EAsyncBuildIndexResult RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
+		static POSESEARCH_API EAsyncBuildIndexResult RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
 
 	private:
-		FAsyncPoseSearchDatabasesManagement();
-		~FAsyncPoseSearchDatabasesManagement();
+		POSESEARCH_API FAsyncPoseSearchDatabasesManagement();
+		POSESEARCH_API ~FAsyncPoseSearchDatabasesManagement();
 
-		static FAsyncPoseSearchDatabasesManagement& Get();
-		static EAsyncBuildIndexResult RequestAsyncBuildIndexInternal(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
+		static POSESEARCH_API FAsyncPoseSearchDatabasesManagement& Get();
+		static POSESEARCH_API EAsyncBuildIndexResult RequestAsyncBuildIndexInternal(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
 
-		void OnObjectModified(UObject* Object);
-		void OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionObjectEvent);
-		void OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
-		void OnPreObjectPropertyChanged(UObject* InObject, const FEditPropertyChain& InPropertyChain);
-		void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+		POSESEARCH_API void OnObjectModified(UObject* Object);
+		POSESEARCH_API void OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionObjectEvent);
+		POSESEARCH_API void OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
+		POSESEARCH_API void OnPreObjectPropertyChanged(UObject* InObject, const FEditPropertyChain& InPropertyChain);
+		POSESEARCH_API void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 
-		void Shutdown();
-		void StartQueuedTasks(int32 MaxActiveTasks);
-		void PreModified(UObject* Object);
-		void PostModified(UObject* Object);
-		void ClearPreCancelled();
+		POSESEARCH_API void Shutdown();
+		POSESEARCH_API void StartQueuedTasks(int32 MaxActiveTasks);
+		POSESEARCH_API void PreModified(UObject* Object);
+		POSESEARCH_API void PostModified(UObject* Object);
+		POSESEARCH_API void ClearPreCancelled();
 
 		// Begin FTickableGameObject
-		virtual void Tick(float DeltaTime) override;
+		POSESEARCH_API virtual void Tick(float DeltaTime) override;
 		virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }
-		virtual TStatId GetStatId() const override;
+		POSESEARCH_API virtual TStatId GetStatId() const override;
 		virtual bool IsTickableWhenPaused() const override { return true; }
 		virtual bool IsTickableInEditor() const override { return true; }
 		// End FTickableGameObject
 
 		// Begin FTickableCookObject
-		virtual void TickCook(float DeltaTime, bool bCookCompete) override;
+		POSESEARCH_API virtual void TickCook(float DeltaTime, bool bCookCompete) override;
 		// End FTickableCookObject
 
 		// Begin FGCObject
-		void AddReferencedObjects(FReferenceCollector& Collector) override;
+		POSESEARCH_API void AddReferencedObjects(FReferenceCollector& Collector) override;
 		virtual FString GetReferencerName() const override { return TEXT("FAsyncPoseSearchDatabaseManagement"); }
 		// End FGCObject
 		
-		void CollectDatabasesToSynchronize(UObject* Object);
-		void SynchronizeDatabases();
+		POSESEARCH_API void CollectDatabasesToSynchronize(UObject* Object);
+		POSESEARCH_API void SynchronizeDatabases();
 		
 		// map of all those databases UAnimSequenceBase(s) that were containing or are containing UAnimNotifyState_PoseSearchBranchIn that requires synchronization
 		typedef TMap<TWeakObjectPtr<UPoseSearchDatabase>, TArray<TWeakObjectPtr<UAnimSequenceBase>>> TDatabasesToSynchronize;
@@ -90,7 +90,7 @@ namespace UE::PoseSearch
 		// Experimental, this feature might be removed without warning, not for production use
 		FPartialKeyHashes PartialKeyHashes;
 
-		static FCriticalSection Mutex;
+		static POSESEARCH_API FCriticalSection Mutex;
 	};
 } // namespace UE::PoseSearch
 

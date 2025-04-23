@@ -7,6 +7,8 @@
 #include "Templates/Casts.h"
 #include "MoverBlackboard.generated.h"
 
+#define UE_API MOVER_API
+
 
 
 enum class EInvalidationReason : uint8
@@ -23,8 +25,8 @@ enum class EInvalidationReason : uint8
  *  Unlike a traditional blackboard pattern, there is no support for subscribing to changes. 
  * TODO: expand invalidation rules attached to BBObjs, for instance if we wanted some to invalidate upon rollback. Some might expire over time or after a number of simulation frames. Or an item could be tagged with a predicted sim frame #, and become cleared once that frame is finalized/confirmed.
  */
-UCLASS(BlueprintType)
-class MOVER_API UMoverBlackboard : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMoverBlackboard : public UObject
 {
 	GENERATED_BODY()
 
@@ -126,19 +128,21 @@ public:
 	}
 
 	/** Invalidate an object by name */
-	void Invalidate(FName ObjName);
+	UE_API void Invalidate(FName ObjName);
 
 	/** Invalidate all objects that can be affected by a particular circumstance (such as a rollback) */
-	void Invalidate(EInvalidationReason Reason);
+	UE_API void Invalidate(EInvalidationReason Reason);
 	
 	/** Invalidate all objects */
 	void InvalidateAll() { Invalidate(EInvalidationReason::FullReset); }
 
 	// UObject interface
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	// End UObject interface
 
 private:
 	mutable FRWLock ObjectsMapLock;		// used internally when reading/writing to ObjectsByName map
 	TMap<FName, TUniquePtr<BlackboardObject>> ObjectsByName;
 };
+
+#undef UE_API

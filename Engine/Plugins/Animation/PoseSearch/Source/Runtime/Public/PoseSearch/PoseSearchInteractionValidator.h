@@ -4,17 +4,19 @@
 
 #include "Animation/AnimTypes.h"
 
+#define UE_API POSESEARCH_API
+
 namespace UE::PoseSearch
 {
 #if ENABLE_ANIM_DEBUG
 struct FInteractionIsland;
 
 // Experimental, this feature might be removed without warning, not for production use
-struct POSESEARCH_API FInteractionValidator
+struct FInteractionValidator
 {
-	explicit FInteractionValidator(const UObject* AnimContext);
-	explicit FInteractionValidator(FInteractionIsland* InValidatingIsland);
-	~FInteractionValidator();
+	UE_API explicit FInteractionValidator(const UObject* AnimContext);
+	UE_API explicit FInteractionValidator(FInteractionIsland* InValidatingIsland);
+	UE_API ~FInteractionValidator();
 
 	const UObject* ValidatingAnimContext = nullptr;
 	FInteractionIsland* ValidatingIsland = nullptr;
@@ -26,3 +28,5 @@ struct POSESEARCH_API FInteractionValidator
 #endif // ENABLE_ANIM_DEBUG
 
 } // namespace UE::PoseSearch
+
+#undef UE_API

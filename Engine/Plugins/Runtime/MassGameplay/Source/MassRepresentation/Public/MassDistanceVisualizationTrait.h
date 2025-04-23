@@ -8,20 +8,22 @@
 #include "GameFramework/Actor.h"
 #include "MassDistanceVisualizationTrait.generated.h"
 
+#define UE_API MASSREPRESENTATION_API
+
 class UMassRepresentationSubsystem;
 class UMassRepresentationActorManagement;
 class UMassProcessor;
 
 /** This class has been soft-deprecated. Use MassStationaryVisualizationTrait or MassMovableVisualizationTrait */
-UCLASS(meta=(DisplayName="DEPRECATED DistanceVisualization"))
-class MASSREPRESENTATION_API UMassDistanceVisualizationTrait : public UMassEntityTraitBase
+UCLASS(MinimalAPI, meta=(DisplayName="DEPRECATED DistanceVisualization"))
+class UMassDistanceVisualizationTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 public:
-	UMassDistanceVisualizationTrait();
+	UE_API UMassDistanceVisualizationTrait();
 
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
-	virtual void DestroyTemplate(const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void DestroyTemplate(const UWorld& World) const override;
 
 	/** Instanced static mesh information for this agent */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
@@ -66,3 +68,5 @@ protected:
 	 */
 	bool bRegisterStaticMeshDesc = true;
 };
+
+#undef UE_API

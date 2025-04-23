@@ -6,22 +6,24 @@
 #include "MassObserverProcessor.h"
 #include "MassNavigationProcessors.generated.h"
 
+#define UE_API MASSNAVIGATION_API
+
 class UMassNavigationSubsystem;
 
 /**
  * Updates Off-LOD entities position to move targets position.
  */
-UCLASS()
-class MASSNAVIGATION_API UMassOffLODNavigationProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassOffLODNavigationProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassOffLODNavigationProcessor();
+	UE_API UMassOffLODNavigationProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	FMassEntityQuery EntityQuery_Conditional;
@@ -31,17 +33,17 @@ private:
  * Updates entities height to move targets position smoothly.
  * Does not update Off-LOD entities.
  */
-UCLASS()
-class MASSNAVIGATION_API UMassNavigationSmoothHeightProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassNavigationSmoothHeightProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassNavigationSmoothHeightProcessor();
+	UE_API UMassNavigationSmoothHeightProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	FMassEntityQuery EntityQuery;
@@ -50,32 +52,32 @@ private:
 /**
  * Initializes the move target's location to the agents initial position.
  */
-UCLASS()
-class MASSNAVIGATION_API UMassMoveTargetFragmentInitializer : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassMoveTargetFragmentInitializer : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassMoveTargetFragmentInitializer();
+	UE_API UMassMoveTargetFragmentInitializer();
 	
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery InitializerQuery;
 };
 
 /** Processor to update obstacle grid */
-UCLASS()
-class MASSNAVIGATION_API UMassNavigationObstacleGridProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassNavigationObstacleGridProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassNavigationObstacleGridProcessor();
+	UE_API UMassNavigationObstacleGridProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	FMassEntityQuery AddToGridEntityQuery;
@@ -84,16 +86,18 @@ private:
 };
 
 /** Deinitializer processor to remove avoidance obstacles from the avoidance obstacle grid */
-UCLASS()
-class MASSNAVIGATION_API UMassNavigationObstacleRemoverProcessor : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassNavigationObstacleRemoverProcessor : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 	UMassNavigationObstacleRemoverProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

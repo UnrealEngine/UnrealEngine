@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "DaySequenceDirector.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 class AActor;
 class UMovieSceneSequence;
 struct FMovieSceneObjectBindingID;
@@ -13,29 +15,29 @@ struct FQualifiedFrameTime;
 class IMovieScenePlayer;
 class UDaySequencePlayer;
 
-UCLASS(Blueprintable)
-class DAYSEQUENCE_API UDaySequenceDirector : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UDaySequenceDirector : public UObject
 {
 public:
 	GENERATED_BODY()
 
 	/** Called when this director is created */
 	UFUNCTION(BlueprintImplementableEvent, Category="Sequencer")
-	void OnCreated();
+	UE_API void OnCreated();
 	
 	/**
 	 * Get the current time for the outermost (root) sequence
 	 * @return The current playback position of the root sequence
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Director")
-	FQualifiedFrameTime GetRootSequenceTime() const;
+	UE_API FQualifiedFrameTime GetRootSequenceTime() const;
 
 	/**
 	 * Get the current time for this director's sub-sequence (or the root sequence, if this is a root sequence director)
 	 * @return The current playback position of this director's sequence
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Director")
-	FQualifiedFrameTime GetCurrentTime() const;
+	UE_API FQualifiedFrameTime GetCurrentTime() const;
 
 	/**
 	 * Resolve the bindings inside this sub-sequence that relate to the specified ID
@@ -44,7 +46,7 @@ public:
 	 * @param ObjectBinding The ID for the object binding inside this sub-sequence or one of its children to resolve
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sequencer|Director")
-	TArray<UObject*> GetBoundObjects(FMovieSceneObjectBindingID ObjectBinding);
+	UE_API TArray<UObject*> GetBoundObjects(FMovieSceneObjectBindingID ObjectBinding);
 
 
 	/**
@@ -54,7 +56,7 @@ public:
 	 * @param ObjectBinding The ID for the object binding inside this sub-sequence or one of its children to resolve
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sequencer|Director")
-	UObject* GetBoundObject(FMovieSceneObjectBindingID ObjectBinding);
+	UE_API UObject* GetBoundObject(FMovieSceneObjectBindingID ObjectBinding);
 
 
 	/**
@@ -64,7 +66,7 @@ public:
 	 * @param ObjectBinding The ID for the object binding inside this sub-sequence or one of its children to resolve
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sequencer|Director")
-	TArray<AActor*> GetBoundActors(FMovieSceneObjectBindingID ObjectBinding);
+	UE_API TArray<AActor*> GetBoundActors(FMovieSceneObjectBindingID ObjectBinding);
 
 
 	/**
@@ -74,17 +76,17 @@ public:
 	 * @param ObjectBinding The ID for the object binding inside this sub-sequence or one of its children to resolve
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sequencer|Director")
-	AActor* GetBoundActor(FMovieSceneObjectBindingID ObjectBinding);
+	UE_API AActor* GetBoundActor(FMovieSceneObjectBindingID ObjectBinding);
 
 	/*
 	 * Get the current sequence that this director is playing back within 
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sequencer|Director")
-	UMovieSceneSequence* GetSequence();
+	UE_API UMovieSceneSequence* GetSequence();
 
 public:
 
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 	/** Pointer to the player that's playing back this director's sequence. Only valid in game or in PIE/Simulate. */
 	UPROPERTY(BlueprintReadOnly, Category="Cinematics")
@@ -98,3 +100,5 @@ public:
 	UPROPERTY()
 	int32 MovieScenePlayerIndex;
 };
+
+#undef UE_API

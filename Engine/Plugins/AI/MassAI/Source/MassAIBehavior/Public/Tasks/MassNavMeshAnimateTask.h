@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "MassStateTreeTypes.h"
 #include "MassNavMeshAnimateTask.generated.h"
+
+#define UE_API MASSAIBEHAVIOR_API
 
 struct FStateTreeExecutionContext;
 struct FMassMoveTargetFragment;
@@ -11,7 +13,7 @@ struct FTransformFragment;
 class UMassSignalSubsystem;
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassNavMeshAnimateTaskInstanceData
+struct FMassNavMeshAnimateTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -27,24 +29,26 @@ struct MASSAIBEHAVIOR_API FMassNavMeshAnimateTaskInstanceData
  * Stop and animate on current navmesh location
  */
 USTRUCT(meta = (DisplayName = "Navmesh Animate"))
-struct MASSAIBEHAVIOR_API FMassNavMeshAnimateTask : public FMassStateTreeTaskBase
+struct FMassNavMeshAnimateTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassNavMeshAnimateTaskInstanceData;
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 
 	virtual const UStruct* GetInstanceDataType() const override
 	{
 		return FInstanceDataType::StaticStruct();
 	}
 
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 
 	TStateTreeExternalDataHandle<FMassMoveTargetFragment> MoveTargetHandle;
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
 	TStateTreeExternalDataHandle<FTransformFragment> TransformHandle;
 };
+
+#undef UE_API

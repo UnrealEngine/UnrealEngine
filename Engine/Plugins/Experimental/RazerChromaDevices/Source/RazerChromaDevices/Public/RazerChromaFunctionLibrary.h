@@ -7,6 +7,8 @@
 
 #include "RazerChromaFunctionLibrary.generated.h"
 
+#define UE_API RAZERCHROMADEVICES_API
+
 class URazerChromaAnimationAsset;
 
 /**
@@ -15,8 +17,8 @@ class URazerChromaAnimationAsset;
 * This function library is the main way that your gameplay code will likley interact with the 
 * Razer Chroma API to play animations or set any custom effects
 */
-UCLASS()
-class RAZERCHROMADEVICES_API URazerChromaFunctionLibrary final : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class URazerChromaFunctionLibrary final : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -29,7 +31,7 @@ public:
 	* and thus cannot set any Razer Chroma effects.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintPure, BlueprintCosmetic, Category = "Razer Chroma")
-	static bool IsChromaRuntimeAvailable();
+	static UE_API bool IsChromaRuntimeAvailable();
 
 	/**
 	* Attempts to play the given Chroma animation file.
@@ -42,31 +44,31 @@ public:
 	* @return	True if successfully played, false otherwise.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma", meta = (ReturnDisplayName = "Was Successful"))
-	static bool PlayChromaAnimation(const URazerChromaAnimationAsset* AnimToPlay, const bool bLooping = false);
+	static UE_API bool PlayChromaAnimation(const URazerChromaAnimationAsset* AnimToPlay, const bool bLooping = false);
 
 	/**
 	* Returns true if the given animation is currently playing.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintPure, BlueprintCosmetic, Category = "Razer Chroma", meta = (ReturnDisplayName = "Is Playing"))
-	static bool IsAnimationPlaying(const URazerChromaAnimationAsset* Anim);
+	static UE_API bool IsAnimationPlaying(const URazerChromaAnimationAsset* Anim);
 
 	/**
 	* Stops the given Chroma Animation if it is currently playing.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma")
-	static void StopChromaAnimation(const URazerChromaAnimationAsset* AnimToStop);
+	static UE_API void StopChromaAnimation(const URazerChromaAnimationAsset* AnimToStop);
 
 	/**
 	* Pauses the given animation if it is currently playing
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma")
-	static void PauseChromaAnimation(const URazerChromaAnimationAsset* AnimToPause);
+	static UE_API void PauseChromaAnimation(const URazerChromaAnimationAsset* AnimToPause);
 
 	/**
 	 * Returns true if the given animation is currently paused.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, BlueprintCosmetic, Category = "Razer Chroma")
-	static bool IsChromaAnimationPaused(const URazerChromaAnimationAsset* Anim);
+	static UE_API bool IsChromaAnimationPaused(const URazerChromaAnimationAsset* Anim);
 	
 	/**
 	* Resumes the given animation if it has been paused.
@@ -75,13 +77,13 @@ public:
 	* @param bLoop			If true, this animation will loop (start re-playing after it finishes)
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma")
-	static void ResumeChromaAnimation(const URazerChromaAnimationAsset* AnimToResume, const bool bLoop);
+	static UE_API void ResumeChromaAnimation(const URazerChromaAnimationAsset* AnimToResume, const bool bLoop);
 
 	/**
 	* Stops all currently active Chroma animations
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma")
-	static void StopAllChromaAnimations();
+	static UE_API void StopAllChromaAnimations();
 
 	/**
 	* Sets the idle animation for this application. This animation will play if no other animations are playing 
@@ -90,19 +92,19 @@ public:
 	* By default, the idle animation is set via the project settings, but it can be changed at runtime.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma")
-	static void SetIdleAnimation(const URazerChromaAnimationAsset* NewIdleAnimation);
+	static UE_API void SetIdleAnimation(const URazerChromaAnimationAsset* NewIdleAnimation);
 
 	/**
 	* Sets whether or not we should use an idle currently an animation 
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma")
-	static void SetUseIdleAnimation(const bool bUseIdleAnimation);
+	static UE_API void SetUseIdleAnimation(const bool bUseIdleAnimation);
 
 	/**
 	 * Returns the duration in seconds of the specified animation.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, BlueprintCosmetic, Category = "Razer Chroma")
-	static float GetTotalDuration(const URazerChromaAnimationAsset* Anim);
+	static UE_API float GetTotalDuration(const URazerChromaAnimationAsset* Anim);
 
 	/**
 	 * Sets the color of every connected Razer Chroma Device to this static color
@@ -110,7 +112,7 @@ public:
 	 * @param ColorToSet		The color to set the devices to
 	 * @param DeviceTypes		Which types of razer devices you would like to set the color on if they are available
 	 */
-	static void SetAllDevicesStaticColor(const FColor& ColorToSet, const ERazerChromaDeviceTypes DeviceTypes = ERazerChromaDeviceTypes::All);
+	static UE_API void SetAllDevicesStaticColor(const FColor& ColorToSet, const ERazerChromaDeviceTypes DeviceTypes = ERazerChromaDeviceTypes::All);
 	
 	/**
 	* Sets the color of every connected Razer Chroma Device to this static color
@@ -119,16 +121,16 @@ public:
 	* @param DeviceTypes	Which types of razer devices you would like to set the color on if they are available
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma", meta=(AutoCreateRefTerm="ColorToSet"))
-	static void SetAllDevicesStaticColor(const FColor& ColorToSet, UPARAM(meta = (Bitmask, BitmaskEnum = "/Script/RazerChromaDevices.ERazerChromaDeviceTypes")) const int32 DeviceTypes);
+	static UE_API void SetAllDevicesStaticColor(const FColor& ColorToSet, UPARAM(meta = (Bitmask, BitmaskEnum = "/Script/RazerChromaDevices.ERazerChromaDeviceTypes")) const int32 DeviceTypes);
 
 	/**
 	 * Converts ERazerChromaDeviceTypes enum to FString.
 	 */
-	static FString LexToString(const ERazerChromaDeviceTypes DeviceTypes);
+	static UE_API FString LexToString(const ERazerChromaDeviceTypes DeviceTypes);
 	
 	/** Converts a ERazerChromaDeviceTypes enum to string. */
 	UFUNCTION(BlueprintPure, Category = "Utilities|String", meta = (DisplayName = "To String (ERazerChromaDeviceTypes)", CompactNodeTitle = "->", BlueprintAutocast))
-	static FString Conv_RazerChromaDeviceTypesToString(UPARAM(meta = (Bitmask, BitmaskEnum = "/Script/RazerChromaDevices.ERazerChromaDeviceTypes")) const int32 DeviceTypes);
+	static UE_API FString Conv_RazerChromaDeviceTypesToString(UPARAM(meta = (Bitmask, BitmaskEnum = "/Script/RazerChromaDevices.ERazerChromaDeviceTypes")) const int32 DeviceTypes);
 
 	/*
 	* Name the Chroma event to add extras like haptics to supplement the event
@@ -137,7 +139,7 @@ public:
 	*						Name specifies an identifier that adds extras to game events like haptics
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma")
-	static int32 SetEventName(const FString& name);
+	static UE_API int32 SetEventName(const FString& name);
 
 	/*
 	* On by default, `UseForwardChromaEvents` sends the animation name to `SetEventName`
@@ -147,5 +149,7 @@ public:
 	*						If false, PlayAnimation will not invoke SetEventName.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Razer Chroma")
-	static void UseForwardChromaEvents(const bool bToggle);
+	static UE_API void UseForwardChromaEvents(const bool bToggle);
 };
+
+#undef UE_API

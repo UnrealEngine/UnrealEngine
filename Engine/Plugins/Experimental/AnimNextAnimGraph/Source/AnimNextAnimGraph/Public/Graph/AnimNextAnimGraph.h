@@ -9,6 +9,8 @@
 #include "TraitCore/TraitPtr.h"
 #include "AnimNextAnimGraph.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class FReferenceCollector;
 
 struct FAnimNextGraphInstance;
@@ -42,7 +44,7 @@ namespace UE::AnimNext::Editor
 
 // Injection data for an AnimNext Graph 
 USTRUCT(BlueprintType)
-struct ANIMNEXTANIMGRAPH_API FAnimNextGraphInjectionData
+struct FAnimNextGraphInjectionData
 {
 	GENERATED_BODY()
 
@@ -64,7 +66,7 @@ private:
 //~ alive while we own a reference to it (specifically when running an animation graph).
 //~ It is not intended to be serialized on disk with a live instance.
 USTRUCT(BlueprintType, DisplayName="AnimNext Graph")
-struct ANIMNEXTANIMGRAPH_API FAnimNextAnimGraph
+struct FAnimNextAnimGraph
 {
 	GENERATED_BODY()
 
@@ -73,7 +75,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextAnimGraph
 
 private:
 	// Check if this graph is 'equal' when applied to an injection site (i.e. whether a change should trigger a re-injection)
-	bool IsEqualForInjectionSiteChange(const FAnimNextAnimGraph& InOther) const;
+	UE_API bool IsEqualForInjectionSiteChange(const FAnimNextAnimGraph& InOther) const;
 
 	// The asset to run as an animation graph
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Graph, meta=(GetAllowedClasses="/Script/AnimNextAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses", AllowPrivateAccess))
@@ -98,3 +100,5 @@ private:
 	friend UE::AnimNext::Editor::FAnimNextGraphDetails;
 	friend FRigUnit_GetPostProcessAnimation;
 };
+
+#undef UE_API

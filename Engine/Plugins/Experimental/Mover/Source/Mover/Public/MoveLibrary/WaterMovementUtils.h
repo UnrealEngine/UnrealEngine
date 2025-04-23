@@ -9,11 +9,13 @@
 
 #include "WaterMovementUtils.generated.h"
 
+#define UE_API MOVER_API
+
 struct FProposedMove;
 
 // Input parameters for ComputeControlledWaterMove()
 USTRUCT(BlueprintType)
-struct MOVER_API FWaterMoveParams
+struct FWaterMoveParams
 {
 	GENERATED_BODY()
 
@@ -65,7 +67,7 @@ struct MOVER_API FWaterMoveParams
 
 // Data about the water volume and its interaction with the pawn used in calculating swimming movement
 USTRUCT(BlueprintType)
-struct MOVER_API FWaterFlowSplineData
+struct FWaterFlowSplineData
 {
 	GENERATED_BODY()
 	
@@ -116,7 +118,7 @@ struct MOVER_API FWaterFlowSplineData
 
 /** Data about the overlapping volume typically used for swimming */
 USTRUCT(BlueprintType)
-struct MOVER_API FWaterCheckResult
+struct FWaterCheckResult
 {
 	GENERATED_BODY()
 	
@@ -155,7 +157,7 @@ public:
 
 // Input parameters for Updating WaterSplineData
 USTRUCT(BlueprintType)
-struct MOVER_API FUpdateWaterSplineDataParams
+struct FUpdateWaterSplineDataParams
 {
 	GENERATED_BODY()
 
@@ -181,17 +183,19 @@ struct MOVER_API FUpdateWaterSplineDataParams
 /**
  * WaterMovementUtils: a collection of stateless static BP-accessible functions for a variety of water movement-related operations
  */
-UCLASS()
-class MOVER_API UWaterMovementUtils : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UWaterMovementUtils : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 	/** Generate a new movement based on move/orientation intents and the prior state for the swimming move */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FProposedMove ComputeControlledWaterMove(const FWaterMoveParams& InParams);
+	static UE_API FProposedMove ComputeControlledWaterMove(const FWaterMoveParams& InParams);
 	
 	/** Updates the water spline data used in calculated swimming movement */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	static void UpdateWaterSplineData(const FUpdateWaterSplineDataParams& UpdateWaterSplineDataParams, UPARAM(ref) FWaterCheckResult& WaterCheckResult);
+	static UE_API void UpdateWaterSplineData(const FUpdateWaterSplineDataParams& UpdateWaterSplineDataParams, UPARAM(ref) FWaterCheckResult& WaterCheckResult);
 };
+
+#undef UE_API

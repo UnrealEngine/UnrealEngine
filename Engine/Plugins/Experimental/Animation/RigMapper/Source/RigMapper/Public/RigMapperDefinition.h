@@ -8,6 +8,8 @@
 
 #include "RigMapperDefinition.generated.h"
 
+#define UE_API RIGMAPPER_API
+
 
 class FJsonObject;
 class FJsonValue;
@@ -23,7 +25,7 @@ enum class ERigMapperFeatureType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct RIGMAPPER_API FRigMapperFeature
+struct FRigMapperFeature
 {
 	GENERATED_BODY()
 
@@ -42,7 +44,7 @@ public:
 
 	virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) { return false; };
 
-	virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const;
+	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const;
 
 	virtual ERigMapperFeatureType GetFeatureType() const { return ERigMapperFeatureType::Input; }
 
@@ -57,12 +59,12 @@ public:
 	}
 	
 protected:
-	bool GetJsonArray(TSharedPtr<FJsonObject> JsonObject, TArray<TSharedPtr<FJsonValue>>& OutArray, const FString& Identifier, const FString& OwnerIdentifier="") const;
+	UE_API bool GetJsonArray(TSharedPtr<FJsonObject> JsonObject, TArray<TSharedPtr<FJsonValue>>& OutArray, const FString& Identifier, const FString& OwnerIdentifier="") const;
 };
 
 
 USTRUCT(BlueprintType)
-struct RIGMAPPER_API FRigMapperMultiplyFeature : public FRigMapperFeature
+struct FRigMapperMultiplyFeature : public FRigMapperFeature
 {
 	GENERATED_BODY()
 
@@ -75,15 +77,15 @@ public:
 
 	explicit FRigMapperMultiplyFeature(const FString& InName) : FRigMapperFeature(InName) {}
 
-	virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
+	UE_API virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
 
-	virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
+	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::Multiply; }
 
 	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = Inputs; }
 
-	virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
+	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
 	bool operator==(const FRigMapperMultiplyFeature& InOther) const
 	{
@@ -92,7 +94,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct RIGMAPPER_API FRigMapperFeatureRange
+struct FRigMapperFeatureRange
 {
 	GENERATED_BODY()
 
@@ -117,7 +119,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct RIGMAPPER_API FRigMapperWsFeature : public FRigMapperFeature
+struct FRigMapperWsFeature : public FRigMapperFeature
 {
 	GENERATED_BODY()
 
@@ -133,15 +135,15 @@ public:
 
 	explicit FRigMapperWsFeature(const FString& InName) : FRigMapperFeature(InName) {}
 
-	virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
+	UE_API virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
 
-	virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
+	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::WeightedSum; }
 
-	virtual void GetInputs(TArray<FString>& OutInputs) const override;
+	UE_API virtual void GetInputs(TArray<FString>& OutInputs) const override;
 
-	virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
+	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
 	bool operator==(const FRigMapperWsFeature& InOther) const
 	{
@@ -164,7 +166,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct RIGMAPPER_API FRigMapperSdkKey
+struct FRigMapperSdkKey
 {
 	GENERATED_BODY()
 
@@ -182,7 +184,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct RIGMAPPER_API FRigMapperSdkFeature : public FRigMapperFeature
+struct FRigMapperSdkFeature : public FRigMapperFeature
 {
 	GENERATED_BODY()
 	
@@ -198,17 +200,17 @@ public:
 
 	explicit FRigMapperSdkFeature(const FString& InName) : FRigMapperFeature(InName) {};
 
-	virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
+	UE_API virtual bool LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject) override;
 	
-	virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
+	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::SDK; }
 	
 	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = { Input }; };
 
-	virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
+	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
-	static bool BakeKeys(const FRigMapperSdkFeature& InSdk, const FRigMapperSdkFeature& OutSdk, TArray<FRigMapperSdkKey>& BakedKeys);
+	static UE_API bool BakeKeys(const FRigMapperSdkFeature& InSdk, const FRigMapperSdkFeature& OutSdk, TArray<FRigMapperSdkKey>& BakedKeys);
 
 	bool operator==(const FRigMapperSdkFeature& InOther) const
 	{
@@ -217,7 +219,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct RIGMAPPER_API FRigMapperFeatureDefinitions
+struct FRigMapperFeatureDefinitions
 {
 	GENERATED_BODY()
 
@@ -231,15 +233,15 @@ struct RIGMAPPER_API FRigMapperFeatureDefinitions
 	TArray<FRigMapperSdkFeature> SDKs;
 
 public:
-	bool AddFromJsonObject(const FString& FeatureName, const TSharedPtr<FJsonObject>& JsonObject);
+	UE_API bool AddFromJsonObject(const FString& FeatureName, const TSharedPtr<FJsonObject>& JsonObject);
 
-	bool GetFeatureNames(TArray<FString>& OutFeatureNames) const;
+	UE_API bool GetFeatureNames(TArray<FString>& OutFeatureNames) const;
 	
-	bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const;
+	UE_API bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const;
 
-	void Empty();
+	UE_API void Empty();
 	
-	FRigMapperFeature* Find(const FString& FeatureName, ERigMapperFeatureType& OutFeatureType);
+	UE_API FRigMapperFeature* Find(const FString& FeatureName, ERigMapperFeatureType& OutFeatureType);
 
 	bool operator==(const FRigMapperFeatureDefinitions& InOther) const
 	{
@@ -250,8 +252,8 @@ public:
 
 DECLARE_MULTICAST_DELEGATE(FOnRigMapperDefinitionUpdated);
 
-UCLASS(BlueprintType)
-class RIGMAPPER_API URigMapperDefinition : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class URigMapperDefinition : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -280,28 +282,28 @@ private:
 
 public:
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
-	bool LoadFromJsonFile(const FFilePath& JsonFilePath);
+	UE_API bool LoadFromJsonFile(const FFilePath& JsonFilePath);
 	
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
-	bool LoadFromJsonString(const FString& JsonString);
+	UE_API bool LoadFromJsonString(const FString& JsonString);
 	
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
-	bool ExportAsJsonString(FString& OutJsonString) const;
+	UE_API bool ExportAsJsonString(FString& OutJsonString) const;
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
-	bool ExportAsJsonFile(const FFilePath& JsonFilePath) const;
+	UE_API bool ExportAsJsonFile(const FFilePath& JsonFilePath) const;
 	
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
-	void Empty();
+	UE_API void Empty();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
-	bool IsDefinitionValid(bool bWarn = false, bool bForce = false) const;
+	UE_API bool IsDefinitionValid(bool bWarn = false, bool bForce = false) const;
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
-	bool Validate();
+	UE_API bool Validate();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
-	bool WasDefinitionValidated() const;
+	UE_API bool WasDefinitionValidated() const;
 
 	
 private:
@@ -313,18 +315,18 @@ private:
 
 #if WITH_EDITOR
 public:
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 private:	
-	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
 	
 	// todo: helper function to generate new asset from json file
 	// todo: invalidate on property changed
 };
 
-UCLASS(BlueprintType)
-class RIGMAPPER_API URigMapperLinkedDefinitions : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class URigMapperLinkedDefinitions : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -340,17 +342,17 @@ public:
 	// todo: invalidate on property or source definition changed 
 	
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
-	bool BakeDefinitions();
+	UE_API bool BakeDefinitions();
 	
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
-	bool Validate();
+	UE_API bool Validate();
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
-	bool AreLinkedDefinitionsValid() const;
+	UE_API bool AreLinkedDefinitionsValid() const;
 
-	TArray<FRigMapperFeature::FBakedInput> GetBakedInputs(const TArray<TPair<FString, FString>>& PairedOutputs);
+	UE_API TArray<FRigMapperFeature::FBakedInput> GetBakedInputs(const TArray<TPair<FString, FString>>& PairedOutputs);
 	
-	bool GetBakedInputRec(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput);
+	UE_API bool GetBakedInputRec(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput);
 	
 private:
 	bool AddBakedInputFeature(const TSharedPtr<FRigMapperFeature>& Feature) const;
@@ -360,12 +362,12 @@ private:
 	// todo: helper function to import/export from/to json files
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
 };
 
-UCLASS(NotBlueprintable, HideCategories = (Object))
-class RIGMAPPER_API URigMapperDefinitionUserData : public UAssetUserData
+UCLASS(MinimalAPI, NotBlueprintable, HideCategories = (Object))
+class URigMapperDefinitionUserData : public UAssetUserData
 {
 	GENERATED_BODY()
 
@@ -373,3 +375,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper")
 	TArray<TObjectPtr<URigMapperDefinition>> Definitions;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "TraitCore/NodeHandle.h"
 #include "Serialization/ArchiveProxy.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	/**
@@ -18,7 +20,7 @@ namespace UE::AnimNext
 	  *     - A list of FNodeTemplates that the nodes use
 	  *     - The graph shared data (FNodeDescription for every node)
 	  */
-	class ANIMNEXTANIMGRAPH_API FTraitReader final : public FArchiveProxy
+	class FTraitReader final : public FArchiveProxy
 	{
 	public:
 		// The largest size allowed for the shared data of a single graph
@@ -35,32 +37,32 @@ namespace UE::AnimNext
 			NodeInstanceDataTooLarge,	// Exceeded the maximum node instance data size, @see FNodeInstance::MAXIMUM_NODE_INSTANCE_DATA_SIZE
 		};
 
-		explicit FTraitReader(const TArray<TObjectPtr<UObject>>& InGraphReferencedObjects, const TArray<FSoftObjectPath>& InGraphReferencedSoftObjects, FArchive& Ar);
+		UE_API explicit FTraitReader(const TArray<TObjectPtr<UObject>>& InGraphReferencedObjects, const TArray<FSoftObjectPath>& InGraphReferencedSoftObjects, FArchive& Ar);
 
-		[[nodiscard]] EErrorState ReadGraph(TArray<uint8>& GraphSharedData);
+		[[nodiscard]] UE_API EErrorState ReadGraph(TArray<uint8>& GraphSharedData);
 
 		// Takes a node handle representing a node index and resolves it into a node handle representing a shared data offset
 		// Must be called after ReadGraphSharedData as it populates the necessary data
-		[[nodiscard]] FNodeHandle ResolveNodeHandle(FNodeHandle NodeHandle) const;
+		[[nodiscard]] UE_API FNodeHandle ResolveNodeHandle(FNodeHandle NodeHandle) const;
 
 		// Takes a trait handle representing a node index and resolves it into a node handle representing a shared data offset
 		// Must be called after ReadGraphSharedData as it populates the necessary data
-		[[nodiscard]] FAnimNextTraitHandle ResolveTraitHandle(FAnimNextTraitHandle TraitHandle) const;
+		[[nodiscard]] UE_API FAnimNextTraitHandle ResolveTraitHandle(FAnimNextTraitHandle TraitHandle) const;
 
 		// Takes an entry point handle representing a node index and resolves it into a node handle representing a shared data offset
 		// Must be called after ReadGraphSharedData as it populates the necessary data
-		[[nodiscard]] FAnimNextTraitHandle ResolveEntryPointHandle(FAnimNextEntryPointHandle EntryPointHandle) const;
+		[[nodiscard]] UE_API FAnimNextTraitHandle ResolveEntryPointHandle(FAnimNextEntryPointHandle EntryPointHandle) const;
 
 		// FArchive implementation
-		virtual FArchive& operator<<(UObject*& Obj) override;
-		virtual FArchive& operator<<(FObjectPtr& Obj) override;
-		virtual FArchive& operator<<(FSoftObjectPath& Value) override;
-		virtual FArchive& operator<<(FSoftObjectPtr& Value) override;
-		virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
+		UE_API virtual FArchive& operator<<(UObject*& Obj) override;
+		UE_API virtual FArchive& operator<<(FObjectPtr& Obj) override;
+		UE_API virtual FArchive& operator<<(FSoftObjectPath& Value) override;
+		UE_API virtual FArchive& operator<<(FSoftObjectPtr& Value) override;
+		UE_API virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
 
 	private:
 		// Call first to read the graph shared data
-		[[nodiscard]] EErrorState ReadGraphSharedData(TArray<uint8>& GraphSharedData);
+		[[nodiscard]] UE_API EErrorState ReadGraphSharedData(TArray<uint8>& GraphSharedData);
 
 		// A list of UObject references within the graph
 		const TArray<TObjectPtr<UObject>>& GraphReferencedObjects;
@@ -74,3 +76,5 @@ namespace UE::AnimNext
 		friend FAnimNextTraitHandle;
 	};
 }
+
+#undef UE_API

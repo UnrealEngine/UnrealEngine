@@ -9,7 +9,7 @@
 struct FMassExecutionContext;
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassZoneGraphAnnotationFragment : public FMassFragment
+struct FMassZoneGraphAnnotationFragment : public FMassFragment
 {
 	GENERATED_BODY()
 

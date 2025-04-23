@@ -6,6 +6,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Math/Vector2D.h"
 
+#define UE_API SLATEIM_API
+
 class SWidget;
 
 /**
@@ -16,15 +18,15 @@ class SWidget;
  *
  * The test widgets (FSlateIMTestViewportWidget/FSlateIMTestWindowWidget in SlateIMManager) are examples of using this class.
  */
-class SLATEIM_API FSlateIMWidgetBase
+class FSlateIMWidgetBase
 {
 public:
-	explicit FSlateIMWidgetBase(const FStringView& Name);
-	virtual ~FSlateIMWidgetBase();
+	UE_API explicit FSlateIMWidgetBase(const FStringView& Name);
+	UE_API virtual ~FSlateIMWidgetBase();
 
 	void ToggleWidget() { IsWidgetEnabled() ? DisableWidget() : EnableWidget(); }
-	void EnableWidget();
-	void DisableWidget();
+	UE_API void EnableWidget();
+	UE_API void DisableWidget();
 
 	bool IsWidgetEnabled() const { return TickHandle.IsValid(); }
 
@@ -41,10 +43,10 @@ private:
 /**
  * Specialized version of FSlateIMWidgetBase that auto registers a command to toggle this widget
  */
-class SLATEIM_API FSlateIMWidgetWithCommandBase : public FSlateIMWidgetBase
+class FSlateIMWidgetWithCommandBase : public FSlateIMWidgetBase
 {
 public:
-	FSlateIMWidgetWithCommandBase(const TCHAR* Command, const TCHAR* CommandHelp);
+	UE_API FSlateIMWidgetWithCommandBase(const TCHAR* Command, const TCHAR* CommandHelp);
 
 private:
 	FAutoConsoleCommand WidgetCommand;
@@ -53,7 +55,7 @@ private:
 /**
  * Specialized version of FSlateIMWidgetBase that draws in a window and disables itself when the user closes the window
  */
-class SLATEIM_API FSlateIMWindowBase : public FSlateIMWidgetWithCommandBase
+class FSlateIMWindowBase : public FSlateIMWidgetWithCommandBase
 {
 public:
 	FSlateIMWindowBase(FStringView WindowTitle, FVector2f WindowSize, const TCHAR* Command, const TCHAR* CommandHelp)
@@ -66,7 +68,7 @@ protected:
 	virtual void DrawWindow(float DeltaTime) = 0;
 
 private:
-	virtual void DrawWidget(float DeltaTime) final override;
+	UE_API virtual void DrawWidget(float DeltaTime) final override;
 
 	FString WindowTitle;
 	FVector2f WindowSize;
@@ -77,7 +79,7 @@ private:
  *
  * @note EnableWidget() must be called to get a valid ExposedWidget
  */
-class SLATEIM_API FSlateIMExposedBase : public FSlateIMWidgetBase
+class FSlateIMExposedBase : public FSlateIMWidgetBase
 {
 public:
 	explicit FSlateIMExposedBase(const FStringView& Name)
@@ -86,7 +88,7 @@ public:
 	}
 
 	// Get the widget to embed in your existing slate hierarchy
-	TSharedRef<SWidget> GetExposedWidget() const;
+	UE_API TSharedRef<SWidget> GetExposedWidget() const;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnExposedWidgetChanged, TSharedRef<SWidget>);
 	FOnExposedWidgetChanged OnExposedWidgetChanged;
@@ -95,8 +97,10 @@ protected:
 	virtual void DrawContent(float DeltaTime) = 0;
 
 private:
-	virtual void DrawWidget(float DeltaTime) final override;
+	UE_API virtual void DrawWidget(float DeltaTime) final override;
 
 	TSharedPtr<SWidget> ExposedWidget;
 	
 };
+
+#undef UE_API

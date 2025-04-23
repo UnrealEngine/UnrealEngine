@@ -9,6 +9,8 @@
 
 #include "UIFTextBlock.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 namespace ETextJustify { enum Type : int; }
 
 class UTextBlock;
@@ -16,15 +18,15 @@ class UTextBlock;
 /**
  *
  */
-UCLASS(Abstract, HideDropDown)
-class UIFRAMEWORK_API UUIFrameworkTextBase : public UUIFrameworkWidget
+UCLASS(MinimalAPI, Abstract, HideDropDown)
+class UUIFrameworkTextBase : public UUIFrameworkWidget
 {
 	GENERATED_BODY()
 
 public:
-	UUIFrameworkTextBase();
+	UE_API UUIFrameworkTextBase();
 
-	void SetMessage(FLocalizableMessage&& InMessage);
+	UE_API void SetMessage(FLocalizableMessage&& InMessage);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	FText GetText() const
@@ -33,7 +35,7 @@ public:
 	}
 	
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetTextColor(FLinearColor TextColor);
+	UE_API void SetTextColor(FLinearColor TextColor);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	FLinearColor GetTextColor() const
@@ -42,7 +44,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetJustification(ETextJustify::Type Justification);
+	UE_API void SetJustification(ETextJustify::Type Justification);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	ETextJustify::Type GetJustification() const
@@ -51,7 +53,7 @@ public:
 	}
 	
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetOverflowPolicy(ETextOverflowPolicy OverflowPolicy);
+	UE_API void SetOverflowPolicy(ETextOverflowPolicy OverflowPolicy);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	ETextOverflowPolicy GetOverflowPolicy() const
@@ -59,22 +61,22 @@ public:
 		return OverflowPolicy;
 	}
 
-	virtual void LocalOnUMGWidgetCreated() override;
+	UE_API virtual void LocalOnUMGWidgetCreated() override;
 
 private:
 	UFUNCTION()
-	void OnRep_Message();
+	UE_API void OnRep_Message();
 	
 	UFUNCTION()
-	void OnRep_TextColor();
+	UE_API void OnRep_TextColor();
 
 	UFUNCTION()
-	void OnRep_Justification();
+	UE_API void OnRep_Justification();
 
 	UFUNCTION()
-	void OnRep_OverflowPolicy();
+	UE_API void OnRep_OverflowPolicy();
 
-	void SetText(const FLocalizableMessage& InMessage);
+	UE_API void SetText(const FLocalizableMessage& InMessage);
 
 protected:
 	virtual void SetTextToWidget(const FText&)
@@ -110,16 +112,16 @@ private:
 /**
  *
  */
-UCLASS(DisplayName = "Text Block UIFramework")
-class UIFRAMEWORK_API UUIFrameworkTextBlock : public UUIFrameworkTextBase
+UCLASS(MinimalAPI, DisplayName = "Text Block UIFramework")
+class UUIFrameworkTextBlock : public UUIFrameworkTextBase
 {
 	GENERATED_BODY()
 
 public:
-	UUIFrameworkTextBlock();
+	UE_API UUIFrameworkTextBlock();
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetShadowOffset(FVector2f ShadowOffset);
+	UE_API void SetShadowOffset(FVector2f ShadowOffset);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	FVector2f GetShadowOffset() const
@@ -128,7 +130,7 @@ public:
 	}
 	
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetShadowColor(FLinearColor ShadowColor);
+	UE_API void SetShadowColor(FLinearColor ShadowColor);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	FLinearColor GetShadowColor() const
@@ -136,21 +138,21 @@ public:
 		return ShadowColor;
 	}
 
-	virtual void LocalOnUMGWidgetCreated() override;
+	UE_API virtual void LocalOnUMGWidgetCreated() override;
 
 private:
 	UFUNCTION()
-	void OnRep_ShadowOffset();
+	UE_API void OnRep_ShadowOffset();
 	UFUNCTION()
-	void OnRep_ShadowColor();
+	UE_API void OnRep_ShadowColor();
 
 protected:
-	virtual void SetTextToWidget(const FText&) override;
-	virtual void SetJustificationToWidget(ETextJustify::Type) override;
-	virtual void SetOverflowPolicyToWidget(ETextOverflowPolicy) override;
-	virtual void SetTextColorToWidget(FLinearColor) override;
-	virtual void SetShadowOffsetToWidget(FVector2f);
-	virtual void SetShadowColorToWidget(FLinearColor);
+	UE_API virtual void SetTextToWidget(const FText&) override;
+	UE_API virtual void SetJustificationToWidget(ETextJustify::Type) override;
+	UE_API virtual void SetOverflowPolicyToWidget(ETextOverflowPolicy) override;
+	UE_API virtual void SetTextColorToWidget(FLinearColor) override;
+	UE_API virtual void SetShadowOffsetToWidget(FVector2f);
+	UE_API virtual void SetShadowColorToWidget(FLinearColor);
 
 private:
 	UPROPERTY(ReplicatedUsing = OnRep_ShadowOffset)
@@ -159,3 +161,5 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_ShadowColor)
 	FLinearColor ShadowColor = FLinearColor::Black;
 };
+
+#undef UE_API

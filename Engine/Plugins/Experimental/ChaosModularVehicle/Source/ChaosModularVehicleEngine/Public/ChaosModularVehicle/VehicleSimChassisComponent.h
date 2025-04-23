@@ -7,14 +7,16 @@
 #include "VehicleSimBaseComponent.h"
 #include "VehicleSimChassisComponent.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
 
-UCLASS(ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Tick, Replication, Cooking, Activation, LOD))
-class CHAOSMODULARVEHICLEENGINE_API UVehicleSimChassisComponent : public UVehicleSimBaseComponent
+
+UCLASS(MinimalAPI, ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Tick, Replication, Cooking, Activation, LOD))
+class UVehicleSimChassisComponent : public UVehicleSimBaseComponent
 {
 	GENERATED_BODY()
 
 public:
-	UVehicleSimChassisComponent();
+	UE_API UVehicleSimChassisComponent();
 	virtual ~UVehicleSimChassisComponent() = default;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Attributes)
@@ -37,5 +39,7 @@ public:
 
 	virtual ESimModuleType GetModuleType() const override { return ESimModuleType::Chassis; }
 
-	virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
+	UE_API virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
 };
+
+#undef UE_API

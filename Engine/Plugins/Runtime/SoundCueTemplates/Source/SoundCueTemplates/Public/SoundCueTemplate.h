@@ -14,17 +14,17 @@
 
 // Base Sound Cue Template class, which builds the sound node graph procedurally and hides more complex Sound Cue functionality
 // to streamline implementation defined in child classes.
-UCLASS(abstract)
-class SOUNDCUETEMPLATES_API USoundCueTemplate : public USoundCue
+UCLASS(MinimalAPI, abstract)
+class USoundCueTemplate : public USoundCue
 {
 	GENERATED_UCLASS_BODY()
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	SOUNDCUETEMPLATES_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 public:
 	/** Rebuilds the graph when user-facing properties are changed */
-	void RebuildGraph(USoundCue& SoundCue) const;
+	SOUNDCUETEMPLATES_API void RebuildGraph(USoundCue& SoundCue) const;
 
 	/** Override to initialize a template with array of sound waves from SoundCueFactory */
 	virtual void AddSoundWaves(TArray<TWeakObjectPtr<USoundWave>>& Waves) {}
@@ -36,7 +36,7 @@ public:
 	virtual FString GenerateDefaultNewAssetName(const TArray<TWeakObjectPtr<USoundWave>>& Waves) const { return FString(); }
 
 	UFUNCTION(BlueprintCallable, Category = Config)
-	void AddSoundWavesToTemplate(const TArray<UObject*>& SelectedObjects);
+	SOUNDCUETEMPLATES_API void AddSoundWavesToTemplate(const TArray<UObject*>& SelectedObjects);
 
 protected:
 	/**
@@ -44,27 +44,27 @@ protected:
 	 * graph of provided SoundCue.  Provided SoundCue may be a reference to this SoundCue
 	 * or one to be copied from this template's graph-building schema.
 	 */
-	virtual void OnRebuildGraph(USoundCue& SoundCue) const PURE_VIRTUAL(, );
+	SOUNDCUETEMPLATES_API virtual void OnRebuildGraph(USoundCue& SoundCue) const PURE_VIRTUAL(, );
 
 	/**
 	 * Node width offset between nodes in the SoundCueEditor.
 	 */
-	static float GetNodeWidthOffset();
+	static SOUNDCUETEMPLATES_API float GetNodeWidthOffset();
 
 	/**
 	 * Initial width offset of first node in the SoundCueEditor.
 	 */
-	static float GetInitialWidthOffset();
+	static SOUNDCUETEMPLATES_API float GetInitialWidthOffset();
 
 	/**
 	 * Node height offset between nodes in the SoundCueEditor.
 	 */
-	static float GetNodeHeightOffset();
+	static SOUNDCUETEMPLATES_API float GetNodeHeightOffset();
 
 	/**
 	 * Initial height offset of first node in the SoundCueEditor.
 	 */
-	static float GetInitialHeightOffset();
+	static SOUNDCUETEMPLATES_API float GetInitialHeightOffset();
 
 	/**
 	 * Sets the provided node's position to the location on the template's grid

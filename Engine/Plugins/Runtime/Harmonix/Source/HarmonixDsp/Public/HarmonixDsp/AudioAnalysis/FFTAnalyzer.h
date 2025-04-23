@@ -8,13 +8,15 @@
 
 #include "FFTAnalyzer.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 namespace Audio
 {
 	class IFFTAlgorithm;
 }
 
 USTRUCT(BlueprintType)
-struct HARMONIXDSP_API FHarmonixFFTAnalyzerSettings
+struct FHarmonixFFTAnalyzerSettings
 {
 	GENERATED_BODY()
 
@@ -38,7 +40,7 @@ struct HARMONIXDSP_API FHarmonixFFTAnalyzerSettings
 };
 
 USTRUCT(BlueprintType)
-struct HARMONIXDSP_API FHarmonixFFTAnalyzerResults
+struct FHarmonixFFTAnalyzerResults
 {
 	GENERATED_BODY()
 	
@@ -53,7 +55,7 @@ struct HARMONIXDSP_API FHarmonixFFTAnalyzerResults
 
 namespace Harmonix::Dsp::AudioAnalysis
 {
-	class HARMONIXDSP_API FFFTAnalyzer
+	class FFFTAnalyzer
 	{
 	public:
 		inline static constexpr int32 MinFFTSize = 64;
@@ -68,25 +70,25 @@ namespace Harmonix::Dsp::AudioAnalysis
 		inline static constexpr float MinSmoothingTime = 0.0f;
 		inline static constexpr float MaxSmoothingTime = 10000.0f;
 
-		explicit FFFTAnalyzer(float InSampleRate);
+		UE_API explicit FFFTAnalyzer(float InSampleRate);
 
 		/**
 		 * @brief Set the settings for this analyzer
 		 * @param InSettings - The settings to use
 		 */
-		void SetSettings(const FHarmonixFFTAnalyzerSettings& InSettings);
+		UE_API void SetSettings(const FHarmonixFFTAnalyzerSettings& InSettings);
 
 		/**
 		 * @brief Reset the analyzer to its initial state
 		 */
-		void Reset();
+		UE_API void Reset();
 
 		/**
 		 * @brief Process a buffer and get the analyzer results
 		 * @param InBuffer - The audio buffer to analyze
 		 * @param InOutResults - The results from the analysis
 		 */
-		void Process(const Audio::FAlignedFloatBuffer& InBuffer, FHarmonixFFTAnalyzerResults& InOutResults);
+		UE_API void Process(const Audio::FAlignedFloatBuffer& InBuffer, FHarmonixFFTAnalyzerResults& InOutResults);
 		
 	private:
 		const float SampleRate;
@@ -109,6 +111,8 @@ namespace Harmonix::Dsp::AudioAnalysis
 		};
 		FState State;
 		
-		static void Recalculate(float SampleRate, FHarmonixFFTAnalyzerSettings& InOutSettings, FState& InOutState);
+		static UE_API void Recalculate(float SampleRate, FHarmonixFFTAnalyzerSettings& InOutSettings, FState& InOutState);
 	};
 }
+
+#undef UE_API

@@ -16,6 +16,8 @@
 
 #include "DaySequencePlayer.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 class UDaySequencePlayer;
 class UDaySequence;
 struct FMovieSceneSequencePlaybackSettings;
@@ -63,8 +65,8 @@ struct FDaySequencePlaybackParams
  * This class keeps track of playback state and provides functions for manipulating
  * a DaySequence while its playing.
  */
-UCLASS()
-class DAYSEQUENCE_API UDaySequencePlayer
+UCLASS(MinimalAPI)
+class UDaySequencePlayer
 	: public UObject
 	, public IMovieScenePlayer
 	, public IDaySequencePlayer
@@ -74,8 +76,8 @@ public:
 
 	friend class UE::DaySequence::FOverrideUpdateIntervalHandle;
 
-	UDaySequencePlayer(const FObjectInitializer&);
-	virtual ~UDaySequencePlayer() override;
+	UE_API UDaySequencePlayer(const FObjectInitializer&);
+	UE_API virtual ~UDaySequencePlayer() override;
 
 	/** Obeserver interface used for controlling whether this sequence can be played. */
 	UPROPERTY(replicated)
@@ -83,35 +85,35 @@ public:
 
 	/** Start playback forwards from the current time cursor position, using the current play rate. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void Play();
+	UE_API void Play();
 
 	/**
 	 * Start playback from the current time cursor position, looping the specified number of times.
 	 * @param NumLoops - The number of loops to play. -1 indicates infinite looping.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void PlayLooping(int32 NumLoops = -1);
+	UE_API void PlayLooping(int32 NumLoops = -1);
 	
 	/** Pause playback. */
-	virtual void Pause() override;
+	UE_API virtual void Pause() override;
 	
 	/** Scrub playback. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void Scrub();
+	UE_API void Scrub();
 
 	/** Stop playback and move the cursor to the end (or start, for reversed playback) of the sequence. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void Stop();
+	UE_API void Stop();
 
 	/** Stop playback without moving the cursor. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void StopAtCurrentTime();
+	UE_API void StopAtCurrentTime();
 
 	/** Go to end and stop. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player", meta = (ToolTip = "Go to end of the sequence and stop. Adheres to 'When Finished' section rules."))
-	void GoToEndAndStop();
+	UE_API void GoToEndAndStop();
 
-	virtual TSharedPtr<UE::DaySequence::FOverrideUpdateIntervalHandle> GetOverrideUpdateIntervalHandle() override;
+	UE_API virtual TSharedPtr<UE::DaySequence::FOverrideUpdateIntervalHandle> GetOverrideUpdateIntervalHandle() override;
 	
 public:
 
@@ -119,18 +121,18 @@ public:
 	 * Get the current playback position
 	 * @return The current playback position
 	 */
-	virtual FQualifiedFrameTime GetCurrentTime() const override;
+	UE_API virtual FQualifiedFrameTime GetCurrentTime() const override;
 
 	/**
 	 * Get the total duration of the sequence
 	 */
-	virtual FQualifiedFrameTime GetDuration() const override;
+	UE_API virtual FQualifiedFrameTime GetDuration() const override;
 
 	/**
 	 * Get this sequence's duration in frames
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	int32 GetFrameDuration() const;
+	UE_API int32 GetFrameDuration() const;
 
 	/**
 	 * Get this sequence's display rate.
@@ -142,7 +144,7 @@ public:
 	 * Set the frame-rate that this player should play with, making all frame numbers in the specified time-space
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void SetFrameRate(FFrameRate FrameRate);
+	UE_API void SetFrameRate(FFrameRate FrameRate);
 
 	/**
 	 * Get the offset within the level sequence to start playing
@@ -164,13 +166,13 @@ public:
 	 * @param InWeight    The weight to suuply to all elements in this sequence
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void SetWeight(double InWeight);
+	UE_API void SetWeight(double InWeight);
 
 	/**
 	 * Removes a previously assigned weight
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void RemoveWeight();
+	UE_API void RemoveWeight();
 
 	/**
 	 * Set a manual weight to be multiplied with all blendable elements within the specified sequence
@@ -179,12 +181,12 @@ public:
 	 *
 	 * @param InWeight    The weight to suuply to all elements in this sequence
 	 */
-	void SetWeight(double InWeight, FMovieSceneSequenceID SequenceID);
+	UE_API void SetWeight(double InWeight, FMovieSceneSequenceID SequenceID);
 
 	/**
 	 * Removes a previously assigned weight
 	 */
-	void RemoveWeight(FMovieSceneSequenceID SequenceID);
+	UE_API void RemoveWeight(FMovieSceneSequenceID SequenceID);
 
 public:
 
@@ -195,7 +197,7 @@ public:
 	 * @param Duration        The number of frames to play
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player", DisplayName="Set Play Range (Frames)")
-	void SetFrameRange( int32 StartFrame, int32 Duration, float SubFrames = 0.f );
+	UE_API void SetFrameRange( int32 StartFrame, int32 Duration, float SubFrames = 0.f );
 
 public:
 
@@ -205,36 +207,36 @@ public:
 	 *
 	 * @param PlaybackParams The position settings (ie. the position to set playback to)
 	 */
-	void SetPlaybackPosition (FDaySequencePlaybackParams PlaybackParams);
+	UE_API void SetPlaybackPosition (FDaySequencePlaybackParams PlaybackParams);
 
 	/** Set the state of the completion mode override. Note, setting the state to force restore state will only take effect if the sequence hasn't started playing */
 	UFUNCTION(BlueprintCallable, Category = "Game|Cinematic")
-	void SetCompletionModeOverride(EMovieSceneCompletionModeOverride CompletionModeOverride);
+	UE_API void SetCompletionModeOverride(EMovieSceneCompletionModeOverride CompletionModeOverride);
 
 	/** Get the state of the completion mode override */
 	UFUNCTION(BlueprintCallable, Category = "Game|Cinematic")
-	EMovieSceneCompletionModeOverride GetCompletionModeOverride() const;
+	UE_API EMovieSceneCompletionModeOverride GetCompletionModeOverride() const;
 
 public:
 
 	/** Check whether the sequence is actively playing. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	bool IsPlaying() const;
+	UE_API bool IsPlaying() const;
 
 	/** Check whether the sequence is paused. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	bool IsPaused() const;
+	UE_API bool IsPaused() const;
 
 	/** Get the playback rate of this player. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	float GetPlayRate() const;
+	UE_API float GetPlayRate() const;
 
 	/**
 	 * Set the playback rate of this player. Negative values will play the animation in reverse.
 	 * @param PlayRate - The new rate of playback for the animation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void SetPlayRate(float PlayRate);
+	UE_API void SetPlayRate(float PlayRate);
 
 	/** Set whether to disable camera cuts */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
@@ -275,38 +277,38 @@ public:
 
 	/** Retrieve all objects currently bound to the specified binding identifier */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	TArray<UObject*> GetBoundObjects(FMovieSceneObjectBindingID ObjectBinding);
+	UE_API TArray<UObject*> GetBoundObjects(FMovieSceneObjectBindingID ObjectBinding);
 
 	/** Get the object bindings for the requested object */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	TArray<FMovieSceneObjectBindingID> GetObjectBindings(UObject* InObject);
+	UE_API TArray<FMovieSceneObjectBindingID> GetObjectBindings(UObject* InObject);
 
 	/* Invalidates the given binding, forcing it to be refetched. This may be useful for some custom bindings that wish their resolution code to be called again.*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void RequestInvalidateBinding(FMovieSceneObjectBindingID ObjectBinding);
+	UE_API void RequestInvalidateBinding(FMovieSceneObjectBindingID ObjectBinding);
 
 public:
 
 	/** Assign this player's playback settings */
-	void SetPlaybackSettings(const FMovieSceneSequencePlaybackSettings& InSettings);
+	UE_API void SetPlaybackSettings(const FMovieSceneSequencePlaybackSettings& InSettings);
 
 	/** Initialize this player using its existing playback settings */
-	void Initialize(UMovieSceneSequence* InSequence);
+	UE_API void Initialize(UMovieSceneSequence* InSequence);
 
 	/** Initialize this player with a sequence and some settings */
-	void Initialize(UMovieSceneSequence* InSequence, const FMovieSceneSequencePlaybackSettings& InSettings);
+	UE_API void Initialize(UMovieSceneSequence* InSequence, const FMovieSceneSequencePlaybackSettings& InSettings);
 
 	/** Update the sequence for the current time, if playing */
-	void Update(const float DeltaSeconds);
+	UE_API void Update(const float DeltaSeconds);
 
 	/** Update the sequence for the current time, if playing, asynchronously */
-	void UpdateAsync(const float DeltaSeconds);
+	UE_API void UpdateAsync(const float DeltaSeconds);
 
 	/** Perform any tear-down work when this player is no longer (and will never) be needed */
-	void TearDown();
+	UE_API void TearDown();
 
 	/** Returns whether this player is valid, i.e. it has been initialized and not torn down yet */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 public:
 
@@ -323,42 +325,42 @@ public:
 	 * @return the name of the sequence, or None if no sequence is set
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	FString GetSequenceName(bool bAddClientInfo = false) const;
+	UE_API FString GetSequenceName(bool bAddClientInfo = false) const;
 
 	/**
 	 * Assign a playback client interface for this sequence player, defining instance data and binding overrides
 	 */
-	void SetPlaybackClient(TScriptInterface<IMovieScenePlaybackClient> InPlaybackClient);
+	UE_API void SetPlaybackClient(TScriptInterface<IMovieScenePlaybackClient> InPlaybackClient);
 
 	/**
 	 * Retrieve the currently assigned time controller
 	 */
-	TSharedPtr<FMovieSceneTimeController> GetTimeController() const;
+	UE_API TSharedPtr<FMovieSceneTimeController> GetTimeController() const;
 
 	/**
 	 * Assign a time controller for this sequence player allowing custom time management implementations.
 	 * Will reset the supplied time controller to the current time.
 	 */
-	void SetTimeController(TSharedPtr<FMovieSceneTimeController> InTimeController);
+	UE_API void SetTimeController(TSharedPtr<FMovieSceneTimeController> InTimeController);
 	
 
 	/**
 	 * Assign a time controller for this sequence player allowing custom time management implementations.
 	 * Will not reset the supplied time controller in any way, so the sequence will receive its time directly from the controller.
 	 */
-	void SetTimeControllerDirectly(TSharedPtr<FMovieSceneTimeController> InTimeController);
+	UE_API void SetTimeControllerDirectly(TSharedPtr<FMovieSceneTimeController> InTimeController);
 
 	/**
 	 * Sets whether to listen or ignore playback replication events.
 	 * @param bState If true, ignores playback replication.
 	 */
-	virtual void SetIgnorePlaybackReplication(bool bState) override;
+	UE_API virtual void SetIgnorePlaybackReplication(bool bState) override;
 
 protected:
 
-	void PlayInternal();
-	void StopInternal(FFrameTime TimeToResetTo);
-	void FinishPlaybackInternal(FFrameTime TimeToFinishAt);
+	UE_API void PlayInternal();
+	UE_API void StopInternal(FFrameTime TimeToResetTo);
+	UE_API void FinishPlaybackInternal(FFrameTime TimeToFinishAt);
 
 	struct FMovieSceneUpdateArgs
 	{
@@ -366,21 +368,21 @@ protected:
 		bool bIsAsync = false;
 	};
 
-	void UpdateMovieSceneInstance(FMovieSceneEvaluationRange InRange, EMovieScenePlayerStatus::Type PlayerStatus, bool bHasJumped = false);
-	virtual void UpdateMovieSceneInstance(FMovieSceneEvaluationRange InRange, EMovieScenePlayerStatus::Type PlayerStatus, const FMovieSceneUpdateArgs& Args);
+	UE_API void UpdateMovieSceneInstance(FMovieSceneEvaluationRange InRange, EMovieScenePlayerStatus::Type PlayerStatus, bool bHasJumped = false);
+	UE_API virtual void UpdateMovieSceneInstance(FMovieSceneEvaluationRange InRange, EMovieScenePlayerStatus::Type PlayerStatus, const FMovieSceneUpdateArgs& Args);
 
-	void UpdateTimeCursorPosition(FFrameTime NewPosition, EUpdatePositionMethod Method, bool bHasJumpedOverride = false);
-	bool ShouldStopOrLoop(FFrameTime NewPosition) const;
+	UE_API void UpdateTimeCursorPosition(FFrameTime NewPosition, EUpdatePositionMethod Method, bool bHasJumpedOverride = false);
+	UE_API bool ShouldStopOrLoop(FFrameTime NewPosition) const;
 
-	UWorld* GetPlaybackWorld() const;
+	UE_API UWorld* GetPlaybackWorld() const;
 
-	FFrameTime GetLastValidTime() const;
+	UE_API FFrameTime GetLastValidTime() const;
 
-	FFrameRate GetDisplayRate() const;
+	UE_API FFrameRate GetDisplayRate() const;
 
-	bool NeedsQueueLatentAction() const;
-	void QueueLatentAction(FMovieSceneSequenceLatentActionDelegate Delegate);
-	void RunLatentActions();
+	UE_API bool NeedsQueueLatentAction() const;
+	UE_API void QueueLatentAction(FMovieSceneSequenceLatentActionDelegate Delegate);
+	UE_API void RunLatentActions();
 
 public:
 	//~ IMovieScenePlayer interface
@@ -388,31 +390,31 @@ public:
 
 protected:
 	//~ IMovieScenePlayer interface
-	virtual UMovieSceneEntitySystemLinker* ConstructEntitySystemLinker() override;
-	virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override;
-	virtual FMovieSceneSpawnRegister& GetSpawnRegister() override;
+	UE_API virtual UMovieSceneEntitySystemLinker* ConstructEntitySystemLinker() override;
+	UE_API virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override;
+	UE_API virtual FMovieSceneSpawnRegister& GetSpawnRegister() override;
 	virtual UObject* AsUObject() override { return this; }
 
 	virtual void SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus) override {}
 	virtual void SetViewportSettings(const TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) override {}
 	virtual void GetViewportSettings(TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) const override {}
 
-	virtual void ResolveBoundObjects(UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& InBindingId, FMovieSceneSequenceID SequenceID, UMovieSceneSequence& Sequence, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
+	UE_API virtual void ResolveBoundObjects(UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& InBindingId, FMovieSceneSequenceID SequenceID, UMovieSceneSequence& Sequence, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
 	virtual IMovieScenePlaybackClient* GetPlaybackClient() override { return PlaybackClient ? &*PlaybackClient : nullptr; }
-	virtual bool HasDynamicWeighting() const override;
-	virtual void PreEvaluation(const FMovieSceneContext& Context) override;
-	virtual void PostEvaluation(const FMovieSceneContext& Context) override;
+	UE_API virtual bool HasDynamicWeighting() const override;
+	UE_API virtual void PreEvaluation(const FMovieSceneContext& Context) override;
+	UE_API virtual void PostEvaluation(const FMovieSceneContext& Context) override;
 
 	virtual TScriptInterface<IMovieSceneSequencePlayerObserver> GetObserver() override { return Observer; }
 
 	/*~ Begin UObject interface */
 	virtual bool IsSupportedForNetworking() const { return true; }
-	virtual int32 GetFunctionCallspace(UFunction* Function, FFrame* Stack) override;
-	virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
-	virtual void PostNetReceive() override;
-	virtual void BeginDestroy() override;
+	UE_API virtual int32 GetFunctionCallspace(UFunction* Function, FFrame* Stack) override;
+	UE_API virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
+	UE_API virtual void PostNetReceive() override;
+	UE_API virtual void BeginDestroy() override;
 #if UE_WITH_IRIS
-	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+	UE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 #endif
 	/*~ End UObject interface */
 	
@@ -420,13 +422,13 @@ protected:
 	
 private:
 
-	void UpdateTimeCursorPosition_Internal(FFrameTime NewPosition, EUpdatePositionMethod Method, bool bHasJumpedOverride);
+	UE_API void UpdateTimeCursorPosition_Internal(FFrameTime NewPosition, EUpdatePositionMethod Method, bool bHasJumpedOverride);
 
-	void RunPreEvaluationCallbacks();
-	void RunPostEvaluationCallbacks();
+	UE_API void RunPreEvaluationCallbacks();
+	UE_API void RunPostEvaluationCallbacks();
 
-	void IncrementServerSerialNumber();
-	void AdvanceClientSerialNumberTo(int32 NewSerialNumber);
+	UE_API void IncrementServerSerialNumber();
+	UE_API void AdvanceClientSerialNumberTo(int32 NewSerialNumber);
 	
 private:
 
@@ -434,52 +436,52 @@ private:
 	 * Called on the server whenever an explicit change in time has occurred through one of the (Play|Jump|Scrub)To methods
 	 */
 	UFUNCTION(netmulticast, reliable)
-	void RPC_ExplicitServerUpdateEvent(EUpdatePositionMethod Method, FFrameTime RelevantTime, int32 NewSerialNumber);
+	UE_API void RPC_ExplicitServerUpdateEvent(EUpdatePositionMethod Method, FFrameTime RelevantTime, int32 NewSerialNumber);
 
 	/**
 	 * Called on the server when Stop() is called in order to differentiate Stops from Pauses.
 	 */
 	UFUNCTION(netmulticast, reliable)
-	void RPC_OnStopEvent(FFrameTime StoppedTime, int32 NewSerialNumber);
+	UE_API void RPC_OnStopEvent(FFrameTime StoppedTime, int32 NewSerialNumber);
 
 	/**
 	 * Called on the server when playback has reached the end. Could lead to stopping or pausing.
 	 */
 	UFUNCTION(netmulticast, reliable)
-	void RPC_OnFinishPlaybackEvent(FFrameTime StoppedTime, int32 NewSerialNumber);
+	UE_API void RPC_OnFinishPlaybackEvent(FFrameTime StoppedTime, int32 NewSerialNumber);
 
 	/**
 	 * Called on the server when PlaybackSettings.PlayRate changes so that clients can discard server time samples.
 	 */
 	UFUNCTION(netmulticast, reliable)
-	void RPC_OnPlayRateChanged();
+	UE_API void RPC_OnPlayRateChanged();
 	
 	/**
 	 * Check whether this sequence player is an authority, as determined by its outer Actor
 	 */
-	bool HasAuthority() const;
+	UE_API bool HasAuthority() const;
 
 	/**
 	 * Update the replicated properties required for synchronizing to clients of this sequence player
 	 */
-	void UpdateNetworkSyncProperties();
+	UE_API void UpdateNetworkSyncProperties();
 
 	/**
 	 * Analyse the set of samples we have estimating the server time if we have confidence over the data.
 	 * Should only be called once per frame.
 	 * @return An estimation of the server time, or the current local time if we cannot make a strong estimate
 	 */
-	FFrameTime UpdateServerTimeSamples();
+	UE_API FFrameTime UpdateServerTimeSamples();
 
 	/**
 	 * Check and correct network synchronization for the clients of this sequence player.
 	 */
-	void UpdateNetworkSync();
+	UE_API void UpdateNetworkSync();
 
 	/**
 	 * Compute the latency for the client connection.
 	 */
-	float GetPing() const;
+	UE_API float GetPing() const;
 
 protected:
 
@@ -614,14 +616,14 @@ public:
 	 * @param Owner The day sequence actor that owns this player
 	 * @param Settings The desired playback settings
 	 */
-	void Initialize(UDaySequence* InDaySequence, ADaySequenceActor* Owner, const FMovieSceneSequencePlaybackSettings& Settings);
+	UE_API void Initialize(UDaySequence* InDaySequence, ADaySequenceActor* Owner, const FMovieSceneSequencePlaybackSettings& Settings);
 
-	void Tick(float DeltaSeconds);
+	UE_API void Tick(float DeltaSeconds);
 
 	// IMovieScenePlayer interface
-	virtual UObject* GetPlaybackContext() const override;
+	UE_API virtual UObject* GetPlaybackContext() const override;
 
-	void RewindForReplay();
+	UE_API void RewindForReplay();
 
 private:
 
@@ -645,3 +647,5 @@ private:
 	/** The value of UWorld::GetTimeSeconds last time this player was evaluated */
 	float LastTimeSeconds = -1;
 };
+
+#undef UE_API

@@ -8,22 +8,24 @@
 #include "Physics/CollisionPropertySets.h"
 #include "SimpleCollisionEditorTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UPreviewGeometry;
 class UCollisionPrimitivesMechanic;
 class USimpleCollisionEditorTool;
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USimpleCollisionEditorToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class USimpleCollisionEditorToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 UENUM()
@@ -38,15 +40,15 @@ enum class ESimpleCollisionEditorToolAction : uint8
 	DeleteAll
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USimpleCollisionEditorToolActionProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USimpleCollisionEditorToolActionProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
 	TWeakObjectPtr<USimpleCollisionEditorTool> ParentTool;
 	void Initialize(USimpleCollisionEditorTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(ESimpleCollisionEditorToolAction Action);
+	UE_API void PostAction(ESimpleCollisionEditorToolAction Action);
 
 	/** Duplicate all selected simple collision shapes */
 	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "Duplicate"))
@@ -95,18 +97,18 @@ public:
 /**
  * Simple Collision Editing tool for updating the simple collision geometry on meshes
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USimpleCollisionEditorTool : public USingleSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class USimpleCollisionEditorTool : public USingleSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -124,13 +126,15 @@ protected:
 	TObjectPtr<USimpleCollisionEditorToolActionProperties> ActionProperties;
 	
 	ESimpleCollisionEditorToolAction PendingAction = ESimpleCollisionEditorToolAction::NoAction;
-	void RequestAction(ESimpleCollisionEditorToolAction Action);
-	void ApplyAction(ESimpleCollisionEditorToolAction Action);
+	UE_API void RequestAction(ESimpleCollisionEditorToolAction Action);
+	UE_API void ApplyAction(ESimpleCollisionEditorToolAction Action);
 
 	friend USimpleCollisionEditorToolActionProperties;
 
 protected:
 	TSharedPtr<FPhysicsDataCollection> PhysicsInfos;
 	TObjectPtr<UCollisionPrimitivesMechanic> CollisionPrimitivesMechanic;
-	void InitializeObjectProperties(const FPhysicsDataCollection& PhysicsData, UPhysicsObjectToolPropertySet* PropSet);
+	UE_API void InitializeObjectProperties(const FPhysicsDataCollection& PhysicsData, UPhysicsObjectToolPropertySet* PropSet);
 };
+
+#undef UE_API

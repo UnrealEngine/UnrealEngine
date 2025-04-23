@@ -21,24 +21,24 @@ using FChannelGains = MS_ALIGN(16) union
 	float f[Harmonix::Dsp::GainTable::kMaxSpeakers]; 
 } GCC_ALIGN(16);
 
-class HARMONIXDSP_API FGainTable
+class FGainTable
 {
 public:
-	static void Init(EAudioBufferChannelLayout ChannelLayout = EAudioBufferChannelLayout::Stereo);
-	static void SetupPrimaryGainTable(EAudioBufferChannelLayout ChannelLayout);
+	static HARMONIXDSP_API void Init(EAudioBufferChannelLayout ChannelLayout = EAudioBufferChannelLayout::Stereo);
+	static HARMONIXDSP_API void SetupPrimaryGainTable(EAudioBufferChannelLayout ChannelLayout);
 
 	static FORCEINLINE FGainTable& Get();
 
-	FGainTable();
+	HARMONIXDSP_API FGainTable();
 
-	void SetChannelLayout(EAudioBufferChannelLayout ChannelLayout);
+	HARMONIXDSP_API void SetChannelLayout(EAudioBufferChannelLayout ChannelLayout);
 
 	const FChannelGains& GetGains(float PolarAngle) const;
 	void PanSample(float InSample, float PolarAngle, FChannelGains& OutGains) const;
 
-	FORCEINLINE float GetDirectChannelAzimuthInCurrentLayout(ESpeakerChannelAssignment ChannelAssignment) const;
+	HARMONIXDSP_API FORCEINLINE float GetDirectChannelAzimuthInCurrentLayout(ESpeakerChannelAssignment ChannelAssignment) const;
 
-	FORCEINLINE void GetGainsForDirectAssignment(ESpeakerChannelAssignment ChannelAssignment, FChannelGains& OutGains) const;
+	HARMONIXDSP_API FORCEINLINE void GetGainsForDirectAssignment(ESpeakerChannelAssignment ChannelAssignment, FChannelGains& OutGains) const;
 
 private:
 	EAudioBufferChannelLayout CurrentLayout = EAudioBufferChannelLayout::UnsupportedFormat;
@@ -48,10 +48,10 @@ private:
 	static const uint32 kGainTableSize = 1024;
 	FChannelGains Entries[kGainTableSize];
 
-	void BuildPanEntriesFromPannableSpeakerAzimuths(int32 NumSpeakers, const float* SpeakerAzimuths, const uint8* InRemap);
-	bool CurrentLayoutHasSpeaker(ESpeakerChannelAssignment ChannelAssignment) const;
+	HARMONIXDSP_API void BuildPanEntriesFromPannableSpeakerAzimuths(int32 NumSpeakers, const float* SpeakerAzimuths, const uint8* InRemap);
+	HARMONIXDSP_API bool CurrentLayoutHasSpeaker(ESpeakerChannelAssignment ChannelAssignment) const;
 
-	static FGainTable* gGainTable;
+	static HARMONIXDSP_API FGainTable* gGainTable;
 };
 
 #include "HarmonixDsp/GainTable.inl"

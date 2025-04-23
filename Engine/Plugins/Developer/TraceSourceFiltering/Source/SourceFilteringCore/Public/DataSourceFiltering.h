@@ -39,7 +39,7 @@ enum class EWorldFilterOperation
 
 /** High-level filter structure used when filtering AActor instances to apply user filters to inside of a UWorld */
 USTRUCT()
-struct SOURCEFILTERINGCORE_API FActorClassFilter
+struct FActorClassFilter
 {
 	GENERATED_BODY()
 public:

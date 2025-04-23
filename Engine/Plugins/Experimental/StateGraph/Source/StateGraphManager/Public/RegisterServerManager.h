@@ -17,8 +17,8 @@ STATEGRAPHMANAGER_API extern const FName StateGraph;
 } // UE::RegisterServer::Name
 
 /** Subsystem manager that other modules and subsystems can depend on to add RegisterServer state graph delegates with. */
-UCLASS()
-class STATEGRAPHMANAGER_API URegisterServerManager : public UWorldSubsystem, public UE::FStateGraphManagerTracked
+UCLASS(MinimalAPI)
+class URegisterServerManager : public UWorldSubsystem, public UE::FStateGraphManagerTracked
 {
 	GENERATED_BODY()
 

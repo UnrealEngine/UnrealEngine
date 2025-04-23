@@ -36,13 +36,13 @@ struct FSuspensionUtility
 	CHAOSVEHICLESCORE_API static bool ComputeSprungMasses(const TArray<FVector>& LocalSpringPositions, const FVector& LocalCenterOfMass, const float TotalMass, TArray<float>& OutSprungMasses);
 
 	/** Natural frequency of spring in radians/sec - divide by 2Pi to get result in Hz */
-	CHAOSVEHICLESCORE_API static float ComputeNaturalFrequency(float SpringRate, float SprungMass)
+	static float ComputeNaturalFrequency(float SpringRate, float SprungMass)
 	{
 		return FMath::Sqrt(SpringRate / SprungMass);
 	}
 
 	/** Compute spring damping value that will achieve critical damping */
-	CHAOSVEHICLESCORE_API static float ComputeCriticalDamping(float SpringRate, float SprungMass)
+	static float ComputeCriticalDamping(float SpringRate, float SprungMass)
 	{
 		// critical damping is at point when damping ratio is 1.0
 		float NaturalFrequency = FMath::Sqrt(SpringRate / SprungMass);
@@ -50,7 +50,7 @@ struct FSuspensionUtility
 	}
 
 	/** Compute spring damping value that will achieve the desired damping ratio. A damping ratio between 0.2-0.5 is typical of vehicle suspension */
-	CHAOSVEHICLESCORE_API static float ComputeDamping(float SpringRate, float SprungMass, float DampingRatio)
+	static float ComputeDamping(float SpringRate, float SprungMass, float DampingRatio)
 	{
 		DampingRatio = FMath::Clamp(DampingRatio, 0.f, 1.f);
 		float NaturalFrequency = FMath::Sqrt(SpringRate / SprungMass);

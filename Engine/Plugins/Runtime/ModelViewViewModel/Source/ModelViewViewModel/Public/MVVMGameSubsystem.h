@@ -8,17 +8,19 @@
 #include "UObject/Package.h"
 #include "MVVMGameSubsystem.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 
 /** */
-UCLASS(DisplayName="Viewmodel Game Subsytem")
-class MODELVIEWVIEWMODEL_API UMVVMGameSubsystem : public UGameInstanceSubsystem
+UCLASS(MinimalAPI, DisplayName="Viewmodel Game Subsytem")
+class UMVVMGameSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UEngineSubsystem interface
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	//~ End UEngineSubsystem interface
 
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel")
@@ -30,3 +32,5 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMVVMViewModelCollectionObject> ViewModelCollection;
 };
+
+#undef UE_API

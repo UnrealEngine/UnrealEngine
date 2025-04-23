@@ -6,13 +6,15 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "SkeletalMergingLibrary.generated.h"
 
+#define UE_API SKELETALMERGING_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogSkeletalMeshMerge, Log, All);
 
 /**
 * Struct containing all parameters used to perform a Skeletal Mesh merge.
 */
 USTRUCT(BlueprintType)
-struct SKELETALMERGING_API FSkeletalMeshMergeParams
+struct FSkeletalMeshMergeParams
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -62,7 +64,7 @@ struct SKELETALMERGING_API FSkeletalMeshMergeParams
 * Struct containing all parameters used to perform a Skeleton merge.
 */
 USTRUCT(BlueprintType)
-struct SKELETALMERGING_API FSkeletonMergeParams
+struct FSkeletonMergeParams
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -98,8 +100,8 @@ struct SKELETALMERGING_API FSkeletonMergeParams
 /**
 * Component that can be used to perform Skeletal Mesh merges from Blueprints.
 */
-UCLASS( ClassGroup=(Custom) )
-class SKELETALMERGING_API USkeletalMergingLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI,  ClassGroup=(Custom) )
+class USkeletalMergingLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:	
@@ -108,19 +110,21 @@ public:
 	* @return The merged mesh (will be invalid if the merge failed).
 	*/
 	UFUNCTION(BlueprintCallable, Category="Mesh Merge", meta=(UnsafeDuringActorConstruction="true"))
-	static class USkeletalMesh* MergeMeshes(const FSkeletalMeshMergeParams& Params);
+	static UE_API class USkeletalMesh* MergeMeshes(const FSkeletalMeshMergeParams& Params);
 	
 	/**
 	* Merges the skeletons for the provided meshes into a single skeleton.
 	* @return The merged Skeleton
 	*/
 	UFUNCTION(BlueprintCallable, Category="Skeleton Merge", meta=(UnsafeDuringActorConstruction="true"))
-	static class USkeleton* MergeSkeletons(const FSkeletonMergeParams& Params);
+	static UE_API class USkeleton* MergeSkeletons(const FSkeletonMergeParams& Params);
 
 protected:
-	static void AddSockets(USkeleton* InSkeleton, const TArray<TObjectPtr<class USkeletalMeshSocket>>& InSockets);
-	static void AddVirtualBones(USkeleton* InSkeleton, const TArray<const struct FVirtualBone*>& InVirtualBones);
-	static void AddCurveNames(USkeleton* InSkeleton, const TMap<FName, const struct FCurveMetaData*>& InCurves);
-	static void AddBlendProfiles(USkeleton* InSkeleton, const TMap<FName, TArray<const class UBlendProfile*>>& InBlendProfiles);
-	static void AddAnimationSlotGroups(USkeleton* InSkeleton, const TMap<FName, TSet<FName>>& InSlotGroupsNames);
+	static UE_API void AddSockets(USkeleton* InSkeleton, const TArray<TObjectPtr<class USkeletalMeshSocket>>& InSockets);
+	static UE_API void AddVirtualBones(USkeleton* InSkeleton, const TArray<const struct FVirtualBone*>& InVirtualBones);
+	static UE_API void AddCurveNames(USkeleton* InSkeleton, const TMap<FName, const struct FCurveMetaData*>& InCurves);
+	static UE_API void AddBlendProfiles(USkeleton* InSkeleton, const TMap<FName, TArray<const class UBlendProfile*>>& InBlendProfiles);
+	static UE_API void AddAnimationSlotGroups(USkeleton* InSkeleton, const TMap<FName, TSet<FName>>& InSlotGroupsNames);
 };
+
+#undef UE_API

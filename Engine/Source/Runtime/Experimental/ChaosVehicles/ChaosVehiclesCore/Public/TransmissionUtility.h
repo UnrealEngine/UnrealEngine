@@ -7,10 +7,12 @@
 #include "TransmissionSystem.h"
 #include "WheelSystem.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 namespace Chaos
 {
 
-	class CHAOSVEHICLESCORE_API FTransmissionUtility
+	class FTransmissionUtility
 	{
 	public:
 
@@ -19,15 +21,16 @@ namespace Chaos
 			return IsWheelPowered(DifferentialType, PWheel.Setup().AxleType, PWheel.EngineEnabled);
 		}
 
-		static bool IsWheelPowered(const EDifferentialType DifferentialType, const FSimpleWheelConfig::EAxleType AxleType, const bool EngineEnabled = false);
+		static UE_API bool IsWheelPowered(const EDifferentialType DifferentialType, const FSimpleWheelConfig::EAxleType AxleType, const bool EngineEnabled = false);
 
-		static int GetNumWheelsOnAxle(FSimpleWheelConfig::EAxleType AxleType, const TArray<FSimpleWheelSim>& Wheels);
+		static UE_API int GetNumWheelsOnAxle(FSimpleWheelConfig::EAxleType AxleType, const TArray<FSimpleWheelSim>& Wheels);
 
-		static int GetNumDrivenWheels(const TArray<FSimpleWheelSim>& Wheels);
+		static UE_API int GetNumDrivenWheels(const TArray<FSimpleWheelSim>& Wheels);
 
-		static float GetTorqueRatioForWheel(const FSimpleDifferentialSim& PDifferential, const int WheelIndex, const TArray<FSimpleWheelSim>& Wheels);
+		static UE_API float GetTorqueRatioForWheel(const FSimpleDifferentialSim& PDifferential, const int WheelIndex, const TArray<FSimpleWheelSim>& Wheels);
 	};
 
 }
 
 
+#undef UE_API

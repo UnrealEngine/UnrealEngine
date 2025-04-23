@@ -7,6 +7,8 @@
 
 #include "UIFOverlay.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 struct FUIFrameworkWidgetId;
 
 class UUIFrameworkOverlay;
@@ -46,7 +48,7 @@ private:
  *
  */
 USTRUCT()
-struct UIFRAMEWORK_API FUIFrameworkOverlaySlotList : public FFastArraySerializer
+struct FUIFrameworkOverlaySlotList : public FFastArraySerializer
 {
 	GENERATED_BODY()
 
@@ -57,15 +59,15 @@ struct UIFRAMEWORK_API FUIFrameworkOverlaySlotList : public FFastArraySerializer
 
 public:
 	//~ Begin of FFastArraySerializer
-	void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
+	UE_API void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
 	//~ End of FFastArraySerializer
 
-	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms);
+	UE_API bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms);
 
-	void AddEntry(FUIFrameworkOverlaySlot Entry);
-	bool RemoveEntry(UUIFrameworkWidget* Widget);
-	FUIFrameworkOverlaySlot* FindEntry(FUIFrameworkWidgetId WidgetId);
-	void ForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func);
+	UE_API void AddEntry(FUIFrameworkOverlaySlot Entry);
+	UE_API bool RemoveEntry(UUIFrameworkWidget* Widget);
+	UE_API FUIFrameworkOverlaySlot* FindEntry(FUIFrameworkWidgetId WidgetId);
+	UE_API void ForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func);
 
 private:
 	UPROPERTY()
@@ -86,31 +88,33 @@ struct TStructOpsTypeTraits<FUIFrameworkOverlaySlotList> : public TStructOpsType
 /**
  *
  */
-UCLASS(DisplayName="Overlay UIFramework")
-class UIFRAMEWORK_API UUIFrameworkOverlay : public UUIFrameworkWidget
+UCLASS(MinimalAPI, DisplayName="Overlay UIFramework")
+class UUIFrameworkOverlay : public UUIFrameworkWidget
 {
 	GENERATED_BODY()
 
 	friend FUIFrameworkOverlaySlotList;
 
 public:
-	UUIFrameworkOverlay();
+	UE_API UUIFrameworkOverlay();
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void AddWidget(FUIFrameworkOverlaySlot Widget);
+	UE_API void AddWidget(FUIFrameworkOverlaySlot Widget);
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void RemoveWidget(UUIFrameworkWidget* Widget);
+	UE_API void RemoveWidget(UUIFrameworkWidget* Widget);
 
-	virtual void AuthorityForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func) override;
-	virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget) override;
-	virtual void LocalAddChild(FUIFrameworkWidgetId ChildId) override;
+	UE_API virtual void AuthorityForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func) override;
+	UE_API virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget) override;
+	UE_API virtual void LocalAddChild(FUIFrameworkWidgetId ChildId) override;
 
 private:
-	void AddEntry(FUIFrameworkOverlaySlot Entry);
-	bool RemoveEntry(UUIFrameworkWidget* Widget);
-	FUIFrameworkOverlaySlot* FindEntry(FUIFrameworkWidgetId WidgetId);
+	UE_API void AddEntry(FUIFrameworkOverlaySlot Entry);
+	UE_API bool RemoveEntry(UUIFrameworkWidget* Widget);
+	UE_API FUIFrameworkOverlaySlot* FindEntry(FUIFrameworkWidgetId WidgetId);
 
 	UPROPERTY(Replicated)
 	FUIFrameworkOverlaySlotList ReplicatedSlotList;
 };
+
+#undef UE_API

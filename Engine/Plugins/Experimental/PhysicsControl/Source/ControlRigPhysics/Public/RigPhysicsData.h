@@ -12,6 +12,8 @@
 
 #include "RigPhysicsData.generated.h"
 
+#define UE_API CONTROLRIGPHYSICS_API
+
 struct FRigVMExecuteContext;
 struct FRigBaseElement;
 struct FRigControlElement;
@@ -97,7 +99,7 @@ enum class ERigPhysicsSimulationSpace : uint8
  * Properties common to all collision shape types
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionShape
+struct FRigPhysicsCollisionShape
 {
 	GENERATED_BODY()
 
@@ -121,7 +123,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionShape
  * Box collision
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionBox : public FRigPhysicsCollisionShape
+struct FRigPhysicsCollisionBox : public FRigPhysicsCollisionShape
 {
 	GENERATED_BODY()
 
@@ -148,7 +150,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionBox : public FRigPhysicsCollisi
  * Sphere collision
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionSphere : public FRigPhysicsCollisionShape
+struct FRigPhysicsCollisionSphere : public FRigPhysicsCollisionShape
 {
 	GENERATED_BODY()
 
@@ -175,7 +177,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionSphere : public FRigPhysicsColl
  * Capsule collision
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionCapsule : public FRigPhysicsCollisionShape
+struct FRigPhysicsCollisionCapsule : public FRigPhysicsCollisionShape
 {
 	GENERATED_BODY()
 
@@ -215,7 +217,7 @@ enum class ERigPhysicsCombineMode : uint8
 
 // Material properties of a collision shapes.
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsMaterial
+struct FRigPhysicsMaterial
 {
 	GENERATED_BODY()
 
@@ -241,7 +243,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsMaterial
 
 // Collection of shapes that define the collision and (optionally) mass distribution of the body
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsCollision
+struct FRigPhysicsCollision
 {
 	GENERATED_BODY()
 
@@ -397,7 +399,7 @@ struct FRigPhysicsSimulationSpaceSettings
  * Configuration/settings for the physics solver
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
+struct FRigPhysicsSolverSettings
 {
 	GENERATED_BODY()
 
@@ -540,7 +542,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
  * Properties of a body affecting its dynamics (movement without regard to collision).
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsDynamics
+struct FRigPhysicsDynamics
 {
 	GENERATED_BODY()
 
@@ -578,7 +580,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsDynamics
 // This represents the motor drive associated with a physics joint, that can drive the bodies
 // towards a target pose.
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsDriveData
+struct FRigPhysicsDriveData
 {
 	GENERATED_BODY()
 
@@ -610,7 +612,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsDriveData
  *   * There may be times when a body has additional Physics Joints.
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsJointData
+struct FRigPhysicsJointData
 {
 	GENERATED_BODY()
 
@@ -667,7 +669,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsJointData
  * Basic settings of the body in relation to the solver that are not covered elsewhere
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsBodySolverSettings
+struct FRigPhysicsBodySolverSettings
 {
 	GENERATED_BODY()
 
@@ -698,6 +700,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsBodySolverSettings
 	UPROPERTY(EditAnywhere, Category = Solver)
 	FRigElementKey TargetBone;
 
-	void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey);
+	UE_API void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey);
 };
 
+#undef UE_API

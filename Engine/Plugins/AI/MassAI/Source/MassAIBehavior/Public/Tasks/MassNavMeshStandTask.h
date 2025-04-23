@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "MassStateTreeTypes.h"
 #include "MassNavMeshStandTask.generated.h"
+
+#define UE_API MASSAIBEHAVIOR_API
 
 struct FStateTreeExecutionContext;
 struct FMassMoveTargetFragment;
@@ -14,7 +16,7 @@ class UZoneGraphSubsystem;
 class UMassSignalSubsystem;
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassNavMeshStandTaskInstanceData
+struct FMassNavMeshStandTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -30,22 +32,22 @@ struct MASSAIBEHAVIOR_API FMassNavMeshStandTaskInstanceData
  * Stop, and stand on current navmesh location
  */
 USTRUCT(meta = (DisplayName = "NavMesh Stand"))
-struct MASSAIBEHAVIOR_API FMassNavMeshStandTask : public FMassStateTreeTaskBase
+struct FMassNavMeshStandTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassNavMeshStandTaskInstanceData;
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 
 	virtual const UStruct* GetInstanceDataType() const override
 	{
 		return FInstanceDataType::StaticStruct();
 	}
 
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 
 	TStateTreeExternalDataHandle<FMassMoveTargetFragment> MoveTargetHandle;
 	TStateTreeExternalDataHandle<FMassNavMeshShortPathFragment> ShortPathHandle;
@@ -53,3 +55,5 @@ protected:
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
 	TStateTreeExternalDataHandle<FTransformFragment> TransformHandle;
 };
+
+#undef UE_API

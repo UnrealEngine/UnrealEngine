@@ -9,6 +9,8 @@
 #include "MassZoneGraphNavigationFragments.h"
 #include "MassReplicationPathHandlers.generated.h"
 
+#define UE_API MASSAIREPLICATION_API
+
 struct FMassEntityQuery;
 
 //////////////////////////////////////////////////////////////////////////// FReplicatedAgentPathData ////////////////////////////////////////////////////////////////////////////
@@ -17,24 +19,24 @@ struct FMassEntityQuery;
  * FReplicatedAgentPathData& GetReplicatedPathDataMutable().
  */
 USTRUCT()
-struct MASSAIREPLICATION_API FReplicatedAgentPathData
+struct FReplicatedAgentPathData
 {
 	GENERATED_BODY()
 
 	friend class FMassClientBubblePathHandlerBase;
 
 	FReplicatedAgentPathData() = default;
-	explicit FReplicatedAgentPathData(const FMassZoneGraphPathRequestFragment& RequestFragment,
+	UE_API explicit FReplicatedAgentPathData(const FMassZoneGraphPathRequestFragment& RequestFragment,
 		const FMassMoveTargetFragment& MoveTargetFragment,
 		const FMassZoneGraphLaneLocationFragment& LaneLocationFragment);
 
-	void InitEntity(const UWorld& InWorld,
+	UE_API void InitEntity(const UWorld& InWorld,
 					const FMassEntityView& InEntityView,
 					FMassZoneGraphLaneLocationFragment& OutLaneLocation,
 					FMassMoveTargetFragment& OutMoveTarget,
 					FMassZoneGraphPathRequestFragment& OutActionRequest) const;
 
-	void ApplyToEntity(const UWorld& InWorld, const FMassEntityView& InEntityView) const;
+	UE_API void ApplyToEntity(const UWorld& InWorld, const FMassEntityView& InEntityView) const;
 
 	UPROPERTY(Transient)
 	mutable FZoneGraphShortPathRequest PathRequest;
@@ -192,21 +194,21 @@ void TMassClientBubblePathHandler<AgentArrayItem>::SetModifiedEntityData(const F
  * Used to replicate path following by your UMassReplicationProcessorBase derived class. This class should only get used on the server.
  * @todo add #if UE_REPLICATION_COMPILE_SERVER_CODE
  */
-class MASSAIREPLICATION_API FMassReplicationProcessorPathHandler
+class FMassReplicationProcessorPathHandler
 {
 public:
 	/** Adds the requirements for the path following to the query. */
-	static void AddRequirements(FMassEntityQuery& InQuery);
+	static UE_API void AddRequirements(FMassEntityQuery& InQuery);
 
 	/** Cache any component views you want to, this will get called before we iterate through entities. */
-	void CacheFragmentViews(FMassExecutionContext& ExecContext);
+	UE_API void CacheFragmentViews(FMassExecutionContext& ExecContext);
 
 	/**
 	 * Set the replicated path data when we are adding an entity to the client bubble.
 	 * @param EntityIdx the index of the entity in fragment views that have been cached.
 	 * @param InOUtReplicatedPathData the data to set.
 	 */
-	void AddEntity(const int32 EntityIdx, FReplicatedAgentPathData& InOUtReplicatedPathData) const;
+	UE_API void AddEntity(const int32 EntityIdx, FReplicatedAgentPathData& InOUtReplicatedPathData) const;
 
 	/**
 	 * Set the replicated path data when we are modifying an entity that already exists in the client bubble.
@@ -239,3 +241,5 @@ void FMassReplicationProcessorPathHandler::ModifyEntity(const FMassReplicatedAge
 		}
 	}
 }
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "PCGTextureData.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGSpatialData;
 class UTexture;
 class UTexture2D;
@@ -61,14 +63,14 @@ namespace PCGTextureSamplingHelpers
 	TOptional<bool> CanGPUTextureBeCPUAccessed(UTexture2D* Texture);
 }
 
-UCLASS(Abstract)
-class PCG_API UPCGBaseTextureData : public UPCGSurfaceData
+UCLASS(MinimalAPI, Abstract)
+class UPCGBaseTextureData : public UPCGSurfaceData
 {
 	GENERATED_BODY()
 
 public:
 	// ~Being UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
@@ -76,36 +78,36 @@ public:
 	// ~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface
-	virtual FBox GetBounds() const override;
-	virtual FBox GetStrictBounds() const override;
-	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	UE_API virtual FBox GetBounds() const override;
+	UE_API virtual FBox GetStrictBounds() const override;
+	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	//~End UPCGSpatialData interface
 
 	//~Begin UPCGSpatialDataWithPointCache interface
-	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
-	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
+	UE_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
+	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	//~End UPCGSpatialDataWithPointCache interface
 
 	/** Sample using a local space 'UV' position. */
-	bool SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const;
+	UE_API bool SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const;
 
-	virtual bool IsValid() const;
+	UE_API virtual bool IsValid() const;
 
-	virtual UTexture* GetTexture() const PURE_VIRTUAL(UPCGBaseTextureData::GetTexture, return nullptr;)
-	virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResource, return nullptr;);
-	virtual EPCGTextureResourceType GetTextureResourceType() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResourceType, return EPCGTextureResourceType::Invalid;);
+	UE_API virtual UTexture* GetTexture() const PURE_VIRTUAL(UPCGBaseTextureData::GetTexture, return nullptr;)
+	UE_API virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResource, return nullptr;);
+	UE_API virtual EPCGTextureResourceType GetTextureResourceType() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResourceType, return EPCGTextureResourceType::Invalid;);
 	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return nullptr; }
 	virtual int GetTextureSlice() const { return 0; }
 
 protected:
-	const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UFUNCTION(BlueprintGetter, meta = (BlueprintInternalUseOnly = "true"))
-	EPCGTextureDensityFunction GetDensityFunctionEquivalent() const;
+	UE_API EPCGTextureDensityFunction GetDensityFunctionEquivalent() const;
 
 	UFUNCTION(BlueprintSetter, meta = (BlueprintInternalUseOnly = "true"))
-	void SetDensityFunctionEquivalent(EPCGTextureDensityFunction DensityFunction);
+	UE_API void SetDensityFunctionEquivalent(EPCGTextureDensityFunction DensityFunction);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 public:
@@ -170,7 +172,7 @@ protected:
 	/** Used to make sure errors are only logged once when trying to sample points from a data which hasn't been read back into a CPU buffer. */
 	mutable bool bEmittedNoReadbackDataError = false;
 
-	void CopyBaseTextureData(UPCGBaseTextureData* NewTextureData) const;
+	UE_API void CopyBaseTextureData(UPCGBaseTextureData* NewTextureData) const;
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup=(Procedural))
@@ -187,7 +189,7 @@ public:
 	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU = false);
 
 	/** Data is successfully initialized and is ready to use. */
-	PCG_API bool IsSuccessfullyInitialized() const { return bSuccessfullyInitialized; }
+	bool IsSuccessfullyInitialized() const { return bSuccessfullyInitialized; }
 
 	EPCGTextureResourceType GetTextureResourceType() const override { return ResourceType; }
 
@@ -268,3 +270,5 @@ public:
 	UPROPERTY()
 	bool bReadbackFromGPUInitiated_DEPRECATED = false;
 };
+
+#undef UE_API

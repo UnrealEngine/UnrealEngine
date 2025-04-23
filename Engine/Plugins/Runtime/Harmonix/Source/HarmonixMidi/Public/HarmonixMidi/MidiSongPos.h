@@ -8,13 +8,15 @@
 
 #include "MidiSongPos.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 struct ISongMapEvaluator;
 
 /////////////////////////////////////////////////////////////////////////////
 // Position within a song (midi info)
 //
 USTRUCT(BlueprintType, Meta = (DisplayName = "MIDI Song Position"))
-struct HARMONIXMIDI_API FMidiSongPos
+struct FMidiSongPos
 {
 	GENERATED_BODY()
 
@@ -74,13 +76,13 @@ public:
 	//     InElapsedMs = 7000.0 --> Seconds = -1, ElapsedBars = 1.75, MusicPosition.Bar =  0, MusicPosition.Beat = 4
 	//     InElapsedMs = 8000.0 --> Seconds =  0, ElapsedBars = 2.00, MusicPosition.Bar =  1, MusicPosition.Beat = 1
 	// etc.
-	void SetByTime(float InElapsedMs, float Bpm, int32 TimeSigNum = 4, int32 TimeSigDenom = 4, int32 StartBar = 1);
+	UE_API void SetByTime(float InElapsedMs, float Bpm, int32 TimeSigNum = 4, int32 TimeSigDenom = 4, int32 StartBar = 1);
 
-	void SetByTime(float InElapsedMs, const ISongMapEvaluator& Map);
+	UE_API void SetByTime(float InElapsedMs, const ISongMapEvaluator& Map);
 
 	// Low-level version for midi players / parsers that use the low-level
 	// "midi tick system" for advancing song position.
-	void SetByTick(float Tick, const ISongMapEvaluator& Map);
+	UE_API void SetByTick(float Tick, const ISongMapEvaluator& Map);
 
 	void Reset()
 	{
@@ -103,18 +105,19 @@ public:
 	bool IsValid() const { return IsSet; }
 
 	// operators
-	bool operator<(const FMidiSongPos& rhs) const;
-	bool operator<=(const FMidiSongPos& rhs) const;
-	bool operator>(const FMidiSongPos& rhs) const;
-	bool operator>=(const FMidiSongPos& rhs) const;
-	bool operator==(const FMidiSongPos& rhs) const;
+	UE_API bool operator<(const FMidiSongPos& rhs) const;
+	UE_API bool operator<=(const FMidiSongPos& rhs) const;
+	UE_API bool operator>(const FMidiSongPos& rhs) const;
+	UE_API bool operator>=(const FMidiSongPos& rhs) const;
+	UE_API bool operator==(const FMidiSongPos& rhs) const;
 
-	static FMidiSongPos Lerp(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
+	static UE_API FMidiSongPos Lerp(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
 
-	void SetByTimeAndTick(float Ms, float Tick, const ISongMapEvaluator& Map);
+	UE_API void SetByTimeAndTick(float Ms, float Tick, const ISongMapEvaluator& Map);
 
 private:
 	// Has anyone explicitly set this, or is this just the defaults.
 	bool IsSet = false;
 };
 
+#undef UE_API

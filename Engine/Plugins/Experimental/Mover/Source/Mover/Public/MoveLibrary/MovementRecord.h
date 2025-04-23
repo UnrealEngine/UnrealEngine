@@ -3,10 +3,12 @@
 #pragma once
 #include "MovementRecord.generated.h"
 
+#define UE_API MOVER_API
+
 
 /** A part of movement accounting, representing a single piece of a move operation, such as a slide, floor adjustment, etc. */
 USTRUCT(BlueprintType)
-struct MOVER_API FMovementSubstep
+struct FMovementSubstep
 {
 	GENERATED_BODY()
 
@@ -27,11 +29,11 @@ struct MOVER_API FMovementSubstep
 * irregular sidewalk, and then is adjusted downward to keep it sticking closely to the sidewalk. The forward move is a relevant substep, while the vertical heigh adjustment is not.
 */
 USTRUCT(BlueprintType)
-struct MOVER_API FMovementRecord
+struct FMovementRecord
 {
 	GENERATED_BODY()
 
-	void Append(FMovementSubstep Substep);
+	UE_API void Append(FMovementSubstep Substep);
 
 	// TODO: consider changing this to only allow locking as irrelevant
 	// TODO: this relevancy locking is hacky, could be replaced by a scoping-style mechanism to allow higher-level functions to override a lower-level function's default relevancy
@@ -45,7 +47,7 @@ struct MOVER_API FMovementRecord
 	const FVector& GetRelevantMoveDelta() const { return RelevantMoveDelta; }
 	FVector GetRelevantVelocity() const { return ((TotalDeltaSeconds > 0.f) ? (RelevantMoveDelta / TotalDeltaSeconds) : FVector::ZeroVector); }
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 private:
 	FVector TotalMoveDelta = FVector::ZeroVector;
@@ -58,3 +60,5 @@ private:
 	// TODO: Perf, need to reserve a reasonable number or possibly refactor this to be some kind of pool
 	TArray<FMovementSubstep> Substeps;
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API DIRECTLINK_API
+
 
 namespace DirectLink
 {
@@ -26,7 +28,7 @@ struct FReferenceSnapshot;
  * this shared state is responsible for the id attribution.
  * Id 0 is considered invalid (see InvalidId).
  */
-class DIRECTLINK_API FSceneGraphSharedState
+class FSceneGraphSharedState
 {
 public:
 	FSceneGraphId MakeId() { return ++LastElementId; }
@@ -48,7 +50,7 @@ protected:
  * - replication of references via DirectLink::FReferenceSnapshot
  * - replication of data by the Store (DirectLink::FParameterStore)
  */
-class DIRECTLINK_API ISceneGraphNode
+class ISceneGraphNode
 {
 public:
 	virtual ~ISceneGraphNode() = default;
@@ -56,7 +58,7 @@ public:
 	/// Related nodes share a common object
 	virtual TSharedPtr<FSceneGraphSharedState> MakeSharedState() const { return MakeShared<FSceneGraphSharedState>(); }
 	virtual TSharedPtr<FSceneGraphSharedState> GetSharedState() const { return SharedState; }
-	void SetSharedState(TSharedPtr<FSceneGraphSharedState> NewSharedState);
+	UE_API void SetSharedState(TSharedPtr<FSceneGraphSharedState> NewSharedState);
 
 	/// data
 	virtual const FParameterStore& GetStore() const = 0;
@@ -71,13 +73,13 @@ public:
 	//private: friend class ...  #ue_directlink_design -> only accessible from the scene that owns the dep graph
 	void SetNodeId(FSceneGraphId Id) { SceneGraphId = Id; }
 
-	void RegisterReferenceProxy(class IReferenceProxy& View, FName Name);
-	int32 GetReferenceProxyCount() const;
-	class IReferenceProxy* GetReferenceProxy(int32 Index) const;
-	FName GetReferenceProxyName(int32 Index) const;
+	UE_API void RegisterReferenceProxy(class IReferenceProxy& View, FName Name);
+	UE_API int32 GetReferenceProxyCount() const;
+	UE_API class IReferenceProxy* GetReferenceProxy(int32 Index) const;
+	UE_API FName GetReferenceProxyName(int32 Index) const;
 
-	FSceneGraphId RegisterReference(ISceneGraphNode* Referenced);
-	void UpdateRefs(class IReferenceResolutionProvider& Resolver, const FReferenceSnapshot& NewRefs);
+	UE_API FSceneGraphId RegisterReference(ISceneGraphNode* Referenced);
+	UE_API void UpdateRefs(class IReferenceResolutionProvider& Resolver, const FReferenceSnapshot& NewRefs);
 	// #ue_directlink_design is node responsible for ref serialization?
 
 private:
@@ -92,14 +94,14 @@ private:
 	TArray<FNamedReferenceProxy> ReferenceProxies;
 };
 
-class DIRECTLINK_API IReferenceResolutionProvider // #ue_directlink_design: improve: ClaimRef in the ds shared state
+class IReferenceResolutionProvider // #ue_directlink_design: improve: ClaimRef in the ds shared state
 {
 public:
 	virtual ~IReferenceResolutionProvider() = default;
 	virtual TSharedPtr<ISceneGraphNode> AsSharedPtr(FSceneGraphId NodeId) { return nullptr; }
 };
 
-class DIRECTLINK_API IReferenceProxy
+class IReferenceProxy
 {
 public:
 	virtual ~IReferenceProxy() = default;
@@ -109,3 +111,5 @@ public:
 };
 
 } // namespace DirectLink
+
+#undef UE_API

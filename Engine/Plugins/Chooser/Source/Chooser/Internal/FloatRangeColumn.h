@@ -11,13 +11,15 @@
 #include "Serialization/MemoryReader.h"
 #include "FloatRangeColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 USTRUCT(DisplayName = "Float Property Binding")
-struct CHOOSER_API FFloatContextProperty :  public FChooserParameterFloatBase
+struct FFloatContextProperty :  public FChooserParameterFloatBase
 {
 	GENERATED_BODY()
 	
-	virtual bool GetValue(FChooserEvaluationContext& Context, double& OutResult) const override;
-	virtual bool SetValue(FChooserEvaluationContext& Context, double Value) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, double& OutResult) const override;
+	UE_API virtual bool SetValue(FChooserEvaluationContext& Context, double Value) const override;
 
 	UPROPERTY()
 	TArray<FName> PropertyBindingChain_DEPRECATED;
@@ -59,11 +61,11 @@ struct FChooserFloatRangeRowData
 
 
 USTRUCT(DisplayName = "Float Range", Meta = (Category = "Filter", Tooltip = "A column which filters rows if an input value is not within the range specified for the row."))
-struct CHOOSER_API FFloatRangeColumn : public FChooserColumnBase
+struct FFloatRangeColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	public:
-	FFloatRangeColumn();
+	UE_API FFloatRangeColumn();
 		
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase", ToolTip="The Float property this column will filter based on"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -88,11 +90,11 @@ struct CHOOSER_API FFloatRangeColumn : public FChooserColumnBase
 	// should match the length of the Results array 
 	TArray<FChooserFloatRangeRowData> RowValues;
 	
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 
 #if WITH_EDITOR
 	mutable double TestValue = 0.0;
-	virtual bool EditorTestFilter(int32 RowIndex) const override;
+	UE_API virtual bool EditorTestFilter(int32 RowIndex) const override;
 	
 	virtual void SetTestValue(TArrayView<const uint8> Value) override
 	{
@@ -100,8 +102,8 @@ struct CHOOSER_API FFloatRangeColumn : public FChooserColumnBase
 		Reader << TestValue;
 	}
 
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 #endif
 	
 	virtual void PostLoad() override
@@ -118,8 +120,8 @@ struct CHOOSER_API FFloatRangeColumn : public FChooserColumnBase
 
 // deprecated class version to support upgrading old data
 
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ChooserParameterFloat_ContextProperty :  public UObject, public IChooserParameterFloat
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ChooserParameterFloat_ContextProperty :  public UObject, public IChooserParameterFloat
 {
 	GENERATED_BODY()
 public:
@@ -134,8 +136,8 @@ public:
 	}
 };
 
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ChooserColumnFloatRange : public UObject, public IChooserColumn
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ChooserColumnFloatRange : public UObject, public IChooserColumn
 {
 	GENERATED_BODY()
 	public:
@@ -164,3 +166,5 @@ class CHOOSER_API UDEPRECATED_ChooserColumnFloatRange : public UObject, public I
 		Column.RowValues = RowValues;
 	}
 };
+
+#undef UE_API

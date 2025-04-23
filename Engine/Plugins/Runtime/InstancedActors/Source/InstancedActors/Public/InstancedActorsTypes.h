@@ -10,6 +10,8 @@
 #include "InstancedActorsIndex.h"
 #include "InstancedActorsTypes.generated.h"
 
+#define UE_API INSTANCEDACTORS_API
+
 
 INSTANCEDACTORS_API DECLARE_LOG_CATEGORY_EXTERN(LogInstancedActors, Log, All)
 
@@ -72,18 +74,18 @@ namespace UE::InstancedActors::Utils
 // FInstancedActorsTagSet -> FInstancedActorsTagSet
 /** An immutable hashed tag container used to categorize / partition instances */
 USTRUCT(BlueprintType)
-struct INSTANCEDACTORS_API FInstancedActorsTagSet
+struct FInstancedActorsTagSet
 {
 	GENERATED_BODY()
 
 	FInstancedActorsTagSet() = default;
-	FInstancedActorsTagSet(const FGameplayTagContainer& InTags);
+	UE_API FInstancedActorsTagSet(const FGameplayTagContainer& InTags);
 
 	bool IsEmpty() const { return Tags.IsEmpty(); }
 
 	const FGameplayTagContainer& GetTags() const { return Tags; }
 	
-	void CalcHash();
+	UE_API void CalcHash();
 
 	bool operator==(const FInstancedActorsTagSet& OtherTagSet) const
 	{
@@ -124,12 +126,12 @@ private:
  * potential visualizations / ISMC sets: e.g: 'with berries', 'without berries'.
  */
 USTRUCT()
-struct INSTANCEDACTORS_API FInstancedActorsVisualizationDesc
+struct FInstancedActorsVisualizationDesc
 {
 	GENERATED_BODY()
 
 	FInstancedActorsVisualizationDesc() = default;
-	explicit FInstancedActorsVisualizationDesc(const FInstancedActorsSoftVisualizationDesc& SoftVisualizationDesc);
+	UE_API explicit FInstancedActorsVisualizationDesc(const FInstancedActorsSoftVisualizationDesc& SoftVisualizationDesc);
 
 	/**
 	 * Array of Instanced Static Mesh Component descriptors. An ISMC will be created for each of these, using the specified mesh, material,
@@ -146,7 +148,7 @@ struct INSTANCEDACTORS_API FInstancedActorsVisualizationDesc
 	using FVisualizationDescSetupFunction = TFunctionRef<void(const AActor& /*ExemplarActor*/, FInstancedActorsVisualizationDesc& /*OutVisualization*/)>;
 	
 	UE_DEPRECATED(5.6, "Using FAdditionalSetupStepsFunction which takes a FISMComponentDescriptor& parameter is deprecated. Use FVisualizationDescSetupFunction instead, since FInstancedActorsVisualizationDesc already contains the built TArray of FISMComponentDescriptor")
-	static FInstancedActorsVisualizationDesc FromActor(const AActor& ExemplarActor, const FAdditionalSetupStepsFunction& AdditionalSetupSteps);
+	static UE_API FInstancedActorsVisualizationDesc FromActor(const AActor& ExemplarActor, const FAdditionalSetupStepsFunction& AdditionalSetupSteps);
 	
 	/**
 	 * Helper function to deduce appropriate instanced static mesh representation for an ActorClass exemplar actor.
@@ -156,9 +158,9 @@ struct INSTANCEDACTORS_API FInstancedActorsVisualizationDesc
 	 *	StaticMeshComponent with a valid StaticMesh configured.
 	 * @see UInstancedActorsSubsystem::GetOrCreateExemplarActor
 	 */	
-	static FInstancedActorsVisualizationDesc FromActor(const AActor& ExemplarActor, const FVisualizationDescSetupFunction& AdditionalSetupFunction = [](const AActor& /*ExemplarActor*/, FInstancedActorsVisualizationDesc& /*OutVisualization*/){});
+	static UE_API FInstancedActorsVisualizationDesc FromActor(const AActor& ExemplarActor, const FVisualizationDescSetupFunction& AdditionalSetupFunction = [](const AActor& /*ExemplarActor*/, FInstancedActorsVisualizationDesc& /*OutVisualization*/){});
 
-	FStaticMeshInstanceVisualizationDesc ToMassVisualizationDesc() const;
+	UE_API FStaticMeshInstanceVisualizationDesc ToMassVisualizationDesc() const;
 
 	friend inline uint32 GetTypeHash(const FInstancedActorsVisualizationDesc& InDesc)
 	{
@@ -176,12 +178,12 @@ struct INSTANCEDACTORS_API FInstancedActorsVisualizationDesc
  * Soft-ptr variant of FInstancedActorsVisualizationDesc for defining visualization assets to async load.
  */
 USTRUCT()
-struct INSTANCEDACTORS_API FInstancedActorsSoftVisualizationDesc
+struct FInstancedActorsSoftVisualizationDesc
 {
 	GENERATED_BODY()
 
 	FInstancedActorsSoftVisualizationDesc() = default;
-	explicit FInstancedActorsSoftVisualizationDesc(const FInstancedActorsVisualizationDesc& VisualizationDesc);
+	UE_API explicit FInstancedActorsSoftVisualizationDesc(const FInstancedActorsVisualizationDesc& VisualizationDesc);
 
 	/**
 	 * Array of Instanced Static Mesh Component descriptors. An ISMC will be created for each of these, using the specified mesh, material,
@@ -191,13 +193,13 @@ struct INSTANCEDACTORS_API FInstancedActorsSoftVisualizationDesc
 	UPROPERTY(VisibleAnywhere, Category = InstancedActors)
 	TArray<FSoftISMComponentDescriptor> ISMComponentDescriptors;
 
-	void GetAssetsToLoad(TArray<FSoftObjectPath>& OutAssetsToLoad) const;
+	UE_API void GetAssetsToLoad(TArray<FSoftObjectPath>& OutAssetsToLoad) const;
 };
 
 
 /** Runtime ISMC tracking for a given 'visualization' (alternate ISMC set) for instances */
 USTRUCT()
-struct INSTANCEDACTORS_API FInstancedActorsVisualizationInfo
+struct FInstancedActorsVisualizationInfo
 {
 	GENERATED_BODY()
 
@@ -347,3 +349,5 @@ struct FInstancedActorsFragment : public FMassFragment
 	UPROPERTY()
 	FInstancedActorsInstanceIndex InstanceIndex;
 };
+
+#undef UE_API

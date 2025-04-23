@@ -5,15 +5,17 @@
 #include "InstantMovementEffect.h"
 #include "ApplyVelocityPhysicsMovementEffect.generated.h"
 
+#define UE_API MOVER_API
+
 /** Apply Velocity: provides a velocity to the actor after (optionally) forcing them into a particular movement mode
   * Note: this only applies the velocity for one tick!
   */
 USTRUCT(BlueprintType, Category = "Mover|Instant Movement Effect|Physics", DisplayName = "Apply Velocity Physics Instant Movement Effect")
-struct MOVER_API FApplyVelocityPhysicsEffect : public FInstantMovementEffect
+struct FApplyVelocityPhysicsEffect : public FInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	FApplyVelocityPhysicsEffect();
+	UE_API FApplyVelocityPhysicsEffect();
 	virtual ~FApplyVelocityPhysicsEffect() {}
 
 	// Velocity to apply to the actor.
@@ -28,15 +30,17 @@ struct MOVER_API FApplyVelocityPhysicsEffect : public FInstantMovementEffect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FName ForceMovementMode;
 
-	virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) override;
 
-	virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
+
+#undef UE_API

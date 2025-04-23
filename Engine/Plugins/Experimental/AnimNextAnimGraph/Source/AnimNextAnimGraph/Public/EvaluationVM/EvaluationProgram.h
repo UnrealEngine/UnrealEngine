@@ -7,6 +7,8 @@
 
 #include <type_traits>
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 
 struct FSerializableEvaluationProgram;
 
@@ -22,7 +24,7 @@ namespace UE::AnimNext
 	 *
 	 * @see FAnimNextEvaluationTask
 	 */
-	struct ANIMNEXTANIMGRAPH_API FEvaluationProgram
+	struct FEvaluationProgram
 	{
 		FEvaluationProgram() = default;
 
@@ -31,7 +33,7 @@ namespace UE::AnimNext
 		FEvaluationProgram& operator=(FEvaluationProgram&&) = default;
 
 		// Returns whether or not this program is empty
-		bool IsEmpty() const;
+		UE_API bool IsEmpty() const;
 
 		// Appends a new task into the program, tasks mutate state in the order they have been appended in
 		// This means that child nodes need to evaluate first, tasks will usually be appended in IEvaluate::PostEvaluate
@@ -44,10 +46,10 @@ namespace UE::AnimNext
 		void AppendTaskPtr(const TSharedPtr<TaskType>& TaskPtr);
 
 		// Executes the current program on the provided virtual machine
-		void Execute(FEvaluationVM& VM) const;
+		UE_API void Execute(FEvaluationVM& VM) const;
 
 		// Returns the program as a string suitable for debug purposes
-		FString ToString() const;
+		UE_API FString ToString() const;
 
 		friend struct ::FSerializableEvaluationProgram;
 	private:
@@ -80,3 +82,5 @@ namespace UE::AnimNext
 		Tasks.Add(TaskPtr);
 	}
 }
+
+#undef UE_API

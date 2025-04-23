@@ -16,6 +16,8 @@
 
 #include "PhysicsControlComponent.generated.h"
 
+#define UE_API PHYSICSCONTROL_API
+
 class FPrimitiveDrawInterface;
 struct FPhysicsControlComponentImpl;
 struct FPhysicsControlRecord;
@@ -56,8 +58,8 @@ enum class EResetToCachedTargetBehavior : uint8
  * Note that Controls and Body Modifiers are given names (which are predictable). These names can then be stored 
  * (perhaps in arrays) to make it easy to quickly change multiple Controls/Body Modifiers.
  */
-UCLASS(meta = (BlueprintSpawnableComponent), ClassGroup = Physics, Experimental)
-class PHYSICSCONTROL_API UPhysicsControlComponent : public USceneComponent
+UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent), ClassGroup = Physics, Experimental)
+class UPhysicsControlComponent : public USceneComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -73,7 +75,7 @@ public:
 	* call (in order) UpdateTargetCaches and UpdateControls as you process your tick.
 	*/
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void UpdateTargetCaches(float DeltaTime);
+	UE_API void UpdateTargetCaches(float DeltaTime);
 
 	/**
 	* Allows manual ticking so that your code can run in between updating the target caches and updating
@@ -85,7 +87,7 @@ public:
 	* call (in order) UpdateTargetCaches and UpdateControls as you process your tick.
 	*/
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void UpdateControls(float DeltaTime);
+	UE_API void UpdateControls(float DeltaTime);
 
 	/**
 	 * Creates a new control for mesh components
@@ -98,7 +100,7 @@ public:
 	 * @return The name of the new control
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	FName CreateControl(
+	UE_API FName CreateControl(
 		UPrimitiveComponent*          ParentComponent,
 		FName                         ParentBoneName,
 		UPrimitiveComponent*          ChildComponent,
@@ -120,7 +122,7 @@ public:
 	 * @return True if a new control was created, false if a control of the specified name already exists
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool CreateNamedControl(
+	UE_API bool CreateNamedControl(
 		FName                         Name,
 		UPrimitiveComponent*          ParentComponent,
 		const FName                   ParentBoneName,
@@ -143,7 +145,7 @@ public:
 	 * @return An array of the controls that have been created
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FName> CreateControlsFromSkeletalMeshBelow(
+	UE_API TArray<FName> CreateControlsFromSkeletalMeshBelow(
 		USkeletalMeshComponent*       SkeletalMeshComponent,
 		const FName                   BoneName,
 		const bool                    bIncludeSelf,
@@ -175,7 +177,7 @@ public:
 	 * @return An array of the controls that have been created
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FName> CreateControlsFromSkeletalMeshAndConstraintProfileBelow(
+	UE_API TArray<FName> CreateControlsFromSkeletalMeshAndConstraintProfileBelow(
 		USkeletalMeshComponent* SkeletalMeshComponent,
 		const FName             BoneName,
 		const bool              bIncludeSelf,
@@ -195,7 +197,7 @@ public:
 	 * @return An array of the controls that have been created
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FName> CreateControlsFromSkeletalMesh(
+	UE_API TArray<FName> CreateControlsFromSkeletalMesh(
 		USkeletalMeshComponent*       SkeletalMeshComponent,
 		const TArray<FName>&          BoneNames,
 		const EPhysicsControlType     ControlType,
@@ -225,7 +227,7 @@ public:
 	 * @return An array of the controls that have been created
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FName> CreateControlsFromSkeletalMeshAndConstraintProfile(
+	UE_API TArray<FName> CreateControlsFromSkeletalMeshAndConstraintProfile(
 		USkeletalMeshComponent* SkeletalMeshComponent,
 		const TArray<FName>&    BoneNames,
 		const FName             ConstraintProfile,
@@ -244,7 +246,7 @@ public:
 	 * @return A map of limb names to bones
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TMap<FName, FPhysicsControlLimbBones> GetLimbBonesFromSkeletalMesh(
+	UE_API TMap<FName, FPhysicsControlLimbBones> GetLimbBonesFromSkeletalMesh(
 		USkeletalMeshComponent*                     SkeletalMeshComponent,
 		const TArray<FPhysicsControlLimbSetupData>& LimbSetupData) const;
 
@@ -264,7 +266,7 @@ public:
 	 * @return A map containing the controls for each limb
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TMap<FName, FPhysicsControlNames> CreateControlsFromLimbBones(
+	UE_API TMap<FName, FPhysicsControlNames> CreateControlsFromLimbBones(
 		FPhysicsControlNames&                        AllControls,
 		const TMap<FName, FPhysicsControlLimbBones>& LimbBones,
 		const EPhysicsControlType                    ControlType,
@@ -295,7 +297,7 @@ public:
 	 * @return A map containing the controls for each limb
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TMap<FName, FPhysicsControlNames> CreateControlsFromLimbBonesAndConstraintProfile(
+	UE_API TMap<FName, FPhysicsControlNames> CreateControlsFromLimbBonesAndConstraintProfile(
 		FPhysicsControlNames&                        AllControls,
 		const TMap<FName, FPhysicsControlLimbBones>& LimbBones,
 		const FName                                  ConstraintProfile,
@@ -305,7 +307,7 @@ public:
 	 * Destroys all controls and body modifiers
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void DestroyAllControlsAndBodyModifiers();
+	UE_API void DestroyAllControlsAndBodyModifiers();
 
 	/**
 	 * Destroys a control
@@ -314,7 +316,7 @@ public:
 	 * @return     Returns true if the control was found and destroyed, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool DestroyControl(const FName Name);
+	UE_API bool DestroyControl(const FName Name);
 
 	/**
 	 * Destroys all controls
@@ -323,7 +325,7 @@ public:
 	 *              then it can be split.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void DestroyControls(const TArray<FName>& Names);
+	UE_API void DestroyControls(const TArray<FName>& Names);
 
 	/**
 	 * Destroys all controls in a set
@@ -332,14 +334,14 @@ public:
 	 * "ParentSpace" and things like "WorldSpace-ArmLeft", depending on how controls have been created.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void DestroyControlsInSet(const FName Set);
+	UE_API void DestroyControlsInSet(const FName Set);
 
 	/**
 	 * Updates the parent object part of a control. Note that this won't change the name of the control (which may
 	 * subsequently be misleading), or any set it is included in, etc.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlParent(
+	UE_API bool SetControlParent(
 		const FName          Name, 
 		UPrimitiveComponent* ParentComponent,
 		const FName          ParentBoneName);
@@ -349,13 +351,13 @@ public:
 	 * subsequently be misleading), or any set they are included in, etc.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlParents(
+	UE_API void SetControlParents(
 		const TArray<FName>& Names,
 		UPrimitiveComponent* ParentComponent,
 		const FName          ParentBoneName);
 
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlParentsInSet(
+	UE_API void SetControlParentsInSet(
 		const FName          Set,
 		UPrimitiveComponent* ParentComponent,
 		const FName          ParentBoneName);
@@ -368,7 +370,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlData(const FName Name, const FPhysicsControlData ControlData);
+	UE_API bool SetControlData(const FName Name, const FPhysicsControlData ControlData);
 
 	/**
 	 * Modifies existing control data - i.e. the strengths etc of the controls driving towards the targets
@@ -378,7 +380,7 @@ public:
 	 * @param ControlData The new control data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlDatas(const TArray<FName>& Names, const FPhysicsControlData ControlData);
+	UE_API void SetControlDatas(const TArray<FName>& Names, const FPhysicsControlData ControlData);
 
 	/**
 	 * Modifies existing control data - i.e. the strengths etc of the controls driving towards the targets
@@ -388,7 +390,7 @@ public:
 	 * @param ControlData The new control data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlDatasInSet(const FName Set, const FPhysicsControlData ControlData);
+	UE_API void SetControlDatasInSet(const FName Set, const FPhysicsControlData ControlData);
 
 	/**
 	 * Modifies an existing control data - i.e. the strengths etc of the control driving towards the target
@@ -398,7 +400,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlSparseData(const FName Name, const FPhysicsControlSparseData ControlData);
+	UE_API bool SetControlSparseData(const FName Name, const FPhysicsControlSparseData ControlData);
 
 	/**
 	 * Modifies existing control data - i.e. the strengths etc of the controls driving towards the targets
@@ -408,7 +410,7 @@ public:
 	 * @param ControlData The new control data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlSparseDatas(const TArray<FName>& Names, const FPhysicsControlSparseData ControlData);
+	UE_API void SetControlSparseDatas(const TArray<FName>& Names, const FPhysicsControlSparseData ControlData);
 
 	/**
 	 * Modifies existing control data - i.e. the strengths etc of the controls driving towards the targets
@@ -418,7 +420,7 @@ public:
 	 * @param ControlData The new control data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlSparseDatasInSet(const FName Set, const FPhysicsControlSparseData ControlData);
+	UE_API void SetControlSparseDatasInSet(const FName Set, const FPhysicsControlSparseData ControlData);
 
 	/**
 	 * Modifies an existing control data using the multipliers
@@ -429,7 +431,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlMultiplier
+	UE_API bool SetControlMultiplier
 	(const FName Name, const FPhysicsControlMultiplier ControlMultiplier, const bool bEnableControl = true);
 
 	/**
@@ -441,7 +443,7 @@ public:
 	 * @param bEnableControl Enables the controls if currently disabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlMultipliers(
+	UE_API void SetControlMultipliers(
 		const TArray<FName>&            Names, 
 		const FPhysicsControlMultiplier ControlMultiplier, 
 		const bool                      bEnableControl = true);
@@ -455,7 +457,7 @@ public:
 	 * @param bEnableControl Enables the controls if currently disabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlMultipliersInSet(
+	UE_API void SetControlMultipliersInSet(
 		const FName                      Set, 
 		const FPhysicsControlMultiplier  ControlMultiplier, 
 		const bool                       bEnableControl = true);
@@ -469,7 +471,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlSparseMultiplier(
+	UE_API bool SetControlSparseMultiplier(
 		const FName Name, const FPhysicsControlSparseMultiplier ControlMultiplier, const bool bEnableControl = true);
 
 	/**
@@ -481,7 +483,7 @@ public:
 	 * @param bEnableControl Enables the controls if currently disabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlSparseMultipliers(
+	UE_API void SetControlSparseMultipliers(
 		const TArray<FName>&                  Names, 
 		const FPhysicsControlSparseMultiplier ControlMultiplier, 
 		const bool                            bEnableControl = true);
@@ -495,7 +497,7 @@ public:
 	 * @param bEnableControl Enables the controls if currently disabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlSparseMultipliersInSet(
+	UE_API void SetControlSparseMultipliersInSet(
 		const FName                           Set, 
 		const FPhysicsControlSparseMultiplier ControlMultiplier, 
 		const bool                            bEnableControl = true);
@@ -512,7 +514,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlLinearData(
+	UE_API bool SetControlLinearData(
 		const FName Name,
 		const float Strength = 1.0f, 
 		const float DampingRatio = 1.0f, 
@@ -532,7 +534,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlAngularData(
+	UE_API bool SetControlAngularData(
 		const FName Name,
 		const float Strength = 1.0f, 
 		const float DampingRatio = 1.0f, 
@@ -548,7 +550,7 @@ public:
 	 *        object is in use and is being simulated)
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlPoint(const FName Name, const FVector Position);
+	UE_API bool SetControlPoint(const FName Name, const FVector Position);
 
 	/**
 	 * Resets the control point to the center of mass of the mesh
@@ -556,7 +558,7 @@ public:
 	 * @param Name The name of the control to modify. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool ResetControlPoint(const FName Name);
+	UE_API bool ResetControlPoint(const FName Name);
 
 	/**
 	 * Modifies an existing control target - i.e. what it is driving towards, relative to the parent object
@@ -567,7 +569,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlTarget(const FName Name, const FPhysicsControlTarget ControlTarget, const bool bEnableControl = true);
+	UE_API bool SetControlTarget(const FName Name, const FPhysicsControlTarget ControlTarget, const bool bEnableControl = true);
 
 	/**
 	 * Modifies existing control targets - i.e. what they are driving towards, relative to the parent objects
@@ -578,7 +580,7 @@ public:
 	 * @param bEnableControl Enables the controls if currently disabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlTargets(
+	UE_API void SetControlTargets(
 		const TArray<FName>&        Names, 
 		const FPhysicsControlTarget ControlTarget, 
 		const bool                  bEnableControl = true);
@@ -592,7 +594,7 @@ public:
 	 * @param bEnableControl Enables the controls if currently disabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlTargetsInSet(
+	UE_API void SetControlTargetsInSet(
 		const FName                 Set, 
 		const FPhysicsControlTarget ControlTarget, 
 		const bool                  bEnableControl = true);
@@ -615,7 +617,7 @@ public:
 	 * @return Returns true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlTargetPositionAndOrientation(
+	UE_API bool SetControlTargetPositionAndOrientation(
 		const FName    Name,
 		const FVector  Position,
 		const FRotator Orientation,
@@ -627,7 +629,7 @@ public:
 	 * Calls SetControlTargetPositionAndOrientation for each of the control names
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlTargetPositionsAndOrientations(
+	UE_API void SetControlTargetPositionsAndOrientations(
 		const TArray<FName>& Names,
 		const FVector        Position,
 		const FRotator       Orientation,
@@ -639,7 +641,7 @@ public:
 	 * Calls SetControlTargetPositionAndOrientation for each control in the set
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlTargetPositionsAndOrientationsInSet(
+	UE_API void SetControlTargetPositionsAndOrientationsInSet(
 		const FName          SetName,
 		const FVector        Position,
 		const FRotator       Orientation,
@@ -665,7 +667,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlTargetPosition(
+	UE_API bool SetControlTargetPosition(
 		const FName   Name,
 		const FVector Position, 
 		const float   VelocityDeltaTime, 
@@ -676,7 +678,7 @@ public:
 	 * Calls SetControlTargetPosition for each of the control names
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlTargetPositions(
+	UE_API void SetControlTargetPositions(
 		const TArray<FName>& Names,
 		const FVector        Position, 
 		const float          VelocityDeltaTime, 
@@ -687,7 +689,7 @@ public:
 	 * Calls SetControlTargetPosition for each of the controls in the set
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlTargetPositionsInSet(
+	UE_API void SetControlTargetPositionsInSet(
 		const FName   SetName,
 		const FVector Position, 
 		const float   VelocityDeltaTime, 
@@ -712,7 +714,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlTargetOrientation(
+	UE_API bool SetControlTargetOrientation(
 		const FName    Name,
 		const FRotator Orientation, 
 		const float    AngularVelocityDeltaTime, 
@@ -723,7 +725,7 @@ public:
 	 * Calls SetControlTargetOrientation for each of the control names
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlTargetOrientations(
+	UE_API void SetControlTargetOrientations(
 		const TArray<FName>& Names,
 		const FRotator Orientation,
 		const float    AngularVelocityDeltaTime, 
@@ -734,7 +736,7 @@ public:
 	 * Calls SetControlTargetOrientation for each of the controls in the set
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlTargetOrientationsInSet(
+	UE_API void SetControlTargetOrientationsInSet(
 		const FName    SetName,
 		const FRotator Orientation, 
 		const float    AngularVelocityDeltaTime, 
@@ -747,7 +749,7 @@ public:
 	 * @return true if the control/position arrays match, false if they don't.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlTargetPositionsFromArray(
+	UE_API bool SetControlTargetPositionsFromArray(
 		const TArray<FName>&   Names,
 		const TArray<FVector>& Positions, 
 		const float            VelocityDeltaTime, 
@@ -760,7 +762,7 @@ public:
 	 * @return true if the control/position arrays match, false if they don't.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlTargetOrientationsFromArray(
+	UE_API bool SetControlTargetOrientationsFromArray(
 		const TArray<FName>&    Names,
 		const TArray<FRotator>& Orientations, 
 		const float             VelocityDeltaTime, 
@@ -773,7 +775,7 @@ public:
 	 * @return true if the control/position/orientation arrays match, false if they don't.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlTargetPositionsAndOrientationsFromArray(
+	UE_API bool SetControlTargetPositionsAndOrientationsFromArray(
 		const TArray<FName>&    Names,
 		const TArray<FVector>&  Positions,
 		const TArray<FRotator>& Orientations,
@@ -796,7 +798,7 @@ public:
 	 * @return                  Returns true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlTargetPoses(
+	UE_API bool SetControlTargetPoses(
 		const FName    Name,
 		const FVector  ParentPosition, 
 		const FRotator ParentOrientation,
@@ -817,7 +819,7 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlUseSkeletalAnimation(
+	UE_API bool SetControlUseSkeletalAnimation(
 		const FName Name,
 		const bool  bUseSkeletalAnimation = true,
 		const float SkeletalAnimationVelocityMultiplier = 1.0f);
@@ -833,7 +835,7 @@ public:
 	 *              velocity extracted from the animation that is used as targets for the controls
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlsUseSkeletalAnimation(
+	UE_API void SetControlsUseSkeletalAnimation(
 		const TArray<FName>& Names,
 		const bool           bUseSkeletalAnimation = true,
 		const float          SkeletalAnimationVelocityMultiplier = 1.0f);
@@ -849,7 +851,7 @@ public:
 	 *        velocity extracted from the animation that is used as targets for the controls
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlsInSetUseSkeletalAnimation(
+	UE_API void SetControlsInSetUseSkeletalAnimation(
 		const FName Set,
 		const bool  bUseSkeletalAnimation = true,
 		const float SkeletalAnimationVelocityMultiplier = 1.0f);
@@ -862,7 +864,7 @@ public:
 	 * @return         Returns true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlEnabled(const FName Name, const bool bEnable = true);
+	UE_API bool SetControlEnabled(const FName Name, const bool bEnable = true);
 
 	/**
 	 * Activates or deactivates controls
@@ -872,7 +874,7 @@ public:
 	 * @param bEnable  Whether to enable/disable the controls
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlsEnabled(const TArray<FName>& Names, const bool bEnable = true);
+	UE_API void SetControlsEnabled(const TArray<FName>& Names, const bool bEnable = true);
 
 	/**
 	 * Activates or deactivates controls
@@ -882,7 +884,7 @@ public:
 	 * @param bEnable  Whether to enable/disable the controls
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlsInSetEnabled(const FName Set, const bool bEnable = true);
+	UE_API void SetControlsInSetEnabled(const FName Set, const bool bEnable = true);
 
 	/**
 	 * @param Name The name of the control to modify. 
@@ -890,14 +892,14 @@ public:
 	 * @return true if the control was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetControlDisableCollision(const FName Name, const bool bDisableCollision);
+	UE_API bool SetControlDisableCollision(const FName Name, const bool bDisableCollision);
 
 	/**
 	 * @param Names The names of the controls to modify. 
 	 * @param bDisableCollision If set then the control will disable collision between the bodies it connects.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlsDisableCollision(const TArray<FName>& Names, const bool bDisableCollision);
+	UE_API void SetControlsDisableCollision(const TArray<FName>& Names, const bool bDisableCollision);
 
 	/**
 	 * @param Set The set of controls to modify. Standard sets will include "All", "WorldSpace",
@@ -905,7 +907,7 @@ public:
 	 * @param bDisableCollision If set then the control will disable collision between the bodies it connects.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetControlsInSetDisableCollision(const FName Set, const bool bDisableCollision);
+	UE_API void SetControlsInSetDisableCollision(const FName Set, const bool bDisableCollision);
 
 	/**
 	 * @param Name     The name of the control to access. 
@@ -913,7 +915,7 @@ public:
 	 * @return         Returns true if the control was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool GetControlData(const FName Name, FPhysicsControlData& ControlData) const;
+	UE_API bool GetControlData(const FName Name, FPhysicsControlData& ControlData) const;
 
 	/**
 	 * @param Name     The name of the control to access. 
@@ -921,7 +923,7 @@ public:
 	 * @return         Returns true if the control was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool GetControlMultiplier(const FName Name, FPhysicsControlMultiplier& ControlMultiplier) const;
+	UE_API bool GetControlMultiplier(const FName Name, FPhysicsControlMultiplier& ControlMultiplier) const;
 
 	/**
 	 * @param Name     The name of the control to access. 
@@ -929,14 +931,14 @@ public:
 	 * @return         Returns true if the control was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool GetControlTarget(const FName Name, FPhysicsControlTarget& ControlTarget) const;
+	UE_API bool GetControlTarget(const FName Name, FPhysicsControlTarget& ControlTarget) const;
 
 	/**
 	 * @param Name        The name of the control to access. 
 	 * @return            Returns true if the control is enabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool GetControlEnabled(const FName Name) const;
+	UE_API bool GetControlEnabled(const FName Name) const;
 
 	/**
 	 * Creates a new body modifier for mesh components
@@ -948,7 +950,7 @@ public:
 	 * @param BodyModifierData The initial properties of the modifier
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	FName CreateBodyModifier(
+	UE_API FName CreateBodyModifier(
 		UPrimitiveComponent*              Component,
 		const FName                       BoneName,
 		const FName                       Set,
@@ -965,7 +967,7 @@ public:
 	 * @param BodyModifierData The initial properties of the modifier
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool CreateNamedBodyModifier(
+	UE_API bool CreateNamedBodyModifier(
 		const FName                       Name,
 		UPrimitiveComponent*              Component,
 		const FName                       BoneName,
@@ -983,7 +985,7 @@ public:
 	 * @param BodyModifierData The initial properties of the modifier
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FName> CreateBodyModifiersFromSkeletalMeshBelow(
+	UE_API TArray<FName> CreateBodyModifiersFromSkeletalMeshBelow(
 		USkeletalMeshComponent*           SkeletalMeshComponent,
 		const FName                       BoneName,
 		const bool                        bIncludeSelf,
@@ -1002,7 +1004,7 @@ public:
 	 * @return A map containing the modifiers for each limb
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TMap<FName, FPhysicsControlNames> CreateBodyModifiersFromLimbBones(
+	UE_API TMap<FName, FPhysicsControlNames> CreateBodyModifiersFromLimbBones(
 		FPhysicsControlNames&                        AllBodyModifiers,
 		const TMap<FName, FPhysicsControlLimbBones>& LimbBones,
 		const FPhysicsControlModifierData            BodyModifierData);
@@ -1014,7 +1016,7 @@ public:
 	 * @return            Returns true if the body modifier was found and destroyed, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool DestroyBodyModifier(const FName Name);
+	UE_API bool DestroyBodyModifier(const FName Name);
 
 	/**
 	 * Destroys BodyModifiers
@@ -1023,7 +1025,7 @@ public:
 	 *              then it can be split.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void DestroyBodyModifiers(const TArray<FName>& Names);
+	UE_API void DestroyBodyModifiers(const TArray<FName>& Names);
 
 	/**
 	 * Destroys BodyModifiers
@@ -1032,7 +1034,7 @@ public:
 	 *        "ArmLeft", depending on how body modifiers have been created.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void DestroyBodyModifiersInSet(const FName Set);
+	UE_API void DestroyBodyModifiersInSet(const FName Set);
 
 	/**
 	 * Modifies an existing Body Modifier Data
@@ -1042,7 +1044,7 @@ public:
 	 * @return true if the modifier was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetBodyModifierData(const FName Name, const FPhysicsControlModifierData ModifierData);
+	UE_API bool SetBodyModifierData(const FName Name, const FPhysicsControlModifierData ModifierData);
 
 	/**
 	 * Modifies existing Body Modifier Data
@@ -1052,7 +1054,7 @@ public:
 	 * @param ModifierData The new data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifierDatas(const TArray<FName>& Names, const FPhysicsControlModifierData ModifierData);
+	UE_API void SetBodyModifierDatas(const TArray<FName>& Names, const FPhysicsControlModifierData ModifierData);
 
 	/**
 	 * Modifies existing Body Modifier Data
@@ -1062,7 +1064,7 @@ public:
 	 * @param ModifierData The new data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifierDatasInSet(const FName Set, const FPhysicsControlModifierData ModifierData);
+	UE_API void SetBodyModifierDatasInSet(const FName Set, const FPhysicsControlModifierData ModifierData);
 
 	/**
 	 * Modifies an existing Body Modifier Data
@@ -1072,7 +1074,7 @@ public:
 	 * @return true if the modifier was found and modified, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetBodyModifierSparseData(const FName Name, const FPhysicsControlModifierSparseData ModifierData);
+	UE_API bool SetBodyModifierSparseData(const FName Name, const FPhysicsControlModifierSparseData ModifierData);
 
 	/**
 	 * Modifies existing Body Modifier Data
@@ -1082,7 +1084,7 @@ public:
 	 * @param ModifierData The new data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifierSparseDatas(const TArray<FName>& Names, const FPhysicsControlModifierSparseData ModifierData);
+	UE_API void SetBodyModifierSparseDatas(const TArray<FName>& Names, const FPhysicsControlModifierSparseData ModifierData);
 
 	/**
 	 * Modifies existing Body Modifier Data
@@ -1092,7 +1094,7 @@ public:
 	 * @param ModifierData The new data
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifierSparseDatasInSet(const FName Set, const FPhysicsControlModifierSparseData ModifierData);
+	UE_API void SetBodyModifierSparseDatasInSet(const FName Set, const FPhysicsControlModifierSparseData ModifierData);
 
 	/**
 	 * Sets the kinematic target transform for a body modifier. 
@@ -1106,7 +1108,7 @@ public:
 	 * @return true if the body modifier was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetBodyModifierKinematicTarget(
+	UE_API bool SetBodyModifierKinematicTarget(
 		const FName    Name,
 		const FVector  KinematicTargetPosition, 
 		const FRotator KinematicTargetOrienation,
@@ -1120,7 +1122,7 @@ public:
 	 * @return true if the body modifier was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetBodyModifierMovementType(
+	UE_API bool SetBodyModifierMovementType(
 		const FName                Name,
 		const EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated);
 
@@ -1132,7 +1134,7 @@ public:
 	 * @param MovementType Whether to enable/disable simulation on the bodies
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersMovementType(
+	UE_API void SetBodyModifiersMovementType(
 		const TArray<FName>&       Names,
 		const EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated);
 
@@ -1144,7 +1146,7 @@ public:
 	 * @param MovementType Whether to enable/disable simulation on the bodies
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersInSetMovementType(
+	UE_API void SetBodyModifiersInSetMovementType(
 		const FName                Set,
 		const EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated);
 
@@ -1156,7 +1158,7 @@ public:
 	 * @return true if the body modifier was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetBodyModifierCollisionType(
+	UE_API bool SetBodyModifierCollisionType(
 		const FName                   Name,
 		const ECollisionEnabled::Type CollisionType = ECollisionEnabled::QueryAndPhysics);
 
@@ -1168,7 +1170,7 @@ public:
 	 * @param CollisionType Collision type to set on the bodies
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersCollisionType(
+	UE_API void SetBodyModifiersCollisionType(
 		const TArray<FName>&          Names,
 		const ECollisionEnabled::Type CollisionType = ECollisionEnabled::QueryAndPhysics);
 
@@ -1180,7 +1182,7 @@ public:
 	 * @param CollisionType Collision type to set on the bodies
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersInSetCollisionType(
+	UE_API void SetBodyModifiersInSetCollisionType(
 		const FName                   Set,
 		const ECollisionEnabled::Type CollisionType = ECollisionEnabled::QueryAndPhysics);
 
@@ -1192,7 +1194,7 @@ public:
 	 * @return true if the body modifier was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetBodyModifierGravityMultiplier(
+	UE_API bool SetBodyModifierGravityMultiplier(
 		const FName Name,
 		const float GravityMultiplier = 1.0f);
 
@@ -1204,7 +1206,7 @@ public:
 	 * @param GravityMultiplier The amount of gravity to apply when simulating
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersGravityMultiplier(
+	UE_API void SetBodyModifiersGravityMultiplier(
 		const TArray<FName>& Names,
 		const float          GravityMultiplier = 1.0f);
 
@@ -1216,7 +1218,7 @@ public:
 	 * @param GravityMultiplier The amount of gravity to apply when simulating
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersInSetGravityMultiplier(
+	UE_API void SetBodyModifiersInSetGravityMultiplier(
 		const FName Set,
 		const float GravityMultiplier = 1.0f);
 
@@ -1229,7 +1231,7 @@ public:
 	 * @return true if the body modifier was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetBodyModifierPhysicsBlendWeight(
+	UE_API bool SetBodyModifierPhysicsBlendWeight(
 		const FName Name,
 		const float PhysicsBlendWeight = 1.0f);
 
@@ -1242,7 +1244,7 @@ public:
 	 *        animation and that coming from simulation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersPhysicsBlendWeight(
+	UE_API void SetBodyModifiersPhysicsBlendWeight(
 		const TArray<FName>& Names,
 		const float          PhysicsBlendWeight = 1.0f);
 
@@ -1255,7 +1257,7 @@ public:
 	 *        animation and that coming from simulation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersInSetPhysicsBlendWeight(
+	UE_API void SetBodyModifiersInSetPhysicsBlendWeight(
 		const FName Set,
 		const float PhysicsBlendWeight = 1.0f);
 
@@ -1268,7 +1270,7 @@ public:
 	 * @return true if the body modifier was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetBodyModifierUseSkeletalAnimation(
+	UE_API bool SetBodyModifierUseSkeletalAnimation(
 		const FName Name,
 		const bool  bUseSkeletalAnimation);
 
@@ -1282,7 +1284,7 @@ public:
 	 *        body is part of a skeletal mesh.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersUseSkeletalAnimation(
+	UE_API void SetBodyModifiersUseSkeletalAnimation(
 		const TArray<FName>& Names,
 		const bool           bUseSkeletalAnimation);
 
@@ -1296,7 +1298,7 @@ public:
 	 *        body is part of a skeletal mesh.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersInSetUseSkeletalAnimation(
+	UE_API void SetBodyModifiersInSetUseSkeletalAnimation(
 		const FName Set,
 		const bool  bUseSkeletalAnimation);
 
@@ -1311,7 +1313,7 @@ public:
 	 * @return true if the body modifier was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetBodyModifierUpdateKinematicFromSimulation(
+	UE_API bool SetBodyModifierUpdateKinematicFromSimulation(
 		const FName Name,
 		const bool  bUpdateKinematicFromSimulation);
 
@@ -1326,7 +1328,7 @@ public:
 	 *        dynamic ones.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersUpdateKinematicFromSimulation(
+	UE_API void SetBodyModifiersUpdateKinematicFromSimulation(
 		const TArray<FName>& Names,
 		const bool           bUpdateKinematicFromSimulation);
 
@@ -1341,7 +1343,7 @@ public:
 	 *        dynamic ones.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetBodyModifiersInSetUpdateKinematicFromSimulation(
+	UE_API void SetBodyModifiersInSetUpdateKinematicFromSimulation(
 		const FName Set,
 		const bool  bUpdateKinematicFromSimulation);
 
@@ -1361,7 +1363,7 @@ public:
 	 * be made to work in the space of another object (or a bone if that is a skeletal mesh component)
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool CreateControlsAndBodyModifiersFromLimbBones(
+	UE_API bool CreateControlsAndBodyModifiersFromLimbBones(
 		FPhysicsControlNames&                       AllWorldSpaceControls,
 		TMap<FName, FPhysicsControlNames>&          LimbWorldSpaceControls,
 		FPhysicsControlNames&                       AllParentSpaceControls,
@@ -1383,7 +1385,7 @@ public:
 	 * be made to work in the space of another object (or a bone if that is a skeletal mesh component)
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool CreateControlsAndBodyModifiersFromPhysicsControlAsset(
+	UE_API bool CreateControlsAndBodyModifiersFromPhysicsControlAsset(
 		USkeletalMeshComponent* SkeletalMeshComponent,
 		UPrimitiveComponent*    WorldComponent,
 		FName                   WorldBoneName);
@@ -1394,7 +1396,7 @@ public:
 	 * @return true if successful, and false if the profile cannot be found.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool InvokeControlProfile(FName ProfileName);
+	UE_API bool InvokeControlProfile(FName ProfileName);
 
 	/**
 	 * Adds a Control to a Set. This will add a new set if necessary. For example, you might
@@ -1404,7 +1406,7 @@ public:
 	 * @return The new/updated set of controls, in case you want to store it
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void AddControlToSet(FPhysicsControlNames& NewSet, const FName Control, const FName Set);
+	UE_API void AddControlToSet(FPhysicsControlNames& NewSet, const FName Control, const FName Set);
 
 	/**
 	 * Adds Controls to a Set. This will add a new set if necessary. For example, you might
@@ -1414,13 +1416,13 @@ public:
 	 * @return The new/updated set of controls, in case you want to store it
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void AddControlsToSet(FPhysicsControlNames& NewSet, const TArray<FName>& Controls, const FName Set);
+	UE_API void AddControlsToSet(FPhysicsControlNames& NewSet, const TArray<FName>& Controls, const FName Set);
 
 	/**
 	 * Returns a reference to all the control names that have been created.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	const TArray<FName>& GetAllControlNames() const;
+	UE_API const TArray<FName>& GetAllControlNames() const;
 
 	/**
 	 * Returns a reference to all the control names that have been created and are in the specified 
@@ -1428,13 +1430,13 @@ public:
 	 * "ParentSpace" and things like "WorldSpace-ArmLeft", depending on how controls have been created.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	const TArray<FName>& GetControlNamesInSet(const FName Set) const;
+	UE_API const TArray<FName>& GetControlNamesInSet(const FName Set) const;
 
 	/**
 	 * Returns a reference to all the body modifier names that have been created.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	const TArray<FName>& GetAllBodyModifierNames() const;
+	UE_API const TArray<FName>& GetAllBodyModifierNames() const;
 
 	/**
 	 * Returns a reference to all the body modifier names that have been created and are in the specified
@@ -1442,7 +1444,7 @@ public:
 	 * "ArmLeft", depending on how body modifiers have been created.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	const TArray<FName>& GetBodyModifierNamesInSet(const FName Set) const;
+	UE_API const TArray<FName>& GetBodyModifierNamesInSet(const FName Set) const;
 
 	/**
 	 * Adds a BodyModifier to a Set. This will add a new set if necessary. For example, you might
@@ -1450,7 +1452,7 @@ public:
 	 * foot body modifiers.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void AddBodyModifierToSet(FPhysicsControlNames& NewSet, const FName BodyModifier, const FName Set);
+	UE_API void AddBodyModifierToSet(FPhysicsControlNames& NewSet, const FName BodyModifier, const FName Set);
 
 	/**
 	 * Adds BodyModifiers to a Set. This will add a new set if necessary. For example, you might
@@ -1458,19 +1460,19 @@ public:
 	 * arm body modifiers.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void AddBodyModifiersToSet(FPhysicsControlNames& NewSet, const TArray<FName>& BodyModifiers, const FName Set);
+	UE_API void AddBodyModifiersToSet(FPhysicsControlNames& NewSet, const TArray<FName>& BodyModifiers, const FName Set);
 
 	/**
 	 * Returns the names of all sets containing the control (may be empty - e.g. if it doesn't exist)
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FName> GetSetsContainingControl(const FName Control) const;
+	UE_API TArray<FName> GetSetsContainingControl(const FName Control) const;
 
 	/**
 	 * Returns the names of all sets containing the body modifier (may be empty - e.g. if it doesn't exist)
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FName> GetSetsContainingBodyModifier(const FName Control) const;
+	UE_API TArray<FName> GetSetsContainingBodyModifier(const FName Control) const;
 
 	/**
 	 * Gets the transforms of the requested bones that will be used as targets (in world space). Targets for bones 
@@ -1480,7 +1482,7 @@ public:
 	 * own targets.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FTransform> GetCachedBoneTransforms(
+	UE_API TArray<FTransform> GetCachedBoneTransforms(
 		const USkeletalMeshComponent* SkeletalMeshComponent,
 		const TArray<FName>&          BoneNames);
 
@@ -1492,7 +1494,7 @@ public:
 	 * own targets.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FVector> GetCachedBonePositions(
+	UE_API TArray<FVector> GetCachedBonePositions(
 		const USkeletalMeshComponent* SkeletalMeshComponent,
 		const TArray<FName>&          BoneNames);
 
@@ -1504,7 +1506,7 @@ public:
 	 * own targets.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	TArray<FRotator> GetCachedBoneOrientations(
+	UE_API TArray<FRotator> GetCachedBoneOrientations(
 		const USkeletalMeshComponent* SkeletalMeshComponent,
 		const TArray<FName>&          BoneNames);
 
@@ -1516,7 +1518,7 @@ public:
 	 * own targets.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	FTransform GetCachedBoneTransform(
+	UE_API FTransform GetCachedBoneTransform(
 		const USkeletalMeshComponent* SkeletalMeshComponent,
 		const FName                   BoneName);
 
@@ -1528,7 +1530,7 @@ public:
 	 * own targets.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	FVector GetCachedBonePosition(
+	UE_API FVector GetCachedBonePosition(
 		const USkeletalMeshComponent* SkeletalMeshComponent,
 		const FName                   BoneName);
 
@@ -1540,7 +1542,7 @@ public:
 	 * own targets.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	FRotator GetCachedBoneOrientation(
+	UE_API FRotator GetCachedBoneOrientation(
 		const USkeletalMeshComponent* SkeletalMeshComponent,
 		const FName                   BoneName);
 
@@ -1553,7 +1555,7 @@ public:
 	 * @return true if successful, and false if no cached target can be found for the bone.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool SetCachedBoneData(
+	UE_API bool SetCachedBoneData(
 		const USkeletalMeshComponent* SkeletalMeshComponent,
 		const FName                   BoneName, 
 		const FTransform&             TM);
@@ -1563,7 +1565,7 @@ public:
 	 * the pose is changed suddenly and you don't want this change to show up in the simulated velocities.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void SetCachedBoneVelocitiesToZero();
+	UE_API void SetCachedBoneVelocitiesToZero();
 
 	/**
 	 * This flags the body associated with the modifier to set (using teleport) its position and velocity to 
@@ -1575,7 +1577,7 @@ public:
 	 * @return true if the body modifier is found (even if no cached target is found), and false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool ResetBodyModifierToCachedBoneTransform(
+	UE_API bool ResetBodyModifierToCachedBoneTransform(
 		const FName                        Name,
 		const EResetToCachedTargetBehavior Behavior = EResetToCachedTargetBehavior::ResetImmediately);
 
@@ -1583,7 +1585,7 @@ public:
 	 * Calls ResetBodyModifierToCachedTarget for each of the body modifiers
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void ResetBodyModifiersToCachedBoneTransforms(
+	UE_API void ResetBodyModifiersToCachedBoneTransforms(
 		const TArray<FName>&               Names,
 		const EResetToCachedTargetBehavior Behavior = EResetToCachedTargetBehavior::ResetImmediately);
 
@@ -1591,17 +1593,17 @@ public:
 	 * Calls ResetBodyModifierToCachedTarget for each of the body modifiers in the set
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	void ResetBodyModifiersInSetToCachedBoneTransforms(
+	UE_API void ResetBodyModifiersInSetToCachedBoneTransforms(
 		const FName                        SetName,
 		const EResetToCachedTargetBehavior Behavior = EResetToCachedTargetBehavior::ResetImmediately);
 
 	/** Indicates if a control with the name exists (doesn't produce a warning if it doesn't) */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool GetControlExists(const FName Name) const;
+	UE_API bool GetControlExists(const FName Name) const;
 
 	/** Indicates if a body modifier with the name exists (doesn't produce a warning if it doesn't) */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	bool GetBodyModifierExists(const FName Name) const;
+	UE_API bool GetBodyModifierExists(const FName Name) const;
 
 public:
 	// Public property data
@@ -1680,28 +1682,28 @@ public:
 
 public:
 	//Begin ActorComponent interface
-	virtual void OnRegister() override;
-	virtual bool ShouldCreatePhysicsState() const override;
-	virtual void OnCreatePhysicsState() override;
-	virtual void OnDestroyPhysicsState() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual bool ShouldCreatePhysicsState() const override;
+	UE_API virtual void OnCreatePhysicsState() override;
+	UE_API virtual void OnDestroyPhysicsState() override;
 	//End ActorComponent interface
 
 #if WITH_EDITOR
 	// Used by the component visualizer
-	virtual void DebugDraw(FPrimitiveDrawInterface* PDI) const;
-	virtual void DebugDrawControl(FPrimitiveDrawInterface* PDI, const FPhysicsControlRecord& Record, const FName ControlName) const;
+	UE_API virtual void DebugDraw(FPrimitiveDrawInterface* PDI) const;
+	UE_API virtual void DebugDrawControl(FPrimitiveDrawInterface* PDI, const FPhysicsControlRecord& Record, const FName ControlName) const;
 #endif
 
 protected:
 
 	// Begin UActorComponent Interface
-	virtual void InitializeComponent() override;
-	virtual void BeginDestroy() override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	// End UActorComponent Interface
 
 	// Terminates everything we have made in physics
-	void DestroyPhysicsState();
+	UE_API void DestroyPhysicsState();
 
 	/**
 	 * Retrieves the bone data for the specified bone given the skeletal mesh component.
@@ -1712,7 +1714,7 @@ protected:
 	 * @param InBoneName The name of the bone to retrieve data for
 	 * @return true if the bone and data were found, false if not (in which case warnings will be logged)
 	 */
-	bool GetBoneData(
+	UE_API bool GetBoneData(
 		UE::PhysicsControl::FBoneData&                      OutBoneData,
 		const UE::PhysicsControl::FPhysicsControlPoseData*& OutPoseData,
 		const USkeletalMeshComponent*                       InSkeletalMeshComponent,
@@ -1726,7 +1728,7 @@ protected:
 	 * @param InBoneName The name of the bone to retrieve data for
 	 * @return true if the bone and data were found, false if not (in which case warnings will be logged)
 	 */
-	bool GetModifiableBoneData(
+	UE_API bool GetModifiableBoneData(
 		UE::PhysicsControl::FBoneData*&      OutBoneData,
 		const USkeletalMeshComponent*        InSkeletalMeshComponent,
 		const FName                          InBoneName);
@@ -1734,62 +1736,62 @@ protected:
 	/**
 	 * Retrieves the control for the name. Returns a null pointer if the name cannot be found
 	 */
-	FPhysicsControl* FindControl(const FName Name);
-	const FPhysicsControl* FindControl(const FName Name) const;
+	UE_API FPhysicsControl* FindControl(const FName Name);
+	UE_API const FPhysicsControl* FindControl(const FName Name) const;
 
 	/**
 	 * Retrieves the control record for the name. Returns a null pointer if the name cannot be found
 	 */
-	FPhysicsControlRecord* FindControlRecord(const FName Name);
-	const FPhysicsControlRecord* FindControlRecord(const FName Name) const;
+	UE_API FPhysicsControlRecord* FindControlRecord(const FName Name);
+	UE_API const FPhysicsControlRecord* FindControlRecord(const FName Name) const;
 
 	/**
 	 * Updates the world-space bone positions etc for each skeleton we're tracking
 	 */
-	void UpdateCachedSkeletalBoneData(float DeltaTime);
+	UE_API void UpdateCachedSkeletalBoneData(float DeltaTime);
 
 	/**
 	 * Terminates the underlying physical constraints, resets our internal stored state for each control,
 	 * and optionally deletes all record of the controls.
 	 */
-	void ResetControls(bool bKeepControlRecords);
+	UE_API void ResetControls(bool bKeepControlRecords);
 
 	/**
 	 * Starts caching skeletal mesh poses, and registers for a tick pre-requisite
 	 */
-	void AddSkeletalMeshReferenceForCaching(USkeletalMeshComponent* SkeletalMeshComponent);
+	UE_API void AddSkeletalMeshReferenceForCaching(USkeletalMeshComponent* SkeletalMeshComponent);
 
 	/**
 	 * Stops caching skeletal mesh poses (if this is the last one), and deregisters for a tick pre-requisite.
 	 * Returns true if this was the last reference, false otherwise.
 	 */
-	bool RemoveSkeletalMeshReferenceForCaching(USkeletalMeshComponent* SkeletalMeshComponent);
+	UE_API bool RemoveSkeletalMeshReferenceForCaching(USkeletalMeshComponent* SkeletalMeshComponent);
 
 	/**
 	 * Records that a modifier is working with the skeletal mesh and stores original data if necessary
 	 */
-	void AddSkeletalMeshReferenceForModifier(USkeletalMeshComponent* SkeletalMeshComponent);
+	UE_API void AddSkeletalMeshReferenceForModifier(USkeletalMeshComponent* SkeletalMeshComponent);
 
 	/**
 	 * Records that a modifier has stopped working with the skeletal mesh and restores original data if necessary.
 	 * Returns true if this was the last reference, false otherwise.
 	 */
-	bool RemoveSkeletalMeshReferenceForModifier(USkeletalMeshComponent* SkeletalMeshComponent);
+	UE_API bool RemoveSkeletalMeshReferenceForModifier(USkeletalMeshComponent* SkeletalMeshComponent);
 
 	/** Update the constraint based on the record. */
-	void ApplyControl(FPhysicsControlRecord& Record);
+	UE_API void ApplyControl(FPhysicsControlRecord& Record);
 
 	/**
 	 * Updates the constraint strengths. Returns true if there is some strength, 
 	 * false otherwise (e.g. to skip setting targets)
 	 */
-	bool ApplyControlStrengths(FPhysicsControlRecord& Record, FConstraintInstance* ConstraintInstance);
+	UE_API bool ApplyControlStrengths(FPhysicsControlRecord& Record, FConstraintInstance* ConstraintInstance);
 
 	/**
 	 * Calculates the Target TM and velocities that will get passed to the constraint - so this 
 	 * is a target that is defined in the space of the parent body (or in world space, if it doesn't exist).
 	 */
-	void CalculateControlTargetData(
+	UE_API void CalculateControlTargetData(
 		FTransform&                  OutTargetTM, 
 		FTransform&                  OutSkeletalTargetTM,
 		FVector&                     OutTargetVelocity,
@@ -1798,26 +1800,26 @@ protected:
 		bool                         bUsePreviousSkeletalTargetTM) const;
 
 	/** Updates the body based on the modifier */
-	void ApplyBodyModifier(FPhysicsBodyModifierRecord& BodyModifier);
+	UE_API void ApplyBodyModifier(FPhysicsBodyModifierRecord& BodyModifier);
 
 	/**
 	 * This will set the kinematic target for the appropriate body based on the weighted target position and 
 	 * orientation (and whether any were found) for any controls that are related to the body modifier.
 	 */
-	void ApplyKinematicTarget(const FPhysicsBodyModifierRecord& BodyModifier) const;
+	UE_API void ApplyKinematicTarget(const FPhysicsBodyModifierRecord& BodyModifier) const;
 
 	/**
 	 * Sets the body (simulated or kinematic) to have the position/velocity etc state that has been cached. 
 	 * Has no effect if there is no cached target data.
 	 */
-	void ResetToCachedTarget(const FPhysicsBodyModifierRecord& BodyModifier) const;
+	UE_API void ResetToCachedTarget(const FPhysicsBodyModifierRecord& BodyModifier) const;
 
 	/**
 	 * Retrieves the body modifier for the name. Note that if Name is blank then the first modifier will be returned,
 	 * assuming there is one.
 	 */
-	FPhysicsBodyModifierRecord* FindBodyModifierRecord(const FName Name);
-	const FPhysicsBodyModifierRecord* FindBodyModifierRecord(const FName Name) const;
+	UE_API FPhysicsBodyModifierRecord* FindBodyModifierRecord(const FName Name);
+	UE_API const FPhysicsBodyModifierRecord* FindBodyModifierRecord(const FName Name) const;
 
 	/** 
 	 * When destroying a control or modifier, the record will normally be removed, but it can be retained if you
@@ -1830,13 +1832,13 @@ protected:
 	};
 
 	/** Destroys the control. It will optionally be removed from the array of records too */
-	bool DestroyControl(const FName Name, const EDestroyBehavior DestroyBehavior);
+	UE_API bool DestroyControl(const FName Name, const EDestroyBehavior DestroyBehavior);
 
 	/** Destroys the modifier. It will optionally be removed from the array of records too */
-	bool DestroyBodyModifier(const FName Name, const EDestroyBehavior DestroyBehavior);
+	UE_API bool DestroyBodyModifier(const FName Name, const EDestroyBehavior DestroyBehavior);
 
 	/** Applies the updates to controls and body modifiers */
-	void ApplyControlAndModifierUpdates(
+	UE_API void ApplyControlAndModifierUpdates(
 		const FPhysicsControlControlAndModifierUpdates& ControlAndModifierUpdates);
 
 protected:
@@ -1859,3 +1861,5 @@ protected:
 	// valid when calculating velocities.
 	FGraphTraversalCounter CurrentUpdateCounter;
 };
+
+#undef UE_API

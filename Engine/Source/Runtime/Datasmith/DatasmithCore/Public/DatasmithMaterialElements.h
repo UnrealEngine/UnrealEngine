@@ -209,7 +209,7 @@ public:
 
 };
 
-class DATASMITHCORE_API IDatasmithUEPbrMaterialElement : public IDatasmithBaseMaterialElement
+class IDatasmithUEPbrMaterialElement : public IDatasmithBaseMaterialElement
 {
 public:
 	virtual IDatasmithExpressionInput& GetBaseColor() = 0;

@@ -21,17 +21,17 @@ struct FMassGenericCollectorLogic : public FLODDefaultLogic
 /*
  * LOD collector which combines collection of LOD information for both Viewer and Simulation LODing when possible.
  */
-UCLASS(meta = (DisplayName = "LOD Collector"))
-class MASSLOD_API UMassLODCollectorProcessor : public UMassProcessor
+UCLASS(MinimalAPI, meta = (DisplayName = "LOD Collector"))
+class UMassLODCollectorProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassLODCollectorProcessor();
+	MASSLOD_API UMassLODCollectorProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	MASSLOD_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSLOD_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	template <bool bLocalViewersOnly>
 	void CollectLODForChunk(FMassExecutionContext& Context);

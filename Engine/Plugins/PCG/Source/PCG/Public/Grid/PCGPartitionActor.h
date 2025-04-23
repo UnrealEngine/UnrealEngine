@@ -9,6 +9,8 @@
 
 #include "PCGPartitionActor.generated.h"
 
+#define UE_API PCG_API
+
 namespace EEndPlayReason { enum Type : int; }
 
 class UPCGComponent;
@@ -19,55 +21,55 @@ class UBoxComponent;
 * The APCGPartitionActor actor is used to store grid cell data
 * and its size will be a multiple of the grid size.
 */
-UCLASS(NotBlueprintable, NotPlaceable)
-class PCG_API APCGPartitionActor : public APartitionActor
+UCLASS(MinimalAPI, NotBlueprintable, NotPlaceable)
+class APCGPartitionActor : public APartitionActor
 {
 	GENERATED_BODY()
 
 public:
-	APCGPartitionActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API APCGPartitionActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	//~Begin UObject Interface
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~End UObject Interface
 
 	//~Begin AActor Interface
-	virtual void BeginPlay();
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void GetActorBounds(bool bOnlyCollidingComponents, FVector& Origin, FVector& BoxExtent, bool bIncludeFromChildActors) const override;
-	virtual void PostRegisterAllComponents() override;
-	virtual void PostUnregisterAllComponents() override;
+	UE_API virtual void BeginPlay();
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void GetActorBounds(bool bOnlyCollidingComponents, FVector& Origin, FVector& BoxExtent, bool bIncludeFromChildActors) const override;
+	UE_API virtual void PostRegisterAllComponents() override;
+	UE_API virtual void PostUnregisterAllComponents() override;
 #if WITH_EDITOR
-	virtual AActor* GetSceneOutlinerParent() const override;
+	UE_API virtual AActor* GetSceneOutlinerParent() const override;
 	virtual bool ShouldExport() override { return false; }
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) override { return false; }
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual bool IsSelectable() const override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool IsSelectable() const override;
 #endif
 	//~End AActor Interface
 
 #if WITH_EDITOR
 	//~Begin APartitionActor Interface
-	virtual uint32 GetDefaultGridSize(UWorld* InWorld) const override;
+	UE_API virtual uint32 GetDefaultGridSize(UWorld* InWorld) const override;
 	virtual bool ShouldIncludeGridSizeInLabel() const override { return true; }
-	virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
-	virtual bool IsUserManaged() const override;
+	UE_API virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
+	UE_API virtual bool IsUserManaged() const override;
 	//~End APartitionActor Interface
 
 	// Called from PCGActorAndComponentMapping in case we are dealing with an older PCGPartitionActor
-	void UpdateUse2DGridIfNeeded(bool bInUse2DGrid);
+	UE_API void UpdateUse2DGridIfNeeded(bool bInUse2DGrid);
 #endif
 
-	FBox GetFixedBounds() const;
-	FIntVector GetGridCoord() const;
+	UE_API FBox GetFixedBounds() const;
+	UE_API FIntVector GetGridCoord() const;
 
 	UFUNCTION(BlueprintCallable, Category = "PCG", meta= (DisplayName="Get PCG Grid Size"))
 	int64 BP_GetPCGGridSize() const { return (int64)GetPCGGridSize(); }
 
 	uint32 GetPCGGridSize() const { return PCGGridSize; }
-	FPCGGridDescriptor GetGridDescriptor() const;
+	UE_API FPCGGridDescriptor GetGridDescriptor() const;
 
 	bool IsUsing2DGrid() const { return bUse2DGrid; }
 
@@ -76,73 +78,73 @@ public:
 	bool IsRuntimeGenerated() const { return bIsRuntimeGenerated; }
 
 	/** Forces the actor location to change even if its mobility is static. */
-	bool Teleport(const FVector& NewLocation);
+	UE_API bool Teleport(const FVector& NewLocation);
 
 	/** Register with the PCG Subsystem. */
-	void RegisterPCG();
+	UE_API void RegisterPCG();
 
 	/** Unregister with the PCG Subsystem. */
-	void UnregisterPCG();
+	UE_API void UnregisterPCG();
 
-	void AddGraphInstance(UPCGComponent* OriginalComponent);
-	void RemapGraphInstance(const UPCGComponent* OldOriginalComponent, UPCGComponent* NewOriginalComponent);
-	bool RemoveGraphInstance(UPCGComponent* OriginalComponent);
+	UE_API void AddGraphInstance(UPCGComponent* OriginalComponent);
+	UE_API void RemapGraphInstance(const UPCGComponent* OldOriginalComponent, UPCGComponent* NewOriginalComponent);
+	UE_API bool RemoveGraphInstance(UPCGComponent* OriginalComponent);
 
 	UE_DEPRECATED(5.6, "This function will be removed")
-	void CleanupDeadGraphInstances(bool bRemoveNonNullOnly = false);
+	UE_API void CleanupDeadGraphInstances(bool bRemoveNonNullOnly = false);
 
 	// When a local component is destroyed. It calls this function. We make sure we don't keep mappings that are dead.
-	void RemoveLocalComponent(UPCGComponent* LocalComponent);
+	UE_API void RemoveLocalComponent(UPCGComponent* LocalComponent);
 
 	/** To be called after the creation of a new actor to set the grid guid and size. */
 	UE_DEPRECATED(5.5, "Use FPCGGridDescriptor version")
 	void PostCreation(const FGuid& InGridGUID, uint32 InGridSize) { }
 
-	void PostCreation(const FPCGGridDescriptor& GridDescriptor);
+	UE_API void PostCreation(const FPCGGridDescriptor& GridDescriptor);
 
 	/** [Game thread only] Return if the actor is safe for deletion, meaning no generation is currently running on all original components. */
-	bool IsSafeForDeletion() const;
+	UE_API bool IsSafeForDeletion() const;
 
 	/** Return an array of all the PCGComponents on this actor */
-	TSet<TObjectPtr<UPCGComponent>> GetAllLocalPCGComponents() const;
+	UE_API TSet<TObjectPtr<UPCGComponent>> GetAllLocalPCGComponents() const;
 
 	/** Return a set of all the PCGComponents linked to this actor */
-	TSet<TObjectPtr<UPCGComponent>> GetAllOriginalPCGComponents() const;
+	UE_API TSet<TObjectPtr<UPCGComponent>> GetAllOriginalPCGComponents() const;
 
 	/** Return true if this PA has any graph instances. */
 	bool HasGraphInstances() const { return LocalToOriginal.Num() > 0; }
 
 	/** Changes transient state for the local component matching the given original component. Returns true if PA becomes empty */
-	bool ChangeTransientState(UPCGComponent* OriginalComponent, EPCGEditorDirtyMode EditingMode);
+	UE_API bool ChangeTransientState(UPCGComponent* OriginalComponent, EPCGEditorDirtyMode EditingMode);
 
 	// TODO: Make this in-editor only; during runtime, we should keep a map of component to bounds/volume only
 	// and preferably precompute the intersection, so this would make it easier/possible to not have the original actor in game version.
 	UFUNCTION(BlueprintCallable, Category = "PCG|PartitionActor")
-	UPCGComponent* GetLocalComponent(const UPCGComponent* OriginalComponent) const;
+	UE_API UPCGComponent* GetLocalComponent(const UPCGComponent* OriginalComponent) const;
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|PartitionActor")
-	UPCGComponent* GetOriginalComponent(const UPCGComponent* LocalComponent) const;
+	UE_API UPCGComponent* GetOriginalComponent(const UPCGComponent* LocalComponent) const;
 
 	UE_DEPRECATED(5.5, "PCGGuid is deprecated")
 	UPROPERTY()
 	FGuid PCGGuid;
 
 private:
-	void CleanupDeadGraphInstancesInternal();
+	UE_API void CleanupDeadGraphInstancesInternal();
 
-	UPCGSubsystem* GetSubsystem() const;
+	UE_API UPCGSubsystem* GetSubsystem() const;
 
 	friend class FPCGActorAndComponentMapping;
 #if WITH_EDITOR
-	void UpdateBoundsComponentExtents();
-	void SetInvalidForPCG();
+	UE_API void UpdateBoundsComponentExtents();
+	UE_API void SetInvalidForPCG();
 
 	friend struct FPCGWorldPartitionBuilder;
-	TSoftObjectPtr<UPCGComponent> GetOriginalComponentSoftObjectPtr(UPCGComponent* LocalComponent) const;
+	UE_API TSoftObjectPtr<UPCGComponent> GetOriginalComponentSoftObjectPtr(UPCGComponent* LocalComponent) const;
 #endif // WITH_EDITOR
 
-	void RebuildOriginalToLocal();
-	UPCGComponent* GetLocalComponent(const UPCGComponent* OriginalComponent, bool bRebuildMappingOnNullEntries) const;
+	UE_API void RebuildOriginalToLocal();
+	UE_API UPCGComponent* GetLocalComponent(const UPCGComponent* OriginalComponent, bool bRebuildMappingOnNullEntries) const;
 
 	// Note: this map is not a property and not serialized since we will rebuild it from the LocalToOriginal
 	mutable TMap<TObjectKey<UPCGComponent>, TObjectPtr<UPCGComponent>> OriginalToLocal;
@@ -191,9 +193,9 @@ public:
 	 * This does not respect traditional PA name contents like GridGuid, ShouldIncludeGridSizeInName, or ContextHash.
 	 */
 	UE_DEPRECATED(5.5, "Use FPCGGridDescriptor version")
-	static FString GetPCGPartitionActorName(uint32 GridSize, const FIntVector& GridCoords, bool bRuntimeGenerated);
+	static UE_API FString GetPCGPartitionActorName(uint32 GridSize, const FIntVector& GridCoords, bool bRuntimeGenerated);
 
-	static FString GetPCGPartitionActorName(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords);
+	static UE_API FString GetPCGPartitionActorName(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords);
 
 #if WITH_EDITOR
 	bool IsInvalidForPCG() const { return bIsInvalidForPCG; }
@@ -201,3 +203,5 @@ public:
 };
 
 DEFINE_ACTORDESC_TYPE(APCGPartitionActor, FPCGPartitionActorDesc);
+
+#undef UE_API

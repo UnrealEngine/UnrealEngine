@@ -5,6 +5,8 @@
 
 #include "MidiTrack.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 using FMidiEventList = TArray<FMidiEvent>;
 class FMidiWriter;
 
@@ -15,29 +17,29 @@ class FMidiWriter;
 	* standard midi file.
 	*/
 USTRUCT(BlueprintType, Meta = (DisplayName = "MIDI Track"))
-struct HARMONIXMIDI_API FMidiTrack
+struct FMidiTrack
 {
 	GENERATED_BODY()
 
 public:
-	FMidiTrack();
-	FMidiTrack(const FString& name);
+	UE_API FMidiTrack();
+	UE_API FMidiTrack(const FString& name);
 
-	bool operator==(const FMidiTrack& Other) const;
+	UE_API bool operator==(const FMidiTrack& Other) const;
 
-	const FMidiEventList& GetEvents() const;  		// this will ASSERT if events aren't sorted!
-	const FMidiEventList& GetUnsortedEvents() const; // this won't sort
+	UE_API const FMidiEventList& GetEvents() const;  		// this will ASSERT if events aren't sorted!
+	UE_API const FMidiEventList& GetUnsortedEvents() const; // this won't sort
 
 	/** Do not call unless you know what you're doing! */
-	FMidiEventList& GetRawEvents();
+	UE_API FMidiEventList& GetRawEvents();
 
 	int32 GetNumEvents() const { return (int32)Events.Num(); }
 	const FMidiEvent* GetEvent(int32 index) const { return &Events[index]; }
 
-	void SetName(const FString& InName);
-	const FString* GetName() const;
+	UE_API void SetName(const FString& InName);
+	UE_API const FString* GetName() const;
 
-	void AddEvent(const FMidiEvent& Event);
+	UE_API void AddEvent(const FMidiEvent& Event);
 
 	/**
 		* This will not move the event's location in the list so that iterators into
@@ -46,19 +48,19 @@ public:
 		* after doing so.
 		* @see Sort
 		*/
-	void ChangeTick(FMidiEventList::TIterator Iterator, int32 NewTick);
+	UE_API void ChangeTick(FMidiEventList::TIterator Iterator, int32 NewTick);
 
-	void WriteStdMidi(FMidiWriter& writer) const;
+	UE_API void WriteStdMidi(FMidiWriter& writer) const;
 
-	void Sort();
+	UE_API void Sort();
 
 	void Empty() { Events.Empty(); }
-	void ClearEventsAfter(int32 Tick, bool IncludeTick);
-	void ClearEventsBefore(int32 Tick, bool IncludeTick);
+	UE_API void ClearEventsAfter(int32 Tick, bool IncludeTick);
+	UE_API void ClearEventsBefore(int32 Tick, bool IncludeTick);
 
 	int32 GetPrimaryMidiChannel() const { return PrimaryMidiChannel; }
 
-	int32 CopyEvents(FMidiTrack& SourceTrack, int32 FromTick, int32 ThruTick, int32 TickOffset = 0,
+	UE_API int32 CopyEvents(FMidiTrack& SourceTrack, int32 FromTick, int32 ThruTick, int32 TickOffset = 0,
 		bool Clear = true, int32 MinNote = 0, int32 MaxNote = 127, int32 NoteTranspose = 0, bool FilterTrackName = true);
 
 	const FString& GetTextAtIndex(int32 Index) const
@@ -72,7 +74,7 @@ public:
 	const FMidiTextRepository* GetTextRepository() const { return &Strings; }
 	FString GetTextForMsg(const FMidiMsg& Message) const { check(Message.MsgType() == FMidiMsg::EType::Text); return GetTextAtIndex(Message.GetTextIndex()); }
 
-	SIZE_T GetAllocatedSize() const;
+	UE_API SIZE_T GetAllocatedSize() const;
 
 private:
 	UPROPERTY()
@@ -84,3 +86,5 @@ private:
 	UPROPERTY()
 	TArray<FString> Strings;
 };
+
+#undef UE_API

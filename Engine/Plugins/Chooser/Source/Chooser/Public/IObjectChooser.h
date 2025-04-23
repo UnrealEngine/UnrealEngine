@@ -17,13 +17,13 @@
 
 #define CHOOSER_DEBUGGING_ENABLED ((CHOOSER_TRACE_ENABLED) || (WITH_EDITOR))
 
-UINTERFACE(NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class CHOOSER_API UObjectChooser : public UInterface
+UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+class UObjectChooser : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class CHOOSER_API IObjectChooser
+class IObjectChooser
 {
 	GENERATED_BODY()
 public:
@@ -31,7 +31,7 @@ public:
 };
 
 #if CHOOSER_DEBUGGING_ENABLED
-struct CHOOSER_API FChooserDebuggingInfo
+struct FChooserDebuggingInfo
 {
 	const UObject* CurrentChooser = nullptr;
 	bool bCurrentDebugTarget = false;
@@ -40,7 +40,7 @@ struct CHOOSER_API FChooserDebuggingInfo
 
 
 USTRUCT()
-struct CHOOSER_API FChooserEvaluationInputObject
+struct FChooserEvaluationInputObject
 {
 	GENERATED_BODY()
 	FChooserEvaluationInputObject() {}
@@ -49,7 +49,7 @@ struct CHOOSER_API FChooserEvaluationInputObject
 };
 
 USTRUCT(BlueprintType)
-struct CHOOSER_API FChooserEvaluationContext
+struct FChooserEvaluationContext
 {
 	FChooserEvaluationContext() {}
 	FChooserEvaluationContext(UObject* ContextObject)
@@ -103,7 +103,7 @@ struct CHOOSER_API FChooserEvaluationContext
 };
 
 USTRUCT()
-struct CHOOSER_API FObjectChooserBase
+struct FObjectChooserBase
 {
 	GENERATED_BODY()
 

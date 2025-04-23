@@ -21,8 +21,8 @@ namespace PCGLevelToAssetConstants
 }
 
 /** Container for PCG data exported as standalone objects */
-UCLASS(hidecategories=Object, BlueprintType, ClassGroup=(Procedural))
-class PCG_API UPCGDataAsset : public UObject
+UCLASS(MinimalAPI, hidecategories=Object, BlueprintType, ClassGroup=(Procedural))
+class UPCGDataAsset : public UObject
 {
 	GENERATED_BODY()
 

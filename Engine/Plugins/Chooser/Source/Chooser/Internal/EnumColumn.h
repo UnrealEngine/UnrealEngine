@@ -9,6 +9,8 @@
 #include "Serialization/MemoryReader.h"
 #include "EnumColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 struct FBindingChainElement;
 
 UENUM()
@@ -22,7 +24,7 @@ enum class EEnumColumnCellValueComparison
 };
 
 USTRUCT(DisplayName = "Enum Property Binding")
-struct CHOOSER_API FEnumContextProperty : public FChooserParameterEnumBase
+struct FEnumContextProperty : public FChooserParameterEnumBase
 {
 	GENERATED_BODY()
 	
@@ -32,8 +34,8 @@ struct CHOOSER_API FEnumContextProperty : public FChooserParameterEnumBase
 	UPROPERTY(EditAnywhere, Meta = (BindingType = "enum", BindingColor = "BytePinTypeColor"), Category = "Binding")
 	FChooserEnumPropertyBinding Binding;
 
-	virtual bool GetValue(FChooserEvaluationContext& Context, uint8& OutResult) const override;
-	virtual bool SetValue(FChooserEvaluationContext& Context, uint8 InValue) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, uint8& OutResult) const override;
+	UE_API virtual bool SetValue(FChooserEvaluationContext& Context, uint8 InValue) const override;
 
 	virtual void PostLoad() override
 	{
@@ -85,7 +87,7 @@ struct FChooserEnumRowData
 
 
 USTRUCT(Meta=(Hidden))
-struct CHOOSER_API FEnumColumnBase : public FChooserColumnBase
+struct FEnumColumnBase : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	
@@ -93,11 +95,11 @@ struct CHOOSER_API FEnumColumnBase : public FChooserColumnBase
 };
 
 USTRUCT(DisplayName = "Enum", Meta = (Category = "Filter", Tooltip = "A column that filters rows based on the value of an Enum, with Equal Not Equal, or Any as cell comparison options."))
-struct CHOOSER_API FEnumColumn : public FEnumColumnBase
+struct FEnumColumn : public FEnumColumnBase
 {
 	GENERATED_BODY()
 public:
-	FEnumColumn();
+	UE_API FEnumColumn();
 
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterEnumBase", ToolTip="The Enum property this column will filter based on"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -112,7 +114,7 @@ public:
 	// should match the length of the Results array
 	TArray<FChooserEnumRowData> RowValues;
 
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 	
 #if WITH_EDITOR
 	const UEnum* GetEnum() const 
@@ -137,20 +139,20 @@ public:
 		Reader << TestValue;
 	}
 	
-	virtual void AddToDetails (FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails (FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 
-	virtual void EnumChanged(const UEnum* Enum) override;
+	UE_API virtual void EnumChanged(const UEnum* Enum) override;
 #endif
 	
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterEnumBase);
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 };
 
 // deprecated class version for converting old data
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ChooserParameterEnum_ContextProperty : public UObject, public IChooserParameterEnum
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ChooserParameterEnum_ContextProperty : public UObject, public IChooserParameterEnum
 {
 	GENERATED_BODY()
 public:
@@ -165,8 +167,8 @@ public:
 	}
 };
 
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ChooserColumnEnum : public UObject, public IChooserColumn
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ChooserColumnEnum : public UObject, public IChooserColumn
 {
 	GENERATED_BODY()
 public:
@@ -193,3 +195,5 @@ public:
 		Column.RowValues = RowValues;
 	}
 };
+
+#undef UE_API

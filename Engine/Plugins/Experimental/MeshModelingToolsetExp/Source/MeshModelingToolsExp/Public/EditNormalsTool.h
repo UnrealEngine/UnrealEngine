@@ -13,6 +13,8 @@
 #include "Selections/GeometrySelection.h"
 #include "EditNormalsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 // predeclarations
 struct FMeshDescription;
@@ -24,15 +26,15 @@ class UGeometrySelectionVisualizationProperties;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UEditNormalsToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UEditNormalsToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -42,13 +44,13 @@ public:
 /**
  * Standard properties
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UEditNormalsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UEditNormalsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	UEditNormalsToolProperties();
+	UE_API UEditNormalsToolProperties();
 
 	bool WillTopologyChange()
 	{
@@ -102,14 +104,14 @@ public:
  * Factory with enough info to spawn the background-thread Operator to do a chunk of work for the tool
  *  stores a pointer to the tool and enough info to know which specific operator it should spawn
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UEditNormalsOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UEditNormalsOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UEditNormalsTool> Tool;
@@ -121,8 +123,8 @@ public:
 /**
  * Simple Mesh Normal Updating Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UEditNormalsTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UEditNormalsTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
@@ -130,25 +132,25 @@ public:
 
 	friend UEditNormalsOperatorFactory;
 
-	UEditNormalsTool();
+	UE_API UEditNormalsTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
-	virtual bool HasAccept() const override;
-	virtual bool CanAccept() const override;
+	UE_API virtual bool HasAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
 #endif
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// input selection support
-	void SetGeometrySelection(UE::Geometry::FGeometrySelection&& SelectionIn);
+	UE_API void SetGeometrySelection(UE::Geometry::FGeometrySelection&& SelectionIn);
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -173,14 +175,14 @@ protected:
 
 	FViewCameraState CameraState;
 
-	void UpdateNumPreviews();
+	UE_API void UpdateNumPreviews();
 
-	void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
+	UE_API void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
 
 
 	TSharedPtr<UE::Geometry::FPolygroupSet, ESPMode::ThreadSafe> ActiveGroupSet;
-	void OnSelectedGroupLayerChanged();
-	void UpdateActiveGroupLayer();
+	UE_API void OnSelectedGroupLayerChanged();
+	UE_API void UpdateActiveGroupLayer();
 
 	//
 	// Selection. Only used when the tool is run with one target
@@ -209,3 +211,5 @@ protected:
 	// polygroup referenced by the operator while using the tool.
 	TSharedPtr<UE::Geometry::FPolygroupSet, ESPMode::ThreadSafe> InputGeometrySelectionPolygroupSet;
 };
+
+#undef UE_API

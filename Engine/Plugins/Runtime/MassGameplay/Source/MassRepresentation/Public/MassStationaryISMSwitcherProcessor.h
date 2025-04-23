@@ -5,6 +5,8 @@
 #include "MassProcessor.h"
 #include "MassStationaryISMSwitcherProcessor.generated.h"
 
+#define UE_API MASSREPRESENTATION_API
+
 
 struct FMassExecutionContext;
 
@@ -19,7 +21,7 @@ namespace UE::Mass::Signals
  * disabling of processing for individual entities of given archetype.
  */
 USTRUCT()
-struct MASSREPRESENTATION_API FMassStationaryISMSwitcherProcessorTag : public FMassTag
+struct FMassStationaryISMSwitcherProcessorTag : public FMassTag
 {
 	GENERATED_BODY();
 };
@@ -29,24 +31,26 @@ struct MASSREPRESENTATION_API FMassStationaryISMSwitcherProcessorTag : public FM
  * and check if they've switched to or away from EMassRepresentationType::StaticMeshInstance; and acordingly add or remove 
  * the entity from the appropriate FMassInstancedStaticMeshInfoArrayView.
  */
-UCLASS()
-class MASSREPRESENTATION_API UMassStationaryISMSwitcherProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassStationaryISMSwitcherProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassStationaryISMSwitcherProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UMassStationaryISMSwitcherProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	static void ProcessContext(FMassExecutionContext& Context);
+	static UE_API void ProcessContext(FMassExecutionContext& Context);
 
 protected:
 	// UMassProcessor overrides begin
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	// UMassProcessor overrides end
 	// 
 	// UMassRepresentationProcessor overrides begin
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 	// UMassRepresentationProcessor overrides end
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

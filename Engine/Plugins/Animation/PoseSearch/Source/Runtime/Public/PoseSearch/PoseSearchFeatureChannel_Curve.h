@@ -5,8 +5,10 @@
 #include "PoseSearch/PoseSearchFeatureChannel.h"
 #include "PoseSearchFeatureChannel_Curve.generated.h"
 
-UCLASS(Experimental, BlueprintType, EditInlineNew, Blueprintable, meta = (DisplayName = "Curve Channel"), CollapseCategories)
-class POSESEARCH_API UPoseSearchFeatureChannel_Curve : public UPoseSearchFeatureChannel
+#define UE_API POSESEARCH_API
+
+UCLASS(MinimalAPI, Experimental, BlueprintType, EditInlineNew, Blueprintable, meta = (DisplayName = "Curve Channel"), CollapseCategories)
+class UPoseSearchFeatureChannel_Curve : public UPoseSearchFeatureChannel
 {
 	GENERATED_BODY()
 
@@ -48,20 +50,22 @@ public:
 #endif //WITH_EDITORONLY_DATA
 
 	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(BlueprintThreadSafe, DisplayName = "Get World Curve"), Category = "Settings")
-	float BP_GetCurveValue(const UAnimInstance* AnimInstance) const;
+	UE_API float BP_GetCurveValue(const UAnimInstance* AnimInstance) const;
 
 	bool bUseBlueprintQueryOverride = false;
 
-	UPoseSearchFeatureChannel_Curve();
+	UE_API UPoseSearchFeatureChannel_Curve();
 
 	// UPoseSearchFeatureChannel interface
-	virtual bool Finalize(UPoseSearchSchema* Schema) override;
-	virtual void BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const override;
+	UE_API virtual bool Finalize(UPoseSearchSchema* Schema) override;
+	UE_API virtual void BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const override;
 
 #if WITH_EDITOR
-	virtual void FillWeights(TArrayView<float> Weights) const override;
-	virtual bool IndexAsset(UE::PoseSearch::FAssetIndexer& Indexer) const override;
-	virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
+	UE_API virtual void FillWeights(TArrayView<float> Weights) const override;
+	UE_API virtual bool IndexAsset(UE::PoseSearch::FAssetIndexer& Indexer) const override;
+	UE_API virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
 	virtual FName GetNormalizationGroup() const override { return NormalizationGroup; }
 #endif
 };
+
+#undef UE_API

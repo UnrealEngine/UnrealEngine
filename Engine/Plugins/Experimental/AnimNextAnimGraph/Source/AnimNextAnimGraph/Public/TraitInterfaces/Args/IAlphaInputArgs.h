@@ -10,6 +10,8 @@
 
 #include "IAlphaInputArgs.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 USTRUCT(meta = (DisplayName = "Alpha Input Args"))
 struct FAlphaInputTraitArgs : public FAnimNextTraitSharedData
 {
@@ -60,7 +62,7 @@ namespace UE::AnimNext
 	 * Alpha input is typically a curve / float / bool that controls the strength of some other trait.
 	 * Ex: 0 - no effect, 1 - full effect.
 	 */
-	struct ANIMNEXTANIMGRAPH_API IAlphaInputArgs : ITraitInterface
+	struct IAlphaInputArgs : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IAlphaInputArgs)
 
@@ -68,34 +70,34 @@ namespace UE::AnimNext
 		 * Returns the args captured by this trait interface.
 		 * Note: We return a copy as some implementations may return a temp struct & our return type is relatively cheap to copy.
 		 */
-		virtual FAlphaInputTraitArgs Get(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
+		UE_API virtual FAlphaInputTraitArgs Get(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
 
 		/**
 		 * Returns current alpha input type
 		 */
-		virtual EAnimAlphaInputType GetAlphaInputType(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
+		UE_API virtual EAnimAlphaInputType GetAlphaInputType(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
 
 		/**
 		 * Returns current alpha curve name, if any
 		 */
-		virtual FName GetAlphaCurveName(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
+		UE_API virtual FName GetAlphaCurveName(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
 
 		/**
 		 * Returns alpha value for current input. For curve types this will be 1.0, so curves should use trait args to resolve alpha in a task.
 		 *
 		 * @param DeltaTime - Time since last API call using DeltaTime (Ex: Time since last 'ComputeAlphaValue' call).
 		 */
-		virtual float GetCurrentAlphaValue(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
+		UE_API virtual float GetCurrentAlphaValue(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
 
 		/**
 		 * Returns callback to clamp alpha values, typically used for curve sampling
 		 * Note: Callback may perform a deferred write to alpha input instance data.
 		 */
-		virtual TFunction<float(float)> GetInputScaleBiasClampCallback(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
+		UE_API virtual TFunction<float(float)> GetInputScaleBiasClampCallback(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -139,3 +141,5 @@ namespace UE::AnimNext
 		const IAlphaInputArgs* GetInterface() const { return GetInterfaceTyped<IAlphaInputArgs>(); }
 	};
 }
+
+#undef UE_API

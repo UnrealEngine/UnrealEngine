@@ -7,6 +7,8 @@
 #include "HAL/ThreadSafeBool.h"
 #include "MessageEndpoint.h"
 
+#define UE_API LIVELINK_API
+
 class ULiveLinkRole;
 class ULiveLinkSourceSettings;
 struct FMessageEndpointBuilder;
@@ -18,65 +20,65 @@ struct FLiveLinkSubjectFrameMessage;
 struct FLiveLinkHeartbeatMessage;
 struct FLiveLinkClearSubject;
 
-class LIVELINK_API FLiveLinkMessageBusSource : public ILiveLinkSource
+class FLiveLinkMessageBusSource : public ILiveLinkSource
 {
 public:
 	/** Text description for a valid source. */
-	static FText ValidSourceStatus();
+	static UE_API FText ValidSourceStatus();
 	/** Text description for an invalid source. */
-	static FText InvalidSourceStatus();
+	static UE_API FText InvalidSourceStatus();
 	/** Text description for a source that has timed out. */
-	static FText TimeoutSourceStatus();
+	static UE_API FText TimeoutSourceStatus();
 
-	FLiveLinkMessageBusSource(const FText& InSourceType, const FText& InSourceMachineName, const FMessageAddress& InConnectionAddress, double InMachineTimeOffset);
+	UE_API FLiveLinkMessageBusSource(const FText& InSourceType, const FText& InSourceMachineName, const FMessageAddress& InConnectionAddress, double InMachineTimeOffset);
 
 	//~ Begin ILiveLinkSource interface
-	virtual void InitializeSettings(ULiveLinkSourceSettings* Settings) override;
-	virtual void ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid) override;
-	virtual void Update() override;
+	UE_API virtual void InitializeSettings(ULiveLinkSourceSettings* Settings) override;
+	UE_API virtual void ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid) override;
+	UE_API virtual void Update() override;
 
-	virtual bool IsSourceStillValid() const override;
+	UE_API virtual bool IsSourceStillValid() const override;
 
-	virtual bool RequestSourceShutdown() override;
+	UE_API virtual bool RequestSourceShutdown() override;
 
 	virtual FText GetSourceType() const override { return SourceType; }
 	virtual FText GetSourceMachineName() const override { return SourceMachineName; }
-	virtual FText GetSourceStatus() const override;
+	UE_API virtual FText GetSourceStatus() const override;
 
-	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override;
+	UE_API virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override;
 	//~ End ILiveLinkSource interface
 
 protected:
 	// Returns the source name to uniquely identify it among the FLiveLinkMessageBusSource classes
-	virtual const FName& GetSourceName() const;
+	UE_API virtual const FName& GetSourceName() const;
 	// This lets child classes the opportunity to add custom message handlers to the endpoint builder
-	virtual void InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder);
+	UE_API virtual void InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder);
 	// Add compress payload support annotations.
-	void AddAnnotations(TMap<FName, FString>& InOutAnnotations) const;
+	UE_API void AddAnnotations(TMap<FName, FString>& InOutAnnotations) const;
 	bool IsMessageEndpointConnected() const { return ConnectionAddress.IsValid() && MessageEndpoint.IsValid() && MessageEndpoint->IsConnected(); }
 
 	// Initialize the static data and send it to the clients
-	virtual void InitializeAndPushStaticData_AnyThread(FName SubjectName,
+	UE_API virtual void InitializeAndPushStaticData_AnyThread(FName SubjectName,
 													   TSubclassOf<ULiveLinkRole> SubjectRole,
 													   const FLiveLinkSubjectKey& SubjectKey,
 													   const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context,
 													   UScriptStruct* MessageTypeInfo);
 	// Initialize the frame data and send it to the clients
-	virtual void InitializeAndPushFrameData_AnyThread(FName SubjectName,
+	UE_API virtual void InitializeAndPushFrameData_AnyThread(FName SubjectName,
 													  const FLiveLinkSubjectKey& SubjectKey,
 													  const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context,
 													  UScriptStruct* MessageTypeInfo);
 
 	// Allows derived classes to provide their own timeout duration before a source is removed because the heartbeat timeout was hit
-	virtual double GetDeadSourceTimeout() const;
+	UE_API virtual double GetDeadSourceTimeout() const;
 
 	// Send the static data to the clients
-	void PushClientSubjectStaticData_AnyThread(const FLiveLinkSubjectKey& SubjectKey, TSubclassOf<ULiveLinkRole> Role, FLiveLinkStaticDataStruct&& StaticData);
+	UE_API void PushClientSubjectStaticData_AnyThread(const FLiveLinkSubjectKey& SubjectKey, TSubclassOf<ULiveLinkRole> Role, FLiveLinkStaticDataStruct&& StaticData);
 	// Send the frame data to the clients
-	void PushClientSubjectFrameData_AnyThread(const FLiveLinkSubjectKey& SubjectKey, FLiveLinkFrameDataStruct&& FrameData);
+	UE_API void PushClientSubjectFrameData_AnyThread(const FLiveLinkSubjectKey& SubjectKey, FLiveLinkFrameDataStruct&& FrameData);
 
 	// Send connect message to the provider and start the heartbeat emitter
-	virtual void SendConnectMessage();
+	UE_API virtual void SendConnectMessage();
 
 	// Send a message through the endpoint
 	template<typename MessageType>
@@ -91,7 +93,7 @@ protected:
 	}
 
 	// Start the heartbeat emitter for this connection
-	void StartHeartbeatEmitter();
+	UE_API void StartHeartbeatEmitter();
 protected:
 	// Message bus endpoint responsible for communication with the livelink provider
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> MessageEndpoint;
@@ -108,25 +110,25 @@ protected:
 	FGuid SourceGuid;
 
 private:
-	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> CreateAndInitializeMessageEndpoint();
+	UE_API TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> CreateAndInitializeMessageEndpoint();
 
 	//~ Message bus message handlers
-	void HandleHeartbeat(const FLiveLinkHeartbeatMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	void HandleClearSubject(const FLiveLinkClearSubject& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
-	void InternalHandleMessage(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	UE_API void HandleHeartbeat(const FLiveLinkHeartbeatMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	UE_API void HandleClearSubject(const FLiveLinkClearSubject& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	UE_API void InternalHandleMessage(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	//~ End Message bus message handlers
 
 	// Threadsafe update of the last active time
-	FORCEINLINE void UpdateConnectionLastActive();
+	UE_API FORCEINLINE void UpdateConnectionLastActive();
 
 	// Start discovering sources
-	void StartDiscovering();
+	UE_API void StartDiscovering();
 
 	// Stop discovering sources
-	void StopDiscovering();
+	UE_API void StopDiscovering();
 
 	// Initialize (can be used after a shutdown request)
-	void Initialize();
+	UE_API void Initialize();
 
 private:
 	// List of the roles available when the bus was opened
@@ -151,3 +153,4 @@ private:
 	bool bInitialized;
 };
 
+#undef UE_API

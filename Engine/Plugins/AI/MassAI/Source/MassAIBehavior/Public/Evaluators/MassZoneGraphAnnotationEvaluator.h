@@ -6,6 +6,8 @@
 #include "ZoneGraphTypes.h"
 #include "MassZoneGraphAnnotationEvaluator.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 struct FStateTreeExecutionContext;
 struct FMassZoneGraphAnnotationFragment;
 namespace UE::MassBehavior
@@ -17,7 +19,7 @@ namespace UE::MassBehavior
  * Evaluator to expose ZoneGraph Annotation Tags for decision-making.
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassZoneGraphAnnotationEvaluatorInstanceData
+struct FMassZoneGraphAnnotationEvaluatorInstanceData
 {
 	GENERATED_BODY()
 
@@ -26,19 +28,21 @@ struct MASSAIBEHAVIOR_API FMassZoneGraphAnnotationEvaluatorInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "ZG Annotation Tags"))
-struct MASSAIBEHAVIOR_API FMassZoneGraphAnnotationEvaluator : public FMassStateTreeEvaluatorBase
+struct FMassZoneGraphAnnotationEvaluator : public FMassStateTreeEvaluatorBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassZoneGraphAnnotationEvaluatorInstanceData;
 
-	FMassZoneGraphAnnotationEvaluator();
+	UE_API FMassZoneGraphAnnotationEvaluator();
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	UE_API virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<FMassZoneGraphAnnotationFragment> AnnotationTagsFragmentHandle;
 };
+
+#undef UE_API

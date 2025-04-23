@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,6 +7,8 @@
 #include "Engine/DataAsset.h"
 
 #include "CurveExpressionsDataAsset.generated.h"
+
+#define UE_API CURVEEXPRESSION_API
 
 
 struct FCurveExpressionAssignment
@@ -48,8 +50,8 @@ struct FExpressionData
 };
 
 
-UCLASS(BlueprintType)
-class CURVEEXPRESSION_API UCurveExpressionsDataAsset :
+UCLASS(MinimalAPI, BlueprintType)
+class UCurveExpressionsDataAsset :
 	public UDataAsset
 {
 	GENERATED_BODY()
@@ -63,14 +65,14 @@ public:
 	TSharedPtr<const FExpressionData> GetCompiledExpressionData() const { return ExpressionData; }
 
 	// UObject overrides
-	void Serialize(FArchive& Ar) override;
+	UE_API void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	
 private:
 #if WITH_EDITOR
-	void CompileExpressions();
+	UE_API void CompileExpressions();
 #endif
 	
 	UPROPERTY()
@@ -78,3 +80,5 @@ private:
 	
 	TSharedPtr<FExpressionData> ExpressionData;
 };
+
+#undef UE_API

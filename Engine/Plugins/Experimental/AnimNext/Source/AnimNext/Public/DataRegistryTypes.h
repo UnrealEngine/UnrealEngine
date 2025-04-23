@@ -9,6 +9,8 @@
 #include "ReferenceSkeleton.h"
 #include "BoneIndices.h"
 
+#define UE_API ANIMNEXT_API
+
 namespace UE::AnimNext
 {
 
@@ -57,7 +59,7 @@ private:
 
 } // end namespace Private
 
-struct ANIMNEXT_API FDataHandle
+struct FDataHandle
 {
 	FDataHandle() = default;
 
@@ -66,7 +68,7 @@ struct ANIMNEXT_API FDataHandle
 	{
 	}
 
-	~FDataHandle();
+	UE_API ~FDataHandle();
 
 	FDataHandle(const FDataHandle& Other)
 		: AllocatedBlock(Other.AllocatedBlock)
@@ -169,3 +171,5 @@ enum class ETransformFlags : uint8
 
 
 } // namespace UE::AnimNext
+
+#undef UE_API

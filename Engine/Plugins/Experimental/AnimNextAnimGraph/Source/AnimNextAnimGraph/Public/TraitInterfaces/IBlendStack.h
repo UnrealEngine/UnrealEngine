@@ -11,6 +11,8 @@
 #include "Module/ModuleHandle.h"
 #include "Animation/BlendProfile.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	/**
@@ -18,7 +20,7 @@ namespace UE::AnimNext
 	 *
 	 * This interface exposes anything needed to push a new subgraph
 	 */
-	struct ANIMNEXTANIMGRAPH_API IBlendStack : ITraitInterface
+	struct IBlendStack : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IBlendStack)
 
@@ -80,18 +82,18 @@ namespace UE::AnimNext
 
 		// Pushes a new subgraph along with blend settings defined in GraphRequest. Outputs the in-place created subgraph OutGraphInstance.
 		// @return the child index of the new graph, or INDEX_NONE if we could not push a graph
-		virtual int32 PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const;
+		UE_API virtual int32 PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const;
 
 		// Gets the graph request info from the most recent PushGraph
 		// @return the child index of the active graph, or INDEX_NONE if no active graph was found
-		virtual int32 GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const;
+		UE_API virtual int32 GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const;
 
 		// Gets the graph request for the specified child index
-		virtual IBlendStack::FGraphRequestPtr GetGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const;
+		UE_API virtual IBlendStack::FGraphRequestPtr GetGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -124,3 +126,5 @@ namespace UE::AnimNext
 		const IBlendStack* GetInterface() const { return GetInterfaceTyped<IBlendStack>(); }
 	};
 }
+
+#undef UE_API

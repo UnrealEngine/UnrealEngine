@@ -8,6 +8,8 @@
 #include "MassEntitySpawnDataGeneratorBase.h"
 #include "MassSpawner.generated.h"
 
+#define UE_API MASSSPAWNER_API
+
 class UBillboardComponent;
 struct FStreamableHandle;
 
@@ -15,69 +17,69 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMassSpawnerOnSpawningFinishedEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMassSpawnerOnDespawningFinishedEvent);
 
 /** A spawner you can put on a map and configure it to spawn different things */
-UCLASS(hidecategories = (Object, Actor, Input, Rendering, LOD, Cooking, Collision, HLOD, Partition))
-class MASSSPAWNER_API AMassSpawner : public AActor
+UCLASS(MinimalAPI, hidecategories = (Object, Actor, Input, Rendering, LOD, Cooking, Collision, HLOD, Partition))
+class AMassSpawner : public AActor
 {
 	GENERATED_BODY()
 public:
-	AMassSpawner();
+	UE_API AMassSpawner();
 
 protected:
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void PostLoad() override;
-	virtual void PostRegisterAllComponents() override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostRegisterAllComponents() override;
+	UE_API virtual void BeginDestroy() override;
 
 public:
 #if WITH_EDITOR
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Debug")
-	void DEBUG_Spawn();
+	UE_API void DEBUG_Spawn();
 
 	/** Remove all the entities */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Debug")
-	void DEBUG_Clear();
+	UE_API void DEBUG_Clear();
 #endif // WITH_EDITOR
 
 protected:
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
-	void RegisterEntityTemplates();
+	UE_API void RegisterEntityTemplates();
 
 public:
 	/**
 	 * Starts the spawning of all the agent types of this spawner
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Spawning")
-	void DoSpawning();
+	UE_API void DoSpawning();
 
 	/**
 	 * Despawn all mass agent that was spawned by this spawner
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Spawning")
-	void DoDespawning();
+	UE_API void DoDespawning();
 
 	/**
 	 * Despawn all mass agent that was spawned by this spawner, except EntitiesToIgnore.
 	 *
 	 * Any EntitiesToIgnore previously spawned by this spawner will remain spawned and tracked by this spawner.   
 	 */
-	void DoDespawning(TConstArrayView<FMassEntityHandle> EntitiesToIgnore);
+	UE_API void DoDespawning(TConstArrayView<FMassEntityHandle> EntitiesToIgnore);
 
 	UFUNCTION(BlueprintCallable, Category = "Spawning")
-	void ClearTemplates();
+	UE_API void ClearTemplates();
 
 	UFUNCTION(BlueprintCallable, Category = "Spawning")
-	void UnloadConfig();
+	UE_API void UnloadConfig();
 
 	/**
 	 * If given entity has been spawned by this MassSpawner instance then it will get destroyed and all the book keeping 
 	 * updated. Otherwise the call has no effect.
 	 * @return true if the entity got removed. False otherwise.
 	 */
-	bool DespawnEntity(const FMassEntityHandle Entity);
+	UE_API bool DespawnEntity(const FMassEntityHandle Entity);
 
 	/**
 	 * Scales the spawning counts
@@ -87,10 +89,10 @@ public:
 	void ScaleSpawningCount(float Scale) { SpawningCountScale = Scale; }
 
 	UFUNCTION(BlueprintCallable, Category = "Spawning")
-	int32 GetCount() const;
+	UE_API int32 GetCount() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Spawning")
-	float GetSpawningCountScale() const;
+	UE_API float GetSpawningCountScale() const;
 
 	/** Called once DoSpawning completes and all entities have been spawned. */
 	UPROPERTY(BlueprintAssignable)
@@ -101,12 +103,12 @@ public:
 	FMassSpawnerOnDespawningFinishedEvent OnDespawningFinishedEvent; 
 
 protected:
-	void OnPostWorldInit(UWorld* World, const UWorld::InitializationValues);
-	void SpawnGeneratedEntities(TConstArrayView<FMassEntitySpawnDataGeneratorResult> Results);
-	void OnSpawnDataGenerationFinished(TConstArrayView<FMassEntitySpawnDataGeneratorResult> Results, FMassSpawnDataGenerator* FinishedGenerator);
+	UE_API void OnPostWorldInit(UWorld* World, const UWorld::InitializationValues);
+	UE_API void SpawnGeneratedEntities(TConstArrayView<FMassEntitySpawnDataGeneratorResult> Results);
+	UE_API void OnSpawnDataGenerationFinished(TConstArrayView<FMassEntitySpawnDataGeneratorResult> Results, FMassSpawnDataGenerator* FinishedGenerator);
 
-	int32 GetSpawnCount() const;
-	UMassProcessor* GetPostSpawnProcessor(TSubclassOf<UMassProcessor> ProcessorClass);
+	UE_API int32 GetSpawnCount() const;
+	UE_API UMassProcessor* GetPostSpawnProcessor(TSubclassOf<UMassProcessor> ProcessorClass);
 
 protected:
 
@@ -164,3 +166,4 @@ namespace UE::MassSpawner
 	MASSSPAWNER_API extern float ScalabilitySpawnDensityMultiplier;
 }
 
+#undef UE_API

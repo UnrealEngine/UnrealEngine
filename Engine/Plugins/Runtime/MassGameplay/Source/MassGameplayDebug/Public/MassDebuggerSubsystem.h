@@ -7,12 +7,14 @@
 #include "MassExternalSubsystemTraits.h"
 #include "MassDebuggerSubsystem.generated.h"
 
+#define UE_API MASSGAMEPLAYDEBUG_API
+
 
 class UMassDebugVisualizationComponent;
 class AMassDebugVisualizer;
 
-UCLASS()
-class MASSGAMEPLAYDEBUG_API UMassDebuggerSubsystem : public UMassSubsystemBase
+UCLASS(MinimalAPI)
+class UMassDebuggerSubsystem : public UMassSubsystemBase
 {
 	GENERATED_BODY()
 public:
@@ -30,30 +32,30 @@ public:
 
 	void AddShape(EMassEntityDebugShape Shape, FVector Location, float Size) { Shapes[uint8(Shape)].Add(FShapeDesc(Location, Size)); }
 	const TArray<FShapeDesc>* GetShapes() const { return Shapes; }
-	void ResetDebugShapes();
+	UE_API void ResetDebugShapes();
 
 	FMassEntityHandle GetSelectedEntity() const { return SelectedEntity; }
-	void SetSelectedEntity(const FMassEntityHandle InSelectedEntity);
+	UE_API void SetSelectedEntity(const FMassEntityHandle InSelectedEntity);
 
-	void AppendSelectedEntityInfo(const FString& Info);
+	UE_API void AppendSelectedEntityInfo(const FString& Info);
 	const FString& GetSelectedEntityInfo() const { return SelectedEntityDetails; }
 	
 	/** Fetches the UMassDebugVisualizationComponent owned by lazily created DebugVisualizer */
-	UMassDebugVisualizationComponent* GetVisualizationComponent();
+	UE_API UMassDebugVisualizationComponent* GetVisualizationComponent();
 
 #if WITH_EDITORONLY_DATA
-	AMassDebugVisualizer& GetOrSpawnDebugVisualizer(UWorld& InWorld);
+	UE_API AMassDebugVisualizer& GetOrSpawnDebugVisualizer(UWorld& InWorld);
 #endif
 
 protected:
 	// USubsystem BEGIN
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	// USubsystem END
 	
-	void OnProcessingPhaseStarted(const float DeltaSeconds);
-	void PreTickProcessors();
-	void OnEntitySelected(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
+	UE_API void OnProcessingPhaseStarted(const float DeltaSeconds);
+	UE_API void PreTickProcessors();
+	UE_API void OnEntitySelected(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
 
 protected:
 	bool bCollectingData = false;
@@ -82,3 +84,5 @@ struct TMassExternalSubsystemTraits<UMassDebuggerSubsystem> final
 		ThreadSafeWrite = false,
 	};
 };
+
+#undef UE_API

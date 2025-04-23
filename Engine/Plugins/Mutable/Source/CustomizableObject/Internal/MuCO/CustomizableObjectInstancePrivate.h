@@ -15,6 +15,8 @@
 
 #include "CustomizableObjectInstancePrivate.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 namespace mu 
 {
 	class FPhysicsBody;
@@ -204,8 +206,8 @@ enum class ESkeletalMeshStatus : uint8
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECT_API UCustomizableInstancePrivate : public UObject
+UCLASS(MinimalAPI)
+class UCustomizableInstancePrivate : public UObject
 {
 public:
 	GENERATED_BODY()
@@ -233,140 +235,140 @@ public:
 	mu::FInstance::FID LiveUpdateModeInstanceID = 0;
 
 #if WITH_EDITOR
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 
-	void BindObjectDelegates(UCustomizableObject* CurrentCustomizableObject, UCustomizableObject* NewCustomizableObject);
+	UE_API void BindObjectDelegates(UCustomizableObject* CurrentCustomizableObject, UCustomizableObject* NewCustomizableObject);
 
-	void OnPostCompile();
-	void OnObjectStatusChanged(FCustomizableObjectStatus::EState Previous, FCustomizableObjectStatus::EState Next);
+	UE_API void OnPostCompile();
+	UE_API void OnObjectStatusChanged(FCustomizableObjectStatus::EState Previous, FCustomizableObjectStatus::EState Next);
 #endif
 	
 	/** Invalidates the previously generated data and retrieves information from the CObject after specific actions.
 	 *  It'll be called in the PostLoad, after Compiling the CO, and after changing the CO of the Instance. */
-	void InitCustomizableObjectData(const UCustomizableObject* InCustomizableObject);
+	UE_API void InitCustomizableObjectData(const UCustomizableObject* InCustomizableObject);
 
-	FCustomizableInstanceComponentData* GetComponentData(const FName& ComponentName);
+	UE_API FCustomizableInstanceComponentData* GetComponentData(const FName& ComponentName);
 
 	ECOInstanceFlags GetCOInstanceFlags() const { return InstanceFlagsPrivate; }
 	void SetCOInstanceFlags(ECOInstanceFlags FlagsToSet) { InstanceFlagsPrivate = (ECOInstanceFlags)(InstanceFlagsPrivate | FlagsToSet); }
 	void ClearCOInstanceFlags(ECOInstanceFlags FlagsToClear) { InstanceFlagsPrivate = (ECOInstanceFlags)(InstanceFlagsPrivate & ~FlagsToClear); }
 	bool HasCOInstanceFlags(ECOInstanceFlags FlagsToCheck) const { return (InstanceFlagsPrivate & FlagsToCheck) != 0; }
 
-	void BuildMaterials(const TSharedRef<FUpdateContextPrivate>& OperationData, UCustomizableObjectInstance* Public);
+	UE_API void BuildMaterials(const TSharedRef<FUpdateContextPrivate>& OperationData, UCustomizableObjectInstance* Public);
 
-	void ReuseTexture(UTexture2D* Texture, TSharedRef<FTexturePlatformData, ESPMode::ThreadSafe>& PlatformData);
+	UE_API void ReuseTexture(UTexture2D* Texture, TSharedRef<FTexturePlatformData, ESPMode::ThreadSafe>& PlatformData);
 
 	/** Returns the task that will be called when all assets and data are loaded, may be already completed if no assets or data needs loading.
 	 * If no StreamableManager is provided, it will load assets synchronously. */
-	UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPrivate>& OperationData);
+	UE_API UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPrivate>& OperationData);
 
-	void AdditionalAssetsAsyncLoaded(TSharedRef<FUpdateContextPrivate> OperationData, UE::Tasks::FTaskEvent Event);
+	UE_API void AdditionalAssetsAsyncLoaded(TSharedRef<FUpdateContextPrivate> OperationData, UE::Tasks::FTaskEvent Event);
 
-	void TickUpdateCloseCustomizableObjects(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates);
-	void UpdateInstanceIfNotGenerated(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates);
+	UE_API void TickUpdateCloseCustomizableObjects(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates);
+	UE_API void UpdateInstanceIfNotGenerated(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates);
 
 	// Returns true if success (?)
-	bool UpdateSkeletalMesh_PostBeginUpdate0(UCustomizableObjectInstance* Public, const TSharedRef<FUpdateContextPrivate>& OperationData);
+	UE_API bool UpdateSkeletalMesh_PostBeginUpdate0(UCustomizableObjectInstance* Public, const TSharedRef<FUpdateContextPrivate>& OperationData);
 
-	static void ReleaseMutableTexture(const FMutableImageCacheKey& MutableTextureKey, UTexture2D* Texture, struct FMutableResourceCache& Cache);
+	static UE_API void ReleaseMutableTexture(const FMutableImageCacheKey& MutableTextureKey, UTexture2D* Texture, struct FMutableResourceCache& Cache);
 
 	// Copy data generated in the mutable thread over to the instance and initializes additional data required during the update
-	void PrepareForUpdate(const TSharedRef<FUpdateContextPrivate>& OperationData);
+	UE_API void PrepareForUpdate(const TSharedRef<FUpdateContextPrivate>& OperationData);
 
 	// The following method is basically copied from PostEditChangeProperty and/or SkeletalMesh.cpp to be able to replicate PostEditChangeProperty without the editor
-	void PostEditChangePropertyWithoutEditor();
+	UE_API void PostEditChangePropertyWithoutEditor();
 	
 	/** Calls ReleaseResources on all SkeletalMeshes generated by this instance and invalidates the generated data.
 	  * It should not be called if the meshes are still in use or shared with other instances. */
-	void DiscardResources();
+	UE_API void DiscardResources();
 
 	// Releases all the mutable resources this instance holds, should only be called when it is not going to be used any more.
-	void ReleaseMutableResources(bool bCalledFromBeginDestroy, const UCustomizableObjectInstance& Instance);
+	UE_API void ReleaseMutableResources(bool bCalledFromBeginDestroy, const UCustomizableObjectInstance& Instance);
 
 	/** Set the reference SkeletalMesh, or an empty mesh, to all actors using this instance. */
-	void SetReferenceSkeletalMesh() const;
+	UE_API void SetReferenceSkeletalMesh() const;
 
-	const TArray<FAnimInstanceOverridePhysicsAsset>* GetGeneratedPhysicsAssetsForAnimInstance(TSubclassOf<UAnimInstance> AnimInstance) const;
+	UE_API const TArray<FAnimInstanceOverridePhysicsAsset>* GetGeneratedPhysicsAssetsForAnimInstance(TSubclassOf<UAnimInstance> AnimInstance) const;
 
 	/** */
 #if WITH_EDITORONLY_DATA
-	void RegenerateImportedModels();
+	UE_API void RegenerateImportedModels();
 #endif
 
 private:
 
-	void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, FCustomizableObjectComponentIndex ObjectComponentIndex);
+	UE_API void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, FCustomizableObjectComponentIndex ObjectComponentIndex);
 
-	bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh& SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, UCustomizableObject& CustomizableObject, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
-	void BuildMeshSockets(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const UModelResources& ModelResources, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, TSharedPtr<const mu::FMesh> MutableMesh);
-	void BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, UCustomizableObject& CustomizableObjectInstance, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
-	void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const USkeletalMesh* SrcSkeletalMesh, UCustomizableObject& CustomizableObject, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
-	bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const USkeletalMesh* SrcSkeletalMesh, UCustomizableObjectInstance* CustomizableObjectInstance, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
+	UE_API bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh& SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, UCustomizableObject& CustomizableObject, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
+	UE_API void BuildMeshSockets(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const UModelResources& ModelResources, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, TSharedPtr<const mu::FMesh> MutableMesh);
+	UE_API void BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, UCustomizableObject& CustomizableObjectInstance, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
+	UE_API void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const USkeletalMesh* SrcSkeletalMesh, UCustomizableObject& CustomizableObject, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
+	UE_API bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const USkeletalMesh* SrcSkeletalMesh, UCustomizableObjectInstance* CustomizableObjectInstance, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
 
-	static void BuildOrCopyClothingData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const UModelResources& CustomizableObjectInstance, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex, const TArray<TObjectPtr<UPhysicsAsset>>& ClothingPhysicsAssets);
+	static UE_API void BuildOrCopyClothingData(const TSharedRef<FUpdateContextPrivate>& OperationData, USkeletalMesh* SkeletalMesh, const UModelResources& CustomizableObjectInstance, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex, const TArray<TObjectPtr<UPhysicsAsset>>& ClothingPhysicsAssets);
 
 	// 
-	FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex);
-	const FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
+	UE_API FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex);
+	UE_API const FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
 	
 	//
-	USkeleton* MergeSkeletons(UCustomizableObject& CustomizableObject, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, FCustomizableObjectComponentIndex ObjectComponentIndex, bool& bOutCreatedNewSkeleton);
+	UE_API USkeleton* MergeSkeletons(UCustomizableObject& CustomizableObject, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, FCustomizableObjectComponentIndex ObjectComponentIndex, bool& bOutCreatedNewSkeleton);
 
 	//
-	UPhysicsAsset* GetOrBuildMainPhysicsAsset(const TSharedRef<FUpdateContextPrivate>& OperationData, TObjectPtr<class UPhysicsAsset> TamplateAsset, const mu::FPhysicsBody* PhysicsBody, bool bDisableCollisionBetweenAssets, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
+	UE_API UPhysicsAsset* GetOrBuildMainPhysicsAsset(const TSharedRef<FUpdateContextPrivate>& OperationData, TObjectPtr<class UPhysicsAsset> TamplateAsset, const mu::FPhysicsBody* PhysicsBody, bool bDisableCollisionBetweenAssets, FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
 	
 	// Create a transient texture and add it to the TextureTrackerArray
-	UTexture2D* CreateTexture(const FString& TextureName);
+	UE_API UTexture2D* CreateTexture(const FString& TextureName);
 
-	void InvalidateGeneratedData();
+	UE_API void InvalidateGeneratedData();
 
-	bool DoComponentsNeedUpdate(UCustomizableObjectInstance* CustomizableObjectInstance, const TSharedRef<FUpdateContextPrivate>& OperationData, bool& bOutEmptyMesh);
+	UE_API bool DoComponentsNeedUpdate(UCustomizableObjectInstance* CustomizableObjectInstance, const TSharedRef<FUpdateContextPrivate>& OperationData, bool& bOutEmptyMesh);
 
 	// TODO: Why is this a method?
-	void SetLastMeshId(FCustomizableObjectComponentIndex ObjectComponentIndex, int32 LODIndex, mu::FResourceID MeshId);
+	UE_API void SetLastMeshId(FCustomizableObjectComponentIndex ObjectComponentIndex, int32 LODIndex, mu::FResourceID MeshId);
 
 public:
-	bool LoadParametersFromProfile(int32 ProfileIndex);
+	UE_API bool LoadParametersFromProfile(int32 ProfileIndex);
 	
-	bool SaveParametersToProfile(int32 ProfileIndex);
+	UE_API bool SaveParametersToProfile(int32 ProfileIndex);
 	
-	bool MigrateProfileParametersToCurrentInstance(int32 ProfileIndex);
+	UE_API bool MigrateProfileParametersToCurrentInstance(int32 ProfileIndex);
 
-	void SetSelectedParameterProfileDirty();
+	UE_API void SetSelectedParameterProfileDirty();
 
-	bool IsSelectedParameterProfileDirty() const;
+	UE_API bool IsSelectedParameterProfileDirty() const;
 
-	int32 GetState() const;
+	UE_API int32 GetState() const;
 
-	void SetState(int32 InState);
+	UE_API void SetState(int32 InState);
 
-	FCustomizableObjectInstanceDescriptor& GetDescriptor() const;
+	UE_API FCustomizableObjectInstanceDescriptor& GetDescriptor() const;
 
-	void SetDescriptor(const FCustomizableObjectInstanceDescriptor& InDescriptor);
+	UE_API void SetDescriptor(const FCustomizableObjectInstanceDescriptor& InDescriptor);
 
 	/** Return true if the instance is not locked and if it's compiled. */
-	bool CanUpdateInstance() const;
+	UE_API bool CanUpdateInstance() const;
 
 	/** Finds in IntParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	int32 FindIntParameterNameIndex(const FString& ParamName) const;
+	UE_API int32 FindIntParameterNameIndex(const FString& ParamName) const;
 
 	/** Finds in FloatParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	int32 FindFloatParameterNameIndex(const FString& ParamName) const;
+	UE_API int32 FindFloatParameterNameIndex(const FString& ParamName) const;
 
 	/** Finds in BoolParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	int32 FindBoolParameterNameIndex(const FString& ParamName) const;
+	UE_API int32 FindBoolParameterNameIndex(const FString& ParamName) const;
 
 	/** Finds in VectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	int32 FindVectorParameterNameIndex(const FString& ParamName) const;
+	UE_API int32 FindVectorParameterNameIndex(const FString& ParamName) const;
 
 	/** Finds in ProjectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
-	int32 FindProjectorParameterNameIndex(const FString& ParamName) const;
+	UE_API int32 FindProjectorParameterNameIndex(const FString& ParamName) const;
 
 #if WITH_EDITOR
-	void UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false, TSharedPtr<FMutableSystemSettingsOverrides> MutableSystemSettingsOverride = nullptr);
+	UE_API void UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false, TSharedPtr<FMutableSystemSettingsOverrides> MutableSystemSettingsOverride = nullptr);
 #endif
 	
-	UCustomizableObjectInstance* GetPublic() const;
+	UE_API UCustomizableObjectInstance* GetPublic() const;
 
 	// If any components are using this instance, they will store the min of their distances to the player here every frame for LOD purposes
 	float MinSquareDistFromComponentToPlayer = FLT_MAX;
@@ -460,3 +462,4 @@ public:
 #endif // WITH_EDITOR
 };
 
+#undef UE_API

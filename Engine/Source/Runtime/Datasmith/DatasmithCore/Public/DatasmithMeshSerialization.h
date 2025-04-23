@@ -10,10 +10,12 @@
 #include "Misc/SecureHash.h"
 #include "DatasmithCloth.h"  // UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
 
+#define UE_API DATASMITHCORE_API
+
 class FArchive;
 
 
-struct DATASMITHCORE_API FDatasmithMeshModels
+struct FDatasmithMeshModels
 {
 	FString MeshName;
 	bool bIsCollisionMesh = false;
@@ -22,11 +24,11 @@ struct DATASMITHCORE_API FDatasmithMeshModels
 	friend FArchive& operator<<(FArchive& Ar, FDatasmithMeshModels& Models);
 };
 
-struct DATASMITHCORE_API FDatasmithPackedMeshes
+struct FDatasmithPackedMeshes
 {
 	TArray<FDatasmithMeshModels> Meshes;
 
-	FMD5Hash Serialize(FArchive& Ar, bool bSaveCompressed=true);
+	UE_API FMD5Hash Serialize(FArchive& Ar, bool bSaveCompressed=true);
 };
 
 DATASMITHCORE_API FDatasmithPackedMeshes GetDatasmithMeshFromFile(const FString& MeshPath);
@@ -51,3 +53,4 @@ UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
 DATASMITHCORE_API FDatasmithPackedCloths GetDatasmithClothFromFile(const FString& Path);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+#undef UE_API

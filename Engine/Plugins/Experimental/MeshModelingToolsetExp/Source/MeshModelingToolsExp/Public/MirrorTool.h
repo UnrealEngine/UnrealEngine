@@ -15,15 +15,17 @@
 
 #include "MirrorTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UCreateMeshObjectTypeProperties;
 class UOnAcceptHandleSourcesProperties;
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMirrorToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UMirrorToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
 UENUM()
@@ -46,8 +48,8 @@ enum class EMirrorOperationMode : uint8
 	MirrorExisting = 1,
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMirrorToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMirrorToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -91,14 +93,14 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMirrorOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UMirrorOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UMirrorTool> MirrorTool;
@@ -122,8 +124,8 @@ enum class EMirrorToolAction
 	Backward
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMirrorToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMirrorToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -131,7 +133,7 @@ public:
 	TWeakObjectPtr<UMirrorTool> ParentTool;
 
 	void Initialize(UMirrorTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(EMirrorToolAction Action);
+	UE_API void PostAction(EMirrorToolAction Action);
 
 	/** Move the mirror plane to center of bounding box without changing its normal. */
 	UFUNCTION(CallInEditor, Category = RepositionPlane)
@@ -167,32 +169,32 @@ public:
 };
 
 /** Tool for mirroring one or more meshes across a plane. */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMirrorTool : public UMultiSelectionMeshEditingTool, public IModifierToggleBehaviorTarget
+UCLASS(MinimalAPI)
+class UMirrorTool : public UMultiSelectionMeshEditingTool, public IModifierToggleBehaviorTarget
 {
 	GENERATED_BODY()
 public:
 
 	friend UMirrorOperatorFactory;
 
-	UMirrorTool();
+	UE_API UMirrorTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	void RequestAction(EMirrorToolAction ActionType);
+	UE_API void RequestAction(EMirrorToolAction ActionType);
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IClickSequenceBehaviorTarget implementation
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 protected:
 
 	UPROPERTY()
@@ -221,11 +223,13 @@ protected:
 
 	EMirrorToolAction PendingAction;
 	FBox CombinedBounds;
-	void ApplyAction(EMirrorToolAction ActionType);
+	UE_API void ApplyAction(EMirrorToolAction ActionType);
 
-	void SetupPreviews();
-	void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
+	UE_API void SetupPreviews();
+	UE_API void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
 
 private:
-	void CheckAndDisplayWarnings();
+	UE_API void CheckAndDisplayWarnings();
 };
+
+#undef UE_API

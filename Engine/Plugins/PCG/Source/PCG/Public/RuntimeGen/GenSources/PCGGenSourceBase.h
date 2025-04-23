@@ -7,8 +7,10 @@
 
 #include "PCGGenSourceBase.generated.h"
 
-UINTERFACE(BlueprintType)
-class PCG_API UPCGGenSourceBase : public UInterface
+#define UE_API PCG_API
+
+UINTERFACE(MinimalAPI, BlueprintType)
+class UPCGGenSourceBase : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -17,7 +19,7 @@ class PCG_API UPCGGenSourceBase : public UInterface
  * A PCG Generation Source represents an object in the world that provokes nearby 
  * PCG Components to generate through the Runtime Generation Scheduler.
  */
-class PCG_API IPCGGenSourceBase
+class IPCGGenSourceBase
 {
 	GENERATED_BODY()
 
@@ -26,11 +28,13 @@ public:
 	virtual void Tick() {}
 
 	/** Returns the world space position of this gen source. */
-	virtual TOptional<FVector> GetPosition() const PURE_VIRTUAL(UPCGGenSourceBase::GetPosition, return TOptional<FVector>(););
+	UE_API virtual TOptional<FVector> GetPosition() const PURE_VIRTUAL(UPCGGenSourceBase::GetPosition, return TOptional<FVector>(););
 
 	/** Returns the normalized forward vector of this gen source. */
-	virtual TOptional<FVector> GetDirection() const PURE_VIRTUAL(UPCGGenSourceBase::GetDirection, return TOptional<FVector>(););
+	UE_API virtual TOptional<FVector> GetDirection() const PURE_VIRTUAL(UPCGGenSourceBase::GetDirection, return TOptional<FVector>(););
 
 	/** Returns the view frustum of this gen source. */
 	virtual TOptional<FConvexVolume> GetViewFrustum(bool bIs2DGrid) const { return TOptional<FConvexVolume>(); }
 };
+
+#undef UE_API

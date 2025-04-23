@@ -5,8 +5,8 @@
 
 #include "TraceSourceFilteringSettings.generated.h"
 
-UCLASS(Config=TraceSourceFilters)
-class SOURCEFILTERINGCORE_API UTraceSourceFilteringSettings : public UObject
+UCLASS(MinimalAPI, Config=TraceSourceFilters)
+class UTraceSourceFilteringSettings : public UObject
 {
 	GENERATED_BODY()
 

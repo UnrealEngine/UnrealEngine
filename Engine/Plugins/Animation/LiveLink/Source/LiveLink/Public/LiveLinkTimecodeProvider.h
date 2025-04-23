@@ -7,6 +7,8 @@
 #include "LiveLinkTypes.h"
 #include "LiveLinkTimecodeProvider.generated.h"
 
+#define UE_API LIVELINK_API
+
 struct FPropertyChangedEvent;
 struct FQualifiedFrameTime;
 
@@ -27,30 +29,30 @@ enum class ELiveLinkTimecodeProviderEvaluationType
 /**
  * Fetch the latest frames from the LiveLink subject and create a Timecode from it.
  */
-UCLASS(config=Engine, Blueprintable, editinlinenew)
-class LIVELINK_API ULiveLinkTimecodeProvider : public UTimecodeProvider
+UCLASS(MinimalAPI, config=Engine, Blueprintable, editinlinenew)
+class ULiveLinkTimecodeProvider : public UTimecodeProvider
 {
 	GENERATED_BODY()
 
 public:
-	ULiveLinkTimecodeProvider();
+	UE_API ULiveLinkTimecodeProvider();
 
 	//~ Begin UTimecodeProvider Interface
-	virtual FQualifiedFrameTime GetQualifiedFrameTime() const override;
+	UE_API virtual FQualifiedFrameTime GetQualifiedFrameTime() const override;
 	
 	virtual ETimecodeProviderSynchronizationState GetSynchronizationState() const override
 	{
 		return State;
 	}
 
-	virtual bool Initialize(class UEngine* InEngine) override;
-	virtual void Shutdown(class UEngine* InEngine) override;
+	UE_API virtual bool Initialize(class UEngine* InEngine) override;
+	UE_API virtual void Shutdown(class UEngine* InEngine) override;
 	//~ End UTimecodeProvider Interface
 
 	//~ Begin UObject Interface
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~End UObject Interface
 
@@ -65,7 +67,7 @@ public:
 	}
 
 private:
-	FQualifiedFrameTime ConvertTo(FQualifiedFrameTime Value) const;
+	UE_API FQualifiedFrameTime ConvertTo(FQualifiedFrameTime Value) const;
 
 	/**
 	 * Infers the frame time for the current world time by either interpolating between or extrapolating a frame time value from two subject frames provided via live link.
@@ -77,17 +79,17 @@ private:
 	 * @param IndexB The second subject frame index.
 	 * @return The inferred frame time.
 	 */
-	FQualifiedFrameTime LerpBetweenFrames(double Seconds, int32 IndexA, int32 IndexB) const;
+	UE_API FQualifiedFrameTime LerpBetweenFrames(double Seconds, int32 IndexA, int32 IndexB) const;
 
-	void InitClient();
-	void UninitClient();
-	void RegisterSubject();
-	void UnregisterSubject();
-	void OnLiveLinkClientRegistered(const FName& Type, class IModularFeature* ModularFeature);
-	void OnLiveLinkClientUnregistered(const FName& Type, class IModularFeature* ModularFeature);
-	void OnLiveLinkSubjectAdded(FLiveLinkSubjectKey SubjectKey);
-	void OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey SubjectKey);
-	void OnLiveLinkFrameDataReceived_AnyThread(const FLiveLinkFrameDataStruct& FrameData);
+	UE_API void InitClient();
+	UE_API void UninitClient();
+	UE_API void RegisterSubject();
+	UE_API void UnregisterSubject();
+	UE_API void OnLiveLinkClientRegistered(const FName& Type, class IModularFeature* ModularFeature);
+	UE_API void OnLiveLinkClientUnregistered(const FName& Type, class IModularFeature* ModularFeature);
+	UE_API void OnLiveLinkSubjectAdded(FLiveLinkSubjectKey SubjectKey);
+	UE_API void OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey SubjectKey);
+	UE_API void OnLiveLinkFrameDataReceived_AnyThread(const FLiveLinkFrameDataStruct& FrameData);
 
 private:
 	/** The specific subject that we listen to. */
@@ -122,3 +124,5 @@ private:
 
 	friend struct FLiveLinkHubTimecodeSettings;
 };
+
+#undef UE_API

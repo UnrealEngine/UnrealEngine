@@ -6,6 +6,8 @@
 
 #include "PCGMatchAndSetBase.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGPointData;
 
 struct FPCGAttributePropertySelector;
@@ -20,15 +22,15 @@ class UPCGPointMatchAndSetSettings;
 * For a given point, if it matches some criteria ("Match"), apply it some value ("Set").
 * It can be a lookup, a random process or something more involved. 
 */
-UCLASS(Abstract, BlueprintType, Blueprintable, ClassGroup = (Procedural))
-class PCG_API UPCGMatchAndSetBase : public UObject
+UCLASS(MinimalAPI, Abstract, BlueprintType, Blueprintable, ClassGroup = (Procedural))
+class UPCGMatchAndSetBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	//~Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #endif
 	//~End UObject interface
 
@@ -39,30 +41,30 @@ public:
 	virtual bool ShouldMutateSeed() const { return false; }
 
 	/** Sets & propagates type change from the owner settings object */
-	virtual void SetType(EPCGMetadataTypes InType);
+	UE_API virtual void SetType(EPCGMetadataTypes InType);
 
 	/** Early check to prevent issues when the data does not contain the required information to perform the operation */
 	UFUNCTION(BlueprintNativeEvent, Category = Selection)
-	bool ValidatePreconditions(const UPCGPointData* InPointData) const;
+	UE_API bool ValidatePreconditions(const UPCGPointData* InPointData) const;
 
 	virtual bool ValidatePreconditions_Implementation(const UPCGPointData* InPointData) const { return true; }
 
 	/** Main function to process points, and pass them through the Match & Set logic. */
 	UFUNCTION(BlueprintNativeEvent, Category = Selection)
-	void MatchAndSet(
+	UE_API void MatchAndSet(
 		UPARAM(ref) FPCGContext& Context,
 		const UPCGPointMatchAndSetSettings* InSettings,
 		const UPCGPointData* InPointData,
 		UPCGPointData* OutPointData) const;
 
-	virtual void MatchAndSet_Implementation(
+	UE_API virtual void MatchAndSet_Implementation(
 		FPCGContext& Context,
 		const UPCGPointMatchAndSetSettings* InSettings,
 		const UPCGPointData* InPointData,
 		UPCGPointData* OutPointData) const;
 
 protected:
-	bool CreateAttributeIfNeeded(
+	UE_API bool CreateAttributeIfNeeded(
 		FPCGContext& Context,
 		const FPCGAttributePropertySelector& Selector,
 		const FPCGMetadataTypesConstantStruct& Value,
@@ -76,3 +78,5 @@ protected:
 	UPROPERTY()
 	EPCGMetadataTypesConstantStructStringMode StringMode_DEPRECATED;
 };
+
+#undef UE_API

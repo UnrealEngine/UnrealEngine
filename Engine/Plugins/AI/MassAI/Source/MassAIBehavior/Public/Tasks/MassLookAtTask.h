@@ -7,6 +7,8 @@
 #include "MassLookAtFragments.h"
 #include "MassLookAtTask.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 class UMassSignalSubsystem;
 namespace UE::MassBehavior
 {
@@ -17,7 +19,7 @@ namespace UE::MassBehavior
  * Task to assign a LookAt target for mass processing
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassLookAtTaskInstanceData
+struct FMassLookAtTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -39,19 +41,19 @@ struct MASSAIBEHAVIOR_API FMassLookAtTaskInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "Mass LookAt Task"))
-struct MASSAIBEHAVIOR_API FMassLookAtTask : public FMassStateTreeTaskBase
+struct FMassLookAtTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassLookAtTaskInstanceData;
 	
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
 	TStateTreeExternalDataHandle<FMassLookAtFragment, EStateTreeExternalDataRequirement::Optional> LookAtHandle;
@@ -91,3 +93,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	bool bRandomGazeEntities = false;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "MassStateTreeTypes.h"
 #include "MassComponentHitEvaluator.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 class UMassComponentHitSubsystem;
 namespace UE::MassBehavior
 {
@@ -17,7 +19,7 @@ namespace UE::MassBehavior
  */
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassComponentHitEvaluatorInstanceData
+struct FMassComponentHitEvaluatorInstanceData
 {
 	GENERATED_BODY()
 
@@ -29,17 +31,19 @@ struct MASSAIBEHAVIOR_API FMassComponentHitEvaluatorInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "Mass ComponentHit Eval"))
-struct MASSAIBEHAVIOR_API FMassComponentHitEvaluator : public FMassStateTreeEvaluatorBase
+struct FMassComponentHitEvaluator : public FMassStateTreeEvaluatorBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassComponentHitEvaluatorInstanceData;
 	
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	UE_API virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<UMassComponentHitSubsystem> ComponentHitSubsystemHandle;
 };
+
+#undef UE_API

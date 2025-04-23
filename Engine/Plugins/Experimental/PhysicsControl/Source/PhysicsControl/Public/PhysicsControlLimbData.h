@@ -7,6 +7,8 @@
 #include "PhysicsControlData.h"
 #include "PhysicsControlLimbData.generated.h"
 
+#define UE_API PHYSICSCONTROL_API
+
 /**
  * Setup data that are used to create the representation of a single limb. A limb is an array of 
  * contiguous bones (e.g. left arm, or the spine etc). We can define it has the set of bones that
@@ -18,7 +20,7 @@
  * the arms and legs).
  */
 USTRUCT(BlueprintType)
-struct PHYSICSCONTROL_API FPhysicsControlLimbSetupData
+struct FPhysicsControlLimbSetupData
 {
 	GENERATED_BODY()
 
@@ -65,7 +67,7 @@ struct PHYSICSCONTROL_API FPhysicsControlLimbSetupData
  * Wrapper for the array of bone names, so that the limbs can we can work with a map of arrays of names. 
  */
 USTRUCT(BlueprintType)
-struct PHYSICSCONTROL_API FPhysicsControlLimbBones
+struct FPhysicsControlLimbBones
 {
 	GENERATED_BODY()
 
@@ -93,7 +95,7 @@ struct PHYSICSCONTROL_API FPhysicsControlLimbBones
  * of arrays of names. Note that in practice, the names will be of either controls or body modifiers.
  */
 USTRUCT(BlueprintType)
-struct PHYSICSCONTROL_API FPhysicsControlNames
+struct FPhysicsControlNames
 {
 	GENERATED_BODY()
 
@@ -103,11 +105,11 @@ struct PHYSICSCONTROL_API FPhysicsControlNames
 };
 
 USTRUCT(BlueprintType)
-struct PHYSICSCONTROL_API FPhysicsControlCharacterSetupData
+struct FPhysicsControlCharacterSetupData
 {
 	GENERATED_BODY();
 
-	FPhysicsControlCharacterSetupData& operator+=(const FPhysicsControlCharacterSetupData& other);
+	UE_API FPhysicsControlCharacterSetupData& operator+=(const FPhysicsControlCharacterSetupData& other);
 
 	bool operator==(const FPhysicsControlCharacterSetupData& other) const = default;
 
@@ -124,3 +126,4 @@ struct PHYSICSCONTROL_API FPhysicsControlCharacterSetupData
 	FPhysicsControlModifierData DefaultBodyModifierData;
 };
 
+#undef UE_API

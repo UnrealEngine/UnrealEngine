@@ -6,8 +6,10 @@
 
 #include "HarmonixPluginSettings.generated.h"
 
-UCLASS(config = Engine, defaultconfig, Meta = (DisplayName = "Harmonix"))
-class HARMONIX_API UHarmonixPluginSettings : public UDeveloperSettings
+#define UE_API HARMONIX_API
+
+UCLASS(MinimalAPI, config = Engine, defaultconfig, Meta = (DisplayName = "Harmonix"))
+class UHarmonixPluginSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -17,8 +19,10 @@ public:
 
 #if WITH_EDITOR
 	//~ UDeveloperSettings interface
-	virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionText() const override;
 #endif
 
-	UHarmonixPluginSettings();
+	UE_API UHarmonixPluginSettings();
 };
+
+#undef UE_API

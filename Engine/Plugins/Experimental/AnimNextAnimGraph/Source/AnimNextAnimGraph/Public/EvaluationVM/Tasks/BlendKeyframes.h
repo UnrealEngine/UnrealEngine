@@ -7,6 +7,8 @@
 
 #include "BlendKeyframes.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FInputScaleBiasClamp;
 
 namespace UE::AnimNext
@@ -35,21 +37,21 @@ namespace UE::AnimNext
  */
 
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextBlendTwoKeyframesTask : public FAnimNextEvaluationTask
+struct FAnimNextBlendTwoKeyframesTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendTwoKeyframesTask)
 
-	static FAnimNextBlendTwoKeyframesTask Make(float InterpolationAlpha);
-	static FAnimNextBlendTwoKeyframesTask Make(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn);
+	static UE_API FAnimNextBlendTwoKeyframesTask Make(float InterpolationAlpha);
+	static UE_API FAnimNextBlendTwoKeyframesTask Make(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn);
 	
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// Compute the current alpha value for curves or return the interpolation alpha otherwise
-	float GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const;
+	UE_API float GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const;
 
 	// The interpolation alpha between the two input keyframes
 	UPROPERTY(VisibleAnywhere, Category = Properties)
@@ -73,16 +75,16 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendTwoKeyframesTask : public FAnimNextEv
  * Note that rotations will not be normalized after this task.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextBlendOverwriteKeyframeWithScaleTask : public FAnimNextEvaluationTask
+struct FAnimNextBlendOverwriteKeyframeWithScaleTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendOverwriteKeyframeWithScaleTask)
 
-	static FAnimNextBlendOverwriteKeyframeWithScaleTask Make(float ScaleFactor);
+	static UE_API FAnimNextBlendOverwriteKeyframeWithScaleTask Make(float ScaleFactor);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// The scale factor to apply to the keyframe
 	UPROPERTY(VisibleAnywhere, Category = Properties)
@@ -100,18 +102,20 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendOverwriteKeyframeWithScaleTask : publ
  * Note that rotations will not be normalized after this task.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextBlendAddKeyframeWithScaleTask : public FAnimNextEvaluationTask
+struct FAnimNextBlendAddKeyframeWithScaleTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendAddKeyframeWithScaleTask)
 
-	static FAnimNextBlendAddKeyframeWithScaleTask Make(float ScaleFactor);
+	static UE_API FAnimNextBlendAddKeyframeWithScaleTask Make(float ScaleFactor);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// The scale factor to apply to the keyframe
 	UPROPERTY(VisibleAnywhere, Category = Properties)
 	float ScaleFactor = 0.0f;
 };
+
+#undef UE_API

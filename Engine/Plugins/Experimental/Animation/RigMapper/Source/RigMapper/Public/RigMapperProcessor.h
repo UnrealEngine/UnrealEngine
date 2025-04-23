@@ -7,6 +7,8 @@
 #include "Misc/FrameTime.h"
 #include "RigMapperProcessor.generated.h"
 
+#define UE_API RIGMAPPER_API
+
 DECLARE_STATS_GROUP(TEXT("RigMapper"), STATGROUP_RigMapper, STATCAT_Advanced);
 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Get Rig Mapper"), STAT_RigMapperGetRigMapper, STATGROUP_RigMapper, RIGMAPPER_API);
@@ -20,7 +22,7 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("Load Definition"), STAT_RigMapperLoadDefinition,
  * Also provides a static utility to load rig mappers from definitions
  */
 USTRUCT()
-struct RIGMAPPER_API FRigMapperProcessor
+struct FRigMapperProcessor
 {
 	GENERATED_BODY()
 		
@@ -29,36 +31,36 @@ struct RIGMAPPER_API FRigMapperProcessor
 	using FSparseBakedCurves = TMap<FFrameTime, FPoseValues>;
 
 	FRigMapperProcessor() = default;
-	explicit FRigMapperProcessor(const TArray<URigMapperDefinition*>& InDefinitions);
-	explicit FRigMapperProcessor(URigMapperDefinition* InDefinition);
+	UE_API explicit FRigMapperProcessor(const TArray<URigMapperDefinition*>& InDefinitions);
+	UE_API explicit FRigMapperProcessor(URigMapperDefinition* InDefinition);
 
 	/** @returns whether we have at least one rig mapper initialized, and all rig mappers are valid */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/** @returns the input names expected by the first rig mapper */
-	const TArray<FName>& GetInputNames() const;
+	UE_API const TArray<FName>& GetInputNames() const;
 
 	/** @returns the output names given by the last rig mapper */
-	const TArray<FName>& GetOutputNames() const;
+	UE_API const TArray<FName>& GetOutputNames() const;
 
 	/** Evaluates a set of frames all at once - retrieve and/or cache curve names using @GetOutputNames for performance */
-	bool EvaluateFrames(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues);
+	UE_API bool EvaluateFrames(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues);
 
 	/** Evaluates a set of frames all at once */
-	bool EvaluateFrames(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FName>& OutCurveNames, TArray<FPoseValues>& OutFrameValues);
+	UE_API bool EvaluateFrames(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FName>& OutCurveNames, TArray<FPoseValues>& OutFrameValues);
 
 	/** Evaluates a set of frames all at once, interpolating between them using the given frame times */
-	bool EvaluateFrames_Interp(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues, const TArray<FFrameTime>& FrameTimes);
+	UE_API bool EvaluateFrames_Interp(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues, const TArray<FFrameTime>& FrameTimes);
 
 	/** Evaluates a single frame - retrieve and/or cache curve names using @GetOutputNames for performance */
-	bool EvaluateFrame(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, FPoseValues& OutCurveValues);
+	UE_API bool EvaluateFrame(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, FPoseValues& OutCurveValues);
 
 	/** Evaluates a single frame */
-	bool EvaluateFrame(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, TArray<FName>& OutCurveNames, FPoseValues& OutCurveValues);
+	UE_API bool EvaluateFrame(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, TArray<FName>& OutCurveNames, FPoseValues& OutCurveValues);
 
 private:
 	/** Evaluates a single frame for a single rig mapper */
-	bool EvaluateFrame_Internal(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, FPoseValues& OutCurveValues, int32 RigIndex);
+	UE_API bool EvaluateFrame_Internal(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, FPoseValues& OutCurveValues, int32 RigIndex);
 	
 private:
 	using FIndexCache = TArray<int32>;
@@ -69,3 +71,5 @@ private:
 	/** An index map for each rig mapper's input - if the input curve names change between two calls, it will be rebuilt */
 	TArray<FIndexCache> IndexCache;
 };
+
+#undef UE_API

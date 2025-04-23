@@ -19,14 +19,14 @@ struct FModuleInputNetTokenData
 	
 	UE_NET_NETTOKEN_GENERATED_BODY(ModuleInputNetTokenData, CHAOSMODULARVEHICLEENGINE_API)
 	
-	CHAOSMODULARVEHICLEENGINE_API uint64 GetUniqueKey() const
+	uint64 GetUniqueKey() const
 	{
 		uint64 HashOfTypes = CityHash64((const char*)Types.GetData(),sizeof(uint8)*Types.Num());
 		uint64 HashOfDecayValues = CityHash64((const char*)DecayValues.GetData(),sizeof(bool)*DecayValues.Num());
 		return HashOfTypes ^ HashOfDecayValues;
 	}
 
-	CHAOSMODULARVEHICLEENGINE_API void Init(const TArray<FModuleInputValue>& ModuleInputs)
+	void Init(const TArray<FModuleInputValue>& ModuleInputs)
 	{
 		for (int32 Idx = 0; Idx < ModuleInputs.Num(); Idx++)
 		{

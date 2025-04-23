@@ -7,6 +7,8 @@
 
 #include "PushReferenceKeyframe.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 /*
  * Push Reference Keyframe Task
  *
@@ -15,19 +17,21 @@
  * or the additive identity.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextPushReferenceKeyframeTask : public FAnimNextEvaluationTask
+struct FAnimNextPushReferenceKeyframeTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextPushReferenceKeyframeTask)
 
-	static FAnimNextPushReferenceKeyframeTask MakeFromSkeleton();
-	static FAnimNextPushReferenceKeyframeTask MakeFromAdditiveIdentity();
+	static UE_API FAnimNextPushReferenceKeyframeTask MakeFromSkeleton();
+	static UE_API FAnimNextPushReferenceKeyframeTask MakeFromAdditiveIdentity();
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// Whether or not the reference pose comes from the skeleton or is the additive identity
 	UPROPERTY(VisibleAnywhere, Category = Properties)
 	bool bIsAdditive = false;
 };
+
+#undef UE_API

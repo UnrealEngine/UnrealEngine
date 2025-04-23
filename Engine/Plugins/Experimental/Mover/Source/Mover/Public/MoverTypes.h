@@ -10,6 +10,8 @@
 #include "NativeGameplayTags.h"
 #include "MoverTypes.generated.h"
 
+#define UE_API MOVER_API
+
 // Gameplay tags
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsOnGround);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsInAir);
@@ -58,13 +60,13 @@ enum class EMoverSmoothingMode : uint8
 
 // Struct to hold params for when an impact happens. This contains all of the data for impacts including what gets passed to the FMover_OnImpact delegate
 USTRUCT(BlueprintType, meta = (DisplayName = "Impact Data"))
-struct MOVER_API FMoverOnImpactParams
+struct FMoverOnImpactParams
 {
 	GENERATED_BODY()
 	
-	FMoverOnImpactParams();
+	UE_API FMoverOnImpactParams();
 	
-	FMoverOnImpactParams(const FName& ModeName, const FHitResult& Hit, const FVector& Delta);
+	UE_API FMoverOnImpactParams(const FName& ModeName, const FHitResult& Hit, const FVector& Delta);
 	
 	// Name of the movement mode this actor is currently in at the time of the impact
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -81,7 +83,7 @@ struct MOVER_API FMoverOnImpactParams
 
 
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverTimeStep
+struct FMoverTimeStep
 {
 	GENERATED_BODY()
 	
@@ -125,15 +127,15 @@ struct MOVER_API FMoverTimeStep
 // Base type for all data structs used to compose Mover simulation model definition dynamically (input cmd, sync state, aux state)
 // NOTE: for simulation state data (sync/aux), derive from FMoverStateData instead 
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverDataStructBase
+struct FMoverDataStructBase
 {
 	GENERATED_BODY()
 
-	FMoverDataStructBase();
+	UE_API FMoverDataStructBase();
 	virtual ~FMoverDataStructBase() {}
 
 	/** return newly allocated copy of this FMoverDataStructBase. MUST be overridden by derived types. */
-	virtual FMoverDataStructBase* Clone() const;
+	UE_API virtual FMoverDataStructBase* Clone() const;
 
 	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 	{
@@ -142,7 +144,7 @@ struct MOVER_API FMoverDataStructBase
 	}
 
 	/** Gets the type info of this FMoverDataStructBase. MUST be overridden by derived types. */
-	virtual UScriptStruct* GetScriptStruct() const;
+	UE_API virtual UScriptStruct* GetScriptStruct() const;
 
 	/** Get string representation of this struct instance */
 	virtual void ToString(FAnsiStringBuilderBase& Out) const {}
@@ -155,21 +157,21 @@ struct MOVER_API FMoverDataStructBase
 	 * AuthorityState is guaranteed to be the same concrete type as 'this'.
 	 * Override for: All types that compose STATE data (sync or aux) and types that compose INPUT data for physics-based movement
 	 */
-	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const;
+	UE_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const;
 
 	/**
 	 * Interpolates contained data between a starting and ending block.
 	 * From and To are guaranteed to be the same concrete type as 'this'.
 	 * Override for: All types that compose STATE data (sync or aux) and types that compose INPUT data for physics-based movement  
 	 */
-	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct);
+	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct);
 
 	/**
 	 * Merges contained data from a previous frame with that of the current frame. For more information, see the comments on FNetworkPhysicsData::MergeData.
 	 * From is guaranteed to be the same concrete type as 'this'.
 	 * Override for: Types that compose INPUT data for physics-based movement
 	 */
-	virtual void Merge(const FMoverDataStructBase& From);
+	UE_API virtual void Merge(const FMoverDataStructBase& From);
 	
 	/**
 	 * Decays contained data during resimulation if data is forward predicted. For more information, see the comments on FNetworkPhysicsData::DecayData.
@@ -196,51 +198,51 @@ struct TStructOpsTypeTraits< FMoverDataStructBase > : public TStructOpsTypeTrait
 //	each contained data must have a unique type.  This is to support dynamic composition of Mover simulation model
 //  definitions (input cmd, sync state, aux state).
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverDataCollection
+struct FMoverDataCollection
 {
 	GENERATED_BODY()
 
-	FMoverDataCollection();
+	UE_API FMoverDataCollection();
 
 	void Empty() { DataArray.Empty(); }
 
 	/** Serialize all data in this collection */
-	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 
 	/** Serializes data in this collection for debug purposes.
 	*   This is currently only usable in the context of sending mover info to the Chaos Visual Debugger
 	*/
-	bool SerializeDebugData(FArchive& Ar);
+	UE_API bool SerializeDebugData(FArchive& Ar);
 
 	/** Copy operator - deep copy so it can be used for archiving/saving off data */
-	FMoverDataCollection& operator=(const FMoverDataCollection& Other);
+	UE_API FMoverDataCollection& operator=(const FMoverDataCollection& Other);
 
 	/** Comparison operator (deep) - needs matching struct types along with identical states in those structs. See also ShouldReconcile */
-	bool operator==(const FMoverDataCollection& Other) const;
+	UE_API bool operator==(const FMoverDataCollection& Other) const;
 
 	/** Comparison operator */
-	bool operator!=(const FMoverDataCollection& Other) const;
+	UE_API bool operator!=(const FMoverDataCollection& Other) const;
 
 	/** Checks if the collections are significantly different enough (piece-wise) to need reconciliation. NOT an equality check. */
-	bool ShouldReconcile(const FMoverDataCollection& Other) const;
+	UE_API bool ShouldReconcile(const FMoverDataCollection& Other) const;
 
 	/** Make this collection a piece-wise interpolation between 2 collections */
-	void Interpolate(const FMoverDataCollection& From, const FMoverDataCollection& To, float Pct);
+	UE_API void Interpolate(const FMoverDataCollection& From, const FMoverDataCollection& To, float Pct);
 
 	/** Merge a previous frame's collection with this collection */
-	void Merge(const FMoverDataCollection& From);
+	UE_API void Merge(const FMoverDataCollection& From);
 
 	/** Decay input based on DecayAmount for resimulation and forward prediction */
-	void Decay(float DecayAmount);
+	UE_API void Decay(float DecayAmount);
 
 	/** Exposes references to GC system */
-	void AddStructReferencedObjects(FReferenceCollector& Collector) const;
+	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
 
 	/** Get string representation of all elements in this collection */
-	void ToString(FAnsiStringBuilderBase& Out) const;
+	UE_API void ToString(FAnsiStringBuilderBase& Out) const;
 
 	/** Const access to data array of collections */
-	TArray<TSharedPtr<FMoverDataStructBase>>::TConstIterator GetCollectionDataIterator() const;
+	UE_API TArray<TSharedPtr<FMoverDataStructBase>>::TConstIterator GetCollectionDataIterator() const;
 	
 	/** Find data of a specific type in the collection (mutable version). If not found, null will be returned. */
 	template <typename T>
@@ -291,7 +293,7 @@ struct MOVER_API FMoverDataCollection
 	}
 
 	/** Adds data to the collection. If an existing data struct of the same type is already there, it will be removed first. */
-	void AddOrOverwriteData(const TSharedPtr<FMoverDataStructBase> DataInstance);
+	UE_API void AddOrOverwriteData(const TSharedPtr<FMoverDataStructBase> DataInstance);
 
 	const TArray< TSharedPtr<FMoverDataStructBase> >& GetDataArray() const
 	{
@@ -299,20 +301,20 @@ struct MOVER_API FMoverDataCollection
 	}
 
 	/** Find data of a specific type in the collection. */
-	FMoverDataStructBase* FindDataByType(const UScriptStruct* DataStructType) const;
+	UE_API FMoverDataStructBase* FindDataByType(const UScriptStruct* DataStructType) const;
 
 	/** Find data of a specific type in the collection. If not found, a new default instance will be added. */
-	FMoverDataStructBase* FindOrAddDataByType(const UScriptStruct* DataStructType);
+	UE_API FMoverDataStructBase* FindOrAddDataByType(const UScriptStruct* DataStructType);
 
 	/** Removes data of a specific type in the collection. Returns true if data was removed. */
-	bool RemoveDataByType(const UScriptStruct* DataStructType);
+	UE_API bool RemoveDataByType(const UScriptStruct* DataStructType);
 
 protected:
-	FMoverDataStructBase* AddDataByType(const UScriptStruct* DataStructType);
-	static TSharedPtr<FMoverDataStructBase> CreateDataByType(const UScriptStruct* DataStructType);
+	UE_API FMoverDataStructBase* AddDataByType(const UScriptStruct* DataStructType);
+	static UE_API TSharedPtr<FMoverDataStructBase> CreateDataByType(const UScriptStruct* DataStructType);
 	
 	/** Helper function for serializing array of data */
-	static void NetSerializeDataArray(FArchive& Ar, TArray<TSharedPtr<FMoverDataStructBase>>& DataArray);
+	static UE_API void NetSerializeDataArray(FArchive& Ar, TArray<TSharedPtr<FMoverDataStructBase>>& DataArray);
 
 	/** All data in this collection */
 	TArray< TSharedPtr<FMoverDataStructBase> > DataArray;
@@ -337,7 +339,7 @@ struct TStructOpsTypeTraits<FMoverDataCollection> : public TStructOpsTypeTraitsB
 
 /** Info about data collection types that should always be present, and how they should propagate from one frame to the next */
 USTRUCT(BlueprintType, meta = (DisplayName = "Persistent Data Settings"))
-struct MOVER_API FMoverDataPersistence
+struct FMoverDataPersistence
 {
 	GENERATED_BODY()
 
@@ -360,8 +362,8 @@ struct MOVER_API FMoverDataPersistence
 
 
 // Blueprint helper functions for working with a Mover data collection
-UCLASS()
-class MOVER_API UMoverDataCollectionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMoverDataCollectionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -371,7 +373,7 @@ public:
 	* @param SourceAsRawBytes		The data struct instance to add by copy, which must be a FMoverDataStructBase sub-type
 	*/
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "Mover|Data", meta = (CustomStructureParam = "SourceAsRawBytes", AllowAbstract = "false", DisplayName = "Add Data To Collection"))
-	static void K2_AddDataToCollection(UPARAM(Ref) FMoverDataCollection& Collection, UPARAM(DisplayName="Struct To Add") const int32& SourceAsRawBytes);
+	static UE_API void K2_AddDataToCollection(UPARAM(Ref) FMoverDataCollection& Collection, UPARAM(DisplayName="Struct To Add") const int32& SourceAsRawBytes);
 
 	/**
 	 * Retrieves data from a collection, by writing to a target instance if it contains one of the matching type.  Changes must be written back using AddDataToCollection.
@@ -379,16 +381,17 @@ public:
 	 * @param TargetAsRawBytes		The data struct instance to write to, which must be a FMoverDataStructBase sub-type
 	 */
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "Mover|Data", meta = (CustomStructureParam = "TargetAsRawBytes", AllowAbstract = "false", DisplayName = "Get Data From Collection"))
-	static void K2_GetDataFromCollection(bool& DidSucceed, UPARAM(Ref) const FMoverDataCollection& Collection, UPARAM(DisplayName = "Out Struct") int32& TargetAsRawBytes);
+	static UE_API void K2_GetDataFromCollection(bool& DidSucceed, UPARAM(Ref) const FMoverDataCollection& Collection, UPARAM(DisplayName = "Out Struct") int32& TargetAsRawBytes);
 
 	/**
 	* Clears all data from a collection
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Mover|Data", meta=(DisplayName = "Clear Data From Collection"))
-	static void ClearDataFromCollection(UPARAM(Ref) FMoverDataCollection& Collection);
+	static UE_API void ClearDataFromCollection(UPARAM(Ref) FMoverDataCollection& Collection);
 
 private:
 	DECLARE_FUNCTION(execK2_AddDataToCollection);
 	DECLARE_FUNCTION(execK2_GetDataFromCollection);
 };
 
+#undef UE_API

@@ -10,24 +10,26 @@
 #include "Chaos/SimCallbackObject.h"
 #include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 class UModularVehicleComponent;
 class UModularVehicleBaseComponent;
 class AHUD;
 class FPhysScene_Chaos;
 
-class CHAOSMODULARVEHICLEENGINE_API FChaosSimModuleManager
+class FChaosSimModuleManager
 {
 public:
 	// Updated when vehicles need to recreate their physics state.
 	// Used when values tweaked while the game is running.
 	//static uint32 VehicleSetupTag;
 
-	FChaosSimModuleManager(FPhysScene* PhysScene);
-	~FChaosSimModuleManager();
+	UE_API FChaosSimModuleManager(FPhysScene* PhysScene);
+	UE_API ~FChaosSimModuleManager();
 
-	static void OnPostWorldInitialization(UWorld* InWorld, const UWorld::InitializationValues);
-	static void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
-	static void OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos);
+	static UE_API void OnPostWorldInitialization(UWorld* InWorld, const UWorld::InitializationValues);
+	static UE_API void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
+	static UE_API void OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos);
 
 	/** Get Physics Scene */
 	FPhysScene_Chaos& GetScene() const { return Scene; }
@@ -35,50 +37,50 @@ public:
 	/**
 	 * Register a Physics vehicle for processing
 	 */
-	void AddVehicle(TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle);
+	UE_API void AddVehicle(TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle);
 
 	/**
 	 * Unregister a Physics vehicle from processing
 	 */
-	void RemoveVehicle(TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle);
+	UE_API void RemoveVehicle(TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle);
 
 	/**
 	 * Update vehicle tuning and other state such as input
 	 */
-	void ScenePreTick(FPhysScene* PhysScene, float DeltaTime);
+	UE_API void ScenePreTick(FPhysScene* PhysScene, float DeltaTime);
 
 	/** Detach this vehicle manager from a FPhysScene (remove delegates, remove from map etc) */
-	void DetachFromPhysScene(FPhysScene* PhysScene);
+	UE_API void DetachFromPhysScene(FPhysScene* PhysScene);
 
 	/** Update simulation of registered vehicles */
-	void Update(FPhysScene* PhysScene, float DeltaTime);
+	UE_API void Update(FPhysScene* PhysScene, float DeltaTime);
 
 	/** Post update step */
-	void PostUpdate(FChaosScene* PhysScene);
+	UE_API void PostUpdate(FChaosScene* PhysScene);
 	
-	void OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver);
-	void RegisterNetTokenDataStores(UNetDriver* InNetDriver);
+	UE_API void OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver);
+	UE_API void RegisterNetTokenDataStores(UNetDriver* InNetDriver);
 
 	/** Called on GT but before Physics thread runs - PT tick rate */
-	void InjectInputs_External(int32 PhysicsStep, int32 NumSteps);
+	UE_API void InjectInputs_External(int32 PhysicsStep, int32 NumSteps);
 
-	void ParallelUpdateVehicles(float DeltaSeconds);
+	UE_API void ParallelUpdateVehicles(float DeltaSeconds);
 
 	/** Find a vehicle manager from an FPhysScene */
-	static FChaosSimModuleManager* GetManagerFromScene(FPhysScene* PhysScene);
+	static UE_API FChaosSimModuleManager* GetManagerFromScene(FPhysScene* PhysScene);
 
 protected:
-	void RegisterCallbacks(UWorld* InWorld);
-	void UnregisterCallbacks();
+	UE_API void RegisterCallbacks(UWorld* InWorld);
+	UE_API void UnregisterCallbacks();
 
 private:
 	/** Map of physics scenes to corresponding vehicle manager */
-	static TMap<FPhysScene*, FChaosSimModuleManager*> SceneToModuleManagerMap;
+	static UE_API TMap<FPhysScene*, FChaosSimModuleManager*> SceneToModuleManagerMap;
 	
 	// The physics scene we belong to
 	FPhysScene_Chaos& Scene;
 
-	static bool GInitialized;
+	static UE_API bool GInitialized;
 
 	// All instanced vehicles
 	TArray<TWeakObjectPtr<UModularVehicleComponent>> GCVehicles;
@@ -91,8 +93,8 @@ private:
 	FDelegateHandle OnPhysScenePreTickHandle;
 	FDelegateHandle OnPhysScenePostTickHandle;
 
-	static FDelegateHandle OnPostWorldInitializationHandle;
-	static FDelegateHandle OnWorldCleanupHandle;
+	static UE_API FDelegateHandle OnPostWorldInitializationHandle;
+	static UE_API FDelegateHandle OnWorldCleanupHandle;
 
 	// Async callback from the physics engine - we can run our simulation here
 	FChaosSimModuleManagerAsyncCallback* AsyncCallback;	
@@ -105,3 +107,4 @@ private:
 
 };
 
+#undef UE_API

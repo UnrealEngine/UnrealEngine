@@ -14,6 +14,8 @@
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "ShallowWaterRiverActor.generated.h"
 
+#define UE_API WATERADVANCED_API
+
 class UNiagaraComponent;
 class UNiagaraSystem;
 class AWaterBody;
@@ -31,8 +33,8 @@ enum EShallowWaterRenderState : int
 };
 
 
-UCLASS(BlueprintType, HideCategories = (Physics, Replication, Input, Collision))
-class WATERADVANCED_API UShallowWaterRiverComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, BlueprintType, HideCategories = (Physics, Replication, Input, Collision))
+class UShallowWaterRiverComponent : public UPrimitiveComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -125,30 +127,30 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	float BottomContourCollisionDilation = 0.f;
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-	virtual void BeginPlay() override;
+	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void BeginPlay() override;
 
-	virtual void OnUnregister() override;
+	UE_API virtual void OnUnregister() override;
 
-	void UpdateRenderState();
+	UE_API void UpdateRenderState();
 
-	void SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID);
+	UE_API void SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID);
 
 #if WITH_EDITOR
-	void Rebuild();
+	UE_API void Rebuild();
 
-	void AddActorsToRawArray(const TArray<TSoftObjectPtr<AActor>>& ActorsArray, TArray<AActor*>& BottomContourActorsRawPtr);
+	UE_API void AddActorsToRawArray(const TArray<TSoftObjectPtr<AActor>>& ActorsArray, TArray<AActor*>& BottomContourActorsRawPtr);
 
-	void AddTaggedActorsToArray(TArray<FName>& TagsToUse, TArray<AActor*>& BottomContourActorsRawPtr);
+	UE_API void AddTaggedActorsToArray(TArray<FName>& TagsToUse, TArray<AActor*>& BottomContourActorsRawPtr);
 
-	void Bake();
+	UE_API void Bake();
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UFUNCTION()
-	void OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture);
+	UE_API void OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture);
 #endif // WITH_EDITOR
 
 protected:
@@ -168,7 +170,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
 	TObjectPtr<UBakedShallowWaterSimulationComponent> BakedSim;
 
-	bool QueryWaterAtSplinePoint(TSoftObjectPtr<AWaterBody> WaterBody, int SplinePoint, FVector& OutPos, FVector& OutTangent, float& OutWidth, float& OutDepth);
+	UE_API bool QueryWaterAtSplinePoint(TSoftObjectPtr<AWaterBody> WaterBody, int SplinePoint, FVector& OutPos, FVector& OutTangent, float& OutWidth, float& OutDepth);
 	
 private:
 	bool bIsInitialized;	
@@ -197,8 +199,8 @@ private:
 	TObjectPtr<UTextureRenderTarget2D> GetSharedFFTOceanPatchNormalRTFromSubsystem(UWorld* World);
 };
 
-UCLASS(BlueprintType, HideCategories = (Physics, Replication, Input, Collision))
-class WATERADVANCED_API AShallowWaterRiver : public AActor
+UCLASS(MinimalAPI, BlueprintType, HideCategories = (Physics, Replication, Input, Collision))
+class AShallowWaterRiver : public AActor
 {
 	GENERATED_UCLASS_BODY()
 
@@ -207,3 +209,5 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Shallow Water")
 	TObjectPtr<UShallowWaterRiverComponent> ShallowWaterRiverComponent;	
 };
+
+#undef UE_API

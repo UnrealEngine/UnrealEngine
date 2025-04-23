@@ -6,23 +6,25 @@
 #include "MassObserverProcessor.h"
 #include "MassZoneGraphNavigationProcessors.generated.h"
 
+#define UE_API MASSZONEGRAPHNAVIGATION_API
+
 class UMassSignalSubsystem;
 
 
 /**
  * Processor for initializing nearest location on ZoneGraph.
  */
-UCLASS()
-class MASSZONEGRAPHNAVIGATION_API UMassZoneGraphLocationInitializer : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassZoneGraphLocationInitializer : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 	
 public:
-	UMassZoneGraphLocationInitializer();
+	UE_API UMassZoneGraphLocationInitializer();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
@@ -30,17 +32,17 @@ protected:
 /** 
  * Processor for updating move target on ZoneGraph path.
  */
-UCLASS()
-class MASSZONEGRAPHNAVIGATION_API UMassZoneGraphPathFollowProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassZoneGraphPathFollowProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 protected:
-	UMassZoneGraphPathFollowProcessor();
+	UE_API UMassZoneGraphPathFollowProcessor();
 	
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery_Conditional;
 
@@ -50,20 +52,22 @@ protected:
 
 /** ZoneGraph lane cache boundary processor */
 // @todo MassMovement: Make this signal based.
-UCLASS()
-class MASSZONEGRAPHNAVIGATION_API UMassZoneGraphLaneCacheBoundaryProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassZoneGraphLaneCacheBoundaryProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassZoneGraphLaneCacheBoundaryProcessor();
+	UE_API UMassZoneGraphLaneCacheBoundaryProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	TWeakObjectPtr<UWorld> WeakWorld;
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

@@ -7,11 +7,13 @@
 
 #include "MVVMViewModelContext.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 class UMVVMViewModelBase;
 
 /** */
 USTRUCT(BlueprintType)
-struct MODELVIEWVIEWMODEL_API FMVVMViewModelContext
+struct FMVVMViewModelContext
 {
 	GENERATED_BODY()
 
@@ -23,9 +25,11 @@ public:
 	FName ContextName;
 
 public:
-	bool IsValid() const;
-	bool operator== (const FMVVMViewModelContext& Other) const;
-	bool IsCompatibleWith(const FMVVMViewModelContext& Other) const;
-	bool IsCompatibleWith(const TSubclassOf<UMVVMViewModelBase>& OtherClass) const;
-	bool IsCompatibleWith(const UMVVMViewModelBase* Other) const;
+	UE_API bool IsValid() const;
+	UE_API bool operator== (const FMVVMViewModelContext& Other) const;
+	UE_API bool IsCompatibleWith(const FMVVMViewModelContext& Other) const;
+	UE_API bool IsCompatibleWith(const TSubclassOf<UMVVMViewModelBase>& OtherClass) const;
+	UE_API bool IsCompatibleWith(const UMVVMViewModelBase* Other) const;
 };
+
+#undef UE_API

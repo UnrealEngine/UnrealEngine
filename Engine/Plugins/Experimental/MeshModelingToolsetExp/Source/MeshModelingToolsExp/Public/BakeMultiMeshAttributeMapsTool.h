@@ -16,25 +16,27 @@
 #include "BakeMeshAttributeMapsToolBase.h"
 #include "BakeMultiMeshAttributeMapsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 /**
  * Tool Builder
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMultiMeshAttributeMapsToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UBakeMultiMeshAttributeMapsToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMultiMeshAttributeMapsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeMultiMeshAttributeMapsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -77,7 +79,7 @@ public:
 
 
 USTRUCT()
-struct MESHMODELINGTOOLSEXP_API FBakeMultiMeshDetailProperties
+struct FBakeMultiMeshDetailProperties
 {
 	GENERATED_BODY()
 
@@ -97,8 +99,8 @@ struct MESHMODELINGTOOLSEXP_API FBakeMultiMeshDetailProperties
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMultiMeshInputToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeMultiMeshInputToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -165,8 +167,8 @@ struct FBakeMultiMeshDetailSettings
 /**
  * N-to-1 Detail Map Baking Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMultiMeshAttributeMapsTool : public UBakeMeshAttributeMapsToolBase
+UCLASS(MinimalAPI)
+class UBakeMultiMeshAttributeMapsTool : public UBakeMeshAttributeMapsToolBase
 {
 	GENERATED_BODY()
 
@@ -174,16 +176,16 @@ public:
 	UBakeMultiMeshAttributeMapsTool() = default;
 
 	// Begin UInteractiveTool interface
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 	// End UInteractiveTool interface
 
 	// Begin IGenericDataOperatorFactory interface
-	virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
 	// End IGenericDataOperatorFactory interface
 
 protected:
@@ -202,10 +204,10 @@ protected:
 
 protected:
 	// Begin UBakeMeshAttributeMapsToolBase interface
-	virtual void UpdateResult() override;
-	virtual void UpdateVisualization() override;
+	UE_API virtual void UpdateResult() override;
+	UE_API virtual void UpdateVisualization() override;
 
-	virtual void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data) override;
+	UE_API virtual void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data) override;
 	// End UBakeMeshAttributeMapsToolBase interface
 	
 
@@ -214,13 +216,13 @@ protected:
 
 	TSharedPtr<UE::Geometry::FMeshSceneAdapter, ESPMode::ThreadSafe> DetailMeshScene;
 
-	void UpdateOnModeChange();
+	UE_API void UpdateOnModeChange();
 
-	void InvalidateResults();
+	UE_API void InvalidateResults();
 
 	// Cached detail mesh data
 	FBakeMultiMeshDetailSettings CachedDetailSettings;
-	EBakeOpState UpdateResult_DetailMeshes();
+	UE_API EBakeOpState UpdateResult_DetailMeshes();
 	
 	using FTextureImageData = TTuple<UE::Geometry::TImageBuilder<FVector4f>*, int>;
 	using FTextureImageMap = TMap<void*, UE::Geometry::IMeshBakerDetailSampler::FBakeDetailTexture>; 
@@ -234,3 +236,5 @@ protected:
 		return TEXT("BakeAll");
 	}
 };
+
+#undef UE_API

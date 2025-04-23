@@ -8,7 +8,9 @@
 #include "HarmonixDsp/HarmonixMeterData.h"
 #include "HarmonixDsp/MusicalAudioBus.h"
 
-class HARMONIXDSP_API FVirtualInstrument : public FMusicalAudioBus
+#define UE_API HARMONIXDSP_API
+
+class FVirtualInstrument : public FMusicalAudioBus
 {
 public:
 
@@ -40,8 +42,8 @@ public:
 
 	//*************************************************************************
 	// Pure virtuals that deal with instrument state and MIDI message handling...
-	void  ResetInstrumentState();
-	void  ResetMidiState();
+	UE_API void  ResetInstrumentState();
+	UE_API void  ResetMidiState();
 	virtual void  NoteOn(FMidiVoiceId InVoiceId, int8 MidiNoteNumber, int8 Velocity, int8 MidiChannel = 0, int32 EventTick = 0, int32 CurrentTick = 0, float MsOffset = 0.0f) = 0;
 	virtual void  NoteOnWithFrameOffset(FMidiVoiceId InVoiceId, int8 MidiNoteNumber, int8 Velocity, int8 MidiChannel = 0, int32 NumFrames = 0) = 0;
 	virtual bool  NoteIsOn(int8 MidiNoteNumber, int8 MidiChannel = 0) = 0;
@@ -64,12 +66,12 @@ public:
 	virtual void SetRawPitchMultiplier(float RawPitch) = 0;
 	virtual float GetRawPitchMultiplier() const = 0;
 
-	void Set7BitController(Harmonix::Midi::Constants::EControllerID InController, int8 InByteValue, int8 InMidiChannel = 0);
-	void Set14BitController(Harmonix::Midi::Constants::EControllerID InController, int16 InByteValue, int8 InMidiChannel = 0);
+	UE_API void Set7BitController(Harmonix::Midi::Constants::EControllerID InController, int8 InByteValue, int8 InMidiChannel = 0);
+	UE_API void Set14BitController(Harmonix::Midi::Constants::EControllerID InController, int16 InByteValue, int8 InMidiChannel = 0);
 
 	virtual void GetController(Harmonix::Midi::Constants::EControllerID InController, int8& InMsb, int8& InLsb, int8 InMidiChannel = 0) const = 0;
-	void SetController(Harmonix::Midi::Constants::EControllerID InController, float InValue, int8 InMidiChannel = 0);
-	void SetHighOrLowControllerByte(Harmonix::Midi::Constants::EControllerID InController, int8 InValue, int8 InMidiChannel = 0);
+	UE_API void SetController(Harmonix::Midi::Constants::EControllerID InController, float InValue, int8 InMidiChannel = 0);
+	UE_API void SetHighOrLowControllerByte(Harmonix::Midi::Constants::EControllerID InController, int8 InValue, int8 InMidiChannel = 0);
 
 	virtual float GetController(Harmonix::Midi::Constants::EControllerID InController, int8 InMidiChannel = 0)
 	{
@@ -92,7 +94,7 @@ public:
 
 	virtual void SetSampleRate(float InSampleRateHz) = 0;
 
-	virtual void HandleMidiMessage(FMidiVoiceId InVoiceId, int8 InStatus, int8 InData1, int8 InData2, int32 InEventTick = 0, int32 InCurrentTick = 0, float InMsOffset = 0.0f);
+	UE_API virtual void HandleMidiMessage(FMidiVoiceId InVoiceId, int8 InStatus, int8 InData1, int8 InData2, int32 InEventTick = 0, int32 InCurrentTick = 0, float InMsOffset = 0.0f);
 
 	/**
 	 * get the max number of note-ons this baby can handle before auto-release.
@@ -129,8 +131,8 @@ public:
 	virtual void  SetMidiChannelMute(bool InMute, int8 InMidiChannel = 0) = 0;
 	virtual bool  GetMidiChannelMute(int8 InMidiChannel = 0) const = 0;
 
-	static bool IsHighResController(Harmonix::Midi::Constants::EControllerID ControllerId, bool& bIsHighResLowByte);
-	static bool GetMsbLsbIndexes(Harmonix::Midi::Constants::EControllerID ControllerId, int& InMsb, int& InLsb);
+	static UE_API bool IsHighResController(Harmonix::Midi::Constants::EControllerID ControllerId, bool& bIsHighResLowByte);
+	static UE_API bool GetMsbLsbIndexes(Harmonix::Midi::Constants::EControllerID ControllerId, int& InMsb, int& InLsb);
 
 protected:
 	virtual void Set7BitControllerImpl(Harmonix::Midi::Constants::EControllerID InController, int8 InValue, int8 InMidiChannel = 0) = 0;
@@ -139,14 +141,16 @@ protected:
 	virtual void ResetMidiStateImpl() = 0;       // less heavy weight. should do all notes off, reset pitch bend, etc.
 
 	// convert a value in [0,127] to the range expected by SetController
-	static float ConvertCCValue(Harmonix::Midi::Constants::EControllerID InController, uint8 InValue);
+	static UE_API float ConvertCCValue(Harmonix::Midi::Constants::EControllerID InController, uint8 InValue);
 
 	FName Name;
 	FHarmonixMeterData TimingData;
 	FHarmonixMeterData VoiceUsage;
-	static bool bShouldPrintMidiActivity;
+	static UE_API bool bShouldPrintMidiActivity;
 
 	FCriticalSection BusLock;
 	int8 LastCcVals[16][128];
 
 };
+
+#undef UE_API

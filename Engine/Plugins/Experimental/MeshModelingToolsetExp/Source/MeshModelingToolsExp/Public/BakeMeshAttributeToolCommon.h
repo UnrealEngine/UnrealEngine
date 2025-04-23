@@ -31,8 +31,8 @@ enum class EBakeNormalSpace
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeInputMeshProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeInputMeshProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -133,8 +133,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeNormalMapToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeNormalMapToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -142,8 +142,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeOcclusionMapToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeOcclusionMapToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -207,8 +207,8 @@ enum class EBakeCurvatureClampMode
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeCurvatureMapToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeCurvatureMapToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -234,8 +234,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeUVShellMapToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeUVShellMapToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -271,8 +271,8 @@ enum class EBakeHeightRangeMode
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeHeightMapToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeHeightMapToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -298,8 +298,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeTexture2DProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeTexture2DProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -323,8 +323,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMultiTexture2DProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeMultiTexture2DProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -356,8 +356,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeVisualizationProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeVisualizationProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:

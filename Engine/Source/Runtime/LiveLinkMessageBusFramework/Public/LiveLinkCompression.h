@@ -6,6 +6,8 @@
 
 #include "LiveLinkCompression.generated.h"
 
+#define UE_API LIVELINKMESSAGEBUSFRAMEWORK_API
+
 /** Utility struct to serialize a byte array. */
 USTRUCT()
 struct FLiveLinkByteArray
@@ -191,7 +193,7 @@ enum class ELiveLinkPayloadCompressionType : uint8
 
 /** Utility struct used to wrap serialized data and handle compression / decompression. */
 USTRUCT()
-struct LIVELINKMESSAGEBUSFRAMEWORK_API FLiveLinkSerializedFrameData
+struct FLiveLinkSerializedFrameData
 {
 	GENERATED_BODY()
 
@@ -203,8 +205,8 @@ struct LIVELINKMESSAGEBUSFRAMEWORK_API FLiveLinkSerializedFrameData
 	}
 
 	/** Initialize this payload from the given data */
-	bool SetPayload(const FStructOnScope& InPayload, ELiveLinkPayloadCompressionType CompressionType = ELiveLinkPayloadCompressionType::Heuristic);
-	bool SetPayload(const UScriptStruct* InPayloadType, const void* InPayloadData, ELiveLinkPayloadCompressionType CompressionType = ELiveLinkPayloadCompressionType::Heuristic);
+	UE_API bool SetPayload(const FStructOnScope& InPayload, ELiveLinkPayloadCompressionType CompressionType = ELiveLinkPayloadCompressionType::Heuristic);
+	UE_API bool SetPayload(const UScriptStruct* InPayloadType, const void* InPayloadData, ELiveLinkPayloadCompressionType CompressionType = ELiveLinkPayloadCompressionType::Heuristic);
 
 	template <typename T>
 	bool SetTypedPayload(const T& InPayloadData, ELiveLinkPayloadCompressionType CompressType = ELiveLinkPayloadCompressionType::Heuristic)
@@ -213,10 +215,10 @@ struct LIVELINKMESSAGEBUSFRAMEWORK_API FLiveLinkSerializedFrameData
 	}
 
 	/** Extract the payload into an in-memory instance */
-	bool GetPayload(FStructOnScope& OutPayload) const;
-	bool GetPayload(const UScriptStruct* InPayloadType, void* InOutPayloadData) const;
+	UE_API bool GetPayload(FStructOnScope& OutPayload) const;
+	UE_API bool GetPayload(const UScriptStruct* InPayloadType, void* InOutPayloadData) const;
 
-	bool IsTypeChildOf(const UScriptStruct* InPayloadType) const;
+	UE_API bool IsTypeChildOf(const UScriptStruct* InPayloadType) const;
 
 	template<typename T>
 	bool IsTypeChildOf() const
@@ -252,3 +254,5 @@ struct LIVELINKMESSAGEBUSFRAMEWORK_API FLiveLinkSerializedFrameData
 	UPROPERTY()
 	FLiveLinkByteArray PayloadBytes;
 };
+
+#undef UE_API

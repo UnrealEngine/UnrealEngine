@@ -41,8 +41,8 @@ struct FPoseSearchEvent
 	FFloatInterval PlayRateRangeOverride = FFloatInterval(1.f, 1.f);
 };
 
-UCLASS()
-class POSESEARCH_API UPoseSearchEventLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UPoseSearchEventLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

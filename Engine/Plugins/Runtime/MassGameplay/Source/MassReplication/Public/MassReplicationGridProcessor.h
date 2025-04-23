@@ -7,20 +7,22 @@
 #include "MassObserverProcessor.h"
 #include "MassReplicationGridProcessor.generated.h"
 
+#define UE_API MASSREPLICATION_API
+
 class UMassReplicationSubsystem;
 
 /** Processor to update entity in the replication grid used to fetch entities close to clients */
-UCLASS()
-class MASSREPLICATION_API UMassReplicationGridProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassReplicationGridProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassReplicationGridProcessor();
+	UE_API UMassReplicationGridProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	FMassEntityQuery AddToGridEntityQuery;
@@ -29,16 +31,18 @@ private:
 };
 
 /** Deinitializer processor to remove entity from the replication grid */
-UCLASS()
-class MASSREPLICATION_API UMassReplicationGridRemoverProcessor : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassReplicationGridRemoverProcessor : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 	UMassReplicationGridRemoverProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

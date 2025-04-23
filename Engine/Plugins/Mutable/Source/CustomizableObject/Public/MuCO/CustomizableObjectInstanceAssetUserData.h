@@ -24,8 +24,8 @@ struct FCustomizableObjectAnimationSlot
 
 
 /** Additional data attached to Skeletal Meshes. */
-UCLASS(BlueprintType)
-class CUSTOMIZABLEOBJECT_API UCustomizableObjectInstanceUserData : public UAssetUserData
+UCLASS(MinimalAPI, BlueprintType)
+class UCustomizableObjectInstanceUserData : public UAssetUserData
 {
 	GENERATED_BODY()
 

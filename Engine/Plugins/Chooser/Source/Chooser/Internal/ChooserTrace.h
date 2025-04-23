@@ -9,17 +9,19 @@
 #include "IObjectChooser.h"
 #include "Serialization/BufferArchive.h"
 
+#define UE_API CHOOSER_API
+
 #if CHOOSER_TRACE_ENABLED
 
 class UObject;
 
 struct FChooserEvaluationContext;
 
-struct CHOOSER_API FChooserTrace
+struct FChooserTrace
 {
-	static void OutputChooserEvaluation(const UObject* ChooserAsset, const FChooserEvaluationContext& Context, uint32 SelectedIndex);
+	static UE_API void OutputChooserEvaluation(const UObject* ChooserAsset, const FChooserEvaluationContext& Context, uint32 SelectedIndex);
 	
-	static void OutputChooserValueArchive(const FChooserEvaluationContext& Context, const TCHAR* Key, const FBufferArchive& ValueArchive);
+	static UE_API void OutputChooserValueArchive(const FChooserEvaluationContext& Context, const TCHAR* Key, const FBufferArchive& ValueArchive);
 	
 	template<typename T>
 	static void OutputChooserValue(const FChooserEvaluationContext& Context, const TCHAR* Key, const T& Value)
@@ -41,3 +43,5 @@ struct CHOOSER_API FChooserTrace
 #define TRACE_CHOOSER_VALUE(...)
 
 #endif
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "Containers/Array.h"
 #include "Misc/SecureHash.h"
 
+#define UE_API DATASMITHCORE_API
+
 
 namespace FDatasmithExpressionUtils
 {
@@ -657,13 +659,13 @@ protected:
 	TDatasmithReferenceArrayProxy< FDatasmithExpressionInputImpl > Inputs;
 };
 
-class DATASMITHCORE_API FDatasmithUEPbrMaterialElementImpl : public FDatasmithBaseMaterialElementImpl< IDatasmithUEPbrMaterialElement >
+class FDatasmithUEPbrMaterialElementImpl : public FDatasmithBaseMaterialElementImpl< IDatasmithUEPbrMaterialElement >
 {
 public:
-	explicit FDatasmithUEPbrMaterialElementImpl( const TCHAR* InName );
+	UE_API explicit FDatasmithUEPbrMaterialElementImpl( const TCHAR* InName );
 	virtual ~FDatasmithUEPbrMaterialElementImpl() = default;
 
-	virtual FMD5Hash CalculateElementHash(bool bForce) override;
+	UE_API virtual FMD5Hash CalculateElementHash(bool bForce) override;
 
 	virtual IDatasmithExpressionInput& GetBaseColor() override { return *BaseColor.Edit(); }
 	virtual IDatasmithExpressionInput& GetMetallic() override { return *Metallic.Edit(); }
@@ -701,20 +703,20 @@ public:
 	virtual void SetTranslucencyLightingMode(int InMode) { TranslucencyLightingMode = InMode; }
 
 	virtual int32 GetExpressionsCount() const override { return Expressions.View().Num(); }
-	virtual IDatasmithMaterialExpression* GetExpression( int32 Index ) override;
-	virtual int32 GetExpressionIndex( const IDatasmithMaterialExpression* Expression ) const override;
+	UE_API virtual IDatasmithMaterialExpression* GetExpression( int32 Index ) override;
+	UE_API virtual int32 GetExpressionIndex( const IDatasmithMaterialExpression* Expression ) const override;
 
-	virtual IDatasmithMaterialExpression* AddMaterialExpression( const EDatasmithMaterialExpressionType ExpressionType ) override;
+	UE_API virtual IDatasmithMaterialExpression* AddMaterialExpression( const EDatasmithMaterialExpressionType ExpressionType ) override;
 
-	virtual void ResetExpressionGraph( bool bRemoveAllExpressions ) override;
+	UE_API virtual void ResetExpressionGraph( bool bRemoveAllExpressions ) override;
 
 	virtual void SetParentLabel( const TCHAR* InParentLabel ) override { ParentLabel = InParentLabel; }
-	virtual const TCHAR* GetParentLabel() const override;
+	UE_API virtual const TCHAR* GetParentLabel() const override;
 
 	virtual void SetShadingModel( const EDatasmithShadingModel InShadingModel ) override { ShadingModel = InShadingModel; }
 	virtual EDatasmithShadingModel GetShadingModel() const override { return ShadingModel; }
 
-	virtual void CustomSerialize(class DirectLink::FSnapshotProxy& Ar) override;
+	UE_API virtual void CustomSerialize(class DirectLink::FSnapshotProxy& Ar) override;
 
 protected:
 	TDatasmithReferenceProxy< FDatasmithExpressionInputImpl > BaseColor;
@@ -787,3 +789,5 @@ void FDatasmithMaterialExpressionImpl< InterfaceType >::ResetExpression()
 		Input->SetExpression( nullptr );
 	}
 }
+
+#undef UE_API

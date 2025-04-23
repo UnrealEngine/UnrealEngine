@@ -8,19 +8,21 @@
 #include "DebugRenderSceneProxy.h"
 #include "ZoneGraphRenderingComponent.generated.h"
 
+#define UE_API ZONEGRAPH_API
+
 class UZoneGraphRenderingComponent;
 class AZoneGraphData;
 
 // exported to API for GameplayDebugger module
-class ZONEGRAPH_API FZoneGraphSceneProxy : public FDebugRenderSceneProxy
+class FZoneGraphSceneProxy : public FDebugRenderSceneProxy
 {
 public:
-	virtual SIZE_T GetTypeHash() const override;
+	UE_API virtual SIZE_T GetTypeHash() const override;
 
-	FZoneGraphSceneProxy(const UPrimitiveComponent& InComponent, const AZoneGraphData& ZoneGraph);
-	virtual ~FZoneGraphSceneProxy();
+	UE_API FZoneGraphSceneProxy(const UPrimitiveComponent& InComponent, const AZoneGraphData& ZoneGraph);
+	UE_API virtual ~FZoneGraphSceneProxy();
 
-	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	UE_API virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
 
 	struct FZoneVisibility
 	{
@@ -35,13 +37,13 @@ public:
 		float FadeDrawDistanceSqr = FLT_MAX;
 		float DetailDrawDistanceSqr = FLT_MAX;
 	};
-	static FDrawDistances GetDrawDistances(const float MinDrawDistance, const float MaxDrawDistance);
-	static FZoneVisibility CalculateZoneVisibility(const FDrawDistances& Distances, const FVector Origin, const FVector Position);
-	static bool ShouldRenderZoneGraph(const FSceneView& View);
+	static UE_API FDrawDistances GetDrawDistances(const float MinDrawDistance, const float MaxDrawDistance);
+	static UE_API FZoneVisibility CalculateZoneVisibility(const FDrawDistances& Distances, const FVector Origin, const FVector Position);
+	static UE_API bool ShouldRenderZoneGraph(const FSceneView& View);
 
 protected:
 
-	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
+	UE_API virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 
 	virtual uint32 GetMemoryFootprint(void) const override { return sizeof(*this) + GetAllocatedSize(); }
 
@@ -56,32 +58,32 @@ private:
 	bool bSkipDistanceCheck;
 };
 
-UCLASS(hidecategories = Object, editinlinenew)
-class ZONEGRAPH_API UZoneGraphRenderingComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, hidecategories = Object, editinlinenew)
+class UZoneGraphRenderingComponent : public UPrimitiveComponent
 {
 	GENERATED_BODY()
 
 public:
-	UZoneGraphRenderingComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UZoneGraphRenderingComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	//~ Begin UPrimitiveComponent Interface
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual void OnRegister()  override;
-	virtual void OnUnregister()  override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual void OnRegister()  override;
+	UE_API virtual void OnUnregister()  override;
 	//~ End UPrimitiveComponent Interface
 
 	//~ Begin USceneComponent Interface
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ End USceneComponent Interface
 
 	void ForceUpdate() { bForceUpdate = true; }
 	bool IsForcingUpdate() const { return bForceUpdate; }
 
-	static bool IsNavigationShowFlagSet(const UWorld* World);
+	static UE_API bool IsNavigationShowFlagSet(const UWorld* World);
 
 protected:
 
-	void CheckDrawFlagTimerFunction();
+	UE_API void CheckDrawFlagTimerFunction();
 
 protected:
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
@@ -92,3 +94,5 @@ protected:
 	bool bForceUpdate;
 	FTimerHandle TimerHandle;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "Serialization/MemoryReader.h"
 #include "BoolColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 UENUM()
 enum class EBoolColumnCellValue : uint8
 {
@@ -19,7 +21,7 @@ enum class EBoolColumnCellValue : uint8
 
 
 USTRUCT(DisplayName = "Bool Property Binding")
-struct CHOOSER_API FBoolContextProperty :  public FChooserParameterBoolBase
+struct FBoolContextProperty :  public FChooserParameterBoolBase
 {
 	GENERATED_BODY()
 public:
@@ -30,8 +32,8 @@ public:
 	UPROPERTY(EditAnywhere, Meta = (BindingType = "bool", BindingAllowFunctions = "true", BindingColor = "BooleanPinTypeColor"), Category = "Binding")
 	FChooserPropertyBinding Binding;
 	
-	virtual bool GetValue(FChooserEvaluationContext& Context, bool& OutResult) const override;
-	virtual bool SetValue(FChooserEvaluationContext& Context, bool InValue) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, bool& OutResult) const override;
+	UE_API virtual bool SetValue(FChooserEvaluationContext& Context, bool InValue) const override;
 
 	virtual void PostLoad() override
 	{
@@ -47,11 +49,11 @@ public:
 };
 
 USTRUCT(DisplayName = "Bool", Meta = (Category = "Filter", Tooltip = "A column that filters rows based on the value of a Bool."))
-struct CHOOSER_API FBoolColumn : public FChooserColumnBase
+struct FBoolColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	public:
-	FBoolColumn();
+	UE_API FBoolColumn();
 	
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterBoolBase", ToolTip="The bool property this column will filter based on" ), Category = "Data")
 	FInstancedStruct InputValue;
@@ -67,7 +69,7 @@ struct CHOOSER_API FBoolColumn : public FChooserColumnBase
 	UPROPERTY(EditAnywhere, Category= "Data", DisplayName="RowValues");
 	TArray<EBoolColumnCellValue> RowValuesWithAny; 
 	
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 
 #if WITH_EDITOR
 	mutable bool TestValue = false;
@@ -82,8 +84,8 @@ struct CHOOSER_API FBoolColumn : public FChooserColumnBase
 		Reader << TestValue;
 	}
 	
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 #endif
 
 	virtual void PostLoad() override
@@ -112,8 +114,8 @@ struct CHOOSER_API FBoolColumn : public FChooserColumnBase
 
 // deprecated class versions for converting old data
 
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ChooserParameterBool_ContextProperty :  public UObject, public IChooserParameterBool
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ChooserParameterBool_ContextProperty :  public UObject, public IChooserParameterBool
 {
 	GENERATED_BODY()
 public:
@@ -128,8 +130,8 @@ public:
 	}
 };
 
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ChooserColumnBool : public UObject, public IChooserColumn
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ChooserColumnBool : public UObject, public IChooserColumn
 {
 	GENERATED_BODY()
 public:
@@ -164,3 +166,5 @@ public:
 		}
 	}
 };
+
+#undef UE_API

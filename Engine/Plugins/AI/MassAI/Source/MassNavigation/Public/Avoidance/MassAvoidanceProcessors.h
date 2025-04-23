@@ -5,6 +5,8 @@
 #include "MassProcessor.h"
 #include "MassAvoidanceProcessors.generated.h"
 
+#define UE_API MASSNAVIGATION_API
+
 MASSNAVIGATION_API DECLARE_LOG_CATEGORY_EXTERN(LogAvoidance, Warning, All);
 MASSNAVIGATION_API DECLARE_LOG_CATEGORY_EXTERN(LogAvoidanceVelocities, Warning, All);
 MASSNAVIGATION_API DECLARE_LOG_CATEGORY_EXTERN(LogAvoidanceAgents, Warning, All);
@@ -13,18 +15,18 @@ MASSNAVIGATION_API DECLARE_LOG_CATEGORY_EXTERN(LogAvoidanceObstacles, Warning, A
 class UMassNavigationSubsystem;
 
 /** Experimental: move using cumulative forces to avoid close agents */
-UCLASS()
-class MASSNAVIGATION_API UMassMovingAvoidanceProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassMovingAvoidanceProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassMovingAvoidanceProcessor();
+	UE_API UMassMovingAvoidanceProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	TObjectPtr<UWorld> World;
@@ -33,21 +35,23 @@ private:
 };
 
 /** Avoidance while standing. */
-UCLASS()
-class MASSNAVIGATION_API UMassStandingAvoidanceProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassStandingAvoidanceProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassStandingAvoidanceProcessor();
+	UE_API UMassStandingAvoidanceProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	TObjectPtr<UWorld> World;
 	TObjectPtr<UMassNavigationSubsystem> NavigationSubsystem;
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

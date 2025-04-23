@@ -16,6 +16,8 @@
 
 #include "PCGProceduralISMComponent.generated.h"
 
+#define UE_API PCG_API
+
 class FPrimitiveSceneProxy;
 class UPCGComponent;
 class UPCGManagedProceduralISMComponent;
@@ -323,34 +325,34 @@ struct FPCGProceduralISMCBuilderParameters
 	bool bAllowDescriptorChanges = true;
 };
 
-UCLASS(BlueprintType)
-class PCG_API UPCGManagedProceduralISMComponent : public UPCGManagedComponent
+UCLASS(MinimalAPI, BlueprintType)
+class UPCGManagedProceduralISMComponent : public UPCGManagedComponent
 {
 	GENERATED_BODY()
 
 public:
 	//~Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~End UObject interface
 
 	//~Begin UPCGManagedResource interface
-	virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
 	//~End UPCGManagedResource interface
 
 	//~Begin UPCGManagedComponents interface
-	virtual void ResetComponent() override;
+	UE_API virtual void ResetComponent() override;
 	virtual bool SupportsComponentReset() const override { return true; }
-	virtual void MarkAsUsed() override;
-	virtual void MarkAsReused() override;
+	UE_API virtual void MarkAsUsed() override;
+	UE_API virtual void MarkAsReused() override;
 	//~End UPCGManagedComponents interface
 
-	UPCGProceduralISMComponent* GetComponent() const;
-	void SetComponent(UPCGProceduralISMComponent* InComponent);
+	UE_API UPCGProceduralISMComponent* GetComponent() const;
+	UE_API void SetComponent(UPCGProceduralISMComponent* InComponent);
 
-	void SetDescriptor(const FPCGProceduralISMComponentDescriptor& InDescriptor);
+	UE_API void SetDescriptor(const FPCGProceduralISMComponentDescriptor& InDescriptor);
 	const FPCGProceduralISMComponentDescriptor& GetDescriptor() const { return Descriptor; }
 
-	void SetRootLocation(const FVector& InRootLocation);
+	UE_API void SetRootLocation(const FVector& InRootLocation);
 
 	uint64 GetSettingsUID() const { return SettingsUID; }
 	void SetSettingsUID(uint64 InSettingsUID) { SettingsUID = InSettingsUID; }
@@ -373,3 +375,5 @@ namespace PCGManagedProceduralISMComponent
 {
 	UPCGManagedProceduralISMComponent* GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, const FPCGProceduralISMCBuilderParameters& InParams, FPCGContext* OptionalContext = nullptr);
 }
+
+#undef UE_API

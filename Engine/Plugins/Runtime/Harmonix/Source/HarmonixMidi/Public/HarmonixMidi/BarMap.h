@@ -7,10 +7,12 @@
 
 #include "BarMap.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 class UTempoMap;
 
 USTRUCT(BlueprintType)
-struct HARMONIXMIDI_API FMusicTimestamp
+struct FMusicTimestamp
 {
 	GENERATED_BODY()
 
@@ -80,7 +82,7 @@ public:
 
 /** A simple container for a musical time signature (numerator and denominator.) */
 USTRUCT(BlueprintType)
-struct HARMONIXMIDI_API FTimeSignature
+struct FTimeSignature
 {
 	GENERATED_BODY()
 
@@ -117,7 +119,7 @@ public:
 
 /** A time signature associated with a specific tick in a midi file. */
 USTRUCT()
-struct HARMONIXMIDI_API FTimeSignaturePoint : public FMusicMapTimespanBase
+struct FTimeSignaturePoint : public FMusicMapTimespanBase
 {
 	GENERATED_BODY()
 
@@ -167,7 +169,7 @@ public:
 
 /** A map of time signatures changes in a song. */
 USTRUCT()
-struct HARMONIXMIDI_API FBarMap
+struct FBarMap
 {
 	GENERATED_BODY()
 
@@ -175,15 +177,15 @@ public:
 	FBarMap()
 		: TicksPerQuarterNote(Harmonix::Midi::Constants::GTicksPerQuarterNoteInt)
 	{}
-	bool operator==(const FBarMap& Other) const;
+	UE_API bool operator==(const FBarMap& Other) const;
 
-	void Empty();
-	void Copy(const FBarMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
-	bool IsEmpty() const;
+	UE_API void Empty();
+	UE_API void Copy(const FBarMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
+	UE_API bool IsEmpty() const;
 
-	int32 CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const;
+	UE_API int32 CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const;
 
-	int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const;
+	UE_API int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const;
 
 	/** Called by the midi file importer before map points are added to this map */
 	void SetTicksPerQuarterNote(int32 InTicksPerQuarterNote)
@@ -202,7 +204,7 @@ public:
 	 * @param Timestamp
 	 * @return The 0-based absolute tick in the midi data.
 	 */
-	float MusicTimestampToTick(const FMusicTimestamp& Timestamp) const;
+	UE_API float MusicTimestampToTick(const FMusicTimestamp& Timestamp) const;
 
 	/**
 	 * Takes an absolute tick and calculates a music timestamp. Uses the collection of time signatures,
@@ -213,7 +215,7 @@ public:
 	 * @param OutBeatPerBar Is not nullptr it will be filled in with the number of total beats in the described bar.
 	 * @return The FMusicTimestamp where Bar 1 Beat 1 is the "beginning of the song" after count-in and pickup bars.
 	 */
-	FMusicTimestamp TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar = nullptr) const;
+	UE_API FMusicTimestamp TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar = nullptr) const;
 
 	/**
 	 * Takes an tick relative to "bar 1 beat 1" and calculates a music timestamp. Uses the collection of 
@@ -225,7 +227,7 @@ public:
 	 * @param OutBeatPerBar Is not nullptr it will be filled in with the number of total beats in the described bar.
 	 * @return The FMusicTimestamp where Bar 1 Beat 1 is the "beginning of the song" after count-in and pickup bars.
 	 */
-	FMusicTimestamp TickFromBarOneToMusicTimestamp(float Tick, int32* OutBeatsPerBar = nullptr) const;
+	UE_API FMusicTimestamp TickFromBarOneToMusicTimestamp(float Tick, int32* OutBeatsPerBar = nullptr) const;
 
 	/**
 	 * Takes a "music timestamp" bar and computes the absolute (raw) total tick from the beginning of the
@@ -236,7 +238,7 @@ public:
 	 * @param optional OutTicksPerBeat Number of ticks per beat (based on the time signature denominator and the system's TTPQ)
 	 * @return The 0-based absolute tick in the midi data.
 	 */
-	int32 MusicTimestampBarToTick(int32 BarNumber, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
+	UE_API int32 MusicTimestampBarToTick(int32 BarNumber, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 
 	/**
 	 * Takes a bar index and computes the absolute (raw) total tick from the beginning of the midi data. 
@@ -247,7 +249,7 @@ public:
 	 * @param optional OutTicksPerBeat Number of ticks per beat (based on the time signature denominator and the system's TTPQ)
 	 * @return The 0-based absolute tick in the midi data.
 	 */
-	int32 BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
+	UE_API int32 BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 
 	/**
 	 * Take a bar, beat (1 based) within that bar, and tick (0 based) within that beat and computes the
@@ -263,7 +265,7 @@ public:
 	 *        the length of the beat (the denominator in the time signature) and the map's ticks per quarter note.
 	 * @return The 0-based absolute tick in the midi data.
 	 */
-	int32 MusicTimestampBarBeatTickToTick(int32 BarNumber, int32 BeatInBar, int32 TickInBeat) const;
+	UE_API int32 MusicTimestampBarBeatTickToTick(int32 BarNumber, int32 BeatInBar, int32 TickInBeat) const;
 
 	/**
 	 * Take a bar, beat (1 based) within that bar, and tick (0 based) within that beat and computes the
@@ -277,7 +279,7 @@ public:
 	 *        the length of the beat (the denominator in the time signature) and the map's ticks per quarter note.
 	 * @return The 0-based absolute tick in the midi data.
 	 */
-	int32 BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const;
+	UE_API int32 BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const;
 
 	/**
 	 * Take "raw" tick (tick from the beginning of the midi data and in units of TicksPerQuarterNote)
@@ -292,7 +294,7 @@ public:
 	 * @param OutBeatsPerBar (output - optional)
 	 * @param OutTicksPerBeat (output - optional)
 	 */
-	void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
+	UE_API void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 
 	/**
 	 * Takes an absolute tick (from the beginning of the midi data) and calculates the fractional bar,
@@ -303,7 +305,7 @@ public:
 	 * @param Tick 0-based 'raw total ticks'
 	 * @return The 0-based fractional bar index
 	 */
-	float TickToFractionalBarIncludingCountIn(float Tick) const;
+	UE_API float TickToFractionalBarIncludingCountIn(float Tick) const;
 
 	/**
 	 * Takes an absolute tick (from the beginning of the midi data) and calculates the fractional beat,
@@ -314,7 +316,7 @@ public:
 	 * @param Tick 0-based 'raw total ticks'
 	 * @return The 0-based fractional beat index
 	 */
-	float TickToFractionalBeatIncludingCountIn(float Tick) const;
+	UE_API float TickToFractionalBeatIncludingCountIn(float Tick) const;
 
 	/**
 	 * Takes an absolute tick (from the beginning of the midi data) and calculates the bar index,
@@ -325,7 +327,7 @@ public:
 	 * @param Tick 0-based 'raw total ticks'
 	 * @return The 0-based integrer bar index
 	 */
-	int32 TickToBarIncludingCountIn(int32 Tick) const;
+	UE_API int32 TickToBarIncludingCountIn(int32 Tick) const;
 
 	/**
 	 * Takes an absolute tick (from the beginning of the midi data) and calculates the beat index,
@@ -336,7 +338,7 @@ public:
 	 * @param Tick 0-based 'raw total ticks'
 	 * @return The 0-based integral beat index
 	 */
-	int32 TickToBeatIncludingCountIn(float Tick) const;
+	UE_API int32 TickToBeatIncludingCountIn(float Tick) const;
 
 	/**
 	* Takes a fractional bar and returns the absolute tick. Note: Bar 0.0 is the beginning
@@ -348,7 +350,7 @@ public:
 	* @param FractionalBarIndex 0-based fractional bar
 	* @return The 0-based raw tick
 	*/
-	float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
+	UE_API float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
 
 	/**
 	* Takes a fractional beat and returns the absolute tick. Note: Beat 0.0 is the beginning
@@ -360,7 +362,7 @@ public:
 	* @param FractionalBeatIndex 0-based fractional bar
 	* @return The 0-based raw tick
 	*/
-	float FractionalBeatIncludingCountInToTick(float FractionalBeatIndex) const;
+	UE_API float FractionalBeatIncludingCountInToTick(float FractionalBeatIndex) const;
 
 	/**
 	 * Adds a time signature at the specified position, in this case a bar number as one would find
@@ -371,7 +373,7 @@ public:
 	 * @param SortNow Whether to sort the time signature points immediately or wait. 
 	 * @param FailOnError If an error is detected halt execution.
 	 */
-	bool AddTimeSignatureAtMusicTimestampBar(int32 BarNumber, int32 Numerator, int32 Denominator, bool SortNow = true, bool FailOnError = true);
+	UE_API bool AddTimeSignatureAtMusicTimestampBar(int32 BarNumber, int32 Numerator, int32 Denominator, bool SortNow = true, bool FailOnError = true);
 
 	/**
 	 * Adds a time signature at the specified position, in this case a bar index indicating the bar index
@@ -382,20 +384,20 @@ public:
 	 * @param SortNow Whether to sort the time signature points immediately or wait.
 	 * @param FailOnError If an error is detected halt execution.
 	 */
-	bool AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 InNumerator, int32 InDenominator, bool SortNow = true, bool FailOnError = true);
+	UE_API bool AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 InNumerator, int32 InDenominator, bool SortNow = true, bool FailOnError = true);
 
-	int32 GetNumTimeSignaturePoints() const;
+	UE_API int32 GetNumTimeSignaturePoints() const;
 
-	int32 GetPointIndexForTick(int32 Tick) const;
+	UE_API int32 GetPointIndexForTick(int32 Tick) const;
 
-	const FTimeSignaturePoint& GetTimeSignaturePoint(int32 Index) const;
-	FTimeSignaturePoint& GetTimeSignaturePoint(int32 Index);
+	UE_API const FTimeSignaturePoint& GetTimeSignaturePoint(int32 Index) const;
+	UE_API FTimeSignaturePoint& GetTimeSignaturePoint(int32 Index);
 
-	const FTimeSignature& GetTimeSignatureAtTick(int32 InTick) const;
+	UE_API const FTimeSignature& GetTimeSignatureAtTick(int32 InTick) const;
 
-	const FTimeSignaturePoint* GetTimeSignaturePointForTick(int32 InTick) const;
+	UE_API const FTimeSignaturePoint* GetTimeSignaturePointForTick(int32 InTick) const;
 
-	const FTimeSignature& GetTimeSignatureAtBar(int32 InBar) const;
+	UE_API const FTimeSignature& GetTimeSignatureAtBar(int32 InBar) const;
 
 	FORCEINLINE int32 GetTicksInBeatAfterPoint(int32 Index) const
 	{
@@ -415,7 +417,7 @@ public:
 		return Points[Index].TimeSignature.Numerator * GetTicksInBeatAfterPoint(Index);
 	}
 
-	void Finalize(int32 InLastTick);
+	UE_API void Finalize(int32 InLastTick);
 
 	int32 GetTickOfBarOne() const { return MusicTimestampBarBeatTickToTick(1, 1, 0); }
 
@@ -425,7 +427,7 @@ public:
 	// Returns the time signature points for inspection.
 	const TArray<FTimeSignaturePoint>& GetTimeSignaturePoints() const { return Points; }
 
-	int32 GetTimeSignatureChangePointTick(int32 PointIndex) const;
+	UE_API int32 GetTimeSignatureChangePointTick(int32 PointIndex) const;
 
 protected:
 	UPROPERTY()
@@ -435,6 +437,7 @@ protected:
 	UPROPERTY()
 	TArray<FTimeSignaturePoint> Points;
 
-	static const FTimeSignaturePoint sDefaultTimeSignature;
+	static UE_API const FTimeSignaturePoint sDefaultTimeSignature;
 };
 
+#undef UE_API

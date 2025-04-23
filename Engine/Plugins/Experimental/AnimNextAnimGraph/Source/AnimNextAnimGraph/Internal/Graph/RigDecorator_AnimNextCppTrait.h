@@ -6,6 +6,8 @@
 
 #include "RigDecorator_AnimNextCppTrait.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext { struct FTrait; }
 
 /**
@@ -13,7 +15,7 @@ namespace UE::AnimNext { struct FTrait; }
  * The trait shared data UScriptStruct determines which properties are exposed.
  */
 USTRUCT(BlueprintType)
-struct ANIMNEXTANIMGRAPH_API FRigDecorator_AnimNextCppDecorator : public FRigVMTrait
+struct FRigDecorator_AnimNextCppDecorator : public FRigVMTrait
 {
 	GENERATED_BODY()
 
@@ -22,13 +24,15 @@ struct ANIMNEXTANIMGRAPH_API FRigDecorator_AnimNextCppDecorator : public FRigVMT
 	TObjectPtr<UScriptStruct> DecoratorSharedDataStruct = nullptr;
 
 #if WITH_EDITOR
-	virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const override;
+	UE_API virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const override;
 	
 	virtual UScriptStruct* GetTraitSharedDataStruct() const override
 	{
 		return DecoratorSharedDataStruct;
 	}
 
-	const UE::AnimNext::FTrait* GetTrait() const;
+	UE_API const UE::AnimNext::FTrait* GetTrait() const;
 #endif
 };
+
+#undef UE_API

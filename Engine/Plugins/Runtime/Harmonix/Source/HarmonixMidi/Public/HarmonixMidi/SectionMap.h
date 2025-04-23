@@ -6,11 +6,13 @@
 
 #include "SectionMap.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 /**
  * A section in a piece of music has a name, a starting point, and a length
  */
 USTRUCT(BlueprintType)
-struct HARMONIXMIDI_API FSongSection : public FMusicMapTimespanBase
+struct FSongSection : public FMusicMapTimespanBase
 {
 	GENERATED_BODY()
 
@@ -37,7 +39,7 @@ public:
  * A map of sections in a piece of music
  */
 USTRUCT()
-struct HARMONIXMIDI_API FSectionMap
+struct FSectionMap
 {
 	GENERATED_BODY()
 
@@ -45,13 +47,13 @@ public:
 	FSectionMap()
 		: TicksPerQuarterNote(Harmonix::Midi::Constants::GTicksPerQuarterNoteInt)
 	{}
-	bool operator==(const FSectionMap& Other) const;
+	UE_API bool operator==(const FSectionMap& Other) const;
 
-	void Finalize(int32 LastTick);
+	UE_API void Finalize(int32 LastTick);
 
-	void Empty();
-	void Copy(const FSectionMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
-	bool IsEmpty() const;
+	UE_API void Empty();
+	UE_API void Copy(const FSectionMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
+	UE_API bool IsEmpty() const;
 
 	/** Called by the midi file importer before map points are added to this map */
 	void SetTicksPerQuarterNote(int32 InTicksPerQuarterNote)
@@ -59,21 +61,21 @@ public:
 		TicksPerQuarterNote = InTicksPerQuarterNote;
 	}
 
-	bool AddSection(const FString& Name, int32 StartTick, int32 LengthTicks, bool SortNow = true);
+	UE_API bool AddSection(const FString& Name, int32 StartTick, int32 LengthTicks, bool SortNow = true);
 
-	int32 TickToSectionIndex(int32 Tick) const;
-	const FSongSection* TickToSection(int32 Tick) const;
-	int32 GetSectionStartTick(const FString& Name) const;
-	int32 GetSectionStartTick(int32 SectionIndex) const;
+	UE_API int32 TickToSectionIndex(int32 Tick) const;
+	UE_API const FSongSection* TickToSection(int32 Tick) const;
+	UE_API int32 GetSectionStartTick(const FString& Name) const;
+	UE_API int32 GetSectionStartTick(int32 SectionIndex) const;
 
 	const TArray<FSongSection>& GetSections() const { return Points; }
 	int32 GetNumSections() const { return Points.Num(); }
-	const FSongSection* GetSection(int32 SectionIndex) const;
-	FString GetSectionName(int32 SectionIndex) const;
-	FString GetSectionNameAtTick(int32 Tick) const;
-	void  GetSectionNames(TArray<FString>& Names) const;
-	int32   FindSectionIndex(const FString& Name) const;
-	const FSongSection* FindSectionInfo(const FString& Name) const;
+	UE_API const FSongSection* GetSection(int32 SectionIndex) const;
+	UE_API FString GetSectionName(int32 SectionIndex) const;
+	UE_API FString GetSectionNameAtTick(int32 Tick) const;
+	UE_API void  GetSectionNames(TArray<FString>& Names) const;
+	UE_API int32   FindSectionIndex(const FString& Name) const;
+	UE_API const FSongSection* FindSectionInfo(const FString& Name) const;
 
 protected:
 	UPROPERTY()
@@ -82,3 +84,4 @@ protected:
 	TArray<FSongSection> Points;
 };
 
+#undef UE_API

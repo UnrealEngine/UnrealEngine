@@ -6,13 +6,15 @@
 
 #include "MoverDeveloperSettings.generated.h"
 
+#define UE_API MOVER_API
+
 /** Developer settings for the Mover plugin */
-UCLASS(config = Engine, defaultconfig, meta = (DisplayName = "Mover Settings"))
-class MOVER_API UMoverDeveloperSettings : public UDeveloperSettingsBackedByCVars
+UCLASS(MinimalAPI, config = Engine, defaultconfig, meta = (DisplayName = "Mover Settings"))
+class UMoverDeveloperSettings : public UDeveloperSettingsBackedByCVars
 {
 	GENERATED_BODY()
 public:
-	UMoverDeveloperSettings();
+	UE_API UMoverDeveloperSettings();
 	
 	/**
      * This specifies the number of times a movement mode can refund all of the time in a substep before we back out to avoid freezing the game/editor
@@ -21,3 +23,5 @@ public:
     int32 MaxTimesToRefundSubstep;
 	
 };
+
+#undef UE_API

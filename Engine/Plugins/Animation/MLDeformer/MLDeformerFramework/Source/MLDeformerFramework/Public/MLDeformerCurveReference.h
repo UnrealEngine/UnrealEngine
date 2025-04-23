@@ -10,7 +10,7 @@
 
 /** A reference to a curve implemented as a name. */
 USTRUCT()
-struct MLDEFORMERFRAMEWORK_API FMLDeformerCurveReference
+struct FMLDeformerCurveReference
 {
 	GENERATED_USTRUCT_BODY()
 

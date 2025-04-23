@@ -7,6 +7,8 @@
 #include "Components/SceneComponent.h"
 #include "MovementUtilsTypes.generated.h"
 
+#define UE_API MOVER_API
+
 class UPrimitiveComponent;
 class UMoverComponent;
 
@@ -25,7 +27,7 @@ enum class EMoveMixMode : uint8
 
 /** Encapsulates info about an intended move that hasn't happened yet */
 USTRUCT(BlueprintType)
-struct MOVER_API FProposedMove
+struct FProposedMove
 {
 	GENERATED_BODY()
 
@@ -68,7 +70,7 @@ struct MOVER_API FProposedMove
  * component so we provide a pre-cast ptr for convenience.
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FMovingComponentSet
+struct FMovingComponentSet
 {
 	GENERATED_BODY()
 
@@ -76,8 +78,8 @@ struct MOVER_API FMovingComponentSet
 	FMovingComponentSet(USceneComponent* InUpdatedComponent) { SetFrom(InUpdatedComponent); }
 	FMovingComponentSet(UMoverComponent* InMoverComponent) { SetFrom(InMoverComponent); }
 
-	void SetFrom(USceneComponent* InUpdatedComponent);
-	void SetFrom(UMoverComponent* InMoverComponent);
+	UE_API void SetFrom(USceneComponent* InUpdatedComponent);
+	UE_API void SetFrom(UMoverComponent* InMoverComponent);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	TWeakObjectPtr<USceneComponent> UpdatedComponent;
@@ -93,13 +95,13 @@ struct MOVER_API FMovingComponentSet
 /**
  * Encapsulates a collision context involved in movement. Useful for altering queries without changing the component.
  */
-struct MOVER_API FMoverCollisionParams
+struct FMoverCollisionParams
 {
 public: 
 	FMoverCollisionParams() {}
-	FMoverCollisionParams(const USceneComponent* SceneComp);
+	UE_API FMoverCollisionParams(const USceneComponent* SceneComp);
 
-	void SetFromPrimitiveComponent(const UPrimitiveComponent* PrimitiveComp);
+	UE_API void SetFromPrimitiveComponent(const UPrimitiveComponent* PrimitiveComp);
 
 	FCollisionShape Shape;
 
@@ -111,3 +113,5 @@ public:
 
 	EMoveComponentFlags MoveComponentFlags = MOVECOMP_NoFlags;
 };
+
+#undef UE_API

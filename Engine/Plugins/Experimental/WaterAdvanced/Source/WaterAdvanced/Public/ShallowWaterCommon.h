@@ -10,7 +10,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogShallowWater, Log, All);
 class UPhysicsAsset;
 
 USTRUCT(BlueprintType)
-struct WATERADVANCED_API FShallowWaterSimParameters 
+struct FShallowWaterSimParameters 
 {
 	GENERATED_BODY()
 
@@ -21,7 +21,7 @@ struct WATERADVANCED_API FShallowWaterSimParameters
 };
 
 USTRUCT(BlueprintType)
-struct WATERADVANCED_API FShallowWaterPhysicsAssetOverride
+struct FShallowWaterPhysicsAssetOverride
 {
 	GENERATED_BODY();
 

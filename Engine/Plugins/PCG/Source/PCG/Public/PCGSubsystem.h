@@ -13,6 +13,8 @@
 
 #include "PCGSubsystem.generated.h"
 
+#define UE_API PCG_API
+
 class APCGPartitionActor;
 class APCGWorldActor;
 class FPCGRuntimeGenScheduler;
@@ -50,8 +52,8 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FPCGOnPCGComponentGenerationDone, UPCGSub
 /**
 * UPCGSubsystem
 */
-UCLASS()
-class PCG_API UPCGSubsystem : public UTickableWorldSubsystem
+UCLASS(MinimalAPI)
+class UPCGSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -60,83 +62,83 @@ public:
 	friend FPCGActorAndComponentMapping;
 	friend struct FPCGWorldPartitionBuilder;
 
-	UPCGSubsystem();
+	UE_API UPCGSubsystem();
 
 	/** Add UObject references for GC */
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	/** To be used when a PCG component can not have a world anymore, to unregister itself. */
-	static UPCGSubsystem* GetSubsystemForCurrentWorld();
+	static UE_API UPCGSubsystem* GetSubsystemForCurrentWorld();
 
 	//~ Begin USubsystem Interface.
-	virtual void Deinitialize() override;
+	UE_API virtual void Deinitialize() override;
 	//~ End USubsystem Interface
 
 	//~ Begin UWorldSubsystem Interface.
-	virtual void PostInitialize() override;
+	UE_API virtual void PostInitialize() override;
 	// need UpdateStreamingState? 
 	//~ End UWorldSubsystem Interface.
 
 	//~ Begin FTickableGameObject
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 	virtual bool IsTickableInEditor() const override { return true; }
-	virtual ETickableTickType GetTickableTickType() const override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual ETickableTickType GetTickableTickType() const override;
+	UE_API virtual TStatId GetStatId() const override;
 	//~ End FTickableGameObject
 
 	/** Will return the subsystem from the World if it exists and if it is initialized */
-	static UPCGSubsystem* GetInstance(UWorld* World);
+	static UE_API UPCGSubsystem* GetInstance(UWorld* World);
 
 	/** Adds an action that will be executed once at the beginning of this subsystem's next Tick(). */
 	using FTickAction = TFunction<void()>;
 
 	UE_DEPRECATED(5.6, "Use FPCGModule::ExecuteNextTick instead")
-	void RegisterBeginTickAction(FTickAction&& Action);
+	UE_API void RegisterBeginTickAction(FTickAction&& Action);
 
 #if WITH_EDITOR
 	/** Returns PIE world if it is active, otherwise returns editor world. */
-	static UPCGSubsystem* GetActiveEditorInstance();
+	static UE_API UPCGSubsystem* GetActiveEditorInstance();
 
-	void SetConstructionScriptSourceComponent(UPCGComponent* InComponent);
-	bool RemoveAndCopyConstructionScriptSourceComponent(AActor* InComponentOwner, FName InComponentName, UPCGComponent*& OutSourceComponent);
+	UE_API void SetConstructionScriptSourceComponent(UPCGComponent* InComponent);
+	UE_API bool RemoveAndCopyConstructionScriptSourceComponent(AActor* InComponentOwner, FName InComponentName, UPCGComponent*& OutSourceComponent);
 #endif
 
 	/** Subsystem must not be used without this condition being true. */
 	bool IsInitialized() const { return GraphExecutor != nullptr; }
 
-	APCGWorldActor* GetPCGWorldActor();
-	APCGWorldActor* FindPCGWorldActor();
+	UE_API APCGWorldActor* GetPCGWorldActor();
+	UE_API APCGWorldActor* FindPCGWorldActor();
 
 	/** Returns current quality level between Low (0) and Cinematic (4). */
-	static int32 GetPCGQualityLevel();
-	void OnPCGQualityLevelChanged();
+	static UE_API int32 GetPCGQualityLevel();
+	UE_API void OnPCGQualityLevelChanged();
 
 #if WITH_EDITOR
-	void DestroyAllPCGWorldActors();
-	void DestroyCurrentPCGWorldActor();
-	void LogAbnormalComponentStates(bool bGroupByState) const;
+	UE_API void DestroyAllPCGWorldActors();
+	UE_API void DestroyCurrentPCGWorldActor();
+	UE_API void LogAbnormalComponentStates(bool bGroupByState) const;
 #endif
-	void RegisterPCGWorldActor(APCGWorldActor* InActor);
-	void UnregisterPCGWorldActor(APCGWorldActor* InActor);
+	UE_API void RegisterPCGWorldActor(APCGWorldActor* InActor);
+	UE_API void UnregisterPCGWorldActor(APCGWorldActor* InActor);
 
-	void OnOriginalComponentRegistered(UPCGComponent* InComponent);
-	void OnOriginalComponentUnregistered(UPCGComponent* InComponent);
+	UE_API void OnOriginalComponentRegistered(UPCGComponent* InComponent);
+	UE_API void OnOriginalComponentUnregistered(UPCGComponent* InComponent);
 
 	/** Called by graph executor when a graph is scheduled. */
-	void OnScheduleGraph(const FPCGStackContext& StackContext);
+	UE_API void OnScheduleGraph(const FPCGStackContext& StackContext);
 
-	UPCGLandscapeCache* GetLandscapeCache();
+	UE_API UPCGLandscapeCache* GetLandscapeCache();
 
 	/** Schedule graph(owner->graph) */
-	FPCGTaskId ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiGenGrid Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
+	UE_API FPCGTaskId ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiGenGrid Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
 
 	/** Schedule cleanup(owner->graph). */
-	FPCGTaskId ScheduleCleanup(UPCGComponent* PCGComponent, bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies);
+	UE_API FPCGTaskId ScheduleCleanup(UPCGComponent* PCGComponent, bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies);
 
 	// Schedule graph (used internally for dynamic subgraph execution)
-	FPCGTaskId ScheduleGraph(const FPCGScheduleGraphParams& InParams);
+	UE_API FPCGTaskId ScheduleGraph(const FPCGScheduleGraphParams& InParams);
 		
-	FPCGTaskId ScheduleGraph(
+	UE_API FPCGTaskId ScheduleGraph(
 		UPCGGraph* Graph,
 		UPCGComponent* SourceComponent,
 		FPCGElementPtr PreGraphElement,
@@ -146,17 +148,17 @@ public:
 		bool bAllowHierarchicalGeneration);
 
 	// Schedule graph (used internally for dynamic subgraph execution)
-	FPCGTaskId ScheduleGraph(UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& Dependencies);
+	UE_API FPCGTaskId ScheduleGraph(UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& Dependencies);
 
 	// General job scheduling
-	FPCGTaskId ScheduleGeneric(const FPCGScheduleGenericParams& InParams);
+	UE_API FPCGTaskId ScheduleGeneric(const FPCGScheduleGenericParams& InParams);
 
 	/** General job scheduling
 	*  @param InOperation:               Callback that returns true if the task is done, false otherwise.
 	*  @param SourceComponent:           PCG component associated with this task. Can be null.
 	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
 	*/
-	FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies);
+	UE_API FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies);
 
 	/** General job scheduling
 	*  @param InOperation:               Callback that returns true if the task is done, false otherwise.
@@ -164,7 +166,7 @@ public:
 	*  @param SourceComponent:           PCG component associated with this task. Can be null.
 	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
 	*/
-	FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies);
+	UE_API FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies);
 
 	/** General job scheduling with context
 	*  @param InOperation:               Callback that takes a Context as argument and returns true if the task is done, false otherwise.
@@ -172,7 +174,7 @@ public:
 	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
 	*  @param TaskDataDependencies:      Task will wait on these tasks to execute and will take their output data as input.
 	*/
-	FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
+	UE_API FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
 
 	/** General job scheduling with context
 	*  @param InOperation:               Callback that takes a Context as argument and returns true if the task is done, false otherwise.
@@ -181,41 +183,41 @@ public:
 	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
 	*  @param TaskDataDependencies:      Task will wait on these tasks to execute and will take their output data as input.
 	*/
-	FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
+	UE_API FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
 
 	/** Cancels currently running generation */
-	void CancelGeneration(UPCGComponent* Component);
+	UE_API void CancelGeneration(UPCGComponent* Component);
 
 	/** Cancels currently running generation on given graph */
-	void CancelGeneration(UPCGGraph* Graph);
+	UE_API void CancelGeneration(UPCGGraph* Graph);
 
 	/** Asks the runtime generation scheduler to refresh a given GenerateAtRuntime component. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local components. */
-	void RefreshRuntimeGenComponent(UPCGComponent* RuntimeComponent, EPCGChangeType ChangeType = EPCGChangeType::None);
+	UE_API void RefreshRuntimeGenComponent(UPCGComponent* RuntimeComponent, EPCGChangeType ChangeType = EPCGChangeType::None);
 
 	/** Asks the runtime generation scheduler to refresh all GenerateAtRuntime components. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local components. */
-	void RefreshAllRuntimeGenComponents(EPCGChangeType ChangeType = EPCGChangeType::None);
+	UE_API void RefreshAllRuntimeGenComponents(EPCGChangeType ChangeType = EPCGChangeType::None);
 
 #if WITH_EDITOR
 	/** Refresh all components selected by the filter (runtime generated or otherwise). */
-	void RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType = EPCGChangeType::None);
+	UE_API void RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType = EPCGChangeType::None);
 #endif
 
 	FPCGRuntimeGenScheduler* GetRuntimeGenScheduler() const { return RuntimeGenScheduler; }
 
 	/** Returns true if there are any tasks for this graph currently scheduled or executing. */
-	bool IsGraphCurrentlyExecuting(UPCGGraph* Graph);
+	UE_API bool IsGraphCurrentlyExecuting(UPCGGraph* Graph);
 
 	/** Returns true if any task is scheduled or executing for any graph */
-	bool IsAnyGraphCurrentlyExecuting() const;
+	UE_API bool IsAnyGraphCurrentlyExecuting() const;
 
 	/** Cancels everything running */
-	void CancelAllGeneration();
+	UE_API void CancelAllGeneration();
 
 	/** Gets the output data for a given task */
-	bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
+	UE_API bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
 
 	/** Clears the output data for a given task. Should only be called on tasks with bNeedsManualClear set to true */
-	void ClearOutputData(FPCGTaskId InTaskId);
+	UE_API void ClearOutputData(FPCGTaskId InTaskId);
 
 	/** Register a new PCG Component or update it, will be added to the octree if it doesn't exists yet. Returns true if it was added/updated. Thread safe */
 	bool RegisterOrUpdatePCGComponent(UPCGComponent* InComponent, bool bDoActorMapping = true) { return ActorAndComponentMapping.RegisterOrUpdatePCGComponent(InComponent, bDoActorMapping); }
@@ -236,16 +238,16 @@ public:
 	TSet<UPCGComponent*> GetAllRegisteredComponents() const { return ActorAndComponentMapping.GetAllRegisteredComponents(); }
 
 	/** Returns the interface to the cache, required for element per-data caching */
-	IPCGGraphCache* GetCache();
+	UE_API IPCGGraphCache* GetCache();
 
 	/** Flushes the graph cache completely, use only for debugging */
-	void FlushCache();
+	UE_API void FlushCache();
 
 	/** Call the InFunc function to all local component registered to the original component. Thread safe*/
-	void ForAllRegisteredLocalComponents(UPCGComponent* InOriginalComponent, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
+	UE_API void ForAllRegisteredLocalComponents(UPCGComponent* InOriginalComponent, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
 
 	/** Call the InFunc function to all local component registered to the original component within some bounds. Thread safe*/
-	void ForAllRegisteredIntersectingLocalComponents(UPCGComponent* InOriginalComponent, const FBoxCenterAndExtent& InBounds, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
+	UE_API void ForAllRegisteredIntersectingLocalComponents(UPCGComponent* InOriginalComponent, const FBoxCenterAndExtent& InBounds, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
 
 	/** Get all components in specified bounds. */
 	void ForAllIntersectingPartitionedComponents(const FBoxCenterAndExtent& InBounds, TFunctionRef<void(UPCGComponent*)> InFunc) const { return ActorAndComponentMapping.ForAllIntersectingPartitionedComponents(InBounds, std::move(InFunc)); }
@@ -254,7 +256,7 @@ public:
 	TArray<UPCGComponent*> GetAllIntersectingComponents(const FBoxCenterAndExtent& InBounds) const { return ActorAndComponentMapping.GetAllIntersectingComponents(InBounds); }
 
 	/** Traverses the hierarchy associated with the given component and calls InFunc for each overlapping component. */
-	void ForAllOverlappingComponentsInHierarchy(UPCGComponent* InComponent, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
+	UE_API void ForAllOverlappingComponentsInHierarchy(UPCGComponent* InComponent, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
 
 	/**
 	 * Call InFunc to all partition grid cells matching 'InGridSizes' and overlapping with 'InBounds'. 'InFunc' can schedule work or execute immediately.
@@ -263,7 +265,7 @@ public:
 	UE_DEPRECATED(5.5, "Use version with UPCGComponent")
 	FPCGTaskId ForAllOverlappingCells(const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes, bool bCanCreateActor, const TArray<FPCGTaskId>& Dependencies, TFunctionRef<FPCGTaskId(APCGPartitionActor*, const FBox&)> InFunc) const { return InvalidPCGTaskId;  }
 
-	FPCGTaskId ForAllOverlappingCells(
+	UE_API FPCGTaskId ForAllOverlappingCells(
 		UPCGComponent* InPCGComponent,
 		const FBox& InBounds,
 		const PCGHiGenGrid::FSizeArray& InGridSizes,
@@ -273,116 +275,116 @@ public:
 		TFunctionRef<FPCGTaskId(const FPCGGridDescriptor&, const FIntVector&, const FBox&)> InUnloadedFunc = [](const FPCGGridDescriptor&, const FIntVector&, const FBox&) { return InvalidPCGTaskId; }) const;
 		
 	/** Immediately cleanup the local components associated with an original component. */
-	void CleanupLocalComponentsImmediate(UPCGComponent* InOriginalComponent, bool bRemoveComponents);
+	UE_API void CleanupLocalComponentsImmediate(UPCGComponent* InOriginalComponent, bool bRemoveComponents);
 
 	UE_DEPRECATED(5.5, "Use FPCGGridDescriptor version")
-	UPCGComponent* GetLocalComponent(uint32 GridSize, const FIntVector& CellCoords, const UPCGComponent* InOriginalComponent, bool bTransient = false) const;
+	UE_API UPCGComponent* GetLocalComponent(uint32 GridSize, const FIntVector& CellCoords, const UPCGComponent* InOriginalComponent, bool bTransient = false) const;
 
 	UE_DEPRECATED(5.5, "Use FPCGGridDescriptor version")
-	APCGPartitionActor* GetRegisteredPCGPartitionActor(uint32 GridSize, const FIntVector& GridCoords, bool bRuntimeGenerated = false) const;
+	UE_API APCGPartitionActor* GetRegisteredPCGPartitionActor(uint32 GridSize, const FIntVector& GridCoords, bool bRuntimeGenerated = false) const;
 
 	UE_DEPRECATED(5.5, "Use FPCGGridDescriptor verison")
-	APCGPartitionActor* FindOrCreatePCGPartitionActor(const FGuid& Guid, uint32 GridSize, const FIntVector& GridCoords, bool bRuntimeGenerated, bool bCanCreateActor = true) const;
+	UE_API APCGPartitionActor* FindOrCreatePCGPartitionActor(const FGuid& Guid, uint32 GridSize, const FIntVector& GridCoords, bool bRuntimeGenerated, bool bCanCreateActor = true) const;
 
 	/** Retrieves a local component using grid descriptor and grid coordinates, returns nullptr if no such component is found. */
-	UPCGComponent* GetLocalComponent(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords, const UPCGComponent* InOriginalComponent) const;
+	UE_API UPCGComponent* GetLocalComponent(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords, const UPCGComponent* InOriginalComponent) const;
 
 	/** Retrieves a registered partition actor using grid size and grid coordinates, returns nullptr if no such partition actor is found. */
-	APCGPartitionActor* GetRegisteredPCGPartitionActor(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords) const;
+	UE_API APCGPartitionActor* GetRegisteredPCGPartitionActor(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords) const;
 
 	/** Creates a new partition actor if one does not already exist with the same grid size, coords, and generation mode. */
-	APCGPartitionActor* FindOrCreatePCGPartitionActor(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords, bool bCanCreateActor = true, bool bHideFromOutliner = false) const;
+	UE_API APCGPartitionActor* FindOrCreatePCGPartitionActor(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords, bool bCanCreateActor = true, bool bHideFromOutliner = false) const;
 	
 	/** Retrieves partition actors for this original component */
-	TSet<TObjectPtr<APCGPartitionActor>> GetPCGComponentPartitionActorMappings(UPCGComponent* InComponent) const;
+	UE_API TSet<TObjectPtr<APCGPartitionActor>> GetPCGComponentPartitionActorMappings(UPCGComponent* InComponent) const;
 
 	/** True if graph cache debugging is enabled. */
-	bool IsGraphCacheDebuggingEnabled() const;
+	UE_API bool IsGraphCacheDebuggingEnabled() const;
 
-	FPCGGenSourceManager* GetGenSourceManager() const;
-	FPCGGraphCompiler* GetGraphCompiler();
-	UPCGComputeGraph* GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex);
+	UE_API FPCGGenSourceManager* GetGenSourceManager() const;
+	UE_API FPCGGraphCompiler* GetGraphCompiler();
+	UE_API UPCGComputeGraph* GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex);
 
 #if WITH_EDITOR
 public:
 	/** Schedule refresh on the current or next frame */
-	FPCGTaskId ScheduleRefresh(UPCGComponent* SourceComponent, bool bForceRefresh);
+	UE_API FPCGTaskId ScheduleRefresh(UPCGComponent* SourceComponent, bool bForceRefresh);
 
 	/** Immediately dirties the partition actors in the given bounds */
-	void DirtyGraph(UPCGComponent* Component, const FBox& InBounds, EPCGComponentDirtyFlag DirtyFlag);
+	UE_API void DirtyGraph(UPCGComponent* Component, const FBox& InBounds, EPCGComponentDirtyFlag DirtyFlag);
 
 	/** Delete serialized partition actors in the level. If 'bOnlyDeleteUnused' is true, only PAs with no graph instances will be deleted. */
-	void DeleteSerializedPartitionActors(bool bOnlyDeleteUnused, bool bOnlyChildren = false);
+	UE_API void DeleteSerializedPartitionActors(bool bOnlyDeleteUnused, bool bOnlyChildren = false);
 
 	/** Propagate to the graph compiler graph changes */
-	void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType);
+	UE_API void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType);
 
 	/** Update the tracking on a given component. */
 	void UpdateComponentTracking(UPCGComponent* InComponent, bool bShouldDirtyActors, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr) { ActorAndComponentMapping.UpdateTracking(InComponent, bShouldDirtyActors, OptionalChangedKeys); }
 
 	/** Propagates transient state change from an original component to the relevant partition actors */
-	void PropagateEditingModeToLocalComponents(UPCGComponent* InOriginalComponent, EPCGEditorDirtyMode EditingMode);
+	UE_API void PropagateEditingModeToLocalComponents(UPCGComponent* InOriginalComponent, EPCGEditorDirtyMode EditingMode);
 
 	/** Cleans up the graph cache on an element basis. InSettings is used for debugging and is optional. */
-	void CleanFromCache(const IPCGElement* InElement, const UPCGSettings* InSettings = nullptr);
+	UE_API void CleanFromCache(const IPCGElement* InElement, const UPCGSettings* InSettings = nullptr);
 
 	/** Move all resources from sub actors to a new actor */
-	void ClearPCGLink(UPCGComponent* InComponent, const FBox& InBounds, AActor* InNewActor);
+	UE_API void ClearPCGLink(UPCGComponent* InComponent, const FBox& InBounds, AActor* InNewActor);
 
 	/** If the partition grid size change, call this to empty the Partition actors map */
 	void ResetPartitionActorsMap() { ActorAndComponentMapping.ResetPartitionActorsMap(); }
 
 	/** Builds the landscape data cache. If force build is true, then it will build the cache even if it is never serialized. */
-	void BuildLandscapeCache(bool bQuiet = false, bool bForceBuild = true);
+	UE_API void BuildLandscapeCache(bool bQuiet = false, bool bForceBuild = true);
 
 	/** Clears the landscape data cache */
-	void ClearLandscapeCache();
+	UE_API void ClearLandscapeCache();
 
 	/** Gets the execution stack information for the given component (depending on partitioning, grid size, etc.) but with no component frames. */
-	bool GetStackContext(const UPCGComponent* InComponent, FPCGStackContext& OutStackContext);
+	UE_API bool GetStackContext(const UPCGComponent* InComponent, FPCGStackContext& OutStackContext);
 
 	/** Gets the base execution stack information for a specific graph & grid size. */
-	bool GetStackContext(UPCGGraph* InGraph, uint32 GridSize, bool bIsPartitioned, FPCGStackContext& OutStackContext);
+	UE_API bool GetStackContext(UPCGGraph* InGraph, uint32 GridSize, bool bIsPartitioned, FPCGStackContext& OutStackContext);
 
 	/** Returns how many times InElement is present in the cache. */
-	uint32 GetGraphCacheEntryCount(IPCGElement* InElement) const;
+	UE_API uint32 GetGraphCacheEntryCount(IPCGElement* InElement) const;
 
 	/** Will gather all the components registered, and ask for generate. */
-	void GenerateAllPCGComponents(bool bForce) const;
+	UE_API void GenerateAllPCGComponents(bool bForce) const;
 
 	/** Will gather all the components registered, and ask for cleanup. */
-	void CleanupAllPCGComponents(bool bPurge) const;
+	UE_API void CleanupAllPCGComponents(bool bPurge) const;
 
 	/** Get graph warnings and errors for all nodes. */
 	UE_DEPRECATED(5.6, "Use IPCGEditorModule::GetNodeVisualLogs instead")
-	const FPCGNodeVisualLogs& GetNodeVisualLogs() const;
+	UE_API const FPCGNodeVisualLogs& GetNodeVisualLogs() const;
 	
 	UE_DEPRECATED(5.6, "Use IPCGEditorModule::GetNodeVisualLogsMutable instead")
-	FPCGNodeVisualLogs& GetNodeVisualLogsMutable();
+	UE_API FPCGNodeVisualLogs& GetNodeVisualLogsMutable();
 
 	/** Notify that we exited the Landscape edit mode. */
-	void NotifyLandscapeEditModeExited();
+	UE_API void NotifyLandscapeEditModeExited();
 
 	UE_DEPRECATED(5.6, "No longer supported")
-	void ClearExecutionMetadata(UPCGComponent* InComponent);
+	UE_API void ClearExecutionMetadata(UPCGComponent* InComponent);
 
 	UE_DEPRECATED(5.6, "No longer supported")
-	void ClearExecutionMetadata(const FPCGStack& BaseStack);
+	UE_API void ClearExecutionMetadata(const FPCGStack& BaseStack);
 
 	UE_DEPRECATED(5.6, "No longer supported")
-	void ClearExecutedStacks(const UPCGComponent* InRootComponent);
+	UE_API void ClearExecutedStacks(const UPCGComponent* InRootComponent);
 
 	UE_DEPRECATED(5.6, "No longer supported")
-	void ClearExecutedStacks(const UPCGGraph* InContainingGraph);
+	UE_API void ClearExecutedStacks(const UPCGGraph* InContainingGraph);
 
 	UE_DEPRECATED(5.6, "No longer supported")
-	TArray<FPCGStack> GetExecutedStacks(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true);
+	UE_API TArray<FPCGStack> GetExecutedStacks(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true);
 
 	UE_DEPRECATED(5.6, "No longer supported")
-	TArray<FPCGStack> GetExecutedStacks(const FPCGStack& BeginningWithStack);
+	UE_API TArray<FPCGStack> GetExecutedStacks(const FPCGStack& BeginningWithStack);
 
 	UE_DEPRECATED(5.6, "No longer supported")
-	void ClearExecutedStacks(const FPCGStack& BeginningWithStack);
+	UE_API void ClearExecutedStacks(const FPCGStack& BeginningWithStack);
 
 	UE_DEPRECATED(5.5, "Deprecated in favor of OnPCGComponentUnregistered, will not be notified anymore")
 	FPCGOnComponentUnregistered OnComponentUnregistered;
@@ -393,7 +395,7 @@ public:
 	FPCGOnPCGComponentUnregistered OnPCGComponentUnregistered;
 	FPCGOnPCGComponentGenerationDone OnPCGComponentGenerationDone;
 
-	void CreateMissingPartitionActors();
+	UE_API void CreateMissingPartitionActors();
 private:
 	enum class EOperation : uint32
 	{
@@ -402,36 +404,36 @@ private:
 		Generate
 	};
 
-	void OnPCGGraphCancelled(UPCGComponent* InComponent);
-	void OnPCGGraphStartGenerating(UPCGComponent* InComponent);
-	void OnPCGGraphGenerated(UPCGComponent* InComponent);
-	void OnPCGGraphCleaned(UPCGComponent* InComponent);
+	UE_API void OnPCGGraphCancelled(UPCGComponent* InComponent);
+	UE_API void OnPCGGraphStartGenerating(UPCGComponent* InComponent);
+	UE_API void OnPCGGraphGenerated(UPCGComponent* InComponent);
+	UE_API void OnPCGGraphCleaned(UPCGComponent* InComponent);
 
-	void CreatePartitionActorsWithinBounds(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes);
-	void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent);
+	UE_API void CreatePartitionActorsWithinBounds(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes);
+	UE_API void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent);
 #endif // WITH_EDITOR
 	
 private:
 	/** When registering PAs, we might not have a PCG World Actor already registered (at runtime). In that case we'll look for a World Actor in the same level.*/
-	APCGWorldActor* GetPCGWorldActorForPartitionActor(APCGPartitionActor* InActor);
+	UE_API APCGWorldActor* GetPCGWorldActorForPartitionActor(APCGPartitionActor* InActor);
 
-	void CancelGeneration(UPCGComponent* Component, bool bCleanupUnusedResources);
+	UE_API void CancelGeneration(UPCGComponent* Component, bool bCleanupUnusedResources);
 
-	UPCGData* GetPCGData(FPCGTaskId InGraphExecutionTaskId);
-	UPCGData* GetInputPCGData(FPCGTaskId InGraphExecutionTaskId);
-	UPCGData* GetActorPCGData(FPCGTaskId InGraphExecutionTaskId);
-	UPCGData* GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId);
-	UPCGData* GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId);
-	UPCGData* GetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetPCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetInputPCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetActorPCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId);
+	UE_API UPCGData* GetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId);
 
-	void SetPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetInputPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	void SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetInputPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
+	UE_API void SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
 
-	void ExecuteBeginTickActions();
+	UE_API void ExecuteBeginTickActions();
 
 	APCGWorldActor* PCGWorldActor = nullptr;
 	TSharedPtr<FPCGGraphExecutor> GraphExecutor;
@@ -448,7 +450,7 @@ private:
 	using FConstructionScriptSourceComponents = TMap<FName, TObjectKey<UPCGComponent>>;
 	TMap<TObjectKey<AActor>, FConstructionScriptSourceComponents> PerActorConstructionScriptSourceComponents;
 
-	static TSet<UWorld*> DisablePartitionActorCreationForWorld;
+	static UE_API TSet<UWorld*> DisablePartitionActorCreationForWorld;
 
 	// Used by UPCGWorldPartitonBuilder to disable PA creation while outside of a certain scope
 	static void SetDisablePartitionActorCreationForWorld(UWorld* InWorld, bool bDisable) 
@@ -468,6 +470,8 @@ private:
 		return DisablePartitionActorCreationForWorld.Contains(InWorld);
 	}
 
-	void SetDisableClearResults(bool bInDisableClearResults);
+	UE_API void SetDisableClearResults(bool bInDisableClearResults);
 #endif
 };
+
+#undef UE_API

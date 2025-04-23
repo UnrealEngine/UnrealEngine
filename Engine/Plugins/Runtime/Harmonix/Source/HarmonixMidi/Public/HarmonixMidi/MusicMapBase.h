@@ -9,7 +9,7 @@
  * section, tempo, pulse, etc.)
  */
 USTRUCT(BlueprintType)
-struct HARMONIXMIDI_API FMusicMapTimespanBase
+struct FMusicMapTimespanBase
 {
 	GENERATED_BODY();
 public:
@@ -71,7 +71,7 @@ public:
 	* map point to be considered part of that point.
 	*/
 //template<typename T, bool DEFINED_REGIONS>
-struct HARMONIXMIDI_API FMusicMapUtl
+struct FMusicMapUtl
 {
 public:
 	template<typename T>

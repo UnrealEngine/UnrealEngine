@@ -18,6 +18,8 @@
 
 #include "BaseMeshFromSplinesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class USplineComponent;
 class UNewMeshMaterialProperties;
 class UWorld;
@@ -30,8 +32,8 @@ class UNewMeshMaterialProperties;
 /**
  * Tool to create a mesh from a set of selected Spline Components
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBaseMeshFromSplinesTool : public UInteractiveTool, public IInteractiveToolEditorGizmoAPI, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UBaseMeshFromSplinesTool : public UInteractiveTool, public IInteractiveToolEditorGizmoAPI, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
@@ -44,25 +46,25 @@ public:
 	}
 
 	// InteractiveTool API
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	virtual void SetSplineActors(TArray<TWeakObjectPtr<AActor>> InSplineActors)
 	{
 		ActorsWithSplines = MoveTemp(InSplineActors);
 	}
 
-	virtual void SetWorld(UWorld* World);
-	virtual UWorld* GetTargetWorld();
+	UE_API virtual void SetWorld(UWorld* World);
+	UE_API virtual UWorld* GetTargetWorld();
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator();
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator();
 
 protected:
 
@@ -70,7 +72,7 @@ protected:
 	virtual void OnSplineUpdate() {};
 
 
-	virtual void GenerateAsset(const FDynamicMeshOpResult& OpResult);
+	UE_API virtual void GenerateAsset(const FDynamicMeshOpResult& OpResult);
 
 	//
 	// API for asset generation: Override the below methods to customize common parts of spline tool asset generation:
@@ -78,7 +80,7 @@ protected:
 	
 	// Called by GenerateAsset to set the desired asset transform and if needed transform the result to the corresponding local space
 	// @return The transform to use for the generated asset
-	virtual FTransform3d HandleOperatorTransform(const FDynamicMeshOpResult& OpResult);
+	UE_API virtual FTransform3d HandleOperatorTransform(const FDynamicMeshOpResult& OpResult);
 	// Override with an appropriate prefix for generated meshes
 	virtual FString GeneratedAssetBaseName() const
 	{
@@ -124,8 +126,8 @@ protected:
 		return SplineCount;
 	}
 
-	USplineComponent* GetFirstSpline() const;
-	USplineComponent* GetLastSpline() const;
+	UE_API USplineComponent* GetFirstSpline() const;
+	UE_API USplineComponent* GetLastSpline() const;
 
 	// Common spline tool properties
 
@@ -146,7 +148,7 @@ protected:
 	TArray<TWeakObjectPtr<AActor>> ActorsWithSplines;
 
 	// Helper to track the splines we are triangulating, so we can re-triangulate when they are moved or changed
-	void PollSplineUpdates();
+	UE_API void PollSplineUpdates();
 	// Track the spline 'Version' integer, which is incremented when splines are changed
 	TArray<uint32> LastSplineVersions;
 	// Track the spline component's transform (to world space)
@@ -161,17 +163,17 @@ protected:
 /**
  * Base Tool Builder for tools that operate on a selection of Spline Components
  */
-UCLASS(Transient)
-class MESHMODELINGTOOLSEXP_API UBaseMeshFromSplinesToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI, Transient)
+class UBaseMeshFromSplinesToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
 	/** @return true if spline component sources can be found in the active selection */
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 	/** Called by BuildTool to configure the Tool with the input spline source(s) based on the SceneState */
-	virtual void InitializeNewTool(UBaseMeshFromSplinesTool* Tool, const FToolBuilderState& SceneState) const;
+	UE_API virtual void InitializeNewTool(UBaseMeshFromSplinesTool* Tool, const FToolBuilderState& SceneState) const;
 
 	// @return the min and max (inclusive) number of splines allowed in the selection for the tool to be built. A value of -1 can be used to indicate there is no maximum.
 	virtual UE::Geometry::FIndex2i GetSupportedSplineCountRange() const
@@ -182,3 +184,4 @@ public:
 
 
 
+#undef UE_API

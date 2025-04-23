@@ -10,6 +10,8 @@
 
 #include "UVTransferTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 struct FDynamicMeshOpResult;
 class UMeshUVChannelProperties;
 class UExistingMeshMaterialProperties;
@@ -21,22 +23,22 @@ class UUVLayoutPreview;
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UUVTransferToolBuilder : public UMultiTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UUVTransferToolBuilder : public UMultiTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMultiTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual bool RequiresInputSelection() const override { return false; }
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UUVTransferToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVTransferToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -89,8 +91,8 @@ public:
  *  obtained by simplifying the destination mesh with a "use existing vertices" setting so that an easy
  *  correspondence between mesh vertices can be found.
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UUVTransferTool : public UMultiTargetWithSelectionTool
+UCLASS(MinimalAPI)
+class UUVTransferTool : public UMultiTargetWithSelectionTool
 	, public UE::Geometry::IDynamicMeshOperatorFactory
 	, public IInteractiveToolManageGeometrySelectionAPI
 {
@@ -99,19 +101,19 @@ class MESHMODELINGTOOLSEXP_API UUVTransferTool : public UMultiTargetWithSelectio
 public:
 
 	// UMultiSelectionMeshEditingTool
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 	// UInteractiveTool
-	virtual void Setup() override;
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IDynamicMeshOperatorFactory
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -146,9 +148,11 @@ private:
 	TSharedPtr<UE::Geometry::FDynamicMesh3> Meshes[2];
 	TOptional<TSet<int32>> SelectionTidSets[2];
 	
-	void ReinitializePreviews();
-	void UpdateVisualizations();
+	UE_API void ReinitializePreviews();
+	UE_API void UpdateVisualizations();
 	
-	void InvalidatePreview();
-	void GenerateAsset(const FDynamicMeshOpResult& Result);
+	UE_API void InvalidatePreview();
+	UE_API void GenerateAsset(const FDynamicMeshOpResult& Result);
 };
+
+#undef UE_API

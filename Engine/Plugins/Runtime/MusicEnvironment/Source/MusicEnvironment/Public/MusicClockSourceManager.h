@@ -8,39 +8,41 @@
 
 #include "MusicClockSourceManager.generated.h"
 
-UCLASS(BlueprintType)
-class MUSICENVIRONMENT_API UMusicClockSourceManager : public UObject
+#define UE_API MUSICENVIRONMENT_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UMusicClockSourceManager : public UObject
 {
 	GENERATED_BODY()
 public:
 	
 	UFUNCTION(BlueprintCallable, Category="Music|Clock")
-	TScriptInterface<IMusicEnvironmentClockSource> FindClock(const FGameplayTag& Tag, bool bExactMatch = true);
+	UE_API TScriptInterface<IMusicEnvironmentClockSource> FindClock(const FGameplayTag& Tag, bool bExactMatch = true);
 
 	UFUNCTION(BlueprintCallable, Category="Music|Clock")
-	void AddTaggedClock(const FGameplayTag& Tag, TScriptInterface<IMusicEnvironmentClockSource> InClock);
-	void AddTaggedClock(const FGameplayTag& Tag, UObject* InClock);
+	UE_API void AddTaggedClock(const FGameplayTag& Tag, TScriptInterface<IMusicEnvironmentClockSource> InClock);
+	UE_API void AddTaggedClock(const FGameplayTag& Tag, UObject* InClock);
 
 	UFUNCTION(BlueprintCallable, Category="Music|Clock")
-	void RemoveTaggedClock(TScriptInterface<IMusicEnvironmentClockSource> InClock);
-	void RemoveTaggedClock(UObject* InClock);
+	UE_API void RemoveTaggedClock(TScriptInterface<IMusicEnvironmentClockSource> InClock);
+	UE_API void RemoveTaggedClock(UObject* InClock);
 
 	UFUNCTION(BlueprintCallable, Category="Music|Clock")
-	void RemoveClockWithTag(const FGameplayTag& Tag);
+	UE_API void RemoveClockWithTag(const FGameplayTag& Tag);
 
 	UFUNCTION(BlueprintCallable, Category="Music|Clock")
-	TScriptInterface<IMusicEnvironmentClockSource> GetGlobalMusicClockAuthority();
+	UE_API TScriptInterface<IMusicEnvironmentClockSource> GetGlobalMusicClockAuthority();
 
 	UFUNCTION(BlueprintCallable, Category = "Music|Clock")
-	bool PushGlobalMusicClockAuthority(TScriptInterface<IMusicEnvironmentClockSource> InClock);
-	bool PushGlobalMusicClockAuthority(UObject* InClock);
+	UE_API bool PushGlobalMusicClockAuthority(TScriptInterface<IMusicEnvironmentClockSource> InClock);
+	UE_API bool PushGlobalMusicClockAuthority(UObject* InClock);
 
 	UFUNCTION(BlueprintCallable, Category = "Music|Clock")
-	void RemoveGlobalClockAuthority(TScriptInterface<IMusicEnvironmentClockSource> InClock);
-	void RemoveGlobalClockAuthority(UObject* InClock);
+	UE_API void RemoveGlobalClockAuthority(TScriptInterface<IMusicEnvironmentClockSource> InClock);
+	UE_API void RemoveGlobalClockAuthority(UObject* InClock);
 
 	UFUNCTION(BlueprintCallable, Category = "Music|Clock")
-	void PopMusicClockAuthority();
+	UE_API void PopMusicClockAuthority();
 
 private:
 	TMap<FGameplayTag, TWeakInterfacePtr<IMusicEnvironmentClockSource>> TaggedClocks;
@@ -49,3 +51,5 @@ private:
 	void CleanMap();
 	void CleanStack();
 };
+
+#undef UE_API

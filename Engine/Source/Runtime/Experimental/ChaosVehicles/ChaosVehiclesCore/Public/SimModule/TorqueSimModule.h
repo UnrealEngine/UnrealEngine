@@ -5,11 +5,13 @@
 #include "SimModule/SimulationModuleBase.h"
 #include "VehicleUtility.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 namespace Chaos
 {
 	class FTorqueSimModule;
 
-	struct CHAOSVEHICLESCORE_API FTorqueSimModuleData
+	struct FTorqueSimModuleData
 		: public FModuleNetData
 		, public Chaos::TSimulationModuleTypeable<FTorqueSimModule,FTorqueSimModuleData>
 	{
@@ -19,9 +21,9 @@ namespace Chaos
 		FTorqueSimModuleData(int NodeArrayIndex) : FModuleNetData(NodeArrayIndex) {}
 #endif
 
-		virtual void FillSimState(ISimulationModuleBase* SimModule) override;
+		UE_API virtual void FillSimState(ISimulationModuleBase* SimModule) override;
 
-		virtual void FillNetState(const ISimulationModuleBase* SimModule) override;
+		UE_API virtual void FillNetState(const ISimulationModuleBase* SimModule) override;
 
 		virtual void Serialize(FArchive& Ar) override
 		{
@@ -32,10 +34,10 @@ namespace Chaos
 			Ar << BrakingTorque;
 		}
 
-		virtual void Lerp(const float LerpFactor, const FModuleNetData& Min, const FModuleNetData& Max) override;
+		UE_API virtual void Lerp(const float LerpFactor, const FModuleNetData& Min, const FModuleNetData& Max) override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		virtual FString ToString() const override;
+		UE_API virtual FString ToString() const override;
 #endif
 
 		float AngularVelocity = 0.0f;
@@ -46,7 +48,7 @@ namespace Chaos
 	};
 
 
-	class CHAOSVEHICLESCORE_API FTorqueSimModule : public ISimulationModuleBase, public TSimulationModuleTypeable<FTorqueSimModule>
+	class FTorqueSimModule : public ISimulationModuleBase, public TSimulationModuleTypeable<FTorqueSimModule>
 	{
 		friend FTorqueSimModuleData;
 
@@ -89,12 +91,12 @@ namespace Chaos
 		/**
 		 * Transmit torque between this module and its Parent and Children. DriveTorque passed down to children, LoadTorque passed from child to parent
 		 */
-		void TransmitTorque(const FSimModuleTree& BlockSystem, float PushedTorque, float BrakeTorque = 0.f, float GearingRatio = 1.0f, float ClutchSlip = 1.0f);
+		UE_API void TransmitTorque(const FSimModuleTree& BlockSystem, float PushedTorque, float BrakeTorque = 0.f, float GearingRatio = 1.0f, float ClutchSlip = 1.0f);
 
 		/**
 		 * Integrate angular velocity using specified DeltaTime & Inertia value, Note the inertia should be the combined inertia of all the connected pieces otherwise things will rotate at different rates
 		 */
-		void IntegrateAngularVelocity(float DeltaTime, float Inertia, float MaxRotationVel = MAX_FLT);
+		UE_API void IntegrateAngularVelocity(float DeltaTime, float Inertia, float MaxRotationVel = MAX_FLT);
 
 		/**
 		 * Cast an ISimulationModuleBase to a FTorqueSimModule if compatible class
@@ -118,7 +120,7 @@ namespace Chaos
 		float AngularPosition;
 	};
 
-	class CHAOSVEHICLESCORE_API FWheelBaseInterface : public FTorqueSimModule, public TSimulationModuleTypeable<FWheelBaseInterface>
+	class FWheelBaseInterface : public FTorqueSimModule, public TSimulationModuleTypeable<FWheelBaseInterface>
 	{
 	public:
 		DEFINE_CHAOSSIMTYPENAME(FWheelBaseInterface);
@@ -147,3 +149,5 @@ namespace Chaos
 
 
 } // namespace Chaos
+
+#undef UE_API

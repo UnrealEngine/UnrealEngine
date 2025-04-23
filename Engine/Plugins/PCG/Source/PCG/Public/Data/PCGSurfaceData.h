@@ -6,8 +6,10 @@
 
 #include "PCGSurfaceData.generated.h"
 
-UCLASS(Abstract, BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGSurfaceData : public UPCGSpatialDataWithPointCache
+#define UE_API PCG_API
+
+UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
+class UPCGSurfaceData : public UPCGSpatialDataWithPointCache
 {
 	GENERATED_BODY()
 
@@ -25,7 +27,7 @@ public:
 	const FBox& GetLocalBounds() const { return LocalBounds; }
 
 protected:
-	void CopyBaseSurfaceData(UPCGSurfaceData* NewSurfaceData) const;
+	UE_API void CopyBaseSurfaceData(UPCGSurfaceData* NewSurfaceData) const;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	FTransform Transform;
@@ -33,3 +35,5 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	FBox LocalBounds = FBox(EForceInit::ForceInit);
 };
+
+#undef UE_API

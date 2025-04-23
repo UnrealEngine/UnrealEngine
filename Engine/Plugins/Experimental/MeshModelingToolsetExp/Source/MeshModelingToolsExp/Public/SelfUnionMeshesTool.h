@@ -11,6 +11,8 @@
 
 #include "SelfUnionMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 // predeclarations
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
@@ -18,8 +20,8 @@ PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 /**
  * Standard properties of the self-union operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USelfUnionMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USelfUnionMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -54,8 +56,8 @@ public:
 /**
  * Union of meshes, resolving self intersections
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USelfUnionMeshesTool : public UBaseCreateFromSelectedTool
+UCLASS(MinimalAPI)
+class USelfUnionMeshesTool : public UBaseCreateFromSelectedTool
 {
 	GENERATED_BODY()
 
@@ -65,25 +67,25 @@ public:
 
 protected:
 
-	void TransformChanged(UTransformProxy* Proxy, FTransform Transform) override;
+	UE_API void TransformChanged(UTransformProxy* Proxy, FTransform Transform) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh = true) override;
+	UE_API virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh = true) override;
 
-	virtual void SetupProperties() override;
-	virtual void SaveProperties() override;
-	virtual void SetPreviewCallbacks() override;
+	UE_API virtual void SetupProperties() override;
+	UE_API virtual void SaveProperties() override;
+	UE_API virtual void SetPreviewCallbacks() override;
 
-	virtual FString GetCreatedAssetName() const override;
-	virtual FText GetActionName() const override;
+	UE_API virtual FString GetCreatedAssetName() const override;
+	UE_API virtual FText GetActionName() const override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 protected:
 
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 
 protected:
 
@@ -102,8 +104,8 @@ protected:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USelfUnionMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
+UCLASS(MinimalAPI)
+class USelfUnionMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
 {
 	GENERATED_BODY()
 
@@ -116,3 +118,4 @@ public:
 
 
 
+#undef UE_API

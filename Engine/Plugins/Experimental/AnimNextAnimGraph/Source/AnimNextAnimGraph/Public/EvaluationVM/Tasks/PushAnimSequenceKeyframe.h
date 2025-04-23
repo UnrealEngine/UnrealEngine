@@ -8,6 +8,8 @@
 
 #include "PushAnimSequenceKeyframe.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class UAnimSequence;
 
 /*
@@ -16,17 +18,17 @@ class UAnimSequence;
  * This pushes an anim sequence keyframe onto the top of the VM keyframe stack.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextAnimSequenceKeyframeTask : public FAnimNextEvaluationTask
+struct FAnimNextAnimSequenceKeyframeTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextAnimSequenceKeyframeTask)
 
-	static FAnimNextAnimSequenceKeyframeTask MakeFromSampleTime(TWeakObjectPtr<UAnimSequence> AnimSequence, double SampleTime, bool bInterpolate);
-	static FAnimNextAnimSequenceKeyframeTask MakeFromKeyframeIndex(TWeakObjectPtr<UAnimSequence> AnimSequence, uint32 KeyframeIndex);
+	static UE_API FAnimNextAnimSequenceKeyframeTask MakeFromSampleTime(TWeakObjectPtr<UAnimSequence> AnimSequence, double SampleTime, bool bInterpolate);
+	static UE_API FAnimNextAnimSequenceKeyframeTask MakeFromKeyframeIndex(TWeakObjectPtr<UAnimSequence> AnimSequence, uint32 KeyframeIndex);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// Anim Sequence to grab the keyframe from
 	UPROPERTY(VisibleAnywhere, Category = Properties)
@@ -57,3 +59,5 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextAnimSequenceKeyframeTask : public FAnimNex
 	UPROPERTY(VisibleAnywhere, Category = Properties)
 	bool bLooping = false;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "MassTranslator.h"
 #include "MassSceneComponentLocationTranslator.generated.h"
 
+#define UE_API MASSACTORS_API
+
 
 USTRUCT()
 struct FMassSceneComponentWrapperFragment : public FObjectWrapperFragment
@@ -20,17 +22,17 @@ struct FMassSceneComponentLocationCopyToMassTag : public FMassTag
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSACTORS_API UMassSceneComponentLocationToMassTranslator : public UMassTranslator
+UCLASS(MinimalAPI)
+class UMassSceneComponentLocationToMassTranslator : public UMassTranslator
 {
 	GENERATED_BODY()
 
 public:
-	UMassSceneComponentLocationToMassTranslator();
+	UE_API UMassSceneComponentLocationToMassTranslator();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
@@ -42,17 +44,19 @@ struct FMassSceneComponentLocationCopyToActorTag : public FMassTag
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSACTORS_API UMassSceneComponentLocationToActorTranslator : public UMassTranslator
+UCLASS(MinimalAPI)
+class UMassSceneComponentLocationToActorTranslator : public UMassTranslator
 {
 	GENERATED_BODY()
 
 public:
-	UMassSceneComponentLocationToActorTranslator();
+	UE_API UMassSceneComponentLocationToActorTranslator();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

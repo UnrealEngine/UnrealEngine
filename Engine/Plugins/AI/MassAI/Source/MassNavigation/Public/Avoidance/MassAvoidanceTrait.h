@@ -6,14 +6,16 @@
 #include "MassAvoidanceFragments.h"
 #include "MassAvoidanceTrait.generated.h"
 
-UCLASS(meta = (DisplayName = "Avoidance"))
-class MASSNAVIGATION_API UMassObstacleAvoidanceTrait : public UMassEntityTraitBase
+#define UE_API MASSNAVIGATION_API
+
+UCLASS(MinimalAPI, meta = (DisplayName = "Avoidance"))
+class UMassObstacleAvoidanceTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 protected:
 	
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
 	UPROPERTY(EditAnywhere, Category="")
 	FMassMovingAvoidanceParameters MovingParameters;
@@ -21,3 +23,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category="")
 	FMassStandingAvoidanceParameters StandingParameters;
 };
+
+#undef UE_API

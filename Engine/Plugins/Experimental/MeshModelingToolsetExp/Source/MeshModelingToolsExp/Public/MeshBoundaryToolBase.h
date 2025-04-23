@@ -12,6 +12,8 @@
 
 #include "MeshBoundaryToolBase.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 class UPolygonSelectionMechanic;
 class USingleClickInputBehavior;
@@ -21,8 +23,8 @@ class USingleClickInputBehavior;
   * and some other boilerplate code.
   *	TODO: We can refactor to make the HoleFiller tool inherit from this.
   */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshBoundaryToolBase : public USingleSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UMeshBoundaryToolBase : public USingleSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
@@ -32,10 +34,10 @@ public:
 	virtual bool HasAccept() const override { return true; }
 	// CanAccept() needs to be provided by child.
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 protected:
 
@@ -75,3 +77,5 @@ protected:
 	// Override in the child to respond to new loop selections.
 	virtual void OnSelectionChanged() {};
 };
+
+#undef UE_API

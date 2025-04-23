@@ -6,6 +6,8 @@
 #include "Tasks/MassZoneGraphPathFollowTask.h"
 #include "MassZoneGraphFindEscapeTarget.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 struct FStateTreeExecutionContext;
 struct FMassZoneGraphLaneLocationFragment;
 class UZoneGraphSubsystem;
@@ -19,7 +21,7 @@ namespace UE::MassBehavior
  * Updates TargetLocation to a escape target based on the agents current location on ZoneGraph, and disturbance annotation.
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassZoneGraphFindEscapeTargetInstanceData
+struct FMassZoneGraphFindEscapeTargetInstanceData
 {
 	GENERATED_BODY()
 
@@ -28,19 +30,19 @@ struct MASSAIBEHAVIOR_API FMassZoneGraphFindEscapeTargetInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "ZG Find Escape Target"))
-struct MASSAIBEHAVIOR_API FMassZoneGraphFindEscapeTarget : public FMassStateTreeTaskBase
+struct FMassZoneGraphFindEscapeTarget : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassZoneGraphFindEscapeTargetInstanceData;
 	
-	FMassZoneGraphFindEscapeTarget();
+	UE_API FMassZoneGraphFindEscapeTarget();
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<FMassZoneGraphLaneLocationFragment> LocationHandle;
 	TStateTreeExternalDataHandle<UZoneGraphSubsystem> ZoneGraphSubsystemHandle;
@@ -49,3 +51,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	FZoneGraphTag DisturbanceAnnotationTag = FZoneGraphTag::None;
 };
+
+#undef UE_API

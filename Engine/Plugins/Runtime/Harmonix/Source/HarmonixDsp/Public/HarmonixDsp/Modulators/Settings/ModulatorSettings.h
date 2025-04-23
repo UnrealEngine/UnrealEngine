@@ -5,6 +5,8 @@
 
 #include "ModulatorSettings.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 UENUM(BlueprintType)
 enum class EModulatorTarget : uint8
 {
@@ -15,12 +17,12 @@ enum class EModulatorTarget : uint8
 };
 
 USTRUCT(BlueprintType)
-struct HARMONIXDSP_API FModulatorSettings
+struct FModulatorSettings
 {
 	GENERATED_BODY()
 
 public:
-	FModulatorSettings();
+	UE_API FModulatorSettings();
 
 	UPROPERTY(EditDefaultsOnly, Category="Harmonix|DSP")
 	EModulatorTarget Target = EModulatorTarget::None;
@@ -40,3 +42,5 @@ struct FModulatorSettingsArray
 	UPROPERTY()
 	FModulatorSettings Array[2];
 };
+
+#undef UE_API

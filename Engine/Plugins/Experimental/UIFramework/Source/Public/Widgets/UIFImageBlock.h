@@ -6,6 +6,8 @@
 
 #include "UIFImageBlock.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 class UImage;
 class UMaterialInterface;
 struct FStreamableHandle;
@@ -45,16 +47,16 @@ struct FUIFrameworkImageBlockData
 /**
  *
  */
-UCLASS(DisplayName = "Image Block UIFramework")
-class UIFRAMEWORK_API UUIFrameworkImageBlock : public UUIFrameworkWidget
+UCLASS(MinimalAPI, DisplayName = "Image Block UIFramework")
+class UUIFrameworkImageBlock : public UUIFrameworkWidget
 {
 	GENERATED_BODY()
 
 public:
-	UUIFrameworkImageBlock();
+	UE_API UUIFrameworkImageBlock();
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetMaterial(TSoftObjectPtr<UMaterialInterface> Material);
+	UE_API void SetMaterial(TSoftObjectPtr<UMaterialInterface> Material);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	TSoftObjectPtr<UObject> GeResourceObject() const
@@ -63,10 +65,10 @@ public:
 	}
 	
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetTexture(TSoftObjectPtr<UTexture2D> Texture, bool bUseTextureSize);
+	UE_API void SetTexture(TSoftObjectPtr<UTexture2D> Texture, bool bUseTextureSize);
 	
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetTint(FLinearColor Tint);
+	UE_API void SetTint(FLinearColor Tint);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	FLinearColor GetTint() const
@@ -75,7 +77,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetDesiredSize(FVector2f DesiredSize);
+	UE_API void SetDesiredSize(FVector2f DesiredSize);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	FVector2f GetDesiredSize() const
@@ -84,7 +86,7 @@ public:
 	}
 	
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetTiling(ESlateBrushTileType::Type OverflowPolicy);
+	UE_API void SetTiling(ESlateBrushTileType::Type OverflowPolicy);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	ESlateBrushTileType::Type GetTiling() const
@@ -92,14 +94,14 @@ public:
 		return Data.Tiling;
 	}
 
-	virtual void LocalOnUMGWidgetCreated() override;
-	virtual bool LocalIsReplicationReady() const override;
+	UE_API virtual void LocalOnUMGWidgetCreated() override;
+	UE_API virtual bool LocalIsReplicationReady() const override;
 
 private:
 	UFUNCTION()
-	void OnRep_Data();
+	UE_API void OnRep_Data();
 
-	UObject* ProcessResourceObject();
+	UE_API UObject* ProcessResourceObject();
 
 private:
 	/** Tinting applied to the image. */
@@ -113,3 +115,4 @@ private:
 	int32 StreamingCounter = 0;
 };
 
+#undef UE_API

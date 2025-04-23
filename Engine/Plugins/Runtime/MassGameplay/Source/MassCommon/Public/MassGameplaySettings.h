@@ -6,8 +6,8 @@
 #include "MassGameplaySettings.generated.h"
 
 
-UCLASS(config = Mass, defaultconfig, DisplayName = "Mass Gameplay")
-class MASSCOMMON_API UMassGameplaySettings : public UMassModuleSettings
+UCLASS(MinimalAPI, config = Mass, defaultconfig, DisplayName = "Mass Gameplay")
+class UMassGameplaySettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
 

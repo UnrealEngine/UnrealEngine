@@ -6,6 +6,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	/**
@@ -17,16 +19,16 @@ namespace UE::AnimNext
 	 * It can be used as a form of blend smoothing.
 	 * Examples: Storing pose deltas and fading out over time, dead blending.
 	 */
-	struct ANIMNEXTANIMGRAPH_API IInertializerBlend : ITraitInterface
+	struct IInertializerBlend : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IInertializerBlend)
 
 		// Returns the desired blend time for the specified child
-		virtual float GetBlendTime(FExecutionContext& Context, const TTraitBinding<IInertializerBlend>& Binding, int32 ChildIndex) const;
+		UE_API virtual float GetBlendTime(FExecutionContext& Context, const TTraitBinding<IInertializerBlend>& Binding, int32 ChildIndex) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -46,3 +48,5 @@ namespace UE::AnimNext
 		const IInertializerBlend* GetInterface() const { return GetInterfaceTyped<IInertializerBlend>(); }
 	};
 }
+
+#undef UE_API

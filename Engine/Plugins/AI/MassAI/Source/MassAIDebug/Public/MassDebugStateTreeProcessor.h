@@ -5,20 +5,24 @@
 #include "MassProcessor.h"
 #include "MassDebugStateTreeProcessor.generated.h"
 
+#define UE_API MASSAIDEBUG_API
+
 struct FMassEntityManager;
 struct FMassEntityQuery;
 struct FMassExecutionContext;
 
-UCLASS()
-class MASSAIDEBUG_API UMassDebugStateTreeProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassDebugStateTreeProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 protected:
-	UMassDebugStateTreeProcessor();
+	UE_API UMassDebugStateTreeProcessor();
 
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

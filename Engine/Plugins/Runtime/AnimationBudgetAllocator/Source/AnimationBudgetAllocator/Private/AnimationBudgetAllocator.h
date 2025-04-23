@@ -8,6 +8,8 @@
 #include "AnimationBudgetAllocatorParameters.h"
 #include "DrawDebugHelpers.h"
 
+#define UE_API ANIMATIONBUDGETALLOCATOR_API
+
 DECLARE_STATS_GROUP(TEXT("Animation Budget Allocator"), STATGROUP_AnimationBudgetAllocator, STATCAT_Advanced);
 
 #define WITH_TICK_DEBUG 0
@@ -124,82 +126,82 @@ public:
 	uint8 bNeverThrottle : 1;
 };
 
-class ANIMATIONBUDGETALLOCATOR_API FAnimationBudgetAllocator : public IAnimationBudgetAllocator, public FGCObject
+class FAnimationBudgetAllocator : public IAnimationBudgetAllocator, public FGCObject
 {
 public:
-	FAnimationBudgetAllocator(UWorld* InWorld);
-	~FAnimationBudgetAllocator();
+	UE_API FAnimationBudgetAllocator(UWorld* InWorld);
+	UE_API ~FAnimationBudgetAllocator();
 
 	// IAnimationBudgetAllocator interface
-	virtual void RegisterComponent(USkeletalMeshComponentBudgeted* InComponent) override;
-	virtual void UnregisterComponent(USkeletalMeshComponentBudgeted* InComponent) override;
-	virtual void UnregisterAllComponents() override;
-	virtual void UpdateComponentTickPrerequsites(USkeletalMeshComponentBudgeted* InComponent) override;
-	virtual void SetComponentSignificance(USkeletalMeshComponentBudgeted* Component, float Significance, bool bNeverSkip = false, bool bTickEvenIfNotRendered = false, bool bAllowReducedWork = true, bool bForceInterpolate = false) override;
-	virtual void SetComponentTickEnabled(USkeletalMeshComponentBudgeted* Component, bool bShouldTick) override;
-	virtual bool IsComponentTickEnabled(USkeletalMeshComponentBudgeted* Component) const override;
-	virtual void SetGameThreadLastTickTimeMs(int32 InManagerHandle, float InGameThreadLastTickTimeMs) override;
-	virtual void SetGameThreadLastCompletionTimeMs(int32 InManagerHandle, float InGameThreadLastCompletionTimeMs) override;
-	virtual void SetIsRunningReducedWork(USkeletalMeshComponentBudgeted* Component, bool bInReducedWork) override;
-	virtual void Update(float DeltaSeconds) override;
-	virtual void SetEnabled(bool bInEnabled) override;
-	virtual bool GetEnabled() const override;
-	virtual void SetParameters(const FAnimationBudgetAllocatorParameters& InParameters) override;
-	virtual void ForceNextTickThisFrame(USkeletalMeshComponentBudgeted* Component) override;
+	UE_API virtual void RegisterComponent(USkeletalMeshComponentBudgeted* InComponent) override;
+	UE_API virtual void UnregisterComponent(USkeletalMeshComponentBudgeted* InComponent) override;
+	UE_API virtual void UnregisterAllComponents() override;
+	UE_API virtual void UpdateComponentTickPrerequsites(USkeletalMeshComponentBudgeted* InComponent) override;
+	UE_API virtual void SetComponentSignificance(USkeletalMeshComponentBudgeted* Component, float Significance, bool bNeverSkip = false, bool bTickEvenIfNotRendered = false, bool bAllowReducedWork = true, bool bForceInterpolate = false) override;
+	UE_API virtual void SetComponentTickEnabled(USkeletalMeshComponentBudgeted* Component, bool bShouldTick) override;
+	UE_API virtual bool IsComponentTickEnabled(USkeletalMeshComponentBudgeted* Component) const override;
+	UE_API virtual void SetGameThreadLastTickTimeMs(int32 InManagerHandle, float InGameThreadLastTickTimeMs) override;
+	UE_API virtual void SetGameThreadLastCompletionTimeMs(int32 InManagerHandle, float InGameThreadLastCompletionTimeMs) override;
+	UE_API virtual void SetIsRunningReducedWork(USkeletalMeshComponentBudgeted* Component, bool bInReducedWork) override;
+	UE_API virtual void Update(float DeltaSeconds) override;
+	UE_API virtual void SetEnabled(bool bInEnabled) override;
+	UE_API virtual bool GetEnabled() const override;
+	UE_API virtual void SetParameters(const FAnimationBudgetAllocatorParameters& InParameters) override;
+	UE_API virtual void ForceNextTickThisFrame(USkeletalMeshComponentBudgeted* Component) override;
 
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FAnimationBudgetAllocator");
 	}
 
 	// Registers a component for deferred registration (post begin play)
-	void RegisterComponentDeferred(USkeletalMeshComponentBudgeted* InComponent);
+	UE_API void RegisterComponentDeferred(USkeletalMeshComponentBudgeted* InComponent);
 
 	// Checks whether this allocator's world has begun play
 	bool HasBegunPlay() const { return bHasBegunPlay; } 
 
 protected:
 	/** We tick before all actors in the world using this delegate */
-	void OnWorldPreActorTick(UWorld* InWorld, ELevelTick InLevelTick, float InDeltaSeconds);
+	UE_API void OnWorldPreActorTick(UWorld* InWorld, ELevelTick InLevelTick, float InDeltaSeconds);
 
 	/** Remove dead components backwards, readjusting indices */
-	void RemoveDeadComponents();
+	UE_API void RemoveDeadComponents();
 
 	/** Clean up dead components at the start of GC, but before Lock. */
-	void HandleGarbageCollectStarted();
+	UE_API void HandleGarbageCollectStarted();
 
 	/** Clean up dead components post GC */
-	void HandlePostGarbageCollect();
+	UE_API void HandlePostGarbageCollect();
 
 	/** Handle when a world begins play */
-	void HandleWorldBeginPlay();
+	UE_API void HandleWorldBeginPlay();
 	
 	/** First pass of the Update(). Queues component indices that want to tick into AllSortedComponentData. */
-	void QueueSortedComponentIndices(float InDeltaSeconds);
+	UE_API void QueueSortedComponentIndices(float InDeltaSeconds);
 
 	/**
 	 * Second pass of the Update(). Looks at average time taken per unit of work (i.e. a component tick & completion task) and
 	 * determines appropriate tick rates to suit the requested time budget.
 	 */
-	int32 CalculateWorkDistributionAndQueue(float InDeltaSeconds, float& OutAverageTickRate);
+	UE_API int32 CalculateWorkDistributionAndQueue(float InDeltaSeconds, float& OutAverageTickRate);
 
 	/** Helper function for keeping handle indices in sync */
-	void RemoveHelper(int32 Index, USkeletalMeshComponentBudgeted* InExpectedComponent);
+	UE_API void RemoveHelper(int32 Index, USkeletalMeshComponentBudgeted* InExpectedComponent);
 
 	/** Helper function to enable/disable ticks */
-	void TickEnableHelper(USkeletalMeshComponent* InComponent, bool bInEnable);
+	UE_API void TickEnableHelper(USkeletalMeshComponent* InComponent, bool bInEnable);
 
 	/** Initializes internal parameters from CVars. */
-	void SetParametersFromCVars();
+	UE_API void SetParametersFromCVars();
 
 	/** check for change in update status and set component external tick states to match */
-	void CheckAndPropagateUpdateStatusChange();
+	UE_API void CheckAndPropagateUpdateStatusChange();
 
 #if ENABLE_DRAW_DEBUG
 	/** Debug support function */
-	void OnHUDPostRender(AHUD* HUD, UCanvas* Canvas);
+	UE_API void OnHUDPostRender(AHUD* HUD, UCanvas* Canvas);
 #endif
 
 protected:
@@ -298,7 +300,7 @@ protected:
 	bool bEnabled;
 
 	/** Cached enabled flag that is copied from the CVar each tick */
-	static bool bCachedEnabled;
+	static UE_API bool bCachedEnabled;
 
 	/** Flag to indicate allocator is currently updating (ie cvar enabled and local enabled both true) */
 	bool bCurrentlyUpdating;
@@ -306,3 +308,5 @@ protected:
 	/** Flag to indidcate whether begin play has been called for this allocator's world */
 	bool bHasBegunPlay;
 };
+
+#undef UE_API

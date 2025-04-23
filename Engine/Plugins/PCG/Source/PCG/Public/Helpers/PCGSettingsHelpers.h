@@ -14,6 +14,8 @@
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#define UE_API PCG_API
+
 class UPCGComponent;
 class UPCGNode;
 class UPCGPin;
@@ -141,16 +143,16 @@ namespace PCGSettingsHelpers
 
 	/* Small helper that use thread local storage to build a map of pins to their current type. Meant to prevent reentrancy issues (combinatorics) in dynamic types.
 	* This struct is not meant to be allocated dynamically as the intention is to have a well-defined construction-destruction scope. */
-	struct PCG_API FPinTypeScopeHelper
+	struct FPinTypeScopeHelper
 	{
-		FPinTypeScopeHelper();
-		~FPinTypeScopeHelper();
+		UE_API FPinTypeScopeHelper();
+		UE_API ~FPinTypeScopeHelper();
 		FPinTypeScopeHelper(const FPinTypeScopeHelper&) = delete;
 		FPinTypeScopeHelper(FPinTypeScopeHelper&&) = delete;
 		FPinTypeScopeHelper& operator=(const FPinTypeScopeHelper&) = delete;
 		FPinTypeScopeHelper& operator=(FPinTypeScopeHelper&&) = delete;
 
-		EPCGDataType GetCurrentPinType(const UPCGPin* InPin);
+		UE_API EPCGDataType GetCurrentPinType(const UPCGPin* InPin);
 	private:
 		bool bClearMapOnDestruction = false;
 	};
@@ -158,3 +160,5 @@ namespace PCGSettingsHelpers
 
 // Deprecated macro, not necessary anymore. Cf. GetValue
 #define PCG_GET_OVERRIDEN_VALUE(Settings, Variable, Params) PCGSettingsHelpers::GetValue(GET_MEMBER_NAME_CHECKED(std::remove_pointer_t<std::remove_const_t<decltype(Settings)>>, Variable), (Settings)->Variable, Params)
+
+#undef UE_API

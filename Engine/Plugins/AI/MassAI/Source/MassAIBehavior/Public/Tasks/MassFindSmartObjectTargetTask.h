@@ -7,10 +7,12 @@
 #include "SmartObjectRuntime.h"
 #include "MassFindSmartObjectTargetTask.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 class USmartObjectSubsystem;
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassFindSmartObjectTargetInstanceData
+struct FMassFindSmartObjectTargetInstanceData
 {
 	GENERATED_BODY()
 
@@ -23,16 +25,18 @@ struct MASSAIBEHAVIOR_API FMassFindSmartObjectTargetInstanceData
 
 /** Computes move target to a smart object based on current location. */
 USTRUCT(meta = (DisplayName = "Find Smart Object Target"))
-struct MASSAIBEHAVIOR_API FMassFindSmartObjectTargetTask : public FMassStateTreeTaskBase
+struct FMassFindSmartObjectTargetTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassFindSmartObjectTargetInstanceData;
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 
 	TStateTreeExternalDataHandle<USmartObjectSubsystem> SmartObjectSubsystemHandle;
 };
+
+#undef UE_API

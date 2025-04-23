@@ -8,6 +8,8 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 
 namespace mu
 {
@@ -16,7 +18,7 @@ namespace mu
     * It corresponds to an "engine object" but the contents of its data depends on the Model, and
     * it may contain any number of LODs, components, surfaces, meshes and images, even none.
 	*/
-	class MUTABLERUNTIME_API FInstance : public FResource
+	class FInstance : public FResource
 	{
 	public:
 
@@ -24,16 +26,16 @@ namespace mu
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
 
-		FInstance();
+		UE_API FInstance();
 
         //! Clone this instance
-		TSharedPtr<FInstance> Clone() const;
+		UE_API TSharedPtr<FInstance> Clone() const;
 
 		// Resource interface
-		int32 GetDataSize() const override;
+		UE_API int32 GetDataSize() const override;
 
 		/** */
-		~FInstance();
+		UE_API ~FInstance();
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
@@ -45,35 +47,35 @@ namespace mu
         //! Get a unique identifier for this instance. It doesn't change during the entire
         //! lifecycle of each instance. This identifier can be used in the System methods to update
         //! or release the instance.
-        FInstance::FID GetId() const;
+        UE_API FInstance::FID GetId() const;
 
 		//! Get the number of components of this instance.
-		int32 GetComponentCount() const;
+		UE_API int32 GetComponentCount() const;
 
 		//! Get the Id of a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		uint16 GetComponentId(int32 ComponentIndex) const;
+		UE_API uint16 GetComponentId(int32 ComponentIndex) const;
 
         //! Get the number of LODs in a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-        int32 GetLODCount( int32 ComponentIndex ) const;
+        UE_API int32 GetLODCount( int32 ComponentIndex ) const;
 
         //! Get the number of surfaces in a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		int32 GetSurfaceCount( int32 ComponentIndex, int32 LODIndex) const;
+		UE_API int32 GetSurfaceCount( int32 ComponentIndex, int32 LODIndex) const;
 
         //! Get an id that can be used to match the surface data with the mesh surface data.
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        uint32 GetSurfaceId( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
+        UE_API uint32 GetSurfaceId( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
         //! Find a surface index from the internal id (as returned by GetSurfaceId).
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param id ID of the surface to look for.
-        int32 FindSurfaceById( int32 ComponentIndex, int32 LODIndex, uint32 id ) const;
+        UE_API int32 FindSurfaceById( int32 ComponentIndex, int32 LODIndex, uint32 id ) const;
 
 		//! Find the base surface index and Lod index when reusing surfaces between LODs. Return the surface index
 		//! and the LOD it belongs to.
@@ -81,13 +83,13 @@ namespace mu
 		//! \param SharedSurfaceId - Id of the surface to look for (as returned by GetSharedSurfaceId).
 		//! \param OutSurfaceIndex - Index of the surface in the OutLODIndex lod. 
 		//! \param OutLODIndex - Index of the first LOD where the surface can be found. 
-		void FindBaseSurfaceBySharedId(int32 ComponentIndex, int32 SharedId, int32& OutSurfaceIndex, int32& OutLODIndex) const;
+		UE_API void FindBaseSurfaceBySharedId(int32 ComponentIndex, int32 SharedId, int32& OutSurfaceIndex, int32& OutLODIndex) const;
 
 		//! Get an id that can be used to find the same surface on other LODs
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param lod Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-		int32 GetSharedSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
+		UE_API int32 GetSharedSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
         //! Get an optional, opaque application-defined identifier for this surface. The meaning of
         //! this ID depends on each application, and it is specified when creating the source data
@@ -96,112 +98,112 @@ namespace mu
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        uint32 GetSurfaceCustomId( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
+        UE_API uint32 GetSurfaceCustomId( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
         //! Get the mesh resource id from a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-  		FResourceID GetMeshId( int32 ComponentIndex, int32 LODIndex ) const;
+  		UE_API FResourceID GetMeshId( int32 ComponentIndex, int32 LODIndex ) const;
 
 		//! Get the number of images in a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        int32 GetImageCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
+        UE_API int32 GetImageCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
         //! Get an image resource id from a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param ImageIndex Index of the image, from 0 to GetImageCount()-1
- 		FResourceID GetImageId( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const;
+ 		UE_API FResourceID GetImageId( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const;
 
 		//! Get the name of an image in a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param ImageIndex Index of the image, from 0 to GetImageCount()-1
-		FName GetImageName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex ) const;
+		UE_API FName GetImageName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex ) const;
 
 		//! Get the number of vectors in a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        int32 GetVectorCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
+        UE_API int32 GetVectorCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
 		//! Get a vector from a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param VectorIndex Index of the vector, from 0 to GetVectorCount()-1
-        FVector4f GetVector( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const;
+        UE_API FVector4f GetVector( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const;
 
 		//! Get the name of a vector in a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param VectorIndex Index of the vector, from 0 to GetVectorCount()-1
-		FName GetVectorName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex ) const;
+		UE_API FName GetVectorName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex ) const;
 
         //! Get the number of scalar values in a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        int32 GetScalarCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
+        UE_API int32 GetScalarCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
         //! Get a scalar value from a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param ScalarIndex Index of the scalar, from 0 to GetScalarCount()-1
-        float GetScalar( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const;
+        UE_API float GetScalar( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const;
 
         //! Get the name of a scalar from a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param ScalarIndex Index of the scalar, from 0 to GetScalarCount()-1
-		FName GetScalarName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex ) const;
+		UE_API FName GetScalarName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex ) const;
 
         //! Get the number of string values in a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        int32 GetStringCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
+        UE_API int32 GetStringCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
         //! Get a string value from a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param StringIndex Index of the string, from 0 to GetStringCount()-1
-        FString GetString( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex) const;
+        UE_API FString GetString( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex) const;
 
         //! Get the name of a string from a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
         //! \param StringIndex Index of the string, from 0 to GetStringCount()-1
-        FName GetStringName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex ) const;
+        UE_API FName GetStringName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex ) const;
 
 		//! Get the index of the overlay material.
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		int32 GetOverlayMaterial( int32 ComponentIndex ) const;
+		UE_API int32 GetOverlayMaterial( int32 ComponentIndex ) const;
 
 		//! Get the number of ExtensionData values in a component
-		int32 GetExtensionDataCount() const;
+		UE_API int32 GetExtensionDataCount() const;
 
 		//! Get an ExtensionData value from a component
 		//! \param Index Index of the ExtensionData to fetch
 		//! \param OutExtensionData Receives the ExtensionData
 		//! \param OutName Receives the name associated with the ExtensionData. Guaranteed to be a valid string of non-zero length.
-		void GetExtensionData(int32 Index, TSharedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const;
+		UE_API void GetExtensionData(int32 Index, TSharedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const;
 
         //-----------------------------------------------------------------------------------------
 		// Interface pattern
 		//-----------------------------------------------------------------------------------------
 		class Private;
 
-		Private* GetPrivate() const;
+		UE_API Private* GetPrivate() const;
 
 	private:
 
@@ -212,3 +214,4 @@ namespace mu
 
 }
 
+#undef UE_API

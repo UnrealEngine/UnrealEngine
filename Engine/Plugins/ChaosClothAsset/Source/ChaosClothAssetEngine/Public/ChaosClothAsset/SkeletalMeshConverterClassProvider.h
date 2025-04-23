@@ -5,15 +5,17 @@
 #include "Features/IModularFeature.h"
 #include "SkeletalMeshConverterClassProvider.generated.h"
 
+#define UE_API CHAOSCLOTHASSETENGINE_API
+
 /** Modular base class for skeletal mesh conversion. */
-UCLASS(Abstract)
-class CHAOSCLOTHASSETENGINE_API UClothAssetSkeletalMeshConverter : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UClothAssetSkeletalMeshConverter : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Build a skeletal mesh from the specified Cloth Asset. */
-	virtual bool ExportToSkeletalMesh(const class UChaosClothAssetBase& ClothAssetBase, class USkeletalMesh& SkeletalMesh) const
+	UE_API virtual bool ExportToSkeletalMesh(const class UChaosClothAssetBase& ClothAssetBase, class USkeletalMesh& SkeletalMesh) const
 		PURE_VIRTUAL(UClothAssetSkeletalMeshConverter::ExportToSkeletalMesh, return false;);
 };
 
@@ -29,3 +31,5 @@ public:
 
 	virtual TSubclassOf<UClothAssetSkeletalMeshConverter> GetClothAssetSkeletalMeshConverter() const = 0;
 };
+
+#undef UE_API

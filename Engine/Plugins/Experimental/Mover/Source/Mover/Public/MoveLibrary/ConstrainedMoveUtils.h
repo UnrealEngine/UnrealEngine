@@ -6,11 +6,13 @@
 #include "Engine/EngineBaseTypes.h"
 #include "ConstrainedMoveUtils.generated.h"
 
+#define UE_API MOVER_API
+
 
 
 /** Encapsulates info about constraining movement to a plane, such as in a side-scroller */
 USTRUCT(BlueprintType)
-struct MOVER_API FPlanarConstraint
+struct FPlanarConstraint
 {
 	GENERATED_BODY()
 
@@ -36,15 +38,15 @@ struct MOVER_API FPlanarConstraint
 /**
  * PlanarConstraintUtils: a collection of stateless static BP-accessible functions for working with planar constraints
  */
-UCLASS()
-class MOVER_API UPlanarConstraintUtils : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UPlanarConstraintUtils : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 	/** Sets whether or not the constraint is enabled */
 	UFUNCTION(BlueprintCallable, Category = "Mover|PlanarConstraint")
-	static void SetPlanarConstraintEnabled(UPARAM(ref) FPlanarConstraint& Constraint, bool bEnabled);
+	static UE_API void SetPlanarConstraintEnabled(UPARAM(ref) FPlanarConstraint& Constraint, bool bEnabled);
 
 	/**
 	 * Sets the normal of the plane that constrains movement, enforced if the plane constraint is enabled.
@@ -52,24 +54,26 @@ public:
 	 * @param PlaneNormal	The normal of the plane. If non-zero in length, it will be normalized.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mover|PlanarConstraint")
-	static void SetPlanarConstraintNormal(UPARAM(ref) FPlanarConstraint& Constraint, FVector PlaneNormal);
+	static UE_API void SetPlanarConstraintNormal(UPARAM(ref) FPlanarConstraint& Constraint, FVector PlaneNormal);
 
 	/** Sets the origin of the plane that constrains movement, enforced if the plane constraint is enabled. */
 	UFUNCTION(BlueprintCallable, Category = "Mover|PlanarConstraint")
-	static void SetPlaneConstraintOrigin(UPARAM(ref) FPlanarConstraint& Constraint, FVector PlaneOrigin);
+	static UE_API void SetPlaneConstraintOrigin(UPARAM(ref) FPlanarConstraint& Constraint, FVector PlaneOrigin);
 
 	// APPLICATION OF CONSTRAINT
 
 	/** Constrains a direction to be on the plane, if enabled */
 	UFUNCTION(BlueprintCallable, Category = "Mover|PlanarConstraint")
-	static FVector ConstrainDirectionToPlane(const FPlanarConstraint& Constraint, FVector Direction, bool bMaintainMagnitude=false);
+	static UE_API FVector ConstrainDirectionToPlane(const FPlanarConstraint& Constraint, FVector Direction, bool bMaintainMagnitude=false);
 
 	/** Constrains a location to be on the plane, if enabled */
 	UFUNCTION(BlueprintCallable, Category = "Mover|PlanarConstraint")
-	static FVector ConstrainLocationToPlane(const FPlanarConstraint& Constraint, FVector Location);
+	static UE_API FVector ConstrainLocationToPlane(const FPlanarConstraint& Constraint, FVector Location);
 
 	/** Constrains a normal to be on the plane, if enabled. Result will be re-normalized. */
 	UFUNCTION(BlueprintCallable, Category = "Mover|PlanarConstraint")
-	static FVector ConstrainNormalToPlane(const FPlanarConstraint& Constraint, FVector Normal);
+	static UE_API FVector ConstrainNormalToPlane(const FPlanarConstraint& Constraint, FVector Normal);
 
 }; // UPlanarConstraintUtils
+
+#undef UE_API

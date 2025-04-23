@@ -10,6 +10,8 @@
 #include "FrameTypes.h"
 #include "TransformMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UBaseAxisTranslationGizmo;
 class UAxisAngleGizmo;
 class UDragAlignmentMechanic;
@@ -20,16 +22,16 @@ class UTransformProxy;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UTransformMeshesToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UTransformMeshesToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -90,8 +92,8 @@ enum class ETransformMeshesSnapDragRotationMode : uint8
 /**
  * Standard properties of the Transform Meshes operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UTransformMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UTransformMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -147,20 +149,20 @@ struct FTransformMeshesTarget
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UTransformMeshesTool : public UMultiSelectionMeshEditingTool, public IClickDragBehaviorTarget, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UTransformMeshesTool : public UMultiSelectionMeshEditingTool, public IClickDragBehaviorTarget, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
-	UTransformMeshesTool();
+	UE_API UTransformMeshesTool();
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
@@ -168,11 +170,11 @@ public:
 
 
 	// ICLickDragBehaviorTarget interface
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	UE_API virtual void OnTerminateDragSequence() override;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -192,12 +194,12 @@ protected:
 	TObjectPtr<UDragAlignmentMechanic> DragAlignmentMechanic = nullptr;
 
 	ETransformMeshesTransformMode CurTransformMode;
-	void UpdateTransformMode(ETransformMeshesTransformMode NewMode);
-	void UpdateSetPivotModes(bool bEnableSetPivot);
+	UE_API void UpdateTransformMode(ETransformMeshesTransformMode NewMode);
+	UE_API void UpdateSetPivotModes(bool bEnableSetPivot);
 
-	void SetActiveGizmos_Single(bool bLocalRotations);
-	void SetActiveGizmos_PerObject();
-	void ResetActiveGizmos();
+	UE_API void SetActiveGizmos_Single(bool bLocalRotations);
+	UE_API void SetActiveGizmos_PerObject();
+	UE_API void ResetActiveGizmos();
 
 
 	UE::Geometry::FFrame3d StartDragFrameWorld;
@@ -206,5 +208,7 @@ protected:
 	// Can't just use ActiveSnapDragIndex to replace this bool, because the former gets set while checking for capture
 	bool bCurrentlyDragging = false;
 
-	void OnParametersUpdated();
+	UE_API void OnParametersUpdated();
 };
+
+#undef UE_API

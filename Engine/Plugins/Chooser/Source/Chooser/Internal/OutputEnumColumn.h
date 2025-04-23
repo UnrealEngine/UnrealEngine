@@ -9,6 +9,8 @@
 #include "EnumColumn.h"
 #include "OutputEnumColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 USTRUCT()
 struct FChooserOutputEnumRowData
 {
@@ -25,14 +27,14 @@ struct FChooserOutputEnumRowData
 
 
 USTRUCT(DisplayName = "Output Enum", Meta = (Category = "Output", Tooltip = "A column which writes an Enum value."))
-struct CHOOSER_API FOutputEnumColumn : public FEnumColumnBase
+struct FOutputEnumColumn : public FEnumColumnBase
 {
 	GENERATED_BODY()
 public:
-	FOutputEnumColumn();
+	UE_API FOutputEnumColumn();
 	virtual bool HasFilters() const override { return false; }
 	virtual bool HasOutputs() const override { return true; }
-	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
+	UE_API virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
 
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterEnumBase", ToolTip="The Enum property this column will write to"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -45,7 +47,7 @@ public:
 	UPROPERTY(EditAnywhere, Category=Data, meta=(ToolTip="DefaultRowValue will be assigned to cells when new rows are created"));
 	FChooserOutputEnumRowData DefaultRowValue;
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #endif
 	
 	UPROPERTY()
@@ -66,11 +68,11 @@ public:
 
 	mutable uint8 TestValue;
 
-	virtual void AddToDetails (FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails (FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 	virtual void CopyFallback(FChooserColumnBase& SourceColumn) override { FallbackValue = static_cast<FOutputEnumColumn&>(SourceColumn).FallbackValue; }
 	
-	virtual void EnumChanged(const UEnum* Enum) override;
+	UE_API virtual void EnumChanged(const UEnum* Enum) override;
 #endif
 	FChooserOutputEnumRowData& GetValueForIndex(int32 Index)
 	{
@@ -83,3 +85,5 @@ public:
 	
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterEnumBase);
 };
+
+#undef UE_API

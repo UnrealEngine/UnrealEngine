@@ -6,6 +6,8 @@
 
 #include "PCGLandscapeData.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGSpatialData;
 struct FPCGProjectionParams;
 
@@ -53,41 +55,41 @@ struct FPCGLandscapeDataProps
 /**
 * Landscape data access abstraction for PCG. Supports multi-landscape access, but it assumes that they are not overlapping.
 */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGLandscapeData : public UPCGSurfaceData
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGLandscapeData : public UPCGSurfaceData
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(const TArray<TWeakObjectPtr<ALandscapeProxy>>& InLandscapes, const FBox& InBounds, const FPCGLandscapeDataProps& InDataProps);
+	UE_API void Initialize(const TArray<TWeakObjectPtr<ALandscapeProxy>>& InLandscapes, const FBox& InBounds, const FPCGLandscapeDataProps& InDataProps);
 
 	// ~Begin UObject interface
-	virtual void PostLoad();
+	UE_API virtual void PostLoad();
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Landscape; }
-	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 
 	// ~Begin UPGCSpatialData interface
-	virtual FBox GetBounds() const override;
-	virtual FBox GetStrictBounds() const override;
-	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
-	virtual void SamplePoints(const TArrayView<const TPair<FTransform, FBox>>& Samples, const TArrayView<FPCGPoint>& OutPoints, UPCGMetadata* OutMetadata) const override;
-	virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	UE_API virtual FBox GetBounds() const override;
+	UE_API virtual FBox GetStrictBounds() const override;
+	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	UE_API virtual void SamplePoints(const TArrayView<const TPair<FTransform, FBox>>& Samples, const TArrayView<FPCGPoint>& OutPoints, UPCGMetadata* OutMetadata) const override;
+	UE_API virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	virtual bool HasNonTrivialTransform() const override { return true; }
-	virtual TArray<FPCGTaskId> PrepareForSpatialQuery(FPCGContext* InContext, const FBox& InBounds) const override;
+	UE_API virtual TArray<FPCGTaskId> PrepareForSpatialQuery(FPCGContext* InContext, const FBox& InBounds) const override;
 protected:
-	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	//~End UPCGSpatialData interface
 
 public:
 	// ~Begin UPCGSpatialDataWithPointCache interface
 	virtual bool SupportsBoundedPointData() const { return true; }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override { return CreatePointData(Context, FBox(EForceInit::ForceInit)); }
-	virtual const UPCGPointData* CreatePointData(FPCGContext* Context, const FBox& InBounds) const override;
-	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
+	UE_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context, const FBox& InBounds) const override;
+	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	// ~End UPCGSpatialDataWithPointCache interface
 
 	// TODO: add on property changed to clear cached data. This is used to populate the LandscapeInfos array.
@@ -102,9 +104,9 @@ protected:
 	/** Returns the landscape info associated to the first landscape that contains the given position
 	* Note that this implicitly removes support for overlapping landscapes, which might be a future TODO
 	*/
-	const ULandscapeInfo* GetLandscapeInfo(const FVector& InPosition) const;
+	UE_API const ULandscapeInfo* GetLandscapeInfo(const FVector& InPosition) const;
 
-	const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 	UPROPERTY()
 	FBox Bounds = FBox(EForceInit::ForceInit);
@@ -126,3 +128,5 @@ private:
 	TArray<ULandscapeInfo*> LandscapeInfos;
 	UPCGLandscapeCache* LandscapeCache = nullptr;
 };
+
+#undef UE_API

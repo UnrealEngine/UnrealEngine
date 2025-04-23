@@ -6,6 +6,8 @@
 
 #include "PCGCollisionShape.generated.h"
 
+#define UE_API PCG_API
+
 struct FPCGContext;
 
 UENUM(BlueprintType)
@@ -19,12 +21,12 @@ enum class EPCGCollisionShapeType : uint8
 
 /** Parameters for conducting a sweep with a specified shape against the physical world. */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGCollisionShape
+struct FPCGCollisionShape
 {
 	GENERATED_BODY()
 
 	FPCGCollisionShape() = default;
-	explicit FPCGCollisionShape(FCollisionShape InShape, const FPCGContext* InOptionalContext = nullptr);
+	UE_API explicit FPCGCollisionShape(FCollisionShape InShape, const FPCGContext* InOptionalContext = nullptr);
 
 	/** Shape that will be used in the collision detection. */
 	UPROPERTY(BlueprintType, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
@@ -50,5 +52,7 @@ struct PCG_API FPCGCollisionShape
 	UPROPERTY(BlueprintType, EditAnywhere, Category = Settings, meta = (EditCondition = "ShapeType != EPCGCollisionShapeType::Line", EditConditionHides, PCG_Overridable))
 	FRotator ShapeRotation = FRotator::ZeroRotator;
 
-	FCollisionShape ToCollisionShape(const FPCGContext* InOptionalContext = nullptr) const;
+	UE_API FCollisionShape ToCollisionShape(const FPCGContext* InOptionalContext = nullptr) const;
 };
+
+#undef UE_API

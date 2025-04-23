@@ -8,55 +8,57 @@
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "AnimNode_MotionMatching.generated.h"
 
+#define UE_API POSESEARCH_API
+
 class UPoseSearchDatabase;
 struct FPoseSearchEvent;
 
 USTRUCT(BlueprintInternalUseOnly)
-struct POSESEARCH_API FAnimNode_MotionMatching : public FAnimNode_BlendStack_Standalone
+struct FAnimNode_MotionMatching : public FAnimNode_BlendStack_Standalone
 {
 	GENERATED_BODY()
 
 public:
 	// Search InDatabase instead of the Database property on this node. Use InterruptMode to control the continuing pose search
-	void SetDatabaseToSearch(UPoseSearchDatabase* InDatabase, EPoseSearchInterruptMode InterruptMode);
+	UE_API void SetDatabaseToSearch(UPoseSearchDatabase* InDatabase, EPoseSearchInterruptMode InterruptMode);
 
 	// Search InDatabases instead of the Database property on the node. Use InterruptMode to control the continuing pose search.
-	void SetDatabasesToSearch(TConstArrayView<UPoseSearchDatabase*> InDatabases, EPoseSearchInterruptMode InterruptMode);
+	UE_API void SetDatabasesToSearch(TConstArrayView<UPoseSearchDatabase*> InDatabases, EPoseSearchInterruptMode InterruptMode);
 
 	// Reset the effects of SetDatabaseToSearch/SetDatabasesToSearch and use the Database property on this node.
-	void ResetDatabasesToSearch(EPoseSearchInterruptMode InterruptMode);
+	UE_API void ResetDatabasesToSearch(EPoseSearchInterruptMode InterruptMode);
 
 	// Use InterruptMode to control the continuing pose search
-	void SetInterruptMode(EPoseSearchInterruptMode InterruptMode);
+	UE_API void SetInterruptMode(EPoseSearchInterruptMode InterruptMode);
 
 	const FMotionMatchingState& GetMotionMatchingState() const { return MotionMatchingState; }
 
-	FVector GetEstimatedFutureRootMotionVelocity() const;
+	UE_API FVector GetEstimatedFutureRootMotionVelocity() const;
 
-	const FAnimNodeFunctionRef& GetOnUpdateMotionMatchingStateFunction() const;
+	UE_API const FAnimNodeFunctionRef& GetOnUpdateMotionMatchingStateFunction() const;
 
 	// FAnimNode_Base interface
 	// @todo: implement CacheBones_AnyThread to rebind the schema bones
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual bool GetIgnoreForRelevancyTest() const override;
-	virtual bool SetIgnoreForRelevancyTest(bool bInIgnoreForRelevancyTest) override;
-	virtual FName GetGroupName() const override;
-	virtual EAnimGroupRole::Type GetGroupRole() const override;
-	virtual EAnimSyncMethod GetGroupMethod() const override;
-	virtual bool GetOverridePositionWhenJoiningSyncGroupAsLeader() const override;
-	virtual bool IsLooping() const override;
-	virtual bool SetGroupName(FName InGroupName) override;
-	virtual bool SetGroupRole(EAnimGroupRole::Type InRole) override;
-	virtual bool SetGroupMethod(EAnimSyncMethod InMethod) override;
-	virtual bool SetOverridePositionWhenJoiningSyncGroupAsLeader(bool InOverridePositionWhenJoiningSyncGroupAsLeader) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual bool GetIgnoreForRelevancyTest() const override;
+	UE_API virtual bool SetIgnoreForRelevancyTest(bool bInIgnoreForRelevancyTest) override;
+	UE_API virtual FName GetGroupName() const override;
+	UE_API virtual EAnimGroupRole::Type GetGroupRole() const override;
+	UE_API virtual EAnimSyncMethod GetGroupMethod() const override;
+	UE_API virtual bool GetOverridePositionWhenJoiningSyncGroupAsLeader() const override;
+	UE_API virtual bool IsLooping() const override;
+	UE_API virtual bool SetGroupName(FName InGroupName) override;
+	UE_API virtual bool SetGroupRole(EAnimGroupRole::Type InRole) override;
+	UE_API virtual bool SetGroupMethod(EAnimSyncMethod InMethod) override;
+	UE_API virtual bool SetOverridePositionWhenJoiningSyncGroupAsLeader(bool InOverridePositionWhenJoiningSyncGroupAsLeader) override;
 	// End of FAnimNode_Base interface
 
-	const FVector& GetBlendspaceParameters() const;
-	float GetBlendspaceParametersDeltaThreshold() const;
-	EBlendStack_BlendspaceUpdateMode GetBlendspaceUpdateMode() const;
+	UE_API const FVector& GetBlendspaceParameters() const;
+	UE_API float GetBlendspaceParametersDeltaThreshold() const;
+	UE_API EBlendStack_BlendspaceUpdateMode GetBlendspaceUpdateMode() const;
 
 	// FAnimNode_AssetPlayerBase interface
-	virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
 	// End of FAnimNode_AssetPlayerBase interface
 
 private:
@@ -186,3 +188,5 @@ private:
 	friend class UAnimGraphNode_MotionMatching;
 	friend class UMotionMatchingAnimNodeLibrary;
 };
+
+#undef UE_API

@@ -8,7 +8,7 @@
 
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassStateTreeInstanceFragment : public FMassFragment
+struct FMassStateTreeInstanceFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -23,7 +23,7 @@ struct MASSAIBEHAVIOR_API FMassStateTreeInstanceFragment : public FMassFragment
 
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassStateTreeSharedFragment : public FMassConstSharedFragment
+struct FMassStateTreeSharedFragment : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 

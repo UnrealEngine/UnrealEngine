@@ -17,8 +17,8 @@ STATEGRAPHMANAGER_API extern const FName StateGraph;
 } // UE::ClientJoin::Name
 
 /** Subsystem manager that other modules and subsystems can depend on to add ClientJoin state graph delegates with. */
-UCLASS()
-class STATEGRAPHMANAGER_API UClientJoinManager : public UGameInstanceSubsystem, public UE::FStateGraphManagerTracked
+UCLASS(MinimalAPI)
+class UClientJoinManager : public UGameInstanceSubsystem, public UE::FStateGraphManagerTracked
 {
 	GENERATED_BODY()
 

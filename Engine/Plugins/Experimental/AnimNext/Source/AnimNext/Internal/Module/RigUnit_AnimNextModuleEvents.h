@@ -7,6 +7,8 @@
 #include "ModuleEventTickFunctionBindings.h"
 #include "RigUnit_AnimNextModuleEvents.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 namespace UE::AnimNext
 {
 
@@ -24,7 +26,7 @@ enum class EModuleEventPhase : uint8
 
 /** Base schedule-level event, never instantiated */
 USTRUCT(meta=(Abstract, Category="Events", NodeColor="1, 0, 0", Keywords="Begin,Update,Tick,Forward,Event"))
-struct ANIMNEXT_API FRigUnit_AnimNextModuleEventBase : public FRigUnit_AnimNextBase
+struct FRigUnit_AnimNextModuleEventBase : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
@@ -62,7 +64,7 @@ struct ANIMNEXT_API FRigUnit_AnimNextModuleEventBase : public FRigUnit_AnimNextB
 
 /** Synthetic event injected by the compiler to process any variable bindings on the game thread, not user instantiated */
 USTRUCT(meta=(Hidden, Category="Internal", NodeColor="1, 0, 0"))
-struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_GT : public FRigUnit_AnimNextModuleEventBase
+struct FRigUnit_AnimNextExecuteBindings_GT : public FRigUnit_AnimNextModuleEventBase
 {
 	GENERATED_BODY()
 
@@ -71,7 +73,7 @@ struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_GT : public FRigUnit_AnimNe
 	static inline const FLazyName EventName = FLazyName("ExecuteBindings_GT");
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 	virtual FName GetEventName() const override final { return EventName; }
 	virtual int32 GetSortOrder() const override final { return 0; }	// Sort before WT bindings
 	virtual bool IsUserEvent() const override final { return false; }
@@ -79,12 +81,12 @@ struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_GT : public FRigUnit_AnimNe
 
 	// FRigUnit_AnimNextModuleEventBase interface
 	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::PreExecute; }
-	virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
+	UE_API virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
 };
 
 /** Synthetic event injected by the compiler to process any variable bindings on a worker thread, not user instantiated */
 USTRUCT(meta=(Hidden, Category="Internal", NodeColor="1, 0, 0"))
-struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_WT : public FRigUnit_AnimNextModuleEventBase
+struct FRigUnit_AnimNextExecuteBindings_WT : public FRigUnit_AnimNextModuleEventBase
 {
 	GENERATED_BODY()
 
@@ -93,7 +95,7 @@ struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_WT : public FRigUnit_AnimNe
 	static inline const FLazyName EventName = FLazyName("ExecuteBindings_WT");
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 	virtual FName GetEventName() const override final { return EventName; }
 	virtual int32 GetSortOrder() const override final { return 1; }	// Sort after GT bindings
 	virtual bool IsUserEvent() const override final { return false; }
@@ -101,36 +103,36 @@ struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_WT : public FRigUnit_AnimNe
 
 	// FRigUnit_AnimNextModuleEventBase interface
 	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::PreExecute; }
-	virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
+	UE_API virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
 };
 
 /** Schedule event called to set up a module */
 USTRUCT(meta=(DisplayName="Initialize", Keywords="Setup,Startup,Create"))
-struct ANIMNEXT_API FRigUnit_AnimNextInitializeEvent : public FRigUnit_AnimNextModuleEventBase
+struct FRigUnit_AnimNextInitializeEvent : public FRigUnit_AnimNextModuleEventBase
 {
 	GENERATED_BODY()
 
 	static inline const FLazyName EventName = FLazyName("Initialize");
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 	virtual FName GetEventName() const override final { return EventName; }
 	virtual bool IsTask() const override final { return false; }
 };
 
 /** Base event for all user-authored events. Can execute in a particular tick group (e.g. TG_PrePhysics) */
 USTRUCT(meta=(Abstract))
-struct ANIMNEXT_API FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleEventBase
+struct FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleEventBase
 {
 	GENERATED_BODY()
 
 	// FRigUnit_AnimNextModuleEventBase interface
 	virtual FName GetEventName() const override final { return Name; }
 	virtual FString GetUnitLabel() const override { return GetEventName().ToString(); }
-	virtual FString GetUnitSubTitle() const override;
+	UE_API virtual FString GetUnitSubTitle() const override;
 	virtual bool CanOnlyExistOnce() const override { return false; }
 	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::Execute; }
-	virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
+	UE_API virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
 	virtual ETickingGroup GetTickGroup() const override final { return TickGroup; }
 	virtual int32 GetSortOrder() const override final { return SortOrder; }
 
@@ -149,7 +151,7 @@ struct ANIMNEXT_API FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleE
 
 /** Schedule event called before world physics is updated */
 USTRUCT(meta=(DisplayName="PrePhysics", Keywords="Start,Before"))
-struct ANIMNEXT_API FRigUnit_AnimNextPrePhysicsEvent : public FRigUnit_AnimNextUserEvent
+struct FRigUnit_AnimNextPrePhysicsEvent : public FRigUnit_AnimNextUserEvent
 {
 	GENERATED_BODY()
 
@@ -162,12 +164,12 @@ struct ANIMNEXT_API FRigUnit_AnimNextPrePhysicsEvent : public FRigUnit_AnimNextU
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /** Schedule event called after world physics is updated */
 USTRUCT(meta=(DisplayName="PostPhysics", Keywords="End,After"))
-struct ANIMNEXT_API FRigUnit_AnimNextPostPhysicsEvent : public FRigUnit_AnimNextUserEvent
+struct FRigUnit_AnimNextPostPhysicsEvent : public FRigUnit_AnimNextUserEvent
 {
 	GENERATED_BODY()
 
@@ -180,7 +182,8 @@ struct ANIMNEXT_API FRigUnit_AnimNextPostPhysicsEvent : public FRigUnit_AnimNext
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 };
 
+#undef UE_API

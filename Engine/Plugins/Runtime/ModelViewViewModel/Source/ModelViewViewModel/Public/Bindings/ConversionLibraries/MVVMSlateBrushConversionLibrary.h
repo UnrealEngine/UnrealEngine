@@ -9,6 +9,8 @@
 
 #include "MVVMSlateBrushConversionLibrary.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UTexture;
@@ -18,8 +20,8 @@ class UTexture;
  * 
  * Primarily consists of methods to set material params on an existing FSlateBrush
  */
-UCLASS()
-class MODELVIEWVIEWMODEL_API UMVVMSlateBrushConversionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMVVMSlateBrushConversionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -33,7 +35,7 @@ public:
 	 * @param Value			Value to set material parameter to
 	 */
 	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Scalar Parameter", MVVMBindToDestination = "Brush"))
-	static FSlateBrush Conv_SetScalarParameter(FSlateBrush Brush, FName ParameterName, float Value);
+	static UE_API FSlateBrush Conv_SetScalarParameter(FSlateBrush Brush, FName ParameterName, float Value);
 	
 	/**
 	 * Sets a vector value on a brush material assuming it exists, handles MID existance appropriately
@@ -43,7 +45,7 @@ public:
 	 * @param Value			Value to set material parameter to
 	 */
 	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter", MVVMBindToDestination = "Brush"))
-	static FSlateBrush Conv_SetVectorParameter(FSlateBrush Brush, FName ParameterName, FLinearColor Value);
+	static UE_API FSlateBrush Conv_SetVectorParameter(FSlateBrush Brush, FName ParameterName, FLinearColor Value);
 	
 	/**
 	 * Sets a texture value on a brush material assuming it exists, handles MID existance appropriately
@@ -53,7 +55,7 @@ public:
 	 * @param Value			Value to set material parameter to
 	 */
 	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Texture Parameter", MVVMBindToDestination = "Brush"))
-	static FSlateBrush Conv_SetTextureParameter(FSlateBrush Brush, FName ParameterName, UTexture* Value);
+	static UE_API FSlateBrush Conv_SetTextureParameter(FSlateBrush Brush, FName ParameterName, UTexture* Value);
 
 	/**
 	 * Sets a scalar value on a brush material assuming it exists, handles MID existance appropriately
@@ -64,7 +66,7 @@ public:
 	 * @param Value			Value to set material parameter to
 	 */
 	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Scalar Parameter MID", MVVMBindToDestination = "Brush"))
-	static FSlateBrush Conv_SetScalarParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, float Value);
+	static UE_API FSlateBrush Conv_SetScalarParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, float Value);
 
 	/**
 	 * Sets a vector value on a brush material assuming it exists, handles MID existance appropriately
@@ -75,7 +77,7 @@ public:
 	 * @param Value			Value to set material parameter to
 	 */
 	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Vector Parameter MID", MVVMBindToDestination = "Brush"))
-	static FSlateBrush Conv_SetVectorParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, FLinearColor Value);
+	static UE_API FSlateBrush Conv_SetVectorParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, FLinearColor Value);
 
 	/**
 	 * Sets a texture value on a brush material assuming it exists, handles MID existance appropriately
@@ -86,7 +88,7 @@ public:
 	 * @param Value			Value to set material parameter to
 	 */
 	UFUNCTION(BlueprintPure, Category = "Widget", meta = (DisplayName = "Set Texture Parameter MID", MVVMBindToDestination = "Brush"))
-	static FSlateBrush Conv_SetTextureParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, UTexture* Value);
+	static UE_API FSlateBrush Conv_SetTextureParameterMID(FSlateBrush Brush, UMaterialInterface* Material, FName ParameterName, UTexture* Value);
 
 private:
 
@@ -95,3 +97,5 @@ private:
 	 */
 	static UMaterialInstanceDynamic* TryGetDynamicMaterial(FSlateBrush& InBrush, UObject* InOuter, UMaterialInterface* InMaterial = nullptr);
 };
+
+#undef UE_API

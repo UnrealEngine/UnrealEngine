@@ -10,8 +10,8 @@
 class UDataSourceFilter;
 class USourceFilterCollection;
 
-UCLASS(config = Engine, meta = (DisplayName = "Trace Source Filtering"), defaultconfig)
-class SOURCEFILTERINGTRACE_API UTraceSourceFilteringProjectSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Engine, meta = (DisplayName = "Trace Source Filtering"), defaultconfig)
+class UTraceSourceFilteringProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

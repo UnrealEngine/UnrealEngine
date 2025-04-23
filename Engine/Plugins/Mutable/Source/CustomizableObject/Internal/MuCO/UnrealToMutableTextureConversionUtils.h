@@ -5,6 +5,8 @@
 #include "HAL/Platform.h"
 #include "Engine/Texture.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 #if WITH_EDITOR
 
 // Forward declarations
@@ -16,21 +18,21 @@ namespace mu
 	class FImage;
 }
 
-struct CUSTOMIZABLEOBJECT_API FMutableSourceTextureData
+struct FMutableSourceTextureData
 {
 	FMutableSourceTextureData() = default;
 	
-	FMutableSourceTextureData(const UTexture& Texture);
+	UE_API FMutableSourceTextureData(const UTexture& Texture);
 	
-	FTextureSource& GetSource();
+	UE_API FTextureSource& GetSource();
 	
-	bool GetFlipGreenChannel() const;
+	UE_API bool GetFlipGreenChannel() const;
 	
-	bool HasAlphaChannel() const;
+	UE_API bool HasAlphaChannel() const;
 
-	bool GetCompressionForceAlpha() const;
+	UE_API bool GetCompressionForceAlpha() const;
 
-	bool IsNormalComposite() const;
+	UE_API bool IsNormalComposite() const;
 
 private:
 	FTextureSource Source;
@@ -62,7 +64,7 @@ enum class EMutableMeshConversionFlags : uint32
 
 ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)
 
-struct CUSTOMIZABLEOBJECT_API FMutableSourceSurfaceMetadata
+struct FMutableSourceSurfaceMetadata
 {
 	TSoftObjectPtr<UStreamableRenderAsset> Mesh;
 	uint8 LODIndex = 0;
@@ -73,7 +75,7 @@ struct CUSTOMIZABLEOBJECT_API FMutableSourceSurfaceMetadata
 
 uint32 CUSTOMIZABLEOBJECT_API GetTypeHash(const FMutableSourceSurfaceMetadata& Key);
 
-struct CUSTOMIZABLEOBJECT_API FMutableSourceMeshData
+struct FMutableSourceMeshData
 {
 	/** Assets involved in the conversion. */
 	TSoftObjectPtr<UStreamableRenderAsset> Mesh;
@@ -129,3 +131,5 @@ enum class EUnrealToMutableConversionError
 CUSTOMIZABLEOBJECT_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip);
 
 #endif
+
+#undef UE_API

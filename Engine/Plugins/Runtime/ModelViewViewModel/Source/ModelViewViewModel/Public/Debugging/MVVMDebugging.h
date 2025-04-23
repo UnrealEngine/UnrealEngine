@@ -22,15 +22,15 @@ class UUserWidget;
 namespace UE::MVVM
 {
 /** */
-class MODELVIEWVIEWMODEL_API FDebugging
+class FDebugging
 {
 public:
-	struct MODELVIEWVIEWMODEL_API FView
+	struct FView
 	{
 	public:
 		FView() = default;
-		FView(const UMVVMView* View);
-		FView(const UUserWidget* UserWidget, const UMVVMView* View);
+		MODELVIEWVIEWMODEL_API FView(const UMVVMView* View);
+		MODELVIEWVIEWMODEL_API FView(const UUserWidget* UserWidget, const UMVVMView* View);
 
 	public:
 		const UUserWidget* GetUserWidget() const
@@ -53,8 +53,8 @@ public:
 
 	DECLARE_EVENT_TwoParams(FDebugging, FViewConstructed, const FView&, const FViewConstructedArgs&);
 	/** Broadcast when a view is created and the viewmodels are instantiated and the binding are not registered. */
-	static FViewConstructed OnViewConstructed;
-	static void BroadcastViewConstructed(const UMVVMView* View);
+	static MODELVIEWVIEWMODEL_API FViewConstructed OnViewConstructed;
+	static MODELVIEWVIEWMODEL_API void BroadcastViewConstructed(const UMVVMView* View);
 
 
 	struct FViewBeginDestructionArgs
@@ -63,8 +63,8 @@ public:
 
 	DECLARE_EVENT_TwoParams(FDebugging, FViewDestructing, const FView&, const FViewBeginDestructionArgs&);
 	/** Broadcast before a view is destroyed. */
-	static FViewDestructing OnViewBeginDestruction;
-	static void BroadcastViewBeginDestruction(const UMVVMView* View);
+	static MODELVIEWVIEWMODEL_API FViewDestructing OnViewBeginDestruction;
+	static MODELVIEWVIEWMODEL_API void BroadcastViewBeginDestruction(const UMVVMView* View);
 
 public:
 	struct FViewSourceValueArgs
@@ -76,8 +76,8 @@ public:
 
 	DECLARE_EVENT_TwoParams(FDebugging, FViewSourceValueChanged, const FView&, const FViewSourceValueArgs&);
 	/** Broadcast when a source changes. */
-	static FViewSourceValueChanged OnViewSourceValueChanged;
-	static void BroadcastViewSourceValueChanged(const UMVVMView* View, const FMVVMViewClass_SourceKey ClassSourceKey, const FMVVMView_SourceKey ViewSourceKey);
+	static MODELVIEWVIEWMODEL_API FViewSourceValueChanged OnViewSourceValueChanged;
+	static MODELVIEWVIEWMODEL_API void BroadcastViewSourceValueChanged(const UMVVMView* View, const FMVVMViewClass_SourceKey ClassSourceKey, const FMVVMView_SourceKey ViewSourceKey);
 
 public:
 	struct FLibraryBindingExecutedArgs
@@ -91,10 +91,10 @@ public:
 	/**  */
 	DECLARE_EVENT_TwoParams(FDebugging, FLibraryBindingExecuted, const FView&, const FLibraryBindingExecutedArgs&);
 	/** Broadcast when a registered field is modified and a binding need to execute. */
-	static FLibraryBindingExecuted OnLibraryBindingExecuted;
-	static void BroadcastLibraryBindingExecuted(const UMVVMView* View, const FLibraryBindingExecutedArgs& Args);
-	static void BroadcastLibraryBindingExecuted(const UMVVMView* View, FMVVMViewClass_BindingKey Binding);
-	static void BroadcastLibraryBindingExecuted(const UMVVMView* View, FMVVMViewClass_BindingKey Binding, FMVVMCompiledBindingLibrary::EExecutionFailingReason Result);
+	static MODELVIEWVIEWMODEL_API FLibraryBindingExecuted OnLibraryBindingExecuted;
+	static MODELVIEWVIEWMODEL_API void BroadcastLibraryBindingExecuted(const UMVVMView* View, const FLibraryBindingExecutedArgs& Args);
+	static MODELVIEWVIEWMODEL_API void BroadcastLibraryBindingExecuted(const UMVVMView* View, FMVVMViewClass_BindingKey Binding);
+	static MODELVIEWVIEWMODEL_API void BroadcastLibraryBindingExecuted(const UMVVMView* View, FMVVMViewClass_BindingKey Binding, FMVVMCompiledBindingLibrary::EExecutionFailingReason Result);
 };
 } // UE::MVVM
 

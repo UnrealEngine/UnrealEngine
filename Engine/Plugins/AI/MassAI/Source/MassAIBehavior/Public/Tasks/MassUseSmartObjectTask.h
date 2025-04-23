@@ -24,7 +24,7 @@ namespace UE::MassBehavior
  * Task to tell an entity to start using a claimed smart object.
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassUseSmartObjectTaskInstanceData
+struct FMassUseSmartObjectTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -33,22 +33,22 @@ struct MASSAIBEHAVIOR_API FMassUseSmartObjectTaskInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "Mass Use SmartObject Task"))
-struct MASSAIBEHAVIOR_API FMassUseSmartObjectTask : public FMassStateTreeTaskBase
+struct FMassUseSmartObjectTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 	
 	using FInstanceDataType = FMassUseSmartObjectTaskInstanceData;
 
-	FMassUseSmartObjectTask();
+	MASSAIBEHAVIOR_API FMassUseSmartObjectTask();
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	MASSAIBEHAVIOR_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	MASSAIBEHAVIOR_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	MASSAIBEHAVIOR_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	MASSAIBEHAVIOR_API virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
+	MASSAIBEHAVIOR_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	MASSAIBEHAVIOR_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<USmartObjectSubsystem> SmartObjectSubsystemHandle;
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;

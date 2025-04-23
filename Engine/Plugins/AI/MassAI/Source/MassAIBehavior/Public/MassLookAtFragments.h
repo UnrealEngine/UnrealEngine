@@ -10,6 +10,8 @@
 #include "Containers/StaticArray.h"
 #include "MassLookAtFragments.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 /** Primary look at mode, gazing can be applied on top. */
 UENUM()
 enum class EMassLookAtMode : uint8
@@ -38,7 +40,7 @@ enum class EMassLookAtGazeMode : uint8
  * Struct that holds all parameters of the current entity look at 
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassLookAtFragment : public FMassFragment
+struct FMassLookAtFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -154,7 +156,7 @@ struct UE_DEPRECATED(5.6, "Use FMassLookAtTargetFragment instead") MASSAIBEHAVIO
  * Struct that holds all parameters of a look at request
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassLookAtRequestFragment : public FMassFragment
+struct FMassLookAtRequestFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -219,7 +221,7 @@ struct MASSAIBEHAVIOR_API FMassLookAtRequestFragment : public FMassFragment
  * and providing information that could be used to get more accurate locations.
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassLookAtTargetFragment : public FMassFragment
+struct FMassLookAtTargetFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -236,13 +238,13 @@ struct MASSAIBEHAVIOR_API FMassLookAtTargetFragment : public FMassFragment
 
 /** Tag to tell if the entity is in the LookAt target grid */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassInLookAtTargetGridTag : public FMassTag
+struct FMassInLookAtTargetGridTag : public FMassTag
 {
 	GENERATED_BODY()
 };
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassLookAtTrajectoryPoint
+struct FMassLookAtTrajectoryPoint
 {
 	GENERATED_BODY()
 
@@ -264,7 +266,7 @@ struct MASSAIBEHAVIOR_API FMassLookAtTrajectoryPoint
 };
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassLookAtTrajectoryFragment : public FMassFragment
+struct FMassLookAtTrajectoryFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -288,7 +290,7 @@ struct MASSAIBEHAVIOR_API FMassLookAtTrajectoryFragment : public FMassFragment
 		return false;
 	}
 
-	FVector GetPointAtDistanceExtrapolated(const float DistanceAlongPath) const;
+	UE_API FVector GetPointAtDistanceExtrapolated(const float DistanceAlongPath) const;
 	
 	/** Path points */
 	TStaticArray<FMassLookAtTrajectoryPoint, MaxPoints> Points;
@@ -301,3 +303,5 @@ struct MASSAIBEHAVIOR_API FMassLookAtTrajectoryFragment : public FMassFragment
 
 	bool bMoveReverse = false;
 };
+
+#undef UE_API

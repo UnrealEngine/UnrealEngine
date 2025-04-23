@@ -13,8 +13,10 @@
 #include "PoseSearch/PoseSearchHistory.h"
 #include "PoseSearchChooserColumn.generated.h"
 
+#define UE_API POSESEARCH_API
+
 USTRUCT(DisplayName = "Pose History Property Binding")
-struct POSESEARCH_API FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
+struct FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
 {
 	GENERATED_BODY()
 public:
@@ -22,7 +24,7 @@ public:
 	UPROPERTY(EditAnywhere, Meta = (BindingType = "FPoseHistoryReference", BindingAllowFunctions = "false", BindingColor = "StructPinTypeColor"), Category = "Binding")
 	FChooserPropertyBinding Binding;
 	
-	virtual bool GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const override;
 	virtual bool IsBound() const override
 	{
 		return Binding.IsBoundToRoot || !Binding.PropertyBindingChain.IsEmpty();
@@ -42,11 +44,11 @@ struct FChooserPoseSearchRowData
 };
 
 USTRUCT(DisplayName = "Pose Match", Meta = (Experimental, Category = "Experimental", Tooltip = "This column filters out all assets except the one which is selected by motion matching query.  Results must be AnimationAssets with a PoseSearchBranchIn notify state.  It also outputs OutputStartTime to specify the frame which matched pose best.  To work as intended it must be placed last (furthest right) in the Chooser so that other filters are applied first."))
-struct POSESEARCH_API FPoseSearchColumn : public FChooserColumnBase
+struct FPoseSearchColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	public:
-	FPoseSearchColumn();
+	UE_API FPoseSearchColumn();
 	
 	// Pose History
 	UPROPERTY(EditAnywhere, DisplayName = "Pose History", NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/PoseSearch.ChooserParameterPoseHistoryBase"), Category = "Data")
@@ -74,13 +76,13 @@ struct POSESEARCH_API FPoseSearchColumn : public FChooserColumnBase
 	// should match the length of the Results array 
 	TArray<FChooserPoseSearchRowData> RowValues;
 
-	virtual bool HasFilters() const override;
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual bool HasFilters() const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 
 #if WITH_EDITOR
 	mutable double TestValue = 0.0;
-	virtual bool EditorTestFilter(int32 RowIndex) const override;
-	virtual float EditorTestCost(int32 RowIndex) const override;
+	UE_API virtual bool EditorTestFilter(int32 RowIndex) const override;
+	UE_API virtual float EditorTestCost(int32 RowIndex) const override;
 	
 	virtual void SetTestValue(TArrayView<const uint8> Value) override
 	{
@@ -88,12 +90,14 @@ struct POSESEARCH_API FPoseSearchColumn : public FChooserColumnBase
 		Reader << TestValue;
 	}
 
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 
 	virtual bool AutoPopulates() const override { return true; }
-	virtual void AutoPopulate(int32 RowIndex, UObject* OutputObject) override;
+	UE_API virtual void AutoPopulate(int32 RowIndex, UObject* OutputObject) override;
 #endif
 	
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterPoseHistoryBase);
 };
+
+#undef UE_API

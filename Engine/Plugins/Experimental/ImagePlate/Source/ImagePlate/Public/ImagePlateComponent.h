@@ -6,6 +6,8 @@
 #include "Physics/PhysicsInterfaceTypes.h"
 #include "ImagePlateComponent.generated.h"
 
+#define UE_API IMAGEPLATE_API
+
 class UMaterialInstanceDynamic;
 
 class FPrimitiveSceneProxy;
@@ -14,11 +16,11 @@ class UMaterialInterface;
 class UTexture;
 
 USTRUCT(BlueprintType)
-struct IMAGEPLATE_API FImagePlateParameters
+struct FImagePlateParameters
 {
 	GENERATED_BODY()
 
-	FImagePlateParameters();
+	UE_API FImagePlateParameters();
 
 	/** The material that the image plate is rendered with. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Image Plate")
@@ -52,13 +54,13 @@ struct IMAGEPLATE_API FImagePlateParameters
 /** 
  * A 2d plate that will be rendered always facing the camera.
  */
-UCLASS(ClassGroup=Rendering, hidecategories=(Object,Activation,Collision,"Components|Activation",Physics), editinlinenew, meta=(BlueprintSpawnableComponent))
-class IMAGEPLATE_API UImagePlateComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, ClassGroup=Rendering, hidecategories=(Object,Activation,Collision,"Components|Activation",Physics), editinlinenew, meta=(BlueprintSpawnableComponent))
+class UImagePlateComponent : public UPrimitiveComponent
 {
 public:
 
 	GENERATED_BODY()
-	UImagePlateComponent(const FObjectInitializer& Init);
+	UE_API UImagePlateComponent(const FObjectInitializer& Init);
 
 	static inline FVector TransfromFromProjection(const FMatrix& Matrix, const FVector4& InVector)
 	{
@@ -74,7 +76,7 @@ public:
 
 	/** Add an image plate to this actor */
 	UFUNCTION(BlueprintCallable, Category="Game|Image Plate")
-	void SetImagePlate(FImagePlateParameters Plate);
+	UE_API void SetImagePlate(FImagePlateParameters Plate);
 
 	/** Get this actor's image plates */
 	UFUNCTION(BlueprintCallable, Category="Game|Image Plate")
@@ -85,7 +87,7 @@ public:
 
 	/** Called by sequencer if a texture is changed */
 	UFUNCTION()
-	void OnRenderTextureChanged();
+	UE_API void OnRenderTextureChanged();
 
 	/** Access this component's cached view projection matrix. Only valid when the plate is set to fill screen */
 	const FMatrix& GetCachedViewProjectionMatrix() const
@@ -100,34 +102,34 @@ public:
 	}
 
 	//~ Begin UPrimitiveComponent Interface
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual UMaterialInterface* GetMaterial(int32 Index) const override;
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const override;
-	virtual void SetMaterial(int32 ElementIndex, UMaterialInterface* Material) override;
-	virtual void OnRegister() override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual UMaterialInterface* GetMaterial(int32 Index) const override;
+	UE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const override;
+	UE_API virtual void SetMaterial(int32 ElementIndex, UMaterialInterface* Material) override;
+	UE_API virtual void OnRegister() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
 #endif
 
 #if WITH_EDITOR
 	/** Access the property relating to this component's image plate */
-	static FStructProperty* GetImagePlateProperty();
+	static UE_API FStructProperty* GetImagePlateProperty();
 #endif
 
 	/**
 	 * Finds a view target that this image plate is presenting to
 	 */
-	AActor* FindViewTarget() const;
+	UE_API AActor* FindViewTarget() const;
 
 protected:
 
-	void UpdateMaterialParametersForMedia();
+	UE_API void UpdateMaterialParametersForMedia();
 
-	void UpdateTransformScale();
+	UE_API void UpdateTransformScale();
 
 private:
 
@@ -145,3 +147,5 @@ private:
 	TObjectPtr<UImagePlateFrustumComponent> EditorFrustum;
 #endif
 };
+
+#undef UE_API

@@ -11,11 +11,13 @@
 #include "HarmonixMidi/MidiVoiceId.h"
 #include "Logging/LogMacros.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace HarmonixMetasound
 {
 	HARMONIXMETASOUND_API DECLARE_LOG_CATEGORY_EXTERN(LogMidiStreamDataType, Log, All)
 
-	struct HARMONIXMETASOUND_API FMidiStreamEvent
+	struct FMidiStreamEvent
 	{
 		int32        BlockSampleFrameIndex  = 0;
 		int32        TrackIndex             = 0;
@@ -23,9 +25,9 @@ namespace HarmonixMetasound
 		int32        CurrentMidiTick        = 0;
 		FMidiMsg     MidiMessage;
 
-		FMidiStreamEvent(const FMidiVoiceGeneratorBase* Owner, const FMidiMsg& Message);
+		UE_API FMidiStreamEvent(const FMidiVoiceGeneratorBase* Owner, const FMidiMsg& Message);
 
-		FMidiStreamEvent(const uint32 OwnerId, const FMidiMsg& Message);
+		UE_API FMidiStreamEvent(const uint32 OwnerId, const FMidiMsg& Message);
 
 		FMidiVoiceId GetVoiceId() const { return VoiceId; }
 
@@ -109,3 +111,5 @@ namespace HarmonixMetasound
 
 // Declare reference types OUT of the namespace...
 DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(HarmonixMetasound::FMidiStream, HARMONIXMETASOUND_API)
+
+#undef UE_API

@@ -9,21 +9,23 @@
 
 #include "UIFButton.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 struct FUIFrameworkWidgetId;
 
 /**
  *
  */
-UCLASS(DisplayName = "Button UIFramework")
-class UIFRAMEWORK_API UUIFrameworkButton : public UUIFrameworkWidget
+UCLASS(MinimalAPI, DisplayName = "Button UIFramework")
+class UUIFrameworkButton : public UUIFrameworkWidget
 {
 	GENERATED_BODY()
 
 public:
-	UUIFrameworkButton();
+	UE_API UUIFrameworkButton();
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void SetContent(FUIFrameworkSimpleSlot Content);
+	UE_API void SetContent(FUIFrameworkSimpleSlot Content);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	FUIFrameworkSimpleSlot GetContent() const
@@ -31,22 +33,22 @@ public:
 		return Slot;
 	}
 
-	virtual void AuthorityForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func) override;
-	virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget) override;
-	virtual void LocalAddChild(FUIFrameworkWidgetId ChildId) override;
+	UE_API virtual void AuthorityForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func) override;
+	UE_API virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget) override;
+	UE_API virtual void LocalAddChild(FUIFrameworkWidgetId ChildId) override;
 
 protected:
-	virtual void LocalOnUMGWidgetCreated() override;
+	UE_API virtual void LocalOnUMGWidgetCreated() override;
 
 private:
 	UFUNCTION()
-	void HandleClick();
+	UE_API void HandleClick();
 
 	UFUNCTION(Server, Reliable)
-	void ServerClick(APlayerController* PlayerController);
+	UE_API void ServerClick(APlayerController* PlayerController);
 
 	UFUNCTION()
-	void OnRep_Slot();
+	UE_API void OnRep_Slot();
 
 public:
 	FUIFrameworkClickEvent OnClick;
@@ -56,11 +58,13 @@ private:
 	FUIFrameworkSimpleSlot Slot;
 };
 
-UCLASS()
-class UIFRAMEWORK_API UUIFrameworkButtonWidget : public UButton
+UCLASS(MinimalAPI)
+class UUIFrameworkButtonWidget : public UButton
 {
 	GENERATED_BODY()
 
 public:
-	UUIFrameworkButtonWidget();
+	UE_API UUIFrameworkButtonWidget();
 };
+
+#undef UE_API

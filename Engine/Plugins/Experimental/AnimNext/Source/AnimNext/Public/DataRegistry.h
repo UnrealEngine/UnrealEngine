@@ -6,6 +6,8 @@
 #include "DataRegistryTypes.h"
 #include "UObject/WeakObjectPtr.h"
 
+#define UE_API ANIMNEXT_API
+
 class USkeletalMeshComponent;
 struct FReferenceSkeleton;
 
@@ -20,12 +22,12 @@ struct FDataHandle;
 // Holds ref counted data that gets released when the last DataHandle of that element goes out of scope
 // Calling public functions from multiple threads is expected. Data races are guarded by a FRWLock.
 // TODO : Memory management will have to be implemented to avoid fragmentation and performance reasons
-class ANIMNEXT_API FDataRegistry
+class FDataRegistry
 {
 public:
 
 	// Access the global registry
-	static FDataRegistry* Get();
+	static UE_API FDataRegistry* Get();
 
 
 	// --- Reference Pose Handling ---
@@ -33,27 +35,27 @@ public:
 	// Generates and registers a reference pose for the SkeletalMesh asset of the SkeletalMeshComponent
 	// and modifies it with the additional required bones 
 	// or the visibility state of the bones of the SkeletalMeshComponent
-	FDataHandle RegisterReferencePose(USkeletalMeshComponent* SkeletalMeshComponent);
+	UE_API FDataHandle RegisterReferencePose(USkeletalMeshComponent* SkeletalMeshComponent);
 
 	// Returns a ref counted handle to the refence pose of the given skeletal mesh component
-	FDataHandle GetOrGenerateReferencePose(USkeletalMeshComponent* SkeletalMeshComponent);
+	UE_API FDataHandle GetOrGenerateReferencePose(USkeletalMeshComponent* SkeletalMeshComponent);
 
 	// Removes a previously registered reference pose for the given SkeletalMeshComponent
-	void RemoveReferencePose(USkeletalMeshComponent* SkeletalMeshComponent);
+	UE_API void RemoveReferencePose(USkeletalMeshComponent* SkeletalMeshComponent);
 
 	
 	// --- AnimationData Storage / Retrieval  --- 
 
 	// Registers an anim data handle with arbitrary data using an FName
 	// Note that AnimDataHandles are refcounted, so this makes them permanent until unregistered
-	void RegisterData(const FName& Id, const FDataHandle& AnimationDataHandle);
+	UE_API void RegisterData(const FName& Id, const FDataHandle& AnimationDataHandle);
 
 	// Unregisters a previously registered anim data handle 
-	void UnregisterData(const FName& Id);
+	UE_API void UnregisterData(const FName& Id);
 
 	// Obtains the data hanle for the passed Id, if it exists.
 	// If there is no anim data handle registered, the handle IsValid will be false
-	FDataHandle GetRegisteredData(const FName& Id) const;
+	UE_API FDataHandle GetRegisteredData(const FName& Id) const;
 
 	
 	// --- Supported types registration ---
@@ -214,11 +216,11 @@ private:
 		}
 	}
 
-	void OnLODRequiredBonesUpdate(USkeletalMeshComponent* SkeletalMeshComponent, int32 LODLevel, const TArray<FBoneIndexType>& LODRequiredBones);
+	UE_API void OnLODRequiredBonesUpdate(USkeletalMeshComponent* SkeletalMeshComponent, int32 LODLevel, const TArray<FBoneIndexType>& LODRequiredBones);
 	
-	void FreeAllocatedBlock(Private::FAllocatedBlock * AllocatedBlock);
+	UE_API void FreeAllocatedBlock(Private::FAllocatedBlock * AllocatedBlock);
 
-	void ReleaseReferencePoseData();
+	UE_API void ReleaseReferencePoseData();
 
 // --- ---
 private:
@@ -226,16 +228,18 @@ private:
 	friend struct FDataHandle;
 
 	// Initialize the global registry
-	static void Init();
+	static UE_API void Init();
 
 	// Shutdown the global registry
-	static void Destroy();
+	static UE_API void Destroy();
 
 	volatile int32 HandleCounter = 0;
 
 
 private:
-	static void HandlePostGarbageCollect();
+	static UE_API void HandlePostGarbageCollect();
 };
 
 } // namespace UE::AnimNext
+
+#undef UE_API

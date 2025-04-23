@@ -7,7 +7,7 @@
 
 
 USTRUCT()
-struct MASSCOMMON_API FTransformFragment : public FMassFragment
+struct FTransformFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -26,7 +26,7 @@ protected:
 };
 
 USTRUCT()
-struct MASSCOMMON_API FAgentRadiusFragment : public FMassFragment
+struct FAgentRadiusFragment : public FMassFragment
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, Category = "")

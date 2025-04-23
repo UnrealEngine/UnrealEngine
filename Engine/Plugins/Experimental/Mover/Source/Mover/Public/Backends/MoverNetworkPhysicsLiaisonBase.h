@@ -9,11 +9,13 @@
 #include "PhysicsMover/PhysicsMoverSimulationTypes.h"
 #include "MoverNetworkPhysicsLiaisonBase.generated.h"
 
+#define UE_API MOVER_API
+
 //////////////////////////////////////////////////////////////////////////
 // Physics networking
 
 USTRUCT()
-struct MOVER_API FNetworkPhysicsMoverInputs : public FNetworkPhysicsData
+struct FNetworkPhysicsMoverInputs : public FNetworkPhysicsData
 {
 	GENERATED_BODY()
 
@@ -21,30 +23,30 @@ struct MOVER_API FNetworkPhysicsMoverInputs : public FNetworkPhysicsData
 	FMoverInputCmdContext InputCmdContext;
 
 	/**  Apply the data onto the network physics component */
-	virtual void ApplyData(UActorComponent* NetworkComponent) const override;
+	UE_API virtual void ApplyData(UActorComponent* NetworkComponent) const override;
 
 	/**  Build the data from the network physics component */
-	virtual void BuildData(const UActorComponent* NetworkComponent) override;
+	UE_API virtual void BuildData(const UActorComponent* NetworkComponent) override;
 
 	/** Decay input during resimulation and forward prediction */
-	virtual void DecayData(float DecayAmount) override;
+	UE_API virtual void DecayData(float DecayAmount) override;
 
 	/**  Serialize data function that will be used to transfer the struct across the network */
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 	/** Interpolate the data in between two inputs data */
-	virtual void InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override;
+	UE_API virtual void InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override;
 	
 	/** Merge data into this input */
-	virtual void MergeData(const FNetworkPhysicsData& FromData) override;
+	UE_API virtual void MergeData(const FNetworkPhysicsData& FromData) override;
 
 	/** Check input data is valid - Input is send from client to server, no need to make sure it's reasonable */
-	virtual void ValidateData(const UActorComponent* NetworkComponent) override;
+	UE_API virtual void ValidateData(const UActorComponent* NetworkComponent) override;
 
-	virtual bool CompareData(const FNetworkPhysicsData& PredictedData) override;
+	UE_API virtual bool CompareData(const FNetworkPhysicsData& PredictedData) override;
 
 	/** Return string with debug information */
-	virtual const FString DebugData() override;
+	UE_API virtual const FString DebugData() override;
 };
 
 template<>
@@ -57,7 +59,7 @@ struct TStructOpsTypeTraits<FNetworkPhysicsMoverInputs> : public TStructOpsTypeT
 };
 
 USTRUCT()
-struct MOVER_API FNetworkPhysicsMoverState : public FNetworkPhysicsData
+struct FNetworkPhysicsMoverState : public FNetworkPhysicsData
 {
 	GENERATED_BODY()
 
@@ -65,21 +67,21 @@ struct MOVER_API FNetworkPhysicsMoverState : public FNetworkPhysicsData
 	FMoverSyncState SyncStateContext;
 
 	/**  Apply the data onto the network physics component */
-	virtual void ApplyData(UActorComponent* NetworkComponent) const override;
+	UE_API virtual void ApplyData(UActorComponent* NetworkComponent) const override;
 
 	/**  Build the data from the network physics component */
-	virtual void BuildData(const UActorComponent* NetworkComponent) override;
+	UE_API virtual void BuildData(const UActorComponent* NetworkComponent) override;
 
 	/**  Serialize data function that will be used to transfer the struct across the network */
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 	/** Interpolate the data in between two inputs data */
-	virtual void InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override;
+	UE_API virtual void InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override;
 
-	virtual bool CompareData(const FNetworkPhysicsData& PredictedData) override;
+	UE_API virtual bool CompareData(const FNetworkPhysicsData& PredictedData) override;
 	
 	/** Return string with debug information */
-	virtual const FString DebugData() override;
+	UE_API virtual const FString DebugData() override;
 };
 
 template<>
@@ -91,7 +93,7 @@ struct TStructOpsTypeTraits<FNetworkPhysicsMoverState> : public TStructOpsTypeTr
 	};
 };
 
-struct MOVER_API FNetworkPhysicsMoverTraits
+struct FNetworkPhysicsMoverTraits
 {
 	using InputsType = FNetworkPhysicsMoverInputs;
 	using StatesType = FNetworkPhysicsMoverState;
@@ -180,110 +182,110 @@ public:
  * This is accomplished by registering a FPhysicsMoverManagerAsyncCallback and exposing the game thread (GT) and PT methods for the TSimCallback to
  * virtual methods on this liaison.
  */
-UCLASS(Abstract, Within = MoverComponent)
-class MOVER_API UMoverNetworkPhysicsLiaisonComponentBase : public UActorComponent, public IMoverBackendLiaisonInterface
+UCLASS(MinimalAPI, Abstract, Within = MoverComponent)
+class UMoverNetworkPhysicsLiaisonComponentBase : public UActorComponent, public IMoverBackendLiaisonInterface
 {
 	GENERATED_BODY()
 
 public:
-	UMoverNetworkPhysicsLiaisonComponentBase();
+	UE_API UMoverNetworkPhysicsLiaisonComponentBase();
 
 	// IMoverBackendLiaisonInterface
-	virtual float GetCurrentSimTimeMs() override;
-	virtual int32 GetCurrentSimFrame() override;
+	UE_API virtual float GetCurrentSimTimeMs() override;
+	UE_API virtual int32 GetCurrentSimFrame() override;
 #if WITH_EDITOR
-	virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const override;
+	UE_API virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const override;
 #endif
 
 	// UObject interface
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void InitializeComponent() override;
-	virtual void UninitializeComponent() override;
-	virtual bool ShouldCreatePhysicsState() const override;
-	virtual bool CanCreatePhysics() const;
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void UninitializeComponent() override;
+	UE_API virtual bool ShouldCreatePhysicsState() const override;
+	UE_API virtual bool CanCreatePhysics() const;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// Required for Network Physics Rewind/Resim data
-	void GetCurrentInputData(OUT FMoverInputCmdContext& InputCmd) const;
-	void SetCurrentInputData(const FMoverInputCmdContext& InputCmd);
-	void GetCurrentStateData(OUT FMoverSyncState& SyncState) const;
-	void SetCurrentStateData(const FMoverSyncState& SyncState);
-	bool ValidateInputData(FMoverInputCmdContext& InputCmd) const;
+	UE_API void GetCurrentInputData(OUT FMoverInputCmdContext& InputCmd) const;
+	UE_API void SetCurrentInputData(const FMoverInputCmdContext& InputCmd);
+	UE_API void GetCurrentStateData(OUT FMoverSyncState& SyncState) const;
+	UE_API void SetCurrentStateData(const FMoverSyncState& SyncState);
+	UE_API bool ValidateInputData(FMoverInputCmdContext& InputCmd) const;
 
 	// Used by the manager to uniquely identify the component
-	Chaos::FUniqueIdx GetUniqueIdx() const;
+	UE_API Chaos::FUniqueIdx GetUniqueIdx() const;
 
 	/** These methods correspond to the methods of the same name on the TSimCallback that we register */
 	// "External" = Called on the Game Thread (GT)
-	void ProduceInput_External(int32 PhysicsStep, int32 NumSteps, OUT FPhysicsMoverAsyncInput& Input);
-	virtual void ConsumeOutput_External(const FPhysicsMoverAsyncOutput& Output, double OutputTimeInSeconds);
-	virtual void PostPhysicsUpdate_External();
+	UE_API void ProduceInput_External(int32 PhysicsStep, int32 NumSteps, OUT FPhysicsMoverAsyncInput& Input);
+	UE_API virtual void ConsumeOutput_External(const FPhysicsMoverAsyncOutput& Output, double OutputTimeInSeconds);
+	UE_API virtual void PostPhysicsUpdate_External();
 
 	// "Internal" = Called on the Physics Thread (PT)
-	void ProcessInputs_Internal(int32 PhysicsStep, float DeltaTime, const FPhysicsMoverAsyncInput& Input) const;
-	void PreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& Output) const;
-	virtual void OnContactModification_Internal(const FPhysicsMoverAsyncInput& Input, Chaos::FCollisionContactModifier& Modifier) const;
+	UE_API void ProcessInputs_Internal(int32 PhysicsStep, float DeltaTime, const FPhysicsMoverAsyncInput& Input) const;
+	UE_API void PreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& Output) const;
+	UE_API virtual void OnContactModification_Internal(const FPhysicsMoverAsyncInput& Input, Chaos::FCollisionContactModifier& Modifier) const;
 	
 protected:
 	/** Catchall to verify that the state of this object is valid (called from both the PT and the GT) */
-	virtual bool HasValidState() const;
+	UE_API virtual bool HasValidState() const;
 	
-	virtual void PerformProduceInput_External(float DeltaTime, OUT FPhysicsMoverAsyncInput& Input);
+	UE_API virtual void PerformProduceInput_External(float DeltaTime, OUT FPhysicsMoverAsyncInput& Input);
 	
 	/**
 	 * Called at the beginning of PreSimulate_Internal to verify that everything is in order.
 	 * Separated to ensure that the validation occurs and reduce redundant validity checks in PerformProcessInputs_Internal() overrides
 	 */
-	virtual bool CanProcessInputs_Internal(const FPhysicsMoverAsyncInput& Input) const;
+	UE_API virtual bool CanProcessInputs_Internal(const FPhysicsMoverAsyncInput& Input) const;
 
 	/** Actually do the ProcessInputs work on the PT. CanProcessInputs_Internal is guaranteed to have returned true if this is called. */
-	virtual void PerformProcessInputs_Internal(int32 PhysicsStep, float DeltaTime, const FPhysicsMoverAsyncInput& Input) const;
+	UE_API virtual void PerformProcessInputs_Internal(int32 PhysicsStep, float DeltaTime, const FPhysicsMoverAsyncInput& Input) const;
 
 	/** 
 	 * Called at the beginning of PreSimulate_Internal to verify that everything is in order.
 	 * Default behavior is simply to call CanProcessInput_Internal(). This is defined separately in case the TickParams or OutputState need validation as well.
 	 * Separated to ensure that the validation occurs and reduce redundant validity checks in PerformPreSimulate_Internal() overrides
 	 */
-	virtual bool CanSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input) const;
+	UE_API virtual bool CanSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input) const;
 	
 	/** Actually do the PreSimulate work on the PT. CanSimulate_Internal is guaranteed to have returned true if this is called. */
-	virtual void PerformPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& Output) const;
+	UE_API virtual void PerformPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& Output) const;
 	
 	/** Override in child classes to return the chaos particle for the component the Mover wants to move. */
-	virtual Chaos::FPhysicsObject* GetControlledPhysicsObject() const;
+	UE_API virtual Chaos::FPhysicsObject* GetControlledPhysicsObject() const;
 
 	/** Convenience getters to skip the read interface boilerplate on the Game (aka External) or Physics (aka Internal) threads */
-	Chaos::FPBDRigidParticle* GetControlledParticle_External() const;
-	Chaos::FPBDRigidParticleHandle* GetControlledParticle_Internal() const;
+	UE_API Chaos::FPBDRigidParticle* GetControlledParticle_External() const;
+	UE_API Chaos::FPBDRigidParticleHandle* GetControlledParticle_Internal() const;
 	
 	UFUNCTION()
-	virtual void HandleComponentPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange);
+	UE_API virtual void HandleComponentPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange);
 
 	UFUNCTION()
-	void HandleOwningPawnControllerChanged_Server(APawn* OwnerPawn, AController* OldController, AController* NewController);
+	UE_API void HandleOwningPawnControllerChanged_Server(APawn* OwnerPawn, AController* OldController, AController* NewController);
 	
-	Chaos::FPhysicsSolver* GetPhysicsSolver() const;
+	UE_API Chaos::FPhysicsSolver* GetPhysicsSolver() const;
 	
-	void TeleportParticleBy_Internal(Chaos::FGeometryParticleHandle& Particle, const FVector& PositionDelta, const FQuat& RotationDelta) const;
-	void WakeParticleIfSleeping(Chaos::FGeometryParticleHandle* Particle) const;
+	UE_API void TeleportParticleBy_Internal(Chaos::FGeometryParticleHandle& Particle, const FVector& PositionDelta, const FQuat& RotationDelta) const;
+	UE_API void WakeParticleIfSleeping(Chaos::FGeometryParticleHandle* Particle) const;
 
-	int32 GetNetworkPhysicsTickOffset_Internal() const;
-	int32 GetNetworkPhysicsTickOffset_External() const;
+	UE_API int32 GetNetworkPhysicsTickOffset_Internal() const;
+	UE_API int32 GetNetworkPhysicsTickOffset_External() const;
 
 	// Time step on the physics thread when using async physics
-	FMoverTimeStep GetCurrentAsyncMoverTimeStep_Internal() const;
+	UE_API FMoverTimeStep GetCurrentAsyncMoverTimeStep_Internal() const;
 
 	// Time step on the game thread when using async physics. Uses physics results time
-	FMoverTimeStep GetCurrentAsyncMoverTimeStep_External() const;
+	UE_API FMoverTimeStep GetCurrentAsyncMoverTimeStep_External() const;
 
 	// Time step on the game thread when using non-async physics
-	FMoverTimeStep GetCurrentMoverTimeStep(float DeltaSeconds) const;
+	UE_API FMoverTimeStep GetCurrentMoverTimeStep(float DeltaSeconds) const;
 	
-	void InitializeSimOutputData();
+	UE_API void InitializeSimOutputData();
 
-	UMoverComponent& GetMoverComponent() const;
+	UE_API UMoverComponent& GetMoverComponent() const;
 
 	/**
 	 * These two properties are ultimately controlled by the NetworkPhysicsComponent (NPC) via FNetworkPhysicsMoverInputs and FNetworkPhysicsMoverState (at top of file).
@@ -309,3 +311,5 @@ protected:
 	bool bCachedInputIsValid = false;
 	bool bUsingAsyncPhysics = false;
 };
+
+#undef UE_API

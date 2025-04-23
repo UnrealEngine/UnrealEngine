@@ -7,17 +7,19 @@
 
 #include "HarmonixMidi/BarMap.h"
 
+#define UE_API HARMONIXDSP_API
+
 namespace Harmonix::Dsp::Modulators
 {
 	/**
 	 * @brief A clock-sync-able LFO with a morphing waveform
 	 */
-	class HARMONIXDSP_API FMorphingLFO
+	class FMorphingLFO
 	{
 	public:
-		explicit FMorphingLFO(float InSampleRate);
+		UE_API explicit FMorphingLFO(float InSampleRate);
 
-		float GetSampleRate() const;
+		UE_API float GetSampleRate() const;
 		
 		/**
 		 * @brief Determines how the frequency parameter behaves
@@ -43,7 +45,7 @@ namespace Harmonix::Dsp::Modulators
 		 * @brief Reset the LFO to its initial state
 		 * @param InSampleRate - The sample rate
 		 */
-		void Reset(float InSampleRate);
+		UE_API void Reset(float InSampleRate);
 
 		/**
 		 * @brief Contains the information necessary to do music clock sync
@@ -62,7 +64,7 @@ namespace Harmonix::Dsp::Modulators
 		 * @param Output - The LFO output
 		 * @param MusicTimingInfo - (optional) The music timing info to use if appropriate
 		 */
-		void Advance(const int32 DeltaFrames, float& Output, const FMusicTimingInfo* MusicTimingInfo = nullptr);
+		UE_API void Advance(const int32 DeltaFrames, float& Output, const FMusicTimingInfo* MusicTimingInfo = nullptr);
 
 		/**
 		 * @brief Advance and output a buffer of LFO values
@@ -70,7 +72,7 @@ namespace Harmonix::Dsp::Modulators
 		 * @param NumFrames - The number of frames to advance, which should match the size of the buffer
 		 * @param MusicTimingInfo - (optional) The music timing info to use if appropriate
 		 */
-		void Advance(float* OutputBuffer, int32 NumFrames, const FMusicTimingInfo* MusicTimingInfo = nullptr);
+		UE_API void Advance(float* OutputBuffer, int32 NumFrames, const FMusicTimingInfo* MusicTimingInfo = nullptr);
 
 		/**
 		 * @brief Get the LFO value for a given shape and phase.
@@ -78,7 +80,7 @@ namespace Harmonix::Dsp::Modulators
 		 * @param Phase - The current phase, range [0.0, 1.0]
 		 * @return 
 		 */
-		static float GetValue(const float Shape, const float Phase);
+		static UE_API float GetValue(const float Shape, const float Phase);
 		
 	private:
 		static float GetFrequencyHz(const ETimeSyncOption SyncType, const float Frequency, const float Tempo, const float Speed);
@@ -89,3 +91,5 @@ namespace Harmonix::Dsp::Modulators
 		float LastFrequency ;
 	};
 }
+
+#undef UE_API

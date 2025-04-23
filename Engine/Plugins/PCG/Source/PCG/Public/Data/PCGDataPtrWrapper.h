@@ -8,25 +8,27 @@
 
 #include "PCGDataPtrWrapper.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGData;
 
 /** Wrapper to do ref-counting inside of FPCGDataCollection, so we can release temporary resources earlier. */
 USTRUCT()
-struct PCG_API FPCGDataPtrWrapper
+struct FPCGDataPtrWrapper
 {
 	friend struct FPCGDataCollection;
 
 	GENERATED_BODY()
 
 	FPCGDataPtrWrapper() = default;
-	~FPCGDataPtrWrapper();
-	FPCGDataPtrWrapper(const FPCGDataPtrWrapper& InWrapper);
-	FPCGDataPtrWrapper(FPCGDataPtrWrapper&& InWrapper);
-	FPCGDataPtrWrapper& operator=(const FPCGDataPtrWrapper& InWrapper);
-	FPCGDataPtrWrapper& operator=(FPCGDataPtrWrapper&& InWrapper);
+	UE_API ~FPCGDataPtrWrapper();
+	UE_API FPCGDataPtrWrapper(const FPCGDataPtrWrapper& InWrapper);
+	UE_API FPCGDataPtrWrapper(FPCGDataPtrWrapper&& InWrapper);
+	UE_API FPCGDataPtrWrapper& operator=(const FPCGDataPtrWrapper& InWrapper);
+	UE_API FPCGDataPtrWrapper& operator=(FPCGDataPtrWrapper&& InWrapper);
 
-	FPCGDataPtrWrapper(const UPCGData* InData);
-	FPCGDataPtrWrapper& operator=(const UPCGData* InData);
+	UE_API FPCGDataPtrWrapper(const UPCGData* InData);
+	UE_API FPCGDataPtrWrapper& operator=(const UPCGData* InData);
 
 	operator const UPCGData* () const { return Data; }
 	const UPCGData* operator->() const { return Data; }
@@ -39,16 +41,16 @@ struct PCG_API FPCGDataPtrWrapper
 		return Data && Data.IsA<Class>();
 	}
 
-	bool Serialize(FArchive& Ar);
-	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
-	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API bool Serialize(FArchive& Ar);
+	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
 protected:
-	static void IncRefCount(const UPCGData* InData);
-	static void DecRefCount(const TWeakObjectPtr<const UPCGData>& InWeakData);
+	static UE_API void IncRefCount(const UPCGData* InData);
+	static UE_API void DecRefCount(const TWeakObjectPtr<const UPCGData>& InWeakData);
 
-	void IncRefCount();
-	void DecRefCount();
+	UE_API void IncRefCount();
+	UE_API void DecRefCount();
 
 protected:
 	UPROPERTY(VisibleAnywhere, Category = Data)
@@ -82,3 +84,5 @@ FORCEINLINE TCopyQualifiersFromTo_T<const TObjectPtr<const UPCGData>, To>* CastC
 {
 	return CastChecked<To>(InSrc.GetObjectPtr(), CheckType);
 }
+
+#undef UE_API

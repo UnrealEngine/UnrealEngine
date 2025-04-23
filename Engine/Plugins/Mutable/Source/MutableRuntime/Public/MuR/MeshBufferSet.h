@@ -8,9 +8,11 @@
 
 #include "MuR/MemoryTrackingAllocationPolicy.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 namespace mu::MemoryCounters
 {
-	struct MUTABLERUNTIME_API FMeshMemoryCounter
+	struct FMeshMemoryCounter
 	{
 		alignas(8) static inline std::atomic<SSIZE_T> Counter{0};
 	};
@@ -222,7 +224,7 @@ namespace mu
 	ENUM_CLASS_FLAGS(EMeshBufferSetFlags);
 
 	/** Set of buffers storing mesh element data. Elements can be vertices, indices or faces. */
-	class MUTABLERUNTIME_API FMeshBufferSet
+	class FMeshBufferSet
 	{
 	public:
 
@@ -230,8 +232,8 @@ namespace mu
 		EMeshBufferSetFlags Flags = EMeshBufferSetFlags::None; 
 		TArray<FMeshBuffer> Buffers;
 
-		void Serialise(FOutputArchive& Arch) const;
-		void Unserialise(FInputArchive& Arch);
+		UE_API void Serialise(FOutputArchive& Arch) const;
+		UE_API void Unserialise(FInputArchive& Arch);
 
 		inline bool operator==(const FMeshBufferSet& Other) const
 		{
@@ -244,31 +246,31 @@ namespace mu
 	public:
 
 		/** Get the number of elements in the buffers */
-		int32 GetElementCount() const;
+		UE_API int32 GetElementCount() const;
 
 		/** 
 		* Set the number of vertices in the mesh. This will resize the vertex buffers keeping the
 		* previous data when possible. New data content is defined by MemoryInitPolicy.
 		*/
-		void SetElementCount(int32 Count, EMemoryInitPolicy MemoryInitPolicy = EMemoryInitPolicy::Uninitialized);
+		UE_API void SetElementCount(int32 Count, EMemoryInitPolicy MemoryInitPolicy = EMemoryInitPolicy::Uninitialized);
 
 		/**
 		* Get the size in bytes of a buffer element.
 		* @param buffer index of the buffer from 0 to GetBufferCount()-1
 		*/
-		int32 GetElementSize(int32 Buffer) const;
+		UE_API int32 GetElementSize(int32 Buffer) const;
 
 		/** Get the number of vertex buffers in the mesh */
-		int32 GetBufferCount() const;
+		UE_API int32 GetBufferCount() const;
 
 		/** Set the number of vertex buffers in the mesh. */
-		void SetBufferCount(int32 Count);
+		UE_API void SetBufferCount(int32 Count);
 
 		/**
 		* Get the number of channels in a vertex buffer.
 		* \param buffer index of the vertex buffer from 0 to GetBufferCount()-1
 		*/
-		int32 GetBufferChannelCount(int32 BufferIndex) const;
+		UE_API int32 GetBufferChannelCount(int32 BufferIndex) const;
 
 		/**
 		 * Get a channel of a buffer by index
@@ -281,7 +283,7 @@ namespace mu
 		 * \param[out] pComponentCount components of an element of the channel
 		 * \param[out] pOffset offset in bytes from the beginning of an element of the buffer
 		 */
-		void GetChannel(
+		UE_API void GetChannel(
 				int32 BufferIndex,
 				int32 ChannelIndex,
 				EMeshBufferSemantic* SemanticPtr,
@@ -302,7 +304,7 @@ namespace mu
          * \param pComponentCounts buffer of channelCount component counts
          * \param pOffsets offsets in bytes of every particular channel inside the buffer element
 		 */ 
-        void SetBuffer(
+        UE_API void SetBuffer(
 				int32 BufferIndex,
 				int32 ElementSize,
 				int32 ChannelCount,
@@ -319,7 +321,7 @@ namespace mu
          * \param elementSize sizei n bytes of a vertex element in this buffer
          * \param channelIndex number of channels to set in the buffer
 		 */
-        void SetBufferChannel(
+        UE_API void SetBufferChannel(
 				int32 BufferIndex,
 				int32 ChannelIndex,
 				EMeshBufferSemantic Semantic,
@@ -336,9 +338,9 @@ namespace mu
 		 * \param buffer index of the buffer from 0 to GetBufferCount()-1
 		 * \todo Add padding support for better alignment of buffer elements.
 		*/
-        uint8* GetBufferData(int32 Buffer);
-		const uint8* GetBufferData(int32 Buffer) const;
-		uint32 GetBufferDataSize(int32 Buffer) const;
+        UE_API uint8* GetBufferData(int32 Buffer);
+		UE_API const uint8* GetBufferData(int32 Buffer) const;
+		UE_API uint32 GetBufferDataSize(int32 Buffer) const;
 
 		/** Utility methods */
 
@@ -352,29 +354,29 @@ namespace mu
 		 * \param[out] pChannel -1 if the channel is not found, otherwise it will contain the
 		 * channel index of the channel inside the buffer returned at [buffer]
 		 */
-		void FindChannel(EMeshBufferSemantic Semantic, int32 SemanticIndex, int32* BufferPtr, int32* ChannelPtr) const;
+		UE_API void FindChannel(EMeshBufferSemantic Semantic, int32 SemanticIndex, int32* BufferPtr, int32* ChannelPtr) const;
 
 		/**
 		 * Get the offset in bytes of the data of this channel inside an element data.
 		 * \param buffer index of the buffer from 0 to GetBufferCount()-1
 		 * \param channel index of the channel from 0 to GetBufferChannelCount( buffer )-1
 		 */ 
-		int32 GetChannelOffset(int32 Buffer, int32 Channel) const;
+		UE_API int32 GetChannelOffset(int32 Buffer, int32 Channel) const;
 
 		/**
 		 * Add a new buffer by cloning a buffer from another set.
 		 * The buffers must have the same number of elements.
 		 */ 
-		void AddBuffer( const FMeshBufferSet& Other, int32 BufferIndex);
+		UE_API void AddBuffer( const FMeshBufferSet& Other, int32 BufferIndex);
 
 		/** Return true if the formats of the two vertex buffers set match. **/
-		bool HasSameFormat(const FMeshBufferSet& Other) const;
+		UE_API bool HasSameFormat(const FMeshBufferSet& Other) const;
 
 		/** 
 		 * Remove the buffer at the specified position. This "invalidates" any buffer index that
 		 * was referencing buffers after the removed one.
 		 */ 
-		void RemoveBuffer(int32 BufferIndex);
+		UE_API void RemoveBuffer(int32 BufferIndex);
 
 	public:
 
@@ -382,22 +384,22 @@ namespace mu
 		 * Copy an element from one position to another, overwriting the other element.
 		 * Both positions must be valid, buffer size won't change.
 		 */ 
-		void CopyElement(uint32 FromIndex, uint32 ToIndex);
+		UE_API void CopyElement(uint32 FromIndex, uint32 ToIndex);
 
 		/** Compare the format of the two buffers at index buffer and return true if they match. **/
-		bool HasSameFormat(int32 ThisBufferIndex, const FMeshBufferSet& pOther, int32 OtherBufferIndex) const;
+		UE_API bool HasSameFormat(int32 ThisBufferIndex, const FMeshBufferSet& pOther, int32 OtherBufferIndex) const;
 
 		/** Get the total memory size of the buffers and this struct */
-		int32 GetDataSize() const;
+		UE_API int32 GetDataSize() const;
 
 		/** */
-		int32 GetAllocatedSize() const;
+		UE_API int32 GetAllocatedSize() const;
 
 		/** 
 		 * Compare the mesh buffer with another one, but ignore internal data like generated
 		 * vertex indices.
 		 */ 
-		bool IsSpecialBufferToIgnoreInSimilar(const FMeshBuffer& Buffer) const;
+		UE_API bool IsSpecialBufferToIgnoreInSimilar(const FMeshBuffer& Buffer) const;
 
 		/** 
 		 * Compare the mesh buffer with another one, but ignore internal data like generated
@@ -405,29 +407,29 @@ namespace mu
 		 * if the data belong to the buffer components and could give false negatives if unset 
 		 * padding data is present.
 		 */ 
-		bool IsSimilar(const FMeshBufferSet& Other) const;
+		UE_API bool IsSimilar(const FMeshBufferSet& Other) const;
 
 		/** 
 		 * Compare the mesh buffer with another one, but ignore internal data like generated
 		 * vertex indices. This version compares the data component-wise, skipping any memory
 		 * not specified in the buffer description.
 		 */
-		bool IsSimilarRobust(const FMeshBufferSet& Other, bool bCompareUVs) const;
+		UE_API bool IsSimilarRobust(const FMeshBufferSet& Other, bool bCompareUVs) const;
 
 		/** 
 		 * Change the buffer descriptions so that all buffer indices start at 0 and are in the
 		 * same order than memory.
 		 */
-		void ResetBufferIndices();
+		UE_API void ResetBufferIndices();
 
 		/** */
-		void UpdateOffsets(int32 BufferIndex);
+		UE_API void UpdateOffsets(int32 BufferIndex);
 		
 		/** Check that all channels of a specific semantic use the provided format. */
-		bool HasAnySemanticWithDifferentFormat(EMeshBufferSemantic Semantic, EMeshBufferFormat ExpectedFormat) const;
+		UE_API bool HasAnySemanticWithDifferentFormat(EMeshBufferSemantic Semantic, EMeshBufferFormat ExpectedFormat) const;
 
 		/** Check if this buffer set is only a format descriptor, e.i. reports num elements larger than 0 but does not hold any data*/ 
-		bool IsDescriptor() const;
+		UE_API bool IsDescriptor() const;
 	};	
 
 	
@@ -438,3 +440,4 @@ namespace mu
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EMeshBufferSetFlags);
 }
 
+#undef UE_API

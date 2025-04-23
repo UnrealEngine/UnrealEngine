@@ -10,15 +10,17 @@
 
 #include "MIDIDeviceOutputController.generated.h"
 
-UCLASS(BlueprintType)
-class MIDIDEVICE_API UMIDIDeviceOutputController : public UMIDIDeviceControllerBase
+#define UE_API MIDIDEVICE_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UMIDIDeviceOutputController : public UMIDIDeviceControllerBase
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Destructor that shuts down the device if it's still in use */
-	virtual ~UMIDIDeviceOutputController();
+	UE_API virtual ~UMIDIDeviceOutputController();
 
 	/** Sends MIDI event raw data for an event type 
 	*
@@ -29,7 +31,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Output Controller")
-	void SendMIDIEvent(EMIDIEventType EventType, int32 Channel, int32 data1, int32 data2);
+	UE_API void SendMIDIEvent(EMIDIEventType EventType, int32 Channel, int32 data1, int32 data2);
 
 	/** Sends MIDI Note On event type 
 	*
@@ -39,7 +41,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Output Controller")
-	void SendMIDINoteOn(int32 Channel, int32 Note, int32 Velocity);
+	UE_API void SendMIDINoteOn(int32 Channel, int32 Note, int32 Velocity);
 
 	/** Sends MIDI Note Off event type 
 	*
@@ -49,7 +51,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Output Controller")
-	void SendMIDINoteOff(int32 Channel, int32 Note, int32 Velocity);
+	UE_API void SendMIDINoteOff(int32 Channel, int32 Note, int32 Velocity);
 
 	/** Sends MIDI Pitch Bend event type
 	*
@@ -58,7 +60,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Output Controller")
-	void SendMIDIPitchBend(int32 Channel, int32 Pitch);
+	UE_API void SendMIDIPitchBend(int32 Channel, int32 Pitch);
 
 	/** Sends MIDI Note Aftertouch event type 
 	*
@@ -68,7 +70,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Output Controller")
-	void SendMIDINoteAftertouch(int32 Channel, int32 Note, float Amount);
+	UE_API void SendMIDINoteAftertouch(int32 Channel, int32 Note, float Amount);
 
 	/** Sends MIDI Control Change event type 
 	*
@@ -78,7 +80,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Output Controller")
-	void SendMIDIControlChange(int32 Channel, int32 Type, int32 Value);
+	UE_API void SendMIDIControlChange(int32 Channel, int32 Type, int32 Value);
 
 	/** Sends MIDI Program Change event type 
 	*
@@ -87,7 +89,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Output Controller")
-	void SendMIDIProgramChange(int32 Channel, int32 ProgramNumber);
+	UE_API void SendMIDIProgramChange(int32 Channel, int32 ProgramNumber);
 
 	/** Sends MIDI Channel Aftertouch event type 
 	*
@@ -96,14 +98,14 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Output Controller")
-	void SendMIDIChannelAftertouch(int32 Channel, float Amount);
+	UE_API void SendMIDIChannelAftertouch(int32 Channel, float Amount);
 
 
 	/** Called from UMIDIDeviceManager after the controller is created to get it ready to use.  Don't call this directly. */
-	virtual void StartupDevice(const int32 InitDeviceID, const int32 InitMIDIBufferSize, bool& bOutWasSuccessful) override;
+	UE_API virtual void StartupDevice(const int32 InitDeviceID, const int32 InitMIDIBufferSize, bool& bOutWasSuccessful) override;
 
 	/** Called during destruction to clean up this device.  Don't call this directly. */
-	virtual void ShutdownDevice() override;
+	UE_API virtual void ShutdownDevice() override;
 
 	/** The name of this device.  This name comes from the MIDI hardware, any might not be unique */
 	virtual FString GetDeviceName() const override { return DeviceName; }
@@ -124,3 +126,5 @@ protected:
 	/** The PortMidi stream used for MIDI output for this device */
 	void* PMMIDIStream;
 };
+
+#undef UE_API

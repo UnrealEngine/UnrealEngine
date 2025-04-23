@@ -6,6 +6,8 @@
 #include "LiveLinkRole.h"
 #include "LiveLinkComponentController.generated.h"
 
+#define UE_API LIVELINKCOMPONENTS_API
+
 class ULiveLinkComponentController;
 struct FLiveLinkSubjectFrameData;
 
@@ -16,14 +18,14 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FLiveLinkControllersTicked, const ULiveLink
 
 class ULiveLinkControllerBase;
 
-UCLASS( ClassGroup=(LiveLink), meta=(DisplayName="LiveLink Controller", BlueprintSpawnableComponent) )
-class LIVELINKCOMPONENTS_API ULiveLinkComponentController : public UActorComponent
+UCLASS(MinimalAPI,  ClassGroup=(LiveLink), meta=(DisplayName="LiveLink Controller", BlueprintSpawnableComponent) )
+class ULiveLinkComponentController : public UActorComponent
 {
 	GENERATED_BODY()
 	
 public:
-	ULiveLinkComponentController();
-	~ULiveLinkComponentController();
+	UE_API ULiveLinkComponentController();
+	UE_API ~ULiveLinkComponentController();
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintSetter = SetSubjectRepresentation, BlueprintGetter = GetSubjectRepresentation, Category="LiveLink")
@@ -77,7 +79,7 @@ protected:
 public:
 	
 	/** Creates an instance of the desired controller class for a specified Role class */
-	void SetControllerClassForRole(TSubclassOf<ULiveLinkRole> RoleClass, TSubclassOf<ULiveLinkControllerBase> DesiredControllerClass);
+	UE_API void SetControllerClassForRole(TSubclassOf<ULiveLinkRole> RoleClass, TSubclassOf<ULiveLinkControllerBase> DesiredControllerClass);
 
 	/** Return Representation of Subject that is used in the controller */
 	UFUNCTION(BlueprintGetter)
@@ -85,61 +87,63 @@ public:
 
 	/** Set Representation of Subject that is used in the controller and update the controller map */
 	UFUNCTION(BlueprintSetter)
-	void SetSubjectRepresentation(FLiveLinkSubjectRepresentation InSubjectRepresentation);
+	UE_API void SetSubjectRepresentation(FLiveLinkSubjectRepresentation InSubjectRepresentation);
 
 	/** Returns true if ControllerMap needs to be updated for the current Role. Useful for customization or C++ modification to the Role */
-	bool IsControllerMapOutdated() const;
+	UE_API bool IsControllerMapOutdated() const;
 	
 	/** Used to notify that the subject role has changed. Mainly from Customization or C++ modification to the subject's Role */
-	void OnSubjectRoleChanged();
+	UE_API void OnSubjectRoleChanged();
 
 	/** Returns the component controlled by the LiveLink controller of the input Role. Returns null if there is no controller for that Role */
 	UFUNCTION(BlueprintPure, Category="LiveLink")
-	UActorComponent* GetControlledComponent(TSubclassOf<ULiveLinkRole> InRoleClass) const;
+	UE_API UActorComponent* GetControlledComponent(TSubclassOf<ULiveLinkRole> InRoleClass) const;
 
 	/** Set the component to control for the LiveLink controller of the input Role */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	void SetControlledComponent(TSubclassOf<ULiveLinkRole> InRoleClass, UActorComponent* InComponent);
+	UE_API void SetControlledComponent(TSubclassOf<ULiveLinkRole> InRoleClass, UActorComponent* InComponent);
 
 	/** Multicast delegate that broadcasts after LiveLink controllers have ticked with the latest frame of subject data */
 	FLiveLinkControllersTicked& OnLiveLinkControllersTicked() { return LiveLinkControllersTickedDelegate; }
 
 #if WITH_EDITOR
 	/** Used to cleanup controllers when exiting PIE */
-	void OnEndPIE(bool bIsSimulating);
+	UE_API void OnEndPIE(bool bIsSimulating);
 #endif //WITH_EDITOR
 
 	//~ Begin UActorComponent interface
-	virtual void OnRegister() override;
-	virtual void DestroyComponent(bool bPromoteChildren = false) override;
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void DestroyComponent(bool bPromoteChildren = false) override;
+	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	//~ End UActorComponent interface
 
 	//~ UObject interface
-	virtual void PostLoad() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
 	//~ End UObject interface
 
 protected:
 
 	/** Returns an array representing the class hierarchy of the given class */
-	TArray<TSubclassOf<ULiveLinkRole>> GetSelectedRoleHierarchyClasses(const TSubclassOf<ULiveLinkRole> InCurrentRoleClass) const;
-	TSubclassOf<ULiveLinkControllerBase> GetControllerClassForRoleClass(const TSubclassOf<ULiveLinkRole> RoleClass) const;
+	UE_API TArray<TSubclassOf<ULiveLinkRole>> GetSelectedRoleHierarchyClasses(const TSubclassOf<ULiveLinkRole> InCurrentRoleClass) const;
+	UE_API TSubclassOf<ULiveLinkControllerBase> GetControllerClassForRoleClass(const TSubclassOf<ULiveLinkRole> RoleClass) const;
 
 	/** Loops through the controller map and calls Cleanup() on each entry */
-	void CleanupControllersInMap();
+	UE_API void CleanupControllersInMap();
 
 	/** Initializes the component that the newly created input controller should control based on its specified desired component class */
-	void InitializeController(ULiveLinkControllerBase* InController);
+	UE_API void InitializeController(ULiveLinkControllerBase* InController);
 
 #if WITH_EDITOR
 	/** Called during loading to convert old data to new scheme. */
-	void ConvertOldControllerSystem();
+	UE_API void ConvertOldControllerSystem();
 #endif //WITH_EDITOR
 
 private:
 	FLiveLinkControllersTicked LiveLinkControllersTickedDelegate;
 };
+
+#undef UE_API

@@ -5,65 +5,67 @@
 #include "InstallBundleSourceInterface.h"
 #include "InstallBundleUtils.h"
 
+#define UE_API DEFAULTINSTALLBUNDLEMANAGER_API
+
 namespace UE::IoStore{ class FOnDemandHostGroup; }
 
-class DEFAULTINSTALLBUNDLEMANAGER_API FInstallBundleSourceBulk : public IInstallBundleSource
+class FInstallBundleSourceBulk : public IInstallBundleSource
 {
 public:
-	FInstallBundleSourceBulk();
+	UE_API FInstallBundleSourceBulk();
 	FInstallBundleSourceBulk(const FInstallBundleSourceBulk& Other) = delete;
 	FInstallBundleSourceBulk& operator=(const FInstallBundleSourceBulk& Other) = delete;
-	virtual ~FInstallBundleSourceBulk();
+	UE_API virtual ~FInstallBundleSourceBulk();
 
 private:
-	bool Tick(float dt);
+	UE_API bool Tick(float dt);
 
-	void TickInit();
+	UE_API void TickInit();
 
 	// Init
-	void AsyncInit_FireInitAnlaytic();
-	void AsyncInit_MakeBundlesForBulkBuild();
+	UE_API void AsyncInit_FireInitAnlaytic();
+	UE_API void AsyncInit_MakeBundlesForBulkBuild();
 
 protected:
-	virtual EInstallBundleInstallState GetBundleInstallState(FName BundleName);
+	UE_API virtual EInstallBundleInstallState GetBundleInstallState(FName BundleName);
 
 	// IInstallBundleSource Interface
 public:
-	virtual FInstallBundleSourceType GetSourceType() const override;
+	UE_API virtual FInstallBundleSourceType GetSourceType() const override;
 	virtual float GetSourceWeight() const override { return 0.1f; }  // Low weight since all this source does in mount
 
-	virtual FInstallBundleSourceInitInfo Init(
+	UE_API virtual FInstallBundleSourceInitInfo Init(
 		TSharedRef<InstallBundleUtil::FContentRequestStatsMap> InRequestStats,
 		TSharedPtr<IAnalyticsProviderET> AnalyticsProvider,
 		TSharedPtr<InstallBundleUtil::PersistentStats::FPersistentStatContainerBase> PersistentStatsContainer) override;
-	virtual void AsyncInit(FInstallBundleSourceInitDelegate Callback) override;
+	UE_API virtual void AsyncInit(FInstallBundleSourceInitDelegate Callback) override;
 
-	virtual void AsyncInit_QueryBundleInfo(FInstallBundleSourceQueryBundleInfoDelegate Callback) override;
+	UE_API virtual void AsyncInit_QueryBundleInfo(FInstallBundleSourceQueryBundleInfoDelegate Callback) override;
 
-	virtual EInstallBundleManagerInitState GetInitState() const override;
+	UE_API virtual EInstallBundleManagerInitState GetInitState() const override;
 
-	virtual FString GetContentVersion() const override;
+	UE_API virtual FString GetContentVersion() const override;
 
-	virtual TSet<FName> GetBundleDependencies(FName InBundleName, TSet<FName>* SkippedUnknownBundles /*= nullptr*/) const override;
+	UE_API virtual TSet<FName> GetBundleDependencies(FName InBundleName, TSet<FName>* SkippedUnknownBundles /*= nullptr*/) const override;
 
-	virtual void GetContentState(TArrayView<const FName> BundleNames, EInstallBundleGetContentStateFlags Flags, FInstallBundleGetContentStateDelegate Callback) override;
+	UE_API virtual void GetContentState(TArrayView<const FName> BundleNames, EInstallBundleGetContentStateFlags Flags, FInstallBundleGetContentStateDelegate Callback) override;
 
-	virtual void RequestUpdateContent(FRequestUpdateContentBundleContext BundleContext) override;
+	UE_API virtual void RequestUpdateContent(FRequestUpdateContentBundleContext BundleContext) override;
 
-	virtual void SetErrorSimulationCommands(const FString& CommandLine) override;
+	UE_API virtual void SetErrorSimulationCommands(const FString& CommandLine) override;
 
 	//Function that loads BulkBundleBuild information from a generated BulkBuildBundleIni instead of applying reg-ex at runtime
 	//Returns true if BulkBundleBuild.ini existed and was parsed successfully, false otherwise
 	//Removes any loaded entries from InOutFileList
-	static bool TryLoadBulkBuildBundleMetadata(TArray<FString>& InOutFileList, TMap<FName, TArray<FString>>& InOutBulkBuildBundles);
+	static UE_API bool TryLoadBulkBuildBundleMetadata(TArray<FString>& InOutFileList, TMap<FName, TArray<FString>>& InOutBulkBuildBundles);
 
 	//Serialize out our BulkBundleBuild information to a BulkBundleBuild.ini file for future runs to not have to parse this information
-	static void SerializeBulkBuildBundleMetadata(const TMap<FName, TArray<FString>>& BulkBuildBundles);
+	static UE_API void SerializeBulkBuildBundleMetadata(const TMap<FName, TArray<FString>>& BulkBuildBundles);
 
 	// Support for on demand tocs, must be implemented by the game
 protected:
-	virtual void GetOnDemandHostGroup(UE::IoStore::FOnDemandHostGroup& OutHostGroup);
-	virtual FString GetOnDemandTocRelativeURL();
+	UE_API virtual void GetOnDemandHostGroup(UE::IoStore::FOnDemandHostGroup& OutHostGroup);
+	UE_API virtual FString GetOnDemandTocRelativeURL();
 
 protected:
 	FTSTicker::FDelegateHandle TickHandle;
@@ -96,3 +98,5 @@ protected:
 
 	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
 };
+
+#undef UE_API

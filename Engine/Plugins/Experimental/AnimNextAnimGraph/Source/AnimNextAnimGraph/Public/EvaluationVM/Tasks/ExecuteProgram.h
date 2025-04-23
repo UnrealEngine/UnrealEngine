@@ -7,6 +7,8 @@
 
 #include "ExecuteProgram.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	struct FEvaluationProgram;
@@ -19,17 +21,19 @@ namespace UE::AnimNext
  * or repeated evaluations.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextExecuteProgramTask : public FAnimNextEvaluationTask
+struct FAnimNextExecuteProgramTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextExecuteProgramTask)
 
-	static FAnimNextExecuteProgramTask Make(TSharedPtr<const UE::AnimNext::FEvaluationProgram> Program);
+	static UE_API FAnimNextExecuteProgramTask Make(TSharedPtr<const UE::AnimNext::FEvaluationProgram> Program);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// The program to execute
 	TSharedPtr<const UE::AnimNext::FEvaluationProgram> Program = nullptr;
 };
+
+#undef UE_API

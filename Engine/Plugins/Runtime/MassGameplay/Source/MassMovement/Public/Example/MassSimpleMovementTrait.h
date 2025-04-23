@@ -7,6 +7,8 @@
 #include "MassProcessor.h"
 #include "MassSimpleMovementTrait.generated.h"
 
+#define UE_API MASSMOVEMENT_API
+
 
 USTRUCT()
 struct FMassSimpleMovementTag : public FMassTag
@@ -15,26 +17,28 @@ struct FMassSimpleMovementTag : public FMassTag
 };
 
 
-UCLASS(meta = (DisplayName = "Simple Movement"))
-class MASSMOVEMENT_API UMassSimpleMovementTrait : public UMassEntityTraitBase
+UCLASS(MinimalAPI, meta = (DisplayName = "Simple Movement"))
+class UMassSimpleMovementTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 };
 
 
-UCLASS()
-class MASSMOVEMENT_API UMassSimpleMovementProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassSimpleMovementProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassSimpleMovementProcessor();
+	UE_API UMassSimpleMovementProcessor();
 		
 protected:	
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

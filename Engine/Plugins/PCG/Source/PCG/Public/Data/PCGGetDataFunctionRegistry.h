@@ -5,6 +5,8 @@
 #include "PCGCommon.h"
 #include "PCGData.h"
 
+#define UE_API PCG_API
+
 class AActor;
 class UActorComponent;
 class UPCGComponent;
@@ -29,7 +31,7 @@ struct FPCGGetDataFunctionRegistryOutput
 };
 
 /** Registry to hold actor & component to PCG data construction mapping */
-struct PCG_API FPCGGetDataFunctionRegistry
+struct FPCGGetDataFunctionRegistry
 {
 public:
 	using FDataFromActorFunction = TFunction<bool(FPCGContext*, const FPCGGetDataFunctionRegistryParams&, AActor*, FPCGGetDataFunctionRegistryOutput&)>;
@@ -44,29 +46,31 @@ public:
 	virtual ~FPCGGetDataFunctionRegistry() = default;
 
 	/** Register an actor to PCG data function. */
-	FFunctionHandle RegisterDataFromActorFunction(const FDataFromActorFunction& InFunction);
+	UE_API FFunctionHandle RegisterDataFromActorFunction(const FDataFromActorFunction& InFunction);
 
 	/** Unregisters an actor to PCG data function. */
-	void UnregisterDataFromActorFunction(FFunctionHandle InFunctionHandle);
+	UE_API void UnregisterDataFromActorFunction(FFunctionHandle InFunctionHandle);
 
 	/** Appends actor data to the given collection and returns the number of data added. */
-	int GetDataFromActor(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, AActor* InActor, FPCGGetDataFunctionRegistryOutput& OutDataCollection) const;
+	UE_API int GetDataFromActor(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, AActor* InActor, FPCGGetDataFunctionRegistryOutput& OutDataCollection) const;
 
 	/** Register a component to PCG data function. */
-	FFunctionHandle RegisterDataFromComponentFunction(const FDataFromComponentFunction& InFunction);
+	UE_API FFunctionHandle RegisterDataFromComponentFunction(const FDataFromComponentFunction& InFunction);
 
 	/** Unregisters a component to PCG data function. */
-	void UnregisterDataFromComponentFunction(FFunctionHandle InFunctionHandle);
+	UE_API void UnregisterDataFromComponentFunction(FFunctionHandle InFunctionHandle);
 
 	/** Append component data to the given collection, returns the number of data added. */
-	int GetDataFromComponent(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, UActorComponent* InComponent, FPCGGetDataFunctionRegistryOutput& OutDataCollection) const;
+	UE_API int GetDataFromComponent(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, UActorComponent* InComponent, FPCGGetDataFunctionRegistryOutput& OutDataCollection) const;
 
 private:
-	int DefaultDataFromActor(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, AActor* InActor, FPCGGetDataFunctionRegistryOutput& OutDataCollection) const;
-	int DefaultDataFromComponent(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, UActorComponent* InComponent, FPCGGetDataFunctionRegistryOutput& OutDataCollection) const;
+	UE_API int DefaultDataFromActor(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, AActor* InActor, FPCGGetDataFunctionRegistryOutput& OutDataCollection) const;
+	UE_API int DefaultDataFromComponent(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, UActorComponent* InComponent, FPCGGetDataFunctionRegistryOutput& OutDataCollection) const;
 
 	FFunctionHandle NextFunctionHandle = 0;
 
 	TArray<TPair<FDataFromActorFunction, FFunctionHandle>> ActorParsingFunctions;
 	TArray<TPair<FDataFromComponentFunction, FFunctionHandle>> ComponentParsingFunctions;
 };
+
+#undef UE_API

@@ -22,8 +22,8 @@ struct FRigidBodyWithControlReference : public FAnimNodeReference
 };
 
 
-UCLASS()
-class PHYSICSCONTROL_API UPhysicsControlBPLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UPhysicsControlBPLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

@@ -6,6 +6,8 @@
 #include <Containers/Array.h>
 #include "ElectraCDMError.h"
 
+#define UE_API ELECTRACDM_API
+
 namespace ElectraCDM
 {
 
@@ -68,10 +70,10 @@ public:
 };
 
 
-class ELECTRACDM_API IMediaCDM
+class IMediaCDM
 {
 public:
-	static IMediaCDM& Get();
+	static UE_API IMediaCDM& Get();
 
 	//-------------------------------------------------------------------------
 	// CDM registration
@@ -134,3 +136,4 @@ protected:
 
 }
 
+#undef UE_API

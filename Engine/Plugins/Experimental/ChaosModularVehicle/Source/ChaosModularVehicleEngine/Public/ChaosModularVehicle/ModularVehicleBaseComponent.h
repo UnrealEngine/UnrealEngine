@@ -15,6 +15,8 @@
 
 #include "ModularVehicleBaseComponent.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogModularBase, Log, All);
 
 struct FModularVehicleAsyncInput;
@@ -35,7 +37,7 @@ struct FVehicleComponentData
 
 /** Additional replicated state */
 USTRUCT()
-struct CHAOSMODULARVEHICLEENGINE_API FModularReplicatedState : public FModularVehicleInputs
+struct FModularReplicatedState : public FModularVehicleInputs
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -47,7 +49,7 @@ struct CHAOSMODULARVEHICLEENGINE_API FModularReplicatedState : public FModularVe
 
 
 USTRUCT()
-struct CHAOSMODULARVEHICLEENGINE_API FConstructionData
+struct FConstructionData
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -60,7 +62,7 @@ struct CHAOSMODULARVEHICLEENGINE_API FConstructionData
 
 
 USTRUCT()
-struct CHAOSMODULARVEHICLEENGINE_API FModuleAnimationSetup
+struct FModuleAnimationSetup
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -103,12 +105,12 @@ struct CHAOSMODULARVEHICLEENGINE_API FModuleAnimationSetup
 };
 
 
-UCLASS(ClassGroup = (Physics), meta = (BlueprintSpawnableComponent), hidecategories = (PlanarMovement, "Components|Movement|Planar", Activation, "Components|Activation"))
-class CHAOSMODULARVEHICLEENGINE_API UModularVehicleBaseComponent : public UPawnMovementComponent
+UCLASS(MinimalAPI, ClassGroup = (Physics), meta = (BlueprintSpawnableComponent), hidecategories = (PlanarMovement, "Components|Movement|Planar", Activation, "Components|Activation"))
+class UModularVehicleBaseComponent : public UPawnMovementComponent
 {
 	GENERATED_UCLASS_BODY()
 
-	~UModularVehicleBaseComponent();
+	UE_API ~UModularVehicleBaseComponent();
 
 	friend struct FModularVehicleAsyncInput;
 	friend struct FModularVehicleAsyncOutput;
@@ -124,48 +126,48 @@ public:
 
 	using FInputNameMap = TMap<FName, int>;
 
-	APlayerController* GetPlayerController() const;
-	bool IsLocallyControlled() const;
+	UE_API APlayerController* GetPlayerController() const;
+	UE_API bool IsLocallyControlled() const;
 	void SetTreeProcessingOrder(ESimTreeProcessingOrder TreeProcessingOrderIn) { TreeProcessingOrder = TreeProcessingOrderIn; }
 	ESimTreeProcessingOrder GetTreeProcessingOrder() { return TreeProcessingOrder; }
 
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	virtual bool ShouldCreatePhysicsState() const override { return true; }
-	virtual void OnCreatePhysicsState() override;
-	virtual void OnDestroyPhysicsState() override;
-	virtual void SetClusterComponent(UClusterUnionComponent* InPhysicalComponent);
+	UE_API virtual void OnCreatePhysicsState() override;
+	UE_API virtual void OnDestroyPhysicsState() override;
+	UE_API virtual void SetClusterComponent(UClusterUnionComponent* InPhysicalComponent);
 
-	virtual void BeginPlay() override;
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	void ProduceInput(int32 PhysicsStep, int32 NumSteps);
+	UE_API void ProduceInput(int32 PhysicsStep, int32 NumSteps);
 
 	// Create sim components hierarchy from parent component - used by original cluster code union path
-	virtual void CreateAssociatedSimComponents(USceneComponent* ParentComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
+	UE_API virtual void CreateAssociatedSimComponents(USceneComponent* ParentComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
 
 	// Create sim components in hierarchy from parent component - used by code path that does not rely on cluster union
-	virtual void CreateIndependentSimComponents(USceneComponent* RootComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
+	UE_API virtual void CreateIndependentSimComponents(USceneComponent* RootComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
 
-	void PreTickGT(float DeltaTime);
-	void UpdateState(float DeltaTime);
-	TUniquePtr<FModularVehicleAsyncInput> SetCurrentAsyncData(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
+	UE_API void PreTickGT(float DeltaTime);
+	UE_API void UpdateState(float DeltaTime);
+	UE_API TUniquePtr<FModularVehicleAsyncInput> SetCurrentAsyncData(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
 
-	void ParallelUpdate(float DeltaTime);
-	void Update(float DeltaTime);
-	void FinalizeSimCallbackData(FChaosSimModuleManagerAsyncInput& Input);
+	UE_API void ParallelUpdate(float DeltaTime);
+	UE_API void Update(float DeltaTime);
+	UE_API void FinalizeSimCallbackData(FChaosSimModuleManagerAsyncInput& Input);
 
 	/** handle stand-alone and networked mode control inputs */
-	void ProcessControls(float DeltaTime);
+	UE_API void ProcessControls(float DeltaTime);
 
-	void ShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos);
+	UE_API void ShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos);
 
 	TUniquePtr<FPhysicsVehicleOutput>& PhysicsVehicleOutput()
 	{
 		return PVehicleOutput;
 	}
 
-	FORCEINLINE const FTransform& GetComponentTransform() const;
+	UE_API FORCEINLINE const FTransform& GetComponentTransform() const;
 
 	/** Use to naturally decelerate linear velocity of objects */
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
@@ -194,14 +196,14 @@ public:
 
 	/** Adds any associated simulation components to the ModularVehicleSimulation */
 	UFUNCTION()
-	void AddComponentToSimulation(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& BonesData, const TArray<FClusterUnionBoneData>& RemovedBoneIDs, bool bIsNew);
+	UE_API void AddComponentToSimulation(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& BonesData, const TArray<FClusterUnionBoneData>& RemovedBoneIDs, bool bIsNew);
 
 	/** Removes any associated simulation components from the ModularVehicleSimulation */
 	UFUNCTION()
-	void RemoveComponentFromSimulation(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& RemovedBonesData);
+	UE_API void RemoveComponentFromSimulation(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& RemovedBonesData);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void SetLocallyControlled(bool bLocallyControlledIn);
+	UE_API void SetLocallyControlled(bool bLocallyControlledIn);
 
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
 	TSubclassOf<UVehicleInputProducerBase> InputProducerClass;
@@ -210,55 +212,55 @@ public:
 	// 
 	//void SetInput(const FName& Name, const FModuleInputValue& Value);
 	// Control inputs are automatically quantized for networking
-	void SetInput(const FName& Name, const bool Value);
-	void SetInput(const FName& Name, const int32 Value);
-	void SetInput(const FName& Name, const double Value);
-	void SetInput(const FName& Name, const FVector2D& Value);
-	void SetInput(const FName& Name, const FVector& Value);
+	UE_API void SetInput(const FName& Name, const bool Value);
+	UE_API void SetInput(const FName& Name, const int32 Value);
+	UE_API void SetInput(const FName& Name, const double Value);
+	UE_API void SetInput(const FName& Name, const FVector2D& Value);
+	UE_API void SetInput(const FName& Name, const FVector& Value);
 
 	// The state inputs are not automatically quantized
-	void SetState(const FName& Name, const bool Value);
-	void SetState(const FName& Name, const int32 Value);
-	void SetState(const FName& Name, const double Value);
-	void SetState(const FName& Name, const FVector2D& Value);
-	void SetState(const FName& Name, const FVector& Value);
+	UE_API void SetState(const FName& Name, const bool Value);
+	UE_API void SetState(const FName& Name, const int32 Value);
+	UE_API void SetState(const FName& Name, const double Value);
+	UE_API void SetState(const FName& Name, const FVector2D& Value);
+	UE_API void SetState(const FName& Name, const FVector& Value);
 
 	// Sets the input producer class and creates an input producer if one doesn't exist.
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void SetInputProducerClass(TSubclassOf<UVehicleInputProducerBase> InInputProducerClass);
+	UE_API void SetInputProducerClass(TSubclassOf<UVehicleInputProducerBase> InInputProducerClass);
 
 	TObjectPtr<UVehicleInputProducerBase> GetInputProducer() { return InputProducer; }
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void SetInputBool(const FName Name, const bool Value);
+	UE_API void SetInputBool(const FName Name, const bool Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void SetInputInteger(const FName Name, const int32 Value);
+	UE_API void SetInputInteger(const FName Name, const int32 Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void SetInputAxis1D(const FName Name, const double Value);
+	UE_API void SetInputAxis1D(const FName Name, const double Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void SetInputAxis2D(const FName Name, const FVector2D Value);
+	UE_API void SetInputAxis2D(const FName Name, const FVector2D Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void SetInputAxis3D(const FName Name, const FVector Value);
+	UE_API void SetInputAxis3D(const FName Name, const FVector Value);
 
 	/** Set the gear directly */
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void SetGearInput(int32 Gear);
+	UE_API void SetGearInput(int32 Gear);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	int32 GetCurrentGear();
+	UE_API int32 GetCurrentGear();
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	bool IsReversing();
+	UE_API bool IsReversing();
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void AddActorsToIgnore(TArray<AActor*>& ActorsIn);
+	UE_API void AddActorsToIgnore(TArray<AActor*>& ActorsIn);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	void RemoveActorsToIgnore(TArray<AActor*>& ActorsIn);
+	UE_API void RemoveActorsToIgnore(TArray<AActor*>& ActorsIn);
 
 	// Bypass the need for a controller in order for the controls to be processed.
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
@@ -306,33 +308,33 @@ public:
 
 protected:
 
-	void CreateVehicleSim();
-	void DestroyVehicleSim();
-	void UpdatePhysicalProperties();
-	void AddOverlappingComponentsToCluster();
-	void AddComponentToCluster(USceneComponent* Component);
-	bool AddComponentsFromOwnedActor();
-	void SetupSkeletalAnimationStructure();
-	void AssimilateComponentInputs(TArray<FModuleInputSetup>& OutCombinedInputs);
-	void CacheRootPhysicsObject(IPhysicsProxyBase* Proxy);
+	UE_API void CreateVehicleSim();
+	UE_API void DestroyVehicleSim();
+	UE_API void UpdatePhysicalProperties();
+	UE_API void AddOverlappingComponentsToCluster();
+	UE_API void AddComponentToCluster(USceneComponent* Component);
+	UE_API bool AddComponentsFromOwnedActor();
+	UE_API void SetupSkeletalAnimationStructure();
+	UE_API void AssimilateComponentInputs(TArray<FModuleInputSetup>& OutCombinedInputs);
+	UE_API void CacheRootPhysicsObject(IPhysicsProxyBase* Proxy);
 
 	// #TODO reinstate? virtual void GenerateInputModifiers(const TArray<FModuleInputSetup>& CombinedInputConfiguration);
 	// #TODO reinstate? virtual void ApplyInputModifiers(float DeltaTime, const FModuleInputContainer& RawValue);
-	void AddSimulationComponentsFromOwnedActor(); // This version does not require cluster unions or geometry collections as parent components
+	UE_API void AddSimulationComponentsFromOwnedActor(); // This version does not require cluster unions or geometry collections as parent components
 
-	virtual void AddComponentToSimulationImpl(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& BonesData, const TArray<FClusterUnionBoneData>& RemovedBoneIDs, bool bIsNew);
-	virtual void RemoveComponentFromSimulationImpl(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& RemovedBonesData);
+	UE_API virtual void AddComponentToSimulationImpl(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& BonesData, const TArray<FClusterUnionBoneData>& RemovedBoneIDs, bool bIsNew);
+	UE_API virtual void RemoveComponentFromSimulationImpl(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& RemovedBonesData);
 
-	void ActionTreeUpdates(Chaos::FSimTreeUpdates* NextTreeUpdates);
+	UE_API void ActionTreeUpdates(Chaos::FSimTreeUpdates* NextTreeUpdates);
 
-	void SetCurrentAsyncDataInternal(FModularVehicleAsyncInput* CurInput, int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
-	int32 FindParentsLastSimComponent(const USceneComponent* AttachedComponent);
+	UE_API void SetCurrentAsyncDataInternal(FModularVehicleAsyncInput* CurInput, int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
+	UE_API int32 FindParentsLastSimComponent(const USceneComponent* AttachedComponent);
 
-	IPhysicsProxyBase* GetPhysicsProxy() const;
-	int GenerateNewGuid();
+	UE_API IPhysicsProxyBase* GetPhysicsProxy() const;
+	UE_API int GenerateNewGuid();
 
-	int32 FindComponentAddOrder(USceneComponent* InComponent);
-	bool FindAndRemoveNextPendingUpdate(int32 NextIndex, Chaos::FSimTreeUpdates* OutData);
+	UE_API int32 FindComponentAddOrder(USceneComponent* InComponent);
+	UE_API bool FindAndRemoveNextPendingUpdate(int32 NextIndex, Chaos::FSimTreeUpdates* OutData);
 
 	// replicated state of vehicle 
 	UPROPERTY(Transient, Replicated)
@@ -373,13 +375,13 @@ public:
 
 	/** Pass current state to server */
 	UFUNCTION(reliable, server, WithValidation)
-	void ServerUpdateState(const FModuleInputContainer& InputsIn, bool KeepAwake);
+	UE_API void ServerUpdateState(const FModuleInputContainer& InputsIn, bool KeepAwake);
 
-	void LogInputSetup();
+	UE_API void LogInputSetup();
 
-	int AddSimModule(Chaos::ISimulationModuleBase* NewModule, const FTransform& ComponentTransform, int ParentIndex, int TransformIndex);
-	void RemoveSimModule(int ModuleGuid);
-	void FinalizeModuleUpdates();
+	UE_API int AddSimModule(Chaos::ISimulationModuleBase* NewModule, const FTransform& ComponentTransform, int ParentIndex, int TransformIndex);
+	UE_API void RemoveSimModule(int ModuleGuid);
+	UE_API void FinalizeModuleUpdates();
 
 	Chaos::FSimTreeUpdates StoredTreeUpdates;
 
@@ -438,3 +440,5 @@ private:
 	Chaos::FPhysicsObjectHandle RootPhysicsObject = nullptr;
 	mutable IPhysicsProxyBase* CachedPhysicsProxy = nullptr;
 };
+
+#undef UE_API

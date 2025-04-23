@@ -15,17 +15,17 @@
  * This collector cares only about the entities' distance to LOD viewer location, nothing else. 
  * Matches MassDistanceLODProcessor logic which uses the same Calculator LODLogic
  */
-UCLASS(meta = (DisplayName = "LOD Distance Collector"))
-class MASSLOD_API UMassLODDistanceCollectorProcessor : public UMassProcessor
+UCLASS(MinimalAPI, meta = (DisplayName = "LOD Distance Collector"))
+class UMassLODDistanceCollectorProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassLODDistanceCollectorProcessor();
+	MASSLOD_API UMassLODDistanceCollectorProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	MASSLOD_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSLOD_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	template <bool bLocalViewersOnly>
 	void CollectLODForChunk(FMassExecutionContext& Context);

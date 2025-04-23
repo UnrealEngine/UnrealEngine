@@ -39,8 +39,8 @@ enum class ESoundContainerType : uint8
 	Mix
 };
 
-UCLASS(hidecategories = object, BlueprintType)
-class SOUNDCUETEMPLATES_API USoundCueContainer : public USoundCueTemplate
+UCLASS(MinimalAPI, hidecategories = object, BlueprintType)
+class USoundCueContainer : public USoundCueTemplate
 {
 	GENERATED_UCLASS_BODY()
 
@@ -64,8 +64,8 @@ public:
 
 #if WITH_EDITOR
 	/** List of categories to allow showing on the inherited SoundCue. */
-	static TSet<FName>& GetCategoryAllowList();
-	virtual void OnRebuildGraph(USoundCue& SoundCue) const override;
+	static SOUNDCUETEMPLATES_API TSet<FName>& GetCategoryAllowList();
+	SOUNDCUETEMPLATES_API virtual void OnRebuildGraph(USoundCue& SoundCue) const override;
 
 private:
 	int32 GetMaxVariations(const FSoundCueTemplateQualitySettings& QualitySettings) const;

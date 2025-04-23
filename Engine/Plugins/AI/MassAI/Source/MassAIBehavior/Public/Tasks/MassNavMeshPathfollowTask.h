@@ -9,6 +9,8 @@
 #include "MassStateTreeTypes.h"
 #include "MassNavMeshPathfollowTask.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 struct FTransformFragment;
 struct FMassMoveTargetFragment;
 struct FAgentRadiusFragment;
@@ -17,7 +19,7 @@ struct FMassDesiredMovementFragment;
 
 /** FMassNavMeshPathFollowTask movement parameters */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassNavMeshPathFollowTaskInstanceData
+struct FMassNavMeshPathFollowTaskInstanceData
 { 
 	GENERATED_BODY()
 	
@@ -45,19 +47,19 @@ struct MASSAIBEHAVIOR_API FMassNavMeshPathFollowTaskInstanceData
 
 /** Finds a path to TargetLocation, requests a short path, starts a move action and follow the path by updating the short path when needed. */ 
 USTRUCT(meta = (DisplayName = "NavMesh Path Follow"))
-struct MASSAIBEHAVIOR_API FMassNavMeshPathFollowTask : public FMassStateTreeTaskBase
+struct FMassNavMeshPathFollowTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FMassNavMeshPathFollowTaskInstanceData::StaticStruct(); };
 
-	bool RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& TargetLocation) const;
-	bool UpdateShortPath(FStateTreeExecutionContext& Context) const;
+	UE_API bool RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& TargetLocation) const;
+	UE_API bool UpdateShortPath(FStateTreeExecutionContext& Context) const;
 
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 
 	TStateTreeExternalDataHandle<FTransformFragment> TransformHandle;
 	TStateTreeExternalDataHandle<FMassMoveTargetFragment> MoveTargetHandle;
@@ -70,3 +72,5 @@ protected:
 
 	TStateTreeExternalDataHandle<FMassNavMeshCachedPathFragment> CachedPathHandle;
 };
+
+#undef UE_API

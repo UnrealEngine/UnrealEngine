@@ -7,6 +7,8 @@
 #include "TraitCore/TraitHandle.h"
 #include "RigUnit_AnimNextGraphRoot.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 /**
  * Animation graph output
  * This is a synthetic node that represents the entry point for an animation graph for RigVM.
@@ -15,12 +17,12 @@
  * This node isn't used at runtime.
  */
 USTRUCT(meta=(Hidden, DisplayName="Animation Output", Category="Events", NodeColor="1, 0, 0", Keywords="Root,Output"))
-struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextGraphRoot : public FRigUnit_AnimNextBase
+struct FRigUnit_AnimNextGraphRoot : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void DummyExecute();
+	UE_API void DummyExecute();
 
 	virtual FName GetEventName() const override { return EventName; }
 	virtual FString GetUnitSubTitle() const override { return EntryPoint.ToString(); };
@@ -40,8 +42,10 @@ struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextGraphRoot : public FRigUnit_AnimNe
 	FName EntryPoint = DefaultEntryPoint;
 
 	// This unit is our graph entry point, it needs an event so we can call it
-	static FName EventName;
+	static UE_API FName EventName;
 
 	// Default entry point name
-	static FName DefaultEntryPoint;
+	static UE_API FName DefaultEntryPoint;
 };
+
+#undef UE_API

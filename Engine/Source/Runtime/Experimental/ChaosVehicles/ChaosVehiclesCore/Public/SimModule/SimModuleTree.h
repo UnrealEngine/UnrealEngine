@@ -9,6 +9,8 @@
 
 #include "SimModuleTree.generated.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 DECLARE_STATS_GROUP(TEXT("ModularVehicle.SimTree"), STATGROUP_ModularVehicleSimTree, STATGROUP_Advanced);
 
 UENUM(BlueprintType)
@@ -77,7 +79,7 @@ namespace Chaos
 		TArray<FPendingModuleDeletions> DeletedModules;
 	};
 
-	struct CHAOSVEHICLESCORE_API FVehicleState
+	struct FVehicleState
 	{
 		float ForwardSpeedKmh;
 		FVector ForwardDir;
@@ -86,7 +88,7 @@ namespace Chaos
 		FVector AngularVelocityRad;
 	};
 
-	class CHAOSVEHICLESCORE_API FSimModuleTree
+	class FSimModuleTree
 	{
 		friend class FModularVehicleBuilder;
 
@@ -135,25 +137,25 @@ namespace Chaos
 		ISimulationModuleBase* AccessSimModule(int Index) const { return IsValidNode(Index) ? SimulationModuleTree[Index].SimModule : nullptr; }
 		bool IsValidNode(int Index) const { return (SimulationModuleTree.IsEmpty() || Index >= SimulationModuleTree.Num()) ? false : true; }
 		int NumActiveNodes() const { return SimulationModuleTree.Num() - FreeList.Num(); }
-		void GetRootNodes(TArray<int>& RootNodesOut);
+		UE_API void GetRootNodes(TArray<int>& RootNodesOut);
 		int GetNumNodes() const { return SimulationModuleTree.Num(); }
 
-		int AddRoot(ISimulationModuleBase* SimModule);
+		UE_API int AddRoot(ISimulationModuleBase* SimModule);
 
-		void Reparent(int Index, int ParentIndex);
+		UE_API void Reparent(int Index, int ParentIndex);
 		FSimModuleNode& GetNode(int Index) { return SimulationModuleTree[Index]; }
 
-		int AddNodeBelow(int AtIndex, ISimulationModuleBase* SimModule);
+		UE_API int AddNodeBelow(int AtIndex, ISimulationModuleBase* SimModule);
 
-		int InsertNodeAbove(int AtIndex, ISimulationModuleBase* SimModule);
+		UE_API int InsertNodeAbove(int AtIndex, ISimulationModuleBase* SimModule);
 
-		void DeleteNode(int AtIndex);
+		UE_API void DeleteNode(int AtIndex);
 
-		void AppendTreeUpdates(const FSimTreeUpdates& TreeUpdates);
+		UE_API void AppendTreeUpdates(const FSimTreeUpdates& TreeUpdates);
 
-		void Simulate(float DeltaTime, FAllInputs& Inputs, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle);
+		UE_API void Simulate(float DeltaTime, FAllInputs& Inputs, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle);
 
-		void OnContactModification(FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy);
+		UE_API void OnContactModification(FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy);
 
 		void SetSimTreeProcessingOrder(ESimTreeProcessingOrder OrderIn) { SimTreeProcessingOrder = OrderIn; }
 
@@ -202,10 +204,10 @@ namespace Chaos
 			return LargestIndex;
 		}
 
-		void GenerateReplicationStructure(Chaos::FModuleNetDataArray& NetData);
-		void SetNetState(Chaos::FModuleNetDataArray& ModuleDatas);
-		void SetSimState(const Chaos::FModuleNetDataArray& ModuleDatas);
-		void InterpolateState(const float LerpFactor, Chaos::FModuleNetDataArray& LerpDatas, const Chaos::FModuleNetDataArray& MinDatas, const Chaos::FModuleNetDataArray& MaxDatas);
+		UE_API void GenerateReplicationStructure(Chaos::FModuleNetDataArray& NetData);
+		UE_API void SetNetState(Chaos::FModuleNetDataArray& ModuleDatas);
+		UE_API void SetSimState(const Chaos::FModuleNetDataArray& ModuleDatas);
+		UE_API void InterpolateState(const float LerpFactor, Chaos::FModuleNetDataArray& LerpDatas, const Chaos::FModuleNetDataArray& MinDatas, const Chaos::FModuleNetDataArray& MaxDatas);
 
 		FVehicleBlackboard* GetSimBlackboard()
 		{
@@ -213,21 +215,21 @@ namespace Chaos
 		}
 
 	protected:
-		void SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeIdx, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle);
+		UE_API void SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeIdx, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle);
 
-		void OnContactModificationInternal(int NodeIndex, FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy);
+		UE_API void OnContactModificationInternal(int NodeIndex, FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy);
 
-		void SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, const TArray<int>& RootNodes, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle);
+		UE_API void SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, const TArray<int>& RootNodes, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle);
 
-		void DeleteNodesBelow(int NodeIdx);
+		UE_API void DeleteNodesBelow(int NodeIdx);
 
-		int GetNextIndex();
+		UE_API int GetNextIndex();
 
-		void UpdateClusterUnionTransformsIfRequired(IPhysicsProxyBase* PhysicsProxy, ISimulationModuleBase* Module);
+		UE_API void UpdateClusterUnionTransformsIfRequired(IPhysicsProxyBase* PhysicsProxy, ISimulationModuleBase* Module);
 
 
-		void UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle, bool bWake);
-		void UpdateVehicleState(Chaos::FPBDRigidParticleHandle* RootParticle);
+		UE_API void UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle, bool bWake);
+		UE_API void UpdateVehicleState(Chaos::FPBDRigidParticleHandle* RootParticle);
 
 		TArray<FSimModuleNode> SimulationModuleTree;
 		TArray<int> FreeList;
@@ -249,3 +251,5 @@ namespace Chaos
 
 
 } // namespace Chaos
+
+#undef UE_API

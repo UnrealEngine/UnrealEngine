@@ -15,6 +15,8 @@
 #include "SequencePlayerLibrary.h"
 #include "PoseSearchLibrary.generated.h"
 
+#define UE_API POSESEARCH_API
+
 namespace UE::PoseSearch
 {
 	struct FSearchContext;
@@ -94,7 +96,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchFutureProperties
+struct FPoseSearchFutureProperties
 {
 	GENERATED_BODY()
 
@@ -112,7 +114,7 @@ struct POSESEARCH_API FPoseSearchFutureProperties
 };
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchContinuingProperties
+struct FPoseSearchContinuingProperties
 {
 	GENERATED_BODY()
 
@@ -138,8 +140,8 @@ struct POSESEARCH_API FPoseSearchContinuingProperties
 	bool bIsContinuingInteraction = false;
 };
 
-UCLASS()
-class POSESEARCH_API UPoseSearchLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UPoseSearchLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -212,7 +214,7 @@ public:
 	* @param bDebugDrawQuery				Input draw the composed query if valid
 	* @param bDebugDrawCurResult			Input draw the current result if valid
 	*/
-	static void UpdateMotionMatchingState(
+	static UE_API void UpdateMotionMatchingState(
 		FChooserEvaluationContext* AnimContext,
 		const UE::PoseSearch::IPoseHistory* PoseHistory,
 		const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
@@ -229,7 +231,7 @@ public:
 		const FPoseSearchEvent& EventToSearch = FPoseSearchEvent());
 	
 	UE_DEPRECATED(5.6, "Use other UpdateMotionMatchingState signatures instead")
-	static void UpdateMotionMatchingState(
+	static UE_API void UpdateMotionMatchingState(
 		const UObject* AnimContext,
 		const UE::PoseSearch::IPoseHistory* PoseHistory,
 		const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
@@ -246,7 +248,7 @@ public:
 		const FPoseSearchEvent& EventToSearch = FPoseSearchEvent());
 	
 	UE_DEPRECATED(5.6, "Use other UpdateMotionMatchingState signatures instead")
-	static void UpdateMotionMatchingState(
+	static UE_API void UpdateMotionMatchingState(
 		const FAnimationUpdateContext& Context,
 		const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases,
 		float BlendTime,
@@ -273,7 +275,7 @@ public:
 	* @param Result							Output FPoseSearchBlueprintResult with the search result
 	*/
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe, Keywords = "PoseMatch"))
-	static void MotionMatch(
+	static UE_API void MotionMatch(
 		UAnimInstance* AnimInstance,
 		TArray<UObject*> AssetsToSearch,
 		const FName PoseHistoryName,
@@ -282,7 +284,7 @@ public:
 		FPoseSearchBlueprintResult& Result);
 
 	UE_DEPRECATED(5.6, "Use other MotionMatch signatures instead")
-	static void MotionMatch(
+	static UE_API void MotionMatch(
 		const TArrayView<UAnimInstance*> AnimInstances,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
 		const TArrayView<const UObject*> AssetsToSearch,
@@ -291,7 +293,7 @@ public:
 		const FPoseSearchFutureProperties& Future,
 		FPoseSearchBlueprintResult& Result);
 
-	static UE::PoseSearch::FSearchResult MotionMatch(
+	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
 		const TArrayView<const UObject*> AnimContexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
@@ -301,7 +303,7 @@ public:
 		const FPoseSearchEvent& EventToSearch);
 	
 	// Experimental, this feature might be removed without warning, not for production use
-	static UE::PoseSearch::FSearchResult MotionMatch(
+	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
 		const TArrayView<FChooserEvaluationContext> Contexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
@@ -311,7 +313,7 @@ public:
 		const FPoseSearchEvent& EventToSearch);
 			
 	// Experimental, this feature might be removed without warning, not for production use
-	static UE::PoseSearch::FSearchResult MotionMatch(
+	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
 		const TArrayView<FChooserEvaluationContext> Contexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories,
@@ -321,7 +323,7 @@ public:
 		const FPoseSearchEvent& EventToSearch);
 
 	// Experimental, this feature might be removed without warning, not for production use
-	static UE::PoseSearch::FSearchResult MotionMatch(
+	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
 		const TArrayView<const UObject*> AnimContexts,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories,
@@ -331,7 +333,7 @@ public:
 		const FPoseSearchEvent& EventToSearch);
 
 	UE_DEPRECATED(5.5, "Use other MotionMatch signatures instead")
-	static UE::PoseSearch::FSearchResult MotionMatch(
+	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
 		const TArrayView<UAnimInstance*> AnimInstances,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
@@ -339,14 +341,15 @@ public:
 		const FPoseSearchContinuingProperties& ContinuingProperties,
 		const FPoseSearchFutureProperties& Future);
 
-	static const FAnimNode_PoseSearchHistoryCollector_Base* FindPoseHistoryNode(
+	static UE_API const FAnimNode_PoseSearchHistoryCollector_Base* FindPoseHistoryNode(
 		const FName PoseHistoryName,
 		const UAnimInstance* AnimInstance);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
-	static void IsAnimationAssetLooping(const UObject* Asset, bool& bIsAssetLooping);
+	static UE_API void IsAnimationAssetLooping(const UObject* Asset, bool& bIsAssetLooping);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
-	static void GetDatabaseTags(const UPoseSearchDatabase* Database, TArray<FName>& Tags);
+	static UE_API void GetDatabaseTags(const UPoseSearchDatabase* Database, TArray<FName>& Tags);
 };
 
+#undef UE_API

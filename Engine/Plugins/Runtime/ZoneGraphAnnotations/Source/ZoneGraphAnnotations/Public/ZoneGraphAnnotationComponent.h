@@ -8,6 +8,8 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphAnnotationComponent.generated.h"
 
+#define UE_API ZONEGRAPHANNOTATIONS_API
+
 class UZoneGraphAnnotationSubsystem;
 class UZoneGraphAnnotationComponent;
 class UCanvas;
@@ -17,14 +19,14 @@ struct FZoneGraphAnnotationTagLookup;
 struct FZoneGraphAnnotationTagContainer;
 
 #if UE_ENABLE_DEBUG_DRAWING
-class ZONEGRAPHANNOTATIONS_API FZoneGraphAnnotationSceneProxy final : public FDebugRenderSceneProxy
+class FZoneGraphAnnotationSceneProxy final : public FDebugRenderSceneProxy
 {
 public:
-	FZoneGraphAnnotationSceneProxy(const UPrimitiveComponent& InComponent, const EDrawType InDrawType = EDrawType::WireMesh);
+	UE_API FZoneGraphAnnotationSceneProxy(const UPrimitiveComponent& InComponent, const EDrawType InDrawType = EDrawType::WireMesh);
 	
-	virtual SIZE_T GetTypeHash() const override;
-	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
-	virtual uint32 GetMemoryFootprint(void) const override;
+	UE_API virtual SIZE_T GetTypeHash() const override;
+	UE_API virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
+	UE_API virtual uint32 GetMemoryFootprint(void) const override;
 
 private:
 	uint32 ViewFlagIndex = 0;
@@ -32,16 +34,16 @@ private:
 #endif
 
 
-UCLASS(Abstract)
-class ZONEGRAPHANNOTATIONS_API UZoneGraphAnnotationComponent : public UDebugDrawComponent
+UCLASS(MinimalAPI, Abstract)
+class UZoneGraphAnnotationComponent : public UDebugDrawComponent
 {
 	GENERATED_BODY()
 
 public:
-	UZoneGraphAnnotationComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UZoneGraphAnnotationComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/** Called during OnRegister(), or after all subsystems have been initialized. */
-	virtual void PostSubsystemsInitialized();
+	UE_API virtual void PostSubsystemsInitialized();
 	
 	/** Ticks the Annotation and changes the tags in the container when needed. */
 	virtual void TickAnnotation(const float DeltaTime, FZoneGraphAnnotationTagContainer& AnnotationTagContainer) {}
@@ -60,10 +62,10 @@ public:
 	
 #if UE_ENABLE_DEBUG_DRAWING
 	/** Returns first view point (player controller or debug camera) */
-	void GetFirstViewPoint(FVector& ViewLocation, FRotator& ViewRotation) const;
+	UE_API void GetFirstViewPoint(FVector& ViewLocation, FRotator& ViewRotation) const;
 
 	/** Returns ZoneGraph max debug draw distance. */
-	float GetMaxDebugDrawDistance() const;
+	UE_API float GetMaxDebugDrawDistance() const;
 
 	/** Called when scene proxy is rebuilt. */
 	virtual void DebugDraw(FZoneGraphAnnotationSceneProxy* DebugProxy) {}
@@ -74,28 +76,30 @@ public:
 
 protected:
 
-	void OnPostZoneGraphDataAdded(const AZoneGraphData* ZoneGraphData);
-	void OnPreZoneGraphDataRemoved(const AZoneGraphData* ZoneGraphData);
-	void OnPostWorldInit(UWorld* World, const UWorld::InitializationValues);
+	UE_API void OnPostZoneGraphDataAdded(const AZoneGraphData* ZoneGraphData);
+	UE_API void OnPreZoneGraphDataRemoved(const AZoneGraphData* ZoneGraphData);
+	UE_API void OnPostWorldInit(UWorld* World, const UWorld::InitializationValues);
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
-	virtual void OnRegister()  override;
-	virtual void OnUnregister()  override;
+	UE_API virtual void OnRegister()  override;
+	UE_API virtual void OnUnregister()  override;
 
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 	FDelegateHandle OnPostZoneGraphDataAddedHandle;
 	FDelegateHandle OnPreZoneGraphDataRemovedHandle;
 	FDelegateHandle OnPostWorldInitDelegateHandle;
 
 #if UE_ENABLE_DEBUG_DRAWING
-	virtual FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
+	UE_API virtual FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
 	FDelegateHandle CanvasDebugDrawDelegateHandle;
 #endif
 	
 	UPROPERTY(EditAnywhere, Category = Debug)
 	bool bEnableDebugDrawing = false;
 };
+
+#undef UE_API

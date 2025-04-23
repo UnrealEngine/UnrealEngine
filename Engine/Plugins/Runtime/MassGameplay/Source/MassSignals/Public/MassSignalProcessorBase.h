@@ -9,22 +9,24 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "MassSignalProcessorBase.generated.h"
 
+#define UE_API MASSSIGNALS_API
+
 class UMassSignalSubsystem;
 
 /** 
  * Processor for executing signals on each targeted entities
  * The derived classes only need to implement the method SignalEntities to actually received the raised signals for the entities they subscribed to 
  */
-UCLASS(abstract)
-class MASSSIGNALS_API UMassSignalProcessorBase : public UMassProcessor
+UCLASS(MinimalAPI, abstract)
+class UMassSignalProcessorBase : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassSignalProcessorBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UMassSignalProcessorBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 	/** Configure the owned FMassEntityQuery instances to express processor queries requirements */
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override {}
@@ -35,21 +37,21 @@ protected:
 	 * @param Context is the execution context to be passed when executing the lambdas
 	 * @param EntitySignals Look up to retrieve for each entities their raised signal via GetSignalsForEntity
 	 */
-	 virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) PURE_VIRTUAL(UMassSignalProcessorBase::SignalEntities, );
+	 UE_API virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) PURE_VIRTUAL(UMassSignalProcessorBase::SignalEntities, );
 
 	/**
 	 * Callback that is being called when new signal is raised
 	 * @param SignalName is the name of the signal being raised
 	 * @param Entities are the targeted entities for this signal
 	 */
-	 virtual void OnSignalReceived(FName SignalName, TConstArrayView<FMassEntityHandle> Entities);
+	 UE_API virtual void OnSignalReceived(FName SignalName, TConstArrayView<FMassEntityHandle> Entities);
 
 	/**
 	 * Execution method for this processor
 	 * @param EntitySubsystem is the system to execute the lambdas on each entity chunk
 	 * @param Context is the execution context to be passed when executing the lambdas
 	 */
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/** 
 	 * We don't want signaling processors to be pruned by default, since that can mess up signal processing 
@@ -62,7 +64,7 @@ protected:
 	 * To receive notification about a particular signal, you need to subscribe to it.
 	 * @param SignalName is the name of the signal to receive notification about
 	 */
-	void SubscribeToSignal(UMassSignalSubsystem& SignalSubsystem, const FName SignalName);
+	UE_API void SubscribeToSignal(UMassSignalSubsystem& SignalSubsystem, const FName SignalName);
 
 	FMassEntityQuery EntityQuery;
 
@@ -103,3 +105,4 @@ private:
 	FTransactionallySafeRWLock ReceivedSignalLock;
 };
 
+#undef UE_API

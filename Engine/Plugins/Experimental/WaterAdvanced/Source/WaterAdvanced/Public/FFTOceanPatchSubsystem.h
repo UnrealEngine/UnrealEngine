@@ -6,22 +6,24 @@
 #include "ShallowWaterSettings.h"
 #include "FFTOceanPatchSubsystem.generated.h"
 
+#define UE_API WATERADVANCED_API
+
 class UNiagaraComponent;
 class UTextureRenderTarget2D;
 
-UCLASS(Blueprintable, Transient)
-class WATERADVANCED_API UFFTOceanPatchSubsystem : public UTickableWorldSubsystem
+UCLASS(MinimalAPI, Blueprintable, Transient)
+class UFFTOceanPatchSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UFFTOceanPatchSubsystem();
+	UE_API UFFTOceanPatchSubsystem();
 
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	virtual void PostInitialize() override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual void PostInitialize() override;
+	UE_API virtual TStatId GetStatId() const override;
 	
-	TObjectPtr<UTextureRenderTarget2D> GetOceanNormalRT(UWorld* World);
+	UE_API TObjectPtr<UTextureRenderTarget2D> GetOceanNormalRT(UWorld* World);
 protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Shallow Water")
 	TObjectPtr<UShallowWaterSettings> Settings;
@@ -29,3 +31,5 @@ private:
 	TObjectPtr<UNiagaraComponent> FFTOceanSystem;
 	TObjectPtr<UTextureRenderTarget2D> OceanNormalRT;
 };
+
+#undef UE_API

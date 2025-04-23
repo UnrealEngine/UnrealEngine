@@ -9,6 +9,8 @@
 #include "MassObserverProcessor.h"
 #include "MassReplicationFragments.generated.h"
 
+#define UE_API MASSREPLICATION_API
+
 class AMassClientBubbleInfoBase;
 class UMassReplicatorBase;
 
@@ -16,7 +18,7 @@ class UMassReplicatorBase;
  *  Fragment type for the mass network id of a mass entity
  */
 USTRUCT()
-struct MASSREPLICATION_API FMassNetworkIDFragment : public FMassFragment
+struct FMassNetworkIDFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ struct MASSREPLICATION_API FMassNetworkIDFragment : public FMassFragment
  * Agent handle per client, these will be at TArray indices of the Client handles indicies (used as a free list array)
  */
 USTRUCT()
-struct MASSREPLICATION_API FMassReplicatedAgentFragment : public FMassFragment
+struct FMassReplicatedAgentFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -38,7 +40,7 @@ struct MASSREPLICATION_API FMassReplicatedAgentFragment : public FMassFragment
  * Data fragment to store the calculated distances to viewers
  */
 USTRUCT()
-struct MASSREPLICATION_API FMassReplicationViewerInfoFragment : public FMassFragment
+struct FMassReplicationViewerInfoFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -50,7 +52,7 @@ struct MASSREPLICATION_API FMassReplicationViewerInfoFragment : public FMassFrag
 };
 
 USTRUCT()
-struct MASSREPLICATION_API FMassReplicationLODFragment : public FMassFragment
+struct FMassReplicationLODFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -61,16 +63,16 @@ struct MASSREPLICATION_API FMassReplicationLODFragment : public FMassFragment
 	TEnumAsByte<EMassLOD::Type> PrevLOD = EMassLOD::Max;
 };
 
-UCLASS()
-class MASSREPLICATION_API UMassNetworkIDFragmentInitializer : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassNetworkIDFragmentInitializer : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassNetworkIDFragmentInitializer();
+	UE_API UMassNetworkIDFragmentInitializer();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
@@ -153,7 +155,7 @@ public:
 
 /** Cell location for replicated mass agents, used to fetch quickly the agents around each clients */
 USTRUCT()
-struct MASSREPLICATION_API FMassReplicationGridCellLocationFragment : public FMassFragment
+struct FMassReplicationGridCellLocationFragment : public FMassFragment
 {
 	GENERATED_BODY()
 	FReplicationHashGrid2D::FCellLocation CellLoc;
@@ -161,7 +163,9 @@ struct MASSREPLICATION_API FMassReplicationGridCellLocationFragment : public FMa
 
 /** Component Tag to tell if the entity is in the replication grid */
 USTRUCT()
-struct MASSREPLICATION_API FMassInReplicationGridTag : public FMassTag
+struct FMassInReplicationGridTag : public FMassTag
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

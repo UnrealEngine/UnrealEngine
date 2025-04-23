@@ -9,8 +9,10 @@
 
 #include "MIDIDeviceManager.generated.h"
 
+#define UE_API MIDIDEVICE_API
+
 USTRUCT(BlueprintType)
-struct MIDIDEVICE_API FFoundMIDIDevice
+struct FFoundMIDIDevice
 {
 	GENERATED_BODY()
 
@@ -45,7 +47,7 @@ struct MIDIDEVICE_API FFoundMIDIDevice
 
 
 USTRUCT(BlueprintType)
-struct MIDIDEVICE_API FMIDIDeviceInfo
+struct FMIDIDeviceInfo
 {
 	GENERATED_BODY()
 
@@ -66,8 +68,8 @@ struct MIDIDEVICE_API FMIDIDeviceInfo
 	bool bIsDefaultDevice = false;
 };
 
-UCLASS()
-class MIDIDEVICE_API UMIDIDeviceManager : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMIDIDeviceManager : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -77,7 +79,7 @@ public:
 	 * Shuts down any existing midi devices to ensure no dangling streams are left, and mark any input or output controller for cleanup
 	 */
 	UFUNCTION(BlueprintCallable, Category="MIDI Device Manager")
-	static void ShutDownAllMIDIDevices();
+	static UE_API void ShutDownAllMIDIDevices();
 	/**
 	 * Enumerates all of the connected MIDI devices and reports back with the IDs and names of those devices.  This operation is a little expensive
 	 * so only do it once at startup, or if you think that a new device may have been connected.
@@ -85,7 +87,7 @@ public:
 	 * @param	OutMIDIDevices	A list of available MIDI devices
 	 */
 	UFUNCTION(BlueprintCallable, Category="MIDI Device Manager")
-	static void FindMIDIDevices(TArray<FFoundMIDIDevice>& OutMIDIDevices);
+	static UE_API void FindMIDIDevices(TArray<FFoundMIDIDevice>& OutMIDIDevices);
 
 	/**
 	 * Enumerates all of the MIDI input and output devices and reports back useful infos such as IDs and names of those devices. This operation is a little expensive
@@ -95,7 +97,7 @@ public:
 	 * @param 	OutMIDIOutputDevices	A list of available MIDI Output devices
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Manager")
-	static void FindAllMIDIDeviceInfo(TArray<FMIDIDeviceInfo>& OutMIDIInputDevices, TArray<FMIDIDeviceInfo>& OutMIDIOutputDevices);
+	static UE_API void FindAllMIDIDeviceInfo(TArray<FMIDIDeviceInfo>& OutMIDIInputDevices, TArray<FMIDIDeviceInfo>& OutMIDIOutputDevices);
 
 	/**
 	 * Retrieves the MIDI input device ID by name. Call "Find All MIDI Device Info" beforehand to enumerate the available input devices. 
@@ -104,7 +106,7 @@ public:
 	 * @param	DeviceID		The Device ID of the MIDI device with that name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Manager")
-	static void GetMIDIInputDeviceIDByName(const FString DeviceName, int32& DeviceID);
+	static UE_API void GetMIDIInputDeviceIDByName(const FString DeviceName, int32& DeviceID);
 
 	/**
 	 * Retrieves the default MIDI input device ID. Call "Find All MIDI Device Info" beforehand to enumerate the available input devices.
@@ -112,7 +114,7 @@ public:
 	 * @param	DeviceID		The Device ID of the MIDI input device with that name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Manager")
-	static void GetDefaultMIDIInputDeviceID(int32& DeviceID);
+	static UE_API void GetDefaultMIDIInputDeviceID(int32& DeviceID);
 
 	/**
 	 * Retrieves the MIDI output device ID by name. Call "Find All MIDI Device Info" beforehand to enumerate the available output devices.
@@ -121,7 +123,7 @@ public:
 	 * @param	DeviceID		The Device ID of the MIDI output device associated with that name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Manager")
-	static void GetMIDIOutputDeviceIDByName(const FString DeviceName, int32& DeviceID);
+	static UE_API void GetMIDIOutputDeviceIDByName(const FString DeviceName, int32& DeviceID);
 
 	/**
 	 * Retrieves the default MIDI output device ID. Call "Find All MIDI Device Info" beforehand to enumerate the available input devices.
@@ -129,7 +131,7 @@ public:
 	 * @param	DeviceID		The Device ID of the MIDI output device with that name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Manager")
-	static void GetDefaultMIDIOutputDeviceID(int32& DeviceID);
+	static UE_API void GetDefaultMIDIOutputDeviceID(int32& DeviceID);
 
 	/**
 	 * Creates an instance of a MIDI device controller that can be used to interact with a connected MIDI device
@@ -140,7 +142,7 @@ public:
 	 * @return	If everything goes okay, a valid MIDI device controller object will be returned.  If anything goes wrong, a null reference will be returned.
 	 */
 	UFUNCTION(BlueprintCallable, Category="MIDI Device Manager")
-	static class UMIDIDeviceController* CreateMIDIDeviceController(const int32 DeviceID, const int32 MIDIBufferSize = 1024);
+	static UE_API class UMIDIDeviceController* CreateMIDIDeviceController(const int32 DeviceID, const int32 MIDIBufferSize = 1024);
 
 	/**
 	 * Creates an instance of a MIDI device controller that can be used to interact with a connected MIDI device
@@ -151,7 +153,7 @@ public:
 	 * @return	If everything goes okay, a valid MIDI device controller object will be returned.  If anything goes wrong, a null reference will be returned.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Manager")
-	static class UMIDIDeviceInputController* CreateMIDIDeviceInputController(const int32 DeviceID, const int32 MIDIBufferSize = 1024);
+	static UE_API class UMIDIDeviceInputController* CreateMIDIDeviceInputController(const int32 DeviceID, const int32 MIDIBufferSize = 1024);
 
 	/**
 	 * Creates an instance of a MIDI output device controller that can be used to interact with a connected MIDI device
@@ -161,17 +163,17 @@ public:
 	 * @return	If everything goes okay, a valid MIDI device controller object will be returned.  If anything goes wrong, a null reference will be returned.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MIDI Device Manager")
-	static class UMIDIDeviceOutputController* CreateMIDIDeviceOutputController(const int32 DeviceID);
+	static UE_API class UMIDIDeviceOutputController* CreateMIDIDeviceOutputController(const int32 DeviceID);
 
 	/** Called from FMIDIDeviceModule to startup the device manager.  Don't call this yourself. */
-	static void StartupMIDIDeviceManager();
+	static UE_API void StartupMIDIDeviceManager();
 
 	/** Called from FMIDIDeviceModule to shutdown the device manager.  Don't call this yourself. */
-	static void ShutdownMIDIDeviceManager();
+	static UE_API void ShutdownMIDIDeviceManager();
 
 	/** Called every frame to look for any new MIDI events that were received, and routes those events to subscribers.  Don't call this yourself.
 	    It will be called by FMIDIDeviceModule::Tick(). */
-	static void ProcessMIDIEvents();
+	static UE_API void ProcessMIDIEvents();
 
 
 private:
@@ -194,3 +196,5 @@ private:
 	/** MIDI output devices info */
 	static TArray<FMIDIDeviceInfo> MIDIOutputDevicesInfo;
 };
+
+#undef UE_API

@@ -19,6 +19,8 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API HARMONIXDSP_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogFusionSampler, Log, All);
 
 class FFusionVoice;
@@ -27,49 +29,49 @@ class FFusionVoicePool;
 using FSharedFusionVoicePoolPtr = TSharedPtr<FFusionVoicePool, ESPMode::ThreadSafe>;
 
 // Make Fusion Sampler derive directly from virtual instrument
-class HARMONIXDSP_API FFusionSampler : public FVirtualInstrument
+class FFusionSampler : public FVirtualInstrument
 {
 public:
-	FFusionSampler(float InSampleRate, bool InUsePitchShifters = false);
-	virtual ~FFusionSampler();
+	UE_API FFusionSampler(float InSampleRate, bool InUsePitchShifters = false);
+	UE_API virtual ~FFusionSampler();
 
-	void ResetPatchRelatedState();
+	UE_API void ResetPatchRelatedState();
 
 	// configure this patch
-	virtual void Prepare(float InSampleRateHz, EAudioBufferChannelLayout InChannelLayout, uint32 InMaxSamples, bool bInAllocateBuffer = true) override;
-	void SetGainTable(const FGainTable* GainTable);
+	UE_API virtual void Prepare(float InSampleRateHz, EAudioBufferChannelLayout InChannelLayout, uint32 InMaxSamples, bool bInAllocateBuffer = true) override;
+	UE_API void SetGainTable(const FGainTable* GainTable);
 	const FGainTable* GetGainTable() { return GainTable; }
 
 	//*************************************************************************
 	// These are overrides from VirtualInstrument that deal with MIDI message
 	// handling...
-	virtual void  NoteOn(FMidiVoiceId InVoiceId, int8 InMidiNoteNumber, int8 InVelocity, int8 InMidiChannel = 0, int32 InEventTick = 0, int32 InCurrentTick = 0, float InOffsetMs = 0.0f) override;
-	virtual void  NoteOnWithFrameOffset(FMidiVoiceId InVoiceId, int8 InMidiNoteNumber, int8 InVelocity, int8 InMidiChannel = 0, int32 InNumFrames = 0) override;
-	virtual bool  NoteIsOn(int8 InMidiNoteNumber, int8 InMidiChannel = 0) override;
-	virtual void  NoteOff(FMidiVoiceId InVoiceId, int8 InMidiNoteNumber, int8 InMidiChannel = 0) override;
-	virtual void  NoteOffWithFrameOffset(FMidiVoiceId InVoiceId, int8 InMidiNoteNumber, int8 InMidiChannel = 0, int32 InNumFrames = 0) override;
-	virtual void  SetExtraPitchBend(float Semitones, int8 InMidiChannel = 0) override;
-	virtual float GetPitchBend(int8 InMidiChannel = 0) const override;
-	virtual void  SetPitchBend(float Value, int8 InMidiChannel = 0) override;
-	virtual void  GetController(Harmonix::Midi::Constants::EControllerID InController, int8& OutMsb, int8& OutLsb, int8 InMidiChannel = 0) const override;
+	UE_API virtual void  NoteOn(FMidiVoiceId InVoiceId, int8 InMidiNoteNumber, int8 InVelocity, int8 InMidiChannel = 0, int32 InEventTick = 0, int32 InCurrentTick = 0, float InOffsetMs = 0.0f) override;
+	UE_API virtual void  NoteOnWithFrameOffset(FMidiVoiceId InVoiceId, int8 InMidiNoteNumber, int8 InVelocity, int8 InMidiChannel = 0, int32 InNumFrames = 0) override;
+	UE_API virtual bool  NoteIsOn(int8 InMidiNoteNumber, int8 InMidiChannel = 0) override;
+	UE_API virtual void  NoteOff(FMidiVoiceId InVoiceId, int8 InMidiNoteNumber, int8 InMidiChannel = 0) override;
+	UE_API virtual void  NoteOffWithFrameOffset(FMidiVoiceId InVoiceId, int8 InMidiNoteNumber, int8 InMidiChannel = 0, int32 InNumFrames = 0) override;
+	UE_API virtual void  SetExtraPitchBend(float Semitones, int8 InMidiChannel = 0) override;
+	UE_API virtual float GetPitchBend(int8 InMidiChannel = 0) const override;
+	UE_API virtual void  SetPitchBend(float Value, int8 InMidiChannel = 0) override;
+	UE_API virtual void  GetController(Harmonix::Midi::Constants::EControllerID InController, int8& OutMsb, int8& OutLsb, int8 InMidiChannel = 0) const override;
 
 	// Mix Volume (dB) and associated linear gain (0,1]
-	virtual void  SetMidiChannelVolume(float InVolume, float InSeconds = 0.0f, int8 InMidiChannel = 0) override;
-	virtual float GetMidiChannelVolume(int8 InMidiChannel = 0) const override;
-	virtual void  SetMidiChannelGain(float InGain, float InSeconds = 0.0f, int8 InMidiChannel = 0) override;
-	virtual float GetMidiChannelGain(int8 InMidiChannel = 0) const override;
-	virtual void  SetMidiChannelMute(bool InMute, int8 InMidiChannel = 0)  override;
+	UE_API virtual void  SetMidiChannelVolume(float InVolume, float InSeconds = 0.0f, int8 InMidiChannel = 0) override;
+	UE_API virtual float GetMidiChannelVolume(int8 InMidiChannel = 0) const override;
+	UE_API virtual void  SetMidiChannelGain(float InGain, float InSeconds = 0.0f, int8 InMidiChannel = 0) override;
+	UE_API virtual float GetMidiChannelGain(int8 InMidiChannel = 0) const override;
+	UE_API virtual void  SetMidiChannelMute(bool InMute, int8 InMidiChannel = 0)  override;
 	virtual bool  GetMidiChannelMute(int8 InMidiChannel = 0) const override { return MidiChannelMuted; }
 
-	virtual int32 GetMaxNumVoices() const override;
+	UE_API virtual int32 GetMaxNumVoices() const override;
 	virtual int32 GetNumVoicesInUse() const override { return (int32)(ActiveVoices.Num()); }
-	virtual int32 GetNumVoicesInUse(FFusionVoice** vArray) const;
-	virtual void  KillAllVoices() override;
-	virtual void  AllNotesOff() override;
-	virtual void  AllNotesOffWithFrameOffset(int32 InNumFrames = 0) override;
+	UE_API virtual int32 GetNumVoicesInUse(FFusionVoice** vArray) const;
+	UE_API virtual void  KillAllVoices() override;
+	UE_API virtual void  AllNotesOff() override;
+	UE_API virtual void  AllNotesOffWithFrameOffset(int32 InNumFrames = 0) override;
 
 	// Sets modulation and sample playback speed when maintainPitch is false. Otherwise it's 1.0.
-	virtual void  SetSpeed(float Speed, bool MaintainPitch = false) override;                
+	UE_API virtual void  SetSpeed(float Speed, bool MaintainPitch = false) override;                
 	
 	// Gets the current speed
 	virtual float GetSpeed(bool* MaintainPitchOut = nullptr) override                           
@@ -81,8 +83,8 @@ public:
 		return Speed;
 	}
 
-	virtual void SetTempo(float BPM) override;
-	virtual void SetQuarterNote(float QuarterNote) override;
+	UE_API virtual void SetTempo(float BPM) override;
+	UE_API virtual void SetQuarterNote(float QuarterNote) override;
 	float GetQuarterNote() const { return CurrentQuarterNote; }
 
 	float GetSubtsreamGain(int32 Index)
@@ -95,7 +97,7 @@ public:
 		return SubstreamGain[Index];
 	}
 
-	virtual void SetSampleRate(float InSampleRateHz) override;
+	UE_API virtual void SetSampleRate(float InSampleRateHz) override;
 
 	float GetSubstreamGain(int32 Index) const
 	{
@@ -107,7 +109,7 @@ public:
 	}
 
 #ifdef UE_BUILD_DEVELOPMENT
-	TSet<int32> GetActiveKeyzones();
+	UE_API TSet<int32> GetActiveKeyzones();
 #endif
 
 	virtual void SetRawTransposition(int32 SemiTones) override { Transposition = SemiTones; }
@@ -122,33 +124,33 @@ protected:
 
 	//*************************************************************************
 	// These are overrides from VirtualInstrument
-	virtual void  ResetInstrumentStateImpl() override;
-	virtual void  ResetMidiStateImpl() override;
-	virtual void  Set7BitControllerImpl(Harmonix::Midi::Constants::EControllerID InController, int8 Value, int8 InMidiChannel = 0) override;
-	virtual void  Set14BitControllerImpl(Harmonix::Midi::Constants::EControllerID InController, int16 Value, int8 InMidiChannel = 0) override;
+	UE_API virtual void  ResetInstrumentStateImpl() override;
+	UE_API virtual void  ResetMidiStateImpl() override;
+	UE_API virtual void  Set7BitControllerImpl(Harmonix::Midi::Constants::EControllerID InController, int8 Value, int8 InMidiChannel = 0) override;
+	UE_API virtual void  Set14BitControllerImpl(Harmonix::Midi::Constants::EControllerID InController, int16 Value, int8 InMidiChannel = 0) override;
 	
 	// NOTE: This next function's InValue is NOT some standard midi value. By the time it is called it is assumed 
 	// the units and range of InValue are correct for the given controller id. So, for example, if InController 
 	// is MidiConstants::LFO0Frequency than InValue is treated as Hz!
-	void SetController(Harmonix::Midi::Constants::EControllerID InController, float InValue);
+	UE_API void SetController(Harmonix::Midi::Constants::EControllerID InController, float InValue);
 
-	void SetVoicePool(FSharedFusionVoicePoolPtr InPool, bool NoCallbacks);
+	UE_API void SetVoicePool(FSharedFusionVoicePoolPtr InPool, bool NoCallbacks);
 	FSharedFusionVoicePoolPtr GetVoicePool() const { return VoicePool; }
-	void VoicePoolWillDestruct(const FFusionVoicePool* InPool);
+	UE_API void VoicePoolWillDestruct(const FFusionVoicePool* InPool);
 
-	virtual void Process(uint32 InSliceIndex, uint32 InSubSliceIndex, TAudioBuffer<float>& OutBuffer) override;
+	UE_API virtual void Process(uint32 InSliceIndex, uint32 InSubSliceIndex, TAudioBuffer<float>& OutBuffer) override;
 	bool CanProcessFromWorkerThread() const override { return true; }
 
-	void SetPatch(FFusionPatchData* PatchData);
+	UE_API void SetPatch(FFusionPatchData* PatchData);
 
-	FString GetPatchPath() const;
+	UE_API FString GetPatchPath() const;
 
 	// apply all settings from the patch.
 	// call whenever the patch is set
-	void ApplyPatchSettings();
+	UE_API void ApplyPatchSettings();
 
-	void  SetFineTuneCents(float cents);
-	float GetFineTuneCents() const;
+	UE_API void  SetFineTuneCents(float cents);
+	UE_API float GetFineTuneCents() const;
 
 private:
 	friend class FFusionVoice;
@@ -157,69 +159,69 @@ private:
 
 
 
-	void            SetPortamentoMode(EPortamentoMode InMode);
-	EPortamentoMode GetPortamentoMode() const;
-	void            SetIsPortamentoEnabled(bool InEnabled);
+	UE_API void            SetPortamentoMode(EPortamentoMode InMode);
+	UE_API EPortamentoMode GetPortamentoMode() const;
+	UE_API void            SetIsPortamentoEnabled(bool InEnabled);
 	bool            GetIsPortamentoEnabled() const { return IsPortamentoEnabled; }
-	void            SetPortamentoTime(float InTimeSec);
+	UE_API void            SetPortamentoTime(float InTimeSec);
 	// returns time in seconds
-	float           GetPortamentoTime() const;
-	float           GetCurrentPortamentoPitch() const;
+	UE_API float           GetPortamentoTime() const;
+	UE_API float           GetCurrentPortamentoPitch() const;
 
-	void  SetStartPointMs(float InStartPointOffsetMs);
-	float GetStartPointMs() const;
+	UE_API void  SetStartPointMs(float InStartPointOffsetMs);
+	UE_API float GetStartPointMs() const;
 
 	// This is a soft limit, so old voices will be released instead of killed
-	void SetMaxNumVoices(int32); 
-	bool RelinquishVoice(FFusionVoice* InVoice);
+	UE_API void SetMaxNumVoices(int32); 
+	UE_API bool RelinquishVoice(FFusionVoice* InVoice);
 
 	virtual bool ProcessCallWillProduceSilence() const override { return ActiveVoices.Num() == 0; }
 
-	void  SetPan(const FPannerDetails& pan);
-	const FPannerDetails& GetPan() const;
+	UE_API void  SetPan(const FPannerDetails& pan);
+	UE_API const FPannerDetails& GetPan() const;
 
 	//float RandomStartPointMs = 0.0f;
 	//float RandomPitchCents = 0.0f;
 
-	float GetMinPitchBendCents() const;
-	void  SetMinPitchBendCents(float Value);
-	float GetMaxPitchBendCents() const;
-	void  SetMaxPitchBendCents(float Value);
+	UE_API float GetMinPitchBendCents() const;
+	UE_API void  SetMinPitchBendCents(float Value);
+	UE_API float GetMaxPitchBendCents() const;
+	UE_API void  SetMaxPitchBendCents(float Value);
 
 	// returns the multiplicative factor used to change the rate of sample frame increment
 	// to hit the current pitch bend settings
-	float GetPitchBendFactor() const;
+	UE_API float GetPitchBendFactor() const;
 
 	float GetMidiChannelMuteGain() const { return MidiChannelMuteGainRamper.GetCurrent(); }
 
-	float GetTrimVolume() const;
-	void  SetTrimVolume(float Value);
-	float GetTrimGain() const;
+	UE_API float GetTrimVolume() const;
+	UE_API void  SetTrimVolume(float Value);
+	UE_API float GetTrimGain() const;
 
 	float GetRampedExpression() const { return ExpressionGainRamper.GetCurrent(); }
 	float GetRampedPitchBend() const { return PitchBendRamper.GetCurrent(); }
 
-	void  SetMidiExpressionGain(float InGain, float InSeconds = 0.0f, int8 InMidiChannel = 0);
+	UE_API void  SetMidiExpressionGain(float InGain, float InSeconds = 0.0f, int8 InMidiChannel = 0);
 
 	// Updates time-based state.
-	void PrepareToProcess(uint32 numSamples);
+	UE_API void PrepareToProcess(uint32 numSamples);
 
-	void UpdatePitchBendFactor();
-	void UpdateVoiceLfos();
+	UE_API void UpdatePitchBendFactor();
+	UE_API void UpdateVoiceLfos();
 
 	// Pending note actions...
-	void ProcessNoteActions(int32 InNumFrames);
-	void ResetNoteActions(bool ClearNotes);
-	void ResetNoteStatus();
+	UE_API void ProcessNoteActions(int32 InNumFrames);
+	UE_API void ResetNoteActions(bool ClearNotes);
+	UE_API void ResetNoteStatus();
 
 	// internal note on/off functions
 	// only called on audio thread
-	int32 GatherMatchingKeyzones(uint8 TransposedNote, uint8 InVelocity, bool IsNoteOn, const TArray<FKeyzoneSettings>& InKeyzones, uint16* InMatchingZones);
-	int32 StartNote(FMidiVoiceId InVoiceId, uint8 InMidiNoteNumber, uint8 InVelocity, bool IsNoteOn, int32 InEventTick, int32 InTriggerTick, float InOffsetMs);
+	UE_API int32 GatherMatchingKeyzones(uint8 TransposedNote, uint8 InVelocity, bool IsNoteOn, const TArray<FKeyzoneSettings>& InKeyzones, uint16* InMatchingZones);
+	UE_API int32 StartNote(FMidiVoiceId InVoiceId, uint8 InMidiNoteNumber, uint8 InVelocity, bool IsNoteOn, int32 InEventTick, int32 InTriggerTick, float InOffsetMs);
 	// Note: StopNote returns a TArray of midi notes that where stopped so the called can check to see if there are any key-off keyzoned that need to be triggered
-	TArray<uint8> StopNote(FMidiVoiceId InVoiceId, uint8 LastVelocity);
+	UE_API TArray<uint8> StopNote(FMidiVoiceId InVoiceId, uint8 LastVelocity);
 
-	bool TryKeyOnZone(FMidiVoiceId InVoiceId, uint8 InTriggeredNote, uint8 InTransposedNote, uint8 InVelocity, int32 InEventTick, int32 InTriggerTick, float InOffsetMs, const FKeyzoneSettings* keyzone);
+	UE_API bool TryKeyOnZone(FMidiVoiceId InVoiceId, uint8 InTriggeredNote, uint8 InTransposedNote, uint8 InVelocity, int32 InEventTick, int32 InTriggerTick, float InOffsetMs, const FKeyzoneSettings* keyzone);
 
 private:
 
@@ -368,13 +370,15 @@ protected:
 
 private:
 	int16 TimeStretchEnvelopeOverride = -1;
-	void UpdateVoicesForEnvelopeOrderChange();
+	UE_API void UpdateVoicesForEnvelopeOrderChange();
 
 	static const int32 kMaxSubstreams = 8;
 	float SubstreamGain[kMaxSubstreams];
-	void SetSubstreamMidiGain(int32 InIndex, uint8 InMidiGain);
+	UE_API void SetSubstreamMidiGain(int32 InIndex, uint8 InMidiGain);
 
 	int32 TicksPerQuarterNote = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt;
 
 	const FGainTable* GainTable = nullptr;
 };
+
+#undef UE_API

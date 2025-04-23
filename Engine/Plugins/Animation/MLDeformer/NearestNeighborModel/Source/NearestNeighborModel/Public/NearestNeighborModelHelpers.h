@@ -5,6 +5,8 @@
 #include "Logging/LogMacros.h"
 #include "UObject/UObjectGlobals.h"
 
+#define UE_API NEARESTNEIGHBORMODEL_API
+
 class UAnimSequence;
 class UGeometryCache;
 
@@ -13,12 +15,12 @@ NEARESTNEIGHBORMODEL_API DECLARE_LOG_CATEGORY_EXTERN(LogNearestNeighborModel, Lo
 namespace UE::NearestNeighborModel
 {
 	// Use a helper class to avoid adding NEARESTNEIGHBORMODEL_API to all functions.  
-	class NEARESTNEIGHBORMODEL_API FHelpers
+	class FHelpers
 	{
 	public:
 #if WITH_EDITOR
-		static int32 GetNumFrames(const UAnimSequence* AnimSequence);
-		static int32 GetNumFrames(const UGeometryCache* GeometryCache);
+		static UE_API int32 GetNumFrames(const UAnimSequence* AnimSequence);
+		static UE_API int32 GetNumFrames(const UGeometryCache* GeometryCache);
 		
 		template<class T>
 		static T* NewDerivedObject()
@@ -77,3 +79,5 @@ namespace UE::NearestNeighborModel
 	NEARESTNEIGHBORMODEL_API EOpFlag& operator&=(EOpFlag& A, EOpFlag B);
 	NEARESTNEIGHBORMODEL_API EOpFlag ToOpFlag(int32 Value);
 };
+
+#undef UE_API

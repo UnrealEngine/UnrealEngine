@@ -7,13 +7,15 @@
 #include "Templates/SharedPointer.h"
 #include "Hash/CityHash.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 namespace Chaos
 {
 
 	struct FModuleNetData;
 	class IFactoryModule;
 
-	class CHAOSVEHICLESCORE_API FModuleFactoryRegister
+	class FModuleFactoryRegister
 	{
 	public:
 		static FModuleFactoryRegister& Get()
@@ -22,13 +24,13 @@ namespace Chaos
 			return Instance;
 		}
 		
-		void RegisterFactory(const FName TypeName, TWeakPtr<IFactoryModule> InFactory);
-		void RegisterFactory(const uint32 TypeNameHash, TWeakPtr<IFactoryModule> InFactory);
-		void RemoveFactory(TWeakPtr<IFactoryModule> InFactory);
-		void Reset();
-		bool ContainsFactory(const FName TypeName) const;
-		bool ContainsFactory(const uint32 TypeNameHash) const;
-		TSharedPtr<Chaos::FModuleNetData> GenerateNetData(const uint32 TypeNameHash, const int32 SimArrayIndex);
+		UE_API void RegisterFactory(const FName TypeName, TWeakPtr<IFactoryModule> InFactory);
+		UE_API void RegisterFactory(const uint32 TypeNameHash, TWeakPtr<IFactoryModule> InFactory);
+		UE_API void RemoveFactory(TWeakPtr<IFactoryModule> InFactory);
+		UE_API void Reset();
+		UE_API bool ContainsFactory(const FName TypeName) const;
+		UE_API bool ContainsFactory(const uint32 TypeNameHash) const;
+		UE_API TSharedPtr<Chaos::FModuleNetData> GenerateNetData(const uint32 TypeNameHash, const int32 SimArrayIndex);
 
 		static uint32 GetModuleHash(const FName TypeName)
 		{
@@ -66,3 +68,5 @@ namespace Chaos
 		return false;
 	}
 } // namespace Chaos
+
+#undef UE_API

@@ -21,8 +21,8 @@ namespace UE::MassSignal
 /**
 * A subsystem for handling Signals in Mass
 */
-UCLASS()
-class MASSSIGNALS_API UMassSignalSubsystem : public UMassTickableSubsystemBase
+UCLASS(MinimalAPI)
+class UMassSignalSubsystem : public UMassTickableSubsystemBase
 {
 	GENERATED_BODY()
 	
@@ -42,14 +42,14 @@ public:
 	 * @param SignalName is the name of the signal raised
 	 * @param Entity entity that should be informed that signal 'SignalName' was raised
 	 */
-	void SignalEntity(FName SignalName, const FMassEntityHandle Entity);
+	MASSSIGNALS_API void SignalEntity(FName SignalName, const FMassEntityHandle Entity);
 
 	/**
 	 * Inform multiple entities of a signal being raised
 	 * @param SignalName is the name of the signal raised
 	 * @param Entities list of entities that should be informed that signal 'SignalName' was raised
 	 */
-	void SignalEntities(FName SignalName, TConstArrayView<FMassEntityHandle> Entities);
+	MASSSIGNALS_API void SignalEntities(FName SignalName, TConstArrayView<FMassEntityHandle> Entities);
 
 	/**
 	 * Inform a single entity of a signal being raised in a certain amount of seconds
@@ -57,7 +57,7 @@ public:
 	 * @param Entity entity that should be informed that signal 'SignalName' was raised
 	 * @param DelayInSeconds is the amount of time before signaling the entity
 	 */
-	void DelaySignalEntity(FName SignalName, const FMassEntityHandle Entity, const float DelayInSeconds);
+	MASSSIGNALS_API void DelaySignalEntity(FName SignalName, const FMassEntityHandle Entity, const float DelayInSeconds);
 
  	/**
 	 * Inform multiple entities of a signal being raised in a certain amount of seconds
@@ -65,7 +65,7 @@ public:
 	 * @param Entities being informed of the raised signal
 	 * @param DelayInSeconds is the amount of time before signaling the entities
 	 */
-	void DelaySignalEntities(FName SignalName, TConstArrayView<FMassEntityHandle> Entities, const float DelayInSeconds);
+	MASSSIGNALS_API void DelaySignalEntities(FName SignalName, TConstArrayView<FMassEntityHandle> Entities, const float DelayInSeconds);
 
 	/**
 	 * Inform single entity of a signal being raised asynchronously using the Mass Command Buffer
@@ -73,7 +73,7 @@ public:
 	 * @param SignalName is the name of the signal raised
 	 * @param Entity entity that should be informed that signal 'SignalName' was raised
 	 */
-	void SignalEntityDeferred(FMassExecutionContext& Context, FName SignalName, const FMassEntityHandle Entity);
+	MASSSIGNALS_API void SignalEntityDeferred(FMassExecutionContext& Context, FName SignalName, const FMassEntityHandle Entity);
 
 	/**
 	 * Inform multiple entities of a signal being raised asynchronously using the Mass Command Buffer
@@ -81,7 +81,7 @@ public:
 	 * @param SignalName is the name of the signal raised
 	 * @param Entities list of entities that should be informed that signal 'SignalName' was raised
 	 */
-	void SignalEntitiesDeferred(FMassExecutionContext& Context, FName SignalName, TConstArrayView<FMassEntityHandle> Entities);
+	MASSSIGNALS_API void SignalEntitiesDeferred(FMassExecutionContext& Context, FName SignalName, TConstArrayView<FMassEntityHandle> Entities);
 
  	/**
 	 * Inform single entity of a signal being raised asynchronously using the Mass Command Buffer
@@ -90,7 +90,7 @@ public:
 	 * @param Entity entity that should be informed that signal 'SignalName' was raised
 	 * @param DelayInSeconds is the amount of time before signaling the entities
 	 */
-	void DelaySignalEntityDeferred(FMassExecutionContext& Context, FName SignalName, const FMassEntityHandle Entity, const float DelayInSeconds);
+	MASSSIGNALS_API void DelaySignalEntityDeferred(FMassExecutionContext& Context, FName SignalName, const FMassEntityHandle Entity, const float DelayInSeconds);
 
  	/**
 	 * Inform multiple entities of a signal being raised asynchronously using the Mass Command Buffer
@@ -99,16 +99,16 @@ public:
 	 * @param Entities being informed of that signal was raised
 	 * @param DelayInSeconds is the amount of time before signaling the entities
 	 */
-	void DelaySignalEntitiesDeferred(FMassExecutionContext& Context, FName SignalName, TConstArrayView<FMassEntityHandle> Entities, const float DelayInSeconds);
+	MASSSIGNALS_API void DelaySignalEntitiesDeferred(FMassExecutionContext& Context, FName SignalName, TConstArrayView<FMassEntityHandle> Entities, const float DelayInSeconds);
 
 protected:
 	// USubsystem implementation Begin
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	MASSSIGNALS_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	MASSSIGNALS_API virtual void Deinitialize() override;
 	// USubsystem implementation End	
 
-	virtual void Tick(float DeltaTime) override;
-	virtual TStatId GetStatId() const override;
+	MASSSIGNALS_API virtual void Tick(float DeltaTime) override;
+	MASSSIGNALS_API virtual TStatId GetStatId() const override;
 
 	/** Multithreading access detector to validate accesses to the list of delayed signals */
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(DelayedSignalsAccessDetector);

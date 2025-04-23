@@ -7,16 +7,18 @@
 #include "BuoyancyEventFlags.h"
 #include "BuoyancyRuntimeSettings.generated.h"
 
+#define UE_API BUOYANCY_API
+
 enum ECollisionChannel : int;
 
-UCLASS(Config = Engine, DefaultConfig, Meta = (DisplayName = "Buoyancy"))
-class BUOYANCY_API UBuoyancyRuntimeSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, Config = Engine, DefaultConfig, Meta = (DisplayName = "Buoyancy"))
+class UBuoyancyRuntimeSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const;
 
 	/** Whether or not the buoyancy subsystem should run.
 	    The subsystem has a public interface for enabling/disabling, so
@@ -76,14 +78,16 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = Splines, Meta = (ClampMin = 1))
 	uint32 SplineKeyCacheLimit = 256;
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnUpdateSettings, const UBuoyancyRuntimeSettings* /*Settings*/, EPropertyChangeType::Type /*ChangeType*/);
-	static FOnUpdateSettings OnSettingsChange;
+	static UE_API FOnUpdateSettings OnSettingsChange;
 #endif
 };
+
+#undef UE_API

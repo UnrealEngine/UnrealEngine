@@ -13,6 +13,8 @@
 #include "MuR/ParametersPrivate.h"
 #include "MuR/MutableRuntimeModule.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 #define MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE	65
 #define MUTABLE_GROW_BORDER_VALUE					2
 
@@ -1022,13 +1024,13 @@ namespace mu
 
 
     //!
-    class MUTABLERUNTIME_API FModel::Private
+    class FModel::Private
     {
     public:
 
 		mu::FProgram Program;
 
-    	void UnloadRoms();
+    	UE_API void UnloadRoms();
 
         void Serialise( FOutputArchive& arch ) const
         {
@@ -1043,3 +1045,5 @@ namespace mu
     };
 
 }
+
+#undef UE_API

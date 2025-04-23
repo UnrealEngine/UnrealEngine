@@ -7,6 +7,8 @@
 
 #include <initializer_list>
 
+#define UE_API MUTABLERUNTIME_API
+
 namespace mu
 {
 	//!
@@ -70,7 +72,7 @@ namespace mu
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EImageFormat);
 
 
-	struct MUTABLERUNTIME_API FImageDesc
+	struct FImageDesc
 	{
 		FImageDesc()
 		{
@@ -232,13 +234,14 @@ namespace mu
 
 	MUTABLERUNTIME_API const FImageFormatData& GetImageFormatData(EImageFormat format);
 
-	struct MUTABLERUNTIME_API FMipmapGenerationSettings
+	struct FMipmapGenerationSettings
 	{
 		EMipmapFilterType FilterType = EMipmapFilterType::SimpleAverage;
 		EAddressMode AddressMode = EAddressMode::None;
 
-		void Serialise(FOutputArchive& Arch) const;
-		void Unserialise(FInputArchive& Arch);
+		UE_API void Serialise(FOutputArchive& Arch) const;
+		UE_API void Unserialise(FInputArchive& Arch);
 	};
 }
 
+#undef UE_API

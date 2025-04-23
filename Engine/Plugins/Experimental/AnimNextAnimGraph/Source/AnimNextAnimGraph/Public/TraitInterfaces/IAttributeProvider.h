@@ -6,6 +6,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class UAnimSequenceBase;
 
 namespace UE::AnimNext
@@ -21,16 +23,16 @@ namespace UE::AnimNext
 	 *
 	 * This interface provides access to animation attributes such as root motion
 	 */
-	struct ANIMNEXTANIMGRAPH_API IAttributeProvider : ITraitInterface
+	struct IAttributeProvider : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IAttributeProvider)
 
 		// Returns a callback that can be used to extract root motion at a later time
-		virtual FOnExtractRootMotionAttribute GetOnExtractRootMotionAttribute(FExecutionContext& Context, const TTraitBinding<IAttributeProvider>& Binding) const;
+		UE_API virtual FOnExtractRootMotionAttribute GetOnExtractRootMotionAttribute(FExecutionContext& Context, const TTraitBinding<IAttributeProvider>& Binding) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -50,3 +52,5 @@ namespace UE::AnimNext
 		const IAttributeProvider* GetInterface() const { return GetInterfaceTyped<IAttributeProvider>(); }
 	};
 }
+
+#undef UE_API

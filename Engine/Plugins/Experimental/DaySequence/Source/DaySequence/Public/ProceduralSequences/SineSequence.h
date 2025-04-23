@@ -6,11 +6,13 @@
 
 #include "SineSequence.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 /**
  * A procedural sequence that animates a user specified property according to a sine wave.
  */
 USTRUCT()
-struct DAYSEQUENCE_API FSineSequence : public FProceduralDaySequence
+struct FSineSequence : public FProceduralDaySequence
 {
 	GENERATED_BODY()
 
@@ -42,5 +44,7 @@ struct DAYSEQUENCE_API FSineSequence : public FProceduralDaySequence
 	
 private:
 	
-	virtual void BuildSequence(UProceduralDaySequenceBuilder* InBuilder) override;
+	UE_API virtual void BuildSequence(UProceduralDaySequenceBuilder* InBuilder) override;
 };
+
+#undef UE_API

@@ -8,8 +8,8 @@
 /**
  * StanceSettings: collection of settings that are shared through the mover component and contain stance related settings.
  */ 
-UCLASS(BlueprintType)
-class MOVER_API UStanceSettings : public UObject, public IMovementSettingsInterface
+UCLASS(MinimalAPI, BlueprintType)
+class UStanceSettings : public UObject, public IMovementSettingsInterface
 {
 	GENERATED_BODY()
 

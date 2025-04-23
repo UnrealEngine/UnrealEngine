@@ -8,11 +8,13 @@
 #include "GeometryCache.h"
 #include "MLDeformerGeomCacheTrainingInputAnim.generated.h"
 
+#define UE_API MLDEFORMERFRAMEWORK_API
+
 /**
  * An animation that is input to the training process, which has a geometry cache as target.
  */
 USTRUCT()
-struct MLDEFORMERFRAMEWORK_API FMLDeformerGeomCacheTrainingInputAnim
+struct FMLDeformerGeomCacheTrainingInputAnim
 	: public FMLDeformerTrainingInputAnim
 {
 	GENERATED_BODY()
@@ -20,9 +22,9 @@ struct MLDEFORMERFRAMEWORK_API FMLDeformerGeomCacheTrainingInputAnim
 public:
 #if WITH_EDITORONLY_DATA
 	// FMLDeformerTrainingInputAnim overrides
-	virtual int32 GetNumFramesToSample() const override;
-	virtual bool IsValid() const override;
-	virtual int32 ExtractNumAnimFrames() const override;
+	UE_API virtual int32 GetNumFramesToSample() const override;
+	UE_API virtual bool IsValid() const override;
+	UE_API virtual int32 ExtractNumAnimFrames() const override;
 	// ~END FMLDeformerTrainingInputAnim overrides
 
 	void SetGeometryCache(TSoftObjectPtr<UGeometryCache> GeomCache)				{ GeometryCache = GeomCache; }
@@ -39,3 +41,5 @@ private:
 	TSoftObjectPtr<UGeometryCache> GeometryCache;
 #endif	// #if WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

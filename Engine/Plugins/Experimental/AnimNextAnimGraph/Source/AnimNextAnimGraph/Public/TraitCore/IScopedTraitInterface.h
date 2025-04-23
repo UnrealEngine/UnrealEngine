@@ -12,7 +12,7 @@ namespace UE::AnimNext
 	 * 
 	 * Base type for all scoped trait interfaces. Used for type safety.
 	 */
-	struct ANIMNEXTANIMGRAPH_API IScopedTraitInterface : ITraitInterface
+	struct IScopedTraitInterface : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IScopedTraitInterface)
 	};

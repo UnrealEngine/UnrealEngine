@@ -6,14 +6,16 @@
 #include "AnimNextExecuteContext.h"
 #include "RigUnit_AnimNextParameterBeginExecution.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 /** Deprecated stub - remove once content is updated */
 USTRUCT(meta=(DisplayName="Execute", Category="Events", NodeColor="1, 0, 0", Keywords="Begin,Update,Tick,Forward,Event"))
-struct ANIMNEXT_API FRigUnit_AnimNextParameterBeginExecution : public FRigUnit_AnimNextParameterBase
+struct FRigUnit_AnimNextParameterBeginExecution : public FRigUnit_AnimNextParameterBase
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	UE_API void Execute();
 
 	virtual FString GetUnitLabel() const override { return EntryPoint.ToString(); };
 	virtual FName GetEventName() const override { return EntryPoint; }
@@ -27,5 +29,7 @@ struct ANIMNEXT_API FRigUnit_AnimNextParameterBeginExecution : public FRigUnit_A
 	UPROPERTY(VisibleAnywhere, Category = "Entry Point", meta = (Hidden))
 	FName EntryPoint = DefaultEntryPoint;
 
-	static FName DefaultEntryPoint;
+	static UE_API FName DefaultEntryPoint;
 };
+
+#undef UE_API

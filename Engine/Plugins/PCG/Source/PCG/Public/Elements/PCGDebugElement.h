@@ -8,8 +8,10 @@
 
 #include "PCGDebugElement.generated.h"
 
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGDebugSettings : public UPCGSettings
+#define UE_API PCG_API
+
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGDebugSettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
@@ -23,10 +25,10 @@ public:
 	
 
 protected:
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 
-	virtual FPCGElementPtr CreateElement() const override;
+	UE_API virtual FPCGElementPtr CreateElement() const override;
 	// ~End UPCGSettings interface
 
 public:
@@ -44,3 +46,5 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
+
+#undef UE_API

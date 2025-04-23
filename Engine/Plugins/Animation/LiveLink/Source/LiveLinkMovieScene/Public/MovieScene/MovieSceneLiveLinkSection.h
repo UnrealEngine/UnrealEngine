@@ -8,6 +8,8 @@
 
 #include "MovieSceneLiveLinkSection.generated.h"
 
+#define UE_API LIVELINKMOVIESCENE_API
+
 struct FMovieSceneEvalTemplatePtr;
 struct FMovieSceneFloatChannel;
 
@@ -21,16 +23,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /**
 * A movie scene section for all live link recorded data
 */
-UCLASS()
-class LIVELINKMOVIESCENE_API UMovieSceneLiveLinkSection : public UMovieSceneSection
+UCLASS(MinimalAPI)
+class UMovieSceneLiveLinkSection : public UMovieSceneSection
 {
 	GENERATED_BODY()
 
 public:
 
-	UMovieSceneLiveLinkSection(const FObjectInitializer& ObjectInitializer);
+	UE_API UMovieSceneLiveLinkSection(const FObjectInitializer& ObjectInitializer);
 
-	void Initialize(const FLiveLinkSubjectPreset& SubjectPreset, const TSharedPtr<FLiveLinkStaticDataStruct>& InStaticData);
+	UE_API void Initialize(const FLiveLinkSubjectPreset& SubjectPreset, const TSharedPtr<FLiveLinkStaticDataStruct>& InStaticData);
 	void SetSubjectName(const FName& InSubjectName) { SubjectPreset.Key.SubjectName = InSubjectName; }
 
 public:
@@ -38,41 +40,41 @@ public:
 	/**
 	 * Called when first created. Creates the channels required to represent this section
 	 */
-	int32 CreateChannelProxy();
+	UE_API int32 CreateChannelProxy();
 
 	/**
 	 * Called during loading. 
 	 */
-	void UpdateChannelProxy();
+	UE_API void UpdateChannelProxy();
 
-	void SetMask(const TArray<bool>& InChannelMask);
+	UE_API void SetMask(const TArray<bool>& InChannelMask);
 
-	void RecordFrame(FFrameNumber InFrameNumber, const FLiveLinkFrameDataStruct& InFrameData);
-	void FinalizeSection(bool bReduceKeys, const FKeyDataOptimizationParams& OptimizationParams);
+	UE_API void RecordFrame(FFrameNumber InFrameNumber, const FLiveLinkFrameDataStruct& InFrameData);
+	UE_API void FinalizeSection(bool bReduceKeys, const FKeyDataOptimizationParams& OptimizationParams);
 
 public:
-	static TArray<TSubclassOf<UMovieSceneLiveLinkSection>> GetMovieSectionForRole(const TSubclassOf<ULiveLinkRole>& RoleToSupport);
+	static UE_API TArray<TSubclassOf<UMovieSceneLiveLinkSection>> GetMovieSectionForRole(const TSubclassOf<ULiveLinkRole>& RoleToSupport);
 
-	virtual FMovieSceneEvalTemplatePtr CreateSectionTemplate(const UMovieScenePropertyTrack& InTrack) const;
+	UE_API virtual FMovieSceneEvalTemplatePtr CreateSectionTemplate(const UMovieScenePropertyTrack& InTrack) const;
 
 public:
 	//~ Begin UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostEditImport() override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostLoad() override;
 
 #if WITH_EDITOR
-	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject interface
 
 protected:
 
-	virtual int32 GetChannelCount() const;
+	UE_API virtual int32 GetChannelCount() const;
 
 private:
-	void ConvertPreRoleData();
+	UE_API void ConvertPreRoleData();
 
 public:
 
@@ -100,3 +102,5 @@ public:
 	TArray <FMovieSceneFloatChannel> PropertyFloatChannels_DEPRECATED;
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#undef UE_API

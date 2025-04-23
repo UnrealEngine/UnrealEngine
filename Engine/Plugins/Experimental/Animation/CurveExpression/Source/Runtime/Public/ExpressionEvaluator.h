@@ -6,6 +6,8 @@
 #include "Misc/TVariant.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API CURVEEXPRESSION_API
+
 template <typename OptionalType> struct TOptional;
 
 namespace CurveExpression::Evaluator
@@ -108,12 +110,12 @@ private:
  */
 
 
-class CURVEEXPRESSION_API FEngine
+class FEngine
 {
 public:
 	/** Parse an expression and either receive an error or a expression execution object that
 	 *  matches this evaluator. */
-	TVariant<FExpressionObject, FParseError> Parse(
+	UE_API TVariant<FExpressionObject, FParseError> Parse(
 		FStringView InExpression,
 		TFunction<TOptional<float>(FName InConstantName)> InConstantEvaluator = {} 
 		) const;
@@ -122,7 +124,7 @@ public:
 	 *  \param InExpressionObject The parsed expression object to evaluate.
 	 *  \param InConstantEvaluator A function that returns the value of a given constant, if it's known, or none otherwise.
 	 */
-	float Execute(
+	UE_API float Execute(
 		const FExpressionObject& InExpressionObject,
 		TFunctionRef<TOptional<float>(FName InConstantName)> InConstantEvaluator
 		) const;
@@ -130,14 +132,14 @@ public:
 	/** Evaluate an expression directly and returns the result. If the expression is incorrectly
 	 *  formed, then the optional return value holds nothing.
 	 */ 
-	TOptional<float> Evaluate(
+	UE_API TOptional<float> Evaluate(
 		FStringView InExpression,
 		TFunctionRef<TOptional<float>(FName InConstantName)> InConstantEvaluator
 		) const;
 
 	/** Verify an expression. Does not check for variable validity, only that the expression
 	 *  can be evaluated */
-	TOptional<FParseError> Verify(
+	UE_API TOptional<FParseError> Verify(
 		FStringView InExpression,
 		TFunction<TOptional<float>(FName InConstantName)> InConstantEvaluator = {} 
 		) const;
@@ -195,7 +197,7 @@ private:
 	/** Parse a floating point value and return the result (or error). Same semantics
 	 *  apply as with ParseToken.
 	 */
-	static FTokenParseResult ParseFloat(
+	static UE_API FTokenParseResult ParseFloat(
 		FStringView& InOutParseRange,
 		FStringView InExpression
 		);
@@ -203,7 +205,7 @@ private:
 	/** Parse a constant reference and return the result (or error). Same semantics
 	 *  apply as with ParseToken.
 	 */
-	static FTokenParseResult ParseIdentifier(
+	static UE_API FTokenParseResult ParseIdentifier(
 		FStringView& InOutParseRange,
 		FStringView InExpression
 		);
@@ -213,13 +215,13 @@ private:
 	 *  If the token was successfully parsed, then the given string view range gets updated
 	 *  with the new starting point at the end of the token just parsed
 	 */
-	static FTokenParseResult ParseToken(
+	static UE_API FTokenParseResult ParseToken(
 		FStringView& InOutParseRange,
 		FStringView InExpression
 		);
 
 	/** Helper function to get a text version of a token. */
-	static FString TokenToString(
+	static UE_API FString TokenToString(
 		const FToken& InToken
 		);
 	
@@ -248,3 +250,5 @@ static FArchive& operator<<(FArchive& Ar, CurveExpression::Evaluator::FExpressio
 	}
 	return Ar;
 }
+
+#undef UE_API

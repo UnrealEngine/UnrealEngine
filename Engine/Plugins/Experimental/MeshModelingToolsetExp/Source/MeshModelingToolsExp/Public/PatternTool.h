@@ -13,6 +13,8 @@
 #include "TransformTypes.h"
 #include "PatternTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UBaseAxisTranslationGizmo;
 class UAxisAngleGizmo;
 class UDragAlignmentMechanic;
@@ -32,22 +34,22 @@ class UComponentBoundTransformProxy;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UPatternToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
-	virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const override;
 
 	bool bEnableCreateISMCs = true;
 	
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -102,8 +104,8 @@ enum class EPatternToolAxisSpacingMode : uint8
 /**
  * Settings for the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternToolSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPatternToolSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -147,8 +149,8 @@ public:
 /**
  * Settings for Bounding Box adjustments in the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternTool_BoundingBoxSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPatternTool_BoundingBoxSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -168,8 +170,8 @@ public:
 /**
  * Settings for Linear Patterns in the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternTool_LinearSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPatternTool_LinearSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -201,8 +203,8 @@ public:
  * Settings for Grid Patterns in the Pattern Tool
  * TODO: maybe we can just re-use UPatternTool_LinearSettings for this??
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternTool_GridSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPatternTool_GridSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -254,8 +256,8 @@ public:
 /**
  * Settings for Radial Patterns in the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternTool_RadialSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPatternTool_RadialSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -298,8 +300,8 @@ public:
 /**
  * Settings for Per Element Rotation in the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternTool_RotationSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPatternTool_RotationSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -328,8 +330,8 @@ public:
 /**
  * Settings for Per Element Translation in the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternTool_TranslationSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPatternTool_TranslationSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -357,8 +359,8 @@ public:
 /**
  * Settings for Per Element Scale in the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternTool_ScaleSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPatternTool_ScaleSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -396,8 +398,8 @@ public:
 /**
  * Output Settings for the Pattern Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternTool_OutputSettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPatternTool_OutputSettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -430,26 +432,26 @@ public:
  * The output can be a single Actor per pattern Element, or combined into single
  * Actors in various ways depending on the input mesh type. 
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPatternTool : public UMultiSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UPatternTool : public UMultiSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
 public:
-	UPatternTool();
+	UE_API UPatternTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 	virtual bool CanAccept() const override { return true; }
 
-	virtual void SetEnableCreateISMCs(bool bEnable);
+	UE_API virtual void SetEnableCreateISMCs(bool bEnable);
 
 public:
 	UPROPERTY()
@@ -509,9 +511,9 @@ protected:
 	int32 GridExtentYWatcherIdx;
 	int32 RadiusWatcherIdx;
 
-	void OnTransformGizmoUpdated(UTransformProxy* Proxy, FTransform Transform);
-	void ResetTransformGizmoPosition();
-	void ReconstructTransformGizmos();
+	UE_API void OnTransformGizmoUpdated(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void ResetTransformGizmoPosition();
+	UE_API void ReconstructTransformGizmos();
 	
 	UPROPERTY()
 	TObjectPtr<UDragAlignmentMechanic> DragAlignmentMechanic = nullptr;
@@ -524,22 +526,22 @@ protected:
 
 	bool bPatternNeedsUpdating = false;
 	FDateTime LastPatternUpdateTime;
-	void MarkPatternDirty();
+	UE_API void MarkPatternDirty();
 
-	void OnSourceVisibilityToggled(bool bVisible);
-	void OnMainFrameUpdated();
-	void OnShapeUpdated();
-	void OnSingleAxisUpdated();
-	void OnSinglePlaneUpdated();
-	void OnSpacingModeUpdated();
-	void OnParametersUpdated();
-	void UpdatePattern();
-	void ComputeWorldTransform(FTransform& OutWorldTransform, const FTransform& InElementTransform, const FTransform& InPatternTransform) const;
-	void GetPatternTransforms_Linear(TArray<UE::Geometry::FTransformSRT3d>& TransformsOut);
-	void GetPatternTransforms_Grid(TArray<UE::Geometry::FTransformSRT3d>& TransformsOut);
-	void GetPatternTransforms_Radial(TArray<UE::Geometry::FTransformSRT3d>& TransformsOut);
+	UE_API void OnSourceVisibilityToggled(bool bVisible);
+	UE_API void OnMainFrameUpdated();
+	UE_API void OnShapeUpdated();
+	UE_API void OnSingleAxisUpdated();
+	UE_API void OnSinglePlaneUpdated();
+	UE_API void OnSpacingModeUpdated();
+	UE_API void OnParametersUpdated();
+	UE_API void UpdatePattern();
+	UE_API void ComputeWorldTransform(FTransform& OutWorldTransform, const FTransform& InElementTransform, const FTransform& InPatternTransform) const;
+	UE_API void GetPatternTransforms_Linear(TArray<UE::Geometry::FTransformSRT3d>& TransformsOut);
+	UE_API void GetPatternTransforms_Grid(TArray<UE::Geometry::FTransformSRT3d>& TransformsOut);
+	UE_API void GetPatternTransforms_Radial(TArray<UE::Geometry::FTransformSRT3d>& TransformsOut);
 
-	void RenderBoundingBoxes(IToolsContextRenderAPI* RenderAPI);
+	UE_API void RenderBoundingBoxes(IToolsContextRenderAPI* RenderAPI);
 	FToolDataVisualizer BoundingBoxVisualizer;
 	
 	struct FPatternElement
@@ -567,12 +569,12 @@ protected:
 	TArray<FPatternElement> Elements;
 	UE::Geometry::FAxisAlignedBox3d CombinedPatternBounds = UE::Geometry::FAxisAlignedBox3d::Empty();	// The bounding box that contains all of the elements' PatternBounds bounding boxes. Used for packed mode spacing
 
-	void ComputePatternBounds(int32 ElemIdx);
-	void ComputeCombinedPatternBounds();
+	UE_API void ComputePatternBounds(int32 ElemIdx);
+	UE_API void ComputeCombinedPatternBounds();
 
 	// Given an Element index and an FTransformSRT3d, determine the bounding box that contains the transformed underlying mesh
 	// BoundingBox is made empty before growing to contain the transformed mesh.
-	void ComputeBoundingBoxWithTransform(int32 ElemIdx, UE::Geometry::FAxisAlignedBox3d& BoundingBox, const UE::Geometry::FTransformSRT3d& Transform);
+	UE_API void ComputeBoundingBoxWithTransform(int32 ElemIdx, UE::Geometry::FAxisAlignedBox3d& BoundingBox, const UE::Geometry::FTransformSRT3d& Transform);
 	
 	bool bHaveNonUniformScaleElements = false;
 
@@ -595,23 +597,25 @@ protected:
 
 	
 	TMap<int32, FComponentSet> StaticMeshPools;
-	UStaticMeshComponent* GetPreviewStaticMesh(const FPatternElement& Element);
-	void ReturnStaticMeshes(FPatternElement& Element, FComponentSet& ComponentSet);
+	UE_API UStaticMeshComponent* GetPreviewStaticMesh(const FPatternElement& Element);
+	UE_API void ReturnStaticMeshes(FPatternElement& Element, FComponentSet& ComponentSet);
 
 	TMap<int32, FComponentSet> DynamicMeshPools;
-	UDynamicMeshComponent* GetPreviewDynamicMesh(const FPatternElement& Element);
-	void ReturnDynamicMeshes(FPatternElement& Element, FComponentSet& ComponentSet);
+	UE_API UDynamicMeshComponent* GetPreviewDynamicMesh(const FPatternElement& Element);
+	UE_API void ReturnDynamicMeshes(FPatternElement& Element, FComponentSet& ComponentSet);
 
-	void HideReturnedPreviewMeshes();
+	UE_API void HideReturnedPreviewMeshes();
 
 
 	UPROPERTY()
 	TObjectPtr<UPreviewGeometry> PreviewGeometry = nullptr;	// parent actor for all preview components
 
 
-	void InitializeElements();
-	void ResetPreviews();
-	void DestroyPreviews();
+	UE_API void InitializeElements();
+	UE_API void ResetPreviews();
+	UE_API void DestroyPreviews();
 
-	void EmitResults();
+	UE_API void EmitResults();
 };
+
+#undef UE_API

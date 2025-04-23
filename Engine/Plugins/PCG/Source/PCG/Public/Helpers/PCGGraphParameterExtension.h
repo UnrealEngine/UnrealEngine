@@ -4,8 +4,10 @@
 
 #include "StructUtils/PropertyBag.h"
 
+#define UE_API PCG_API
+
 /** Extension helper class to allow templatization without dirtying the PCGGraph.h file */
-class PCG_API FPCGGraphParameterExtension
+class FPCGGraphParameterExtension
 {
 	template <typename T> static bool constexpr StaticFail{false};
 
@@ -17,8 +19,8 @@ public:
 	static EPropertyBagResult SetGraphParameter(FInstancedPropertyBag& PropertyBag, const FName PropertyName, const T& Value) { static_assert(StaticFail<T>, "Invalid graph parameter type"); return EPropertyBagResult::PropertyNotFound; }
 
 	// Enum Objects are a special signature
-	static TValueOrError<uint64, EPropertyBagResult> GetGraphParameter(const FInstancedPropertyBag& PropertyBag, const FName PropertyName, const UEnum* Enum);
-	static EPropertyBagResult SetGraphParameter(FInstancedPropertyBag& PropertyBag, const FName PropertyName, const uint64& Value, const UEnum* Enum);
+	static UE_API TValueOrError<uint64, EPropertyBagResult> GetGraphParameter(const FInstancedPropertyBag& PropertyBag, const FName PropertyName, const UEnum* Enum);
+	static UE_API EPropertyBagResult SetGraphParameter(FInstancedPropertyBag& PropertyBag, const FName PropertyName, const uint64& Value, const UEnum* Enum);
 };
 
 // Template declarations necessary for DLL API
@@ -63,3 +65,5 @@ template<> PCG_API EPropertyBagResult FPCGGraphParameterExtension::SetGraphParam
 template<> PCG_API EPropertyBagResult FPCGGraphParameterExtension::SetGraphParameter(FInstancedPropertyBag& PropertyBag, const FName PropertyName, const FVector4& Value);
 template<> PCG_API EPropertyBagResult FPCGGraphParameterExtension::SetGraphParameter(FInstancedPropertyBag& PropertyBag, const FName PropertyName, const FVector2D& Value);
 template<> PCG_API EPropertyBagResult FPCGGraphParameterExtension::SetGraphParameter(FInstancedPropertyBag& PropertyBag, const FName PropertyName, const FQuat& Value);
+
+#undef UE_API

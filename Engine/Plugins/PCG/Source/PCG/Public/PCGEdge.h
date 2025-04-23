@@ -5,18 +5,20 @@
 
 #include "PCGEdge.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGNode;
 class UPCGPin;
 
-UCLASS(ClassGroup = (Procedural))
-class PCG_API UPCGEdge : public UObject
+UCLASS(MinimalAPI, ClassGroup = (Procedural))
+class UPCGEdge : public UObject
 {
 	GENERATED_BODY()
 public:
-	UPCGEdge(const FObjectInitializer& ObjectInitializer);
+	UE_API UPCGEdge(const FObjectInitializer& ObjectInitializer);
 
 	// ~Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	// ~End UObject interface
 
 	UPROPERTY()
@@ -39,7 +41,9 @@ public:
 	UPROPERTY()
 	TObjectPtr<UPCGPin> OutputPin;
 
-	bool IsValid() const;
-	UPCGPin* GetOtherPin(const UPCGPin* Pin);
-	const UPCGPin* GetOtherPin(const UPCGPin* Pin) const;
+	UE_API bool IsValid() const;
+	UE_API UPCGPin* GetOtherPin(const UPCGPin* Pin);
+	UE_API const UPCGPin* GetOtherPin(const UPCGPin* Pin) const;
 };
+
+#undef UE_API

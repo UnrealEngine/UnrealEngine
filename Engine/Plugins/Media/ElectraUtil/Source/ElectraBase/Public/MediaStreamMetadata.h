@@ -12,7 +12,7 @@
 namespace Electra
 {
 
-class ELECTRABASE_API IMediaStreamMetadata
+class IMediaStreamMetadata
 {
 public:
 	IMediaStreamMetadata() = default;

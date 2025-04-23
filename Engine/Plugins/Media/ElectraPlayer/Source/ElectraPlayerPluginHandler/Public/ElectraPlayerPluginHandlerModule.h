@@ -5,11 +5,15 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 
-class ELECTRAPLAYERPLUGINHANDLER_API FElectraPlayerPluginHandlerModule : public IModuleInterface
+#define UE_API ELECTRAPLAYERPLUGINHANDLER_API
+
+class FElectraPlayerPluginHandlerModule : public IModuleInterface
 {
 public:
 
 	/** IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 };
+
+#undef UE_API

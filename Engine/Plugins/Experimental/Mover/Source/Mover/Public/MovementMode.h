@@ -12,6 +12,8 @@
 #include "Templates/SubclassOf.h"
 #include "MovementMode.generated.h"
 
+#define UE_API MOVER_API
+
 
 /**
  * UMovementSettingsInterface: interface that must be implemented for any settings object to be shared between modes
@@ -33,29 +35,29 @@ public:
 /**
  * Base class for all movement modes, exposing simulation update methods for both C++ and blueprint extension
  */
-UCLASS(Abstract, Within = MoverComponent, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class MOVER_API UBaseMovementMode : public UObject
+UCLASS(MinimalAPI, Abstract, Within = MoverComponent, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UBaseMovementMode : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 	
-	virtual void OnRegistered(const FName ModeName);
-	virtual void OnUnregistered();
+	UE_API virtual void OnRegistered(const FName ModeName);
+	UE_API virtual void OnUnregistered();
 	
-	virtual void Activate();
-	virtual void Deactivate();
+	UE_API virtual void Activate();
+	UE_API virtual void Deactivate();
 	
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Generate Move"))
-	void GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const;
+	UE_API void GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const;
 
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Simulation Tick"))
-	void SimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState);
+	UE_API void SimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState);
 	
 	/** Gets the MoverComponent that owns this movement mode */
 	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Get Mover Component", ScriptName = GetMoverComponent))
-	UMoverComponent* K2_GetMoverComponent() const;
+	UE_API UMoverComponent* K2_GetMoverComponent() const;
 
 	/**
 	 * Gets the outer mover component of the indicated type. Does not check on the type or the presence of the MoverComp outer. Safe to call on CDOs.
@@ -85,10 +87,10 @@ public:
    	 * 
    	 * @return True if the TagToFind was found
    	 */
-	virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
+	UE_API virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
 	/** Settings object type that this mode depends on. May be shared with other movement modes. When the mode is added to a Mover Component, it will create a shared instance of this settings class. */
@@ -112,16 +114,16 @@ public:
 
 protected:
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Activated", ScriptName = "OnActivated"))
-	void K2_OnActivated();
+	UE_API void K2_OnActivated();
 
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Deactivated", ScriptName = "OnDeactivated"))
-	void K2_OnDeactivated();
+	UE_API void K2_OnDeactivated();
 	
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Registered", ScriptName = "OnRegistered"))
-	void K2_OnRegistered(const FName ModeName);
+	UE_API void K2_OnRegistered(const FName ModeName);
 
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Unregistered", ScriptName = "OnUnregistered"))
-	void K2_OnUnregistered();
+	UE_API void K2_OnUnregistered();
 
 	UE_DEPRECATED(5.6, "OnActivate() has been renamed to Activate().")
 	virtual void OnActivate() final {}
@@ -136,13 +138,15 @@ protected:
 /**
  * NullMovementMode: a default do-nothing mode used as a placeholder when no other mode is active
  */
- UCLASS(NotBlueprintable)
-class MOVER_API UNullMovementMode : public UBaseMovementMode
+ UCLASS(MinimalAPI, NotBlueprintable)
+class UNullMovementMode : public UBaseMovementMode
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
-	const static FName NullModeName;
+	UE_API const static FName NullModeName;
 };
+
+#undef UE_API

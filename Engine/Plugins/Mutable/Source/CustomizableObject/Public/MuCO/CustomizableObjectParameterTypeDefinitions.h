@@ -258,7 +258,7 @@ enum class ECustomizableObjectProjectorType : uint8
 
 
 USTRUCT(BlueprintType)
-struct CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector
+struct FCustomizableObjectProjector
 {
 	GENERATED_USTRUCT_BODY()
 

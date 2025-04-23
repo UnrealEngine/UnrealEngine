@@ -8,6 +8,8 @@
 #include "ISubmixBufferListener.h"
 #include "MotoSynthSourceAsset.generated.h"
 
+#define UE_API MOTOSYNTH_API
+
 class USoundWave;
 struct FPropertyChangedEvent;
 class UMotoSynthSource;
@@ -72,22 +74,22 @@ private:
  UMotoSynthSource
  UAsset used to represent Imported MotoSynth Sources
 */
-UCLASS()
-class MOTOSYNTH_API UMotoSynthSource : public UObject
+UCLASS(MinimalAPI)
+class UMotoSynthSource : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMotoSynthSource();
-	~UMotoSynthSource();
+	UE_API UMotoSynthSource();
+	UE_API ~UMotoSynthSource();
 	
 	//~ Begin UObject interface
 
 	// Needed to remove the data entry in the data manager
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 	// Used to register data w/ the data manager
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 
 #if WITH_EDITORONLY_DATA
@@ -180,19 +182,19 @@ public:
 
 #if WITH_EDITOR
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UFUNCTION(Category = "Grain Table", meta = (CallInEditor = "true"))
-	void PerformGrainTableAnalysis();
+	UE_API void PerformGrainTableAnalysis();
 
 	UFUNCTION(Category = "Grain Table", meta = (CallInEditor = "true"))
-	void PlayToneMatch();
+	UE_API void PlayToneMatch();
 
 	UFUNCTION(Category = "Grain Table", meta = (CallInEditor = "true"))
-	void StopToneMatch();
+	UE_API void StopToneMatch();
 
 	// Updates the source data from the associated USoundWave
-	void UpdateSourceData();
+	UE_API void UpdateSourceData();
 
 #endif // WITH_EDITOR
 
@@ -200,24 +202,24 @@ public:
  	uint32 GetDataID() const { return SourceDataID; }
 
 	// Retrieves the memory usage of this in MB that will be used at runtime (i.e. from data manager)
-	float GetRuntimeMemoryUsageMB() const;
+	UE_API float GetRuntimeMemoryUsageMB() const;
 
 protected:
 
-	uint32 GetNextSourceID() const;
-	void RegisterSourceData();
+	UE_API uint32 GetNextSourceID() const;
+	UE_API void RegisterSourceData();
 
 #if WITH_EDITOR
-	float GetCurrentRPMForSampleIndex(int32 CurrentSampleIndex);
-	void FilterSourceDataForAnalysis();
-	void DynamicsProcessForAnalysis();
-	void NormalizeForAnalysis();
-	void BuildGrainTableByRPMEstimation();
-	void BuildGrainTableByFFT();
+	UE_API float GetCurrentRPMForSampleIndex(int32 CurrentSampleIndex);
+	UE_API void FilterSourceDataForAnalysis();
+	UE_API void DynamicsProcessForAnalysis();
+	UE_API void NormalizeForAnalysis();
+	UE_API void BuildGrainTableByRPMEstimation();
+	UE_API void BuildGrainTableByFFT();
 
-	void WriteDebugDataToWaveFiles();
-	void WriteAnalysisBufferToWaveFile();
-	void WriteGrainTableDataToWaveFile();
+	UE_API void WriteDebugDataToWaveFiles();
+	UE_API void WriteAnalysisBufferToWaveFile();
+	UE_API void WriteGrainTableDataToWaveFile();
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -251,3 +253,5 @@ protected:
 	friend class FMotoSynthSourceConverter; // allow async worker to raise flags upon completion
 #endif
 };
+
+#undef UE_API

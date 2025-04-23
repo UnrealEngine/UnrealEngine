@@ -4,13 +4,17 @@
 
 #include "IMovieSceneObjectSpawner.h"
 
-class DAYSEQUENCE_API FDaySequenceActorSpawner : public IMovieSceneObjectSpawner
+#define UE_API DAYSEQUENCE_API
+
+class FDaySequenceActorSpawner : public IMovieSceneObjectSpawner
 {
 public:
-	static TSharedRef<IMovieSceneObjectSpawner> CreateObjectSpawner();
+	static UE_API TSharedRef<IMovieSceneObjectSpawner> CreateObjectSpawner();
 
 	// IMovieSceneObjectSpawner interface
-	virtual UClass* GetSupportedTemplateType() const override;
-	virtual UObject* SpawnObject(FMovieSceneSpawnable& Spawnable, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) override;
-	virtual void DestroySpawnedObject(UObject& Object) override;
+	UE_API virtual UClass* GetSupportedTemplateType() const override;
+	UE_API virtual UObject* SpawnObject(FMovieSceneSpawnable& Spawnable, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) override;
+	UE_API virtual void DestroySpawnedObject(UObject& Object) override;
 };
+
+#undef UE_API

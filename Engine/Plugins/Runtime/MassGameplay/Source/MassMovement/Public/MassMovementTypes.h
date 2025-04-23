@@ -12,7 +12,7 @@ namespace UE::MassMovement
 
 /** Reference to movement style in MassMovementSettings. */
 USTRUCT()
-struct MASSMOVEMENT_API FMassMovementStyleRef
+struct FMassMovementStyleRef
 {
 	GENERATED_BODY()
 
@@ -25,7 +25,7 @@ struct MASSMOVEMENT_API FMassMovementStyleRef
 
 /** Describes movement style name. */
 USTRUCT()
-struct MASSMOVEMENT_API FMassMovementStyle
+struct FMassMovementStyle
 {
 	GENERATED_BODY()
 
@@ -41,7 +41,7 @@ struct MASSMOVEMENT_API FMassMovementStyle
  * Same speed is assigned consistently for the same ID.
  */
 USTRUCT()
-struct MASSMOVEMENT_API FMassMovementStyleSpeedParameters
+struct FMassMovementStyleSpeedParameters
 {
 	GENERATED_BODY()
 
@@ -63,7 +63,7 @@ struct MASSMOVEMENT_API FMassMovementStyleSpeedParameters
 
 /** Movement style parameters. A movement style abstracts movement properties for specific style. Behaviors can refer to specific styles when handling speeds. */
 USTRUCT()
-struct MASSMOVEMENT_API FMassMovementStyleParameters
+struct FMassMovementStyleParameters
 {
 	GENERATED_BODY()
 

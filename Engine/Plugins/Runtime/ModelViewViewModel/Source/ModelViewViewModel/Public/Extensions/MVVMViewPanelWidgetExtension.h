@@ -7,20 +7,22 @@
 #include "MVVMViewClassExtension.h"
 #include "MVVMViewPanelWidgetExtension.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 class UMVVMView;
 class UPanelWidget;
 class UUserWidget;
 
-UCLASS()
-class MODELVIEWVIEWMODEL_API UMVVMPanelWidgetViewExtension : public UMVVMViewExtension
+UCLASS(MinimalAPI)
+class UMVVMPanelWidgetViewExtension : public UMVVMViewExtension
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(UMVVMViewPanelWidgetClassExtension* ClassExtension, UPanelWidget* PanelWidget);
+	UE_API void Initialize(UMVVMViewPanelWidgetClassExtension* ClassExtension, UPanelWidget* PanelWidget);
 
 	UFUNCTION(BlueprintCallable, Category = PanelWidget, meta = (AllowPrivateAccess = true, DisplayName = "Set Items", ViewmodelBlueprintWidgetExtension = "EntryViewModel"))
-	void BP_SetItems(const TArray<UObject*>& InItems);
+	UE_API void BP_SetItems(const TArray<UObject*>& InItems);
 
 private:
 	void SetViewModelOnEntryWidget(UUserWidget* EntryWidget, UObject* ViewModelObject, UUserWidget* OwningUserWidget);
@@ -35,15 +37,15 @@ private:
 	TObjectPtr<UMVVMViewPanelWidgetClassExtension> ClassExtension;
 };
 
-UCLASS()
-class MODELVIEWVIEWMODEL_API UMVVMViewPanelWidgetClassExtension : public UMVVMViewClassExtension
+UCLASS(MinimalAPI)
+class UMVVMViewPanelWidgetClassExtension : public UMVVMViewClassExtension
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UMVVMViewClassExtension overrides
-	virtual UMVVMViewExtension* ViewConstructed(UUserWidget* UserWidget, UMVVMView* View) override;
-	virtual void OnViewDestructed(UUserWidget* UserWidget, UMVVMView* View, UMVVMViewExtension* Extension) override;
+	UE_API virtual UMVVMViewExtension* ViewConstructed(UUserWidget* UserWidget, UMVVMView* View) override;
+	UE_API virtual void OnViewDestructed(UUserWidget* UserWidget, UMVVMView* View, UMVVMViewExtension* Extension) override;
 	//~ End UMVVMViewClassExtension overrides
 
 #if WITH_EDITOR
@@ -68,7 +70,7 @@ public:
 		TObjectPtr<UClass> EntryViewModelClass;
 	};
 
-	void Initialize(FInitPanelWidgetExtensionArgs InArgs);
+	UE_API void Initialize(FInitPanelWidgetExtensionArgs InArgs);
 
 #endif
 
@@ -120,3 +122,5 @@ private:
 	UPROPERTY()
 	FMVVMVCompiledFieldPath WidgetPath;
 };
+
+#undef UE_API

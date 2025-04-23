@@ -36,15 +36,15 @@ struct FRegisteredZoneGraphData
 };
 
 
-UCLASS()
-class ZONEGRAPH_API UZoneGraphSubsystem : public UTickableWorldSubsystem
+UCLASS(MinimalAPI)
+class UZoneGraphSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 public:
-	UZoneGraphSubsystem();
+	ZONEGRAPH_API UZoneGraphSubsystem();
 
-	FZoneGraphDataHandle RegisterZoneGraphData(AZoneGraphData& InZoneGraphData);
-	void UnregisterZoneGraphData(AZoneGraphData& InZoneGraphData);
+	ZONEGRAPH_API FZoneGraphDataHandle RegisterZoneGraphData(AZoneGraphData& InZoneGraphData);
+	ZONEGRAPH_API void UnregisterZoneGraphData(AZoneGraphData& InZoneGraphData);
 	TConstArrayView<FRegisteredZoneGraphData> GetRegisteredZoneGraphData() const { return RegisteredZoneGraphData; }
 
 #if WITH_EDITOR
@@ -54,7 +54,7 @@ public:
 	// Queries
 
 	// Returns Zone Graph data associated with specified handle.
-	const AZoneGraphData* GetZoneGraphData(const FZoneGraphDataHandle DataHandle) const;
+	ZONEGRAPH_API const AZoneGraphData* GetZoneGraphData(const FZoneGraphDataHandle DataHandle) const;
 
 	// Returns Zone Graph data storage associated with specified handle, or nullptr if not found.
 	const FZoneGraphStorage* GetZoneGraphStorage(const FZoneGraphDataHandle DataHandle) const
@@ -70,83 +70,83 @@ public:
 	}
 
 	// Find nearest lane that touches the query bounds. Finds results from all registered ZoneGraph data.
-	bool FindNearestLane(const FBox& QueryBounds, const FZoneGraphTagFilter TagFilter, FZoneGraphLaneLocation& OutLaneLocation, float& OutDistanceSqr) const;
+	ZONEGRAPH_API bool FindNearestLane(const FBox& QueryBounds, const FZoneGraphTagFilter TagFilter, FZoneGraphLaneLocation& OutLaneLocation, float& OutDistanceSqr) const;
 
 	// Find overlapping lanes that touches the query bounds. Finds results from all registered ZoneGraph data.
-	bool FindOverlappingLanes(const FBox& QueryBounds, const FZoneGraphTagFilter TagFilter, TArray<FZoneGraphLaneHandle>& OutLanes) const;
+	ZONEGRAPH_API bool FindOverlappingLanes(const FBox& QueryBounds, const FZoneGraphTagFilter TagFilter, TArray<FZoneGraphLaneHandle>& OutLanes) const;
 
 	// Find sections of lanes fully overlapping (including lane width). Finds results from all registered ZoneGraph data.
-	bool FindLaneOverlaps(const FVector& Center, const float Radius, const FZoneGraphTagFilter TagFilter, TArray<FZoneGraphLaneSection>& OutLaneSections) const;
+	ZONEGRAPH_API bool FindLaneOverlaps(const FVector& Center, const float Radius, const FZoneGraphTagFilter TagFilter, TArray<FZoneGraphLaneSection>& OutLaneSections) const;
 	
 	// Moves LaneLocation along a lane.
-	bool AdvanceLaneLocation(const FZoneGraphLaneLocation& InLaneLocation, const float AdvanceDistance, FZoneGraphLaneLocation& OutLaneLocation) const;
+	ZONEGRAPH_API bool AdvanceLaneLocation(const FZoneGraphLaneLocation& InLaneLocation, const float AdvanceDistance, FZoneGraphLaneLocation& OutLaneLocation) const;
 
 	// Returns point at a distance along a specific lane.
-	bool CalculateLocationAlongLane(const FZoneGraphLaneHandle LaneHandle, const float Distance, FZoneGraphLaneLocation& OutLaneLocation) const;
+	ZONEGRAPH_API bool CalculateLocationAlongLane(const FZoneGraphLaneHandle LaneHandle, const float Distance, FZoneGraphLaneLocation& OutLaneLocation) const;
 
 	// Find nearest location on a specific lane.
-	bool FindNearestLocationOnLane(const FZoneGraphLaneHandle LaneHandle, const FBox& Bounds, FZoneGraphLaneLocation& OutLaneLocation, float& OutDistanceSqr) const;
+	ZONEGRAPH_API bool FindNearestLocationOnLane(const FZoneGraphLaneHandle LaneHandle, const FBox& Bounds, FZoneGraphLaneLocation& OutLaneLocation, float& OutDistanceSqr) const;
 
 	// Find nearest location on a specific lane.
-	bool FindNearestLocationOnLane(const FZoneGraphLaneHandle LaneHandle, const FVector& Center, const float Range, FZoneGraphLaneLocation& OutLaneLocation, float& OutDistanceSqr) const;
+	ZONEGRAPH_API bool FindNearestLocationOnLane(const FZoneGraphLaneHandle LaneHandle, const FVector& Center, const float Range, FZoneGraphLaneLocation& OutLaneLocation, float& OutDistanceSqr) const;
 
 	// returns true if lane handle is valid.
-	bool IsLaneValid(const FZoneGraphLaneHandle LaneHandle) const;
+	ZONEGRAPH_API bool IsLaneValid(const FZoneGraphLaneHandle LaneHandle) const;
 
 	// Returns the length of a specific lane.
-	bool GetLaneLength(const FZoneGraphLaneHandle LaneHandle, float& OutLength) const;
+	ZONEGRAPH_API bool GetLaneLength(const FZoneGraphLaneHandle LaneHandle, float& OutLength) const;
 
 	// Returns the width of a specific lane.
-	bool GetLaneWidth(const FZoneGraphLaneHandle LaneHandle, float& OutWidth) const;
+	ZONEGRAPH_API bool GetLaneWidth(const FZoneGraphLaneHandle LaneHandle, float& OutWidth) const;
 
 	// Returns the Tags of a specific lane.
-	bool GetLaneTags(const FZoneGraphLaneHandle LaneHandle, FZoneGraphTagMask& OutTags) const;
+	ZONEGRAPH_API bool GetLaneTags(const FZoneGraphLaneHandle LaneHandle, FZoneGraphTagMask& OutTags) const;
 
 	// Returns all links to connected lanes of a specific lane.
-	bool GetLinkedLanes(const FZoneGraphLaneHandle LaneHandle, const EZoneLaneLinkType Types, const EZoneLaneLinkFlags IncludeFlags, const EZoneLaneLinkFlags ExcludeFlags, TArray<FZoneGraphLinkedLane>& OutLinkedLanes) const;
+	ZONEGRAPH_API bool GetLinkedLanes(const FZoneGraphLaneHandle LaneHandle, const EZoneLaneLinkType Types, const EZoneLaneLinkFlags IncludeFlags, const EZoneLaneLinkFlags ExcludeFlags, TArray<FZoneGraphLinkedLane>& OutLinkedLanes) const;
 
 	// Returns handle to first linked lane matching the connection type and flags.
-	bool GetFirstLinkedLane(const FZoneGraphLaneHandle LaneHandle, const EZoneLaneLinkType Types, const EZoneLaneLinkFlags IncludeFlags, const EZoneLaneLinkFlags ExcludeFlags, FZoneGraphLinkedLane& OutLinkedLane) const;
+	ZONEGRAPH_API bool GetFirstLinkedLane(const FZoneGraphLaneHandle LaneHandle, const EZoneLaneLinkType Types, const EZoneLaneLinkFlags IncludeFlags, const EZoneLaneLinkFlags ExcludeFlags, FZoneGraphLinkedLane& OutLinkedLane) const;
 
 	// Returns bounds of all ZoneGraph data.
-	FBox GetCombinedBounds() const;
+	ZONEGRAPH_API FBox GetCombinedBounds() const;
 	
 	// Tags
 	
 	// Returns tag based on name.
-	FZoneGraphTag GetTagByName(FName TagName) const;
+	ZONEGRAPH_API FZoneGraphTag GetTagByName(FName TagName) const;
 
 	// Returns the name of a specific tag.
-	FName GetTagName(FZoneGraphTag Tag) const;
+	ZONEGRAPH_API FName GetTagName(FZoneGraphTag Tag) const;
 
 	// Returns info about a specific tag.
-	const FZoneGraphTagInfo* GetTagInfo(FZoneGraphTag Tag) const;
+	ZONEGRAPH_API const FZoneGraphTagInfo* GetTagInfo(FZoneGraphTag Tag) const;
 
 	// Returns all tag infos
-	TConstArrayView<FZoneGraphTagInfo> GetTagInfos() const;
+	ZONEGRAPH_API TConstArrayView<FZoneGraphTagInfo> GetTagInfos() const;
 
 #if WITH_EDITOR
 	virtual bool IsTickableInEditor() const override { return true; }
 #endif /* WITH_EDITOR */
 
 protected:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void PostInitialize() override;
-	virtual void Deinitialize() override;
-	virtual void Tick(float DeltaTime) override;
-	virtual TStatId GetStatId() const override;
+	ZONEGRAPH_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	ZONEGRAPH_API virtual void PostInitialize() override;
+	ZONEGRAPH_API virtual void Deinitialize() override;
+	ZONEGRAPH_API virtual void Tick(float DeltaTime) override;
+	ZONEGRAPH_API virtual TStatId GetStatId() const override;
 	
-	void RemoveRegisteredDataItem(const int32 Index);
-	void UnregisterStaleZoneGraphDataInstances();
-	void RegisterZoneGraphDataInstances();
+	ZONEGRAPH_API void RemoveRegisteredDataItem(const int32 Index);
+	ZONEGRAPH_API void UnregisterStaleZoneGraphDataInstances();
+	ZONEGRAPH_API void RegisterZoneGraphDataInstances();
 #if WITH_EDITOR
-	void OnActorMoved(AActor* Actor);
-	void OnRequestRebuild();
-	void SpawnMissingZoneGraphData();
+	ZONEGRAPH_API void OnActorMoved(AActor* Actor);
+	ZONEGRAPH_API void OnRequestRebuild();
+	ZONEGRAPH_API void SpawnMissingZoneGraphData();
 
 	/** Rebuilds the graph.  
 	 * @param bForceRebuild Settings this flag will force rebuild even if the data may be up to date. */
-	void RebuildGraph(const bool bForceRebuild = false);
+	ZONEGRAPH_API void RebuildGraph(const bool bForceRebuild = false);
 #endif // WITH_EDITOR
 
 	FCriticalSection DataRegistrationSection;

@@ -9,9 +9,11 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneShapeComponent.generated.h"
 
+#define UE_API ZONEGRAPH_API
+
 
 /** Custom serialization version for ZoneShapeComponent */
-struct ZONEGRAPH_API FZoneShapeCustomVersion
+struct FZoneShapeCustomVersion
 {
 	enum Type
 	{
@@ -26,80 +28,80 @@ struct ZONEGRAPH_API FZoneShapeCustomVersion
 	};
 
 	/** The GUID for this custom version number */
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FZoneShapeCustomVersion() {}
 };
 
 
-UCLASS(ClassGroup = Custom, BlueprintType, ShowCategories = (Mobility), HideCategories = (Physics, Collision, Lighting, Rendering, Mobile), meta = (BlueprintSpawnableComponent))
-class ZONEGRAPH_API UZoneShapeComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, ClassGroup = Custom, BlueprintType, ShowCategories = (Mobility), HideCategories = (Physics, Collision, Lighting, Rendering, Mobile), meta = (BlueprintSpawnableComponent))
+class UZoneShapeComponent : public UPrimitiveComponent
 {
 	GENERATED_BODY()
 public:
-	UZoneShapeComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UZoneShapeComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual bool IsEditorOnly() const override { return true; }
 
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
 
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
 	DECLARE_EVENT(UZoneShapeComponent, FOnShapeDataChanged);
 	FOnShapeDataChanged& OnShapeDataChanged() { return ShapeDataChangedEvent; }
 
-	virtual void PostEditImport() override;
-	virtual void PostEditUndo() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 #if !UE_BUILD_SHIPPING
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End UPrimitiveComponent Interface.
 #endif
 
 	/** Updates shape, calculates auto tangents, and adjusts lane points to match the lane templates, updates connectors and connections. */
-	void UpdateShape();
+	UE_API void UpdateShape();
 
 	/** Updates shape connectors from the points. */
-	void UpdateShapeConnectors();
+	UE_API void UpdateShapeConnectors();
 
 	/** Updates how shape connectors are connected to other shapes. */
-	void UpdateConnectedShapes();
+	UE_API void UpdateConnectedShapes();
 
 	/** Updates how shape connectors are connected to other shapes. In case a connection is found, the mating shape is updated too. */
-	void UpdateMatingConnectedShapes();
+	UE_API void UpdateMatingConnectedShapes();
 
 	/** Calculates rotation and tangent for a specific point.
 	 * @param PointIndex index of the point to update
 	 */
-	void UpdatePointRotationAndTangent(int32 PointIndex);
+	UE_API void UpdatePointRotationAndTangent(int32 PointIndex);
 
 	/** Returns true if the shape is closed form. */
-	bool IsShapeClosed() const;
+	UE_API bool IsShapeClosed() const;
 
 	/** Adds new one if one does not exists
 	 * @param NewLaneProfileRef New profile to add.
 	 * @return index to the lane profile, or INDEX_NONE if new lane template could not be added.
 	 */
-	int32 AddUniquePerPointLaneProfile(const FZoneLaneProfileRef& NewLaneProfileRef);
+	UE_API int32 AddUniquePerPointLaneProfile(const FZoneLaneProfileRef& NewLaneProfileRef);
 
 	/** Removes unused items from the per point lane template array. */
-	void CompactPerPointLaneProfiles();
+	UE_API void CompactPerPointLaneProfiles();
 
 	/** Removes per point lane templates. */
-	void ClearPerPointLaneProfiles();
+	UE_API void ClearPerPointLaneProfiles();
 
 	/** @return The shape template used for the spline shape. */
-	void GetSplineLaneProfile(FZoneLaneProfile& OutLaneProfile) const;
+	UE_API void GetSplineLaneProfile(FZoneLaneProfile& OutLaneProfile) const;
 
 	/** @return Lane template for each point in the polygon shape. */
-	void GetPolygonLaneProfiles(TArray<FZoneLaneProfile>& OutLaneProfiles) const;
+	UE_API void GetPolygonLaneProfiles(TArray<FZoneLaneProfile>& OutLaneProfiles) const;
 
 	/** @return Lane profile which is used for spline lanes, and polygon points which are set to Inherit. */
 	const FZoneLaneProfileRef& GetCommonLaneProfile() { return LaneProfile; }
@@ -131,7 +133,7 @@ public:
 	TConstArrayView<FZoneShapeConnection> GetConnectedShapes() const { return ConnectedShapes; }
 
 	/** @return Connector at the given point. */
-	const FZoneShapeConnector* GetShapeConnectorByPointIndex(int32 PointIndex) const;
+	UE_API const FZoneShapeConnector* GetShapeConnectorByPointIndex(int32 PointIndex) const;
 
 	/** @return Shape type. */
 	UFUNCTION(Category = Zone, BlueprintPure)
@@ -176,7 +178,7 @@ public:
 
 #if WITH_EDITOR
 	/** @return Hash value of the shape data. Can be used to determine if the shape has changed. */
-	uint32 GetShapeHash() const;
+	UE_API uint32 GetShapeHash() const;
 #endif
 
 private:
@@ -218,7 +220,7 @@ private:
 	TArray<FZoneShapeConnection> ConnectedShapes;
 
 #if WITH_EDITOR
-	void OnLaneProfileChanged(const FZoneLaneProfileRef& ChangedLaneProfileRef);
+	UE_API void OnLaneProfileChanged(const FZoneLaneProfileRef& ChangedLaneProfileRef);
 
 	FDelegateHandle OnLaneProfileChangedHandle;
 #endif
@@ -227,3 +229,5 @@ private:
 	FOnShapeDataChanged ShapeDataChangedEvent;
 #endif
 };
+
+#undef UE_API

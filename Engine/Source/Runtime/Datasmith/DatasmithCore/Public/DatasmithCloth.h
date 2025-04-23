@@ -11,6 +11,8 @@
 #include "UObject/NameTypes.h"
 #include "DatasmithCloth.generated.h"
 
+#define UE_API DATASMITHCORE_API
+
 class FDatasmithMesh;
 class UActorComponent;
 
@@ -96,8 +98,8 @@ public:
 
 
 /** Modular cloth asset factory base class. */
-UCLASS(Abstract)
-class DATASMITHCORE_API UDatasmithClothAssetFactory : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UDatasmithClothAssetFactory : public UObject
 {
 	GENERATED_BODY()
 
@@ -108,24 +110,24 @@ public:
 	virtual ~UDatasmithClothAssetFactory() = default;
 
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual UObject* CreateClothAsset(UObject* Outer, const FName& Name, EObjectFlags Flags) const
+	UE_API virtual UObject* CreateClothAsset(UObject* Outer, const FName& Name, EObjectFlags Flags) const
 	PURE_VIRTUAL(UDatasmithClothAssetFactory::CreateClothAsset, return nullptr;);
 
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual UObject* DuplicateClothAsset(UObject* ClothAsset, UObject* Outer, const FName& Name) const
+	UE_API virtual UObject* DuplicateClothAsset(UObject* ClothAsset, UObject* Outer, const FName& Name) const
 	PURE_VIRTUAL(UDatasmithClothAssetFactory::DuplicateClothAsset, return nullptr;);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual void InitializeClothAsset(UObject* ClothAsset, const FDatasmithCloth& DatasmithCloth) const
+	UE_API virtual void InitializeClothAsset(UObject* ClothAsset, const FDatasmithCloth& DatasmithCloth) const
 	PURE_VIRTUAL(UDatasmithClothAssetFactory::InitializeClothAsset, );
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 
 /** Modular cloth component factory base class. */
-UCLASS(Abstract)
-class DATASMITHCORE_API UDatasmithClothComponentFactory : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UDatasmithClothComponentFactory : public UObject
 {
 	GENERATED_BODY()
 
@@ -136,11 +138,11 @@ public:
 	virtual ~UDatasmithClothComponentFactory() = default;
 
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual USceneComponent* CreateClothComponent(UObject* Outer) const
+	UE_API virtual USceneComponent* CreateClothComponent(UObject* Outer) const
 	PURE_VIRTUAL(UDatasmithClothComponentFactory::CreateClothComponent, return nullptr;);
 
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	virtual void InitializeClothComponent(USceneComponent* ClothComponent, UObject* ClothAsset, USceneComponent* RootComponent) const
+	UE_API virtual void InitializeClothComponent(USceneComponent* ClothComponent, UObject* ClothAsset, USceneComponent* RootComponent) const
 	PURE_VIRTUAL(UDatasmithClothComponentFactory::InitializeClothComponent, );
 };
 
@@ -159,3 +161,5 @@ public:
 	virtual TSubclassOf<UDatasmithClothAssetFactory> GetClothAssetFactoryClass() const = 0;
 	virtual TSubclassOf<UDatasmithClothComponentFactory> GetClothComponentFactoryClass() const = 0;
 };
+
+#undef UE_API

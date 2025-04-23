@@ -6,6 +6,8 @@
 
 #include "PCGIntersectionData.generated.h"
 
+#define UE_API PCG_API
+
 UENUM()
 enum class EPCGIntersectionDensityFunction : uint8
 {
@@ -16,47 +18,47 @@ enum class EPCGIntersectionDensityFunction : uint8
 /**
 * Generic intersection class that delays operations as long as possible.
 */
-UCLASS(BlueprintType, ClassGroup=(Procedural))
-class PCG_API UPCGIntersectionData : public UPCGSpatialDataWithPointCache
+UCLASS(MinimalAPI, BlueprintType, ClassGroup=(Procedural))
+class UPCGIntersectionData : public UPCGSpatialDataWithPointCache
 {
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	void Initialize(const UPCGSpatialData* InA, const UPCGSpatialData* InB);
+	UE_API void Initialize(const UPCGSpatialData* InA, const UPCGSpatialData* InB);
 
 	// ~Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostLoad();
+	UE_API virtual void PostLoad();
 #endif
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Spatial; }
-	virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const override;
+	UE_API virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const override;
 
 protected:
-	virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const override;
-	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	UE_API virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const override;
+	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 
 public:
 	//~Begin UPCGSpatialData interface
-	virtual int GetDimension() const override;
-	virtual FBox GetBounds() const override;
-	virtual FBox GetStrictBounds() const override;
-	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
-	virtual bool HasNonTrivialTransform() const override;
-	virtual const UPCGSpatialData* FindFirstConcreteShapeFromNetwork() const override;
+	UE_API virtual int GetDimension() const override;
+	UE_API virtual FBox GetBounds() const override;
+	UE_API virtual FBox GetStrictBounds() const override;
+	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	UE_API virtual bool HasNonTrivialTransform() const override;
+	UE_API virtual const UPCGSpatialData* FindFirstConcreteShapeFromNetwork() const override;
 
 protected:
-	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
-	virtual void InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
+	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	UE_API virtual void InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
 	//~End UPCGSpatialData interface
 
 public:
 	//~Begin UPCGSpatialDataWithPointCache interface
-	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
-	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
+	UE_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
+	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	//~End UPCGSpatialDataWithPointCache interface
 
 public:
@@ -70,8 +72,8 @@ public:
 	TObjectPtr<const UPCGSpatialData> B = nullptr;
 
 protected:
-	UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
-	UPCGBasePointData* CreateAndFilterPointData(FPCGContext* Context, const UPCGSpatialData* X, const UPCGSpatialData* Y, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+	UE_API UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+	UE_API UPCGBasePointData* CreateAndFilterPointData(FPCGContext* Context, const UPCGSpatialData* X, const UPCGSpatialData* Y, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 	UPROPERTY()
 	FBox CachedBounds = FBox(EForceInit::ForceInit);
@@ -95,3 +97,5 @@ private:
 	const UPCGSpatialData* RawPointerB = nullptr;
 #endif
 };
+
+#undef UE_API

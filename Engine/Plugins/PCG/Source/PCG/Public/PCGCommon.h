@@ -6,6 +6,8 @@
 
 #include "PCGCommon.generated.h"
 
+#define UE_API PCG_API
+
 using FPCGTaskId = uint64;
 static const FPCGTaskId InvalidPCGTaskId = (uint64)-1;
 
@@ -383,16 +385,16 @@ enum class EPCGEditorDirtyMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct PCG_API FPCGRuntimeGenerationRadii
+struct FPCGRuntimeGenerationRadii
 {
 	GENERATED_BODY()
 
 public:
 	/** Get the runtime generation radius for the given grid size. */
-	double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	UE_API double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
 	/** Compute the runtime cleanup radius for the given grid size. */
-	double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	UE_API double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
 	static constexpr double DefaultGenerationRadiusMultiplier = 2.0;
 	static constexpr double DefaultCleanupRadiusMultiplier = 1.1;
@@ -623,14 +625,14 @@ struct FPCGScheduleGenericParams
 };
 
 /** A handle to a call stack which holds onto the stack memory. */
-struct PCG_API FPCGStackHandle
+struct FPCGStackHandle
 {
 	FPCGStackHandle() = default;
-	FPCGStackHandle(TSharedPtr<const FPCGStackContext> InStackContext, int32 InStackIndex);
+	UE_API FPCGStackHandle(TSharedPtr<const FPCGStackContext> InStackContext, int32 InStackIndex);
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
-	const FPCGStack* GetStack() const;
+	UE_API const FPCGStack* GetStack() const;
 
 private:
 	TSharedPtr<const FPCGStackContext> StackContext;
@@ -654,3 +656,5 @@ private:
 #define PCG_EXECUTION_CACHE_VALIDATION_CHECK(PCGComponent)
 
 #endif // PCG_EXECUTION_CACHE_VALIDATION_ENABLED
+
+#undef UE_API

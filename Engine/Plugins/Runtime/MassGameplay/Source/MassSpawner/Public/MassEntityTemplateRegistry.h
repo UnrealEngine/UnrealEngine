@@ -20,7 +20,7 @@ class UWorld;
 class UMassEntityTraitBase;
 
 USTRUCT()
-struct MASSSPAWNER_API FMassMissingTraitMessage
+struct FMassMissingTraitMessage
 {
 	GENERATED_BODY()
 
@@ -37,7 +37,7 @@ struct MASSSPAWNER_API FMassMissingTraitMessage
 };
 
 USTRUCT()
-struct MASSSPAWNER_API FMassDuplicateElementsMessage
+struct FMassDuplicateElementsMessage
 {
 	GENERATED_BODY()
 #if WITH_EDITORONLY_DATA
@@ -372,40 +372,40 @@ private:
  * Represents a repository storing all the FMassEntityTemplate that have been created and registered as part of FMassEntityConfig
  * processing or via custom code (like we do in InstancedActors plugin).
  */
-struct MASSSPAWNER_API FMassEntityTemplateRegistry
+struct FMassEntityTemplateRegistry
 {
 	// @todo consider TFunction instead
 	DECLARE_DELEGATE_ThreeParams(FStructToTemplateBuilderDelegate, const UWorld* /*World*/, const FConstStructView /*InStructInstance*/, FMassEntityTemplateBuildContext& /*BuildContext*/);
 
-	explicit FMassEntityTemplateRegistry(UObject* InOwner = nullptr);
+	MASSSPAWNER_API explicit FMassEntityTemplateRegistry(UObject* InOwner = nullptr);
 
 	/** Initializes and stores the EntityManager the templates will be associated with. Needs to be called before any template operations.
 	 *  Note that the function will only let users set the EntityManager once. Once it's set the subsequent calls will
 	 *  have no effect. If attempting to set a different EntityManaget an ensure will trigger. */
-	void Initialize(const TSharedPtr<FMassEntityManager>& InEntityManager);
+	MASSSPAWNER_API void Initialize(const TSharedPtr<FMassEntityManager>& InEntityManager);
 
-	void ShutDown();
+	MASSSPAWNER_API void ShutDown();
 
-	UWorld* GetWorld() const;
+	MASSSPAWNER_API UWorld* GetWorld() const;
 
-	static FStructToTemplateBuilderDelegate& FindOrAdd(const UScriptStruct& DataType);
+	static MASSSPAWNER_API FStructToTemplateBuilderDelegate& FindOrAdd(const UScriptStruct& DataType);
 
 	/** Removes all the cached template instances */
-	void DebugReset();
+	MASSSPAWNER_API void DebugReset();
 
-	const TSharedRef<FMassEntityTemplate>* FindTemplateFromTemplateID(FMassEntityTemplateID TemplateID) const;
+	MASSSPAWNER_API const TSharedRef<FMassEntityTemplate>* FindTemplateFromTemplateID(FMassEntityTemplateID TemplateID) const;
 
 	/**
 	 * Adds a template based on TemplateData
 	 */
-	const TSharedRef<FMassEntityTemplate>& FindOrAddTemplate(FMassEntityTemplateID TemplateID, FMassEntityTemplateData&& TemplateData);
+	MASSSPAWNER_API const TSharedRef<FMassEntityTemplate>& FindOrAddTemplate(FMassEntityTemplateID TemplateID, FMassEntityTemplateData&& TemplateData);
 
-	void DestroyTemplate(FMassEntityTemplateID TemplateID);
+	MASSSPAWNER_API void DestroyTemplate(FMassEntityTemplateID TemplateID);
 
 	FMassEntityManager& GetEntityManagerChecked() { check(EntityManager); return *EntityManager; }
 
 protected:
-	static TMap<const UScriptStruct*, FStructToTemplateBuilderDelegate> StructBasedBuilders;
+	static MASSSPAWNER_API TMap<const UScriptStruct*, FStructToTemplateBuilderDelegate> StructBasedBuilders;
 
 	TMap<FMassEntityTemplateID, TSharedRef<FMassEntityTemplate>> TemplateIDToTemplateMap;
 

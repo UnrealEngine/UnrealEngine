@@ -7,6 +7,8 @@
 
 #include "PCGPinPropertiesGPU.generated.h"
 
+#define UE_API PCG_API
+
 /** Method for initializing an output pin. */
 UENUM()
 enum class EPCGPinInitMode : uint8
@@ -122,7 +124,7 @@ struct FPCGPinPropertiesGPUStruct
 
 /** An extension of the pin properties that adds hints for GPU specific properties, such as buffer size and data layout. */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGPinPropertiesGPU : public FPCGPinProperties
+struct FPCGPinPropertiesGPU : public FPCGPinProperties
 {
 	GENERATED_BODY()
 
@@ -137,10 +139,10 @@ public:
 		: FPCGPinProperties(InPinProps.Label, InPinProps.AllowedTypes)
 	{}
 
-	uint32 GetElementCountMultiplier() const;
+	UE_API uint32 GetElementCountMultiplier() const;
 
 #if WITH_EDITOR
-	bool CanEditChange(const FEditPropertyChain& PropertyChain) const;
+	UE_API bool CanEditChange(const FEditPropertyChain& PropertyChain) const;
 #endif
 
 public:
@@ -156,3 +158,5 @@ struct TStructOpsTypeTraits<FPCGPinPropertiesGPU> : public TStructOpsTypeTraitsB
 		WithCanEditChange = true,
 	};
 };
+
+#undef UE_API

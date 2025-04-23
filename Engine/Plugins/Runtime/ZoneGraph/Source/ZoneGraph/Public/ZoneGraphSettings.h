@@ -4,6 +4,8 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphSettings.generated.h"
 
+#define UE_API ZONEGRAPH_API
+
 namespace UE::ZoneGraph::Helpers
 {
 ZONEGRAPH_API FName GetTagName(const FZoneGraphTag Tag);
@@ -13,26 +15,26 @@ ZONEGRAPH_API FString GetTagMaskString(const FZoneGraphTagMask TagMask, const TC
 /**
  * Implements the settings for the ZoneGraph plugin.
  */
-UCLASS(config = Plugins, defaultconfig, DisplayName = "Zone Graph")
-class ZONEGRAPH_API UZoneGraphSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Plugins, defaultconfig, DisplayName = "Zone Graph")
+class UZoneGraphSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 public:
-	UZoneGraphSettings(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UZoneGraphSettings(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	const TArray<FZoneLaneProfile>& GetLaneProfiles() const { return LaneProfiles; }
 
-	const FZoneLaneProfile* GetLaneProfileByRef(const FZoneLaneProfileRef& LaneProfileRef) const;
-	const FZoneLaneProfile* GetLaneProfileByID(const FGuid& ID) const;
+	UE_API const FZoneLaneProfile* GetLaneProfileByRef(const FZoneLaneProfileRef& LaneProfileRef) const;
+	UE_API const FZoneLaneProfile* GetLaneProfileByID(const FGuid& ID) const;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
-	const FZoneLaneProfile* GetDefaultLaneProfile() const;
+	UE_API const FZoneLaneProfile* GetDefaultLaneProfile() const;
 #endif
 
-	TConstArrayView<FZoneGraphTagInfo> GetTagInfos() const;
-	void GetValidTagInfos(TArray<FZoneGraphTagInfo>& OutInfos) const;
+	UE_API TConstArrayView<FZoneGraphTagInfo> GetTagInfos() const;
+	UE_API void GetValidTagInfos(TArray<FZoneGraphTagInfo>& OutInfos) const;
 
 	FZoneGraphTagMask GetVisualizedTags() const { return VisualizedTags; }
 
@@ -46,7 +48,7 @@ public:
 	/** Calculates hash values from all build settings Can be used to determine if the settings have changed between builds.
 	 * Use property meta tag "ExcludeFromHash" to exclude non build related properties.
 	 * @return Hash value of all build related settings. */
-	uint32 GetBuildHash() const;
+	UE_API uint32 GetBuildHash() const;
 #endif
 
 protected:
@@ -71,3 +73,5 @@ protected:
 	UPROPERTY(EditAnywhere, config, Category = ZoneGraph)
 	bool bBuildZoneGraphWhileEditing = false;
 };
+
+#undef UE_API

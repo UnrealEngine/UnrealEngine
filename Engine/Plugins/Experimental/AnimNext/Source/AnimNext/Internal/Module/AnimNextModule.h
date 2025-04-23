@@ -11,6 +11,8 @@
 
 #include "AnimNextModule.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 class UEdGraph;
 class UAnimNextModule;
 class UAnimGraphNode_AnimNextGraph;
@@ -42,22 +44,22 @@ namespace UE::AnimNext::Editor
 }
 
 // Root asset represented by a component when instantiated
-UCLASS(BlueprintType)
-class ANIMNEXT_API UAnimNextModule : public UAnimNextDataInterface
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimNextModule : public UAnimNextDataInterface
 {
 	GENERATED_BODY()
 
 public:
-	UAnimNextModule(const FObjectInitializer& ObjectInitializer);
+	UE_API UAnimNextModule(const FObjectInitializer& ObjectInitializer);
 
 	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 
 #if WITH_EDITORONLY_DATA
 	// Delegate called in editor when a module is compiled
 	using FOnModuleCompiled = TTSMulticastDelegate<void(UAnimNextModule*)>;
-	static FOnModuleCompiled& OnModuleCompiled();
+	static UE_API FOnModuleCompiled& OnModuleCompiled();
 #endif
 
 protected:
@@ -91,3 +93,5 @@ protected:
 	FInstancedPropertyBag PropertyBag_DEPRECATED;
 #endif
 };
+
+#undef UE_API

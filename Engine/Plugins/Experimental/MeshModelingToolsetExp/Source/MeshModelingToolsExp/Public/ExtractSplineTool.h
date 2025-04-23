@@ -16,6 +16,8 @@
 
 #include "ExtractSplineTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UGenerateCrossSectionOpFactory;
 class UPreviewGeometry;
 class UPolygonSelectionMechanic;
@@ -39,8 +41,8 @@ enum class EExtractSplineMode : uint8
 	PolygroupLoops = 3
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UExtractSplineToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UExtractSplineToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -54,22 +56,22 @@ public:
 /*
  * A tool to create splines from mesh cross sections or open mesh boundary edges.
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UExtractSplineTool : public USingleSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UExtractSplineTool : public USingleSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
 public:
 
 	// UInteractiveTool
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 
 private:
@@ -84,7 +86,7 @@ private:
 	TObjectPtr<UPolygonSelectionMechanic> SelectionMechanic = nullptr;
 
 	TSharedPtr<UE::Geometry::FGroupTopology> Topology;
-	UE::Geometry::FDynamicMeshAABBTree3& GetSpatial();
+	UE_API UE::Geometry::FDynamicMeshAABBTree3& GetSpatial();
 	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> MeshSpatial;
 
 	UPROPERTY()
@@ -105,23 +107,25 @@ private:
 	TArray<FPolygonVertices> CutLoops;
 	TArray<FPolygonVertices> CutSpans;
 
-	void SetupPreviews();
-	void InvalidatePreviews();
-	void UpdateVisibility();
-	void GetCutPlane(FVector& Origin, FVector& Normal);
-	void GenerateAsset();
-	void RegeneratePreviewSplines();
-	void GatherSplineDataFromMeshBoundaries();
-	void GatherSplineDataFromPolygroupSelection();
-	void SetInteractionMode();
+	UE_API void SetupPreviews();
+	UE_API void InvalidatePreviews();
+	UE_API void UpdateVisibility();
+	UE_API void GetCutPlane(FVector& Origin, FVector& Normal);
+	UE_API void GenerateAsset();
+	UE_API void RegeneratePreviewSplines();
+	UE_API void GatherSplineDataFromMeshBoundaries();
+	UE_API void GatherSplineDataFromPolygroupSelection();
+	UE_API void SetInteractionMode();
 
 };
 
-UCLASS(Transient)
-class MESHMODELINGTOOLSEXP_API UExtractSplineToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI, Transient)
+class UExtractSplineToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UExtractSplineTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UExtractSplineTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
+
+#undef UE_API

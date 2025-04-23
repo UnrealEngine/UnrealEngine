@@ -5,13 +5,15 @@
 #include "LiveLinkTransformController.h"
 #include "LiveLinkLightController.generated.h"
 
+#define UE_API LIVELINKCOMPONENTS_API
+
 
 /**
  * Controller that uses LiveLink light data to drive a light component. 
  * UPointLightComponent and USpotLightComponent are supported for specific properties
  */
-UCLASS()
-class LIVELINKCOMPONENTS_API ULiveLinkLightController : public ULiveLinkControllerBase
+UCLASS(MinimalAPI)
+class ULiveLinkLightController : public ULiveLinkControllerBase
 {
 	GENERATED_BODY()
 
@@ -27,12 +29,14 @@ public:
 public:
 
 	//~ Begin ULiveLinkControllerBase interface
-	virtual void Tick(float DeltaTime, const FLiveLinkSubjectFrameData& SubjectData) override;
-	virtual bool IsRoleSupported(const TSubclassOf<ULiveLinkRole>& RoleToSupport) override;
-	virtual TSubclassOf<UActorComponent> GetDesiredComponentClass() const override;
+	UE_API virtual void Tick(float DeltaTime, const FLiveLinkSubjectFrameData& SubjectData) override;
+	UE_API virtual bool IsRoleSupported(const TSubclassOf<ULiveLinkRole>& RoleToSupport) override;
+	UE_API virtual TSubclassOf<UActorComponent> GetDesiredComponentClass() const override;
 	//~ End ULiveLinkControllerBase interface
 
 	//~ Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 };
+
+#undef UE_API

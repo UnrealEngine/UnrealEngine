@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API RIGMAPPER_API
+
 struct FRigMapperMultiplyFeature;
 struct FRigMapperWsFeature;
 struct FRigMapperSdkFeature;
@@ -74,24 +76,24 @@ namespace FacialRigMapping
 	/**
 	 * Rig Mapper node representation loaded from URigMapperDefinition
 	 */
-	class RIGMAPPER_API FRigMapper
+	class FRigMapper
 	{
 	public:
-		bool LoadDefinition(const URigMapperDefinition* Definition);
-		bool SetDirectValue(int32 Index, double Value);
-		bool SetDirectValue(const FName& InputName, double Value);
-		void Reset();
-		bool IsValid() const;
+		UE_API bool LoadDefinition(const URigMapperDefinition* Definition);
+		UE_API bool SetDirectValue(int32 Index, double Value);
+		UE_API bool SetDirectValue(const FName& InputName, double Value);
+		UE_API void Reset();
+		UE_API bool IsValid() const;
 
-		TMap<FName,double> GetOutputValues(bool bSkipUnset = false) const;
-		const TArray<FName>& GetOutputNames() const;
-		void GetOutputValuesInOrder(TArray<double>& OutValues) const;
-		void GetOptionalOutputValuesInOrder(TArray<TOptional<double>>& OutValues) const;
-		void GetOptionalFloatOutputValuesInOrder(TArray<TOptional<float>>& OutValues) const;
+		UE_API TMap<FName,double> GetOutputValues(bool bSkipUnset = false) const;
+		UE_API const TArray<FName>& GetOutputNames() const;
+		UE_API void GetOutputValuesInOrder(TArray<double>& OutValues) const;
+		UE_API void GetOptionalOutputValuesInOrder(TArray<TOptional<double>>& OutValues) const;
+		UE_API void GetOptionalFloatOutputValuesInOrder(TArray<TOptional<float>>& OutValues) const;
 
-		void SetDirty();
+		UE_API void SetDirty();
 
-		const TArray<FName>& GetInputNames() const;
+		UE_API const TArray<FName>& GetInputNames() const;
 
 	private:
 		TMap<FName, FNodePtr> Nodes;
@@ -214,3 +216,5 @@ namespace FacialRigMapping
 		TArray<FNodePtr, TInlineAllocator<2>> LinkedInputs;
 	};
 }
+
+#undef UE_API

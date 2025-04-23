@@ -11,23 +11,25 @@
 
 #include "ConvertMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UConvertMeshesToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UConvertMeshesToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const;
 };
 
 /**
  * Standard properties of the Transfer operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UConvertMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UConvertMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -44,20 +46,20 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UConvertMeshesTool : public UInteractiveTool,
+UCLASS(MinimalAPI)
+class UConvertMeshesTool : public UInteractiveTool,
 	// Disallow auto-accept switch-away for the tool
 	public IInteractiveToolExclusiveToolAPI
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	UPROPERTY()
 	TObjectPtr<UConvertMeshesToolProperties> BasicProperties;
@@ -81,3 +83,5 @@ private:
 
 	EMeshLODIdentifier TargetLOD = EMeshLODIdentifier::Default;
 };
+
+#undef UE_API

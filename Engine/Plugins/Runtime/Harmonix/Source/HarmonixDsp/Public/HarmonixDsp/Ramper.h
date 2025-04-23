@@ -13,7 +13,7 @@ enum class ERamperMode : uint8
 	Exp
 };
 
-class HARMONIXDSP_API FRamper
+class FRamper
 {
 public:
 

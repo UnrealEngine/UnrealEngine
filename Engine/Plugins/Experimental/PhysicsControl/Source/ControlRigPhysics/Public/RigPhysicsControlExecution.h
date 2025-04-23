@@ -10,17 +10,19 @@
 
 #include "RigPhysicsControlExecution.generated.h"
 
+#define UE_API CONTROLRIGPHYSICS_API
+
 /**
  * Adds a new physics control as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Add Physics Control Component", Keywords = "Construction,Create,New,Joint,Control,Physics", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The owner of the newly created component (must be set/valid)
@@ -58,7 +60,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnit_Physic
 
 // Sets the control data for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Data", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -69,7 +71,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlData : public FRigUnit_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
@@ -80,7 +82,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlData : public FRigUnit_
 
 // Sets the target for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Target", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -91,7 +93,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlTarget : public FRigUni
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
@@ -102,7 +104,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlTarget : public FRigUni
 
 // Sets the multipliers for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Multiplier", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -113,7 +115,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlMultiplier : public FRi
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
@@ -121,3 +123,5 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlMultiplier : public FRi
 	UPROPERTY(meta = (Input))
 	FPhysicsControlMultiplier ControlMultiplier;
 };
+
+#undef UE_API

@@ -25,7 +25,7 @@ struct FActorSpawnParameters;
 
 // Handle for an actor spawning request
 USTRUCT()
-struct MASSACTORS_API FMassActorSpawnRequestHandle : public FIndexedHandleBase
+struct FMassActorSpawnRequestHandle : public FIndexedHandleBase
 {
 	GENERATED_BODY()
 
@@ -64,7 +64,7 @@ enum class ESpawnRequestStatus : uint8
  * Base class for all spawn request
  */
 USTRUCT()
-struct MASSACTORS_API FMassActorSpawnRequest
+struct FMassActorSpawnRequest
 {
 	GENERATED_BODY()
 public:
@@ -125,19 +125,19 @@ public:
 /**
  * A subsystem managing spawning of actors for all mass subsystems
  */
-UCLASS(transient)
-class MASSACTORS_API UMassActorSpawnerSubsystem : public UMassSubsystemBase
+UCLASS(MinimalAPI, transient)
+class UMassActorSpawnerSubsystem : public UMassSubsystemBase
 {
 	GENERATED_BODY()
 
 protected:
 	// USubsystem BEGIN
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	MASSACTORS_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	MASSACTORS_API virtual void Deinitialize() override;
 	// USubsystem END
 
 public:
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static MASSACTORS_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	/** Request an actor to spawn
 	 * Note: If you do not provide a spawn delegate, the requester is responsible to remove the request by hand.
@@ -156,17 +156,17 @@ public:
 	 * @return indicates the status of processed spawn request, with ESpawnRequestStatus::None indicating that "something 
 	 *	went wrong" and spawning request has not been processed. 
 	 */
-	[[nodiscard]] ESpawnRequestStatus ProcessSpawnRequest(const FMassActorSpawnRequestHandle SpawnRequestHandle);
+	[[nodiscard]] MASSACTORS_API ESpawnRequestStatus ProcessSpawnRequest(const FMassActorSpawnRequestHandle SpawnRequestHandle);
 
 	/** 
 	 * Similar to the other ProcessSpawnRequest flavor, but with SpawnRequestView and SpawnRequest already provided. 
 	 */
-	[[nodiscard]] ESpawnRequestStatus ProcessSpawnRequest(const FMassActorSpawnRequestHandle SpawnRequestHandle, FStructView SpawnRequestView, FMassActorSpawnRequest& SpawnRequest);
+	[[nodiscard]] MASSACTORS_API ESpawnRequestStatus ProcessSpawnRequest(const FMassActorSpawnRequestHandle SpawnRequestHandle, FStructView SpawnRequestView, FMassActorSpawnRequest& SpawnRequest);
 
 	/** Retries a failed spawn request
 	 * @param SpawnRequestHandle the spawn request handle to retry
 	 */
-	void RetryActorSpawnRequest(const FMassActorSpawnRequestHandle SpawnRequestHandle);
+	MASSACTORS_API void RetryActorSpawnRequest(const FMassActorSpawnRequestHandle SpawnRequestHandle);
 
 	/**
 	 * Removes a spawn request
@@ -175,7 +175,7 @@ public:
 	 * @param SpawnRequestHandle [IN/OUT] the spawn request handle to remove
 	 * @return true if successfully removed the request
 	 */
-	bool RemoveActorSpawnRequest(FMassActorSpawnRequestHandle& SpawnRequestHandle);
+	MASSACTORS_API bool RemoveActorSpawnRequest(FMassActorSpawnRequestHandle& SpawnRequestHandle);
 
 	/**
 	 * Returns the stored spawn request from the handle, useful to update the transform
@@ -225,26 +225,26 @@ public:
 	 * @param Actor to destroy
 	 * @param bImmediate to do the destruction immediately, otherwise will be queued up for later
 	 */
-	virtual void DestroyActor(AActor* Actor, bool bImmediate = false);
+	MASSACTORS_API virtual void DestroyActor(AActor* Actor, bool bImmediate = false);
 	
-	void EnableActorPooling();
-	void DisableActorPooling();
-	bool IsActorPoolingEnabled();
+	MASSACTORS_API void EnableActorPooling();
+	MASSACTORS_API void DisableActorPooling();
+	MASSACTORS_API bool IsActorPoolingEnabled();
 
-	void ReleaseAllResources();
+	MASSACTORS_API void ReleaseAllResources();
 
 protected:
 	/** 
 	 * Provides consistent way of conditional destroying Actor within World. The actual destruction depends on Actor's state
 	 * and whether it belongs to World
 	 */
-	static void ConditionalDestroyActor(UWorld& World, AActor& ActorToDestroy);
+	static MASSACTORS_API void ConditionalDestroyActor(UWorld& World, AActor& ActorToDestroy);
 
 	/** Called at the start of the PrePhysics mass processing phase and calls ProcessPendingSpawningRequest */ 
-	void OnPrePhysicsPhaseStarted(const float DeltaSeconds);
+	MASSACTORS_API void OnPrePhysicsPhaseStarted(const float DeltaSeconds);
 	
 	/** Called at the end of the PrePhysics mass processing phase and calls ProcessPendingDestruction */ 
-	void OnPrePhysicsPhaseFinished(const float DeltaSeconds); 
+	MASSACTORS_API void OnPrePhysicsPhaseFinished(const float DeltaSeconds); 
 	
 	/** 
 	 *  Retrieve what would be the next best spawning request to spawn, can be overridden to have different logic
@@ -255,32 +255,32 @@ protected:
 	 *    handle indicated by InOutHandleIndex.
 	 *  @return the next best handle to spawn. 
 	 */
-	virtual FMassActorSpawnRequestHandle GetNextRequestToSpawn(int32& InOutHandleIndex) const;
+	MASSACTORS_API virtual FMassActorSpawnRequestHandle GetNextRequestToSpawn(int32& InOutHandleIndex) const;
 
-	virtual ESpawnRequestStatus SpawnOrRetrieveFromPool(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor);
+	MASSACTORS_API virtual ESpawnRequestStatus SpawnOrRetrieveFromPool(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor);
 
 	/** Actual code that will spawn the actor, overridable by subclass if need to be.
 	 *  @return spawned actor if succeeded. */
-	virtual ESpawnRequestStatus SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const;
+	MASSACTORS_API virtual ESpawnRequestStatus SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const;
 
-	TObjectPtr<AActor> FindActorByName(const FName ActorName, ULevel* OverrideLevel) const;
+	MASSACTORS_API TObjectPtr<AActor> FindActorByName(const FName ActorName, ULevel* OverrideLevel) const;
 
 	/** Go through the spawning request and spawn them until we reach the budget 
 	 * @param MaxTimeSlicePerTick is the budget in seconds allowed to do spawning */
-	void ProcessPendingSpawningRequest(const double MaxTimeSlicePerTick);
+	MASSACTORS_API void ProcessPendingSpawningRequest(const double MaxTimeSlicePerTick);
 
 	/** Go through the queued actors to destroy and destroy them until we reach the budget
 	 * @param MaxTimeSlicePerTick is the budget in seconds allowed to do destruction */
-	void ProcessPendingDestruction(const double MaxTimeSlicePerTick);
+	MASSACTORS_API void ProcessPendingDestruction(const double MaxTimeSlicePerTick);
 
 	/** Try releasing this actor to pool if possible 
 	 * @param Actor to release to the bool
 	 * @return true if the actor was actually released to the pool */
-	virtual bool ReleaseActorToPool(AActor* Actor);
+	MASSACTORS_API virtual bool ReleaseActorToPool(AActor* Actor);
 
 	/** Internal generic request actor spawn to make sure the request derives from FMassActorSpawnRequest 
 	 *  @param SpawnRequest the spawn request parameters, We are allowing any type of spawn request, let's store it internally as a FInstancedStruct. This parameter is the FStructView over provide user struct */
-	FMassActorSpawnRequestHandle RequestActorSpawnInternal(const FConstStructView SpawnRequest);
+	MASSACTORS_API FMassActorSpawnRequestHandle RequestActorSpawnInternal(const FConstStructView SpawnRequest);
 
 protected:
 
@@ -309,5 +309,5 @@ protected:
 
 public:
 	UE_DEPRECATED(5.4, "This flavor of GetNextRequestToSpawn is deprecated. Use the alternative taking an int32& parameter")
-	virtual FMassActorSpawnRequestHandle GetNextRequestToSpawn() const final;
+	MASSACTORS_API virtual FMassActorSpawnRequestHandle GetNextRequestToSpawn() const final;
 };

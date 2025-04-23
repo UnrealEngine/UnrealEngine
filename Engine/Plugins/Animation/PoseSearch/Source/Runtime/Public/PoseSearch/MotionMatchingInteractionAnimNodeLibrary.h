@@ -7,6 +7,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "MotionMatchingInteractionAnimNodeLibrary.generated.h"
 
+#define UE_API POSESEARCH_API
+
 struct FAnimNode_MotionMatchingInteraction;
 
 USTRUCT(Experimental, BlueprintType)
@@ -17,14 +19,14 @@ struct FMotionMatchingInteractionAnimNodeReference : public FAnimNodeReference
 	typedef FAnimNode_MotionMatchingInteraction FInternalNodeType;
 };
 
-UCLASS(Experimental)
-class POSESEARCH_API UMotionMatchingInteractionAnimNodeLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, Experimental)
+class UMotionMatchingInteractionAnimNodeLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe, ExpandEnumAsExecs = "Result"))
-	static FMotionMatchingInteractionAnimNodeReference ConvertToMotionMatchingInteractionNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result);
+	static UE_API FMotionMatchingInteractionAnimNodeReference ConvertToMotionMatchingInteractionNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe, DisplayName = "Convert to Motion Matching Interaction Node"))
 	static void ConvertToMotionMatchingInteractionNodePure(const FAnimNodeReference& Node, FMotionMatchingInteractionAnimNodeReference& MotionMatchingInteractionNode, bool& Result)
@@ -35,8 +37,10 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
-	static void SetAvailabilities(const FMotionMatchingInteractionAnimNodeReference& MotionMatchingInteractionNode, const TArray<FPoseSearchInteractionAvailability>& Availabilities);
+	static UE_API void SetAvailabilities(const FMotionMatchingInteractionAnimNodeReference& MotionMatchingInteractionNode, const TArray<FPoseSearchInteractionAvailability>& Availabilities);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
-	static bool IsInteracting(const FMotionMatchingInteractionAnimNodeReference& MotionMatchingInteractionNode);
+	static UE_API bool IsInteracting(const FMotionMatchingInteractionAnimNodeReference& MotionMatchingInteractionNode);
 };
+
+#undef UE_API

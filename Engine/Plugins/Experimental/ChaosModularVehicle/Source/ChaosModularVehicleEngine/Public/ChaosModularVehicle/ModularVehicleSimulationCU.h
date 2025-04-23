@@ -11,13 +11,15 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogModularVehicleSim, Log, All);
 
 struct FModularVehicleAsyncInput;
 struct FChaosSimModuleManagerAsyncOutput;
 struct FModuleInputContainer;
 
-struct CHAOSMODULARVEHICLEENGINE_API FModularVehicleDebugParams
+struct FModularVehicleDebugParams
 {
 	bool ShowDebug = false;
 	bool SuspensionRaycastsEnabled = true;
@@ -37,7 +39,7 @@ namespace Chaos
 }
 
 
-class CHAOSMODULARVEHICLEENGINE_API FModularVehicleSimulation
+class FModularVehicleSimulation
 {
 public:
 	using FInputNameMap = FInputInterface::FInputNameMap;
@@ -53,8 +55,8 @@ public:
 		SimModuleTree.Reset();
 	}
 
-	void Initialize(TUniquePtr<Chaos::FSimModuleTree>& InSimModuleTree);
-	void Terminate();
+	UE_API void Initialize(TUniquePtr<Chaos::FSimModuleTree>& InSimModuleTree);
+	UE_API void Terminate();
 	void SetInputMappings(const FInputNameMap& InNameMap)
 	{ 
 		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
@@ -74,19 +76,19 @@ public:
 		TestInputBufferStartFrame = -1;
 	}
 
-	void CacheRootParticle(IPhysicsProxyBase* Proxy);
+	UE_API void CacheRootParticle(IPhysicsProxyBase* Proxy);
 
 	/** Update called from Physics Thread */
-	virtual void Simulate(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy);
-	virtual void SimulateModuleTree(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy);
+	UE_API virtual void Simulate(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy);
+	UE_API virtual void SimulateModuleTree(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy);
 
-	virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier, IPhysicsProxyBase* Proxy);
+	UE_API virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier, IPhysicsProxyBase* Proxy);
 
-	void ApplyDeferredForces(IPhysicsProxyBase* Proxy);
+	UE_API void ApplyDeferredForces(IPhysicsProxyBase* Proxy);
 
-	void PerformAdditionalSimWork(UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs);
+	UE_API void PerformAdditionalSimWork(UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs);
 
-	void FillOutputState(FModularVehicleAsyncOutput& Output);
+	UE_API void FillOutputState(FModularVehicleAsyncOutput& Output);
 
 	const TUniquePtr<Chaos::FSimModuleTree>& GetSimComponentTree() const {
 		Chaos::EnsureIsInPhysicsThreadContext();
@@ -119,3 +121,4 @@ public:
 
 };
 
+#undef UE_API

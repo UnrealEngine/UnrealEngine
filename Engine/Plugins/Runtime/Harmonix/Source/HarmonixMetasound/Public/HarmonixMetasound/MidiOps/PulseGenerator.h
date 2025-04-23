@@ -10,19 +10,21 @@
 
 #include "HarmonixMidi/MidiVoiceId.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace Harmonix::Midi::Ops
 {
-	class HARMONIXMETASOUND_API FPulseGenerator
+	class FPulseGenerator
 	{
 	public:
 		virtual ~FPulseGenerator() = default;
 		
-		void Enable(bool bEnable);
+		UE_API void Enable(bool bEnable);
 
-		void SetInterval(const FMusicTimeInterval& NewInterval);
+		UE_API void SetInterval(const FMusicTimeInterval& NewInterval);
 		FMusicTimeInterval GetInterval() const { return Interval; }
 
-		virtual void Reset();
+		UE_API virtual void Reset();
 		
 		struct FPulseInfo
 		{
@@ -30,7 +32,7 @@ namespace Harmonix::Midi::Ops
 			int32 Tick;
 		};
 		
-		void Process(const HarmonixMetasound::FMidiClock& MidiClock, const TFunctionRef<void(const FPulseInfo&)>& OnPulse);
+		UE_API void Process(const HarmonixMetasound::FMidiClock& MidiClock, const TFunctionRef<void(const FPulseInfo&)>& OnPulse);
 
 	protected:
 		bool Enabled{ true };
@@ -40,7 +42,7 @@ namespace Harmonix::Midi::Ops
 		FMusicTimestamp NextPulseTimestamp{ -1, -1 };
 	};
 	
-	class HARMONIXMETASOUND_API FMidiPulseGenerator : public FPulseGenerator
+	class FMidiPulseGenerator : public FPulseGenerator
 	{
 	public:
 		virtual ~FMidiPulseGenerator() override = default;
@@ -53,14 +55,16 @@ namespace Harmonix::Midi::Ops
 		
 		Dsp::Parameters::TParameter<uint8> Velocity{ 0, 127, 127 };
 
-		virtual void Reset() override;
+		UE_API virtual void Reset() override;
 
-		void Process(const HarmonixMetasound::FMidiClock& MidiClock, HarmonixMetasound::FMidiStream& OutStream);
+		UE_API void Process(const HarmonixMetasound::FMidiClock& MidiClock, HarmonixMetasound::FMidiStream& OutStream);
 
 	private:
-		void AddPulseNote(const int32 BlockFrameIndex, const int32 PulseTick, HarmonixMetasound::FMidiStream& OutStream);
+		UE_API void AddPulseNote(const int32 BlockFrameIndex, const int32 PulseTick, HarmonixMetasound::FMidiStream& OutStream);
 
 		FMidiVoiceGeneratorBase VoiceGenerator{};
 		TOptional<HarmonixMetasound::FMidiStreamEvent> LastNoteOn;
 	};
 }
+
+#undef UE_API

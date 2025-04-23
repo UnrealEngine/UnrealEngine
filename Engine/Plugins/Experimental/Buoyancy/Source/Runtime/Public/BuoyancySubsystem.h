@@ -18,6 +18,8 @@
 #include "BuoyancyMacros.h"
 #include "BuoyancySubsystem.generated.h"
 
+#define UE_API BUOYANCY_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogBuoyancySubsystem, Log, All);
 
 //
@@ -78,8 +80,8 @@ struct FBuoyancySettings
 // Buoyancy Subsystem
 //
 
-UCLASS()
-class BUOYANCY_API UBuoyancySubsystem : public UTickableWorldSubsystem
+UCLASS(MinimalAPI)
+class UBuoyancySubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -97,30 +99,30 @@ public:
 
 	// Return true if enable/disable was successful, or if
 	// we were already in the target state.
-	bool SetEnabled(const bool bEnabled);
+	UE_API bool SetEnabled(const bool bEnabled);
 
 	// Return true if subsystem is enabled and running
 	UFUNCTION()
-	bool IsEnabled() const;
+	UE_API bool IsEnabled() const;
 
-	bool SetEnabledWithUpdatedNetModeCallback(const bool bEnabled);
+	UE_API bool SetEnabledWithUpdatedNetModeCallback(const bool bEnabled);
 
 #if WITH_BUOYANCY_MEMORY_TRACKING
-	SIZE_T GetAllocatedSize() const;
+	UE_API SIZE_T GetAllocatedSize() const;
 #endif
 
 protected:
 
 	// UTickableWorldSubsystem begin interface
-	virtual void PostInitialize() override;
-	virtual void Deinitialize() override;
-	virtual void Tick(float DeltaTime) override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual void PostInitialize() override;
+	UE_API virtual void Deinitialize() override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual TStatId GetStatId() const override;
 	// UTickableWorldSubsystem end interface
 
 	// FWaterBodyManager delegate begin callbacks
-	void OnWaterBodyAdded(UWaterBodyComponent* WaterBodyComponent);
-	void OnWaterBodyRemoved(UWaterBodyComponent* WaterBodyComponent);
+	UE_API void OnWaterBodyAdded(UWaterBodyComponent* WaterBodyComponent);
+	UE_API void OnWaterBodyRemoved(UWaterBodyComponent* WaterBodyComponent);
 	// FWaterBodyManager delegate end callbacks
 
 private:
@@ -258,3 +260,5 @@ private:
 	// Local cache of spline keys to reduce spline evaluations.
 	FSplineKeyCacheGrid SplineKeyCache;
 };
+
+#undef UE_API

@@ -12,6 +12,8 @@
 #include "RigVMCore/RigVMTemplate.h"
 #include "ParamType.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 namespace UE::AnimNext
 {
 	struct FParamHelpers;
@@ -53,7 +55,7 @@ namespace UE::AnimNext::Private
  * serialized as they are not stable across runs.
  */
 USTRUCT()
-struct ANIMNEXT_API FAnimNextParamType
+struct FAnimNextParamType
 {
 public:
 	GENERATED_BODY()
@@ -67,7 +69,7 @@ public:
 	FAnimNextParamType() = default;
 
 	/** Construct a parameter type from the passed in value, container and object type. */
-	FAnimNextParamType(EValueType InValueType, EContainerType InContainerType = EContainerType::None, const UObject* InValueTypeObject = nullptr);
+	UE_API FAnimNextParamType(EValueType InValueType, EContainerType InContainerType = EContainerType::None, const UObject* InValueTypeObject = nullptr);
 
 private:
 	/** Pointer to object that defines the Enum, Struct, or Class. */
@@ -196,7 +198,7 @@ private:
 	}
 
 	/** Helper function for IsValid */
-	bool IsValidObject() const;
+	UE_API bool IsValidObject() const;
 
 public:
 	/** Get a parameter type based on the passed-in built-in type */
@@ -243,7 +245,7 @@ public:
 	 *
 	 * @returns Size in bytes of the type.
 	 */
-	size_t GetSize() const;
+	UE_API size_t GetSize() const;
 
 	/** 
 	 * Helper function returning the size of the value type.
@@ -251,14 +253,14 @@ public:
 	 *
 	 * @returns Size in bytes of the value type.
 	 */	
-	size_t GetValueTypeSize() const;
+	UE_API size_t GetValueTypeSize() const;
 	
 	/** 
 	 * Helper function returning the alignment of the type.
 	 *
 	 * @returns Alignment of the type.
 	 */	
-	size_t GetAlignment() const;
+	UE_API size_t GetAlignment() const;
 
 	/** 
 	 * Helper function returning the alignment of the value type.
@@ -266,25 +268,25 @@ public:
 	 *
 	 * @returns Alignment of the value type.
 	 */	
-	size_t GetValueTypeAlignment() const;
+	UE_API size_t GetValueTypeAlignment() const;
 
 	/** Append a string representing this type to the supplied string builder */
-	void ToString(FStringBuilderBase& InStringBuilder) const;
+	UE_API void ToString(FStringBuilderBase& InStringBuilder) const;
 
 	/** Get a string representing this type */
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	/** Get a type from a string */
-	static FAnimNextParamType FromString(const FString& InString);
+	static UE_API FAnimNextParamType FromString(const FString& InString);
 
 	/** Get a FRigVMTemplateArgumentType from this type */
-	FRigVMTemplateArgumentType ToRigVMTemplateArgument() const;
+	UE_API FRigVMTemplateArgumentType ToRigVMTemplateArgument() const;
 	
 	/** Construct a parameter type from the passed in FRigVMTemplateArgumentType. */
-	static FAnimNextParamType FromRigVMTemplateArgument(const FRigVMTemplateArgumentType& RigVMType);
+	static UE_API FAnimNextParamType FromRigVMTemplateArgument(const FRigVMTemplateArgumentType& RigVMType);
 
 	/** Construct a parameter type from the passed in FProperty. */
-	static FAnimNextParamType FromProperty(const FProperty* InProperty);
+	static UE_API FAnimNextParamType FromProperty(const FProperty* InProperty);
 
 	/** Equality operator */
 	friend bool operator==(const FAnimNextParamType& InLHS, const FAnimNextParamType& InRHS)
@@ -320,6 +322,7 @@ public:
 	}
 
 	/** @return whether this type represents an object (object/class/softobject/softclass) */
-	bool IsObjectType() const;
+	UE_API bool IsObjectType() const;
 };
 
+#undef UE_API

@@ -6,14 +6,16 @@
 #include "IObjectChooser.h"
 #include "ObjectChooser_Asset.generated.h"
 
+#define UE_API CHOOSER_API
+
 USTRUCT(DisplayName = "Asset", Meta = (ResultType = "Object", Category = "Basic", Tooltip = "A hard reference to a specific asset"))
-struct CHOOSER_API FAssetChooser : public FObjectChooserBase
+struct FAssetChooser : public FObjectChooserBase
 {
 	GENERATED_BODY()
 	
 	// FObjectChooserBase interface
-	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
-	virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	UE_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
+	UE_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
 
 #if WITH_EDITOR
 	virtual UObject* GetReferencedObject() const override { return Asset; }
@@ -24,14 +26,14 @@ struct CHOOSER_API FAssetChooser : public FObjectChooserBase
 };
 
 USTRUCT(DisplayName = "Asset (Soft Reference)", Meta = (ResultType = "Object", Category = "Basic", Tooltip = "A soft object reference to a specific asset\nAssets will need to be preloaded manually to avoid a hitch if they are selected."))
-struct CHOOSER_API FSoftAssetChooser : public FObjectChooserBase
+struct FSoftAssetChooser : public FObjectChooserBase
 {
 	GENERATED_BODY()
 
 	// FObjectChooserBase interface
-	virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const final override;
-	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
-	virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	UE_API virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const final override;
+	UE_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
+	UE_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
 	
 #if WITH_EDITOR
 	virtual UObject* GetReferencedObject() const override { return Asset.LoadSynchronous(); }
@@ -42,8 +44,8 @@ struct CHOOSER_API FSoftAssetChooser : public FObjectChooserBase
 };
 
 // deprecated class for upgrading old data
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ObjectChooser_Asset : public UObject, public IObjectChooser
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ObjectChooser_Asset : public UObject, public IObjectChooser
 {
 	GENERATED_BODY()
 	
@@ -58,3 +60,5 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	TObjectPtr<UObject> Asset;
 };
+
+#undef UE_API

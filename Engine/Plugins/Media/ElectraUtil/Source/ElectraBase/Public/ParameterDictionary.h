@@ -12,11 +12,13 @@
 #include "Misc/Timecode.h"
 #include "Misc/FrameRate.h"
 
+#define UE_API ELECTRABASE_API
+
 
 namespace Electra
 {
 
-class ELECTRABASE_API FVariantValue
+class FVariantValue
 {
 	class FSharedPtrHolderBase
 	{
@@ -43,36 +45,36 @@ class ELECTRABASE_API FVariantValue
 	};
 
 public:
-	FVariantValue();
-	~FVariantValue();
-	FVariantValue(const FVariantValue& rhs);
-	FVariantValue& operator=(const FVariantValue& rhs);
+	UE_API FVariantValue();
+	UE_API ~FVariantValue();
+	UE_API FVariantValue(const FVariantValue& rhs);
+	UE_API FVariantValue& operator=(const FVariantValue& rhs);
 
-	explicit FVariantValue(const FString& StringValue);
-	explicit FVariantValue(double DoubleValue);
-	explicit FVariantValue(int64 Int64Value);
-	explicit FVariantValue(bool BoolValue);
-	explicit FVariantValue(const FTimeValue& TimeValue);
-	explicit FVariantValue(const FTimespan& TimespanValue);
-	explicit FVariantValue(const FTimecode& TimecodeValue);
-	explicit FVariantValue(const FFrameRate& FramerateValue);
-	explicit FVariantValue(void* PointerValue);
+	UE_API explicit FVariantValue(const FString& StringValue);
+	UE_API explicit FVariantValue(double DoubleValue);
+	UE_API explicit FVariantValue(int64 Int64Value);
+	UE_API explicit FVariantValue(bool BoolValue);
+	UE_API explicit FVariantValue(const FTimeValue& TimeValue);
+	UE_API explicit FVariantValue(const FTimespan& TimespanValue);
+	UE_API explicit FVariantValue(const FTimecode& TimecodeValue);
+	UE_API explicit FVariantValue(const FFrameRate& FramerateValue);
+	UE_API explicit FVariantValue(void* PointerValue);
 	template<typename T> explicit FVariantValue(const TSharedPtr<T, ESPMode::ThreadSafe>& PointerValue)
 	: DataType(EDataType::TypeUninitialized)
 	{
 		Set(PointerValue);
 	}
-	explicit FVariantValue(const TArray<uint8>& ArrayValue);
+	UE_API explicit FVariantValue(const TArray<uint8>& ArrayValue);
 
-	FVariantValue& Set(const FString& StringValue);
-	FVariantValue& Set(double DoubleValue);
-	FVariantValue& Set(int64 Int64Value);
-	FVariantValue& Set(bool BoolValue);
-	FVariantValue& Set(const FTimeValue& TimeValue);
-	FVariantValue& Set(const FTimespan& TimespanValue);
-	FVariantValue& Set(const FTimecode& TimecodeValue);
-	FVariantValue& Set(const FFrameRate& FramerateValue);
-	FVariantValue& Set(void* PointerValue);
+	UE_API FVariantValue& Set(const FString& StringValue);
+	UE_API FVariantValue& Set(double DoubleValue);
+	UE_API FVariantValue& Set(int64 Int64Value);
+	UE_API FVariantValue& Set(bool BoolValue);
+	UE_API FVariantValue& Set(const FTimeValue& TimeValue);
+	UE_API FVariantValue& Set(const FTimespan& TimespanValue);
+	UE_API FVariantValue& Set(const FTimecode& TimecodeValue);
+	UE_API FVariantValue& Set(const FFrameRate& FramerateValue);
+	UE_API FVariantValue& Set(void* PointerValue);
 	template <typename T> FVariantValue& Set(const TSharedPtr<T, ESPMode::ThreadSafe>& PointerValue)
 	{
 		Clear();
@@ -80,18 +82,18 @@ public:
 		DataType = EDataType::TypeSharedPointer;
 		return *this;
 	}
-	FVariantValue& Set(const TArray<uint8>& ArrayValue);
+	UE_API FVariantValue& Set(const TArray<uint8>& ArrayValue);
 
 	// Returns variant value. Type *must* match. Otherwise an empty/zero value is returned.
-	const FString& GetFString() const;
-	const double& GetDouble() const;
-	const int64& GetInt64() const;
-	const bool& GetBool() const;
-	const FTimeValue& GetTimeValue() const;
-	const FTimespan& GetTimespan() const;
-	const FTimecode& GetTimecode() const;
-	const FFrameRate& GetFramerate() const;
-	void* const & GetPointer() const;
+	UE_API const FString& GetFString() const;
+	UE_API const double& GetDouble() const;
+	UE_API const int64& GetInt64() const;
+	UE_API const bool& GetBool() const;
+	UE_API const FTimeValue& GetTimeValue() const;
+	UE_API const FTimespan& GetTimespan() const;
+	UE_API const FTimecode& GetTimecode() const;
+	UE_API const FFrameRate& GetFramerate() const;
+	UE_API void* const & GetPointer() const;
 	template<typename T> TSharedPtr<T, ESPMode::ThreadSafe> GetSharedPointer() const
 	{
 		if (ensure(DataType == EDataType::TypeSharedPointer))
@@ -104,19 +106,19 @@ public:
 			return TSharedPtr<T, ESPMode::ThreadSafe>();
 		}
 	}
-	const TArray<uint8>& GetArray() const;
+	UE_API const TArray<uint8>& GetArray() const;
 
 	// Returns variant value. If type does not match the specified default will be returned.
-	const FString& SafeGetFString(const FString& Default = FString()) const;
-	double SafeGetDouble(double Default=0.0) const;
-	int64 SafeGetInt64(int64 Default=0) const;
-	bool SafeGetBool(bool Default=false) const;
-	FTimeValue SafeGetTimeValue(const FTimeValue& Default=FTimeValue()) const;
-	FTimespan SafeGetTimespan(const FTimespan& Default=FTimespan()) const;
-	FTimecode SafeGetTimecode(const FTimecode& Default=FTimecode()) const;
-	FFrameRate SafeGetFramerate(const FFrameRate& Default=FFrameRate()) const;
-	void* SafeGetPointer(void* Default=nullptr) const;
-	const TArray<uint8>& SafeGetArray() const;
+	UE_API const FString& SafeGetFString(const FString& Default = FString()) const;
+	UE_API double SafeGetDouble(double Default=0.0) const;
+	UE_API int64 SafeGetInt64(int64 Default=0) const;
+	UE_API bool SafeGetBool(bool Default=false) const;
+	UE_API FTimeValue SafeGetTimeValue(const FTimeValue& Default=FTimeValue()) const;
+	UE_API FTimespan SafeGetTimespan(const FTimespan& Default=FTimespan()) const;
+	UE_API FTimecode SafeGetTimecode(const FTimecode& Default=FTimecode()) const;
+	UE_API FFrameRate SafeGetFramerate(const FFrameRate& Default=FFrameRate()) const;
+	UE_API void* SafeGetPointer(void* Default=nullptr) const;
+	UE_API const TArray<uint8>& SafeGetArray() const;
 
 	enum class EDataType
 	{
@@ -148,7 +150,7 @@ public:
 		return DataType == type;
 	}
 
-	FVariant ToFVariant() const;
+	UE_API FVariant ToFVariant() const;
 
 private:
 
@@ -167,8 +169,8 @@ private:
 		uint8 MemSizeTArray[sizeof(TArray<uint8>)];
 	};
 
-	void Clear();
-	void CopyInternal(const FVariantValue& FromOther);
+	UE_API void Clear();
+	UE_API void CopyInternal(const FVariantValue& FromOther);
 
 	TAlignedBytes<sizeof(FUnionLayout), 16> DataBuffer;
 	EDataType DataType;
@@ -176,30 +178,30 @@ private:
 
 
 
-class ELECTRABASE_API FParamDict
+class FParamDict
 {
 public:
 	FParamDict() {}
-	FParamDict(const FParamDict& Other);
-	FParamDict& operator=(const FParamDict& Other);
+	UE_API FParamDict(const FParamDict& Other);
+	UE_API FParamDict& operator=(const FParamDict& Other);
 	~FParamDict() = default;
-	void Clear();
-	void Set(const FName& Key, const FVariantValue& Value);
-	void Set(const FName& Key, FVariantValue&& Value);
-	void GetKeys(TArray<FName>& OutKeys) const;
-	bool HaveKey(const FName& Key) const;
-	FVariantValue GetValue(const FName& Key) const;
-	void Remove(const FName& Key);
-	bool SetValueFrom(FName InKey, const FParamDict& InOther);
+	UE_API void Clear();
+	UE_API void Set(const FName& Key, const FVariantValue& Value);
+	UE_API void Set(const FName& Key, FVariantValue&& Value);
+	UE_API void GetKeys(TArray<FName>& OutKeys) const;
+	UE_API bool HaveKey(const FName& Key) const;
+	UE_API FVariantValue GetValue(const FName& Key) const;
+	UE_API void Remove(const FName& Key);
+	UE_API bool SetValueFrom(FName InKey, const FParamDict& InOther);
 
-	void ConvertTo(TMap<FString, FVariant>& OutVariantMap, const FString& InAddPrefixToKey) const;
-	void ConvertKeysStartingWithTo(TMap<FString, FVariant>& OutVariantMap, const FString& InKeyStartsWith, const FString& InAddPrefixToKey) const;
+	UE_API void ConvertTo(TMap<FString, FVariant>& OutVariantMap, const FString& InAddPrefixToKey) const;
+	UE_API void ConvertKeysStartingWithTo(TMap<FString, FVariant>& OutVariantMap, const FString& InKeyStartsWith, const FString& InAddPrefixToKey) const;
 private:
-	void InternalCopy(const FParamDict& Other);
+	UE_API void InternalCopy(const FParamDict& Other);
 	TMap<FName, FVariantValue> Dictionary;
 };
 
-class ELECTRABASE_API FParamDictTS
+class FParamDictTS
 {
 public:
 	FParamDictTS() {}
@@ -288,3 +290,5 @@ private:
 
 
 } // namespace Electra
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Types/UIFWidgetTreeOwner.h"
 #include "UIFPlayerComponent.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 class UUIFrameworkPlayerComponent;
 class UUIFrameworkPresenter;
 class UUIFrameworkWidget;
@@ -66,7 +68,7 @@ struct FUIFrameworkGameLayerSlot : public FUIFrameworkSlotBase
  *
  */
 USTRUCT()
-struct UIFRAMEWORK_API FUIFrameworkGameLayerSlotList : public FFastArraySerializer
+struct FUIFrameworkGameLayerSlotList : public FFastArraySerializer
 {
 	GENERATED_BODY()
 
@@ -79,8 +81,8 @@ struct UIFRAMEWORK_API FUIFrameworkGameLayerSlotList : public FFastArraySerializ
 
 public:
 	//~ Begin of FFastArraySerializer
-	void PreReplicatedRemove(const TArrayView<int32>& RemovedIndices, int32 FinalSize);
-	void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
+	UE_API void PreReplicatedRemove(const TArrayView<int32>& RemovedIndices, int32 FinalSize);
+	UE_API void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
 	//~ End of FFastArraySerializer
 
 	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
@@ -88,10 +90,10 @@ public:
 		return FFastArraySerializer::FastArrayDeltaSerialize<FUIFrameworkGameLayerSlot, FUIFrameworkGameLayerSlotList>(Entries, DeltaParms, *this);
 	}
 
-	void AddEntry(FUIFrameworkGameLayerSlot Entry);
-	bool RemoveEntry(UUIFrameworkWidget* Layer);
-	FUIFrameworkGameLayerSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
-	const FUIFrameworkGameLayerSlot* FindEntry(FUIFrameworkWidgetId WidgetId) const;
+	UE_API void AddEntry(FUIFrameworkGameLayerSlot Entry);
+	UE_API bool RemoveEntry(UUIFrameworkWidget* Layer);
+	UE_API FUIFrameworkGameLayerSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
+	UE_API const FUIFrameworkGameLayerSlot* FindEntry(FUIFrameworkWidgetId WidgetId) const;
 
 private:
 	UPROPERTY()
@@ -111,21 +113,21 @@ struct TStructOpsTypeTraits<FUIFrameworkGameLayerSlotList> : public TStructOpsTy
 /**
  * 
  */
-UCLASS(Blueprintable, meta = (BlueprintSpawnableComponent))
-class UIFRAMEWORK_API UUIFrameworkPlayerComponent : public UActorComponent, public IUIFrameworkWidgetTreeOwner
+UCLASS(MinimalAPI, Blueprintable, meta = (BlueprintSpawnableComponent))
+class UUIFrameworkPlayerComponent : public UActorComponent, public IUIFrameworkWidgetTreeOwner
 {
 	GENERATED_BODY()
 
 	friend FUIFrameworkGameLayerSlotList;
 
 public:
-	UUIFrameworkPlayerComponent();
+	UE_API UUIFrameworkPlayerComponent();
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void AddWidget(FUIFrameworkGameLayerSlot Widget);
+	UE_API void AddWidget(FUIFrameworkGameLayerSlot Widget);
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void RemoveWidget(UUIFrameworkWidget* Widget);
+	UE_API void RemoveWidget(UUIFrameworkWidget* Widget);
 	
 	const FUIFrameworkGameLayerSlotList& GetRootList() const
 	{
@@ -160,33 +162,33 @@ public:
 	}
 
 	//~ Begin UActorComponent
-	virtual void InitializeComponent() override;
-	virtual void UninitializeComponent() override;
-	virtual bool ReplicateSubobjects(class UActorChannel* Channel, class FOutBunch* Bunch, FReplicationFlags* RepFlags) override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void UninitializeComponent() override;
+	UE_API virtual bool ReplicateSubobjects(class UActorChannel* Channel, class FOutBunch* Bunch, FReplicationFlags* RepFlags) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	//~ End UActorComponent
 
-	void AuthorityRemoveChild(UUIFrameworkWidget* Widget);
-	FOnPendingReplicationProcessed& GetOnPendingReplicationProcessed();
+	UE_API void AuthorityRemoveChild(UUIFrameworkWidget* Widget);
+	UE_API FOnPendingReplicationProcessed& GetOnPendingReplicationProcessed();
 
-	virtual FUIFrameworkWidgetTree& GetWidgetTree() override;
-	virtual FUIFrameworkWidgetOwner GetWidgetOwner() const override;
-	virtual void LocalWidgetWasAddedToTree(const FUIFrameworkWidgetTreeEntry& Entry) override;
-	virtual void LocalWidgetRemovedFromTree(const FUIFrameworkWidgetTreeEntry& Entry) override;
-	virtual void LocalRemoveWidgetRootFromTree(const UUIFrameworkWidget* Widget) override;
+	UE_API virtual FUIFrameworkWidgetTree& GetWidgetTree() override;
+	UE_API virtual FUIFrameworkWidgetOwner GetWidgetOwner() const override;
+	UE_API virtual void LocalWidgetWasAddedToTree(const FUIFrameworkWidgetTreeEntry& Entry) override;
+	UE_API virtual void LocalWidgetRemovedFromTree(const FUIFrameworkWidgetTreeEntry& Entry) override;
+	UE_API virtual void LocalRemoveWidgetRootFromTree(const UUIFrameworkWidget* Widget) override;
 
-	void SetWidgetToFocus(FUIFrameworkWidgetId WidgetId);
+	UE_API void SetWidgetToFocus(FUIFrameworkWidgetId WidgetId);
 
 private:
 	UFUNCTION(Server, Reliable)
-	void ServerRemoveWidgetRootFromTree(FUIFrameworkWidgetId WidgetId);
+	UE_API void ServerRemoveWidgetRootFromTree(FUIFrameworkWidgetId WidgetId);
 
-	void LocalOnClassLoaded(TSoftClassPtr<UWidget> WidgetClass);
-	void LocalAddChild(FUIFrameworkWidgetId WidgetId);
+	UE_API void LocalOnClassLoaded(TSoftClassPtr<UWidget> WidgetClass);
+	UE_API void LocalAddChild(FUIFrameworkWidgetId WidgetId);
 
 	UFUNCTION()
-	void OnRep_WidgetToFocus();
-	bool TrySetFocus(float DeltaTime, FUIFrameworkWidgetId CurrentWidgetToFocus);
+	UE_API void OnRep_WidgetToFocus();
+	UE_API bool TrySetFocus(float DeltaTime, FUIFrameworkWidgetId CurrentWidgetToFocus);
 
 private:
 	UPROPERTY(Replicated)
@@ -225,3 +227,5 @@ private:
 
 	FTSTicker::FDelegateHandle PendingWidgetConstructedTickerHandle;
 };
+
+#undef UE_API

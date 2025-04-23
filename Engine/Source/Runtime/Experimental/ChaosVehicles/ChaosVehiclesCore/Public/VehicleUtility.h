@@ -13,13 +13,15 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 // Disable Optimizations in non debug build configurations
 #define VEHICLE_DEBUGGING_ENABLED 0
 
 namespace Chaos
 {
 
-	struct CHAOSVEHICLESCORE_API RealWorldConsts
+	struct RealWorldConsts
 	{
 		FORCEINLINE static float WaterDensity()
 		{
@@ -48,7 +50,7 @@ namespace Chaos
 
 	};
 
-	class CHAOSVEHICLESCORE_API FNormalisedGraph
+	class FNormalisedGraph
 	{
 	public:
 		void Empty()
@@ -83,7 +85,7 @@ namespace Chaos
 		TArray<float> Graph;
 	};
 
-	class CHAOSVEHICLESCORE_API FGraph
+	class FGraph
 	{
 	public:
 		FGraph()
@@ -100,9 +102,9 @@ namespace Chaos
 			BoundsY.Y = -TNumericLimits<FReal>::Max();
 		}
 
-		void Add(const FVec2& Value);
+		UE_API void Add(const FVec2& Value);
 
-		float EvaluateY(float InX) const;
+		UE_API float EvaluateY(float InX) const;
 
 		bool IsEmpty() const { return Graph.IsEmpty(); }
 	private:
@@ -111,7 +113,7 @@ namespace Chaos
 		FVector2D BoundsY;
 	};
 
-	class CHAOSVEHICLESCORE_API FVehicleUtility
+	class FVehicleUtility
 	{
 	public:
 		/** clamp value between 0 and 1 */
@@ -139,7 +141,7 @@ namespace Chaos
 		}
 
 		/** Calculate turn radius from three points. Note: this function is quite inaccurate for large radii. Return 0 if there is no answer, i.e. points lie on a line */
-		static float TurnRadiusFromThreePoints(const FVector& PtA, const FVector& PtB, const FVector& PtC);
+		static UE_API float TurnRadiusFromThreePoints(const FVector& PtA, const FVector& PtB, const FVector& PtC);
 
 		static float CalculateSlipAngle(float Y, float X)
 		{
@@ -297,18 +299,18 @@ namespace Chaos
 		return TorqueIn / 10000.0f;
 	}
 
-	class CHAOSVEHICLESCORE_API FTimeAndDistanceMeasure
+	class FTimeAndDistanceMeasure
 	{
 	public:
-		FTimeAndDistanceMeasure(const FString& DescriptionIn, float InitialVelocityIn, float TargetVelocityIn, float TargetDistanceIn);
+		UE_API FTimeAndDistanceMeasure(const FString& DescriptionIn, float InitialVelocityIn, float TargetVelocityIn, float TargetDistanceIn);
 
-		void Reset();
+		UE_API void Reset();
 
 		bool IsComplete() const { return MeasurementComplete; }
 
-		void Update(float DeltaTime, const FVector& CurrentLocation, float CurrentVelocity);
+		UE_API void Update(float DeltaTime, const FVector& CurrentLocation, float CurrentVelocity);
 
-		FString ToString() const;
+		UE_API FString ToString() const;
 
 	private:
 		FString Description;
@@ -328,7 +330,7 @@ namespace Chaos
 		float TimeResultSeconds;
 	};
 
-	class CHAOSVEHICLESCORE_API FPerformanceMeasure
+	class FPerformanceMeasure
 	{
 	public:
 		enum class EMeasure : uint8
@@ -340,7 +342,7 @@ namespace Chaos
 			SixtyToZeroMPH,
 		};
 
-		FPerformanceMeasure();
+		UE_API FPerformanceMeasure();
 
 		void AddMeasure(FTimeAndDistanceMeasure& MeasureIn)
 		{
@@ -390,3 +392,5 @@ namespace Chaos
 	};
 
 } // namespace Chaos
+
+#undef UE_API

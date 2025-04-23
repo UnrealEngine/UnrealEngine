@@ -6,6 +6,8 @@
 
 #include "MoverSimulation.generated.h"
 
+#define UE_API MOVER_API
+
 class UMoverBlackboard;
 
 /**
@@ -13,21 +15,23 @@ class UMoverBlackboard;
 * The simulation is intended to be the thing that updates the Mover
 * state and should be safe to run on an async thread
 */
-UCLASS(BlueprintType)
-class MOVER_API UMoverSimulation : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMoverSimulation : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMoverSimulation();
+	UE_API UMoverSimulation();
 
 	UFUNCTION(BlueprintPure, Category = Mover)
-	const UMoverBlackboard* GetBlackboard() const;
+	UE_API const UMoverBlackboard* GetBlackboard() const;
 
 	UFUNCTION(BlueprintPure, Category = Mover)
-	UMoverBlackboard* GetBlackboard_Mutable();
+	UE_API UMoverBlackboard* GetBlackboard_Mutable();
 
 protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMoverBlackboard> Blackboard = nullptr;
 };
+
+#undef UE_API

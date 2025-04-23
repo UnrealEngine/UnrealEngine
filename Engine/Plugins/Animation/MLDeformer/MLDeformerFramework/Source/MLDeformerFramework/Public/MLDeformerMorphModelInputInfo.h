@@ -6,21 +6,23 @@
 #include "MLDeformerInputInfo.h"
 #include "MLDeformerMorphModelInputInfo.generated.h"
 
-UCLASS()
-class MLDEFORMERFRAMEWORK_API UMLDeformerMorphModelInputInfo
+#define UE_API MLDEFORMERFRAMEWORK_API
+
+UCLASS(MinimalAPI)
+class UMLDeformerMorphModelInputInfo
 	: public UMLDeformerInputInfo
 {
 	GENERATED_BODY()
 
 public:
 	// UObject overrides.
-	virtual void Serialize(FArchive& Archive) override;
+	UE_API virtual void Serialize(FArchive& Archive) override;
 	// ~END UObject overrides.
 
 #if WITH_EDITORONLY_DATA
-	TArray<float>& GetInputItemMaskBuffer();
-	const TArray<float>& GetInputItemMaskBuffer() const;
-	const TArrayView<const float> GetMaskForItem(int32 MaskItemIndex) const;
+	UE_API TArray<float>& GetInputItemMaskBuffer();
+	UE_API const TArray<float>& GetInputItemMaskBuffer() const;
+	UE_API const TArrayView<const float> GetMaskForItem(int32 MaskItemIndex) const;
 
 protected:
 	/**
@@ -34,3 +36,5 @@ protected:
 	TArray<float> InputItemMaskBuffer;
 #endif
 };
+
+#undef UE_API

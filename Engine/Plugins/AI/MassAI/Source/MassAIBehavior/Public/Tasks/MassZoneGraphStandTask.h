@@ -5,6 +5,8 @@
 #include "MassStateTreeTypes.h"
 #include "MassZoneGraphStandTask.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 struct FStateTreeExecutionContext;
 struct FMassZoneGraphLaneLocationFragment;
 struct FMassMoveTargetFragment;
@@ -23,7 +25,7 @@ namespace UE::MassBehavior
  */
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassZoneGraphStandTaskInstanceData
+struct FMassZoneGraphStandTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -36,18 +38,18 @@ struct MASSAIBEHAVIOR_API FMassZoneGraphStandTaskInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "ZG Stand"))
-struct MASSAIBEHAVIOR_API FMassZoneGraphStandTask : public FMassStateTreeTaskBase
+struct FMassZoneGraphStandTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassZoneGraphStandTaskInstanceData;
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<FMassZoneGraphLaneLocationFragment> LocationHandle;
 	TStateTreeExternalDataHandle<FMassMoveTargetFragment> MoveTargetHandle;
@@ -57,3 +59,5 @@ protected:
 	TStateTreeExternalDataHandle<UZoneGraphSubsystem> ZoneGraphSubsystemHandle;
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
 };
+
+#undef UE_API

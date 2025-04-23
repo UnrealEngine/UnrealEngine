@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,8 +7,8 @@
 #include "LiveLinkDrivenComponent.generated.h"
 
 /** A component that applies data from Live Link to the owning actor */
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class LIVELINK_API UDEPRECATED_LiveLinkDrivenComponent : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_LiveLinkDrivenComponent : public UActorComponent
 {
 public:
 	GENERATED_BODY()

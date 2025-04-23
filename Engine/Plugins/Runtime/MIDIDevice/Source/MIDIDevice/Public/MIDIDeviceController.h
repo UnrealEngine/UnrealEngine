@@ -10,6 +10,8 @@
 
 #include "MIDIDeviceController.generated.h"
 
+#define UE_API MIDIDEVICE_API
+
 
 UENUM(BlueprintType)
 enum class EMIDIEventType : uint8
@@ -45,28 +47,28 @@ enum class EMIDIEventType : uint8
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_SevenParams(FOnMIDIEvent, class UMIDIDeviceController*, MIDIDeviceController, int32, Timestamp, EMIDIEventType, EventType, int32, Channel, int32, ControlID, int32, Velocity, int32, RawEventType);
 
 
-UCLASS(BlueprintType)
-class MIDIDEVICE_API UMIDIDeviceController : public UMIDIDeviceControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMIDIDeviceController : public UMIDIDeviceControllerBase
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Destructor that shuts down the device if it's still in use */
-	virtual ~UMIDIDeviceController();
+	UE_API virtual ~UMIDIDeviceController();
 
 	/** Register with this to find out about incoming MIDI events from this device */
 	UPROPERTY(BlueprintAssignable, Category="MIDI Device Controller")
 	FOnMIDIEvent OnMIDIEvent;
 
 	/** Called from UMIDIDeviceManager after the controller is created to get it ready to use.  Don't call this directly. */
-	virtual void StartupDevice(const int32 InitDeviceID, const int32 InitMIDIBufferSize, bool& bOutWasSuccessful) override;
+	UE_API virtual void StartupDevice(const int32 InitDeviceID, const int32 InitMIDIBufferSize, bool& bOutWasSuccessful) override;
 
 	/** Called every frame by UMIDIDeviceManager to poll for new MIDI events and broadcast them out to subscribers of OnMIDIEvent.  Don't call this directly. */
-	virtual void ProcessIncomingMIDIEvents() override;
+	UE_API virtual void ProcessIncomingMIDIEvents() override;
 
 	/** Called during destruction to clean up this device.  Don't call this directly. */
-	virtual void ShutdownDevice() override;
+	UE_API virtual void ShutdownDevice() override;
 
 	/** The name of this device.  This name comes from the MIDI hardware, any might not be unique */
     virtual FString GetDeviceName() const override { return DeviceName; }
@@ -89,3 +91,5 @@ protected:
 	/** Size of the MIDI buffer in bytes */
 	int32 MIDIBufferSize;
 };
+
+#undef UE_API

@@ -31,8 +31,8 @@ struct FCustomizableObjectResourceData
 
 
 /** A simple container that's used to store the FCustomizableObjectStreamedResourceData in a package */
-UCLASS()
-class CUSTOMIZABLEOBJECT_API UCustomizableObjectResourceDataContainer : public UObject
+UCLASS(MinimalAPI)
+class UCustomizableObjectResourceDataContainer : public UObject
 {
 	GENERATED_BODY()
 

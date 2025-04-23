@@ -7,6 +7,8 @@
 
 #include "ApplyAdditiveKeyframe.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FInputScaleBiasClamp;
 
 namespace UE::AnimNext
@@ -22,21 +24,21 @@ namespace UE::AnimNext
  * The top pose should be the additive keyframe and the second to the top the base keyframe.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextApplyAdditiveKeyframeTask : public FAnimNextEvaluationTask
+struct FAnimNextApplyAdditiveKeyframeTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextApplyAdditiveKeyframeTask)
 
-	static FAnimNextApplyAdditiveKeyframeTask Make(float BlendWeight);
-	static FAnimNextApplyAdditiveKeyframeTask Make(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn);
+	static UE_API FAnimNextApplyAdditiveKeyframeTask Make(float BlendWeight);
+	static UE_API FAnimNextApplyAdditiveKeyframeTask Make(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// @TODO: Move this into shared method
 	// Compute the current alpha value for curves or return the interpolation alpha otherwise
-	float GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const;
+	UE_API float GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const;
 
 	// How much weight between the additive identity and the additive pose to apply: lerp(identity, additive, weight)
 	UPROPERTY()
@@ -49,3 +51,5 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextApplyAdditiveKeyframeTask : public FAnimNe
 
 	TFunction<float(float)> InputScaleBiasClampFn = nullptr;
 };
+
+#undef UE_API

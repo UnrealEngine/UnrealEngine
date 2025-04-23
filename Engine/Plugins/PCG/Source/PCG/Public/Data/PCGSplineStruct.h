@@ -9,6 +9,8 @@
 
 #include "PCGSplineStruct.generated.h"
 
+#define UE_API PCG_API
+
 UENUM()
 enum class EPCGSplineStructProperties : uint8
 {
@@ -42,61 +44,61 @@ enum class EPCGControlPointsAccessorTarget
 
 /** Subset of the Spline Component API in a standalone struct */
 USTRUCT()
-struct PCG_API FPCGSplineStruct
+struct FPCGSplineStruct
 {
 	GENERATED_BODY()
 
-	void Initialize(const USplineComponent* InSplineComponent);
-	void Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bIsClosedLoop, const FTransform& InTransform, TArray<PCGMetadataEntryKey> InOptionalEntryKeys = {});
-	void ApplyTo(USplineComponent* InSplineComponent) const;
+	UE_API void Initialize(const USplineComponent* InSplineComponent);
+	UE_API void Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bIsClosedLoop, const FTransform& InTransform, TArray<PCGMetadataEntryKey> InOptionalEntryKeys = {});
+	UE_API void ApplyTo(USplineComponent* InSplineComponent) const;
 
 	FTransform GetTransform() const { return Transform; }
 
 	// Spline-related methods
-	void AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateSpline); 
-	void AddPoints(const TArray<FSplinePoint>& InSplinePoints, bool bUpdateSpline);
-	void UpdateSpline();
+	UE_API void AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateSpline); 
+	UE_API void AddPoints(const TArray<FSplinePoint>& InSplinePoints, bool bUpdateSpline);
+	UE_API void UpdateSpline();
 
-	int GetNumberOfSplineSegments() const;
-	int GetNumberOfPoints() const;
+	UE_API int GetNumberOfSplineSegments() const;
+	UE_API int GetNumberOfPoints() const;
 	bool IsClosedLoop() const { return bClosedLoop; }
-	FVector::FReal GetSplineLength() const;
-	FBox GetBounds() const;
+	UE_API FVector::FReal GetSplineLength() const;
+	UE_API FBox GetBounds() const;
 
-	const FInterpCurveVector& GetSplinePointsScale() const;
-	const FInterpCurveQuat& GetSplinePointsRotation() const;
-	const FInterpCurveVector& GetSplinePointsPosition() const;
-	const FInterpCurveFloat& GetSplineRepramTable() const;
+	UE_API const FInterpCurveVector& GetSplinePointsScale() const;
+	UE_API const FInterpCurveQuat& GetSplinePointsRotation() const;
+	UE_API const FInterpCurveVector& GetSplinePointsPosition() const;
+	UE_API const FInterpCurveFloat& GetSplineRepramTable() const;
 
-	FVector GetRightVectorAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
-	FTransform GetTransformAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace, bool bUseScale = false) const;
-	FVector GetLocationAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
-	FQuat GetQuaternionAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
-	FVector GetScaleAtSplineInputKey(float InKey) const;
+	UE_API FVector GetRightVectorAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
+	UE_API FTransform GetTransformAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace, bool bUseScale = false) const;
+	UE_API FVector GetLocationAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
+	UE_API FQuat GetQuaternionAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
+	UE_API FVector GetScaleAtSplineInputKey(float InKey) const;
 
-	FVector::FReal GetDistanceAlongSplineAtSplinePoint(int32 PointIndex) const;
-	FVector GetLocationAtDistanceAlongSpline(FVector::FReal Distance, ESplineCoordinateSpace::Type CoordinateSpace) const;
-	FTransform GetTransformAtDistanceAlongSpline(FVector::FReal Distance, ESplineCoordinateSpace::Type CoordinateSpace, bool bUseScale = false) const;
+	UE_API FVector::FReal GetDistanceAlongSplineAtSplinePoint(int32 PointIndex) const;
+	UE_API FVector GetLocationAtDistanceAlongSpline(FVector::FReal Distance, ESplineCoordinateSpace::Type CoordinateSpace) const;
+	UE_API FTransform GetTransformAtDistanceAlongSpline(FVector::FReal Distance, ESplineCoordinateSpace::Type CoordinateSpace, bool bUseScale = false) const;
 
 	/** Given a threshold, returns a list of vertices along the spline segment that, treated as a list of segments (polyline), matches the spline shape. Taken from USplineComponent. */
-	bool ConvertSplineSegmentToPolyLine(int32 SplinePointStartIndex, ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints) const;
+	UE_API bool ConvertSplineSegmentToPolyLine(int32 SplinePointStartIndex, ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints) const;
 
 	/** Given a threshold, returns a list of vertices along the spline that, treated as a list of segments (polyline), matches the spline shape. Taken from USplineComponent. */
-	bool ConvertSplineToPolyLine(ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints) const;
+	UE_API bool ConvertSplineToPolyLine(ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints) const;
 	
-	float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
+	UE_API float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
 
 	/** Return the index of the segment for a given InputKey, and the input key at the segment start.
 	 * It's for future-proof-ness as even if there is no guarantee a segment start is at an integer input key, right now it is not well supported.
 	 * If the input key is invalid, returns {INDEX_NONE, 0}.
 	 */
-	TTuple<int, float> GetSegmentStartIndexAndKeyAtInputKey(float InKey) const;
+	UE_API TTuple<int, float> GetSegmentStartIndexAndKeyAtInputKey(float InKey) const;
 
 	/** Return the input key at segment start for the given segment. Takes into account if the spline is closed. */
-	float GetInputKeyAtSegmentStart(int InSegmentIndex) const;
+	UE_API float GetInputKeyAtSegmentStart(int InSegmentIndex) const;
 
 	/** To be called at any moment we want to access individual metadata, like with accessors. Does nothing if it was already allocated. */
-	void AllocateMetadataEntries();
+	UE_API void AllocateMetadataEntries();
 	TConstArrayView<PCGMetadataEntryKey> GetConstControlPointsEntryKeys() const { return ControlPointsEntryKeys; }
 	TArrayView<PCGMetadataEntryKey> GetMutableControlPointsEntryKeys() { return ControlPointsEntryKeys; }
 	
@@ -128,9 +130,11 @@ protected:
 
 private:
 	// Internal helper function called by ConvertSplineSegmentToPolyLine -- assumes the input is within a half-segment, so testing the distance to midpoint will be an accurate guide to subdivision. Taken from USplineComponent.
-	bool DivideSplineIntoPolylineRecursiveWithDistancesHelper(float StartDistanceAlongSpline, float EndDistanceAlongSpline, ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints, TArray<double>& OutDistancesAlongSpline) const;
+	UE_API bool DivideSplineIntoPolylineRecursiveWithDistancesHelper(float StartDistanceAlongSpline, float EndDistanceAlongSpline, ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints, TArray<double>& OutDistancesAlongSpline) const;
 
 	// Spline accessors need to access the Spline Curves, so make it friend.
 	template <typename T, EPCGControlPointsAccessorTarget Target, bool bWorldCoordinates>
 	friend class FPCGControlPointsAccessor;
 };
+
+#undef UE_API

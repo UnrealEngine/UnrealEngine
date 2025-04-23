@@ -11,29 +11,31 @@
 #include "Properties/MeshMaterialProperties.h"
 #include "AddPatchTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UAddPatchToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UAddPatchToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UAddPatchToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UAddPatchToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	UAddPatchToolProperties();
+	UE_API UAddPatchToolProperties();
 
 	/** Width of Shape */
 	UPROPERTY(EditAnywhere, Category = PatchSettings, meta = (DisplayName = "Width", UIMin = "1.0", UIMax = "1000.0", ClampMin = "0.0001", ClampMax = "1000000.0"))
@@ -61,34 +63,34 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UAddPatchTool : public USingleClickTool, public IHoverBehaviorTarget
+UCLASS(MinimalAPI)
+class UAddPatchTool : public USingleClickTool, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 
 	// IHoverBehaviorTarget interface
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 
 protected:
@@ -111,11 +113,13 @@ protected:
 	UE::Geometry::FFrame3f ShapeFrame;
 	bool bPreviewValid = true;
 
-	void UpdatePreviewPosition(const FInputDeviceRay& ClickPos);
-	void UpdatePreviewMesh();
+	UE_API void UpdatePreviewPosition(const FInputDeviceRay& ClickPos);
+	UE_API void UpdatePreviewMesh();
 
 	TUniquePtr<UE::Geometry::FDynamicMesh3> BaseMesh;
-	void GeneratePreviewBaseMesh();
+	UE_API void GeneratePreviewBaseMesh();
 
-	void GeneratePlane(UE::Geometry::FDynamicMesh3* OutMesh);
+	UE_API void GeneratePlane(UE::Geometry::FDynamicMesh3* OutMesh);
 };
+
+#undef UE_API

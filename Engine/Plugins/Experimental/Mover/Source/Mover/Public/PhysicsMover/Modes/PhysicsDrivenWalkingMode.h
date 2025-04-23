@@ -8,6 +8,8 @@
 
 #include "PhysicsDrivenWalkingMode.generated.h"
 
+#define UE_API MOVER_API
+
 
 namespace Chaos { class FCharacterGroundConstraint; }
 struct FWaterCheckResult;
@@ -15,26 +17,26 @@ struct FWaterCheckResult;
 /**
  * PhysicsDrivenWalkingMode: Override base kinematic walking mode for physics based motion.
  */
-UCLASS(Blueprintable, BlueprintType)
-class MOVER_API UPhysicsDrivenWalkingMode : public UWalkingMode, public IPhysicsCharacterMovementModeInterface
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UPhysicsDrivenWalkingMode : public UWalkingMode, public IPhysicsCharacterMovementModeInterface
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual void OnRegistered(const FName ModeName) override;
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void OnRegistered(const FName ModeName) override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
-	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraint& Constraint) const override;
-	virtual void OnContactModification_Internal(const FPhysicsMoverSimulationContactModifierParams& Params, Chaos::FCollisionContactModifier& Modifier) const override;
+	UE_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraint& Constraint) const override;
+	UE_API virtual void OnContactModification_Internal(const FPhysicsMoverSimulationContactModifierParams& Params, Chaos::FCollisionContactModifier& Modifier) const override;
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
 	virtual float GetTargetHeight() const override { return TargetHeight; }
 
-	virtual void SetTargetHeightOverride(float InTargetHeight) override;
-	virtual void ClearTargetHeightOverride() override;
+	UE_API virtual void SetTargetHeightOverride(float InTargetHeight) override;
+	UE_API virtual void ClearTargetHeightOverride() override;
 	
 protected:
 	// Maximum force the character can apply to reach the motion target
@@ -102,10 +104,12 @@ protected:
 	float TargetHeight = 95.f;
 	
 protected:
-	void SwitchToState(const FName& StateName, const FSimulationTickParams& Params, FMoverTickEndData& OutputState);
+	UE_API void SwitchToState(const FName& StateName, const FSimulationTickParams& Params, FMoverTickEndData& OutputState);
 
-	bool CanStepUpOnHitSurface(const FFloorCheckResult& FloorResult) const;
+	UE_API bool CanStepUpOnHitSurface(const FFloorCheckResult& FloorResult) const;
 
-	void FloorCheck(const FMoverDefaultSyncState& SyncState, const FProposedMove& ProposedMove, UPrimitiveComponent* UpdatedPrimitive, float DeltaSeconds,
+	UE_API void FloorCheck(const FMoverDefaultSyncState& SyncState, const FProposedMove& ProposedMove, UPrimitiveComponent* UpdatedPrimitive, float DeltaSeconds,
 		FFloorCheckResult& OutFloorResult, FWaterCheckResult& OutWaterResult, FVector& OutDeltaPos) const;
 };
+
+#undef UE_API

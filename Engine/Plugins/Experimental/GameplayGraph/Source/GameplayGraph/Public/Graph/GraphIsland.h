@@ -5,6 +5,8 @@
 #include "Graph/GraphElement.h"
 #include "GraphIsland.generated.h"
 
+#define UE_API GAMEPLAYGRAPH_API
+
 /**
  * These are the possible operations that can be done to an island. The graph
  * will attempt to check that the island is allowing these operations before
@@ -51,12 +53,12 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnGraphIslandVertexAdded, const FGraphIsla
 /** Delegate to track the event when the island has a node removed from it. */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnGraphIslandVertexRemoved, const FGraphIslandHandle&, const FGraphVertexHandle&);
 
-UCLASS()
-class GAMEPLAYGRAPH_API UGraphIsland : public UGraphElement
+UCLASS(MinimalAPI)
+class UGraphIsland : public UGraphElement
 {
 	GENERATED_BODY()
 public:
-	UGraphIsland();
+	UE_API UGraphIsland();
 
 	FGraphIslandHandle Handle() const
 	{
@@ -68,7 +70,7 @@ public:
 	int32 Num() const { return Vertices.Num(); }
 
 	bool IsOperationAllowed(EGraphIslandOperations Op) const { return EnumHasAnyFlags(AllowedOperations, Op); }
-	void SetOperationAllowed(EGraphIslandOperations Op, bool bAllowed);
+	UE_API void SetOperationAllowed(EGraphIslandOperations Op, bool bAllowed);
 
 	template<typename TLambda>
 	void ForEachVertex(TLambda&& Lambda)
@@ -80,13 +82,13 @@ public:
 	}
 
 	/** Adds a single node into this island. */
-	void AddVertex(const FGraphVertexHandle& Node);
+	UE_API void AddVertex(const FGraphVertexHandle& Node);
 
 	/** Removes a node from the island. */
-	void RemoveVertex(const FGraphVertexHandle& Node);
+	UE_API void RemoveVertex(const FGraphVertexHandle& Node);
 
 	/** Changes a node handle. The vertex must exist. */
-	virtual void ChangeVertexHandle(const FGraphVertexHandle& OldVertexHandle, const FGraphVertexHandle& NewVertexHandle);
+	UE_API virtual void ChangeVertexHandle(const FGraphVertexHandle& OldVertexHandle, const FGraphVertexHandle& NewVertexHandle);
 
 	FOnGraphIslandVertexAdded OnVertexAdded;
 	FOnGraphIslandVertexRemoved OnVertexRemoved;
@@ -96,13 +98,13 @@ public:
 	friend class UGraph;
 protected:
 
-	virtual void HandleOnVertexAdded(const FGraphVertexHandle& Handle);
-	virtual void HandleOnVertexRemoved(const FGraphVertexHandle& Handle);
-	virtual void HandleOnDestroyed();
-	virtual void HandleOnConnectivityChanged(EGraphIslandConnectivityChange Change);
+	UE_API virtual void HandleOnVertexAdded(const FGraphVertexHandle& Handle);
+	UE_API virtual void HandleOnVertexRemoved(const FGraphVertexHandle& Handle);
+	UE_API virtual void HandleOnDestroyed();
+	UE_API virtual void HandleOnConnectivityChanged(EGraphIslandConnectivityChange Change);
 
 	/** Called when removing the island from the graph. */
-	void Destroy();
+	UE_API void Destroy();
 
 private:
 	UPROPERTY(SaveGame)
@@ -111,3 +113,5 @@ private:
 	UPROPERTY(Transient)
 	EGraphIslandOperations AllowedOperations = EGraphIslandOperations::All;
 };
+
+#undef UE_API

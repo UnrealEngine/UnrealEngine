@@ -4,21 +4,23 @@
 
 #include "UIFWidgetId.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 class UUIFrameworkWidget;
 
 /**
  *
  */
 USTRUCT()
-struct UIFRAMEWORK_API FUIFrameworkWidgetId
+struct FUIFrameworkWidgetId
 {
 	GENERATED_BODY()
 
 	FUIFrameworkWidgetId() = default;
-	explicit FUIFrameworkWidgetId(UUIFrameworkWidget* InWidget);
+	UE_API explicit FUIFrameworkWidgetId(UUIFrameworkWidget* InWidget);
 
-	static FUIFrameworkWidgetId MakeNew();
-	static FUIFrameworkWidgetId MakeRoot();
+	static UE_API FUIFrameworkWidgetId MakeNew();
+	static UE_API FUIFrameworkWidgetId MakeRoot();
 
 private:
 	FUIFrameworkWidgetId(int64 InKey)
@@ -60,5 +62,7 @@ private:
 	UPROPERTY()
 	int64 Key = INDEX_NONE;
 
-	static int64 KeyGenerator;
+	static UE_API int64 KeyGenerator;
 };
+
+#undef UE_API

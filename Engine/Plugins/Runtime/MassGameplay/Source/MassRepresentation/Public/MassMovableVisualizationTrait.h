@@ -5,12 +5,16 @@
 #include "MassVisualizationTrait.h"
 #include "MassMovableVisualizationTrait.generated.h"
 
+#define UE_API MASSREPRESENTATION_API
 
-UCLASS()
-class MASSREPRESENTATION_API UMassMovableVisualizationTrait : public UMassVisualizationTrait
+
+UCLASS(MinimalAPI)
+class UMassMovableVisualizationTrait : public UMassVisualizationTrait
 {
 	GENERATED_BODY()
 public:
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 };
 	
+
+#undef UE_API

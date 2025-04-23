@@ -9,6 +9,8 @@
 
 #include "ModularVehicleAsset.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 class UModularVehicleAsset;
 
 /**
@@ -18,16 +20,16 @@ class UModularVehicleAsset;
 *     dynamic collection
 *
 */
-class CHAOSMODULARVEHICLEENGINE_API FModularVehicleAssetEdit
+class FModularVehicleAssetEdit
 {
 public:
 	/**
 	 * @param UModularVehicleAsset	The FAsset to edit
 	 */
-	FModularVehicleAssetEdit(UModularVehicleAsset* InAsset);
-	~FModularVehicleAssetEdit();
+	UE_API FModularVehicleAssetEdit(UModularVehicleAsset* InAsset);
+	UE_API ~FModularVehicleAssetEdit();
 
-	UModularVehicleAsset* GetAsset();
+	UE_API UModularVehicleAsset* GetAsset();
 
 private:
 	UModularVehicleAsset* Asset;
@@ -39,18 +41,18 @@ private:
 * UObject wrapper for the FModularVehicleAsset
 *
 */
-UCLASS(customconstructor)
-class CHAOSMODULARVEHICLEENGINE_API UModularVehicleAsset : public UObject
+UCLASS(MinimalAPI, customconstructor)
+class UModularVehicleAsset : public UObject
 {
 	GENERATED_UCLASS_BODY()
 	friend class FModularVehicleAssetEdit;
 
 public:
 
-	UModularVehicleAsset(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UModularVehicleAsset(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	FModularVehicleAssetEdit EditRestCollection() { return FModularVehicleAssetEdit(this); }
 
-	void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
 
 #if WITH_EDITORONLY_DATA
 	/** Information for thumbnail rendering */
@@ -61,3 +63,5 @@ public:
 private:
 	TSharedPtr<FModularSimCollection, ESPMode::ThreadSafe> ModularSimCollection;
 };
+
+#undef UE_API

@@ -16,7 +16,7 @@ class UDataSourceFilter;
 
 
 /** Base class for setting up functional Trace Source Filtering tests */
-class SOURCEFILTERINGTRACE_API FTraceSourceFilteringTestBase : public FAutomationTestBase
+class FTraceSourceFilteringTestBase : public FAutomationTestBase
 {
 public:		
 	FTraceSourceFilteringTestBase(const FString& InName, bool bIsComplex) : FAutomationTestBase(InName, bIsComplex), NumTicks(1) {}
@@ -26,7 +26,7 @@ public:
 	virtual EAutomationTestFlags GetTestFlags() const override { return EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter; }
 	virtual bool IsStressTest() const {	return false; }
 	virtual uint32 GetRequiredDeviceNum() const override { return 1; }
-	virtual bool RunTest(const FString& Parameters) override;
+	SOURCEFILTERINGTRACE_API virtual bool RunTest(const FString& Parameters) override;
 	/** End FAutomationTestBase overrides */
 
 protected:
@@ -102,7 +102,7 @@ protected:
 	virtual void SetupTest(const FString& Parameters) = 0;
 	
 	/** Adds a filter set, with the provided mode to the setup */
-	FFilterSet& AddFilterSet(EFilterSetMode InMode);
+	SOURCEFILTERINGTRACE_API FFilterSet& AddFilterSet(EFilterSetMode InMode);
 
 	/** Adds a filter for the provided class to the test filtering state */
 	template<typename T>
@@ -126,12 +126,12 @@ protected:
 	}
 
 private:
-	void Init();
-	void TickFiltering();
-	void ManualTick();
-	bool CompareExpectedResults();
-	void Cleanup();
-	void Reset();
+	SOURCEFILTERINGTRACE_API void Init();
+	SOURCEFILTERINGTRACE_API void TickFiltering();
+	SOURCEFILTERINGTRACE_API void ManualTick();
+	SOURCEFILTERINGTRACE_API bool CompareExpectedResults();
+	SOURCEFILTERINGTRACE_API void Cleanup();
+	SOURCEFILTERINGTRACE_API void Reset();
 protected:
 	/** Pocket world used for testing */
 	TStrongObjectPtr<UWorld> World;

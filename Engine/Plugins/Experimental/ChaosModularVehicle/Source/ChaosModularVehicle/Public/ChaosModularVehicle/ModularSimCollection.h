@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "GeometryCollection/GeometryCollection.h"
 
+#define UE_API CHAOSMODULARVEHICLE_API
+
 namespace Chaos
 {
 	class FChaosArchive;
@@ -14,13 +16,13 @@ namespace Chaos
 * FModularSimCollection (FTransformCollection)
 */
 //class CHAOSMODULARVEHICLE_API FModularSimCollection : public FTransformCollection
-class CHAOSMODULARVEHICLE_API FModularSimCollection : public FGeometryCollection
+class FModularSimCollection : public FGeometryCollection
 {
 public:
 	//typedef FTransformCollection Super;
 	typedef FGeometryCollection Super;
 
-	FModularSimCollection();
+	UE_API FModularSimCollection();
 	FModularSimCollection(FModularSimCollection&) = delete;
 	FModularSimCollection& operator=(const FModularSimCollection&) = delete;
 	FModularSimCollection(FModularSimCollection&&) = default;
@@ -29,22 +31,22 @@ public:
 	/**
 	 * Create a GeometryCollection from Vertex and Indices arrays
 	 */
-	static FModularSimCollection* NewModularSimulationCollection(const FTransformCollection& Base);
-	static FModularSimCollection* NewModularSimulationCollection();
-	static void Init(FModularSimCollection* Collection);
+	static UE_API FModularSimCollection* NewModularSimulationCollection(const FTransformCollection& Base);
+	static UE_API FModularSimCollection* NewModularSimulationCollection();
+	static UE_API void Init(FModularSimCollection* Collection);
 
 	/*
 	* Index of simulation module associated with each transform node
 	*   FManagedArray<int32> SimModuleIndex = this->FindAttribute<int32>("SimModuleIndex",FGeometryCollection::TransformGroup);
 	*/
-	static const FName SimModuleIndexAttribute;
+	static UE_API const FName SimModuleIndexAttribute;
 	TManagedArray<int32> SimModuleIndex;
 
 	// TODO: need to do this conversion somewhere - putting here for now
-	void GenerateSimTree();
+	UE_API void GenerateSimTree();
 
 protected:
-	void Construct();
+	UE_API void Construct();
 
 };
 
@@ -53,3 +55,5 @@ FORCEINLINE Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, FModularS
 	Value.Serialize(Ar);
 	return Ar;
 }
+
+#undef UE_API

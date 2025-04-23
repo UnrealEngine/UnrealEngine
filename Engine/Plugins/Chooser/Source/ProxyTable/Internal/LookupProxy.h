@@ -9,10 +9,12 @@
 #include "ProxyTable.h"
 #include "LookupProxy.generated.h"
 
+#define UE_API PROXYTABLE_API
+
 struct FBindingChainElement;
 
 USTRUCT()
-struct PROXYTABLE_API FProxyTableContextProperty :  public FChooserParameterProxyTableBase
+struct FProxyTableContextProperty :  public FChooserParameterProxyTableBase
 {
 	GENERATED_BODY()
 public:
@@ -20,24 +22,24 @@ public:
 	UPROPERTY(EditAnywhere, Meta = (BindingType = "UProxyTable*"), Category = "Binding")
 	FChooserPropertyBinding Binding;
 
-	virtual bool GetValue(FChooserEvaluationContext& Context, const UProxyTable*& OutResult) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, const UProxyTable*& OutResult) const override;
 
 	CHOOSER_PARAMETER_BOILERPLATE();
 };
 
 USTRUCT(DisplayName = "Lookup Proxy", Meta = (Category = "Proxy Table", Tooltip = "Find a Proxy Asset entry in a Proxy Table, and evaluate it's value if this row is selected."))
-struct PROXYTABLE_API FLookupProxy : public FObjectChooserBase
+struct FLookupProxy : public FObjectChooserBase
 {
 	GENERATED_BODY()
-	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
-	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
+	UE_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
+	UE_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
 
-	FLookupProxy();
+	UE_API FLookupProxy();
 	
-	virtual void Compile(IHasContextClass* HasContext, bool bForce) override;
-	virtual bool HasCompileErrors(FText& Message) override;
+	UE_API virtual void Compile(IHasContextClass* HasContext, bool bForce) override;
+	UE_API virtual bool HasCompileErrors(FText& Message) override;
 
-	virtual void GetDebugName(FString& OutName) const override;
+	UE_API virtual void GetDebugName(FString& OutName) const override;
 	
 	public:
 	
@@ -49,11 +51,11 @@ struct PROXYTABLE_API FLookupProxy : public FObjectChooserBase
 };
 
 USTRUCT(meta=(Hidden))
-struct PROXYTABLE_API FLookupProxyWithOverrideTable : public FObjectChooserBase
+struct FLookupProxyWithOverrideTable : public FObjectChooserBase
 {
 	GENERATED_BODY()
-	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
-	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
+	UE_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
+	UE_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
 	
 	public:
 	
@@ -63,3 +65,5 @@ struct PROXYTABLE_API FLookupProxyWithOverrideTable : public FObjectChooserBase
 	UPROPERTY(EditAnywhere, Category="Parameters")
 	TObjectPtr<UProxyTable> OverrideProxyTable;
 };
+
+#undef UE_API

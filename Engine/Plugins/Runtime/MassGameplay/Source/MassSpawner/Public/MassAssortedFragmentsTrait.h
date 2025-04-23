@@ -12,14 +12,14 @@
 /**
 * Mass Agent Feature which appends a list of specified fragments.  
 */
-UCLASS(meta=(DisplayName="Assorted Fragments"))
-class MASSSPAWNER_API UMassAssortedFragmentsTrait : public UMassEntityTraitBase
+UCLASS(MinimalAPI, meta=(DisplayName="Assorted Fragments"))
+class UMassAssortedFragmentsTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 protected:
 
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	MASSSPAWNER_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
 	UPROPERTY(Category="Mass", EditAnywhere, meta = (BaseStruct = "/Script/MassEntity.MassFragment", ExcludeBaseStruct))
 	TArray<FInstancedStruct> Fragments;

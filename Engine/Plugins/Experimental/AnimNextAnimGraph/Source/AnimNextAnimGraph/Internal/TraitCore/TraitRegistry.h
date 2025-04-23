@@ -7,6 +7,8 @@
 #include "TraitCore/TraitUID.h"
 #include "TraitCore/TraitRegistryHandle.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext::AnimGraph
 {
 	class FAnimNextAnimGraphModule;
@@ -21,42 +23,42 @@ namespace UE::AnimNext
 	 * 
 	 * @see FTrait
 	 */
-	struct ANIMNEXTANIMGRAPH_API FTraitRegistry final
+	struct FTraitRegistry final
 	{
 		// Access the global registry
-		static FTraitRegistry& Get();
+		static UE_API FTraitRegistry& Get();
 
 		// Finds and returns the trait handle for the provided trait UID or an invalid
 		// handle if that trait hasn't been registered yet.
-		FTraitRegistryHandle FindHandle(FTraitUID TraitUID) const;
+		UE_API FTraitRegistryHandle FindHandle(FTraitUID TraitUID) const;
 
 		// Finds and returns the trait associated with the provided handle.
 		// If the handle is not valid, nullptr is returned.
-		const FTrait* Find(FTraitRegistryHandle TraitHandle) const;
+		UE_API const FTrait* Find(FTraitRegistryHandle TraitHandle) const;
 
 		// Finds and returns the trait associated with the provided trait UID.
 		// If the trait is not registered, nullptr is returned.
-		const FTrait* Find(FTraitUID TraitUID) const;
+		UE_API const FTrait* Find(FTraitUID TraitUID) const;
 
 		// Finds and returns the trait associated with the provided trait shared data UScriptStruct.
 		// If the matching trait is not registered, nullptr is returned.
-		const FTrait* Find(const UScriptStruct* TraitSharedDataStruct) const;
+		UE_API const FTrait* Find(const UScriptStruct* TraitSharedDataStruct) const;
 
 		// Finds and returns the trait associated with the provided trait name.
 		// If the matching trait is not registered, nullptr is returned.
-		const FTrait* Find(FName TraitTypeName) const;
+		UE_API const FTrait* Find(FName TraitTypeName) const;
 
 		// Registers a trait dynamically
-		void Register(FTrait* Trait);
+		UE_API void Register(FTrait* Trait);
 
 		// Unregisters a trait dynamically
-		void Unregister(FTrait* Trait);
+		UE_API void Unregister(FTrait* Trait);
 
 		// Returns a list of all registered traits
-		TArray<const FTrait*> GetTraits() const;
+		UE_API TArray<const FTrait*> GetTraits() const;
 
 		// Returns the number of registered traits
-		uint32 GetNum() const;
+		UE_API uint32 GetNum() const;
 
 	private:
 		FTraitRegistry() = default;
@@ -66,14 +68,14 @@ namespace UE::AnimNext
 		FTraitRegistry& operator=(FTraitRegistry&&) = default;
 
 		// Static init lifetime functions
-		static void StaticRegister(TraitConstructorFunc TraitConstructor);
-		static void StaticUnregister(TraitConstructorFunc TraitConstructor);
-		void AutoRegisterImpl(TraitConstructorFunc TraitConstructor);
-		void AutoUnregisterImpl(TraitConstructorFunc TraitConstructor);
+		static UE_API void StaticRegister(TraitConstructorFunc TraitConstructor);
+		static UE_API void StaticUnregister(TraitConstructorFunc TraitConstructor);
+		UE_API void AutoRegisterImpl(TraitConstructorFunc TraitConstructor);
+		UE_API void AutoUnregisterImpl(TraitConstructorFunc TraitConstructor);
 
 		// Module lifetime functions
-		static void Init();
-		static void Destroy();
+		static UE_API void Init();
+		static UE_API void Destroy();
 
 		// Holds information for each registered trait
 		struct FRegistryEntry
@@ -114,3 +116,5 @@ namespace UE::AnimNext
 		friend struct FTraitStaticInitHook;
 	};
 }
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Math/IntVector.h"
 #include "Math/NumericLimits.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 namespace mu
 {
 
@@ -86,7 +88,7 @@ namespace mu
     * coordinates set from a mesh).
     * It is usually not necessary to use this objects, except for some advanced cases.
 	*/
-    class MUTABLERUNTIME_API FLayout : public FResource
+    class FLayout : public FResource
 	{
 	public:
 
@@ -113,74 +115,74 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
 		//! Deep clone this layout.
-		TSharedPtr<FLayout> Clone() const;
+		UE_API TSharedPtr<FLayout> Clone() const;
 
 		//! Serialisation
-		static void Serialise( const FLayout* p, FOutputArchive& arch );
-		static TSharedPtr<FLayout> StaticUnserialise( FInputArchive& arch );
+		static UE_API void Serialise( const FLayout* p, FOutputArchive& arch );
+		static UE_API TSharedPtr<FLayout> StaticUnserialise( FInputArchive& arch );
 
 		//! Full compare
-		bool operator==( const FLayout& other ) const;
+		UE_API bool operator==( const FLayout& other ) const;
 
 		// Resource interface
-		int32 GetDataSize() const override;
+		UE_API int32 GetDataSize() const override;
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 
 		//! Get the resolution of the grid where the blocks are defined.
-		FIntPoint GetGridSize() const;
+		UE_API FIntPoint GetGridSize() const;
 
 		//! Get the resolution of the grid where the blocks are defined. It must be bigger than 0
 		//! on each axis.
 		//! \param sizeX width of the grid.
 		//! \param sizeY height of the grid.
-		void SetGridSize( int32 SizeX, int32 SizeY );
+		UE_API void SetGridSize( int32 SizeX, int32 SizeY );
 
 		//! Get the maximum resolution of the grid where the blocks are defined.
 		//! \param[out] pSizeX The integer pointed by this will be set to the width of the grid.
 		//! \param[out] pSizeY The integer pointed by this will be set to the height of the grid.
-		void GetMaxGridSize(int32* SizeX, int32* SizeY) const;
+		UE_API void GetMaxGridSize(int32* SizeX, int32* SizeY) const;
 
 		//! Get the maximum resolution of the grid where the blocks are defined. It must be bigger than 0
 		//! on each axis.
 		//! \param sizeX width of the grid.
 		//! \param sizeY height of the grid.
-		void SetMaxGridSize(int32 SizeX, int32 SizeY);
+		UE_API void SetMaxGridSize(int32 SizeX, int32 SizeY);
 
 		//! Return the number of blocks in this layout.
-		int32 GetBlockCount() const;
+		UE_API int32 GetBlockCount() const;
 
 		//! Set the number of blocks in this layout.
 		//! The existing blocks will be kept as much as possible. The new blocks will be undefined.
-		void SetBlockCount( int32 );
+		UE_API void SetBlockCount( int32 );
 
 		//! Set the texture layout packing strategy
 		//! By default the texture layout packing strategy is set to resizable layout
-		void SetLayoutPackingStrategy(EPackStrategy);
+		UE_API void SetLayoutPackingStrategy(EPackStrategy);
 
 		//! Set the texture layout packing strategy
-		EPackStrategy GetLayoutPackingStrategy() const;
+		UE_API EPackStrategy GetLayoutPackingStrategy() const;
 
 
 	public:
 
 
 		//!
-		void Serialise(FOutputArchive& arch) const;
+		UE_API void Serialise(FOutputArchive& arch) const;
 
 		//!
-		void Unserialise(FInputArchive& arch);
+		UE_API void Unserialise(FInputArchive& arch);
 
 		//!
-		bool IsSimilar(const FLayout& o) const;
+		UE_API bool IsSimilar(const FLayout& o) const;
 
 		/** Find a block by id. This converts the "absolute" id to a relative index to the layout blocks. Return -1 if not found. */
-		int32 FindBlock(uint64 Id) const;
+		UE_API int32 FindBlock(uint64 Id) const;
 
 		//! Return true if the layout is a single block filling all area.
-		bool IsSingleBlockAndFull() const;
+		UE_API bool IsSingleBlockAndFull() const;
 	};
 
 	MUTABLE_DEFINE_POD_SERIALISABLE(FLayoutBlock);
@@ -188,3 +190,4 @@ namespace mu
 
 }
 
+#undef UE_API

@@ -21,18 +21,18 @@ class UStateTree;
 /** 
  * Processor to stop and uninitialize StateTrees on entities.
  */
-UCLASS()
-class MASSAIBEHAVIOR_API UMassStateTreeFragmentDestructor : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassStateTreeFragmentDestructor : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassStateTreeFragmentDestructor();
+	MASSAIBEHAVIOR_API UMassStateTreeFragmentDestructor();
 
 protected:
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	MASSAIBEHAVIOR_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSAIBEHAVIOR_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSAIBEHAVIOR_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 
@@ -44,21 +44,21 @@ protected:
  * Special tag to know if the state tree has been activated
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassStateTreeActivatedTag : public FMassTag
+struct FMassStateTreeActivatedTag : public FMassTag
 {
 	GENERATED_BODY()
 };
 /**
  * Processor to send the activation signal to the state tree which will execute the first tick */
-UCLASS()
-class MASSAIBEHAVIOR_API UMassStateTreeActivationProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassStateTreeActivationProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassStateTreeActivationProcessor();
+	MASSAIBEHAVIOR_API UMassStateTreeActivationProcessor();
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	MASSAIBEHAVIOR_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSAIBEHAVIOR_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 	
 	FMassEntityQuery EntityQuery;
 };
@@ -68,32 +68,32 @@ protected:
  * The user is not expected to instantiate these processors manually, but a project-specific extension can be implemented.
  * It needs to derive from UMassStateTreeProcessor and set as the value of UMassStateTreeSubsystem.DynamicProcessorClass.
  */
-UCLASS()
-class MASSAIBEHAVIOR_API UMassStateTreeProcessor : public UMassSignalProcessorBase
+UCLASS(MinimalAPI)
+class UMassStateTreeProcessor : public UMassSignalProcessorBase
 {
 	GENERATED_BODY()
 
 public:
-	UMassStateTreeProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	MASSAIBEHAVIOR_API UMassStateTreeProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/**
 	 * Called to configure dynamic processor's additional requirements that will ensure its located
 	 * properly within Mass's processing graph. Calling this function is allowed only until the
 	 * processor is Initialized. The function will ensure that's the case. 
 	 */
-	void SetExecutionRequirements(const FMassFragmentRequirements& FragmentRequirements, const FMassSubsystemRequirements& SubsystemRequirements);
+	MASSAIBEHAVIOR_API void SetExecutionRequirements(const FMassFragmentRequirements& FragmentRequirements, const FMassSubsystemRequirements& SubsystemRequirements);
 
 	/**
 	 * Adds StateTree to the collection of the assets this specific processor instance will handle. 
 	 */
-	void AddHandledStateTree(TNotNull<const UStateTree*> StateTree);
+	MASSAIBEHAVIOR_API void AddHandledStateTree(TNotNull<const UStateTree*> StateTree);
 
 protected:
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) override;
+	MASSAIBEHAVIOR_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSAIBEHAVIOR_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSAIBEHAVIOR_API virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) override;
 
-	virtual void ExportRequirements(FMassExecutionRequirements& OutRequirements) const override;
+	MASSAIBEHAVIOR_API virtual void ExportRequirements(FMassExecutionRequirements& OutRequirements) const override;
 
 	/**
 	 * Stores the additional requirements as configured by SetExecutionRequirements.

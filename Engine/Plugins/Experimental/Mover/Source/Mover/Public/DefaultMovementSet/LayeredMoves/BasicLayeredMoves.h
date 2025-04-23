@@ -6,6 +6,8 @@
 #include "LayeredMove.h"
 #include "BasicLayeredMoves.generated.h"
 
+#define UE_API MOVER_API
+
 class UCurveVector;
 class UCurveFloat;
 
@@ -23,11 +25,11 @@ enum class ELayeredMove_ConstantVelocitySettingsFlags : uint8
 
 /** Linear Velocity: A method of inducing a straight-line velocity on an actor over time  */
 USTRUCT(BlueprintType)
-struct MOVER_API FLayeredMove_LinearVelocity : public FLayeredMoveBase
+struct FLayeredMove_LinearVelocity : public FLayeredMoveBase
 {
 	GENERATED_BODY()
 
-	FLayeredMove_LinearVelocity();
+	UE_API FLayeredMove_LinearVelocity();
 
 	virtual ~FLayeredMove_LinearVelocity() {}
 
@@ -44,17 +46,17 @@ struct MOVER_API FLayeredMove_LinearVelocity : public FLayeredMoveBase
 	uint8 SettingsFlags;
 
 	// Generate a movement 
-	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
-	virtual FLayeredMoveBase* Clone() const override;
+	UE_API virtual FLayeredMoveBase* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
 
 template<>
@@ -73,11 +75,11 @@ struct TStructOpsTypeTraits< FLayeredMove_LinearVelocity > : public TStructOpsTy
   * Note: For a one time Jump Impulse consider using a FJumpImpulseEffect Instant Effect
   */
 USTRUCT(BlueprintType)
-struct MOVER_API FLayeredMove_JumpImpulseOverDuration : public FLayeredMoveBase
+struct FLayeredMove_JumpImpulseOverDuration : public FLayeredMoveBase
 {
 	GENERATED_BODY()
 
-	FLayeredMove_JumpImpulseOverDuration();
+	UE_API FLayeredMove_JumpImpulseOverDuration();
 
 	virtual ~FLayeredMove_JumpImpulseOverDuration() {}
 
@@ -86,17 +88,17 @@ struct MOVER_API FLayeredMove_JumpImpulseOverDuration : public FLayeredMoveBase
 	float UpwardsSpeed;
 
 	// Generate a movement 
-	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
-	virtual FLayeredMoveBase* Clone() const override;
+	UE_API virtual FLayeredMoveBase* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
 
 template<>
@@ -113,11 +115,11 @@ struct TStructOpsTypeTraits< FLayeredMove_JumpImpulseOverDuration > : public TSt
   * Note: this layered move is only intended for Mover actors using Z as it's up direction
   */
 USTRUCT(BlueprintType)
-struct MOVER_API FLayeredMove_JumpTo : public FLayeredMoveBase
+struct FLayeredMove_JumpTo : public FLayeredMoveBase
 {
 	GENERATED_BODY()
 
-	FLayeredMove_JumpTo();
+	UE_API FLayeredMove_JumpTo();
 	virtual ~FLayeredMove_JumpTo() {}
 	
 	// Distance this jump impulse is supposed to reach
@@ -145,26 +147,26 @@ struct MOVER_API FLayeredMove_JumpTo : public FLayeredMoveBase
 	TObjectPtr<UCurveFloat> TimeMappingCurve;
 	
 	// Generate a movement 
-	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 	
-	virtual FLayeredMoveBase* Clone() const override;
+	UE_API virtual FLayeredMoveBase* Clone() const override;
 	
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 	
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 	
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 protected:
 	// helper function to apply movement vector offset from the PathOffsetCurve
-	FVector GetPathOffset(const float MoveFraction) const;
+	UE_API FVector GetPathOffset(const float MoveFraction) const;
 
 	// Helper function to apply TimeMappingCurve to the layered move
-	float EvaluateFloatCurveAtFraction(const UCurveFloat& Curve, const float Fraction) const;
+	UE_API float EvaluateFloatCurveAtFraction(const UCurveFloat& Curve, const float Fraction) const;
 
 	// Helper function for calculating position in jump given move fraction of total time for move
-	FVector GetRelativeLocation(float MoveFraction, const FRotator& Rotator) const;
+	UE_API FVector GetRelativeLocation(float MoveFraction, const FRotator& Rotator) const;
 };
 
 template<>
@@ -179,11 +181,11 @@ struct TStructOpsTypeTraits< FLayeredMove_JumpTo > : public TStructOpsTypeTraits
 
 /** MoveTo: Move Actor from the starting location to the target location over a duration of time.*/
 USTRUCT(BlueprintType)
-struct MOVER_API FLayeredMove_MoveTo : public FLayeredMoveBase
+struct FLayeredMove_MoveTo : public FLayeredMoveBase
 {
 	GENERATED_BODY()
 
-	FLayeredMove_MoveTo();
+	UE_API FLayeredMove_MoveTo();
 	virtual ~FLayeredMove_MoveTo() {}
 
 	// Location to Start the MoveTo move from
@@ -207,24 +209,24 @@ struct MOVER_API FLayeredMove_MoveTo : public FLayeredMoveBase
 	TObjectPtr<UCurveFloat> TimeMappingCurve;
 	
 	// Generate a movement 
-	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
-	virtual FLayeredMoveBase* Clone() const override;
+	UE_API virtual FLayeredMoveBase* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 	
 protected:
 	// helper function to apply movement vector offset from the PathOffsetCurve
-	FVector GetPathOffsetInWorldSpace(const float MoveFraction) const;
+	UE_API FVector GetPathOffsetInWorldSpace(const float MoveFraction) const;
 
 	// Helper function to apply TimeMappingCurve to the layered move
-	float EvaluateFloatCurveAtFraction(const UCurveFloat& Curve, const float Fraction) const;
+	UE_API float EvaluateFloatCurveAtFraction(const UCurveFloat& Curve, const float Fraction) const;
 };
 
 template<>
@@ -242,11 +244,11 @@ struct TStructOpsTypeTraits< FLayeredMove_MoveTo > : public TStructOpsTypeTraits
  *  You can either update TargetLocation manually to update the location this actor is moving towards or set an actor for this actor to move towards.
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FLayeredMove_MoveToDynamic : public FLayeredMove_MoveTo
+struct FLayeredMove_MoveToDynamic : public FLayeredMove_MoveTo
 {
 	GENERATED_BODY()
 
-	FLayeredMove_MoveToDynamic();
+	UE_API FLayeredMove_MoveToDynamic();
 	virtual ~FLayeredMove_MoveToDynamic() {}
 	
 	// Optional actor to move to. Note: this overrides the TargetLocation Property
@@ -254,17 +256,17 @@ struct MOVER_API FLayeredMove_MoveToDynamic : public FLayeredMove_MoveTo
 	TObjectPtr<AActor> LocationActor;
 
 	// Generate a movement 
-	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
-	virtual FLayeredMoveBase* Clone() const override;
+	UE_API virtual FLayeredMoveBase* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
 
 template<>
@@ -279,11 +281,11 @@ struct TStructOpsTypeTraits< FLayeredMove_MoveToDynamic > : public TStructOpsTyp
 
 /** RadialImpulse applies a velocity pulling or pushing away from a given world location to the target actor */
 USTRUCT(BlueprintType)
-struct MOVER_API FLayeredMove_RadialImpulse : public FLayeredMoveBase
+struct FLayeredMove_RadialImpulse : public FLayeredMoveBase
 {
 	GENERATED_BODY()
 
-	FLayeredMove_RadialImpulse();
+	UE_API FLayeredMove_RadialImpulse();
 	virtual ~FLayeredMove_RadialImpulse() {}
 
 	// Location to pull or push actor from
@@ -327,17 +329,17 @@ struct MOVER_API FLayeredMove_RadialImpulse : public FLayeredMoveBase
 	FRotator FixedWorldDirection;
 	
 	// Generate a movement 
-	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
-	virtual FLayeredMoveBase* Clone() const override;
+	UE_API virtual FLayeredMoveBase* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
 
 template<>
@@ -349,3 +351,5 @@ struct TStructOpsTypeTraits< FLayeredMove_RadialImpulse > : public TStructOpsTyp
 		WithCopy = true
 	};
 };
+
+#undef UE_API

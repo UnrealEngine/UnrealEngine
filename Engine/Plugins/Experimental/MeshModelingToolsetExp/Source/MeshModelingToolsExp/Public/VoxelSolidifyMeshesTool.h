@@ -9,14 +9,16 @@
 
 #include "VoxelSolidifyMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 
 
 /**
  * Properties of the solidify operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVoxelSolidifyMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVoxelSolidifyMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -51,8 +53,8 @@ public:
 /**
  * Tool to take one or more meshes, possibly intersecting and possibly with holes, and create a single solid mesh with consistent inside/outside
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVoxelSolidifyMeshesTool : public UBaseVoxelTool
+UCLASS(MinimalAPI)
+class UVoxelSolidifyMeshesTool : public UBaseVoxelTool
 {
 	GENERATED_BODY()
 
@@ -60,14 +62,14 @@ public:
 
 	UVoxelSolidifyMeshesTool() {}
 
-	virtual void SetupProperties() override;
-	virtual void SaveProperties() override;
+	UE_API virtual void SetupProperties() override;
+	UE_API virtual void SaveProperties() override;
 
-	virtual FString GetCreatedAssetName() const override;
-	virtual FText GetActionName() const override;
+	UE_API virtual FString GetCreatedAssetName() const override;
+	UE_API virtual FText GetActionName() const override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 protected:
 
@@ -77,8 +79,8 @@ protected:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVoxelSolidifyMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
+UCLASS(MinimalAPI)
+class UVoxelSolidifyMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
 {
 	GENERATED_BODY()
 
@@ -90,3 +92,4 @@ public:
 };
 
 
+#undef UE_API

@@ -11,6 +11,8 @@
 #include "PoseSearch/PoseSearchRole.h"
 #include "PoseSearchDatabase.generated.h"
 
+#define UE_API POSESEARCH_API
+
 class UAnimationAsset;
 class UAnimComposite;
 class UAnimMontage;
@@ -54,7 +56,7 @@ enum class EPoseSearchMirrorOption : int32
 };
 
 USTRUCT()
-struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
+struct FPoseSearchDatabaseAnimationAssetBase
 {
 	GENERATED_BODY()
 	virtual ~FPoseSearchDatabaseAnimationAssetBase() = default;
@@ -62,28 +64,28 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 	
 	UE_DEPRECATED(5.6, "Use other signatures")
 	virtual float GetPlayLength() const { return GetPlayLength(FVector::ZeroVector); }
-	virtual float GetPlayLength(const FVector& BlendParameters) const;
+	UE_API virtual float GetPlayLength(const FVector& BlendParameters) const;
 
 	virtual int32 GetNumRoles() const { return 1; }
 	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const { return UE::PoseSearch::DefaultRole; }
-	virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const;
-	virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const;
+	UE_API virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const;
+	UE_API virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const;
 #if WITH_EDITOR
 	UE_DEPRECATED(5.6, "GetFrameAtTime is no longer supported")
-	virtual int32 GetFrameAtTime(float Time) const;
-	virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
+	UE_API virtual int32 GetFrameAtTime(float Time) const;
+	UE_API virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
 	// Experimental, this feature might be removed without warning, not for production use
-	virtual USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
-	virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const;
+	UE_API virtual USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
+	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-    virtual bool UpdateFrom(const FPoseSearchDatabaseAnimationAssetBase& Source);
+    UE_API virtual bool UpdateFrom(const FPoseSearchDatabaseAnimationAssetBase& Source);
 	virtual bool IsDisableReselection() const { return bDisableReselection; }
 	virtual void SetDisableReselection(bool bValue) { bDisableReselection = bValue; }
 	virtual UClass* GetAnimationAssetStaticClass() const { return nullptr; }
 	virtual bool IsLooping() const { return false; }
-	virtual const FString GetName() const;
+	UE_API virtual const FString GetName() const;
 	virtual bool IsEnabled() const { return bEnabled; }
 	virtual void SetIsEnabled(bool bValue) { bEnabled = bValue; }
 	virtual bool IsRootMotionEnabled() const { return false; }
@@ -92,13 +94,13 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 	// [0, 0] represents the entire frame range of the original animation.
 	virtual FFloatInterval GetSamplingRange() const { return FFloatInterval(0.f, 0.f); }
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) { }
-	virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const;
+	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const;
 	
 	UE_DEPRECATED(5.6, "Use other signatures")
-	FFloatInterval GetEffectiveSamplingRange() const;
-	static FFloatInterval GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange);
+	UE_API FFloatInterval GetEffectiveSamplingRange() const;
+	static UE_API FFloatInterval GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange);
 
-	virtual int64 GetEditorMemSize() const;
+	UE_API virtual int64 GetEditorMemSize() const;
 	virtual int64 GetApproxCookedSize() const { return GetEditorMemSize(); }
 
 	bool IsSynchronizedWithExternalDependency() const { return BranchInId != 0; }
@@ -142,7 +144,7 @@ template<> struct TStructOpsTypeTraits<FPoseSearchDatabaseAnimationAssetBase> : 
 
 /** A sequence entry in a UPoseSearchDatabase. */
 USTRUCT(BlueprintType, Category = "Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchDatabaseSequence : public FPoseSearchDatabaseAnimationAssetBase
+struct FPoseSearchDatabaseSequence : public FPoseSearchDatabaseAnimationAssetBase
 {
 	GENERATED_BODY()
 	virtual ~FPoseSearchDatabaseSequence() = default;
@@ -159,14 +161,14 @@ struct POSESEARCH_API FPoseSearchDatabaseSequence : public FPoseSearchDatabaseAn
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition="BranchInId == 0", ClampToMinMaxLimits, DisplayPriority = 2))
 	FFloatInterval SamplingRange = FFloatInterval(0.f, 0.f);
 
-	virtual UClass* GetAnimationAssetStaticClass() const override;
-	virtual bool IsLooping() const override;
-	virtual bool IsRootMotionEnabled() const override;
+	UE_API virtual UClass* GetAnimationAssetStaticClass() const override;
+	UE_API virtual bool IsLooping() const override;
+	UE_API virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
 	
-	virtual UObject* GetAnimationAsset() const override;
+	UE_API virtual UObject* GetAnimationAsset() const override;
 
 	friend bool operator==(const FPoseSearchDatabaseSequence& A, const FPoseSearchDatabaseSequence& B)
 	{
@@ -186,7 +188,7 @@ template<> struct TStructOpsTypeTraits<FPoseSearchDatabaseSequence> : public TSt
 
 /** An blend space entry in a UPoseSearchDatabase. */
 USTRUCT(BlueprintType, Category = "Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchDatabaseBlendSpace : public FPoseSearchDatabaseAnimationAssetBase
+struct FPoseSearchDatabaseBlendSpace : public FPoseSearchDatabaseAnimationAssetBase
 {
 	GENERATED_BODY()
 	virtual ~FPoseSearchDatabaseBlendSpace() = default;
@@ -226,22 +228,22 @@ struct POSESEARCH_API FPoseSearchDatabaseBlendSpace : public FPoseSearchDatabase
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampToMinMaxLimits, DisplayPriority = 2))
 	FFloatInterval SamplingRange = FFloatInterval(0.f, 0.f);
 
-	virtual UClass* GetAnimationAssetStaticClass() const override;
-	virtual bool IsLooping() const override;
-	virtual bool IsRootMotionEnabled() const override;
+	UE_API virtual UClass* GetAnimationAssetStaticClass() const override;
+	UE_API virtual bool IsLooping() const override;
+	UE_API virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
-	virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
-	virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
+	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
+	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 
 	UE_DEPRECATED(5.6, "Use IterateOverSamplingParameter to iterate over all the sampling paramters for the blend space")
-	void GetBlendSpaceParameterSampleRanges(int32& HorizontalBlendNum, int32& VerticalBlendNum) const;
+	UE_API void GetBlendSpaceParameterSampleRanges(int32& HorizontalBlendNum, int32& VerticalBlendNum) const;
 	UE_DEPRECATED(5.6, "Use IterateOverSamplingParameter to iterate over all the sampling paramters for the blend space")
-	FVector BlendParameterForSampleRanges(int32 HorizontalBlendIndex, int32 VerticalBlendIndex) const;
+	UE_API FVector BlendParameterForSampleRanges(int32 HorizontalBlendIndex, int32 VerticalBlendIndex) const;
 #endif // WITH_EDITORONLY_DATA
 
-	virtual UObject* GetAnimationAsset() const override;
-	virtual float GetPlayLength(const FVector& BlendParameters) const override;
+	UE_API virtual UObject* GetAnimationAsset() const override;
+	UE_API virtual float GetPlayLength(const FVector& BlendParameters) const override;
 
 	friend bool operator==(const FPoseSearchDatabaseBlendSpace& A, const FPoseSearchDatabaseBlendSpace& B)
 	{
@@ -267,7 +269,7 @@ template<> struct TStructOpsTypeTraits<FPoseSearchDatabaseBlendSpace> : public T
 
 /** An entry in a UPoseSearchDatabase. */
 USTRUCT(BlueprintType, Category = "Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchDatabaseAnimComposite : public FPoseSearchDatabaseAnimationAssetBase
+struct FPoseSearchDatabaseAnimComposite : public FPoseSearchDatabaseAnimationAssetBase
 {
 	GENERATED_BODY()
 	virtual ~FPoseSearchDatabaseAnimComposite() = default;
@@ -284,14 +286,14 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimComposite : public FPoseSearchDatab
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition="BranchInId == 0", ClampToMinMaxLimits, DisplayPriority = 3))
 	FFloatInterval SamplingRange = FFloatInterval(0.f, 0.f);
 
-	virtual UClass* GetAnimationAssetStaticClass() const override;
-	virtual bool IsLooping() const override;
-	virtual bool IsRootMotionEnabled() const override;
+	UE_API virtual UClass* GetAnimationAssetStaticClass() const override;
+	UE_API virtual bool IsLooping() const override;
+	UE_API virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
 
-	virtual UObject* GetAnimationAsset() const override;
+	UE_API virtual UObject* GetAnimationAsset() const override;
 
 	friend bool operator==(const FPoseSearchDatabaseAnimComposite& A, const FPoseSearchDatabaseAnimComposite& B)
 	{
@@ -311,7 +313,7 @@ template<> struct TStructOpsTypeTraits<FPoseSearchDatabaseAnimComposite> : publi
 
 /** An anim montage entry in a UPoseSearchDatabase. */
 USTRUCT(BlueprintType, Category = "Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchDatabaseAnimMontage : public FPoseSearchDatabaseAnimationAssetBase
+struct FPoseSearchDatabaseAnimMontage : public FPoseSearchDatabaseAnimationAssetBase
 {
 	GENERATED_BODY()
 	virtual ~FPoseSearchDatabaseAnimMontage() = default;
@@ -328,14 +330,14 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimMontage : public FPoseSearchDatabas
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition="BranchInId == 0", ClampToMinMaxLimits, DisplayPriority = 2))
 	FFloatInterval SamplingRange = FFloatInterval(0.f, 0.f);
 
-	virtual UClass* GetAnimationAssetStaticClass() const override;
-	virtual bool IsLooping() const override;
-	virtual bool IsRootMotionEnabled() const override;
+	UE_API virtual UClass* GetAnimationAssetStaticClass() const override;
+	UE_API virtual bool IsLooping() const override;
+	UE_API virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
 
-	virtual UObject* GetAnimationAsset() const override;
+	UE_API virtual UObject* GetAnimationAsset() const override;
 
 	friend bool operator==(const FPoseSearchDatabaseAnimMontage& A, const FPoseSearchDatabaseAnimMontage& B)
 	{
@@ -354,7 +356,7 @@ template<> struct TStructOpsTypeTraits<FPoseSearchDatabaseAnimMontage> : public 
 };
 
 USTRUCT(Experimental, BlueprintType, Category = "Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchDatabaseAnimationAssetBase
+struct FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchDatabaseAnimationAssetBase
 {
 	GENERATED_BODY()
 	virtual ~FPoseSearchDatabaseMultiAnimAsset() = default;
@@ -377,24 +379,24 @@ struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchData
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampToMinMaxLimits, DisplayPriority = 2))
 	FFloatInterval SamplingRange = FFloatInterval(0.f, 0.f);
 
-	virtual UClass* GetAnimationAssetStaticClass() const override;
-	virtual bool IsLooping() const override;
-	virtual bool IsRootMotionEnabled() const override;
+	UE_API virtual UClass* GetAnimationAssetStaticClass() const override;
+	UE_API virtual bool IsLooping() const override;
+	UE_API virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
-	virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
+	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
+	UE_API USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
 #endif // WITH_EDITOR
 
-	virtual UObject* GetAnimationAsset() const override;
-	virtual float GetPlayLength(const FVector& BlendParameters) const override;
-	virtual int32 GetNumRoles() const override;
-	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const override;
-	virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const override;
-	virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const override;
+	UE_API virtual UObject* GetAnimationAsset() const override;
+	UE_API virtual float GetPlayLength(const FVector& BlendParameters) const override;
+	UE_API virtual int32 GetNumRoles() const override;
+	UE_API virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const override;
+	UE_API virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const override;
+	UE_API virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const override;
 
 	friend bool operator==(const FPoseSearchDatabaseMultiAnimAsset& A, const FPoseSearchDatabaseMultiAnimAsset& B)
 	{
@@ -415,8 +417,8 @@ template<> struct TStructOpsTypeTraits<FPoseSearchDatabaseMultiAnimAsset> : publ
 };
 
 /** A data asset for indexing a collection of animation sequences. */
-UCLASS(BlueprintType, Category = "Animation|Pose Search", meta = (DisplayName = "Pose Search Database"))
-class POSESEARCH_API UPoseSearchDatabase : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType, Category = "Animation|Pose Search", meta = (DisplayName = "Pose Search Database"))
+class UPoseSearchDatabase : public UDataAsset
 {
 	GENERATED_BODY()
 public:
@@ -540,57 +542,57 @@ private:
 #endif // WITH_EDITOR
 
 public:
-	virtual ~UPoseSearchDatabase();
+	UE_API virtual ~UPoseSearchDatabase();
 
-	void SetSearchIndex(const UE::PoseSearch::FSearchIndex& SearchIndex);
-	const UE::PoseSearch::FSearchIndex& GetSearchIndex() const;
+	UE_API void SetSearchIndex(const UE::PoseSearch::FSearchIndex& SearchIndex);
+	UE_API const UE::PoseSearch::FSearchIndex& GetSearchIndex() const;
 	
-	bool GetSkipSearchIfPossible() const;
+	UE_API bool GetSkipSearchIfPossible() const;
 
 	UE_DEPRECATED(5.6, "Use SearchIndexAsset.GetPoseIndexFromTime instead")
 	// given RealTimeInSeconds in seconds (not a normalized time, so for blend spaces needs to be multiplied by the 
 	// blendspace length given the blend parameters). it'll return the associated pose index
-	int32 GetPoseIndexFromTime(float RealTimeInSeconds, const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const;
+	UE_API int32 GetPoseIndexFromTime(float RealTimeInSeconds, const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const;
 
 	// given an AnimationAsset, a normalized time AnimationAssetTime (in [0-1] range for blend spaces), and mirror state bMirrored
 	// will retrieve the associated pose index from this database closest in distance to BlendParameters.
 	// It'll return INDEX_NONE if it cannot find a pose
-	int32 GetPoseIndex(const UObject* AnimationAsset, float AnimationAssetTime, bool bMirrored, const FVector& BlendParameters) const;
+	UE_API int32 GetPoseIndex(const UObject* AnimationAsset, float AnimationAssetTime, bool bMirrored, const FVector& BlendParameters) const;
 
-	void AddAnimationAsset(FInstancedStruct AnimationAsset);
-	void RemoveAnimationAssetAt(int32 AnimationAssetIndex);
+	UE_API void AddAnimationAsset(FInstancedStruct AnimationAsset);
+	UE_API void RemoveAnimationAssetAt(int32 AnimationAssetIndex);
 
 	template<typename TDatabaseAnimationAsset> const TDatabaseAnimationAsset* GetDatabaseAnimationAsset(int32 AnimationAssetIndex) const;
 	template<typename TDatabaseAnimationAsset> const TDatabaseAnimationAsset* GetDatabaseAnimationAsset(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const;
 	template<typename TDatabaseAnimationAsset> TDatabaseAnimationAsset* GetMutableDatabaseAnimationAsset(int32 AnimationAssetIndex);
 	template<typename TDatabaseAnimationAsset> TDatabaseAnimationAsset* GetMutableDatabaseAnimationAsset(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset);
 
-	float GetRealAssetTime(int32 PoseIdx) const;
-	float GetNormalizedAssetTime(int32 PoseIdx) const;
+	UE_API float GetRealAssetTime(int32 PoseIdx) const;
+	UE_API float GetNormalizedAssetTime(int32 PoseIdx) const;
 
 	// Begin UObject
-	virtual void PostLoad() override;
-	virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
-	virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
+	UE_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// End UObject
 	
-	UE::PoseSearch::FSearchResult Search(UE::PoseSearch::FSearchContext& SearchContext) const;
-	UE::PoseSearch::FSearchResult SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext) const;
+	UE_API UE::PoseSearch::FSearchResult Search(UE::PoseSearch::FSearchContext& SearchContext) const;
+	UE_API UE::PoseSearch::FSearchResult SearchContinuingPose(UE::PoseSearch::FSearchContext& SearchContext) const;
 
-	bool Contains(const UObject* Object) const;
-
-	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
-	int32 GetNumAnimationAssets() const;
+	UE_API bool Contains(const UObject* Object) const;
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
-	UObject* GetAnimationAsset(int32 Index) const;
+	UE_API int32 GetNumAnimationAssets() const;
+
+	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
+	UE_API UObject* GetAnimationAsset(int32 Index) const;
 
 #if WITH_EDITOR
-	int32 GetNumberOfPrincipalComponents() const;
+	UE_API int32 GetNumberOfPrincipalComponents() const;
 
-	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
-	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
 
 	typedef FOnDerivedDataRebuildMulticaster::FDelegate FOnDerivedDataRebuild;
 	void RegisterOnDerivedDataRebuild(const FOnDerivedDataRebuild& Delegate) { OnDerivedDataRebuild.Add(Delegate); }
@@ -602,44 +604,44 @@ public:
 	void UnregisterOnSynchronizeWithExternalDependencies(FDelegateUserObject Unregister) { OnSynchronizeWithExternalDependencies.RemoveAll(Unregister); }
 	void NotifySynchronizeWithExternalDependencies() const { OnSynchronizeWithExternalDependencies.Broadcast(); }
 
-	void SynchronizeWithExternalDependencies();
-	void SynchronizeWithExternalDependencies(TConstArrayView<UAnimSequenceBase*> SequencesBase);
+	UE_API void SynchronizeWithExternalDependencies();
+	UE_API void SynchronizeWithExternalDependencies(TConstArrayView<UAnimSequenceBase*> SequencesBase);
 	
 	// Experimental, this feature might be removed without warning, not for production use
-	void SynchronizeChooser();
+	UE_API void SynchronizeChooser();
 	// Experimental, this feature might be removed without warning, not for production use
-	const UChooserTable* GetChooser() const;
+	UE_API const UChooserTable* GetChooser() const;
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
-	void TestSynchronizeWithExternalDependencies();
+	UE_API void TestSynchronizeWithExternalDependencies();
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
 
-	TConstArrayView<int32> GetAssetIndexesForSourceAsset(const UObject* SourceAsset) const;
+	UE_API TConstArrayView<int32> GetAssetIndexesForSourceAsset(const UObject* SourceAsset) const;
 	// Experimental, this feature might be removed without warning, not for production use
-	TConstArrayView<float> CalculateDynamicWeightsSqrt(TArrayView<float> DynamicWeightsSqrtBuffer) const;
+	UE_API TConstArrayView<float> CalculateDynamicWeightsSqrt(TArrayView<float> DynamicWeightsSqrtBuffer) const;
 
 #if WITH_EDITORONLY_DATA
-	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+	static UE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif // WITH_EDITORONLY_DATA
 
 private:
-	UE::PoseSearch::FSearchResult SearchPCAKDTree(UE::PoseSearch::FSearchContext& SearchContext) const;
-	UE::PoseSearch::FSearchResult SearchVPTree(UE::PoseSearch::FSearchContext& SearchContext) const;
-	UE::PoseSearch::FSearchResult SearchBruteForce(UE::PoseSearch::FSearchContext& SearchContext) const;
-	UE::PoseSearch::FSearchResult SearchEvent(UE::PoseSearch::FSearchContext& SearchContext) const;
+	UE_API UE::PoseSearch::FSearchResult SearchPCAKDTree(UE::PoseSearch::FSearchContext& SearchContext) const;
+	UE_API UE::PoseSearch::FSearchResult SearchVPTree(UE::PoseSearch::FSearchContext& SearchContext) const;
+	UE_API UE::PoseSearch::FSearchResult SearchBruteForce(UE::PoseSearch::FSearchContext& SearchContext) const;
+	UE_API UE::PoseSearch::FSearchResult SearchEvent(UE::PoseSearch::FSearchContext& SearchContext) const;
 
 	typedef TArray<int32, TInlineAllocator<256, TMemStackAllocator<>>> FSelectableAssetIdx;
-	void PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, TConstArrayView<const UObject*> AssetsToConsider) const;
+	UE_API void PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, TConstArrayView<const UObject*> AssetsToConsider) const;
 
 	typedef TArray<int32, TInlineAllocator<256, TMemStackAllocator<>>> FNonSelectableIdx;
-	void PopulateNonSelectableIdx(FNonSelectableIdx& NonSelectableIdx, UE::PoseSearch::FSearchContext& SearchContext
+	UE_API void PopulateNonSelectableIdx(FNonSelectableIdx& NonSelectableIdx, UE::PoseSearch::FSearchContext& SearchContext
 #if UE_POSE_SEARCH_TRACE_ENABLED
 		, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, TConstArrayView<float> QueryValues, TConstArrayView<float> DynamicWeightsSqrt
 #endif //UE_POSE_SEARCH_TRACE_ENABLED
 	) const;
 
-	void UpdateCachedProperties();
+	UE_API void UpdateCachedProperties();
 };
 
 template<typename TDatabaseAnimationAsset>
@@ -673,3 +675,5 @@ inline TDatabaseAnimationAsset* UPoseSearchDatabase::GetMutableDatabaseAnimation
 {
 	return GetMutableDatabaseAnimationAsset<TDatabaseAnimationAsset>(SearchIndexAsset.GetSourceAssetIdx());
 }
+
+#undef UE_API

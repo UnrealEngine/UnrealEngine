@@ -14,6 +14,8 @@
 
 #include "PoseSearchHistory.generated.h"
 
+#define UE_API POSESEARCH_API
+
 struct FAnimInstanceProxy;
 class USkeleton;
 class UWorld;
@@ -26,7 +28,7 @@ typedef uint16 FComponentSpaceTransformIndex;
 typedef TPair<FBoneIndexType, FComponentSpaceTransformIndex> FBoneToTransformPair;
 typedef TMap<FBoneIndexType, FComponentSpaceTransformIndex> FBoneToTransformMap;
 
-struct POSESEARCH_API IComponentSpacePoseProvider
+struct IComponentSpacePoseProvider
 {
 	virtual ~IComponentSpacePoseProvider() {}
 	virtual FTransform CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx) = 0;
@@ -75,7 +77,7 @@ struct FPoseHistoryEntry
 };
 FArchive& operator<<(FArchive& Ar, FPoseHistoryEntry& Entry);
 
-struct POSESEARCH_API IPoseHistory : public TSharedFromThis<IPoseHistory, ESPMode::ThreadSafe>
+struct IPoseHistory : public TSharedFromThis<IPoseHistory, ESPMode::ThreadSafe>
 {
 	virtual ~IPoseHistory() {}
 	
@@ -108,17 +110,17 @@ struct POSESEARCH_API IPoseHistory : public TSharedFromThis<IPoseHistory, ESPMod
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	virtual void DebugDraw(const UWorld* World, FColor Color) const = 0;
 	virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const = 0;
-	virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color, float Time, float PointSize = 6.f, bool bExtrapolate = false) const;
+	UE_API virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color, float Time, float PointSize = 6.f, bool bExtrapolate = false) const;
 #endif
 };
 
-struct POSESEARCH_API FArchivedPoseHistory : public IPoseHistory
+struct FArchivedPoseHistory : public IPoseHistory
 {
-	void InitFrom(const IPoseHistory* PoseHistory);
+	UE_API void InitFrom(const IPoseHistory* PoseHistory);
 
 	// IPoseHistory interface
-	virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
-	virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
+	UE_API virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
+	UE_API virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
 	virtual const FTransformTrajectory& GetTrajectory() const override { return Trajectory; }
 	// Experimental, this feature might be removed without warning, not for production use
 	virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override { Trajectory = InTrajectory; }
@@ -132,7 +134,7 @@ struct POSESEARCH_API FArchivedPoseHistory : public IPoseHistory
 	virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override { return Entries[EntryIndex]; }
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-	virtual void DebugDraw(const UWorld* World, FColor Color) const override;
+	UE_API virtual void DebugDraw(const UWorld* World, FColor Color) const override;
 	virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const override { unimplemented(); }
 #endif
 	// End of IPoseHistory interface
@@ -146,61 +148,61 @@ struct POSESEARCH_API FArchivedPoseHistory : public IPoseHistory
 };
 FArchive& operator<<(FArchive& Ar, FArchivedPoseHistory& Entry);
 
-struct POSESEARCH_API FPoseHistory : public IPoseHistory
+struct FPoseHistory : public IPoseHistory
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPoseHistory() = default;
 	virtual ~FPoseHistory() override = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FPoseHistory(const FPoseHistory& Other);
-	FPoseHistory(FPoseHistory&& Other);
-	FPoseHistory& operator=(const FPoseHistory& Other);
-	FPoseHistory& operator=(FPoseHistory&& Other);
+	UE_API FPoseHistory(FPoseHistory&& Other);
+	UE_API FPoseHistory& operator=(const FPoseHistory& Other);
+	UE_API FPoseHistory& operator=(FPoseHistory&& Other);
 
 	// @todo: deprecate and delete this method in favor of providing the trajectory via SetTrajectory
-	void GenerateTrajectory(const UObject* AnimContext, float DeltaTime, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling);
+	UE_API void GenerateTrajectory(const UObject* AnimContext, float DeltaTime, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling);
 	
 	UE_DEPRECATED(5.6, "No longer necessary method")
 	void PreUpdate() {}
 
-	void Initialize_AnyThread(int32 InNumPoses, float InSamplingInterval);
-	void EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
+	UE_API void Initialize_AnyThread(int32 InNumPoses, float InSamplingInterval);
+	UE_API void EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
 		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
 		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones, 
 		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& CollectedCurves = TConstArrayView<FName>());
 
 	UE_DEPRECATED(5.6, "Use other EvaluateComponentSpace_AnyThread signatures instead")
-	void EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales,
+	UE_API void EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales,
 		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
 		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones,
 		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& CollectedCurves = TConstArrayView<FName>());
 		
 	// IPoseHistory interface
-	virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
-	virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
-	virtual const FTransformTrajectory& GetTrajectory() const override;
+	UE_API virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
+	UE_API virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
+	UE_API virtual const FTransformTrajectory& GetTrajectory() const override;
 	// Experimental, this feature might be removed without warning, not for production use
-	virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
+	UE_API virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
 	// Experimental, this feature might be removed without warning, not for production use
-	virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
-	virtual float GetTrajectorySpeedMultiplier() const override;
-	virtual bool IsEmpty() const override;
-	virtual const FBoneToTransformMap& GetBoneToTransformMap() const override;
-	virtual const TConstArrayView<FName> GetCollectedCurves() const override;
+	UE_API virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
+	UE_API virtual float GetTrajectorySpeedMultiplier() const override;
+	UE_API virtual bool IsEmpty() const override;
+	UE_API virtual const FBoneToTransformMap& GetBoneToTransformMap() const override;
+	UE_API virtual const TConstArrayView<FName> GetCollectedCurves() const override;
 
 	// We need to handle the changes from CL 39422514 since licensees still haven't gotten the move of this function to the IPoseHistory, as of 5.5, therefore this function still needs to be marked as deprecated even tho it was deleted later on.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "SetTrajectory() that takes in FPoseSearchQueryTrajectory is deprecated. Use version that takes FTransformTrajectory instead.")
-	void SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API void SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f);
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	virtual int32 GetNumEntries() const override;
-	virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
+	UE_API virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	virtual void DebugDraw(const UWorld* World, FColor Color) const override { unimplemented(); }
-	virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const override;
+	UE_API virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const override;
 #endif
 	// End of IPoseHistory interface
 	
@@ -243,52 +245,52 @@ private:
 };
 
 // pose history struct that can generate a trajectory properly by calling it's IPoseHistory::GenerateTrajectory API (something other IPoseHistory don't do fully)
-struct POSESEARCH_API FGenerateTrajectoryPoseHistory : public FPoseHistory
+struct FGenerateTrajectoryPoseHistory : public FPoseHistory
 {
 	bool bGenerateTrajectory = false;
 	bool bIsTrajectoryGeneratedBeforePreUpdate = false;
 	FPoseSearchTrajectoryData::FSampling TrajectoryDataSampling;
 	FPoseSearchTrajectoryData TrajectoryData;
 
-	virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
+	UE_API virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
 };
 
-struct POSESEARCH_API FMemStackPoseHistory : public IPoseHistory
+struct FMemStackPoseHistory : public IPoseHistory
 {
-	void Init(const IPoseHistory* InPoseHistory);
+	UE_API void Init(const IPoseHistory* InPoseHistory);
 
 	// IPoseHistory interface
-	virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
-	virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
+	UE_API virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
+	UE_API virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
 	virtual const FTransformTrajectory& GetTrajectory() const override { check(PoseHistory); return PoseHistory->GetTrajectory(); }
 	// Experimental, this feature might be removed without warning, not for production use
-	virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
+	UE_API virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
 	// Experimental, this feature might be removed without warning, not for production use
-	virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
+	UE_API virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
 	virtual float GetTrajectorySpeedMultiplier() const override { check(PoseHistory); return PoseHistory->GetTrajectorySpeedMultiplier(); }
 	virtual bool IsEmpty() const override { check(PoseHistory); return PoseHistory->IsEmpty() && FutureEntries.IsEmpty(); }
 	virtual const FBoneToTransformMap& GetBoneToTransformMap() const override { check(PoseHistory); return PoseHistory->GetBoneToTransformMap(); }
 	virtual const TConstArrayView<FName> GetCollectedCurves() const override { check(PoseHistory); return PoseHistory->GetCollectedCurves(); }
 	
-	virtual int32 GetNumEntries() const override;
-	virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
+	UE_API virtual int32 GetNumEntries() const override;
+	UE_API virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
 	
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	virtual void DebugDraw(const UWorld* World, FColor Color) const override { unimplemented(); }
-	virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const override;
+	UE_API virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const override;
 #endif
 	// End of IPoseHistory interface
 
-	void AddFutureRootBone(float Time, const FTransform& FutureRootBoneTransform, bool bStoreScales);
-	void AddFuturePose(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBlendedCurve& Curves = FBlendedCurve());
+	UE_API void AddFutureRootBone(float Time, const FTransform& FutureRootBoneTransform, bool bStoreScales);
+	UE_API void AddFuturePose(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBlendedCurve& Curves = FBlendedCurve());
 	
 	// Experimental, this feature might be removed without warning, not for production use
 	// extracting a pose from AnimationAsset at AnimationTime and  (using BlendParameters in case it's a blend space) and placing it in the FMemStackPoseHistory at IntervalTime seconds
 	// if FiniteDeltaTime is > FiniteDeltaTime a second pose will be extracted at AnimationTime - FiniteDeltaTime and placed at IntervalTime - FiniteDeltaTime (for MM to be able to calculate velocities)
-	void ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParameters, float IntervalTime, const USkeleton* OverrideSkeleton = nullptr, bool bUseRefPoseRootBone = false);
+	UE_API void ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParameters, float IntervalTime, const USkeleton* OverrideSkeleton = nullptr, bool bUseRefPoseRootBone = false);
 
 	UE_DEPRECATED(5.6, "Use other AddFuturePose signatures instead")
-	void AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBlendedCurve& Curves = FBlendedCurve());
+	UE_API void AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBlendedCurve& Curves = FBlendedCurve());
 
 	const IPoseHistory* GetThisOrPoseHistory() const { return FutureEntries.IsEmpty() ? PoseHistory : this; }
 
@@ -329,3 +331,4 @@ struct FPoseHistoryReference
 	TSharedPtr<UE::PoseSearch::IPoseHistory> PoseHistory;
 };
 
+#undef UE_API

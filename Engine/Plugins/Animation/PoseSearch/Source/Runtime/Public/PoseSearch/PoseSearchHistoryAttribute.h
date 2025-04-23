@@ -14,7 +14,7 @@ namespace UE::PoseSearch
 
 /** Attribute type containing a const pointer to pose history for use by downstream systems. Uses a TWeakObjectPtr for scope checks.*/
 USTRUCT(Experimental)
-struct POSESEARCH_API FPoseHistoryAnimationAttribute
+struct FPoseHistoryAnimationAttribute
 {
 	GENERATED_BODY()
 
@@ -36,7 +36,7 @@ namespace UE::Anim
 {
 	/** Pose history attribute is not blend-able by default */
 	template<>
-	struct POSESEARCH_API TAttributeTypeTraits<FPoseHistoryAnimationAttribute> : public TAttributeTypeTraitsBase<FPoseHistoryAnimationAttribute>
+	struct TAttributeTypeTraits<FPoseHistoryAnimationAttribute> : public TAttributeTypeTraitsBase<FPoseHistoryAnimationAttribute>
 	{
 		enum
 		{

@@ -7,18 +7,20 @@
 #include "MLDeformerModel.h"
 #include "NeuralMorphInputInfo.generated.h"
 
+#define UE_API NEURALMORPHMODEL_API
+
 /**
  * The neural morph model's input info that contains all the data about the inputs to the network.
  */
-UCLASS()
-class NEURALMORPHMODEL_API UNeuralMorphInputInfo
+UCLASS(MinimalAPI)
+class UNeuralMorphInputInfo
 	: public UMLDeformerMorphModelInputInfo
 {
 	GENERATED_BODY()
 
 public:
 	// FMLDeformerInputInfo overrides.
-	virtual void Reset() override;
+	UE_API virtual void Reset() override;
 	// ~END FMLDeformerInputInfo overrides.
 
 	/**
@@ -26,16 +28,16 @@ public:
 	 * Bone groups are groups of bones that generate morph targets all together as a group rather than one for each bone individually.
 	 * @return A reference to the bone groups array.
 	 */
-	TArray<FNeuralMorphBoneGroup>& GetBoneGroups();
-	const TArray<FNeuralMorphBoneGroup>& GetBoneGroups() const;
+	UE_API TArray<FNeuralMorphBoneGroup>& GetBoneGroups();
+	UE_API const TArray<FNeuralMorphBoneGroup>& GetBoneGroups() const;
 
 	/**
 	 * Get the curve groups.
 	 * Curve groups are groups of bones that generate morph targets all together as a group rather than one for each curve individually.
 	 * @return A reference to the curve groups array.
 	 */
-	TArray<FNeuralMorphCurveGroup>& GetCurveGroups();
-	const TArray<FNeuralMorphCurveGroup>& GetCurveGroups() const;
+	UE_API TArray<FNeuralMorphCurveGroup>& GetCurveGroups();
+	UE_API const TArray<FNeuralMorphCurveGroup>& GetCurveGroups() const;
 
 	/**
 	 * Calculate the maximum number of group items.
@@ -43,7 +45,7 @@ public:
 	 * So for example, if there is a curve group with 5 items, while other groups have only 2 or 3 items, this method will return 5.
 	 * @return The maximum item count of all groups.
 	 */
-	int32 CalcMaxNumGroupItems() const;
+	UE_API int32 CalcMaxNumGroupItems() const;
 
 	/**
 	 * Generate a list of index values that point inside the bone array.
@@ -57,7 +59,7 @@ public:
 	 * We simply repeat the last number one or more times if we have to pad the item count of that group. This is why the number 16 is repeated two times.
 	 * @param OutBoneGroupIndices The array we will fill with the right bone indices. It will automatically resize internally.
 	 */
-	void GenerateBoneGroupIndices(TArray<int32>& OutBoneGroupIndices);
+	UE_API void GenerateBoneGroupIndices(TArray<int32>& OutBoneGroupIndices);
 
 	/**
 	 * Generates the list of index values that point inside the curve array.
@@ -65,7 +67,7 @@ public:
 	 * @param OutCurveGroupIndices The array we will fill with the right curve indices. It will automatically resize internally.
 	 * @see GenerateBoneGroupIndices.
 	 */
-	void GenerateCurveGroupIndices(TArray<int32>& OutCurveGroupIndices);
+	UE_API void GenerateCurveGroupIndices(TArray<int32>& OutCurveGroupIndices);
 
 	/**
 	 * Check whether we have invalid groups or not.
@@ -73,18 +75,18 @@ public:
 	 * items (bones or curve names) do not exist in the bone or curve list.
 	 * @return Returns true when there are invalid bone or curve groups, otherwise false is returned.
 	 */
-	bool HasInvalidGroups() const;
+	UE_API bool HasInvalidGroups() const;
 
 	/**
 	 * Get the skinning mode that we trained with.
 	 * @return Returns the skinning mode, such as linear skinned or dual quaternion skinned.
 	 */
-	EMLDeformerSkinningMode GetSkinningMode() const;
+	UE_API EMLDeformerSkinningMode GetSkinningMode() const;
 
 	/**
 	 * Set the skinning mode that was used to train with.
 	 */
-	void SetSkinningMode(EMLDeformerSkinningMode Mode);
+	UE_API void SetSkinningMode(EMLDeformerSkinningMode Mode);
 
 protected:
 	/** The groups of bones that generate morph targets together. */
@@ -99,3 +101,5 @@ protected:
 	UPROPERTY()
 	EMLDeformerSkinningMode SkinningMode = EMLDeformerSkinningMode::Linear;
 };
+
+#undef UE_API

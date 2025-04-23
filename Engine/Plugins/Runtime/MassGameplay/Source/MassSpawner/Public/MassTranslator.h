@@ -6,6 +6,8 @@
 #include "MassEntityTypes.h"
 #include "MassTranslator.generated.h"
 
+#define UE_API MASSSPAWNER_API
+
 
 UENUM()
 enum class EMassTranslationDirection : uint8
@@ -23,13 +25,13 @@ ENUM_CLASS_FLAGS(EMassTranslationDirection);
  *  fragments related to the UClass that the given translator cares about. It can also be used at runtime to 
  *  copy values from UObjects to fragments and back.
  */
-UCLASS(abstract)
-class MASSSPAWNER_API UMassTranslator : public UMassProcessor
+UCLASS(MinimalAPI, abstract)
+class UMassTranslator : public UMassProcessor
 {
 	GENERATED_BODY()
 
 protected:
-	UMassTranslator();
+	UE_API UMassTranslator();
 public:
 	/** Fetches the FMassTag-derived types required by this Translator. And entity needs these tags to be 
 	 *  processed by this Translator instance. 
@@ -40,10 +42,12 @@ public:
 	void AppendRequiredTags(FMassTagBitSet& InOutTags) const { InOutTags += RequiredTags; }
 
 protected:
-	void AddRequiredTagsToQuery(FMassEntityQuery& EntityQuery);
+	UE_API void AddRequiredTagsToQuery(FMassEntityQuery& EntityQuery);
 
 protected:
 	/** These are the tag fragments expected by this translator that let other code (like entity traits) hint to 
 	 *  the system which translators they'd want their entity to be processed by. */
 	FMassTagBitSet RequiredTags;
 };
+
+#undef UE_API

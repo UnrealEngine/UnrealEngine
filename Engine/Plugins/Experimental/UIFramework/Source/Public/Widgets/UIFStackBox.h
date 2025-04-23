@@ -7,6 +7,8 @@
 
 #include "UIFStackBox.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 struct FUIFrameworkWidgetId;
 
 class UUIFrameworkStackBox;
@@ -50,7 +52,7 @@ private:
  *
  */
 USTRUCT()
-struct UIFRAMEWORK_API FUIFrameworkStackBoxSlotList : public FFastArraySerializer
+struct FUIFrameworkStackBoxSlotList : public FFastArraySerializer
 {
 	GENERATED_BODY()
 
@@ -61,15 +63,15 @@ struct UIFRAMEWORK_API FUIFrameworkStackBoxSlotList : public FFastArraySerialize
 
 public:
 	//~ Begin of FFastArraySerializer
-	void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
+	UE_API void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
 	//~ End of FFastArraySerializer
 
-	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms);
+	UE_API bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms);
 
-	void AddEntry(FUIFrameworkStackBoxSlot Entry);
-	bool RemoveEntry(UUIFrameworkWidget* Widget);
-	FUIFrameworkStackBoxSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
-	void ForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func);
+	UE_API void AddEntry(FUIFrameworkStackBoxSlot Entry);
+	UE_API bool RemoveEntry(UUIFrameworkWidget* Widget);
+	UE_API FUIFrameworkStackBoxSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
+	UE_API void ForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func);
 
 private:
 	UPROPERTY()
@@ -90,15 +92,15 @@ struct TStructOpsTypeTraits<FUIFrameworkStackBoxSlotList> : public TStructOpsTyp
 /**
  *
  */
-UCLASS(DisplayName="StackBox UIFramework")
-class UIFRAMEWORK_API UUIFrameworkStackBox : public UUIFrameworkWidget
+UCLASS(MinimalAPI, DisplayName="StackBox UIFramework")
+class UUIFrameworkStackBox : public UUIFrameworkWidget
 {
 	GENERATED_BODY()
 
 	friend FUIFrameworkStackBoxSlotList;
 
 public:
-	UUIFrameworkStackBox();
+	UE_API UUIFrameworkStackBox();
 
 private:
 	/** The orientation of the stack box. */
@@ -107,30 +109,32 @@ private:
 
 public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void AddWidget(FUIFrameworkStackBoxSlot Widget);
+	UE_API void AddWidget(FUIFrameworkStackBoxSlot Widget);
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void RemoveWidget(UUIFrameworkWidget* Widget);
+	UE_API void RemoveWidget(UUIFrameworkWidget* Widget);
 
 	/** Get the orientation of the stack box. */
-	EOrientation GetOrientation() const;
+	UE_API EOrientation GetOrientation() const;
 	/** Set the orientation of the stack box. The existing elements will be rearranged. */
-	void SetOrientation(EOrientation Value);
+	UE_API void SetOrientation(EOrientation Value);
 
-	virtual void AuthorityForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func) override;
-	virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget) override;
-	virtual void LocalAddChild(FUIFrameworkWidgetId ChildId) override;
-	virtual void LocalOnUMGWidgetCreated() override;
+	UE_API virtual void AuthorityForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func) override;
+	UE_API virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget) override;
+	UE_API virtual void LocalAddChild(FUIFrameworkWidgetId ChildId) override;
+	UE_API virtual void LocalOnUMGWidgetCreated() override;
 
 private:
-	void AddEntry(FUIFrameworkStackBoxSlot Entry);
-	bool RemoveEntry(UUIFrameworkWidget* Widget);
-	FUIFrameworkStackBoxSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
+	UE_API void AddEntry(FUIFrameworkStackBoxSlot Entry);
+	UE_API bool RemoveEntry(UUIFrameworkWidget* Widget);
+	UE_API FUIFrameworkStackBoxSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
 
 	UFUNCTION()
-	void OnRep_Orientation();
+	UE_API void OnRep_Orientation();
 
 private:
 	UPROPERTY(Replicated)
 	FUIFrameworkStackBoxSlotList ReplicatedSlotList;
 };
+
+#undef UE_API

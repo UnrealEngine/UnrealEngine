@@ -10,6 +10,8 @@
 
 #include "DeadBlending.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	struct FDeadBlendingState;
@@ -41,14 +43,14 @@ class UCurveFloat;
  * transitioned to.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextDeadBlendingTransitionTask : public FAnimNextEvaluationTask
+struct FAnimNextDeadBlendingTransitionTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextDeadBlendingTransitionTask)
 
 	// Make a DeadBlendingTransitionTask using two previous poses
-	static FAnimNextDeadBlendingTransitionTask Make(
+	static UE_API FAnimNextDeadBlendingTransitionTask Make(
 		UE::AnimNext::FDeadBlendingState* State,
 		const UE::AnimNext::FTransformArraySoAHeap* CurrPose,
 		const UE::AnimNext::FTransformArraySoAHeap* PrevPose,
@@ -56,13 +58,13 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextDeadBlendingTransitionTask : public FAnimN
 		const UE::AnimNext::FDeadBlendTransitionTaskParameters& Parameters);
 
 	// Make a DeadBlendingTransitionTask using only a single previous poses
-	static FAnimNextDeadBlendingTransitionTask Make(
+	static UE_API FAnimNextDeadBlendingTransitionTask Make(
 		UE::AnimNext::FDeadBlendingState* State,
 		const UE::AnimNext::FTransformArraySoAHeap* CurrPose,
 		const UE::AnimNext::FDeadBlendTransitionTaskParameters& Parameters);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// Output
 
@@ -87,14 +89,14 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextDeadBlendingTransitionTask : public FAnimN
  * of the FDeadBlendingState will be updated to ensure the blend does not "flip sides" part way through.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextDeadBlendingApplyTask : public FAnimNextEvaluationTask
+struct FAnimNextDeadBlendingApplyTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextDeadBlendingApplyTask)
 
 	// Make a FAnimNextDeadBlendingApplyTask task
-	static FAnimNextDeadBlendingApplyTask Make(
+	static UE_API FAnimNextDeadBlendingApplyTask Make(
 		UE::AnimNext::FDeadBlendingState* State,
 		const float BlendDuration,
 		const float TimeSinceTransition,
@@ -102,7 +104,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextDeadBlendingApplyTask : public FAnimNextEv
 		const TWeakObjectPtr<UCurveFloat> CustomBlendCurve);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// Input / Output
 
@@ -119,3 +121,4 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextDeadBlendingApplyTask : public FAnimNextEv
 };
 
 
+#undef UE_API

@@ -10,6 +10,8 @@
 
 #include "MIDIDeviceInputController.generated.h"
 
+#define UE_API MIDIDEVICE_API
+
 
 /** Callback function for received MIDI Note On event */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FOnMIDINoteOn, class UMIDIDeviceInputController*, MIDIDeviceController, int32, Timestamp, int32, Channel, int32, Note, int32, Velocity);
@@ -36,15 +38,15 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnMIDIChannelAftertouch, class UM
 DECLARE_MULTICAST_DELEGATE_SixParams(FOnMIDIRawEvent, class UMIDIDeviceInputController* /* MIDIDeviceController */, int32 /* Timestamp */, int32 /* Type */, int32 /* Channel */, int32 /* MessageData1 */, int32 /* MessageData2 */);
 
 
-UCLASS(BlueprintType)
-class MIDIDEVICE_API UMIDIDeviceInputController : public UMIDIDeviceControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UMIDIDeviceInputController : public UMIDIDeviceControllerBase
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Destructor that shuts down the device if it's still in use */
-	virtual ~UMIDIDeviceInputController();
+	UE_API virtual ~UMIDIDeviceInputController();
 
 	/** Register with this to receive incoming MIDI Note On events from this device */
 	UPROPERTY(BlueprintAssignable, Category = "MIDI Device Input Controller")
@@ -78,13 +80,13 @@ public:
 	FOnMIDIRawEvent OnMIDIRawEvent;
 
 	/** Called from UMIDIDeviceManager after the controller is created to get it ready to use.  Don't call this directly. */
-	virtual void StartupDevice(const int32 InitDeviceID, const int32 InitMIDIBufferSize, bool& bOutWasSuccessful) override;
+	UE_API virtual void StartupDevice(const int32 InitDeviceID, const int32 InitMIDIBufferSize, bool& bOutWasSuccessful) override;
 
 	/** Called every frame by UMIDIDeviceManager to poll for new MIDI events and broadcast them out to subscribers of OnMIDIEvent.  Don't call this directly. */
-	virtual void ProcessIncomingMIDIEvents() override;
+	UE_API virtual void ProcessIncomingMIDIEvents() override;
 
 	/** Called during destruction to clean up this device.  Don't call this directly. */
-	virtual void ShutdownDevice() override;
+	UE_API virtual void ShutdownDevice() override;
 
 	/** The name of this device.  This name comes from the MIDI hardware, any might not be unique */
 	virtual FString GetDeviceName() const override { return DeviceName; }
@@ -107,3 +109,5 @@ protected:
 	/** Size of the MIDI buffer in bytes */
 	int32 MIDIBufferSize;
 };
+
+#undef UE_API

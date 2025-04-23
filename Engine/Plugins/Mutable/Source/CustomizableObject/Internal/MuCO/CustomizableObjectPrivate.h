@@ -303,7 +303,7 @@ using FCustomizableObjectStatus = FStateMachine<FCustomizableObjectStatusTypes>;
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FMutableModelImageProperties
+struct FMutableModelImageProperties
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -365,12 +365,12 @@ struct CUSTOMIZABLEOBJECT_API FMutableModelImageProperties
 	UPROPERTY()
 	TEnumAsByte<enum TextureAddress> AddressY;
 
-	bool operator!=(const FMutableModelImageProperties& rhs) const;
+	CUSTOMIZABLEOBJECT_API bool operator!=(const FMutableModelImageProperties& rhs) const;
 };
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FMutableRefSocket
+struct FMutableRefSocket
 {
 	GENERATED_BODY()
 
@@ -393,7 +393,7 @@ struct CUSTOMIZABLEOBJECT_API FMutableRefSocket
 	UPROPERTY()
 	int32 Priority = -1;
 
-	bool operator ==(const FMutableRefSocket& Other) const;
+	CUSTOMIZABLEOBJECT_API bool operator ==(const FMutableRefSocket& Other) const;
 
 #if WITH_EDITORONLY_DATA
 	friend FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data);
@@ -476,7 +476,7 @@ struct FMutableRefSkeletalMeshSettings
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FMutableRefSkeletalMeshData
+struct FMutableRefSkeletalMeshData
 {
 	GENERATED_BODY()
 
@@ -535,7 +535,7 @@ struct CUSTOMIZABLEOBJECT_API FMutableRefSkeletalMeshData
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FAnimBpOverridePhysicsAssetsInfo
+struct FAnimBpOverridePhysicsAssetsInfo
 {
 	GENERATED_BODY()
 
@@ -548,7 +548,7 @@ struct CUSTOMIZABLEOBJECT_API FAnimBpOverridePhysicsAssetsInfo
 	UPROPERTY()
 	int32 PropertyIndex = -1;
 
-	bool operator==(const FAnimBpOverridePhysicsAssetsInfo& Rhs) const;
+	CUSTOMIZABLEOBJECT_API bool operator==(const FAnimBpOverridePhysicsAssetsInfo& Rhs) const;
 
 #if WITH_EDITORONLY_DATA
 	friend FArchive& operator<<(FArchive& Ar, FAnimBpOverridePhysicsAssetsInfo& Info);
@@ -557,7 +557,7 @@ struct CUSTOMIZABLEOBJECT_API FAnimBpOverridePhysicsAssetsInfo
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FMutableSkinWeightProfileInfo
+struct FMutableSkinWeightProfileInfo
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -578,7 +578,7 @@ struct CUSTOMIZABLEOBJECT_API FMutableSkinWeightProfileInfo
 	UPROPERTY(meta = (ClampMin = 0))
 	int8 DefaultProfileFromLODIndex = 0;
 
-	bool operator==(const FMutableSkinWeightProfileInfo& Other) const;
+	CUSTOMIZABLEOBJECT_API bool operator==(const FMutableSkinWeightProfileInfo& Other) const;
 
 #if WITH_EDITORONLY_DATA
 	friend FArchive& operator<<(FArchive& Ar, FMutableSkinWeightProfileInfo& Info);
@@ -588,7 +588,7 @@ struct CUSTOMIZABLEOBJECT_API FMutableSkinWeightProfileInfo
 
 // TODO: Optimize this struct
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FMutableStreamableBlock
+struct FMutableStreamableBlock
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -765,7 +765,7 @@ struct FMutableParameterIndex
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FIntegerParameterOptionKey
+struct FIntegerParameterOptionKey
 {
 	GENERATED_BODY()
 
@@ -783,7 +783,7 @@ struct CUSTOMIZABLEOBJECT_API FIntegerParameterOptionKey
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FIntegerParameterOptionDataTable
+struct FIntegerParameterOptionDataTable
 {
 	GENERATED_BODY()
 
@@ -793,13 +793,13 @@ struct CUSTOMIZABLEOBJECT_API FIntegerParameterOptionDataTable
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FIntegerParameterUIData
+struct FIntegerParameterUIData
 {
 	GENERATED_BODY()
 
 	FIntegerParameterUIData() = default;
 	
-	FIntegerParameterUIData(const FMutableParamUIMetadata& InParamUIMetadata);
+	CUSTOMIZABLEOBJECT_API FIntegerParameterUIData(const FMutableParamUIMetadata& InParamUIMetadata);
 	
 	UPROPERTY()
 	FMutableParamUIMetadata ParamUIMetadata;
@@ -809,13 +809,13 @@ struct CUSTOMIZABLEOBJECT_API FIntegerParameterUIData
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FMutableParameterData
+struct FMutableParameterData
 {
 	GENERATED_BODY()
 
 	FMutableParameterData() = default;
 	
-	FMutableParameterData(const FMutableParamUIMetadata& InParamUIMetadata, EMutableParameterType InType);
+	CUSTOMIZABLEOBJECT_API FMutableParameterData(const FMutableParamUIMetadata& InParamUIMetadata, EMutableParameterType InType);
 
 	UPROPERTY()
 	FMutableParamUIMetadata ParamUIMetadata;
@@ -837,7 +837,7 @@ struct CUSTOMIZABLEOBJECT_API FMutableParameterData
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FMutableStateData
+struct FMutableStateData
 {
 	GENERATED_BODY()
 
@@ -911,7 +911,7 @@ namespace MutablePrivate
 	};
 	//template<> struct TCanBulkSerialize<FBlock> { enum { Value = true }; };
 
-	struct CUSTOMIZABLEOBJECT_API FFile
+	struct FFile
 	{
 		EStreamableDataType  DataType = EStreamableDataType::None;
 
@@ -930,10 +930,10 @@ namespace MutablePrivate
 		TArray<FBlock> Blocks;
 
 		/** Get the total size of blocks in this file. */
-		uint64 GetSize() const;
+		CUSTOMIZABLEOBJECT_API uint64 GetSize() const;
 
 		/** Copy the requested block to the requested buffer and return its size. */
-		void GetFileData(struct FMutableCachedPlatformData*, TArray64<uint8>& DataDestination, bool bDropData);
+		CUSTOMIZABLEOBJECT_API void GetFileData(struct FMutableCachedPlatformData*, TArray64<uint8>& DataDestination, bool bDropData);
 
 		friend FArchive& operator<<(FArchive& Ar, FFile& Data)
 		{
@@ -1020,7 +1020,7 @@ namespace MutablePrivate
 	};
 
 
-	struct CUSTOMIZABLEOBJECT_API FMutableCachedPlatformData
+	struct FMutableCachedPlatformData
 	{
 		/** mu::Model */
 		TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
@@ -1086,7 +1086,7 @@ namespace MutablePrivate
 #endif
 }
 
-struct CUSTOMIZABLEOBJECT_API FModelStreamableBulkData
+struct FModelStreamableBulkData
 {
 	/** Map of Hash to Streaming blocks, used to stream a block of data representing a resource from the BulkData */
 	TMap<uint32, FMutableStreamableBlock> ModelStreamables;
@@ -1100,7 +1100,7 @@ struct CUSTOMIZABLEOBJECT_API FModelStreamableBulkData
 	// File path to stream resources from when not using FByteBulkData or DDC.
 	FString FullFilePath;
 
-	void Serialize(FArchive& Ar, UObject* Owner, bool bCooked);
+	CUSTOMIZABLEOBJECT_API void Serialize(FArchive& Ar, UObject* Owner, bool bCooked);
 
 #if WITH_EDITORONLY_DATA
 	friend FArchive& operator<<(FArchive& Ar, FModelStreamableBulkData& Data)
@@ -1146,8 +1146,8 @@ struct FMutableParamNameSet
 /** Class containing all UE resources derived from a CO compilation. These resources will be embedded in the CO at cook time but not in the editor.
   * Editor compilations will serialize this class to disk using the Serialize methods. Ensure new fields are serialized, too.
   * Variables and settings that should not change until the CO is re-compiled should be stored here. */
-UCLASS()
-class CUSTOMIZABLEOBJECT_API UModelResources : public UObject
+UCLASS(MinimalAPI)
+class UModelResources : public UObject
 {
 	GENERATED_BODY()
 
@@ -1341,30 +1341,30 @@ public:
 	UPROPERTY()
 	bool bCompiledWithHDTextureCompression = false;
 	
-	void InitCookData(UObject& InCustomizableObject);
+	CUSTOMIZABLEOBJECT_API void InitCookData(UObject& InCustomizableObject);
 #endif
 };
 
 
-UCLASS(config = Engine)
-class CUSTOMIZABLEOBJECT_API UCustomizableObjectBulk : public UObject
+UCLASS(MinimalAPI, config = Engine)
+class UCustomizableObjectBulk : public UObject
 {
 public:
 	GENERATED_BODY()
 
 	//~ Begin UObject Interface
-	virtual void PostLoad() override;
+	CUSTOMIZABLEOBJECT_API virtual void PostLoad() override;
 	//~ End UObject Interface
 
 	/**  */
 	const FString& GetBulkFilePrefix() const { return BulkFilePrefix; }
 
-	TUniquePtr<IAsyncReadFileHandle> OpenFileAsyncRead(uint32 FileId, uint32 Flags) const;
+	CUSTOMIZABLEOBJECT_API TUniquePtr<IAsyncReadFileHandle> OpenFileAsyncRead(uint32 FileId, uint32 Flags) const;
 
 #if WITH_EDITOR
 
 	//~ Begin UObject Interface
-	virtual void CookAdditionalFilesOverride(const TCHAR*, const ITargetPlatform*, TFunctionRef<void(const TCHAR*, void*, int64)>) override;
+	CUSTOMIZABLEOBJECT_API virtual void CookAdditionalFilesOverride(const TCHAR*, const ITargetPlatform*, TFunctionRef<void(const TCHAR*, void*, int64)>) override;
 	//~ End UObject Interface
 #endif
 
@@ -1378,7 +1378,7 @@ private:
 
 
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FMutableMeshComponentData
+struct FMutableMeshComponentData
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -1614,8 +1614,8 @@ enum class ECustomizableObjectVersions : int32
 #endif
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate : public UObject
+UCLASS(MinimalAPI)
+class UCustomizableObjectPrivate : public UObject
 {
 	GENERATED_BODY()
 
@@ -1645,179 +1645,179 @@ class CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate : public UObject
 
 public:
 	/** Must be called after unlocking the CustomizableObject. */
-	void SetModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& Model, const FGuid Identifier);
-	const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& GetModel();
-	const TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> GetModel() const;
+	CUSTOMIZABLEOBJECT_API void SetModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& Model, const FGuid Identifier);
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& GetModel();
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> GetModel() const;
 
-	UModelResources* GetModelResources();
-	const UModelResources* GetModelResources() const;
-	const UModelResources& GetModelResourcesChecked() const;
+	CUSTOMIZABLEOBJECT_API UModelResources* GetModelResources();
+	CUSTOMIZABLEOBJECT_API const UModelResources* GetModelResources() const;
+	CUSTOMIZABLEOBJECT_API const UModelResources& GetModelResourcesChecked() const;
 
 
 #if WITH_EDITORONLY_DATA
-	UModelResources* GetModelResources(bool bIsCooking);
-	const UModelResources* GetModelResources(bool bIsCooking) const;
+	CUSTOMIZABLEOBJECT_API UModelResources* GetModelResources(bool bIsCooking);
+	CUSTOMIZABLEOBJECT_API const UModelResources* GetModelResources(bool bIsCooking) const;
 
-	void SetModelResources(UModelResources* InModelResources, bool bIsCooking);
-	void SetModelStreamableBulkData(const TSharedPtr<FModelStreamableBulkData>& StreamableData, bool bIsCooking);
+	CUSTOMIZABLEOBJECT_API void SetModelResources(UModelResources* InModelResources, bool bIsCooking);
+	CUSTOMIZABLEOBJECT_API void SetModelStreamableBulkData(const TSharedPtr<FModelStreamableBulkData>& StreamableData, bool bIsCooking);
 #endif
 	
-	TSharedPtr<FModelStreamableBulkData> GetModelStreamableBulkData(bool bIsCooking = false) const;
+	CUSTOMIZABLEOBJECT_API TSharedPtr<FModelStreamableBulkData> GetModelStreamableBulkData(bool bIsCooking = false) const;
 
 	// See UCustomizableObjectSystem::LockObject()
-	bool IsLocked() const;
+	CUSTOMIZABLEOBJECT_API bool IsLocked() const;
 
 	/** Modify the provided mutable parameters so that the forced values for the given customizable object state are applied. */
-	void ApplyStateForcedValuesToParameters(FCustomizableObjectInstanceDescriptor& Descriptor);
+	CUSTOMIZABLEOBJECT_API void ApplyStateForcedValuesToParameters(FCustomizableObjectInstanceDescriptor& Descriptor);
 
-	int32 FindParameter(const FString& Name) const;
-	int32 FindParameterTyped(const FString& Name, EMutableParameterType Type) const;
+	CUSTOMIZABLEOBJECT_API int32 FindParameter(const FString& Name) const;
+	CUSTOMIZABLEOBJECT_API int32 FindParameterTyped(const FString& Name, EMutableParameterType Type) const;
 
-	EMutableParameterType GetParameterType(int32 ParamIndex) const;
+	CUSTOMIZABLEOBJECT_API EMutableParameterType GetParameterType(int32 ParamIndex) const;
 
-	int32 FindIntParameterValue(int32 ParamIndex, const FString& Value) const;
+	CUSTOMIZABLEOBJECT_API int32 FindIntParameterValue(int32 ParamIndex, const FString& Value) const;
 
-	FString GetStateName(int32 StateIndex) const;
+	CUSTOMIZABLEOBJECT_API FString GetStateName(int32 StateIndex) const;
 
 #if WITH_EDITORONLY_DATA
-	void PostCompile();
+	CUSTOMIZABLEOBJECT_API void PostCompile();
 #endif
 
 	/** Returns a pointer to the BulkData subobject, only valid in packaged builds. */
-	const UCustomizableObjectBulk* GetStreamableBulkData() const;
+	CUSTOMIZABLEOBJECT_API const UCustomizableObjectBulk* GetStreamableBulkData() const;
 
-	UCustomizableObject* GetPublic() const;
+	CUSTOMIZABLEOBJECT_API UCustomizableObject* GetPublic() const;
 
 #if WITH_EDITOR
 
-	static uint32 GetECustomizableObjectVersionEnumHash();
+	static CUSTOMIZABLEOBJECT_API uint32 GetECustomizableObjectVersionEnumHash();
 
 	// Compose folder name where the data is stored
-	static FString GetCompiledDataFolderPath();
-	static FString GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType);
+	static CUSTOMIZABLEOBJECT_API FString GetCompiledDataFolderPath();
+	static CUSTOMIZABLEOBJECT_API FString GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType);
 
 	/** Compose file name. */
-	FString GetCompiledDataFileName(const ITargetPlatform* InTargetPlatform = nullptr, bool bIsDiskStreamer = false) const;
+	CUSTOMIZABLEOBJECT_API FString GetCompiledDataFileName(const ITargetPlatform* InTargetPlatform = nullptr, bool bIsDiskStreamer = false) const;
 
 	/** DDC helpers. BuildDerivedDataKey is expensive, try to cache it as much as possible. */
-	TArray<uint8> BuildDerivedDataKey(FCompilationOptions Options);
-	UE::DerivedData::FCacheKey GetDerivedDataCacheKeyForOptions(FCompilationOptions InOptions);
+	CUSTOMIZABLEOBJECT_API TArray<uint8> BuildDerivedDataKey(FCompilationOptions Options);
+	CUSTOMIZABLEOBJECT_API UE::DerivedData::FCacheKey GetDerivedDataCacheKeyForOptions(FCompilationOptions InOptions);
 
 	/** Attempts to load the compiled data from DDC. Builds key if not supplied. */
-	void LoadCompiledDataFromDDC(FCompilationOptions Options, UE::DerivedData::ECachePolicy DefaultPolicy, UE::DerivedData::FCacheKey* DDCKey);
+	CUSTOMIZABLEOBJECT_API void LoadCompiledDataFromDDC(FCompilationOptions Options, UE::DerivedData::ECachePolicy DefaultPolicy, UE::DerivedData::FCacheKey* DDCKey);
 
 	/** Log data for debugging purposes */
-	void LogMemory();
+	CUSTOMIZABLEOBJECT_API void LogMemory();
 #endif
 	
 	/** Rebuild ParameterProperties from the current compiled model. */
-	void UpdateParameterPropertiesFromModel(const TSharedPtr<mu::FModel>& Model);
+	CUSTOMIZABLEOBJECT_API void UpdateParameterPropertiesFromModel(const TSharedPtr<mu::FModel>& Model);
 
-	void AddUncompiledCOWarning(const FString& AdditionalLoggingInfo);
+	CUSTOMIZABLEOBJECT_API void AddUncompiledCOWarning(const FString& AdditionalLoggingInfo);
 
 #if WITH_EDITOR
 	// Create new GUID for this CO
-	void UpdateVersionId();
+	CUSTOMIZABLEOBJECT_API void UpdateVersionId();
 	
-	FGuid GetVersionId() const;
+	CUSTOMIZABLEOBJECT_API FGuid GetVersionId() const;
 
-	void SaveEmbeddedData(FArchive& Ar);
+	CUSTOMIZABLEOBJECT_API void SaveEmbeddedData(FArchive& Ar);
 	
 	// Add a profile that stores the values of the parameters used by the CustomInstance.
-	FReply AddNewParameterProfile(FString Name, class UCustomizableObjectInstance& CustomInstance);
+	CUSTOMIZABLEOBJECT_API FReply AddNewParameterProfile(FString Name, class UCustomizableObjectInstance& CustomInstance);
 
 
 
 	/** Generic Load methods to read compiled data */
-	bool LoadModelResources(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
-	void LoadModelStreamableBulk(FArchive& Ar, bool bIsCooking);
-	void LoadModel(FArchive& Ar);
+	CUSTOMIZABLEOBJECT_API bool LoadModelResources(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
+	CUSTOMIZABLEOBJECT_API void LoadModelStreamableBulk(FArchive& Ar, bool bIsCooking);
+	CUSTOMIZABLEOBJECT_API void LoadModel(FArchive& Ar);
 
-	TObjectPtr<UModelResources> LoadModelResources_Internal(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false) const;
-	const TSharedPtr<FModelStreamableBulkData> LoadModelStreamableBulk_Internal(FArchive& Ar) const;
-	const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> LoadModel_Internal(FArchive& Ar) const;
+	CUSTOMIZABLEOBJECT_API TObjectPtr<UModelResources> LoadModelResources_Internal(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false) const;
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<FModelStreamableBulkData> LoadModelStreamableBulk_Internal(FArchive& Ar) const;
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> LoadModel_Internal(FArchive& Ar) const;
 
 	/** Load compiled data for the running platform from disk, this is used to load Editor Compilations. */
-	void LoadCompiledDataFromDisk();
+	CUSTOMIZABLEOBJECT_API void LoadCompiledDataFromDisk();
 	
 	/** Loads data previously compiled in BeginCacheForCookedPlatformData onto the UProperties in *this,
 	  * in preparation for saving the cooked package for *this or for a CustomizableObjectInstance using *this.
       * Returns whether the data was successfully loaded. */
-	bool TryLoadCompiledCookDataForPlatform(const ITargetPlatform* TargetPlatform);
+	CUSTOMIZABLEOBJECT_API bool TryLoadCompiledCookDataForPlatform(const ITargetPlatform* TargetPlatform);
 #endif
 
 	// Data that may be stored in the asset itself, only in packaged builds.
-	void LoadEmbeddedData(FArchive& Ar);
+	CUSTOMIZABLEOBJECT_API void LoadEmbeddedData(FArchive& Ar);
 	
 	/** Compute bIsChildObject if currently possible to do so. Return whether it was computed. */
-	bool TryUpdateIsChildObject();
+	CUSTOMIZABLEOBJECT_API bool TryUpdateIsChildObject();
 
-	void SetIsChildObject(bool bIsChildObject);
+	CUSTOMIZABLEOBJECT_API void SetIsChildObject(bool bIsChildObject);
 
 	/** Return the names used by mutable to identify which mu::FImage should be considered of LowPriority. */
-	void GetLowPriorityTextureNames(TArray<FString>& OutTextureNames);
+	CUSTOMIZABLEOBJECT_API void GetLowPriorityTextureNames(TArray<FString>& OutTextureNames);
 
 	/** Return the MinLOD index to generate based on the active LODSettings (PerPlatformMinLOD or PerQualityLevelMinLOD) */
-	uint8 GetMinLODIndex(const FName& ComponentName) const;
+	CUSTOMIZABLEOBJECT_API uint8 GetMinLODIndex(const FName& ComponentName) const;
 
 #if WITH_EDITOR
 	/** See ICustomizableObjectEditorModule::IsCompilationOutOfDate. */
-	bool IsCompilationOutOfDate(bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& AddedPackages, TArray<FName>& RemovedPackages, bool& bReleaseVersionDiff) const;
+	CUSTOMIZABLEOBJECT_API bool IsCompilationOutOfDate(bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& AddedPackages, TArray<FName>& RemovedPackages, bool& bReleaseVersionDiff) const;
 #endif
 
-	TArray<FString>& GetCustomizableObjectClassTags();
+	CUSTOMIZABLEOBJECT_API TArray<FString>& GetCustomizableObjectClassTags();
 	
-	TArray<FString>& GetPopulationClassTags();
+	CUSTOMIZABLEOBJECT_API TArray<FString>& GetPopulationClassTags();
 
-    TMap<FString, FParameterTags>& GetCustomizableObjectParametersTags();
+    CUSTOMIZABLEOBJECT_API TMap<FString, FParameterTags>& GetCustomizableObjectParametersTags();
 
 #if WITH_EDITORONLY_DATA
-	TArray<FProfileParameterDat>& GetInstancePropertiesProfiles();
+	CUSTOMIZABLEOBJECT_API TArray<FProfileParameterDat>& GetInstancePropertiesProfiles();
 #endif
 
 #if WITH_EDITORONLY_DATA
-	TObjectPtr<UEdGraph>& GetSource() const;
+	CUSTOMIZABLEOBJECT_API TObjectPtr<UEdGraph>& GetSource() const;
 
-	FCompilationOptions GetCompileOptions() const;
+	CUSTOMIZABLEOBJECT_API FCompilationOptions GetCompileOptions() const;
 #endif
 
-	void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
+	CUSTOMIZABLEOBJECT_API void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
 
-	FName GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
+	CUSTOMIZABLEOBJECT_API FName GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
 
 #if WITH_EDITORONLY_DATA
-	EMutableCompileMeshType GetMeshCompileType() const;
+	CUSTOMIZABLEOBJECT_API EMutableCompileMeshType GetMeshCompileType() const;
 	
-	const TArray<TSoftObjectPtr<UCustomizableObject>>& GetWorkingSet() const;
+	CUSTOMIZABLEOBJECT_API const TArray<TSoftObjectPtr<UCustomizableObject>>& GetWorkingSet() const;
 
-	bool IsAssetUserDataMergeEnabled() const;
+	CUSTOMIZABLEOBJECT_API bool IsAssetUserDataMergeEnabled() const;
 	
-	bool IsTableMaterialsParentCheckDisabled() const;
+	CUSTOMIZABLEOBJECT_API bool IsTableMaterialsParentCheckDisabled() const;
 
-	bool IsRealTimeMorphTargetsEnabled() const;
+	CUSTOMIZABLEOBJECT_API bool IsRealTimeMorphTargetsEnabled() const;
 
-	bool IsClothingEnabled() const;
+	CUSTOMIZABLEOBJECT_API bool IsClothingEnabled() const;
 	
-	bool Is16BitBoneWeightsEnabled() const;
+	CUSTOMIZABLEOBJECT_API bool Is16BitBoneWeightsEnabled() const;
 	
-	bool IsAltSkinWeightProfilesEnabled() const;
+	CUSTOMIZABLEOBJECT_API bool IsAltSkinWeightProfilesEnabled() const;
 	
-	bool IsPhysicsAssetMergeEnabled() const;
+	CUSTOMIZABLEOBJECT_API bool IsPhysicsAssetMergeEnabled() const;
 	
-	bool IsEnabledAnimBpPhysicsAssetsManipulation() const;
+	CUSTOMIZABLEOBJECT_API bool IsEnabledAnimBpPhysicsAssetsManipulation() const;
 #endif
 	
-	const FString& GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;
+	CUSTOMIZABLEOBJECT_API const FString& GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;
 
-	int32 GetEnumParameterNumValues(int32 ParamIndex) const;
+	CUSTOMIZABLEOBJECT_API int32 GetEnumParameterNumValues(int32 ParamIndex) const;
 
-	FString FindIntParameterValueName(int32 ParamIndex, int32 ParamValue) const;
+	CUSTOMIZABLEOBJECT_API FString FindIntParameterValueName(int32 ParamIndex, int32 ParamValue) const;
 
-	int32 FindState(const FString& Name) const;
+	CUSTOMIZABLEOBJECT_API int32 FindState(const FString& Name) const;
 
-	int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
+	CUSTOMIZABLEOBJECT_API int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
 
-	bool IsParameterMultidimensional(const int32& InParamIndex) const;
+	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(const int32& InParamIndex) const;
 	
 	/** Cache of generated SkeletalMeshes */
 	FMeshCache MeshCache;

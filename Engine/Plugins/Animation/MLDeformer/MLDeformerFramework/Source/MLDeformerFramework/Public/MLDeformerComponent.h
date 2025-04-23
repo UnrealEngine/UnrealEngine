@@ -10,6 +10,8 @@
 #include "MLDeformerPerfCounter.h"
 #include "MLDeformerComponent.generated.h"
 
+#define UE_API MLDEFORMERFRAMEWORK_API
+
 class UMLDeformerAsset;
 class UMLDeformerModelInstance;
 class USkeletalMeshComponent;
@@ -22,24 +24,24 @@ class USkeletalMeshComponent;
  * the same skeletal mesh as the applied deformer was trained on.
  * If it cannot find that, it will use the first skeletal mesh component it finds.
  */
-UCLASS(Blueprintable, ClassGroup = Component, BlueprintType, meta = (BlueprintSpawnableComponent))
-class MLDEFORMERFRAMEWORK_API UMLDeformerComponent
+UCLASS(MinimalAPI, Blueprintable, ClassGroup = Component, BlueprintType, meta = (BlueprintSpawnableComponent))
+class UMLDeformerComponent
 	: public UActorComponent
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	// UObject overrides.
-	void BeginDestroy() override;
+	UE_API void BeginDestroy() override;
 #if WITH_EDITOR
-	void PreEditChange(FProperty* Property) override;
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PreEditChange(FProperty* Property) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// ~END UObject overrides.
 
 	// UActorComponent overrides.
-	void Activate(bool bReset=false) override;
-	void Deactivate() override;
+	UE_API void Activate(bool bReset=false) override;
+	UE_API void Deactivate() override;
 	// ~END UActorComponent overrides.
 
 	/** 
@@ -47,7 +49,7 @@ public:
 	 * @param InDeformerAsset The ML Deformer asset to apply to the specified skeletal mesh component.	 
 	 * @param InSkelMeshComponent The skeletal mesh component to apply the specified deformer to.
 	 */
-	void SetupComponent(UMLDeformerAsset* InDeformerAsset, USkeletalMeshComponent* InSkelMeshComponent);
+	UE_API void SetupComponent(UMLDeformerAsset* InDeformerAsset, USkeletalMeshComponent* InSkelMeshComponent);
 
 	/** 
 	 * Get the current ML Deformer weight. A value of 0 means it is fully disabled, while 1 means fully active.
@@ -114,7 +116,7 @@ public:
 	 * @return The skeletal mesh component that would be the best.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MLDeformer")
-	USkeletalMeshComponent* FindSkeletalMeshComponent(const UMLDeformerAsset* const Asset) const;
+	UE_API USkeletalMeshComponent* FindSkeletalMeshComponent(const UMLDeformerAsset* const Asset) const;
 
 	/**
 	 * Get the ML Deformer model instance that this component currently uses.
@@ -134,7 +136,7 @@ public:
 
 	/** Find the skeletal mesh component that this deformer should work on, and set it as our target component. */
 	UFUNCTION(BlueprintCallable, Category = "MLDeformer")
-	void UpdateSkeletalMeshComponent();
+	UE_API void UpdateSkeletalMeshComponent();
 
 	/**
 	 * Get the final weight that is used when applying the ML Deformer.
@@ -143,7 +145,7 @@ public:
 	 * So this is the actual final weight used on the ML Deformer.
 	 * @return The ML Deformer weight value that is used to deform the mesh, where 0 means it is not doing any deformations and 1 means it is fully active.
 	 */
-	float GetFinalMLDeformerWeight() const;
+	UE_API float GetFinalMLDeformerWeight() const;
 
 	/**
 	 * Suppress logging warnings about mesh deformers not being set.
@@ -171,14 +173,14 @@ public:
 
 protected:
 	// AActorComponent overrides.
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	// ~END AActorComponent overrides.
 
 	/** Set the ML Deformer weight. */
-	virtual void SetWeightInternal(const float NormalizedWeightValue);
+	UE_API virtual void SetWeightInternal(const float NormalizedWeightValue);
 
 	/** Set the ML Deformer asset. */
-	virtual void SetDeformerAssetInternal(UMLDeformerAsset* const InDeformerAsset);
+	UE_API virtual void SetDeformerAssetInternal(UMLDeformerAsset* const InDeformerAsset);
 
 	/** 
 	 * Initialize the component. 
@@ -186,7 +188,7 @@ protected:
 	 * It then also calls PostMLDeformerComponentInit.
 	 * This method is called automatically by SetupComponent.
 	 */
-	void Init();
+	UE_API void Init();
 
 	UE_DEPRECATED(5.3, "This method will be removed.")
 	void AddReleaseModelInstancesDelegate() {}
@@ -194,9 +196,9 @@ protected:
 	UE_DEPRECATED(5.3, "This method will be removed.")
 	void RemoveReleaseModelInstancesDelegate() {}
 
-	void BindDelegates();
-	void UnbindDelegates();
-	void ReleaseModelInstance();
+	UE_API void BindDelegates();
+	UE_API void UnbindDelegates();
+	UE_API void ReleaseModelInstance();
 	
 #if WITH_EDITOR
 	/** Reset the tick cycle counters. */
@@ -258,3 +260,5 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMLDeformerModelInstance> ModelInstance;
 };
+
+#undef UE_API

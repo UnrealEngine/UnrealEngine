@@ -6,6 +6,8 @@
 #include "LayeredMove.h"
 #include "MoverDataModelTypes.generated.h"
 
+#define UE_API MOVER_API
+
 
 
 
@@ -29,12 +31,12 @@ enum class EMoveInputType : uint8
 
 // Data block containing all inputs that need to be authored and consumed for the default Mover character simulation
 USTRUCT(BlueprintType)
-struct MOVER_API FCharacterDefaultInputs : public FMoverDataStructBase
+struct FCharacterDefaultInputs : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 
 	// Sets the directional move inputs for a simulation frame
-	void SetMoveInput(EMoveInputType InMoveInputType, const FVector& InMoveInput);
+	UE_API void SetMoveInput(EMoveInputType InMoveInputType, const FVector& InMoveInput);
 
 	const FVector& GetMoveInput() const { return MoveInput; }
 	EMoveInputType GetMoveInputType() const { return MoveInputType; }
@@ -77,8 +79,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bIsJumpPressed;
 
-	FVector GetMoveInput_WorldSpace() const;
-	FVector GetOrientationIntentDir_WorldSpace() const;
+	UE_API FVector GetMoveInput_WorldSpace() const;
+	UE_API FVector GetOrientationIntentDir_WorldSpace() const;
 
 
 	FCharacterDefaultInputs()
@@ -114,15 +116,15 @@ public:
 	bool operator!=(const FCharacterDefaultInputs& Other) const { return !operator==(Other); }
 	
 	// @return newly allocated copy of this FCharacterDefaultInputs. Must be overridden by child classes
-	virtual FMoverDataStructBase* Clone() const override;
-	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	UE_API virtual FMoverDataStructBase* Clone() const override;
+	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
-	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	UE_API virtual void ToString(FAnsiStringBuilderBase& Out) const override;
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Super::AddReferencedObjects(Collector); }
-	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
-	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
-	virtual void Merge(const FMoverDataStructBase& From) override;
-	virtual void Decay(float DecayAmount) override;
+	UE_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	UE_API virtual void Merge(const FMoverDataStructBase& From) override;
+	UE_API virtual void Decay(float DecayAmount) override;
 };
 
 template<>
@@ -140,7 +142,7 @@ struct TStructOpsTypeTraits< FCharacterDefaultInputs > : public TStructOpsTypeTr
 
 // Data block containing basic sync state information
 USTRUCT(BlueprintType)
-struct MOVER_API FMoverDefaultSyncState : public FMoverDataStructBase
+struct FMoverDefaultSyncState : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 protected:
@@ -193,25 +195,25 @@ public:
 	virtual ~FMoverDefaultSyncState() {}
 
 	// @return newly allocated copy of this FMoverDefaultSyncState. Must be overridden by child classes
-	virtual FMoverDataStructBase* Clone() const override;
+	UE_API virtual FMoverDataStructBase* Clone() const override;
 
-	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
 
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
 
-	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	UE_API virtual void ToString(FAnsiStringBuilderBase& Out) const override;
 
-	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	UE_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
 
-	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
 
-	void SetTransforms_WorldSpace(FVector WorldLocation, FRotator WorldOrient, FVector WorldVelocity, UPrimitiveComponent* Base=nullptr, FName BaseBone = NAME_None);
+	UE_API void SetTransforms_WorldSpace(FVector WorldLocation, FRotator WorldOrient, FVector WorldVelocity, UPrimitiveComponent* Base=nullptr, FName BaseBone = NAME_None);
 
 	// Returns whether the base setting succeeded
-	bool SetMovementBase(UPrimitiveComponent* Base, FName BaseBone=NAME_None);
+	UE_API bool SetMovementBase(UPrimitiveComponent* Base, FName BaseBone=NAME_None);
 
 	// Refreshes captured movement base transform based on its current state, while maintaining the same base-relative transforms
-	bool UpdateCurrentMovementBase();
+	UE_API bool UpdateCurrentMovementBase();
 
 	// Queries
 	UPrimitiveComponent* GetMovementBase() const { return MovementBase.Get(); }
@@ -219,20 +221,20 @@ public:
 	FVector GetCapturedMovementBasePos() const { return MovementBasePos; }
 	FQuat GetCapturedMovementBaseQuat() const { return MovementBaseQuat; }
 
-	FVector GetLocation_WorldSpace() const;
-	FVector GetLocation_BaseSpace() const;	// If there is no movement base set, these will be the same as world space
+	UE_API FVector GetLocation_WorldSpace() const;
+	UE_API FVector GetLocation_BaseSpace() const;	// If there is no movement base set, these will be the same as world space
 
-	FVector GetIntent_WorldSpace() const;
-	FVector GetIntent_BaseSpace() const;
+	UE_API FVector GetIntent_WorldSpace() const;
+	UE_API FVector GetIntent_BaseSpace() const;
 
-	FVector GetVelocity_WorldSpace() const;
-	FVector GetVelocity_BaseSpace() const;
+	UE_API FVector GetVelocity_WorldSpace() const;
+	UE_API FVector GetVelocity_BaseSpace() const;
 
-	FRotator GetOrientation_WorldSpace() const;
-	FRotator GetOrientation_BaseSpace() const;
+	UE_API FRotator GetOrientation_WorldSpace() const;
+	UE_API FRotator GetOrientation_BaseSpace() const;
 
-	FTransform GetTransform_WorldSpace() const;
-	FTransform GetTransform_BaseSpace() const;
+	UE_API FTransform GetTransform_WorldSpace() const;
+	UE_API FTransform GetTransform_BaseSpace() const;
 };
 
 template<>
@@ -249,8 +251,8 @@ struct TStructOpsTypeTraits< FMoverDefaultSyncState > : public TStructOpsTypeTra
 /**
  * Blueprint function library to make it easier to work with Mover data structs, since we can't add UFUNCTIONs to structs
  */
-UCLASS()
-class MOVER_API UMoverDataModelBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMoverDataModelBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -258,28 +260,30 @@ public:	// FCharacterDefaultInputs
 
 	/** Sets move inputs from worldspace intent, as a per-axis magnitude in the range [-1,1] Zero vector indicates intent to stop. */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static void SetMoveIntent(UPARAM(Ref) FCharacterDefaultInputs& Inputs, const FVector& WorldDirectionIntent);
+	static UE_API void SetMoveIntent(UPARAM(Ref) FCharacterDefaultInputs& Inputs, const FVector& WorldDirectionIntent);
 
 	/** Returns the move direction intent, if any, in world space */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector GetMoveDirectionIntentFromInputs(const FCharacterDefaultInputs& Inputs);
+	static UE_API FVector GetMoveDirectionIntentFromInputs(const FCharacterDefaultInputs& Inputs);
 
 
 public:	// FMoverDefaultSyncState
 
 	/** Returns the location in world space */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector GetLocationFromSyncState(const FMoverDefaultSyncState& SyncState);
+	static UE_API FVector GetLocationFromSyncState(const FMoverDefaultSyncState& SyncState);
 
 	/** Returns the move direction intent, if any, in world space */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector GetMoveDirectionIntentFromSyncState(const FMoverDefaultSyncState& SyncState);
+	static UE_API FVector GetMoveDirectionIntentFromSyncState(const FMoverDefaultSyncState& SyncState);
 
 	/** Returns the velocity in world space */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector GetVelocityFromSyncState(const FMoverDefaultSyncState& SyncState);
+	static UE_API FVector GetVelocityFromSyncState(const FMoverDefaultSyncState& SyncState);
 
 	/** Returns the orientation in world space */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FRotator GetOrientationFromSyncState(const FMoverDefaultSyncState& SyncState);
+	static UE_API FRotator GetOrientationFromSyncState(const FMoverDefaultSyncState& SyncState);
 };
+
+#undef UE_API

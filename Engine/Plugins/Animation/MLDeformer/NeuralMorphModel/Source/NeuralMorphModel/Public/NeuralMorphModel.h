@@ -8,6 +8,8 @@
 #include "Containers/Map.h"
 #include "NeuralMorphModel.generated.h"
 
+#define UE_API NEURALMORPHMODEL_API
+
 class USkeletalMesh;
 class UGeometryCache;
 class UAnimSequence;
@@ -30,29 +32,29 @@ NEURALMORPHMODEL_API DECLARE_LOG_CATEGORY_EXTERN(LogNeuralMorphModel, Log, All);
  * The neural morph model has two modes: local and global. See the ENeuralMorphMode for a description of the two.
  * @see ENeuralMorphMode
  */
-UCLASS()
-class NEURALMORPHMODEL_API UNeuralMorphModel 
+UCLASS(MinimalAPI)
+class UNeuralMorphModel 
 	: public UMLDeformerMorphModel
 {
 	GENERATED_BODY()
 
 public:
-	UNeuralMorphModel(const FObjectInitializer& ObjectInitializer);
+	UE_API UNeuralMorphModel(const FObjectInitializer& ObjectInitializer);
 
 	// UObject overrides.
-	virtual void Serialize(FArchive& Archive) override;
-	virtual void PostLoad() override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void Serialize(FArchive& Archive) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	// ~END UObject overrides.
 
 	// UMLDeformerModel overrides.
 	virtual FString GetDisplayName() const override					{ return "Neural Morph Model"; }
-	virtual UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override;
-	virtual UMLDeformerInputInfo* CreateInputInfo() override;
-	virtual int32 GetNumFloatsPerCurve() const override;
-	virtual bool IsTrained() const override;
+	UE_API virtual UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override;
+	UE_API virtual UMLDeformerInputInfo* CreateInputInfo() override;
+	UE_API virtual int32 GetNumFloatsPerCurve() const override;
+	UE_API virtual bool IsTrained() const override;
 	// ~END UMLDeformerModel overrides.
 
 	/**
@@ -83,8 +85,8 @@ public:
 	EMLDeformerSkinningMode GetSkinningMode() const					{ return SkinningMode; }
 	void SetSkinningMode(EMLDeformerSkinningMode SkinMode)			{ SkinningMode = SkinMode; }
 
-	void UpdateMissingGroupNames();
-	void SetNeuralMorphNetwork(UNeuralMorphNetwork* Net);
+	UE_API void UpdateMissingGroupNames();
+	UE_API void SetNeuralMorphNetwork(UNeuralMorphNetwork* Net);
 	void SetNumIterations(int32 InNumIterations)					{ check(InNumIterations > 0); NumIterations = InNumIterations; }
 
 	static FName GetModePropertyName()								{ return GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, Mode); }
@@ -238,3 +240,5 @@ public:
 	UPROPERTY()
 	TObjectPtr<UNeuralMorphNetwork> NeuralMorphNetwork;
 };
+
+#undef UE_API

@@ -8,13 +8,13 @@
 #include "IChooserParameterBase.h"
 #include "IChooserParameterEnum.generated.h"
 
-UINTERFACE(NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class CHOOSER_API UChooserParameterEnum : public UInterface
+UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+class UChooserParameterEnum : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class CHOOSER_API IChooserParameterEnum
+class IChooserParameterEnum
 {
 	GENERATED_BODY()
 public:

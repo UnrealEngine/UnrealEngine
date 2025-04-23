@@ -87,7 +87,7 @@ protected:
 	MASSSIMULATION_API void ReleaseEventHandles();
 	
 	/** Override to add more handle cleanup. Will get automatically called by ReleaseEventHandles */
-	MASSSIMULATION_API virtual void OnReleasingEventHandles() {}
+	virtual void OnReleasingEventHandles() {}
 
 protected:
 

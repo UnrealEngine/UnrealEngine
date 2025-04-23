@@ -16,7 +16,7 @@ THIRD_PARTY_INCLUDES_START
 #include "d3d12.h"
 THIRD_PARTY_INCLUDES_END
 
-class ELECTRASAMPLES_API FElectraTextureSample final
+class FElectraTextureSample final
 	: public IElectraTextureSampleBase
 	, public IMediaTextureSampleConverter
 {
@@ -28,15 +28,15 @@ public:
 		, bCanUseSRGB(false)
 	{ }
 
-	void Initialize(FVideoDecoderOutput* VideoDecoderOutput);
+	ELECTRASAMPLES_API void Initialize(FVideoDecoderOutput* VideoDecoderOutput);
 	FVideoDecoderOutput *GetDecoderOutput() { return VideoDecoderOutput.Get(); }
 
 	//
 	// General Interface
 	//
 
-	virtual const void* GetBuffer() override;
-	virtual uint32 GetStride() const override;
+	ELECTRASAMPLES_API virtual const void* GetBuffer() override;
+	ELECTRASAMPLES_API virtual uint32 GetStride() const override;
 
 	virtual EMediaTextureSampleFormat GetFormat() const override
 	{
@@ -44,19 +44,19 @@ public:
 	}
 
 #if WITH_ENGINE
-	virtual FRHITexture* GetTexture() const override;
+	ELECTRASAMPLES_API virtual FRHITexture* GetTexture() const override;
 #endif //WITH_ENGINE
 
-	virtual IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
+	ELECTRASAMPLES_API virtual IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
 
 #if !UE_SERVER
-	virtual void ShutdownPoolable() override;
+	ELECTRASAMPLES_API virtual void ShutdownPoolable() override;
 #endif
 
 private:
-	virtual float GetSampleDataScale(bool b10Bit) const override;
+	ELECTRASAMPLES_API virtual float GetSampleDataScale(bool b10Bit) const override;
 
-	virtual bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
+	ELECTRASAMPLES_API virtual bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
 	virtual uint32 GetConverterInfoFlags() const
 	{
 		return ConverterInfoFlags_PreprocessOnly;

@@ -6,10 +6,12 @@
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "AnimNode_MotionMatchingInteraction.generated.h"
 
+#define UE_API POSESEARCH_API
+
 struct FNodeDebugData;
 
 USTRUCT(Experimental, BlueprintInternalUseOnly)
-struct POSESEARCH_API FAnimNode_MotionMatchingInteraction : public FAnimNode_BlendStack_Standalone
+struct FAnimNode_MotionMatchingInteraction : public FAnimNode_BlendStack_Standalone
 {
 	GENERATED_BODY();
 
@@ -55,17 +57,17 @@ struct POSESEARCH_API FAnimNode_MotionMatchingInteraction : public FAnimNode_Ble
 	bool bUseInertialBlend = false;
 
 	// FAnimNode_Base interface
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
 
-	virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
 	// End of FAnimNode_Base interface
 
-	virtual void Reset() override;
+	UE_API virtual void Reset() override;
 
 	bool IsInteracting() const { return CurrentResult.bIsInteraction; }
 
 private:
-	bool NeedsReset(const FAnimationUpdateContext& Context) const;
+	UE_API bool NeedsReset(const FAnimationUpdateContext& Context) const;
 
 	UPROPERTY(Transient)
 	FPoseSearchBlueprintResult CurrentResult;
@@ -76,3 +78,5 @@ private:
 	FGraphTraversalCounter UpdateCounter;
 	float CachedDeltaTime = 0.f;
 };
+
+#undef UE_API

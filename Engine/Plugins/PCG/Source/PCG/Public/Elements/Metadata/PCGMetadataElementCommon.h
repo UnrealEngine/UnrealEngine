@@ -274,7 +274,7 @@ namespace PCGMetadataElementCommon
 	/**
 	* Read all the values from in accessor and write to out accessor. Iterate as many times than the out accessor keys
 	*/
-	struct PCG_API FCopyFromAccessorToAccessorParams
+	struct FCopyFromAccessorToAccessorParams
 	{
 		enum EIterationCount
 		{

@@ -8,6 +8,8 @@
 
 #include "ProceduralDaySequenceBuilder.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 class ADaySequenceActor;
 
 /**
@@ -18,8 +20,8 @@ class ADaySequenceActor;
  *
  * Consider using FProceduralDaySequence instead of using this class directly.
  */
-UCLASS(BlueprintType)
-class DAYSEQUENCE_API UProceduralDaySequenceBuilder
+UCLASS(MinimalAPI, BlueprintType)
+class UProceduralDaySequenceBuilder
 	: public UObject
 {
 	GENERATED_BODY()
@@ -34,82 +36,82 @@ public:
 	 * @return The sequence which will be modified when calling SetActiveBoundObject and the Add*Key(s) functions.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	UDaySequence* Initialize(ADaySequenceActor* InActor, UDaySequence* InitialSequence = nullptr, bool bClearInitialSequence = true);
+	UE_API UDaySequence* Initialize(ADaySequenceActor* InActor, UDaySequence* InitialSequence = nullptr, bool bClearInitialSequence = true);
 
 	/** Returns true Initialize has been called with a valid actor. */
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	bool IsInitialized() const;
+	UE_API bool IsInitialized() const;
 	
 	/** Prepare the builder to begin adding keys animating properties on InObject. */
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void SetActiveBoundObject(UObject* InObject);
+	UE_API void SetActiveBoundObject(UObject* InObject);
 
 	
 	/* Key Creation: */
 
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddBoolOverride(FName PropertyName, bool Value);
+	UE_API void AddBoolOverride(FName PropertyName, bool Value);
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddBoolKey(FName PropertyName, float Key, bool Value);
-	void AddBoolKey(FName PropertyName, const TPair<float, bool>& KeyValue);
-	void AddBoolKeys(FName PropertyName, const TArray<TPair<float, bool>>& KeysAndValues);
+	UE_API void AddBoolKey(FName PropertyName, float Key, bool Value);
+	UE_API void AddBoolKey(FName PropertyName, const TPair<float, bool>& KeyValue);
+	UE_API void AddBoolKeys(FName PropertyName, const TArray<TPair<float, bool>>& KeysAndValues);
 	
 	
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddScalarOverride(FName PropertyName, double Value);
+	UE_API void AddScalarOverride(FName PropertyName, double Value);
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddScalarKey(FName PropertyName, float Key, double Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
-	void AddScalarKey(FName PropertyName, const TPair<float, double>& KeyValue, ERichCurveInterpMode InterpMode = RCIM_Cubic);
-	void AddScalarKeys(FName PropertyName, const TArray<TPair<float, double>>& KeysAndValues, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddScalarKey(FName PropertyName, float Key, double Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddScalarKey(FName PropertyName, const TPair<float, double>& KeyValue, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddScalarKeys(FName PropertyName, const TArray<TPair<float, double>>& KeysAndValues, ERichCurveInterpMode InterpMode = RCIM_Cubic);
 
 	
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddVectorOverride(FName PropertyName, FVector Value);
+	UE_API void AddVectorOverride(FName PropertyName, FVector Value);
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddVectorKey(FName PropertyName, float Key, FVector Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
-	void AddVectorKey(FName PropertyName, const TPair<float, FVector>& KeyValue, ERichCurveInterpMode InterpMode = RCIM_Cubic);
-	void AddVectorKeys(FName PropertyName, const TArray<TPair<float, FVector>>& KeysAndValues, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddVectorKey(FName PropertyName, float Key, FVector Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddVectorKey(FName PropertyName, const TPair<float, FVector>& KeyValue, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddVectorKeys(FName PropertyName, const TArray<TPair<float, FVector>>& KeysAndValues, ERichCurveInterpMode InterpMode = RCIM_Cubic);
 
 	
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddColorOverride(FName PropertyName, FLinearColor Value);
-	void AddColorKeys(FName PropertyName, const TArray<TPair<float, FLinearColor>>& KeysAndValues, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddColorOverride(FName PropertyName, FLinearColor Value);
+	UE_API void AddColorKeys(FName PropertyName, const TArray<TPair<float, FLinearColor>>& KeysAndValues, ERichCurveInterpMode InterpMode = RCIM_Cubic);
 	
 	
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddTransformOverride(const FTransform& Value);
-	void AddTransformKey(float Key, const FTransform& Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddTransformOverride(const FTransform& Value);
+	UE_API void AddTransformKey(float Key, const FTransform& Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddTranslationKey(float Key, const FVector& Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddTranslationKey(float Key, const FVector& Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddRotationKey(float Key, const FRotator& Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddRotationKey(float Key, const FRotator& Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddScaleKey(float Key, const FVector& Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
+	UE_API void AddScaleKey(float Key, const FVector& Value, ERichCurveInterpMode InterpMode = RCIM_Cubic);
 	
 
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void AddMaterialOverride(int32 MaterialIndex, UMaterialInterface* Value);
-
-	
-	UFUNCTION(BlueprintCallable, Category="Day Sequence")
-	void AddScalarMaterialParameterOverride(FName ParameterName, int32 MaterialIndex, float Value);
-	void AddScalarMaterialParameterKeys(FName ParameterName, int32 MaterialIndex, const TArray<TPair<float, float>>& KeysAndValues);
+	UE_API void AddMaterialOverride(int32 MaterialIndex, UMaterialInterface* Value);
 
 	
 	UFUNCTION(BlueprintCallable, Category="Day Sequence")
-	void AddColorMaterialParameterOverride(FName ParameterName, int32 MaterialIndex, FLinearColor Value);
-	void AddColorMaterialParameterKeys(FName ParameterName, int32 MaterialIndex, const TArray<TPair<float, FLinearColor>>& KeysAndValues);
+	UE_API void AddScalarMaterialParameterOverride(FName ParameterName, int32 MaterialIndex, float Value);
+	UE_API void AddScalarMaterialParameterKeys(FName ParameterName, int32 MaterialIndex, const TArray<TPair<float, float>>& KeysAndValues);
+
+	
+	UFUNCTION(BlueprintCallable, Category="Day Sequence")
+	UE_API void AddColorMaterialParameterOverride(FName ParameterName, int32 MaterialIndex, FLinearColor Value);
+	UE_API void AddColorMaterialParameterKeys(FName ParameterName, int32 MaterialIndex, const TArray<TPair<float, FLinearColor>>& KeysAndValues);
 
 
 	UFUNCTION(BlueprintCallable, Category="Day Sequence")
-	void AddVisibilityOverride(bool bValue);
-	void AddVisibilityKeys(const TArray<TPair<float, bool>>& KeysAndValues);
+	UE_API void AddVisibilityOverride(bool bValue);
+	UE_API void AddVisibilityKeys(const TArray<TPair<float, bool>>& KeysAndValues);
 	
 	
 	/* Key Deletion: */
 	
 	UFUNCTION(BlueprintCallable, Category = "Day Sequence")
-	void ClearKeys();
+	UE_API void ClearKeys();
 	
 private:
 	FGuid GetOrCreateProceduralBinding(UObject* Object) const;
@@ -132,3 +134,5 @@ private:
 	TObjectPtr<UObject> ActiveBoundObject = nullptr;
 	FGuid ActiveBinding;
 };
+
+#undef UE_API

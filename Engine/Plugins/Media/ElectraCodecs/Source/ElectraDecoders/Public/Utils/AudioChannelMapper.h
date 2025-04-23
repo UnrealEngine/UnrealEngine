@@ -8,6 +8,8 @@
 
 #include "IElectraDecoderOutputAudio.h"
 
+#define UE_API ELECTRADECODERS_API
+
 namespace Electra
 {
 	/**
@@ -19,7 +21,7 @@ namespace Electra
 	 * As fas as media playback is concerned we handle the most common channel layouts
 	 * only, like mono, stereo, 5.1 and 7.1.
 	 */
-	class ELECTRADECODERS_API FAudioChannelMapper
+	class FAudioChannelMapper
 	{
 	public:
 /*
@@ -38,26 +40,26 @@ namespace Electra
 			IElectraDecoderAudioOutput::EChannelPosition ChannelPosition = IElectraDecoderAudioOutput::EChannelPosition::Disabled;
 		};
 
-		FAudioChannelMapper();
-		~FAudioChannelMapper();
+		UE_API FAudioChannelMapper();
+		UE_API ~FAudioChannelMapper();
 
 		// Initializes with an ISO/IEC 23001-8 channel configuration value from Table 7 (compatible with ISO/IEC 14496-3:2009/Amd 4)
-		bool Initialize(int32 NumBytesPerSample, uint32 ChannelConfiguration);
+		UE_API bool Initialize(int32 NumBytesPerSample, uint32 ChannelConfiguration);
 
 		// Initializes with ISO/IEC 23001-8 channel positions.
-		bool Initialize(int32 NumBytesPerSample, TArrayView<const FSourceLayout> ChannelPositions);
+		UE_API bool Initialize(int32 NumBytesPerSample, TArrayView<const FSourceLayout> ChannelPositions);
 
-		bool IsInitialized() const;
+		UE_API bool IsInitialized() const;
 
-		void Reset();
+		UE_API void Reset();
 
 		// Gets the number of output channels mapped to the UE internal layout.
-		int32 GetNumTargetChannels() const;
+		UE_API int32 GetNumTargetChannels() const;
 
 		// Maps the supported input channels to the output channels in UE internal layout.
-		void MapChannels(void* OutputBuffer, uint32 OutputBufferSize, const void* InputBuffer, uint32 InputBufferSize, int32 NumSamplesPerChannel) const;
+		UE_API void MapChannels(void* OutputBuffer, uint32 OutputBufferSize, const void* InputBuffer, uint32 InputBufferSize, int32 NumSamplesPerChannel) const;
 
-		bool Initialize(TSharedPtr<IElectraDecoderAudioOutput, ESPMode::ThreadSafe> InSampleBlock);
+		UE_API bool Initialize(TSharedPtr<IElectraDecoderAudioOutput, ESPMode::ThreadSafe> InSampleBlock);
 
 	private:
 		struct FTargetSource
@@ -77,3 +79,5 @@ namespace Electra
 		bool bCanCopyDirectly = false;
 	};
 } // namespace Electra
+
+#undef UE_API

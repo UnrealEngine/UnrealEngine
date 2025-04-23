@@ -6,6 +6,8 @@
 #include "MassObserverProcessor.h"
 #include "MassZoneGraphAnnotationProcessors.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 class UMassSignalSubsystem;
 class UZoneGraphAnnotationSubsystem;
 struct FMassZoneGraphAnnotationFragment;
@@ -15,17 +17,17 @@ struct FMassEntityHandle;
 /** 
  * Processor for initializing ZoneGraph annotation tags.
  */
-UCLASS()
-class MASSAIBEHAVIOR_API UMassZoneGraphAnnotationTagsInitializer : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassZoneGraphAnnotationTagsInitializer : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassZoneGraphAnnotationTagsInitializer();
+	UE_API UMassZoneGraphAnnotationTagsInitializer();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
@@ -33,23 +35,25 @@ protected:
 /** 
  * Processor for update ZoneGraph annotation tags periodically and on lane changed signal.
  */
-UCLASS()
-class MASSAIBEHAVIOR_API UMassZoneGraphAnnotationTagUpdateProcessor : public UMassSignalProcessorBase
+UCLASS(MinimalAPI)
+class UMassZoneGraphAnnotationTagUpdateProcessor : public UMassSignalProcessorBase
 {
 	GENERATED_BODY()
 
 public:
-	UMassZoneGraphAnnotationTagUpdateProcessor();
+	UE_API UMassZoneGraphAnnotationTagUpdateProcessor();
 	
 protected:
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
-	void UpdateAnnotationTags(UZoneGraphAnnotationSubsystem& ZoneGraphAnnotationSubsystem, FMassZoneGraphAnnotationFragment& AnnotationTags, const FMassZoneGraphLaneLocationFragment& LaneLocation, FMassEntityHandle Entity);
+	UE_API void UpdateAnnotationTags(UZoneGraphAnnotationSubsystem& ZoneGraphAnnotationSubsystem, FMassZoneGraphAnnotationFragment& AnnotationTags, const FMassZoneGraphLaneLocationFragment& LaneLocation, FMassEntityHandle Entity);
 
-	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& /*Unused*/) override;
+	UE_API virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& /*Unused*/) override;
 
 	// Frame buffer, it gets reset every frame.
 	TArray<FMassEntityHandle> TransientEntitiesToSignal;
 };
+
+#undef UE_API

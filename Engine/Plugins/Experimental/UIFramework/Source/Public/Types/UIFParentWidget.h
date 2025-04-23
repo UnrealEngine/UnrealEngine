@@ -4,6 +4,8 @@
 
 #include "UIFParentWidget.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 class UObject;
 class UUIFrameworkPlayerComponent;
 class UUIFrameworkWidget;
@@ -12,14 +14,14 @@ class UUIFrameworkWidget;
  *
  */
 USTRUCT(BlueprintType)
-struct UIFRAMEWORK_API FUIFrameworkParentWidget
+struct FUIFrameworkParentWidget
 {
 	GENERATED_BODY()
 
 	FUIFrameworkParentWidget() = default;
 
-	FUIFrameworkParentWidget(UUIFrameworkWidget* InWidget);
-	FUIFrameworkParentWidget(UUIFrameworkPlayerComponent* InPlayer);
+	UE_API FUIFrameworkParentWidget(UUIFrameworkWidget* InWidget);
+	UE_API FUIFrameworkParentWidget(UUIFrameworkPlayerComponent* InPlayer);
 
 public:
 	bool IsParentValid() const
@@ -39,10 +41,10 @@ public:
 		return !bIsParentAWidget;
 	}
 
-	UUIFrameworkWidget* AsWidget() const;
-	UUIFrameworkPlayerComponent* AsPlayerComponent() const;
+	UE_API UUIFrameworkWidget* AsWidget() const;
+	UE_API UUIFrameworkPlayerComponent* AsPlayerComponent() const;
 
-	bool operator== (const UUIFrameworkWidget* Other) const;
+	UE_API bool operator== (const UUIFrameworkWidget* Other) const;
 
 	bool operator!= (const UUIFrameworkWidget* Other) const
 	{
@@ -65,3 +67,5 @@ private:
 
 	bool bIsParentAWidget = false;
 };
+
+#undef UE_API

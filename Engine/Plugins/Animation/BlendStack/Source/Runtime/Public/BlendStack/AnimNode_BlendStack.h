@@ -9,6 +9,8 @@
 #include "EngineDefines.h"
 #include "AnimNode_BlendStack.generated.h"
 
+#define UE_API BLENDSTACK_API
+
 UENUM()
 enum class EBlendStack_BlendspaceUpdateMode : uint8
 {
@@ -21,58 +23,58 @@ enum class EBlendStack_BlendspaceUpdateMode : uint8
 };
 
 USTRUCT()
-struct BLENDSTACK_API FBlendStackAnimPlayer
+struct FBlendStackAnimPlayer
 {
 	GENERATED_BODY()
 	friend struct FAnimNode_BlendStack_Standalone;
 	
-	void Initialize(const FAnimationInitializeContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
+	UE_API void Initialize(const FAnimationInitializeContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
 		bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption InBlendOption,
 		const FVector& BlendParameters, float PlayRate, float ActivationDelay, int32 InPoseLinkIdx, FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod Method, bool bOverridePositionWhenJoiningSyncGroupAsLeader);
 	
-	void UpdatePlayRate(float PlayRate);
-	void Evaluate_AnyThread(FPoseContext& Output);
-	void Update_AnyThread(const FAnimationUpdateContext& Context);
-	float GetAccumulatedTime() const;
-	float GetCurrentAssetTime() const;
-	float GetCurrentAssetLength() const;
-	float GetPlayRate() const;
+	UE_API void UpdatePlayRate(float PlayRate);
+	UE_API void Evaluate_AnyThread(FPoseContext& Output);
+	UE_API void Update_AnyThread(const FAnimationUpdateContext& Context);
+	UE_API float GetAccumulatedTime() const;
+	UE_API float GetCurrentAssetTime() const;
+	UE_API float GetCurrentAssetLength() const;
+	UE_API float GetPlayRate() const;
 	
-	float GetBlendInPercentage() const;
+	UE_API float GetBlendInPercentage() const;
 	
-	int32 GetBlendInWeightsNum() const;
+	UE_API int32 GetBlendInWeightsNum() const;
 	// Important: this method fills weight array indexed with the full skeleton indices, not the compact pose!
-	void GetBlendInWeights(TArrayView<float> Weights) const;
-	float GetBlendInWeight() const;
+	UE_API void GetBlendInWeights(TArrayView<float> Weights) const;
+	UE_API float GetBlendInWeight() const;
 
 	EAlphaBlendOption GetBlendOption() const { return BlendOption; }
-	void StorePoseContext(const FPoseContext& PoseContext);
-	bool HasValidPoseContext() const;
-	void MovePoseContextTo(FBlendStackAnimPlayer& Other);
+	UE_API void StorePoseContext(const FPoseContext& PoseContext);
+	UE_API bool HasValidPoseContext() const;
+	UE_API void MovePoseContextTo(FBlendStackAnimPlayer& Other);
 
 	float GetTotalBlendInTime() const { return TotalBlendInTime; }
 	float GetCurrentBlendInTime() const { return CurrentBlendInTime; }
 	float GetTimeToActivation() const { return TimeToActivation; }
 	
-	void UpdateWithDeltaTime(float DeltaTime, int32 PlayerDepth, float PlayerDepthBlendInTimeMultiplier);
+	UE_API void UpdateWithDeltaTime(float DeltaTime, int32 PlayerDepth, float PlayerDepthBlendInTimeMultiplier);
 	bool GetMirror() const { return MirrorNode.GetMirror(); }
-	FVector GetBlendParameters() const;
-	void SetBlendParameters(const FVector& BlendParameters);
-	FString GetAnimationName() const;
-	UAnimationAsset* GetAnimationAsset() const;
+	UE_API FVector GetBlendParameters() const;
+	UE_API void SetBlendParameters(const FVector& BlendParameters);
+	UE_API FString GetAnimationName() const;
+	UE_API UAnimationAsset* GetAnimationAsset() const;
 
 	FAnimNode_Mirror_Standalone& GetMirrorNode() { return MirrorNode; }
 	int32 GetPoseLinkIndex() const { return PoseLinkIndex; }
 
-	void RestorePoseContext(FPoseContext& PoseContext) const;
-	void UpdateSourceLinkNode();
-	bool IsLooping() const;
-	bool IsActive() const;
+	UE_API void RestorePoseContext(FPoseContext& PoseContext) const;
+	UE_API void UpdateSourceLinkNode();
+	UE_API bool IsLooping() const;
+	UE_API bool IsActive() const;
 
-	FAnimNode_AssetPlayerBase* GetAssetPlayerNode();
+	UE_API FAnimNode_AssetPlayerBase* GetAssetPlayerNode();
 
 #if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG 
-	FColor GetDebugColor() const;
+	UE_API FColor GetDebugColor() const;
 #endif
 
 	// Curves to add to the pose after the player evaluates
@@ -128,7 +130,7 @@ struct FBlendStack_SampleGraphExecutionHelper
 } // namespace UE::BlendStack
 
 USTRUCT(BlueprintInternalUseOnly)
-struct BLENDSTACK_API FAnimNode_BlendStack_Standalone : public FAnimNode_AssetPlayerBase
+struct FAnimNode_BlendStack_Standalone : public FAnimNode_AssetPlayerBase
 {
 	GENERATED_BODY()
 
@@ -160,48 +162,48 @@ struct BLENDSTACK_API FAnimNode_BlendStack_Standalone : public FAnimNode_AssetPl
 	float StitchBlendMaxCost = 100.f;
 
 	// FAnimNode_Base interface
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 	// End of FAnimNode_Base interface
 
-	void BlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime = 0.f, bool bLoop = false, 
+	UE_API void BlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime = 0.f, bool bLoop = false, 
 		bool bMirrored = false, UMirrorDataTable* MirrorDataTable = nullptr, float BlendTime = 0.2f,
 		const UBlendProfile* BlendProfile = nullptr, EAlphaBlendOption BlendOption = EAlphaBlendOption::Linear, 
 		bool bUseInertialBlend = false, FName InertialBlendNodeTag = NAME_None, const FVector& BlendParameters = FVector::Zero(), float PlayRate = 1.f, float ActivationDelay = 0.f,
 		FName GroupName = NAME_None, EAnimGroupRole::Type GroupRole = EAnimGroupRole::CanBeLeader, EAnimSyncMethod Method = EAnimSyncMethod::DoNotSync, bool bOverridePositionWhenJoiningSyncGroupAsLeader = false);
-	void UpdatePlayRate(float PlayRate);
-	virtual void Reset();
+	UE_API void UpdatePlayRate(float PlayRate);
+	UE_API virtual void Reset();
 
 	// FAnimNode_AssetPlayerBase interface
-	virtual UAnimationAsset* GetAnimAsset() const;
-	virtual float GetAccumulatedTime() const override;
-	virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
-	virtual float GetCurrentAssetTime() const override;
-	virtual float GetCurrentAssetLength() const override;
+	UE_API virtual UAnimationAsset* GetAnimAsset() const;
+	UE_API virtual float GetAccumulatedTime() const override;
+	UE_API virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
+	UE_API virtual float GetCurrentAssetTime() const override;
+	UE_API virtual float GetCurrentAssetLength() const override;
 	// End of FAnimNode_AssetPlayerBase interface
 
-	bool GetMirror() const;
-	FVector GetBlendParameters() const;
+	UE_API bool GetMirror() const;
+	UE_API FVector GetBlendParameters() const;
 
-	int32 GetNextPoseLinkIndex();
+	UE_API int32 GetNextPoseLinkIndex();
 
 	int32 GetMaxActiveBlends() const { return MaxActiveBlends; }
 	void SetMaxActiveBlends(int32 InMaxActiveBlends) { MaxActiveBlends = InMaxActiveBlends; }
 	
 protected:
-	void InternalBlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop, 
+	UE_API void InternalBlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop, 
 		bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime,
 		const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, 
 		bool bUseInertialBlend, FName InertialBlendNodeTag, const FVector& BlendParameters, float PlayRate, float ActivationDelay,
 		FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod Method, bool bOverridePositionWhenJoiningSyncGroupAsLeader);
 
 	// Call this to update current blendspace player xy blend parameters. By default, we only update them on initial BlendTo.
-	void UpdateBlendspaceParameters(const EBlendStack_BlendspaceUpdateMode UpdateMode, const FVector& BlendParameters);
+	UE_API void UpdateBlendspaceParameters(const EBlendStack_BlendspaceUpdateMode UpdateMode, const FVector& BlendParameters);
 
-	static void BlendWithPose(FAnimationPoseData& InOutPoseData, const FAnimationPoseData& OtherPoseData, const float InOutPoseWeight);
-	static void BlendWithPosePerBone(FAnimationPoseData& InOutPoseData, const FAnimationPoseData& OtherPoseData, TConstArrayView<float> OtherPoseWeights);
+	static UE_API void BlendWithPose(FAnimationPoseData& InOutPoseData, const FAnimationPoseData& OtherPoseData, const float InOutPoseWeight);
+	static UE_API void BlendWithPosePerBone(FAnimationPoseData& InOutPoseData, const FAnimationPoseData& OtherPoseData, TConstArrayView<float> OtherPoseWeights);
 
 	// Number of max active blending animation in the blend stack. If MaxActiveBlends is zero then blend stack is disabled
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0"))
@@ -230,16 +232,16 @@ protected:
 	float PlayerDepthBlendInTimeMultiplier = 1.f;
 
 private:
-	void PopLastAnimPlayer();
-	void InitializeSample(const FAnimationInitializeContext& Context, FBlendStackAnimPlayer& SamplePlayer);
-	bool EvaluateSample(FPoseContext& Output, const int32 PlayerIndex);
-	void UpdateSample(const FAnimationUpdateContext& Context, const int32 PlayerIndex);
-	void CacheBonesForSample(const FAnimationCacheBonesContext& Context, const int32 PlayerIndex);
-	bool IsSampleGraphAvailableForPlayer(const int32 PlayerIndex);
+	UE_API void PopLastAnimPlayer();
+	UE_API void InitializeSample(const FAnimationInitializeContext& Context, FBlendStackAnimPlayer& SamplePlayer);
+	UE_API bool EvaluateSample(FPoseContext& Output, const int32 PlayerIndex);
+	UE_API void UpdateSample(const FAnimationUpdateContext& Context, const int32 PlayerIndex);
+	UE_API void CacheBonesForSample(const FAnimationCacheBonesContext& Context, const int32 PlayerIndex);
+	UE_API bool IsSampleGraphAvailableForPlayer(const int32 PlayerIndex);
 };
 
 USTRUCT(BlueprintInternalUseOnly)
-struct BLENDSTACK_API FAnimNode_BlendStack : public FAnimNode_BlendStack_Standalone
+struct FAnimNode_BlendStack : public FAnimNode_BlendStack_Standalone
 {
 	GENERATED_BODY()
 
@@ -335,25 +337,25 @@ struct BLENDSTACK_API FAnimNode_BlendStack : public FAnimNode_BlendStack_Standal
 #endif // WITH_EDITORONLY_DATA
 
 	// FAnimNode_Base interface
-	virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
-	virtual FName GetGroupName() const override;
-	virtual EAnimGroupRole::Type GetGroupRole() const override;
-	virtual EAnimSyncMethod GetGroupMethod() const override;
-	virtual bool GetIgnoreForRelevancyTest() const override;
-	virtual bool IsLooping() const override;
-	virtual bool SetGroupName(FName InGroupName) override;
-	virtual bool SetGroupRole(EAnimGroupRole::Type InRole) override;
-	virtual bool SetGroupMethod(EAnimSyncMethod InMethod) override;
-	virtual bool SetIgnoreForRelevancyTest(bool bInIgnoreForRelevancyTest) override;
+	UE_API virtual void UpdateAssetPlayer(const FAnimationUpdateContext& Context) override;
+	UE_API virtual FName GetGroupName() const override;
+	UE_API virtual EAnimGroupRole::Type GetGroupRole() const override;
+	UE_API virtual EAnimSyncMethod GetGroupMethod() const override;
+	UE_API virtual bool GetIgnoreForRelevancyTest() const override;
+	UE_API virtual bool IsLooping() const override;
+	UE_API virtual bool SetGroupName(FName InGroupName) override;
+	UE_API virtual bool SetGroupRole(EAnimGroupRole::Type InRole) override;
+	UE_API virtual bool SetGroupMethod(EAnimSyncMethod InMethod) override;
+	UE_API virtual bool SetIgnoreForRelevancyTest(bool bInIgnoreForRelevancyTest) override;
 	// End of FAnimNode_Base interface
 
 	// Force a blend on the next update, even if the anim sequence has not changed.
-	void ForceBlendNextUpdate();
-	virtual void Reset() override;
+	UE_API void ForceBlendNextUpdate();
+	UE_API virtual void Reset() override;
 
 protected:
-	bool NeedsReset(const FAnimationUpdateContext& Context) const;
-	bool ConditionalBlendTo(const FAnimationUpdateContext& Context);
+	UE_API bool NeedsReset(const FAnimationUpdateContext& Context) const;
+	UE_API bool ConditionalBlendTo(const FAnimationUpdateContext& Context);
 
 	// Update Counter for detecting being relevant
 	FGraphTraversalCounter UpdateCounter;
@@ -361,3 +363,4 @@ protected:
 	bool bForceBlendNextUpdate = false;
 };
 
+#undef UE_API

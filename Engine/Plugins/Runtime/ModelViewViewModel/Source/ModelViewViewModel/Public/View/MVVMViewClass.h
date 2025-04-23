@@ -11,6 +11,8 @@
 #include "UObject/Package.h"
 #include "MVVMViewClass.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 
 class UMVVMView;
 class UMVVMViewClass;
@@ -471,7 +473,7 @@ private:
  * A compiled and shared delegate bindings
  */
 USTRUCT()
-struct MODELVIEWVIEWMODEL_API FMVVMViewClass_Event
+struct FMVVMViewClass_Event
 {
 	GENERATED_BODY()
 
@@ -521,7 +523,7 @@ public:
 		MODELVIEWVIEWMODEL_API static FToStringArgs All();
 	};
 	/** @return a human readable version of the binding that can be use for debugging purposes. */
-	FString ToString(const UMVVMViewClass* ViewClass, FToStringArgs Args) const;
+	UE_API FString ToString(const UMVVMViewClass* ViewClass, FToStringArgs Args) const;
 #endif
 
 private:
@@ -539,7 +541,7 @@ private:
 };
 
 USTRUCT()
-struct MODELVIEWVIEWMODEL_API FMVVMViewClass_Condition
+struct FMVVMViewClass_Condition
 {
 	GENERATED_BODY()
 
@@ -581,7 +583,7 @@ public:
 		MODELVIEWVIEWMODEL_API static FToStringArgs All();
 	};
 	/** @return a human readable version of the binding that can be use for debugging purposes. */
-	FString ToString(const UMVVMViewClass* ViewClass, FToStringArgs Args) const;
+	UE_API FString ToString(const UMVVMViewClass* ViewClass, FToStringArgs Args) const;
 #endif
 
 private:
@@ -598,8 +600,8 @@ private:
 /**
  * Shared between every instances of the same View class.
  */
-UCLASS()
-class MODELVIEWVIEWMODEL_API UMVVMViewClass : public UWidgetBlueprintGeneratedClassExtension
+UCLASS(MinimalAPI)
+class UMVVMViewClass : public UWidgetBlueprintGeneratedClassExtension
 {
 	GENERATED_BODY()
 
@@ -607,11 +609,11 @@ class MODELVIEWVIEWMODEL_API UMVVMViewClass : public UWidgetBlueprintGeneratedCl
 
 public:
 	//~ Begin UWidgetBlueprintGeneratedClassExtension
-	virtual void Initialize(UUserWidget* UserWidget) override;
-	virtual void Construct(UUserWidget* UserWidget) override;
-	virtual void Destruct(UUserWidget* UserWidget) override;
+	UE_API virtual void Initialize(UUserWidget* UserWidget) override;
+	UE_API virtual void Construct(UUserWidget* UserWidget) override;
+	UE_API virtual void Destruct(UUserWidget* UserWidget) override;
 #if WITH_EDITOR
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 #endif
 	//~ End UWidgetBlueprintGeneratedClassExtension
 
@@ -740,12 +742,12 @@ public:
 		MODELVIEWVIEWMODEL_API static FToStringArgs Short();
 		MODELVIEWVIEWMODEL_API static FToStringArgs All();
 	};
-	[[nodiscard]] FString ToString(FToStringArgs SourceArgs) const;
+	[[nodiscard]] UE_API FString ToString(FToStringArgs SourceArgs) const;
 #endif
 
 private:
 #if WITH_EDITOR
-	void HandleBlueprintCompiled();
+	UE_API void HandleBlueprintCompiled();
 #endif
 
 private:
@@ -793,3 +795,5 @@ private:
 	FDelegateHandle BlueprintCompiledHandle;
 #endif
 };
+
+#undef UE_API

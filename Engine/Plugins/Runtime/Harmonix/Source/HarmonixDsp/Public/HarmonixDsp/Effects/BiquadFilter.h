@@ -303,7 +303,7 @@ namespace Harmonix::Dsp::Effects
 	typedef TBiquadFilter<float> FBiquadFilter;
 
 	template<typename T, int32 Num>
-	class HARMONIXDSP_API TMultipassBiquadFilter
+	class TMultipassBiquadFilter
 	{
 	public:
 

@@ -7,33 +7,35 @@
 
 #include "LiveLinkMessageBusFinder.h"
 
+#define UE_API LIVELINK_API
+
 class IMessageContext;
 
 class FLiveLinkMessageBusSource;
 
 /** A class to asynchronously discover message bus sources. */
-class LIVELINK_API FLiveLinkMessageBusDiscoveryManager : FRunnable
+class FLiveLinkMessageBusDiscoveryManager : FRunnable
 {
 public:
-	FLiveLinkMessageBusDiscoveryManager();
-	~FLiveLinkMessageBusDiscoveryManager();
+	UE_API FLiveLinkMessageBusDiscoveryManager();
+	UE_API ~FLiveLinkMessageBusDiscoveryManager();
 
 	//~ Begin FRunnable interface
 
-	virtual uint32 Run() override;
+	UE_API virtual uint32 Run() override;
 
-	virtual void Stop() override;
+	UE_API virtual void Stop() override;
 
 	//~ End FRunnable interface
 
-	void AddDiscoveryMessageRequest();
-	void RemoveDiscoveryMessageRequest();
-	TArray<FProviderPollResultPtr> GetDiscoveryResults() const;
+	UE_API void AddDiscoveryMessageRequest();
+	UE_API void RemoveDiscoveryMessageRequest();
+	UE_API TArray<FProviderPollResultPtr> GetDiscoveryResults() const;
 
-	bool IsRunning() const;
+	UE_API bool IsRunning() const;
 
 	// Get the message bus address for the discovery manager's endpoint.
-	FMessageAddress GetEndpointAddress() const;
+	UE_API FMessageAddress GetEndpointAddress() const;
 
 private:
 	void HandlePongMessage(const FLiveLinkPongMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
@@ -68,3 +70,5 @@ private:
 	// Critical section for accessing the Source Set
 	mutable FCriticalSection SourcesCriticalSection;
 };
+
+#undef UE_API

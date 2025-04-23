@@ -7,8 +7,8 @@
 #include "EmptySourceFilter.generated.h"
 
 /** Source filter implementation used to replace filter instance who's UClass is not loaded and or does not exist, primarily used by Filter Preset loading */
-UCLASS(NotBlueprintable, hidedropdown)
-class SOURCEFILTERINGTRACE_API  UEmptySourceFilter : public UDataSourceFilter
+UCLASS(MinimalAPI, NotBlueprintable, hidedropdown)
+class  UEmptySourceFilter : public UDataSourceFilter
 {
 	GENERATED_BODY()
 

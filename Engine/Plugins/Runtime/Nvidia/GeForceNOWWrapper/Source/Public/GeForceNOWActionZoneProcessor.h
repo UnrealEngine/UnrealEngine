@@ -57,16 +57,16 @@ public:
  * Singleton that manages the Action Zones for GeForce NOW.
  * Action Zones are rects that overlay the game stream on the user's end that when pressed can trigger various GeForce NOW features like the Native Virtual Keyboard.
  */
-class GEFORCENOWWRAPPER_API GeForceNOWActionZoneProcessor : public TSharedFromThis<GeForceNOWActionZoneProcessor>
+class GeForceNOWActionZoneProcessor : public TSharedFromThis<GeForceNOWActionZoneProcessor>
 {
 public:
 
 	/** Initializes the Action Zone Processor by hooking onto the Slate Widget Tracker and requesting the tracked widgets we are interested in. 
 	 * Return true if initialization was successful.
 	 */
-	bool Initialize();
+	GEFORCENOWWRAPPER_API bool Initialize();
 	/** Terminates the action Zone Processor by unhooking from the Slate Widget Tracker and clearing all action zones. */
-	void Terminate();
+	GEFORCENOWWRAPPER_API void Terminate();
 
 private:
 

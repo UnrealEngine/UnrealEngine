@@ -6,6 +6,8 @@
 #include "MassTranslator.h"
 #include "MassCapsuleComponentTranslators.generated.h"
 
+#define UE_API MASSACTORS_API
+
 
 class UCapsuleComponent;
 struct FAgentRadiusFragment;
@@ -31,16 +33,16 @@ struct FMassCapsuleTransformCopyToMassTag : public FMassTag
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSACTORS_API UMassCapsuleTransformToMassTranslator : public UMassTranslator
+UCLASS(MinimalAPI)
+class UMassCapsuleTransformToMassTranslator : public UMassTranslator
 {
 	GENERATED_BODY()
 public:
-	UMassCapsuleTransformToMassTranslator();
+	UE_API UMassCapsuleTransformToMassTranslator();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;	
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;	
 
 	FMassEntityQuery EntityQuery;
 };
@@ -51,16 +53,18 @@ struct FMassCapsuleTransformCopyToActorTag : public FMassTag
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSACTORS_API UMassTransformToActorCapsuleTranslator : public UMassTranslator
+UCLASS(MinimalAPI)
+class UMassTransformToActorCapsuleTranslator : public UMassTranslator
 {
 	GENERATED_BODY()
 public:
-	UMassTransformToActorCapsuleTranslator();
+	UE_API UMassTransformToActorCapsuleTranslator();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

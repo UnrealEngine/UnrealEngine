@@ -17,9 +17,11 @@
 #include "Baking/BakingTypes.h"
 #include "BakeMeshAttributeMapsToolBase.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMeshAttributeMapsResultToolProperties : public UInteractiveToolPropertySet
+
+UCLASS(MinimalAPI)
+class UBakeMeshAttributeMapsResultToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -32,8 +34,8 @@ public:
 /**
  * Base Bake Maps tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMeshAttributeMapsToolBase : public UBakeMeshAttributeTool, public UE::Geometry::IGenericDataOperatorFactory<UE::Geometry::FMeshMapBaker>
+UCLASS(MinimalAPI)
+class UBakeMeshAttributeMapsToolBase : public UBakeMeshAttributeTool, public UE::Geometry::IGenericDataOperatorFactory<UE::Geometry::FMeshMapBaker>
 {
 	GENERATED_BODY()
 
@@ -41,15 +43,15 @@ public:
 	UBakeMeshAttributeMapsToolBase() = default;
 
 	// Begin UInteractiveTool interface
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	// End UInteractiveTool interface
 
 	// Begin IGenericDataOperatorFactory interface
-	virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
 	// End IGenericDataOperatorFactory interface
 
 	/**
@@ -59,7 +61,7 @@ public:
 	 * active.
 	 * @return An enumerated map type from a bitfield
 	 */
-	static EBakeMapType GetMapTypes(const int32& MapTypes);
+	static UE_API EBakeMapType GetMapTypes(const int32& MapTypes);
 
 protected:
 	//
@@ -85,24 +87,24 @@ protected:
 	 * Initialize common base tool properties (ex. visualization properties) and
 	 * analytics.
 	 */
-	void PostSetup();
+	UE_API void PostSetup();
 	
 	/**
 	 * Process dirty props and update background compute.
 	 * Invoked during Render.
 	 */
-	virtual void UpdateResult();
+	UE_API virtual void UpdateResult();
 
 	/**
 	 * Updates the preview material on the preview mesh with the
 	 * computed results. Invoked by OnMapsUpdated.
 	 */
-	virtual void UpdateVisualization();
+	UE_API virtual void UpdateVisualization();
 
 	/**
 	 * Invalidates the background compute operator.
 	 */
-	void InvalidateCompute();
+	UE_API void InvalidateCompute();
 
 	/**
 	 * Create texture assets from our result map of Texture2D
@@ -110,7 +112,7 @@ protected:
 	 * @param SourceWorld the source world to define where the texture assets will be stored.
 	 * @param SourceAsset if not null, result textures will be stored adjacent to this asset.
 	 */
-	void CreateTextureAssets(const TMap<EBakeMapType, TObjectPtr<UTexture2D>>& Textures, UWorld* SourceWorld, UObject* SourceAsset);
+	UE_API void CreateTextureAssets(const TMap<EBakeMapType, TObjectPtr<UTexture2D>>& Textures, UWorld* SourceWorld, UObject* SourceAsset);
 
 	//
 	// Bake parameters
@@ -138,7 +140,7 @@ protected:
 	};
 	FBakeSettings CachedBakeSettings;
 
-	EBakeOpState UpdateResult_SampleFilterMask(UTexture2D* SampleFilterMask);
+	UE_API EBakeOpState UpdateResult_SampleFilterMask(UTexture2D* SampleFilterMask);
 	TSharedPtr<UE::Geometry::TImageBuilder<FVector4f>, ESPMode::ThreadSafe> CachedSampleFilterMask;
 
 	TSharedPtr<TArray<int32>, ESPMode::ThreadSafe> TargetMeshUVCharts;
@@ -151,7 +153,7 @@ protected:
 	 * @param MapPreviewNamesList the stored list of map preview display names.
 	 * @param MapPreviewNamesMap the stored map of map preview display names to enum string values.
 	 */
-	void OnMapTypesUpdated(
+	UE_API void OnMapTypesUpdated(
 		EBakeMapType ResultMapTypes,
 		TMap<EBakeMapType, TObjectPtr<UTexture2D>>& Result,
 		FString& MapPreview,
@@ -182,7 +184,7 @@ protected:
 	 * 
 	 * @param NewResult the resulting FMeshMapBaker from the background Compute
 	 */
-	void OnMapsUpdated(const TUniquePtr<UE::Geometry::FMeshMapBaker>& NewResult);
+	UE_API void OnMapsUpdated(const TUniquePtr<UE::Geometry::FMeshMapBaker>& NewResult);
 
 
 	/**
@@ -191,20 +193,20 @@ protected:
 	 * @param PreviewDisplayName Displayed UI preview name to preview
 	 * @param MapPreviewNamesMap Map containing the list of displayed preview name to enum string value.
 	 */
-	void UpdatePreview(const FString& PreviewDisplayName, const TMap<FString, FString>& MapPreviewNamesMap);
+	UE_API void UpdatePreview(const FString& PreviewDisplayName, const TMap<FString, FString>& MapPreviewNamesMap);
 
 
 	/**
 	 * Update the preview material parameters for a given a Bake type.
 	 * @param PreviewMapType EBakeMapType to preview
 	 */
-	void UpdatePreview(EBakeMapType PreviewMapType);
+	UE_API void UpdatePreview(EBakeMapType PreviewMapType);
 
 
 	/**
 	 * Resets the preview material parameters to their default state.
 	 */
-	void ResetPreview();
+	UE_API void ResetPreview();
 	
 
 	/**
@@ -217,7 +219,7 @@ protected:
 	 * @param MapPreviewNamesList the stored list of map preview display names.
 	 * @param MapPreviewNamesMap the stored map of map preview display names to enum string values.
 	 */
-	void UpdatePreviewNames(
+	UE_API void UpdatePreviewNames(
 		const EBakeMapType MapTypes,
 		FString& MapPreview,
 		TArray<FString>& MapPreviewNamesList,
@@ -253,7 +255,7 @@ protected:
 	 * Computes the NumTargetMeshTris, NumDetailMesh and NumDetailMeshTris analytics.
 	 * @param Data the mesh analytics data to compute
 	 */
-	virtual void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data);
+	UE_API virtual void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data);
 
 	/**
 	 * Records bake timing and settings data for analytics.
@@ -261,7 +263,7 @@ protected:
 	 * @param Settings The bake settings used for the bake.
 	 * @param Data the output bake analytics struct.
 	 */
-	static void GatherAnalytics(const UE::Geometry::FMeshMapBaker& Result,
+	static UE_API void GatherAnalytics(const UE::Geometry::FMeshMapBaker& Result,
 								const FBakeSettings& Settings,
 								FBakeAnalytics& Data);
 
@@ -270,7 +272,7 @@ protected:
 	 * @param Data the bake analytics struct to output.
 	 * @param EventName the name of the analytics event to output.
 	 */
-	static void RecordAnalytics(const FBakeAnalytics& Data, const FString& EventName);
+	static UE_API void RecordAnalytics(const FBakeAnalytics& Data, const FString& EventName);
 
 	
 	/**
@@ -286,10 +288,10 @@ protected:
 	//
 	
 	/** @return the Texture2D type for a given map type */
-	static UE::Geometry::FTexture2DBuilder::ETextureType GetTextureType(EBakeMapType MapType, EBakeTextureBitDepth MapFormat);
+	static UE_API UE::Geometry::FTexture2DBuilder::ETextureType GetTextureType(EBakeMapType MapType, EBakeTextureBitDepth MapFormat);
 
 	/** @return the texture name given a base name and map type */
-	static void GetTextureName(EBakeMapType MapType, const FString& BaseName, FString& TexName);
+	static UE_API void GetTextureName(EBakeMapType MapType, const FString& BaseName, FString& TexName);
 	
 
 	// empty maps are shown when nothing is computed
@@ -302,8 +304,9 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UTexture2D> EmptyColorMapWhite;
 
-	void InitializeEmptyMaps();
+	UE_API void InitializeEmptyMaps();
 };
 
 
 
+#undef UE_API

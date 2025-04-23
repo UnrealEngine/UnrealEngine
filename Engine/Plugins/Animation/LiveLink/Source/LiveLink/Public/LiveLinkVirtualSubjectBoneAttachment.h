@@ -8,17 +8,19 @@
 
 #include "LiveLinkVirtualSubjectBoneAttachment.generated.h"
 
+#define UE_API LIVELINK_API
+
 /**
  * A bone attachment used by the virtual subjects to attach 2 subjects together by specifying a child and parent bone.
  */
 USTRUCT()
-struct LIVELINK_API FLiveLinkVirtualSubjectBoneAttachment
+struct FLiveLinkVirtualSubjectBoneAttachment
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns whether the attachment can be used. */
-	bool IsValid(const TArray<FLiveLinkSubjectName>& ActiveSubjects) const;
+	UE_API bool IsValid(const TArray<FLiveLinkSubjectName>& ActiveSubjects) const;
 
 	/** Subject that the child subject will be attached to. */
 	UPROPERTY(EditAnywhere, DisplayName = "Parent", Category = "Live Link")
@@ -47,3 +49,5 @@ public:
 	/** If not empty, hold the last error text set by the IsValid method. Used to bubble up errors to the UI. */
 	mutable FText LastError;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 
 #include "NetworkPredictionWorldManager.generated.h"
 
+#define UE_API NETWORKPREDICTION_API
+
 class FChaosSolversModule;
 class ANetworkPredictionReplicatedManager;
 
@@ -16,23 +18,23 @@ namespace UE::Net::Private
 	struct FNetPredictionTestWorld;
 }
 
-UCLASS()
-class NETWORKPREDICTION_API UNetworkPredictionWorldManager : public UWorldSubsystem
+UCLASS(MinimalAPI)
+class UNetworkPredictionWorldManager : public UWorldSubsystem
 {
 	GENERATED_BODY()
 public:
 
-	static UNetworkPredictionWorldManager* ActiveInstance;
+	static UE_API UNetworkPredictionWorldManager* ActiveInstance;
 
-	UNetworkPredictionWorldManager();
+	UE_API UNetworkPredictionWorldManager();
 
 	// Server created, replicated manager (only used for centralized/system wide data replication)
 	UPROPERTY()
 	TObjectPtr<ANetworkPredictionReplicatedManager> ReplicatedManager = nullptr;
 
 	// Subsystem Init/Deinit
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
 	// Returns unique ID for a new simulation instance regardless of type.
 	// Clients set bForClient to get a negative, temp ID to use until server version comes in
@@ -85,11 +87,11 @@ public:
 	void ConfigureInstance(FNetworkPredictionID ID, const FNetworkPredictionInstanceArchetype& Archetype, const FNetworkPredictionInstanceConfig& Config, FReplicationProxySet RepProxies, ENetRole Role, bool bHasNetConnection);
 		
 	// Is the engine currently setup to fix tick physics
-	bool CanPhysicsFixTick() const;
+	UE_API bool CanPhysicsFixTick() const;
 
-	ENetworkPredictionTickingPolicy PreferredDefaultTickingPolicy() const;
+	UE_API ENetworkPredictionTickingPolicy PreferredDefaultTickingPolicy() const;
 
-	void SyncNetworkPredictionSettings(const UNetworkPredictionSettingsObject* Settings);
+	UE_API void SyncNetworkPredictionSettings(const UNetworkPredictionSettingsObject* Settings);
 
 	const FNetworkPredictionSettings& GetSettings() const { return Settings; }
 
@@ -112,10 +114,10 @@ private:
 	
 	FPhysics Physics;
 
-	void SetUsingPhysics();
-	void InitPhysicsCapture();
-	void AdvancePhysicsResimFrame(int32& PhysicsFrame);
-	void EnsurePhysicsGTSync(const TCHAR* Context) const;
+	UE_API void SetUsingPhysics();
+	UE_API void InitPhysicsCapture();
+	UE_API void AdvancePhysicsResimFrame(int32& PhysicsFrame);
+	UE_API void EnsurePhysicsGTSync(const TCHAR* Context) const;
 
 	FNetworkPredictionSettings Settings;
 
@@ -123,15 +125,15 @@ private:
 	FVariableTickState VariableTickState;
 	FNetworkPredictionServiceRegistry Services;
 
-	void OnWorldPreTick(UWorld* InWorld, ELevelTick InLevelTick, float InDeltaSeconds);
-	void ReconcileSimulationsPostNetworkUpdate();
-	void BeginNewSimulationFrame(UWorld* InWorld, ELevelTick InLevelTick, float InDeltaSeconds);
+	UE_API void OnWorldPreTick(UWorld* InWorld, ELevelTick InLevelTick, float InDeltaSeconds);
+	UE_API void ReconcileSimulationsPostNetworkUpdate();
+	UE_API void BeginNewSimulationFrame(UWorld* InWorld, ELevelTick InLevelTick, float InDeltaSeconds);
 
 	// For ease of unit testing
 	friend struct UE::Net::Private::FNetPredictionTestWorld;
-	void OnWorldPreTick_Internal(float InDeltaSeconds, float InFixedFrameRate);
-	void ReconcileSimulationsPostNetworkUpdate_Internal();
-	void BeginNewSimulationFrame_Internal(float InDeltaSeconds);
+	UE_API void OnWorldPreTick_Internal(float InDeltaSeconds, float InFixedFrameRate);
+	UE_API void ReconcileSimulationsPostNetworkUpdate_Internal();
+	UE_API void BeginNewSimulationFrame_Internal(float InDeltaSeconds);
 
 	FDelegateHandle PreTickDispatchHandle;
 	FDelegateHandle PostTickDispatchHandle;
@@ -770,3 +772,5 @@ void UNetworkPredictionWorldManager::InitClientRecvData(FNetworkPredictionID ID,
 	ClientRecvData.FramesIdx = DataStore->Frames.GetIndexChecked(ID);
 	ClientRecvData.NetRole = NetRole;
 }
+
+#undef UE_API

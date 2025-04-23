@@ -10,7 +10,7 @@
 * Example: A set of user actions available on a specific node or predefined settings configuration for a node element.
 */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGPreconfiguredInfo
+struct FPCGPreconfiguredInfo
 {
 	GENERATED_BODY()
 
@@ -90,7 +90,7 @@ struct PCG_API FPCGPreconfiguredInfo
 * Example: Maths operations: Add, Mul, Div etc...
 */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGPreConfiguredSettingsInfo : public FPCGPreconfiguredInfo
+struct FPCGPreConfiguredSettingsInfo : public FPCGPreconfiguredInfo
 {
 	GENERATED_BODY()
 

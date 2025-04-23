@@ -10,7 +10,7 @@
 #include "MassAvoidanceFragments.generated.h"
 
 USTRUCT()
-struct MASSNAVIGATION_API FMassMovingAvoidanceParameters : public FMassConstSharedFragment
+struct FMassMovingAvoidanceParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 
@@ -99,7 +99,7 @@ struct MASSNAVIGATION_API FMassMovingAvoidanceParameters : public FMassConstShar
 };
 
 USTRUCT()
-struct MASSNAVIGATION_API FMassStandingAvoidanceParameters : public FMassConstSharedFragment
+struct FMassStandingAvoidanceParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 
@@ -165,7 +165,7 @@ struct MASSNAVIGATION_API FMassStandingAvoidanceParameters : public FMassConstSh
 
 
 /** Edge with normal */
-struct MASSNAVIGATION_API FNavigationAvoidanceEdge
+struct FNavigationAvoidanceEdge
 {
 	FNavigationAvoidanceEdge(const FVector InStart, const FVector InEnd)
 	{
@@ -179,7 +179,7 @@ struct MASSNAVIGATION_API FNavigationAvoidanceEdge
 };
 
 USTRUCT()
-struct MASSNAVIGATION_API FMassNavigationEdgesFragment : public FMassFragment
+struct FMassNavigationEdgesFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -191,7 +191,7 @@ struct MASSNAVIGATION_API FMassNavigationEdgesFragment : public FMassFragment
 };
 
 USTRUCT()
-struct MASSNAVIGATION_API FMassAvoidanceEntitiesToIgnoreFragment : public FMassFragment
+struct FMassAvoidanceEntitiesToIgnoreFragment : public FMassFragment
 {
 	GENERATED_BODY()
 

@@ -5,15 +5,19 @@
 #include "ShallowWaterSubsystem.h"
 #include "BasicShallowWaterSubsystem.generated.h"
 
+#define UE_API WATERADVANCED_API
 
-UCLASS(Blueprintable, Transient)
-class WATERADVANCED_API UBasicShallowWaterSubsystem : public UShallowWaterSubsystem
+
+UCLASS(MinimalAPI, Blueprintable, Transient)
+class UBasicShallowWaterSubsystem : public UShallowWaterSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UBasicShallowWaterSubsystem();
+	UE_API UBasicShallowWaterSubsystem();
 
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	virtual bool IsShallowWaterAllowedToInitialize() const override;	
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual bool IsShallowWaterAllowedToInitialize() const override;	
 };
+
+#undef UE_API

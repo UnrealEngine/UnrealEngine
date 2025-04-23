@@ -7,13 +7,15 @@
 #include "LiveLinkTypes.h"
 #include "LiveLinkRigUnits.generated.h"
 
+#define UE_API LIVELINKCONTROLRIG_API
+
 namespace LiveLinkControlRigUtilities
 {
 	ILiveLinkClient* TryGetLiveLinkClient();
 }
 
 USTRUCT(meta = (Abstract, NodeColor = "0.3 0.1 0.1"))
-struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkBase : public FRigUnit
+struct FRigUnit_LiveLinkBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
@@ -22,13 +24,13 @@ struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkBase : public FRigUnit
  * Evaluate current Live Link Animation associated with supplied subject
  */
 USTRUCT(meta = (DisplayName = "Evaluate Live Link Frame (Animation)", Category = "Live Link"))
-struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkEvaluteFrameAnimation : public FRigUnit_LiveLinkBase
+struct FRigUnit_LiveLinkEvaluteFrameAnimation : public FRigUnit_LiveLinkBase
 {
 	GENERATED_BODY()
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName SubjectName;
@@ -50,13 +52,13 @@ struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkEvaluteFrameAnimation : public FR
  * Get the transform value with supplied subject frame
  */
 USTRUCT(meta = (DisplayName = "Get Transform By Name", Category = "Live Link"))
-struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkGetTransformByName : public FRigUnit_LiveLinkBase
+struct FRigUnit_LiveLinkGetTransformByName : public FRigUnit_LiveLinkBase
 {
 	GENERATED_BODY()
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FSubjectFrameHandle SubjectFrame;
@@ -75,13 +77,13 @@ struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkGetTransformByName : public FRigU
  * Get the parameter value with supplied subject frame 
  */
 USTRUCT(meta = (DisplayName = "Get Parameter Value By Name", Category = "Live Link"))
-struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkGetParameterValueByName : public FRigUnit_LiveLinkBase
+struct FRigUnit_LiveLinkGetParameterValueByName : public FRigUnit_LiveLinkBase
 {
 	GENERATED_BODY()
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FSubjectFrameHandle SubjectFrame;
@@ -97,13 +99,13 @@ struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkGetParameterValueByName : public 
  * Evaluate current Live Link Transform associated with supplied subject
  */
 USTRUCT(meta = (DisplayName = "Evaluate Live Link Frame (Transform)", Category = "Live Link"))
-struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkEvaluteFrameTransform : public FRigUnit_LiveLinkBase
+struct FRigUnit_LiveLinkEvaluteFrameTransform : public FRigUnit_LiveLinkBase
 {
 	GENERATED_BODY()
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName SubjectName;
@@ -124,13 +126,13 @@ struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkEvaluteFrameTransform : public FR
  * Evaluate current Live Link Basic float property data associated with supplied subject
  */
 USTRUCT(meta = (DisplayName = "Get Basic LiveLink Data", Category = "Live Link"))
-struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkEvaluateBasicValue : public FRigUnit_LiveLinkBase
+struct FRigUnit_LiveLinkEvaluateBasicValue : public FRigUnit_LiveLinkBase
 {
 	GENERATED_BODY()
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName SubjectName;
@@ -141,3 +143,5 @@ struct LIVELINKCONTROLRIG_API FRigUnit_LiveLinkEvaluateBasicValue : public FRigU
 	UPROPERTY(meta = (Output))
 	float Value = 0.f;
 };
+
+#undef UE_API

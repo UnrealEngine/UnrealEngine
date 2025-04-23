@@ -8,6 +8,8 @@
 
 #include "UIFWidgetTree.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 class IUIFrameworkWidgetTreeOwner;
 
 #ifndef UE_UIFRAMEWORK_WITH_DEBUG
@@ -30,15 +32,15 @@ class UWidget;
  *
  */
 USTRUCT()
-struct UIFRAMEWORK_API FUIFrameworkWidgetTreeEntry : public FFastArraySerializerItem
+struct FUIFrameworkWidgetTreeEntry : public FFastArraySerializerItem
 {
 	GENERATED_BODY()
 
 	FUIFrameworkWidgetTreeEntry() = default;
-	FUIFrameworkWidgetTreeEntry(UUIFrameworkWidget* Parent, UUIFrameworkWidget* Child);
+	UE_API FUIFrameworkWidgetTreeEntry(UUIFrameworkWidget* Parent, UUIFrameworkWidget* Child);
 
-	bool IsParentValid() const;
-	bool IsChildValid() const;
+	UE_API bool IsParentValid() const;
+	UE_API bool IsChildValid() const;
 
 	UPROPERTY()
 	TObjectPtr<UUIFrameworkWidget> Parent = nullptr;
@@ -52,7 +54,7 @@ struct UIFRAMEWORK_API FUIFrameworkWidgetTreeEntry : public FFastArraySerializer
 	UPROPERTY()
 	FUIFrameworkWidgetId ChildId;
 
-	FString GetDebugString();
+	UE_API FString GetDebugString();
 };
 
 
@@ -62,20 +64,20 @@ struct UIFRAMEWORK_API FUIFrameworkWidgetTreeEntry : public FFastArraySerializer
  * When a widget is added to the tree, the tree is updated. The widget now has to inform the tree when that relationship changes until it's remove from the tree.
  */
 USTRUCT()
-struct UIFRAMEWORK_API FUIFrameworkWidgetTree : public FFastArraySerializer
+struct FUIFrameworkWidgetTree : public FFastArraySerializer
 {
 	GENERATED_BODY()
 
 public:
 	FUIFrameworkWidgetTree() = default;
-	FUIFrameworkWidgetTree(AActor* InReplicatedOwner, IUIFrameworkWidgetTreeOwner* InOwner);
-	~FUIFrameworkWidgetTree();
+	UE_API FUIFrameworkWidgetTree(AActor* InReplicatedOwner, IUIFrameworkWidgetTreeOwner* InOwner);
+	UE_API ~FUIFrameworkWidgetTree();
 
 public:
 	//~ Begin of FFastArraySerializer
-	void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize);
-	void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize);
-	void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
+	UE_API void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize);
+	UE_API void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize);
+	UE_API void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
 	//~ End of FFastArraySerializer
 
 	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
@@ -88,47 +90,47 @@ public:
 		return ReplicatedOwner;
 	}
 
-	bool ReplicateSubWidgets(UActorChannel* Channel, FOutBunch* Bunch, FReplicationFlags* RepFlags);
+	UE_API bool ReplicateSubWidgets(UActorChannel* Channel, FOutBunch* Bunch, FReplicationFlags* RepFlags);
 
 	/** Add a new widget to the top hierarchy. */
-	void AuthorityAddRoot(UUIFrameworkWidget* Widget);
+	UE_API void AuthorityAddRoot(UUIFrameworkWidget* Widget);
 	/**
 	 * Change the parent / child relationship of the child widget.
 	 * If the child widget had a parent, that relationship entry will replaced it by a new one.
 	 */
-	void AuthorityAddWidget(UUIFrameworkWidget* Parent, UUIFrameworkWidget* Child);
+	UE_API void AuthorityAddWidget(UUIFrameworkWidget* Parent, UUIFrameworkWidget* Child);
 	/**
 	 * Remove the widget and all of its children and grand-children from the tree.
 	 * It will clean all the parent relationship from the tree.
 	 */
-	void AuthorityRemoveWidgetAndChildren(UUIFrameworkWidget* Widget);
+	UE_API void AuthorityRemoveWidgetAndChildren(UUIFrameworkWidget* Widget);
 
 	/**
 	 * The widget was removed from the client and the Authority is not aware of it.
 	 */
-	void LocalRemoveRoot(const UUIFrameworkWidget* Widget);
+	UE_API void LocalRemoveRoot(const UUIFrameworkWidget* Widget);
 
 	//~ It is not safe to use the ReplicationId on the Authority because any add or remove would clear the ItemMap.
-	FUIFrameworkWidgetTreeEntry* LocalGetEntryByReplicationId(int32 WidgetId);
-	const FUIFrameworkWidgetTreeEntry* LocalGetEntryByReplicationId(int32 WidgetId) const;
+	UE_API FUIFrameworkWidgetTreeEntry* LocalGetEntryByReplicationId(int32 WidgetId);
+	UE_API const FUIFrameworkWidgetTreeEntry* LocalGetEntryByReplicationId(int32 WidgetId) const;
 
 	/** Find the widget by its unique Id. The widget needs to be in the Tree. */
-	UUIFrameworkWidget* FindWidgetById(FUIFrameworkWidgetId WidgetId);
-	const UUIFrameworkWidget* FindWidgetById(FUIFrameworkWidgetId WidgetId) const;
+	UE_API UUIFrameworkWidget* FindWidgetById(FUIFrameworkWidgetId WidgetId);
+	UE_API const UUIFrameworkWidget* FindWidgetById(FUIFrameworkWidgetId WidgetId) const;
 
 	/** Add all widgets in the tree to the ActorChannel replicated list */
-	void AuthorityAddAllWidgetsFromActorChannel();
+	UE_API void AuthorityAddAllWidgetsFromActorChannel();
 
 	/** Removes all widgets added to the ActorChannel replicated list */
-	void AuthorityRemoveAllWidgetsFromActorChannel();
+	UE_API void AuthorityRemoveAllWidgetsFromActorChannel();
 
 	/** Gets the root widget of the tree given the Id of a widget in the tree */
-	const FUIFrameworkWidgetTreeEntry* FindRootEntryById(FUIFrameworkWidgetId WidgetId) const;
+	UE_API const FUIFrameworkWidgetTreeEntry* FindRootEntryById(FUIFrameworkWidgetId WidgetId) const;
 
 #if UE_UIFRAMEWORK_WITH_DEBUG
-	void AuthorityTest() const;
-	void LogTree() const;
-	void LogWidgetsChildren() const;
+	UE_API void AuthorityTest() const;
+	UE_API void LogTree() const;
+	UE_API void LogWidgetsChildren() const;
 #endif
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkWidgetDelegate, UUIFrameworkWidget*);
@@ -137,14 +139,14 @@ public:
 	FUIFrameworkWidgetDelegate LocalOnWidgetAdded;
 
 private:
-	void AuthorityAddChildInternal(UUIFrameworkWidget* Parent, UUIFrameworkWidget* Child, bool bFirst);
-	void AuthorityAddChildRecursiveInternal(UUIFrameworkWidget* Widget);
-	bool AuthorityRemoveChildRecursiveInternal(UUIFrameworkWidget* Widget);
+	UE_API void AuthorityAddChildInternal(UUIFrameworkWidget* Parent, UUIFrameworkWidget* Child, bool bFirst);
+	UE_API void AuthorityAddChildRecursiveInternal(UUIFrameworkWidget* Widget);
+	UE_API bool AuthorityRemoveChildRecursiveInternal(UUIFrameworkWidget* Widget);
 
 #if UE_UIFRAMEWORK_WITH_DEBUG
-	void LogTreeInternal(const FUIFrameworkWidgetTreeEntry& Entry, FString Spaces) const;
-	void AuthorityLogWidgetsChildrenInternal(UUIFrameworkWidget* Widget, FString Spaces) const;
-	void LocalLogWidgetsChildrenInternal(const UWidget* Widget, FString Spaces) const;
+	UE_API void LogTreeInternal(const FUIFrameworkWidgetTreeEntry& Entry, FString Spaces) const;
+	UE_API void AuthorityLogWidgetsChildrenInternal(UUIFrameworkWidget* Widget, FString Spaces) const;
+	UE_API void LocalLogWidgetsChildrenInternal(const UWidget* Widget, FString Spaces) const;
 #endif
 
 private:
@@ -164,3 +166,5 @@ struct TStructOpsTypeTraits<FUIFrameworkWidgetTree> : public TStructOpsTypeTrait
 {
 	enum { WithNetDeltaSerializer = true };
 };
+
+#undef UE_API

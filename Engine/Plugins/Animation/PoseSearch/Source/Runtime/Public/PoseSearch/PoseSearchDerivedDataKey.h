@@ -14,7 +14,7 @@ namespace UE::PoseSearch
 
 class FPartialKeyHashes;
 
-class POSESEARCH_API FKeyBuilder : public FArchiveUObject
+class FKeyBuilder : public FArchiveUObject
 {
 public:
 	using Super = FArchiveUObject;
@@ -25,8 +25,8 @@ public:
 	inline static const FName NeverInHashName = FName(TEXT("NeverInHash"));
 	inline static const FName IgnoreForMemberInitializationTestName = FName(TEXT("IgnoreForMemberInitializationTest"));
 	
-	FKeyBuilder();
-	FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired);
+	POSESEARCH_API FKeyBuilder();
+	POSESEARCH_API FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired);
 	
 	// Experimental, this feature might be removed without warning, not for production use
 	enum EDebugPartialKeyHashesMode
@@ -37,34 +37,34 @@ public:
 	};
 
 	// Experimental, this feature might be removed without warning, not for production use
-	FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* InPartialKeyHashes, EDebugPartialKeyHashesMode InDebugPartialKeyHashesMode);
+	POSESEARCH_API FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* InPartialKeyHashes, EDebugPartialKeyHashesMode InDebugPartialKeyHashesMode);
 
 	// Experimental, this feature might be removed without warning, not for production use
-	bool ValidateAgainst(const FKeyBuilder& Other) const;
+	POSESEARCH_API bool ValidateAgainst(const FKeyBuilder& Other) const;
 
 	using Super::IsSaving;
 	using Super::operator<<;
 
 	// Begin FArchive Interface
-	virtual void Seek(int64 InPos) override;
-	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
-	virtual void Serialize(void* Data, int64 Length) override;
-	virtual FArchive& operator<<(FName& Name) override;
-	virtual FArchive& operator<<(class UObject*& Object) override;
-	virtual FString GetArchiveName() const override;
+	POSESEARCH_API virtual void Seek(int64 InPos) override;
+	POSESEARCH_API virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
+	POSESEARCH_API virtual void Serialize(void* Data, int64 Length) override;
+	POSESEARCH_API virtual FArchive& operator<<(FName& Name) override;
+	POSESEARCH_API virtual FArchive& operator<<(class UObject*& Object) override;
+	POSESEARCH_API virtual FString GetArchiveName() const override;
 	// End FArchive Interface
 	
-	bool AnyAssetNotFullyLoaded() const;
-	bool AnyAssetNotReady() const;
-	FIoHash Finalize() const;
-	const TSet<const UObject*>& GetDependencies() const;
+	POSESEARCH_API bool AnyAssetNotFullyLoaded() const;
+	POSESEARCH_API bool AnyAssetNotReady() const;
+	POSESEARCH_API FIoHash Finalize() const;
+	POSESEARCH_API const TSet<const UObject*>& GetDependencies() const;
 
 protected:
 	// to keep the key generation lightweight, we don't hash these types
-	static bool IsExcludedType(class UObject* Object);
+	static POSESEARCH_API bool IsExcludedType(class UObject* Object);
 
 	// to keep the key generation lightweight, we hash only the full names for these types. Object(s) will be added to Dependencies
-	static bool IsAddNameOnlyType(class UObject* Object);
+	static POSESEARCH_API bool IsAddNameOnlyType(class UObject* Object);
 
 	HashBuilderType Hasher;
 
@@ -85,10 +85,10 @@ protected:
 
 private:
 	// Experimental, this feature might be removed without warning, not for production use
-	void SerializeObjectInternal(UObject* Object);
+	POSESEARCH_API void SerializeObjectInternal(UObject* Object);
 
 	// Experimental, this feature might be removed without warning, not for production use
-	FArchive& TryAddDependency(UObject* Object, bool bAddToPartialKeyHashes);
+	POSESEARCH_API FArchive& TryAddDependency(UObject* Object, bool bAddToPartialKeyHashes);
 
 	// Experimental, this feature might be removed without warning, not for production use
 	TArray<UObject*> ObjectsToSerialize;

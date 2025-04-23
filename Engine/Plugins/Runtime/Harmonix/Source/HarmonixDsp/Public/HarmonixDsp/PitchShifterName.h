@@ -9,7 +9,7 @@
 
 // struct with detail customization for drop down selection of registered factories
 USTRUCT()
-struct HARMONIXDSP_API FPitchShifterName
+struct FPitchShifterName
 {
 	GENERATED_BODY()
 

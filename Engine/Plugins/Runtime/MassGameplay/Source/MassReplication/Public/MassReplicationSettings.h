@@ -5,8 +5,8 @@
 #include "MassSettings.h"
 #include "MassReplicationSettings.generated.h"
 
-UCLASS(config = Mass, defaultconfig, meta = (DisplayName = "Mass Replication"))
-class MASSREPLICATION_API UMassReplicationSettings : public UMassModuleSettings
+UCLASS(MinimalAPI, config = Mass, defaultconfig, meta = (DisplayName = "Mass Replication"))
+class UMassReplicationSettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
 

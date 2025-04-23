@@ -6,12 +6,14 @@
 
 #include "HarmonixMetasound/DataTypes/MidiStream.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace Harmonix::Midi::Ops
 {
 	/**
 	 * Filters MIDI events based on which track they're on
 	 */
-	class HARMONIXMETASOUND_API FMidiTrackFilter
+	class FMidiTrackFilter
 	{
 	public:
 		/**
@@ -19,7 +21,7 @@ namespace Harmonix::Midi::Ops
 		 * @param InStream The MIDI stream to filter
 		 * @param OutStream The filtered MIDI stream
 		 */
-		void Process(const HarmonixMetasound::FMidiStream& InStream, HarmonixMetasound::FMidiStream& OutStream);
+		UE_API void Process(const HarmonixMetasound::FMidiStream& InStream, HarmonixMetasound::FMidiStream& OutStream);
 
 		/**
 		 * Set the range of tracks to include. Track 0 is reserved as the "conductor" track, which only contains timing information.
@@ -28,7 +30,7 @@ namespace Harmonix::Midi::Ops
 		 * @param InMaxTrackIdx The last track to include in th range of tracks (inclusive).
 		 * @param InIncludeConductorTrack Whether or not to include the conductor track (track 0)
 		 */
-		void SetTrackRange(uint16 InMinTrackIdx, uint16 InMaxTrackIdx, bool InIncludeConductorTrack);
+		UE_API void SetTrackRange(uint16 InMinTrackIdx, uint16 InMaxTrackIdx, bool InIncludeConductorTrack);
 
 	private:
 		uint16 MinTrackIdx = 0;
@@ -38,3 +40,5 @@ namespace Harmonix::Midi::Ops
 		FStuckNoteGuard StuckNoteGuard;
 	};
 }
+
+#undef UE_API

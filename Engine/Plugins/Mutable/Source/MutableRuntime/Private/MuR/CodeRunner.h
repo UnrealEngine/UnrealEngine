@@ -23,7 +23,7 @@
 
 namespace mu::MemoryCounters
 {
-	struct MUTABLERUNTIME_API FStreamingMemoryCounter
+	struct FStreamingMemoryCounter
 	{
 		alignas(8) static inline std::atomic<SSIZE_T> Counter {0};
 	};

@@ -14,8 +14,8 @@
 
 class UMetasoundParameterPack;
 
-UCLASS()
-class HARMONIXMETASOUND_API UMusicParameterBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMusicParameterBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

@@ -6,13 +6,15 @@
 #include "ISubmixBufferListener.h"
 #include "MotoSynthPreset.generated.h"
 
+#define UE_API MOTOSYNTH_API
+
 class UMotoSynthPreset;
 struct FPropertyChangedEvent;
 class UMotoSynthSource;
 class FMotoSynthEngine;
 
 USTRUCT(BlueprintType)
-struct MOTOSYNTH_API FMotoSynthRuntimeSettings
+struct FMotoSynthRuntimeSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -213,15 +215,15 @@ private:
 /** 
 * Asset used to store moto synth preset data.
 */
-UCLASS(ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
-class MOTOSYNTH_API UMotoSynthPreset : public UObject
+UCLASS(MinimalAPI, ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
+class UMotoSynthPreset : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual void BeginDestroy() override;
-	virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void PostLoad() override;
 
 #if WITH_EDITORONLY_DATA
 	// Engine preview RPM curve
@@ -234,16 +236,16 @@ public:
 
 #if WITH_EDITOR
 	UFUNCTION(Category = "Engine Preview", meta = (CallInEditor = "true"))
-	void StartEnginePreview();
+	UE_API void StartEnginePreview();
 
 	UFUNCTION(Category = "Engine Preview", meta = (CallInEditor = "true"))
-	void StopEnginePreview();
+	UE_API void StopEnginePreview();
 
 	// Dumps memory usage of the preset (i.e. of the source assets)
 	UFUNCTION(Category = "Memory", meta = (CallInEditor = "true"))
-	void DumpRuntimeMemoryUsage();
+	UE_API void DumpRuntimeMemoryUsage();
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -251,3 +253,5 @@ public:
 	TSharedRef<FMotoSynthEnginePreviewer> EnginePreviewer = MakeShared<FMotoSynthEnginePreviewer>();
 #endif
 };
+
+#undef UE_API

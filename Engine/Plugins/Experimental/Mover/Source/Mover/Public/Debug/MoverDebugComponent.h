@@ -9,27 +9,29 @@
 
 #include "MoverDebugComponent.generated.h"
 
+#define UE_API MOVER_API
+
 struct FMoverAuxStateContext;
 struct FMoverSyncState;
 struct FMoverTimeStep;
 
 /** Component to help display debug information for actors using the Mover Component. Is expected to be attached to the actor that has the mover component.
  *  Currently supports trajectory functionality and trailing functionality. Is also used in the gameplay debugger under the mover category. */
-UCLASS(BlueprintType, meta=(BlueprintSpawnableComponent))
-class MOVER_API UMoverDebugComponent : public UActorComponent
+UCLASS(MinimalAPI, BlueprintType, meta=(BlueprintSpawnableComponent))
+class UMoverDebugComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
 	// Begin UActorComponent interface
-	UMoverDebugComponent();
+	UE_API UMoverDebugComponent();
 
-	virtual void InitializeComponent() override;
+	UE_API virtual void InitializeComponent() override;
 
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	// End UActorComponent interface
 
 	// Begin Trajectory Debug
@@ -56,23 +58,23 @@ public:
 	bool bShowCorrections = true;
 
 	// Draw network corrections. Uses 
-	void DrawCorrections();
+	UE_API void DrawCorrections();
 	
 	// Draw the trail behind the actor
-	void DrawTrail();
+	UE_API void DrawTrail();
 
 	// Draw the current trajectory of the actor
-	void DrawTrajectory();
+	UE_API void DrawTrajectory();
 	// End MoverDebugger component
 	
 	// Begin Motion history tracking
 	/** Change history tracking feature settings. Anything <= 0 for SecondsToTrack will disable the feature. */
     UFUNCTION(BlueprintCallable, Category = Mover)
-    void SetHistoryTracking(float SecondsToTrack, float SamplesPerSecond);
+    UE_API void SetHistoryTracking(float SecondsToTrack, float SamplesPerSecond);
 
 	/** Get a read-only sampling of where the actor has recently been, ordered by ascending age. Will be empty unless history tracking is enabled. @see SetHistoryTracking */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category=Mover)
-	TArray<FTrajectorySampleInfo> GetPastTrajectory() const;
+	UE_API TArray<FTrajectorySampleInfo> GetPastTrajectory() const;
 	// End Motion history tracking
 
 protected:
@@ -86,11 +88,11 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Mover)
 	int32 HistorySamplesPerSecond = 15;
 
-	void InitHistoryTracking();
-	void UpdateHistoryTrackingForFrame(const FMoverTimeStep& TimeStep, const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
+	UE_API void InitHistoryTracking();
+	UE_API void UpdateHistoryTrackingForFrame(const FMoverTimeStep& TimeStep, const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
 
 	UFUNCTION()
-	void OnHistoryTrackingRollback(const FMoverTimeStep& NewTimeStep, const FMoverTimeStep& InvalidatedTimeStep);
+	UE_API void OnHistoryTrackingRollback(const FMoverTimeStep& NewTimeStep, const FMoverTimeStep& InvalidatedTimeStep);
 
 	bool bIsTrackingHistory = false;	// Master flag for whether trajectory history is being tracked
 	TRingBuffer<FTrajectorySampleInfo> HistorySamples;	// Running buffer of most recent trajectory
@@ -130,3 +132,5 @@ private:
 	TArray<FVector> CorrectedLocations;
 	// End ShowCorrections
 };
+
+#undef UE_API

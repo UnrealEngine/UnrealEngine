@@ -10,11 +10,13 @@
 #include "Serialization/MemoryReader.h"
 #include "GameplayTagColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 struct FBindingChainElement;
 
 
 USTRUCT(DisplayName = "Gameplay Tags Property Binding")
-struct CHOOSER_API FGameplayTagContextProperty :  public FChooserParameterGameplayTagBase
+struct FGameplayTagContextProperty :  public FChooserParameterGameplayTagBase
 {
 	GENERATED_BODY()
 public:
@@ -24,7 +26,7 @@ public:
 	UPROPERTY(EditAnywhere, NoClear, Meta = (BindingType = "FGameplayTagContainer", BindingColor = "StructPinTypeColor"), Category = "Binding")
 	FChooserPropertyBinding Binding;
 	
-	virtual bool GetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer*& OutResult) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer*& OutResult) const override;
 	
 	virtual void PostLoad() override
 	{
@@ -48,11 +50,11 @@ enum class EGameplayTagMatchDirection : uint8
 };
 
 USTRUCT(DisplayName = "Gameplay Tag", Meta = (Category = "Filter", Tooltip = "A column which filters rows by comparing Gameplay Tags."))
-struct CHOOSER_API FGameplayTagColumn : public FChooserColumnBase
+struct FGameplayTagColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	public:
-	FGameplayTagColumn();
+	UE_API FGameplayTagColumn();
 	
 	UPROPERTY(EditAnywhere, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterGameplayTagBase", ToolTip="The GameplayTagCollection property this column will filter based on"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -82,9 +84,9 @@ struct CHOOSER_API FGameplayTagColumn : public FChooserColumnBase
 	// should match the length of the Results array 
 	TArray<FGameplayTagContainer> RowValues;
 
-	bool TestRow(int32 RowIndex, const FGameplayTagContainer& Value) const;
+	UE_API bool TestRow(int32 RowIndex, const FGameplayTagContainer& Value) const;
 	
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 
 #if WITH_EDITOR
 	mutable FGameplayTagContainer TestValue;
@@ -101,8 +103,8 @@ struct CHOOSER_API FGameplayTagColumn : public FChooserColumnBase
 		TestValue.FromExportString(Tags);
     }
 	
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 #endif
 
 	virtual void PostLoad() override
@@ -118,8 +120,8 @@ struct CHOOSER_API FGameplayTagColumn : public FChooserColumnBase
 
 // deprecated class versions for converting old data
 
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ChooserParameterGameplayTag_ContextProperty :  public UObject, public IChooserParameterGameplayTag
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ChooserParameterGameplayTag_ContextProperty :  public UObject, public IChooserParameterGameplayTag
 {
 	GENERATED_BODY()
 public:
@@ -134,8 +136,8 @@ public:
 	}
 };
 
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ChooserColumnGameplayTag : public UObject, public IChooserColumn
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ChooserColumnGameplayTag : public UObject, public IChooserColumn
 {
 	GENERATED_BODY()
 	public:
@@ -168,3 +170,5 @@ class CHOOSER_API UDEPRECATED_ChooserColumnGameplayTag : public UObject, public 
 		Column.RowValues = RowValues;
 	}
 };
+
+#undef UE_API

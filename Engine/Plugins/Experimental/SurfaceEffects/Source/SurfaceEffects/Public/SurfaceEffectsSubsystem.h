@@ -39,8 +39,8 @@ struct TSurfaceEffectResult
 /**
  * Base data asset used to store what conditions result in a specific surface being returned
  */
-UCLASS(Abstract)
-class SURFACEEFFECTS_API USurfaceEffectRule : public UDataAsset
+UCLASS(MinimalAPI, Abstract)
+class USurfaceEffectRule : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -61,7 +61,7 @@ public:
  * Data Table Row that effectively wraps the Surface Effect Rule
  */
 USTRUCT()
-struct SURFACEEFFECTS_API FSurfaceEffectTableRow : public FTableRowBase
+struct FSurfaceEffectTableRow : public FTableRowBase
 {
 	GENERATED_BODY()
 	

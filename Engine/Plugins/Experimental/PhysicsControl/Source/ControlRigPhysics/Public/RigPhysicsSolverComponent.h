@@ -10,9 +10,11 @@
 
 #include "RigPhysicsSolverComponent.generated.h"
 
+#define UE_API CONTROLRIGPHYSICS_API
+
 // A solver coordinates the physical movement of bodies
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsSolverComponent : public FRigBaseComponent
+struct FRigPhysicsSolverComponent : public FRigBaseComponent
 {
 public:
 
@@ -30,14 +32,14 @@ public:
 	// can go to the desired simulation state.
 	int32 TrackInputCounter = 0;
 
-	virtual void Save(FArchive& Ar) override;
-	virtual void Load(FArchive& Ar) override;
+	UE_API virtual void Save(FArchive& Ar) override;
+	UE_API virtual void Load(FArchive& Ar) override;
 
 #if WITH_EDITOR
-	virtual const FSlateIcon& GetIconForUI() const override;
+	UE_API virtual const FSlateIcon& GetIconForUI() const override;
 #endif
 
-	virtual void OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController) override;
+	UE_API virtual void OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController) override;
 
 	virtual FName GetDefaultComponentName() const override { return GetDefaultName(); }
 
@@ -45,3 +47,4 @@ public:
 
 };
 
+#undef UE_API

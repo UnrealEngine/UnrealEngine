@@ -13,8 +13,8 @@ class USkeletalMesh;
 /**
  * 
  */
-UCLASS(Blueprintable)
-class WATERADVANCED_API UShallowWaterPhysicsAssetOverridesDataAsset : public UDataAsset
+UCLASS(MinimalAPI, Blueprintable)
+class UShallowWaterPhysicsAssetOverridesDataAsset : public UDataAsset
 {
 	GENERATED_BODY()
 

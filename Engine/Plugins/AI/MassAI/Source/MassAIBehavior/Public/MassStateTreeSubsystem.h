@@ -9,6 +9,8 @@
 #include "UObject/ObjectKey.h"
 #include "MassStateTreeSubsystem.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 class UStateTree;
 class UMassStateTreeProcessor;
 class UMassSimulationSubsystem;
@@ -20,7 +22,7 @@ namespace UE::Mass::StateTree
 }
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassStateTreeInstanceDataItem
+struct FMassStateTreeInstanceDataItem
 {
 	GENERATED_BODY()
 
@@ -34,14 +36,14 @@ struct MASSAIBEHAVIOR_API FMassStateTreeInstanceDataItem
 /**
 * A subsystem managing StateTree assets in Mass
 */
-UCLASS()
-class MASSAIBEHAVIOR_API UMassStateTreeSubsystem : public UMassSubsystemBase
+UCLASS(MinimalAPI)
+class UMassStateTreeSubsystem : public UMassSubsystemBase
 {
 	GENERATED_BODY()
 	
 protected:
 	// USubsystem BEGIN
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	// USubsystem END
 
 public:
@@ -50,13 +52,13 @@ public:
 	 * @param StateTree StateTree to allocated the data for.
 	 * @return Handle to the data.
 	 */
-	FMassStateTreeInstanceHandle AllocateInstanceData(const UStateTree* StateTree);
+	UE_API FMassStateTreeInstanceHandle AllocateInstanceData(const UStateTree* StateTree);
 
 	/**
 	 * Frees instance data.
 	 * @param Handle Instance data handle to free.
 	 */
-	void FreeInstanceData(const FMassStateTreeInstanceHandle Handle);
+	UE_API void FreeInstanceData(const FMassStateTreeInstanceHandle Handle);
 
 	/** @return Pointer to instance data held by the handle, or nullptr if handle is not valid. */
 	FStateTreeInstanceData* GetInstanceData(const FMassStateTreeInstanceHandle Handle)
@@ -76,7 +78,7 @@ protected:
 	 * Gathers Mass-relevant processing requirements from StateTree and spawns
 	 * a dynamic processor to handle entities using this given asset
 	 */
-	void CreateProcessorForStateTree(TNotNull<const UStateTree*> StateTree);
+	UE_API void CreateProcessorForStateTree(TNotNull<const UStateTree*> StateTree);
 
 	TArray<int32> InstanceDataFreelist;
 
@@ -115,3 +117,5 @@ protected:
 	UPROPERTY(Transient)
 	TSubclassOf<UMassStateTreeProcessor> DynamicProcessorClass;
 };
+
+#undef UE_API

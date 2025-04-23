@@ -11,22 +11,24 @@
 #include "BoxTypes.h"
 #include "AlignObjectsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UPrimitiveComponent;
 
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UAlignObjectsToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UAlignObjectsToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -64,8 +66,8 @@ enum class EAlignObjectsBoxPoint
 /**
  * Standard properties of the Align Objects Operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UAlignObjectsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UAlignObjectsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -98,35 +100,35 @@ public:
  * The object positions move after every change in the parameters. Currently those changes are not transacted.
  * On cancel the original positions are restored, and on accept the positions are updated with a transaction.
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UAlignObjectsTool : public UMultiSelectionMeshEditingTool, public IClickDragBehaviorTarget
+UCLASS(MinimalAPI)
+class UAlignObjectsTool : public UMultiSelectionMeshEditingTool, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
 	using FAxisAlignedBox3d = UE::Geometry::FAxisAlignedBox3d;
 public:
-	UAlignObjectsTool();
+	UE_API UAlignObjectsTool();
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 	virtual bool CanAccept() const override { return true; }
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 
 	// ICLickDragBehaviorTarget interface
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	UE_API virtual void OnTerminateDragSequence() override;
 
 public:
 	UPROPERTY()
@@ -150,10 +152,12 @@ protected:
 	FAxisAlignedBox3d PivotBounds;
 	FVector3d AveragePivot;
 
-	void Precompute();
+	UE_API void Precompute();
 
 	bool bAlignDirty = false;
-	void UpdateAlignment();
-	void UpdateAlignment_Pivots();
-	void UpdateAlignment_BoundingBoxes();
+	UE_API void UpdateAlignment();
+	UE_API void UpdateAlignment_Pivots();
+	UE_API void UpdateAlignment_BoundingBoxes();
 };
+
+#undef UE_API

@@ -9,32 +9,34 @@
 
 #include "PhysicsStanceModifier.generated.h"
 
+#define UE_API MOVER_API
+
 /**
  * Physics specialized version of FStanceModifier
  */
 USTRUCT(BlueprintType)
-struct MOVER_API FPhysicsStanceModifier : public FStanceModifier
+struct FPhysicsStanceModifier : public FStanceModifier
 {
 	GENERATED_BODY()
 
 	// @return newly allocated copy of this FMovementModifier. Must be overridden by child classes
-	virtual FMovementModifierBase* Clone() const override;
+	UE_API virtual FMovementModifierBase* Clone() const override;
 
-	virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
-	virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
 
-	virtual FString ToSimpleString() const override;
+	UE_API virtual FString ToSimpleString() const override;
 
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 
-	virtual bool CanExpand_Internal(UMoverComponent* MoverComp, USceneComponent* UpdatedComponent, const FMoverSyncState& InSyncState) const;
+	UE_API virtual bool CanExpand_Internal(UMoverComponent* MoverComp, USceneComponent* UpdatedComponent, const FMoverSyncState& InSyncState) const;
 
-	static void OnPostSimulationTick(const FStanceModifier* Modifier, UMoverComponent* MoverComp, UPrimitiveComponent* UpdatedPrimitive,  bool bIsCrouching, bool& bPostProcessed, OUT bool& bStanceChanged);
+	static UE_API void OnPostSimulationTick(const FStanceModifier* Modifier, UMoverComponent* MoverComp, UPrimitiveComponent* UpdatedPrimitive,  bool bIsCrouching, bool& bPostProcessed, OUT bool& bStanceChanged);
 
-	virtual void OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;
+	UE_API virtual void OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;
 
-	virtual void OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;
+	UE_API virtual void OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;
 
 protected:
 
@@ -53,3 +55,5 @@ protected:
 		}
 	}
 };
+
+#undef UE_API

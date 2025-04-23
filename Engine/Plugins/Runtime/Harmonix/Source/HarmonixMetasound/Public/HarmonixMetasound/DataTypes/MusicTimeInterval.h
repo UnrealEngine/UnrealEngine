@@ -6,7 +6,7 @@
 
 namespace Harmonix
 {
-	struct HARMONIXMETASOUND_API FMusicTimeInterval
+	struct FMusicTimeInterval
 	{
 		EMidiClockSubdivisionQuantization Interval = EMidiClockSubdivisionQuantization::Beat;
 		EMidiClockSubdivisionQuantization Offset = EMidiClockSubdivisionQuantization::Beat;

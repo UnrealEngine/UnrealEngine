@@ -7,6 +7,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class UCurveFloat;
 
 namespace UE::AnimNext
@@ -18,22 +20,22 @@ namespace UE::AnimNext
 	 * 
 	 * Blend smoothing is a process that may be needed for discrete blends to make their pose transition appear continuous (IE: smooth).
 	 */
-	struct ANIMNEXTANIMGRAPH_API ISmoothBlend : ITraitInterface
+	struct ISmoothBlend : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(ISmoothBlend)
 
 		// Returns the desired blend time for the specified child
-		virtual float GetBlendTime(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const;
+		UE_API virtual float GetBlendTime(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const;
 
 		// Returns the desired blend type for the specified child
-		virtual EAlphaBlendOption GetBlendType(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const;
+		UE_API virtual EAlphaBlendOption GetBlendType(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const;
 
 		// Returns the desired blend curve for the specified child
-		virtual UCurveFloat* GetCustomBlendCurve(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const;
+		UE_API virtual UCurveFloat* GetCustomBlendCurve(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -65,3 +67,5 @@ namespace UE::AnimNext
 		const ISmoothBlend* GetInterface() const { return GetInterfaceTyped<ISmoothBlend>(); }
 	};
 }
+
+#undef UE_API

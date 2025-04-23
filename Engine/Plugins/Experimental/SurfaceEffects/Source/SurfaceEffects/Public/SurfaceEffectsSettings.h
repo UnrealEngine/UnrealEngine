@@ -5,8 +5,8 @@
 
 #include "SurfaceEffectsSettings.generated.h"
 
-UCLASS(config=Engine, defaultconfig, meta=(DisplayName="Surface Effects"))
-class SURFACEEFFECTS_API USurfaceEffectsSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig, meta=(DisplayName="Surface Effects"))
+class USurfaceEffectsSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

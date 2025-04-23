@@ -203,7 +203,7 @@ public:
 	ANIMNEXT_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event);
 
 	// Get the handle to the registered module
-	ANIMNEXT_API UE::AnimNext::FModuleHandle GetModuleHandle() const { return ModuleHandle; }
+	UE::AnimNext::FModuleHandle GetModuleHandle() const { return ModuleHandle; }
 
 	// Find the tick function for the specified event
 	// @param	InEventName			The event associated to the wanted tick function

@@ -9,6 +9,8 @@
 
 #include "PhysicsControlAsset.generated.h"
 
+#define UE_API PHYSICSCONTROL_API
+
 class USkeletalMesh;
 
 /**
@@ -21,13 +23,13 @@ class USkeletalMesh;
  * It will also be desirable to support "inheritance" - so a generic profile can be made, and then 
  * customized for certain characters or scenarios.
  */
-UCLASS(BlueprintType)
-class PHYSICSCONTROL_API UPhysicsControlAsset : public UObject, public IInterface_PreviewMeshProvider
+UCLASS(MinimalAPI, BlueprintType)
+class UPhysicsControlAsset : public UObject, public IInterface_PreviewMeshProvider
 {
 	GENERATED_BODY()
 
 public:
-	UPhysicsControlAsset();
+	UE_API UPhysicsControlAsset();
 
 	// Data that have been compiled from a combination of inherited and "My" data.
 
@@ -146,49 +148,49 @@ public:
 
 	/** Shows all the controls etc that would be made */
 	UFUNCTION(CallInEditor, Category = Actions)
-	void ShowCompiledData() const;
+	UE_API void ShowCompiledData() const;
 
 	/** 
 	 * Collapses inherited and authored profiles etc to make a profile asset that can be read without 
 	 * need for subsequent processing.
 	 */
 	UFUNCTION(CallInEditor, Category = Actions)
-	void Compile();
+	UE_API void Compile();
 
 	/** 
 	 * Returns true if compilation would change any of our compiled data. Note that this is potentially slow as
 	 * it simply compiles and compares the result with the data we already have.
 	 */
 	UFUNCTION(CallInEditor, Category = Actions)
-	bool IsCompilationNeeded() const;
+	UE_API bool IsCompilationNeeded() const;
 
 	/**
 	 * Returns a list of all the profiles that need compilation
 	 */
 	UFUNCTION(CallInEditor, Category = Actions)
-	TArray<FName> GetDirtyProfiles() const;
+	UE_API TArray<FName> GetDirtyProfiles() const;
 
 	/**
 	 * Returns true if the setup data need compilation such that the controls etc need to be re-initialized.
 	 */
 	UFUNCTION(CallInEditor, Category = Actions)
-	bool IsSetupDirty() const;
+	UE_API bool IsSetupDirty() const;
 
 
 	/** Combines and returns data from our parent and ourself */
-	FPhysicsControlCharacterSetupData GetCharacterSetupData() const;
+	UE_API FPhysicsControlCharacterSetupData GetCharacterSetupData() const;
 
 	/** Combines and returns data from our parent and ourself */
-	FPhysicsControlAndBodyModifierCreationDatas GetAdditionalControlsAndModifiers() const;
+	UE_API FPhysicsControlAndBodyModifierCreationDatas GetAdditionalControlsAndModifiers() const;
 
 	/** Combines and returns data from our parent and ourself */
-	FPhysicsControlSetUpdates GetAdditionalSets() const;
+	UE_API FPhysicsControlSetUpdates GetAdditionalSets() const;
 
 	/** Combines and returns data from our parent and ourself */
-	TArray<FPhysicsControlControlAndModifierUpdates> GetInitialControlAndModifierUpdates() const;
+	UE_API TArray<FPhysicsControlControlAndModifierUpdates> GetInitialControlAndModifierUpdates() const;
 
 	/** Combines and returns data from our parent and ourself */
-	TMap<FName, FPhysicsControlControlAndModifierUpdates> GetProfiles() const;
+	UE_API TMap<FName, FPhysicsControlControlAndModifierUpdates> GetProfiles() const;
 
 protected:
 	FOnControlAssetCompiled OnControlAssetCompiledDelegate;
@@ -198,15 +200,17 @@ protected:
 public:
 
 	/** IInterface_PreviewMeshProvider interface */
-	virtual void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true) override;
-	virtual USkeletalMesh* GetPreviewMesh() const override;
+	UE_API virtual void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true) override;
+	UE_API virtual USkeletalMesh* GetPreviewMesh() const override;
 	/** END IInterface_PreviewMeshProvider interface */
 
 #if WITH_EDITOR
 	/** This loads the asset if necessary */
-	UPhysicsAsset* GetPhysicsAsset() const;
-	void SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset);
+	UE_API UPhysicsAsset* GetPhysicsAsset() const;
+	UE_API void SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset);
 
-	static const FName GetPreviewMeshPropertyName();
+	static UE_API const FName GetPreviewMeshPropertyName();
 #endif
 };
+
+#undef UE_API

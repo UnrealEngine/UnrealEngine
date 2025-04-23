@@ -10,8 +10,10 @@
 #include "VisualLogger/VisualLogger.h"
 #include "PoseSearchAssetSamplerLibrary.generated.h"
 
+#define UE_API POSESEARCH_API
+
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchAssetSamplerInput
+struct FPoseSearchAssetSamplerInput
 {
 	GENERATED_BODY()
 
@@ -43,7 +45,7 @@ struct POSESEARCH_API FPoseSearchAssetSamplerInput
 };
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchAssetSamplerPose
+struct FPoseSearchAssetSamplerPose
 {
 	GENERATED_BODY()
 
@@ -64,23 +66,23 @@ enum class EPoseSearchAssetSamplerSpace : uint8
 	World
 };
 
-UCLASS(Experimental)
-class POSESEARCH_API UPoseSearchAssetSamplerLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, Experimental)
+class UPoseSearchAssetSamplerLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
-	static FPoseSearchAssetSamplerPose SamplePose(const UAnimInstance* AnimInstance, const FPoseSearchAssetSamplerInput Input);
+	static UE_API FPoseSearchAssetSamplerPose SamplePose(const UAnimInstance* AnimInstance, const FPoseSearchAssetSamplerInput Input);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
-	static FTransform GetTransformByName(UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose, FName BoneName, EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World);
+	static UE_API FTransform GetTransformByName(UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose, FName BoneName, EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World);
 
-	static FTransform GetTransform(FPoseSearchAssetSamplerPose& AssetSamplerPose, FCompactPoseBoneIndex CompactPoseBoneIndex = FCompactPoseBoneIndex(INDEX_NONE), EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World);
+	static UE_API FTransform GetTransform(FPoseSearchAssetSamplerPose& AssetSamplerPose, FCompactPoseBoneIndex CompactPoseBoneIndex = FCompactPoseBoneIndex(INDEX_NONE), EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World);
 
 	// @todo: it'd be nice if it was threadsafe...
 	UFUNCTION(BlueprintCallable, Category="Animation|Pose Search|Experimental")
-	static void Draw(const UAnimInstance* AnimInstance, UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose);
+	static UE_API void Draw(const UAnimInstance* AnimInstance, UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose);
 
 	template<typename FComponentSpacePoseType>
 	static FTransform GetTransform(FComponentSpacePoseType& ComponentSpacePose, const FTransform& RootTransform, FCompactPoseBoneIndex CompactPoseBoneIndex = FCompactPoseBoneIndex(INDEX_NONE), EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World)
@@ -174,8 +176,9 @@ public:
 		}
 	}
 
-	static void VLogDraw(const UObject* VLogContext, const USkeletalMeshComponent* Mesh, const TCHAR* VLogName, const FColor Color = FColor::Red, float DebugDrawSamplerRootAxisLength = 20.f);
+	static UE_API void VLogDraw(const UObject* VLogContext, const USkeletalMeshComponent* Mesh, const TCHAR* VLogName, const FColor Color = FColor::Red, float DebugDrawSamplerRootAxisLength = 20.f);
 
 #endif // ENABLE_VISUAL_LOG
 };
 
+#undef UE_API

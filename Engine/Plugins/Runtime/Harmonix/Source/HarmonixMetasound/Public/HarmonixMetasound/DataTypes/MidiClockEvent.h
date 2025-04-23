@@ -109,7 +109,7 @@ namespace HarmonixMetasound
 		MidiClockMessageTypes::FSpeedChange
 	>;
 	
-	struct HARMONIXMETASOUND_API FMidiClockEvent
+	struct FMidiClockEvent
 	{
 		const int32 BlockFrameIndex;
 		FMidiClockMsg Msg;

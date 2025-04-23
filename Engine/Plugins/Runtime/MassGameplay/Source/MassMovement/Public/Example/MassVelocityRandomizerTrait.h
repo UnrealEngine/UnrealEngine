@@ -6,16 +6,18 @@
 #include "MassObserverProcessor.h"
 #include "MassVelocityRandomizerTrait.generated.h"
 
+#define UE_API MASSMOVEMENT_API
+
 
 class UMassRandomVelocityInitializer;
 
-UCLASS(meta = (DisplayName = "Velocity Randomizer"))
-class MASSMOVEMENT_API UMassVelocityRandomizerTrait : public UMassEntityTraitBase
+UCLASS(MinimalAPI, meta = (DisplayName = "Velocity Randomizer"))
+class UMassVelocityRandomizerTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
 	/** The speed is expressed in UnrealUnits per second, which usually translates to 0.01m/s */
 	UPROPERTY(Category = "Velocity", EditAnywhere, meta = (UIMin = 0.0, ClampMin = 0.0))
@@ -30,18 +32,18 @@ protected:
 };
 
 
-UCLASS()
-class MASSMOVEMENT_API UMassRandomVelocityInitializer : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassRandomVelocityInitializer : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassRandomVelocityInitializer();
+	UE_API UMassRandomVelocityInitializer();
 
-	void SetParameters(const float InMinSpeed, const float InMaxSpeed, const bool bInSetZComponent);
+	UE_API void SetParameters(const float InMinSpeed, const float InMaxSpeed, const bool bInSetZComponent);
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 
@@ -56,3 +58,5 @@ protected:
 	bool bSetZComponent = false;
 	FRandomStream RandomStream;
 };
+
+#undef UE_API

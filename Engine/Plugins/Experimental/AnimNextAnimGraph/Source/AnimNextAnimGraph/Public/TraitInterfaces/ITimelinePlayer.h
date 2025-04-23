@@ -6,6 +6,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	/**
@@ -13,16 +15,16 @@ namespace UE::AnimNext
 	 *
 	 * This interface exposes timeline playing behavior.
 	 */
-	struct ANIMNEXTANIMGRAPH_API ITimelinePlayer : ITraitInterface
+	struct ITimelinePlayer : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(ITimelinePlayer)
 
 		// Advances time by the provided delta time (positive or negative) on this timeline player
-		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const;
+		UE_API virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -42,3 +44,5 @@ namespace UE::AnimNext
 		const ITimelinePlayer* GetInterface() const { return GetInterfaceTyped<ITimelinePlayer>(); }
 	};
 }
+
+#undef UE_API

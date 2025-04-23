@@ -12,6 +12,8 @@
 
 #include "MidiClockUpdateSubsystem.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace HarmonixMetasound
 {
 	class FMidiClock;
@@ -44,52 +46,54 @@ namespace MidiClockUpdateSubsystem
  * can be used for all systems for the frame. 
  * This subsystem solves for those problems. 
  */
-UCLASS()
-class HARMONIXMETASOUND_API UMidiClockUpdateSubsystem final : public UEngineSubsystem, public FTickableGameObject
+UCLASS(MinimalAPI)
+class UMidiClockUpdateSubsystem final : public UEngineSubsystem, public FTickableGameObject
 {
 	GENERATED_BODY()
 
 public:
 	// Begin FTickableGameObject
-	virtual bool IsTickable() const override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool IsTickable() const override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	virtual ETickableTickType GetTickableTickType() const override { return (IsTemplate() ? ETickableTickType::Never : ETickableTickType::Conditional); }
-	virtual TStatId GetStatId() const override;
+	UE_API virtual TStatId GetStatId() const override;
 	// End FTickableGameObject
 
 	// Begin USubsystem
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	// End USubsystem
 
-	static void TrackMusicClockComponent(UMusicClockComponent* Clock);
-	static void StopTrackingMusicClockComponent(UMusicClockComponent* Clock);
+	static UE_API void TrackMusicClockComponent(UMusicClockComponent* Clock);
+	static UE_API void StopTrackingMusicClockComponent(UMusicClockComponent* Clock);
 
 	using FClockHistoryPtr = TSharedPtr<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>;
-	static FClockHistoryPtr GetOrCreateClockHistory(const Metasound::Frontend::FAnalyzerAddress& ForAddress);
+	static UE_API FClockHistoryPtr GetOrCreateClockHistory(const Metasound::Frontend::FAnalyzerAddress& ForAddress);
 
 private:
 
 	mutable FCriticalSection TrackedMidiClocksMutex;
 
 	TArray<TWeakObjectPtr<UMusicClockComponent>> TrackedMusicClockComponents;
-	void TrackMusicClockComponentImpl(UMusicClockComponent* Clock);
-	void StopTrackingMusicClockComponentImpl(UMusicClockComponent* Clock);
-	void UpdateUMusicClockComponents();
+	UE_API void TrackMusicClockComponentImpl(UMusicClockComponent* Clock);
+	UE_API void StopTrackingMusicClockComponentImpl(UMusicClockComponent* Clock);
+	UE_API void UpdateUMusicClockComponents();
 
 	FDelegateHandle EngineBeginFrameDelegate;
-	void CoreDelegatesBeginFrame();
+	UE_API void CoreDelegatesBeginFrame();
 
 	FDelegateHandle EngineSamplingInputDelegate;
-	void CoreDelegatesSamplingInput();
+	UE_API void CoreDelegatesSamplingInput();
 
-	static FCriticalSection ClockHistoryMapLocker;
-	static TMap<uint32, TWeakPtr<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>> ClockHistories;
+	static UE_API FCriticalSection ClockHistoryMapLocker;
+	static UE_API TMap<uint32, TWeakPtr<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>> ClockHistories;
 
-	static uint32 MakeMidiSongPosAnalyzerAddressHash(const Metasound::Frontend::FAnalyzerAddress& ForAddress);
+	static UE_API uint32 MakeMidiSongPosAnalyzerAddressHash(const Metasound::Frontend::FAnalyzerAddress& ForAddress);
 
 public:
 	// Declare a "tick" method that can be used during automated testing so that
 	// the test code doesn't need knowledge of how the low-res clocks are being ticked...
-	void TickForTesting();
+	UE_API void TickForTesting();
 };
+
+#undef UE_API

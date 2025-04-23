@@ -7,13 +7,15 @@
 #include "Utils/ElectraBitstreamReader.h"
 #include "ElectraDecodersUtils.h"
 
+#define UE_API ELECTRADECODERS_API
+
 namespace ElectraDecodersUtil
 {
 	namespace MPEG
 	{
 		namespace H264
 		{
-			struct ELECTRADECODERS_API FNaluInfo
+			struct FNaluInfo
 			{
 				uint64 Offset;		// Offset into the bitstream where the startcode begins
 				uint64 Size;		// Number of bytes, including the nal unit type, that follow the startcode
@@ -23,7 +25,7 @@ namespace ElectraDecodersUtil
 			};
 			bool ELECTRADECODERS_API ParseBitstreamForNALUs(TArray<FNaluInfo>& OutNALUs, const uint8* InBitstream, uint64 InBitstreamLength);
 
-			struct ELECTRADECODERS_API FRBSP
+			struct FRBSP
 			{
 				FRBSP(uint64 InDataSize)
 				{
@@ -48,7 +50,7 @@ namespace ElectraDecodersUtil
 			uint64 ELECTRADECODERS_API EBSPtoRBSP(TArray<uint64>& OutRemovedInBufPos, uint8* OutBuf, const uint8* InBuf, uint64 InNumBytes);
 			TUniquePtr<FRBSP> ELECTRADECODERS_API MakeRBSP(const uint8* InData, uint64 InDataSize);
 
-			class ELECTRADECODERS_API FBitstreamReader : public FElectraBitstreamReader
+			class FBitstreamReader : public FElectraBitstreamReader
 			{
 			public:
 				FBitstreamReader() = default;
@@ -309,7 +311,7 @@ namespace ElectraDecodersUtil
 				int32 ExpectedDeltaPerPicOrderCntCycle;
 			};
 
-			struct ELECTRADECODERS_API FPictureParameterSet
+			struct FPictureParameterSet
 			{
 				FPictureParameterSet()
 				{
@@ -378,7 +380,7 @@ namespace ElectraDecodersUtil
 				int32 second_chroma_qp_index_offset;					// se(v), -12 - +12
 			};
 
-			struct ELECTRADECODERS_API FSliceHeader
+			struct FSliceHeader
 			{
 				uint32 first_mb_in_slice = 0;							// ue(v)
 				uint32 slice_type = 0;									// ue(v), 0-9
@@ -444,7 +446,7 @@ namespace ElectraDecodersUtil
 				TArray<MemoryManagementControl_t> MemoryManagementControl;
 			};
 
-			struct ELECTRADECODERS_API FOutputFrameInfo
+			struct FOutputFrameInfo
 			{
 				int32 IndexInBuffer = -1;
 				FTimespan PTS;
@@ -453,7 +455,7 @@ namespace ElectraDecodersUtil
 				bool bDoNotOutput = false;
 			};
 
-			class ELECTRADECODERS_API FSlicePOCVars
+			class FSlicePOCVars
 			{
 			public:
 				struct FReferenceFrameListEntry
@@ -481,19 +483,19 @@ namespace ElectraDecodersUtil
 				}
 
 				// Call this to get the current short- and long-term reference frames.
-				void GetCurrentReferenceFrames(TArray<FReferenceFrameListEntry>& OutCurrentReferenceFrames);
+				UE_API void GetCurrentReferenceFrames(TArray<FReferenceFrameListEntry>& OutCurrentReferenceFrames);
 
 				// Call this per slice to get the list of references needed for decoding the slice.
-				bool GetReferenceFrameLists(TArray<FReferenceFrameListEntry>& OutReferenceFrameList0, TArray<FReferenceFrameListEntry>& OutReferenceFrameList1, const FSliceHeader& InSliceHeader);
+				UE_API bool GetReferenceFrameLists(TArray<FReferenceFrameListEntry>& OutReferenceFrameList0, TArray<FReferenceFrameListEntry>& OutReferenceFrameList1, const FSliceHeader& InSliceHeader);
 
 				// Call this on the first slice of an image to be decoded.
-				bool BeginFrame(uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, const FSequenceParameterSet& InSequenceParameterSet, const FPictureParameterSet& InPictureParameterSet);
+				UE_API bool BeginFrame(uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, const FSequenceParameterSet& InSequenceParameterSet, const FPictureParameterSet& InPictureParameterSet);
 				// Call this next to see if there are any missing frames between this and the last.
-				bool HandleMissingFrames(TArray<FOutputFrameInfo>& OutOutputFrameInfos, TArray<FOutputFrameInfo>& OutUnrefFrameInfos, uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, const FSequenceParameterSet& InSequenceParameterSet);
+				UE_API bool HandleMissingFrames(TArray<FOutputFrameInfo>& OutOutputFrameInfos, TArray<FOutputFrameInfo>& OutUnrefFrameInfos, uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, const FSequenceParameterSet& InSequenceParameterSet);
 				// Update the POC values for the current frame.
-				bool UpdatePOC(uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, const FSequenceParameterSet& InSequenceParameterSet);
+				UE_API bool UpdatePOC(uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, const FSequenceParameterSet& InSequenceParameterSet);
 				// Undo the POC value updates in case the decoding process could not run.
-				void UndoPOCUpdate();
+				UE_API void UndoPOCUpdate();
 
 				int32 GetFramePOC() const
 				{ return CurrentPOC.FramePOC; }
@@ -503,13 +505,13 @@ namespace ElectraDecodersUtil
 				{ return CurrentPOC.BottomPOC; }
 
 				// Call this when decoding of the entire frame (all slices) is done.
-				bool EndFrame(TArray<FOutputFrameInfo>& OutOutputFrameInfos, TArray<FOutputFrameInfo>& OutUnrefFrameInfos, const FOutputFrameInfo& InOutputFrameInfo, uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, bool bIsNonExisting);
+				UE_API bool EndFrame(TArray<FOutputFrameInfo>& OutOutputFrameInfos, TArray<FOutputFrameInfo>& OutUnrefFrameInfos, const FOutputFrameInfo& InOutputFrameInfo, uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, bool bIsNonExisting);
 
 				// Call this to get all pending frame infos and clear the structure.
-				void Flush(TArray<FOutputFrameInfo>& OutRemainingFrameInfos, TArray<FOutputFrameInfo>& OutUnrefFrameInfos);
+				UE_API void Flush(TArray<FOutputFrameInfo>& OutRemainingFrameInfos, TArray<FOutputFrameInfo>& OutUnrefFrameInfos);
 
 				// Call this to reset this structure.
-				void Reset();
+				UE_API void Reset();
 
 				FString GetLastError() const
 				{
@@ -530,12 +532,12 @@ namespace ElectraDecodersUtil
 					bool bHasBeenOutput = false;
 				};
 
-				void UpdatePOCInternal(uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, const FSequenceParameterSet& InSequenceParameterSet);
-				void UpdateRefLists();
-				FSmallestPOC GetSmallestPOC();
-				bool ReorderRefPicList(TArray<FReferenceFrameListEntry>& InOutReferenceFrameList, const FSliceHeader& InSliceHeader, int32 InListNum);
-				void FlushDPB(TArray<FOutputFrameInfo>& InOutInfos, TArray<FOutputFrameInfo>& InUnrefInfos);
-				bool SetLastError(const FString& InLastErrorMsg);
+				UE_API void UpdatePOCInternal(uint8 InNalUnitType, uint8 InNalRefIdc, const FSliceHeader& InSliceHeader, const FSequenceParameterSet& InSequenceParameterSet);
+				UE_API void UpdateRefLists();
+				UE_API FSmallestPOC GetSmallestPOC();
+				UE_API bool ReorderRefPicList(TArray<FReferenceFrameListEntry>& InOutReferenceFrameList, const FSliceHeader& InSliceHeader, int32 InListNum);
+				UE_API void FlushDPB(TArray<FOutputFrameInfo>& InOutInfos, TArray<FOutputFrameInfo>& InUnrefInfos);
+				UE_API bool SetLastError(const FString& InLastErrorMsg);
 
 				bool bLastHadMMCO5 = false;
 
@@ -655,3 +657,5 @@ namespace ElectraDecodersUtil
 		} // namespace H264
 	} // namespace MPEG
 } // namespace ElectraDecodersUtil
+
+#undef UE_API

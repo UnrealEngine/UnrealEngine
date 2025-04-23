@@ -32,7 +32,7 @@ enum class EMassMovementAction : uint8
 
 /** Target location used by tasks */
 USTRUCT()
-struct MASSNAVIGATION_API FMassTargetLocation
+struct FMassTargetLocation
 {
 	GENERATED_BODY()
 

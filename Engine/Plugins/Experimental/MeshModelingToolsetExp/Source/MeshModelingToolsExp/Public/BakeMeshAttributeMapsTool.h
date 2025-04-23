@@ -15,6 +15,8 @@
 #include "BakeMeshAttributeMapsToolBase.h"
 #include "BakeMeshAttributeMapsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 // Forward declarations
 class UMaterialInstanceDynamic;
@@ -28,17 +30,17 @@ using UE::Geometry::FImageDimensions;
  * Tool Builder
  */
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMeshAttributeMapsToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UBakeMeshAttributeMapsToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -46,8 +48,8 @@ protected:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMeshAttributeMapsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeMeshAttributeMapsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -79,7 +81,7 @@ public:
 	TObjectPtr<UTexture2D> SampleFilterMask = nullptr;
 
 	UFUNCTION()
-	const TArray<FString>& GetMapPreviewNamesFunc();
+	UE_API const TArray<FString>& GetMapPreviewNamesFunc();
 	UPROPERTY(meta = (TransientToolProperty))
 	TArray<FString> MapPreviewNamesList;
 	TMap<FString, FString> MapPreviewNamesMap;
@@ -89,8 +91,8 @@ public:
 /**
  * Detail Map Baking Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMeshAttributeMapsTool : public UBakeMeshAttributeMapsToolBase
+UCLASS(MinimalAPI)
+class UBakeMeshAttributeMapsTool : public UBakeMeshAttributeMapsToolBase
 {
 	GENERATED_BODY()
 
@@ -98,16 +100,16 @@ public:
 	UBakeMeshAttributeMapsTool() = default;
 
 	// Begin UInteractiveTool interface
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 	// End UInteractiveTool interface
 
 	// Begin IGenericDataOperatorFactory interface
-	virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshMapBaker>> MakeNewOperator() override;
 	// End IGenericDataOperatorFactory interface
 
 protected:
@@ -128,17 +130,17 @@ protected:
 
 
 	// Begin UBakeMeshAttributeMapsToolBase interface
-	virtual void UpdateResult() override;
-	virtual void UpdateVisualization() override;
+	UE_API virtual void UpdateResult() override;
+	UE_API virtual void UpdateVisualization() override;
 
-	virtual void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data) override;
+	UE_API virtual void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data) override;
 	// End UBakeMeshAttributeMapsToolBase interface
 
 	friend class FMeshMapBakerOp;
 
 	bool bIsBakeToSelf = false;
 
-	bool ValidDetailMeshTangents();
+	UE_API bool ValidDetailMeshTangents();
 	bool bCheckDetailMeshTangents = true;
 	bool bValidDetailMeshTangents = false;
 	
@@ -146,20 +148,20 @@ protected:
 	TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3, ESPMode::ThreadSafe> DetailSpatial;
 	TSharedPtr<UE::Geometry::TMeshTangents<double>, ESPMode::ThreadSafe> DetailMeshTangents;
 	int32 DetailMeshTimestamp = 0;
-	void UpdateDetailMesh();
+	UE_API void UpdateDetailMesh();
 
-	void UpdateOnModeChange();
+	UE_API void UpdateOnModeChange();
 
-	void InvalidateResults();
+	UE_API void InvalidateResults();
 
-	EBakeOpState UpdateResult_DetailMeshTangents(EBakeMapType BakeType);
+	UE_API EBakeOpState UpdateResult_DetailMeshTangents(EBakeMapType BakeType);
 
 	FDetailMeshSettings CachedDetailMeshSettings;
 	TSharedPtr<UE::Geometry::TImageBuilder<FVector4f>, ESPMode::ThreadSafe> CachedDetailNormalMap;
-	EBakeOpState UpdateResult_DetailNormalMap();
+	UE_API EBakeOpState UpdateResult_DetailNormalMap();
 
 	FUVShellMapSettings CachedUVShellMapSettings;
-	EBakeOpState UpdateResult_UVShellMap(const FImageDimensions& Dimensions);
+	UE_API EBakeOpState UpdateResult_UVShellMap(const FImageDimensions& Dimensions);
 
 	void SetSourceObjectVisible(bool bState)
 	{
@@ -170,3 +172,4 @@ protected:
 	}
 };
 
+#undef UE_API

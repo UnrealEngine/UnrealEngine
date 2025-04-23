@@ -11,6 +11,8 @@
 #include "Containers/StaticArray.h"
 #include "Templates/ValueOrError.h"
 
+#define UE_API DEFAULTINSTALLBUNDLEMANAGER_API
+
 #ifndef INSTALL_BUNDLE_ENABLE_ANALYTICS
 	#define INSTALL_BUNDLE_ENABLE_ANALYTICS (!WITH_EDITOR)
 #endif
@@ -21,7 +23,7 @@ class IInstallBundleSource;
 namespace UE::IoStore { class IOnDemandIoStore; }
 struct FPakMountOptions;
 
-class DEFAULTINSTALLBUNDLEMANAGER_API FDefaultInstallBundleManager : public IInstallBundleManager
+class FDefaultInstallBundleManager : public IInstallBundleManager
 {
 protected:
 	// Strongly Typed enums do not work well for this thing's use case
@@ -211,11 +213,11 @@ protected:
 	};
 
 	// GetBundleStatus protects erroneous accesses of the bundle status before initialization is complete by throwing an assert 
-	EBundleState GetBundleStatus(const FBundleInfo& BundleInfo) const;
-	void SetBundleStatus(FBundleInfo& BundleInfo, EBundleState InBundleState);
-	bool GetMustWaitForPSOCache(const FBundleInfo& BundleInfo) const;
-	uint32 GetInitialShaderPrecompiles(const FBundleInfo& BundleInfo) const;
-	void SetMustWaitForPSOCache(FBundleInfo& BundleInfo, uint32 InNumPSOPrecompilesRemaining);
+	UE_API EBundleState GetBundleStatus(const FBundleInfo& BundleInfo) const;
+	UE_API void SetBundleStatus(FBundleInfo& BundleInfo, EBundleState InBundleState);
+	UE_API bool GetMustWaitForPSOCache(const FBundleInfo& BundleInfo) const;
+	UE_API uint32 GetInitialShaderPrecompiles(const FBundleInfo& BundleInfo) const;
+	UE_API void SetMustWaitForPSOCache(FBundleInfo& BundleInfo, uint32 InNumPSOPrecompilesRemaining);
 
 	struct FGetContentStateRequest
 	{
@@ -495,241 +497,241 @@ public:
 		: FDefaultInstallBundleManager(MoveTemp(InBundleSourceFactory))
 	{}
 
-	FDefaultInstallBundleManager(FInstallBundleSourceFactoryFunction InBundleSourceFactory = nullptr);
+	UE_API FDefaultInstallBundleManager(FInstallBundleSourceFactoryFunction InBundleSourceFactory = nullptr);
 	FDefaultInstallBundleManager(const FDefaultInstallBundleManager& Other) = delete;
 	FDefaultInstallBundleManager& operator=(const FDefaultInstallBundleManager& Other) = delete;
 
-	virtual ~FDefaultInstallBundleManager();
+	UE_API virtual ~FDefaultInstallBundleManager();
 
-	virtual void Initialize() override;
+	UE_API virtual void Initialize() override;
 
 	//Tick
 protected:
-	bool Tick(float dt);
+	UE_API bool Tick(float dt);
 
-	EInstallBundleManagerInitErrorHandlerResult HandleAsyncInitError(EInstallBundleManagerInitResult InitResultError);
+	UE_API EInstallBundleManagerInitErrorHandlerResult HandleAsyncInitError(EInstallBundleManagerInitResult InitResultError);
 
-	void TickInit();
+	UE_API void TickInit();
 
-	void TickGetContentState();
+	UE_API void TickGetContentState();
 
-	void TickGetInstallState();
+	UE_API void TickGetInstallState();
 
-	FInstallBundleCombinedInstallState GetInstallStateInternal(TArrayView<const FName> BundleNames) const;
+	UE_API FInstallBundleCombinedInstallState GetInstallStateInternal(TArrayView<const FName> BundleNames) const;
 
-	void CacheHintRequested(FContentRequestRef Request, bool bRequested);
+	UE_API void CacheHintRequested(FContentRequestRef Request, bool bRequested);
 
-	void CheckPrereqHasNoPendingCancels(FContentRequestRef Request);
+	UE_API void CheckPrereqHasNoPendingCancels(FContentRequestRef Request);
 
-	void CheckPrereqHasNoPendingCancels(FContentReleaseRequestRef Request);
+	UE_API void CheckPrereqHasNoPendingCancels(FContentReleaseRequestRef Request);
 
-	void CheckPrereqHasNoPendingReleaseRequests(FContentRequestRef Request);
+	UE_API void CheckPrereqHasNoPendingReleaseRequests(FContentRequestRef Request);
 
-	void CheckPrereqHasNoPendingUpdateRequests(FContentReleaseRequestRef Request);
+	UE_API void CheckPrereqHasNoPendingUpdateRequests(FContentReleaseRequestRef Request);
 
-	void CheckPrereqLatestClient(FContentRequestRef Request);
+	UE_API void CheckPrereqLatestClient(FContentRequestRef Request);
 
-	void HandlePatchInformationReceived(EInstallBundleManagerPatchCheckResult Result, FContentRequestRef Request);
+	UE_API void HandlePatchInformationReceived(EInstallBundleManagerPatchCheckResult Result, FContentRequestRef Request);
 
-	void DetermineSteps(FContentRequestRef Request);
+	UE_API void DetermineSteps(FContentRequestRef Request);
 
-	void DetermineSteps(FContentReleaseRequestRef Request);
+	UE_API void DetermineSteps(FContentReleaseRequestRef Request);
 
-	void AddRequestToInitialBatch(FContentRequestRef Request);
+	UE_API void AddRequestToInitialBatch(FContentRequestRef Request);
 
-	void AddRequestToInitialBatch(FContentReleaseRequestRef Request);
+	UE_API void AddRequestToInitialBatch(FContentReleaseRequestRef Request);
 
-	void ReserveCache(FContentRequestRef Request);
+	UE_API void ReserveCache(FContentRequestRef Request);
 
-	void TryReserveCache(FContentRequestRef Request);
+	UE_API void TryReserveCache(FContentRequestRef Request);
 
-	void RequestEviction(FCacheEvictionRequestorRef Requestor);
+	UE_API void RequestEviction(FCacheEvictionRequestorRef Requestor);
 
-	void CacheEvictionComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceReleaseContentResultInfo InResultInfo);
-	void CacheEvictionComplete(TSharedRef<IInstallBundleSource> Source, const FInstallBundleSourceReleaseContentResultInfo& InResultInfo, FCacheEvictionRequestorRef Requestor);
+	UE_API void CacheEvictionComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceReleaseContentResultInfo InResultInfo);
+	UE_API void CacheEvictionComplete(TSharedRef<IInstallBundleSource> Source, const FInstallBundleSourceReleaseContentResultInfo& InResultInfo, FCacheEvictionRequestorRef Requestor);
 
-	void UpdateBundleSources(FContentRequestRef Request);
+	UE_API void UpdateBundleSources(FContentRequestRef Request);
 
-	void UpdateBundleSourceComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceUpdateContentResultInfo InResultInfo, FContentRequestRef Request);
+	UE_API void UpdateBundleSourceComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceUpdateContentResultInfo InResultInfo, FContentRequestRef Request);
 
-	void UpdateBundleSourcePause(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourcePauseInfo InPauseInfo, FContentRequestRef Request);
+	UE_API void UpdateBundleSourcePause(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourcePauseInfo InPauseInfo, FContentRequestRef Request);
 
-	void UpdateBundleSources(FContentReleaseRequestRef Request);
+	UE_API void UpdateBundleSources(FContentReleaseRequestRef Request);
 
-	void UpdateBundleSourceReleaseComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceReleaseContentResultInfo InResultInfo, FContentReleaseRequestRef Request);
+	UE_API void UpdateBundleSourceReleaseComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceReleaseContentResultInfo InResultInfo, FContentReleaseRequestRef Request);
 
-	void MountPaks(FContentRequestRef Request);
+	UE_API void MountPaks(FContentRequestRef Request);
 
-	static bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, UE::UnifiedError::FError>& OutResult, ELogVerbosity::Type LogVerbosityOverride);
+	static UE_API bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, UE::UnifiedError::FError>& OutResult, ELogVerbosity::Type LogVerbosityOverride);
 
-	void UnmountPaks(FContentReleaseRequestRef Request);
+	UE_API void UnmountPaks(FContentReleaseRequestRef Request);
 
-	virtual bool AllowIoStoreOnDemandMount(FContentRequestRef Request, const FBundleInfo& BundleInfo);
+	UE_API virtual bool AllowIoStoreOnDemandMount(FContentRequestRef Request, const FBundleInfo& BundleInfo);
 
-	virtual TArray<TPair<FString, FPakMountOptions>> GetPakMountList(FContentRequestRef Request, const FBundleInfo& BundleInfo);
+	UE_API virtual TArray<TPair<FString, FPakMountOptions>> GetPakMountList(FContentRequestRef Request, const FBundleInfo& BundleInfo);
 
 	virtual void OnPaksMountedInternal(FContentRequestRef Request, FBundleInfo& BundleInfo) {}
 	virtual void OnPaksUnmountedInternal(FContentReleaseRequestRef Request, FBundleInfo& BundleInfo) {};
 
-	void WaitForShaderCache(FContentRequestRef Request);
+	UE_API void WaitForShaderCache(FContentRequestRef Request);
 
-	void FinishRequest(FContentRequestRef Request);
+	UE_API void FinishRequest(FContentRequestRef Request);
 
-	void FinishRequest(FContentReleaseRequestRef Request);
+	UE_API void FinishRequest(FContentReleaseRequestRef Request);
 
-	void TickUpdatePrereqs();
+	UE_API void TickUpdatePrereqs();
 
-	void TickReleasePrereqs();
+	UE_API void TickReleasePrereqs();
 
-	void TickContentRequests();
+	UE_API void TickContentRequests();
 
-	void TickReserveCache();
+	UE_API void TickReserveCache();
 
-	void TickCacheFlush();
+	UE_API void TickCacheFlush();
 
-	void TickWaitForShaderCache();
+	UE_API void TickWaitForShaderCache();
 
-	void TickPauseStatus(bool bForceCallback);
+	UE_API void TickPauseStatus(bool bForceCallback);
 
-	void TickAsyncMountTasks();
+	UE_API void TickAsyncMountTasks();
 
-	void TickReleaseRequests();
+	UE_API void TickReleaseRequests();
 
-	void TickPruneBundleInfo();
+	UE_API void TickPruneBundleInfo();
 
-	void IterateContentRequests(TFunctionRef<bool(const FContentRequestRef& QueuedRequest)> OnFound);
-	void IterateReleaseRequests(TFunctionRef<bool(const FContentReleaseRequestRef& QueuedRequest)> OnFound);
+	UE_API void IterateContentRequests(TFunctionRef<bool(const FContentRequestRef& QueuedRequest)> OnFound);
+	UE_API void IterateReleaseRequests(TFunctionRef<bool(const FContentReleaseRequestRef& QueuedRequest)> OnFound);
 
-	void IterateContentRequestsForBundle(FName BundleName, TFunctionRef<bool(const FContentRequestRef& QueuedRequest)> OnFound);
-	void IterateReleaseRequestsForBundle(FName BundleName, TFunctionRef<bool(const FContentReleaseRequestRef& QueuedRequest)> OnFound);
+	UE_API void IterateContentRequestsForBundle(FName BundleName, TFunctionRef<bool(const FContentRequestRef& QueuedRequest)> OnFound);
+	UE_API void IterateReleaseRequestsForBundle(FName BundleName, TFunctionRef<bool(const FContentReleaseRequestRef& QueuedRequest)> OnFound);
 
-	TSet<FName> GetBundleDependencies(FName InBundleName, bool* bSkippedUnknownBundles = nullptr) const;
+	UE_API TSet<FName> GetBundleDependencies(FName InBundleName, bool* bSkippedUnknownBundles = nullptr) const;
 
-	TSet<FName> GetBundleDependencies(TArrayView<const FName> InBundleNames, bool* bSkippedUnknownBundles = nullptr) const;
+	UE_API TSet<FName> GetBundleDependencies(TArrayView<const FName> InBundleNames, bool* bSkippedUnknownBundles = nullptr) const;
 
-	TSet<FName> GatherBundlesForRequest(TArrayView<const FName> InBundleNames, EInstallBundleRequestInfoFlags& OutFlags);
+	UE_API TSet<FName> GatherBundlesForRequest(TArrayView<const FName> InBundleNames, EInstallBundleRequestInfoFlags& OutFlags);
 
-	TSet<FName> GatherBundlesForRequest(TArrayView<const FName> InBundleNames);
+	UE_API TSet<FName> GatherBundlesForRequest(TArrayView<const FName> InBundleNames);
 
-	FInstallBundleSourceType GetBundleSourceFallback(FInstallBundleSourceType Type) const;
+	UE_API FInstallBundleSourceType GetBundleSourceFallback(FInstallBundleSourceType Type) const;
 
-	EInstallBundleSourceUpdateBundleInfoResult OnUpdateBundleInfoFromSource(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceUpdateBundleInfoResult Result);
-	void OnBundleLostRelevanceForSource(TSharedRef<IInstallBundleSource> Source, TSet<FName> BundleNames);
+	UE_API EInstallBundleSourceUpdateBundleInfoResult OnUpdateBundleInfoFromSource(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceUpdateBundleInfoResult Result);
+	UE_API void OnBundleLostRelevanceForSource(TSharedRef<IInstallBundleSource> Source, TSet<FName> BundleNames);
 
-	void StartClientPatchCheck();
-	void StartContentPatchCheck();
-	void HandleClientPatchCheck(EPatchCheckResult Result);
-	void HandleBundleSourceContentPatchCheck(TSharedRef<IInstallBundleSource> Source, bool bContentPatchRequired, FContentPatchCheckSharedContextRef Context);
-	void HandleContentPatchCheck(FContentPatchCheckSharedContextRef Context);
+	UE_API void StartClientPatchCheck();
+	UE_API void StartContentPatchCheck();
+	UE_API void HandleClientPatchCheck(EPatchCheckResult Result);
+	UE_API void HandleBundleSourceContentPatchCheck(TSharedRef<IInstallBundleSource> Source, bool bContentPatchRequired, FContentPatchCheckSharedContextRef Context);
+	UE_API void HandleContentPatchCheck(FContentPatchCheckSharedContextRef Context);
 
-	bool CancelUpdateContentInternal(TArrayView<const FName> BundleNames);
-	bool CancelReleaseContentInternal(TArrayView<const FName> BundleNames);
+	UE_API bool CancelUpdateContentInternal(TArrayView<const FName> BundleNames);
+	UE_API bool CancelReleaseContentInternal(TArrayView<const FName> BundleNames);
 
 	// IInstallBundleManager interface
 public:
-	virtual bool HasBundleSource(FInstallBundleSourceType SourceType) const override;
+	UE_API virtual bool HasBundleSource(FInstallBundleSourceType SourceType) const override;
 
-	virtual const TSharedPtr<IInstallBundleSource> GetBundleSource(FInstallBundleSourceType SourceType) const override;
+	UE_API virtual const TSharedPtr<IInstallBundleSource> GetBundleSource(FInstallBundleSourceType SourceType) const override;
 
 
-	virtual FDelegateHandle PushInitErrorCallback(FInstallBundleManagerInitErrorHandler Callback) override;
-	virtual void PopInitErrorCallback() override;
-	virtual void PopInitErrorCallback(FDelegateHandle Handle) override;
-	virtual void PopInitErrorCallback(FDelegateUserObjectConst InUserObject) override;
+	UE_API virtual FDelegateHandle PushInitErrorCallback(FInstallBundleManagerInitErrorHandler Callback) override;
+	UE_API virtual void PopInitErrorCallback() override;
+	UE_API virtual void PopInitErrorCallback(FDelegateHandle Handle) override;
+	UE_API virtual void PopInitErrorCallback(FDelegateUserObjectConst InUserObject) override;
 
-	virtual EInstallBundleManagerInitState GetInitState() const override;
+	UE_API virtual EInstallBundleManagerInitState GetInitState() const override;
 
-	virtual TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> RequestUpdateContent(TArrayView<const FName> InBundleNames, EInstallBundleRequestFlags Flags, ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging, InstallBundleUtil::FContentRequestSharedContextPtr RequestSharedContext = nullptr) override;
+	UE_API virtual TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> RequestUpdateContent(TArrayView<const FName> InBundleNames, EInstallBundleRequestFlags Flags, ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging, InstallBundleUtil::FContentRequestSharedContextPtr RequestSharedContext = nullptr) override;
 
-	virtual FDelegateHandle GetContentState(TArrayView<const FName> InBundleNames, EInstallBundleGetContentStateFlags Flags, bool bAddDependencies, FInstallBundleGetContentStateDelegate Callback, FName RequestTag = TEXT("None")) override;
+	UE_API virtual FDelegateHandle GetContentState(TArrayView<const FName> InBundleNames, EInstallBundleGetContentStateFlags Flags, bool bAddDependencies, FInstallBundleGetContentStateDelegate Callback, FName RequestTag = TEXT("None")) override;
 
-	virtual void CancelAllGetContentStateRequestsForTag(FName RequestTag) override;
-	virtual void CancelAllGetContentStateRequests(FDelegateHandle Handle) override;
+	UE_API virtual void CancelAllGetContentStateRequestsForTag(FName RequestTag) override;
+	UE_API virtual void CancelAllGetContentStateRequests(FDelegateHandle Handle) override;
 
-	virtual FDelegateHandle GetInstallState(TArrayView<const FName> BundleNames, bool bAddDependencies, FInstallBundleGetInstallStateDelegate Callback, FName RequestTag = NAME_None) override;
+	UE_API virtual FDelegateHandle GetInstallState(TArrayView<const FName> BundleNames, bool bAddDependencies, FInstallBundleGetInstallStateDelegate Callback, FName RequestTag = NAME_None) override;
 
-	virtual TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> GetInstallStateSynchronous(TArrayView<const FName> BundleNames, bool bAddDependencies) const override;
+	UE_API virtual TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> GetInstallStateSynchronous(TArrayView<const FName> BundleNames, bool bAddDependencies) const override;
 
-	virtual void CancelAllGetInstallStateRequestsForTag(FName RequestTag) override;
-	virtual void CancelAllGetInstallStateRequests(FDelegateHandle Handle) override;
+	UE_API virtual void CancelAllGetInstallStateRequestsForTag(FName RequestTag) override;
+	UE_API virtual void CancelAllGetInstallStateRequests(FDelegateHandle Handle) override;
 
-	virtual TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> RequestReleaseContent(TArrayView<const FName> ReleaseNames, EInstallBundleReleaseRequestFlags Flags, TArrayView<const FName> KeepNames = TArrayView<const FName>(), ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging) override;
+	UE_API virtual TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> RequestReleaseContent(TArrayView<const FName> ReleaseNames, EInstallBundleReleaseRequestFlags Flags, TArrayView<const FName> KeepNames = TArrayView<const FName>(), ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging) override;
 	
-	virtual EInstallBundleResult FlushCache(FInstallBundleSourceOrCache SourceOrCache, FInstallBundleManagerFlushCacheCompleteDelegate Callback, ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging) override;
+	UE_API virtual EInstallBundleResult FlushCache(FInstallBundleSourceOrCache SourceOrCache, FInstallBundleManagerFlushCacheCompleteDelegate Callback, ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging) override;
 
-	virtual TArray<FInstallBundleCacheStats> GetCacheStats(EInstallBundleCacheStatsFlags Flags = EInstallBundleCacheStatsFlags::None, ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging) override;
-	virtual TOptional<FInstallBundleCacheStats> GetCacheStats(FInstallBundleSourceOrCache SourceOrCache, EInstallBundleCacheStatsFlags Flags = EInstallBundleCacheStatsFlags::None, ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging) override;
+	UE_API virtual TArray<FInstallBundleCacheStats> GetCacheStats(EInstallBundleCacheStatsFlags Flags = EInstallBundleCacheStatsFlags::None, ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging) override;
+	UE_API virtual TOptional<FInstallBundleCacheStats> GetCacheStats(FInstallBundleSourceOrCache SourceOrCache, EInstallBundleCacheStatsFlags Flags = EInstallBundleCacheStatsFlags::None, ELogVerbosity::Type LogVerbosityOverride = ELogVerbosity::NoLogging) override;
 
-	virtual void RequestRemoveContentOnNextInit(TArrayView<const FName> RemoveNames, TArrayView<const FName> KeepNames = TArrayView<const FName>()) override;
+	UE_API virtual void RequestRemoveContentOnNextInit(TArrayView<const FName> RemoveNames, TArrayView<const FName> KeepNames = TArrayView<const FName>()) override;
 
-	virtual void CancelRequestRemoveContentOnNextInit(TArrayView<const FName> BundleName) override;
+	UE_API virtual void CancelRequestRemoveContentOnNextInit(TArrayView<const FName> BundleName) override;
 
-	virtual void CancelUpdateContent(TArrayView<const FName> BundleNames) override;
+	UE_API virtual void CancelUpdateContent(TArrayView<const FName> BundleNames) override;
 
-	virtual void PauseUpdateContent(TArrayView<const FName> BundleNames) override;
+	UE_API virtual void PauseUpdateContent(TArrayView<const FName> BundleNames) override;
 
-	virtual void ResumeUpdateContent(TArrayView<const FName> BundleNames) override;
+	UE_API virtual void ResumeUpdateContent(TArrayView<const FName> BundleNames) override;
 
-	virtual void RequestPausedBundleCallback() override;
+	UE_API virtual void RequestPausedBundleCallback() override;
 
-	virtual TOptional<FInstallBundleProgress> GetBundleProgress(FName BundleName) const override;
+	UE_API virtual TOptional<FInstallBundleProgress> GetBundleProgress(FName BundleName) const override;
 
-	virtual EInstallBundleRequestFlags GetModifyableContentRequestFlags() const override;
-	virtual void UpdateContentRequestFlags(TArrayView<const FName> BundleNames, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags) override;
-	virtual void SetCellularPreference(int32 Value) override;
+	UE_API virtual EInstallBundleRequestFlags GetModifyableContentRequestFlags() const override;
+	UE_API virtual void UpdateContentRequestFlags(TArrayView<const FName> BundleNames, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags) override;
+	UE_API virtual void SetCellularPreference(int32 Value) override;
 
-	virtual void SetCacheSize(FName CacheName, uint64 CacheSize) override;
+	UE_API virtual void SetCacheSize(FName CacheName, uint64 CacheSize) override;
 
-	virtual void StartPatchCheck() override;
-	virtual void AddEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag, FInstallBundleManagerEnvironmentWantsPatchCheck Delegate) override;
-	virtual void RemoveEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag) override;
-	virtual bool SupportsEarlyStartupPatching() const override;
+	UE_API virtual void StartPatchCheck() override;
+	UE_API virtual void AddEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag, FInstallBundleManagerEnvironmentWantsPatchCheck Delegate) override;
+	UE_API virtual void RemoveEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag) override;
+	UE_API virtual bool SupportsEarlyStartupPatching() const override;
 
-	virtual bool IsNullInterface() const override;
+	UE_API virtual bool IsNullInterface() const override;
 
-	virtual void SetErrorSimulationCommands(const FString& CommandLine) override;
+	UE_API virtual void SetErrorSimulationCommands(const FString& CommandLine) override;
 
 	//For overrides that we need to handle even when in a shipping build
-	void SetCommandLineOverrides(const FString& CommandLine);
+	UE_API void SetCommandLineOverrides(const FString& CommandLine);
 
-	virtual TSharedPtr<IAnalyticsProviderET> GetAnalyticsProvider() const override;
+	UE_API virtual TSharedPtr<IAnalyticsProviderET> GetAnalyticsProvider() const override;
 
-	virtual void StartSessionPersistentStatTracking(const FString& SessionName, const TArray<FName>& RequiredBundles = TArray<FName>(), const FString& ExpectedAnalyticsID = FString(), bool bForceResetStatData = false, const FInstallBundleCombinedContentState* State = nullptr) override;
-	virtual void StopSessionPersistentStatTracking(const FString& SessionName) override;
+	UE_API virtual void StartSessionPersistentStatTracking(const FString& SessionName, const TArray<FName>& RequiredBundles = TArray<FName>(), const FString& ExpectedAnalyticsID = FString(), bool bForceResetStatData = false, const FInstallBundleCombinedContentState* State = nullptr) override;
+	UE_API virtual void StopSessionPersistentStatTracking(const FString& SessionName) override;
 
 #if !UE_BUILD_SHIPPING
-	virtual void GetDebugText(TArray<FString>& Output) override;
+	UE_API virtual void GetDebugText(TArray<FString>& Output) override;
 #endif
 protected:
 	//Special version of these to wrap our calls to PersistentStats
-	void StartBundlePersistentStatTracking(TSharedRef<FContentRequest> ContentRequest, const FString& ExpectedAnalyticsID = FString(), bool bForceResetStatData = false);
-	void StopBundlePersistentStatTracking(TSharedRef<FContentRequest> ContentRequest);
-	void PersistentTimingStatsBegin(TSharedRef<FContentRequest> ContentRequest, InstallBundleUtil::PersistentStats::ETimingStatNames TimerStatName);
-	void PersistentTimingStatsEnd(TSharedRef<FContentRequest> ContentRequest, InstallBundleUtil::PersistentStats::ETimingStatNames TimerStatName);
+	UE_API void StartBundlePersistentStatTracking(TSharedRef<FContentRequest> ContentRequest, const FString& ExpectedAnalyticsID = FString(), bool bForceResetStatData = false);
+	UE_API void StopBundlePersistentStatTracking(TSharedRef<FContentRequest> ContentRequest);
+	UE_API void PersistentTimingStatsBegin(TSharedRef<FContentRequest> ContentRequest, InstallBundleUtil::PersistentStats::ETimingStatNames TimerStatName);
+	UE_API void PersistentTimingStatsEnd(TSharedRef<FContentRequest> ContentRequest, InstallBundleUtil::PersistentStats::ETimingStatNames TimerStatName);
 	
-	TArray<TSharedPtr<IInstallBundleSource>> GetEnabledBundleSourcesForRequest(FContentRequestRef Request) const;
-	virtual TArray<TSharedPtr<IInstallBundleSource>> GetEnabledBundleSourcesForRequest(const FBundleInfo& BundleInfo) const;
+	UE_API TArray<TSharedPtr<IInstallBundleSource>> GetEnabledBundleSourcesForRequest(FContentRequestRef Request) const;
+	UE_API virtual TArray<TSharedPtr<IInstallBundleSource>> GetEnabledBundleSourcesForRequest(const FBundleInfo& BundleInfo) const;
 
 	// Initialization state machine
 protected:
-	EInstallBundleManagerInitResult Init_DefaultBundleSources();
-	EInstallBundleManagerInitResult Init_TryCreateBundleSources(TArray<FInstallBundleSourceType> SourcesToCreate, TArray<TSharedPtr<IInstallBundleSource>>* OutNewSources = nullptr);
+	UE_API EInstallBundleManagerInitResult Init_DefaultBundleSources();
+	UE_API EInstallBundleManagerInitResult Init_TryCreateBundleSources(TArray<FInstallBundleSourceType> SourcesToCreate, TArray<TSharedPtr<IInstallBundleSource>>* OutNewSources = nullptr);
 
-	FInstallBundleSourceType FindFallbackSource(FInstallBundleSourceType SourceType);
-	void AsyncInit_InitBundleSources();
-	void AsyncInit_OnBundleSourceInitComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceAsyncInitInfo InInitInfo);
-	void AsyncInit_InitBundleCaches();
-	void AsyncInit_QueryBundleInfo();
-	void AsyncInit_OnQueryBundleInfoComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceBundleInfoQueryResult Result);
-	void AsyncInit_OnQueryBundleInfoComplete_HandleClientPatchCheck(EPatchCheckResult Result);
-	void AsyncInit_SetUpdateBundleInfoCallback();
-	void AsyncInit_CreateAnalyticsSession();
-	void AsyncInit_FireInitAnlaytic(bool bCanRetry);
-	void StatsBegin(FName BundleName);
-	void StatsEnd(FName BundleName);
-	void StatsBegin(FName BundleName, EContentRequestState State);
-	void StatsEnd(FName BundleName, EContentRequestState State, uint64 DataSize = 0);
-	void LogStats(FName BundleName, ELogVerbosity::Type LogVerbosityOverride);
+	UE_API FInstallBundleSourceType FindFallbackSource(FInstallBundleSourceType SourceType);
+	UE_API void AsyncInit_InitBundleSources();
+	UE_API void AsyncInit_OnBundleSourceInitComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceAsyncInitInfo InInitInfo);
+	UE_API void AsyncInit_InitBundleCaches();
+	UE_API void AsyncInit_QueryBundleInfo();
+	UE_API void AsyncInit_OnQueryBundleInfoComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceBundleInfoQueryResult Result);
+	UE_API void AsyncInit_OnQueryBundleInfoComplete_HandleClientPatchCheck(EPatchCheckResult Result);
+	UE_API void AsyncInit_SetUpdateBundleInfoCallback();
+	UE_API void AsyncInit_CreateAnalyticsSession();
+	UE_API void AsyncInit_FireInitAnlaytic(bool bCanRetry);
+	UE_API void StatsBegin(FName BundleName);
+	UE_API void StatsEnd(FName BundleName);
+	UE_API void StatsBegin(FName BundleName, EContentRequestState State);
+	UE_API void StatsEnd(FName BundleName, EContentRequestState State, uint64 DataSize = 0);
+	UE_API void LogStats(FName BundleName, ELogVerbosity::Type LogVerbosityOverride);
 
 protected:
 	FTSTicker::FDelegateHandle TickHandle;
@@ -813,3 +815,5 @@ DEFAULTINSTALLBUNDLEMANAGER_API const TCHAR* LexToString(FDefaultInstallBundleMa
 ENUM_RANGE_BY_COUNT(FDefaultInstallBundleManager::EContentReleaseRequestBatch, FDefaultInstallBundleManager::EContentReleaseRequestBatch::Count);
 
 DEFAULTINSTALLBUNDLEMANAGER_API const TCHAR* LexToString(FDefaultInstallBundleManager::EContentReleaseRequestBatch Val);
+
+#undef UE_API

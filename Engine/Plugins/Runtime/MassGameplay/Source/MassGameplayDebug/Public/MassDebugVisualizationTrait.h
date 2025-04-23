@@ -6,18 +6,22 @@
 #include "MassGameplayDebugTypes.h"
 #include "MassDebugVisualizationTrait.generated.h"
 
+#define UE_API MASSGAMEPLAYDEBUG_API
 
-UCLASS(meta = (DisplayName = "Debug Visualization"))
-class MASSGAMEPLAYDEBUG_API UMassDebugVisualizationTrait : public UMassEntityTraitBase
+
+UCLASS(MinimalAPI, meta = (DisplayName = "Debug Visualization"))
+class UMassDebugVisualizationTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 protected:
 
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "Mass|Spawn")
 	FAgentDebugVisualization DebugShape;
 #endif // WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

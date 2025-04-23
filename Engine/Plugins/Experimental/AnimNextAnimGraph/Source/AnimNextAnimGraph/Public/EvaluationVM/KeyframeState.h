@@ -17,7 +17,7 @@ namespace UE::AnimNext
 	 * It holds a pose, trajectory, curves, attributes, etc that one might find in
 	 * an animation sequence or as an output of an animation node.
 	 */
-	struct ANIMNEXTANIMGRAPH_API FKeyframeState
+	struct FKeyframeState
 	{
 		// Joint transforms at a particular LOD (on memstack)
 		FLODPoseStack Pose;

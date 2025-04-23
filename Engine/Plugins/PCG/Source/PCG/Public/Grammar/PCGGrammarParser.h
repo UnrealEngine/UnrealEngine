@@ -6,6 +6,8 @@
 #include "Internationalization/Text.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API PCG_API
+
 namespace PCGGrammar
 {
 	enum class EModuleType
@@ -47,7 +49,7 @@ namespace PCGGrammar
 	};
 }
 
-struct PCG_API FPCGGrammarResult
+struct FPCGGrammarResult
 {
 	enum class ELogType
 	{
@@ -69,7 +71,7 @@ struct PCG_API FPCGGrammarResult
 		bool operator==(const FLog& Other) const { return Message.EqualTo(Other.Message) && Verbosity == Other.Verbosity; }
 	};
 
-	void AddLog(FText Message, ELogType Verbosity = ELogType::Log);
+	UE_API void AddLog(FText Message, ELogType Verbosity = ELogType::Log);
 
 	const TArray<FLog>& GetLogs() const{ return Logs; }
 
@@ -84,3 +86,5 @@ namespace PCGGrammar
 {
 	PCG_API FPCGGrammarResult Parse(const FString& Grammar);
 }
+
+#undef UE_API

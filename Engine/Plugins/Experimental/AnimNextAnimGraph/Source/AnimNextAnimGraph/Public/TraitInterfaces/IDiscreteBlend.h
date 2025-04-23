@@ -6,6 +6,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FAlphaBlend;
 
 namespace UE::AnimNext
@@ -17,40 +19,40 @@ namespace UE::AnimNext
 	 * 
 	 * Discrete blends may snap or pop from one blend source to another, they may be non-continuous.
 	 */
-	struct ANIMNEXTANIMGRAPH_API IDiscreteBlend : ITraitInterface
+	struct IDiscreteBlend : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IDiscreteBlend)
 
 		// Returns the blend weight for the specified child
 		// Multiple children can have non-zero weight but their sum must be 1.0
 		// Returns -1.0 if the child index is invalid
-		virtual float GetBlendWeight(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const;
+		UE_API virtual float GetBlendWeight(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const;
 
 		// Returns the blend alpha for the specified child
 		// Returns nullptr if the child index is invalid
 		// Allows additive traits to query the internal state of the base trait
-		virtual const FAlphaBlend* GetBlendState(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const;
+		UE_API virtual const FAlphaBlend* GetBlendState(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const;
 
 		// Returns the blend destination child index (aka the active child index)
 		// Returns INDEX_NONE if no child is active
-		virtual int32 GetBlendDestinationChildIndex(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding) const;
+		UE_API virtual int32 GetBlendDestinationChildIndex(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding) const;
 
 		// Called when a blend transition between children occurs
 		// OldChildIndex can be INDEX_NONE if there was no previously active child
 		// NewChildIndex can be larger than the current number of known children to support a dynamic number of children at runtime
 		// When this occurs, the number of children increments by one
 		// The number of children never shrinks
-		virtual void OnBlendTransition(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 OldChildIndex, int32 NewChildIndex) const;
+		UE_API virtual void OnBlendTransition(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 OldChildIndex, int32 NewChildIndex) const;
 
 		// Called when the blend for specified child is initiated
-		virtual void OnBlendInitiated(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const;
+		UE_API virtual void OnBlendInitiated(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const;
 
 		// Called when the blend for specified child terminates
-		virtual void OnBlendTerminated(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const;
+		UE_API virtual void OnBlendTerminated(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -100,3 +102,5 @@ namespace UE::AnimNext
 		const IDiscreteBlend* GetInterface() const { return GetInterfaceTyped<IDiscreteBlend>(); }
 	};
 }
+
+#undef UE_API

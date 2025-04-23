@@ -11,14 +11,14 @@ class USmartObjectDefinition;
 
 /** Mass Tag applied on entities with FFSmartObjectRegistrationFragment that need to create smart objects */
 USTRUCT()
-struct MASSSMARTOBJECTS_API FMassInActiveSmartObjectsRangeTag : public FMassTag
+struct FMassInActiveSmartObjectsRangeTag : public FMassTag
 {
 	GENERATED_BODY()
 };
 
 /** Mass Fragment storing the handle associated to the created smart object */
 USTRUCT()
-struct MASSSMARTOBJECTS_API FSmartObjectRegistrationFragment : public FMassFragment
+struct FSmartObjectRegistrationFragment : public FMassFragment
 {
 	GENERATED_BODY()
 

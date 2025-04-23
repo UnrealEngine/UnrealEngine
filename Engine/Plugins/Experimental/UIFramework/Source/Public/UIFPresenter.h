@@ -6,6 +6,8 @@
 
 #include "UIFPresenter.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 struct FUIFrameworkGameLayerSlot;
 class FUIFrameworkModule;
 class UWidget;
@@ -13,8 +15,8 @@ class UWidget;
 /**
  * 
  */
- UCLASS(Abstract, Within=UIFrameworkPlayerComponent)
-class UIFRAMEWORK_API UUIFrameworkPresenter : public UObject
+ UCLASS(MinimalAPI, Abstract, Within=UIFrameworkPlayerComponent)
+class UUIFrameworkPresenter : public UObject
 {
 	GENERATED_BODY()
 
@@ -33,16 +35,16 @@ public:
 /**
  *
  */
- UCLASS()
-class UIFRAMEWORK_API UUIFrameworkGameViewportPresenter : public UUIFrameworkPresenter
+ UCLASS(MinimalAPI)
+class UUIFrameworkGameViewportPresenter : public UUIFrameworkPresenter
  {
 	 GENERATED_BODY()
 
 public:
-	virtual void AddToViewport(UWidget* UMGWidget, const FUIFrameworkGameLayerSlot& Slot) override;
-	virtual void RemoveFromViewport(FUIFrameworkWidgetId WidgetId) override;
+	UE_API virtual void AddToViewport(UWidget* UMGWidget, const FUIFrameworkGameLayerSlot& Slot) override;
+	UE_API virtual void RemoveFromViewport(FUIFrameworkWidgetId WidgetId) override;
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 private:
 	struct FWidgetPair
@@ -54,3 +56,5 @@ private:
 	};
 	TArray<FWidgetPair> Widgets;
 };
+
+#undef UE_API

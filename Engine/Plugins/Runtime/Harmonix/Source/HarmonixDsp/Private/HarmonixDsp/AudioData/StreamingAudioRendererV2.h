@@ -11,6 +11,8 @@
 #include "DSP/MultichannelBuffer.h"
 #include "DSP/MultichannelLinearResampler.h"
 
+#define UE_API HARMONIXDSP_API
+
 class FSoundWaveProxy;
 class FSoundWaveProxyReader;
 class FFusionSampler;
@@ -18,32 +20,32 @@ class IStretcherAndPitchShifter;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogHarmonixStreamingAudioRendererV2, Log, All);
 
-class HARMONIXDSP_API FStreamingAudioRendererV2 : public IAudioDataRenderer
+class FStreamingAudioRendererV2 : public IAudioDataRenderer
 {
 public:
 
 	using FAlignedInt16Buffer = TArray<int16, Audio::FAudioBufferAlignedAllocator>;
 
-	FStreamingAudioRendererV2();
-	~FStreamingAudioRendererV2();
+	UE_API FStreamingAudioRendererV2();
+	UE_API ~FStreamingAudioRendererV2();
 
-	virtual void Reset() override;
-	virtual void SetAudioData(TSharedRef<FSoundWaveProxy> SoundWaveProxy, const FSettings& InSettings) override;
-	virtual const TSharedPtr<FSoundWaveProxy> GetAudioData() const override;
+	UE_API virtual void Reset() override;
+	UE_API virtual void SetAudioData(TSharedRef<FSoundWaveProxy> SoundWaveProxy, const FSettings& InSettings) override;
+	UE_API virtual const TSharedPtr<FSoundWaveProxy> GetAudioData() const override;
 	
-	virtual void MigrateToSampler(const FFusionSampler* InSampler) override;
+	UE_API virtual void MigrateToSampler(const FFusionSampler* InSampler) override;
 
-	virtual void SetFrame(uint32 InFrameNum) override;
+	UE_API virtual void SetFrame(uint32 InFrameNum) override;
 
-	virtual double Render(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InResampleInc, double InPitchShift, double InSpeed,
+	UE_API virtual double Render(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InResampleInc, double InPitchShift, double InSpeed,
 		bool MaintainPitchWhenSpeedChanges, bool InShouldHonorLoopPoints, const FGainMatrix& InGain) override;
 
-	double RenderInternal(TAudioBuffer<float>& OutBuffer, double Pos, int32 MaxFrame, double Inc, bool ShouldHonorLoopPoints, const FGainMatrix& Gain);
+	UE_API double RenderInternal(TAudioBuffer<float>& OutBuffer, double Pos, int32 MaxFrame, double Inc, bool ShouldHonorLoopPoints, const FGainMatrix& Gain);
 
-	virtual double RenderUnshifted(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InInc,
+	UE_API virtual double RenderUnshifted(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InInc,
 		bool InShouldHonorLoopPoints, const FGainMatrix& InGain) override;
 
-	void GenerateSourceAudio(uint32 StartFrame, Audio::FAlignedFloatBuffer& OutAudio, bool bHonorLoopRegion = false);
+	UE_API void GenerateSourceAudio(uint32 StartFrame, Audio::FAlignedFloatBuffer& OutAudio, bool bHonorLoopRegion = false);
 
 private:
 
@@ -91,3 +93,5 @@ private:
 
 	int32 CalculateNumFramesNeeded(const FLerpData* LerpData, int32 NumPoints);
 };
+
+#undef UE_API

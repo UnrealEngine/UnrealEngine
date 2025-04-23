@@ -7,11 +7,13 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "AirMovementUtils.generated.h"
 
+#define UE_API MOVER_API
+
 struct FProposedMove;
 
 // Input parameters for controlled free movement function
 USTRUCT(BlueprintType)
-struct MOVER_API FFreeMoveParams
+struct FFreeMoveParams
 {
 	GENERATED_BODY()
 
@@ -58,23 +60,23 @@ struct MOVER_API FFreeMoveParams
 /**
  * AirMovementUtils: a collection of stateless static BP-accessible functions for a variety of air movement-related operations
  */
-UCLASS()
-class MOVER_API UAirMovementUtils : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UAirMovementUtils : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 	
 public:
 	/** Generate a new movement based on move/orientation intents and the prior state, unconstrained like when flying */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FProposedMove ComputeControlledFreeMove(const FFreeMoveParams& InParams);
+	static UE_API FProposedMove ComputeControlledFreeMove(const FFreeMoveParams& InParams);
 	
     // Checks if a hit result represents a walkable location that an actor can land on
     UFUNCTION(BlueprintCallable, Category=Mover)
-    static bool IsValidLandingSpot(const FMovingComponentSet& MovingComps, const FVector& Location, const FHitResult& Hit, float FloorSweepDistance, float MaxWalkSlopeCosine, UPARAM(Ref) FFloorCheckResult& OutFloorResult);
+    static UE_API bool IsValidLandingSpot(const FMovingComponentSet& MovingComps, const FVector& Location, const FHitResult& Hit, float FloorSweepDistance, float MaxWalkSlopeCosine, UPARAM(Ref) FFloorCheckResult& OutFloorResult);
     
     /** Attempts to move a component along a surface, while checking for landing on a walkable surface. Intended for use while falling. Returns the percent of time applied, with 0.0 meaning no movement occurred. */
     UFUNCTION(BlueprintCallable, Category=Mover)
-    static float TryMoveToFallAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(Ref) FHitResult& Hit, bool bHandleImpact, float FloorSweepDistance, float MaxWalkSlopeCosine, UPARAM(Ref) FFloorCheckResult& OutFloorResult, UPARAM(Ref) FMovementRecord& MoveRecord);
+    static UE_API float TryMoveToFallAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(Ref) FHitResult& Hit, bool bHandleImpact, float FloorSweepDistance, float MaxWalkSlopeCosine, UPARAM(Ref) FFloorCheckResult& OutFloorResult, UPARAM(Ref) FMovementRecord& MoveRecord);
 
 public:	
 	// Threadsafe movement queries
@@ -86,7 +88,9 @@ public:
 	 * Returns the percent of time applied, with 0.0 meaning no movement would occur. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static float TestFallingMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, bool bHandleImpact, float FloorSweepDistance, float MaxWalkSlopeCosine, UPARAM(Ref) FHitResult& InOutHit, UPARAM(Ref) FFloorCheckResult& OutFloorResult, UPARAM(Ref) FMovementRecord& InOutMoveRecord);
+	static UE_API float TestFallingMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, bool bHandleImpact, float FloorSweepDistance, float MaxWalkSlopeCosine, UPARAM(Ref) FHitResult& InOutHit, UPARAM(Ref) FFloorCheckResult& OutFloorResult, UPARAM(Ref) FMovementRecord& InOutMoveRecord);
 
 
 };
+
+#undef UE_API

@@ -11,27 +11,29 @@
 
 #include "MusicEnvironmentSubsystem.generated.h"
 
+#define UE_API MUSICENVIRONMENT_API
+
 // Forward Declarations
 class IMusicEnvironmentMetronome;
 class UMusicClockSourceManager;
 
-UCLASS(BlueprintType, Category = "Music", DisplayName = "MusicEnvironmentSubsystem")
-class MUSICENVIRONMENT_API UMusicEnvironmentSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI, BlueprintType, Category = "Music", DisplayName = "MusicEnvironmentSubsystem")
+class UMusicEnvironmentSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 public:
-	static UMusicEnvironmentSubsystem& Get();
+	static UE_API UMusicEnvironmentSubsystem& Get();
 	
 	UFUNCTION(BlueprintCallable, Category = "Music|Clock")
-	UMusicClockSourceManager* GetClockSourceManager();
+	UE_API UMusicClockSourceManager* GetClockSourceManager();
 
-	bool SetMetronomeClass(const UClass* InMetronomeType);
-
-	UFUNCTION(BlueprintCallable, Category = "Music|Clock")
-	bool CanSpawnMetronome() const;
+	UE_API bool SetMetronomeClass(const UClass* InMetronomeType);
 
 	UFUNCTION(BlueprintCallable, Category = "Music|Clock")
-	virtual TScriptInterface<IMusicEnvironmentMetronome> SpawnMetronome(UObject* Outer, FName Name = NAME_None);
+	UE_API bool CanSpawnMetronome() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Music|Clock")
+	UE_API virtual TScriptInterface<IMusicEnvironmentMetronome> SpawnMetronome(UObject* Outer, FName Name = NAME_None);
 
 private:
 	UPROPERTY(Transient)
@@ -42,3 +44,5 @@ private:
 };
 
 MUSICENVIRONMENT_API DECLARE_LOG_CATEGORY_EXTERN(LogMusicEnvironment, Log, All);
+
+#undef UE_API

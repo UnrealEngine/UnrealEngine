@@ -8,6 +8,8 @@
 
 #include "AudioMotorModelComponent.generated.h"
 
+#define UE_API AUDIOMOTORSIM_API
+
 class IAudioMotorSim;
 class IAudioMotorSimOutput;
 
@@ -23,8 +25,8 @@ struct FMotorSimEntry
 	int32 SortOrder = 0;
 };
 	
-UCLASS(ClassGroup = AudioMotorSim, Blueprintable, meta = (BlueprintSpawnableComponent))
-class AUDIOMOTORSIM_API UAudioMotorModelComponent : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup = AudioMotorSim, Blueprintable, meta = (BlueprintSpawnableComponent))
+class UAudioMotorModelComponent : public UActorComponent
 {
 	GENERATED_BODY()
 public:
@@ -35,34 +37,34 @@ public:
 	TArray<TScriptInterface<IAudioMotorSimOutput>> AudioComponents;
 
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	virtual void Update(const FAudioMotorSimInputContext& Input);
+	UE_API virtual void Update(const FAudioMotorSimInputContext& Input);
 	
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	virtual void StartOutput();
+	UE_API virtual void StartOutput();
 	
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	virtual void StopOutput();
+	UE_API virtual void StopOutput();
 
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	void AddMotorAudioComponent(TScriptInterface<IAudioMotorSimOutput> InComponent);
+	UE_API void AddMotorAudioComponent(TScriptInterface<IAudioMotorSimOutput> InComponent);
 	
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	void RemoveMotorAudioComponent(TScriptInterface<IAudioMotorSimOutput> InComponent);
+	UE_API void RemoveMotorAudioComponent(TScriptInterface<IAudioMotorSimOutput> InComponent);
 	
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	void AddMotorSimComponent(TScriptInterface<IAudioMotorSim> InComponent, const int32 SortOrder = 0);
+	UE_API void AddMotorSimComponent(TScriptInterface<IAudioMotorSim> InComponent, const int32 SortOrder = 0);
 	
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	void RemoveMotorSimComponent(TScriptInterface<IAudioMotorSim> InComponent);
+	UE_API void RemoveMotorSimComponent(TScriptInterface<IAudioMotorSim> InComponent);
 	
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	void RemoveAllMotorSimComponents();
+	UE_API void RemoveAllMotorSimComponents();
 
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
-	void ConfigureMotorSimComponents(const TArray<FInstancedStruct>& InConfigData);
+	UE_API void ConfigureMotorSimComponents(const TArray<FInstancedStruct>& InConfigData);
 	
 	UFUNCTION(BlueprintPure, Category = State)
 	float GetRpm() const { return CachedRuntimeContext.Rpm; }
@@ -77,8 +79,8 @@ public:
 	const FAudioMotorSimInputContext& GetCachedInputData() const { return CachedInputContext; }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	void DebugPrintRuntimeInfo() const;
-	void DebugPrintInputContext() const;
+	UE_API void DebugPrintRuntimeInfo() const;
+	UE_API void DebugPrintInputContext() const;
 #endif
 	
 private:
@@ -86,3 +88,5 @@ private:
 	
 	FAudioMotorSimInputContext CachedInputContext;
 };
+
+#undef UE_API

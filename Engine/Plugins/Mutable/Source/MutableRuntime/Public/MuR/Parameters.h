@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "VectorTypes.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 
 namespace mu
 {
@@ -81,7 +83,7 @@ namespace mu
      * FRangeIndex objects can be reused in multiple calls for the same parameter in the Parameter
      * class interface even after changing the position values.
 	 */
-	class MUTABLERUNTIME_API FRangeIndex
+	class FRangeIndex
     {
     public:
 
@@ -93,23 +95,23 @@ namespace mu
         //-----------------------------------------------------------------------------------------
 
         //! Return the number of ranges (or dimensions) used by this index
-        int32 GetRangeCount() const;
+        UE_API int32 GetRangeCount() const;
 
         //! Return the name of a range.
         //! \param index Index of the range from 0 to GetRangeCount()-1
-        const FString& GetRangeName( int32 Index ) const;
+        UE_API const FString& GetRangeName( int32 Index ) const;
 
         //! Return the Guid of the parameter, resistant to parameter name changes.
         //! \param index Index of the parameter from 0 to GetRangeCount()-1
-        const FString& GetRangeUid( int32 Index) const;
+        UE_API const FString& GetRangeUid( int32 Index) const;
 
         //! Set the position in one of the dimensions of the index.
         //! \param index Index of the parameter from 0 to GetRangeCount()-1
-        void SetPosition( int32 Index, int32 Position );
+        UE_API void SetPosition( int32 Index, int32 Position );
 
         //! Return the position in one of the dimensions of the index.
         //! \param index Index of the parameter from 0 to GetRangeCount()-1
-        int32 GetPosition( int32 Index) const;
+        UE_API int32 GetPosition( int32 Index) const;
 
     public:
 
@@ -134,7 +136,7 @@ namespace mu
     * This implies that while any instance of a FParameters object is alive, its model will not
     * be freed.
     */
-	class MUTABLERUNTIME_API FParameters : public TSharedFromThis<FParameters>
+	class FParameters : public TSharedFromThis<FParameters>
 	{
 	public:
 
@@ -143,63 +145,63 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
 		/** Instances of this class must be obtained from a Model instance. */
-		FParameters();
+		UE_API FParameters();
 
         //! Serialisation
-        static void Serialise( const FParameters*, FOutputArchive& );
-        static TSharedPtr<FParameters> StaticUnserialise( FInputArchive& );
+        static UE_API void Serialise( const FParameters*, FOutputArchive& );
+        static UE_API TSharedPtr<FParameters> StaticUnserialise( FInputArchive& );
 
 		//! Deep clone this object.
-		TSharedPtr<FParameters> Clone() const;
+		UE_API TSharedPtr<FParameters> Clone() const;
 
 		/** */
-		~FParameters();
+		UE_API ~FParameters();
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 
 		//! Return the number of parameters
-		int32 GetCount() const;
+		UE_API int32 GetCount() const;
 
 		//! Return the name of the parameter.
 		//! \param index Index of the parameter from 0 to GetCount()-1
-		const FString& GetName( int32 Index ) const;
+		UE_API const FString& GetName( int32 Index ) const;
 
 		//! Return the Guid of the parameter, resistant to parameter name changes.
 		//! \param index Index of the parameter from 0 to GetCount()-1
-		const FGuid& GetUid( int32 Index) const;
+		UE_API const FGuid& GetUid( int32 Index) const;
 
 		//! Find the parameter index by name.
 		//! It returns -1 if the parameter doesn't exist.
-		int32 Find( const FString& Name ) const;
+		UE_API int32 Find( const FString& Name ) const;
 
 		//! Return the type of the parameter.
 		//! \param index Index of the parameter from 0 to GetCount()-1
-		EParameterType GetType( int32 Index) const;
+		UE_API EParameterType GetType( int32 Index) const;
 
         //! Create a new FRangeIndex object to use to access a multi-dimensional parameter.
         //! It will return nullptr if the parameter is not multidimensional.
-		TSharedPtr<FRangeIndex> NewRangeIndex( int32 ParamIndex) const;
+		UE_API TSharedPtr<FRangeIndex> NewRangeIndex( int32 ParamIndex) const;
 
         //! Return the number of values other than the default that have been set to a specific
         //! parameter.
-        int32 GetValueCount( int32 ParamIndex ) const;
+        UE_API int32 GetValueCount( int32 ParamIndex ) const;
 
         //! Return the FRangeIndex of a value that has been set to a parameter.
         //! \param paramIndex Index of the parameter from 0 to GetCount()-1
         //! \param valueIndex Index of the value from 0 to GetValueCount()-1
-		TSharedPtr<FRangeIndex> GetValueIndex( int32 ParamIndex, int32 ValueIndex ) const;
+		UE_API TSharedPtr<FRangeIndex> GetValueIndex( int32 ParamIndex, int32 ValueIndex ) const;
 
         //! Remove all the multidimensional values for a parameter. The current non-dimensional
         //! value is kept.
-        void ClearAllValues( int32 ParamIndex);
+        UE_API void ClearAllValues( int32 ParamIndex);
 
 		//! Return the value of a boolean parameter.
 		//! \pre The parameter specified by index is a T_BOOL.
 		//! \param index Index of the parameter from 0 to GetCount()-1
         //! \param pos Only for multidimensional parameters: relevant position to get in the ranges
-        bool GetBoolValue( int32 Index, const FRangeIndex* Pos =nullptr ) const;
+        UE_API bool GetBoolValue( int32 Index, const FRangeIndex* Pos =nullptr ) const;
 
 		//! Set the value of a parameter of type boolean.
 		//! \pre The parameter specified by index is a T_BOOL.
@@ -207,65 +209,65 @@ namespace mu
 		//! \param value new value of the parameter
         //! \param pos optional parameter to set a specific value for the given multidimensional
         //! position. If null, the value is set for all possible positions.
-        void SetBoolValue( int32 Index, bool bValue, const FRangeIndex* Pos =nullptr );
+        UE_API void SetBoolValue( int32 Index, bool bValue, const FRangeIndex* Pos =nullptr );
 
 		//! Get the number of possible values for this integer parameter.
 		//! If the number is zero, it means any integer value is accepted.
-		int32 GetIntPossibleValueCount( int32 ParamIndex) const;
+		UE_API int32 GetIntPossibleValueCount( int32 ParamIndex) const;
 
 		//! Get the value of one of the possible values for this integer.
 		//! The paramIndex is in the range of 0 to GetIntPossibleValueCount()-1
-		int32 GetIntPossibleValue( int32 ParamIndex, int32 ValueIndex) const;
+		UE_API int32 GetIntPossibleValue( int32 ParamIndex, int32 ValueIndex) const;
 
         //! Get the name of one of the possible values for this integer.
         //! The paramIndex is in the range of 0 to GetIntPossibleValueCount()-1
-        const FString& GetIntPossibleValueName( int32 ParamIndex, int32 ValueIndex ) const;
+        UE_API const FString& GetIntPossibleValueName( int32 ParamIndex, int32 ValueIndex ) const;
 
         //! Get the index of the value of one of the possible values for this integer.
         //! The paramIndex is in the range of 0 to GetIntPossibleValueCount()-1
-		int32 GetIntValueIndex(int32 ParamIndex, const FString& ValueIndex) const;
+		UE_API int32 GetIntValueIndex(int32 ParamIndex, const FString& ValueIndex) const;
 
 		//! Get the index of the value of one of the possible values for this integer.
 		//! The paramIndex is in the range of 0 to GetIntPossibleValueCount()-1
-		int32 GetIntValueIndex(int32 ParamIndex, int32 Value) const;
+		UE_API int32 GetIntValueIndex(int32 ParamIndex, int32 Value) const;
 
 		//! Return the value of a integer parameter.
 		//! \pre The parameter specified by index is a T_INT.
 		//! \param index Index of the parameter from 0 to GetCount()-1
         //! \param pos Only for multidimensional parameters: relevant position to get in the ranges
-        int32 GetIntValue( int32 Index, const FRangeIndex* Pos=nullptr ) const;
+        UE_API int32 GetIntValue( int32 Index, const FRangeIndex* Pos=nullptr ) const;
 
 		//! If the parameter is of the integer type, set its value.
 		//! \param index Index of the parameter from 0 to GetCount()-1
 		//! \param value new value of the parameter. It must be in the possible values for this
 		//! parameter (see GetIntPossibleValue), or the method will leave the value unchanged.
         //! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-        void SetIntValue( int32 Index, int32 Value, const FRangeIndex* Pos=nullptr );
+        UE_API void SetIntValue( int32 Index, int32 Value, const FRangeIndex* Pos=nullptr );
 
 		//! Return the value of a float parameter.
 		//! \pre The parameter specified by index is a T_FLOAT.
 		//! \param index Index of the parameter from 0 to GetCount()-1
         //! \param pos Only for multidimensional parameters: relevant position to get in the ranges
-        float GetFloatValue( int32 Index, const FRangeIndex* Pos=nullptr ) const;
+        UE_API float GetFloatValue( int32 Index, const FRangeIndex* Pos=nullptr ) const;
 
 		//! If the parameter is of the float type, set its value.
 		//! \param index Index of the parameter from 0 to GetCount()-1
 		//! \param value new value of the parameter
         //! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-        void SetFloatValue( int32 Index, float Value, const FRangeIndex* Pos=nullptr );
+        UE_API void SetFloatValue( int32 Index, float Value, const FRangeIndex* Pos=nullptr );
 
 		//! Return the value of a colour parameter.
 		//! \pre The parameter specified by index is a T_FLOAT.
         //! \param index Index of the parameter from 0 to GetCount()-1
         //! \param OutColor Values where every resulting colour channel will be stored
         //! \param pos Only for multidimensional parameters: relevant position to get in the ranges
-        void GetColourValue( int32 Index, FVector4f& OutColor, const FRangeIndex* Pos=nullptr ) const;
+        UE_API void GetColourValue( int32 Index, FVector4f& OutColor, const FRangeIndex* Pos=nullptr ) const;
 
 		//! If the parameter is of the colour type, set its value.
 		//! \param index Index of the parameter from 0 to GetCount()-1
         //! \param r,g,b new value of the parameter
         //! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-        void SetColourValue( int32 Index, FVector4f Color, const FRangeIndex* Pos=nullptr );
+        UE_API void SetColourValue( int32 Index, FVector4f Color, const FRangeIndex* Pos=nullptr );
 
 		//! Return the value of a projector parameter, as a 4x4 matrix. The matrix is supposed to be
 		//! a linear transform in column-major.
@@ -278,7 +280,7 @@ namespace mu
         //!         projector.
         //! \param OutScale Pointer to the projector-space scaling of the projector.
         //! \param RangePosition Only for multidimensional parameters: relevant position to get in the ranges
-        void GetProjectorValue( int32 ParameterIndex,
+        UE_API void GetProjectorValue( int32 ParameterIndex,
                                 EProjectorType* OutProjectionType,
 								FVector3f* OutPos,
 								FVector3f* OutDir,
@@ -296,7 +298,7 @@ namespace mu
         //! \param projectionAngle [only for Cylindrical projectors], the angle in radians of the
         //! projection area on the cylinder surface.
         //! \param RangePosition Only for multidimensional parameters: relevant position to set in the ranges
-        void SetProjectorValue( int32 ParameterIndex,
+        UE_API void SetProjectorValue( int32 ParameterIndex,
 								const FVector3f& Pos,
 								const FVector3f& Dir,
 								const FVector3f& Up,
@@ -309,54 +311,54 @@ namespace mu
         //! \param index Index of the parameter from 0 to GetCount()-1
 		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
 	    //! \return The externalId specified when setting the image value (\see SetImageValue)
-		FName GetImageValue( int32 Index, const FRangeIndex* Pos = nullptr) const;
+		UE_API FName GetImageValue( int32 Index, const FRangeIndex* Pos = nullptr) const;
 
 		/** */
-		FName GetMeshValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
+		UE_API FName GetMeshValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
 
         //! If the parameter is of the image type, set its value.
         //! \param index Index of the parameter from 0 to GetCount()-1
         //! \param externalId Application-specific id used to identify this image during replication.
 		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-		void SetImageValue( int32 Index, FName externalId, const FRangeIndex* = nullptr);
+		UE_API void SetImageValue( int32 Index, FName externalId, const FRangeIndex* = nullptr);
 
 		/** */
-		void SetMeshValue(int32 Index, FName externalId, const FRangeIndex* = nullptr);
+		UE_API void SetMeshValue(int32 Index, FName externalId, const FRangeIndex* = nullptr);
 
         //! Return the value of a float parameter.
         //! \pre The parameter specified by index is a T_FLOAT.
         //! \param index Index of the parameter from 0 to GetCount()-1
         //! \param pos Only for multidimensional parameters: relevant position to get in the ranges
-        void GetStringValue( int32 Index, FString& OutValue, const FRangeIndex* = nullptr) const;
+        UE_API void GetStringValue( int32 Index, FString& OutValue, const FRangeIndex* = nullptr) const;
 
         //! If the parameter is of the float type, set its value.
         //! \param index Index of the parameter from 0 to GetCount()-1
         //! \param value new value of the parameter
         //! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-        void SetStringValue( int32 Index, const FString& Value, const FRangeIndex* = nullptr );
+        UE_API void SetStringValue( int32 Index, const FString& Value, const FRangeIndex* = nullptr );
 
 		//! Return the value of a matrix parameter.
 		//! \pre The parameter specified by index is a T_MATRIX.
 		//! \param index Index of the parameter from 0 to GetCount()-1
 		//! \param pos Only for multidimensional parameters: relevant position to get in the ranges
-		void GetMatrixValue( int32 Index, FMatrix44f& OutValue, const FRangeIndex* = nullptr) const;
+		UE_API void GetMatrixValue( int32 Index, FMatrix44f& OutValue, const FRangeIndex* = nullptr) const;
 
 		//! If the parameter is of the matrix type, set its value.
 		//! \param index Index of the parameter from 0 to GetCount()-1
 		//! \param value new value of the parameter
 		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-		void SetMatrixValue( int32 Index, const FMatrix44f& Value, const FRangeIndex* Pos = nullptr );
+		UE_API void SetMatrixValue( int32 Index, const FMatrix44f& Value, const FRangeIndex* Pos = nullptr );
 
         //! Utility method to compare the values of a specific parameter with the values of another
         //! FParameters object. It returns false if type or values are different.
-        bool HasSameValue( int32 ThisParamIndex, const TSharedPtr<const FParameters>& Other, int32 OtherParamIndex ) const;
+        UE_API bool HasSameValue( int32 ThisParamIndex, const TSharedPtr<const FParameters>& Other, int32 OtherParamIndex ) const;
 
 		//-----------------------------------------------------------------------------------------
 		// Interface pattern
 		//-----------------------------------------------------------------------------------------
 		class Private;
 
-		Private* GetPrivate() const;
+		UE_API Private* GetPrivate() const;
 
 	private:
 
@@ -367,3 +369,4 @@ namespace mu
 
 }
 
+#undef UE_API

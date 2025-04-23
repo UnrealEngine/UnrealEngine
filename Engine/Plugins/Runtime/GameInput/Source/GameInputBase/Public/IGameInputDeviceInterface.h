@@ -26,42 +26,42 @@ THIRD_PARTY_INCLUDES_END
 * Any implementors of this interface should be Created in an IInputDevice module's CreateInputDevice function
 * (IInputDeviceModule::CreateInputDevice), and have it's Initialize function called
 */
-class GAMEINPUTBASE_API IGameInputDeviceInterface : public IInputDevice
+class IGameInputDeviceInterface : public IInputDevice
 {
 public:
-	explicit IGameInputDeviceInterface(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, struct IGameInput* InGameInput);
-	virtual ~IGameInputDeviceInterface() override;
+	GAMEINPUTBASE_API explicit IGameInputDeviceInterface(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, struct IGameInput* InGameInput);
+	GAMEINPUTBASE_API virtual ~IGameInputDeviceInterface() override;
 	
 	/** 
 	* Init function that should be called post-construction of this object. 
 	* This is required for sending controller events and will ensure if not called.
 	*/
-	void Initialize();
+	GAMEINPUTBASE_API void Initialize();
 
 protected:
 
 	//~ Begin IInputDevice interface
-	virtual void Tick(float DeltaTime) override;
-	virtual void SendControllerEvents() override;
-	virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override;
-	virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
-	virtual void SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
-	virtual void SetChannelValues(int32 ControllerId, const FForceFeedbackValues& values) override;
-	virtual bool IsGamepadAttached() const override;
+	GAMEINPUTBASE_API virtual void Tick(float DeltaTime) override;
+	GAMEINPUTBASE_API virtual void SendControllerEvents() override;
+	GAMEINPUTBASE_API virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override;
+	GAMEINPUTBASE_API virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+	GAMEINPUTBASE_API virtual void SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
+	GAMEINPUTBASE_API virtual void SetChannelValues(int32 ControllerId, const FForceFeedbackValues& values) override;
+	GAMEINPUTBASE_API virtual bool IsGamepadAttached() const override;
 	//~End IInputDevice interface
 
 #if GAME_INPUT_SUPPORT
 
 	/** Returns a mask of the currently supported Game Input Kind that we want to get the reading of. */
-	virtual GameInputKind GetCurrentGameInputKindSupport() const;
+	GAMEINPUTBASE_API virtual GameInputKind GetCurrentGameInputKindSupport() const;
 
 	/** Binds a listener for device status changes from game input to this class */
-	virtual bool BindDeviceStatusCallbacks();
+	GAMEINPUTBASE_API virtual bool BindDeviceStatusCallbacks();
 	
 	/**
 	 * A callback for when an input device connection change has been detected.
 	 */
-	virtual void OnDeviceConnectionChanged(GameInputCallbackToken CallbackToken, IGameInputDevice* Device, uint64 Timestamp, GameInputDeviceStatus CurrentStatus, GameInputDeviceStatus PreviousStatus);
+	GAMEINPUTBASE_API virtual void OnDeviceConnectionChanged(GameInputCallbackToken CallbackToken, IGameInputDevice* Device, uint64 Timestamp, GameInputDeviceStatus CurrentStatus, GameInputDeviceStatus PreviousStatus);
 
 	/**
 	 * Mark this device as disconnected and invalidate the tracked game input device. A disconnected device will stay in the
@@ -77,24 +77,24 @@ protected:
 	virtual void HandleDeviceConnected(IGameInputDevice* Device, uint64 Timestamp) = 0;
 
 	/** Process any deferred device connection changes that may have occurred. This should only be called on the game thread. */
-	void ProcessDeferredDeviceConnectionChanges();
+	GAMEINPUTBASE_API void ProcessDeferredDeviceConnectionChanges();
 	
 	/** Callbacks for when the app is constrained/unconstrained (i.e. you Alt + Tab out of the window, or open the home menu on a console platform) */
-	void OnAppConstrained();
-	void OnAppUnconstrained();
+	GAMEINPUTBASE_API void OnAppConstrained();
+	GAMEINPUTBASE_API void OnAppUnconstrained();
 	
 	/** Called on the first update after the was un-constrained. */
-	void DetermineStateAfterFirstUnconstrainedUpdate();
+	GAMEINPUTBASE_API void DetermineStateAfterFirstUnconstrainedUpdate();
 
 	/** Returns a matching FGameInputDeviceContainer if one exists for the given GameInput device. Nullptr if none exist. */
-	FGameInputDeviceContainer* GetDeviceData(IGameInputDevice* InDevice);
+	GAMEINPUTBASE_API FGameInputDeviceContainer* GetDeviceData(IGameInputDevice* InDevice);
 
 	/**
 	* Returns a pointer to the Device info associated with the given IGameInputDevice.
 	*
 	* If one doesn't exist, then create a new one and return that.
 	*/
-	FGameInputDeviceContainer* GetOrCreateDeviceData(IGameInputDevice* InDevice);
+	GAMEINPUTBASE_API FGameInputDeviceContainer* GetOrCreateDeviceData(IGameInputDevice* InDevice);
 
 	/**
 	* Creates a new FGameInputDeviceContainer* and stores it in DeviceData. It is up to each implementing 
@@ -105,7 +105,7 @@ protected:
 	/**
 	* This will update the CurrentlyConnectedDeviceTypes bitmask based on the current set of DeviceData
 	*/
-	virtual void EnumerateCurrentlyConnectedDeviceTypes();
+	GAMEINPUTBASE_API virtual void EnumerateCurrentlyConnectedDeviceTypes();
 	
 	/** Message handler that we can use to tell the engine about input events */
 	TSharedRef<FGenericApplicationMessageHandler> MessageHandler;

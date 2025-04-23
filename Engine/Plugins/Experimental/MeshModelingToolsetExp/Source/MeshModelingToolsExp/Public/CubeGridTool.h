@@ -21,6 +21,8 @@
 
 #include "CubeGridTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 PREDECLARE_GEOMETRY(class FDynamicMeshChange);
 PREDECLARE_GEOMETRY(class FCubeGrid);
@@ -41,20 +43,20 @@ class UTransformProxy;
 class UToolTarget;
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UCubeGridToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+UCLASS(MinimalAPI)
+class UCubeGridToolBuilder : public UInteractiveToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 	IAssetGenerationAPI* AssetAPI = nullptr;
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 protected:
 
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -72,8 +74,8 @@ enum class ECubeGridToolFaceSelectionMode
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UCubeGridToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UCubeGridToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -237,8 +239,8 @@ enum class ECubeGridToolAction
 	AcceptAndStartNew
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UCubeGridToolActions : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UCubeGridToolActions : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -247,7 +249,7 @@ public:
 
 	void Initialize(UCubeGridTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	void PostAction(ECubeGridToolAction Action);
+	UE_API void PostAction(ECubeGridToolAction Action);
 
 	/** Can also be invoked with E. */
 	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayPriority = 1))
@@ -301,8 +303,8 @@ public:
 };
 
 /** Tool that allows for blocky boolean operations on an orientable power-of-two grid. */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UCubeGridTool : public UInteractiveTool,
+UCLASS(MinimalAPI)
+class UCubeGridTool : public UInteractiveTool,
 	public IClickDragBehaviorTarget, public IHoverBehaviorTarget,
 	public UE::Geometry::IDynamicMeshOperatorFactory,
 	public IInteractiveToolNestedAcceptCancelAPI,
@@ -361,63 +363,63 @@ public:
 	virtual bool CanAccept() const override { return true; };
 	virtual bool HasCancel() const override { return true; };
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
 	virtual void SetTarget(TObjectPtr<UToolTarget> TargetIn) { Target = TargetIn; }
 	virtual void SetWorld(UWorld* World) { TargetWorld = World; }
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void RequestAction(ECubeGridToolAction ActionType);
+	UE_API virtual void RequestAction(ECubeGridToolAction ActionType);
 
-	virtual void SetSelection(const FSelection& Selection, bool bEmitChange);
-	virtual void ClearSelection(bool bEmitChange);
+	UE_API virtual void SetSelection(const FSelection& Selection, bool bEmitChange);
+	UE_API virtual void ClearSelection(bool bEmitChange);
 
 	// Used by undo/redo
-	virtual void UpdateUsingMeshChange(const UE::Geometry::FDynamicMeshChange& MeshChange, bool bRevert);
-	virtual bool IsInDefaultMode() const;
-	virtual bool IsInCornerMode() const;
-	virtual void RevertToDefaultMode();
-	virtual void SetChangesMade(bool bChangesMadeIn);
-	virtual void SetCurrentMeshTransform(const FTransform& TransformIn);
-	virtual void SetCurrentExtrudeAmount(int32 ExtrudeAmount);
-	virtual void SetCornerSelection(bool CornerSelectedFlags[4]);
+	UE_API virtual void UpdateUsingMeshChange(const UE::Geometry::FDynamicMeshChange& MeshChange, bool bRevert);
+	UE_API virtual bool IsInDefaultMode() const;
+	UE_API virtual bool IsInCornerMode() const;
+	UE_API virtual void RevertToDefaultMode();
+	UE_API virtual void SetChangesMade(bool bChangesMadeIn);
+	UE_API virtual void SetCurrentMeshTransform(const FTransform& TransformIn);
+	UE_API virtual void SetCurrentExtrudeAmount(int32 ExtrudeAmount);
+	UE_API virtual void SetCornerSelection(bool CornerSelectedFlags[4]);
 
 	// IClickDragBehaviorTarget
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	UE_API virtual void OnTerminateDragSequence() override;
 
 	// IHoverBehaviorTarget
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	// IInteractiveToolNestedAcceptCancelAPI
 	virtual bool SupportsNestedCancelCommand() override { return true; }
-	virtual bool CanCurrentlyNestedCancel() override;
-	virtual bool ExecuteNestedCancelCommand() override;
+	UE_API virtual bool CanCurrentlyNestedCancel() override;
+	UE_API virtual bool ExecuteNestedCancelCommand() override;
 	virtual bool SupportsNestedAcceptCommand() override { return true; }
-	virtual bool CanCurrentlyNestedAccept() override;
-	virtual bool ExecuteNestedAcceptCommand() override;
+	UE_API virtual bool CanCurrentlyNestedAccept() override;
+	UE_API virtual bool ExecuteNestedAcceptCommand() override;
 
 	// IInteractiveToolCameraFocusAPI
 	virtual bool SupportsWorldSpaceFocusBox() { return bHaveSelection; }
-	virtual FBox GetWorldSpaceFocusBox() override;
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
 
 	void SetInitialGridPivot(FVector3d PivotPos)
 	{
@@ -478,13 +480,13 @@ protected:
 	EMode Mode = EMode::PushPull;
 	EMouseState MouseState = EMouseState::NotDragging;
 
-	bool GetHitGridFace(const FRay& WorldRay, UE::Geometry::FCubeGrid::FCubeFace& FaceOut);
-	bool UpdateHover(const FRay& WorldRay);
-	void UpdateHoverLineSet(bool bHaveHover, const UE::Geometry::FAxisAlignedBox3d& HoveredBox);
-	void UpdateSelectionLineSet();
-	void UpdateGridLineSet();
-	void UpdateCornerModeLineSet();
-	void ClearHover();
+	UE_API bool GetHitGridFace(const FRay& WorldRay, UE::Geometry::FCubeGrid::FCubeFace& FaceOut);
+	UE_API bool UpdateHover(const FRay& WorldRay);
+	UE_API void UpdateHoverLineSet(bool bHaveHover, const UE::Geometry::FAxisAlignedBox3d& HoveredBox);
+	UE_API void UpdateSelectionLineSet();
+	UE_API void UpdateGridLineSet();
+	UE_API void UpdateCornerModeLineSet();
+	UE_API void ClearHover();
 
 	bool bHaveSelection = false;
 	FSelection Selection;
@@ -495,7 +497,7 @@ protected:
 	bool bHaveHoveredSelection = false;
 	UE::Geometry::FAxisAlignedBox3d HoveredSelectionBox;
 
-	void SlideSelection(int32 ExtrudeAmount, bool bEmitChange);
+	UE_API void SlideSelection(int32 ExtrudeAmount, bool bEmitChange);
 
 	bool bSlideToggle = false;
 	bool bSelectionToggle = false;
@@ -505,12 +507,12 @@ protected:
 	double DragProjectedStartParam;
 	int32 DragStartExtrudeAmount = 0;
 
-	void ApplyFlipSelection();
-	void ApplySlide(int32 NumBlocks);
-	void ApplyPushPull(int32 NumBlocks);
+	UE_API void ApplyFlipSelection();
+	UE_API void ApplySlide(int32 NumBlocks);
+	UE_API void ApplyPushPull(int32 NumBlocks);
 
 	// Parameter is signed on purpose so we can give negatives for clamping.
-	void SetGridPowerClamped(int32 GridPower);
+	UE_API void SetGridPowerClamped(int32 GridPower);
 
 	UPROPERTY()
 	TObjectPtr<UMeshOpPreviewWithBackgroundCompute> Preview;
@@ -521,9 +523,9 @@ protected:
 	 *  via the LineSets->SetTransform), or when the corner shape otherwise doesn't
 	 *  change. Usually it can be left to true.
 	 */
-	void InvalidatePreview(bool bUpdateCornerLineSet = true);
+	UE_API void InvalidatePreview(bool bUpdateCornerLineSet = true);
 
-	void ApplyPreview();
+	UE_API void ApplyPreview();
 
 	int32 CurrentExtrudeAmount = 0;
 	bool bPreviewMayDiffer = false;
@@ -538,7 +540,7 @@ protected:
 
 	TArray<UMaterialInterface*> CurrentMeshMaterials;
 	int32 OpMeshMaterialID = 0;
-	void UpdateOpMaterials();
+	UE_API void UpdateOpMaterials();
 
 	// These are used to keep UV's and side groups consistent across multiple E/Q (push/pull) presses. 
 	// This data should be reset whenever the selection changes in a way that is not a byproduct of
@@ -546,18 +548,18 @@ protected:
 	double OpMeshHeightUVOffset = 0;
 	TArray<int32, TFixedAllocator<4>> OpMeshAddSideGroups;
 	TArray<int32, TFixedAllocator<4>> OpMeshSubtractSideGroups;
-	void ResetMultiStepConsistencyData();
+	UE_API void ResetMultiStepConsistencyData();
 
 	// Safe inputs for the background compute to use, untouched by undo/redo/other CurrentMesh updates.
 	TSharedPtr<const UE::Geometry::FDynamicMesh3, ESPMode::ThreadSafe> ComputeStartMesh;
-	void UpdateComputeInputs();
+	UE_API void UpdateComputeInputs();
 
 	static const int32 ShiftModifierID = 1;
 	static const int32 CtrlModifierID = 2;
 
 	ECubeGridToolAction PendingAction = ECubeGridToolAction::NoAction;
-	void ApplyAction(ECubeGridToolAction ActionType);
-	void ClearViewportButtonCustomization();
+	UE_API void ApplyAction(ECubeGridToolAction ActionType);
+	UE_API void ClearViewportButtonCustomization();
 
 	int32 GridPowerWatcherIdx;
 	int32 BlockBaseSizeWatcherIdx;
@@ -565,8 +567,8 @@ protected:
 
 	int32 GridFrameOriginWatcherIdx;
 	int32 GridFrameOrientationWatcherIdx;
-	void GridGizmoMoved(UTransformProxy* Proxy, FTransform Transform);
-	void UpdateGizmoVisibility(bool bVisible);
+	UE_API void GridGizmoMoved(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void UpdateGizmoVisibility(bool bVisible);
 	bool bInGizmoDrag = false;
 
 	/*
@@ -577,7 +579,7 @@ protected:
 	 *   or emitting an undo transaction. If false, emits transactions and triggers the GridGizmoMoved
 	 *   callback (which will trigger UpdateGridTransform).
 	 */
-	void UpdateGridGizmo(const FTransform& NewTransform, bool bSilentlyUpdate = false);
+	UE_API void UpdateGridGizmo(const FTransform& NewTransform, bool bSilentlyUpdate = false);
 	
 	/*
 	* Updates the cube grid.
@@ -587,16 +589,16 @@ protected:
 	 * but otherwise should be true to update the edit conditions and "revert to default" arrows. Not relevant
 	 * if bUpdateDetailPanel is false.
 	 */
-	void UpdateGridTransform(const FTransform& NewTransform, bool bUpdateDetailPanel = true, bool bTriggerDetailPanelRebuild = true);
+	UE_API void UpdateGridTransform(const FTransform& NewTransform, bool bUpdateDetailPanel = true, bool bTriggerDetailPanelRebuild = true);
 	
 	FVector3d MiddleClickDragStart;
-	FInputRayHit RayCastSelectionPlane(const FRay3d& WorldRay, 
+	UE_API FInputRayHit RayCastSelectionPlane(const FRay3d& WorldRay, 
 		FVector3d& HitPointOut);
-	FInputRayHit CanBeginMiddleClickDrag(const FInputDeviceRay& ClickPos);
-	void OnMiddleClickDrag(const FInputDeviceRay& DragPos);
-	void OnCtrlMiddleClick(const FInputDeviceRay& ClickPos);
-	void PrepForSelectionChange();
-	void EndSelectionChange();
+	UE_API FInputRayHit CanBeginMiddleClickDrag(const FInputDeviceRay& ClickPos);
+	UE_API void OnMiddleClickDrag(const FInputDeviceRay& DragPos);
+	UE_API void OnCtrlMiddleClick(const FInputDeviceRay& ClickPos);
+	UE_API void PrepForSelectionChange();
+	UE_API void EndSelectionChange();
 
 	// Used in corner push/pull mode. If you create a flat FOrientedBox3d out of 
 	// the current selection, with the Z axis being along selection normal, the 0-3
@@ -609,19 +611,21 @@ protected:
 	FViewCameraState CameraState;
 	FToolDataVisualizer SelectedCornerRenderer;
 	UE::Geometry::FGeometrySet3 CornersGeometrySet;
-	void UpdateCornerGeometrySet();
-	void StartCornerMode();
-	void ApplyCornerMode(bool bDontWaitForTick = false);
-	void CancelCornerMode();
-	void AttemptToSelectCorner(const FRay3d& WorldRay);
+	UE_API void UpdateCornerGeometrySet();
+	UE_API void StartCornerMode();
+	UE_API void ApplyCornerMode(bool bDontWaitForTick = false);
+	UE_API void CancelCornerMode();
+	UE_API void AttemptToSelectCorner(const FRay3d& WorldRay);
 
 	// Used to see if we need to update the asset that we've been modifying
 	bool bChangesMade = false;
 
-	void OutputCurrentResults(bool bSetSelection);
-	void AcceptToolAndStartNew();
+	UE_API void OutputCurrentResults(bool bSetSelection);
+	UE_API void AcceptToolAndStartNew();
 
 private:
 	bool bHasInitialGridPivot = false;
 	FVector3d InitialGridPivot;
 };
+
+#undef UE_API

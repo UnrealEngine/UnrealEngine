@@ -9,6 +9,8 @@
 
 #include "PCGActorSelector.generated.h"
 
+#define UE_API PCG_API
+
 class AActor;
 class UActorComponent;
 class UPCGComponent;
@@ -57,33 +59,33 @@ enum class EPCGActorFilter : uint8
 * Actors have more options for selection with Self/Parent/Root/Original and also EPCGActorSelection::ByTag
 */
 USTRUCT()
-struct PCG_API FPCGSelectionKey
+struct FPCGSelectionKey
 {
 	GENERATED_BODY()
 
 	FPCGSelectionKey() = default;
 
 	// For all filters except FromInput
-	explicit FPCGSelectionKey(const FPCGActorSelectorSettings& InActorSelector);
+	UE_API explicit FPCGSelectionKey(const FPCGActorSelectorSettings& InActorSelector);
 
 	// For all filters others than AllWorldActor. For AllWorldActors Filter, use the other constructors.
-	explicit FPCGSelectionKey(EPCGActorFilter InFilter);
-	explicit FPCGSelectionKey(FName InTag);
-	explicit FPCGSelectionKey(TSubclassOf<UObject> InSelectionClass);
+	UE_API explicit FPCGSelectionKey(EPCGActorFilter InFilter);
+	UE_API explicit FPCGSelectionKey(FName InTag);
+	UE_API explicit FPCGSelectionKey(TSubclassOf<UObject> InSelectionClass);
 
-	static FPCGSelectionKey CreateFromPath(const FSoftObjectPath& InObjectPath);
-	static FPCGSelectionKey CreateFromPath(FSoftObjectPath&& InObjectPath);
+	static UE_API FPCGSelectionKey CreateFromPath(const FSoftObjectPath& InObjectPath);
+	static UE_API FPCGSelectionKey CreateFromPath(FSoftObjectPath&& InObjectPath);
 
-	bool operator==(const FPCGSelectionKey& InOther) const;
+	UE_API bool operator==(const FPCGSelectionKey& InOther) const;
 
 	// Friend functions need to be explicitly exported.
 	PCG_API friend uint32 GetTypeHash(const FPCGSelectionKey& In);
 
-	bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const;
-	bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const;
+	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
 
-	void SetExtraDependency(const UClass* InExtraDependency);
-	void UpdateAfterTagChange();
+	UE_API void SetExtraDependency(const UClass* InExtraDependency);
+	UE_API void UpdateAfterTagChange();
 
 	UPROPERTY()
 	EPCGActorFilter ActorFilter = EPCGActorFilter::AllWorldActors;
@@ -107,9 +109,9 @@ struct PCG_API FPCGSelectionKey
 
 	// Deprecated methods
 	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
-	bool IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const;
+	UE_API bool IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const;
 	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
-	bool IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+	UE_API bool IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
 
 protected:
 	FString CachedTagString;
@@ -120,7 +122,7 @@ PCG_API FArchive& operator<<(FArchive& Ar, FPCGSelectionKey& Key);
 
 /** Helper struct for organizing queries against the world to gather actors. */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGActorSelectorSettings
+struct FPCGActorSelectorSettings
 {
 	GENERATED_BODY()
 
@@ -184,15 +186,15 @@ struct PCG_API FPCGActorSelectorSettings
 	bool bShowIgnoreSelfAndChildren = true;
 
 #if WITH_EDITOR
-	FText GetTaskName() const;
-	FText GetTaskNameSuffix() const;
+	UE_API FText GetTaskName() const;
+	UE_API FText GetTaskNameSuffix() const;
 #endif
 
-	FPCGSelectionKey GetAssociatedKey() const;
-	static FPCGActorSelectorSettings ReconstructFromKey(const FPCGSelectionKey& InKey);
+	UE_API FPCGSelectionKey GetAssociatedKey() const;
+	static UE_API FPCGActorSelectorSettings ReconstructFromKey(const FPCGSelectionKey& InKey);
 
-	void PrepareForFiltering(bool bForce = false) const;
-	bool MatchesTag(AActor* Actor) const;
+	UE_API void PrepareForFiltering(bool bForce = false) const;
+	UE_API bool MatchesTag(AActor* Actor) const;
 
 protected:
 	mutable FString ActorSelectionTagString;
@@ -201,7 +203,7 @@ protected:
 };
 
 USTRUCT(BlueprintType)
-struct PCG_API FPCGComponentSelectorSettings
+struct FPCGComponentSelectorSettings
 {
 	GENERATED_BODY()
 
@@ -225,11 +227,11 @@ struct PCG_API FPCGComponentSelectorSettings
 
 	TArray<UActorComponent*> ComponentList;
 
-	bool FilterComponent(UActorComponent* InComponent) const;
-	bool FilterActor(AActor* InActor) const;
-	TArray<UActorComponent*> FilterComponents(TArrayView<UActorComponent*> InComponents) const;
+	UE_API bool FilterComponent(UActorComponent* InComponent) const;
+	UE_API bool FilterActor(AActor* InActor) const;
+	UE_API TArray<UActorComponent*> FilterComponents(TArrayView<UActorComponent*> InComponents) const;
 
-	void PrepareForFiltering(bool bForce = false) const;
+	UE_API void PrepareForFiltering(bool bForce = false) const;
 
 protected:
 	mutable FString ComponentSelectionTagString;
@@ -250,3 +252,5 @@ namespace PCGActorSelector
 	// Additional filter methods
 	PCG_API TArray<AActor*> FilterActors(const FPCGComponentSelectorSettings& ComponentSettings, TArrayView<AActor*> InActors);
 }
+
+#undef UE_API

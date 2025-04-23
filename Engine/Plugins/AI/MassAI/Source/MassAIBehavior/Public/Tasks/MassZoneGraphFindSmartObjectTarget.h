@@ -7,6 +7,8 @@
 #include "MassZoneGraphPathFollowTask.h"
 #include "MassZoneGraphFindSmartObjectTarget.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 struct FMassSmartObjectUserFragment;
 struct FMassZoneGraphLaneLocationFragment;
 class UZoneGraphAnnotationSubsystem;
@@ -20,7 +22,7 @@ namespace UE::MassBehavior
 * Computes move target to a smart object based on current location on ZoneGraph.
 */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassZoneGraphFindSmartObjectTargetInstanceData
+struct FMassZoneGraphFindSmartObjectTargetInstanceData
 {
 	GENERATED_BODY()
 
@@ -32,19 +34,21 @@ struct MASSAIBEHAVIOR_API FMassZoneGraphFindSmartObjectTargetInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "ZG Find Smart Object Target"))
-struct MASSAIBEHAVIOR_API FMassZoneGraphFindSmartObjectTarget : public FMassStateTreeTaskBase
+struct FMassZoneGraphFindSmartObjectTarget : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassZoneGraphFindSmartObjectTargetInstanceData;
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<FMassZoneGraphLaneLocationFragment> LocationHandle;
 	TStateTreeExternalDataHandle<UZoneGraphAnnotationSubsystem> AnnotationSubsystemHandle;
 	TStateTreeExternalDataHandle<USmartObjectSubsystem> SmartObjectSubsystemHandle;
 };
+
+#undef UE_API

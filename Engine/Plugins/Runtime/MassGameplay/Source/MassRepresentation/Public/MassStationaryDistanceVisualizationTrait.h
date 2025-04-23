@@ -5,18 +5,22 @@
 #include "MassDistanceVisualizationTrait.h"
 #include "MassStationaryDistanceVisualizationTrait.generated.h"
 
+#define UE_API MASSREPRESENTATION_API
 
-UCLASS()
-class MASSREPRESENTATION_API UMassStationaryDistanceVisualizationTrait : public UMassDistanceVisualizationTrait
+
+UCLASS(MinimalAPI)
+class UMassStationaryDistanceVisualizationTrait : public UMassDistanceVisualizationTrait
 {
 	GENERATED_BODY()
 public:
-	UMassStationaryDistanceVisualizationTrait(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UMassStationaryDistanceVisualizationTrait(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
 protected:
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

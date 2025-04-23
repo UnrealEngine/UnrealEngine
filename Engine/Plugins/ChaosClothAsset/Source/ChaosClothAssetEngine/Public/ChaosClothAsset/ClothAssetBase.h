@@ -7,6 +7,8 @@
 #include "Dataflow/DataflowInstance.h"
 #include "ClothAssetBase.generated.h"
 
+#define UE_API CHAOSCLOTHASSETENGINE_API
+
 class FSkeletalMeshRenderData;
 class FSkinnedAssetCompilationContext;
 class UDataflow;
@@ -16,8 +18,8 @@ struct FManagedArrayCollection;
 /**
  * Base cloth asset class.
  */
-UCLASS(ABSTRACT)
-class CHAOSCLOTHASSETENGINE_API UChaosClothAssetBase
+UCLASS(MinimalAPI, ABSTRACT)
+class UChaosClothAssetBase
 	: public USkinnedAsset
 	, public IDataflowContentOwner
 	, public IDataflowInstanceInterface
@@ -25,35 +27,35 @@ class CHAOSCLOTHASSETENGINE_API UChaosClothAssetBase
 	GENERATED_BODY()
 
 public:
-	UChaosClothAssetBase(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosClothAssetBase(const FObjectInitializer& ObjectInitializer);
 
 	//~ Begin UChaosClothAssetBase interface
 	/** Return whether the asset has any valid cloth simulation models and is simulation enabled. */
-	virtual bool HasValidClothSimulationModels() const
+	UE_API virtual bool HasValidClothSimulationModels() const
 	PURE_VIRTUAL(UChaosClothAssetBase::HasValidClothSimulationModels, return false;);
 
 	/** Return the number of cloth simulation models in this asset. */
-	virtual int32 GetNumClothSimulationModels() const
+	UE_API virtual int32 GetNumClothSimulationModels() const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetNumClothSimulationModels, return 0;);
 
 	/** Return the simulation model physical data. */
-	virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const
+	UE_API virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetClothSimulationModel, return nullptr;);
 
 	/** Return the name of the specified cloth simulation models in this asset. */
-	virtual FName GetClothSimulationModelName(int32 ModelIndex) const
+	UE_API virtual FName GetClothSimulationModelName(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetClothSimulationModelName, return NAME_None;);
 
 	/** Return the collections for this asset model (one per LOD). */
-	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const
+	UE_API virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetCollections, static const TArray<TSharedRef<const FManagedArrayCollection>> EmptyArray; return EmptyArray;);
 
 	/** Return the physics asset used for the simulation by this asset model. */
-	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const
+	UE_API virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetPhysicsAssetForModel, return nullptr;);
 
 	/** Return the asset GUID used to match the render sections for this asset model. */
-	virtual FGuid GetAssetGuid(int32 ModelIndex) const
+	UE_API virtual FGuid GetAssetGuid(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetAssetGuid, return FGuid(););
 
 #if WITH_EDITOR
@@ -62,35 +64,35 @@ public:
 #endif
 
 	/** Set the specified reference skeleton or a default reference skeleton with a simple root if ReferenceSkeleton is nullptr. */
-	virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton);
+	UE_API virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton);
 	//~ End UChaosClothAssetBase interface
 
 	//~ Begin IDataflowContentOwner interface 
-	virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
-	virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
-	virtual void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override;
+	UE_API virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
+	UE_API virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
+	UE_API virtual void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override;
 	//~ End IDataflowContentOwner interface 
 
 	//~ Begin IDataflowInstanceInterface interface
-	virtual const FDataflowInstance& GetDataflowInstance() const override;
-	virtual FDataflowInstance& GetDataflowInstance() override;
+	UE_API virtual const FDataflowInstance& GetDataflowInstance() const override;
+	UE_API virtual FDataflowInstance& GetDataflowInstance() override;
 	//~ End IDataflowInstanceInterface interface
 
 	//~ Begin UObject interface
-	virtual void BeginDestroy() override;
-	virtual bool IsReadyForFinishDestroy() override;
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual bool IsReadyForFinishDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject interface
 
 	//~ Begin USkinnedAsset interface
-	virtual FReferenceSkeleton& GetRefSkeleton() override;
-	virtual const FReferenceSkeleton& GetRefSkeleton() const override;
-	virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index);
-	virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const;
+	UE_API virtual FReferenceSkeleton& GetRefSkeleton() override;
+	UE_API virtual const FReferenceSkeleton& GetRefSkeleton() const override;
+	UE_API virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index);
+	UE_API virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const;
 	UFUNCTION(BlueprintGetter)
 	virtual class UPhysicsAsset* GetShadowPhysicsAsset() const override
 	{
@@ -104,7 +106,7 @@ public:
 	{
 		return FMatrix::Identity;
 	}
-	virtual const FMeshUVChannelInfo* GetUVChannelData(int32 MaterialIndex) const override;
+	UE_API virtual const FMeshUVChannelInfo* GetUVChannelData(int32 MaterialIndex) const override;
 	virtual bool GetSupportRayTracing() const override
 	{
 		return bSupportRayTracing;
@@ -129,7 +131,7 @@ public:
 	{
 		return LODInfo;
 	}
-	virtual FSkeletalMeshRenderData* GetResourceForRendering() const override;
+	UE_API virtual FSkeletalMeshRenderData* GetResourceForRendering() const override;
 	virtual int32 GetDefaultMinLod() const
 	{
 		return 0;
@@ -185,26 +187,26 @@ public:
 	
 	/** Get the default overlay material used by this mesh */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	virtual class UMaterialInterface* GetOverlayMaterial() const override;
+	UE_API virtual class UMaterialInterface* GetOverlayMaterial() const override;
 	/** Get the default overlay material max draw distance used by this mesh */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	virtual float GetOverlayMaterialMaxDrawDistance() const override;
+	UE_API virtual float GetOverlayMaterialMaxDrawDistance() const override;
 	virtual bool IsValidLODIndex(int32 Index) const override
 	{
 		return LODInfo.IsValidIndex(Index);
 	}
-	virtual int32 GetMinLodIdx(bool bForceLowestLODIdx = false) const override;
+	UE_API virtual int32 GetMinLodIdx(bool bForceLowestLODIdx = false) const override;
 	virtual bool NeedCPUData(int32 LODIndex) const override
 	{
 		return false;
 	}
-	virtual bool GetHasVertexColors() const override;
-	virtual int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform) const override;
+	UE_API virtual bool GetHasVertexColors() const override;
+	UE_API virtual int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform) const override;
 	virtual const FPerPlatformBool& GetDisableBelowMinLodStripping() const override
 	{
 		return DisableBelowMinLodStripping;
 	}
-	virtual bool IsMinLodQualityLevelEnable() const override;
+	UE_API virtual bool IsMinLodQualityLevelEnable() const override;
 
 #if WITH_EDITOR
 	virtual bool GetEnableLODStreaming(const class ITargetPlatform* TargetPlatform) const override
@@ -233,32 +235,32 @@ public:
 
 	/** Change the default overlay material used by this mesh */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	void SetOverlayMaterial(class UMaterialInterface* NewOverlayMaterial);
+	UE_API void SetOverlayMaterial(class UMaterialInterface* NewOverlayMaterial);
 	/** Change the default overlay material max draw distance used by this mesh */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	void SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance);
+	UE_API void SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance);
 
 	/**
 	 * Set the Dataflow graph asset for this asset.
 	 * @param InDataflow The new dataflow asset.
 	 */
-	void SetDataflow(UDataflow* InDataflow);
+	UE_API void SetDataflow(UDataflow* InDataflow);
 
 	/** Return the Dataflow graph asset associated to this asset if any. */
-	UDataflow* GetDataflow();
+	UE_API UDataflow* GetDataflow();
 
 	/** Return the Dataflow graph asset associated to this asset if any, const version. */
-	const UDataflow* GetDataflow() const;
+	UE_API const UDataflow* GetDataflow() const;
 
 #if WITH_EDITORONLY_DATA
-	void SetPreviewSceneSkeletalMesh(class USkeletalMesh* Mesh);
-	class USkeletalMesh* GetPreviewSceneSkeletalMesh() const;
+	UE_API void SetPreviewSceneSkeletalMesh(class USkeletalMesh* Mesh);
+	UE_API class USkeletalMesh* GetPreviewSceneSkeletalMesh() const;
 
-	void SetPreviewSceneAnimation(class UAnimationAsset* Animation);
-	class UAnimationAsset* GetPreviewSceneAnimation() const;
+	UE_API void SetPreviewSceneAnimation(class UAnimationAsset* Animation);
+	UE_API class UAnimationAsset* GetPreviewSceneAnimation() const;
 #endif
 
-	void SetHasVertexColors(bool InbHasVertexColors);
+	UE_API void SetHasVertexColors(bool InbHasVertexColors);
 
 #if WITH_EDITOR
 	/**
@@ -267,12 +269,12 @@ public:
 	 * @param SkeletalMesh The empty skeletal mesh asset to be written to.
 	 * @return Whether the initialization of the skeletal mesh has succeeded or not.
 	 */
-	bool ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) const;
+	UE_API bool ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) const;
 #endif
 
 protected:
 	/** Reregister all components using this asset to reset the simulation in case anything has changed. */
-	void ReregisterComponents();
+	UE_API void ReregisterComponents();
 
 	/**
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
@@ -286,16 +288,16 @@ protected:
 	}
 
 	/** Set render data. */
-	void SetResourceForRendering(TUniquePtr<FSkeletalMeshRenderData>&& InSkeletalMeshRenderData);
+	UE_API void SetResourceForRendering(TUniquePtr<FSkeletalMeshRenderData>&& InSkeletalMeshRenderData);
 
 	/** Initialize all render resources. */
-	void InitResources();
+	UE_API void InitResources();
 
 	/** Safely release the render data. */
-	void ReleaseResources();
+	UE_API void ReleaseResources();
 
 	/** Pre-calculate refpose-to-local transforms. */
-	void CalculateInvRefMatrices();
+	UE_API void CalculateInvRefMatrices();
 
 	UE_DEPRECATED(5.6, "This property isn't deprecated, but the proper getter and setter should be used instead in oreder to preserve correct behavior.")
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
@@ -405,3 +407,5 @@ private:
 	/** Mesh-space ref pose, where parent matrices are applied to ref pose matrices. */
 	TArray<FMatrix> CachedComposedRefPoseMatrices;
 };
+
+#undef UE_API

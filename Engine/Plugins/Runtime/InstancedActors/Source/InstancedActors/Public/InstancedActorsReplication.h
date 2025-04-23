@@ -6,6 +6,8 @@
 #include "Net/Serialization/FastArraySerializer.h"
 #include "InstancedActorsReplication.generated.h"
 
+#define UE_API INSTANCEDACTORS_API
+
 
 struct FInstancedActorsDeltaList;
 class UInstancedActorsData;
@@ -79,40 +81,40 @@ private:
 };
 
 USTRUCT()
-struct INSTANCEDACTORS_API FInstancedActorsDeltaList : public FFastArraySerializer
+struct FInstancedActorsDeltaList : public FFastArraySerializer
 {
 	GENERATED_BODY()
 
-	void Initialize(UInstancedActorsData& InOwnerInstancedActorData);
+	UE_API void Initialize(UInstancedActorsData& InOwnerInstancedActorData);
 
 	const TArray<FInstancedActorsDelta>& GetInstanceDeltas() const { return InstanceDeltas; }
 
 	// Clear the InstanceDeltas list and resets InstancedActorData 
 	// @param bMarkDirty If true, marks InstanceDeltas dirty for fast array replication
-	void Reset(bool bMarkDirty = true);
+	UE_API void Reset(bool bMarkDirty = true);
 
 	// Adds or modifies a FInstancedActorsDelta for InstanceIndex, marking the instance as destroyed and marks the 
 	// delta as dirty for replication and application on clients.
 	// This delta will also be persisted @see AInstancedActorsManager::SerializeInstancePersistenceData
 	// Note: This does not request a persistence re-save
-	void SetInstanceDestroyed(FInstancedActorsInstanceIndex InstanceIndex);
+	UE_API void SetInstanceDestroyed(FInstancedActorsInstanceIndex InstanceIndex);
 
-	void RemoveDestroyedInstanceDelta(FInstancedActorsInstanceIndex InstanceIndex);
+	UE_API void RemoveDestroyedInstanceDelta(FInstancedActorsInstanceIndex InstanceIndex);
 
 	// Adds or modifies a FInstancedActorsDelta for InstanceIndex, specifying a new lifecycle phase to switch the instance
 	// to, and marks the delta as dirty for replication and application on clients
 	// Note: This does not request a persistence re-save
-	void SetCurrentLifecyclePhaseIndex(FInstancedActorsInstanceIndex InstanceIndex, uint8 InCurrentLifecyclePhaseIndex);
+	UE_API void SetCurrentLifecyclePhaseIndex(FInstancedActorsInstanceIndex InstanceIndex, uint8 InCurrentLifecyclePhaseIndex);
 
-	void RemoveLifecyclePhaseDelta(FInstancedActorsInstanceIndex InstanceIndex);
+	UE_API void RemoveLifecyclePhaseDelta(FInstancedActorsInstanceIndex InstanceIndex);
 
 #if WITH_SERVER_CODE
 	// Adds or modifies a FInstancedActorsDelta for InstanceIndex, specifying a new elapse time for the current lifecycle phase.
 	// Note: This is a server-only delta and is NOT replicated to clients. It's simply stored in the delta list alongside the lifecycle 
 	//		 phase index so they can be restored together from persistence and applied on the server in OnPersistentDataRestored -> ApplyInstanceDeltas
-	void SetCurrentLifecyclePhaseTimeElapsed(FInstancedActorsInstanceIndex InstanceIndex, FFloat16 InCurrentLifecyclePhaseTimeElapsed);
+	UE_API void SetCurrentLifecyclePhaseTimeElapsed(FInstancedActorsInstanceIndex InstanceIndex, FFloat16 InCurrentLifecyclePhaseTimeElapsed);
 
-	void RemoveLifecyclePhaseTimeElapsedDelta(FInstancedActorsInstanceIndex InstanceIndex);
+	UE_API void RemoveLifecyclePhaseTimeElapsedDelta(FInstancedActorsInstanceIndex InstanceIndex);
 #endif // WITH_SERVER_CODE
 
 	const uint16 GetNumDestroyedInstanceDeltas() const { return NumDestroyedInstanceDeltas; }
@@ -120,17 +122,17 @@ struct INSTANCEDACTORS_API FInstancedActorsDeltaList : public FFastArraySerializ
 	const uint16 GetNumLifecyclePhaseTimeElapsedDeltas() const { return NumLifecyclePhaseTimeElapsedDeltas; }
 
 	// UStruct overrides
-	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParams);
+	UE_API bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParams);
 
 	// FFastArraySerializer overrides
-	void PostReplicatedAdd(const TArrayView<int32>& AddedIndices, int32 FinalSize);
-	void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
-	void PreReplicatedRemove(const TArrayView<int32>& RemovedIndices, int32 FinalSize);
+	UE_API void PostReplicatedAdd(const TArrayView<int32>& AddedIndices, int32 FinalSize);
+	UE_API void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
+	UE_API void PreReplicatedRemove(const TArrayView<int32>& RemovedIndices, int32 FinalSize);
 
 private:
 
-	FInstancedActorsDelta& FindOrAddInstanceDelta(FInstancedActorsInstanceIndex InstanceIndex);
-	void RemoveInstanceDelta(uint16 DeltaIndex);
+	UE_API FInstancedActorsDelta& FindOrAddInstanceDelta(FInstancedActorsInstanceIndex InstanceIndex);
+	UE_API void RemoveInstanceDelta(uint16 DeltaIndex);
 
 	// Lookup the InstanceDeltas index from a FInstancedActorsInstanceIndex. 
 	// Note: This is server only data, initialized in Initialize
@@ -156,3 +158,5 @@ struct TStructOpsTypeTraits< FInstancedActorsDeltaList > : public TStructOpsType
 		WithNetDeltaSerializer = true,
 	};
 };
+
+#undef UE_API

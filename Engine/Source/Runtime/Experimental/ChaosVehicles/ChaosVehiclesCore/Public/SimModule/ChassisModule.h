@@ -5,6 +5,8 @@
 #include "SimModule/SimulationModuleBase.h"
 #include "VehicleUtility.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 
 namespace Chaos
 {
@@ -14,7 +16,7 @@ namespace Chaos
 	/// <summary>
 	/// Chassis settings
 	/// </summary>
-	struct CHAOSVEHICLESCORE_API FChassisSettings
+	struct FChassisSettings
 	{
 		FChassisSettings()
 			: AreaMetresSquared(2.0f)
@@ -37,11 +39,11 @@ namespace Chaos
 	/// A vehicle component that transmits torque from one source to another, i.e. from an engine or differential to wheels
 	///
 	/// </summary>
-	class CHAOSVEHICLESCORE_API FChassisSimModule : public ISimulationModuleBase, public TSimModuleSettings<FChassisSettings>, public TSimulationModuleTypeable<FChassisSimModule>
+	class FChassisSimModule : public ISimulationModuleBase, public TSimModuleSettings<FChassisSettings>, public TSimulationModuleTypeable<FChassisSimModule>
 	{
 	public:
 		DEFINE_CHAOSSIMTYPENAME(FChassisSimModule);
-		FChassisSimModule(const FChassisSettings& Settings);
+		UE_API FChassisSimModule(const FChassisSettings& Settings);
 
 		virtual TSharedPtr<FModuleNetData> GenerateNetData(const int32 NodeArrayIndex) const override { return nullptr; }
 
@@ -49,10 +51,12 @@ namespace Chaos
 
 		virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override { return (InType & Velocity); }
 
-		virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
+		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 
 	private:
 	};
 
 
 } // namespace Chaos
+
+#undef UE_API

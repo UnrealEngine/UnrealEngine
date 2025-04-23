@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,7 +9,7 @@ class UAnimNextDataInterface;
 
 // Base structure used to implement a native interface into AnimNext assets
 USTRUCT()
-struct ANIMNEXT_API FAnimNextNativeDataInterface
+struct FAnimNextNativeDataInterface
 {
 	GENERATED_BODY()
 

@@ -9,13 +9,15 @@
 
 #include "CustomizableSkeletalComponent.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 class UCustomizableSkeletalComponentPrivate;
 
 DECLARE_DELEGATE(FCustomizableSkeletalComponentUpdatedDelegate);
 
 
-UCLASS(Blueprintable, BlueprintType, ClassGroup = (CustomizableObject), meta = (BlueprintSpawnableComponent))
-class CUSTOMIZABLEOBJECT_API UCustomizableSkeletalComponent : public USceneComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, ClassGroup = (CustomizableObject), meta = (BlueprintSpawnableComponent))
+class UCustomizableSkeletalComponent : public USceneComponent
 {
 	friend UCustomizableSkeletalComponentPrivate;
 
@@ -52,52 +54,54 @@ private:
 
 public:
 	
-	UCustomizableSkeletalComponent();
+	UE_API UCustomizableSkeletalComponent();
 	
 protected:
 
 	// USceneComponent interface
-	virtual void OnAttachmentChanged() override;
+	UE_API virtual void OnAttachmentChanged() override;
 
 public:
 	// Own interface
 	
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	void SetComponentName(const FName& Name);
+	UE_API void SetComponentName(const FName& Name);
 
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	FName GetComponentName() const;
+	UE_API FName GetComponentName() const;
 	
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	UCustomizableObjectInstance* GetCustomizableObjectInstance() const;
+	UE_API UCustomizableObjectInstance* GetCustomizableObjectInstance() const;
 	
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	void SetCustomizableObjectInstance(UCustomizableObjectInstance* Instance);
+	UE_API void SetCustomizableObjectInstance(UCustomizableObjectInstance* Instance);
 	
 	/** Set to true to avoid automatically replacing the Skeletal Mesh of the parent Skeletal Mesh Component by the Reference Skeletal Mesh.
 	 * If SkipSetSkeletalMeshOnAttach is true, it will not replace it. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	void SetSkipSetReferenceSkeletalMesh(bool bSkip);
+	UE_API void SetSkipSetReferenceSkeletalMesh(bool bSkip);
 
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	bool GetSkipSetReferenceSkeletalMesh() const;
+	UE_API bool GetSkipSetReferenceSkeletalMesh() const;
 
 	/** Set to true to avoid automatically replacing the Skeletal Mesh of the parent Skeletal Mesh Component with any mesh. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstanceUsage)
-	void SetSkipSetSkeletalMeshOnAttach(bool bSkip);
+	UE_API void SetSkipSetSkeletalMeshOnAttach(bool bSkip);
 
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstanceUsage)
-	bool GetSkipSetSkeletalMeshOnAttach() const;
+	UE_API bool GetSkipSetSkeletalMeshOnAttach() const;
 	
 	/** Update Skeletal Mesh asynchronously. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	void UpdateSkeletalMeshAsync(bool bNeverSkipUpdate = false);
+	UE_API void UpdateSkeletalMeshAsync(bool bNeverSkipUpdate = false);
 
 	/** Update Skeletal Mesh asynchronously. Callback will be called once the update finishes, even if it fails. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	void UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
+	UE_API void UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
 
-	UCustomizableSkeletalComponentPrivate* GetPrivate();
+	UE_API UCustomizableSkeletalComponentPrivate* GetPrivate();
 
-	const UCustomizableSkeletalComponentPrivate* GetPrivate() const;
+	UE_API const UCustomizableSkeletalComponentPrivate* GetPrivate() const;
 };
+
+#undef UE_API

@@ -17,6 +17,8 @@
 
 #include "FusionPatchSettings.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 UENUM()
 enum class EKeyzoneSelectMode : uint8
 {
@@ -29,13 +31,13 @@ enum class EKeyzoneSelectMode : uint8
 };
 
 USTRUCT()
-struct HARMONIXDSP_API FFusionPatchSettings
+struct FFusionPatchSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	FFusionPatchSettings();
+	UE_API FFusionPatchSettings();
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Settings", Meta = (ClampMin = "-96", ClampMax = "12", UIMin = "-96", UIMax = "12"))
 	float VolumeDb = 0.0f;
@@ -96,3 +98,5 @@ public:
 	FModulatorSettingsArray VelocityModulators_DEPRECATED;
 
 };
+
+#undef UE_API

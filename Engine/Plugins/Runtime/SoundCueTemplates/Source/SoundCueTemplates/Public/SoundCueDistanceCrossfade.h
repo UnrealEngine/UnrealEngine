@@ -33,8 +33,8 @@ struct FSoundCueCrossfadeInfo
 	TObjectPtr<USoundWave> Sound = nullptr;
 };
 
-UCLASS(hidecategories = object, BlueprintType)
-class SOUNDCUETEMPLATES_API USoundCueDistanceCrossfade : public USoundCueTemplate
+UCLASS(MinimalAPI, hidecategories = object, BlueprintType)
+class USoundCueDistanceCrossfade : public USoundCueTemplate
 {
 	GENERATED_UCLASS_BODY()
 
@@ -49,12 +49,12 @@ public:
 
 #if WITH_EDITOR
 	/** List of categories to allow showing on the inherited SoundCue. */
-	static TSet<FName>& GetCategoryAllowList();
+	static SOUNDCUETEMPLATES_API TSet<FName>& GetCategoryAllowList();
 
 	/** Overload with logic to rebuild the node graph when
 	  * user-facing properties are changed
 	  */
-	virtual void OnRebuildGraph(USoundCue& SoundCue) const override;
+	SOUNDCUETEMPLATES_API virtual void OnRebuildGraph(USoundCue& SoundCue) const override;
 #endif // WITH_EDITOR
 };
 

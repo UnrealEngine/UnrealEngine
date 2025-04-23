@@ -28,6 +28,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API STATEGRAPH_API
+
 STATEGRAPH_API DECLARE_LOG_CATEGORY_EXTERN(LogStateGraph, Log, All);
 
 namespace UE {
@@ -35,13 +37,13 @@ namespace UE {
 /**
  * Abstract base class for all nodes in the state graph.
  */
-class STATEGRAPH_API FStateGraphNode : public TSharedFromThis<FStateGraphNode>, public FNoncopyable
+class FStateGraphNode : public TSharedFromThis<FStateGraphNode>, public FNoncopyable
 {
 public:
 
-	FStateGraphNode(FName InName);
+	UE_API FStateGraphNode(FName InName);
 
-	virtual ~FStateGraphNode();
+	UE_API virtual ~FStateGraphNode();
 
 	/** Get the name of the node. */
 	FName GetName() const
@@ -80,7 +82,7 @@ public:
 		return GetStatusName(Status);
 	}
 
-	static const TCHAR* GetStatusName(EStatus Status);
+	static UE_API const TCHAR* GetStatusName(EStatus Status);
 
 	/** Get timeout in seconds. */
 	double GetTimeout() const
@@ -89,7 +91,7 @@ public:
 	}
 
 	/** Set timeout in seconds from when Start is run until Complete is run. If this timeout is exceeded, the Status is set to TimedOut. */
-	void SetTimeout(double InTimeout);
+	UE_API void SetTimeout(double InTimeout);
 
 	FDateTime GetStartTime() const
 	{
@@ -102,16 +104,16 @@ public:
 	}
 
 	/** Get duration of time that the node has taken to run. Returns 0 if not yet started. */
-	double GetDuration() const;
+	UE_API double GetDuration() const;
 
 	/** Returns true if all dependencies are met and the node can be started. This base version checks that all nodes in the Dependencies set have been completed, but can be replaced or extended. */
-	virtual bool CheckDependencies() const;
+	UE_API virtual bool CheckDependencies() const;
 
 	/** Set Status to Completed and notify the state graph to start other nodes which may have been blocked on this node. */
-	virtual void Complete();
+	UE_API virtual void Complete();
 
 	/** Reset this node to NotStarted so it is run again. Override to reset any state or clean up pending async tasks. */
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	/** Get the state graph for this node, which may be invalid if this node has not been added or was removed. */
 	FStateGraphPtr GetStateGraph() const
@@ -148,7 +150,7 @@ protected:
 	virtual void Removed() {}
 
 	/** Update config from INI files. Called when node is added to a state graph or during hotfixes. Override this to read any custom config the for the node. */
-	virtual void UpdateConfig();
+	UE_API virtual void UpdateConfig();
 
 	/** Get the name of the node. */
 	const FString& GetConfigSectionName() const
@@ -159,7 +161,7 @@ protected:
 private:
 
 	/** Set status and fire delegate if needed. */
-	void SetStatus(EStatus NewStatus);
+	UE_API void SetStatus(EStatus NewStatus);
 
 	FName Name;
 	FString LogName;
@@ -179,16 +181,16 @@ DECLARE_DELEGATE_TwoParams(FStateGraphNodeFunctionStart, FStateGraph& /*StateGra
 /**
  * Node for wrapping functions as delegates.
  */
-class STATEGRAPH_API FStateGraphNodeFunction : public FStateGraphNode
+class FStateGraphNodeFunction : public FStateGraphNode
 {
 public:
 
-	FStateGraphNodeFunction(FName InName, const FStateGraphNodeFunctionStart& InStartFunction);
-	virtual bool CheckDependencies() const override;
+	UE_API FStateGraphNodeFunction(FName InName, const FStateGraphNodeFunctionStart& InStartFunction);
+	UE_API virtual bool CheckDependencies() const override;
 
 protected:
 
-	virtual void Start() override;
+	UE_API virtual void Start() override;
 	FStateGraphNodeFunctionStart StartFunction;
 
 	friend FStateGraph;
@@ -197,16 +199,16 @@ protected:
 /**
  * State graph class to run and manage nodes with.
  */
-class STATEGRAPH_API FStateGraph : public TSharedFromThis<FStateGraph>, public FNoncopyable
+class FStateGraph : public TSharedFromThis<FStateGraph>, public FNoncopyable
 {
 public:
 
-	FStateGraph(FName InName, const FString& InContextName = FString());
+	UE_API FStateGraph(FName InName, const FString& InContextName = FString());
 
-	virtual ~FStateGraph();
+	UE_API virtual ~FStateGraph();
 
 	/** Perform state graph initialization that could not run in constructor due to shared pointers not being ready, such as registering for hotfixes. */
-	void Initialize();
+	UE_API void Initialize();
 
 	/** Get the name of the state graph. */
 	FName GetName() const
@@ -254,7 +256,7 @@ public:
 		return GetStatusName(Status);
 	}
 
-	static const TCHAR* GetStatusName(EStatus Status);
+	static UE_API const TCHAR* GetStatusName(EStatus Status);
 
 	/** Delegate fired when the state graph status changes. Useful to know when it becomes blocked or times out. */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FStatusChanged, FStateGraph& /*StateGraph*/, EStatus /*OldStatus*/, EStatus /*NewStatus*/ );
@@ -271,7 +273,7 @@ public:
 	}
 
 	/** Set timeout in seconds from the initial run call (when Status changes from NotStarted to Running) to when Status changes to Completed. */
-	void SetTimeout(double InTimeout);
+	UE_API void SetTimeout(double InTimeout);
 
 	FDateTime GetStartTime() const
 	{
@@ -284,16 +286,16 @@ public:
 	}
 
 	/** Get duration of time that the state graph has taken to run. Returns 0 if not yet started. */
-	double GetDuration() const;
+	UE_API double GetDuration() const;
 
 	/** Add a node to the state graph. Returns true if successful, false if the node is either already added to a state graph or if an existing node with the same name exists. */
-	bool AddNode(const FStateGraphNodeRef& Node);
+	UE_API bool AddNode(const FStateGraphNodeRef& Node);
 
 	/** Remove a node from the state graph. Returns true if successful, false if no node was found for the name. */
-	bool RemoveNode(FName NodeName);
+	UE_API bool RemoveNode(FName NodeName);
 
 	/** Remove all nodes from the state graph that exist when this function is started. It's possible for nodes to be added back before this function returns if Node->Removed() adds nodes. */
-	void RemoveAllNodes();
+	UE_API void RemoveAllNodes();
 
 	/** Get map of all nodes in the state graph. References should not be cached in case the node is destroyed. */
 	TMap<FName, FStateGraphNodeRef>& GetNodes()
@@ -372,7 +374,7 @@ public:
 	}
 
 	/** Helper function for adding dependencies to a node. */
-	bool AddDependencies(FName NodeName, const TArrayView<const FName> Dependencies);
+	UE_API bool AddDependencies(FName NodeName, const TArrayView<const FName> Dependencies);
 
 	/**
 	 * Run the state graph. This is run automatically when nodes complete to try starting any blocked nodes, so this only needs to be run manually when:
@@ -381,31 +383,31 @@ public:
 	 * - A new node has been added to the state graph or dependencies for nodes have changed that may unblock existing nodes.
 	 * - The state graph was reset or paused and should be started again.
 	 */
-	void Run();
+	UE_API void Run();
 
 	/**
 	 * Stop and reset the state graph and all nodes. The state graph can be started again with Run().
 	 */
-	void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Pause the state graph and prevent additional nodes from being started. Other actions can still happen such as nodes completing nodes, adding nodes, resetting, etc.
 	 */
-	void Pause();
+	UE_API void Pause();
 
 	/** Log debug info for the state graph and each node. */
-	void LogDebugInfo(ELogVerbosity::Type Verbosity);
+	UE_API void LogDebugInfo(ELogVerbosity::Type Verbosity);
 
 protected:
 
 	/** Set status and fire delegate if needed. */
-	void SetStatus(EStatus NewStatus);
+	UE_API void SetStatus(EStatus NewStatus);
 
 	/** Update config from INI files. Called from Initialize and during hotfixes. */
-	void UpdateConfig();
+	UE_API void UpdateConfig();
 
 	/** Callback to update state graph and node configuration during hotfixes. */
-	void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
+	UE_API void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
 
 	FName Name;
 	FString ContextName;
@@ -455,3 +457,5 @@ FStateGraphNodeFunctionPtr FStateGraphNode::Next(ArgsTypes&&... Args) const
 }
 
 } // UE
+
+#undef UE_API

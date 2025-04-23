@@ -9,8 +9,10 @@
 #include "ProxyAsset.h"
 #include "ProxyTable.generated.h"
 
+#define UE_API PROXYTABLE_API
+
 USTRUCT()
-struct PROXYTABLE_API FProxyStructOutput
+struct FProxyStructOutput
 {
 	GENERATED_BODY()
 	
@@ -22,12 +24,12 @@ struct PROXYTABLE_API FProxyStructOutput
 };
 
 USTRUCT()
-struct PROXYTABLE_API FProxyEntry
+struct FProxyEntry
 {
 	GENERATED_BODY()
 
-	bool operator== (const FProxyEntry& Other) const;
-	bool operator< (const FProxyEntry& Other) const;
+	UE_API bool operator== (const FProxyEntry& Other) const;
+	UE_API bool operator< (const FProxyEntry& Other) const;
 	
 	UPROPERTY(EditAnywhere, Category = "Data")
 	TObjectPtr<UProxyAsset> Proxy;
@@ -42,7 +44,7 @@ struct PROXYTABLE_API FProxyEntry
 	UPROPERTY(EditAnywhere, NoClear, Category = "Data")
 	TArray<FProxyStructOutput> OutputStructData;
 
-	const FGuid GetGuid() const;
+	UE_API const FGuid GetGuid() const;
 };
 
 #if WITH_EDITORONLY_DATA
@@ -52,7 +54,7 @@ inline uint32 GetTypeHash(const FProxyEntry& Entry) { return GetTypeHash(Entry.G
 DECLARE_MULTICAST_DELEGATE(FProxyTableChanged);
 
 USTRUCT()
-struct PROXYTABLE_API FRuntimeProxyValue
+struct FRuntimeProxyValue
 {
 	GENERATED_BODY()
 
@@ -69,13 +71,13 @@ struct PROXYTABLE_API FRuntimeProxyValue
 /**
 * EXPERIMENTAL: Table mapping of proxy assets to a specific asset.
 */
-UCLASS(BlueprintType, Experimental)
-class PROXYTABLE_API UProxyTable : public UObject
+UCLASS(MinimalAPI, BlueprintType, Experimental)
+class UProxyTable : public UObject
 {
 	GENERATED_UCLASS_BODY()
 public:
 	UProxyTable() {}
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 	UPROPERTY()
 	TArray<FGuid> Keys;
@@ -83,12 +85,12 @@ public:
 	UPROPERTY()
 	TArray<FRuntimeProxyValue> RuntimeValues;
 
-	FObjectChooserBase::EIteratorStatus FindProxyObjectMulti(const FGuid& Key, FChooserEvaluationContext &Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const;
-	UObject* FindProxyObject(const FGuid& Key, FChooserEvaluationContext& Context) const;
+	UE_API FObjectChooserBase::EIteratorStatus FindProxyObjectMulti(const FGuid& Key, FChooserEvaluationContext &Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const;
+	UE_API UObject* FindProxyObject(const FGuid& Key, FChooserEvaluationContext& Context) const;
 
-	FObjectChooserBase::EIteratorStatus IterateProxyObjects(const FGuid& Key, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const;
+	UE_API FObjectChooserBase::EIteratorStatus IterateProxyObjects(const FGuid& Key, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const;
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
 public:
 	FProxyTableChanged OnProxyTableChanged;
@@ -99,11 +101,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Inheritance")
 	TArray<TObjectPtr<UProxyTable>> InheritEntriesFrom;
 
-	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 private:
-	void BuildRuntimeData();
+	UE_API void BuildRuntimeData();
 	TArray<TWeakObjectPtr<UProxyTable>> TableDependencies;
 	TArray<TWeakObjectPtr<UProxyAsset>> ProxyDependencies;
 #endif
 
 };
+
+#undef UE_API

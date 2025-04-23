@@ -5,11 +5,13 @@
 #include "Chaos/ChaosEngineInterface.h"
 #include "SimModule/SimulationModuleBase.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 namespace Chaos
 {
 
 /** Suspension world ray/shape trace start and end positions */
-struct CHAOSVEHICLESCORE_API FSpringTrace
+struct FSpringTrace
 {
 	FVector Start;
 	FVector End;
@@ -28,7 +30,7 @@ struct CHAOSVEHICLESCORE_API FSpringTrace
 };
 
 /** Suspension target point data. */
-struct CHAOSVEHICLESCORE_API FSuspensionTargetPoint
+struct FSuspensionTargetPoint
 {
 	FSuspensionTargetPoint() {}
 
@@ -56,7 +58,7 @@ struct CHAOSVEHICLESCORE_API FSuspensionTargetPoint
 	TEnumAsByte<EPhysicalSurface> SurfaceType = EPhysicalSurface::SurfaceType_Default;
 };
 
-class CHAOSVEHICLESCORE_API FSuspensionBaseInterface 
+class FSuspensionBaseInterface 
 	: public ISimulationModuleBase
 	, public TSimulationModuleTypeable<FSuspensionBaseInterface>
 {
@@ -67,7 +69,7 @@ public:
 
 	virtual ~FSuspensionBaseInterface() {}
 
-	virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override;
+	UE_API virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override;
 
 	virtual float GetMaxSpringLength() const = 0;
 	
@@ -76,7 +78,7 @@ public:
 	
 	virtual void GetWorldRaycastLocation(const FTransform& BodyTransform, float WheelRadius, FSpringTrace& OutTrace) = 0;
 
-	void SetTargetPoint(const FSuspensionTargetPoint& InTargetPoint);
+	UE_API void SetTargetPoint(const FSuspensionTargetPoint& InTargetPoint);
 	const FSuspensionTargetPoint& GetTargetPoint() const { return TargetPoint; }
 	bool IsWheelInContact() const { return TargetPoint.bWheelInContact; }
 	
@@ -105,3 +107,5 @@ private:
 
 
 } // namespace Chaos
+
+#undef UE_API

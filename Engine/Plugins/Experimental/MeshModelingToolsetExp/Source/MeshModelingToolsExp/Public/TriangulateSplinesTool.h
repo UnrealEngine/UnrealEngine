@@ -12,12 +12,14 @@
 
 #include "TriangulateSplinesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 /**
  * Parameters for controlling the spline triangulation
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UTriangulateSplinesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UTriangulateSplinesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -71,24 +73,24 @@ public:
 /**
  * Tool to create a mesh by triangulating the shapes outlined or traced by a set of selected Spline Components, with optional offset and extrusion
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UTriangulateSplinesTool : public UBaseMeshFromSplinesTool
+UCLASS(MinimalAPI)
+class UTriangulateSplinesTool : public UBaseMeshFromSplinesTool
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
-	virtual FString GeneratedAssetBaseName() const override;
-	virtual FText TransactionName() const override;
+	UE_API virtual FString GeneratedAssetBaseName() const override;
+	UE_API virtual FText TransactionName() const override;
 
 protected:
-	virtual void OnSplineUpdate() override;
+	UE_API virtual void OnSplineUpdate() override;
 
 private:
 
@@ -107,15 +109,16 @@ private:
 };
 
 
-UCLASS(Transient)
-class MESHMODELINGTOOLSEXP_API UTriangulateSplinesToolBuilder : public UBaseMeshFromSplinesToolBuilder
+UCLASS(MinimalAPI, Transient)
+class UTriangulateSplinesToolBuilder : public UBaseMeshFromSplinesToolBuilder
 {
 	GENERATED_BODY()
 
 public:
 	/** @return new Tool instance initialized with selected spline source(s) */
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
 
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "Serialization/MemoryReader.h"
 #include "OutputObjectColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 struct FBindingChainElement;
 
 USTRUCT(DisplayName = "Output Object", Meta = (Category = "Output", Tooltip = "A column which writes an Object reference."))
@@ -21,11 +23,11 @@ struct FChooserOutputObjectRowData
 };
 
 USTRUCT(DisplayName = "Output Object", Meta = (Category = "Output", Tooltip = "A column which an Object Reference."))
-struct CHOOSER_API FOutputObjectColumn : public FChooserColumnBase
+struct FOutputObjectColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 
-	FOutputObjectColumn();
+	UE_API FOutputObjectColumn();
 
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterObjectBase"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -46,11 +48,11 @@ struct CHOOSER_API FOutputObjectColumn : public FChooserColumnBase
 
 	virtual bool HasFilters() const override { return false; }
 	virtual bool HasOutputs() const override { return true; }
-	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
+	UE_API virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
 
 #if WITH_EDITOR
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 	virtual void CopyFallback(FChooserColumnBase& SourceColumn) override { FallbackValue = static_cast<FOutputObjectColumn&>(SourceColumn).FallbackValue; }
 #endif
 	
@@ -66,7 +68,7 @@ struct CHOOSER_API FOutputObjectColumn : public FChooserColumnBase
 
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterObjectBase);
 
-	virtual void Compile(IHasContextClass* Owner, bool bForce) override;
+	UE_API virtual void Compile(IHasContextClass* Owner, bool bForce) override;
 
 #if WITH_EDITORONLY_DATA
 	virtual void PostLoad() override
@@ -80,3 +82,5 @@ struct CHOOSER_API FOutputObjectColumn : public FChooserColumnBase
 	}
 #endif
 };
+
+#undef UE_API

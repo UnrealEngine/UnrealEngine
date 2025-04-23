@@ -5,6 +5,8 @@
 #include "MoveLibrary/MovementUtilsTypes.h"
 #include "InstantMovementEffect.generated.h"
 
+#define UE_API MOVER_API
+
 class UMoverComponent;
 class UMoverSimulation;
 struct FMoverTimeStep;
@@ -42,7 +44,7 @@ struct FApplyMovementEffectParams_Async
  * Multiple Instant Movement Effects can be active at the time
  */
 USTRUCT(BlueprintInternalUseOnly)
-struct MOVER_API FInstantMovementEffect
+struct FInstantMovementEffect
 {
 	GENERATED_BODY()
 
@@ -51,13 +53,13 @@ struct MOVER_API FInstantMovementEffect
 	virtual ~FInstantMovementEffect() { }
 	
 	// @return newly allocated copy of this FInstantMovementEffect. Must be overridden by child classes
-	virtual FInstantMovementEffect* Clone() const;
+	UE_API virtual FInstantMovementEffect* Clone() const;
 
-	virtual void NetSerialize(FArchive& Ar);
+	UE_API virtual void NetSerialize(FArchive& Ar);
 
-	virtual UScriptStruct* GetScriptStruct() const;
+	UE_API virtual UScriptStruct* GetScriptStruct() const;
 
-	virtual FString ToSimpleString() const;
+	UE_API virtual FString ToSimpleString() const;
 
 	virtual void AddReferencedObjects(class FReferenceCollector& Collector) {}
 
@@ -74,3 +76,5 @@ struct TStructOpsTypeTraits< FInstantMovementEffect > : public TStructOpsTypeTra
 		WithCopy = true
 	};
 };
+
+#undef UE_API

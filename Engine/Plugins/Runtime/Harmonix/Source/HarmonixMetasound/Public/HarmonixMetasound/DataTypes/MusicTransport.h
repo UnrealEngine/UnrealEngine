@@ -9,6 +9,8 @@
 #include "MusicSeekRequest.h"
 #include "Templates/Function.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace HarmonixMetasound
 {
 	enum class EMusicPlayerTransportRequest : uint8
@@ -24,7 +26,7 @@ namespace HarmonixMetasound
 		Count
 	};
 
-	struct HARMONIXMETASOUND_API FMusicTransportEvent
+	struct FMusicTransportEvent
 	{
 		Metasound::FTime Time;
 		EMusicPlayerTransportRequest Request;
@@ -34,18 +36,18 @@ namespace HarmonixMetasound
 	DECLARE_METASOUND_DATA_REFERENCE_ALIAS_TYPES(FMusicTransportEvent, FMusicTransportEventTypeInfo, FMusicTransportEventReadRef, FMusicTransportEventWriteRef)
 
 
-	class HARMONIXMETASOUND_API FMusicTransportEventStream
+	class FMusicTransportEventStream
 	{
 	public:
-		FMusicTransportEventStream(const Metasound::FOperatorSettings& InSettings);
+		UE_API FMusicTransportEventStream(const Metasound::FOperatorSettings& InSettings);
 
-		void AddTransportRequest(EMusicPlayerTransportRequest InRequest, int32 AtSampleIndex);
-		void AddSeekRequest(int32 AtSampleIndex, const FMusicSeekTarget& Target);
+		UE_API void AddTransportRequest(EMusicPlayerTransportRequest InRequest, int32 AtSampleIndex);
+		UE_API void AddSeekRequest(int32 AtSampleIndex, const FMusicSeekTarget& Target);
 
 		/** Advance internal frame counters by block size. */
-		void AdvanceBlock();
+		UE_API void AdvanceBlock();
 	
-		void Reset();
+		UE_API void Reset();
 
 		struct FRequestEvent
 		{
@@ -92,30 +94,30 @@ namespace HarmonixMetasound
 
 	FString HARMONIXMETASOUND_API MusicPlayerTransportStateToString(EMusicPlayerTransportState State);
 
-	class HARMONIXMETASOUND_API FMusicTransportControllable
+	class FMusicTransportControllable
 	{
 	public:
-		FMusicTransportControllable(EMusicPlayerTransportState InitialState);
+		UE_API FMusicTransportControllable(EMusicPlayerTransportState InitialState);
 
 		using FTransportInitFn = TUniqueFunction<EMusicPlayerTransportState(EMusicPlayerTransportState)>;
-		void Init(const FMusicTransportEventStream& TransportEventStream, FTransportInitFn&& InitFn);
+		UE_API void Init(const FMusicTransportEventStream& TransportEventStream, FTransportInitFn&& InitFn);
 
 		EMusicPlayerTransportState GetTransportState() const { return TransportState; }
 		void SetTransportState(EMusicPlayerTransportState NewState) { TransportState = NewState; }
-		EMusicPlayerTransportState GetNextTransportState(EMusicPlayerTransportState DesiredState) const;
+		UE_API EMusicPlayerTransportState GetNextTransportState(EMusicPlayerTransportState DesiredState) const;
 		
 		using TransportSpanProcessor = TUniqueFunction<EMusicPlayerTransportState(int32,int32,EMusicPlayerTransportState)>;
 		// post processor gets called immediately after the SpanProcessor so that the TransportState has been updated
 		using TransportSpanPostProcessor = TUniqueFunction<void(int32, int32, EMusicPlayerTransportState)>;
-		void ExecuteTransportSpans(FMusicTransportEventStreamReadRef& InTransportPin, int32 InBlockSize, TransportSpanProcessor& Callback);
-		void ExecuteTransportSpans(FMusicTransportEventStreamReadRef& InTransportPin, int32 InBlockSize, TransportSpanProcessor& Callback, TransportSpanPostProcessor& PostProcessor);
+		UE_API void ExecuteTransportSpans(FMusicTransportEventStreamReadRef& InTransportPin, int32 InBlockSize, TransportSpanProcessor& Callback);
+		UE_API void ExecuteTransportSpans(FMusicTransportEventStreamReadRef& InTransportPin, int32 InBlockSize, TransportSpanProcessor& Callback, TransportSpanPostProcessor& PostProcessor);
 
-		static FString StateToString(EMusicPlayerTransportState S);
+		static UE_API FString StateToString(EMusicPlayerTransportState S);
 
 	protected:
-		EMusicPlayerTransportState GetDesiredState(EMusicPlayerTransportRequest Request) const;
+		UE_API EMusicPlayerTransportState GetDesiredState(EMusicPlayerTransportRequest Request) const;
 		
-		bool IsEffectivelyStopped() const;
+		UE_API bool IsEffectivelyStopped() const;
 
 		bool ReceivedSeekWhileStopped() const { return bReceivedSeekWhileStopped; }
 
@@ -130,3 +132,5 @@ DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(HarmonixMetasound::FMusicTrans
 
 // Declare reference types OUT of the namespace...
 DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(HarmonixMetasound::FMusicTransportEventStream, HARMONIXMETASOUND_API)
+
+#undef UE_API

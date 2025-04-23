@@ -8,6 +8,8 @@
 
 #include "CustomizableObjectStreamedResourceData.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 
 
 /**
@@ -16,7 +18,7 @@
  * This allows you to load large resource data on demand, instead of having it always loaded.
  */
 USTRUCT()
-struct CUSTOMIZABLEOBJECT_API FCustomizableObjectStreamedResourceData
+struct FCustomizableObjectStreamedResourceData
 {
 	GENERATED_BODY()
 
@@ -25,7 +27,7 @@ public:
 
 #if WITH_EDITOR
 	/** Streamed data can only be constructed in the editor */
-	FCustomizableObjectStreamedResourceData(UCustomizableObjectResourceDataContainer* InContainer);
+	UE_API FCustomizableObjectStreamedResourceData(UCustomizableObjectResourceDataContainer* InContainer);
 
 	/**
 	 * Clears the hard reference to the container, so that it's not forced to load as soon as this
@@ -34,7 +36,7 @@ public:
 	 * Note that the container may not have been moved to its new path yet, so don't try to load
 	 * the container from the given path here.
 	 */
-	void ConvertToSoftReferenceForCooking();
+	UE_API void ConvertToSoftReferenceForCooking();
 #endif // WITH_EDITOR
 
 	/**
@@ -42,14 +44,14 @@ public:
 	 *
 	 * The data will stay loaded until Unload is called.
 	 */
-	bool IsLoaded() const;
+	UE_API bool IsLoaded() const;
 
 	/**
 	 * Returns the data, as long as it's loaded.
 	 *
 	 * If the data isn't loaded, an assertion will fail.
 	 */
-	const FCustomizableObjectResourceData& GetLoadedData() const;
+	UE_API const FCustomizableObjectResourceData& GetLoadedData() const;
 
 	/**
 	 * Release this struct's hard reference to the loaded data.
@@ -60,7 +62,7 @@ public:
 	 * Note that in editor builds streamed Resource Data must always be loaded due to the package
 	 * structure, and therefore this function has no effect in editor builds.
 	 */
-	void Release();
+	UE_API void Release();
 
 	/**
 	 * To stream this data in, load the object at the path returned by GetPath and then pass it
@@ -69,7 +71,7 @@ public:
 	const TSoftObjectPtr<UCustomizableObjectResourceDataContainer>& GetPath() const { return ContainerPath; }
 
 	/** Keep a strong reference to the struct. */	
-	void Hold();
+	UE_API void Hold();
 
 private:
 	UPROPERTY()
@@ -78,3 +80,5 @@ private:
 	UPROPERTY()
 	TObjectPtr<const UCustomizableObjectResourceDataContainer> Container;
 };
+
+#undef UE_API

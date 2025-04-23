@@ -14,7 +14,7 @@ class UPoseSearchDatabase;
 // the query needs to find all the other interacting characters within BroadPhaseRadius, and reach a maximum cost of MaxCost
 // Experimental, this feature might be removed without warning, not for production use
 USTRUCT(Experimental, BlueprintType, Category = "Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchInteractionAvailability
+struct FPoseSearchInteractionAvailability
 {
 	GENERATED_BODY()
 

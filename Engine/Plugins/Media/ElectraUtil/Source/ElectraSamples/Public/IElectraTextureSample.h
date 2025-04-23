@@ -12,12 +12,14 @@
 
 #include "MediaVideoDecoderOutput.h"
 
-class ELECTRASAMPLES_API IElectraTextureSampleBase
+#define UE_API ELECTRASAMPLES_API
+
+class IElectraTextureSampleBase
 	: public IMediaTextureSample
 	, public IMediaPoolable
 {
 public:
-	void Initialize(FVideoDecoderOutput* InVideoDecoderOutput);
+	UE_API void Initialize(FVideoDecoderOutput* InVideoDecoderOutput);
 
 	virtual bool IsCacheable() const override
 	{
@@ -25,15 +27,15 @@ public:
 	}
 
 #if !UE_SERVER
-	virtual void InitializePoolable() override;
-	virtual void ShutdownPoolable() override;
+	UE_API virtual void InitializePoolable() override;
+	UE_API virtual void ShutdownPoolable() override;
 #endif
 
-	virtual FIntPoint GetDim() const override;
-	virtual FIntPoint GetOutputDim() const override;
+	UE_API virtual FIntPoint GetDim() const override;
+	UE_API virtual FIntPoint GetOutputDim() const override;
 
-	virtual FMediaTimeStamp GetTime() const override;
-	virtual FTimespan GetDuration() const override;
+	UE_API virtual FMediaTimeStamp GetTime() const override;
+	UE_API virtual FTimespan GetDuration() const override;
 
 	virtual TOptional<FTimecode> GetTimecode() const override
 	{
@@ -54,20 +56,20 @@ public:
 		return (EMediaOrientation)VideoDecoderOutput->GetOrientation();
 	}
 
-	virtual bool IsOutputSrgb() const override;
-	virtual const FMatrix& GetYUVToRGBMatrix() const override;
-	virtual bool GetFullRange() const override;
+	UE_API virtual bool IsOutputSrgb() const override;
+	UE_API virtual const FMatrix& GetYUVToRGBMatrix() const override;
+	UE_API virtual bool GetFullRange() const override;
 
-	virtual FMatrix44f GetSampleToRGBMatrix() const override;
-	virtual const UE::Color::FColorSpace& GetSourceColorSpace() const override;
-	virtual UE::Color::EEncoding GetEncodingType() const override;
-	virtual float GetHDRNitsNormalizationFactor() const override;
-	virtual bool GetDisplayMasteringLuminance(float& OutMin, float& OutMax) const override;
-	virtual TOptional<UE::Color::FColorSpace> GetDisplayMasteringColorSpace() const override;
-	virtual bool GetMaxLuminanceLevels(uint16& OutCLL, uint16& OutFALL) const override;
-	virtual MediaShaders::EToneMapMethod GetToneMapMethod() const override;
+	UE_API virtual FMatrix44f GetSampleToRGBMatrix() const override;
+	UE_API virtual const UE::Color::FColorSpace& GetSourceColorSpace() const override;
+	UE_API virtual UE::Color::EEncoding GetEncodingType() const override;
+	UE_API virtual float GetHDRNitsNormalizationFactor() const override;
+	UE_API virtual bool GetDisplayMasteringLuminance(float& OutMin, float& OutMax) const override;
+	UE_API virtual TOptional<UE::Color::FColorSpace> GetDisplayMasteringColorSpace() const override;
+	UE_API virtual bool GetMaxLuminanceLevels(uint16& OutCLL, uint16& OutFALL) const override;
+	UE_API virtual MediaShaders::EToneMapMethod GetToneMapMethod() const override;
 
-	virtual void SetTime(const FMediaTimeStamp& InTime);
+	UE_API virtual void SetTime(const FMediaTimeStamp& InTime);
 
 protected:
 	virtual float GetSampleDataScale(bool b10Bit) const { return 1.0f; }
@@ -98,3 +100,5 @@ protected:
 	uint16 MaxCLL;
 	uint16 MaxFALL;
 };
+
+#undef UE_API

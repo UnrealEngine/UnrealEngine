@@ -6,6 +6,8 @@
 #include "Chaos/ParticleHandleFwd.h"
 #include "GeometryCollection/ManagedArray.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 enum class EForceFlags : uint32
 {
 	None = 0, // No flags.
@@ -22,7 +24,7 @@ ENUM_CLASS_FLAGS(EForceFlags);
 
 class FGeometryCollectionPhysicsProxy;
 
-class CHAOSVEHICLESCORE_API FDeferredForcesModular
+class FDeferredForcesModular
 {
 public:
 
@@ -164,9 +166,9 @@ public:
 		ApplyImpulseAtPositionDatas.Add(ApplyImpulseAtPositionDataIn);
 	}	
 
-	Chaos::FPBDRigidParticleHandle* GetParticleFromUniqueIndex(int32 ParticleUniqueIdx, const TArray<Chaos::FPBDRigidParticleHandle*>& Particles) const;
+	UE_API Chaos::FPBDRigidParticleHandle* GetParticleFromUniqueIndex(int32 ParticleUniqueIdx, const TArray<Chaos::FPBDRigidParticleHandle*>& Particles) const;
 
-	Chaos::FPBDRigidParticleHandle* GetParticle(FGeometryCollectionPhysicsProxy* Proxy
+	UE_API Chaos::FPBDRigidParticleHandle* GetParticle(FGeometryCollectionPhysicsProxy* Proxy
 			, int TransformIndex
 			, int32 ParticleIdx
 			, const FVector& PositionalOffset
@@ -175,7 +177,7 @@ public:
 			, const TManagedArray<int32>& Parent
 			, FTransform& TransformOut);
 
-	Chaos::FPBDRigidParticleHandle* GetParticle(FGeometryCollectionPhysicsProxy* Proxy
+	UE_API Chaos::FPBDRigidParticleHandle* GetParticle(FGeometryCollectionPhysicsProxy* Proxy
 		, int TransformIndex
 		, int32 ParticleIdx
 		, const FVector& PositionalOffset
@@ -184,37 +186,37 @@ public:
 		, const TManagedArray<int32>& Parent
 		, FTransform& TransformOut);
 
-	Chaos::FPBDRigidParticleHandle* GetParticle(const FTransform& OffsetTransform
+	UE_API Chaos::FPBDRigidParticleHandle* GetParticle(const FTransform& OffsetTransform
 		, FGeometryCollectionPhysicsProxy* Proxy
 		, int32 ParticleIdx
 		, const FVector& PositionalOffset
 		, FTransform& TransformOut);
 
-	Chaos::FPBDRigidParticleHandle* GetParticle(const FTransform& OffsetTransform
+	UE_API Chaos::FPBDRigidParticleHandle* GetParticle(const FTransform& OffsetTransform
 		, TArray<Chaos::FPBDRigidParticleHandle*>& Particles
 		, TArray<Chaos::FPBDRigidClusteredParticleHandle*>& ClusterParticles
 		, int32 ParticleIdx
 		, const FVector& PositionalOffset
 		, FTransform& TransformOut);
 
-	Chaos::FPBDRigidParticleHandle* GetClusterParticle(TArray<Chaos::FPBDRigidClusteredParticleHandle*>& ClusterParticles);
+	UE_API Chaos::FPBDRigidParticleHandle* GetClusterParticle(TArray<Chaos::FPBDRigidClusteredParticleHandle*>& ClusterParticles);
 
-	void Apply(FGeometryCollectionPhysicsProxy* Proxy
+	UE_API void Apply(FGeometryCollectionPhysicsProxy* Proxy
 		, const TManagedArray<FTransform>& Transforms
 		, const TManagedArray<FTransform>& CollectionMassToLocal
 		, const TManagedArray<int32>& Parent);
 
-	void Apply(FGeometryCollectionPhysicsProxy* Proxy
+	UE_API void Apply(FGeometryCollectionPhysicsProxy* Proxy
 		, const TManagedArray<FTransform3f>& Transforms
 		, const TManagedArray<FTransform>& CollectionMassToLocal
 		, const TManagedArray<int32>& Parent);
 	
-	void Apply(FGeometryCollectionPhysicsProxy* Proxy);
+	UE_API void Apply(FGeometryCollectionPhysicsProxy* Proxy);
 
-	void Apply(TArray<Chaos::FPBDRigidParticleHandle*>& Particles
+	UE_API void Apply(TArray<Chaos::FPBDRigidParticleHandle*>& Particles
 		, TArray<Chaos::FPBDRigidClusteredParticleHandle*>& ClusterParticles);
 
-	void Apply(Chaos::FPBDRigidParticleHandle* Particle);
+	UE_API void Apply(Chaos::FPBDRigidParticleHandle* Particle);
 
 private:
 
@@ -224,10 +226,10 @@ private:
 		, const TManagedArray<FTransform>& CollectionMassToLocal
 		, const TManagedArray<int32>& Parent);
 
-	void AddForceAtPosition(Chaos::FPBDRigidParticleHandle* RigidHandle, const FApplyForceAtPositionData& DataIn, const FTransform& OffsetTransform);
-	void AddTorque(Chaos::FPBDRigidParticleHandle* RigidHandle, const FAddTorqueInRadiansData& DataIn, const FTransform& OffsetTransform);
-	void AddForce(Chaos::FPBDRigidParticleHandle* RigidHandle, const FApplyForceData& DataIn, const FTransform& OffsetTransform);
-	void AddForceAtCOM(Chaos::FPBDRigidParticleHandle* RigidHandle, const FApplyForceAtPositionData& DataIn);
+	UE_API void AddForceAtPosition(Chaos::FPBDRigidParticleHandle* RigidHandle, const FApplyForceAtPositionData& DataIn, const FTransform& OffsetTransform);
+	UE_API void AddTorque(Chaos::FPBDRigidParticleHandle* RigidHandle, const FAddTorqueInRadiansData& DataIn, const FTransform& OffsetTransform);
+	UE_API void AddForce(Chaos::FPBDRigidParticleHandle* RigidHandle, const FApplyForceData& DataIn, const FTransform& OffsetTransform);
+	UE_API void AddForceAtCOM(Chaos::FPBDRigidParticleHandle* RigidHandle, const FApplyForceAtPositionData& DataIn);
 
 	TArray<FApplyForceData> ApplyForceDatas;
 	TArray<FApplyForceAtPositionData> ApplyForceAtCOMDatas;
@@ -239,3 +241,4 @@ private:
 	FTransform ParticleOffsetTransform; // Odd rotation coming through from CU physics bodies
 };
 
+#undef UE_API

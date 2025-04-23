@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -15,7 +15,7 @@ namespace UE::MassNavigation::Debug
 	/** If true, will log all debug draw events regardless of debug entity selection if the visual log recorder is activated */
 	MASSNAVIGATION_API bool ShouldLogEverythingWhenRecording();
 	
-	struct MASSNAVIGATION_API FDebugContext
+	struct FDebugContext
 	{
 		FDebugContext(const FMassExecutionContext& Context, const UObject* InFallbackLogOwner, const FLogCategoryBase& InCategory, const UWorld* InWorld, const FMassEntityHandle InEntity, int32 InEntityIndex)
 			: LogContext(Context, ShouldLogEverythingWhenRecording())

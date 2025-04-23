@@ -23,7 +23,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnLiveLinkShouldDisplaySource, UClass*/
 /**
  * Interface for messaging modules.
  */
-class LIVELINK_API ILiveLinkModule
+class ILiveLinkModule
 	: public IModuleInterface
 {
 public:

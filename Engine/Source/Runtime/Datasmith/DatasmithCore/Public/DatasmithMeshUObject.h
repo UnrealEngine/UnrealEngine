@@ -14,6 +14,8 @@
 
 #include "DatasmithMeshUObject.generated.h"
 
+#define UE_API DATASMITHCORE_API
+
 class FArchive;
 
 USTRUCT()
@@ -27,15 +29,15 @@ public:
 	FRawMeshBulkData RawMeshBulkData;
 };
 
-UCLASS()
-class DATASMITHCORE_API UDatasmithMesh : public UObject
+UCLASS(MinimalAPI)
+class UDatasmithMesh : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	static const TCHAR* GetFileExtension() { return TEXT("udsmesh"); }
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	UPROPERTY()
 	FString MeshName;
@@ -46,3 +48,5 @@ public:
 	UPROPERTY()
 	TArray< FDatasmithMeshSourceModel > SourceModels;
 };
+
+#undef UE_API

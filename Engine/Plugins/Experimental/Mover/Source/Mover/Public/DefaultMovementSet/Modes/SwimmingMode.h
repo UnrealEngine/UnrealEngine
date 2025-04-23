@@ -7,6 +7,8 @@
 
 #include "SwimmingMode.generated.h"
 
+#define UE_API MOVER_API
+
 class UCommonLegacyMovementSettings;
 struct FFloorCheckResult;
 struct FRelativeBaseInfo;
@@ -189,31 +191,33 @@ struct FSwimmingControlSettings
 /**
  * SwimmingMode: a default movement mode for traversing water volumes
  */
-UCLASS(Blueprintable, BlueprintType)
-class MOVER_API USwimmingMode : public UBaseMovementMode
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class USwimmingMode : public UBaseMovementMode
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Water Control")
 	FSwimmingControlSettings SurfaceSwimmingWaterControlSettings;
 
 protected:
-	virtual void OnRegistered(const FName ModeName) override; 
-	virtual void OnUnregistered() override;
+	UE_API virtual void OnRegistered(const FName ModeName) override; 
+	UE_API virtual void OnUnregistered() override;
 
-	virtual bool AttemptJump(float UpwardsSpeed, FMoverTickEndData& Output);
+	UE_API virtual bool AttemptJump(float UpwardsSpeed, FMoverTickEndData& Output);
 
-	void CaptureFinalState(USceneComponent* UpdatedComponent, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const;
+	UE_API void CaptureFinalState(USceneComponent* UpdatedComponent, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const;
 
-	FRelativeBaseInfo UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const;
+	UE_API FRelativeBaseInfo UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const;
 
 	TObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
 
 	float OriginalCapsuleHalfHeight = 75.f;
 };
+
+#undef UE_API

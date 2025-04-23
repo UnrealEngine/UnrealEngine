@@ -6,6 +6,8 @@
 #include "Types/MVVMObjectVariant.h"
 #include "MVVMCompiledBindingLibrary.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 namespace UE::FieldNotification { struct FFieldId; }
 namespace UE::MVVM { struct FFieldContext; }
 namespace UE::MVVM { struct FFunctionContext; }
@@ -21,7 +23,7 @@ namespace UE::MVVM
 
 /** The info to fetch a list of FProperty or UFunction from a Class that will be needed by bindings. */
 USTRUCT()
-struct MODELVIEWVIEWMODEL_API FMVVMVCompiledFields
+struct FMVVMVCompiledFields
 {
 	GENERATED_BODY()
 	friend UE::MVVM::FCompiledBindingLibraryCompiler;
@@ -57,10 +59,10 @@ public:
 	}
 
 	/** Find the FProperty from the  Class.*/
-	FProperty* GetProperty(FName PropertyName) const;
+	UE_API FProperty* GetProperty(FName PropertyName) const;
 
 	/** Find the UFunction from the Class.*/
-	UFunction* GetFunction(FName FunctionName) const;
+	UE_API UFunction* GetFunction(FName FunctionName) const;
 
 private:
 	UPROPERTY()
@@ -247,16 +249,16 @@ private:
 
 /** Library of all the compiled bindings. */
 USTRUCT()
-struct MODELVIEWVIEWMODEL_API FMVVMCompiledBindingLibrary
+struct FMVVMCompiledBindingLibrary
 {
 	GENERATED_BODY()
 
 	friend UE::MVVM::FCompiledBindingLibraryCompiler;
 
 public:
-	FMVVMCompiledBindingLibrary();
+	UE_API FMVVMCompiledBindingLibrary();
 #if WITH_EDITOR
-	FMVVMCompiledBindingLibrary(FGuid LibraryId);
+	UE_API FMVVMCompiledBindingLibrary(FGuid LibraryId);
 #endif
 
 public:
@@ -270,7 +272,7 @@ public:
 		InvalidCast,
 	};
 
-	static FText LexToText(EExecutionFailingReason Reason);
+	static UE_API FText LexToText(EExecutionFailingReason Reason);
 
 	/** */
 	enum class EConversionFunctionType
@@ -282,11 +284,11 @@ public:
 	};
 
 	/** Fetch the FProperty and UFunction. */
-	void Load();
+	UE_API void Load();
 	/** Release the acquired FProperty and UFunction. */
-	void Unload();
+	UE_API void Unload();
 	/** FProperty and UFunction are fetched. */
-	bool IsLoaded() const;
+	UE_API bool IsLoaded() const;
 
 	/**
 	 * Execute a binding, in one direction.
@@ -294,26 +296,26 @@ public:
 	 * The Source of the binding (ViewModel, UserWidget, Widget, ...) can be provided if already known.
 	 * The Destination or the binding (ViewModel, UserWidget, Widget, ...) can be provided if already known.
 	 */
-	TValueOrError<void, EExecutionFailingReason> Execute(UObject* ExecutionSource, const FMVVMVCompiledBinding& Binding, EConversionFunctionType ConversionType) const;
-	TValueOrError<void, EExecutionFailingReason> ExecuteWithSource(UObject* ExecutionSource, const FMVVMVCompiledBinding& Binding, UObject* Source) const;
+	UE_API TValueOrError<void, EExecutionFailingReason> Execute(UObject* ExecutionSource, const FMVVMVCompiledBinding& Binding, EConversionFunctionType ConversionType) const;
+	UE_API TValueOrError<void, EExecutionFailingReason> ExecuteWithSource(UObject* ExecutionSource, const FMVVMVCompiledBinding& Binding, UObject* Source) const;
 
 	/**
 	 * Evaluate the path to find the container use by a binding.
 	 * ExecutionSource is the View (UserWidget) instance.
 	 * @returns the container and the last segment of the path. The last segment can be a property or a function.
 	 */
-	TValueOrError<UE::MVVM::FFieldContext, void> EvaluateFieldPath(UObject* ExecutionSource, const FMVVMVCompiledFieldPath& FieldPath) const;
+	UE_API TValueOrError<UE::MVVM::FFieldContext, void> EvaluateFieldPath(UObject* ExecutionSource, const FMVVMVCompiledFieldPath& FieldPath) const;
 
 	/** Return a readable version of the FieldPath. */
-	TValueOrError<FString, FString> FieldPathToString(FMVVMVCompiledFieldPath FieldPath, bool bUseDisplayName) const;
+	UE_API TValueOrError<FString, FString> FieldPathToString(FMVVMVCompiledFieldPath FieldPath, bool bUseDisplayName) const;
 
 private:
-	TValueOrError<void, EExecutionFailingReason> ExecuteImpl(UObject* ExecutionSource, const FMVVMVCompiledBinding& Binding, UObject* Source, EConversionFunctionType ConversionType) const;
-	TValueOrError<void, EExecutionFailingReason> ExecuteImpl(UE::MVVM::FFieldContext& Source, UE::MVVM::FFieldContext& Destination, UE::MVVM::FFunctionContext& ConversionFunction, EConversionFunctionType ConversionType) const;
+	UE_API TValueOrError<void, EExecutionFailingReason> ExecuteImpl(UObject* ExecutionSource, const FMVVMVCompiledBinding& Binding, UObject* Source, EConversionFunctionType ConversionType) const;
+	UE_API TValueOrError<void, EExecutionFailingReason> ExecuteImpl(UE::MVVM::FFieldContext& Source, UE::MVVM::FFieldContext& Destination, UE::MVVM::FFunctionContext& ConversionFunction, EConversionFunctionType ConversionType) const;
 
-	TValueOrError<UE::MVVM::FMVVMFieldVariant, void> GetFinalFieldFromPathImpl(UE::MVVM::FObjectVariant CurrentContainer, const FMVVMVCompiledFieldPath& FieldPath) const;
+	UE_API TValueOrError<UE::MVVM::FMVVMFieldVariant, void> GetFinalFieldFromPathImpl(UE::MVVM::FObjectVariant CurrentContainer, const FMVVMVCompiledFieldPath& FieldPath) const;
 
-	bool CanAccessLoadedProperiesAtIndex(int16 index) const;
+	UE_API bool CanAccessLoadedProperiesAtIndex(int16 index) const;
 
 private:
 	struct FLoadedFunction
@@ -349,3 +351,5 @@ private:
 	UPROPERTY()
 	TArray<FName> CompiledFieldNames;
 };
+
+#undef UE_API

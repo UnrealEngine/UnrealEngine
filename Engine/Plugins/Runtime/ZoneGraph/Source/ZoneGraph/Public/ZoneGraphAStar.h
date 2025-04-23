@@ -7,10 +7,12 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphQuery.h"
 
+#define UE_API ZONEGRAPH_API
+
 struct FZoneGraphAStarNode;
 
 /** Warpper around zone graph to be used by FGraphAStar */
-struct ZONEGRAPH_API FZoneGraphAStarWrapper
+struct FZoneGraphAStarWrapper
 {
 	FZoneGraphAStarWrapper(const FZoneGraphStorage& InZoneGraph) 
 		: ZoneGraph(InZoneGraph) 
@@ -25,8 +27,8 @@ struct ZONEGRAPH_API FZoneGraphAStarWrapper
 		return NodeRef != INDEX_NONE;
 	}
 
-	int32 GetNeighbourCountV2(const FZoneGraphAStarNode& Node) const;
-	FNodeRef GetNeighbour(const FZoneGraphAStarNode& Node, const int32 NeighbourIndex) const;
+	UE_API int32 GetNeighbourCountV2(const FZoneGraphAStarNode& Node) const;
+	UE_API FNodeRef GetNeighbour(const FZoneGraphAStarNode& Node, const int32 NeighbourIndex) const;
 	//////////////////////////////////////////////////////////////////////////
 
 protected:
@@ -34,7 +36,7 @@ protected:
 };
 
 /** Node representation for FZoneGraphAStar */
-struct ZONEGRAPH_API FZoneGraphAStarNode : public FGraphAStarDefaultNode<FZoneGraphAStarWrapper>
+struct FZoneGraphAStarNode : public FGraphAStarDefaultNode<FZoneGraphAStarWrapper>
 {
 	typedef FGraphAStarDefaultNode<FZoneGraphAStarWrapper> Super;
 	typedef int32/*lane index type*/ FNodeRef;
@@ -182,7 +184,7 @@ protected:
 };
 
 /** A Star algorithm using lanes on zone graph */
-struct ZONEGRAPH_API FZoneGraphAStar : public FGraphAStar<FZoneGraphAStarWrapper, FGraphAStarDefaultPolicy, FZoneGraphAStarNode>
+struct FZoneGraphAStar : public FGraphAStar<FZoneGraphAStarWrapper, FGraphAStarDefaultPolicy, FZoneGraphAStarNode>
 {
 	typedef FGraphAStar<FZoneGraphAStarWrapper, FGraphAStarDefaultPolicy, FZoneGraphAStarNode> Super;
 
@@ -190,3 +192,5 @@ struct ZONEGRAPH_API FZoneGraphAStar : public FGraphAStar<FZoneGraphAStarWrapper
 		: Super(Graph)
 	{}
 };
+
+#undef UE_API

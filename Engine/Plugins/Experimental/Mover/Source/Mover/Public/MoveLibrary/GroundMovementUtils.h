@@ -7,6 +7,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GroundMovementUtils.generated.h"
 
+#define UE_API MOVER_API
+
 class UMoverComponent;
 struct FMovementRecord;
 struct FFloorCheckResult;
@@ -16,7 +18,7 @@ struct FProposedMove;
 
 // Input parameters for controlled ground movement function
 USTRUCT(BlueprintType)
-struct MOVER_API FGroundMoveParams
+struct FGroundMoveParams
 {
 	GENERATED_BODY()
 
@@ -72,35 +74,35 @@ struct MOVER_API FGroundMoveParams
 /**
  * GroundMovementUtils: a collection of stateless static BP-accessible functions for a variety of ground movement-related operations
  */
-UCLASS()
-class MOVER_API UGroundMovementUtils : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UGroundMovementUtils : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 	
 public:
 	/** Generate a new movement based on move/orientation intents and the prior state, constrained to the ground movement plane. Also applies deceleration friction as necessary. */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FProposedMove ComputeControlledGroundMove(const FGroundMoveParams& InParams);
+	static UE_API FProposedMove ComputeControlledGroundMove(const FGroundMoveParams& InParams);
 	
 	// TODO: Refactor this API for fewer parameters
 	/** Move up steps or slope. Does nothing and returns false if hit surface is invalid for step-up use */
-	static bool TryMoveToStepUp(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, float FloorSweepDistance, const FVector& MoveDelta, const FHitResult& Hit, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutStepDownResult, FMovementRecord& MoveRecord);
+	static UE_API bool TryMoveToStepUp(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, float FloorSweepDistance, const FVector& MoveDelta, const FHitResult& Hit, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutStepDownResult, FMovementRecord& MoveRecord);
 
 	/** Moves vertically to stay within range of the walkable floor. Does nothing and returns false if floor is unwalkable or if already in range. */ 
-	static bool TryMoveToAdjustHeightAboveFloor(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, FMovementRecord& MoveRecord);
+	static UE_API bool TryMoveToAdjustHeightAboveFloor(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, FMovementRecord& MoveRecord);
 
 	/** Attempts to move a component along a surface in the walking mode. Returns the percent of time applied, with 0.0 meaning no movement occurred.
      *  Note: This modifies the normal and calls UMovementUtils::TryMoveToSlideAlongSurface
      */
     UFUNCTION(BlueprintCallable, Category=Mover)
-    static float TryWalkToSlideAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(ref) FHitResult& Hit, bool bHandleImpact, UPARAM(ref) FMovementRecord& MoveRecord, float MaxWalkSlopeCosine, float MaxStepHeight);
+    static UE_API float TryWalkToSlideAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(ref) FHitResult& Hit, bool bHandleImpact, UPARAM(ref) FMovementRecord& MoveRecord, float MaxWalkSlopeCosine, float MaxStepHeight);
 
 	/** Used to change a movement to be along a ramp's surface, typically to prevent slow movement when running up/down a ramp */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector ComputeDeflectedMoveOntoRamp(const FVector& OrigMoveDelta, const FVector& UpDirection, const FHitResult& RampHitResult, float MaxWalkSlopeCosine, const bool bHitFromLineTrace);
+	static UE_API FVector ComputeDeflectedMoveOntoRamp(const FVector& OrigMoveDelta, const FVector& UpDirection, const FHitResult& RampHitResult, float MaxWalkSlopeCosine, const bool bHitFromLineTrace);
 
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static bool CanStepUpOnHitSurface(const FHitResult& Hit);
+	static UE_API bool CanStepUpOnHitSurface(const FHitResult& Hit);
 
 public:	
 	// Threadsafe movement queries
@@ -111,7 +113,7 @@ public:
 	 * Returns the percent of time applied, with 0.0 meaning no movement would occur. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static float TestGroundedMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, bool bHandleImpact, float MaxStepHeight, float MaxWalkSlopeCosine, UPARAM(ref) FHitResult& InOutHit, UPARAM(ref) FMovementRecord& InOutMoveRecord);
+	static UE_API float TestGroundedMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, bool bHandleImpact, float MaxStepHeight, float MaxWalkSlopeCosine, UPARAM(ref) FHitResult& InOutHit, UPARAM(ref) FMovementRecord& InOutMoveRecord);
 
 	/** Tests potential movement of a component up/down to adjust to a walkable floor. Intended for use while performing ground movement. 
 	 * Modifies InOutCurrentFloor to account for adjustments, if any was made
@@ -119,7 +121,7 @@ public:
 	 * Returns new location, including any adjustment if it was made
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector TestMoveToAdjustToFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, UPARAM(ref) FFloorCheckResult& InOutCurrentFloor, UPARAM(ref) FMovementRecord& InOutMoveRecord);
+	static UE_API FVector TestMoveToAdjustToFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, UPARAM(ref) FFloorCheckResult& InOutCurrentFloor, UPARAM(ref) FMovementRecord& InOutMoveRecord);
 
 	/** Tests potential up-and-over movement of a component to overcome a blocking obstacle hit, such as moving up steps or slope.
 	 * Sets OutFloorTestResult with final floor info (optional)
@@ -127,7 +129,9 @@ public:
      * Appends to InOutMoveRecord with any movement substeps
 	 * Returns whether any movement was possible.
 	 */
-	static bool TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, float FloorSweepDistance, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord);
+	static UE_API bool TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, float FloorSweepDistance, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord);
 
 
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "ZoneGraphTypes.h"
 #include "MassZoneGraphPathFollowTask.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 struct FMassStateTreeExecutionContext;
 struct FMassZoneGraphLaneLocationFragment;
 struct FMassMoveTargetFragment;
@@ -24,7 +26,7 @@ namespace UE::MassBehavior
 };
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassZoneGraphTargetLocation
+struct FMassZoneGraphTargetLocation
 {
 	GENERATED_BODY()
 
@@ -72,7 +74,7 @@ struct MASSAIBEHAVIOR_API FMassZoneGraphTargetLocation
  * Follows a path long the current lane to a specified point.
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassZoneGraphPathFollowTaskInstanceData
+struct FMassZoneGraphPathFollowTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -87,20 +89,20 @@ struct MASSAIBEHAVIOR_API FMassZoneGraphPathFollowTaskInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "ZG Path Follow"))
-struct MASSAIBEHAVIOR_API FMassZoneGraphPathFollowTask : public FMassStateTreeTaskBase
+struct FMassZoneGraphPathFollowTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassZoneGraphPathFollowTaskInstanceData;
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); };
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
-	bool RequestPath(FMassStateTreeExecutionContext& Context, const FMassZoneGraphTargetLocation& TargetLocation) const;
+	UE_API bool RequestPath(FMassStateTreeExecutionContext& Context, const FMassZoneGraphTargetLocation& TargetLocation) const;
 
 	TStateTreeExternalDataHandle<FMassZoneGraphLaneLocationFragment> LocationHandle;
 	TStateTreeExternalDataHandle<FMassMoveTargetFragment> MoveTargetHandle;
@@ -111,3 +113,5 @@ protected:
 	TStateTreeExternalDataHandle<FMassMovementParameters> MovementParamsHandle;
 	TStateTreeExternalDataHandle<UZoneGraphSubsystem> ZoneGraphSubsystemHandle;
 };
+
+#undef UE_API

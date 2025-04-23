@@ -4,6 +4,8 @@
 
 #include <CoreMinimal.h>
 
+#define UE_API ELECTRADECODERS_API
+
 namespace ElectraDecodersUtil
 {
 #if !PLATFORM_LITTLE_ENDIAN
@@ -38,15 +40,15 @@ namespace ElectraDecodersUtil
 	}
 
 
-	class ELECTRADECODERS_API FMP4AtomReader
+	class FMP4AtomReader
 	{
 	public:
-		FMP4AtomReader(const void* InDataPtr, int32 InDataSize);
+		UE_API FMP4AtomReader(const void* InDataPtr, int32 InDataSize);
 
-		int32 GetCurrentOffset() const;
-		int32 GetNumBytesRemaining() const;
-		const uint8* GetCurrentDataPointer() const;
-		void SetCurrentOffset(int32 InNewOffset);
+		UE_API int32 GetCurrentOffset() const;
+		UE_API int32 GetNumBytesRemaining() const;
+		UE_API const uint8* GetCurrentDataPointer() const;
+		UE_API void SetCurrentOffset(int32 InNewOffset);
 
 		template <typename T>
 		bool Read(T& value)
@@ -61,14 +63,14 @@ namespace ElectraDecodersUtil
 			return false;
 		}
 
-		bool ReadString(FString& OutString, uint16 NumBytes);
-		bool ReadStringUTF8(FString& OutString, int32 NumBytes);
-		bool ReadStringUTF16(FString& OutString, int32 NumBytes);
-		bool ReadBytes(void* Buffer, int32 NumBytes);
-		bool ReadAsNumber(int64& OutValue, int32 InNumBytes);
-		bool ReadAsNumber(uint64& OutValue, int32 InNumBytes);
-		bool ReadAsNumber(float& OutValue);
-		bool ReadAsNumber(double& OutValue);
+		UE_API bool ReadString(FString& OutString, uint16 NumBytes);
+		UE_API bool ReadStringUTF8(FString& OutString, int32 NumBytes);
+		UE_API bool ReadStringUTF16(FString& OutString, int32 NumBytes);
+		UE_API bool ReadBytes(void* Buffer, int32 NumBytes);
+		UE_API bool ReadAsNumber(int64& OutValue, int32 InNumBytes);
+		UE_API bool ReadAsNumber(uint64& OutValue, int32 InNumBytes);
+		UE_API bool ReadAsNumber(float& OutValue);
+		UE_API bool ReadAsNumber(double& OutValue);
 
 	private:
 		template <typename T>
@@ -76,7 +78,7 @@ namespace ElectraDecodersUtil
 		{
 			return GetFromBigEndian(value);
 		}
-		int32 ReadData(void* IntoBuffer, int32 NumBytesToRead);
+		UE_API int32 ReadData(void* IntoBuffer, int32 NumBytesToRead);
 
 		const uint8* DataPtr = nullptr;
 		int32 DataSize = 0;
@@ -84,3 +86,5 @@ namespace ElectraDecodersUtil
 	};
 
 } // namespace ElectraDecodersUtil
+
+#undef UE_API

@@ -9,7 +9,7 @@ namespace ElectraDecodersUtil
 {
 	namespace VPxVideo
 	{
-		struct ELECTRADECODERS_API FVP9UncompressedHeader
+		struct FVP9UncompressedHeader
 		{
 			uint8 frame_marker = 0;
 			uint8 profile_low_bit = 0;
@@ -96,7 +96,7 @@ namespace ElectraDecodersUtil
 
 
 
-		struct ELECTRADECODERS_API FVP8UncompressedHeader
+		struct FVP8UncompressedHeader
 		{
 			uint8 key_frame = 0;
 			uint8 version = 0;

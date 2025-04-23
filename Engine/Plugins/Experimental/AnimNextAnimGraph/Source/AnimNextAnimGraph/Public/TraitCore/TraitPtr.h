@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	struct FNodeInstance;
@@ -22,37 +24,37 @@ namespace UE::AnimNext
 	 * 
 	 * @see FNodeInstance, FTraitInstanceData
 	 */
-	struct ANIMNEXTANIMGRAPH_API FTraitPtr
+	struct FTraitPtr
 	{
 		// Constructs an invalid pointer handle
 		constexpr FTraitPtr() noexcept = default;
 
 		// Constructs a pointer handle to the provided instance
-		FTraitPtr(FNodeInstance* InNodeInstance, uint32 InTraitIndex);
+		UE_API FTraitPtr(FNodeInstance* InNodeInstance, uint32 InTraitIndex);
 
-		FTraitPtr(const FTraitPtr& TraitPtr);
-		explicit FTraitPtr(const FWeakTraitPtr& TraitPtr);
-		FTraitPtr(FTraitPtr&& TraitPtr) noexcept;
-		~FTraitPtr();
+		UE_API FTraitPtr(const FTraitPtr& TraitPtr);
+		UE_API explicit FTraitPtr(const FWeakTraitPtr& TraitPtr);
+		UE_API FTraitPtr(FTraitPtr&& TraitPtr) noexcept;
+		UE_API ~FTraitPtr();
 
-		FTraitPtr& operator=(const FWeakTraitPtr& TraitPtr);
-		FTraitPtr& operator=(const FTraitPtr& TraitPtr);
-		FTraitPtr& operator=(FTraitPtr&& TraitPtr) noexcept;
+		UE_API FTraitPtr& operator=(const FWeakTraitPtr& TraitPtr);
+		UE_API FTraitPtr& operator=(const FTraitPtr& TraitPtr);
+		UE_API FTraitPtr& operator=(FTraitPtr&& TraitPtr) noexcept;
 
 		// Returns a pointer to the node instance
-		FNodeInstance* GetNodeInstance() const noexcept { return reinterpret_cast<FNodeInstance*>(PackedPointerAndFlags & ~FLAGS_MASK); }
+		UE_API FNodeInstance* GetNodeInstance() const noexcept { return reinterpret_cast<FNodeInstance*>(PackedPointerAndFlags & ~FLAGS_MASK); }
 
 		// Returns the trait index this pointer handle references
-		constexpr uint32 GetTraitIndex() const noexcept { return TraitIndex; }
+		UE_API constexpr uint32 GetTraitIndex() const noexcept { return TraitIndex; }
 
 		// Returns true when the pointer is valid, false otherwise
-		constexpr bool IsValid() const noexcept { return PackedPointerAndFlags != 0; }
+		UE_API constexpr bool IsValid() const noexcept { return PackedPointerAndFlags != 0; }
 
 		// Returns true if this pointer handle is weak, false otherwise
-		constexpr bool IsWeak() const noexcept { return (PackedPointerAndFlags & IS_WEAK_BIT) != 0; }
+		UE_API constexpr bool IsWeak() const noexcept { return (PackedPointerAndFlags & IS_WEAK_BIT) != 0; }
 
 		// Clears the handle and renders it invalid
-		void Reset();
+		UE_API void Reset();
 
 		// Equality and inequality tests
 		bool operator==(const FTraitPtr& RHS) const { return GetNodeInstance() == RHS.GetNodeInstance() && TraitIndex == RHS.TraitIndex; }
@@ -72,7 +74,7 @@ namespace UE::AnimNext
 		};
 
 		// Constructs a pointer handle to the provided instance
-		FTraitPtr(FNodeInstance* InNodeInstance, EFlags InFlags, uint32 InTraitIndex);
+		UE_API FTraitPtr(FNodeInstance* InNodeInstance, EFlags InFlags, uint32 InTraitIndex);
 
 		// Packed pointer value contains a pointer along with flags in the alignment bits
 		// The pointer part points to a node instance
@@ -91,7 +93,7 @@ namespace UE::AnimNext
 	 * 
 	 * @see FTraitPtr
 	 */
-	struct ANIMNEXTANIMGRAPH_API FWeakTraitPtr
+	struct FWeakTraitPtr
 	{
 		// Constructs an invalid weak pointer handle
 		constexpr FWeakTraitPtr() noexcept = default;
@@ -103,19 +105,19 @@ namespace UE::AnimNext
 		{}
 
 		// Constructs a weak pointer handle to the provided instance
-		FWeakTraitPtr(FNodeInstance* InNodeInstance, uint32 InTraitIndex);
+		UE_API FWeakTraitPtr(FNodeInstance* InNodeInstance, uint32 InTraitIndex);
 
 		// Returns a pointer to the node instance
-		constexpr FNodeInstance* GetNodeInstance() const noexcept { return NodeInstance; }
+		UE_API constexpr FNodeInstance* GetNodeInstance() const noexcept { return NodeInstance; }
 
 		// Returns the trait index this pointer handle references
-		constexpr uint32 GetTraitIndex() const noexcept { return TraitIndex; }
+		UE_API constexpr uint32 GetTraitIndex() const noexcept { return TraitIndex; }
 
 		// Returns true when the pointer is valid, false otherwise
-		constexpr bool IsValid() const noexcept { return NodeInstance != nullptr; }
+		UE_API constexpr bool IsValid() const noexcept { return NodeInstance != nullptr; }
 
 		// Clears the handle and renders it invalid
-		void Reset();
+		UE_API void Reset();
 
 		// Equality and inequality tests
 		bool operator==(const FWeakTraitPtr& RHS) const { return NodeInstance == RHS.NodeInstance && TraitIndex == RHS.TraitIndex; }
@@ -133,3 +135,5 @@ namespace UE::AnimNext
 	inline bool FTraitPtr::operator==(const FWeakTraitPtr& RHS) const { return GetNodeInstance() == RHS.GetNodeInstance() && TraitIndex == RHS.GetTraitIndex(); }
 	inline bool FTraitPtr::operator!=(const FWeakTraitPtr& RHS) const { return GetNodeInstance() != RHS.GetNodeInstance() || TraitIndex != RHS.GetTraitIndex(); }
 }
+
+#undef UE_API

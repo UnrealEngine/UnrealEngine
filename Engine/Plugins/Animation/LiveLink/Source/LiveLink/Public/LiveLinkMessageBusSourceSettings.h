@@ -6,6 +6,8 @@
 
 #include "LiveLinkMessageBusSourceSettings.generated.h"
 
+#define UE_API LIVELINK_API
+
 
 
 
@@ -13,12 +15,14 @@
  * Settings for LiveLinkMessageBusSource.
  * Used to apply default Evaluation mode from project settings when constructed
  */
-UCLASS()
-class LIVELINK_API ULiveLinkMessageBusSourceSettings : public ULiveLinkSourceSettings
+UCLASS(MinimalAPI)
+class ULiveLinkMessageBusSourceSettings : public ULiveLinkSourceSettings
 {
 public:
 	GENERATED_BODY()
 
 public:
-	ULiveLinkMessageBusSourceSettings();
+	UE_API ULiveLinkMessageBusSourceSettings();
 };
+
+#undef UE_API

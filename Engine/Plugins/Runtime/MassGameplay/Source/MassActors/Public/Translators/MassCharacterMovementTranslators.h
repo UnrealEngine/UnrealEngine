@@ -7,6 +7,8 @@
 #include "MassObserverProcessor.h"
 #include "MassCharacterMovementTranslators.generated.h"
 
+#define UE_API MASSACTORS_API
+
 class UCharacterMovementComponent;
 
 USTRUCT()
@@ -22,17 +24,17 @@ struct FMassCharacterMovementCopyToMassTag : public FMassTag
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSACTORS_API UMassCharacterMovementToMassTranslator : public UMassTranslator
+UCLASS(MinimalAPI)
+class UMassCharacterMovementToMassTranslator : public UMassTranslator
 {
 	GENERATED_BODY()
 
 public:
-	UMassCharacterMovementToMassTranslator();
+	UE_API UMassCharacterMovementToMassTranslator();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
@@ -44,17 +46,17 @@ struct FMassCharacterMovementCopyToActorTag : public FMassTag
 };
 
 
-UCLASS()
-class MASSACTORS_API UMassCharacterMovementToActorTranslator : public UMassTranslator
+UCLASS(MinimalAPI)
+class UMassCharacterMovementToActorTranslator : public UMassTranslator
 {
 	GENERATED_BODY()
 
 public:
-	UMassCharacterMovementToActorTranslator();
+	UE_API UMassCharacterMovementToActorTranslator();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
@@ -66,17 +68,17 @@ struct FMassCharacterOrientationCopyToMassTag : public FMassTag
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSACTORS_API UMassCharacterOrientationToMassTranslator : public UMassTranslator
+UCLASS(MinimalAPI)
+class UMassCharacterOrientationToMassTranslator : public UMassTranslator
 {
 	GENERATED_BODY()
 
 public:
-	UMassCharacterOrientationToMassTranslator();
+	UE_API UMassCharacterOrientationToMassTranslator();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
@@ -88,17 +90,19 @@ struct FMassCharacterOrientationCopyToActorTag : public FMassTag
 };
 
 
-UCLASS()
-class MASSACTORS_API UMassCharacterOrientationToActorTranslator : public UMassTranslator
+UCLASS(MinimalAPI)
+class UMassCharacterOrientationToActorTranslator : public UMassTranslator
 {
 	GENERATED_BODY()
 
 public:
-	UMassCharacterOrientationToActorTranslator();
+	UE_API UMassCharacterOrientationToActorTranslator();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

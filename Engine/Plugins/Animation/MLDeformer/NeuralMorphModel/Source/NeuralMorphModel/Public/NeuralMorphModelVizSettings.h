@@ -13,8 +13,8 @@
  * Even if we have no new properties compared to the morph model, we still need to
  * create this class in order to properly register a detail customization for it in our editor module.
  */
-UCLASS()
-class NEURALMORPHMODEL_API UNeuralMorphModelVizSettings
+UCLASS(MinimalAPI)
+class UNeuralMorphModelVizSettings
 	: public UMLDeformerMorphModelVizSettings
 {
 	GENERATED_BODY()

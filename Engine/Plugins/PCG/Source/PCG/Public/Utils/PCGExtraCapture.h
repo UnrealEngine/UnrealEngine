@@ -5,6 +5,8 @@
 #include "PCGCommon.h"
 #include "UObject/WeakObjectPtr.h" // IWYU pragma: keep
 
+#define UE_API PCG_API
+
 class UPCGComponent;
 class UPCGNode;
 enum class EPCGExecutionPhase : uint8;
@@ -16,7 +18,7 @@ class IPCGElement;
 namespace PCGUtils
 {
 #if WITH_EDITOR
-	struct PCG_API FCallTime
+	struct FCallTime
 	{
 		double PrepareDataStartTime = MAX_dbl;
 		double PrepareDataTime = 0.0;
@@ -38,7 +40,7 @@ namespace PCGUtils
 		double TotalWallTime() const { return ExecutionEndTime - PrepareDataStartTime; }
 	};
 
-	struct PCG_API FCapturedMessage
+	struct FCapturedMessage
 	{
 		int32 Index = 0;
 		FName Namespace;
@@ -46,7 +48,7 @@ namespace PCGUtils
 		ELogVerbosity::Type Verbosity;
 	};
 
-	struct PCG_API FCallTreeInfo
+	struct FCallTreeInfo
 	{
 		const UPCGNode* Node = nullptr;
 		int32 LoopIndex = INDEX_NONE;
@@ -87,18 +89,18 @@ namespace PCGUtils
 		FScopedCallOutputDevice& OutputDevice;
 	};
 
-	class PCG_API FExtraCapture
+	class FExtraCapture
 	{
 	public:
-		void Update(const FScopedCall& InScopedCall);
+		UE_API void Update(const FScopedCall& InScopedCall);
 
-		void ResetCapturedMessages();
+		UE_API void ResetCapturedMessages();
 
 		using TCapturedMessageMap = TMap<TWeakObjectPtr<const UPCGNode>, TArray<FCapturedMessage>>;
 
 		const TCapturedMessageMap& GetCapturedMessages() const { return CapturedMessages; }
 
-		FCallTreeInfo CalculateCallTreeInfo(const IPCGGraphExecutionSource* ExecutionSource, const FPCGStack& RootStack) const;
+		UE_API FCallTreeInfo CalculateCallTreeInfo(const IPCGGraphExecutionSource* ExecutionSource, const FPCGStack& RootStack) const;
 
 	private:
 		TCapturedMessageMap CapturedMessages;
@@ -115,3 +117,5 @@ namespace PCGUtils
 	};
 #endif // WITH_EDITOR
 }
+
+#undef UE_API

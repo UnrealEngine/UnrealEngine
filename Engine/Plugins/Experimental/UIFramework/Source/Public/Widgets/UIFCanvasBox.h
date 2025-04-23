@@ -8,6 +8,8 @@
 
 #include "UIFCanvasBox.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 struct FUIFrameworkWidgetId;
 
 class UUIFrameworkCanvasBox;
@@ -50,7 +52,7 @@ struct FUIFrameworkCanvasBoxSlot : public FUIFrameworkSlotBase
  *
  */
 USTRUCT()
-struct UIFRAMEWORK_API FUIFrameworkCanvasBoxSlotList : public FFastArraySerializer
+struct FUIFrameworkCanvasBoxSlotList : public FFastArraySerializer
 {
 	GENERATED_BODY()
 
@@ -61,15 +63,15 @@ struct UIFRAMEWORK_API FUIFrameworkCanvasBoxSlotList : public FFastArraySerializ
 
 public:
 	//~ Begin of FFastArraySerializer
-	void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
+	UE_API void PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize);
 	//~ End of FFastArraySerializer
 
-	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms);
+	UE_API bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms);
 
-	void AddEntry(FUIFrameworkCanvasBoxSlot Entry);
-	bool RemoveEntry(UUIFrameworkWidget* Widget);
-	FUIFrameworkCanvasBoxSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
-	void ForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func);
+	UE_API void AddEntry(FUIFrameworkCanvasBoxSlot Entry);
+	UE_API bool RemoveEntry(UUIFrameworkWidget* Widget);
+	UE_API FUIFrameworkCanvasBoxSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
+	UE_API void ForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func);
 
 private:
 	UPROPERTY()
@@ -90,33 +92,35 @@ struct TStructOpsTypeTraits<FUIFrameworkCanvasBoxSlotList> : public TStructOpsTy
 /**
  *
  */
-UCLASS(DisplayName="Canvas UIFramework")
-class UIFRAMEWORK_API UUIFrameworkCanvasBox : public UUIFrameworkWidget
+UCLASS(MinimalAPI, DisplayName="Canvas UIFramework")
+class UUIFrameworkCanvasBox : public UUIFrameworkWidget
 {
 	GENERATED_BODY()
 
 	friend FUIFrameworkCanvasBoxSlotList;
 
 public:
-	UUIFrameworkCanvasBox();
+	UE_API UUIFrameworkCanvasBox();
 
 public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void AddWidget(FUIFrameworkCanvasBoxSlot Widget);
+	UE_API void AddWidget(FUIFrameworkCanvasBoxSlot Widget);
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	void RemoveWidget(UUIFrameworkWidget* Widget);
+	UE_API void RemoveWidget(UUIFrameworkWidget* Widget);
 
-	virtual void AuthorityForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func) override;
-	virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget) override;
-	virtual void LocalAddChild(FUIFrameworkWidgetId ChildId) override;
+	UE_API virtual void AuthorityForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func) override;
+	UE_API virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget) override;
+	UE_API virtual void LocalAddChild(FUIFrameworkWidgetId ChildId) override;
 
 private:
-	void AddEntry(FUIFrameworkCanvasBoxSlot Entry);
-	bool RemoveEntry(UUIFrameworkWidget* Widget);
-	FUIFrameworkCanvasBoxSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
+	UE_API void AddEntry(FUIFrameworkCanvasBoxSlot Entry);
+	UE_API bool RemoveEntry(UUIFrameworkWidget* Widget);
+	UE_API FUIFrameworkCanvasBoxSlot* FindEntry(FUIFrameworkWidgetId WidgetId);
 
 private:
 	UPROPERTY(Replicated)
 	FUIFrameworkCanvasBoxSlotList ReplicatedSlotList;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "UIFWidget.generated.h"
 
+#define UE_API UIFRAMEWORK_API
+
 struct FStreamableHandle;
 template <typename ObjectType> class TNonNullPtr;
 
@@ -35,8 +37,8 @@ class IUIFrameworkWidgetWrapperInterface
 /**
  * 
  */
-UCLASS(Abstract, BlueprintType)
-class UIFRAMEWORK_API UUIFrameworkWidget : public UMVVMViewModelBase
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UUIFrameworkWidget : public UMVVMViewModelBase
 {
 	GENERATED_BODY()
 
@@ -44,8 +46,8 @@ class UIFRAMEWORK_API UUIFrameworkWidget : public UMVVMViewModelBase
 	friend FUIFrameworkWidgetTree;
 
 public:
-	UUIFrameworkWidget();
-	UUIFrameworkWidget(const FObjectInitializer& ObjectInitializer);
+	UE_API UUIFrameworkWidget();
+	UE_API UUIFrameworkWidget(const FObjectInitializer& ObjectInitializer);
 
 private:
 	UPROPERTY(BlueprintReadWrite, ReplicatedUsing = "OnRep_IsEnabled", Getter = "IsEnabled", Setter="SetEnabled", Category = "UI Framework", meta = (AllowPrivateAccess = "true"))
@@ -66,8 +68,8 @@ public:
 	{
 		return true;
 	}
-	virtual int32 GetFunctionCallspace(UFunction* Function, FFrame* Stack) override;
-	virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
+	UE_API virtual int32 GetFunctionCallspace(UFunction* Function, FFrame* Stack) override;
+	UE_API virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
 	//~ End UObject
 
 	// Gets the controller that owns the widget
@@ -116,7 +118,7 @@ public:
 		return WidgetTreeOwner;
 	}
 
-	FUIFrameworkWidgetTree* GetWidgetTree() const;
+	UE_API FUIFrameworkWidgetTree* GetWidgetTree() const;
 
 	TSoftClassPtr<UWidget> GetUMGWidgetClass() const
 	{
@@ -145,26 +147,26 @@ public:
 	}
 
 	// Can be used instead of manually calling LocalIsReplicationReady() and AsyncLoadWidgetClass()
-	UWidget* LocalGetOrCreateUMGWidgetIfReady();
+	UE_API UWidget* LocalGetOrCreateUMGWidgetIfReady();
 
-	TSharedPtr<FStreamableHandle> AsyncLoadWidgetClass();
+	UE_API TSharedPtr<FStreamableHandle> AsyncLoadWidgetClass();
 
-	void LocalCreateUMGWidget(IUIFrameworkWidgetTreeOwner* Owner, bool* bDidCreateWidgetPtr = nullptr);
-	virtual void LocalAddChild(FUIFrameworkWidgetId ChildId);
-	void LocalDestroyUMGWidget();
+	UE_API void LocalCreateUMGWidget(IUIFrameworkWidgetTreeOwner* Owner, bool* bDidCreateWidgetPtr = nullptr);
+	UE_API virtual void LocalAddChild(FUIFrameworkWidgetId ChildId);
+	UE_API void LocalDestroyUMGWidget();
 
 	//~ Properties
-	ESlateVisibility GetVisibility() const;
-	void SetVisibility(ESlateVisibility InVisibility);
+	UE_API ESlateVisibility GetVisibility() const;
+	UE_API void SetVisibility(ESlateVisibility InVisibility);
 
-	bool IsEnabled() const;
-	void SetEnabled(bool bEnabled);
+	UE_API bool IsEnabled() const;
+	UE_API void SetEnabled(bool bEnabled);
 
-	bool IsHitTestVisible() const;
-	void SetHitTestVisible(bool bInHitTestVisible);
+	UE_API bool IsHitTestVisible() const;
+	UE_API void SetHitTestVisible(bool bInHitTestVisible);
 
-	double GetRenderOpacity() const;
-	void SetRenderOpacity(double InRenderOpacity);
+	UE_API double GetRenderOpacity() const;
+	UE_API void SetRenderOpacity(double InRenderOpacity);
 
 protected:
 	virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget)
@@ -177,15 +179,15 @@ protected:
 	{
 	}
 
-	void ForceNetUpdate();
+	UE_API void ForceNetUpdate();
 
 private:
 	UFUNCTION()
-	void OnRep_IsEnabled();
+	UE_API void OnRep_IsEnabled();
 	UFUNCTION()
-	void OnRep_Visibility();
+	UE_API void OnRep_Visibility();
 	UFUNCTION()
-	void OnRep_RenderOpacity();
+	UE_API void OnRep_RenderOpacity();
 
 	void AuthoritySetWidgetTreeOwner(IUIFrameworkWidgetTreeOwner* InWidgetTreeOwner)
 	{
@@ -222,3 +224,5 @@ private:
 
 	TSharedPtr<FStreamableHandle> WidgetClassStreamableHandle;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 
 #include "StretcherAndPitchShifterFactoryConfig.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 USTRUCT()
 struct FPitchShifterNameRedirect
 {
@@ -26,13 +28,13 @@ struct FPitchShifterNameRedirect
 	FName NewName;
 };
 
-UCLASS(config = Engine, defaultconfig, meta = (DisplayName = "Pitch Shifter Settings"))
-class HARMONIXDSP_API UStretcherAndPitchShifterFactoryConfig : public UHarmonixDeveloperSettings
+UCLASS(MinimalAPI, config = Engine, defaultconfig, meta = (DisplayName = "Pitch Shifter Settings"))
+class UStretcherAndPitchShifterFactoryConfig : public UHarmonixDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UStretcherAndPitchShifterFactoryConfig();
+	UE_API UStretcherAndPitchShifterFactoryConfig();
 
 	UPROPERTY(config, EditDefaultsOnly, Category = "Factory")
 	TArray<FName> FactoryPriority;
@@ -40,19 +42,19 @@ public:
 	UPROPERTY(config, EditDefaultsOnly, Category = "Factory")
 	FPitchShifterName DefaultFactory;
 
-	void AddFactoryNameRedirect(FName OldName, FName NewName);
+	UE_API void AddFactoryNameRedirect(FName OldName, FName NewName);
 
-	const FPitchShifterNameRedirect* FindFactoryNameRedirect(FName OldName) const;
+	UE_API const FPitchShifterNameRedirect* FindFactoryNameRedirect(FName OldName) const;
 
 public:
 
 #if WITH_EDITORONLY_DATA
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 #endif
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 private:
 
@@ -62,3 +64,5 @@ private:
 	UPROPERTY(config, EditDefaultsOnly, Category = "Factory", Meta=(EditCondition="false"))
 	TArray<FPitchShifterNameRedirect> FactoryNameRedirects;
 };
+
+#undef UE_API

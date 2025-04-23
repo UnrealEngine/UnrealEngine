@@ -9,11 +9,13 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphDisturbanceAnnotation.generated.h"
 
+#define UE_API ZONEGRAPHANNOTATIONS_API
+
 class UZoneGraphSubsystem;
 
 /** Event for indicating an area of disturbance. */
 USTRUCT()
-struct ZONEGRAPHANNOTATIONS_API FZoneGraphDisturbanceArea : public FZoneGraphAnnotationEventBase
+struct FZoneGraphDisturbanceArea : public FZoneGraphAnnotationEventBase
 {
 	GENERATED_BODY()
 
@@ -44,7 +46,7 @@ enum class EZoneGraphObstacleDisturbanceAreaAction : uint8
 
 /** Event for indicating an obstacle. */
 USTRUCT()
-struct ZONEGRAPHANNOTATIONS_API FZoneGraphObstacleDisturbanceArea : public FZoneGraphAnnotationEventBase
+struct FZoneGraphObstacleDisturbanceArea : public FZoneGraphAnnotationEventBase
 {
 	GENERATED_BODY()
 
@@ -71,7 +73,7 @@ struct ZONEGRAPHANNOTATIONS_API FZoneGraphObstacleDisturbanceArea : public FZone
 };
 
 /** Instructions how to escape from one half of a lane. */
-struct ZONEGRAPHANNOTATIONS_API FZoneGraphEscapeLaneSpan
+struct FZoneGraphEscapeLaneSpan
 {
 	/** Representative position of the action, used during graph calculation and debug drawing. */
 	FVector Position = FVector::ZeroVector;
@@ -94,7 +96,7 @@ struct ZONEGRAPHANNOTATIONS_API FZoneGraphEscapeLaneSpan
 };
 
 /** Data describing how to Disturbance a lane, the lane is split in half and each half has its' own Disturbance action and direction. */
-struct ZONEGRAPHANNOTATIONS_API FZoneGraphEscapeLaneAction
+struct FZoneGraphEscapeLaneAction
 {
 	FZoneGraphEscapeLaneAction() = default;
 	FZoneGraphEscapeLaneAction(const int32 InLaneIndex) : LaneIndex(InLaneIndex) {}
@@ -148,13 +150,13 @@ struct FZoneGraphDataEscapeGraph
 /**
  * ZoneGraph Disturbance Annotation
  */
-UCLASS(ClassGroup = AI, BlueprintType, meta = (BlueprintSpawnableComponent))
-class ZONEGRAPHANNOTATIONS_API UZoneGraphDisturbanceAnnotation : public UZoneGraphAnnotationComponent
+UCLASS(MinimalAPI, ClassGroup = AI, BlueprintType, meta = (BlueprintSpawnableComponent))
+class UZoneGraphDisturbanceAnnotation : public UZoneGraphAnnotationComponent
 {
 	GENERATED_BODY()
 
 public:
-	UZoneGraphDisturbanceAnnotation(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UZoneGraphDisturbanceAnnotation(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/** @return Disturbance action for a specific lane, or null of the lane does not have Disturbance action. */
 	const FZoneGraphEscapeLaneAction* GetEscapeAction(const FZoneGraphLaneHandle LaneHandle) const
@@ -166,27 +168,27 @@ public:
 	
 protected:
 
-	virtual void PostSubsystemsInitialized() override;
+	UE_API virtual void PostSubsystemsInitialized() override;
 
-	virtual FZoneGraphTagMask GetAnnotationTags() const override;
+	UE_API virtual FZoneGraphTagMask GetAnnotationTags() const override;
 
-	virtual void TickAnnotation(const float DeltaTime, FZoneGraphAnnotationTagContainer& AnnotationTagContainer) override;
-	virtual void HandleEvents(const FInstancedStructContainer& Events) override;
+	UE_API virtual void TickAnnotation(const float DeltaTime, FZoneGraphAnnotationTagContainer& AnnotationTagContainer) override;
+	UE_API virtual void HandleEvents(const FInstancedStructContainer& Events) override;
 
-	virtual void PostZoneGraphDataAdded(const AZoneGraphData& ZoneGraphData) override;
-	virtual void PreZoneGraphDataRemoved(const AZoneGraphData& ZoneGraphData) override;
+	UE_API virtual void PostZoneGraphDataAdded(const AZoneGraphData& ZoneGraphData) override;
+	UE_API virtual void PreZoneGraphDataRemoved(const AZoneGraphData& ZoneGraphData) override;
 
-	void UpdateDangerLanes();
-	void UpdateAnnotationTags(FZoneGraphAnnotationTagContainer& AnnotationTagContainer);
+	UE_API void UpdateDangerLanes();
+	UE_API void UpdateAnnotationTags(FZoneGraphAnnotationTagContainer& AnnotationTagContainer);
 
 #if UE_ENABLE_DEBUG_DRAWING
-	virtual void DebugDraw(FZoneGraphAnnotationSceneProxy* DebugProxy) override;
-	virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) override;
+	UE_API virtual void DebugDraw(FZoneGraphAnnotationSceneProxy* DebugProxy) override;
+	UE_API virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) override;
 
 	FVector LastDebugDrawLocation = FVector::ZeroVector; 
 #endif // UE_ENABLE_DEBUG_DRAWING
 
-	void CalculateEscapeGraph(FZoneGraphDataEscapeGraph& EscapeGraph);
+	UE_API void CalculateEscapeGraph(FZoneGraphDataEscapeGraph& EscapeGraph);
 
 	/** Tag to mark the lanes that should be fled. */
 	UPROPERTY(Category="Annotation", EditAnywhere)
@@ -231,20 +233,20 @@ protected:
 /**
  * Test for Disturbance Annotation
  */
-UCLASS()
-class ZONEGRAPHANNOTATIONS_API UZoneGraphDisturbanceAnnotationTest : public UZoneGraphAnnotationTest
+UCLASS(MinimalAPI)
+class UZoneGraphDisturbanceAnnotationTest : public UZoneGraphAnnotationTest
 {
 	GENERATED_BODY()
 
 public:
 	
 #if UE_ENABLE_DEBUG_DRAWING
-	virtual FBox CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual void DebugDraw(FDebugRenderSceneProxy* DebugProxy) override;
+	UE_API virtual FBox CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual void DebugDraw(FDebugRenderSceneProxy* DebugProxy) override;
 
 #endif // UE_ENABLE_DEBUG_DRAWING
 
-	virtual void Trigger() override;
+	UE_API virtual void Trigger() override;
 
 protected:
 
@@ -257,3 +259,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Test")
 	float DangerRadius = 500.0f;
 };
+
+#undef UE_API

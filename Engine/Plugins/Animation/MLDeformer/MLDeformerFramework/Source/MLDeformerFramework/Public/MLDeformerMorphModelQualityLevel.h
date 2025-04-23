@@ -11,7 +11,7 @@
  * Each quality level contains the maximum number of active morph targets.
  */
 USTRUCT()
-struct MLDEFORMERFRAMEWORK_API FMLDeformerMorphModelQualityLevel
+struct FMLDeformerMorphModelQualityLevel
 {
 	GENERATED_USTRUCT_BODY()
 

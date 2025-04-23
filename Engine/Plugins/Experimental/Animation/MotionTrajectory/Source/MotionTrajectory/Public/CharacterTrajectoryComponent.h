@@ -7,27 +7,29 @@
 #include "Animation/TrajectoryTypes.h"
 #include "CharacterTrajectoryComponent.generated.h"
 
+#define UE_API MOTIONTRAJECTORY_API
+
 // Component for generating trajectories usable by Motion Matching. This component generates trajectories from ACharacter.
 // This is intended to provide an example and starting point for using Motion Matching with a common setup using the default UCharacterMovementComponent.
 // It is expected work flow to extend or replace this component for projects that use a custom movement component or custom movement modes.
-UCLASS(Blueprintable, BlueprintType, meta = (BlueprintSpawnableComponent), Experimental)
-class MOTIONTRAJECTORY_API UCharacterTrajectoryComponent : public UActorComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, meta = (BlueprintSpawnableComponent), Experimental)
+class UCharacterTrajectoryComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
 	
-	UCharacterTrajectoryComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UCharacterTrajectoryComponent(const FObjectInitializer& ObjectInitializer);
 
 	// Begin UActorComponent Interface
-	virtual void InitializeComponent() override;
-	virtual void UninitializeComponent() override;
-	virtual void BeginPlay() override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void UninitializeComponent() override;
+	UE_API virtual void BeginPlay() override;
 	// End UActorComponent Interface
 
 protected:
 	UFUNCTION()
-	void OnMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity);
+	UE_API void OnMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity);
 
 	// Trajectory stored in world space so it can be directly passed to Motion Matching.
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Trajectory")
@@ -43,3 +45,5 @@ protected:
 
 	uint32 LastUpdateFrameNumber = 0;
 };
+
+#undef UE_API

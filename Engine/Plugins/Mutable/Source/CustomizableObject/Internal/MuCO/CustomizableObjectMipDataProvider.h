@@ -104,7 +104,7 @@ struct FMutableImageOperationData
 
 	uint32 MutableTaskId = FMutableTaskGraph::INVALID_ID;
 
-	struct CUSTOMIZABLEOBJECT_API FPrefetchMemoryCounter
+	struct FPrefetchMemoryCounter
 	{
 		alignas(8) static inline std::atomic<SSIZE_T> Counter{ 0 };
 	};
@@ -158,8 +158,8 @@ public:
 };
 
 
-UCLASS(hidecategories=Object)
-class CUSTOMIZABLEOBJECT_API UMutableTextureMipDataProviderFactory : public UTextureMipDataProviderFactory
+UCLASS(MinimalAPI, hidecategories=Object)
+class UMutableTextureMipDataProviderFactory : public UTextureMipDataProviderFactory
 {
 	GENERATED_UCLASS_BODY()
 

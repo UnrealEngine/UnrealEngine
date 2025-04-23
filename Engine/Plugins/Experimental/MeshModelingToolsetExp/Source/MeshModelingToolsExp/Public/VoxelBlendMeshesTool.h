@@ -8,6 +8,8 @@
 
 #include "VoxelBlendMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 /** CSG-style blend operations */
 UENUM()
@@ -24,8 +26,8 @@ enum class EVoxelBlendOperation : uint8
 /**
  * Properties of the blend operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVoxelBlendMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVoxelBlendMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -62,8 +64,8 @@ public:
 /**
  * Tool to smoothly blend meshes together
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVoxelBlendMeshesTool : public UBaseVoxelTool
+UCLASS(MinimalAPI)
+class UVoxelBlendMeshesTool : public UBaseVoxelTool
 {
 	GENERATED_BODY()
 
@@ -73,18 +75,18 @@ public:
 
 protected:
 
-	virtual void SetupProperties() override;
-	virtual void SaveProperties() override;
+	UE_API virtual void SetupProperties() override;
+	UE_API virtual void SaveProperties() override;
 
-	virtual FString GetCreatedAssetName() const override;
-	virtual FText GetActionName() const override;
+	UE_API virtual FString GetCreatedAssetName() const override;
+	UE_API virtual FText GetActionName() const override;
 
-	virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh) override;
+	UE_API virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh) override;
 
 	// TODO: this tool also needs a warning for meshes w/ open boundaries
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UVoxelBlendMeshesToolProperties> BlendProperties;
@@ -100,8 +102,8 @@ protected:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVoxelBlendMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
+UCLASS(MinimalAPI)
+class UVoxelBlendMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
 {
 	GENERATED_BODY()
 
@@ -115,3 +117,4 @@ public:
 };
 
 
+#undef UE_API

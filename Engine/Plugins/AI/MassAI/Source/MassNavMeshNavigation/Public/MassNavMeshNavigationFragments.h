@@ -9,11 +9,13 @@
 #include "Containers/StaticArray.h"
 #include "MassNavMeshNavigationFragments.generated.h"
 
+#define UE_API MASSNAVMESHNAVIGATION_API
+
 struct FNavCorridor;
 
 /** Navmesh path point data */
 USTRUCT()
-struct MASSNAVMESHNAVIGATION_API FMassNavMeshPathPoint
+struct FMassNavMeshPathPoint
 {
 	GENERATED_BODY()
 
@@ -35,7 +37,7 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshPathPoint
 
 /** Short path used for navmesh navigation */
 USTRUCT()
-struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFragment
+struct FMassNavMeshShortPathFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -65,7 +67,7 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 	}
 
 	/** Fill Points from Corridor. */
-	bool RequestShortPath(const TSharedPtr<FNavCorridor>& InCorridor, const int32 InNavCorridorStartIndex, const uint8 InNumLeadingPoints, const float InEndReachedDistance);
+	UE_API bool RequestShortPath(const TSharedPtr<FNavCorridor>& InCorridor, const int32 InNavCorridorStartIndex, const uint8 InNumLeadingPoints, const float InEndReachedDistance);
 
 	/** Portal points */
 	TStaticArray<FMassNavMeshPathPoint, MaxPoints> Points;
@@ -94,7 +96,7 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 
 /** Current navmesh path */
 USTRUCT()
-struct MASSNAVMESHNAVIGATION_API FMassNavMeshCachedPathFragment : public FMassFragment
+struct FMassNavMeshCachedPathFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -112,10 +114,12 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshCachedPathFragment : public FMassFr
 };
 
 USTRUCT()
-struct MASSNAVMESHNAVIGATION_API FMassNavMeshBoundaryFragment : public FMassFragment
+struct FMassNavMeshBoundaryFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
 	/** MovementTarget position when UMassNavMeshNavigationBoundaryProcessor was last updated. Used to identify when a new update is needed. */
 	FVector LastUpdatePosition = FVector::ZeroVector;
 };
+
+#undef UE_API

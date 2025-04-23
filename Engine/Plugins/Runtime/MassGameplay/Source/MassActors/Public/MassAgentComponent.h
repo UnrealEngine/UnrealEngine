@@ -8,6 +8,8 @@
 #include "MassEntityConfigAsset.h"
 #include "MassAgentComponent.generated.h"
 
+#define UE_API MASSACTORS_API
+
 
 UENUM()
 enum class EAgentComponentState : uint8
@@ -37,48 +39,48 @@ enum class EAgentComponentState : uint8
  * 
  *  @todo use case 2) is currently sitting in a shelved CL of mine. Will be worked on next.
  */
-UCLASS(Blueprintable, ClassGroup = Mass, meta = (BlueprintSpawnableComponent), hidecategories = (Sockets, Collision))
-class MASSACTORS_API UMassAgentComponent : public UActorComponent
+UCLASS(MinimalAPI, Blueprintable, ClassGroup = Mass, meta = (BlueprintSpawnableComponent), hidecategories = (Sockets, Collision))
+class UMassAgentComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UMassAgentComponent();
+	UE_API UMassAgentComponent();
 
 protected:
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
 
 #if WITH_EDITOR
-	virtual void PostInitProperties() override;
-	virtual void PostLoad() override;
-	virtual void PostDuplicate(const bool bDuplicateForPIE) override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(const bool bDuplicateForPIE) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 public:
 	// Support poolable mass agents going into stasis
-	void RegisterWithAgentSubsystem();
-	void UnregisterWithAgentSubsystem();
-	bool IsReadyForPooling() const;
+	UE_API void RegisterWithAgentSubsystem();
+	UE_API void UnregisterWithAgentSubsystem();
+	UE_API bool IsReadyForPooling() const;
 
 	/** @todo to enforce encapsulation we could make this protected and have a UMassAgentSubsystem friend. I'm not sure I like it though. */
 
 	/** Methods handling the state for actors that needs mass entity creation*/
 	FMassEntityHandle GetEntityHandle() const { return AgentHandle; }
-	void SetEntityHandle(const FMassEntityHandle NewHandle);
-	void ClearEntityHandle();
-	void EntityCreationPending();
-	void EntityCreationAborted();
+	UE_API void SetEntityHandle(const FMassEntityHandle NewHandle);
+	UE_API void ClearEntityHandle();
+	UE_API void EntityCreationPending();
+	UE_API void EntityCreationAborted();
 	bool IsEntityPendingCreation() const { return (State == EAgentComponentState::EntityPendingCreation); }
 
 	/** Methods handling the state of puppet actors that needs fragments initialization */
-	void SetPuppetHandle(const FMassEntityHandle NewHandle);
-	void PuppetInitializationPending();
-	void PuppetInitializationDone();
-	void PuppetInitializationAborted();
-	void PuppetUnregistrationDone();
+	UE_API void SetPuppetHandle(const FMassEntityHandle NewHandle);
+	UE_API void PuppetInitializationPending();
+	UE_API void PuppetInitializationDone();
+	UE_API void PuppetInitializationAborted();
+	UE_API void PuppetUnregistrationDone();
 	bool IsPuppetPendingInitialization() const { return (State == EAgentComponentState::PuppetPendingInitialization); }
 	bool IsPuppetReplicationPending() const { return (State == EAgentComponentState::PuppetPendingReplication); }
 	bool IsPuppet() const { return State == EAgentComponentState::PuppetInitialized || State == EAgentComponentState::PuppetPendingInitialization || State == EAgentComponentState::PuppetPaused; }
@@ -87,37 +89,37 @@ public:
 	 * This is only supported in Puppet flow
 	 * @param bPause true to pause or false to unpause
 	 */
-	void PausePuppet(const bool bPause);
+	UE_API void PausePuppet(const bool bPause);
 	/* @return boolean whether this component was paused via PausePuppet method */
 	bool IsPuppetPaused() const { return State == EAgentComponentState::PuppetPaused; }
 
 	/** Methods handling the state of a server replicated puppet */
-	void PuppetReplicationPending();
-	void SetReplicatedPuppetHandle(FMassEntityHandle NewHandle);
-	void ClearReplicatedPuppetHandle();
-	void MakePuppetAReplicatedOrphan();
+	UE_API void PuppetReplicationPending();
+	UE_API void SetReplicatedPuppetHandle(FMassEntityHandle NewHandle);
+	UE_API void ClearReplicatedPuppetHandle();
+	UE_API void MakePuppetAReplicatedOrphan();
 
 	FMassEntityTemplateID GetTemplateID() const { return TemplateID; }
 
 	const FMassEntityConfig& GetEntityConfig() const { return EntityConfig; }
-	void SetEntityConfig(const FMassEntityConfig& InEntityConfig);
+	UE_API void SetEntityConfig(const FMassEntityConfig& InEntityConfig);
 
 	const FMassArchetypeCompositionDescriptor& GetPuppetSpecificAddition() const { return PuppetSpecificAddition; }
 	FMassArchetypeCompositionDescriptor& GetMutablePuppetSpecificAddition() { return PuppetSpecificAddition; }
 
 	/** Registers the component with the owner effectively turning it on. Calling it multiple times won't break anything  */
 	UFUNCTION(BlueprintCallable, Category = Mass)
-	void Enable();
+	UE_API void Enable();
 
 	/** Registers the component with the owner effectively turning it off */
 	UFUNCTION(BlueprintCallable, Category = Mass)
-	void Disable();
+	UE_API void Disable();
 
 	UFUNCTION(BlueprintCallable, Category = Mass)
-	void KillEntity(const bool bDestroyActor);
+	UE_API void KillEntity(const bool bDestroyActor);
 
 	//~ Begin UObject Interface
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//~ End UObject Interface
 
 	FMassNetworkID GetNetID() const
@@ -126,14 +128,14 @@ public:
 	}
 
 	UFUNCTION()
-	virtual void OnRep_NetID();
+	UE_API virtual void OnRep_NetID();
 
 protected:
 
-	void SwitchToState(EAgentComponentState NewState);
-	void SetEntityHandleInternal(const FMassEntityHandle NewHandle);
-	void ClearEntityHandleInternal();
-	void DebugCheckStateConsistency();
+	UE_API void SwitchToState(EAgentComponentState NewState);
+	UE_API void SetEntityHandleInternal(const FMassEntityHandle NewHandle);
+	UE_API void ClearEntityHandleInternal();
+	UE_API void DebugCheckStateConsistency();
 
 	/**
 	 *  Contains all the fragments added to the entity during puppet's initialization. Required for clean up when
@@ -157,3 +159,5 @@ protected:
 	uint32 bAutoRegisterInEditorMode : 1;
 #endif // WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

@@ -9,9 +9,11 @@
 
 #include "MusicEnvironmentMetronome.generated.h"
 
+#define UE_API MUSICENVIRONMENT_API
+
 // This class does not need to be modified.
-UINTERFACE()
-class MUSICENVIRONMENT_API UMusicEnvironmentMetronome : public UMusicEnvironmentClockSource
+UINTERFACE(MinimalAPI)
+class UMusicEnvironmentMetronome : public UMusicEnvironmentClockSource
 {
 	GENERATED_BODY()
 };
@@ -20,13 +22,13 @@ class MUSICENVIRONMENT_API UMusicEnvironmentMetronome : public UMusicEnvironment
  * A music environment system that can spawn metronomes will have to return an 
  * instance of a UObject that implements this interface from its "MovieSceneMetronomeSpawner". 
  */
-class MUSICENVIRONMENT_API IMusicEnvironmentMetronome : public IMusicEnvironmentClockSource
+class IMusicEnvironmentMetronome : public IMusicEnvironmentClockSource
 {
 	GENERATED_BODY()
 
 	// Add interface functions to this class. This is the class that will be inherited to implement this interface.
 public:
-	void SetMusicMap(UFrameBasedMusicMap* InMusicMap);
+	UE_API void SetMusicMap(UFrameBasedMusicMap* InMusicMap);
 
 	virtual bool Initialize(UWorld* InWorld) = 0;
 	virtual void Tick(float DeltaSeconds) = 0;
@@ -36,17 +38,17 @@ public:
 	virtual void Pause() = 0;
 	virtual void Resume() = 0;
 
-	bool SetTempo(float Bpm);
+	UE_API bool SetTempo(float Bpm);
 	virtual float GetCurrentTempo() const = 0;
 	virtual double GetCurrentPositionSeconds() const = 0;
 	
-	void SetSpeed(float Speed);
+	UE_API void SetSpeed(float Speed);
     virtual float GetCurrentSpeed() const = 0;
     	
-	void SetVolume(float InVolumeLinear);
+	UE_API void SetVolume(float InVolumeLinear);
 	virtual float GetCurrentVolume() const = 0;
 
-	void SetMuted(bool bInMuted);
+	UE_API void SetMuted(bool bInMuted);
 	virtual bool IsMuted() const = 0;
 	
 protected:
@@ -58,3 +60,5 @@ protected:
 	
 	TStrongObjectPtr<UFrameBasedMusicMap> MusicMap;
 };
+
+#undef UE_API

@@ -12,6 +12,8 @@
 
 #include "SongMaps.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 class IMidiReader;
 class FStdMidiFileReader;
 class FSongMapReceiver;
@@ -75,112 +77,112 @@ public:
 	}
 };
 
-struct HARMONIXMIDI_API ISongMapEvaluator
+struct ISongMapEvaluator
 {
 public:
-	int32 GetTicksPerQuarterNote() const;
-	float TickToMs(float Tick) const;
-	float MsToTick(float Ms) const;
-	float GetCountInSeconds() const;
+	UE_API int32 GetTicksPerQuarterNote() const;
+	UE_API float TickToMs(float Tick) const;
+	UE_API float MsToTick(float Ms) const;
+	UE_API float GetCountInSeconds() const;
 
 	// tempo
-	const FTempoInfoPoint* GetTempoInfoForMs(float Ms) const;
-	const FTempoInfoPoint* GetTempoInfoForTick(int32 Tick) const;
-	int32 GetTempoPointIndexForTick(int32 Tick) const;
-	const FTempoInfoPoint* GetTempoInfoPoint(int32 PointIndex) const;
-	int32 GetNumTempoChanges() const;
-	int32 GetTempoChangePointTick(int32 PointIndex) const;
-	float GetTempoAtMs(float Ms) const;
-	float GetTempoAtTick(int32 Tick) const;
-	bool TempoMapIsEmpty() const;
+	UE_API const FTempoInfoPoint* GetTempoInfoForMs(float Ms) const;
+	UE_API const FTempoInfoPoint* GetTempoInfoForTick(int32 Tick) const;
+	UE_API int32 GetTempoPointIndexForTick(int32 Tick) const;
+	UE_API const FTempoInfoPoint* GetTempoInfoPoint(int32 PointIndex) const;
+	UE_API int32 GetNumTempoChanges() const;
+	UE_API int32 GetTempoChangePointTick(int32 PointIndex) const;
+	UE_API float GetTempoAtMs(float Ms) const;
+	UE_API float GetTempoAtTick(int32 Tick) const;
+	UE_API bool TempoMapIsEmpty() const;
 
 	// beats
-	const FBeatMapPoint* GetBeatAtMs(float Ms) const;
-	float GetMsAtBeat(float Beat) const;
-	const FBeatMapPoint* GetBeatAtTick(int32 Tick) const;
-	float GetMsPerBeatAtMs(float Ms) const;
-	float GetMsPerBeatAtTick(int32 Tick) const;
-	float GetFractionalBeatAtMs(float Ms) const;
-	float GetFractionalBeatAtTick(float Tick) const;
-	int32 GetBeatIndexAtMs(float Ms) const;
-	int32 GetBeatIndexAtTick(int32 Tick) const;
-	EMusicalBeatType GetBeatTypeAtMs(float Ms) const;
-	EMusicalBeatType GetBeatTypeAtTick(int32 Tick) const;
-	const FBeatMapPoint* GetBeatPointInfoAtTick(int32 Tick, int32* PointIndex = nullptr) const;
+	UE_API const FBeatMapPoint* GetBeatAtMs(float Ms) const;
+	UE_API float GetMsAtBeat(float Beat) const;
+	UE_API const FBeatMapPoint* GetBeatAtTick(int32 Tick) const;
+	UE_API float GetMsPerBeatAtMs(float Ms) const;
+	UE_API float GetMsPerBeatAtTick(int32 Tick) const;
+	UE_API float GetFractionalBeatAtMs(float Ms) const;
+	UE_API float GetFractionalBeatAtTick(float Tick) const;
+	UE_API int32 GetBeatIndexAtMs(float Ms) const;
+	UE_API int32 GetBeatIndexAtTick(int32 Tick) const;
+	UE_API EMusicalBeatType GetBeatTypeAtMs(float Ms) const;
+	UE_API EMusicalBeatType GetBeatTypeAtTick(int32 Tick) const;
+	UE_API const FBeatMapPoint* GetBeatPointInfoAtTick(int32 Tick, int32* PointIndex = nullptr) const;
 
-	float GetBeatInPulseBarAtMs(float Ms) const;
-	float GetBeatInPulseBarAtTick(float Tick) const;
-	int32 GetNumBeatsInPulseBarAtMs(float Ms) const;
-	int32 GetNumBeatsInPulseBarAtTick(int32 Tick) const;
-	bool BeatMapIsEmpty() const;
+	UE_API float GetBeatInPulseBarAtMs(float Ms) const;
+	UE_API float GetBeatInPulseBarAtTick(float Tick) const;
+	UE_API int32 GetNumBeatsInPulseBarAtMs(float Ms) const;
+	UE_API int32 GetNumBeatsInPulseBarAtTick(int32 Tick) const;
+	UE_API bool BeatMapIsEmpty() const;
 
 	// bars
-	int32 GetStartBar() const;
-	int32 GetNumTimeSignatureChanges() const;
-	const FTimeSignature* GetTimeSignatureAtMs(float Ms) const;
-	const FTimeSignature* GetTimeSignatureAtTick(int32 Tick) const;
-	int32 GetTimeSignaturePointIndexForTick(int32 Tick) const;
-	const FTimeSignature* GetTimeSignatureAtBar(int32 Bar) const;
-	const FTimeSignaturePoint* GetTimeSignaturePointAtTick(int32 Tick) const;
-	const FTimeSignaturePoint* GetTimeSignaturePoint(int32 PointIndex) const;
-	int32 GetTimeSignatureChangePointTick(int32 PointIndex);
-	float GetBarIncludingCountInAtMs(float Ms) const;
-	float GetBarIncludingCountInAtTick(float Tick) const;
-	float GetMsPerBarAtMs(float Ms) const;
-	float GetMsPerBarAtTick(float Tick) const;
-	bool BarMapIsEmpty() const;
-	FMusicTimestamp TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar = nullptr) const;
-	int32 BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
-	int32 BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const;
-	float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
-	int32 TickToBarIncludingCountIn(int32 Tick) const;
-	float TickToFractionalBarIncludingCountIn(float Tick) const;
-	void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
-	int32 CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const;
-	int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const;
-	float MusicTimestampToTick(const FMusicTimestamp& Timestamp) const;
-	int32 MusicTimestampBarToTick(int32 BarNumber, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
+	UE_API int32 GetStartBar() const;
+	UE_API int32 GetNumTimeSignatureChanges() const;
+	UE_API const FTimeSignature* GetTimeSignatureAtMs(float Ms) const;
+	UE_API const FTimeSignature* GetTimeSignatureAtTick(int32 Tick) const;
+	UE_API int32 GetTimeSignaturePointIndexForTick(int32 Tick) const;
+	UE_API const FTimeSignature* GetTimeSignatureAtBar(int32 Bar) const;
+	UE_API const FTimeSignaturePoint* GetTimeSignaturePointAtTick(int32 Tick) const;
+	UE_API const FTimeSignaturePoint* GetTimeSignaturePoint(int32 PointIndex) const;
+	UE_API int32 GetTimeSignatureChangePointTick(int32 PointIndex);
+	UE_API float GetBarIncludingCountInAtMs(float Ms) const;
+	UE_API float GetBarIncludingCountInAtTick(float Tick) const;
+	UE_API float GetMsPerBarAtMs(float Ms) const;
+	UE_API float GetMsPerBarAtTick(float Tick) const;
+	UE_API bool BarMapIsEmpty() const;
+	UE_API FMusicTimestamp TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar = nullptr) const;
+	UE_API int32 BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
+	UE_API int32 BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const;
+	UE_API float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
+	UE_API int32 TickToBarIncludingCountIn(int32 Tick) const;
+	UE_API float TickToFractionalBarIncludingCountIn(float Tick) const;
+	UE_API void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
+	UE_API int32 CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const;
+	UE_API int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const;
+	UE_API float MusicTimestampToTick(const FMusicTimestamp& Timestamp) const;
+	UE_API int32 MusicTimestampBarToTick(int32 BarNumber, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 
 	// sections
-	const TArray<FSongSection>& GetSections() const;
-	int32 GetNumSections() const;
-	float GetSectionStartMsAtMs(float Ms) const;
-	float GetSectionEndMsAtMs(float Ms) const;
-	const FSongSection* GetSectionAtMs(float Ms) const;
-	const FSongSection* GetSectionAtTick(int32 Tick) const;
-	int32 GetSectionIndexAtTick(int32 Tick) const;
-	const FSongSection* GetSectionWithName(const FString& Name) const;
-	FString GetSectionNameAtMs(float Ms) const;
-	FString GetSectionNameAtTick(int32 Tick) const;
-	float GetSectionLengthMsAtMs(float Ms) const;
-	float GetSectionLengthMsAtTick(int32 Tick) const;
-	bool SectionMapIsEmpty() const;
+	UE_API const TArray<FSongSection>& GetSections() const;
+	UE_API int32 GetNumSections() const;
+	UE_API float GetSectionStartMsAtMs(float Ms) const;
+	UE_API float GetSectionEndMsAtMs(float Ms) const;
+	UE_API const FSongSection* GetSectionAtMs(float Ms) const;
+	UE_API const FSongSection* GetSectionAtTick(int32 Tick) const;
+	UE_API int32 GetSectionIndexAtTick(int32 Tick) const;
+	UE_API const FSongSection* GetSectionWithName(const FString& Name) const;
+	UE_API FString GetSectionNameAtMs(float Ms) const;
+	UE_API FString GetSectionNameAtTick(int32 Tick) const;
+	UE_API float GetSectionLengthMsAtMs(float Ms) const;
+	UE_API float GetSectionLengthMsAtTick(int32 Tick) const;
+	UE_API bool SectionMapIsEmpty() const;
 
 	// chords
-	const FChordMapPoint* GetChordAtMs(float Ms) const;
-	const FChordMapPoint* GetChordAtTick(int32 Tick) const;
-	FName GetChordNameAtMs(float Ms) const;
-	FName GetChordNameAtTick(int32 Tick) const;
-	float GetChordLengthMsAtMs(float Ms) const;
-	float GetChordLengthMsAtTick(int32 Tick) const;
-	bool ChordMapIsEmpty() const;
+	UE_API const FChordMapPoint* GetChordAtMs(float Ms) const;
+	UE_API const FChordMapPoint* GetChordAtTick(int32 Tick) const;
+	UE_API FName GetChordNameAtMs(float Ms) const;
+	UE_API FName GetChordNameAtTick(int32 Tick) const;
+	UE_API float GetChordLengthMsAtMs(float Ms) const;
+	UE_API float GetChordLengthMsAtTick(int32 Tick) const;
+	UE_API bool ChordMapIsEmpty() const;
 
 	// length
-	float GetSongLengthMs() const;
-	int32 GetSongLengthBeats() const;
-	float GetSongLengthFractionalBars() const;
-	bool LengthIsAPerfectSubdivision() const;
-	FString GetSongLengthString() const;
+	UE_API float GetSongLengthMs() const;
+	UE_API int32 GetSongLengthBeats() const;
+	UE_API float GetSongLengthFractionalBars() const;
+	UE_API bool LengthIsAPerfectSubdivision() const;
+	UE_API FString GetSongLengthString() const;
 
-	int32 QuantizeTickToAnyNearestSubdivision(int32 InTick, EMidiFileQuantizeDirection Direction, EMidiClockSubdivisionQuantization& Division) const;
-	int32 QuantizeTickToNearestSubdivision(int32 InTick, EMidiFileQuantizeDirection Direction, EMidiClockSubdivisionQuantization Division) const;
-	void GetTicksForNearestSubdivision(int32 InTick, EMidiClockSubdivisionQuantization Division, int32& LowerTick, int32& UpperTick) const;
+	UE_API int32 QuantizeTickToAnyNearestSubdivision(int32 InTick, EMidiFileQuantizeDirection Direction, EMidiClockSubdivisionQuantization& Division) const;
+	UE_API int32 QuantizeTickToNearestSubdivision(int32 InTick, EMidiFileQuantizeDirection Direction, EMidiClockSubdivisionQuantization Division) const;
+	UE_API void GetTicksForNearestSubdivision(int32 InTick, EMidiClockSubdivisionQuantization Division, int32& LowerTick, int32& UpperTick) const;
 
 	virtual const FSongLengthData& GetSongLengthData() const = 0;
 	
 	// engine level music types
-	FMusicalTime GetMusicalTimeAtSeconds(double Seconds) const;
-	FMusicalTime GetMusicalTimeAtFractionalBar(float Bars) const;
+	UE_API FMusicalTime GetMusicalTimeAtSeconds(double Seconds) const;
+	UE_API FMusicalTime GetMusicalTimeAtFractionalBar(float Bars) const;
 
 protected:
 	friend struct FSongMaps;
@@ -202,7 +204,7 @@ protected:
  * chord, etc.
  */
 USTRUCT(BlueprintType)
-struct HARMONIXMIDI_API FSongMaps 
+struct FSongMaps 
 #if CPP
 	: public ISongMapEvaluator
 #endif
@@ -210,41 +212,41 @@ struct HARMONIXMIDI_API FSongMaps
 	GENERATED_BODY()
 
 public:
-	FSongMaps();
-	FSongMaps(float Bpm, int32 TimeSigNumerator, int32 TimeSigDenominator);
-	FSongMaps(const ISongMapEvaluator& Other);
+	UE_API FSongMaps();
+	UE_API FSongMaps(float Bpm, int32 TimeSigNumerator, int32 TimeSigDenominator);
+	UE_API FSongMaps(const ISongMapEvaluator& Other);
 	virtual ~FSongMaps() = default;
 
-	bool operator==(const FSongMaps& Other) const;
+	UE_API bool operator==(const FSongMaps& Other) const;
 
-	void Init(int32 InTicksPerQuarterNote);
-	void Copy(const ISongMapEvaluator& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
+	UE_API void Init(int32 InTicksPerQuarterNote);
+	UE_API void Copy(const ISongMapEvaluator& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
 
 	// For importing...
-	bool LoadFromStdMidiFile(const FString& FilePath);
-	bool LoadFromStdMidiFile(void* Buffer, int32 BufferSize, const FString& Filename);
-	bool LoadFromStdMidiFile(TSharedPtr<FArchive> Archive, const FString& Filename);
+	UE_API bool LoadFromStdMidiFile(const FString& FilePath);
+	UE_API bool LoadFromStdMidiFile(void* Buffer, int32 BufferSize, const FString& Filename);
+	UE_API bool LoadFromStdMidiFile(TSharedPtr<FArchive> Archive, const FString& Filename);
 
 	//** BEGIN Support for IMusicMapSource
-	void FillInFrameBasedMusicMap(UFrameBasedMusicMap* Map) const;
+	UE_API void FillInFrameBasedMusicMap(UFrameBasedMusicMap* Map) const;
 	//** END Support for IMusicMapSource
 
 	// tracks
 	TArray<FString>& GetTrackNames() { return TrackNames; }
 	const TArray<FString>& GetTrackNames() const { return TrackNames; }
-	FString GetTrackName(int32 Index) const;
+	UE_API FString GetTrackName(int32 Index) const;
 	bool TrackNamesIsEmpty() const { return TrackNames.IsEmpty(); }
 	void EmptyTrackNames() { TrackNames.Empty(); }
 
 	void EmptyTempoMap() { TempoMap.Empty(); }
 	void EmptyBeatMap() { BeatMap.Empty(); }
 	void EmptyBarMap() { BarMap.Empty(); }
-	void SetLengthTotalBars(int32 Bars);
+	UE_API void SetLengthTotalBars(int32 Bars);
 	void EmptySectionMap() { SectionMap.Empty(); }
 	void EmptyChordMap() { ChordMap.Empty(); }
 
-	void EmptyAllMaps();
-	bool IsEmpty() const;
+	UE_API void EmptyAllMaps();
+	UE_API bool IsEmpty() const;
 
 	// BEGIN ISongMapEvaluator overrides (Immutable access to maps)
 	virtual const FTempoMap& GetTempoMap() const override { return TempoMap; }
@@ -264,16 +266,16 @@ public:
 
 	int32 GetTicksPerQuarterNote() const { return TicksPerQuarterNote; }
 
-	void SetStartBar(int32 StartBar);
-	void SetSongLengthTicks(int32 NewLengthTicks);
-	void FinalizeBarMap(int32 InLastTick);
+	UE_API void SetStartBar(int32 StartBar);
+	UE_API void SetSongLengthTicks(int32 NewLengthTicks);
+	UE_API void FinalizeBarMap(int32 InLastTick);
 
-	void AddTempoChange(int32 Tick, float TempoBPM);
-	void AddTimeSigChange(int32 Tick, int32 TimeSigNum, int32 TimeSigDenom);
+	UE_API void AddTempoChange(int32 Tick, float TempoBPM);
+	UE_API void AddTimeSigChange(int32 Tick, int32 TimeSigNum, int32 TimeSigDenom);
 
-	bool AddTempoInfoPoint(int32 MicrosecondsPerQuarterNote, int32 Tick, bool SortNow = true);
-	bool AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 InNumerator, int32 InDenominator, bool SortNow = true, bool FailOnError = true);
-	FTimeSignaturePoint* GetMutableTimeSignaturePoint(int32 PointIndex);
+	UE_API bool AddTempoInfoPoint(int32 MicrosecondsPerQuarterNote, int32 Tick, bool SortNow = true);
+	UE_API bool AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 InNumerator, int32 InDenominator, bool SortNow = true, bool FailOnError = true);
+	UE_API FTimeSignaturePoint* GetMutableTimeSignaturePoint(int32 PointIndex);
 
 protected:
 	friend class FSongMapReceiver;
@@ -299,12 +301,12 @@ private:
 	FSongLengthData LengthData;
 
 
-	void StringLengthToMT(const FString& LengthString, int32& OutBars, int32& OutTicks);
-	bool ReadWithReader(FStdMidiFileReader& Reader);
-	bool FinalizeRead(IMidiReader* Reader);
+	UE_API void StringLengthToMT(const FString& LengthString, int32& OutBars, int32& OutTicks);
+	UE_API bool ReadWithReader(FStdMidiFileReader& Reader);
+	UE_API bool FinalizeRead(IMidiReader* Reader);
 };
 
-struct HARMONIXMIDI_API FSongMapsWithAlternateTempoSource : public ISongMapEvaluator
+struct FSongMapsWithAlternateTempoSource : public ISongMapEvaluator
 {
 public:
 	FSongMapsWithAlternateTempoSource(const TSharedPtr<const ISongMapEvaluator>& SongMapsWithTempo, const TSharedPtr<const ISongMapEvaluator>& SongMapsWithOthers)
@@ -338,13 +340,15 @@ public:
 	bool AllMapsHaveOneSource() const { return SongMapsWithTempoMap == SongMapsWithOtherMaps; }
 
 protected:
-	virtual const FTempoMap& GetTempoMap() const override;
-	virtual const FBeatMap& GetBeatMap() const override;
-	virtual const FBarMap& GetBarMap() const override;
-	virtual const FSectionMap& GetSectionMap() const override;
-	virtual const FChordProgressionMap& GetChordMap() const override;
-	virtual const FSongLengthData& GetSongLengthData() const override;
+	UE_API virtual const FTempoMap& GetTempoMap() const override;
+	UE_API virtual const FBeatMap& GetBeatMap() const override;
+	UE_API virtual const FBarMap& GetBarMap() const override;
+	UE_API virtual const FSectionMap& GetSectionMap() const override;
+	UE_API virtual const FChordProgressionMap& GetChordMap() const override;
+	UE_API virtual const FSongLengthData& GetSongLengthData() const override;
 
 	TSharedPtr<const ISongMapEvaluator> SongMapsWithTempoMap;
 	TSharedPtr<const ISongMapEvaluator> SongMapsWithOtherMaps;
 };
+
+#undef UE_API

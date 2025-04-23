@@ -10,6 +10,8 @@
 #include "ObjectColumn.h"
 #include "ObjectClassColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 UENUM()
 enum class EObjectClassColumnCellValueComparison
 {
@@ -35,11 +37,11 @@ struct FChooserObjectClassRowData
 };
 
 USTRUCT(DisplayName = "Object Class", Meta = (Category = "Filter", Tooltip = "A column which filters rows using an Object reference variable, by checking if that object is of a certain Class."))
-struct CHOOSER_API FObjectClassColumn : public FChooserColumnBase
+struct FObjectClassColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 
-	FObjectClassColumn();
+	UE_API FObjectClassColumn();
 
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterObjectBase", ToolTip="The Object reference property this column will filter based on"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -54,7 +56,7 @@ struct CHOOSER_API FObjectClassColumn : public FChooserColumnBase
 	// should match the length of the Results array
 	TArray<FChooserObjectClassRowData> RowValues;
 
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 
 #if WITH_EDITOR
 	mutable FSoftObjectPath TestValue;
@@ -78,8 +80,8 @@ struct CHOOSER_API FObjectClassColumn : public FChooserColumnBase
 		TestValue.SetPath(Path);
 	}
 
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 #endif
 
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterObjectBase);
@@ -96,3 +98,5 @@ struct CHOOSER_API FObjectClassColumn : public FChooserColumnBase
 	}
 #endif
 };
+
+#undef UE_API

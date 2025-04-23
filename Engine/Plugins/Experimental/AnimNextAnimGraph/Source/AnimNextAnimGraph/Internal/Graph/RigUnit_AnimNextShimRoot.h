@@ -6,6 +6,8 @@
 #include "AnimNextExecuteContext.h"
 #include "RigUnit_AnimNextShimRoot.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 /**
  * Animation graph output
  * This is a synthetic node that represents the entry point for an animation graph for RigVM.
@@ -13,12 +15,12 @@
  * This node is only used at runtime.
  */
 USTRUCT(meta=(Hidden, DisplayName="Animation Output Shim", Category="Events", NodeColor="1, 0, 0", Keywords="Root,Output"))
-struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextShimRoot : public FRigUnit_AnimNextBase
+struct FRigUnit_AnimNextShimRoot : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	UE_API void Execute();
 
 	virtual FName GetEventName() const override { return EventName; }
 	virtual bool CanOnlyExistOnce() const override { return true; }
@@ -30,5 +32,7 @@ struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextShimRoot : public FRigUnit_AnimNex
 	FAnimNextExecuteContext ExecuteContext;
 
 	// This unit is our graph entry point, it needs an event so we can call it
-	static FName EventName;
+	static UE_API FName EventName;
 };
+
+#undef UE_API

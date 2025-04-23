@@ -44,7 +44,7 @@ public:
 	BACKGROUNDHTTP_API virtual FString GetTempFileLocationForURL(const FString& URL) override;
 	
 	BACKGROUNDHTTP_API virtual void CleanUpDataAfterCompletingRequest(const FBackgroundHttpRequestPtr Request) override;
-	BACKGROUNDHTTP_API virtual void SetCellularPreference(int32 Value) override {}
+	virtual void SetCellularPreference(int32 Value) override {}
 	
 	//FTSTickerObjectBase implementation
 	BACKGROUNDHTTP_API virtual bool Tick(float DeltaTime) override;

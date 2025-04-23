@@ -9,13 +9,15 @@
 
 #include "VoxelMorphologyMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 
 /**
  * Properties of the morphology tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVoxelMorphologyMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVoxelMorphologyMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -47,8 +49,8 @@ public:
 /**
  * Morphology tool -- dilate, contract, close, open operations on the input shape
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVoxelMorphologyMeshesTool : public UBaseVoxelTool
+UCLASS(MinimalAPI)
+class UVoxelMorphologyMeshesTool : public UBaseVoxelTool
 {
 	GENERATED_BODY()
 
@@ -58,16 +60,16 @@ public:
 
 protected:
 
-	virtual void SetupProperties() override;
-	virtual void SaveProperties() override;
+	UE_API virtual void SetupProperties() override;
+	UE_API virtual void SaveProperties() override;
 
-	virtual FString GetCreatedAssetName() const override;
-	virtual FText GetActionName() const override;
+	UE_API virtual FString GetCreatedAssetName() const override;
+	UE_API virtual FText GetActionName() const override;
 
-	virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh) override;
+	UE_API virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh) override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UVoxelMorphologyMeshesToolProperties> MorphologyProperties;
@@ -77,8 +79,8 @@ protected:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVoxelMorphologyMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
+UCLASS(MinimalAPI)
+class UVoxelMorphologyMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
 {
 	GENERATED_BODY()
 
@@ -89,3 +91,4 @@ public:
 	}
 };
 
+#undef UE_API

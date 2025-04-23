@@ -9,6 +9,8 @@
 #include "EvaluationVM/EvaluationProgram.h"
 #include "EvaluationVM/KeyframeState.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FAnimNextGraphLODPose;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
@@ -90,19 +92,19 @@ namespace UE::AnimNext
 	 * The execution context contains what to evaluate.
 	 * @see FEvaluationProgram
 	 */
-	struct ANIMNEXTANIMGRAPH_API IEvaluate : ITraitInterface
+	struct IEvaluate : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IEvaluate)
 
 		// Called before a traits children are evaluated
-		virtual void PreEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const;
+		UE_API virtual void PreEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const;
 
 		// Called after a traits children have been evaluated
-		virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const;
+		UE_API virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -162,3 +164,5 @@ namespace UE::AnimNext
 	 */
 	ANIMNEXTANIMGRAPH_API void EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, FAnimNextGraphLODPose& OutputPose);
 }
+
+#undef UE_API

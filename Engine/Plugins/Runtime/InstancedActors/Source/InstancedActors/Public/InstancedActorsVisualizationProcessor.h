@@ -11,7 +11,7 @@
  * disabling of processing for individual entities of given archetype.
  */
 USTRUCT()
-struct INSTANCEDACTORS_API FInstancedActorsVisualizationProcessorTag : public FMassTag
+struct FInstancedActorsVisualizationProcessorTag : public FMassTag
 {
 	GENERATED_BODY();
 };

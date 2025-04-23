@@ -9,8 +9,8 @@
 /**
  * CommonLegacyMovementSettings: collection of settings that are shared between several of the legacy movement modes
  */ 
-UCLASS(BlueprintType)
-class MOVER_API UCommonLegacyMovementSettings : public UObject, public IMovementSettingsInterface
+UCLASS(MinimalAPI, BlueprintType)
+class UCommonLegacyMovementSettings : public UObject, public IMovementSettingsInterface
 {
 	GENERATED_BODY()
 

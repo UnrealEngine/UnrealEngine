@@ -33,7 +33,7 @@ namespace UE::Mass::Signals
  * Base struct for all Mass StateTree Evaluators.
  */
 USTRUCT(meta = (DisplayName = "Mass Evaluator Base"))
-struct MASSAIBEHAVIOR_API FMassStateTreeEvaluatorBase : public FStateTreeEvaluatorBase
+struct FMassStateTreeEvaluatorBase : public FStateTreeEvaluatorBase
 {
 	GENERATED_BODY()
 
@@ -50,7 +50,7 @@ struct MASSAIBEHAVIOR_API FMassStateTreeEvaluatorBase : public FStateTreeEvaluat
  * Base struct for all Mass StateTree Tasks.
  */
 USTRUCT(meta = (DisplayName = "Mass Task Base"))
-struct MASSAIBEHAVIOR_API FMassStateTreeTaskBase : public FStateTreeTaskBase
+struct FMassStateTreeTaskBase : public FStateTreeTaskBase
 {
 	GENERATED_BODY()
 

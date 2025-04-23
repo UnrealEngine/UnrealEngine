@@ -8,25 +8,27 @@
 
 #include "PhysicsDrivenFlyingMode.generated.h"
 
+#define UE_API MOVER_API
+
 
 namespace Chaos { class FCharacterGroundConstraint; }
 
 /**
  * PhysicsDrivenFlyingMode: Override base kinematic flying mode for physics based motion.
  */
-UCLASS(Blueprintable, BlueprintType)
-class MOVER_API UPhysicsDrivenFlyingMode : public UFlyingMode, public IPhysicsCharacterMovementModeInterface
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UPhysicsDrivenFlyingMode : public UFlyingMode, public IPhysicsCharacterMovementModeInterface
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
-	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraint& Constraint) const override;
+	UE_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraint& Constraint) const override;
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
 	// Maximum torque the character can apply to rotate in air about the vertical axis
@@ -37,3 +39,5 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Physics Mover", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "NewtonMeters"))
 	float SwingTorqueLimit = 3000.0f;
 };
+
+#undef UE_API

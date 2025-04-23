@@ -11,11 +11,13 @@
 
 #include "RigPhysicsExecution.generated.h"
 
+#define UE_API CONTROLRIGPHYSICS_API
+
 /**
  * Base struct for all other mutable physics nodes
  */
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics"))
-struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsBaseMutable: public FRigUnitMutable
+struct FRigUnit_PhysicsBaseMutable: public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
@@ -24,7 +26,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsBaseMutable: public FRigUnitMutable
  * Base struct for all other non-mutable physics nodes
  */
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics"))
-struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsBase : public FRigUnit
+struct FRigUnit_PhysicsBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
@@ -34,7 +36,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsBase : public FRigUnit
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Add Physics Solver Component", Keywords="Construction,Create,New,Simulation", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -48,7 +50,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnit_Physics
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The owner of the newly created component (must be set/valid)
@@ -73,7 +75,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnit_Physics
  * delays.
  */
 USTRUCT(meta = (DisplayName = "Instantiate physics"))
-struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_InstantiatePhysics : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -84,7 +86,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnit_Physi
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The solver to relate this new physics element to
@@ -98,7 +100,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnit_Physi
  * Steps the specified physics solver
  */
 USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate"))
-struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -109,7 +111,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_Physic
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The solver to relate this new physics element to
 	UPROPERTY(meta = (Input))
@@ -142,7 +144,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_Physic
  * Forces tracking of the input animation (on all physics bodies) for the next N frames
  */
 USTRUCT(meta = (DisplayName = "Track Input Pose", Keywords = "Simulate"))
-struct CONTROLRIGPHYSICS_API FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -153,7 +155,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_TrackInputPose : public FRigUnit_PhysicsBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The solver to relate this new physics element to
 	UPROPERTY(meta = (Input))
@@ -172,7 +174,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_TrackInputPose : public FRigUnit_PhysicsBa
 
 // Adds a set of physics components including the body, joint and controls
 USTRUCT(meta = (DisplayName = "Add Physics Components", Keywords = "Construction,Create,New", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -184,7 +186,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_Phy
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The owner of the newly created component (must be set/valid)
@@ -249,7 +251,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_Phy
 // Creates multiple physics components based on the supplied physics asset.
 // Note that the resulting simulation bodies may not precisely match the physics asset.
 USTRUCT(meta = (DisplayName = "Instantiate From Physics Asset", Keywords = "Construction,Create,New", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -258,7 +260,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyInstantiateFromPhysicsAsset : pub
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPhysicsBodySolverSettings Solver;
@@ -317,7 +319,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyInstantiateFromPhysicsAsset : pub
 // simulation step, so the values returned will relate to the previous update if the solver has not
 // yet been stepped.
 USTRUCT(meta = (DisplayName = "Get Physics Solver Space Data", Keywords = "Debug"))
-struct CONTROLRIGPHYSICS_API FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
+struct FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()
 
@@ -328,7 +330,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_GetPhysicsSolverSpaceData : public FRigUni
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The solver to relate this new physics element to
 	UPROPERTY(meta = (Input))
@@ -350,3 +352,4 @@ struct CONTROLRIGPHYSICS_API FRigUnit_GetPhysicsSolverSpaceData : public FRigUni
 	FVector Gravity = FVector::ZeroVector;
 };
 
+#undef UE_API

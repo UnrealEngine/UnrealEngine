@@ -4,12 +4,14 @@
 
 #include "HarmonixMetasound/DataTypes/MidiStream.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace Harmonix::Midi::Ops
 {
 	/**
 	 * Tracks incoming note messages and sends note offs when a note would become "stuck" because of a filter change
 	 */
-	class HARMONIXMETASOUND_API FStuckNoteGuard
+	class FStuckNoteGuard
 	{
 	public:
 		using FIncludeNotePredicate = TFunctionRef<bool(const HarmonixMetasound::FMidiStreamEvent& Event)>;
@@ -20,7 +22,7 @@ namespace Harmonix::Midi::Ops
 		 * @param OutStream The output MIDI stream
 		 * @param Predicate The predicate which indicates whether an event is still included in the caller's filter
 		 */
-		void Process(const HarmonixMetasound::FMidiStream& InStream, HarmonixMetasound::FMidiStream& OutStream, const FIncludeNotePredicate& Predicate);
+		UE_API void Process(const HarmonixMetasound::FMidiStream& InStream, HarmonixMetasound::FMidiStream& OutStream, const FIncludeNotePredicate& Predicate);
 
 		using FUnstickNoteFn = TFunction<void(const HarmonixMetasound::FMidiStreamEvent&)>;
 
@@ -29,7 +31,7 @@ namespace Harmonix::Midi::Ops
 		 * @param StreamToCompare The stream to use to check whether an active note has disappeared
 		 * @param UnstickNoteFn The function to call when an active note has disappeared from the incoming stream
 		 */
-		void UnstickNotes(const HarmonixMetasound::FMidiStream& StreamToCompare, const FUnstickNoteFn& UnstickNoteFn);
+		UE_API void UnstickNotes(const HarmonixMetasound::FMidiStream& StreamToCompare, const FUnstickNoteFn& UnstickNoteFn);
 
 	private:
 		void TrackNotes(const HarmonixMetasound::FMidiStream& InStream, const FIncludeNotePredicate& Predicate);
@@ -37,3 +39,5 @@ namespace Harmonix::Midi::Ops
 		TArray<HarmonixMetasound::FMidiStreamEvent> ActiveNotes;
 	};
 }
+
+#undef UE_API

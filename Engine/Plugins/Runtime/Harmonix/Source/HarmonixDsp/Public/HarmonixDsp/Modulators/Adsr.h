@@ -3,6 +3,8 @@
 
 #include "HarmonixDsp/Modulators/Settings/AdsrSettings.h"
 
+#define UE_API HARMONIXDSP_API
+
 namespace Harmonix::Dsp::Modulators
 {
 
@@ -23,7 +25,7 @@ enum class EAdsrMode
 	SustainOut
 };
 
-struct HARMONIXDSP_API FAdsr
+struct FAdsr
 {
 public:
 
@@ -55,11 +57,11 @@ public:
 		return Settings;
 	}
 
-	float GetValue() const;
+	UE_API float GetValue() const;
 	EAdsrStage GetStage() const { return Stage; }
 	uint32 GetAge() const { return Age; }
 
-	void Advance(uint32 InNumSamples);
+	UE_API void Advance(uint32 InNumSamples);
 
 	void Attack()
 	{
@@ -175,3 +177,5 @@ private:
 	EAdsrMode Mode = EAdsrMode::MinUp;
 };
 }
+
+#undef UE_API

@@ -6,20 +6,22 @@
 #include "Features/IModularFeatures.h"
 #include "HAL/CriticalSection.h"
 
+#define UE_API HARMONIXDSP_API
+
 class IStretcherAndPitchShifter;
 struct FTimeStretchConfig;
 using IFeatureClient = void;
 class FAudioStreamCacheMemoryHandle;
 
-class HARMONIXDSP_API IStretcherAndPitchShifterFactory : public IModularFeature
+class IStretcherAndPitchShifterFactory : public IModularFeature
 {
 protected:
 
-	IStretcherAndPitchShifterFactory();
+	UE_API IStretcherAndPitchShifterFactory();
 
 public:
 
-	virtual ~IStretcherAndPitchShifterFactory();
+	UE_API virtual ~IStretcherAndPitchShifterFactory();
 
 	/**
 	 * Gets the name of this factory type. This will uniquely identity itself, so it can be found by the FindFactory call below
@@ -76,7 +78,7 @@ public:
 	 * Get the name of all StretcherAndPitchShifter factories in the Modular Features registry.
 	 * @return "StretcherAndPitchShifter Factory"
 	 */
-	static FName GetModularFeatureName();
+	static UE_API FName GetModularFeatureName();
 
 	/**
 	* Statically adds a client to the factory module
@@ -84,7 +86,7 @@ public:
 	* lets each instance of the factory module know about the client
 	* allowing them to do any necessary setup 
 	*/
-	static void AddClient(IFeatureClient* Client, float SampleRate);
+	static UE_API void AddClient(IFeatureClient* Client, float SampleRate);
 
 	/**
 	* Statically removes a client from the factory module
@@ -92,53 +94,55 @@ public:
 	* lets each instance know about the removed client
 	* allowing them to do any shut down if necessary
 	*/
-	static void RemoveClient(IFeatureClient* Client);
+	static UE_API void RemoveClient(IFeatureClient* Client);
 
 	/**
 	* @return whether the in "Client" has been added as a client to this factory module
 	*/
-	static bool HasClient(IFeatureClient* Client);
+	static UE_API bool HasClient(IFeatureClient* Client);
 	
 	/**
 	* @return the number of unique clients added to the factory module
 	*/
-	static int32 GetNumClients();
+	static UE_API int32 GetNumClients();
 
 	/**
 	 * Gets all registered factory instances.
 	 * @return Array of all factories.
 	 */
-	static TArray<IStretcherAndPitchShifterFactory*> GetAllRegisteredFactories();
+	static UE_API TArray<IStretcherAndPitchShifterFactory*> GetAllRegisteredFactories();
 
 
 	/**
 	 * Gets all registered factory names
 	 * @return Array of all factory names
 	 */
-	static TArray<FName> GetAllRegisteredFactoryNames();
+	static UE_API TArray<FName> GetAllRegisteredFactoryNames();
 
 	/**
 	 * Finds a factory with available pitch shifters
 	 * @return IStretcherAndPitchShifterFactory* instance
 	 */
-	static IStretcherAndPitchShifterFactory* FindBestFactory(const FTimeStretchConfig& InConfig);
+	static UE_API IStretcherAndPitchShifterFactory* FindBestFactory(const FTimeStretchConfig& InConfig);
 
 	/**
 	 * Returns the instance of the factory with the registered name
 	 * null if a factory has not been registerred with the given name
 	 * @return IStretcherAndPitchShifterFactory* instance
 	 */
-	static IStretcherAndPitchShifterFactory* FindFactory(const FName InFactoryName);
+	static UE_API IStretcherAndPitchShifterFactory* FindFactory(const FName InFactoryName);
 
 private:
 
-	static void ResetMemoryUsageBytes(uint64 MemoryUsageBytes);
+	static UE_API void ResetMemoryUsageBytes(uint64 MemoryUsageBytes);
 
-	static FCriticalSection ClientLock;
+	static UE_API FCriticalSection ClientLock;
 
-	static TArray<IFeatureClient*> Clients;
+	static UE_API TArray<IFeatureClient*> Clients;
 
-	static size_t TotalMemoryUsed;
+	static UE_API size_t TotalMemoryUsed;
 
-	static FAudioStreamCacheMemoryHandle MemoryHandle;
+	static UE_API FAudioStreamCacheMemoryHandle MemoryHandle;
 };
+
+#undef UE_API

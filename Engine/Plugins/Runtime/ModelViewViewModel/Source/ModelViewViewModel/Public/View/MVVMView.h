@@ -8,6 +8,8 @@
 
 #include "MVVMView.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 class INotifyFieldValueChanged;
 namespace UE::FieldNotification { struct FFieldId; }
 template <typename InterfaceType> class TScriptInterface;
@@ -62,18 +64,18 @@ struct FMVVMView_Source
 /**
  * Instance UMVVMClassExtension_View for the UUserWdiget
  */
-UCLASS(Transient, DisplayName="MVVM View")
-class MODELVIEWVIEWMODEL_API UMVVMView : public UUserWidgetExtension
+UCLASS(MinimalAPI, Transient, DisplayName="MVVM View")
+class UMVVMView : public UUserWidgetExtension
 {
 	GENERATED_BODY()
 
 public:
-	void ConstructView(const UMVVMViewClass* InGeneratedViewClass);
+	UE_API void ConstructView(const UMVVMViewClass* InGeneratedViewClass);
 
 	//~ Begin UUserWidgetExtension implementation
 	//virtual void Initialize() override;
-	virtual void Construct() override;
-	virtual void Destruct() override;
+	UE_API virtual void Construct() override;
+	UE_API virtual void Destruct() override;
 	//~ End UUserWidgetExtension implementation
 
 	/**
@@ -82,13 +84,13 @@ public:
 	 * @note A sources can be a viewmodel or any other object used by a binding.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	void InitializeSources();
+	UE_API void InitializeSources();
 	/**
 	 * Uninitialize the sources if they are already initialized.
 	 * It will uninitialized the bindings.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	void UninitializeSources();
+	UE_API void UninitializeSources();
 	/** The sources were initialized, manually or automatically. */
 	UFUNCTION(BlueprintPure, Category = "View")
 	bool AreSourcesInitialized() const
@@ -101,10 +103,10 @@ public:
 	 * Initializing the bindings will execute them.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	void InitializeBindings();
+	UE_API void InitializeBindings();
 	/** Uninitialize the bindings if they are already initialized. */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	void UninitializeBindings();
+	UE_API void UninitializeBindings();
 	/** The bindings were initialized, manually or automatically. */
 	UFUNCTION(BlueprintPure, Category = "View")
 	bool AreBindingsInitialized() const
@@ -114,10 +116,10 @@ public:
 	
 	/** Initialize the events if they are not already initialized. */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	void InitializeEvents();
+	UE_API void InitializeEvents();
 	/** Uninitialize the events if they are already initialized. */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	void UninitializeEvents();
+	UE_API void UninitializeEvents();
 	/** The events were initialized, manually or automatically. */
 	UFUNCTION(BlueprintPure, Category = "View")
 	bool AreEventsInitialized() const
@@ -144,12 +146,12 @@ public:
 		return Sources[Key.GetIndex()];
 	}
 
-	void ExecuteDelayedBinding(const FMVVMViewClass_BindingKey& DelayedBinding) const;
-	void ExecuteTickBindings() const;
+	UE_API void ExecuteDelayedBinding(const FMVVMViewClass_BindingKey& DelayedBinding) const;
+	UE_API void ExecuteTickBindings() const;
 
 	/** Find and return the viewmodel with the specified name. */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	TScriptInterface<INotifyFieldValueChanged> GetViewModel(FName ViewModelName) const;
+	UE_API TScriptInterface<INotifyFieldValueChanged> GetViewModel(FName ViewModelName) const;
 
 	/**
 	 * Set the viewmodel of the specified name.
@@ -157,7 +159,7 @@ public:
 	 * If the view is initialized, all bindings that uses that viewmodel will be re-executed with the new viewmodel instance.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	bool SetViewModel(FName ViewModelName, TScriptInterface<INotifyFieldValueChanged> ViewModel);
+	UE_API bool SetViewModel(FName ViewModelName, TScriptInterface<INotifyFieldValueChanged> ViewModel);
 
 	/**
 	 * Set the first viewmodel matching the exact specified type. If none is found, set the first viewmodel matching a child of the specified type
@@ -165,13 +167,13 @@ public:
 	 * If the view is initialized, all bindings that uses that viewmodel will be re-executed with the new viewmodel instance.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	bool SetViewModelByClass(TScriptInterface<INotifyFieldValueChanged> NewValue);
+	UE_API bool SetViewModelByClass(TScriptInterface<INotifyFieldValueChanged> NewValue);
 
 	/**
 	 * Execute all the bindings that use the viewmodel.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "View")
-	bool ExecuteViewModelBindings(FName ViewModelName);
+	UE_API bool ExecuteViewModelBindings(FName ViewModelName);
 
 private:
 	/**
@@ -180,41 +182,41 @@ private:
 	 * If the view is initialized, all bindings that uses that viewmodel will be re-executed with the new viewmodel instance.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "View", meta=(BlueprintInternalUseOnly="true"))
-	bool AreSourcesValidForEvent(int32 EventKey) const;
+	UE_API bool AreSourcesValidForEvent(int32 EventKey) const;
 
 	/**
 	 * Checks if all source bindings (Src / Dst objects) are valid for a binding
 	 * Currently used to verify if after effects of async conversion functions are safe to trigger.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "View", meta = (BlueprintInternalUseOnly = "true"))
-	bool AreSourcesValidForBinding(int32 BindingKey) const;
+	UE_API bool AreSourcesValidForBinding(int32 BindingKey) const;
 
 private:
 	//~ Source
-	void InitializeSource(FMVVMView_SourceKey SourceKey);
-	void InitializeSourceInternal(UObject* NewSource, FMVVMViewClass_SourceKey SourceKey, const FMVVMViewClass_Source& ClassSource, FMVVMView_Source& ViewSource);
-	void UninitializeSource(FMVVMView_SourceKey SourceKey);
-	bool SetSourceInternal(FMVVMViewClass_SourceKey SourceKey, TScriptInterface<INotifyFieldValueChanged> ViewModel, bool bForDynamicSource);
+	UE_API void InitializeSource(FMVVMView_SourceKey SourceKey);
+	UE_API void InitializeSourceInternal(UObject* NewSource, FMVVMViewClass_SourceKey SourceKey, const FMVVMViewClass_Source& ClassSource, FMVVMView_Source& ViewSource);
+	UE_API void UninitializeSource(FMVVMView_SourceKey SourceKey);
+	UE_API bool SetSourceInternal(FMVVMViewClass_SourceKey SourceKey, TScriptInterface<INotifyFieldValueChanged> ViewModel, bool bForDynamicSource);
 
 	//~ Bindings
-	void InitializeSourceBindings(FMVVMView_SourceKey SourceKey, bool bRunAllBindings);
-	void InitializeSourceBindingsCommon();
-	void UninitializeSourceBindings(FMVVMViewClass_SourceKey SourceKey, const FMVVMViewClass_Source& ClassSource, FMVVMView_Source& ViewSource);
-	void HandledLibraryBindingValueChanged(UObject* InSource, UE::FieldNotification::FFieldId InFieldId, FMVVMView_SourceKey SourceKey);
-	void ExecuteBindingInternal(const FMVVMViewClass_SourceBinding& SourceBinding) const;
-	void ExecuteBindingImmediately(const FMVVMViewClass_Binding& ClassBinding, FMVVMViewClass_BindingKey KeyForLog) const;
-	void ExecuteViewModelBindingsInternal(FMVVMViewClass_SourceKey SourceKey);
+	UE_API void InitializeSourceBindings(FMVVMView_SourceKey SourceKey, bool bRunAllBindings);
+	UE_API void InitializeSourceBindingsCommon();
+	UE_API void UninitializeSourceBindings(FMVVMViewClass_SourceKey SourceKey, const FMVVMViewClass_Source& ClassSource, FMVVMView_Source& ViewSource);
+	UE_API void HandledLibraryBindingValueChanged(UObject* InSource, UE::FieldNotification::FFieldId InFieldId, FMVVMView_SourceKey SourceKey);
+	UE_API void ExecuteBindingInternal(const FMVVMViewClass_SourceBinding& SourceBinding) const;
+	UE_API void ExecuteBindingImmediately(const FMVVMViewClass_Binding& ClassBinding, FMVVMViewClass_BindingKey KeyForLog) const;
+	UE_API void ExecuteViewModelBindingsInternal(FMVVMViewClass_SourceKey SourceKey);
 
-	void ExecuteConditionInternal(const FMVVMViewClass_SourceCondition& SourceCondition) const;
+	UE_API void ExecuteConditionInternal(const FMVVMViewClass_SourceCondition& SourceCondition) const;
 
 	//~ evaluate source
-	bool EvaluateSource(FMVVMViewClass_SourceKey SourceIndex);
-	void HandleViewModelCollectionChanged();
+	UE_API bool EvaluateSource(FMVVMViewClass_SourceKey SourceIndex);
+	UE_API void HandleViewModelCollectionChanged();
 
 	//~ events
-	void BindEvent(const FMVVMViewClass_Event& ClassItem, FMVVMViewClass_EventKey KeyForLog);
-	void UnbindEvent(int32 BoundEventIndex);
-	void ReinitializeEvents(FMVVMViewClass_SourceKey SourceKey, UObject* PreviousValue, UObject* NewValue);
+	UE_API void BindEvent(const FMVVMViewClass_Event& ClassItem, FMVVMViewClass_EventKey KeyForLog);
+	UE_API void UnbindEvent(int32 BoundEventIndex);
+	UE_API void ReinitializeEvents(FMVVMViewClass_SourceKey SourceKey, UObject* PreviousValue, UObject* NewValue);
 
 private:
 	UPROPERTY(Transient)
@@ -267,3 +269,5 @@ private:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "View")
 	bool bHasDefaultTickBinding = false;
 };
+
+#undef UE_API

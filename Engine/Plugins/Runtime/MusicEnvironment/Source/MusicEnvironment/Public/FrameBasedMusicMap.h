@@ -10,6 +10,8 @@
 
 #include "FrameBasedMusicMap.generated.h"
 
+#define UE_API MUSICENVIRONMENT_API
+
 struct FFrameTime;
 
 namespace FrameBasedMusicMap
@@ -59,7 +61,7 @@ namespace FrameBasedMusicMap
 	};
 }
 
-struct MUSICENVIRONMENT_API FGridInterval
+struct FGridInterval
 {
 	double IntervalStartTime;
 
@@ -76,7 +78,7 @@ struct MUSICENVIRONMENT_API FGridInterval
 };
 
 USTRUCT()
-struct MUSICENVIRONMENT_API FFrameBasedTempoPoint
+struct FFrameBasedTempoPoint
 {
 	GENERATED_BODY()
 
@@ -150,7 +152,7 @@ struct MUSICENVIRONMENT_API FFrameBasedTempoPoint
 };
 
 USTRUCT()
-struct MUSICENVIRONMENT_API FFrameBasedTimeSignature
+struct FFrameBasedTimeSignature
 {
 	GENERATED_BODY()
 
@@ -178,7 +180,7 @@ struct MUSICENVIRONMENT_API FFrameBasedTimeSignature
 };
 
 USTRUCT()
-struct MUSICENVIRONMENT_API FFrameBasedTimeSignaturePoint
+struct FFrameBasedTimeSignaturePoint
 {
 	GENERATED_BODY()
 
@@ -256,7 +258,7 @@ struct MUSICENVIRONMENT_API FFrameBasedTimeSignaturePoint
 };
 
 USTRUCT()
-struct MUSICENVIRONMENT_API FTempoTimeSignatureMarker
+struct FTempoTimeSignatureMarker
 {
 	GENERATED_BODY()
 
@@ -270,8 +272,8 @@ struct MUSICENVIRONMENT_API FTempoTimeSignatureMarker
 	float Seconds = 0.f;
 };
 
-UCLASS()
-class MUSICENVIRONMENT_API UFrameBasedMusicMap : public UObject
+UCLASS(MinimalAPI)
+class UFrameBasedMusicMap : public UObject
 {
 	GENERATED_BODY()
 
@@ -293,14 +295,14 @@ public:
 		BarMap.Add(FFrameBasedTimeSignaturePoint(TimeSignature, 0, 0, 0.0));
 	}
 
-	void SetFrameResolution(const FFrameRate& NewFrameResolution);
+	UE_API void SetFrameResolution(const FFrameRate& NewFrameResolution);
 
-	void Init(float InBpm, const FFrameBasedTimeSignature& InTimeSignature);
+	UE_API void Init(float InBpm, const FFrameBasedTimeSignature& InTimeSignature);
 
-	void SetInitialTempo(float Bpm);
-	float GetInitialTempo() const;
-	void SetInitialTimeSignature(const FFrameBasedTimeSignature& TimeSignature);
-	FFrameBasedTimeSignature GetInitialTimeSignature() const;
+	UE_API void SetInitialTempo(float Bpm);
+	UE_API float GetInitialTempo() const;
+	UE_API void SetInitialTimeSignature(const FFrameBasedTimeSignature& TimeSignature);
+	UE_API FFrameBasedTimeSignature GetInitialTimeSignature() const;
 
 	void Clear()
 	{
@@ -311,37 +313,37 @@ public:
 	bool IsEmpty() const { return TempoMap.IsEmpty() || BarMap.IsEmpty(); }
 	bool IsSimple() const { return TempoMap.Num() == 1 && BarMap.Num() == 1; }
 
-	double GetFrame(const FMusicalTime& MusicalTime) const;
-	double GetFrame(int32 AtBar) const;
-	FFrameTime GetFrameTime(const FMusicalTime& MusicalTime) const;
-	FFrameTime GetFrameTime(int32 AtBar, float AtBeat) const;
-	FFrameTime GetFrameTime(double FractionalBar) const;
-	FFrameTime GetFrameTime(int32 AtTick) const;
+	UE_API double GetFrame(const FMusicalTime& MusicalTime) const;
+	UE_API double GetFrame(int32 AtBar) const;
+	UE_API FFrameTime GetFrameTime(const FMusicalTime& MusicalTime) const;
+	UE_API FFrameTime GetFrameTime(int32 AtBar, float AtBeat) const;
+	UE_API FFrameTime GetFrameTime(double FractionalBar) const;
+	UE_API FFrameTime GetFrameTime(int32 AtTick) const;
 
-	double GetSeconds(const FMusicalTime& MusicalTime) const;
-	double GetSeconds(int32 AtBar, float AtBeat = 0.0f) const;
+	UE_API double GetSeconds(const FMusicalTime& MusicalTime) const;
+	UE_API double GetSeconds(int32 AtBar, float AtBeat = 0.0f) const;
 
-	FString MakeBarBeatStringForFrame(double DecimalFrame, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
-	FString MakeBarBeatStringForFrameTime(const FFrameTime& Frame, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
-	FString MakeBarBeatStringForMusicalTime(const FMusicalTime& MusicalTime, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
-	FString MakeBarBeatStringForSeconds(double Seconds, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+	UE_API FString MakeBarBeatStringForFrame(double DecimalFrame, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+	UE_API FString MakeBarBeatStringForFrameTime(const FFrameTime& Frame, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+	UE_API FString MakeBarBeatStringForMusicalTime(const FMusicalTime& MusicalTime, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+	UE_API FString MakeBarBeatStringForSeconds(double Seconds, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
 
-	FMusicalTime GetMusicalTime(int32 Tick) const;
-	FMusicalTime GetMusicalTime(const FFrameTime& FrameTime) const;
+	UE_API FMusicalTime GetMusicalTime(int32 Tick) const;
+	UE_API FMusicalTime GetMusicalTime(const FFrameTime& FrameTime) const;
 
-	float GetTempoForFrame(double DecimalFrame) const;
-	float GetTempoForFrameTime(const FFrameTime& FrameTime) const;
-	float GetTempoForSeconds(double Seconds) const;
+	UE_API float GetTempoForFrame(double DecimalFrame) const;
+	UE_API float GetTempoForFrameTime(const FFrameTime& FrameTime) const;
+	UE_API float GetTempoForSeconds(double Seconds) const;
 
-	FFrameBasedTimeSignature GetTimeSignatureForFrame(double DecimalFrame) const;
-	FFrameBasedTimeSignature GetTimeSignatureForFrameTime(const FFrameTime& FrameTime) const;
-	FFrameBasedTimeSignature GetTimeSignatureForSeconds(double Seconds) const;
-	int32 GetBeatsInBar(int32 Bar) const;
-	int32 GetTicksInBar(int32 Bar) const;
+	UE_API FFrameBasedTimeSignature GetTimeSignatureForFrame(double DecimalFrame) const;
+	UE_API FFrameBasedTimeSignature GetTimeSignatureForFrameTime(const FFrameTime& FrameTime) const;
+	UE_API FFrameBasedTimeSignature GetTimeSignatureForSeconds(double Seconds) const;
+	UE_API int32 GetBeatsInBar(int32 Bar) const;
+	UE_API int32 GetTicksInBar(int32 Bar) const;
 	
-	FFrameTime RemapFrameTime(FFrameTime SourceTime, const UFrameBasedMusicMap* OldMap) const;
+	UE_API FFrameTime RemapFrameTime(FFrameTime SourceTime, const UFrameBasedMusicMap* OldMap) const;
 
-	FMusicalTime BarsToMusicalTime(double BarsFromStart) const;
+	UE_API FMusicalTime BarsToMusicalTime(double BarsFromStart) const;
 
 	enum class EQuantizeDirection
 	{
@@ -349,8 +351,8 @@ public:
 		Ceiling = 1,
 		Floor = 2
 	};
-	FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, EQuantizeDirection Direction = EQuantizeDirection::Nearest) const;
-	int32 QuantizeToTick(const FMusicalTime& MusicalTime, int32 QuantizationInterval, EQuantizeDirection Direction = EQuantizeDirection::Nearest) const;
+	UE_API FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, EQuantizeDirection Direction = EQuantizeDirection::Nearest) const;
+	UE_API int32 QuantizeToTick(const FMusicalTime& MusicalTime, int32 QuantizationInterval, EQuantizeDirection Direction = EQuantizeDirection::Nearest) const;
 
 	/**
 	* FMusicalTime Add(const FMusicalTime& MusicalTime, int32 QuantizationInterval) const;
@@ -370,7 +372,7 @@ public:
 	* 
 	*                                 
 	*/
-	FMusicalTime Add(const FMusicalTime& MusicalTime, int32 QuantizationInterval) const;
+	UE_API FMusicalTime Add(const FMusicalTime& MusicalTime, int32 QuantizationInterval) const;
 
 	UPROPERTY()
 	TArray<FFrameBasedTempoPoint> TempoMap;
@@ -379,36 +381,36 @@ public:
 	UPROPERTY()
 	FFrameRate FrameResolution;
 
-	void AddTimeSignature(int32 AtTick, int32 AtBar, int16 Numerator, int16 Denominator);
-	void AddTempo(int32 AtTick, float AtMs, float Bpm);
+	UE_API void AddTimeSignature(int32 AtTick, int32 AtBar, int16 Numerator, int16 Denominator);
+	UE_API void AddTempo(int32 AtTick, float AtMs, float Bpm);
 
-	void GatherSubdivisonsForTimespan(int32 StartTick, int32 EndTick, int32 QuantizationInterval, TArray<FGridInterval>& OutSubdivisions) const;
+	UE_API void GatherSubdivisonsForTimespan(int32 StartTick, int32 EndTick, int32 QuantizationInterval, TArray<FGridInterval>& OutSubdivisions) const;
 
-	void GatherBarsForTimespan(int32 StartBar, int32 EndBar, int32 QuantizationInterval, TArray<FGridInterval>& OutBars) const;
+	UE_API void GatherBarsForTimespan(int32 StartBar, int32 EndBar, int32 QuantizationInterval, TArray<FGridInterval>& OutBars) const;
 
-	void GetGridMetricsMusic(float InViewStartSeconds, float InViewEndSeconds, float PixelsPerSecond, float MinTickPx, float DesiredMajorTickPx, TArray<FGridInterval>& OutMajorIntervals, TArray<FGridInterval>& OutMinorIntervals) const;
+	UE_API void GetGridMetricsMusic(float InViewStartSeconds, float InViewEndSeconds, float PixelsPerSecond, float MinTickPx, float DesiredMajorTickPx, TArray<FGridInterval>& OutMajorIntervals, TArray<FGridInterval>& OutMinorIntervals) const;
 
-	void ComputeGridSpacingAtTick(int32 TickToCompute, float DesiredMajorTickSeconds, int32& OutMajorIntervalTicks) const;
+	UE_API void ComputeGridSpacingAtTick(int32 TickToCompute, float DesiredMajorTickSeconds, int32& OutMajorIntervalTicks) const;
 
-	void ComputeMinorGridSpacing(int32 StartTick, int32 EndTick, TArray<FGridInterval>& OutMinorIntervals) const;
+	UE_API void ComputeMinorGridSpacing(int32 StartTick, int32 EndTick, TArray<FGridInterval>& OutMinorIntervals) const;
 
-	TArray<FFrameBasedTempoPoint> GetTempoMetrics(float InViewStartSeconds, float InViewEndSeconds) const;
+	UE_API TArray<FFrameBasedTempoPoint> GetTempoMetrics(float InViewStartSeconds, float InViewEndSeconds) const;
 
-	void GetTempoTimeSignatureMarkers(float InStartSeconds, float InEndSeconds, TArray<FTempoTimeSignatureMarker>& OutMarkers) const;
+	UE_API void GetTempoTimeSignatureMarkers(float InStartSeconds, float InEndSeconds, TArray<FTempoTimeSignatureMarker>& OutMarkers) const;
 
 private:
-	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForTick(int32 Tick) const;
-	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForBar(int32 Bar) const;
-	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForFrame(double DecimalFrame) const;
-	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForFrameTime(const FFrameTime& Frame) const;
-	const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForSeconds(double Seconds) const;
+	UE_API const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForTick(int32 Tick) const;
+	UE_API const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForBar(int32 Bar) const;
+	UE_API const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForFrame(double DecimalFrame) const;
+	UE_API const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForFrameTime(const FFrameTime& Frame) const;
+	UE_API const FFrameBasedTimeSignaturePoint* GetTimeSignaturePointForSeconds(double Seconds) const;
 
-	const FFrameBasedTempoPoint* GetTempoPointForTick(int32 Tick) const;
-	const FFrameBasedTempoPoint* GetTempoPointForFrame(double DecimalFrame) const;
-	const FFrameBasedTempoPoint* GetTempoPointForFrameTime(const FFrameTime& Frame) const;
-	const FFrameBasedTempoPoint* GetTempoPointForSeconds(double Seconds) const;
+	UE_API const FFrameBasedTempoPoint* GetTempoPointForTick(int32 Tick) const;
+	UE_API const FFrameBasedTempoPoint* GetTempoPointForFrame(double DecimalFrame) const;
+	UE_API const FFrameBasedTempoPoint* GetTempoPointForFrameTime(const FFrameTime& Frame) const;
+	UE_API const FFrameBasedTempoPoint* GetTempoPointForSeconds(double Seconds) const;
 
-	FString MakeBarBeatString(double DecimalFrame, const FFrameBasedTimeSignaturePoint* TimeSignature, const FFrameBasedTempoPoint* Tempo, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
+	UE_API FString MakeBarBeatString(double DecimalFrame, const FFrameBasedTimeSignaturePoint* TimeSignature, const FFrameBasedTempoPoint* Tempo, FrameBasedMusicMap::EBarBeatFormat BarBeatFormat) const;
 };
 
 UINTERFACE(MinimalAPI)
@@ -448,7 +450,7 @@ struct FMarkerProviderResults
 	TArray<FChannel> Channels;
 };
 
-class MUSICENVIRONMENT_API IMusicMapSource
+class IMusicMapSource
 {
 public:
 
@@ -462,3 +464,4 @@ public:
 
 };
 
+#undef UE_API

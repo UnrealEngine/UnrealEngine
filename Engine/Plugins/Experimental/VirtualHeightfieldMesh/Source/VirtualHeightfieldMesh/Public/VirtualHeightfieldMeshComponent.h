@@ -6,14 +6,16 @@
 #include "Physics/PhysicsInterfaceTypes.h"
 #include "VirtualHeightfieldMeshComponent.generated.h"
 
+#define UE_API VIRTUALHEIGHTFIELDMESH_API
+
 class ARuntimeVirtualTextureVolume;
 class UHeightfieldMinMaxTexture;
 class UMaterialInterface;
 class URuntimeVirtualTexture;
 
 /** Component to render a heightfield mesh using a virtual texture heightmap. */
-UCLASS(Blueprintable, ClassGroup = Rendering, hideCategories = (Activation, Collision, Cooking, HLOD, Navigation, Mobility, Object, Physics, VirtualTexture))
-class VIRTUALHEIGHTFIELDMESH_API UVirtualHeightfieldMeshComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, Blueprintable, ClassGroup = Rendering, hideCategories = (Activation, Collision, Cooking, HLOD, Navigation, Mobility, Object, Physics, VirtualTexture))
+class UVirtualHeightfieldMeshComponent : public UPrimitiveComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -87,14 +89,14 @@ public:
 	bool GetHiddenInEditor() const { return bHiddenInEditor; }
 
 	/** Get the associated runtime virtual texture volume. Can return nullptr if the volume is from an unloaded level. */
-	ARuntimeVirtualTextureVolume* GetVirtualTextureVolume() const;
+	UE_API ARuntimeVirtualTextureVolume* GetVirtualTextureVolume() const;
 	/** Get the associated runtime virtual texture transform including any texel snap offset. */
-	FTransform GetVirtualTextureTransform() const;
+	UE_API FTransform GetVirtualTextureTransform() const;
 	/** Get the associated runtime virtual texture. */
-	URuntimeVirtualTexture* GetVirtualTexture() const;
+	UE_API URuntimeVirtualTexture* GetVirtualTexture() const;
 	
 	/** Returns true if a MinMax height texture is relevant for this virtual texture type. */
-	bool IsMinMaxTextureEnabled() const;
+	UE_API bool IsMinMaxTextureEnabled() const;
 	/** Get the MinMax height texture on this component. */
 	UHeightfieldMinMaxTexture* GetMinMaxTexture() const { return MinMaxTexture; }
 	/** Get the number of levels to build in the MinMax Texture. */
@@ -104,7 +106,7 @@ public:
 	/** Set a new asset to hold the MinMax height texture. This should only be called directly before setting data to the new asset. */
 	void SetMinMaxTexture(UHeightfieldMinMaxTexture* InTexture) { MinMaxTexture = InTexture; }
 	/** Initialize the MinMax height texture with the passed in size and data. */
-	void InitializeMinMaxTexture(uint32 InSizeX, uint32 InSizeY, uint32 InNumMips, uint8* InData);
+	UE_API void InitializeMinMaxTexture(uint32 InSizeX, uint32 InSizeY, uint32 InNumMips, uint8* InData);
 #endif
 
 	UMaterialInterface* GetMaterial() const { return Material; }
@@ -118,34 +120,36 @@ public:
 protected:
 	/** Function used by the VirtualTexture delegate to retrieve our HidePrimitives flags. */
 	UFUNCTION()
-	void GatherHideFlags(bool& InOutHidePrimitivesInEditor, bool& InOutHidePrimitivesInGame) const;
+	UE_API void GatherHideFlags(bool& InOutHidePrimitivesInEditor, bool& InOutHidePrimitivesInGame) const;
 
 	/** Handles when the transform is updated on the associated VirtualTexture. */
-	void OnVirtualTextureTransformUpdate(USceneComponent* InRootComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport);
+	UE_API void OnVirtualTextureTransformUpdate(USceneComponent* InRootComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport);
 
 	//~ Begin UObject Interface.
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject Interface.
 
 	//~ Begin UActorComponent Interface
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
 	//~ End UActorComponent Interface
 
 	//~ Begin USceneComponent Interface
-	virtual bool IsVisible() const override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual bool IsVisible() const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ EndUSceneComponent Interface
 
 	//~ Begin UPrimitiveComponent Interface
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	virtual bool SupportsStaticLighting() const override { return true; }
-	virtual void SetMaterial(int32 ElementIndex, class UMaterialInterface* Material) override;
+	UE_API virtual void SetMaterial(int32 ElementIndex, class UMaterialInterface* Material) override;
 	virtual UMaterialInterface* GetMaterial(int32 Index) const override { return Material; }
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	UE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 	virtual bool SupportsWorldPositionOffsetVelocity() const override { return bWorldPositionOffsetVelocity; }
 	//~ End UPrimitiveComponent Interface
 };
+
+#undef UE_API

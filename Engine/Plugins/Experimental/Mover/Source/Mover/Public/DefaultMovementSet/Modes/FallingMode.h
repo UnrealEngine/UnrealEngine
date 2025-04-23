@@ -6,6 +6,8 @@
 #include "MovementMode.h"
 #include "FallingMode.generated.h"
 
+#define UE_API MOVER_API
+
 class UCommonLegacyMovementSettings;
 struct FFloorCheckResult;
 
@@ -15,16 +17,16 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnLanded, const FName&, Next
 /**
  * FallingMode: a default movement mode for moving through the air and jumping, typically influenced by gravity and air control
  */
-UCLASS(Blueprintable, BlueprintType)
-class MOVER_API UFallingMode : public UBaseMovementMode
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UFallingMode : public UBaseMovementMode
 {
 	GENERATED_UCLASS_BODY()
 
 
 public:
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	// Broadcast when this actor lands on a valid surface.
 	UPROPERTY(BlueprintAssignable, Category = Mover)
@@ -86,12 +88,14 @@ protected:
 	 * (i.e. landing on a walkable surface would switch to the walking movement mode) 
 	 */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	virtual void ProcessLanded(const FFloorCheckResult& FloorResult, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const;
+	UE_API virtual void ProcessLanded(const FFloorCheckResult& FloorResult, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const;
 	
-	virtual void OnRegistered(const FName ModeName) override;
-	virtual void OnUnregistered() override;
+	UE_API virtual void OnRegistered(const FName ModeName) override;
+	UE_API virtual void OnUnregistered() override;
 
-	void CaptureFinalState(USceneComponent* UpdatedComponent, const FMoverDefaultSyncState& StartSyncState, const FFloorCheckResult& FloorResult, float DeltaSeconds, float DeltaSecondsUsed, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData, FMovementRecord& Record) const;
+	UE_API void CaptureFinalState(USceneComponent* UpdatedComponent, const FMoverDefaultSyncState& StartSyncState, const FFloorCheckResult& FloorResult, float DeltaSeconds, float DeltaSecondsUsed, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData, FMovementRecord& Record) const;
 
 	TObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
 };
+
+#undef UE_API

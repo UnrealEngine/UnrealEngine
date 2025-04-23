@@ -8,20 +8,22 @@
 
 #include "StoreKeyframe.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 /**
  * Swap the two given Transform Arrays
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextSwapTransformsTask : public FAnimNextEvaluationTask
+struct FAnimNextSwapTransformsTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextSwapTransformsTask)
 
-	static FAnimNextSwapTransformsTask Make(UE::AnimNext::FTransformArraySoAHeap* A, UE::AnimNext::FTransformArraySoAHeap* B);
+	static UE_API FAnimNextSwapTransformsTask Make(UE::AnimNext::FTransformArraySoAHeap* A, UE::AnimNext::FTransformArraySoAHeap* B);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	UE::AnimNext::FTransformArraySoAHeap* A = nullptr;
 	UE::AnimNext::FTransformArraySoAHeap* B = nullptr;
@@ -31,16 +33,16 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextSwapTransformsTask : public FAnimNextEvalu
  * Store the pose on top of the stack in the given Transform Array
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextStoreKeyframeTransformsTask : public FAnimNextEvaluationTask
+struct FAnimNextStoreKeyframeTransformsTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextStoreKeyframeTransformsTask)
 
-	static FAnimNextStoreKeyframeTransformsTask Make(UE::AnimNext::FTransformArraySoAHeap* Dest);
+	static UE_API FAnimNextStoreKeyframeTransformsTask Make(UE::AnimNext::FTransformArraySoAHeap* Dest);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	UE::AnimNext::FTransformArraySoAHeap* Dest = nullptr;
 };
@@ -49,14 +51,16 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextStoreKeyframeTransformsTask : public FAnim
  * Duplicates the pose on top of the stack and pushes it as new top
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextDuplicateTopKeyframeTask : public FAnimNextEvaluationTask
+struct FAnimNextDuplicateTopKeyframeTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextDuplicateTopKeyframeTask)
 
-	static FAnimNextDuplicateTopKeyframeTask Make();
+	static UE_API FAnimNextDuplicateTopKeyframeTask Make();
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 };
+
+#undef UE_API

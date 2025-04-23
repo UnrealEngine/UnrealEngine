@@ -7,6 +7,8 @@
 #include "VehicleSimBaseComponent.h"
 #include "VehicleSimAerofoilComponent.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 
 
 UENUM()
@@ -18,13 +20,13 @@ enum class EModuleAerofoilType : uint8
 	Elevator		// affected by Pitch input
 };
 
-UCLASS(ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Tick, Replication, Cooking, Activation, LOD))
-class CHAOSMODULARVEHICLEENGINE_API UVehicleSimAerofoilComponent : public UVehicleSimBaseComponent
+UCLASS(MinimalAPI, ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Tick, Replication, Cooking, Activation, LOD))
+class UVehicleSimAerofoilComponent : public UVehicleSimBaseComponent
 {
 	GENERATED_BODY()
 
 public:
-	UVehicleSimAerofoilComponent();
+	UE_API UVehicleSimAerofoilComponent();
 	virtual ~UVehicleSimAerofoilComponent() = default;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Attributes)
@@ -62,7 +64,8 @@ public:
 
 	virtual ESimModuleType GetModuleType() const override { return ESimModuleType::Aerofoil; }
 
-	virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
+	UE_API virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
 
 };
 
+#undef UE_API

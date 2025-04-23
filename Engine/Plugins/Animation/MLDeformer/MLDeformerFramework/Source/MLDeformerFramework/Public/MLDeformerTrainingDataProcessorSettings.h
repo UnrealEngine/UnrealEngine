@@ -6,11 +6,13 @@
 #include "UObject/SoftObjectPtr.h"
 #include "MLDeformerTrainingDataProcessorSettings.generated.h"
 
+#define UE_API MLDEFORMERFRAMEWORK_API
+
 class UAnimSequence;
 class USkeleton;
 
 USTRUCT()
-struct MLDEFORMERFRAMEWORK_API FMLDeformerTrainingDataProcessorAnim
+struct FMLDeformerTrainingDataProcessorAnim
 {
 	GENERATED_BODY()
 
@@ -26,7 +28,7 @@ public:
 
 
 USTRUCT()
-struct MLDEFORMERFRAMEWORK_API FMLDeformerTrainingDataProcessorBoneGroup
+struct FMLDeformerTrainingDataProcessorBoneGroup
 {
 	GENERATED_BODY()
 
@@ -40,7 +42,7 @@ public:
 
 
 USTRUCT()
-struct MLDEFORMERFRAMEWORK_API FMLDeformerTrainingDataProcessorBoneGroupsList
+struct FMLDeformerTrainingDataProcessorBoneGroupsList
 {
 	GENERATED_BODY()
 
@@ -51,7 +53,7 @@ public:
 
 
 USTRUCT()
-struct MLDEFORMERFRAMEWORK_API FMLDeformerTrainingDataProcessorBoneList
+struct FMLDeformerTrainingDataProcessorBoneList
 {
 	GENERATED_BODY()
 
@@ -65,8 +67,8 @@ public:
  * The settings for the ML Deformer Training Data Processor tool.
  * These settings are also stored along with the ML Deformer asset.
  */
-UCLASS()
-class MLDEFORMERFRAMEWORK_API UMLDeformerTrainingDataProcessorSettings
+UCLASS(MinimalAPI)
+class UMLDeformerTrainingDataProcessorSettings
 	: public UObject
 {
 	GENERATED_BODY()
@@ -80,14 +82,14 @@ public:
 	 * If there is no skeletal mesh set on the model, a nullptr will be returned.
 	 * @return A pointer to the skeleton we should be using, or nullptr if not found.
 	 */
-	USkeleton* FindSkeleton() const;
+	UE_API USkeleton* FindSkeleton() const;
 
 	/**
 	 * Get the number of frames of all enabled input animations combined.
 	 * This will ignore disabled input animations. It will try to load the animation sequences and get their number of frames and sum them up.
 	 * @return The number of frames that would be sampled.
 	 */
-	int32 GetNumInputAnimationFrames() const;
+	UE_API int32 GetNumInputAnimationFrames() const;
 
 	/**
 	 * Check whether these settings are valid when used with a given skeleton.
@@ -95,7 +97,7 @@ public:
 	 * @param Skeleton The skeleton to check against. This makes sure the input animations must be the same as this provided skeleton.
 	 * @return Returns true if this configuration is valid, or false otherwise.
 	 */
-	bool IsValid(const USkeleton* Skeleton) const;
+	UE_API bool IsValid(const USkeleton* Skeleton) const;
 #endif
 	
 public:
@@ -174,3 +176,5 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Output", meta = (NoResetToDefault))
 	TSoftObjectPtr<UAnimSequence> OutputAnimSequence;
 };
+
+#undef UE_API

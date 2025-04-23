@@ -16,7 +16,7 @@
  * For agents with an actor representation, this is the velocity of the movement component
  */
 USTRUCT()
-struct MASSMOVEMENT_API FMassVelocityFragment : public FMassFragment
+struct FMassVelocityFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -32,7 +32,7 @@ struct MASSMOVEMENT_API FMassVelocityFragment : public FMassFragment
  * It is the input to the movement system (e.g. mover, animation etc.)
  */
 USTRUCT()
-struct MASSMOVEMENT_API FMassDesiredMovementFragment : public FMassFragment
+struct FMassDesiredMovementFragment : public FMassFragment
 {
 	GENERATED_BODY()
 	
@@ -44,7 +44,7 @@ struct MASSMOVEMENT_API FMassDesiredMovementFragment : public FMassFragment
 
 /** Accumulator for steering / avoidance forces to apply to the desired velocity */ 
 USTRUCT()
-struct MASSMOVEMENT_API FMassForceFragment : public FMassFragment
+struct FMassForceFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -61,14 +61,14 @@ struct MASSMOVEMENT_API FMassForceFragment : public FMassFragment
  * animation system and let it do the test.
  */
 USTRUCT()
-struct MASSMOVEMENT_API FMassCodeDrivenMovementTag : public FMassTag
+struct FMassCodeDrivenMovementTag : public FMassTag
 {
 	GENERATED_BODY()
 };
 
 /** Parameters describing how this mass agent should move */
 USTRUCT()
-struct MASSMOVEMENT_API FMassMovementParameters : public FMassConstSharedFragment
+struct FMassMovementParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 
@@ -80,7 +80,7 @@ struct MASSMOVEMENT_API FMassMovementParameters : public FMassConstSharedFragmen
 	}
 
 	/** Updates internal values for faster desired speed generation. */
-	void Update();
+	MASSMOVEMENT_API void Update();
 
 	/** Generates desired speed based on style and unique id. The id is used deterministically assign a specific speed range. */
 	float GenerateDesiredSpeed(const FMassMovementStyleRef& Style, const int32 UniqueId) const

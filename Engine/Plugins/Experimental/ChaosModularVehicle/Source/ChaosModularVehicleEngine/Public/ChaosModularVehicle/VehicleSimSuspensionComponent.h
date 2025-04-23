@@ -7,15 +7,17 @@
 #include "VehicleSimBaseComponent.h"
 #include "VehicleSimSuspensionComponent.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
 
-UCLASS(ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Replication, Cooking, Activation, LOD, Physics, Collision, AssetUserData, Event))
-class CHAOSMODULARVEHICLEENGINE_API UVehicleSimSuspensionComponent : public UVehicleSimBaseComponent
+
+UCLASS(MinimalAPI, ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Replication, Cooking, Activation, LOD, Physics, Collision, AssetUserData, Event))
+class UVehicleSimSuspensionComponent : public UVehicleSimBaseComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UVehicleSimSuspensionComponent();
+	UE_API UVehicleSimSuspensionComponent();
 	virtual ~UVehicleSimSuspensionComponent() = default;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Attributes)
@@ -43,5 +45,7 @@ public:
 	//float SwaybarEffect;
 
 	virtual ESimModuleType GetModuleType() const override { return ESimModuleType::Suspension; }
-	virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
+	UE_API virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
 };
+
+#undef UE_API

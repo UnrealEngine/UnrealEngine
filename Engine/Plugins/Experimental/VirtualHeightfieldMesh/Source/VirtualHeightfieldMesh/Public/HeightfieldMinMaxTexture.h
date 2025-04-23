@@ -4,6 +4,8 @@
 
 #include "HeightfieldMinMaxTexture.generated.h"
 
+#define UE_API VIRTUALHEIGHTFIELDMESH_API
+
 struct FPropertyChangedEvent;
 
 #if WITH_EDITOR
@@ -22,8 +24,8 @@ struct FHeightfieldMinMaxTextureBuildDesc
 /**
  * Container for a UTexture2D that can be built from a FHeightfieldMinMaxTextureBuildDesc description.
  */
-UCLASS(ClassGroup = Rendering, BlueprintType)
-class VIRTUALHEIGHTFIELDMESH_API UHeightfieldMinMaxTexture : public UObject
+UCLASS(MinimalAPI, ClassGroup = Rendering, BlueprintType)
+class UHeightfieldMinMaxTexture : public UObject
 {
 public:
 	GENERATED_UCLASS_BODY()
@@ -60,20 +62,22 @@ public:
 
 #if WITH_EDITOR
 	/** Creates a new UTexture2D and stores it in the contained Texture. */
-	void BuildTexture(FHeightfieldMinMaxTextureBuildDesc const& InBuildDesc);
+	UE_API void BuildTexture(FHeightfieldMinMaxTextureBuildDesc const& InBuildDesc);
 #endif
  
 protected:
 #if WITH_EDITOR
 	/** Rebuild the contents of Texture using the passed in build description. */
-	void RebuildMinMaxTexture(FHeightfieldMinMaxTextureBuildDesc const& InBuildDesc);
+	UE_API void RebuildMinMaxTexture(FHeightfieldMinMaxTextureBuildDesc const& InBuildDesc);
 	/** Rebuild the contents of LodBiasTexture from the MinMaxTexture. */
-	void RebuildLodBiasTexture(FHeightfieldMinMaxTextureBuildDesc const& InBuildDesc);
+	UE_API void RebuildLodBiasTexture(FHeightfieldMinMaxTextureBuildDesc const& InBuildDesc);
 	/** Rebuild the contents of TextureData for the specified number of CPU mip levels. */
-	void RebuildCPUTextureData();
+	UE_API void RebuildCPUTextureData();
 
 	//~ Begin UObject Interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 #endif
 };
+
+#undef UE_API

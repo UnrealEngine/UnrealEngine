@@ -11,16 +11,18 @@
 #include "PropertySets/CreateMeshObjectTypeProperties.h"
 #include "VolumeToMeshTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVolumeToMeshToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UVolumeToMeshToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -28,8 +30,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVolumeToMeshToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVolumeToMeshToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -56,26 +58,26 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UVolumeToMeshTool : public UInteractiveTool
+UCLASS(MinimalAPI)
+class UVolumeToMeshTool : public UInteractiveTool
 {
 	GENERATED_BODY()
 
 public:
-	UVolumeToMeshTool();
+	UE_API UVolumeToMeshTool();
 
 	virtual void SetWorld(UWorld* World) { this->TargetWorld = World; }
-	virtual void SetSelection(AVolume* Volume);
+	UE_API virtual void SetSelection(AVolume* Volume);
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 
 protected:
@@ -99,10 +101,12 @@ protected:
 
 	UE::Geometry::FDynamicMesh3 CurrentMesh;
 
-	void RecalculateMesh();
+	UE_API void RecalculateMesh();
 
-	void UpdateLineSet();
+	UE_API void UpdateLineSet();
 
 	bool bResultValid = false;
 
 };
+
+#undef UE_API

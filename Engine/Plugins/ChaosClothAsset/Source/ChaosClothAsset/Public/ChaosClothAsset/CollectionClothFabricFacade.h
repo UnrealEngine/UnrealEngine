@@ -4,6 +4,8 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API CHAOSCLOTHASSET_API
+
 namespace UE::Chaos::ClothAsset
 {
 	struct FDefaultFabric
@@ -28,7 +30,7 @@ namespace UE::Chaos::ClothAsset
 	 * Constructed from FCollectionClothConstFacade.
 	 * Const access (read only) version.
 	 */
-	class CHAOSCLOTHASSET_API FCollectionClothFabricConstFacade
+	class FCollectionClothFabricConstFacade
 	{
 	public:
 		FCollectionClothFabricConstFacade() = delete;
@@ -42,13 +44,13 @@ namespace UE::Chaos::ClothAsset
 		virtual ~FCollectionClothFabricConstFacade() = default;
 
 		/** Anisotropic fabric datas structure (Weft,Warp,Bias) */
-		struct CHAOSCLOTHASSET_API FAnisotropicData
+		struct FAnisotropicData
 		{
-			FAnisotropicData(const float WeftValue, const float WarpValue, const float BiasValue);
-			FAnisotropicData(const FVector3f& VectorDatas);
-			FAnisotropicData(const float& FloatDatas);
+			UE_API FAnisotropicData(const float WeftValue, const float WarpValue, const float BiasValue);
+			UE_API FAnisotropicData(const FVector3f& VectorDatas);
+			UE_API FAnisotropicData(const float& FloatDatas);
 			
-			FVector3f GetVectorDatas() const;
+			UE_API FVector3f GetVectorDatas() const;
 			
 			
 			float Weft;
@@ -57,34 +59,34 @@ namespace UE::Chaos::ClothAsset
 		};
 
 		/** Return the anisotropic bending stiffness */
-		FAnisotropicData GetBendingStiffness() const;
+		UE_API FAnisotropicData GetBendingStiffness() const;
 
 		/** Return the buckling ratio */
-		float GetBucklingRatio() const;
+		UE_API float GetBucklingRatio() const;
 
 		/** Return the anisotropic buckling stiffness */
-		FAnisotropicData GetBucklingStiffness() const;
+		UE_API FAnisotropicData GetBucklingStiffness() const;
 
 		/** Return the anisotropic stretch stiffness */
-		FAnisotropicData GetStretchStiffness() const;
+		UE_API FAnisotropicData GetStretchStiffness() const;
 
 		/** Return the fabric density */
-		float GetDensity() const;
+		UE_API float GetDensity() const;
 		
 		/** Return the fabric damping */
-		float GetDamping() const;
+		UE_API float GetDamping() const;
 
 		/** Return the fabric friction */
-		float GetFriction() const;
+		UE_API float GetFriction() const;
 
 		/** Return the fabric pressure */
-		float GetPressure() const;
+		UE_API float GetPressure() const;
 
 		/** Return the fabric layer */
-		int32 GetLayer() const;
+		UE_API int32 GetLayer() const;
 
 		/** Return the collision thickness */
-		float GetCollisionThickness() const;
+		UE_API float GetCollisionThickness() const;
 
 		/** Get the global element index */
 		int32 GetElementIndex() const { return GetBaseElementIndex() + FabricIndex; }
@@ -92,7 +94,7 @@ namespace UE::Chaos::ClothAsset
 	protected:
 		friend class FCollectionClothFabricFacade;  // For other instances access
 		friend class FCollectionClothConstFacade;
-		FCollectionClothFabricConstFacade(const TSharedRef<const class FClothCollection>& InClothCollection, int32 InFabricIndex);
+		UE_API FCollectionClothFabricConstFacade(const TSharedRef<const class FClothCollection>& InClothCollection, int32 InFabricIndex);
 
 		static constexpr int32 GetBaseElementIndex() { return 0; }
 
@@ -108,7 +110,7 @@ namespace UE::Chaos::ClothAsset
 	 * Constructed from FCollectionClothFacade.
 	 * Non-const access (read/write) version.
 	 */
-	class CHAOSCLOTHASSET_API FCollectionClothFabricFacade final : public FCollectionClothFabricConstFacade
+	class FCollectionClothFabricFacade final : public FCollectionClothFabricConstFacade
 	{
 	public:
 		FCollectionClothFabricFacade() = delete;
@@ -122,28 +124,30 @@ namespace UE::Chaos::ClothAsset
 		virtual ~FCollectionClothFabricFacade() override = default;
 
 		/** Initialize the cloth fabric with simulation parameters. */
-		void Initialize(const FAnisotropicData& BendingStiffness, const float BucklingRatio,
+		UE_API void Initialize(const FAnisotropicData& BendingStiffness, const float BucklingRatio,
 			const FAnisotropicData& BucklingStiffness, const FAnisotropicData& StretchStiffness,
 			const float Density, const float Friction, const float Damping, const float Pressure, const int32 Layer, const float CollisionThickness);
 
 		/** Initialize the cloth fabric with another one. */
-		void Initialize(const FCollectionClothFabricConstFacade& OtherFabricFacade);
+		UE_API void Initialize(const FCollectionClothFabricConstFacade& OtherFabricFacade);
 
 		/** Initialize the cloth fabric from another one and from pattern datas */
-		void Initialize(const FCollectionClothFabricConstFacade& OtherFabricFacade,
+		UE_API void Initialize(const FCollectionClothFabricConstFacade& OtherFabricFacade,
 					const float Pressure, const int32 Layer, const float CollisionThickness);
 
 	private:
 		friend class FCollectionClothFacade;
-		FCollectionClothFabricFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 InFabricIndex);
+		UE_API FCollectionClothFabricFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 InFabricIndex);
 
 		/** Set default values to the fabric properties */
-		void SetDefaults();
+		UE_API void SetDefaults();
 
 		/** Reset the fabric values properties */
-		void Reset();
+		UE_API void Reset();
 
 		/** Get the non const cloth collection */
 		TSharedRef<class FClothCollection> GetClothCollection() { return ConstCastSharedRef<class FClothCollection>(ClothCollection); }
 	};
 }  // End namespace UE::Chaos::ClothAsset
+
+#undef UE_API

@@ -22,6 +22,8 @@
 
 #include "AnimNode_RigidBodyWithControl.generated.h"
 
+#define UE_API PHYSICSCONTROL_API
+
 struct FBodyInstance;
 struct FConstraintInstance;
 
@@ -79,34 +81,34 @@ PHYSICSCONTROL_API void SetPhysicsJointEnabled(
  * Controller that simulates physics based on the physics asset of the skeletal mesh component
  */
 USTRUCT()
-struct PHYSICSCONTROL_API FAnimNode_RigidBodyWithControl : public FAnimNode_SkeletalControlBase
+struct FAnimNode_RigidBodyWithControl : public FAnimNode_SkeletalControlBase
 {
 	GENERATED_BODY()
 
-	FAnimNode_RigidBodyWithControl();
-	~FAnimNode_RigidBodyWithControl();
+	UE_API FAnimNode_RigidBodyWithControl();
+	UE_API ~FAnimNode_RigidBodyWithControl();
 
 	// FAnimNode_Base interface
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
 	// End of FAnimNode_Base interface
 
 	// FAnimNode_SkeletalControlBase interface
-	virtual void UpdateComponentPose_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual void EvaluateComponentPose_AnyThread(FComponentSpacePoseContext& Output) override;
-	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
-	virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void UpdateComponentPose_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void EvaluateComponentPose_AnyThread(FComponentSpacePoseContext& Output) override;
+	UE_API virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
+	UE_API virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
 	virtual bool NeedsOnInitializeAnimInstance() const override { return true; }
-	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
-	virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
 	virtual bool HasPreUpdate() const override { return true; }
-	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
-	virtual bool NeedsDynamicReset() const override;
-	virtual void ResetDynamics(ETeleportType InTeleportType) override;
-	virtual int32 GetLODThreshold() const override;
+	UE_API virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
+	UE_API virtual bool NeedsDynamicReset() const override;
+	UE_API virtual void ResetDynamics(ETeleportType InTeleportType) override;
+	UE_API virtual int32 GetLODThreshold() const override;
 	// End of FAnimNode_SkeletalControlBase interface
 
-	virtual void AddImpulseAtLocation(FVector Impulse, FVector Location, FName BoneName = NAME_None);
+	UE_API virtual void AddImpulseAtLocation(FVector Impulse, FVector Location, FName BoneName = NAME_None);
 
 	// TEMP: Exposed for use in PhAT as a quick way to get drag handles working with Chaos
 	virtual ImmediatePhysics::FSimulation* GetSimulation() { return Simulation; }
@@ -116,13 +118,13 @@ struct PHYSICSCONTROL_API FAnimNode_RigidBodyWithControl : public FAnimNode_Skel
 	 * override physics asset changes. Users can get access to this in the Animation Blueprint 
 	 * via the Animation Node Functions.
 	 */
-	void SetOverridePhysicsAsset(UPhysicsAsset* PhysicsAsset);
+	UE_API void SetOverridePhysicsAsset(UPhysicsAsset* PhysicsAsset);
 
 	/**
 	 * Invoke the profile stored in the control profile asset, and sets the current profile. Note that 
 	 * this produces permanent changes to the control and modifier values.
 	 */
-	void InvokeControlProfile(FName ControlProfileName);
+	UE_API void InvokeControlProfile(FName ControlProfileName);
 
 	UPhysicsAsset* GetPhysicsAsset() const { return PhysicsAssetToUse; }
 
@@ -146,7 +148,7 @@ private:
 	 * Get the physics asset candidate to be used while respecting the bDefaultToSkeletalMeshPhysicsAsset 
 	 * and the priority to the override physics asset. 
 	 */
-	UPhysicsAsset* GetPhysicsAssetToBeUsed(const UAnimInstance* InAnimInstance) const;
+	UE_API UPhysicsAsset* GetPhysicsAssetToBeUsed(const UAnimInstance* InAnimInstance) const;
 
 	FTransform PreviousCompWorldSpaceTM;
 	FTransform CurrentTransform;
@@ -425,93 +427,93 @@ private:
 	uint8 bHaveSetupControls : 1;
 
 public:
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 
-	const int32 GetNumBodies() const;
+	UE_API const int32 GetNumBodies() const;
 
 	const FPhysicsControlNameRecords& GetNameRecords() const { return NameRecords; }
 
 private:
 
 	// FAnimNode_SkeletalControlBase interface
-	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
+	UE_API virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
 	// End of FAnimNode_SkeletalControlBase interface
 
-	void InitPhysics(const UAnimInstance* InAnimInstance);
-	void UpdateWorldGeometry(const UWorld& World, const USkeletalMeshComponent& SKC);
-	void UpdateWorldForces(const FTransform& ComponentToWorld, const FTransform& RootBoneTM, const float DeltaSeconds);
+	UE_API void InitPhysics(const UAnimInstance* InAnimInstance);
+	UE_API void UpdateWorldGeometry(const UWorld& World, const USkeletalMeshComponent& SKC);
+	UE_API void UpdateWorldForces(const FTransform& ComponentToWorld, const FTransform& RootBoneTM, const float DeltaSeconds);
 
 public:
-	const FTransform GetBodyTransform(const int32 BodyIndex) const;
+	UE_API const FTransform GetBodyTransform(const int32 BodyIndex) const;
 
-	bool CreateNamedControl(
+	UE_API bool CreateNamedControl(
 		const FName ControlName, const FName ParentBoneName, const FName ChildBoneName, const FPhysicsControlData& ControlData);
-	FName CreateControl(const FName ParentBoneName, const FName ChildBoneName, const FPhysicsControlData& ControlData);
+	UE_API FName CreateControl(const FName ParentBoneName, const FName ChildBoneName, const FPhysicsControlData& ControlData);
 
-	bool CreateNamedBodyModifier(
+	UE_API bool CreateNamedBodyModifier(
 		const FName ModifierName, const FName BoneName, const FPhysicsControlModifierData& ModifierData);
-	FName CreateBodyModifier(const FName BoneName, const FPhysicsControlModifierData& ModifierData);
+	UE_API FName CreateBodyModifier(const FName BoneName, const FPhysicsControlModifierData& ModifierData);
 
 private:
 
 	// Add a new physics body and update the body name to index map
-	int32 AddBody(ImmediatePhysics::FActorHandle* const BodyHandle); 
-	int32 FindBodyIndexFromBoneName(const FName BoneName) const;
-	ImmediatePhysics::FActorHandle* FindBodyFromBoneName(const FName BoneName) const;
-	void UpdateBodyIndicesInControlRecord(FRigidBodyControlRecord& ControlRecord);
+	UE_API int32 AddBody(ImmediatePhysics::FActorHandle* const BodyHandle); 
+	UE_API int32 FindBodyIndexFromBoneName(const FName BoneName) const;
+	UE_API ImmediatePhysics::FActorHandle* FindBodyFromBoneName(const FName BoneName) const;
+	UE_API void UpdateBodyIndicesInControlRecord(FRigidBodyControlRecord& ControlRecord);
 
-	ImmediatePhysics::FJointHandle* CreateConstraint(
+	UE_API ImmediatePhysics::FJointHandle* CreateConstraint(
 		ImmediatePhysics::FActorHandle* const ChildBodyHandle, ImmediatePhysics::FActorHandle* const ParentBodyHandle);
-	void CreateWorldSpaceControlRootBody(UPhysicsAsset* const PhysicsAsset);
+	UE_API void CreateWorldSpaceControlRootBody(UPhysicsAsset* const PhysicsAsset);
 
-	void ApplyControl(FRigidBodyControlRecord& ControlRecord, float DeltaTime);
-	void ApplyModifier(const FRigidBodyModifierRecord& BodyModifierRecord, const FVector& SimSpaceGravity);
+	UE_API void ApplyControl(FRigidBodyControlRecord& ControlRecord, float DeltaTime);
+	UE_API void ApplyModifier(const FRigidBodyModifierRecord& BodyModifierRecord, const FVector& SimSpaceGravity);
 
-	void ApplyControlsAndModifiers(const FVector& SimSpaceGravity, float DeltaTime);
+	UE_API void ApplyControlsAndModifiers(const FVector& SimSpaceGravity, float DeltaTime);
 
 	// This applies kinematic targets to any that have been set through the body modifiers
-	void ApplyKinematicTargets();
+	UE_API void ApplyKinematicTargets();
 
 	// This applies the desired constraint profile, if necessary
-	void ApplyCurrentConstraintProfile();
+	UE_API void ApplyCurrentConstraintProfile();
 
 	// This applies the desired control profile, if necessary
-	void ApplyCurrentControlProfile();
+	UE_API void ApplyCurrentControlProfile();
 
-	FName GetBodyFromBoneName(const FName BoneName) const;
+	UE_API FName GetBodyFromBoneName(const FName BoneName) const;
 
-	FName GetUniqueBodyModifierName(const FName BoneName) const;
+	UE_API FName GetUniqueBodyModifierName(const FName BoneName) const;
 
-	FName GetUniqueControlName(const FName ParentBoneName, const FName ChildBoneName) const;
+	UE_API FName GetUniqueControlName(const FName ParentBoneName, const FName ChildBoneName) const;
 
-	void SetupControls(USkeletalMeshComponent* const SkeletalMeshComponent);
+	UE_API void SetupControls(USkeletalMeshComponent* const SkeletalMeshComponent);
 
 	// This will walk through the skeleton, create controls and body modifiers, and create the sets.
-	void InitControlsAndBodyModifiers(const FReferenceSkeleton& RefSkeleton);
+	UE_API void InitControlsAndBodyModifiers(const FReferenceSkeleton& RefSkeleton);
 
-	void DestroyControlsAndBodyModifiers();
+	UE_API void DestroyControlsAndBodyModifiers();
 
 	// Helper to log overything that has been created to help the user
-	void LogControlsModifiersAndSets();
+	UE_API void LogControlsModifiersAndSets();
 
 	// Applies the overrides to the underlying controls and modifiers
-	void ApplyControlAndBodyModifierDatas(
+	UE_API void ApplyControlAndBodyModifierDatas(
 		const TArray<FPhysicsControlNamedControlParameters>& InControlParameters,
 		const TArray<FPhysicsControlNamedControlMultiplierParameters>& InControlMultiplierParameters,
 		const TArray<FPhysicsControlNamedModifierParameters>& InModifierParameters);
 
 	// Applies the parameters to control and modifier records
-	void ApplyControlAndModifierUpdatesAndParametersToRecords(
+	UE_API void ApplyControlAndModifierUpdatesAndParametersToRecords(
 		const FPhysicsControlControlAndModifierUpdates&    Updates,
 		const FPhysicsControlControlAndModifierParameters& Parameters);
 
-	void InitializeNewBodyTransformsDuringSimulation(
+	UE_API void InitializeNewBodyTransformsDuringSimulation(
 		FComponentSpacePoseContext& Output, const FTransform& ComponentTransform, const FTransform& BaseBoneTM);
 
-	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
+	UE_API void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 
 	// Calculate simulation space transform, velocity etc to pass into the solver
-	void CalculateSimulationSpaceMotion(
+	UE_API void CalculateSimulationSpaceMotion(
 		ESimulationSpace Space,
 		const FTransform& SpaceTransform,
 		const FTransform& ComponentToWorld,
@@ -523,11 +525,11 @@ private:
 		FVector& SpaceAngularAcc);
 
 	// Returns true if constraint transforms in the physics asset should be modified to match the current skeleton.
-	bool ShouldApplyPhysicsAssetConditioning() const;
+	UE_API bool ShouldApplyPhysicsAssetConditioning() const;
 
 	// Modify Constraint transforms relative to the parent bone to correct for the difference
 	// between the Skeleton used to create the Physics asset and the current skeleton.
-	void TransformConstraintsToMatchSkeletalMesh(
+	UE_API void TransformConstraintsToMatchSkeletalMesh(
 		const USkeletalMesh* const SkeletalMeshAsset,
 		const MapConstraintsBehaviorType PositionBehavior,
 		const MapConstraintsBehaviorType OrientationBehavior,
@@ -535,34 +537,34 @@ private:
 
 	// Gather cloth collision sources from the supplied Skeltal Mesh and add a kinematic actor
 	// representing each one of them to the sim.
-	void CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp);
+	UE_API void CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp);
 	
 	// Remove all cloth collider objects from the sim.
-	void RemoveClothColliderObjects();
+	UE_API void RemoveClothColliderObjects();
 
 	// Update the sim-space transforms of all cloth collider objects.
-	void UpdateClothColliderObjects(const FTransform& SpaceTransform);
+	UE_API void UpdateClothColliderObjects(const FTransform& SpaceTransform);
 
 	// Gather nearby world objects and add them to the sim
-	void CollectWorldObjects();
+	UE_API void CollectWorldObjects();
 
 	// Flag invalid world objects to be removed from the sim
-	void ExpireWorldObjects();
+	UE_API void ExpireWorldObjects();
 
 	// Remove simulation objects that are flagged as expired
-	void PurgeExpiredWorldObjects();
+	UE_API void PurgeExpiredWorldObjects();
 
 	// Update sim-space transforms of world objects
-	void UpdateWorldObjects(const FTransform& SpaceTransform, const FVector& LinearVel, const FVector& AngularVel, const float DeltaSeconds);
+	UE_API void UpdateWorldObjects(const FTransform& SpaceTransform, const FVector& LinearVel, const FVector& AngularVel, const float DeltaSeconds);
 
 	// Advances the simulation by a given timestep
-	void RunPhysicsSimulation(float DeltaSeconds, const FVector& SimSpaceGravity);
+	UE_API void RunPhysicsSimulation(float DeltaSeconds, const FVector& SimSpaceGravity);
 
 	// Waits for the deferred simulation task to complete if it's not already finished
-	void FlushDeferredSimulationTask();
+	UE_API void FlushDeferredSimulationTask();
 
 	// Destroy the simulation and free related structures
-	void DestroyPhysicsSimulation();
+	UE_API void DestroyPhysicsSimulation();
 
 public:
 
@@ -721,3 +723,4 @@ struct TStructOpsTypeTraits<FAnimNode_RigidBodyWithControl> : public TStructOpsT
 };
 #endif
 
+#undef UE_API

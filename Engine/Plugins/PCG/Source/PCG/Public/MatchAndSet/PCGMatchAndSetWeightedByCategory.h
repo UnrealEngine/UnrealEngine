@@ -7,22 +7,24 @@
 
 #include "PCGMatchAndSetWeightedByCategory.generated.h"
 
+#define UE_API PCG_API
+
 struct FPCGMatchAndSetWeightedEntry;
 struct FPropertyChangedEvent;
 
 USTRUCT(BlueprintType)
-struct PCG_API FPCGMatchAndSetWeightedByCategoryEntryList
+struct FPCGMatchAndSetWeightedByCategoryEntryList
 {
 	GENERATED_BODY()
 
-	FPCGMatchAndSetWeightedByCategoryEntryList();
+	UE_API FPCGMatchAndSetWeightedByCategoryEntryList();
 
 #if WITH_EDITOR
-	void OnPostLoad();
+	UE_API void OnPostLoad();
 #endif
 
-	void SetType(EPCGMetadataTypes InType);
-	int GetTotalWeight() const;
+	UE_API void SetType(EPCGMetadataTypes InType);
+	UE_API int GetTotalWeight() const;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties))
 	FPCGMetadataTypesConstantStruct CategoryValue;
@@ -36,30 +38,30 @@ struct PCG_API FPCGMatchAndSetWeightedByCategoryEntryList
 	TArray<FPCGMatchAndSetWeightedEntry> WeightedEntries;
 };
 
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGMatchAndSetWeightedByCategory : public UPCGMatchAndSetBase
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGMatchAndSetWeightedByCategory : public UPCGMatchAndSetBase
 {
 	GENERATED_BODY()
 
 public:
 	virtual bool UsesRandomProcess() const { return true; }
 	virtual bool ShouldMutateSeed() const { return bShouldMutateSeed; }
-	virtual void SetType(EPCGMetadataTypes InType) override;
+	UE_API virtual void SetType(EPCGMetadataTypes InType) override;
 	/** Propagates (does not set) category (e.g. Match) type to entries. */
-	virtual void SetCategoryType(EPCGMetadataTypes InType);
+	UE_API virtual void SetCategoryType(EPCGMetadataTypes InType);
 
-	virtual void MatchAndSet_Implementation(
+	UE_API virtual void MatchAndSet_Implementation(
 		FPCGContext& Context,
 		const UPCGPointMatchAndSetSettings* InSettings,
 		const UPCGPointData* InPointData,
 		UPCGPointData* OutPointData) const override;
 
-	virtual bool ValidatePreconditions_Implementation(const UPCGPointData* InPointData) const override;
+	UE_API virtual bool ValidatePreconditions_Implementation(const UPCGPointData* InPointData) const override;
 
 	//~Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostLoad() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostLoad() override;
 #endif
 	//~End UObject interface
 
@@ -83,3 +85,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MatchAndSet)
 	bool bShouldMutateSeed = true;
 };
+
+#undef UE_API

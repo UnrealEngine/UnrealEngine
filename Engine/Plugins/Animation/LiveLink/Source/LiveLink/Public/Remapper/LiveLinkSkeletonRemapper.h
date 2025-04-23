@@ -14,7 +14,7 @@
 
 #include "LiveLinkSkeletonRemapper.generated.h"
 
-class LIVELINK_API FLiveLinkSkeletonRemapperWorker : public ILiveLinkSubjectRemapperWorker
+class FLiveLinkSkeletonRemapperWorker : public ILiveLinkSubjectRemapperWorker
 {
 public:
 	virtual void RemapStaticData(FLiveLinkStaticDataStruct& InOutStaticData)
@@ -62,8 +62,8 @@ public:
 	TMap<FName, FName> BoneNameMap;
 };
 
-UCLASS(EditInlineNew)
-class LIVELINK_API ULiveLinkSkeletonRemapper : public ULiveLinkSubjectRemapper
+UCLASS(MinimalAPI, EditInlineNew)
+class ULiveLinkSkeletonRemapper : public ULiveLinkSubjectRemapper
 {
 public:
 	GENERATED_BODY()

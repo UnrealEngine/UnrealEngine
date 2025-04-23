@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -12,7 +12,7 @@ namespace UE::AnimNext
 
 // Adapter allowing external systems to implement a data interface
 // Used at instantiation time (and in editor, re-binding after compilation time) to bind directly to a host's memory for an interfaces variables
-class ANIMNEXT_API IDataInterfaceHost
+class IDataInterfaceHost
 {
 public:
 	virtual ~IDataInterfaceHost() = default;

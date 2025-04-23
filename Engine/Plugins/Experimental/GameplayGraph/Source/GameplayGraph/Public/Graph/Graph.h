@@ -13,6 +13,8 @@
 
 #include "Graph.generated.h"
 
+#define UE_API GAMEPLAYGRAPH_API
+
 class IGraphSerialization;
 class IGraphDeserialization;
 
@@ -34,9 +36,9 @@ struct FGraphProperties
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGraphVertexCreated, const FGraphVertexHandle&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGraphIslandCreated, const FGraphIslandHandle&);
 
-struct GAMEPLAYGRAPH_API FEdgeSpecifier
+struct FEdgeSpecifier
 {
-	FEdgeSpecifier(const FGraphVertexHandle& InVertexHandle1, const FGraphVertexHandle& InVertexHandle2);
+	UE_API FEdgeSpecifier(const FGraphVertexHandle& InVertexHandle1, const FGraphVertexHandle& InVertexHandle2);
 
 	// Comparison operators
 	friend bool operator==(const FEdgeSpecifier& Lhs, const FEdgeSpecifier& Rhs) = default;
@@ -80,44 +82,44 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnGraphEdgeRemoved, const FEdgeSpecifier&);
  * 
  * Note that this is an UNDIRECTED GRAPH.
  */
-UCLASS()
-class GAMEPLAYGRAPH_API UGraph: public UObject
+UCLASS(MinimalAPI)
+class UGraph: public UObject
 {
 	GENERATED_BODY()
 public:
 	UGraph() = default;
 
-	void Empty();
-	void InitializeFromProperties(const FGraphProperties& Properties);
+	UE_API void Empty();
+	UE_API void InitializeFromProperties(const FGraphProperties& Properties);
 
 	/** Given a node handle, find the handle in the current graph with a proper element set. */
-	FGraphVertexHandle GetCompleteNodeHandle(const FGraphVertexHandle& InHandle) const;
+	UE_API FGraphVertexHandle GetCompleteNodeHandle(const FGraphVertexHandle& InHandle) const;
 
 	/** Create a node with the specified subclass, adds it to the graph, and returns a handle to it. */
-	FGraphVertexHandle CreateVertex(FGraphUniqueIndex InUniqueIndex = FGraphUniqueIndex::CreateUniqueIndex(false));
+	UE_API FGraphVertexHandle CreateVertex(FGraphUniqueIndex InUniqueIndex = FGraphUniqueIndex::CreateUniqueIndex(false));
 
 	/** Changes a node handle, updating all the references. The vertex must exist. */
-	void ChangeVertexHandle(const FGraphVertexHandle& OldVertexHandle, const FGraphVertexHandle& NewVertexHandle);
+	UE_API void ChangeVertexHandle(const FGraphVertexHandle& OldVertexHandle, const FGraphVertexHandle& NewVertexHandle);
 
 	/** Creates edges in bulk. This is more efficient than calling CreateEdge multiple times since we will only try to assign a node to an island once. */
-	void CreateBulkEdges(TArray<FEdgeSpecifier>&& NodesToConnect);
+	UE_API void CreateBulkEdges(TArray<FEdgeSpecifier>&& NodesToConnect);
 
 	/** Removes a node from the graph along with any edges that contain it. */
-	void RemoveVertex(const FGraphVertexHandle& NodeHandle);
+	UE_API void RemoveVertex(const FGraphVertexHandle& NodeHandle);
 
-	void RemoveBulkVertices(const TArray<FGraphVertexHandle>& InHandles);
+	UE_API void RemoveBulkVertices(const TArray<FGraphVertexHandle>& InHandles);
 
 	/** Removes an edge between two nodes */
-	void RemoveEdge(const FGraphVertexHandle& VertexHandleA, const FGraphVertexHandle& VertexHandleB);
+	UE_API void RemoveEdge(const FGraphVertexHandle& VertexHandleA, const FGraphVertexHandle& VertexHandleB);
 
 	/** This should be called immediately after a node and any relevant edges have been added to the graph. */
-	virtual void FinalizeVertex(const FGraphVertexHandle& InHandle);
+	UE_API virtual void FinalizeVertex(const FGraphVertexHandle& InHandle);
 
 	/** Remove an island from the graph. */
-	void RemoveIsland(const FGraphIslandHandle& IslandHandle);
+	UE_API void RemoveIsland(const FGraphIslandHandle& IslandHandle);
 
 	/** Refresh the connectivity of the given island (re-check to see whether it should be split). */
-	void RefreshIslandConnectivity(const FGraphIslandHandle& IslandHandle);
+	UE_API void RefreshIslandConnectivity(const FGraphIslandHandle& IslandHandle);
 
 	int32 NumVertices() const { return Vertices.Num(); }
 	int32 NumIslands() const { return Islands.Num(); }
@@ -140,22 +142,22 @@ public:
 	const TMap<FGraphIslandHandle, TObjectPtr<UGraphIsland>>& GetIslands() const { return Islands; }
 	const FGraphProperties& GetProperties() const { return Properties; }
 
-	UGraphVertex* GetSafeVertexFromHandle(const FGraphVertexHandle& Handle) const;
-	UGraphIsland* GetSafeIslandFromHandle(const FGraphIslandHandle& Handle) const;
+	UE_API UGraphVertex* GetSafeVertexFromHandle(const FGraphVertexHandle& Handle) const;
+	UE_API UGraphIsland* GetSafeIslandFromHandle(const FGraphIslandHandle& Handle) const;
 
 	GAMEPLAYGRAPH_API friend void operator<<(IGraphSerialization& Output, const UGraph& Graph);
 	GAMEPLAYGRAPH_API friend void operator>>(const IGraphDeserialization& Input, UGraph& Graph);
 
 protected:
 	/** When we add multiple edges into the graph. This function will ensure that the interactions we make externally are kept to a minimum. */
-	void MergeOrCreateIslands(const TArray<FEdgeSpecifier>& InEdges);
+	UE_API void MergeOrCreateIslands(const TArray<FEdgeSpecifier>& InEdges);
 
 	/** After a change, this function will remove the island if it's empty or will attempt to split it into two smaller islands. */
-	void RemoveOrSplitIsland(TObjectPtr<UGraphIsland> Island);
+	UE_API void RemoveOrSplitIsland(TObjectPtr<UGraphIsland> Island);
 
 	/** Used for bulk loading in vertices/edges/islands. */
-	void ReserveVertices(int32 Delta);
-	void ReserveIslands(int32 Delta);
+	UE_API void ReserveVertices(int32 Delta);
+	UE_API void ReserveIslands(int32 Delta);
 private:
 	UPROPERTY()
 	TMap<FGraphVertexHandle, TObjectPtr<UGraphVertex>> Vertices;
@@ -165,21 +167,23 @@ private:
 	FGraphProperties Properties;
 
 	/** Creates an island out of a given set of nodes. */
-	FGraphIslandHandle CreateIsland(TArray<FGraphVertexHandle> Nodes, FGraphUniqueIndex InUniqueIndex = FGraphUniqueIndex());
+	UE_API FGraphIslandHandle CreateIsland(TArray<FGraphVertexHandle> Nodes, FGraphUniqueIndex InUniqueIndex = FGraphUniqueIndex());
 
 	/** Creates an edge between the two nodes. */
-	bool CreateEdge(FGraphVertexHandle Node1, FGraphVertexHandle Node2, bool bMergeIslands = true);
+	UE_API bool CreateEdge(FGraphVertexHandle Node1, FGraphVertexHandle Node2, bool bMergeIslands = true);
 
 	/** Adds a node to the graph's node collection and modifies the NextAvailableNodeUniqueIndex as necessary to maintain its validity. */
-	void RegisterVertex(TObjectPtr<UGraphVertex> Node);
+	UE_API void RegisterVertex(TObjectPtr<UGraphVertex> Node);
 
 	/** Add an island to the graph and modifies the NextAvailableIslandUniqueIndex as necessary to maintain its validity. */
-	void RegisterIsland(TObjectPtr<UGraphIsland> Edge);
+	UE_API void RegisterIsland(TObjectPtr<UGraphIsland> Edge);
 
 	/** Need this so that users aren't able to pass in bHandleIslands = false. */
-	void RemoveEdgeInternal(const FGraphVertexHandle& VertexHandleA, const FGraphVertexHandle& VertexHandleB, bool bHandleIslands);
+	UE_API void RemoveEdgeInternal(const FGraphVertexHandle& VertexHandleA, const FGraphVertexHandle& VertexHandleB, bool bHandleIslands);
 
 	/** Factory functions for creating an appropriately typed node/edge/island. */
-	virtual TObjectPtr<UGraphVertex> CreateTypedVertex() const;
-	virtual TObjectPtr<UGraphIsland> CreateTypedIsland() const;
+	UE_API virtual TObjectPtr<UGraphVertex> CreateTypedVertex() const;
+	UE_API virtual TObjectPtr<UGraphIsland> CreateTypedIsland() const;
 };
+
+#undef UE_API

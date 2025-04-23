@@ -9,14 +9,16 @@
 #include "UObject/ScriptMacros.h"
 #include "ModularVehicleSocket.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 class UClusterUnionVehicleComponent;
 
 USTRUCT(BlueprintType)
-struct CHAOSMODULARVEHICLEENGINE_API FModularVehicleSocket
+struct FModularVehicleSocket
 {
 	GENERATED_USTRUCT_BODY()
 
-	FModularVehicleSocket();
+	UE_API FModularVehicleSocket();
 
 	/**
 	 *	Defines a named attachment location on the Modular vehicle.
@@ -30,15 +32,16 @@ struct CHAOSMODULARVEHICLEENGINE_API FModularVehicleSocket
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Socket Parameters")
 	FRotator RelativeRotation;
 
-	FVector GetLocation(const class UClusterUnionVehicleComponent* Component) const;
+	UE_API FVector GetLocation(const class UClusterUnionVehicleComponent* Component) const;
 
 	/** returns FTransform of Socket local transform */
-	FTransform GetLocalTransform() const;
+	UE_API FTransform GetLocalTransform() const;
 
 	/** Utility that returns the current transform for this socket. */
-	FTransform GetTransform(const class UClusterUnionVehicleComponent* Component) const;
+	UE_API FTransform GetTransform(const class UClusterUnionVehicleComponent* Component) const;
 
 };
 
 
 
+#undef UE_API

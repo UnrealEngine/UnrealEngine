@@ -5,8 +5,10 @@
 #include "UObject/Interface.h"
 #include "IDataSourceFilterInterface.generated.h"
 
+#define UE_API SOURCEFILTERINGCORE_API
+
 USTRUCT(BlueprintType)
-struct SOURCEFILTERINGCORE_API FDataSourceFilterConfiguration
+struct FDataSourceFilterConfiguration
 {
 	GENERATED_BODY()
 
@@ -25,27 +27,27 @@ struct SOURCEFILTERINGCORE_API FDataSourceFilterConfiguration
 	uint8 FilterApplyingTickInterval;
 };
 
-UINTERFACE(Blueprintable)
-class SOURCEFILTERINGCORE_API UDataSourceFilterInterface : public UInterface
+UINTERFACE(MinimalAPI, Blueprintable)
+class UDataSourceFilterInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
 /** Interface used for implementing Engine and UnrealInsights versions respectively UDataSourceFilter and UTraceDataSourceFilter */
-class SOURCEFILTERINGCORE_API IDataSourceFilterInterface
+class IDataSourceFilterInterface
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintNativeEvent, Category = TraceSourceFiltering)
-	void GetDisplayText(FText& OutDisplayText) const;
+	UE_API void GetDisplayText(FText& OutDisplayText) const;
 	virtual void GetDisplayText_Implementation(FText& OutDisplayText) const
 	{
 		return GetDisplayText_Internal(OutDisplayText);
 	}
 
 	UFUNCTION(BlueprintNativeEvent, Category = TraceSourceFiltering)
-	void GetToolTipText(FText& OutDisplayText) const;
+	UE_API void GetToolTipText(FText& OutDisplayText) const;
 	virtual void GetToolTipText_Implementation(FText& OutDisplayText) const
 	{
 		return GetToolTipText_Internal(OutDisplayText);
@@ -58,3 +60,5 @@ protected:
 	virtual void GetDisplayText_Internal(FText& OutDisplayText) const { OutDisplayText = NSLOCTEXT("IDataSourceFilterInterface", "GetDisplayTextNotImplementedText", "IDataSourceFilterInterface::GetDisplayText_Internal not overidden (missing implementation)"); }
 	virtual void GetToolTipText_Internal(FText& OutDisplayText) const { GetDisplayText_Internal(OutDisplayText); }
 };
+
+#undef UE_API

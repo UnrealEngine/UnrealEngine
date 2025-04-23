@@ -11,16 +11,18 @@ struct FAssetData;
 
 #include "PCGSaveAssetElement.generated.h"
 
+#define UE_API PCG_API
+
 /** Default exporter to save data collections, with no capacity for update. */
-UCLASS(BlueprintType)
-class PCG_API UPCGDataCollectionExporter : public UPCGAssetExporter
+UCLASS(MinimalAPI, BlueprintType)
+class UPCGDataCollectionExporter : public UPCGAssetExporter
 {
 	GENERATED_BODY()
 
 protected:
 	//~Begin UPCGAssetExporter interface
-	virtual bool ExportAsset(const FString& PackageName, UPCGDataAsset* Asset);
-	virtual UPackage* UpdateAsset(const FAssetData& PCGAsset);
+	UE_API virtual bool ExportAsset(const FString& PackageName, UPCGDataAsset* Asset);
+	UE_API virtual UPackage* UpdateAsset(const FAssetData& PCGAsset);
 	//~End UPCGAssetExporter interface
 
 public:
@@ -37,13 +39,13 @@ public:
 };
 
 /** Node that will save input data to a PCG data asset */
-UCLASS(BlueprintType, CLassGroup=(Procedural))
-class PCG_API UPCGSaveDataAssetSettings : public UPCGSettings
+UCLASS(MinimalAPI, BlueprintType, CLassGroup=(Procedural))
+class UPCGSaveDataAssetSettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPCGSaveDataAssetSettings();
+	UE_API UPCGSaveDataAssetSettings();
 
 	//~UPCGSettings interface implementation
 #if WITH_EDITOR
@@ -57,7 +59,7 @@ public:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return TArray<FPCGPinProperties>(); }
 
 protected:
-	virtual FPCGElementPtr CreateElement() const override;
+	UE_API virtual FPCGElementPtr CreateElement() const override;
 	// ~End UPCGSettings interface
 
 public:
@@ -77,11 +79,13 @@ public:
 	FLinearColor AssetColor = FLinearColor::White;
 };
 
-class PCG_API FPCGSaveDataAssetElement : public IPCGElement
+class FPCGSaveDataAssetElement : public IPCGElement
 {
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 
 protected:
-	virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };
+
+#undef UE_API

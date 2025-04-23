@@ -206,7 +206,7 @@ private:
 // Allows systems other than regular actor components to hook into interaction island dependencies 
 struct IInteractionIslandDependency : public IModularFeature
 {
-	POSESEARCH_API static inline FName FeatureName = "IInteractionIslandDependency";
+	static inline FName FeatureName = "IInteractionIslandDependency";
 
 	virtual ~IInteractionIslandDependency() = default;
 

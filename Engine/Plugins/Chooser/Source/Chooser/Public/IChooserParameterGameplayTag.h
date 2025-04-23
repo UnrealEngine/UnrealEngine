@@ -11,13 +11,13 @@
 
 struct FGameplayTagContainer;
 
-UINTERFACE(NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class CHOOSER_API UChooserParameterGameplayTag : public UInterface
+UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+class UChooserParameterGameplayTag : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class CHOOSER_API IChooserParameterGameplayTag
+class IChooserParameterGameplayTag
 {
 	GENERATED_BODY()
 public:

@@ -9,6 +9,8 @@
 
 #include "AnimNode_RigMapper.generated.h"
 
+#define UE_API RIGMAPPER_API
+
 class URigMapperDefinitionUserData;
 class URigMapperDefinition;
 struct FRigControlElement;
@@ -27,31 +29,31 @@ using FRigMapperIndexMap = TArray<int32>;
  * 
  */
 USTRUCT(BlueprintInternalUseOnly)
-struct RIGMAPPER_API FAnimNode_RigMapper : public FAnimNode_Base
+struct FAnimNode_RigMapper : public FAnimNode_Base
 {
 	GENERATED_USTRUCT_BODY()
 	
 public:
-	FAnimNode_RigMapper();
-	virtual ~FAnimNode_RigMapper() override;
+	UE_API FAnimNode_RigMapper();
+	UE_API virtual ~FAnimNode_RigMapper() override;
 	
 	// FAnimNode_Base interface
-	virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 	virtual bool HasPreUpdate() const override { return true; }
-	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
-	virtual void Evaluate_AnyThread(FPoseContext & Output) override;
-	virtual int32 GetLODThreshold() const override;
+	UE_API virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext & Output) override;
+	UE_API virtual int32 GetLODThreshold() const override;
 	// End of FAnimNode_Base interface
 
 	// Initialize the rig mapper(s) from the current definitions or SKM asset user data and cache the curve indices & index mappings needed for evaluation
-	bool InitializeRigMapping(USkeletalMesh* TargetMesh=nullptr);
+	UE_API bool InitializeRigMapping(USkeletalMesh* TargetMesh=nullptr);
 
 	// Evaluate the new curve values using the initialized rig mappers and sets the new output pose 
-	void EvaluateRigMapping(FPoseContext& Output);
+	UE_API void EvaluateRigMapping(FPoseContext& Output);
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Links)
@@ -123,3 +125,5 @@ private:
 	using FOutputCurveMappings = UE::Anim::TNamedValueArray<FDefaultAllocator, FRigMapperOutputCurveMapping>;
 	FOutputCurveMappings OutputCurveMappings;
 };
+
+#undef UE_API

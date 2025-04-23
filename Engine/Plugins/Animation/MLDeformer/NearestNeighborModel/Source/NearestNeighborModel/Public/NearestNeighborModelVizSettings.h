@@ -14,8 +14,8 @@ namespace UE::NearestNeighborModel
 /**
  * The vizualization settings specific to the the vertex delta model.
  */
-UCLASS()
-class NEARESTNEIGHBORMODEL_API UNearestNeighborModelVizSettings 
+UCLASS(MinimalAPI)
+class UNearestNeighborModelVizSettings 
 	: public UMLDeformerMorphModelVizSettings
 {
 	GENERATED_BODY()

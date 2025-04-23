@@ -6,16 +6,20 @@
 
 #include "AnimNextSkeletalMeshComponentReferenceComponent.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 // Module instance component used to fetch data about the current actor's skeletal mesh component
 USTRUCT()
-struct ANIMNEXT_API FAnimNextSkeletalMeshComponentReferenceComponent : public FAnimNextActorComponentReferenceComponent
+struct FAnimNextSkeletalMeshComponentReferenceComponent : public FAnimNextActorComponentReferenceComponent
 {
 	GENERATED_BODY()
 
-	FAnimNextSkeletalMeshComponentReferenceComponent();
-	USkeletalMeshComponent* GetComponent() const;
+	UE_API FAnimNextSkeletalMeshComponentReferenceComponent();
+	UE_API USkeletalMeshComponent* GetComponent() const;
 
 private:
 	// FAnimNextModuleInstanceComponent interface
-	virtual void OnInitialize() override;
+	UE_API virtual void OnInitialize() override;
 };
+
+#undef UE_API

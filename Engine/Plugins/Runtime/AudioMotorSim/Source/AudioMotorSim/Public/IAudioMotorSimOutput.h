@@ -7,13 +7,13 @@
 struct FAudioMotorSimInputContext;
 struct FAudioMotorSimRuntimeContext;
 
-UINTERFACE()
+UINTERFACE(MinimalAPI)
 class UAudioMotorSimOutput : public UInterface
 {
 	GENERATED_UINTERFACE_BODY()
 };
 
-class AUDIOMOTORSIM_API IAudioMotorSimOutput
+class IAudioMotorSimOutput
 {
 	GENERATED_IINTERFACE_BODY()
 	

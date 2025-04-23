@@ -1,24 +1,26 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "MassProcessor.h"
 #include "MassMovementProcessors.generated.h"
 
+#define UE_API MASSMOVEMENT_API
+
 /**
  * Calculate desired movement based on input forces
  */
-UCLASS()
-class MASSMOVEMENT_API UMassApplyForceProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassApplyForceProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassApplyForceProcessor();
+	UE_API UMassApplyForceProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	FMassEntityQuery EntityQuery;
@@ -30,18 +32,20 @@ private:
  * Only required for agents that have code driven displacement
  * Not applied on Off-LOD entities.
  */
-UCLASS()
-class MASSMOVEMENT_API UMassApplyMovementProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassApplyMovementProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassApplyMovementProcessor();
+	UE_API UMassApplyMovementProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

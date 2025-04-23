@@ -7,39 +7,41 @@
 
 #include "HarmonixMetasound/DataTypes/MusicTransport.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace HarmonixMetasound::Analysis
 {
-	class HARMONIXMETASOUND_API FMusicTransportEventStreamVertexAnalyzer final : public Metasound::Frontend::FVertexAnalyzerBase
+	class FMusicTransportEventStreamVertexAnalyzer final : public Metasound::Frontend::FVertexAnalyzerBase
 	{
 	public:
-		static const FName& GetAnalyzerName();
-		static const FName& GetDataType();
+		static UE_API const FName& GetAnalyzerName();
+		static UE_API const FName& GetDataType();
 
-		struct HARMONIXMETASOUND_API FOutputs
+		struct FOutputs
 		{
 			/**
 			 * @brief Get the default output for this analyzer
 			 * @return The default output
 			 */
-			static const Metasound::Frontend::FAnalyzerOutput& GetValue();
+			static UE_API const Metasound::Frontend::FAnalyzerOutput& GetValue();
 
-			static const Metasound::Frontend::FAnalyzerOutput SeekDestination;
-			static const Metasound::Frontend::FAnalyzerOutput TransportEvent;
+			static UE_API const Metasound::Frontend::FAnalyzerOutput SeekDestination;
+			static UE_API const Metasound::Frontend::FAnalyzerOutput TransportEvent;
 		};
 
-		class HARMONIXMETASOUND_API FFactory final : public Metasound::Frontend::TVertexAnalyzerFactory<FMusicTransportEventStreamVertexAnalyzer>
+		class FFactory final : public Metasound::Frontend::TVertexAnalyzerFactory<FMusicTransportEventStreamVertexAnalyzer>
 		{
 		public:
-			virtual const TArray<Metasound::Frontend::FAnalyzerOutput>& GetAnalyzerOutputs() const override;
+			UE_API virtual const TArray<Metasound::Frontend::FAnalyzerOutput>& GetAnalyzerOutputs() const override;
 
 		private:
 			static const TArray<Metasound::Frontend::FAnalyzerOutput> AnalyzerOutputs;
 		};
 
-		explicit FMusicTransportEventStreamVertexAnalyzer(const Metasound::Frontend::FCreateAnalyzerParams& InParams);
+		UE_API explicit FMusicTransportEventStreamVertexAnalyzer(const Metasound::Frontend::FCreateAnalyzerParams& InParams);
 		virtual ~FMusicTransportEventStreamVertexAnalyzer() override = default;
 
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	private:
 		FMusicSeekTargetWriteRef  SeekDestination;
@@ -48,6 +50,8 @@ namespace HarmonixMetasound::Analysis
 		int32 FramesPerBlock{ 0 };
 		float SampleRate{ 0 };
 
-		static const FName AnalyzerName;
+		static UE_API const FName AnalyzerName;
 	};
 }
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "PoseSearch/PoseSearchFeatureChannel.h"
 #include "PoseSearchSchema.generated.h"
 
+#define UE_API POSESEARCH_API
+
 struct FBoneReference;
 class UMirrorDataTable;
 
@@ -30,7 +32,7 @@ enum class EPoseSearchDataPreprocessor : int32
 
 
 USTRUCT()
-struct POSESEARCH_API FPoseSearchRoledSkeleton
+struct FPoseSearchRoledSkeleton
 {
 	GENERATED_BODY()
 
@@ -58,8 +60,8 @@ struct POSESEARCH_API FPoseSearchRoledSkeleton
 /**
 * Specifies the format of a pose search index. At runtime, queries are built according to the schema for searching.
 */
-UCLASS(BlueprintType, Category = "Animation|Pose Search", meta = (DisplayName = "Pose Search Schema"), CollapseCategories)
-class POSESEARCH_API UPoseSearchSchema : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType, Category = "Animation|Pose Search", meta = (DisplayName = "Pose Search Schema"), CollapseCategories)
+class UPoseSearchSchema : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -132,8 +134,8 @@ public:
 
 	TConstArrayView<TObjectPtr<UPoseSearchFeatureChannel>> GetChannels() const { return FinalizedChannels; }
 
-	void AddChannel(UPoseSearchFeatureChannel* Channel);
-	void AddTemporaryChannel(UPoseSearchFeatureChannel* DependentChannel);
+	UE_API void AddChannel(UPoseSearchFeatureChannel* Channel);
+	UE_API void AddTemporaryChannel(UPoseSearchFeatureChannel* DependentChannel);
 
 	template <typename FindPredicateType>
 	const UPoseSearchFeatureChannel* FindChannel(FindPredicateType FindPredicate) const
@@ -154,37 +156,37 @@ public:
 	}
 
 	// UObject
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 	// Experimental, this feature might be removed without warning, not for production use
-	int8 AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role, bool bDefaultWithRootBone);
-	int8 AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role);
-	int8 AddCurveReference(const FName& CurveReference, const UE::PoseSearch::FRole& Role);
+	UE_API int8 AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role, bool bDefaultWithRootBone);
+	UE_API int8 AddBoneReference(const FBoneReference& BoneReference, const UE::PoseSearch::FRole& Role);
+	UE_API int8 AddCurveReference(const FName& CurveReference, const UE::PoseSearch::FRole& Role);
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
-	const UE::PoseSearch::FRole GetDefaultRole() const;
+	UE_API const UE::PoseSearch::FRole GetDefaultRole() const;
 	const TArray<FPoseSearchRoledSkeleton>& GetRoledSkeletons() const { return Skeletons; }
 
-	TConstArrayView<float> BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const;
+	UE_API TConstArrayView<float> BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const;
 
-	void AddSkeleton(USkeleton* Skeleton, UMirrorDataTable* MirrorDataTable = nullptr, const UE::PoseSearch::FRole& Role = UE::PoseSearch::DefaultRole);
-	bool AreSkeletonsCompatible(const UPoseSearchSchema* Other) const;
-	void AddDefaultChannels();
+	UE_API void AddSkeleton(USkeleton* Skeleton, UMirrorDataTable* MirrorDataTable = nullptr, const UE::PoseSearch::FRole& Role = UE::PoseSearch::DefaultRole);
+	UE_API bool AreSkeletonsCompatible(const UPoseSearchSchema* Other) const;
+	UE_API void AddDefaultChannels();
 
 	// we avoid exposing GetRoledSkeleton(RoleIndex) and all others method referencing Skeletons by index
 	// to avoid confusing the Role to index mapping in the Schema versus the Role to index mapping in other assets
 	// please use GetRoledSkeleton(Role)
-	void InitBoneContainersFromRoledSkeleton(TMap<FName, FBoneContainer>& RoledBoneContainers) const;
+	UE_API void InitBoneContainersFromRoledSkeleton(TMap<FName, FBoneContainer>& RoledBoneContainers) const;
 	UE_DEPRECATED(5.6, "access the Skeletons via GetRoledSkeletons() and query for their MirrorDataTable instead")
-	bool AllRoledSkeletonHaveMirrorDataTable() const;
-	const FPoseSearchRoledSkeleton* GetRoledSkeleton(const UE::PoseSearch::FRole& Role) const;
-	FPoseSearchRoledSkeleton* GetRoledSkeleton(const UE::PoseSearch::FRole& Role);
+	UE_API bool AllRoledSkeletonHaveMirrorDataTable() const;
+	UE_API const FPoseSearchRoledSkeleton* GetRoledSkeleton(const UE::PoseSearch::FRole& Role) const;
+	UE_API FPoseSearchRoledSkeleton* GetRoledSkeleton(const UE::PoseSearch::FRole& Role);
 
-	USkeleton* GetSkeleton(const UE::PoseSearch::FRole& Role) const;
-	UMirrorDataTable* GetMirrorDataTable(const UE::PoseSearch::FRole& Role) const;
-	TConstArrayView<FBoneReference> GetBoneReferences(const UE::PoseSearch::FRole& Role) const;
+	UE_API USkeleton* GetSkeleton(const UE::PoseSearch::FRole& Role) const;
+	UE_API UMirrorDataTable* GetMirrorDataTable(const UE::PoseSearch::FRole& Role) const;
+	UE_API TConstArrayView<FBoneReference> GetBoneReferences(const UE::PoseSearch::FRole& Role) const;
 
 private:
 	template <typename FindPredicateType>
@@ -221,6 +223,8 @@ private:
 		}
 	}
 
-	void Finalize();
-	void ResetFinalize();
+	UE_API void Finalize();
+	UE_API void ResetFinalize();
 };
+
+#undef UE_API

@@ -7,31 +7,35 @@
 
 #include "HarmonixMetasound/DataTypes/MidiEventInfo.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace HarmonixMetasound::Analysis
 {
-	class HARMONIXMETASOUND_API FMidiStreamVertexAnalyzer final : public Metasound::Frontend::FVertexAnalyzerBase
+	class FMidiStreamVertexAnalyzer final : public Metasound::Frontend::FVertexAnalyzerBase
 	{
 	public:
-		static const FName& GetAnalyzerName();
-		static const FName& GetDataType();
+		static UE_API const FName& GetAnalyzerName();
+		static UE_API const FName& GetDataType();
 
-		struct HARMONIXMETASOUND_API FOutputs
+		struct FOutputs
 		{
-			static const Metasound::Frontend::FAnalyzerOutput& GetValue();
+			static UE_API const Metasound::Frontend::FAnalyzerOutput& GetValue();
 		};
 
-		class HARMONIXMETASOUND_API FFactory final : public Metasound::Frontend::TVertexAnalyzerFactory<FMidiStreamVertexAnalyzer>
+		class FFactory final : public Metasound::Frontend::TVertexAnalyzerFactory<FMidiStreamVertexAnalyzer>
 		{
 		public:
-			virtual const TArray<Metasound::Frontend::FAnalyzerOutput>& GetAnalyzerOutputs() const override;
+			UE_API virtual const TArray<Metasound::Frontend::FAnalyzerOutput>& GetAnalyzerOutputs() const override;
 		};
 
-		explicit FMidiStreamVertexAnalyzer(const Metasound::Frontend::FCreateAnalyzerParams& InParams);
+		UE_API explicit FMidiStreamVertexAnalyzer(const Metasound::Frontend::FCreateAnalyzerParams& InParams);
 		virtual ~FMidiStreamVertexAnalyzer() override = default;
 
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	private:
 		FMidiEventInfoWriteRef LastMidiEvent;
 	};
 }
+
+#undef UE_API

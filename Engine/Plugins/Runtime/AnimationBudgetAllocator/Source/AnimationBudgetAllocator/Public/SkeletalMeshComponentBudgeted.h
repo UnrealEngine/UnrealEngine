@@ -5,6 +5,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "SkeletalMeshComponentBudgeted.generated.h"
 
+#define UE_API ANIMATIONBUDGETALLOCATOR_API
+
 namespace EEndPlayReason { enum Type : int; }
 
 class IAnimationBudgetAllocator;
@@ -17,21 +19,21 @@ DECLARE_DELEGATE_TwoParams(FOnReduceWork, USkeletalMeshComponentBudgeted* /*InCo
 DECLARE_DELEGATE_RetVal_OneParam(float, FOnCalculateSignificance, USkeletalMeshComponentBudgeted* /*InComponent*/);
 
 /** A skeletal mesh component that has its tick rate governed by a global animation budget */
-UCLASS(meta=(BlueprintSpawnableComponent))
-class ANIMATIONBUDGETALLOCATOR_API USkeletalMeshComponentBudgeted : public USkeletalMeshComponent
+UCLASS(MinimalAPI, meta=(BlueprintSpawnableComponent))
+class USkeletalMeshComponentBudgeted : public USkeletalMeshComponent
 {
 	GENERATED_BODY()
 
 	friend class FAnimationBudgetAllocator;
 
 public:
-	USkeletalMeshComponentBudgeted(const FObjectInitializer& ObjectInitializer);
+	UE_API USkeletalMeshComponentBudgeted(const FObjectInitializer& ObjectInitializer);
 
 	// UActorComponent interface
-	virtual void SetComponentTickEnabled(bool bEnabled) override;
+	UE_API virtual void SetComponentTickEnabled(bool bEnabled) override;
 
 	/** Updates significance budget if this component has been registered with a AnimationBudgetAllocator */
-	void SetComponentSignificance(float Significance, bool bNeverSkip = false, bool bTickEvenIfNotRendered = false, bool bAllowReducedWork = true, bool bForceInterpolate = false);
+	UE_API void SetComponentSignificance(float Significance, bool bNeverSkip = false, bool bTickEvenIfNotRendered = false, bool bAllowReducedWork = true, bool bForceInterpolate = false);
 
 	/** Set this component to automatically register with the budget allocator */
 	UFUNCTION(BlueprintSetter)
@@ -56,14 +58,14 @@ public:
 protected:
 
 	// UActorComponent interface
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 
 	// USkeletalMeshComponent interface
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
-	virtual void CompleteParallelAnimationEvaluation(bool bDoPostAnimEvaluation) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
+	UE_API virtual void CompleteParallelAnimationEvaluation(bool bDoPostAnimEvaluation) override;
 
 	/** Get the handle used to identify this component to the allocator */
 	int32 GetAnimationBudgetHandle() const { return AnimationBudgetHandle; }
@@ -75,17 +77,17 @@ private:
 	void SetAnimationBudgetAllocator(IAnimationBudgetAllocator* InAnimationBudgetAllocator) { AnimationBudgetAllocator = InAnimationBudgetAllocator; }
 
 	/** Handles self-registration after actors have begun play */
-	void HandleWorldBeginPlay();
+	UE_API void HandleWorldBeginPlay();
 
 	/** Gets the default significance value based on distance */
-	float GetDefaultSignificance() const;
+	UE_API float GetDefaultSignificance() const;
 	
 private:
 	/** Delegate called to increase/decrease the amount of work a component performs */
 	FOnReduceWork OnReduceWorkDelegate;
 
 	/** Delegate called to calculate significance if bAutoCalculateSignificance = true */
-	static FOnCalculateSignificance OnCalculateSignificanceDelegate;
+	static UE_API FOnCalculateSignificance OnCalculateSignificanceDelegate;
 	
 	/** Owning animation budget allocator */
 	IAnimationBudgetAllocator* AnimationBudgetAllocator = nullptr;
@@ -108,3 +110,5 @@ private:
 	UPROPERTY(EditAnywhere, Category = Budgeting, AdvancedDisplay)
 	uint8 bShouldUseActorRenderedFlag : 1;
 };
+
+#undef UE_API

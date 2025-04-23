@@ -6,42 +6,44 @@
 
 #include "CustomizableSkeletalMeshActor.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 class UCustomizableObjectInstance;
 class UCustomizableSkeletalComponent;
 class UCustomizableSkeletalMeshActorPrivate;
 
 class UObject;
 
-UCLASS(ClassGroup = CustomizableObject, Blueprintable, ComponentWrapperClass, ConversionRoot, meta = (ChildCanTick))
-class CUSTOMIZABLEOBJECT_API ACustomizableSkeletalMeshActor : public ASkeletalMeshActor
+UCLASS(MinimalAPI, ClassGroup = CustomizableObject, Blueprintable, ComponentWrapperClass, ConversionRoot, meta = (ChildCanTick))
+class ACustomizableSkeletalMeshActor : public ASkeletalMeshActor
 {
 	GENERATED_BODY()
 
 	friend UCustomizableSkeletalMeshActorPrivate;
 
 public:
-	ACustomizableSkeletalMeshActor(const FObjectInitializer& Initializer);
+	UE_API ACustomizableSkeletalMeshActor(const FObjectInitializer& Initializer);
 	
 	UE_DEPRECATED(5.6, "Plase replace with custom code.")
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalMeshActor, meta=(DeprecatedFunction))
-	void SetDebugMaterial(UMaterialInterface* InDebugMaterial);
+	UE_API void SetDebugMaterial(UMaterialInterface* InDebugMaterial);
 
 	UE_DEPRECATED(5.6, "Plase replace with custom code.")
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalMeshActor, meta=(DeprecatedFunction))
-	void EnableDebugMaterial(bool bEnableDebugMaterial);
+	UE_API void EnableDebugMaterial(bool bEnableDebugMaterial);
 
-	UCustomizableSkeletalMeshActorPrivate* GetPrivate();
-	const UCustomizableSkeletalMeshActorPrivate* GetPrivate() const;
+	UE_API UCustomizableSkeletalMeshActorPrivate* GetPrivate();
+	UE_API const UCustomizableSkeletalMeshActorPrivate* GetPrivate() const;
 
 private:
-	void Init(UCustomizableObjectInstance* Instance);
+	UE_API void Init(UCustomizableObjectInstance* Instance);
 	
 	// DEPRECATED
 	UFUNCTION()
-	void SwitchComponentsMaterials(UCustomizableObjectInstance* Instance);
+	UE_API void SwitchComponentsMaterials(UCustomizableObjectInstance* Instance);
 
 	/** @return the instance represented in all the actor components. */
-	UCustomizableObjectInstance* GetInstance();
+	UE_API UCustomizableObjectInstance* GetInstance();
 
 	/** TODO: There are as many as components in the CO (not in the COI). */
 	UPROPERTY(VisibleAnywhere, Category = CustomizableSkeletalMeshActor)
@@ -64,3 +66,5 @@ private:
 	UPROPERTY()
 	TObjectPtr<UCustomizableSkeletalMeshActorPrivate> Private = nullptr;
 };
+
+#undef UE_API

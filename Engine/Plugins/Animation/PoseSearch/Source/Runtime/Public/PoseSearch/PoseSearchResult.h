@@ -6,6 +6,8 @@
 #include "PoseSearch/PoseSearchRole.h"
 #include "PoseSearchResult.generated.h"
 
+#define UE_API POSESEARCH_API
+
 class UPoseSearchDatabase;
 class UPoseSearchSchema;
 struct FGameplayTag;
@@ -116,7 +118,7 @@ struct FSearchResult
 } // namespace UE::PoseSearch
 
 USTRUCT(BlueprintType, Category="Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchBlueprintResult
+struct FPoseSearchBlueprintResult
 {
 	GENERATED_BODY()
 
@@ -185,9 +187,10 @@ struct POSESEARCH_API FPoseSearchBlueprintResult
 	TArray<TObjectPtr<const UObject>> AnimContexts;
 
 	// Experimental, this feature might be removed without warning, not for production use
-	bool InitFrom(const UE::PoseSearch::FSearchResult& SearchResult, float InWantedPlayRate);
+	UE_API bool InitFrom(const UE::PoseSearch::FSearchResult& SearchResult, float InWantedPlayRate);
 
 	// Experimental, this feature might be removed without warning, not for production use
-	UAnimationAsset* GetAnimationAssetForRole();
+	UE_API UAnimationAsset* GetAnimationAssetForRole();
 };
 
+#undef UE_API

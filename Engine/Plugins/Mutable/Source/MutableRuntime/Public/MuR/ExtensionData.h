@@ -7,26 +7,28 @@
 #include "MuR/Serialisation.h"
 #include "MuR/Types.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 namespace mu
 {
 	/** ExtensionData represents data types that Mutable doesn't support natively.
 	* Extensions can provide data, and functionality to operate on that data, without Mutable
 	* needing to know what the data refers to.
 	*/
-	class MUTABLERUNTIME_API FExtensionData : public FResource
+	class FExtensionData : public FResource
 	{
 	public:
-		static void Serialise(const FExtensionData* Data, FOutputArchive& Archive);
-		static TSharedPtr<FExtensionData> StaticUnserialise(FInputArchive& Archive);
+		static UE_API void Serialise(const FExtensionData* Data, FOutputArchive& Archive);
+		static UE_API TSharedPtr<FExtensionData> StaticUnserialise(FInputArchive& Archive);
 
 		// Resource interface
-		int32 GetDataSize() const override;
+		UE_API int32 GetDataSize() const override;
 
 		//! A stable hash of the contents
-		uint32 Hash() const;
+		UE_API uint32 Hash() const;
 
-		void Serialise(FOutputArchive& Archive) const;
-		void Unserialise(FInputArchive& Archive);
+		UE_API void Serialise(FOutputArchive& Archive) const;
+		UE_API void Unserialise(FInputArchive& Archive);
 
 		inline bool operator==(const FExtensionData& Other) const
 		{
@@ -58,3 +60,4 @@ namespace mu
 	};
 }
 
+#undef UE_API

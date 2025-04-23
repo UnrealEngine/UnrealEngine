@@ -6,6 +6,8 @@
 #include "NeuralMorphModel.h"
 #include "NeuralMorphNetwork.generated.h"
 
+#define UE_API NEURALMORPHMODEL_API
+
 class UNNEModelData;
 
 namespace UE::NNE
@@ -80,8 +82,8 @@ private:
  * When the model is a local mode based model, there can be actually two neural networks inside this: one main network and a bone/curve group network.
  * The group network uses groups of bones or curves to generate morph targets, rather than individual bones/curves.
  */
-UCLASS()
-class NEURALMORPHMODEL_API UNeuralMorphNetwork
+UCLASS(MinimalAPI)
+class UNeuralMorphNetwork
 	: public UObject
 {
 	GENERATED_BODY()
@@ -89,16 +91,16 @@ class NEURALMORPHMODEL_API UNeuralMorphNetwork
 public:
 
 	// These are required because of the use of TSharedPtr
-	UNeuralMorphNetwork();
-	UNeuralMorphNetwork(const FObjectInitializer& ObjectInitializer);
-	UNeuralMorphNetwork(FVTableHelper& Helper);
-	virtual ~UNeuralMorphNetwork();
+	UE_API UNeuralMorphNetwork();
+	UE_API UNeuralMorphNetwork(const FObjectInitializer& ObjectInitializer);
+	UE_API UNeuralMorphNetwork(FVTableHelper& Helper);
+	UE_API virtual ~UNeuralMorphNetwork();
 
 	/** Used to convert the legacy neural network format to the NNE format */
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 	/** Clear the network, getting rid of all weights and biases. */
-	void Empty();
+	UE_API void Empty();
 
 	/** 
 	 * Check if the network is empty or not.
@@ -106,7 +108,7 @@ public:
 	 * Empty means it has no inputs, outputs or weights.
 	 * @return Returns true if empty, otherwise false is returned.
 	 */
-	bool IsEmpty() const;
+	UE_API bool IsEmpty() const;
 
 	/**
 	 * Load the network from a file on disk.
@@ -114,70 +116,70 @@ public:
 	 * @param Filename The file path to load from.
 	 * @return Returns true when successfully loaded this model, otherwise false is returned.
 	 */
-	bool Load(const FString& Filename);
+	UE_API bool Load(const FString& Filename);
 
 	/**
 	 * Create an instance of this neural network.
 	 * @return A pointer to the neural network instance.
 	 */
-	UNeuralMorphNetworkInstance* CreateInstance();
+	UE_API UNeuralMorphNetworkInstance* CreateInstance();
 
 	/**
 	 * Get the number of network inputs for the main network.
 	 * @return The number of inputs.
 	 */
-	int32 GetNumMainInputs() const;
+	UE_API int32 GetNumMainInputs() const;
 
 	/**
 	 * Get the number of network outputs for the main network.
 	 * @return The number of outputs.
 	 */
-	int32 GetNumMainOutputs() const;
+	UE_API int32 GetNumMainOutputs() const;
 
 	/**
 	 * Get the number of network inputs for the group network.
 	 * @return The number of inputs.
 	 */
-	int32 GetNumGroupInputs() const;
+	UE_API int32 GetNumGroupInputs() const;
 
 	/**
 	 * Get the number of network outputs for the group network.
 	 * @return The number of outputs.
 	 */
-	int32 GetNumGroupOutputs() const;
+	UE_API int32 GetNumGroupOutputs() const;
 
 	/**
 	 * Get the number of network inputs.
 	 * This is the number of main network inputs.
 	 * @return The number of inputs.
 	 */
-	int32 GetNumInputs() const;
+	UE_API int32 GetNumInputs() const;
 
 	/**
 	 * Get the number of network outputs.
 	 * This is the sum of the number of main network outputs and group network outputs.
 	 * @return The number of outputs.
 	 */
-	int32 GetNumOutputs() const;
+	UE_API int32 GetNumOutputs() const;
 
 	/**
 	 * Get the number of bones that are input to the network.
 	 * @return The number of bones.
 	 */
-	int32 GetNumBones() const;
+	UE_API int32 GetNumBones() const;
 
 	/**
 	 * Get the number of curves that are input to the network.
 	 * @return The number of curves.
 	 */
-	int32 GetNumCurves() const;
+	UE_API int32 GetNumCurves() const;
 
 	/**
 	 * Get the number of morph targets per bone. This will only be valid if the GetMode() method returns the local model mode.
 	 * For global mode networks, this will return 0.
 	 * @return The number of morph targets per bone.
 	 */
-	int32 GetNumMorphsPerBone() const;
+	UE_API int32 GetNumMorphsPerBone() const;
 
 	/**
 	 * Get the number of groups.
@@ -185,7 +187,7 @@ public:
 	 * Each group must have the same number of items.
 	 * @result The number of groups.
 	 */
-	int32 GetNumGroups() const;
+	UE_API int32 GetNumGroups() const;
 
 	/**
 	 * Get the number of items per group.
@@ -193,41 +195,41 @@ public:
 	 * Every group must have the same number of items.
 	 * @return The number of items per group.
 	 */
-	int32 GetNumItemsPerGroup() const;
+	UE_API int32 GetNumItemsPerGroup() const;
 
 	/**
 	 * Get the mode that the model was trained for, either global or local mode.
 	 * @return The mode the model was trained for.
 	 */
-	ENeuralMorphMode GetMode() const;
+	UE_API ENeuralMorphMode GetMode() const;
 
 	/**
 	 * Get the means of each input, used for normalizing the input values.
 	 * @return The array of mean values, one value for each network input.
 	 */
-	const TArrayView<const float> GetInputMeans() const;
+	UE_API const TArrayView<const float> GetInputMeans() const;
 
 	/**
 	 * Get the standard deviations of each input, used for normalizing the input values.
 	 * @return The array that contains the standard deviations, one value for each network input.
 	 */
-	const TArrayView<const float> GetInputStds() const;
+	UE_API const TArrayView<const float> GetInputStds() const;
 
 	/** 
 	 * Get the number of floats used to represent a single curve value.
 	 * @return The number of float values per curve.
 	 */
-	int32 GetNumFloatsPerCurve() const;
+	UE_API int32 GetNumFloatsPerCurve() const;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.4, "MLP Object no longer available. Please use GetMainNeuralNetwork instead.")
-	UNeuralMorphMLP* GetMainMLP() const;
+	UE_API UNeuralMorphMLP* GetMainMLP() const;
 
 	UE_DEPRECATED(5.4, "MLP Object no longer available. Please use GetGroupNeuralNetwork instead.")
-	UNeuralMorphMLP* GetGroupMLP() const;
+	UE_API UNeuralMorphMLP* GetGroupMLP() const;
 
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Get the main Model.
@@ -243,7 +245,7 @@ public:
 	 * Each group will generate a set of morph target weights.
 	 * @return A pointer to the Model used for the bone and curve groups.
 	 */
-	UE::NNE::IModelCPU* GetGroupModel() const;
+	UE_API UE::NNE::IModelCPU* GetGroupModel() const;
 
 private:
 
@@ -319,8 +321,8 @@ private:
  * The instance holds its own input and output buffers and only reads from the network object it was instanced from.
  * This allows it to be multithreaded.
  */
-UCLASS()
-class NEURALMORPHMODEL_API UNeuralMorphNetworkInstance
+UCLASS(MinimalAPI)
+class UNeuralMorphNetworkInstance
 	: public UObject
 {
 	friend class UNeuralMorphNetwork;
@@ -330,44 +332,44 @@ class NEURALMORPHMODEL_API UNeuralMorphNetworkInstance
 public:
 
 	// These are required because of the use of TSharedPtr
-	UNeuralMorphNetworkInstance();
-	UNeuralMorphNetworkInstance(const FObjectInitializer& ObjectInitializer);
-	UNeuralMorphNetworkInstance(FVTableHelper& Helper);
-	virtual ~UNeuralMorphNetworkInstance();
+	UE_API UNeuralMorphNetworkInstance();
+	UE_API UNeuralMorphNetworkInstance(const FObjectInitializer& ObjectInitializer);
+	UE_API UNeuralMorphNetworkInstance(FVTableHelper& Helper);
+	UE_API virtual ~UNeuralMorphNetworkInstance();
 
 	/**
 	 * Get the network input buffer.
 	 * @return The array view of floats that represents the main network inputs.
 	 */
-	TArrayView<float> GetInputs();
-	TArrayView<const float> GetInputs() const;
+	UE_API TArrayView<float> GetInputs();
+	UE_API TArrayView<const float> GetInputs() const;
 
 	/**
 	 * Get the inputs for the group MLP.
 	 * @return The array view of floats that represent the group network inputs.
 	 */
-	TArrayView<float> GetGroupInputs();
-	TArrayView<const float> GetGroupInputs() const;
+	UE_API TArrayView<float> GetGroupInputs();
+	UE_API TArrayView<const float> GetGroupInputs() const;
 
 	/**
 	 * Get the network output buffer.
 	 * @return The array view of floats that represents the network outputs.
 	 */
-	TArrayView<float> GetOutputs();
-	TArrayView<const float> GetOutputs() const;
+	UE_API TArrayView<float> GetOutputs();
+	UE_API TArrayView<const float> GetOutputs() const;
 
 	/**
 	 * Get the neural network this is an instance of.
 	 * @return A reference to the neural network.
 	 */
-	const UNeuralMorphNetwork& GetNeuralNetwork() const;
+	UE_API const UNeuralMorphNetwork& GetNeuralNetwork() const;
 
 	/**
 	 * Run the neural network, performing inference.
 	 * This will update the values in the output buffer that you can get with the GetOutputs method.
 	 * This also assumes you have set all the right input values already.
 	 */
-	void Run();
+	UE_API void Run();
 
 private:
 
@@ -376,7 +378,7 @@ private:
 	 * This is automatically called by the UNeuralMorphNetwork::CreateInstance() method.
 	 * @param InNeuralNetwork The network that this is an instance of.
 	 */
-	void Init(UNeuralMorphNetwork* InNeuralNetwork);
+	UE_API void Init(UNeuralMorphNetwork* InNeuralNetwork);
 
 private:
 	/** The input values for the main network. */
@@ -398,3 +400,5 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UNeuralMorphNetwork> Network;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 #include "SeamSculptTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UExistingMeshMaterialProperties;
 class UPreviewGeometry;
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
@@ -14,22 +16,22 @@ PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USeamSculptToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class USeamSculptToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USeamSculptToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USeamSculptToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -58,27 +60,27 @@ public:
 
 
 
-UCLASS(Transient)
-class MESHMODELINGTOOLSEXP_API USeamSculptTool : public UDynamicMeshBrushTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI, Transient)
+class USeamSculptTool : public UDynamicMeshBrushTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
-	USeamSculptTool();
+	UE_API USeamSculptTool();
 
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 
-	virtual void Setup() override;
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 
 	// UBaseBrushTool overrides
-	virtual void OnBeginDrag(const FRay& Ray) override;
-	virtual void OnUpdateDrag(const FRay& Ray) override;
-	virtual void OnEndDrag(const FRay& Ray) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
+	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
+	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	virtual bool SupportsBrushAdjustmentInput() override { return false; }
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
@@ -89,9 +91,9 @@ public:
 
 
 protected:
-	virtual void ApplyStamp(const FBrushStampData& Stamp);
+	UE_API virtual void ApplyStamp(const FBrushStampData& Stamp);
 
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 
 public:
@@ -107,8 +109,8 @@ protected:
 	FTransform3d MeshTransform;
 	double NormalOffset = 0;
 
-	void InitPreviewGeometry();
-	void UpdatePreviewGeometry();
+	UE_API void InitPreviewGeometry();
+	UE_API void UpdatePreviewGeometry();
 	bool bPreviewGeometryNeedsUpdate = false;
 
 	FVector3d CurrentSnapPositionLocal = FVector3d::Zero();
@@ -118,10 +120,10 @@ protected:
 	int32 DrawPathStartVertex = -1;
 
 	TArray<int32> CurDrawPath;
-	void UpdateCurrentDrawPath();
+	UE_API void UpdateCurrentDrawPath();
 
 
-	void CreateSeamAlongPath();
+	UE_API void CreateSeamAlongPath();
 
 	enum class EActiveCaptureState
 	{
@@ -135,3 +137,5 @@ protected:
 private:
 	double MeshMaxDim = 0;
 };
+
+#undef UE_API

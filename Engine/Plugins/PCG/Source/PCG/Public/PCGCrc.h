@@ -10,7 +10,7 @@
 
 /** Crc with valid flag and helper functionality. */
 USTRUCT()
-struct PCG_API FPCGCrc
+struct FPCGCrc
 {
 	GENERATED_BODY()
 

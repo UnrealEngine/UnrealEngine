@@ -4,6 +4,8 @@
 
 #include "PeakTamer.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 USTRUCT(BlueprintType)
 struct FHarmonixPeakTamerSettings
 {
@@ -37,12 +39,12 @@ namespace Harmonix::AudioReactivity
 	/**
 	 * Takes a raw peak value from an audio analyzer and outputs a smoothed, compressed value in range [0, 1]
 	 */
-	class HARMONIXMETASOUND_API FPeakTamer final
+	class FPeakTamer final
 	{
 	public:
-		void Configure(const FHarmonixPeakTamerSettings& InSettings);
+		UE_API void Configure(const FHarmonixPeakTamerSettings& InSettings);
 		
-		void Update(float InputValue, float DeltaTimeSeconds);
+		UE_API void Update(float InputValue, float DeltaTimeSeconds);
 
 		float GetPeak() const { return Peak; }
 		
@@ -58,27 +60,29 @@ namespace Harmonix::AudioReactivity
 /**
  * Takes a raw peak value from an audio analyzer and outputs a smoothed, compressed value in range [0, 1]
  */
-UCLASS(BlueprintType)
-class HARMONIXMETASOUND_API UHarmonixPeakTamer final : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UHarmonixPeakTamer final : public UObject
 {
 	GENERATED_BODY()
 	
 public:
 	UFUNCTION(BlueprintCallable, Category="AudioAnalysis")
-	static UHarmonixPeakTamer* CreateHarmonixPeakTamer();
+	static UE_API UHarmonixPeakTamer* CreateHarmonixPeakTamer();
 	
 	UFUNCTION(BlueprintCallable, Category="AudioAnalysis")
-	void Configure(const FHarmonixPeakTamerSettings& Settings);
+	UE_API void Configure(const FHarmonixPeakTamerSettings& Settings);
 
 	UFUNCTION(BlueprintCallable, Category="AudioAnalysis")
-	void Update(float InputValue, float DeltaTimeSeconds);
+	UE_API void Update(float InputValue, float DeltaTimeSeconds);
 
 	UFUNCTION(BlueprintCallable, Category="AudioAnalysis")
-	float GetPeak() const;
+	UE_API float GetPeak() const;
 	
 	UFUNCTION(BlueprintCallable, Category="AudioAnalysis")
-	float GetValue() const;
+	UE_API float GetValue() const;
 
 private:
 	Harmonix::AudioReactivity::FPeakTamer PeakTamer;
 };
+
+#undef UE_API

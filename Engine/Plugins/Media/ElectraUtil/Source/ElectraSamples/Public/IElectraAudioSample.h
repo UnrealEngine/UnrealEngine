@@ -5,14 +5,16 @@
 #include "Templates/SharedPointer.h"
 #include "MediaObjectPool.h"
 
+#define UE_API ELECTRASAMPLES_API
 
-class ELECTRASAMPLES_API FElectraAudioSample
+
+class FElectraAudioSample
 	: public IMediaAudioSample
 	, public IMediaPoolable
 {
 public:
-	virtual ~FElectraAudioSample();
-	bool Initialize(const void* InData, EMediaAudioSampleFormat InFormat, uint32 InNumChannels, uint32 InNumFrames, uint32 InSampleRate, const FMediaTimeStamp& InTime, const FTimespan& InDuration);
+	UE_API virtual ~FElectraAudioSample();
+	UE_API bool Initialize(const void* InData, EMediaAudioSampleFormat InFormat, uint32 InNumChannels, uint32 InNumFrames, uint32 InSampleRate, const FMediaTimeStamp& InTime, const FTimespan& InDuration);
 	uint32 GetAllocatedSize() const
 	{ return NumBytesAllocated;}
 
@@ -35,7 +37,7 @@ public:
 
 	// From IMediaPoolable
 #if !UE_SERVER
-	void ShutdownPoolable() override;
+	UE_API void ShutdownPoolable() override;
 #endif
 
 protected:
@@ -58,3 +60,5 @@ class FElectraAudioSamplePool : public TMediaObjectPool<FElectraAudioSample>
 public:
 	~FElectraAudioSamplePool() = default;
 };
+
+#undef UE_API

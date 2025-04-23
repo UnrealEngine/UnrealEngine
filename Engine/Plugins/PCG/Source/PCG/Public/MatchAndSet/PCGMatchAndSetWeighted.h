@@ -6,19 +6,21 @@
 
 #include "PCGMatchAndSetWeighted.generated.h"
 
+#define UE_API PCG_API
+
 enum class EPCGMetadataTypes : uint8;
 struct FPropertyChangedEvent;
 
 USTRUCT(BlueprintType)
-struct PCG_API FPCGMatchAndSetWeightedEntry
+struct FPCGMatchAndSetWeightedEntry
 {
 	GENERATED_BODY()
 
 #if WITH_EDITOR
-	void OnPostLoad();
+	UE_API void OnPostLoad();
 #endif
 
-	FPCGMatchAndSetWeightedEntry();
+	UE_API FPCGMatchAndSetWeightedEntry();
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties))
 	FPCGMetadataTypesConstantStruct Value;
@@ -32,17 +34,17 @@ struct PCG_API FPCGMatchAndSetWeightedEntry
 * This Match & Set object assigns randomly a value based on weighted ratios,
 * provided in the entries.
 */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGMatchAndSetWeighted : public UPCGMatchAndSetBase
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGMatchAndSetWeighted : public UPCGMatchAndSetBase
 {
 	GENERATED_BODY()
 
 public:
 	virtual bool UsesRandomProcess() const { return true; }
 	virtual bool ShouldMutateSeed() const { return bShouldMutateSeed; }
-	virtual void SetType(EPCGMetadataTypes InType) override;
+	UE_API virtual void SetType(EPCGMetadataTypes InType) override;
 
-	virtual void MatchAndSet_Implementation(
+	UE_API virtual void MatchAndSet_Implementation(
 		FPCGContext& Context,
 		const UPCGPointMatchAndSetSettings* InSettings,
 		const UPCGPointData* InPointData,
@@ -50,8 +52,8 @@ public:
 
 	//~Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostLoad() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostLoad() override;
 #endif
 	//~End UObject interface
 
@@ -64,3 +66,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MatchAndSet)
 	bool bShouldMutateSeed = true;
 };
+
+#undef UE_API

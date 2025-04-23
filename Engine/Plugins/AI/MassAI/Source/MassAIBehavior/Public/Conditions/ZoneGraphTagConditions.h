@@ -7,12 +7,14 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphTagConditions.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 /**
 * ZoneGraph Tag condition.
 */
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FZoneGraphTagFilterConditionInstanceData
+struct FZoneGraphTagFilterConditionInstanceData
 {
 	GENERATED_BODY()
 	
@@ -21,7 +23,7 @@ struct MASSAIBEHAVIOR_API FZoneGraphTagFilterConditionInstanceData
 };
 
 USTRUCT(DisplayName="ZoneGraphTagFilter Compare")
-struct MASSAIBEHAVIOR_API FZoneGraphTagFilterCondition : public FStateTreeConditionBase
+struct FZoneGraphTagFilterCondition : public FStateTreeConditionBase
 {
 	GENERATED_BODY()
 
@@ -30,7 +32,7 @@ struct MASSAIBEHAVIOR_API FZoneGraphTagFilterCondition : public FStateTreeCondit
 	FZoneGraphTagFilterCondition() = default;
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 
 	UPROPERTY(EditAnywhere, Category = Condition)
 	FZoneGraphTagFilter Filter;
@@ -44,7 +46,7 @@ struct MASSAIBEHAVIOR_API FZoneGraphTagFilterCondition : public FStateTreeCondit
 */
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FZoneGraphTagMaskConditionInstanceData
+struct FZoneGraphTagMaskConditionInstanceData
 {
 	GENERATED_BODY()
 
@@ -56,7 +58,7 @@ struct MASSAIBEHAVIOR_API FZoneGraphTagMaskConditionInstanceData
 };
 
 USTRUCT(DisplayName="ZoneGraphTagMask Compare")
-struct MASSAIBEHAVIOR_API FZoneGraphTagMaskCondition : public FStateTreeConditionBase
+struct FZoneGraphTagMaskCondition : public FStateTreeConditionBase
 {
 	GENERATED_BODY()
 
@@ -65,7 +67,7 @@ struct MASSAIBEHAVIOR_API FZoneGraphTagMaskCondition : public FStateTreeConditio
 	FZoneGraphTagMaskCondition() = default;
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 
 	UPROPERTY(EditAnywhere, Category = Condition)
 	EZoneLaneTagMaskComparison Operator = EZoneLaneTagMaskComparison::Any;
@@ -79,7 +81,7 @@ struct MASSAIBEHAVIOR_API FZoneGraphTagMaskCondition : public FStateTreeConditio
 */
 
 USTRUCT()
-struct MASSAIBEHAVIOR_API FZoneGraphTagConditionInstanceData
+struct FZoneGraphTagConditionInstanceData
 {
 	GENERATED_BODY()
 
@@ -91,7 +93,7 @@ struct MASSAIBEHAVIOR_API FZoneGraphTagConditionInstanceData
 };
 
 USTRUCT(DisplayName="ZoneGraphTag Compare")
-struct MASSAIBEHAVIOR_API FZoneGraphTagCondition : public FStateTreeConditionBase
+struct FZoneGraphTagCondition : public FStateTreeConditionBase
 {
 	GENERATED_BODY()
 
@@ -100,8 +102,10 @@ struct MASSAIBEHAVIOR_API FZoneGraphTagCondition : public FStateTreeConditionBas
 	FZoneGraphTagCondition() = default;
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 
 	UPROPERTY(EditAnywhere, Category = Condition)
 	bool bInvert = false;
 };
+
+#undef UE_API

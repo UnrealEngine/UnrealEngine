@@ -6,6 +6,8 @@
 
 #include "DefaultImageProvider.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 class UTexture2D;
 class UCustomizableObjectInstance;
 
@@ -17,22 +19,22 @@ namespace mu
 /** Simple image provider that translates UTexture2D to Mutable IDs.
  *
  * Allows the reuse of UTexture2D. */
-UCLASS()
-class CUSTOMIZABLEOBJECT_API UDefaultImageProvider : public UCustomizableSystemImageProvider
+UCLASS(MinimalAPI)
+class UDefaultImageProvider : public UCustomizableSystemImageProvider
 {
 	GENERATED_BODY()
 
 public:
 	// UCustomizableSystemImageProvider interface
-	virtual ValueType HasTextureParameterValue(const FName& ID) override;
-	virtual UTexture2D* GetTextureParameterValue(const FName& ID) override;
-	virtual void GetTextureParameterValues(TArray<FCustomizableObjectExternalTexture>& OutValues) override;
+	UE_API virtual ValueType HasTextureParameterValue(const FName& ID) override;
+	UE_API virtual UTexture2D* GetTextureParameterValue(const FName& ID) override;
+	UE_API virtual void GetTextureParameterValues(TArray<FCustomizableObjectExternalTexture>& OutValues) override;
 	
 	/** Add a Texture to the provider. */
-	FString Add(UTexture2D* Texture);
+	UE_API FString Add(UTexture2D* Texture);
 
 	/** Remove a Texture from the provider. */
-	void Remove(UTexture2D* Texture); 
+	UE_API void Remove(UTexture2D* Texture); 
 
 private:
 	// Always contains valid pointers
@@ -40,3 +42,4 @@ private:
 	TMap<FName, TObjectPtr<UTexture2D>> Textures;
 };
 
+#undef UE_API

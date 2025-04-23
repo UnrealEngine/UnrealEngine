@@ -9,8 +9,10 @@
 
 #include "MidiEventInfo.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 USTRUCT(BlueprintType, Meta = (DisplayName = "MIDI Event Info"))
-struct HARMONIXMETASOUND_API FMidiEventInfo
+struct FMidiEventInfo
 {
 	GENERATED_BODY()
 
@@ -22,13 +24,13 @@ struct HARMONIXMETASOUND_API FMidiEventInfo
 
 	FMidiMsg MidiMessage{ 0, 0, 0 };
 
-	uint8 GetChannel() const;
+	UE_API uint8 GetChannel() const;
 	
-	bool IsNote() const;
-	bool IsNoteOn() const;
-	bool IsNoteOff() const;
-	uint8 GetNoteNumber() const;
-	uint8 GetVelocity() const;
+	UE_API bool IsNote() const;
+	UE_API bool IsNoteOn() const;
+	UE_API bool IsNoteOff() const;
+	UE_API uint8 GetNoteNumber() const;
+	UE_API uint8 GetVelocity() const;
 
 	friend FORCEINLINE uint32 GetTypeHash(const FMidiEventInfo& InMidiEventInfo)
 	{
@@ -69,3 +71,5 @@ class UMidiEventInfoBlueprintLibrary final : public UBlueprintFunctionLibrary
 };
 
 DECLARE_METASOUND_DATA_REFERENCE_TYPES(FMidiEventInfo, HARMONIXMETASOUND_API, FMidiEventInfoTypeInfo, FMidiEventInfoReadRef, FMidiEventInfoWriteRef);
+
+#undef UE_API

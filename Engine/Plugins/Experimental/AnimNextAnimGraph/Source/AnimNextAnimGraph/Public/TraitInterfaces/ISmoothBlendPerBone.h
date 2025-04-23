@@ -7,6 +7,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class IBlendProfileInterface;
 class UCurveFloat;
 
@@ -17,16 +19,16 @@ namespace UE::AnimNext
 	 *
 	 * This interface exposes blend smoothing per bone related information.
 	 */
-	struct ANIMNEXTANIMGRAPH_API ISmoothBlendPerBone : ITraitInterface
+	struct ISmoothBlendPerBone : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(ISmoothBlendPerBone)
 
 		// Returns the desired blend profile for the specified child
-		virtual TSharedPtr<const IBlendProfileInterface> GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const;
+		UE_API virtual TSharedPtr<const IBlendProfileInterface> GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -46,3 +48,5 @@ namespace UE::AnimNext
 		const ISmoothBlendPerBone* GetInterface() const { return GetInterfaceTyped<ISmoothBlendPerBone>(); }
 	};
 }
+
+#undef UE_API

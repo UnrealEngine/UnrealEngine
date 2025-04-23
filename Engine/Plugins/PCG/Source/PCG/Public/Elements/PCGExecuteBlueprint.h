@@ -9,6 +9,8 @@
 
 #include "PCGExecuteBlueprint.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGBlueprintElement;
 class UPCGMetadata;
 class UPCGPointData;
@@ -26,15 +28,15 @@ namespace PCGBlueprintHelper
 }
 #endif // WITH_EDITOR
 
-UCLASS(Abstract, BlueprintType, Blueprintable, hidecategories = (Object))
-class PCG_API UPCGBlueprintElement : public UObject
+UCLASS(MinimalAPI, Abstract, BlueprintType, Blueprintable, hidecategories = (Object))
+class UPCGBlueprintElement : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	// ~Begin UObject interface
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 	// ~End UObject interface
 
 	/**
@@ -44,7 +46,7 @@ public:
 	 * @param Output    - Data collection that will be passed as the output of the node, with pins matching the ones provided during the execution.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "PCG|Execution")
-	void ExecuteWithContext(UPARAM(ref)FPCGContext& InContext, const FPCGDataCollection& Input, FPCGDataCollection& Output);
+	UE_API void ExecuteWithContext(UPARAM(ref)FPCGContext& InContext, const FPCGDataCollection& Input, FPCGDataCollection& Output);
 
 	/**
 	 * Main execution function that will contain the logic for this PCG Element. Use GetContext to have access to the context.
@@ -52,7 +54,7 @@ public:
 	 * @param Output - Data collection that will be passed as the output of the node, with pins matching the ones provided during the execution.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, Category = "PCG|Execution")
-	void Execute(const FPCGDataCollection& Input, FPCGDataCollection& Output);
+	UE_API void Execute(const FPCGDataCollection& Input, FPCGDataCollection& Output);
 
 	/**
 	 * Multi-threaded loop that will iterate on all points in InData. All points will be added in the same order than in input. Will be called by Point Loop function.
@@ -65,7 +67,7 @@ public:
 	 * @returns True if the point should be kept, False if not.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "PCG|Flow Control")
-	bool PointLoopBody(const FPCGContext& InContext, const UPCGPointData* InData, const FPCGPoint& InPoint, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, int64 Iteration) const;
+	UE_API bool PointLoopBody(const FPCGContext& InContext, const UPCGPointData* InData, const FPCGPoint& InPoint, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, int64 Iteration) const;
 
 	/**
 	 * Multi-threaded loop that will be called on all points in InData. Can return a variable number of output points. 
@@ -78,7 +80,7 @@ public:
 	 * @returns Array of new points that will be added to the output point data.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "PCG|Flow Control")
-	TArray<FPCGPoint> VariableLoopBody(const FPCGContext& InContext, const UPCGPointData* InData, const FPCGPoint& InPoint, UPCGMetadata* OutMetadata, int64 Iteration) const;
+	UE_API TArray<FPCGPoint> VariableLoopBody(const FPCGContext& InContext, const UPCGPointData* InData, const FPCGPoint& InPoint, UPCGMetadata* OutMetadata, int64 Iteration) const;
 
 	/**
 	 * Multi-threaded loop that will iterate on all nested loop pairs (e.g. (o, i) for all o in Outer, i in Inner).
@@ -95,7 +97,7 @@ public:
 	 * @returns True if the point should be kept, False if not.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "PCG|Flow Control")
-	bool NestedLoopBody(const FPCGContext& InContext, const UPCGPointData* InOuterData, const UPCGPointData* InInnerData, const FPCGPoint& InOuterPoint, const FPCGPoint& InInnerPoint, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, int64 OuterIteration, int64 InnerIteration) const;
+	UE_API bool NestedLoopBody(const FPCGContext& InContext, const UPCGPointData* InOuterData, const UPCGPointData* InInnerData, const FPCGPoint& InOuterPoint, const FPCGPoint& InInnerPoint, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, int64 OuterIteration, int64 InnerIteration) const;
 
 	/**
 	 * Multi-threaded loop that will be called N number of times (defined by Iteration Loop parameter NumIterations). 
@@ -109,102 +111,102 @@ public:
 	 * @returns True if the point should be kept, False if not.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "PCG|Flow Control")
-	bool IterationLoopBody(const FPCGContext& InContext, int64 Iteration, const UPCGSpatialData* InA, const UPCGSpatialData* InB, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const;
+	UE_API bool IterationLoopBody(const FPCGContext& InContext, int64 Iteration, const UPCGSpatialData* InA, const UPCGSpatialData* InB, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const;
 
 	/** Calls the PointLoopBody function on all points */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|Flow Control", meta = (HideSelfPin = "true"))
-	void PointLoop(UPARAM(ref) FPCGContext& InContext, const UPCGPointData* InData, UPCGPointData*& OutData, UPCGPointData* OptionalOutData = nullptr) const;
+	UE_API void PointLoop(UPARAM(ref) FPCGContext& InContext, const UPCGPointData* InData, UPCGPointData*& OutData, UPCGPointData* OptionalOutData = nullptr) const;
 
 	/** Calls the VariableLoopBody function on all points, each call can return a variable number of points */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|Flow Control", meta = (HideSelfPin = "true"))
-	void VariableLoop(UPARAM(ref) FPCGContext& InContext, const UPCGPointData* InData, UPCGPointData*& OutData, UPCGPointData* OptionalOutData = nullptr) const;
+	UE_API void VariableLoop(UPARAM(ref) FPCGContext& InContext, const UPCGPointData* InData, UPCGPointData*& OutData, UPCGPointData* OptionalOutData = nullptr) const;
 
 	/** Calls the NestedLoopBody function on all nested loop pairs (e.g. (o, i) for all o in Outer, i in Inner) */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|FLow Control", meta = (HideSelfPin = "true"))
-	void NestedLoop(UPARAM(ref) FPCGContext& InContext, const UPCGPointData* InOuterData, const UPCGPointData* InInnerData, UPCGPointData*& OutData, UPCGPointData* OptionalOutData = nullptr) const;
+	UE_API void NestedLoop(UPARAM(ref) FPCGContext& InContext, const UPCGPointData* InOuterData, const UPCGPointData* InInnerData, UPCGPointData*& OutData, UPCGPointData* OptionalOutData = nullptr) const;
 	
 	/** Calls the IterationLoopBody a fixed number of times, optional parameters are used to potentially initialized the Out Data, but otherwise are used to remove the need to have variables */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|Flow Control", meta = (HideSelfPin = "true"))
-	void IterationLoop(UPARAM(ref) FPCGContext& InContext, int64 NumIterations, UPCGPointData*& OutData, const UPCGSpatialData* OptionalA = nullptr, const UPCGSpatialData* OptionalB = nullptr, UPCGPointData* OptionalOutData = nullptr) const;
+	UE_API void IterationLoop(UPARAM(ref) FPCGContext& InContext, int64 NumIterations, UPCGPointData*& OutData, const UPCGSpatialData* OptionalA = nullptr, const UPCGSpatialData* OptionalB = nullptr, UPCGPointData* OptionalOutData = nullptr) const;
 
 	/** Override for the default node name */
 	UFUNCTION(BlueprintNativeEvent, Category = "PCG|Node Customization")
-	FName NodeTitleOverride() const;
+	UE_API FName NodeTitleOverride() const;
 
 	/** Override for the default node color. */
 	UFUNCTION(BlueprintNativeEvent, Category = "PCG|Node Customization")
-	FLinearColor NodeColorOverride() const;
+	UE_API FLinearColor NodeColorOverride() const;
 
 	/** Override to change the node type. */
 	UFUNCTION(BlueprintNativeEvent, Category = "PCG|Node Customization")
-	EPCGSettingsType NodeTypeOverride() const;
+	UE_API EPCGSettingsType NodeTypeOverride() const;
 
 	/** If Dynamic Pins is enabled in the BP settings, override this function to provide the type for the given pin. You can use "GetTypeUnionOfIncidentEdges" from the settings to get the union of input types on a given pin. Use the bitwise OR to combine multiple types together.*/
 	UFUNCTION(BlueprintNativeEvent, Category = "PCG|Node Customization")
-	int32 DynamicPinTypesOverride(const UPCGSettings* InSettings, const UPCGPin* InPin) const;
+	UE_API int32 DynamicPinTypesOverride(const UPCGSettings* InSettings, const UPCGPin* InPin) const;
 
 	/** Override for the IsCacheable node property when it depends on the settings in your node. If true, the node will be cached, if not it will always be executed. */
 	UFUNCTION(BlueprintNativeEvent, Category = "PCG|Execution")
-	bool IsCacheableOverride() const;
+	UE_API bool IsCacheableOverride() const;
 
 	/** Apply the preconfigured settings specified in the class default. Used to create nodes that are configured with pre-defined settings. Use InPreconfigureInfo index to know which settings it is. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "PCG|Preconfigure Settings", meta = (ForceAsFunction))
-	void ApplyPreconfiguredSettings(UPARAM(ref) const FPCGPreConfiguredSettingsInfo& InPreconfigureInfo);
+	UE_API void ApplyPreconfiguredSettings(UPARAM(ref) const FPCGPreConfiguredSettingsInfo& InPreconfigureInfo);
 
 	// Returns the labels of custom input pins only
 	UFUNCTION(BlueprintCallable, Category = "PCG|Input & Output")
-	TSet<FName> CustomInputLabels() const;
+	UE_API TSet<FName> CustomInputLabels() const;
 
 	// Returns the labels of custom output pins only
 	UFUNCTION(BlueprintCallable, Category = "PCG|Input & Output")
-	TSet<FName> CustomOutputLabels() const;
+	UE_API TSet<FName> CustomOutputLabels() const;
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|Input & Output", meta = (HideSelfPin = "true"))
-	TArray<FPCGPinProperties> GetInputPins() const;
+	UE_API TArray<FPCGPinProperties> GetInputPins() const;
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|Input & Output", meta = (HideSelfPin = "true"))
-	TArray<FPCGPinProperties> GetOutputPins() const;
+	UE_API TArray<FPCGPinProperties> GetOutputPins() const;
 
 	/** Returns true if there is an input pin with the matching label. If found, will copy the pin properties in OutFoundPin */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Input & Output", meta = (HideSelfPin = "true"))
-	bool GetInputPinByLabel(FName InPinLabel, FPCGPinProperties& OutFoundPin) const;
+	UE_API bool GetInputPinByLabel(FName InPinLabel, FPCGPinProperties& OutFoundPin) const;
 
 	/** Returns true if there is an output pin with the matching label. If found, will copy the pin properties in OutFoundPin */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Input & Output", meta = (HideSelfPin = "true"))
-	bool GetOutputPinByLabel(FName InPinLabel, FPCGPinProperties& OutFoundPin) const;
+	UE_API bool GetOutputPinByLabel(FName InPinLabel, FPCGPinProperties& OutFoundPin) const;
 
 	/** Gets the seed from the associated settings & source component */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Random")
-	int GetSeed(UPARAM(ref) FPCGContext& InContext) const;
+	UE_API int GetSeed(UPARAM(ref) FPCGContext& InContext) const;
 
 	/** Creates a random stream from the settings & source component */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "PCG|Random")
-	FRandomStream GetRandomStream(UPARAM(ref) FPCGContext& InContext) const;
+	UE_API FRandomStream GetRandomStream(UPARAM(ref) FPCGContext& InContext) const;
 
 	/** Called after object creation to setup the object callbacks */
-	void Initialize();
+	UE_API void Initialize();
 
 	/** Retrieves the execution context - note that this will not be valid outside of the Execute functions */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Advanced", meta = (HideSelfPin = "true"))
-	FPCGContext& GetContext() const;
+	UE_API FPCGContext& GetContext() const;
 
 	/** Called after the element duplication during execution to be able to get the context easily - internal call only */
-	void SetCurrentContext(FPCGContext* InCurrentContext);
+	UE_API void SetCurrentContext(FPCGContext* InCurrentContext);
 
 	/** Tries to resolve current Context from thread local BP stack */
-	static FPCGContext* ResolveContext();
+	static UE_API FPCGContext* ResolveContext();
 
 #if WITH_EDITOR
 	// ~Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// ~End UObject interface
 
 	/** Used for filtering */
-	static FString GetParentClassName();
+	static UE_API FString GetParentClassName();
 #endif
 
 	/** Needed to be able to call certain blueprint functions */
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 #if !WITH_EDITOR
 	void SetInstanceWorld(UWorld* World) { InstanceWorld = World; }
@@ -283,8 +285,8 @@ public:
 
 protected:
 #if WITH_EDITOR
-	void OnDependencyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
-	void UpdateDependencies();
+	UE_API void OnDependencyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void UpdateDependencies();
 	TSet<TWeakObjectPtr<UObject>> DataDependencies;
 #endif
 
@@ -297,13 +299,13 @@ protected:
 	FPCGContext* CurrentContext = nullptr;
 };
 
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGBlueprintSettings : public UPCGSettings
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGBlueprintSettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPCGBlueprintSettings();
+	UE_API UPCGBlueprintSettings();
 
 	friend class FPCGExecuteBlueprintElement;
 
@@ -311,49 +313,49 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ExecuteBlueprint")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGBlueprintSettings", "NodeTitle", "Execute Blueprint"); }
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual EPCGSettingsType GetType() const override;
-	virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
-	virtual UObject* GetJumpTargetForDoubleClick() const override;
-	virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins) override;
-	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
-	virtual bool OnlyExposePreconfiguredSettings() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual EPCGSettingsType GetType() const override;
+	UE_API virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
+	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;
+	UE_API virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins) override;
+	UE_API virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
+	UE_API virtual bool OnlyExposePreconfiguredSettings() const override;
 #endif
 	virtual bool UseSeed() const override { return true; }
-	virtual bool HasDynamicPins() const override;
-	virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
+	UE_API virtual bool HasDynamicPins() const override;
+	UE_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
 
-	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& InPreconfiguredsInfo) override;
-	virtual FString GetAdditionalTitleInformation() const override;
+	UE_API virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& InPreconfiguredsInfo) override;
+	UE_API virtual FString GetAdditionalTitleInformation() const override;
 	virtual bool HasFlippedTitleLines() const override { return true; }
 	// This node may have side effects, don't assume we can cull even when unwired.
 	virtual bool CanCullTaskIfUnwired() const { return false; }
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 
 	/** To be removed when we support automatic override of BP params. For now always return true to force params pin. */
 	virtual bool HasOverridableParams() const override { return true; }
 protected:
-	virtual FPCGElementPtr CreateElement() const override;
+	UE_API virtual FPCGElementPtr CreateElement() const override;
 #if WITH_EDITOR
 	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override { return Super::GetChangeTypeForProperty(InPropertyName) | EPCGChangeType::Cosmetic; }
-	virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const override;
+	UE_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const override;
 #endif // WITH_EDITOR
-	virtual void FixingOverridableParamPropertyClass(FPCGSettingsOverridableParam& Param) const override;
+	UE_API virtual void FixingOverridableParamPropertyClass(FPCGSettingsOverridableParam& Param) const override;
 	// ~End UPCGSettings interface
 
 public:
 	// ~Begin UObject interface
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// ~End UObject interface
 #endif
 
 	UFUNCTION(BlueprintCallable, Category = "Settings|Template", meta=(DeterminesOutputType="InElementType", DynamicOutputParam = "ElementInstance"))
-	void SetElementType(TSubclassOf<UPCGBlueprintElement> InElementType, UPCGBlueprintElement*& ElementInstance);
+	UE_API void SetElementType(TSubclassOf<UPCGBlueprintElement> InElementType, UPCGBlueprintElement*& ElementInstance);
 
 	UFUNCTION(BlueprintCallable, Category = "Settings|Template")
 	TSubclassOf<UPCGBlueprintElement> GetElementType() const { return BlueprintElementType; }
@@ -388,15 +390,15 @@ protected:
 
 protected:
 #if WITH_EDITOR
-	void OnBlueprintChanged(UBlueprint* InBlueprint);
-	void OnBlueprintElementChanged(UPCGBlueprintElement* InElement);
+	UE_API void OnBlueprintChanged(UBlueprint* InBlueprint);
+	UE_API void OnBlueprintElementChanged(UPCGBlueprintElement* InElement);
 #endif
 
-	void RefreshBlueprintElement();
-	void SetupBlueprintEvent();
-	void TeardownBlueprintEvent();
-	void SetupBlueprintElementEvent();
-	void TeardownBlueprintElementEvent();
+	UE_API void RefreshBlueprintElement();
+	UE_API void SetupBlueprintEvent();
+	UE_API void TeardownBlueprintEvent();
+	UE_API void SetupBlueprintElementEvent();
+	UE_API void TeardownBlueprintElementEvent();
 };
 
 struct FPCGBlueprintExecutionContext : public FPCGContext
@@ -422,3 +424,5 @@ protected:
 	virtual void PostExecuteInternal(FPCGContext* Context) const override;
 	virtual FPCGContext* Initialize(const FPCGInitializeElementParams& InParams) override;	
 };
+
+#undef UE_API

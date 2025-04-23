@@ -1,26 +1,30 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "MassProcessor.h"
 #include "MassSmoothOrientationProcessors.generated.h"
 
+#define UE_API MASSNAVIGATION_API
+
 /**
  * Updates agent's orientation based on current movement.
  */
-UCLASS()
-class MASSNAVIGATION_API UMassSmoothOrientationProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassSmoothOrientationProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassSmoothOrientationProcessor();
+	UE_API UMassSmoothOrientationProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
 	FMassEntityQuery HighResEntityQuery;
 	FMassEntityQuery LowResEntityQuery_Conditional;
 };
+
+#undef UE_API

@@ -10,19 +10,21 @@
 
 #include "NavMoverComponent.generated.h"
 
+#define UE_API MOVER_API
+
 /**
  * NavMoverComponent: Responsible for implementing INavMoveInterface with UMoverComponent so pathfinding and other forms of navigation movement work.
  * This component also caches the input given to it that is then consumed by the mover system.
  * Note: This component relies on the parent actor having a MoverComponent as well. By default this component only has a reference to MoverComponent meaning
  * we use other ways (such as gameplay tags for the active movement mode) to check for state rather than calling specific functions on the active MoverComponent.
  */
-UCLASS(BlueprintType, meta = (BlueprintSpawnableComponent))
-class MOVER_API UNavMoverComponent : public UActorComponent, public INavMovementInterface
+UCLASS(MinimalAPI, BlueprintType, meta = (BlueprintSpawnableComponent))
+class UNavMoverComponent : public UActorComponent, public INavMovementInterface
 {
 	GENERATED_BODY()
 
 public:
-	UNavMoverComponent();
+	UE_API UNavMoverComponent();
 
 	/** Properties that define how the component can move. */
 	UPROPERTY(EditAnywhere, Category="Nav Movement", meta = (DisplayName = "Movement Capabilities", Keywords = "Nav Agent"))
@@ -59,8 +61,8 @@ private:
 	TWeakObjectPtr<UMoverComponent> MoverComponent;
 	
 public:
-	virtual void InitializeComponent() override;
-	virtual void BeginPlay() override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void BeginPlay() override;
 	
 	/** Get the owner of the object consuming nav movement */
 	virtual UObject* GetOwnerAsObject() const override { return GetOwner(); }
@@ -69,84 +71,86 @@ public:
 	virtual TObjectPtr<UObject> GetUpdatedObject() const override { return MoverComponent.IsValid() ? MoverComponent->GetUpdatedComponent() : nullptr; }
 
 	/** Get axis-aligned cylinder around this actor, used for simple collision checks in nav movement */
-	virtual void GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const override;
+	UE_API virtual void GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const override;
 
 	/** Returns collision extents vector for this object, based on GetSimpleCollisionCylinder. */
-	virtual FVector GetSimpleCollisionCylinderExtent() const override;
+	UE_API virtual FVector GetSimpleCollisionCylinderExtent() const override;
 	
 	/** Get forward vector of the object being driven by nav movement */
-	virtual FVector GetForwardVector() const override;
+	UE_API virtual FVector GetForwardVector() const override;
 	
 	/** Get the current velocity of the movement component */
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	virtual FVector GetVelocityForNavMovement() const override;
+	UE_API virtual FVector GetVelocityForNavMovement() const override;
 
 	/** Get the max speed of the movement component */
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	virtual float GetMaxSpeedForNavMovement() const override;
+	UE_API virtual float GetMaxSpeedForNavMovement() const override;
 
 	// Overridden to also call StopActiveMovement().
-	virtual void StopMovementImmediately() override;
+	UE_API virtual void StopMovementImmediately() override;
 
 	// Writes internal cached requested velocities to the MoveInput passed in. Returns true if it had move input to write.
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	bool ConsumeNavMovementData(FVector& OutMoveInputIntent, FVector& OutMoveInputVelocity);
+	UE_API bool ConsumeNavMovementData(FVector& OutMoveInputIntent, FVector& OutMoveInputVelocity);
 	
 	/** Returns location of controlled actor - meaning center of collision bounding box */
-	virtual FVector GetLocation() const override;
+	UE_API virtual FVector GetLocation() const override;
 	/** Returns location of controlled actor's "feet": the center bottom of its collision bounding box at its current location */
-	virtual FVector GetFeetLocation() const override;
+	UE_API virtual FVector GetFeetLocation() const override;
 	/** Returns location of controlled actor's "feet": the center bottom of its collision bounding box, as if it was at a specific location */
-	virtual FVector GetFeetLocationAt(FVector ComponentLocation) const;
+	UE_API virtual FVector GetFeetLocationAt(FVector ComponentLocation) const;
 	/** Returns based location of controlled actor */
-	virtual FBasedPosition GetFeetLocationBased() const override;
+	UE_API virtual FBasedPosition GetFeetLocationBased() const override;
 
 	/** Set nav agent properties from an object */
-	virtual void UpdateNavAgent(const UObject& ObjectToUpdateFrom) override;
+	UE_API virtual void UpdateNavAgent(const UObject& ObjectToUpdateFrom) override;
 	
 	/** path following: request new velocity */
-	virtual void RequestDirectMove(const FVector& MoveVelocity, bool bForceMaxSpeed) override;
+	UE_API virtual void RequestDirectMove(const FVector& MoveVelocity, bool bForceMaxSpeed) override;
 
 	/** path following: request new move input (normal vector = full strength) */
-	virtual void RequestPathMove(const FVector& MoveInput) override;
+	UE_API virtual void RequestPathMove(const FVector& MoveInput) override;
 
 	/** check if current move target can be reached right now if positions are matching
 	 *  (e.g. performing scripted move and can't stop) */
-	virtual bool CanStopPathFollowing() const override;
+	UE_API virtual bool CanStopPathFollowing() const override;
 
 	/** Get Nav movement props struct this component uses */
 	virtual FNavMovementProperties* GetNavMovementProperties() override { return &NavMovementProperties; }
 	/** Returns the NavMovementProps(const) */
 	virtual const FNavMovementProperties& GetNavMovementProperties() const override{ return NavMovementProperties; } 
 	
-	virtual void SetPathFollowingAgent(IPathFollowingAgentInterface* InPathFollowingAgent) override;
-	virtual IPathFollowingAgentInterface* GetPathFollowingAgent() override;
-	virtual const IPathFollowingAgentInterface* GetPathFollowingAgent() const override;
+	UE_API virtual void SetPathFollowingAgent(IPathFollowingAgentInterface* InPathFollowingAgent) override;
+	UE_API virtual IPathFollowingAgentInterface* GetPathFollowingAgent() override;
+	UE_API virtual const IPathFollowingAgentInterface* GetPathFollowingAgent() const override;
 
 	/** Returns the NavAgentProps(const) */
-	virtual const FNavAgentProperties& GetNavAgentPropertiesRef() const override;
+	UE_API virtual const FNavAgentProperties& GetNavAgentPropertiesRef() const override;
 	/** Returns the NavAgentProps */
-	virtual FNavAgentProperties& GetNavAgentPropertiesRef() override;
+	UE_API virtual FNavAgentProperties& GetNavAgentPropertiesRef() override;
 
 	/** Resets runtime movement state to character's movement capabilities */
-	virtual void ResetMoveState() override;
+	UE_API virtual void ResetMoveState() override;
 
 	/** Returns true if path following can start */
-	virtual bool CanStartPathFollowing() const override;
+	UE_API virtual bool CanStartPathFollowing() const override;
 
 	/** Returns true if currently crouching */
-	virtual bool IsCrouching() const override;
+	UE_API virtual bool IsCrouching() const override;
 	
 	/** Returns true if currently falling (not flying, in a non-fluid volume, and not on the ground) */ 
-	virtual bool IsFalling() const override;
+	UE_API virtual bool IsFalling() const override;
 
 	/** Returns true if currently moving on the ground (e.g. walking or driving) */
-	virtual bool IsMovingOnGround() const override;
+	UE_API virtual bool IsMovingOnGround() const override;
 	
 	/** Returns true if currently swimming (moving through a fluid volume) */
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	virtual bool IsSwimming() const override;
+	UE_API virtual bool IsSwimming() const override;
 
 	/** Returns true if currently flying (moving through a non-fluid volume without resting on the ground) */
-	virtual bool IsFlying() const override;
+	UE_API virtual bool IsFlying() const override;
 };
+
+#undef UE_API

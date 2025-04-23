@@ -13,7 +13,7 @@ class FNetworkPredictionModelDefRegistry
 {
 public:
 
-	NETWORKPREDICTION_API static FNetworkPredictionModelDefRegistry& Get()
+	static FNetworkPredictionModelDefRegistry& Get()
 	{
 		return Singleton;
 	}

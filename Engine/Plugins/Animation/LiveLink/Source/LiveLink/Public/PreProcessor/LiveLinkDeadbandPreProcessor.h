@@ -5,13 +5,15 @@
 #include "LiveLinkFramePreProcessor.h"
 #include "LiveLinkDeadbandPreProcessor.generated.h"
 
+#define UE_API LIVELINK_API
+
 
 /**
  * Implements a deadband filter that gets applied to the transform, with independent thresholds
  * for rotation and translation.
  */
-UCLASS(meta = (DisplayName = "Transform Deadband"))
-class LIVELINK_API ULiveLinkTransformDeadbandPreProcessor : public ULiveLinkFramePreProcessor
+UCLASS(MinimalAPI, meta = (DisplayName = "Transform Deadband"))
+class ULiveLinkTransformDeadbandPreProcessor : public ULiveLinkFramePreProcessor
 {
 	GENERATED_BODY()
 
@@ -56,14 +58,14 @@ protected:
 
 public:
 	//~Begin ULiveLinkFramePreProcessor interface
-	virtual TSubclassOf<ULiveLinkRole> GetRole() const override;
-	virtual ULiveLinkFramePreProcessor::FWorkerSharedPtr FetchWorker() override;
+	UE_API virtual TSubclassOf<ULiveLinkRole> GetRole() const override;
+	UE_API virtual ULiveLinkFramePreProcessor::FWorkerSharedPtr FetchWorker() override;
 	//~End ULiveLinkFramePreProcessor interface
 
 public:
 	//~ Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
 	//~ End UObject interface
 
@@ -73,3 +75,4 @@ protected:
 	TSharedPtr<FLiveLinkTransformDeadbandPreProcessorWorker, ESPMode::ThreadSafe> Instance;
 };
 
+#undef UE_API

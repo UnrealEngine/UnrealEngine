@@ -7,6 +7,8 @@
 #include "VehicleSimBaseComponent.h"
 #include "VehicleSimTransmissionComponent.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 
 UENUM()
 enum class EModuleTransType : uint8
@@ -16,13 +18,13 @@ enum class EModuleTransType : uint8
 };
 
 
-UCLASS(ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Tick, Replication, Cooking, Activation, LOD))
-class CHAOSMODULARVEHICLEENGINE_API UVehicleSimTransmissionComponent : public UVehicleSimBaseComponent
+UCLASS(MinimalAPI, ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Tick, Replication, Cooking, Activation, LOD))
+class UVehicleSimTransmissionComponent : public UVehicleSimBaseComponent
 {
 	GENERATED_BODY()
 
 public:
-	UVehicleSimTransmissionComponent();
+	UE_API UVehicleSimTransmissionComponent();
 	virtual ~UVehicleSimTransmissionComponent() = default;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Attributes)
@@ -57,7 +59,8 @@ public:
 
 	virtual ESimModuleType GetModuleType() const override { return ESimModuleType::Transmission; }
 
-	virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
+	UE_API virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
 
 };
 
+#undef UE_API

@@ -11,6 +11,8 @@
 #include "LiveLinkSourceSettings.h"
 #include "LiveLinkSubjectRemapper.h"
 
+#define UE_API LIVELINK_API
+
 class FLiveLinkTimedDataInput;
 class ULiveLinkSubjectSettings;
 struct FLiveLinkSubjectTimeSyncData;
@@ -45,28 +47,28 @@ DECLARE_DELEGATE_OneParam(FOnStateChanged, ELiveLinkSubjectState /*NewState*/);
 /**
  * Manages subject manipulation either to add or get frame data for specific roles
  */
-class LIVELINK_API FLiveLinkSubject : public ILiveLinkSubject, public ITimedDataInputChannel
+class FLiveLinkSubject : public ILiveLinkSubject, public ITimedDataInputChannel
 {
 private:
 	using Super = ILiveLinkSubject;
 
 public:
-	explicit FLiveLinkSubject(TSharedPtr<FLiveLinkTimedDataInput> InTimedDataGroup);
+	UE_API explicit FLiveLinkSubject(TSharedPtr<FLiveLinkTimedDataInput> InTimedDataGroup);
 	FLiveLinkSubject(const FLiveLinkSubject&) = delete;
 	FLiveLinkSubject& operator=(const FLiveLinkSubject&) = delete;
-	virtual ~FLiveLinkSubject();
+	UE_API virtual ~FLiveLinkSubject();
 
 	//~ Begin ILiveLinkSubject Interface
 public:
-	virtual void Initialize(FLiveLinkSubjectKey SubjectKey, TSubclassOf<ULiveLinkRole> InRole, ILiveLinkClient* LiveLinkClient) override;
-	virtual void Update() override;
-	virtual void ClearFrames() override;
+	UE_API virtual void Initialize(FLiveLinkSubjectKey SubjectKey, TSubclassOf<ULiveLinkRole> InRole, ILiveLinkClient* LiveLinkClient) override;
+	UE_API virtual void Update() override;
+	UE_API virtual void ClearFrames() override;
 	virtual FLiveLinkSubjectKey GetSubjectKey() const override { return SubjectKey; }
 	virtual TSubclassOf<ULiveLinkRole> GetRole() const override { return Role; }
-	virtual bool HasValidFrameSnapshot() const override;
-	virtual FLiveLinkStaticDataStruct& GetStaticData(bool bGetOverrideData=true) override;
-	virtual const FLiveLinkStaticDataStruct& GetStaticData() const override;
-	virtual TArray<FLiveLinkTime> GetFrameTimes() const override;
+	UE_API virtual bool HasValidFrameSnapshot() const override;
+	UE_API virtual FLiveLinkStaticDataStruct& GetStaticData(bool bGetOverrideData=true) override;
+	UE_API virtual const FLiveLinkStaticDataStruct& GetStaticData() const override;
+	UE_API virtual TArray<FLiveLinkTime> GetFrameTimes() const override;
 	virtual const TArray<ULiveLinkFrameTranslator::FWorkerSharedPtr> GetFrameTranslators() const override
 	{
 		FScopeLock Lock(&SettingsCriticalSection);
@@ -82,12 +84,12 @@ public:
 	virtual void SetStaticDataAsRebroadcasted(const bool bInSent) override { bRebroadcastStaticDataSent = bInSent; }
 
 	UE_DEPRECATED(5.6, "Replaced with a new version of PreprocessFrame that also provides const static data.")
-	virtual void PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData) override;
+	UE_API virtual void PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData) override;
 	
-	virtual void PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) override;
-	virtual bool IsPaused() const override;
-	virtual void PauseSubject() override;
-	virtual void UnpauseSubject() override;
+	UE_API virtual void PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) override;
+	UE_API virtual bool IsPaused() const override;
+	UE_API virtual void PauseSubject() override;
+	UE_API virtual void UnpauseSubject() override;
 
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const override { return FrameSnapshot; }
@@ -96,38 +98,38 @@ protected:
 
 	//~Begin ITimedDataSource Interface
 public:
-	virtual FText GetDisplayName() const override;
-	virtual ETimedDataInputState GetState() const override;
-	virtual FTimedDataChannelSampleTime GetOldestDataTime() const override;
-	virtual FTimedDataChannelSampleTime GetNewestDataTime() const override;
-	virtual TArray<FTimedDataChannelSampleTime> GetDataTimes() const override;
-	virtual int32 GetNumberOfSamples() const override;
-	virtual bool IsBufferStatsEnabled() const override;
-	virtual void SetBufferStatsEnabled(bool bEnable) override;
-	virtual int32 GetBufferUnderflowStat() const override;
-	virtual int32 GetBufferOverflowStat() const override;
-	virtual int32 GetFrameDroppedStat() const override;
-	virtual void GetLastEvaluationData(FTimedDataInputEvaluationData& OutEvaluationData) const override;
-	virtual void ResetBufferStats() override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual ETimedDataInputState GetState() const override;
+	UE_API virtual FTimedDataChannelSampleTime GetOldestDataTime() const override;
+	UE_API virtual FTimedDataChannelSampleTime GetNewestDataTime() const override;
+	UE_API virtual TArray<FTimedDataChannelSampleTime> GetDataTimes() const override;
+	UE_API virtual int32 GetNumberOfSamples() const override;
+	UE_API virtual bool IsBufferStatsEnabled() const override;
+	UE_API virtual void SetBufferStatsEnabled(bool bEnable) override;
+	UE_API virtual int32 GetBufferUnderflowStat() const override;
+	UE_API virtual int32 GetBufferOverflowStat() const override;
+	UE_API virtual int32 GetFrameDroppedStat() const override;
+	UE_API virtual void GetLastEvaluationData(FTimedDataInputEvaluationData& OutEvaluationData) const override;
+	UE_API virtual void ResetBufferStats() override;
 	//~End ITimedDataSource Interface
 
 public:
-	bool EvaluateFrameAtWorldTime(double InWorldTime, TSubclassOf<ULiveLinkRole> InDesiredRole, FLiveLinkSubjectFrameData& OutFrame);
-	bool EvaluateFrameAtSceneTime(const FQualifiedFrameTime& InSceneTime, TSubclassOf<ULiveLinkRole> InDesiredRole, FLiveLinkSubjectFrameData& OutFrame);
+	UE_API bool EvaluateFrameAtWorldTime(double InWorldTime, TSubclassOf<ULiveLinkRole> InDesiredRole, FLiveLinkSubjectFrameData& OutFrame);
+	UE_API bool EvaluateFrameAtSceneTime(const FQualifiedFrameTime& InSceneTime, TSubclassOf<ULiveLinkRole> InDesiredRole, FLiveLinkSubjectFrameData& OutFrame);
 
-	bool HasStaticData() const;
+	UE_API bool HasStaticData() const;
 
 	/** Handling setting a new static data. Create role data if not found in map. */
-	void SetStaticData(TSubclassOf<ULiveLinkRole> InRole, FLiveLinkStaticDataStruct&& InStaticData);
+	UE_API void SetStaticData(TSubclassOf<ULiveLinkRole> InRole, FLiveLinkStaticDataStruct&& InStaticData);
 
 	/** Add a frame of data from a FLiveLinkFrameData */
-	void AddFrameData(FLiveLinkFrameDataStruct&& InFrameData);
+	UE_API void AddFrameData(FLiveLinkFrameDataStruct&& InFrameData);
 
-	void CacheSettings(ULiveLinkSourceSettings* SourceSetting, ULiveLinkSubjectSettings* SubjectSetting);
+	UE_API void CacheSettings(ULiveLinkSourceSettings* SourceSetting, ULiveLinkSubjectSettings* SubjectSetting);
 
-	ELiveLinkSourceMode GetMode() const;
-	FLiveLinkSubjectTimeSyncData GetTimeSyncData();
-	bool IsTimeSynchronized() const;
+	UE_API ELiveLinkSourceMode GetMode() const;
+	UE_API FLiveLinkSubjectTimeSyncData GetTimeSyncData();
+	UE_API bool IsTimeSynchronized() const;
 
 	/** Get the timestamp of the last time a frame was received for this subject. */
 	double GetLastPushTime() const { return LastPushTime; }
@@ -135,10 +137,10 @@ public:
 	void SetLastPushTime(double InLastPushTime) { LastPushTime = InLastPushTime; }
 
 	/** Validates if the incoming frame data is compatible with the static data for this subject. */
-	bool ValidateFrameData(const FLiveLinkFrameDataStruct& InFrameData);
+	UE_API bool ValidateFrameData(const FLiveLinkFrameDataStruct& InFrameData);
 
 	/** Clear the override static data for this subject. */
-	void ClearOverrideStaticData_AnyThread();
+	UE_API void ClearOverrideStaticData_AnyThread();
 
 	FLiveLinkFrameIdentifier GetLastRebroadcastedFrameId() const
 	{
@@ -154,43 +156,43 @@ public:
 	FOnStateChanged& OnStateChanged() { return OnStateChangedDelegate; }
 
 private:
-	int32 FindNewFrame_WorldTime(const FLiveLinkWorldTime& FrameTime) const;
-	int32 FindNewFrame_WorldTimeInternal(const FLiveLinkWorldTime& FrameTime) const;
-	int32 FindNewFrame_SceneTime(const FQualifiedFrameTime& FrameTime, const FLiveLinkWorldTime& WorldTime) const;
-	int32 FindNewFrame_Latest(const FLiveLinkWorldTime& FrameTime) const;
+	UE_API int32 FindNewFrame_WorldTime(const FLiveLinkWorldTime& FrameTime) const;
+	UE_API int32 FindNewFrame_WorldTimeInternal(const FLiveLinkWorldTime& FrameTime) const;
+	UE_API int32 FindNewFrame_SceneTime(const FQualifiedFrameTime& FrameTime, const FLiveLinkWorldTime& WorldTime) const;
+	UE_API int32 FindNewFrame_Latest(const FLiveLinkWorldTime& FrameTime) const;
 
 	/** Reorder frame with the same timecode and create subframes */
-	void AdjustSubFrame_SceneTime(int32 FrameIndex);
+	UE_API void AdjustSubFrame_SceneTime(int32 FrameIndex);
 
 	/** Populate OutFrame with a frame based off of the supplied time (pre offsetted) */
-	bool GetFrameAtWorldTime(const double InSeconds, FLiveLinkSubjectFrameData& OutFrame);
-	bool GetFrameAtWorldTime_Closest(const double InSeconds, FLiveLinkSubjectFrameData& OutFrame);
-	bool GetFrameAtWorldTime_Interpolated(const double InSeconds, FLiveLinkSubjectFrameData& OutFrame);
+	UE_API bool GetFrameAtWorldTime(const double InSeconds, FLiveLinkSubjectFrameData& OutFrame);
+	UE_API bool GetFrameAtWorldTime_Closest(const double InSeconds, FLiveLinkSubjectFrameData& OutFrame);
+	UE_API bool GetFrameAtWorldTime_Interpolated(const double InSeconds, FLiveLinkSubjectFrameData& OutFrame);
 
 	/** Populate OutFrame with a frame based off of the supplied scene time (pre offsetted). */
-	bool GetFrameAtSceneTime(const FQualifiedFrameTime& InSceneTime, FLiveLinkSubjectFrameData& OutFrame);
-	bool GetFrameAtSceneTime_Closest(const FQualifiedFrameTime& InSceneTime, FLiveLinkSubjectFrameData& OutFrame);
-	bool GetFrameAtSceneTime_Interpolated(const FQualifiedFrameTime& InSceneTime, FLiveLinkSubjectFrameData& OutFrame);
+	UE_API bool GetFrameAtSceneTime(const FQualifiedFrameTime& InSceneTime, FLiveLinkSubjectFrameData& OutFrame);
+	UE_API bool GetFrameAtSceneTime_Closest(const FQualifiedFrameTime& InSceneTime, FLiveLinkSubjectFrameData& OutFrame);
+	UE_API bool GetFrameAtSceneTime_Interpolated(const FQualifiedFrameTime& InSceneTime, FLiveLinkSubjectFrameData& OutFrame);
 	
 	/** Verify interpolation result to update our internal statistics */
-	void VerifyInterpolationInfo(const FLiveLinkInterpolationInfo& InterpolationInfo);
+	UE_API void VerifyInterpolationInfo(const FLiveLinkInterpolationInfo& InterpolationInfo);
 
 	/** Populate OutFrame with the latest frame. */
-	bool GetLatestFrame(FLiveLinkSubjectFrameData& OutFrame);
+	UE_API bool GetLatestFrame(FLiveLinkSubjectFrameData& OutFrame);
 
-	void ResetFrame(FLiveLinkSubjectFrameData& OutFrame) const;
+	UE_API void ResetFrame(FLiveLinkSubjectFrameData& OutFrame) const;
 
 	/** Update our internal statistics */
-	void IncreaseFrameDroppedStat();
-	void IncreaseBufferUnderFlowStat();
-	void IncreaseBufferOverFlowStat();
-	void UpdateEvaluationData(const FTimedDataInputEvaluationData& EvaluationData);
+	UE_API void IncreaseFrameDroppedStat();
+	UE_API void IncreaseBufferUnderFlowStat();
+	UE_API void IncreaseBufferOverFlowStat();
+	UE_API void UpdateEvaluationData(const FTimedDataInputEvaluationData& EvaluationData);
 
 	/** Remove frames from our buffer - based on receiving order */
-	void RemoveFrames(int32 Count);
+	UE_API void RemoveFrames(int32 Count);
 
 	/** Update the cached state for this subject. */
-	void UpdateState();
+	UE_API void UpdateState();
 
 protected:
 	/** The role the subject was build with */
@@ -300,3 +302,5 @@ private:
 	/** Used to protect access to translators, preprocessors and interpolation processors since they can be set and accessed in different threads. */
 	mutable FCriticalSection SettingsCriticalSection;
 };
+
+#undef UE_API

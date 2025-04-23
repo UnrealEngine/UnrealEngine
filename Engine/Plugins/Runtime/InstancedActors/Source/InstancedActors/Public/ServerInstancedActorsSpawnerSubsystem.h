@@ -6,6 +6,8 @@
 #include "MassActorSpawnerSubsystem.h"
 #include "ServerInstancedActorsSpawnerSubsystem.generated.h"
 
+#define UE_API INSTANCEDACTORS_API
+
 
 struct FMassEntityManager;
 class UInstancedActorsComponent;
@@ -17,8 +19,8 @@ struct FActorSpawnParameters;
  * The main responsibility is InstancedActors-specific setup of newly spawned actors, including configuring
  * UInstancedActorsComponent instanced a newly spawned actor hosts. 
  */
-UCLASS()
-class INSTANCEDACTORS_API UServerInstancedActorsSpawnerSubsystem : public UMassActorSpawnerSubsystem
+UCLASS(MinimalAPI)
+class UServerInstancedActorsSpawnerSubsystem : public UMassActorSpawnerSubsystem
 {
 	GENERATED_BODY()
 
@@ -28,19 +30,19 @@ public:
 	 * Called by UInstancedActorsComponent::InitializeComponent to provide an opportunity, before BeginPlay, to
 	 * catch Instanced Actors we're spawning, to set their FMassEntityHandle association.
 	 */
-	void OnInstancedActorComponentInitialize(UInstancedActorsComponent& InstancedActorComponent) const;
+	UE_API void OnInstancedActorComponentInitialize(UInstancedActorsComponent& InstancedActorComponent) const;
 
 protected:
 
 	//~ Begin USubsystem Overrides
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	virtual bool ReleaseActorToPool(AActor* Actor) override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual bool ReleaseActorToPool(AActor* Actor) override;
 	//~ Begin USubsystem Overrides
 	
 	//~ Begin UMassActorSpawnerSubsystem Overrides
-	virtual ESpawnRequestStatus SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const override;
+	UE_API virtual ESpawnRequestStatus SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const override;
     //~ End UMassActorSpawnerSubsystem Overrides
 
 	TSharedPtr<FMassEntityManager> EntityManager;
@@ -56,3 +58,5 @@ protected:
 	UPROPERTY(Transient)
 	mutable FInstancedActorsInstanceHandle TransientActorSpawningInstance;
 };
+
+#undef UE_API

@@ -7,14 +7,16 @@
 #include "GeometryBase.h"
 #include "MeshAnalysisProperties.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 // predeclarations
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UMeshAnalysisProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshAnalysisProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -27,6 +29,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = MeshAnalysis, meta = (NoResetToDefault))
 	FString Volume;
 
-	void Update(const FDynamicMesh3& Mesh, const FTransform& Transform);
+	UE_API void Update(const FDynamicMesh3& Mesh, const FTransform& Transform);
 };
 
+#undef UE_API

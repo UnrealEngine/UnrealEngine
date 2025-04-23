@@ -5,6 +5,8 @@
 #include "InstallBundleTypes.h"
 #include "InstallBundleUtils.h"
 
+#define UE_API DEFAULTINSTALLBUNDLEMANAGER_API
+
 class FConfigFile;
 
 #define INSTALL_BUNDLE_ALLOW_ERROR_SIMULATION (!UE_BUILD_SHIPPING)
@@ -42,10 +44,10 @@ namespace InstallBundleManagerUtil
 	// This class is a helper for parsing the buildinfo meta json file that should be either loadable from apk/ipa bundle or can be requested from CDN.
 	// It will eventually be completely replaced by, possible key-value lookup from apk/ipa bundle, or by a call to FN service backend to request similar info.
 #define JSON_MCI_VALUE(var) JSON_SERIALIZE(#var, var)
-	class DEFAULTINSTALLBUNDLEMANAGER_API FContentBuildMetaData : public FJsonSerializable
+	class FContentBuildMetaData : public FJsonSerializable
 	{
 	public:
-		BEGIN_JSON_SERIALIZER
+		UE_API BEGIN_JSON_SERIALIZER
 			JSON_MCI_VALUE(AppName);
 			JSON_MCI_VALUE(BuildVersion);
 			JSON_MCI_VALUE(Platform);
@@ -64,17 +66,17 @@ namespace InstallBundleManagerUtil
 
 	DEFAULTINSTALLBUNDLEMANAGER_API void LogBundleRequestStats(const TCHAR* BundleName, const InstallBundleUtil::FContentRequestStats& RequestStats, ELogVerbosity::Type LogVerbosityOverride);
 
-	class DEFAULTINSTALLBUNDLEMANAGER_API FPersistentStatContainer : public InstallBundleUtil::PersistentStats::FPersistentStatContainerBase
+	class FPersistentStatContainer : public InstallBundleUtil::PersistentStats::FPersistentStatContainerBase
 	{
 	public:
-		FPersistentStatContainer();
-		virtual ~FPersistentStatContainer();
+		UE_API FPersistentStatContainer();
+		UE_API virtual ~FPersistentStatContainer();
 
 		//Adds the BundleNames to the given session's RequiredBundle list
-		void AddRequiredBundlesForSession(const FString& SessionName, const TArray<FName>& BundleNames);
+		UE_API void AddRequiredBundlesForSession(const FString& SessionName, const TArray<FName>& BundleNames);
 
-		void UpdateForContentState(const FInstallBundleCombinedContentState& ContentState, const FString& SessionName);
-		void UpdateForBundleSource(const FInstallBundleSourceUpdateContentResultInfo& BundleSourceResult, FInstallBundleSourceType SourceType, const FString& BundleName);
+		UE_API void UpdateForContentState(const FInstallBundleCombinedContentState& ContentState, const FString& SessionName);
+		UE_API void UpdateForBundleSource(const FInstallBundleSourceUpdateContentResultInfo& BundleSourceResult, FInstallBundleSourceType SourceType, const FString& BundleName);
 		
 	private:
 		void SendEnteringBackgroundAnalytic();
@@ -182,15 +184,15 @@ namespace InstallBundleManagerUtil
 		
 	//FPersistentStatContainerBase Overrides
 	public:
-		virtual void StartSessionPersistentStatTracking(const FString& SessionName, const TArray<FName>& RequiredBundles = TArray<FName>(), const FString& ExpectedAnalyticsID = FString(), bool bForceResetStatData = false) override;
-		virtual void StopSessionPersistentStatTracking(const FString& SessionName, bool bStopAllActiveTimers = true) override;
+		UE_API virtual void StartSessionPersistentStatTracking(const FString& SessionName, const TArray<FName>& RequiredBundles = TArray<FName>(), const FString& ExpectedAnalyticsID = FString(), bool bForceResetStatData = false) override;
+		UE_API virtual void StopSessionPersistentStatTracking(const FString& SessionName, bool bStopAllActiveTimers = true) override;
 		
-		virtual void RemoveSessionStats(const FString& SessionName) override;
-		virtual void RemoveBundleStats(FName BundleName) override;
+		UE_API virtual void RemoveSessionStats(const FString& SessionName) override;
+		UE_API virtual void RemoveBundleStats(FName BundleName) override;
 		
 	protected:
-		virtual void OnApp_EnteringBackground() override;
-		virtual void OnApp_EnteringForeground() override;
+		UE_API virtual void OnApp_EnteringBackground() override;
+		UE_API virtual void OnApp_EnteringForeground() override;
 	};
 }
 
@@ -557,3 +559,5 @@ namespace InstallBundleManagerAnalytics
 	 */
 	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_PersistentPatchStats_Foreground(IAnalyticsProviderET* AnalyticsProvider, const InstallBundleManagerUtil::FPersistentStatContainer::FPersistentStatsInformation& PersistentStatInformation);
 }
+
+#undef UE_API

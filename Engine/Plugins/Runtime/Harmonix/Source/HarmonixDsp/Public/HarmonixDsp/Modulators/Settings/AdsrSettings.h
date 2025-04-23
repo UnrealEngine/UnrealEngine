@@ -3,6 +3,8 @@
 
 #include "AdsrSettings.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 UENUM(BlueprintType)
 enum class EAdsrTarget : uint8
 {
@@ -13,12 +15,12 @@ enum class EAdsrTarget : uint8
 };
 
 USTRUCT(BlueprintType)
-struct HARMONIXDSP_API FAdsrSettings
+struct FAdsrSettings
 {
 	GENERATED_BODY()
 
 public:
-	static const float kMinTimeSec;
+	static UE_API const float kMinTimeSec;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Settings")
 	EAdsrTarget Target = EAdsrTarget::Volume;
@@ -119,7 +121,7 @@ public:
 		DecayCurve = Other.DecayCurve;
 		ReleaseCurve = Other.ReleaseCurve;
 	}
-	void CopyCurveTables(const FAdsrSettings& Other);
+	UE_API void CopyCurveTables(const FAdsrSettings& Other);
 
 	bool HasDecayStage() const { return (SustainLevel < 1.0f) && (0.0f < DecayTime); }
 
@@ -157,11 +159,11 @@ public:
 	float LerpAttackCurve(float index) const { return LerpCurve(index, false, AttackCurveTable); }
 	float LerpDecayCurve(float index) const { return LerpCurve(index, true, DecayCurveTable); }
 	float LerpReleaseCurve(float index) const { return LerpCurve(index, true, ReleaseCurveTable); }
-	float LerpCurve(float index, bool down, const float* curve) const;
+	UE_API float LerpCurve(float index, bool down, const float* curve) const;
 
 private:
 
-	void BuildCurveTable(float curve, bool down, float* table);
+	UE_API void BuildCurveTable(float curve, bool down, float* table);
 };
 
 USTRUCT()
@@ -172,3 +174,5 @@ struct FAdsrSettingsArray
 	UPROPERTY()
 	FAdsrSettings Array[2];
 };
+
+#undef UE_API

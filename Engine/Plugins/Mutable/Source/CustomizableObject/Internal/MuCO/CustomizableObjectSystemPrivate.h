@@ -33,6 +33,8 @@
 
 #include "CustomizableObjectSystemPrivate.generated.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 class FMutableStreamRequest;
 class UEditorImageProvider;
 class UCustomizableObjectSystem;
@@ -112,16 +114,16 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
  * Class used to hold some MutableSystem settings to be used during the update of a given instance.
  * It will store the settings used by the system during the setup of this object and so later can be reverted back.
  */
-class CUSTOMIZABLEOBJECT_API FMutableSystemSettingsOverrides
+class FMutableSystemSettingsOverrides
 {
 public:
-	FMutableSystemSettingsOverrides(bool bUseProgressiveMipStreaming, bool bOnlyGenerateRequestedLODs, mu::FImageOperator::FImagePixelFormatFunc InImagePixelFormatFunc);
+	UE_API FMutableSystemSettingsOverrides(bool bUseProgressiveMipStreaming, bool bOnlyGenerateRequestedLODs, mu::FImageOperator::FImagePixelFormatFunc InImagePixelFormatFunc);
 	
 	/** Apply the settings set in this object to the mutable system. */
-	void ApplySettingsOverrides() const;
+	UE_API void ApplySettingsOverrides() const;
 
 	/** Restore the mutable system settings to a state prior to the setup of this object */
-	void RestoreSettings() const;
+	UE_API void RestoreSettings() const;
 
 
 private:
@@ -1053,3 +1055,4 @@ CUSTOMIZABLEOBJECT_API FTexturePlatformData* MutableCreateImagePlatformData(TSha
 /** Return true if Streaming is enabled for the given Object. */
 bool IsStreamingEnabled(const UCustomizableObject& Object);
 
+#undef UE_API

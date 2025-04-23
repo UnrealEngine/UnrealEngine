@@ -5,6 +5,8 @@
 #include "GameInputDeviceProcessor.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 
+#define UE_API GAMEINPUTBASE_API
+
 #if GAME_INPUT_SUPPORT
 
 /**
@@ -16,10 +18,10 @@
 * This class is what will actually poll the GameInput SDK for new readings and keep track
 * of it's state across frames. 
 */
-class GAMEINPUTBASE_API FGameInputDeviceContainer
+class FGameInputDeviceContainer
 {
 public:
-	FGameInputDeviceContainer(
+	UE_API FGameInputDeviceContainer(
 		const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler,
 		IGameInputDevice* InDevice,
 		GameInputKind InAllowedGameInputKinds,
@@ -29,16 +31,16 @@ public:
 	virtual ~FGameInputDeviceContainer() = default;
 
 	/** Create any device processors necessary for this Game Input device to process input and send input events */
-	void InitalizeDeviceProcessors();
+	UE_API void InitalizeDeviceProcessors();
 
 	/**
 	 * Clears the state of any device processors and destroyies them. Empties the processors array.
 	 * Sets the allowed input kind to the new given input kinds
 	 */
-	void RecreateDeviceProcessors(const GameInputKind InAllowedGameInputKinds);
+	UE_API void RecreateDeviceProcessors(const GameInputKind InAllowedGameInputKinds);
 
 	/** Set the message handler that this Device Container should send events through. */
-	void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler);
+	UE_API void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler);
 	
 	/**
 	 * Process any input events from the given reading and send events to a message handler
@@ -54,17 +56,17 @@ public:
 	 * 
 	 * Returns a bitmask of what GameInputKind's were processed this frame.
 	 */
-	const GameInputKind ProcessInput(IGameInput* GameInput, const GameInputKind CurrentSupportedKind, const GameInputKind ProcessedKindsForPlatformUserThisFrame);
+	UE_API const GameInputKind ProcessInput(IGameInput* GameInput, const GameInputKind CurrentSupportedKind, const GameInputKind ProcessedKindsForPlatformUserThisFrame);
 
 	/** Reset any input state that is necessary. This would be called when the application is no longer constrained for example */
-	void ClearInputState(IGameInput* GameInput);
+	UE_API void ClearInputState(IGameInput* GameInput);
 
 	/**
 	* Returns a pointer to the IGameInputDevice that this device is associated with
 	* 
 	* If this is null, then this is a container for an input device which has been disconnected.
 	*/
-	IGameInputDevice* GetGameInputDevice() const;
+	UE_API IGameInputDevice* GetGameInputDevice() const;
 
 	/**
 	* Update the IGameInputDevice pointer that this container should use. 
@@ -73,30 +75,30 @@ public:
 	* 
 	* @param InDevice	The new IGameInputDevice that this container should use. 
 	*/
-	void SetGameInputDevice(IGameInputDevice* InDevice);
+	UE_API void SetGameInputDevice(IGameInputDevice* InDevice);
 
 	/** Returns the unique local device ID of this IGameInputDevice from the GameInput API. */
-	APP_LOCAL_DEVICE_ID GetGameInputDeviceId() const;
+	UE_API APP_LOCAL_DEVICE_ID GetGameInputDeviceId() const;
 
-	void SetPlatformUserId(const FPlatformUserId InUserId);
-	FPlatformUserId GetPlatformUserId() const;
+	UE_API void SetPlatformUserId(const FPlatformUserId InUserId);
+	UE_API FPlatformUserId GetPlatformUserId() const;
 
-	void SetInputDeviceId(const FInputDeviceId InDeviceId);
-	FInputDeviceId GetDeviceId() const;
+	UE_API void SetInputDeviceId(const FInputDeviceId InDeviceId);
+	UE_API FInputDeviceId GetDeviceId() const;
 
-	uint64 GetLastReadingTimestamp() const;
+	UE_API uint64 GetLastReadingTimestamp() const;
 
 	/** 
 	* Returns the number of processors that this device container currently has.
 	*
 	* Note: If this is zero, then this device can't possibly fire any input events.
 	*/
-	const int32 GetNumberOfProcessors() const;
+	UE_API const int32 GetNumberOfProcessors() const;
 
 protected:
 
 	/** Create any device processors necessary for this Game Input device to process input and send input events */
-	virtual void InitalizeDeviceProcessors_Impl();
+	UE_API virtual void InitalizeDeviceProcessors_Impl();
 	
 	/** Message handler that we can use to tell the engine about input events */
 	TSharedRef<FGenericApplicationMessageHandler> MessageHandler;
@@ -136,3 +138,5 @@ protected:
 };
 
 #endif	// GAME_INPUT_SUPPORT
+
+#undef UE_API

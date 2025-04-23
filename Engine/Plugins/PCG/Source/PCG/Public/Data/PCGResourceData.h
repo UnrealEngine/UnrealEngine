@@ -8,9 +8,11 @@
 
 #include "PCGResourceData.generated.h"
 
+#define UE_API PCG_API
+
 /** Data that wrap/represent an asset, like a Static Mesh or Texture. */
-UCLASS(Abstract, BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGResourceData : public UPCGData
+UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
+class UPCGResourceData : public UPCGData
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,9 @@ public:
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Resource; }
 	//~ End UPCGData interface
 
-	virtual FSoftObjectPath GetResourcePath() const PURE_VIRTUAL(UPCGResourceData::GetResourcePath, return FSoftObjectPath(););
+	UE_API virtual FSoftObjectPath GetResourcePath() const PURE_VIRTUAL(UPCGResourceData::GetResourcePath, return FSoftObjectPath(););
 
-	TSharedPtr<FStreamableHandle> RequestResourceLoad(bool bAsynchronous = true) const;
+	UE_API TSharedPtr<FStreamableHandle> RequestResourceLoad(bool bAsynchronous = true) const;
 };
+
+#undef UE_API

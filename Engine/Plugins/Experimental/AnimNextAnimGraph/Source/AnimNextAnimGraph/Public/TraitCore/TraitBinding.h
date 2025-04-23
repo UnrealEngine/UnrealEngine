@@ -12,6 +12,8 @@
 
 #include <type_traits>
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FAnimNextTraitSharedData;
 
 namespace UE::AnimNext
@@ -32,7 +34,7 @@ namespace UE::AnimNext
 	 * Base class for all trait bindings.
 	 * A trait binding contains untyped data about a specific trait instance.
 	 */
-	struct ANIMNEXTANIMGRAPH_API FTraitBinding
+	struct FTraitBinding
 	{
 		// Creates an empty/invalid binding.
 		FTraitBinding() = default;
@@ -194,7 +196,7 @@ namespace UE::AnimNext
 		const FTrait* GetTrait() const { return TraitImpl; }
 
 		// Returns the trait interface UID when bound, an invalid UID otherwise.
-		FTraitInterfaceUID GetInterfaceUID() const;
+		UE_API FTraitInterfaceUID GetInterfaceUID() const;
 
 		// Equality and inequality tests
 		bool operator==(const FTraitBinding& RHS) const { return Stack == RHS.Stack && TraitIndex == RHS.TraitIndex && InterfaceThisOffset == RHS.InterfaceThisOffset; }
@@ -283,3 +285,5 @@ namespace UE::AnimNext
 	template<class TraitInterfaceType>
 	struct TTraitBinding;
 }
+
+#undef UE_API

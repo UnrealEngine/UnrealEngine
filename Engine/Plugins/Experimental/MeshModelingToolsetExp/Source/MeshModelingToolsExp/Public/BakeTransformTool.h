@@ -11,6 +11,8 @@
 #include "BaseTools/SingleClickTool.h"
 #include "BakeTransformTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 // predeclarations
 struct FMeshDescription;
@@ -20,15 +22,15 @@ class UDynamicMeshComponent;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeTransformToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UBakeTransformToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -47,13 +49,13 @@ enum class EBakeScaleMethod : uint8
 /**
  * Standard properties
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeTransformToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeTransformToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	UBakeTransformToolProperties();
+	UE_API UBakeTransformToolProperties();
 
 	/** If checked, the baked transform will be applied to all available LODs. Has no effect on selections without LODs. */
 	UPROPERTY(EditAnywhere, Category = Options)
@@ -82,16 +84,16 @@ public:
 /**
  * Simple tool to bake scene transform on meshes into the mesh assets
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeTransformTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UBakeTransformTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
-	UBakeTransformTool();
+	UE_API UBakeTransformTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -110,5 +112,7 @@ protected:
 protected:
 	TArray<int> MapToFirstOccurrences;
 
-	void UpdateAssets();
+	UE_API void UpdateAssets();
 };
+
+#undef UE_API

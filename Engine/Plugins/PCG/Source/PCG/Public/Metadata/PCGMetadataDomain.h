@@ -7,6 +7,8 @@
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Utils/PCGValueRange.h"
 
+#define UE_API PCG_API
+
 class UPCGMetadata;
 
 // @todo_pcg: Support blueprint
@@ -37,57 +39,57 @@ struct FPCGMetadataDomainInitializeParams
 	TOptional<TConstPCGValueRange<PCGMetadataEntryKey>> OptionalEntriesToCopy;
 };
 
-class PCG_API FPCGMetadataDomain
+class FPCGMetadataDomain
 {
 	friend UPCGMetadata;
 
 public:
-	FPCGMetadataDomain(UPCGMetadata* InTopMetadata, FPCGMetadataDomainID InMetadataDomainID);
-	virtual ~FPCGMetadataDomain();
+	UE_API FPCGMetadataDomain(UPCGMetadata* InTopMetadata, FPCGMetadataDomainID InMetadataDomainID);
+	UE_API virtual ~FPCGMetadataDomain();
 	
-	virtual void Serialize(FArchive& InArchive);
+	UE_API virtual void Serialize(FArchive& InArchive);
 	
 	/** Initializes the sub metadata from a parent sub metadata, if any (can be null). Copies attributes and values. */
-	void Initialize(const FPCGMetadataDomain* InParent);
+	UE_API void Initialize(const FPCGMetadataDomain* InParent);
 
 	/** Initializes the sub metadata from a parent sub metadata. Copies attributes and values. */
-	void Initialize(const FPCGMetadataDomainInitializeParams& InParams);
+	UE_API void Initialize(const FPCGMetadataDomainInitializeParams& InParams);
 
 	/** Initializes the sub metadata from a parent sub metadata by copying all attributes to it. */
-	void InitializeAsCopy(const FPCGMetadataDomain* InMetadataToCopy);
+	UE_API void InitializeAsCopy(const FPCGMetadataDomain* InMetadataToCopy);
 
 	/** Initializes the metadata from a parent metadata by copy filtered attributes only to it */
-	void InitializeAsCopy(const FPCGMetadataDomainInitializeParams& InParams);
+	UE_API void InitializeAsCopy(const FPCGMetadataDomainInitializeParams& InParams);
 
 	/** Creates missing attributes from another metadata if they are not currently present - note that this does not copy values */
-	bool AddAttributes(const FPCGMetadataDomain* InOther);
+	UE_API bool AddAttributes(const FPCGMetadataDomain* InOther);
 
 	/** Creates missing attributes from another metadata if they are not currently present - note that this does not copy values. */
-	bool AddAttributes(const FPCGMetadataDomainInitializeParams& InParams);
+	UE_API bool AddAttributes(const FPCGMetadataDomainInitializeParams& InParams);
 
 	/** Creates missing attribute from another metadata if it is not currently present - note that this does not copy values */
-	bool AddAttribute(const FPCGMetadataDomain* InOther, FName AttributeName);
+	UE_API bool AddAttribute(const FPCGMetadataDomain* InOther, FName AttributeName);
 
 	/** Copies attributes from another metadata, including entries & values. Warning: this is intended when dealing with the same data set */
-	void CopyAttributes(const FPCGMetadataDomain* InOther);
+	UE_API void CopyAttributes(const FPCGMetadataDomain* InOther);
 
 	/** Copies an attribute from another metadata, including entries & values. Warning: this is intended when dealing with the same data set */
-	void CopyAttribute(const FPCGMetadataDomain* InOther, FName AttributeToCopy, FName NewAttributeName);
+	UE_API void CopyAttribute(const FPCGMetadataDomain* InOther, FName AttributeToCopy, FName NewAttributeName);
 
 	/** Copies another attribute, with options to keep its parent and copy entries/values */
-	FPCGMetadataAttributeBase* CopyAttribute(const FPCGMetadataAttributeBase* OriginalAttribute, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
+	UE_API FPCGMetadataAttributeBase* CopyAttribute(const FPCGMetadataAttributeBase* OriginalAttribute, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
 
 	/** Returns this metadata's parent */
 	const FPCGMetadataDomain* GetParent() const { return Parent; }
-	const FPCGMetadataDomain* GetRoot() const;
+	UE_API const FPCGMetadataDomain* GetRoot() const;
 	const UPCGMetadata* GetTopMetadata() const { return TopMetadata; }
-	bool HasParent(const FPCGMetadataDomain* InTentativeParent) const;
+	UE_API bool HasParent(const FPCGMetadataDomain* InTentativeParent) const;
 
 	/** Unparents current metadata by flattening the attributes (values, entries, etc.) */
-	void FlattenImpl();
+	UE_API void FlattenImpl();
 
 	/** Unparents current metadata, flatten attribute and only keep the entries specified. Return true if something has changed and keys needs be updated. */
-	bool FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep);
+	UE_API bool FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep);
 
 	/** Creates an attribute given a property.
 	* @param AttributeName: Target attribute to create
@@ -95,7 +97,7 @@ public:
 	* @param Property: The property to set from
 	* @returns true if the attribute creation succeeded
 	*/
-	bool CreateAttributeFromProperty(FName AttributeName, const UObject* Object, const FProperty* Property);
+	UE_API bool CreateAttributeFromProperty(FName AttributeName, const UObject* Object, const FProperty* Property);
 
 	/** Creates an attribute given a property.
 	* @param AttributeName: Target attribute to create
@@ -103,7 +105,7 @@ public:
 	* @param Property: The property to set from
 	* @returns true if the attribute creation succeeded
 	*/
-	bool CreateAttributeFromDataProperty(FName AttributeName, const void* Data, const FProperty* Property);
+	UE_API bool CreateAttributeFromDataProperty(FName AttributeName, const void* Data, const FProperty* Property);
 
 	/** Set an attribute given a property and its value.
 	* @param AttributeName: Target attribute to set the property's value to
@@ -113,7 +115,7 @@ public:
 	* @param bCreate: If true and the attribute doesn't exists, it will create an attribute based on the property type
 	* @returns true if the attribute creation (if required) and the value set succeeded
 	*/
-	bool SetAttributeFromProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* Property, bool bCreate);
+	UE_API bool SetAttributeFromProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* Property, bool bCreate);
 
 	/** Set an attribute given a property and its value.
 	* @param AttributeName: Target attribute to set the property's value to
@@ -123,18 +125,18 @@ public:
 	* @param bCreate: If true and the attribute doesn't exists, it will create an attribute based on the property type
 	* @returns true if the attribute creation (if required) and the value set succeeded
 	*/
-	bool SetAttributeFromDataProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const void* Data, const FProperty* Property, bool bCreate);
+	UE_API bool SetAttributeFromDataProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const void* Data, const FProperty* Property, bool bCreate);
 
 	/** Get attributes */
-	FPCGMetadataAttributeBase* GetMutableAttribute(FName AttributeName);
-	const FPCGMetadataAttributeBase* GetConstAttribute(FName AttributeName) const;
-	const FPCGMetadataAttributeBase* GetConstAttributeById(int32 AttributeId) const;
+	UE_API FPCGMetadataAttributeBase* GetMutableAttribute(FName AttributeName);
+	UE_API const FPCGMetadataAttributeBase* GetConstAttribute(FName AttributeName) const;
+	UE_API const FPCGMetadataAttributeBase* GetConstAttributeById(int32 AttributeId) const;
 	
-	bool HasAttribute(FName AttributeName) const;
-	bool HasCommonAttributes(const FPCGMetadataDomain* InMetadata) const;
+	UE_API bool HasAttribute(FName AttributeName) const;
+	UE_API bool HasCommonAttributes(const FPCGMetadataDomain* InMetadata) const;
 
 	/** Return the number of attributes in this metadata. */
-	int32 GetAttributeCount() const;
+	UE_API int32 GetAttributeCount() const;
 
 	template <typename T>
 	FPCGMetadataAttribute<T>* GetMutableTypedAttribute(FName AttributeName);
@@ -145,80 +147,80 @@ public:
 	template <typename T>
 	const FPCGMetadataAttribute<T>* GetConstTypedAttribute(FName AttributeName) const;
 	
-	void GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const;
+	UE_API void GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const;
 
 	/** Returns name of the most recently created attribute, or none if no attributes are present. */
-	FName GetLatestAttributeNameOrNone() const;
+	UE_API FName GetLatestAttributeNameOrNone() const;
 
 	/** Delete/Hide attribute */
 	// Due to stream inheriting, we might want to consider "hiding" parent stream and deleting local streams only
-	void DeleteAttribute(FName AttributeName);
+	UE_API void DeleteAttribute(FName AttributeName);
 
 	/** Copy attribute */
-	bool CopyExistingAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent = true);
+	UE_API bool CopyExistingAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent = true);
 
 	/** Rename attribute */
-	bool RenameAttribute(FName AttributeToRename, FName NewAttributeName);
+	UE_API bool RenameAttribute(FName AttributeToRename, FName NewAttributeName);
 
 	/** Clear/Reinit attribute */
-	void ClearAttribute(FName AttributeToClear);
+	UE_API void ClearAttribute(FName AttributeToClear);
 
 	/** Change type of an attribute */
-	bool ChangeAttributeType(FName AttributeName, int16 AttributeNewType);
+	UE_API bool ChangeAttributeType(FName AttributeName, int16 AttributeNewType);
 
 	/** Adds a unique entry key to the metadata */
-	int64 AddEntry(int64 ParentEntryKey = -1);
+	UE_API int64 AddEntry(int64 ParentEntryKey = -1);
 
 	/** Adds a unique entry key to the metadata for all the parent entry keys. */
-	TArray<int64> AddEntries(TArrayView<const int64> ParentEntryKeys);
+	UE_API TArray<int64> AddEntries(TArrayView<const int64> ParentEntryKeys);
 
 	/** Adds a unique entry key to the metadata for all the parent entry keys, in place. */
-	void AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys);
+	UE_API void AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys);
 
 	/** Advanced method.
 	*   In a MT context, we might not want to add the entry directly (because of write lock). Call this to generate an unique index in the MT context
 	*   And call AddDelayedEntries at the end when you want to add all the entries.
 	*   Make sure to not call AddEntry in a different thread or even in the same thread if you use this function, or it will change all the indexes.
 	*/
-	int64 AddEntryPlaceholder();
+	UE_API int64 AddEntryPlaceholder();
 
 	/** Advanced method.
 	*   If you used AddEntryPlaceholder, call this function at the end of your MT processing to add all the entries in one shot.
 	*   Make sure to call this one at the end!!
 	*   @param AllEntries Array of pairs. First item is the EntryIndex generated by AddEntryPlaceholder, the second the ParentEntryKey (cf AddEntry)
 	*/
-	void AddDelayedEntries(const TArray<TTuple<int64, int64>>& AllEntries);
+	UE_API void AddDelayedEntries(const TArray<TTuple<int64, int64>>& AllEntries);
 
 	/** Initializes the metadata entry key. Returns true if key set from either parent */
-	bool InitializeOnSet(PCGMetadataEntryKey& InOutKey, PCGMetadataEntryKey InParentKeyA = PCGInvalidEntryKey, const FPCGMetadataDomain* InParentMetadataA = nullptr, PCGMetadataEntryKey InParentKeyB = PCGInvalidEntryKey, const FPCGMetadataDomain* InParentMetadataB = nullptr);
+	UE_API bool InitializeOnSet(PCGMetadataEntryKey& InOutKey, PCGMetadataEntryKey InParentKeyA = PCGInvalidEntryKey, const FPCGMetadataDomain* InParentMetadataA = nullptr, PCGMetadataEntryKey InParentKeyB = PCGInvalidEntryKey, const FPCGMetadataDomain* InParentMetadataB = nullptr);
 
 	/** Metadata chaining mechanism */
-	PCGMetadataEntryKey GetParentKey(PCGMetadataEntryKey LocalItemKey) const;
+	UE_API PCGMetadataEntryKey GetParentKey(PCGMetadataEntryKey LocalItemKey) const;
 
 	/** Metadata chaining mechanism for bulk version. Can provide a mask to update only a subset of the passed keys. */
-	void GetParentKeys(TArrayView<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask = nullptr) const;
+	UE_API void GetParentKeys(TArrayView<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask = nullptr) const;
 
 	/** Metadata chaining mechanism for bulk version. Can provide a mask to update only a subset of the passed keys. */
-	void GetParentKeysWithRange(TPCGValueRange<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask = nullptr) const;
+	UE_API void GetParentKeysWithRange(TPCGValueRange<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask = nullptr) const;
 
 	/** Attributes operations */
-	void MergeAttributes(PCGMetadataEntryKey InKeyA, const FPCGMetadataDomain* InMetadataA, PCGMetadataEntryKey InKeyB, const FPCGMetadataDomain* InMetadataB, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op);
-	void MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const FPCGMetadataDomain* InMetadataA, const FPCGMetadataDomain* InMetadataSubetA, PCGMetadataEntryKey InKeyB, const FPCGMetadataDomain* InMetadataB, const FPCGMetadataDomain* InMetadataSubsetb, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op);
+	UE_API void MergeAttributes(PCGMetadataEntryKey InKeyA, const FPCGMetadataDomain* InMetadataA, PCGMetadataEntryKey InKeyB, const FPCGMetadataDomain* InMetadataB, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op);
+	UE_API void MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const FPCGMetadataDomain* InMetadataA, const FPCGMetadataDomain* InMetadataSubetA, PCGMetadataEntryKey InKeyB, const FPCGMetadataDomain* InMetadataB, const FPCGMetadataDomain* InMetadataSubsetb, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op);
 
-	void ResetWeightedAttributes(PCGMetadataEntryKey& OutKey);
-	void AccumulateWeightedAttributes(PCGMetadataEntryKey InKey, const FPCGMetadataDomain* InMetadata, float Weight, bool bSetNonInterpolableAttributes, PCGMetadataEntryKey& OutKey);
+	UE_API void ResetWeightedAttributes(PCGMetadataEntryKey& OutKey);
+	UE_API void AccumulateWeightedAttributes(PCGMetadataEntryKey InKey, const FPCGMetadataDomain* InMetadata, float Weight, bool bSetNonInterpolableAttributes, PCGMetadataEntryKey& OutKey);
 
-	void SetAttributes(PCGMetadataEntryKey InKey, const FPCGMetadataDomain* InMetadata, PCGMetadataEntryKey& OutKey);
-	void SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InOriginalKeys, const FPCGMetadataDomain* InMetadata, const TArrayView<PCGMetadataEntryKey>* InOutOptionalKeys = nullptr, FPCGContext* OptionalContext = nullptr);
-	void SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InKeys, const FPCGMetadataDomain* InMetadata, const TArrayView<PCGMetadataEntryKey>& OutKeys, FPCGContext* OptionalContext = nullptr);
+	UE_API void SetAttributes(PCGMetadataEntryKey InKey, const FPCGMetadataDomain* InMetadata, PCGMetadataEntryKey& OutKey);
+	UE_API void SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InOriginalKeys, const FPCGMetadataDomain* InMetadata, const TArrayView<PCGMetadataEntryKey>* InOutOptionalKeys = nullptr, FPCGContext* OptionalContext = nullptr);
+	UE_API void SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InKeys, const FPCGMetadataDomain* InMetadata, const TArrayView<PCGMetadataEntryKey>& OutKeys, FPCGContext* OptionalContext = nullptr);
 
-	void ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const TArrayView<TPair<PCGMetadataEntryKey, float>>& InWeightedKeys, const FPCGMetadataDomain* InMetadata);
+	UE_API void ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const TArrayView<TPair<PCGMetadataEntryKey, float>>& InWeightedKeys, const FPCGMetadataDomain* InMetadata);
 
-	int64 GetItemKeyCountForParent() const;
-	int64 GetLocalItemCount() const;
+	UE_API int64 GetItemKeyCountForParent() const;
+	UE_API int64 GetLocalItemCount() const;
 
 	/** Return the number of entries in metadata including the parent entries. */
-	int64 GetItemCountForChild() const;
+	UE_API int64 GetItemCountForChild() const;
 
 	/**
 	* Create a new attribute. If the attribute already exists, it will raise a warning (use FindOrCreateAttribute if this usecase can arise)
@@ -238,21 +240,21 @@ public:
 	FPCGMetadataAttribute<T>* FindOrCreateAttribute(FName AttributeName, const T& DefaultValue = T{}, bool bAllowsInterpolation = true, bool bOverrideParent = true, bool bOverwriteIfTypeMismatch = true);
 
 	/** Computes Crc from all attributes & keys from outer's data. */
-	void AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool bFullDataCrc) const;
+	UE_API void AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool bFullDataCrc) const;
 
 	FPCGMetadataDomainID GetDomainID() const { return DomainID; }
 
 	bool SupportsMultiEntries() const { return bSupportMultiEntries; }
 
 protected:
-	FPCGMetadataAttributeBase* CopyAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
+	UE_API FPCGMetadataAttributeBase* CopyAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
 
-	bool ParentHasAttribute(FName AttributeName) const;
+	UE_API bool ParentHasAttribute(FName AttributeName) const;
 
-	void AddAttributeInternal(FName AttributeName, FPCGMetadataAttributeBase* Attribute);
-	void RemoveAttributeInternal(FName AttributeName);
+	UE_API void AddAttributeInternal(FName AttributeName, FPCGMetadataAttributeBase* Attribute);
+	UE_API void RemoveAttributeInternal(FName AttributeName);
 
-	void SetLastCachedSelectorOnOwner(FName AttributeName);
+	UE_API void SetLastCachedSelectorOnOwner(FName AttributeName);
 
 	UPCGMetadata* TopMetadata = nullptr;
 	FPCGMetadataDomainID DomainID;
@@ -412,3 +414,5 @@ const FPCGMetadataAttribute<T>* FPCGMetadataDomain::GetConstTypedAttribute(FName
 		? static_cast<const FPCGMetadataAttribute<T>*>(BaseAttribute)
 		: nullptr;
 }
+
+#undef UE_API

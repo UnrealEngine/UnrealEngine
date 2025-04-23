@@ -6,10 +6,12 @@
 #include "Misc/Variant.h"
 #include "Misc/Timespan.h"
 
+#define UE_API ELECTRAPLAYERRUNTIME_API
+
 class IElectraPlayerDataCache;
 class IAnalyticsProviderET;
 
-class ELECTRAPLAYERRUNTIME_API ISimpleElectraAudioPlayer
+class ISimpleElectraAudioPlayer
 {
 protected:
 	virtual ~ISimpleElectraAudioPlayer() = default;
@@ -19,13 +21,13 @@ public:
 		/** A GUID to identify the new player instance. */
 		FGuid InstanceGUID;
 	};
-	static ISimpleElectraAudioPlayer* Create(const FCreateParams& InCreateParams);
-	static void CloseAndDestroy(ISimpleElectraAudioPlayer* InInstance);
+	static UE_API ISimpleElectraAudioPlayer* Create(const FCreateParams& InCreateParams);
+	static UE_API void CloseAndDestroy(ISimpleElectraAudioPlayer* InInstance);
 
 	/**
 	 * Delivers the aggregated metrics to the analytics provider and clears the internal list.
 	 */
-	static void SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider);
+	static UE_API void SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider);
 
 
 	class ICacheElementBase : public TSharedFromThis<ICacheElementBase, ESPMode::ThreadSafe>
@@ -33,8 +35,8 @@ public:
 	public:
 		virtual ~ICacheElementBase() {};
 	};
-	static TSharedPtr<ICacheElementBase, ESPMode::ThreadSafe> GetCustomCacheElement(const FString& InForURL);
-	static void SetCustomCacheElement(const FString& InForURL, const TSharedPtr<ICacheElementBase, ESPMode::ThreadSafe>& InElement);
+	static UE_API TSharedPtr<ICacheElementBase, ESPMode::ThreadSafe> GetCustomCacheElement(const FString& InForURL);
+	static UE_API void SetCustomCacheElement(const FString& InForURL, const TSharedPtr<ICacheElementBase, ESPMode::ThreadSafe>& InElement);
 
 
 	virtual bool Open(const TMap<FString, FVariant>& InOptions, const FString& ManifestURL, const FTimespan& StartPosition, const FTimespan& EncodedDuration, bool bAutoPlay, bool bSetLooping, TSharedPtr<IElectraPlayerDataCache, ESPMode::ThreadSafe> InPlayerDataCache) = 0;
@@ -92,3 +94,5 @@ public:
 	//! Sets the highest bitrate when selecting a candidate stream.
 	virtual void SetBitrateCeiling(int32 HighestSelectableBitrate) = 0;
 };
+
+#undef UE_API

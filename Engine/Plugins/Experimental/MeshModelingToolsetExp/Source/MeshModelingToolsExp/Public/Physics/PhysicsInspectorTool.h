@@ -8,23 +8,25 @@
 #include "Physics/CollisionPropertySets.h"
 #include "PhysicsInspectorTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UPreviewGeometry;
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPhysicsInspectorToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UPhysicsInspectorToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPhysicsInspectorToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPhysicsInspectorToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -38,15 +40,15 @@ public:
 /**
  * Mesh Inspector Tool for visualizing mesh information
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPhysicsInspectorTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UPhysicsInspectorTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
@@ -58,7 +60,7 @@ public:
 		return true;
 	}
 
-	void OnCreatePhysics(UActorComponent* Component);
+	UE_API void OnCreatePhysics(UActorComponent* Component);
 
 protected:
 
@@ -77,9 +79,11 @@ protected:
 
 private:
 	// Helper to create or re-create preview geometry
-	void InitializePreviewGeometry(bool bClearExisting);
+	UE_API void InitializePreviewGeometry(bool bClearExisting);
 	// Delegate to track when physics data may have been updated
 	FDelegateHandle OnCreatePhysicsDelegateHandle;
 	// A flag to track when the preview geometry needs to be re-initialized
 	bool bUnderlyingPhysicsObjectsUpdated = false;
 };
+
+#undef UE_API

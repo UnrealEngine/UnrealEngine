@@ -9,6 +9,8 @@
 
 #include <type_traits>
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	struct FExecutionContext;
@@ -26,7 +28,7 @@ namespace UE::AnimNext
 	 * are not stored per node and are instead fetched on demand. In order to be able to query for
 	 * interfaces on a trait stack from a trait pointer, a trait stack binding must first be created.
 	 */
-	struct ANIMNEXTANIMGRAPH_API FTraitStackBinding
+	struct FTraitStackBinding
 	{
 		// Creates an empty/invalid binding.
 		FTraitStackBinding() = default;
@@ -42,16 +44,16 @@ namespace UE::AnimNext
 		// Takes a snapshot of all latent properties on this trait stack.
 		// Properties can be marked as always updating or as supporting freezing (e.g. when a branch of the graph blends out).
 		// A freezable property does not update when a snapshot is taken of a frozen stack.
-		void SnapshotLatentProperties(bool bIsFrozen);
+		UE_API void SnapshotLatentProperties(bool bIsFrozen);
 
 		// Returns a trait pointer to the base of the trait stack.
 		FWeakTraitPtr GetBaseTraitPtr() const { return FWeakTraitPtr(NodeInstance, BaseTraitIndex); }
 
 		// Resets the stack binding to an invalid state.
-		void Reset();
+		UE_API void Reset();
 
 		// Equality testing
-		bool operator==(const FTraitStackBinding& Other) const;
+		UE_API bool operator==(const FTraitStackBinding& Other) const;
 		bool operator!=(const FTraitStackBinding& Other) const { return !operator==(Other); }
 
 
@@ -61,26 +63,26 @@ namespace UE::AnimNext
 
 		// Returns a trait binding to the top of the stack.
 		// Returns true on success, false otherwise.
-		bool GetTopTrait(FTraitBinding& OutBinding) const;
+		UE_API bool GetTopTrait(FTraitBinding& OutBinding) const;
 
 		// Returns a trait binding to the trait below the specified one (its parent).
 		// Returns true on success, false otherwise.
-		bool GetParentTrait(const FTraitBinding& ChildBinding, FTraitBinding& OutParentBinding) const;
+		UE_API bool GetParentTrait(const FTraitBinding& ChildBinding, FTraitBinding& OutParentBinding) const;
 
 		// Returns a trait binding to the base of the stack.
 		// Returns true on success, false otherwise.
-		bool GetBaseTrait(FTraitBinding& OutBinding) const;
+		UE_API bool GetBaseTrait(FTraitBinding& OutBinding) const;
 
 		// Returns a trait binding to the trait above the specified one (its child).
 		// Returns true on success, false otherwise.
-		bool GetChildTrait(const FTraitBinding& ParentBinding, FTraitBinding& OutChildBinding) const;
+		UE_API bool GetChildTrait(const FTraitBinding& ParentBinding, FTraitBinding& OutChildBinding) const;
 
 		// Returns a trait binding to the trait at the specified index (relative to the start of the stack).
 		// Returns true on success, false otherwise.
-		bool GetTrait(uint32 TraitIndex, FTraitBinding& OutBinding) const;
+		UE_API bool GetTrait(uint32 TraitIndex, FTraitBinding& OutBinding) const;
 
 		// Returns the number of traits on this stack.
-		uint32 GetNumTraits() const;
+		UE_API uint32 GetNumTraits() const;
 
 
 
@@ -112,12 +114,12 @@ namespace UE::AnimNext
 
 	private:
 		// Creates a trait stack binding with the stack that owns the specified trait pointer.
-		FTraitStackBinding(const FExecutionContext& InContext, const FWeakTraitPtr& TraitPtr);
+		UE_API FTraitStackBinding(const FExecutionContext& InContext, const FWeakTraitPtr& TraitPtr);
 
-		bool GetInterfaceImpl(FTraitInterfaceUID InterfaceUID, FTraitBinding& OutBinding) const;
-		bool GetInterfaceSuperImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding, FTraitBinding& OutSuperBinding) const;
-		bool HasInterfaceImpl(FTraitInterfaceUID InterfaceUID) const;
-		bool HasInterfaceSuperImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding) const;
+		UE_API bool GetInterfaceImpl(FTraitInterfaceUID InterfaceUID, FTraitBinding& OutBinding) const;
+		UE_API bool GetInterfaceSuperImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding, FTraitBinding& OutSuperBinding) const;
+		UE_API bool HasInterfaceImpl(FTraitInterfaceUID InterfaceUID) const;
+		UE_API bool HasInterfaceSuperImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding) const;
 
 		// A pointer to the execution context that created the binding
 		const FExecutionContext* Context = nullptr;
@@ -181,3 +183,5 @@ namespace UE::AnimNext
 		return HasInterfaceSuperImpl(InterfaceUID, Binding);
 	}
 }
+
+#undef UE_API

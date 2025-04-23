@@ -19,23 +19,25 @@
 #include "MeshOpPreviewHelpers.h"
 #include "SetCollisionGeometryTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UPreviewGeometry;
 class UGeometrySelectionVisualizationProperties;
 PREDECLARE_GEOMETRY(class FMeshSimpleShapeApproximation)
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USetCollisionGeometryToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class USetCollisionGeometryToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -120,8 +122,8 @@ enum class EConvexDecompositionMethod
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USetCollisionGeometryToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USetCollisionGeometryToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -281,15 +283,15 @@ public:
 /**
  * Mesh Inspector Tool for visualizing mesh information
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API USetCollisionGeometryTool : public UMultiSelectionMeshEditingTool, public UE::Geometry::IGenericDataOperatorFactory<FPhysicsDataCollection>, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class USetCollisionGeometryTool : public UMultiSelectionMeshEditingTool, public UE::Geometry::IGenericDataOperatorFactory<FPhysicsDataCollection>, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -300,10 +302,10 @@ public:
 	}
 
 	// Begin IGenericDataOperatorFactory interface
-	virtual TUniquePtr<UE::Geometry::TGenericDataOperator<FPhysicsDataCollection>> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::TGenericDataOperator<FPhysicsDataCollection>> MakeNewOperator() override;
 	// End IGenericDataOperatorFactory interface
 
-	void SetGeometrySelection(UE::Geometry::FGeometrySelection&& SelectionIn);
+	UE_API void SetGeometrySelection(UE::Geometry::FGeometrySelection&& SelectionIn);
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -339,12 +341,12 @@ protected:
 
 	TArray<FDynamicMesh3> InitialSourceMeshes;
 
-	void OnInputModeChanged();
+	UE_API void OnInputModeChanged();
 
 	/**
 	 * Invalidates the background compute operator.
 	 */
-	void InvalidateCompute();
+	UE_API void InvalidateCompute();
 
 	enum class EDetectedCollisionGeometry
 	{
@@ -377,13 +379,13 @@ protected:
 	TSharedPtr<UE::Geometry::FMeshSimpleShapeApproximation, ESPMode::ThreadSafe> SeparatedMeshesApproximator;
 	TSharedPtr<UE::Geometry::FMeshSimpleShapeApproximation, ESPMode::ThreadSafe> PerGroupMeshesApproximator;
 
-	void PrecomputeInputMeshes();
-	void InitializeDerivedMeshSet(
+	UE_API void PrecomputeInputMeshes();
+	UE_API void InitializeDerivedMeshSet(
 		const TArray<TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe>>& FromInputMeshes,
 		TArray<TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe>>& ToMeshes,
 		TFunctionRef<bool(const FDynamicMesh3*, int32, int32)> TrisConnectedPredicate);
 
-	void OnSelectedGroupLayerChanged();
+	UE_API void OnSelectedGroupLayerChanged();
 
 	FTransform OrigTargetTransform;
 	UE::Geometry::FTransformSequence3d TargetInverseTransform;
@@ -407,5 +409,7 @@ protected:
 	TObjectPtr<UPreviewGeometry> GeometrySelectionViz = nullptr;
 
 private:
-	UE::Geometry::FPolygroupSet GetActiveGroupLayer(const FDynamicMesh3* GroupLayersMesh);
+	UE_API UE::Geometry::FPolygroupSet GetActiveGroupLayer(const FDynamicMesh3* GroupLayersMesh);
 };
+
+#undef UE_API

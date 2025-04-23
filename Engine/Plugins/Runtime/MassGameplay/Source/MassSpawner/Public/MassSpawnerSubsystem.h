@@ -18,13 +18,13 @@ struct FStructView;
 struct FMassEntityTemplateID;
 class UMassSimulationSubsystem;
 
-UCLASS()
-class MASSSPAWNER_API UMassSpawnerSubsystem : public UMassSubsystemBase
+UCLASS(MinimalAPI)
+class UMassSpawnerSubsystem : public UMassSubsystemBase
 {
 	GENERATED_BODY()
 
 public:
-	UMassSpawnerSubsystem();
+	MASSSPAWNER_API UMassSpawnerSubsystem();
 
 	/** Spawns entities of the kind described by the given EntityTemplate. The spawned entities are fully initialized
 	 *  meaning the EntityTemplate.InitializationPipeline gets run for all spawned entities.
@@ -33,16 +33,16 @@ public:
 	 *  @param OutEntities where the IDs of created entities get added. Note that the contents of OutEntities get overridden by the function.
 	 *  @return shared pointer to the entity creation context, that, one released, will cause all the accumulated observers and commands executed
 	 */ 
-	TSharedPtr<FMassEntityManager::FEntityCreationContext> SpawnEntities(const FMassEntityTemplate& EntityTemplate, const uint32 NumberToSpawn, TArray<FMassEntityHandle>& OutEntities);
+	MASSSPAWNER_API TSharedPtr<FMassEntityManager::FEntityCreationContext> SpawnEntities(const FMassEntityTemplate& EntityTemplate, const uint32 NumberToSpawn, TArray<FMassEntityHandle>& OutEntities);
 
-	TSharedPtr<FMassEntityManager::FEntityCreationContext> SpawnEntities(FMassEntityTemplateID TemplateID, const uint32 NumberToSpawn, FConstStructView SpawnData, TSubclassOf<UMassProcessor> InitializerClass, TArray<FMassEntityHandle>& OutEntities);
+	MASSSPAWNER_API TSharedPtr<FMassEntityManager::FEntityCreationContext> SpawnEntities(FMassEntityTemplateID TemplateID, const uint32 NumberToSpawn, FConstStructView SpawnData, TSubclassOf<UMassProcessor> InitializerClass, TArray<FMassEntityHandle>& OutEntities);
 
-	void DestroyEntities(TConstArrayView<FMassEntityHandle> Entities);
+	MASSSPAWNER_API void DestroyEntities(TConstArrayView<FMassEntityHandle> Entities);
 
 	const FMassEntityTemplateRegistry& GetTemplateRegistryInstance() const { return TemplateRegistryInstance; }
 	FMassEntityTemplateRegistry& GetMutableTemplateRegistryInstance() { return TemplateRegistryInstance; }
 
-	const FMassEntityTemplate* GetMassEntityTemplate(FMassEntityTemplateID TemplateID) const;
+	MASSSPAWNER_API const FMassEntityTemplate* GetMassEntityTemplate(FMassEntityTemplateID TemplateID) const;
 
 	FMassEntityManager& GetEntityManagerChecked()
 	{
@@ -52,13 +52,13 @@ public:
 
 protected:
 	// UWorldSubsystem BEGIN
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	MASSSPAWNER_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	MASSSPAWNER_API virtual void Deinitialize() override;
 	// UWorldSubsystem END
 
-	TSharedPtr<FMassEntityManager::FEntityCreationContext> DoSpawning(const FMassEntityTemplate& EntityTemplate, const int32 NumToSpawn, FConstStructView SpawnData, TSubclassOf<UMassProcessor> InitializerClass, TArray<FMassEntityHandle>& OutEntities);
+	MASSSPAWNER_API TSharedPtr<FMassEntityManager::FEntityCreationContext> DoSpawning(const FMassEntityTemplate& EntityTemplate, const int32 NumToSpawn, FConstStructView SpawnData, TSubclassOf<UMassProcessor> InitializerClass, TArray<FMassEntityHandle>& OutEntities);
 
-	UMassProcessor* GetSpawnDataInitializer(TSubclassOf<UMassProcessor> InitializerClass);
+	MASSSPAWNER_API UMassProcessor* GetSpawnDataInitializer(TSubclassOf<UMassProcessor> InitializerClass);
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMassProcessor>> SpawnDataInitializers;

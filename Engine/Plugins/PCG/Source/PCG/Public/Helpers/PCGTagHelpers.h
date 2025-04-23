@@ -5,15 +5,17 @@
 #include "PCGCommon.h"
 #include "Metadata/PCGMetadata.h"
 
+#define UE_API PCG_API
+
 namespace PCG
 {
 namespace Private
 {
-	struct PCG_API FParseTagResult
+	struct FParseTagResult
 	{
 		FParseTagResult() = default;
-		explicit FParseTagResult(const FString& InTag);
-		explicit FParseTagResult(FName InTag);
+		UE_API explicit FParseTagResult(const FString& InTag);
+		UE_API explicit FParseTagResult(FName InTag);
 
 		bool IsValid() const { return !Attribute.IsEmpty(); }
 		bool HasBeenSanitized() const { return OriginalAttribute.IsSet(); }
@@ -58,3 +60,5 @@ namespace Private
 	PCG_API bool SetAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, bool bInCanCreateAttribute);
 }
 }
+
+#undef UE_API

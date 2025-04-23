@@ -56,7 +56,7 @@ public:
 	/**
 	 * Returns the current MediaSoundComponent
 	 */
-	MEDIAMOVIESTREAMER_API UMediaSoundComponent* GetMediaSoundComponent() { return MediaSoundComponent.Get(); }
+	UMediaSoundComponent* GetMediaSoundComponent() { return MediaSoundComponent.Get(); }
 
 	/**
 	 * Sets what to play.

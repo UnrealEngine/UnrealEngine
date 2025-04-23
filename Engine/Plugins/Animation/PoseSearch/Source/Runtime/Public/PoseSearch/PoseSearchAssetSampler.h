@@ -58,8 +58,8 @@ struct FAnimationAssetSampler
 
 	POSESEARCH_API static float GetPlayLength(const UAnimationAsset* AnimAsset, const FVector& BlendParameters = FVector::ZeroVector);
 
-	POSESEARCH_API void SetRootTransformOrigin(const FTransform& InRootTransformOrigin) { RootTransformOrigin = InRootTransformOrigin; }
-	POSESEARCH_API const FTransform& GetRootTransformOrigin() const { return RootTransformOrigin; }
+	void SetRootTransformOrigin(const FTransform& InRootTransformOrigin) { RootTransformOrigin = InRootTransformOrigin; }
+	const FTransform& GetRootTransformOrigin() const { return RootTransformOrigin; }
 
 protected:
 	TWeakObjectPtr<const UAnimationAsset> AnimationAssetPtr;

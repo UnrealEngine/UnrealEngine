@@ -6,6 +6,8 @@
 #include "HAL/Platform.h"
 #include "HAL/CriticalSection.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 #ifndef UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK
 	#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || UE_BUILD_TEST
 		#define UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK 1
@@ -17,7 +19,7 @@
 namespace mu
 {
 #if UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK 
-	struct MUTABLERUNTIME_API FGlobalMemoryCounter
+	struct FGlobalMemoryCounter
 	{
 	private:
 		 static inline SSIZE_T AbsoluteCounter   { 0 };
@@ -28,24 +30,26 @@ namespace mu
 		 static inline FCriticalSection Mutex {};
 
 	public:
-		 static void Update(SSIZE_T Differential);
-		 static void Zero();
-		 static void Restore();
-		 static SSIZE_T GetPeak();
-		 static SSIZE_T GetCounter();
-		 static SSIZE_T GetAbsolutePeak();
-		 static SSIZE_T GetAbsoluteCounter();
+		 static UE_API void Update(SSIZE_T Differential);
+		 static UE_API void Zero();
+		 static UE_API void Restore();
+		 static UE_API SSIZE_T GetPeak();
+		 static UE_API SSIZE_T GetCounter();
+		 static UE_API SSIZE_T GetAbsolutePeak();
+		 static UE_API SSIZE_T GetAbsoluteCounter();
 	};
 #else
-	struct MUTABLERUNTIME_API FGlobalMemoryCounter
+	struct FGlobalMemoryCounter
 	{
 		 //static void Update(SSIZE_T Differential);
-		 static void Zero();
-		 static void Restore();
-		 static SSIZE_T GetPeak();
-		 static SSIZE_T GetCounter();
-		 static SSIZE_T GetAbsolutePeak();
-		 static SSIZE_T GetAbsoluteCounter();
+		 static UE_API void Zero();
+		 static UE_API void Restore();
+		 static UE_API SSIZE_T GetPeak();
+		 static UE_API SSIZE_T GetCounter();
+		 static UE_API SSIZE_T GetAbsolutePeak();
+		 static UE_API SSIZE_T GetAbsoluteCounter();
 	};
 #endif
 }
+
+#undef UE_API

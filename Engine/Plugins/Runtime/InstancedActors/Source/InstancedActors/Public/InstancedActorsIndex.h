@@ -6,6 +6,8 @@
 #include "Serialization/StructuredArchive.h"
 #include "InstancedActorsIndex.generated.h"
 
+#define UE_API INSTANCEDACTORS_API
+
 
 class UInstancedActorsData;
 class AInstancedActorsManager;
@@ -13,7 +15,7 @@ struct FInstancedActorsIterationContext;
 
 /** This type is only valid to be used with the instance of UInstancedActorsData it applies to. */
 USTRUCT()
-struct INSTANCEDACTORS_API FInstancedActorsInstanceIndex
+struct FInstancedActorsInstanceIndex
 {
 	GENERATED_BODY()
 	
@@ -42,7 +44,7 @@ struct INSTANCEDACTORS_API FInstancedActorsInstanceIndex
 	bool IsValid() const { return Index != INDEX_NONE; }
 
 	/** Returns a string suitable for debug logging to identify this instance. */
-	FString GetDebugName() const;
+	UE_API FString GetDebugName() const;
 
 	bool operator==(const FInstancedActorsInstanceIndex&) const = default;
 
@@ -87,23 +89,23 @@ struct TStructOpsTypeTraits<FInstancedActorsInstanceIndex> : public TStructOpsTy
 };
 
 USTRUCT(BlueprintType)
-struct INSTANCEDACTORS_API FInstancedActorsInstanceHandle
+struct FInstancedActorsInstanceHandle
 {
 	GENERATED_BODY()
 
 	FInstancedActorsInstanceHandle() = default;
-	FInstancedActorsInstanceHandle(UInstancedActorsData& InInstancedActorData, FInstancedActorsInstanceIndex InIndex);
+	UE_API FInstancedActorsInstanceHandle(UInstancedActorsData& InInstancedActorData, FInstancedActorsInstanceIndex InIndex);
 
 	UInstancedActorsData* GetInstanceActorData() const { return InstancedActorData.Get(); }
-	UInstancedActorsData& GetInstanceActorDataChecked() const;
+	UE_API UInstancedActorsData& GetInstanceActorDataChecked() const;
 
-	AInstancedActorsManager* GetManager() const;
-	AInstancedActorsManager& GetManagerChecked() const;
+	UE_API AInstancedActorsManager* GetManager() const;
+	UE_API AInstancedActorsManager& GetManagerChecked() const;
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/** Returns a string suitable for debug logging to identify this instance. */
-	FString GetDebugName() const;
+	UE_API FString GetDebugName() const;
 
 	bool operator==(const FInstancedActorsInstanceHandle&) const = default;
 	FInstancedActorsInstanceIndex GetInstanceIndex() const { return Index; }
@@ -131,3 +133,4 @@ private:
 	FInstancedActorsInstanceIndex Index;
 };
 
+#undef UE_API

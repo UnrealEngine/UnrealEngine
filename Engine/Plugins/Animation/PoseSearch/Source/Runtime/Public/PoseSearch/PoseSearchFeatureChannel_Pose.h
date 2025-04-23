@@ -5,6 +5,8 @@
 #include "PoseSearchFeatureChannel_Group.h"
 #include "PoseSearchFeatureChannel_Pose.generated.h"
 
+#define UE_API POSESEARCH_API
+
 UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EPoseSearchBoneFlags : uint32
 {
@@ -18,7 +20,7 @@ constexpr bool EnumHasAnyFlags(int32 Flags, EPoseSearchBoneFlags Contains) { ret
 inline int32& operator|=(int32& Lhs, EPoseSearchBoneFlags Rhs) { return Lhs |= int32(Rhs); }
 
 USTRUCT()
-struct POSESEARCH_API FPoseSearchBone
+struct FPoseSearchBone
 {
 	GENERATED_BODY()
 
@@ -45,8 +47,8 @@ struct POSESEARCH_API FPoseSearchBone
 };
 
 // UPoseSearchFeatureChannel_Pose
-UCLASS(BlueprintType, EditInlineNew, meta = (DisplayName = "Pose Channel"), CollapseCategories)
-class POSESEARCH_API UPoseSearchFeatureChannel_Pose : public UPoseSearchFeatureChannel_GroupBase
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, meta = (DisplayName = "Pose Channel"), CollapseCategories)
+class UPoseSearchFeatureChannel_Pose : public UPoseSearchFeatureChannel_GroupBase
 {
 	GENERATED_BODY()
 
@@ -76,18 +78,19 @@ public:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UPoseSearchFeatureChannel>> SubChannels;
 
-	UPoseSearchFeatureChannel_Pose();
+	UE_API UPoseSearchFeatureChannel_Pose();
 
 	// UPoseSearchFeatureChannel_GroupBase interface
 	virtual TArrayView<TObjectPtr<UPoseSearchFeatureChannel>> GetSubChannels() override { return SubChannels; }
 	virtual TConstArrayView<TObjectPtr<UPoseSearchFeatureChannel>> GetSubChannels() const override { return SubChannels; }
 
 	// UPoseSearchFeatureChannel interface
-	virtual bool Finalize(UPoseSearchSchema* Schema) override;
+	UE_API virtual bool Finalize(UPoseSearchSchema* Schema) override;
 
 #if WITH_EDITOR
-	virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
+	UE_API virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
 #endif
 };
 
 
+#undef UE_API

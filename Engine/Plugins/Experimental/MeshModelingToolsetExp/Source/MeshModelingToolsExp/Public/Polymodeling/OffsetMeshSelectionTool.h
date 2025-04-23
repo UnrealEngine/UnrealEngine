@@ -8,6 +8,8 @@
 #include "Templates/PimplPtr.h"
 #include "OffsetMeshSelectionTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UPreviewMesh;
 class UMeshOpPreviewWithBackgroundCompute; 
 class FOffsetMeshSelectionOpFactory;
@@ -16,12 +18,12 @@ namespace UE::Geometry { class FMeshRegionOperator; }
 /**
  * ToolBuilder
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UOffsetMeshSelectionToolBuilder : public USingleTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UOffsetMeshSelectionToolBuilder : public USingleTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 	virtual bool RequiresInputSelection() const override { return true; }
 };
 
@@ -45,8 +47,8 @@ enum class EOffsetMeshSelectionDirectionMode : uint8
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UOffsetMeshSelectionToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UOffsetMeshSelectionToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -110,25 +112,25 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UOffsetMeshSelectionTool : public USingleTargetWithSelectionTool
+UCLASS(MinimalAPI)
+class UOffsetMeshSelectionTool : public USingleTargetWithSelectionTool
 {
 	GENERATED_BODY()
 	using FFrame3d = UE::Geometry::FFrame3d;
 public:
-	UOffsetMeshSelectionTool();
+	UE_API UOffsetMeshSelectionTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 
 	// IInteractiveToolCameraFocusAPI implementation
-	virtual FBox GetWorldSpaceFocusBox() override;
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
 
 
 protected:
@@ -168,5 +170,7 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMeshOpPreviewWithBackgroundCompute> EditCompute = nullptr;
 
-	void UpdateVisualizationSettings();
+	UE_API void UpdateVisualizationSettings();
 };
+
+#undef UE_API

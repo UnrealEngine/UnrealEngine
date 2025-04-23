@@ -49,7 +49,7 @@ struct FAnimationAssetSamplers
 	TArray<const FMirrorDataCache*, TInlineAllocator<PreallocatedRolesNum>> MirrorDataCaches;
 };
 
-class POSESEARCH_API FAssetIndexer
+class FAssetIndexer
 {
 public:
 	struct FStats
@@ -61,73 +61,73 @@ public:
 		float MaxAcceleration = 0.f;
 	};
 
-	FAssetIndexer(const TConstArrayView<FBoneContainer> InBoneContainers, const FSearchIndexAsset& InSearchIndexAsset, const FAssetSamplingContext& InSamplingContext,
+	POSESEARCH_API FAssetIndexer(const TConstArrayView<FBoneContainer> InBoneContainers, const FSearchIndexAsset& InSearchIndexAsset, const FAssetSamplingContext& InSamplingContext,
 		const UPoseSearchSchema& InSchema, const FAnimationAssetSamplers& InAssetSamplers, const FRoleToIndex& InRoleToIndex, const FFloatInterval& InExtrapolationTimeInterval);
-	void AssignWorkingData(int32 InStartPoseIdx, TArrayView<float> InOutFeatureVectorTable, TArrayView<FPoseMetadata> InOutPoseMetadata);
-	void Process(int32 AssetIdx);
+	POSESEARCH_API void AssignWorkingData(int32 InStartPoseIdx, TArrayView<float> InOutFeatureVectorTable, TArrayView<FPoseMetadata> InOutPoseMetadata);
+	POSESEARCH_API void Process(int32 AssetIdx);
 	const FStats& GetStats() const { return Stats; }
 	// Experimental, this feature might be removed without warning, not for production use
 	const FEventDataCollector& GetEventDataCollector() const { return EventDataCollector; }
 
 	// Returns the value of float curve CurveName at time CalculateSampleTime(SampleIdx) + SampleTimeOffset.
-	bool GetSampleCurveValue(float& OutCurveValue, float SampleTimeOffset, int32 SampleIdx, const FName& CurveName, const FRole& SampleRole);
+	POSESEARCH_API bool GetSampleCurveValue(float& OutCurveValue, float SampleTimeOffset, int32 SampleIdx, const FName& CurveName, const FRole& SampleRole);
 
 	// Returns OutSampleRotation as the rotation of the bone Schema.BoneReferences[SchemaSampleBoneIdx] at time CalculateSampleTime(SampleIdx) + SampleTimeOffset relative to the
 	// transform of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at time CalculateSampleTime(SampleIdx) + OriginTimeOffset 
 	// Times will be processed by GetPermutationTimeOffsets(PermutationTimeType, ...)
-	bool GetSampleRotation(FQuat& OutSampleRotation, float SampleTimeOffset, float OriginTimeOffset, int32 SampleIdx, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE);
+	POSESEARCH_API bool GetSampleRotation(FQuat& OutSampleRotation, float SampleTimeOffset, float OriginTimeOffset, int32 SampleIdx, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE);
 
 	// Returns OutSamplePosition as the position of the bone Schema.BoneReferences[SchemaSampleBoneIdx] at time CalculateSampleTime(SampleIdx) + SampleTimeOffset relative to the
 	// transform of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at time CalculateSampleTime(SampleIdx) + OriginTimeOffset.
 	// Times will be processed by GetPermutationTimeOffsets(PermutationTimeType, ...)
-	bool GetSamplePosition(FVector& OutSamplePosition, float SampleTimeOffset, float OriginTimeOffset, int32 SampleIdx, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE);
+	POSESEARCH_API bool GetSamplePosition(FVector& OutSamplePosition, float SampleTimeOffset, float OriginTimeOffset, int32 SampleIdx, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE);
 
 	// Returns OutSampleVelocity as the delta velocity of the bone Schema.BoneReferences[SchemaSampleBoneIdx] velocity at time CalculateSampleTime(SampleIdx) + SampleTimeOffset minus
 	// the velocity of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at time CalculateSampleTime(SampleIdx) + OriginTimeOffset.
 	// Times will be processed by GetPermutationTimeOffsets(PermutationTimeType, ...)
 	// if bUseCharacterSpaceVelocities is true, velocities will be computed in root bone space, rather than animation (world) space
-	bool GetSampleVelocity(FVector& OutSampleVelocity, float SampleTimeOffset, float OriginTimeOffset, int32 SampleIdx, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, bool bUseCharacterSpaceVelocities = true, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE);
+	POSESEARCH_API bool GetSampleVelocity(FVector& OutSampleVelocity, float SampleTimeOffset, float OriginTimeOffset, int32 SampleIdx, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, bool bUseCharacterSpaceVelocities = true, EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime, int32 SamplingAttributeId = INDEX_NONE);
 
-	bool ProcessAllAnimNotifyEvents(const TFunction<bool(TConstArrayView<FAnimNotifyEvent>)>& ProcessAnimNotifyEvents) const;
-	const FString GetAssetName() const;
-	float GetPlayLength() const;
+	POSESEARCH_API bool ProcessAllAnimNotifyEvents(const TFunction<bool(TConstArrayView<FAnimNotifyEvent>)>& ProcessAnimNotifyEvents) const;
+	POSESEARCH_API const FString GetAssetName() const;
+	POSESEARCH_API float GetPlayLength() const;
 
-	int32 GetBeginSampleIdx() const;
-	int32 GetEndSampleIdx() const;
-	int32 GetNumIndexedPoses() const;
+	POSESEARCH_API int32 GetBeginSampleIdx() const;
+	POSESEARCH_API int32 GetEndSampleIdx() const;
+	POSESEARCH_API int32 GetNumIndexedPoses() const;
 	
-	TArrayView<float> GetPoseVector(int32 SampleIdx) const;
-	const UPoseSearchSchema* GetSchema() const;
-	float CalculateSampleTime(int32 SampleIdx) const;
+	POSESEARCH_API TArrayView<float> GetPoseVector(int32 SampleIdx) const;
+	POSESEARCH_API const UPoseSearchSchema* GetSchema() const;
+	POSESEARCH_API float CalculateSampleTime(int32 SampleIdx) const;
 	bool IsProcessFailed() const { return bProcessFailed; }
 
 #if WITH_EDITOR
-	float CalculatePermutationTimeOffset() const;
+	POSESEARCH_API float CalculatePermutationTimeOffset() const;
 #endif //WITH_EDITOR
 
 #if ENABLE_ANIM_DEBUG
-	void CompareCachedEntries(const FAssetIndexer& Other) const;
+	POSESEARCH_API void CompareCachedEntries(const FAssetIndexer& Other) const;
 #endif // ENABLE_ANIM_DEBUG
 
 private:
-	int32 GetVectorIdx(int32 SampleIdx) const;
+	POSESEARCH_API int32 GetVectorIdx(int32 SampleIdx) const;
 
 	// Returns the animation (world) space transform of the bone Schema.BoneReferences[SchemaBoneIdx] at time SampleTime
 	// bClamped will be true if SampleTime is outside the animation duration boundaries
-	FTransform GetTransform(float SampleTime, const FRole& Role, bool& bClamped, int8 SchemaBoneIdx = RootSchemaBoneIdx);
-	FTransform GetTransform(float SampleTime, int32 RoleIndex, bool& bClamped, const FBoneReference& BoneReference);
+	POSESEARCH_API FTransform GetTransform(float SampleTime, const FRole& Role, bool& bClamped, int8 SchemaBoneIdx = RootSchemaBoneIdx);
+	POSESEARCH_API FTransform GetTransform(float SampleTime, int32 RoleIndex, bool& bClamped, const FBoneReference& BoneReference);
 	
 	// Returns the value of float curve CurveName at time SampleTime
-	float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& Role);
+	POSESEARCH_API float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& Role);
 
 	// Returns the component space transform of the bone Schema.BoneReferences[SchemaBoneIdx] at time SampleTime
 	// bClamped will be true if SampleTime is outside the animation duration boundaries
-	FTransform GetComponentSpaceTransform(float SampleTime, const FRole& Role, bool& bClamped, int8 SchemaBoneIdx = RootSchemaBoneIdx);
+	POSESEARCH_API FTransform GetComponentSpaceTransform(float SampleTime, const FRole& Role, bool& bClamped, int8 SchemaBoneIdx = RootSchemaBoneIdx);
 
 	// Returns OutSamplePosition as the position of the bone Schema.BoneReferences[SchemaSampleBoneIdx] at time SampleTime relative to the
 	// transform of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at time OriginTime.
 	// bClamped will be true if SampleTime or OriginTime are outside the animation duration boundaries
-	bool GetSamplePositionInternal(FVector& OutSamplePosition, float SampleTime, float OriginTime, bool& bClamped, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, int32 SamplingAttributeId);
+	POSESEARCH_API bool GetSamplePositionInternal(FVector& OutSamplePosition, float SampleTime, float OriginTime, bool& bClamped, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, int32 SamplingAttributeId);
 
 	struct FCachedCSPose : public FCSPose<FCompactHeapPose>
 	{
@@ -151,12 +151,12 @@ private:
 		TArray<FBlendedHeapCurve, TInlineAllocator<PreallocatedRolesNum>> Curves;
 	};
 
-	void GetSampleInfo(float SampleTime, int32 RoleIndex, FTransform& OutRootTransform, float& OutClipTime, bool& bOutClamped) const;
-	FTransform MirrorTransform(const FTransform& Transform, int32 RoleIndex) const;
-	FCachedEntry& GetEntry(float SampleTime);
-	FTransform CalculateComponentSpaceTransform(FCachedEntry& Entry, const FBoneReference& BoneReference, int32 RoleIndex);
+	POSESEARCH_API void GetSampleInfo(float SampleTime, int32 RoleIndex, FTransform& OutRootTransform, float& OutClipTime, bool& bOutClamped) const;
+	POSESEARCH_API FTransform MirrorTransform(const FTransform& Transform, int32 RoleIndex) const;
+	POSESEARCH_API FCachedEntry& GetEntry(float SampleTime);
+	POSESEARCH_API FTransform CalculateComponentSpaceTransform(FCachedEntry& Entry, const FBoneReference& BoneReference, int32 RoleIndex);
 
-	void ComputeStats();
+	POSESEARCH_API void ComputeStats();
 
 	TArray<FBoneContainer> BoneContainers;
 	TMap<float, FCachedEntry> CachedEntries;

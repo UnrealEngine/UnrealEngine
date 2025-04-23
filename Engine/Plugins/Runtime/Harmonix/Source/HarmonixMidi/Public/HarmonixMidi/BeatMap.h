@@ -6,6 +6,8 @@
 
 #include "BeatMap.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 UENUM(BlueprintType)
 enum class EMusicalBeatType : uint8
 {
@@ -25,7 +27,7 @@ FString HARMONIXMIDI_API MusicalBeatTypeToString(EMusicalBeatType BeatType);
  * beat might be on the 1st and 3rd eighth notes or the 1st and 4th eighth notes
  */
 USTRUCT()
-struct HARMONIXMIDI_API FBeatMapPoint : public FMusicMapTimespanBase
+struct FBeatMapPoint : public FMusicMapTimespanBase
 {
 	GENERATED_BODY()
 
@@ -59,7 +61,7 @@ public:
  * 'Downbeat' type.
  */
 USTRUCT()
-struct HARMONIXMIDI_API FPulseBar
+struct FPulseBar
 {
 	GENERATED_BODY()
 
@@ -96,7 +98,7 @@ public:
  * A map of 'beats' in a piece of music.
  */
 USTRUCT()
-struct HARMONIXMIDI_API FBeatMap
+struct FBeatMap
 {
 	GENERATED_BODY()
 
@@ -104,12 +106,12 @@ public:
 	FBeatMap()
 		: TicksPerQuarterNote(Harmonix::Midi::Constants::GTicksPerQuarterNoteInt)
 	{}
-	bool operator==(const FBeatMap& Other) const;
+	UE_API bool operator==(const FBeatMap& Other) const;
 
-	void Empty();
-	void Copy(const FBeatMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
-	bool IsEmpty() const;
-	int32 GetNumMapPoints() const;
+	UE_API void Empty();
+	UE_API void Copy(const FBeatMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
+	UE_API bool IsEmpty() const;
+	UE_API int32 GetNumMapPoints() const;
 
 	/** Called by the midi file importer before map points are added to this map */
 	void SetTicksPerQuarterNote(int32 InTicksPerQuarterNote)
@@ -117,34 +119,34 @@ public:
 		TicksPerQuarterNote = InTicksPerQuarterNote;
 	}
 
-	void AddBeat(EMusicalBeatType Type, int32 Tick, bool SortNow = true);
+	UE_API void AddBeat(EMusicalBeatType Type, int32 Tick, bool SortNow = true);
 
-	const FBeatMapPoint* GetPointInfoForTick(int32 Tick) const;
+	UE_API const FBeatMapPoint* GetPointInfoForTick(int32 Tick) const;
 
-	int32 GetPointIndexForTick(int32 Tick) const;
+	UE_API int32 GetPointIndexForTick(int32 Tick) const;
 
-	float GetFractionalBeatAtTick(float Tick) const;
+	UE_API float GetFractionalBeatAtTick(float Tick) const;
 
-	float GetFractionalTickAtBeat(float InBeat) const;
+	UE_API float GetFractionalTickAtBeat(float InBeat) const;
 
-	EMusicalBeatType GetBeatTypeAtTick(int32 Tick) const;
+	UE_API EMusicalBeatType GetBeatTypeAtTick(int32 Tick) const;
 
-	float GetBeatInPulseBarAtTick(float Tick) const;
+	UE_API float GetBeatInPulseBarAtTick(float Tick) const;
 
-	int32 GetNumBeatsInPulseBarAt(int32 Tick) const;
+	UE_API int32 GetNumBeatsInPulseBarAt(int32 Tick) const;
 
 	/** Is the specified "from count in" beat the first beat in its bar? */
-	bool IsDownbeat(float Beat) const;
+	UE_API bool IsDownbeat(float Beat) const;
 
 	/** Retrieve the first downbeat AFTER the specified "from count in" beat */
-	int32 FindDownbeatIndexAfterBeat(float Beat) const;
+	UE_API int32 FindDownbeatIndexAfterBeat(float Beat) const;
 
 	/** Retrieve the first downbeat ON OR AFTER the specified "from count in"  beat */
-	int32 FindDownbeatIndexAtOrAfterBeat(float Beat) const;
+	UE_API int32 FindDownbeatIndexAtOrAfterBeat(float Beat) const;
 
-	const FBeatMapPoint& GetBeatPointInfo(int32 index) const;
+	UE_API const FBeatMapPoint& GetBeatPointInfo(int32 index) const;
 	
-	void Finalize(int32 LastTick);
+	UE_API void Finalize(int32 LastTick);
 
 protected:
 	UPROPERTY()
@@ -156,3 +158,4 @@ protected:
 	TArray<FPulseBar> Bars;
 };
 
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "InstancedActorsSubsystem.h"
 #include "InstancedActorsModifiers.generated.h"
 
+#define UE_API INSTANCEDACTORS_API
+
 
 struct FInstancedActorsInstanceHandle;
 struct FInstancedActorsIterationContext;
@@ -23,8 +25,8 @@ struct FInstancedActorsIterationContext;
  *
  * @see UInstancedActorsModifierVolumeComponent
  */
-UCLASS(Abstract)
-class INSTANCEDACTORS_API UInstancedActorsModifierBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UInstancedActorsModifierBase : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -51,7 +53,7 @@ public:
 	 * 
 	 * @see AInstancedActorsManager::ForEachInstance
 	 */
-	virtual void ModifyAllInstances(AInstancedActorsManager& Manager, FInstancedActorsIterationContext& IterationContext);
+	UE_API virtual void ModifyAllInstances(AInstancedActorsManager& Manager, FInstancedActorsIterationContext& IterationContext);
 
 	/** 
 	 * Per-instance callback to modify single instances.
@@ -65,7 +67,7 @@ public:
 	 * 
 	 * @return Return true to continue modification of subsequent instances, false to break iteration.
 	 */
-	virtual bool ModifyInstance(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext) PURE_VIRTUAL(UInstancedActorsModifierBase::ModifyInstance, return false;)
+	UE_API virtual bool ModifyInstance(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext) PURE_VIRTUAL(UInstancedActorsModifierBase::ModifyInstance, return false;)
 	
 	/** 
 	 * Callback to modify all instances in Manager, whose location falls within Bounds. 
@@ -148,3 +150,5 @@ public:
 	virtual void ModifyAllInstances(AInstancedActorsManager& Manager, FInstancedActorsIterationContext& IterationContext) override;
 	virtual bool ModifyInstance(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext) override;
 };
+
+#undef UE_API

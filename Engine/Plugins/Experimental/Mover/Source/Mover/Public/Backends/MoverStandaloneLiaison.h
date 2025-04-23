@@ -6,6 +6,8 @@
 #include "Backends/MoverBackendLiaison.h"
 #include "MoverStandaloneLiaison.generated.h"
 
+#define UE_API MOVER_API
+
 class UMoverComponent;
 class UMoverStandaloneLiaisonComponent;
 class AController;
@@ -92,27 +94,27 @@ struct TStructOpsTypeTraits<FMoverStandaloneApplyStateTickFunction> : public TSt
  * MoverStandaloneLiaison: this component acts as a backend driver for an actor's Mover component, for use in Standalone (non-networked) games.
  * This class is set on a Mover component as the "back end".
  */
-UCLASS()
-class MOVER_API UMoverStandaloneLiaisonComponent : public UActorComponent, public IMoverBackendLiaisonInterface
+UCLASS(MinimalAPI)
+class UMoverStandaloneLiaisonComponent : public UActorComponent, public IMoverBackendLiaisonInterface
 {
 	GENERATED_BODY()
 
 public:
-	UMoverStandaloneLiaisonComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UMoverStandaloneLiaisonComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	// IMoverBackendLiaisonInterface
-	virtual float GetCurrentSimTimeMs() override;
-	virtual int32 GetCurrentSimFrame() override;
-	virtual bool ReadPendingSyncState(OUT FMoverSyncState& OutSyncState) override;
-	virtual bool WritePendingSyncState(const FMoverSyncState& SyncStateToWrite) override;
+	UE_API virtual float GetCurrentSimTimeMs() override;
+	UE_API virtual int32 GetCurrentSimFrame() override;
+	UE_API virtual bool ReadPendingSyncState(OUT FMoverSyncState& OutSyncState) override;
+	UE_API virtual bool WritePendingSyncState(const FMoverSyncState& SyncStateToWrite) override;
 	// End IMoverBackendLiaisonInterface
 
 	// Begin UActorComponent interface
-	virtual void RegisterComponentTickFunctions(bool bRegister) override;
-	virtual void BeginPlay() override;
+	UE_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
+	UE_API virtual void BeginPlay() override;
 	// End UActorComponent interface
 
-	FTickFunction* FindTickFunction(EMoverTickPhase MoverTickPhase);
+	UE_API FTickFunction* FindTickFunction(EMoverTickPhase MoverTickPhase);
 
 	/**
 	 * Adds a tick dependency between another component and one of mover's tick functions.
@@ -121,40 +123,40 @@ public:
 	 * @param TickPhase				The mover tick phase we want to a dependency with.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Ticking", meta = (Keywords = "Tick Dependency"))
-	void AddTickDependency(UActorComponent* OtherComponent, EMoverTickDependencyOrder TickOrder, EMoverTickPhase TickPhase);
+	UE_API void AddTickDependency(UActorComponent* OtherComponent, EMoverTickDependencyOrder TickOrder, EMoverTickPhase TickPhase);
 	
 	/** Sets whether this instance's produce input can run on worker threads or not. See @bUseAsyncProduceInput and @SetEnableProduceInput */
 	UFUNCTION(BlueprintCallable, Category = "Ticking")
-	void SetUseAsyncProduceInput(bool bUseAsyncInputProduction);
+	UE_API void SetUseAsyncProduceInput(bool bUseAsyncInputProduction);
 
 	UFUNCTION(BlueprintCallable, Category = "Ticking")
-	bool GetUseAsyncProduceInput() const;
+	UE_API bool GetUseAsyncProduceInput() const;
 
 	/** Sets whether this instance's produce-input tick will run at all. It may be useful to disable on actors that don't rely on Mover input to move.  */
 	UFUNCTION(BlueprintCallable, Category = "Ticking")
-	void SetEnableProduceInput(bool bEnableInputProduction);
+	UE_API void SetEnableProduceInput(bool bEnableInputProduction);
 	
 	/** Whether this instance will have its produce-input tick called. */
 	UFUNCTION(BlueprintCallable, Category = "Ticking")
-	bool GetEnableProduceInput() const;
+	UE_API bool GetEnableProduceInput() const;
 	
 	/** Sets whether this instance's movement simulation tick can run on worker threads or not. See @bUseAsyncMovementSimulationTick */
 	UFUNCTION(BlueprintCallable, Category = "Ticking")
-	void SetUseAsyncMovementSimulationTick(bool bUseAsyncMovementSim);
+	UE_API void SetUseAsyncMovementSimulationTick(bool bUseAsyncMovementSim);
 
 	UFUNCTION(BlueprintCallable, Category = "Ticking")
-	bool GetUseAsyncMovementSimulationTick() const;
+	UE_API bool GetUseAsyncMovementSimulationTick() const;
 
 protected:
-	void TickInputProduction(float DeltaSeconds);
-	void TickMovementSimulation(float DeltaSeconds);
-	void TickApplySimulationState(float DeltaSeconds);
+	UE_API void TickInputProduction(float DeltaSeconds);
+	UE_API void TickMovementSimulation(float DeltaSeconds);
+	UE_API void TickApplySimulationState(float DeltaSeconds);
 
-	void UpdateSimulationTime();
+	UE_API void UpdateSimulationTime();
 
 	// Called when controller changes, used to manage ticking dependencies
 	UFUNCTION()
-	virtual void OnControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
+	UE_API virtual void OnControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
 
 protected:
 	/**
@@ -198,3 +200,5 @@ private:
 	friend struct FMoverStandaloneSimulateMovementTickFunction;
 	friend struct FMoverStandaloneApplyStateTickFunction;
 };
+
+#undef UE_API

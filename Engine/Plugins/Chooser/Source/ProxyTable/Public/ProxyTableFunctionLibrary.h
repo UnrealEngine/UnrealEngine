@@ -7,11 +7,13 @@
 #include "Templates/SubclassOf.h"
 #include "ProxyTableFunctionLibrary.generated.h"
 
+#define UE_API PROXYTABLE_API
+
 /**
  * Proxy Table Function Library
  */
-UCLASS()
-class PROXYTABLE_API UProxyTableFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UProxyTableFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -24,7 +26,7 @@ public:
 		* @param Key					(in) The Key from the ProxyTable asset
 	*/
 	UFUNCTION(BlueprintPure, meta = (BlueprintThreadSafe, BlueprintInternalUseOnly="true"), Category = "Animation")
-	static UObject* EvaluateProxyTable(const UObject* ContextObject, const UProxyTable* ProxyTable, FName Key);
+	static UE_API UObject* EvaluateProxyTable(const UObject* ContextObject, const UProxyTable* ProxyTable, FName Key);
 	
 	/**
 	* Resolve a proxy asset and return the selected UObject, or null
@@ -34,7 +36,7 @@ public:
 	* @param ObjectClass			(in) Expected type of result objects
 	*/
 	UFUNCTION(BlueprintPure, meta = (BlueprintThreadSafe, DeterminesOutputType = "ObjectClass", BlueprintInternalUseOnly="true"), Category = "Animation")
-	static UObject* EvaluateProxyAsset(const UObject* ContextObject, const UProxyAsset* Proxy, TSubclassOf<UObject> ObjectClass);
+	static UE_API UObject* EvaluateProxyAsset(const UObject* ContextObject, const UProxyAsset* Proxy, TSubclassOf<UObject> ObjectClass);
 	
 	/**
 	* Create a LookupProxy struct
@@ -42,8 +44,10 @@ public:
 	* @param Chooser				(in) the ChooserTable asset to evaluate
 	*/
 	UFUNCTION(BlueprintPure, Category = "Animation", meta = (BlueprintThreadSafe, BlueprintInternalUseOnly="true"))
-	static FInstancedStruct MakeLookupProxy(UProxyAsset* Proxy);
+	static UE_API FInstancedStruct MakeLookupProxy(UProxyAsset* Proxy);
 	
 	UFUNCTION(BlueprintPure, Category = "Animation", meta = (BlueprintThreadSafe, BlueprintInternalUseOnly="true"))
-	static FInstancedStruct MakeLookupProxyWithOverrideTable(UProxyAsset* Proxy, UProxyTable* ProxyTable);
+	static UE_API FInstancedStruct MakeLookupProxyWithOverrideTable(UProxyAsset* Proxy, UProxyTable* ProxyTable);
 };
+
+#undef UE_API

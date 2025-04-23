@@ -3,21 +3,23 @@
 #include "HarmonixMidi/MidiConstants.h"
 #include "HarmonixMidi/MidiMsg.h"
 
-class HARMONIXMIDI_API FMidiVoiceGeneratorBase
+#define UE_API HARMONIXMIDI_API
+
+class FMidiVoiceGeneratorBase
 {
 public:
-	FMidiVoiceGeneratorBase();
+	UE_API FMidiVoiceGeneratorBase();
 	uint32 GetIdBits() const { return IdBits; }
 
 	static constexpr uint32 IdWidth = 20;
 
 private:
 	uint32 IdBits;
-	static FCriticalSection GeneratorIdLock;
-	static uint32 NextGeneratorId;
+	static UE_API FCriticalSection GeneratorIdLock;
+	static UE_API uint32 NextGeneratorId;
 };
 
-class HARMONIXMIDI_API FMidiVoiceId
+class FMidiVoiceId
 {
 public:
 	FMidiVoiceId()
@@ -121,3 +123,4 @@ FORCEINLINE uint32 GetTypeHash(const FMidiVoiceId& VoiceId)
 
 static_assert(sizeof(FMidiVoiceId) == 4);
 
+#undef UE_API

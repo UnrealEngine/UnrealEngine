@@ -11,6 +11,8 @@
 
 #include "BlendKeyframesPerBone.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 struct FBlendSampleData;
 class IBlendProfileInterface;
 class IInterpolationIndexProvider;
@@ -27,16 +29,16 @@ class USkeleton;
  * Note that rotations will not be normalized after this task.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask : public FAnimNextBlendOverwriteKeyframeWithScaleTask
+struct FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask : public FAnimNextBlendOverwriteKeyframeWithScaleTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask)
 
-	static FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendData, float ScaleFactor);
+	static UE_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendData, float ScaleFactor);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// The blend data associated with the keyframe to overwrite
 	// Cannot use a UPROPERTY with a pointer to a struct
@@ -62,16 +64,16 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask
  * Note that rotations will not be normalized after this task.
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextBlendAddKeyframePerBoneWithScaleTask : public FAnimNextBlendAddKeyframeWithScaleTask
+struct FAnimNextBlendAddKeyframePerBoneWithScaleTask : public FAnimNextBlendAddKeyframeWithScaleTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendAddKeyframePerBoneWithScaleTask)
 
-	static FAnimNextBlendAddKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor);
+	static UE_API FAnimNextBlendAddKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// The blend data associated with the keyframe A
 	// Cannot use a UPROPERTY with a pointer to a struct
@@ -90,7 +92,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendAddKeyframePerBoneWithScaleTask : pub
 
 
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextBlendKeyframePerBoneWithScaleTask : public FAnimNextBlendAddKeyframeWithScaleTask
+struct FAnimNextBlendKeyframePerBoneWithScaleTask : public FAnimNextBlendAddKeyframeWithScaleTask
 {
 	GENERATED_BODY()
 
@@ -108,10 +110,10 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendKeyframePerBoneWithScaleTask : public
 		}
 	};
 
-	static FAnimNextBlendKeyframePerBoneWithScaleTask Make(TSharedPtr<IInterpolationIndexProvider> BlendProfile, const USkeleton* Skeleton, const TArray<float>& BoneMaskWeights, const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveMaskWeights, const TArray<FMaskedAttributeWeight>& AttributeMaskWeights, float ScaleFactor);
+	static UE_API FAnimNextBlendKeyframePerBoneWithScaleTask Make(TSharedPtr<IInterpolationIndexProvider> BlendProfile, const USkeleton* Skeleton, const TArray<float>& BoneMaskWeights, const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveMaskWeights, const TArray<FMaskedAttributeWeight>& AttributeMaskWeights, float ScaleFactor);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 private:
 	TArray<float> BoneMaskWeights;
@@ -124,3 +126,5 @@ private:
 
 	const USkeleton* SourceSkeleton = nullptr;
 };
+
+#undef UE_API

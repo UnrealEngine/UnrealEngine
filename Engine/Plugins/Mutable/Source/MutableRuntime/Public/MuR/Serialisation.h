@@ -16,6 +16,8 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 namespace mu
 {    
     class FImage;
@@ -71,7 +73,7 @@ namespace mu
 
 
 	/** */
-	class MUTABLERUNTIME_API FModelReader
+	class FModelReader
     {
     public:
 
@@ -122,7 +124,7 @@ namespace mu
 
 
 	/** */
-	class MUTABLERUNTIME_API FModelWriter
+	class FModelWriter
 	{
 	public:
 
@@ -152,7 +154,7 @@ namespace mu
 
 
     /** Interface for any input stream to be use with InputArchives. */
-    class MUTABLERUNTIME_API FInputStream
+    class FInputStream
     {
     public:
 
@@ -168,7 +170,7 @@ namespace mu
 
 
     /** Interface for any output stream to be used with OutputArchives. */
-    class MUTABLERUNTIME_API FOutputStream
+    class FOutputStream
     {
     public:
 
@@ -185,20 +187,20 @@ namespace mu
 
 
     /** Archive containing data to be deserialised. */
-    class MUTABLERUNTIME_API FInputArchive
+    class FInputArchive
     {
     public:
 
         /** Construct form an input stream.The stream will not be owned by the archive and the
          * caller must make sure it is not modified or destroyed while serialisation is happening.
 		 */
-        FInputArchive( FInputStream* );
+        UE_API FInputArchive( FInputStream* );
 
 		/** Ensure virtual destruction. */
 		virtual ~FInputArchive() {}
 
         //
-        virtual Ptr<TResourceProxy<FImage>> NewImageProxy();
+        UE_API virtual Ptr<TResourceProxy<FImage>> NewImageProxy();
 
 		/** Not owned. */
 		FInputStream* Stream = nullptr;
@@ -210,14 +212,14 @@ namespace mu
 
 
     /** Archive where data can be serialised to. */
-    class MUTABLERUNTIME_API FOutputArchive
+    class FOutputArchive
     {
     public:
 
         /** Construct form an output stream.The stream will not be owned by the archive and the
          * caller must make sure it is not modified or destroyed while serialisation is happening.
 		 */
-        FOutputArchive( FOutputStream* );
+        UE_API FOutputArchive( FOutputStream* );
 
 		/** Not owned. */
 		FOutputStream* Stream = nullptr;
@@ -229,30 +231,30 @@ namespace mu
 
 
     //!
-    class MUTABLERUNTIME_API FOutputMemoryStream : public FOutputStream
+    class FOutputMemoryStream : public FOutputStream
     {
     public:
 
         /** Create the stream with an optional buffer size in bytes.
 		* The internal buffer will be enlarged as much as necessary.
 		*/
-        FOutputMemoryStream( uint64 Reserve = 0 );
+        UE_API FOutputMemoryStream( uint64 Reserve = 0 );
 
         // FOutputStream interface
-        virtual void Write( const void* Data, uint64 Size ) override;
+        UE_API virtual void Write( const void* Data, uint64 Size ) override;
 
         // Own interface
 
         /** Get the serialised data buffer pointer. This pointer invalidates after a Write
          * operation has been done, and you need to get it again.
 		 */
-        const uint8* GetBuffer() const;
+        UE_API const uint8* GetBuffer() const;
 
         /** Get the amount of data in the stream, in bytes. */
-        int32 GetBufferSize() const;
+        UE_API int32 GetBufferSize() const;
 
 		/** Clear the internal buffer. */
-		void Reset();
+		UE_API void Reset();
 
     private:
 
@@ -262,17 +264,17 @@ namespace mu
 
 
 	/** This stream doesn't store any data: it just counts the amount of data serialised. */
-	class MUTABLERUNTIME_API FOutputSizeStream : public FOutputStream
+	class FOutputSizeStream : public FOutputStream
 	{
 	public:
 
 		// FOutputStream interface
-		void Write(const void* Data, uint64 Size) override;
+		UE_API void Write(const void* Data, uint64 Size) override;
 
 		// Own interface
 
 		/** Get the amount of data serialised, in bytes. */
-		uint64 GetBufferSize() const;
+		UE_API uint64 GetBufferSize() const;
 
 	private:
 
@@ -282,17 +284,17 @@ namespace mu
 
 
 	/** This stream doesn't store any data: it just calculates of a hash of the data as it receives it. */
-	class MUTABLERUNTIME_API FOutputHashStream : public FOutputStream
+	class FOutputHashStream : public FOutputStream
 	{
 	public:
 
 		// FOutputStream interface
-		void Write(const void* Data, uint64 Size) override;
+		UE_API void Write(const void* Data, uint64 Size) override;
 
 		// Own interface
 
 		/** Return the hash of the data written so far. */
-		uint64 GetHash() const;
+		UE_API uint64 GetHash() const;
 
 	private:
 
@@ -405,3 +407,4 @@ namespace mu
 	MUTABLERUNTIME_API void operator>>(FInputArchive&, bool&);
 }
 
+#undef UE_API

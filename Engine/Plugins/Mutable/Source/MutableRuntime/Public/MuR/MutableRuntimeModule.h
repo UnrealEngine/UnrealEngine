@@ -5,16 +5,20 @@
 #include "Modules/ModuleInterface.h"
 #include "Logging/LogMacros.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 
 MUTABLERUNTIME_API DECLARE_LOG_CATEGORY_EXTERN(LogMutableCore, Log, All);
 
 
-class MUTABLERUNTIME_API FMutableRuntimeModule : public IModuleInterface
+class FMutableRuntimeModule : public IModuleInterface
 {
 public:
 
 	// IModuleInterface 
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 };
+
+#undef UE_API

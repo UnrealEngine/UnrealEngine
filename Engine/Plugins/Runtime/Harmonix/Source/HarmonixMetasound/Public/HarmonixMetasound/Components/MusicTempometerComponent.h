@@ -9,19 +9,21 @@
 
 #include "MusicTempometerComponent.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 class UMaterialParameterCollection;
 class UMaterialParameterCollectionInstance;
 
 /**
  * UMusicTempometerComponent provides playback properties of a UMusicClockComponent on its actor and optionally updates a UMaterialParameterCollection.
  */
-UCLASS(ClassGroup = (MetaSoundMusic), PrioritizeCategories = "MusicClock", meta = (BlueprintSpawnableComponent, DisplayName = "Music Tempometer", ScriptName = MusicTempometerComponent))
-class HARMONIXMETASOUND_API UMusicTempometerComponent : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup = (MetaSoundMusic), PrioritizeCategories = "MusicClock", meta = (BlueprintSpawnableComponent, DisplayName = "Music Tempometer", ScriptName = MusicTempometerComponent))
+class UMusicTempometerComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
-	UMusicTempometerComponent();
+	UE_API UMusicTempometerComponent();
 
 	/**
 	 * Deprecated, has moved into structure within MPCParameters
@@ -263,16 +265,16 @@ public:
 	}
 
 	//~ Begin UObject Interface.
-	virtual void PostLoad() override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface.
 
 private:
-	UMusicClockComponent* FindClock(AActor* Actor) const;
-	void SetOwnerClock() const;
+	UE_API UMusicClockComponent* FindClock(AActor* Actor) const;
+	UE_API void SetOwnerClock() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	const UMusicClockComponent* GetClockNoMutex() const
@@ -293,8 +295,8 @@ private:
 		return MusicClock;
 	}
 
-	void UpdateCachedSongPos() const;
-	void UpdateCachedSongPosIfNeeded() const;
+	UE_API void UpdateCachedSongPos() const;
+	UE_API void UpdateCachedSongPosIfNeeded() const;
 
 	UPROPERTY(BlueprintGetter = GetSongPos, Transient, Category = "MusicClock")
 	mutable FMidiSongPos SongPos;
@@ -317,3 +319,5 @@ private:
 	UPROPERTY(Transient)
 	mutable TWeakObjectPtr<UMaterialParameterCollectionInstance> MaterialParameterCollectionInstance;
 };
+
+#undef UE_API

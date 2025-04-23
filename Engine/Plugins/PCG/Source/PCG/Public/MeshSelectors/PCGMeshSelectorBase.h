@@ -12,6 +12,8 @@
 
 #include "PCGMeshSelectorBase.generated.h"
 
+#define UE_API PCG_API
+
 class UPCGPointData;
 class UPCGSpatialData;
 class UStaticMesh;
@@ -61,8 +63,8 @@ struct FPCGMeshInstanceList
 #endif // WITH_EDITORONLY_DATA
 };
 
-UCLASS(Abstract, BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGMeshSelectorBase : public UObject 
+UCLASS(MinimalAPI, Abstract, BlueprintType, ClassGroup = (Procedural))
+class UPCGMeshSelectorBase : public UObject 
 {
 	GENERATED_BODY()
 
@@ -75,10 +77,12 @@ public:
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGPointData* OutPointData) const { return true; }
 
-	virtual bool SelectMeshInstances(
+	UE_API virtual bool SelectMeshInstances(
 		FPCGStaticMeshSpawnerContext& Context,
 		const UPCGStaticMeshSpawnerSettings* Settings,
 		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const;
 };
+
+#undef UE_API

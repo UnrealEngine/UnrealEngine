@@ -12,12 +12,14 @@
 
 #include "RigPhysicsBodyExecution.generated.h"
 
+#define UE_API CONTROLRIGPHYSICS_API
+
 /**
  * Adds a new physics body as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta = (DisplayName = "Add Physics Body Component", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -29,7 +31,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The owner of the newly created component (must be set/valid)
@@ -62,7 +64,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBa
 // Discards any existing collision data and replaces it with a box based on the joint positions.
 // Note that this must be called before the physics solver is instantiated/stepped.
 USTRUCT(meta = (DisplayName = "Automatically Calculate Collision", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyAutoCalculateCollision : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchyAutoCalculateCollision : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -73,7 +75,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyAutoCalculateCollision : public F
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -91,7 +93,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyAutoCalculateCollision : public F
 
 // Sets the mass etc for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Body Dynamics Properties", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetDynamics : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetDynamics : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -102,7 +104,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetDynamics : public FRigUnit_Phy
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -113,7 +115,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetDynamics : public FRigUnit_Phy
 
 // Sets the collision for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Body Collision Properties", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetCollision : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetCollision : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -124,7 +126,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetCollision : public FRigUnit_Ph
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -136,7 +138,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetCollision : public FRigUnit_Ph
 
 // Disables collision between two bodies
 USTRUCT(meta = (DisplayName = "Disable Collision Between", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyDisableCollisionBetween : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchyDisableCollisionBetween : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -149,7 +151,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyDisableCollisionBetween : public 
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey1;
@@ -163,7 +165,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyDisableCollisionBetween : public 
  * initializing the simulation.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Source Bone", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySourceBone : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodySourceBone : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -175,7 +177,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySourceBone : public
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -188,7 +190,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySourceBone : public
  * Sets what bone is targeted by the simulation - i.e. where the simulation output is written to.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Target Bone", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyTargetBone : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodyTargetBone : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -200,7 +202,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyTargetBone : public
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -216,7 +218,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyTargetBone : public
  * unusable - the flags that enable/disable all end up getting reset if the user attempts to change them.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Data", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySparseData : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodySparseData : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -227,7 +229,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySparseData : public
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -240,7 +242,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySparseData : public
  * Sets the kinematic target for a body - note that this won't actually make the body kinematic
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Kinematic Target", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyKinematicTarget : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodyKinematicTarget : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -251,7 +253,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyKinematicTarget : p
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -268,7 +270,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyKinematicTarget : p
  * Danny TODO explain the different between kinematic and static
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Movement Mode", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodyMovementType : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -279,7 +281,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : publ
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -292,7 +294,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : publ
  * Sets what collision mode is used for this body
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Collision Mode", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyCollisionType : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodyCollisionType : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -303,7 +305,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyCollisionType : pub
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -316,7 +318,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyCollisionType : pub
  * Sets the multiplier on gravity that should be applied to the body.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Gravity Multiplier", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyGravityMultiplier : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodyGravityMultiplier : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -327,7 +329,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyGravityMultiplier :
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -341,7 +343,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyGravityMultiplier :
  * Danny TODO implement
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Physics Blend Weight", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -352,7 +354,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight 
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -366,7 +368,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight 
  * targets are set. Investigate propagating that into the rest of Physics Control.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Use Skeletal Animation", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -377,7 +379,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimatio
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -392,7 +394,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimatio
  * Danny TODO - check the implementation, and also can we auto-calculate this at runtime?
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Update Kinematic From Simulation", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -403,7 +405,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFrom
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -418,7 +420,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFrom
  * Danny TODO - check the implementation, and also can we auto-calculate this at runtime?
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Damping", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyDamping : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetPhysicsBodyDamping : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -429,7 +431,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyDamping : public FR
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
@@ -441,3 +443,4 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyDamping : public FR
 	float AngularDamping = 0;
 };
 
+#undef UE_API

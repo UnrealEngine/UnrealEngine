@@ -8,6 +8,8 @@
 #include "MassLookAtTypes.h"
 #include "MassLookAtSubsystem.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 USTRUCT(BlueprintType)
 struct FMassLookAtRequestHandle
 {
@@ -23,8 +25,8 @@ struct FMassLookAtRequestHandle
 /**
  * Subsystem that keeps track of the LookAt targets
  */
-UCLASS()
-class MASSAIBEHAVIOR_API UMassLookAtSubsystem : public UMassTickableSubsystemBase
+UCLASS(MinimalAPI)
+class UMassLookAtSubsystem : public UMassTickableSubsystemBase
 {
 	GENERATED_BODY()
 
@@ -50,7 +52,7 @@ public:
 	 * Method will log an error if it fails (e.g., no associated mass entity).
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LookAt", meta = (ReturnDisplayName="Request Handle"))
-	FMassLookAtRequestHandle CreateLookAtPositionRequest(AActor* ViewerActor
+	UE_API FMassLookAtRequestHandle CreateLookAtPositionRequest(AActor* ViewerActor
 		, FMassLookAtPriority Priority
 		, FVector TargetLocation
 		, EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular
@@ -67,7 +69,7 @@ public:
 	 * Method will log an error if it fails (e.g., no associated mass entity for viewer)
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LookAt", meta = (ReturnDisplayName="Request Handle"))
-	FMassLookAtRequestHandle CreateLookAtActorRequest(AActor* ViewerActor
+	UE_API FMassLookAtRequestHandle CreateLookAtActorRequest(AActor* ViewerActor
 		, FMassLookAtPriority Priority
 		, AActor* TargetActor
 		, EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular
@@ -78,7 +80,7 @@ public:
 	 * Method will log an error if it fails (e.g., invalid request handle).
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LookAt")
-	void DeleteRequest(FMassLookAtRequestHandle RequestHandle) const;
+	UE_API void DeleteRequest(FMassLookAtRequestHandle RequestHandle) const;
 
 	/**
 	 * Appends the provided requests to the active ones, then updates the LookAt fragments
@@ -86,7 +88,7 @@ public:
 	 * @param InContext Context that is used to push deferred commands
 	 * @param InRequests List of new request to register
 	 */
-	void RegisterRequests(const FMassExecutionContext& InContext, TArray<FRequest>&& InRequests);
+	UE_API void RegisterRequests(const FMassExecutionContext& InContext, TArray<FRequest>&& InRequests);
 
 	/**
 	 * Unregisters the provided requests from the list of active ones, then updates the LookAt fragments
@@ -94,7 +96,7 @@ public:
 	 * @param InContext Context that is used to push deferred commands
 	 * @param InRequests List of request to unregister
 	 */
-	void UnregisterRequests(const FMassExecutionContext& InContext, TConstArrayView<FMassEntityHandle> InRequests);
+	UE_API void UnregisterRequests(const FMassExecutionContext& InContext, TConstArrayView<FMassEntityHandle> InRequests);
 
 	/**
 	 * Adds new item to the grid for a given entity handle representing a LookAt target.
@@ -185,13 +187,13 @@ public:
 
 #if WITH_MASSGAMEPLAY_DEBUG
 	/** @return String detailing all requests registered for a given entity. */
-	FString DebugGetRequestsString(FMassEntityHandle InEntity) const;
+	UE_API FString DebugGetRequestsString(FMassEntityHandle InEntity) const;
 #endif
 
 protected:
 
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual TStatId GetStatId() const override;
 
 private:
 
@@ -199,7 +201,7 @@ private:
 	 * Called after registering/unregistering requests to update the LookAtFragment of all viewer entities
 	 * referenced in those requests
 	 */
-	void UpdateLookAts(const FMassExecutionContext& Context, TConstArrayView<int32> DirtyViewers);
+	UE_API void UpdateLookAts(const FMassExecutionContext& Context, TConstArrayView<int32> DirtyViewers);
 
 	/** Struct to facilitate processing request per viewer entity. */
 	struct FViewerRequest
@@ -242,3 +244,5 @@ struct TMassExternalSubsystemTraits<UMassLookAtSubsystem>
 		ThreadSafeWrite = false, // hash grid not safe
 	};
 };
+
+#undef UE_API

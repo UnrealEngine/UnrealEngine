@@ -8,15 +8,17 @@
 #include "StructUtils/InstancedStruct.h"
 #include "OutputFloatColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 USTRUCT(DisplayName = "Output Float", Meta = (Category = "Output", Tooltip = "A column which writes a Float value."))
-struct CHOOSER_API FOutputFloatColumn : public FChooserColumnBase
+struct FOutputFloatColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	public:
-	FOutputFloatColumn();
+	UE_API FOutputFloatColumn();
 	virtual bool HasFilters() const override { return false; }
 	virtual bool HasOutputs() const override { return true; }
-	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
+	UE_API virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
 	
 	UPROPERTY(EditAnywhere, Meta = (ExcludeBaseStruct, NoClear, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase", ToolTip="The Float property this column will write to"), Category = "Hidden")
 	FInstancedStruct InputValue;
@@ -24,8 +26,8 @@ struct CHOOSER_API FOutputFloatColumn : public FChooserColumnBase
 #if WITH_EDITOR
 	mutable double TestValue=false;
 
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 	virtual void CopyFallback(FChooserColumnBase& SourceColumn) override { FallbackValue = static_cast<FOutputFloatColumn&>(SourceColumn).FallbackValue; }
 #endif
 	
@@ -53,3 +55,5 @@ struct CHOOSER_API FOutputFloatColumn : public FChooserColumnBase
 
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterFloatBase);
 };
+
+#undef UE_API

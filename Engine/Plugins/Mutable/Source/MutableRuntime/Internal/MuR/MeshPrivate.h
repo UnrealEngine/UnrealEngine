@@ -90,7 +90,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	class UntypedMeshBufferIteratorConst;
 
-	class MUTABLERUNTIME_API UntypedMeshBufferIterator 
+	class UntypedMeshBufferIterator 
 	{
 	public:
 		inline UntypedMeshBufferIterator()
@@ -293,7 +293,7 @@ namespace mu
 	class MeshBufferIteratorConst;
 
 	template<EMeshBufferFormat FORMAT, class CTYPE, int32 COMPONENTS>
-	class MUTABLERUNTIME_API MeshBufferIterator : public UntypedMeshBufferIterator
+	class MeshBufferIterator : public UntypedMeshBufferIterator
 	{
 	public:
 		inline MeshBufferIterator
@@ -365,7 +365,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//! Class to iterate a specific BufferIndex ChannelIndex of unknown type
 	//---------------------------------------------------------------------------------------------
-	class MUTABLERUNTIME_API UntypedMeshBufferIteratorConst
+	class UntypedMeshBufferIteratorConst
 	{
 	public:
 
@@ -561,7 +561,7 @@ namespace mu
 	//! Class to iterate a specific BufferIndex ChannelIndex of a constant BufferIndex set
 	//---------------------------------------------------------------------------------------------
 	template<EMeshBufferFormat FORMAT, class CTYPE, int32 COMPONENTS>
-	class MUTABLERUNTIME_API MeshBufferIteratorConst : public UntypedMeshBufferIteratorConst
+	class MeshBufferIteratorConst : public UntypedMeshBufferIteratorConst
 	{
 	public:
 
@@ -638,7 +638,7 @@ namespace mu
 	/** Iterator for vertex Ids.
 	* The lifecycle of the iterator cannot exceed the mesh lifecycle. 
 	*/
-	class MUTABLERUNTIME_API MeshVertexIdIteratorConst
+	class MeshVertexIdIteratorConst
 	{
 	private:
 

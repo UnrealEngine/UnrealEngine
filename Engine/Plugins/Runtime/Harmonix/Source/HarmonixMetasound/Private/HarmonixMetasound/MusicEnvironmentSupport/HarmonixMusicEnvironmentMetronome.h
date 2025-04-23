@@ -9,6 +9,8 @@
 
 #include "HarmonixMusicEnvironmentMetronome.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 class UAudioComponent;
 class UMetaSoundSourceBuilder;
 class UMusicClockComponent;
@@ -20,43 +22,43 @@ class AActor;
  * Implementation of the generic MusicEnvironmentSubsystem's metronome interface. So that subsystem
  * can create metronomes based on the Harmonix tech.
  */
-UCLASS()
-class HARMONIXMETASOUND_API UHarmonixMusicEnvironmentMetronome : public UObject, public IMusicEnvironmentMetronome
+UCLASS(MinimalAPI)
+class UHarmonixMusicEnvironmentMetronome : public UObject, public IMusicEnvironmentMetronome
 {
 	GENERATED_BODY()
 	
 public:
-	virtual bool Initialize(UWorld* InWorld) override;
-	virtual void Tick(float DeltaSecs) override;
-	virtual void Start(double FromSeconds = 0.0) override;
-	virtual void Seek(double ToSeconds) override;
-	virtual void Stop() override;
-	virtual void Pause() override;
-	virtual void Resume() override;
+	UE_API virtual bool Initialize(UWorld* InWorld) override;
+	UE_API virtual void Tick(float DeltaSecs) override;
+	UE_API virtual void Start(double FromSeconds = 0.0) override;
+	UE_API virtual void Seek(double ToSeconds) override;
+	UE_API virtual void Stop() override;
+	UE_API virtual void Pause() override;
+	UE_API virtual void Resume() override;
 
-	virtual float GetCurrentTempo() const override;
-	virtual float GetCurrentVolume() const override;
-	virtual float GetCurrentSpeed() const override;
-	virtual double GetCurrentPositionSeconds() const override;
-	virtual bool IsMuted() const override;
+	UE_API virtual float GetCurrentTempo() const override;
+	UE_API virtual float GetCurrentVolume() const override;
+	UE_API virtual float GetCurrentSpeed() const override;
+	UE_API virtual double GetCurrentPositionSeconds() const override;
+	UE_API virtual bool IsMuted() const override;
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
-	virtual FMusicalTime GetMusicalTime() const override;
-	virtual int32 GetAbsoluteTickPosition() const override;
-	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
-	virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
-	virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const override;
+	UE_API virtual FMusicalTime GetMusicalTime() const override;
+	UE_API virtual int32 GetAbsoluteTickPosition() const override;
+	UE_API virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
+	UE_API virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
+	UE_API virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const override;
 	virtual bool CanAuditionInEditor() const override { return true; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	
 protected:
-	virtual void OnMusicMapSet() override;
-	virtual bool OnSetTempo(float Bpm) override;
-	virtual void OnSetSpeed(const float Speed) override;
-	virtual void OnSetVolume(float InVolume) override;
-	virtual void OnSetMuted(bool bNewMuted) override;
+	UE_API virtual void OnMusicMapSet() override;
+	UE_API virtual bool OnSetTempo(float Bpm) override;
+	UE_API virtual void OnSetSpeed(const float Speed) override;
+	UE_API virtual void OnSetVolume(float InVolume) override;
+	UE_API virtual void OnSetMuted(bool bNewMuted) override;
 	
 private:
 	UPROPERTY(Transient)
@@ -83,18 +85,19 @@ private:
 	float CurrentVolume = 1.0f;
 	FMusicalTime MusicalTimeWhenStarted;
 	
-	bool BuildAndStartMetasound(UWorld* InWorld);
-	bool RebuildMidiFile();
-	bool BuildMetasound();
-	FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, UMidiFile* MidiFile) const;
-	FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, const float Value) const;
-	FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, const bool Value) const;
-	FMetaSoundBuilderNodeOutputHandle AddGraphInputTrigger(const FName& InputName) const;
-	bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const int32 Value) const;
-	bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const float Value) const;
-	bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const TArray<float>& Values) const;
-	bool ConnectGraphInputToNodeInput(const FName& GraphInputName, const FMetaSoundNodeHandle& Node, const FName& NodeInputName) const;
-	bool ConnectNodeOutputToGraphOutput(const FMetaSoundNodeHandle& Node, const FName& NodeOutputName, const FName& GraphOutputName) const;
-	bool ConnectNodes(const FMetaSoundNodeHandle& SourceNode, const FName& OutName, const FMetaSoundNodeHandle& DestinationNode, const FName& InName) const;
+	UE_API bool BuildAndStartMetasound(UWorld* InWorld);
+	UE_API bool RebuildMidiFile();
+	UE_API bool BuildMetasound();
+	UE_API FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, UMidiFile* MidiFile) const;
+	UE_API FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, const float Value) const;
+	UE_API FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, const bool Value) const;
+	UE_API FMetaSoundBuilderNodeOutputHandle AddGraphInputTrigger(const FName& InputName) const;
+	UE_API bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const int32 Value) const;
+	UE_API bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const float Value) const;
+	UE_API bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const TArray<float>& Values) const;
+	UE_API bool ConnectGraphInputToNodeInput(const FName& GraphInputName, const FMetaSoundNodeHandle& Node, const FName& NodeInputName) const;
+	UE_API bool ConnectNodeOutputToGraphOutput(const FMetaSoundNodeHandle& Node, const FName& NodeOutputName, const FName& GraphOutputName) const;
+	UE_API bool ConnectNodes(const FMetaSoundNodeHandle& SourceNode, const FName& OutName, const FMetaSoundNodeHandle& DestinationNode, const FName& InName) const;
 };
 
+#undef UE_API

@@ -12,6 +12,8 @@
 
 #include "MovementUtils.generated.h"
 
+#define UE_API MOVER_API
+
 struct FMovementRecord;
 class UMoverComponent;
 
@@ -23,7 +25,7 @@ namespace UE::MoverUtils
 
 /** Encapsulates detailed trajectory sample info, from a move that has already occurred or one projected into the future */
 USTRUCT(BlueprintType)
-struct MOVER_API FTrajectorySampleInfo
+struct FTrajectorySampleInfo
 {
 	GENERATED_BODY()
 
@@ -50,7 +52,7 @@ struct MOVER_API FTrajectorySampleInfo
 
 // Input parameters for compute velocity function
 USTRUCT(BlueprintType)
-struct MOVER_API FComputeVelocityParams
+struct FComputeVelocityParams
 {
 	GENERATED_BODY()
 	
@@ -91,7 +93,7 @@ struct MOVER_API FComputeVelocityParams
 
 // Input parameters for ComputeCombinedVelocity()
 USTRUCT(BlueprintType)
-struct MOVER_API FComputeCombinedVelocityParams
+struct FComputeCombinedVelocityParams
 {
 	GENERATED_BODY()
 	
@@ -130,8 +132,8 @@ struct MOVER_API FComputeCombinedVelocityParams
 /**
  * MovementUtils: a collection of stateless static BP-accessible functions for a variety of movement-related operations
  */
-UCLASS()
-class MOVER_API UMovementUtils : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMovementUtils : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -146,15 +148,15 @@ public:
 	
 	/** Checks whether a given velocity is exceeding a maximum speed, with some leeway to account for numeric imprecision */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static bool IsExceedingMaxSpeed(const FVector& Velocity, float InMaxSpeed);
+	static UE_API bool IsExceedingMaxSpeed(const FVector& Velocity, float InMaxSpeed);
 
 	/** Returns new ground-based velocity (worldspace) based on previous state, movement intent (worldspace), and movement settings */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-    static FVector ComputeVelocity(const FComputeVelocityParams& InParams);
+    static UE_API FVector ComputeVelocity(const FComputeVelocityParams& InParams);
 
 	/** Returns new velocity based on previous state, movement intent, movement mode's influence and movement settings */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-    static FVector ComputeCombinedVelocity(const FComputeCombinedVelocityParams& InParams);
+    static UE_API FVector ComputeCombinedVelocity(const FComputeCombinedVelocityParams& InParams);
 
 	/** Returns velocity (units per second) contributed by gravitational acceleration over a given time */
 	UFUNCTION(BlueprintCallable, Category=Mover)
@@ -162,21 +164,21 @@ public:
 
 	/** Returns the up direction deduced from gravity acceleration, but defaults to mover constants up direction if zero */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	static FVector DeduceUpDirectionFromGravity(const FVector& GravityAcceleration);
+	static UE_API FVector DeduceUpDirectionFromGravity(const FVector& GravityAcceleration);
 
 	/** Checks whether a given velocity is strong enough to lift off against gravity */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	static bool CanEscapeGravity(const FVector& PriorVelocity, const FVector& NewVelocity, const FVector& GravityAccel, float DeltaSeconds);
+	static UE_API bool CanEscapeGravity(const FVector& PriorVelocity, const FVector& NewVelocity, const FVector& GravityAccel, float DeltaSeconds);
 
 	/** Ensures input Vector (typically a velocity, acceleration, or move delta) is limited to a movement plane. 
 	* @param bMaintainMagnitude - if true, vector will be scaled after projection in an attempt to keep magnitude the same 
 	*/
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector ConstrainToPlane(const FVector& Vector, const FPlane& MovementPlane, bool bMaintainMagnitude=true);
+	static UE_API FVector ConstrainToPlane(const FVector& Vector, const FPlane& MovementPlane, bool bMaintainMagnitude=true);
 
 	/** Converts intended orientation into orientation rotated by out current gravity */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FRotator ApplyGravityToOrientationIntent(const FRotator& IntendedOrientation, const FQuat& WorldToGravity, bool bStayVertical = true);
+	static UE_API FRotator ApplyGravityToOrientationIntent(const FRotator& IntendedOrientation, const FQuat& WorldToGravity, bool bStayVertical = true);
 
 	/** Project a vector onto the floor defined by the gravity direction. */
 	UFUNCTION(BlueprintCallable, Category = Mover)
@@ -193,24 +195,24 @@ public:
 
 	/** Returns an alternative move delta to slide along a surface, based on parameters describing a blocked attempted move */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	static FVector ComputeSlideDelta(const FMovingComponentSet& MovingComps, const FVector& Delta, const float PctOfDeltaToMove, const FVector& Normal, const FHitResult& Hit);
+	static UE_API FVector ComputeSlideDelta(const FMovingComponentSet& MovingComps, const FVector& Delta, const float PctOfDeltaToMove, const FVector& Normal, const FHitResult& Hit);
 
 	/** Returns an alternative move delta when we are in contact with 2 surfaces */
-	static FVector ComputeTwoWallAdjustedDelta(const FMovingComponentSet& MovingComps, const FVector& MoveDelta, const FHitResult& Hit, const FVector& OldHitNormal);
+	static UE_API FVector ComputeTwoWallAdjustedDelta(const FMovingComponentSet& MovingComps, const FVector& MoveDelta, const FHitResult& Hit, const FVector& OldHitNormal);
 
 	/**
 	 * Attempts to move a component along a surface. Returns the percent of time applied, with 0.0 meaning no movement occurred.
 	 * Note: This function takes a movement record that collects moves applied to the actor see @FMovementRecord
 	 */
 	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Move To Slide Along Surface (Movement Record)"))
-	static float TryMoveToSlideAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(Ref) FHitResult& Hit, bool bHandleImpact, UPARAM(Ref) FMovementRecord& MoveRecord);
+	static UE_API float TryMoveToSlideAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(Ref) FHitResult& Hit, bool bHandleImpact, UPARAM(Ref) FMovementRecord& MoveRecord);
 
 	/**
 	 * Attempts to move a component along a surface. Returns the percent of time applied, with 0.0 meaning no movement occurred.
 	 * Note: This function doesn't update a movement record so velocity should be gathered/set using a different method
 	 */
 	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Move To Slide Along Surface (No Movement Record)"))
-	static float TryMoveToSlideAlongSurfaceNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(Ref) FHitResult& Hit, bool bHandleImpact);
+	static UE_API float TryMoveToSlideAlongSurfaceNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(Ref) FHitResult& Hit, bool bHandleImpact);
 
 	// Component movement
 
@@ -231,7 +233,7 @@ public:
 	 * @return Returns the percent of the move applied 0 to 1, where 1 represents the whole move being applied
 	 */
 	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Safe Move And Slide (Movement Record)"))
-	static float TrySafeMoveAndSlideUpdatedComponent(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport, UPARAM(Ref) FMovementRecord& MoveRecord, bool bSlideAlongSurface = true);
+	static UE_API float TrySafeMoveAndSlideUpdatedComponent(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport, UPARAM(Ref) FMovementRecord& MoveRecord, bool bSlideAlongSurface = true);
 
 	/**
  	 * Attempts to move a component and resolve any penetration issues with the proposed move Delta.
@@ -249,45 +251,45 @@ public:
  	 * @return Returns the percent of the move applied 0 to 1, where 1 represents the whole move being applied
  	 */
 	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Safe Move And Slide (No Movement Record)"))
-	static float TrySafeMoveAndSlideUpdatedComponentNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport, bool bSlideAlongSurface = true);
+	static UE_API float TrySafeMoveAndSlideUpdatedComponentNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport, bool bSlideAlongSurface = true);
 	
 	/**
 	 * Attempts to move a component and resolve any penetration issues with the proposed move Delta
 	 * Note: This function takes a movement record that collects moves applied to the actor see @FMovementRecord
 	 */
 	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Safe Move Updated Component (Movement Record)"))
-	static bool TrySafeMoveUpdatedComponent(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport, UPARAM(Ref) FMovementRecord& MoveRecord);
+	static UE_API bool TrySafeMoveUpdatedComponent(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport, UPARAM(Ref) FMovementRecord& MoveRecord);
 	
 	/**
  	 * Attempts to move a component and resolve any penetration issues with the proposed move Delta
  	 * Note: This function doesn't update a movement record so velocity should be gathered/set using a different method
  	 */
 	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Safe Move Updated Component (No Movement Record)"))
-	static bool TrySafeMoveUpdatedComponentNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport);
+	static UE_API bool TrySafeMoveUpdatedComponentNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport);
 
 	/** Returns a movement step that should get the subject of the hit result out of an initial penetration condition */
-	static FVector ComputePenetrationAdjustment(const FHitResult& Hit);
+	static UE_API FVector ComputePenetrationAdjustment(const FHitResult& Hit);
 	
 	/** Attempts to move out of a situation where the component is stuck in geometry, using a suggested adjustment to start. */
-	static bool TryMoveToResolvePenetration(const FMovingComponentSet& MovingComps, EMoveComponentFlags MoveComponentFlags, const FVector& ProposedAdjustment, const FHitResult& Hit, const FQuat& NewRotationQuat, FMovementRecord& MoveRecord);
-	static void InitCollisionParams(const UPrimitiveComponent* UpdatedPrimitive, FCollisionQueryParams& OutParams, FCollisionResponseParams& OutResponseParam);
-	static bool OverlapTest(const USceneComponent* UpdatedComponent, const UPrimitiveComponent* UpdatedPrimitive, const FVector& Location, const FQuat& RotationQuat, const ECollisionChannel CollisionChannel, const FCollisionShape& CollisionShape, const AActor* IgnoreActor);
+	static UE_API bool TryMoveToResolvePenetration(const FMovingComponentSet& MovingComps, EMoveComponentFlags MoveComponentFlags, const FVector& ProposedAdjustment, const FHitResult& Hit, const FQuat& NewRotationQuat, FMovementRecord& MoveRecord);
+	static UE_API void InitCollisionParams(const UPrimitiveComponent* UpdatedPrimitive, FCollisionQueryParams& OutParams, FCollisionResponseParams& OutResponseParam);
+	static UE_API bool OverlapTest(const USceneComponent* UpdatedComponent, const UPrimitiveComponent* UpdatedPrimitive, const FVector& Location, const FQuat& RotationQuat, const ECollisionChannel CollisionChannel, const FCollisionShape& CollisionShape, const AActor* IgnoreActor);
 
 	/** Computes velocity based on start and end positions over time */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector ComputeVelocityFromPositions(const FVector& FromPos, const FVector& ToPos, float DeltaSeconds);
+	static UE_API FVector ComputeVelocityFromPositions(const FVector& FromPos, const FVector& ToPos, float DeltaSeconds);
 
 	/** Computes the angular velocity needed to change from one orientation to another within a time frame. Use the optional TurningRateLimit to clamp to a maximum step (negative=unlimited). */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FRotator ComputeAngularVelocity(const FRotator& From, const FRotator& To, const FQuat& WorldToGravity, float DeltaSeconds, float TurningRateLimit=-1.f);
+	static UE_API FRotator ComputeAngularVelocity(const FRotator& From, const FRotator& To, const FQuat& WorldToGravity, float DeltaSeconds, float TurningRateLimit=-1.f);
 
 	/** Computes the directional movement intent based on input vector and associated type */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector ComputeDirectionIntent(const FVector& MoveInput, EMoveInputType MoveInputType, float MaxSpeed);
+	static UE_API FVector ComputeDirectionIntent(const FVector& MoveInput, EMoveInputType MoveInputType, float MaxSpeed);
 
 	/** Returns whether this rotator representing angular velocity has any non-zero values. This function exists due to FRotator::IsZero queries performing undesired wrapping and clamping. */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static bool IsAngularVelocityZero(const FRotator& AngularVelocity);
+	static UE_API bool IsAngularVelocityZero(const FRotator& AngularVelocity);
 
 	/**
 	 * Try to find an acceptable non-colliding location to place TestActor as close to possible to TestLocation. Expects TestLocation to be a valid location inside the level.
@@ -295,11 +297,11 @@ public:
 	 * Returns false if no suitable location could be found, in which case TestLocation is unmodified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static bool FindTeleportSpot(const UMoverComponent* MoverComp, UPARAM(Ref) FVector& TestLocation, FRotator TestRotation);
+	static UE_API bool FindTeleportSpot(const UMoverComponent* MoverComp, UPARAM(Ref) FVector& TestLocation, FRotator TestRotation);
 
 	/** Returns whether MoverComp's Actor would encroach at TestLocation on something that blocks it. */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static bool TestEncroachment(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation);
+	static UE_API bool TestEncroachment(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation);
 
 	/** 
 	 * Returns whether MoverComp's Actor would encroach at TestLocation on something that blocks it.
@@ -307,7 +309,7 @@ public:
 	 * OutProposedAdjustment will be zero'd if there's no blockage or an adjustment could not be found.
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static bool TestEncroachmentAndAdjust(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation, FVector& OutProposedAdjustment);
+	static UE_API bool TestEncroachmentAndAdjust(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation, FVector& OutProposedAdjustment);
 
 
 	// Internal functions - not meant to be called outside of this library
@@ -315,14 +317,14 @@ public:
 	/** Internal function that other move functions use to perform all actual component movement and retrieve results
 	 *  Note: This function moves the character directly and should only be used if needed. Consider using something like TrySafeMoveUpdatedComponent.
 	 */
-	static bool TryMoveUpdatedComponent_Internal(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, EMoveComponentFlags MoveComponentFlags, FHitResult* OutHit, ETeleportType Teleport);
+	static UE_API bool TryMoveUpdatedComponent_Internal(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, EMoveComponentFlags MoveComponentFlags, FHitResult* OutHit, ETeleportType Teleport);
 
 	// Internal function for testing whether a Mover actor would encroach at a test location
-	static bool TestEncroachment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, const TArray<AActor*>& IgnoreActors);
+	static UE_API bool TestEncroachment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, const TArray<AActor*>& IgnoreActors);
 
 
 	// Internal function for testing whether a Mover actor would encroach at a test location, and computes a proposed adjustment where they won't encroach (if found).
-	static bool TestEncroachmentWithAdjustment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, const TArray<AActor*>& IgnoreActors, OUT FVector& OutProposedAdjustment);
+	static UE_API bool TestEncroachmentWithAdjustment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, const TArray<AActor*>& IgnoreActors, OUT FVector& OutProposedAdjustment);
 
 };
 
@@ -371,3 +373,5 @@ const ComponentType* UMovementUtils::GetOriginalComponentType(const AActor* Move
 
 	return OriginalComponent;
 }
+
+#undef UE_API

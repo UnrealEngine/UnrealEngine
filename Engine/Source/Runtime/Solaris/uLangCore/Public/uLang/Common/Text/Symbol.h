@@ -8,6 +8,8 @@
 #include "uLang/Common/Misc/Optional.h"
 #include "uLang/Common/Text/UTF8String.h"
 
+#define UE_API ULANGCORE_API
+
 namespace uLang
 {
 
@@ -20,30 +22,30 @@ enum { SymbolId_Null = 0 };
 class CSymbol;
 
 /// Database keeping track of symbols and their text equivalent
-class ULANGCORE_API CSymbolTable : public CSharedMix
+class CSymbolTable : public CSharedMix
 {
 public:
     /// @param NumHashBuckets How many hash buckets are used for lookup by text (use 0 to disable text lookup)
     /// @param IdChunkShift   2^IdChunkShift pointers are stored in a chunk for lookup by id (use 0 to disable id lookup)
-    CSymbolTable(uint32_t NumHashBuckets = 1024, uint32_t IdChunkShift = 10);
+    UE_API CSymbolTable(uint32_t NumHashBuckets = 1024, uint32_t IdChunkShift = 10);
 
-    ~CSymbolTable();
+    UE_API ~CSymbolTable();
 
     /// Gets a symbol by id - id must exist
     CSymbol Get(SymbolId Id) const;
 
     /// Looks up a symbol by text
-    TOptional<CSymbol> Find(const CUTF8StringView& Text, bool bIsGenerated = false) const;
+    UE_API TOptional<CSymbol> Find(const CUTF8StringView& Text, bool bIsGenerated = false) const;
 
     /// Looks up a symbol by text, and if not present yet, adds it. Return empty optional if text is to long.
-    TOptional<CSymbol> Add(const CUTF8StringView& Text, bool bIsGenerated = false);
+    UE_API TOptional<CSymbol> Add(const CUTF8StringView& Text, bool bIsGenerated = false);
 
     /// Looks up a symbol by text, and if not present yet, adds it. Asserts if text is to long.
-    CSymbol AddChecked(const CUTF8StringView& Text, bool bIsGenerated = false);
+    UE_API CSymbol AddChecked(const CUTF8StringView& Text, bool bIsGenerated = false);
 
     /// Remaps a symbol from another symbol table to this symbol table
     /// I.e. symbol tables are merged by iterating through all symbols of one table and re-adding them to the other table
-    void ReAdd(CSymbol& Symbol);
+    UE_API void ReAdd(CSymbol& Symbol);
 
     /// The max length of a symbol.
     static constexpr uint32_t MaxSymbolLength = 1024; // A symbol can be accepted here, but fail later in the compiler due to name transformations.   
@@ -72,9 +74,9 @@ private:
         }
     };
 
-    uint32_t       GetBucketIndex(const CUTF8StringView& Text) const;
-    const SEntry * AddInternal(const CUTF8StringView& Text, uint32_t BucketIndex, bool bIsGenerated);
-    const SEntry * FindOrAddInternal(const CUTF8StringView& Text, bool bIsGenerated);
+    UE_API uint32_t       GetBucketIndex(const CUTF8StringView& Text) const;
+    UE_API const SEntry * AddInternal(const CUTF8StringView& Text, uint32_t BucketIndex, bool bIsGenerated);
+    UE_API const SEntry * FindOrAddInternal(const CUTF8StringView& Text, bool bIsGenerated);
 
     // No copying allowed
     CSymbolTable(const CSymbolTable&) = delete;
@@ -87,7 +89,7 @@ private:
     uint32_t         _IdChunkShift;   ///< 2^_IdLookupChunkShift pointers are stored per chunk
     SymbolId         _HighestUsedId;  ///< Highest id used so far in this table
 
-    static const SEntry _EntryNull; ///< Entry representing the null symbol (= empty string)
+    static UE_API const SEntry _EntryNull; ///< Entry representing the null symbol (= empty string)
 };
 
 /// Symbol representing a text string with an associated id
@@ -144,3 +146,5 @@ ULANG_FORCEINLINE CSymbol CSymbolTable::Get(SymbolId Id) const
 }
 
 }
+
+#undef UE_API

@@ -7,14 +7,16 @@
 #include "Misc/Guid.h"
 #include "ZoneGraphTypes.generated.h"
 
+#define UE_API ZONEGRAPH_API
+
 ZONEGRAPH_API DECLARE_LOG_CATEGORY_EXTERN(LogZoneGraph, Warning, All);
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneHandle
+struct FZoneHandle
 {
 	GENERATED_BODY()
 
-	static const FZoneHandle Invalid;
+	static UE_API const FZoneHandle Invalid;
 
 	FZoneHandle() = default;
 	explicit FZoneHandle(uint32 InIndex) : Index(InIndex) {}
@@ -41,11 +43,11 @@ enum class EZoneGraphTags
 };
 
 USTRUCT(BlueprintType)
-struct ZONEGRAPH_API FZoneGraphTag
+struct FZoneGraphTag
 {
 	GENERATED_BODY()
 
-	static const FZoneGraphTag None;
+	static UE_API const FZoneGraphTag None;
 
 	FZoneGraphTag() = default;
 	
@@ -86,7 +88,7 @@ struct ZONEGRAPH_API FZoneGraphTag
 	friend struct FZoneGraphTagMask;
 
 private:
-	static const uint8 NoneValue;
+	static UE_API const uint8 NoneValue;
 
 	UPROPERTY(Category = Zone, EditAnywhere, BlueprintReadWrite, meta = (AllowPrivateAccess = "true"))
 	uint8 Bit = NoneValue;
@@ -101,12 +103,12 @@ enum class EZoneLaneTagMaskComparison : uint8
 };
 
 USTRUCT(BlueprintType)
-struct ZONEGRAPH_API FZoneGraphTagMask
+struct FZoneGraphTagMask
 {
 	GENERATED_BODY()
 
-	static const FZoneGraphTagMask All;
-	static const FZoneGraphTagMask None;
+	static UE_API const FZoneGraphTagMask All;
+	static UE_API const FZoneGraphTagMask None;
 
 	FZoneGraphTagMask() = default;
 	FZoneGraphTagMask(const FZoneGraphTag InTag) : Mask(uint32(1) << InTag.Bit) {}
@@ -193,7 +195,7 @@ private:
 // Filter passes if any of the 'AnyTags', and all of the 'AllTags', and none of the 'NotTags' are present.
 // Setting include or exclude tags to None, will skip that particular check.
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphTagFilter
+struct FZoneGraphTagFilter
 {
 	GENERATED_BODY()
 
@@ -218,7 +220,7 @@ struct ZONEGRAPH_API FZoneGraphTagFilter
 };
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphTagInfo
+struct FZoneGraphTagInfo
 {
 	GENERATED_BODY()
 
@@ -244,7 +246,7 @@ enum class EZoneLaneDirection : uint8
 
 // Describes single lane.
 USTRUCT(BlueprintType)
-struct ZONEGRAPH_API FZoneLaneDesc
+struct FZoneLaneDesc
 {
 	GENERATED_BODY()
 
@@ -260,12 +262,12 @@ struct ZONEGRAPH_API FZoneLaneDesc
 	UPROPERTY(Category = Lane, EditAnywhere, BlueprintReadOnly)
 	FZoneGraphTagMask Tags = FZoneGraphTagMask(1);	// Default Tag
 
-	bool operator==(const FZoneLaneDesc& Other) const;
+	UE_API bool operator==(const FZoneLaneDesc& Other) const;
 };
 
 // Describes template of multiple parallel lanes, created in settings.
 USTRUCT()
-struct ZONEGRAPH_API FZoneLaneProfile
+struct FZoneLaneProfile
 {
 	GENERATED_BODY()
 
@@ -286,10 +288,10 @@ struct ZONEGRAPH_API FZoneLaneProfile
 	}
 
 	// Returns true of the profile is symmetrical.
-	bool IsSymmetrical() const;
+	UE_API bool IsSymmetrical() const;
 
 	// Reverses the lane profile. The lanes array will be reversed, as well as the lane directions. 
-	void ReverseLanes();
+	UE_API void ReverseLanes();
 
 	UPROPERTY(Category = Lane, EditAnywhere)
 	FName Name;
@@ -303,7 +305,7 @@ struct ZONEGRAPH_API FZoneLaneProfile
 
 // Reference to a lane profile.
 USTRUCT(BlueprintType)
-struct ZONEGRAPH_API FZoneLaneProfileRef
+struct FZoneLaneProfileRef
 {
 	GENERATED_BODY()
 
@@ -363,7 +365,7 @@ enum class EZoneLaneLinkFlags : uint8
 ENUM_CLASS_FLAGS(EZoneLaneLinkFlags)
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneLaneLinkData
+struct FZoneLaneLinkData
 {
 	GENERATED_BODY()
 
@@ -389,7 +391,7 @@ struct ZONEGRAPH_API FZoneLaneLinkData
 
 // TODO: We could replace *End with *Num, and use uint16. Begin probably needs to be int32/uint32
 USTRUCT()
-struct ZONEGRAPH_API FZoneLaneData
+struct FZoneLaneData
 {
 	GENERATED_BODY()
 
@@ -435,7 +437,7 @@ struct ZONEGRAPH_API FZoneLaneData
 };
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneData
+struct FZoneData
 {
 	GENERATED_BODY()
 
@@ -467,11 +469,11 @@ struct ZONEGRAPH_API FZoneData
 };
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphDataHandle
+struct FZoneGraphDataHandle
 {
 	GENERATED_BODY()
 
-	static const uint16 InvalidGeneration;	// 0
+	static UE_API const uint16 InvalidGeneration;	// 0
 
 	FZoneGraphDataHandle() = default;
 	FZoneGraphDataHandle(const uint16 InIndex, const uint16 InGeneration) : Index(InIndex), Generation(InGeneration) {}
@@ -507,7 +509,7 @@ struct ZONEGRAPH_API FZoneGraphDataHandle
 };
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphLaneHandle
+struct FZoneGraphLaneHandle
 {
 	GENERATED_BODY()
 
@@ -547,7 +549,7 @@ struct ZONEGRAPH_API FZoneGraphLaneHandle
 };
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphLaneLocation
+struct FZoneGraphLaneLocation
 {
 	GENERATED_BODY()
 		
@@ -626,7 +628,7 @@ struct FZoneGraphLaneSection
 
 /** Linked lane, used for query results. See also: FZoneLaneLinkData */
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphLinkedLane
+struct FZoneGraphLinkedLane
 {
 	GENERATED_BODY()
 
@@ -679,11 +681,11 @@ struct FZoneGraphLanePath
 };
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphStorage
+struct FZoneGraphStorage
 {
 	GENERATED_BODY()
 
-	void Reset();
+	UE_API void Reset();
 	const FZoneData& GetZoneDataFromLaneIndex(int32 LaneIndex) const { return Zones[Lanes[LaneIndex].ZoneIndex]; }
 
 	// All the zones.
@@ -766,41 +768,41 @@ enum class FZoneShapePointType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct ZONEGRAPH_API FZoneShapePoint
+struct FZoneShapePoint
 {
 	GENERATED_BODY()
 
-	static const uint8 InheritLaneProfile;
+	static UE_API const uint8 InheritLaneProfile;
 
 	FZoneShapePoint() : Type(FZoneShapePointType::Sharp), LaneProfile(InheritLaneProfile) {}
 	FZoneShapePoint(const FVector& InPosition) : Position(InPosition), Type(FZoneShapePointType::Sharp), LaneProfile(InheritLaneProfile) {}
 
 	/** Returns incoming Bezier control point. Adjust rotation. */
-	FVector GetInControlPoint() const;
+	UE_API FVector GetInControlPoint() const;
 
 	/** Returns outgoing Bezier control point. Adjust rotation. */
-	FVector GetOutControlPoint() const;
+	UE_API FVector GetOutControlPoint() const;
 
 	/** Sets incoming Bezier control point. Adjust rotation. */
-	void SetInControlPoint(const FVector& InPoint);
+	UE_API void SetInControlPoint(const FVector& InPoint);
 
 	/** Sets outgoing Bezier control point. Adjust rotation. */
-	void SetOutControlPoint(const FVector& InPoint);
+	UE_API void SetOutControlPoint(const FVector& InPoint);
 
 	/** Returns left edge of lane profile control point (similar relation as outgoing control point). Adjust rotation. */
-	FVector GetLaneProfileLeft() const;
+	UE_API FVector GetLaneProfileLeft() const;
 	
 	/** Returns right edge of lane profile control point (similar relation as incoming control point). Adjust rotation. */
-	FVector GetLaneProfileRight() const;
+	UE_API FVector GetLaneProfileRight() const;
 
 	/** Sets left edge of lane profile control point. */
-	void SetLaneProfileLeft(const FVector& InPoint);
+	UE_API void SetLaneProfileLeft(const FVector& InPoint);
 	
 	/** Returns right edge of lane profile control point. Adjust rotation. */
-	void SetLaneProfileRight(const FVector& InPoint);
+	UE_API void SetLaneProfileRight(const FVector& InPoint);
 
 	/** Sets rotation pitch/yaw to match Forward direction, and then uses Up direction to find roll angle. */
-	void SetRotationFromForwardAndUp(const FVector& Forward, const FVector& Up);
+	UE_API void SetRotationFromForwardAndUp(const FVector& Forward, const FVector& Up);
 
 	void SetLaneConnectionRestrictions(const EZoneShapeLaneConnectionRestrictions Restrictions) { LaneConnectionRestrictions = int32(Restrictions); }
 	EZoneShapeLaneConnectionRestrictions GetLaneConnectionRestrictions() const { return EZoneShapeLaneConnectionRestrictions(LaneConnectionRestrictions); }
@@ -850,7 +852,7 @@ struct ZONEGRAPH_API FZoneShapePoint
 
 // Shape connectors represent locations where shapes can be connected together.
 USTRUCT()
-struct ZONEGRAPH_API FZoneShapeConnector
+struct FZoneShapeConnector
 {
 	GENERATED_BODY()
 
@@ -885,7 +887,7 @@ struct ZONEGRAPH_API FZoneShapeConnector
 
 // Connection between two shape connectors.
 USTRUCT()
-struct ZONEGRAPH_API FZoneShapeConnection
+struct FZoneShapeConnection
 {
 	GENERATED_BODY()
 
@@ -900,7 +902,7 @@ struct ZONEGRAPH_API FZoneShapeConnection
 
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphTessellationSettings
+struct FZoneGraphTessellationSettings
 {
 	GENERATED_BODY()
 
@@ -922,7 +924,7 @@ enum class EZoneGraphLaneRoutingCountRule : uint8
 };
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphLaneRoutingRule
+struct FZoneGraphLaneRoutingRule
 {
 	GENERATED_BODY()
 
@@ -952,15 +954,15 @@ struct ZONEGRAPH_API FZoneGraphLaneRoutingRule
 };
 
 USTRUCT()
-struct ZONEGRAPH_API FZoneGraphBuildSettings
+struct FZoneGraphBuildSettings
 {
 	GENERATED_BODY()
 		
 	/** @return tessellation tolerance for specific case, or common tolerance if no match. */
-	float GetLaneTessellationTolerance(const FZoneGraphTagMask LaneTags) const;
+	UE_API float GetLaneTessellationTolerance(const FZoneGraphTagMask LaneTags) const;
 
 	/** @return Connection restrictions for specified lane based on PolygonRoutingRules */
-	EZoneShapeLaneConnectionRestrictions GetConnectionRestrictions(const FZoneGraphTagMask ZoneTags,
+	UE_API EZoneShapeLaneConnectionRestrictions GetConnectionRestrictions(const FZoneGraphTagMask ZoneTags,
 																   const FZoneLaneProfileRef& SourceLaneProfile, const int32 SourceConnectionCount,
 																   const FZoneLaneProfileRef& DestinationLaneProfile, const int32 DestinationConnectionCount) const;
 	
@@ -1012,3 +1014,5 @@ struct ZONEGRAPH_API FZoneGraphBuildSettings
 	UPROPERTY(Category = PointSnapping, EditAnywhere)
 	bool bShow3DRadiusForAutoConnectionAndIntersection = false;
 };
+
+#undef UE_API

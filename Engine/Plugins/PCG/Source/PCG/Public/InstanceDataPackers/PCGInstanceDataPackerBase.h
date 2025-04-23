@@ -4,6 +4,8 @@
 
 #include "PCGInstanceDataPackerBase.generated.h"
 
+#define UE_API PCG_API
+
 class FPCGMetadataAttributeBase;
 class IPCGAttributeAccessor;
 class IPCGAttributeAccessorKeys;
@@ -24,32 +26,34 @@ struct FPCGPackedCustomData
 	TArray<float> CustomData;
 };
 
-UCLASS(Abstract, BlueprintType, Blueprintable, ClassGroup = (Procedural))
-class PCG_API UPCGInstanceDataPackerBase : public UObject 
+UCLASS(MinimalAPI, Abstract, BlueprintType, Blueprintable, ClassGroup = (Procedural))
+class UPCGInstanceDataPackerBase : public UObject 
 {
 	GENERATED_BODY()
 
 public:
 	/** Defines the strategy for (H)ISM custom float data packing */
 	UFUNCTION(BlueprintNativeEvent, Category = InstancePacking)
-	void PackInstances(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGMeshInstanceList& InstanceList, FPCGPackedCustomData& OutPackedCustomData) const;
+	UE_API void PackInstances(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGMeshInstanceList& InstanceList, FPCGPackedCustomData& OutPackedCustomData) const;
 
-	virtual void PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGMeshInstanceList& InstanceList, FPCGPackedCustomData& OutPackedCustomData) const;
+	UE_API virtual void PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGMeshInstanceList& InstanceList, FPCGPackedCustomData& OutPackedCustomData) const;
 
 	/** Interprets Metadata TypeId and increments OutPackedCustomData.NumCustomDataFloats appropriately. Returns false if the type could not be interpreted. */
 	UFUNCTION(BlueprintCallable, Category = InstancePacking)
-	bool AddTypeToPacking(int TypeId, FPCGPackedCustomData& OutPackedCustomData) const;
+	UE_API bool AddTypeToPacking(int TypeId, FPCGPackedCustomData& OutPackedCustomData) const;
 
 	/** Build a PackedCustomData by processing each attribute in order for each point in the InstanceList */
 	UFUNCTION(BlueprintCallable, Category = InstancePacking) 
-	void PackCustomDataFromAttributes(const FPCGMeshInstanceList& InstanceList, const UPCGMetadata* Metadata, const TArray<FName>& AttributeNames, FPCGPackedCustomData& OutPackedCustomData) const;
+	UE_API void PackCustomDataFromAttributes(const FPCGMeshInstanceList& InstanceList, const UPCGMetadata* Metadata, const TArray<FName>& AttributeNames, FPCGPackedCustomData& OutPackedCustomData) const;
 
 	/** Build a PackedCustomData by processing each attribute in order for each point in the InstanceList */
-	void PackCustomDataFromAttributes(const FPCGMeshInstanceList& InstanceList, const TArray<const FPCGMetadataAttributeBase*>& Attributes, FPCGPackedCustomData& OutPackedCustomData) const;
+	UE_API void PackCustomDataFromAttributes(const FPCGMeshInstanceList& InstanceList, const TArray<const FPCGMetadataAttributeBase*>& Attributes, FPCGPackedCustomData& OutPackedCustomData) const;
 
 	/** Build a PackedCustomData by processing each accessor in order for each point in the InstanceList */
-	void PackCustomDataFromAccessors(const FPCGMeshInstanceList& InstanceList, TArray<TUniquePtr<const IPCGAttributeAccessor>> Accessors, TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> AccessorKeys, FPCGPackedCustomData& OutPackedCustomData) const;
+	UE_API void PackCustomDataFromAccessors(const FPCGMeshInstanceList& InstanceList, TArray<TUniquePtr<const IPCGAttributeAccessor>> Accessors, TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> AccessorKeys, FPCGPackedCustomData& OutPackedCustomData) const;
 
 	/** If OutNames is not null, returns a list of all attributes that will be packed. Returns true if this list can be statically determined (prior to execution). */
 	virtual bool GetAttributeNames(TArray<FName>* OutNames) { return false; }
 };
+
+#undef UE_API

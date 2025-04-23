@@ -5,11 +5,15 @@
 #include "MassEntityTraitBase.h"
 #include "MassNavMeshNavigationTrait.generated.h"
 
-UCLASS(meta = (DisplayName = "NavMesh Navigation"))
-class MASSNAVMESHNAVIGATION_API UMassNavMeshNavigationTrait : public UMassEntityTraitBase
+#define UE_API MASSNAVMESHNAVIGATION_API
+
+UCLASS(MinimalAPI, meta = (DisplayName = "NavMesh Navigation"))
+class UMassNavMeshNavigationTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 };
+
+#undef UE_API

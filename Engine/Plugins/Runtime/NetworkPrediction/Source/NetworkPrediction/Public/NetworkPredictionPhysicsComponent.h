@@ -8,6 +8,8 @@
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "NetworkPredictionPhysicsComponent.generated.h"
 
+#define UE_API NETWORKPREDICTION_API
+
 enum ENetRole : int;
 namespace EEndPlayReason { enum Type : int; }
 
@@ -25,32 +27,32 @@ namespace EEndPlayReason { enum Type : int; }
 //	put the important bits on your actor class and set the exact UpdatedPrimitive you want (really PhysicsActorHandle is all that matters!)
 //
 // ----------------------------------------------------------------------------------------------------------------------------------------------------------------------
-UCLASS(BlueprintType, meta=(BlueprintSpawnableComponent))
-class NETWORKPREDICTION_API UNetworkPredictionPhysicsComponent : public UActorComponent
+UCLASS(MinimalAPI, BlueprintType, meta=(BlueprintSpawnableComponent))
+class UNetworkPredictionPhysicsComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UNetworkPredictionPhysicsComponent();
+	UE_API UNetworkPredictionPhysicsComponent();
 
-	virtual void InitializeComponent() override;
-	virtual void PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker) override;
-	virtual void PreNetReceive() override;
-	virtual void EndPlay(const EEndPlayReason::Type Reason);
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker) override;
+	UE_API virtual void PreNetReceive() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason);
 
 protected:
 	
 	// Classes must initialize the NetworkPredictionProxy (register with the NetworkPredictionSystem) here. EndPlay will unregister.
-	virtual void InitializeNetworkPredictionProxy();
+	UE_API virtual void InitializeNetworkPredictionProxy();
 
 	// Finalizes initialization when NetworkRole changes. Does not need to be overridden.
-	virtual void InitializeForNetworkRole(ENetRole Role, const bool bHasNetConnection);
+	UE_API virtual void InitializeForNetworkRole(ENetRole Role, const bool bHasNetConnection);
 
 	// Helper: Checks if the owner's role has changed and calls InitializeForNetworkRole if necessary.
-	bool CheckOwnerRoleChange();
+	UE_API bool CheckOwnerRoleChange();
 	
-	virtual void SetPrimitiveComponent(UPrimitiveComponent* NewUpdatedComponent);
+	UE_API virtual void SetPrimitiveComponent(UPrimitiveComponent* NewUpdatedComponent);
 
 	// Proxy to interface with the NetworkPrediction system
 	UPROPERTY(Replicated, transient)
@@ -70,3 +72,5 @@ protected:
 	}
 	
 };
+
+#undef UE_API

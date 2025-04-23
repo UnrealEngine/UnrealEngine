@@ -23,20 +23,20 @@ class UWorld;
  *  Base processor that handles replication and only runs on the server. You should derive from this per entity type (that require different replication processing). It and its derived classes 
  *  query Mass entity fragments and set those values for replication when appropriate, using the MassClientBubbleHandler.
  */
-UCLASS()
-class MASSREPLICATION_API UMassReplicationProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassReplicationProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassReplicationProcessor();
+	MASSREPLICATION_API UMassReplicationProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	MASSREPLICATION_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSREPLICATION_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSREPLICATION_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
-	void PrepareExecution(FMassEntityManager& EntityManager);
+	MASSREPLICATION_API void PrepareExecution(FMassEntityManager& EntityManager);
 
 protected:
 
@@ -64,8 +64,8 @@ struct FMassReplicationContext
 	UMassReplicationSubsystem& ReplicationSubsystem;
 };
 
-UCLASS(Abstract)
-class MASSREPLICATION_API UMassReplicatorBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UMassReplicatorBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -74,13 +74,13 @@ public:
 	 * Must override to add specific entity query requirements for replication
 	 * Usually we add replication processor handler requirements
 	 */
-	virtual void AddRequirements(FMassEntityQuery& EntityQuery) PURE_VIRTUAL(UMassReplicatorBase::ConfigureQueries, );
+	MASSREPLICATION_API virtual void AddRequirements(FMassEntityQuery& EntityQuery) PURE_VIRTUAL(UMassReplicatorBase::ConfigureQueries, );
 
 	/**
 	 * Must override to process the client replication
 	 * This methods should call CalculateClientReplication with the appropriate callback implementation
 	 */
-	virtual void ProcessClientReplication(FMassExecutionContext& Context, FMassReplicationContext& ReplicationContext) PURE_VIRTUAL(UMassReplicatorBase::ProcessClientReplication, );
+	MASSREPLICATION_API virtual void ProcessClientReplication(FMassExecutionContext& Context, FMassReplicationContext& ReplicationContext) PURE_VIRTUAL(UMassReplicatorBase::ProcessClientReplication, );
 
 protected:
 	/**

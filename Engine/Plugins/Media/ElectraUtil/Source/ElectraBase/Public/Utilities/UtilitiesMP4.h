@@ -10,6 +10,8 @@
 #include "Math/NumericLimits.h"
 #include "IElectraBaseDataReader.h"
 
+#define UE_API ELECTRABASE_API
+
 namespace Electra
 {
 #if !PLATFORM_LITTLE_ENDIAN
@@ -104,17 +106,17 @@ namespace Electra
 		};
 
 
-		class ELECTRABASE_API FMP4AtomReaderHelper
+		class FMP4AtomReaderHelper
 		{
 		public:
-			FMP4AtomReaderHelper(const TConstArrayView<uint8>& InData);
+			UE_API FMP4AtomReaderHelper(const TConstArrayView<uint8>& InData);
 
-			bool ParseIntoBoxInfo(FMP4BoxInfo& OutBoxInfo, int64 InAtFileOffset);
+			UE_API bool ParseIntoBoxInfo(FMP4BoxInfo& OutBoxInfo, int64 InAtFileOffset);
 
-			int64 GetCurrentOffset() const;
-			int64 GetNumBytesRemaining() const;
-			const uint8* GetCurrentDataPointer() const;
-			void SetCurrentOffset(int64 InNewOffset);
+			UE_API int64 GetCurrentOffset() const;
+			UE_API int64 GetNumBytesRemaining() const;
+			UE_API const uint8* GetCurrentDataPointer() const;
+			UE_API void SetCurrentOffset(int64 InNewOffset);
 
 			template <typename T>
 			bool Read(T& OutValue)
@@ -129,15 +131,15 @@ namespace Electra
 				return false;
 			}
 
-			bool ReadVersionAndFlags(uint8& OutVersion, uint32& OutFlags);
-			bool ReadString(FString& OutString, uint16 InNumBytes);
-			bool ReadStringUTF8(FString& OutString, int32 InNumBytes);
-			bool ReadStringUTF16(FString& OutString, int32 InNumBytes);
-			bool ReadBytes(void* OutBuffer, int32 InNumBytes);
-			bool ReadAsNumber(int64& OutValue, int32 InNumBytes);
-			bool ReadAsNumber(uint64& OutValue, int32 InNumBytes);
-			bool ReadAsNumber(float& OutValue);
-			bool ReadAsNumber(double& OutValue);
+			UE_API bool ReadVersionAndFlags(uint8& OutVersion, uint32& OutFlags);
+			UE_API bool ReadString(FString& OutString, uint16 InNumBytes);
+			UE_API bool ReadStringUTF8(FString& OutString, int32 InNumBytes);
+			UE_API bool ReadStringUTF16(FString& OutString, int32 InNumBytes);
+			UE_API bool ReadBytes(void* OutBuffer, int32 InNumBytes);
+			UE_API bool ReadAsNumber(int64& OutValue, int32 InNumBytes);
+			UE_API bool ReadAsNumber(uint64& OutValue, int32 InNumBytes);
+			UE_API bool ReadAsNumber(float& OutValue);
+			UE_API bool ReadAsNumber(double& OutValue);
 			bool SkipBytes(int32 InNumBytes)
 			{
 				return ReadData(nullptr, InNumBytes) == InNumBytes;
@@ -146,7 +148,7 @@ namespace Electra
 			template <typename T>
 			T ValueFromBigEndian(const T value)
 			{ return GetFromBigEndian(value); }
-			int32 ReadData(void* IntoBuffer, int32 NumBytesToRead);
+			UE_API int32 ReadData(void* IntoBuffer, int32 NumBytesToRead);
 
 			const uint8* DataPtr = nullptr;
 			int64 DataSize = 0;
@@ -154,13 +156,13 @@ namespace Electra
 		};
 
 
-		class ELECTRABASE_API FMP4BoxLocatorReader
+		class FMP4BoxLocatorReader
 		{
 		public:
 			FMP4BoxLocatorReader() = default;
-			~FMP4BoxLocatorReader();
+			UE_API ~FMP4BoxLocatorReader();
 
-			bool LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IBaseDataReader, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, const TArray<uint32>& InReadDataOfBoxes, IBaseDataReader::FCancellationCheckDelegate InCheckCancellationDelegate);
+			UE_API bool LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IBaseDataReader, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, const TArray<uint32>& InReadDataOfBoxes, IBaseDataReader::FCancellationCheckDelegate InCheckCancellationDelegate);
 			FString GetLastError() const
 			{ return LastError; }
 		private:
@@ -169,14 +171,14 @@ namespace Electra
 		};
 
 
-		class ELECTRABASE_API FMP4BoxTreeParser
+		class FMP4BoxTreeParser
 		{
 		public:
-			bool ParseBoxTree(const TSharedPtr<FMP4BoxInfo, ESPMode::ThreadSafe>& InRootBox);
+			UE_API bool ParseBoxTree(const TSharedPtr<FMP4BoxInfo, ESPMode::ThreadSafe>& InRootBox);
 			TSharedPtr<FMP4BoxBase> GetBoxTree() const
 			{ return BoxTree; }
 		private:
-			bool ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBox);
+			UE_API bool ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase>& InParent, const FMP4BoxInfo& InBox);
 			TSharedPtr<FMP4BoxBase> BoxTree;
 		};
 
@@ -192,3 +194,5 @@ namespace Electra
 	};
 
 } // namespace Electra
+
+#undef UE_API

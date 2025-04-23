@@ -10,6 +10,8 @@
 
 #include <type_traits>
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class FMemStack;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
@@ -281,22 +283,22 @@ namespace UE::AnimNext
 	 * all traits have had the chance to PreUpdate, the children will then evaluate and PostUpdate will
 	 * then be called afterwards on the original trait.
 	 */
-	struct ANIMNEXTANIMGRAPH_API IUpdate : ITraitInterface
+	struct IUpdate : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IUpdate)
 
 		// Called before the first update when a trait stack becomes relevant
-		virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const;
+		UE_API virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const;
 
 		// Called before a traits children are updated
-		virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const;
+		UE_API virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const;
 
 		// Called after a traits children have been updated
-		virtual void PostUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const;
+		UE_API virtual void PostUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const;
 	
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -312,16 +314,16 @@ namespace UE::AnimNext
 	 * If this interface is not implemented, the IHierarchy interface will be used to retrieve and queue
 	 * the children with the same update state as the owning trait.
 	 */
-	struct ANIMNEXTANIMGRAPH_API IUpdateTraversal : ITraitInterface
+	struct IUpdateTraversal : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IUpdateTraversal)
 
 		// Called after PreUpdate to request that children be queued with the provided context
-		virtual void QueueChildrenForTraversal(FUpdateTraversalContext& Context, const TTraitBinding<IUpdateTraversal>& Binding, const FTraitUpdateState& TraitState, FUpdateTraversalQueue& TraversalQueue) const;
+		UE_API virtual void QueueChildrenForTraversal(FUpdateTraversalContext& Context, const TTraitBinding<IUpdateTraversal>& Binding, const FTraitUpdateState& TraitState, FUpdateTraversalQueue& TraversalQueue) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -383,3 +385,5 @@ namespace UE::AnimNext
 	 */
 	ANIMNEXTANIMGRAPH_API void UpdateGraph(FUpdateGraphContext& UpdateGraphContext);
 }
+
+#undef UE_API

@@ -7,12 +7,14 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 
+#define UE_API KISMETCOMPILER_API
+
 class FCompilerResultsLog;
 class UEdGraph;
 
 //////////////////////////////////////////////////////////////////////////
 
-class KISMETCOMPILER_API FGraphCompilerContext
+class FGraphCompilerContext
 {
 public:
 	// Compiler message log (errors, warnings, notes)
@@ -23,13 +25,13 @@ protected:
 	// Schema implementation
 
 	/** Validates that the interconnection between two pins is schema compatible */
-	virtual void ValidateLink(const UEdGraphPin* PinA, const UEdGraphPin* PinB) const;
+	UE_API virtual void ValidateLink(const UEdGraphPin* PinA, const UEdGraphPin* PinB) const;
 
 	/** Validate that the wiring for a single pin is schema compatible */
-	virtual void ValidatePin(const UEdGraphPin* Pin) const;
+	UE_API virtual void ValidatePin(const UEdGraphPin* Pin) const;
 
 	/** Validates that the node is schema compatible */
-	virtual void ValidateNode(const UEdGraphNode* Node) const;
+	UE_API virtual void ValidateNode(const UEdGraphNode* Node) const;
 
 	/** Can this node be ignored for further processing? */
 	virtual bool CanIgnoreNode(const UEdGraphNode* Node) const
@@ -55,21 +57,21 @@ protected:
 	}
 
 	/** Performs standard validation on the graph (outputs point to inputs, no more than one connection to each input, types match on both ends, etc...) */
-	bool ValidateGraphIsWellFormed(UEdGraph* Graph) const;
+	UE_API bool ValidateGraphIsWellFormed(UEdGraph* Graph) const;
 
 	/**
 	 * Scans a graph for a node of the specified class.  Can optionally continue scanning and print errors if additional nodes of the same category are found.
 	 */
-	UEdGraphNode* FindNodeByClass(const UEdGraph* Graph, TSubclassOf<UEdGraphNode>  NodeClass, bool bExpectedUnique) const;
+	UE_API UEdGraphNode* FindNodeByClass(const UEdGraph* Graph, TSubclassOf<UEdGraphNode>  NodeClass, bool bExpectedUnique) const;
 
 	/** Prunes any nodes that weren't visited from the graph, printing out a warning */
-	virtual void PruneIsolatedNodes(const TArray<UEdGraphNode*>& RootSet, TArray<UEdGraphNode*>& GraphNodes);
+	UE_API virtual void PruneIsolatedNodes(const TArray<UEdGraphNode*>& RootSet, TArray<UEdGraphNode*>& GraphNodes);
 
 	/**
 	 * Performs a topological sort on the graph of nodes passed in (which is expected to form a DAG), scheduling them.
 	 * If there are cycles or unconnected nodes present in the graph, an error will be output for each node that failed to be scheduled.
 	 */
-	void CreateExecutionSchedule(const TArray<UEdGraphNode*>& GraphNodes, /*out*/ TArray<UEdGraphNode*>& LinearExecutionSchedule) const;
+	UE_API void CreateExecutionSchedule(const TArray<UEdGraphNode*>& GraphNodes, /*out*/ TArray<UEdGraphNode*>& LinearExecutionSchedule) const;
 
 	/** Counts the number of incoming edges this node has (along all input pins) */
 	int32 CountIncomingEdges(const UEdGraphNode* Node) const
@@ -89,3 +91,5 @@ protected:
 };
 
 //////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

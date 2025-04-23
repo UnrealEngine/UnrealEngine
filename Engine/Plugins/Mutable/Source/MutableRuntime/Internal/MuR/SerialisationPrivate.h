@@ -17,12 +17,14 @@
 #include "MuR/MutableMath.h"
 #include "MuR/Types.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 
 namespace mu
 {	
 
     //!
-    class MUTABLERUNTIME_API FInputMemoryStream : public FInputStream
+    class FInputMemoryStream : public FInputStream
     {
     public:
 
@@ -33,13 +35,13 @@ namespace mu
         //! Create the stream using an external buffer.
         //! The buffer will not be owned by this object, so it cannot be deallocated while this
         //! objects is in use.
-        FInputMemoryStream( const void* pBuffer, uint64 size );
+        UE_API FInputMemoryStream( const void* pBuffer, uint64 size );
 
 
         //-----------------------------------------------------------------------------------------
         // FInputStream interface
         //-----------------------------------------------------------------------------------------
-        void Read( void* pData, uint64 size ) override;
+        UE_API void Read( void* pData, uint64 size ) override;
 
 
     private:
@@ -396,3 +398,5 @@ namespace mu
 
 
 }
+
+#undef UE_API

@@ -7,28 +7,30 @@
 #include "Engine/World.h"
 #include "MassClientBubbleInfoBase.generated.h"
 
+#define UE_API MASSREPLICATION_API
+
 struct FMassClientBubbleSerializerBase;
 
 /** The info actor base class that provides the actual replication */
-UCLASS()
-class MASSREPLICATION_API AMassClientBubbleInfoBase : public AInfo
+UCLASS(MinimalAPI)
+class AMassClientBubbleInfoBase : public AInfo
 {
 	GENERATED_BODY()
 
 public:
-	AMassClientBubbleInfoBase(const FObjectInitializer& ObjectInitializer);
+	UE_API AMassClientBubbleInfoBase(const FObjectInitializer& ObjectInitializer);
 
-	void SetClientHandle(FMassClientHandle InClientHandle);
+	UE_API void SetClientHandle(FMassClientHandle InClientHandle);
 
 protected:
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 	// Called either on PostWorldInit() or PostInitProperties()
-	virtual void InitializeForWorld(UWorld& World);
+	UE_API virtual void InitializeForWorld(UWorld& World);
 
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 private:
 	void OnPostWorldInit(UWorld* World, const UWorld::InitializationValues);
@@ -37,3 +39,5 @@ protected:
 	FDelegateHandle OnPostWorldInitDelegateHandle;
 	TArray<FMassClientBubbleSerializerBase*> Serializers;
 };
+
+#undef UE_API

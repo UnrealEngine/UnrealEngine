@@ -8,6 +8,8 @@
 
 #include "HierarchyTable.generated.h"
 
+#define UE_API HIERARCHYTABLERUNTIME_API
+
 class USkeleton;
 class UHierarchyTable;
 
@@ -15,7 +17,7 @@ class UHierarchyTable;
  * The data associated with each item in a hierarchy table.
  */
 USTRUCT()
-struct HIERARCHYTABLERUNTIME_API FHierarchyTableEntryData
+struct FHierarchyTableEntryData
 {
 	GENERATED_BODY()
 
@@ -54,12 +56,12 @@ public:
 public:
 	bool HasParent() const { return Parent != INDEX_NONE; }
 	bool IsOverridden() const { return Payload.IsSet(); }
-	bool HasOverriddenChildren() const;
+	UE_API bool HasOverriddenChildren() const;
 
-	void ToggleOverridden();
+	UE_API void ToggleOverridden();
 
 	// Assumes payload is set, i.e. is overridden
-	const TOptional<FInstancedStruct>& GetPayload() const;
+	UE_API const TOptional<FInstancedStruct>& GetPayload() const;
 
 	template <typename T>
 	const T* GetValue() const
@@ -82,29 +84,29 @@ public:
 		return Payload.GetValue().GetMutablePtr<T>();
 	}
 
-	const FHierarchyTableEntryData* GetClosestAncestor() const;
+	UE_API const FHierarchyTableEntryData* GetClosestAncestor() const;
 
 private:
 	// TODO: This needs to be cached in some way as it potentially goes up the entire hierarchy until it finds an ancestor with an overridden value
 	// This is called each time a widget is ticked so grows exponentially with the height of the hierarchy. This needs addressing at some point
 	// but cached value must be updated when any of its direct ancestors' value is updated.
-	const FInstancedStruct* GetActualValue() const;
+	UE_API const FInstancedStruct* GetActualValue() const;
 
-	const FInstancedStruct* GetFromClosestAncestor() const;
+	UE_API const FInstancedStruct* GetFromClosestAncestor() const;
 
-	bool IsOverriddenOrHasOverriddenChildren(const bool bIncludeSelf) const;
+	UE_API bool IsOverriddenOrHasOverriddenChildren(const bool bIncludeSelf) const;
 };
 
 /**
  * A general-purpose container asset for storing typed hierarchical data.
  */
-UCLASS(EditInlineNew, BlueprintType)
-class HIERARCHYTABLERUNTIME_API UHierarchyTable : public UObject
+UCLASS(MinimalAPI, EditInlineNew, BlueprintType)
+class UHierarchyTable : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UHierarchyTable();
+	UE_API UHierarchyTable();
 
 private:
 	// The table metadata stores any data dependent on the table type needed to create and maintain the hierarchy.
@@ -144,7 +146,7 @@ public:
 		return ElementType == InElementType::StaticStruct();
 	}
 
-	FInstancedStruct CreateDefaultValue() const;
+	UE_API FInstancedStruct CreateDefaultValue() const;
 
 	void Initialize(const FInstancedStruct& InTableMetadata, const TObjectPtr<const UScriptStruct> InElementType)
 	{
@@ -159,28 +161,28 @@ public:
 
 	const TArray<FHierarchyTableEntryData>& GetTableData() const { return TableData; }
 
-	void EmptyTable();
+	UE_API void EmptyTable();
 
 	// TODO: Remove in the future to avoid API signatures using indices
-	int32 GetTableEntryIndex(const FName EntryIdentifier) const;
+	UE_API int32 GetTableEntryIndex(const FName EntryIdentifier) const;
 
-	const FHierarchyTableEntryData* const GetTableEntry(const FName EntryIdentifier) const;
-
-	// TODO: Remove in the future to avoid API signatures using indices
-	const FHierarchyTableEntryData* const GetTableEntry(const int32 EntryIndex) const;
+	UE_API const FHierarchyTableEntryData* const GetTableEntry(const FName EntryIdentifier) const;
 
 	// TODO: Remove in the future to avoid API signatures using indices
-	FHierarchyTableEntryData* const GetMutableTableEntry(const int32 EntryIndex);
+	UE_API const FHierarchyTableEntryData* const GetTableEntry(const int32 EntryIndex) const;
 
-	int32 AddEntry(const FHierarchyTableEntryData& Entry);
+	// TODO: Remove in the future to avoid API signatures using indices
+	UE_API FHierarchyTableEntryData* const GetMutableTableEntry(const int32 EntryIndex);
 
-	void AddBulkEntries(const TConstArrayView<FHierarchyTableEntryData> Entries);
+	UE_API int32 AddEntry(const FHierarchyTableEntryData& Entry);
 
-	void RemoveEntry(const int32 Index);
+	UE_API void AddBulkEntries(const TConstArrayView<FHierarchyTableEntryData> Entries);
 
-	TArray<const FHierarchyTableEntryData*> GetChildren(const FHierarchyTableEntryData& Parent) const;
+	UE_API void RemoveEntry(const int32 Index);
 
-	bool HasIdentifier(const FName Identifier) const;
+	UE_API TArray<const FHierarchyTableEntryData*> GetChildren(const FHierarchyTableEntryData& Parent) const;
+
+	UE_API bool HasIdentifier(const FName Identifier) const;
 
 	template <typename T>
 	FHierarchyTableEntryData* FindEntry(const FName EntryIdentifier)
@@ -191,11 +193,13 @@ public:
 		});
 	}
 
-	FGuid GetHierarchyGuid();
+	UE_API FGuid GetHierarchyGuid();
 
 private:
-	void RegenerateHierarchyGuid();
+	UE_API void RegenerateHierarchyGuid();
 
 	UPROPERTY()
 	FGuid HierarchyGuid;
 };
+
+#undef UE_API

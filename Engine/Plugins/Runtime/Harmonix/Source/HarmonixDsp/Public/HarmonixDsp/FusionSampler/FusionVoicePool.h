@@ -9,6 +9,8 @@
 
 #include "FusionVoicePool.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 struct FKeyzoneSettings;
 class FFusionSampler;
 class FFusionVoice;
@@ -19,7 +21,7 @@ using FSharedFusionVoicePoolPtr = TSharedPtr<FFusionVoicePool, ESPMode::ThreadSa
 DECLARE_LOG_CATEGORY_EXTERN(LogFusionVoicePool, Log, All);
 
 USTRUCT()
-struct HARMONIXDSP_API FFusionVoiceConfig
+struct FFusionVoiceConfig
 {
 	GENERATED_BODY()
 
@@ -51,13 +53,13 @@ struct HARMONIXDSP_API FFusionVoiceConfig
 	{}
 };
 
-class HARMONIXDSP_API FFusionVoicePool
+class FFusionVoicePool
 {
 public:
 
-	static FSharedFusionVoicePoolPtr GetDefault(float InSampleRate);
-	static FSharedFusionVoicePoolPtr GetNamedPool(FName InPoolName, float InSampleRate);
-	static FSharedFusionVoicePoolPtr Create(const FFusionVoiceConfig& InConfig, float InSampleRate);
+	static UE_API FSharedFusionVoicePoolPtr GetDefault(float InSampleRate);
+	static UE_API FSharedFusionVoicePoolPtr GetNamedPool(FName InPoolName, float InSampleRate);
+	static UE_API FSharedFusionVoicePoolPtr Create(const FFusionVoiceConfig& InConfig, float InSampleRate);
 
 	FFusionVoicePool(float InSampleRate) 
 		: Voices(nullptr)
@@ -68,18 +70,18 @@ public:
 		, SampleRate(InSampleRate)
 	{};
 
-	virtual ~FFusionVoicePool();
+	UE_API virtual ~FFusionVoicePool();
 
-	void HardAllocatateVoices();
-	void ReleaseHardAllocation();
+	UE_API void HardAllocatateVoices();
+	UE_API void ReleaseHardAllocation();
 
-	void SetIsMultithreading(bool InIsMultithreaded);
+	UE_API void SetIsMultithreading(bool InIsMultithreaded);
 
 	// let the FusionVoicePool know that you will need voices
-	void AddClient(FFusionSampler* InSampler);
+	UE_API void AddClient(FFusionSampler* InSampler);
 
 	// let the FusionVoicePool know that you no longer need voices
-	void RemoveClient(FFusionSampler* InSampler);
+	UE_API void RemoveClient(FFusionSampler* InSampler);
 
 	// Global Voice Pool
 	static const uint32 kMinPoolSize = 1;
@@ -87,7 +89,7 @@ public:
 	static const uint32 kDefaultPoolSize = 16;
 
 
-	uint32 GetNumVoicesInUse();
+	UE_API uint32 GetNumVoicesInUse();
 
 	/**
 	 * The number of voices allocated.
@@ -97,13 +99,13 @@ public:
 	 */
 	uint32 GetNumVoicesAvailable() { return NumAllocatedVoices; }
 
-	bool HasVoice(FFusionSampler* InOwner, FMidiVoiceId InVoiceId);
+	UE_API bool HasVoice(FFusionSampler* InOwner, FMidiVoiceId InVoiceId);
 
 	/**
 	 * The number of voices to allocate for this pool.
 	 * @param limit the maximum number of voices that this pool can handle. (the number of voices to allocate)
 	 */
-	void SetHardVoiceLimit(uint32 InLimit);
+	UE_API void SetHardVoiceLimit(uint32 InLimit);
 
 	/**
 	 * @returns the maximum number of voices this pool can handle.
@@ -114,14 +116,14 @@ public:
 	 * The number of voices to allow before automatically releasing excess voices.
 	 * @param limit the maximum number of voices to allow before fast-releasing
 	 */
-	void SetSoftVoiceLimit(uint32 InLimit);
+	UE_API void SetSoftVoiceLimit(uint32 InLimit);
 
 	/**
 	 * @returns the maximum number of voices this pool will allow before automatically releasing voices.
 	 */
 	uint32 GetSoftVoiceLimit() const { return SoftVoiceLimit; }
 
-	void SetFormantVolumeCorrection(float dBperHalfStepUp, float dBperHalfStepDown, float dBMaxUp, float  dBMaxDown);
+	UE_API void SetFormantVolumeCorrection(float dBperHalfStepUp, float dBperHalfStepDown, float dBMaxUp, float  dBMaxDown);
 
 	uint32 GetPeakVoiceUsage() 
 	{ 
@@ -142,7 +144,7 @@ public:
 	// any active voices with a matching set of IDs will be put into release stage.
 	// a voice might get killed (stopped instantly) if there are not enough free voices.
 	// returns null if there is no patch assigned to the channel.
-	FFusionVoice* GetFreeVoice(
+	UE_API FFusionVoice* GetFreeVoice(
 		FFusionSampler* InSampler, 
 		FMidiVoiceId InVoiceID, 
 		const FKeyzoneSettings* InKeyzone, 
@@ -151,7 +153,7 @@ public:
 		bool AllowAlias = true, 
 		bool IsRendererForAlias = false);
 
-	void ReleaseShifter(TSharedPtr<IStretcherAndPitchShifter, ESPMode::ThreadSafe> InShifter);
+	UE_API void ReleaseShifter(TSharedPtr<IStretcherAndPitchShifter, ESPMode::ThreadSafe> InShifter);
 	
 	/**
 	 * Fast releases voices that have exceeded the soft limit for the pool (or the channel).
@@ -161,21 +163,21 @@ public:
 	 * @param channel (optional) restrict the voice candidates for release to the ones uses by a specific channel.
 	 * @returns the number of voices currently being used by the pool (or by the specified channel)
 	 */
-	uint32 FastReleaseExcessVoices(FFusionSampler* InSampler = nullptr);
+	UE_API uint32 FastReleaseExcessVoices(FFusionSampler* InSampler = nullptr);
 
 	// instantly stops all voices with no release stage
-	void KillVoices();
+	UE_API void KillVoices();
 	//void KillVoices(const MultiInstrument*);
-	void KillVoices(const FFusionSampler* InSampler, bool NoCallbacks);
-	void KillVoices(const FKeyzoneSettings* InKeyzoneSettings);
+	UE_API void KillVoices(const FFusionSampler* InSampler, bool NoCallbacks);
+	UE_API void KillVoices(const FKeyzoneSettings* InKeyzoneSettings);
 
-	FFusionVoice* GetVoice(uint32 VoiceIdx);
+	UE_API FFusionVoice* GetVoice(uint32 VoiceIdx);
 
 	float GetSampleRate() const { return SampleRate; }
-	void SetSampleRate(float InSampleRate);
+	UE_API void SetSampleRate(float InSampleRate);
 
-	void Lock();
-	void Unlock();
+	UE_API void Lock();
+	UE_API void Unlock();
 
 private:
 
@@ -183,7 +185,7 @@ private:
 	// Value is a weak ptr, but shared ptrs are returned so it gets automatically destroyed when nothing references it anymore
 	using FPoolMapKey = TTuple<FName, int32>;
 	using FPoolMap = TMap<FPoolMapKey, TWeakPtr<FFusionVoicePool, ESPMode::ThreadSafe>>;
-	static FPoolMap GVoicePools;
+	static UE_API FPoolMap GVoicePools;
 
 	FFusionVoice* Voices;
 
@@ -194,10 +196,10 @@ private:
 
 	uint32     PeakVoiceUsage = 0;
 
-	void AllocVoices();
-	void CreateVoices(uint16 InMaxPolyphony);
-	void CreateShifters();
-	void FreeVoices();
+	UE_API void AllocVoices();
+	UE_API void CreateVoices(uint16 InMaxPolyphony);
+	UE_API void CreateShifters();
+	UE_API void FreeVoices();
 
 	TArray<FFusionSampler*> ClientSamplers;
 
@@ -209,3 +211,5 @@ private:
 
 	bool IsMultithreading = false;
 };
+
+#undef UE_API

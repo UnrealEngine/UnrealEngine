@@ -58,7 +58,7 @@ struct FDaySequenceBindingReference
 	 */
 	DAYSEQUENCE_API bool operator==(const FDaySequenceBindingReference& Other) const;
 
-	DAYSEQUENCE_API EDaySequenceBindingReferenceSpecialization GetSpecialization() const { return Specialization; }
+	EDaySequenceBindingReferenceSpecialization GetSpecialization() const { return Specialization; }
 	
 #if WITH_EDITORONLY_DATA
 

@@ -10,13 +10,13 @@
 #include "StructUtils/InstancedStruct.h"
 #include "IChooserColumn.generated.h"
 
-UINTERFACE(NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class CHOOSER_API UChooserColumn : public UInterface
+UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+class UChooserColumn : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class CHOOSER_API IChooserColumn 
+class IChooserColumn 
 {
 	GENERATED_BODY()
 public:
@@ -31,7 +31,7 @@ class FChooserIndexArray;
 struct FInstancedPropertyBag;
 
 USTRUCT()
-struct CHOOSER_API FChooserColumnBase
+struct FChooserColumnBase
 {
 	GENERATED_BODY()
 

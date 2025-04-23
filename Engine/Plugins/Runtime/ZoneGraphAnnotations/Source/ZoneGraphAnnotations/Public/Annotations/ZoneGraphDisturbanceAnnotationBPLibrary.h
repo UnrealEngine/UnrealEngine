@@ -7,11 +7,13 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphDisturbanceAnnotationBPLibrary.generated.h"
 
+#define UE_API ZONEGRAPHANNOTATIONS_API
+
 /**
  *	Set of utilities for dealing with Disturbance Annotation.
  */
-UCLASS()
-class ZONEGRAPHANNOTATIONS_API UZoneGraphDisturbanceAnnotationBPLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UZoneGraphDisturbanceAnnotationBPLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -25,6 +27,8 @@ public:
 	 * @param Duration Duration of the danger.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ZoneGraphAnnotations", meta = (WorldContext = "WorldContextObject"))
-	static void TriggerDanger(UObject* WorldContextObject, const AActor* Instigator, const FVector Position, const float Radius, const float Duration);
+	static UE_API void TriggerDanger(UObject* WorldContextObject, const AActor* Instigator, const FVector Position, const float Radius, const float Duration);
 	
 };
+
+#undef UE_API

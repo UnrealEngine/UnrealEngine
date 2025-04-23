@@ -6,6 +6,8 @@
 
 #include "GraphHandle.generated.h"
 
+#define UE_API GAMEPLAYGRAPH_API
+
 class UGraph;
 class UGraphVertex;
 class UGraphIsland;
@@ -13,7 +15,7 @@ class UGraphIsland;
 DECLARE_LOG_CATEGORY_EXTERN(LogGameplayGraph, Log, All);
 
 USTRUCT()
-struct GAMEPLAYGRAPH_API FGraphUniqueIndex
+struct FGraphUniqueIndex
 {
 	GENERATED_BODY()
 public:
@@ -97,27 +99,27 @@ private:
  * the index to the node and vice versa.
  */
 USTRUCT()
-struct GAMEPLAYGRAPH_API FGraphHandle
+struct FGraphHandle
 {
 	GENERATED_BODY()
 public:
 	FGraphHandle() = default;
-	FGraphHandle(FGraphUniqueIndex InUniqueIndex, UGraph* InGraph);
+	UE_API FGraphHandle(FGraphUniqueIndex InUniqueIndex, UGraph* InGraph);
 	virtual ~FGraphHandle() = default;
 
-	void Clear();
+	UE_API void Clear();
 
 	/** Whether or not this handle has been initialized. */
-	bool IsValid() const;
-	bool IsComplete() const;
+	UE_API bool IsValid() const;
+	UE_API bool IsComplete() const;
 	virtual bool HasElement() const { return false; }
 
 	FGraphUniqueIndex GetUniqueIndex() const { return UniqueIndex; }
 	UGraph* GetGraph() const { return WeakGraph.Get(); }
 
-	bool operator==(const FGraphHandle& Other) const;
-	bool operator!=(const FGraphHandle& Other) const;
-	bool operator<(const FGraphHandle& Other) const;
+	UE_API bool operator==(const FGraphHandle& Other) const;
+	UE_API bool operator!=(const FGraphHandle& Other) const;
+	UE_API bool operator<(const FGraphHandle& Other) const;
 
 	friend uint32 GAMEPLAYGRAPH_API GetTypeHash(const FGraphHandle& Handle);
 private:
@@ -131,33 +133,35 @@ private:
 };
 
 USTRUCT()
-struct GAMEPLAYGRAPH_API FGraphVertexHandle : public FGraphHandle
+struct FGraphVertexHandle : public FGraphHandle
 {
 	GENERATED_BODY()
 
-	static FGraphVertexHandle Invalid;
+	static UE_API FGraphVertexHandle Invalid;
 
 	FGraphVertexHandle() = default;
 	FGraphVertexHandle(FGraphUniqueIndex InUniqueIndex, UGraph* InGraph)
 		: FGraphHandle(InUniqueIndex, InGraph)
 	{}
 
-	UGraphVertex* GetVertex() const;
-	virtual bool HasElement() const override;
+	UE_API UGraphVertex* GetVertex() const;
+	UE_API virtual bool HasElement() const override;
 };
 
 USTRUCT()
-struct GAMEPLAYGRAPH_API FGraphIslandHandle : public FGraphHandle
+struct FGraphIslandHandle : public FGraphHandle
 {
 	GENERATED_BODY()
 
-	static FGraphIslandHandle Invalid;
+	static UE_API FGraphIslandHandle Invalid;
 
 	FGraphIslandHandle() = default;
 	FGraphIslandHandle(FGraphUniqueIndex InUniqueIndex, UGraph* InGraph)
 		: FGraphHandle(InUniqueIndex, InGraph)
 	{}
 
-	UGraphIsland* GetIsland() const;
-	virtual bool HasElement() const override;
+	UE_API UGraphIsland* GetIsland() const;
+	UE_API virtual bool HasElement() const override;
 };
+
+#undef UE_API

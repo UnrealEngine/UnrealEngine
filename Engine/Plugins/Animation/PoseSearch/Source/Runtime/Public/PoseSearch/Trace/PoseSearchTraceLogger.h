@@ -5,20 +5,22 @@
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 
+#define UE_API POSESEARCH_API
+
 UE_TRACE_CHANNEL_EXTERN(PoseSearchChannel, POSESEARCH_API);
 
 namespace UE::PoseSearch
 {
 
-struct POSESEARCH_API FTraceLogger
+struct FTraceLogger
 {
 	/** Used for reading trace data */
-    static const FName Name;
+    static UE_API const FName Name;
 };
 
 // Message types for appending / reading to the timeline
 /** Base message type for common data */
-struct POSESEARCH_API FTraceMessage
+struct FTraceMessage
 {
 	uint64 Cycle = 0;
 
@@ -32,7 +34,7 @@ struct POSESEARCH_API FTraceMessage
 };
 POSESEARCH_API FArchive& operator<<(FArchive& Ar, FTraceMessage& State);
 
-struct POSESEARCH_API FTraceMotionMatchingStatePoseEntry
+struct FTraceMotionMatchingStatePoseEntry
 {
 	int32 DbPoseIdx = INDEX_NONE;
 	EPoseCandidateFlags PoseCandidateFlags = EPoseCandidateFlags::None;
@@ -42,7 +44,7 @@ struct POSESEARCH_API FTraceMotionMatchingStatePoseEntry
 };
 POSESEARCH_API FArchive& operator<<(FArchive& Ar, FTraceMotionMatchingStatePoseEntry& Entry);
 
-struct POSESEARCH_API FTraceMotionMatchingStateDatabaseEntry
+struct FTraceMotionMatchingStateDatabaseEntry
 {
 	uint64 DatabaseId = 0;
 	TArray<float> QueryVector;
@@ -55,7 +57,7 @@ POSESEARCH_API FArchive& operator<<(FArchive& Ar, FTraceMotionMatchingStateDatab
 /**
  * Used to trace motion matching state data via the logger, which is then placed into a timeline
  */
-struct POSESEARCH_API FTraceMotionMatchingStateMessage : public FTraceMessage
+struct FTraceMotionMatchingStateMessage : public FTraceMessage
 {
 	/** Amount of time since the last pose switch */
 	float ElapsedPoseSearchTime = 0.f;
@@ -92,11 +94,11 @@ struct POSESEARCH_API FTraceMotionMatchingStateMessage : public FTraceMessage
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 	
 	/** Output the current state info to the logger */
-	void Output();
+	UE_API void Output();
 
-	const UPoseSearchDatabase* GetCurrentDatabase() const;
-	int32 GetCurrentDatabasePoseIndex() const;
-	const FTraceMotionMatchingStatePoseEntry* GetCurrentPoseEntry() const;
+	UE_API const UPoseSearchDatabase* GetCurrentDatabase() const;
+	UE_API int32 GetCurrentDatabasePoseIndex() const;
+	UE_API const FTraceMotionMatchingStatePoseEntry* GetCurrentPoseEntry() const;
 
 	template<typename T>
 	static const T* GetObjectFromId(uint64 ObjectId)
@@ -124,11 +126,13 @@ struct POSESEARCH_API FTraceMotionMatchingStateMessage : public FTraceMessage
 #endif
 	}
 	
-	FText GenerateSearchName() const;
+	UE_API FText GenerateSearchName() const;
 
-	static const FName Name;
+	static UE_API const FName Name;
 };
 
 POSESEARCH_API FArchive& operator<<(FArchive& Ar, FTraceMotionMatchingStateMessage& State);
 
 } // namespace UE::PoseSearch
+
+#undef UE_API

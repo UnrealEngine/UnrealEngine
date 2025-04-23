@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,7 +7,7 @@
 
 /** Struct wrapper around TSoftObjectPtr<UFunction>, used to allow RigVM support */
 USTRUCT()
-struct ANIMNEXT_API FAnimNextSoftFunctionPtr
+struct FAnimNextSoftFunctionPtr
 {
 	GENERATED_BODY()
 

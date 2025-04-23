@@ -11,8 +11,10 @@
 #include "MassLODFragments.h"
 #include "MassSimulationLOD.generated.h"
 
+#define UE_API MASSLOD_API
+
 USTRUCT()
-struct MASSLOD_API FMassSimulationLODFragment : public FMassFragment
+struct FMassSimulationLODFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ struct MASSLOD_API FMassSimulationLODFragment : public FMassFragment
 };
 
 USTRUCT()
-struct MASSLOD_API FMassSimulationVariableTickFragment : public FMassFragment
+struct FMassSimulationVariableTickFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -37,7 +39,7 @@ struct MASSLOD_API FMassSimulationVariableTickFragment : public FMassFragment
 };
 
 USTRUCT()
-struct MASSLOD_API FMassSimulationVariableTickChunkFragment : public FMassVariableTickChunkFragment
+struct FMassSimulationVariableTickChunkFragment : public FMassVariableTickChunkFragment
 {
 	GENERATED_BODY();
 
@@ -78,11 +80,11 @@ struct MASSLOD_API FMassSimulationVariableTickChunkFragment : public FMassVariab
 };
 
 USTRUCT()
-struct MASSLOD_API FMassSimulationLODParameters : public FMassConstSharedFragment
+struct FMassSimulationLODParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 
-	FMassSimulationLODParameters();
+	UE_API FMassSimulationLODParameters();
 
 	/** Distance where each LOD becomes relevant */
 	UPROPERTY(EditAnywhere, Category = "LOD", config)
@@ -102,11 +104,11 @@ struct MASSLOD_API FMassSimulationLODParameters : public FMassConstSharedFragmen
 };
 
 USTRUCT()
-struct MASSLOD_API FMassSimulationVariableTickParameters : public FMassConstSharedFragment
+struct FMassSimulationVariableTickParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 
-	FMassSimulationVariableTickParameters();
+	UE_API FMassSimulationVariableTickParameters();
 
 	/** Rate in seconds at which entities should update when in this LOD */
 	UPROPERTY(EditAnywhere, Category = "VariableTick", config)
@@ -118,12 +120,12 @@ struct MASSLOD_API FMassSimulationVariableTickParameters : public FMassConstShar
 };
 
 USTRUCT()
-struct MASSLOD_API FMassSimulationLODSharedFragment : public FMassSharedFragment
+struct FMassSimulationLODSharedFragment : public FMassSharedFragment
 {
 	GENERATED_BODY()
 
 	FMassSimulationLODSharedFragment() = default;
-	FMassSimulationLODSharedFragment(const FMassSimulationLODParameters& LODParams);
+	UE_API FMassSimulationLODSharedFragment(const FMassSimulationLODParameters& LODParams);
 
 	/** Runtime data for matching the simulation LOD parameters */
 	TMassLODCalculator<FMassSimulationLODLogic> LODCalculator;
@@ -131,12 +133,12 @@ struct MASSLOD_API FMassSimulationLODSharedFragment : public FMassSharedFragment
 };
 
 USTRUCT()
-struct MASSLOD_API FMassSimulationVariableTickSharedFragment : public FMassSharedFragment
+struct FMassSimulationVariableTickSharedFragment : public FMassSharedFragment
 {
 	GENERATED_BODY()
 
 	FMassSimulationVariableTickSharedFragment() = default;
-	FMassSimulationVariableTickSharedFragment(const FMassSimulationVariableTickParameters& TickRateParams);
+	UE_API FMassSimulationVariableTickSharedFragment(const FMassSimulationVariableTickParameters& TickRateParams);
 
 	/** Runtime data for matching the simulation tick rate parameters */
 	TMassLODTickRateController<FMassSimulationVariableTickChunkFragment, FMassSimulationLODLogic> LODTickRateController;
@@ -160,20 +162,20 @@ struct MASSLOD_API FMassSimulationVariableTickSharedFragment : public FMassShare
 	}
 };
 
-UCLASS(meta = (DisplayName = "Simulation LOD"))
-class MASSLOD_API UMassSimulationLODProcessor : public UMassProcessor
+UCLASS(MinimalAPI, meta = (DisplayName = "Simulation LOD"))
+class UMassSimulationLODProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassSimulationLODProcessor();
+	UE_API UMassSimulationLODProcessor();
 
 protected:
 
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
-	void CalculateLODForConfig(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSimulationLODParameters& LODParams);
+	UE_API void CalculateLODForConfig(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSimulationLODParameters& LODParams);
 
 	FMassEntityQuery EntityQuery;
 	FMassEntityQuery EntityQueryCalculateLOD;
@@ -184,3 +186,5 @@ protected:
 	UPROPERTY(config, EditDefaultsOnly, Category="Mass")
 	bool bDoAdjustmentFromCount = true;
 };
+
+#undef UE_API

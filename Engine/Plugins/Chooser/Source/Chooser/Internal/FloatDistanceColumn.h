@@ -12,6 +12,8 @@
 #include "Templates/SubclassOf.h"
 #include "FloatDistanceColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 USTRUCT()
 struct FChooserFloatDistanceRowData
 {
@@ -27,8 +29,8 @@ struct FChooserFloatDistanceRowData
 #endif
 };
 
-UCLASS()
-class CHOOSER_API UFloatAutoPopulator : public UObject
+UCLASS(MinimalAPI)
+class UFloatAutoPopulator : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -36,11 +38,11 @@ public:
 };
 
 USTRUCT(DisplayName = "Float Difference", Meta = (Category = "Scoring", Tooltip = "A column which scores rows based on their difference from an Input float."))
-struct CHOOSER_API FFloatDistanceColumn : public FChooserColumnBase
+struct FFloatDistanceColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	public:
-	FFloatDistanceColumn();
+	UE_API FFloatDistanceColumn();
 		
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase", ToolTip="The Float column this fillter will Score based on"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -83,14 +85,14 @@ struct CHOOSER_API FFloatDistanceColumn : public FChooserColumnBase
 	TArray<FChooserFloatDistanceRowData> RowValues;
 
 	virtual bool HasFilters() const { return true; }
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 
 	virtual bool HasCosts() const override { return true; }
 
 #if WITH_EDITOR
 	mutable double TestValue = 0.0;
-	virtual bool EditorTestFilter(int32 RowIndex) const override;
-	virtual float EditorTestCost(int32 RowIndex) const override;
+	UE_API virtual bool EditorTestFilter(int32 RowIndex) const override;
+	UE_API virtual float EditorTestCost(int32 RowIndex) const override;
 	
 	virtual void SetTestValue(TArrayView<const uint8> Value) override
 	{
@@ -98,11 +100,11 @@ struct CHOOSER_API FFloatDistanceColumn : public FChooserColumnBase
 		Reader << TestValue;
 	}
 
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 
 	virtual bool AutoPopulates() const override { return AutoPopulator != nullptr; }
-	virtual void AutoPopulate(int32 RowIndex, UObject* OutputObject) override;
+	UE_API virtual void AutoPopulate(int32 RowIndex, UObject* OutputObject) override;
 #endif
 	
 	virtual void PostLoad() override
@@ -116,3 +118,5 @@ struct CHOOSER_API FFloatDistanceColumn : public FChooserColumnBase
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterFloatBase);
 
 };
+
+#undef UE_API

@@ -8,17 +8,19 @@
 #include "GameFramework/Actor.h"
 #include "MassVisualizationTrait.generated.h"
 
+#define UE_API MASSREPRESENTATION_API
+
 class UMassRepresentationSubsystem;
 class UMassRepresentationActorManagement;
 class UMassProcessor;
 
 /** This class has been soft-deprecated. Use MassStationaryVisualizationTrait or MassMovableVisualizationTrait */
-UCLASS(meta=(DisplayName="DEPRECATED Visualization"))
-class MASSREPRESENTATION_API UMassVisualizationTrait : public UMassEntityTraitBase
+UCLASS(MinimalAPI, meta=(DisplayName="DEPRECATED Visualization"))
+class UMassVisualizationTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 public:
-	UMassVisualizationTrait();
+	UE_API UMassVisualizationTrait();
 
 	/** Instanced static mesh information for this agent */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
@@ -63,8 +65,8 @@ protected:
 	 */
 	bool bRegisterStaticMeshDesc = true;
 
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
-	virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const override;
 
 	/** 
 	 * Tests whether StaticMeshInstanceDesc is valid and if not cleans up InOutParamss of EMassRepresentationType::StaticMeshInstance
@@ -72,11 +74,13 @@ protected:
 	 * @param bStaticMeshDeterminedInvalid if StaticMeshInstanceDesc has already been determined invalid then bStaticMeshDeterminedInvalid
 	 *	can be set to `true` to skip the redundant check.
 	 */
-	virtual void SanitizeParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid = false) const;
+	UE_API virtual void SanitizeParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid = false) const;
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool ValidateParams() const;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool ValidateParams() const;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

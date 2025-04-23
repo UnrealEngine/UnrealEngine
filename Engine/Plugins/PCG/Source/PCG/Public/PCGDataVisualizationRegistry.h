@@ -7,7 +7,7 @@
 #include "PCGDataVisualization.h"
 
 /** Register a PCGData type with an IPCGDataVisualization to implement custom visualization behavior. */
-struct PCG_API FPCGDataVisualizationRegistry
+struct FPCGDataVisualizationRegistry
 {
 public:
 	FPCGDataVisualizationRegistry() = default;
@@ -18,14 +18,14 @@ public:
 	virtual ~FPCGDataVisualizationRegistry() = default;
 
 	/** Register an external PCGData visualization. */
-	void RegisterPCGDataVisualization(const TSubclassOf<UPCGData> DataClass, TUniquePtr<const IPCGDataVisualization> Visualization);
+	PCG_API void RegisterPCGDataVisualization(const TSubclassOf<UPCGData> DataClass, TUniquePtr<const IPCGDataVisualization> Visualization);
 
 	/** Unregister an external PCGData visualization. */
-	void UnregisterPCGDataVisualization(const TSubclassOf<UPCGData> DataClass);
+	PCG_API void UnregisterPCGDataVisualization(const TSubclassOf<UPCGData> DataClass);
 
 	template <typename PCGDataType, typename = typename std::enable_if_t<std::is_base_of_v<UPCGData, PCGDataType>>>
 	const IPCGDataVisualization* GetDataVisualization() const { return GetDataVisualization(PCGDataType::StaticClass()); }
-	const IPCGDataVisualization* GetDataVisualization(const TSubclassOf<UPCGData> PCGDataTypeClass) const;
+	PCG_API const IPCGDataVisualization* GetDataVisualization(const TSubclassOf<UPCGData> PCGDataTypeClass) const;
 
 private:
 	/** Registry for PCGDataVisualizations defined inside the PCG Plugin. */

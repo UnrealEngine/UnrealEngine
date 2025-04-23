@@ -6,13 +6,15 @@
 
 #include "RazerChromaAnimationAsset.generated.h"
 
+#define UE_API RAZERCHROMADEVICES_API
+
 class FDataValidationContext;
 
 /**
  * Represents a single ".chroma" Razer animation file that can be played.
  */
-UCLASS(BlueprintType, hidecategories = (Object), Meta = (DisplayName = "Razer Chroma Asset"))
-class RAZERCHROMADEVICES_API URazerChromaAnimationAsset : public UObject
+UCLASS(MinimalAPI, BlueprintType, hidecategories = (Object), Meta = (DisplayName = "Razer Chroma Asset"))
+class URazerChromaAnimationAsset : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -27,7 +29,7 @@ public:
 	 *
 	 * @return				True if successfully imported, false otherwise.
 	 */
-	bool ImportFromFile(const FString& InFileName, const uint8*& Buffer, const uint8* BufferEnd);
+	UE_API bool ImportFromFile(const FString& InFileName, const uint8*& Buffer, const uint8* BufferEnd);
 #endif	// WITH_EDITOR
 
 	/**
@@ -37,19 +39,19 @@ public:
 	* 
 	* @see URazerChromaAnimationAsset::AnimationName
 	*/
-	const FString& GetAnimationName() const;
+	UE_API const FString& GetAnimationName() const;
 
 	/**
 	* The raw byte data imported from the asset factory when reading a .chroma file.
 	* 
 	* @see URazerChromaAnimationAsset::RawData
 	*/
-	const uint8* GetAnimByteBuffer() const;
+	UE_API const uint8* GetAnimByteBuffer() const;
 	
 protected:
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
 
 	// TODO: This Animation Name should be unique asset types. We should make an editor name validator for it
@@ -68,3 +70,5 @@ protected:
 	UPROPERTY()
 	TArray<uint8> RawData;
 };
+
+#undef UE_API

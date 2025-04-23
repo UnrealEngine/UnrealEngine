@@ -7,6 +7,8 @@
 #include "VehicleSimBaseComponent.h"
 #include "VehicleSimWheelComponent.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 UENUM()
 enum class EWheelAxisType : uint8
 {
@@ -15,14 +17,14 @@ enum class EWheelAxisType : uint8
 };
 
 
-UCLASS(ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Replication, Cooking, Activation, LOD, Physics, Collision, AssetUserData, Event))
-class CHAOSMODULARVEHICLEENGINE_API UVehicleSimWheelComponent : public UVehicleSimBaseComponent
+UCLASS(MinimalAPI, ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Replication, Cooking, Activation, LOD, Physics, Collision, AssetUserData, Event))
+class UVehicleSimWheelComponent : public UVehicleSimBaseComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UVehicleSimWheelComponent();
+	UE_API UVehicleSimWheelComponent();
 	virtual ~UVehicleSimWheelComponent() = default;
 
 	// - Wheel --------------------------------------------------------
@@ -87,5 +89,7 @@ public:
 	bool ReverseDirection;
 
 	virtual ESimModuleType GetModuleType() const override { return ESimModuleType::Wheel; }
-	virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
+	UE_API virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
 };
+
+#undef UE_API

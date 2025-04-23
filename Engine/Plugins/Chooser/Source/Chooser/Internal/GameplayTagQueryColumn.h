@@ -9,12 +9,14 @@
 #include "Serialization/MemoryReader.h"
 #include "GameplayTagQueryColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 USTRUCT(DisplayName = "Gameplay Tag Query", Meta = (Category = "Filter", Tooltip = "A column which filters rows by matching the input against a Gameplay Tag Query."))
-struct CHOOSER_API FGameplayTagQueryColumn : public FChooserColumnBase
+struct FGameplayTagQueryColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	public:
-	FGameplayTagQueryColumn();
+	UE_API FGameplayTagQueryColumn();
 	
 	UPROPERTY(EditAnywhere, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterGameplayTagBase", ToolTip="The GameplayTagContainer property this column will filter by apply the query on"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -29,9 +31,9 @@ struct CHOOSER_API FGameplayTagQueryColumn : public FChooserColumnBase
 	// should match the length of the Results array 
 	TArray<FGameplayTagQuery> RowValues;
 
-	bool TestRow(int32 RowIndex, const FGameplayTagContainer& Value) const;
+	UE_API bool TestRow(int32 RowIndex, const FGameplayTagContainer& Value) const;
 	
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 
 #if WITH_EDITOR
 	mutable FGameplayTagContainer TestValue;
@@ -48,8 +50,8 @@ struct CHOOSER_API FGameplayTagQueryColumn : public FChooserColumnBase
 		TestValue.FromExportString(Tags);
     }
 	
-	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 #endif
 
 	virtual void PostLoad() override
@@ -62,3 +64,5 @@ struct CHOOSER_API FGameplayTagQueryColumn : public FChooserColumnBase
 
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterGameplayTagBase);
 };
+
+#undef UE_API

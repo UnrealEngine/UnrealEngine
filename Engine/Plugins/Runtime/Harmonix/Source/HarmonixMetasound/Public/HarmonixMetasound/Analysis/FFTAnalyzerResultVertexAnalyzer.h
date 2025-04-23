@@ -7,31 +7,35 @@
 #include "HarmonixMetasound/DataTypes/FFTAnalyzerResult.h"
 #include "MetasoundDataReference.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace HarmonixMetasound::Analysis
 {
-	class HARMONIXMETASOUND_API FFFTAnalyzerResultVertexAnalyzer final : public Metasound::Frontend::FVertexAnalyzerBase
+	class FFFTAnalyzerResultVertexAnalyzer final : public Metasound::Frontend::FVertexAnalyzerBase
 	{
 	public:
-		static const FName& GetAnalyzerName();
-		static const FName& GetDataType();
+		static UE_API const FName& GetAnalyzerName();
+		static UE_API const FName& GetDataType();
 
-		struct HARMONIXMETASOUND_API FOutputs
+		struct FOutputs
 		{
-			static const Metasound::Frontend::FAnalyzerOutput& GetValue();
+			static UE_API const Metasound::Frontend::FAnalyzerOutput& GetValue();
 		};
 
-		class HARMONIXMETASOUND_API FFactory final : public Metasound::Frontend::TVertexAnalyzerFactory<FFFTAnalyzerResultVertexAnalyzer>
+		class FFactory final : public Metasound::Frontend::TVertexAnalyzerFactory<FFFTAnalyzerResultVertexAnalyzer>
 		{
 		public:
-			virtual const TArray<Metasound::Frontend::FAnalyzerOutput>& GetAnalyzerOutputs() const override;
+			UE_API virtual const TArray<Metasound::Frontend::FAnalyzerOutput>& GetAnalyzerOutputs() const override;
 		};
 
-		explicit FFFTAnalyzerResultVertexAnalyzer(const Metasound::Frontend::FCreateAnalyzerParams& InParams);
+		UE_API explicit FFFTAnalyzerResultVertexAnalyzer(const Metasound::Frontend::FCreateAnalyzerParams& InParams);
 		virtual ~FFFTAnalyzerResultVertexAnalyzer() override = default;
 
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	private:
 		FHarmonixFFTAnalyzerResultsWriteRef LastAnalyzerResult;
 	};
 }
+
+#undef UE_API

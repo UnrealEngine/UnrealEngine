@@ -13,21 +13,23 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API DATASMITHCORE_API
+
 class FDatasmithTextureSampler;
 class FXmlFile;
 class FXmlNode;
 class UTexture;
 struct FLinearColor;
 
-class DATASMITHCORE_API FDatasmithSceneXmlReader
+class FDatasmithSceneXmlReader
 {
 public:
 	// Force non-inline constructor and destructor to prevent instantiating TUniquePtr< FXmlFile > with an incomplete FXmlFile type (forward declared)
-	FDatasmithSceneXmlReader();
-	~FDatasmithSceneXmlReader();
+	UE_API FDatasmithSceneXmlReader();
+	UE_API ~FDatasmithSceneXmlReader();
 
-	bool ParseFile(const FString& InFilename, TSharedRef< IDatasmithScene >& OutScene, bool bInAppend = false);
-	bool ParseBuffer(const FString& XmlBuffer, TSharedRef< IDatasmithScene >& OutScene, bool bInAppend = false);
+	UE_API bool ParseFile(const FString& InFilename, TSharedRef< IDatasmithScene >& OutScene, bool bInAppend = false);
+	UE_API bool ParseBuffer(const FString& XmlBuffer, TSharedRef< IDatasmithScene >& OutScene, bool bInAppend = false);
 
 private:
 	bool ParseXmlFile(TSharedRef< IDatasmithScene >& OutScene, bool bInAppend = false);
@@ -91,3 +93,4 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FString ProjectPath;
 };
 
+#undef UE_API

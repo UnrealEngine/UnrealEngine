@@ -59,7 +59,7 @@ enum class ENeuralMorphMaskVizMode : uint8
  * This is useful when there are specific correlations between different bones, that all effect the same region on the body.
  */
 USTRUCT()
-struct NEURALMORPHMODEL_API FNeuralMorphBoneGroup
+struct FNeuralMorphBoneGroup
 {
 	GENERATED_BODY()
 
@@ -78,7 +78,7 @@ public:
  * This is useful when there are specific correlations between different curves, that all effect the same region on the body.
  */
 USTRUCT()
-struct NEURALMORPHMODEL_API FNeuralMorphCurveGroup
+struct FNeuralMorphCurveGroup
 {
 	GENERATED_BODY()
 

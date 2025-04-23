@@ -7,13 +7,15 @@
 #include "UObject/Interface.h"
 #include "BuoyancyEventInterface.generated.h"
 
-UINTERFACE(Blueprintable)
-class BUOYANCY_API UBuoyancyEventInterface : public UInterface
+#define UE_API BUOYANCY_API
+
+UINTERFACE(MinimalAPI, Blueprintable)
+class UBuoyancyEventInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class BUOYANCY_API IBuoyancyEventInterface
+class IBuoyancyEventInterface
 {
 	GENERATED_BODY()
 
@@ -59,7 +61,7 @@ public:
 	 * of a complex body.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = WaterBody)
-	void OnSurfaceTouchBegin(
+	UE_API void OnSurfaceTouchBegin(
 		class AWaterBody* WaterBodyActor,
 		UPrimitiveComponent* WaterComponent,
 		UPrimitiveComponent* SubmergedComponent,
@@ -72,7 +74,7 @@ public:
 	 * May be called multiple times for different parts of an object.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = WaterBody)
-	void OnSurfaceTouching(
+	UE_API void OnSurfaceTouching(
 		class AWaterBody* WaterBodyActor,
 		UPrimitiveComponent* WaterComponent,
 		UPrimitiveComponent* SubmergedComponent,
@@ -85,7 +87,7 @@ public:
 	 * can result from total submersion or from coming completely out of water.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = WaterBody)
-	void OnSurfaceTouchEnd(
+	UE_API void OnSurfaceTouchEnd(
 		class AWaterBody* WaterBodyActor,
 		UPrimitiveComponent* WaterComponent,
 		UPrimitiveComponent* SubmergedComponent,
@@ -93,3 +95,5 @@ public:
 		const FVector& SubmergedCenterOfMass,
 		const FVector& SubmergedVelocity);
 };
+
+#undef UE_API

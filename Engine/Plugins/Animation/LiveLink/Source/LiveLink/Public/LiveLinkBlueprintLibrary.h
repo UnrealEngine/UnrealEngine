@@ -8,6 +8,8 @@
 
 #include "LiveLinkBlueprintLibrary.generated.h"
 
+#define UE_API LIVELINK_API
+
 class ULiveLinkRole;
 struct FLiveLinkAnimationFrameData;
 struct FLiveLinkBaseBlueprintData;
@@ -23,8 +25,8 @@ struct FSubjectMetadata;
 struct FTimecode;
 template <typename T> class TSubclassOf;
 
-UCLASS()
-class LIVELINK_API ULiveLinkBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class ULiveLinkBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -135,15 +137,15 @@ public:
 	 * @return The type of the Source as Text
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static FText GetSourceTypeFromGuid(FGuid SourceGuid);
+	static UE_API FText GetSourceTypeFromGuid(FGuid SourceGuid);
 	
 	/** Get a list of all enabled subject names */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static TArray<FLiveLinkSubjectName> GetLiveLinkEnabledSubjectNames(bool bIncludeVirtualSubject);
+	static UE_API TArray<FLiveLinkSubjectName> GetLiveLinkEnabledSubjectNames(bool bIncludeVirtualSubject);
 
 	/** Get a list of all subjects */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static TArray<FLiveLinkSubjectKey> GetLiveLinkSubjects(bool bIncludeDisabledSubject, bool bIncludeVirtualSubject);
+	static UE_API TArray<FLiveLinkSubjectKey> GetLiveLinkSubjects(bool bIncludeDisabledSubject, bool bIncludeVirtualSubject);
 
 	/**
 	 * Whether or not a subject from the specific source is the enabled subject.
@@ -152,7 +154,7 @@ public:
 	 * That snapshot dictate which subject will be used for the duration of that frame.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static bool IsSpecificLiveLinkSubjectEnabled(const FLiveLinkSubjectKey SubjectKey, bool bForThisFrame);
+	static UE_API bool IsSpecificLiveLinkSubjectEnabled(const FLiveLinkSubjectKey SubjectKey, bool bForThisFrame);
 
 	/**
 	 * Whether or not the client has a subject with this name enabled
@@ -161,13 +163,13 @@ public:
 	 * That snapshot dictate which subject will be used for the duration of that frame.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static bool IsLiveLinkSubjectEnabled(const FLiveLinkSubjectName SubjectName);
+	static UE_API bool IsLiveLinkSubjectEnabled(const FLiveLinkSubjectName SubjectName);
 
 	/**
 	 * Returns the state of the subject with the given name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static ELiveLinkSubjectState GetLiveLinkSubjectState(const FLiveLinkSubjectName SubjectName);
+	static UE_API ELiveLinkSubjectState GetLiveLinkSubjectState(const FLiveLinkSubjectName SubjectName);
 
 	/** 
 	 * Set the subject's from a specific source to enabled, disabling the other in the process.
@@ -177,42 +179,42 @@ public:
 	 * SetSubjectEnabled will take effect on the next frame.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static void SetLiveLinkSubjectEnabled(const FLiveLinkSubjectKey SubjectKey, bool bEnabled);
+	static UE_API void SetLiveLinkSubjectEnabled(const FLiveLinkSubjectKey SubjectKey, bool bEnabled);
 
 	/** Get the role of a subject from a specific source */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static TSubclassOf<ULiveLinkRole> GetSpecificLiveLinkSubjectRole(const FLiveLinkSubjectKey SubjectKey);
+	static UE_API TSubclassOf<ULiveLinkRole> GetSpecificLiveLinkSubjectRole(const FLiveLinkSubjectKey SubjectKey);
 
 	/** Get the role of the subject with this name */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static TSubclassOf<ULiveLinkRole> GetLiveLinkSubjectRole(const FLiveLinkSubjectName SubjectName);
+	static UE_API TSubclassOf<ULiveLinkRole> GetLiveLinkSubjectRole(const FLiveLinkSubjectName SubjectName);
 
 	/** Pause a subject, freezing its evaluation to the last data it received. */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static void PauseSubject(const FLiveLinkSubjectName SubjectName);
+	static UE_API void PauseSubject(const FLiveLinkSubjectName SubjectName);
 	
 	/** Unpause a subject, resuming its normal operation. */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
-	static void UnpauseSubject(const FLiveLinkSubjectName SubjectName);
+	static UE_API void UnpauseSubject(const FLiveLinkSubjectName SubjectName);
 
 	UE_DEPRECATED(4.23, "EvaluateLiveLinkFrame with Subject Represention is deprecated, recreate the node.")
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = LiveLink, meta = (DeprecatedFunction, CustomStructureParam = "OutBlueprintData", BlueprintInternalUseOnly = "true", AllowAbstract = "false"))
-	static bool EvaluateLiveLinkFrame(FLiveLinkSubjectRepresentation SubjectRepresentation, FLiveLinkBaseBlueprintData& OutBlueprintData);
+	static UE_API bool EvaluateLiveLinkFrame(FLiveLinkSubjectRepresentation SubjectRepresentation, FLiveLinkBaseBlueprintData& OutBlueprintData);
 
 	/** Fetches a frame on a subject for a specific role. Output is evaluated based on the role */
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = LiveLink, meta = (DisplayName="EvaluateLiveLinkFrame", CustomStructureParam = "OutBlueprintData", BlueprintInternalUseOnly = "true", AllowAbstract = "false"))
-	static bool EvaluateLiveLinkFrameWithSpecificRole(FLiveLinkSubjectName SubjectName, TSubclassOf<ULiveLinkRole> Role, FLiveLinkBaseBlueprintData& OutBlueprintData);
+	static UE_API bool EvaluateLiveLinkFrameWithSpecificRole(FLiveLinkSubjectName SubjectName, TSubclassOf<ULiveLinkRole> Role, FLiveLinkBaseBlueprintData& OutBlueprintData);
 
 	/** Fetches a frame on a subject for a specific role at an offset from the application current time. Output is evaluated based on the role */
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = LiveLink, meta = (CustomStructureParam = "OutBlueprintData", BlueprintInternalUseOnly = "true", AllowAbstract = "false"))
-	static bool EvaluateLiveLinkFrameAtWorldTimeOffset(FLiveLinkSubjectName SubjectName, TSubclassOf<ULiveLinkRole> Role, float WorldTimeOffset, FLiveLinkBaseBlueprintData& OutBlueprintData);
+	static UE_API bool EvaluateLiveLinkFrameAtWorldTimeOffset(FLiveLinkSubjectName SubjectName, TSubclassOf<ULiveLinkRole> Role, float WorldTimeOffset, FLiveLinkBaseBlueprintData& OutBlueprintData);
 
 	/**
 	 * Fetches a frame on a subject for a specific role at a specified scene time (timecode).
 	 * The Timecode should be at the frame rate as the engine timecode.
 	 * Output is evaluated based on the role */
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = LiveLink, meta = (CustomStructureParam = "OutBlueprintData", BlueprintInternalUseOnly = "true", AllowAbstract = "false"))
-	static bool EvaluateLiveLinkFrameAtSceneTime(FLiveLinkSubjectName SubjectName, TSubclassOf<ULiveLinkRole> Role, FTimecode SceneTime, FLiveLinkBaseBlueprintData& OutBlueprintData);
+	static UE_API bool EvaluateLiveLinkFrameAtSceneTime(FLiveLinkSubjectName SubjectName, TSubclassOf<ULiveLinkRole> Role, FTimecode SceneTime, FLiveLinkBaseBlueprintData& OutBlueprintData);
 
 private:
 	DECLARE_FUNCTION(execEvaluateLiveLinkFrame);
@@ -220,3 +222,5 @@ private:
 	DECLARE_FUNCTION(execEvaluateLiveLinkFrameAtWorldTimeOffset);
 	DECLARE_FUNCTION(execEvaluateLiveLinkFrameAtSceneTime);
 };
+
+#undef UE_API

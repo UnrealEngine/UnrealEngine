@@ -25,7 +25,7 @@ namespace UE::AnimNext
  * @see FEvaluationProgram, FEvaluationVM
  */
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextEvaluationTask
+struct FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 

@@ -6,21 +6,23 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakFieldPtr.h"
 
+#define UE_API LIVELINKMOVIESCENE_API
+
 
 /**
  * Manages bindings to keyed properties of LiveLink UStructs.
  */
-class LIVELINKMOVIESCENE_API FLiveLinkStructPropertyBindings
+class FLiveLinkStructPropertyBindings
 {
 public:
-	FLiveLinkStructPropertyBindings(FName InPropertyName, const FString& InPropertyPath);
+	UE_API FLiveLinkStructPropertyBindings(FName InPropertyName, const FString& InPropertyPath);
 
 	/**
 	 * Rebuilds the property mappings for a specific UStruct, and adds them to the cache
 	 *
 	 * @param InContainer The type to cache property for
 	 */
-	void CacheBinding(const UScriptStruct& InStruct);
+	UE_API void CacheBinding(const UScriptStruct& InStruct);
 
 	/**
 	 * Gets the FProperty that is bound to the container
@@ -28,7 +30,7 @@ public:
 	 * @param InContainer	The Struct that owns the property
 	 * @return				The property on the Struct if it exists
 	 */
-	FProperty* GetProperty(const UScriptStruct& InStruct) const;
+	UE_API FProperty* GetProperty(const UScriptStruct& InStruct) const;
 
 	/**
 	 * Gets the current value of a property on a UStruct
@@ -98,7 +100,7 @@ public:
 	 * @param InSourceAddress	The address of the instanced struct
 	 * @return ValueType	The current value
 	 */
-	int64 GetCurrentValueForEnumAt(int32 InIndex, const UScriptStruct& InStruct, const void* InSourceAddress);
+	UE_API int64 GetCurrentValueForEnumAt(int32 InIndex, const UScriptStruct& InStruct, const void* InSourceAddress);
 
 
 	/**
@@ -174,7 +176,7 @@ public:
 	 * @param InSourceAddress	The address of the instanced struct
 	 * @param InValue   The value to set
 	 */
-	void SetCurrentValueForEnumAt(int32 InIndex, const UScriptStruct& InStruct, void* InSourceAddress, int64 InValue);
+	UE_API void SetCurrentValueForEnumAt(int32 InIndex, const UScriptStruct& InStruct, void* InSourceAddress, int64 InValue);
 
 	/** @return the property path that this binding was initialized from */
 	const FString& GetPropertyPath() const
@@ -246,8 +248,8 @@ private:
 		{}
 	};
 
-	static FPropertyWrapper FindPropertyRecursive(const UScriptStruct* InStruct, TArray<FString>& InPropertyNames, uint32 Index, void* ContainerAddress, int32 PreviousDelta);
-	static FPropertyWrapper FindProperty(const UScriptStruct& InStruct, const FString& InPropertyName);
+	static UE_API FPropertyWrapper FindPropertyRecursive(const UScriptStruct* InStruct, TArray<FString>& InPropertyNames, uint32 Index, void* ContainerAddress, int32 PreviousDelta);
+	static UE_API FPropertyWrapper FindProperty(const UScriptStruct& InStruct, const FString& InPropertyName);
 
 	/** Find or add the FPropertyWrapper for the specified struct */
 	FPropertyWrapper FindOrAdd(const UScriptStruct& InStruct)
@@ -266,7 +268,7 @@ private:
 
 private:
 	/** Mapping of UStructs property */
-	static TMap<FPropertyNameKey, FPropertyWrapper> PropertyCache;
+	static UE_API TMap<FPropertyNameKey, FPropertyWrapper> PropertyCache;
 
 	/** Path to the property we are bound to */
 	FString PropertyPath;
@@ -287,3 +289,5 @@ LIVELINKMOVIESCENE_API void FLiveLinkStructPropertyBindings::SetCurrentValue<boo
 
 template<> LIVELINKMOVIESCENE_API bool FLiveLinkStructPropertyBindings::GetCurrentValueAt<bool>(int32 InIndex, const UScriptStruct& InStruct, const void* InSourceAddress);
 template<> LIVELINKMOVIESCENE_API void FLiveLinkStructPropertyBindings::SetCurrentValueAt<bool>(int32 InIndex, const UScriptStruct& InStruct, void* InSourceAddress, TCallTraits<bool>::ParamType InValue);
+
+#undef UE_API

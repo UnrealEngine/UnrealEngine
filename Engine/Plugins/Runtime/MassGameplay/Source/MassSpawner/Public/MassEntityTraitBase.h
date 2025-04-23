@@ -16,8 +16,8 @@ struct FMassEntityTemplateBuildContext;
  * For example, a fragment can be added based on a referenced asset, or some memory hungry settings can be
  * cached and just and index stored on a fragment.
  */
-UCLASS(Abstract, BlueprintType, EditInlineNew, CollapseCategories, config = Mass, defaultconfig)
-class MASSSPAWNER_API UMassEntityTraitBase : public UObject
+UCLASS(MinimalAPI, Abstract, BlueprintType, EditInlineNew, CollapseCategories, config = Mass, defaultconfig)
+class UMassEntityTraitBase : public UObject
 {
 	GENERATED_BODY()
 
@@ -50,10 +50,10 @@ public:
 
 
 	/** Appends items into the entity template required for the trait. */
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const PURE_VIRTUAL(UMassEntityTraitBase::BuildTemplate, return; );
+	MASSSPAWNER_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const PURE_VIRTUAL(UMassEntityTraitBase::BuildTemplate, return; );
 
 	UE_DEPRECATED(5.5, "This flavor of DestroyTemplate has been deprecated, use the version taking the World parameter")
-	virtual void DestroyTemplate() const;
+	MASSSPAWNER_API virtual void DestroyTemplate() const;
 
 	virtual void DestroyTemplate(const UWorld& World) const {}
 
@@ -66,10 +66,10 @@ public:
 	 *		added by all the relevant traits.
 	 * @return whether the validation was successful
 	 */
-	virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const;
+	MASSSPAWNER_API virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const;
 	
 	UE_DEPRECATED(5.5, "This flavor of ValidateTemplate is deprecated. Use the three-parameter one instead.")
-	virtual bool ValidateTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const;
+	MASSSPAWNER_API virtual bool ValidateTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const;
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewTraitType, UMassEntityTraitBase&);
@@ -79,9 +79,9 @@ public:
 	}
 
 protected:
-	virtual void PostInitProperties() override;
+	MASSSPAWNER_API virtual void PostInitProperties() override;
 
 private:
-	static FOnNewTraitType OnNewTraitTypeEvent;
+	static MASSSPAWNER_API FOnNewTraitType OnNewTraitTypeEvent;
 #endif // WITH_EDITOR
 };

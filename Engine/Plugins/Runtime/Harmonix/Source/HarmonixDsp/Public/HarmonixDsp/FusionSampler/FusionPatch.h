@@ -10,12 +10,14 @@
 
 #include "FusionPatch.generated.h"
 
+#define UE_API HARMONIXDSP_API
+
 class UAudioSample;
 class FFusionSampler;
 
 // User facing data of FusionPatch
 USTRUCT(BlueprintType)
-struct HARMONIXDSP_API FFusionPatchData
+struct FFusionPatchData
 {
 	GENERATED_BODY()
 
@@ -27,9 +29,9 @@ public:
 	FFusionPatchData() {};
 	const TArray<FKeyzoneSettings>& GetKeyzones() const { return Keyzones; };
 	const FFusionPatchSettings& GetSettings() const { return Settings; }
-	void InitProxyData(const Audio::FProxyDataInitParams& InitParams);
+	UE_API void InitProxyData(const Audio::FProxyDataInitParams& InitParams);
 
-	void DisconnectSampler(const FFusionSampler* sampler);
+	UE_API void DisconnectSampler(const FFusionSampler* sampler);
 
 private:
 
@@ -61,27 +63,27 @@ enum class EFusionPatchAudioLoadResult : uint8
 */
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnFusionPatchLoadComplete, const class UFusionPatch*, LoadedFusionPatch, EFusionPatchAudioLoadResult, LoadResult);
 
-UCLASS(BlueprintType, meta = (DisplayName = "Fusion Patch"))
-class HARMONIXDSP_API UFusionPatch : public UObject, public IAudioProxyDataFactory
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "Fusion Patch"))
+class UFusionPatch : public UObject, public IAudioProxyDataFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IAudioProxyDataFactory
-	virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams);
+	UE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams);
 	
 	static const int32 kVoicePriorityNoSteal = 0;
 
-	UFusionPatch();
+	UE_API UFusionPatch();
 
-	void UpdatePatch(const FFusionPatchData& InPatchData);
+	UE_API void UpdatePatch(const FFusionPatchData& InPatchData);
 
 	const FFusionPatchSettings& GetSettings() const { return FusionPatchData.GetSettings(); }
-	void UpdateSettings(const FFusionPatchSettings& InSettings);
+	UE_API void UpdateSettings(const FFusionPatchSettings& InSettings);
 
 	const TArray<FKeyzoneSettings>& GetKeyzones() const { return FusionPatchData.GetKeyzones(); }
 	int32 GetNumKeyzones() const { return FusionPatchData.GetKeyzones().Num(); }
-	void UpdateKeyzones(const TArray<FKeyzoneSettings>& NewKeyzones);
+	UE_API void UpdateKeyzones(const TArray<FKeyzoneSettings>& NewKeyzones);
 
 #if WITH_EDITORONLY_DATA
 
@@ -93,20 +95,20 @@ public:
 	FString SamplesImportDir;
 
 	
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent) override;
-	virtual void PostInitProperties() override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
 
 #if WITH_EDITOR
 
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
 #endif
 
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 
 protected:
 
@@ -122,7 +124,7 @@ private:
 	//     so that we can hear data changes reflected in the rendered audio.
 	TSharedPtr<FFusionPatchDataProxy::QueueType, ESPMode::ThreadSafe> RenderableFusionPatchData;
 
-	void UpdateRenderableForNonTrivialChange();
+	UE_API void UpdateRenderableForNonTrivialChange();
 
 	enum class ELoadingState
 	{
@@ -132,3 +134,5 @@ private:
 
 	ELoadingState LoadingState = ELoadingState::None;
 };
+
+#undef UE_API

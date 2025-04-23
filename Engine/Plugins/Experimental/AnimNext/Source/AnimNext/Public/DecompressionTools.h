@@ -8,6 +8,8 @@
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AttributesRuntime.h"
 
+#define UE_API ANIMNEXT_API
+
 struct FCompactPose;
 struct FCompressedAnimSequence;
 struct FAnimExtractContext;
@@ -18,30 +20,30 @@ class UAnimSequence;
 namespace UE::AnimNext
 {
 
-class ANIMNEXT_API FDecompressionTools
+class FDecompressionTools
 {
 public:
 	// Returns whether decompression should use raw data or not
-	static bool ShouldUseRawData(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData);
+	static UE_API bool ShouldUseRawData(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData);
 
 	// Extracted from UAnimSequence
 	// Extracts Animation Data from the provided AnimSequence, using AnimExtractContext extraction parameters
-	static void GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData, bool bForceUseRawData = false);
+	static UE_API void GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData, bool bForceUseRawData = false);
 
 	/**
 	* Get Bone Transform of the Time given, relative to Parent for all RequiredBones
 	* This returns different transform based on additive or not. Or what kind of additive.
 	*/
-	static void GetBonePose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData, bool bForceUseRawData = false);
+	static UE_API void GetBonePose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData, bool bForceUseRawData = false);
 
-	static void GetBonePose_Additive(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData);
-	static void GetBonePose_AdditiveMeshRotationOnly(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData);
+	static UE_API void GetBonePose_Additive(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData);
+	static UE_API void GetBonePose_AdditiveMeshRotationOnly(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData);
 
-	static void GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FBlendedCurve& OutCurves, bool bForceUseRawData = false);
-	static void GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FReferencePose& RefPose, UE::Anim::FStackAttributeContainer& OutAttributes, bool bForceUseRawData = false);
+	static UE_API void GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FBlendedCurve& OutCurves, bool bForceUseRawData = false);
+	static UE_API void GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FReferencePose& RefPose, UE::Anim::FStackAttributeContainer& OutAttributes, bool bForceUseRawData = false);
 
 	// Decompress and retarget animation data using provided RetargetTransforms
-	static void DecompressPose(FLODPose& OutAnimationPoseData,
+	static UE_API void DecompressPose(FLODPose& OutAnimationPoseData,
 		const FCompressedAnimSequence& CompressedData,
 		const FAnimExtractContext& ExtractionContext,
 		FAnimSequenceDecompressionContext& DecompressionContext,
@@ -49,14 +51,14 @@ public:
 		const FRootMotionReset& RootMotionReset);
 
 	// Decompress and retarget animation data
-	static void DecompressPose(FLODPose& OutAnimationPoseData,
+	static UE_API void DecompressPose(FLODPose& OutAnimationPoseData,
 		const FCompressedAnimSequence& CompressedData,
 		const FAnimExtractContext& ExtractionContext,
 		FAnimSequenceDecompressionContext& DecompressionContext,
 		FName RetargetSource,
 		const FRootMotionReset& RootMotionReset);
 
-	static void RetargetBoneTransform(const FReferencePose& ReferencePose
+	static UE_API void RetargetBoneTransform(const FReferencePose& ReferencePose
 		, const USkeleton* SourceSkeleton
 		, const USkeleton* TargetSkeleton
 		, const FName& RetargetSource
@@ -66,7 +68,7 @@ public:
 		, const bool bIsBakedAdditive
 		, const bool bDisableRetargeting);
 
-	static void RetargetBoneTransform(const FReferencePose& ReferencePose
+	static UE_API void RetargetBoneTransform(const FReferencePose& ReferencePose
 		, const USkeleton* SourceSkeleton
 		, const USkeleton* TargetSkeleton
 		, const FName& SourceName
@@ -77,7 +79,9 @@ public:
 		, const bool bIsBakedAdditive
 		, const bool bDisableRetargeting);
 
-	static bool UseRawDataForPoseExtraction(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData);
+	static UE_API bool UseRawDataForPoseExtraction(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData);
 };
 
 } // end namespace UE::AnimNext
+
+#undef UE_API

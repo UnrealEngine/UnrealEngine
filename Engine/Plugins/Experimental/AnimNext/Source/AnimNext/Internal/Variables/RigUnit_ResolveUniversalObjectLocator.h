@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,16 +6,18 @@
 #include "UniversalObjectLocator.h"
 #include "RigUnit_ResolveUniversalObjectLocator.generated.h"
 
+#define UE_API ANIMNEXT_API
+
 /** Synthetic node injected by the compiler to resolve a UOL to an object, not user instantiated */
 USTRUCT(meta=(Hidden, DisplayName = "Resolve Locator", Category="Internal"))
-struct ANIMNEXT_API FRigUnit_ResolveUniversalObjectLocator : public FRigUnit_AnimNextBase
+struct FRigUnit_ResolveUniversalObjectLocator : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
 	FRigUnit_ResolveUniversalObjectLocator() = default;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FUniversalObjectLocator Locator;
@@ -23,3 +25,5 @@ struct ANIMNEXT_API FRigUnit_ResolveUniversalObjectLocator : public FRigUnit_Ani
 	UPROPERTY(meta = (Output))
 	TObjectPtr<UObject> Object;
 };
+
+#undef UE_API

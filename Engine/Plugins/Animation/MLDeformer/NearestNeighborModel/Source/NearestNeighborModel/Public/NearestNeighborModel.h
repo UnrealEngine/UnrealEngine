@@ -8,6 +8,8 @@
 
 #include "NearestNeighborModel.generated.h"
 
+#define UE_API NEARESTNEIGHBORMODEL_API
+
 class UAnimSequence;
 class UGeometryCache;
 class UNearestNeighborOptimizedNetwork;
@@ -93,8 +95,8 @@ enum class ENearestNeighborModelSectionWeightMapCreationMethod : uint8
  * user can define sperate two separate sections for shirt and pants, 
  * and the nearest neighbor search will be performed separately on those two sections.
  */
-UCLASS()
-class NEARESTNEIGHBORMODEL_API UNearestNeighborModelSection : public UObject
+UCLASS(MinimalAPI)
+class UNearestNeighborModelSection : public UObject
 {
 	GENERATED_BODY()
 
@@ -103,85 +105,85 @@ public:
 	using EOpFlag = UE::NearestNeighborModel::EOpFlag;
 
 	UFUNCTION(BlueprintPure, Category = "Section")
-	int32 GetNumBasis() const;
+	UE_API int32 GetNumBasis() const;
 
-	int32 GetNumVertices() const;
-	int32 GetRuntimeNumNeighbors() const;
+	UE_API int32 GetNumVertices() const;
+	UE_API int32 GetRuntimeNumNeighbors() const;
 
-	bool IsReadyForTraining() const;
-	bool IsReadyForInference() const;
+	UE_API bool IsReadyForTraining() const;
+	UE_API bool IsReadyForInference() const;
 
-	const TArray<float>& GetNeighborCoeffs() const;
+	UE_API const TArray<float>& GetNeighborCoeffs() const;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	
-	void SetNumBasis(const int32 InNumBasis);
+	UE_API void SetNumBasis(const int32 InNumBasis);
 
 	UFUNCTION(BlueprintPure, Category = "Section")
-	int32 GetAssetNumNeighbors() const;
+	UE_API int32 GetAssetNumNeighbors() const;
 	
-	const UAnimSequence* GetNeighborPoses() const;
-	const UGeometryCache* GetNeighborMeshes() const;
+	UE_API const UAnimSequence* GetNeighborPoses() const;
+	UE_API const UGeometryCache* GetNeighborMeshes() const;
 	// Avoid mutable getters. Changing NeighborPoses or NeighborMeshes may cause unexpected errors.  
-	UAnimSequence* GetMutableNeighborPoses() const;
-	UGeometryCache* GetMutableNeighborMeshes() const;
+	UE_API UAnimSequence* GetMutableNeighborPoses() const;
+	UE_API UGeometryCache* GetMutableNeighborMeshes() const;
 	
-	void SetVertexMapString(const FString& InString);
+	UE_API void SetVertexMapString(const FString& InString);
 
-	int32 GetMeshIndex() const;
-	void SetMeshIndex(int32 Index);
+	UE_API int32 GetMeshIndex() const;
+	UE_API void SetMeshIndex(int32 Index);
 
 	UFUNCTION(BlueprintPure, Category = "Section")
-	const TArray<int32>& GetVertexMap() const;
-	
-	UFUNCTION(BlueprintPure, Category = "Section")
-	const TArray<float>& GetVertexWeights() const;
+	UE_API const TArray<int32>& GetVertexMap() const;
 	
 	UFUNCTION(BlueprintPure, Category = "Section")
-	const TArray<float>& GetBasis() const;
+	UE_API const TArray<float>& GetVertexWeights() const;
 	
 	UFUNCTION(BlueprintPure, Category = "Section")
-	const TArray<float>& GetVertexMean() const;
+	UE_API const TArray<float>& GetBasis() const;
 	
 	UFUNCTION(BlueprintPure, Category = "Section")
-	const TArray<float>& GetAssetNeighborCoeffs() const;
+	UE_API const TArray<float>& GetVertexMean() const;
+	
+	UFUNCTION(BlueprintPure, Category = "Section")
+	UE_API const TArray<float>& GetAssetNeighborCoeffs() const;
 
 	UFUNCTION(BlueprintPure, Category = "Section")
-	bool DoesUsePCA() const;
+	UE_API bool DoesUsePCA() const;
 
-	const TArray<float>& GetAssetNeighborOffsets() const;
-	const TArray<int32>& GetExcludedFrames() const;
-	const TArray<int32>& GetAssetNeighborIndexMap() const;
+	UE_API const TArray<float>& GetAssetNeighborOffsets() const;
+	UE_API const TArray<int32>& GetExcludedFrames() const;
+	UE_API const TArray<int32>& GetAssetNeighborIndexMap() const;
 
-	FMLDeformerGeomCacheTrainingInputAnim* GetInputAnim() const;
+	UE_API FMLDeformerGeomCacheTrainingInputAnim* GetInputAnim() const;
 
-	EOpFlag UpdateVertexWeights();
+	UE_API EOpFlag UpdateVertexWeights();
 
-	EOpFlag UpdateForTraining();
-	EOpFlag UpdateForInference();
-	void InvalidateTraining();
-	void InvalidateInference();
+	UE_API EOpFlag UpdateForTraining();
+	UE_API EOpFlag UpdateForInference();
+	UE_API void InvalidateTraining();
+	UE_API void InvalidateInference();
 
-	bool UpdateRuntimeNeighbors();
-	bool GetRuntimeNeighborOffsets(TArray<float>& OutNeighborOffsets) const;
+	UE_API bool UpdateRuntimeNeighbors();
+	UE_API bool GetRuntimeNeighborOffsets(TArray<float>& OutNeighborOffsets) const;
 
-	void SetModel(UNearestNeighborModel* InModel);
-	const UNearestNeighborModel* GetModel() const;
+	UE_API void SetModel(UNearestNeighborModel* InModel);
+	UE_API const UNearestNeighborModel* GetModel() const;
 
-	ENearestNeighborModelSectionWeightMapCreationMethod GetWeightMapCreationMethod() const;
-	FString GetBoneNamesString() const;
-	const TArray<FName>& GetBoneNames() const;
-	void SetBoneNames(const TArray<FName>& InBoneNames);
-	FString GetExternalTxtFile() const;
-	void SetExternalTxtFile(const FString& InFile);
+	UE_API ENearestNeighborModelSectionWeightMapCreationMethod GetWeightMapCreationMethod() const;
+	UE_API FString GetBoneNamesString() const;
+	UE_API const TArray<FName>& GetBoneNames() const;
+	UE_API void SetBoneNames(const TArray<FName>& InBoneNames);
+	UE_API FString GetExternalTxtFile() const;
+	UE_API void SetExternalTxtFile(const FString& InFile);
 
 
 	// Do not call this function directly. Call UNearestNeighborModel::NormalizeVertexWeights() instead.
-	EOpFlag NormalizeVertexWeights();
+	UE_API EOpFlag NormalizeVertexWeights();
 
-	void ClearReferences();
-	void FinalizeMorphTargets();
+	UE_API void ClearReferences();
+	UE_API void FinalizeMorphTargets();
 
 
 	static FName GetNumBasisPropertyName() { return GET_MEMBER_NAME_CHECKED(UNearestNeighborModelSection, NumPCACoeffs); }
@@ -196,7 +198,7 @@ public:
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.4, "InitFromClothPartData is deprecated. This function is only used for backward compatibility.")
-	void InitFromClothPartData(FClothPartData& InPart);
+	UE_API void InitFromClothPartData(FClothPartData& InPart);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
@@ -297,27 +299,27 @@ private:
 	bool bIsReadyForInference = false;
 
 #if WITH_EDITOR
-	bool IsBasisValid() const;
-	bool IsBasisEmpty() const;
-	bool IsNearestNeighborValid() const;
-	bool IsNearestNeighborEmpty() const;
+	UE_API bool IsBasisValid() const;
+	UE_API bool IsBasisEmpty() const;
+	UE_API bool IsNearestNeighborValid() const;
+	UE_API bool IsNearestNeighborEmpty() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Section")
-	void SetBasisData(const TArray<float>& InVertexMean, const TArray<float>& InBasis);
+	UE_API void SetBasisData(const TArray<float>& InVertexMean, const TArray<float>& InBasis);
 	
 	UFUNCTION(BlueprintCallable, Category = "Section")
-	void SetNeighborData(const TArray<float>& InNeighborCoeffs, const TArray<float>& InNeighborOffsets);
+	UE_API void SetNeighborData(const TArray<float>& InNeighborCoeffs, const TArray<float>& InNeighborOffsets);
 
-	void Reset();
-	void ResetBasisData();
-	void ResetNearestNeighborData();
-	EOpFlag UpdateVertexWeightsFromText();
-	EOpFlag UpdateVertexWeightsSelectedBones();
-	EOpFlag UpdateVertexWeightsVertexAttributes();
-	EOpFlag UpdateVertexWeightsExternalTxt();
+	UE_API void Reset();
+	UE_API void ResetBasisData();
+	UE_API void ResetNearestNeighborData();
+	UE_API EOpFlag UpdateVertexWeightsFromText();
+	UE_API EOpFlag UpdateVertexWeightsSelectedBones();
+	UE_API EOpFlag UpdateVertexWeightsVertexAttributes();
+	UE_API EOpFlag UpdateVertexWeightsExternalTxt();
 
 	UFUNCTION()
-	TArray<FName> GetVertexAttributeNames() const;
+	UE_API TArray<FName> GetVertexAttributeNames() const;
 	
 	/** A temporary InputAnim used by GetInputAnim() function. */
 	mutable TUniquePtr<FMLDeformerGeomCacheTrainingInputAnim> InputAnim;
@@ -336,8 +338,8 @@ private:
  * The mesh can be separated into several sections (e.g. shirt, pants...). The nearest neighbor search is carried out separately for each section. 
  * The basis and the nearest neighbor data are compressed into morph targets.
  */
-UCLASS()
-class NEARESTNEIGHBORMODEL_API UNearestNeighborModel
+UCLASS(MinimalAPI)
+class UNearestNeighborModel
 	: public UMLDeformerMorphModel 
 {
 	GENERATED_BODY()
@@ -346,70 +348,70 @@ public:
 	using FSection = UNearestNeighborModelSection;
 	using UNetwork = UNearestNeighborOptimizedNetwork;
 
-	UNearestNeighborModel(const FObjectInitializer& ObjectInitializer);
+	UE_API UNearestNeighborModel(const FObjectInitializer& ObjectInitializer);
 
 	// UObject overrides.
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
-	virtual void FinalizeMorphTargets() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void FinalizeMorphTargets() override;
 #endif
 	// ~END UObject overrides.
 
 	// UMLDeformerModel overrides.
-	virtual void PostLoad() override;
-	virtual void Serialize(FArchive& Archive) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Archive) override;
 	virtual bool DoesSupportQualityLevels() const override { return false; }
-	virtual UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override;
-	virtual UMLDeformerInputInfo* CreateInputInfo() override;
-	virtual FString GetDisplayName() const override;
+	UE_API virtual UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override;
+	UE_API virtual UMLDeformerInputInfo* CreateInputInfo() override;
+	UE_API virtual FString GetDisplayName() const override;
 	virtual int32 GetNumFloatsPerBone() const override { return NearestNeighborNumFloatsPerBone; }
 	virtual int32 GetNumFloatsPerCurve() const override { return NearestNeighborNumFloatsPerCurve; }
-	virtual bool IsTrained() const override;
-	virtual FString GetDefaultDeformerGraphAssetPath() const;
+	UE_API virtual bool IsTrained() const override;
+	UE_API virtual FString GetDefaultDeformerGraphAssetPath() const;
 	// ~END UMLDeformerModel overrides.
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
-	int32 GetNumSections() const;
+	UE_API int32 GetNumSections() const;
 
 	// GetSectionPtr is reserved for python. Use GetSection for C++.
 	UFUNCTION(BlueprintPure, Category = "Python")
-	const UNearestNeighborModelSection* GetSectionPtr(int32 Index) const;
-	const UNearestNeighborModelSection& GetSection(int32 Index) const;
-	UNearestNeighborModelSection& GetSection(int32 Index);
+	UE_API const UNearestNeighborModelSection* GetSectionPtr(int32 Index) const;
+	UE_API const UNearestNeighborModelSection& GetSection(int32 Index) const;
+	UE_API UNearestNeighborModelSection& GetSection(int32 Index);
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
-	const TArray<int32>& GetPCACoeffStarts() const;
+	UE_API const TArray<int32>& GetPCACoeffStarts() const;
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
-	int32 GetTotalNumBasis() const;
-	int32 GetNumBasisPerSection() const;
+	UE_API int32 GetTotalNumBasis() const;
+	UE_API int32 GetNumBasisPerSection() const;
 
-	int32 GetTotalNumNeighbors() const;
-	float GetDecayFactor() const;
-	float GetNearestNeighborOffsetWeight() const;
+	UE_API int32 GetTotalNumNeighbors() const;
+	UE_API float GetDecayFactor() const;
+	UE_API float GetNearestNeighborOffsetWeight() const;
 
-	TWeakObjectPtr<const UNetwork> GetOptimizedNetwork() const;
-	int32 GetNumNetworkOutputs() const;
-	void ClipInputs(TArrayView<float> Inputs) const;
-
-	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
-	bool IsReadyForTraining() const;
+	UE_API TWeakObjectPtr<const UNetwork> GetOptimizedNetwork() const;
+	UE_API int32 GetNumNetworkOutputs() const;
+	UE_API void ClipInputs(TArrayView<float> Inputs) const;
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
-	bool IsReadyForInference() const;
+	UE_API bool IsReadyForTraining() const;
 
-	bool DoesUseRBF() const;
-	float GetRBFSigma() const;
+	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
+	UE_API bool IsReadyForInference() const;
+
+	UE_API bool DoesUseRBF() const;
+	UE_API float GetRBFSigma() const;
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
 	bool DoesUsePCA() const { return bUsePCA; }
 
 #if WITH_EDITORONLY_DATA
-	TArray<FInt32Range> GetMeshVertRanges(const USkeletalMesh& SkelMesh);
+	UE_API TArray<FInt32Range> GetMeshVertRanges(const USkeletalMesh& SkelMesh);
 #endif
 
 #if WITH_EDITOR
@@ -445,61 +447,61 @@ public:
 	float GetSmoothLossBeta() const { return SmoothLossBeta; }
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
-	FString GetModelDir() const;
+	UE_API FString GetModelDir() const;
 	
 	bool DoesUseFileCache() const { return bUseFileCache; }
 	bool DoesUseDualQuaternionDeltas() const { return bUseDualQuaternionDeltas; }
 
-	FDateTime GetNetworkLastWriteTime() const;
-	FString GetNetworkLastWriteArchitectureString() const;
-	FDateTime GetMorphTargetsLastWriteTime() const;
+	UE_API FDateTime GetNetworkLastWriteTime() const;
+	UE_API FString GetNetworkLastWriteArchitectureString() const;
+	UE_API FDateTime GetMorphTargetsLastWriteTime() const;
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
-	TArray<FString> GetCachedDeltasPaths() const;
+	UE_API TArray<FString> GetCachedDeltasPaths() const;
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
-	TArray<FString> GetCachedPCAPaths() const;
+	UE_API TArray<FString> GetCachedPCAPaths() const;
 
 	UFUNCTION(BlueprintPure, Category = "Nearest Neighbor Model")
-	TArray<FString> GetCachedNetworkPaths() const;
+	UE_API TArray<FString> GetCachedNetworkPaths() const;
 	
-	TOptional<FDateTime> GetCachedDeltasTimestamp() const;
-	TOptional<FDateTime> GetCachedPCATimestamp() const;
-	TOptional<FDateTime> GetCachedNetworkTimestamp() const;
+	UE_API TOptional<FDateTime> GetCachedDeltasTimestamp() const;
+	UE_API TOptional<FDateTime> GetCachedPCATimestamp() const;
+	UE_API TOptional<FDateTime> GetCachedNetworkTimestamp() const;
 
 	using EOpFlag = UE::NearestNeighborModel::EOpFlag;
-	EOpFlag UpdateForTraining();
-	void InvalidateTraining();
-	void InvalidateTrainingModelOnly();
-	EOpFlag UpdateForInference();
-	void InvalidateInference();
-	void InvalidateInferenceModelOnly();
-	bool LoadOptimizedNetworkFromFile(const FString& Filename);
-	void ClearOptimizedNetwork();
-	void RemoveAllSections();
+	UE_API EOpFlag UpdateForTraining();
+	UE_API void InvalidateTraining();
+	UE_API void InvalidateTrainingModelOnly();
+	UE_API EOpFlag UpdateForInference();
+	UE_API void InvalidateInference();
+	UE_API void InvalidateInferenceModelOnly();
+	UE_API bool LoadOptimizedNetworkFromFile(const FString& Filename);
+	UE_API void ClearOptimizedNetwork();
+	UE_API void RemoveAllSections();
 
-	FMLDeformerGeomCacheTrainingInputAnim* GetNearestNeighborAnim(int32 SectionIndex);
-	const FMLDeformerGeomCacheTrainingInputAnim* GetNearestNeighborAnim(int32 SectionIndex) const;
+	UE_API FMLDeformerGeomCacheTrainingInputAnim* GetNearestNeighborAnim(int32 SectionIndex);
+	UE_API const FMLDeformerGeomCacheTrainingInputAnim* GetNearestNeighborAnim(int32 SectionIndex) const;
 
 	void AddSection(TObjectPtr<UNearestNeighborModelSection> Section) { Sections.Add(Section); }
 
-	void UpdateFileCache();
-	const FString& GetFileCacheDirectory() const;
-	void SetFileCacheDirectory(const FString& InFileCacheDirectory);
+	UE_API void UpdateFileCache();
+	UE_API const FString& GetFileCacheDirectory() const;
+	UE_API void SetFileCacheDirectory(const FString& InFileCacheDirectory);
 
 	/** Make sure to call this function after changing the morph targets.
 	* Do not call this function without calling InitEngineMorphTargets first. */
-	void UpdateMorphTargetsLastWriteTime();
+	UE_API void UpdateMorphTargetsLastWriteTime();
 
-	void UpdateNetworkInputDim();
-	void UpdateNetworkOutputDim();
+	UE_API void UpdateNetworkInputDim();
+	UE_API void UpdateNetworkOutputDim();
 
-	void ClearReferences();
+	UE_API void ClearReferences();
 
-	bool IsBeforeCustomVersionWasAdded() const;
-	bool IsBeforeTrainedBasisAdded() const;
-	bool IsBeforeDeprecateNumEpochs() const;
-	const TArray<float>& GetVertexWeightSum() const;
+	UE_API bool IsBeforeCustomVersionWasAdded() const;
+	UE_API bool IsBeforeTrainedBasisAdded() const;
+	UE_API bool IsBeforeDeprecateNumEpochs() const;
+	UE_API const TArray<float>& GetVertexWeightSum() const;
 
 	static FName GetInputDimPropertyName() { return GET_MEMBER_NAME_CHECKED(UNearestNeighborModel, InputDim); }
 	static FName GetHiddenLayerDimsPropertyName() { return GET_MEMBER_NAME_CHECKED(UNearestNeighborModel, HiddenLayerDims); }
@@ -631,28 +633,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 public:
 #if WITH_EDITOR
-	UNearestNeighborModelSection* OnSectionAdded(int32 NewIndex);
+	UE_API UNearestNeighborModelSection* OnSectionAdded(int32 NewIndex);
 #endif
 
 private:
-	TWeakObjectPtr<UNetwork> GetOptimizedNetwork();
+	UE_API TWeakObjectPtr<UNetwork> GetOptimizedNetwork();
 
 #if WITH_EDITOR
 
-	void SetOptimizedNetwork(UNearestNeighborOptimizedNetwork* InOptimizedNetwork);
+	UE_API void SetOptimizedNetwork(UNearestNeighborOptimizedNetwork* InOptimizedNetwork);
 
-	void UpdatePCACoeffStarts();
+	UE_API void UpdatePCACoeffStarts();
 
-	EOpFlag CheckHiddenLayerDims();
-	void UpdateInputMultipliers();
+	UE_API EOpFlag CheckHiddenLayerDims();
+	UE_API void UpdateInputMultipliers();
 
-	void UpdateSectionNumBasis();
-	void UpdateCachedDeltasTimestamp();
-	void UpdateCachedPCATimestamp();
-	void UpdateCachedNetworkTimestamp();
+	UE_API void UpdateSectionNumBasis();
+	UE_API void UpdateCachedDeltasTimestamp();
+	UE_API void UpdateCachedPCATimestamp();
+	UE_API void UpdateCachedNetworkTimestamp();
 
-	void NormalizeVertexWeights();
-	void UpdateVersion();
+	UE_API void NormalizeVertexWeights();
+	UE_API void UpdateVersion();
 	// FNearestNeighborModelDetails needs to call private function GetSection(int32).
 	friend class UE::NearestNeighborModel::FNearestNeighborModelDetails;
 #endif
@@ -687,3 +689,5 @@ private:
 	TArray<float> VertexWeightSum;
 #endif
 };
+
+#undef UE_API

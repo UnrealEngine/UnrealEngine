@@ -17,21 +17,21 @@
 /**
 * Data table used to choose an asset based on input parameters
 */
-UCLASS(BlueprintType)
-class CHOOSER_API UChooserTable : public UObject, public IHasContextClass
+UCLASS(MinimalAPI, BlueprintType)
+class UChooserTable : public UObject, public IHasContextClass
 {
 	GENERATED_UCLASS_BODY()
 public:
 	UChooserTable() {}
-	virtual void BeginDestroy() override;
+	CHOOSER_API virtual void BeginDestroy() override;
 
-	virtual void PostLoad() override;
-	virtual void Compile(bool bForce = false) override;
-	virtual void Serialize(FArchive& Ar) override;
+	CHOOSER_API virtual void PostLoad() override;
+	CHOOSER_API virtual void Compile(bool bForce = false) override;
+	CHOOSER_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITORONLY_DATA
-	void RemoveDisabledData();
-	void CookData();
+	CHOOSER_API void RemoveDisabledData();
+	CHOOSER_API void CookData();
 #endif
 
 	bool IsRowDisabled(int32 RowIndex) const
@@ -43,17 +43,17 @@ public:
 #endif
 	}
 #if WITH_EDITOR
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	CHOOSER_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	CHOOSER_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 	void OnDependentStructChanged(UUserDefinedStruct* Blueprint) { Compile(true); }
 	void OnDependencyCompiled(UBlueprint* Blueprint) { Compile(true); }
-	virtual void AddCompileDependency(const UStruct* Struct) override;
+	CHOOSER_API virtual void AddCompileDependency(const UStruct* Struct) override;
 	FChooserOutputObjectTypeChanged OnOutputObjectTypeChanged;
 	
-	virtual void PostEditUndo() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	CHOOSER_API virtual void PostEditUndo() override;
+	CHOOSER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	
 	void SetDebugSelectedRow(int32 Index) const { DebugSelectedRow = Index; }
 	int32 GetDebugSelectedRow() const { return DebugSelectedRow; }
@@ -64,12 +64,12 @@ public:
 	const FString& GetDebugTargetName() const { return DebugTargetName; }
 	
 
-	void AddRecentContextObject(const FString& ObjectName) const;
-	void IterateRecentContextObjects(TFunction<void(const FString&)> Callback) const;
-	void UpdateDebugging(FChooserEvaluationContext& Context) const;
+	CHOOSER_API void AddRecentContextObject(const FString& ObjectName) const;
+	CHOOSER_API void IterateRecentContextObjects(TFunction<void(const FString&)> Callback) const;
+	CHOOSER_API void UpdateDebugging(FChooserEvaluationContext& Context) const;
 	
-	static const FName PropertyNamesTag;
-	static const FString PropertyTagDelimiter;
+	static CHOOSER_API const FName PropertyNamesTag;
+	static CHOOSER_API const FString PropertyTagDelimiter;
 
 		
 	void SetEnableDebugTesting(bool bValue)
@@ -154,8 +154,8 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<UChooserTable>> NestedChoosers;
 
-	void AddNestedChooser(UChooserTable* Chooser);
-	void RemoveNestedChooser(UChooserTable* Chooser);
+	CHOOSER_API void AddNestedChooser(UChooserTable* Chooser);
+	CHOOSER_API void RemoveNestedChooser(UChooserTable* Chooser);
 	FSimpleMulticastDelegate NestedChoosersChanged;
 
 	// deprecated in favor of RootChooser
@@ -170,7 +170,7 @@ public:
 #endif
 
 	UFUNCTION()
-	bool ResultAssetFilter(const FAssetData& AssetData);
+	CHOOSER_API bool ResultAssetFilter(const FAssetData& AssetData);
 	
 	UPROPERTY()
 	TArray<FInstancedStruct> CookedResults;
@@ -196,41 +196,41 @@ public:
 	virtual UObject* GetContextOwnerAsset() override { return this; }
 
 	bool IsCookedData() const { return !CookedResults.IsEmpty(); }
-	static FObjectChooserBase::EIteratorStatus EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback);
-	static FObjectChooserBase::EIteratorStatus EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback Callback);
-	static FObjectChooserBase::EIteratorStatus IterateChooser(const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback);
+	static CHOOSER_API FObjectChooserBase::EIteratorStatus EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback);
+	static CHOOSER_API FObjectChooserBase::EIteratorStatus EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback Callback);
+	static CHOOSER_API FObjectChooserBase::EIteratorStatus IterateChooser(const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback);
 };
 
 USTRUCT(DisplayName = "Nested Chooser", Meta = (Category = "Chooser", Tooltip = "Reference another ChooserTable embedded in this asset, which will be evaluated at runtime if this row is selected."))
-struct CHOOSER_API FNestedChooser : public FObjectChooserBase
+struct FNestedChooser : public FObjectChooserBase
 {
 	GENERATED_BODY()
 
-	virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const final override;
-	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
-	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
-	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserSoftObjectIteratorCallback Callback) const final override;
-	virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
-	virtual void GetDebugName(FString& OutDebugName) const override;
+	CHOOSER_API virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const final override;
+	CHOOSER_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
+	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
+	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserSoftObjectIteratorCallback Callback) const final override;
+	CHOOSER_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	CHOOSER_API virtual void GetDebugName(FString& OutDebugName) const override;
 	
 	public:
 
-	FNestedChooser();
+	CHOOSER_API FNestedChooser();
 	
 	UPROPERTY()
 	TObjectPtr<UChooserTable> Chooser;
 };
 
 USTRUCT(DisplayName = "Evaluate Chooser", Meta = (Category = "Chooser", Tooltip = "Reference another ChooserTable asset, which will be evaluated at runtime if this row is selected."))
-struct CHOOSER_API FEvaluateChooser : public FObjectChooserBase
+struct FEvaluateChooser : public FObjectChooserBase
 {
 	GENERATED_BODY()
-	virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const final override;
-	virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
-	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
-	virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserSoftObjectIteratorCallback Callback) const final override;
-	virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
-	virtual void GetDebugName(FString& OutDebugName) const override;
+	CHOOSER_API virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const final override;
+	CHOOSER_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
+	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
+	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserSoftObjectIteratorCallback Callback) const final override;
+	CHOOSER_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	CHOOSER_API virtual void GetDebugName(FString& OutDebugName) const override;
 	
 	public:
 
@@ -242,8 +242,8 @@ struct CHOOSER_API FEvaluateChooser : public FObjectChooserBase
 };
 
 // Deprecated class for converting old data
-UCLASS(ClassGroup = "LiveLink", deprecated)
-class CHOOSER_API UDEPRECATED_ObjectChooser_EvaluateChooser : public UObject, public IObjectChooser
+UCLASS(MinimalAPI, ClassGroup = "LiveLink", deprecated)
+class UDEPRECATED_ObjectChooser_EvaluateChooser : public UObject, public IObjectChooser
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, Category="Parameters")
@@ -258,8 +258,8 @@ class CHOOSER_API UDEPRECATED_ObjectChooser_EvaluateChooser : public UObject, pu
 };
 
 
-UCLASS()
-class CHOOSER_API UChooserColumnMenuContext : public UObject
+UCLASS(MinimalAPI)
+class UChooserColumnMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:

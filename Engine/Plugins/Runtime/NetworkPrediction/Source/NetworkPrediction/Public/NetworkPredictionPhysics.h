@@ -9,6 +9,8 @@
 #include "Components/PrimitiveComponent.h"
 #include "NetworkPredictionReplicationProxy.h"
 
+#define UE_API NETWORKPREDICTION_API
+
 namespace Chaos { class FRewindData; }
 
 namespace NetworkPredictionPhysicsCvars
@@ -25,14 +27,14 @@ namespace NetworkPredictionPhysicsCvars
 // ------------------------------------------------------------------------------------------------------
 // Actual physics state. More of these could be created to include more state or change the serialization
 // ------------------------------------------------------------------------------------------------------
-struct NETWORKPREDICTION_API FNetworkPredictionPhysicsState
+struct FNetworkPredictionPhysicsState
 {
 	Chaos::FVec3 Location;
 	Chaos::FRotation3 Rotation;
 	Chaos::FVec3 LinearVelocity;
 	Chaos::FVec3 AngularVelocity;
 
-	static void NetSend(const FNetSerializeParams& P, FBodyInstance* BodyInstance);
+	static UE_API void NetSend(const FNetSerializeParams& P, FBodyInstance* BodyInstance);
 	
 
 	static void NetRecv(const FNetSerializeParams& P, FNetworkPredictionPhysicsState* RecvState)
@@ -58,7 +60,7 @@ struct NETWORKPREDICTION_API FNetworkPredictionPhysicsState
 		npEnsureSlow(!RecvState->ContainsNaN());
 	}
 
-	static bool ShouldReconcile(int32 PhysicsFrame, Chaos::FRewindData* RewindData, FBodyInstance* BodyInstance, FNetworkPredictionPhysicsState* RecvState);
+	static UE_API bool ShouldReconcile(int32 PhysicsFrame, Chaos::FRewindData* RewindData, FBodyInstance* BodyInstance, FNetworkPredictionPhysicsState* RecvState);
 	
 	static void Interpolate(const FNetworkPredictionPhysicsState* From, const FNetworkPredictionPhysicsState* To, const float PCT, FNetworkPredictionPhysicsState* Out)
 	{
@@ -90,7 +92,7 @@ struct NETWORKPREDICTION_API FNetworkPredictionPhysicsState
 		MarshalPhysicsToComponent(PrimitiveComponent, BodyInstance);
 	}
 
-	static void PerformRollback(FBodyInstance* BodyInstance, FNetworkPredictionPhysicsState* RecvState);
+	static UE_API void PerformRollback(FBodyInstance* BodyInstance, FNetworkPredictionPhysicsState* RecvState);
 	
 	static void MarshalPhysicsToComponent(UPrimitiveComponent* PrimitiveComponent, const FBodyInstance* BodyInstance)
 	{
@@ -119,9 +121,9 @@ struct NETWORKPREDICTION_API FNetworkPredictionPhysicsState
 	}
 
 	// Interpolation related functions currently need to go through a UPrimitiveComponent
-	static void FinalizeInterpolatedPhysics(UPrimitiveComponent* Driver, FNetworkPredictionPhysicsState* InterpolatedState);
-	static void BeginInterpolation(UPrimitiveComponent* Driver);
-	static void EndInterpolation(UPrimitiveComponent* Driver);
+	static UE_API void FinalizeInterpolatedPhysics(UPrimitiveComponent* Driver, FNetworkPredictionPhysicsState* InterpolatedState);
+	static UE_API void BeginInterpolation(UPrimitiveComponent* Driver);
+	static UE_API void EndInterpolation(UPrimitiveComponent* Driver);
 
 	// Networked state to string
 	static void ToString(const FNetworkPredictionPhysicsState* RecvState, FAnsiStringBuilderBase& Builder)
@@ -130,10 +132,10 @@ struct NETWORKPREDICTION_API FNetworkPredictionPhysicsState
 	}
 
 	// Locally stored state to string
-	static void ToString(int32 PhysicsFrame, Chaos::FRewindData* RewindData, FBodyInstance* BodyInstance, FAnsiStringBuilderBase& Builder);
+	static UE_API void ToString(int32 PhysicsFrame, Chaos::FRewindData* RewindData, FBodyInstance* BodyInstance, FAnsiStringBuilderBase& Builder);
 	
 	// Current state to string
-	static void ToString(FBodyInstance* BodyInstance, FAnsiStringBuilderBase& Builder);
+	static UE_API void ToString(FBodyInstance* BodyInstance, FAnsiStringBuilderBase& Builder);
 
 	bool ContainsNaN() const
 	{
@@ -154,7 +156,7 @@ private:
 // ------------------------------------------------------------------------------------------------------
 // Generic model def for physics actors with no backing simulation
 // ------------------------------------------------------------------------------------------------------
-struct NETWORKPREDICTION_API FGenericPhysicsModelDef : FNetworkPredictionModelDef
+struct FGenericPhysicsModelDef : FNetworkPredictionModelDef
 {
 	NP_MODEL_BODY();
 
@@ -164,3 +166,5 @@ struct NETWORKPREDICTION_API FGenericPhysicsModelDef : FNetworkPredictionModelDe
 	static const TCHAR* GetName() { return TEXT("Generic Physics Actor"); }
 	static constexpr int32 GetSortPriority() { return (int32)ENetworkPredictionSortPriority::Physics; }
 };
+
+#undef UE_API

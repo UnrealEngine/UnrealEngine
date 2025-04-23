@@ -4,6 +4,8 @@
 
 #include "ImagePlateFileSequence.generated.h"
 
+#define UE_API IMAGEPLATE_API
+
 template <typename ResultType> class TFuture;
 template <typename ResultType> class TSharedFuture;
 
@@ -16,8 +18,8 @@ namespace ImagePlateFrameCache { struct FImagePlateSequenceCache; }
 /**
 * Implements the settings for the ImagePlate plugin.
 */
-UCLASS(config=Engine, defaultconfig)
-class IMAGEPLATE_API UImagePlateSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UImagePlateSettings : public UObject
 {
 public:
 	GENERATED_BODY()
@@ -28,13 +30,13 @@ public:
 };
 
 
-UCLASS()
-class IMAGEPLATE_API UImagePlateFileSequence : public UObject
+UCLASS(MinimalAPI)
+class UImagePlateFileSequence : public UObject
 {
 public:
 	GENERATED_BODY()
 
-	UImagePlateFileSequence(const FObjectInitializer& Init);
+	UE_API UImagePlateFileSequence(const FObjectInitializer& Init);
 
 	/** Path to the directory in which the image sequence resides */
 	UPROPERTY(EditAnywhere, Category="General", meta=(ContentDir))
@@ -51,25 +53,25 @@ public:
 public:
 
 	/** Create a new image cache for this sequence */
-	FImagePlateAsyncCache GetAsyncCache();
+	UE_API FImagePlateAsyncCache GetAsyncCache();
 };
 
 /** Uncompressed source data for a single frame of a sequence */
-struct IMAGEPLATE_API FImagePlateSourceFrame
+struct FImagePlateSourceFrame
 {
 	/** Default constructor */
-	FImagePlateSourceFrame();
+	UE_API FImagePlateSourceFrame();
 	/** Construction from an array of data, and a given width/height/bitdepth */
-	FImagePlateSourceFrame(const TArray64<uint8>& InData, uint32 InWidth, uint32 InHeight, uint32 InBitDepth);
+	UE_API FImagePlateSourceFrame(const TArray64<uint8>& InData, uint32 InWidth, uint32 InHeight, uint32 InBitDepth);
 
 	/** Check whether this source frame has valid data */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/** Copy the contents of this frame to the specified texture */
-	TFuture<void> CopyTo(UTexture* DestinationTexture);
+	UE_API TFuture<void> CopyTo(UTexture* DestinationTexture);
 
 	/** Copy this source frame into a slate texture data format */
-	TSharedRef<FSlateTextureData, ESPMode::ThreadSafe> AsSlateTexture() const;
+	UE_API TSharedRef<FSlateTextureData, ESPMode::ThreadSafe> AsSlateTexture() const;
 
 private:
 
@@ -84,17 +86,17 @@ private:
 };
 
 /** A wrapper for an asynchronous cache of image frames */
-struct IMAGEPLATE_API FImagePlateAsyncCache
+struct FImagePlateAsyncCache
 {
 	/** Make a new cache for the specified folder, wildcard and framerate */
-	static FImagePlateAsyncCache MakeCache(const FString& InSequencePath, const FString& InWildcard, float Framerate);
+	static UE_API FImagePlateAsyncCache MakeCache(const FString& InSequencePath, const FString& InWildcard, float Framerate);
 
 	/** Request a frame of data from the cache, whilst also caching leading and trailing frames if necessary */
 	// @todo: sequencer-timecode: frame accuracy
-	TSharedFuture<FImagePlateSourceFrame> RequestFrame(float Time, int32 LeadingPrecacheFrames, int32 TrailingPrecacheFrames);
+	UE_API TSharedFuture<FImagePlateSourceFrame> RequestFrame(float Time, int32 LeadingPrecacheFrames, int32 TrailingPrecacheFrames);
 
 	/** Get the length of the sequence in frames */
-	int32 Length() const;
+	UE_API int32 Length() const;
 
 private:
 	FImagePlateAsyncCache(){}
@@ -102,3 +104,5 @@ private:
 	/** Shared implementation */
 	TSharedPtr<ImagePlateFrameCache::FImagePlateSequenceCache, ESPMode::ThreadSafe> Impl;
 };
+
+#undef UE_API

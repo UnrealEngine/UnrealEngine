@@ -8,6 +8,8 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 namespace UE::AnimNext
 {
 	struct FTimelineSyncMarker
@@ -219,22 +221,22 @@ namespace UE::AnimNext
 	 *
 	 * This interface exposes timeline related information.
 	 */
-	struct ANIMNEXTANIMGRAPH_API ITimeline : ITraitInterface
+	struct ITimeline : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(ITimeline)
 
 		// Returns the sync markers of this timeline sorted by time
-		virtual void GetSyncMarkers(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const;
+		UE_API virtual void GetSyncMarkers(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const;
 
 		// Returns the state of this timeline
-		virtual FTimelineState GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
+		UE_API virtual FTimelineState GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
 
 		// Returns the last change in state of this timeline
-		virtual FTimelineDelta GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
+		UE_API virtual FTimelineDelta GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
 
 #if WITH_EDITOR
-		virtual const FText& GetDisplayName() const override;
-		virtual const FText& GetDisplayShortName() const override;
+		UE_API virtual const FText& GetDisplayName() const override;
+		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
 	};
 
@@ -266,3 +268,5 @@ namespace UE::AnimNext
 		const ITimeline* GetInterface() const { return GetInterfaceTyped<ITimeline>(); }
 	};
 }
+
+#undef UE_API

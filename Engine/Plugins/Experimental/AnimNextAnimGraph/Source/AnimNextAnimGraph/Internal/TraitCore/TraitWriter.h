@@ -24,7 +24,7 @@ namespace UE::AnimNext
 	  *     - A list of FNodeTemplates that the nodes use
 	  *     - The graph shared data (FNodeDescription for every node)
 	  */
-	class ANIMNEXTANIMGRAPH_API FTraitWriter final : public FMemoryWriter
+	class FTraitWriter final : public FMemoryWriter
 	{
 	public:
 		enum class EErrorState
@@ -36,43 +36,43 @@ namespace UE::AnimNext
 			NodeHandleNotFound,		// Failed to find the mapping for a node handle, it was likely not registered
 		};
 
-		FTraitWriter();
+		ANIMNEXTANIMGRAPH_API FTraitWriter();
 
 		// Registers an instance of the provided node template and assigns a node handle and node UID to it
-		[[nodiscard]] FNodeHandle RegisterNode(const FNodeTemplate& NodeTemplate);
+		[[nodiscard]] ANIMNEXTANIMGRAPH_API FNodeHandle RegisterNode(const FNodeTemplate& NodeTemplate);
 
 		// Called before node writing can begin
-		void BeginNodeWriting();
+		ANIMNEXTANIMGRAPH_API void BeginNodeWriting();
 
 		// Called once node writing has terminated
-		void EndNodeWriting();
+		ANIMNEXTANIMGRAPH_API void EndNodeWriting();
 
 		// Writes out the provided node using the trait properties
 		// Nodes must be written in the same order they were registered in
-		void WriteNode(
+		ANIMNEXTANIMGRAPH_API void WriteNode(
 			const FNodeHandle NodeHandle,
 			const TFunction<FString(uint32 TraitIndex, FName PropertyName)>& GetTraitProperty,
 			const TFunction<uint16(uint32 TraitIndex, FName PropertyName)>& GetTraitLatentPropertyIndex
 			);
 
 		// Returns the error state
-		[[nodiscard]] EErrorState GetErrorState() const;
+		[[nodiscard]] ANIMNEXTANIMGRAPH_API EErrorState GetErrorState() const;
 
 		// Returns the populated raw graph shared data buffer
-		[[nodiscard]] const TArray<uint8>& GetGraphSharedData() const;
+		[[nodiscard]] ANIMNEXTANIMGRAPH_API const TArray<uint8>& GetGraphSharedData() const;
 
 		// Returns the list of referenced UObjects in this graph
-		[[nodiscard]] const TArray<UObject*>& GetGraphReferencedObjects() const;
+		[[nodiscard]] ANIMNEXTANIMGRAPH_API const TArray<UObject*>& GetGraphReferencedObjects() const;
 
 		// Returns the list of referenced soft objects in this graph
-		[[nodiscard]] const TArray<FSoftObjectPath>& GetGraphReferencedSoftObjects() const;
+		[[nodiscard]] ANIMNEXTANIMGRAPH_API const TArray<FSoftObjectPath>& GetGraphReferencedSoftObjects() const;
 
 		// FArchive implementation
-		virtual FArchive& operator<<(UObject*& Obj) override;
-		virtual FArchive& operator<<(FObjectPtr& Obj) override;
-		virtual FArchive& operator<<(FSoftObjectPath& Value) override;
-		virtual FArchive& operator<<(FSoftObjectPtr& Value) override;
-		virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
+		ANIMNEXTANIMGRAPH_API virtual FArchive& operator<<(UObject*& Obj) override;
+		ANIMNEXTANIMGRAPH_API virtual FArchive& operator<<(FObjectPtr& Obj) override;
+		ANIMNEXTANIMGRAPH_API virtual FArchive& operator<<(FSoftObjectPath& Value) override;
+		ANIMNEXTANIMGRAPH_API virtual FArchive& operator<<(FSoftObjectPtr& Value) override;
+		ANIMNEXTANIMGRAPH_API virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
 
 	private:
 		struct FNodeMapping

@@ -6,6 +6,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/Casts.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 
 
 /** VehicleBlackboard: this is a simple generic map that can store any type, used as a way for decoupled modules to 
@@ -13,7 +15,7 @@
  *  Values submitted are copy-in, copy-out. 
  *  Unlike a traditional blackboard pattern, there is no support for subscribing to changes. 
  */
-class CHAOSVEHICLESCORE_API FVehicleBlackboard
+class FVehicleBlackboard
 {
 private:
 	class BlackboardObject
@@ -93,10 +95,10 @@ public:
 	}
 
 	/** Invalidate an object by name */
-	void Invalidate(FName ObjName);
+	UE_API void Invalidate(FName ObjName);
 
 	/** Invalidate all objects that can be affected by a particular circumstance (such as a rollback) */
-	void Invalidate(EInvalidationReason Reason);
+	UE_API void Invalidate(EInvalidationReason Reason);
 	
 	/** Invalidate all objects */
 	void InvalidateAll() { Invalidate(EInvalidationReason::FullReset); }
@@ -105,3 +107,5 @@ public:
 private:
 	TMap<FName, TSharedPtr<BlackboardObject>> ObjectsByName;
 };
+
+#undef UE_API

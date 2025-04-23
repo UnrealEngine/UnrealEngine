@@ -14,6 +14,8 @@
 
 #include <memory>
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace HarmonixMetasound
 {
 	struct FMidiClockEvent;
@@ -21,24 +23,24 @@ namespace HarmonixMetasound
 
 namespace HarmonixMetasound::Analysis
 {
-	class HARMONIXMETASOUND_API FMidiSongPosVertexAnalyzer final : public Metasound::Frontend::FVertexAnalyzerBase
+	class FMidiSongPosVertexAnalyzer final : public Metasound::Frontend::FVertexAnalyzerBase
 	{
 	public:
-		static const Metasound::Frontend::FAnalyzerOutput SongPosition;
+		static UE_API const Metasound::Frontend::FAnalyzerOutput SongPosition;
 
- 		class HARMONIXMETASOUND_API FFactory final : public Metasound::Frontend::TVertexAnalyzerFactory<FMidiSongPosVertexAnalyzer>
+ 		class FFactory final : public Metasound::Frontend::TVertexAnalyzerFactory<FMidiSongPosVertexAnalyzer>
 		{
 		public:
-			virtual const TArray<Metasound::Frontend::FAnalyzerOutput>& GetAnalyzerOutputs() const override;
+			UE_API virtual const TArray<Metasound::Frontend::FAnalyzerOutput>& GetAnalyzerOutputs() const override;
 		};
 
-		static const FName& GetAnalyzerName();
-		static const FName& GetDataType();
+		static UE_API const FName& GetAnalyzerName();
+		static UE_API const FName& GetDataType();
 
-		explicit FMidiSongPosVertexAnalyzer(const Metasound::Frontend::FCreateAnalyzerParams& InParams);
-		virtual ~FMidiSongPosVertexAnalyzer();
+		UE_API explicit FMidiSongPosVertexAnalyzer(const Metasound::Frontend::FCreateAnalyzerParams& InParams);
+		UE_API virtual ~FMidiSongPosVertexAnalyzer();
 
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	private:
 		TWeakPtr<const FMidiClock, ESPMode::NotThreadSafe> LastClock;
@@ -64,3 +66,4 @@ namespace HarmonixMetasound::Analysis
 	};
 }
 
+#undef UE_API

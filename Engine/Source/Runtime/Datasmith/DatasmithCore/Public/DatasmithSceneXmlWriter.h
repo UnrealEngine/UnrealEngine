@@ -4,11 +4,15 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API DATASMITHCORE_API
+
 class FArchive;
 class IDatasmithScene;
 
-class DATASMITHCORE_API FDatasmithSceneXmlWriter
+class FDatasmithSceneXmlWriter
 {
 public:
-	void Serialize( TSharedRef< IDatasmithScene > DatasmithScene, FArchive& Archive );
+	UE_API void Serialize( TSharedRef< IDatasmithScene > DatasmithScene, FArchive& Archive );
 };
+
+#undef UE_API

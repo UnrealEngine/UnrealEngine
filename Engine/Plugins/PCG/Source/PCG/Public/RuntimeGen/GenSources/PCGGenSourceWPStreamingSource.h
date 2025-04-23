@@ -6,6 +6,8 @@
 
 #include "PCGGenSourceWPStreamingSource.generated.h"
 
+#define UE_API PCG_API
+
 struct FWorldPartitionStreamingSource;
 
 /**
@@ -13,18 +15,20 @@ struct FWorldPartitionStreamingSource;
  * 
  * UPCGGenSourceWPStreamingSources are created per tick and live only until the end of the tick.
  */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGGenSourceWPStreamingSource : public UObject, public IPCGGenSourceBase
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGGenSourceWPStreamingSource : public UObject, public IPCGGenSourceBase
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns the world space position of this gen source. */
-	virtual TOptional<FVector> GetPosition() const override;
+	UE_API virtual TOptional<FVector> GetPosition() const override;
 
 	/** Returns the normalized forward vector of this gen source. */
-	virtual TOptional<FVector> GetDirection() const override;
+	UE_API virtual TOptional<FVector> GetDirection() const override;
 
 public:
 	const FWorldPartitionStreamingSource* StreamingSource;
 };
+
+#undef UE_API

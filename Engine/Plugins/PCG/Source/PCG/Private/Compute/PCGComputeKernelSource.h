@@ -6,8 +6,8 @@
 
 #include "PCGComputeKernelSource.generated.h"
 
-UCLASS()
-class PCG_API UPCGComputeKernelSource : public UComputeKernelSource
+UCLASS(MinimalAPI)
+class UPCGComputeKernelSource : public UComputeKernelSource
 {
 	GENERATED_BODY()
 

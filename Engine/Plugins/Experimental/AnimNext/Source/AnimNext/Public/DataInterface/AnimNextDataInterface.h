@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextDataInterface.generated.h"
+
+#define UE_API ANIMNEXT_API
 
 class UAnimNextDataInterfaceFactory;
 class UAnimNextDataInterface;
@@ -52,19 +54,19 @@ struct FAnimNextImplementedDataInterface
 };
 
 // Data interfaces provide a set of named data that is shared between AnimNext assets and used for communication between assets and functional units
-UCLASS(BlueprintType)
-class ANIMNEXT_API UAnimNextDataInterface : public UAnimNextRigVMAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimNextDataInterface : public UAnimNextRigVMAsset
 {
 	GENERATED_BODY()
 
 public:
-	UAnimNextDataInterface(const FObjectInitializer& ObjectInitializer);
+	UE_API UAnimNextDataInterface(const FObjectInitializer& ObjectInitializer);
 
 	// Get all the implemented interfaces
-	TConstArrayView<FAnimNextImplementedDataInterface> GetImplementedInterfaces() const;
+	UE_API TConstArrayView<FAnimNextImplementedDataInterface> GetImplementedInterfaces() const;
 
 	// Find an implemented interface
-	const FAnimNextImplementedDataInterface* FindImplementedInterface(const UAnimNextDataInterface* InDataInterface) const;
+	UE_API const FAnimNextImplementedDataInterface* FindImplementedInterface(const UAnimNextDataInterface* InDataInterface) const;
 
 private:
 	friend class UAnimNextDataInterfaceFactory;
@@ -80,3 +82,5 @@ private:
 	UPROPERTY()
 	int32 DefaultInjectionSiteIndex;
 };
+
+#undef UE_API

@@ -10,8 +10,8 @@
 /**
  * Implements the settings for MassSimulation
  */
-UCLASS(config = Mass, defaultconfig, DisplayName = "Mass Simulation")
-class MASSSIMULATION_API UMassSimulationSettings : public UMassModuleSettings
+UCLASS(MinimalAPI, config = Mass, defaultconfig, DisplayName = "Mass Simulation")
+class UMassSimulationSettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
 

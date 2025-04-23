@@ -12,8 +12,8 @@
 class UClusterUnionVehicleComponent;
 class UModularVehicleBaseComponent;
 
-UCLASS()
-class CHAOSMODULARVEHICLEENGINE_API AModularVehicleClusterActor: public AActor
+UCLASS(MinimalAPI)
+class AModularVehicleClusterActor: public AActor
 {
 	GENERATED_UCLASS_BODY()
 

@@ -6,30 +6,32 @@
 
 #include "DataSourceFilter.generated.h"
 
-UCLASS(Blueprintable)
-class SOURCEFILTERINGTRACE_API UDataSourceFilter : public UObject, public IDataSourceFilterInterface
+#define UE_API SOURCEFILTERINGTRACE_API
+
+UCLASS(MinimalAPI, Blueprintable)
+class UDataSourceFilter : public UObject, public IDataSourceFilterInterface
 {
 	friend class FSourceFilterManager;
 	friend class FSourceFilterSetup;
 
 	GENERATED_BODY()
 public:
-	UDataSourceFilter();
-	virtual ~UDataSourceFilter();
+	UE_API UDataSourceFilter();
+	UE_API virtual ~UDataSourceFilter();
 
 	UFUNCTION(BlueprintNativeEvent, Category = TraceSourceFiltering)
-	bool DoesActorPassFilter(const AActor* InActor) const;
-	virtual bool DoesActorPassFilter_Implementation(const AActor* InActor) const;
+	UE_API bool DoesActorPassFilter(const AActor* InActor) const;
+	UE_API virtual bool DoesActorPassFilter_Implementation(const AActor* InActor) const;
 
 	/** Begin IDataSourceFilterInterface overrides */
-	virtual void SetEnabled(bool bState) override;	
-	virtual bool IsEnabled() const final;
-	virtual const FDataSourceFilterConfiguration& GetConfiguration() const final;
+	UE_API virtual void SetEnabled(bool bState) override;	
+	UE_API virtual bool IsEnabled() const final;
+	UE_API virtual const FDataSourceFilterConfiguration& GetConfiguration() const final;
 protected:
-	virtual void GetDisplayText_Internal(FText& OutDisplayText) const override;
+	UE_API virtual void GetDisplayText_Internal(FText& OutDisplayText) const override;
 	/** End IDataSourceFilterInterface overrides */
 
-	virtual bool DoesActorPassFilter_Internal(const AActor* InActor) const;
+	UE_API virtual bool DoesActorPassFilter_Internal(const AActor* InActor) const;
 protected:
 	/** Filter specific settings */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Filtering)
@@ -38,3 +40,5 @@ protected:
 	/** Whether or not this filter is enabled */
 	bool bIsEnabled;
 };
+
+#undef UE_API

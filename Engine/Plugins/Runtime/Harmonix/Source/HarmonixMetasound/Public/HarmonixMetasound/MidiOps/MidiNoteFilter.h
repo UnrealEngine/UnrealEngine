@@ -8,12 +8,14 @@
 
 #include "HarmonixMetasound/DataTypes/MidiStream.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace Harmonix::Midi::Ops
 {
 	/**
 	 * Filters MIDI note events based on note number and velocity
 	 */
-	class HARMONIXMETASOUND_API FMidiNoteFilter
+	class FMidiNoteFilter
 	{
 	public:
 		/**
@@ -21,7 +23,7 @@ namespace Harmonix::Midi::Ops
 		 * @param InStream The MIDI stream to filter
 		 * @param OutStream The filtered MIDI stream
 		 */
-		void Process(const HarmonixMetasound::FMidiStream& InStream, HarmonixMetasound::FMidiStream& OutStream);
+		UE_API void Process(const HarmonixMetasound::FMidiStream& InStream, HarmonixMetasound::FMidiStream& OutStream);
 
 		/**
 		 * Includes non-note events from the input into the output
@@ -54,3 +56,5 @@ namespace Harmonix::Midi::Ops
 		FStuckNoteGuard StuckNoteGuard;
 	};
 }
+
+#undef UE_API

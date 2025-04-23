@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,7 +13,7 @@ class UWorld;
 
 /** Steering fragment. */
 USTRUCT()
-struct MASSNAVIGATION_API FMassSteeringFragment : public FMassFragment
+struct FMassSteeringFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -28,7 +28,7 @@ struct MASSNAVIGATION_API FMassSteeringFragment : public FMassFragment
 
 /** Standing steering. */
 USTRUCT()
-struct MASSNAVIGATION_API FMassStandingSteeringFragment : public FMassFragment
+struct FMassStandingSteeringFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -51,7 +51,7 @@ struct MASSNAVIGATION_API FMassStandingSteeringFragment : public FMassFragment
 
 /** Steering related movement parameters. */
 USTRUCT()
-struct MASSNAVIGATION_API FMassMovingSteeringParameters : public FMassConstSharedFragment
+struct FMassMovingSteeringParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 

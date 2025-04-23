@@ -5,7 +5,7 @@
 
 // collection of properties to be filled out by the vehicle in order to update the motor sim
 USTRUCT(BlueprintType)
-struct AUDIOMOTORSIM_API FAudioMotorSimInputContext
+struct FAudioMotorSimInputContext
 {
 	GENERATED_BODY()
 
@@ -68,7 +68,7 @@ struct AUDIOMOTORSIM_API FAudioMotorSimInputContext
 
 // properties that represent the current state of the motor sim, and persist between updates
 USTRUCT(BlueprintType)
-struct AUDIOMOTORSIM_API FAudioMotorSimRuntimeContext
+struct FAudioMotorSimRuntimeContext
 {
 	GENERATED_BODY()
 		

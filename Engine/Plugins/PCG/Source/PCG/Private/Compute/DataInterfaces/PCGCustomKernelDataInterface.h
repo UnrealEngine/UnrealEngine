@@ -8,25 +8,27 @@
 
 #include "PCGCustomKernelDataInterface.generated.h"
 
+#define UE_API PCG_API
+
 class FPCGCustomKernelDataInterfaceParameters;
 class UPCGComputeKernel;
 
 /** Interface for any meta data provided to the compute kernel, such as num threads. */
-UCLASS(ClassGroup = (Procedural))
-class PCG_API UPCGCustomKernelDataInterface : public UComputeDataInterface
+UCLASS(MinimalAPI, ClassGroup = (Procedural))
+class UPCGCustomKernelDataInterface : public UComputeDataInterface
 {
 	GENERATED_BODY()
 
 public:
-	static const TCHAR* NumThreadsReservedName;
+	static UE_API const TCHAR* NumThreadsReservedName;
 	
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("PCGCustomKernel"); }
 	bool CanSupportUnifiedDispatch() const override { return true; }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider() const override;
+	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	UE_API UComputeDataProvider* CreateDataProvider() const override;
 	// This DI will provide execution parameters like dispatch information.
 	bool IsExecutionInterface() const override { return true; }
 	//~ End UComputeDataInterface Interface
@@ -98,3 +100,5 @@ protected:
 
 	FBox SourceComponentBounds;
 };
+
+#undef UE_API

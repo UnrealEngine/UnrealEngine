@@ -13,27 +13,29 @@
 #include "Mechanics/ConstructionPlaneMechanic.h"
 #include "PlaneCutTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UPlaneCutTool;
 
 
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPlaneCutToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UPlaneCutToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
 
 /**
  * Standard properties of the plane cut operation
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPlaneCutToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPlaneCutToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -82,14 +84,14 @@ enum class EPlaneCutToolActions
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPlaneCutOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UPlaneCutOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UPlaneCutTool> CutTool;
@@ -100,8 +102,8 @@ public:
 /**
  * Simple Mesh Plane Cutting Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPlaneCutTool : public UMultiSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UPlaneCutTool : public UMultiSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
@@ -109,25 +111,25 @@ public:
 
 	friend UPlaneCutOperatorFactory;
 
-	UPlaneCutTool();
+	UE_API UPlaneCutTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
 #endif
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 protected:
 
@@ -175,14 +177,16 @@ protected:
 	EPlaneCutToolActions PendingAction = EPlaneCutToolActions::NoAction;
 
 
-	void DoCut();
-	void DoFlipPlane();
+	UE_API void DoCut();
+	UE_API void DoFlipPlane();
 
-	void SetupPreviews();
+	UE_API void SetupPreviews();
 
-	void InvalidatePreviews();
+	UE_API void InvalidatePreviews();
 
-	void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
+	UE_API void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
 
-	void UpdateVisibility();
+	UE_API void UpdateVisibility();
 };
+
+#undef UE_API

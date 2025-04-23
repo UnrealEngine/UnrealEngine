@@ -10,6 +10,8 @@
 
 #include "PCGStaticMeshSpawnerContext.generated.h"
 
+#define UE_API PCG_API
+
 class AActor;
 class UPCGSpatialData;
 
@@ -20,14 +22,14 @@ struct FPCGInstancesAndWeights
 };
 
 USTRUCT(BlueprintType)
-struct PCG_API FPCGStaticMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadingContext
+struct FPCGStaticMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadingContext
 {
 	GENERATED_BODY()
 
-	struct PCG_API FPackedInstanceListData
+	struct FPackedInstanceListData
 	{
-		FPackedInstanceListData();
-		~FPackedInstanceListData();
+		UE_API FPackedInstanceListData();
+		UE_API ~FPackedInstanceListData();
 		AActor* TargetActor = nullptr;
 		const UPCGSpatialData* SpatialData = nullptr;
 		TArray<FPCGMeshInstanceList> MeshInstances;
@@ -78,5 +80,7 @@ struct PCG_API FPCGStaticMeshSpawnerContext : public FPCGContext, public IPCGAsy
 	// Keeping track of all touched resources to allow for correct cleanup on abort
 	TArray<TWeakObjectPtr<UPCGManagedISMComponent>> TouchedResources;
 
-	void ResetInputIterationData();
+	UE_API void ResetInputIterationData();
 };
+
+#undef UE_API

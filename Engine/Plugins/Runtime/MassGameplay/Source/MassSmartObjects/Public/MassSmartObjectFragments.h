@@ -12,7 +12,7 @@
 
 /** Fragment used by an entity to be able to interact with smart objects */
 USTRUCT()
-struct MASSSMARTOBJECTS_API FMassSmartObjectUserFragment : public FMassFragment
+struct FMassSmartObjectUserFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
@@ -38,7 +38,7 @@ struct MASSSMARTOBJECTS_API FMassSmartObjectUserFragment : public FMassFragment
 
 /** Fragment used to process time based smartobject interactions */
 USTRUCT()
-struct MASSSMARTOBJECTS_API FMassSmartObjectTimedBehaviorFragment : public FMassFragment
+struct FMassSmartObjectTimedBehaviorFragment : public FMassFragment
 {
 	GENERATED_BODY()
 

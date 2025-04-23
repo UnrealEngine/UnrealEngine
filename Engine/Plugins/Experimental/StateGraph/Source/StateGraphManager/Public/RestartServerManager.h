@@ -17,8 +17,8 @@ STATEGRAPHMANAGER_API extern const FName StateGraph;
 } // UE::RestartServer::Name
 
 /** Subsystem manager that other modules and subsystems can depend on to add RestartServer state graph delegates with. */
-UCLASS()
-class STATEGRAPHMANAGER_API URestartServerManager : public UWorldSubsystem, public UE::FStateGraphManagerTracked
+UCLASS(MinimalAPI)
+class URestartServerManager : public UWorldSubsystem, public UE::FStateGraphManagerTracked
 {
 	GENERATED_BODY()
 

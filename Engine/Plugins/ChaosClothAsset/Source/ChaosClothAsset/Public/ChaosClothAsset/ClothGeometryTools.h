@@ -4,6 +4,8 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API CHAOSCLOTHASSET_API
+
 struct FManagedArrayCollection;
 namespace UE::Geometry { class FDynamicMesh3; }
 
@@ -14,32 +16,32 @@ namespace UE::Chaos::ClothAsset
 	/**
 	 * Geometry tools operating on cloth collections.
 	 */
-	struct CHAOSCLOTHASSET_API FClothGeometryTools
+	struct FClothGeometryTools
 	{
 
 		/** Return whether at least one pattern of this collection has any faces to simulate. */
-		static bool HasSimMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection);
+		static UE_API bool HasSimMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection);
 
 		/** Return whether at least one pattern of this collection has any faces to render. */
-		static bool HasRenderMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection);
+		static UE_API bool HasRenderMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection);
 
 		/** Delete the render mesh data. */
-		static void DeleteRenderMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection);
+		static UE_API void DeleteRenderMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection);
 
 		/** Delete the sim mesh data. */
-		static void DeleteSimMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection);
+		static UE_API void DeleteSimMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection);
 
 		/** Remove all tethers. */
-		static void DeleteTethers(const TSharedRef<FManagedArrayCollection>& ClothCollection);
+		static UE_API void DeleteTethers(const TSharedRef<FManagedArrayCollection>& ClothCollection);
 
 		/** Remove all selections, or the selections from a specific group if specified. */
-		static void DeleteSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName Group = NAME_None);
+		static UE_API void DeleteSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName Group = NAME_None);
 
 		/** Turn the sim mesh portion of this ClothCollection into a render mesh. */
-		static void CopySimMeshToRenderMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& RenderMaterialPathName, bool bSingleRenderPattern);
+		static UE_API void CopySimMeshToRenderMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& RenderMaterialPathName, bool bSingleRenderPattern);
 
 		/** Reverse the mesh normals. Will reverse all normals if pattern selection is empty. */
-		static void ReverseMesh(
+		static UE_API void ReverseMesh(
 			const TSharedRef<FManagedArrayCollection>& ClothCollection,
 			bool bReverseSimMeshNormals,
 			bool bReverseSimMeshWindingOrder,
@@ -53,7 +55,7 @@ namespace UE::Chaos::ClothAsset
 		 *
 		 * @param Lods if empty will apply the change to all LODs. Otherwise only LODs specified in the array (if exist) are affected.
 		 */
-		static void BindMeshToRootBone(
+		static UE_API void BindMeshToRootBone(
 			const TSharedRef<FManagedArrayCollection>& ClothCollection,
 			bool bBindSimMesh,
 			bool bBindRenderMesh);
@@ -71,7 +73,7 @@ namespace UE::Chaos::ClothAsset
 		* @param bAppend							Whether to add the new mesh data to the existing sim mesh, or crete new sim mesh in the collection
 		* @param OutDynamicMeshToClothVertexMap		(Output) Computed map of vertex indices in the input Meshes to vertex indices in the output ClothCollection
 		*/
-		static void BuildSimMeshFromDynamicMeshes(
+		static UE_API void BuildSimMeshFromDynamicMeshes(
 			const TSharedRef<FManagedArrayCollection>& ClothCollection,
 			const UE::Geometry::FDynamicMesh3& Mesh2D,
 			const UE::Geometry::FDynamicMesh3& Mesh3D,
@@ -85,7 +87,7 @@ namespace UE::Chaos::ClothAsset
 		* Unwrap and build SimMesh data from a DynamicMesh
 		* Normals are only imported if the DynamicMesh has both a UVOverlay and a NormalOverlay
 		*/
-		static void BuildSimMeshFromDynamicMesh(
+		static UE_API void BuildSimMeshFromDynamicMesh(
 			const TSharedRef<FManagedArrayCollection>& ClothCollection,
 			const UE::Geometry::FDynamicMesh3& DynamicMesh, int32 UVChannelIndex, const FVector2f& UVScale, bool bAppend, bool bImportNormals = false);
 
@@ -93,13 +95,13 @@ namespace UE::Chaos::ClothAsset
 		* Remove (topologically) degenerate triangles. Remove any vertices that aren't in a triangle. Compact any lookup arrays that contain INDEX_NONEs.
 		* Remove any empty patterns.
 		*/
-		static void CleanupAndCompactMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection);
+		static UE_API void CleanupAndCompactMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection);
 
 		/**
 		 * Find sets of connected stitches for the input stitches given in random order.
 	     * Stitch (A, B) is connected to stitch (C, D) if there exist edges {(A, C), (B, D)} *or* {(A, D), (B, C)} in the given DynamicMesh.
 	     */
-		static void BuildConnectedSeams(const TArray<FIntVector2>& InputStitches,
+		static UE_API void BuildConnectedSeams(const TArray<FIntVector2>& InputStitches,
 			const UE::Geometry::FDynamicMesh3& Mesh,
 			TArray<TArray<FIntVector2>>& Seams);
 
@@ -108,7 +110,7 @@ namespace UE::Chaos::ClothAsset
 		* Stitch (A, B) is connected to stitch (C, D) if there exist edges {(A, C), (B, D)} *or* {(A, D), (B, C)} in the given DynamicMesh.
 		* ClothCollection meshes must be manifold.
 		*/
-		static void BuildConnectedSeams2D(const TSharedRef<const FManagedArrayCollection>& ClothCollection, 
+		static UE_API void BuildConnectedSeams2D(const TSharedRef<const FManagedArrayCollection>& ClothCollection, 
 			int32 SeamIndex,
 			const UE::Geometry::FDynamicMesh3& Mesh,
 			TArray<TArray<FIntVector2>>& Seams);
@@ -121,7 +123,7 @@ namespace UE::Chaos::ClothAsset
 		 * @param CullDiameterSq squared minimum distance between samples
 		 * @param OutVertexSet indices of the sampled subset of VertexPositions
 		 */
-		static void SampleVertices(const TConstArrayView<FVector3f> VertexPositions, float CullDiameterSq, TSet<int32>& OutVertexSet);
+		static UE_API void SampleVertices(const TConstArrayView<FVector3f> VertexPositions, float CullDiameterSq, TSet<int32>& OutVertexSet);
 
 		/**
 		 * Get a copy of the selection, converting to the desired group if possible.
@@ -134,7 +136,7 @@ namespace UE::Chaos::ClothAsset
 		 * @return success (will return false if the selection is not found or conversion is not possible)
 		 */
 		UE_DEPRECATED(5.5, "Please use the version with no bSecondarySelection parameter")
-		static bool ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName, bool bSecondarySelection, TSet<int32>& OutSelectionSet);
+		static UE_API bool ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName, bool bSecondarySelection, TSet<int32>& OutSelectionSet);
 
 		/**
 		 * Get a copy of the selection, converting to the desired group if possible.
@@ -145,17 +147,17 @@ namespace UE::Chaos::ClothAsset
 		 * @param OutSelectionSet copy of the selection. Unchanged when function returns false.
 		 * @return success (will return false if the selection is not found or conversion is not possible)
 		 */
-		static bool ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName, TSet<int32>& OutSelectionSet);
+		static UE_API bool ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName, TSet<int32>& OutSelectionSet);
 
 		/**
 		* Create a selection set that selects all members of a group. 
 		*/
-		static void SelectAllInGroupType(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName);
+		static UE_API void SelectAllInGroupType(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName);
 
 		/**
 		 * Transfer a vertex weight map from a source to target mesh
 		 */
-		static void TransferWeightMap(
+		static UE_API void TransferWeightMap(
 			const TConstArrayView<FVector3f>& SourcePositions,
 			const TConstArrayView<FIntVector3>& InSourceIndices,
 			const TConstArrayView<float>& SourceWeights,
@@ -167,12 +169,14 @@ namespace UE::Chaos::ClothAsset
 		/**
 		 * Generate KinematicVertices3D set from the given MaxDistance weight map, MaxDistance values, and any additional kinematic vertices.
 		 */
-		static TSet<int32> GenerateKinematicVertices3D(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& MaxDistanceMap, const FVector2f& MaxDistanceValues, const FName& InputKinematicVertices, float KinematicDistanceThreshold = 0.1f);
+		static UE_API TSet<int32> GenerateKinematicVertices3D(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& MaxDistanceMap, const FVector2f& MaxDistanceValues, const FName& InputKinematicVertices, float KinematicDistanceThreshold = 0.1f);
 
 		/**
 		 * Update the render mesh by applying the proxy deformer.
 		 */
-		static void ApplyProxyDeformer(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bIgnoreSkinningBlend);
-		static void ApplyProxyDeformer(FCollectionClothFacade& ClothFacade, bool bIgnoreSkinningBlend, const TConstArrayView<FVector3f>& SimPositions, const TConstArrayView<FVector3f>& SimNormals);
+		static UE_API void ApplyProxyDeformer(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bIgnoreSkinningBlend);
+		static UE_API void ApplyProxyDeformer(FCollectionClothFacade& ClothFacade, bool bIgnoreSkinningBlend, const TConstArrayView<FVector3f>& SimPositions, const TConstArrayView<FVector3f>& SimNormals);
 	};
 }  // End namespace UE::Chaos::ClothAsset
+
+#undef UE_API

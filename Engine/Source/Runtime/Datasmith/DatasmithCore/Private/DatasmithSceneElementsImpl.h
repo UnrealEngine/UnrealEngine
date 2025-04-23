@@ -14,6 +14,8 @@
 #include "Misc/PackageName.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API DATASMITHCORE_API
+
 
 template<typename T, typename S=T> using TReflected = DirectLink::TStoreKey<T, S>;
 
@@ -920,7 +922,7 @@ private:
 };
 
 template< typename InterfaceType = IDatasmithCustomActorElement >
-class DATASMITHCORE_API FDatasmithCustomActorElementImpl : public FDatasmithActorElementImpl< InterfaceType >
+class FDatasmithCustomActorElementImpl : public FDatasmithActorElementImpl< InterfaceType >
 {
 public:
 	using FDatasmithElementImpl< InterfaceType >::Store;
@@ -1002,7 +1004,7 @@ private:
 	TDatasmithReferenceArrayProxy<IDatasmithKeyValueProperty> Properties;
 };
 
-class DATASMITHCORE_API FDatasmithLandscapeElementImpl final : public FDatasmithActorElementImpl< IDatasmithLandscapeElement >
+class FDatasmithLandscapeElementImpl final : public FDatasmithActorElementImpl< IDatasmithLandscapeElement >
 {
 public:
 	explicit FDatasmithLandscapeElementImpl(const TCHAR* InName)
@@ -1542,44 +1544,44 @@ private:
 	FString BaseCompName;
 };
 
-class DATASMITHCORE_API FDatasmithMetaDataElementImpl : public FDatasmithElementImpl< IDatasmithMetaDataElement >
+class FDatasmithMetaDataElementImpl : public FDatasmithElementImpl< IDatasmithMetaDataElement >
 {
 public:
-	explicit FDatasmithMetaDataElementImpl(const TCHAR* InName);
+	UE_API explicit FDatasmithMetaDataElementImpl(const TCHAR* InName);
 
 	virtual const TSharedPtr< IDatasmithElement >& GetAssociatedElement() const override { return AssociatedElement.Inner; }
 	virtual void SetAssociatedElement(const TSharedPtr< IDatasmithElement >& Element) { AssociatedElement.Inner = Element; }
 
 	virtual int32 GetPropertiesCount() const override { return Properties.Num(); }
 
-	virtual const TSharedPtr< IDatasmithKeyValueProperty >& GetProperty(int32 i) const override;
+	UE_API virtual const TSharedPtr< IDatasmithKeyValueProperty >& GetProperty(int32 i) const override;
 
-	virtual const TSharedPtr< IDatasmithKeyValueProperty >& GetPropertyByName( const TCHAR* InName ) const override;
+	UE_API virtual const TSharedPtr< IDatasmithKeyValueProperty >& GetPropertyByName( const TCHAR* InName ) const override;
 
-	virtual void AddProperty( const TSharedPtr< IDatasmithKeyValueProperty >& Property ) override;
+	UE_API virtual void AddProperty( const TSharedPtr< IDatasmithKeyValueProperty >& Property ) override;
 
-	virtual void RemoveProperty( const TSharedPtr<IDatasmithKeyValueProperty>& Property ) override;
+	UE_API virtual void RemoveProperty( const TSharedPtr<IDatasmithKeyValueProperty>& Property ) override;
 
-	virtual void ResetProperties() override;
+	UE_API virtual void ResetProperties() override;
 
 private:
 	TDatasmithReferenceProxy<IDatasmithElement> AssociatedElement;
 	TDatasmithReferenceArrayProxy<IDatasmithKeyValueProperty> Properties;
 };
 
-class DATASMITHCORE_API FDatasmithDecalActorElementImpl : public FDatasmithCustomActorElementImpl< IDatasmithDecalActorElement >
+class FDatasmithDecalActorElementImpl : public FDatasmithCustomActorElementImpl< IDatasmithDecalActorElement >
 {
 public:
-	explicit FDatasmithDecalActorElementImpl( const TCHAR* InName );
+	UE_API explicit FDatasmithDecalActorElementImpl( const TCHAR* InName );
 
-	virtual FVector GetDimensions() const;
-	virtual void SetDimensions( const FVector& InDimensions );
+	UE_API virtual FVector GetDimensions() const;
+	UE_API virtual void SetDimensions( const FVector& InDimensions );
 
-	virtual const TCHAR* GetDecalMaterialPathName() const;
-	virtual void SetDecalMaterialPathName( const TCHAR* InMaterialPathName );
+	UE_API virtual const TCHAR* GetDecalMaterialPathName() const;
+	UE_API virtual void SetDecalMaterialPathName( const TCHAR* InMaterialPathName );
 
-	virtual int32 GetSortOrder() const;
-	virtual void SetSortOrder( int32 InSortOrder );
+	UE_API virtual int32 GetSortOrder() const;
+	UE_API virtual void SetSortOrder( int32 InSortOrder );
 
 private:
 	int32 SortOrderPropertyIndex;
@@ -1746,3 +1748,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	mutable TMap< TSharedPtr< IDatasmithElement >, TSharedPtr< IDatasmithMetaDataElement> > ElementToMetaDataMap;
 	TMap< TSharedPtr< IDatasmithElement >, TSharedPtr< IDatasmithMetaDataElement> >& GetElementToMetaDataCache() const;
 };
+
+#undef UE_API

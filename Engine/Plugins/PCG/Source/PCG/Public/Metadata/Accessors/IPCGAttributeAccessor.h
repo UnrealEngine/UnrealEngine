@@ -44,7 +44,7 @@ ENUM_CLASS_FLAGS(EPCGAttributeAccessorFlags);
 * For Get/Set, you need a key, that will represent how you can access the value wanted. cf PCGAttributeAccessorKeys.
 * NOTE: This is not threadsafe and not intended to be used unprotected.
 */
-class PCG_API IPCGAttributeAccessor
+class IPCGAttributeAccessor
 {
 public:
 	virtual ~IPCGAttributeAccessor() = default;

@@ -28,14 +28,14 @@ THIRD_PARTY_INCLUDES_END
 * and polled each frame when possible. Each Human Interface Device can be made up of multiple 
 * Game Input Kinds, so a single device container may have multiple different processors associated with it.
 */
-class GAMEINPUTBASE_API IGameInputDeviceProcessor
+class IGameInputDeviceProcessor
 {
 public:
-	IGameInputDeviceProcessor();
+	GAMEINPUTBASE_API IGameInputDeviceProcessor();
 
 	virtual ~IGameInputDeviceProcessor() = default;
 
-	struct GAMEINPUTBASE_API FGameInputEventParams
+	struct FGameInputEventParams
 	{
 		/** The current reading for this input event */
 		IGameInputReading* Reading = nullptr;
@@ -56,7 +56,7 @@ public:
 		FInputDeviceId InputDeviceId = INPUTDEVICEID_NONE;
 
 		/** Gets the Input Device Info for this GameInput Device if it is valid. Can be null. */
-		const GameInputDeviceInfo* GetDeviceInfo() const;
+		GAMEINPUTBASE_API const GameInputDeviceInfo* GetDeviceInfo() const;
 	};
 
 	/** 
@@ -90,7 +90,7 @@ public:
 	* 
 	* @return			True if any input events have been processed, false if nothing happened
 	*/
-	virtual bool PostProcessInput(const FGameInputEventParams& Params);
+	GAMEINPUTBASE_API virtual bool PostProcessInput(const FGameInputEventParams& Params);
 
 	/** 
 	* Clear any input state related to this processor, typically by sending events to the 
@@ -113,10 +113,10 @@ protected:
 	* Returns the string hardware device identifier for the given input event params that can be used
 	* to create an FInputDeviceScope
 	*/
-	const FString& GetHardwareDeviceIdentifierName(const IGameInputDeviceProcessor::FGameInputEventParams& Params) const;
+	GAMEINPUTBASE_API const FString& GetHardwareDeviceIdentifierName(const IGameInputDeviceProcessor::FGameInputEventParams& Params) const;
 
 	/** A general use function to call the message handler and tell it about a controller analog key being used */
-	void OnControllerAnalog(const FGameInputEventParams& Params, const FName& GamePadKey, float NewAxisValueNormalized, float OldAxisValueNormalized, float DeadZone, const bool bSetDeviceScope = true);
+	GAMEINPUTBASE_API void OnControllerAnalog(const FGameInputEventParams& Params, const FName& GamePadKey, float NewAxisValueNormalized, float OldAxisValueNormalized, float DeadZone, const bool bSetDeviceScope = true);
 
 	/**
 	 * Helper function for processing the button states of Game input.
@@ -127,7 +127,7 @@ protected:
 	 * @param UnrealButtonNameMap		A map of Unreal Engine Gamepad key names to their uint32 mapping from Game Input.
 	 * @param SupportedButtonCount		The maximum number of buttons we can process
 	 */
-	void EvaluateButtonStates(
+	GAMEINPUTBASE_API void EvaluateButtonStates(
 		const FGameInputEventParams& Params,
 		const uint32 CurrentButtonHeldMask,
 		uint32& PreviousButtonMask,
@@ -143,7 +143,7 @@ protected:
 	* @param PreviousPosition	The previous position of the switch. This will be set to the value of the current switch at the end of this function
 	* @param RepeatTimes		Array of doubles that represent the time at which a switch was last pressed that we can use to check for when to send repeat events
 	*/
-	void EvaluateSwitchState(
+	GAMEINPUTBASE_API void EvaluateSwitchState(
 		const FGameInputEventParams& Params,
 		GameInputSwitchPosition CurrentPosition,
 		GameInputSwitchPosition& PreviousPosition,
@@ -159,16 +159,16 @@ protected:
 /**
 * Processor for Gamepad Inputs
 */
-class GAMEINPUTBASE_API FGameInputGamepadDeviceProcessor : public IGameInputDeviceProcessor
+class FGameInputGamepadDeviceProcessor : public IGameInputDeviceProcessor
 {
 protected:
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
-	bool ProcessGamepadAnalogState(const FGameInputEventParams& Params, GameInputGamepadState& GamepadState);
-	virtual bool ProcessGamepadButtonState(const FGameInputEventParams& Params, GameInputGamepadState& GamepadState);
+	GAMEINPUTBASE_API bool ProcessGamepadAnalogState(const FGameInputEventParams& Params, GameInputGamepadState& GamepadState);
+	GAMEINPUTBASE_API virtual bool ProcessGamepadButtonState(const FGameInputEventParams& Params, GameInputGamepadState& GamepadState);
 
 	GameInputGamepadState PreviousState = {};
 
@@ -198,33 +198,33 @@ struct FGameInputDeviceConfiguration;
 * This can include things like instruments, other platform controller types, or other 
 * third party input devices.
 */
-class GAMEINPUTBASE_API FGameInputControllerDeviceProcessor : public IGameInputDeviceProcessor
+class FGameInputControllerDeviceProcessor : public IGameInputDeviceProcessor
 {
 public:
-	FGameInputControllerDeviceProcessor();
+	GAMEINPUTBASE_API FGameInputControllerDeviceProcessor();
 
 protected:
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
 	/** Processes Controller buttons (often face buttons, like ABXY or Circle/Triangle/Square/X) */
-	bool ProcessControllerButtonState(const FGameInputEventParams& Params, const FGameInputDeviceConfiguration* Config, IGameInputReading* InputReading);
+	GAMEINPUTBASE_API bool ProcessControllerButtonState(const FGameInputEventParams& Params, const FGameInputDeviceConfiguration* Config, IGameInputReading* InputReading);
 
 	/**
 	* Process any axis readings on this controller.
 	* This will only process axises that are configured in the given Config.
 	*/
-	bool ProcessControllerAxisState(const FGameInputEventParams& Params, const FGameInputDeviceConfiguration* Config, IGameInputReading* InputReading);
+	GAMEINPUTBASE_API bool ProcessControllerAxisState(const FGameInputEventParams& Params, const FGameInputDeviceConfiguration* Config, IGameInputReading* InputReading);
 
 	/**
 	* Process the controller switch (also known as the DPad) state
 	*/
-	bool ProcessControllerSwitchState(const FGameInputEventParams& Params, const FGameInputDeviceConfiguration* Config, IGameInputReading* InputReading);
+	GAMEINPUTBASE_API bool ProcessControllerSwitchState(const FGameInputEventParams& Params, const FGameInputDeviceConfiguration* Config, IGameInputReading* InputReading);
 
 	/** A map of GameInputLabel types to Unreal Engine FKey names. */
-	static const TMap<GameInputLabel, FGamepadKeyNames::Type>& GetGameInputButtonLabelToUnrealName();
+	static GAMEINPUTBASE_API const TMap<GameInputLabel, FGamepadKeyNames::Type>& GetGameInputButtonLabelToUnrealName();
 
 	/** Bitmask of any held buttons from the last frame */
 	uint32 LastButtonHeldMask = 0;
@@ -255,18 +255,18 @@ protected:
 /**
 * Processor for Keyboard inputs
 */
-class GAMEINPUTBASE_API FGameInputKeyboardDeviceProcessor : public IGameInputDeviceProcessor
+class FGameInputKeyboardDeviceProcessor : public IGameInputDeviceProcessor
 {
 protected:
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
-	void UpdateUnifiedKeyboardState(const FGameInputEventParams& Params, TSet<uint8>& CurrentPressedKeys);
+	GAMEINPUTBASE_API void UpdateUnifiedKeyboardState(const FGameInputEventParams& Params, TSet<uint8>& CurrentPressedKeys);
 	
 	inline bool IsKeyPressed(uint8 VirtualKeyCode) const { return LastPressedKeys.Contains(VirtualKeyCode); }
 
-	virtual void SetSimulatedCapsLock(bool bVal);
+	GAMEINPUTBASE_API virtual void SetSimulatedCapsLock(bool bVal);
 
 	TSet<uint8> LastPressedKeys;	
 
@@ -280,17 +280,17 @@ protected:
 /**
 * Processor for mouse inputs
 */
-class GAMEINPUTBASE_API FGameInputMouseDeviceProcessor : public IGameInputDeviceProcessor
+class FGameInputMouseDeviceProcessor : public IGameInputDeviceProcessor
 {
 public:
-	explicit FGameInputMouseDeviceProcessor(const TSharedPtr<class ICursor>& InCursor);
+	GAMEINPUTBASE_API explicit FGameInputMouseDeviceProcessor(const TSharedPtr<class ICursor>& InCursor);
 
 protected:	
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
-	virtual bool CanProcessVirtualMouse() const;
+	GAMEINPUTBASE_API virtual bool CanProcessVirtualMouse() const;
 
 	TSharedPtr<class ICursor> Cursor;
 
@@ -308,12 +308,12 @@ protected:
 /**
 * Processor for touch inputs
 */
-class GAMEINPUTBASE_API FGameInputTouchDeviceProcessor : public IGameInputDeviceProcessor
+class FGameInputTouchDeviceProcessor : public IGameInputDeviceProcessor
 {
 protected:
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
 	struct FTouchData
 	{
@@ -350,18 +350,18 @@ struct FGameInputRawDeviceReportData;
 * Most of the time it is special analog inputs on custom third party devices. A good example is the Whammy bar on
 * a guitar controller, or maybe some special shifter on a racing wheel that the Game Input API does not pick up by default.
 */
-class GAMEINPUTBASE_API FGameInputRawDeviceProcessor : public IGameInputDeviceProcessor
+class FGameInputRawDeviceProcessor : public IGameInputDeviceProcessor
 {
 protected:
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
 	/**
 	* Reads the current state of the raw input buffer and populates CurrentRawData and PreviousRawData
 	*/
-	const GameInputRawDeviceReportInfo* ReadCurrentRawInputState(const FGameInputEventParams& Params, IGameInputReading* ReadingToUse);
+	GAMEINPUTBASE_API const GameInputRawDeviceReportInfo* ReadCurrentRawInputState(const FGameInputEventParams& Params, IGameInputReading* ReadingToUse);
 
 
 	/**
@@ -371,7 +371,7 @@ protected:
 	* 
 	* @return			A float between 0.0 and +1.0
 	*/
-	constexpr float RawValueToFloatTrigger(const uint8 RawValue) const;
+	GAMEINPUTBASE_API constexpr float RawValueToFloatTrigger(const uint8 RawValue) const;
 
 	/**
 	* Translates the given uint8 RawValue to a float between -1.0 and +1.0.
@@ -381,36 +381,36 @@ protected:
 	* 
 	* @return A float between -1.0 and +1.0. Will be 0.0 if the value is within the deadzone.
 	*/
-	const float RawValueToFloatAnalog(uint8 RawValue, const uint8 DeadZone = 2) const;
+	GAMEINPUTBASE_API const float RawValueToFloatAnalog(uint8 RawValue, const uint8 DeadZone = 2) const;
 
 	/**
 	* Processes all the current raw input data. This should only be called after we have read our current raw input report
 	* or we have manually set the values (i.e. when we clear the input)
 	*/
-	bool ProcessAllRawValues(const FGameInputEventParams& Params, const FGameInputDeviceConfiguration* DeviceConfig, const bool bShouldProcessButtons, const bool bShouldProcessAnalog);
+	GAMEINPUTBASE_API bool ProcessAllRawValues(const FGameInputEventParams& Params, const FGameInputDeviceConfiguration* DeviceConfig, const bool bShouldProcessButtons, const bool bShouldProcessAnalog);
 
 	/**
 	* Processes the raw value at the given index as a button bitmask. 
 	* For every bit in the raw value and treat it as 0 for pressed and 1 for on. 
 	*/
-	bool ProcessRawInputValueAsBitmask(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData);
+	GAMEINPUTBASE_API bool ProcessRawInputValueAsBitmask(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData);
 
 	/**
 	* Processes the raw value at the given index as a button value. If the value is non-zero, then treat it as pressed. 
 	* If the value is zero, treat it as unpressed.
 	*/
-	bool ProcessRawInputValueAsButton(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData);
+	GAMEINPUTBASE_API bool ProcessRawInputValueAsButton(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData);
 
 	/**
 	* Processes the raw value at the given index as an analog value. This will translate the uint8 to a float value 
 	* and call OnControllerAnalog for it.
 	*/
-	bool ProcessRawInputValueAsAanalog(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData);
+	GAMEINPUTBASE_API bool ProcessRawInputValueAsAanalog(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData);
 
 	/**
 	* Processes a pair of raw input indexes. This allows you to combine the values of multiple uint8 axis readings and combine them
 	*/
-	bool ProcessRawInputValueAsAanalogPaired(const FGameInputEventParams& Params, const FGameInputRawDeviceReportData* AxisData);
+	GAMEINPUTBASE_API bool ProcessRawInputValueAsAanalogPaired(const FGameInputEventParams& Params, const FGameInputRawDeviceReportData* AxisData);
 
 	/**
 	* The current raw input data that is populated by IGameInputRawDeviceReport::GetRawData
@@ -458,30 +458,30 @@ protected:
 * Note: Racing wheels are often paired with other device processors like Gamepad/Controller
 * to handle any "normal" buttons that may be on them.
 */
-class GAMEINPUTBASE_API FGameInputRacingWheelProcessor : public IGameInputDeviceProcessor
+class FGameInputRacingWheelProcessor : public IGameInputDeviceProcessor
 {
 public:
-	FGameInputRacingWheelProcessor();
+	GAMEINPUTBASE_API FGameInputRacingWheelProcessor();
 protected:
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
 	/**
 	* Returns the deadzone that we would like to use for racing wheel analog inputs.
 	*/
-	static const float GetRacingWheelDeadzone();
+	static GAMEINPUTBASE_API const float GetRacingWheelDeadzone();
 
 	/**
 	* Processes the analog inputs of the wheel state (brake/clutch pedals, wheel movement, etc).
 	*/
-	bool ProcessWheelAnalogState(const FGameInputEventParams& Params, GameInputRacingWheelState& CurrentWheelState);
+	GAMEINPUTBASE_API bool ProcessWheelAnalogState(const FGameInputEventParams& Params, GameInputRacingWheelState& CurrentWheelState);
 
 	/**
 	* Processes any buttons on the racing wheel (next/previous gears, menu nav, etc);
 	*/
-	bool ProcessWheelButtonState(const FGameInputEventParams& Params, GameInputRacingWheelState& CurrentWheelState);
+	GAMEINPUTBASE_API bool ProcessWheelButtonState(const FGameInputEventParams& Params, GameInputRacingWheelState& CurrentWheelState);
 
 	/**
 	* Keeps track of how many times this gamepad has been processed this frame.
@@ -507,16 +507,16 @@ protected:
 * 
 * These are typically accessories to "fighting" style games, or other arcade style games.
 */
-class GAMEINPUTBASE_API FGameInputArcadeStickProcessor : public IGameInputDeviceProcessor
+class FGameInputArcadeStickProcessor : public IGameInputDeviceProcessor
 {
 public:
-	FGameInputArcadeStickProcessor();
+	GAMEINPUTBASE_API FGameInputArcadeStickProcessor();
 
 protected:
 
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
 	/** The previously processed arcade stick state. */
 	GameInputArcadeStickState PreviousState;
@@ -532,27 +532,27 @@ protected:
 /**
  *  Processor for the GameInputKindFlightStick type.
  */
-class GAMEINPUTBASE_API FGameInputFlightStickProcessor : public IGameInputDeviceProcessor
+class FGameInputFlightStickProcessor : public IGameInputDeviceProcessor
 {
 public:
-	FGameInputFlightStickProcessor();
+	GAMEINPUTBASE_API FGameInputFlightStickProcessor();
 
 protected:
 
-	virtual bool ProcessInput(const FGameInputEventParams& Params) override;
-	virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
-	virtual void ClearState(const FGameInputEventParams& Params) override;
-	virtual GameInputKind GetSupportedReadingKind() const override;
+	GAMEINPUTBASE_API virtual bool ProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual bool PostProcessInput(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
+	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
 	/**
 	 * Process Flight stick specific buttons.
 	 */
-	bool ProcessFlightStickButtons(const FGameInputEventParams& Params, GameInputFlightStickState& State);
+	GAMEINPUTBASE_API bool ProcessFlightStickButtons(const FGameInputEventParams& Params, GameInputFlightStickState& State);
 
 	/**
 	 * Process the analog values (yaw, pitch, roll, and throttle) of the flight stick
 	 */
-	bool ProcessFlightStickAnalog(const FGameInputEventParams& Params, GameInputFlightStickState& State);
+	GAMEINPUTBASE_API bool ProcessFlightStickAnalog(const FGameInputEventParams& Params, GameInputFlightStickState& State);
 	
 	/**
 	* Keeps track of how many times this gamepad has been processed this frame.

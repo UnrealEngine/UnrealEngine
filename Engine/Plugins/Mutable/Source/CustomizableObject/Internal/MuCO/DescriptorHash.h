@@ -4,20 +4,22 @@
 
 #include "MuCO/CustomizableObjectInstanceDescriptor.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 
 /** Hash of the Descriptor.
 * Can change and is not backwards compatible. Do not serialize. */
-class CUSTOMIZABLEOBJECT_API FDescriptorHash
+class FDescriptorHash
 {
 public:
 	FDescriptorHash() = default;
 
-	explicit FDescriptorHash(const FCustomizableObjectInstanceDescriptor& Descriptor);
+	UE_API explicit FDescriptorHash(const FCustomizableObjectInstanceDescriptor& Descriptor);
 	
 	/** Return true if this Hash is a subset of the other Hash (i.e., this Descriptor is a subset of the other Descriptor). */
-	bool IsSubset(const FDescriptorHash& Other) const;
+	UE_API bool IsSubset(const FDescriptorHash& Other) const;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 private:
 	uint32 Hash = 0;
@@ -32,3 +34,5 @@ public:
 	// Array of bitmasks that indicate which LODs of each component have been requested
 	TMap<FName, uint8> FirstRequestedLOD;
 };
+
+#undef UE_API

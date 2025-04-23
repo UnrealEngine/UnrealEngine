@@ -14,7 +14,7 @@
  * For example a geometry cache based model should inherit from this struct and add a geom cache member property.
  */
 USTRUCT()
-struct MLDEFORMERFRAMEWORK_API FMLDeformerTrainingInputAnim
+struct FMLDeformerTrainingInputAnim
 {
 	GENERATED_BODY()
 
@@ -88,7 +88,7 @@ private:
 #endif	// #if WITH_EDITORONLY_DATA
 };
 
-struct MLDEFORMERFRAMEWORK_API FMLDeformerTrainingInputAnimName
+struct FMLDeformerTrainingInputAnimName
 {
 	/** The name to display in the timeline combobox. */
 	FString Name;

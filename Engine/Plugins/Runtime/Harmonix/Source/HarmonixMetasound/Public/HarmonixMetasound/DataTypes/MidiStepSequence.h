@@ -11,6 +11,8 @@
 
 #include "MidiStepSequence.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 // First, the USTRUCT(s) that make up the user facing data 
 // for this asset...
 
@@ -205,8 +207,8 @@ DECLARE_AUDIORENDERABLE_ASSET(HarmonixMetasound, FMidiStepSequenceAsset, FStepSe
 
 // This class represents a step sequence table. It is used by the MetasSound Step Sequence node
 // to generate midi note on/off messages.
-UCLASS(BlueprintType, Category = "Music", Meta = (DisplayName = "MIDI Step Sequence"))
-class HARMONIXMETASOUND_API UMidiStepSequence : public UObject, public IAudioProxyDataFactory
+UCLASS(MinimalAPI, BlueprintType, Category = "Music", Meta = (DisplayName = "MIDI Step Sequence"))
+class UMidiStepSequence : public UObject, public IAudioProxyDataFactory
 {
 	GENERATED_BODY()
 
@@ -228,72 +230,72 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetNumColumns, meta = (ClampMin = "4", ClampMax = "64"), Category = "MidiStepSequence")
 	int32 Columns = 8;
 
-	UMidiStepSequence(const FObjectInitializer& Initializer);
+	UE_API UMidiStepSequence(const FObjectInitializer& Initializer);
 
-	virtual void PostReinitProperties() override;
-
-	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	void SetNumPages(int32 Count);
+	UE_API virtual void PostReinitProperties() override;
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	void SetNumColumns(int32 Count);
+	UE_API void SetNumPages(int32 Count);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	void SetNumRows(int32 Count);
+	UE_API void SetNumColumns(int32 Count);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	void DisableRowsAbove(int32 FirstDisabledRow);
+	UE_API void SetNumRows(int32 Count);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	bool SetRowNoteNumber(int32 RowIndex, int32 MidiNoteNumber);
+	UE_API void DisableRowsAbove(int32 FirstDisabledRow);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	bool SetRowVelocity(int32 RowIndex, int32 MidiVelocoty);
+	UE_API bool SetRowNoteNumber(int32 RowIndex, int32 MidiNoteNumber);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	bool SetStepSkipIndex(int32 StepIndex);
+	UE_API bool SetRowVelocity(int32 RowIndex, int32 MidiVelocoty);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	FStepSequenceCell SetCell(int32 Row, int32 Column, bool State);
+	UE_API bool SetStepSkipIndex(int32 StepIndex);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	FStepSequenceCell SetCellOnPage(int32 Page, int32 Row, int32 Column, bool State);
+	UE_API FStepSequenceCell SetCell(int32 Row, int32 Column, bool State);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	FStepSequenceCell SetCellContinuation(int32 Row, int32 Column, bool bState);
+	UE_API FStepSequenceCell SetCellOnPage(int32 Page, int32 Row, int32 Column, bool State);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	FStepSequenceCell SetCellContinuationOnPage(int32 Page, int32 Row, int32 Column, bool bState);
+	UE_API FStepSequenceCell SetCellContinuation(int32 Row, int32 Column, bool bState);
+
+	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
+	UE_API FStepSequenceCell SetCellContinuationOnPage(int32 Page, int32 Row, int32 Column, bool bState);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MidiStepSequence")
-	FStepSequenceCell GetCell(int32 Row, int32 Column);
+	UE_API FStepSequenceCell GetCell(int32 Row, int32 Column);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	FStepSequenceCell GetCellOnPage(int32 Page, int32 Row, int32 Column);
+	UE_API FStepSequenceCell GetCellOnPage(int32 Page, int32 Row, int32 Column);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	FStepSequenceCell ToggleCell(int32 Row, int32 Column);
+	UE_API FStepSequenceCell ToggleCell(int32 Row, int32 Column);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	FStepSequenceCell ToggleCellOnPage(int32 Page, int32 Row, int32 Column);
+	UE_API FStepSequenceCell ToggleCellOnPage(int32 Page, int32 Row, int32 Column);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
-	void SetStepTable(const FStepSequenceTable& NewStepTable);
+	UE_API void SetStepTable(const FStepSequenceTable& NewStepTable);
 
 	UFUNCTION(BlueprintCallable, Category = "MidiStepSequence")
 	const FStepSequenceTable& GetStepTable() const { return StepTable; }
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent) override;
 #endif // WITH_EDITOR
 
-	TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
+	UE_API TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Transient, DuplicateTransient,Category = "MidiStepSequence")
 	int32 CurrentPageNumber = 1;
-	const int32 GetClampedCurrentPageNumber();
-	void SetClampedCurrentPageNumber(int32 InPageNumber);
+	UE_API const int32 GetClampedCurrentPageNumber();
+	UE_API void SetClampedCurrentPageNumber(int32 InPageNumber);
 #endif 
 
 protected:
@@ -310,6 +312,7 @@ private:
 	//     so that we can hear data changes reflected in the rendered audio.
 	TSharedPtr<FStepSequenceTableProxy::QueueType> RenderableSequenceTable;
 
-	void UpdateRenderableForNonTrivialChange();
+	UE_API void UpdateRenderableForNonTrivialChange();
 };
 
+#undef UE_API

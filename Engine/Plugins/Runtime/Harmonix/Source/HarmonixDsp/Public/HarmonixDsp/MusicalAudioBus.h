@@ -8,6 +8,8 @@
 
 #include "HAL/CriticalSection.h"
 
+#define UE_API HARMONIXDSP_API
+
 // virtual interface for owners of musical audio buses
 class IMusicalAudioBusOwner
 {
@@ -17,18 +19,18 @@ public:
 	virtual void BusWillDestruct(const class FMusicalAudioBus*) = 0;
 };
 
-class HARMONIXDSP_API FMusicalAudioBus
+class FMusicalAudioBus
 {
 public:
-	FMusicalAudioBus();
-	virtual ~FMusicalAudioBus();
+	UE_API FMusicalAudioBus();
+	UE_API virtual ~FMusicalAudioBus();
 
 	void SetOwner(class IMusicalAudioBusOwner* InOwner) { Owner = InOwner; }
 
-	virtual void Prepare(float InSampleRateHz, uint32 InNumChannels, uint32 InMaxSamples, bool bInAllocateBuffer = true);
-	virtual void Prepare(float InSampleRateHz, EAudioBufferChannelLayout InChannelLayout, uint32 InMaxSamples, bool bInAllocateBuffer = true);
-	virtual void Prepare(float InSampleRateHz, uint32 InNumChannels, EAudioBufferChannelLayout InChannelLayout, uint32 InMaxSamples, bool bInAllocateBuffer = true);
-	virtual void SetSampleRate(float InSampleRateHz);
+	UE_API virtual void Prepare(float InSampleRateHz, uint32 InNumChannels, uint32 InMaxSamples, bool bInAllocateBuffer = true);
+	UE_API virtual void Prepare(float InSampleRateHz, EAudioBufferChannelLayout InChannelLayout, uint32 InMaxSamples, bool bInAllocateBuffer = true);
+	UE_API virtual void Prepare(float InSampleRateHz, uint32 InNumChannels, EAudioBufferChannelLayout InChannelLayout, uint32 InMaxSamples, bool bInAllocateBuffer = true);
+	UE_API virtual void SetSampleRate(float InSampleRateHz);
 
 	virtual void Process(uint32 InSliceIndex, uint32 InSubsliceIndex, TAudioBuffer<float>& OutBuffer) = 0;
 
@@ -73,3 +75,5 @@ private:
 
 	FCriticalSection BusLock;
 };
+
+#undef UE_API

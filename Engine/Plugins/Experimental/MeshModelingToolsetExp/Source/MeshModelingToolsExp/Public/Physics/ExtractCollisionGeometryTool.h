@@ -9,19 +9,21 @@
 #include "PropertySets/CreateMeshObjectTypeProperties.h"
 #include "ExtractCollisionGeometryTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class UPreviewGeometry;
 class UPreviewMesh;
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UExtractCollisionGeometryToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UExtractCollisionGeometryToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -35,8 +37,8 @@ enum class EExtractCollisionOutputType : uint8
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UExtractCollisionToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UExtractCollisionToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -66,19 +68,19 @@ public:
 /**
  * Mesh Inspector Tool for visualizing mesh information
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UExtractCollisionGeometryTool : public USingleSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UExtractCollisionGeometryTool : public USingleSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 public:
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 protected:
 
@@ -108,6 +110,8 @@ protected:
 	TArray<TSharedPtr<UE::Geometry::FDynamicMesh3>> CurrentMeshParts;
 	UE::Geometry::FDynamicMesh3 CurrentMesh;
 	bool bResultValid = false;
-	void RecalculateMesh_Simple();
-	void RecalculateMesh_Complex();
+	UE_API void RecalculateMesh_Simple();
+	UE_API void RecalculateMesh_Complex();
 };
+
+#undef UE_API

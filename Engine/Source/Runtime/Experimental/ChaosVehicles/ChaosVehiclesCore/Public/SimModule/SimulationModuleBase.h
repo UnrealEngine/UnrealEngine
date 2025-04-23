@@ -10,11 +10,13 @@
 #include "SimModule/ModuleInput.h"
 #include "SimModule/VehicleBlackboard.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogSimulationModule, Warning, All);
 
 #define TSIMMODULETYPEABLE(clazz) Chaos::TSimulationModuleTypeableExt<clazz,&FName(#clazz)>
 
-struct CHAOSVEHICLESCORE_API FCoreModularVehicleDebugParams
+struct FCoreModularVehicleDebugParams
 {
 	bool ShowMass = false;
 	bool ShowForces = false;
@@ -51,7 +53,7 @@ namespace Chaos
 		static uint16 AnimateRotation = 0x00000002;
 	}
 
-	struct CHAOSVEHICLESCORE_API FModuleHitResults
+	struct FModuleHitResults
 	{
 		int SimIndex;
 		FVector ImpactPoint;
@@ -59,7 +61,7 @@ namespace Chaos
 		bool bBlockingHit;
 	};
 
-	struct CHAOSVEHICLESCORE_API FAllInputs
+	struct FAllInputs
 	{
 		FInputInterface& GetControls() const { check(ControlInputs); return *ControlInputs; }
 		FInputInterface& GetState() const { check(StateInputs); return *StateInputs; }
@@ -71,7 +73,7 @@ namespace Chaos
 		bool bKeepVehicleAwake = false;
 	};
 
-	struct CHAOSVEHICLESCORE_API FSimModuleAnimationData
+	struct FSimModuleAnimationData
 	{
 		FSimModuleAnimationData() 
 			: BoneName(NAME_None)
@@ -281,7 +283,7 @@ namespace Chaos
 	/**
 	 * Interface base class for all simulation module building blocks
 	 */
-	class CHAOSVEHICLESCORE_API ISimulationModuleBase : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<ISimulationModuleBase>
+	class ISimulationModuleBase : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<ISimulationModuleBase>
 	{
 	friend FSimOutputData;
 		
@@ -362,7 +364,7 @@ namespace Chaos
 		void SetAnimationEnabled(bool bInEnabled) { bAnimationEnabled = bInEnabled; }
 		bool IsAnimationEnabled() { return bAnimationEnabled; }
 
-		void SetAnimationData(const FName& BoneNameIn, const FVector& AnimationOffsetIn, int AnimationSetupIndexIn);
+		UE_API void SetAnimationData(const FName& BoneNameIn, const FVector& AnimationOffsetIn, int AnimationSetupIndexIn);
 		const FSimModuleAnimationData& GetAnimationData() const { return AnimationData; }
 		const FVector& GetAnimationOffset() const { return AnimationOffset; }
 		const FName& GetBoneName() const { return AnimationData.BoneName; }
@@ -376,7 +378,7 @@ namespace Chaos
 		/**
 		 * Option to return debug text for drawing on the HUD in the Game Thread
 		 */
-		virtual bool GetDebugString(FString& StringOut) const;
+		UE_API virtual bool GetDebugString(FString& StringOut) const;
 
 		/**
 		 * The transform index references the transform collection, mapping the simulation module to the geometry collection data
@@ -405,22 +407,22 @@ namespace Chaos
 		 * Force application function, handles deferred force application and applying the force at the collect location based on whether the GC cluster is intact or fractured
 		 * Note: forces are applied in local coordinates of the module
 		 */
-		void AddLocalForceAtPosition(const FVector& Force, const FVector& Position, bool bAllowSubstepping = true, bool bIsLocalForce = false, bool bLevelSlope = false, const FColor& DebugColorIn = FColor::Blue);
+		UE_API void AddLocalForceAtPosition(const FVector& Force, const FVector& Position, bool bAllowSubstepping = true, bool bIsLocalForce = false, bool bLevelSlope = false, const FColor& DebugColorIn = FColor::Blue);
 
 
-		void AddForceAtCOMPosition(const FVector& Force, const FVector& OffsetFromCOM = FVector::ZeroVector, bool bAllowSubstepping = true, bool bLevelSlope = false, const FColor& DebugColorIn = FColor::Blue);
+		UE_API void AddForceAtCOMPosition(const FVector& Force, const FVector& OffsetFromCOM = FVector::ZeroVector, bool bAllowSubstepping = true, bool bLevelSlope = false, const FColor& DebugColorIn = FColor::Blue);
 
 		/**
 		 * Force application function, handles deferred force application and applying the force at the collect location based on whether the GC cluster is intact or fractured
 		 * Note: forces are applied in local coordinates of the module
 		 */
-		void AddLocalForce(const FVector& Force, bool bAllowSubstepping = true, bool bIsLocalForce = false, bool bLevelSlope = false, const FColor& DebugColorIn = FColor::Blue);
+		UE_API void AddLocalForce(const FVector& Force, bool bAllowSubstepping = true, bool bIsLocalForce = false, bool bLevelSlope = false, const FColor& DebugColorIn = FColor::Blue);
 
 		/**
 		 * Torque application function
 		 * Note: forces are applied in local coordinates of the module
 		 */
-		void AddLocalTorque(const FVector& Torque, bool bAllowSubstepping = true, bool bAccelChangeIn = true, const FColor& DebugColorIn = FColor::Magenta);
+		UE_API void AddLocalTorque(const FVector& Torque, bool bAllowSubstepping = true, bool bAccelChangeIn = true, const FColor& DebugColorIn = FColor::Magenta);
 
 		//---
 
@@ -452,7 +454,7 @@ namespace Chaos
 		 * The modules transform relative to the simulating body will depend on whether the GC is intact (get the transform relative to intact cluster)
 		 * or fractured (transform relative to fractured part)
 		 */
-		const FTransform& GetParentRelativeTransform() const;
+		UE_API const FTransform& GetParentRelativeTransform() const;
 
 		/**
 		 * Update the module with its current velocity
@@ -462,10 +464,10 @@ namespace Chaos
 		void SetLocalAngularVelocity(const FVector& VelocityIn) { LocalAngularVelocity = VelocityIn; }
 		const FVector& GetLocalAngularVelocity() const { return LocalAngularVelocity; }
 
-		ISimulationModuleBase* GetParent();
-		ISimulationModuleBase* GetFirstChild();
+		UE_API ISimulationModuleBase* GetParent();
+		UE_API ISimulationModuleBase* GetFirstChild();
 
-		FVehicleBlackboard* GetSimBlackboard();
+		UE_API FVehicleBlackboard* GetSimBlackboard();
 
 		// for headless chaos testing
 		const FVector& GetAppliedForce() { return AppliedForce; }
@@ -476,9 +478,9 @@ namespace Chaos
 		virtual FSimOutputData* GenerateOutputData() const { return nullptr; }
 
 		//void SetClusterParticle(FPBDRigidClusteredParticleHandle* ParticleIn) { ClusterParticle = ParticleIn; }
-		Chaos::FPBDRigidClusteredParticleHandle* GetClusterParticle(Chaos::FClusterUnionPhysicsProxy* Proxy);
+		UE_API Chaos::FPBDRigidClusteredParticleHandle* GetClusterParticle(Chaos::FClusterUnionPhysicsProxy* Proxy);
 
-		Chaos::FPBDRigidParticleHandle* GetParticleFromUniqueIndex(int32 ParticleUniqueIdx, TArray<Chaos::FPBDRigidParticleHandle*>& Particles);
+		UE_API Chaos::FPBDRigidParticleHandle* GetParticleFromUniqueIndex(int32 ParticleUniqueIdx, TArray<Chaos::FPBDRigidParticleHandle*>& Particles);
 
 	protected:
 
@@ -511,7 +513,7 @@ namespace Chaos
 	/**
 	* Interface base class for all module network serialization
 	*/
-	struct CHAOSVEHICLESCORE_API FModuleNetData : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<FModuleNetData>
+	struct FModuleNetData : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<FModuleNetData>
 	{
 		DEFINE_CHAOSSIMTYPENAME(FModuleNetData);
 		FModuleNetData(int InSimArrayIndex, const FString& InDebugString = FString())
@@ -549,7 +551,7 @@ namespace Chaos
 
 	using FModuleNetDataArray = TArray<TSharedPtr<FModuleNetData>>;
 
-	struct CHAOSVEHICLESCORE_API FSimOutputData : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<FSimOutputData>
+	struct FSimOutputData : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<FSimOutputData>
 	{
 		DEFINE_CHAOSSIMTYPENAME(FSimOutputData);
 		FSimOutputData() = default;
@@ -557,8 +559,8 @@ namespace Chaos
 		
 		virtual bool IsEnabled() { return bEnabled; }
 		virtual FSimOutputData* MakeNewData() = 0;
-		virtual void FillOutputState(const ISimulationModuleBase* SimModule);
-		virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha);
+		UE_API virtual void FillOutputState(const ISimulationModuleBase* SimModule);
+		UE_API virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha);
 
 		bool bEnabled = true;
 		FSimModuleAnimationData AnimationData;
@@ -569,7 +571,7 @@ namespace Chaos
 #endif
 	};
 
-	class CHAOSVEHICLESCORE_API IFactoryModule : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<IFactoryModule>
+	class IFactoryModule : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<IFactoryModule>
 	{
 	public:
 		DEFINE_CHAOSSIMTYPENAME(IFactoryModule);
@@ -612,3 +614,5 @@ namespace Chaos
 
 	};
 } // namespace Chaos
+
+#undef UE_API

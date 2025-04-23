@@ -7,14 +7,16 @@
 #include "VehicleSimBaseComponent.h"
 #include "VehicleSimClutchComponent.generated.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
 
-UCLASS(ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Tick, Replication, Cooking, Activation, LOD))
-class CHAOSMODULARVEHICLEENGINE_API UVehicleSimClutchComponent : public UVehicleSimBaseComponent
+
+UCLASS(MinimalAPI, ClassGroup = (ModularVehicle), meta = (BlueprintSpawnableComponent), hidecategories = (Object, Tick, Replication, Cooking, Activation, LOD))
+class UVehicleSimClutchComponent : public UVehicleSimBaseComponent
 {
 	GENERATED_BODY()
 
 public:
-	UVehicleSimClutchComponent();
+	UE_API UVehicleSimClutchComponent();
 	virtual ~UVehicleSimClutchComponent() = default;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Attributes)
@@ -22,6 +24,8 @@ public:
 
 	virtual ESimModuleType GetModuleType() const override { return ESimModuleType::Clutch; }
 
-	virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
+	UE_API virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const override;
 
 };
+
+#undef UE_API

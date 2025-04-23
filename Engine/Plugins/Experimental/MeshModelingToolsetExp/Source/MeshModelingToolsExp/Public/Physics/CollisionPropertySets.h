@@ -8,6 +8,8 @@
 #include "PhysicsEngine/AggregateGeom.h"
 #include "CollisionPropertySets.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 
 class FPhysicsDataCollection;
 
@@ -27,7 +29,7 @@ enum class ECollisionGeometryMode
 
 
 USTRUCT()
-struct MESHMODELINGTOOLSEXP_API FPhysicsSphereData
+struct FPhysicsSphereData
 {
 	GENERATED_BODY()
 
@@ -43,7 +45,7 @@ struct MESHMODELINGTOOLSEXP_API FPhysicsSphereData
 };
 
 USTRUCT()
-struct MESHMODELINGTOOLSEXP_API FPhysicsBoxData
+struct FPhysicsBoxData
 {
 	GENERATED_BODY()
 
@@ -59,7 +61,7 @@ struct MESHMODELINGTOOLSEXP_API FPhysicsBoxData
 };
 
 USTRUCT()
-struct MESHMODELINGTOOLSEXP_API FPhysicsCapsuleData
+struct FPhysicsCapsuleData
 {
 	GENERATED_BODY()
 
@@ -78,7 +80,7 @@ struct MESHMODELINGTOOLSEXP_API FPhysicsCapsuleData
 };
 
 USTRUCT()
-struct MESHMODELINGTOOLSEXP_API FPhysicsConvexData
+struct FPhysicsConvexData
 {
 	GENERATED_BODY()
 
@@ -94,7 +96,7 @@ struct MESHMODELINGTOOLSEXP_API FPhysicsConvexData
 };
 
 USTRUCT()
-struct MESHMODELINGTOOLSEXP_API FPhysicsLevelSetData
+struct FPhysicsLevelSetData
 {
 	GENERATED_BODY()
 
@@ -103,8 +105,8 @@ struct MESHMODELINGTOOLSEXP_API FPhysicsLevelSetData
 	FKShapeElem Element;
 };
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UPhysicsObjectToolPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPhysicsObjectToolPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -132,27 +134,27 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = PhysicsData)
 	TArray<FPhysicsLevelSetData> LevelSets;
 
-	void Reset();
+	UE_API void Reset();
 };
 
 
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UCollisionGeometryVisualizationProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UCollisionGeometryVisualizationProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
 
 	/** Sets materials and registers property watchers to set bVisualizationDirty to true when any property changes */
-	void Initialize(UInteractiveTool* Tool);
+	UE_API void Initialize(UInteractiveTool* Tool);
 
 	/**
 	 * Returns the line set color.
 	 * If bRandomColors == true  LineSetIndex is used to choose the color
 	 * If bRandomColors == false LineSetIndex is ignored and this->Color is returned
 	 */
-	FColor GetLineSetColor(int32 LineSetIndex = 0) const;
+	UE_API FColor GetLineSetColor(int32 LineSetIndex = 0) const;
 
 	/** @return The color used for solid rendering. Currently uses the same colors as the lines. */
 	FColor GetTriangleSetColor(int32 TriangleSetIndex = 0) const
@@ -234,3 +236,5 @@ namespace UE
 		void InitializePhysicsToolObjectPropertySet(const FPhysicsDataCollection* PhysicsData, UPhysicsObjectToolPropertySet* PropSet);
 	}
 }
+
+#undef UE_API

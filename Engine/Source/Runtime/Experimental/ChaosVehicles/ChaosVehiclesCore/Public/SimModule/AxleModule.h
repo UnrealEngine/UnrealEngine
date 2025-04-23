@@ -4,6 +4,8 @@
 
 #include "SimModule/TorqueSimModule.h"
 
+#define UE_API CHAOSVEHICLESCORE_API
+
 
 namespace Chaos
 {
@@ -13,7 +15,7 @@ namespace Chaos
 	/// <summary>
 	/// Axle settings
 	/// </summary>
-	struct CHAOSVEHICLESCORE_API FAxleSettings
+	struct FAxleSettings
 	{
 		FAxleSettings()
 			: AxleInertia(1.f) // TODO: defaults
@@ -28,18 +30,20 @@ namespace Chaos
 	/// A vehicle component that transmits torque from one source to another, i.e. from an engine or differential to wheels
 	///
 	/// </summary>
-	class CHAOSVEHICLESCORE_API FAxleSimModule : public FTorqueSimModule, public TSimModuleSettings<FAxleSettings>, public TSimulationModuleTypeable<FAxleSimModule>
+	class FAxleSimModule : public FTorqueSimModule, public TSimModuleSettings<FAxleSettings>, public TSimulationModuleTypeable<FAxleSimModule>
 	{
 	public:
 		DEFINE_CHAOSSIMTYPENAME(FAxleSimModule);
-		FAxleSimModule(const FAxleSettings& Settings);
+		UE_API FAxleSimModule(const FAxleSettings& Settings);
 
 		virtual const FString GetDebugName() const { return TEXT("Axle"); }
 
-		virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
+		UE_API virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 
 	private:
 	};
 
 
 } // namespace Chaos
+
+#undef UE_API

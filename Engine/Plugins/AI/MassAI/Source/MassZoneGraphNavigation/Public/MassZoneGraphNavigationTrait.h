@@ -6,15 +6,19 @@
 #include "MassZoneGraphNavigationFragments.h"
 #include "MassZoneGraphNavigationTrait.generated.h"
 
+#define UE_API MASSZONEGRAPHNAVIGATION_API
 
-UCLASS(meta = (DisplayName = "ZoneGraph Navigation"))
-class MASSZONEGRAPHNAVIGATION_API UMassZoneGraphNavigationTrait : public UMassEntityTraitBase
+
+UCLASS(MinimalAPI, meta = (DisplayName = "ZoneGraph Navigation"))
+class UMassZoneGraphNavigationTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
 	UPROPERTY(Category="Movement", EditAnywhere)
 	FMassZoneGraphNavigationParameters NavigationParameters;
 };
+
+#undef UE_API

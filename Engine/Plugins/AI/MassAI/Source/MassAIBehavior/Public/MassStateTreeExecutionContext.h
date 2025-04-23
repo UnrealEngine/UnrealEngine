@@ -31,9 +31,9 @@ public:
 /**
  * Extends FStateTreeExecutionContext to provide additional data to Evaluators and Tasks related to MassSimulation
  */
-struct MASSAIBEHAVIOR_API FMassStateTreeExecutionContext : public FStateTreeExecutionContext 
+struct FMassStateTreeExecutionContext : public FStateTreeExecutionContext 
 {
-	FMassStateTreeExecutionContext(UObject& InOwner
+	MASSAIBEHAVIOR_API FMassStateTreeExecutionContext(UObject& InOwner
 		, const UStateTree& InStateTree
 		, FStateTreeInstanceData& InInstanceData
 		, FMassExecutionContext& InContext);
@@ -50,8 +50,8 @@ struct MASSAIBEHAVIOR_API FMassStateTreeExecutionContext : public FStateTreeExec
 	}
 
 	/** Start executing. */
-	EStateTreeRunStatus Start();
-	EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialParameters, int32 RandomSeed = -1);
+	MASSAIBEHAVIOR_API EStateTreeRunStatus Start();
+	MASSAIBEHAVIOR_API EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialParameters, int32 RandomSeed = -1);
 
 	FMassEntityManager& GetEntityManager() const
 	{
@@ -68,10 +68,10 @@ struct MASSAIBEHAVIOR_API FMassStateTreeExecutionContext : public FStateTreeExec
 		return Entity;
 	}
 
-	void SetEntity(const FMassEntityHandle InEntity);
+	MASSAIBEHAVIOR_API void SetEntity(const FMassEntityHandle InEntity);
 
 protected:
-	virtual void BeginDelayedTransition(const FStateTreeTransitionDelayedState& DelayedState) override;
+	MASSAIBEHAVIOR_API virtual void BeginDelayedTransition(const FStateTreeTransitionDelayedState& DelayedState) override;
 	FMassExecutionContext* MassEntityExecutionContext = nullptr;
 	FMassEntityHandle Entity;
 };

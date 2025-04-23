@@ -10,6 +10,8 @@
 #include "Serialization/MemoryReader.h"
 #include "MultiEnumColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 struct FBindingChainElement;
 
 USTRUCT()
@@ -27,11 +29,11 @@ struct FChooserMultiEnumRowData
 };
 
 USTRUCT(DisplayName = "Enum (Or)", Meta = (Category = "Filter", Tooltip = "A column which filters rows using an Enum variable, where rows pass if the enum is one of any of the checked values."))
-struct CHOOSER_API FMultiEnumColumn : public FChooserColumnBase
+struct FMultiEnumColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 public:
-	FMultiEnumColumn();
+	UE_API FMultiEnumColumn();
 
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterEnumBase", ToolTip="The Enum property this column will filter based on"), Category = "Data")
 	FInstancedStruct InputValue;
@@ -46,7 +48,7 @@ public:
 	// should match the length of the Results array
 	TArray<FChooserMultiEnumRowData> RowValues;
 
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
 	
 #if WITH_EDITOR
 	const UEnum* GetEnum() const 
@@ -71,11 +73,13 @@ public:
 		Reader << TestValue;
 	}
 	
-	virtual void AddToDetails (FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex);
-	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex);
+	UE_API virtual void AddToDetails (FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex);
+	UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex);
 #endif
 	
 	CHOOSER_COLUMN_BOILERPLATE(FChooserParameterEnumBase);
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 };
+
+#undef UE_API

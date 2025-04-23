@@ -5,6 +5,8 @@
 
 #include "SoundCueTemplateSettings.generated.h"
 
+#define UE_API SOUNDCUETEMPLATES_API
+
 
 struct FSoundCueTemplateQualitySettingsNotifier
 {
@@ -35,8 +37,8 @@ struct FSoundCueTemplateQualitySettings
 	FSoundCueTemplateQualitySettings();
 };
 
-UCLASS(config=Game, defaultconfig, meta=(DisplayName="Sound Cue Templates"))
-class SOUNDCUETEMPLATES_API USoundCueTemplateSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Game, defaultconfig, meta=(DisplayName="Sound Cue Templates"))
+class USoundCueTemplateSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
@@ -46,15 +48,17 @@ class SOUNDCUETEMPLATES_API USoundCueTemplateSettings : public UDeveloperSetting
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty( struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostEditChangeChainProperty( struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostInitProperties() override;
 
 	FSoundCueTemplateQualitySettingsNotifier SettingsNotifier;
 public:
-	bool RebuildQualityLevels();
+	UE_API bool RebuildQualityLevels();
 
 	// Get the quality level settings at the provided level index
-	const FSoundCueTemplateQualitySettings& GetQualityLevelSettings(int32 Index) const;
-	int32 GetQualityLevelSettingsNum() const;
+	UE_API const FSoundCueTemplateQualitySettings& GetQualityLevelSettings(int32 Index) const;
+	UE_API int32 GetQualityLevelSettingsNum() const;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

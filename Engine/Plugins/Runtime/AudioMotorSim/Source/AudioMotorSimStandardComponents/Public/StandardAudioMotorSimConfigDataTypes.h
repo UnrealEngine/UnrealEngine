@@ -8,7 +8,7 @@
 
 
 USTRUCT(BlueprintType)
-struct AUDIOMOTORSIMSTANDARDCOMPONENTS_API FMotorPhysicsSimConfigData : public FAudioMotorSimConfigData
+struct FMotorPhysicsSimConfigData : public FAudioMotorSimConfigData
 {
 	GENERATED_BODY()
 

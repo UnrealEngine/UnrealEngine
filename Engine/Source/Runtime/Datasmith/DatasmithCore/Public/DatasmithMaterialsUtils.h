@@ -17,7 +17,7 @@ class IDatasmithUEPbrMaterialElement;
 
 namespace DatasmithMaterialsUtils
 {
-	struct DATASMITHCORE_API FUVEditParameters
+	struct FUVEditParameters
 	{
 		FUVEditParameters()
 			: UVOffset( FVector2D::ZeroVector )

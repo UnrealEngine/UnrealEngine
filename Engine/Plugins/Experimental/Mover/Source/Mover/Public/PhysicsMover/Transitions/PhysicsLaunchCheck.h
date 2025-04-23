@@ -5,22 +5,24 @@
 #include "MovementModeTransition.h"
 #include "PhysicsLaunchCheck.generated.h"
 
+#define UE_API MOVER_API
+
 /**
  * Transition that handles launching based on input for a physics-based character
  */
-UCLASS(Blueprintable, BlueprintType)
-class MOVER_API UPhysicsLaunchCheck : public UBaseMovementModeTransition
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UPhysicsLaunchCheck : public UBaseMovementModeTransition
 {
 	GENERATED_BODY()
 
 public:
-	UPhysicsLaunchCheck(const class FObjectInitializer& ObjectInitializer);
+	UE_API UPhysicsLaunchCheck(const class FObjectInitializer& ObjectInitializer);
 
-	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
 	/**
@@ -30,3 +32,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
 	FName TransitionToMode;
 };
+
+#undef UE_API

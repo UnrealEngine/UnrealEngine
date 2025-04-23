@@ -6,21 +6,23 @@
 #include "MassProcessor.h"
 #include "MassSmartObjectProcessor.generated.h"
 
+#define UE_API MASSSMARTOBJECTS_API
+
 class UMassSignalSubsystem;
 class UZoneGraphAnnotationSubsystem;
 
 /** Processor that builds a list of candidates objects for each users. */
-UCLASS()
-class MASSSMARTOBJECTS_API UMassSmartObjectCandidatesFinderProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassSmartObjectCandidatesFinderProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassSmartObjectCandidatesFinderProcessor();
+	UE_API UMassSmartObjectCandidatesFinderProcessor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/** Extents used to perform the spatial query in the octree for world location queries. */
 	UPROPERTY(EditDefaultsOnly, Category = SmartObject, config)
@@ -34,31 +36,33 @@ protected:
 };
 
 /** Processor for time based user's behavior that waits x seconds then releases its claim on the object */
-UCLASS()
-class MASSSMARTOBJECTS_API UMassSmartObjectTimedBehaviorProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassSmartObjectTimedBehaviorProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassSmartObjectTimedBehaviorProcessor();
+	UE_API UMassSmartObjectTimedBehaviorProcessor();
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 
 	FMassEntityQuery EntityQuery;
 };
 
 /** Deinitializer processor to unregister slot invalidation callback when SmartObjectUser fragment gets removed */
-UCLASS()
-class MASSSMARTOBJECTS_API UMassSmartObjectUserFragmentDeinitializer : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassSmartObjectUserFragmentDeinitializer : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 	UMassSmartObjectUserFragmentDeinitializer();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

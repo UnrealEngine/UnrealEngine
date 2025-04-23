@@ -11,6 +11,8 @@
 #include "UObject/GCObject.h"
 #include "UObject/StrongObjectPtr.h"
 
+#define UE_API LIVELINK_API
+
 class FLiveLinkSourceCollection;
 
 class FLiveLinkSubject;
@@ -21,7 +23,7 @@ class ULiveLinkSourceSettings;
 class ULiveLinkSubjectSettings;
 class ULiveLinkVirtualSubject;
 
-struct LIVELINK_API FLiveLinkCollectionSourceItem
+struct FLiveLinkCollectionSourceItem
 {
 	FLiveLinkCollectionSourceItem() = default;
 	FLiveLinkCollectionSourceItem(FLiveLinkCollectionSourceItem&&) = default;
@@ -38,13 +40,13 @@ struct LIVELINK_API FLiveLinkCollectionSourceItem
 	bool bIsVirtualSource = false;
 
 public:
-	bool IsVirtualSource() const;
+	UE_API bool IsVirtualSource() const;
 };
 
-struct LIVELINK_API FLiveLinkCollectionSubjectItem
+struct FLiveLinkCollectionSubjectItem
 {
-	FLiveLinkCollectionSubjectItem(FLiveLinkSubjectKey InKey, TUniquePtr<FLiveLinkSubject> InLiveSubject, ULiveLinkSubjectSettings* InSettings, bool bInEnabled);
-	FLiveLinkCollectionSubjectItem(FLiveLinkSubjectKey InKey, ULiveLinkVirtualSubject* InVirtualSubject, bool bInEnabled);
+	UE_API FLiveLinkCollectionSubjectItem(FLiveLinkSubjectKey InKey, TUniquePtr<FLiveLinkSubject> InLiveSubject, ULiveLinkSubjectSettings* InSettings, bool bInEnabled);
+	UE_API FLiveLinkCollectionSubjectItem(FLiveLinkSubjectKey InKey, ULiveLinkVirtualSubject* InVirtualSubject, bool bInEnabled);
 
 public:
 	FLiveLinkSubjectKey Key;
@@ -77,12 +79,12 @@ public:
 };
 
 
-class LIVELINK_API FLiveLinkSourceCollection
+class FLiveLinkSourceCollection
 {
 public:
 	// "source guid" for virtual subjects
-	static const FGuid DefaultVirtualSubjectGuid;
-	FLiveLinkSourceCollection();
+	static UE_API const FGuid DefaultVirtualSubjectGuid;
+	UE_API FLiveLinkSourceCollection();
 
 	UE_NONCOPYABLE(FLiveLinkSourceCollection)
 
@@ -97,52 +99,52 @@ public:
 	UE_DEPRECATED(5.5, "Use ForEachSubject instead.")
 	const TArray<FLiveLinkCollectionSubjectItem>& GetSubjects() const { return Subjects; }
 
-	void AddSource(FLiveLinkCollectionSourceItem Source);
-	void RemoveSource(FGuid SourceGuid);
-	void RemoveAllSources();
-	FLiveLinkCollectionSourceItem* FindSource(TSharedPtr<ILiveLinkSource> Source);
-	const FLiveLinkCollectionSourceItem* FindSource(TSharedPtr<ILiveLinkSource> Source) const;
-	FLiveLinkCollectionSourceItem* FindSource(FGuid SourceGuid);
-	const FLiveLinkCollectionSourceItem* FindSource(FGuid SourceGuid) const;
-	FLiveLinkCollectionSourceItem* FindVirtualSource(FName VirtualSourceName);
-	const FLiveLinkCollectionSourceItem* FindVirtualSource(FName VirtualSourceName) const;
+	UE_API void AddSource(FLiveLinkCollectionSourceItem Source);
+	UE_API void RemoveSource(FGuid SourceGuid);
+	UE_API void RemoveAllSources();
+	UE_API FLiveLinkCollectionSourceItem* FindSource(TSharedPtr<ILiveLinkSource> Source);
+	UE_API const FLiveLinkCollectionSourceItem* FindSource(TSharedPtr<ILiveLinkSource> Source) const;
+	UE_API FLiveLinkCollectionSourceItem* FindSource(FGuid SourceGuid);
+	UE_API const FLiveLinkCollectionSourceItem* FindSource(FGuid SourceGuid) const;
+	UE_API FLiveLinkCollectionSourceItem* FindVirtualSource(FName VirtualSourceName);
+	UE_API const FLiveLinkCollectionSourceItem* FindVirtualSource(FName VirtualSourceName) const;
 	/** Get the number of sources in the collection. */
-	int32 NumSources() const;
+	UE_API int32 NumSources() const;
 
-	void AddSubject(FLiveLinkCollectionSubjectItem Subject);
-	void RemoveSubject(FLiveLinkSubjectKey SubjectKey);
-	FLiveLinkCollectionSubjectItem* FindSubject(FLiveLinkSubjectKey SubjectKey);
-	const FLiveLinkCollectionSubjectItem* FindSubject(FLiveLinkSubjectKey SubjectKey) const;
-	const FLiveLinkCollectionSubjectItem* FindSubject(FLiveLinkSubjectName SubjectName) const;
-	const FLiveLinkCollectionSubjectItem* FindEnabledSubject(FLiveLinkSubjectName SubjectName) const;
+	UE_API void AddSubject(FLiveLinkCollectionSubjectItem Subject);
+	UE_API void RemoveSubject(FLiveLinkSubjectKey SubjectKey);
+	UE_API FLiveLinkCollectionSubjectItem* FindSubject(FLiveLinkSubjectKey SubjectKey);
+	UE_API const FLiveLinkCollectionSubjectItem* FindSubject(FLiveLinkSubjectKey SubjectKey) const;
+	UE_API const FLiveLinkCollectionSubjectItem* FindSubject(FLiveLinkSubjectName SubjectName) const;
+	UE_API const FLiveLinkCollectionSubjectItem* FindEnabledSubject(FLiveLinkSubjectName SubjectName) const;
 	/** Get the number of subjects in the collection. */
-	int32 NumSubjects() const;
+	UE_API int32 NumSubjects() const;
 
-	bool IsSubjectEnabled(FLiveLinkSubjectKey SubjectKey) const;
-	void SetSubjectEnabled(FLiveLinkSubjectKey SubjectKey, bool bEnabled);
+	UE_API bool IsSubjectEnabled(FLiveLinkSubjectKey SubjectKey) const;
+	UE_API void SetSubjectEnabled(FLiveLinkSubjectKey SubjectKey, bool bEnabled);
 
-	void RemovePendingKill();
-	bool RequestShutdown();
-
-	/**
-	 * Thread safe way to apply a method over every subject.
-	 */
-	void ForEachSubject(TFunctionRef<void(FLiveLinkCollectionSourceItem& /*SourceItem*/, FLiveLinkCollectionSubjectItem& /*SubjectItem*/)> VisitorFunc);
+	UE_API void RemovePendingKill();
+	UE_API bool RequestShutdown();
 
 	/**
 	 * Thread safe way to apply a method over every subject.
 	 */
-	void ForEachSubject(TFunctionRef<void(const FLiveLinkCollectionSourceItem&, const FLiveLinkCollectionSubjectItem&)> VisitorFunc) const;
+	UE_API void ForEachSubject(TFunctionRef<void(FLiveLinkCollectionSourceItem& /*SourceItem*/, FLiveLinkCollectionSubjectItem& /*SubjectItem*/)> VisitorFunc);
+
+	/**
+	 * Thread safe way to apply a method over every subject.
+	 */
+	UE_API void ForEachSubject(TFunctionRef<void(const FLiveLinkCollectionSourceItem&, const FLiveLinkCollectionSubjectItem&)> VisitorFunc) const;
 
 	/**
 	 *  Thread safe way to apply a method over every source.
 	 */
-	void ForEachSource(TFunctionRef<void(FLiveLinkCollectionSourceItem& /*SourceItem*/)> VisitorFunc);
+	UE_API void ForEachSource(TFunctionRef<void(FLiveLinkCollectionSourceItem& /*SourceItem*/)> VisitorFunc);
 
 	/**
 	 * Thread safe way to apply a method over every source.
 	 */
-	void ForEachSource(TFunctionRef<void(const FLiveLinkCollectionSourceItem&)> VisitorFunc) const;
+	UE_API void ForEachSource(TFunctionRef<void(const FLiveLinkCollectionSourceItem&)> VisitorFunc) const;
 
 	FSimpleMulticastDelegate& OnLiveLinkSourcesChanged() { return OnLiveLinkSourcesChangedDelegate; }
 	FSimpleMulticastDelegate& OnLiveLinkSubjectsChanged() { return OnLiveLinkSubjectsChangedDelegate; }
@@ -173,7 +175,7 @@ public:
 private:
 
 	/** Handles broadcasting the inner subject state change delegate to all listeners of the collection's delegate. */
-	void HandleSubjectStateChanged(ELiveLinkSubjectState NewState, FLiveLinkSubjectKey SubjectKey);
+	UE_API void HandleSubjectStateChanged(ELiveLinkSubjectState NewState, FLiveLinkSubjectKey SubjectKey);
 
 private:
 	TArray<FLiveLinkCollectionSourceItem> Sources;
@@ -207,3 +209,5 @@ private:
 	/** Lock to stop multiple threads accessing the Sources from the collection at the same time */
 	mutable UE::FTransactionallySafeRecursiveMutex SourcesLock;
 };
+
+#undef UE_API

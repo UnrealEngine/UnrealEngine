@@ -7,24 +7,26 @@
 #include "UObject/ObjectPtr.h"
 #include "MLDeformerAsset.generated.h"
 
+#define UE_API MLDEFORMERFRAMEWORK_API
+
 class UMLDeformerModel;
 
 /**
  * The machine learning deformer asset class.
  * This class contains a Model property, through which most functionality happens.
  */
-UCLASS(BlueprintType, hidecategories=Object)
-class MLDEFORMERFRAMEWORK_API UMLDeformerAsset 
+UCLASS(MinimalAPI, BlueprintType, hidecategories=Object)
+class UMLDeformerAsset 
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
 	// UObject overrides.
-	virtual void Serialize(FArchive& Archive) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void Serialize(FArchive& Archive) override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	// ~END UObject overrides.
 
 	/**
@@ -44,3 +46,5 @@ public:
 	UPROPERTY()
 	TObjectPtr<UMLDeformerModel> Model = nullptr;
 };
+
+#undef UE_API

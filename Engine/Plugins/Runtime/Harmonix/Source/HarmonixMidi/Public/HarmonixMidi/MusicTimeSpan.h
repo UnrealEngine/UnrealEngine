@@ -3,6 +3,8 @@
 
 #include "MusicTimeSpan.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 struct ISongMapEvaluator;
 struct FMidiSongPos;
 
@@ -52,7 +54,7 @@ enum class EMusicTimeSpanLengthUnits : uint8
 };
 
 USTRUCT(BlueprintType, Category = "HarmonixMidi", meta = (ScriptName = MusicalTimeSpan))
-struct HARMONIXMIDI_API FMusicalTimeSpan
+struct FMusicalTimeSpan
 {
 	GENERATED_BODY()
 public:
@@ -76,13 +78,15 @@ public:
 		, Offset(InOffset)
 	{}
 
-	float CalcPositionInSpan(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
-	float CalcPositionInSpan(float Ms, const ISongMapEvaluator& Maps) const;
+	UE_API float CalcPositionInSpan(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
+	UE_API float CalcPositionInSpan(float Ms, const ISongMapEvaluator& Maps) const;
 
 private:
-	float CalculateEnclosingVariableSizeSpanExtents(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
-	float CalculateEnclosingFixedSizeSpanExtents(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
+	UE_API float CalculateEnclosingVariableSizeSpanExtents(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
+	UE_API float CalculateEnclosingFixedSizeSpanExtents(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
 
-	float CalcPositionInSpanWithOffset(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
-	float CalcPositionInSpanNoOffset(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
+	UE_API float CalcPositionInSpanWithOffset(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
+	UE_API float CalcPositionInSpanNoOffset(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const;
 };
+
+#undef UE_API

@@ -16,6 +16,8 @@
 
 #include <type_traits>
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class FArchive;
 class URigVMController;
 class URigVMPin;
@@ -356,7 +358,7 @@ namespace UE::AnimNext
 	 * Traits can have instance data (e.g. blend weight).
 	 * Instance data must derive from FTraitInstanceData.
 	 */
-	struct ANIMNEXTANIMGRAPH_API FTrait
+	struct FTrait
 	{
 		virtual ~FTrait() {}
 
@@ -435,18 +437,18 @@ namespace UE::AnimNext
 		virtual FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const { return FTraitLatentPropertyMemoryLayout(); }
 
 		// Called to serialize trait shared data
-		virtual void SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitSharedData& SharedData) const;
+		UE_API virtual void SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitSharedData& SharedData) const;
 
 #if WITH_EDITOR
 		// Takes the editor properties as authored in the graph and converts them into an instance of the FAnimNextTraitSharedData
 		// derived type using UE reflection.
 		// Traits can override this function to control how editor only properties are coerced into the runtime shared data
 		// instance.
-		virtual void SaveTraitSharedData(const TFunction<FString(FName PropertyName)>& GetTraitProperty, FAnimNextTraitSharedData& OutSharedData) const;
+		UE_API virtual void SaveTraitSharedData(const TFunction<FString(FName PropertyName)>& GetTraitProperty, FAnimNextTraitSharedData& OutSharedData) const;
 
 		// Takes the trait shared data and the editor properties as authored in the graph and generates the latent property metadata using UE reflection.
 		// Returns the number of latent property metadatas added to OutLatentPropertyHandles
-		virtual uint32 GetLatentPropertyHandles(
+		UE_API virtual uint32 GetLatentPropertyHandles(
 			const FAnimNextTraitSharedData* InSharedData,
 			TArray<FLatentPropertyMetadata>& OutLatentPropertyHandles,
 			bool bFilterEditorOnly,
@@ -467,24 +469,24 @@ namespace UE::AnimNext
 
 	protected:
 		// Implements GetLatentPropertyMemoryLayout() by allowing a map to be provided for caching purposes to speed up repeated queries
-		FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayoutImpl(
+		UE_API FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayoutImpl(
 			FName PropertyName,
 			uint32 PropertyIndex,
 			TArray<FTraitLatentPropertyMemoryLayout>& LatentPropertyMemoryLayouts) const;
 
 		// Builds a list of interfaces with the provided super interfaces and current interfaces as an initializer list
-		static TArray<FTraitInterfaceUID> BuildTraitInterfaceList(
+		static UE_API TArray<FTraitInterfaceUID> BuildTraitInterfaceList(
 			const TConstArrayView<FTraitInterfaceUID>& SuperInterfaces,
 			std::initializer_list<FTraitInterfaceUID> InterfaceList);
 
 		// Builds a list of events with the provided super events and current events as an initializer list
-		static TArray<FTraitEventUID> BuildTraitEventList(
+		static UE_API TArray<FTraitEventUID> BuildTraitEventList(
 			const TConstArrayView<FTraitEventUID>& SuperEvents,
 			std::initializer_list<FTraitEventUID> EventList);
 	};
 
 	// Base class for base traits that are standalone
-	struct ANIMNEXTANIMGRAPH_API FBaseTrait : FTrait
+	struct FBaseTrait : FTrait
 	{
 		DECLARE_ABSTRACT_ANIM_TRAIT(FBaseTrait, FTrait)
 
@@ -492,7 +494,7 @@ namespace UE::AnimNext
 	};
 
 	// Base class for additive traits that override behavior of other traits
-	struct ANIMNEXTANIMGRAPH_API FAdditiveTrait : FTrait
+	struct FAdditiveTrait : FTrait
 	{
 		DECLARE_ABSTRACT_ANIM_TRAIT(FAdditiveTrait, FTrait)
 
@@ -509,12 +511,14 @@ namespace UE::AnimNext
 	 * Allows traits to automatically register/unregister within the current scope.
 	 * This can be used during static init.
 	 */
-	struct ANIMNEXTANIMGRAPH_API FTraitStaticInitHook final
+	struct FTraitStaticInitHook final
 	{
-		explicit FTraitStaticInitHook(TraitConstructorFunc InTraitConstructor);
-		~FTraitStaticInitHook();
+		UE_API explicit FTraitStaticInitHook(TraitConstructorFunc InTraitConstructor);
+		UE_API ~FTraitStaticInitHook();
 
 	private:
 		TraitConstructorFunc TraitConstructor;
 	};
 }
+
+#undef UE_API

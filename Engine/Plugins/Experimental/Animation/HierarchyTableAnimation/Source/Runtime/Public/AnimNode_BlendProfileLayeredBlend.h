@@ -9,11 +9,13 @@
 #include "HierarchyTableBlendProfile.h"
 #include "AnimNode_BlendProfileLayeredBlend.generated.h"
 
+#define UE_API HIERARCHYTABLEANIMATIONRUNTIME_API
+
 
 class UBlendProfileStandalone;
 
 USTRUCT(BlueprintInternalUseOnly)
-struct HIERARCHYTABLEANIMATIONRUNTIME_API FAnimNode_BlendProfileLayeredBlend : public FAnimNode_Base
+struct FAnimNode_BlendProfileLayeredBlend : public FAnimNode_Base
 {
 	GENERATED_BODY()
 
@@ -76,26 +78,28 @@ public:
 	}
 
 	// FAnimNode_Base interface
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 	// End of FAnimNode_Base interface
 
 private:
 	// Check whether per-bone blend weights are valid according to the skeleton (GUID check)
-	bool ArePerBoneBlendWeightsValid(const USkeleton* InSkeleton) const;
+	UE_API bool ArePerBoneBlendWeightsValid(const USkeleton* InSkeleton) const;
 
 	// Update cached data if required
-	void UpdateCachedBoneData(const FBoneContainer& RequiredBones, USkeleton* Skeleton);
+	UE_API void UpdateCachedBoneData(const FBoneContainer& RequiredBones, USkeleton* Skeleton);
 
 	friend class UAnimGraphNode_BlendProfileLayeredBlend;
 
-	void UpdateDesiredBoneWeight();
+	UE_API void UpdateDesiredBoneWeight();
 
 	TArray<float> DesiredBoneBlendWeights;
 	TArray<float> CurrentBoneBlendWeights;
 
 	TObjectPtr<UBlendProfileStandalone> CachedBlendProfile;
 };
+
+#undef UE_API

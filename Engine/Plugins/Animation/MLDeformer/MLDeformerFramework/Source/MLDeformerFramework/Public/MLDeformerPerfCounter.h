@@ -5,27 +5,29 @@
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 
+#define UE_API MLDEFORMERFRAMEWORK_API
+
 
 namespace UE::MLDeformer
 {
-	class MLDEFORMERFRAMEWORK_API FMLDeformerPerfCounter
+	class FMLDeformerPerfCounter
 	{
 	public:
-		FMLDeformerPerfCounter();
+		UE_API FMLDeformerPerfCounter();
 
 		// Main methods.
-		void SetHistorySize(int32 NumHistoryItems);
-		void Reset();
-		void BeginSample();
-		void EndSample();
+		UE_API void SetHistorySize(int32 NumHistoryItems);
+		UE_API void Reset();
+		UE_API void BeginSample();
+		UE_API void EndSample();
 
 		// Get statistics.
-		int32 GetCycles() const;
-		int32 GetCyclesMin() const;
-		int32 GetCyclesMax() const;
-		int32 GetCyclesAverage() const;
-		int32 GetNumSamples() const;
-		int32 GetHistorySize() const;
+		UE_API int32 GetCycles() const;
+		UE_API int32 GetCyclesMin() const;
+		UE_API int32 GetCyclesMax() const;
+		UE_API int32 GetCyclesAverage() const;
+		UE_API int32 GetNumSamples() const;
+		UE_API int32 GetHistorySize() const;
 
 	private:
 		int32 StartTime = 0;
@@ -36,3 +38,5 @@ namespace UE::MLDeformer
 		TArray<int32> CycleHistory;
 	};
 }
+
+#undef UE_API

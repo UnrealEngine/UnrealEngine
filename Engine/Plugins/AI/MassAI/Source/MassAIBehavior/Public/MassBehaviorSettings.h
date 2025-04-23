@@ -6,15 +6,17 @@
 #include "MassLODTypes.h"
 #include "MassBehaviorSettings.generated.h"
 
+#define UE_API MASSAIBEHAVIOR_API
+
 class UMassStateTreeProcessor;
 
-UCLASS(config = Mass, defaultconfig, meta = (DisplayName = "Mass Behavior"))
-class MASSAIBEHAVIOR_API UMassBehaviorSettings : public UMassModuleSettings
+UCLASS(MinimalAPI, config = Mass, defaultconfig, meta = (DisplayName = "Mass Behavior"))
+class UMassBehaviorSettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
 
 public:
-	UMassBehaviorSettings(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UMassBehaviorSettings(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	
 	UPROPERTY(EditAnywhere, Category = "Mass|LOD", config)
 	int32 MaxActivationsPerLOD[EMassLOD::Max];
@@ -26,3 +28,5 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Mass|StateTree", NoClear)
 	TSoftClassPtr<UMassStateTreeProcessor> DynamicStateTreeProcessorClass;
 };
+
+#undef UE_API

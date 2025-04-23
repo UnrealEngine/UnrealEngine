@@ -4,6 +4,8 @@
 
 #include "MidiEvent.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 class FMidiWriter;
 struct FMidiTrack;
 
@@ -12,12 +14,12 @@ struct FMidiTrack;
  * An FMidiEvent is a container for a tick and a midi message. 
  */
 USTRUCT()
-struct HARMONIXMIDI_API FMidiEvent
+struct FMidiEvent
 {
 	GENERATED_BODY()
 
 public:
-	FMidiEvent(int32 Tick, const FMidiMsg& InMessage);
+	UE_API FMidiEvent(int32 Tick, const FMidiMsg& InMessage);
 
 	bool operator==(const FMidiEvent& Other) const
 	{
@@ -25,9 +27,9 @@ public:
 	}
 
 	/** Save the event out in standard midi file format */
-	void WriteStdMidi(FMidiWriter& Writer, const FMidiTrack& Track) const;
+	UE_API void WriteStdMidi(FMidiWriter& Writer, const FMidiTrack& Track) const;
 
-	bool Serialize(FArchive& Archive);
+	UE_API bool Serialize(FArchive& Archive);
 
 	int32  GetTick() const { return Tick;         }
 	bool IsText() const { return Message.IsText(); }
@@ -77,3 +79,4 @@ struct TStructOpsTypeTraits<FMidiEvent> : public TStructOpsTypeTraitsBase2<FMidi
 	};
 };
 
+#undef UE_API

@@ -11,6 +11,8 @@
 #include "UObject/Package.h"
 #include "MVVMSubsystem.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 struct FMVVMAvailableBinding;
 struct FMVVMBindingName;
 template <typename ValueType, typename ErrorType> class TValueOrError;
@@ -22,58 +24,58 @@ class UWidget;
 class UWidgetTree;
 
 /** */
-UCLASS(DisplayName="Viewmodel Engine Subsytem")
-class MODELVIEWVIEWMODEL_API UMVVMSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI, DisplayName="Viewmodel Engine Subsytem")
+class UMVVMSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UEngineSubsystem interface
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	//~ End UEngineSubsystem interface
 
 	UFUNCTION(BlueprintCallable, Category="Viewmodel", meta = (DisplayName = "Compare Float Values"))
-	bool K2_CompareFloatValues(EMVVMConditionOperation Operation, float Value, float CompareValue, float CompareMaxValue = 0.0f);
+	UE_API bool K2_CompareFloatValues(EMVVMConditionOperation Operation, float Value, float CompareValue, float CompareMaxValue = 0.0f);
 
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel", meta = (DisplayName = "Get View From User Widget"))
-	UMVVMView* K2_GetViewFromUserWidget(const UUserWidget* UserWidget) const;
+	UE_API UMVVMView* K2_GetViewFromUserWidget(const UUserWidget* UserWidget) const;
 
-	static UMVVMView* GetViewFromUserWidget(const UUserWidget* UserWidget);
+	static UE_API UMVVMView* GetViewFromUserWidget(const UUserWidget* UserWidget);
 
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel")
-	bool DoesWidgetTreeContainedWidget(const UWidgetTree* WidgetTree, const UWidget* ViewWidget) const;
+	UE_API bool DoesWidgetTreeContainedWidget(const UWidgetTree* WidgetTree, const UWidget* ViewWidget) const;
 
 	/** @return The list of all the AvailableBindings that are available for the Class. */
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel", meta = (DisplayName = "Get Available Bindings"))
-	TArray<FMVVMAvailableBinding> K2_GetAvailableBindings(const UClass* Class, const UClass* Accessor) const;
+	UE_API TArray<FMVVMAvailableBinding> K2_GetAvailableBindings(const UClass* Class, const UClass* Accessor) const;
 
-	static TArray<FMVVMAvailableBinding> GetAvailableBindings(const UClass* Class, const UClass* Accessor);
+	static UE_API TArray<FMVVMAvailableBinding> GetAvailableBindings(const UClass* Class, const UClass* Accessor);
 
 	/**
 	 * @return The list of all the AvailableBindings that are available from the SriptStuct.
 	 * @note When FMVVMAvailableBinding::HasNotify is false, a notification can still be triggered by the owner of the struct. The struct changed but which property of the struct changed is unknown.
 	 */
-	static TArray<FMVVMAvailableBinding> GetAvailableBindingsForStruct(const UScriptStruct* Struct);
+	static UE_API TArray<FMVVMAvailableBinding> GetAvailableBindingsForStruct(const UScriptStruct* Struct);
 
-	static TArray<FMVVMAvailableBinding> GetAvailableBindingsForEvent(const UClass* Class, const UClass* Accessor);
+	static UE_API TArray<FMVVMAvailableBinding> GetAvailableBindingsForEvent(const UClass* Class, const UClass* Accessor);
 
 	/** @return The AvailableBinding from a BindingName. */
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel", meta = (DisplayName = "Get Available Binding"))
-	FMVVMAvailableBinding K2_GetAvailableBinding(const UClass* Class, FMVVMBindingName BindingName, const UClass* Accessor) const;
+	UE_API FMVVMAvailableBinding K2_GetAvailableBinding(const UClass* Class, FMVVMBindingName BindingName, const UClass* Accessor) const;
 
-	static FMVVMAvailableBinding GetAvailableBinding(const UClass* Class, FMVVMBindingName BindingName, const UClass* Accessor);
+	static UE_API FMVVMAvailableBinding GetAvailableBinding(const UClass* Class, FMVVMBindingName BindingName, const UClass* Accessor);
 
 	/** @return The AvailableBinding from a field. */
-	static FMVVMAvailableBinding GetAvailableBindingForField(UE::MVVM::FMVVMConstFieldVariant Variant, const UClass* Accessor);
+	static UE_API FMVVMAvailableBinding GetAvailableBindingForField(UE::MVVM::FMVVMConstFieldVariant Variant, const UClass* Accessor);
 
-	static FMVVMAvailableBinding GetAvailableBindingForEvent(UE::MVVM::FMVVMConstFieldVariant FieldVariant, const UClass* Accessor);
+	static UE_API FMVVMAvailableBinding GetAvailableBindingForEvent(UE::MVVM::FMVVMConstFieldVariant FieldVariant, const UClass* Accessor);
 
-	static FMVVMAvailableBinding GetAvailableBindingForEvent(const UClass* Class, FMVVMBindingName BindingName, const UClass* Accessor);
+	static UE_API FMVVMAvailableBinding GetAvailableBindingForEvent(const UClass* Class, FMVVMBindingName BindingName, const UClass* Accessor);
 
 	UE_DEPRECATED(5.3, "GetGlobalViewModelCollection has been deprecated, please use the game instance subsystem.")
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel", meta=(DeprecatedFunction, DeprecatedMessage = "This version of GetGlobalViewModelCollection has been deprecated, please use GetGlobalViewModelCollection from the Viewmodel Game subsystem."))
-	UMVVMViewModelCollectionObject* GetGlobalViewModelCollection() const;
+	UE_API UMVVMViewModelCollectionObject* GetGlobalViewModelCollection() const;
 
 	struct FConstDirectionalBindingArgs
 	{
@@ -105,7 +107,9 @@ public:
 		FDirectionalBindingArgs BackwardArgs;
 	};
 
-	[[nodiscard]] TValueOrError<bool, FText> IsBindingValid(FConstDirectionalBindingArgs Args) const;
-	[[nodiscard]] TValueOrError<bool, FText> IsBindingValid(FDirectionalBindingArgs Args) const;
-	[[nodiscard]] TValueOrError<bool, FText> IsBindingValid(FBindingArgs Args) const;
+	[[nodiscard]] UE_API TValueOrError<bool, FText> IsBindingValid(FConstDirectionalBindingArgs Args) const;
+	[[nodiscard]] UE_API TValueOrError<bool, FText> IsBindingValid(FDirectionalBindingArgs Args) const;
+	[[nodiscard]] UE_API TValueOrError<bool, FText> IsBindingValid(FBindingArgs Args) const;
 };
+
+#undef UE_API

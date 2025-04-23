@@ -18,7 +18,7 @@ struct FPCGSoftISMComponentDescriptor : public FSoftISMComponentDescriptor
 	PCG_API explicit FPCGSoftISMComponentDescriptor(const FISMComponentDescriptor& Other);
 	PCG_API virtual void InitFrom(const UStaticMeshComponent* Component, bool bInitBodyInstance = true) override;
 	PCG_API virtual void InitComponent(UInstancedStaticMeshComponent* ISMComponent) const override;
-	PCG_API bool HasTags() const { return !ComponentTags.IsEmpty() || !AdditionalCommaSeparatedTags.IsEmpty(); }
+	bool HasTags() const { return !ComponentTags.IsEmpty() || !AdditionalCommaSeparatedTags.IsEmpty(); }
 
 public:
 	UPROPERTY(EditAnywhere, Category="Component Settings|Tags", meta = (DisplayAfter = "ComponentClass"))

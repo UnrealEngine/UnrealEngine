@@ -8,6 +8,8 @@
 #include "uLang/Common/Templates/Conditionals.h"
 #include "uLang/Common/Templates/References.h"
 
+#define UE_API ULANGCORE_API
+
 namespace uLang
 {
 
@@ -22,12 +24,12 @@ template<class ObjectType, bool AllowNull, class KeyType, class AllocatorType, t
  * virtual table memory cost (1 pointer).  It uses the coding technique known as
  * "mix-in from above"/"Curiously Recurring Template Pattern".
  */
-class ULANGCORE_API CSharedMix
+class CSharedMix
 {
 public:
 
     CSharedMix() : _RefCount(0) {}
-	virtual ~CSharedMix();
+	UE_API virtual ~CSharedMix();
 
     CSharedMix(const CSharedMix & Other) = delete; // Do not copy
     CSharedMix & operator=(const CSharedMix & Other) = delete; // Do not assign
@@ -309,3 +311,5 @@ ULANG_FORCEINLINE bool CSharedMix::Dereference() const
 }
 
 }
+
+#undef UE_API

@@ -16,30 +16,30 @@
  * disabling of processing for individual entities.
  */
 USTRUCT()
-struct MASSREPRESENTATION_API FMassDistanceLODProcessorTag : public FMassTag
+struct FMassDistanceLODProcessorTag : public FMassTag
 {
 	GENERATED_BODY();
 };
 
-UCLASS()
-class MASSREPRESENTATION_API UMassDistanceLODProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassDistanceLODProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassDistanceLODProcessor();
+	MASSREPRESENTATION_API UMassDistanceLODProcessor();
 
 protected:
 
 	/** Configure the owned FMassEntityQuery instances to express processor's requirements */
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSREPRESENTATION_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 
 	/** 
 	 * Execution method for this processor 
 	 * @param EntitySubsystem is the system to execute the lambdas on each entity chunk
 	 * @param Context is the execution context to be passed when executing the lambdas
 	 */
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	MASSREPRESENTATION_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 	
 	/**
 	 * Forces Off LOD on all calculation

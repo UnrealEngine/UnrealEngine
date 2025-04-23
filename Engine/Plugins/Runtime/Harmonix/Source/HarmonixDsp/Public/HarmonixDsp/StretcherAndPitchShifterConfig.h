@@ -7,8 +7,8 @@
 // base class for all Stretcher and Pitch Shifter config settings
 // allows configuration to appear in the "Pitch Shifter Settings"
 // along with any other pitch shifter settings
-UCLASS(Abstract, EditInlineNew, CollapseCategories, Config = Engine, defaultconfig)
-class HARMONIXDSP_API UStretcherAndPitchShifterConfig : public UObject
+UCLASS(MinimalAPI, Abstract, EditInlineNew, CollapseCategories, Config = Engine, defaultconfig)
+class UStretcherAndPitchShifterConfig : public UObject
 {
 	GENERATED_BODY()
 };

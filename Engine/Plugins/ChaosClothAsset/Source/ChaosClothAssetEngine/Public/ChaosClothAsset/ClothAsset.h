@@ -8,6 +8,8 @@
 #include "PerQualityLevelProperties.h"
 #include "ClothAsset.generated.h"
 
+#define UE_API CHAOSCLOTHASSETENGINE_API
+
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 namespace Dataflow = UE::Dataflow;
 #else
@@ -38,22 +40,22 @@ ENUM_CLASS_FLAGS(EClothAssetAsyncProperties);
 /**
  * Cloth asset for pattern based simulation.
  */
-UCLASS(hidecategories = Object, BlueprintType, PrioritizeCategories = ("Dataflow"))
-class CHAOSCLOTHASSETENGINE_API UChaosClothAsset : public UChaosClothAssetBase
+UCLASS(MinimalAPI, hidecategories = Object, BlueprintType, PrioritizeCategories = ("Dataflow"))
+class UChaosClothAsset : public UChaosClothAssetBase
 {
 	GENERATED_BODY()
 public:
-	UChaosClothAsset(const FObjectInitializer& ObjectInitializer);
-	UChaosClothAsset(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
-	virtual ~UChaosClothAsset() override;
+	UE_API UChaosClothAsset(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosClothAsset(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
+	UE_API virtual ~UChaosClothAsset() override;
 
 	//~ Begin UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
 
 	//~ Begin USkinnedAsset interface
@@ -64,9 +66,9 @@ public:
 
 #if WITH_EDITOR
 	/* Build a LOD model for the targeted platform. */
-	virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
-	virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
-	virtual bool IsInitialBuildDone() const override;
+	UE_API virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
+	UE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual bool IsInitialBuildDone() const override;
 #endif
 #if WITH_EDITORONLY_DATA
 	virtual FSkeletalMeshModel* GetImportedModel() const override
@@ -104,14 +106,14 @@ public:
 	 * @param ErrorText The headline error text if any error occurs, an empty text otherwise.
 	 * @param VerboseText The verbose description of the error if any.
 	 */
-	void Build(
+	UE_API void Build(
 		const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections,
 		TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr,
 		FText* ErrorText = nullptr,
 		FText* VerboseText = nullptr);
 
 	UE_DEPRECATED(5.6, "Will be made private. Use Build with cloth collections instead.")
-	void Build(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
+	UE_API void Build(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
 
 	/**
 	 * Copy the draped simulation mesh patterns into the render mesh data.
@@ -119,16 +121,16 @@ public:
 	 * @param Material The material used to render. If none is specified the default debug cloth material will be used.
 	 */
 	UE_DEPRECATED(5.6, "Use FClothGeometryTools:CopySimMeshToRenderMesh on the cloth collections instead.")
-	void CopySimMeshToRenderMesh(UMaterialInterface* Material = nullptr);
+	UE_API void CopySimMeshToRenderMesh(UMaterialInterface* Material = nullptr);
 
 	/** Set the physics asset for this cloth. */
-	void SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset);
+	UE_API void SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset);
 
 	UE_DEPRECATED(5.6, "Will be made private. Use Build with cloth collections instead.")
-	void UpdateSkeletonFromCollection(bool bRebuildModels);
+	UE_API void UpdateSkeletonFromCollection(bool bRebuildModels);
 
 	UE_DEPRECATED(5.6, "SetReferenceSkeleton is deprecated. Skeletons must only been set through the cloth collections.")
-	void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels, bool bRebindMeshes);
+	UE_API void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels, bool bRebindMeshes);
 
 	UE_DEPRECATED(5.6, "No longer used.")
 	static void OnLodStrippingQualityLevelChanged(IConsoleVariable* /*Variable*/) {}
@@ -160,7 +162,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return ClothSimulationModel;
 	}
-	virtual bool HasValidClothSimulationModels() const override;
+	UE_API virtual bool HasValidClothSimulationModels() const override;
 	virtual int32 GetNumClothSimulationModels() const override
 	{
 		return 1;
@@ -169,14 +171,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return GetFName();
 	}
-	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 /*ModelIndex*/) const override;
+	UE_API virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 /*ModelIndex*/) const override;
 	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 /*ModelIndex*/) const override
 	{
 		return PhysicsAsset;
 	}
 #if WITH_EDITOR
 	/** Load render data from DDC if the data is cached, otherwise generate render data and save into DDC */
-	virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context) override;
+	UE_API virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context) override;
 #endif
 	UE_DEPRECATED(5.6, "SetReferenceSkeleton is deprecated. Skeletons must only been set through the cloth collections.")
 	virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton) override
@@ -193,32 +195,32 @@ private:
 	//~ Begin USkinnedAsset interface
 #if WITH_EDITOR
 	/** Initial step for the building process - Can't be done in parallel. USkinnedAsset Interface. */
-	virtual void BeginBuildInternal(FSkinnedAssetBuildContext& Context) override;
+	UE_API virtual void BeginBuildInternal(FSkinnedAssetBuildContext& Context) override;
 	/** Thread-safe part. USkinnedAsset Interface. */
-	virtual void ExecuteBuildInternal(FSkinnedAssetBuildContext& Context) override;
+	UE_API virtual void ExecuteBuildInternal(FSkinnedAssetBuildContext& Context) override;
 	/** Complete the building process - Can't be done in parallel. USkinnedAsset Interface. */
-	virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
+	UE_API virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
 #endif
 	/** Initial step for the Post Load process - Can't be done in parallel. */
-	virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	UE_API virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 	/** Thread-safe part of the Post Load */
-	virtual void ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	UE_API virtual void ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 	/** Complete the postload process - Can't be done in parallel. */
-	virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	UE_API virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 	/** Convert async property from enum value to string. */
-	virtual FString GetAsyncPropertyName(uint64 Property) const override;
+	UE_API virtual FString GetAsyncPropertyName(uint64 Property) const override;
 	//~ End USkinnedAsset interface
 
 #if WITH_EDITOR
 	/** Re-calculate the bounds for this asset. */
-	void CalculateBounds();
+	UE_API void CalculateBounds();
 
 	/** Prepare the SkeletalMeshLODModel for the CacheDerivedData call. */
-	void PrepareMeshModel();
+	UE_API void PrepareMeshModel();
 #endif
 
 	/** Build the clothing simulation meshes from the Cloth Collection. */
-	void BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
+	UE_API void BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
 
 #if WITH_EDITORONLY_DATA
 	/** Dataflow asset. */
@@ -278,3 +280,5 @@ private:
 	struct FBuilder;
 #endif
 };
+
+#undef UE_API

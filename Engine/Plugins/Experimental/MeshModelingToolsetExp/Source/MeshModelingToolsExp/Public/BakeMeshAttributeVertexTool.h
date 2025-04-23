@@ -15,6 +15,8 @@
 #include "BakeMeshAttributeTool.h"
 #include "BakeMeshAttributeVertexTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 // predeclarations
 class UMaterialInstanceDynamic;
 
@@ -22,13 +24,13 @@ class UMaterialInstanceDynamic;
 /**
  * Tool Builder
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMeshAttributeVertexToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UBakeMeshAttributeVertexToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -63,8 +65,8 @@ enum class EBakeVertexChannel
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMeshAttributeVertexToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBakeMeshAttributeVertexToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -124,8 +126,8 @@ public:
 /**
  * Vertex Baking Tool
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UBakeMeshAttributeVertexTool : public UBakeMeshAttributeTool, public UE::Geometry::IGenericDataOperatorFactory<UE::Geometry::FMeshVertexBaker>
+UCLASS(MinimalAPI)
+class UBakeMeshAttributeVertexTool : public UBakeMeshAttributeTool, public UE::Geometry::IGenericDataOperatorFactory<UE::Geometry::FMeshVertexBaker>
 {
 	GENERATED_BODY()
 
@@ -133,19 +135,19 @@ public:
 	UBakeMeshAttributeVertexTool() = default;
 
 	// Begin UInteractiveTool interface
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 	// End UInteractiveTool interface
 
 	// Begin IGenericDataOperatorFactory interface
-	virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshVertexBaker>> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::TGenericDataOperator<UE::Geometry::FMeshVertexBaker>> MakeNewOperator() override;
 	// End IGenericDataOperatorFactory interface
 
 protected:
@@ -168,21 +170,21 @@ protected:
 	TObjectPtr<UMaterialInstanceDynamic> PreviewAlphaMaterial;
 
 	TUniquePtr<TGenericDataBackgroundCompute<UE::Geometry::FMeshVertexBaker>> Compute = nullptr;
-	void OnResultUpdated(const TUniquePtr<UE::Geometry::FMeshVertexBaker>& NewResult);
+	UE_API void OnResultUpdated(const TUniquePtr<UE::Geometry::FMeshVertexBaker>& NewResult);
 
 	TSharedPtr<UE::Geometry::FDynamicMesh3, ESPMode::ThreadSafe> DetailMesh;
 	TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3, ESPMode::ThreadSafe> DetailSpatial;
 	int32 DetailMeshTimestamp = 0;
-	void UpdateDetailMesh();
+	UE_API void UpdateDetailMesh();
 
 	int32 NumColorElements = 0;
 	bool bColorTopologyValid = false;
 	bool bIsBakeToSelf = false;
-	void UpdateOnModeChange();
-	void UpdateVisualization();
-	void UpdateColorTopology();
-	void UpdateSourceVertexColors();
-	void UpdateResult();
+	UE_API void UpdateOnModeChange();
+	UE_API void UpdateVisualization();
+	UE_API void UpdateColorTopology();
+	UE_API void UpdateSourceVertexColors();
+	UE_API void UpdateResult();
 
 	struct FBakeSettings
 	{
@@ -248,7 +250,7 @@ protected:
 	 * Computes the NumTargetMeshTris, NumDetailMesh and NumDetailMeshTris analytics.
 	 * @param Data the mesh analytics data to compute
 	 */
-	virtual void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data);
+	UE_API virtual void GatherAnalytics(FBakeAnalytics::FMeshSettings& Data);
 
 	/**
 	 * Records bake timing and settings data for analytics.
@@ -256,7 +258,7 @@ protected:
 	 * @param Settings The bake settings used for the bake.
 	 * @param Data the output bake analytics struct.
 	 */
-	static void GatherAnalytics(const UE::Geometry::FMeshVertexBaker& Result,
+	static UE_API void GatherAnalytics(const UE::Geometry::FMeshVertexBaker& Result,
 								const FBakeSettings& Settings,
 								FBakeAnalytics& Data);
 
@@ -265,6 +267,7 @@ protected:
 	 * @param Data the bake analytics struct to output.
 	 * @param EventName the name of the analytics event to output.
 	 */
-	static void RecordAnalytics(const FBakeAnalytics& Data, const FString& EventName);
+	static UE_API void RecordAnalytics(const FBakeAnalytics& Data, const FString& EventName);
 };
 
+#undef UE_API

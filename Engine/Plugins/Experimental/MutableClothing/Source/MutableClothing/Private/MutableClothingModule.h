@@ -5,23 +5,27 @@
 #include "MuCO/Plugins/IMutableClothingModule.h"
 #include "Logging/LogMacros.h"
 
+#define UE_API MUTABLECLOTHING_API
+
 
 MUTABLECLOTHING_API DECLARE_LOG_CATEGORY_EXTERN(LogMutableClothing, Log, All);
 
-class MUTABLECLOTHING_API FMutableClothingModule : public IMutableClothingModule
+class FMutableClothingModule : public IMutableClothingModule
 {
 public:
 	// IModuleInterface interface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	// IMutableClothingModule interface
-	virtual bool UpdateClothSimulationLOD(
+	UE_API virtual bool UpdateClothSimulationLOD(
 			int32 InSimulationLODIndex,	
 			UClothingAssetCommon& InOutClothingAsset,
 			TConstArrayView<TArrayView<FMeshToMeshVertData>> InOutAttachedLODsRenderData) override;
 
-	virtual void FixLODTransitionMappings(
+	UE_API virtual void FixLODTransitionMappings(
 			int32 InSimulationLODIndex, 
 			UClothingAssetCommon& InOutClothingAsset) override;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 
 #include "PCGGeometryBlueprintElement.generated.h"
 
+#define UE_API PCGGEOMETRYSCRIPTINTEROP_API
+
 class UDynamicMesh;
 class UPCGDynamicMeshData;
 
@@ -15,16 +17,16 @@ class UPCGDynamicMeshData;
 * More importantly, a user deriving from this class will want to implement ProcessDynamicMesh, the only thing needed to streamline the process and
 * removes all the boilerplate when in a simple input->output case.
 */
-UCLASS(Abstract, BlueprintType, Blueprintable, hidecategories = (Object))
-class PCGGEOMETRYSCRIPTINTEROP_API UPCGGeometryBlueprintElement : public UPCGBlueprintElement
+UCLASS(MinimalAPI, Abstract, BlueprintType, Blueprintable, hidecategories = (Object))
+class UPCGGeometryBlueprintElement : public UPCGBlueprintElement
 {
 	GENERATED_BODY()
 	
 public:
-	UPCGGeometryBlueprintElement();
+	UE_API UPCGGeometryBlueprintElement();
 
 	/** Virtual implementation to streamline the creation of a Geometry Script node processing. Do not override this function or Execute if you want to use the streamlined version. */
-	virtual void ExecuteWithContext_Implementation(FPCGContext& InContext, const FPCGDataCollection& Input, FPCGDataCollection& Output) override;
+	UE_API virtual void ExecuteWithContext_Implementation(FPCGContext& InContext, const FPCGDataCollection& Input, FPCGDataCollection& Output) override;
 
 	/**
      * Streamlined version of the Execute function, to only process the dynamic meshes.
@@ -33,9 +35,11 @@ public:
      * @param OutTags  - Optional tags to add to the output. By default, it will inherit the tags of the input.
      */
     UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, Category = "PCG|Execution", meta = (AutoCreateRefTerm = "InTags"))
-    void ProcessDynamicMesh(UDynamicMesh* InDynMesh, TArray<FString>& OutTags);
+    UE_API void ProcessDynamicMesh(UDynamicMesh* InDynMesh, TArray<FString>& OutTags);
 
 	/** Allows to steal the data and work in place if the data is not used elsewhere. If this element is cacheable, it will automatically copy. */
 	UFUNCTION(BlueprintCallable, Category = "PCG|DynamicMesh", meta = (HidePin = "Self"))
-	UPCGDynamicMeshData* CopyOrStealInputData(const FPCGTaggedData& InTaggedData) const;
+	UE_API UPCGDynamicMeshData* CopyOrStealInputData(const FPCGTaggedData& InTaggedData) const;
 };
+
+#undef UE_API

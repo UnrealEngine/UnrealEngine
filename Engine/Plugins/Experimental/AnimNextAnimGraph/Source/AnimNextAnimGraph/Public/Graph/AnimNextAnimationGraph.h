@@ -14,6 +14,8 @@
 
 #include "AnimNextAnimationGraph.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 class UEdGraph;
 class UAnimNextModule;
 class UAnimGraphNode_AnimNextGraph;
@@ -60,18 +62,18 @@ namespace UE::AnimNext::Graph
 }
 
 // A user-created collection of animation logic & data
-UCLASS(BlueprintType)
-class ANIMNEXTANIMGRAPH_API UAnimNextAnimationGraph : public UAnimNextDataInterface
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimNextAnimationGraph : public UAnimNextDataInterface
 {
 	GENERATED_BODY()
 
 public:
-	UAnimNextAnimationGraph(const FObjectInitializer& ObjectInitializer);
+	UE_API UAnimNextAnimationGraph(const FObjectInitializer& ObjectInitializer);
 
 	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITORONLY_DATA
-	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #endif
 
 	// Allocates an instance of the graph with an optional module and/or parent graph instance
@@ -79,19 +81,19 @@ public:
 	// @param	InParentGraphInstance		The parent graph instance to use
 	// @param	InEntryPoint				The entry point to use. If this is NAME_None then the default entry point for this graph is used
 	// @return the allocated instance. This can be invalid if the entry point was not found or the graph's root trait is invalid.
-	TSharedPtr<FAnimNextGraphInstance> AllocateInstance(FAnimNextModuleInstance* InModuleInstance = nullptr, UE::AnimNext::FExecutionContext* InParentContext = nullptr, FAnimNextGraphInstance* InParentGraphInstance = nullptr, FName InEntryPoint = NAME_None) const;
+	UE_API TSharedPtr<FAnimNextGraphInstance> AllocateInstance(FAnimNextModuleInstance* InModuleInstance = nullptr, UE::AnimNext::FExecutionContext* InParentContext = nullptr, FAnimNextGraphInstance* InParentGraphInstance = nullptr, FName InEntryPoint = NAME_None) const;
 
 private:
 	// Loads the graph data from the provided archive buffer and returns true on success, false otherwise
-	bool LoadFromArchiveBuffer(const TArray<uint8>& SharedDataArchiveBuffer);
+	UE_API bool LoadFromArchiveBuffer(const TArray<uint8>& SharedDataArchiveBuffer);
 
 #if WITH_EDITORONLY_DATA
 	// During graph compilation, if we have existing graph instances, we freeze them by releasing their memory before thawing them
 	// Freezing is a partial release of resources that retains the necessary information to re-create things safely
-	void FreezeGraphInstances();
+	UE_API void FreezeGraphInstances();
 
 	// During graph compilation, once compilation is done we thaw existing graph instances to reallocate their memory
-	void ThawGraphInstances();
+	UE_API void ThawGraphInstances();
 #endif
 	
 	friend class UAnimNextAnimationGraphFactory;
@@ -163,3 +165,5 @@ protected:
 	TArray<uint8> SharedDataArchiveBuffer;
 #endif
 };
+
+#undef UE_API

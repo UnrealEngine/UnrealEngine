@@ -8,6 +8,8 @@
 #include "MassObserverProcessor.h"
 #include "MassRepresentationProcessor.generated.h"
 
+#define UE_API MASSREPRESENTATION_API
+
 class UMassRepresentationSubsystem;
 class UMassActorSubsystem;
 struct FMassActorFragment;
@@ -32,31 +34,31 @@ struct FMassRepresentationUpdateParams
 	bool bTestCollisionAvailibilityForActorVisualization = true;
 };
 
-UCLASS(Abstract)
-class MASSREPRESENTATION_API UMassRepresentationProcessor : public UMassProcessor
+UCLASS(MinimalAPI, Abstract)
+class UMassRepresentationProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassRepresentationProcessor();
+	UE_API UMassRepresentationProcessor();
 
 	/*
 	 * Update representation type for each entity, must be called within a ForEachEntityChunk
 	 * @param Context of the execution from the entity sub system
 	 */
-	static void UpdateRepresentation(FMassExecutionContext& Context, const FMassRepresentationUpdateParams& Params);
+	static UE_API void UpdateRepresentation(FMassExecutionContext& Context, const FMassRepresentationUpdateParams& Params);
 
 protected:
 
 	/** Configure the owned FMassEntityQuery instances to express processor's requirements */
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 
 	/** 
 	 * Execution method for this processor 
 	 * @param EntityManager is the system to execute the lambdas on each entity chunk
 	 * @param Context is the execution context to be passed when executing the lambdas
 	 */
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/**
 	 * Release the actor to the subsystem, will only release it the actor or spawn request matches the template actor
@@ -69,7 +71,7 @@ protected:
 	 * @param bCancelSpawningOnly tell to only cancel the existing spawning request and to not release the associated actor it any.
 	 * @return if the actor was release or the spawning was canceled.
 	 */
-	static bool ReleaseActorOrCancelSpawning(UMassRepresentationSubsystem& RepresentationSubsystem, UMassActorSubsystem* MassActorSubsystem
+	static UE_API bool ReleaseActorOrCancelSpawning(UMassRepresentationSubsystem& RepresentationSubsystem, UMassActorSubsystem* MassActorSubsystem
 		, const FMassEntityHandle MassAgent, FMassActorFragment& ActorInfo, const int16 TemplateActorIndex, FMassActorSpawnRequestHandle& SpawnRequestHandle
 		, FMassCommandBuffer& CommandBuffer, const bool bCancelSpawningOnly = false);
 
@@ -85,34 +87,34 @@ protected:
  * disabling of processing for individual entities of given archetype.
  */
 USTRUCT()
-struct MASSREPRESENTATION_API FMassVisualizationProcessorTag : public FMassTag
+struct FMassVisualizationProcessorTag : public FMassTag
 {
 	GENERATED_BODY();
 };
 
-UCLASS()
-class MASSREPRESENTATION_API UMassVisualizationProcessor : public UMassRepresentationProcessor
+UCLASS(MinimalAPI)
+class UMassVisualizationProcessor : public UMassRepresentationProcessor
 {
 	GENERATED_BODY()
 
 protected:
 
 	/** Configure the owned FMassEntityQuery instances to express processor's requirements */
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 
 	/**
 	 * Execution method for this processor
 	 * @param EntityManager is the system to execute the lambdas on each entity chunk
 	 * @param Context is the execution context to be passed when executing the lambdas
 	 */
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/**
 	 * Updates chunk visibility info for later chunk logic optimization
 	 * @param Context of the execution from the entity sub system
 	 * @return The visualization chunk fragment
 	 */
-	FMassVisualizationChunkFragment& UpdateChunkVisibility(FMassExecutionContext& Context) const;
+	UE_API FMassVisualizationChunkFragment& UpdateChunkVisibility(FMassExecutionContext& Context) const;
 
 	/**
 	 * Updates entity visibility tag for later chunk logic optimization
@@ -122,27 +124,29 @@ protected:
 	 * @param ChunkData is the visualization chunk fragment
 	 * @param CommandBuffer to queue up anything that is thread sensitive
 	 */
-	static void UpdateEntityVisibility(const FMassEntityHandle Entity, const FMassRepresentationFragment& Representation, const FMassRepresentationLODFragment& RepresentationLOD, FMassVisualizationChunkFragment& ChunkData, FMassCommandBuffer& CommandBuffer);
+	static UE_API void UpdateEntityVisibility(const FMassEntityHandle Entity, const FMassRepresentationFragment& Representation, const FMassRepresentationLODFragment& RepresentationLOD, FMassVisualizationChunkFragment& ChunkData, FMassCommandBuffer& CommandBuffer);
 
 	/**
 	 * Update representation and visibility for each entity, must be called within a ForEachEntityChunk
 	 * @param Context of the execution from the entity sub system
 	 */
-	void UpdateVisualization(FMassExecutionContext& Context);
+	UE_API void UpdateVisualization(FMassExecutionContext& Context);
 };
 
 
-UCLASS()
-class MASSREPRESENTATION_API UMassRepresentationFragmentDestructor : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassRepresentationFragmentDestructor : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassRepresentationFragmentDestructor();
+	UE_API UMassRepresentationFragmentDestructor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

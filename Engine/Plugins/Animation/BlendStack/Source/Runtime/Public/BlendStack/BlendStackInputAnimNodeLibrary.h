@@ -7,6 +7,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "BlendStackInputAnimNodeLibrary.generated.h"
 
+#define UE_API BLENDSTACK_API
+
 struct FAnimNode_BlendStackInput;
 
 USTRUCT(BlueprintType)
@@ -18,15 +20,15 @@ struct FBlendStackInputAnimNodeReference : public FAnimNodeReference
 };
 
 // Exposes operations that can be run on a Blend Stack node via Anim Node Functions such as "On Become Relevant" and "On Update".
-UCLASS(Experimental)
-class BLENDSTACK_API UBlendStackInputAnimNodeLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, Experimental)
+class UBlendStackInputAnimNodeLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 	/** Get a blend stack input node context from an anim node context */
 	UFUNCTION(BlueprintCallable, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe, ExpandEnumAsExecs = "Result"))
-	static FBlendStackInputAnimNodeReference ConvertToBlendStackInputNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result);
+	static UE_API FBlendStackInputAnimNodeReference ConvertToBlendStackInputNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result);
 
 	/** Get a blend stack input node context from an anim node context (pure) */
 	UFUNCTION(BlueprintPure, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe, DisplayName = "Convert to Blend Stack Input Node"))
@@ -38,5 +40,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|BlendStack", meta = (BlueprintThreadSafe))
-	static void GetProperties(const FBlendStackInputAnimNodeReference& BlendStackInputNode, UAnimationAsset*& AnimationAsset, float& AccumulatedTime);
+	static UE_API void GetProperties(const FBlendStackInputAnimNodeReference& BlendStackInputNode, UAnimationAsset*& AnimationAsset, float& AccumulatedTime);
 };
+
+#undef UE_API

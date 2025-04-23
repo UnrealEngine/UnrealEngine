@@ -5,6 +5,8 @@
 #include "SimModule/SuspensionBaseInterface.h"
 #include "Chaos/ChaosEngineInterface.h"
 
+#define UE_API CHAOSMODULARVEHICLEENGINE_API
+
 class FSuspensionSimModule;
 
 namespace Chaos
@@ -14,7 +16,7 @@ namespace Chaos
 	class FClusterUnionPhysicsProxy;
 }
 
-struct CHAOSMODULARVEHICLEENGINE_API FSuspensionSimModuleData 
+struct FSuspensionSimModuleData 
 	: public Chaos::FModuleNetData
 	, public Chaos::TSimulationModuleTypeable<FSuspensionSimModule,FSuspensionSimModuleData>
 {
@@ -24,9 +26,9 @@ struct CHAOSMODULARVEHICLEENGINE_API FSuspensionSimModuleData
 	FSuspensionSimModuleData(int NodeArrayIndex) : FModuleNetData(NodeArrayIndex) {}
 #endif
 
-	virtual void FillSimState(Chaos::ISimulationModuleBase* SimModule) override;
+	UE_API virtual void FillSimState(Chaos::ISimulationModuleBase* SimModule) override;
 
-	virtual void FillNetState(const Chaos::ISimulationModuleBase* SimModule) override;
+	UE_API virtual void FillNetState(const Chaos::ISimulationModuleBase* SimModule) override;
 
 	virtual void Serialize(FArchive& Ar) override
 	{
@@ -34,28 +36,28 @@ struct CHAOSMODULARVEHICLEENGINE_API FSuspensionSimModuleData
 		Ar << LastDisplacement;
 	}
 
-	virtual void Lerp(const float LerpFactor, const FModuleNetData& Min, const FModuleNetData& Max) override;
+	UE_API virtual void Lerp(const float LerpFactor, const FModuleNetData& Min, const FModuleNetData& Max) override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 #endif
 
 	float SpringDisplacement = 0.0f;
 	float LastDisplacement = 0.0f;
 };
 
-struct CHAOSMODULARVEHICLEENGINE_API FSuspensionOutputData 
+struct FSuspensionOutputData 
 	: public Chaos::FSimOutputData
 	, public Chaos::TSimulationModuleTypeable<FSuspensionSimModule,FSuspensionOutputData>
 {
 	virtual FSimOutputData* MakeNewData() override { return FSuspensionOutputData::MakeNew(); }
 	static FSimOutputData* MakeNew() { return new FSuspensionOutputData(); }
 
-	virtual void FillOutputState(const Chaos::ISimulationModuleBase* SimModule) override;
-	virtual void Lerp(const FSimOutputData& InCurrent, const Chaos::FSimOutputData& InNext, float Alpha) override;
+	UE_API virtual void FillOutputState(const Chaos::ISimulationModuleBase* SimModule) override;
+	UE_API virtual void Lerp(const FSimOutputData& InCurrent, const Chaos::FSimOutputData& InNext, float Alpha) override;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	virtual FString ToString() override;
+	UE_API virtual FString ToString() override;
 #endif
 
 	float SpringDisplacement;
@@ -64,7 +66,7 @@ struct CHAOSMODULARVEHICLEENGINE_API FSuspensionOutputData
 	FVector ImpactNormal;
 };
 
-struct CHAOSMODULARVEHICLEENGINE_API FSuspensionSettings
+struct FSuspensionSettings
 {
 	FSuspensionSettings()
 		: SuspensionAxis(FVector(0.f, 0.f, -1.f))
@@ -108,7 +110,7 @@ public:
 	}
 };
 
-class CHAOSMODULARVEHICLEENGINE_API FSuspensionSimModule 
+class FSuspensionSimModule 
 	: public Chaos::FSuspensionBaseInterface
 	, public Chaos::TSimModuleSettings<FSuspensionSettings>
 	, public Chaos::TSimulationModuleTypeable<FSuspensionSimModule>
@@ -118,7 +120,7 @@ class CHAOSMODULARVEHICLEENGINE_API FSuspensionSimModule
 
 public:
 	DEFINE_CHAOSSIMTYPENAME(FSuspensionSimModule);
-	FSuspensionSimModule(const FSuspensionSettings& Settings);
+	UE_API FSuspensionSimModule(const FSuspensionSettings& Settings);
 
 	virtual TSharedPtr<Chaos::FModuleNetData> GenerateNetData(const int32 SimArrayIndex) const override
 	{
@@ -129,7 +131,7 @@ public:
 #endif			
 		);
 	}
-	virtual ~FSuspensionSimModule() override;
+	UE_API virtual ~FSuspensionSimModule() override;
 
 
 	virtual Chaos::FSimOutputData* GenerateOutputData() const override
@@ -140,24 +142,24 @@ public:
 	virtual const FString GetDebugName() const { return TEXT("Suspension"); }
 
 	virtual float GetMaxSpringLength() const override { return Setup().MaxLength; }
-	virtual float GetSpringLength() const override;
-	virtual  void SetSpringLength(float InLength, float WheelRadius) override;
-	virtual void GetWorldRaycastLocation(const FTransform& BodyTransform, float WheelRadius, Chaos::FSpringTrace& OutTrace) override;
+	UE_API virtual float GetSpringLength() const override;
+	UE_API virtual  void SetSpringLength(float InLength, float WheelRadius) override;
+	UE_API virtual void GetWorldRaycastLocation(const FTransform& BodyTransform, float WheelRadius, Chaos::FSpringTrace& OutTrace) override;
 
-	virtual void OnConstruction_External(const Chaos::FPhysicsObjectHandle& PhysicsObject) override;
-	virtual void OnTermination_External() override;
+	UE_API virtual void OnConstruction_External(const Chaos::FPhysicsObjectHandle& PhysicsObject) override;
+	UE_API virtual void OnTermination_External() override;
 
-	virtual void Simulate(float DeltaTime, const Chaos::FAllInputs& Inputs, Chaos::FSimModuleTree& VehicleModuleSystem) override;
+	UE_API virtual void Simulate(float DeltaTime, const Chaos::FAllInputs& Inputs, Chaos::FSimModuleTree& VehicleModuleSystem) override;
 
-	virtual void Animate() override;
+	UE_API virtual void Animate() override;
 
 	const FVector& GetRestLocation() const { return Setup().RestOffset; }
 
-	void UpdateConstraint();
+	UE_API void UpdateConstraint();
 
 protected:
-	void CreateConstraint(const Chaos::FPhysicsObjectHandle& PhysicsObject);
-	void DestroyConstraint();
+	UE_API void CreateConstraint(const Chaos::FPhysicsObjectHandle& PhysicsObject);
+	UE_API void DestroyConstraint();
 
 private:
 
@@ -169,7 +171,7 @@ private:
 };
 
 
-class CHAOSMODULARVEHICLEENGINE_API FSuspensionSimFactory
+class FSuspensionSimFactory
 		: public Chaos::FSimFactoryModule<FSuspensionSimModuleData>
 		, public Chaos::TSimulationModuleTypeable<FSuspensionSimModule, FSuspensionSimFactory>
 		, public Chaos::TSimFactoryAutoRegister<FSuspensionSimFactory>
@@ -178,3 +180,5 @@ class CHAOSMODULARVEHICLEENGINE_API FSuspensionSimFactory
 public:
 	FSuspensionSimFactory() : FSimFactoryModule(TEXT("SuspensionSimFactory")) {}
 };
+
+#undef UE_API

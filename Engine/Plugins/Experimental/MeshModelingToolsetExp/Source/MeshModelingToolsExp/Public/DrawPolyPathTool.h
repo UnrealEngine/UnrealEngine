@@ -15,20 +15,22 @@
 #include "Properties/MeshMaterialProperties.h"
 #include "DrawPolyPathTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class FMeshVertexChangeBuilder;
 class UTransformProxy;
 
 /**
  * ToolBuilder
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UDrawPolyPathToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UDrawPolyPathToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -72,8 +74,8 @@ enum class EDrawPolyPathExtrudeMode
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UDrawPolyPathProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDrawPolyPathProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -142,8 +144,8 @@ enum class EDrawPolyPathExtrudeDirection
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UDrawPolyPathExtrudeProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDrawPolyPathExtrudeProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -159,39 +161,39 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UDrawPolyPathTool : public UInteractiveTool, public IClickBehaviorTarget, public IHoverBehaviorTarget, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UDrawPolyPathTool : public UInteractiveTool, public IClickBehaviorTarget, public IHoverBehaviorTarget, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
 
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
 
-	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit);
+	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit);
 
 	// IClickBehaviorTarget API
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget API
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override {}
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	virtual void OnEndHover() override {}
 
 	// IModifierToggleBehaviorTarget
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	void SetInitialDrawFrame(UE::Geometry::FFrame3d Frame)
 	{
@@ -199,7 +201,7 @@ public:
 	}
 
 	// IInteractiveToolManageGeometrySelectionAPI - enables restoration of previous selection when applicable
-	virtual bool IsInputSelectionValidOnOutput() override;
+	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 
 protected:
 	UWorld* TargetWorld;
@@ -238,7 +240,7 @@ protected:
 
 	UE::Geometry::FFrame3d DrawPlaneWorld;
 
-	bool CanUpdateDrawPlane() const;
+	UE_API bool CanUpdateDrawPlane() const;
 
 	// UV Scale factor to apply to texturing on any new geometry (e.g. new faces added by extrude)
 	float UVScaleFactor = 1.0f;
@@ -274,38 +276,38 @@ protected:
 
 	bool bSpecifyingRadius = false;
 
-	void InitializeNewSurfacePath();
-	void UpdateSurfacePathPlane();
-	void OnCompleteSurfacePath();
+	UE_API void InitializeNewSurfacePath();
+	UE_API void UpdateSurfacePathPlane();
+	UE_API void OnCompleteSurfacePath();
 
-	void BeginSettingWidth();
-	void OnCompleteWidth();
+	UE_API void BeginSettingWidth();
+	UE_API void OnCompleteWidth();
 
-	void BeginSettingRadius();
-	void OnCompleteRadius();
+	UE_API void BeginSettingRadius();
+	UE_API void OnCompleteRadius();
 
-	void BeginSettingHeight();
-	void BeginInteractiveExtrudeHeight();
-	void BeginConstantExtrudeHeight();
-	void UpdateExtrudePreview();
-	void OnCompleteExtrudeHeight();
+	UE_API void BeginSettingHeight();
+	UE_API void BeginInteractiveExtrudeHeight();
+	UE_API void BeginConstantExtrudeHeight();
+	UE_API void UpdateExtrudePreview();
+	UE_API void OnCompleteExtrudeHeight();
 
-	void UpdatePathPreview();
-	void InitializePreviewMesh();
-	void ClearPreview();
+	UE_API void UpdatePathPreview();
+	UE_API void InitializePreviewMesh();
+	UE_API void ClearPreview();
 
-	[[nodiscard]] FVector3d GeneratePathMesh(UE::Geometry::FDynamicMesh3& Mesh);
-	void GenerateExtrudeMesh(UE::Geometry::FDynamicMesh3& PathMesh);
-	void EmitNewObject();
+	[[nodiscard]] UE_API FVector3d GeneratePathMesh(UE::Geometry::FDynamicMesh3& Mesh);
+	UE_API void GenerateExtrudeMesh(UE::Geometry::FDynamicMesh3& PathMesh);
+	UE_API void EmitNewObject();
 
 	// user feedback messages
-	void ShowStartupMessage();
-	void ShowExtrudeMessage();
-	void ShowOffsetMessage();
+	UE_API void ShowStartupMessage();
+	UE_API void ShowExtrudeMessage();
+	UE_API void ShowOffsetMessage();
 
 	friend class FDrawPolyPathStateChange;
 	int32 CurrentCurveTimestamp = 1;
-	void UndoCurrentOperation(EState DestinationState);
+	UE_API void UndoCurrentOperation(EState DestinationState);
 	bool CheckInCurve(int32 Timestamp) const { return CurrentCurveTimestamp == Timestamp; }
 private:
 	// if the drawn path is incomplete upon 'Accept' of the tool, no mesh should be created and the
@@ -316,7 +318,7 @@ private:
 
 
 
-class MESHMODELINGTOOLSEXP_API FDrawPolyPathStateChange : public FToolCommandChange
+class FDrawPolyPathStateChange : public FToolCommandChange
 {
 public:
 	bool bHaveDoneUndo = false;
@@ -328,7 +330,9 @@ public:
 	{
 	}
 	virtual void Apply(UObject* Object) override {}
-	virtual void Revert(UObject* Object) override;
-	virtual bool HasExpired(UObject* Object) const override;
-	virtual FString ToString() const override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual bool HasExpired(UObject* Object) const override;
+	UE_API virtual FString ToString() const override;
 };
+
+#undef UE_API

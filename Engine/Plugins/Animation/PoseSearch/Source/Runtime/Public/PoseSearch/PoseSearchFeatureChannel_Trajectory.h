@@ -6,6 +6,8 @@
 #include "UObject/ObjectSaveContext.h"
 #include "PoseSearchFeatureChannel_Trajectory.generated.h"
 
+#define UE_API POSESEARCH_API
+
 UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EPoseSearchTrajectoryFlags : uint32
 {
@@ -23,7 +25,7 @@ constexpr bool EnumHasAnyFlags(int32 Flags, EPoseSearchTrajectoryFlags Contains)
 inline int32& operator|=(int32& Lhs, EPoseSearchTrajectoryFlags Rhs) { return Lhs |= int32(Rhs); }
 
 USTRUCT()
-struct POSESEARCH_API FPoseSearchTrajectorySample
+struct FPoseSearchTrajectorySample
 {
 	GENERATED_BODY()
 
@@ -51,8 +53,8 @@ struct POSESEARCH_API FPoseSearchTrajectorySample
 #endif // WITH_EDITORONLY_DATA
 };
 
-UCLASS(BlueprintType, EditInlineNew, meta = (DisplayName = "Trajectory Channel"), CollapseCategories)
-class POSESEARCH_API UPoseSearchFeatureChannel_Trajectory : public UPoseSearchFeatureChannel_GroupBase
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, meta = (DisplayName = "Trajectory Channel"), CollapseCategories)
+class UPoseSearchFeatureChannel_Trajectory : public UPoseSearchFeatureChannel_GroupBase
 {
 	GENERATED_BODY()
 
@@ -68,24 +70,25 @@ public:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UPoseSearchFeatureChannel>> SubChannels;
 
-	UPoseSearchFeatureChannel_Trajectory();
+	UE_API UPoseSearchFeatureChannel_Trajectory();
 
 	// UPoseSearchFeatureChannel_GroupBase interface
 	virtual TArrayView<TObjectPtr<UPoseSearchFeatureChannel>> GetSubChannels() override { return SubChannels; }
 	virtual TConstArrayView<TObjectPtr<UPoseSearchFeatureChannel>> GetSubChannels() const override { return SubChannels; }
 
 	// UPoseSearchFeatureChannel interface
-	virtual bool Finalize(UPoseSearchSchema* Schema) override;
+	UE_API virtual bool Finalize(UPoseSearchSchema* Schema) override;
 
 #if ENABLE_DRAW_DEBUG
-	virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const override;
+	UE_API virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const override;
 #endif // ENABLE_DRAW_DEBUG
 
 #if WITH_EDITOR
-	virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
+	UE_API virtual UE::PoseSearch::TLabelBuilder& GetLabel(UE::PoseSearch::TLabelBuilder& LabelBuilder, UE::PoseSearch::ELabelFormat LabelFormat = UE::PoseSearch::ELabelFormat::Full_Horizontal) const override;
 #endif
 
-	float GetEstimatedSpeedRatio(TConstArrayView<float> QueryVector, TConstArrayView<float> PoseVector) const;
-	FVector GetEstimatedFutureRootMotionVelocity(TConstArrayView<float> PoseVector) const;
+	UE_API float GetEstimatedSpeedRatio(TConstArrayView<float> QueryVector, TConstArrayView<float> PoseVector) const;
+	UE_API FVector GetEstimatedFutureRootMotionVelocity(TConstArrayView<float> PoseVector) const;
 };
 
+#undef UE_API

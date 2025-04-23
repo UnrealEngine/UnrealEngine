@@ -6,11 +6,13 @@
 
 #include "TempoMap.generated.h"
 
+#define UE_API HARMONIXMIDI_API
+
 /**
  * A position in a song where the tempo is specified (the rate at which the music plays)
  */
 USTRUCT()
-struct HARMONIXMIDI_API FTempoInfoPoint : public FMusicMapTimespanBase
+struct FTempoInfoPoint : public FMusicMapTimespanBase
 {
 	GENERATED_BODY()
 
@@ -57,7 +59,7 @@ public:
  */
 
  USTRUCT()
-struct HARMONIXMIDI_API FTempoMap 
+struct FTempoMap 
 {
 	GENERATED_BODY()
 
@@ -68,11 +70,11 @@ public:
 	{}
 	virtual ~FTempoMap() {}
 
-	bool operator==(const FTempoMap& Other) const;
+	UE_API bool operator==(const FTempoMap& Other) const;
 
-	void Empty();
-	void Copy(const FTempoMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
-	bool IsEmpty() const;
+	UE_API void Empty();
+	UE_API void Copy(const FTempoMap& Other, int32 StartTick = 0, int32 EndTick = std::numeric_limits<int32>::max());
+	UE_API bool IsEmpty() const;
 
 	/** Called by the midi file importer before map points are added to this map */
 	void SetTicksPerQuarterNote(int32 InTicksPerQuarterNote)
@@ -81,7 +83,7 @@ public:
 	}
 
 	/** Get the time (in milliseconds) at a given tick: */
-	float TickToMs(float Tick) const;
+	UE_API float TickToMs(float Tick) const;
 
 	/**
 	 * Get the time (in milliseconds) at the given tick.
@@ -94,10 +96,10 @@ public:
 	 * @param Index The index of the tempo point to be checked first.
 	 * @param NextIndex Filles in with the tempo point most likely to contain the next tick you are likely to request.
 	 */
-	float TickToMs(float Tick, int32 Index, int32* NextIndex) const;
+	UE_API float TickToMs(float Tick, int32 Index, int32* NextIndex) const;
 
 	/** Get the tick at a given time (in milliseconds) */
-	float MsToTick(float TimeMs) const;
+	UE_API float MsToTick(float TimeMs) const;
 
 	/**
 		* Get the tick at the given millisecond.
@@ -110,39 +112,39 @@ public:
 		* @param Index The index of the tempo point to be checked first.
 		* @param NextIndex Fills in with the tempo point most likely to contain the next tick you are likely to request.
 		*/
-	float MsToTick(float TimeMs, int32 Index, int32* NextIndex) const;
+	UE_API float MsToTick(float TimeMs, int32 Index, int32* NextIndex) const;
 
 	/** Get the tempo in ms/quarter-note */
-	float GetMsPerQuarterNoteAtTick(int32 Tick) const;
+	UE_API float GetMsPerQuarterNoteAtTick(int32 Tick) const;
 
 	/** Get the tempo in us/quarter-note */
-	int32 GetMicrosecondsPerQuarterNoteAtTick(int32 Tick) const;
+	UE_API int32 GetMicrosecondsPerQuarterNoteAtTick(int32 Tick) const;
 
 	/** Get the tempo in beats (quarter-notes)/min */
-	float GetTempoAtTick(int32 Tick) const;
+	UE_API float GetTempoAtTick(int32 Tick) const;
 
 	/** Get the tempo info point */
-	const FTempoInfoPoint* GetTempoPointAtTick(int32 Tick) const;
+	UE_API const FTempoInfoPoint* GetTempoPointAtTick(int32 Tick) const;
 
 	/** Get the tempo info point */
-	int32 GetTempoPointIndexAtTick(int32 Tick) const;
+	UE_API int32 GetTempoPointIndexAtTick(int32 Tick) const;
 
 	/** The number of 'tempo events' in the song */
-	int32 GetNumTempoChangePoints() const;
+	UE_API int32 GetNumTempoChangePoints() const;
 
 	/** Return the tick of the nth tempo change point. */
-	int32 GetTempoChangePointTick(int32 Index) const;
+	UE_API int32 GetTempoChangePointTick(int32 Index) const;
 
 	/** Call when you're done changing it */
-	void Finalize(int32 LastTick);
+	UE_API void Finalize(int32 LastTick);
 
-	bool AddTempoInfoPoint(int32 MicrosecondsPerQuarterNote, int32 Tick, bool SortNow = true);
+	UE_API bool AddTempoInfoPoint(int32 MicrosecondsPerQuarterNote, int32 Tick, bool SortNow = true);
 
 	/** Remove every point from the given tick onward */
-	void WipeTempoInfoPoints(int32 Tick);
+	UE_API void WipeTempoInfoPoints(int32 Tick);
 
 	/** if there are no points, supply a default tempo of 120. */
-	void SupplyDefault();
+	UE_API void SupplyDefault();
 
 	// Returns the tempo info points for inspection.
 	const TArray<FTempoInfoPoint>& GetTempoPoints() const { return Points; }
@@ -158,11 +160,13 @@ protected:
 private:
 
 	// Given a time, find the TempoInfoPoint at or before it.
-	int32 PointIndexForTime(float TimeMs) const;
+	UE_API int32 PointIndexForTime(float TimeMs) const;
 
 	// Assuming prevInfoPoint is the last TempoInfoPoint before tick,
 	// calculate tick as time in ms
-	float TickToMsInternal(float Tick, const FTempoInfoPoint& prevTempoInfoPoint) const;
-	float MsToTickInternal(float TimeMs, const FTempoInfoPoint& prevTempoInfoPoint) const;
+	UE_API float TickToMsInternal(float Tick, const FTempoInfoPoint& prevTempoInfoPoint) const;
+	UE_API float MsToTickInternal(float TimeMs, const FTempoInfoPoint& prevTempoInfoPoint) const;
 
 };
+
+#undef UE_API

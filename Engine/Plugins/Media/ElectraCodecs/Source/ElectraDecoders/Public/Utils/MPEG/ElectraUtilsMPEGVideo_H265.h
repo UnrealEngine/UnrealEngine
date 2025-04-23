@@ -7,13 +7,15 @@
 #include "Utils/ElectraBitstreamReader.h"
 #include "ElectraDecodersUtils.h"
 
+#define UE_API ELECTRADECODERS_API
+
 namespace ElectraDecodersUtil
 {
 	namespace MPEG
 	{
 		namespace H265
 		{
-			struct ELECTRADECODERS_API FNaluInfo
+			struct FNaluInfo
 			{
 				uint64 Offset;				// Offset into the bitstream where the startcode begins
 				uint64 Size;				// Number of bytes, including the nal unit type, that follow the startcode
@@ -24,7 +26,7 @@ namespace ElectraDecodersUtil
 			};
 			bool ELECTRADECODERS_API ParseBitstreamForNALUs(TArray<FNaluInfo>& OutNALUs, const uint8* InBitstream, uint64 InBitstreamLength);
 
-			struct ELECTRADECODERS_API FRBSP
+			struct FRBSP
 			{
 				FRBSP(uint64 InDataSize)
 				{
@@ -42,7 +44,7 @@ namespace ElectraDecodersUtil
 			uint64 ELECTRADECODERS_API EBSPtoRBSP(TArray<uint64>& OutRemovedInBufPos, uint8* OutBuf, const uint8* InBuf, uint64 InNumBytes);
 			TUniquePtr<FRBSP> ELECTRADECODERS_API MakeRBSP(const uint8* InData, uint64 InDataSize);
 
-			class ELECTRADECODERS_API FBitstreamReader : public FElectraBitstreamReader
+			class FBitstreamReader : public FElectraBitstreamReader
 			{
 			public:
 				FBitstreamReader() = default;
@@ -114,13 +116,13 @@ namespace ElectraDecodersUtil
 				}
 			};
 
-			struct ELECTRADECODERS_API FProfileTierLevel
+			struct FProfileTierLevel
 			{
 				FProfileTierLevel()
 				{
 					Reset();
 				}
-				bool Parse(FBitstreamReader& br, bool profilePresentFlag, uint32 maxNumSubLayersMinus1);
+				UE_API bool Parse(FBitstreamReader& br, bool profilePresentFlag, uint32 maxNumSubLayersMinus1);
 				void Reset()
 				{
 					general_profile_space = 0;
@@ -231,9 +233,9 @@ namespace ElectraDecodersUtil
 				FSubLayer sub_layers[7];
 			};
 
-			struct ELECTRADECODERS_API FHRDParameters
+			struct FHRDParameters
 			{
-				bool Parse(FBitstreamReader& br, bool commonInfPresentFlag, uint32 maxNumSubLayersMinus1);
+				UE_API bool Parse(FBitstreamReader& br, bool commonInfPresentFlag, uint32 maxNumSubLayersMinus1);
 				void Reset()
 				{
 					nal_hrd_parameters_present_flag = 0;
@@ -291,13 +293,13 @@ namespace ElectraDecodersUtil
 				TArray<FSubLayer> SubLayers;
 			};
 
-			struct ELECTRADECODERS_API FVUIParameters
+			struct FVUIParameters
 			{
 				FVUIParameters()
 				{
 					Reset();
 				}
-				bool Parse(FBitstreamReader& br, uint32 In_sps_max_sub_layers_minus1);
+				UE_API bool Parse(FBitstreamReader& br, uint32 In_sps_max_sub_layers_minus1);
 				void Reset()
 				{
 					aspect_ratio_info_present_flag = 0;
@@ -383,10 +385,10 @@ namespace ElectraDecodersUtil
 				uint32 log2_max_mv_length_vertical;						// ue(v), 0 to 15
 			};
 
-			struct ELECTRADECODERS_API FScalingListData
+			struct FScalingListData
 			{
-				bool Parse(FBitstreamReader& br);
-				void SetDefaults();
+				UE_API bool Parse(FBitstreamReader& br);
+				UE_API void SetDefaults();
 				void Reset()
 				{
 					FMemory::Memzero(scaling_list_dc);
@@ -403,9 +405,9 @@ namespace ElectraDecodersUtil
 				TArray<uint8> scaling_list[4][6];
 			};
 
-			struct ELECTRADECODERS_API FStRefPicSet
+			struct FStRefPicSet
 			{
-				bool Parse(FBitstreamReader& br, int32 stRpsIdx, const TArray<FStRefPicSet>& InReferencePicSetList, int32 InReferencePicSetListNum);
+				UE_API bool Parse(FBitstreamReader& br, int32 stRpsIdx, const TArray<FStRefPicSet>& InReferencePicSetList, int32 InReferencePicSetListNum);
 				void Reset()
 				{
 					inter_ref_pic_set_prediction_flag = 0;
@@ -466,10 +468,10 @@ namespace ElectraDecodersUtil
 				{ return delta_poc[InIndex]; }
 				bool IsUsed(uint32 InIndex) const
 				{ return used_by_curr_pic_flag[InIndex] != 0; }
-				void SortDeltaPOC();
+				UE_API void SortDeltaPOC();
 			};
 
-			struct ELECTRADECODERS_API FVideoParameterSet
+			struct FVideoParameterSet
 			{
 				FVideoParameterSet()
 				{
@@ -530,7 +532,7 @@ namespace ElectraDecodersUtil
 				uint8 vps_extension_flag;									// u(1)
 			};
 
-			struct ELECTRADECODERS_API FSequenceParameterSet
+			struct FSequenceParameterSet
 			{
 				FSequenceParameterSet()
 				{
@@ -616,20 +618,20 @@ namespace ElectraDecodersUtil
 					SubWidthC = 0;
 					SubHeightC = 0;
 				}
-				int32 GetMaxDPBSize() const;
-				int32 GetDPBSize() const;
-				int32 GetMinCbSizeY() const;
-				int32 GetWidth() const;
-				int32 GetHeight() const;
-				void GetDisplaySize(int32& OutWidth, int32& OutHeight) const;
-				void GetDisplaySize(uint32& OutWidth, uint32& OutHeight) const;
-				void GetCrop(int32& OutLeft, int32& OutRight, int32& OutTop, int32& OutBottom) const;
-				void GetAspect(int32& OutSarW, int32& OutSarH) const;
-				FFractionalValue GetTiming() const;
-				uint64 GetConstraintFlags() const;
-				FString GetRFC6381(const TCHAR* SampleTypePrefix) const;
-				FString GetFormatInfo() const;
-				static FString GetFormatInfo(uint32 InProfileIDC, uint32 InLevelIDC, uint64 InConstraintFlags);
+				UE_API int32 GetMaxDPBSize() const;
+				UE_API int32 GetDPBSize() const;
+				UE_API int32 GetMinCbSizeY() const;
+				UE_API int32 GetWidth() const;
+				UE_API int32 GetHeight() const;
+				UE_API void GetDisplaySize(int32& OutWidth, int32& OutHeight) const;
+				UE_API void GetDisplaySize(uint32& OutWidth, uint32& OutHeight) const;
+				UE_API void GetCrop(int32& OutLeft, int32& OutRight, int32& OutTop, int32& OutBottom) const;
+				UE_API void GetAspect(int32& OutSarW, int32& OutSarH) const;
+				UE_API FFractionalValue GetTiming() const;
+				UE_API uint64 GetConstraintFlags() const;
+				UE_API FString GetRFC6381(const TCHAR* SampleTypePrefix) const;
+				UE_API FString GetFormatInfo() const;
+				static UE_API FString GetFormatInfo(uint32 InProfileIDC, uint32 InLevelIDC, uint64 InConstraintFlags);
 
 				uint8 sps_video_parameter_set_id;							// u(4)
 				uint8 sps_max_sub_layers_minus1;							// u(3), 0-6
@@ -812,7 +814,7 @@ namespace ElectraDecodersUtil
 				uint32 SubHeightC = 0;
 			};
 
-			struct ELECTRADECODERS_API FPictureParameterSet
+			struct FPictureParameterSet
 			{
 				FPictureParameterSet()
 				{
@@ -1073,7 +1075,7 @@ namespace ElectraDecodersUtil
 				FPPSSCCExtension pps_scc_extension;
 			};
 
-			struct ELECTRADECODERS_API FSliceSegmentHeader
+			struct FSliceSegmentHeader
 			{
 				uint8 first_slice_segment_in_pic_flag = 0;				// u(1)
 				uint8 no_output_of_prior_pics_flag = 0;					// u(1)
@@ -1171,7 +1173,7 @@ namespace ElectraDecodersUtil
 				uint32 NumBitsForLongTermRefs = 0;
 			};
 
-			class ELECTRADECODERS_API FSliceSegmentHeaderPOCVars
+			class FSliceSegmentHeaderPOCVars
 			{
 			public:
 				FSliceSegmentHeaderPOCVars()
@@ -1192,7 +1194,7 @@ namespace ElectraDecodersUtil
 					CurrDeltaPocMsbPresentFlag.Empty();
 					FollDeltaPocMsbPresentFlag.Empty();
 				}
-				void Update(const FSliceSegmentHeader& InFromSliceHeader);
+				UE_API void Update(const FSliceSegmentHeader& InFromSliceHeader);
 				int32 GetSlicePOC() const
 				{ return SlicePOC; }
 				int32 GetMaxPocLsb() const
@@ -1261,7 +1263,7 @@ namespace ElectraDecodersUtil
 				TArray<bool> FollDeltaPocMsbPresentFlag;
 			};
 
-			struct ELECTRADECODERS_API FOutputFrameInfo
+			struct FOutputFrameInfo
 			{
 				int32 IndexInBuffer = -1;
 				FTimespan PTS;
@@ -1270,7 +1272,7 @@ namespace ElectraDecodersUtil
 				bool bDoNotOutput = false;
 			};
 
-			class ELECTRADECODERS_API FDecodedPictureBuffer : public FSliceSegmentHeaderPOCVars
+			class FDecodedPictureBuffer : public FSliceSegmentHeaderPOCVars
 			{
 			public:
 				struct FReferenceFrameListEntry
@@ -1310,8 +1312,8 @@ namespace ElectraDecodersUtil
 					bool bDoNotDisplay = true;
 				};
 
-				void ProcessFirstSliceOfFrame(TArray<FDPBOutputFrame>& OutFrames, const FSliceSegmentHeader& InFromSliceHeader, bool bIsFirstInSequence);
-				bool AddDecodedFrame(TArray<FDPBOutputFrame>& OutFrames, const FOutputFrameInfo& InNewDecodedFrame, const FSliceSegmentHeader& InFromSliceHeader);
+				UE_API void ProcessFirstSliceOfFrame(TArray<FDPBOutputFrame>& OutFrames, const FSliceSegmentHeader& InFromSliceHeader, bool bIsFirstInSequence);
+				UE_API bool AddDecodedFrame(TArray<FDPBOutputFrame>& OutFrames, const FOutputFrameInfo& InNewDecodedFrame, const FSliceSegmentHeader& InFromSliceHeader);
 
 				enum EList
 				{
@@ -1322,27 +1324,27 @@ namespace ElectraDecodersUtil
 					eLtFoll,
 					eMAX
 				};
-				void GetReferenceFramesFromDPB(TArray<FReferenceFrameListEntry>& OutReferenceFrames, TArray<int32> OutDPBIndexLists[eMAX]);
-				const FReferenceFrameListEntry* GetDPBEntryAtIndex(int32 InIndex) const;
+				UE_API void GetReferenceFramesFromDPB(TArray<FReferenceFrameListEntry>& OutReferenceFrames, TArray<int32> OutDPBIndexLists[eMAX]);
+				UE_API const FReferenceFrameListEntry* GetDPBEntryAtIndex(int32 InIndex) const;
 
 				// Call this to get all pending frame infos and clear the structure.
-				void Flush(TArray<FDPBOutputFrame>& OutRemainingFrameInfos);
+				UE_API void Flush(TArray<FDPBOutputFrame>& OutRemainingFrameInfos);
 
 				// Call this to reset this structure.
-				void Reset();
+				UE_API void Reset();
 
 				FString GetLastError() const
 				{
 					return LastErrorMsg;
 				}
 			private:
-				bool UpdatePOCandRPS(const FSliceSegmentHeader& InFromSliceHeader);
-				FReferenceFrameListEntry* GenerateMissingFrame(int32 InPOC, bool bIsLongterm);
-				void EmitNoLongerNeeded(TArray<FDPBOutputFrame>& OutFrames);
-				void EmitAllRemainingAndEmpty(TArray<FDPBOutputFrame>& OutFrames);
-				void BumpPictures(TArray<FDPBOutputFrame>& OutFrames, const FSliceSegmentHeader& InFromSliceHeader, bool bAdditionalBumping);
+				UE_API bool UpdatePOCandRPS(const FSliceSegmentHeader& InFromSliceHeader);
+				UE_API FReferenceFrameListEntry* GenerateMissingFrame(int32 InPOC, bool bIsLongterm);
+				UE_API void EmitNoLongerNeeded(TArray<FDPBOutputFrame>& OutFrames);
+				UE_API void EmitAllRemainingAndEmpty(TArray<FDPBOutputFrame>& OutFrames);
+				UE_API void BumpPictures(TArray<FDPBOutputFrame>& OutFrames, const FSliceSegmentHeader& InFromSliceHeader, bool bAdditionalBumping);
 
-				bool SetLastError(const FString& InLastErrorMsg);
+				UE_API bool SetLastError(const FString& InLastErrorMsg);
 
 				bool bNoRaslOutputFlag = false;
 				bool bCRANoRaslOutputFlag = false;
@@ -1454,3 +1456,5 @@ namespace ElectraDecodersUtil
 		} // namespace H265
 	} // namespace MPEG
 } // namespace ElectraDecodersUtil
+
+#undef UE_API

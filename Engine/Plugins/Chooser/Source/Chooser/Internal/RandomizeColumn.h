@@ -8,8 +8,10 @@
 #include "StructUtils/InstancedStruct.h"
 #include "RandomizeColumn.generated.h"
 
+#define UE_API CHOOSER_API
+
 USTRUCT(DisplayName = "Randomize Property Binding")
-struct CHOOSER_API FRandomizeContextProperty :  public FChooserParameterRandomizeBase
+struct FRandomizeContextProperty :  public FChooserParameterRandomizeBase
 {
 	GENERATED_BODY()
 public:
@@ -17,7 +19,7 @@ public:
 	UPROPERTY(EditAnywhere, Meta = (BindingType = "FChooserRandomizationContext", BindingAllowFunctions = "false", BindingColor = "StructPinTypeColor"), Category = "Binding")
 	FChooserPropertyBinding Binding;
 	
-	virtual bool GetValue(FChooserEvaluationContext& Context, const FChooserRandomizationContext*& OutResult) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, const FChooserRandomizationContext*& OutResult) const override;
 	virtual bool IsBound() const override
 	{
 		return Binding.IsBoundToRoot || !Binding.PropertyBindingChain.IsEmpty();
@@ -27,11 +29,11 @@ public:
 };
 
 USTRUCT(DisplayName = "Randomize", Meta = (Category = "Random", Tooltip = "The Randomize column will randomly select between whatever values have passed all filters.\n The value specified in each cell is a probability weighting for the row.\n  A row with a value twice as likely as another will be twice as likely to be selected.\n Using the optional RandomizationContext binding, it can track the most recent selection, and reduce the probability of randomly picking the same entry twice"))
-struct CHOOSER_API FRandomizeColumn : public FChooserColumnBase
+struct FRandomizeColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	public:
-	FRandomizeColumn();
+	UE_API FRandomizeColumn();
 	
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.RandomizeContextProperty", ToolTip="Optional reference to a ChooserRandomizationContext struct. If bound, this is used to store the most recent selection (for each Choosers referencing it - you only need to create one variable per Character or context), for use with RepateProbabilityMultiplier to reduce the chance of selecting the same entry twice."), Category = "Data")
 	FInstancedStruct InputValue;
@@ -51,8 +53,8 @@ struct CHOOSER_API FRandomizeColumn : public FChooserColumnBase
 	UPROPERTY()
 	TArray<float> RowValues; 
 	
-	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
-	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
+	UE_API virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const override;
+	UE_API virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex) const override;
 	
 	virtual bool HasFilters() const override { return true; }
 	virtual bool HasOutputs() const override { return true; }
@@ -63,8 +65,8 @@ struct CHOOSER_API FRandomizeColumn : public FChooserColumnBase
     		return true;
     	}
 
-		virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
-		virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+		UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+		UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
     #endif
 
 	virtual void PostLoad() override
@@ -93,3 +95,5 @@ struct CHOOSER_API FRandomizeColumn : public FChooserColumnBase
 	virtual bool IsRandomizeColumn() const override { return true; }
 #endif
 };
+
+#undef UE_API

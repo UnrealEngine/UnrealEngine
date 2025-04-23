@@ -6,26 +6,30 @@
 
 #include "PCGStaticMeshResourceData.generated.h"
 
+#define UE_API PCG_API
+
 class UStaticMesh;
 
 /** Data that wraps a Static Mesh soft object path. */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGStaticMeshResourceData : public UPCGResourceData
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGStaticMeshResourceData : public UPCGResourceData
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(TSoftObjectPtr<UStaticMesh> InStaticMesh);
+	UE_API void Initialize(TSoftObjectPtr<UStaticMesh> InStaticMesh);
 
 	//~ Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::StaticMeshResource; }
 	//~ End UPCGData interface
 
 	//~ Begin UPCGResourceData interface
-	virtual FSoftObjectPath GetResourcePath() const override;
+	UE_API virtual FSoftObjectPath GetResourcePath() const override;
 	//~ End UPCGResourceData interface
 
 protected:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = StaticMesh)
 	TSoftObjectPtr<UStaticMesh> StaticMesh = nullptr;
 };
+
+#undef UE_API

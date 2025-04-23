@@ -9,13 +9,13 @@
 #include "IChooserParameterBase.h"
 #include "IChooserParameterFloat.generated.h"
 
-UINTERFACE(NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class CHOOSER_API UChooserParameterFloat : public UInterface
+UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+class UChooserParameterFloat : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class CHOOSER_API IChooserParameterFloat
+class IChooserParameterFloat
 {
 	GENERATED_BODY()
 public:

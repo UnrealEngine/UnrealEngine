@@ -11,6 +11,8 @@
 #include "MuR/Image.h"
 #include "MuR/Model.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 namespace mu
 {
 
@@ -394,7 +396,7 @@ namespace Private
     };
 
 
-    class MUTABLERUNTIME_API FParameters::Private
+    class FParameters::Private
     {
     public:
 
@@ -427,10 +429,10 @@ namespace Private
         }
 
         //!
-        int32 Find( const FString& Name ) const;
+        UE_API int32 Find( const FString& Name ) const;
 
         //!
-        FProjector GetProjectorValue( int32 index, const FRangeIndex* ) const;
+        UE_API FProjector GetProjectorValue( int32 index, const FRangeIndex* ) const;
 
 		/** Return true if the parameter has any multi-dimensional values set. This is independent to if the model
 		* accepts multi-dimensional parameters for this particular parameter.
@@ -447,3 +449,5 @@ namespace Private
     };
 
 }
+
+#undef UE_API

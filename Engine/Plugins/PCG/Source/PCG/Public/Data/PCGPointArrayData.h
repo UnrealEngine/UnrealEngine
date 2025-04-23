@@ -7,65 +7,67 @@
 
 #include "PCGPointArrayData.generated.h"
 
+#define UE_API PCG_API
+
 extern PCG_API TAutoConsoleVariable<bool> CVarPCGEnablePointArrayDataParenting;
 
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class PCG_API UPCGPointArrayData : public UPCGBasePointData
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGPointArrayData : public UPCGBasePointData
 {
 	GENERATED_BODY()
 public:	
 	//~Begin UObject Interface
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End UObject Interface
 
-	virtual void Flatten() override;
+	UE_API virtual void Flatten() override;
 
-	virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const override;
-	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override;
+	UE_API virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const override;
+	UE_API virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override;
 	virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override { return this; }
-	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
-	virtual void CopyPropertiesTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count, EPCGPointNativeProperties Properties) const override;
-	virtual EPCGPointNativeProperties GetAllocatedProperties(bool bWithInheritance = true) const override;
-	virtual bool SupportsSpatialDataInheritance() const override;
+	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	UE_API virtual void CopyPropertiesTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count, EPCGPointNativeProperties Properties) const override;
+	UE_API virtual EPCGPointNativeProperties GetAllocatedProperties(bool bWithInheritance = true) const override;
+	UE_API virtual bool SupportsSpatialDataInheritance() const override;
 	virtual bool HasSpatialDataParent() const override { return ParentData != nullptr; }
 
 	//~Begin UPCGBasePointData Interface
 	virtual bool IsValidRef(const PCGPointOctree::FPointRef& InPointRef) const override { return InPointRef.Index >= 0 && InPointRef.Index < GetNumPoints(); }
 	
 	virtual int32 GetNumPoints() const override { return PointArray.GetNumPoints(); }
-	virtual void SetNumPoints(int32 InNumPoints, bool bInitializeValues = true) override;
+	UE_API virtual void SetNumPoints(int32 InNumPoints, bool bInitializeValues = true) override;
 		
-	virtual void AllocateProperties(EPCGPointNativeProperties Properties) override;
-	virtual void FreeProperties(EPCGPointNativeProperties Properties) override;
-	virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) override;
-	virtual void CopyUnallocatedPropertiesFrom(const UPCGBasePointData* InPointData) override;
+	UE_API virtual void AllocateProperties(EPCGPointNativeProperties Properties) override;
+	UE_API virtual void FreeProperties(EPCGPointNativeProperties Properties) override;
+	UE_API virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) override;
+	UE_API virtual void CopyUnallocatedPropertiesFrom(const UPCGBasePointData* InPointData) override;
 
 	virtual TArray<FTransform> GetTransformsCopy() const { return PointArray.GetTransformCopy(); }
 
-	virtual TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<float> GetDensityValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<FVector> GetBoundsMinValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<FVector> GetBoundsMaxValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<FVector4> GetColorValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<float> GetSteepnessValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<int32> GetSeedValueRange(bool bAllocate = true) override;
-	virtual TPCGValueRange<int64> GetMetadataEntryValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<float> GetDensityValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<FVector> GetBoundsMinValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<FVector> GetBoundsMaxValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<FVector4> GetColorValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<float> GetSteepnessValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<int32> GetSeedValueRange(bool bAllocate = true) override;
+	UE_API virtual TPCGValueRange<int64> GetMetadataEntryValueRange(bool bAllocate = true) override;
 
-	virtual TConstPCGValueRange<FTransform> GetConstTransformValueRange() const override;
-	virtual TConstPCGValueRange<float> GetConstDensityValueRange() const override;
-	virtual TConstPCGValueRange<FVector> GetConstBoundsMinValueRange() const override;
-	virtual TConstPCGValueRange<FVector> GetConstBoundsMaxValueRange() const override;
-	virtual TConstPCGValueRange<FVector4> GetConstColorValueRange() const override;
-	virtual TConstPCGValueRange<float> GetConstSteepnessValueRange() const override;
-	virtual TConstPCGValueRange<int32> GetConstSeedValueRange() const override;
-	virtual TConstPCGValueRange<int64> GetConstMetadataEntryValueRange() const override;
+	UE_API virtual TConstPCGValueRange<FTransform> GetConstTransformValueRange() const override;
+	UE_API virtual TConstPCGValueRange<float> GetConstDensityValueRange() const override;
+	UE_API virtual TConstPCGValueRange<FVector> GetConstBoundsMinValueRange() const override;
+	UE_API virtual TConstPCGValueRange<FVector> GetConstBoundsMaxValueRange() const override;
+	UE_API virtual TConstPCGValueRange<FVector4> GetConstColorValueRange() const override;
+	UE_API virtual TConstPCGValueRange<float> GetConstSteepnessValueRange() const override;
+	UE_API virtual TConstPCGValueRange<int32> GetConstSeedValueRange() const override;
+	UE_API virtual TConstPCGValueRange<int64> GetConstMetadataEntryValueRange() const override;
 	//~End UPCGBasePointData Interface
 		
 protected:
-	virtual void InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams) override;
+	UE_API virtual void InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams) override;
 
 private:
-	void FlattenPropertiesIfNeeded(EPCGPointNativeProperties Property = EPCGPointNativeProperties::All);
+	UE_API void FlattenPropertiesIfNeeded(EPCGPointNativeProperties Property = EPCGPointNativeProperties::All);
 
 	template<class T>
 	FPCGPointArrayProperty<T>* GetProperty(EPCGPointNativeProperties Property, bool bWithInheritance = true)
@@ -243,3 +245,5 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = ParentData)
 	EPCGPointNativeProperties InheritedProperties = EPCGPointNativeProperties::None;
 };
+
+#undef UE_API

@@ -17,6 +17,8 @@
 
 #include "PCGMetadataOpElementBase.generated.h"
 
+#define UE_API PCG_API
+
 class FPCGMetadataAttributeBase;
 
 // FIXME: To be removed when we are confident Metadata is stable in MT.
@@ -83,71 +85,71 @@ enum class EPCGMetadataSettingsBaseTypes
  * 
  * If the node doesn't provide an output, check the logs to know why it failed.
  */
-UCLASS(BlueprintType, Abstract, ClassGroup = (Procedural))
-class PCG_API UPCGMetadataSettingsBase : public UPCGSettings, public IPCGSettingsDefaultValueProvider
+UCLASS(MinimalAPI, BlueprintType, Abstract, ClassGroup = (Procedural))
+class UPCGMetadataSettingsBase : public UPCGSettings, public IPCGSettingsDefaultValueProvider
 {
 	GENERATED_BODY()
 
 public:
 	// ~Begin UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	// ~End UObject interface
 
 	//~Begin IPCGSettingsDefaultValueProvider interface
 	virtual bool DefaultValuesAreEnabled() const override { return true; }
-	virtual bool IsPinDefaultValueEnabled(FName PinLabel) const override;
-	virtual bool IsPinDefaultValueActivated(FName PinLabel) const override;
-	virtual EPCGMetadataTypes GetPinDefaultValueType(FName PinLabel) const override;
-	virtual bool IsPinDefaultValueMetadataTypeValid(FName PinLabel, EPCGMetadataTypes DataType) const override;
+	UE_API virtual bool IsPinDefaultValueEnabled(FName PinLabel) const override;
+	UE_API virtual bool IsPinDefaultValueActivated(FName PinLabel) const override;
+	UE_API virtual EPCGMetadataTypes GetPinDefaultValueType(FName PinLabel) const override;
+	UE_API virtual bool IsPinDefaultValueMetadataTypeValid(FName PinLabel, EPCGMetadataTypes DataType) const override;
 #if WITH_EDITOR
-	virtual void SetPinDefaultValue(FName PinLabel, const FString& DefaultValue, bool bCreateIfNeeded = false) override;
-	virtual void ConvertPinDefaultValueMetadataType(FName PinLabel, EPCGMetadataTypes DataType) override;
-	virtual void SetPinDefaultValueIsActivated(FName PinLabel, bool bIsActivated, bool bDirtySettings = true) override;
-	virtual void ResetDefaultValues() override;
+	UE_API virtual void SetPinDefaultValue(FName PinLabel, const FString& DefaultValue, bool bCreateIfNeeded = false) override;
+	UE_API virtual void ConvertPinDefaultValueMetadataType(FName PinLabel, EPCGMetadataTypes DataType) override;
+	UE_API virtual void SetPinDefaultValueIsActivated(FName PinLabel, bool bIsActivated, bool bDirtySettings = true) override;
+	UE_API virtual void ResetDefaultValues() override;
 	virtual FString GetPinInitialDefaultValueString(FName PinLabel) const override { return PCG::Private::MetadataTraits<double>::ZeroValueString(); }
-	virtual FString GetPinDefaultValueAsString(FName PinLabel) const override;
+	UE_API virtual FString GetPinDefaultValueAsString(FName PinLabel) const override;
 #endif // WITH_EDITOR
 
 protected:
-	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override;
+	UE_API virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override;
 	//~End IPCGSettingsDefaultValueProvider interface
 
 public:
 	/** Creates a Param Data with the inline constant default value properties inserted as metadata. */
-	const UPCGParamData* CreateDefaultValueParamData(FPCGContext* Context, FName PinLabel) const;
+	UE_API const UPCGParamData* CreateDefaultValueParamData(FPCGContext* Context, FName PinLabel) const;
 
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Metadata; }
-	virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const override;
-	virtual FText GetNodeTooltipText() const override;
-	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
+	UE_API virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const override;
+	UE_API virtual FText GetNodeTooltipText() const override;
+	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 #endif
 	virtual bool HasFlippedTitleLines() const override { return true; }
 	virtual bool HasDynamicPins() const override { return true; }
-	virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
-	virtual bool DoesPinSupportPassThrough(UPCGPin* InPin) const override;
+	UE_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const override;
+	UE_API virtual bool DoesPinSupportPassThrough(UPCGPin* InPin) const override;
 
 	virtual bool CanCullTaskIfUnwired() const override { return false; }
-	virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const override;
+	UE_API virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const override;
 
 	/** Adds the default values to the Crc for caching. */
-	void AddDefaultValuesToCrc(FArchiveCrc32& Crc32) const;
+	UE_API void AddDefaultValuesToCrc(FArchiveCrc32& Crc32) const;
 
 protected:
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 
 #if WITH_EDITOR
 	/**
 	 * Helper to check if the InputSource property should be hidden to the user.
 	 * NumSources should match the number of InputSource's the node has in its current configuration.
 	 */
-	bool CanEditInputSource(const FProperty* InProperty, int32 NumSources = 1) const;
+	UE_API bool CanEditInputSource(const FProperty* InProperty, int32 NumSources = 1) const;
 #endif // WITH_EDITOR
 	//~End UPCGSettings interface
 
@@ -178,7 +180,7 @@ public:
 	virtual UPCGParamData* CreateDefaultValueParam(FPCGContext* Context, uint32 Index) const { return nullptr; }
 
 	/* Return the current input pin to forward to the output. */
-	uint32 GetInputPinToForward() const;
+	UE_API uint32 GetInputPinToForward() const;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Output", meta = (PCG_Overridable))
 	FPCGAttributePropertyOutputSelector OutputTarget;
@@ -205,14 +207,14 @@ public:
 
 protected:
 	/* Return the type union from incident edges with the support for default values. */
-	EPCGDataType GetInputPinType(uint32 Index) const;
+	UE_API EPCGDataType GetInputPinType(uint32 Index) const;
 
 	/* Return the index of the given input pin label. INDEX_NONE if not found*/
-	uint32 GetInputPinIndex(FName InPinLabel) const;
+	UE_API uint32 GetInputPinIndex(FName InPinLabel) const;
 
 	/* Return the list of all the Input pins */
 	UFUNCTION()
-	TArray<FName> GetOutputDataFromPinOptions() const;
+	UE_API TArray<FName> GetOutputDataFromPinOptions() const;
 
 private:
 	/** Stores the default values for the pins to be used as inline constants. */
@@ -554,3 +556,5 @@ inline bool FPCGMetadataElementBase::DoQuaternaryOp(PCGMetadataOps::FOperationDa
 {
 	return DoNAryOp<InType1, InType2, InType3, InType4>(InOperationData, ForwardAsTuple(std::forward<Callbacks>(InCallbacks)...));
 }
+
+#undef UE_API

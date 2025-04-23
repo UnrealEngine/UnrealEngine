@@ -9,23 +9,27 @@
 
 #include "PushPose.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 DECLARE_CYCLE_STAT_EXTERN(TEXT("AnimNext Task: PushPose"), STAT_AnimNext_Task_PushPose, STATGROUP_AnimNext, ANIMNEXTANIMGRAPH_API);
 
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextPushPoseTask : public FAnimNextEvaluationTask
+struct FAnimNextPushPoseTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextPushPoseTask)
 
 	FAnimNextPushPoseTask() = default;
-	FAnimNextPushPoseTask(const FAnimNextGraphLODPose* InGraphPose);
+	UE_API FAnimNextPushPoseTask(const FAnimNextGraphLODPose* InGraphPose);
 
-	static FAnimNextPushPoseTask Make(const FAnimNextGraphLODPose* InGraphPose);
+	static UE_API FAnimNextPushPoseTask Make(const FAnimNextGraphLODPose* InGraphPose);
 
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
-	FAnimNextPushPoseTask& operator=(const FAnimNextPushPoseTask& Other);
+	UE_API FAnimNextPushPoseTask& operator=(const FAnimNextPushPoseTask& Other);
 
 	const FAnimNextGraphLODPose* GraphPose = nullptr;
 };
+
+#undef UE_API

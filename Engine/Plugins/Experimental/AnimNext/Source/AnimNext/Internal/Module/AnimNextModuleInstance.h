@@ -76,7 +76,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	ANIMNEXT_API void QueueOutputTraitEvent(FAnimNextTraitEventPtr Event);
 
 	// Get the object that this module is bound to
-	ANIMNEXT_API UObject* GetObject() const { return Object; }
+	UObject* GetObject() const { return Object; }
 
 	// Get the module that this instance represents
 	ANIMNEXT_API const UAnimNextModule* GetModule() const;
@@ -124,7 +124,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	// Get tick functions for this module instance
 	ANIMNEXT_API TArrayView<UE::AnimNext::FModuleEventTickFunction> GetTickFunctions();
 
-	ANIMNEXT_API UE::AnimNext::FModuleHandle GetHandle() const { return Handle; }
+	UE::AnimNext::FModuleHandle GetHandle() const { return Handle; }
 
 	// Queue a task to run at a particular module event
 	// @param	InModuleEvent		The event in the module to run the supplied task relative to. If this is NAME_None or not found then the first 'user' event will be used.

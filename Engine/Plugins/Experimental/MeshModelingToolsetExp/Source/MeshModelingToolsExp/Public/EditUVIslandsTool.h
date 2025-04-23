@@ -15,6 +15,8 @@
 #include "ToolDataVisualizer.h"
 #include "EditUVIslandsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLSEXP_API
+
 class FMeshVertexChangeBuilder;
 class UCombinedTransformGizmo;
 class UTransformProxy;
@@ -23,71 +25,71 @@ using UE::Geometry::FDynamicMeshUVOverlay;
 /**
  * ToolBuilder
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UEditUVIslandsToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UEditUVIslandsToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
 
 
-class MESHMODELINGTOOLSEXP_API FUVGroupTopology : public FGroupTopology
+class FUVGroupTopology : public FGroupTopology
 {
 public:
 	TArray<int32> TriIslandGroups;
 	const FDynamicMeshUVOverlay* UVOverlay;
 
 	FUVGroupTopology() {}
-	FUVGroupTopology(const UE::Geometry::FDynamicMesh3* Mesh, uint32 UVLayerIndex, bool bAutoBuild = false);
+	UE_API FUVGroupTopology(const UE::Geometry::FDynamicMesh3* Mesh, uint32 UVLayerIndex, bool bAutoBuild = false);
 
-	void CalculateIslandGroups();
+	UE_API void CalculateIslandGroups();
 
 	virtual int GetGroupID(int32 TriangleID) const override
 	{
 		return TriIslandGroups[TriangleID];
 	}
 
-	UE::Geometry::FFrame3d GetIslandFrame(int32 GroupID, UE::Geometry::FDynamicMeshAABBTree3& AABBTree);
+	UE_API UE::Geometry::FFrame3d GetIslandFrame(int32 GroupID, UE::Geometry::FDynamicMeshAABBTree3& AABBTree);
 };
 
 
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLSEXP_API UEditUVIslandsTool : public UMeshSurfacePointTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UEditUVIslandsTool : public UMeshSurfacePointTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
-	UEditUVIslandsTool();
+	UE_API UEditUVIslandsTool();
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 
 	// UMeshSurfacePointTool API
-	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
-	virtual void OnBeginDrag(const FRay& Ray) override;
-	virtual void OnUpdateDrag(const FRay& Ray) override;
-	virtual void OnEndDrag(const FRay& Ray) override;
-	virtual void OnCancelDrag() override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
+	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
+	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
+	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
+	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual void OnCancelDrag() override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 	// IClickDragBehaviorTarget API
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -114,7 +116,7 @@ protected:
 	TObjectPtr<UPolygonSelectionMechanic> SelectionMechanic;
 
 	bool bSelectionStateDirty = false;
-	void OnSelectionModifiedEvent();
+	UE_API void OnSelectionModifiedEvent();
 
 	UPROPERTY()
 	TObjectPtr<UCombinedTransformGizmo> TransformGizmo = nullptr;
@@ -122,12 +124,12 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UTransformProxy> TransformProxy = nullptr;
 
-	void OnGizmoTransformBegin(UTransformProxy* TransformProxy);
-	void OnGizmoTransformUpdate(UTransformProxy* TransformProxy, FTransform Transform);
-	void OnGizmoTransformEnd(UTransformProxy* TransformProxy);
+	UE_API void OnGizmoTransformBegin(UTransformProxy* TransformProxy);
+	UE_API void OnGizmoTransformUpdate(UTransformProxy* TransformProxy, FTransform Transform);
+	UE_API void OnGizmoTransformEnd(UTransformProxy* TransformProxy);
 
 	// realtime visualization
-	void OnDynamicMeshComponentChanged();
+	UE_API void OnDynamicMeshComponentChanged();
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
 	// camera state at last render
@@ -140,13 +142,13 @@ protected:
 	double UVTranslateScale;
 	UE::Geometry::FFrame3d InitialGizmoFrame;
 	FVector3d InitialGizmoScale;
-	void ComputeUpdate_Gizmo();
+	UE_API void ComputeUpdate_Gizmo();
 
 	FUVGroupTopology Topology;
-	void PrecomputeTopology();
+	UE_API void PrecomputeTopology();
 
 	FDynamicMeshAABBTree3 MeshSpatial;
-	FDynamicMeshAABBTree3& GetSpatial();
+	UE_API FDynamicMeshAABBTree3& GetSpatial();
 	bool bSpatialDirty;
 
 
@@ -163,13 +165,14 @@ protected:
 		TArray<FVector2f> InitialPositions;
 	};
 	TArray<FEditIsland> ActiveIslands;
-	void UpdateUVTransformFromSelection(const FGroupTopologySelection& Selection);
+	UE_API void UpdateUVTransformFromSelection(const FGroupTopologySelection& Selection);
 
 	FMeshVertexChangeBuilder* ActiveVertexChange;
-	void BeginChange();
-	void EndChange();
-	void UpdateChangeFromROI(bool bFinal);
+	UE_API void BeginChange();
+	UE_API void EndChange();
+	UE_API void UpdateChangeFromROI(bool bFinal);
 
-	void OnMaterialSettingsChanged();
+	UE_API void OnMaterialSettingsChanged();
 };
 
+#undef UE_API

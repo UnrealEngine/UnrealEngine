@@ -16,11 +16,13 @@
 
 #include "MuR/ImageDataStorage.h"
 
+#define UE_API MUTABLERUNTIME_API
+
 namespace mu
 {
     /** 2D image resource with mipmaps.
 	*/
-    class MUTABLERUNTIME_API FImage : public FResource
+    class FImage : public FResource
 	{
 	public:
 
@@ -28,7 +30,7 @@ namespace mu
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
 
-		FImage();
+		UE_API FImage();
 
 		//! Constructor from the size and format.
 		//! It will allocate the memory for the image, but its content will be undefined.
@@ -38,58 +40,58 @@ namespace mu
         //!         base level. It must be a number between 1 and the maximum possible levels, which
         //!         depends on the image size.
         //! \param format Pixel format.
-		FImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
+		UE_API FImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
 
 		/** Create a new empty image that repreents an external resource image. */
-		static TSharedPtr<FImage> CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad);
+		static UE_API TSharedPtr<FImage> CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad);
 
 		//! Serialisation
-		static void Serialise( const FImage*, FOutputArchive& );
-		static TSharedPtr<FImage> StaticUnserialise( FInputArchive& );
+		static UE_API void Serialise( const FImage*, FOutputArchive& );
+		static UE_API TSharedPtr<FImage> StaticUnserialise( FInputArchive& );
 
 		// Resource interface
-		int32 GetDataSize() const override;
+		UE_API int32 GetDataSize() const override;
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 
 		/** */
-		void Init(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
+		UE_API void Init(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
 
 		/** Clear the image to black colour. */
-		void InitToBlack();
+		UE_API void InitToBlack();
 
 		/** Return true if this is a reference to an engine image. */
-		bool IsReference() const;
+		UE_API bool IsReference() const;
 
 		/** If true, this is a reference that must be resolved at compile time. */
-		bool IsForceLoad() const;
+		UE_API bool IsForceLoad() const;
 
 		/** Return the id of the engine referenced texture. Only valid if IsReference. */
-		uint32 GetReferencedTexture() const;
+		UE_API uint32 GetReferencedTexture() const;
 
 		//! Return the width of the image.
-        uint16 GetSizeX() const;
+        UE_API uint16 GetSizeX() const;
 
 		//! Return the height of the image.
-        uint16 GetSizeY() const;
+        UE_API uint16 GetSizeY() const;
 
-		const FImageSize& GetSize() const;
+		UE_API const FImageSize& GetSize() const;
 
 		//! Return the pixel format of the image.
-		EImageFormat GetFormat() const;
+		UE_API EImageFormat GetFormat() const;
 
 		//! Return the number of levels of detail (mipmaps) in the texture. The base lavel is also
 		//! counted, so the minimum is 1.
-		int32 GetLODCount() const;
+		UE_API int32 GetLODCount() const;
 
 		//! Return a pointer to a instance-owned buffer where the image pixels are.
-        const uint8* GetLODData(int32 LODIndex) const;
-        uint8* GetLODData(int32 LODIndex);
+        UE_API const uint8* GetLODData(int32 LODIndex) const;
+        UE_API uint8* GetLODData(int32 LODIndex);
 
         //! Return the size in bytes of a specific LOD of the image.
-        int32 GetLODDataSize(int32 LODIndex) const;
+        UE_API int32 GetLODDataSize(int32 LODIndex) const;
 		
 	public:
 
@@ -188,10 +190,10 @@ namespace mu
 
 
 		//!
-		void Serialise(FOutputArchive&) const;
+		UE_API void Serialise(FOutputArchive&) const;
 
 		//!
-		void Unserialise(FInputArchive&);
+		UE_API void Unserialise(FInputArchive&);
 
 		//!
 		inline bool operator==(const FImage& Other) const
@@ -204,43 +206,43 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 
 		//! Sample the image and return an RGB colour.
-		FVector4f Sample(FVector2f Coords) const;
+		UE_API FVector4f Sample(FVector2f Coords) const;
 
 		//! Calculate the size of the image data in bytes, regardless of what is allocated in
 		//! m_data, only using the image descriptions. For non-block-compressed images, it returns
 		//! 0.
-		static int32 CalculateDataSize(int32 SizeX, int32 SizeY, int32 LodCount, EImageFormat Format);
+		static UE_API int32 CalculateDataSize(int32 SizeX, int32 SizeY, int32 LodCount, EImageFormat Format);
 
 		//! Calculate the size in pixels of a particular mipmap of this image. The size doesn't
 		//! include pixels necessary for completing blocks in block-compressed formats.
-		FIntVector2 CalculateMipSize(int32 LOD) const;
+		UE_API FIntVector2 CalculateMipSize(int32 LOD) const;
 
 		//! Return a pointer to the beginning of the data for a particular mip.
-		uint8* GetMipData(int32 Mip);
-		const uint8* GetMipData(int32 Mip) const;
+		UE_API uint8* GetMipData(int32 Mip);
+		UE_API const uint8* GetMipData(int32 Mip) const;
 		
 		//! Return the size of the resident mips. for block-compressed images the result is the same as in CalculateDataSize()
 		//! for non-block-compressed images, the sizes encoded in the image data is used to compute the final size.
-		int32 GetMipsDataSize() const;
+		UE_API int32 GetMipsDataSize() const;
 
 		//! See if all the pixels in the image are equal and return the colour.
-		bool IsPlainColour(FVector4f& Colour) const;
+		UE_API bool IsPlainColour(FVector4f& Colour) const;
 
 		//! See if all the pixels in the alpha channel are the max value of the pixel format
 		//! (white).
-		bool IsFullAlpha() const;
+		UE_API bool IsFullAlpha() const;
 
 		//! Reduce the LODs of the image to the given amount. Don't do anything if there are already 
 		//! less LODs than specified.
-		void ReduceLODsTo(int32 NewLODCount);
-		void ReduceLODs(int32 LODsToSkip);
+		UE_API void ReduceLODsTo(int32 NewLODCount);
+		UE_API void ReduceLODs(int32 LODsToSkip);
 
 		//! Calculate the number of mipmaps for a particular image size.
-		static int32 GetMipmapCount(int32 SizeX, int32 SizeY);
+		static UE_API int32 GetMipmapCount(int32 SizeX, int32 SizeY);
 
 		//! Get the rect inside the image bounding the non-black content of the image.
-		void GetNonBlackRect(FImageRect& OutRect) const;
-		void GetNonBlackRect_Reference(FImageRect& OutRect) const;
+		UE_API void GetNonBlackRect(FImageRect& OutRect) const;
+		UE_API void GetNonBlackRect_Reference(FImageRect& OutRect) const;
 	};
 
 	/** This struct contains image operations that may need to allocate and free temporary images to work.
@@ -417,3 +419,4 @@ namespace mu
 
 }
 
+#undef UE_API

@@ -6,11 +6,13 @@
 
 #include "SunAngleSequence.generated.h"
 
+#define UE_API DAYSEQUENCE_API
+
 /**
  * A procedural sequence that linearly animates the sun.
  */
 USTRUCT()
-struct DAYSEQUENCE_API FSunAngleSequence : public FProceduralDaySequence
+struct FSunAngleSequence : public FProceduralDaySequence
 {
 	GENERATED_BODY()
 
@@ -22,5 +24,7 @@ struct DAYSEQUENCE_API FSunAngleSequence : public FProceduralDaySequence
 
 private:
 	
-	virtual void BuildSequence(UProceduralDaySequenceBuilder* InBuilder) override;
+	UE_API virtual void BuildSequence(UProceduralDaySequenceBuilder* InBuilder) override;
 };
+
+#undef UE_API

@@ -7,17 +7,19 @@
 
 #include "IAudioMotorSim.generated.h"
 
+#define UE_API AUDIOMOTORSIM_API
+
 struct FAudioMotorSimConfigData;
 struct FAudioMotorSimInputContext;
 struct FAudioMotorSimRuntimeContext;
 
-UINTERFACE(BlueprintType, NotBlueprintable)
+UINTERFACE(MinimalAPI, BlueprintType, NotBlueprintable)
 class UAudioMotorSim : public UInterface
 {
 	GENERATED_UINTERFACE_BODY()
 };
 
-class AUDIOMOTORSIM_API IAudioMotorSim
+class IAudioMotorSim
 {
 	GENERATED_IINTERFACE_BODY()
 
@@ -35,19 +37,19 @@ public:
 	virtual void ConfigMotorSim(const FInstancedStruct& InConfigData) {};
 };
 
-UCLASS(Abstract, Blueprintable, EditInlineNew, Category = "AudioMotorSim", hideCategories = (Activation, AssetUserData, ComponentReplication, Cooking, Navigation, Replication, Tags, Variable), meta=(BlueprintSpawnableComponent))
-class AUDIOMOTORSIM_API UAudioMotorSimComponent : public UActorComponent, public IAudioMotorSim
+UCLASS(MinimalAPI, Abstract, Blueprintable, EditInlineNew, Category = "AudioMotorSim", hideCategories = (Activation, AssetUserData, ComponentReplication, Cooking, Navigation, Replication, Tags, Variable), meta=(BlueprintSpawnableComponent))
+class UAudioMotorSimComponent : public UActorComponent, public IAudioMotorSim
 {
 	GENERATED_BODY()
 
 public:
-	UAudioMotorSimComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UAudioMotorSimComponent(const FObjectInitializer& ObjectInitializer);
 	
-	virtual void BeginPlay() override;
+	UE_API virtual void BeginPlay() override;
 
-	virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) override;
+	UE_API virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) override;
 
-	virtual void Reset() override;
+	UE_API virtual void Reset() override;
 
 	virtual bool GetEnabled() override { return bEnabled; }
 	
@@ -57,17 +59,17 @@ public:
 	* @return				Vestigial, does nothing.
 	*/
 	UFUNCTION(BlueprintImplementableEvent, Category = "AudioMotorSim", DisplayName = "OnUpdate")
-	bool BP_Update(UPARAM(ref) FAudioMotorSimInputContext& Input, UPARAM(ref) FAudioMotorSimRuntimeContext& RuntimeInfo);
+	UE_API bool BP_Update(UPARAM(ref) FAudioMotorSimInputContext& Input, UPARAM(ref) FAudioMotorSimRuntimeContext& RuntimeInfo);
 	
 	// Called when something Resets this component
 	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, Category="AudioMotorSim", DisplayName = "OnReset")
-	void BP_Reset();
+	UE_API void BP_Reset();
 	
 	// controls whether this will run its update function
 	UFUNCTION(BlueprintCallable, Category="AudioMotorSim")
-	void SetEnabled(bool bNewEnabled);
+	UE_API void SetEnabled(bool bNewEnabled);
 
-	virtual void ConfigMotorSim(const FInstancedStruct& InConfigData) override;
+	UE_API virtual void ConfigMotorSim(const FInstancedStruct& InConfigData) override;
 
 #if WITH_EDITORONLY_DATA
 	// Input data after running this component
@@ -78,7 +80,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "DebugInfo")
 	FAudioMotorSimRuntimeContext CachedRuntimeInfo;
 
-	virtual void GetCachedData(FAudioMotorSimInputContext& OutInput, FAudioMotorSimRuntimeContext& OutRuntimeInfo);
+	UE_API virtual void GetCachedData(FAudioMotorSimInputContext& OutInput, FAudioMotorSimRuntimeContext& OutRuntimeInfo);
 #endif
 
 	// will only update if enabled
@@ -88,3 +90,5 @@ public:
 private:
 	bool bUpdateImplemented = true;
 };
+
+#undef UE_API

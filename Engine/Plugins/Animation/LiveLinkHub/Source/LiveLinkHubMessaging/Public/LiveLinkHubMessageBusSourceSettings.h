@@ -7,8 +7,8 @@
 #include "LiveLinkHubMessageBusSourceSettings.generated.h"
 
 /** Class used to allow customizing the default behavior of LiveLinkHub sources and more generally to allow quickly identifying if a source is a LLH instance. */
-UCLASS()
-class LIVELINKHUBMESSAGING_API ULiveLinkHubMessageBusSourceSettings : public ULiveLinkMessageBusSourceSettings
+UCLASS(MinimalAPI)
+class ULiveLinkHubMessageBusSourceSettings : public ULiveLinkMessageBusSourceSettings
 {
 public:
 	GENERATED_BODY()

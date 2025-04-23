@@ -14,7 +14,7 @@ class FGainMatrix;
 class FSoundWaveProxy;
 
 USTRUCT()
-struct HARMONIXDSP_API FTimeStretchConfig
+struct FTimeStretchConfig
 {
 	GENERATED_BODY()
 
@@ -36,7 +36,7 @@ public:
 	float OriginalTempo = 120.0f;
 };
 
-class HARMONIXDSP_API IStretcherAndPitchShifter
+class IStretcherAndPitchShifter
 {
 public:
 	IStretcherAndPitchShifter(FName InFactoryName) : MyFactoryName(InFactoryName) {}

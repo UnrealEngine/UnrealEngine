@@ -9,7 +9,7 @@
 
 /** Describes path request along one ZoneGraph lane. If the NextLaneHandle is set, lane is changed when path finishes. */
 USTRUCT()
-struct MASSZONEGRAPHNAVIGATION_API FZoneGraphShortPathRequest
+struct FZoneGraphShortPathRequest
 {
 	GENERATED_BODY()
 

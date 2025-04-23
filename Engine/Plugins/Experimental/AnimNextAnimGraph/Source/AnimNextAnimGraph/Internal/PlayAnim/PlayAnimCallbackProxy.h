@@ -40,7 +40,7 @@ class UPlayAnimCallbackProxy : public UObject
 		FAnimNextInjectionBlendSettings BlendOutSettings = FAnimNextInjectionBlendSettings());
 
 	UFUNCTION(BlueprintCallable, meta=(BlueprintInternalUseOnly = "true", DeprecatedFunction, DeprecatedMessage="Please use Inject instead."))
-	static ANIMNEXTANIMGRAPH_API UPlayAnimCallbackProxy* CreateProxyObjectForPlayAsset(
+	static UPlayAnimCallbackProxy* CreateProxyObjectForPlayAsset(
 		UAnimNextComponent* AnimNextComponent,
 		FName SiteName,
 		UObject* Object,

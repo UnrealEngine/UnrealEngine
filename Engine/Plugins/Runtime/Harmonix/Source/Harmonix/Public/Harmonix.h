@@ -6,7 +6,9 @@
 
 #include "Harmonix.generated.h"
 
-class HARMONIX_API FHarmonixModule : public IModuleInterface
+#define UE_API HARMONIX_API
+
+class FHarmonixModule : public IModuleInterface
 {
 public:
 	static inline FHarmonixModule& Get()
@@ -15,8 +17,8 @@ public:
 	}
 
 	/** IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	/* 
 	 * User Experience Offset Ms is the number of milliseconds between the "smoothed 
@@ -134,8 +136,8 @@ private:
 	float VideoLatencyMs = 0.0f;
 };
 
-UCLASS()
-class HARMONIX_API UHarmonixBlueprintUtil : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UHarmonixBlueprintUtil : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -160,3 +162,5 @@ public:
 		return FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs(); 
 	}
 };
+
+#undef UE_API

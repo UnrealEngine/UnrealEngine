@@ -10,7 +10,7 @@
 
 class IDatasmithLevelSequenceElement;
 
-class DATASMITHCORE_API IDatasmithBaseAnimationElement : public IDatasmithElement
+class IDatasmithBaseAnimationElement : public IDatasmithElement
 {
 public:
 	virtual bool IsSubType( const EDatasmithElementAnimationSubType AnimSubType ) const = 0;
@@ -23,7 +23,7 @@ public:
 };
 
 /** IDatasmithTransformAnimationElement holds the frames for an actor transform animation */
-class DATASMITHCORE_API IDatasmithTransformAnimationElement : public IDatasmithBaseAnimationElement
+class IDatasmithTransformAnimationElement : public IDatasmithBaseAnimationElement
 {
 public:
 	virtual ~IDatasmithTransformAnimationElement() {}
@@ -54,7 +54,7 @@ public:
 };
 
 /** IDatasmithVisibilityAnimationElement holds the frames for an actor's visibility animation */
-class DATASMITHCORE_API IDatasmithVisibilityAnimationElement : public IDatasmithBaseAnimationElement
+class IDatasmithVisibilityAnimationElement : public IDatasmithBaseAnimationElement
 {
 public:
 	virtual ~IDatasmithVisibilityAnimationElement() {}
@@ -85,7 +85,7 @@ public:
 };
 
 /** IDatasmithSubsequenceAnimationElement holds a reference to a IDatasmithLevelSequenceElement, to be played as a subsequence */
-class DATASMITHCORE_API IDatasmithSubsequenceAnimationElement : public IDatasmithBaseAnimationElement
+class IDatasmithSubsequenceAnimationElement : public IDatasmithBaseAnimationElement
 {
 public:
 	virtual ~IDatasmithSubsequenceAnimationElement() {}
@@ -116,7 +116,7 @@ public:
 };
 
 /** IDatasmithLevelSequenceElement holds a set of animations */
-class DATASMITHCORE_API IDatasmithLevelSequenceElement : public IDatasmithElement
+class IDatasmithLevelSequenceElement : public IDatasmithElement
 {
 public:
 	virtual ~IDatasmithLevelSequenceElement() {}

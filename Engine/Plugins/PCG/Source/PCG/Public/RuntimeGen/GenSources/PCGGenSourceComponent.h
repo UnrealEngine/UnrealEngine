@@ -8,6 +8,8 @@
 
 #include "PCGGenSourceComponent.generated.h"
 
+#define UE_API PCG_API
+
 namespace EEndPlayReason { enum Type : int; }
 
 class FPCGGenSourceManager;
@@ -15,8 +17,8 @@ class FPCGGenSourceManager;
 /**
  * UPCGGenSourceComponent makes the actor this is attached to act as a PCG runtime generation source.
  */
-UCLASS(BlueprintType, ClassGroup = (Procedural), DisplayName = "PCG Generation Source", meta = (BlueprintSpawnableComponent, PrioritizeCategories = "PCG"))
-class PCG_API UPCGGenSourceComponent : public UActorComponent, public IPCGGenSourceBase
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), DisplayName = "PCG Generation Source", meta = (BlueprintSpawnableComponent, PrioritizeCategories = "PCG"))
+class UPCGGenSourceComponent : public UActorComponent, public IPCGGenSourceBase
 {
 	GENERATED_BODY()
 
@@ -25,22 +27,24 @@ class PCG_API UPCGGenSourceComponent : public UActorComponent, public IPCGGenSou
 
 public:
 	//~Begin UActorComponent Interface
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void OnComponentCreated() override;
-	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void OnComponentCreated() override;
+	UE_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	//~End UActorComponent Interface
 
 	//~Begin IPCGGenSourceInterface
 	/** Returns the world space position of this gen source. */
-	virtual TOptional<FVector> GetPosition() const override;
+	UE_API virtual TOptional<FVector> GetPosition() const override;
 
 	/** Returns the normalized forward vector of this gen source. */
-	virtual TOptional<FVector> GetDirection() const override;
+	UE_API virtual TOptional<FVector> GetDirection() const override;
 	//~End IPCGGenSourceInterface
 
 protected:
-	FPCGGenSourceManager* GetGenSourceManager() const;
+	UE_API FPCGGenSourceManager* GetGenSourceManager() const;
 };
+
+#undef UE_API

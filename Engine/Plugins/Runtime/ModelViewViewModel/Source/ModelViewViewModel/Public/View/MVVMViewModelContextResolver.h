@@ -7,6 +7,8 @@
 
 #include "MVVMViewModelContextResolver.generated.h"
 
+#define UE_API MODELVIEWVIEWMODEL_API
+
 class UMVVMView;
 class UMVVMViewClass;
 class UUserWidget;
@@ -14,8 +16,8 @@ class UUserWidget;
 /**
  * Shared data to find or create a ViewModel at runtime.
  */
-UCLASS(Abstract, Blueprintable, EditInlineNew, DisplayName = "Viewmodel Resolver")
-class MODELVIEWVIEWMODEL_API UMVVMViewModelContextResolver : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable, EditInlineNew, DisplayName = "Viewmodel Resolver")
+class UMVVMViewModelContextResolver : public UObject
 {
 	GENERATED_BODY()
 
@@ -26,7 +28,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Viewmodel", meta = (DisplayName = "Create Instance"))
-	TScriptInterface<INotifyFieldValueChanged> K2_CreateInstance(const UClass* ExpectedType, const UUserWidget* UserWidget) const;
+	UE_API TScriptInterface<INotifyFieldValueChanged> K2_CreateInstance(const UClass* ExpectedType, const UUserWidget* UserWidget) const;
 
 	virtual void DestroyInstance(const UObject* ViewModel, const UMVVMView* View) const
 	{
@@ -34,11 +36,11 @@ public:
 	}
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Viewmodel", meta = (DisplayName = "Destroy Instance"))
-	void K2_DestroyInstance(const UObject* ViewModel, const UMVVMView* View) const;
+	UE_API void K2_DestroyInstance(const UObject* ViewModel, const UMVVMView* View) const;
 
 public:
 #if WITH_EDITOR
-	virtual bool DoesSupportViewModelClass(const UClass* Class) const;
+	UE_API virtual bool DoesSupportViewModelClass(const UClass* Class) const;
 #endif
 
 private:
@@ -52,3 +54,5 @@ private:
 	TArray<FSoftClassPath> DeniedViewModelClasses;
 #endif
 };
+
+#undef UE_API

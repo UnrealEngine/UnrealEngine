@@ -7,9 +7,11 @@
 
 #include "DataSourceFilterSet.generated.h"
 
+#define UE_API SOURCEFILTERINGTRACE_API
+
 /** Engine implementation of IDataSourceFilterSetInterface */
-UCLASS(NotBlueprintable)
-class SOURCEFILTERINGTRACE_API UDataSourceFilterSet : public UDataSourceFilter, public IDataSourceFilterSetInterface
+UCLASS(MinimalAPI, NotBlueprintable)
+class UDataSourceFilterSet : public UDataSourceFilter, public IDataSourceFilterSetInterface
 {
 	friend class USourceFilterCollection;
 	friend class FSourceFilterManager;
@@ -18,17 +20,17 @@ class SOURCEFILTERINGTRACE_API UDataSourceFilterSet : public UDataSourceFilter, 
 	GENERATED_BODY()
 public:	
 	const TArray<TObjectPtr<UDataSourceFilter>>& GetFilters() const { return Filters; }
-	void SetFilterMode(EFilterSetMode InMode);
+	UE_API void SetFilterMode(EFilterSetMode InMode);
 
 	/** Begin IDataSourceFilterSetInterface overrides */
-	virtual EFilterSetMode GetFilterSetMode() const override;
+	UE_API virtual EFilterSetMode GetFilterSetMode() const override;
 	/** Begin IDataSourceFilterSetInterface overrides */
 
 	/** Begin UDataSourceFilter overrides */
-	virtual void SetEnabled(bool bState) override;
+	UE_API virtual void SetEnabled(bool bState) override;
 protected:
-	virtual bool DoesActorPassFilter_Internal(const AActor* InActor) const override;
-	virtual void GetDisplayText_Internal(FText& OutDisplayText) const override;
+	UE_API virtual bool DoesActorPassFilter_Internal(const AActor* InActor) const override;
+	UE_API virtual void GetDisplayText_Internal(FText& OutDisplayText) const override;
 	/** End UDataSourceFilter overrides */
 
 protected:
@@ -40,3 +42,5 @@ protected:
 	UPROPERTY()
 	EFilterSetMode Mode;
 };
+
+#undef UE_API
