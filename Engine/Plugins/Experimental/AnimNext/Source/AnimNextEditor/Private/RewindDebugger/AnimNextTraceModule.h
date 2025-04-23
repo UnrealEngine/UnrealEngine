@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "RewindDebugger/AnimNextTrace.h"
+
+#if ANIMNEXT_TRACE_ENABLED
 #include "CoreMinimal.h"
 #include "TraceServices/ModuleService.h"
 
@@ -20,4 +23,5 @@ public:
 private:
 	static FName ModuleName;
 };
+#endif //ANIMNEXT_TRACE_ENABLED
 

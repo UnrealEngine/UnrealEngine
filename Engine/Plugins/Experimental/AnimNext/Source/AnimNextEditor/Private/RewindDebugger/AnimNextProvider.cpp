@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextProvider.h"
+#if ANIMNEXT_TRACE_ENABLED
 #include "ObjectTrace.h"
 
 FName FAnimNextProvider::ProviderName("AnimNextProvider");
@@ -103,3 +104,4 @@ void FAnimNextProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<
 }
 
 #undef LOCTEXT_NAMESPACE
+#endif // ANIMNEXT_TRACE_ENABLED

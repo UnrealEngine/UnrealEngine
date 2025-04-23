@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "RewindDebugger/AnimNextTrace.h"
+
+#if ANIMNEXT_TRACE_ENABLED
 #include "Engine/EngineBaseTypes.h"
 #include "Model/PointTimeline.h"
 #include "Containers/Map.h"
@@ -73,3 +76,4 @@ private:
 	TMap<uint64, TArray<TSharedRef<FDataInterfaceData>>> HostToChildDataMap;
 	TMap<uint32, FPropertyDescriptionData> HashToPropertyDescriptionDataMap;
 };
+#endif //ANIMNEXT_TRACE_ENABLED

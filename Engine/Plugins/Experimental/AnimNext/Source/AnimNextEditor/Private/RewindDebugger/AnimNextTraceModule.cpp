@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextTraceModule.h"
+
+#if ANIMNEXT_TRACE_ENABLED
 #include "AnimNextProvider.h"
 #include "AnimNextAnalyzer.h"
 
@@ -29,4 +31,4 @@ void FAnimNextTraceModule::GenerateReports(const TraceServices::IAnalysisSession
 {
 
 }
-
+#endif //ANIMNEXT_TRACE_ENABLED

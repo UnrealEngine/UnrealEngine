@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "RewindDebugger/AnimNextTrace.h"
+
+#if ANIMNEXT_TRACE_ENABLED
 #include "Trace/Analyzer.h"
 
 class FAnimNextProvider;
@@ -27,3 +30,4 @@ private:
 	TraceServices::IAnalysisSession& Session;
 	FAnimNextProvider& Provider;
 };
+#endif // ANIMNEXT_TRACE_ENABLED

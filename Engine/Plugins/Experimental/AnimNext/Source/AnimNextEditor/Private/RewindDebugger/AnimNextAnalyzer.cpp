@@ -2,6 +2,8 @@
 
 #include "AnimNextAnalyzer.h"
 
+#if ANIMNEXT_TRACE_ENABLED
+
 #include "HAL/LowLevelMemTracker.h"
 #include "Serialization/MemoryReader.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -66,3 +68,4 @@ bool FAnimNextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 
 	return true;
 }
+#endif // ANIMNEXT_TRACE_ENABLED
