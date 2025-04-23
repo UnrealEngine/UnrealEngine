@@ -739,7 +739,6 @@ namespace UnrealBuildTool
 			_hordeConfig = new();
 
 			ConfigHierarchy engineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectDir, BuildHostPlatform.Current.Platform);
-			ConfigHierarchySection section = engineIni.FindSection(provider);
 			_hordeConfig.LoadConfigProvider(engineIni, provider);
 
 			if (provider == ProviderPrefix)

@@ -27,7 +27,8 @@ namespace UnrealBuildTool
 		public IServer? Server { get; private set; }
 		ISessionServer? _session;
 		object _sessionLock = new();
-		ICacheClient? _cacheClient;
+		IEnumerable<UnrealBuildAcceleratorCacheConfig> _cacheConfigs = [];
+		Dictionary<UnrealBuildAcceleratorCacheConfig, ICacheClient> _cacheClients = [];
 		EpicGames.UBA.ILogger? _ubaLogger;
 		readonly List<IUBAAgentCoordinator> _agentCoordinators = new();
 		DirectoryReference? _rootDirRef;
@@ -66,8 +67,11 @@ namespace UnrealBuildTool
 		{
 			if (disposing)
 			{
-				_cacheClient?.Dispose();
-				_cacheClient = null;
+				foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> item in _cacheClients)
+				{
+					item.Value.Dispose();
+				}
+				_cacheClients.Clear();
 				_session?.Dispose();
 				_session = null;
 				_threadedLogger.Dispose();
@@ -125,15 +129,19 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(UBAConfig);
 			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
 
+			bool bAnyHotReload = false;
 			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
 				ConfigCache.ReadSettings(targetDescriptor.ProjectFile?.Directory, BuildHostPlatform.Current.Platform, UBAConfig);
-				if (targetDescriptor.HotReloadMode != HotReloadMode.Disabled)
-				{
-					UBAConfig.CacheServer = null; // Disable cache server when using hot reload path (there would likely never be any cache hits anyway
-				}
+				bAnyHotReload = bAnyHotReload || targetDescriptor.HotReloadMode != HotReloadMode.Disabled;
 				targetDescriptor.AdditionalArguments.ApplyTo(this);
 				targetDescriptor.AdditionalArguments.ApplyTo(UBAConfig);
+			}
+
+			// Disable cache server when using hot reload path (there would likely never be any cache hits anyway
+			if (!bAnyHotReload)
+			{
+				LoadCacheConfigs(targetDescriptors);
 			}
 
 			if (UBAConfig.bUseCrypto)
@@ -143,6 +151,34 @@ namespace UnrealBuildTool
 
 			_agentCoordinators.AddRange(UBAAgentCoordinatorHorde.Init(logger, this, targetDescriptors, UBAConfig, ref _remoteConnectionMode));
 			_threadedLogger = new ThreadedLogger(logger);
+		}
+
+		private void LoadCacheConfigs(IEnumerable<TargetDescriptor> targetDescriptors)
+		{
+			const string ProviderPrefix = "Uba.CacheProvider";
+
+			IEnumerable<string> providers = Unreal.IsBuildMachine()
+			? [.. UBAConfig.BuildMachineCacheProviders, .. UBAConfig.IniBuildMachineCacheProviders]
+			: [.. UBAConfig.CacheProviders, .. UBAConfig.IniCacheProviders];
+
+			if (!providers.Any())
+			{
+				providers = [ProviderPrefix];
+			}
+
+			List<UnrealBuildAcceleratorCacheConfig> configs = [];
+			foreach (string provider in providers.Distinct().Where(x => x.StartsWith(ProviderPrefix)))
+			{
+				foreach (DirectoryReference? projectDir in targetDescriptors.Select(x => x.ProjectFile?.Directory))
+				{
+					UnrealBuildAcceleratorCacheConfig config = new UnrealBuildAcceleratorCacheConfig();
+					ConfigHierarchy engineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectDir, BuildHostPlatform.Current.Platform);
+					config.LoadConfigProvider(engineIni, provider);
+					configs.Add(config);
+				}
+			}
+
+			_cacheConfigs = configs.DistinctBy(x => x.CacheServer).Where(x => !String.IsNullOrEmpty(x.CacheServer));
 		}
 
 		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink)
@@ -271,20 +307,41 @@ namespace UnrealBuildTool
 					uint bucket = _executor.GetCacheBucket(action);
 					ulong rootsHandle = _executor.GetActionRootsHandle(action);
 
-					FetchFromCacheResult result = _executor._cacheClient!.FetchFromCache(rootsHandle, bucket, startInfo);
-					int exitCode = 0;
-					RemoveLogLineSpam(result.LogLines);
-					if (result.Success && action.bForceWarningsAsError && result.LogLines.Any(x => x.Contains("): warning: ")))
+					IEnumerable<KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient>> cacheClients;
+					if (_executor.UBAConfig.bCacheShuffle && _executor._cacheClients.Count > 1)
 					{
-						result = new(true, result.LogLines.Select(x => x.Replace("): warning: ", "): error: ", StringComparison.OrdinalIgnoreCase)).ToList());
-						exitCode = 1;
-						++_executor._errorCount;
+						KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient>[] array = [.. _executor._cacheClients];
+						Random r = new Random();
+						r.Shuffle(array);
+						cacheClients = array;
 					}
-					if (result.Success)
+					else
 					{
-						_executor.DecrementCacheableAction();
+						cacheClients = _executor._cacheClients;
 					}
-					return new ActionArtifactResult(result.Success, result.LogLines, exitCode);
+
+					foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> item in cacheClients)
+					{
+						if (item.Key.bRequireVfs && !action.RootPaths.bUseVfs)
+						{
+							continue;
+						}
+						FetchFromCacheResult result = item.Value.FetchFromCache(rootsHandle, bucket, startInfo);
+						int exitCode = 0;
+						RemoveLogLineSpam(result.LogLines);
+						if (result.Success && action.bForceWarningsAsError && result.LogLines.Any(x => x.Contains("): warning: ")))
+						{
+							result = new(true, result.LogLines.Select(x => x.Replace("): warning: ", "): error: ", StringComparison.OrdinalIgnoreCase)).ToList());
+							exitCode = 1;
+							++_executor._errorCount;
+						}
+						if (result.Success)
+						{
+							_executor.DecrementCacheableAction();
+							return new ActionArtifactResult(result.Success, result.LogLines, exitCode);
+						}
+					}
+					return new ActionArtifactResult(false, [], 0);
 				}, cancellationToken, TaskCreationOptions.LongRunning | TaskCreationOptions.PreferFairness, TaskScheduler.Default);
 			}
 
@@ -331,16 +388,7 @@ namespace UnrealBuildTool
 				UBAConfig.bAllowRetry = true;
 			}
 
-			if (!String.IsNullOrEmpty(UBAConfig.CacheServer))
-			{
-				foreach (LinkedAction action in inputActions)
-				{
-					if (action.ArtifactMode.HasFlag(ArtifactMode.Enabled))
-					{
-						++_cacheableActionsLeft;
-					}
-				}
-			}
+			_cacheableActionsLeft = inputActions.Count(x => x.ArtifactMode.HasFlag(ArtifactMode.Enabled));
 
 			PrintConfiguration();
 			await WriteActionOutputFileAsync(inputActions);
@@ -417,7 +465,7 @@ namespace UnrealBuildTool
 
 				string arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
 				FileReference configFile = FileReference.Combine(UbaBinariesDir, "UbaHost.toml");
-				var config = EpicGames.UBA.IConfig.LoadConfig(configFile.FullName);
+				IConfig config = EpicGames.UBA.IConfig.LoadConfig(configFile.FullName);
 				if (!String.IsNullOrEmpty(UBAConfig.CompressionLevel))
 				{
 					config.AddValue("Storage", "CompressionLevel", UBAConfig.CompressionLevel);
@@ -436,36 +484,37 @@ namespace UnrealBuildTool
 
 							OnSessionCreated?.Invoke(_session);
 
-							_cacheClient = ICacheClient.CreateCacheClient(_session, UBAConfig.bReportCacheMissReason, "", _cacheableActionsLeft != 0 ? GetCacheClientHint() : "");
-
-							if (_cacheableActionsLeft != 0)
+							if (_cacheableActionsLeft != 0 && _cacheConfigs.Any())
 							{
-								string[] nameAndPort = UBAConfig.CacheServer!.Split(':');
-								int port = 1347;
-								if (nameAndPort.Length > 1)
-								{
-									port = Int32.Parse(nameAndPort[1]);
-								}
-
 								_session.UpdateStatus(1, 1, "Cache", LogEntryType.Info, null);
 								_session.UpdateStatus(1, 6, "Connecting...", LogEntryType.Info);
 
-								System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
-								bool cacheSuccess = _cacheClient.Connect(nameAndPort[0], port);
-								long totalMs = stopwatch.ElapsedMilliseconds;
-								string successText = cacheSuccess ? "Connected to" : "Failed to connect to";
-								logger.LogInformation("UbaCache - {SuccessText} {Name}:{Port} ({Seconds}.{Milliseconds}s)", successText, nameAndPort[0], port, totalMs / 1000, totalMs % 1000);
-								if (cacheSuccess)
+								foreach (UnrealBuildAcceleratorCacheConfig cacheConfig in _cacheConfigs)
 								{
-									_session.UpdateStatus(1, 6, "Connected", LogEntryType.Info);
-									actionArtifactCache = new UBAActionArtifactCache(this);
+									ICacheClient cacheClient = ICacheClient.CreateCacheClient(_session, UBAConfig.bReportCacheMissReason, "", _cacheableActionsLeft != 0 ? GetCacheClientHint() : "");
+									string[] nameAndPort = cacheConfig.CacheServer.Split(':');
+									int port = 1347;
+									if (nameAndPort.Length > 1)
+									{
+										port = Int32.Parse(nameAndPort[1]);
+									}
+
+									System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+									bool cacheSuccess = cacheClient.Connect(nameAndPort[0], port);
+									long totalMs = stopwatch.ElapsedMilliseconds;
+									string successText = cacheSuccess ? "Connected to" : "Failed to connect to";
+									logger.LogInformation("UbaCache - {SuccessText} {Name}:{Port} ({Seconds}.{Milliseconds}s)", successText, nameAndPort[0], port, totalMs / 1000, totalMs % 1000);
+									if (cacheSuccess)
+									{
+										_cacheClients.Add(cacheConfig, cacheClient);
+										actionArtifactCache ??= new UBAActionArtifactCache(this);
+									}
+									else
+									{
+										cacheClient.Dispose();
+									}
 								}
-								else
-								{
-									_cacheClient.Dispose();
-									_cacheClient = null;
-									_session.UpdateStatus(1, 6, "Failed to connect", LogEntryType.Info);
-								}
+								_session.UpdateStatus(1, 6, _cacheClients.Any() ? "Connected" : "Failed to connect", LogEntryType.Info);
 							}
 
 							ubaStorage = ubaStorageServer;
@@ -495,8 +544,11 @@ namespace UnrealBuildTool
 						}
 						finally
 						{
-							_cacheClient?.Dispose();
-							_cacheClient = null;
+							foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> item in _cacheClients)
+							{
+								item.Value.Dispose();
+							}
+							_cacheClients.Clear();
 							lock (_sessionLock)
 							{
 								_agentCoordinators.ForEach(ac => ac.Done());
@@ -726,8 +778,11 @@ namespace UnrealBuildTool
 		{
 			if (Interlocked.Decrement(ref _cacheableActionsLeft) == 0)
 			{
-				_cacheClient?.Dispose();
-				_cacheClient = null;
+				foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> item in _cacheClients)
+				{
+					item.Value.Dispose();
+				}
+				_cacheClients.Clear();
 			}
 		}
 
@@ -771,7 +826,7 @@ namespace UnrealBuildTool
 					// And since pch contains absolute paths we unfortunately can't share cache data between machines that have different paths
 					if (action.ArtifactMode.HasFlag(ArtifactMode.AbsolutePath))
 					{
-						foreach (var (id, vfs, local) in action.RootPaths)
+						foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in action.RootPaths)
 						{
 							hasher.Update(System.Text.Encoding.UTF8.GetBytes(local.FullName));
 						}
@@ -798,7 +853,7 @@ namespace UnrealBuildTool
 			using (BinaryWriter writer = new(outputsMemory, System.Text.Encoding.UTF8, true))
 			{
 				bool useVfs = action.RootPaths.bUseVfs;
-				foreach (var (id, vfs, local) in action.RootPaths)
+				foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in action.RootPaths)
 				{
 					writer.Write((byte)id);
 					if (useVfs)
@@ -829,7 +884,7 @@ namespace UnrealBuildTool
 
 		bool WriteToCache(LinkedAction action, IProcess process)
 		{
-			if (!UBAConfig.bWriteCache || process.ExitCode != 0 || _cacheClient == null || !action.ArtifactMode.HasFlag(ArtifactMode.Enabled))
+			if (process.ExitCode != 0 || !action.ArtifactMode.HasFlag(ArtifactMode.Enabled) || !_cacheClients.Any(x => x.Key.CanWrite))
 			{
 				return true;
 			}
@@ -889,7 +944,16 @@ namespace UnrealBuildTool
 
 			uint bucket = GetCacheBucket(action);
 
-			bool success = _cacheClient!.WriteToCache(bucket, process, inputsMemory.GetBuffer(), (uint)inputsMemory.Position, outputsMemory.GetBuffer(), (uint)outputsMemory.Position);
+			bool success = true;
+			foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> item in _cacheClients.Where(x => x.Key.CanWrite))
+			{
+				if (item.Key.bRequireVfs && !action.RootPaths.bUseVfs)
+				{
+					continue;
+				}
+
+				success = item.Value.WriteToCache(bucket, process, inputsMemory.GetBuffer(), (uint)inputsMemory.Position, outputsMemory.GetBuffer(), (uint)outputsMemory.Position) || success;
+			}
 
 			DecrementCacheableAction();
 

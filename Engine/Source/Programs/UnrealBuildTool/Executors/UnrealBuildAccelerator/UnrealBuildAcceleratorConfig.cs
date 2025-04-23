@@ -3,7 +3,6 @@
 using EpicGames.Core;
 using System;
 using System.Collections.Generic;
-using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -42,6 +41,30 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "BuildMachineProviders")]
 		public List<string> IniBuildMachineProviders { get; set; } = [];
 
+		/// <summary>
+		/// List of provider names for remote cache.
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[CommandLine("-UBACacheProviders=", ListSeparator = '+')]
+		public string[] CacheProviders { get; set; } = [];
+
+		/// <summary>
+		/// List of provider names for remote cache from ini
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "CacheProviders")]
+		public List<string> IniCacheProviders { get; set; } = [];
+
+		/// <summary>
+		/// List of provider names for remote cache
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		public string[] BuildMachineCacheProviders { get; set; } = [];
+
+		/// <summary>
+		/// List of provider names for remote cache from ini
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "BuildMachineCacheProviders")]
+		public List<string> IniBuildMachineCacheProviders { get; set; } = [];
 
 		/// <summary>
 		/// When set to true, UBA will not use any remote help
@@ -262,20 +285,6 @@ namespace UnrealBuildTool
 		public bool bDetailedLog { get; set; } = false;
 
 		/// <summary>
-		/// Address of the uba cache service. Will automatically use cache if connected
-		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "Cache")]
-		[CommandLine("-UBACache=")]
-		public string? CacheServer { get; set; }
-
-		/// <summary>
-		/// Set cache to write instead of fetch
-		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "WriteCache")]
-		[CommandLine("-UBAWriteCache")]
-		public bool bWriteCache { get; set; }
-
-		/// <summary>
 		/// Disable all detouring making all actions run outside uba
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "AllowDetour")]
@@ -288,6 +297,13 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheMaxWorkers")]
 		[CommandLine("-UBACacheMaxWorkers")]
 		public int CacheMaxWorkers { get; set; } = 32;
+
+		/// <summary>
+		/// Shuffle the list of cache servers before each read attempt
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheShuffle")]
+		[CommandLine("-UBAShuffleCache")]
+		public bool bCacheShuffle { get; set; } = false;
 
 		/// <summary>
 		/// Report reason a cache miss happened. Useful when searching for determinism/portability issues
