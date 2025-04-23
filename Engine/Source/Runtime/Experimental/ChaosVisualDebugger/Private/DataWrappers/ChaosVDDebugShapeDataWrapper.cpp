@@ -2,11 +2,19 @@
 
 #include "DataWrappers/ChaosVDDebugShapeDataWrapper.h"
 
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 void FChaosVDDebugDrawShapeBase::SerializeBase_Internal(FArchive& Ar)
 {
 	Ar << SolverID;
 	Ar << Tag;
 	Ar << Color;
+
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::ThreadContextDataInChaosVisualDebuggerDebugDrawData)
+	{
+		Ar << ThreadContext;
+	}
 }
 
 bool FChaosVDDebugDrawBoxDataWrapper::Serialize(FArchive& Ar)

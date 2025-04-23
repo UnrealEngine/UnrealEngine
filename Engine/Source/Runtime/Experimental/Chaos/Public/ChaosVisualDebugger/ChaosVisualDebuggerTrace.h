@@ -417,6 +417,14 @@ private:
 	 * @param DebugNameID Name to use as ID
 	 */
 	static void TraceNonSolverTransform(const FTransform& InTransform, FStringView DebugNameID);
+
+	/**
+	 * Evaluated the current thread context to determine if we can trace the requested shape. It also updates the solver ID passed as reference
+	 * if it was invalid, but we have a valid cvd context
+	 * @param OutSolverID Solver ID to update if needed using the CVD context data
+	 * @return True if we can trace shapes
+	 */
+	static bool CanTraceDebugDrawShape(int32& OutSolverID);
 	
 	/** Resets the state of the CVD Tracer */
 	static void Reset();

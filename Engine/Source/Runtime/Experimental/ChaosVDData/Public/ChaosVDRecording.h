@@ -29,62 +29,6 @@ namespace Chaos::VisualDebugger
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FChaosVDGeometryDataLoaded, const Chaos::FConstImplicitObjectPtr&, const uint32 GeometryID)
 
-/** Set of flags used to define characteristics of a loaded solver stage */
-enum class EChaosVDSolverStageFlags : uint8
-{
-	None = 0,
-	/** Set if the solver stage is open and can take new data */
-	Open = 1 << 0,
-	/** Set if the solver stage was explicitly recorded - If not set, this stage was created on the fly during load */
-	ExplicitStage = 1 << 1,
-};
-
-ENUM_CLASS_FLAGS(EChaosVDSolverStageFlags)
-
-
-struct FChaosVDFrameStageData
-{
-	FString StepName;
-	TArray<TSharedPtr<FChaosVDParticleDataWrapper>> RecordedParticlesData;
-	TArray<TSharedPtr<FChaosVDParticlePairMidPhase>> RecordedMidPhases;
-	TArray<TSharedPtr<FChaosVDJointConstraint>> RecordedJointConstraints;
-	TArray<FChaosVDConstraint> RecordedConstraints;
-	TMap<int32, TArray<FChaosVDConstraint>> RecordedConstraintsByParticleID;
-	TMap<int32, TArray<TSharedPtr<FChaosVDParticlePairMidPhase>>> RecordedMidPhasesByParticleID;
-	TSet<int32> ParticlesDestroyedIDs;
-
-	// Used for de-duplication during trace analysis
-	TMap<int32, int32> CurrentRecordedParticlesIndexes;
-
-	EChaosVDSolverStageFlags StageFlags = EChaosVDSolverStageFlags::None;
-};
-
-UE_DEPRECATED(5.6, "FChaosVDStepData is deprecated and will be removed. Please use FChaosVDFrameStageData instead.")
-typedef FChaosVDFrameStageData FChaosVDStepData;
-
-struct FChaosVDTrackedLocation
-{
-	FString DebugName;
-	FVector Location;
-};
-
-struct FChaosVDTrackedTransform
-{
-	FString DebugName;
-	FTransform Transform;
-};
-
-enum class EChaosVDNetworkSyncDataRequirements
-{
-	None = 0,
-	InternalFrameNumber  = 1 << 0,
-	NetworkTickOffset = 1 << 1,
-
-	All = InternalFrameNumber | NetworkTickOffset
-};
-
-ENUM_CLASS_FLAGS(EChaosVDNetworkSyncDataRequirements)
-
 /** Handle to user-defined data types in a CVD recorded frame.
  * These handles share ownership of the data
  */
@@ -179,6 +123,74 @@ struct CHAOSVDDATA_API FChaosVDCustomFrameData
 private:
 	TMap<FName, FChaosVDCustomUserDataHandle> CustomDataHandlesByType;
 };
+
+/** Set of flags used to define characteristics of a loaded solver stage */
+enum class EChaosVDSolverStageFlags : uint8
+{
+	None = 0,
+	/** Set if the solver stage is open and can take new data */
+	Open = 1 << 0,
+	/** Set if the solver stage was explicitly recorded - If not set, this stage was created on the fly during load */
+	ExplicitStage = 1 << 1,
+};
+
+ENUM_CLASS_FLAGS(EChaosVDSolverStageFlags)
+
+struct FChaosVDFrameStageData
+{
+	FString StepName;
+	TArray<TSharedPtr<FChaosVDParticleDataWrapper>> RecordedParticlesData;
+	TArray<TSharedPtr<FChaosVDParticlePairMidPhase>> RecordedMidPhases;
+	TArray<TSharedPtr<FChaosVDJointConstraint>> RecordedJointConstraints;
+	TArray<FChaosVDConstraint> RecordedConstraints;
+	TMap<int32, TArray<FChaosVDConstraint>> RecordedConstraintsByParticleID;
+	TMap<int32, TArray<TSharedPtr<FChaosVDParticlePairMidPhase>>> RecordedMidPhasesByParticleID;
+	TSet<int32> ParticlesDestroyedIDs;
+
+	// Used for de-duplication during trace analysis
+	TMap<int32, int32> CurrentRecordedParticlesIndexes;
+
+	EChaosVDSolverStageFlags StageFlags = EChaosVDSolverStageFlags::None;
+
+	FChaosVDCustomFrameData& GetCustomDataHandler()
+	{
+		return CustomData;
+	}
+	
+	const FChaosVDCustomFrameData& GetCustomDataHandler() const
+	{
+		return CustomData;
+	}
+
+private:
+	FChaosVDCustomFrameData CustomData;
+};
+
+UE_DEPRECATED(5.6, "FChaosVDStepData is deprecated and will be removed. Please use FChaosVDFrameStageData instead.")
+typedef FChaosVDFrameStageData FChaosVDStepData;
+
+struct FChaosVDTrackedLocation
+{
+	FString DebugName;
+	FVector Location;
+};
+
+struct FChaosVDTrackedTransform
+{
+	FString DebugName;
+	FTransform Transform;
+};
+
+enum class EChaosVDNetworkSyncDataRequirements
+{
+	None = 0,
+	InternalFrameNumber  = 1 << 0,
+	NetworkTickOffset = 1 << 1,
+
+	All = InternalFrameNumber | NetworkTickOffset
+};
+
+ENUM_CLASS_FLAGS(EChaosVDNetworkSyncDataRequirements)
 
 UE_DEPRECATED(5.6, "This FChaosVDStepsContainer is deprecated and it will be removed in the future. Use FChaosVDStagesContainer instead.")
 typedef TArray<FChaosVDFrameStageData, TInlineAllocator<16>> FChaosVDStepsContainer;

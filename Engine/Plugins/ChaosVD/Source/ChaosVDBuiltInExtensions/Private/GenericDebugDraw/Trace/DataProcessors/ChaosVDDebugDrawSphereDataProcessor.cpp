@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosVDDebugDrawSphereDataProcessor.h"
+
+#include "ChaosVDDebugDrawDataProcessorUtils.h"
 #include "DataWrappers/ChaosVDDebugShapeDataWrapper.h"
 #include "Visualizers/ChaosVDDebugDrawUtils.h"
 
@@ -24,15 +26,15 @@ bool FChaosVDDebugDrawSphereDataProcessor::ProcessRawData(const TArray<uint8>& I
 	
 	if (bSuccess)
 	{
-		if (TSharedPtr<FChaosVDGameFrameData> CurrentFrameData = ProviderSharedPtr->GetCurrentGameFrame().Pin())
-		{
-			DebugDrawData->SolverID = ProviderSharedPtr->GetRemappedSolverID(DebugDrawData->SolverID);
+		using namespace Chaos::VisualDebugger::Utils;
+
+		TSharedRef<FChaosVDTraceProvider> ProviderAsSharedRef = ProviderSharedPtr.ToSharedRef();
+		TSharedRef<FChaosVDDebugDrawSphereDataWrapper> DebugDrawDataAsSharedRef = DebugDrawData.ToSharedRef();
+		RemapDebugDrawShapeDataSolverID(DebugDrawDataAsSharedRef, ProviderAsSharedRef);
 	
-			if (TSharedPtr<FChaosVDDebugShapeDataContainer> DebugDrawShapeData = CurrentFrameData->GetCustomDataHandler().GetOrAddDefaultData<FChaosVDDebugShapeDataContainer>())
-			{
-				DebugDrawShapeData->RecordedDebugDrawSpheresBySolverID.FindOrAdd(DebugDrawData->SolverID).Add(DebugDrawData);
-				CurrentFrameData->MarkDirty();
-			}
+		if (TSharedPtr<FChaosVDDebugShapeDataContainer> DebugDrawShapeData = GetShapeDataContainer(DebugDrawDataAsSharedRef, ProviderAsSharedRef, EShapeDataContainerAccessorFlags::MarkFrameDirty))
+		{
+			DebugDrawShapeData->RecordedDebugDrawSpheres.Add(DebugDrawData);
 		}
 	}
 

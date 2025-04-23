@@ -947,9 +947,33 @@ void FChaosVisualDebuggerTrace::TraceNetworkTickOffset(int32 TickOffset, int32 S
 	};
 }
 
+bool FChaosVisualDebuggerTrace::CanTraceDebugDrawShape(int32& OutSolverID)
+{
+	using namespace Chaos::VisualDebugger::Utils;
+	
+	if (const FChaosVDContext* CVDContextData = FChaosVDThreadContext::Get().GetCurrentContext(EChaosVDContextType::Solver))
+	{
+		if (!IsContextEnabledAndValid(CVDContextData))
+		{
+			return false;
+		}
+	
+		OutSolverID = OutSolverID == INDEX_NONE ? CVDContextData->Id : OutSolverID;
+
+		return true;
+	}
+	return true;
+}
+
 void FChaosVisualDebuggerTrace::TraceDebugDrawBox(const FBox& InBox, FName Tag, FColor Color, int32 SolverID)
 {
 	if (!IsTracing())
+	{
+		return;
+	}
+
+	// Generic Debug Draw might not have a context if they are recorded from the game thread in game code, in that case we allow the trace anyway
+	if (!CanTraceDebugDrawShape(SolverID))
 	{
 		return;
 	}
@@ -959,6 +983,7 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawBox(const FBox& InBox, FName Tag, 
 	DataWrapper.Tag = Tag;
 	DataWrapper.Color = Color;
 	DataWrapper.Box = InBox;
+	DataWrapper.ThreadContext = IsInGameThread() ? EChaosVDParticleContext::GameThread : EChaosVDParticleContext::PhysicsThread;
 
 	DataWrapper.MarkAsValid();
 
@@ -975,12 +1000,19 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawLine(const FVector& InStartLocatio
 		return;
 	}
 
+	// Generic Debug Draw might not have a context if they are recorded from the game thread in game code, in that case we allow the trace anyway
+	if (!CanTraceDebugDrawShape(SolverID))
+	{
+		return;
+	}
+
 	FChaosVDDebugDrawLineDataWrapper DataWrapper;
 	DataWrapper.SolverID = SolverID;
 	DataWrapper.Tag = Tag;
 	DataWrapper.Color = Color;
 	DataWrapper.StartLocation = InStartLocation;
 	DataWrapper.EndLocation = InEndLocation;
+	DataWrapper.ThreadContext = IsInGameThread() ? EChaosVDParticleContext::GameThread : EChaosVDParticleContext::PhysicsThread;
 
 	DataWrapper.MarkAsValid();
 
@@ -996,6 +1028,12 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawVector(const FVector& InStartLocat
 	{
 		return;
 	}
+	
+	// Generic Debug Draw might not have a context if they are recorded from the game thread in game code, in that case we allow the trace anyway
+	if (!CanTraceDebugDrawShape(SolverID))
+	{
+		return;
+	}
 
 	FChaosVDDebugDrawLineDataWrapper DataWrapper;
 	DataWrapper.SolverID = SolverID;
@@ -1004,6 +1042,7 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawVector(const FVector& InStartLocat
 	DataWrapper.StartLocation = InStartLocation;
 	DataWrapper.EndLocation = InStartLocation + InVector;
 	DataWrapper.bIsArrow = true;
+	DataWrapper.ThreadContext = IsInGameThread() ? EChaosVDParticleContext::GameThread : EChaosVDParticleContext::PhysicsThread;
 
 	DataWrapper.MarkAsValid();
 
@@ -1020,12 +1059,19 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawSphere(const FVector& Center, floa
 		return;
 	}
 
+	// Generic Debug Draw might not have a context if they are recorded from the game thread in game code, in that case we allow the trace anyway
+	if (!CanTraceDebugDrawShape(SolverID))
+	{
+		return;
+	}
+
 	FChaosVDDebugDrawSphereDataWrapper DataWrapper;
 	DataWrapper.SolverID = SolverID;
 	DataWrapper.Tag = Tag;
 	DataWrapper.Color = Color;
 	DataWrapper.Origin = Center;
 	DataWrapper.Radius = Radius;
+	DataWrapper.ThreadContext = IsInGameThread() ? EChaosVDParticleContext::GameThread : EChaosVDParticleContext::PhysicsThread;
 
 	DataWrapper.MarkAsValid();
 
@@ -1041,12 +1087,19 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawImplicitObject(const Chaos::FImpli
 	{
 		return;
 	}
+	
+	// Generic Debug Draw might not have a context if they are recorded from the game thread in game code, in that case we allow the trace anyway
+	if (!CanTraceDebugDrawShape(SolverID))
+	{
+		return;
+	}
 
 	FChaosVDDebugDrawImplicitObjectDataWrapper DataWrapper;
 	DataWrapper.SolverID = SolverID;
 	DataWrapper.Tag = Tag;
 	DataWrapper.Color = Color;
 	DataWrapper.ParentTransform = InParentTransform;
+	DataWrapper.ThreadContext = IsInGameThread() ? EChaosVDParticleContext::GameThread : EChaosVDParticleContext::PhysicsThread;
 
 	const uint32 GeometryHash = GeometryTracerObject.GetGeometryHashForImplicit(Implicit);
 	TraceImplicitObject({ GeometryHash, const_cast<Chaos::FImplicitObject*>(Implicit) });

@@ -11,10 +11,18 @@ struct FChaosVDDebugShapeDataContainer
 {
 	GENERATED_BODY()
 
-	TMap<int32,TArray<TSharedPtr<FChaosVDDebugDrawBoxDataWrapper>>> RecordedDebugDrawBoxesBySolverID;
-	TMap<int32,TArray<TSharedPtr<FChaosVDDebugDrawLineDataWrapper>>> RecordedDebugDrawLinesBySolverID;
-	TMap<int32,TArray<TSharedPtr<FChaosVDDebugDrawSphereDataWrapper>>> RecordedDebugDrawSpheresBySolverID;
-	TMap<int32,TArray<TSharedPtr<FChaosVDDebugDrawImplicitObjectDataWrapper>>> RecordedDebugDrawImplicitObjectsBySolverID;
+	TArray<TSharedPtr<FChaosVDDebugDrawBoxDataWrapper>> RecordedDebugDrawBoxes;
+	TArray<TSharedPtr<FChaosVDDebugDrawLineDataWrapper>> RecordedDebugDrawLines;
+	TArray<TSharedPtr<FChaosVDDebugDrawSphereDataWrapper>> RecordedDebugDrawSpheres;
+	TArray<TSharedPtr<FChaosVDDebugDrawImplicitObjectDataWrapper>> RecordedDebugDrawImplicitObjects;
+};
+
+USTRUCT()
+struct FChaosVDMultiSolverDebugShapeDataContainer
+{
+	GENERATED_BODY()
+
+	TMap<int32, TSharedPtr<FChaosVDDebugShapeDataContainer>> DataBySolverID;
 };
 
 USTRUCT()
@@ -30,6 +38,9 @@ struct FChaosVDDebugDrawShapeBase : public FChaosVDWrapperDataBase
 
 	UPROPERTY()
 	FColor Color = FColor::Blue;
+
+	UPROPERTY()
+	EChaosVDParticleContext ThreadContext = EChaosVDParticleContext::GameThread;
 
 protected:
 	CHAOSVDRUNTIME_API void SerializeBase_Internal(FArchive& Ar);

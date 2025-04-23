@@ -30,6 +30,17 @@ void FChaosVDGenericDebugDrawDataComponentVisualizer::RegisterVisualizerMenus()
 	CreateGenericVisualizerMenu<UChaosVDGenericDebugDrawSettings, EChaosVDGenericDebugDrawVisualizationFlags>(FName("ChaosVDViewportToolbarBase.Show"), MenuSection, MenuSectionLabel, FlagsMenuLabel, FlagsMenuTooltip, FlagsMenuIcon, SettingsMenuLabel, SettingsMenuTooltip);
 }
 
+void FChaosVDGenericDebugDrawDataComponentVisualizer::DrawData(const FSceneView* View, FPrimitiveDrawInterface* PDI, const FChaosVDGenericDebugDrawDataVisualizationSettings& InVisualizationContext)
+{
+	DrawBoxes(PDI, View, InVisualizationContext);
+
+	DrawLines(PDI, View, InVisualizationContext);
+
+	DrawSpheres(PDI, View, InVisualizationContext);
+
+	DrawImplicitObjects(PDI, View, InVisualizationContext);
+}
+
 void FChaosVDGenericDebugDrawDataComponentVisualizer::DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
 	const UChaosVDGenericDebugDrawDataComponent* DebugDrawDataComponent = Cast<UChaosVDGenericDebugDrawDataComponent>(Component);
@@ -72,20 +83,21 @@ void FChaosVDGenericDebugDrawDataComponentVisualizer::DrawVisualization(const UA
 		return;
 	}
 
-	DrawBoxes(PDI, View, VisualizationContext);
+	VisualizationContext.DataSource = EChaosVDDrawDataContainerSource::GameFrame;
+	DrawData(View, PDI, VisualizationContext);
 
-	DrawLines(PDI, View, VisualizationContext);
+	VisualizationContext.DataSource = EChaosVDDrawDataContainerSource::SolverFrame;
+	DrawData(View, PDI, VisualizationContext);
 
-	DrawSpheres(PDI, View, VisualizationContext);
-
-	DrawImplicitObjects(PDI, View, VisualizationContext);
+	VisualizationContext.DataSource = EChaosVDDrawDataContainerSource::SolverStage;
+	DrawData(View, PDI, VisualizationContext);
 }
 
 void FChaosVDGenericDebugDrawDataComponentVisualizer::DrawBoxes(FPrimitiveDrawInterface* PDI, const FSceneView* View, const FChaosVDGenericDebugDrawDataVisualizationSettings& InVisualizationContext)
 {
 	if (InVisualizationContext.IsVisualizationFlagEnabled(EChaosVDGenericDebugDrawVisualizationFlags::DrawBoxes))
 	{
-		TConstArrayView<TSharedPtr<FChaosVDDebugDrawBoxDataWrapper>> DebugDrawBoxesView = InVisualizationContext.DataComponent->GetDebugDrawBoxesDataView();
+		TConstArrayView<TSharedPtr<FChaosVDDebugDrawBoxDataWrapper>> DebugDrawBoxesView = InVisualizationContext.DataComponent->GetDebugDrawBoxesDataView(InVisualizationContext.DataSource);
 		for (const TSharedPtr<FChaosVDDebugDrawBoxDataWrapper>& DebugDrawBox : DebugDrawBoxesView)
 		{
 			if (DebugDrawBox)
@@ -111,7 +123,7 @@ void FChaosVDGenericDebugDrawDataComponentVisualizer::DrawLines(FPrimitiveDrawIn
 {
 	if (InVisualizationContext.IsVisualizationFlagEnabled(EChaosVDGenericDebugDrawVisualizationFlags::DrawLines))
 	{
-		TConstArrayView<TSharedPtr<FChaosVDDebugDrawLineDataWrapper>> DebugDrawLinesView = InVisualizationContext.DataComponent->GetDebugDrawLinesDataView();
+		TConstArrayView<TSharedPtr<FChaosVDDebugDrawLineDataWrapper>> DebugDrawLinesView = InVisualizationContext.DataComponent->GetDebugDrawLinesDataView(InVisualizationContext.DataSource);
 		for (const TSharedPtr<FChaosVDDebugDrawLineDataWrapper>& DebugDrawLine : DebugDrawLinesView)
 		{
 			if (DebugDrawLine)
@@ -140,7 +152,7 @@ void FChaosVDGenericDebugDrawDataComponentVisualizer::DrawSpheres(FPrimitiveDraw
 {
 	if (InVisualizationContext.IsVisualizationFlagEnabled(EChaosVDGenericDebugDrawVisualizationFlags::DrawSpheres))
 	{
-		TConstArrayView<TSharedPtr<FChaosVDDebugDrawSphereDataWrapper>> DebugDrawSpheres = InVisualizationContext.DataComponent->GetDebugDrawSpheresDataView();
+		TConstArrayView<TSharedPtr<FChaosVDDebugDrawSphereDataWrapper>> DebugDrawSpheres = InVisualizationContext.DataComponent->GetDebugDrawSpheresDataView(InVisualizationContext.DataSource);
 		for (const TSharedPtr<FChaosVDDebugDrawSphereDataWrapper>& DebugDrawSphere : DebugDrawSpheres)
 		{
 			if (DebugDrawSphere)
@@ -172,7 +184,7 @@ void FChaosVDGenericDebugDrawDataComponentVisualizer::DrawImplicitObjects(FPrimi
 	
 	if (InVisualizationContext.IsVisualizationFlagEnabled(EChaosVDGenericDebugDrawVisualizationFlags::DrawImplicitObjects))
 	{
-		TConstArrayView<TSharedPtr<FChaosVDDebugDrawImplicitObjectDataWrapper>> DebugDrawImplicitObjects = InVisualizationContext.DataComponent->GetDebugDrawImplicitObjectsDataView();
+		TConstArrayView<TSharedPtr<FChaosVDDebugDrawImplicitObjectDataWrapper>> DebugDrawImplicitObjects = InVisualizationContext.DataComponent->GetDebugDrawImplicitObjectsDataView(InVisualizationContext.DataSource);
 		for (const TSharedPtr<FChaosVDDebugDrawImplicitObjectDataWrapper>& DebugDrawImplicitObjectData : DebugDrawImplicitObjects)
 		{
 			if (DebugDrawImplicitObjectData)

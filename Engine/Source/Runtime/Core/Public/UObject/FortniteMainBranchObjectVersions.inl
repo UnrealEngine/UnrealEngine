@@ -628,5 +628,8 @@ FORTNITE_MAIN_VERSION(ParticleInflatedBoundsInChaosVisualDebugger, 204)
 // Migrate properties from FLandscapeLayer to ULandscapeEditLayer
 FORTNITE_MAIN_VERSION(MigrateLandscapeEditLayerProperties, 205)
 
+// Added more context data to CVD's traced shapes so we can play it back at the solver stage level (not just game thread frames) 
+FORTNITE_MAIN_VERSION(ThreadContextDataInChaosVisualDebuggerDebugDrawData, 206)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

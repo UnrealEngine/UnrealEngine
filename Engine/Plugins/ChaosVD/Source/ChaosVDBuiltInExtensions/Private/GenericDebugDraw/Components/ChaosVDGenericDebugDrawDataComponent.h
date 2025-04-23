@@ -10,6 +10,13 @@
 class UChaosVDGenericDebugDrawDataComponent;
 struct FChaosVDGameFrameData;
 
+enum class EChaosVDDrawDataContainerSource : uint8
+{
+	SolverFrame,
+	SolverStage,
+	GameFrame
+};
+
 UCLASS()
 class UChaosVDGenericDebugDrawDataComponent : public UChaosVDSolverDataComponent
 {
@@ -19,35 +26,22 @@ public:
 
 	virtual void UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData) override;
 
+	virtual void UpdateFromSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData) override;
+
+	virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData) override;
+
 	virtual void ClearData() override;
 
-	TConstArrayView<TSharedPtr<FChaosVDDebugDrawBoxDataWrapper>> GetDebugDrawBoxesDataView() const { return DebugDrawBoxes; };
-	TConstArrayView<TSharedPtr<FChaosVDDebugDrawLineDataWrapper>> GetDebugDrawLinesDataView() const { return DebugDrawLines; };
-	TConstArrayView<TSharedPtr<FChaosVDDebugDrawSphereDataWrapper>> GetDebugDrawSpheresDataView() const { return DebugDrawSpheres; };
-	TConstArrayView<TSharedPtr<FChaosVDDebugDrawImplicitObjectDataWrapper>> GetDebugDrawImplicitObjectsDataView() const { return DebugDrawImplicitObjects; };
+	TConstArrayView<TSharedPtr<FChaosVDDebugDrawBoxDataWrapper>> GetDebugDrawBoxesDataView(EChaosVDDrawDataContainerSource Source) const;
+	TConstArrayView<TSharedPtr<FChaosVDDebugDrawLineDataWrapper>> GetDebugDrawLinesDataView(EChaosVDDrawDataContainerSource Source) const;
+	TConstArrayView<TSharedPtr<FChaosVDDebugDrawSphereDataWrapper>> GetDebugDrawSpheresDataView(EChaosVDDrawDataContainerSource Source) const;
+	TConstArrayView<TSharedPtr<FChaosVDDebugDrawImplicitObjectDataWrapper>> GetDebugDrawImplicitObjectsDataView(EChaosVDDrawDataContainerSource Source) const;
+
+	TSharedPtr<FChaosVDDebugShapeDataContainer> GetShapeDataContainer(EChaosVDDrawDataContainerSource Source) const;
 
 private:
 
-	template<typename RecordedDataType>
-	void CopyDataFromSourceMap(const TMap<int32,TArray<TSharedPtr<RecordedDataType>>>& CopyFrom, TArray<TSharedPtr<RecordedDataType>>& CopyTo, int32 SolverID);
-	
-	TArray<TSharedPtr<FChaosVDDebugDrawBoxDataWrapper>> DebugDrawBoxes;
-	TArray<TSharedPtr<FChaosVDDebugDrawLineDataWrapper>> DebugDrawLines;
-	TArray<TSharedPtr<FChaosVDDebugDrawSphereDataWrapper>> DebugDrawSpheres;
-	TArray<TSharedPtr<FChaosVDDebugDrawImplicitObjectDataWrapper>> DebugDrawImplicitObjects;
+	TSharedPtr<FChaosVDDebugShapeDataContainer> CurrentSolverStageDebugDrawData;
+	TSharedPtr<FChaosVDDebugShapeDataContainer> CurrentSolverFrameDebugDrawData;
+	TSharedPtr<FChaosVDDebugShapeDataContainer> CurrentGameFrameDebugDrawData;
 };
-
-template <typename RecordedDataType>
-void UChaosVDGenericDebugDrawDataComponent::CopyDataFromSourceMap(const TMap<int32, TArray<TSharedPtr<RecordedDataType>>>& CopyFrom, TArray<TSharedPtr<RecordedDataType>>& CopyTo, int32 SolverID)
-{
-	if (const TArray<TSharedPtr<RecordedDataType>>* RecordedData = CopyFrom.Find(SolverID))
-	{
-		CopyTo.Reset(RecordedData->Num());
-		CopyTo = *RecordedData;
-	}
-	else
-	{
-		CopyTo.Reset();	
-	}
-}
-
