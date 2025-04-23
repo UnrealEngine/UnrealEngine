@@ -105,7 +105,14 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 	SkeletalMaterials.Reserve(RenderMaterials.Num());
 	for (UMaterialInterface* RenderMaterial : RenderMaterials)
 	{
-		SkeletalMaterials.Emplace(RenderMaterial, RenderMaterial->GetFName());
+		if (RenderMaterial)
+		{
+			SkeletalMaterials.Emplace(RenderMaterial, RenderMaterial->GetFName());
+		}
+		else
+		{
+			SkeletalMaterials.Emplace(UMaterial::GetDefaultMaterial(MD_Surface));
+		}
 	}
 	if (!SkeletalMaterials.Num())
 	{
