@@ -7,6 +7,8 @@
 #include "SocialTypes.h"
 #include "SocialChatChannel.generated.h"
 
+#define UE_API PARTY_API
+
 class FSocialLocalChatMessage;
 class USocialChatManager;
 class USocialToolkit;
@@ -24,8 +26,8 @@ enum class ESocialChannelType : uint8
 };
 
 /** Base SocialCore chat channel class (partial ISocialChatChannel implementation) */
-UCLASS(Abstract, Within=SocialChatManager)
-class PARTY_API USocialChatChannel : public UObject
+UCLASS(MinimalAPI, Abstract, Within=SocialChatManager)
+class USocialChatChannel : public UObject
 {
 	GENERATED_BODY()
 
@@ -43,13 +45,13 @@ public:
 	DECLARE_EVENT_OneParam(USocialChatChannel, FOnChannelDisplayNameChanged, const FText&);
 	virtual FOnChannelDisplayNameChanged& OnChannelDisplayNameChanged() const { return OnChannelDisplayNameChangedEvent; }
 
-	virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType) PURE_VIRTUAL(USocialChatChannel::Initialize, return;);
+	UE_API virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType) PURE_VIRTUAL(USocialChatChannel::Initialize, return;);
 
 	/**
 	* Manually adds the given message to the channel's log locally. Representations of this channel on other clients will not receive the message.
 	* Useful for adding custom messages that did not originate from a user.
 	*/
-	virtual void InjectLocalMessage(const TSharedRef<FSocialLocalChatMessage>& LocalMessage);
+	UE_API virtual void InjectLocalMessage(const TSharedRef<FSocialLocalChatMessage>& LocalMessage);
 	virtual const FText& GetChannelDisplayName() const { return ChannelDisplayName; }
 	virtual const TArray<FSocialChatMessageRef>& GetMessageHistory() const { return MessageHistory; }
 
@@ -60,18 +62,18 @@ public:
 	* Sends a text message to all other users in this channel.
 	* @return True if the message was sent successfully
 	*/
-	virtual bool SendMessage(const FString& Message) PURE_VIRTUAL(USocialChatChannel::SendMessage, return false;)
+	UE_API virtual bool SendMessage(const FString& Message) PURE_VIRTUAL(USocialChatChannel::SendMessage, return false;)
 
-	void SetChannelDisplayName(const FText& InDisplayName);
+	UE_API void SetChannelDisplayName(const FText& InDisplayName);
 	
-	void NotifyUserJoinedChannel(USocialUser& InUser);
-	void NotifyUserLeftChannel(USocialUser& InUser);
-	void NotifyChannelUserChanged(USocialUser& InUser);
-	void NotifyMessageReceived(const TSharedRef<FChatMessage>& InChatMessage);
+	UE_API void NotifyUserJoinedChannel(USocialUser& InUser);
+	UE_API void NotifyUserLeftChannel(USocialUser& InUser);
+	UE_API void NotifyChannelUserChanged(USocialUser& InUser);
+	UE_API void NotifyMessageReceived(const TSharedRef<FChatMessage>& InChatMessage);
 	
-	virtual void ListenToChannel(USocialChatChannel& Channel);
+	UE_API virtual void ListenToChannel(USocialChatChannel& Channel);
 
-	virtual void HandleListenedChannelMessageReceived(const FSocialChatMessageRef& Message, USocialChatChannel* SourceChannel);
+	UE_API virtual void HandleListenedChannelMessageReceived(const FSocialChatMessageRef& Message, USocialChatChannel* SourceChannel);
 
 	ESocialChannelType GetChannelType() const { return ChannelType; }
 	void SetChannelType(ESocialChannelType InType) { ChannelType = InType; }
@@ -81,22 +83,22 @@ public:
 	DECLARE_EVENT_OneParam(USocialChatChannel, FOnHiddenChanged, bool);
 	FOnHiddenChanged& OnHiddenChanged() { return OnHiddenChangedEvent; }
 	bool GetIsHidden() const { return bIsHidden; }
-	void SetIsHidden(bool InValue);
+	UE_API void SetIsHidden(bool InValue);
 
 	// used by external classes to duplicate a message into a channel that didn't otherwise receive it
-	void AddMirroredMessage(FSocialChatMessageRef NewMessage);
-	void AddSystemMessage(const FText& MessageBody);
+	UE_API void AddMirroredMessage(FSocialChatMessageRef NewMessage);
+	UE_API void AddSystemMessage(const FText& MessageBody);
 protected:
 
-	IOnlineChatPtr GetChatInterface() const;
-	void SanitizeMessage(FString& RawMessage) const;
+	UE_API IOnlineChatPtr GetChatInterface() const;
+	UE_API void SanitizeMessage(FString& RawMessage) const;
 
-	void AddMessageInternal(FSocialChatMessageRef NewMessage);
+	UE_API void AddMessageInternal(FSocialChatMessageRef NewMessage);
 	
 	FText ChannelDisplayName;
 	ESocialChannelType ChannelType;
 
-	USocialToolkit& GetOwningToolkit() const;
+	UE_API USocialToolkit& GetOwningToolkit() const;
 
 private:
 	bool bIsHidden = false;
@@ -111,3 +113,5 @@ private:
 	mutable FOnChannelDisplayNameChanged OnChannelDisplayNameChangedEvent;
 
 };
+
+#undef UE_API

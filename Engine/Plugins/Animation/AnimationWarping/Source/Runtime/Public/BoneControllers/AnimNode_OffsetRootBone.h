@@ -6,15 +6,17 @@
 #include "BoneControllers/AnimNode_SkeletalControlBase.h"
 #include "AnimNode_OffsetRootBone.generated.h"
 
+#define UE_API ANIMATIONWARPINGRUNTIME_API
+
 struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
 
 namespace UE::AnimationWarping
 {
-class ANIMATIONWARPINGRUNTIME_API FRootOffsetProvider : public UE::Anim::IGraphMessage
+class FRootOffsetProvider : public UE::Anim::IGraphMessage
 {
-	DECLARE_ANIMGRAPH_MESSAGE(FRootOffsetProvider);
+	DECLARE_ANIMGRAPH_MESSAGE_API(FRootOffsetProvider, UE_API);
 
 public:
 
@@ -67,7 +69,7 @@ enum class EOffsetRootBone_CollisionTestingMode : uint8
 };
 
 USTRUCT(BlueprintInternalUseOnly, Experimental)
-struct ANIMATIONWARPINGRUNTIME_API FAnimNode_OffsetRootBone : public FAnimNode_Base
+struct FAnimNode_OffsetRootBone : public FAnimNode_Base
 {
 	GENERATED_BODY();
 
@@ -159,33 +161,33 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_OffsetRootBone : public FAnimNode_B
 
 public:
 	// FAnimNode_Base interface
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	// End of FAnimNode_Base interface
 
 	// Folded property accesors
-	EWarpingEvaluationMode GetEvaluationMode() const;
-	bool GetResetEveryFrame() const;
-	bool GetOnGround() const;
-	const FVector& GetGroundNormal() const;
-	const FVector& GetTranslationDelta() const;
-	const FRotator& GetRotationDelta() const;
-	EOffsetRootBoneMode GetTranslationMode() const;
-	EOffsetRootBoneMode GetRotationMode() const;
-	float GetTranslationHalflife() const;
-	float GetRotationHalfLife() const;
-	float GetMaxTranslationError() const;
-	float GetMaxRotationError() const;
-	bool GetClampToTranslationVelocity() const;
-	bool GetClampToRotationVelocity() const;
-	float GetTranslationSpeedRatio() const;
-	float GetRotationSpeedRatio() const;
-	EOffsetRootBone_CollisionTestingMode GetCollisionTestingMode() const;
-	float GetCollisionTestShapeRadius() const;
-	const FVector& GetCollisionTestShapeOffset() const;
+	UE_API EWarpingEvaluationMode GetEvaluationMode() const;
+	UE_API bool GetResetEveryFrame() const;
+	UE_API bool GetOnGround() const;
+	UE_API const FVector& GetGroundNormal() const;
+	UE_API const FVector& GetTranslationDelta() const;
+	UE_API const FRotator& GetRotationDelta() const;
+	UE_API EOffsetRootBoneMode GetTranslationMode() const;
+	UE_API EOffsetRootBoneMode GetRotationMode() const;
+	UE_API float GetTranslationHalflife() const;
+	UE_API float GetRotationHalfLife() const;
+	UE_API float GetMaxTranslationError() const;
+	UE_API float GetMaxRotationError() const;
+	UE_API bool GetClampToTranslationVelocity() const;
+	UE_API bool GetClampToRotationVelocity() const;
+	UE_API float GetTranslationSpeedRatio() const;
+	UE_API float GetRotationSpeedRatio() const;
+	UE_API EOffsetRootBone_CollisionTestingMode GetCollisionTestingMode() const;
+	UE_API float GetCollisionTestShapeRadius() const;
+	UE_API const FVector& GetCollisionTestShapeOffset() const;
 
 	// get the current simulated root transform
 	void GetOffsetRootTransform(FTransform& OutTransform)
@@ -196,7 +198,7 @@ public:
 
 private:
 
-	void Reset(const FAnimationBaseContext& Context);
+	UE_API void Reset(const FAnimationBaseContext& Context);
 
 	// Internal cached anim instance proxy
 	FAnimInstanceProxy* AnimInstanceProxy = nullptr;
@@ -217,3 +219,5 @@ private:
 
 	FGraphTraversalCounter UpdateCounter;
 };
+
+#undef UE_API

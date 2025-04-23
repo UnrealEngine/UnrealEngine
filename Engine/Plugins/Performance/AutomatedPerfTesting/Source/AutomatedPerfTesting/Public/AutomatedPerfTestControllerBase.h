@@ -10,6 +10,8 @@
 
 #include "AutomatedPerfTestControllerBase.generated.h"
 
+#define UE_API AUTOMATEDPERFTESTING_API
+
 UENUM()
 enum class EAutomatedPerfTestCSVOutputMode : uint8
 {
@@ -50,84 +52,84 @@ namespace AutomatedPerfTest
 /**
  * 
  */
-UCLASS()
-class AUTOMATEDPERFTESTING_API UAutomatedPerfTestControllerBase : public UGauntletTestController
+UCLASS(MinimalAPI)
+class UAutomatedPerfTestControllerBase : public UGauntletTestController
 {
 	GENERATED_BODY()
 public:
-	void OnPreWorldInitializeInternal(UWorld* World, const UWorld::InitializationValues IVS);
-	virtual void OnPreWorldInitialize(UWorld* World);
+	UE_API void OnPreWorldInitializeInternal(UWorld* World, const UWorld::InitializationValues IVS);
+	UE_API virtual void OnPreWorldInitialize(UWorld* World);
 
 	UFUNCTION()
-	void TryEarlyExec(UWorld* const World);
+	UE_API void TryEarlyExec(UWorld* const World);
 	
 	UFUNCTION()
-	void OnWorldBeginPlay();
+	UE_API void OnWorldBeginPlay();
 
 	UFUNCTION()
-	void OnGameStateSet(AGameStateBase* const GameStateBase);
+	UE_API void OnGameStateSet(AGameStateBase* const GameStateBase);
 
 // Base functionality
 public:
-	UAutomatedPerfTestControllerBase(const FObjectInitializer& ObjectInitializer);
+	UE_API UAutomatedPerfTestControllerBase(const FObjectInitializer& ObjectInitializer);
 
-	FString GetTestName();
-	FString GetDeviceProfile();
-	virtual FString GetTestID();
-	FString GetOverallRegionName();
-	FString GetTraceChannels();
+	UE_API FString GetTestName();
+	UE_API FString GetDeviceProfile();
+	UE_API virtual FString GetTestID();
+	UE_API FString GetOverallRegionName();
+	UE_API FString GetTraceChannels();
 	
-	bool RequestsInsightsTrace() const;
-	bool RequestsCSVProfiler() const;
-	bool RequestsFPSChart() const;
-	bool RequestsVideoCapture() const;
-	bool RequestsLockedDynRes() const;
+	UE_API bool RequestsInsightsTrace() const;
+	UE_API bool RequestsCSVProfiler() const;
+	UE_API bool RequestsFPSChart() const;
+	UE_API bool RequestsVideoCapture() const;
+	UE_API bool RequestsLockedDynRes() const;
 
-	bool TryStartInsightsTrace();
-	bool TryStopInsightsTrace();
+	UE_API bool TryStartInsightsTrace();
+	UE_API bool TryStopInsightsTrace();
 
-	virtual bool TryStartCSVProfiler();
-	virtual bool TryStartCSVProfiler(FString CSVFileName);
-	bool TryStopCSVProfiler();
+	UE_API virtual bool TryStartCSVProfiler();
+	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName);
+	UE_API bool TryStopCSVProfiler();
 	
-	bool TryStartFPSChart();
-	bool TryStopFPSChart();
+	UE_API bool TryStartFPSChart();
+	UE_API bool TryStopFPSChart();
 
-	bool TryStartVideoCapture();
-	bool TryFinalizingVideoCapture(const bool bStopAutoContinue = false);
+	UE_API bool TryStartVideoCapture();
+	UE_API bool TryFinalizingVideoCapture(const bool bStopAutoContinue = false);
 
-	virtual void SetupTest();
-	virtual void RunTest();
-	virtual void TeardownTest(bool bExitAfterTeardown = true);
-	virtual void TriggerExitAfterDelay();
-	virtual void Exit();
+	UE_API virtual void SetupTest();
+	UE_API virtual void RunTest();
+	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true);
+	UE_API virtual void TriggerExitAfterDelay();
+	UE_API virtual void Exit();
 
-	AGameModeBase* GetGameMode() const;
+	UE_API AGameModeBase* GetGameMode() const;
 
-	void TakeScreenshot(FString ScreenshotName);
+	UE_API void TakeScreenshot(FString ScreenshotName);
 
 	// you'll need to set this via your subclass if you want to customize the behavior otherwise it will default to a single CSV per session
-	void SetCSVOutputMode(EAutomatedPerfTestCSVOutputMode NewOutputMode);
-	EAutomatedPerfTestCSVOutputMode GetCSVOutputMode() const;
+	UE_API void SetCSVOutputMode(EAutomatedPerfTestCSVOutputMode NewOutputMode);
+	UE_API EAutomatedPerfTestCSVOutputMode GetCSVOutputMode() const;
 	
 protected:
 	// ~Begin UGauntletTestController Interface
-	virtual void OnInit() override;
-	virtual void OnTick(float TimeDelta) override;
-	virtual void OnStateChange(FName OldState, FName NewState) override;
-	virtual void OnPreMapChange() override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void OnInit() override;
+	UE_API virtual void OnTick(float TimeDelta) override;
+	UE_API virtual void OnStateChange(FName OldState, FName NewState) override;
+	UE_API virtual void OnPreMapChange() override;
+	UE_API virtual void BeginDestroy() override;
 	// ~End UGauntletTestController Interface
 
 	UFUNCTION()
-	virtual void EndAutomatedPerfTest(const int32 ExitCode = 0);
+	UE_API virtual void EndAutomatedPerfTest(const int32 ExitCode = 0);
 
 	UFUNCTION()
-	virtual void OnVideoRecordingFinalized(bool Succeeded, const FString& FilePath);
+	UE_API virtual void OnVideoRecordingFinalized(bool Succeeded, const FString& FilePath);
 	
-	virtual void UnbindAllDelegates();
+	UE_API virtual void UnbindAllDelegates();
 
-	void SetupGameModeInstance();
+	UE_API void SetupGameModeInstance();
 
 private:
 	FString TraceChannels;
@@ -150,3 +152,5 @@ private:
 
 	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
 };
+
+#undef UE_API

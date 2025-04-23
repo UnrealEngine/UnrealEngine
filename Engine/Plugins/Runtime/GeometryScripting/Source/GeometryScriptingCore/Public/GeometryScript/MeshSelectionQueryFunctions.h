@@ -8,8 +8,10 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshSelectionQueryFunctions.generated.h"
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshSelectionQueries"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshSelectionQueryFunctions : public UBlueprintFunctionLibrary
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshSelectionQueries"))
+class UGeometryScriptLibrary_MeshSelectionQueryFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -19,7 +21,7 @@ public:
 	 * @param bIsEmpty will return as true if the selection was empty (the box will be initialized to 0 in this case)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SelectionQueries", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetMeshSelectionBoundingBox(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -37,7 +39,7 @@ public:
 	 * @param bFoundErrors true is returned here if topological errors were found during loop computation. In this case the Loop set may be incomplete.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SelectionQueries", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetMeshSelectionBoundaryLoops(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -47,3 +49,5 @@ public:
 		bool& bFoundErrors,
 		UGeometryScriptDebug* Debug = nullptr);
 };
+
+#undef UE_API

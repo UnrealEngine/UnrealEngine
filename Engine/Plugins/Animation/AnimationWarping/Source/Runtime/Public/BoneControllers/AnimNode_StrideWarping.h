@@ -7,13 +7,15 @@
 #include "BoneControllers/AnimNode_SkeletalControlBase.h"
 #include "AnimNode_StrideWarping.generated.h"
 
+#define UE_API ANIMATIONWARPINGRUNTIME_API
+
 struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
 
 // Foot definition specifying the IK/FK foot bones and Thigh bone
 USTRUCT(BlueprintInternalUseOnly)
-struct ANIMATIONWARPINGRUNTIME_API FStrideWarpingFootDefinition
+struct FStrideWarpingFootDefinition
 {
 	GENERATED_BODY()
 
@@ -31,7 +33,7 @@ struct ANIMATIONWARPINGRUNTIME_API FStrideWarpingFootDefinition
 };
 
 USTRUCT(BlueprintInternalUseOnly)
-struct ANIMATIONWARPINGRUNTIME_API FAnimNode_StrideWarping : public FAnimNode_SkeletalControlBase
+struct FAnimNode_StrideWarping : public FAnimNode_SkeletalControlBase
 {
 	GENERATED_BODY()
 
@@ -143,19 +145,19 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_StrideWarping : public FAnimNode_Sk
 
 public:
 	// FAnimNode_Base interface
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
-	virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
 	// End of FAnimNode_Base interface
 
 	// FAnimNode_SkeletalControlBase interface
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
-	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
+	UE_API virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
 	// End of FAnimNode_SkeletalControlBase interface
 
 private:
 	// FAnimNode_SkeletalControlBase interface
-	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
+	UE_API virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
 	// End of FAnimNode_SkeletalControlBase interface
 
 	struct FStrideWarpingFootData
@@ -203,3 +205,5 @@ private:
 	bool bFoundRootMotionAttribute = false;
 #endif
 };
+
+#undef UE_API

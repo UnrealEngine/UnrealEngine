@@ -9,16 +9,18 @@
 
 #include "EngineRuntimeTests.generated.h"
 
+#define UE_API RUNTIMETESTS_API
+
 class UBillboardComponent;
 
 /** A simple actor class that can be manually ticked to test for correctness and performance */
-UCLASS()
-class RUNTIMETESTS_API AEngineTestTickActor : public AActor
+UCLASS(MinimalAPI)
+class AEngineTestTickActor : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	AEngineTestTickActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API AEngineTestTickActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/** Number of times this has ticked since reset */
 	UPROPERTY(BlueprintReadOnly, Category=Default)
@@ -29,7 +31,7 @@ public:
 	int32 TickOrder;
 
 	/** Used to set TickOrder, reset to 1 at the start of every frame */
-	static int32 CurrentTickOrder;
+	static UE_API int32 CurrentTickOrder;
 
 	/** If it should actually increase tick count */
 	UPROPERTY(BlueprintReadOnly, Category = Default)
@@ -52,16 +54,16 @@ public:
 	float MathLimit;
 
 	/** Reset state before next test, call this after unregistering tick */
-	virtual void ResetState();
+	UE_API virtual void ResetState();
 
 	/** Do the actual work */
-	void DoTick();
+	UE_API void DoTick();
 
 	/** Virtual function wrapper */
-	virtual void VirtualTick();
+	UE_API virtual void VirtualTick();
 
 	/** AActor version */
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 
 private:
 	UPROPERTY()
@@ -69,7 +71,7 @@ private:
 };
 
 USTRUCT(NotBlueprintType, meta=(Hidden))
-struct RUNTIMETESTS_API FEngineTestTickPayload : public FMassFragment
+struct FEngineTestTickPayload : public FMassFragment
 {
 	GENERATED_BODY()
 	
@@ -77,15 +79,15 @@ struct RUNTIMETESTS_API FEngineTestTickPayload : public FMassFragment
 };
 
 // Copied from MassEntityTestSuite 
-UCLASS()
-class RUNTIMETESTS_API UEngineTickTestProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UEngineTickTestProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 public:
-	UEngineTickTestProcessor();
+	UE_API UEngineTickTestProcessor();
 	FMassProcessorExecutionOrder& GetMutableExecutionOrder() { return ExecutionOrder; }
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
-	virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray()) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray()) override;
 
 	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const { return false; }
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override {}
@@ -110,42 +112,42 @@ public:
 #if WITH_AUTOMATION_WORKER
 
 /** Automation test base class that wraps a test world and handles checking tick counts */
-class RUNTIMETESTS_API FEngineTickTestBase : public FAutomationTestBase
+class FEngineTickTestBase : public FAutomationTestBase
 {
 public:
-	FEngineTickTestBase(const FString& InName, const bool bInComplexTask);
+	UE_API FEngineTickTestBase(const FString& InName, const bool bInComplexTask);
 
-	virtual ~FEngineTickTestBase() override;
+	UE_API virtual ~FEngineTickTestBase() override;
 
 	/** Gets the world being tested */
-	UWorld* GetTestWorld() const;
+	UE_API UWorld* GetTestWorld() const;
 
 	/** Creates a world where actors can be spawned */
-	virtual bool CreateTestWorld();
+	UE_API virtual bool CreateTestWorld();
 
 	/** Spawn actors of subclass */
-	virtual bool CreateTestActors(int32 ActorCount, TSubclassOf<AEngineTestTickActor> ActorClass);
+	UE_API virtual bool CreateTestActors(int32 ActorCount, TSubclassOf<AEngineTestTickActor> ActorClass);
 
 	/** Start play in world, prepare for ticking */
-	virtual bool BeginPlayInTestWorld();
+	UE_API virtual bool BeginPlayInTestWorld();
 
 	/** Tick one frame in test world */
-	virtual bool TickTestWorld(float DeltaTime = 0.01f);
+	UE_API virtual bool TickTestWorld(float DeltaTime = 0.01f);
 
 	/** Reset the test */
-	virtual bool ResetTestActors();
+	UE_API virtual bool ResetTestActors();
 
 	/** Checks TickCount on every actor */
-	virtual bool CheckTickCount(const TCHAR* TickTestName, int32 TickCount);
+	UE_API virtual bool CheckTickCount(const TCHAR* TickTestName, int32 TickCount);
 
 	/** Destroys the test actors */
-	virtual bool DestroyAllTestActors();
+	UE_API virtual bool DestroyAllTestActors();
 	
 	/** Destroys the test world */
-	virtual bool DestroyTestWorld();
+	UE_API virtual bool DestroyTestWorld();
 
 	/** Reports errors to automation system, returns true if there were errors */
-	virtual bool ReportAnyErrors();
+	UE_API virtual bool ReportAnyErrors();
 
 protected:
 	TUniquePtr<FTestWorldWrapper> WorldWrapper;
@@ -153,3 +155,5 @@ protected:
 };
 
 #endif // WITH_AUTOMATION_WORKER
+
+#undef UE_API

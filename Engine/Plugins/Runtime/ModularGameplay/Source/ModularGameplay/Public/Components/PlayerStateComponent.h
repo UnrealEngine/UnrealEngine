@@ -6,19 +6,21 @@
 #include "GameFramework/PlayerState.h" // IWYU pragma: keep
 #include "PlayerStateComponent.generated.h"
 
+#define UE_API MODULARGAMEPLAY_API
+
 class APlayerState;
 
 /**
  * PlayerStateComponent is an actor component made for APlayerState and receives PlayerState events.
  */
-UCLASS()
-class MODULARGAMEPLAY_API UPlayerStateComponent : public UGameFrameworkComponent
+UCLASS(MinimalAPI)
+class UPlayerStateComponent : public UGameFrameworkComponent
 {
 	GENERATED_BODY()
 
 public:
 	
-	UPlayerStateComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UPlayerStateComponent(const FObjectInitializer& ObjectInitializer);
 
 	/** Gets the player state that owns the component, this will always be valid during gameplay but can return null in the editor */
 	template <class T>
@@ -60,3 +62,5 @@ public:
 	virtual void CopyProperties(UPlayerStateComponent* TargetPlayerStateComponent) {}
 
 };
+
+#undef UE_API

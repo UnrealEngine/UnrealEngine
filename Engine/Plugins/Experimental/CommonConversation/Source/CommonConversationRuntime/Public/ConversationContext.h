@@ -7,6 +7,8 @@
 
 #include "ConversationContext.generated.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 class UConversationInstance;
 class UConversationNode;
 class UConversationTaskNode;
@@ -65,7 +67,7 @@ enum class EConversationTaskResultType : uint8
  * what message do we need to send.
  */
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FConversationTaskResult
+struct FConversationTaskResult
 {
 	GENERATED_BODY()
 
@@ -159,21 +161,21 @@ struct TStructOpsTypeTraits<FConversationTaskResult> : public TStructOpsTypeTrai
 
 // Information about a currently active conversation
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FConversationContext
+struct FConversationContext
 {
 	GENERATED_BODY()
 
 public:
 	
-	static FConversationContext CreateServerContext(UConversationInstance* InActiveConversation, const UConversationTaskNode* InTaskBeingConsidered);
-	static FConversationContext CreateClientContext(UConversationParticipantComponent* InParticipantComponent, const UConversationTaskNode* InTaskBeingConsidered);
+	static UE_API FConversationContext CreateServerContext(UConversationInstance* InActiveConversation, const UConversationTaskNode* InTaskBeingConsidered);
+	static UE_API FConversationContext CreateClientContext(UConversationParticipantComponent* InParticipantComponent, const UConversationTaskNode* InTaskBeingConsidered);
 
-	FConversationContext CreateChildContext(const UConversationTaskNode* NewTaskBeingConsidered) const;
-	FConversationContext CreateReturnScopeContext(const FConversationNodeHandle& NewReturnScope) const;
+	UE_API FConversationContext CreateChildContext(const UConversationTaskNode* NewTaskBeingConsidered) const;
+	UE_API FConversationContext CreateReturnScopeContext(const FConversationNodeHandle& NewReturnScope) const;
 
-	UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const;
 
-	FConversationNodeHandle GetCurrentNodeHandle() const;
+	UE_API FConversationNodeHandle GetCurrentNodeHandle() const;
 
 	UConversationRegistry& GetConversationRegistry() const { check(ConversationRegistry) return *ConversationRegistry; }
 
@@ -184,7 +186,7 @@ public:
 
 	const TArray<FConversationNodeHandle>& GetReturnScopeStack() const { return ReturnScopeStack; }
 
-	const FConversationParticipantEntry* GetParticipant(const FGameplayTag& ParticipantTag) const;
+	UE_API const FConversationParticipantEntry* GetParticipant(const FGameplayTag& ParticipantTag) const;
 
 	UConversationParticipantComponent* GetParticipantComponent(const FGameplayTag& ParticipantTag) const
 	{
@@ -206,7 +208,7 @@ public:
 		return nullptr;
 	}
 
-	FConversationParticipants GetParticipantsCopy() const;
+	UE_API FConversationParticipants GetParticipantsCopy() const;
 
 	bool IsServerContext() const { return bServer_PRIVATE; }
 	bool IsClientContext() const { return bClient_PRIVATE; }
@@ -237,8 +239,8 @@ private:
 //////////////////////////////////////////////////////////////////////
 
 // Wrapper methods from FConversationContext
-UCLASS()
-class COMMONCONVERSATIONRUNTIME_API UConversationContextHelpers : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UConversationContextHelpers : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -248,68 +250,70 @@ public:
 
 	// Returns the conversation instance object associated with the conversation context provided, or nullptr if not valid
 	UFUNCTION(BlueprintPure, BlueprintAuthorityOnly, Category=Conversation)
-	static UConversationInstance* GetConversationInstance(const FConversationContext& Context);
+	static UE_API UConversationInstance* GetConversationInstance(const FConversationContext& Context);
 
 	// Returns the FConversationNodeHandle of the conversation instance associated with this context, or a handle with an invalid FGuid if not possible
 	UFUNCTION(BlueprintPure, BlueprintAuthorityOnly, Category=Conversation)
-	static FConversationNodeHandle GetCurrentConversationNodeHandle(const FConversationContext& Context);
+	static UE_API FConversationNodeHandle GetCurrentConversationNodeHandle(const FConversationContext& Context);
 
 	/**
 	 * Registers an actor as part of the conversation, that actor doesn't need to have the UConversationParticipantComponent
 	 * it won't be added though.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category=Conversation)
-	static void MakeConversationParticipant(const FConversationContext& Context, AActor* ParticipantActor, FGameplayTag ParticipantTag);
+	static UE_API void MakeConversationParticipant(const FConversationContext& Context, AActor* ParticipantActor, FGameplayTag ParticipantTag);
 
 	//-----------------------------------------------------------------------
 
 	// Constructs and returns a FConversationTaskResult configured with EConversationTaskResultType::AdvanceConversation
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category=Conversation)
-	static FConversationTaskResult AdvanceConversation(const FConversationContext& Context);
+	static UE_API FConversationTaskResult AdvanceConversation(const FConversationContext& Context);
 
 	// Constructs and returns a FConversationTaskResult configured with EConversationTaskResultType::AdvanceConversationWithChoice
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, meta=(AutoCreateRefTerm="Choice"), Category=Conversation)
-	static FConversationTaskResult AdvanceConversationWithChoice(const FConversationContext& Context, const FAdvanceConversationRequest& Choice);
+	static UE_API FConversationTaskResult AdvanceConversationWithChoice(const FConversationContext& Context, const FAdvanceConversationRequest& Choice);
 
 	// Constructs and returns a FConversationTaskResult configured with EConversationTaskResultType::PauseConversationAndSendClientChoices
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category=Conversation)
-	static FConversationTaskResult PauseConversationAndSendClientChoices(const FConversationContext& Context, const FClientConversationMessage& Message);
+	static UE_API FConversationTaskResult PauseConversationAndSendClientChoices(const FConversationContext& Context, const FClientConversationMessage& Message);
 
 	// Constructs and returns a FConversationTaskResult configured with EConversationTaskResultType::ReturnToLastClientChoice
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category=Conversation)
-	static FConversationTaskResult ReturnToLastClientChoice(const FConversationContext& Context);
+	static UE_API FConversationTaskResult ReturnToLastClientChoice(const FConversationContext& Context);
 
 	// Constructs and returns a FConversationTaskResult configured with EConversationTaskResultType::ReturnToCurrentClientChoice
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category=Conversation)
-	static FConversationTaskResult ReturnToCurrentClientChoice(const FConversationContext& Context);
+	static UE_API FConversationTaskResult ReturnToCurrentClientChoice(const FConversationContext& Context);
 
 	// Constructs and returns a FConversationTaskResult configured with EConversationTaskResultType::ReturnToConversationStart
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category=Conversation)
-	static FConversationTaskResult ReturnToConversationStart(const FConversationContext& Context);
+	static UE_API FConversationTaskResult ReturnToConversationStart(const FConversationContext& Context);
 
 	// Constructs and returns a FConversationTaskResult configured with EConversationTaskResultType::AbortConversation
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = Conversation)
-	static FConversationTaskResult AbortConversation(const FConversationContext& Context);
+	static UE_API FConversationTaskResult AbortConversation(const FConversationContext& Context);
 
 	/** 
 	 * Checks the provided task result against any which would end the conversation e.g. EConversationTaskResultType::Invalid 
 	 * or EConversationTaskResultType::AbortConversation 
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = Conversation)
-	static bool CanConversationContinue(const FConversationTaskResult& ConversationTasResult);
+	static UE_API bool CanConversationContinue(const FConversationTaskResult& ConversationTasResult);
 	
 	// SERVER or CLIENT
 	//-----------------------------------------------------------------------
 
 	// Returns the conversation participant component belonging to the participant indicated by 'ParticipantTag', or nullptr if not found
 	UFUNCTION(BlueprintPure=false, Category=Conversation)
-	static UConversationParticipantComponent* GetConversationParticipant(const FConversationContext& Context, FGameplayTag ParticipantTag);
+	static UE_API UConversationParticipantComponent* GetConversationParticipant(const FConversationContext& Context, FGameplayTag ParticipantTag);
 
 	// Returns the conversation participant actor indicated by 'ParticipantTag', or nullptr if not found
 	UFUNCTION(BlueprintPure=false, Category=Conversation)
-	static AActor* GetConversationParticipantActor(const FConversationContext& Context, FGameplayTag ParticipantTag);
+	static UE_API AActor* GetConversationParticipantActor(const FConversationContext& Context, FGameplayTag ParticipantTag);
 
 	// Wrapper to find and return any UConversationParticipantComponent belonging to the provided parameter actor
 	UFUNCTION(BlueprintPure=false, Category=Conversation)
-	static UConversationParticipantComponent* FindConversationComponent(AActor* Actor);
+	static UE_API UConversationParticipantComponent* FindConversationComponent(AActor* Actor);
 };
+
+#undef UE_API

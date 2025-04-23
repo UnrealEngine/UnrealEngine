@@ -55,6 +55,8 @@ UReplicationGraph::InitConnectionGraphNodes
 #include "UObject/Package.h"
 #include "ReplicationGraph.generated.h"
 
+#define UE_API REPLICATIONGRAPH_API
+
 struct FReplicationGraphDestructionSettings;
 
 typedef TObjectKey<class UNetReplicationGraphConnection> FRepGraphConnectionKey;
@@ -63,46 +65,46 @@ typedef TObjectKey<class UNetReplicationGraphConnection> FRepGraphConnectionKey;
 #define DO_ENABLE_REPGRAPH_DEBUG_ACTOR !(UE_BUILD_SHIPPING)
 #endif // DO_ENABLE_REPGRAPH_DEBUG_ACTOR
 
-UCLASS(abstract, transient, config=Engine)
-class REPLICATIONGRAPH_API UReplicationGraphNode : public UObject
+UCLASS(MinimalAPI, abstract, transient, config=Engine)
+class UReplicationGraphNode : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UReplicationGraphNode();
+	UE_API UReplicationGraphNode();
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	/** Called when a network actor is spawned or an actor changes replication status */
-	virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& Actor ) PURE_VIRTUAL(UReplicationGraphNode::NotifyAddNetworkActor, );
+	UE_API virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& Actor ) PURE_VIRTUAL(UReplicationGraphNode::NotifyAddNetworkActor, );
 	
 	/** Called when a networked actor is being destroyed or no longer wants to replicate */
-	virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& Actor, bool bWarnIfNotFound=true) PURE_VIRTUAL(UReplicationGraphNode::NotifyRemoveNetworkActor, return false; );
+	UE_API virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& Actor, bool bWarnIfNotFound=true) PURE_VIRTUAL(UReplicationGraphNode::NotifyRemoveNetworkActor, return false; );
 
 	/**
 	 * If Net.RepGraph.HandleDynamicActorRename is enabled, this is called when a dynamic actor is changing its outer.
 	 * If the node maintains level information for actors, and if replicated actors may be renamed, the implementation needs to update its level info.
 	 * Returns true if the actor was found & updated.
 	 */
-	virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& Actor, bool bWarnIfNotFound=true) PURE_VIRTUAL(UReplicationGraphNode::NotifyActorRenamed, return false; );
+	UE_API virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& Actor, bool bWarnIfNotFound=true) PURE_VIRTUAL(UReplicationGraphNode::NotifyActorRenamed, return false; );
 
 	/** Called when world changes or when all subclasses should dump any persistent data/lists about replicated actors here. (The new/next world will be set before this is called) */
-	virtual void NotifyResetAllNetworkActors();
+	UE_API virtual void NotifyResetAllNetworkActors();
 	
 	/** Mark the node and all its children PendingKill */
-	virtual void TearDown();
+	UE_API virtual void TearDown();
 	
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) PURE_VIRTUAL(UReplicationGraphNode::GatherActorListsForConnection, );
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) PURE_VIRTUAL(UReplicationGraphNode::GatherActorListsForConnection, );
 
 	/** Called once per frame prior to replication ONLY on root nodes (nodes created via UReplicationGraph::CreateNode) has RequiresPrepareForReplicationCall=true */
 	virtual void PrepareForReplication() { };
 
 	/** Debugging only function to return a normal TArray of actor rep list (for logging, debug UIs, etc) */
-	virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const;
+	UE_API virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const;
 
 	/** Debugging only function to verify referenced actors (if any) are still valid. */
-	void VerifyActorReferences();
+	UE_API void VerifyActorReferences();
 
 	// -----------------------------------------------------
 
@@ -112,11 +114,11 @@ public:
 
 	virtual UWorld* GetWorld() const override final { return  GraphGlobals.IsValid() ? GraphGlobals->World : nullptr; }
 
-	virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const;
+	UE_API virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const;
 
 	virtual FString GetDebugString() const { return GetName(); }
 
-	void DoCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const;
+	UE_API void DoCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const;
 
 	/** Allocates and initializes ChildNode of a specific type T. This is what you will want to call in your FCreateChildNodeFuncs.  */
 	template< class T >
@@ -148,10 +150,10 @@ public:
 	};
 
 	/** Remove a child node from our list and flag it for destruction. Returns if the node was found or not */
-	bool RemoveChildNode(UReplicationGraphNode* OutChildNode, UReplicationGraphNode::NodeOrdering NodeOrder=UReplicationGraphNode::NodeOrdering::IgnoreOrdering);
+	UE_API bool RemoveChildNode(UReplicationGraphNode* OutChildNode, UReplicationGraphNode::NodeOrdering NodeOrder=UReplicationGraphNode::NodeOrdering::IgnoreOrdering);
 
 	/** Remove all null and about to be destroyed nodes from our list */
-	void CleanChildNodes(UReplicationGraphNode::NodeOrdering NodeOrder);
+	UE_API void CleanChildNodes(UReplicationGraphNode::NodeOrdering NodeOrder);
 
 protected:
 
@@ -166,7 +168,7 @@ protected:
 	 */
 	virtual void VerifyActorReferencesInternal() {}
 
-	bool VerifyActorReference(const FActorRepListType& Actor) const;
+	UE_API bool VerifyActorReference(const FActorRepListType& Actor) const;
 
 protected:
 
@@ -182,44 +184,44 @@ protected:
 // -----------------------------------
 
 /** A Node that contains ReplicateActorLists. This contains 1 "base" list and a TArray of lists that are conditioned on a streaming level being loaded. */
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_ActorList : public UReplicationGraphNode
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_ActorList : public UReplicationGraphNode
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& ActorInfo) override;
+	UE_API virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& ActorInfo) override;
 	
-	virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
+	UE_API virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
 	
-	virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
+	UE_API virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
 
-	virtual void NotifyResetAllNetworkActors() override;
+	UE_API virtual void NotifyResetAllNetworkActors() override;
 	
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
 
-	virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
+	UE_API virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
 
-	virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
+	UE_API virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
 
-	virtual void VerifyActorReferencesInternal() override;
+	UE_API virtual void VerifyActorReferencesInternal() override;
 
-	virtual void TearDown() override;
+	UE_API virtual void TearDown() override;
 
 	/** Removes the actor very quickly but breaks the list order */
-	bool RemoveNetworkActorFast(const FNewReplicatedActorInfo& ActorInfo);
+	UE_API bool RemoveNetworkActorFast(const FNewReplicatedActorInfo& ActorInfo);
 
 	/** Copies the contents of Source into this node. Note this does not copy child nodes, just the ReplicationActorList/StreamingLevelCollection lists on this node. */
-	void DeepCopyActorListsFrom(const UReplicationGraphNode_ActorList* Source);
+	UE_API void DeepCopyActorListsFrom(const UReplicationGraphNode_ActorList* Source);
 
 protected:
 
 	/** Just logs our ReplicationActorList and StreamingLevelCollection (not our child nodes). Useful when subclasses override LogNode */
-	void LogActorList(FReplicationGraphDebugInfo& DebugInfo) const;
+	UE_API void LogActorList(FReplicationGraphDebugInfo& DebugInfo) const;
 
-	virtual void OnCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const override;
+	UE_API virtual void OnCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const override;
 
 	/** The base list that most actors will go in */
 	FActorRepListRefView ReplicationActorList;
@@ -233,8 +235,8 @@ protected:
 // -----------------------------------
 
 /** A Node that contains ReplicateActorLists. This contains multiple buckets for non streaming level actors and will pull from each bucket on alternating frames. It is a way to broadly load balance. */
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_ActorListFrequencyBuckets : public UReplicationGraphNode
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_ActorListFrequencyBuckets : public UReplicationGraphNode
 {
 	GENERATED_BODY()
 
@@ -264,7 +266,7 @@ public:
 	};
 
 	/** Default settings for all nodes. By being static, this allows games to easily override the settings are all nodes without having to subclass every graph node class */
-	static FSettings DefaultSettings;
+	static UE_API FSettings DefaultSettings;
 
 	/** Settings for this specific node. If not set we will fallback to the static/global DefaultSettings */
 	TSharedPtr<FSettings> Settings;
@@ -273,33 +275,33 @@ public:
 	
 	UReplicationGraphNode_ActorListFrequencyBuckets() { if (!HasAnyFlags(RF_ClassDefaultObject)) { SetNonStreamingCollectionSize(GetSettings().NumBuckets); } }
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& ActorInfo) override;
+	UE_API virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& ActorInfo) override;
 	
-	virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
+	UE_API virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
 	
-	virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
+	UE_API virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
 
-	virtual void NotifyResetAllNetworkActors() override;
+	UE_API virtual void NotifyResetAllNetworkActors() override;
 	
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
 
-	virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
+	UE_API virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
 
-	virtual void TearDown() override;
+	UE_API virtual void TearDown() override;
 
-	virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
+	UE_API virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
 
-	virtual void VerifyActorReferencesInternal() override;
+	UE_API virtual void VerifyActorReferencesInternal() override;
 
-	virtual void OnCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const override;
+	UE_API virtual void OnCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const override;
 
-	void SetNonStreamingCollectionSize(const int32 NewSize);
+	UE_API void SetNonStreamingCollectionSize(const int32 NewSize);
 
 protected:
 
-	void CheckRebalance();
+	UE_API void CheckRebalance();
 
 	int32 TotalNumNonStreamingActors = 0;
 
@@ -316,18 +318,18 @@ protected:
 
 
 /** A node intended for dynamic (moving) actors where replication frequency is based on distance to the connection's view location */
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_DynamicSpatialFrequency : public UReplicationGraphNode_ActorList
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_DynamicSpatialFrequency : public UReplicationGraphNode_ActorList
 {
 	GENERATED_BODY()
 
 public:
 
-	UReplicationGraphNode_DynamicSpatialFrequency();
+	UE_API UReplicationGraphNode_DynamicSpatialFrequency();
 	
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
 	
-	virtual void VerifyActorReferencesInternal() override;
+	UE_API virtual void VerifyActorReferencesInternal() override;
 
 	// --------------------------------------------------------
 
@@ -371,7 +373,7 @@ public:
 		int32 MaxNearestActors; // Only replicate the X nearest actors to a connection in this node. -1 = no limit.
 	};
 
-	static FSettings DefaultSettings;	// Default settings used by all instance
+	static UE_API FSettings DefaultSettings;	// Default settings used by all instance
 	FSettings* Settings;				// per instance override settings (optional)
 
 	FSettings& GetSettings() { return Settings ? *Settings : DefaultSettings; }
@@ -409,21 +411,21 @@ protected:
 
 	bool IgnoreCullDistance = false;
 
-	virtual void GatherActors(const FActorRepListRefView& RepList, FGlobalActorReplicationInfoMap& GlobalMap, FPerConnectionActorInfoMap& ConnectionMap, const FConnectionGatherActorListParameters& Params, UNetConnection* NetConnection);
-	virtual void GatherActors_DistanceOnly(const FActorRepListRefView& RepList, FGlobalActorReplicationInfoMap& GlobalMap, FPerConnectionActorInfoMap& ConnectionMap, const FConnectionGatherActorListParameters& Params);
+	UE_API virtual void GatherActors(const FActorRepListRefView& RepList, FGlobalActorReplicationInfoMap& GlobalMap, FPerConnectionActorInfoMap& ConnectionMap, const FConnectionGatherActorListParameters& Params, UNetConnection* NetConnection);
+	UE_API virtual void GatherActors_DistanceOnly(const FActorRepListRefView& RepList, FGlobalActorReplicationInfoMap& GlobalMap, FPerConnectionActorInfoMap& ConnectionMap, const FConnectionGatherActorListParameters& Params);
 
 	UE_DEPRECATED(5.2, "This function was replaced with a version that needs to receive a UNetReplicationGraphConnection instead of a NetConnection")
-	void CalcFrequencyForActor(AActor* Actor, UReplicationGraph* RepGraph, UNetConnection* NetConnection, FGlobalActorReplicationInfo& GlobalInfo, FPerConnectionActorInfoMap& ConnectionMap, FSettings& MySettings, const FNetViewerArray& Viewers, const uint32 FrameNum, int32 ExistingItemIndex);
+	UE_API void CalcFrequencyForActor(AActor* Actor, UReplicationGraph* RepGraph, UNetConnection* NetConnection, FGlobalActorReplicationInfo& GlobalInfo, FPerConnectionActorInfoMap& ConnectionMap, FSettings& MySettings, const FNetViewerArray& Viewers, const uint32 FrameNum, int32 ExistingItemIndex);
 
-	void CalcFrequencyForActor(AActor* Actor, UReplicationGraph* RepGraph, const UNetReplicationGraphConnection& RepGraphConnection, FGlobalActorReplicationInfo& GlobalInfo, FPerConnectionActorInfoMap& ConnectionMap, FSettings& MySettings, const FNetViewerArray& Viewers, const uint32 FrameNum, int32 ExistingItemIndex);
+	UE_API void CalcFrequencyForActor(AActor* Actor, UReplicationGraph* RepGraph, const UNetReplicationGraphConnection& RepGraphConnection, FGlobalActorReplicationInfo& GlobalInfo, FPerConnectionActorInfoMap& ConnectionMap, FSettings& MySettings, const FNetViewerArray& Viewers, const uint32 FrameNum, int32 ExistingItemIndex);
 };
 
 
 // -----------------------------------
 
 /** Removes dormant (on connection) actors from its rep lists */
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_ConnectionDormancyNode : public UReplicationGraphNode_ActorList
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_ConnectionDormancyNode : public UReplicationGraphNode_ActorList
 {
 	GENERATED_BODY()
 public:
@@ -435,7 +437,7 @@ public:
 	* Inversely if clients go back and forth across the same cell multiple times the cost of the first Gather of newly created cell is very high (it rechecks all dormant actors in the cell before removing them).
 	* This means this optimization is ideal only if you know the clients can't go back to previously visited cells, or that they do so very infrequently.
 	*/
-	static void SetNumFramesUntilObsolete(uint32 NumFrames);
+	static UE_API void SetNumFramesUntilObsolete(uint32 NumFrames);
 
 public:
 
@@ -445,23 +447,23 @@ public:
 		LastGatheredFrame = CurrentFrame;
 	}
 
-	virtual void TearDown() override;
+	UE_API virtual void TearDown() override;
 
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
-	virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool WarnIfNotFound) override;
-	virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
-	virtual void NotifyResetAllNetworkActors() override;
-	virtual void VerifyActorReferencesInternal() override;
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
+	UE_API virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool WarnIfNotFound) override;
+	UE_API virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
+	UE_API virtual void NotifyResetAllNetworkActors() override;
+	UE_API virtual void VerifyActorReferencesInternal() override;
 
-	void NotifyActorDormancyFlush(FActorRepListType Actor);
+	UE_API void NotifyActorDormancyFlush(FActorRepListType Actor);
 
-	void OnClientVisibleLevelNameAdd(FName LevelName, UWorld* World);
+	UE_API void OnClientVisibleLevelNameAdd(FName LevelName, UWorld* World);
 
-	bool IsNodeObsolete(uint32 CurrentFrame) const;
+	UE_API bool IsNodeObsolete(uint32 CurrentFrame) const;
 
 private:
 
-	static uint32 NumFramesUntilObsolete;
+	static UE_API uint32 NumFramesUntilObsolete;
 
 private:
 
@@ -469,7 +471,7 @@ private:
 
 	uint32 LastGatheredFrame = 0;
 
-	void ConditionalGatherDormantActorsForConnection(FActorRepListRefView& ConnectionRepList, const FConnectionGatherActorListParameters& Params, FActorRepListRefView* RemovedList);
+	UE_API void ConditionalGatherDormantActorsForConnection(FActorRepListRefView& ConnectionRepList, const FConnectionGatherActorListParameters& Params, FActorRepListRefView* RemovedList);
 	
 	int32 TrickleStartCounter = 10;
 
@@ -479,40 +481,40 @@ private:
 
 
 /** Stores per-connection copies of a main actor list. Skips and removes elements from per connection list that are fully dormant */
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_DormancyNode : public UReplicationGraphNode_ActorList
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_DormancyNode : public UReplicationGraphNode_ActorList
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Connection Z location has to be < this for ConnectionsNodes to be made. */
-	static FVector::FReal MaxZForConnection; 
+	static UE_API FVector::FReal MaxZForConnection; 
 
 public:
 
 	virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& ActorInfo) override { ensureMsgf(false, TEXT("UReplicationGraphNode_DormancyNode::NotifyAddNetworkActor not functional.")); }
 	virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override { ensureMsgf(false, TEXT("UReplicationGraphNode_DormancyNode::NotifyRemoveNetworkActor not functional.")); return false; }
 	virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override { ensureMsgf(false, TEXT("UReplicationGraphNode_DormancyNode::NotifyActorRenamed not functional.")); return false; }
-	virtual void NotifyResetAllNetworkActors() override;
+	UE_API virtual void NotifyResetAllNetworkActors() override;
 	
-	void AddDormantActor(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& GlobalInfo);
-	void RemoveDormantActor(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo);
-	void RenameDormantActor(const FRenamedReplicatedActorInfo& ActorInfo);
+	UE_API void AddDormantActor(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& GlobalInfo);
+	UE_API void RemoveDormantActor(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo);
+	UE_API void RenameDormantActor(const FRenamedReplicatedActorInfo& ActorInfo);
 
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
 
-	void OnActorDormancyFlush(FActorRepListType Actor, FGlobalActorReplicationInfo& GlobalInfo);
+	UE_API void OnActorDormancyFlush(FActorRepListType Actor, FGlobalActorReplicationInfo& GlobalInfo);
 
-	void ConditionalGatherDormantDynamicActors(FActorRepListRefView& RepList, const FConnectionGatherActorListParameters& Params, FActorRepListRefView* RemovedList, bool bEnforceReplistUniqueness = false, FActorRepListRefView* RemoveFromList = nullptr);
+	UE_API void ConditionalGatherDormantDynamicActors(FActorRepListRefView& RepList, const FConnectionGatherActorListParameters& Params, FActorRepListRefView* RemovedList, bool bEnforceReplistUniqueness = false, FActorRepListRefView* RemoveFromList = nullptr);
 
-	UReplicationGraphNode_ConnectionDormancyNode* GetExistingConnectionNode(const FConnectionGatherActorListParameters& Params);
+	UE_API UReplicationGraphNode_ConnectionDormancyNode* GetExistingConnectionNode(const FConnectionGatherActorListParameters& Params);
 
-	UReplicationGraphNode_ConnectionDormancyNode* GetConnectionNode(const FConnectionGatherActorListParameters& Params);
+	UE_API UReplicationGraphNode_ConnectionDormancyNode* GetConnectionNode(const FConnectionGatherActorListParameters& Params);
 
 private:
 
-	UReplicationGraphNode_ConnectionDormancyNode* CreateConnectionNode(const FConnectionGatherActorListParameters& Params);
+	UE_API UReplicationGraphNode_ConnectionDormancyNode* CreateConnectionNode(const FConnectionGatherActorListParameters& Params);
 
 	/** Function called on every ConnectionDormancyNode in our list */
 	typedef TFunction<void(UReplicationGraphNode_ConnectionDormancyNode*)> FConnectionDormancyNodeFunction;
@@ -521,7 +523,7 @@ private:
 	 * Iterates over all ConnectionDormancyNodes and calls the function on those still valid.
 	 * If the node is considered obsolete, the function will destroy or skip over the ConnectionDormancyNode 
 	 */
-	void CallFunctionOnValidConnectionNodes(FConnectionDormancyNodeFunction Function);
+	UE_API void CallFunctionOnValidConnectionNodes(FConnectionDormancyNodeFunction Function);
 
 private:
 
@@ -529,8 +531,8 @@ private:
 	FConnectionDormancyNodeMap ConnectionNodes;
 };
 
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_GridCell : public UReplicationGraphNode_ActorList
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_GridCell : public UReplicationGraphNode_ActorList
 {
 	GENERATED_BODY()
 
@@ -538,22 +540,22 @@ public:
 
 	virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& ActorInfo) override { ensureMsgf(false, TEXT("UReplicationGraphNode_Simple2DSpatializationLeaf::NotifyAddNetworkActor not functional.")); }
 	virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override { ensureMsgf(false, TEXT("UReplicationGraphNode_Simple2DSpatializationLeaf::NotifyRemoveNetworkActor not functional.")); return false; }
-	virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
-	virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
+	UE_API virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
+	UE_API virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
 
-	void AddStaticActor(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& GlobalRepInfo, bool bParentNodeHandlesDormancyChange);
-	void AddDynamicActor(const FNewReplicatedActorInfo& ActorInfo);
+	UE_API void AddStaticActor(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& GlobalRepInfo, bool bParentNodeHandlesDormancyChange);
+	UE_API void AddDynamicActor(const FNewReplicatedActorInfo& ActorInfo);
 
-	void RemoveStaticActor(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo, bool bWasAddedAsDormantActor);
-	void RemoveDynamicActor(const FNewReplicatedActorInfo& ActorInfo);
+	UE_API void RemoveStaticActor(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo, bool bWasAddedAsDormantActor);
+	UE_API void RemoveDynamicActor(const FNewReplicatedActorInfo& ActorInfo);
 
-	void RenameStaticActor(const FRenamedReplicatedActorInfo& ActorInfo, bool bWasAddedAsDormantActor);
-	void RenameDynamicActor(const FRenamedReplicatedActorInfo& ActorInfo);
+	UE_API void RenameStaticActor(const FRenamedReplicatedActorInfo& ActorInfo, bool bWasAddedAsDormantActor);
+	UE_API void RenameDynamicActor(const FRenamedReplicatedActorInfo& ActorInfo);
 
 	// Allow graph to override function for creating the dynamic node in the cell
 	TFunction<UReplicationGraphNode*(UReplicationGraphNode_GridCell* Parent)> CreateDynamicNodeOverride;
 
-	UReplicationGraphNode_DormancyNode* GetDormancyNode(bool bInCreateIfMissing = true);
+	UE_API UReplicationGraphNode_DormancyNode* GetDormancyNode(bool bInCreateIfMissing = true);
 
 private:
 
@@ -563,50 +565,50 @@ private:
 	UPROPERTY()
 	TObjectPtr<UReplicationGraphNode_DormancyNode> DormancyNode = nullptr;
 
-	UReplicationGraphNode* GetDynamicNode();
+	UE_API UReplicationGraphNode* GetDynamicNode();
 
-	void OnActorDormancyFlush(FActorRepListType Actor, FGlobalActorReplicationInfo& GlobalInfo, UReplicationGraphNode_DormancyNode* DormancyNode );
+	UE_API void OnActorDormancyFlush(FActorRepListType Actor, FGlobalActorReplicationInfo& GlobalInfo, UReplicationGraphNode_DormancyNode* DormancyNode );
 
-	void ConditionalCopyDormantActors(FActorRepListRefView& FromList, UReplicationGraphNode_DormancyNode* ToNode);	
-	void OnStaticActorNetDormancyChange(FActorRepListType Actor, FGlobalActorReplicationInfo& GlobalInfo, ENetDormancy NewVlue, ENetDormancy OldValue);
+	UE_API void ConditionalCopyDormantActors(FActorRepListRefView& FromList, UReplicationGraphNode_DormancyNode* ToNode);	
+	UE_API void OnStaticActorNetDormancyChange(FActorRepListType Actor, FGlobalActorReplicationInfo& GlobalInfo, ENetDormancy NewVlue, ENetDormancy OldValue);
 };
 
 // -----------------------------------
 
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_GridSpatialization2D : public UReplicationGraphNode
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_GridSpatialization2D : public UReplicationGraphNode
 {
 	GENERATED_BODY()
 
 public:
 
-	UReplicationGraphNode_GridSpatialization2D();
+	UE_API UReplicationGraphNode_GridSpatialization2D();
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& Actor) override;	
-	virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
-	virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& Actor, bool bWarnIfNotFound=true) override;
-	virtual void NotifyResetAllNetworkActors() override;
-	virtual void PrepareForReplication() override;
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
-	virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
-	virtual void VerifyActorReferencesInternal() override;
+	UE_API virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& Actor) override;	
+	UE_API virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override;
+	UE_API virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& Actor, bool bWarnIfNotFound=true) override;
+	UE_API virtual void NotifyResetAllNetworkActors() override;
+	UE_API virtual void PrepareForReplication() override;
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
+	UE_API virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
+	UE_API virtual void VerifyActorReferencesInternal() override;
 
 	void AddActor_Static(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo) { AddActorInternal_Static(ActorInfo, ActorRepInfo, false); }
 	void AddActor_Dynamic(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo) { AddActorInternal_Dynamic(ActorInfo); }
-	void AddActor_Dormancy(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo);
+	UE_API void AddActor_Dormancy(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo);
 
-	void RemoveActor_Static(const FNewReplicatedActorInfo& ActorInfo);
+	UE_API void RemoveActor_Static(const FNewReplicatedActorInfo& ActorInfo);
 	void RemoveActor_Dynamic(const FNewReplicatedActorInfo& ActorInfo) { RemoveActorInternal_Dynamic(ActorInfo); }
-	void RemoveActor_Dormancy(const FNewReplicatedActorInfo& ActorInfo);
+	UE_API void RemoveActor_Dormancy(const FNewReplicatedActorInfo& ActorInfo);
 
-	void RenameActor_Static(const FRenamedReplicatedActorInfo& ActorInfo);
-	void RenameActor_Dynamic(const FRenamedReplicatedActorInfo& ActorInfo);
-	void RenameActor_Dormancy(const FRenamedReplicatedActorInfo& ActorInfo);
+	UE_API void RenameActor_Static(const FRenamedReplicatedActorInfo& ActorInfo);
+	UE_API void RenameActor_Dynamic(const FRenamedReplicatedActorInfo& ActorInfo);
+	UE_API void RenameActor_Dormancy(const FRenamedReplicatedActorInfo& ActorInfo);
 
 	// Called if cull distance changes. Note the caller must update Global/Connection actor rep infos. This just changes cached state within this node
-	virtual void NotifyActorCullDistChange(AActor* Actor, FGlobalActorReplicationInfo& GlobalInfo, float OldDist);
+	UE_API virtual void NotifyActorCullDistChange(AActor* Actor, FGlobalActorReplicationInfo& GlobalInfo, float OldDist);
 	
 	float		CellSize;
 	FVector2D	SpatialBias;
@@ -616,7 +618,7 @@ public:
 	    Viewers who gather nodes outside this region will be clamped to the closest cell inside the box.
 		Actors whose location is outside the box will be clamped to the closest cell inside the box.
 	*/
-	void SetBiasAndGridBounds(const FBox& GridBox);
+	UE_API void SetBiasAndGridBounds(const FBox& GridBox);
 
 	// Allow graph to override function for creating cell nodes in this grid.
 	TFunction<UReplicationGraphNode_GridCell*(UReplicationGraphNode_GridSpatialization2D* Parent)>	CreateCellNodeOverride;
@@ -640,19 +642,19 @@ public:
 protected:
 
 	/** For adding new actor to the graph */
-	virtual void AddActorInternal_Dynamic(const FNewReplicatedActorInfo& ActorInfo);
-	virtual void AddActorInternal_Static(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo, bool IsDormancyDriven); // Can differ the actual call to implementation if actor is not ready
-	virtual void AddActorInternal_Static_Implementation(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo, bool IsDormancyDriven);
+	UE_API virtual void AddActorInternal_Dynamic(const FNewReplicatedActorInfo& ActorInfo);
+	UE_API virtual void AddActorInternal_Static(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo, bool IsDormancyDriven); // Can differ the actual call to implementation if actor is not ready
+	UE_API virtual void AddActorInternal_Static_Implementation(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo, bool IsDormancyDriven);
 
-	virtual void RemoveActorInternal_Dynamic(const FNewReplicatedActorInfo& Actor);
-	virtual void RemoveActorInternal_Static(const FNewReplicatedActorInfo& Actor, FGlobalActorReplicationInfo& ActorRepInfo, bool WasAddedAsDormantActor);
+	UE_API virtual void RemoveActorInternal_Dynamic(const FNewReplicatedActorInfo& Actor);
+	UE_API virtual void RemoveActorInternal_Static(const FNewReplicatedActorInfo& Actor, FGlobalActorReplicationInfo& ActorRepInfo, bool WasAddedAsDormantActor);
 
 private:
 
-	bool WillActorLocationGrowSpatialBounds(const FVector& Location) const;
+	UE_API bool WillActorLocationGrowSpatialBounds(const FVector& Location) const;
 
 	/** Called when an actor is out of spatial bounds */
-	void HandleActorOutOfSpatialBounds(AActor* Actor, const FVector& Location3D, const bool bStaticActor);
+	UE_API void HandleActorOutOfSpatialBounds(AActor* Actor, const FVector& Location3D, const bool bStaticActor);
 
 	// Optional value to limit the grid to a specific region
 	FBox GridBounds;
@@ -699,9 +701,9 @@ private:
 	};
 	TArray<FPendingStaticActors> PendingStaticSpatializedActors;
 
-	void OnNetDormancyChange(FActorRepListType Actor, FGlobalActorReplicationInfo& GlobalInfo, ENetDormancy NewVlue, ENetDormancy OldValue);
+	UE_API void OnNetDormancyChange(FActorRepListType Actor, FGlobalActorReplicationInfo& GlobalInfo, ENetDormancy NewVlue, ENetDormancy OldValue);
 	
-	void PutStaticActorIntoCell(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo, bool bDormancyDriven);
+	UE_API void PutStaticActorIntoCell(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo, bool bDormancyDriven);
 
 	UReplicationGraphNode_GridCell* GetCellNode(UReplicationGraphNode_GridCell*& NodePtr)
 	{
@@ -748,10 +750,10 @@ private:
 
 	bool bNeedsRebuild = false;
 
-	void GetGridNodesForActor(FActorRepListType Actor, const FGlobalActorReplicationInfo& ActorRepInfo, TArray<UReplicationGraphNode_GridCell*>& OutNodes);
-	void GetGridNodesForActor(FActorRepListType Actor, const UReplicationGraphNode_GridSpatialization2D::FActorCellInfo& CellInfo, TArray<UReplicationGraphNode_GridCell*>& OutNodes);
+	UE_API void GetGridNodesForActor(FActorRepListType Actor, const FGlobalActorReplicationInfo& ActorRepInfo, TArray<UReplicationGraphNode_GridCell*>& OutNodes);
+	UE_API void GetGridNodesForActor(FActorRepListType Actor, const UReplicationGraphNode_GridSpatialization2D::FActorCellInfo& CellInfo, TArray<UReplicationGraphNode_GridCell*>& OutNodes);
 
-	FActorCellInfo GetCellInfoForActor(FActorRepListType Actor, const FVector& Location3D, float CullDistance);
+	UE_API FActorCellInfo GetCellInfoForActor(FActorRepListType Actor, const FVector& Location3D, float CullDistance);
 
 	// This is a reused TArray for gathering actor nodes. Just to prevent using a stack based TArray everywhere or static/reset patten.
 	TArray<UReplicationGraphNode_GridCell*> GatheredNodes;
@@ -765,23 +767,23 @@ private:
 // -----------------------------------
 
 
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_AlwaysRelevant : public UReplicationGraphNode
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_AlwaysRelevant : public UReplicationGraphNode
 {
 	GENERATED_BODY()
 
 public:
 
-	UReplicationGraphNode_AlwaysRelevant();
+	UE_API UReplicationGraphNode_AlwaysRelevant();
 
 	virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& Actor) override { }
 	virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override { return false; }
 	virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& Actor, bool bWarnIfNotFound=true) override { return false; }
 	virtual void NotifyResetAllNetworkActors() override { }
-	virtual void PrepareForReplication() override;
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
+	UE_API virtual void PrepareForReplication() override;
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
 
-	void AddAlwaysRelevantClass(UClass* Class);
+	UE_API void AddAlwaysRelevantClass(UClass* Class);
 
 protected:
 
@@ -821,16 +823,16 @@ struct FCachedAlwaysRelevantActorInfo
 };
 
 /** Adds actors that are always relevant for a connection. This engine version just adds the PlayerController and ViewTarget (usually the pawn) */
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_AlwaysRelevant_ForConnection : public UReplicationGraphNode_ActorList
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_AlwaysRelevant_ForConnection : public UReplicationGraphNode_ActorList
 {
 	GENERATED_BODY()
 
 public:
 	
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
 
-	virtual void TearDown() override;
+	UE_API virtual void TearDown() override;
 
 	/** Rebuilt-every-frame list based on UNetConnection state */
 	FActorRepListRefView ReplicationActorList;
@@ -855,10 +857,10 @@ public:
 	}
 
 protected:
-	virtual void OnCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const override;
+	UE_API virtual void OnCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const override;
 
-	void AddCachedRelevantActor(const FConnectionGatherActorListParameters& Params, AActor* NewActor, TWeakObjectPtr<AActor>& LastActor);
-	void UpdateCachedRelevantActor(const FConnectionGatherActorListParameters& Params, AActor* NewActor, TWeakObjectPtr<AActor>& LastActor);
+	UE_API void AddCachedRelevantActor(const FConnectionGatherActorListParameters& Params, AActor* NewActor, TWeakObjectPtr<AActor>& LastActor);
+	UE_API void UpdateCachedRelevantActor(const FConnectionGatherActorListParameters& Params, AActor* NewActor, TWeakObjectPtr<AActor>& LastActor);
 
 	TMap<TObjectKey<UNetConnection>, FCachedAlwaysRelevantActorInfo> PastRelevantActorMap;
 };
@@ -882,23 +884,23 @@ struct FTearOffActorInfo
 };
 
 /** Manages actors that are Tear Off. We will try to replicate these actors one last time to each connection. */
-UCLASS()
-class REPLICATIONGRAPH_API UReplicationGraphNode_TearOff_ForConnection : public UReplicationGraphNode
+UCLASS(MinimalAPI)
+class UReplicationGraphNode_TearOff_ForConnection : public UReplicationGraphNode
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	virtual void NotifyAddNetworkActor(const FNewReplicatedActorInfo& ActorInfo) override { }
 	virtual bool NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound=true) override { return false; }
 	virtual bool NotifyActorRenamed(const FRenamedReplicatedActorInfo& Actor, bool bWarnIfNotFound=true) override { return false; }
 	virtual void NotifyResetAllNetworkActors() override { TearOffActors.Reset(); }
-	virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
-	virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
-	virtual void VerifyActorReferencesInternal() override;
+	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
+	UE_API virtual void LogNode(FReplicationGraphDebugInfo& DebugInfo, const FString& NodeName) const override;
+	UE_API virtual void VerifyActorReferencesInternal() override;
 
-	void NotifyTearOffActor(AActor* Actor, uint32 FrameNum);
+	UE_API void NotifyTearOffActor(AActor* Actor, uint32 FrameNum);
 
 	// Fixme: not safe to have persistent FActorRepListrefViews yet, so need a uproperty based list to hold the persistent items.
 	UPROPERTY()
@@ -908,22 +910,22 @@ public:
 
 protected:
 
-	virtual void OnCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const override;
+	UE_API virtual void OnCollectActorRepListStats(struct FActorRepListStatCollector& StatsCollector) const override;
 };
 
 // -----------------------------------
 
 /** Manages actor replication for an entire world / net driver */
-UCLASS(transient, config=Engine)
-class REPLICATIONGRAPH_API UReplicationGraph : public UReplicationDriver
+UCLASS(MinimalAPI, transient, config=Engine)
+class UReplicationGraph : public UReplicationDriver
 {
 	GENERATED_BODY()
 
 public:
 
-	UReplicationGraph();
+	UE_API UReplicationGraph();
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 	/** The per-connection manager class to instantiate. This will be read off the instantiated UNetReplicationManager. */
 	UPROPERTY(Config)
@@ -944,46 +946,46 @@ public:
 	float DestructInfoMaxDistanceSquared = 15000.f * 15000.f;
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 	
 	// --------------------------------------------------------------
 
 	//~ Begin UReplicationDriver Interface
-	virtual void SetRepDriverWorld(UWorld* InWorld) override;
-	virtual void InitForNetDriver(UNetDriver* InNetDriver) override;
-	virtual void InitializeActorsInWorld(UWorld* InWorld) override;
+	UE_API virtual void SetRepDriverWorld(UWorld* InWorld) override;
+	UE_API virtual void InitForNetDriver(UNetDriver* InNetDriver) override;
+	UE_API virtual void InitializeActorsInWorld(UWorld* InWorld) override;
 	virtual void ResetGameWorldState() override { }
-	virtual void TearDown() override;
+	UE_API virtual void TearDown() override;
 
 	/** Called by the NetDriver when the client connection is ready/added to the NetDriver's client connection list */
-	virtual void AddClientConnection(UNetConnection* NetConnection) override;
-	virtual void RemoveClientConnection(UNetConnection* NetConnection) override;
-	virtual void AddNetworkActor(AActor* Actor) override;
-	virtual void RemoveNetworkActor(AActor* Actor) override;
-	virtual void ForceNetUpdate(AActor* Actor) override;
-	virtual void FlushNetDormancy(AActor* Actor, bool bWasDormInitial) override;
-	virtual void NotifyActorTearOff(AActor* Actor) override;
-	virtual void NotifyActorFullyDormantForConnection(AActor* Actor, UNetConnection* Connection) override;
-	virtual void NotifyActorDormancyChange(AActor* Actor, ENetDormancy OldDormancyState) override;
+	UE_API virtual void AddClientConnection(UNetConnection* NetConnection) override;
+	UE_API virtual void RemoveClientConnection(UNetConnection* NetConnection) override;
+	UE_API virtual void AddNetworkActor(AActor* Actor) override;
+	UE_API virtual void RemoveNetworkActor(AActor* Actor) override;
+	UE_API virtual void ForceNetUpdate(AActor* Actor) override;
+	UE_API virtual void FlushNetDormancy(AActor* Actor, bool bWasDormInitial) override;
+	UE_API virtual void NotifyActorTearOff(AActor* Actor) override;
+	UE_API virtual void NotifyActorFullyDormantForConnection(AActor* Actor, UNetConnection* Connection) override;
+	UE_API virtual void NotifyActorDormancyChange(AActor* Actor, ENetDormancy OldDormancyState) override;
 	virtual void NotifyDestructionInfoCreated(AActor* Actor, FActorDestructionInfo& DestructionInfo) override {}
-	virtual void NotifyActorRenamed(AActor* Actor, UObject* PreviousOuter, FName PreviousName) override;
-	virtual void SetRoleSwapOnReplicate(AActor* Actor, bool bSwapRoles) override;
-	virtual bool ProcessRemoteFunction(class AActor* Actor, UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack, class UObject* SubObject) override;
-	virtual int32 ServerReplicateActors(float DeltaSeconds) override;
-	virtual void PostTickDispatch() override;
+	UE_API virtual void NotifyActorRenamed(AActor* Actor, UObject* PreviousOuter, FName PreviousName) override;
+	UE_API virtual void SetRoleSwapOnReplicate(AActor* Actor, bool bSwapRoles) override;
+	UE_API virtual bool ProcessRemoteFunction(class AActor* Actor, UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack, class UObject* SubObject) override;
+	UE_API virtual int32 ServerReplicateActors(float DeltaSeconds) override;
+	UE_API virtual void PostTickDispatch() override;
 	//~ End UReplicationDriver Interface
 
-	virtual void RouteAddNetworkActorToNodes(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& GlobalInfo);
+	UE_API virtual void RouteAddNetworkActorToNodes(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& GlobalInfo);
 
-	virtual void RouteRemoveNetworkActorToNodes(const FNewReplicatedActorInfo& ActorInfo);
+	UE_API virtual void RouteRemoveNetworkActorToNodes(const FNewReplicatedActorInfo& ActorInfo);
 
-	bool IsConnectionReady(UNetConnection* Connection);
+	UE_API bool IsConnectionReady(UNetConnection* Connection);
 
-	void SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKBytesPerSec);
+	UE_API void SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKBytesPerSec);
 
 	/** Sets the global and connection-specific cull distance setting of this actor */
-	void SetAllCullDistanceSettingsForActor(const FActorRepListType& Actor, float CullDistanceSquared);
+	UE_API void SetAllCullDistanceSettingsForActor(const FActorRepListType& Actor, float CullDistanceSquared);
 
 	/** Debugging facility called when invalid actor is being detected on one of many replication paths. */
 	virtual void PrintGraphDebugInfo_OnInvalidActor() {}
@@ -1010,38 +1012,38 @@ public:
 	}
 
 	/** Add a global node to the root that will have a chance to emit actor rep lists for all connections */
-	void AddGlobalGraphNode(UReplicationGraphNode* GraphNode);
-	void RemoveGlobalGraphNode(UReplicationGraphNode* GraphNode);
+	UE_API void AddGlobalGraphNode(UReplicationGraphNode* GraphNode);
+	UE_API void RemoveGlobalGraphNode(UReplicationGraphNode* GraphNode);
 	
 	/** Associate a node to a specific connection. When this connection replicates, this GraphNode will get a chance to add. */
-	void AddConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetReplicationGraphConnection* ConnectionManager);
+	UE_API void AddConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetReplicationGraphConnection* ConnectionManager);
 	void AddConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetConnection* NetConnection) { AddConnectionGraphNode(GraphNode, FindOrAddConnectionManager(NetConnection)); }
 
-	void RemoveConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetReplicationGraphConnection* ConnectionManager);
+	UE_API void RemoveConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetReplicationGraphConnection* ConnectionManager);
 	void RemoveConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetConnection* NetConnection) { RemoveConnectionGraphNode(GraphNode, FindOrAddConnectionManager(NetConnection)); }
 
 	// --------------------------------------------------------------
 
 	virtual UWorld* GetWorld() const override final { return GraphGlobals.IsValid() ? GraphGlobals->World : nullptr; }
 
-	virtual void LogGraph(FReplicationGraphDebugInfo& DebugInfo) const;
-	virtual void LogGlobalGraphNodes(FReplicationGraphDebugInfo& DebugInfo) const;
-	virtual void LogConnectionGraphNodes(FReplicationGraphDebugInfo& DebugInfo) const;
+	UE_API virtual void LogGraph(FReplicationGraphDebugInfo& DebugInfo) const;
+	UE_API virtual void LogGlobalGraphNodes(FReplicationGraphDebugInfo& DebugInfo) const;
+	UE_API virtual void LogConnectionGraphNodes(FReplicationGraphDebugInfo& DebugInfo) const;
 
-	virtual void CollectRepListStats(struct FActorRepListStatCollector& StatCollector) const;
+	UE_API virtual void CollectRepListStats(struct FActorRepListStatCollector& StatCollector) const;
 
-	void VerifyActorReferences();
+	UE_API void VerifyActorReferences();
 
 	const TSharedPtr<FReplicationGraphGlobalData>& GetGraphGlobals() const { return GraphGlobals; }
 
 	uint32 GetReplicationGraphFrame() const { return ReplicationGraphFrame; }
 
 #if DO_ENABLE_REPGRAPH_DEBUG_ACTOR
-	virtual class AReplicationGraphDebugActor* CreateDebugActor() const;
+	UE_API virtual class AReplicationGraphDebugActor* CreateDebugActor() const;
 #endif
 
 	/** Print the Net Culling Distance of all actors in the RepGraph. When a connection is specified will also output the cull distance in the connection info list*/
-	void DebugPrintCullDistances(UNetReplicationGraphConnection* SpecificConnection=nullptr) const;
+	UE_API void DebugPrintCullDistances(UNetReplicationGraphConnection* SpecificConnection=nullptr) const;
 
 	/** Prioritization Constants: these affect how the final priority of an actor is calculated in the prioritize phase */
 	struct FPrioritizationConstants
@@ -1061,22 +1063,22 @@ public:
 	FFastSharedPathConstants FastSharedPathConstants;
 
 	/** Invoked when a rep list is requested that exceeds the size of the preallocated lists */
-	static TFunction<void(int32)> OnListRequestExceedsPooledSize;
+	static UE_API TFunction<void(int32)> OnListRequestExceedsPooledSize;
 
 	// --------------------------------------------------------------
 
-	virtual void ReplicateActorsForConnection(UNetConnection* NetConnection, FPerConnectionActorInfoMap& ConnectionActorInfoMap, UNetReplicationGraphConnection* ConnectionManager, const uint32 FrameNum);
+	UE_API virtual void ReplicateActorsForConnection(UNetConnection* NetConnection, FPerConnectionActorInfoMap& ConnectionActorInfoMap, UNetReplicationGraphConnection* ConnectionManager, const uint32 FrameNum);
 
-	int64 ReplicateSingleActor(const FActorRepListType& Actor, FConnectionReplicationActorInfo& ActorInfo, FGlobalActorReplicationInfo& GlobalActorInfo, FPerConnectionActorInfoMap& ConnectionActorInfoMap, UNetReplicationGraphConnection& ConnectionManager, const uint32 FrameNum);
-	int64 ReplicateSingleActor_FastShared(AActor* Actor, FConnectionReplicationActorInfo& ConnectionData, FGlobalActorReplicationInfo& GlobalActorInfo, UNetReplicationGraphConnection& ConnectionManager, const uint32 FrameNum);
+	UE_API int64 ReplicateSingleActor(const FActorRepListType& Actor, FConnectionReplicationActorInfo& ActorInfo, FGlobalActorReplicationInfo& GlobalActorInfo, FPerConnectionActorInfoMap& ConnectionActorInfoMap, UNetReplicationGraphConnection& ConnectionManager, const uint32 FrameNum);
+	UE_API int64 ReplicateSingleActor_FastShared(AActor* Actor, FConnectionReplicationActorInfo& ConnectionData, FGlobalActorReplicationInfo& GlobalActorInfo, UNetReplicationGraphConnection& ConnectionManager, const uint32 FrameNum);
 
-	void UpdateActorChannelCloseFrameNum(AActor* Actor, FConnectionReplicationActorInfo& ConnectionData, const FGlobalActorReplicationInfo& GlobalData, const uint32 FrameNum, UNetConnection* NetConnection) const;
+	UE_API void UpdateActorChannelCloseFrameNum(AActor* Actor, FConnectionReplicationActorInfo& ConnectionData, const FGlobalActorReplicationInfo& GlobalData, const uint32 FrameNum, UNetConnection* NetConnection) const;
 
-	void NotifyConnectionSaturated(class UNetReplicationGraphConnection& Connection);
+	UE_API void NotifyConnectionSaturated(class UNetReplicationGraphConnection& Connection);
 
-	void NotifyConnectionFastPathSaturated();
+	UE_API void NotifyConnectionFastPathSaturated();
 
-	void SetActorDestructionInfoToIgnoreDistanceCulling(AActor* DestroyedActor);
+	UE_API void SetActorDestructionInfoToIgnoreDistanceCulling(AActor* DestroyedActor);
 
 	uint16 GetReplicationPeriodFrameForFrequency(float NetUpdateFrequency) const
 	{
@@ -1090,35 +1092,35 @@ public:
 		return (uint16)FramesBetweenUpdates;
 	}
 
-	UNetReplicationGraphConnection* FindConnectionManager(UNetConnection* NetConnection) const;
+	UE_API UNetReplicationGraphConnection* FindConnectionManager(UNetConnection* NetConnection) const;
 
 	virtual void VerifyActorReferencesInternal() {}
 
 protected:
 
-	virtual void InitializeForWorld(UWorld* World);
+	UE_API virtual void InitializeForWorld(UWorld* World);
 
-	virtual void InitNode(UReplicationGraphNode* Node);
+	UE_API virtual void InitNode(UReplicationGraphNode* Node);
 
 	/** Override this function to initialize the per-class data for replication */
-	virtual void InitGlobalActorClassSettings();
+	UE_API virtual void InitGlobalActorClassSettings();
 
 	/** Override this function to init/configure your project's Global Graph */
-	virtual void InitGlobalGraphNodes();
+	UE_API virtual void InitGlobalGraphNodes();
 
 	/** Override this function to init/configure graph for a specific connection. Note they do not all have to be unique: connections can share nodes (e.g, 2 nodes for 2 teams) */
-	virtual void InitConnectionGraphNodes(UNetReplicationGraphConnection* ConnectionManager);
+	UE_API virtual void InitConnectionGraphNodes(UNetReplicationGraphConnection* ConnectionManager);
 
-	UNetReplicationGraphConnection* FindOrAddConnectionManager(UNetConnection* NetConnection);
+	UE_API UNetReplicationGraphConnection* FindOrAddConnectionManager(UNetConnection* NetConnection);
 
 	UE_DEPRECATED(5.2, "This function has been replaced with a version that needs to receive a UNetReplicationGraphConnection")
 	void HandleStarvedActorList(const FPrioritizedRepList& List, int32 StartIdx, FPerConnectionActorInfoMap& ConnectionActorInfoMap, uint32 FrameNum) {}
 
 	/** Sets the next timeout frame for the actors in the list along with their dependent actors */
-	void HandleStarvedActorList(const UNetReplicationGraphConnection& RepGraphConnection, const FPrioritizedRepList& List, int32 StartIdx, FPerConnectionActorInfoMap& ConnectionActorInfoMap, uint32 FrameNum);
+	UE_API void HandleStarvedActorList(const UNetReplicationGraphConnection& RepGraphConnection, const FPrioritizedRepList& List, int32 StartIdx, FPerConnectionActorInfoMap& ConnectionActorInfoMap, uint32 FrameNum);
 
 	/** Routes a rename/outer change to every global node. Subclasses will want a more direct routing function where possible. */
-	virtual void RouteRenameNetworkActorToNodes(const FRenamedReplicatedActorInfo& ActorInfo);
+	UE_API virtual void RouteRenameNetworkActorToNodes(const FRenamedReplicatedActorInfo& ActorInfo);
 
 	/** How long, in frames, without replicating before an actor channel is closed on a connection. This is a global value added to the individual actor's ActorChannelFrameTimeout */
 	uint32 GlobalActorChannelFrameNumTimeout;
@@ -1165,10 +1167,10 @@ private:
 
 protected:
 	/** Default Replication Path */
-	void ReplicateActorListsForConnections_Default(UNetReplicationGraphConnection* ConnectionManager, FGatheredReplicationActorLists& GatheredReplicationListsForConnection, FNetViewerArray& Viewers);
+	UE_API void ReplicateActorListsForConnections_Default(UNetReplicationGraphConnection* ConnectionManager, FGatheredReplicationActorLists& GatheredReplicationListsForConnection, FNetViewerArray& Viewers);
 
 	/** "FastShared" Replication Path */
-	void ReplicateActorListsForConnections_FastShared(UNetReplicationGraphConnection* ConnectionManager, FGatheredReplicationActorLists& GatheredReplicationListsForConnection, FNetViewerArray& Viewers);
+	UE_API void ReplicateActorListsForConnections_FastShared(UNetReplicationGraphConnection* ConnectionManager, FGatheredReplicationActorLists& GatheredReplicationListsForConnection, FNetViewerArray& Viewers);
 
 	/** Connections needing a FlushNet in PostTickDispatch */
 	TArray<UNetConnection*> ConnectionsNeedingsPostTickDispatchFlush;
@@ -1197,11 +1199,11 @@ protected:
 	};
 	
 	/** Event called after ServerReplicateActors to dispatch the replication stats from this frame */
-	virtual void PostServerReplicateStats(const FFrameReplicationStats& Stats);
+	UE_API virtual void PostServerReplicateStats(const FFrameReplicationStats& Stats);
 
 private:
 
-	UNetReplicationGraphConnection* FixGraphConnectionList(TArray<UNetReplicationGraphConnection*>& OutList, int32& ConnectionId, UNetConnection* RemovedNetConnection);
+	UE_API UNetReplicationGraphConnection* FixGraphConnectionList(TArray<UNetReplicationGraphConnection*>& OutList, int32& ConnectionId, UNetConnection* RemovedNetConnection);
 
 private:
 
@@ -1220,7 +1222,7 @@ private:
 	/** Internal time used to track when the next update should occur based on frequency settings. */
 	float TimeLeftUntilUpdate = 0.f;
 
-	UNetReplicationGraphConnection* CreateClientConnectionManagerInternal(UNetConnection* Connection);
+	UE_API UNetReplicationGraphConnection* CreateClientConnectionManagerInternal(UNetConnection* Connection);
 
 	friend class AReplicationGraphDebugActor;
 
@@ -1278,14 +1280,14 @@ struct FRepGraphConnectionSaturationAnalytics
 };
 
 /** Manages actor replication for a specific connection */
-UCLASS(transient)
-class REPLICATIONGRAPH_API UNetReplicationGraphConnection : public UReplicationConnectionDriver
+UCLASS(MinimalAPI, transient)
+class UNetReplicationGraphConnection : public UReplicationConnectionDriver
 {
 	GENERATED_BODY()
 
 public:
 
-	UNetReplicationGraphConnection();
+	UE_API UNetReplicationGraphConnection();
 
 	UPROPERTY()
 	TObjectPtr<UNetConnection> NetConnection;
@@ -1330,42 +1332,42 @@ public:
 	const TArray<UReplicationGraphNode*>& GetConnectionGraphNodes() const { return ConnectionGraphNodes; }
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	//~ Begin UReplicationConnectionDriver Interface
-	virtual void TearDown() override;
+	UE_API virtual void TearDown() override;
 
-	virtual void NotifyClientVisibleLevelNamesAdd(FName LevelName, UWorld* StreamingWorld) override;
+	UE_API virtual void NotifyClientVisibleLevelNamesAdd(FName LevelName, UWorld* StreamingWorld) override;
 
 	virtual void NotifyClientVisibleLevelNamesRemove(FName LevelName) override { OnClientVisibleLevelNameRemove.Broadcast(LevelName); }
 
-	virtual void NotifyActorChannelAdded(AActor* Actor, class UActorChannel* Channel) override;
+	UE_API virtual void NotifyActorChannelAdded(AActor* Actor, class UActorChannel* Channel) override;
 
-	virtual void NotifyActorChannelRemoved(AActor* Actor) override;
+	UE_API virtual void NotifyActorChannelRemoved(AActor* Actor) override;
 
-	virtual void NotifyActorChannelCleanedUp(UActorChannel* Channel) override;
+	UE_API virtual void NotifyActorChannelCleanedUp(UActorChannel* Channel) override;
 
-	virtual void NotifyAddDestructionInfo(FActorDestructionInfo* DestructInfo) override;
+	UE_API virtual void NotifyAddDestructionInfo(FActorDestructionInfo* DestructInfo) override;
 
-	virtual void NotifyRemoveDestructionInfo(FActorDestructionInfo* DestructInfo) override;
+	UE_API virtual void NotifyRemoveDestructionInfo(FActorDestructionInfo* DestructInfo) override;
 
-	virtual void NotifyAddDormantDestructionInfo(AActor* Actor) override;
+	UE_API virtual void NotifyAddDormantDestructionInfo(AActor* Actor) override;
 
-	virtual void NotifyResetDestructionInfo() override;
+	UE_API virtual void NotifyResetDestructionInfo() override;
 	//~ End UReplicationConnectionDriver Interface
 
-	virtual void NotifyResetAllNetworkActors();
+	UE_API virtual void NotifyResetAllNetworkActors();
 
 	/** Generates a set of all the visible level names for this connection and its subconnections (if any) */
-	virtual void GetClientVisibleLevelNames(TSet<FName>& OutLevelNames) const;
+	UE_API virtual void GetClientVisibleLevelNames(TSet<FName>& OutLevelNames) const;
 
 	/** Returns the list of visible levels cached at the start of the gather phase. */
 	const TSet<FName>& GetCachedClientVisibleLevelNames() const { return CachedVisibleLevels; }
 
-	FActorRepListRefView& GetPrevDormantActorListForNode(const UReplicationGraphNode* GridNode);
+	UE_API FActorRepListRefView& GetPrevDormantActorListForNode(const UReplicationGraphNode* GridNode);
 
-	void RemoveActorFromAllPrevDormantActorLists(AActor* InActor);
+	UE_API void RemoveActorFromAllPrevDormantActorLists(AActor* InActor);
 	
 	struct FVisibleCellInfo
 	{
@@ -1379,15 +1381,15 @@ public:
 		}
 	};
 
-	TArray<FVisibleCellInfo>& GetVisibleCellsForNode(const UReplicationGraphNode* GridNode);
+	UE_API TArray<FVisibleCellInfo>& GetVisibleCellsForNode(const UReplicationGraphNode* GridNode);
 
-	void CleanupNodeCaches(const UReplicationGraphNode* Node);
+	UE_API void CleanupNodeCaches(const UReplicationGraphNode* Node);
 
 	virtual void NotifyDSFNodeSaturated(const UReplicationGraphNode_DynamicSpatialFrequency* Node) {}
 
-	virtual void TrackReplicationForAnalytics(bool bFastPathSaturated);
+	UE_API virtual void TrackReplicationForAnalytics(bool bFastPathSaturated);
 
-	virtual void ResetSaturationAnalytics();
+	UE_API virtual void ResetSaturationAnalytics();
 
 	FRepGraphConnectionSaturationAnalytics FastPathSaturationAnalytics;
 private:
@@ -1419,32 +1421,32 @@ private:
 	// ----------------------------------------
 
 	/** Called right after this is created to associate with the owning Graph */
-	void InitForGraph(UReplicationGraph* Graph);
+	UE_API void InitForGraph(UReplicationGraph* Graph);
 
 	/** Called after InitForGraph is called to associate this connection manager with a net connection */
-	void InitForConnection(UNetConnection* Connection);
+	UE_API void InitForConnection(UNetConnection* Connection);
 
 	/** Adds a node to this connection manager */
-	void AddConnectionGraphNode(UReplicationGraphNode* Node);
+	UE_API void AddConnectionGraphNode(UReplicationGraphNode* Node);
 
 	/** Remove a node to this connection manager */
-	void RemoveConnectionGraphNode(UReplicationGraphNode* Node);
+	UE_API void RemoveConnectionGraphNode(UReplicationGraphNode* Node);
 
-	bool PrepareForReplication();
+	UE_API bool PrepareForReplication();
 
-	int64 ReplicateDestructionInfos(const FRepGraphDestructionViewerInfoArray& DestructionViewersInfo, const FReplicationGraphDestructionSettings& DestructionSettings);
+	UE_API int64 ReplicateDestructionInfos(const FRepGraphDestructionViewerInfoArray& DestructionViewersInfo, const FReplicationGraphDestructionSettings& DestructionSettings);
 	
-	int64 ReplicateDormantDestructionInfos();
+	UE_API int64 ReplicateDormantDestructionInfos();
 
 	/** Update the last location for viewers on a connection */
-	void UpdateGatherLocationsForConnection(const FNetViewerArray& ConnectionViewers, const FReplicationGraphDestructionSettings& DestructionSettings);
+	UE_API void UpdateGatherLocationsForConnection(const FNetViewerArray& ConnectionViewers, const FReplicationGraphDestructionSettings& DestructionSettings);
 
     /** Update the location info of a specific viewer */
-	void OnUpdateViewerLocation(FLastLocationGatherInfo* LocationInfo, const FNetViewer& Viewer, const FReplicationGraphDestructionSettings& DestructionSettings);
+	UE_API void OnUpdateViewerLocation(FLastLocationGatherInfo* LocationInfo, const FNetViewer& Viewer, const FReplicationGraphDestructionSettings& DestructionSettings);
 
-	void SetActorNotDormantOnConnection(AActor* InActor);
+	UE_API void SetActorNotDormantOnConnection(AActor* InActor);
 
-	void BuildVisibleLevels();
+	UE_API void BuildVisibleLevels();
 
 	UPROPERTY()
 	TArray<TObjectPtr<UReplicationGraphNode>> ConnectionGraphNodes;
@@ -1508,8 +1510,8 @@ private:
 
 
 /** Specialized actor for replicating debug information about replication to specific connections. This actor is never spawned in shipping builds and never counts towards bandwidth limits */
-UCLASS(NotPlaceable, Transient)
-class REPLICATIONGRAPH_API AReplicationGraphDebugActor : public AActor
+UCLASS(MinimalAPI, NotPlaceable, Transient)
+class AReplicationGraphDebugActor : public AActor
 {
 	GENERATED_BODY()
 
@@ -1529,41 +1531,41 @@ public:
 	TObjectPtr<UReplicationGraph> ReplicationGraph;
 
 	UFUNCTION(Server, Reliable)
-	void ServerStartDebugging();
+	UE_API void ServerStartDebugging();
 
 	UFUNCTION(Server, Reliable)
-	void ServerStopDebugging();
+	UE_API void ServerStopDebugging();
 
 	UFUNCTION(Server, Reliable)
-	void ServerCellInfo();
+	UE_API void ServerCellInfo();
 
 	UFUNCTION(Server, Reliable)
-	void ServerPrintAllActorInfo(const FString& Str);
+	UE_API void ServerPrintAllActorInfo(const FString& Str);
 
 	UFUNCTION(Server, Reliable)
-	void ServerSetCullDistanceForClass(UClass* Class, float CullDistance);
+	UE_API void ServerSetCullDistanceForClass(UClass* Class, float CullDistance);
 
 	UFUNCTION(Server, Reliable)
-	void ServerSetPeriodFrameForClass(UClass* Class, int32 PeriodFrame);
+	UE_API void ServerSetPeriodFrameForClass(UClass* Class, int32 PeriodFrame);
 
 	UFUNCTION(Server, Reliable)
-	void ServerSetConditionalActorBreakpoint(AActor* Actor);
+	UE_API void ServerSetConditionalActorBreakpoint(AActor* Actor);
 
 	UFUNCTION(Server, Reliable)
-	void ServerPrintCullDistances();
+	UE_API void ServerPrintCullDistances();
 
 	UFUNCTION(Client, Reliable)
-	void ClientCellInfo(FVector CellLocation, FVector CellExtent, const TArray<AActor*>& Actors);
+	UE_API void ClientCellInfo(FVector CellLocation, FVector CellExtent, const TArray<AActor*>& Actors);
 
-	void PrintCullDistances();
+	UE_API void PrintCullDistances();
 
-	void PrintAllActorInfo(FString MatchString);
+	UE_API void PrintAllActorInfo(FString MatchString);
 
 
 	UPROPERTY()
 	TObjectPtr<UNetReplicationGraphConnection> ConnectionManager;
 
-	virtual UNetConnection* GetNetConnection() const override;
+	UE_API virtual UNetConnection* GetNetConnection() const override;
 };
 
 // --------------------------------------------------------------------------------------------------------------------------------------------
@@ -1581,3 +1583,5 @@ struct FReplicationGraphDestructionSettings
 	float OutOfRangeDistanceCheckThresholdSquared;
 	float MaxPendingListDistanceSquared; 
 };
+
+#undef UE_API

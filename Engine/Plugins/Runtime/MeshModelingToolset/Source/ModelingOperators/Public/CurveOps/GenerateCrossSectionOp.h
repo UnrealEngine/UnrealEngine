@@ -9,12 +9,14 @@
 
 #include "GenerateCrossSectionOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 	namespace Geometry
 	{
 
-		class MODELINGOPERATORS_API FGenerateCrossSectionOp : public FDynamicMeshOperator
+		class FGenerateCrossSectionOp : public FDynamicMeshOperator
 		{
 		public:
 			virtual ~FGenerateCrossSectionOp() {}
@@ -24,18 +26,18 @@ namespace UE
 			bool bSimplifyAlongNewEdges = true;
 			TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> InputMesh;
 
-			void SetTransform(const FTransformSRT3d& Transform);
+			UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 			//
 			// FDynamicMeshOperator implementation
 			// 
 
-			virtual void CalculateResult(FProgressCancel* Progress) override;
+			UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 			// Outputs
 
-			TArray<TArray<FVector3d>> GetCutLoops() const;
-			TArray<TArray<FVector3d>> GetCutSpans() const;
+			UE_API TArray<TArray<FVector3d>> GetCutLoops() const;
+			UE_API TArray<TArray<FVector3d>> GetCutSpans() const;
 
 		private:
 
@@ -47,15 +49,15 @@ namespace UE
 
 
 
-UCLASS()
-class MODELINGOPERATORS_API UGenerateCrossSectionOpFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UGenerateCrossSectionOpFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 		
 	FVector3d LocalPlaneOrigin, LocalPlaneNormal;
 	bool bSimplifyAlongNewEdges = true;
@@ -63,3 +65,5 @@ public:
 	TSharedPtr<UE::Geometry::FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;
 	UE::Geometry::FTransformSRT3d TargetTransform;
 };
+
+#undef UE_API

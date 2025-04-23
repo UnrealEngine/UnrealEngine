@@ -7,47 +7,49 @@
 #include "WaterBodyComponent.h"
 #include "WaterZoneActor.h"
 
+#define UE_API WATER_API
+
 class FWaterViewExtension;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FWaterBodyEvent, UWaterBodyComponent*);
 
 
-class WATER_API FWaterBodyManager
+class FWaterBodyManager
 {
 public:
-	void Initialize(UWorld* World);
-	void Deinitialize();
+	UE_API void Initialize(UWorld* World);
+	UE_API void Deinitialize();
 
 	/** 
 	 * Register any water body component upon addition to the world
 	 * @param InWaterBodyComponent
 	 * @return int32 the unique sequential index assigned to this water body component
 	 */
-	int32 AddWaterBodyComponent(UWaterBodyComponent* InWaterBodyComponent);
+	UE_API int32 AddWaterBodyComponent(UWaterBodyComponent* InWaterBodyComponent);
 
 	/** Unregister any water body upon removal to the world */
-	void RemoveWaterBodyComponent(UWaterBodyComponent* InWaterBodyComponent);
+	UE_API void RemoveWaterBodyComponent(UWaterBodyComponent* InWaterBodyComponent);
 
-	int32 AddWaterZone(AWaterZone* InWaterZone);
-	void RemoveWaterZone(AWaterZone* InWaterZone);
+	UE_API int32 AddWaterZone(AWaterZone* InWaterZone);
+	UE_API void RemoveWaterZone(AWaterZone* InWaterZone);
 
 	/** Recomputes water gpu data whenever it changes on one of the managed water types. */
-	void RequestGPUDataRebuild();
+	UE_API void RequestGPUDataRebuild();
 
 	/** Recomputes wave-related data whenever it changes on one of water bodies. */
-	void RequestWaveDataRebuild();
+	UE_API void RequestWaveDataRebuild();
 
 	/** Returns the maximum of all MaxWaveHeight : */
 	float GetGlobalMaxWaveHeight() const { return GlobalMaxWaveHeight; }
 
 	/** Execute a predicate function on each valid water body. Predicate should return false for early exit. */
-	void ForEachWaterBodyComponent (TFunctionRef<bool(UWaterBodyComponent*)> Pred) const;
+	UE_API void ForEachWaterBodyComponent (TFunctionRef<bool(UWaterBodyComponent*)> Pred) const;
 
 	/** Execute a predicate function on each valid water body. Predicate should return false for early exit. */
-	static void ForEachWaterBodyComponent (const UWorld* World, TFunctionRef<bool(UWaterBodyComponent*)> Pred);
+	static UE_API void ForEachWaterBodyComponent (const UWorld* World, TFunctionRef<bool(UWaterBodyComponent*)> Pred);
 
-	void ForEachWaterZone(TFunctionRef<bool(AWaterZone*)> Pred) const;
-	static void ForEachWaterZone(const UWorld* World, TFunctionRef<bool(AWaterZone*)> Pred);
+	UE_API void ForEachWaterZone(TFunctionRef<bool(AWaterZone*)> Pred) const;
+	static UE_API void ForEachWaterZone(const UWorld* World, TFunctionRef<bool(AWaterZone*)> Pred);
 
 	bool HasAnyWaterBodies() const { return WaterBodyComponents.Num() > 0; }
 
@@ -55,7 +57,7 @@ public:
 	int32 MaxWaterBodyIndex() const { return WaterBodyComponents.GetMaxIndex(); }
 
 	/** Shrinks the sparse array storage for water body components and water zones. Ensures that MaxIndex == MaxAllocatedIndex */
-	void Shrink();
+	UE_API void Shrink();
 
 	int32 NumWaterZones() const { return WaterZones.Num(); }
 
@@ -76,3 +78,5 @@ private:
 
 	TSharedPtr<FWaterViewExtension, ESPMode::ThreadSafe> WaterViewExtension;
 };
+
+#undef UE_API

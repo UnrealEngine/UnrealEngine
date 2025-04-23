@@ -6,18 +6,20 @@
 #include "UObject/NameTypes.h"
 #include "Features/IModularFeature.h"
 
+#define UE_API REWINDDEBUGGERRUNTIMEINTERFACE_API
+
 // IRewindDebuggerRuntimeExtension 
 //
 // interface class for extensions which add functionality to the rewind debugger
 // these get a callback on recording start/stop, to enable/disable trace channels and on clear to clean up any cached data
 //
 
-class REWINDDEBUGGERRUNTIMEINTERFACE_API IRewindDebuggerRuntimeExtension : public IModularFeature
+class IRewindDebuggerRuntimeExtension : public IModularFeature
 {
 public:
 	virtual ~IRewindDebuggerRuntimeExtension() {}
 	
-	static const FName ModularFeatureName;
+	static UE_API const FName ModularFeatureName;
 
 	// called when recording has started
 	virtual void RecordingStarted() {};
@@ -28,3 +30,5 @@ public:
 	// called when recording is unloaded or a new one starts
 	virtual void Clear() {};
 };
+
+#undef UE_API

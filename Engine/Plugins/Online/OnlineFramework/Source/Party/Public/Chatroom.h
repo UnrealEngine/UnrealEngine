@@ -5,6 +5,8 @@
 #include "Interfaces/OnlineChatInterface.h"
 #include "Chatroom.generated.h"
 
+#define UE_API PARTY_API
+
 class Error;
 class FTimerManager;
 struct FUniqueNetIdRepl;
@@ -27,15 +29,15 @@ DECLARE_DELEGATE_OneParam(FOnChatRoomLeft, const FChatRoomId& /** ChatRoomId */)
 /**
  * Helper class for maintaining a single chat room at the game level
  */
-UCLASS(Config = Game)
-class PARTY_API UChatroom : public UObject
+UCLASS(MinimalAPI, Config = Game)
+class UChatroom : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Ctor */
-	UChatroom();
+	UE_API UChatroom();
 
 public:
 
@@ -52,7 +54,7 @@ public:
 	 * @param RoomConfig optional room configuration
      * NOTE: All parameters are by value because ClearTimer/SetTimer can destroy the internal lambda function
 	 */
-	void CreateOrJoinChatRoom(FUniqueNetIdRepl LocalUserId, FChatRoomId ChatRoomId, FOnChatRoomCreatedOrJoined CompletionDelegate, FChatRoomConfig RoomConfig = FChatRoomConfig());
+	UE_API void CreateOrJoinChatRoom(FUniqueNetIdRepl LocalUserId, FChatRoomId ChatRoomId, FOnChatRoomCreatedOrJoined CompletionDelegate, FChatRoomConfig RoomConfig = FChatRoomConfig());
 
 	/**
 	 * Leave the joined chat room
@@ -60,7 +62,7 @@ public:
 	 * @param LocalUserId user leaving the chat room
 	 * @param CompletionDelegate delegate fired when operation completes
 	 */
-	void LeaveChatRoom(const FUniqueNetIdRepl& LocalUserId, const FOnChatRoomLeft& CompletionDelegate);
+	UE_API void LeaveChatRoom(const FUniqueNetIdRepl& LocalUserId, const FOnChatRoomLeft& CompletionDelegate);
 
 private:
 
@@ -119,14 +121,16 @@ private:
 
 protected:
 
-	void UnregisterDelegates();
+	UE_API void UnregisterDelegates();
 
 	/** @return true if the local player is signed in, false otherwise */
-	virtual bool IsOnline() const;
+	UE_API virtual bool IsOnline() const;
 
 	/** @return true if the user is already logged as being a part of a given chat room, false otherwise */
-	bool IsAlreadyInChatRoom(const FUniqueNetIdRepl& LocalUserId, const FChatRoomId& ChatRoomId) const;
+	UE_API bool IsAlreadyInChatRoom(const FUniqueNetIdRepl& LocalUserId, const FChatRoomId& ChatRoomId) const;
 
-	UWorld* GetWorld() const;
-	FTimerManager& GetTimerManager() const;
+	UE_API UWorld* GetWorld() const;
+	UE_API FTimerManager& GetTimerManager() const;
 };
+
+#undef UE_API

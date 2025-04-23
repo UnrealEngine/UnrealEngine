@@ -7,6 +7,8 @@
 #include "Components/SceneComponent.h"
 #include "ContextualAnimSceneActorComponent.generated.h"
 
+#define UE_API CONTEXTUALANIMATION_API
+
 class AActor;
 class FPrimitiveSceneProxy;
 class UAnimInstance;
@@ -148,8 +150,8 @@ struct FContextualAnimRepTransitionData : public FContextualAnimRepData
 	}
 };
 
-UCLASS(meta = (BlueprintSpawnableComponent))
-class CONTEXTUALANIMATION_API UContextualAnimSceneActorComponent : public USceneComponent, public IIKGoalCreatorInterface
+UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
+class UContextualAnimSceneActorComponent : public USceneComponent, public IIKGoalCreatorInterface
 {
 	GENERATED_BODY()
 
@@ -172,63 +174,63 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	TObjectPtr<class UContextualAnimSceneAsset> SceneAsset;
 
-	UContextualAnimSceneActorComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UContextualAnimSceneActorComponent(const FObjectInitializer& ObjectInitializer);
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-	virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	UE_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	virtual void AddIKGoals_Implementation(TMap<FName, FIKRigGoal>& OutGoals) override;
+	UE_API virtual void AddIKGoals_Implementation(TMap<FName, FIKRigGoal>& OutGoals) override;
 
 	UFUNCTION(BlueprintPure, Category = "Contextual Anim|Scene Actor Component")
 	const FContextualAnimSceneBindings& GetBindings() const { return Bindings; };
 
 	UFUNCTION(BlueprintPure, Category = "Contextual Anim|Scene Actor Component")
-	bool IsInActiveScene() const;
+	UE_API bool IsInActiveScene() const;
 
 	/** Called when the actor owner of this component joins an scene */
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	void OnJoinedScene(const FContextualAnimSceneBindings& InBindings);
+	UE_API void OnJoinedScene(const FContextualAnimSceneBindings& InBindings);
 
 	/** Called from the scene instance when the actor owner of this component leave an scene */
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	void OnLeftScene();
+	UE_API void OnLeftScene();
 
 	UFUNCTION(BlueprintPure, Category = "Contextual Anim|Scene Actor Component")
 	const TArray<FContextualAnimIKTarget>& GetIKTargets() const { return IKTargets; }
 
 	UFUNCTION(BlueprintPure, Category = "Contextual Anim|Scene Actor Component")
-	const FContextualAnimIKTarget& GetIKTargetByGoalName(FName GoalName) const;
+	UE_API const FContextualAnimIKTarget& GetIKTargetByGoalName(FName GoalName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	bool StartContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
+	UE_API bool StartContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
 	
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	bool LateJoinContextualAnimScene(AActor* Actor, FName Role);
+	UE_API bool LateJoinContextualAnimScene(AActor* Actor, FName Role);
 	
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	bool TransitionContextualAnimScene(FName SectionName);
+	UE_API bool TransitionContextualAnimScene(FName SectionName);
 	
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	bool TransitionContextualAnimSceneToSpecificSet(FName SectionName, int32 AnimSetIdx);
+	UE_API bool TransitionContextualAnimSceneToSpecificSet(FName SectionName, int32 AnimSetIdx);
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	bool TransitionSingleActor(int32 SectionIdx, int32 AnimSetIdx);
+	UE_API bool TransitionSingleActor(int32 SectionIdx, int32 AnimSetIdx);
 
-	bool StartContextualAnimScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
-	bool LateJoinContextualAnimScene(AActor* Actor, FName Role, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
-	bool TransitionContextualAnimScene(FName SectionName, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
-	bool TransitionContextualAnimScene(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
-	bool TransitionSingleActor(int32 SectionIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
-	bool TransitionSingleActor(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API bool StartContextualAnimScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API bool LateJoinContextualAnimScene(AActor* Actor, FName Role, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API bool TransitionContextualAnimScene(FName SectionName, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API bool TransitionContextualAnimScene(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API bool TransitionSingleActor(int32 SectionIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API bool TransitionSingleActor(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	void EarlyOutContextualAnimScene(bool bStopEveryone = false);
+	UE_API void EarlyOutContextualAnimScene(bool bStopEveryone = false);
 
-	bool IsOwnerLocallyControlled() const;
+	UE_API bool IsOwnerLocallyControlled() const;
 
 	UFUNCTION()
-	void OnIgnoredActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
+	UE_API void OnIgnoredActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 
 protected:
 
@@ -289,83 +291,85 @@ protected:
 	};
 	FCharacterProperties CharacterPropertiesBackup;
 
-	void UpdateIKTargets();
+	UE_API void UpdateIKTargets();
 
 	/** 
 	 * Event called right before owner's mesh ticks the pose when we are in a scene instance and IK Targets are required. 
 	 * Used to update IK Targets before animation need them 
 	 */
 	UFUNCTION()
-	virtual void OnTickPose(class USkinnedMeshComponent* SkinnedMeshComponent, float DeltaTime, bool bNeedsValidRootMotion);
+	UE_API virtual void OnTickPose(class USkinnedMeshComponent* SkinnedMeshComponent, float DeltaTime, bool bNeedsValidRootMotion);
 
 	UFUNCTION()
-	virtual void OnRep_Bindings();
+	UE_API virtual void OnRep_Bindings();
 
 	UFUNCTION()
-	void OnRep_LateJoinData();
+	UE_API void OnRep_LateJoinData();
 
 	UFUNCTION()
-	void OnRep_RepTransitionSingleActor();
+	UE_API void OnRep_RepTransitionSingleActor();
 
 	UFUNCTION()
-	void OnRep_TransitionData();
+	UE_API void OnRep_TransitionData();
 
-	void SetIgnoreCollisionWithActor(AActor& Actor, bool bValue) const;
-	void SetIgnoreCollisionWithOtherActors(bool bValue) const;
+	UE_API void SetIgnoreCollisionWithActor(AActor& Actor, bool bValue) const;
+	UE_API void SetIgnoreCollisionWithOtherActors(bool bValue) const;
 	
-	virtual void SetCollisionState(const FContextualAnimSceneBinding& Binding);
-	virtual void RestoreCollisionState(const FContextualAnimSceneBinding& Binding);
+	UE_API virtual void SetCollisionState(const FContextualAnimSceneBinding& Binding);
+	UE_API virtual void RestoreCollisionState(const FContextualAnimSceneBinding& Binding);
 
-	void SetMovementState(const FContextualAnimSceneBinding& Binding, const FContextualAnimTrack& AnimTrack);
-	void RestoreMovementState(const FContextualAnimSceneBinding& Binding);
-
-	UFUNCTION()
-	void OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
+	UE_API void SetMovementState(const FContextualAnimSceneBinding& Binding, const FContextualAnimTrack& AnimTrack);
+	UE_API void RestoreMovementState(const FContextualAnimSceneBinding& Binding);
 
 	UFUNCTION()
-	void OnPlayMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointNotifyPayload);
+	UE_API void OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
+
+	UFUNCTION()
+	UE_API void OnPlayMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointNotifyPayload);
 
 	// @TODO: These two functions are going to replace OnJoinedScene and OnLeftScene
 	// main different is that these new functions are taking care of animation playback too
 
-	void JoinScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint> WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API void JoinScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint> WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
-	virtual void OnJoinScene(const FContextualAnimSceneBinding& Binding);
+	UE_API virtual void OnJoinScene(const FContextualAnimSceneBinding& Binding);
 
-	void LeaveScene();
+	UE_API void LeaveScene();
 
-	virtual bool CanLeaveScene(const FContextualAnimSceneBinding& Binding);
+	UE_API virtual bool CanLeaveScene(const FContextualAnimSceneBinding& Binding);
 
 	// Called just before the scene leaving happens (which calls OnLeaveScene)
-	virtual void OnPreLeaveScene(const FContextualAnimSceneBinding& Binding);
+	UE_API virtual void OnPreLeaveScene(const FContextualAnimSceneBinding& Binding);
 
-	virtual void OnLeaveScene(const FContextualAnimSceneBinding& Binding);
+	UE_API virtual void OnLeaveScene(const FContextualAnimSceneBinding& Binding);
 
-	void LateJoinScene(const FContextualAnimSceneBindings& InBindings, int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API void LateJoinScene(const FContextualAnimSceneBindings& InBindings, int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
-	virtual void OnLateJoinScene(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
-
-	UFUNCTION(Server, Reliable, WithValidation)
-	void ServerStartContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
+	UE_API virtual void OnLateJoinScene(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
 
 	UFUNCTION(Server, Reliable, WithValidation)
-	void ServerEarlyOutContextualAnimScene(bool bStopEveryone);
+	UE_API void ServerStartContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
 
-	virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime);
+	UFUNCTION(Server, Reliable, WithValidation)
+	UE_API void ServerEarlyOutContextualAnimScene(bool bStopEveryone);
 
-	virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime);
 
-	void HandleTransitionSelf(int32 NewSectionIdx, int32 NewAnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
-	void HandleTransitionEveryone(int32 NewSectionIdx, int32 NewAnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API void HandleTransitionSelf(int32 NewSectionIdx, int32 NewAnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
-	virtual void OnTransitionScene(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
+	UE_API void HandleTransitionEveryone(int32 NewSectionIdx, int32 NewAnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
-	virtual void OnTransitionSingleActor(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
+	UE_API virtual void OnTransitionScene(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
 
-	virtual void OtherActorLeftScene(AActor& Actor);
+	UE_API virtual void OnTransitionSingleActor(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
+
+	UE_API virtual void OtherActorLeftScene(AActor& Actor);
 
 private:
 
 	TArray<TWeakObjectPtr<const UAnimMontage>, TInlineAllocator<5>> AnimsPlayed;
 };
+
+#undef UE_API

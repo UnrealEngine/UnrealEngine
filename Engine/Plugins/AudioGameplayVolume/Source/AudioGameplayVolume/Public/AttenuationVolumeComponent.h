@@ -5,6 +5,8 @@
 #include "AudioGameplayVolumeMutator.h"
 #include "AttenuationVolumeComponent.generated.h"
 
+#define UE_API AUDIOGAMEPLAYVOLUME_API
+
 /**
  *  FProxyMutator_Attenuation - An audio thread representation of occlusion settings (volume attenuation)
  */
@@ -31,8 +33,8 @@ protected:
 /**
  *  UAttenuationVolumeComponent - Audio Gameplay Volume component for occlusion settings (volume attenuation)
  */
-UCLASS(Blueprintable, Config = Game, ClassGroup = ("AudioGameplayVolume"), meta = (BlueprintSpawnableComponent, DisplayName = "Attenuation"))
-class AUDIOGAMEPLAYVOLUME_API UAttenuationVolumeComponent : public UAudioGameplayVolumeMutator
+UCLASS(MinimalAPI, Blueprintable, Config = Game, ClassGroup = ("AudioGameplayVolume"), meta = (BlueprintSpawnableComponent, DisplayName = "Attenuation"))
+class UAttenuationVolumeComponent : public UAudioGameplayVolumeMutator
 {
 	GENERATED_UCLASS_BODY()
 
@@ -41,13 +43,13 @@ public:
 	virtual ~UAttenuationVolumeComponent() = default;
 
 	UFUNCTION(BlueprintCallable, Category = "AudioGameplay")
-	void SetExteriorVolume(float Volume, float InterpolateTime);
+	UE_API void SetExteriorVolume(float Volume, float InterpolateTime);
 
 	float GetExteriorVolume() const { return ExteriorVolume; }
 	float GetExteriorTime() const { return ExteriorTime; }
 
 	UFUNCTION(BlueprintCallable, Category = "AudioGameplay")
-	void SetInteriorVolume(float Volume, float InterpolateTime);
+	UE_API void SetInteriorVolume(float Volume, float InterpolateTime);
 
 	float GetInteriorVolume() const { return InteriorVolume; }
 	float GetInteriorTime() const { return InteriorTime; }
@@ -55,8 +57,8 @@ public:
 private:
 
 	//~ Begin UAudioGameplayVolumeMutator interface
-	virtual TSharedPtr<FProxyVolumeMutator> FactoryMutator() const override;
-	virtual void CopyAudioDataToMutator(TSharedPtr<FProxyVolumeMutator>& Mutator) const override;
+	UE_API virtual TSharedPtr<FProxyVolumeMutator> FactoryMutator() const override;
+	UE_API virtual void CopyAudioDataToMutator(TSharedPtr<FProxyVolumeMutator>& Mutator) const override;
 	//~ End UAudioGameplayVolumeMutator interface
 
 	// The desired volume of sounds outside the volume when the player is inside the volume
@@ -75,3 +77,5 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VolumeAttenuation", meta = (AllowPrivateAccess = "true"))
 	float InteriorTime = 0.5f;
 };
+
+#undef UE_API

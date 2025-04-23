@@ -63,8 +63,8 @@ enum class ERecomputeUVsPropertiesLayoutType
 };
 
 
-UCLASS()
-class MODELINGOPERATORS_API URecomputeUVsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class URecomputeUVsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:

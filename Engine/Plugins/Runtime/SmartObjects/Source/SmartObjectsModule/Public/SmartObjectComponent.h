@@ -8,6 +8,8 @@
 #include "SmartObjectDefinitionReference.h"
 #include "SmartObjectComponent.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 namespace EEndPlayReason { enum Type : int; }
 
 class UAbilitySystemComponent;
@@ -50,8 +52,8 @@ enum class ESmartObjectUnregistrationType : uint8
 	ForceRemove
 };
 
-UCLASS(Blueprintable, ClassGroup = Gameplay, meta = (BlueprintSpawnableComponent), config = Game, HideCategories = (Activation, AssetUserData, Collision, Cooking, HLOD, Lighting, LOD, Mobile, Mobility, Navigation, Physics, RayTracing, Rendering, Tags, TextureStreaming))
-class SMARTOBJECTSMODULE_API USmartObjectComponent : public USceneComponent
+UCLASS(MinimalAPI, Blueprintable, ClassGroup = Gameplay, meta = (BlueprintSpawnableComponent), config = Game, HideCategories = (Activation, AssetUserData, Collision, Cooking, HLOD, Lighting, LOD, Mobile, Mobility, Navigation, Physics, RayTracing, Rendering, Tags, TextureStreaming))
+class USmartObjectComponent : public USceneComponent
 {
 	GENERATED_BODY()
 
@@ -60,20 +62,20 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSmartObjectChanged, const USmartObjectComponent& /*Instance*/);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSmartObjectComponentChanged, TNotNull<const USmartObjectComponent*> /*Instance*/);
 
-	explicit USmartObjectComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API explicit USmartObjectComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	FBox GetSmartObjectBounds() const;
+	UE_API FBox GetSmartObjectBounds() const;
 
 	/** @return Smart Object Definition with parameters applied. */
 	UFUNCTION(BlueprintGetter)
-	const USmartObjectDefinition* GetDefinition() const;
+	UE_API const USmartObjectDefinition* GetDefinition() const;
 
 	/** @return Smart Object Definition without applied parameters. */
-	const USmartObjectDefinition* GetBaseDefinition() const;
+	UE_API const USmartObjectDefinition* GetBaseDefinition() const;
 
 	/** Sets the Smart Object Definition. */
 	UFUNCTION(BlueprintSetter)
-	void SetDefinition(USmartObjectDefinition* DefinitionAsset);
+	UE_API void SetDefinition(USmartObjectDefinition* DefinitionAsset);
 
 	bool GetCanBePartOfCollection() const
 	{
@@ -90,18 +92,18 @@ public:
 		return RegisteredHandle;
 	}
 
-	void SetRegisteredHandle(const FSmartObjectHandle Value, const ESmartObjectRegistrationType InRegistrationType);
-	void InvalidateRegisteredHandle();
+	UE_API void SetRegisteredHandle(const FSmartObjectHandle Value, const ESmartObjectRegistrationType InRegistrationType);
+	UE_API void InvalidateRegisteredHandle();
 
-	void OnRuntimeInstanceBound(FSmartObjectRuntime& RuntimeInstance);
-	void OnRuntimeInstanceUnbound(FSmartObjectRuntime& RuntimeInstance);
+	UE_API void OnRuntimeInstanceBound(FSmartObjectRuntime& RuntimeInstance);
+	UE_API void OnRuntimeInstanceUnbound(FSmartObjectRuntime& RuntimeInstance);
 
 	/**
 	 * Enables or disables the smart object using the default reason (i.e. Gameplay).
 	 * @return false if it was not possible to change the enabled state (ie. if it's not registered or there is no smart object subsystem).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (default reason: Gameplay)", ReturnDisplayName="Status changed"))
-	bool SetSmartObjectEnabled(const bool bEnable) const;
+	UE_API bool SetSmartObjectEnabled(const bool bEnable) const;
 
 	/**
 	 * Enables or disables the smart object for the specified reason.
@@ -110,14 +112,14 @@ public:
 	 * @return false if it was not possible to change the enabled state (ie. if it's not registered or there is no smart object subsystem).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (specific reason)", ReturnDisplayName="Status changed"))
-	bool SetSmartObjectEnabledForReason(FGameplayTag ReasonTag, const bool bEnabled) const;
+	UE_API bool SetSmartObjectEnabledForReason(FGameplayTag ReasonTag, const bool bEnabled) const;
 
 	/**
 	 * Returns the enabled state of the smart object regardless of the disabled reason.
 	 * @return True when associated smart object is set to be enabled. False otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Is SmartObject Enabled (for any reason)", ReturnDisplayName="Enabled"))
-	bool IsSmartObjectEnabled() const;
+	UE_API bool IsSmartObjectEnabled() const;
 
 	/**
 	 * Returns the enabled state of the smart object based on a specific reason.
@@ -125,7 +127,7 @@ public:
 	 * @return True when associated smart object is set to be enabled. False otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Is SmartObject Enabled (for specific reason)", ReturnDisplayName="Enabled"))
-	bool IsSmartObjectEnabledForReason(FGameplayTag ReasonTag) const;
+	UE_API bool IsSmartObjectEnabledForReason(FGameplayTag ReasonTag) const;
 
 	FSmartObjectComponentEventNativeSignature& GetOnSmartObjectEventNative()
 	{
@@ -181,11 +183,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	friend FSmartObjectComponentInstanceData;
-	virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
+	UE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	void OnRuntimeEventReceived(const FSmartObjectEventData& Event);
+	UE_API void OnRuntimeEventReceived(const FSmartObjectEventData& Event);
 	
 	UPROPERTY(BlueprintAssignable, Category = SmartObject, meta=(DisplayName = "OnSmartObjectEvent"))
 	FSmartObjectComponentEventSignature OnSmartObjectEvent;
@@ -194,28 +196,28 @@ protected:
 	FSmartObjectComponentEventNativeSignature OnSmartObjectEventNative;
 
 	UFUNCTION(BlueprintImplementableEvent, Category = SmartObject, meta=(DisplayName = "OnSmartObjectEventReceived"))
-	void ReceiveOnEvent(const FSmartObjectEventData& EventData, const AActor* Interactor);
+	UE_API void ReceiveOnEvent(const FSmartObjectEventData& EventData, const AActor* Interactor);
 
-	virtual void PostInitProperties() override;
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	virtual void OnRegister() override;
+	UE_API virtual void OnRegister() override;
 
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 #if WITH_EDITOR
-	virtual void OnUnregister() override;
+	UE_API virtual void OnUnregister() override;
 
-	virtual void PostEditImport() override;
-	virtual void PostEditUndo() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 #endif // WITH_EDITOR
 
-	void RegisterToSubsystem();
-	void UnregisterFromSubsystem(const ESmartObjectUnregistrationType UnregistrationType);
+	UE_API void RegisterToSubsystem();
+	UE_API void UnregisterFromSubsystem(const ESmartObjectUnregistrationType UnregistrationType);
 
 	/** Unique ID used, along with the owner's ActorGuid to generate a SmartObjectHandle */
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
@@ -243,11 +245,11 @@ protected:
 	bool bCanBePartOfCollection = false;
 
 #if WITH_EDITORONLY_DATA
-	static FOnSmartObjectComponentChanged OnSmartObjectComponentChanged;
+	static UE_API FOnSmartObjectComponentChanged OnSmartObjectComponentChanged;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use OnSmartObjectComponentChanged instead.")
-	static FOnSmartObjectChanged OnSmartObjectChanged;
+	static UE_API FOnSmartObjectChanged OnSmartObjectChanged;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
@@ -256,7 +258,7 @@ private:
 	void ValidateGUID();
 
 	/** Assigns a new GUID to the component*/
-	void UpdateGUID();
+	UE_API void UpdateGUID();
 
 	//~ Do not use directly from native code, use GetDefinition() / SetDefinition() instead.
 	//~ Also Keeping blueprint accessors for convenience and deprecation purposes.
@@ -267,10 +269,10 @@ private:
 	FDelegateHandle OnSavingDefinitionDelegateHandle;
 
 	/** return true if applied or false if already applied */
-	bool ApplyDeprecation();
+	UE_API bool ApplyDeprecation();
 
 	/** return true if applied or  false if already applied */
-	bool ApplyParentDeprecation();
+	UE_API bool ApplyParentDeprecation();
 
 	/** flag to keep track of the deprecation status of the object */
 	UPROPERTY()
@@ -321,3 +323,5 @@ protected:
 	UPROPERTY()
 	FGuid OriginalGuid;
 };
+
+#undef UE_API

@@ -7,8 +7,8 @@
 
 #include "AudioModulationStyle.generated.h"
 
-UCLASS()
-class AUDIOMODULATION_API UAudioModulationStyle : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UAudioModulationStyle : public UBlueprintFunctionLibrary
 {
 public:
 	GENERATED_BODY()

@@ -8,6 +8,8 @@
 #include "EOSShared.h"
 #include "EOSSettings.generated.h"
 
+#define UE_API ONLINESUBSYSTEMEOS_API
+
 /** Native version of the UObject based config data */
 struct FEOSArtifactSettings
 {
@@ -100,8 +102,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TArray<FString> AuthScopeFlags;
 };
 
-UCLASS(Config=Engine, DefaultConfig)
-class ONLINESUBSYSTEMEOS_API UEOSSettings :
+UCLASS(MinimalAPI, Config=Engine, DefaultConfig)
+class UEOSSettings :
 	public URuntimeOptionsBase
 {
 	GENERATED_BODY()
@@ -214,29 +216,31 @@ public:
 	FString NintendoTokenType = TEXT("NintendoServiceAccount");
 
 	/** Get the settings for the selected artifact */
-	static bool GetSelectedArtifactSettings(FEOSArtifactSettings& OutSettings);
+	static UE_API bool GetSelectedArtifactSettings(FEOSArtifactSettings& OutSettings);
 
-	static FEOSSettings GetSettings();
-	FEOSSettings ToNative() const;
+	static UE_API FEOSSettings GetSettings();
+	UE_API FEOSSettings ToNative() const;
 
 private:
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	static FString GetDefaultArtifactName();
+	static UE_API FString GetDefaultArtifactName();
 
-	static bool GetArtifactSettings(const FString& ArtifactName, FEOSArtifactSettings& OutSettings);
-	static bool GetArtifactSettings(const FString& ArtifactName, const FString& SandboxId, FEOSArtifactSettings& OutSettings);
-	static bool GetArtifactSettings(const FString& ArtifactName, const FString& SandboxId, const FString& DeploymentId, FEOSArtifactSettings& OutSettings);
-	static bool GetArtifactSettingsImpl(const FString& ArtifactName, const TOptional<FString>& SandboxId, const TOptional<FString>& DeploymentId, FEOSArtifactSettings& OutSettings);
+	static UE_API bool GetArtifactSettings(const FString& ArtifactName, FEOSArtifactSettings& OutSettings);
+	static UE_API bool GetArtifactSettings(const FString& ArtifactName, const FString& SandboxId, FEOSArtifactSettings& OutSettings);
+	static UE_API bool GetArtifactSettings(const FString& ArtifactName, const FString& SandboxId, const FString& DeploymentId, FEOSArtifactSettings& OutSettings);
+	static UE_API bool GetArtifactSettingsImpl(const FString& ArtifactName, const TOptional<FString>& SandboxId, const TOptional<FString>& DeploymentId, FEOSArtifactSettings& OutSettings);
 
-	static const TArray<FEOSArtifactSettings>& GetCachedArtifactSettings();
+	static UE_API const TArray<FEOSArtifactSettings>& GetCachedArtifactSettings();
 
-	static FEOSSettings AutoGetSettings();
-	static const FEOSSettings& ManualGetSettings();
+	static UE_API FEOSSettings AutoGetSettings();
+	static UE_API const FEOSSettings& ManualGetSettings();
 
 	friend class FOnlineSubsystemEOSModule;
-	static void ModuleInit();
-	static void ModuleShutdown();
+	static UE_API void ModuleInit();
+	static UE_API void ModuleShutdown();
 };
+
+#undef UE_API

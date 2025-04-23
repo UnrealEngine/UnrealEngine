@@ -18,6 +18,8 @@
 #include "GroupTopology.h"
 #include "PolyEditInsertEdgeActivity.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMeshChange);
 class UPolyEditActivityContext;
 
@@ -32,8 +34,8 @@ enum class EGroupEdgeInsertionMode
 	PlaneCut
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UGroupEdgeInsertionProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UGroupEdgeInsertionProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -52,8 +54,8 @@ public:
 };
 
 /** Interactive activity for inserting a group edge into a mesh. */
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditInsertEdgeActivity : public UInteractiveToolActivity, 
+UCLASS(MinimalAPI)
+class UPolyEditInsertEdgeActivity : public UInteractiveToolActivity, 
 	public UE::Geometry::IDynamicMeshOperatorFactory, 
 	public IHoverBehaviorTarget, public IClickBehaviorTarget
 {
@@ -75,31 +77,31 @@ public:
 
 	UPolyEditInsertEdgeActivity() {};
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property);
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property);
 
 	// IInteractiveToolActivity
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual bool CanStart() const override;
-	virtual EToolActivityStartResult Start() override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual bool CanStart() const override;
+	UE_API virtual EToolActivityStartResult Start() override;
 	virtual bool IsRunning() const override { return bIsRunning; }
-	virtual bool CanAccept() const override;
-	virtual EToolActivityEndResult End(EToolShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual EToolActivityEndResult End(EToolShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	// IDynamicMeshOperatorFactory
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	// IClickBehaviorTarget
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override {}
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 protected:
 	UPROPERTY()
@@ -150,20 +152,20 @@ protected:
 	// Safe inputs for the background compute to use, untouched by undo/redo/other CurrentMesh updates.
 	TSharedPtr<const UE::Geometry::FDynamicMesh3, ESPMode::ThreadSafe> ComputeStartMesh;
 	TSharedPtr<const UE::Geometry::FGroupTopology, ESPMode::ThreadSafe> ComputeStartTopology;
-	void UpdateComputeInputs();
+	UE_API void UpdateComputeInputs();
 
-	void SetupPreview();
+	UE_API void SetupPreview();
 
-	bool TopologyHitTest(const FRay& WorldRay, FVector3d& RayPositionOut, FRay3d* LocalRayOut = nullptr);
-	bool GetHoveredItem(const FRay& WorldRay, FGroupEdgeInserter::FGroupEdgeSplitPoint& PointOut,
+	UE_API bool TopologyHitTest(const FRay& WorldRay, FVector3d& RayPositionOut, FRay3d* LocalRayOut = nullptr);
+	UE_API bool GetHoveredItem(const FRay& WorldRay, FGroupEdgeInserter::FGroupEdgeSplitPoint& PointOut,
 		int32& TopologyElementIDOut, bool& bIsCornerOut, FVector3d& PositionOut, FRay3d* LocalRayOut = nullptr);
 
-	void ConditionallyUpdatePreview(const FGroupEdgeInserter::FGroupEdgeSplitPoint& NewEndPoint, 
+	UE_API void ConditionallyUpdatePreview(const FGroupEdgeInserter::FGroupEdgeSplitPoint& NewEndPoint, 
 		int32 NewEndTopologyID, bool bNewEndIsCorner, int32 NewCommonGroupID, int32 NewBoundaryIndex);
 
-	void ClearPreview(bool bClearDrawnElements);
+	UE_API void ClearPreview(bool bClearDrawnElements);
 
-	void GetCornerTangent(int32 CornerID, int32 GroupID, int32 BoundaryIndex, FVector3d& TangentOut);
+	UE_API void GetCornerTangent(int32 CornerID, int32 GroupID, int32 BoundaryIndex, FVector3d& TangentOut);
 
 	/**
 	 * Expires the tool-associated changes in the undo/redo stack. The ComponentTarget
@@ -178,7 +180,7 @@ protected:
 /**
  * This should get emitted when selecting the first point in an edge insertion so that we can undo it.
  */
-class MESHMODELINGTOOLS_API FGroupEdgeInsertionFirstPointChange : public FToolCommandChange
+class FGroupEdgeInsertionFirstPointChange : public FToolCommandChange
 {
 public:
 	FGroupEdgeInsertionFirstPointChange(int32 CurrentChangeStamp)
@@ -186,7 +188,7 @@ public:
 	{};
 
 	virtual void Apply(UObject* Object) override {};
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 	virtual bool HasExpired(UObject* Object) const override
 	{
 		UPolyEditInsertEdgeActivity* Activity = Cast<UPolyEditInsertEdgeActivity>(Object);
@@ -204,3 +206,5 @@ protected:
 	int32 ChangeStamp;
 	bool bHaveDoneUndo = false;
 };
+
+#undef UE_API

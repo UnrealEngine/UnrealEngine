@@ -9,6 +9,8 @@
 
 #include "CutMeshWithMeshTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 // Forward declarations
 class UPreviewMesh;
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
@@ -17,8 +19,8 @@ PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 /**
  * Standard properties of the CutMeshWithMesh operation
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UCutMeshWithMeshToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UCutMeshWithMeshToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -50,8 +52,8 @@ public:
  * doing those as two separate operations involves quite a few steps, so this Tool
  * does it in a single step and with some improved efficiency.
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UCutMeshWithMeshTool : public UBaseCreateFromSelectedTool
+UCLASS(MinimalAPI)
+class UCutMeshWithMeshTool : public UBaseCreateFromSelectedTool
 {
 	GENERATED_BODY()
 
@@ -61,23 +63,23 @@ public:
 
 protected:
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh = true) override;
+	UE_API virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh = true) override;
 
-	virtual void SetupProperties() override;
-	virtual void SaveProperties() override;
-	virtual void SetPreviewCallbacks() override;
+	UE_API virtual void SetupProperties() override;
+	UE_API virtual void SaveProperties() override;
+	UE_API virtual void SetPreviewCallbacks() override;
 
-	virtual FString GetCreatedAssetName() const override;
-	virtual FText GetActionName() const override;
+	UE_API virtual FString GetCreatedAssetName() const override;
+	UE_API virtual FText GetActionName() const override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 
 	UPROPERTY()
 	TObjectPtr<UCutMeshWithMeshToolProperties> CutProperties;
@@ -101,8 +103,8 @@ protected:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UCutMeshWithMeshToolBuilder : public UBaseCreateFromSelectedToolBuilder
+UCLASS(MinimalAPI)
+class UCutMeshWithMeshToolBuilder : public UBaseCreateFromSelectedToolBuilder
 {
 	GENERATED_BODY()
 
@@ -125,3 +127,4 @@ public:
 
 
 
+#undef UE_API

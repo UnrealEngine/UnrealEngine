@@ -15,6 +15,8 @@
 #include "InteractionMechanic.h"
 #include "MeshTopologySelectionMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class FMeshTopologySelectionMechanicSelectionChange;
 class UPersistentMeshSelection;
 class UMouseHoverBehavior;
@@ -25,8 +27,8 @@ class USingleClickOrDragInputBehavior;
 using UE::Geometry::FDynamicMeshAABBTree3;
 PREDECLARE_USE_GEOMETRY_CLASS(FCompactMaps);
 
-UCLASS()
-class MODELINGCOMPONENTS_API UMeshTopologySelectionMechanicProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshTopologySelectionMechanicProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -85,11 +87,11 @@ public:
 
 	/** Invert current selection. If selection is empty, has same effect as Select All, and is similarly dependent on selection filter. */
 	UFUNCTION(CallInEditor, Category = SelectionActions)
-	void InvertSelection();
+	UE_API void InvertSelection();
 
 	/** Select all elements. Depends on selection filter, where vertices are preferred to edges to faces. */
 	UFUNCTION(CallInEditor, Category = SelectionActions)
-	void SelectAll();
+	UE_API void SelectAll();
 
 	void Initialize(UMeshTopologySelectionMechanic* MechanicIn)
 	{
@@ -121,31 +123,31 @@ enum class EMarqueeSelectionUpdateType
  * NOTE: Users should not use this class directly, but rather subclass it and specify a particular FMeshTopologySelector to use.
  */
 
-UCLASS(Abstract)
-class MODELINGCOMPONENTS_API UMeshTopologySelectionMechanic : public UInteractionMechanic, public IClickBehaviorTarget, public IHoverBehaviorTarget
+UCLASS(MinimalAPI, Abstract)
+class UMeshTopologySelectionMechanic : public UInteractionMechanic, public IClickBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 	using FFrame3d = UE::Geometry::FFrame3d;
 	using FAxisAlignedBox3d = UE::Geometry::FAxisAlignedBox3d;
 public:
 
-	virtual ~UMeshTopologySelectionMechanic();
+	UE_API virtual ~UMeshTopologySelectionMechanic();
 
 	// configuration variables that must be set before bSetup is called
 	bool bAddSelectionFilterPropertiesToParentTool = true;
 
-	void Initialize(const FDynamicMesh3* MeshIn,
+	UE_API void Initialize(const FDynamicMesh3* MeshIn,
 		FTransform3d TargetTransformIn,
 		UWorld* WorldIn,
 		TFunction<FDynamicMeshAABBTree3* ()> GetSpatialSourceFuncIn);
 
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown() override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown() override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	/**
 	 * Removes the mechanic's own click/hover handlers, which means that the parent tool
@@ -156,7 +158,7 @@ public:
 	 *
 	 * @param ParentToolIn The parent tool, needed to be able to remove the behaviors.
 	 */
-	void DisableBehaviors(UInteractiveTool* ParentToolIn);
+	UE_API void DisableBehaviors(UInteractiveTool* ParentToolIn);
 
 	/**
 	 * Enable/disable the selection behaviors in the mechanic without permanently removing them or
@@ -165,17 +167,17 @@ public:
 	 * @param bRenderTopology Determines whether the topology is rendered, which is independent
 	 *   of the behaviors being active.
 	 */
-	void SetIsEnabled(bool bBehaviorsEnabled, bool bRenderTopology = true);
+	UE_API void SetIsEnabled(bool bBehaviorsEnabled, bool bRenderTopology = true);
 
 	/**
 	 * Update the location of the mesh after Initialize()
 	 */
-	void SetTransform(const FTransform3d& InTargetTransform);
+	UE_API void SetTransform(const FTransform3d& InTargetTransform);
 
 	/**
 	 * Sets how/when the selection updates are handled.
 	 */
-	void SetMarqueeSelectionUpdateType(EMarqueeSelectionUpdateType InType);
+	UE_API void SetMarqueeSelectionUpdateType(EMarqueeSelectionUpdateType InType);
 
 	/**
 	 * Sets the base priority so that tools can make sure that their own behaviors are higher
@@ -183,13 +185,13 @@ public:
 	 * lower if it needs to stagger the priorities of behaviors it uses.
 	 * Can be called before or after Setup().
 	 */
-	void SetBasePriority(const FInputCapturePriority& Priority);
+	UE_API void SetBasePriority(const FInputCapturePriority& Priority);
 
 	/**
 	 * Gets the current priority range used by behaviors in the mechanic. The returned pair will
 	 * have the base (highest) priority as the key, and the lowest priority as the value.
 	 */
-	TPair<FInputCapturePriority, FInputCapturePriority> GetPriorityRange() const;
+	UE_API TPair<FInputCapturePriority, FInputCapturePriority> GetPriorityRange() const;
 
 
 	void SetShouldSelectEdgeLoopsFunc(TFunction<bool(void)> Func)
@@ -224,7 +226,7 @@ public:
 	 * Notify internal data structures that the associated MeshComponent has been modified.
 	 * @param bTopologyModified if true, the underlying mesh topology has been changed. This clears the current selection.
 	 */
-	void NotifyMeshChanged(bool bTopologyModified);
+	UE_API void NotifyMeshChanged(bool bTopologyModified);
 
 	/**
 	 * Perform a hit test on the topology using the current selection settings. Note that to work properly,
@@ -237,8 +239,8 @@ public:
 	 *
 	 * @param bUseOrthoSettings If true, the ortho-relevant settings for selection are used (selecting down the view ray, etc)
 	 */
-	bool TopologyHitTest(const FRay& WorldRay, FHitResult& OutHit, FGroupTopologySelection& OutSelection, bool bUseOrthoSettings = false);
-	bool TopologyHitTest(const FRay& WorldRay, FHitResult& OutHit, bool bUseOrthoSettings = false);
+	UE_API bool TopologyHitTest(const FRay& WorldRay, FHitResult& OutHit, FGroupTopologySelection& OutSelection, bool bUseOrthoSettings = false);
+	UE_API bool TopologyHitTest(const FRay& WorldRay, FHitResult& OutHit, bool bUseOrthoSettings = false);
 
 	TSharedPtr<FMeshTopologySelector, ESPMode::ThreadSafe> GetTopologySelector() { return TopoSelector; }
 
@@ -250,12 +252,12 @@ public:
 	 * Update the hover highlight based on the hit elements at the given World Ray
 	 * @return true if something was hit and is now being hovered
 	 */
-	virtual bool UpdateHighlight(const FRay& WorldRay) PURE_VIRTUAL(UMeshTopologySelectionMechanic::UpdateHighlight, return false; );
+	UE_API virtual bool UpdateHighlight(const FRay& WorldRay) PURE_VIRTUAL(UMeshTopologySelectionMechanic::UpdateHighlight, return false; );
 
 	/**
 	 * Clear current hover-highlight
 	 */
-	void ClearHighlight();
+	UE_API void ClearHighlight();
 
 
 	//
@@ -266,7 +268,7 @@ public:
 	 * Intersect the ray with the mesh and update the selection based on the hit element, modifier states, etc
 	 * @return true if selection was modified
 	 */
-	virtual bool UpdateSelection(const FRay& WorldRay, FVector3d& LocalHitPositionOut, FVector3d& LocalHitNormalOut) PURE_VIRTUAL(UMeshTopologySelectionMechanic::UpdateSelection, return false; );
+	UE_API virtual bool UpdateSelection(const FRay& WorldRay, FVector3d& LocalHitPositionOut, FVector3d& LocalHitNormalOut) PURE_VIRTUAL(UMeshTopologySelectionMechanic::UpdateSelection, return false; );
 
 	/**
 	 * Replace the current selection with an external selection. 
@@ -274,15 +276,15 @@ public:
 	 *
 	 * @param bBroadcast If true, issues an OnSelectionChanged delegate broadcast.
 	 */
-	void SetSelection(const FGroupTopologySelection& Selection, bool bBroadcast = true);
+	UE_API void SetSelection(const FGroupTopologySelection& Selection, bool bBroadcast = true);
 
 	/**
 	 * Clear the current selection.
 	 */
-	void ClearSelection();
+	UE_API void ClearSelection();
 
-	void InvertSelection();
-	void SelectAll();
+	UE_API void InvertSelection();
+	UE_API void SelectAll();
 
 	UE_DEPRECATED(5.5, "Calling this function on the base class is not supported. It can be called on UPolygonSelectionMechanic.")
 	void GrowSelection() {};
@@ -296,7 +298,7 @@ public:
 	/** 
 	 * @return true if the current selection is non-empty 
 	 */
-	bool HasSelection() const;
+	UE_API bool HasSelection() const;
 
 	/**
 	 * @return the current selection
@@ -307,21 +309,21 @@ public:
 	 * Can be used by in an OnSelectionChanged event to inspect the clicked location (i.e., the
 	 * values returned by the UpdateSelection() function when the click happened).
 	 */
-	void GetClickedHitPosition(FVector3d& PositionOut, FVector3d& NormalOut) const;
+	UE_API void GetClickedHitPosition(FVector3d& PositionOut, FVector3d& NormalOut) const;
 
 	/**
 	 * @return The best-guess 3D frame for the current select
 	 * @param bWorld if true, local-to-world transform of the target MeshComponent is applied to the frame
 	 */
-	FFrame3d GetSelectionFrame(bool bWorld, FFrame3d* InitialLocalFrame = nullptr) const;
+	UE_API FFrame3d GetSelectionFrame(bool bWorld, FFrame3d* InitialLocalFrame = nullptr) const;
 
 	/**
 	 * @return Bounding box for the current selection
 	 * @param bWorld if true, the box is in world space, otherwise it is in local space of the target MeshComponent
 	 */
-	FAxisAlignedBox3d GetSelectionBounds(bool bWorld) const;
+	UE_API FAxisAlignedBox3d GetSelectionBounds(bool bWorld) const;
 
-	void SetShowSelectableCorners(bool bShowCorners);
+	UE_API void SetShowSelectableCorners(bool bShowCorners);
 
 	//
 	// Change Tracking
@@ -330,36 +332,36 @@ public:
 	/**
 	 * Begin a change record. Internally creates a FCommandChange and initializes it with current state
 	 */
-	void BeginChange();
+	UE_API void BeginChange();
 
 	/**
 	 * End the active change and return it. Returns empty change if the selection was not modified!
 	 */
-	TUniquePtr<FToolCommandChange> EndChange();
+	UE_API TUniquePtr<FToolCommandChange> EndChange();
 
 	/**
 	 * Ends the active change and emits it via the parent tool, if the selection has been modified.
 	 */
-	bool EndChangeAndEmitIfModified();
+	UE_API bool EndChangeAndEmitIfModified();
 
 	// IClickBehaviorTarget implementation
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 protected:
 	// These get bound to marquee mechanic delegates.
-	virtual void OnDragRectangleStarted();
-	virtual void OnDragRectangleChanged(const FCameraRectangle& CurrentRectangle);
-	virtual void OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled);
+	UE_API virtual void OnDragRectangleStarted();
+	UE_API virtual void OnDragRectangleChanged(const FCameraRectangle& CurrentRectangle);
+	UE_API virtual void OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled);
 
-	virtual void UpdateMarqueeEnabled();
+	UE_API virtual void UpdateMarqueeEnabled();
 
 public:
 	/** 
@@ -384,7 +386,7 @@ public:
 	/**
 	* Render only the MarqueeMechanic, without rendering the current selection
 	*/
-	void RenderMarquee(IToolsContextRenderAPI* RenderAPI);
+	UE_API void RenderMarquee(IToolsContextRenderAPI* RenderAPI);
 
 	/**
 	* Toggle rendering of edges
@@ -451,7 +453,7 @@ protected:
 	TFunction<void()> PendingSelectionFunction;
 
 	/** Calls actual selection using the input marquee rectangle. **/
-	void HandleRectangleChanged(const FCameraRectangle& InRectangle);
+	UE_API void HandleRectangleChanged(const FCameraRectangle& InRectangle);
 
 	/**
 	 * Get the topology selector settings to use given the current selection settings.
@@ -459,7 +461,7 @@ protected:
 	 * @param bUseOrthoSettings If true, the topology selector will be configured to use ortho settings,
 	 *  which are generally different to allow for selection of projected elements, etc.
 	 */
-	FGroupTopologySelector::FSelectionSettings GetTopoSelectorSettings(bool bUseOrthoSettings = false);
+	UE_API FGroupTopologySelector::FSelectionSettings GetTopoSelectorSettings(bool bUseOrthoSettings = false);
 
 	FGroupTopologySelection HilightSelection;
 	FGroupTopologySelection PersistentSelection;
@@ -509,15 +511,16 @@ private:
 };
 
 
-class MODELINGCOMPONENTS_API FMeshTopologySelectionMechanicSelectionChange : public FToolCommandChange
+class FMeshTopologySelectionMechanicSelectionChange : public FToolCommandChange
 {
 public:
 	FGroupTopologySelection Before;
 	FGroupTopologySelection After;
 	int32 Timestamp = 0;
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
-	virtual FString ToString() const override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual FString ToString() const override;
 };
 
+#undef UE_API

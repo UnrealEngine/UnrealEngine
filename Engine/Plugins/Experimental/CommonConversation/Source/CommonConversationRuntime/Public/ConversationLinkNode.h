@@ -7,20 +7,24 @@
 #include "GameplayTagContainer.h"
 #include "ConversationLinkNode.generated.h"
 
-UCLASS()
-class COMMONCONVERSATIONRUNTIME_API UConversationLinkNode : public UConversationTaskNode
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
+UCLASS(MinimalAPI)
+class UConversationLinkNode : public UConversationTaskNode
 {
 	GENERATED_BODY()
 
 public:
-	UConversationLinkNode();
+	UE_API UConversationLinkNode();
 
 	FGameplayTag GetRemoteEntryTag() const { return RemoteEntryTag; }
 
 protected:
-	virtual FConversationTaskResult ExecuteTaskNode_Implementation(const FConversationContext& Context) const override;
-	virtual void GatherChoices(FConversationBranchPointBuilder& BranchBuilder, const FConversationContext& Context) const override;
+	UE_API virtual FConversationTaskResult ExecuteTaskNode_Implementation(const FConversationContext& Context) const override;
+	UE_API virtual void GatherChoices(FConversationBranchPointBuilder& BranchBuilder, const FConversationContext& Context) const override;
 
 	UPROPERTY(EditAnywhere, Category = "Link")
 	FGameplayTag RemoteEntryTag;
 };
+
+#undef UE_API

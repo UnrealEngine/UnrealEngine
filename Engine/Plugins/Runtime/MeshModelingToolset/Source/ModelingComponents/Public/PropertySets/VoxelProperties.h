@@ -10,8 +10,8 @@
 
 
 
-UCLASS()
-class MODELINGCOMPONENTS_API UVoxelProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVoxelProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:

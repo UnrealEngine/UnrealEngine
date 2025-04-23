@@ -5,12 +5,14 @@
 #include "DTLSHandlerTypes.h"
 #include "DTLSCertificate.h"
 
+#define UE_API DTLSHANDLERCOMPONENT_API
+
 #if WITH_SSL
 
 /*
 * Certificate store that can generate self-signed X509 certificates for DTLS
 */
-struct DTLSHANDLERCOMPONENT_API FDTLSCertStore
+struct FDTLSCertStore
 {
 public:
 	/**
@@ -18,7 +20,7 @@ public:
 	 *
 	 * @return singleton cert store reference
 	 */
-	static FDTLSCertStore& Get();
+	static UE_API FDTLSCertStore& Get();
 
 	/**
 	 * Create a new certificate
@@ -27,7 +29,7 @@ public:
 	 *
 	 * @return shared pointer to certificate, valid if creation succeeded
 	 */
-	TSharedPtr<FDTLSCertificate> CreateCert(const FTimespan& Lifetime);
+	UE_API TSharedPtr<FDTLSCertificate> CreateCert(const FTimespan& Lifetime);
 
 	/**
 	 * Create a new certificate and store internally
@@ -37,7 +39,7 @@ public:
 	 *
 	 * @return shared pointer to certificate, valid if creation succeeded
 	 */
-	TSharedPtr<FDTLSCertificate> CreateCert(const FTimespan& Lifetime, const FString& Identifier);
+	UE_API TSharedPtr<FDTLSCertificate> CreateCert(const FTimespan& Lifetime, const FString& Identifier);
 
 	/**
 	 * Retrieve a certificate using unique identifier
@@ -46,7 +48,7 @@ public:
 	 *
 	 * @return shared pointer to certificate, valid if it was found
 	 */
-	TSharedPtr<FDTLSCertificate> GetCert(const FString& Identifier) const;
+	UE_API TSharedPtr<FDTLSCertificate> GetCert(const FString& Identifier) const;
 
 	/**
 	 * Import a certificate from file
@@ -55,7 +57,7 @@ public:
 	 *
 	 * @return shared pointer to certificate, valid if import succeeded
 	 */
-	TSharedPtr<FDTLSCertificate> ImportCert(const FString& CertPath) const;
+	UE_API TSharedPtr<FDTLSCertificate> ImportCert(const FString& CertPath) const;
 
 	/**
 	 * Import a certificate from file and store internally
@@ -65,7 +67,7 @@ public:
 	 *
 	 * @return shared pointer to certificate, valid if import succeeded
 	 */
-	TSharedPtr<FDTLSCertificate> ImportCert(const FString& CertPath, const FString& Identifier);
+	UE_API TSharedPtr<FDTLSCertificate> ImportCert(const FString& CertPath, const FString& Identifier);
 
 	/**
 	 * Remove a certificate using unique identifier
@@ -74,7 +76,7 @@ public:
 	 *
 	 * @return true if a certificate was removed
 	 */
-	bool RemoveCert(const FString& Identifier);
+	UE_API bool RemoveCert(const FString& Identifier);
 
 private:
 	TMap<FString, TSharedPtr<FDTLSCertificate>> CertMap;
@@ -83,3 +85,5 @@ private:
 };
 
 #endif // WITH_SSL
+
+#undef UE_API

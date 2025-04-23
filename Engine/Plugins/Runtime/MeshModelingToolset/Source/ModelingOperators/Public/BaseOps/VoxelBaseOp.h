@@ -6,12 +6,14 @@
 #include "Util/ProgressCancel.h"
 #include "ModelingOperators.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FVoxelBaseOp : public FDynamicMeshOperator
+class FVoxelBaseOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FVoxelBaseOp() {}
@@ -43,9 +45,11 @@ public:
 		return Avg / double(Transforms.Num());
 	}
 
-	virtual void PostProcessResult(FProgressCancel* Progress, double MeshCellSize);
+	UE_API virtual void PostProcessResult(FProgressCancel* Progress, double MeshCellSize);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

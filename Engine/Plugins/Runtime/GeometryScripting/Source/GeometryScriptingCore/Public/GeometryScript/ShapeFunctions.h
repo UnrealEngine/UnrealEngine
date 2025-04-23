@@ -8,10 +8,12 @@
 #include "Math/Box.h"
 #include "ShapeFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_Transform"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_TransformFunctions : public UBlueprintFunctionLibrary
+
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Transform"))
+class UGeometryScriptLibrary_TransformFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -20,7 +22,7 @@ public:
 	 * Create a Transform at the given Location, with the ZAxis vector as the Z axis of the Transform.
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Transform")
-	static UPARAM(DisplayName="Transform") FTransform
+	static UE_API UPARAM(DisplayName="Transform") FTransform
 	MakeTransformFromZAxis(FVector Location, FVector ZAxis);
 
 	/**
@@ -29,7 +31,7 @@ public:
 	 * the bTangentIsX parameter.
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Transform")
-	static UPARAM(DisplayName="Transform") FTransform
+	static UE_API UPARAM(DisplayName="Transform") FTransform
 	MakeTransformFromAxes(FVector Location, FVector ZAxis, FVector TangentAxis, bool bTangentIsX = true);
 
 	/**
@@ -37,7 +39,7 @@ public:
 	 * Vector resulting from transforming the unit direction vectors (1,0,0) / etc  
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Transform")
-	static UPARAM(DisplayName="Direction") FVector
+	static UE_API UPARAM(DisplayName="Direction") FVector
 	GetTransformAxisVector(FTransform Transform, EGeometryScriptAxis Axis = EGeometryScriptAxis::X);
 
 	/**
@@ -45,7 +47,7 @@ public:
 	 * ie the Direction Vector resulting from transforming the unit direction vectors (1,0,0) / etc  
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Transform")
-	static UPARAM(DisplayName="Ray") FRay
+	static UE_API UPARAM(DisplayName="Ray") FRay
 	GetTransformAxisRay(FTransform Transform, EGeometryScriptAxis Axis = EGeometryScriptAxis::X);
 
 	/**
@@ -53,14 +55,14 @@ public:
 	 * ie the Direction Vector resulting from transforming the unit direction vectors (1,0,0) / etc  
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Transform")
-	static UPARAM(DisplayName="Ray") FPlane
+	static UE_API UPARAM(DisplayName="Ray") FPlane
 	GetTransformAxisPlane(FTransform Transform, EGeometryScriptAxis Axis = EGeometryScriptAxis::X);
 
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_Ray"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_RayFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Ray"))
+class UGeometryScriptLibrary_RayFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -69,28 +71,28 @@ public:
 	 * Create a Ray from two points, placing the Origin at A and the Direction as Normalize(B-A)
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray")
-	static UPARAM(DisplayName="Ray") FRay
+	static UE_API UPARAM(DisplayName="Ray") FRay
 	MakeRayFromPoints(FVector A, FVector B);
 
 	/**
 	 * Create a Ray from an Origin and Direction, with optionally non-normalized Direction
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray")
-	static UPARAM(DisplayName="Ray") FRay 
+	static UE_API UPARAM(DisplayName="Ray") FRay 
 	MakeRayFromPointDirection(FVector Origin, FVector Direction, bool bDirectionIsNormalized = true);
 
 	/**
 	 * Apply the given Transform to the given Ray, or optionally the Transform Inverse, and return the new transformed Ray
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Transformed Ray") FRay 
+	static UE_API UPARAM(DisplayName="Transformed Ray") FRay 
 	GetTransformedRay(FRay Ray, FTransform Transform, bool bInvert = false);
 
 	/**
 	 * Get a Point at the given Distance along the Ray (Origin + Distance*Direction)
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Point") FVector 
+	static UE_API UPARAM(DisplayName="Point") FVector 
 	GetRayPoint(FRay Ray, double Distance);
 
 	/**
@@ -99,28 +101,28 @@ public:
 	 * @param EndPoint returned as Origin + EndDistance*Direction, Unless EndDistance = 0, then MaxFloat is used as the Distance
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod, StartDistance="0", EndDistance = "0"))
-	static void 
+	static UE_API void 
 	GetRayStartEnd(FRay Ray, double StartDistance, double EndDistance, FVector& StartPoint, FVector& EndPoint);
 
 	/**
 	 * Project the given Point onto the closest point along the Ray, and return the Ray Parameter/Distance at that Point
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Ray Paramater") double 
+	static UE_API UPARAM(DisplayName="Ray Paramater") double 
 	GetRayParameter(FRay Ray, FVector Point);
 
 	/**
 	 * Get the distance from Point to the closest point on the Ray
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Distance") double 
+	static UE_API UPARAM(DisplayName="Distance") double 
 	GetRayPointDistance(FRay Ray, FVector Point);
 
 	/**
 	 * Get the closest point on the Ray to the given Point
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Closest Point") FVector 
+	static UE_API UPARAM(DisplayName="Closest Point") FVector 
 	GetRayClosestPoint(FRay Ray, FVector Point);
 
 	/**
@@ -134,7 +136,7 @@ public:
 	 * @return true if ray intersects sphere
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Intersects") bool 
+	static UE_API UPARAM(DisplayName="Intersects") bool 
 	GetRaySphereIntersection(FRay Ray, FVector SphereCenter, double SphereRadius, double& Distance1, double& Distance2);
 
 	/**
@@ -143,7 +145,7 @@ public:
 	 * @return true if the ray hits the box, and false otherwise
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Intersects") bool 
+	static UE_API UPARAM(DisplayName="Intersects") bool 
 	GetRayBoxIntersection(FRay Ray, FBox Box, double& HitDistance);
 
 	/**
@@ -152,7 +154,7 @@ public:
 	 * @return true if the ray hits the plane (only false if ray is parallel with plane)
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Intersects") bool 
+	static UE_API UPARAM(DisplayName="Intersects") bool 
 	GetRayPlaneIntersection(FRay Ray, FPlane Plane, double& HitDistance);
 
 	/**
@@ -165,7 +167,7 @@ public:
 	 * @return the minimum distance between the Ray and Line, ie between RayPoint and LinePoint
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Distance") double
+	static UE_API UPARAM(DisplayName="Distance") double
 	GetRayLineClosestPoint(FRay Ray, FVector LineOrigin, FVector LineDirection, double& RayParameter, FVector& RayPoint, double& LineParameter, FVector& LinePoint);
 
 	/**
@@ -177,14 +179,14 @@ public:
 	 * @return the minimum distance between the Ray and Segment, ie between RayPoint and SegPoint
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Ray", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Distance") double
+	static UE_API UPARAM(DisplayName="Distance") double
 	GetRaySegmentClosestPoint(FRay Ray, FVector SegStartPoint, FVector SegEndPoint, double& RayParameter, FVector& RayPoint, FVector& SegPoint);
 
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_Box"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_BoxFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Box"))
+class UGeometryScriptLibrary_BoxFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -193,21 +195,21 @@ public:
 	 * Create a Box from a Center point and X/Y/Z Dimensions (*not* Extents, which are half-dimensions)
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box")
-	static UPARAM(DisplayName="Box") FBox 
+	static UE_API UPARAM(DisplayName="Box") FBox 
 	MakeBoxFromCenterSize(FVector Center, FVector Dimensions);
 
 	/**
 	 * Create a Box from a Center point and X/Y/Z Extents (Extents are half-dimensions)
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box")
-	static UPARAM(DisplayName="Box") FBox 
+	static UE_API UPARAM(DisplayName="Box") FBox 
 	MakeBoxFromCenterExtents(FVector Center, FVector Extents);
 
 	/**
 	 * Get the Center point and X/Y/Z Dimensions of a Box (full dimensions, not Extents)
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static void GetBoxCenterSize(FBox Box, FVector& Center, FVector& Dimensions);
+	static UE_API void GetBoxCenterSize(FBox Box, FVector& Center, FVector& Dimensions);
 
 
 	/**
@@ -216,7 +218,7 @@ public:
 	 * 7 is the Max corner, and 4/5/6 are -Z/-Y/-X from the Max corner.
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Corner Point") FVector 
+	static UE_API UPARAM(DisplayName="Corner Point") FVector 
 	GetBoxCorner(FBox Box, int CornerIndex);
 
 	/**
@@ -225,35 +227,35 @@ public:
 	 * @param FaceNormal returned Normal vector of the identified face
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Center Point") FVector 
+	static UE_API UPARAM(DisplayName="Center Point") FVector 
 	GetBoxFaceCenter(FBox Box, int FaceIndex, FVector& FaceNormal);
 
 	/**
 	 * Get the Volume and Surface Area of a Box
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static void GetBoxVolumeArea(FBox Box, double& Volume, double& SurfaceArea);
+	static UE_API void GetBoxVolumeArea(FBox Box, double& Volume, double& SurfaceArea);
 
 	/**
 	 * Get the input Box expanded by adding the ExpandBy parameter to both the Min and Max.
 	 * Dimensions will be clamped to the center point if any of ExpandBy are larger than half the box size
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Expanded Box") FBox 
+	static UE_API UPARAM(DisplayName="Expanded Box") FBox 
 	GetExpandedBox(FBox Box, FVector ExpandBy);
 
 	/**
 	 * Apply the input Transform to the corners of the input Box, and return the new Box containing those points
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Transformed Box") FBox 
+	static UE_API UPARAM(DisplayName="Transformed Box") FBox 
 	GetTransformedBox(FBox Box, FTransform Transform);
 
 	/**
 	 * Test if Box1 and Box2 intersect
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Intersects") bool 
+	static UE_API UPARAM(DisplayName="Intersects") bool 
 	TestBoxBoxIntersection(FBox Box1, FBox Box2);
 
 	/**
@@ -261,14 +263,14 @@ public:
 	 * @param bIsIntersecting if the boxes do not intersect, this will be returned as false, otherwise true
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Intersection Box") FBox 
+	static UE_API UPARAM(DisplayName="Intersection Box") FBox 
 	FindBoxBoxIntersection(FBox Box1, FBox Box2, bool& bIsIntersecting);
 
 	/**
 	 * Calculate the minimum distance between Box1 and Box2
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Distance") double 
+	static UE_API UPARAM(DisplayName="Distance") double 
 	GetBoxBoxDistance(FBox Box1, FBox Box2);
 
 	/**
@@ -276,7 +278,7 @@ public:
 	 * @param bConsiderOnBoxAsInside if true, a point lying on the box face is considered "inside", otherwise it is considered "outside"
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Is Inside") bool 
+	static UE_API UPARAM(DisplayName="Is Inside") bool 
 	TestPointInsideBox(FBox Box, FVector Point, bool bConsiderOnBoxAsInside = true);
 
 	/**
@@ -285,22 +287,23 @@ public:
 	 * @param bIsInside if the Point is inside the Box, this will return as true, otherwise false
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Closest Point") FVector 
+	static UE_API UPARAM(DisplayName="Closest Point") FVector 
 	FindClosestPointOnBox(FBox Box, FVector Point, bool& bIsInside);
 
 	/**
 	 * Calculate the minimum distance between the Box and the Point
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Distance") double 
+	static UE_API UPARAM(DisplayName="Distance") double 
 	GetBoxPointDistance(FBox Box, FVector Point);
 
 	/**
 	 * Check if the Box intersects a Sphere defined by the SphereCenter and SphereRadius
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Shapes|Box", meta=(ScriptMethod))
-	static UPARAM(DisplayName="Intersects") bool 
+	static UE_API UPARAM(DisplayName="Intersects") bool 
 	TestBoxSphereIntersection(FBox Box, FVector SphereCenter, double SphereRadius);
 
 };
 
+#undef UE_API

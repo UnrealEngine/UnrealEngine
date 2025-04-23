@@ -11,8 +11,8 @@
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UBasePlaneBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UBasePlaneBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -20,8 +20,8 @@ public:
 	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPlaneBrushOpProps : public UBasePlaneBrushOpProps
+UCLASS(MinimalAPI)
+class UPlaneBrushOpProps : public UBasePlaneBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -49,8 +49,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UViewAlignedPlaneBrushOpProps : public UBasePlaneBrushOpProps
+UCLASS(MinimalAPI)
+class UViewAlignedPlaneBrushOpProps : public UBasePlaneBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -78,8 +78,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UFixedPlaneBrushOpProps : public UBasePlaneBrushOpProps
+UCLASS(MinimalAPI)
+class UFixedPlaneBrushOpProps : public UBasePlaneBrushOpProps
 {
 	GENERATED_BODY()
 public:

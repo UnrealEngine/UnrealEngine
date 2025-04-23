@@ -5,17 +5,19 @@
 #include "GameFramework/Actor.h"
 #include "GameFrameworkComponent.generated.h"
 
+#define UE_API MODULARGAMEPLAY_API
+
 /**
  * GameFrameworkComponent is a base class for actor components made for the basic game framework classes.
  */
-UCLASS(Blueprintable, BlueprintType, HideCategories=(Trigger, PhysicsVolume))
-class MODULARGAMEPLAY_API UGameFrameworkComponent : public UActorComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, HideCategories=(Trigger, PhysicsVolume))
+class UGameFrameworkComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
 	
-	UGameFrameworkComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UGameFrameworkComponent(const FObjectInitializer& ObjectInitializer);
 
 	/** Gets the game instance this component is a part of, this will return null if not called during normal gameplay */
 	template <class T>
@@ -38,10 +40,10 @@ public:
 	}
 
 	/** Returns true if the owner's role is ROLE_Authority */
-	bool HasAuthority() const;
+	UE_API bool HasAuthority() const;
 
 	/** Returns the world's timer manager */
-	class FTimerManager& GetWorldTimerManager() const;
+	UE_API class FTimerManager& GetWorldTimerManager() const;
 };
 
 /**
@@ -199,3 +201,5 @@ private:
 	FORCEINLINE bool operator==(const TConstComponentIterator& Other) const { return CompIndex == Other.CompIndex; }
 	FORCEINLINE bool operator!=(const TConstComponentIterator& Other) const { return CompIndex != Other.CompIndex; }
 };
+
+#undef UE_API

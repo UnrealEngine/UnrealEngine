@@ -6,6 +6,8 @@
 #include "GameplayTagContainer.h"
 #include "GameplayBehavior.generated.h"
 
+#define UE_API GAMEPLAYBEHAVIORSMODULE_API
+
 template <typename OptionalType> struct TOptional;
 
 
@@ -30,16 +32,16 @@ enum class EGameplayBehaviorInstantiationPolicy : uint8
 };
 
 
-UCLASS(Abstract, Blueprintable, BlueprintType)
-class GAMEPLAYBEHAVIORSMODULE_API UGameplayBehavior : public UObject, public IGameplayTaskOwnerInterface
+UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType)
+class UGameplayBehavior : public UObject, public IGameplayTaskOwnerInterface
 {
 	GENERATED_BODY()
 public:
-	UGameplayBehavior(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UGameplayBehavior(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	virtual void PostInitProperties() override;
-	virtual void BeginDestroy() override;
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 	/**
 	 * Default implementation will trigger the appropriate Blueprint event based on 
@@ -55,14 +57,14 @@ public:
 	 *
 	 * @return True if behavior was triggered and caller should register to OnBehaviorFinished to be notified on completion
 	 */
-	virtual bool Trigger(AActor& Avatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
-	virtual void EndBehavior(AActor& Avatar, const bool bInterrupted = false);
+	UE_API virtual bool Trigger(AActor& Avatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
+	UE_API virtual void EndBehavior(AActor& Avatar, const bool bInterrupted = false);
 	void AbortBehavior(AActor& Avatar) { EndBehavior(Avatar, /*bInterrupted=*/true); }
 
 	FOnGameplayBehaviorFinished& GetOnBehaviorFinishedDelegate() { return OnBehaviorFinished; }
 
 	/** Can return (it's optional) a dynamic location to use this gameplay behavior  */
-	virtual TOptional<FVector> GetDynamicLocation(const AActor* InAvatar = nullptr, const UGameplayBehaviorConfig* InConfig = nullptr, const AActor* InSmartObjectOwner = nullptr) const;
+	UE_API virtual TOptional<FVector> GetDynamicLocation(const AActor* InAvatar = nullptr, const UGameplayBehaviorConfig* InConfig = nullptr, const AActor* InSmartObjectOwner = nullptr) const;
 
 	/**
 	 * Returns true if this behavior instance is either a non-CDO object or
@@ -82,12 +84,12 @@ public:
 	AActor* GetAvatar() const { return TransientAvatar; }
 
 	// BEGIN IGameplayTaskOwnerInterface
-	virtual UGameplayTasksComponent* GetGameplayTasksComponent(const UGameplayTask& Task) const override;
-	virtual AActor* GetGameplayTaskOwner(const UGameplayTask* Task) const override;
-	virtual AActor* GetGameplayTaskAvatar(const UGameplayTask* Task) const override;
+	UE_API virtual UGameplayTasksComponent* GetGameplayTasksComponent(const UGameplayTask& Task) const override;
+	UE_API virtual AActor* GetGameplayTaskOwner(const UGameplayTask* Task) const override;
+	UE_API virtual AActor* GetGameplayTaskAvatar(const UGameplayTask* Task) const override;
 	virtual uint8 GetGameplayTaskDefaultPriority() const override { return FGameplayTasks::ScriptedPriority; }
-	virtual void OnGameplayTaskActivated(UGameplayTask& Task) override;
-	virtual void OnGameplayTaskDeactivated(UGameplayTask& Task) override;
+	UE_API virtual void OnGameplayTaskActivated(UGameplayTask& Task) override;
+	UE_API virtual void OnGameplayTaskDeactivated(UGameplayTask& Task) override;
 	// END IGameplayTaskOwnerInterface
 
 	//----------------------------------------------------------------------//
@@ -97,35 +99,35 @@ public:
 	// @NOTE on trigger functions - we"ll trigger the most specific one that given behavior implements
 
 	UFUNCTION(BlueprintImplementableEvent, Category = GameplayBehavior, meta = (AdvancedDisplay="TagPayload", DisplayName="OnTriggered"))
-	void K2_OnTriggered(AActor* Avatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
+	UE_API void K2_OnTriggered(AActor* Avatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = GameplayBehavior, meta = (AdvancedDisplay = "TagPayload", DisplayName = "OnTriggeredPawn"))
-	void K2_OnTriggeredPawn(APawn* Avatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
+	UE_API void K2_OnTriggeredPawn(APawn* Avatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = GameplayBehavior, meta = (AdvancedDisplay = "TagPayload", DisplayName = "OnTriggeredCharacter"))
-	void K2_OnTriggeredCharacter(ACharacter* Avatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
+	UE_API void K2_OnTriggeredCharacter(ACharacter* Avatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = GameplayBehavior, meta = (AdvancedDisplay = "TagPayload", DisplayName = "OnFinished"))
-	void K2_OnFinished(AActor* Avatar, bool bWasInterrupted);
+	UE_API void K2_OnFinished(AActor* Avatar, bool bWasInterrupted);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = GameplayBehavior, meta = (AdvancedDisplay = "TagPayload", DisplayName = "OnFinishedPawn"))
-	void K2_OnFinishedPawn(APawn* Avatar, bool bWasInterrupted);
+	UE_API void K2_OnFinishedPawn(APawn* Avatar, bool bWasInterrupted);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = GameplayBehavior, meta = (AdvancedDisplay = "TagPayload", DisplayName = "OnFinishedCharacter"))
-	void K2_OnFinishedCharacter(ACharacter* Avatar, bool bWasInterrupted);
+	UE_API void K2_OnFinishedCharacter(ACharacter* Avatar, bool bWasInterrupted);
 
 	UFUNCTION(BlueprintCallable, Category = GameplayBehavior, meta = (DisplayName = "EndBehavior"))
-	void K2_EndBehavior(AActor* Avatar);
+	UE_API void K2_EndBehavior(AActor* Avatar);
 
 	UFUNCTION(BlueprintCallable, Category = GameplayBehavior, meta = (DisplayName = "AbortBehavior"))
-	void K2_AbortBehavior(AActor* Avatar);
+	UE_API void K2_AbortBehavior(AActor* Avatar);
 
 	UFUNCTION(BlueprintCallable, Category = GameplayBehavior, meta = (DisplayName = "TriggerBehavior"))
-	void K2_TriggerBehavior(AActor* Avatar, UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
+	UE_API void K2_TriggerBehavior(AActor* Avatar, UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr);
 
 	/** @return None if there's no actors or only the one under the index of CurrentIndex is valid */
 	UFUNCTION(BlueprintCallable, Category = GameplayBehavior, meta = (DisplayName = "GetNextActorIndexInSequence"))
-	int32 K2_GetNextActorIndexInSequence(int32 CurrentIndex = 0) const;
+	UE_API int32 K2_GetNextActorIndexInSequence(int32 CurrentIndex = 0) const;
 
 protected:
 	virtual bool NeedsInstance(const UGameplayBehaviorConfig* Config) const { return false; }
@@ -185,3 +187,5 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UGameplayTask>> ActiveTasks;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "GameplayTagContainer.h"
 #include "ContextualAnimTypes.generated.h"
 
+#define UE_API CONTEXTUALANIMATION_API
+
 struct FContextualAnimSceneBindingContext;
 
 CONTEXTUALANIMATION_API DECLARE_LOG_CATEGORY_EXTERN(LogContextualAnim, Log, All);
@@ -35,7 +37,7 @@ namespace UE
 
 /** Container for alignment tracks */
 USTRUCT()
-struct CONTEXTUALANIMATION_API FContextualAnimAlignmentTrackContainer
+struct FContextualAnimAlignmentTrackContainer
 {
 	GENERATED_BODY()
 
@@ -59,12 +61,12 @@ struct CONTEXTUALANIMATION_API FContextualAnimAlignmentTrackContainer
 		SampleInterval = 0.f;
 	}
 
-	FTransform ExtractTransformAtTime(int32 TrackIndex, float Time) const;
-	FTransform ExtractTransformAtTime(const FName& TrackName, float Time) const;
+	UE_API FTransform ExtractTransformAtTime(int32 TrackIndex, float Time) const;
+	UE_API FTransform ExtractTransformAtTime(const FName& TrackName, float Time) const;
 };
 
 USTRUCT(BlueprintType)
-struct CONTEXTUALANIMATION_API FContextualAnimTrack
+struct FContextualAnimTrack
 {
 	GENERATED_BODY()
 
@@ -121,17 +123,17 @@ struct CONTEXTUALANIMATION_API FContextualAnimTrack
 	int32 AnimTrackIdx = INDEX_NONE;
 
 	// DEPRECATED: Will go away soon
-	float GetSyncTimeForWarpSection(int32 WarpSectionIndex) const;
-	float GetSyncTimeForWarpSection(const FName& WarpSectionName) const;
+	UE_API float GetSyncTimeForWarpSection(int32 WarpSectionIndex) const;
+	UE_API float GetSyncTimeForWarpSection(const FName& WarpSectionName) const;
 
-	void GetStartAndEndTimeForWarpSection(int32 WarpSectionIndex, float& OutStartTime, float& OutEndTime) const;
-	void GetStartAndEndTimeForWarpSection(const FName& WarpSectionName, float& OutStartTime, float& OutEndTime) const;
+	UE_API void GetStartAndEndTimeForWarpSection(int32 WarpSectionIndex, float& OutStartTime, float& OutEndTime) const;
+	UE_API void GetStartAndEndTimeForWarpSection(const FName& WarpSectionName, float& OutStartTime, float& OutEndTime) const;
 
-	bool DoesQuerierPassSelectionCriteria(const FContextualAnimSceneBindingContext& PrimaryActorData, const FContextualAnimSceneBindingContext& QuerierData) const;
+	UE_API bool DoesQuerierPassSelectionCriteria(const FContextualAnimSceneBindingContext& PrimaryActorData, const FContextualAnimSceneBindingContext& QuerierData) const;
 
-	FTransform GetRootTransformAtTime(float Time) const;
+	UE_API FTransform GetRootTransformAtTime(float Time) const;
 
-	static const FContextualAnimTrack EmptyTrack;
+	static UE_API const FContextualAnimTrack EmptyTrack;
 };
 
 /** Defines when the actor should start playing the animation */
@@ -188,7 +190,7 @@ struct FContextualAnimIKTargetDefinition
 };
 
 USTRUCT(BlueprintType)
-struct CONTEXTUALANIMATION_API FContextualAnimIKTarget
+struct FContextualAnimIKTarget
 {
 	GENERATED_BODY()
 
@@ -208,11 +210,11 @@ struct CONTEXTUALANIMATION_API FContextualAnimIKTarget
 	FContextualAnimIKTarget(const FName& InGoalName, const FName& InBoneName, float InAlpha, const FTransform& InTransform)
 		: GoalName(InGoalName), BoneName(InBoneName), Alpha(InAlpha), Transform(InTransform) {}
 
-	static const FContextualAnimIKTarget InvalidIKTarget;
+	static UE_API const FContextualAnimIKTarget InvalidIKTarget;
 };
 
 USTRUCT(BlueprintType)
-struct CONTEXTUALANIMATION_API FContextualAnimIKTargetDefContainer
+struct FContextualAnimIKTargetDefContainer
 {
 	GENERATED_BODY()
 
@@ -224,7 +226,7 @@ struct CONTEXTUALANIMATION_API FContextualAnimIKTargetDefContainer
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults", meta = (DisplayName = "Definitions"))
 	TArray<FContextualAnimIKTargetDefinition> IKTargetDefs;
 
-	static const FContextualAnimIKTargetDefContainer EmptyContainer;
+	static UE_API const FContextualAnimIKTargetDefContainer EmptyContainer;
 };
 
 UENUM(BlueprintType)
@@ -336,7 +338,7 @@ struct FContextualAnimWarpPointCustomParams
  * A warp point is a transform in the scene that can be used as reference to calculate alignment between actors
 */
 USTRUCT(BlueprintType)
-struct CONTEXTUALANIMATION_API FContextualAnimWarpPointDefinition
+struct FContextualAnimWarpPointDefinition
 {
 	GENERATED_BODY()
 
@@ -379,7 +381,7 @@ struct FContextualAnimWarpPoint
 ///////////////////////////////////////////////////////////////////////
 
 USTRUCT(BlueprintType, meta = (HasNativeMake = "/Script/ContextualAnimation.ContextualAnimUtilities:BP_SceneBindingContext_MakeFromActor"))
-struct CONTEXTUALANIMATION_API FContextualAnimSceneBindingContext
+struct FContextualAnimSceneBindingContext
 {
 	GENERATED_BODY()
 
@@ -396,31 +398,31 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBindingContext
 
 	AActor* GetActor() const { return Actor.Get(); }
 
-	UAnimInstance* GetAnimInstance() const;
+	UE_API UAnimInstance* GetAnimInstance() const;
 
-	USkeletalMeshComponent* GetSkeletalMeshComponent() const;
+	UE_API USkeletalMeshComponent* GetSkeletalMeshComponent() const;
 
-	UContextualAnimSceneActorComponent* GetSceneActorComponent() const;
+	UE_API UContextualAnimSceneActorComponent* GetSceneActorComponent() const;
 
-	UCharacterMovementComponent* GetCharacterMovementComponent() const;
+	UE_API UCharacterMovementComponent* GetCharacterMovementComponent() const;
 
-	UMotionWarpingComponent* GetMotionWarpingComponent() const;
+	UE_API UMotionWarpingComponent* GetMotionWarpingComponent() const;
 
-	void SetExternalTransform(const FTransform& InTransform);
+	UE_API void SetExternalTransform(const FTransform& InTransform);
 
-	FTransform GetTransform() const;
+	UE_API FTransform GetTransform() const;
 
-	FVector GetVelocity() const;
+	UE_API FVector GetVelocity() const;
 
-	void AddGameplayTag(const FGameplayTag& Tag);
+	UE_API void AddGameplayTag(const FGameplayTag& Tag);
 	
 	const FGameplayTagContainer& GetGameplayTags() const { return ExternalGameplayTags; }
 
-	bool HasMatchingGameplayTag(const FGameplayTag& TagToCheck) const;
+	UE_API bool HasMatchingGameplayTag(const FGameplayTag& TagToCheck) const;
 
-	bool HasAllMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const;
+	UE_API bool HasAllMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const;
 
-	bool HasAnyMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const;
+	UE_API bool HasAnyMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const;
 
 private:
 
@@ -451,12 +453,12 @@ private:
 
 /** Represent an actor bound to a role in the scene */
 USTRUCT(BlueprintType)
-struct CONTEXTUALANIMATION_API FContextualAnimSceneBinding
+struct FContextualAnimSceneBinding
 {
 	GENERATED_BODY()
 
 	FContextualAnimSceneBinding() {}
-	FContextualAnimSceneBinding(const FContextualAnimSceneBindingContext& InContext, const FContextualAnimTrack& InAnimTrack);
+	UE_API FContextualAnimSceneBinding(const FContextualAnimSceneBindingContext& InContext, const FContextualAnimTrack& InAnimTrack);
 
 	FORCEINLINE const FContextualAnimSceneBindingContext& GetContext() const { return Context; }
 	FORCEINLINE FContextualAnimSceneBindingContext& GetContext() { return Context; }
@@ -470,19 +472,19 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBinding
 	FORCEINLINE UMotionWarpingComponent* GetMotionWarpingComponent() const { return Context.GetMotionWarpingComponent(); }
 	FORCEINLINE int32 GetAnimTrackIdx() const { return AnimTrackIdx; }
 	
-	void SetAnimTrack(const FContextualAnimTrack& InAnimTrack);
+	UE_API void SetAnimTrack(const FContextualAnimTrack& InAnimTrack);
 
 	/** Return the current playback time of the animation this actor is playing */
-	float GetAnimMontageTime() const;
+	UE_API float GetAnimMontageTime() const;
 
-	FName GetCurrentSection() const;
+	UE_API FName GetCurrentSection() const;
 
-	int32 GetCurrentSectionIndex() const;
+	UE_API int32 GetCurrentSectionIndex() const;
 
 	/** Returns the ActiveMontageInstance or null in the case of static actors */
-	FAnimMontageInstance* GetAnimMontageInstance() const;
+	UE_API FAnimMontageInstance* GetAnimMontageInstance() const;
 
-	static const FContextualAnimSceneBinding InvalidBinding;
+	static UE_API const FContextualAnimSceneBinding InvalidBinding;
 
 private:
 
@@ -497,12 +499,12 @@ private:
 };
 
 USTRUCT(BlueprintType)
-struct CONTEXTUALANIMATION_API FContextualAnimSceneBindings
+struct FContextualAnimSceneBindings
 {
 	GENERATED_BODY()
 
 	FContextualAnimSceneBindings(){}
-	FContextualAnimSceneBindings(const UContextualAnimSceneAsset& InSceneAsset, int32 InSectionIdx, int32 InAnimSetIdx);
+	UE_API FContextualAnimSceneBindings(const UContextualAnimSceneAsset& InSceneAsset, int32 InSectionIdx, int32 InAnimSetIdx);
 
 	const FContextualAnimSceneBinding* FindBindingByActor(const AActor* Actor) const
 	{
@@ -514,7 +516,7 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBindings
 		return Role != NAME_None ? Data.FindByPredicate([this, &Role](const FContextualAnimSceneBinding& Item) { return GetAnimTrackFromBinding(Item).Role == Role; }) : nullptr;
 	}
 
-	void AddReferencedObjects(FReferenceCollector& Collector);
+	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	FORCEINLINE uint8 GetID() const { return Id; }
 	FORCEINLINE const UContextualAnimSceneAsset* GetSceneAsset() const { return SceneAsset; }
@@ -529,42 +531,42 @@ struct CONTEXTUALANIMATION_API FContextualAnimSceneBindings
 	FORCEINLINE TArray<FContextualAnimSceneBinding>::RangedForIteratorType      end() { return Data.end(); }
 	FORCEINLINE TArray<FContextualAnimSceneBinding>::RangedForConstIteratorType end() const { return Data.end(); }
 
-	static bool CheckConditions(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, int32 AnimSetIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params);
-	static bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, int32 AnimSetIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params, FContextualAnimSceneBindings& OutBindings);
-	static bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params, FContextualAnimSceneBindings& OutBindings);
-	static bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, int32 AnimSetIdx, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Secondary, FContextualAnimSceneBindings& OutBindings);
-	static bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Secondary, FContextualAnimSceneBindings& OutBindings);
-	static int32 FindAnimSet(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params);
+	static UE_API bool CheckConditions(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, int32 AnimSetIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params);
+	static UE_API bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, int32 AnimSetIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params, FContextualAnimSceneBindings& OutBindings);
+	static UE_API bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params, FContextualAnimSceneBindings& OutBindings);
+	static UE_API bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, int32 AnimSetIdx, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Secondary, FContextualAnimSceneBindings& OutBindings);
+	static UE_API bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Secondary, FContextualAnimSceneBindings& OutBindings);
+	static UE_API int32 FindAnimSet(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params);
 
-	bool BindActorToRole(AActor& ActorRef, FName Role);
+	UE_API bool BindActorToRole(AActor& ActorRef, FName Role);
 
-	bool SetRoleWarpTarget(const FName Role, const FName WarpTargetName, const FTransform& Transform);
+	UE_API bool SetRoleWarpTarget(const FName Role, const FName WarpTargetName, const FTransform& Transform);
 
-	void CalculateWarpPoints(TArray<FContextualAnimWarpPoint>& OutWarpPoints) const;
-	bool CalculateWarpPoint(const FContextualAnimWarpPointDefinition& WarpPointDef, FContextualAnimWarpPoint& OutWarpPoint) const;
+	UE_API void CalculateWarpPoints(TArray<FContextualAnimWarpPoint>& OutWarpPoints) const;
+	UE_API bool CalculateWarpPoint(const FContextualAnimWarpPointDefinition& WarpPointDef, FContextualAnimWarpPoint& OutWarpPoint) const;
 
-	const FContextualAnimTrack& GetAnimTrackFromBinding(const FContextualAnimSceneBinding& Binding) const;
-	const FName& GetRoleFromBinding(const FContextualAnimSceneBinding& Binding) const;
-	FTransform GetAlignmentTransformFromBinding(const FContextualAnimSceneBinding& Binding, const FName& TrackName, float Time) const;
-	const FContextualAnimIKTargetDefContainer& GetIKTargetDefContainerFromBinding(const FContextualAnimSceneBinding& Binding) const;
-	FTransform GetIKTargetTransformFromBinding(const FContextualAnimSceneBinding& Binding, const FName& TrackName, float Time) const;
+	UE_API const FContextualAnimTrack& GetAnimTrackFromBinding(const FContextualAnimSceneBinding& Binding) const;
+	UE_API const FName& GetRoleFromBinding(const FContextualAnimSceneBinding& Binding) const;
+	UE_API FTransform GetAlignmentTransformFromBinding(const FContextualAnimSceneBinding& Binding, const FName& TrackName, float Time) const;
+	UE_API const FContextualAnimIKTargetDefContainer& GetIKTargetDefContainerFromBinding(const FContextualAnimSceneBinding& Binding) const;
+	UE_API FTransform GetIKTargetTransformFromBinding(const FContextualAnimSceneBinding& Binding, const FName& TrackName, float Time) const;
 
-	bool ShouldSyncAnimation() const;
-	const FContextualAnimSceneBinding* GetSyncLeader() const;
-	const FContextualAnimSceneBinding* GetPrimaryBinding() const;
+	UE_API bool ShouldSyncAnimation() const;
+	UE_API const FContextualAnimSceneBinding* GetSyncLeader() const;
+	UE_API const FContextualAnimSceneBinding* GetPrimaryBinding() const;
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
-	void Reset();
+	UE_API void Reset();
 
-	void Clear();
+	UE_API void Clear();
 
-	void GenerateUniqueId();
+	UE_API void GenerateUniqueId();
 
-	int32 FindAnimSetForTransitionTo(int32 NewSectionIdx) const;
-	void TransitionTo(int32 NewSectionIdx, int32 NewAnimSetIdx);
+	UE_API int32 FindAnimSetForTransitionTo(int32 NewSectionIdx) const;
+	UE_API void TransitionTo(int32 NewSectionIdx, int32 NewAnimSetIdx);
 
-	bool RemoveActor(AActor& ActorRef);
+	UE_API bool RemoveActor(AActor& ActorRef);
 
 private:
 
@@ -590,7 +592,7 @@ private:
 // DEPRECATED: Kept around only to do not break existing content. It will go away in the future.
 
 USTRUCT(BlueprintType)
-struct CONTEXTUALANIMATION_API FContextualAnimStartSceneParams
+struct FContextualAnimStartSceneParams
 {
 	GENERATED_BODY()
 
@@ -688,3 +690,5 @@ struct FContextualAnimQueryParams
 	FContextualAnimQueryParams(const FTransform& InQueryTransform, bool bInComplexQuery, bool bInFindAnimStartTime)
 		: QueryTransform(InQueryTransform), bComplexQuery(bInComplexQuery), bFindAnimStartTime(bInFindAnimStartTime) {}
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "ConversationSubNode.h"
 #include "ConversationRequirementNode.generated.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 /**
  * The requirement result.
  */
@@ -25,12 +27,14 @@ COMMONCONVERSATIONRUNTIME_API EConversationRequirementResult MergeRequirements(E
  *  A requirement is placed on a parent node to control whether or not it can be activated
  *  (when a link to the parent node is being evaluated, the requirement will be asked if it is satisfied or not)
  */
-UCLASS(Abstract, Blueprintable)
-class COMMONCONVERSATIONRUNTIME_API UConversationRequirementNode : public UConversationSubNode
+UCLASS(MinimalAPI, Abstract, Blueprintable)
+class UConversationRequirementNode : public UConversationSubNode
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintNativeEvent)
-	EConversationRequirementResult IsRequirementSatisfied(const FConversationContext& Context) const;
+	UE_API EConversationRequirementResult IsRequirementSatisfied(const FConversationContext& Context) const;
 };
+
+#undef UE_API

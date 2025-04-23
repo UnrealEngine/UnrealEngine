@@ -8,8 +8,8 @@
 #include "WorldConditions/SmartObjectWorldConditionSchema.h"
 #include "SmartObjectSettings.generated.h"
 
-UCLASS(config = SmartObjects, defaultconfig, DisplayName = "SmartObject", AutoExpandCategories = "SmartObject")
-class SMARTOBJECTSMODULE_API USmartObjectSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = SmartObjects, defaultconfig, DisplayName = "SmartObject", AutoExpandCategories = "SmartObject")
+class USmartObjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

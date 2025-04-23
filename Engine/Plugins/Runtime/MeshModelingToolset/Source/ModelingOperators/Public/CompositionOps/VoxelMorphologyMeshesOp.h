@@ -10,6 +10,8 @@
 
 #include "VoxelMorphologyMeshesOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 
 /** Morphology operation types */
 UENUM()
@@ -34,7 +36,7 @@ namespace UE
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FVoxelMorphologyMeshesOp : public FVoxelBaseOp
+class FVoxelMorphologyMeshesOp : public FVoxelBaseOp
 {
 public:
 	virtual ~FVoxelMorphologyMeshesOp() {}
@@ -50,16 +52,18 @@ public:
 	bool bRemoveInternalsAfterVoxWrap = false;
 	double ThickenShells = 0.0;
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

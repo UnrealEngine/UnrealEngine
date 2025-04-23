@@ -5,6 +5,8 @@
 #include "OnlineBeaconClient.h"
 #include "QosBeaconClient.generated.h"
 
+#define UE_API QOS_API
+
 class FOnlineSessionSearchResult;
 
 /**
@@ -32,19 +34,19 @@ DECLARE_DELEGATE_TwoParams(FOnQosRequestComplete, EQosResponseType /* QosRespons
 /**
  * A beacon client used for quality timings to a specified session
  */
-UCLASS(transient, config=Engine)
-class QOS_API AQosBeaconClient : public AOnlineBeaconClient
+UCLASS(MinimalAPI, transient, config=Engine)
+class AQosBeaconClient : public AOnlineBeaconClient
 {
 	GENERATED_UCLASS_BODY()
 	
 	// Begin AOnlineBeaconClient Interface
-	virtual void OnConnected() override;
+	UE_API virtual void OnConnected() override;
 	// End AOnlineBeaconClient Interface
 
 	/**
 	 * Initiate a Qos request with a given server
 	 */
-	virtual void SendQosRequest(const FOnlineSessionSearchResult& DesiredHost);
+	UE_API virtual void SendQosRequest(const FOnlineSessionSearchResult& DesiredHost);
 
 	/**
 	 * Delegate triggered when a response from the Qos beacon has been received
@@ -73,13 +75,15 @@ protected:
 	 * @param InSessionId reference session id to make sure the session is the correct one
 	 */
 	UFUNCTION(server, reliable, WithValidation)
-	virtual void ServerQosRequest(const FString& InSessionId);
+	UE_API virtual void ServerQosRequest(const FString& InSessionId);
 
 	/**
 	 * Response from the host session after making a Qos request
 	 */
 	UFUNCTION(client, reliable)
-	virtual void ClientQosResponse(EQosResponseType Response);
+	UE_API virtual void ClientQosResponse(EQosResponseType Response);
 
 	friend class AQosBeaconHost;
 };
+
+#undef UE_API

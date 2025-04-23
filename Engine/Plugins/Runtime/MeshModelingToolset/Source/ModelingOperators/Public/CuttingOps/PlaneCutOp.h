@@ -6,6 +6,8 @@
 #include "Util/ProgressCancel.h"
 #include "ModelingOperators.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 
 namespace UE
 {
@@ -13,7 +15,7 @@ namespace Geometry
 {
 
 
-class MODELINGOPERATORS_API FPlaneCutOp : public FDynamicMeshOperator
+class FPlaneCutOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FPlaneCutOp() {}
@@ -26,18 +28,19 @@ public:
 	bool bSimplifyAlongNewEdges = true;
 	double CutPlaneLocalThickness = 0; // plane thickness in the local space of the mesh
 	double UVScaleFactor = 0;
-	static const FName ObjectIndexAttribute;
+	static UE_API const FName ObjectIndexAttribute;
 	TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API

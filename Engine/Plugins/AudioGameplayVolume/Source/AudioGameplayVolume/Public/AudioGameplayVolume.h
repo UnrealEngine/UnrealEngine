@@ -5,6 +5,8 @@
 #include "GameFramework/Volume.h"
 #include "AudioGameplayVolume.generated.h"
 
+#define UE_API AUDIOGAMEPLAYVOLUME_API
+
 enum class ETeleportType : uint8;
 enum class EUpdateTransformFlags : int32;
 
@@ -22,8 +24,8 @@ class UAudioGameplayVolumeSubsystem;
 
    NOTE: Will only impact audio sources that have "apply ambient volumes" set on their sound class.
  */
-UCLASS(hidecategories = (Advanced, Attachment, Collision, Volume))
-class AUDIOGAMEPLAYVOLUME_API AAudioGameplayVolume : public AVolume
+UCLASS(MinimalAPI, hidecategories = (Advanced, Attachment, Collision, Volume))
+class AAudioGameplayVolume : public AVolume
 {
 	GENERATED_UCLASS_BODY()
 
@@ -44,15 +46,15 @@ public:
 	
 	/** Sets whether the volume is enabled */
 	UFUNCTION(BlueprintCallable, Category = "AudioGameplay")
-	void SetEnabled(bool bEnable);
+	UE_API void SetEnabled(bool bEnable);
 
 	/** Blueprint event for listener enter */
 	UFUNCTION(BlueprintNativeEvent, Category = Events)
-	void OnListenerEnter();
+	UE_API void OnListenerEnter();
 
 	/** Blueprint event for listener exit */
 	UFUNCTION(BlueprintNativeEvent, Category = Events)
-	void OnListenerExit();
+	UE_API void OnListenerExit();
 
 	UPROPERTY(BlueprintAssignable, Category = Events)
 	FAudioGameplayVolumeEvent OnListenerEnterEvent;
@@ -62,31 +64,33 @@ public:
 
 	//~ Begin UObject Interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual bool ShouldCheckCollisionComponentForErrors() const override { return false; }
 #endif // WITH_EDITOR
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//~ End UObject Interface
 
 	//~ Begin AActor Interface
-	virtual void PostInitializeComponents() override;
-	virtual void PostRegisterAllComponents() override;
-	virtual void PostUnregisterAllComponents() override;
+	UE_API virtual void PostInitializeComponents() override;
+	UE_API virtual void PostRegisterAllComponents() override;
+	UE_API virtual void PostUnregisterAllComponents() override;
 	//~ End AActor Interface
 
 	/** Called by a child component to notify our proxy may need updating */
-	void OnComponentDataChanged();
+	UE_API void OnComponentDataChanged();
 
-	bool CanSupportProxy() const;
+	UE_API bool CanSupportProxy() const;
 
 protected:
 
 	UFUNCTION()
-	virtual void OnRep_bEnabled();
+	UE_API virtual void OnRep_bEnabled();
 
-	void TransformUpdated(USceneComponent* InRootComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport);
+	UE_API void TransformUpdated(USceneComponent* InRootComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport);
 
-	void AddProxy() const;
-	void RemoveProxy() const;
-	void UpdateProxy() const;
+	UE_API void AddProxy() const;
+	UE_API void RemoveProxy() const;
+	UE_API void UpdateProxy() const;
 };
+
+#undef UE_API

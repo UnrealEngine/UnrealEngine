@@ -8,6 +8,8 @@
 
 #include "SocialUser.generated.h"
 
+#define UE_API PARTY_API
+
 class FSocialInteractionHandle;
 class USocialToolkit;
 class USocialUser;
@@ -28,61 +30,61 @@ namespace EOnlinePresenceState { enum Type : uint8; }
 
 DECLARE_DELEGATE_OneParam(FOnNewSocialUserInitialized, USocialUser&);
 
-UCLASS(Within = SocialToolkit)
-class PARTY_API USocialUser : public UObject
+UCLASS(MinimalAPI, Within = SocialToolkit)
+class USocialUser : public UObject
 {
 	GENERATED_BODY()
 
 	friend USocialToolkit;
 
 public:
-	USocialUser();
+	UE_API USocialUser();
 
-	void RegisterInitCompleteHandler(const FOnNewSocialUserInitialized& OnInitializationComplete);
+	UE_API void RegisterInitCompleteHandler(const FOnNewSocialUserInitialized& OnInitializationComplete);
 	bool IsInitialized() const { return bIsInitialized; }
 
-	void ValidateFriendInfo(ESocialSubsystem SubsystemType);
-	TArray<ESocialSubsystem> GetRelationshipSubsystems(ESocialRelationship Relationship) const;
-	TArray<ESocialSubsystem> GetRelevantSubsystems() const;
-	bool HasSubsystemInfo(ESocialSubsystem Subsystem) const;
-	bool HasSubsystemInfo(const TSet<ESocialSubsystem>& SubsystemTypes, bool bRequireAll = false);
+	UE_API void ValidateFriendInfo(ESocialSubsystem SubsystemType);
+	UE_API TArray<ESocialSubsystem> GetRelationshipSubsystems(ESocialRelationship Relationship) const;
+	UE_API TArray<ESocialSubsystem> GetRelevantSubsystems() const;
+	UE_API bool HasSubsystemInfo(ESocialSubsystem Subsystem) const;
+	UE_API bool HasSubsystemInfo(const TSet<ESocialSubsystem>& SubsystemTypes, bool bRequireAll = false);
 
-	bool IsLocalUser() const;
-	bool HasNetId(const FUniqueNetIdRepl& UniqueId) const;
-	USocialToolkit& GetOwningToolkit() const;
-	EOnlinePresenceState::Type GetOnlineStatus() const;
+	UE_API bool IsLocalUser() const;
+	UE_API bool HasNetId(const FUniqueNetIdRepl& UniqueId) const;
+	UE_API USocialToolkit& GetOwningToolkit() const;
+	UE_API EOnlinePresenceState::Type GetOnlineStatus() const;
 
-	FUniqueNetIdRepl GetUserId(ESocialSubsystem SubsystemType) const;
-	FString GetDisplayName() const;
-	FString GetDisplayName(ESocialSubsystem SubsystemType) const;
-	virtual FString GetNickname() const;
-	virtual bool SetNickname(const FString& InNickName);
+	UE_API FUniqueNetIdRepl GetUserId(ESocialSubsystem SubsystemType) const;
+	UE_API FString GetDisplayName() const;
+	UE_API FString GetDisplayName(ESocialSubsystem SubsystemType) const;
+	UE_API virtual FString GetNickname() const;
+	UE_API virtual bool SetNickname(const FString& InNickName);
 
-	EInviteStatus::Type GetFriendInviteStatus(ESocialSubsystem SubsystemType) const;
-	bool IsFriend() const;
-	bool IsFriend(ESocialSubsystem SubsystemType) const;
-	bool IsFriendshipPending(ESocialSubsystem SubsystemType) const;
-	bool IsAnyInboundFriendshipPending() const;
-	const FOnlineUserPresence* GetFriendPresenceInfo(ESocialSubsystem SubsystemType) const;
-	FDateTime GetFriendshipCreationDate() const;
-	virtual FDateTime GetLastOnlineDate() const;
-	FText GetSocialName() const;
-	virtual FUserPlatform GetCurrentPlatform() const;
+	UE_API EInviteStatus::Type GetFriendInviteStatus(ESocialSubsystem SubsystemType) const;
+	UE_API bool IsFriend() const;
+	UE_API bool IsFriend(ESocialSubsystem SubsystemType) const;
+	UE_API bool IsFriendshipPending(ESocialSubsystem SubsystemType) const;
+	UE_API bool IsAnyInboundFriendshipPending() const;
+	UE_API const FOnlineUserPresence* GetFriendPresenceInfo(ESocialSubsystem SubsystemType) const;
+	UE_API FDateTime GetFriendshipCreationDate() const;
+	UE_API virtual FDateTime GetLastOnlineDate() const;
+	UE_API FText GetSocialName() const;
+	UE_API virtual FUserPlatform GetCurrentPlatform() const;
 
-	FString GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRule) const;
-	virtual FString GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRule, FString& OutLegacyString) const;
+	UE_API FString GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRule) const;
+	UE_API virtual FString GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRule, FString& OutLegacyString) const;
 	virtual FString GetMarkupTagForPlatform(const FUserPlatform& RemoteUserPlatform) const { return RemoteUserPlatform; }
 
-	virtual void GetRichPresenceText(FText& OutRichPresence) const;
+	UE_API virtual void GetRichPresenceText(FText& OutRichPresence) const;
 
-	bool IsRecentPlayer() const;
-	bool IsRecentPlayer(ESocialSubsystem SubsystemType) const;
+	UE_API bool IsRecentPlayer() const;
+	UE_API bool IsRecentPlayer(ESocialSubsystem SubsystemType) const;
 	
-	bool IsBlocked() const;
-	bool IsBlocked(ESocialSubsystem SubsystemType) const;
+	UE_API bool IsBlocked() const;
+	UE_API bool IsBlocked(ESocialSubsystem SubsystemType) const;
 
-	bool IsOnline() const;
-	bool IsPlayingThisGame() const;
+	UE_API bool IsOnline() const;
+	UE_API bool IsPlayingThisGame() const;
 	
 	virtual bool CanReceiveOfflineInvite() const { return false; }
 	virtual int64 GetInteractionScore() const { return 0;  }
@@ -91,58 +93,58 @@ public:
 	virtual int64 GetCustomSortValueTertiary() const { return 0; }
 
 	/** Populate list with sort values in order of priority */
-	virtual void PopulateSortParameterList(TArray<int64>& OutSortParams) const;
+	UE_API virtual void PopulateSortParameterList(TArray<int64>& OutSortParams) const;
 
-	bool SetUserLocalAttribute(ESocialSubsystem SubsystemType, const FString& AttrName, const FString& AttrValue);
-	bool GetUserAttribute(ESocialSubsystem SubsystemType, const FString& AttrName, FString& OutAttrValue) const;
+	UE_API bool SetUserLocalAttribute(ESocialSubsystem SubsystemType, const FString& AttrName, const FString& AttrValue);
+	UE_API bool GetUserAttribute(ESocialSubsystem SubsystemType, const FString& AttrName, FString& OutAttrValue) const;
 
-	virtual bool HasAnyInteractionsAvailable() const;
-	virtual TArray<FSocialInteractionHandle> GetAllAvailableInteractions() const;
+	UE_API virtual bool HasAnyInteractionsAvailable() const;
+	UE_API virtual TArray<FSocialInteractionHandle> GetAllAvailableInteractions() const;
 
-	virtual bool CanSendFriendInvite(ESocialSubsystem SubsystemType) const;
-	virtual bool SendFriendInvite(ESocialSubsystem SubsystemType);
-	virtual bool AcceptFriendInvite(ESocialSubsystem SocialSubsystem) const;
-	virtual bool RejectFriendInvite(ESocialSubsystem SocialSubsystem) const;
-	virtual bool EndFriendship(ESocialSubsystem SocialSubsystem) const;
+	UE_API virtual bool CanSendFriendInvite(ESocialSubsystem SubsystemType) const;
+	UE_API virtual bool SendFriendInvite(ESocialSubsystem SubsystemType);
+	UE_API virtual bool AcceptFriendInvite(ESocialSubsystem SocialSubsystem) const;
+	UE_API virtual bool RejectFriendInvite(ESocialSubsystem SocialSubsystem) const;
+	UE_API virtual bool EndFriendship(ESocialSubsystem SocialSubsystem) const;
 
 	TMap<FString, FString> GetAnalyticsContext() const { return AnalyticsContext; }
-	void WithContext(const TMap<FString, FString>& InAnalyticsContext, void(*Func)(USocialUser&));
+	UE_API void WithContext(const TMap<FString, FString>& InAnalyticsContext, void(*Func)(USocialUser&));
 
-	bool ShowPlatformProfile();
+	UE_API bool ShowPlatformProfile();
 
-	void HandlePartyInviteReceived(const IOnlinePartyJoinInfo& Invite);
-	void HandlePartyInviteRemoved(const IOnlinePartyJoinInfo& Invite, EPartyInvitationRemovedReason Reason);
+	UE_API void HandlePartyInviteReceived(const IOnlinePartyJoinInfo& Invite);
+	UE_API void HandlePartyInviteRemoved(const IOnlinePartyJoinInfo& Invite, EPartyInvitationRemovedReason Reason);
 
 	virtual bool CanRequestToJoin() const { return false; }
 	virtual bool HasRequestedToJoinUs() const { return false; }
-	void HandleRequestToJoinReceived(const IOnlinePartyRequestToJoinInfo& Request);
-	void HandleRequestToJoinRemoved(const IOnlinePartyRequestToJoinInfo& Request, EPartyRequestToJoinRemovedReason Reason);
+	UE_API void HandleRequestToJoinReceived(const IOnlinePartyRequestToJoinInfo& Request);
+	UE_API void HandleRequestToJoinRemoved(const IOnlinePartyRequestToJoinInfo& Request, EPartyRequestToJoinRemovedReason Reason);
 
-	virtual void RequestToJoinParty(const FName& JoinMethod);
-	void AcceptRequestToJoinParty() const;
-	void DismissRequestToJoinParty() const;
+	UE_API virtual void RequestToJoinParty(const FName& JoinMethod);
+	UE_API void AcceptRequestToJoinParty() const;
+	UE_API void DismissRequestToJoinParty() const;
 
-	virtual void HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod, FString Metadata);
+	UE_API virtual void HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod, FString Metadata);
 
 	UE_DEPRECATED(5.6, "Use the overload above that also receives metadata")
-	virtual void HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod);
+	UE_API virtual void HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod);
 
-	virtual IOnlinePartyJoinInfoConstPtr GetPartyJoinInfo(const FOnlinePartyTypeId& PartyTypeId) const;
+	UE_API virtual IOnlinePartyJoinInfoConstPtr GetPartyJoinInfo(const FOnlinePartyTypeId& PartyTypeId) const;
 
-	bool HasSentPartyInvite(const FOnlinePartyTypeId& PartyTypeId) const;
-	FJoinPartyResult CheckPartyJoinability(const FOnlinePartyTypeId& PartyTypeId, bool bCheckPlatformSession = true) const;
+	UE_API bool HasSentPartyInvite(const FOnlinePartyTypeId& PartyTypeId) const;
+	UE_API FJoinPartyResult CheckPartyJoinability(const FOnlinePartyTypeId& PartyTypeId, bool bCheckPlatformSession = true) const;
 
-	virtual void JoinParty(const FOnlinePartyTypeId& PartyTypeId, const FName& JoinMethod) const;
-	virtual void RejectPartyInvite(const FOnlinePartyTypeId& PartyTypeId);
+	UE_API virtual void JoinParty(const FOnlinePartyTypeId& PartyTypeId, const FName& JoinMethod) const;
+	UE_API virtual void RejectPartyInvite(const FOnlinePartyTypeId& PartyTypeId);
 
-	bool HasBeenInvitedToParty(const FOnlinePartyTypeId& PartyTypeId) const;
-	bool CanInviteToParty(const FOnlinePartyTypeId& PartyTypeId) const;
-	bool InviteToParty(const FOnlinePartyTypeId& PartyTypeId, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString()) const;
+	UE_API bool HasBeenInvitedToParty(const FOnlinePartyTypeId& PartyTypeId) const;
+	UE_API bool CanInviteToParty(const FOnlinePartyTypeId& PartyTypeId) const;
+	UE_API bool InviteToParty(const FOnlinePartyTypeId& PartyTypeId, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString()) const;
 
-	virtual bool BlockUser(ESocialSubsystem Subsystem) const;
-	virtual bool UnblockUser(ESocialSubsystem Subsystem) const;
+	UE_API virtual bool BlockUser(ESocialSubsystem Subsystem) const;
+	UE_API virtual bool UnblockUser(ESocialSubsystem Subsystem) const;
 
-	UPartyMember* GetPartyMember(const FOnlinePartyTypeId& PartyTypeId) const;
+	UE_API UPartyMember* GetPartyMember(const FOnlinePartyTypeId& PartyTypeId) const;
 
 	DECLARE_EVENT_OneParam(USocialUser, FOnNicknameChanged, const FText&);
 	FOnNicknameChanged& OnSetNicknameCompleted() const { return OnSetNicknameCompletedEvent; }
@@ -171,45 +173,45 @@ public:
 
 	//void ClearPopulateInfoDelegateForSubsystem(ESocialSubsystem SubsystemType);
 
-	FString ToDebugString() const;
+	UE_API FString ToDebugString() const;
 
-	void EstablishOssInfo(const TSharedRef<FOnlineFriend>& FriendInfo, ESocialSubsystem SubsystemType);
-	void EstablishOssInfo(const TSharedRef<FOnlineBlockedPlayer>& BlockedPlayerInfo, ESocialSubsystem SubsystemType);
-	void EstablishOssInfo(const TSharedRef<FOnlineRecentPlayer>& RecentPlayerInfo, ESocialSubsystem SubsystemType);
+	UE_API void EstablishOssInfo(const TSharedRef<FOnlineFriend>& FriendInfo, ESocialSubsystem SubsystemType);
+	UE_API void EstablishOssInfo(const TSharedRef<FOnlineBlockedPlayer>& BlockedPlayerInfo, ESocialSubsystem SubsystemType);
+	UE_API void EstablishOssInfo(const TSharedRef<FOnlineRecentPlayer>& RecentPlayerInfo, ESocialSubsystem SubsystemType);
 
 protected:
-	void InitLocalUser();
-	void Initialize(const FUniqueNetIdRepl& PrimaryId);
+	UE_API void InitLocalUser();
+	UE_API void Initialize(const FUniqueNetIdRepl& PrimaryId);
 
-	void NotifyPresenceChanged(ESocialSubsystem SubsystemType);
-	void NotifyUserUnblocked(ESocialSubsystem SubsystemType);
-	void NotifyFriendInviteRemoved(ESocialSubsystem SubsystemType);
-	void NotifyUserUnfriended(ESocialSubsystem SubsystemType);
+	UE_API void NotifyPresenceChanged(ESocialSubsystem SubsystemType);
+	UE_API void NotifyUserUnblocked(ESocialSubsystem SubsystemType);
+	UE_API void NotifyFriendInviteRemoved(ESocialSubsystem SubsystemType);
+	UE_API void NotifyUserUnfriended(ESocialSubsystem SubsystemType);
 
 #if WITH_EDITOR
-	void Debug_RandomizePresence();
+	UE_API void Debug_RandomizePresence();
 	bool bDebug_IsPresenceArtificial = false;
 	EOnlinePresenceState::Type Debug_RandomPresence;
 #endif
 
 protected:
-	virtual void OnPresenceChangedInternal(ESocialSubsystem SubsystemType);
-	virtual void OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId, const IOnlinePartyJoinInfo& Invite) const;
-	virtual void OnPartyInviteRejectedInternal(const FOnlinePartyTypeId& PartyTypeId) const;
-	virtual void HandleSetNicknameComplete(int32 LocalUserNum, const FUniqueNetId& FriendId, const FString& ListName, const FOnlineError& Error);
-	virtual void SetSubsystemId(ESocialSubsystem SubsystemType, const FUniqueNetIdRepl& SubsystemId);
+	UE_API virtual void OnPresenceChangedInternal(ESocialSubsystem SubsystemType);
+	UE_API virtual void OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId, const IOnlinePartyJoinInfo& Invite) const;
+	UE_API virtual void OnPartyInviteRejectedInternal(const FOnlinePartyTypeId& PartyTypeId) const;
+	UE_API virtual void HandleSetNicknameComplete(int32 LocalUserNum, const FUniqueNetId& FriendId, const FString& ListName, const FOnlineError& Error);
+	UE_API virtual void SetSubsystemId(ESocialSubsystem SubsystemType, const FUniqueNetIdRepl& SubsystemId);
 
 	UE_DEPRECATED(5.6, "Override 'void OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId, const FString& InviteMetadata) const' instead")
 	virtual void OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId) const {};
 
-	virtual FString GetRequestToJoinMetadata(const FString& ExistingMetadata);
+	UE_API virtual FString GetRequestToJoinMetadata(const FString& ExistingMetadata);
 	virtual void NotifyRequestToJoinReceived(const IOnlinePartyRequestToJoinInfo& Request) {}
 	virtual void NotifyRequestToJoinRemoved(const IOnlinePartyRequestToJoinInfo& Request, EPartyRequestToJoinRemovedReason Reason) {}
 	int32 NumPendingQueries = 0;
 	TMap<FString, FString> AnalyticsContext;
 
-	IOnlinePartyJoinInfoConstPtr GetSentPartyInvite(const FOnlinePartyTypeId& PartyTypeId) const;
-	void TryBroadcastInitializationComplete();
+	UE_API IOnlinePartyJoinInfoConstPtr GetSentPartyInvite(const FOnlinePartyTypeId& PartyTypeId) const;
+	UE_API void TryBroadcastInitializationComplete();
 
 	struct FSubsystemUserInfo
 	{
@@ -236,18 +238,18 @@ protected:
 	};
 	const FSubsystemUserInfo* GetSubsystemUserInfo(ESocialSubsystem Subsystem) const { return SubsystemInfoByType.Find(Subsystem); }
 
-	void SetUserInfo(ESocialSubsystem SubsystemType, const TSharedRef<FOnlineUser>& UserInfo);
+	UE_API void SetUserInfo(ESocialSubsystem SubsystemType, const TSharedRef<FOnlineUser>& UserInfo);
 
 private:
-	void HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const TSharedPtr<FOnlineUser>& UserInfo);
+	UE_API void HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const TSharedPtr<FOnlineUser>& UserInfo);
 
-	virtual FString SanitizePresenceString(FString InString) const;
+	UE_API virtual FString SanitizePresenceString(FString InString) const;
 
 private:
-	FSubsystemUserInfo& FindOrCreateSubsystemInfo(const FUniqueNetIdRepl& SubsystemId, ESocialSubsystem SubsystemType);
+	UE_API FSubsystemUserInfo& FindOrCreateSubsystemInfo(const FUniqueNetIdRepl& SubsystemId, ESocialSubsystem SubsystemType);
 
 	bool bIsInitialized = false;
-	void FinishInitialization();
+	UE_API void FinishInitialization();
 
 #if !UE_BUILD_SHIPPING
 	// Debug info for initializing social user
@@ -273,3 +275,5 @@ private:
 	mutable FOnSubsystemIdEstablished OnSubsystemIdEstablishedEvent;
 	mutable FOnUserGameSpecificStatusChanged OnUserGameSpecificStatusChangedEvent;
 };
+
+#undef UE_API

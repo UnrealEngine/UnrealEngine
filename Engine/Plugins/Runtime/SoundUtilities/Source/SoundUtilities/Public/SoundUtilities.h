@@ -8,8 +8,8 @@
 /** Sound Utilities Blueprint Function Library
 *  A library of Sound related functions for use in Blueprints
 */
-UCLASS()
-class SOUNDUTILITIES_API USoundUtilitiesBPFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class USoundUtilitiesBPFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

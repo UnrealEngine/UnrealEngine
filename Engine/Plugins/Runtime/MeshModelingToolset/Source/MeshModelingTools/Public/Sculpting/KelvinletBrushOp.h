@@ -25,8 +25,8 @@ using UE::Geometry::FBlendPullKelvinlet;
 using UE::Geometry::FLaplacianTwistPullKelvinlet;
 using UE::Geometry::FBiLaplacianTwistPullKelvinlet;
 
-UCLASS()
-class MESHMODELINGTOOLS_API UBaseKelvinletBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UBaseKelvinletBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 
@@ -187,8 +187,8 @@ protected:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UScaleKelvinletBrushOpProps : public   UBaseKelvinletBrushOpProps
+UCLASS(MinimalAPI)
+class UScaleKelvinletBrushOpProps : public   UBaseKelvinletBrushOpProps
 {
 	GENERATED_BODY()
 
@@ -228,8 +228,8 @@ public:
 
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPullKelvinletBrushOpProps : public UBaseKelvinletBrushOpProps
+UCLASS(MinimalAPI)
+class UPullKelvinletBrushOpProps : public UBaseKelvinletBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -282,8 +282,8 @@ public:
 	}
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API USharpPullKelvinletBrushOpProps : public UBaseKelvinletBrushOpProps
+UCLASS(MinimalAPI)
+class USharpPullKelvinletBrushOpProps : public UBaseKelvinletBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -394,8 +394,8 @@ public:
 
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UTwistKelvinletBrushOpProps : public  UBaseKelvinletBrushOpProps
+UCLASS(MinimalAPI)
+class UTwistKelvinletBrushOpProps : public  UBaseKelvinletBrushOpProps
 {
 	GENERATED_BODY()
 

@@ -27,8 +27,8 @@ enum class EUVLayoutType
 /**
  * UV Layout Settings
  */
-UCLASS()
-class MODELINGOPERATORS_API UUVLayoutProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVLayoutProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 

@@ -8,11 +8,13 @@
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "SpatialCurveDistanceMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 /**
  *
  */
-UCLASS()
-class MODELINGCOMPONENTS_API USpatialCurveDistanceMechanic : public UInteractionMechanic
+UCLASS(MinimalAPI)
+class USpatialCurveDistanceMechanic : public UInteractionMechanic
 {
 	GENERATED_BODY()
 public:
@@ -27,18 +29,18 @@ public:
 
 public:
 
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	/**
 	 */
-	virtual void InitializePolyCurve(const TArray<FVector3d>& CurvePoints, const FTransform3d& Transform);
-	virtual void InitializePolyLoop(const TArray<FVector3d>& CurvePoints, const FTransform3d& Transform);
+	UE_API virtual void InitializePolyCurve(const TArray<FVector3d>& CurvePoints, const FTransform3d& Transform);
+	UE_API virtual void InitializePolyLoop(const TArray<FVector3d>& CurvePoints, const FTransform3d& Transform);
 
 	/**
 	 * Update the current distance/height based on the input world ray
 	 */
-	virtual void UpdateCurrentDistance(const FRay& WorldRay);
+	UE_API virtual void UpdateCurrentDistance(const FRay& WorldRay);
 
 protected:
 	TArray<FVector3d> Curve;
@@ -46,3 +48,5 @@ protected:
 	UE::Geometry::FDynamicMeshAABBTree3 TargetHitMeshAABB;
 	FTransform3d Transform;
 };
+
+#undef UE_API

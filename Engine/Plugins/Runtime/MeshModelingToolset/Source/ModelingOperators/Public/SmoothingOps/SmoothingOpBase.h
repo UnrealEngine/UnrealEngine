@@ -9,6 +9,8 @@
 #include "VectorTypes.h"
 #include "WeightMapTypes.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 
 namespace UE
 {
@@ -18,7 +20,7 @@ namespace Geometry
 class FDynamicMesh3;
 class FMeshNormals;
 
-class MODELINGOPERATORS_API FSmoothingOpBase : public FDynamicMeshOperator
+class FSmoothingOpBase : public FDynamicMeshOperator
 {
 public:
 	struct FOptions
@@ -60,21 +62,21 @@ public:
 	};
 
 
-	FSmoothingOpBase(const FDynamicMesh3* Mesh, const FOptions& OptionsIn);
+	UE_API FSmoothingOpBase(const FDynamicMesh3* Mesh, const FOptions& OptionsIn);
 
 	// Support for smoothing only selected geometry
-	FSmoothingOpBase(const FDynamicMesh3* Mesh, const FOptions& OptionsIn, const FDynamicSubmesh3& Submesh);
+	UE_API FSmoothingOpBase(const FDynamicMesh3* Mesh, const FOptions& OptionsIn, const FDynamicSubmesh3& Submesh);
 
 	virtual ~FSmoothingOpBase() override {}
 
 	// set ability on protected transform.
-	void SetTransform(const FTransformSRT3d& XForm);
+	UE_API void SetTransform(const FTransformSRT3d& XForm);
 
 	// base class overrides this.  Results in updated ResultMesh.
 	virtual void CalculateResult(FProgressCancel* Progress) override = 0;
 
 	// copy the PositionBuffer locations back to the ResultMesh and recompute normal if it exists.
-	void UpdateResultMesh();
+	UE_API void UpdateResultMesh();
 
 protected:
 	FOptions SmoothOptions;
@@ -91,3 +93,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

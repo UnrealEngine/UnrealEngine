@@ -6,6 +6,8 @@
 #include "RootMotionModifier.h"
 #include "MotionWarpingComponent.generated.h"
 
+#define UE_API MOTIONWARPING_API
+
 class UMotionWarpingSwitchOffCondition;
 struct FSwitchOffConditionData;
 template <class T> class TAutoConsoleVariable;
@@ -23,13 +25,13 @@ template<class PoseType> struct FCSPose;
 DECLARE_LOG_CATEGORY_EXTERN(LogMotionWarping, Log, All);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-struct MOTIONWARPING_API FMotionWarpingCVars
+struct FMotionWarpingCVars
 {
-	static TAutoConsoleVariable<int32> CVarMotionWarpingDisable;
-	static TAutoConsoleVariable<int32> CVarMotionWarpingDebug;
-	static TAutoConsoleVariable<float> CVarMotionWarpingDrawDebugDuration;
-	static TAutoConsoleVariable<int32> CVarWarpedTargetDebug;
-	static TAutoConsoleVariable<int32> CVarWarpedSwitchOffConditionDebug;
+	static UE_API TAutoConsoleVariable<int32> CVarMotionWarpingDisable;
+	static UE_API TAutoConsoleVariable<int32> CVarMotionWarpingDebug;
+	static UE_API TAutoConsoleVariable<float> CVarMotionWarpingDrawDebugDuration;
+	static UE_API TAutoConsoleVariable<int32> CVarWarpedTargetDebug;
+	static UE_API TAutoConsoleVariable<int32> CVarWarpedSwitchOffConditionDebug;
 };
 #endif
 
@@ -49,52 +51,52 @@ struct FMotionWarpingWindowData
 };
 
 
-UCLASS()
-class MOTIONWARPING_API UMotionWarpingUtilities : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMotionWarpingUtilities : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Extract bone pose in local space for all bones in BoneContainer. If Animation is a Montage the pose is extracted from the first track */
-	static void ExtractLocalSpacePose(const UAnimSequenceBase* Animation, const FBoneContainer& BoneContainer, float Time, bool bExtractRootMotion, FCompactPose& OutPose);
+	static UE_API void ExtractLocalSpacePose(const UAnimSequenceBase* Animation, const FBoneContainer& BoneContainer, float Time, bool bExtractRootMotion, FCompactPose& OutPose);
 
 	/** Extract bone pose in component space for all bones in BoneContainer. If Animation is a Montage the pose is extracted from the first track */
-	static void ExtractComponentSpacePose(const UAnimSequenceBase* Animation, const FBoneContainer& BoneContainer, float Time, bool bExtractRootMotion, FCSPose<FCompactPose>& OutPose);
+	static UE_API void ExtractComponentSpacePose(const UAnimSequenceBase* Animation, const FBoneContainer& BoneContainer, float Time, bool bExtractRootMotion, FCSPose<FCompactPose>& OutPose);
 
 	/** Extract Root Motion transform from a contiguous position range */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	static FTransform ExtractRootMotionFromAnimation(const UAnimSequenceBase* Animation, float StartTime, float EndTime);
+	static UE_API FTransform ExtractRootMotionFromAnimation(const UAnimSequenceBase* Animation, float StartTime, float EndTime);
 
 	/** Extract root bone transform at a given time */
-	static FTransform ExtractRootTransformFromAnimation(const UAnimSequenceBase* Animation, float Time);
+	static UE_API FTransform ExtractRootTransformFromAnimation(const UAnimSequenceBase* Animation, float Time);
 
 	/** @return All the MotionWarping windows within the supplied animation */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	static void GetMotionWarpingWindowsFromAnimation(const UAnimSequenceBase* Animation, TArray<FMotionWarpingWindowData>& OutWindows);
+	static UE_API void GetMotionWarpingWindowsFromAnimation(const UAnimSequenceBase* Animation, TArray<FMotionWarpingWindowData>& OutWindows);
 
 	/** @return All the MotionWarping windows within the supplied animation for a given Warp Target */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	static void GetMotionWarpingWindowsForWarpTargetFromAnimation(const UAnimSequenceBase* Animation, FName WarpTargetName, TArray<FMotionWarpingWindowData>& OutWindows);
+	static UE_API void GetMotionWarpingWindowsForWarpTargetFromAnimation(const UAnimSequenceBase* Animation, FName WarpTargetName, TArray<FMotionWarpingWindowData>& OutWindows);
 
 	/** @return root transform relative to the warp point bone at the supplied time */
-	static FTransform CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName);
-	static FTransform CalculateRootTransformRelativeToWarpPointAtTime(const UMotionWarpingBaseAdapter& WarpingAdapter, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName);
+	static UE_API FTransform CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName);
+	static UE_API FTransform CalculateRootTransformRelativeToWarpPointAtTime(const UMotionWarpingBaseAdapter& WarpingAdapter, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName);
 
 	/** @return root transform relative to the warp point transform at the supplied time */
-	static FTransform CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FTransform& WarpPointTransform);
-	static FTransform CalculateRootTransformRelativeToWarpPointAtTime(const UMotionWarpingBaseAdapter& WarpingAdapter, const UAnimSequenceBase* Animation, float Time, const FTransform& WarpPointTransform);
+	static UE_API FTransform CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FTransform& WarpPointTransform);
+	static UE_API FTransform CalculateRootTransformRelativeToWarpPointAtTime(const UMotionWarpingBaseAdapter& WarpingAdapter, const UAnimSequenceBase* Animation, float Time, const FTransform& WarpPointTransform);
 
 	/** Extract bone transform from animation at a given time */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	static void ExtractBoneTransformFromAnimationAtTime(const UAnimInstance* AnimInstance, const UAnimSequenceBase* Animation, float Time, bool bExtractRootMotion, FName BoneName, bool bLocalSpace, FTransform& OutTransform);
+	static UE_API void ExtractBoneTransformFromAnimationAtTime(const UAnimInstance* AnimInstance, const UAnimSequenceBase* Animation, float Time, bool bExtractRootMotion, FName BoneName, bool bLocalSpace, FTransform& OutTransform);
 };
 
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMotionWarpingPreUpdate, class UMotionWarpingComponent*, MotionWarpingComp);
 
-UCLASS(ClassGroup = Movement, meta = (BlueprintSpawnableComponent))
-class MOTIONWARPING_API UMotionWarpingComponent : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup = Movement, meta = (BlueprintSpawnableComponent))
+class UMotionWarpingComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
@@ -108,13 +110,13 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Motion Warping")
 	FMotionWarpingPreUpdate OnPreUpdate;
 
-	UMotionWarpingComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UMotionWarpingComponent(const FObjectInitializer& ObjectInitializer);
 
-	virtual void InitializeComponent() override;
-	virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const;
 
 	/** Set a new adapter of a particular type */
-	UMotionWarpingBaseAdapter* CreateOwnerAdapter(TSubclassOf<UMotionWarpingBaseAdapter> AdapterClass);
+	UE_API UMotionWarpingBaseAdapter* CreateOwnerAdapter(TSubclassOf<UMotionWarpingBaseAdapter> AdapterClass);
 
 	template <class T>
 	T* CreateOwnerAdapter()
@@ -128,22 +130,22 @@ public:
 
 	/** Gets the Character this component belongs to. Returns null if not owned by a Character actor. */
 	UE_DEPRECATED(5.5, "Motion Warping is no longer limited to Character actors. Use GetOwnerAdapter()->GetActor() instead.")
-	ACharacter* GetCharacterOwner() const;
+	UE_API ACharacter* GetCharacterOwner() const;
 
 	/** Returns the list of root motion modifiers */
 	FORCEINLINE const TArray<URootMotionModifier*>& GetModifiers() const { return Modifiers; }
 
 	/** Check if we contain a RootMotionModifier for the supplied animation and time range */
-	bool ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime) const;
+	UE_API bool ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime) const;
 
 	/** Add a new modifier */
-	int32 AddModifier(URootMotionModifier* Modifier);
+	UE_API int32 AddModifier(URootMotionModifier* Modifier);
 
 	/** Mark all the modifiers as Disable */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	void DisableAllRootMotionModifiers();
+	UE_API void DisableAllRootMotionModifiers();
 
-	URootMotionModifier* AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime);
+	UE_API URootMotionModifier* AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime);
 
 	/** Find the target associated with a specified name */
 	FORCEINLINE const FMotionWarpingTarget* FindWarpTarget(const FName& WarpTargetName) const 
@@ -153,7 +155,7 @@ public:
 
 	/** Adds or update a warp target */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	void AddOrUpdateWarpTarget(const FMotionWarpingTarget& WarpTarget);
+	UE_API void AddOrUpdateWarpTarget(const FMotionWarpingTarget& WarpTarget);
 
 	/** 
 	 * Create and adds or update a target associated with a specified name 
@@ -161,7 +163,7 @@ public:
 	 * @param TargetTransform Transform used to set the location and rotation for the warp target
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	void AddOrUpdateWarpTargetFromTransform(FName WarpTargetName, FTransform TargetTransform);
+	UE_API void AddOrUpdateWarpTargetFromTransform(FName WarpTargetName, FTransform TargetTransform);
 
 	/**
 	 * Create and adds or update a target associated with a specified name
@@ -175,10 +177,10 @@ public:
 	 * @param RotationOffset Optional rotation offset to apply to the transform we get from the component
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	void AddOrUpdateWarpTargetFromComponent(FName WarpTargetName, const USceneComponent* Component, FName BoneName, bool bFollowComponent, EWarpTargetLocationOffsetDirection LocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector, FVector LocationOffset = FVector::ZeroVector, FRotator RotationOffset = FRotator::ZeroRotator);
+	UE_API void AddOrUpdateWarpTargetFromComponent(FName WarpTargetName, const USceneComponent* Component, FName BoneName, bool bFollowComponent, EWarpTargetLocationOffsetDirection LocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector, FVector LocationOffset = FVector::ZeroVector, FRotator RotationOffset = FRotator::ZeroRotator);
 	
 	// @TODO: Deprecate this.
-	void AddOrUpdateWarpTargetFromComponent(FName WarpTargetName, const USceneComponent* Component, FName BoneName, bool bFollowComponent, FVector LocationOffset = FVector::ZeroVector, FRotator RotationOffset = FRotator::ZeroRotator);
+	UE_API void AddOrUpdateWarpTargetFromComponent(FName WarpTargetName, const USceneComponent* Component, FName BoneName, bool bFollowComponent, FVector LocationOffset = FVector::ZeroVector, FRotator RotationOffset = FRotator::ZeroRotator);
 
 	/**
 	 * Create and adds or update a target associated with a specified name
@@ -204,22 +206,22 @@ public:
 
 	/** Removes the warp target associated with the specified key  */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	int32 RemoveWarpTarget(FName WarpTargetName);
+	UE_API int32 RemoveWarpTarget(FName WarpTargetName);
 
 	/** Removes all warp targets */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	int32 RemoveAllWarpTargets();
+	UE_API int32 RemoveAllWarpTargets();
 
 	/** Removes multiple warp targets */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	int32 RemoveWarpTargets(const TArray<FName>& WarpTargetNames);
+	UE_API int32 RemoveWarpTargets(const TArray<FName>& WarpTargetNames);
 
 	UFUNCTION(BlueprintCallable, Category="Motion Warping")
-	void AddSwitchOffCondition(FName WarpTargetName, UMotionWarpingSwitchOffCondition* Condition);
+	UE_API void AddSwitchOffCondition(FName WarpTargetName, UMotionWarpingSwitchOffCondition* Condition);
 	
-	void RemoveSwitchOffConditions(FName WarpTargetName);
+	UE_API void RemoveSwitchOffConditions(FName WarpTargetName);
 	
-	FSwitchOffConditionData* FindSwitchOffConditionData(FName WarpTargetName);
+	UE_API FSwitchOffConditionData* FindSwitchOffConditionData(FName WarpTargetName);
 
 protected:
 
@@ -242,11 +244,13 @@ protected:
 	TOptional<FVector> WarpedRootMotionAccum;
 #endif
 
-	void UpdateSwitchOffConditions();
+	UE_API void UpdateSwitchOffConditions();
 
-	void UpdateWithContext(const FMotionWarpingUpdateContext& Context, float DeltaSeconds);
+	UE_API void UpdateWithContext(const FMotionWarpingUpdateContext& Context, float DeltaSeconds);
 
-	bool FindAndUpdateWarpTarget(const FMotionWarpingTarget& WarpTarget);
+	UE_API bool FindAndUpdateWarpTarget(const FMotionWarpingTarget& WarpTarget);
 
-	FTransform ProcessRootMotionPreConvertToWorld(const FTransform& InRootMotion, float DeltaSeconds, const FMotionWarpingUpdateContext* InContext=nullptr); // callback with optional context
+	UE_API FTransform ProcessRootMotionPreConvertToWorld(const FTransform& InRootMotion, float DeltaSeconds, const FMotionWarpingUpdateContext* InContext=nullptr); // callback with optional context
 };
+
+#undef UE_API

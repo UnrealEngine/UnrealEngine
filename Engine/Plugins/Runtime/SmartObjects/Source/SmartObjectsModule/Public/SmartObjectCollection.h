@@ -15,20 +15,20 @@ class USmartObjectComponent;
 
 
 /** Actor holding smart object persistent data */
-UCLASS(Deprecated, NotBlueprintable, hidecategories = (Rendering, Replication, Collision, Input, HLOD, Actor, LOD, Cooking, WorldPartition), notplaceable, meta = (DeprecationMessage = "SmartObjectCollection class is deprecated. Please use SmartObjectPersistentCollection instead."))
-class SMARTOBJECTSMODULE_API ADEPRECATED_SmartObjectCollection : public AActor
+UCLASS(MinimalAPI, Deprecated, NotBlueprintable, hidecategories = (Rendering, Replication, Collision, Input, HLOD, Actor, LOD, Cooking, WorldPartition), notplaceable, meta = (DeprecationMessage = "SmartObjectCollection class is deprecated. Please use SmartObjectPersistentCollection instead."))
+class ADEPRECATED_SmartObjectCollection : public AActor
 {
 	GENERATED_BODY()
 
 protected:
 	friend class USmartObjectSubsystem;
 
-	explicit ADEPRECATED_SmartObjectCollection(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	SMARTOBJECTSMODULE_API explicit ADEPRECATED_SmartObjectCollection(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	virtual void PostLoad() override;
+	SMARTOBJECTSMODULE_API virtual void PostLoad() override;
 
 	/** Removes all entries from the collection. */
-	void ClearCollection();
+	SMARTOBJECTSMODULE_API void ClearCollection();
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
 	FBox Bounds = FBox(ForceInitToZero);

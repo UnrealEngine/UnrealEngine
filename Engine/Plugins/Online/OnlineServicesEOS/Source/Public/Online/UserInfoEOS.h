@@ -13,20 +13,20 @@ namespace UE::Online {
 
 class FOnlineServicesEpicCommon;
 	
-class ONLINESERVICESEOS_API FUserInfoEOS : public FUserInfoCommon
+class FUserInfoEOS : public FUserInfoCommon
 {
 public:
 	using Super = FUserInfoCommon;
 
-	FUserInfoEOS(FOnlineServicesEpicCommon& InServices);
+	ONLINESERVICESEOS_API FUserInfoEOS(FOnlineServicesEpicCommon& InServices);
 	virtual ~FUserInfoEOS() = default;
 
 	// IOnlineComponent
-	virtual void Initialize() override;
+	ONLINESERVICESEOS_API virtual void Initialize() override;
 
 	// IUserInfo
-	virtual TOnlineAsyncOpHandle<FQueryUserInfo> QueryUserInfo(FQueryUserInfo::Params&& Params) override;
-	virtual TOnlineResult<FGetUserInfo> GetUserInfo(FGetUserInfo::Params&& Params) override;
+	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FQueryUserInfo> QueryUserInfo(FQueryUserInfo::Params&& Params) override;
+	ONLINESERVICESEOS_API virtual TOnlineResult<FGetUserInfo> GetUserInfo(FGetUserInfo::Params&& Params) override;
 
 protected:
 	EOS_HUserInfo UserInfoHandle = nullptr;

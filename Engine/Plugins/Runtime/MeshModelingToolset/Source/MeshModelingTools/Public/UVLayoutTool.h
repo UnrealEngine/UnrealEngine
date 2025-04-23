@@ -16,6 +16,8 @@
 
 #include "UVLayoutTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 // Forward declarations
 struct FMeshDescription;
@@ -27,45 +29,45 @@ PREDECLARE_GEOMETRY(class FDynamicMesh3);
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UUVLayoutToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UUVLayoutToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
 /**
  * The level editor version of the UV layout tool.
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UUVLayoutTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UUVLayoutTool : public UMultiSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
 
-	UUVLayoutTool();
+	UE_API UUVLayoutTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	int32 GetSelectedUVChannel() const;
+	UE_API int32 GetSelectedUVChannel() const;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -94,16 +96,18 @@ protected:
 
 	FViewCameraState CameraState;
 
-	void UpdateNumPreviews();
+	UE_API void UpdateNumPreviews();
 
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 	
-	void UpdatePreviewMaterial();
+	UE_API void UpdatePreviewMaterial();
 
-	void OnPreviewMeshUpdated(UMeshOpPreviewWithBackgroundCompute* Compute);
+	UE_API void OnPreviewMeshUpdated(UMeshOpPreviewWithBackgroundCompute* Compute);
 
-	void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
+	UE_API void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
 
 	UPROPERTY()
 	TObjectPtr<UUVLayoutPreview> UVLayoutView = nullptr;
 };
+
+#undef UE_API

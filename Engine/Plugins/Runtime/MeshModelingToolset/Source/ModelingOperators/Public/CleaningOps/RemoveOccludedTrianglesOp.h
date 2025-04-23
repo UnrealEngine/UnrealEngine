@@ -9,12 +9,14 @@
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "Operations/RemoveOccludedTriangles.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FRemoveOccludedTrianglesOp : public FDynamicMeshOperator
+class FRemoveOccludedTrianglesOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FRemoveOccludedTrianglesOp() {}
@@ -68,15 +70,17 @@ public:
 	int CreatedGroupLayerIndex = -1;
 
 
-	void SetTransform(const FTransform& Transform);
+	UE_API void SetTransform(const FTransform& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

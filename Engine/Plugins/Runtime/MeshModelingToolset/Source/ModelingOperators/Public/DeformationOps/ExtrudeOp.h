@@ -5,13 +5,15 @@
 #include "CoreMinimal.h"
 #include "ModelingOperators.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE {
 namespace Geometry {
 
 class FDynamicMesh3;
 class FDynamicMeshChangeTracker;
 
-class MODELINGOPERATORS_API FExtrudeOp : public FDynamicMeshOperator
+class FExtrudeOp : public FDynamicMeshOperator
 {
 public:
 	enum class EExtrudeMode
@@ -72,11 +74,13 @@ public:
 	}
 
 	// FDynamicMeshOperator implementation 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 protected:
-	virtual bool BooleanExtrude(FProgressCancel* Progress);
-	virtual bool MoveAndStitchExtrude(FProgressCancel* Progress);
+	UE_API virtual bool BooleanExtrude(FProgressCancel* Progress);
+	UE_API virtual bool MoveAndStitchExtrude(FProgressCancel* Progress);
 };
 
 }} // end UE::Geometry
+
+#undef UE_API

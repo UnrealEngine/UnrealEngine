@@ -1,19 +1,21 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "WorldConditionSchema.h"
 #include "SmartObjectWorldConditionSchema.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 /**
  * World Condition schema describing the data conditions and context data available for Smart Object conditions.
  */
-UCLASS()
-class SMARTOBJECTSMODULE_API USmartObjectWorldConditionSchema : public UWorldConditionSchema
+UCLASS(MinimalAPI)
+class USmartObjectWorldConditionSchema : public UWorldConditionSchema
 {
 	GENERATED_BODY()
 public:	
-	explicit USmartObjectWorldConditionSchema(const FObjectInitializer& ObjectInitializer);
+	UE_API explicit USmartObjectWorldConditionSchema(const FObjectInitializer& ObjectInitializer);
 	
 	/** Context data reference for accessing SmartObject request's UserActor. */
 	FWorldConditionContextDataRef GetUserActorRef() const { return UserActorRef; };
@@ -32,7 +34,7 @@ public:
 
 protected:
 
-	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
+	UE_API virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
 	
 private:
 
@@ -42,3 +44,5 @@ private:
 	FWorldConditionContextDataRef SlotHandleRef;
 	FWorldConditionContextDataRef SubsystemRef;
 };
+
+#undef UE_API

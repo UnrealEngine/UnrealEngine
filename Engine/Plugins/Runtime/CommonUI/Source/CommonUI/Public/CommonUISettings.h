@@ -8,6 +8,8 @@
 #include "Styling/SlateBrush.h"
 #include "CommonUISettings.generated.h"
 
+#define UE_API COMMONUI_API
+
 class UMaterial;
 class UMaterialInterface;
 
@@ -27,35 +29,35 @@ enum class ECommonButtonAcceptKeyHandling
 	TriggerClick,
 };
 
-UCLASS(config = Game, defaultconfig)
-class COMMONUI_API UCommonUISettings : public UObject
+UCLASS(MinimalAPI, config = Game, defaultconfig)
+class UCommonUISettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UCommonUISettings(const FObjectInitializer& Initializer = FObjectInitializer::Get());
-	UCommonUISettings(FVTableHelper& Helper);
-	~UCommonUISettings();
+	UE_API UCommonUISettings(const FObjectInitializer& Initializer = FObjectInitializer::Get());
+	UE_API UCommonUISettings(FVTableHelper& Helper);
+	UE_API ~UCommonUISettings();
 
 	// Called to load CommonUISetting data, if bAutoLoadData if set to false then game code must call LoadData().
-	void LoadData();
+	UE_API void LoadData();
 
 	//~UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
-	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
+	UE_API virtual void PostInitProperties() override;
 	//~End of UObject interface
 
 	// Called by the module startup to auto load CommonUISetting data if bAutoLoadData is true.
-	void AutoLoadData();
+	UE_API void AutoLoadData();
 
-	UCommonUIRichTextData* GetRichTextData() const;
-	const FSlateBrush& GetDefaultThrobberBrush() const;
-	UObject* GetDefaultImageResourceObject() const;
-	const FGameplayTagContainer& GetPlatformTraits() const;
-	ECommonButtonAcceptKeyHandling GetCommonButtonAcceptKeyHandling() const;
+	UE_API UCommonUIRichTextData* GetRichTextData() const;
+	UE_API const FSlateBrush& GetDefaultThrobberBrush() const;
+	UE_API UObject* GetDefaultImageResourceObject() const;
+	UE_API const FGameplayTagContainer& GetPlatformTraits() const;
+	UE_API ECommonButtonAcceptKeyHandling GetCommonButtonAcceptKeyHandling() const;
 
 private:
 
@@ -110,3 +112,5 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UCommonUIRichTextData> RichTextDataInstance;
 };
+
+#undef UE_API

@@ -18,8 +18,8 @@ class UPolyEditCommonProperties;
 class UPolygonSelectionMechanic;
 class UMeshOpPreviewWithBackgroundCompute;
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditActivityContext : public UObject
+UCLASS(MinimalAPI)
+class UPolyEditActivityContext : public UObject
 {
 	GENERATED_BODY()
 

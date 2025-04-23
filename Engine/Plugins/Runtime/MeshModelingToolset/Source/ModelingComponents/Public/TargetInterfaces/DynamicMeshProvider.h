@@ -9,17 +9,19 @@
 
 #include "DynamicMeshProvider.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 struct FGetMeshParameters;
 
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 
-UINTERFACE()
-class MODELINGCOMPONENTS_API UDynamicMeshProvider : public UInterface
+UINTERFACE(MinimalAPI)
+class UDynamicMeshProvider : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class MODELINGCOMPONENTS_API IDynamicMeshProvider
+class IDynamicMeshProvider
 {
 	GENERATED_BODY()
 
@@ -37,7 +39,7 @@ public:
 	 * Note: Default implementation simply returns GetDynamicMesh(). Overloaded implementations for e.g., Static and Skeletal Mesh sources will enable (and compute if needed) additional tangent data.
 	 */
 	UE_DEPRECATED(5.5, "Use GetDynamicMesh which takes a FGetMeshParameters instead.")
-	virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh(bool bRequestTangents);
+	UE_API virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh(bool bRequestTangents);
 	
 	/**
 	 * Gives a copy of a dynamic mesh for tools to operate on.
@@ -47,5 +49,7 @@ public:
 	 *
 	 * Note: Default implementation simply returns GetDynamicMesh(). Overloaded implementations for e.g., Static and Skeletal Mesh sources will enable (and compute if needed) additional tangent data.
 	 */
-	virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh(const FGetMeshParameters& InGetMeshParams);
+	UE_API virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh(const FGetMeshParameters& InGetMeshParams);
 };
+
+#undef UE_API

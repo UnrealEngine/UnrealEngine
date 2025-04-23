@@ -6,16 +6,20 @@
 
 #include "StateTreeAIComponent.generated.h"
 
+#define UE_API GAMEPLAYSTATETREEMODULE_API
+
 /**
 * State tree component designed to be run on an AIController.
 * It uses the StateTreeAIComponentSchema that guarantees access to the AIController.
 */
-UCLASS(ClassGroup = AI, meta = (BlueprintSpawnableComponent))
-class GAMEPLAYSTATETREEMODULE_API UStateTreeAIComponent : public UStateTreeComponent
+UCLASS(MinimalAPI, ClassGroup = AI, meta = (BlueprintSpawnableComponent))
+class UStateTreeAIComponent : public UStateTreeComponent
 {
 	GENERATED_BODY()
 public:
 	//~ BEGIN IStateTreeSchemaProvider
-	TSubclassOf<UStateTreeSchema> GetSchema() const override;
+	UE_API TSubclassOf<UStateTreeSchema> GetSchema() const override;
 	//~ END
 };
+
+#undef UE_API

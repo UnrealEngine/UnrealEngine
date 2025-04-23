@@ -8,6 +8,8 @@
 
 #include <atomic>
 
+#define UE_API CQTEST_API
+
 /*
 //Example boiler plate
 
@@ -33,11 +35,11 @@ TEST_CLASS(MyFixtureName, "Slate.Example")
 */
 
 /** CQTest component for interacting with Slate */
-class CQTEST_API FCQTestSlateComponent
+class FCQTestSlateComponent
 {
 public:
-	FCQTestSlateComponent();
-	~FCQTestSlateComponent();
+	UE_API FCQTestSlateComponent();
+	UE_API ~FCQTestSlateComponent();
 
 	/**
 	 * Initializes the ExpectedTick variable to be checked against the amount of times Slate has ticked.
@@ -49,7 +51,7 @@ public:
 	 * 
 	 * @note Method is meant to be used as the only statement within a latent command that waits until the predicate is met, such as FWaitUntil, Until, or StartWhen methods.
 	 */
-	bool HaveTicksElapsed(uint32 Ticks);
+	UE_API bool HaveTicksElapsed(uint32 Ticks);
 
 	/** Returns the total elapsed ticks since creation. */
 	uint32 GetTotalElapsedTicks()
@@ -63,10 +65,12 @@ private:
 	 *
 	 * @param InDeltaTime - Elapsed time since the last tick. While the value is not being used directly, it is needed to register for Slate's delegate.
 	 */
-	void OnPostTick([[maybe_unused]] const float InDeltaTime);
+	UE_API void OnPostTick([[maybe_unused]] const float InDeltaTime);
 
 	std::atomic<uint32> TickCounter{0};
 	TOptional<uint32> ExpectedTick;
 	FDelegateHandle TickDelegateHandle;
 	TSharedPtr<struct FScopedTestEnvironment> TestEnvironment;
 };
+
+#undef UE_API

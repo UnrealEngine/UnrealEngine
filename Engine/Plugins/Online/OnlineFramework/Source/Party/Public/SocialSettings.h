@@ -5,6 +5,8 @@
 
 #include "SocialSettings.generated.h"
 
+#define UE_API PARTY_API
+
 enum class ESocialSubsystem : uint8;
 
 USTRUCT()
@@ -46,34 +48,34 @@ struct FSocialPlatformDescription
  * Config-driven settings object for the social framework.
  * Only the CDO is ever expected to be used, no instance is ever expected to be created.
  */
-UCLASS(Config = Game)
-class PARTY_API USocialSettings : public UObject
+UCLASS(MinimalAPI, Config = Game)
+class USocialSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	USocialSettings();
+	UE_API USocialSettings();
 
-	static FString GetUniqueIdEnvironmentPrefix(ESocialSubsystem SubsystemType);
-	static int32 GetDefaultMaxPartySize();
-	static bool ShouldPreferPlatformInvites();
-	static bool MustSendPrimaryInvites();
-	static bool ShouldLeavePartyOnDisconnect();
-	static bool ShouldSetDesiredPrivacyOnLocalPlayerBecomesLeader();
-	static float GetUserListAutoUpdateRate();
-	static int32 GetMinNicknameLength();
-	static int32 GetMaxNicknameLength();
-	static const TArray<FSocialPlatformDescription>& GetSocialPlatformDescriptions();
+	static UE_API FString GetUniqueIdEnvironmentPrefix(ESocialSubsystem SubsystemType);
+	static UE_API int32 GetDefaultMaxPartySize();
+	static UE_API bool ShouldPreferPlatformInvites();
+	static UE_API bool MustSendPrimaryInvites();
+	static UE_API bool ShouldLeavePartyOnDisconnect();
+	static UE_API bool ShouldSetDesiredPrivacyOnLocalPlayerBecomesLeader();
+	static UE_API float GetUserListAutoUpdateRate();
+	static UE_API int32 GetMinNicknameLength();
+	static UE_API int32 GetMaxNicknameLength();
+	static UE_API const TArray<FSocialPlatformDescription>& GetSocialPlatformDescriptions();
 
 	/** Checks if current OnlineSubsystem name is Sony specific */
-	static bool IsSonyOSS(const FName& OSSName);
+	static UE_API bool IsSonyOSS(const FName& OSSName);
 
 	/**
 	 * Get a platform description (from GetSocialPlatformDescriptions) for a specific OnlineSubsystem.
 	 * @param OnlineSubsystemName the online subsystem name to search for
 	 * @return the social platform description for that online subsystem. May return null if it is not found.
 	 */
-	static const FSocialPlatformDescription* GetSocialPlatformDescriptionForOnlineSubsystem(const FName& OnlineSubsystemName);
+	static UE_API const FSocialPlatformDescription* GetSocialPlatformDescriptionForOnlineSubsystem(const FName& OnlineSubsystemName);
 
 private:
 	/**
@@ -123,3 +125,5 @@ private:
 	UPROPERTY(Config)
 	TArray<FName> SonyOSSNames;
 };
+
+#undef UE_API

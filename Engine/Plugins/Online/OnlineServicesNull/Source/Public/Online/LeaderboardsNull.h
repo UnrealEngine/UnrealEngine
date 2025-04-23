@@ -6,6 +6,8 @@
 #include "Online/LeaderboardsCommon.h"
 #include "Containers/List.h"
 
+#define UE_API ONLINESERVICESNULL_API
+
 namespace UE::Online {
 
 class FOnlineServicesNull;
@@ -22,23 +24,25 @@ struct FLeaderboardDataNull
 	TDoubleLinkedList<FUserScoreNull> UserScoreList;
 };
 
-class ONLINESERVICESNULL_API FLeaderboardsNull : public FLeaderboardsCommon
+class FLeaderboardsNull : public FLeaderboardsCommon
 {
 public:
 	using Super = FLeaderboardsCommon;
 
-	FLeaderboardsNull(FOnlineServicesNull& InOwningSubsystem);
+	UE_API FLeaderboardsNull(FOnlineServicesNull& InOwningSubsystem);
 
 	// ILeaderboards
-	virtual TOnlineAsyncOpHandle<FReadEntriesForUsers> ReadEntriesForUsers(FReadEntriesForUsers::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FReadEntriesAroundRank> ReadEntriesAroundRank(FReadEntriesAroundRank::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FReadEntriesAroundUser> ReadEntriesAroundUser(FReadEntriesAroundUser::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FReadEntriesForUsers> ReadEntriesForUsers(FReadEntriesForUsers::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FReadEntriesAroundRank> ReadEntriesAroundRank(FReadEntriesAroundRank::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FReadEntriesAroundUser> ReadEntriesAroundUser(FReadEntriesAroundUser::Params&& Params) override;
 
 	// FLeaderboardsCommon
-	virtual TOnlineAsyncOpHandle<FWriteLeaderboardScores> WriteLeaderboardScores(FWriteLeaderboardScores::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FWriteLeaderboardScores> WriteLeaderboardScores(FWriteLeaderboardScores::Params&& Params) override;
 
 protected:
 	TArray<FLeaderboardDataNull> LeaderboardsData;
 };
 
 /* UE::Online */ }
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Components/ActorComponent.h"
 #include "AttributeBasedRootMotionComponent.generated.h"
 
+#define UE_API MOTIONWARPING_API
+
 class ACharacter;
 
 USTRUCT()
@@ -50,19 +52,19 @@ enum class EAttributeBasedRootMotionMode
 
 
 
-UCLASS(ClassGroup = Movement, meta = (BlueprintSpawnableComponent))
-class MOTIONWARPING_API UAttributeBasedRootMotionComponent : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup = Movement, meta = (BlueprintSpawnableComponent))
+class UAttributeBasedRootMotionComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
-	UAttributeBasedRootMotionComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UAttributeBasedRootMotionComponent(const FObjectInitializer& ObjectInitializer);
 
-	virtual void InitializeComponent() override;
-	virtual void RegisterComponentTickFunctions(bool bRegister) override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
 
-	void PrePhysicsTickComponent(float DeltaTime);
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API void PrePhysicsTickComponent(float DeltaTime);
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	
 	/** Gets the character this component belongs to */
 	FORCEINLINE ACharacter* GetCharacterOwner() const { return CharacterOwner.Get(); }
@@ -90,3 +92,4 @@ protected:
 	FVector RotationVelocity {0, 0, 0};
 };
 
+#undef UE_API

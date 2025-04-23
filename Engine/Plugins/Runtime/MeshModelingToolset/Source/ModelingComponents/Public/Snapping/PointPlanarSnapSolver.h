@@ -4,6 +4,8 @@
 
 #include "Snapping/BasePositionSnapSolver3.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class IToolsContextRenderAPI;
 
 namespace UE
@@ -22,7 +24,7 @@ namespace Geometry
  * See FBasePositionSnapSolver3 for details on how to set up the snap problem
  * and get results.
  */
-class MODELINGCOMPONENTS_API FPointPlanarSnapSolver : public FBasePositionSnapSolver3
+class FPointPlanarSnapSolver : public FBasePositionSnapSolver3
 {
 public:
 	// configuration variables
@@ -46,7 +48,7 @@ public:
 	int MinInternalPriority() const { return FMath::Min(CardinalAxisPriority, LastSegmentPriority) - FMath::Max(IntersectionPriorityDelta, KnownLengthPriorityDelta); }
 
 public:
-	FPointPlanarSnapSolver();
+	UE_API FPointPlanarSnapSolver();
 
 	/**
 	 * Creates snap lines based on the last point in the point history. Calling the function 
@@ -57,7 +59,7 @@ public:
 	 * @param bLastHistorySegment If true, adds a snap line through the last point that is 90
 	 *  degrees to the last segment.
 	 */
-	void RegenerateTargetLines(bool bCardinalAxes, bool bLastHistorySegment);
+	UE_API void RegenerateTargetLines(bool bCardinalAxes, bool bLastHistorySegment);
 
 	/**
 	 * Sets the snapping lines to be based on the history points *adjacent* to the point with a 
@@ -74,22 +76,22 @@ public:
 	 *  points. Intersections are performed with generated and user-specified lines that
 	 *  lie in the plane.
 	 */
-	void RegenerateTargetLinesAround(int32 HistoryIndex, bool bWrapAround = false, bool bGenerateIntersections = true);
+	UE_API void RegenerateTargetLinesAround(int32 HistoryIndex, bool bWrapAround = false, bool bGenerateIntersections = true);
 
-	virtual void Reset() override;
+	UE_API virtual void Reset() override;
 
 	/** Point history manipulation functions. All of them remove the currently generated snap*/
-	void UpdatePointHistory(const TArray<FVector3d>& Points);
-	void UpdatePointHistory(const TArray<FVector3f>& Points);
-	void AppendHistoryPoint(const FVector3d& Point);
-	void InsertHistoryPoint(const FVector3d& Point, int32 Index);
-	void RemoveHistoryPoint(int32 Index);
+	UE_API void UpdatePointHistory(const TArray<FVector3d>& Points);
+	UE_API void UpdatePointHistory(const TArray<FVector3f>& Points);
+	UE_API void AppendHistoryPoint(const FVector3d& Point);
+	UE_API void InsertHistoryPoint(const FVector3d& Point, int32 Index);
+	UE_API void RemoveHistoryPoint(int32 Index);
 	int32 PointHistoryLength()
 	{
 		return PointHistory.Num();
 	}
 
-	void UpdateSnappedPoint(const FVector3d& PointIn);
+	UE_API void UpdateSnappedPoint(const FVector3d& PointIn);
 
 	/** 
 	 * Returns true when the active snap represents an intersection of multiple target lines in the plane. In such a case, one line
@@ -103,7 +105,7 @@ public:
 	const FLine3d& GetIntersectionSecondLine() { return IntersectionSecondLine; }
 
 	/** Draws the current snap targets (for debugging) */
-	void DebugRender(IToolsContextRenderAPI* RenderAPI);
+	UE_API void DebugRender(IToolsContextRenderAPI* RenderAPI);
 
 protected:
 
@@ -120,11 +122,13 @@ protected:
 
 	TArray<FSnapTargetPoint> GeneratedTargets;
 
-	void ResetGenerated();
-	void GenerateLineIntersectionTargets();
-	void GenerateTargets(const FVector3d& PointIn);
+	UE_API void ResetGenerated();
+	UE_API void GenerateLineIntersectionTargets();
+	UE_API void GenerateTargets(const FVector3d& PointIn);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "PropertySets/WeightMapSetProperties.h"
 #include "OffsetMeshTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 UENUM()
 enum class EOffsetMeshToolOffsetType : uint8
@@ -21,8 +23,8 @@ enum class EOffsetMeshToolOffsetType : uint8
 
 
 /** Base properties of Offset */
-UCLASS()
-class MESHMODELINGTOOLS_API UOffsetMeshToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UOffsetMeshToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -42,8 +44,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UOffsetWeightMapSetProperties : public UWeightMapSetProperties
+UCLASS(MinimalAPI)
+class UOffsetWeightMapSetProperties : public UWeightMapSetProperties
 {
 	GENERATED_BODY()
 public:
@@ -55,8 +57,8 @@ public:
 
 
 /** Properties for Iterative Offsetting */
-UCLASS()
-class MESHMODELINGTOOLS_API UIterativeOffsetProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UIterativeOffsetProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -80,8 +82,8 @@ public:
 
 
 /** Properties for Implicit Offsetting */
-UCLASS()
-class MESHMODELINGTOOLS_API UImplicitOffsetProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UImplicitOffsetProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -103,25 +105,25 @@ public:
 /**
  * Mesh Offsetting Tool
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UOffsetMeshTool : public UBaseMeshProcessingTool
+UCLASS(MinimalAPI)
+class UOffsetMeshTool : public UBaseMeshProcessingTool
 {
 	GENERATED_BODY()
 
 public:
-	UOffsetMeshTool();
+	UE_API UOffsetMeshTool();
 
-	virtual void InitializeProperties() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void InitializeProperties() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	virtual bool RequiresInitialVtxNormals() const { return true; }
 	virtual bool RequiresInitialBoundaryLoops() const { return true; }
-	virtual bool HasMeshTopologyChanged() const override;
+	UE_API virtual bool HasMeshTopologyChanged() const override;
 
-	virtual FText GetToolMessageString() const override;
-	virtual FText GetAcceptTransactionName() const override;
+	UE_API virtual FText GetToolMessageString() const override;
+	UE_API virtual FText GetAcceptTransactionName() const override;
 
 protected:
 	UPROPERTY()
@@ -143,10 +145,12 @@ protected:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UOffsetMeshToolBuilder : public UBaseMeshProcessingToolBuilder
+UCLASS(MinimalAPI)
+class UOffsetMeshToolBuilder : public UBaseMeshProcessingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
+
+#undef UE_API

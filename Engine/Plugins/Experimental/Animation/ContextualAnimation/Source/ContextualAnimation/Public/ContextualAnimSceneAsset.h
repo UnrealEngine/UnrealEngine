@@ -6,6 +6,8 @@
 #include "ContextualAnimTypes.h"
 #include "ContextualAnimSceneAsset.generated.h"
 
+#define UE_API CONTEXTUALANIMATION_API
+
 class UContextualAnimSceneInstance;
 class UContextualAnimSceneAsset;
 
@@ -44,8 +46,8 @@ struct FContextualAnimAttachmentParams
 	FTransform RelativeTransform = FTransform::Identity;
 };
 
-UCLASS(Blueprintable)
-class CONTEXTUALANIMATION_API UContextualAnimRolesAsset : public UDataAsset
+UCLASS(MinimalAPI, Blueprintable)
+class UContextualAnimRolesAsset : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -70,7 +72,7 @@ public:
  * It is common to have variations of the same action with different animations. We could have one AnimSet with the animations for getting into the car from the driver side and another for getting into the car from the passenger side.
 */
 USTRUCT(BlueprintType)
-struct CONTEXTUALANIMATION_API FContextualAnimSet
+struct FContextualAnimSet
 {
 	GENERATED_BODY()
 
@@ -90,26 +92,26 @@ struct CONTEXTUALANIMATION_API FContextualAnimSet
 	UPROPERTY(EditAnywhere, Category = "Defaults", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
 	float RandomWeight = 1.f;
 
-	int32 GetNumMandatoryRoles() const;
+	UE_API int32 GetNumMandatoryRoles() const;
 };
 
 /** Named container with one or more ContextualAnimSet */
 USTRUCT(BlueprintType)
-struct CONTEXTUALANIMATION_API FContextualAnimSceneSection
+struct FContextualAnimSceneSection
 {
 	GENERATED_BODY()
 
 public:
 
-	const FContextualAnimSet* GetAnimSet(int32 AnimSetIdx) const; 
+	UE_API const FContextualAnimSet* GetAnimSet(int32 AnimSetIdx) const; 
 
-	const FContextualAnimTrack* GetAnimTrack(int32 AnimSetIdx, const FName& Role) const;
+	UE_API const FContextualAnimTrack* GetAnimTrack(int32 AnimSetIdx, const FName& Role) const;
 
-	const FContextualAnimTrack* GetAnimTrack(int32 AnimSetIdx, int32 AnimTrackIdx) const;
+	UE_API const FContextualAnimTrack* GetAnimTrack(int32 AnimSetIdx, int32 AnimTrackIdx) const;
 
-	FTransform GetIKTargetTransformForRoleAtTime(int32 AnimSetIdx, FName Role, FName TrackName, float Time) const;
+	UE_API FTransform GetIKTargetTransformForRoleAtTime(int32 AnimSetIdx, FName Role, FName TrackName, float Time) const;
 
-	const FContextualAnimTrack* FindFirstAnimTrackForRoleThatPassesSelectionCriteria(const FName& Role, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const;
+	UE_API const FContextualAnimTrack* FindFirstAnimTrackForRoleThatPassesSelectionCriteria(const FName& Role, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const;
 
 	FORCEINLINE FName GetName() const { return Name; }
 	FORCEINLINE const TArray<FContextualAnimWarpPointDefinition>& GetWarpPointDefinitions() const { return WarpPointDefinitions; }
@@ -130,8 +132,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Defaults")
 	bool bSyncAnimations = true;
 
-	void GenerateAlignmentTracks(UContextualAnimSceneAsset& SceneAsset);
-	void GenerateIKTargetTracks(UContextualAnimSceneAsset& SceneAsset);
+	UE_API void GenerateAlignmentTracks(UContextualAnimSceneAsset& SceneAsset);
+	UE_API void GenerateIKTargetTracks(UContextualAnimSceneAsset& SceneAsset);
 
  	friend class UContextualAnimSceneAsset;
  	friend class FContextualAnimViewModel;
@@ -215,8 +217,8 @@ struct FContextualAnimActorPreviewData
 	TSoftClassPtr<class AActor> PreviewActorClass;
 };
 
-UCLASS(Blueprintable)
-class CONTEXTUALANIMATION_API UContextualAnimSceneAsset : public UDataAsset
+UCLASS(MinimalAPI, Blueprintable)
+class UContextualAnimSceneAsset : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -224,13 +226,13 @@ public:
 
 	typedef TFunctionRef<UE::ContextualAnim::EForEachResult(const FContextualAnimTrack& AnimTrack)> FForEachAnimTrackFunction;
 
-	UContextualAnimSceneAsset(const FObjectInitializer& ObjectInitializer);
+	UE_API UContextualAnimSceneAsset(const FObjectInitializer& ObjectInitializer);
 
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
-	void PrecomputeData();
+	UE_API void PrecomputeData();
 	
-	void ForEachAnimTrack(FForEachAnimTrackFunction Function) const;
+	UE_API void ForEachAnimTrack(FForEachAnimTrackFunction Function) const;
 
 	FORCEINLINE const FName& GetPrimaryRole() const { return PrimaryRole; }
 	FORCEINLINE EContextualAnimCollisionBehavior GetCollisionBehavior() const { return CollisionBehavior; }
@@ -240,7 +242,7 @@ public:
 	FORCEINLINE bool ShouldIgnoreClientMovementErrorChecksAndCorrection() const { return bIgnoreClientMovementErrorChecksAndCorrection; }
 	FORCEINLINE bool ShouldDisableMovementReplicationForSimulatedProxy() const { return bDisableMovementReplicationForSimulatedProxy; }
 
-	const TArray<TEnumAsByte<ECollisionChannel>>& GetCollisionChannelsToIgnoreForRole(FName Role) const;
+	UE_API const TArray<TEnumAsByte<ECollisionChannel>>& GetCollisionChannelsToIgnoreForRole(FName Role) const;
 	
 	const TArray<FContextualAnimAttachmentParams>& GetAttachmentParams() const { return AttachmentParams; }
 
@@ -256,51 +258,51 @@ public:
 	const UContextualAnimRolesAsset* GetRolesAsset() const { return RolesAsset; }
 
 	UFUNCTION()
-	TArray<FName> GetRoles() const;
+	UE_API TArray<FName> GetRoles() const;
 
 	int32 GetNumRoles() const { return RolesAsset ? RolesAsset->GetNumRoles() : 0; }
 
-	int32 GetNumMandatoryRoles(int32 SectionIdx, int32 AnimSetIdx) const;
+	UE_API int32 GetNumMandatoryRoles(int32 SectionIdx, int32 AnimSetIdx) const;
 
-	const FTransform& GetMeshToComponentForRole(const FName& Role) const;
+	UE_API const FTransform& GetMeshToComponentForRole(const FName& Role) const;
 
-	TArray<FName> GetSectionNames() const;
+	UE_API TArray<FName> GetSectionNames() const;
 
-	int32 GetNumSections() const;
+	UE_API int32 GetNumSections() const;
 
-	int32 GetNumAnimSetsInSection(int32 SectionIdx) const;
+	UE_API int32 GetNumAnimSetsInSection(int32 SectionIdx) const;
 
-	const FContextualAnimSceneSection* GetSection(int32 SectionIdx) const;
+	UE_API const FContextualAnimSceneSection* GetSection(int32 SectionIdx) const;
 
-	const FContextualAnimSceneSection* GetSection(const FName& SectionName) const;
+	UE_API const FContextualAnimSceneSection* GetSection(const FName& SectionName) const;
 
-	const FContextualAnimSet* GetAnimSet(int32 SectionIdx, int32 AnimSetIdx) const;
+	UE_API const FContextualAnimSet* GetAnimSet(int32 SectionIdx, int32 AnimSetIdx) const;
 
-	int32 GetSectionIndex(const FName& SectionName) const;
+	UE_API int32 GetSectionIndex(const FName& SectionName) const;
 	
- 	const FContextualAnimTrack* GetAnimTrack(int32 SectionIdx, int32 AnimSetIdx, const FName& Role) const;
+ 	UE_API const FContextualAnimTrack* GetAnimTrack(int32 SectionIdx, int32 AnimSetIdx, const FName& Role) const;
  
- 	const FContextualAnimTrack* GetAnimTrack(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx) const;
+ 	UE_API const FContextualAnimTrack* GetAnimTrack(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx) const;
 
-	FTransform GetIKTargetTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, const FName& TrackName, float Time) const;
+	UE_API FTransform GetIKTargetTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, const FName& TrackName, float Time) const;
 
-	FTransform GetAlignmentTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, int32 WarpPointIdx, float Time) const;
-	FTransform GetAlignmentTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, const FName& WarpPointName, float Time) const;
-	FTransform GetAlignmentTransform(const FContextualAnimTrack& AnimTrack, int32 WarpPointIdx, float Time) const;
-	FTransform GetAlignmentTransform(const FContextualAnimTrack& AnimTrack, const FName& WarpPointName, float Time) const;
-	FTransform GetAlignmentTransformForRoleRelativeToOtherRole(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName OtherRole, float Time) const;
+	UE_API FTransform GetAlignmentTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, int32 WarpPointIdx, float Time) const;
+	UE_API FTransform GetAlignmentTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, const FName& WarpPointName, float Time) const;
+	UE_API FTransform GetAlignmentTransform(const FContextualAnimTrack& AnimTrack, int32 WarpPointIdx, float Time) const;
+	UE_API FTransform GetAlignmentTransform(const FContextualAnimTrack& AnimTrack, const FName& WarpPointName, float Time) const;
+	UE_API FTransform GetAlignmentTransformForRoleRelativeToOtherRole(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName OtherRole, float Time) const;
 
-	const FContextualAnimTrack* FindAnimTrackForRoleWithClosestEntryLocation(int32 SectionIdx, const FName& Role, const FContextualAnimSceneBindingContext& Primary, const FVector& TestLocation) const;
+	UE_API const FContextualAnimTrack* FindAnimTrackForRoleWithClosestEntryLocation(int32 SectionIdx, const FName& Role, const FContextualAnimSceneBindingContext& Primary, const FVector& TestLocation) const;
 
-	const FContextualAnimTrack* FindAnimTrackByAnimation(const UAnimSequenceBase* Animation) const;
+	UE_API const FContextualAnimTrack* FindAnimTrackByAnimation(const UAnimSequenceBase* Animation) const;
 
-	const FContextualAnimIKTargetDefContainer& GetIKTargetDefsForRole(const FName& Role) const;
-
-	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset")
-	void GetAlignmentPointsForSecondaryRole(EContextualAnimPointType Type, int32 SectionIdx, const FContextualAnimSceneBindingContext& Primary, TArray<FContextualAnimPoint>& OutResult) const;
+	UE_API const FContextualAnimIKTargetDefContainer& GetIKTargetDefsForRole(const FName& Role) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset")
-	void GetAlignmentPointsForSecondaryRoleConsideringSelectionCriteria(EContextualAnimPointType Type, int32 SectionIdx, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier, EContextualAnimCriterionToConsider CriterionToConsider, TArray<FContextualAnimPoint>& OutResult) const;
+	UE_API void GetAlignmentPointsForSecondaryRole(EContextualAnimPointType Type, int32 SectionIdx, const FContextualAnimSceneBindingContext& Primary, TArray<FContextualAnimPoint>& OutResult) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset")
+	UE_API void GetAlignmentPointsForSecondaryRoleConsideringSelectionCriteria(EContextualAnimPointType Type, int32 SectionIdx, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier, EContextualAnimCriterionToConsider CriterionToConsider, TArray<FContextualAnimPoint>& OutResult) const;
 
 public:
 
@@ -308,24 +310,24 @@ public:
 	//------------------------------------------------------------------------------------------
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset", meta = (DisplayName = "Find Animation For Role"))
-	UAnimSequenceBase* BP_FindAnimationForRole(int32 SectionIdx, int32 AnimSetIdx, FName Role) const;
+	UE_API UAnimSequenceBase* BP_FindAnimationForRole(int32 SectionIdx, int32 AnimSetIdx, FName Role) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset", meta = (DisplayName = "Find AnimSet Index By Animation"))
-	int32 BP_FindAnimSetIndexByAnimation(int32 SectionIdx, const UAnimSequenceBase* Animation) const;
+	UE_API int32 BP_FindAnimSetIndexByAnimation(int32 SectionIdx, const UAnimSequenceBase* Animation) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset", meta = (DisplayName = "Get Alignment Transform For Role Relative To WarpPoint"))
-	FTransform BP_GetAlignmentTransformForRoleRelativeToWarpPoint(int32 SectionIdx, int32 AnimSetIdx, FName Role, float Time) const;
+	UE_API FTransform BP_GetAlignmentTransformForRoleRelativeToWarpPoint(int32 SectionIdx, int32 AnimSetIdx, FName Role, float Time) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset", meta = (DisplayName = "Get IK Target Transform For Role At Time"))
-	FTransform BP_GetIKTargetTransformForRoleAtTime(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName TrackName, float Time) const;
+	UE_API FTransform BP_GetIKTargetTransformForRoleAtTime(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName TrackName, float Time) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset", meta = (DisplayName = "Get Start and End Time For Warp Section"))
-	void BP_GetStartAndEndTimeForWarpSection(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName WarpSectionName, float& OutStartTime, float& OutEndTime) const;
+	UE_API void BP_GetStartAndEndTimeForWarpSection(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName WarpSectionName, float& OutStartTime, float& OutEndTime) const;
 
 	//@TODO: Kept around only to do not break existing content. It will go away in the future.
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset")
-	bool Query(FName Role, FContextualAnimQueryResult& OutResult, const FContextualAnimQueryParams& QueryParams, const FTransform& ToWorldTransform) const;
-	float FindBestAnimStartTime(const FContextualAnimTrack& AnimTrack, const FVector& LocalLocation) const;
+	UE_API bool Query(FName Role, FContextualAnimQueryResult& OutResult, const FContextualAnimQueryParams& QueryParams, const FTransform& ToWorldTransform) const;
+	UE_API float FindBestAnimStartTime(const FContextualAnimTrack& AnimTrack, const FVector& LocalLocation) const;
 
 protected:
 
@@ -378,3 +380,5 @@ protected:
 
  	friend class FContextualAnimViewModel;
 };
+
+#undef UE_API

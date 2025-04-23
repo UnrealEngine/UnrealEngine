@@ -7,6 +7,8 @@
 #include "Operations/SmoothHoleFiller.h"
 #include "HoleFillOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 UENUM()
 enum class EHoleFillOpFillType : uint8
 {
@@ -42,7 +44,7 @@ struct FFillOptions
 	bool bQuickFillSmallHoles = false;
 };
 
-class MODELINGOPERATORS_API FHoleFillOp : public FDynamicMeshOperator
+class FHoleFillOp : public FDynamicMeshOperator
 {
 public:
 
@@ -62,10 +64,12 @@ public:
 	int NumFailedLoops = 0;
 
 	// FDynamicMeshOperator implementation
-	void CalculateResult(FProgressCancel* Progress) override;
+	UE_API void CalculateResult(FProgressCancel* Progress) override;
 
-	bool FillSingleTriangleHole(const FEdgeLoop& Loop, int32& NewGroupID);
+	UE_API bool FillSingleTriangleHole(const FEdgeLoop& Loop, int32& NewGroupID);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

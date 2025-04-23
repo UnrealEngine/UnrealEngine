@@ -10,9 +10,11 @@
 
 #include "AudioModulationSettings.generated.h"
 
+#define UE_API AUDIOMODULATION_API
 
-UCLASS(config=AudioModulation, defaultconfig, meta = (DisplayName = "Audio Modulation"))
-class AUDIOMODULATION_API UAudioModulationSettings : public UDeveloperSettings
+
+UCLASS(MinimalAPI, config=AudioModulation, defaultconfig, meta = (DisplayName = "Audio Modulation"))
+class UAudioModulationSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -21,13 +23,15 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Parameters", meta = (AllowedClasses = "/Script/AudioModulation.SoundModulationParameter"))
 	TArray<FSoftObjectPath> Parameters;
 
-	void RegisterParameters() const;
+	UE_API void RegisterParameters() const;
 
-	TObjectPtr<USoundModulationParameter> GetModulationParameter(const FString& InName) const;
+	UE_API TObjectPtr<USoundModulationParameter> GetModulationParameter(const FString& InName) const;
 
 	virtual FName GetCategoryName() const override { return FName(TEXT("Plugins")); }
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

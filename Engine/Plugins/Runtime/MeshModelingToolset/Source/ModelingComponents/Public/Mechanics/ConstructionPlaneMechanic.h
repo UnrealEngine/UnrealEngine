@@ -10,6 +10,8 @@
 
 #include "ConstructionPlaneMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class ULocalSingleClickInputBehavior;
 class UCombinedTransformGizmo;
 class UTransformProxy;
@@ -21,8 +23,8 @@ class USingleClickInputBehavior;
  * positioned using the standard 3D Gizmo, or placed at hit-locations in the existing scene.
  * A grid in the plane can optionally be rendered.
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UConstructionPlaneMechanic : public UInteractionMechanic
+UCLASS(MinimalAPI)
+class UConstructionPlaneMechanic : public UInteractionMechanic
 {
 	GENERATED_BODY()
 public:
@@ -40,23 +42,23 @@ public:
 
 public:
 
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown() override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
-	void Initialize(UWorld* TargetWorld, const UE::Geometry::FFrame3d& InitialPlane);
+	UE_API void Initialize(UWorld* TargetWorld, const UE::Geometry::FFrame3d& InitialPlane);
 
-	void SetDrawPlaneFromWorldPos(const FVector3d& Position, const FVector3d& Normal, bool bIgnoreNormal);
+	UE_API void SetDrawPlaneFromWorldPos(const FVector3d& Position, const FVector3d& Normal, bool bIgnoreNormal);
 
 	/** 
 	 * Sets the plane without broadcasting OnPlaneChanged. Useful when the user of the tool wants to change
 	 * the plane through some other means. Better than setting the Plane field directly because this function
 	 * properly deals with the gizmo.
 	 */
-	void SetPlaneWithoutBroadcast(const UE::Geometry::FFrame3d& Plane);
+	UE_API void SetPlaneWithoutBroadcast(const UE::Geometry::FFrame3d& Plane);
 
-	void UpdateClickPriority(FInputCapturePriority NewPriority);
+	UE_API void UpdateClickPriority(FInputCapturePriority NewPriority);
 
 public:
 	UPROPERTY()
@@ -80,5 +82,7 @@ protected:
 	UPROPERTY()
 	TObjectPtr<ULocalSingleClickInputBehavior> MiddleClickToSetGizmoBehavior;
 
-	void TransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void TransformChanged(UTransformProxy* Proxy, FTransform Transform);
 };
+
+#undef UE_API

@@ -5,14 +5,16 @@
 #include "Engine/DeveloperSettings.h"
 #include "DataRegistrySettings.generated.h"
 
+#define UE_API DATAREGISTRY_API
+
 struct FDirectoryPath;
 
 struct FPropertyChangedEvent;
 
 
 /** Settings for the Data Registry subsystem, these settings are used to scan for registry assets and set runtime access rules */
-UCLASS(config = Game, defaultconfig, meta = (DisplayName = "Data Registry"))
-class DATAREGISTRY_API UDataRegistrySettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Game, defaultconfig, meta = (DisplayName = "Data Registry"))
+class UDataRegistrySettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -36,10 +38,12 @@ public:
 
 
 	/** Return true if we are allowed to ignore missing asset registry data based on settings and build */
-	bool CanIgnoreMissingAssetData() const;
+	UE_API bool CanIgnoreMissingAssetData() const;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 };
+
+#undef UE_API

@@ -4,33 +4,35 @@
 
 #include "WaterWaves.generated.h"
 
+#define UE_API WATER_API
+
 class UWaterWaves;
 
 
-UCLASS(EditInlineNew, BlueprintType, NotBlueprintable, Abstract)
-class WATER_API UWaterWavesBase : public UObject
+UCLASS(MinimalAPI, EditInlineNew, BlueprintType, NotBlueprintable, Abstract)
+class UWaterWavesBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns the maximum wave height that can be reached by those waves */
-	virtual float GetMaxWaveHeight() const PURE_VIRTUAL(UWaterWavesBase::GetMaxWaveHeight, return 0.0f;)
+	UE_API virtual float GetMaxWaveHeight() const PURE_VIRTUAL(UWaterWavesBase::GetMaxWaveHeight, return 0.0f;)
 
 	/** Return the underlying Water class type. This will jump through the potential UWaterWavesAssetReference to get to the actual wave data */
-	virtual const UWaterWaves* GetWaterWaves() const PURE_VIRTUAL(UWaterWavesBase::GetWaterWaves, return nullptr;)
-	virtual UWaterWaves* GetWaterWaves() PURE_VIRTUAL(UWaterWavesBase::GetWaterWaves, return nullptr;)
+	UE_API virtual const UWaterWaves* GetWaterWaves() const PURE_VIRTUAL(UWaterWavesBase::GetWaterWaves, return nullptr;)
+	UE_API virtual UWaterWaves* GetWaterWaves() PURE_VIRTUAL(UWaterWavesBase::GetWaterWaves, return nullptr;)
 
 	/** Computes the raw wave perturbation of the water height/normal */
-	virtual float GetWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime, FVector& OutNormal) const PURE_VIRTUAL(UWaterWavesBase::GetWaveHeightAtPosition, return 0.0f;)
+	UE_API virtual float GetWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime, FVector& OutNormal) const PURE_VIRTUAL(UWaterWavesBase::GetWaveHeightAtPosition, return 0.0f;)
 
 	/** Computes the raw wave perturbation of the water height only (simple version : faster computation) */
-	virtual float GetSimpleWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime) const PURE_VIRTUAL(UWaterWavesBase::GetSimpleWaveHeightAtPosition, return 0.0f;)
+	UE_API virtual float GetSimpleWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime) const PURE_VIRTUAL(UWaterWavesBase::GetSimpleWaveHeightAtPosition, return 0.0f;)
 
 	/** Computes the attenuation factor to apply to the raw wave perturbation. Attenuates : normal/wave height/max wave height. */
-	virtual float GetWaveAttenuationFactor(const FVector& InPosition, float InWaterDepth, float InTargetWaveMaskDepth) const PURE_VIRTUAL(UWaterWavesBase::GetWaveAttenuationFactor, return 0.0f;)
+	UE_API virtual float GetWaveAttenuationFactor(const FVector& InPosition, float InWaterDepth, float InTargetWaveMaskDepth) const PURE_VIRTUAL(UWaterWavesBase::GetWaveAttenuationFactor, return 0.0f;)
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -40,8 +42,8 @@ public:
 #endif // WITH_EDITORONLY_DATA
 };
 
-UCLASS(EditInlineNew, BlueprintType, NotBlueprintable, Abstract)
-class WATER_API UWaterWaves : public UWaterWavesBase
+UCLASS(MinimalAPI, EditInlineNew, BlueprintType, NotBlueprintable, Abstract)
+class UWaterWaves : public UWaterWavesBase
 {
 	GENERATED_BODY()
 
@@ -49,32 +51,32 @@ class WATER_API UWaterWaves : public UWaterWavesBase
 	virtual UWaterWaves* GetWaterWaves() override { return this; }
 };
 
-UCLASS(BlueprintType, NotBlueprintable, AutoExpandCategories = "Water Waves")
-class WATER_API UWaterWavesAsset : public UObject
+UCLASS(MinimalAPI, BlueprintType, NotBlueprintable, AutoExpandCategories = "Water Waves")
+class UWaterWavesAsset : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UWaterWavesAsset();
+	UE_API UWaterWavesAsset();
 
-	void SetWaterWaves(UWaterWaves* InWaterWaves);
+	UE_API void SetWaterWaves(UWaterWaves* InWaterWaves);
 	const UWaterWaves* GetWaterWaves() const { return WaterWaves; }
 	UWaterWaves* GetWaterWaves() { return WaterWaves; }
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
-	virtual void PostLoad() override;
-	virtual void PreEditUndo() override;
-	virtual void PostEditUndo() override;
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 private:
 #if WITH_EDITOR
-	void OnWavesDataUpdated(UWaterWavesBase* InWaterWaves, EPropertyChangeType::Type InChangeType);
-	void RegisterOnUpdateWavesData(UWaterWaves* InWaterWaves, bool bRegister);
+	UE_API void OnWavesDataUpdated(UWaterWavesBase* InWaterWaves, EPropertyChangeType::Type InChangeType);
+	UE_API void RegisterOnUpdateWavesData(UWaterWaves* InWaterWaves, bool bRegister);
 #endif // WITH_EDITOR
 
 public:
@@ -89,14 +91,14 @@ private:
 	TObjectPtr<UWaterWaves> WaterWaves = nullptr;
 };
 
-UCLASS(BlueprintType, NotBlueprintable, AutoExpandCategories = "Water Waves Asset")
-class WATER_API UWaterWavesAssetReference : public UWaterWavesBase
+UCLASS(MinimalAPI, BlueprintType, NotBlueprintable, AutoExpandCategories = "Water Waves Asset")
+class UWaterWavesAssetReference : public UWaterWavesBase
 {
 	GENERATED_BODY()
 
 public:
-	void SetWaterWavesAsset(UWaterWavesAsset* InWaterWavesAsset);
-	virtual void BeginDestroy() override;
+	UE_API void SetWaterWavesAsset(UWaterWavesAsset* InWaterWavesAsset);
+	UE_API virtual void BeginDestroy() override;
 	const UWaterWavesAsset* GetWaterWavesAsset(UWaterWaves* InWaterWavesAsset) const { return WaterWavesAsset; }
 
 private:
@@ -107,23 +109,25 @@ public:
 	virtual const UWaterWaves* GetWaterWaves() const override { return WaterWavesAsset ? WaterWavesAsset->GetWaterWaves() : nullptr; }
 	virtual UWaterWaves* GetWaterWaves() override { return WaterWavesAsset ? WaterWavesAsset->GetWaterWaves() : nullptr; }
 
-	virtual float GetMaxWaveHeight() const override;
-	virtual float GetWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime, FVector& OutNormal) const override;
-	virtual float GetSimpleWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime) const override;
-	virtual float GetWaveAttenuationFactor(const FVector& InPosition, float InWaterDepth, float InTargetWaveMaskDepth) const override;
+	UE_API virtual float GetMaxWaveHeight() const override;
+	UE_API virtual float GetWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime, FVector& OutNormal) const override;
+	UE_API virtual float GetSimpleWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime) const override;
+	UE_API virtual float GetWaveAttenuationFactor(const FVector& InPosition, float InWaterDepth, float InTargetWaveMaskDepth) const override;
 
 #if WITH_EDITOR
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
-	virtual void PostLoad() override;
-	virtual void PreEditUndo() override;
-	virtual void PostEditUndo() override;
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 private:
 #if WITH_EDITOR
-	void OnWavesAssetDataUpdated(UWaterWavesAsset* InWaterWavesAsset, EPropertyChangeType::Type InChangeType);
-	void RegisterOnUpdateWavesAssetData(UWaterWavesAsset* InWaterWavesAsset, bool bRegister);
+	UE_API void OnWavesAssetDataUpdated(UWaterWavesAsset* InWaterWavesAsset, EPropertyChangeType::Type InChangeType);
+	UE_API void RegisterOnUpdateWavesAssetData(UWaterWavesAsset* InWaterWavesAsset, bool bRegister);
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

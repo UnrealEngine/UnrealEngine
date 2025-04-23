@@ -7,6 +7,8 @@
 #include "ModelingOperators.h"
 #include "Util/ProgressCancel.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
@@ -15,7 +17,7 @@ namespace Geometry
 /*
  * Operation for sweeping a profile curve along a sweep curve to create a mesh.
  */
-class MODELINGOPERATORS_API FCurveSweepOp : public FDynamicMeshOperator
+class FCurveSweepOp : public FDynamicMeshOperator
 {
 public:
 	enum class ECapFillMode
@@ -77,8 +79,10 @@ public:
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

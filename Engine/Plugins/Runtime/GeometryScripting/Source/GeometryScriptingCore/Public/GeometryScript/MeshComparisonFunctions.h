@@ -7,11 +7,13 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "MeshComparisonFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptIsSameMeshOptions
+struct FGeometryScriptIsSameMeshOptions
 {
 	GENERATED_BODY()
 public:
@@ -43,7 +45,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeasureMeshDistanceOptions
+struct FGeometryScriptMeasureMeshDistanceOptions
 {
 	GENERATED_BODY()
 public:
@@ -70,7 +72,7 @@ enum class EGeometryScriptMeshDifferenceReason : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshDifferenceInfo
+struct FGeometryScriptMeshDifferenceInfo
 {
 	GENERATED_BODY()
 public:
@@ -92,8 +94,8 @@ public:
 	EGeometryScriptIndexType ElementIDType = EGeometryScriptIndexType::Any;
 };
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshComparison"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshComparisonFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshComparison"))
+class UGeometryScriptLibrary_MeshComparisonFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -103,7 +105,7 @@ public:
 	 * @param DifferenceInfo If the meshes are different, provides info on the first difference found.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Comparison", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	IsSameMeshAs(
 		UDynamicMesh* TargetMesh,
 		UDynamicMesh* OtherMesh,
@@ -113,7 +115,7 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	// Non-blueprint overload of IsSameMeshAs, without DifferenceInfo, for C++ API backwards compatibilty
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	IsSameMeshAs(
 		UDynamicMesh* TargetMesh,
 		UDynamicMesh* OtherMesh,
@@ -125,7 +127,7 @@ public:
 	* Measures the min/max and average closest-point distances between two meshes.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Comparison", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	MeasureDistancesBetweenMeshes(
 		UDynamicMesh* TargetMesh,
 		UDynamicMesh* OtherMesh,
@@ -140,7 +142,7 @@ public:
 	* Returns true if the two input meshes (with optional transforms) are geometrically intersecting.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Comparison", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	IsIntersectingMesh(
 		UDynamicMesh* TargetMesh,
 		FTransform TargetTransform,
@@ -150,3 +152,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

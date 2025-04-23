@@ -14,6 +14,8 @@
 
 #include "RemoveOccludedTrianglesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
 class URemoveOccludedTrianglesTool;
@@ -21,12 +23,12 @@ class URemoveOccludedTrianglesTool;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API URemoveOccludedTrianglesToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class URemoveOccludedTrianglesToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -62,13 +64,13 @@ enum class EOccludedAction : uint8
 /**
  * Standard properties
  */
-UCLASS()
-class MESHMODELINGTOOLS_API URemoveOccludedTrianglesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class URemoveOccludedTrianglesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	URemoveOccludedTrianglesToolProperties();
+	UE_API URemoveOccludedTrianglesToolProperties();
 
 	/** The method for deciding whether a triangle is occluded */
 	UPROPERTY(EditAnywhere, Category = OcclusionCalculation)
@@ -115,13 +117,13 @@ public:
 /**
  * Advanced properties
  */
-UCLASS()
-class MESHMODELINGTOOLS_API URemoveOccludedTrianglesAdvancedProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class URemoveOccludedTrianglesAdvancedProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	URemoveOccludedTrianglesAdvancedProperties();
+	UE_API URemoveOccludedTrianglesAdvancedProperties();
 
 	/** Amount to numerically 'nudge' occlusion sample query points away from the surface (to avoid e.g. all occlusion sample rays hitting the source triangle) */
 	// probably not actually a good idea to expose this to the user
@@ -134,14 +136,14 @@ public:
  * Factory with enough info to spawn the background-thread Operator to do a chunk of work for the tool
  *  stores a pointer to the tool and enough info to know which specific operator it should spawn
  */
-UCLASS()
-class MESHMODELINGTOOLS_API URemoveOccludedTrianglesOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class URemoveOccludedTrianglesOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<URemoveOccludedTrianglesTool> Tool;
@@ -153,8 +155,8 @@ public:
 /**
  * Simple Mesh Normal Updating Tool
  */
-UCLASS()
-class MESHMODELINGTOOLS_API URemoveOccludedTrianglesTool : public UMultiSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class URemoveOccludedTrianglesTool : public UMultiSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
@@ -162,22 +164,22 @@ public:
 
 	friend URemoveOccludedTrianglesOperatorFactory;
 
-	URemoveOccludedTrianglesTool();
+	UE_API URemoveOccludedTrianglesTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent &PropertyChangedEvent) override;
 #endif
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 
 protected:
@@ -218,8 +220,10 @@ protected:
 
 	FViewCameraState CameraState;
 
-	void SetupPreviews();
-	void MakePolygroupLayerProperties();
+	UE_API void SetupPreviews();
+	UE_API void MakePolygroupLayerProperties();
 
-	void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
+	UE_API void GenerateAsset(const TArray<FDynamicMeshOpResult>& Results);
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Misc/DateTime.h"
 #include "UpdateManager.generated.h"
 
+#define UE_API HOTFIX_API
+
 enum class EInstallBundleManagerPatchCheckResult : uint32;
 enum class EPatchCheckResult : uint8;
 struct FOnlineError;
@@ -107,7 +109,7 @@ typedef FOnUpdateHotfixProcessedFile::FDelegate FOnUpdateHotfixProcessedFileDele
  * Defines the behavior to use during an update check.
  */ 
 USTRUCT()
-struct HOTFIX_API FUpdateContextDefinition
+struct FUpdateContextDefinition
 {
 	GENERATED_BODY()
 public:
@@ -137,8 +139,8 @@ public:
  * - possibly requires UI to prevent user from playing if a patch is available
  * - possibly requires UI to prevent user from player if a hotfix requires a reload of existing data
  */ 
-UCLASS(Config=Engine)
-class HOTFIX_API UUpdateManager : public UObject
+UCLASS(MinimalAPI, Config=Engine)
+class UUpdateManager : public UObject
 {
 	GENERATED_BODY()
 
@@ -155,13 +157,13 @@ private:
 
 public:
 
-	UUpdateManager();
-	virtual ~UUpdateManager();
+	UE_API UUpdateManager();
+	UE_API virtual ~UUpdateManager();
 
 	/**
 	 * Reset so you can call StartCheck again
 	 */
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	/**
 	 * Start an patch and hotfix check
@@ -169,34 +171,34 @@ public:
 	 * @param bInCheckHotfixOnly check for the availability of a hotfix only (does not apply)
 	 */
 	UE_DEPRECATED_FORGAME(5.1, "UUpdateManager::StartCheck is deprecated, please use StartUpdateCheck instead.")
-	virtual void StartCheck(bool bInCheckHotfixOnly = false);
+	UE_API virtual void StartCheck(bool bInCheckHotfixOnly = false);
 
 	/**
 	 * Start an update check using properties defined by context.
 	 *
 	 * @param ContextName The context definitions to use when updating.
 	 */
-	void StartUpdateCheck(const FString& ContextName);
+	UE_API void StartUpdateCheck(const FString& ContextName);
 	
 	/**
 	 *  @return the load progress (0..1)
 	 */
-	float GetLoadProgress() const;
+	UE_API float GetLoadProgress() const;
 
 	/**
 	 * @return true if hotfixing is enabled
 	 */
-	bool IsHotfixingEnabled() const;
+	UE_API bool IsHotfixingEnabled() const;
 
 	/**
 	 * @return true if blocking for initial load is enabled
 	 */
-	bool IsBlockingForInitialLoadEnabled() const;
+	UE_API bool IsBlockingForInitialLoadEnabled() const;
 
 	/**
 	 * Put the update manager in a pending state so it can alert the game that a check is imminent
 	 */
-	void SetPending();
+	UE_API void SetPending();
 
 	/**
 	 * @return true if at least one update been completed
@@ -256,10 +258,10 @@ protected:
 	};
 
 	/** @return true if update checks are enabled */
-	virtual bool ChecksEnabled() const;
+	UE_API virtual bool ChecksEnabled() const;
 	/** @return true if the backend environment requires update checks */
 	UE_DEPRECATED_FORGAME(4.25, "UUpdateManager::EnvironmentWantsPatchCheck is deprecated, please override FPatchCheck::EnvironmentWantsPatchCheck instead.")
-	virtual bool EnvironmentWantsPatchCheck() const;
+	UE_API virtual bool EnvironmentWantsPatchCheck() const;
 
 	/** 
 	 * Internal call for StartCheck
@@ -267,20 +269,20 @@ protected:
 	 * @return whether or not the check started, returned a cached value, or did nothing (already in progress)
 	 */
 	UE_DEPRECATED_FORGAME(5.1, "UUpdateManager::StartCheckInternal is deprecated, please override StartCheckUpdateInternal instead.")
-	virtual EUpdateStartResult StartCheckInternal(bool bInCheckHotfixOnly);
+	UE_API virtual EUpdateStartResult StartCheckInternal(bool bInCheckHotfixOnly);
 
 	/** 
 	 * Internal call for StartUpdateCheck
 	 *
 	 * @return whether or not the check started, returned a cached value, or did nothing (already in progress)
 	 */
-	virtual EUpdateStartResult StartUpdateCheckInternal(const FUpdateContextDefinition& ContextDefinition);
+	UE_API virtual EUpdateStartResult StartUpdateCheckInternal(const FUpdateContextDefinition& ContextDefinition);
 
 	/** Tick function during initial preload */
-	virtual bool Tick(float DeltaTime);
+	UE_API virtual bool Tick(float DeltaTime);
 
-	virtual void PostInitProperties() override;
-	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
 
 	/** Amount of time to wait before starting an update check. */
 	UPROPERTY(Config)
@@ -311,32 +313,32 @@ protected:
 	/**
 	 * Patch check
 	 */
-	virtual void StartPatchCheck();
-	void InstallBundlePatchCheckComplete(EInstallBundleManagerPatchCheckResult PatchResult);
-	void PatchCheckComplete(EPatchCheckResult PatchResult);
+	UE_API virtual void StartPatchCheck();
+	UE_API void InstallBundlePatchCheckComplete(EInstallBundleManagerPatchCheckResult PatchResult);
+	UE_API void PatchCheckComplete(EPatchCheckResult PatchResult);
 
 	/**
 	 * Hotfix check
 	 */
-	virtual void StartHotfixCheck();
-	virtual void OnHotfixProgress(uint32 NumDownloaded, uint32 TotalFiles, uint64 NumBytes, uint64 TotalBytes);
-	virtual void OnHotfixProcessedFile(const FString& FriendlyName, const FString& CachedName);
-	virtual void OnHotfixCheckComplete(EHotfixResult Result);
+	UE_API virtual void StartHotfixCheck();
+	UE_API virtual void OnHotfixProgress(uint32 NumDownloaded, uint32 TotalFiles, uint64 NumBytes, uint64 TotalBytes);
+	UE_API virtual void OnHotfixProcessedFile(const FString& FriendlyName, const FString& CachedName);
+	UE_API virtual void OnHotfixCheckComplete(EHotfixResult Result);
 
 	/** Check for the availability of changed hotfix files only */
-	virtual void StartHotfixAvailabilityCheck();
+	UE_API virtual void StartHotfixAvailabilityCheck();
 	/** Availability check complete */
-	virtual void HotfixAvailabilityCheckComplete(EHotfixResult Result);
+	UE_API virtual void HotfixAvailabilityCheckComplete(EHotfixResult Result);
 
 	/**
 	 * Preload game assets after patch/hotfix check is complete but before game is alerted
 	 */
-	virtual void StartInitialPreload();
+	UE_API virtual void StartInitialPreload();
 
 	/**
 	 * Initial preload of assets is complete
 	 */
-	virtual void InitialPreloadComplete();
+	UE_API virtual void InitialPreloadComplete();
 
 	/** 
 	 * Announce that the update check has completed
@@ -344,10 +346,10 @@ protected:
 	 * @param Result result of the entire update check (patch/hotfix/etc)
 	 * @param bUpdateTimestamp whether or not to update the cache timer
 	 */
-	virtual void CheckComplete(EUpdateCompletionStatus Result, bool bUpdateTimestamp = true);
+	UE_API virtual void CheckComplete(EUpdateCompletionStatus Result, bool bUpdateTimestamp = true);
 
 	/** Change the state of the update manager */
-	virtual void SetUpdateState(EUpdateState NewState);
+	UE_API virtual void SetUpdateState(EUpdateState NewState);
 
 	/** If application is suspended longer than this, trigger an update check when resuming */
 	UPROPERTY(Config)
@@ -357,14 +359,14 @@ protected:
 	FDateTime DeactivatedTime;
 
 	/** Register deactivate/reactivate delegates */
-	void RegisterDelegates();
+	UE_API void RegisterDelegates();
 	/** Unregister deactivate/reactivate delegates */
-	void UnregisterDelegates();
+	UE_API void UnregisterDelegates();
 
 	/** Called when application is about to be deactivated */
-	virtual void OnApplicationWillDeactivate();
+	UE_API virtual void OnApplicationWillDeactivate();
 	/** Called when application has been reactivated */
-	virtual void OnApplicationHasReactivated();
+	UE_API virtual void OnApplicationHasReactivated();
 
 protected:
 	/** Has the first update completed */
@@ -421,13 +423,13 @@ private:
 
 	/** Fire a delegate after a given amount of time */
 	typedef TFunction<void(void)> DelayCb;
-	FTSTicker::FDelegateHandle DelayResponse(DelayCb&& Delegate, float Delay);
+	UE_API FTSTicker::FDelegateHandle DelayResponse(DelayCb&& Delegate, float Delay);
 
 	friend bool SkipPatchCheck(UUpdateManager* UpdateManager);
 
 private:
-	void PopulateContextDefinitions();
-	const FUpdateContextDefinition& GetContextDefinition(const FString& ContextName) const;
+	UE_API void PopulateContextDefinitions();
+	UE_API const FUpdateContextDefinition& GetContextDefinition(const FString& ContextName) const;
 
 	// Definition to use when a context lookup fails.
 	UPROPERTY(Config)
@@ -451,8 +453,10 @@ protected:
 	}
 
 	/** @return a pointer to the world */
-	UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const;
 
 	/** @return a pointer to the game instance */
-	UGameInstance* GetGameInstance() const;
+	UE_API UGameInstance* GetGameInstance() const;
 };
+
+#undef UE_API

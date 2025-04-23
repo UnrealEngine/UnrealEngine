@@ -20,22 +20,22 @@ namespace UE::Online {
 using IPlayerReportsPtr = TSharedPtr<class IPlayerReports>;
 using IPlayerSanctionsPtr = TSharedPtr<class IPlayerSanctions>;
 
-class ONLINESERVICESEOSGS_API FOnlineServicesEOSGS : public FOnlineServicesEpicCommon
+class FOnlineServicesEOSGS : public FOnlineServicesEpicCommon
 {
 public:
 	using Super = FOnlineServicesEpicCommon;
 
-	FOnlineServicesEOSGS(FName InstanceName, FName InstanceConfigName);
+	ONLINESERVICESEOSGS_API FOnlineServicesEOSGS(FName InstanceName, FName InstanceConfigName);
 	virtual ~FOnlineServicesEOSGS() = default;
 
-	virtual bool PreInit() override;
-	virtual void Destroy() override;
-	virtual void RegisterComponents() override;
-	virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual bool PreInit() override;
+	ONLINESERVICESEOSGS_API virtual void Destroy() override;
+	ONLINESERVICESEOSGS_API virtual void RegisterComponents() override;
+	ONLINESERVICESEOSGS_API virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
 	virtual EOnlineServices GetServicesProvider() const override { return EOnlineServices::Epic; }
 
-	IPlayerReportsPtr GetPlayerReportsInterface();
-	IPlayerSanctionsPtr GetPlayerSanctionsInterface(); 
+	ONLINESERVICESEOSGS_API IPlayerReportsPtr GetPlayerReportsInterface();
+	ONLINESERVICESEOSGS_API IPlayerSanctionsPtr GetPlayerSanctionsInterface(); 
 
 	UE_DEPRECATED(5.5, "Please call GetServiceConfigNameStatic instead")
 	static const TCHAR* GetConfigNameStatic() { return GetServiceConfigNameStatic(); }

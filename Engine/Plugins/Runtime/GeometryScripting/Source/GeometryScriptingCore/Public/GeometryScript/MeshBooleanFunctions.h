@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "MeshBooleanFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 
 
 UENUM(BlueprintType)
@@ -35,7 +37,7 @@ enum class EGeometryScriptBooleanOutputSpace : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshBooleanOptions
+struct FGeometryScriptMeshBooleanOptions
 {
 	GENERATED_BODY()
 public:
@@ -59,7 +61,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshSelfUnionOptions
+struct FGeometryScriptMeshSelfUnionOptions
 {
 	GENERATED_BODY()
 public:
@@ -82,7 +84,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshPlaneCutOptions
+struct FGeometryScriptMeshPlaneCutOptions
 {
 	GENERATED_BODY()
 public:
@@ -105,7 +107,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshPlaneSliceOptions
+struct FGeometryScriptMeshPlaneSliceOptions
 {
 	GENERATED_BODY()
 public:
@@ -128,7 +130,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshMirrorOptions
+struct FGeometryScriptMeshMirrorOptions
 {
 	GENERATED_BODY()
 public:
@@ -143,7 +145,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshIsoCurveOptions
+struct FGeometryScriptMeshIsoCurveOptions
 {
 	GENERATED_BODY()
 public:
@@ -156,8 +158,8 @@ public:
 
 };
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshBooleans"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshBooleanFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshBooleans"))
+class UGeometryScriptLibrary_MeshBooleanFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -172,7 +174,7 @@ public:
 	* @param Options selects additional options that are applied to the result
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshBoolean( 
 		UDynamicMesh* TargetMesh, 
 		FTransform TargetTransform,
@@ -186,7 +188,7 @@ public:
 	* Mesh-Boolean-Union an object with itself to repair self-intersections, remove floating geometry, etc.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshSelfUnion( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshSelfUnionOptions Options,
@@ -200,7 +202,7 @@ public:
 	* @param Options selects additional clean-up operations performed after the cut.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshPlaneCut( 
 		UDynamicMesh* TargetMesh, 
 		FTransform CutFrame,
@@ -214,7 +216,7 @@ public:
 	 * @param Options selects additional clean-up operations performed after the cut.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshPlaneSlice( 
 		UDynamicMesh* TargetMesh, 
 		FTransform CutFrame,
@@ -228,7 +230,7 @@ public:
 	* @param Options selects  additional clean-up operations performed after the mirror.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshMirror( 
 		UDynamicMesh* TargetMesh, 
 		FTransform MirrorFrame,
@@ -244,7 +246,7 @@ public:
 	* @param IsoValue Value at which to insert the new curve
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshIsoCurves(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshIsoCurveOptions Options,
@@ -253,3 +255,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

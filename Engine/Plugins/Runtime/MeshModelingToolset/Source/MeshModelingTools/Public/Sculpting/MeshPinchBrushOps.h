@@ -9,8 +9,8 @@
 #include "MeshPinchBrushOps.generated.h"
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPinchBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UPinchBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:

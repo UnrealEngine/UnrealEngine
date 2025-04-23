@@ -7,6 +7,8 @@
 
 #include "TargetingPreset.generated.h"
 
+#define UE_API TARGETINGSYSTEM_API
+
 class UTargetingTask;
 struct FTargetingRequestData;
 struct FTargetingDefaultResultsSet;
@@ -21,13 +23,13 @@ struct FTargetingDefaultResultsSet;
 *	is recommended that selection tasks happen first before any filtering
 *	and sorting.
 */
-UCLASS(BlueprintType)
-class TARGETINGSYSTEM_API UTargetingPreset : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UTargetingPreset : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	UTargetingPreset(const FObjectInitializer& ObjectInitializer);
+	UE_API UTargetingPreset(const FObjectInitializer& ObjectInitializer);
 
 	/** Get the set of tasks defined for this targeting preset */
 	FORCEINLINE const FTargetingTaskSet* GetTargetingTaskSet() const { return &TargetingTaskSet; }
@@ -37,3 +39,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Targeting", meta = (ShowOnlyInnerProperties))
 	FTargetingTaskSet TargetingTaskSet;
 };
+
+#undef UE_API

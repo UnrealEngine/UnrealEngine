@@ -5,9 +5,11 @@
 #include "SmartObjectDebugRenderingComponent.h"
 #include "SmartObjectSubsystemRenderingActor.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 /** Rendering component for SmartObjectRendering actor. */
-UCLASS(ClassGroup = Debug, NotBlueprintable, NotPlaceable)
-class SMARTOBJECTSMODULE_API USmartObjectSubsystemRenderingComponent : public USmartObjectDebugRenderingComponent
+UCLASS(MinimalAPI, ClassGroup = Debug, NotBlueprintable, NotPlaceable)
+class USmartObjectSubsystemRenderingComponent : public USmartObjectDebugRenderingComponent
 {
 	GENERATED_BODY()
 
@@ -21,21 +23,21 @@ public:
 	}
 
 protected:
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 #if UE_ENABLE_DEBUG_DRAWING
-	virtual void DebugDraw(FDebugRenderSceneProxy* DebugProxy) override;
-	virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) override;
+	UE_API virtual void DebugDraw(FDebugRenderSceneProxy* DebugProxy) override;
+	UE_API virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) override;
 #endif
 };
 
-UCLASS(Transient, NotBlueprintable, NotPlaceable)
-class SMARTOBJECTSMODULE_API ASmartObjectSubsystemRenderingActor : public AActor
+UCLASS(MinimalAPI, Transient, NotBlueprintable, NotPlaceable)
+class ASmartObjectSubsystemRenderingActor : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	ASmartObjectSubsystemRenderingActor();
+	UE_API ASmartObjectSubsystemRenderingActor();
 
 #if WITH_EDITOR
 	virtual bool ShouldExport() override { return false; }
@@ -47,3 +49,4 @@ private:
 	TObjectPtr<USmartObjectSubsystemRenderingComponent> RenderingComponent;
 };
 
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Selections/GeometrySelectionUtil.h"
 #include "CoreMinimal.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UInteractiveToolManager;
 class IToolsContextRenderAPI;
 class AActor;
@@ -84,14 +86,14 @@ namespace ToolSelectionUtil
 namespace UE::Geometry
 {
 
-struct MODELINGCOMPONENTS_API FSelectionRenderHelper
+struct FSelectionRenderHelper
 {
-	void Initialize(const FGeometrySelection& Selection,
+	UE_API void Initialize(const FGeometrySelection& Selection,
 		const FDynamicMesh3& SourceMesh,
 		const FGroupTopology* Topology = nullptr,
 		const FTransform* ApplyTransform = nullptr);
 
-	void Render(IToolsContextRenderAPI* RenderAPI) const;
+	UE_API void Render(IToolsContextRenderAPI* RenderAPI) const;
 
 protected:
 
@@ -99,3 +101,5 @@ protected:
 };
 
 }
+
+#undef UE_API

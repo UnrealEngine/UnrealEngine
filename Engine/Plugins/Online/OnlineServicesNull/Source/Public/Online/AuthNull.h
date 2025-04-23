@@ -7,6 +7,8 @@
 #include "Online/AuthCommon.h"
 #include "Online/OnlineIdCommon.h"
 
+#define UE_API ONLINESERVICESNULL_API
+
 namespace UE::Online {
 
 class FOnlineServicesNull;
@@ -50,37 +52,39 @@ struct FAccountInfoNull final : public FAccountInfo
 // Auth NULL is implemented in a way similar to console platforms where there is not an explicit
 // login / logout from online services. On those platforms the user account is picked either before
 // the game has started or as a part of selecting an input device.
-class ONLINESERVICESNULL_API FAccountInfoRegistryNULL final : public FAccountInfoRegistry
+class FAccountInfoRegistryNULL final : public FAccountInfoRegistry
 {
 public:
 	using Super = FAccountInfoRegistry;
 
 	virtual ~FAccountInfoRegistryNULL() = default;
 
-	TSharedPtr<FAccountInfoNull> Find(FPlatformUserId PlatformUserId) const;
-	TSharedPtr<FAccountInfoNull> Find(FAccountId AccountIdHandle) const;
+	UE_API TSharedPtr<FAccountInfoNull> Find(FPlatformUserId PlatformUserId) const;
+	UE_API TSharedPtr<FAccountInfoNull> Find(FAccountId AccountIdHandle) const;
 
-	void Register(const TSharedRef<FAccountInfoNull>&UserAuthData);
-	void Unregister(FAccountId AccountId);
+	UE_API void Register(const TSharedRef<FAccountInfoNull>&UserAuthData);
+	UE_API void Unregister(FAccountId AccountId);
 };
 
-class ONLINESERVICESNULL_API FAuthNull : public FAuthCommon
+class FAuthNull : public FAuthCommon
 {
 public:
 	using Super = FAuthCommon;
 
-	FAuthNull(FOnlineServicesNull& InOwningSubsystem);
-	virtual void Initialize() override;
-	virtual void PreShutdown() override;
+	UE_API FAuthNull(FOnlineServicesNull& InOwningSubsystem);
+	UE_API virtual void Initialize() override;
+	UE_API virtual void PreShutdown() override;
 
 protected:
-	virtual const FAccountInfoRegistry& GetAccountInfoRegistry() const override;
+	UE_API virtual const FAccountInfoRegistry& GetAccountInfoRegistry() const override;
 
-	void InitializeUsers();
-	void UninitializeUsers();
-	void OnInputDeviceConnectionChange(EInputDeviceConnectionState NewConnectionState, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId);
+	UE_API void InitializeUsers();
+	UE_API void UninitializeUsers();
+	UE_API void OnInputDeviceConnectionChange(EInputDeviceConnectionState NewConnectionState, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId);
 
 	FAccountInfoRegistryNULL AccountInfoRegistryNULL;
 };
 
 /* UE::Online */ }
+
+#undef UE_API

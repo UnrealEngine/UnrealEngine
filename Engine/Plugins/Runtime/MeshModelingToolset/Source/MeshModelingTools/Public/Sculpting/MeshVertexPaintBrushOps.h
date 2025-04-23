@@ -116,8 +116,8 @@ namespace UELocal
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UVertexColorBaseBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UVertexColorBaseBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -148,8 +148,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UVertexColorPaintBrushOpProps : public UVertexColorBaseBrushOpProps
+UCLASS(MinimalAPI)
+class UVertexColorPaintBrushOpProps : public UVertexColorBaseBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -161,8 +161,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UVertexColorSoftenBrushOpProps : public UVertexColorBaseBrushOpProps
+UCLASS(MinimalAPI)
+class UVertexColorSoftenBrushOpProps : public UVertexColorBaseBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -170,8 +170,8 @@ public:
 	virtual float GetFalloff() override { return 1.0f; }
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UVertexColorSmoothBrushOpProps : public UVertexColorBaseBrushOpProps
+UCLASS(MinimalAPI)
+class UVertexColorSmoothBrushOpProps : public UVertexColorBaseBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -183,7 +183,7 @@ namespace UE::Geometry
 {
 
 
-class MESHMODELINGTOOLS_API FMeshVertexColorBrushOp : public FMeshSculptBrushOp
+class FMeshVertexColorBrushOp : public FMeshSculptBrushOp
 {
 public:
 

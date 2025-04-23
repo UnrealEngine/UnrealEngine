@@ -7,14 +7,16 @@
 #include "Engine/DeveloperSettings.h"
 #include "AutomatedPerfTestProjectSettings.generated.h"
 
+#define UE_API AUTOMATEDPERFTESTING_API
 
-UCLASS(Config=Engine)
-class AUTOMATEDPERFTESTING_API UAutomatedPerfTestProjectSettings : public UDeveloperSettings
+
+UCLASS(MinimalAPI, Config=Engine)
+class UAutomatedPerfTestProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UAutomatedPerfTestProjectSettings(const FObjectInitializer&);
+	UE_API UAutomatedPerfTestProjectSettings(const FObjectInitializer&);
 
 	/** Gets the settings container name for the settings, either Project or Editor */
 	virtual FName GetContainerName() const override { return FName("Project"); }
@@ -27,3 +29,4 @@ public:
 };
 
 
+#undef UE_API

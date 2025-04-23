@@ -8,13 +8,15 @@
 
 #include "AudioGameplayTagCacheSubsystem.generated.h"
 
+#define UE_API AUDIOGAMEPLAY_API
+
 using FGameplayTagMap = UE::AudioGameplay::TMapAnyKey<FGameplayTag>;
 
 /**
  * UAudioGameplayTagCacheSubsystem - Per world subsystem used to persist gameplay tags that are expensive to construct dynamically from parts
  */
-UCLASS()
-class AUDIOGAMEPLAY_API UAudioGameplayTagCacheSubsystem : public UWorldSubsystem
+UCLASS(MinimalAPI)
+class UAudioGameplayTagCacheSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -24,11 +26,11 @@ public:
 	virtual ~UAudioGameplayTagCacheSubsystem() = default;
 
 	//~ Begin USubsystem interface
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	virtual void Deinitialize() override;
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual void Deinitialize() override;
 	//~ End USubsystem interface
 
-	static UAudioGameplayTagCacheSubsystem* Get(const UWorld* WorldContext);
+	static UE_API UAudioGameplayTagCacheSubsystem* Get(const UWorld* WorldContext);
 
 	FGameplayTagMap& GetTagCache()
 	{
@@ -40,3 +42,4 @@ protected:
 	FGameplayTagMap GameplayTagCache;
 };
 
+#undef UE_API

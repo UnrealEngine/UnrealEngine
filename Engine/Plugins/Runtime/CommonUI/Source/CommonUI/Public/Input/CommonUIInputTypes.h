@@ -9,7 +9,9 @@
 #include "Engine/EngineBaseTypes.h"
 #include "InputAction.h"
 
-struct COMMONUI_API FBindUIActionArgs
+#define UE_API COMMONUI_API
+
+struct FBindUIActionArgs
 {
 	FBindUIActionArgs(FUIActionTag InActionTag, const FSimpleDelegate& InOnExecuteAction)
 		: ActionTag(InActionTag)
@@ -46,9 +48,9 @@ struct COMMONUI_API FBindUIActionArgs
 		, OnExecuteAction(InOnExecuteAction)
 	{}
 
-	FName GetActionName() const;
+	UE_API FName GetActionName() const;
 
-	bool ActionHasHoldMappings() const;
+	UE_API bool ActionHasHoldMappings() const;
 
 	FUIActionTag ActionTag;
 
@@ -108,3 +110,5 @@ struct COMMONUI_API FBindUIActionArgs
 	DECLARE_DELEGATE(FOnHoldActionReleased);
 	FOnHoldActionReleased OnHoldActionReleased;
 };
+
+#undef UE_API

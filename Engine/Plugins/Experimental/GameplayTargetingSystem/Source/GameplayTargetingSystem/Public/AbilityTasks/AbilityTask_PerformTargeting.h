@@ -8,12 +8,14 @@
 #include "Types/TargetingSystemTypes.h"
 #include "AbilityTask_PerformTargeting.generated.h"
 
+#define UE_API TARGETINGSYSTEM_API
+
 class UTargetingPreset;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTargetReadyDelegate, FTargetingRequestHandle, TargetingRequestHandle);
 
-UCLASS()
-class TARGETINGSYSTEM_API UAbilityTask_PerformTargeting : public UAbilityTask
+UCLASS(MinimalAPI)
+class UAbilityTask_PerformTargeting : public UAbilityTask
 {
 	GENERATED_BODY()
 
@@ -22,15 +24,15 @@ public:
 	UPROPERTY(BlueprintAssignable)
 	FTargetReadyDelegate OnTargetReady;
 
-	virtual void Activate() override;
+	UE_API virtual void Activate() override;
 
 	// Performs a targeting request based on a Targeting Preset from a GameplayAbility
 	UFUNCTION(BlueprintCallable, Category = "Ability|Tasks", meta = (HidePin = "OwningAbility", DefaultToSelf = "OwningAbility", BlueprintInternalUseOnly = "TRUE"))
-	static UAbilityTask_PerformTargeting* PerformTargetingRequest(UGameplayAbility* OwningAbility, UTargetingPreset* InTargetingPreset, bool bAllowAsync);
+	static UE_API UAbilityTask_PerformTargeting* PerformTargetingRequest(UGameplayAbility* OwningAbility, UTargetingPreset* InTargetingPreset, bool bAllowAsync);
 	
 	// Performs a target filtering request based on a Targeting Preset from a GameplayAbility
 	UFUNCTION(BlueprintCallable, Category = "Ability|Tasks", meta = (HidePin = "OwningAbility", DefaultToSelf = "OwningAbility", BlueprintInternalUseOnly = "TRUE"))
-	static UAbilityTask_PerformTargeting* PerformFilteringRequest(UGameplayAbility* OwningAbility, UTargetingPreset* TargetingPreset, const TArray<AActor*> InTargets, bool bAllowAsync);
+	static UE_API UAbilityTask_PerformTargeting* PerformFilteringRequest(UGameplayAbility* OwningAbility, UTargetingPreset* TargetingPreset, const TArray<AActor*> InTargets, bool bAllowAsync);
 
 private:
 	// Helper function to push the InitialTargets array to the DataStore for Filtering requests
@@ -46,3 +48,5 @@ protected:
 	// Whether to perform this request immediately or async
 	bool bPerformAsync;
 };
+
+#undef UE_API

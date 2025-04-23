@@ -7,11 +7,13 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "MeshSamplingFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshPointSamplingOptions
+struct FGeometryScriptMeshPointSamplingOptions
 {
 	GENERATED_BODY()
 public:
@@ -77,7 +79,7 @@ enum class EGeometryScriptSamplingDistributionMode : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptNonUniformPointSamplingOptions
+struct FGeometryScriptNonUniformPointSamplingOptions
 {
 	GENERATED_BODY()
 public:
@@ -103,8 +105,8 @@ public:
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshSampling"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshSamplingFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshSampling"))
+class UGeometryScriptLibrary_MeshSamplingFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -113,7 +115,7 @@ public:
 	 * Compute a 'uniform random' (not 'uniform spacing') point sampling over the mesh surface
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") const UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") const UDynamicMesh*
 	ComputeUniformRandomPointSampling(
 		const UDynamicMesh* TargetMesh,
 		int32 NumSamples,
@@ -130,7 +132,7 @@ public:
 	 * @param TriangleIDs TriangleID that contains each sample point. Length is the same as Samples array.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputePointSampling( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshPointSamplingOptions Options,
@@ -144,7 +146,7 @@ public:
 	 * are non-overlapping, ie the distance between two points is always larger than the sum of their respective radii.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeNonUniformPointSampling( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshPointSamplingOptions Options,
@@ -161,7 +163,7 @@ public:
 	 * @param VertexWeights defines a per-vertex weight in range [0,1], these are interpolated to create a scalar field over the mesh triangles which is used to weight the sampling radii
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeVertexWeightedPointSampling( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshPointSamplingOptions Options,
@@ -179,7 +181,7 @@ public:
 	 * @param Options Defines the Camera viewing directions into the box and other Camera parameters
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta = (AutoCreateRefTerm = "Options"))
-	static void
+	static UE_API void
 	ComputeRenderCaptureCamerasForBox(
 		TArray<FGeometryScriptRenderCaptureCamera>& Cameras,
 		FBox Box,
@@ -191,7 +193,7 @@ public:
 	 * The Samples are computed using Render Capture from the given virtual Cameras
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling")
-	static void
+	static UE_API void
 	ComputeRenderCapturePointSampling(
 		TArray<FTransform>& Samples,
 		const TArray<AActor*>& Actors,
@@ -199,3 +201,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

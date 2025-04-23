@@ -15,6 +15,8 @@
 #include "MeshBoundaryLoops.h"
 #include "HoleFillTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UBoundarySelectionMechanic;
 class UDynamicMeshReplacementChangeTarget;
 class UMeshOpPreviewWithBackgroundCompute;
@@ -26,22 +28,22 @@ class UHoleFillTool;
  * Tool builder
  */
 
-UCLASS()
-class MESHMODELINGTOOLS_API UHoleFillToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UHoleFillToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 /*
  * Properties. This class reflects the parameters in FSmoothFillOptions, but is decorated to allow use in the UI system.
  */
 
-UCLASS()
-class MESHMODELINGTOOLS_API USmoothHoleFillProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USmoothHoleFillProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -108,8 +110,8 @@ public:
 	}
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UHoleFillToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UHoleFillToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -136,8 +138,8 @@ enum class EHoleFillToolActions
 	ClearSelection
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UHoleFillToolActions : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UHoleFillToolActions : public UInteractiveToolPropertySet
 {
 GENERATED_BODY()
 
@@ -150,7 +152,7 @@ public:
 		ParentTool = ParentToolIn;
 	}
 
-	void PostAction(EHoleFillToolActions Action);
+	UE_API void PostAction(EHoleFillToolActions Action);
 
 	UFUNCTION(CallInEditor, Category = SelectionEdits, meta = (DisplayName = "Select All", DisplayPriority = 1))
 		void SelectAll()
@@ -166,8 +168,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UHoleFillStatisticsProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UHoleFillStatisticsProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -187,9 +189,9 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = HoleFillStatistics, meta = (NoResetToDefault))
 	FString RemainingHoles;
 
-	void Initialize(const UHoleFillTool& HoleFillTool);
+	UE_API void Initialize(const UHoleFillTool& HoleFillTool);
 
-	void Update(const UHoleFillTool& HoleFillTool, const UE::Geometry::FHoleFillOp& HoleFillOp);
+	UE_API void Update(const UHoleFillTool& HoleFillTool, const UE::Geometry::FHoleFillOp& HoleFillOp);
 };
 
 
@@ -197,14 +199,14 @@ public:
  * Operator factory
  */
 
-UCLASS()
-class MESHMODELINGTOOLS_API UHoleFillOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UHoleFillOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 
-	TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UHoleFillTool> FillTool;
@@ -215,25 +217,25 @@ public:
  * Inherit from IClickBehaviorTarget so we can click on boundary loops.
  */
 
-UCLASS()
-class MESHMODELINGTOOLS_API UHoleFillTool : public USingleSelectionMeshEditingTool
+UCLASS(MinimalAPI)
+class UHoleFillTool : public USingleSelectionMeshEditingTool
 {
 	GENERATED_BODY()
 
 public:
 
 	// UMeshSurfacePointTool
-	void Setup() override;
-	void OnTick(float DeltaTime) override;
-	void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API void Setup() override;
+	UE_API void OnTick(float DeltaTime) override;
+	UE_API void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	bool HasCancel() const override { return true; }
 	bool HasAccept() const override { return true; }
-	bool CanAccept() const override;
-	void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API bool CanAccept() const override;
+	UE_API void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	void OnSelectionModified();
+	UE_API void OnSelectionModified();
 
-	virtual void RequestAction(EHoleFillToolActions Action);
+	UE_API virtual void RequestAction(EHoleFillToolActions Action);
 
 protected:
 
@@ -271,16 +273,16 @@ protected:
 	TSet<int32> NewTriangleIDs;
 
 	// Create the Preview object
-	void SetupPreview();
+	UE_API void SetupPreview();
 
 	// Invalidate background compute result (some input changed)
-	void InvalidatePreviewResult();
+	UE_API void InvalidatePreviewResult();
 
 	bool bHavePendingAction = false;
 	EHoleFillToolActions PendingAction;
-	virtual void ApplyAction(EHoleFillToolActions ActionType);
-	void SelectAll();
-	void ClearSelection();
+	UE_API virtual void ApplyAction(EHoleFillToolActions ActionType);
+	UE_API void SelectAll();
+	UE_API void ClearSelection();
 
 	TUniquePtr<UE::Geometry::FMeshBoundaryLoops> BoundaryLoops;
 
@@ -290,13 +292,15 @@ protected:
 		TArray<int32> EdgeIDs;
 	};
 	TArray<FSelectedBoundaryLoop> ActiveBoundaryLoopSelection;
-	void UpdateActiveBoundaryLoopSelection();
+	UE_API void UpdateActiveBoundaryLoopSelection();
 
 	// Just call the SelectionMechanism's Render function
-	void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	// Populate an array of Edge Loops to be processed by an FHoleFillOp. Returns the edge loops currently selected
 	// by this tool.
-	void GetLoopsToFill(TArray<UE::Geometry::FEdgeLoop>& OutLoops) const;
+	UE_API void GetLoopsToFill(TArray<UE::Geometry::FEdgeLoop>& OutLoops) const;
 
 };
+
+#undef UE_API

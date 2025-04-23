@@ -5,6 +5,8 @@
 #include "AudioGameplayVolumeMutator.h"
 #include "FilterVolumeComponent.generated.h"
 
+#define UE_API AUDIOGAMEPLAYVOLUME_API
+
 /**
  *  FProxyMutator_Filter - An audio thread representation of occlusion settings (volume filter)
  */
@@ -31,8 +33,8 @@ protected:
 /**
  *  UFilterVolumeComponent - Audio Gameplay Volume component for occlusion settings (volume filter)
  */
-UCLASS(Blueprintable, Config = Game, ClassGroup = ("AudioGameplayVolume"), meta = (BlueprintSpawnableComponent, DisplayName = "Filter"))
-class AUDIOGAMEPLAYVOLUME_API UFilterVolumeComponent : public UAudioGameplayVolumeMutator
+UCLASS(MinimalAPI, Blueprintable, Config = Game, ClassGroup = ("AudioGameplayVolume"), meta = (BlueprintSpawnableComponent, DisplayName = "Filter"))
+class UFilterVolumeComponent : public UAudioGameplayVolumeMutator
 {
 	GENERATED_UCLASS_BODY()
 
@@ -41,13 +43,13 @@ public:
 	virtual ~UFilterVolumeComponent() = default;
 
 	UFUNCTION(BlueprintCallable, Category = "AudioGameplay")
-	void SetExteriorLPF(UPARAM(DisplayName = "Frequency") float Volume, float InterpolateTime);
+	UE_API void SetExteriorLPF(UPARAM(DisplayName = "Frequency") float Volume, float InterpolateTime);
 
 	float GetExteriorLPF() const { return ExteriorLPF; }
 	float GetExteriorLPFTime() const { return ExteriorLPFTime; }
 
 	UFUNCTION(BlueprintCallable, Category = "AudioGameplay")
-	void SetInteriorLPF(UPARAM(DisplayName = "Frequency") float Volume, float InterpolateTime);
+	UE_API void SetInteriorLPF(UPARAM(DisplayName = "Frequency") float Volume, float InterpolateTime);
 
 	float GetInteriorLPF() const { return InteriorLPF; }
 	float GetInteriorLPFTime() const { return InteriorLPFTime; }
@@ -55,8 +57,8 @@ public:
 private:
 
 	//~ Begin UAudioGameplayVolumeMutator interface
-	virtual TSharedPtr<FProxyVolumeMutator> FactoryMutator() const override;
-	virtual void CopyAudioDataToMutator(TSharedPtr<FProxyVolumeMutator>& Mutator) const override;
+	UE_API virtual TSharedPtr<FProxyVolumeMutator> FactoryMutator() const override;
+	UE_API virtual void CopyAudioDataToMutator(TSharedPtr<FProxyVolumeMutator>& Mutator) const override;
 	//~ End UAudioGameplayVolumeMutator interface
 
 	// The desired LPF frequency cutoff (in hertz) of sounds outside the volume when the player is inside the volume
@@ -75,3 +77,5 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VolumeFilter", meta = (AllowPrivateAccess = "true"))
 	float InteriorLPFTime = 0.5f;
 };
+
+#undef UE_API

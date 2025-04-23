@@ -6,11 +6,13 @@
 #include "StateTreeReference.h"
 #include "GameplayInteractionSmartObjectBehaviorDefinition.generated.h"
 
+#define UE_API GAMEPLAYINTERACTIONSMODULE_API
+
 /**
  * SmartObject behavior definition for the GameplayInteractions
  */
-UCLASS(BlueprintType)
-class GAMEPLAYINTERACTIONSMODULE_API UGameplayInteractionSmartObjectBehaviorDefinition : public USmartObjectBehaviorDefinition
+UCLASS(MinimalAPI, BlueprintType)
+class UGameplayInteractionSmartObjectBehaviorDefinition : public USmartObjectBehaviorDefinition
 {
 	GENERATED_BODY()
 public:
@@ -32,6 +34,8 @@ public:
 public:
 #if WITH_EDITOR
 	//~ UObject
-	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #endif //WITH_EDITOR
 };
+
+#undef UE_API

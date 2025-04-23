@@ -7,13 +7,15 @@
 
 #include "SoundModulationValue.generated.h"
 
+#define UE_API AUDIOMODULATION_API
+
 USTRUCT(BlueprintType)
-struct AUDIOMODULATION_API FSoundModulationMixValue
+struct FSoundModulationMixValue
 {
 	GENERATED_USTRUCT_BODY()
 
 	FSoundModulationMixValue() = default;
-	FSoundModulationMixValue(float InValue, float InAttackTime, float InReleaseTime);
+	UE_API FSoundModulationMixValue(float InValue, float InAttackTime, float InReleaseTime);
 
 	enum class EActiveFade : uint8
 	{
@@ -45,18 +47,18 @@ struct AUDIOMODULATION_API FSoundModulationMixValue
 	UPROPERTY(EditAnywhere, Category = Modulation, BlueprintReadWrite, meta = (DisplayName = "Release Time (sec)", ClampMin = "0.0", UIMin = "0.0"))
 	float ReleaseTime = 0.1f;
 
-	void SetActiveFade(EActiveFade InActiveFade, float InFadeTime = -1.0f);
+	UE_API void SetActiveFade(EActiveFade InActiveFade, float InFadeTime = -1.0f);
 
 	/** Set current value (for resetting value state only as circumvents lerp, and may result in discontinuity). */
-	void SetCurrentValue(float InValue);
+	UE_API void SetCurrentValue(float InValue);
 
 	/** Current value lerping toward target */
-	float GetCurrentValue() const;
+	UE_API float GetCurrentValue() const;
 
-	void Update(double Elapsed);
+	UE_API void Update(double Elapsed);
 
 private:
-	void UpdateDelta();
+	UE_API void UpdateDelta();
 
 	float LerpTime = -1.0f;
 	float Value = 1.0f;
@@ -64,3 +66,5 @@ private:
 	float Delta = 0.0f;
 	EActiveFade ActiveFade = EActiveFade::Attack;
 };
+
+#undef UE_API

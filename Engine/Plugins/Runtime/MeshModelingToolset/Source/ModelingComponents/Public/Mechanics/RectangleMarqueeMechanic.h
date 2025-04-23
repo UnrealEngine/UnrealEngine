@@ -14,6 +14,8 @@
 
 #include "RectangleMarqueeMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UClickDragInputBehavior;
 struct FConvexVolume;
 
@@ -25,7 +27,7 @@ PREDECLARE_USE_GEOMETRY_CLASS(FGeometrySet3);
 ///		  screen positions could be used to change the selection behavior when dragging from the top right to bottom
 ///		  left or vice-versa
 /// 
-struct MODELINGCOMPONENTS_API FCameraRectangle
+struct FCameraRectangle
 {
 	using FGeometrySet3 = UE::Geometry::FGeometrySet3;
 	using FAxisAlignedBox2 = UE::Geometry::TAxisAlignedBox2<FVector::FReal>;
@@ -47,7 +49,7 @@ struct MODELINGCOMPONENTS_API FCameraRectangle
 	FRectangleInPlane SelectionDomain;
 
 	// This function must be called before other member functions whenever camera state or start/end rays are updated
-	void Initialize();
+	UE_API void Initialize();
 	
 	bool bIsInitialized = false;
 
@@ -56,15 +58,15 @@ struct MODELINGCOMPONENTS_API FCameraRectangle
 	//
 	// Note: This function is in the public API to optimize selection in the UV editor where meshes are known to lie in
 	// the XY plane in front of the camera (so point projection/camera plane clipping is unnecessary)
-	FRectangleInPlane ProjectSelectionDomain(double OffsetFromCameraPlane = 0.) const;
+	UE_API FRectangleInPlane ProjectSelectionDomain(double OffsetFromCameraPlane = 0.) const;
 
 	// Return true if the given 3D geometry projected to the camera plane is inside or intersecting the rectangle, and
 	// false otherwise
-	bool IsProjectedPointInRectangle(const FVector& Point) const;
-	bool IsProjectedSegmentIntersectingRectangle(const FVector& Endpoint1, const FVector& Endpoint2) const;
+	UE_API bool IsProjectedPointInRectangle(const FVector& Point) const;
+	UE_API bool IsProjectedSegmentIntersectingRectangle(const FVector& Endpoint1, const FVector& Endpoint2) const;
 	// bool IsProjectedTriangleIntersectingRectangle(const FVector& A, const FVector& B, const FVector& C) const;
 
-	FConvexVolume FrustumAsConvexVolume() const;
+	UE_API FConvexVolume FrustumAsConvexVolume() const;
 
 	// Return the 3D point obtained by projecting the given 3D Point onto the given projection plane
 	// Note: Assumes an orthographic camera
@@ -118,8 +120,8 @@ struct MODELINGCOMPONENTS_API FCameraRectangle
  *
  * Attach to the mechanic's delegates and use the passed rectangle to test against your geometry. 
  */
-UCLASS()
-class MODELINGCOMPONENTS_API URectangleMarqueeMechanic : public UInteractionMechanic, public IClickDragBehaviorTarget
+UCLASS(MinimalAPI)
+class URectangleMarqueeMechanic : public UInteractionMechanic, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -155,13 +157,13 @@ public:
 public:
 
 	// UInteractionMechanic
-	void Setup(UInteractiveTool* ParentTool) override;
-	void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API void Setup(UInteractiveTool* ParentTool) override;
+	UE_API void Render(IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 
-	bool IsEnabled();
-	void SetIsEnabled(bool bOn);
+	UE_API bool IsEnabled();
+	UE_API void SetIsEnabled(bool bOn);
 
 	/**
 	 * Sets the base priority so that users can make sure that their own behaviors are higher
@@ -171,7 +173,7 @@ public:
 	 *
 	 * Can be called before or after Setup(). Only relevant if bUseExternalClickDragBehavior is false
 	 */
-	void SetBasePriority(const FInputCapturePriority& Priority);
+	UE_API void SetBasePriority(const FInputCapturePriority& Priority);
 
 	/**
 	 * Gets the current priority range used by behaviors in the mechanic, higher
@@ -180,7 +182,7 @@ public:
 	 * For marquee mechanic, the range will be [BasePriority, BasePriority] since
 	 * it only uses one priority.
 	 */
-	TPair<FInputCapturePriority, FInputCapturePriority> GetPriorityRange() const;
+	UE_API TPair<FInputCapturePriority, FInputCapturePriority> GetPriorityRange() const;
 
 	/**
 	 * Called when user starts dragging a new rectangle.
@@ -233,14 +235,14 @@ private:
  * 
  * DrawHUD() must be called by the owning code. 
  */
-UCLASS()
-class MODELINGCOMPONENTS_API URectangleMarqueeInteraction : public UObject, public IClickDragBehaviorTarget
+UCLASS(MinimalAPI)
+class URectangleMarqueeInteraction : public UObject, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 
 	/**
 	 * OnDragRectangleStarted is called when user starts dragging a new rectangle.
@@ -264,11 +266,13 @@ protected:
 	FViewCameraState CurrentCameraState;
 	FCameraRectangle CameraRectangle;
 
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
-	virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnClickDrag(const FInputDeviceRay& DragPos) override;
+	UE_API virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
+	UE_API virtual void OnTerminateDragSequence() override;
 
 	bool bIsDragging = false;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "DynamicMeshChangeTarget.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
@@ -16,8 +18,8 @@ PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
  * Bare bones wrapper of FDynamicMesh3 that supports MeshReplacementChange-based updates.  Shares the mesh ptr with the MeshReplacementChange objects, so it must not be changed directly
  * TODO: also support other MeshChange objects (by making a copy of the mesh when applying these changes)
  */
-UCLASS(Transient)
-class MODELINGCOMPONENTS_API UDynamicMeshReplacementChangeTarget : public UObject, public IMeshReplacementCommandChangeTarget
+UCLASS(MinimalAPI, Transient)
+class UDynamicMeshReplacementChangeTarget : public UObject, public IMeshReplacementCommandChangeTarget
 {
 	GENERATED_BODY()
 
@@ -33,7 +35,7 @@ public:
 	/**
 	* Apply/Revert a general mesh change to the internal mesh   (implements IMeshReplacementCommandChangeTarget)
 	*/
-	virtual void ApplyChange(const FMeshReplacementChange* Change, bool bRevert) override;
+	UE_API virtual void ApplyChange(const FMeshReplacementChange* Change, bool bRevert) override;
 
 	virtual void SetMesh(TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> MeshIn)
 	{
@@ -50,7 +52,7 @@ public:
 	 * Does not emit the change.
 	 * Does not fire OnMeshChanged.
 	 */
-	TUniquePtr<FMeshReplacementChange> ReplaceMesh(const TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe>& UpdateMesh);
+	UE_API TUniquePtr<FMeshReplacementChange> ReplaceMesh(const TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe>& UpdateMesh);
 
 	/**
 	* This delegate fires when a FCommandChange is applied to this component, so that
@@ -60,3 +62,4 @@ public:
 
 };
 
+#undef UE_API

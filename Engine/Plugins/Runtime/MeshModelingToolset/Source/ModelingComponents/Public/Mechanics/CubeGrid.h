@@ -8,6 +8,8 @@
 #include "FrameTypes.h"
 #include "InteractionMechanic.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 namespace UE {
 namespace Geometry {
 
@@ -15,7 +17,7 @@ namespace Geometry {
  * Class representing an adjustable and resizable power-of-two grid in which faces can be
  * selected. 
  */
-class MODELINGCOMPONENTS_API FCubeGrid
+class FCubeGrid
 {
 public:
 	virtual ~FCubeGrid() = default;
@@ -68,10 +70,10 @@ public:
 	 * A face always refers to coordinates in the grid space. It is always
 	 * on grid, and tied to a particular grid power.
 	 */
-	class MODELINGCOMPONENTS_API FCubeFace
+	class FCubeFace
 	{
 	public:
-		FCubeFace(const FVector3d& PointOnFace, EFaceDirection Direction, uint8 SourceCubeGridPower);
+		UE_API FCubeFace(const FVector3d& PointOnFace, EFaceDirection Direction, uint8 SourceCubeGridPower);
 
 		FCubeFace()
 			: FCubeFace(FVector3d::Zero(), 
@@ -86,8 +88,8 @@ public:
 			return DirToNormal(Direction);
 		}
 
-		FVector3d GetMinCorner() const;
-		FVector3d GetMaxCorner() const;
+		UE_API FVector3d GetMinCorner() const;
+		UE_API FVector3d GetMaxCorner() const;
 		uint8 GetSourceCubeGridPower() const { return CubeGridPower; }
 
 		bool operator==(const FCubeFace& Other) const
@@ -114,7 +116,7 @@ public:
 		UpdateCellSize();
 	}
 
-	virtual bool GetHitGridFaceBasedOnRay(const FVector3d& WorldHitPoint, 
+	UE_API virtual bool GetHitGridFaceBasedOnRay(const FVector3d& WorldHitPoint, 
 		const FVector3d& NormalOrTowardCameraRay,
 		FCubeGrid::FCubeFace& FaceOut, bool bPierceToBack, double PlaneTolerance) const;
 
@@ -149,9 +151,9 @@ public:
 	}
 
 	double GetCurrentGridCellSize() const { return CurrentCellSize; }
-	void SetCurrentGridCellSize(double SizeIn);
+	UE_API void SetCurrentGridCellSize(double SizeIn);
 
-	double GetCellSize(uint8 GridPower) const;
+	UE_API double GetCellSize(uint8 GridPower) const;
 
 	FVector3d ToWorldPoint(FVector3d GridPoint) const
 	{
@@ -190,3 +192,5 @@ protected:
 };
 
 }}//end namespace UE::Geometry
+
+#undef UE_API

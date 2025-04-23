@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -15,7 +15,7 @@ struct FSmartObjectAnnotationGameplayDebugContext;
  * Base class for Smart Object Slot annotations. Annotation is a specific type of slot definition data that has methods to visualize it.
  */
 USTRUCT(meta=(Hidden))
-struct SMARTOBJECTSMODULE_API FSmartObjectSlotAnnotation : public FSmartObjectDefinitionData
+struct FSmartObjectSlotAnnotation : public FSmartObjectDefinitionData
 {
 	GENERATED_BODY()
 	virtual ~FSmartObjectSlotAnnotation() override {}
@@ -60,7 +60,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotAnnotation : public FSmartObjectDe
 /**
  * Context passed to CollectDataForGameplayDebugger to show gameplay debugger information.
  */
-struct SMARTOBJECTSMODULE_API FSmartObjectAnnotationGameplayDebugContext
+struct FSmartObjectAnnotationGameplayDebugContext
 {
 	explicit FSmartObjectAnnotationGameplayDebugContext(FGameplayDebuggerCategory& InCategory, const USmartObjectDefinition& InDefinition)
 		: Category(InCategory)

@@ -9,6 +9,8 @@
 
 #include "EditNormalsOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 
 UENUM()
 enum class ENormalCalculationMethod : uint8
@@ -42,7 +44,7 @@ namespace UE
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FEditNormalsOp : public FDynamicMeshOperator
+class FEditNormalsOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FEditNormalsOp() {}
@@ -64,19 +66,21 @@ public:
 	bool bAllowSharpVertices;
 	float NormalSplitThreshold;
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 private:
-	void CalculateResultWholeMesh(FProgressCancel* Progress);
-	void CalculateResultSelection(FProgressCancel* Progress);
+	UE_API void CalculateResultWholeMesh(FProgressCancel* Progress);
+	UE_API void CalculateResultSelection(FProgressCancel* Progress);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

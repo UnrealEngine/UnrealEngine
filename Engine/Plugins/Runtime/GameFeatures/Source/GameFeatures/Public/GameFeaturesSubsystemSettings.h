@@ -5,20 +5,22 @@
 #include "Engine/DeveloperSettings.h"
 #include "GameFeaturesSubsystemSettings.generated.h"
 
+#define UE_API GAMEFEATURES_API
+
 /** Settings for the Game Features framework */
-UCLASS(config=Game, defaultconfig, meta = (DisplayName = "Game Features"))
-class GAMEFEATURES_API UGameFeaturesSubsystemSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Game, defaultconfig, meta = (DisplayName = "Game Features"))
+class UGameFeaturesSubsystemSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UGameFeaturesSubsystemSettings();
+	UE_API UGameFeaturesSubsystemSettings();
 
 	/** State/Bundle to always load on clients */
-	static const FName LoadStateClient;
+	static UE_API const FName LoadStateClient;
 
 	/** State/Bundle to always load on dedicated server */
-	static const FName LoadStateServer;
+	static UE_API const FName LoadStateServer;
 
 	/** Name of a singleton class to spawn as the game feature project policy. If empty, it will spawn the default one (UDefaultGameFeaturesProjectPolicies) */
 	UPROPERTY(config, EditAnywhere, Category=DefaultClasses, meta=(MetaClass="/Script/GameFeatures.GameFeaturesProjectPolicies", DisplayName="Game Feature Project Policy Class", ConfigRestartRequired=true))
@@ -41,6 +43,8 @@ public:
 
 public:
 	// Returns true if the specified (fully qualified) path is a game feature plugin
-	bool IsValidGameFeaturePlugin(const FString& PluginDescriptorFilename) const;
+	UE_API bool IsValidGameFeaturePlugin(const FString& PluginDescriptorFilename) const;
 
 };
+
+#undef UE_API

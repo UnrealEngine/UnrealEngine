@@ -17,32 +17,32 @@ namespace UE::Online {
 class FOnlineServicesEpicCommon;
 class FSessionsEOSGS;
 
-class ONLINESERVICESEOSGS_API FOnlineSessionIdRegistryEOSGS : public FOnlineSessionIdRegistryLAN
+class FOnlineSessionIdRegistryEOSGS : public FOnlineSessionIdRegistryLAN
 {
 public:
 	UE_DEPRECATED(5.6, "This method is deprecated, please use GetRegistered(EOnlineServices)")
 	static FOnlineSessionIdRegistryEOSGS& Get() { return GetRegistered(EOnlineServices::Epic); }
 	
-	static FOnlineSessionIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
+	static ONLINESERVICESEOSGS_API FOnlineSessionIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
 	
 private:
 	friend class FOnlineServicesEOSGSModule;
 	friend class FOnlineServicesEpicGameModule;
-	FOnlineSessionIdRegistryEOSGS(EOnlineServices ServicesType);
+	ONLINESERVICESEOSGS_API FOnlineSessionIdRegistryEOSGS(EOnlineServices ServicesType);
 };
 
-class ONLINESERVICESEOSGS_API FOnlineSessionInviteIdRegistryEOSGS : public FOnlineSessionInviteIdStringRegistry
+class FOnlineSessionInviteIdRegistryEOSGS : public FOnlineSessionInviteIdStringRegistry
 {
 public:
 	UE_DEPRECATED(5.6, "This method is deprecated, please use GetRegistered(EOnlineServices)")
 	static FOnlineSessionInviteIdRegistryEOSGS& Get() { return GetRegistered(EOnlineServices::Epic); }
 
-	static FOnlineSessionInviteIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
+	static ONLINESERVICESEOSGS_API FOnlineSessionInviteIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
 
 private:
 	friend class FOnlineServicesEOSGSModule;
 	friend class FOnlineServicesEpicGameModule;
-	FOnlineSessionInviteIdRegistryEOSGS(EOnlineServices ServicesType);
+	ONLINESERVICESEOSGS_API FOnlineSessionInviteIdRegistryEOSGS(EOnlineServices ServicesType);
 };
 
 struct FSessionModificationHandleEOSGS : FNoncopyable
@@ -187,111 +187,111 @@ struct FBuildSessionFromDetailsHandle
 	};
 };
 
-class ONLINESERVICESEOSGS_API FSessionsEOSGS : public FSessionsLAN
+class FSessionsEOSGS : public FSessionsLAN
 {
 public:
 	friend class FSessionEOSGS;
 
 	using Super = FSessionsLAN;
 
-	FSessionsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	ONLINESERVICESEOSGS_API FSessionsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
 	virtual ~FSessionsEOSGS() = default;
 
 	// TOnlineComponent
-	void Initialize() override;
-	void Shutdown() override;
+	ONLINESERVICESEOSGS_API void Initialize() override;
+	ONLINESERVICESEOSGS_API void Shutdown() override;
 
 	// FSessionsCommon
-	virtual TOnlineResult<FSetPresenceSession> SetPresenceSession(FSetPresenceSession::Params&& Params) override;
-	virtual TOnlineResult<FClearPresenceSession> ClearPresenceSession(FClearPresenceSession::Params&& Params) override;
-	virtual TFuture<TOnlineResult<FCreateSession>> CreateSessionImpl(const FCreateSession::Params& Params) override;
-	virtual TFuture<TOnlineResult<FUpdateSessionSettings>> UpdateSessionSettingsImpl(const FUpdateSessionSettings::Params& Params) override;
-	virtual TFuture<TOnlineResult<FLeaveSession>> LeaveSessionImpl(const FLeaveSession::Params& Params) override;
-	virtual TFuture<TOnlineResult<FFindSessions>> FindSessionsImpl(const FFindSessions::Params& Params) override;
-	virtual TFuture<TOnlineResult<FJoinSession>> JoinSessionImpl(const FJoinSession::Params& Params) override;
-	virtual TFuture<TOnlineResult<FAddSessionMember>> AddSessionMemberImpl(const FAddSessionMember::Params& Params) override;
-	virtual TFuture<TOnlineResult<FRemoveSessionMember>> RemoveSessionMemberImpl(const FRemoveSessionMember::Params& Params) override;
-	virtual TFuture<TOnlineResult<FSendSessionInvite>> SendSessionInviteImpl(const FSendSessionInvite::Params& Params) override;
-	virtual TFuture<TOnlineResult<FRejectSessionInvite>> RejectSessionInviteImpl(const FRejectSessionInvite::Params& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineResult<FSetPresenceSession> SetPresenceSession(FSetPresenceSession::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineResult<FClearPresenceSession> ClearPresenceSession(FClearPresenceSession::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TFuture<TOnlineResult<FCreateSession>> CreateSessionImpl(const FCreateSession::Params& Params) override;
+	ONLINESERVICESEOSGS_API virtual TFuture<TOnlineResult<FUpdateSessionSettings>> UpdateSessionSettingsImpl(const FUpdateSessionSettings::Params& Params) override;
+	ONLINESERVICESEOSGS_API virtual TFuture<TOnlineResult<FLeaveSession>> LeaveSessionImpl(const FLeaveSession::Params& Params) override;
+	ONLINESERVICESEOSGS_API virtual TFuture<TOnlineResult<FFindSessions>> FindSessionsImpl(const FFindSessions::Params& Params) override;
+	ONLINESERVICESEOSGS_API virtual TFuture<TOnlineResult<FJoinSession>> JoinSessionImpl(const FJoinSession::Params& Params) override;
+	ONLINESERVICESEOSGS_API virtual TFuture<TOnlineResult<FAddSessionMember>> AddSessionMemberImpl(const FAddSessionMember::Params& Params) override;
+	ONLINESERVICESEOSGS_API virtual TFuture<TOnlineResult<FRemoveSessionMember>> RemoveSessionMemberImpl(const FRemoveSessionMember::Params& Params) override;
+	ONLINESERVICESEOSGS_API virtual TFuture<TOnlineResult<FSendSessionInvite>> SendSessionInviteImpl(const FSendSessionInvite::Params& Params) override;
+	ONLINESERVICESEOSGS_API virtual TFuture<TOnlineResult<FRejectSessionInvite>> RejectSessionInviteImpl(const FRejectSessionInvite::Params& Params) override;
 
 protected:
-	virtual TOptional<FOnlineError> CheckState(const FCreateSession::Params& Params) const override;
-	virtual TOptional<FOnlineError> CheckState(const FJoinSession::Params& Params) const override;
+	ONLINESERVICESEOSGS_API virtual TOptional<FOnlineError> CheckState(const FCreateSession::Params& Params) const override;
+	ONLINESERVICESEOSGS_API virtual TOptional<FOnlineError> CheckState(const FJoinSession::Params& Params) const override;
 
-	void RegisterEventHandlers();
-	void UnregisterEventHandlers();
-	void HandleSessionInviteReceived(const EOS_Sessions_SessionInviteReceivedCallbackInfo* Data);
-	void HandleSessionInviteAccepted(const EOS_Sessions_SessionInviteAcceptedCallbackInfo* Data);
-	void HandleJoinSessionAccepted(const EOS_Sessions_JoinSessionAcceptedCallbackInfo* Data);
+	ONLINESERVICESEOSGS_API void RegisterEventHandlers();
+	ONLINESERVICESEOSGS_API void UnregisterEventHandlers();
+	ONLINESERVICESEOSGS_API void HandleSessionInviteReceived(const EOS_Sessions_SessionInviteReceivedCallbackInfo* Data);
+	ONLINESERVICESEOSGS_API void HandleSessionInviteAccepted(const EOS_Sessions_SessionInviteAcceptedCallbackInfo* Data);
+	ONLINESERVICESEOSGS_API void HandleJoinSessionAccepted(const EOS_Sessions_JoinSessionAcceptedCallbackInfo* Data);
 
-	void SetHostAddress(EOS_HSessionModification& SessionModHAndle, FString HostAddress);
-	void SetJoinInProgressAllowed(EOS_HSessionModification& SessionModHandle, bool bIsJoinInProgressAllowed);
-	void SetInvitesAllowed(EOS_HSessionModification& SessionModHandle, bool bAreInvitesAllowed);
-	void SetPermissionLevel(EOS_HSessionModification& SessionModHandle, const ESessionJoinPolicy& JoinPolicy);
-	void SetBucketId(EOS_HSessionModification& SessionModHandle, const FString& NewBucketId);
-	void SetMaxPlayers(EOS_HSessionModification& SessionModHandle, const uint32& NewMaxPlayers);
-	void AddAttribute(EOS_HSessionModification& SessionModificationHandle, const FSchemaAttributeId& Key, const FCustomSessionSetting& Value);
-	void RemoveAttribute(EOS_HSessionModification& SessionModificationHandle, const FSchemaAttributeId& Key);
+	ONLINESERVICESEOSGS_API void SetHostAddress(EOS_HSessionModification& SessionModHAndle, FString HostAddress);
+	ONLINESERVICESEOSGS_API void SetJoinInProgressAllowed(EOS_HSessionModification& SessionModHandle, bool bIsJoinInProgressAllowed);
+	ONLINESERVICESEOSGS_API void SetInvitesAllowed(EOS_HSessionModification& SessionModHandle, bool bAreInvitesAllowed);
+	ONLINESERVICESEOSGS_API void SetPermissionLevel(EOS_HSessionModification& SessionModHandle, const ESessionJoinPolicy& JoinPolicy);
+	ONLINESERVICESEOSGS_API void SetBucketId(EOS_HSessionModification& SessionModHandle, const FString& NewBucketId);
+	ONLINESERVICESEOSGS_API void SetMaxPlayers(EOS_HSessionModification& SessionModHandle, const uint32& NewMaxPlayers);
+	ONLINESERVICESEOSGS_API void AddAttribute(EOS_HSessionModification& SessionModificationHandle, const FSchemaAttributeId& Key, const FCustomSessionSetting& Value);
+	ONLINESERVICESEOSGS_API void RemoveAttribute(EOS_HSessionModification& SessionModificationHandle, const FSchemaAttributeId& Key);
 
-	void SetSessionSearchMaxResults(FSessionSearchHandleEOSGS& SessionSearchHandle, uint32 MaxResults);
-	void SetSessionSearchParameters(FSessionSearchHandleEOSGS& SessionSearchHandle, TArray<FFindSessionsSearchFilter> Filters);
-	void SetSessionSearchSessionId(FSessionSearchHandleEOSGS& SessionSearchHandle, const FOnlineSessionId& SessionId);
-	void SetSessionSearchTargetId(FSessionSearchHandleEOSGS& SessionSearchHandle, const FAccountId& TargetAccountId);
+	ONLINESERVICESEOSGS_API void SetSessionSearchMaxResults(FSessionSearchHandleEOSGS& SessionSearchHandle, uint32 MaxResults);
+	ONLINESERVICESEOSGS_API void SetSessionSearchParameters(FSessionSearchHandleEOSGS& SessionSearchHandle, TArray<FFindSessionsSearchFilter> Filters);
+	ONLINESERVICESEOSGS_API void SetSessionSearchSessionId(FSessionSearchHandleEOSGS& SessionSearchHandle, const FOnlineSessionId& SessionId);
+	ONLINESERVICESEOSGS_API void SetSessionSearchTargetId(FSessionSearchHandleEOSGS& SessionSearchHandle, const FAccountId& TargetAccountId);
 
 	/**
 	 * Writes all values in the passed SessionSettings to the SessionModificationHandle
 	 */
-	void WriteCreateSessionModificationHandle(EOS_HSessionModification& SessionModificationHandle, const FCreateSession::Params& Params);
+	ONLINESERVICESEOSGS_API void WriteCreateSessionModificationHandle(EOS_HSessionModification& SessionModificationHandle, const FCreateSession::Params& Params);
 
 	/**
 	 * Writes only the new values for all updated session settings to the SessionModificationHandle
 	 */
-	void WriteUpdateSessionModificationHandle(EOS_HSessionModification& SessionModificationHandle, const FSessionSettingsUpdate& NewSettings);
+	ONLINESERVICESEOSGS_API void WriteUpdateSessionModificationHandle(EOS_HSessionModification& SessionModificationHandle, const FSessionSettingsUpdate& NewSettings);
 
 	/**
 	 * Writes all relevant values set in the FindSessions parameters into the SessionSearchHandle
 	 */
-	void WriteSessionSearchHandle(FSessionSearchHandleEOSGS& SessionSearchHandle, const FFindSessions::Params& Params);
+	ONLINESERVICESEOSGS_API void WriteSessionSearchHandle(FSessionSearchHandleEOSGS& SessionSearchHandle, const FFindSessions::Params& Params);
 
 	/**
 	 * Internal method used by both CreateSession and UpdateSession to process a session update at the API level
 	 */
-	TFuture<TDefaultErrorResult<FUpdateSessionImplEOSGS>> UpdateSessionImplEOSGS(FUpdateSessionImplEOSGS::Params&& Params);
+	ONLINESERVICESEOSGS_API TFuture<TDefaultErrorResult<FUpdateSessionImplEOSGS>> UpdateSessionImplEOSGS(FUpdateSessionImplEOSGS::Params&& Params);
 
 	/**
 	 * Internal method called after UpdateSessionImpl to update joinability options for a session
 	 */
-	TFuture<TDefaultErrorResult<FUpdateSessionJoinabilityImpl>> UpdateSessionJoinabilityImpl(FUpdateSessionJoinabilityImpl::Params&& Params);
+	ONLINESERVICESEOSGS_API TFuture<TDefaultErrorResult<FUpdateSessionJoinabilityImpl>> UpdateSessionJoinabilityImpl(FUpdateSessionJoinabilityImpl::Params&& Params);
 
 	/**
 	 * Internal method called by SendSessionInvite for every user
 	 */
-	TFuture<TDefaultErrorResult<FSendSingleSessionInviteImpl>> SendSingleSessionInviteImpl(FSendSingleSessionInviteImpl::Params&& Params);
+	ONLINESERVICESEOSGS_API TFuture<TDefaultErrorResult<FSendSingleSessionInviteImpl>> SendSingleSessionInviteImpl(FSendSingleSessionInviteImpl::Params&& Params);
 
-	FOnlineSessionId CreateSessionId(const FString& SessionId) const;
-	FSessionInviteId CreateSessionInviteId(const FString& SessionInviteId) const;
+	ONLINESERVICESEOSGS_API FOnlineSessionId CreateSessionId(const FString& SessionId) const;
+	ONLINESERVICESEOSGS_API FSessionInviteId CreateSessionInviteId(const FString& SessionInviteId) const;
 
 	/**
 	 * Builds a session from an EOS Session Details Handle. Asynchronous due to the id resolution process
 	 */
-	TOnlineAsyncOpHandle<FBuildSessionFromDetailsHandle> BuildSessionFromDetailsHandle(FBuildSessionFromDetailsHandle::Params&& Params);
+	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FBuildSessionFromDetailsHandle> BuildSessionFromDetailsHandle(FBuildSessionFromDetailsHandle::Params&& Params);
 
 	/**
 	 * Builds a session from an invite id, calling BuildSessionFromDetailsHandle
 	 */
-	TOnlineAsyncOpHandle<FBuildSessionFromDetailsHandle> BuildSessionFromInvite(const FAccountId& LocalAccountId, const FString& InInviteId);
+	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FBuildSessionFromDetailsHandle> BuildSessionFromInvite(const FAccountId& LocalAccountId, const FString& InInviteId);
 
 	/**
 	 * Builds a session from a UI event id, calling BuildSessionFromDetailsHandle
 	 */
-	TOnlineAsyncOpHandle<FBuildSessionFromDetailsHandle> BuildSessionFromUIEvent(const FAccountId& LocalAccountId, const EOS_UI_EventId& UIEventId);
+	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FBuildSessionFromDetailsHandle> BuildSessionFromUIEvent(const FAccountId& LocalAccountId, const EOS_UI_EventId& UIEventId);
 
 private:
 	// FSessionsLAN
-	virtual void AppendSessionToPacket(FNboSerializeToBuffer& Packet, const FSessionLAN& Session) override;
-	virtual void ReadSessionFromPacket(FNboSerializeFromBuffer& Packet, FSessionLAN& Session) override;
+	ONLINESERVICESEOSGS_API virtual void AppendSessionToPacket(FNboSerializeToBuffer& Packet, const FSessionLAN& Session) override;
+	ONLINESERVICESEOSGS_API virtual void ReadSessionFromPacket(FNboSerializeFromBuffer& Packet, FSessionLAN& Session) override;
 
-	FAccountId FindAccountId(const EOS_ProductUserId ProductUserId);
+	ONLINESERVICESEOSGS_API FAccountId FindAccountId(const EOS_ProductUserId ProductUserId);
 
 protected:
 	EOS_HSessions SessionsHandle = nullptr;

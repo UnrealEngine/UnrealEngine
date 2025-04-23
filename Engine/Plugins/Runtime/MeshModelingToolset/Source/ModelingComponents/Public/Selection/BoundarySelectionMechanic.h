@@ -5,25 +5,29 @@
 #include "PolygonSelectionMechanic.h"
 #include "BoundarySelectionMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 namespace UE::Geometry { class FMeshBoundaryLoops; }
 class FBoundarySelector;
 
-UCLASS()
-class MODELINGCOMPONENTS_API UBoundarySelectionMechanic : public UMeshTopologySelectionMechanic
+UCLASS(MinimalAPI)
+class UBoundarySelectionMechanic : public UMeshTopologySelectionMechanic
 {
 	GENERATED_BODY()
 
 public:
 
-	void Initialize(
+	UE_API void Initialize(
 		const FDynamicMesh3* MeshIn,
 		FTransform3d TargetTransformIn,
 		UWorld* WorldIn,
 		const UE::Geometry::FMeshBoundaryLoops* BoundaryLoopsIn,
 		TFunction<FDynamicMeshAABBTree3* ()> GetSpatialSourceFuncIn);
 
-	virtual bool UpdateHighlight(const FRay& WorldRay) override;
+	UE_API virtual bool UpdateHighlight(const FRay& WorldRay) override;
 
-	virtual bool UpdateSelection(const FRay& WorldRay, FVector3d& LocalHitPositionOut, FVector3d& LocalHitNormalOut) override;
+	UE_API virtual bool UpdateSelection(const FRay& WorldRay, FVector3d& LocalHitPositionOut, FVector3d& LocalHitNormalOut) override;
 
 };
+
+#undef UE_API

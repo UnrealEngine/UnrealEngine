@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "PointSetFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 
 UENUM(BlueprintType)
 enum class EGeometryScriptInitKMeansMethod : uint8
@@ -16,7 +18,7 @@ enum class EGeometryScriptInitKMeansMethod : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptPointClusteringOptions
+struct FGeometryScriptPointClusteringOptions
 {
 	GENERATED_BODY()
 public:
@@ -43,7 +45,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptPointPriorityOptions
+struct FGeometryScriptPointPriorityOptions
 {
 	GENERATED_BODY()
 public:
@@ -60,7 +62,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptPointFlatteningOptions
+struct FGeometryScriptPointFlatteningOptions
 {
 	GENERATED_BODY()
 public:
@@ -76,8 +78,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_PointSetSampling"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_PointSetSamplingFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_PointSetSampling"))
+class UGeometryScriptLibrary_PointSetSamplingFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -87,7 +89,7 @@ public:
 	 * and return an array with a cluster index per point.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet", meta = (AutoCreateRefTerm = "Options"))
-	static void KMeansClusterToIDs(
+	static UE_API void KMeansClusterToIDs(
 		const TArray<FVector>& Points,
 		const FGeometryScriptPointClusteringOptions& Options,
 		TArray<int32>& PointClusterIndices);
@@ -97,7 +99,7 @@ public:
 	 * and return the clusters as an array of lists of point indices.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet", meta = (AutoCreateRefTerm = "Options"))
-	static void KMeansClusterToArrays(
+	static UE_API void KMeansClusterToArrays(
 		const TArray<FVector>& Points,
 		const FGeometryScriptPointClusteringOptions& Options,
 		TArray<FGeometryScriptIndexList>& ClusterIDToLists);
@@ -111,7 +113,7 @@ public:
 	 *     so the first 8 points will cover the 8 octants (where samples are available) and the subsequent points will progressively fill in the space
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet", meta = (AutoCreateRefTerm = "Options"))
-	static void DownsamplePoints(
+	static UE_API void DownsamplePoints(
 		const TArray<FVector>& Points,
 		const FGeometryScriptPointPriorityOptions& Options,
 		FGeometryScriptIndexList& DownsampledIndices,
@@ -122,7 +124,7 @@ public:
 	 * Create an array of the positions of the input Transforms
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet")
-	static void TransformsToPoints(
+	static UE_API void TransformsToPoints(
 		const TArray<FTransform>& Transforms,
 		TArray<FVector>& Points
 	);
@@ -132,7 +134,7 @@ public:
 	 * For example, this can offset mesh surface samples along the surface normal direction.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet")
-	static void OffsetTransforms(
+	static UE_API void OffsetTransforms(
 		UPARAM(ref) TArray<FTransform>& Transforms,
 		double Offset,
 		FVector Direction = FVector::UpVector,
@@ -144,7 +146,7 @@ public:
 	 * Note that to transform into the ReferenceFrame, we apply the inverse of the ReferenceFrame's transform.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet", meta = (AutoCreateRefTerm = "Options"))
-	static void FlattenPoints(
+	static UE_API void FlattenPoints(
 		const TArray<FVector>& PointsIn3D,
 		TArray<FVector2D>& PointsIn2D,
 		const FGeometryScriptPointFlatteningOptions& Options
@@ -154,7 +156,7 @@ public:
 	 * Convert an array of points from 2D to 3D, by transforming out of the given ReferenceFrame, with the given Height for the non-flat axis (default Z).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet", meta = (AutoCreateRefTerm = "Options"))
-	static void UnflattenPoints(
+	static UE_API void UnflattenPoints(
 		const TArray<FVector2D>& PointsIn2D,
 		TArray<FVector>& PointsIn3D,
 		const FGeometryScriptPointFlatteningOptions& Options,
@@ -165,16 +167,18 @@ public:
 	 * Make a Axis Aligned Bounding Box that bounds the given Points, optionally expanded by some additional amount on each side
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet")
-	static UPARAM(DisplayName = "Bounding Box") FBox MakeBoundingBoxFromPoints(const TArray<FVector>& Points, double ExpandBy = 0.0);
+	static UE_API UPARAM(DisplayName = "Bounding Box") FBox MakeBoundingBoxFromPoints(const TArray<FVector>& Points, double ExpandBy = 0.0);
 
 	/**
 	 * Create an array of the subset of AllPoints indicated by the Indices list
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet")
-	static void GetPointsFromIndexList(
+	static UE_API void GetPointsFromIndexList(
 		const TArray<FVector>& AllPoints,
 		const FGeometryScriptIndexList& Indices,
 		TArray<FVector>& SelectedPoints
 	);
 
 };
+
+#undef UE_API

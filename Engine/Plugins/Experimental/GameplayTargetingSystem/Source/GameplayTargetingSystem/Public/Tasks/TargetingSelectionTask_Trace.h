@@ -10,6 +10,8 @@
 
 #include "TargetingSelectionTask_Trace.generated.h"
 
+#define UE_API TARGETINGSYSTEM_API
+
 class UTargetingSubsystem;
 struct FCollisionQueryParams;
 struct FTargetingDebugInfo;
@@ -37,54 +39,54 @@ enum class ETargetingTraceType : uint8
 *	Selection task that can perform a synchronous or asynchronous trace (line/sweep)
 *	to find all targets up to the first blocking hit (or its end point).
 */
-UCLASS(Blueprintable)
-class TARGETINGSYSTEM_API UTargetingSelectionTask_Trace : public UTargetingTask
+UCLASS(MinimalAPI, Blueprintable)
+class UTargetingSelectionTask_Trace : public UTargetingTask
 {
 	GENERATED_BODY()
 
 public:
-	UTargetingSelectionTask_Trace(const FObjectInitializer& ObjectInitializer);
+	UE_API UTargetingSelectionTask_Trace(const FObjectInitializer& ObjectInitializer);
 
 	/** Evaluation function called by derived classes to process the targeting request */
-	virtual void Execute(const FTargetingRequestHandle& TargetingHandle) const override;
+	UE_API virtual void Execute(const FTargetingRequestHandle& TargetingHandle) const override;
 
 protected:
 	/** Native Event to get the source location for the Trace */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target Trace Selection")
-	FVector GetSourceLocation(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API FVector GetSourceLocation(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native Event to get a source location offset for the Trace */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target Trace Selection")
-	FVector GetSourceOffset(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API FVector GetSourceOffset(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native Event to get the direction for the Trace */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target Trace Selection")
-	FVector GetTraceDirection(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API FVector GetTraceDirection(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native Event to get the length for the Trace */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target Trace Selection")
-	float GetTraceLength(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API float GetTraceLength(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native Event to get the swept trace radius (only called if TraceType = ETargetingTraceType::Sphere or TraceType = ETargetingTraceType::Capsule) */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target Trace Selection")
-	float GetSweptTraceRadius(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API float GetSweptTraceRadius(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native Event to get the swept trace capsule's half height (only called if  TraceType = ETargetingTraceType::Capsule) */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target Trace Selection")
-	float GetSweptTraceCapsuleHalfHeight(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API float GetSweptTraceCapsuleHalfHeight(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native Event to get the swept box trace half extents (only called if TraceType = ETargetingTraceType::Box) */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target Trace Selection")
-	FVector GetSweptTraceBoxHalfExtents(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API FVector GetSweptTraceBoxHalfExtents(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native Event to get the swept trace rotation relative to trace direction
 	(only called if TraceType = ETargetingTraceType::Capsule or TraceType = ETargetingTraceType::Box) */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target Trace Selection")
-	FRotator GetSweptTraceRotation(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API FRotator GetSweptTraceRotation(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native Event to get additional actors the Trace should ignore */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target Trace Selection")
-	void GetAdditionalActorsToIgnore(const FTargetingRequestHandle& TargetingHandle, TArray<AActor*>& OutAdditionalActorsToIgnore) const;
+	UE_API void GetAdditionalActorsToIgnore(const FTargetingRequestHandle& TargetingHandle, TArray<AActor*>& OutAdditionalActorsToIgnore) const;
 
 private:
 	/** Method to process the trace task immediately */
@@ -172,19 +174,20 @@ protected:
 
 protected:
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 
 	/** Debug Helper Methods */
 #if ENABLE_DRAW_DEBUG
 private:
-	virtual void DrawDebug(UTargetingSubsystem* TargetingSubsystem, FTargetingDebugInfo& Info, const FTargetingRequestHandle& TargetingHandle, float XOffset, float YOffset, int32 MinTextRowsToAdvance) const override;
+	UE_API virtual void DrawDebug(UTargetingSubsystem* TargetingSubsystem, FTargetingDebugInfo& Info, const FTargetingRequestHandle& TargetingHandle, float XOffset, float YOffset, int32 MinTextRowsToAdvance) const override;
 	
 	/** Draw debug info showing the results of the shape trace used for targeting. */
-	virtual void DrawDebugTrace(const FTargetingRequestHandle TargetingHandle, const FVector& StartLocation, const FVector& EndLocation, const FQuat& OrientationQuat, const bool bHit, const TArray<FHitResult>& Hits) const;
+	UE_API virtual void DrawDebugTrace(const FTargetingRequestHandle TargetingHandle, const FVector& StartLocation, const FVector& EndLocation, const FQuat& OrientationQuat, const bool bHit, const TArray<FHitResult>& Hits) const;
 	void BuildTraceResultsDebugString(const FTargetingRequestHandle& TargetingHandle, const TArray<FTargetingDefaultResultData>& TargetResults) const;
 	void ResetTraceResultsDebugString(const FTargetingRequestHandle& TargetingHandle) const;
 #endif // ENABLE_DRAW_DEBUG
 	/** ~Debug Helper Methods */
 };
 
+#undef UE_API

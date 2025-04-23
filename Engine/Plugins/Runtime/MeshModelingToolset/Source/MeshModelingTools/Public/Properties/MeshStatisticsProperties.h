@@ -7,13 +7,15 @@
 #include "GeometryBase.h"
 #include "MeshStatisticsProperties.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 // predeclarations
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshStatisticsProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshStatisticsProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -27,6 +29,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = MeshStatistics, AdvancedDisplay, meta = (NoResetToDefault))
 	FString Attributes;
 
-	void Update(const FDynamicMesh3& Mesh);
+	UE_API void Update(const FDynamicMesh3& Mesh);
 };
 
+#undef UE_API

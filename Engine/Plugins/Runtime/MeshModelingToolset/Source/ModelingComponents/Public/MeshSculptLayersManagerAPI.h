@@ -10,14 +10,14 @@
 #include "MeshSculptLayersManagerAPI.generated.h"
 
 
-UINTERFACE()
-class MODELINGCOMPONENTS_API UMeshSculptLayersManager : public UInterface
+UINTERFACE(MinimalAPI)
+class UMeshSculptLayersManager : public UInterface
 {
 	GENERATED_BODY()
 };
 
 // API to provide control over mesh sculpt layer support
-class MODELINGCOMPONENTS_API IMeshSculptLayersManager
+class IMeshSculptLayersManager
 {
 	GENERATED_BODY()
 

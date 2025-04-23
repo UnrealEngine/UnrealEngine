@@ -15,6 +15,8 @@
 #include "Templates/IsEnumClass.h"
 #include "Delegates/IntegerSequence.h"
 
+#define UE_API SQLITECORE_API
+
 class FSQLiteDatabase;
 
 /**
@@ -67,86 +69,86 @@ enum class ESQLitePreparedStatementExecuteRowResult : uint8
  * Wrapper around an SQLite prepared statement.
  * @see sqlite3_stmt.
  */
-class SQLITECORE_API FSQLitePreparedStatement
+class FSQLitePreparedStatement
 {
 public:
 	/** Construction/Destruction */
-	FSQLitePreparedStatement();
-	FSQLitePreparedStatement(FSQLiteDatabase& InDatabase, const TCHAR* InStatement, const ESQLitePreparedStatementFlags InFlags = ESQLitePreparedStatementFlags::None);
-	~FSQLitePreparedStatement();
+	UE_API FSQLitePreparedStatement();
+	UE_API FSQLitePreparedStatement(FSQLiteDatabase& InDatabase, const TCHAR* InStatement, const ESQLitePreparedStatementFlags InFlags = ESQLitePreparedStatementFlags::None);
+	UE_API ~FSQLitePreparedStatement();
 
 	/** Non-copyable */
 	FSQLitePreparedStatement(const FSQLitePreparedStatement&) = delete;
 	FSQLitePreparedStatement& operator=(const FSQLitePreparedStatement&) = delete;
 
 	/** Movable */
-	FSQLitePreparedStatement(FSQLitePreparedStatement&& Other);
-	FSQLitePreparedStatement& operator=(FSQLitePreparedStatement&& Other);
+	UE_API FSQLitePreparedStatement(FSQLitePreparedStatement&& Other);
+	UE_API FSQLitePreparedStatement& operator=(FSQLitePreparedStatement&& Other);
 
 	/**
 	 * Is this a valid SQLite prepared statement? (ie, has been successfully compiled).
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Is this SQLite prepared statement active? ("busy" in SQLite parlance).
 	 * @return true for statements that have been partially stepped and haven't been reset.
 	 */
-	bool IsActive() const;
+	UE_API bool IsActive() const;
 
 	/**
 	 * Is this SQLite prepared statement read-only? (ie, will it only read from the database contents?).
 	 */
-	bool IsReadOnly() const;
+	UE_API bool IsReadOnly() const;
 
 	/**
 	 * Create a new SQLite prepared statement.
 	 */
-	bool Create(FSQLiteDatabase& InDatabase, const TCHAR* InStatement, const ESQLitePreparedStatementFlags InFlags = ESQLitePreparedStatementFlags::None);
+	UE_API bool Create(FSQLiteDatabase& InDatabase, const TCHAR* InStatement, const ESQLitePreparedStatementFlags InFlags = ESQLitePreparedStatementFlags::None);
 
 	/**
 	 * Destroy the existing SQLite prepared statement.
 	 */
-	bool Destroy();
+	UE_API bool Destroy();
 
 	/**
 	 * Reset the SQLite prepared statement so that it can be used again.
 	 * @note This doesn't remove any existing bindings (see ClearBindings).
 	 */
-	void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Clear any bindings that have been applied to this prepared statement.
 	 */
-	void ClearBindings();
+	UE_API void ClearBindings();
 
 	/**
 	 * Get the index of a given binding from its name.
 	 * @return The binding index, or 0 if it could not be found.
 	 */
-	int32 GetBindingIndexByName(const TCHAR* InBindingName) const;
+	UE_API int32 GetBindingIndexByName(const TCHAR* InBindingName) const;
 
 	/**
 	 * Set the given integer binding from its name or index.
 	 */
-	bool SetBindingValueByName(const TCHAR* InBindingName, const int8 InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const int8 InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const uint8 InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const uint8 InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const int16 InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const int16 InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const uint16 InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const uint16 InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const int32 InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const int32 InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const uint32 InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const uint32 InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const int64 InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const int64 InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const uint64 InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const uint64 InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const FDateTime InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const FDateTime InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const int8 InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const int8 InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const uint8 InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const uint8 InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const int16 InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const int16 InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const uint16 InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const uint16 InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const int32 InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const int32 InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const uint32 InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const uint32 InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const int64 InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const int64 InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const uint64 InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const uint64 InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const FDateTime InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const FDateTime InValue);
 	template <typename EnumType, typename = typename TEnableIf<TIsEnumClass<EnumType>::Value>::Type>
 	bool SetBindingValueByName(const TCHAR* InBindingName, const EnumType InValue)
 	{
@@ -161,88 +163,88 @@ public:
 	/**
 	 * Set the given float binding from its name or index.
 	 */
-	bool SetBindingValueByName(const TCHAR* InBindingName, const float InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const float InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const double InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const double InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const float InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const float InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const double InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const double InValue);
 
 	/**
 	 * Set the given string binding from its name or index.
 	 */
-	bool SetBindingValueByName(const TCHAR* InBindingName, const TCHAR* InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const TCHAR* InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const FString& InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const FString& InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const FName InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const FName InValue);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const FText& InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const FText& InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const TCHAR* InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const TCHAR* InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const FString& InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const FString& InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const FName InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const FName InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const FText& InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const FText& InValue);
 
 	/**
 	 * Set the given blob binding from its name or index.
 	 * @note If bCopy is set to false, then you must ensure the memory bound remains valid for the duration that the prepared statement is using it.
 	 */
-	bool SetBindingValueByName(const TCHAR* InBindingName, TArrayView<const uint8> InBlobData, const bool bCopy = true);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, TArrayView<const uint8> InBlobData, const bool bCopy = true);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const void* InBlobData, const int32 InBlobDataSizeBytes, const bool bCopy = true);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const void* InBlobData, const int32 InBlobDataSizeBytes, const bool bCopy = true);
-	bool SetBindingValueByName(const TCHAR* InBindingName, const FGuid& InValue);
-	bool SetBindingValueByIndex(const int32 InBindingIndex, const FGuid& InValue);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, TArrayView<const uint8> InBlobData, const bool bCopy = true);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, TArrayView<const uint8> InBlobData, const bool bCopy = true);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const void* InBlobData, const int32 InBlobDataSizeBytes, const bool bCopy = true);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const void* InBlobData, const int32 InBlobDataSizeBytes, const bool bCopy = true);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const FGuid& InValue);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const FGuid& InValue);
 
 	/**
 	 * Set the given null binding from its name or index.
 	 */
-	bool SetBindingValueByName(const TCHAR* InBindingName);
-	bool SetBindingValueByIndex(const int32 InBindingIndex);
+	UE_API bool SetBindingValueByName(const TCHAR* InBindingName);
+	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex);
 
 	/**
 	 * Execute a statement that requires no result state.
 	 * @note The statement must not be active, and any required bindings must have been set before calling this function (this function will not modify bindings).
 	 * @return true if the execution was a success.
 	 */
-	bool Execute();
+	UE_API bool Execute();
 
 	/**
 	 * Execute a statement and enumerate the result state.
 	 * @note The statement must not be active, and any required bindings must have been set before calling this function (this function will not modify bindings).
 	 * @return The number of rows enumerated (which may be less than the number of rows returned if ESQLitePreparedStatementExecuteRowResult::Stop is returned during enumeration), or INDEX_NONE if an error occurred (including returning ESQLitePreparedStatementExecuteRowResult::Error during enumeration).
 	 */
-	int64 Execute(TFunctionRef<ESQLitePreparedStatementExecuteRowResult(const FSQLitePreparedStatement&)> InCallback);
+	UE_API int64 Execute(TFunctionRef<ESQLitePreparedStatementExecuteRowResult(const FSQLitePreparedStatement&)> InCallback);
 
 	/**
 	 * Step the SQLite prepared statement to try and move on to the next result from the statement.
 	 * @note See FSQLiteDatabase::Execute for a simple example of stepping a statement.
 	 */
-	ESQLitePreparedStatementStepResult Step();
+	UE_API ESQLitePreparedStatementStepResult Step();
 
 	/**
 	 * Get the index of a column from its name.
 	 * @note It's better to look-up a column index once rather than look it up for each access request.
 	 * @return The column index, or INDEX_NONE if it couldn't be found.
 	 */
-	int32 GetColumnIndexByName(const TCHAR* InColumnName) const;
+	UE_API int32 GetColumnIndexByName(const TCHAR* InColumnName) const;
 
 	/**
 	 * Get the integer value of a column from its name or index.
 	 */
-	bool GetColumnValueByName(const TCHAR* InColumnName, int8& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, int8& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, uint8& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, uint8& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, int16& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, int16& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, uint16& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, uint16& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, int32& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, int32& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, uint32& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, uint32& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, int64& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, int64& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, uint64& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, uint64& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, FDateTime& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, FDateTime& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, int8& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, int8& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, uint8& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, uint8& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, int16& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, int16& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, uint16& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, uint16& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, int32& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, int32& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, uint32& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, uint32& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, int64& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, int64& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, uint64& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, uint64& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, FDateTime& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, FDateTime& OutValue) const;
 	template <typename EnumType, typename = typename TEnableIf<TIsEnumClass<EnumType>::Value>::Type>
 	bool GetColumnValueByName(const TCHAR* InColumnName, EnumType& InValue) const
 	{
@@ -257,47 +259,47 @@ public:
 	/**
 	 * Get the float value of a column from its name or index.
 	 */
-	bool GetColumnValueByName(const TCHAR* InColumnName, float& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, float& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, double& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, double& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, float& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, float& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, double& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, double& OutValue) const;
 
 	/**
 	 * Get the string value of a column from its name or index.
 	 */
-	bool GetColumnValueByName(const TCHAR* InColumnName, FString& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, FString& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, FName& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, FName& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, FText& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, FText& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, FString& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, FString& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, FName& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, FName& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, FText& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, FText& OutValue) const;
 
 	/**
 	 * Get the blob value of a column from its name or index.
 	 */
-	bool GetColumnValueByName(const TCHAR* InColumnName, TArray<uint8>& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, TArray<uint8>& OutValue) const;
-	bool GetColumnValueByName(const TCHAR* InColumnName, FGuid& OutValue) const;
-	bool GetColumnValueByIndex(const int32 InColumnIndex, FGuid& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, TArray<uint8>& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, TArray<uint8>& OutValue) const;
+	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, FGuid& OutValue) const;
+	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, FGuid& OutValue) const;
 
 	/**
 	 * Get the type of a column from its name or index.
 	 * @note Column types in SQLite are somewhat arbitrary are not enforced, nor need to be consistent between the same column in different rows.
 	 */
-	bool GetColumnTypeByName(const TCHAR* InColumnName, ESQLiteColumnType& OutColumnType) const;
-	bool GetColumnTypeByIndex(const int32 InColumnIndex, ESQLiteColumnType& OutColumnType) const;
+	UE_API bool GetColumnTypeByName(const TCHAR* InColumnName, ESQLiteColumnType& OutColumnType) const;
+	UE_API bool GetColumnTypeByIndex(const int32 InColumnIndex, ESQLiteColumnType& OutColumnType) const;
 
 	/**
 	 * Get the column names affected by this statement.
 	 */
-	const TArray<FString>& GetColumnNames() const;
+	UE_API const TArray<FString>& GetColumnNames() const;
 
 private:
 	/** Attempt to cache the column names, if required and possible */
-	void CacheColumnNames() const;
+	UE_API void CacheColumnNames() const;
 
 	/** Check whether the given column index is within the range of available columns */
-	bool IsValidColumnIndex(const int32 InColumnIndex) const;
+	UE_API bool IsValidColumnIndex(const int32 InColumnIndex) const;
 
 	/**
 	 * Set the given integer binding from its name or index.
@@ -536,3 +538,5 @@ private:
 };
 
 } // namespace SQLitePreparedStatementImpl
+
+#undef UE_API

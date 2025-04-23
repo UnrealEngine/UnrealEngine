@@ -8,20 +8,22 @@
 #include "Selection/GeometrySelector.h"
 #include "Selection/DynamicMeshSelector.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 namespace UE::Geometry { class FGroupTopologyDeformer; }
 
 /**
 * IGeometrySelectionTransformer for Dynamic Mesh Polygroups, that does various types of soft deformation.
 */
-class MODELINGCOMPONENTS_API FDynamicMeshPolygroupTransformer : public FBasicDynamicMeshSelectionTransformer
+class FDynamicMeshPolygroupTransformer : public FBasicDynamicMeshSelectionTransformer
 {
 public:
 
-	virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
-	virtual void UpdateTransform( TFunctionRef<FVector3d(int32 VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc ) override;
-	virtual void EndTransform(IToolsContextTransactionsAPI* TransactionsAPI) override;
+	UE_API virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
+	UE_API virtual void UpdateTransform( TFunctionRef<FVector3d(int32 VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc ) override;
+	UE_API virtual void EndTransform(IToolsContextTransactionsAPI* TransactionsAPI) override;
 
-	virtual void PreviewRender(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void PreviewRender(IToolsContextRenderAPI* RenderAPI) override;
 
 protected:
 	bool bFallbackToSimpleTransform = false;
@@ -30,3 +32,4 @@ protected:
 	TPimplPtr<UE::Geometry::FGroupTopologyDeformer> LinearDeformer;
 };
 
+#undef UE_API

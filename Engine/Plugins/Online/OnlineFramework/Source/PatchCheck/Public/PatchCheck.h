@@ -4,6 +4,8 @@
 
 #include "Interfaces/OnlineIdentityInterface.h"
 
+#define UE_API PATCHCHECK_API
+
 template<class PatchCheckClass> class TPatchCheckModule;
 
 PATCHCHECK_API DECLARE_LOG_CATEGORY_EXTERN(LogPatchCheck, Log, All);
@@ -48,15 +50,15 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPatchCheckComplete, EPatchCheckResult /*R
 // For backwards compatibility only!
 DECLARE_DELEGATE_RetVal(bool, FEnvironmentWantsPatchCheck);
 
-class PATCHCHECK_API FPatchCheck
+class FPatchCheck
 {
 public:
-	static FPatchCheck& Get();
+	static UE_API FPatchCheck& Get();
 
-	virtual ~FPatchCheck();
+	UE_API virtual ~FPatchCheck();
 
 protected:
-	FPatchCheck();
+	UE_API FPatchCheck();
 
 private:
 	FPatchCheck(const FPatchCheck& Other) = delete;
@@ -64,42 +66,42 @@ private:
 	FPatchCheck& operator=(const FPatchCheck& Other) = delete;
 
 public:
-	void StartPatchCheck();
+	UE_API void StartPatchCheck();
 
-	void AddEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag, FEnvironmentWantsPatchCheck Delegate);
-	void RemoveEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag);
+	UE_API void AddEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag, FEnvironmentWantsPatchCheck Delegate);
+	UE_API void RemoveEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag);
 
 	FOnPatchCheckComplete& GetOnComplete() { return OnComplete; }
 
-	void RegisterStatsCollector(const TSharedPtr<IPatchCheckStatsCollector>& InStats);
+	UE_API void RegisterStatsCollector(const TSharedPtr<IPatchCheckStatsCollector>& InStats);
 
 protected:
-	void RefreshConfig();
-	virtual void StartPlatformOSSPatchCheck();
-	virtual void StartOSSPatchCheck();
-	void HandleOSSPatchCheck();
-	virtual bool EnvironmentWantsPatchCheck() const;
-	virtual bool EditorWantsPatchCheck() const;
-	bool SkipPatchCheck() const;
-	void OnCheckForPatchComplete(const FUniqueNetId& UniqueId, EUserPrivileges::Type Privilege, uint32 PrivilegeResult, bool bConsoleCheck);
-	virtual void PatchCheckComplete(EPatchCheckResult PatchResult);
+	UE_API void RefreshConfig();
+	UE_API virtual void StartPlatformOSSPatchCheck();
+	UE_API virtual void StartOSSPatchCheck();
+	UE_API void HandleOSSPatchCheck();
+	UE_API virtual bool EnvironmentWantsPatchCheck() const;
+	UE_API virtual bool EditorWantsPatchCheck() const;
+	UE_API bool SkipPatchCheck() const;
+	UE_API void OnCheckForPatchComplete(const FUniqueNetId& UniqueId, EUserPrivileges::Type Privilege, uint32 PrivilegeResult, bool bConsoleCheck);
+	UE_API virtual void PatchCheckComplete(EPatchCheckResult PatchResult);
 
 #if PATCH_CHECK_PLATFORM_ENVIRONMENT_DETECTION
 	/**
 	 * Platform specific implementation of platform environment detection
 	 * @return true if the detection began.  false if the detection did not begin and we should continue the checks.
 	 */
-	bool DetectPlatformEnvironment();
+	UE_API bool DetectPlatformEnvironment();
 
 	/**
 	 * Platform specific callback for logging in on console which is needed for the platform environment detection
 	 */
-	virtual void DetectPlatformEnvironment_OnLoginConsoleComplete(int32 LocalUserNum, bool bWasSuccessful, const FUniqueNetId& UserId, const FString& Error);
+	UE_API virtual void DetectPlatformEnvironment_OnLoginConsoleComplete(int32 LocalUserNum, bool bWasSuccessful, const FUniqueNetId& UserId, const FString& Error);
 #endif
 	/**
 	 * Callback when detecting platform environment completes
 	 */
-	void OnDetectPlatformEnvironmentComplete(const FOnlineError& Result);
+	UE_API void OnDetectPlatformEnvironmentComplete(const FOnlineError& Result);
 
 protected:
 
@@ -135,3 +137,5 @@ protected:
 
 	friend class TPatchCheckModule<FPatchCheck>;
 };
+
+#undef UE_API

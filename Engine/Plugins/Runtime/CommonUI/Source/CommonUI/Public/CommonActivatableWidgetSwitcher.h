@@ -7,24 +7,26 @@
 
 #include "CommonActivatableWidgetSwitcher.generated.h"
 
+#define UE_API COMMONUI_API
+
 class UCommonActivatableWidget;
 
 /**
  * An animated switcher that knows about CommonActivatableWidgets. It can also hold other Widgets.
  */
-UCLASS()
-class COMMONUI_API UCommonActivatableWidgetSwitcher : public UCommonAnimatedSwitcher
+UCLASS(MinimalAPI)
+class UCommonActivatableWidgetSwitcher : public UCommonAnimatedSwitcher
 {
 	GENERATED_BODY()
 
 public:
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
 protected:
-	virtual void OnWidgetRebuilt() override;
+	UE_API virtual void OnWidgetRebuilt() override;
 
-	virtual void HandleOutgoingWidget() override;
-	virtual void HandleSlateActiveIndexChanged(int32 ActiveIndex) override;
+	UE_API virtual void HandleOutgoingWidget() override;
+	UE_API virtual void HandleSlateActiveIndexChanged(int32 ActiveIndex) override;
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Switcher")
@@ -43,3 +45,5 @@ private:
 
 	TOptional<TWeakObjectPtr<UCommonActivatableWidget>> WeakOwningActivatableWidget;
 };
+
+#undef UE_API

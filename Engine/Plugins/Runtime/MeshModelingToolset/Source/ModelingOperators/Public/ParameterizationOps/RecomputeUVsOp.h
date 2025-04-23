@@ -10,6 +10,8 @@
 
 #include "RecomputeUVsOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 class URecomputeUVsToolProperties;
 
 namespace UE
@@ -35,7 +37,7 @@ enum class ERecomputeUVsIslandMode
 };
 
 
-class MODELINGOPERATORS_API FRecomputeUVsOp : public FDynamicMeshOperator
+class FRecomputeUVsOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FRecomputeUVsOp() {}
@@ -106,7 +108,7 @@ public:
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 
 protected:
@@ -114,16 +116,16 @@ protected:
 	/*
 	* Check if operation is valid to do work. It may not be valid if there are conflicting or inconsistent options passed to it from the user.
 	*/
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	FGeometryResult NewResultInfo;
 
-	void NormalizeUVAreas(const FDynamicMesh3& Mesh, FDynamicMeshUVOverlay* Overlay, const TileConnectedComponents& TileComponents, float GlobalScale = 1.0f);
+	UE_API void NormalizeUVAreas(const FDynamicMesh3& Mesh, FDynamicMeshUVOverlay* Overlay, const TileConnectedComponents& TileComponents, float GlobalScale = 1.0f);
 
-	void CollectIslandComponentsPerTile(const FDynamicMeshUVOverlay& UVOverlay, TArray< TileConnectedComponents >& ComponentsPerTile, bool& UseExistingUVTopology);
+	UE_API void CollectIslandComponentsPerTile(const FDynamicMeshUVOverlay& UVOverlay, TArray< TileConnectedComponents >& ComponentsPerTile, bool& UseExistingUVTopology);
 
-	virtual bool CalculateResult_Basic(FProgressCancel* Progress);
-	virtual bool CalculateResult_RegionOptimization(FProgressCancel* Progress);
+	UE_API virtual bool CalculateResult_Basic(FProgressCancel* Progress);
+	UE_API virtual bool CalculateResult_RegionOptimization(FProgressCancel* Progress);
 };
 
 } // end namespace UE::Geometry
@@ -136,15 +138,15 @@ protected:
  * Inherits from UObject so that it can hold a strong pointer to the settings UObject, which
  * needs to be a UObject to be displayed in the details panel.
  */
-UCLASS()
-class MODELINGOPERATORS_API URecomputeUVsOpFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class URecomputeUVsOpFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<URecomputeUVsToolProperties> Settings = nullptr;
@@ -156,3 +158,5 @@ public:
 	TUniqueFunction<int32()> GetSelectedUVChannel = []() { return 0; };
 	UE::Geometry::FTransformSRT3d TargetTransform;
 };
+
+#undef UE_API

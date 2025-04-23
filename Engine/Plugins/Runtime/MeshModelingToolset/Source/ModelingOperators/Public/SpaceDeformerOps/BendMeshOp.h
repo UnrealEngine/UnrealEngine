@@ -5,15 +5,17 @@
 #include "CoreMinimal.h"
 #include "MeshSpaceDeformerOp.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FBendMeshOp : public FMeshSpaceDeformerOp
+class FBendMeshOp : public FMeshSpaceDeformerOp
 {
 public:
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 	double BendDegrees = 90;
 	bool bLockBottom = false;
@@ -23,3 +25,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

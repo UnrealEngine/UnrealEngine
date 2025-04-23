@@ -9,7 +9,7 @@
 namespace RewindDebugger
 {
 
-	class REWINDDEBUGGERRUNTIME_API FRewindDebuggerAnimationRuntime : public IRewindDebuggerRuntimeExtension 
+	class FRewindDebuggerAnimationRuntime : public IRewindDebuggerRuntimeExtension 
 	{
 	public:
 		virtual void RecordingStarted() override

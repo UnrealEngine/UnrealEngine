@@ -12,6 +12,8 @@
 #include "TransactionUtil.h"
 #include "DynamicMeshBrushTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
 /**
@@ -21,20 +23,20 @@ PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
  * used for hit-testing and dynamic rendering.
  * 
  */
-UCLASS(Transient)
-class MESHMODELINGTOOLS_API UDynamicMeshBrushTool : public UBaseBrushTool
+UCLASS(MinimalAPI, Transient)
+class UDynamicMeshBrushTool : public UBaseBrushTool
 {
 	GENERATED_BODY()
 
 public:
-	UDynamicMeshBrushTool();
+	UE_API UDynamicMeshBrushTool();
 
 	// UInteractiveTool API
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
+	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
 
 	TObjectPtr<UPreviewMesh> GetPreviewMesh() { return PreviewMesh; }
 
@@ -56,7 +58,9 @@ protected:
 	//
 	// UBaseBrushTool private interface
 	//
-	virtual double EstimateMaximumTargetDimension() override;
+	UE_API virtual double EstimateMaximumTargetDimension() override;
 
 	UE::TransactionUtil::FLongTransactionTracker LongTransactions;
 };
+
+#undef UE_API

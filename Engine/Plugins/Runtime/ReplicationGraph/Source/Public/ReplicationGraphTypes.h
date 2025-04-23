@@ -15,6 +15,8 @@
 
 #include "ReplicationGraphTypes.generated.h"
 
+#define UE_API REPLICATIONGRAPH_API
+
 class AActor;
 class AController;
 class UActorChannel;
@@ -371,7 +373,7 @@ FORCEINLINE bool IsActorValidForReplicationGather(const FActorRepListType& In)
 }
 
 /** The actual underlying list type that the system uses for a list of replicated actors. These are never manually allocated or even really used. All Replication code interacts with the "View" types below  */
-struct REPLICATIONGRAPH_API FActorRepList : FNoncopyable
+struct FActorRepList : FNoncopyable
 {
 	/** List Header */
 	int32 RefCount;
@@ -386,7 +388,7 @@ struct REPLICATIONGRAPH_API FActorRepList : FNoncopyable
 
 	/** For TRefCountPtr usage */
 	void AddRef() { RefCount++; }
-	void Release();
+	UE_API void Release();
 
 	void CountBytes(FArchive& Ar) const
 	{
@@ -476,7 +478,7 @@ private:
 /**
  * Holds a list of replicated actors that can be added/removed to.
  */
-struct REPLICATIONGRAPH_API FActorRepListRefView
+struct FActorRepListRefView
 {
 	FActorRepListRefView()
 	{
@@ -541,7 +543,7 @@ struct REPLICATIONGRAPH_API FActorRepListRefView
 		RepList.Append(Source.RepList);
 	}
 
-	bool VerifyContents_Slow() const;
+	UE_API bool VerifyContents_Slow() const;
 
 	/** Add contents to TArray/TSet. this is intended for debugging/ease of use */
 	void AppendToTArray(TArray<FActorRepListType>& OutArray) const
@@ -553,7 +555,7 @@ struct REPLICATIONGRAPH_API FActorRepListRefView
 		OutSet.Append(RepList);
 	}
 
-	FString BuildDebugString() const;
+	UE_API FString BuildDebugString() const;
 
 	/**
 	 * Base view functions.
@@ -650,7 +652,7 @@ private:
 // --------------------------------------------------------------------------------------------------------------------------------------------
 
 // This represents "the list of gathered actors". This is what we push down the Replication Graph and nodes will either Push/Pop List Categories or will add their Replication Lists.
-struct REPLICATIONGRAPH_API FGatheredReplicationActorLists
+struct FGatheredReplicationActorLists
 {
 	void AddReplicationActorList(const FActorRepListRefView& List, EActorRepListTypeFlags Flags = EActorRepListTypeFlags::Default)
 	{
@@ -675,7 +677,7 @@ struct REPLICATIONGRAPH_API FGatheredReplicationActorLists
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Use ViewActors() instead")
-	FORCEINLINE const TArray<FActorRepListConstView>& GetLists(EActorRepListTypeFlags ListFlags) const;
+	UE_API FORCEINLINE const TArray<FActorRepListConstView>& GetLists(EActorRepListTypeFlags ListFlags) const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FORCEINLINE TArrayView<const FActorRepListType> ViewActors(EActorRepListTypeFlags ListFlags) const
@@ -754,9 +756,9 @@ struct FRenamedReplicatedActorInfo
 /**
 * Holds a list of actors grouped by their streaming level
 */
-struct REPLICATIONGRAPH_API FStreamingLevelActorListCollection
+struct FStreamingLevelActorListCollection
 {
-	void AddActor(const FNewReplicatedActorInfo& ActorInfo);
+	UE_API void AddActor(const FNewReplicatedActorInfo& ActorInfo);
 
 	/** 
 	* Removes the actor but keep the actor order list intact 
@@ -765,7 +767,7 @@ struct REPLICATIONGRAPH_API FStreamingLevelActorListCollection
 	* @param bWarnIfNotFound When true we log a warning when the actor was not in any list
 	* @param Outer Optional pointer to the owner of the list if you want to output the owner name in any log messages
 	*/
-	bool RemoveActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound, UObject* Outer=nullptr);
+	UE_API bool RemoveActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound, UObject* Outer=nullptr);
 
 	/**
 	* Removes the actor but using the faster swap operation that change the ordering of the list
@@ -773,35 +775,35 @@ struct REPLICATIONGRAPH_API FStreamingLevelActorListCollection
 	* @param ActorInfo  The actor to be removed
 	* @param Outer Optional pointer to the owner of the list if you want to output the owner name in any log messages
 	*/
-	bool RemoveActorFast(const FNewReplicatedActorInfo& ActorInfo, UObject* Outer=nullptr);
+	UE_API bool RemoveActorFast(const FNewReplicatedActorInfo& ActorInfo, UObject* Outer=nullptr);
 
 	/**
  	* Attempts to remove the actor from the level explicitly provided. Can be used to update the list
 	* if the actor's level changes (by providing the actor's previous level).
 	*/
-	bool RemoveActorFromLevelFast(AActor* Actor, FName LevelName);
+	UE_API bool RemoveActorFromLevelFast(AActor* Actor, FName LevelName);
 
-	void Reset();
+	UE_API void Reset();
 
 	/** Add to the Params' gather list the list of actors for levels that are visible to that connection */
-	void Gather(const FConnectionGatherActorListParameters& Params) const;
+	UE_API void Gather(const FConnectionGatherActorListParameters& Params) const;
 
 	/** Add to the passed gather list the list of actors that are visible to the connection */
-	void Gather(const UNetReplicationGraphConnection& ConnectionManager, FGatheredReplicationActorLists& OutGatheredList) const;
+	UE_API void Gather(const UNetReplicationGraphConnection& ConnectionManager, FGatheredReplicationActorLists& OutGatheredList) const;
 
 	/** Add to the passed gather list all list of actors held */
-	void AppendAllLists(FGatheredReplicationActorLists& OutGatheredList) const;
+	UE_API void AppendAllLists(FGatheredReplicationActorLists& OutGatheredList) const;
 
 	/** Is this actor held in one of the actor lists */
-	bool Contains(const FNewReplicatedActorInfo& ActorInfo) const;
+	UE_API bool Contains(const FNewReplicatedActorInfo& ActorInfo) const;
 
-	void DeepCopyFrom(const FStreamingLevelActorListCollection& Source);
-	void GetAll_Debug(TArray<FActorRepListType>& OutArray) const;
-	void Log(FReplicationGraphDebugInfo& DebugInfo) const;
+	UE_API void DeepCopyFrom(const FStreamingLevelActorListCollection& Source);
+	UE_API void GetAll_Debug(TArray<FActorRepListType>& OutArray) const;
+	UE_API void Log(FReplicationGraphDebugInfo& DebugInfo) const;
 	
 	int32 NumLevels() const { return StreamingLevelLists.Num(); }
 	
-	void TearDown();
+	UE_API void TearDown();
 
 	struct FStreamingLevelActors
 	{
@@ -831,36 +833,36 @@ struct REPLICATIONGRAPH_API FStreamingLevelActorListCollection
 /**
 * Holds a list of actors grouped by the permanent level or their streaming level
 */
-struct REPLICATIONGRAPH_API FLevelBasedActorList
+struct FLevelBasedActorList
 {
-	void AddNetworkActor(AActor* NetActor);
-	bool RemoveNetworkActor(const FNewReplicatedActorInfo& NetActor);
+	UE_API void AddNetworkActor(AActor* NetActor);
+	UE_API bool RemoveNetworkActor(const FNewReplicatedActorInfo& NetActor);
 	bool RemoveNetworkActor(AActor* NetActor)
 	{
 		FNewReplicatedActorInfo ActorInfo(NetActor);
 		return RemoveNetworkActor(ActorInfo);
 	}
 
-	bool RemoveNetworkActorOrdered(AActor* NetActor);
+	UE_API bool RemoveNetworkActorOrdered(AActor* NetActor);
 
-	void Reset();
+	UE_API void Reset();
 
-	bool Contains(AActor* NetActor) const;
+	UE_API bool Contains(AActor* NetActor) const;
 
 	/** Gather the list of actors visible to this connection and add them to the gather list */
-	void Gather(const FConnectionGatherActorListParameters& Params) const;
-	void Gather(const UNetReplicationGraphConnection& ConnectionManager, FGatheredReplicationActorLists& OutGatheredList) const;
+	UE_API void Gather(const FConnectionGatherActorListParameters& Params) const;
+	UE_API void Gather(const UNetReplicationGraphConnection& ConnectionManager, FGatheredReplicationActorLists& OutGatheredList) const;
 
 	/** Add a reference to all the lists held here to the gather list */
-	void AppendAllLists(FGatheredReplicationActorLists& OutGatheredList) const;
+	UE_API void AppendAllLists(FGatheredReplicationActorLists& OutGatheredList) const;
 
 	/** Returns the list of all actors held by the permenant and streaming level list. Prefer using AppendAllLists to prevent copying TArrays for nothing. */
-	void GetAllActors(TArray<AActor*>& OutAllActors) const;
+	UE_API void GetAllActors(TArray<AActor*>& OutAllActors) const;
 
-	void CountBytes(FArchive& Ar) const;
+	UE_API void CountBytes(FArchive& Ar) const;
 
 	/** Update actor to new level */
-	void UpdateActorLevel(AActor* NetActor, FName PreviousLevelName);
+	UE_API void UpdateActorLevel(AActor* NetActor, FName PreviousLevelName);
 
 private:
 
@@ -2343,29 +2345,29 @@ extern FActorConnectionPair DebugActorConnectionPair;
 /**
  * This struct will passed to all nodes in the repgraph and collect information on every ActorRepList
  */
-struct REPLICATIONGRAPH_API FActorRepListStatCollector
+struct FActorRepListStatCollector
 {
 public:
 	FActorRepListStatCollector() {}
 
 	/** Collect stats on a single FActorRepList */
-	void VisitRepList(const UReplicationGraphNode* NodeToVisit, const FActorRepListRefView& RepList);
+	UE_API void VisitRepList(const UReplicationGraphNode* NodeToVisit, const FActorRepListRefView& RepList);
 
 	/** Collect stats on a collection of FActorRepLists */
-	void VisitStreamingLevelCollection(const UReplicationGraphNode* NodeToVisit, const struct FStreamingLevelActorListCollection& StreamingLevelList);
+	UE_API void VisitStreamingLevelCollection(const UReplicationGraphNode* NodeToVisit, const struct FStreamingLevelActorListCollection& StreamingLevelList);
 
 	/** Collect stats for FActorRepLists not held by a node */
-	void VisitExplicitStreamingLevelList(FName ListOwnerName, FName StreamLevelName, const FActorRepListRefView& RepList);
+	UE_API void VisitExplicitStreamingLevelList(FName ListOwnerName, FName StreamLevelName, const FActorRepListRefView& RepList);
 
 	/** Prevents the node from being visited twice in case it's shared multiple times */
-	void FlagNodeVisited(const UReplicationGraphNode* NodeToVisit);
+	UE_API void FlagNodeVisited(const UReplicationGraphNode* NodeToVisit);
 
 	/** Print the statistics previously collected */
-	void PrintCollectedData(FOutputDevice& Ar);
+	UE_API void PrintCollectedData(FOutputDevice& Ar);
 
 private:
 
-	bool WasNodeVisited(const UReplicationGraphNode* NodeToVisit);
+	UE_API bool WasNodeVisited(const UReplicationGraphNode* NodeToVisit);
 
 private:
 
@@ -2385,3 +2387,5 @@ private:
 	/** Keeps track if a node was already collected since the same node can be shared across connections and visited multiple times */
 	TMap<const UObject*, bool> VisitedNodes;
 };
+
+#undef UE_API

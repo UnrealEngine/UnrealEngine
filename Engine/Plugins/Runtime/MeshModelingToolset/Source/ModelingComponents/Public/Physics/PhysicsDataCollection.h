@@ -7,6 +7,8 @@
 #include "Engine/StaticMesh.h"
 #include "PhysicsEngine/AggregateGeom.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UActorComponent;
 class UBodySetup;
 
@@ -18,7 +20,7 @@ class UBodySetup;
  * physics-system representations (currently FKAggregateGeom but more are expected).
  * This class provides a high-level API for transferring geometry between these two representations.
  */
-class MODELINGCOMPONENTS_API FPhysicsDataCollection
+class FPhysicsDataCollection
 {
 public:
 	//
@@ -53,32 +55,34 @@ public:
 	/**
 	 * Initialize from the given Component, and optionally initialize internal geometry members
 	 */
-	void InitializeFromComponent(const UActorComponent* Component, bool bInitializeAggGeom);
+	UE_API void InitializeFromComponent(const UActorComponent* Component, bool bInitializeAggGeom);
 
 	/**
 	 * Initialize from the given StaticMesh, and optionally initialize internal geometry members
 	 */
-	void InitializeFromStaticMesh(const UStaticMesh* StaticMesh, bool bInitializeAggGeom);
+	UE_API void InitializeFromStaticMesh(const UStaticMesh* StaticMesh, bool bInitializeAggGeom);
 
 	/**
 	 * Initialize 
 	 */
-	void InitializeFromExisting(const FPhysicsDataCollection& Other);
+	UE_API void InitializeFromExisting(const FPhysicsDataCollection& Other);
 
 	/**
 	 * replace our geometry data with that from another FPhysicsDataCollection
 	 */
-	void CopyGeometryFromExisting(const FPhysicsDataCollection& Other);
+	UE_API void CopyGeometryFromExisting(const FPhysicsDataCollection& Other);
 
 
 	/**
 	 * Empty out our FKAggregateGeom
 	 */
-	void ClearAggregate();
+	UE_API void ClearAggregate();
 
 	/**
 	 * Populate our FKAggregateGeom from our FSimpleShapeSet3d
 	 */
-	void CopyGeometryToAggregate();
+	UE_API void CopyGeometryToAggregate();
 
 };
+
+#undef UE_API

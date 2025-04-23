@@ -7,6 +7,8 @@
 
 #include "GameFeaturesProjectPolicies.generated.h"
 
+#define UE_API GAMEFEATURES_API
+
 class UGameFeatureData;
 
 struct FPluginDependencyDetails
@@ -22,8 +24,8 @@ enum class EStreamingAssetInstallMode : uint8
 
 // This class allows project-specific rules to be implemented for game feature plugins.
 // Create a subclass and choose it in Project Settings .. Game Features
-UCLASS()
-class GAMEFEATURES_API UGameFeaturesProjectPolicies : public UObject
+UCLASS(MinimalAPI)
+class UGameFeaturesProjectPolicies : public UObject
 {
 	GENERATED_BODY()
 
@@ -35,7 +37,7 @@ public:
 	virtual void ShutdownGameFeatureManager() { }
 
 	// Called to determined the expected state of a plugin under the WhenLoading conditions.
-	virtual bool WillPluginBeCooked(const FString& PluginFilename, const FGameFeaturePluginDetails& PluginDetails) const;
+	UE_API virtual bool WillPluginBeCooked(const FString& PluginFilename, const FGameFeaturePluginDetails& PluginDetails) const;
 
 	// Called when a game feature plugin enters the Loading state to determine additional assets to load
 	virtual TArray<FPrimaryAssetId> GetPreloadAssetListForGameFeature(const UGameFeatureData* GameFeatureToLoad, bool bIncludeLoadedAssets = false) const { return TArray<FPrimaryAssetId>(); }
@@ -50,10 +52,10 @@ public:
 
 	// Called to determine if we are still during engine startup, which can modify loading behavior.
 	// This defaults to true for the first few frames of a normal game or editor, but can be overridden.
-	virtual bool IsLoadingStartupPlugins() const;
+	UE_API virtual bool IsLoadingStartupPlugins() const;
 
 	// Called to determine the plugin URL for a given known Plugin. Can be used if the policy wants to deliver non file based URLs.
-	virtual bool GetGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const;
+	UE_API virtual bool GetGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const;
 
 	UE_DEPRECATED(5.6, "Replaced with IsPluginAllowed(PluginURL, OutReason).")
 	virtual bool IsPluginAllowed(const FString& PluginURL) const { return true; }
@@ -73,8 +75,8 @@ public:
 	// Called to resolve plugin dependencies, will successfully return an empty string if a dependency is not a GFP.
 	// This may be called with file protocol for built-in plugins in some cases, even if a different protocol is used at runtime.
 	// returns The dependency URL or an error if the dependency could not be resolved
-	virtual TValueOrError<FString, FString> ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName, FPluginDependencyDetails& OutDetails) const;
-	virtual TValueOrError<FString, FString> ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName) const;
+	UE_API virtual TValueOrError<FString, FString> ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName, FPluginDependencyDetails& OutDetails) const;
+	UE_API virtual TValueOrError<FString, FString> ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName) const;
 
 	// Called to resolve install bundles for streaming asset dependencies
 	UE_DEPRECATED(5.6, "Use GetStreamingAssetInstallModes instead of creating new bundles for streaming assets.")
@@ -82,26 +84,28 @@ public:
 
 	// Called to resolve install modes for streaming asset dependencies
 	// Return a streaming asset install mode for each install bundle
-	virtual TValueOrError<TArray<EStreamingAssetInstallMode>, FString> GetStreamingAssetInstallModes(FStringView PluginURL, TConstArrayView<FName> InstallBundleNames) const;
+	UE_API virtual TValueOrError<TArray<EStreamingAssetInstallMode>, FString> GetStreamingAssetInstallModes(FStringView PluginURL, TConstArrayView<FName> InstallBundleNames) const;
 
 	// Called by code that explicitly wants to load a specific plugin
 	// (e.g., when using a fast cook a game might want to allow explicitly loaded game feature plugins)
-	virtual void ExplicitLoadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate, const bool bActivateGameFeatures);
+	UE_API virtual void ExplicitLoadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate, const bool bActivateGameFeatures);
 };
 
 // This is a default implementation that immediately processes all game feature plugins the based on
 // their BuiltInAutoRegister, BuiltInAutoLoad, and BuiltInAutoActivate settings.
 //
 // It will be used if no project-specific policy is set in Project Settings .. Game Features
-UCLASS()
-class GAMEFEATURES_API UDefaultGameFeaturesProjectPolicies : public UGameFeaturesProjectPolicies
+UCLASS(MinimalAPI)
+class UDefaultGameFeaturesProjectPolicies : public UGameFeaturesProjectPolicies
 {
 	GENERATED_BODY()
 
 public:
 	//~UGameFeaturesProjectPolicies interface
-	virtual void InitGameFeatureManager() override;
-	virtual void GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const override;
-	virtual const TArray<FName> GetPreloadBundleStateForGameFeature() const override;
+	UE_API virtual void InitGameFeatureManager() override;
+	UE_API virtual void GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const override;
+	UE_API virtual const TArray<FName> GetPreloadBundleStateForGameFeature() const override;
 	//~End of UGameFeaturesProjectPolicies interface
 };
+
+#undef UE_API

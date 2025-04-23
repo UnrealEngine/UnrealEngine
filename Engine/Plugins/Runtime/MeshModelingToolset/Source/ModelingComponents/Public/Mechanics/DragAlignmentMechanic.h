@@ -14,6 +14,8 @@
 
 #include "DragAlignmentMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 namespace UE::Geometry { class FGroupTopologyDeformer; }
 class UPrimitiveComponent;
 class UIntervalGizmo;
@@ -27,7 +29,7 @@ class UKeyAsModifierInputBehavior;
  * This interaction can be attached to (potentially multiple) UCombinedTransformGizmo object to allow them to snap to
  * scene geometry in rotation and translation when a modifier key is pressed. 
  */
-class MODELINGCOMPONENTS_API FDragAlignmentBase
+class FDragAlignmentBase
 {
 public:
 	virtual ~FDragAlignmentBase() {}
@@ -50,13 +52,13 @@ public:
 	 * target object(s)). For movement, the gizmo will ignore ComponentsToIgnore, as well as modified triangles if used
 	 * for deformation.
 	 */
-	void AddToGizmo(UCombinedTransformGizmo* TransformGizmo, const TArray<const UPrimitiveComponent*>* ComponentsToIgnore = nullptr,
+	UE_API void AddToGizmo(UCombinedTransformGizmo* TransformGizmo, const TArray<const UPrimitiveComponent*>* ComponentsToIgnore = nullptr,
 		const TArray<const UPrimitiveComponent*>* InvisibleComponentsToInclude = nullptr);
 
 	/**
 	 * Like the other AddToGizmo, but acts on interval gizmos.
 	 */
-	void AddToGizmo(UIntervalGizmo* IntervalGizmo, const TArray<const UPrimitiveComponent*>* ComponentsToIgnoreInAlignment = nullptr,
+	UE_API void AddToGizmo(UIntervalGizmo* IntervalGizmo, const TArray<const UPrimitiveComponent*>* ComponentsToIgnoreInAlignment = nullptr,
 		const TArray<const UPrimitiveComponent*>* InvisibleComponentsToInclude = nullptr);
 
 	/**
@@ -65,7 +67,7 @@ public:
 	 * is moved.
 	 * This works with only one deformed mesh, so it probably wouldn't be used with multiple gizmos.
 	 */
-	void InitializeDeformedMeshRayCast(
+	UE_API void InitializeDeformedMeshRayCast(
 		TFunction<UE::Geometry::FDynamicMeshAABBTree3* ()> GetSpatialIn,
 		const FTransform3d& TargetTransform, const UE::Geometry::FGroupTopologyDeformer* LinearDeformer);
 
@@ -75,13 +77,13 @@ protected:
 	/**
 	 * Subclasses must call this to initialize the internal functions/states/etc
 	 */
-	virtual void SetupInternal();
+	UE_API virtual void SetupInternal();
 
 	/**
 	 * This will draw a line from the last input position to the last output position. This
 	 * gets cleared when the transform is ended. 
 	 */
-	virtual void RenderInternal(IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void RenderInternal(IToolsContextRenderAPI* RenderAPI);
 
 protected:
 	// These are modifiable in case we someday want to make it easier to customize them further.
@@ -107,12 +109,12 @@ protected:
 	FHitResult LastHitResult;
 	FVector3d LastProjectedResult;
 
-	virtual bool CastRay(const FRay& WorldRay, FVector& OutputPoint,
+	UE_API virtual bool CastRay(const FRay& WorldRay, FVector& OutputPoint,
 		const TArray<const UPrimitiveComponent*>* ComponentsToIgnore, 
 		const TArray<const UPrimitiveComponent*>* InvisibleComponentsToInclude,
 		bool bUseFilter);
 
-	void OnGizmoTransformChanged(FTransform NewTransform);
+	UE_API void OnGizmoTransformChanged(FTransform NewTransform);
 };
 
 
@@ -120,28 +122,28 @@ protected:
  * Mechanic that can be added to (potentially multiple) UCombinedTransformGizmo object to allow them to snap to
  * scene geometry in rotation and translation when the Ctrl key is pressed.
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UDragAlignmentMechanic : public UInteractionMechanic, public FDragAlignmentBase, public IModifierToggleBehaviorTarget
+UCLASS(MinimalAPI)
+class UDragAlignmentMechanic : public UInteractionMechanic, public FDragAlignmentBase, public IModifierToggleBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual USceneSnappingManager* GetSnappingManager();
-	virtual FViewCameraState GetCameraState();
+	UE_API virtual USceneSnappingManager* GetSnappingManager();
+	UE_API virtual FViewCameraState GetCameraState();
 	virtual bool GetAlignmentModeEnabled() const { return bAlignmentToggle;}
 	virtual UObject* GetUObjectContainer() { return this; }
 
 public:
 
-	virtual void Setup(UInteractiveTool* ParentToolIn) override;
-	virtual void Shutdown() override;
+	UE_API virtual void Setup(UInteractiveTool* ParentToolIn) override;
+	UE_API virtual void Shutdown() override;
 
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	// IModifierToggleBehaviorTarget implementation
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 protected:
 	bool bAlignmentToggle = false;
@@ -155,8 +157,8 @@ protected:
  * scene geometry in rotation and translation. Generally driven by an externally-provided UKeyAsModifierInputBehavior,
  * or alternately can be directly updated by calling ::OnUpdateModifierState()
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UDragAlignmentInteraction : public UObject, public FDragAlignmentBase, public IModifierToggleBehaviorTarget
+UCLASS(MinimalAPI)
+class UDragAlignmentInteraction : public UObject, public FDragAlignmentBase, public IModifierToggleBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -168,19 +170,19 @@ public:
 
 
 public:
-	virtual void Setup(USceneSnappingManager* SnappingManager);
+	UE_API virtual void Setup(USceneSnappingManager* SnappingManager);
 
 	// Client must call this every frame to do alignment visualization rendering
-	virtual void Render(IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI);
 
 
 public:
 	// Client can call this on setup to connect the interaction to an external Key behavior.
 	// This function is hardcoded to register the the Ctrl key as the modifier that drives the snapping toggle
-	virtual void RegisterAsBehaviorTarget(UKeyAsModifierInputBehavior* KeyModifierBehavior);
+	UE_API virtual void RegisterAsBehaviorTarget(UKeyAsModifierInputBehavior* KeyModifierBehavior);
 
 	// IModifierToggleBehaviorTarget implementation
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 protected:
 	TWeakObjectPtr<USceneSnappingManager> SceneSnappingManager;
@@ -190,3 +192,5 @@ protected:
 	bool bAlignmentToggle = false;
 	int32 AlignmentModifierID = 1;
 };
+
+#undef UE_API

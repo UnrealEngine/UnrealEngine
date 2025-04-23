@@ -6,19 +6,21 @@
 #include "Util/ProgressCancel.h"
 #include "ModelingOperators.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FMeshSpaceDeformerOp : public FDynamicMeshOperator
+class FMeshSpaceDeformerOp : public FDynamicMeshOperator
 {
 public:
 
 	// Inputs
 	TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;
 	FFrame3d GizmoFrame;
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	// The lower bound of the region of space that the operator affects, relative to the gizmo position.
 	double LowerBoundsInterval;
@@ -31,7 +33,7 @@ public:
 	 * Note that the function will return if OriginalMesh was null but doesn't have a way to log the error, so the base class should
 	 * check OriginalMesh itself as well.
 	 */
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 
 protected:
@@ -41,3 +43,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

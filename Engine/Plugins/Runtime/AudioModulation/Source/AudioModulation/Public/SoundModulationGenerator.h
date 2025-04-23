@@ -13,6 +13,8 @@
 
 #include "SoundModulationGenerator.generated.h"
 
+#define UE_API AUDIOMODULATION_API
+
 
 namespace AudioModulation
 {
@@ -26,13 +28,13 @@ namespace AudioModulation
 		virtual ~IGeneratorFixLayout() = default;
 	};
 
-	class AUDIOMODULATION_API IGenerator : public IGeneratorFixLayout
+	class IGenerator : public IGeneratorFixLayout
 	{
 	public:
 		virtual ~IGenerator() = default;
 
 		/** Pumps commands from Audio Thread to the generator's modulation processing thread.*/
-		void PumpCommands();
+		UE_API void PumpCommands();
 
 		// Clone the generator
 		virtual FGeneratorPtr Clone() const = 0;
@@ -67,7 +69,7 @@ namespace AudioModulation
 #endif // !UE_BUILD_SHIPPING
 
 	protected:
-		void AudioRenderThreadCommand(TUniqueFunction<void()>&& InCommand);
+		UE_API void AudioRenderThreadCommand(TUniqueFunction<void()>&& InCommand);
 
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
 
@@ -80,8 +82,8 @@ namespace AudioModulation
  * Base class for modulators that algorithmically generate values that can effect
  * various endpoints (ex. Control Buses & Parameter Destinations)
  */
-UCLASS(hideCategories = Object, abstract)
-class AUDIOMODULATION_API USoundModulationGenerator : public USoundModulatorBase
+UCLASS(MinimalAPI, hideCategories = Object, abstract)
+class USoundModulationGenerator : public USoundModulatorBase
 {
 	GENERATED_BODY()
 
@@ -93,12 +95,14 @@ public:
 	}
 
 	/* USoundModulatorBase Implementation */
-	virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
-	virtual TUniquePtr<Audio::IModulatorSettings> CreateProxySettings() const override;
+	UE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
+	UE_API virtual TUniquePtr<Audio::IModulatorSettings> CreateProxySettings() const override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 };
+
+#undef UE_API

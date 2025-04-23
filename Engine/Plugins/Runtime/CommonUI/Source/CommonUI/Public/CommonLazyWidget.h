@@ -8,6 +8,8 @@
 #include "Engine/StreamableManager.h"
 #include "CommonLazyWidget.generated.h"
 
+#define UE_API COMMONUI_API
+
 class UCommonMcpItemDefinition;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnLazyContentChangedEvent, UUserWidget*);
@@ -15,47 +17,47 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnLazyContentChangedEvent, UUserWidget*);
 /**
  * A special Image widget that can show unloaded images and takes care of the loading for you!
  */
-UCLASS()
-class COMMONUI_API UCommonLazyWidget : public UWidget
+UCLASS(MinimalAPI)
+class UCommonLazyWidget : public UWidget
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	/**  */
 	UFUNCTION(BlueprintCallable, Category = LazyContent)
-	void SetLazyContent(const TSoftClassPtr<UUserWidget> SoftWidget);
+	UE_API void SetLazyContent(const TSoftClassPtr<UUserWidget> SoftWidget);
 
 	/**  */
 	UFUNCTION(BlueprintCallable, Category = LazyContent)
 	UUserWidget* GetContent() const { return Content; }
 
 	UFUNCTION(BlueprintCallable, Category = LazyContent)
-	bool IsLoading() const;
+	UE_API bool IsLoading() const;
 
 	FOnLazyContentChangedEvent& OnContentChanged() { return OnContentChangedEvent; }
 	FOnLoadGuardStateChangedEvent& OnLoadingStateChanged() { return OnLoadingStateChangedEvent; }
 
 protected:
-	virtual TSharedRef<SWidget> RebuildWidget() override;
-	virtual void OnWidgetRebuilt() override;
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
-	virtual void SynchronizeProperties() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual void OnWidgetRebuilt() override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void SynchronizeProperties() override;
 
-	void SetForceShowSpinner(bool bShowLoading);
+	UE_API void SetForceShowSpinner(bool bShowLoading);
 
-	void CancelStreaming();
-	void OnStreamingStarted(TSoftClassPtr<UObject> SoftObject);
-	void OnStreamingComplete(TSoftClassPtr<UObject> LoadedSoftObject);
+	UE_API void CancelStreaming();
+	UE_API void OnStreamingStarted(TSoftClassPtr<UObject> SoftObject);
+	UE_API void OnStreamingComplete(TSoftClassPtr<UObject> LoadedSoftObject);
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif	
 
 private:
-	void SetLoadedContent(UUserWidget* InContent);
-	void RequestAsyncLoad(TSoftClassPtr<UObject> SoftObject, TFunction<void()>&& Callback);
-	void RequestAsyncLoad(TSoftClassPtr<UObject> SoftObject, FStreamableDelegate DelegateToCall);
-	void HandleLoadGuardStateChanged(bool bIsLoading);
+	UE_API void SetLoadedContent(UUserWidget* InContent);
+	UE_API void RequestAsyncLoad(TSoftClassPtr<UObject> SoftObject, TFunction<void()>&& Callback);
+	UE_API void RequestAsyncLoad(TSoftClassPtr<UObject> SoftObject, FStreamableDelegate DelegateToCall);
+	UE_API void HandleLoadGuardStateChanged(bool bIsLoading);
 
 	/** The loading throbber brush */
 	UPROPERTY(EditAnywhere, Category = Appearance)
@@ -78,3 +80,5 @@ private:
 
 	FOnLazyContentChangedEvent OnContentChangedEvent;
 };
+
+#undef UE_API

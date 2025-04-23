@@ -7,6 +7,8 @@
 #include "InteractiveToolBuilder.h"
 #include "MeshMaterialProperties.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 // Forward declarations
 class UMaterialInterface;
@@ -14,12 +16,12 @@ class UMaterialInstanceDynamic;
 
 
 // Standard material property settings for tools that generate new meshes
-UCLASS()
-class MESHMODELINGTOOLS_API UNewMeshMaterialProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UNewMeshMaterialProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
-	UNewMeshMaterialProperties();
+	UE_API UNewMeshMaterialProperties();
 
 	/** Material for new mesh */
 	UPROPERTY(EditAnywhere, NonTransactional, Category = Material)
@@ -59,8 +61,8 @@ enum class ESetMeshMaterialMode : uint8
 };
 
 // Standard material property settings for tools that visualize materials on existing meshes (e.g. to help show UVs)
-UCLASS()
-class MESHMODELINGTOOLS_API UExistingMeshMaterialProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UExistingMeshMaterialProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -88,20 +90,20 @@ public:
 	TArray<FString> UVChannelNamesList;
 
 	UFUNCTION()
-	const TArray<FString>& GetUVChannelNamesFunc() const;
+	UE_API const TArray<FString>& GetUVChannelNamesFunc() const;
 
 	UPROPERTY(meta = (TransientToolProperty))
 	TObjectPtr<UMaterialInstanceDynamic> CheckerMaterial = nullptr;
 
 	// Needs custom restore in order to call setup
-	virtual void RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier = TEXT("")) override;
+	UE_API virtual void RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier = TEXT("")) override;
 
-	void Setup();
+	UE_API void Setup();
 
-	void UpdateMaterials();
-	UMaterialInterface* GetActiveOverrideMaterial() const;
+	UE_API void UpdateMaterials();
+	UE_API UMaterialInterface* GetActiveOverrideMaterial() const;
 	
-	void UpdateUVChannels(int32 UVChannelIndex, const TArray<FString>& UVChannelNames, bool bUpdateSelection = true);
+	UE_API void UpdateUVChannels(int32 UVChannelIndex, const TArray<FString>& UVChannelNames, bool bUpdateSelection = true);
 };
 
 UENUM()
@@ -119,8 +121,8 @@ enum class EMeshEditingMaterialModes
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshEditingViewProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshEditingViewProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -161,3 +163,5 @@ public:
 	UPROPERTY(EditAnywhere, Category = Rendering, meta = (EditConditionHides, EditCondition = "MaterialMode == EMeshEditingMaterialModes::Custom"))
 	TWeakObjectPtr<UMaterialInterface> CustomMaterial;
 };
+
+#undef UE_API

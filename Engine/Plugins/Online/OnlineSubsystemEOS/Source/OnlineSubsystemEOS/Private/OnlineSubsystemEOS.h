@@ -58,45 +58,45 @@ typedef TSharedPtr<FPlatformEOSHelpers, ESPMode::ThreadSafe> FPlatformEOSHelpers
 /**
  *	OnlineSubsystemEOS - Implementation of the online subsystem for EOS services
  */
-class ONLINESUBSYSTEMEOS_API FOnlineSubsystemEOS : 
+class FOnlineSubsystemEOS : 
 	public IOnlineSubsystemEOS
 {
 public:
 	virtual ~FOnlineSubsystemEOS() = default;
 
 	/** Used to be called before RHIInit() */
-	static void ModuleInit();
-	static void ModuleShutdown();
+	static ONLINESUBSYSTEMEOS_API void ModuleInit();
+	static ONLINESUBSYSTEMEOS_API void ModuleShutdown();
 
 	FPlatformEOSHelpersPtr GetEOSHelpers() { return EOSHelpersPtr; };
 
 // IOnlineSubsystemEOS
-	virtual IVoiceChatUser* GetVoiceChatUserInterface(const FUniqueNetId& LocalUserId) override;
+	ONLINESUBSYSTEMEOS_API virtual IVoiceChatUser* GetVoiceChatUserInterface(const FUniqueNetId& LocalUserId) override;
 	virtual IEOSPlatformHandlePtr GetEOSPlatformHandle() const override { return EOSPlatformHandle; };
-	virtual void QueryUniqueNetId(int32 LocalUserNum, const EOS_ProductUserId& ProductUserId, const FOnQueryUniqueNetIdComplete & Callback) override;
+	ONLINESUBSYSTEMEOS_API virtual void QueryUniqueNetId(int32 LocalUserNum, const EOS_ProductUserId& ProductUserId, const FOnQueryUniqueNetIdComplete & Callback) override;
 
 // IOnlineSubsystem
-	virtual IOnlineSessionPtr GetSessionInterface() const override;
-	virtual IOnlineFriendsPtr GetFriendsInterface() const override;
-	virtual IOnlineSharedCloudPtr GetSharedCloudInterface() const override;
-	virtual IOnlineUserCloudPtr GetUserCloudInterface() const override;
-	virtual IOnlineEntitlementsPtr GetEntitlementsInterface() const override;
-	virtual IOnlineLeaderboardsPtr GetLeaderboardsInterface() const override;
-	virtual IOnlineVoicePtr GetVoiceInterface() const override;
-	virtual IOnlineExternalUIPtr GetExternalUIInterface() const override;	
-	virtual IOnlineIdentityPtr GetIdentityInterface() const override;
-	virtual IOnlineTitleFilePtr GetTitleFileInterface() const override;
-	virtual IOnlineStoreV2Ptr GetStoreV2Interface() const override;
-	virtual IOnlinePurchasePtr GetPurchaseInterface() const override;
-	virtual IOnlineAchievementsPtr GetAchievementsInterface() const override;
-	virtual IOnlineUserPtr GetUserInterface() const override;
-	virtual IOnlinePresencePtr GetPresenceInterface() const override;
-	virtual FText GetOnlineServiceName() const override;
-	virtual IOnlineStatsPtr GetStatsInterface() const override;
-	virtual IOnlinePlayerSanctionEOSPtr GetPlayerSanctionEOSInterface() const override;
-	virtual IOnlinePlayerReportEOSPtr GetPlayerReportEOSInterface() const override;
-	virtual bool Exec(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
-	virtual void ReloadConfigs(const TSet<FString>& ConfigSections) override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineSessionPtr GetSessionInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineFriendsPtr GetFriendsInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineSharedCloudPtr GetSharedCloudInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineUserCloudPtr GetUserCloudInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineEntitlementsPtr GetEntitlementsInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineLeaderboardsPtr GetLeaderboardsInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineVoicePtr GetVoiceInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineExternalUIPtr GetExternalUIInterface() const override;	
+	ONLINESUBSYSTEMEOS_API virtual IOnlineIdentityPtr GetIdentityInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineTitleFilePtr GetTitleFileInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineStoreV2Ptr GetStoreV2Interface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlinePurchasePtr GetPurchaseInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineAchievementsPtr GetAchievementsInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineUserPtr GetUserInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlinePresencePtr GetPresenceInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual FText GetOnlineServiceName() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlineStatsPtr GetStatsInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlinePlayerSanctionEOSPtr GetPlayerSanctionEOSInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual IOnlinePlayerReportEOSPtr GetPlayerReportEOSInterface() const override;
+	ONLINESUBSYSTEMEOS_API virtual bool Exec(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+	ONLINESUBSYSTEMEOS_API virtual void ReloadConfigs(const TSet<FString>& ConfigSections) override;
 
 	virtual IOnlineGroupsPtr GetGroupsInterface() const override { return nullptr; }
 	virtual IOnlinePartyPtr GetPartyInterface() const override { return nullptr; }
@@ -109,16 +109,16 @@ public:
 	virtual IOnlineTournamentPtr GetTournamentInterface() const override { return nullptr; }
 //~IOnlineSubsystem
 
-	virtual bool Init() override;
-	virtual bool Shutdown() override;
-	virtual FString GetAppId() const override;
+	ONLINESUBSYSTEMEOS_API virtual bool Init() override;
+	ONLINESUBSYSTEMEOS_API virtual bool Shutdown() override;
+	ONLINESUBSYSTEMEOS_API virtual FString GetAppId() const override;
 
 // FTSTickerObjectBase
-	virtual bool Tick(float DeltaTime) override;
+	ONLINESUBSYSTEMEOS_API virtual bool Tick(float DeltaTime) override;
 
 	/** Only the factory makes instances */
 	FOnlineSubsystemEOS() = delete;
-	explicit FOnlineSubsystemEOS(FName InInstanceName);
+	ONLINESUBSYSTEMEOS_API explicit FOnlineSubsystemEOS(FName InInstanceName);
 
 	FString ProductId;
 
@@ -165,13 +165,13 @@ public:
 
 	TSharedPtr<FSocketSubsystemEOS, ESPMode::ThreadSafe> SocketSubsystem;
 
-	static FPlatformEOSHelpersPtr EOSHelpersPtr;
+	static ONLINESUBSYSTEMEOS_API FPlatformEOSHelpersPtr EOSHelpersPtr;
 
-	FEOSVoiceChatUser* GetEOSVoiceChatUserInterface(const FUniqueNetId& LocalUserId);
-	void ReleaseVoiceChatUserInterface(const FUniqueNetId& LocalUserId);
+	ONLINESUBSYSTEMEOS_API FEOSVoiceChatUser* GetEOSVoiceChatUserInterface(const FUniqueNetId& LocalUserId);
+	ONLINESUBSYSTEMEOS_API void ReleaseVoiceChatUserInterface(const FUniqueNetId& LocalUserId);
 
 private:
-	bool PlatformCreate();
+	ONLINESUBSYSTEMEOS_API bool PlatformCreate();
 
 	IVoiceChatPtr VoiceChatInterface;
 	TUniqueNetIdMap<FOnlineSubsystemEOSVoiceChatUserWrapperRef> LocalVoiceChatUsers;
@@ -179,7 +179,7 @@ private:
 
 #else
 
-class ONLINESUBSYSTEMEOS_API FOnlineSubsystemEOS :
+class FOnlineSubsystemEOS :
 	public FOnlineSubsystemImpl
 {
 public:

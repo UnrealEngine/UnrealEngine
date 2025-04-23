@@ -5,13 +5,15 @@
 #include "Misc/AutomationTest.h"
 #include "Async/AsyncResult.h"
 
+#define UE_API CQTEST_API
+
 namespace CQTest
 {
 inline static const TOptional<FTimespan> DefaultTimeout = NullOpt;
 }
 
 /** Latent Command that waits until the Query evaluates to `true` or the timeout has exceeded. */
-class CQTEST_API FWaitUntil : public IAutomationLatentCommand
+class FWaitUntil : public IAutomationLatentCommand
 {
 public:
 	FWaitUntil(FAutomationTestBase& InTestRunner, TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout, const TCHAR* InDescription = nullptr)
@@ -21,7 +23,7 @@ public:
 		, Description(InDescription)
 	{}
 
-	bool Update() override;
+	UE_API bool Update() override;
 
 	FAutomationTestBase& TestRunner;
 	TFunction<bool()> Query;
@@ -31,13 +33,13 @@ public:
 	bool bHasTimerStarted = false;
 
 private:
-	FTimespan MakeTimeout(TOptional<FTimespan> InTimeout);
+	UE_API FTimespan MakeTimeout(TOptional<FTimespan> InTimeout);
 };
 
 /** Latent Command that waits a set time frame.
  * Note that using a timed-wait can introduce test flakiness due to variable runtimes. Please consider using `FWaitUntil` and waiting until something happens instead.
  */
-class CQTEST_API FWaitDelay : public IAutomationLatentCommand
+class FWaitDelay : public IAutomationLatentCommand
 {
 public:
 	FWaitDelay(FAutomationTestBase& InTestRunner, FTimespan Timeout, const TCHAR* InDescription = nullptr)
@@ -46,7 +48,7 @@ public:
 		, Description(InDescription)
 	{}
 
-	bool Update() override;
+	UE_API bool Update() override;
 
 	FAutomationTestBase& TestRunner;
 	FTimespan Timeout;
@@ -62,7 +64,7 @@ enum class ECQTestFailureBehavior
 };
 
 /** Latent Command which executes the provided function. */
-class CQTEST_API FExecute : public IAutomationLatentCommand
+class FExecute : public IAutomationLatentCommand
 {
 public:
 	FExecute(FAutomationTestBase& InTestRunner, TFunction<void()> Func, const TCHAR* InDescription = nullptr, ECQTestFailureBehavior InFailureBehavior = ECQTestFailureBehavior::Skip)
@@ -72,7 +74,7 @@ public:
 		, FailureBehavior(InFailureBehavior)
 	{}
 
-	bool Update() override;
+	UE_API bool Update() override;
 
 	FAutomationTestBase& TestRunner;
 	TFunction<void()> Func;
@@ -81,7 +83,7 @@ public:
 };
 
 /** Latent Command which manages and executes an array of latent commands. */
-class CQTEST_API FRunSequence : public IAutomationLatentCommand
+class FRunSequence : public IAutomationLatentCommand
 {
 public:
 	FRunSequence(const TArray<TSharedPtr<IAutomationLatentCommand>>& ToAdd)
@@ -95,16 +97,16 @@ public:
 	{
 	}
 
-	void Append(TSharedPtr<IAutomationLatentCommand> ToAdd);
-	void AppendAll(TArray < TSharedPtr<IAutomationLatentCommand>> ToAdd);
-	void Prepend(TSharedPtr<IAutomationLatentCommand> ToAdd);
+	UE_API void Append(TSharedPtr<IAutomationLatentCommand> ToAdd);
+	UE_API void AppendAll(TArray < TSharedPtr<IAutomationLatentCommand>> ToAdd);
+	UE_API void Prepend(TSharedPtr<IAutomationLatentCommand> ToAdd);
 
 	bool IsEmpty() const
 	{
 		return Commands.IsEmpty();
 	}
 
-	bool Update() override;
+	UE_API bool Update() override;
 
 	TArray<TSharedPtr<IAutomationLatentCommand>> Commands;
 };
@@ -224,3 +226,5 @@ private:
 	TAsyncResult<ResultType> AsyncResult;
 	TArray<FString> Descriptions;
 };
+
+#undef UE_API

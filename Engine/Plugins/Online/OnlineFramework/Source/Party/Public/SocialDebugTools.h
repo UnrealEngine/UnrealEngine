@@ -4,6 +4,8 @@
 
 #include "SocialDebugTools.generated.h"
 
+#define UE_API PARTY_API
+
 class FOnlinePartyId;
 class FUniqueNetId;
 class IOnlinePartyJoinInfo;
@@ -19,47 +21,47 @@ typedef TSharedPtr<const class FOnlinePartyData> FOnlinePartyDataConstPtr;
 using FUniqueNetIdPtr = TSharedPtr<const FUniqueNetId>;
 enum class EPartyJoinDenialReason : uint8;
 
-UCLASS(Within = SocialManager, Config = Game)
-class PARTY_API USocialDebugTools : public UObject, public FExec
+UCLASS(MinimalAPI, Within = SocialManager, Config = Game)
+class USocialDebugTools : public UObject, public FExec
 {
 	GENERATED_BODY()
 
 	static constexpr const int32 LocalUserNum = 0;
 
 public:
-	USocialManager& GetSocialManager() const;
+	UE_API USocialManager& GetSocialManager() const;
 
 	// FExec
 #if UE_ALLOW_EXEC_COMMANDS
-	virtual bool Exec(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Out) override;
+	UE_API virtual bool Exec(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Out) override;
 #endif
 
 	// USocialDebugTools
 
-	USocialDebugTools();
-	virtual void Shutdown();
+	UE_API USocialDebugTools();
+	UE_API virtual void Shutdown();
 
 	DECLARE_DELEGATE_OneParam(FLoginComplete, bool);
-	virtual void Login(const FString& Instance, const FOnlineAccountCredentials& Credentials, const FLoginComplete& OnComplete);
+	UE_API virtual void Login(const FString& Instance, const FOnlineAccountCredentials& Credentials, const FLoginComplete& OnComplete);
 
 	DECLARE_DELEGATE_OneParam(FLogoutComplete, bool);
-	virtual void Logout(const FString& Instance, const FLogoutComplete& OnComplete);
+	UE_API virtual void Logout(const FString& Instance, const FLogoutComplete& OnComplete);
 
 	DECLARE_DELEGATE_OneParam(FJoinPartyComplete, bool);
-	virtual void JoinParty(const FString& Instance, const FString& FriendName, const FJoinPartyComplete& OnComplete);
+	UE_API virtual void JoinParty(const FString& Instance, const FString& FriendName, const FJoinPartyComplete& OnComplete);
 
 	DECLARE_DELEGATE_OneParam(FJoinInProgressComplete, EPartyJoinDenialReason);
-	virtual void JoinInProgress(const FString& Instance, const FJoinInProgressComplete& OnComplete);
+	UE_API virtual void JoinInProgress(const FString& Instance, const FJoinInProgressComplete& OnComplete);
 
 	DECLARE_DELEGATE_OneParam(FLeavePartyComplete, bool);
-	virtual void LeaveParty(const FString& Instance, const FLeavePartyComplete& OnComplete);
+	UE_API virtual void LeaveParty(const FString& Instance, const FLeavePartyComplete& OnComplete);
 
 	DECLARE_DELEGATE_OneParam(FCleanupPartiesComplete, bool);
-	virtual void CleanupParties(const FString& Instance, const FCleanupPartiesComplete& OnComplete);
+	UE_API virtual void CleanupParties(const FString& Instance, const FCleanupPartiesComplete& OnComplete);
 
 	DECLARE_DELEGATE_OneParam(FSetPartyMemberDataComplete, bool);
-	virtual void SetPartyMemberData(const FString& Instance, const UStruct* StructType, const void* StructData, const FSetPartyMemberDataComplete& OnComplete);
-	virtual void SetPartyMemberDataJson(const FString& Instance, const FString& JsonStr, const FSetPartyMemberDataComplete& OnComplete);
+	UE_API virtual void SetPartyMemberData(const FString& Instance, const UStruct* StructType, const void* StructData, const FSetPartyMemberDataComplete& OnComplete);
+	UE_API virtual void SetPartyMemberDataJson(const FString& Instance, const FString& JsonStr, const FSetPartyMemberDataComplete& OnComplete);
 
 	virtual void GetContextNames(TArray<FString>& OutContextNames) const { Contexts.GenerateKeyArray(OutContextNames); }
 
@@ -94,12 +96,12 @@ public:
 		FDelegateHandle PartyJoinRequestReceivedDelegateHandle;
 	};
 
-	FInstanceContext& GetContext(const FString& Instance);
-	FInstanceContext* GetContextForUser(const FUniqueNetId& UserId);
+	UE_API FInstanceContext& GetContext(const FString& Instance);
+	UE_API FInstanceContext* GetContextForUser(const FUniqueNetId& UserId);
 
 protected:
-	virtual void PrintExecCommands() const;
-	virtual bool RunCommand(const TCHAR* Cmd, const TArray<FString>& TargetInstances);
+	UE_API virtual void PrintExecCommands() const;
+	UE_API virtual bool RunCommand(const TCHAR* Cmd, const TArray<FString>& TargetInstances);
 	virtual void NotifyContextInitialized(const FInstanceContext& Context) { }
 
 private:
@@ -109,12 +111,14 @@ private:
 
 	TMap<FString, FInstanceContext> Contexts;
 
-	IOnlinePartyJoinInfoConstPtr GetDefaultPartyJoinInfo() const;
-	IOnlineSubsystem* GetDefaultOSS() const;
-	void PrintExecUsage() const;
+	UE_API IOnlinePartyJoinInfoConstPtr GetDefaultPartyJoinInfo() const;
+	UE_API IOnlineSubsystem* GetDefaultOSS() const;
+	UE_API void PrintExecUsage() const;
 
 	// OSS callback handlers
-	void HandleFriendInviteReceived(const FUniqueNetId& LocalUserId, const FUniqueNetId& FriendId);
-	void HandlePartyInviteReceived(const FUniqueNetId& LocalUserId, const IOnlinePartyJoinInfo& Invitation);
-	void HandlePartyJoinRequestReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const IOnlinePartyPendingJoinRequestInfo& JoinRequestInfo);
+	UE_API void HandleFriendInviteReceived(const FUniqueNetId& LocalUserId, const FUniqueNetId& FriendId);
+	UE_API void HandlePartyInviteReceived(const FUniqueNetId& LocalUserId, const IOnlinePartyJoinInfo& Invitation);
+	UE_API void HandlePartyJoinRequestReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const IOnlinePartyPendingJoinRequestInfo& JoinRequestInfo);
 };
+
+#undef UE_API

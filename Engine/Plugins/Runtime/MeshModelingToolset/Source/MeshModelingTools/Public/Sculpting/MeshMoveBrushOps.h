@@ -12,8 +12,8 @@
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMoveBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UMoveBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:

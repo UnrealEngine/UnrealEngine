@@ -8,8 +8,10 @@
 #include "Sound/SoundBase.h"
 #include "SoundSimple.generated.h"
 
+#define UE_API SOUNDUTILITIES_API
+
 USTRUCT(BlueprintType)
-struct SOUNDUTILITIES_API FSoundVariation
+struct FSoundVariation
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -39,8 +41,8 @@ struct SOUNDUTILITIES_API FSoundVariation
 };
 
 // Class which contains a simple list of sound wave variations
-UCLASS(ClassGroup = Sound, meta = (BlueprintSpawnableComponent))
-class SOUNDUTILITIES_API USoundSimple : public USoundBase
+UCLASS(MinimalAPI, ClassGroup = Sound, meta = (BlueprintSpawnableComponent))
+class USoundSimple : public USoundBase
 {
 	GENERATED_BODY()
 
@@ -51,20 +53,20 @@ public:
 	TArray<FSoundVariation> Variations;
 
 	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject INterface
 
 	//~ Begin USoundBase Interface.
-	virtual bool IsPlayable() const override;
-	virtual void Parse(class FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances) override;
-	virtual float GetMaxDistance() const override;
-	virtual float GetDuration() const override;
+	UE_API virtual bool IsPlayable() const override;
+	UE_API virtual void Parse(class FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances) override;
+	UE_API virtual float GetMaxDistance() const override;
+	UE_API virtual float GetDuration() const override;
 	//~ End USoundBase Interface.
 
 protected:
-	void ChooseSoundWave();
-	void CacheValues();
+	UE_API void ChooseSoundWave();
+	UE_API void CacheValues();
 
 	// The current chosen sound wave
 	UPROPERTY(transient)
@@ -73,3 +75,4 @@ protected:
 
 
 
+#undef UE_API

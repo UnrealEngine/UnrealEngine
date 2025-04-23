@@ -58,8 +58,8 @@ enum class EToolActivityEndResult
  * context object that the tool can prep in the context store, or by requiring the host to
  * implement specific interfaces (that the activity can check for in Setup()).
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UInteractiveToolActivity : public UInteractionMechanic
+UCLASS(MinimalAPI)
+class UInteractiveToolActivity : public UInteractionMechanic
 {
 	GENERATED_BODY()
 
@@ -150,13 +150,13 @@ private:
 	}
 };
 
-UINTERFACE()
-class MODELINGCOMPONENTS_API UToolActivityHost : public UInterface
+UINTERFACE(MinimalAPI)
+class UToolActivityHost : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class MODELINGCOMPONENTS_API IToolActivityHost
+class IToolActivityHost
 {
 	GENERATED_BODY()
 public:

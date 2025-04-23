@@ -19,20 +19,20 @@ namespace UE::Online {
 
 class FOnlineServicesEOSGS;
 
-class ONLINESERVICESEOSGS_API FPlayerReportsEOSGS : public TOnlineComponent<IPlayerReports>
+class FPlayerReportsEOSGS : public TOnlineComponent<IPlayerReports>
 {
 public:
 	using Super = TOnlineComponent<IPlayerReports>;
 
-	FPlayerReportsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
+	ONLINESERVICESEOSGS_API FPlayerReportsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
 	virtual ~FPlayerReportsEOSGS() = default;
 
 	// IOnlineComponent
-	virtual void Initialize() override;
-	virtual void RegisterCommands() override;
+	ONLINESERVICESEOSGS_API virtual void Initialize() override;
+	ONLINESERVICESEOSGS_API virtual void RegisterCommands() override;
 
 	// IPlayerReports	
-	virtual TOnlineAsyncOpHandle<FSendPlayerReport> SendPlayerReport(FSendPlayerReport::Params&& Params) override; 
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FSendPlayerReport> SendPlayerReport(FSendPlayerReport::Params&& Params) override; 
 
 private:
 	EOS_HReports PlayerReportsHandle = nullptr;

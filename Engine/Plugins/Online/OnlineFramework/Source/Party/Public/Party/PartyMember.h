@@ -7,6 +7,8 @@
 #include "SocialTypes.h"
 #include "PartyMember.generated.h"
 
+#define UE_API PARTY_API
+
 class ULocalPlayer;
 class USocialUser;
 class USocialToolkit;
@@ -118,21 +120,21 @@ public:
 
 /** Base struct used to replicate data about the state of a single party member to all members. */
 USTRUCT()
-struct PARTY_API FPartyMemberRepData : public FOnlinePartyRepDataBase
+struct FPartyMemberRepData : public FOnlinePartyRepDataBase
 {
 	GENERATED_BODY()
 
 public:
 	FPartyMemberRepData() {}
-	virtual void SetOwningMember(const class UPartyMember& InOwnerMember);
+	UE_API virtual void SetOwningMember(const class UPartyMember& InOwnerMember);
 	/** Mark the party data as ownerless. This will bypass any "CanEdit" checks. Useful for using this object in a test context. */
-	void MarkOwnerless();
+	UE_API void MarkOwnerless();
 
 protected:
-	virtual bool CanEditData() const override;
-	virtual void CompareAgainst(const FOnlinePartyRepDataBase& OldData) const override;
-	virtual const USocialParty* GetOwnerParty() const override;
-	virtual const UPartyMember* GetOwningMember() const;
+	UE_API virtual bool CanEditData() const override;
+	UE_API virtual void CompareAgainst(const FOnlinePartyRepDataBase& OldData) const override;
+	UE_API virtual const USocialParty* GetOwnerParty() const override;
+	UE_API virtual const UPartyMember* GetOwningMember() const;
 
 private:
 	TWeakObjectPtr<const UPartyMember> OwnerMember;
@@ -164,8 +166,8 @@ private:
 
 using FPartyMemberDataReplicator = TPartyDataReplicator<FPartyMemberRepData, UPartyMember>;
 
-UCLASS(Abstract, config = Game, Within = SocialParty, Transient)
-class PARTY_API UPartyMember : public UObject
+UCLASS(MinimalAPI, Abstract, config = Game, Within = SocialParty, Transient)
+class UPartyMember : public UObject
 {
 	GENERATED_BODY()
 
@@ -173,43 +175,43 @@ class PARTY_API UPartyMember : public UObject
 	friend class USocialManager;
 	friend USocialParty;
 public:
-	UPartyMember();
+	UE_API UPartyMember();
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	bool CanPromoteToLeader() const { return false; }
-	bool CanPromoteToLeader(const ULocalPlayer& PerformingPlayer) const;
+	UE_API bool CanPromoteToLeader(const ULocalPlayer& PerformingPlayer) const;
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	bool PromoteToPartyLeader() { return false; }
-	bool PromoteToPartyLeader(const ULocalPlayer& PerformingPlayer);
+	UE_API bool PromoteToPartyLeader(const ULocalPlayer& PerformingPlayer);
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	bool CanKickFromParty() const { return false; }
-	bool CanKickFromParty(const ULocalPlayer& PerformingPlayer) const;
+	UE_API bool CanKickFromParty(const ULocalPlayer& PerformingPlayer) const;
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	bool KickFromParty() { return false; }
-	bool KickFromParty(const ULocalPlayer& PerformingPlayer);
+	UE_API bool KickFromParty(const ULocalPlayer& PerformingPlayer);
 
-	bool IsInitialized() const;
-	bool IsPartyLeader() const;
-	bool IsLocalPlayer() const;
+	UE_API bool IsInitialized() const;
+	UE_API bool IsPartyLeader() const;
+	UE_API bool IsLocalPlayer() const;
 	
-	USocialParty& GetParty() const;
-	FUniqueNetIdRepl GetPrimaryNetId() const;
+	UE_API USocialParty& GetParty() const;
+	UE_API FUniqueNetIdRepl GetPrimaryNetId() const;
 	const FPartyMemberRepData& GetRepData() const { return *MemberDataReplicator; }
 	/** Get the default social user. NOTE: This method will be deprecated in the future. Prefer GetSocialUser(InLocalUserId). */
-	USocialUser& GetSocialUser() const;
+	UE_API USocialUser& GetSocialUser() const;
 	/**
 	 * Get the social user for a local player
 	 * @param InLocalUserId the primary user id of the local user to get the social user for.
 	 * @return the social user registered for this party member and local user. May be null if InLocalUserId does not map to a social toolkit, otherwise expected to be non-null.
 	 */
-	USocialUser* GetSocialUser(const FUniqueNetIdRepl& InLocalUserId) const;
+	UE_API USocialUser* GetSocialUser(const FUniqueNetIdRepl& InLocalUserId) const;
 
-	EMemberConnectionStatus GetMemberConnectionStatus() const;
+	UE_API EMemberConnectionStatus GetMemberConnectionStatus() const;
 
-	FString GetDisplayName() const;
-	FName GetPlatformOssName() const;
+	UE_API FString GetDisplayName() const;
+	UE_API FName GetPlatformOssName() const;
 
 	DECLARE_EVENT(UPartyMember, FOnPartyMemberStateChanged);
 	FOnPartyMemberStateChanged& OnInitializationComplete() const { return OnMemberInitializedEvent; }
@@ -221,7 +223,7 @@ public:
 	DECLARE_EVENT_OneParam(UPartyMember, FOnPartyMemberLeft, EMemberExitedReason)
 	FOnPartyMemberLeft& OnLeftParty() const { return OnLeftPartyEvent; }
 
-	FString ToDebugString(bool bIncludePartyId = true) const;
+	UE_API FString ToDebugString(bool bIncludePartyId = true) const;
 
 protected:
 	UE_DEPRECATED(5.5, "Use InitializePartyMember with an r-value delegate")
@@ -229,35 +231,35 @@ protected:
 	{
 		InitializePartyMember(OssMember, CopyTemp(OnInitComplete));
 	}
-	void InitializePartyMember(const FOnlinePartyMemberConstRef& OssMember, FSimpleDelegate&& OnInitComplete);
+	UE_API void InitializePartyMember(const FOnlinePartyMemberConstRef& OssMember, FSimpleDelegate&& OnInitComplete);
 
 	FPartyMemberRepData& GetMutableRepData() { return *MemberDataReplicator; }
-	void NotifyMemberDataReceived(const FOnlinePartyData& MemberData);
-	void NotifyMemberPromoted();
-	void NotifyMemberDemoted();
-	void NotifyRemovedFromParty(EMemberExitedReason ExitReason);
+	UE_API void NotifyMemberDataReceived(const FOnlinePartyData& MemberData);
+	UE_API void NotifyMemberPromoted();
+	UE_API void NotifyMemberDemoted();
+	UE_API void NotifyRemovedFromParty(EMemberExitedReason ExitReason);
 
 protected:
-	virtual void FinishInitializing();
-	virtual void InitializeLocalMemberRepData();
+	UE_API virtual void FinishInitializing();
+	UE_API virtual void InitializeLocalMemberRepData();
 
-	virtual void OnMemberPromotedInternal();
-	virtual void OnMemberDemotedInternal();
-	virtual void OnRemovedFromPartyInternal(EMemberExitedReason ExitReason);
-	virtual void Shutdown();
+	UE_API virtual void OnMemberPromotedInternal();
+	UE_API virtual void OnMemberDemotedInternal();
+	UE_API virtual void OnRemovedFromPartyInternal(EMemberExitedReason ExitReason);
+	UE_API virtual void Shutdown();
 
 	FPartyMemberDataReplicator MemberDataReplicator;
 
 	TSharedPtr<const FOnlinePartyMember> GetOSSPartyMember() const { return OssPartyMember; }
 
 private:
-	void InitializeSocialUserForToolkit(USocialToolkit& Toolkit);
-	void HandleSocialUserInitialized(USocialUser& InitializedUser);
-	void HandleMemberConnectionStatusChanged(const FUniqueNetId& ChangedUserId, const EMemberConnectionStatus NewMemberConnectionStatus, const EMemberConnectionStatus PreviousMemberConnectionStatus);
-	void HandleMemberAttributeChanged(const FUniqueNetId& ChangedUserId, const FString& Attribute, const FString& NewValue, const FString& OldValue);
-	void OnSocialToolkitCreated(USocialToolkit& Toolkit);
-	void OnSocialToolkitDestroyed(USocialToolkit& Toolkit);
-	void OnSocialToolkitLoggedIn(USocialToolkit& Toolkit);
+	UE_API void InitializeSocialUserForToolkit(USocialToolkit& Toolkit);
+	UE_API void HandleSocialUserInitialized(USocialUser& InitializedUser);
+	UE_API void HandleMemberConnectionStatusChanged(const FUniqueNetId& ChangedUserId, const EMemberConnectionStatus NewMemberConnectionStatus, const EMemberConnectionStatus PreviousMemberConnectionStatus);
+	UE_API void HandleMemberAttributeChanged(const FUniqueNetId& ChangedUserId, const FString& Attribute, const FString& NewValue, const FString& OldValue);
+	UE_API void OnSocialToolkitCreated(USocialToolkit& Toolkit);
+	UE_API void OnSocialToolkitDestroyed(USocialToolkit& Toolkit);
+	UE_API void OnSocialToolkitLoggedIn(USocialToolkit& Toolkit);
 
 	FOnlinePartyMemberConstPtr OssPartyMember;
 
@@ -300,3 +302,5 @@ namespace UE::OnlineFramework
  */
 PARTY_API void OnPartyMemberInitializeComplete(UPartyMember& InPartyMember, FSimpleDelegate&& InDelegate);
 }
+
+#undef UE_API

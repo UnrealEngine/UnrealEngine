@@ -10,6 +10,8 @@
 
 #include "AnimNode_FootPlacement.generated.h"
 
+#define UE_API ANIMATIONWARPINGRUNTIME_API
+
 struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
@@ -518,7 +520,7 @@ public:
 
 
 USTRUCT(BlueprintInternalUseOnly, Experimental)
-struct ANIMATIONWARPINGRUNTIME_API FAnimNode_FootPlacement : public FAnimNode_SkeletalControlBase
+struct FAnimNode_FootPlacement : public FAnimNode_SkeletalControlBase
 {
 	GENERATED_BODY()
 
@@ -555,24 +557,24 @@ public:
 	FVector BaseTranslationDelta = FVector::ZeroVector;
 
 public:
-	FAnimNode_FootPlacement();
+	UE_API FAnimNode_FootPlacement();
 
 	// FAnimNode_Base interface
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 	// End of FAnimNode_Base interface
 
 	// FAnimNode_SkeletalControlBase interface
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
-	virtual void EvaluateSkeletalControl_AnyThread(
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void EvaluateSkeletalControl_AnyThread(
 		FComponentSpacePoseContext& Output, 
 		TArray<FBoneTransform>& OutBoneTransforms) override;
-	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
+	UE_API virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
 	// End of FAnimNode_SkeletalControlBase
 
 private:
 	// FAnimNode_SkeletalControlBase interface
-	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
+	UE_API virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
 	// End of FAnimNode_SkeletalControlBase interface
 
 	// Gather raw or trivially calculated values from input pose
@@ -715,3 +717,5 @@ private:
 	bool bIsFirstUpdate = false;
 	FGraphTraversalCounter UpdateCounter;
 };
+
+#undef UE_API

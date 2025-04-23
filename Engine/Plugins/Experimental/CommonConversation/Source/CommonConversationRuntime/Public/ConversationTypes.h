@@ -7,6 +7,8 @@
 #include "ConversationNode.h"
 #include "ConversationTypes.generated.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 class UActorComponent;
 class UConversationDatabase;
 class UConversationInstance;
@@ -14,7 +16,7 @@ class UConversationParticipantComponent;
 struct FConversationContext;
 
 USTRUCT()
-struct COMMONCONVERSATIONRUNTIME_API FConversationChoiceData
+struct FConversationChoiceData
 {
 	GENERATED_BODY()
 
@@ -38,7 +40,7 @@ public:
 //};
 
 USTRUCT()
-struct COMMONCONVERSATIONRUNTIME_API FConversationChoiceDataHandle
+struct FConversationChoiceDataHandle
 {
 	GENERATED_BODY()
 
@@ -102,7 +104,7 @@ public:
 	}
 
 	/** Serialize for networking, handles polymorphism */
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 	/** Comparison operator */
 	bool operator==(const FConversationChoiceDataHandle& Other) const
@@ -148,7 +150,7 @@ struct TStructOpsTypeTraits<FConversationChoiceDataHandle> : public TStructOpsTy
  * 
  */
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FConversationParticipantEntry
+struct FConversationParticipantEntry
 {
 	GENERATED_BODY()
 
@@ -171,17 +173,17 @@ public:
  * 
  */
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FConversationParticipants
+struct FConversationParticipants
 {
 	GENERATED_BODY()
 
 public:
 
-	const FConversationParticipantEntry* GetParticipant(FGameplayTag ParticipantID) const;
+	UE_API const FConversationParticipantEntry* GetParticipant(FGameplayTag ParticipantID) const;
 
-	UConversationParticipantComponent* GetParticipantComponent(FGameplayTag ParticipantID) const;
+	UE_API UConversationParticipantComponent* GetParticipantComponent(FGameplayTag ParticipantID) const;
 
-	bool Contains(AActor* PotentialParticipant) const;
+	UE_API bool Contains(AActor* PotentialParticipant) const;
 
 public:
 	UPROPERTY(BlueprintReadWrite, Category=Conversation)
@@ -191,7 +193,7 @@ public:
 //////////////////////////////////////////////////////////////////////
 
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FConversationNodeParameterPair
+struct FConversationNodeParameterPair
 {
 	GENERATED_BODY()
 public:
@@ -222,12 +224,12 @@ inline bool operator!=(const FConversationNodeParameterPair& Lhs, const FConvers
  * one it offered to the user.
  */
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FConversationChoiceReference
+struct FConversationChoiceReference
  {
 	GENERATED_BODY()
 
 public:
-	static const FConversationChoiceReference Empty;
+	static UE_API const FConversationChoiceReference Empty;
 
 	FConversationChoiceReference() {}
 	FConversationChoiceReference(const FGuid& InNodeGUID) : NodeReference(InNodeGUID) { }
@@ -246,7 +248,7 @@ public:
 
 	bool IsValid() const { return NodeReference.IsValid(); }
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 };
 
 inline bool operator==(const FConversationChoiceReference& Lhs, const FConversationChoiceReference& Rhs) { return Lhs.NodeReference == Rhs.NodeReference && Lhs.NodeParameters == Rhs.NodeParameters; }
@@ -255,18 +257,18 @@ inline bool operator!=(const FConversationChoiceReference& Lhs, const FConversat
 //////////////////////////////////////////////////////////////////////
 
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FAdvanceConversationRequest
+struct FAdvanceConversationRequest
 {
 	GENERATED_BODY()
 
 public:
-	static const FAdvanceConversationRequest Any;
+	static UE_API const FAdvanceConversationRequest Any;
 
 	FAdvanceConversationRequest() {}
 	FAdvanceConversationRequest(const FConversationChoiceReference& InChoice) : Choice(InChoice) {}
 
 public:
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 public:
 	UPROPERTY(BlueprintReadWrite, Category=Conversation)
@@ -297,7 +299,7 @@ enum class EConversationChoiceType : uint8
  * The conversation option entry is what we send to the client, one entry per choice.
  */
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FClientConversationOptionEntry
+struct FClientConversationOptionEntry
 {
 	GENERATED_BODY()
 
@@ -343,7 +345,7 @@ public:
 	bool IsChoiceAvailable() const { return ChoiceType != EConversationChoiceType::UserChoiceUnavailable; }
 
 	const FConversationChoiceReference& ToChoiceReference() const { return ChoiceReference; }
-	FAdvanceConversationRequest ToAdvanceConversationRequest(const TArray<FConversationNodeParameterPair>& InUserParameters = TArray<FConversationNodeParameterPair>()) const;
+	UE_API FAdvanceConversationRequest ToAdvanceConversationRequest(const TArray<FConversationNodeParameterPair>& InUserParameters = TArray<FConversationNodeParameterPair>()) const;
 
 	FString GetChoiceDataForKey(const FString& ParamKey) const
 	{
@@ -380,7 +382,7 @@ inline bool operator!=(const FClientConversationOptionEntry& Lhs, const FConvers
  * a stack.  There's no reason the client needs to understand this, so we just store it here.
  */
 USTRUCT()
-struct COMMONCONVERSATIONRUNTIME_API FConversationBranchPoint
+struct FConversationBranchPoint
 {
 	GENERATED_BODY()
 
@@ -400,9 +402,9 @@ public:
 
 //////////////////////////////////////////////////////////////////////
 
-struct COMMONCONVERSATIONRUNTIME_API FConversationBranchPointBuilder : public FNoncopyable
+struct FConversationBranchPointBuilder : public FNoncopyable
 {
-	void AddChoice(const FConversationContext& InContext, FClientConversationOptionEntry&& InChoice);
+	UE_API void AddChoice(const FConversationContext& InContext, FClientConversationOptionEntry&& InChoice);
 	
 	int32 Num() const { return BranchPoints.Num(); }
 	const TArray<FConversationBranchPoint>& GetBranches() const { return BranchPoints; }
@@ -417,7 +419,7 @@ private:
  *
  */
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FClientConversationMessage
+struct FClientConversationMessage
 {
 	GENERATED_BODY()
 
@@ -444,7 +446,7 @@ public:
  *
  */
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FClientConversationMessagePayload
+struct FClientConversationMessagePayload
 {
 	GENERATED_BODY()
 
@@ -466,3 +468,5 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////
+
+#undef UE_API

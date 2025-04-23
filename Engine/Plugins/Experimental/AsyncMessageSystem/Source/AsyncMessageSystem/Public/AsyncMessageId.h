@@ -8,6 +8,8 @@
 
 #include "AsyncMessageId.generated.h"
 
+#define UE_API ASYNCMESSAGESYSTEM_API
+
 /**
  * Represents a single message which can be bound to and queued in the async message system.
  *
@@ -17,7 +19,7 @@
  * Internally this is simply a FGameplayTag, which is how this Message's parent hierarchy is determined.  
  */
 USTRUCT(BlueprintType)
-struct ASYNCMESSAGESYSTEM_API FAsyncMessageId final
+struct FAsyncMessageId final
 {
 	GENERATED_BODY()
 
@@ -31,30 +33,30 @@ public:
 	 * 
 	 * @param MessageName The FName representation of this MessageId
 	 */
-	FAsyncMessageId(const FName MessageName);
+	UE_API FAsyncMessageId(const FName MessageName);
 	
 	/**
 	 * Constructs a FAsyncMessageId from the FName associated with the given Gameplay Tag. 
 	 * 
 	 * @param MessageTag The gameplay tag to construct a Message Id from
 	 */
-	FAsyncMessageId(const FGameplayTag& MessageTag);
+	UE_API FAsyncMessageId(const FGameplayTag& MessageTag);
 	~FAsyncMessageId() = default;
 
 	/**
 	 * @return True if this is a valid MessageId which can be used to bind and queue messages.
 	 */
-	[[nodiscard]] bool IsValid() const;
+	[[nodiscard]] UE_API bool IsValid() const;
 
 	/**
 	 * @return The raw FName which represents this MessageId 
 	 */
-	[[nodiscard]] FName GetMessageName() const;
+	[[nodiscard]] UE_API FName GetMessageName() const;
 
 	/**
 	 * @return FString representation of this MessageId 
 	 */
-	[[nodiscard]] FString ToString() const;
+	[[nodiscard]] UE_API FString ToString() const;
 
 	/**
 	* Returns the parent of this async message. The parent is parsed out of the underlying FName which represents this message by '.' delimeters.
@@ -62,7 +64,7 @@ public:
 	* For example, the parent of "message.id.test" is "message.id" , and the parent of "message.id" is "message". If there are no '.' delimeters in the
 	* message's name then it does not have a parent, and this will return FAsyncMessageId::Invalid
 	*/
-	[[nodiscard]] FAsyncMessageId GetParentMessageId() const;	
+	[[nodiscard]] UE_API FAsyncMessageId GetParentMessageId() const;	
 
 	bool operator==(const FAsyncMessageId& Other) const
 	{
@@ -83,7 +85,7 @@ public:
 	/**
 	 * Represents an invalid message ID which cannot be bound to.
 	 */
-	static const FAsyncMessageId Invalid;
+	static UE_API const FAsyncMessageId Invalid;
 
 	/**
 	 * Walks up the parent heirarchy of the given Startingmessage. This will iterate up the parent message chain
@@ -91,7 +93,7 @@ public:
 	 *
 	 * This does include the given starting message!
 	 */
-	static void WalkMessageHierarchy(const FAsyncMessageId StartingMessage, TFunctionRef<void(const FAsyncMessageId MessageId)> ForEachMessageFunc);
+	static UE_API void WalkMessageHierarchy(const FAsyncMessageId StartingMessage, TFunctionRef<void(const FAsyncMessageId MessageId)> ForEachMessageFunc);
 	
 protected:
 	
@@ -103,3 +105,4 @@ protected:
 };
 
 
+#undef UE_API

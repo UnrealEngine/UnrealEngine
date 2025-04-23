@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "TextureMapFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 
 UENUM(BlueprintType)
 enum class EGeometryScriptPixelSamplingMethod : uint8
@@ -19,7 +21,7 @@ enum class EGeometryScriptPixelSamplingMethod : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSampleTextureOptions
+struct FGeometryScriptSampleTextureOptions
 {
 	GENERATED_BODY()
 public:
@@ -39,8 +41,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_TextureUtils"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_TextureMapFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_TextureUtils"))
+class UGeometryScriptLibrary_TextureMapFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -49,7 +51,7 @@ public:
 	 * Samples the given TextureMap at the list of UV positions and returns the color at each position in ColorList output.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|TextureUtils")
-	static void 
+	static UE_API void 
 	SampleTexture2DAtUVPositions(  
 		FGeometryScriptUVList UVList, 
 		UTexture2D* Texture,
@@ -62,7 +64,7 @@ public:
 	 * This function fetches GPU data before sampling so, depending on your application, it can be inefficient and slow!
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|TextureUtils")
-	static void 
+	static UE_API void 
 	SampleTextureRenderTarget2DAtUVPositions(  
 		FGeometryScriptUVList UVList, 
 		UTextureRenderTarget2D* Texture,
@@ -72,3 +74,5 @@ public:
 
 
 };
+
+#undef UE_API

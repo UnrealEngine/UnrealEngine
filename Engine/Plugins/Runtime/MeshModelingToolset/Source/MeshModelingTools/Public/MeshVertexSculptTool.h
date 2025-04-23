@@ -21,6 +21,8 @@
 #include "Templates/PimplPtr.h"
 #include "MeshVertexSculptTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UMaterialInstanceDynamic;
 class FMeshVertexChangeBuilder;
 class UPreviewMesh;
@@ -32,17 +34,17 @@ class UMeshSculptLayerProperties;
 /**
  * Tool Builder
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshVertexSculptToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UMeshVertexSculptToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 	int32 DefaultPrimaryBrushID = -1;
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 private:
 	static FToolTargetTypeRequirements VSculptTypeRequirements;
 };
@@ -125,8 +127,8 @@ enum class EMeshVertexSculptBrushFilterType : uint8
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UVertexBrushSculptProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVertexBrushSculptProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -165,8 +167,8 @@ public:
 /**
  * Tool Properties for a brush alpha mask
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UVertexBrushAlphaProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVertexBrushAlphaProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -195,8 +197,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshSymmetryProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshSymmetryProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -218,24 +220,24 @@ public:
 /**
  * Mesh Vertex Sculpt Tool Class
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshVertexSculptTool : public UMeshSculptToolBase, public IInteractiveToolManageGeometrySelectionAPI, public IModelingToolExternalDynamicMeshUpdateAPI
+UCLASS(MinimalAPI)
+class UMeshVertexSculptTool : public UMeshSculptToolBase, public IInteractiveToolManageGeometrySelectionAPI, public IModelingToolExternalDynamicMeshUpdateAPI
 {
 	GENERATED_BODY()
 public:
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -245,7 +247,7 @@ public:
 
 	// IInteractiveToolExternalDynamicMeshUpdateAPI methods
 	virtual bool AllowToolMeshUpdates() const override { return !ActiveVertexChange; }
-	virtual void UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegionChangeBase>(FDynamicMesh3&, int32 MeshIdx)> UpdateMesh) override;
+	UE_API virtual void UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegionChangeBase>(FDynamicMesh3&, int32 MeshIdx)> UpdateMesh) override;
 	virtual void ProcessToolMeshes(TFunctionRef<void(const FDynamicMesh3&, int32 MeshIdx)> ProcessMesh) const override
 	{
 		ProcessMesh(*GetSculptMesh(), 0);
@@ -276,21 +278,21 @@ private:
 	TObjectPtr<UMeshSculptLayerProperties> SculptLayerProperties;
 
 public:
-	virtual void IncreaseBrushSpeedAction() override;
-	virtual void DecreaseBrushSpeedAction() override;
+	UE_API virtual void IncreaseBrushSpeedAction() override;
+	UE_API virtual void DecreaseBrushSpeedAction() override;
 
-	virtual void UpdateBrushAlpha(UTexture2D* NewAlpha);
+	UE_API virtual void UpdateBrushAlpha(UTexture2D* NewAlpha);
 
-	virtual void SetActiveBrushType(int32 Identifier);
-	virtual void SetActiveFalloffType(int32 Identifier);
-	virtual void SetRegionFilterType(int32 Identifier);
+	UE_API virtual void SetActiveBrushType(int32 Identifier);
+	UE_API virtual void SetActiveFalloffType(int32 Identifier);
+	UE_API virtual void SetRegionFilterType(int32 Identifier);
 
 	// retrieves a set of FBrushTypeInfos representing the brushes currently available to be enabled
 	virtual TSet<UMeshSculptToolBase::FBrushTypeInfo> GetAvailableBrushTypes() { return GetRegisteredPrimaryBrushTypes(); };
 
-	void SetDefaultPrimaryBrushID(int32 InPrimaryBrushID);
+	UE_API void SetDefaultPrimaryBrushID(int32 InPrimaryBrushID);
 
-	bool CanUpdateBrushType() const;
+	UE_API bool CanUpdateBrushType() const;
 
 	/**
 	* OnDetailsPanelRequestRebuild is broadcast by the tool when it detects it needs to have it's details panel rebuilt outside
@@ -305,28 +307,28 @@ public:
 
 protected:
 	// Overriden by subclasses to choose the brushes they use
-	virtual void RegisterBrushes();
+	UE_API virtual void RegisterBrushes();
 	// Should be overriden by subclasses so that settings are not shared across
 	//  this tool and subclasses.
-	virtual FString GetPropertyCacheIdentifier() const;
+	UE_API virtual FString GetPropertyCacheIdentifier() const;
 
 	// UMeshSculptToolBase API
-	virtual void InitializeIndicator() override;
-	virtual UPreviewMesh* MakeBrushIndicatorMesh(UObject* Parent, UWorld* World) override;
+	UE_API virtual void InitializeIndicator() override;
+	UE_API virtual UPreviewMesh* MakeBrushIndicatorMesh(UObject* Parent, UWorld* World) override;
 
 	virtual UBaseDynamicMeshComponent* GetSculptMeshComponent() override { return DynamicMeshComponent; }
 	virtual FDynamicMesh3* GetBaseMesh() override{ return &BaseMesh; }
 	virtual const FDynamicMesh3* GetBaseMesh() const override{ return &BaseMesh; }
 
-	virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
-	virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) override;
-	bool IsHitTriangleBackFacing(int32 TriangleID, const FDynamicMesh3* QueryMesh);
+	UE_API virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
+	UE_API virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) override;
+	UE_API bool IsHitTriangleBackFacing(int32 TriangleID, const FDynamicMesh3* QueryMesh);
 
-	virtual void UpdateHoverStamp(const FFrame3d& StampFrameWorld) override;
+	UE_API virtual void UpdateHoverStamp(const FFrame3d& StampFrameWorld) override;
 
-	virtual void OnBeginStroke(const FRay& WorldRay) override;
-	virtual void OnEndStroke() override;
-	virtual void OnCancelStroke() override;
+	UE_API virtual void OnBeginStroke(const FRay& WorldRay) override;
+	UE_API virtual void OnEndStroke() override;
+	UE_API virtual void OnCancelStroke() override;
 	// end UMeshSculptToolBase API
 
 protected:
@@ -338,13 +340,13 @@ protected:
 	TObjectPtr<UDynamicMeshComponent> DynamicMeshComponent = nullptr;
 
 	// realtime visualization
-	void OnDynamicMeshComponentChanged(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert);
+	UE_API void OnDynamicMeshComponentChanged(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert);
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
 	UE_DEPRECATED(5.6, "Vertex sculpt now uses an integer for a brush ID to allow custom brush registration")
-	void UpdateBrushType(EMeshVertexSculptBrushType BrushType);
+	UE_API void UpdateBrushType(EMeshVertexSculptBrushType BrushType);
 private:
-	void UpdateBrushType(int32 BrushID);
+	UE_API void UpdateBrushType(int32 BrushID);
 protected:
 
 	TUniquePtr<UE::Geometry::FPolygroupSet> ActiveGroupSet;
@@ -358,13 +360,13 @@ protected:
 	TFuture<bool> UndoUpdateOctreeFuture;
 	TFuture<bool> UndoUpdateBaseMeshFuture;
 	TArray<int> NormalsBuffer;
-	void WaitForPendingUndoRedo();
+	UE_API void WaitForPendingUndoRedo();
 
 	TArray<uint32> OctreeUpdateTempBuffer;
 	TArray<bool> OctreeUpdateTempFlagBuffer;
 	TFuture<void> StampUpdateOctreeFuture;
 	bool bStampUpdatePending = false;
-	void WaitForPendingStampUpdate();
+	UE_API void WaitForPendingStampUpdate();
 
 	TArray<int> RangeQueryTriBuffer;
 	UE::Geometry::FUniqueIndexSet VertexROIBuilder;
@@ -372,12 +374,12 @@ protected:
 	TArray<UE::Geometry::FIndex3i> TriangleROIInBuf;
 	TArray<int> VertexROI;
 	TArray<int> TriangleROIArray;
-	void UpdateROI(const FFrame3d& LocalFrame);
+	UE_API void UpdateROI(const FFrame3d& LocalFrame);
 	UE_DEPRECATED(5.6, "Use the FFrame3d overload instead.")
-	void UpdateROI(const FVector3d& BrushPos);
+	UE_API void UpdateROI(const FVector3d& BrushPos);
 private:
-	void UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame);
-	void PrepROIVertPositionBuffers();
+	UE_API void UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame);
+	UE_API void PrepROIVertPositionBuffers();
 protected:
 	virtual bool RequireConnectivityToHitPointInStamp() const { return false; }
 
@@ -394,8 +396,8 @@ private:
 	int32 PendingStampBrushID = (int32)EMeshVertexSculptBrushType::Smooth;
 protected:
 
-	bool UpdateStampPosition(const FRay& WorldRay);
-	TFuture<void> ApplyStamp();
+	UE_API bool UpdateStampPosition(const FRay& WorldRay);
+	UE_API TFuture<void> ApplyStamp();
 	
 	FVector3d PreviousRayDirection;
 	bool bMouseMoved = false;
@@ -413,29 +415,29 @@ protected:
 	UE::Geometry::FDynamicMeshOctree3 BaseMeshSpatial;
 	TArray<int32> BaseMeshIndexBuffer;
 	bool bCachedFreezeTarget = false;
-	void UpdateBaseMesh(const TSet<int32>* TriangleROI = nullptr);
-	bool GetBaseMeshNearest(int32 VertexID, const FVector3d& Position, double SearchRadius, FVector3d& TargetPosOut, FVector3d& TargetNormalOut);
+	UE_API void UpdateBaseMesh(const TSet<int32>* TriangleROI = nullptr);
+	UE_API bool GetBaseMeshNearest(int32 VertexID, const FVector3d& Position, double SearchRadius, FVector3d& TargetPosOut, FVector3d& TargetNormalOut);
 	TFunction<bool(int32, const FVector3d&, double MaxDist, FVector3d&, FVector3d&)> BaseMeshQueryFunc;
 
 	UE::Geometry::FDynamicMeshOctree3 Octree;
 
-	bool UpdateBrushPosition(const FRay& WorldRay);
+	UE_API bool UpdateBrushPosition(const FRay& WorldRay);
 
 	double SculptMaxFixedHeight = -1.0;
 
 	bool bHaveBrushAlpha = false;
 	UE::Geometry::TImageBuilder<FVector4f> BrushAlphaValues;
 	UE::Geometry::FImageDimensions BrushAlphaDimensions;
-	double SampleBrushAlpha(const FSculptBrushStamp& Stamp, const FVector3d& Position) const;
+	UE_API double SampleBrushAlpha(const FSculptBrushStamp& Stamp, const FVector3d& Position) const;
 
 	TArray<FVector3d> ROIPositionBuffer;
 	TArray<FVector3d> ROIPrevPositionBuffer;
 
 	TPimplPtr<UE::Geometry::FMeshPlanarSymmetry> Symmetry;
 	bool bMeshSymmetryIsValid = false;
-	void TryToInitializeSymmetry();
+	UE_API void TryToInitializeSymmetry();
 	friend class FVertexSculptNonSymmetricChange;
-	virtual void UndoRedo_RestoreSymmetryPossibleState(bool bSetToValue);
+	UE_API virtual void UndoRedo_RestoreSymmetryPossibleState(bool bSetToValue);
 
 	bool bApplySymmetry = false;
 	TArray<int> SymmetricVertexROI;
@@ -443,8 +445,8 @@ protected:
 	TArray<FVector3d> SymmetricROIPrevPositionBuffer;
 
 	FMeshVertexChangeBuilder* ActiveVertexChange = nullptr;
-	void BeginChange();
-	void EndChange();
+	UE_API void BeginChange();
+	UE_API void EndChange();
 
 	int32 DefaultPrimaryBrushID = -1;
 
@@ -454,9 +456,10 @@ protected:
 
 private:
 	// Assumes that brush is currently aligned to hit normal
-	void RealignBrush(FMeshSculptBrushOp::EStampAlignmentType AlignmentType);
+	UE_API void RealignBrush(FMeshSculptBrushOp::EStampAlignmentType AlignmentType);
 
 	double InitialBoundsMaxDim = 0;
 };
 
 
+#undef UE_API

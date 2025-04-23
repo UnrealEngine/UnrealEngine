@@ -8,13 +8,15 @@
 #include "Polygroups/PolygroupSet.h"
 #include "PolygroupLayersProperties.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
 /**
  * Basic Tool Property Set that allows for selecting from a list of FNames (that we assume are Polygroup Layers)
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UPolygroupLayersProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolygroupLayersProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -31,15 +33,16 @@ public:
 	UPROPERTY(meta = (TransientToolProperty))
 	TArray<FString> GroupLayersList;
 
-	void InitializeGroupLayers(const FDynamicMesh3* Mesh);
+	UE_API void InitializeGroupLayers(const FDynamicMesh3* Mesh);
 
-	void InitializeGroupLayers(const TSet<FName>& LayerNames);
+	UE_API void InitializeGroupLayers(const TSet<FName>& LayerNames);
 
 	// return true if any option other than "Default" is selected
-	bool HasSelectedPolygroup() const;
+	UE_API bool HasSelectedPolygroup() const;
 
-	void SetSelectedFromPolygroupIndex(int32 Index);
+	UE_API void SetSelectedFromPolygroupIndex(int32 Index);
 
-	UE::Geometry::FPolygroupLayer GetSelectedLayer(const FDynamicMesh3& FromMesh);
+	UE_API UE::Geometry::FPolygroupLayer GetSelectedLayer(const FDynamicMesh3& FromMesh);
 };
 
+#undef UE_API

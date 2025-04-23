@@ -13,6 +13,8 @@
 
 #include "AudioModulationStatics.generated.h"
 
+#define UE_API AUDIOMODULATION_API
+
 // Forward Declarations
 class USoundModulationWatcher;
 
@@ -23,8 +25,8 @@ namespace AudioModulation
 } // namespace AudioModulation
 
 
-UCLASS()
-class AUDIOMODULATION_API UAudioModulationStatics : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UAudioModulationStatics : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 
@@ -32,12 +34,12 @@ public:
 	/**
 	 * Returns world associated with provided context object
 	 */
-	static UWorld* GetAudioWorld(const UObject* WorldContextObject);
+	static UE_API UWorld* GetAudioWorld(const UObject* WorldContextObject);
 
 	/**
 	 * Returns modulation implementation associated with the provided world
 	 */
-	static AudioModulation::FAudioModulationManager* GetModulation(UWorld* World);
+	static UE_API AudioModulation::FAudioModulationManager* GetModulation(UWorld* World);
 
 	/** Manually activates a modulation bus. If called, deactivation will only occur
 	 * if bus is manually deactivated or destroyed (i.e. will not deactivate
@@ -48,7 +50,7 @@ public:
 		WorldContext = "WorldContextObject",
 		DeprecatedFunction="Note", DeprecationMessage="To manually control the activation state of a modulator, use CreateModulationDestination.")
 	)
-	static void ActivateBus(const UObject* WorldContextObject, USoundControlBus* Bus);
+	static UE_API void ActivateBus(const UObject* WorldContextObject, USoundControlBus* Bus);
 
 	/** Manually activates a bus modulator mix. If called, deactivation will only occur
 	 * if mix is manually deactivated and not referenced or destroyed (i.e. will not deactivate
@@ -59,7 +61,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation modulator")
 	)
-	static void ActivateBusMix(const UObject* WorldContextObject, USoundControlBusMix* Mix);
+	static UE_API void ActivateBusMix(const UObject* WorldContextObject, USoundControlBusMix* Mix);
 
 	/** Manually activates a modulation generator. If called, deactivation will only occur
 	 * if generator is manually deactivated and not referenced or destroyed (i.e. will not deactivate
@@ -71,7 +73,7 @@ public:
 		WorldContext = "WorldContextObject",
 		DeprecatedFunction="Note", DeprecationMessage="To manually control the activation state of a modulator, use CreateModulationDestination.")
 	)
-	static void ActivateGenerator(const UObject* WorldContextObject, USoundModulationGenerator* Generator);
+	static UE_API void ActivateGenerator(const UObject* WorldContextObject, USoundModulationGenerator* Generator);
 
 	/** Creates a modulation bus with the provided default value.
 	 * @param Name - Name of bus
@@ -86,7 +88,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "make modulation LPF modulator")
 	)
-	static UPARAM(DisplayName = "Bus") USoundControlBus* CreateBus(UObject* WorldContextObject, FName Name, USoundModulationParameter* Parameter, bool Activate = false);
+	static UE_API UPARAM(DisplayName = "Bus") USoundControlBus* CreateBus(UObject* WorldContextObject, FName Name, USoundModulationParameter* Parameter, bool Activate = false);
 
 	/* Create a mix with stages created for each provided bus that are initialized to the supplied value and timing parameters.
 	 * @param Buses - Buses to assign stages within new mix to
@@ -99,7 +101,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "make modulation modulator stage")
 	)
-	static UPARAM(DisplayName = "Mix") USoundControlBusMix* CreateBusMixFromValue(
+	static UE_API UPARAM(DisplayName = "Mix") USoundControlBusMix* CreateBusMixFromValue(
 		const UObject* WorldContextObject,
 		FName Name,
 		const TArray<USoundControlBus*>& Buses,
@@ -119,7 +121,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "make modulation modulator stage")
 	)
-	static UPARAM(DisplayName = "Stage") FSoundControlBusMixStage CreateBusMixStage(
+	static UE_API UPARAM(DisplayName = "Stage") FSoundControlBusMixStage CreateBusMixStage(
 		const UObject* WorldContextObject,
 		USoundControlBus* Bus,
 		float Value,
@@ -138,7 +140,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "make modulation modulator")
 	)
-	static UPARAM(DisplayName = "BusMix") USoundControlBusMix* CreateBusMix(
+	static UE_API UPARAM(DisplayName = "BusMix") USoundControlBusMix* CreateBusMix(
 		UObject* WorldContextObject,
 		FName Name, 
 		TArray<FSoundControlBusMixStage> Stages,
@@ -154,7 +156,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "make modulator")
 	)
-	static UPARAM(DisplayName = "Parameter") USoundModulationParameter* CreateModulationParameter(
+	static UE_API UPARAM(DisplayName = "Parameter") USoundModulationParameter* CreateModulationParameter(
 		UObject* WorldContextObject,
 		FName Name,
 		TSubclassOf<USoundModulationParameter> ParamClass,
@@ -169,7 +171,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "make modulator")
 	)
-	static UPARAM(DisplayName = "Generator") USoundModulationGeneratorEnvelopeFollower* CreateEnvelopeFollowerGenerator(
+	static UE_API UPARAM(DisplayName = "Generator") USoundModulationGeneratorEnvelopeFollower* CreateEnvelopeFollowerGenerator(
 		UObject* WorldContextObject,
 		FName Name,
 		FEnvelopeFollowerGeneratorParams Params);
@@ -183,7 +185,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "make modulator")
 	)
-		static UPARAM(DisplayName = "Generator") USoundModulationGeneratorLFO* CreateLFOGenerator(
+		static UE_API UPARAM(DisplayName = "Generator") USoundModulationGeneratorLFO* CreateLFOGenerator(
 			UObject* WorldContextObject,
 			FName Name,
 			FSoundModulationLFOParams Params);
@@ -197,7 +199,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "make modulator")
 	)
-	static UPARAM(DisplayName = "Generator") USoundModulationGeneratorADEnvelope* CreateADEnvelopeGenerator(
+	static UE_API UPARAM(DisplayName = "Generator") USoundModulationGeneratorADEnvelope* CreateADEnvelopeGenerator(
 		UObject* WorldContextObject,
 		FName Name,
 		const FSoundModulationADEnvelopeParams& Params);
@@ -207,7 +209,7 @@ public:
 	 * processing thread.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", meta = (WorldContext = "WorldContextObject", Keywords = "modulator watch watcher"))
-	static UPARAM(DisplayName = "Destination") UAudioModulationDestination* CreateModulationDestination(
+	static UE_API UPARAM(DisplayName = "Destination") UAudioModulationDestination* CreateModulationDestination(
 		UObject* WorldContextObject,
 		FName Name,
 		USoundModulatorBase* Modulator);
@@ -220,7 +222,7 @@ public:
 		WorldContext = "WorldContextObject",
 		DeprecatedFunction="Note", DeprecationMessage="To manually control the activation state of a modulator, use CreateModulationDestination.")
 	)
-	static void DeactivateBus(const UObject* WorldContextObject, USoundControlBus* Bus);
+	static UE_API void DeactivateBus(const UObject* WorldContextObject, USoundControlBus* Bus);
 
 	/** Deactivates a modulation bus mix. Does nothing if an instance of the provided bus mix is already inactive.
 	 * @param BusMix - Mix to deactivate
@@ -229,7 +231,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation modulator")
 	)
-	static void DeactivateBusMix(const UObject* WorldContextObject, USoundControlBusMix* Mix);
+	static UE_API void DeactivateBusMix(const UObject* WorldContextObject, USoundControlBusMix* Mix);
 
 	/** Deactivates a modulation generator. Does nothing if an instance of the provided generator is already inactive.
 	 * @param Generator - Generator to activate
@@ -240,7 +242,7 @@ public:
 		WorldContext = "WorldContextObject",
 		DeprecatedFunction="Note", DeprecationMessage="To manually control the activation state of a modulator, use CreateModulationDestination.")
 	)
-	static void DeactivateGenerator(const UObject* WorldContextObject, USoundModulationGenerator* Generator);
+	static UE_API void DeactivateGenerator(const UObject* WorldContextObject, USoundModulationGenerator* Generator);
 
 	/** Returns whether or not a Control Bus Mix is currently active.
 	 * @param Mix - the Control Bus Mix to check.
@@ -250,7 +252,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "bus modulation modulator generator")
 		)
-	static UPARAM(DisplayName = "Is Active") bool IsControlBusMixActive(const UObject * WorldContextObject, USoundControlBusMix * Mix);
+	static UE_API UPARAM(DisplayName = "Is Active") bool IsControlBusMixActive(const UObject * WorldContextObject, USoundControlBusMix * Mix);
 
 	/** Saves control bus mix to a profile, serialized to an ini file.  If mix is loaded, uses current proxy's state.
 	 * If not, uses default UObject representation.
@@ -262,7 +264,7 @@ public:
 		AdvancedDisplay = "2",
 		Keywords = "serialize modulation modulator ini")
 	)
-	static void SaveMixToProfile(const UObject* WorldContextObject, USoundControlBusMix* Mix, int32 ProfileIndex = 0);
+	static UE_API void SaveMixToProfile(const UObject* WorldContextObject, USoundControlBusMix* Mix, int32 ProfileIndex = 0);
 
 	/** Loads control bus mix from a profile into UObject mix definition, deserialized from an ini file.
 	 * @param BusMix - Mix object to deserialize profile .ini to.
@@ -275,7 +277,7 @@ public:
 		AdvancedDisplay = "2",
 		Keywords = "deserialize modulation modulator ini")
 	)
-	static UPARAM(DisplayName = "Stages") TArray<FSoundControlBusMixStage> LoadMixFromProfile(const UObject* WorldContextObject, USoundControlBusMix* Mix, bool bActivate = true, int32 ProfileIndex = 0);
+	static UE_API UPARAM(DisplayName = "Stages") TArray<FSoundControlBusMixStage> LoadMixFromProfile(const UObject* WorldContextObject, USoundControlBusMix* Mix, bool bActivate = true, int32 ProfileIndex = 0);
 
 	/** Sets a Control Bus Mix with the provided stage data, if the stages
 	 *  are provided in an active instance proxy of the mix. 
@@ -290,7 +292,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation modulator stage")
 	)
-	static void UpdateMix(const UObject* WorldContextObject, USoundControlBusMix* Mix, TArray<FSoundControlBusMixStage> Stages, float FadeTime = -1.0f);
+	static UE_API void UpdateMix(const UObject* WorldContextObject, USoundControlBusMix* Mix, TArray<FSoundControlBusMixStage> Stages, float FadeTime = -1.0f);
 
 	/** Sets a Global Control Bus Mix with a single stage associated with the provided Bus to the given float value.  This call should
 	 * be reserved for buses that are to be always active. It is *NOT* recommended for transient buses, as not calling clear can keep
@@ -304,7 +306,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation modulator stage")
 	)
-	static void SetGlobalBusMixValue(const UObject* WorldContextObject, USoundControlBus* Bus, float Value, float FadeTime = -1.0f);
+	static UE_API void SetGlobalBusMixValue(const UObject* WorldContextObject, USoundControlBus* Bus, float Value, float FadeTime = -1.0f);
 
 	/** Clears global control bus mix if set, using the applied fade time to return to the provided bus's parameter default value.
 	 * @param Bus - Bus associated with mix to update
@@ -315,7 +317,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation modulator stage")
 	)
-	static void ClearGlobalBusMixValue(const UObject* WorldContextObject, USoundControlBus* Bus, float FadeTime = -1.0f);
+	static UE_API void ClearGlobalBusMixValue(const UObject* WorldContextObject, USoundControlBus* Bus, float FadeTime = -1.0f);
 
 	/** Clears all global control bus mix values if set, using the applied fade time to return all to their respective bus's parameter default value.
 	 * @param FadeTime - Fade time to user when interpolating between current value and new values.
@@ -325,7 +327,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation modulator stage")
 	)
-	static void ClearAllGlobalBusMixValues(const UObject* WorldContextObject, float FadeTime = -1.0f);
+	static UE_API void ClearAllGlobalBusMixValues(const UObject* WorldContextObject, float FadeTime = -1.0f);
 
 	/** Deactivates all currently active Control Bus Mixes. This includes the Global Control Bus Mixes.
 	 */
@@ -333,7 +335,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation modulator stage")
 	)
-	static void DeactivateAllBusMixes(const UObject* WorldContextObject);
+	static UE_API void DeactivateAllBusMixes(const UObject* WorldContextObject);
 
 	/** Sets filtered stages of a given class to a provided target value for active instance of mix.
 	 * Does not update UObject definition of mix.
@@ -349,7 +351,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "control class modulation modulator stage value")
 	)
-	static void UpdateMixByFilter(
+	static UE_API void UpdateMixByFilter(
 		const UObject* WorldContextObject,
 		USoundControlBusMix* Mix,
 		FString AddressFilter,
@@ -369,7 +371,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "set modulation modulator")
 	)
-	static void UpdateMixFromObject(const UObject* WorldContextObject, USoundControlBusMix* Mix, float FadeTime = -1.0f);
+	static UE_API void UpdateMixFromObject(const UObject* WorldContextObject, USoundControlBusMix* Mix, float FadeTime = -1.0f);
 
 	/** Commits updates from a UObject definition of a modulator (e.g. Bus, Bus Mix, Generator)
 	 *  to active instance in audio thread (ignored if modulator type has not been activated).
@@ -379,7 +381,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "set control bus mix modulation modulator generator")
 	)
-	static void UpdateModulator(const UObject* WorldContextObject, USoundModulatorBase* Modulator);
+	static UE_API void UpdateModulator(const UObject* WorldContextObject, USoundModulatorBase* Modulator);
 	
 	/** Gets the (normalized) value of the given modulator. 
 	 * @return Value - The current value of the modulator. If the modulator is not active, returns 1.0.
@@ -388,7 +390,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation generator bus")
 	)
-	static UPARAM(DisplayName = "Value") float GetModulatorValue(const UObject* WorldContextObject, USoundModulatorBase* Modulator);
+	static UE_API UPARAM(DisplayName = "Value") float GetModulatorValue(const UObject* WorldContextObject, USoundModulatorBase* Modulator);
 	
 	/** Gets the list of modulators currently applied to a Modulation Destination.
 	* @param Destination - The Modulation Destination.
@@ -398,5 +400,7 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation generator bus")
 	)
-	static UPARAM(DisplayName = "Modulators") TSet<USoundModulatorBase*> GetModulatorsFromDestination(const FSoundModulationDestinationSettings& Destination);
+	static UE_API UPARAM(DisplayName = "Modulators") TSet<USoundModulatorBase*> GetModulatorsFromDestination(const FSoundModulationDestinationSettings& Destination);
 };
+
+#undef UE_API

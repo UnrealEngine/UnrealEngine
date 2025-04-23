@@ -11,7 +11,7 @@ class SWidget;
  *
  * OnlineSubsystemFacebook for Windows requires this
  */
-class LOGINFLOW_API ILoginFlowManager
+class ILoginFlowManager
 	: public TSharedFromThis<ILoginFlowManager>
 {
 public:

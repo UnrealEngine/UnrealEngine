@@ -9,6 +9,8 @@
 #include "WaterCurveSettings.h"
 #include "WaterBodyIslandActor.generated.h"
 
+#define UE_API WATER_API
+
 class UWaterSplineComponent;
 struct FOnWaterSplineDataChangedParams;
 class USplineMeshComponent;
@@ -39,8 +41,8 @@ struct FOnWaterBodyIslandChangedParams
 
 // ----------------------------------------------------------------------------------
 
-UCLASS(Blueprintable)
-class WATER_API AWaterBodyIsland : public AActor, public IWaterBrushActorInterface
+UCLASS(MinimalAPI, Blueprintable)
+class AWaterBodyIsland : public AActor, public IWaterBrushActorInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -55,32 +57,32 @@ public:
 	virtual const FWaterCurveSettings& GetWaterCurveSettings() const { return WaterCurveSettings; }
 	virtual const FWaterBodyHeightmapSettings& GetWaterHeightmapSettings() const override { return WaterHeightmapSettings; }
 	virtual const TMap<FName, FWaterBodyWeightmapSettings>& GetLayerWeightmapSettings() const override { return WaterWeightmapSettings; }
-	virtual ETextureRenderTargetFormat GetBrushRenderTargetFormat() const override;
-	virtual void GetBrushRenderDependencies(TSet<UObject*>& OutDependencies) const override;
+	UE_API virtual ETextureRenderTargetFormat GetBrushRenderTargetFormat() const override;
+	UE_API virtual void GetBrushRenderDependencies(TSet<UObject*>& OutDependencies) const override;
 #endif //WITH_EDITOR
 	//~ End IWaterBrushActorInterface interface
 	
 	//~ Begin AActor Interface
 #if WITH_EDITOR
-	virtual void PostEditMove(bool bFinished) override;
-	virtual void PostEditUndo() override;
-	virtual void PostEditImport() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditMove(bool bFinished) override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	// ~End AActor Interface
 
 	UFUNCTION(BlueprintCallable, Category=Water)
 	UWaterSplineComponent* GetWaterSpline() const { return SplineComp; }
 
-	void UpdateHeight();
+	UE_API void UpdateHeight();
 
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 	
 #if WITH_EDITOR
-	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
-	void UpdateOverlappingWaterBodyComponents();
-	void UpdateActorIcon();
+	UE_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
+	UE_API void UpdateOverlappingWaterBodyComponents();
+	UE_API void UpdateActorIcon();
 #endif // WITH_EDITOR
 
 	UPROPERTY(Category = Terrain, EditAnywhere, BlueprintReadWrite)
@@ -98,13 +100,13 @@ public:
 #endif
 
 protected:
-	virtual void Destroyed() override;
+	UE_API virtual void Destroyed() override;
 
 #if WITH_EDITOR
-	void UpdateAll(const FOnWaterBodyIslandChangedParams& InParams);
+	UE_API void UpdateAll(const FOnWaterBodyIslandChangedParams& InParams);
 	
-	void OnWaterSplineDataChanged(const FOnWaterSplineDataChangedParams& InParams);
-	void OnWaterBodyIslandChanged(const FOnWaterBodyIslandChangedParams& InParams);
+	UE_API void OnWaterSplineDataChanged(const FOnWaterSplineDataChangedParams& InParams);
+	UE_API void OnWaterBodyIslandChanged(const FOnWaterBodyIslandChangedParams& InParams);
 
 #endif
 
@@ -115,3 +117,5 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = Water, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UWaterSplineComponent> SplineComp;
 };
+
+#undef UE_API

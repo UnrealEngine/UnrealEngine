@@ -6,6 +6,8 @@
 #include "RootMotionModifier.h"
 #include "RootMotionModifier_AdjustmentBlendWarp.generated.h"
 
+#define UE_API MOTIONWARPING_API
+
 class ACharacter;
 template <class PoseType> struct FCSPose;
 
@@ -45,8 +47,8 @@ struct FMotionDeltaTrackContainer
 };
 
 // EXPERIMENTAL: Marked with 'hidedropdown' to prevent it from showing up in the UI since it is not ready for production.
-UCLASS(hidedropdown, meta = (DisplayName = "Adjustment Blend Warp"))
-class MOTIONWARPING_API URootMotionModifier_AdjustmentBlendWarp : public URootMotionModifier_Warp
+UCLASS(MinimalAPI, hidedropdown, meta = (DisplayName = "Adjustment Blend Warp"))
+class URootMotionModifier_AdjustmentBlendWarp : public URootMotionModifier_Warp
 {
 	GENERATED_BODY()
 
@@ -58,20 +60,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	TArray<FName> IKBones;
 
-	URootMotionModifier_AdjustmentBlendWarp(const FObjectInitializer& ObjectInitializer);
+	UE_API URootMotionModifier_AdjustmentBlendWarp(const FObjectInitializer& ObjectInitializer);
 
-	virtual void OnTargetTransformChanged() override;
-	virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) override;
+	UE_API virtual void OnTargetTransformChanged() override;
+	UE_API virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) override;
 
-	void GetIKBoneTransformAndAlpha(FName BoneName, FTransform& OutTransform, float& OutAlpha) const;
+	UE_API void GetIKBoneTransformAndAlpha(FName BoneName, FTransform& OutTransform, float& OutAlpha) const;
 
 	//UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	static URootMotionModifier_AdjustmentBlendWarp* AddRootMotionModifierAdjustmentBlendWarp(UMotionWarpingComponent* InMotionWarpingComp, const UAnimSequenceBase* InAnimation, float InStartTime, float InEndTime,
+	static UE_API URootMotionModifier_AdjustmentBlendWarp* AddRootMotionModifierAdjustmentBlendWarp(UMotionWarpingComponent* InMotionWarpingComp, const UAnimSequenceBase* InAnimation, float InStartTime, float InEndTime,
 		FName InWarpTargetName, EWarpPointAnimProvider InWarpPointAnimProvider, FTransform InWarpPointAnimTransform, FName InWarpPointAnimBoneName,
 		bool bInWarpTranslation, bool bInIgnoreZAxis, bool bInWarpRotation, bool bInWarpIKBones, const TArray<FName>& InIKBones);
 
 	//UFUNCTION(BlueprintPure, Category = "Motion Warping")
-	static void GetAdjustmentBlendIKBoneTransformAndAlpha(ACharacter* Character, FName BoneName, FTransform& OutTransform, float& OutAlpha);
+	static UE_API void GetAdjustmentBlendIKBoneTransformAndAlpha(ACharacter* Character, FName BoneName, FTransform& OutTransform, float& OutAlpha);
 
 protected:
 
@@ -87,19 +89,21 @@ protected:
 	UPROPERTY()
 	FAnimSequenceTrackContainer Result;
 
-	void PrecomputeWarpedTracks();
+	UE_API void PrecomputeWarpedTracks();
 
-	FTransform ExtractWarpedRootMotion() const;
+	UE_API FTransform ExtractWarpedRootMotion() const;
 
-	void ExtractBoneTransformAtTime(FTransform& OutTransform, const FName& BoneName, float Time) const;
-	void ExtractBoneTransformAtTime(FTransform& OutTransform, int32 TrackIndex, float Time) const;
-	void ExtractBoneTransformAtFrame(FTransform& OutTransform, int32 TrackIndex, int32 Frame) const;
+	UE_API void ExtractBoneTransformAtTime(FTransform& OutTransform, const FName& BoneName, float Time) const;
+	UE_API void ExtractBoneTransformAtTime(FTransform& OutTransform, int32 TrackIndex, float Time) const;
+	UE_API void ExtractBoneTransformAtFrame(FTransform& OutTransform, int32 TrackIndex, int32 Frame) const;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	void DrawDebugWarpedTracks(float DrawDuration) const;
+	UE_API void DrawDebugWarpedTracks(float DrawDuration) const;
 #endif
 
-	static void ExtractMotionDeltaFromRange(const FBoneContainer& BoneContainer, const UAnimSequenceBase* Animation, float StartTime, float EndTime, float SampleRate, FMotionDeltaTrackContainer& OutMotionDeltaTracks);
+	static UE_API void ExtractMotionDeltaFromRange(const FBoneContainer& BoneContainer, const UAnimSequenceBase* Animation, float StartTime, float EndTime, float SampleRate, FMotionDeltaTrackContainer& OutMotionDeltaTracks);
 
-	static void AdjustmentBlendWarp(const FBoneContainer& BoneContainer, const FCSPose<FCompactPose>& AdditivePose, const FMotionDeltaTrackContainer& MotionDeltaTracks, FAnimSequenceTrackContainer& Output);
+	static UE_API void AdjustmentBlendWarp(const FBoneContainer& BoneContainer, const FCSPose<FCompactPose>& AdditivePose, const FMotionDeltaTrackContainer& MotionDeltaTracks, FAnimSequenceTrackContainer& Output);
 };
+
+#undef UE_API

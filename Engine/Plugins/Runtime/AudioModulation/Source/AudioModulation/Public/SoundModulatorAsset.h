@@ -14,7 +14,7 @@ namespace AudioModulation
 	extern const FText AUDIOMODULATION_API PluginNodeCategory;
 	extern const FText AUDIOMODULATION_API PluginNodeMissingPrompt;
 
-	class AUDIOMODULATION_API FSoundModulatorAsset
+	class FSoundModulatorAsset
 	{
 		FSoundModulatorAssetProxyPtr Proxy;
 
@@ -38,7 +38,7 @@ namespace AudioModulation
 			return *this;
 		}
 
-		FSoundModulatorAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
+		AUDIOMODULATION_API FSoundModulatorAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
 
 		Audio::FModulatorId GetModulatorId() const
 		{
@@ -80,7 +80,7 @@ namespace AudioModulation
 		}
 	};
 
-	class AUDIOMODULATION_API FSoundModulationParameterAsset
+	class FSoundModulationParameterAsset
 	{
 		FSoundModulationParameterAssetProxyPtr Proxy;
 
@@ -88,7 +88,7 @@ namespace AudioModulation
 		FSoundModulationParameterAsset() = default;
 		FSoundModulationParameterAsset(const FSoundModulationParameterAsset& InOther) = default;
 		FSoundModulationParameterAsset(FSoundModulationParameterAsset&& InOther) = default;
-		FSoundModulationParameterAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
+		AUDIOMODULATION_API FSoundModulationParameterAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
 
 		FSoundModulationParameterAsset& operator=(const FSoundModulationParameterAsset& InOther) = default;
 		FSoundModulationParameterAsset& operator=(FSoundModulationParameterAsset && InOther) = default;

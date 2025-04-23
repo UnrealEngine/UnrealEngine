@@ -9,6 +9,8 @@
 #include "IPAddressSteam.h"
 #include "SocketSubsystemSteamIPPackage.h"
 
+#define UE_API SOCKETSUBSYSTEMSTEAMIP_API
+
 class FSocketSteam;
 class ISteamNetworking;
 struct P2PSessionState_t;
@@ -30,12 +32,12 @@ extern void DestroySteamSocketSubsystem();
 /**
  * Windows specific socket subsystem implementation
  */
-class SOCKETSUBSYSTEMSTEAMIP_API FSocketSubsystemSteam : public ISocketSubsystem, public FTSTickerObjectBase, public FSelfRegisteringExec
+class FSocketSubsystemSteam : public ISocketSubsystem, public FTSTickerObjectBase, public FSelfRegisteringExec
 {
 protected:
 
 	/** Single instantiation of this subsystem */
-	static FSocketSubsystemSteam* SocketSingleton;
+	static UE_API FSocketSubsystemSteam* SocketSingleton;
 
 	/** Tracks existing Steamworks sockets, for connection failure/timeout resolution */
 	TArray<class FSocketSteam*> SteamSockets;
@@ -146,7 +148,7 @@ PACKAGE_SCOPE:
 	/**
 	 * Performs Windows specific socket clean up
 	 */
-	static void Destroy();
+	static UE_API void Destroy();
 
 	/**
 	 * Iterate through the pending dead connections and permanently remove any that have been around
@@ -154,35 +156,35 @@ PACKAGE_SCOPE:
 	 *
 	 * @param bSkipLinger skips the timeout reserved for lingering connection information to a race condition
 	 */
-	void CleanupDeadConnections(bool bSkipLinger);
+	UE_API void CleanupDeadConnections(bool bSkipLinger);
 
 	/**
 	 * Associate the game server steam id with any sockets that were created prior to successful login
 	 *
 	 * @param GameServerId id assigned to this game server
 	 */
-	void FixupSockets(const CSteamID& GameServerId);
+	UE_API void FixupSockets(const CSteamID& GameServerId);
 
 	/**
 	 * Adds a steam connection for tracking
 	 *
 	 * @param Connection The connection to add for tracking
 	 */
-	void RegisterConnection(class USteamNetConnection* Connection);
+	UE_API void RegisterConnection(class USteamNetConnection* Connection);
 
 	/**
 	 * Removes a steam connection from tracking
 	 *
 	 * @param Connection The connection to remove from tracking
 	 */
-	void UnregisterConnection(class USteamNetConnection* Connection);
+	UE_API void UnregisterConnection(class USteamNetConnection* Connection);
 
 	/**
 	 * Notification from the Steam event layer that a remote connection has completely failed
 	 * 
 	 * @param RemoteId failure address
 	 */
-	void ConnectFailure(const CSteamID& RemoteId);
+	UE_API void ConnectFailure(const CSteamID& RemoteId);
 
 	/**
 	 * Potentially accept an incoming connection from a Steam P2P request
@@ -192,7 +194,7 @@ PACKAGE_SCOPE:
 	 * 
 	 * @return true if accepted, false otherwise
 	 */
-	bool AcceptP2PConnection(ISteamNetworking* SteamNetworkingPtr, const CSteamID& RemoteId);
+	UE_API bool AcceptP2PConnection(ISteamNetworking* SteamNetworkingPtr, const CSteamID& RemoteId);
 
 	/**
 	 * Add/update a Steam P2P connection as being recently accessed
@@ -203,7 +205,7 @@ PACKAGE_SCOPE:
      *
      * @return true if the connection is active, false if this is in the dead connections list
 	 */
-	bool P2PTouch(ISteamNetworking* SteamNetworkingPtr, const CSteamID& SessionId, int32 ChannelId = -1);
+	UE_API bool P2PTouch(ISteamNetworking* SteamNetworkingPtr, const CSteamID& SessionId, int32 ChannelId = -1);
 
 	/**
 	 * Remove a Steam P2P session from tracking and close the connection
@@ -211,7 +213,7 @@ PACKAGE_SCOPE:
 	 * @param SessionId P2P session to remove
 	 * @param Channel channel to close, -1 to close all communication
 	 */
-	void P2PRemove(const CSteamID& SessionId, int32 Channel = -1);
+	UE_API void P2PRemove(const CSteamID& SessionId, int32 Channel = -1);
 
 	/**
 	 * Checks to see if a Steam P2P Connection is pending close on the given channel.
@@ -222,7 +224,7 @@ PACKAGE_SCOPE:
 	 * @param SessionId the user id tied to the session disconnection
 	 * @param Channel the communications channel id for the user if it exists
 	 */
-	bool IsConnectionPendingRemoval(const CSteamID& SteamId, int32 Channel);
+	UE_API bool IsConnectionPendingRemoval(const CSteamID& SteamId, int32 Channel);
 
 	/**
 	 * Determines if the SocketSubsystemSteam should override the platform
@@ -236,19 +238,19 @@ PACKAGE_SCOPE:
 	 *
 	 * @return if SteamNetworking should be the default socketsubsystem.
 	 */
-	bool ShouldOverrideDefaultSubsystem() const;
+	UE_API bool ShouldOverrideDefaultSubsystem() const;
 
 	/**
 	 * Dumps the Steam P2P networking information for a given session state
 	 *
 	 * @param SessionInfo struct from Steam call to GetP2PSessionState
 	 */
-	void DumpSteamP2PSessionInfo(P2PSessionState_t& SessionInfo);
+	UE_API void DumpSteamP2PSessionInfo(P2PSessionState_t& SessionInfo);
 
 	/**
 	 * Dumps all connection information for each user connection over SteamNet.
 	 */
-	void DumpAllOpenSteamSessions();
+	UE_API void DumpAllOpenSteamSessions();
 
 
 
@@ -304,12 +306,12 @@ public:
 	 *
 	 * @return true if initialized ok, false otherwise
 	 */
-	virtual bool Init(FString& Error) override;
+	UE_API virtual bool Init(FString& Error) override;
 
 	/**
 	 * Performs platform specific socket clean up
 	 */
-	virtual void Shutdown() override;
+	UE_API virtual void Shutdown() override;
 
 	/**
 	 * Creates a socket
@@ -321,14 +323,14 @@ public:
 	 * @return the new socket or NULL if failed
 	 */
 
-	virtual class FSocket* CreateSocket(const FName& SocketType, const FString& SocketDescription, const FName& ProtocolType) override;
+	UE_API virtual class FSocket* CreateSocket(const FName& SocketType, const FString& SocketDescription, const FName& ProtocolType) override;
 
 	/**
 	 * Cleans up a socket class
 	 *
 	 * @param Socket the socket object to destroy
 	 */
-	virtual void DestroySocket(class FSocket* Socket) override;
+	UE_API virtual void DestroySocket(class FSocket* Socket) override;
 
 	/**
 	 * Gets the address information of the given hostname and outputs it into an array of resolvable addresses.
@@ -345,7 +347,7 @@ public:
 	 *
 	 * @return the array of results from GetAddrInfo
 	 */
-	virtual FAddressInfoResult GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName = nullptr,
+	UE_API virtual FAddressInfoResult GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName = nullptr,
 		EAddressInfoFlags QueryFlags = EAddressInfoFlags::Default,
 		const FName ProtocolTypeName = NAME_None,
 		ESocketType SocketType = ESocketType::SOCKTYPE_Unknown) override;
@@ -365,7 +367,7 @@ public:
 	 *
 	 * @return The FInternetAddr of the given string address. This will point to nullptr on failure.
 	 */
-	virtual TSharedPtr<FInternetAddr> GetAddressFromString(const FString& IPAddress) override;
+	UE_API virtual TSharedPtr<FInternetAddr> GetAddressFromString(const FString& IPAddress) override;
 
 	/**
 	 * Some platforms require chat data (voice, text, etc.) to be placed into
@@ -393,33 +395,33 @@ public:
 	 *
 	 * @return true if successful, false otherwise
 	 */
-	virtual bool GetHostName(FString& HostName) override;
+	UE_API virtual bool GetHostName(FString& HostName) override;
 
 	/**
 	 *	Create a proper FInternetAddr representation
 	 */
-	virtual TSharedRef<FInternetAddr> CreateInternetAddr() override;
+	UE_API virtual TSharedRef<FInternetAddr> CreateInternetAddr() override;
 
 	/**
 	 * @return Whether the machine has a properly configured network device or not
 	 */
-	virtual bool HasNetworkDevice() override;
+	UE_API virtual bool HasNetworkDevice() override;
 
 	/**
 	 *	Get the name of the socket subsystem
 	 * @return a string naming this subsystem
 	 */
-	virtual const TCHAR* GetSocketAPIName() const override;
+	UE_API virtual const TCHAR* GetSocketAPIName() const override;
 
 	/**
 	 * Returns the last error that has happened
 	 */
-	virtual ESocketErrors GetLastErrorCode() override;
+	UE_API virtual ESocketErrors GetLastErrorCode() override;
 
 	/**
 	 * Translates the platform error code to a ESocketErrors enum
 	 */
-	virtual ESocketErrors TranslateErrorCode(int32 Code) override;
+	UE_API virtual ESocketErrors TranslateErrorCode(int32 Code) override;
 
 	/**
 	 * Gets the list of addresses associated with the adapters on the local computer.
@@ -428,19 +430,19 @@ public:
 	 *
 	 * @return true on success, false otherwise.
 	 */
-	virtual bool GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAddr>>& OutAddresses) override;
+	UE_API virtual bool GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAddr>>& OutAddresses) override;
 
 	/**
 	 *	Get local IP to bind to
 	 */
-	virtual TArray<TSharedRef<FInternetAddr>> GetLocalBindAddresses() override;
+	UE_API virtual TArray<TSharedRef<FInternetAddr>> GetLocalBindAddresses() override;
 
 	/**
 	 * Chance for the socket subsystem to get some time
 	 *
 	 * @param DeltaTime time since last tick
 	 */
-	virtual bool Tick(float DeltaTime) override;
+	UE_API virtual bool Tick(float DeltaTime) override;
 
 	/**
 	 * Waiting on a socket is not supported.
@@ -449,6 +451,7 @@ public:
 
 protected:
 	// FSelfRegisteringExec
-	virtual bool Exec_Dev(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+	UE_API virtual bool Exec_Dev(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 };
 
+#undef UE_API

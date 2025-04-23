@@ -17,21 +17,21 @@ namespace UE::Online {
 
 class FOnlineServicesEOSGS;
 
-class ONLINESERVICESEOSGS_API FPlayerSanctionsEOSGS : public TOnlineComponent<IPlayerSanctions>
+class FPlayerSanctionsEOSGS : public TOnlineComponent<IPlayerSanctions>
 {
 public:
 	using Super = TOnlineComponent<IPlayerSanctions>;
 
-	FPlayerSanctionsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
+	ONLINESERVICESEOSGS_API FPlayerSanctionsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
 	virtual ~FPlayerSanctionsEOSGS() = default;
 
 	// IOnlineComponent
-	virtual void Initialize() override;
-	virtual void RegisterCommands() override;
+	ONLINESERVICESEOSGS_API virtual void Initialize() override;
+	ONLINESERVICESEOSGS_API virtual void RegisterCommands() override;
 
 	// IPlayerSanctions
-	virtual TOnlineAsyncOpHandle<FCreatePlayerSanctionAppeal> CreatePlayerSanctionAppeal(FCreatePlayerSanctionAppeal::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FReadActivePlayerSanctions> ReadEntriesForUser(FReadActivePlayerSanctions::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FCreatePlayerSanctionAppeal> CreatePlayerSanctionAppeal(FCreatePlayerSanctionAppeal::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FReadActivePlayerSanctions> ReadEntriesForUser(FReadActivePlayerSanctions::Params&& Params) override;
 
 private:
 	EOS_HSanctions PlayerSanctionsHandle = nullptr;

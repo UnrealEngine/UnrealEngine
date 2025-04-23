@@ -12,6 +12,8 @@
 
 #include "TargetingSelectionTask_AOE.generated.h"
 
+#define UE_API TARGETINGSYSTEM_API
+
 class UTargetingSubsystem;
 struct FCollisionQueryParams;
 struct FTargetingDebugInfo;
@@ -43,24 +45,24 @@ enum class ETargetingAOEShape : uint8
 * 
 *	SourceComponent - Use a collision component with a specific component tag as the shape
 */
-UCLASS(Blueprintable)
-class TARGETINGSYSTEM_API UTargetingSelectionTask_AOE : public UTargetingTask
+UCLASS(MinimalAPI, Blueprintable)
+class UTargetingSelectionTask_AOE : public UTargetingTask
 {
 	GENERATED_BODY()
 
 public:
-	UTargetingSelectionTask_AOE(const FObjectInitializer& ObjectInitializer);
+	UE_API UTargetingSelectionTask_AOE(const FObjectInitializer& ObjectInitializer);
 
 	/** Evaluation function called by derived classes to process the targeting request */
-	virtual void Execute(const FTargetingRequestHandle& TargetingHandle) const override;
+	UE_API virtual void Execute(const FTargetingRequestHandle& TargetingHandle) const override;
 
 	/** Debug draws the outlines of the set shape type. */
-	void DebugDrawBoundingVolume(const FTargetingRequestHandle& TargetingHandle, const FColor& Color, const FOverlapDatum* OverlapDatum = nullptr) const;
+	UE_API void DebugDrawBoundingVolume(const FTargetingRequestHandle& TargetingHandle, const FColor& Color, const FOverlapDatum* OverlapDatum = nullptr) const;
 
-	void SetShapeType(ETargetingAOEShape InShapeType);
-	void SetHalfExtent(FVector InHalfExtent);
-	void SetRadius(FScalableFloat InRadius);
-	void SetHalfHeight(FScalableFloat InHalfHeight);
+	UE_API void SetShapeType(ETargetingAOEShape InShapeType);
+	UE_API void SetHalfExtent(FVector InHalfExtent);
+	UE_API void SetRadius(FScalableFloat InRadius);
+	UE_API void SetHalfHeight(FScalableFloat InHalfHeight);
 
 private:
 	/** Method to process the trace task immediately */
@@ -78,15 +80,15 @@ private:
 protected:
 	/** Native Event to get the source location for the AOE */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target AOE Selection")
-	FVector GetSourceLocation(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API FVector GetSourceLocation(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native Event to get a source location offset for the AOE */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target AOE Selection")
-	FVector GetSourceOffset(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API FVector GetSourceOffset(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Native event to get the source rotation for the AOE  */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target AOE Selection")
-	FQuat GetSourceRotation(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API FQuat GetSourceRotation(const FTargetingRequestHandle& TargetingHandle) const;
 	
 private:
 	/** Helper method to build the Collision Shape */
@@ -156,17 +158,18 @@ protected:
 
 protected:
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	/** Debug Helper Methods */
 #if ENABLE_DRAW_DEBUG
 private:
-	virtual void DrawDebug(UTargetingSubsystem* TargetingSubsystem, FTargetingDebugInfo& Info, const FTargetingRequestHandle& TargetingHandle, float XOffset, float YOffset, int32 MinTextRowsToAdvance) const override;
+	UE_API virtual void DrawDebug(UTargetingSubsystem* TargetingSubsystem, FTargetingDebugInfo& Info, const FTargetingRequestHandle& TargetingHandle, float XOffset, float YOffset, int32 MinTextRowsToAdvance) const override;
 	void BuildDebugString(const FTargetingRequestHandle& TargetingHandle, const TArray<FTargetingDefaultResultData>& TargetResults) const;
 	void ResetDebugString(const FTargetingRequestHandle& TargetingHandle) const;
 #endif // ENABLE_DRAW_DEBUG
 	/** ~Debug Helper Methods */
 };
 
+#undef UE_API

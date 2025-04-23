@@ -15,27 +15,27 @@ namespace UE::Online {
 
 class FOnlineServicesEpicCommon;
 	
-class ONLINESERVICESEOS_API FSocialEOS : public FSocialCommon
+class FSocialEOS : public FSocialCommon
 {
 public:
 	using Super = FSocialCommon;
 
-	FSocialEOS(FOnlineServicesEpicCommon& InServices);
+	ONLINESERVICESEOS_API FSocialEOS(FOnlineServicesEpicCommon& InServices);
 
-	virtual void Initialize() override;
-	virtual void PreShutdown() override;
+	ONLINESERVICESEOS_API virtual void Initialize() override;
+	ONLINESERVICESEOS_API virtual void PreShutdown() override;
 
-	virtual TOnlineAsyncOpHandle<FQueryFriends> QueryFriends(FQueryFriends::Params&& Params) override;
-	virtual TOnlineResult<FGetFriends> GetFriends(FGetFriends::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FSendFriendInvite> SendFriendInvite(FSendFriendInvite::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAcceptFriendInvite> AcceptFriendInvite(FAcceptFriendInvite::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FRejectFriendInvite> RejectFriendInvite(FRejectFriendInvite::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FBlockUser> BlockUser(FBlockUser::Params&& Params) override;
+	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FQueryFriends> QueryFriends(FQueryFriends::Params&& Params) override;
+	ONLINESERVICESEOS_API virtual TOnlineResult<FGetFriends> GetFriends(FGetFriends::Params&& Params) override;
+	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FSendFriendInvite> SendFriendInvite(FSendFriendInvite::Params&& Params) override;
+	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FAcceptFriendInvite> AcceptFriendInvite(FAcceptFriendInvite::Params&& Params) override;
+	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FRejectFriendInvite> RejectFriendInvite(FRejectFriendInvite::Params&& Params) override;
+	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FBlockUser> BlockUser(FBlockUser::Params&& Params) override;
 
 protected:
-	void HandleFriendsUpdate(const EOS_Friends_OnFriendsUpdateInfo* Data);
+	ONLINESERVICESEOS_API void HandleFriendsUpdate(const EOS_Friends_OnFriendsUpdateInfo* Data);
 
-	FAccountId FindAccountId(const EOS_EpicAccountId EpicAccountId);
+	ONLINESERVICESEOS_API FAccountId FindAccountId(const EOS_EpicAccountId EpicAccountId);
 
 	TMap<FAccountId, TMap<FAccountId, TSharedRef<FFriend>>> FriendsLists;
 	EOS_HFriends FriendsHandle = nullptr;

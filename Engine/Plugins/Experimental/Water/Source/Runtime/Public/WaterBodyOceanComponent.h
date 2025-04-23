@@ -5,13 +5,15 @@
 #include "WaterBodyComponent.h"
 #include "WaterBodyOceanComponent.generated.h"
 
+#define UE_API WATER_API
+
 class UOceanCollisionComponent;
 class UOceanBoxCollisionComponent;
 
 // ----------------------------------------------------------------------------------
 
-UCLASS(Blueprintable)
-class WATER_API UWaterBodyOceanComponent : public UWaterBodyComponent
+UCLASS(MinimalAPI, Blueprintable)
+class UWaterBodyOceanComponent : public UWaterBodyComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -19,43 +21,43 @@ class WATER_API UWaterBodyOceanComponent : public UWaterBodyComponent
 public:
 	/** UWaterBodyComponent Interface */
 	virtual EWaterBodyType GetWaterBodyType() const override { return EWaterBodyType::Ocean; }
-	virtual TArray<UPrimitiveComponent*> GetCollisionComponents(bool bInOnlyEnabledComponents = true) const override;
+	UE_API virtual TArray<UPrimitiveComponent*> GetCollisionComponents(bool bInOnlyEnabledComponents = true) const override;
 	virtual FVector GetCollisionExtents() const override { return CollisionExtents; }
-	virtual void SetHeightOffset(float InHeightOffset) override;
+	UE_API virtual void SetHeightOffset(float InHeightOffset) override;
 	virtual float GetHeightOffset() const override { return HeightOffset; }
 	
 #if WITH_EDITOR
-	void SetCollisionExtents(const FVector& NewExtents);
+	UE_API void SetCollisionExtents(const FVector& NewExtents);
 
-	void SetOceanExtent(const FVector2D& NewExtents);
+	UE_API void SetOceanExtent(const FVector2D& NewExtents);
 
 	/** Rebuilds the ocean mesh to completely fill the zone to which it belongs. */
 	UFUNCTION(CallInEditor, Category = Water)
-	void FillWaterZoneWithOcean();
+	UE_API void FillWaterZoneWithOcean();
 #endif // WITH_EDITOR
 
 protected:
 	/** UWaterBodyComponent Interface */
 	virtual bool IsBodyDynamic() const override { return true; }
-	virtual void BeginUpdateWaterBody() override;
-	virtual void OnUpdateBody(bool bWithExclusionVolumes) override;
-	virtual void Reset() override;
-	virtual bool GenerateWaterBodyMesh(UE::Geometry::FDynamicMesh3& OutMesh, UE::Geometry::FDynamicMesh3* OutDilatedMesh = nullptr) const override;
+	UE_API virtual void BeginUpdateWaterBody() override;
+	UE_API virtual void OnUpdateBody(bool bWithExclusionVolumes) override;
+	UE_API virtual void Reset() override;
+	UE_API virtual bool GenerateWaterBodyMesh(UE::Geometry::FDynamicMesh3& OutMesh, UE::Geometry::FDynamicMesh3* OutDilatedMesh = nullptr) const override;
 
-	virtual void PostLoad() override;
-	virtual void OnPostRegisterAllComponents() override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void OnPostRegisterAllComponents() override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const;
 
-	virtual void OnPostActorCreated() override;
+	UE_API virtual void OnPostActorCreated() override;
 
 #if WITH_EDITOR
-	virtual void OnPostEditChangeProperty(FOnWaterBodyChangedParams& InOutOnWaterBodyChangedParams) override;
+	UE_API virtual void OnPostEditChangeProperty(FOnWaterBodyChangedParams& InOutOnWaterBodyChangedParams) override;
 
-	virtual const TCHAR* GetWaterSpriteTextureName() const override;
+	UE_API virtual const TCHAR* GetWaterSpriteTextureName() const override;
 
-	virtual TArray<TSharedRef<FTokenizedMessage>> CheckWaterBodyStatus();
+	UE_API virtual TArray<TSharedRef<FTokenizedMessage>> CheckWaterBodyStatus();
 
-	virtual void OnWaterBodyRenderDataUpdated() override;
+	UE_API virtual void OnWaterBodyRenderDataUpdated() override;
 #endif
 protected:
 	UPROPERTY(NonPIEDuplicateTransient)
@@ -88,3 +90,5 @@ protected:
 	FVector2D VisualExtents_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "PlayTimeLimitUser.h"
 #include "Containers/Ticker.h"
 
+#define UE_API PLAYTIMELIMIT_API
+
 /**
  * Configuration
  */
@@ -29,37 +31,37 @@ struct FOnlinePlayLimitConfigEntry
 /**
  * Implementation of IOnlinePlayTimeLimit
  */
-class PLAYTIMELIMIT_API FPlayTimeLimitImpl
+class FPlayTimeLimitImpl
 	: public IOnlinePlayTimeLimit
 {
 public:
 	// FPlayTimeLimitImpl
 
 	/** Default constructor */
-	FPlayTimeLimitImpl();
+	UE_API FPlayTimeLimitImpl();
 	/** Destructor */
-	virtual ~FPlayTimeLimitImpl();
+	UE_API virtual ~FPlayTimeLimitImpl();
 
 	/**
 	 * Get the singleton
 	 * @return Singleton instance
 	 */
-	static FPlayTimeLimitImpl& Get();
+	static UE_API FPlayTimeLimitImpl& Get();
 	
 	/**
 	 * Initialize
 	 */
-	void Initialize();
+	UE_API void Initialize();
 
 	/**
 	 * Shutdown
 	 */
-	void Shutdown();
+	UE_API void Shutdown();
 
 	/**
 	 * Tick - update users and execute warn time delegates
 	 */
-	bool Tick(float Delta);
+	UE_API bool Tick(float Delta);
 
 	DECLARE_DELEGATE_RetVal_OneParam(FPlayTimeLimitUserRawPtr, OnRequestCreateUserDelegate, const FUniqueNetId&);
 
@@ -74,32 +76,32 @@ public:
 	 * @see UnregisterUser
 	 * @param NewUser the user to register
 	 */
-	void RegisterUser(const FUniqueNetId& NewUser);
+	UE_API void RegisterUser(const FUniqueNetId& NewUser);
 
 	/**
 	 * Unregister a user
 	 * @see RegisterUser
 	 * @param UserId the user id
 	 */
-	void UnregisterUser(const FUniqueNetId& UserId);
+	UE_API void UnregisterUser(const FUniqueNetId& UserId);
 
 	/**
 	 * Override a user's play time
 	 * For testing the system without needing to potentially wait hours - waiting to accumulate time and waiting for the time to reset
 	 */
-	void MockUser(const FUniqueNetId& UserId, const bool bHasTimeLimit, const double CurrentPlayTimeMinutes);
+	UE_API void MockUser(const FUniqueNetId& UserId, const bool bHasTimeLimit, const double CurrentPlayTimeMinutes);
 
 	/**
 	 * Cheat function to trigger the notification to players of their play time immediately
 	 */
-	void NotifyNow();
+	UE_API void NotifyNow();
 	
 	// Begin IOnlinePlayTimeLimit
-	virtual bool HasTimeLimit(const FUniqueNetId& UserId) override;
-	virtual int32 GetPlayTimeMinutes(const FUniqueNetId& UserId) override;
-	virtual float GetRewardRate(const FUniqueNetId& UserId) override;
-	virtual FWarnUserPlayTime& GetWarnUserPlayTimeDelegate() override;
-	void GameExitByRequest();
+	UE_API virtual bool HasTimeLimit(const FUniqueNetId& UserId) override;
+	UE_API virtual int32 GetPlayTimeMinutes(const FUniqueNetId& UserId) override;
+	UE_API virtual float GetRewardRate(const FUniqueNetId& UserId) override;
+	UE_API virtual FWarnUserPlayTime& GetWarnUserPlayTimeDelegate() override;
+	UE_API void GameExitByRequest();
 	// End IOnlinePlayTimeLimit
 
 	/**
@@ -107,12 +109,12 @@ public:
 	 * @param PlayTimeMinutes the number of minutes played to get the entry for
 	 * @return the entry corresponding to the number of minutes played
 	 */
-	const FOnlinePlayLimitConfigEntry* GetConfigEntry(const int32 PlayTimeMinutes) const;
+	UE_API const FOnlinePlayLimitConfigEntry* GetConfigEntry(const int32 PlayTimeMinutes) const;
 
 	/**
 	 * Dump state to log
 	 */
-	void DumpState();
+	UE_API void DumpState();
 
 	OnRequestCreateUserDelegate OnRequestCreateUser;
 
@@ -124,7 +126,7 @@ protected:
 	 * Update the next notification time for a user based on their current play time
 	 * @param User the user to update
 	 */
-	void UpdateNextNotificationTime(FPlayTimeLimitUser& User, const int32 PlayTimeMinutes) const;
+	UE_API void UpdateNextNotificationTime(FPlayTimeLimitUser& User, const int32 PlayTimeMinutes) const;
 
 	/** Delegate used to display a warning to the user about their play time */
 	FWarnUserPlayTime WarnUserPlayTimeDelegate;
@@ -146,3 +148,5 @@ private:
 	FPlayTimeLimitImpl(const FPlayTimeLimitImpl& Other) = delete;
 	FPlayTimeLimitImpl& operator=(FPlayTimeLimitImpl& Other) = delete;
 };
+
+#undef UE_API

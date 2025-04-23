@@ -8,9 +8,11 @@
 
 #include "AudioModulationDestination.generated.h"
 
+#define UE_API AUDIOMODULATION_API
 
-UCLASS(config = Engine, editinlinenew, BlueprintType)
-class AUDIOMODULATION_API UAudioModulationDestination : public UObject
+
+UCLASS(MinimalAPI, config = Engine, editinlinenew, BlueprintType)
+class UAudioModulationDestination : public UObject
 {
 	GENERATED_BODY()
 
@@ -21,21 +23,23 @@ private:
 	Audio::FModulationDestination Destination;
 
 public:
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 	// Returns true if a modulator was set and has been cleared.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Clear Modulator")
-	UPARAM(DisplayName = "Modulator Cleared") bool ClearModulator();
+	UE_API UPARAM(DisplayName = "Modulator Cleared") bool ClearModulator();
 
 	// Returns currently set modulator.
 	UFUNCTION(BlueprintPure, Category = "Audio|Modulation")
-	UPARAM(DisplayName = "Modulator") const USoundModulatorBase* GetModulator() const;
+	UE_API UPARAM(DisplayName = "Modulator") const USoundModulatorBase* GetModulator() const;
 
 	// Returns the last calculated modulator value sampled from the thread controls are processed on.
 	UFUNCTION(BlueprintPure, Category = "Audio|Modulation", DisplayName = "Get Watched Modulator Value")
-	UPARAM(DisplayName = "Value") float GetValue() const;
+	UE_API UPARAM(DisplayName = "Value") float GetValue() const;
 
 	// Returns true if modulator was set to new value or was already set to provided value.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Set Watched Modulator")
-	UPARAM(DisplayName = "Modulator Set") bool SetModulator(const USoundModulatorBase* InModulator);
+	UE_API UPARAM(DisplayName = "Modulator Set") bool SetModulator(const USoundModulatorBase* InModulator);
 };
+
+#undef UE_API

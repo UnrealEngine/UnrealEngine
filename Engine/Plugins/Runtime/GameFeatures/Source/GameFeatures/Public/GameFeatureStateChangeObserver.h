@@ -28,7 +28,7 @@ class UGameFeatureStateChangeObserver : public UInterface
  * If you do use these, create them in your UGameFeaturesProjectPolicies subclass and register them via
  * AddObserver / RemoveObserver on UGameFeaturesSubsystem
  */
-class GAMEFEATURES_API IGameFeatureStateChangeObserver
+class IGameFeatureStateChangeObserver
 {
 	GENERATED_BODY()
 

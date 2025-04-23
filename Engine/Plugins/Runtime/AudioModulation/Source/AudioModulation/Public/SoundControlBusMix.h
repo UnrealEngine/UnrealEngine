@@ -10,17 +10,19 @@
 
 #include "SoundControlBusMix.generated.h"
 
+#define UE_API AUDIOMODULATION_API
+
 // Forward Declarations
 class USoundControlBus;
 
 
 USTRUCT(BlueprintType)
-struct AUDIOMODULATION_API FSoundControlBusMixStage
+struct FSoundControlBusMixStage
 {
 	GENERATED_USTRUCT_BODY()
 
-	FSoundControlBusMixStage();
-	FSoundControlBusMixStage(USoundControlBus* InBus, const float TargetValue);
+	UE_API FSoundControlBusMixStage();
+	UE_API FSoundControlBusMixStage(USoundControlBus* InBus, const float TargetValue);
 
 	/* Bus controlled by the mix stage. */
 	UPROPERTY(EditAnywhere, Category = Stage, BlueprintReadWrite)
@@ -79,3 +81,5 @@ public:
 	UPROPERTY(EditAnywhere, Category = Mix, BlueprintReadOnly)
 	TArray<FSoundControlBusMixStage> MixStages;
 };
+
+#undef UE_API

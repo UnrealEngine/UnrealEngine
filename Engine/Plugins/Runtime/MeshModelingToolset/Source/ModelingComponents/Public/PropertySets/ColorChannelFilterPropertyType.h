@@ -8,7 +8,7 @@
 
 
 USTRUCT(BlueprintType)
-struct MODELINGCOMPONENTS_API FModelingToolsColorChannelFilter
+struct FModelingToolsColorChannelFilter
 {
 	GENERATED_BODY()
 

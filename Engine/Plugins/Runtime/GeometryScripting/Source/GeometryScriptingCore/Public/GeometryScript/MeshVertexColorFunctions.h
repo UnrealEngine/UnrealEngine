@@ -8,6 +8,8 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshVertexColorFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 
@@ -23,7 +25,7 @@ enum class EGeometryScriptBlurColorMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBlurMeshVertexColorsOptions
+struct FGeometryScriptBlurMeshVertexColorsOptions
 {
 	GENERATED_BODY()
 
@@ -63,7 +65,7 @@ enum class ETransferVertexColorMethod : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptTransferMeshVertexColorsOptions
+struct FGeometryScriptTransferMeshVertexColorsOptions
 {
 	GENERATED_BODY()
 	
@@ -105,8 +107,8 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptTransferMeshVertexColorsOptions
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_VertexColors"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshVertexColorFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_VertexColors"))
+class UGeometryScriptLibrary_MeshVertexColorFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -117,7 +119,7 @@ public:
 	 * @param Flags specify which RGBA channels to set (default all channels)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetMeshConstantVertexColor(
 		UDynamicMesh* TargetMesh,
 		FLinearColor Color,
@@ -135,7 +137,7 @@ public:
 	 * @param bCreateColorSeam if true, a "hard edge" in the vertex colors is created, by creating new Elements for all the triangles in the selection. If enabled, Vertex selections are converted to Triangle selections, and Flags is ignored. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetMeshSelectionVertexColor(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -150,7 +152,7 @@ public:
 	 * @param VertexColorList per-vertex colors. Size must be less than or equal to the MaxVertexID of TargetMesh  (ie gaps are supported)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetMeshPerVertexColors(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptColorList VertexColorList,
@@ -166,7 +168,7 @@ public:
 	 * @param bBlendSplitVertexValues control how multiple colors at the same vertex should be interpreted
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetMeshPerVertexColors( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptColorList& ColorList, 
@@ -179,7 +181,7 @@ public:
 	 * on the mesh.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ConvertMeshVertexColorsSRGBToLinear(
 		UDynamicMesh* TargetMesh,
 		UGeometryScriptDebug* Debug = nullptr);
@@ -189,7 +191,7 @@ public:
 	 * on the mesh.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ConvertMeshVertexColorsLinearToSRGB(
 		UDynamicMesh* TargetMesh,
 		UGeometryScriptDebug* Debug = nullptr);
@@ -205,7 +207,7 @@ public:
      * @param BlurMode Determines how neighbors are weighted when computing their average.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	BlurMeshVertexColors(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -226,7 +228,7 @@ public:
 	 * If left empty, colors will be transferred to all target mesh vertices.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	TransferVertexColorsFromMesh(
 		UDynamicMesh* SourceMesh,
 		UDynamicMesh* TargetMesh,
@@ -235,3 +237,4 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 };
 
+#undef UE_API

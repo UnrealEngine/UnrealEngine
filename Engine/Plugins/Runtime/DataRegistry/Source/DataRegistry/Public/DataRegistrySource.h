@@ -8,101 +8,103 @@
 #include "UObject/Package.h"
 #include "DataRegistrySource.generated.h"
 
+#define UE_API DATAREGISTRY_API
+
 enum class EDataRegistryAcquireStatus : uint8;
 enum class EDataRegistryAvailability : uint8;
 struct FDataRegistrySourceAcquireRequest;
 template <typename T> class TSubclassOf;
 
 /** Specifies a source for DataRegistry items, which is an interface that provides asynchronous access to individual structs */
-UCLASS(Abstract, EditInlineNew, DefaultToInstanced, Within = DataRegistry, CollapseCategories)
-class DATAREGISTRY_API UDataRegistrySource : public UObject
+UCLASS(MinimalAPI, Abstract, EditInlineNew, DefaultToInstanced, Within = DataRegistry, CollapseCategories)
+class UDataRegistrySource : public UObject
 {
 	GENERATED_BODY()
 public:
 
 	/** The outer for this should always be a Registry */
-	const UDataRegistry* GetRegistry() const;
-	UDataRegistry* GetRegistry();
+	UE_API const UDataRegistry* GetRegistry() const;
+	UE_API UDataRegistry* GetRegistry();
 
 	/** Gets structure from parent registry */
-	const UScriptStruct* GetItemStruct() const;
+	UE_API const UScriptStruct* GetItemStruct() const;
 
 	/** Returns how available this data is generally */
-	virtual EDataRegistryAvailability GetSourceAvailability() const;
+	UE_API virtual EDataRegistryAvailability GetSourceAvailability() const;
 
 	/** Returns availability of individual item, also get raw memory address if available */
-	virtual EDataRegistryAvailability GetItemAvailability(const FName& ResolvedName, const uint8** PrecachedDataPtr) const;
+	UE_API virtual EDataRegistryAvailability GetItemAvailability(const FName& ResolvedName, const uint8** PrecachedDataPtr) const;
 
 	/** Fills in set of all names provided by this source */
-	virtual void GetResolvedNames(TArray<FName>& Names) const;
+	UE_API virtual void GetResolvedNames(TArray<FName>& Names) const;
 
 	/** Returns true if this state has been initialized for use */
-	virtual bool IsInitialized() const;
+	UE_API virtual bool IsInitialized() const;
 
 	/** Called on editor-defined sources to initialize this source so it is ready to take requests */
-	virtual bool Initialize();
+	UE_API virtual bool Initialize();
 
 	/** Called on editor-defined sources to disable access and restore to state before initialization, won't do anything if not initialized */
-	virtual void Deinitialize();
+	UE_API virtual void Deinitialize();
 
 	/** Called to regenerate runtime sources if needed, won't do anything for simple sources */
-	virtual void RefreshRuntimeSources();
+	UE_API virtual void RefreshRuntimeSources();
 
 	/** Gets the list of runtime sources that should be registered for this source, will either be itself or a list of children */
-	virtual void AddRuntimeSources(TArray<UDataRegistrySource*>& OutRuntimeSources);
+	UE_API virtual void AddRuntimeSources(TArray<UDataRegistrySource*>& OutRuntimeSources);
 
 	/** Called on runtime sources to reset caches and related state because game has ended or registry settings have changed */
-	virtual void ResetRuntimeState();
+	UE_API virtual void ResetRuntimeState();
 
 	/** Called by owning source as periodic update, can release resources or refresh connections */
-	virtual void TimerUpdate(float CurrentTime, float TimerUpdateFrequency);
+	UE_API virtual void TimerUpdate(float CurrentTime, float TimerUpdateFrequency);
 
 	/** Call to indicate that a item is available, will insert into cache */
-	virtual void HandleAcquireResult(const FDataRegistrySourceAcquireRequest& Request, EDataRegistryAcquireStatus Status, uint8* ItemMemory);
+	UE_API virtual void HandleAcquireResult(const FDataRegistrySourceAcquireRequest& Request, EDataRegistryAcquireStatus Status, uint8* ItemMemory);
 
 	/** Call to start an acquire request */
-	virtual bool AcquireItem(FDataRegistrySourceAcquireRequest&& Request);
+	UE_API virtual bool AcquireItem(FDataRegistrySourceAcquireRequest&& Request);
 
 	/** Return a useful debug name for this source */
-	virtual FString GetDebugString() const;
+	UE_API virtual FString GetDebugString() const;
 
 	/** Returns the path to the underlying source asset (data table, curve table, etc.) if there is one */
-	virtual FSoftObjectPath GetSourceAssetPath() const;
+	UE_API virtual FSoftObjectPath GetSourceAssetPath() const;
 
 	/** Returns true if this is a runtime-only source */
-	virtual bool IsTransientSource() const;
+	UE_API virtual bool IsTransientSource() const;
 
 	/** Resets transient source so it can be correctly garbage collected */
-	virtual bool ResetTransientSource();
+	UE_API virtual bool ResetTransientSource();
 
 	/** Returns the editor-defined source, which is either this or the parent source */
-	virtual UDataRegistrySource* GetOriginalSource();
+	UE_API virtual UDataRegistrySource* GetOriginalSource();
 
 	/** Returns true if this asset is already registered with this source */
-	virtual bool IsSpecificAssetRegistered(const FSoftObjectPath& AssetPath) const;
+	UE_API virtual bool IsSpecificAssetRegistered(const FSoftObjectPath& AssetPath) const;
 
 	/**
 	 * Attempt to register a specified asset with a source, returns an EDataRegistryRegisterAssetResult, indicating whether the asset was registered or not. Can be used to update priority for existing asset as well
 	 * @return An EDataRegistryRegisterAssetResult that indicates if the asset Was Registered, whether it failed to register, or did not register because the asset was already registered.
 	 */
-	virtual EDataRegistryRegisterAssetResult RegisterSpecificAsset(const FAssetData& AssetData, int32 AssetPriority = 0);
+	UE_API virtual EDataRegistryRegisterAssetResult RegisterSpecificAsset(const FAssetData& AssetData, int32 AssetPriority = 0);
 
 	/** Removes references to a specific asset, returns bool if it was removed */
-	virtual bool UnregisterSpecificAsset(const FSoftObjectPath& AssetPath);
+	UE_API virtual bool UnregisterSpecificAsset(const FSoftObjectPath& AssetPath);
 
 	/** Unregisters all previously registered assets in a specific registry with a specific priority, can be used as a batch reset. Returns number of assets unregistered */
-	virtual int32 UnregisterAssetsWithPriority(int32 AssetPriority);
+	UE_API virtual int32 UnregisterAssetsWithPriority(int32 AssetPriority);
 
 #if WITH_EDITOR
 	/** Called on editor-defined states to check to check a source is still valid after major changes */
-	virtual void EditorRefreshSource();
+	UE_API virtual void EditorRefreshSource();
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 protected:
 	/** Creates a new runtime source, but does not register it yet */
-	UDataRegistrySource* CreateTransientSource(TSubclassOf<UDataRegistrySource> SourceClass);
+	UE_API UDataRegistrySource* CreateTransientSource(TSubclassOf<UDataRegistrySource> SourceClass);
 
 	/** True if this is currently considered to be initialized */
 	bool bIsInitialized = false;
@@ -132,31 +134,31 @@ enum class EMetaDataRegistrySourceAssetUsage : uint8
 ENUM_CLASS_FLAGS(EMetaDataRegistrySourceAssetUsage);
 
 /** Base class for a data source that generates additional data sources at runtime */
-UCLASS(Abstract)
-class DATAREGISTRY_API UMetaDataRegistrySource : public UDataRegistrySource
+UCLASS(MinimalAPI, Abstract)
+class UMetaDataRegistrySource : public UDataRegistrySource
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns what subclass of source to use for children, must be overridden! */
-	virtual TSubclassOf<UDataRegistrySource> GetChildSourceClass() const;
+	UE_API virtual TSubclassOf<UDataRegistrySource> GetChildSourceClass() const;
 
 	/** Fills in new or existing child source for specific name, must be overridden! */
-	virtual bool SetDataForChild(FName SourceName, UDataRegistrySource* ChildSource);
+	UE_API virtual bool SetDataForChild(FName SourceName, UDataRegistrySource* ChildSource);
 
 	/** Fills in list of desired runtime names, must be overridden! */
-	virtual void DetermineRuntimeNames(TArray<FName>& OutRuntimeNames);
+	UE_API virtual void DetermineRuntimeNames(TArray<FName>& OutRuntimeNames);
 
 	/** Returns true if this asset data passes the filter for this meta source, bNewRegisteredAsset is true if it comes from a RegisterSpecificAsset call and needs extra path checking */
-	virtual bool DoesAssetPassFilter(const FAssetData& AssetData, bool bNewRegisteredAsset);
+	UE_API virtual bool DoesAssetPassFilter(const FAssetData& AssetData, bool bNewRegisteredAsset);
 
 	// Source Interface
-	virtual void RefreshRuntimeSources() override;
-	virtual void AddRuntimeSources(TArray<UDataRegistrySource*>& OutRuntimeSources) override;
-	virtual bool IsSpecificAssetRegistered(const FSoftObjectPath& AssetPath) const override;
-	virtual EDataRegistryRegisterAssetResult RegisterSpecificAsset(const FAssetData& AssetData, int32 AssetPriority) override;
-	virtual bool UnregisterSpecificAsset(const FSoftObjectPath& AssetPath) override;
-	virtual int32 UnregisterAssetsWithPriority(int32 AssetPriority) override;
+	UE_API virtual void RefreshRuntimeSources() override;
+	UE_API virtual void AddRuntimeSources(TArray<UDataRegistrySource*>& OutRuntimeSources) override;
+	UE_API virtual bool IsSpecificAssetRegistered(const FSoftObjectPath& AssetPath) const override;
+	UE_API virtual EDataRegistryRegisterAssetResult RegisterSpecificAsset(const FAssetData& AssetData, int32 AssetPriority) override;
+	UE_API virtual bool UnregisterSpecificAsset(const FSoftObjectPath& AssetPath) override;
+	UE_API virtual int32 UnregisterAssetsWithPriority(int32 AssetPriority) override;
 
 	/** Asset usage */
 	UPROPERTY(EditAnywhere, Category = DataRegistry)
@@ -169,10 +171,10 @@ public:
 protected:
 
 	/** Callback registered when an asset search root as been added post launch */
-	virtual void OnNewAssetSearchRoot(const FString& SearchRoot);
+	UE_API virtual void OnNewAssetSearchRoot(const FString& SearchRoot);
 
 	/** Sort assets, default order is by priority then array order */
-	virtual void SortRegisteredAssets();
+	UE_API virtual void SortRegisteredAssets();
 
 	/** Map from source identifier such as package name to registered child */
 	UPROPERTY(Transient)
@@ -188,3 +190,5 @@ protected:
 	/** Delegate handle for OnNewAssetSearchRoot */
 	FDelegateHandle NewAssetSearchRootHandle;
 };
+
+#undef UE_API

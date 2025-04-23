@@ -6,13 +6,15 @@
 
 #include "AnimCharacterMovementLibrary.generated.h"
 
+#define UE_API ANIMATIONLOCOMOTIONLIBRARYRUNTIME_API
+
 class UAnimSequence;
 
 /**
   * Library of common techniques for driving character locomotion animations. 
   */
-UCLASS()
-class ANIMATIONLOCOMOTIONLIBRARYRUNTIME_API UAnimCharacterMovementLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UAnimCharacterMovementLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -26,7 +28,7 @@ public:
 	 * @return The predicted stop position in local space to the character. The size of this vector will be the distance to the stop location.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Animation Character Movement", meta = (BlueprintThreadSafe))
-	static FVector PredictGroundMovementStopLocation(const FVector& Velocity,
+	static UE_API FVector PredictGroundMovementStopLocation(const FVector& Velocity,
 		bool bUseSeparateBrakingFriction, float BrakingFriction, float GroundFriction, float BrakingFrictionFactor, float BrakingDecelerationWalking);
 
 	/**
@@ -37,5 +39,7 @@ public:
 	 * @return The predicted pivot position in local space to the character. The size of this vector will be the distance to the pivot.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Animation Character Movement", meta = (BlueprintThreadSafe))
-	static FVector PredictGroundMovementPivotLocation(const FVector& Acceleration, const FVector& Velocity, float GroundFriction);
+	static UE_API FVector PredictGroundMovementPivotLocation(const FVector& Acceleration, const FVector& Velocity, float GroundFriction);
 };
+
+#undef UE_API

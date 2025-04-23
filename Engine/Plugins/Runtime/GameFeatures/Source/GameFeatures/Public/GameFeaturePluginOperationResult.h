@@ -5,6 +5,8 @@
 #include "Internationalization/Text.h"
 #include "Templates/ValueOrError.h"
 
+#define UE_API GAMEFEATURES_API
+
 enum class EInstallBundleResult : uint32;
 enum class EInstallBundleReleaseResult : uint32;
 
@@ -15,7 +17,7 @@ namespace UE::GameFeatures
 
 	/** Struct wrapper on a combined TValueOrError ErrorCode and FText OptionalErrorText that can provide an FString error code and
 		if set more detailed FText OptionalErrorText information for the results of a GameFeaturesPlugin operation. */
-	struct GAMEFEATURES_API FResult
+	struct FResult
 	{
 		/** Error Code representing the error that occurred */
 		FErrorCodeType ErrorCode;
@@ -29,11 +31,11 @@ namespace UE::GameFeatures
 		FString GetError() const { return ErrorCode.GetError(); }
 		FString StealError() { return ErrorCode.StealError(); }
 
-		FResult(FErrorCodeType ErrorCodeIn, FText ErrorTextIn);
+		UE_API FResult(FErrorCodeType ErrorCodeIn, FText ErrorTextIn);
 
 		/** Explicit constructor for times we want to create an FResult directly from an FErrorCodeType and not through MakeValue or MakeError.
 			Explicit to avoid any confusion with the following templated constructors. */
-		explicit FResult(FErrorCodeType ErrorCodeIn);
+		UE_API explicit FResult(FErrorCodeType ErrorCodeIn);
 
 		/** Template Conversion Constructor to allow us to initialize from TValueOrError MakeValue
 			This is needed because of how TValueOrError implements MakeValue through the same templated approach with TValueOrError_ValueProxy. */
@@ -72,3 +74,5 @@ namespace UE::GameFeatures
 		const FText& GetGenericReleaseResult();
 	}
 }
+
+#undef UE_API

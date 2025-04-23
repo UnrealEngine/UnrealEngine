@@ -17,15 +17,15 @@ using IEOSPlatformHandlePtr = TSharedPtr<class IEOSPlatformHandle>;
 
 namespace UE::Online {
 
-class ONLINESERVICESEOS_API FOnlineServicesEOS : public FOnlineServicesEOSGS
+class FOnlineServicesEOS : public FOnlineServicesEOSGS
 {
 public:
 	using Super = FOnlineServicesEOSGS;
 
-	FOnlineServicesEOS(FName InInstanceName, FName InInstanceConfigName);
+	ONLINESERVICESEOS_API FOnlineServicesEOS(FName InInstanceName, FName InInstanceConfigName);
 	virtual ~FOnlineServicesEOS() = default;
 
-	virtual void RegisterComponents() override;
+	ONLINESERVICESEOS_API virtual void RegisterComponents() override;
 };
 
 /* UE::Online */ }

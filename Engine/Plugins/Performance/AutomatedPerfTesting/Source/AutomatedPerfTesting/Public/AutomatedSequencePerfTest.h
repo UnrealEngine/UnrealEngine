@@ -11,6 +11,8 @@
 #include "Camera/CameraComponent.h"
 #include "AutomatedSequencePerfTest.generated.h"
 
+#define UE_API AUTOMATEDPERFTESTING_API
+
 
 class ULevelSequence;
 class ALevelSequenceActor;
@@ -43,13 +45,13 @@ struct FAutomatedPerfTestMapSequenceCombo
 };
 
 
-UCLASS(BlueprintType, Config=Engine, DefaultConfig, DisplayName="Automated Performance Testing | Sequence")
-class AUTOMATEDPERFTESTING_API UAutomatedSequencePerfTestProjectSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, BlueprintType, Config=Engine, DefaultConfig, DisplayName="Automated Performance Testing | Sequence")
+class UAutomatedSequencePerfTestProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UAutomatedSequencePerfTestProjectSettings(const FObjectInitializer&);
+	UE_API UAutomatedSequencePerfTestProjectSettings(const FObjectInitializer&);
 
 	/** Gets the settings container name for the settings, either Project or Editor */
 	virtual FName GetContainerName() const override { return FName("Project"); }
@@ -65,7 +67,7 @@ public:
 	TArray<FAutomatedPerfTestMapSequenceCombo> MapsAndSequencesToTest;
 
 	UFUNCTION(BlueprintCallable, Category="Sequence Perf Test")
-	bool GetComboFromTestName(FName TestName, FAutomatedPerfTestMapSequenceCombo& FoundSequence) const;
+	UE_API bool GetComboFromTestName(FName TestName, FAutomatedPerfTestMapSequenceCombo& FoundSequence) const;
 
 	/* How long to delay between setting up the sequence for the map before the sequence actually starts */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Sequence Perf Test")
@@ -81,41 +83,41 @@ public:
 /**
  * 
  */
-UCLASS()
-class AUTOMATEDPERFTESTING_API UAutomatedSequencePerfTest : public UAutomatedPerfTestControllerBase
+UCLASS(MinimalAPI)
+class UAutomatedSequencePerfTest : public UAutomatedPerfTestControllerBase
 {
 	GENERATED_BODY()
 
 public:
 	// ~Begin UAutomatedPerfTestControllerBase Interface
-	virtual FString GetTestID() override;
-	virtual void SetupTest() override;
+	UE_API virtual FString GetTestID() override;
+	UE_API virtual void SetupTest() override;
 	
 	UFUNCTION()
-	virtual void RunTest() override;
+	UE_API virtual void RunTest() override;
 	
-	virtual void TeardownTest(bool bExitAfterTeardown = true) override;
-	virtual void Exit() override;
+	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true) override;
+	UE_API virtual void Exit() override;
 
-	virtual bool TryStartCSVProfiler(FString CSVFileName) override;
+	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName) override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	// This function is called on world change to set up the map for the correct map/sequence combo
     UFUNCTION()
-    void NextMap();
+    UE_API void NextMap();
 
 	UFUNCTION()
-	void OnSequenceFinished();
+	UE_API void OnSequenceFinished();
 	
 	UFUNCTION()
-	void OnCameraCut(UCameraComponent* CameraComponent);
+	UE_API void OnCameraCut(UCameraComponent* CameraComponent);
 	
-	FString GetCameraCutID();
-	FString GetCameraCutFullName();
+	UE_API FString GetCameraCutID();
+	UE_API FString GetCameraCutFullName();
 	
 protected:
-	virtual void OnInit() override;
-	virtual void UnbindAllDelegates() override;
+	UE_API virtual void OnInit() override;
+	UE_API virtual void UnbindAllDelegates() override;
 
 private:
 	const UAutomatedSequencePerfTestProjectSettings* Settings;
@@ -130,3 +132,5 @@ private:
 	UCameraComponent* CurrentCamera;
 	int NumCameraCuts; // TODO this is temporary until a reliable method is found for getting the user-set name of a camera cut out of Sequencer in packaged builds
 };
+
+#undef UE_API

@@ -8,10 +8,12 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "ContainmentFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptConvexHullOptions
+struct FGeometryScriptConvexHullOptions
 {
 	GENERATED_BODY()
 public:
@@ -29,7 +31,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSweptHullOptions
+struct FGeometryScriptSweptHullOptions
 {
 	GENERATED_BODY()
 public:
@@ -56,7 +58,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptConvexDecompositionOptions
+struct FGeometryScriptConvexDecompositionOptions
 {
 	GENERATED_BODY()
 public:
@@ -84,8 +86,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_Containment"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_ContainmentFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Containment"))
+class UGeometryScriptLibrary_ContainmentFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -97,7 +99,7 @@ public:
 	 * @param Selection	Selection of mesh faces/vertices to contain in the convex hull. If not provided, entire mesh is used.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Containment", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeMeshConvexHull(  
 		UDynamicMesh* TargetMesh, 
 		UPARAM(DisplayName = "Hull Mesh", ref) UDynamicMesh* CopyToMesh, 
@@ -113,7 +115,7 @@ public:
 	* @param CopyToMeshOut	The resulting swept hull.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Containment", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeMeshSweptHull(  
 		UDynamicMesh* TargetMesh, 
 		UPARAM(DisplayName = "Hull Mesh", ref) UDynamicMesh* CopyToMesh, 
@@ -132,7 +134,7 @@ public:
 	 * @param CopyToMeshOut A combined mesh of the convex hulls. Note: SplitMeshByComponents can separate this result into its convex parts.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Containment|Experimental", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeMeshConvexDecomposition(  
 		UDynamicMesh* TargetMesh, 
 		UPARAM(DisplayName = "Hull Mesh", ref) UDynamicMesh* CopyToMesh, 
@@ -141,3 +143,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

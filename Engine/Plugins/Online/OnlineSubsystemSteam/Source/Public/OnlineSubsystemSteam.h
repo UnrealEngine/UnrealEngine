@@ -7,6 +7,8 @@
 #include "OnlineSubsystemImpl.h"
 #include "OnlineSubsystemSteamPackage.h"
 
+#define UE_API ONLINESUBSYSTEMSTEAM_API
+
 class FOnlineAchievementsSteam;
 class FOnlineExternalUISteam;
 class FOnlineFriendsSteam;
@@ -54,7 +56,7 @@ typedef FOnSteamServerLoginCompleted::FDelegate FOnSteamServerLoginCompletedDele
 /**
  *	OnlineSubsystemSteam - Implementation of the online subsystem for STEAM services
  */
-class ONLINESUBSYSTEMSTEAM_API FOnlineSubsystemSteam : 
+class FOnlineSubsystemSteam : 
 	public FOnlineSubsystemImpl
 {
 protected:
@@ -182,30 +184,30 @@ PACKAGE_SCOPE:
 	 *	Initialize the client side APIs for Steam 
 	 * @return true if the API was initialized successfully, false otherwise
 	 */
-	bool InitSteamworksClient(bool bRelaunchInSteam, int32 SteamAppId);
+	UE_API bool InitSteamworksClient(bool bRelaunchInSteam, int32 SteamAppId);
 
 	/**
 	 *	Initialize the server side APIs for Steam 
 	 * @return true if the API was initialized successfully, false otherwise
 	 */
-	bool InitSteamworksServer();
+	UE_API bool InitSteamworksServer();
 
 	/**
 	 *	Shutdown the Steam APIs
 	 */
-	void ShutdownSteamworks();
+	UE_API void ShutdownSteamworks();
 	
 	/**
 	 *	Add an async task onto the task queue for processing
 	 * @param AsyncTask - new heap allocated task to process on the async task thread
 	 */
-	void QueueAsyncTask(class FOnlineAsyncTask* AsyncTask);
+	UE_API void QueueAsyncTask(class FOnlineAsyncTask* AsyncTask);
 
 	/**
 	 *	Add an async task onto the outgoing task queue for processing
 	 * @param AsyncItem - new heap allocated task to process on the async task thread
 	 */
-	void QueueAsyncOutgoingItem(class FOnlineAsyncItem* AsyncItem);
+	UE_API void QueueAsyncOutgoingItem(class FOnlineAsyncItem* AsyncItem);
 
 	/** 
 	 * **INTERNAL**
@@ -216,7 +218,7 @@ PACKAGE_SCOPE:
 	 * @return the struct with the metadata about the requested user, will always return a valid struct, creating one if necessary
 	 *
 	 */
-	struct FSteamUserCloudData* GetUserCloudEntry(const FUniqueNetId& UserId);
+	UE_API struct FSteamUserCloudData* GetUserCloudEntry(const FUniqueNetId& UserId);
 
 	/** 
 	 * **INTERNAL**
@@ -229,12 +231,12 @@ PACKAGE_SCOPE:
 	 * @return the true if the delete was successful, false otherwise
 	 *
 	 */
-	bool ClearUserCloudMetadata(const FUniqueNetId& UserId, const FString& Filename);
+	UE_API bool ClearUserCloudMetadata(const FUniqueNetId& UserId, const FString& Filename);
 
 	/**
 	 *	Clear out all the data related to user cloud storage
 	 */
-	void ClearUserCloudFiles();
+	UE_API void ClearUserCloudFiles();
 
 	/** 
 	 * **INTERNAL** 
@@ -242,7 +244,7 @@ PACKAGE_SCOPE:
 	 *
 	 * @return pointer for the appropriate class
 	 */
-	FOnlineLeaderboardsSteam * GetInternalLeaderboardsInterface();
+	UE_API FOnlineLeaderboardsSteam * GetInternalLeaderboardsInterface();
 
 public:
 
@@ -250,52 +252,52 @@ public:
 	{
 	}
 
-	virtual FOnlineEncryptedAppTicketSteamPtr GetEncryptedAppTicketInterface() const;
+	UE_API virtual FOnlineEncryptedAppTicketSteamPtr GetEncryptedAppTicketInterface() const;
 
-	virtual FOnlineAuthSteamPtr GetAuthInterface() const;
-	virtual FOnlineAuthSteamUtilsPtr GetAuthInterfaceUtils() const;
+	UE_API virtual FOnlineAuthSteamPtr GetAuthInterface() const;
+	UE_API virtual FOnlineAuthSteamUtilsPtr GetAuthInterfaceUtils() const;
 	
-	virtual FOnlinePingSteamPtr GetPingInterface() const;
-	virtual void SetPingInterface(FOnlinePingSteamPtr InPingInterface);
+	UE_API virtual FOnlinePingSteamPtr GetPingInterface() const;
+	UE_API virtual void SetPingInterface(FOnlinePingSteamPtr InPingInterface);
 
 	// IOnlineSubsystem
 
-	virtual IOnlineSessionPtr GetSessionInterface() const override;
-	virtual IOnlineFriendsPtr GetFriendsInterface() const override;
-	virtual IOnlinePartyPtr GetPartyInterface() const override;
-	virtual IOnlineGroupsPtr GetGroupsInterface() const override;
-	virtual IOnlineSharedCloudPtr GetSharedCloudInterface() const override;
-	virtual IOnlineUserCloudPtr GetUserCloudInterface() const override;
-	virtual IOnlineLeaderboardsPtr GetLeaderboardsInterface() const override;
-	virtual IOnlineVoicePtr GetVoiceInterface() const override;
-	virtual IOnlineExternalUIPtr GetExternalUIInterface() const override;
-	virtual IOnlineTimePtr GetTimeInterface() const override;
-	virtual IOnlineIdentityPtr GetIdentityInterface() const override;
-	virtual IOnlineTitleFilePtr GetTitleFileInterface() const override;
-	virtual IOnlineEntitlementsPtr GetEntitlementsInterface() const override;
-	virtual IOnlineStoreV2Ptr GetStoreV2Interface() const override;
-	virtual IOnlinePurchasePtr GetPurchaseInterface() const override;
-	virtual IOnlineEventsPtr GetEventsInterface() const override;
-	virtual IOnlineAchievementsPtr GetAchievementsInterface() const override;
-	virtual IOnlineSharingPtr GetSharingInterface() const override;
-	virtual IOnlineUserPtr GetUserInterface() const override;
-	virtual IOnlineMessagePtr GetMessageInterface() const override;
-	virtual IOnlinePresencePtr GetPresenceInterface() const override;
-	virtual IOnlineChatPtr GetChatInterface() const override;
-	virtual IOnlineStatsPtr GetStatsInterface() const override;
-	virtual IOnlineTurnBasedPtr GetTurnBasedInterface() const override;
-	virtual IOnlineTournamentPtr GetTournamentInterface() const override;
-	virtual bool IsLocalPlayer(const FUniqueNetId& UniqueId) const override;
-	virtual bool Init() override;
-	virtual bool Shutdown() override;
-	virtual bool Exec(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
-	virtual bool IsEnabled() const override;
-	virtual FString GetAppId() const override;
-	virtual FText GetOnlineServiceName() const override;
+	UE_API virtual IOnlineSessionPtr GetSessionInterface() const override;
+	UE_API virtual IOnlineFriendsPtr GetFriendsInterface() const override;
+	UE_API virtual IOnlinePartyPtr GetPartyInterface() const override;
+	UE_API virtual IOnlineGroupsPtr GetGroupsInterface() const override;
+	UE_API virtual IOnlineSharedCloudPtr GetSharedCloudInterface() const override;
+	UE_API virtual IOnlineUserCloudPtr GetUserCloudInterface() const override;
+	UE_API virtual IOnlineLeaderboardsPtr GetLeaderboardsInterface() const override;
+	UE_API virtual IOnlineVoicePtr GetVoiceInterface() const override;
+	UE_API virtual IOnlineExternalUIPtr GetExternalUIInterface() const override;
+	UE_API virtual IOnlineTimePtr GetTimeInterface() const override;
+	UE_API virtual IOnlineIdentityPtr GetIdentityInterface() const override;
+	UE_API virtual IOnlineTitleFilePtr GetTitleFileInterface() const override;
+	UE_API virtual IOnlineEntitlementsPtr GetEntitlementsInterface() const override;
+	UE_API virtual IOnlineStoreV2Ptr GetStoreV2Interface() const override;
+	UE_API virtual IOnlinePurchasePtr GetPurchaseInterface() const override;
+	UE_API virtual IOnlineEventsPtr GetEventsInterface() const override;
+	UE_API virtual IOnlineAchievementsPtr GetAchievementsInterface() const override;
+	UE_API virtual IOnlineSharingPtr GetSharingInterface() const override;
+	UE_API virtual IOnlineUserPtr GetUserInterface() const override;
+	UE_API virtual IOnlineMessagePtr GetMessageInterface() const override;
+	UE_API virtual IOnlinePresencePtr GetPresenceInterface() const override;
+	UE_API virtual IOnlineChatPtr GetChatInterface() const override;
+	UE_API virtual IOnlineStatsPtr GetStatsInterface() const override;
+	UE_API virtual IOnlineTurnBasedPtr GetTurnBasedInterface() const override;
+	UE_API virtual IOnlineTournamentPtr GetTournamentInterface() const override;
+	UE_API virtual bool IsLocalPlayer(const FUniqueNetId& UniqueId) const override;
+	UE_API virtual bool Init() override;
+	UE_API virtual bool Shutdown() override;
+	UE_API virtual bool Exec(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+	UE_API virtual bool IsEnabled() const override;
+	UE_API virtual FString GetAppId() const override;
+	UE_API virtual FText GetOnlineServiceName() const override;
 
 	// FTSTickerObjectBase
 
-	virtual bool Tick(float DeltaTime) override;
+	UE_API virtual bool Tick(float DeltaTime) override;
 
 	// FOnlineSubsystemSteam
 
@@ -371,3 +373,4 @@ namespace FNetworkProtocolTypes
 
 typedef TSharedPtr<FOnlineSubsystemSteam, ESPMode::ThreadSafe> FOnlineSubsystemSteamPtr;
 
+#undef UE_API

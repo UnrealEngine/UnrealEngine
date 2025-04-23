@@ -5,15 +5,17 @@
 #include "CoreMinimal.h"
 #include "MeshSpaceDeformerOp.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FFlareMeshOp : public FMeshSpaceDeformerOp
+class FFlareMeshOp : public FMeshSpaceDeformerOp
 {
 public:
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 	/** 0% does nothing, 100% moves 2x away from Z axis at extremal point, -100% squishes down to Z axis at extremal point. */
 	double FlarePercentX = 100;
@@ -34,3 +36,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -34,21 +34,21 @@ struct FEOSExternalAuthTranslationTraits
 	EOS_ELinkAccountFlags LinkAccountFlags = EOS_ELinkAccountFlags::EOS_LA_NoFlags;
 };
 
-class ONLINESERVICESEPICCOMMON_API FEOSAuthLoginOptionsCommon : public EOS_Auth_LoginOptions
+class FEOSAuthLoginOptionsCommon : public EOS_Auth_LoginOptions
 {
 public:
 	FEOSAuthLoginOptionsCommon(const FEOSAuthLoginOptionsCommon&) = delete;
 	FEOSAuthLoginOptionsCommon& operator=(const FEOSAuthLoginOptionsCommon&) = delete;
-	FEOSAuthLoginOptionsCommon(FEOSAuthLoginOptionsCommon&&);
-	FEOSAuthLoginOptionsCommon& operator=(FEOSAuthLoginOptionsCommon&&);
+	ONLINESERVICESEPICCOMMON_API FEOSAuthLoginOptionsCommon(FEOSAuthLoginOptionsCommon&&);
+	ONLINESERVICESEPICCOMMON_API FEOSAuthLoginOptionsCommon& operator=(FEOSAuthLoginOptionsCommon&&);
 
 	EOS_ELinkAccountFlags GetLinkAccountFlags() const { return LinkAccountFlags; }
 
 protected:
-	FEOSAuthLoginOptionsCommon();
+	ONLINESERVICESEPICCOMMON_API FEOSAuthLoginOptionsCommon();
 
-	static const FEOSAuthTranslationTraits* GetLoginTranslatorTraits(FName Name);
-	static const FEOSExternalAuthTranslationTraits* GetExternalAuthTranslationTraits(FName ExternalAuthType);
+	static ONLINESERVICESEPICCOMMON_API const FEOSAuthTranslationTraits* GetLoginTranslatorTraits(FName Name);
+	static ONLINESERVICESEPICCOMMON_API const FEOSExternalAuthTranslationTraits* GetExternalAuthTranslationTraits(FName ExternalAuthType);
 
 	static bool InitSystemAuthCredentialOptions(FEOSAuthLoginOptionsCommon& Options) { return true; }
 

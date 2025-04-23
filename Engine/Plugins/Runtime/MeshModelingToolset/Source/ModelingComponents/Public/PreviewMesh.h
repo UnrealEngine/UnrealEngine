@@ -10,6 +10,8 @@
 #include "Changes/MeshChange.h"
 #include "PreviewMesh.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 struct FMeshDescription;
 
@@ -22,8 +24,8 @@ PREDECLARE_GEOMETRY(template<typename RealType> class TMeshTangents);
  * We use this AInternalToolFrameworkActor subclass so that we can identify such objects
  * at higher levels (for example to prevent them from being deleted in the Editor)
  */
-UCLASS(Transient, NotPlaceable, Hidden, NotBlueprintable, NotBlueprintType)
-class MODELINGCOMPONENTS_API APreviewMeshActor : public AInternalToolFrameworkActor
+UCLASS(MinimalAPI, Transient, NotPlaceable, Hidden, NotBlueprintable, NotBlueprintType)
+class APreviewMeshActor : public AInternalToolFrameworkActor
 {
 	GENERATED_BODY()
 private:
@@ -53,13 +55,13 @@ public:
  * These functions automatically update necessary internal data structures.
  * 
  */
-UCLASS(Transient)
-class MODELINGCOMPONENTS_API UPreviewMesh : public UObject, public IMeshVertexCommandChangeTarget, public IMeshCommandChangeTarget, public IMeshReplacementCommandChangeTarget
+UCLASS(MinimalAPI, Transient)
+class UPreviewMesh : public UObject, public IMeshVertexCommandChangeTarget, public IMeshCommandChangeTarget, public IMeshReplacementCommandChangeTarget
 {
 	GENERATED_BODY()
 public:
-	UPreviewMesh();
-	virtual ~UPreviewMesh();
+	UE_API UPreviewMesh();
+	UE_API virtual ~UPreviewMesh();
 
 	//
 	// construction / destruction
@@ -68,12 +70,12 @@ public:
 	/**
 	 * Create preview mesh in the World with the given transform
 	 */
-	void CreateInWorld(UWorld* World, const FTransform& WithTransform);
+	UE_API void CreateInWorld(UWorld* World, const FTransform& WithTransform);
 
 	/**
 	 * Remove and destroy preview mesh
 	 */
-	void Disconnect();
+	UE_API void Disconnect();
 
 
 	/**
@@ -93,117 +95,117 @@ public:
 	/**
 	 * Enable/disable wireframe overlay rendering
 	 */
-	void EnableWireframe(bool bEnable);
+	UE_API void EnableWireframe(bool bEnable);
 
 	/**
 	 * Enable/disable shadow rendering
 	 */
-	void SetShadowsEnabled(bool bEnable);
+	UE_API void SetShadowsEnabled(bool bEnable);
 
 	/**
 	 * Set material on the preview mesh
 	 */
-	void SetMaterial(UMaterialInterface* Material);
+	UE_API void SetMaterial(UMaterialInterface* Material);
 
 	/**
 	 * Set material on the preview mesh
 	 */
-	void SetMaterial(int MaterialIndex, UMaterialInterface* Material);
+	UE_API void SetMaterial(int MaterialIndex, UMaterialInterface* Material);
 
 	/**
 	 * Set the entire material set on the preview mesh
 	 */
-	void SetMaterials(const TArray<UMaterialInterface*>& Materials);
+	UE_API void SetMaterials(const TArray<UMaterialInterface*>& Materials);
 
 	/**
 	* Get number of materials in the preview mesh (base materials, i.e., not including override material)
 	*/
-	int32 GetNumMaterials() const;
+	UE_API int32 GetNumMaterials() const;
 
 	/**
 	* Get material from the preview mesh
 	*/
-	UMaterialInterface* GetMaterial(int MaterialIndex = 0) const;
+	UE_API UMaterialInterface* GetMaterial(int MaterialIndex = 0) const;
 
 	/**
 	* Get the entire materials array from the preview mesh. Appends to OutMaterials without clearing it.
 	*/
-	void GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const;
+	UE_API void GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const;
 
 	/**
 	 * Set an override material for the preview mesh. This material will override all the given materials.
 	 */
-	void SetOverrideRenderMaterial(UMaterialInterface* Material);
+	UE_API void SetOverrideRenderMaterial(UMaterialInterface* Material);
 
 	/**
 	 * Clear the override material for the preview mesh.
 	 */
-	void ClearOverrideRenderMaterial();
+	UE_API void ClearOverrideRenderMaterial();
 
 	/**
 	 * @return the actual material that will be used for rendering for the given MaterialIndex. Will return override material if set.
 	 * 
 	 */
-	UMaterialInterface* GetActiveMaterial(int MaterialIndex = 0) const;
+	UE_API UMaterialInterface* GetActiveMaterial(int MaterialIndex = 0) const;
 
 
 	/**
 	 * Set an secondary material for the preview mesh. This material will be applied to secondary triangle buffer if enabled.
 	 */
-	void SetSecondaryRenderMaterial(UMaterialInterface* Material);
+	UE_API void SetSecondaryRenderMaterial(UMaterialInterface* Material);
 
 	/**
 	 * Clear the secondary material for the preview mesh.
 	 */
-	void ClearSecondaryRenderMaterial();
+	UE_API void ClearSecondaryRenderMaterial();
 
 	/**
 	 * Set a override wireframe material for the preview mesh. This material will be applied when wireframe is enabled.
 	 */
-	void SetOverrideWireframeRenderMaterial(UMaterialInterface* Material);
+	UE_API void SetOverrideWireframeRenderMaterial(UMaterialInterface* Material);
 
 	/**
 	 * Clear the wireframe override material for the preview mesh.
 	 */
-	void ClearOverrideWireframeRenderMaterial();
+	UE_API void ClearOverrideWireframeRenderMaterial();
 
 	/**
 	 * Set an override secondary wireframe material for the preview mesh. This material will be applied to seccondary triangle buffer when wireframe is enabled.
 	 */
-	void SetOverrideSecondaryWireframeRenderMaterial(UMaterialInterface* Material);
+	UE_API void SetOverrideSecondaryWireframeRenderMaterial(UMaterialInterface* Material);
 
 	/**
 	 * Clear the wireframe override material for the preview mesh.
 	 */
-	void ClearOverrideSecondaryWireframeRenderMaterial();
+	UE_API void ClearOverrideSecondaryWireframeRenderMaterial();
 
 	/**
 	 * Enable secondary triangle buffers. The Secondary material will be applied to any triangles that pass TriangleFilterFunc.
 	 * @param TriangleFilterFunc predicate used to identify secondary triangles
 	 */
-	void EnableSecondaryTriangleBuffers(TUniqueFunction<bool(const FDynamicMesh3*, int32)> TriangleFilterFunc);
+	UE_API void EnableSecondaryTriangleBuffers(TUniqueFunction<bool(const FDynamicMesh3*, int32)> TriangleFilterFunc);
 
 	/**
 	 * Disable secondary triangle buffers
 	 */
-	void DisableSecondaryTriangleBuffers();
+	UE_API void DisableSecondaryTriangleBuffers();
 
 	/**
 	 * Show/Hide the secondary triangle buffers.
 	 */
-	void SetSecondaryBuffersVisibility(bool bSecondaryVisibility);
+	UE_API void SetSecondaryBuffersVisibility(bool bSecondaryVisibility);
 
 	/** 
 	 * Call this after updating the secondary triangle sorting.
 	 * This function will update the existing buffers if possible, without rebuilding entire RenderProxy.
 	 */
-	void FastNotifySecondaryTrianglesChanged();
+	UE_API void FastNotifySecondaryTrianglesChanged();
 
 	/**
 	 * Set the tangents mode for the underlying component, if available. 
 	 * Note that this function may need to be called before the mesh is initialized.
 	 */
-	void SetTangentsMode(EDynamicMeshComponentTangentsMode TangentsType);
+	UE_API void SetTangentsMode(EDynamicMeshComponentTangentsMode TangentsType);
 
 	/**
 	 * Calculate tangents for the underlying component.
@@ -211,27 +213,27 @@ public:
 	 * But if the tangents mode is set to AutoCalculated then it will try to use the auto calculated tangents.
 	 * @return true if tangents were successfully calculated and assigned to the underlying mesh
 	 */
-	bool CalculateTangents();
+	UE_API bool CalculateTangents();
 
 	/**
 	 * Get the current transform on the preview mesh
 	 */
-	FTransform GetTransform() const;
+	UE_API FTransform GetTransform() const;
 
 	/**
 	 * Set the transform on the preview mesh
 	 */
-	void SetTransform(const FTransform& UseTransform);
+	UE_API void SetTransform(const FTransform& UseTransform);
 
 	/**
 	 * @return true if the preview mesh is visible
 	 */
-	bool IsVisible() const;
+	UE_API bool IsVisible() const;
 
 	/**
 	 * Set visibility state of the preview mesh
 	 */
-	void SetVisible(bool bVisible);
+	UE_API void SetVisible(bool bVisible);
 
 
 	/** Render data update hint (values mirror EDynamicMeshComponentRenderUpdateMode) */
@@ -248,12 +250,12 @@ public:
 	/**
 	 * Set the triangle color function for rendering / render data construction
 	 */
-	void SetTriangleColorFunction(TFunction<FColor(const FDynamicMesh3*, int)> TriangleColorFunc, ERenderUpdateMode UpdateMode = ERenderUpdateMode::FullUpdate);
+	UE_API void SetTriangleColorFunction(TFunction<FColor(const FDynamicMesh3*, int)> TriangleColorFunc, ERenderUpdateMode UpdateMode = ERenderUpdateMode::FullUpdate);
 
 	/**
 	 * Clear the triangle color function for rendering / render data construction
 	 */
-	void ClearTriangleColorFunction(ERenderUpdateMode UpdateMode = ERenderUpdateMode::FullUpdate);
+	UE_API void ClearTriangleColorFunction(ERenderUpdateMode UpdateMode = ERenderUpdateMode::FullUpdate);
 
 
 
@@ -270,7 +272,7 @@ public:
 	 * @return true if ray intersections mesh
 	 * @warning returns false if preview is not visible
 	 */
-	bool TestRayIntersection(const FRay3d& WorldRay, TFunction<bool(int32 Tid)> TriangleFilterF = nullptr);
+	UE_API bool TestRayIntersection(const FRay3d& WorldRay, TFunction<bool(int32 Tid)> TriangleFilterF = nullptr);
 
 	/**
 	 * Find ray intersection with the preview mesh.
@@ -281,7 +283,7 @@ public:
 	 * @return true if ray intersections mesh
 	 * @warning returns false if preview is not visible
 	 */
-	bool FindRayIntersection(const FRay3d& WorldRay, FHitResult& HitOut, TFunction<bool(int32 Tid)> TriangleFilterF = nullptr);
+	UE_API bool FindRayIntersection(const FRay3d& WorldRay, FHitResult& HitOut, TFunction<bool(int32 Tid)> TriangleFilterF = nullptr);
 
 
 	/**
@@ -291,7 +293,7 @@ public:
 	 * @param bLinearSearch test every triangle. On a mesh where only a few queries will be run, this is faster than building the spatial data structure.
 	 * @return nearest point in world space
 	 */
-	FVector3d FindNearestPoint(const FVector3d& WorldPoint, bool bLinearSearch = false);
+	UE_API FVector3d FindNearestPoint(const FVector3d& WorldPoint, bool bLinearSearch = false);
 
 
 
@@ -302,7 +304,7 @@ public:
 	/**
 	 * Clear the preview mesh
 	 */
-	void ClearPreview();
+	UE_API void ClearPreview();
 
 	/**
 	 * Update the internal mesh by copying the given Mesh
@@ -310,7 +312,7 @@ public:
 	 * @param UpdateMode Type of rendering update required. Should be FullUpdate if topology changes, otherwise can be FastUpdate.
 	 * @param ModifiedAttribs Only relevant in case of FastUpdate- determines which attributes actually changed.
 	 */
-	void UpdatePreview(const FDynamicMesh3* Mesh, ERenderUpdateMode UpdateMode = ERenderUpdateMode::FullUpdate, 
+	UE_API void UpdatePreview(const FDynamicMesh3* Mesh, ERenderUpdateMode UpdateMode = ERenderUpdateMode::FullUpdate, 
 		EMeshRenderAttributeFlags ModifiedAttribs = EMeshRenderAttributeFlags::AllVertexAttribs);
 
 	/**
@@ -319,7 +321,7 @@ public:
 	 * @param UpdateMode Type of rendering update required. Should be FullUpdate if topology changes, otherwise can be FastUpdate.
 	 * @param ModifiedAttribs Only relevant in case of FastUpdate- determines which attributes actually changed.
 	 */
-	void UpdatePreview(FDynamicMesh3&& Mesh, ERenderUpdateMode UpdateMode = ERenderUpdateMode::FullUpdate,
+	UE_API void UpdatePreview(FDynamicMesh3&& Mesh, ERenderUpdateMode UpdateMode = ERenderUpdateMode::FullUpdate,
 		EMeshRenderAttributeFlags ModifiedAttribs = EMeshRenderAttributeFlags::AllVertexAttribs);
 
 	/**
@@ -331,25 +333,25 @@ public:
 	* Read access to the internal mesh. This function will be deprecated/removed, use ProcessMesh() instead.
 	* @return pointer to the current FDynamicMesh used for preview
 	*/
-	const FDynamicMesh3* GetMesh() const;
+	UE_API const FDynamicMesh3* GetMesh() const;
 
 
 	/**
 	 * Give external code direct read access to the internal FDynamicMesh3. 
 	 * This should be used preferentially over GetMesh() / GetPreviewDynamicMesh()
 	 */
-	virtual void ProcessMesh(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)> ProcessFunc) const;
+	UE_API virtual void ProcessMesh(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)> ProcessFunc) const;
 
 	/**
 	 * @return point to the current AABBTree used for preview spatial mesh, or nullptr if not available
 	 * @warning this has to return non-const because of current FDynamicMeshAABBTree3 API, but you should not modify this!
 	 */
-	UE::Geometry::FDynamicMeshAABBTree3* GetSpatial();
+	UE_API UE::Geometry::FDynamicMeshAABBTree3* GetSpatial();
 
 	/**
 	 * @return the current preview FDynamicMesh, and replace with a new empty mesh
 	 */
-	TUniquePtr<FDynamicMesh3> ExtractPreviewMesh() const;
+	UE_API TUniquePtr<FDynamicMesh3> ExtractPreviewMesh() const;
 
 
 
@@ -361,17 +363,17 @@ public:
 	/**
 	 * Replace mesh with new mesh
 	 */
-	void ReplaceMesh(const FDynamicMesh3& NewMesh);
+	UE_API void ReplaceMesh(const FDynamicMesh3& NewMesh);
 
 	/**
 	 * Replace mesh with new mesh
 	 */
-	void ReplaceMesh(FDynamicMesh3&& NewMesh);
+	UE_API void ReplaceMesh(FDynamicMesh3&& NewMesh);
 
 	/**
 	 * Apply EditFunc to the internal mesh and update internal data structures as necessary
 	 */
-	void EditMesh(TFunctionRef<void(FDynamicMesh3&)> EditFunc);
+	UE_API void EditMesh(TFunctionRef<void(FDynamicMesh3&)> EditFunc);
 
 	/**
 	 * Apply EditFunc to the internal mesh, and update spatial data structure if requested,
@@ -381,7 +383,7 @@ public:
 	 * @param EditFunc function that is applied to the internal mesh
 	 * @param bRebuildSpatial if true, and internal spatial data structure is enabled, rebuild it for updated mesh
 	 */
-	void DeferredEditMesh(TFunctionRef<void(FDynamicMesh3&)> EditFunc, bool bRebuildSpatial);
+	UE_API void DeferredEditMesh(TFunctionRef<void(FDynamicMesh3&)> EditFunc, bool bRebuildSpatial);
 
 	/**
 	 * Notify that a DeferredEditMesh sequence is complete and cause update of rendering data structures.
@@ -389,21 +391,21 @@ public:
 	 * @param ModifiedAttribs which mesh attributes have been modified and need to be updated
 	 * @param bRebuildSpatial if true, and internal spatial data structure is enabled, rebuild it for updated mesh
 	 */
-	void NotifyDeferredEditCompleted(ERenderUpdateMode UpdateMode, EMeshRenderAttributeFlags ModifiedAttribs, bool bRebuildSpatial);
+	UE_API void NotifyDeferredEditCompleted(ERenderUpdateMode UpdateMode, EMeshRenderAttributeFlags ModifiedAttribs, bool bRebuildSpatial);
 
 	/**
 	 * Notify that a deferred edit is completed and cause update of rendering data structures for modified Triangles.
 	 * This can reduce the cost of mesh updates, but only if SetEnableRenderMeshDecomposition(true) has been called
 	 * @param ModifiedAttribs which mesh attributes have been modified and need to be updated
 	 */
-	void NotifyRegionDeferredEditCompleted(const TArray<int32>& Triangles, EMeshRenderAttributeFlags ModifiedAttribs);
+	UE_API void NotifyRegionDeferredEditCompleted(const TArray<int32>& Triangles, EMeshRenderAttributeFlags ModifiedAttribs);
 
 	/**
 	 * Notify that a deferred edit is completed and cause update of rendering data structures for modified Triangles.
 	 * This can reduce the cost of mesh updates, but only if SetEnableRenderMeshDecomposition(true) has been called
 	 * @param ModifiedAttribs which mesh attributes have been modified and need to be updated
 	 */
-	void NotifyRegionDeferredEditCompleted(const TSet<int32>& Triangles, EMeshRenderAttributeFlags ModifiedAttribs);
+	UE_API void NotifyRegionDeferredEditCompleted(const TSet<int32>& Triangles, EMeshRenderAttributeFlags ModifiedAttribs);
 
 
 
@@ -412,32 +414,32 @@ public:
 	 * EditFunc is required to notify the given FDynamicMeshChangeTracker about all mesh changes
 	 * @return FMeshChange extracted from FDynamicMeshChangeTracker that represents mesh edit
 	 */
-	TUniquePtr<FMeshChange> TrackedEditMesh(TFunctionRef<void(FDynamicMesh3&, UE::Geometry::FDynamicMeshChangeTracker&)> EditFunc);
+	UE_API TUniquePtr<FMeshChange> TrackedEditMesh(TFunctionRef<void(FDynamicMesh3&, UE::Geometry::FDynamicMeshChangeTracker&)> EditFunc);
 
 	/**
 	 * Apply/Revert a vertex deformation change to the internal mesh (implements IMeshVertexCommandChangeTarget)
 	 */
-	virtual void ApplyChange(const FMeshVertexChange* Change, bool bRevert) override;
+	UE_API virtual void ApplyChange(const FMeshVertexChange* Change, bool bRevert) override;
 
 	/**
 	 * Apply/Revert a general mesh change to the internal mesh   (implements IMeshCommandChangeTarget)
 	 */
-	virtual void ApplyChange(const FMeshChange* Change, bool bRevert) override;
+	UE_API virtual void ApplyChange(const FMeshChange* Change, bool bRevert) override;
 
 	/**
 	* Apply/Revert a general mesh change to the internal mesh   (implements IMeshReplacementCommandChangeTarget)
 	*/
-	virtual void ApplyChange(const FMeshReplacementChange* Change, bool bRevert) override;
+	UE_API virtual void ApplyChange(const FMeshReplacementChange* Change, bool bRevert) override;
 
 	/** @return delegate that is broadcast whenever the internal mesh component is changed */
-	FSimpleMulticastDelegate& GetOnMeshChanged();
+	UE_API FSimpleMulticastDelegate& GetOnMeshChanged();
 
 
 	/**
 	 * Force rebuild of internal spatial data structure. Can be used in context of DeferredEditMesh to rebuild spatial data
 	 * structure w/o rebuilding render data
 	 */
-	void ForceRebuildSpatial();
+	UE_API void ForceRebuildSpatial();
 
 
 	/**
@@ -445,7 +447,7 @@ public:
 	 * This allows for faster local updates via NotifyRegionDeferredEditCompleted() functions above.
 	 * Decomposition will be automatically recomputed as necessary when internal mesh is modified via changes, edits, etc
 	 */
-	virtual void SetEnableRenderMeshDecomposition(bool bEnable);
+	UE_API virtual void SetEnableRenderMeshDecomposition(bool bEnable);
 
 	/** @return true if SetEnableRenderMeshDecomposition(true) has been called. */
 	bool GetIsRenderMeshDecompositionEnabled() const { return bDecompositionEnabled; }
@@ -472,11 +474,12 @@ protected:
 	bool bDecompositionEnabled = false;
 
 	/** Update chunk decomposition */
-	void UpdateRenderMeshDecomposition();
+	UE_API void UpdateRenderMeshDecomposition();
 
 	// This function is called internally on some changes, to let the path tracer know that this mesha/actor
 	// has been modified in a way that will require invalidating the current path tracing result
-	void NotifyWorldPathTracedOutputInvalidated();
+	UE_API void NotifyWorldPathTracedOutputInvalidated();
 };
 
 
+#undef UE_API

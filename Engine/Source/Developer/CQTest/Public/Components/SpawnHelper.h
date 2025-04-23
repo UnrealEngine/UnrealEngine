@@ -6,15 +6,17 @@
 #include "GameFramework/Actor.h"
 #include "UObject/GCObject.h"
 
+#define UE_API CQTEST_API
+
 /**
  * Helper object for spawning Actors and other object types in the world.
  * 
  * @see FActorTestSpawner, FMapTestSpawner
  */
-struct CQTEST_API FSpawnHelper
+struct FSpawnHelper
 {
 	/** Destruct the Spawn Helper. */
-	virtual ~FSpawnHelper();
+	UE_API virtual ~FSpawnHelper();
 
 	/**
 	 * Spawn an Actor in the world.
@@ -67,7 +69,7 @@ struct CQTEST_API FSpawnHelper
 	}
 
 	/** Returns a reference to the current world. */
-	UWorld& GetWorld();
+	UE_API UWorld& GetWorld();
 
 protected:
 	/**
@@ -108,3 +110,5 @@ private:
 		return *Actor;
 	}
 };
+
+#undef UE_API

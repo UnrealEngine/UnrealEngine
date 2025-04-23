@@ -6,17 +6,19 @@
 #include "UObject/Package.h"
 #include "GameplayBehaviorConfig_BehaviorTree.generated.h"
 
+#define UE_API GAMEPLAYBEHAVIORSMODULE_API
+
 class UBehaviorTree;
 
 
-UCLASS()
-class GAMEPLAYBEHAVIORSMODULE_API UGameplayBehaviorConfig_BehaviorTree : public UGameplayBehaviorConfig
+UCLASS(MinimalAPI)
+class UGameplayBehaviorConfig_BehaviorTree : public UGameplayBehaviorConfig
 {
 	GENERATED_BODY()
 public:
-	UGameplayBehaviorConfig_BehaviorTree(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UGameplayBehaviorConfig_BehaviorTree(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	UBehaviorTree* GetBehaviorTree() const;
+	UE_API UBehaviorTree* GetBehaviorTree() const;
 	bool ShouldStorePreviousBT() const { return bRevertToPreviousBTOnFinish; }
 
 protected:
@@ -26,3 +28,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category = SmartObject)
 	uint32 bRevertToPreviousBTOnFinish : 1;
 };
+
+#undef UE_API

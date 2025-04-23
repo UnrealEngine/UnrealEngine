@@ -5,6 +5,8 @@
 #include "GameFramework/Actor.h"
 #include "WaterZoneActor.generated.h"
 
+#define UE_API WATER_API
+
 class ALandscapeProxy;
 class AWaterBody;
 class FLandscapeProxyComponentDataChangedParams;
@@ -30,8 +32,8 @@ ENUM_CLASS_FLAGS(EWaterZoneRebuildFlags);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnWaterInfoTextureCreated, const UTextureRenderTarget2D*, WaterInfoTexture);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnWaterInfoTextureArrayCreated, const UTextureRenderTarget2DArray*, WaterInfoTextureArray);
 
-UCLASS(Blueprintable, HideCategories=(Physics, Replication, Input, Collision))
-class WATER_API AWaterZone : public AActor
+UCLASS(MinimalAPI, Blueprintable, HideCategories=(Physics, Replication, Input, Collision))
+class AWaterZone : public AActor
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -39,60 +41,60 @@ public:
 	const UWaterMeshComponent* GetWaterMeshComponent() const { return WaterMesh; }
 
 	/** Mark aspects of the water zone for rebuild based on the Flags parameter within a given region. Optionally the caller can pass in a UObject to identify who requested the update. */
-	void MarkForRebuild(EWaterZoneRebuildFlags Flags, const FBox2D& RebuildRegion, const UObject* DebugRequestingObject = nullptr);
+	UE_API void MarkForRebuild(EWaterZoneRebuildFlags Flags, const FBox2D& RebuildRegion, const UObject* DebugRequestingObject = nullptr);
 	/** Mark aspects of the water zone for rebuild based on the Flags parameter. Optionally the caller can pass in a UObject to identify who requested the update. */
-	void MarkForRebuild(EWaterZoneRebuildFlags Flags, const UObject* DebugRequestingObject = nullptr);
+	UE_API void MarkForRebuild(EWaterZoneRebuildFlags Flags, const UObject* DebugRequestingObject = nullptr);
 
-	void Update();
+	UE_API void Update();
 		
 	/** Execute a predicate function on each valid water body within the water zone. Predicate should return false for early exit. */
-	void ForEachWaterBodyComponent(TFunctionRef<bool(UWaterBodyComponent*)> Predicate) const;
+	UE_API void ForEachWaterBodyComponent(TFunctionRef<bool(UWaterBodyComponent*)> Predicate) const;
 
-	void AddWaterBodyComponent(UWaterBodyComponent* WaterBodyComponent);
-	void RemoveWaterBodyComponent(UWaterBodyComponent* WaterBodyComponent);
+	UE_API void AddWaterBodyComponent(UWaterBodyComponent* WaterBodyComponent);
+	UE_API void RemoveWaterBodyComponent(UWaterBodyComponent* WaterBodyComponent);
 
-	FVector2D GetZoneExtent() const;
-	void SetZoneExtent(FVector2D NewExtents);
+	UE_API FVector2D GetZoneExtent() const;
+	UE_API void SetZoneExtent(FVector2D NewExtents);
 
-	FBox2D GetZoneBounds2D() const;
-	FBox GetZoneBounds() const;
+	UE_API FBox2D GetZoneBounds2D() const;
+	UE_API FBox GetZoneBounds() const;
 
 	/** Retrieves all the per-view bounds for this water zone */
-	void GetAllDynamicWaterInfoBounds(TArray<FBox>& OutBounds) const;
+	UE_API void GetAllDynamicWaterInfoBounds(TArray<FBox>& OutBounds) const;
 	/** Retrieves all the per-view centers for this water zone */
-	void GetAllDynamicWaterInfoCenters(TArray<FVector>& OutCenters) const;
+	UE_API void GetAllDynamicWaterInfoCenters(TArray<FVector>& OutCenters) const;
 
-	void SetRenderTargetResolution(FIntPoint NewResolution);
+	UE_API void SetRenderTargetResolution(FIntPoint NewResolution);
 	FIntPoint GetRenderTargetResolution() const { return RenderTargetResolution; }
 
 	uint32 GetVelocityBlurRadius() const { return VelocityBlurRadius; }
 
 	/** Retrieves the dynamic water info center for a specific player index in OutCenter. Returns true if a valid zone location has been found. */
-	bool GetDynamicWaterInfoCenter(int32 PlayerIndex, FVector& OutCenter) const;
+	UE_API bool GetDynamicWaterInfoCenter(int32 PlayerIndex, FVector& OutCenter) const;
 	/** Retrieves the dynamic water info bounds for a specific player index in OutBounds. Returns true if a valid zone location has been found.*/
-	bool GetDynamicWaterInfoBounds(int32 PlayerIndex, FBox& OutBounds) const;
+	UE_API bool GetDynamicWaterInfoBounds(int32 PlayerIndex, FBox& OutBounds) const;
 
-	FVector GetDynamicWaterInfoExtent() const;
+	UE_API FVector GetDynamicWaterInfoExtent() const;
 
 	bool IsLocalOnlyTessellationEnabled() const { return bEnableLocalOnlyTessellation; }
 
 	UE_DEPRECATED(5.5, "In 5.5 the dynamic water info is now per player view. Either call GetAllDynamicWaterInfoCenters or use the per-player index version")
-	FVector GetDynamicWaterInfoCenter() const;
+	UE_API FVector GetDynamicWaterInfoCenter() const;
 
 	UE_DEPRECATED(5.5, "In 5.5 the dynamic water info is now per player view. Either call GetAllDynamicWaterInfoCenters or use the per-player index version")
-	FBox GetDynamicWaterInfoBounds() const;
+	UE_API FBox GetDynamicWaterInfoBounds() const;
 
 	UE_DEPRECATED(5.5, "It is no longer possible to manually set the local tessellation center. This is controlled per view by the water view extension.")
 	void SetLocalTessellationCenter(const FVector& NewCenter) {}
 
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
-	virtual void PostLoad() override;
-	virtual void PostRegisterAllComponents() override;
-	virtual void PostUnregisterAllComponents() override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostRegisterAllComponents() override;
+	UE_API virtual void PostUnregisterAllComponents() override;
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 
 	FVector2f GetWaterHeightExtents() const { return WaterHeightExtents; }
@@ -112,12 +114,12 @@ public:
 	FOnWaterInfoTextureArrayCreated& GetOnWaterInfoTextureArrayCreated() { return OnWaterInfoTextureArrayCreated; }
 	
 #if WITH_EDITOR
-	virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
-	virtual void GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const override;
+	UE_API virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
+	UE_API virtual void GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const override;
 #endif //WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category=Rendering)
-	void SetFarMeshMaterial(UMaterialInterface* InFarMaterial);
+	UE_API void SetFarMeshMaterial(UMaterialInterface* InFarMaterial);
 
 
 #if WITH_EDITORONLY_DATA
@@ -137,22 +139,22 @@ private:
 	 * Enqueues a command on the Water Scene View Extension to re-render the water info on the next frame.
 	 * Returns false if the water info cannot be rendered this frame due to one of the dependencies not being ready yet (ie. a material under On-Demand-Shader-Compilation)
 	 */
-	bool UpdateWaterInfoTexture();
+	UE_API bool UpdateWaterInfoTexture();
 
 	/**
 	 * Updates the list of owned water bodies causing any overlapping water bodies which do no have an owning water zone to register themselves to this water zone.
 	 * Returns true if any any change to the list of owned water bodies occurred
 	 */
-	bool UpdateOverlappingWaterBodies();
+	UE_API bool UpdateOverlappingWaterBodies();
 
-	void OnExtentChanged();
+	UE_API void OnExtentChanged();
 
 	/** Delegates called when levels are added or removed from world. */
-	void OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld);
-	void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
-	void OnLevelChanged(ULevel* InLevel, UWorld* InWorld);
+	UE_API void OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld);
+	UE_API void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
+	UE_API void OnLevelChanged(ULevel* InLevel, UWorld* InWorld);
 
-	bool ContainsActorsAffectingWaterZone(ULevel* InLevel, const FBox& WaterZoneBounds) const;
+	UE_API bool ContainsActorsAffectingWaterZone(ULevel* InLevel, const FBox& WaterZoneBounds) const;
 
 	/** Returns true if the provided actor can affect waterzone resources.
 	 *
@@ -160,28 +162,28 @@ private:
 	 * @param	InActor		The Actor to check
 	 * @return true if the provided actor can affect waterzone resources.
 	 */
-	bool IsAffectingWaterZone(const FBox& InWaterZoneBounds, const AActor* InActor) const;
+	UE_API bool IsAffectingWaterZone(const FBox& InWaterZoneBounds, const AActor* InActor) const;
 
 #if WITH_EDITOR
-	void OnActorSelectionChanged(const TArray<UObject*>& NewSelection, bool bForceRefresh);
+	UE_API void OnActorSelectionChanged(const TArray<UObject*>& NewSelection, bool bForceRefresh);
 	
 	UFUNCTION(CallInEditor, Category = Debug)
-	void ForceUpdateWaterInfoTexture();
+	UE_API void ForceUpdateWaterInfoTexture();
 
-	virtual void PostEditMove(bool bFinished) override;
-	virtual void PostEditUndo() override;
-	virtual void PostEditImport() override;
+	UE_API virtual void PostEditMove(bool bFinished) override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditImport() override;
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Called when the Bounds component is modified. Updates the value of ZoneExtent to match the new bounds */
-	void OnBoundsComponentModified();
+	UE_API void OnBoundsComponentModified();
 
 	/** Called whenever a landscape component has its heightmap streamed */
-	void OnLandscapeHeightmapStreamed(const struct FOnHeightmapStreamedContext& InContext);
+	UE_API void OnLandscapeHeightmapStreamed(const struct FOnHeightmapStreamedContext& InContext);
 
 	/** Called whenever a landscape component has its heightmap updated */
-	void OnLandscapeComponentDataChanged(ALandscapeProxy* InLandscape, const FLandscapeProxyComponentDataChangedParams& InChangeParams);
+	UE_API void OnLandscapeComponentDataChanged(ALandscapeProxy* InLandscape, const FLandscapeProxyComponentDataChangedParams& InChangeParams);
 #endif // WITH_EDITOR
 
 private:
@@ -274,3 +276,5 @@ private:
 #endif // WITH_EDITORONLY_DATA
 };
 DEFINE_ACTORDESC_TYPE(AWaterZone, FWaterZoneActorDesc);
+
+#undef UE_API

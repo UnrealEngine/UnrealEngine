@@ -12,12 +12,14 @@
 
 #include "PolyEditPlanarProjectionUVActivity.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UPolyEditActivityContext;
 class UPolyEditPreviewMesh;
 class UCollectSurfacePathMechanic;
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditSetUVProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolyEditSetUVProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -30,39 +32,39 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditPlanarProjectionUVActivity : public UInteractiveToolActivity,
+UCLASS(MinimalAPI)
+class UPolyEditPlanarProjectionUVActivity : public UInteractiveToolActivity,
 	public IClickBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 	// IInteractiveToolActivity
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual bool CanStart() const override;
-	virtual EToolActivityStartResult Start() override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual bool CanStart() const override;
+	UE_API virtual EToolActivityStartResult Start() override;
 	virtual bool IsRunning() const override { return bIsRunning; }
-	virtual bool CanAccept() const override;
-	virtual EToolActivityEndResult End(EToolShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual EToolActivityEndResult End(EToolShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	// IClickBehaviorTarget API
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override {}
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	virtual void OnEndHover() override {}
 
 protected:
-	void Clear();
-	void BeginSetUVs();
-	void UpdateSetUVS();
-	void ApplySetUVs();
+	UE_API void Clear();
+	UE_API void BeginSetUVs();
+	UE_API void UpdateSetUVS();
+	UE_API void ApplySetUVs();
 
 	UPROPERTY()
 	TObjectPtr<UPolyEditSetUVProperties> SetUVProperties;
@@ -83,3 +85,5 @@ protected:
 	UE::Geometry::FAxisAlignedBox3d ActiveSelectionBounds;
 	FViewCameraState CameraState;
 };
+
+#undef UE_API

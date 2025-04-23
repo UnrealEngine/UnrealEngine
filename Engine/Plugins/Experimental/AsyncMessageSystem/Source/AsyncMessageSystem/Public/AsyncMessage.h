@@ -9,6 +9,8 @@
 
 #include "AsyncMessage.generated.h"
 
+#define UE_API ASYNCMESSAGESYSTEM_API
+
 // A pre-processor define which will allow you to log the callstack of messages when they are queued.
 // This can be helpful when debugging a build to see what messages are being queued and from where,
 // since it can be hard to determine that information from the listener.
@@ -33,14 +35,14 @@ class FAsyncMessageBindingEndpoint;
  * which make it possible to synchronize game state across multiple threads with messages. 
  */
 USTRUCT(BlueprintType)
-struct ASYNCMESSAGESYSTEM_API FAsyncMessage final
+struct FAsyncMessage final
 {
 	GENERATED_BODY()
 public:
 	
 	FAsyncMessage() = default;
 	
-	FAsyncMessage(
+	UE_API FAsyncMessage(
 		const FAsyncMessageId& MessageId,
 		const FAsyncMessageId& MessageSourceId,
 		const double MessageTimestamp,
@@ -53,51 +55,51 @@ public:
 	/**
 	 * Returns this message's unique ID which listeners use to bind to it. 
 	 */
-	FAsyncMessageId GetMessageId() const;
+	UE_API FAsyncMessageId GetMessageId() const;
 
 	/**
 	 * Sets the current message id which this FAsyncMessage represents to another message
 	 * 
 	 * @param NewMessageId The new message Id to set
 	 */
-	void SetMessageId(const FAsyncMessageId& NewMessageId);
+	UE_API void SetMessageId(const FAsyncMessageId& NewMessageId);
 
 	/**
 	 * Returns this the source message which caused this message to be queued
 	 */
-	FAsyncMessageId GetMessageSourceId() const;
+	UE_API FAsyncMessageId GetMessageSourceId() const;
 	
 	/**
 	 * Returns the timestamp which this message message was queued on.
 	 */
-	double GetQueueTimestamp() const;
+	UE_API double GetQueueTimestamp() const;
 
 	/**
 	 * Returns the frame (GFrameNumber) of which this message was queued for broadcast.
 	 */
-	uint64 GetQueueFrame() const;
+	UE_API uint64 GetQueueFrame() const;
 
 	/**
 	 * Returns the thread Id from which this message was queued from ( FPlatformTLS::GetCurrentThreadId() )
 	 */
-	uint32 GetThreadQueuedFromThreadId() const;
+	UE_API uint32 GetThreadQueuedFromThreadId() const;
 	
 	/**
 	 * Returns the “sequence ID” of this message.
 	 * If there are multiple of the same message queued for broadcast on a single frame,
 	 * then this sequence ID can be used to order them and determine which was queued first if desired.	 
 	 */
-	uint32 GetSequenceId() const;
+	UE_API uint32 GetSequenceId() const;
 
 	/**
 	 * Get the mutable payload data associated with this async message.
 	 */
-	FStructView GetPayloadView();
+	UE_API FStructView GetPayloadView();
 
 	/**
 	 * Get the const payload data associated with this async message.
 	 */
-	FConstStructView GetPayloadView() const;
+	UE_API FConstStructView GetPayloadView() const;
 
 	/**
 	 * Returns the typed data pointer of this message's payload. Nullptr if the payload is invalid.
@@ -111,7 +113,7 @@ public:
 	/**
 	 * Returns the endpoint which this message should be broadcast on.
 	 */
-	TSharedPtr<FAsyncMessageBindingEndpoint> GetBindingEndpoint() const;
+	UE_API TSharedPtr<FAsyncMessageBindingEndpoint> GetBindingEndpoint() const;
 	
 	FORCEINLINE void AddReferencedObjects(FReferenceCollector& Collector)
 	{
@@ -229,16 +231,18 @@ public:
 		const FString& GetOrCreateNativeCallstackAsString() const;
 	};
 	
-	const FString& GetNativeCallstack() const;
+	UE_API const FString& GetNativeCallstack() const;
 
-	const FString& GetBlueprintScriptCallstack() const;
+	UE_API const FString& GetBlueprintScriptCallstack() const;
 
-	const uint32 GetDebugMessageId() const;
+	UE_API const uint32 GetDebugMessageId() const;
 
-	void SetDebugData(FMessageDebugData* InData);
+	UE_API void SetDebugData(FMessageDebugData* InData);
 	
 private:
 
 	FMessageDebugData* DebugData = nullptr;
 #endif	// #if ENABLE_ASYNC_MESSAGES_DEBUG
 };
+
+#undef UE_API

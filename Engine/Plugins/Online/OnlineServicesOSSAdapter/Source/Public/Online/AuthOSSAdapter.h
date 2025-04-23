@@ -6,6 +6,8 @@
 
 #include "OnlineSubsystemTypes.h"
 
+#define UE_API ONLINESERVICESOSSADAPTER_API
+
 class IOnlineSubsystem;
 class IOnlineIdentity;
 using IOnlineIdentityPtr = TSharedPtr<IOnlineIdentity>;
@@ -52,7 +54,7 @@ public:
 
 using FAuthOSSAdapterPtr = TSharedPtr<class FAuthOSSAdapter>;
 
-class ONLINESERVICESOSSADAPTER_API FAuthOSSAdapter : public FAuthCommon
+class FAuthOSSAdapter : public FAuthCommon
 {
 public:
 	using Super = FAuthCommon;
@@ -60,34 +62,34 @@ public:
 	using FAuthCommon::FAuthCommon;
 
 	// IOnlineComponent
-	virtual void PostInitialize() override;
-	virtual void PreShutdown() override;
+	UE_API virtual void PostInitialize() override;
+	UE_API virtual void PreShutdown() override;
 
 	// IAuth
-	virtual TOnlineAsyncOpHandle<FAuthLogin> Login(FAuthLogin::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAuthLogout> Logout(FAuthLogout::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAuthQueryExternalServerAuthTicket> QueryExternalServerAuthTicket(FAuthQueryExternalServerAuthTicket::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> QueryExternalAuthToken(FAuthQueryExternalAuthToken::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FAuthLogin> Login(FAuthLogin::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FAuthLogout> Logout(FAuthLogout::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FAuthQueryExternalServerAuthTicket> QueryExternalServerAuthTicket(FAuthQueryExternalServerAuthTicket::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> QueryExternalAuthToken(FAuthQueryExternalAuthToken::Params&& Params) override;
 
-	FUniqueNetIdPtr GetUniqueNetId(FAccountId AccountId) const;
-	FAccountId GetAccountId(const FUniqueNetIdRef& UniqueNetId) const;
-	int32 GetLocalUserNum(FAccountId AccountId) const;
+	UE_API FUniqueNetIdPtr GetUniqueNetId(FAccountId AccountId) const;
+	UE_API FAccountId GetAccountId(const FUniqueNetIdRef& UniqueNetId) const;
+	UE_API int32 GetLocalUserNum(FAccountId AccountId) const;
 
 protected:
 #if !UE_BUILD_SHIPPING
-	static void CheckMetadata();
+	static UE_API void CheckMetadata();
 #endif
 
-	virtual const FAccountInfoRegistry& GetAccountInfoRegistry() const override;
+	UE_API virtual const FAccountInfoRegistry& GetAccountInfoRegistry() const override;
 
-	const FOnlineServicesOSSAdapter& GetOnlineServicesOSSAdapter() const;
-	FOnlineServicesOSSAdapter& GetOnlineServicesOSSAdapter();
-	const IOnlineSubsystem& GetSubsystem() const;
-	IOnlineIdentityPtr GetIdentityInterface() const;
+	UE_API const FOnlineServicesOSSAdapter& GetOnlineServicesOSSAdapter() const;
+	UE_API FOnlineServicesOSSAdapter& GetOnlineServicesOSSAdapter();
+	UE_API const IOnlineSubsystem& GetSubsystem() const;
+	UE_API IOnlineIdentityPtr GetIdentityInterface() const;
 
-	TOnlineAsyncOpHandle<FAuthHandleLoginStatusChangedImpl> HandleLoginStatusChangedImplOp(FAuthHandleLoginStatusChangedImpl::Params&& Params);
+	UE_API TOnlineAsyncOpHandle<FAuthHandleLoginStatusChangedImpl> HandleLoginStatusChangedImplOp(FAuthHandleLoginStatusChangedImpl::Params&& Params);
 
-	bool PopulateAttributes(FAccountInfoOSSAdapter& AccountInfoOSSAdapter) const;
+	UE_API bool PopulateAttributes(FAccountInfoOSSAdapter& AccountInfoOSSAdapter) const;
 
 	FAccountInfoRegistryOSSAdapter AccountInfoRegistryOSSAdapter;
 	FDelegateHandle OnLoginStatusChangedHandle[MAX_LOCAL_PLAYERS];
@@ -107,3 +109,5 @@ END_ONLINE_STRUCT_META()
 /* Meta*/ }
 
 /* UE::Online */ }
+
+#undef UE_API

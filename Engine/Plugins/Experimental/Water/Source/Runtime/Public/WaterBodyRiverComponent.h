@@ -5,71 +5,73 @@
 #include "WaterBodyComponent.h"
 #include "WaterBodyRiverComponent.generated.h"
 
+#define UE_API WATER_API
+
 class UMaterialInstanceDynamic;
 class USplineMeshComponent;
 
 // ----------------------------------------------------------------------------------
 
-UCLASS(Blueprintable)
-class WATER_API UWaterBodyRiverComponent : public UWaterBodyComponent
+UCLASS(MinimalAPI, Blueprintable)
+class UWaterBodyRiverComponent : public UWaterBodyComponent
 {
 	GENERATED_UCLASS_BODY()
 	friend class AWaterBodyRiver;
 public:
 	/** UWaterBodyComponent Interface */
 	virtual EWaterBodyType GetWaterBodyType() const override { return EWaterBodyType::River; }
-	virtual TArray<UPrimitiveComponent*> GetCollisionComponents(bool bInOnlyEnabledComponents = true) const override;
-	virtual TArray<UPrimitiveComponent*> GetStandardRenderableComponents() const override;
-	virtual UMaterialInstanceDynamic* GetRiverToLakeTransitionMaterialInstance() override;
-	virtual UMaterialInstanceDynamic* GetRiverToOceanTransitionMaterialInstance() override;
-	virtual UMaterialInterface* GetRiverToLakeTransitionMaterial() const override;
-	virtual UMaterialInterface* GetRiverToOceanTransitionMaterial() const override;
+	UE_API virtual TArray<UPrimitiveComponent*> GetCollisionComponents(bool bInOnlyEnabledComponents = true) const override;
+	UE_API virtual TArray<UPrimitiveComponent*> GetStandardRenderableComponents() const override;
+	UE_API virtual UMaterialInstanceDynamic* GetRiverToLakeTransitionMaterialInstance() override;
+	UE_API virtual UMaterialInstanceDynamic* GetRiverToOceanTransitionMaterialInstance() override;
+	UE_API virtual UMaterialInterface* GetRiverToLakeTransitionMaterial() const override;
+	UE_API virtual UMaterialInterface* GetRiverToOceanTransitionMaterial() const override;
 
 #if WITH_EDITOR
-	virtual TArray<UPrimitiveComponent*> GetBrushRenderableComponents() const override;
+	UE_API virtual TArray<UPrimitiveComponent*> GetBrushRenderableComponents() const override;
 #endif //WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = Rendering)
-	void SetLakeTransitionMaterial(UMaterialInterface* InMat);
+	UE_API void SetLakeTransitionMaterial(UMaterialInterface* InMat);
 
 	UFUNCTION(BlueprintCallable, Category = Rendering)
-	void SetOceanTransitionMaterial(UMaterialInterface* InMat);
+	UE_API void SetOceanTransitionMaterial(UMaterialInterface* InMat);
 
 	UFUNCTION(BlueprintCallable, Category = Rendering)
-	void SetLakeAndOceanTransitionMaterials(UMaterialInterface* InLakeTransition, UMaterialInterface* InOceanTransition);
+	UE_API void SetLakeAndOceanTransitionMaterials(UMaterialInterface* InLakeTransition, UMaterialInterface* InOceanTransition);
 
 
 	UFUNCTION(BlueprintCallable, Category = WaterBody)
-	float GetRiverWidthAtSplineInputKey(float InKey) const;
+	UE_API float GetRiverWidthAtSplineInputKey(float InKey) const;
 
 	UFUNCTION(BlueprintCallable, Category = WaterBody)
-	float GetRiverDepthAtSplineInputKey(float InKey) const;
+	UE_API float GetRiverDepthAtSplineInputKey(float InKey) const;
 
 	UFUNCTION(BlueprintCallable, Category = WaterBody)
-	void SetRiverWidthAtSplineInputKey(float InKey, float InWidth);
+	UE_API void SetRiverWidthAtSplineInputKey(float InKey, float InWidth);
 
 	UFUNCTION(BlueprintCallable, Category = WaterBody)
-	void SetRiverDepthAtSplineInputKey(float InKey, float InDepth);
+	UE_API void SetRiverDepthAtSplineInputKey(float InKey, float InDepth);
 
 protected:
 	/** UWaterBodyComponent Interface */
-	virtual void Reset() override;
-	virtual void UpdateMaterialInstances() override;
-	virtual void OnUpdateBody(bool bWithExclusionVolumes) override;
-	virtual bool GenerateWaterBodyMesh(UE::Geometry::FDynamicMesh3& OutMesh, UE::Geometry::FDynamicMesh3* OutDilatedMesh = nullptr) const override;
+	UE_API virtual void Reset() override;
+	UE_API virtual void UpdateMaterialInstances() override;
+	UE_API virtual void OnUpdateBody(bool bWithExclusionVolumes) override;
+	UE_API virtual bool GenerateWaterBodyMesh(UE::Geometry::FDynamicMesh3& OutMesh, UE::Geometry::FDynamicMesh3* OutDilatedMesh = nullptr) const override;
 
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 #if WITH_EDITOR
-	virtual void OnPostEditChangeProperty(FOnWaterBodyChangedParams& InOutOnWaterBodyChangedParams) override;
+	UE_API virtual void OnPostEditChangeProperty(FOnWaterBodyChangedParams& InOutOnWaterBodyChangedParams) override;
 
-	virtual const TCHAR* GetWaterSpriteTextureName() const override;
+	UE_API virtual const TCHAR* GetWaterSpriteTextureName() const override;
 #endif
 
-	void CreateOrUpdateLakeTransitionMID();
-	void CreateOrUpdateOceanTransitionMID();
+	UE_API void CreateOrUpdateLakeTransitionMID();
+	UE_API void CreateOrUpdateOceanTransitionMID();
 
-	void GenerateMeshes();
-	void UpdateSplineMesh(USplineMeshComponent* MeshComp, int32 SplinePointIndex);
+	UE_API void GenerateMeshes();
+	UE_API void UpdateSplineMesh(USplineMeshComponent* MeshComp, int32 SplinePointIndex);
 
 protected:
 	UPROPERTY(NonPIEDuplicateTransient)
@@ -89,3 +91,5 @@ protected:
 	UPROPERTY(Category = Debug, VisibleInstanceOnly, Transient, NonPIEDuplicateTransient, TextExportTransient, meta = (DisplayAfter = "OceanTransitionMaterial"))
 	TObjectPtr<UMaterialInstanceDynamic> OceanTransitionMID;
 };
+
+#undef UE_API

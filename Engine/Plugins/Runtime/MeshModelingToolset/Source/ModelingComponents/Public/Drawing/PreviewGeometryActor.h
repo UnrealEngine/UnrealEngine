@@ -10,11 +10,13 @@
 
 #include "PreviewGeometryActor.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 /**
  * An actor suitable for attaching components used to draw preview elements, such as LineSetComponent and TriangleSetComponent.
  */
-UCLASS(Transient, NotPlaceable, Hidden, NotBlueprintable, NotBlueprintType)
-class MODELINGCOMPONENTS_API APreviewGeometryActor : public AInternalToolFrameworkActor
+UCLASS(MinimalAPI, Transient, NotPlaceable, Hidden, NotBlueprintable, NotBlueprintType)
+class APreviewGeometryActor : public AInternalToolFrameworkActor
 {
 	GENERATED_BODY()
 private:
@@ -34,25 +36,25 @@ public:
  * UPreviewGeometry creates and manages an APreviewGeometryActor and a set of preview geometry Components.
  * Preview geometry Components are identified by strings.
  */
-UCLASS(Transient)
-class MODELINGCOMPONENTS_API UPreviewGeometry : public UObject
+UCLASS(MinimalAPI, Transient)
+class UPreviewGeometry : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	virtual ~UPreviewGeometry();
+	UE_API virtual ~UPreviewGeometry();
 
 	/**
 	 * Create preview mesh in the World with the given transform
 	 */
 	UFUNCTION()
-	void CreateInWorld(UWorld* World, const FTransform& WithTransform);
+	UE_API void CreateInWorld(UWorld* World, const FTransform& WithTransform);
 
 	/**
 	 * Remove and destroy preview mesh
 	 */
 	UFUNCTION()
-	void Disconnect();
+	UE_API void Disconnect();
 
 	/** @return the preview geometry actor created by this class */
 	UFUNCTION()
@@ -63,18 +65,18 @@ public:
 	/**
 	 * Get the current transform on the preview 
 	 */
-	FTransform GetTransform() const;
+	UE_API FTransform GetTransform() const;
 
 	/**
 	 * Set the transform on the preview mesh
 	 */
-	void SetTransform(const FTransform& UseTransform);
+	UE_API void SetTransform(const FTransform& UseTransform);
 
 
 	/**
 	 * Set visibility state of the preview mesh
 	 */
-	void SetAllVisible(bool bVisible);
+	UE_API void SetAllVisible(bool bVisible);
 
 
 	//
@@ -83,11 +85,11 @@ public:
 
 	/** Create a new triangle set with the given TriangleSetIdentifier and return it */
 	UFUNCTION()
-	UTriangleSetComponent* AddTriangleSet(const FString& TriangleSetIdentifier);
+	UE_API UTriangleSetComponent* AddTriangleSet(const FString& TriangleSetIdentifier);
 
 	/** @return the TriangleSetComponent with the given TriangleSetIdentifier, or nullptr if not found */
 	UFUNCTION()
-	UTriangleSetComponent* FindTriangleSet(const FString& TriangleSetIdentifier);
+	UE_API UTriangleSetComponent* FindTriangleSet(const FString& TriangleSetIdentifier);
 
 
 	//
@@ -123,7 +125,7 @@ public:
 	 * Add a set of triangles produced by calling TriangleGenFunc for each index in range [0,NumIndices)
 	 * @return the created or updated triangle set
 	 */
-	UTriangleSetComponent* CreateOrUpdateTriangleSet(const FString& TriangleSetIdentifier, int32 NumIndices,
+	UE_API UTriangleSetComponent* CreateOrUpdateTriangleSet(const FString& TriangleSetIdentifier, int32 NumIndices,
 		TFunctionRef<void(int32 Index, TArray<FRenderableTriangle>& TrianglesOut)> TriangleGenFunc,
 		int32 TrianglesPerIndexHint = -1);
 
@@ -133,14 +135,14 @@ public:
 	 * @return true if the TriangleSetComponent was found and removed
 	 */
 	UFUNCTION()
-	bool RemoveTriangleSet(const FString& TriangleSetIdentifier, bool bDestroy = true);
+	UE_API bool RemoveTriangleSet(const FString& TriangleSetIdentifier, bool bDestroy = true);
 
 	/**
 	 * Remove all TriangleSetComponents
 	 * @param bDestroy if true, the components will unregistered and destroyed.
 	 */
 	UFUNCTION()
-	void RemoveAllTriangleSets(bool bDestroy = true);
+	UE_API void RemoveAllTriangleSets(bool bDestroy = true);
 
 
 	//
@@ -149,11 +151,11 @@ public:
 
 	/** Create a new line set with the given LineSetIdentifier and return it */
 	UFUNCTION()
-	ULineSetComponent* AddLineSet(const FString& LineSetIdentifier);
+	UE_API ULineSetComponent* AddLineSet(const FString& LineSetIdentifier);
 
 	/** @return the LineSetComponent with the given LineSetIdentifier, or nullptr if not found */
 	UFUNCTION()
-	ULineSetComponent* FindLineSet(const FString& LineSetIdentifier);
+	UE_API ULineSetComponent* FindLineSet(const FString& LineSetIdentifier);
 
 	/** 
 	 * Remove the LineSetComponent with the given LineSetIdentifier
@@ -161,34 +163,34 @@ public:
 	 * @return true if the LineSetComponent was found and removed
 	 */
 	UFUNCTION()
-	bool RemoveLineSet(const FString& LineSetIdentifier, bool bDestroy = true);
+	UE_API bool RemoveLineSet(const FString& LineSetIdentifier, bool bDestroy = true);
 
 	/**
 	 * Remove all LineSetComponents
 	 * @param bDestroy if true, the components will unregistered and destroyed.
 	 */
 	UFUNCTION()
-	void RemoveAllLineSets(bool bDestroy = true);
+	UE_API void RemoveAllLineSets(bool bDestroy = true);
 
 	/**
 	 * Set the visibility of the LineSetComponent with the given LineSetIdentifier
 	 * @return true if the LineSetComponent was found and updated
 	 */
 	UFUNCTION()
-	bool SetLineSetVisibility(const FString& LineSetIdentifier, bool bVisible);
+	UE_API bool SetLineSetVisibility(const FString& LineSetIdentifier, bool bVisible);
 
 	/**
 	 * Set the Material of the LineSetComponent with the given LineSetIdentifier
 	 * @return true if the LineSetComponent was found and updated
 	 */
 	UFUNCTION()
-	bool SetLineSetMaterial(const FString& LineSetIdentifier, UMaterialInterface* NewMaterial);
+	UE_API bool SetLineSetMaterial(const FString& LineSetIdentifier, UMaterialInterface* NewMaterial);
 
 	/**
 	 * Set the Material of all LineSetComponents
 	 */
 	UFUNCTION()
-	void SetAllLineSetsMaterial(UMaterialInterface* Material);
+	UE_API void SetAllLineSetsMaterial(UMaterialInterface* Material);
 
 
 
@@ -225,7 +227,7 @@ public:
 	 * Add a set of lines produced by calling LineGenFunc for each index in range [0,NumIndices)
 	 * @return the created or updated line set
 	 */
-	ULineSetComponent* CreateOrUpdateLineSet(const FString& LineSetIdentifier, int32 NumIndices,
+	UE_API ULineSetComponent* CreateOrUpdateLineSet(const FString& LineSetIdentifier, int32 NumIndices,
 		TFunctionRef<void(int32 Index, TArray<FRenderableLine>& LinesOut)> LineGenFunc,
 		int32 LinesPerIndexHint = -1);
 
@@ -235,11 +237,11 @@ public:
 
 	/** Create a new point set with the given PointSetIdentifier and return it */
 	UFUNCTION()
-	UPointSetComponent* AddPointSet(const FString& PointSetIdentifier);
+	UE_API UPointSetComponent* AddPointSet(const FString& PointSetIdentifier);
 
 	/** @return the PointSetComponent with the given PointSetIdentifier, or nullptr if not found */
 	UFUNCTION()
-	UPointSetComponent* FindPointSet(const FString& PointSetIdentifier);
+	UE_API UPointSetComponent* FindPointSet(const FString& PointSetIdentifier);
 
 	/** 
 	 * Remove the PointSetComponent with the given PointSetIdentifier
@@ -247,34 +249,34 @@ public:
 	 * @return true if the PointSetComponent was found and removed
 	 */
 	UFUNCTION()
-	bool RemovePointSet(const FString& PointSetIdentifier, bool bDestroy = true);
+	UE_API bool RemovePointSet(const FString& PointSetIdentifier, bool bDestroy = true);
 
 	/**
 	 * Remove all PointSetComponents
 	 * @param bDestroy if true, the components will unregistered and destroyed.
 	 */
 	UFUNCTION()
-	void RemoveAllPointSets(bool bDestroy = true);
+	UE_API void RemoveAllPointSets(bool bDestroy = true);
 
 	/**
 	 * Set the visibility of the PointSetComponent with the given PointSetIdentifier
 	 * @return true if the PointSetComponent was found and updated
 	 */
 	UFUNCTION()
-	bool SetPointSetVisibility(const FString& PointSetIdentifier, bool bVisible);
+	UE_API bool SetPointSetVisibility(const FString& PointSetIdentifier, bool bVisible);
 
 	/**
 	 * Set the Material of the PointSetComponent with the given PointSetIdentifier
 	 * @return true if the PointSetComponent was found and updated
 	 */
 	UFUNCTION()
-	bool SetPointSetMaterial(const FString& PointSetIdentifier, UMaterialInterface* NewMaterial);
+	UE_API bool SetPointSetMaterial(const FString& PointSetIdentifier, UMaterialInterface* NewMaterial);
 
 	/**
 	 * Set the Material of all PointSetComponents
 	 */
 	UFUNCTION()
-	void SetAllPointSetsMaterial(UMaterialInterface* Material);
+	UE_API void SetAllPointSetsMaterial(UMaterialInterface* Material);
 
 
 
@@ -310,7 +312,7 @@ public:
 	/**
 	 * Add a set of points produced by calling PointGenFunc for each index in range [0,NumIndices)
 	 */
-	void CreateOrUpdatePointSet(const FString& PointSetIdentifier, int32 NumIndices,
+	UE_API void CreateOrUpdatePointSet(const FString& PointSetIdentifier, int32 NumIndices,
 		TFunctionRef<void(int32 Index, TArray<FRenderablePoint>& PointsOut)> PointGenFunc,
 		int32 PointsPerIndexHint = -1);
 
@@ -349,3 +351,5 @@ protected:
 	// called at the beginning of Disconnect() to allow subclasses to perform additional cleanup
 	virtual void OnDisconnected() {}
 };
+
+#undef UE_API

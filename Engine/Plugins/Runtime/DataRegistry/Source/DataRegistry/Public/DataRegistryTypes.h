@@ -6,6 +6,8 @@
 #include "GameplayTagContainer.h"
 #include "DataRegistryTypes.generated.h"
 
+#define UE_API DATAREGISTRY_API
+
 
 /** General rule about how hard it is to access an item, with later entries being the most available and faster to access */
 UENUM()
@@ -49,7 +51,7 @@ struct FDataRegistryIdFormat
 
 /** Rules to use when deciding how to unload registry items and related assets */
 USTRUCT(BlueprintType)
-struct DATAREGISTRY_API FDataRegistryCachePolicy
+struct FDataRegistryCachePolicy
 {
 	GENERATED_BODY()
 
@@ -81,7 +83,7 @@ struct DATAREGISTRY_API FDataRegistryCachePolicy
 
 /** A resolved unique id for a specific source, explains how to look it up. This type is opaque in blueprints and cannot be saved across runs */
 USTRUCT(BlueprintType)
-struct DATAREGISTRY_API FDataRegistryLookup
+struct FDataRegistryLookup
 {
 	GENERATED_BODY()
 
@@ -126,7 +128,7 @@ struct DATAREGISTRY_API FDataRegistryLookup
 	}
 
 	/** Generate a debug string */
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	friend FORCEINLINE uint32 GetTypeHash(const FDataRegistryLookup& Lookup)
 	{
@@ -161,7 +163,7 @@ struct TStructOpsTypeTraits<FDataRegistryLookup> : public TStructOpsTypeTraitsBa
 
 /** A debugging/editor struct used to describe the source for a single data registry item */
 USTRUCT()
-struct DATAREGISTRY_API FDataRegistrySourceItemId
+struct FDataRegistrySourceItemId
 {
 	GENERATED_BODY()
 
@@ -178,7 +180,7 @@ struct DATAREGISTRY_API FDataRegistrySourceItemId
 	TWeakObjectPtr<const class UDataRegistrySource> CachedSource;
 
 	/** Gets a unique ID key for this item, or None for invalid cached data */
-	FString GetDebugString() const;
+	UE_API FString GetDebugString() const;
 
 	friend FORCEINLINE uint32 GetTypeHash(const FDataRegistrySourceItemId& SourceItem)
 	{
@@ -357,7 +359,7 @@ enum class EDataRegistryAcquireStatus : uint8
 };
 
 /** Result struct for acquiring, this should never be stored long term and the memory is only valid in the current stack frame */
-struct DATAREGISTRY_API FDataRegistryAcquireResult
+struct FDataRegistryAcquireResult
 {
 	/** It is not safe to copy or store this struct as the memory may not be valid outside this stack frame */
 	FDataRegistryAcquireResult(const FDataRegistryAcquireResult&) = delete;
@@ -404,12 +406,12 @@ struct DATAREGISTRY_API FDataRegistryAcquireResult
 	}
 
 	/** Modifies acquire status based on new information, will advance status but not override error results */
-	static void UpdateAcquireStatus(EDataRegistryAcquireStatus& CurrentStatus, EDataRegistryAcquireStatus NewStatus);
+	static UE_API void UpdateAcquireStatus(EDataRegistryAcquireStatus& CurrentStatus, EDataRegistryAcquireStatus NewStatus);
 };
 
 
 /** Simple struct describing an acquire request, can be subclassed by different sources */
-struct DATAREGISTRY_API FDataRegistrySourceAcquireRequest
+struct FDataRegistrySourceAcquireRequest
 {
 	/** What lookup we are acquiring for */
 	FDataRegistryLookup Lookup;
@@ -469,32 +471,32 @@ struct FDataRegistryResolver
 };
 
 /** Scope object to set a temporary resolver, or register a global one */
-struct DATAREGISTRY_API FDataRegistryResolverScope
+struct FDataRegistryResolverScope
 {
 	/** Creates a temporary resolver scope without requiring a dynamically allocated object. Only valid on game thread */
-	FDataRegistryResolverScope(FDataRegistryResolver& ScopeResolver);
+	UE_API FDataRegistryResolverScope(FDataRegistryResolver& ScopeResolver);
 
 	/** Creates a temporary resolver scope, will use the passed in resolver until scope returns. Only valid on game thread */
-	FDataRegistryResolverScope(const TSharedPtr<FDataRegistryResolver>& ScopeResolver);
+	UE_API FDataRegistryResolverScope(const TSharedPtr<FDataRegistryResolver>& ScopeResolver);
 
 	/** Clears scope */
-	~FDataRegistryResolverScope();
+	UE_API ~FDataRegistryResolverScope();
 
 	/** Static function to register a global scope */
-	static void RegisterGlobalResolver(const TSharedPtr<FDataRegistryResolver>& ScopeResolver);
+	static UE_API void RegisterGlobalResolver(const TSharedPtr<FDataRegistryResolver>& ScopeResolver);
 
 	/** Unregister a global scope, must have been registered already */
-	static void UnregisterGlobalResolver(const TSharedPtr<FDataRegistryResolver>& ScopeResolver);
+	static UE_API void UnregisterGlobalResolver(const TSharedPtr<FDataRegistryResolver>& ScopeResolver);
 
 	/** Use the stack to resolve an ID, will return the resolver used if found */
 	UE_DEPRECATED(5.3, "Use ResolveNameFromId instead to allow support temporary scope resolvers by raw pointer.")
-	static TSharedPtr<FDataRegistryResolver> ResolveIdToName(FName& OutResolvedName, const FDataRegistryId& ItemId, const class UDataRegistry* Registry, const class UDataRegistrySource* RegistrySource);
+	static UE_API TSharedPtr<FDataRegistryResolver> ResolveIdToName(FName& OutResolvedName, const FDataRegistryId& ItemId, const class UDataRegistry* Registry, const class UDataRegistrySource* RegistrySource);
 
 	/** Use the stack to resolve an ID, will return the resolver as raw pointer if found */
-	static FDataRegistryResolver* ResolveNameFromId(FName& OutResolvedName, const FDataRegistryId& ItemId, const class UDataRegistry* Registry, const class UDataRegistrySource* RegistrySource);
+	static UE_API FDataRegistryResolver* ResolveNameFromId(FName& OutResolvedName, const FDataRegistryId& ItemId, const class UDataRegistry* Registry, const class UDataRegistrySource* RegistrySource);
 
 	/** Returns true if there are any volatile resolvers on the stack */
-	static bool IsStackVolatile();
+	static UE_API bool IsStackVolatile();
 
 private:
 	// Stack depth at point this was added
@@ -544,3 +546,5 @@ DECLARE_MULTICAST_DELEGATE(FPreLoadAllDataRegistriesCallback);
 
 
 DATAREGISTRY_API DECLARE_LOG_CATEGORY_EXTERN(LogDataRegistry, Log, All);
+
+#undef UE_API

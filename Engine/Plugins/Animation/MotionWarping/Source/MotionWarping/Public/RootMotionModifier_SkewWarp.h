@@ -5,27 +5,29 @@
 #include "RootMotionModifier.h"
 #include "RootMotionModifier_SkewWarp.generated.h"
 
-UCLASS(meta = (DisplayName = "Skew Warp"))
-class MOTIONWARPING_API URootMotionModifier_SkewWarp : public URootMotionModifier_Warp
+#define UE_API MOTIONWARPING_API
+
+UCLASS(MinimalAPI, meta = (DisplayName = "Skew Warp"))
+class URootMotionModifier_SkewWarp : public URootMotionModifier_Warp
 {
 	GENERATED_BODY()
 
 public:
 
-	URootMotionModifier_SkewWarp(const FObjectInitializer& ObjectInitializer);
+	UE_API URootMotionModifier_SkewWarp(const FObjectInitializer& ObjectInitializer);
 
-	virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) override;
+	UE_API virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) override;
 	
-	static FVector WarpTranslation(const FTransform& CurrentTransform, const FVector& DeltaTranslation, const FVector& TotalTranslation, const FVector& TargetLocation);
+	static UE_API FVector WarpTranslation(const FTransform& CurrentTransform, const FVector& DeltaTranslation, const FVector& TotalTranslation, const FVector& TargetLocation);
 
 #if WITH_EDITOR	
-	virtual void DrawInEditor(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* Animation, const FAnimNotifyEvent& NotifyEvent) const override;
-	virtual void DrawCanvasInEditor(FCanvas& Canvas, FSceneView& View, USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* Animation, const FAnimNotifyEvent& NotifyEvent) const override;
-	FTransform GetDebugWarpPointTransform(USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* InAnimation, const UMirrorDataTable* MirrorTable, const float NotifyEndTime) const;
+	UE_API virtual void DrawInEditor(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* Animation, const FAnimNotifyEvent& NotifyEvent) const override;
+	UE_API virtual void DrawCanvasInEditor(FCanvas& Canvas, FSceneView& View, USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* Animation, const FAnimNotifyEvent& NotifyEvent) const override;
+	UE_API FTransform GetDebugWarpPointTransform(USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* InAnimation, const UMirrorDataTable* MirrorTable, const float NotifyEndTime) const;
 #endif	
 
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
-	static URootMotionModifier_SkewWarp* AddRootMotionModifierSkewWarp(
+	static UE_API URootMotionModifier_SkewWarp* AddRootMotionModifierSkewWarp(
 		UPARAM(DisplayName = "Motion Warping Comp") UMotionWarpingComponent* InMotionWarpingComp,
 		UPARAM(DisplayName = "Animation") const UAnimSequenceBase* InAnimation,
 		UPARAM(DisplayName = "Start Time") float InStartTime,
@@ -52,3 +54,5 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	float MaxSpeedClampRatio = 0.0f;
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "Misc/DateTime.h"
 #include "User/SocialUser.h"
 
+#define UE_API PARTY_API
+
 enum class ESocialChannelType : uint8;
 
 /**
@@ -18,7 +20,7 @@ public:	\
 	static FName StaticMessageType() { return FName(#MessageType); }	\
 
 /** Represents a single message sent within a chat channel */
-class PARTY_API FSocialChatMessage : public TSharedFromThis<FSocialChatMessage>
+class FSocialChatMessage : public TSharedFromThis<FSocialChatMessage>
 {
 public:
 	virtual ~FSocialChatMessage() {}
@@ -39,7 +41,7 @@ public:
 	void SetPreviousMessage(TSharedPtr<FSocialChatMessage> InPrevious) { PreviousMessage = InPrevious; }
 	TSharedPtr<FSocialChatMessage> GetPreviousMessage() { return PreviousMessage; }
 
-	virtual FString GetSourceName() const PURE_VIRTUAL(FSocialChatMessage::GetSourceName, return TEXT(""););
+	UE_API virtual FString GetSourceName() const PURE_VIRTUAL(FSocialChatMessage::GetSourceName, return TEXT(""););
 	ESocialChannelType GetSourceChannelType() const { return SourceChannelType; }
 
 protected:
@@ -67,7 +69,7 @@ private:
 
 
 /** A chat message that originated from a particular SocialUser - by far the most common type of message */
-class PARTY_API FSocialUserChatMessage : public FSocialChatMessage
+class FSocialUserChatMessage : public FSocialChatMessage
 {
 	DERIVED_CHAT_MESSAGE(FSocialUserChatMessage, FSocialChatMessage)
 
@@ -82,7 +84,7 @@ public:
 		return MakeShareable(new FSocialUserChatMessage(Sender, MessageBody, SourceChannelType));
 	}
 
-	virtual FString GetSourceName() const override;
+	UE_API virtual FString GetSourceName() const override;
 	USocialUser* GetSender() const { return FromUser.Get(); }
 
 protected:
@@ -153,7 +155,7 @@ protected:
 };
 
 #if WITH_EDITOR
-class PARTY_API FDesignerPreviewSocialUserChatMessage : public FSocialUserChatMessage
+class FDesignerPreviewSocialUserChatMessage : public FSocialUserChatMessage
 {
 	DERIVED_CHAT_MESSAGE(FDesignerPreviewSocialUserChatMessage, FSocialUserChatMessage)
 
@@ -174,3 +176,5 @@ protected:
 	FString SenderName;
 };
 #endif
+
+#undef UE_API

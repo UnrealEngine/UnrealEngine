@@ -6,6 +6,8 @@
 #include "GameplayBehavior.h"
 #include "GameplayBehavior_AnimationBased.generated.h"
 
+#define UE_API GAMEPLAYBEHAVIORSMODULE_API
+
 
 class AActor;
 class UAnimMontage;
@@ -52,21 +54,21 @@ struct FMontagePlaybackData
  *	Note that this behavior is supporting playing only a single montage for a
  *	given Avatar at a time. Trying to play multiple or using multiple UGameplayBehavior_AnimationBased
  *	instances will result in requests overriding and interfering. */
-UCLASS()
-class GAMEPLAYBEHAVIORSMODULE_API UGameplayBehavior_AnimationBased : public UGameplayBehavior
+UCLASS(MinimalAPI)
+class UGameplayBehavior_AnimationBased : public UGameplayBehavior
 {
 	GENERATED_BODY()
 public:
-	UGameplayBehavior_AnimationBased(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UGameplayBehavior_AnimationBased(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	virtual bool Trigger(AActor& InAvatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr) override;
-	virtual void EndBehavior(AActor& InAvatar, const bool bInterrupted) override;
+	UE_API virtual bool Trigger(AActor& InAvatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr) override;
+	UE_API virtual void EndBehavior(AActor& InAvatar, const bool bInterrupted) override;
 
-	bool PlayMontage(AActor& InAvatar, UAnimMontage& AnimMontage, const float InPlayRate = 1.f, const FName StartSectionName = NAME_None, const bool bLoop = false);
+	UE_API bool PlayMontage(AActor& InAvatar, UAnimMontage& AnimMontage, const float InPlayRate = 1.f, const FName StartSectionName = NAME_None, const bool bLoop = false);
 
 protected:
 	UFUNCTION()
-	void OnMontageFinished(UAnimMontage* Montage, bool bInterrupted, AActor* InAvatar);
+	UE_API void OnMontageFinished(UAnimMontage* Montage, bool bInterrupted, AActor* InAvatar);
 
 	/**
 	 *	If this array ever gets more than couple elements at a time we should consider
@@ -75,3 +77,5 @@ protected:
 	UPROPERTY()
 	mutable TArray<FMontagePlaybackData> ActivePlayback;
 };
+
+#undef UE_API

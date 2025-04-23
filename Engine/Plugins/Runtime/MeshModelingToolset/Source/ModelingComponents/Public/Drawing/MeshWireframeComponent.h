@@ -8,6 +8,8 @@
 
 #include "MeshWireframeComponent.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class FPrimitiveSceneProxy;
 
 
@@ -86,24 +88,24 @@ public:
  * Client must provide a IMeshWireframeSourceProvider implementation that provides the 
  * edge set, vertices, and edge type
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UMeshWireframeComponent : public UMeshComponent
+UCLASS(MinimalAPI)
+class UMeshWireframeComponent : public UMeshComponent
 {
 	GENERATED_BODY()
 
 public:
-	UMeshWireframeComponent();
+	UE_API UMeshWireframeComponent();
 
 	/** Specify material which handles lines */
-	void SetLineMaterial(UMaterialInterface* InLineMaterial);
+	UE_API void SetLineMaterial(UMaterialInterface* InLineMaterial);
 
 	/**
 	 * Set the wireframe source
 	 */
-	void SetWireframeSourceProvider(TSharedPtr<IMeshWireframeSourceProvider> Provider);
+	UE_API void SetWireframeSourceProvider(TSharedPtr<IMeshWireframeSourceProvider> Provider);
 
 	/** Causes the rendered wireframe to be updated from its source. */
-	void UpdateWireframe();
+	UE_API void UpdateWireframe();
 public:
 	
 	/**
@@ -200,15 +202,15 @@ public:
 private:
 
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin UMeshComponent Interface.
-	virtual int32 GetNumMaterials() const override;
+	UE_API virtual int32 GetNumMaterials() const override;
 	//~ End UMeshComponent Interface.
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ End USceneComponent Interface.
 
 	UPROPERTY()
@@ -221,3 +223,5 @@ private:
 
 	friend class FMeshWireframeSceneProxy;
 };
+
+#undef UE_API

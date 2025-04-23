@@ -10,8 +10,8 @@
 #include "MeshInflateBrushOps.generated.h"
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UInflateBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UInflateBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:

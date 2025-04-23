@@ -13,25 +13,27 @@
 #include "PropertySets/CreateMeshObjectTypeProperties.h"
 #include "CombineMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 // Forward declarations
 struct FMeshDescription;
 
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UCombineMeshesToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UCombineMeshesToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
 	bool bIsDuplicateTool = false;
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 
 };
 
@@ -39,8 +41,8 @@ protected:
 /**
  * Common properties
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UCombineMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UCombineMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -68,8 +70,8 @@ public:
 /**
  * Simple tool to combine multiple meshes into a single mesh asset
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UCombineMeshesTool : public UMultiSelectionMeshEditingTool, 
+UCLASS(MinimalAPI)
+class UCombineMeshesTool : public UMultiSelectionMeshEditingTool, 
 	// Disallow auto-accept switch-away because it's easy to accidentally make an extra asset in duplicate mode,
 	// and it's not great in combine mode either.
 	public IInteractiveToolExclusiveToolAPI
@@ -77,10 +79,10 @@ class MESHMODELINGTOOLS_API UCombineMeshesTool : public UMultiSelectionMeshEditi
 	GENERATED_BODY()
 
 public:
-	virtual void SetDuplicateMode(bool bDuplicateMode);
+	UE_API virtual void SetDuplicateMode(bool bDuplicateMode);
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -98,8 +100,10 @@ protected:
 
 	bool bDuplicateMode;
 
-	void CreateNewAsset();
-	void UpdateExistingAsset();
+	UE_API void CreateNewAsset();
+	UE_API void UpdateExistingAsset();
 
-	void BuildCombinedMaterialSet(TArray<UMaterialInterface*>& NewMaterialsOut, TArray<TArray<int32>>& MaterialIDRemapsOut);
+	UE_API void BuildCombinedMaterialSet(TArray<UMaterialInterface*>& NewMaterialsOut, TArray<TArray<int32>>& MaterialIDRemapsOut);
 };
+
+#undef UE_API

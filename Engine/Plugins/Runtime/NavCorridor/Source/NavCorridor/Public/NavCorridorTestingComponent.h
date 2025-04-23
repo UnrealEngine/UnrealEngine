@@ -7,6 +7,8 @@
 #include "AI/Navigation/NavigationTypes.h" // FNavAgentProperties
 #include "NavCorridorTestingComponent.generated.h"
 
+#define UE_API NAVCORRIDOR_API
+
 class ANavigationData;
 class FDebugRenderSceneProxy;
 
@@ -14,32 +16,32 @@ class UNavCorridorTestingComponent;
 class ANavCorridorTestingActor;
 
 /** Component for testing AI Locomotion functionality. */
-UCLASS(ClassGroup = Custom, hidecategories = (Physics, Collision, Rendering, Cooking, Lighting, Navigation, Tags, HLOD, Mobile, AssetUserData, Activation))
-class NAVCORRIDOR_API UNavCorridorTestingComponent : public UDebugDrawComponent
+UCLASS(MinimalAPI, ClassGroup = Custom, hidecategories = (Physics, Collision, Rendering, Cooking, Lighting, Navigation, Tags, HLOD, Mobile, AssetUserData, Activation))
+class UNavCorridorTestingComponent : public UDebugDrawComponent
 {
 	GENERATED_BODY()
 public:
-	UNavCorridorTestingComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UNavCorridorTestingComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostLoad();
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostLoad();
 #endif // WITH_EDITOR
 
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 #if UE_ENABLE_DEBUG_DRAWING
-	FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
+	UE_API FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
 #endif // UE_ENABLE_DEBUG_DRAWING
 
-	void UpdateTests();
+	UE_API void UpdateTests();
 
 protected:
-	void UpdateNavData();
+	UE_API void UpdateNavData();
 	
 	UPROPERTY(EditAnywhere, Category = "Test")
 	FNavAgentProperties NavAgentProps;
@@ -91,18 +93,20 @@ protected:
 };
 
 /** Debug actor to visually test zone graph. */
-UCLASS(hidecategories = (Actor, Input, Collision, Rendering, Replication, Partition, HLOD, Cooking))
-class NAVCORRIDOR_API ANavCorridorTestingActor : public AActor
+UCLASS(MinimalAPI, hidecategories = (Actor, Input, Collision, Rendering, Replication, Partition, HLOD, Cooking))
+class ANavCorridorTestingActor : public AActor
 {
 	GENERATED_BODY()
 public:
-	ANavCorridorTestingActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API ANavCorridorTestingActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 #if WITH_EDITOR
-	virtual void PostEditMove(bool bFinished) override;
+	UE_API virtual void PostEditMove(bool bFinished) override;
 #endif // WITH_EDITOR
 
 protected:
 	UPROPERTY(Category = Default, VisibleAnywhere, meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UNavCorridorTestingComponent> DebugComp;
 };
+
+#undef UE_API

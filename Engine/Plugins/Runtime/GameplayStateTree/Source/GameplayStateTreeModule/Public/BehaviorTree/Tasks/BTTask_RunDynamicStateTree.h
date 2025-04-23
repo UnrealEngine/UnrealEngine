@@ -25,7 +25,7 @@ public:
 
 	GAMEPLAYSTATETREEMODULE_API static bool SetDynamicStateTree(UBehaviorTreeComponent& OwnerComp, FGameplayTag InInjectTag, const FStateTreeReference& InStateTree, const FSetContextDataDelegate& InSetContextDataDelegate, float InInterval, float InRandomDeviation, UBTCompositeNode* OptionalStartNode = nullptr);
 
-	GAMEPLAYSTATETREEMODULE_API FGameplayTag GetInjectionTag() const { return InjectionTag; }
+	FGameplayTag GetInjectionTag() const { return InjectionTag; }
 
 protected:
 	GAMEPLAYSTATETREEMODULE_API UBTTask_RunDynamicStateTree(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());

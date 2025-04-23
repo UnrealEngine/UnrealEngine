@@ -7,6 +7,8 @@
 #include "Templates/SubclassOf.h"
 #include "WorldConditionQuery.generated.h"
 
+#define UE_API WORLDCONDITIONS_API
+
 struct FPropertyBindingPath;
 struct FWorldConditionContext;
 struct FWorldConditionContextData;
@@ -34,7 +36,7 @@ class FReferenceCollector;
  * Note that the Operator and ExpressionDepth are stored here separately from the World Condition to make sure they are not reset if the Condition is empty. 
  */
 USTRUCT()
-struct WORLDCONDITIONS_API FWorldConditionEditable
+struct FWorldConditionEditable
 {
 	GENERATED_BODY()
 
@@ -99,7 +101,7 @@ struct WORLDCONDITIONS_API FWorldConditionEditable
  * It is shared between all query states initialized with a specific FWorldConditionQueryDefinition.
  */
 USTRUCT()
-struct WORLDCONDITIONS_API FWorldConditionQuerySharedDefinition
+struct FWorldConditionQuerySharedDefinition
 {
 	GENERATED_BODY()
 	
@@ -108,8 +110,8 @@ struct WORLDCONDITIONS_API FWorldConditionQuerySharedDefinition
 	{
 	}
 
-	void PostSerialize(const FArchive& Ar);
-	bool Identical(const FWorldConditionQuerySharedDefinition* Other, uint32 PortFlags) const;
+	UE_API void PostSerialize(const FArchive& Ar);
+	UE_API bool Identical(const FWorldConditionQuerySharedDefinition* Other, uint32 PortFlags) const;
 
 	/** @return the schema used for the definition. */
 	TSubclassOf<UWorldConditionSchema> GetSchemaClass() const
@@ -144,11 +146,11 @@ struct WORLDCONDITIONS_API FWorldConditionQuerySharedDefinition
 private:
 
 	/** Updates the state memory layout and initializes the conditions. */
-	bool Link(const UObject* Outer);
+	UE_API bool Link(const UObject* Outer);
 	
 	/** Sets the definition data. */
-	void Set(const TSubclassOf<UWorldConditionSchema> InSchema, const TArrayView<FConstStructView> InConditions);
-	void Set(const TSubclassOf<UWorldConditionSchema> InSchema, const TArrayView<FStructView> InConditions);
+	UE_API void Set(const TSubclassOf<UWorldConditionSchema> InSchema, const TArrayView<FConstStructView> InConditions);
+	UE_API void Set(const TSubclassOf<UWorldConditionSchema> InSchema, const TArrayView<FStructView> InConditions);
 	
 	/** All the conditions of the world conditions. */
 	UPROPERTY()
@@ -186,12 +188,12 @@ struct TStructOpsTypeTraits<FWorldConditionQuerySharedDefinition> : public TStru
  * This allows to reuse the definitions and minimize the runtime memory needed to run queries.
  */
 USTRUCT()
-struct WORLDCONDITIONS_API FWorldConditionQueryDefinition
+struct FWorldConditionQueryDefinition
 {
 	GENERATED_BODY()
 
 	/** Sets the schema class that is used to create the conditions. */
-	void SetSchemaClass(const TSubclassOf<UWorldConditionSchema> InSchema);
+	UE_API void SetSchemaClass(const TSubclassOf<UWorldConditionSchema> InSchema);
 
 	/** @return the schema class of the definition. */
 	TSubclassOf<UWorldConditionSchema> GetSchemaClass() const
@@ -200,24 +202,24 @@ struct WORLDCONDITIONS_API FWorldConditionQueryDefinition
 	}
 	
 	/** @return true of the definition has conditions and has been initialized. */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Initialized the condition from editable data.
 	 * @param Outer Used in logging error messages, optional
 	 * @return true if initialization succeeded.
 	 */
-	bool Initialize(const UObject* Outer);
+	UE_API bool Initialize(const UObject* Outer);
 
-	bool Serialize(FArchive& Ar);
-	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText, FArchive* InSerializingArchive = nullptr);
-	bool ExportTextItem(FString& ValueStr, FWorldConditionQueryDefinition const& DefaultValue, class UObject* Parent, int32 PortFlags, class UObject* ExportRootScope) const;
-	void AddStructReferencedObjects(FReferenceCollector& Collector) const;
-	bool Identical(const FWorldConditionQueryDefinition* Other, uint32 PortFlags) const;
+	UE_API bool Serialize(FArchive& Ar);
+	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText, FArchive* InSerializingArchive = nullptr);
+	UE_API bool ExportTextItem(FString& ValueStr, FWorldConditionQueryDefinition const& DefaultValue, class UObject* Parent, int32 PortFlags, class UObject* ExportRootScope) const;
+	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
+	UE_API bool Identical(const FWorldConditionQueryDefinition* Other, uint32 PortFlags) const;
 
 #if WITH_EDITORONLY_DATA
 	/** Initialized the condition with specific data. */
-	bool Initialize(const UObject* Outer, const TSubclassOf<UWorldConditionSchema> InSchemaClass, const TConstArrayView<FWorldConditionEditable> InConditions);
+	UE_API bool Initialize(const UObject* Outer, const TSubclassOf<UWorldConditionSchema> InSchemaClass, const TConstArrayView<FWorldConditionEditable> InConditions);
 
 	/** Adds a single condition to the definition. The condition will not be in use until Initialize() is called, and a state is initialized. */
 	void AddCondition(const FWorldConditionEditable& NewCondition)
@@ -228,7 +230,7 @@ struct WORLDCONDITIONS_API FWorldConditionQueryDefinition
 
 #if WITH_EDITOR
 	/** @returs description of the query expression. */
-	FText GetDescription() const;
+	UE_API FText GetDescription() const;
 #endif
 
 	FWorldConditionQuerySharedDefinition* GetSharedDefinition() const
@@ -241,7 +243,7 @@ struct WORLDCONDITIONS_API FWorldConditionQueryDefinition
 		return SharedDefinition;
 	}
 
-	static bool TryRetargetingPathToConditions(FPropertyBindingPath& InOutPath);
+	static UE_API bool TryRetargetingPathToConditions(FPropertyBindingPath& InOutPath);
 
 private:
 	/**
@@ -281,7 +283,7 @@ struct TStructOpsTypeTraits<FWorldConditionQueryDefinition> : public TStructOpsT
  * Item used to describe the structure of a world condition query for fast traversal of the expression.
  */
 USTRUCT()
-struct WORLDCONDITIONS_API FWorldConditionItem
+struct FWorldConditionItem
 {
 	GENERATED_BODY()
 
@@ -307,7 +309,7 @@ struct WORLDCONDITIONS_API FWorldConditionItem
  * Struct used to store the pointer to an UObject based condition state.
  */
 USTRUCT()
-struct WORLDCONDITIONS_API FWorldConditionStateObject
+struct FWorldConditionStateObject
 {
 	GENERATED_BODY()
 
@@ -321,7 +323,7 @@ struct WORLDCONDITIONS_API FWorldConditionStateObject
  * The handle can be acquired via FWorldConditionContext or FWorldConditionQueryState
  * and is guaranteed to be valid while the query is active.
  */
-struct WORLDCONDITIONS_API FWorldConditionResultInvalidationHandle
+struct FWorldConditionResultInvalidationHandle
 {
 	FWorldConditionResultInvalidationHandle() = default;
 
@@ -338,7 +340,7 @@ struct WORLDCONDITIONS_API FWorldConditionResultInvalidationHandle
 	/**
 	 * When called invalidates the result of the query and condition. 
 	 */
-	void InvalidateResult() const;
+	UE_API void InvalidateResult() const;
 	
 protected:
 
@@ -363,7 +365,7 @@ protected:
  * Note: Any code embedding this struct is responsible for calling AddReferencedObjects().
  */
 USTRUCT()
-struct WORLDCONDITIONS_API FWorldConditionQueryState
+struct FWorldConditionQueryState
 {
 	GENERATED_BODY()
 
@@ -404,7 +406,7 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
 		return *this;
 	}
 
-	~FWorldConditionQueryState();
+	UE_API ~FWorldConditionQueryState();
 
 	FWorldConditionQueryState& operator=(const FWorldConditionQueryState& RHS)
 	{
@@ -423,13 +425,13 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
 	 * @param Owner Owner of any objects created during Init().
 	 * @param QueryDefinition definition of the state to initialize.
 	 */
-	void Initialize(const UObject& Owner, const FWorldConditionQueryDefinition& QueryDefinition);
+	UE_API void Initialize(const UObject& Owner, const FWorldConditionQueryDefinition& QueryDefinition);
 
 	/**
 	 * Frees the allocated data and objects. The definition must be the same as used in init
 	 * as it is used to traverse the structure in memory.
 	 */
-	void Free();
+	UE_API void Free();
 
 	/** @return True if the conditions were activated. */
 	bool AreConditionsActivated() const
@@ -486,7 +488,7 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
 	int32 GetNumConditions() const { return NumConditions; }
 
 	/** Adds referenced objects to the collector. */
-	void AddStructReferencedObjects(FReferenceCollector& Collector);
+	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
 
 	/**
 	 * Returns handle that can be used to invalidate specific condition and recalculate the condition.
@@ -494,7 +496,7 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
 	 * and is guaranteed to be valid while the query is active.
 	 * @return Invalidation handle.	
 	 */
-	FWorldConditionResultInvalidationHandle GetInvalidationHandle(const FWorldConditionBase& Condition) const;
+	UE_API FWorldConditionResultInvalidationHandle GetInvalidationHandle(const FWorldConditionBase& Condition) const;
 
 	/** @return the owner the state was initialized with. */
 	const UObject* GetOwner() const { return Owner; }
@@ -524,7 +526,7 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
  
 private:
 
-	void InitializeInternal(const UObject* InOwner, const FSharedStruct InSharedDefinition);
+	UE_API void InitializeInternal(const UObject* InOwner, const FSharedStruct InSharedDefinition);
 
 	uint8 NumConditions = 0;
 	uint8 bIsInitialized : 1;
@@ -550,12 +552,12 @@ struct TStructOpsTypeTraits<FWorldConditionQueryState> : public TStructOpsTypeTr
  * General purpose World Condition Query that combines Query Definition and Query State in one.
  */
 USTRUCT()
-struct WORLDCONDITIONS_API FWorldConditionQuery
+struct FWorldConditionQuery
 {
 	GENERATED_BODY()
 
 	/** @return True if the query is activated. */
-	bool IsActive() const;
+	UE_API bool IsActive() const;
 
 	/**
 	 * Activates the world conditions in the query.
@@ -563,7 +565,7 @@ struct WORLDCONDITIONS_API FWorldConditionQuery
 	 * @param ContextData ContextData that matches the schema of the query.
 	 * @return true of the activation succeeded, or false if failed. Failed queries will return false when IsTrue() is called.
 	 */
-	bool Activate(const UObject& Owner, const FWorldConditionContextData& ContextData) const;
+	UE_API bool Activate(const UObject& Owner, const FWorldConditionContextData& ContextData) const;
 
 	/**
 	 * Returns the result of the query. Cached state is returned if it is available,
@@ -571,20 +573,20 @@ struct WORLDCONDITIONS_API FWorldConditionQuery
 	 * @param ContextData ContextData that matches the schema of the query.
 	 * @return the value of the query condition expression.
 	 */
-	bool IsTrue(const FWorldConditionContextData& ContextData) const;
+	UE_API bool IsTrue(const FWorldConditionContextData& ContextData) const;
 	
 	/**
 	 * Deactivates the world conditions in the query.
 	 * @param ContextData ContextData that matches the schema of the query.
 	 */
-	void Deactivate(const FWorldConditionContextData& ContextData) const;
+	UE_API void Deactivate(const FWorldConditionContextData& ContextData) const;
 
 #if WITH_EDITORONLY_DATA
 	/**
 	 * Initializes a query from array of conditions for testing.
 	 * @return true of the query was created and initialized.
 	 */
-	bool DebugInitialize(const UObject* Outer, const TSubclassOf<UWorldConditionSchema> InSchemaClass, const TConstArrayView<FWorldConditionEditable> InConditions);
+	UE_API bool DebugInitialize(const UObject* Outer, const TSubclassOf<UWorldConditionSchema> InSchemaClass, const TConstArrayView<FWorldConditionEditable> InConditions);
 #endif // WITH_EDITORONLY_DATA
 	
 protected:
@@ -596,3 +598,5 @@ protected:
 	UPROPERTY(Transient);
 	mutable FWorldConditionQueryState QueryState;
 };
+
+#undef UE_API

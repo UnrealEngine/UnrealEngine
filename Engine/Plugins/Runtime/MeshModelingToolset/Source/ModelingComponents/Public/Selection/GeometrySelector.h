@@ -18,7 +18,7 @@ class IToolsContextTransactionsAPI;
 /**
  * FGeometryIdentifier is used to represent a specific Geometry-containing object.
  */
-struct MODELINGCOMPONENTS_API FGeometryIdentifier
+struct FGeometryIdentifier
 {
 	/**
 	 * ETargetType specifies the category of target object
@@ -133,7 +133,7 @@ class IGeometrySelector;
  * FGeometrySelectionHandle stores a Selection and an Identifier for
  * the geometry object that the Selection is defined relative to
  */
-struct MODELINGCOMPONENTS_API FGeometrySelectionHandle
+struct FGeometrySelectionHandle
 {
 	FGeometryIdentifier Identifier;
 	const UE::Geometry::FGeometrySelection* Selection;
@@ -162,7 +162,7 @@ struct MODELINGCOMPONENTS_API FGeometrySelectionHandle
  * the concept of "vertices" exists and that the transform is done pointwise.
  * This may be expanded/revisited in future.
  */
-class MODELINGCOMPONENTS_API IGeometrySelectionTransformer
+class IGeometrySelectionTransformer
 {
 public:
 	virtual ~IGeometrySelectionTransformer() {}
@@ -224,7 +224,7 @@ public:
  * user (for example) selects a large object but has no intention of doing element-level selection.
  * 
  */
-class MODELINGCOMPONENTS_API IGeometrySelector
+class IGeometrySelector
 {
 public:
 	using FGeometrySelection = UE::Geometry::FGeometrySelection;
@@ -471,7 +471,7 @@ protected:
 /**
  * Factory for a specific type of IGeometrySelector
  */
-class MODELINGCOMPONENTS_API IGeometrySelectorFactory
+class IGeometrySelectorFactory
 {
 public:
 	virtual ~IGeometrySelectorFactory() {}

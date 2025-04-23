@@ -7,8 +7,8 @@
 #include "Curves/CurveFloat.h"
 #include "ITDSpatializationSourceSettings.generated.h"
 
-UCLASS()
-class SPATIALIZATION_API UITDSpatializationSourceSettings : public USpatializationPluginSourceSettingsBase
+UCLASS(MinimalAPI)
+class UITDSpatializationSourceSettings : public USpatializationPluginSourceSettingsBase
 {
 	GENERATED_BODY()
 

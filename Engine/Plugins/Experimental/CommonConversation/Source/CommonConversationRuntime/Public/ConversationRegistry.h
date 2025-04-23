@@ -8,6 +8,8 @@
 
 #include "ConversationRegistry.generated.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 class UConversationNode;
 class UConversationRegistry;
 
@@ -18,14 +20,14 @@ struct FStreamableHandle;
 
 //  Container for safely replicating  script struct references (constrained to a specified parent struct)
 USTRUCT()
-struct COMMONCONVERSATIONRUNTIME_API FNetSerializeScriptStructCache_ConvVersion
+struct FNetSerializeScriptStructCache_ConvVersion
 {
 	GENERATED_BODY()
 
-	void InitForType(UScriptStruct* InScriptStruct);
+	UE_API void InitForType(UScriptStruct* InScriptStruct);
 
 	// Serializes reference to given script struct (must be in the cache)
-	bool NetSerialize(FArchive& Ar, UScriptStruct*& Struct);
+	UE_API bool NetSerialize(FArchive& Ar, UScriptStruct*& Struct);
 
 	UPROPERTY()
 	TMap<TObjectPtr<UScriptStruct>, int32> ScriptStructsToIndex;
@@ -40,16 +42,16 @@ struct COMMONCONVERSATIONRUNTIME_API FNetSerializeScriptStructCache_ConvVersion
  * in, as well as if new game feature plugins activate, we will stream in additional assets
  * or let previous ones expire.
  */
-struct COMMONCONVERSATIONRUNTIME_API FConversationsHandle : public TSharedFromThis<FConversationsHandle>
+struct FConversationsHandle : public TSharedFromThis<FConversationsHandle>
 {
-	static TSharedPtr<FConversationsHandle> Create(const UConversationRegistry* InOwningRegistry, const TSharedPtr<FStreamableHandle>& InStreamableHandle, const TArray<FGameplayTag>& InEntryTags);
+	static UE_API TSharedPtr<FConversationsHandle> Create(const UConversationRegistry* InOwningRegistry, const TSharedPtr<FStreamableHandle>& InStreamableHandle, const TArray<FGameplayTag>& InEntryTags);
 
 private:
 	// Private token only allows members or friends to call MakeShared
 	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
-	FConversationsHandle(FPrivateToken, UConversationRegistry* InOwningRegistry, const TSharedPtr<FStreamableHandle>& InStreamableHandle, const TArray<FGameplayTag>& InEntryTags);
+	UE_API FConversationsHandle(FPrivateToken, UConversationRegistry* InOwningRegistry, const TSharedPtr<FStreamableHandle>& InStreamableHandle, const TArray<FGameplayTag>& InEntryTags);
 
 private:
 	void Initialize();
@@ -67,38 +69,38 @@ DECLARE_MULTICAST_DELEGATE(FAvailableConversationsChangedEvent);
 /**
  * A registry that can answer questions about all available dialogue assets
  */
-UCLASS()
-class COMMONCONVERSATIONRUNTIME_API UConversationRegistry : public UWorldSubsystem, public IGameFeatureStateChangeObserver
+UCLASS(MinimalAPI)
+class UConversationRegistry : public UWorldSubsystem, public IGameFeatureStateChangeObserver
 {
 	GENERATED_BODY()
 
 public:
-	UConversationRegistry();
+	UE_API UConversationRegistry();
 
-	static UConversationRegistry* GetFromWorld(const UWorld* World);
+	static UE_API UConversationRegistry* GetFromWorld(const UWorld* World);
 
 	/** UWorldSubsystem Begin */
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	/** UWorldSubsystem End */
 
-	UConversationNode* GetRuntimeNodeFromGUID(const FGuid& NodeGUID, const UConversationDatabase* Graph = nullptr) const;
-	UConversationNode* TryGetRuntimeNodeFromGUID(const FGuid& NodeGUID, const UConversationDatabase* Graph = nullptr) const;
-	TArray<FGuid> GetEntryPointGUIDs(const FGameplayTag& EntryPoint) const;
+	UE_API UConversationNode* GetRuntimeNodeFromGUID(const FGuid& NodeGUID, const UConversationDatabase* Graph = nullptr) const;
+	UE_API UConversationNode* TryGetRuntimeNodeFromGUID(const FGuid& NodeGUID, const UConversationDatabase* Graph = nullptr) const;
+	UE_API TArray<FGuid> GetEntryPointGUIDs(const FGameplayTag& EntryPoint) const;
 
-	TArray<FGuid> GetOutputLinkGUIDs(const FGameplayTag& EntryPoint) const;
-	TArray<FGuid> GetOutputLinkGUIDs(const FGuid& SourceGUID) const;
-	TArray<FGuid> GetOutputLinkGUIDs(const TArray<FGuid>& SourceGUIDs) const;
-	TArray<FGuid> GetOutputLinkGUIDs(const UConversationDatabase* Graph, const FGameplayTag& EntryPoint, const FString& EntryIdentifier) const;
-	TArray<FGuid> GetOutputLinkGUIDs(const UConversationDatabase* Graph, const FGuid& SourceGUID) const;
+	UE_API TArray<FGuid> GetOutputLinkGUIDs(const FGameplayTag& EntryPoint) const;
+	UE_API TArray<FGuid> GetOutputLinkGUIDs(const FGuid& SourceGUID) const;
+	UE_API TArray<FGuid> GetOutputLinkGUIDs(const TArray<FGuid>& SourceGUIDs) const;
+	UE_API TArray<FGuid> GetOutputLinkGUIDs(const UConversationDatabase* Graph, const FGameplayTag& EntryPoint, const FString& EntryIdentifier) const;
+	UE_API TArray<FGuid> GetOutputLinkGUIDs(const UConversationDatabase* Graph, const FGuid& SourceGUID) const;
 
-	TSharedPtr<FConversationsHandle> LoadConversationsFor(const FGameplayTag& ConversationEntryTag) const;
-	TSharedPtr<FConversationsHandle> LoadConversationsFor(const TArray<FGameplayTag>& ConversationEntryTags) const;
+	UE_API TSharedPtr<FConversationsHandle> LoadConversationsFor(const FGameplayTag& ConversationEntryTag) const;
+	UE_API TSharedPtr<FConversationsHandle> LoadConversationsFor(const TArray<FGameplayTag>& ConversationEntryTags) const;
 
-	TArray<FPrimaryAssetId> GetPrimaryAssetIdsForEntryPoint(FGameplayTag EntryPoint) const;
+	UE_API TArray<FPrimaryAssetId> GetPrimaryAssetIdsForEntryPoint(FGameplayTag EntryPoint) const;
 
 	// If a conversation database links to other conversaton assets, the tags of those conversations can be obtained here
-	TArray<FGameplayTag> GetLinkedExitConversationEntryTags(const UConversationDatabase* ConversationDatabase) const;
+	UE_API TArray<FGameplayTag> GetLinkedExitConversationEntryTags(const UConversationDatabase* ConversationDatabase) const;
 
 	UPROPERTY(Transient)
 	FNetSerializeScriptStructCache_ConvVersion ConversationChoiceDataStructCache;
@@ -113,9 +115,9 @@ private:
 
 	void GameFeatureStateModified();
 
-	virtual void OnGameFeatureActivated(const UGameFeatureData* GameFeatureData, const FString& PluginURL) override;
+	UE_API virtual void OnGameFeatureActivated(const UGameFeatureData* GameFeatureData, const FString& PluginURL) override;
 
-	virtual void OnGameFeatureDeactivating(const UGameFeatureData* GameFeatureData, FGameFeatureDeactivatingContext& Context, const FString& PluginURL) override;
+	UE_API virtual void OnGameFeatureDeactivating(const UGameFeatureData* GameFeatureData, FGameFeatureDeactivatingContext& Context, const FString& PluginURL) override;
 
 private:
 	TMap<FSoftObjectPath, TArray<FSoftObjectPath>> RuntimeDependencyGraph;
@@ -126,3 +128,5 @@ private:
 private:
 	bool bDependenciesBuilt = false;
 };
+
+#undef UE_API

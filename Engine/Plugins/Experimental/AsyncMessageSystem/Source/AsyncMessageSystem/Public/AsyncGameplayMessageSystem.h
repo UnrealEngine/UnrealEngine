@@ -6,36 +6,38 @@
 #include "AsyncMessageSystemBase.h"
 #include "Engine/EngineBaseTypes.h"		// For ELevelTick
 
+#define UE_API ASYNCMESSAGESYSTEM_API
+
 class UWorld;
 
 /**
  * Implementation of an async message system which schedules the processing of messages based on tick groups
  * and named thread async tasks, making it integrate nicely with common gameplay frameworks in Unreal.
  */
-class ASYNCMESSAGESYSTEM_API FAsyncGameplayMessageSystem final :
+class FAsyncGameplayMessageSystem final :
 	public FAsyncMessageSystemBase
 {
 	friend struct FMessageSystemTickFunction;
 
 public:
-	explicit FAsyncGameplayMessageSystem(UWorld* OwningWorld);
+	UE_API explicit FAsyncGameplayMessageSystem(UWorld* OwningWorld);
 
 private:
 	//~ Begin FAsyncMessageSystemBase interface
-	virtual void Startup_Impl() override;
-	virtual void Shutdown_Impl() override;
-	virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TArray<FAsyncMessageBindingOptions>& OptionsBoundTo) override;
+	UE_API virtual void Startup_Impl() override;
+	UE_API virtual void Shutdown_Impl() override;
+	UE_API virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TArray<FAsyncMessageBindingOptions>& OptionsBoundTo) override;
 	//~ End FAsyncMessageSystemBase interface
 
 	/**
 	 * Creates and registers tick functions for this message system to the outer world.
 	 */
-	void CreateTickFunctions();
+	UE_API void CreateTickFunctions();
 
 	/**
 	 * Destroy any registered tick functions on this message system
 	 */
-	void DestroyTickFunctions();
+	UE_API void DestroyTickFunctions();
 
 	/**
 	 * Starts an async task to process the messages with listeners that have the given binding options.
@@ -43,12 +45,12 @@ private:
 	 * 
 	 * @param Options The options of which to start async processing for.
 	 */
-	void StartAsyncProcessForBinding(const FAsyncMessageBindingOptions& Options);
+	UE_API void StartAsyncProcessForBinding(const FAsyncMessageBindingOptions& Options);
 	
 	/**
 	 * Executes a single tick of this message system for a given group 
 	 */
-	void ExecuteTick(
+	UE_API void ExecuteTick(
 		float DeltaTime,
 		ELevelTick TickType,
 		ENamedThreads::Type CurrentThread,
@@ -84,3 +86,5 @@ private:
 	ETickingGroup CurrentTickGroup = EarliestSupportedTickGroup;
 	ETickingGroup LastTickedGroup = LatestSupportedTickGroup;
 };
+
+#undef UE_API

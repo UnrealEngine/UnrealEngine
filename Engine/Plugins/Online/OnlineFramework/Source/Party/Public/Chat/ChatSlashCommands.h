@@ -8,6 +8,8 @@
 
 #include "UObject/WeakObjectPtr.h"
 
+#define UE_API PARTY_API
+
 class FSocialUserList;
 class FChatSlashCommand;
 class FInteractionCommandWrapper;
@@ -34,32 +36,32 @@ struct FAutoCompleteStruct
 
 ///////////////////////////////////////////////////////////////////////////////
 //Slash Command Component
-class PARTY_API FRegisteredSlashCommands : public TSharedFromThis<FRegisteredSlashCommands>
+class FRegisteredSlashCommands : public TSharedFromThis<FRegisteredSlashCommands>
 {
 public:
-	static void TokenizeMessage(const FString& InChatText, TArray<FString>& Tokens);
-	static bool TokensExactMatch(TArray<FString>& TokensLHS, TArray<FString>& TokensRHS);
-	static bool CmdMatchesFirstToken(const FString& CmdString, const TArray<FString>& Tokens);
+	static UE_API void TokenizeMessage(const FString& InChatText, TArray<FString>& Tokens);
+	static UE_API bool TokensExactMatch(TArray<FString>& TokensLHS, TArray<FString>& TokensRHS);
+	static UE_API bool CmdMatchesFirstToken(const FString& CmdString, const TArray<FString>& Tokens);
 
 	FRegisteredSlashCommands() = default;
-	void Init(USocialToolkit& Toolkit);
+	UE_API void Init(USocialToolkit& Toolkit);
 
 	/** main entry point for class encapsulated behavior; returns true if command executed */
-	bool NotifyUserTextChanged(const FText& InText);
+	UE_API bool NotifyUserTextChanged(const FText& InText);
 
-	bool TryExecuteCommandByMatchingText(const FString& UserTypedText);
+	UE_API bool TryExecuteCommandByMatchingText(const FString& UserTypedText);
 	bool HasAutoCompleteSuggestions(){ return AutoCompleteData.Num() != 0; }
 	const TArray<TSharedPtr<FAutoCompleteStruct>>& GetAutoCompleteStrings() const { return AutoCompleteData; }
-	void RegisterCommand(const TSharedPtr<FChatSlashCommand>& NewSlashCommand);
-	bool IsEnabled();
+	UE_API void RegisterCommand(const TSharedPtr<FChatSlashCommand>& NewSlashCommand);
+	UE_API bool IsEnabled();
 
 private: 
-	void PrepareInteractionAutocompleteStrings(const TArray<FString>& StringTokens);
-	void HandleCultureChanged() const;
+	UE_API void PrepareInteractionAutocompleteStrings(const TArray<FString>& StringTokens);
+	UE_API void HandleCultureChanged() const;
 
 	uint32 LastQueryTextLen = 0;
 	bool bValidUsersCached = false;
-	bool SpaceWasJustTyped(const FString& NewUserText);
+	UE_API bool SpaceWasJustTyped(const FString& NewUserText);
 
 private: 
 	TArray<TSharedPtr<FChatSlashCommand>> RegisteredCustomSlashCommands;
@@ -79,22 +81,22 @@ private:
 
 
 //////////////////////////////////////////////////////////////////////////////////
-class PARTY_API FChatSlashCommand : public TSharedFromThis<FChatSlashCommand>
+class FChatSlashCommand : public TSharedFromThis<FChatSlashCommand>
 {
 public:
 	/** @param InCommandName Command name including / prefix. eg "/party".	*/
-	explicit FChatSlashCommand(const FText& InCommandName);
+	UE_API explicit FChatSlashCommand(const FText& InCommandName);
 	virtual ~FChatSlashCommand() = default;
 
-	virtual void Init(USocialToolkit& InToolkit);
+	UE_API virtual void Init(USocialToolkit& InToolkit);
 	virtual bool IsEnabled() const = 0;
 	virtual void ExecuteSlashCommand(USocialUser* OptionalTargetUser) const = 0;
 
-	virtual void GetAutoCompleteStrings(TArray< TSharedPtr<FAutoCompleteStruct> >& OutStringContainer, const TArray<FString>& UserTextTokens) const;
+	UE_API virtual void GetAutoCompleteStrings(TArray< TSharedPtr<FAutoCompleteStruct> >& OutStringContainer, const TArray<FString>& UserTextTokens) const;
 	virtual bool CanExecuteSpacebarFromPartialTokens(const TArray<FString>& UserTextTokens) const { return false;  }
 	virtual bool HasSpacebarExecuteFunctionality() const { return false; }
 	virtual bool RequiresUserForExecution() const {return false;}
-	virtual void RecacheForLocalization() const;
+	UE_API virtual void RecacheForLocalization() const;
 
 	const FString& GetCommandNameString() const { return CommandNameString; }
 
@@ -114,22 +116,22 @@ private:
 
 //////////////////////////////////////////////////////////////////////////////////
 
-class PARTY_API FInteractionCommandWrapper: public FChatSlashCommand
+class FInteractionCommandWrapper: public FChatSlashCommand
 {
 public:
 	/** Interaction tokens will have / prefix appended.*/
-	FInteractionCommandWrapper(FSocialInteractionHandle Interaction);
+	UE_API FInteractionCommandWrapper(FSocialInteractionHandle Interaction);
 
-	virtual void ExecuteSlashCommand(USocialUser* OptionalTargetUser) const override; 
+	UE_API virtual void ExecuteSlashCommand(USocialUser* OptionalTargetUser) const override; 
 	virtual bool IsEnabled() const override	{ return true; 	}
 	virtual bool HasSpacebarExecuteFunctionality() const { return true; }
 	virtual bool RequiresUserForExecution() const override{ return true; }
 	virtual bool CanExecuteSpacebarFromPartialTokens(const TArray<FString>& UserTextTokens) const{return false;	}
 	
-	void ResetUserCache(); 
-	FORCEINLINE void TryCacheValidAutoCompleteUser(USocialUser& User, const TArray<FString>& StringTokens);
-	virtual void GetAutoCompleteStrings(TArray< TSharedPtr<FAutoCompleteStruct> >& OutStringContainer, const TArray<FString>& UserTextTokens) const override;
-	virtual void RecacheForLocalization() const override;
+	UE_API void ResetUserCache(); 
+	UE_API FORCEINLINE void TryCacheValidAutoCompleteUser(USocialUser& User, const TArray<FString>& StringTokens);
+	UE_API virtual void GetAutoCompleteStrings(TArray< TSharedPtr<FAutoCompleteStruct> >& OutStringContainer, const TArray<FString>& UserTextTokens) const override;
+	UE_API virtual void RecacheForLocalization() const override;
 
 private:
 	FSocialInteractionHandle WrappedInteraction;
@@ -140,5 +142,7 @@ private:
 	* NOTE: we cannot simply cache the FText long term because localization changes while running will invalidate cache.
 	* So, there exists the following function to re-query the localization
 	*/
-	void CacheStringDataForLocalization() const;
+	UE_API void CacheStringDataForLocalization() const;
 };
+
+#undef UE_API

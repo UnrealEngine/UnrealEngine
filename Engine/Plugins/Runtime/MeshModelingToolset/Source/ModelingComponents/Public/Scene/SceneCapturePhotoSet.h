@@ -6,6 +6,8 @@
 #include "Image/SpatialPhotoSet.h"
 #include "Scene/WorldRenderCapture.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UWorld;
 class AActor;
 class UActorComponent;
@@ -42,41 +44,41 @@ namespace Geometry
  * group, rather than each individually.
  * 
  */
-class MODELINGCOMPONENTS_API FSceneCapturePhotoSet
+class FSceneCapturePhotoSet
 {
 public:
 
-	FSceneCapturePhotoSet();
+	UE_API FSceneCapturePhotoSet();
 
 	/**
 	 * Set the target World and set of Actors/Components
 	 * If World != this->World or Actors != this->Actors all existing photo sets are cleared
 	 * Note: The caller must ensure Actors does not contain nullptr
 	 */
-	void SetCaptureSceneActors(UWorld* World, const TArray<AActor*>& Actors);
-	void SetCaptureSceneComponents(UWorld* World, const TArray<UActorComponent*>& Components);
-	void SetCaptureSceneActorsAndComponents(UWorld* World, const TArray<AActor*>& Actors, const TArray<UActorComponent*>& Components);
+	UE_API void SetCaptureSceneActors(UWorld* World, const TArray<AActor*>& Actors);
+	UE_API void SetCaptureSceneComponents(UWorld* World, const TArray<UActorComponent*>& Components);
+	UE_API void SetCaptureSceneActorsAndComponents(UWorld* World, const TArray<AActor*>& Actors, const TArray<UActorComponent*>& Components);
 
-	UWorld* GetCaptureTargetWorld();
+	UE_API UWorld* GetCaptureTargetWorld();
 
 	/**
 	 * Set the parameters positioning the virtual cameras used to capture the photo sets
 	 * If SpatialParams != this->PhotoSetParams all existing photo sets are cleared (TODO clear on a more granular level)
 	 */
-	void SetSpatialPhotoParams(const TArray<FSpatialPhotoParams>& SpatialParams);
-	const TArray<FSpatialPhotoParams>& GetSpatialPhotoParams() const;
+	UE_API void SetSpatialPhotoParams(const TArray<FSpatialPhotoParams>& SpatialParams);
+	UE_API const TArray<FSpatialPhotoParams>& GetSpatialPhotoParams() const;
 
 	/**
 	 * Disable all capture types. By default a standard set of capture types is enabled but, for performance reasons,
 	 * you can use this function to disable them all and then only enable the ones you need.
 	 */
-	void DisableAllCaptureTypes();
+	UE_API void DisableAllCaptureTypes();
 
 	/**
 	 * Enable/Disable a particular capture type
 	 * If bEnabled == false the corresponding photo set will be cleared
 	 */
-	void SetCaptureTypeEnabled(ERenderCaptureType CaptureType, bool bEnabled);
+	UE_API void SetCaptureTypeEnabled(ERenderCaptureType CaptureType, bool bEnabled);
 
 	/** Status of a given capture type */
 	enum class ECaptureTypeStatus {
@@ -95,38 +97,38 @@ public:
 	};
 
 	/** Returns the current status of the given capture type */
-	ECaptureTypeStatus GetCaptureTypeStatus(ERenderCaptureType CaptureType) const;
+	UE_API ECaptureTypeStatus GetCaptureTypeStatus(ERenderCaptureType CaptureType) const;
 
 	/** Status of the overall scene capture i.e., the combined status of all capture types */
 	using FStatus = TRenderCaptureTypeData<ECaptureTypeStatus>;
 
 	/** Returns the current status of all capture types */
-	FStatus GetSceneCaptureStatus() const;
+	UE_API FStatus GetSceneCaptureStatus() const;
 
 	/**
 	 * Configure the given capture type
 	 * If Config != the existing capture config the corresponding photo set will be cleared
 	 */
-	void SetCaptureConfig(ERenderCaptureType CaptureType, const FRenderCaptureConfig& Config);
-	FRenderCaptureConfig GetCaptureConfig(ERenderCaptureType CaptureType) const;
+	UE_API void SetCaptureConfig(ERenderCaptureType CaptureType, const FRenderCaptureConfig& Config);
+	UE_API FRenderCaptureConfig GetCaptureConfig(ERenderCaptureType CaptureType) const;
 
 	/**
 	 * Render the configured scene, for the configured capture types from the configured viewpoints.
 	 * This function the does most of the work.
 	 */
-	void Compute();
+	UE_API void Compute();
 
 	/**
 	 * Post-process the various PhotoSets after capture, to reduce memory usage and sampling cost.
 	 */
-	void OptimizePhotoSets();
+	UE_API void OptimizePhotoSets();
 
 
 	/**
 	 * FSceneSample stores a full sample of all possible channels, some
 	 * values may be default-values though
 	 */
-	struct MODELINGCOMPONENTS_API FSceneSample
+	struct FSceneSample
 	{
 		FRenderCaptureTypeFlags HaveValues;		// defines which channels have non-default values
 		FVector3f BaseColor;
@@ -139,11 +141,11 @@ public:
 		float Opacity;
 		FVector3f SubsurfaceColor;
 
-		FSceneSample();
+		UE_API FSceneSample();
 
 		/** @return value for the given captured channel, or default value */
-		FVector3f GetValue3f(ERenderCaptureType CaptureType) const;
-		FVector4f GetValue4f(ERenderCaptureType CaptureType) const;
+		UE_API FVector3f GetValue3f(ERenderCaptureType CaptureType) const;
+		UE_API FVector4f GetValue4f(ERenderCaptureType CaptureType) const;
 	};
 
 
@@ -153,7 +155,7 @@ public:
 	 * internally, see that function for more details.
 	 * @param DefaultsInResultsOut this value is passed in by caller with suitable Default values, and returned with any available computed values updated
 	 */
-	bool ComputeSample(
+	UE_API bool ComputeSample(
 		const FRenderCaptureTypeFlags& SampleChannels,
 		const FVector3d& Position,
 		const FVector3d& Normal,
@@ -166,7 +168,7 @@ public:
 	 * invalid by querying only the VisibilityFunction.
 	 * If ValidSampleDepthThreshold <= 0 only VisibilityFunction will be used to determine sample validity
 	 */
-	bool ComputeSampleLocation(
+	UE_API bool ComputeSampleLocation(
 		const FVector3d& Position,
 		const FVector3d& Normal,
 		float ValidSampleDepthThreshold,
@@ -214,7 +216,7 @@ public:
 	/**
 	 * Fills in the non-null arrays in OutSamples if the status of the needed captures is Computed
 	 */
-	void GetSceneSamples(FSceneSamples& OutSamples);
+	UE_API void GetSceneSamples(FSceneSamples& OutSamples);
 
 	const FSpatialPhotoSet3f& GetBaseColorPhotoSet() { return BaseColorPhotoSet; }
 	const FSpatialPhotoSet1f& GetRoughnessPhotoSet() { return RoughnessPhotoSet; }
@@ -232,7 +234,7 @@ public:
 	 * If FolderName is not specified, "SceneCapturePhotoSet" is used by default.
 	 * See FWorldRenderCapture::SetEnableWriteDebugImage() for more details
 	 */
-	void SetEnableWriteDebugImages(bool bEnable, FString FolderName = FString());
+	UE_API void SetEnableWriteDebugImages(bool bEnable, FString FolderName = FString());
 
 	/**
 	 * If enabled, any Component Scene Proxies in the level that are not meant to be included in
@@ -240,7 +242,7 @@ public:
 	 * This is generally not necessary, and disabled by default, but in some cases the Renderer
 	 * may not be able to fully exclude the effects of an object via hidden/visible flags.
 	 */
-	void SetEnableVisibilityByUnregisterMode(bool bEnable);
+	UE_API void SetEnableVisibilityByUnregisterMode(bool bEnable);
 
 	void SetAllowCancel(bool bAllowCancelIn)
 	{
@@ -284,13 +286,13 @@ protected:
 
 private:
 
-	FSpatialPhotoSet1f& GetPhotoSet1f(ERenderCaptureType CaptureType);
+	UE_API FSpatialPhotoSet1f& GetPhotoSet1f(ERenderCaptureType CaptureType);
 
-	FSpatialPhotoSet3f& GetPhotoSet3f(ERenderCaptureType CaptureType);
+	UE_API FSpatialPhotoSet3f& GetPhotoSet3f(ERenderCaptureType CaptureType);
 
-	void EmptyPhotoSet(ERenderCaptureType CaptureType);
+	UE_API void EmptyPhotoSet(ERenderCaptureType CaptureType);
 
-	void EmptyAllPhotoSets();
+	UE_API void EmptyAllPhotoSets();
 };
 
 
@@ -384,3 +386,5 @@ TArray<FSpatialPhotoParams> ComputeStandardExteriorSpatialPhotoParameters(
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -7,7 +7,7 @@
 
 
 USTRUCT(BlueprintType)
-struct MODELINGCOMPONENTS_API FModelingToolsAxisFilter
+struct FModelingToolsAxisFilter
 {
 	GENERATED_BODY()
 

@@ -5,19 +5,21 @@
 #include "GameFramework/Actor.h"
 #include "GenericSmartObject.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 class USmartObjectComponent;
 class USmartObjectRenderingComponent;
 struct FGameplayTagContainer;
 
-UCLASS(hidecategories = (Input))
-class SMARTOBJECTSMODULE_API AGenericSmartObject : public AActor
+UCLASS(MinimalAPI, hidecategories = (Input))
+class AGenericSmartObject : public AActor
 {
 	GENERATED_BODY()
 public:
-	AGenericSmartObject(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API AGenericSmartObject(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 protected:
@@ -29,3 +31,5 @@ protected:
 	TObjectPtr<USmartObjectRenderingComponent> RenderingComponent;
 #endif // WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

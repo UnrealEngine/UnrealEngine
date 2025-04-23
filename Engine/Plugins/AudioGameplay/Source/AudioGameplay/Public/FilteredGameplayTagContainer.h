@@ -3,6 +3,8 @@
 #include "Delegates/Delegate.h" 
 #include "GameplayTagContainer.h"
 
+#define UE_API AUDIOGAMEPLAY_API
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnFilteredGameplayTagAdded, const FGameplayTag)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnFilteredGameplayTagRemoved, const FGameplayTag)
 
@@ -21,7 +23,7 @@ namespace FilteredGPTContainer
 *	Tags are unique
 *	Filtering is evaluated from last to first element in the array
 */
-class AUDIOGAMEPLAY_API FFilteredGameplayTagContainer
+class FFilteredGameplayTagContainer
 {
 public:
 
@@ -34,7 +36,7 @@ public:
 	*
 	* @return True if tag was added
 	*/
-	bool AddTagFiltered(const FilteredGPTContainer::FGPTagQueryPair& InPair);
+	UE_API bool AddTagFiltered(const FilteredGPTContainer::FGPTagQueryPair& InPair);
 	
 	/**
 	* Adds a tag to the container if the query matches.
@@ -46,7 +48,7 @@ public:
 	*
 	* @return True if tag was added
 	*/
-	bool AddTagFiltered(const FGameplayTag& InTag, const FGameplayTagQuery& InQuery = FGameplayTagQuery());
+	UE_API bool AddTagFiltered(const FGameplayTag& InTag, const FGameplayTagQuery& InQuery = FGameplayTagQuery());
 
 	/**
 	* Removes a tag from the container, then proceeds to evaluate the conditions on the contained tags to check
@@ -54,7 +56,7 @@ public:
 	*
 	* @return True if tag was removed
 	*/
-	bool RemoveTagFiltered(const FGameplayTag& InTag);
+	UE_API bool RemoveTagFiltered(const FGameplayTag& InTag);
 
 	FORCEINLINE int32 Find(const FilteredGPTContainer::FGPTagQueryPair& EventToFind) const
 	{
@@ -76,11 +78,13 @@ public:
 
 private:
 
-	bool AddTagToContainers(const FilteredGPTContainer::FGPTagQueryPair& InPair);
-	bool RemoveTagFromContainers(const FGameplayTag& Tag);
-	void FilterTags();
-	void CheckContainersConsistency();
+	UE_API bool AddTagToContainers(const FilteredGPTContainer::FGPTagQueryPair& InPair);
+	UE_API bool RemoveTagFromContainers(const FGameplayTag& Tag);
+	UE_API void FilterTags();
+	UE_API void CheckContainersConsistency();
 
 	TArray<FilteredGPTContainer::FGPTagQueryPair> GPTagQueryPairContainer;
 	FGameplayTagContainer TagContainer;
 };
+
+#undef UE_API

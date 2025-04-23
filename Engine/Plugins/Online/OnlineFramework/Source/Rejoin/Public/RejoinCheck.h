@@ -5,6 +5,8 @@
 #include "OnlineSessionSettings.h"
 #include "RejoinCheck.generated.h"
 
+#define UE_API REJOIN_API
+
 class FTimerManager;
 
 /**
@@ -71,14 +73,14 @@ DECLARE_DELEGATE_OneParam(FOnRejoinLastSessionComplete, ERejoinAttemptResult /**
 /**
  * Class responsible for maintaining the status/availability of a session already in progress for a client to join
  */
-UCLASS(abstract)
-class REJOIN_API URejoinCheck : public UObject
+UCLASS(MinimalAPI, abstract)
+class URejoinCheck : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	URejoinCheck();
+	UE_API URejoinCheck();
 
 	/**
 	 * Check the backend for the existence of game session that the local player is registered with
@@ -86,7 +88,7 @@ public:
 	 *
 	 * @param CompletionDelegate delegate called after the check for possible rejoin is complete
 	 */
-	virtual void CheckRejoinStatus(const FOnRejoinCheckComplete& CompletionDelegate = FOnRejoinCheckComplete());
+	UE_API virtual void CheckRejoinStatus(const FOnRejoinCheckComplete& CompletionDelegate = FOnRejoinCheckComplete());
 
 	/**
 	 * Rejoin the last session if one is found.  One final call to CheckRejoinStatus is made to
@@ -94,14 +96,14 @@ public:
 	 * 
 	 * @param InCompletionDelegate delegate called after the rejoin attempt is complete
 	 */
-	void RejoinLastSession(const FOnRejoinLastSessionComplete& InCompletionDelegate);
+	UE_API void RejoinLastSession(const FOnRejoinLastSessionComplete& InCompletionDelegate);
 
 	/**
 	 * Manually set the status of rejoins.  Used when entering/leaving a map as a hint for future check requirements
 	 *
 	 * @param NewStatus change current status to a new value
 	 */
-	void SetStatus(ERejoinStatus NewStatus);
+	UE_API void SetStatus(ERejoinStatus NewStatus);
 
 	/**
 	 * Access to the multicast delegate fired when a rejoin check status update is given
@@ -111,12 +113,12 @@ public:
 	/**
 	 * 
 	 */
-	virtual bool IsRejoinCheckEnabled() const;
+	UE_API virtual bool IsRejoinCheckEnabled() const;
 
 	/**
 	 * Reset the rejoin state. Sets status to NeedsRecheck, clears the cached search result, timer, and flags.
 	 */
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	/**
 	 * Get the current state in the rejoin check flow.  
@@ -125,14 +127,14 @@ public:
 #if UE_BUILD_SHIPPING
 	ERejoinStatus GetStatus() const { return LastKnownStatus; }
 #else
-	ERejoinStatus GetStatus() const;
+	UE_API ERejoinStatus GetStatus() const;
 #endif
 
 	/** @return True if the rejoin check has completed and does not need to be rerun. */
-	bool HasCompletedCheck() const;
+	UE_API bool HasCompletedCheck() const;
 
 	/** @return True if it's possible that there's a match to rejoin */
-	bool IsRejoinAvailable() const;
+	UE_API bool IsRejoinAvailable() const;
 
 protected: 
 
@@ -141,13 +143,13 @@ protected:
 	 *
 	 * @param Result rejoin failure reason
 	 */
-	virtual void OnRejoinFailure(ERejoinAttemptResult Result);
+	UE_API virtual void OnRejoinFailure(ERejoinAttemptResult Result);
 
 	/**
 	 * Use the search result to travel to the given server session
 	 * Called after a session has been joined by the online platform
 	 */
-	void TravelToSession();
+	UE_API void TravelToSession();
 
 	/**
 	 * Helpers
@@ -158,7 +160,7 @@ protected:
 	/** @return true if a rejoin attempt is in progress */
 	bool IsAttemptingRejoin() const { return bAttemptingRejoin; }
 
-	UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const;
 
 	template<typename T>
 	T* GetGameInstance() const
@@ -167,7 +169,7 @@ protected:
 	}
 
 	/** Clear all timers associated with rejoin */
-	void ClearTimers();
+	UE_API void ClearTimers();
 
 	/** Rejoin status */
 	UPROPERTY()
@@ -204,7 +206,7 @@ private:
 	 *
 	 * @return a rejoin status code that indicates whether or not this result should be pursued
 	 */
-	virtual ERejoinStatus GetRejoinStateFromSearchResult(const FOnlineSessionSearchResult& InSearchResult) const PURE_VIRTUAL(URejoinCheck::GetRejoinStateFromSearchResult, return ERejoinStatus::NeedsRecheck;);
+	UE_API virtual ERejoinStatus GetRejoinStateFromSearchResult(const FOnlineSessionSearchResult& InSearchResult) const PURE_VIRTUAL(URejoinCheck::GetRejoinStateFromSearchResult, return ERejoinStatus::NeedsRecheck;);
 	
 	/**
 	 * Delegate fired when a rejoin check has completed
@@ -214,7 +216,7 @@ private:
 	 * @param InSearchSearch possibly valid search result to rejoin depending on the success of the call
 	 * @param InCompletionDelegate external delegate to call after finishing internal code
 	 */
-	void OnCheckRejoinComplete(int32 ControllerId, bool bWasSuccessful, const TArray<FOnlineSessionSearchResult>& InSearchResults, FOnRejoinCheckComplete InCompletionDelegate);
+	UE_API void OnCheckRejoinComplete(int32 ControllerId, bool bWasSuccessful, const TArray<FOnlineSessionSearchResult>& InSearchResults, FOnRejoinCheckComplete InCompletionDelegate);
 
 	/**
 	 * Common function for handling the result of a rejoin check
@@ -223,30 +225,30 @@ private:
 	 * @param InSearchSearch possibly valid search result to rejoin depending on the success of the call
 	 * @param InCompletionDelegate external delegate to call after finishing internal code
 	 */
-	void ProcessRejoinCheck(bool bWasSuccessful, const TArray<FOnlineSessionSearchResult>& InSearchResults, const FOnRejoinCheckComplete& InCompletionDelegate);
+	UE_API void ProcessRejoinCheck(bool bWasSuccessful, const TArray<FOnlineSessionSearchResult>& InSearchResults, const FOnRejoinCheckComplete& InCompletionDelegate);
 
 	/**
 	 * Delegate fired after the last rejoin check completed with the intention of joining a search result if valid
 	 *
 	 * @param Result final result of the rejoin check
 	 */
-	void OnFinalRejoinCheckComplete(ERejoinStatus Result);
+	UE_API void OnFinalRejoinCheckComplete(ERejoinStatus Result);
 
 	/**
 	 * Game specific method to rejoin the last session in progress
 	 * Use OnRejoinFailure to communicate with base class the state of the rejoin
 	 */
-	virtual void RejoinViaSession() PURE_VIRTUAL(URejoinCheck::RejoinViaSession, );
+	UE_API virtual void RejoinViaSession() PURE_VIRTUAL(URejoinCheck::RejoinViaSession, );
 
 	/**
 	 * Set the timer for another rejoin search after a given time period
 	 */
-	void StartRejoinChecks();
+	UE_API void StartRejoinChecks();
 	
 	/**
 	 * Called after the rejoin check timer expires to make another backend request
 	 */
-	void RejoinCheckTimer();
+	UE_API void RejoinCheckTimer();
 
 	/**
 	 * Analytics
@@ -321,3 +323,5 @@ inline const TCHAR* ToString(ERejoinAttemptResult Result)
 
 	return TEXT("");
 }
+
+#undef UE_API

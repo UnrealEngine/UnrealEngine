@@ -8,6 +8,8 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshModelingFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 UENUM(BlueprintType)
@@ -19,7 +21,7 @@ enum class EGeometryScriptMeshEditPolygroupMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshEditPolygroupOptions
+struct FGeometryScriptMeshEditPolygroupOptions
 {
 	GENERATED_BODY()
 
@@ -32,7 +34,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshEditPolygroupOptions
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshOffsetOptions
+struct FGeometryScriptMeshOffsetOptions
 {
 	GENERATED_BODY()
 public:
@@ -67,7 +69,7 @@ enum class EGeometryScriptPolyOperationArea : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshExtrudeOptions
+struct FGeometryScriptMeshExtrudeOptions
 {
 	GENERATED_BODY()
 public:
@@ -94,7 +96,7 @@ enum class EGeometryScriptLinearExtrudeDirection : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshLinearExtrudeOptions
+struct FGeometryScriptMeshLinearExtrudeOptions
 {
 	GENERATED_BODY()
 public:
@@ -130,7 +132,7 @@ enum class EGeometryScriptOffsetFacesType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshOffsetFacesOptions
+struct FGeometryScriptMeshOffsetFacesOptions
 {
 	GENERATED_BODY()
 public:
@@ -157,7 +159,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshInsetOutsetFacesOptions
+struct FGeometryScriptMeshInsetOutsetFacesOptions
 {
 	GENERATED_BODY()
 public:
@@ -189,7 +191,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshBevelOptions
+struct FGeometryScriptMeshBevelOptions
 {
 	GENERATED_BODY()
 public:
@@ -260,7 +262,7 @@ enum class EGeometryScriptMeshBevelSelectionMode : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshBevelSelectionOptions
+struct FGeometryScriptMeshBevelSelectionOptions
 {
 	GENERATED_BODY()
 public:
@@ -287,8 +289,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshModeling"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshModelingFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshModeling"))
+class UGeometryScriptLibrary_MeshModelingFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -299,7 +301,7 @@ public:
 	 * @param bAllowBowtiesInOutput if false, any bowtie vertices created by the operation will be automatically split
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshDisconnectFaces(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -314,7 +316,7 @@ public:
 	 * @param Selection Which edges to operate on. Non-edge selections will be interpreted as edge selections -- i.e., all selected triangles' edges, or all selected vertices' one-ring edges.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshDisconnectFacesAlongEdges(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -326,7 +328,7 @@ public:
 	 * @param bAllowBowtiesInOutput if false, any bowtie vertices resulting created in the Duplicate area will be disconnected into unique vertices
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshDuplicateFaces(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -340,7 +342,7 @@ public:
 	 * This function is intended for high-res meshes, for polymodeling-style offsets, ApplyMeshOffsetFaces will produce better results.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshOffset(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshOffsetOptions Options,
@@ -351,7 +353,7 @@ public:
 	 * Similar to ApplyMeshOffset but also includes the initial mesh (possibly flipped, if the offset is positive)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshShell(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshOffsetOptions Options,
@@ -363,7 +365,7 @@ public:
 	 * The input Selection will still identify the same geometric elements after the Extrusion
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshLinearExtrudeFaces(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshLinearExtrudeOptions Options,
@@ -375,7 +377,7 @@ public:
 	 * The Offset direction at each vertex can be derived from the averaged vertex normals or per-triangle normals.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshOffsetFaces(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshOffsetFacesOptions Options,
@@ -386,7 +388,7 @@ public:
 	 * Apply an Inset or Outset to the faces of TargetMesh identified by the Selection, or all faces if the Selection is empty.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshInsetOutsetFaces(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshInsetOutsetFacesOptions Options,
@@ -399,7 +401,7 @@ public:
 	 * @param BevelOptions settings for the Bevel Operation
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshBevelEdgeSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -413,7 +415,7 @@ public:
 	 * @param BevelOptions settings for the Bevel Operation
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, DisplayName = "Apply Mesh Bevel Region Selection"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshBevelSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -426,7 +428,7 @@ public:
 	 * Apply a Mesh Bevel operation to all PolyGroup Edges.
      */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, DisplayName = "Apply Mesh PolyGroup Bevel"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshPolygroupBevel(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshBevelOptions Options,
@@ -448,10 +450,12 @@ public:
 
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Compatibility", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshExtrude_Compatibility_5p0(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshExtrudeOptions Options,
 		UGeometryScriptDebug* Debug = nullptr );
 
 };
+
+#undef UE_API

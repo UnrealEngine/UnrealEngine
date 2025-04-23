@@ -24,6 +24,8 @@
 
 #include "MeshGroupPaintTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UMeshElementsVisualizer;
 class UGroupEraseBrushOpProps;
 class UGroupPaintBrushOpProps;
@@ -48,14 +50,14 @@ DECLARE_CYCLE_STAT(TEXT("GroupPaintTool_Normals_Compute"), GroupPaintTool_Normal
 /**
  * Tool Builder
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshGroupPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UMeshGroupPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -113,8 +115,8 @@ enum class EMeshGroupPaintVisibilityType : uint8
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UGroupPaintBrushFilterProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UGroupPaintBrushFilterProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -210,8 +212,8 @@ enum class EMeshGroupPaintToolActions
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshGroupPaintToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshGroupPaintToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -220,13 +222,13 @@ public:
 
 	void Initialize(UMeshGroupPaintTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	void PostAction(EMeshGroupPaintToolActions Action);
+	UE_API void PostAction(EMeshGroupPaintToolActions Action);
 };
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshGroupPaintToolFreezeActions : public UMeshGroupPaintToolActionPropertySet
+UCLASS(MinimalAPI)
+class UMeshGroupPaintToolFreezeActions : public UMeshGroupPaintToolActionPropertySet
 {
 	GENERATED_BODY()
 
@@ -289,29 +291,29 @@ public:
 /**
  * Mesh Element Paint Tool Class
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshGroupPaintTool : public UMeshSculptToolBase
+UCLASS(MinimalAPI)
+class UMeshGroupPaintTool : public UMeshSculptToolBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 	virtual bool CanAccept() const override { return true; }
 
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 
-	bool IsInBrushSubMode() const;
+	UE_API bool IsInBrushSubMode() const;
 
-	virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
+	UE_API virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
 
 
 public:
@@ -333,24 +335,24 @@ private:
 	TObjectPtr<UGroupEraseBrushOpProps> EraseBrushOpProperties;
 
 public:
-	void AllocateNewGroupAndSetAsCurrentAction();
-	void GrowCurrentGroupAction();
-	void ShrinkCurrentGroupAction();
-	void ClearCurrentGroupAction();
-	void FloodFillCurrentGroupAction();
-	void ClearAllGroupsAction();
+	UE_API void AllocateNewGroupAndSetAsCurrentAction();
+	UE_API void GrowCurrentGroupAction();
+	UE_API void ShrinkCurrentGroupAction();
+	UE_API void ClearCurrentGroupAction();
+	UE_API void FloodFillCurrentGroupAction();
+	UE_API void ClearAllGroupsAction();
 
-	void SetTrianglesToGroupID(const TSet<int32>& Triangles, int32 ToGroupID, bool bIsErase);
+	UE_API void SetTrianglesToGroupID(const TSet<int32>& Triangles, int32 ToGroupID, bool bIsErase);
 
-	bool HaveVisibilityFilter() const;
-	void ApplyVisibilityFilter(const TArray<int32>& Triangles, TArray<int32>& VisibleTriangles);
-	void ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<int32>& ROIBuffer, TArray<int32>& OutputBuffer);
+	UE_API bool HaveVisibilityFilter() const;
+	UE_API void ApplyVisibilityFilter(const TArray<int32>& Triangles, TArray<int32>& VisibleTriangles);
+	UE_API void ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<int32>& ROIBuffer, TArray<int32>& OutputBuffer);
 
 	// we override these so we can update the separate BrushSize property added for this tool
-	virtual void IncreaseBrushRadiusAction();
-	virtual void DecreaseBrushRadiusAction();
-	virtual void IncreaseBrushRadiusSmallStepAction();
-	virtual void DecreaseBrushRadiusSmallStepAction();
+	UE_API virtual void IncreaseBrushRadiusAction();
+	UE_API virtual void DecreaseBrushRadiusAction();
+	UE_API virtual void IncreaseBrushRadiusSmallStepAction();
+	UE_API virtual void DecreaseBrushRadiusSmallStepAction();
 
 protected:
 	// UMeshSculptToolBase API
@@ -358,16 +360,16 @@ protected:
 	virtual FDynamicMesh3* GetBaseMesh() { check(false); return nullptr; }
 	virtual const FDynamicMesh3* GetBaseMesh() const { check(false); return nullptr; }
 
-	virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
-	virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) override;
+	UE_API virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
+	UE_API virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) override;
 
-	virtual void OnBeginStroke(const FRay& WorldRay) override;
-	virtual void OnEndStroke() override;
-	virtual void OnCancelStroke() override;
+	UE_API virtual void OnBeginStroke(const FRay& WorldRay) override;
+	UE_API virtual void OnEndStroke() override;
+	UE_API virtual void OnCancelStroke() override;
 
 	virtual bool SharesBrushPropertiesChanges() const override { return false; }
 
-	virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
+	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
 	// end UMeshSculptToolBase API
 
 
@@ -377,7 +379,7 @@ protected:
 	//
 
 public:
-	virtual void RequestAction(EMeshGroupPaintToolActions ActionType);
+	UE_API virtual void RequestAction(EMeshGroupPaintToolActions ActionType);
 
 	UPROPERTY()
 	TObjectPtr<UMeshGroupPaintToolFreezeActions> FreezeActions;
@@ -385,7 +387,7 @@ public:
 protected:
 	bool bHavePendingAction = false;
 	EMeshGroupPaintToolActions PendingAction;
-	virtual void ApplyAction(EMeshGroupPaintToolActions ActionType);
+	UE_API virtual void ApplyAction(EMeshGroupPaintToolActions ActionType);
 
 
 
@@ -397,7 +399,7 @@ public:
 	TObjectPtr<UPolyLassoMarqueeMechanic> PolyLassoMechanic;
 
 protected:
-	void OnPolyLassoFinished(const FCameraPolyLasso& Lasso, bool bCanceled);
+	UE_API void OnPolyLassoFinished(const FCameraPolyLasso& Lasso, bool bCanceled);
 
 
 	//
@@ -416,37 +418,37 @@ protected:
 	TObjectPtr<UMeshElementsVisualizer> MeshElementsDisplay;
 
 	// realtime visualization
-	void OnDynamicMeshComponentChanged();
+	UE_API void OnDynamicMeshComponentChanged();
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
 	TUniquePtr<UE::Geometry::FPolygroupSet> ActiveGroupSet;
-	void OnSelectedGroupLayerChanged();
-	void UpdateActiveGroupLayer();
+	UE_API void OnSelectedGroupLayerChanged();
+	UE_API void UpdateActiveGroupLayer();
 
-	void UpdateSubToolType(EMeshGroupPaintInteractionType NewType);
+	UE_API void UpdateSubToolType(EMeshGroupPaintInteractionType NewType);
 
-	void UpdateBrushType(EMeshGroupPaintBrushType BrushType);
+	UE_API void UpdateBrushType(EMeshGroupPaintBrushType BrushType);
 
 	TSet<int32> AccumulatedTriangleROI;
 	bool bUndoUpdatePending = false;
 	TArray<int> NormalsBuffer;
-	void WaitForPendingUndoRedo();
+	UE_API void WaitForPendingUndoRedo();
 
 	TArray<int> TempROIBuffer;
 	TArray<int> VertexROI;
 	TArray<bool> VisibilityFilterBuffer;
 	TSet<int> VertexSetBuffer;
 	TSet<int> TriangleROI;
-	void UpdateROI(const FSculptBrushStamp& CurrentStamp);
+	UE_API void UpdateROI(const FSculptBrushStamp& CurrentStamp);
 
 	EMeshGroupPaintBrushType PendingStampType = EMeshGroupPaintBrushType::Paint;
 
-	bool UpdateStampPosition(const FRay& WorldRay);
-	bool ApplyStamp();
+	UE_API bool UpdateStampPosition(const FRay& WorldRay);
+	UE_API bool ApplyStamp();
 
 	UE::Geometry::FDynamicMeshOctree3 Octree;
 
-	bool UpdateBrushPosition(const FRay& WorldRay);
+	UE_API bool UpdateBrushPosition(const FRay& WorldRay);
 
 	bool GetInEraseStroke()
 	{
@@ -461,24 +463,24 @@ protected:
 
 	TArray<int32> ROITriangleBuffer;
 	TArray<int32> ROIGroupBuffer;
-	bool SyncMeshWithGroupBuffer(FDynamicMesh3* Mesh);
+	UE_API bool SyncMeshWithGroupBuffer(FDynamicMesh3* Mesh);
 
 	TUniquePtr<FDynamicMeshGroupEditBuilder> ActiveGroupEditBuilder;
-	void BeginChange();
-	void EndChange();
+	UE_API void BeginChange();
+	UE_API void EndChange();
 
 	TArray<int32> FrozenGroups;
-	void ToggleFrozenGroup(int32 GroupID);
-	void FreezeOtherGroups(int32 GroupID);
-	void ClearAllFrozenGroups();
-	void EmitFrozenGroupsChange(const TArray<int32>& FromGroups, const TArray<int32>& ToGroups, const FText& ChangeText);
+	UE_API void ToggleFrozenGroup(int32 GroupID);
+	UE_API void FreezeOtherGroups(int32 GroupID);
+	UE_API void ClearAllFrozenGroups();
+	UE_API void EmitFrozenGroupsChange(const TArray<int32>& FromGroups, const TArray<int32>& ToGroups, const FText& ChangeText);
 
-	FColor GetColorForGroup(int32 GroupID);
+	UE_API FColor GetColorForGroup(int32 GroupID);
 
 	TArray<FVector3d> TriNormals;
 	TArray<int32> UVSeamEdges;
 	TArray<int32> NormalSeamEdges;
-	void PrecomputeFilterData();
+	UE_API void PrecomputeFilterData();
 
 
 	bool bDrawGroupsDataValid = false;
@@ -490,3 +492,4 @@ protected:
 
 
 
+#undef UE_API

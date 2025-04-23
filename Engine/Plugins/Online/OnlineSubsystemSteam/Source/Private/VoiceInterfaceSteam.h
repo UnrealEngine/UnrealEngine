@@ -9,7 +9,7 @@
  * The Steam implementation of the voice interface 
  */
 
-class ONLINESUBSYSTEMSTEAM_API FOnlineVoiceSteam : public FOnlineVoiceImpl
+class FOnlineVoiceSteam : public FOnlineVoiceImpl
 {
 PACKAGE_SCOPE:
 	FOnlineVoiceSteam() : FOnlineVoiceImpl()

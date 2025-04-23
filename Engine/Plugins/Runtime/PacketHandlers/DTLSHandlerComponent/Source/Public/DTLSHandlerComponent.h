@@ -9,6 +9,8 @@
 #include "UObject/CoreNet.h"
 #include "DTLSContext.h"
 
+#define UE_API DTLSHANDLERCOMPONENT_API
+
 #if WITH_SSL
 
 extern TAutoConsoleVariable<int32> CVarPreSharedKeys;
@@ -16,32 +18,32 @@ extern TAutoConsoleVariable<int32> CVarPreSharedKeys;
 /*
 * DTLS encryption component.
 */
-class DTLSHANDLERCOMPONENT_API FDTLSHandlerComponent : public FEncryptionComponent
+class FDTLSHandlerComponent : public FEncryptionComponent
 {
 public:
-	FDTLSHandlerComponent();
-	virtual ~FDTLSHandlerComponent();
+	UE_API FDTLSHandlerComponent();
+	UE_API virtual ~FDTLSHandlerComponent();
 
-	virtual void SetEncryptionData(const FEncryptionData& EncryptionData) override;
+	UE_API virtual void SetEncryptionData(const FEncryptionData& EncryptionData) override;
 
 	// After calling this, future outgoing packets will be encrypted (until a call to DisableEncryption).
-	virtual void EnableEncryption() override;
+	UE_API virtual void EnableEncryption() override;
 
 	// After calling this, future outgoing packets will not be encrypted (until a call to DisableEncryption).
-	virtual void DisableEncryption() override;
+	UE_API virtual void DisableEncryption() override;
 
 	// Returns true if encryption is currently enabled.
-	virtual bool IsEncryptionEnabled() const override;
+	UE_API virtual bool IsEncryptionEnabled() const override;
 
 	// HandlerComponent interface
-	virtual void Initialize() override;
-	virtual bool IsValid() const override;
-	virtual void Incoming(FBitReader& Packet) override;
-	virtual void Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits) override;
-	virtual int32 GetReservedPacketBits() const override;
-	virtual void CountBytes(FArchive& Ar) const override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual bool IsValid() const override;
+	UE_API virtual void Incoming(FBitReader& Packet) override;
+	UE_API virtual void Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits) override;
+	UE_API virtual int32 GetReservedPacketBits() const override;
+	UE_API virtual void CountBytes(FArchive& Ar) const override;
 
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	enum class EDTLSHandlerState
 	{
@@ -58,10 +60,10 @@ public:
 
 private:
 	// Process DTLS handshake
-	void TickHandshake();
-	void DoHandshake();
+	UE_API void TickHandshake();
+	UE_API void DoHandshake();
 
-	void LogError(const TCHAR* Context, int32 Result);
+	UE_API void LogError(const TCHAR* Context, int32 Result);
 
 private:
 	EDTLSHandlerState InternalState;
@@ -91,3 +93,5 @@ public:
 	/* Creates an instance of this component */
 	virtual TSharedPtr<HandlerComponent> CreateComponentInstance(FString& Options) override;
 };
+
+#undef UE_API

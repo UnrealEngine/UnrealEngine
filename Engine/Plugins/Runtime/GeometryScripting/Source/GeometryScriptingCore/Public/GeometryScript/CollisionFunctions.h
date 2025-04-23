@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "CollisionFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 class UDynamicMeshComponent;
 class UStaticMesh;
@@ -39,7 +41,7 @@ enum class EGeometryScriptSweptHullAxis : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptCollisionFromMeshOptions
+struct FGeometryScriptCollisionFromMeshOptions
 {
 	GENERATED_BODY()
 public:
@@ -95,7 +97,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSetSimpleCollisionOptions
+struct FGeometryScriptSetSimpleCollisionOptions
 {
 	GENERATED_BODY()
 public:
@@ -105,7 +107,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSetStaticMeshCollisionOptions
+struct FGeometryScriptSetStaticMeshCollisionOptions
 {
 	GENERATED_BODY()
 public:
@@ -131,7 +133,7 @@ enum class ENegativeSpaceSampleMethod : uint8
 // Defines direction-specific custom scaling to apply to the FComputeNegativeSpaceOptions::NegativeSpaceTolerance value, based on the direction to the surface
 // For example, this can be used to more closely fit collision shapes on ground surfaces
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FNegativeSpaceDirectionalToleranceScale
+struct FNegativeSpaceDirectionalToleranceScale
 {
 	GENERATED_BODY()
 
@@ -150,7 +152,7 @@ struct GEOMETRYSCRIPTINGCORE_API FNegativeSpaceDirectionalToleranceScale
 
 // Options controlling how to sample the negative space of shapes, e.g. to define a region that must be avoided when merging collision shapes
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FComputeNegativeSpaceOptions
+struct FComputeNegativeSpaceOptions
 {
 	GENERATED_BODY()
 
@@ -198,7 +200,7 @@ struct GEOMETRYSCRIPTINGCORE_API FComputeNegativeSpaceOptions
  * Note: this is similar to FComputeNegativeSpaceOptions, but with better default behavior and more intuitive parameters.
  */
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FNavigableConvexDecompositionOptions
+struct FNavigableConvexDecompositionOptions
 {
 	GENERATED_BODY()
 public:
@@ -231,7 +233,7 @@ public:
 
 // Options controlling how collision shapes can be merged together
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMergeSimpleCollisionOptions
+struct FGeometryScriptMergeSimpleCollisionOptions
 {
 	GENERATED_BODY()
 public:
@@ -288,7 +290,7 @@ enum class EGeometryScriptConvexHullSimplifyMethod : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptConvexHullSimplificationOptions
+struct FGeometryScriptConvexHullSimplificationOptions
 {
 	GENERATED_BODY()
 public:
@@ -314,7 +316,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptConvexHullApproximationOptions
+struct FGeometryScriptConvexHullApproximationOptions
 {
 	GENERATED_BODY()
 public:
@@ -341,7 +343,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptTransformCollisionOptions
+struct FGeometryScriptTransformCollisionOptions
 {
 	GENERATED_BODY()
 public:
@@ -361,8 +363,8 @@ public:
 	bool bCenterTransformPivotPerShape = false;
 };
 
-UCLASS(meta = (ScriptName = "GeometryScript_Collision"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_CollisionFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Collision"))
+class UGeometryScriptLibrary_CollisionFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -374,7 +376,7 @@ public:
 	 * @return true on success.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static bool SetStaticMeshCustomComplexCollision(
+	static UE_API bool SetStaticMeshCustomComplexCollision(
 		UStaticMesh* StaticMeshAsset,
 		UStaticMesh* StaticMeshCollisionAsset,
 		bool bEmitTransaction,
@@ -386,7 +388,7 @@ public:
 	* Generates Simple Collision shapes for a Static Mesh Asset based on the input Dynamic Mesh.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	SetStaticMeshCollisionFromMesh(
 		UDynamicMesh* FromDynamicMesh, 
 		UStaticMesh* ToStaticMeshAsset, 
@@ -398,7 +400,7 @@ public:
 	 * Copy the Simple Collision Geometry from the Source Component to the Static Mesh Asset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static void 
+	static UE_API void 
 	SetStaticMeshCollisionFromComponent(
 		UStaticMesh* StaticMeshAsset, 
 		UPrimitiveComponent* SourceComponent,
@@ -410,13 +412,13 @@ public:
 	 * @returns true if the static mesh has customized collision. If no editor data is available, returns false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static UPARAM(DisplayName = "IsCustomized") bool StaticMeshHasCustomizedCollision(UStaticMesh* StaticMeshAsset);
+	static UE_API UPARAM(DisplayName = "IsCustomized") bool StaticMeshHasCustomizedCollision(UStaticMesh* StaticMeshAsset);
 
 	/** 
 	* Generate Simple Collision shapes for a Dynamic Mesh Component based on the input Dynamic Mesh. 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	SetDynamicMeshCollisionFromMesh(
 		UDynamicMesh* FromDynamicMesh, 
 		UDynamicMeshComponent* ToDynamicMeshComponent,
@@ -427,7 +429,7 @@ public:
 	* Clears Simple Collisions from the Dynamic Mesh Component. 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static void
+	static UE_API void
 	ResetDynamicMeshCollision(
 		UDynamicMeshComponent* Component,
 		bool bEmitTransaction = false,
@@ -437,13 +439,13 @@ public:
 	 * Clears the Simple Collision shapes
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static void ResetSimpleCollision(UPARAM(ref) FGeometryScriptSimpleCollision& SimpleCollision);
+	static UE_API void ResetSimpleCollision(UPARAM(ref) FGeometryScriptSimpleCollision& SimpleCollision);
 
 	/*
 	 * Get the simple collision from a Primitive Component
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static UPARAM(DisplayName = "Simple Collision") FGeometryScriptSimpleCollision
+	static UE_API UPARAM(DisplayName = "Simple Collision") FGeometryScriptSimpleCollision
 	GetSimpleCollisionFromComponent(
 		UPrimitiveComponent* Component,
 		UGeometryScriptDebug* Debug = nullptr);
@@ -452,7 +454,7 @@ public:
 	 * Set the simple collision on a Dynamic Mesh Component
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static void
+	static UE_API void
 	SetSimpleCollisionOfDynamicMeshComponent(
 		const FGeometryScriptSimpleCollision& SimpleCollision,
 		UDynamicMeshComponent* DynamicMeshComponent,
@@ -463,14 +465,14 @@ public:
 	 * Get the simple collision from a Static Mesh
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static UPARAM(DisplayName = "Simple Collision") FGeometryScriptSimpleCollision
+	static UE_API UPARAM(DisplayName = "Simple Collision") FGeometryScriptSimpleCollision
 	GetSimpleCollisionFromStaticMesh(UStaticMesh* StaticMesh, UGeometryScriptDebug* Debug = nullptr);
 
 	/*
 	 * Set the simple collision on a Static Mesh
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static void
+	static UE_API void
 	SetSimpleCollisionOfStaticMesh(
 		const FGeometryScriptSimpleCollision& SimpleCollision,
 		UStaticMesh* StaticMesh, 
@@ -482,7 +484,7 @@ public:
 	* Generate Simple Collision shapes for an input Dynamic Mesh shape
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static UPARAM(DisplayName = "Simple Collision") FGeometryScriptSimpleCollision
+	static UE_API UPARAM(DisplayName = "Simple Collision") FGeometryScriptSimpleCollision
 	GenerateCollisionFromMesh(
 		UDynamicMesh* FromDynamicMesh,
 		FGeometryScriptCollisionFromMeshOptions Options,
@@ -502,7 +504,7 @@ public:
 	 * @param bSuccess	Indicates whether all collision shapes were accurately transformed. On failure, shapes will still be copied over and a best-effort transform will still be applied.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision", meta = (AutoCreateRefTerm = "TransformOptions"))
-	static UPARAM(DisplayName = "Transformed Collision") FGeometryScriptSimpleCollision TransformSimpleCollisionShapes(
+	static UE_API UPARAM(DisplayName = "Transformed Collision") FGeometryScriptSimpleCollision TransformSimpleCollisionShapes(
 		const FGeometryScriptSimpleCollision& SimpleCollision,
 		FTransform Transform,
 		const FGeometryScriptTransformCollisionOptions& TransformOptions,
@@ -514,7 +516,7 @@ public:
 	 * Add simple collision shapes from AppendCollision to CollisionToUpdate
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision", meta = (ScriptMethod))
-	static void CombineSimpleCollision(
+	static UE_API void CombineSimpleCollision(
 		UPARAM(ref) FGeometryScriptSimpleCollision& CollisionToUpdate,
 		const FGeometryScriptSimpleCollision& AppendCollision,
 		UGeometryScriptDebug* Debug = nullptr
@@ -524,7 +526,7 @@ public:
 	 * Combine the SimpleCollisionArray collision shapes into a single SimpleCollision
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision")
-	static void CombineSimpleCollisionArray(
+	static UE_API void CombineSimpleCollisionArray(
 		const TArray<FGeometryScriptSimpleCollision>& SimpleCollisionArray,
 		FGeometryScriptSimpleCollision& SimpleCollision,
 		UGeometryScriptDebug* Debug = nullptr
@@ -538,7 +540,7 @@ public:
 	 * @param bHasSimplified		Indicates whether any convex hulls were modified
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision", meta = (ScriptMethod, AutoCreateRefTerm = "SimplifyOptions"))
-	static void SimplifyConvexHulls(
+	static UE_API void SimplifyConvexHulls(
 		UPARAM(ref) FGeometryScriptSimpleCollision& SimpleCollision,
 		const FGeometryScriptConvexHullSimplificationOptions& SimplifyOptions,
 		bool& bHasSimplified,
@@ -554,7 +556,7 @@ public:
 	 * @param bHasApproximated		Indicates whether any convex hulls were replaced with simpler approximations
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision", meta = (ScriptMethod, AutoCreateRefTerm = "ApproximateOptions"))
-	static void ApproximateConvexHullsWithSimplerCollisionShapes(
+	static UE_API void ApproximateConvexHullsWithSimplerCollisionShapes(
 		UPARAM(ref) FGeometryScriptSimpleCollision& SimpleCollision,
 		const FGeometryScriptConvexHullApproximationOptions& ApproximateOptions,
 		bool& bHasApproximated,
@@ -570,7 +572,7 @@ public:
 	 * @return						Simple Collision with collision shapes merged, as allowed by settings
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision", meta = (AutoCreateRefTerm = "MergeOptions"))
-	static UPARAM(DisplayName = "Merged Simple Collision") FGeometryScriptSimpleCollision MergeSimpleCollisionShapes(
+	static UE_API UPARAM(DisplayName = "Merged Simple Collision") FGeometryScriptSimpleCollision MergeSimpleCollisionShapes(
 		const FGeometryScriptSimpleCollision& SimpleCollision,
 		const FGeometryScriptMergeSimpleCollisionOptions& MergeOptions,
 		bool& bHasMerged,
@@ -585,7 +587,7 @@ public:
 	 * @return						A set of spheres that cover the negative space of the input shape
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision", meta = (AutoCreateRefTerm = "NegativeSpaceOptions"))
-	static UPARAM(DisplayName = "Negative Space") FGeometryScriptSphereCovering ComputeNegativeSpace(
+	static UE_API UPARAM(DisplayName = "Negative Space") FGeometryScriptSphereCovering ComputeNegativeSpace(
 		const FGeometryScriptDynamicMeshBVH& MeshBVH,
 		const FComputeNegativeSpaceOptions& NegativeSpaceOptions,
 		UGeometryScriptDebug* Debug = nullptr
@@ -600,7 +602,7 @@ public:
 	 * @return				The resulting convex hulls as simple collision shapes
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Collision", meta = (AutoCreateRefTerm = "Options"))
-	static UPARAM(DisplayName = "Convex Decomposition") FGeometryScriptSimpleCollision ComputeNavigableConvexDecomposition(
+	static UE_API UPARAM(DisplayName = "Convex Decomposition") FGeometryScriptSimpleCollision ComputeNavigableConvexDecomposition(
 		const UDynamicMesh* TargetMesh,
 		const FNavigableConvexDecompositionOptions& Options,
 		UGeometryScriptDebug* Debug = nullptr);
@@ -611,13 +613,15 @@ public:
 	 * @return An array of the spheres in the given Sphere Covering
 	 */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "SphereCovering To Array Of Spheres", CompactNodeTitle = "->", BlueprintAutocast), Category = "GeometryScript|Collision")
-	static TArray<FSphere> Conv_GeometryScriptSphereCoveringToSphereArray(const FGeometryScriptSphereCovering& SphereCovering);
+	static UE_API TArray<FSphere> Conv_GeometryScriptSphereCoveringToSphereArray(const FGeometryScriptSphereCovering& SphereCovering);
 
 	/**
 	* @return A sphere covering containing the spheres in the given Spheres array
 	*/
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Array Of Spheres To SphereCovering", CompactNodeTitle = "->", BlueprintAutocast), Category = "GeometryScript|Collision")
-	static FGeometryScriptSphereCovering Conv_SphereArrayToGeometryScriptSphereCovering(const TArray<FSphere>& Spheres);
+	static UE_API FGeometryScriptSphereCovering Conv_SphereArrayToGeometryScriptSphereCovering(const TArray<FSphere>& Spheres);
 
 
 };
+
+#undef UE_API

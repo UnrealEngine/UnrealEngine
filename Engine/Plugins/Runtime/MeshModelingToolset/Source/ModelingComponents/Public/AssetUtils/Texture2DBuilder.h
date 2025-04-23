@@ -7,6 +7,8 @@
 #include "Image/ImageDimensions.h"
 #include "VectorTypes.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 namespace UE
 {
 namespace Geometry
@@ -25,7 +27,7 @@ namespace Geometry
  * If you have generated a UTexture2D by other means, you can use the static function ::CopyPlatformDataToSourceData() to populate the 
  * Source data from the PlatformData, which is required to save it as a UAsset. 
  */
-class MODELINGCOMPONENTS_API FTexture2DBuilder
+class FTexture2DBuilder
 {
 public:
 
@@ -97,19 +99,19 @@ public:
 	/**
 	 * Create a new UTexture2D configured with the given BuildType and Dimensions
 	 */
-	bool Initialize(ETextureType BuildTypeIn, FImageDimensions DimensionsIn);
+	UE_API bool Initialize(ETextureType BuildTypeIn, FImageDimensions DimensionsIn);
 
 
 	/**
 	 * Initialize the builder with an existing UTexture2D
 	 */
-	bool Initialize(UTexture2D* ExistingTexture, ETextureType BuildTypeIn, bool bLockForEditing = true);
+	UE_API bool Initialize(UTexture2D* ExistingTexture, ETextureType BuildTypeIn, bool bLockForEditing = true);
 
 
 	/**
 	 * Create a new UTexture2D 'over' an existing UTexture2D, with the given BuildType and Dimensions
 	 */
-	bool InitializeAndReplaceExistingTexture(UTexture2D* ExistingTexture, ETextureType BuildTypeIn, FImageDimensions DimensionsIn);
+	UE_API bool InitializeAndReplaceExistingTexture(UTexture2D* ExistingTexture, ETextureType BuildTypeIn, FImageDimensions DimensionsIn);
 
 
 	/**
@@ -117,14 +119,14 @@ public:
 	 * as a given source UTexture2D. This method only initializes the texture settings of ExistingTexture
 	 * to match those of SourceTexture. To populate texture data, use Copy(..).
 	 */
-	bool InitializeAndReplaceExistingTexture(UTexture2D* ExistingTexture, UTexture2D* SourceTexture);
+	UE_API bool InitializeAndReplaceExistingTexture(UTexture2D* ExistingTexture, UTexture2D* SourceTexture);
 
 
 	/**
 	 * Lock the Mip 0 buffer for editing
 	 * @return true if lock was successfull. Will return false if already locked.
 	 */
-	bool LockForEditing();
+	UE_API bool LockForEditing();
 
 	/** @return true if the texture data is currently locked and editable */
 	bool IsEditable() const
@@ -138,7 +140,7 @@ public:
 	 * This does not PostEditChange() so any materials using this texture may not be updated, the caller must do that.
 	 * @param bUpdateSourceData if true, UpdateSourceData() is called to copy the current PlatformData to the SourceData
 	 */
-	void Commit(bool bUpdateSourceData = true);
+	UE_API void Commit(bool bUpdateSourceData = true);
 
 
 	/**
@@ -146,28 +148,28 @@ public:
 	 * This does not require the texture to be locked for editing, if it is not locked, a read-only lock will be acquired as needed
 	 * @warning currently assumes both buffers are the same format
 	 */
-	void UpdateSourceData();
+	UE_API void UpdateSourceData();
 
 	/**
 	 * Cancel active editing and unlock the texture data
 	 */
-	void Cancel();
+	UE_API void Cancel();
 
 
 	/**
 	 * Clear all texels in the current Mip to the clear/default color for the texture build type
 	 */
-	void Clear();
+	UE_API void Clear();
 
 	/**
 	 * Clear all texels in the current Mip to the given ClearColor
 	 */
-	void Clear(const FColor& ClearColor);
+	UE_API void Clear(const FColor& ClearColor);
 
 	/**
 	 * Clear all texels in the current Mip to the given ClearColor
 	 */
-	void Clear(const FFloat16Color& ClearColor);
+	UE_API void Clear(const FFloat16Color& ClearColor);
 
 
 
@@ -277,13 +279,13 @@ public:
 	 * populate texel values from floating-point SourceImage
 	 * @param bConvertToSRGB if true, SourceImage is assumed to be Linear, and converted to SRGB for the Texture
 	 */
-	bool Copy(const TImageBuilder<FVector3f>& SourceImage, const bool bConvertToSRGB = false);
+	UE_API bool Copy(const TImageBuilder<FVector3f>& SourceImage, const bool bConvertToSRGB = false);
 
 	/**
 	 * Populate texel values from floating-point SourceImage.
 	 * @param bConvertToSRGB if true, SourceImage is assumed to be Linear, and converted to SRGB for the Texture
 	 */
-	bool Copy(const TImageBuilder<FVector4f>& SourceImage, const bool bConvertToSRGB = false);
+	UE_API bool Copy(const TImageBuilder<FVector4f>& SourceImage, const bool bConvertToSRGB = false);
 
 	/**
 	 * Populate Source Data texel values from a floating point SourceImage
@@ -291,13 +293,13 @@ public:
 	 * @param SourceDataFormat the texture format for the Source Data
 	 * @param bConvertToSRGB if true, SourceImage is assumed to be Linear, and converted to SRGB for the Texture
 	 */
-	bool CopyImageToSourceData(const TImageBuilder<FVector4f>& SourceImage, const ETextureSourceFormat SourceDataFormat, const bool bConvertToSRGB = false);
+	UE_API bool CopyImageToSourceData(const TImageBuilder<FVector4f>& SourceImage, const ETextureSourceFormat SourceDataFormat, const bool bConvertToSRGB = false);
 
 
 	/**
 	 * copy existing texel values to floating-point DestImage. Assumed to be same color space (eg values are copied without any linear/SRGB conversion)
 	 */
-	bool CopyTo(TImageBuilder<FVector4f>& DestImage) const;
+	UE_API bool CopyTo(TImageBuilder<FVector4f>& DestImage) const;
 
 	/**
 	 * @return current locked Mip data. Nullptr if IsEditable() == false. Use IsByteTexture() / IsFloat16Texture() to determine type.
@@ -321,19 +323,19 @@ public:
 	/**
 	 * @return the default FColor for the current texture build type
 	 */
-	const FColor& GetClearColor() const;
+	UE_API const FColor& GetClearColor() const;
 
 
 	/**
 	 * @return the default FFloat16Color for the current texture build type
 	 */
-	FFloat16Color GetClearColorFloat16() const;
+	UE_API FFloat16Color GetClearColorFloat16() const;
 
 
 	/**
 	 * Use a FTexture2DBuilder to copy the PlatformData to the UTexture2D Source data, so it can be saved as an Asset
 	 */
-	static bool CopyPlatformDataToSourceData(UTexture2D* Texture, ETextureType TextureType);
+	static UE_API bool CopyPlatformDataToSourceData(UTexture2D* Texture, ETextureType TextureType);
 
 
 	/**
@@ -352,9 +354,11 @@ public:
 	}
 
 private:
-	bool InitializeInternal(ETextureType BuildTypeIn, FImageDimensions DimensionsIn, UTexture2D* CreatedTextureIn);
+	UE_API bool InitializeInternal(ETextureType BuildTypeIn, FImageDimensions DimensionsIn, UTexture2D* CreatedTextureIn);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

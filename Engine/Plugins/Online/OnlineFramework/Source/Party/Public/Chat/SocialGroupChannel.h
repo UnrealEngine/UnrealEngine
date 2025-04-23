@@ -6,20 +6,22 @@
 #include "User/SocialUser.h"
 #include "SocialGroupChannel.generated.h"
 
+#define UE_API PARTY_API
+
 class USocialUser;
 
 /**
  * 
  */
-UCLASS()
-class PARTY_API USocialGroupChannel : public UObject
+UCLASS(MinimalAPI)
+class USocialGroupChannel : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	USocialGroupChannel();
+	UE_API USocialGroupChannel();
 
-	void Initialize(IOnlineGroupsPtr InGroupInterface, USocialUser& InSocialUser, const FUniqueNetId& InGroupId);
+	UE_API void Initialize(IOnlineGroupsPtr InGroupInterface, USocialUser& InSocialUser, const FUniqueNetId& InGroupId);
 
 	void SetDisplayName(const FText& InDisplayName) { DisplayName = InDisplayName; }
 	FText GetDisplayName() const { return DisplayName; }
@@ -27,8 +29,8 @@ public:
 	const TArray<USocialUser*>& GetMembers() const { return Members; }
 
 private:
-	void RefreshCompleted_GroupInfo(FGroupsResult Result);
-	void RefreshCompleted_Roster(FGroupsResult Result);
+	UE_API void RefreshCompleted_GroupInfo(FGroupsResult Result);
+	UE_API void RefreshCompleted_Roster(FGroupsResult Result);
 
 private:
 	UPROPERTY()
@@ -45,3 +47,5 @@ private:
 
 	TWeakPtr<IOnlineGroups, ESPMode::ThreadSafe> GroupInterfacePtr;
 };
+
+#undef UE_API

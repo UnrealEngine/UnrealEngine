@@ -10,6 +10,8 @@
 #include "Containers/Queue.h"
 #include "SocialParty.generated.h"
 
+#define UE_API PARTY_API
+
 class AOnlineBeaconClient;
 class FOnlinePartyId;
 class FOnlinePartyTypeId;
@@ -31,27 +33,27 @@ struct FPartyMemberJoinInProgressResponse;
 
 /** Base struct used to replicate data about the state of the party to all members. */
 USTRUCT()
-struct PARTY_API FPartyRepData : public FOnlinePartyRepDataBase
+struct FPartyRepData : public FOnlinePartyRepDataBase
 {
 	GENERATED_BODY();
 
 public:
 	FPartyRepData() {}
-	virtual void SetOwningParty(const class USocialParty& InOwnerParty);
+	UE_API virtual void SetOwningParty(const class USocialParty& InOwnerParty);
 	/** Mark the party data as ownerless. This will bypass any "CanEdit" checks. Useful for using this object in a test context. */
-	void MarkOwnerless();
+	UE_API void MarkOwnerless();
 
-	const FPartyPlatformSessionInfo* FindSessionInfo(const FString& SessionType) const;
+	UE_API const FPartyPlatformSessionInfo* FindSessionInfo(const FString& SessionType) const;
 	const TArray<FPartyPlatformSessionInfo>& GetPlatformSessions() const { return PlatformSessions; }
 	FSimpleMulticastDelegate& OnPlatformSessionsChanged() const { return OnPlatformSessionsChangedEvent; } 
 
-	void UpdatePlatformSessionInfo(FPartyPlatformSessionInfo&& SessionInfo);
-	void ClearPlatformSessionInfo(const FString& SessionType);
+	UE_API void UpdatePlatformSessionInfo(FPartyPlatformSessionInfo&& SessionInfo);
+	UE_API void ClearPlatformSessionInfo(const FString& SessionType);
 
 protected:
-	virtual bool CanEditData() const override;
-	virtual void CompareAgainst(const FOnlinePartyRepDataBase& OldData) const override;
-	virtual const USocialParty* GetOwnerParty() const override;
+	UE_API virtual bool CanEditData() const override;
+	UE_API virtual void CompareAgainst(const FOnlinePartyRepDataBase& OldData) const override;
+	UE_API virtual const USocialParty* GetOwnerParty() const override;
 
 	TWeakObjectPtr<const USocialParty> OwnerParty;
 	bool bAllowOwnerless = false;
@@ -76,8 +78,8 @@ using FPartyDataReplicator = TPartyDataReplicator<FPartyRepData, USocialParty>;
  * Party game state that contains all information relevant to the communication within a party
  * Keeps all players in sync with the state of the party and its individual members
  */
-UCLASS(Abstract, Within=SocialManager, config=Game, Transient)
-class PARTY_API USocialParty : public UObject
+UCLASS(MinimalAPI, Abstract, Within=SocialManager, config=Game, Transient)
+class USocialParty : public UObject
 {
 	GENERATED_BODY()
 
@@ -86,16 +88,16 @@ class PARTY_API USocialParty : public UObject
 	friend USocialManager;
 	friend USocialUser;
 public:
-	static bool IsJoiningDuringLoadEnabled();
+	static UE_API bool IsJoiningDuringLoadEnabled();
 
-	USocialParty();
+	UE_API USocialParty();
 
 	/** Re-evaluates whether this party is joinable by anyone and, if not, establishes the reason why */
-	void RefreshPublicJoinability();
+	UE_API void RefreshPublicJoinability();
 
 	DECLARE_DELEGATE_OneParam(FOnLeavePartyAttemptComplete, ELeavePartyCompletionResult)
-	virtual void LeaveParty(const FOnLeavePartyAttemptComplete& OnLeaveAttemptComplete = FOnLeavePartyAttemptComplete());
-	virtual void RemoveLocalMember(const FUniqueNetIdRepl& LocalUserId, const FOnLeavePartyAttemptComplete& OnLeaveAttemptComplete = FOnLeavePartyAttemptComplete());
+	UE_API virtual void LeaveParty(const FOnLeavePartyAttemptComplete& OnLeaveAttemptComplete = FOnLeavePartyAttemptComplete());
+	UE_API virtual void RemoveLocalMember(const FUniqueNetIdRepl& LocalUserId, const FOnLeavePartyAttemptComplete& OnLeaveAttemptComplete = FOnLeavePartyAttemptComplete());
 
 	const FPartyRepData& GetRepData() const { return *PartyDataReplicator; }
 
@@ -127,40 +129,40 @@ public:
 		return Cast<MemberT>(GetMemberInternal(MemberId));
 	}
 
-	bool ContainsUser(const USocialUser& User) const;
+	UE_API bool ContainsUser(const USocialUser& User) const;
 
 	UE_DEPRECATED(5.5, "GetOwningLocalPlayer returns the Toolkit's LocalPlayerOwner which is a TWeakObjectPtr and may return nullptr when the local player logs out. Please use the pointer version.")
-	ULocalPlayer& GetOwningLocalPlayer() const;
+	UE_API ULocalPlayer& GetOwningLocalPlayer() const;
 
-	ULocalPlayer* GetOwningLocalPlayerPtr() const;
+	UE_API ULocalPlayer* GetOwningLocalPlayerPtr() const;
 	const FUniqueNetIdRepl& GetOwningLocalUserId() const { return OwningLocalUserId; }
 	const FUniqueNetIdRepl& GetPartyLeaderId() const { return CurrentLeaderId; }
-	bool IsLocalPlayerPartyLeader() const;
-	bool IsPartyLeader(const ULocalPlayer& LocalPlayer) const;
-	bool IsPartyLeaderLocal() const;
+	UE_API bool IsLocalPlayerPartyLeader() const;
+	UE_API bool IsPartyLeader(const ULocalPlayer& LocalPlayer) const;
+	UE_API bool IsPartyLeaderLocal() const;
 
-	FChatRoomId GetChatRoomId() const;
-	bool IsPersistentParty() const;
-	const FOnlinePartyTypeId& GetPartyTypeId() const;
-	const FOnlinePartyId& GetPartyId() const;
+	UE_API FChatRoomId GetChatRoomId() const;
+	UE_API bool IsPersistentParty() const;
+	UE_API const FOnlinePartyTypeId& GetPartyTypeId() const;
+	UE_API const FOnlinePartyId& GetPartyId() const;
 
-	EPartyState GetOssPartyState() const;
-	EPartyState GetOssPartyPreviousState() const;
+	UE_API EPartyState GetOssPartyState() const;
+	UE_API EPartyState GetOssPartyPreviousState() const;
 
-	bool IsCurrentlyCrossplaying() const;
-	bool IsPartyFunctionalityDegraded() const;
+	UE_API bool IsCurrentlyCrossplaying() const;
+	UE_API bool IsPartyFunctionalityDegraded() const;
 
-	bool IsPartyFull() const;
-	int32 GetNumPartyMembers() const;
-	void SetPartyMaxSize(int32 NewSize);
-	int32 GetPartyMaxSize() const;
-	FPartyJoinDenialReason GetPublicJoinability() const;
+	UE_API bool IsPartyFull() const;
+	UE_API int32 GetNumPartyMembers() const;
+	UE_API void SetPartyMaxSize(int32 NewSize);
+	UE_API int32 GetPartyMaxSize() const;
+	UE_API FPartyJoinDenialReason GetPublicJoinability() const;
 	bool IsLeavingParty() const { return bIsLeavingParty; }
 
 	/** Is the specified net driver for our reservation beacon? */
-	bool IsNetDriverFromReservationBeacon(const UNetDriver* InNetDriver) const;
+	UE_API bool IsNetDriverFromReservationBeacon(const UNetDriver* InNetDriver) const;
 
-	virtual void DisconnectParty();
+	UE_API virtual void DisconnectParty();
 
 	template <typename MemberT = UPartyMember>
 	TArray<MemberT*> GetPartyMembers() const
@@ -177,7 +179,7 @@ public:
 		return PartyMembers;
 	}
 
-	FString ToDebugString() const;
+	UE_API FString ToDebugString() const;
 
 	DECLARE_EVENT_OneParam(USocialParty, FLeavePartyEvent, EMemberExitedReason);
 	FLeavePartyEvent& OnPartyLeaveBegin() const { return OnPartyLeaveBeginEvent; }
@@ -210,79 +212,79 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnInitializationCompletePreNotify, USocialParty&);
 	FOnInitializationCompletePreNotify& OnInitializationCompletePreNotify() const { return OnInitializationCompletePreNotifyEvent; }
 
-	void ResetPrivacySettings();
-	const FPartyPrivacySettings& GetPrivacySettings() const;
+	UE_API void ResetPrivacySettings();
+	UE_API const FPartyPrivacySettings& GetPrivacySettings() const;
 
-	virtual bool ShouldAlwaysJoinPlatformSession(const FSessionId& SessionId) const;
+	UE_API virtual bool ShouldAlwaysJoinPlatformSession(const FSessionId& SessionId) const;
 
-	virtual void JoinSessionCompleteAnalytics(const FSessionId& SessionId, const FString& JoinBootableGroupSessionResult);
-	bool IsCurrentlyLeaving() const;
+	UE_API virtual void JoinSessionCompleteAnalytics(const FSessionId& SessionId, const FString& JoinBootableGroupSessionResult);
+	UE_API bool IsCurrentlyLeaving() const;
 
 	DECLARE_DELEGATE_OneParam(FOnRequestJoinInProgressComplete, const EPartyJoinDenialReason /*DenialReason*/);
-	void RequestJoinInProgress(const UPartyMember& TargetMember, const FOnRequestJoinInProgressComplete& CompletionDelegate);
+	UE_API void RequestJoinInProgress(const UPartyMember& TargetMember, const FOnRequestJoinInProgressComplete& CompletionDelegate);
 
-	bool CanInviteUser(const USocialUser& User, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other) const;
+	UE_API bool CanInviteUser(const USocialUser& User, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other) const;
 
 protected:
-	void InitializeParty(const TSharedRef<const FOnlineParty>& InOssParty);
-	bool IsInitialized() const;
-	void TryFinishInitialization();
+	UE_API void InitializeParty(const TSharedRef<const FOnlineParty>& InOssParty);
+	UE_API bool IsInitialized() const;
+	UE_API void TryFinishInitialization();
 
 	UE_DEPRECATED(5.5, "Rejoinable Parties is deprecated and will be removed")
-	bool ShouldCacheForRejoinOnDisconnect() const;
+	UE_API bool ShouldCacheForRejoinOnDisconnect() const;
 
-	void SetIsMissingPlatformSession(bool bInIsMissingPlatformSession);
+	UE_API void SetIsMissingPlatformSession(bool bInIsMissingPlatformSession);
 	bool IsMissingPlatformSession() { return bIsMissingPlatformSession; }
 
 	FPartyRepData& GetMutableRepData() { return *PartyDataReplicator; }
 
 	//--------------------------
 	// User/member-specific actions that are best exposed on the individuals themselves, but best handled by the actual party
-	bool HasUserBeenInvited(const USocialUser& User) const;
+	UE_API bool HasUserBeenInvited(const USocialUser& User) const;
 
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	bool CanPromoteMember(const UPartyMember& PartyMember) const { return false; }
-	bool CanPromoteMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const;
+	UE_API bool CanPromoteMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const;
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	virtual bool CanKickMember(const UPartyMember& PartyMember) const { return false; }
-	virtual bool CanKickMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const;
+	UE_API virtual bool CanKickMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const;
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	bool TryPromoteMember(const UPartyMember& PartyMember) { return false; }
-	bool TryPromoteMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember);
+	UE_API bool TryPromoteMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember);
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	virtual bool TryKickMember(const UPartyMember& PartyMember) { return false; }
-	virtual bool TryKickMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember);
+	UE_API virtual bool TryKickMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember);
 	
-	bool TryInviteUser(const USocialUser& UserToInvite, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString());
+	UE_API bool TryInviteUser(const USocialUser& UserToInvite, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString());
 	//--------------------------
 
-	virtual bool AllowJoinInProgressToMember();
+	UE_API virtual bool AllowJoinInProgressToMember();
 
 protected:
-	virtual void InitializePartyInternal();
+	UE_API virtual void InitializePartyInternal();
 
 	FPartyConfiguration& GetCurrentConfiguration() { return CurrentConfig; }
 
 	/** Only called when a new party is being created by the local player and they are responsible for the rep data. Otherwise we just wait to receive it from the leader. */
-	virtual void InitializePartyRepData();
-	virtual FPartyPrivacySettings GetDesiredPrivacySettings() const;
-	static FPartyPrivacySettings GetPrivacySettingsForConfig(const FPartyConfiguration& PartyConfig);
-	virtual void OnLocalPlayerIsLeaderChanged(bool bIsLeader);
-	virtual void HandlePrivacySettingsChanged(const FPartyPrivacySettings& NewPrivacySettings);
-	virtual void OnMemberCreatedInternal(UPartyMember& NewMember);
-	virtual void OnLeftPartyInternal(EMemberExitedReason Reason);
+	UE_API virtual void InitializePartyRepData();
+	UE_API virtual FPartyPrivacySettings GetDesiredPrivacySettings() const;
+	static UE_API FPartyPrivacySettings GetPrivacySettingsForConfig(const FPartyConfiguration& PartyConfig);
+	UE_API virtual void OnLocalPlayerIsLeaderChanged(bool bIsLeader);
+	UE_API virtual void HandlePrivacySettingsChanged(const FPartyPrivacySettings& NewPrivacySettings);
+	UE_API virtual void OnMemberCreatedInternal(UPartyMember& NewMember);
+	UE_API virtual void OnLeftPartyInternal(EMemberExitedReason Reason);
 
 	/** Virtual versions of the package-scoped "CanX" methods above, as a virtual declared within package scoping cannot link (exported public, imported protected) */
-	virtual ESocialPartyInviteFailureReason CanInviteUserInternal(const USocialUser& User, const ESocialPartyInviteMethod InviteMethod) const;
+	UE_API virtual ESocialPartyInviteFailureReason CanInviteUserInternal(const USocialUser& User, const ESocialPartyInviteMethod InviteMethod) const;
 
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	virtual bool CanPromoteMemberInternal(const UPartyMember& PartyMember) const { return false; }
-	virtual bool CanPromoteMemberInternal(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const;
+	UE_API virtual bool CanPromoteMemberInternal(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const;
 	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
 	virtual bool CanKickMemberInternal(const UPartyMember& PartyMember) const { return false; }
-	virtual bool CanKickMemberInternal(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const;
+	UE_API virtual bool CanKickMemberInternal(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const;
 
-	virtual void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod, const FString& MetaData);
+	UE_API virtual void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod, const FString& MetaData);
 
 	UE_DEPRECATED(5.6, "Override 'void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod, const FString& MetaData)' instead")
 	virtual void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod) {};
@@ -290,47 +292,47 @@ protected:
 	UE_DEPRECATED(5.6, "Override 'void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful, const ESocialPartyInviteFailureReason FailureReason, const ESocialPartyInviteMethod InviteMethod, const FString& MetaData)' instead")
 	virtual void OnInviteSentInternal(ESocialSubsystem SubsystemType, const USocialUser& InvitedUser, bool bWasSuccessful) {};
 
-	virtual void HandlePartySystemStateChange(EPartySystemState NewState);
+	UE_API virtual void HandlePartySystemStateChange(EPartySystemState NewState);
 
 	/** Determines the joinability of this party for a group of users requesting to join */
-	virtual FPartyJoinApproval EvaluateJoinRequest(const TArray<IOnlinePartyUserPendingJoinRequestInfoConstRef>& Players, bool bFromJoinRequest) const;
+	UE_API virtual FPartyJoinApproval EvaluateJoinRequest(const TArray<IOnlinePartyUserPendingJoinRequestInfoConstRef>& Players, bool bFromJoinRequest) const;
 
 	/** Determines the reason why, if at all, this party is currently flat-out unjoinable  */
-	virtual FPartyJoinDenialReason DetermineCurrentJoinability() const;
+	UE_API virtual FPartyJoinDenialReason DetermineCurrentJoinability() const;
 
 	/** Override in child classes to specify the type of UPartyMember to create */
-	virtual TSubclassOf<UPartyMember> GetDesiredMemberClass(bool bLocalPlayer) const;
+	UE_API virtual TSubclassOf<UPartyMember> GetDesiredMemberClass(bool bLocalPlayer) const;
 
 	/** Override in child classes to provide encryption data for party beacon connections. */
-	virtual bool InitializeBeaconEncryptionData(AOnlineBeaconClient& BeaconClient, const FString& SessionId);
+	UE_API virtual bool InitializeBeaconEncryptionData(AOnlineBeaconClient& BeaconClient, const FString& SessionId);
 
 	/** The list of party members to send the request for joining in progress. */
-	virtual TArray<UPartyMember*> GetLocalPartyMembersForJoinInProgress() const;
+	UE_API virtual TArray<UPartyMember*> GetLocalPartyMembersForJoinInProgress() const;
 
 	/** Override in child classes to provide extra invite metadata. */
-	virtual FString GetInviteMetadata(const FString& ExistingMetadata);
+	UE_API virtual FString GetInviteMetadata(const FString& ExistingMetadata);
 
-	bool IsInviteRateLimited(const USocialUser& User, ESocialSubsystem SubsystemType) const;
+	UE_API bool IsInviteRateLimited(const USocialUser& User, ESocialSubsystem SubsystemType) const;
 
-	bool ApplyCrossplayRestriction(FPartyJoinApproval& JoinApproval, const FUserPlatform& Platform, const FOnlinePartyData& JoinData) const;
-	FName GetGameSessionName() const;
-	bool IsInRestrictedGameSession() const;
+	UE_API bool ApplyCrossplayRestriction(FPartyJoinApproval& JoinApproval, const FUserPlatform& Platform, const FOnlinePartyData& JoinData) const;
+	UE_API FName GetGameSessionName() const;
+	UE_API bool IsInRestrictedGameSession() const;
 
 	/**
 	 * Create a reservation beacon and connect to the server to get approval for new party members
 	 * Only relevant while in an active game, not required while pre lobby / game
 	 */
-	void ConnectToReservationBeacon();
-	void CleanupReservationBeacon();
-	APartyBeaconClient* CreateReservationBeaconClient();
+	UE_API void ConnectToReservationBeacon();
+	UE_API void CleanupReservationBeacon();
+	UE_API APartyBeaconClient* CreateReservationBeaconClient();
 
 	APartyBeaconClient* GetReservationBeaconClient() const { return ReservationBeaconClient.Get(); }
 
 	/**
 	* Create a spectator beacon and connect to the server to get approval for new spectators
 	*/
-	void CleanupSpectatorBeacon();
-	ASpectatorBeaconClient* CreateSpectatorBeaconClient();
+	UE_API void CleanupSpectatorBeacon();
+	UE_API ASpectatorBeaconClient* CreateSpectatorBeaconClient();
 
 	ASpectatorBeaconClient* GetSpectatorBeaconClient() const { return SpectatorBeaconClient.Get(); }
 
@@ -346,53 +348,53 @@ protected:
 	TSubclassOf<ASpectatorBeaconClient> SpectatorBeaconClientClass;
 
 	/** Apply local party configuration to the OSS party, optionally resetting the access key to the party in the process */
-	void UpdatePartyConfig(bool bResetAccessKey = false);
+	UE_API void UpdatePartyConfig(bool bResetAccessKey = false);
 
 private:
-	UPartyMember* GetOrCreatePartyMember(const FUniqueNetId& MemberId);
-	void PumpApprovalQueue();
-	void RejectAllPendingJoinRequests();
-	void SetIsMissingXmppConnection(bool bInMissingXmppConnection);
-	void BeginLeavingParty(EMemberExitedReason Reason);
-	void FinalizePartyLeave(EMemberExitedReason Reason);
+	UE_API UPartyMember* GetOrCreatePartyMember(const FUniqueNetId& MemberId);
+	UE_API void PumpApprovalQueue();
+	UE_API void RejectAllPendingJoinRequests();
+	UE_API void SetIsMissingXmppConnection(bool bInMissingXmppConnection);
+	UE_API void BeginLeavingParty(EMemberExitedReason Reason);
+	UE_API void FinalizePartyLeave(EMemberExitedReason Reason);
 
-	void SetIsRequestingShutdown(bool bInRequestingShutdown);
+	UE_API void SetIsRequestingShutdown(bool bInRequestingShutdown);
 
-	void CreatePlatformSession(const FString& SessionType);
-	void UpdatePlatformSessionLeader(const FString& SessionType);
+	UE_API void CreatePlatformSession(const FString& SessionType);
+	UE_API void UpdatePlatformSessionLeader(const FString& SessionType);
 
-	void HandlePreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel);
+	UE_API void HandlePreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel);
 
-	UPartyMember* GetMemberInternal(const FUniqueNetIdRepl& MemberId) const;
+	UE_API UPartyMember* GetMemberInternal(const FUniqueNetIdRepl& MemberId) const;
 
 private:	// Handlers
-	void HandlePartyStateChanged(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, EPartyState PartyState, EPartyState PreviousPartyState);
-	void HandlePartyConfigChanged(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FPartyConfiguration& PartyConfig);
-	void HandleUpdatePartyConfigComplete(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, EUpdateConfigCompletionResult Result);
-	void HandlePartyDataReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FName& Namespace, const FOnlinePartyData& PartyData);
-	void HandleJoinabilityQueryReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const IOnlinePartyPendingJoinRequestInfo& JoinRequestInfo);
-	void HandlePartyJoinRequestReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const IOnlinePartyPendingJoinRequestInfo& JoinRequestInfo);
-	void HandlePartyLeft(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId);
-	void HandlePartyMemberExited(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& MemberId, EMemberExitedReason ExitReason);
-	void HandlePartyMemberDataReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& MemberId, const FName& Namespace, const FOnlinePartyData& PartyMemberData);
-	void HandlePartyMemberJoined(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& MemberId);
-	void HandlePartyMemberPromoted(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& NewLeaderId);
-	void HandlePartyPromotionLockoutChanged(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, bool bArePromotionsLocked);
+	UE_API void HandlePartyStateChanged(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, EPartyState PartyState, EPartyState PreviousPartyState);
+	UE_API void HandlePartyConfigChanged(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FPartyConfiguration& PartyConfig);
+	UE_API void HandleUpdatePartyConfigComplete(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, EUpdateConfigCompletionResult Result);
+	UE_API void HandlePartyDataReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FName& Namespace, const FOnlinePartyData& PartyData);
+	UE_API void HandleJoinabilityQueryReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const IOnlinePartyPendingJoinRequestInfo& JoinRequestInfo);
+	UE_API void HandlePartyJoinRequestReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const IOnlinePartyPendingJoinRequestInfo& JoinRequestInfo);
+	UE_API void HandlePartyLeft(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId);
+	UE_API void HandlePartyMemberExited(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& MemberId, EMemberExitedReason ExitReason);
+	UE_API void HandlePartyMemberDataReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& MemberId, const FName& Namespace, const FOnlinePartyData& PartyMemberData);
+	UE_API void HandlePartyMemberJoined(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& MemberId);
+	UE_API void HandlePartyMemberPromoted(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& NewLeaderId);
+	UE_API void HandlePartyPromotionLockoutChanged(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, bool bArePromotionsLocked);
 
-	void HandleMemberInitialized(UPartyMember* Member);
-	void HandleMemberPlatformUniqueIdChanged(const FUniqueNetIdRepl& NewPlatformUniqueId, UPartyMember* Member);
-	void HandleMemberSessionIdChanged(const FSessionId& NewSessionId, UPartyMember* Member);
+	UE_API void HandleMemberInitialized(UPartyMember* Member);
+	UE_API void HandleMemberPlatformUniqueIdChanged(const FUniqueNetIdRepl& NewPlatformUniqueId, UPartyMember* Member);
+	UE_API void HandleMemberSessionIdChanged(const FSessionId& NewSessionId, UPartyMember* Member);
 
-	void HandleBeaconHostConnectionFailed();
-	void HandleReservationRequestComplete(EPartyReservationResult::Type ReservationResponse);
+	UE_API void HandleBeaconHostConnectionFailed();
+	UE_API void HandleReservationRequestComplete(EPartyReservationResult::Type ReservationResponse);
 
-	void HandleLeavePartyComplete(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, ELeavePartyCompletionResult LeaveResult, FOnLeavePartyAttemptComplete OnAttemptComplete);
-	void HandleRemoveLocalPlayerComplete(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, ELeavePartyCompletionResult LeaveResult, FOnLeavePartyAttemptComplete OnAttemptComplete);
+	UE_API void HandleLeavePartyComplete(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, ELeavePartyCompletionResult LeaveResult, FOnLeavePartyAttemptComplete OnAttemptComplete);
+	UE_API void HandleRemoveLocalPlayerComplete(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, ELeavePartyCompletionResult LeaveResult, FOnLeavePartyAttemptComplete OnAttemptComplete);
 
-	void RemovePlayerFromReservationBeacon(const FUniqueNetId& LocalUserId, const FUniqueNetId& PlayerToRemove);
+	UE_API void RemovePlayerFromReservationBeacon(const FUniqueNetId& LocalUserId, const FUniqueNetId& PlayerToRemove);
 
-	void HandleJoinInProgressDataRequestChanged(const FPartyMemberJoinInProgressRequest& Request, UPartyMember* Member);
-	void HandleJoinInProgressDataResponsesChanged(const TArray<FPartyMemberJoinInProgressResponse>& Responses, UPartyMember* Member);
+	UE_API void HandleJoinInProgressDataRequestChanged(const FPartyMemberJoinInProgressRequest& Request, UPartyMember* Member);
+	UE_API void HandleJoinInProgressDataResponsesChanged(const TArray<FPartyMemberJoinInProgressResponse>& Responses, UPartyMember* Member);
 
 private:
 	TSharedPtr<const FOnlineParty> OssParty;
@@ -482,9 +484,9 @@ private:
 	bool bHasReceivedRepData = false;
 	TOptional<bool> bIsRequestingShutdown;
 
-	void RespondToJoinInProgressRequest(const FPendingMemberApproval& PendingApproval, const EPartyJoinDenialReason DenialReason);
-	void CallJoinInProgressComplete(const EPartyJoinDenialReason DenialReason);
-	void RunJoinInProgressTimer();
+	UE_API void RespondToJoinInProgressRequest(const FPendingMemberApproval& PendingApproval, const EPartyJoinDenialReason DenialReason);
+	UE_API void CallJoinInProgressComplete(const EPartyJoinDenialReason DenialReason);
+	UE_API void RunJoinInProgressTimer();
 
 	/** Complete delegate for join in progress requests. This should only have one at a time. */
 	TOptional<FOnRequestJoinInProgressComplete> RequestJoinInProgressComplete;
@@ -534,3 +536,5 @@ inline TArray<FUniqueNetIdRepl> GetPartyMemberIds(const USocialParty* SocialPart
 	return {};
 }
 } // UE::OnlineFramework::Party
+
+#undef UE_API

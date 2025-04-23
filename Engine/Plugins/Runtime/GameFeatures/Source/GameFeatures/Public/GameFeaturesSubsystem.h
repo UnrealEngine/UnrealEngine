@@ -10,6 +10,8 @@
 
 #include "GameFeaturesSubsystem.generated.h"
 
+#define UE_API GAMEFEATURES_API
+
 namespace UE::GameFeatures { struct FResult; }
 
 class UGameFeaturePluginStateMachine;
@@ -53,18 +55,18 @@ namespace UE::GameFeatures
  * Struct that determines if game feature action state changes should be applied for cases where there are multiple worlds or contexts.
  * The default value means to apply to all possible objects. This can be safely copied and used for later querying.
  */
-struct GAMEFEATURES_API FGameFeatureStateChangeContext
+struct FGameFeatureStateChangeContext
 {
 public:
 
 	/** Sets a specific world context handle to limit changes to */
-	void SetRequiredWorldContextHandle(FName Handle);
+	UE_API void SetRequiredWorldContextHandle(FName Handle);
 
 	/** Sees if the specific world context matches the application rules */
-	bool ShouldApplyToWorldContext(const FWorldContext& WorldContext) const;
+	UE_API bool ShouldApplyToWorldContext(const FWorldContext& WorldContext) const;
 
 	/** True if events bound using this context should apply when using other context */
-	bool ShouldApplyUsingOtherContext(const FGameFeatureStateChangeContext& OtherContext) const;
+	UE_API bool ShouldApplyUsingOtherContext(const FGameFeatureStateChangeContext& OtherContext) const;
 
 	/** Check if this has the exact same state change application rules */
 	FORCEINLINE bool operator==(const FGameFeatureStateChangeContext& OtherContext) const
@@ -290,18 +292,18 @@ struct FGameFeaturePluginPredownloadHandle : public FGameFeaturePluginAsyncHandl
 /** Struct used to transform a GameFeaturePlugin URL into something that can uniquely identify the GameFeaturePlugin
     without including any transient data being passed in through the URL */
 USTRUCT()
-struct GAMEFEATURES_API FGameFeaturePluginIdentifier
+struct FGameFeaturePluginIdentifier
 {
 	GENERATED_BODY()
 
 	FGameFeaturePluginIdentifier() = default;
-	explicit FGameFeaturePluginIdentifier(FString PluginURL);
+	UE_API explicit FGameFeaturePluginIdentifier(FString PluginURL);
 
 	FGameFeaturePluginIdentifier(const FGameFeaturePluginIdentifier& Other)
 		: FGameFeaturePluginIdentifier(Other.PluginURL)
 	{}
 
-	FGameFeaturePluginIdentifier(FGameFeaturePluginIdentifier&& Other);
+	UE_API FGameFeaturePluginIdentifier(FGameFeaturePluginIdentifier&& Other);
 
 	FGameFeaturePluginIdentifier& operator=(const FGameFeaturePluginIdentifier& Other)
 	{
@@ -309,18 +311,18 @@ struct GAMEFEATURES_API FGameFeaturePluginIdentifier
 		return *this;
 	}
 
-	FGameFeaturePluginIdentifier& operator=(FGameFeaturePluginIdentifier&& Other);
+	UE_API FGameFeaturePluginIdentifier& operator=(FGameFeaturePluginIdentifier&& Other);
 
 	/** Used to determine if 2 FGameFeaturePluginIdentifiers are referencing the same GameFeaturePlugin.
 		Only matching on Identifying information instead of all the optional bundle information */
-	bool operator==(const FGameFeaturePluginIdentifier& Other) const;
+	UE_API bool operator==(const FGameFeaturePluginIdentifier& Other) const;
 
 	/** Function that fills out IdentifyingURLSubset from the given PluginURL */
-	void FromPluginURL(FString PluginURL);
+	UE_API void FromPluginURL(FString PluginURL);
 
 	/** Returns true if this FGameFeaturePluginIdentifier exactly matches the given PluginURL.
 		To match exactly all information in the PluginURL has to match and not just the IdentifyingURLSubset */
-	bool ExactMatchesURL(const FString& PluginURL) const;
+	UE_API bool ExactMatchesURL(const FString& PluginURL) const;
 
 	EGameFeaturePluginProtocol GetPluginProtocol() const { return PluginProtocol; }
 
@@ -328,7 +330,7 @@ struct GAMEFEATURES_API FGameFeaturePluginIdentifier
 	FStringView GetIdentifyingString() const { return IdentifyingURLSubset; }
 
 	/** Returns the name of the plugin */
-	FStringView GetPluginName() const;
+	UE_API FStringView GetPluginName() const;
 
 	/** Get the Full PluginURL used to originally construct this identifier */
 	const FString& GetFullPluginURL() const { return PluginURL; }
@@ -353,11 +355,11 @@ private:
 };
 
 USTRUCT()
-struct GAMEFEATURES_API FInstallBundlePluginProtocolOptions
+struct FInstallBundlePluginProtocolOptions
 {
 	GENERATED_BODY()
 
-	FInstallBundlePluginProtocolOptions();
+	UE_API FInstallBundlePluginProtocolOptions();
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FInstallBundlePluginProtocolOptions(const FInstallBundlePluginProtocolOptions&) = default;
@@ -383,7 +385,7 @@ struct GAMEFEATURES_API FInstallBundlePluginProtocolOptions
 	/** Disallows downloading, useful for conditionally loading content only if it's already been installed */
 	bool bDoNotDownload : 1;
 
-	bool operator==(const FInstallBundlePluginProtocolOptions& Other) const;
+	UE_API bool operator==(const FInstallBundlePluginProtocolOptions& Other) const;
 };
 
 struct FGameFeatureProtocolOptions : public TUnion<FInstallBundlePluginProtocolOptions, FNull>
@@ -424,28 +426,28 @@ struct FGameFeatureInfo
 };
 
 /** The manager subsystem for game features */
-UCLASS()
-class GAMEFEATURES_API UGameFeaturesSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI)
+class UGameFeaturesSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 
 public:
 	//~UEngineSubsystem interface
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	//~End of UEngineSubsystem interface
 
 	static UGameFeaturesSubsystem& Get() { return *GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>(); }
 
 public:
 	/** Loads the specified game feature data and its bundles */
-	static TSharedPtr<FStreamableHandle> LoadGameFeatureData(const FString& GameFeatureToLoad, bool bStartStalled = false);
-	static void UnloadGameFeatureData(const UGameFeatureData* GameFeatureToUnload);
+	static UE_API TSharedPtr<FStreamableHandle> LoadGameFeatureData(const FString& GameFeatureToLoad, bool bStartStalled = false);
+	static UE_API void UnloadGameFeatureData(const UGameFeatureData* GameFeatureToUnload);
 
-	void AddObserver(UObject* Observer);
-	void RemoveObserver(UObject* Observer);
+	UE_API void AddObserver(UObject* Observer);
+	UE_API void RemoveObserver(UObject* Observer);
 
-	void ForEachGameFeature(TFunctionRef<void(FGameFeatureInfo&&)> Visitor) const;
+	UE_API void ForEachGameFeature(TFunctionRef<void(FGameFeatureInfo&&)> Visitor) const;
 
 	/**
 	 * Calls the compile-time lambda on each active game feature data of the specified type
@@ -487,138 +489,138 @@ public:
 
 public:
 	/** Construct a 'file:' Plugin URL using from the PluginDescriptorPath */
-	static FString GetPluginURL_FileProtocol(const FString& PluginDescriptorPath);
-	static FString GetPluginURL_FileProtocol(const FString& PluginDescriptorPath, TArrayView<const TPair<FString, FString>> AdditionalOptions);
+	static UE_API FString GetPluginURL_FileProtocol(const FString& PluginDescriptorPath);
+	static UE_API FString GetPluginURL_FileProtocol(const FString& PluginDescriptorPath, TArrayView<const TPair<FString, FString>> AdditionalOptions);
 
 	/** Construct a 'installbundle:' Plugin URL using from the PluginName and required install bundles */
-	static FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, TArrayView<const FString> BundleNames);
-	static FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, const FString& BundleName);
-	static FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, TArrayView<const FName> BundleNames);
-	static FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, FName BundleName);
-	static FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, TArrayView<const FName> BundleNames, TArrayView<const TPair<FString, FString>> AdditionalOptions);
+	static UE_API FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, TArrayView<const FString> BundleNames);
+	static UE_API FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, const FString& BundleName);
+	static UE_API FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, TArrayView<const FName> BundleNames);
+	static UE_API FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, FName BundleName);
+	static UE_API FString GetPluginURL_InstallBundleProtocol(const FString& PluginName, TArrayView<const FName> BundleNames, TArrayView<const TPair<FString, FString>> AdditionalOptions);
 
 	/** Returns the plugin protocol for the specified URL */
-	static EGameFeaturePluginProtocol GetPluginURLProtocol(FStringView PluginURL);
+	static UE_API EGameFeaturePluginProtocol GetPluginURLProtocol(FStringView PluginURL);
 
 	/** Tests whether the plugin URL is the specified protocol */
-	static bool IsPluginURLProtocol(FStringView PluginURL, EGameFeaturePluginProtocol PluginProtocol);
+	static UE_API bool IsPluginURLProtocol(FStringView PluginURL, EGameFeaturePluginProtocol PluginProtocol);
 
 	/** Parse the plugin URL into subparts */
-	static bool ParsePluginURL(FStringView PluginURL, EGameFeaturePluginProtocol* OutProtocol = nullptr, FStringView* OutPath = nullptr, FStringView* OutOptions = nullptr);
+	static UE_API bool ParsePluginURL(FStringView PluginURL, EGameFeaturePluginProtocol* OutProtocol = nullptr, FStringView* OutPath = nullptr, FStringView* OutOptions = nullptr);
 
 	/** Parse options from a plugin URL or the options subpart of the plugin URL */
-	static bool ParsePluginURLOptions(FStringView URLOptionsString,
+	static UE_API bool ParsePluginURLOptions(FStringView URLOptionsString,
 		TFunctionRef<void(EGameFeatureURLOptions Option, FStringView OptionString, FStringView OptionValue)> Output);
-	static bool ParsePluginURLOptions(FStringView URLOptionsString, EGameFeatureURLOptions OptionsFlags,
+	static UE_API bool ParsePluginURLOptions(FStringView URLOptionsString, EGameFeatureURLOptions OptionsFlags,
 		TFunctionRef<void(EGameFeatureURLOptions Option, FStringView OptionString, FStringView OptionValue)> Output);
-	static bool ParsePluginURLOptions(FStringView URLOptionsString, TConstArrayView<FStringView> AdditionalOptions,
+	static UE_API bool ParsePluginURLOptions(FStringView URLOptionsString, TConstArrayView<FStringView> AdditionalOptions,
 		TFunctionRef<void(EGameFeatureURLOptions Option, FStringView OptionString, FStringView OptionValue)> Output);
-	static bool ParsePluginURLOptions(FStringView URLOptionsString, EGameFeatureURLOptions OptionsFlags, TConstArrayView<FStringView> AdditionalOptions,
+	static UE_API bool ParsePluginURLOptions(FStringView URLOptionsString, EGameFeatureURLOptions OptionsFlags, TConstArrayView<FStringView> AdditionalOptions,
 		TFunctionRef<void(EGameFeatureURLOptions Option, FStringView OptionString, FStringView OptionValue)> Output);
 
 
 public:
 	/** Returns all the active plugins GameFeatureDatas */
-	void GetGameFeatureDataForActivePlugins(TArray<const UGameFeatureData*>& OutActivePluginFeatureDatas);
+	UE_API void GetGameFeatureDataForActivePlugins(TArray<const UGameFeatureData*>& OutActivePluginFeatureDatas);
 
 	/** Returns the game feature data for an active plugin specified by PluginURL */
-	const UGameFeatureData* GetGameFeatureDataForActivePluginByURL(const FString& PluginURL);
+	UE_API const UGameFeatureData* GetGameFeatureDataForActivePluginByURL(const FString& PluginURL);
 
 	/** Returns the game feature data for a registered plugin specified by PluginURL */
-	const UGameFeatureData* GetGameFeatureDataForRegisteredPluginByURL(const FString& PluginURL, bool bCheckForRegistering = false);
+	UE_API const UGameFeatureData* GetGameFeatureDataForRegisteredPluginByURL(const FString& PluginURL, bool bCheckForRegistering = false);
 
 	/** Determines if a plugin is in the Installed state (or beyond) */
-	bool IsGameFeaturePluginInstalled(const FString& PluginURL) const;
+	UE_API bool IsGameFeaturePluginInstalled(const FString& PluginURL) const;
 
 	/** Determines if a plugin is beyond the Mounting state */
-	bool IsGameFeaturePluginMounted(const FString& PluginURL) const;
+	UE_API bool IsGameFeaturePluginMounted(const FString& PluginURL) const;
 
 	/** Determines if a plugin is in the Registered state (or beyond) */
-	bool IsGameFeaturePluginRegistered(const FString& PluginURL, bool bCheckForRegistering = false) const;
+	UE_API bool IsGameFeaturePluginRegistered(const FString& PluginURL, bool bCheckForRegistering = false) const;
 
 	/** Determines if a plugin is in the Loaded state (or beyond) */
-	bool IsGameFeaturePluginLoaded(const FString& PluginURL) const;
+	UE_API bool IsGameFeaturePluginLoaded(const FString& PluginURL) const;
 
 	/** Was this game feature plugin loaded using the LoadBuiltInGameFeaturePlugin path */
-	bool WasGameFeaturePluginLoadedAsBuiltIn(const FString& PluginURL) const;
+	UE_API bool WasGameFeaturePluginLoadedAsBuiltIn(const FString& PluginURL) const;
 
 	/** Loads a single game feature plugin. */
-	void LoadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate);
-	void LoadGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginLoadComplete& CompleteDelegate);
-	void LoadGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const FMultipleGameFeaturePluginsLoaded& CompleteDelegate);
+	UE_API void LoadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate);
+	UE_API void LoadGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginLoadComplete& CompleteDelegate);
+	UE_API void LoadGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const FMultipleGameFeaturePluginsLoaded& CompleteDelegate);
 
 	/** Registers a single game feature plugin. */
-	void RegisterGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate);
-	void RegisterGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginLoadComplete& CompleteDelegate);
-	void RegisterGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const FMultipleGameFeaturePluginsLoaded& CompleteDelegate);
+	UE_API void RegisterGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate);
+	UE_API void RegisterGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginLoadComplete& CompleteDelegate);
+	UE_API void RegisterGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const FMultipleGameFeaturePluginsLoaded& CompleteDelegate);
 
 	/** Loads a single game feature plugin and activates it. */
-	void LoadAndActivateGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate);
-	void LoadAndActivateGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginLoadComplete& CompleteDelegate);
-	void LoadAndActivateGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const FMultipleGameFeaturePluginsLoaded& CompleteDelegate);
+	UE_API void LoadAndActivateGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate);
+	UE_API void LoadAndActivateGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginLoadComplete& CompleteDelegate);
+	UE_API void LoadAndActivateGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const FMultipleGameFeaturePluginsLoaded& CompleteDelegate);
 
 	/** Changes the target state of a game feature plugin */
-	void ChangeGameFeatureTargetState(const FString& PluginURL, EGameFeatureTargetState TargetState, const FGameFeaturePluginChangeStateComplete& CompleteDelegate);
-	void ChangeGameFeatureTargetState(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, EGameFeatureTargetState TargetState, const FGameFeaturePluginChangeStateComplete& CompleteDelegate);
-	void ChangeGameFeatureTargetState(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, EGameFeatureTargetState TargetState, const FMultipleGameFeaturePluginsLoaded& CompleteDelegate);
+	UE_API void ChangeGameFeatureTargetState(const FString& PluginURL, EGameFeatureTargetState TargetState, const FGameFeaturePluginChangeStateComplete& CompleteDelegate);
+	UE_API void ChangeGameFeatureTargetState(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, EGameFeatureTargetState TargetState, const FGameFeaturePluginChangeStateComplete& CompleteDelegate);
+	UE_API void ChangeGameFeatureTargetState(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, EGameFeatureTargetState TargetState, const FMultipleGameFeaturePluginsLoaded& CompleteDelegate);
 
 	/** Changes the protocol options of a game feature plugin. Useful to change any options data such as settings flags */
-	UE::GameFeatures::FResult UpdateGameFeatureProtocolOptions(const FString& PluginURL, const FGameFeatureProtocolOptions& NewOptions, bool* bOutDidUpdate = nullptr);
+	UE_API UE::GameFeatures::FResult UpdateGameFeatureProtocolOptions(const FString& PluginURL, const FGameFeatureProtocolOptions& NewOptions, bool* bOutDidUpdate = nullptr);
 
 	/** Gets the Install_Percent for single game feature plugin if it is active. */
-	bool GetGameFeaturePluginInstallPercent(const FString& PluginURL, float& Install_Percent) const;
-	bool GetGameFeaturePluginInstallPercent(TConstArrayView<FString> PluginURLs, float& Install_Percent) const;
+	UE_API bool GetGameFeaturePluginInstallPercent(const FString& PluginURL, float& Install_Percent) const;
+	UE_API bool GetGameFeaturePluginInstallPercent(TConstArrayView<FString> PluginURLs, float& Install_Percent) const;
 
 	/** Determines if a plugin is in the Active state.*/
-	bool IsGameFeaturePluginActive(const FString& PluginURL, bool bCheckForActivating = false) const;
+	UE_API bool IsGameFeaturePluginActive(const FString& PluginURL, bool bCheckForActivating = false) const;
 
 	/** Determines if a plugin is up to date or needs an update. Returns true if an update is available.*/
-	bool DoesGameFeaturePluginNeedUpdate(const FString& PluginURL) const;
+	UE_API bool DoesGameFeaturePluginNeedUpdate(const FString& PluginURL) const;
 
 	/** Deactivates the specified plugin */
-	void DeactivateGameFeaturePlugin(const FString& PluginURL);
-	void DeactivateGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginDeactivateComplete& CompleteDelegate);
+	UE_API void DeactivateGameFeaturePlugin(const FString& PluginURL);
+	UE_API void DeactivateGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginDeactivateComplete& CompleteDelegate);
 
 	/** Unloads the specified game feature plugin. */
-	void UnloadGameFeaturePlugin(const FString& PluginURL, bool bKeepRegistered = false);
-	void UnloadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginUnloadComplete& CompleteDelegate, bool bKeepRegistered = false);
+	UE_API void UnloadGameFeaturePlugin(const FString& PluginURL, bool bKeepRegistered = false);
+	UE_API void UnloadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginUnloadComplete& CompleteDelegate, bool bKeepRegistered = false);
 
 	/** Releases any game data stored for this GameFeaturePlugin. Does not uninstall data and it will remain on disk. */
-	void ReleaseGameFeaturePlugin(const FString& PluginURL);
-	void ReleaseGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginReleaseComplete& CompleteDelegate);
+	UE_API void ReleaseGameFeaturePlugin(const FString& PluginURL);
+	UE_API void ReleaseGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginReleaseComplete& CompleteDelegate);
 
 	/** Uninstalls any game data stored for this GameFeaturePlugin and terminates the GameFeaturePlugin.
 		If the given PluginURL is not found this will create a GameFeaturePlugin first and attempt to run it through the uninstall flow.
 		This allows for the uninstalling of data that was installed on previous runs of the application where we haven't yet requested the
 		GameFeaturePlugin that we would like to uninstall data for on this run. */
-	void UninstallGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginUninstallComplete& CompleteDelegate = FGameFeaturePluginUninstallComplete());
-	void UninstallGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginUninstallComplete& CompleteDelegate = FGameFeaturePluginUninstallComplete());
+	UE_API void UninstallGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginUninstallComplete& CompleteDelegate = FGameFeaturePluginUninstallComplete());
+	UE_API void UninstallGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginUninstallComplete& CompleteDelegate = FGameFeaturePluginUninstallComplete());
 
 	/** Terminate the GameFeaturePlugin and remove all associated plugin tracking data. */
-	void TerminateGameFeaturePlugin(const FString& PluginURL);
-	void TerminateGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginTerminateComplete& CompleteDelegate);
-	void TerminateGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsTerminated& CompleteDelegate);
+	UE_API void TerminateGameFeaturePlugin(const FString& PluginURL);
+	UE_API void TerminateGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginTerminateComplete& CompleteDelegate);
+	UE_API void TerminateGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsTerminated& CompleteDelegate);
 	
 	/** Attempt to cancel any state change. Calls back when cancelation is complete. Any other pending callbacks will be called with a canceled error. */
-	void CancelGameFeatureStateChange(const FString& PluginURL);
-	void CancelGameFeatureStateChange(const FString& PluginURL, const FGameFeaturePluginChangeStateComplete& CompleteDelegate);
-	void CancelGameFeatureStateChange(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginChangeStateComplete& CompleteDelegate);
+	UE_API void CancelGameFeatureStateChange(const FString& PluginURL);
+	UE_API void CancelGameFeatureStateChange(const FString& PluginURL, const FGameFeaturePluginChangeStateComplete& CompleteDelegate);
+	UE_API void CancelGameFeatureStateChange(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginChangeStateComplete& CompleteDelegate);
 
 	/**
 	 * If the specified plugin is known by the game feature system, returns the URL used to identify it
 	 * @return true if the plugin exists, false if it was not found
 	 */
-	bool GetPluginURLByName(FStringView PluginName, FString& OutPluginURL) const;
+	UE_API bool GetPluginURLByName(FStringView PluginName, FString& OutPluginURL) const;
 
 	/** If the specified plugin is a built-in plugin, return the URL used to identify it. Returns true if the plugin exists, false if it was not found */
 	UE_DEPRECATED(5.1, "Use GetPluginURLByName instead")
-	bool GetPluginURLForBuiltInPluginByName(const FString& PluginName, FString& OutPluginURL) const;
+	UE_API bool GetPluginURLForBuiltInPluginByName(const FString& PluginName, FString& OutPluginURL) const;
 
 	/** Get the plugin path from the plugin URL */
-	FString GetPluginFilenameFromPluginURL(const FString& PluginURL) const;
+	UE_API FString GetPluginFilenameFromPluginURL(const FString& PluginURL) const;
 
 	/** Fixes a package path/directory to either be relative to plugin root or not. Paths relative to different roots will not be modified */
-	static void FixPluginPackagePath(FString& PathToFix, const FString& PluginRootPath, bool bMakeRelativeToPluginRoot);
+	static UE_API void FixPluginPackagePath(FString& PathToFix, const FString& PluginRootPath, bool bMakeRelativeToPluginRoot);
 
 	/** Returns the game-specific policy for managing game feature plugins */
 	template <typename T = UGameFeaturesProjectPolicies>
@@ -631,188 +633,188 @@ public:
 	typedef TFunctionRef<bool(const FString& PluginFilename, const FGameFeaturePluginDetails& Details, FBuiltInGameFeaturePluginBehaviorOptions& OutOptions)> FBuiltInPluginAdditionalFilters;
 
 	/** Loads a built-in game feature plugin if it passes the specified filter */
-	void LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlugin>& Plugin, FBuiltInPluginAdditionalFilters AdditionalFilter, const FGameFeaturePluginLoadComplete& CompleteDelegate = FGameFeaturePluginLoadComplete());
+	UE_API void LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlugin>& Plugin, FBuiltInPluginAdditionalFilters AdditionalFilter, const FGameFeaturePluginLoadComplete& CompleteDelegate = FGameFeaturePluginLoadComplete());
 
 	/** Loads all built-in game feature plugins that pass the specified filters */
-	void LoadBuiltInGameFeaturePlugins(FBuiltInPluginAdditionalFilters AdditionalFilter, const FBuiltInGameFeaturePluginsLoaded& CompleteDelegate = FBuiltInGameFeaturePluginsLoaded());
+	UE_API void LoadBuiltInGameFeaturePlugins(FBuiltInPluginAdditionalFilters AdditionalFilter, const FBuiltInGameFeaturePluginsLoaded& CompleteDelegate = FBuiltInGameFeaturePluginsLoaded());
 
 	/** Returns the list of plugin filenames that have progressed beyond installed. Used in cooking to determine which will be cooked. */
 	//@TODO: GameFeaturePluginEnginePush: Might not be general enough for engine level, TBD
-	void GetLoadedGameFeaturePluginFilenamesForCooking(TArray<FString>& OutLoadedPluginFilenames) const;
+	UE_API void GetLoadedGameFeaturePluginFilenamesForCooking(TArray<FString>& OutLoadedPluginFilenames) const;
 
 	/** Removes assets that are in plugins we know to be inactive.  Order is not maintained. */
-	void FilterInactivePluginAssets(TArray<FAssetIdentifier>& AssetsToFilter) const;
+	UE_API void FilterInactivePluginAssets(TArray<FAssetIdentifier>& AssetsToFilter) const;
 
 	/** Removes assets that are in plugins we know to be inactive.  Order is not maintained. */
-	void FilterInactivePluginAssets(TArray<FAssetData>& AssetsToFilter) const;
+	UE_API void FilterInactivePluginAssets(TArray<FAssetData>& AssetsToFilter) const;
 
 	/** Returns the current state of the state machine for the specified plugin URL */
-	EGameFeaturePluginState GetPluginState(const FString& PluginURL) const;
+	UE_API EGameFeaturePluginState GetPluginState(const FString& PluginURL) const;
 
 	/** Returns the current state of the state machine for the specified plugin PluginIdentifier */
-	EGameFeaturePluginState GetPluginState(FGameFeaturePluginIdentifier PluginIdentifier) const;
+	UE_API EGameFeaturePluginState GetPluginState(FGameFeaturePluginIdentifier PluginIdentifier) const;
 
 	/** Gets relevant properties out of a uplugin file */
 	UE_DEPRECATED(5.4, "Use GetBuiltInGameFeaturePluginDetails instead")
-	bool GetGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL, struct FGameFeaturePluginDetails& OutPluginDetails) const;
+	UE_API bool GetGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL, struct FGameFeaturePluginDetails& OutPluginDetails) const;
 
 	/** Gets relevant properties out of a uplugin file. Should only be used for built-in GFPs */
 	UE_DEPRECATED(5.5, "Use non-PluginURL version of GetBuiltInGameFeaturePluginDetails and GetBuiltInGameFeaturePluginPath instead")
-	bool GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL, struct FGameFeaturePluginDetails& OutPluginDetails) const;
+	UE_API bool GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL, struct FGameFeaturePluginDetails& OutPluginDetails) const;
 
 	/** Gets relevant properties out of a uplugin file. Should only be used for built-in GFPs */
-	bool GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, struct FGameFeaturePluginDetails& OutPluginDetails) const;
+	UE_API bool GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, struct FGameFeaturePluginDetails& OutPluginDetails) const;
 
 	/** Gets the URL for the given plugin, applying game-specific policies where appropriate. Should only be used for built-in GFPs */
-	bool GetBuiltInGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const;
+	UE_API bool GetBuiltInGameFeaturePluginURL(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL) const;
 
 	/** Gets relevant properties out of a uplugin file if it's installed */
-	bool GetGameFeaturePluginDetails(const FString& PluginURL, struct FGameFeaturePluginDetails& OutPluginDetails) const;
+	UE_API bool GetGameFeaturePluginDetails(const FString& PluginURL, struct FGameFeaturePluginDetails& OutPluginDetails) const;
 
 	/** 
 	 * Sets OutGameFeatureControlsUPlugin to true if the uplugin was added by a GFP as opposed to existing independent of the GFP subsystem.
 	 */
-	bool GetGameFeatureControlsUPlugin(const FString& PluginURL, bool& OutGameFeatureControlsUPlugin) const;
+	UE_API bool GetGameFeatureControlsUPlugin(const FString& PluginURL, bool& OutGameFeatureControlsUPlugin) const;
 
 	/** 
 	 * Pre-install any required game feature data, which can be useful for larger payloads. 
 	 * This does not instantiate any GFP although it is safe to do so before this finishes. 
 	*/
-	TSharedRef<FGameFeaturePluginPredownloadHandle> PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, 
+	UE_API TSharedRef<FGameFeaturePluginPredownloadHandle> PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, 
 		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr);
 	friend struct FGameFeaturePluginPredownloadContext;
 
 	/** Determine the initial feature state for a built-in plugin */
-	static EBuiltInAutoState DetermineBuiltInInitialFeatureState(TSharedPtr<FJsonObject> Descriptor, const FString& ErrorContext);
+	static UE_API EBuiltInAutoState DetermineBuiltInInitialFeatureState(TSharedPtr<FJsonObject> Descriptor, const FString& ErrorContext);
 
-	static EGameFeaturePluginState ConvertInitialFeatureStateToTargetState(EBuiltInAutoState InitialState);
+	static UE_API EGameFeaturePluginState ConvertInitialFeatureStateToTargetState(EBuiltInAutoState InitialState);
 
 	/** Used during a DLC cook to determine which plugins should be cooked */
-	static void GetPluginsToCook(TSet<FString>& OutPlugins);
+	static UE_API void GetPluginsToCook(TSet<FString>& OutPlugins);
 
-	bool GetPluginDebugStateEnabled(const FString& PluginUrl);
-	void SetPluginDebugStateEnabled(const FString& PluginUrl, bool bEnabled);
+	UE_API bool GetPluginDebugStateEnabled(const FString& PluginUrl);
+	UE_API void SetPluginDebugStateEnabled(const FString& PluginUrl, bool bEnabled);
 
 private:
-	TSet<FString> GetActivePluginNames() const;
+	UE_API TSet<FString> GetActivePluginNames() const;
 
-	void OnGameFeatureTerminating(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureTerminating(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Terminal;
 
-	void OnGameFeatureCheckingStatus(const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureCheckingStatus(const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_UnknownStatus;
 
-	void OnGameFeatureStatusKnown(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifierL);
+	UE_API void OnGameFeatureStatusKnown(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifierL);
 	friend struct FGameFeaturePluginState_CheckingStatus;
 
-	void OnGameFeaturePredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
-	void OnGameFeaturePostPredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeaturePredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeaturePostPredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 
-	void OnGameFeatureDownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureDownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Downloading;
 
-	void OnGameFeatureReleasing(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureReleasing(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Releasing;
 
-	void OnGameFeaturePreMounting(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier, FGameFeaturePreMountingContext& Context);
-	void OnGameFeaturePostMounting(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier, FGameFeaturePostMountingContext& Context);
+	UE_API void OnGameFeaturePreMounting(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier, FGameFeaturePreMountingContext& Context);
+	UE_API void OnGameFeaturePostMounting(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier, FGameFeaturePostMountingContext& Context);
 	friend struct FGameFeaturePluginState_Mounting;
 
-	void OnGameFeatureRegistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureRegistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Registering;
 
-	void OnGameFeatureUnregistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureUnregistering(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Unregistering;
 
-	void OnGameFeatureActivating(const UGameFeatureData* GameFeatureData, const FString& PluginName, FGameFeatureActivatingContext& Context, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureActivating(const UGameFeatureData* GameFeatureData, const FString& PluginName, FGameFeatureActivatingContext& Context, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Activating;
 
-	void OnGameFeatureActivated(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureActivated(const UGameFeatureData* GameFeatureData, const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Active;
 
-	void OnGameFeatureDeactivating(const UGameFeatureData* GameFeatureData, const FString& PluginName, FGameFeatureDeactivatingContext& Context, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureDeactivating(const UGameFeatureData* GameFeatureData, const FString& PluginName, FGameFeatureDeactivatingContext& Context, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Deactivating;
 
-	void OnGameFeatureLoading(const UGameFeatureData* GameFeatureData, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureLoading(const UGameFeatureData* GameFeatureData, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Loading;
 
-	void OnGameFeatureUnloading(const UGameFeatureData* GameFeatureData, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	UE_API void OnGameFeatureUnloading(const UGameFeatureData* GameFeatureData, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Unloading;
 
-	void OnGameFeaturePauseChange(const FGameFeaturePluginIdentifier& PluginIdentifier, const FString& PluginName, FGameFeaturePauseStateChangeContext& Context);
+	UE_API void OnGameFeaturePauseChange(const FGameFeaturePluginIdentifier& PluginIdentifier, const FString& PluginName, FGameFeaturePauseStateChangeContext& Context);
 	friend struct FGameFeaturePluginState_Deactivating;
 
-	void OnAssetManagerCreated();
+	UE_API void OnAssetManagerCreated();
 
 	/** Scans for assets specified in the game feature data */
-	static void AddGameFeatureToAssetManager(const UGameFeatureData* GameFeatureToAdd, const FString& PluginName, TArray<FName>& OutNewPrimaryAssetTypes);
+	static UE_API void AddGameFeatureToAssetManager(const UGameFeatureData* GameFeatureToAdd, const FString& PluginName, TArray<FName>& OutNewPrimaryAssetTypes);
 
-	static void RemoveGameFeatureFromAssetManager(const UGameFeatureData* GameFeatureToRemove, const FString& PluginName, const TArray<FName>& AddedPrimaryAssetTypes);
+	static UE_API void RemoveGameFeatureFromAssetManager(const UGameFeatureData* GameFeatureToRemove, const FString& PluginName, const TArray<FName>& AddedPrimaryAssetTypes);
 
 	// Provide additional causal information when a package is unavailable for load
-	void GetExplanationForUnavailablePackage(const FString& SkippedPackage, IPlugin* PluginIfFound, FStringBuilderBase& InOutExplanation);
+	UE_API void GetExplanationForUnavailablePackage(const FString& SkippedPackage, IPlugin* PluginIfFound, FStringBuilderBase& InOutExplanation);
 
 private:
-	bool IsPluginAllowed(const FString& PluginURL, FString* OutReason = nullptr) const;
+	UE_API bool IsPluginAllowed(const FString& PluginURL, FString* OutReason = nullptr) const;
 
-	bool ShouldUpdatePluginProtocolOptions(const UGameFeaturePluginStateMachine* StateMachine, const FGameFeatureProtocolOptions& NewOptions);
-	UE::GameFeatures::FResult UpdateGameFeatureProtocolOptions(UGameFeaturePluginStateMachine* StateMachine, const FGameFeatureProtocolOptions& NewOptions, bool* bOutDidUpdate = nullptr);
+	UE_API bool ShouldUpdatePluginProtocolOptions(const UGameFeaturePluginStateMachine* StateMachine, const FGameFeatureProtocolOptions& NewOptions);
+	UE_API UE::GameFeatures::FResult UpdateGameFeatureProtocolOptions(UGameFeaturePluginStateMachine* StateMachine, const FGameFeatureProtocolOptions& NewOptions, bool* bOutDidUpdate = nullptr);
 
-	const UGameFeatureData* GetDataForStateMachine(UGameFeaturePluginStateMachine* GFSM) const;
-	const UGameFeatureData* GetRegisteredDataForStateMachine(UGameFeaturePluginStateMachine* GFSM) const;
+	UE_API const UGameFeatureData* GetDataForStateMachine(UGameFeaturePluginStateMachine* GFSM) const;
+	UE_API const UGameFeatureData* GetRegisteredDataForStateMachine(UGameFeaturePluginStateMachine* GFSM) const;
 
 	/** Gets relevant properties out of a uplugin file */
-	bool GetGameFeaturePluginDetailsInternal(const FString& PluginDescriptorFilename, struct FGameFeaturePluginDetails& OutPluginDetails) const;
+	UE_API bool GetGameFeaturePluginDetailsInternal(const FString& PluginDescriptorFilename, struct FGameFeaturePluginDetails& OutPluginDetails) const;
 
 	/** Prunes any cached GFP details */
-	void PruneCachedGameFeaturePluginDetails(const FString& PluginURL, const FString& PluginDescriptorFilename) const;
+	UE_API void PruneCachedGameFeaturePluginDetails(const FString& PluginURL, const FString& PluginDescriptorFilename) const;
 	friend struct FGameFeaturePluginState_Unmounting;
 	friend struct FBaseDataReleaseGameFeaturePluginState;
 
 	/** Gets the state machine associated with the specified URL */
-	UGameFeaturePluginStateMachine* FindGameFeaturePluginStateMachine(const FString& PluginURL) const;
+	UE_API UGameFeaturePluginStateMachine* FindGameFeaturePluginStateMachine(const FString& PluginURL) const;
 
 	/** Gets the state machine associated with the specified PluginIdentifier */
-	UGameFeaturePluginStateMachine* FindGameFeaturePluginStateMachine(const FGameFeaturePluginIdentifier& PluginIdentifier) const;
+	UE_API UGameFeaturePluginStateMachine* FindGameFeaturePluginStateMachine(const FGameFeaturePluginIdentifier& PluginIdentifier) const;
 
 	/** Gets the state machine associated with the specified URL, creates it if it doesnt exist */
-	UGameFeaturePluginStateMachine* FindOrCreateGameFeaturePluginStateMachine(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, bool* bOutFoundExisting = nullptr);
+	UE_API UGameFeaturePluginStateMachine* FindOrCreateGameFeaturePluginStateMachine(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, bool* bOutFoundExisting = nullptr);
 
 	/** Notification that a game feature has finished loading, and whether it was successful */
-	void LoadBuiltInGameFeaturePluginComplete(const UE::GameFeatures::FResult& Result, UGameFeaturePluginStateMachine* Machine, FGameFeaturePluginStateRange RequestedDestination);
+	UE_API void LoadBuiltInGameFeaturePluginComplete(const UE::GameFeatures::FResult& Result, UGameFeaturePluginStateMachine* Machine, FGameFeaturePluginStateRange RequestedDestination);
 
 	/** 
 	 * Sets a new destination state. Will attempt to cancel the current transition if the new destination is incompatible with the current destination 
 	 * Note: In the case that the existing machine is terminal, a new one will need to be created. In that case ProtocolOptions will be used for the new machine.
 	 */
-	void ChangeGameFeatureDestination(UGameFeaturePluginStateMachine* Machine, const FGameFeaturePluginStateRange& StateRange, FGameFeaturePluginChangeStateComplete CompleteDelegate);
-	void ChangeGameFeatureDestination(UGameFeaturePluginStateMachine* Machine, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginStateRange& StateRange, FGameFeaturePluginChangeStateComplete CompleteDelegate);
+	UE_API void ChangeGameFeatureDestination(UGameFeaturePluginStateMachine* Machine, const FGameFeaturePluginStateRange& StateRange, FGameFeaturePluginChangeStateComplete CompleteDelegate);
+	UE_API void ChangeGameFeatureDestination(UGameFeaturePluginStateMachine* Machine, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginStateRange& StateRange, FGameFeaturePluginChangeStateComplete CompleteDelegate);
 
 	/** Generic notification that calls the Complete delegate without broadcasting anything else.*/
-	void ChangeGameFeatureTargetStateComplete(UGameFeaturePluginStateMachine* Machine, const UE::GameFeatures::FResult& Result, FGameFeaturePluginChangeStateComplete CompleteDelegate);
+	UE_API void ChangeGameFeatureTargetStateComplete(UGameFeaturePluginStateMachine* Machine, const UE::GameFeatures::FResult& Result, FGameFeaturePluginChangeStateComplete CompleteDelegate);
 
-	void BeginTermination(UGameFeaturePluginStateMachine* Machine);
-	void FinishTermination(UGameFeaturePluginStateMachine* Machine);
+	UE_API void BeginTermination(UGameFeaturePluginStateMachine* Machine);
+	UE_API void FinishTermination(UGameFeaturePluginStateMachine* Machine);
 	friend class UGameFeaturePluginStateMachine;
 
 	/** Handler for when a state machine requests its dependencies. Returns false if the dependencies could not be read */
-	bool FindOrCreatePluginDependencyStateMachines(const FString& PluginURL, const FGameFeaturePluginStateMachineProperties& InStateProperties, TArray<UGameFeaturePluginStateMachine*>& OutDependencyMachines);
+	UE_API bool FindOrCreatePluginDependencyStateMachines(const FString& PluginURL, const FGameFeaturePluginStateMachineProperties& InStateProperties, TArray<UGameFeaturePluginStateMachine*>& OutDependencyMachines);
 	template <typename> friend struct FTransitionDependenciesGameFeaturePluginState;
 	friend struct FWaitingForDependenciesTransitionPolicy;
 
-	bool FindPluginDependencyStateMachinesToActivate(const FString& PluginURL, const FString& PluginFilename, TArray<UGameFeaturePluginStateMachine*>& OutDependencyMachines) const;
+	UE_API bool FindPluginDependencyStateMachinesToActivate(const FString& PluginURL, const FString& PluginFilename, TArray<UGameFeaturePluginStateMachine*>& OutDependencyMachines) const;
 	friend struct FActivatingDependenciesTransitionPolicy;
 
-	bool FindPluginDependencyStateMachinesToDeactivate(const FString& PluginURL, const FString& PluginFilename, TArray<UGameFeaturePluginStateMachine*>& OutDependencyMachines) const;
+	UE_API bool FindPluginDependencyStateMachinesToDeactivate(const FString& PluginURL, const FString& PluginFilename, TArray<UGameFeaturePluginStateMachine*>& OutDependencyMachines) const;
 	friend struct FDeactivatingDependenciesTransitionPolicy;
 
 	template <typename CallableT>
 	bool EnumeratePluginDependenciesWithShouldActivate(const FString& PluginURL, const FString& PluginFilename, CallableT Callable) const;
 
 	/** Handle 'ListGameFeaturePlugins' console command */
-	void ListGameFeaturePlugins(const TArray<FString>& Args, UWorld* InWorld, FOutputDevice& Ar);
+	UE_API void ListGameFeaturePlugins(const TArray<FString>& Args, UWorld* InWorld, FOutputDevice& Ar);
 
-	void SetExplanationForNotMountingPlugin(const FString& PluginURL, const FString& Explanation);
+	UE_API void SetExplanationForNotMountingPlugin(const FString& PluginURL, const FString& Explanation);
 
 	enum class EObserverCallback
 	{
@@ -835,28 +837,28 @@ private:
 		Count
 	};
 
-	void CallbackObservers(EObserverCallback CallbackType, const FGameFeaturePluginIdentifier& PluginIdentifier,
+	UE_API void CallbackObservers(EObserverCallback CallbackType, const FGameFeaturePluginIdentifier& PluginIdentifier,
 		const FString* PluginName = nullptr, 
 		const UGameFeatureData* GameFeatureData = nullptr, 
 		FGameFeatureStateChangeContext* StateChangeContext = nullptr);
 
 	/** Registers a state machine that is in transition and running */
-	void RegisterRunningStateMachine(UGameFeaturePluginStateMachine* GFPSM);
+	UE_API void RegisterRunningStateMachine(UGameFeaturePluginStateMachine* GFPSM);
 
 	/** Unregisters a state machine that was in transition is no longer running */
-	void UnregisterRunningStateMachine(UGameFeaturePluginStateMachine* GFPSM);
+	UE_API void UnregisterRunningStateMachine(UGameFeaturePluginStateMachine* GFPSM);
 
 	/** Adds a batching request for a given state so we can start listening for when state machines have arrived at a fence */
-	FDelegateHandle AddBatchingRequest(EGameFeaturePluginState State, FGameFeaturePluginRequestUpdateStateMachine UpdateDelegate);
+	UE_API FDelegateHandle AddBatchingRequest(EGameFeaturePluginState State, FGameFeaturePluginRequestUpdateStateMachine UpdateDelegate);
 
 	/** Cancels an existing batching request */
-	void CancelBatchingRequest(EGameFeaturePluginState State, FDelegateHandle DelegateHandle);
+	UE_API void CancelBatchingRequest(EGameFeaturePluginState State, FDelegateHandle DelegateHandle);
 
-	void EnableTick();
-	void DisableTick();
-	bool Tick(float DeltaTime);
+	UE_API void EnableTick();
+	UE_API void DisableTick();
+	UE_API bool Tick(float DeltaTime);
 
-	bool TickBatchProcessing();
+	UE_API bool TickBatchProcessing();
 
 private:
 	/** The list of all game feature plugin state machine objects */
@@ -910,3 +912,5 @@ private:
 
 	bool bInitializedPolicyManager = false;
 };
+
+#undef UE_API

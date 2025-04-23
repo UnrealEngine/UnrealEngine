@@ -4,6 +4,8 @@
 
 #include "Modules/ModuleManager.h"
 
+#define UE_API QOS_API
+
 class FQosInterface;
 
 /** Logging related to parties */
@@ -12,7 +14,7 @@ QOS_API DECLARE_LOG_CATEGORY_EXTERN(LogQos, Display, All);
 /**
  * Module for QoS service utilities
  */
-class QOS_API FQosModule :
+class FQosModule :
 	public IModuleInterface, public FSelfRegisteringExec
 {
 
@@ -42,11 +44,11 @@ public:
 	/**
 	 * Get the interface singleton
 	 */
-	TSharedRef<FQosInterface> GetQosInterface();
+	UE_API TSharedRef<FQosInterface> GetQosInterface();
 
 protected:
 	// FSelfRegisteringExec
-	virtual bool Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+	UE_API virtual bool Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 
 private:
 	TSharedPtr<FQosInterface> QosInterface;
@@ -59,11 +61,13 @@ private:
 	 * Called when voice module is loaded
 	 * Initialize platform specific parts of template handling
 	 */
-	virtual void StartupModule() override;
+	UE_API virtual void StartupModule() override;
 	
 	/**
 	 * Called when voice module is unloaded
 	 * Shutdown platform specific parts of template handling
 	 */
-	virtual void ShutdownModule() override;
+	UE_API virtual void ShutdownModule() override;
 };
+
+#undef UE_API

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "StaticCameraTests/AutomatedStaticCameraPerfTestBase.h"
@@ -7,11 +7,15 @@
 #include "Engine/EngineTypes.h"
 #include "AutomatedPlacedStaticCameraPerfTest.generated.h"
 
-UCLASS()
-class AUTOMATEDPERFTESTING_API UAutomatedPlacedStaticCameraPerfTest : public UAutomatedStaticCameraPerfTestBase
+#define UE_API AUTOMATEDPERFTESTING_API
+
+UCLASS(MinimalAPI)
+class UAutomatedPlacedStaticCameraPerfTest : public UAutomatedStaticCameraPerfTestBase
 {
 	GENERATED_BODY()
 
 public:
-	virtual TArray<ACameraActor*> GetMapCameraActors() override;
+	UE_API virtual TArray<ACameraActor*> GetMapCameraActors() override;
 };
+
+#undef UE_API

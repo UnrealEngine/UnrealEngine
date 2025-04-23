@@ -8,6 +8,8 @@
 #include "Components/SplineComponent.h"
 #include "PolyPathFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 
 UENUM(BlueprintType)
 enum class EGeometryScriptSampleSpacing : uint8
@@ -31,7 +33,7 @@ enum class EGeometryScriptEvaluateSplineRange : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSplineSamplingOptions
+struct FGeometryScriptSplineSamplingOptions
 {
 	GENERATED_BODY()
 public:
@@ -62,8 +64,8 @@ public:
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_PolyPath"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_PolyPathFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_PolyPath"))
+class UGeometryScriptLibrary_PolyPathFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -72,13 +74,13 @@ public:
 	* Returns the number of vertices in the the PolyPath.
 	*/
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|PolyPath", meta=(ScriptMethod))
-	static int GetPolyPathNumVertices(FGeometryScriptPolyPath PolyPath);
+	static UE_API int GetPolyPathNumVertices(FGeometryScriptPolyPath PolyPath);
 
 	/**
 	* Returns the index of the last vertex in the PolyPath.  
 	*/
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|PolyPath", meta=(ScriptMethod))
-	static int GetPolyPathLastIndex(FGeometryScriptPolyPath PolyPath);
+	static UE_API int GetPolyPathLastIndex(FGeometryScriptPolyPath PolyPath);
 
 	/**
 	* Returns the 3D position of the requested vertex in the PolyPath.
@@ -87,7 +89,7 @@ public:
 	* @param bIsValidIndex will be false on return if the Index is not included in the PolyPath. 
 	*/
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|PolyPath", meta=(ScriptMethod))
-	static FVector GetPolyPathVertex(FGeometryScriptPolyPath PolyPath, int Index, bool& bIsValidIndex);
+	static UE_API FVector GetPolyPathVertex(FGeometryScriptPolyPath PolyPath, int Index, bool& bIsValidIndex);
 
 	/**
 	* Returns the local tangent vector of the PolyPath at the specified vertex index.
@@ -96,55 +98,55 @@ public:
 	* @param bIsValidIndex will be false on return if the Index is not included in the PolyPath
 	*/
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|PolyPath", meta = (ScriptMethod))
-	static FVector GetPolyPathTangent(FGeometryScriptPolyPath PolyPath, int Index, bool& bIsValidIndex);
+	static UE_API FVector GetPolyPathTangent(FGeometryScriptPolyPath PolyPath, int Index, bool& bIsValidIndex);
 
 	/**
 	* Returns the length of the PolyPath.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath", meta = (ScriptMethod))
-	static double GetPolyPathArcLength(FGeometryScriptPolyPath PolyPath);
+	static UE_API double GetPolyPathArcLength(FGeometryScriptPolyPath PolyPath);
 
 	/** Find the index of the vertex closest to a given point.  Returns -1 if the PolyPath has no vertices. */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath", meta = (ScriptMethod))
-	static int32 GetNearestVertexIndex(FGeometryScriptPolyPath PolyPath, FVector Point);
+	static UE_API int32 GetNearestVertexIndex(FGeometryScriptPolyPath PolyPath, FVector Point);
 
 	/** Create a 2D, flattened copy of the path by dropping the given axis, and using the other two coordinates as the new X, Y coordinates. */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath", meta = (ScriptMethod, DisplayName = "Flatten To 2D On Axis"))
-	static UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath FlattenTo2DOnAxis(FGeometryScriptPolyPath PolyPath, EGeometryScriptAxis DropAxis = EGeometryScriptAxis::Z);
+	static UE_API UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath FlattenTo2DOnAxis(FGeometryScriptPolyPath PolyPath, EGeometryScriptAxis DropAxis = EGeometryScriptAxis::Z);
 
 	/**
 	 * Create a closed circle around the origin on the XY plane, then transformed by Transform.
 	 * By our convention for closed paths, the end vertex is *not* a duplicate of the start vertex.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath")
-	static UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath CreateCirclePath3D(FTransform Transform, float Radius = 10, int NumPoints = 10);
+	static UE_API UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath CreateCirclePath3D(FTransform Transform, float Radius = 10, int NumPoints = 10);
 
 	/**
 	 * Create an open arc around the origin on the XY plane, then transformed by Transform.
 	 * As it is an open path, the end vertex exactly hits the target EndAngle (so will be positioned on the start vertex if the end aligns to the start)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath")
-	static UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath CreateArcPath3D(FTransform Transform, float Radius = 10, int NumPoints = 10, float StartAngle = 0, float EndAngle = 90);
+	static UE_API UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath CreateArcPath3D(FTransform Transform, float Radius = 10, int NumPoints = 10, float StartAngle = 0, float EndAngle = 90);
 	
 	/**
 	 * Create a closed circle on the XY plane around the given Center.
 	 * By our convention for closed paths, the end vertex is *not* a duplicate of the start vertex.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath")
-	static UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath CreateCirclePath2D(FVector2D Center = FVector2D(0, 0), float Radius = 10, int NumPoints = 10);
+	static UE_API UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath CreateCirclePath2D(FVector2D Center = FVector2D(0, 0), float Radius = 10, int NumPoints = 10);
 
 	/**
 	 * Create an open arc on the XY plane around the given Center.
 	 * As it is an open path, the end vertex exactly hits the target EndAngle (so will be positioned on the start vertex if the end aligns to the start)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath")
-	static UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath CreateArcPath2D(FVector2D Center = FVector2D(0, 0), float Radius = 10, int NumPoints = 10, float StartAngle = 0, float EndAngle = 90);
+	static UE_API UPARAM(DisplayName = "Poly Path") FGeometryScriptPolyPath CreateArcPath2D(FVector2D Center = FVector2D(0, 0), float Radius = 10, int NumPoints = 10, float StartAngle = 0, float EndAngle = 90);
 
 	/**
 	 * Sample positions from a USplineComponent into a PolyPath, based on the given SamplingOptions
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath")
-	static void ConvertSplineToPolyPath(const USplineComponent* Spline, FGeometryScriptPolyPath& PolyPath, FGeometryScriptSplineSamplingOptions SamplingOptions);
+	static UE_API void ConvertSplineToPolyPath(const USplineComponent* Spline, FGeometryScriptPolyPath& PolyPath, FGeometryScriptSplineSamplingOptions SamplingOptions);
 
 	/**
 	 * Sample a USplineComponent into a list of FTransforms, based on the given SamplingOptions.
@@ -155,7 +157,7 @@ public:
 	 * @return whether the FrameTimes are w.r.t. a 'constant speed' traversal of the spline
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath")
-	static UPARAM(DisplayName = "Times Use Constant Velocity") bool SampleSplineToTransforms(
+	static UE_API UPARAM(DisplayName = "Times Use Constant Velocity") bool SampleSplineToTransforms(
 		const USplineComponent* Spline, 
 		TArray<FTransform>& Frames, 
 		TArray<double>& FrameTimes,
@@ -168,47 +170,49 @@ public:
 	* Populates an array of 3D vectors with the PolyPath vertex locations.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath", meta=(ScriptMethod))
-	static void ConvertPolyPathToArray(FGeometryScriptPolyPath PolyPath, TArray<FVector>& VertexArray);
+	static UE_API void ConvertPolyPathToArray(FGeometryScriptPolyPath PolyPath, TArray<FVector>& VertexArray);
 
 	/**
 	* Creates a PolyPath from an array of 3D position vectors.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath")
-	static void ConvertArrayToPolyPath(const TArray<FVector>& VertexArray, FGeometryScriptPolyPath& PolyPath);
+	static UE_API void ConvertArrayToPolyPath(const TArray<FVector>& VertexArray, FGeometryScriptPolyPath& PolyPath);
 
 	/**
 	* Creates an array of 2D Vectors with the PolyPath vertex locations projected onto the XY plane.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath", meta = (ScriptMethod))
-	static void ConvertPolyPathToArrayOfVector2D(FGeometryScriptPolyPath PolyPath, TArray<FVector2D>& VertexArray);
+	static UE_API void ConvertPolyPathToArrayOfVector2D(FGeometryScriptPolyPath PolyPath, TArray<FVector2D>& VertexArray);
 
 	/**
 	* Creates a PolyPath from an array of 2D position vectors. The Z-coordinate of the corresponding PolyPath vertices will be zero.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyPath")
-	static void ConvertArrayOfVector2DToPolyPath(const TArray<FVector2D>& VertexArray, FGeometryScriptPolyPath& PolyPath);
+	static UE_API void ConvertArrayOfVector2DToPolyPath(const TArray<FVector2D>& VertexArray, FGeometryScriptPolyPath& PolyPath);
 
 	/**
 	* Returns an array of 3D vectors with the PolyPath vertex locations.
 	*/
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "PolyPath To Array Of Vector", CompactNodeTitle = "->", BlueprintAutocast), Category = "GeometryScript|PolyPath")
-	static TArray<FVector> Conv_GeometryScriptPolyPathToArray(FGeometryScriptPolyPath PolyPath);
+	static UE_API TArray<FVector> Conv_GeometryScriptPolyPathToArray(FGeometryScriptPolyPath PolyPath);
 
 	/**
 	* Returns an array of 2D Vectors with the PolyPath vertex locations projected onto the XY plane.
 	*/
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "PolyPath To Array Of Vector2D", CompactNodeTitle = "->", BlueprintAutocast), Category = "GeometryScript|PolyPath")
-	static TArray<FVector2D> Conv_GeometryScriptPolyPathToArrayOfVector2D(FGeometryScriptPolyPath PolyPath);
+	static UE_API TArray<FVector2D> Conv_GeometryScriptPolyPathToArrayOfVector2D(FGeometryScriptPolyPath PolyPath);
 
 	/** 
 	* Returns a PolyPath created from an array of 3D position vectors.
 	*/
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Array Of Vector To PolyPath", CompactNodeTitle = "->", BlueprintAutocast), Category = "GeometryScript|PolyPath")
-	static FGeometryScriptPolyPath Conv_ArrayToGeometryScriptPolyPath(const TArray<FVector>& PathVertices);
+	static UE_API FGeometryScriptPolyPath Conv_ArrayToGeometryScriptPolyPath(const TArray<FVector>& PathVertices);
 
 	/**
 	* Returns a PolyPath created from an array of 2D position vectors. The Z-coordinate of the corresponding PolyPath vertices will be zero.
 	*/
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Array Of Vector2D To PolyPath", CompactNodeTitle = "->", BlueprintAutocast), Category = "GeometryScript|PolyPath")
-	static FGeometryScriptPolyPath Conv_ArrayOfVector2DToGeometryScriptPolyPath(const TArray<FVector2D>& PathVertices);
+	static UE_API FGeometryScriptPolyPath Conv_ArrayOfVector2DToGeometryScriptPolyPath(const TArray<FVector2D>& PathVertices);
 };
+
+#undef UE_API

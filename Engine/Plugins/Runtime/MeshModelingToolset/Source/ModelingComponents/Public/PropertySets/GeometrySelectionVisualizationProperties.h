@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,6 +6,8 @@
 #include "InteractiveTool.h"
 
 #include "GeometrySelectionVisualizationProperties.generated.h"
+
+#define UE_API MODELINGCOMPONENTS_API
 
 //~Keep this synchronised with EGeometryElementType
 UENUM()
@@ -24,8 +26,8 @@ enum class EGeometrySelectionTopologyType : uint8
 	Polygroup = 2
 };
 
-UCLASS()
-class MODELINGCOMPONENTS_API UGeometrySelectionVisualizationProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UGeometrySelectionVisualizationProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -39,7 +41,7 @@ public:
 	/**
 	 * Sets property watchers and materials.
 	 */
-	void Initialize(UInteractiveTool* Tool);
+	UE_API void Initialize(UInteractiveTool* Tool);
 
 
 
@@ -182,14 +184,15 @@ public:
 
 	// Helper functions
 
-	UMaterialInterface* GetPointMaterial() const;
-	UMaterialInterface* GetLineMaterial() const;
-	UMaterialInterface* GetFaceMaterial() const;
+	UE_API UMaterialInterface* GetPointMaterial() const;
+	UE_API UMaterialInterface* GetLineMaterial() const;
+	UE_API UMaterialInterface* GetFaceMaterial() const;
 
-	bool ShowVertexSelectionPointSet() const;
-	bool ShowEdgeSelectionLineSet() const;
-	bool ShowFaceSelectionTriangleSet() const;
-	bool ShowEdgeSelectionVerticesPointSet() const;
-	bool ShowTriangleROIBorderLineSet() const;
+	UE_API bool ShowVertexSelectionPointSet() const;
+	UE_API bool ShowEdgeSelectionLineSet() const;
+	UE_API bool ShowFaceSelectionTriangleSet() const;
+	UE_API bool ShowEdgeSelectionVerticesPointSet() const;
+	UE_API bool ShowTriangleROIBorderLineSet() const;
 };
 
+#undef UE_API

@@ -14,30 +14,30 @@ namespace UE::Online {
 
 class FOnlineServicesEpicCommon;
 
-class ONLINESERVICESEOSGS_API FAchievementsEOSGS : public FAchievementsCommon
+class FAchievementsEOSGS : public FAchievementsCommon
 {
 public:
 	using Super = FAchievementsCommon;
 
-	FAchievementsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	ONLINESERVICESEOSGS_API FAchievementsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
 	virtual ~FAchievementsEOSGS() = default;
 
 	// IOnlineComponent
-	virtual void Initialize() override;
-	virtual void Shutdown() override;
+	ONLINESERVICESEOSGS_API virtual void Initialize() override;
+	ONLINESERVICESEOSGS_API virtual void Shutdown() override;
 
 	// IAchievements
-	virtual TOnlineAsyncOpHandle<FQueryAchievementDefinitions> QueryAchievementDefinitions(FQueryAchievementDefinitions::Params&& Params) override;
-	virtual TOnlineResult<FGetAchievementIds> GetAchievementIds(FGetAchievementIds::Params&& Params) override;
-	virtual TOnlineResult<FGetAchievementDefinition> GetAchievementDefinition(FGetAchievementDefinition::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FQueryAchievementStates> QueryAchievementStates(FQueryAchievementStates::Params&& Params) override;
-	virtual TOnlineResult<FGetAchievementState> GetAchievementState(FGetAchievementState::Params&& Params) const override;
-	virtual TOnlineAsyncOpHandle<FUnlockAchievements> UnlockAchievements(FUnlockAchievements::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FQueryAchievementDefinitions> QueryAchievementDefinitions(FQueryAchievementDefinitions::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineResult<FGetAchievementIds> GetAchievementIds(FGetAchievementIds::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineResult<FGetAchievementDefinition> GetAchievementDefinition(FGetAchievementDefinition::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FQueryAchievementStates> QueryAchievementStates(FQueryAchievementStates::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineResult<FGetAchievementState> GetAchievementState(FGetAchievementState::Params&& Params) const override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FUnlockAchievements> UnlockAchievements(FUnlockAchievements::Params&& Params) override;
 
 protected:
-	void HandleAchievementsUnlocked(const EOS_Achievements_OnAchievementsUnlockedCallbackV2Info* Data);
+	ONLINESERVICESEOSGS_API void HandleAchievementsUnlocked(const EOS_Achievements_OnAchievementsUnlockedCallbackV2Info* Data);
 
-	FAccountId FindAccountId(const EOS_ProductUserId ProductUserId);
+	ONLINESERVICESEOSGS_API FAccountId FindAccountId(const EOS_ProductUserId ProductUserId);
 
 	EOS_HAchievements AchievementsHandle = nullptr;
 

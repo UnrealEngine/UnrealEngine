@@ -12,6 +12,8 @@
 
 #include "MultiTransformer.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 
 class UCombinedTransformGizmo;
 class UTransformProxy;
@@ -28,46 +30,46 @@ enum class EMultiTransformerMode
  * UMultiTransformer abstracts both a default TRS Gizmo, and the "Quick" translate/rotate Gizmos.
  * The "Quick" part is not yet implemented, and we might end up phasing out this class.
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UMultiTransformer : public UObject
+UCLASS(MinimalAPI)
+class UMultiTransformer : public UObject
 {
 	GENERATED_BODY()
 	using FFrame3d = UE::Geometry::FFrame3d;
 public:
 	
-	virtual void Setup(UInteractiveGizmoManager* GizmoManager, IToolContextTransactionProvider* TransactionProviderIn);
-	virtual void Shutdown();
+	UE_API virtual void Setup(UInteractiveGizmoManager* GizmoManager, IToolContextTransactionProvider* TransactionProviderIn);
+	UE_API virtual void Shutdown();
 
-	virtual void Tick(float DeltaTime);
+	UE_API virtual void Tick(float DeltaTime);
 
-	virtual void InitializeGizmoPositionFromWorldFrame(const FFrame3d& Frame, bool bResetScale = true);
-	virtual void UpdateGizmoPositionFromWorldFrame(const FFrame3d& Frame, bool bResetScale = true);
+	UE_API virtual void InitializeGizmoPositionFromWorldFrame(const FFrame3d& Frame, bool bResetScale = true);
+	UE_API virtual void UpdateGizmoPositionFromWorldFrame(const FFrame3d& Frame, bool bResetScale = true);
 
-	virtual void ResetScale();
+	UE_API virtual void ResetScale();
 
 	virtual const FFrame3d& GetCurrentGizmoFrame() const { return ActiveGizmoFrame; }
 	virtual const FVector3d& GetCurrentGizmoScale() const { return ActiveGizmoScale; }
 	virtual bool InGizmoEdit() const { return bInGizmoEdit;	}
 
 	virtual EMultiTransformerMode GetMode() const { return ActiveMode; }
-	virtual void SetMode(EMultiTransformerMode NewMode);
+	UE_API virtual void SetMode(EMultiTransformerMode NewMode);
 
-	virtual void SetGizmoVisibility(bool bVisible);
+	UE_API virtual void SetGizmoVisibility(bool bVisible);
 
-	virtual void SetOverrideGizmoCoordinateSystem(EToolContextCoordinateSystem CoordSystem);
+	UE_API virtual void SetOverrideGizmoCoordinateSystem(EToolContextCoordinateSystem CoordSystem);
 
-	virtual void SetEnabledGizmoSubElements(ETransformGizmoSubElements EnabledSubElements);
+	UE_API virtual void SetEnabledGizmoSubElements(ETransformGizmoSubElements EnabledSubElements);
 
-	virtual void SetGizmoRepositionable(bool bOn);
+	UE_API virtual void SetGizmoRepositionable(bool bOn);
 
-	virtual EToolContextCoordinateSystem GetGizmoCoordinateSystem();
+	UE_API virtual EToolContextCoordinateSystem GetGizmoCoordinateSystem();
 
-	void SetSnapToWorldGridSourceFunc(TUniqueFunction<bool()> EnableSnapFunc);
-	void SetIsNonUniformScaleAllowedFunction(TFunction<bool()> IsNonUniformScaleAllowedIn);
+	UE_API void SetSnapToWorldGridSourceFunc(TUniqueFunction<bool()> EnableSnapFunc);
+	UE_API void SetIsNonUniformScaleAllowedFunction(TFunction<bool()> IsNonUniformScaleAllowedIn);
 
-	void SetDisallowNegativeScaling(bool bDisallow);
+	UE_API void SetDisallowNegativeScaling(bool bDisallow);
 
-	void AddAlignmentMechanic(UDragAlignmentMechanic* AlignmentMechanic);
+	UE_API void AddAlignmentMechanic(UDragAlignmentMechanic* AlignmentMechanic);
 
 	DECLARE_MULTICAST_DELEGATE(FMultiTransformerEvent);
 
@@ -124,10 +126,12 @@ protected:
 	TFunction<bool()> IsNonUniformScaleAllowed;
 
 	// called on PlaneTransformProxy.OnTransformChanged
-	void OnProxyTransformChanged(UTransformProxy* Proxy, FTransform Transform);
-	void OnBeginProxyTransformEdit(UTransformProxy* Proxy);
-	void OnEndProxyTransformEdit(UTransformProxy* Proxy);
+	UE_API void OnProxyTransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void OnBeginProxyTransformEdit(UTransformProxy* Proxy);
+	UE_API void OnEndProxyTransformEdit(UTransformProxy* Proxy);
 	bool bInGizmoEdit = false;
 
-	void UpdateShowGizmoState(bool bNewVisibility);
+	UE_API void UpdateShowGizmoState(bool bNewVisibility);
 };
+
+#undef UE_API

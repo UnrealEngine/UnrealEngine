@@ -6,6 +6,8 @@
 #include "GameFramework/OnlineReplStructs.h"
 #include "LobbyBeaconPlayerState.generated.h"
 
+#define UE_API LOBBY_API
+
 class AOnlineBeaconClient;
 
 /**
@@ -13,18 +15,18 @@ class AOnlineBeaconClient;
  * exists for the lifetime of a player whether they are in the lobby or not
  * assumption that the data here doesn't change often and locks when they actually join the server
  */
-UCLASS(transient, config = Game, notplaceable)
-class LOBBY_API ALobbyBeaconPlayerState : public AInfo
+UCLASS(MinimalAPI, transient, config = Game, notplaceable)
+class ALobbyBeaconPlayerState : public AInfo
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin AActor Interface
-	virtual void PostInitializeComponents() override;
-	virtual bool IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const override;
+	UE_API virtual void PostInitializeComponents() override;
+	UE_API virtual bool IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const override;
 	//~ End AActor Interface
 
 	/** @return true if this data structure is valid */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/** Visible friendly player name */
 	UPROPERTY(Replicated)
@@ -64,15 +66,15 @@ protected:
 	
 	/** Unique Id has replicated */
 	UFUNCTION()
-	void OnRep_UniqueId();
+	UE_API void OnRep_UniqueId();
 
 	/** Party owner has changed */
 	UFUNCTION()
-	void OnRep_PartyOwner();
+	UE_API void OnRep_PartyOwner();
 
 	/** Player has joined or left the lobby */
 	UFUNCTION()
-	void OnRep_InLobby();
+	UE_API void OnRep_InLobby();
 
 private:
 	/** Delegate fired when player unique id is replicated */
@@ -82,3 +84,5 @@ private:
 	/** Delegate fired when party owner changes */
 	FOnPlayerStateChanged PartyOwnerChangedEvent;
 };
+
+#undef UE_API

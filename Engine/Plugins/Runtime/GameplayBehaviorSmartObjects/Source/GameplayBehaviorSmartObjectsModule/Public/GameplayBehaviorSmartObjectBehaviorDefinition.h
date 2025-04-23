@@ -5,13 +5,15 @@
 #include "SmartObjectDefinition.h"
 #include "GameplayBehaviorSmartObjectBehaviorDefinition.generated.h"
 
+#define UE_API GAMEPLAYBEHAVIORSMARTOBJECTSMODULE_API
+
 class UGameplayBehaviorConfig;
 
 /**
  * SmartObject behavior definition for the GameplayBehavior framework
  */
-UCLASS()
-class GAMEPLAYBEHAVIORSMARTOBJECTSMODULE_API UGameplayBehaviorSmartObjectBehaviorDefinition : public USmartObjectBehaviorDefinition
+UCLASS(MinimalAPI)
+class UGameplayBehaviorSmartObjectBehaviorDefinition : public USmartObjectBehaviorDefinition
 {
 	GENERATED_BODY()
 
@@ -22,6 +24,8 @@ public:
 public:
 #if WITH_EDITOR
 	//~ UObject
-	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #endif //WITH_EDITOR
 };
+
+#undef UE_API

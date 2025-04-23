@@ -6,6 +6,8 @@
 #include "InputAction.h"
 #include "InputActionValue.h"
 
+#define UE_API CQTESTENHANCEDINPUT_API
+
 /*
 //Example boiler plate
 
@@ -94,7 +96,7 @@ TEST_CLASS(MyFixtureName, "InputActions.Example")
 class APawn;
 
 /** Class for testing input of a Pawn by injecting InputActions */
-class CQTESTENHANCEDINPUT_API FTestAction
+class FTestAction
 {
 public:
 	virtual ~FTestAction()
@@ -106,7 +108,7 @@ public:
 	 *
 	 * @param Pawn - Actor which the input logic will be applied to.
 	 */
-	virtual void operator()(const APawn* Pawn);
+	UE_API virtual void operator()(const APawn* Pawn);
 
 	FString InputActionName;
 	FInputActionValue InputActionValue;
@@ -117,13 +119,13 @@ private:
 	 *
 	 * @param Pawn - Pawn to search for the specified InputAction mapping.
 	 */
-	void FindInputAction(const APawn* Pawn);
+	UE_API void FindInputAction(const APawn* Pawn);
 
 	const UInputAction* InputAction{ nullptr };
 };
 
 /** Class for processing FTestAction objects */
-class CQTESTENHANCEDINPUT_API FInputTestActions
+class FInputTestActions
 {
 public:
 	/**
@@ -135,10 +137,10 @@ public:
 	{
 	}
 
-	virtual ~FInputTestActions();
+	UE_API virtual ~FInputTestActions();
 
 	/** Stops any actively running actions and clears the action queue. */
-	void StopAllActions();
+	UE_API void StopAllActions();
 
 	/** Returns true if there are actions in the array. */
 	bool HasActiveActions() const { return !TestActions.IsEmpty(); }
@@ -150,10 +152,10 @@ protected:
 	 * @param Action - Function with the logic to be processed on the given Pawn.
 	 * @param Predicate - Function used to determine if the Action should be executed.
 	 */
-	void PerformAction(TFunction<void(const APawn* Pawn)> Action, TFunction<bool()> Predicate = nullptr);
+	UE_API void PerformAction(TFunction<void(const APawn* Pawn)> Action, TFunction<bool()> Predicate = nullptr);
 
 	/** Clears all active timers. */
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	APawn* Pawn{ nullptr };
 
@@ -165,10 +167,12 @@ private:
 	 * 
 	 * @return true if tick has completed.
 	 */
-	bool Tick(float DeltaTime);
+	UE_API bool Tick(float DeltaTime);
 
 	FTSTicker::FDelegateHandle TickHandle;
 
 	using FTestActionPair = TPair<TFunction<void(const APawn* Pawn)>, TFunction<bool()>>;
 	TArray<FTestActionPair> TestActions;
 };
+
+#undef UE_API

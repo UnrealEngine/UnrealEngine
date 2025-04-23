@@ -12,8 +12,8 @@ DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FOnWarpWorldspaceRootMotionWithC
 /**
  * MotionWarpingBaseAdapter: base class to adapt/apply motion warping to a target. Concrete subclasses should override
  */
-UCLASS(Abstract)
-class MOTIONWARPING_API UMotionWarpingBaseAdapter : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UMotionWarpingBaseAdapter : public UObject
 {
 	GENERATED_BODY()
 

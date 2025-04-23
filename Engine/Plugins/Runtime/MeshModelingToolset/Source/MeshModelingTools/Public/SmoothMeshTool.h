@@ -6,6 +6,8 @@
 #include "BaseTools/BaseMeshProcessingTool.h"
 #include "SmoothMeshTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 UENUM()
 enum class ESmoothMeshToolSmoothType : uint8
@@ -23,8 +25,8 @@ enum class ESmoothMeshToolSmoothType : uint8
 
 
 /** PropertySet for properties affecting the Smoother. */
-UCLASS()
-class MESHMODELINGTOOLS_API USmoothMeshToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USmoothMeshToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -37,8 +39,8 @@ public:
 
 
 /** Properties for Iterative Smoothing */
-UCLASS()
-class MESHMODELINGTOOLS_API UIterativeSmoothProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UIterativeSmoothProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -58,8 +60,8 @@ public:
 
 
 /** Properties for Diffusion Smoothing */
-UCLASS()
-class MESHMODELINGTOOLS_API UDiffusionSmoothProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDiffusionSmoothProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -81,8 +83,8 @@ public:
 
 
 /** Properties for Implicit smoothing */
-UCLASS()
-class MESHMODELINGTOOLS_API UImplicitSmoothProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UImplicitSmoothProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -107,8 +109,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API USmoothWeightMapSetProperties : public UWeightMapSetProperties
+UCLASS(MinimalAPI)
+class USmoothWeightMapSetProperties : public UWeightMapSetProperties
 {
 	GENERATED_BODY()
 public:
@@ -124,24 +126,24 @@ public:
 /**
  * Mesh Smoothing Tool
  */
-UCLASS()
-class MESHMODELINGTOOLS_API USmoothMeshTool : public UBaseMeshProcessingTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class USmoothMeshTool : public UBaseMeshProcessingTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
-	USmoothMeshTool();
+	UE_API USmoothMeshTool();
 
-	virtual void InitializeProperties() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void InitializeProperties() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	virtual bool RequiresInitialVtxNormals() const { return true; }
-	virtual bool HasMeshTopologyChanged() const override;
+	UE_API virtual bool HasMeshTopologyChanged() const override;
 
-	virtual FText GetToolMessageString() const override;
-	virtual FText GetAcceptTransactionName() const override;
+	UE_API virtual FText GetToolMessageString() const override;
+	UE_API virtual FText GetAcceptTransactionName() const override;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -172,10 +174,12 @@ protected:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API USmoothMeshToolBuilder : public UBaseMeshProcessingToolBuilder
+UCLASS(MinimalAPI)
+class USmoothMeshToolBuilder : public UBaseMeshProcessingToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
+
+#undef UE_API

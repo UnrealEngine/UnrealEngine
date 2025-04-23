@@ -92,7 +92,7 @@ struct FBasePIENetworkComponentState
  * Component which creates and initializes the server and client network connections between the PIE sessions.
  * The component also provides methods around the CommandBuilder for adding latent commands.
  */
-class CQTEST_API FBasePIENetworkComponent
+class FBasePIENetworkComponent
 {
 public:
 	/**
@@ -106,7 +106,7 @@ public:
 	 * @note Requires that the `FBasePIENetworkComponent` is built using the `FNetworkComponentBuilder` as this will setup the server and client `FBasePIENetworkComponentState`
 	 * @note If no value is provided for the timeout, value will be pulled from the `TestFramework.CQTest.CommandTimeout.Network` CVar.
 	 */
-	FBasePIENetworkComponent(FAutomationTestBase* InTestRunner, FTestCommandBuilder& InCommandBuilder, bool IsInitializing, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
+	CQTEST_API FBasePIENetworkComponent(FAutomationTestBase* InTestRunner, FTestCommandBuilder& InCommandBuilder, bool IsInitializing, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
 
 	/**
 	 * Enqueues a function to the latent command manager for execution on a subsequent frame.
@@ -115,26 +115,7 @@ public:
 	 * 
 	 * @return a reference to this
 	 */
-	FBasePIENetworkComponent& Then(TFunction<void()> Action);
-
-	/**
-	 * Enqueues a function to the latent command manager for execution on a subsequent frame.
-	 *
-	 * @param Description - Description of the provided function to be logged.
-	 * @param Action - Function to be executed.
-	 * 
-	 * @return a reference to this
-	 */
-	FBasePIENetworkComponent& Then(const TCHAR* Description, TFunction<void()> Action);
-
-	/**
-	 * Enqueues a function to the latent command manager for execution on a subsequent frame.
-	 *
-	 * @param Action - Function to be executed.
-	 * 
-	 * @return a reference to this
-	 */
-	FBasePIENetworkComponent& Do(TFunction<void()> Action);
+	CQTEST_API FBasePIENetworkComponent& Then(TFunction<void()> Action);
 
 	/**
 	 * Enqueues a function to the latent command manager for execution on a subsequent frame.
@@ -144,7 +125,26 @@ public:
 	 * 
 	 * @return a reference to this
 	 */
-	FBasePIENetworkComponent& Do(const TCHAR* Description, TFunction<void()> Action);
+	CQTEST_API FBasePIENetworkComponent& Then(const TCHAR* Description, TFunction<void()> Action);
+
+	/**
+	 * Enqueues a function to the latent command manager for execution on a subsequent frame.
+	 *
+	 * @param Action - Function to be executed.
+	 * 
+	 * @return a reference to this
+	 */
+	CQTEST_API FBasePIENetworkComponent& Do(TFunction<void()> Action);
+
+	/**
+	 * Enqueues a function to the latent command manager for execution on a subsequent frame.
+	 *
+	 * @param Description - Description of the provided function to be logged.
+	 * @param Action - Function to be executed.
+	 * 
+	 * @return a reference to this
+	 */
+	CQTEST_API FBasePIENetworkComponent& Do(const TCHAR* Description, TFunction<void()> Action);
 
 	/**
 	 * Enqueues a function to the latent command manager for execution until completion or timeout.
@@ -157,7 +157,7 @@ public:
 	 * @note Will continue to execute until the function provided evaluates to `true` or the duration exceeds the specified timeout.
 	 * @note If no value is provided for the timeout, value will be pulled from the `TestFramework.CQTest.CommandTimeout.Network` CVar.
 	 */
-	FBasePIENetworkComponent& Until(TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
+	CQTEST_API FBasePIENetworkComponent& Until(TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
 
 	/**
 	 * Enqueues a function to the latent command manager for execution until completion or timeout.
@@ -171,7 +171,7 @@ public:
 	 * @note Will continue to execute until the function provided evaluates to `true` or the duration exceeds the specified timeout.
 	 * @note If no value is provided for the timeout, value will be pulled from the `TestFramework.CQTest.CommandTimeout.Network` CVar.
 	 */
-	FBasePIENetworkComponent& Until(const TCHAR* Description, TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
+	CQTEST_API FBasePIENetworkComponent& Until(const TCHAR* Description, TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
 	
 	/**
 	 * Enqueues a function to the latent command manager for execution until completion or timeout.
@@ -184,7 +184,7 @@ public:
 	 * @note Will continue to execute until the function provided evaluates to `true` or the duration exceeds the specified timeout.
 	 * @note If no value is provided for the timeout, value will be pulled from the `TestFramework.CQTest.CommandTimeout.Network` CVar.
 	 */
-	FBasePIENetworkComponent& StartWhen(TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
+	CQTEST_API FBasePIENetworkComponent& StartWhen(TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
 
 	/**
 	 * Enqueues a function to the latent command manager for execution until completion or timeout.
@@ -198,14 +198,14 @@ public:
 	 * @note Will continue to execute until the function provided evaluates to `true` or the duration exceeds the specified timeout.
 	 * @note If no value is provided for the timeout, value will be pulled from the `TestFramework.CQTest.CommandTimeout.Network` CVar.
 	 */
-	FBasePIENetworkComponent& StartWhen(const TCHAR* Description, TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
+	CQTEST_API FBasePIENetworkComponent& StartWhen(const TCHAR* Description, TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
 
 protected:
 	/** Prepares the active PIE sessions to be stopped. */
-	void StopPie();
+	CQTEST_API void StopPie();
 
 	/** Setup settings for a network session and start PIE sessions for both the server and client with the network settings applied. */
-	void StartPie();
+	CQTEST_API void StartPie();
 	
 	/**
 	 * Fetch all of the worlds that will be used for the networked session.
@@ -214,13 +214,13 @@ protected:
 	 *
 	 * @note Method is expected to be used within the `Until` latent command to then wait until the worlds are ready for use.
 	 */
-	bool SetWorlds();
+	CQTEST_API bool SetWorlds();
 
 	/** Sets the packet settings used to simulate packet behavior over a network. */
-	void SetPacketSettings() const;
+	CQTEST_API void SetPacketSettings() const;
 
 	/** Connects all available clients to the server. */
-	void ConnectClientsToServer();
+	CQTEST_API void ConnectClientsToServer();
 
 	/**
 	 * Go through all of the client connections to make sure they are connected and ready.
@@ -229,10 +229,10 @@ protected:
 	 *
 	 * @note Method is expected to be used within the `Until` latent command to then wait until the worlds are ready for use.
 	 */
-	bool AwaitClientsReady() const;
+	CQTEST_API bool AwaitClientsReady() const;
 
 	/** Restore back to the state prior to test execution. */
-	void RestoreState();
+	CQTEST_API void RestoreState();
 
 	/**
 	 * Creates a timeout to be used.
@@ -241,7 +241,7 @@ protected:
 	 * 
 	 * @return either the FTimespan specified or the value from the `TestFramework.CQTest.CommandTimeout.Network` CVar.
 	 */
-	FTimespan MakeTimeout(TOptional<FTimespan> Timeout);
+	CQTEST_API FTimespan MakeTimeout(TOptional<FTimespan> Timeout);
 
 	TUniquePtr<FBasePIENetworkComponentState> ServerState = nullptr;
 	TArray<TUniquePtr<FBasePIENetworkComponentState>> ClientStates;

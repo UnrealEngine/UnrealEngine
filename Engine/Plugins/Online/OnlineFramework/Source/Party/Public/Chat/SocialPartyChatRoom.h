@@ -5,6 +5,8 @@
 #include "SocialChatRoom.h"
 #include "SocialPartyChatRoom.generated.h"
 
+#define UE_API PARTY_API
+
 class UPartyMember;
 enum class ESocialChannelType : uint8;
 
@@ -12,15 +14,17 @@ class USocialChatManager;
 enum class EMemberExitedReason : uint8;
 
 /** A multi-user chat room channel. Used for all chat situations outside of private user-to-user direct messages. */
-UCLASS()
-class PARTY_API USocialPartyChatRoom : public USocialChatRoom
+UCLASS(MinimalAPI)
+class USocialPartyChatRoom : public USocialChatRoom
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType);
+	UE_API virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType);
 
 protected:
-	virtual void HandlePartyMemberLeft(EMemberExitedReason Reason);
-	virtual void HandlePartyMemberJoined(UPartyMember& NewMember);
+	UE_API virtual void HandlePartyMemberLeft(EMemberExitedReason Reason);
+	UE_API virtual void HandlePartyMemberJoined(UPartyMember& NewMember);
 };
+
+#undef UE_API

@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class USplineComponent;
 class IToolsContextRenderAPI;
 
@@ -13,9 +15,9 @@ namespace Geometry {
 namespace SplineUtil {
 
 	// Used for DrawSpline()
-	struct MODELINGCOMPONENTS_API FDrawSplineSettings
+	struct FDrawSplineSettings
 	{
-		FDrawSplineSettings();
+		UE_API FDrawSplineSettings();
 
 		// Defaults to FStyleColors::White
 		FColor RegularColor;
@@ -34,3 +36,5 @@ namespace SplineUtil {
 }
 }
 }
+
+#undef UE_API

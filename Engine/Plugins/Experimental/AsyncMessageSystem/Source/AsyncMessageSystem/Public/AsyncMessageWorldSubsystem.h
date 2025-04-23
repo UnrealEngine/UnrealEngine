@@ -8,6 +8,8 @@
 
 #include "AsyncMessageWorldSubsystem.generated.h"
 
+#define UE_API ASYNCMESSAGESYSTEM_API
+
 class FAsyncMessageSystemBase;
 
 /**
@@ -19,8 +21,8 @@ class FAsyncMessageSystemBase;
  *		TSharedPtr<FAsyncMessageSystemBase> Sys = UAsyncMessageWorldSubsystem::GetSharedMessageSystem(GetWorld());
  *		Sys->QueueMessageForBroadcast(MessageToQueue, MessagePayloadToQueue);
  */
-UCLASS(NotBlueprintType)
-class ASYNCMESSAGESYSTEM_API UAsyncMessageWorldSubsystem :
+UCLASS(MinimalAPI, NotBlueprintType)
+class UAsyncMessageWorldSubsystem :
 	public UWorldSubsystem
 {
 
@@ -53,23 +55,23 @@ public:
 	 */
 	TMulticastDelegate<void()> OnShutdownMessageSystem;
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	
 protected:
 
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
 	/**
 	 * Creates the MessageSystem for this world subsystem. 
 	 */
-	void InitMessageSystem();
+	UE_API void InitMessageSystem();
 
 	/**
 	* Shutdown and cleans up this worlds message system. 
 	*/
-	void ShutdownMessageSystem();
+	UE_API void ShutdownMessageSystem();
 	
 	/**
 	 * Instance of the message system for this world subsystem. This shares the lifetime of this subsystem
@@ -105,3 +107,5 @@ TSharedPtr<TMessageSystemType> UAsyncMessageWorldSubsystem::GetSharedMessageSyst
 
 	return StaticCastSharedPtr<TMessageSystemType>(MessageSystem);
 }
+
+#undef UE_API

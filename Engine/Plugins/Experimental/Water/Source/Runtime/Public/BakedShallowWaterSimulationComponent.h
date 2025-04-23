@@ -7,10 +7,12 @@
 #include "Components/PrimitiveComponent.h"
 #include "BakedShallowWaterSimulationComponent.generated.h"
 
+#define UE_API WATER_API
+
 class AWaterBody;
 
 USTRUCT(BlueprintType)
-struct WATER_API FShallowWaterSimulationGrid
+struct FShallowWaterSimulationGrid
 {
 	GENERATED_BODY()
 
@@ -39,13 +41,13 @@ public:
 	}
 
 	/** Linear interpolate sim data at an index */
-	void SampleShallowWaterSimulationAtIndex(const FVector2D &QueryFloatIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const;
+	UE_API void SampleShallowWaterSimulationAtIndex(const FVector2D &QueryFloatIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const;
 	
 	/** Query sim data at an index */
-	void QueryShallowWaterSimulationAtIndex(const FIntVector2 &QueryIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const;
+	UE_API void QueryShallowWaterSimulationAtIndex(const FIntVector2 &QueryIndex, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const;
 
 	/** Compute normal at a world position */
-	FVector ComputeShallowWaterSimulationNormalAtPosition(const FVector &QueryPos) const;
+	UE_API FVector ComputeShallowWaterSimulationNormalAtPosition(const FVector &QueryPos) const;
 	
 	/** Query shallow water grid cell values at a world position */
 	void FORCEINLINE QueryShallowWaterSimulationAtPosition(const FVector &QueryPos, FVector& OutWaterVelocity, float& OutWaterHeight, float& OutWaterDepth) const
@@ -128,3 +130,5 @@ public:
 	UPROPERTY()
 	TSet<TSoftObjectPtr<AWaterBody>> WaterBodies;
 };
+
+#undef UE_API

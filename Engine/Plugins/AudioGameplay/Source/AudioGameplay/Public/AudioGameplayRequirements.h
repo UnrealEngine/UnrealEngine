@@ -7,11 +7,13 @@
 
 #include "AudioGameplayRequirements.generated.h"
 
+#define UE_API AUDIOGAMEPLAY_API
+
 /**
  * UAudioRequirementPreset - A reusable GameplayTagQuery for audio
  */
-UCLASS(BlueprintType)
-class AUDIOGAMEPLAY_API UAudioRequirementPreset : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UAudioRequirementPreset : public UDataAsset
 {
 	GENERATED_UCLASS_BODY()
 
@@ -23,14 +25,14 @@ public:
 	FGameplayTagQuery Query;
 
 	/** Returns true if the query is not empty and matches the provided tags */
-	bool Matches(const FGameplayTagContainer& Tags) const;
+	UE_API bool Matches(const FGameplayTagContainer& Tags) const;
 };
 
 /**
  * AudioGameplayRequirements - A set of requirements for audio gameplay features.
  */
 USTRUCT(BlueprintType)
-struct AUDIOGAMEPLAY_API FAudioGameplayRequirements
+struct FAudioGameplayRequirements
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -43,5 +45,7 @@ struct AUDIOGAMEPLAY_API FAudioGameplayRequirements
 	FGameplayTagQuery Custom;
 
 	/** Returns true if the preset and the custom query match the provided tags; ignores preset or custom query if they are empty. */
-	bool Matches(const FGameplayTagContainer& Tags) const;
+	UE_API bool Matches(const FGameplayTagContainer& Tags) const;
 };
+
+#undef UE_API

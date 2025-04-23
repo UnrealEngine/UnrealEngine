@@ -7,6 +7,8 @@
 #include "PhysicsEngine/AggregateGeom.h"
 #include "GeometryScriptTypes.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 PREDECLARE_GEOMETRY(template<typename MeshType> class TMeshAABBTree3);
 PREDECLARE_GEOMETRY(template<typename MeshType> class TFastWindingTree);
@@ -81,7 +83,7 @@ enum class EGeometryScriptCoordinateSpace : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshReadLOD
+struct FGeometryScriptMeshReadLOD
 {
 	GENERATED_BODY()
 public:
@@ -94,7 +96,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshWriteLOD
+struct FGeometryScriptMeshWriteLOD
 {
 	GENERATED_BODY()
 public:
@@ -113,7 +115,7 @@ public:
 
 // Holds simple shapes that can be used for collision
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSimpleCollision
+struct FGeometryScriptSimpleCollision
 {
 	GENERATED_BODY()
 
@@ -125,13 +127,13 @@ public:
 
 // A set of spheres used to represent a volume
 USTRUCT(BlueprintType, meta = (DisplayName = "Sphere Covering"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSphereCovering
+struct FGeometryScriptSphereCovering
 {
 	GENERATED_BODY()
 public:
 	TSharedPtr<UE::Geometry::FSphereCovering> Spheres;
 
-	void Reset();
+	UE_API void Reset();
 
 	// Required by TStructOpsTypeTraits interface
 	bool operator==(const FGeometryScriptSphereCovering& Other) const
@@ -157,7 +159,7 @@ struct TStructOpsTypeTraits<FGeometryScriptSphereCovering> : public TStructOpsTy
 
 // Settings to control the triangulation of simple collision primitives -- used for conversion to mesh or convex hull geometry
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSimpleCollisionTriangulationOptions
+struct FGeometryScriptSimpleCollisionTriangulationOptions
 {
 	GENERATED_BODY()
 public:
@@ -186,7 +188,7 @@ public:
 //
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptTriangle
+struct FGeometryScriptTriangle
 {
 	GENERATED_BODY()
 public:
@@ -202,7 +204,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptTrianglePoint
+struct FGeometryScriptTrianglePoint
 {
 	GENERATED_BODY()
 public:
@@ -221,7 +223,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptUVTriangle
+struct FGeometryScriptUVTriangle
 {
 	GENERATED_BODY()
 public:
@@ -243,7 +245,7 @@ public:
 //
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptColorFlags
+struct FGeometryScriptColorFlags
 {
 	GENERATED_BODY()
 public:
@@ -273,7 +275,7 @@ public:
  * The Default Layer always exists, Extended layers may or may not exist.
  */
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptGroupLayer
+struct FGeometryScriptGroupLayer
 {
 	GENERATED_BODY()
 public:
@@ -311,7 +313,7 @@ enum class EGeometryScriptIndexType : uint8
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Index List"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptIndexList
+struct FGeometryScriptIndexList
 {
 	GENERATED_BODY()
 
@@ -357,7 +359,7 @@ struct TStructOpsTypeTraits<FGeometryScriptIndexList> : public TStructOpsTypeTra
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Triangle List"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptTriangleList
+struct FGeometryScriptTriangleList
 {
 	GENERATED_BODY()
 public:
@@ -394,7 +396,7 @@ struct TStructOpsTypeTraits<FGeometryScriptTriangleList> : public TStructOpsType
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Scalar List"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptScalarList
+struct FGeometryScriptScalarList
 {
 	GENERATED_BODY()
 public:
@@ -432,7 +434,7 @@ struct TStructOpsTypeTraits<FGeometryScriptScalarList> : public TStructOpsTypeTr
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Vector List"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptVectorList
+struct FGeometryScriptVectorList
 {
 	GENERATED_BODY()
 public:
@@ -469,7 +471,7 @@ struct TStructOpsTypeTraits<FGeometryScriptVectorList> : public TStructOpsTypeTr
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "UV List"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptUVList
+struct FGeometryScriptUVList
 {
 	GENERATED_BODY()
 public:
@@ -507,7 +509,7 @@ struct TStructOpsTypeTraits<FGeometryScriptUVList> : public TStructOpsTypeTraits
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Color List"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptColorList
+struct FGeometryScriptColorList
 {
 	GENERATED_BODY()
 public:
@@ -544,7 +546,7 @@ struct TStructOpsTypeTraits<FGeometryScriptColorList> : public TStructOpsTypeTra
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "PolyPath"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptPolyPath
+struct FGeometryScriptPolyPath
 {
 	GENERATED_BODY()
 public:
@@ -584,7 +586,7 @@ struct TStructOpsTypeTraits<FGeometryScriptPolyPath> : public TStructOpsTypeTrai
 
 // A simple 2D Polygon with no holes
 USTRUCT(BlueprintType, meta = (DisplayName = "Simple Polygon"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSimplePolygon
+struct FGeometryScriptSimplePolygon
 {
 	GENERATED_BODY()
 public:
@@ -623,13 +625,13 @@ struct TStructOpsTypeTraits<FGeometryScriptSimplePolygon> : public TStructOpsTyp
 
 // A list of general polygons, which may have holes.
 USTRUCT(BlueprintType, meta = (DisplayName = "PolygonList"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptGeneralPolygonList
+struct FGeometryScriptGeneralPolygonList
 {
 	GENERATED_BODY()
 public:
 	TSharedPtr<TArray<UE::Geometry::FGeneralPolygon2d>> Polygons;
 
-	void Reset(int32 Num = 0);
+	UE_API void Reset(int32 Num = 0);
 
 	// Required by TStructOpsTypeTraits interface
 	bool operator==(const FGeometryScriptGeneralPolygonList& Other) const
@@ -660,7 +662,7 @@ struct TStructOpsTypeTraits<FGeometryScriptGeneralPolygonList> : public TStructO
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "DynamicMesh BVH Cache"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptDynamicMeshBVH
+struct FGeometryScriptDynamicMeshBVH
 {
 	GENERATED_BODY()
 public:
@@ -698,7 +700,7 @@ struct TStructOpsTypeTraits<FGeometryScriptDynamicMeshBVH> : public TStructOpsTy
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptRenderCaptureCamera
+struct FGeometryScriptRenderCaptureCamera
 {
 	GENERATED_BODY()
 
@@ -722,7 +724,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptRenderCaptureCamera
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptRenderCaptureCamerasForBoxOptions
+struct FGeometryScriptRenderCaptureCamerasForBoxOptions
 {
 	GENERATED_BODY()
 
@@ -792,7 +794,7 @@ enum class EGeometryScriptErrorType : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptDebugMessage
+struct FGeometryScriptDebugMessage
 {
 	GENERATED_BODY()
 public:
@@ -807,8 +809,8 @@ public:
 };
 
 
-UCLASS(BlueprintType, meta = (TestMetadata))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptDebug : public UObject
+UCLASS(MinimalAPI, BlueprintType, meta = (TestMetadata))
+class UGeometryScriptDebug : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -844,3 +846,5 @@ namespace Geometry
 	GEOMETRYSCRIPTINGCORE_API void AppendWarning(TArray<FGeometryScriptDebugMessage>* DebugMessages, EGeometryScriptErrorType WarningTypeIn, const FText& MessageIn);
 }
 }
+
+#undef UE_API

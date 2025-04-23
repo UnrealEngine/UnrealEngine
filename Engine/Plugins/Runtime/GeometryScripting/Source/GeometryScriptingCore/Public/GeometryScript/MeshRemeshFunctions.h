@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "MeshRemeshFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 
@@ -51,7 +53,7 @@ enum class EGeometryScriptRemeshSmoothingType : uint8
  * Standard Remeshing Options
  */
 USTRUCT(Blueprintable)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptRemeshOptions
+struct FGeometryScriptRemeshOptions
 {
 	GENERATED_BODY()
 public:
@@ -122,7 +124,7 @@ public:
  * Uniform Remeshing Options
  */
 USTRUCT(Blueprintable)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptUniformRemeshOptions
+struct FGeometryScriptUniformRemeshOptions
 {
 	GENERATED_BODY()
 public:
@@ -141,8 +143,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_Remeshing"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_RemeshingFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Remeshing"))
+class UGeometryScriptLibrary_RemeshingFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -152,7 +154,7 @@ public:
 	 * @warning this function can be quite expensive. The results may be non-deterministic, and are expected to change in future versions.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Simplification", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyUniformRemesh(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptRemeshOptions RemeshOptions,
@@ -160,3 +162,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

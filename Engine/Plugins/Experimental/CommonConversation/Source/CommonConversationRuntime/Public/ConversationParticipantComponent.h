@@ -7,6 +7,8 @@
 
 #include "ConversationParticipantComponent.generated.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 class UConversationInstance;
 struct FConversationNodeHandle;
 
@@ -16,13 +18,13 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnConversationStatusChanged, bool, 
  * Active conversation participants should have this component on them.
  * It keeps track of what conversations they are participating in (typically no more than one)
  */
-UCLASS(BlueprintType)
-class COMMONCONVERSATIONRUNTIME_API UConversationParticipantComponent : public UActorComponent
+UCLASS(MinimalAPI, BlueprintType)
+class UConversationParticipantComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
-	UConversationParticipantComponent();
+	UE_API UConversationParticipantComponent();
 
 	// Client and server notification of the conversation starting or ending
 	DECLARE_EVENT_OneParam(UConversationParticipantComponent, FConversationStatusChangedEvent, bool /*Started*/);
@@ -38,28 +40,28 @@ public:
 	FConversationTaskChoiceDataUpdatedEvent ConversationTaskChoiceDataUpdated;
 
 public:
-	void SendClientConversationMessage(const FConversationContext& Context, const FClientConversationMessagePayload& Payload);
-	virtual void SendClientUpdatedChoices(const FConversationContext& Context, const bool bForcedRefresh = false);
-	void SendClientRefreshedTaskChoiceData(const FConversationNodeHandle& Handle, const FConversationContext& Context);
+	UE_API void SendClientConversationMessage(const FConversationContext& Context, const FClientConversationMessagePayload& Payload);
+	UE_API virtual void SendClientUpdatedChoices(const FConversationContext& Context, const bool bForcedRefresh = false);
+	UE_API void SendClientRefreshedTaskChoiceData(const FConversationNodeHandle& Handle, const FConversationContext& Context);
 
 	UFUNCTION(BlueprintCallable, Category=Conversation)
-	void RequestServerAdvanceConversation(const FAdvanceConversationRequest& InChoicePicked);
+	UE_API void RequestServerAdvanceConversation(const FAdvanceConversationRequest& InChoicePicked);
 
 #if WITH_SERVER_CODE
-	void ServerNotifyConversationStarted(UConversationInstance* Conversation, FGameplayTag AsParticipant);
-	void ServerNotifyConversationEnded(UConversationInstance* Conversation, const FConversationParticipants& PreservedParticipants);
-	void ServerNotifyExecuteTaskAndSideEffects(const FConversationNodeHandle& Handle, const UConversationDatabase* Graph = nullptr);
-	void ServerForAllConversationsRefreshChoices(UConversationInstance* IgnoreConversation = nullptr);
-	void ServerForAllConversationsRefreshTaskChoiceData(const FConversationNodeHandle& Handle, UConversationInstance* IgnoreConversation /*= nullptr*/);
+	UE_API void ServerNotifyConversationStarted(UConversationInstance* Conversation, FGameplayTag AsParticipant);
+	UE_API void ServerNotifyConversationEnded(UConversationInstance* Conversation, const FConversationParticipants& PreservedParticipants);
+	UE_API void ServerNotifyExecuteTaskAndSideEffects(const FConversationNodeHandle& Handle, const UConversationDatabase* Graph = nullptr);
+	UE_API void ServerForAllConversationsRefreshChoices(UConversationInstance* IgnoreConversation = nullptr);
+	UE_API void ServerForAllConversationsRefreshTaskChoiceData(const FConversationNodeHandle& Handle, UConversationInstance* IgnoreConversation /*= nullptr*/);
 
 	/** Check if this actor is in a good state to start a conversation */
 	virtual bool ServerIsReadyToConverse() const { return true; }
 
 	/** Ask to this actor to change is state to be able to start a conversation */
-	virtual void ServerGetReadyToConverse();
+	UE_API virtual void ServerGetReadyToConverse();
 
 	/** Ask this actor to abort all active conversations */
-	void ServerAbortAllConversations();
+	UE_API void ServerAbortAllConversations();
 
 	FConversationMemory& GetParticipantMemory() { return ParticipantMemory; }
 
@@ -69,59 +71,59 @@ public:
 #endif
 
 	UFUNCTION(BlueprintCallable, Category=Conversation)
-	virtual FText GetParticipantDisplayName();
+	UE_API virtual FText GetParticipantDisplayName();
 
 	UFUNCTION(BlueprintCallable, Category = Conversation)
-	bool IsInActiveConversation() const;
+	UE_API bool IsInActiveConversation() const;
 
 public:
 
-	FConversationNodeHandle GetCurrentNodeHandle() const;
+	UE_API FConversationNodeHandle GetCurrentNodeHandle() const;
 
-	const FConversationParticipantEntry* GetParticipant(const FGameplayTag& ParticipantTag) const;
+	UE_API const FConversationParticipantEntry* GetParticipant(const FGameplayTag& ParticipantTag) const;
 
 	UFUNCTION(BlueprintPure, Category = Conversation)
-	AActor* GetParticipantActor(const FGameplayTag& ParticipantTag) const;
+	UE_API AActor* GetParticipantActor(const FGameplayTag& ParticipantTag) const;
 
 protected:
 	UFUNCTION(Server, Reliable)
-	void ServerAdvanceConversation(const FAdvanceConversationRequest& InChoicePicked);
+	UE_API void ServerAdvanceConversation(const FAdvanceConversationRequest& InChoicePicked);
 
 	UFUNCTION(Client, Reliable)
-	void ClientUpdateParticipants(const FConversationParticipants& InParticipants);
+	UE_API void ClientUpdateParticipants(const FConversationParticipants& InParticipants);
 
 	UFUNCTION(Client, Reliable)
-	void ClientExecuteTaskAndSideEffects(FConversationNodeHandle Handle, const UConversationDatabase* Graph = nullptr);
+	UE_API void ClientExecuteTaskAndSideEffects(FConversationNodeHandle Handle, const UConversationDatabase* Graph = nullptr);
 
 	UFUNCTION(Client, Reliable)
-	void ClientUpdateConversation(const FClientConversationMessagePayload& Message);
+	UE_API void ClientUpdateConversation(const FClientConversationMessagePayload& Message);
 
 	UFUNCTION(Client, Reliable)
-	void ClientUpdateConversationTaskChoiceData(FConversationNodeHandle Handle, const FClientConversationOptionEntry& OptionEntry);
+	UE_API void ClientUpdateConversationTaskChoiceData(FConversationNodeHandle Handle, const FClientConversationOptionEntry& OptionEntry);
 
 	UFUNCTION(Client, Reliable)
-	void ClientUpdateConversations(int32 InConversationsActive);
+	UE_API void ClientUpdateConversations(int32 InConversationsActive);
 
 	UFUNCTION(Client, Reliable)
-	void ClientStartConversation(const FConversationParticipants& InParticipants);
+	UE_API void ClientStartConversation(const FConversationParticipants& InParticipants);
 
 	UFUNCTION(Client, Reliable)
-	void ClientExitConversation(const FConversationParticipants& InParticipants);
+	UE_API void ClientExitConversation(const FConversationParticipants& InParticipants);
 
 protected:
 	UFUNCTION()
-	void OnRep_ConversationsActive(int32 OldConversationsActive);
+	UE_API void OnRep_ConversationsActive(int32 OldConversationsActive);
 
-	virtual void OnEnterConversationState();
-	virtual void OnLeaveConversationState();
-	virtual void OnConversationUpdated(const FClientConversationMessagePayload& Message);
+	UE_API virtual void OnEnterConversationState();
+	UE_API virtual void OnLeaveConversationState();
+	UE_API virtual void OnConversationUpdated(const FClientConversationMessagePayload& Message);
 
-	virtual void OnClientStartConversation(const FConversationParticipants& InParticipants);
-	virtual void OnClientExitConversation(const FConversationParticipants& InParticipants);
+	UE_API virtual void OnClientStartConversation(const FConversationParticipants& InParticipants);
+	UE_API virtual void OnClientExitConversation(const FConversationParticipants& InParticipants);
 
 #if WITH_SERVER_CODE
-	virtual void OnServerConversationStarted(UConversationInstance* Conversation, FGameplayTag AsParticipant);
-	virtual void OnServerConversationEnded(UConversationInstance* Conversation);
+	UE_API virtual void OnServerConversationStarted(UConversationInstance* Conversation, FGameplayTag AsParticipant);
+	UE_API virtual void OnServerConversationEnded(UConversationInstance* Conversation);
 #endif
 
 #if WITH_SERVER_CODE
@@ -168,3 +170,5 @@ private:
 };
 
 //////////////////////////////////////////////////////////////////////
+
+#undef UE_API

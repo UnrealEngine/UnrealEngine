@@ -6,6 +6,8 @@
 #include "InteractiveToolBuilder.h"
 #include "MultiSelectionMeshEditingTool.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UMultiSelectionMeshEditingTool;
 
 /**
@@ -13,42 +15,42 @@ class UMultiSelectionMeshEditingTool;
  * selection tools that define a common set of ToolTarget interfaces required
  * for editing meshes.
  */
-UCLASS(Transient, Abstract)
-class MODELINGCOMPONENTS_API UMultiSelectionMeshEditingToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+UCLASS(MinimalAPI, Transient, Abstract)
+class UMultiSelectionMeshEditingToolBuilder : public UInteractiveToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 	/** @return true if mesh sources can be found in the active selection */
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 	/** @return new Tool instance initialized with selected mesh source(s) */
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	/** @return new Tool instance. Override this in subclasses to build a different Tool class type */
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const PURE_VIRTUAL(UMultiSelectionMeshEditingToolBuilder::CreateNewTool, return nullptr; );
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const PURE_VIRTUAL(UMultiSelectionMeshEditingToolBuilder::CreateNewTool, return nullptr; );
 
 	/** Called by BuildTool to configure the Tool with the input mesh source(s) based on the SceneState */
-	virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const;
+	UE_API virtual void InitializeNewTool(UMultiSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
 /**
  * Multi Selection Mesh Editing tool base class.
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UMultiSelectionMeshEditingTool : public UMultiSelectionTool
+UCLASS(MinimalAPI)
+class UMultiSelectionMeshEditingTool : public UMultiSelectionTool
 {
 	GENERATED_BODY()
 public:
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-    virtual void OnShutdown(EToolShutdownType ShutdownType);
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+    UE_API virtual void OnShutdown(EToolShutdownType ShutdownType);
 
-	virtual void SetWorld(UWorld* World);
-	virtual UWorld* GetTargetWorld();
+	UE_API virtual void SetWorld(UWorld* World);
+	UE_API virtual UWorld* GetTargetWorld();
 
 	/**
 	 * Helper to find which targets share source data.
@@ -56,9 +58,11 @@ public:
 	 *
 	 * @return Array of indices, 1:1 with Targets, indicating the first index where a component target sharing the same source data appeared.
 	 */
-	bool GetMapToSharedSourceData(TArray<int32>& MapToFirstOccurrences);
+	UE_API bool GetMapToSharedSourceData(TArray<int32>& MapToFirstOccurrences);
 
 protected:
 	UPROPERTY()
 	TWeakObjectPtr<UWorld> TargetWorld = nullptr;
 };
+
+#undef UE_API

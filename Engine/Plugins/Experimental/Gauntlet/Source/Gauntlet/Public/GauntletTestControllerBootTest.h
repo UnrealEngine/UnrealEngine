@@ -5,14 +5,17 @@
 #include "GauntletTestController.h"
 #include "GauntletTestControllerBootTest.generated.h"
 
-UCLASS()
-class GAUNTLET_API UGauntletTestControllerBootTest : public UGauntletTestController
+#define UE_API GAUNTLET_API
+
+UCLASS(MinimalAPI)
+class UGauntletTestControllerBootTest : public UGauntletTestController
 {
 	GENERATED_BODY()
 
 protected:
 
 	virtual bool IsBootProcessComplete() const { return false; }
-	virtual void OnTick(float TimeDelta) override;
+	UE_API virtual void OnTick(float TimeDelta) override;
 };
 
+#undef UE_API

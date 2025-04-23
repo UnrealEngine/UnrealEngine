@@ -9,6 +9,8 @@
 
 #include "RevolveProperties.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UNewMeshMaterialProperties;
 PREDECLARE_GEOMETRY(class FCurveSweepOp);
 
@@ -53,8 +55,8 @@ enum class ERevolvePropertiesQuadSplit : uint8
 /**
  * Common properties for revolving a PolyPath to create a mesh.
  */
-UCLASS()
-class MESHMODELINGTOOLS_API URevolveProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class URevolveProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -183,7 +185,7 @@ public:
 	 *
 	 * CurveSweepOpOut.ProfileCurve and CurveSweepOpOut.bProfileCurveIsClosed must be initialized in advance.
 	 */
-	void ApplyToCurveSweepOp(const UNewMeshMaterialProperties& MaterialProperties,
+	UE_API void ApplyToCurveSweepOp(const UNewMeshMaterialProperties& MaterialProperties,
 		const FVector3d& RevolutionAxisOrigin, const FVector3d& RevolutionAxisDirection,
 		UE::Geometry::FCurveSweepOp& CurveSweepOpOut) const;
 
@@ -196,3 +198,5 @@ public:
 		int32 ClampedRevolutionDegreesWatcherIndex;
 		int32 RevolutionDegreesWatcherIndex;
 };
+
+#undef UE_API

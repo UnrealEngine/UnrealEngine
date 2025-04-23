@@ -13,6 +13,8 @@
 #include "SoundModulationParameter.h"
 #include "Stats/Stats.h"
 
+#define UE_API AUDIOMODULATION_API
+
 
 // Cycle stats for audio mixer
 DECLARE_STATS_GROUP(TEXT("AudioModulation"), STATGROUP_AudioModulation, STATCAT_Advanced);
@@ -25,77 +27,77 @@ namespace AudioModulation
 	// Forward Declarations
 	class FAudioModulationSystem;
 
-	class AUDIOMODULATION_API FAudioModulationManager : public IAudioModulationManager
+	class FAudioModulationManager : public IAudioModulationManager
 	{
 	public:
-		FAudioModulationManager();
-		virtual ~FAudioModulationManager();
+		UE_API FAudioModulationManager();
+		UE_API virtual ~FAudioModulationManager();
 
 		//~ Begin IAudioModulationManager implementation
-		virtual void Initialize(const FAudioPluginInitializationParams& InitializationParams) override;
-		virtual void OnAuditionEnd() override;
+		UE_API virtual void Initialize(const FAudioPluginInitializationParams& InitializationParams) override;
+		UE_API virtual void OnAuditionEnd() override;
 
 #if !UE_BUILD_SHIPPING
-		virtual void SetDebugBusFilter(const FString* InFilter);
-		virtual void SetDebugMixFilter(const FString* InFilter);
-		virtual void SetDebugMatrixEnabled(bool bInIsEnabled);
-		virtual void SetDebugGeneratorsEnabled(bool bInIsEnabled);
-		virtual void SetDebugGeneratorFilter(const FString* InFilter);
-		virtual void SetDebugGeneratorTypeFilter(const FString* InFilter, bool bInIsEnabled);
+		UE_API virtual void SetDebugBusFilter(const FString* InFilter);
+		UE_API virtual void SetDebugMixFilter(const FString* InFilter);
+		UE_API virtual void SetDebugMatrixEnabled(bool bInIsEnabled);
+		UE_API virtual void SetDebugGeneratorsEnabled(bool bInIsEnabled);
+		UE_API virtual void SetDebugGeneratorFilter(const FString* InFilter);
+		UE_API virtual void SetDebugGeneratorTypeFilter(const FString* InFilter, bool bInIsEnabled);
 
-		virtual bool OnPostHelp(FCommonViewportClient* ViewportClient, const TCHAR* Stream) override;
-		virtual int32 OnRenderStat(FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const UFont& Font, const FVector* ViewLocation, const FRotator* ViewRotation) override;
-		virtual bool OnToggleStat(FCommonViewportClient* ViewportClient, const TCHAR* Stream) override;
+		UE_API virtual bool OnPostHelp(FCommonViewportClient* ViewportClient, const TCHAR* Stream) override;
+		UE_API virtual int32 OnRenderStat(FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const UFont& Font, const FVector* ViewLocation, const FRotator* ViewRotation) override;
+		UE_API virtual bool OnToggleStat(FCommonViewportClient* ViewportClient, const TCHAR* Stream) override;
 #endif // !UE_BUILD_SHIPPING
 
-		virtual void ProcessModulators(const double InElapsed) override;
-		virtual void UpdateModulator(const USoundModulatorBase& InModulator) override;
+		UE_API virtual void ProcessModulators(const double InElapsed) override;
+		UE_API virtual void UpdateModulator(const USoundModulatorBase& InModulator) override;
 
 	protected:
-		virtual void RegisterModulator(Audio::FModulatorHandleId InHandleId, Audio::FModulatorId InModulatorId) override;
-		virtual bool GetModulatorValue(const Audio::FModulatorHandle& ModulatorHandle, float& OutValue) const override;
-		virtual bool GetModulatorValueThreadSafe(const Audio::FModulatorHandle& ModulatorHandle, float& OutValue) const override;
-		virtual void UnregisterModulator(const Audio::FModulatorHandle& InHandle) override;
+		UE_API virtual void RegisterModulator(Audio::FModulatorHandleId InHandleId, Audio::FModulatorId InModulatorId) override;
+		UE_API virtual bool GetModulatorValue(const Audio::FModulatorHandle& ModulatorHandle, float& OutValue) const override;
+		UE_API virtual bool GetModulatorValueThreadSafe(const Audio::FModulatorHandle& ModulatorHandle, float& OutValue) const override;
+		UE_API virtual void UnregisterModulator(const Audio::FModulatorHandle& InHandle) override;
 	//~ End IAudioModulationManager implementation
 
 	public:
 		UE_DEPRECATED(5.4, "Deactivation of modulators in this manner is now deprecated. Use USoundModulationDestination to safety activate and track a given modulator")
-		void ActivateBus(const USoundControlBus& InBus);
+		UE_API void ActivateBus(const USoundControlBus& InBus);
 
-		void ActivateBusMix(const USoundControlBusMix& InBusMix);
-
-		UE_DEPRECATED(5.4, "Deactivation of modulators in this manner is now deprecated. Use USoundModulationDestination to safety activate and track a given modulator")
-		void ActivateGenerator(const USoundModulationGenerator& InGenerator);
-
-		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f);
+		UE_API void ActivateBusMix(const USoundControlBusMix& InBusMix);
 
 		UE_DEPRECATED(5.4, "Deactivation of modulators in this manner is now deprecated. Use USoundModulationDestination to safety activate and track a given modulator")
-		void DeactivateBus(const USoundControlBus& InBus);
+		UE_API void ActivateGenerator(const USoundModulationGenerator& InGenerator);
 
-		void DeactivateBusMix(const USoundControlBusMix& InBusMix);
-		void DeactivateAllBusMixes();
+		UE_API USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f);
 
 		UE_DEPRECATED(5.4, "Deactivation of modulators in this manner is now deprecated. Use USoundModulationDestination to safety activate and track a given modulator")
-		void DeactivateGenerator(const USoundModulationGenerator& InGenerator);
+		UE_API void DeactivateBus(const USoundControlBus& InBus);
 
-		bool IsBusMixActive(const USoundControlBusMix& InBusMix);
+		UE_API void DeactivateBusMix(const USoundControlBusMix& InBusMix);
+		UE_API void DeactivateAllBusMixes();
 
-		void SaveMixToProfile(const USoundControlBusMix& InBusMix, const int32 InProfileIndex);
-		TArray<FSoundControlBusMixStage> LoadMixFromProfile(const int32 InProfileIndex, USoundControlBusMix& OutBusMix);
+		UE_DEPRECATED(5.4, "Deactivation of modulators in this manner is now deprecated. Use USoundModulationDestination to safety activate and track a given modulator")
+		UE_API void DeactivateGenerator(const USoundModulationGenerator& InGenerator);
 
-		void UpdateMix(const TArray<FSoundControlBusMixStage>& InStages, USoundControlBusMix& InOutMix, bool bInUpdateObject = false, float InFadeTime = -1.0f);
-		void UpdateMix(const USoundControlBusMix& InMix, float InFadeTime = -1.0f);
-		void UpdateMixByFilter(const FString& InAddressFilter, const TSubclassOf<USoundModulationParameter>& InParamClassFilter, USoundModulationParameter* InParamFilter, float Value, float FadeTime, USoundControlBusMix& InOutMix, bool bInUpdateObject = false);
+		UE_API bool IsBusMixActive(const USoundControlBusMix& InBusMix);
 
-		void SoloBusMix(const USoundControlBusMix& InBusMix);
+		UE_API void SaveMixToProfile(const USoundControlBusMix& InBusMix, const int32 InProfileIndex);
+		UE_API TArray<FSoundControlBusMixStage> LoadMixFromProfile(const int32 InProfileIndex, USoundControlBusMix& OutBusMix);
 
-		void SetGlobalBusMixValue(USoundControlBus& InBus, float InValue, float InFadeTime);
-		void ClearGlobalBusMixValue(const USoundControlBus& InBus, float InFadeTime);
-		void ClearAllGlobalBusMixValues(float InFadeTime);
+		UE_API void UpdateMix(const TArray<FSoundControlBusMixStage>& InStages, USoundControlBusMix& InOutMix, bool bInUpdateObject = false, float InFadeTime = -1.0f);
+		UE_API void UpdateMix(const USoundControlBusMix& InMix, float InFadeTime = -1.0f);
+		UE_API void UpdateMixByFilter(const FString& InAddressFilter, const TSubclassOf<USoundModulationParameter>& InParamClassFilter, USoundModulationParameter* InParamFilter, float Value, float FadeTime, USoundControlBusMix& InOutMix, bool bInUpdateObject = false);
 
-		float GetModulatorValueThreadSafe(uint32 ModulationID);
+		UE_API void SoloBusMix(const USoundControlBusMix& InBusMix);
 
-		FAudioModulationSystem& GetSystem();
+		UE_API void SetGlobalBusMixValue(USoundControlBus& InBus, float InValue, float InFadeTime);
+		UE_API void ClearGlobalBusMixValue(const USoundControlBus& InBus, float InFadeTime);
+		UE_API void ClearAllGlobalBusMixValues(float InFadeTime);
+
+		UE_API float GetModulatorValueThreadSafe(uint32 ModulationID);
+
+		UE_API FAudioModulationSystem& GetSystem();
 
 	private:
 		FAudioModulationSystem* ModSystem = nullptr;
@@ -106,7 +108,7 @@ namespace AudioModulation
 	AUDIOMODULATION_API void IterateModulationManagers(TFunctionRef<void(FAudioModulationManager&)> InFunction);
 } // namespace AudioModulation
 
-class AUDIOMODULATION_API FAudioModulationPluginFactory : public IAudioModulationFactory
+class FAudioModulationPluginFactory : public IAudioModulationFactory
 {
 public:
 	virtual const FName& GetDisplayName() const override
@@ -115,15 +117,17 @@ public:
 		return DisplayName;
 	}
 
-	virtual TAudioModulationPtr CreateNewModulationPlugin(FAudioDevice* OwningDevice) override;
+	UE_API virtual TAudioModulationPtr CreateNewModulationPlugin(FAudioDevice* OwningDevice) override;
 };
 
-class AUDIOMODULATION_API FAudioModulationModule : public IModuleInterface
+class FAudioModulationModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 private:
 	FAudioModulationPluginFactory ModulationPluginFactory;
 };
+
+#undef UE_API

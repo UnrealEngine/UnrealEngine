@@ -6,6 +6,8 @@
 #include "Interfaces/OnlineTitleFileInterface.h"
 #include "OnlineHotfixManager.generated.h"
 
+#define UE_API HOTFIX_API
+
 struct FCloudFileHeader;
 
 HOTFIX_API DECLARE_LOG_CATEGORY_EXTERN(LogHotfixManager, Display, All);
@@ -85,8 +87,8 @@ typedef FOnHotfixUpdatedFile::FDelegate FOnHotfixUpdatedFileDelegate;
  * The base implementation knows how to handle INI, PAK, and locres files.
  * NOTE: Each INI/PAK file must be prefixed by the platform name they are targeted at
  */
-UCLASS(Config=Engine)
-class HOTFIX_API UOnlineHotfixManager :
+UCLASS(MinimalAPI, Config=Engine)
+class UOnlineHotfixManager :
 	public UObject
 {
 	GENERATED_BODY()
@@ -199,58 +201,58 @@ protected:
 	/** Loaded hotfix contents that were not mapped to any known branch, but might be loaded later */
 	TMap<FName, TArray<TPair<FString, FString>>> DynamicHotfixContents;
 
-	virtual void Init();
-	virtual void Cleanup();
+	UE_API virtual void Init();
+	UE_API virtual void Cleanup();
 	/** Looks at each file returned via the hotfix and processes them */
-	EHotfixResult ApplyHotfix();
+	UE_API EHotfixResult ApplyHotfix();
 	/** Cleans up and fires the delegate indicating it's done */
-	void TriggerHotfixComplete(EHotfixResult HotfixResult);
+	UE_API void TriggerHotfixComplete(EHotfixResult HotfixResult);
 	/** Checks each file listed to see if it is a hotfix file to process */
-	void FilterHotfixFiles();
+	UE_API void FilterHotfixFiles();
 	/** Starts the async reading process for the hotfix files */
-	void ReadHotfixFiles();
+	UE_API void ReadHotfixFiles();
 	/** Unmounts any changed PAK files so they can be re-mounted after downloading */
-	void UnmountHotfixFiles();
+	UE_API void UnmountHotfixFiles();
 	/** Stores off the INI file for restoration later */
-	FConfigFileBackup& BackupIniFile(const FString& IniName, const FConfigFile* ConfigFile);
+	UE_API FConfigFileBackup& BackupIniFile(const FString& IniName, const FConfigFile* ConfigFile);
 	/** Restores any changed INI files to their default loaded state */
-	void RestoreBackupIniFiles();
+	UE_API void RestoreBackupIniFiles();
 	/** Builds the list of files that are different between two runs of the hotfix process */
-	void BuildHotfixFileListDeltas();
+	UE_API void BuildHotfixFileListDeltas();
 
 	/** Called once the list of hotfix files has been retrieved */
-	void OnEnumerateFilesComplete(bool bWasSuccessful, const FString& ErrorStr);
+	UE_API void OnEnumerateFilesComplete(bool bWasSuccessful, const FString& ErrorStr);
 	/** Called once the list of hotfix files has been retrieved and we only want to see if a hotfix is necessary */
-	void OnEnumerateFilesForAvailabilityComplete(bool bWasSuccessful, const FString& ErrorStr, FOnHotfixAvailableComplete InCompletionDelegate);
+	UE_API void OnEnumerateFilesForAvailabilityComplete(bool bWasSuccessful, const FString& ErrorStr, FOnHotfixAvailableComplete InCompletionDelegate);
 	/** Called as files are downloaded to determine when to apply the hotfix data */
-	void OnReadFileComplete(bool bWasSuccessful, const FString& FileName);
+	UE_API void OnReadFileComplete(bool bWasSuccessful, const FString& FileName);
 	/** Called as files are downloaded to provide progress notifications */
-	void OnReadFileProgress(const FString& FileName, uint64 BytesRead);
+	UE_API void OnReadFileProgress(const FString& FileName, uint64 BytesRead);
 
 	/** @return the config file entry for the ini file name in question */
-	FConfigFile* GetConfigFile(const FString& IniName);
-	FConfigBranch* GetBranch(const FString& IniName);
+	UE_API FConfigFile* GetConfigFile(const FString& IniName);
+	UE_API FConfigBranch* GetBranch(const FString& IniName);
 
 	/** @return the config cache key used to associate ini file entries within the config cache */
-	FString BuildConfigCacheKey(const FString& IniName);
+	UE_API FString BuildConfigCacheKey(const FString& IniName);
 	/** @return the config file name after stripping any extra info (platform, debug prefix, etc.) */
-	virtual FString GetStrippedConfigFileName(const FString& IniName);
+	UE_API virtual FString GetStrippedConfigFileName(const FString& IniName);
 
 	/** @return the human readable name of the file */
-	const FString GetFriendlyNameFromDLName(const FString& DLName) const;
+	UE_API const FString GetFriendlyNameFromDLName(const FString& DLName) const;
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
-	bool IsMapLoaded(const FString& MapName);
+	UE_API bool IsMapLoaded(const FString& MapName);
 
 	/** @return our current world */
-	UWorld* GetWorld() const override;
+	UE_API UWorld* GetWorld() const override;
 
 	/** Stop tracking hotfixed assets marked as garbage */
-	void StopTrackingInvalidHotfixedAssets();
+	UE_API void StopTrackingInvalidHotfixedAssets();
 
 	/** Hotfix a dynamic config branch that was just loaded */
-	void HotfixDynamicBranch(const FName& Tag, const FName& Branch, class FConfigModificationTracker* ModificationTracker);
+	UE_API void HotfixDynamicBranch(const FName& Tag, const FName& Branch, class FConfigModificationTracker* ModificationTracker);
 	
 protected:
 
@@ -264,7 +266,7 @@ protected:
 	 *
 	 * @return true if file is compatible, false otherwise
 	 */
-	bool IsCompatibleHotfixFile(const FString& InFilename, FString& OutFilename);
+	UE_API bool IsCompatibleHotfixFile(const FString& InFilename, FString& OutFilename);
 
 	/**
 	 * Override this method to look at the file information for any game specific hotfix processing
@@ -274,7 +276,7 @@ protected:
 	 *
 	 * @return true if the file needs some kind of processing, false to have hotfixing ignore the file
 	 */
-	virtual bool WantsHotfixProcessing(const FCloudFileHeader& FileHeader);
+	UE_API virtual bool WantsHotfixProcessing(const FCloudFileHeader& FileHeader);
 	/**
 	 * Called when a file needs custom processing (see above). Override this to provide your own processing methods
 	 *
@@ -282,7 +284,7 @@ protected:
 	 *
 	 * @return whether the file was successfully processed
 	 */
-	virtual bool ApplyHotfixProcessing(const FCloudFileHeader& FileHeader);
+	UE_API virtual bool ApplyHotfixProcessing(const FCloudFileHeader& FileHeader);
 	/**
 	 * Called prior to reading the file data.
 	 *
@@ -300,7 +302,7 @@ protected:
 	 *
 	 * @return whether the merging was successful or not
 	 */
-	virtual bool HotfixIniFile(const FString& FileName, const FString& IniData);
+	UE_API virtual bool HotfixIniFile(const FString& FileName, const FString& IniData);
 	/**
 	 * Override this to change the default PAK file handling:
 	 *		- mount PAK file immediately
@@ -310,7 +312,7 @@ protected:
 	 *
 	 * @return whether the mounting of the PAK file was successful or not
 	 */
-	virtual bool HotfixPakFile(const FCloudFileHeader& FileHeader);
+	UE_API virtual bool HotfixPakFile(const FCloudFileHeader& FileHeader);
 	/**
 	 * Override this to change the default INI file handling (merge whole INI files into the config cache)
 	 *
@@ -318,7 +320,7 @@ protected:
 	 *
 	 * @return whether the merging was successful or not
 	 */
-	virtual bool HotfixPakIniFile(const FString& FileName);
+	UE_API virtual bool HotfixPakIniFile(const FString& FileName);
 
 	/**
 	 * Override this to change the default caching directory
@@ -331,26 +333,26 @@ protected:
 	}
 
 	/** Notify used by CheckAvailability() */
-	virtual void OnHotfixAvailablityCheck(const TArray<FCloudFileHeader>& PendingChangedFiles, const TArray<FCloudFileHeader>& PendingRemoveFiles);
+	UE_API virtual void OnHotfixAvailablityCheck(const TArray<FCloudFileHeader>& PendingChangedFiles, const TArray<FCloudFileHeader>& PendingRemoveFiles);
 
 	/** Finds the header associated with the file name */
-	FCloudFileHeader* GetFileHeaderFromDLName(const FString& FileName);
+	UE_API FCloudFileHeader* GetFileHeaderFromDLName(const FString& FileName);
 
 	/** Fires the progress delegate with our updated progress */
-	void UpdateProgress(uint32 FileCount, uint64 UpdateSize);
+	UE_API void UpdateProgress(uint32 FileCount, uint64 UpdateSize);
 
 	virtual bool ShouldWarnAboutMissingWhenPatchingFromIni(const FString& AssetPath) const { return true; }
 
 	/** Called after any hotfixes are applied to apply last-second changes to certain asset types from .ini file data */
-	virtual void PatchAssetsFromIniFiles();
+	UE_API virtual void PatchAssetsFromIniFiles();
 	
 	/** Called after any hotfixes are applied to apply last-second changes to Config properties from .ini file data */
-	virtual void ReloadConfigsFromIniFiles();
+	UE_API virtual void ReloadConfigsFromIniFiles();
 
 	/** Used in PatchAssetsFromIniFiles to hotfix only a row in a table. 
 	 *  If ChangedTables is not null then HandleDataTableChanged will not be called and the caller should call it on the data tables in ChangedTables when they're ready to
 	 */
-	void HotfixRowUpdate(
+	UE_API void HotfixRowUpdate(
 		UObject* Asset,
 		const FString& AssetPath,
 		const FString& RowName,
@@ -363,7 +365,7 @@ protected:
 	/** Used in PatchAssetsFromIniFiles to hotfix a new row in a table.
 	 *  If ChangedTables is not null then HandleDataTableChanged will not be called and the caller should call it on the data tables in ChangedTables when they're ready to
 	 */
-	void HotfixAddRow(
+	UE_API void HotfixAddRow(
 		UObject* Asset,
 		const FString& AssetPath,
 		const FString& JsonData,
@@ -374,7 +376,7 @@ protected:
 	virtual void OnHotfixTableAddRow(UObject& Asset, const FName RowName) {}
 
 	/** Used in PatchAssetsFromIniFiles to hotfix an entire table. */
-	void HotfixTableUpdate(UObject* Asset, const FString& AssetPath, const FString& JsonData, TArray<FString>& ProblemStrings);
+	UE_API void HotfixTableUpdate(UObject* Asset, const FString& AssetPath, const FString& JsonData, TArray<FString>& ProblemStrings);
 
 	/** Called after modifying table values by HotfixRowUpdate() */
 	virtual void OnHotfixTableValueInt64(UObject& Asset, const FString& RowName, const FString& ColumnName, const int64& OldValue, const int64& NewValue) { }
@@ -385,23 +387,23 @@ protected:
 	virtual void OnHotfixTableValueObject(UObject& Asset, const FString& RowName, const FString& ColumnName, const UObject* OldValue, const UObject* NewValue) { }
 	virtual void OnHotfixTableValueSoftObject(UObject& Asset, const FString& RowName, const FString& ColumnName, const FSoftObjectPtr& OldValue, const FSoftObjectPtr& NewValue) { }
 
-	virtual bool ShouldPerformHotfix();
+	UE_API virtual bool ShouldPerformHotfix();
 
 	/** Allow the application to override the dedicated server filename prefix. */
-	virtual FString GetDedicatedServerPrefix() const;
+	UE_API virtual FString GetDedicatedServerPrefix() const;
 
 	/** Allow child classes to determine if specific assets should be hotfixed or not */
-	virtual bool ShouldHotfixAsset(const FString& AssetPath) const;
+	UE_API virtual bool ShouldHotfixAsset(const FString& AssetPath) const;
 
 #if !UE_BUILD_SHIPPING
 	/** Test function that applies a local file as if it were a hotfix. */
-	void ApplyLocalTestHotfix(FString Filename);
+	UE_API void ApplyLocalTestHotfix(FString Filename);
 #endif
 
 public:
-	UOnlineHotfixManager();
-	UOnlineHotfixManager(FVTableHelper& Helper);
-	virtual ~UOnlineHotfixManager();
+	UE_API UOnlineHotfixManager();
+	UE_API UOnlineHotfixManager(FVTableHelper& Helper);
+	UE_API virtual ~UOnlineHotfixManager();
 
 	/** Tells the hotfix manager which OSS to use. Uses the default if empty */
 	UPROPERTY(Config)
@@ -417,7 +419,7 @@ public:
 
 	/** Starts the fetching of hotfix data from the OnlineTitleFileInterface that is registered for this game */
 	UFUNCTION(BlueprintCallable, Category="Hotfix")
-	virtual void StartHotfixProcess();
+	UE_API virtual void StartHotfixProcess();
 
 	/** Array of objects that we're forcing to remain resident because we've applied live hotfixes and won't get an
 	    opportunity to reapply changes if the object is evicted from memory. */
@@ -430,10 +432,12 @@ public:
 	 *
 	 * @param InCompletionDelegate delegate to fire when the check is complete
 	 */
-	virtual void CheckAvailability(FOnHotfixAvailableComplete& InCompletionDelegate);
+	UE_API virtual void CheckAvailability(FOnHotfixAvailableComplete& InCompletionDelegate);
 
 	/** Factory method that returns the configured hotfix manager */
-	static UOnlineHotfixManager* Get(UWorld* World);
+	static UE_API UOnlineHotfixManager* Get(UWorld* World);
 
-	static void ReloadObjectsAffectedByConfigFile(const FString& IniDataFileName, const FString& IniData, const FString& ConfigFilename, TArray<FString>& ReloadedClassesPathNames, bool bUseLoadConfig);
+	static UE_API void ReloadObjectsAffectedByConfigFile(const FString& IniDataFileName, const FString& IniData, const FString& ConfigFilename, TArray<FString>& ReloadedClassesPathNames, bool bUseLoadConfig);
 };
+
+#undef UE_API

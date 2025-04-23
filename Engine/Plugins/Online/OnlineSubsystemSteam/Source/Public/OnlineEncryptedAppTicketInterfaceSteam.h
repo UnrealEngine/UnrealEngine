@@ -6,6 +6,8 @@
 #include "Delegates/DelegateCombinations.h"
 #include "OnlineSubsystemSteam.h"
 
+#define UE_API ONLINESUBSYSTEMSTEAM_API
+
 class FOnlineSubsystemSteam;
 enum class ESteamEncryptedAppTicketState;
 
@@ -29,12 +31,12 @@ enum class ESteamEncryptedAppTicketState;
  */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEncryptedAppTicketResponse, bool /*bEncryptedDataAvailable*/, int32 /*ResultCode*/);
 
-class ONLINESUBSYSTEMSTEAM_API FOnlineEncryptedAppTicketSteam :
+class FOnlineEncryptedAppTicketSteam :
 	public FSelfRegisteringExec
 {
 PACKAGE_SCOPE:
 	FOnlineEncryptedAppTicketSteam(FOnlineSubsystemSteam* InSubsystem);
-	virtual ~FOnlineEncryptedAppTicketSteam();
+	UE_API virtual ~FOnlineEncryptedAppTicketSteam();
 
 	/**
 	 * Callback function informed of a result of the latest successful call to RequestEncryptedAppTicket.
@@ -55,7 +57,7 @@ public:
 	 * @param SizeOfDataToEncrypt - Length of data to encrypt.
 	 * @return True on success, false on failure.
 	 */
-	bool RequestEncryptedAppTicket(void* DataToEncrypt, int SizeOfDataToEncrypt);
+	UE_API bool RequestEncryptedAppTicket(void* DataToEncrypt, int SizeOfDataToEncrypt);
 
 	/**
 	 * Retrieve encrypted data once it's available.
@@ -64,14 +66,14 @@ public:
 	 * @return True if the function call was successful, otherwise false.
 	 * @warning Only call this after OnDataEncryptResultDelegate has reported the data to be available.
 	 */
-	bool GetEncryptedAppTicket(TArray<uint8>& OutEncryptedData);
+	UE_API bool GetEncryptedAppTicket(TArray<uint8>& OutEncryptedData);
 
 	/* Attach to this delegate to get notified about the encrypted application ticket results. */
 	FOnEncryptedAppTicketResponse OnEncryptedAppTicketResultDelegate;
 
 protected:
 	// FSelfRegisteringExec
-	virtual bool Exec_Dev(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+	UE_API virtual bool Exec_Dev(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 
 private:
 
@@ -81,3 +83,5 @@ private:
 	/** Describes the state of the object. */
 	ESteamEncryptedAppTicketState TicketState;
 };
+
+#undef UE_API

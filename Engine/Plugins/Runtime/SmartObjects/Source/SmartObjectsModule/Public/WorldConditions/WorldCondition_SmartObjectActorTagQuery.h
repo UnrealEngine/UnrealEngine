@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,8 +6,10 @@
 #include "GameplayTagContainer.h"
 #include "WorldCondition_SmartObjectActorTagQuery.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FWorldCondition_SmartObjectActorTagQueryState
+struct FWorldCondition_SmartObjectActorTagQueryState
 {
 	GENERATED_BODY()
 	
@@ -18,7 +20,7 @@ struct SMARTOBJECTSMODULE_API FWorldCondition_SmartObjectActorTagQueryState
  * World condition to match tags of the Smart Object's owning Actor (which must implement IGameplayTagAssetInterface or have an AbilitySystemComponent).
  */
 USTRUCT(meta=(DisplayName="Match Gameplay tags on SmartObject actor"))
-struct SMARTOBJECTSMODULE_API FWorldCondition_SmartObjectActorTagQuery : public FSmartObjectWorldConditionBase
+struct FWorldCondition_SmartObjectActorTagQuery : public FSmartObjectWorldConditionBase
 {
 	GENERATED_BODY()
 
@@ -26,7 +28,7 @@ struct SMARTOBJECTSMODULE_API FWorldCondition_SmartObjectActorTagQuery : public 
 
 protected:
 #if WITH_EDITOR
-	virtual FText GetDescription() const override;
+	UE_API virtual FText GetDescription() const override;
 #endif
 
 	virtual TObjectPtr<const UStruct>* GetRuntimeStateType() const override
@@ -34,10 +36,10 @@ protected:
 		static TObjectPtr<const UStruct> Ptr{FStateType::StaticStruct()};
 		return &Ptr;
 	}
-	virtual bool Initialize(const UWorldConditionSchema& Schema) override;
-	virtual bool Activate(const FWorldConditionContext& Context) const override;
-	virtual FWorldConditionResult IsTrue(const FWorldConditionContext& Context) const override;
-	virtual void Deactivate(const FWorldConditionContext& Context) const override;
+	UE_API virtual bool Initialize(const UWorldConditionSchema& Schema) override;
+	UE_API virtual bool Activate(const FWorldConditionContext& Context) const override;
+	UE_API virtual FWorldConditionResult IsTrue(const FWorldConditionContext& Context) const override;
+	UE_API virtual void Deactivate(const FWorldConditionContext& Context) const override;
 
 	/** Smart Object's owning actor for which the tags must match the query. The Actor must implement IGameplayTagAssetInterface or have an AbilitySystemComponent. */
 	FWorldConditionContextDataRef SmartObjectActorRef;
@@ -47,3 +49,5 @@ public:
 	UPROPERTY(EditAnywhere, Category="Default")
 	FGameplayTagQuery TagQuery;
 };
+
+#undef UE_API

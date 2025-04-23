@@ -10,8 +10,8 @@
 #include "MeshSculptBrushOps.generated.h"
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UStandardSculptBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UStandardSculptBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -92,8 +92,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UViewAlignedSculptBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UViewAlignedSculptBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -182,8 +182,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API USculptMaxBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class USculptMaxBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:

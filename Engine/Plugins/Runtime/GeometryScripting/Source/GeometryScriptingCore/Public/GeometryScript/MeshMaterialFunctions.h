@@ -8,24 +8,26 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshMaterialFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_Materials"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshMaterialFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Materials"))
+class UGeometryScriptLibrary_MeshMaterialFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Enabled") int GetMaxMaterialID( UDynamicMesh* TargetMesh, bool& bHasMaterialIDs );
+	static UE_API UPARAM(DisplayName = "Enabled") int GetMaxMaterialID( UDynamicMesh* TargetMesh, bool& bHasMaterialIDs );
 
 	/**
 	* Enables per-triangle Material IDs on a mesh and initializes the values to 0. 
 	* If Target Mesh already has Material IDs, this function will do nothing.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	EnableMaterialIDs( UDynamicMesh* TargetMesh, UGeometryScriptDebug* Debug = nullptr );
 
 	/**
@@ -33,14 +35,14 @@ public:
 	* If Material IDs are not already enabled on the Target Mesh, this function will first enable them and then set the value.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ClearMaterialIDs( UDynamicMesh* TargetMesh, int ClearValue = 0, UGeometryScriptDebug* Debug = nullptr );
 
 	/**
 	* For all triangles with a Material ID matching the given value (From Material ID), update the Material ID to the new value (To Material ID).
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RemapMaterialIDs( 
 		UDynamicMesh* TargetMesh, 
 		int FromMaterialID,
@@ -57,7 +59,7 @@ public:
 	 * unless MissingMaterialID is set to a value >= 0, in which case MissingMaterialID will be assigned
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RemapToNewMaterialIDsByMaterial( 
 		UDynamicMesh* TargetMesh, 
 		const TArray<UMaterialInterface*>& FromMaterialList,
@@ -81,7 +83,7 @@ public:
 	 * @param bCompactDuplicateMaterials If true, materials from TargetMeshMaterials will only be added if they are not already in RequiredMaterials. If false, all TargetMeshMaterials are appended.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	RemapAndCombineMaterials(
 		UDynamicMesh* TargetMesh,
 		const TArray<UMaterialInterface*>& TargetMeshMaterials,
@@ -97,7 +99,7 @@ public:
 	 * If the mesh does not have Material IDs enabled or if the Triangle ID is not an element of the mesh, the value 0 will be returned and bIsValidTriangle will be false.
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Materials", meta=(ScriptMethod, DisplayName="Get Material ID Of Triangle"))
-	static UPARAM(DisplayName = "Material ID") int32
+	static UE_API UPARAM(DisplayName = "Material ID") int32
 	GetTriangleMaterialID( UDynamicMesh* TargetMesh, int TriangleID, bool& bIsValidTriangle );
 
 	/**
@@ -106,7 +108,7 @@ public:
 	* If Material IDs are not enabled on the TargetMesh no Material IDs will be added to the result list.
 	*/
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Materials", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetMaterialIDsOfTriangles(
 		UDynamicMesh* TargetMesh,
 		UPARAM(DisplayName = "Triangle ID List") FGeometryScriptIndexList TriangleIDList,
@@ -119,14 +121,14 @@ public:
 	* @warning if the mesh is not Triangle-Compact (eg GetHasTriangleIDGaps == false) then the returned list will also have the same gaps where the number -1 will be recorded for any missing Triangle IDs.
 	*/
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Materials", meta=(ScriptMethod, DisplayName="Get Material IDs Of All Triangles"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetAllTriangleMaterialIDs( UDynamicMesh* TargetMesh, FGeometryScriptIndexList& MaterialIDList, bool& bHasMaterialIDs );
 
 	/**
 	 * Populates Triangle ID List with the Triangle IDs of triangles that share the specified Material ID in the Target Mesh.
 	 */
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Selection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetTrianglesByMaterialID( 
 		UDynamicMesh* TargetMesh, 
 		int MaterialID,
@@ -138,7 +140,7 @@ public:
 	* If the Target Mesh does not have Material IDs enabled, or if the Triangle ID is not an element of the Target Mesh then bIsValidTriangle will be set to false.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod, DisplayName="Set Material ID On Triangle"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetTriangleMaterialID( 
 		UDynamicMesh* TargetMesh, 
 		int TriangleID, 
@@ -152,7 +154,7 @@ public:
 	* @param bDeferChangeNotifications if true, the UDynamicMesh does not emit a change event/signal for this modification.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod, DisplayName="Set Material IDs On All Triangles"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetAllTriangleMaterialIDs(
 		UDynamicMesh* TargetMesh,
 		UPARAM(DisplayName = "Triangle Material ID List") FGeometryScriptIndexList TriangleMaterialIDList,
@@ -166,7 +168,7 @@ public:
 	* @param bDeferChangeNotifications if true, the UDynamicMesh does not emit a change event/signal for this modification.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod, DisplayName="Set Material ID On Triangles"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetMaterialIDOnTriangles(
 		UDynamicMesh* TargetMesh,
 		UPARAM(DisplayName = "Triangle ID List") FGeometryScriptIndexList TriangleIDList,
@@ -180,7 +182,7 @@ public:
 	* @param bDeferChangeNotifications if true, the UDynamicMesh does not emit a change event/signal for this modification
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod, DisplayName="Set Material ID For Mesh Selection"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetMaterialIDForMeshSelection( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshSelection Selection,
@@ -196,7 +198,7 @@ public:
 	* @param bDeferChangeNotifications if true, the UDynamicMesh does not emit a change event/signal for this modification
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod, DisplayName = "Set PolyGroup Material ID"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetPolygroupMaterialID( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptGroupLayer GroupLayer,
@@ -211,7 +213,7 @@ public:
 	 * @param NumDeleted number of deleted triangles is returned here
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DeleteTrianglesByMaterialID( 
 		UDynamicMesh* TargetMesh, 
 		int MaterialID,
@@ -227,7 +229,7 @@ public:
 	 * @param bRemoveDuplicateMaterials Whether to also remove duplicate materials from the compacted list
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Materials", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CompactMaterialIDs( 
 		UDynamicMesh* TargetMesh, 
 		TArray<UMaterialInterface*> SourceMaterialList,
@@ -238,3 +240,5 @@ public:
 
 
 };
+
+#undef UE_API

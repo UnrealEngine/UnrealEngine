@@ -17,6 +17,8 @@
 #include "Mechanics/PlaneDistanceFromHitMechanic.h"
 #include "DrawPolygonTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 class UConstructionPlaneMechanic;
 class UCombinedTransformGizmo;
@@ -27,14 +29,14 @@ PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UDrawPolygonToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UDrawPolygonToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -81,13 +83,13 @@ enum class EDrawPolygonExtrudeMode : uint8
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UDrawPolygonToolStandardProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDrawPolygonToolStandardProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	UDrawPolygonToolStandardProperties();
+	UE_API UDrawPolygonToolStandardProperties();
 
 	/** Type of polygon to draw in the viewport */
 	UPROPERTY(EditAnywhere, NonTransactional, Category = Polygon, meta = (DisplayName = "Draw Mode"))
@@ -126,8 +128,8 @@ public:
 	float ExtrudeHeight = 100.0f;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UDrawPolygonToolSnapProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDrawPolygonToolSnapProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -173,22 +175,22 @@ public:
 /**
  * This tool allows the user to draw and extrude 2D polygons
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UDrawPolygonTool : public UInteractiveTool, public IClickSequenceBehaviorTarget, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UDrawPolygonTool : public UInteractiveTool, public IClickSequenceBehaviorTarget, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
-	UDrawPolygonTool();
+	UE_API UDrawPolygonTool();
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
@@ -196,26 +198,26 @@ public:
 
 	// IClickSequenceBehaviorTarget implementation
 
-	virtual void OnBeginSequencePreview(const FInputDeviceRay& ClickPos) override;
-	virtual bool CanBeginClickSequence(const FInputDeviceRay& ClickPos) override;
-	virtual void OnBeginClickSequence(const FInputDeviceRay& ClickPos) override;
-	virtual void OnNextSequencePreview(const FInputDeviceRay& ClickPos) override;
-	virtual bool OnNextSequenceClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnTerminateClickSequence() override;
-	virtual bool RequestAbortClickSequence() override;
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnBeginSequencePreview(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual bool CanBeginClickSequence(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnBeginClickSequence(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnNextSequencePreview(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual bool OnNextSequenceClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnTerminateClickSequence() override;
+	UE_API virtual bool RequestAbortClickSequence() override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	// polygon drawing functions
-	virtual void ResetPolygon();
-	virtual void UpdatePreviewVertex(const FVector3d& PreviewVertex);
-	virtual void AppendVertex(const FVector3d& Vertex);
-	virtual bool FindDrawPlaneHitPoint(const FInputDeviceRay& ClickPos, FVector3d& HitPosOut);
-	virtual void EmitCurrentPolygon();
+	UE_API virtual void ResetPolygon();
+	UE_API virtual void UpdatePreviewVertex(const FVector3d& PreviewVertex);
+	UE_API virtual void AppendVertex(const FVector3d& Vertex);
+	UE_API virtual bool FindDrawPlaneHitPoint(const FInputDeviceRay& ClickPos, FVector3d& HitPosOut);
+	UE_API virtual void EmitCurrentPolygon();
 
-	virtual void BeginInteractiveExtrude();
-	virtual void EndInteractiveExtrude();
+	UE_API virtual void BeginInteractiveExtrude();
+	UE_API virtual void EndInteractiveExtrude();
 
-	virtual void ApplyUndoPoints(const TArray<FVector3d>& ClickPointsIn, const TArray<FVector3d>& PolygonVerticesIn);
+	UE_API virtual void ApplyUndoPoints(const TArray<FVector3d>& ClickPointsIn, const TArray<FVector3d>& PolygonVerticesIn);
 
 	void SetInitialDrawFrame(UE::Geometry::FFrame3d Frame)
 	{
@@ -223,7 +225,7 @@ public:
 	}
 
 	// IInteractiveToolManageGeometrySelectionAPI - enables restoration of previous selection when applicable
-	virtual bool IsInputSelectionValidOnOutput() override;
+	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 
 
 protected:
@@ -262,10 +264,10 @@ protected:
 	TObjectPtr<UPreviewMesh> PreviewMesh;
 	
 	// called on PlaneMechanic.OnPlaneChanged
-	void PlaneTransformChanged();
+	UE_API void PlaneTransformChanged();
 
 	// whether to allow the draw plane to be updated in the UI -- returns false if there is an in-progress shape relying on the current draw plane
-	bool AllowDrawPlaneUpdates();
+	UE_API bool AllowDrawPlaneUpdates();
 
 	// polygon drawing
 
@@ -277,7 +279,7 @@ protected:
 	TArray<FVector3d> FixedPolygonClickPoints;
 
 	// can close poly if current segment intersects existing segment
-	bool UpdateSelfIntersection();
+	UE_API bool UpdateSelfIntersection();
 	bool bHaveSelfIntersection;
 	int SelfIntersectSegmentIdx;
 	FVector3d SelfIntersectionPoint;
@@ -292,8 +294,8 @@ protected:
 	ToolSceneQueriesUtil::FSnapGeometry LastSnapGeometry;
 	FVector3d LastGridSnapPoint;
 
-	void GetPolygonParametersFromFixedPoints(const TArray<FVector3d>& FixedPoints, FVector2d& FirstReferencePt, FVector2d& BoxSize, double& YSign, double& AngleRad);
-	void GenerateFixedPolygon(const TArray<FVector3d>& FixedPoints, TArray<FVector3d>& VerticesOut, TArray<TArray<FVector3d>>& HolesVerticesOut);
+	UE_API void GetPolygonParametersFromFixedPoints(const TArray<FVector3d>& FixedPoints, FVector2d& FirstReferencePt, FVector2d& BoxSize, double& YSign, double& AngleRad);
+	UE_API void GenerateFixedPolygon(const TArray<FVector3d>& FixedPoints, TArray<FVector3d>& VerticesOut, TArray<TArray<FVector3d>>& HolesVerticesOut);
 
 
 	// extrusion control
@@ -302,7 +304,7 @@ protected:
 	bool bHasSavedExtrudeHeight = false;
 	float SavedExtrudeHeight;
 
-	void UpdateLivePreview();
+	UE_API void UpdateLivePreview();
 	bool bPreviewUpdatePending;
 
 	UPROPERTY()
@@ -315,17 +317,17 @@ protected:
 	TObjectPtr<UConstructionPlaneMechanic> PlaneMechanic = nullptr;
 
 	/** Generate extruded meshes.  Returns true on success. */
-	bool GeneratePolygonMesh(const TArray<FVector3d>& Polygon, const TArray<TArray<FVector3d>>& PolygonHoles, FDynamicMesh3* ResultMeshOut, UE::Geometry::FFrame3d& WorldFrameOut, bool bIncludePreviewVtx, double ExtrudeDistance, bool bExtrudeSymmetric);
+	UE_API bool GeneratePolygonMesh(const TArray<FVector3d>& Polygon, const TArray<TArray<FVector3d>>& PolygonHoles, FDynamicMesh3* ResultMeshOut, UE::Geometry::FFrame3d& WorldFrameOut, bool bIncludePreviewVtx, double ExtrudeDistance, bool bExtrudeSymmetric);
 
 
 	// user feedback messages
-	void ShowStartupMessage();
-	void ShowExtrudeMessage();
+	UE_API void ShowStartupMessage();
+	UE_API void ShowExtrudeMessage();
 
 
 	friend class FDrawPolygonStateChange;
 	int32 CurrentCurveTimestamp = 1;
-	void UndoCurrentOperation(const TArray<FVector3d>& ClickPointsIn, const TArray<FVector3d>& PolygonVerticesIn);
+	UE_API void UndoCurrentOperation(const TArray<FVector3d>& ClickPointsIn, const TArray<FVector3d>& PolygonVerticesIn);
 	bool CheckInCurve(int32 Timestamp) const { return CurrentCurveTimestamp == Timestamp; }
 private:
 	// if the drawn path is incomplete upon 'Accept' of the tool, no mesh should be created and the
@@ -337,7 +339,7 @@ private:
 
 // Change event used by DrawPolygonTool to undo draw state.
 // Currently does not redo.
-class MESHMODELINGTOOLS_API FDrawPolygonStateChange : public FToolCommandChange
+class FDrawPolygonStateChange : public FToolCommandChange
 {
 public:
 	bool bHaveDoneUndo = false;
@@ -354,7 +356,9 @@ public:
 	{
 	}
 	virtual void Apply(UObject* Object) override {}
-	virtual void Revert(UObject* Object) override;
-	virtual bool HasExpired(UObject* Object) const override;
-	virtual FString ToString() const override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual bool HasExpired(UObject* Object) const override;
+	UE_API virtual FString ToString() const override;
 };
+
+#undef UE_API

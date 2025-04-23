@@ -7,6 +7,8 @@
 
 #include "TriangulateCurvesOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 class USplineComponent;
 
 UENUM()
@@ -89,7 +91,7 @@ class FDynamicMesh3;
 /**
  * FTriangulateCurvesOp triangulates polygons/paths generated from USplineComponent inputs.
  */
-class MODELINGOPERATORS_API FTriangulateCurvesOp : public FDynamicMeshOperator
+class FTriangulateCurvesOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FTriangulateCurvesOp() {}
@@ -99,14 +101,14 @@ public:
 	//
 
 	// Sample a spline with the given ErrorTolerance and add it as a curve
-	void AddSpline(USplineComponent* Spline, double ErrorTolerance);
+	UE_API void AddSpline(USplineComponent* Spline, double ErrorTolerance);
 
 	// Add a curve in world space
 	// @param WorldSpaceVertices The vertices of the curve, in world space
 	// @param bClosed Whether the curve is closed, i.e. should include an edge from the last vertex back to the first vertex
 	// @param ReferenceTransform The transform that would take the curve vertices from local space to world space
 	// Note: The first curve's Reference Transform is used as the local reference frame for the triangulation, and will be the operator's Result Transform
-	void AddWorldCurve(TArrayView<const FVector3d> WorldSpaceVertices, bool bClosed, const FTransform& ReferenceTransform);
+	UE_API void AddWorldCurve(TArrayView<const FVector3d> WorldSpaceVertices, bool bClosed, const FTransform& ReferenceTransform);
 
 	//
 	// Parameters
@@ -141,7 +143,7 @@ public:
 	//
 	// FDynamicMeshOperator interface 
 	//
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 private:
 
@@ -157,7 +159,9 @@ private:
 	// Local to World transform of the first path
 	FTransform FirstPathTransform;
 
-	void ApplyThickness(double UseUVScaleFactor);
+	UE_API void ApplyThickness(double UseUVScaleFactor);
 };
 
 }} // end UE::Geometry
+
+#undef UE_API

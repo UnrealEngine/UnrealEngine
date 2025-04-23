@@ -27,6 +27,8 @@
 
 #include "MeshVertexPaintTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UMeshElementsVisualizer;
 class UVertexColorPaintBrushOpProps;
 class UVertexColorSmoothBrushOpProps;
@@ -36,18 +38,18 @@ struct FMeshDescription;
 /**
  * Tool Builder
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshVertexPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UMeshVertexPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual void InitializeNewTool(UMeshSurfacePointTool* NewTool, const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(UMeshSurfacePointTool* NewTool, const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -165,8 +167,8 @@ enum class EMeshVertexPaintMaterialMode : uint8
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UVertexPaintBasicProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVertexPaintBasicProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -220,8 +222,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UVertexPaintBrushFilterProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UVertexPaintBrushFilterProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -299,8 +301,8 @@ enum class EMeshVertexPaintToolActions
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshVertexPaintToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshVertexPaintToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -309,13 +311,13 @@ public:
 
 	void Initialize(UMeshVertexPaintTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	void PostAction(EMeshVertexPaintToolActions Action);
+	UE_API void PostAction(EMeshVertexPaintToolActions Action);
 };
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshVertexPaintToolQuickActions : public UMeshVertexPaintToolActionPropertySet
+UCLASS(MinimalAPI)
+class UMeshVertexPaintToolQuickActions : public UMeshVertexPaintToolActionPropertySet
 {
 	GENERATED_BODY()
 
@@ -400,8 +402,8 @@ enum class EMeshVertexPaintToolUtilityOperations
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshVertexPaintToolUtilityActions : public UMeshVertexPaintToolActionPropertySet
+UCLASS(MinimalAPI)
+class UMeshVertexPaintToolUtilityActions : public UMeshVertexPaintToolActionPropertySet
 {
 	GENERATED_BODY()
 
@@ -467,7 +469,7 @@ public:
 /**
  * FCommandChange for Vertex Color changes
  */
-class MESHMODELINGTOOLS_API FMeshVertexColorPaintChange : public TCustomIndexedValuesChange<FVector4f, int32>
+class FMeshVertexColorPaintChange : public TCustomIndexedValuesChange<FVector4f, int32>
 {
 public:
 	virtual FString ToString() const override
@@ -482,33 +484,33 @@ public:
 /**
  * Mesh Vertex Color Painting TOol
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshVertexPaintTool : public UMeshSculptToolBase, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UMeshVertexPaintTool : public UMeshSculptToolBase, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
-	void SetGeometrySelection(const UE::Geometry::FGeometrySelection& SelectionIn);
+	UE_API void SetGeometrySelection(const UE::Geometry::FGeometrySelection& SelectionIn);
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 	virtual bool CanAccept() const override { return true; }
 
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	bool IsInBrushSubMode() const;
+	UE_API bool IsInBrushSubMode() const;
 
-	virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
+	UE_API virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -539,16 +541,16 @@ private:
 	TObjectPtr<UVertexColorPaintBrushOpProps> EraseBrushOpProperties;
 
 public:
-	void FloodFillColorAction(FLinearColor Color);
+	UE_API void FloodFillColorAction(FLinearColor Color);
 
 
 	
-	void SetTrianglesToVertexColor(const TArray<int32>& Triangles, const FLinearColor& ToColor);
-	void SetTrianglesToVertexColor(const TSet<int32>& Triangles, const FLinearColor& ToColor);
+	UE_API void SetTrianglesToVertexColor(const TArray<int32>& Triangles, const FLinearColor& ToColor);
+	UE_API void SetTrianglesToVertexColor(const TSet<int32>& Triangles, const FLinearColor& ToColor);
 
-	bool HaveVisibilityFilter() const;
-	void ApplyVisibilityFilter(const TArray<int32>& Triangles, TArray<int32>& VisibleTriangles);
-	void ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<int32>& ROIBuffer, TArray<int32>& OutputBuffer);
+	UE_API bool HaveVisibilityFilter() const;
+	UE_API void ApplyVisibilityFilter(const TArray<int32>& Triangles, TArray<int32>& VisibleTriangles);
+	UE_API void ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<int32>& ROIBuffer, TArray<int32>& OutputBuffer);
 
 protected:
 	// UMeshSculptToolBase API
@@ -556,14 +558,14 @@ protected:
 	virtual FDynamicMesh3* GetBaseMesh() { check(false); return nullptr; }
 	virtual const FDynamicMesh3* GetBaseMesh() const { check(false); return nullptr; }
 
-	virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
-	virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) override;
+	UE_API virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
+	UE_API virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) override;
 
-	virtual void OnBeginStroke(const FRay& WorldRay) override;
-	virtual void OnEndStroke() override;
-	virtual void OnCancelStroke() override;
+	UE_API virtual void OnBeginStroke(const FRay& WorldRay) override;
+	UE_API virtual void OnEndStroke() override;
+	UE_API virtual void OnCancelStroke() override;
 
-	virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
+	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
 	// end UMeshSculptToolBase API
 
 
@@ -573,7 +575,7 @@ protected:
 	//
 
 public:
-	virtual void RequestAction(EMeshVertexPaintToolActions ActionType);
+	UE_API virtual void RequestAction(EMeshVertexPaintToolActions ActionType);
 
 	UPROPERTY()
 	TObjectPtr<UMeshVertexPaintToolQuickActions> QuickActions;
@@ -583,20 +585,20 @@ public:
 	UPROPERTY()
 	TObjectPtr<UMeshVertexPaintToolUtilityActions> UtilityActions;
 	
-	void ApplyCurrentUtilityAction();
-	void BlendAllSeams();
-	void FillChannels();
-	void InvertChannels();
-	void CopyChannelToChannel();
-	void SwapChannels();
-	void CopyFromWeightMap();
-	void CopyToOtherLODs();
-	void CopyToSpecificLOD();
+	UE_API void ApplyCurrentUtilityAction();
+	UE_API void BlendAllSeams();
+	UE_API void FillChannels();
+	UE_API void InvertChannels();
+	UE_API void CopyChannelToChannel();
+	UE_API void SwapChannels();
+	UE_API void CopyFromWeightMap();
+	UE_API void CopyToOtherLODs();
+	UE_API void CopyToSpecificLOD();
 
 protected:
 	bool bHavePendingAction = false;
 	EMeshVertexPaintToolActions PendingAction;
-	virtual void ApplyAction(EMeshVertexPaintToolActions ActionType);
+	UE_API virtual void ApplyAction(EMeshVertexPaintToolActions ActionType);
 
 
 
@@ -608,7 +610,7 @@ public:
 	TObjectPtr<UPolyLassoMarqueeMechanic> PolyLassoMechanic;
 
 protected:
-	void OnPolyLassoFinished(const FCameraPolyLasso& Lasso, bool bCanceled);
+	UE_API void OnPolyLassoFinished(const FCameraPolyLasso& Lasso, bool bCanceled);
 
 
 	//
@@ -627,7 +629,7 @@ protected:
 	TObjectPtr<UMeshElementsVisualizer> MeshElementsDisplay;
 
 	// realtime visualization
-	void OnDynamicMeshComponentChanged();
+	UE_API void OnDynamicMeshComponentChanged();
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
 	EMeshLODIdentifier SourceLOD;
@@ -638,25 +640,25 @@ protected:
 	UE::Geometry::FDynamicMeshColorOverlay* GetActiveColorOverlay() const { return ActiveColorOverlay; }
 
 	TUniquePtr<UE::Geometry::FPolygroupSet> ActiveGroupSet;
-	void OnSelectedGroupLayerChanged();
-	void UpdateActiveGroupLayer();
+	UE_API void OnSelectedGroupLayerChanged();
+	UE_API void UpdateActiveGroupLayer();
 
-	void UpdateSubToolType(EMeshVertexPaintInteractionType NewType);
-	void UpdateBrushType(EMeshVertexPaintBrushType BrushType);
-	void UpdateSecondaryBrushType(EMeshVertexPaintSecondaryActionType NewType);
-	void UpdateVertexPaintMaterialMode();
+	UE_API void UpdateSubToolType(EMeshVertexPaintInteractionType NewType);
+	UE_API void UpdateBrushType(EMeshVertexPaintBrushType BrushType);
+	UE_API void UpdateSecondaryBrushType(EMeshVertexPaintSecondaryActionType NewType);
+	UE_API void UpdateVertexPaintMaterialMode();
 
 	TSet<int32> AccumulatedTriangleROI;
 	bool bUndoUpdatePending = false;
 	TArray<int> NormalsBuffer;
-	void WaitForPendingUndoRedo();
+	UE_API void WaitForPendingUndoRedo();
 
 	TArray<int> TempROIBuffer;
 	TArray<int> VertexROI;
 	TArray<bool> VisibilityFilterBuffer;
 	TSet<int> TempVertexSet;
 	TSet<int> TriangleROI;
-	void UpdateROI(const FSculptBrushStamp& CurrentStamp);
+	UE_API void UpdateROI(const FSculptBrushStamp& CurrentStamp);
 
 	// in Mix blending mode we need to accumulate each stroke in a fully separate buffer and blend it
 	// with the background colors. So we need that buffer and also save initial colors
@@ -665,8 +667,8 @@ protected:
 
 	EMeshVertexPaintBrushType PendingStampType = EMeshVertexPaintBrushType::Paint;
 
-	bool UpdateStampPosition(const FRay& WorldRay);
-	bool ApplyStamp();
+	UE_API bool UpdateStampPosition(const FRay& WorldRay);
+	UE_API bool ApplyStamp();
 
 	// initial code here was ported from MeshVertexSculptTool, which requires an Octree. However since
 	// mesh shape is static, we can actually use an AABBTree, and in one case a required query (nearest-point)
@@ -674,7 +676,7 @@ protected:
 	UE::Geometry::FDynamicMeshOctree3 Octree;
 	UE::Geometry::FDynamicMeshAABBTree3 AABBTree;
 
-	bool UpdateBrushPosition(const FRay& WorldRay);
+	UE_API bool UpdateBrushPosition(const FRay& WorldRay);
 
 	bool GetInEraseStroke()
 	{
@@ -691,22 +693,22 @@ protected:
 	TSet<int32> ROIElementSet;
 	TArray<int32> ROIElementBuffer;
 	TArray<FVector4f> ROIColorBuffer;
-	void InitializeElementROIFromTriangleROI(const TArray<int32>& TriangleROI, bool bInitializeFlatBuffers);
-	bool SyncMeshWithColorBuffer(FDynamicMesh3* Mesh);
+	UE_API void InitializeElementROIFromTriangleROI(const TArray<int32>& TriangleROI, bool bInitializeFlatBuffers);
+	UE_API bool SyncMeshWithColorBuffer(FDynamicMesh3* Mesh);
 
 	TUniquePtr<TIndexedValuesChangeBuilder<FVector4f, FMeshVertexColorPaintChange>> ActiveChangeBuilder;
-	void BeginChange();
-	void EndChange();
-	void ExternalUpdateValues(const TArray<int32>& ElementIDs, const TArray<FVector4f>& NewValues);
+	UE_API void BeginChange();
+	UE_API void EndChange();
+	UE_API void ExternalUpdateValues(const TArray<int32>& ElementIDs, const TArray<FVector4f>& NewValues);
 
-	FColor GetColorForGroup(int32 GroupID);
-	void ApplyChannelFilter(const FVector4f& CurColor, FVector4f& NewColor);
-	void OnChannelFilterModified();
+	UE_API FColor GetColorForGroup(int32 GroupID);
+	UE_API void ApplyChannelFilter(const FVector4f& CurColor, FVector4f& NewColor);
+	UE_API void OnChannelFilterModified();
 
 	TArray<FVector3d> TriNormals;
 	TArray<int32> UVSeamEdges;
 	TArray<int32> NormalSeamEdges;
-	void PrecomputeFilterData();
+	UE_API void PrecomputeFilterData();
 
 
 protected:
@@ -718,8 +720,9 @@ protected:
 private:
 	TOptional<UE::Geometry::FGeometrySelection> GeometrySelection;
 	TSet<int32> SelectionTids;
-	bool ShouldFilterTrianglesBySelection() const;
+	UE_API bool ShouldFilterTrianglesBySelection() const;
 };
 
 
 
+#undef UE_API

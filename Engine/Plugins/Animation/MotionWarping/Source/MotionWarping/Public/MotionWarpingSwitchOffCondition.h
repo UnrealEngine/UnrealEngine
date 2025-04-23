@@ -5,11 +5,13 @@
 #include "RootMotionModifier.h"
 #include "MotionWarpingSwitchOffCondition.generated.h"
 
+#define UE_API MOTIONWARPING_API
+
 class UMotionWarpingSwitchOffCondition;
 struct FMotionWarpingTarget;
 
 USTRUCT(BlueprintType)
-struct MOTIONWARPING_API FSwitchOffConditionData
+struct FSwitchOffConditionData
 {
 	GENERATED_BODY()
 
@@ -33,7 +35,7 @@ struct MOTIONWARPING_API FSwitchOffConditionData
 	UPROPERTY(BlueprintReadWrite, Category = "Defaults")
 	TArray<TObjectPtr<UMotionWarpingSwitchOffCondition>> SwitchOffConditions;
 
-	void SetMotionWarpingTarget(const FMotionWarpingTarget* MotionWarpingTarget);
+	UE_API void SetMotionWarpingTarget(const FMotionWarpingTarget* MotionWarpingTarget);
 };
 
 /**Result of switch off condition.*/
@@ -54,8 +56,8 @@ enum class ESwitchOffConditionEffect : uint8
 	PauseRootMotion UMETA(DisplayName = "Pause Root Motion")
 };
 
-UCLASS(Abstract, EditInlineNew, ClassGroup = MotionWarping)
-class MOTIONWARPING_API UMotionWarpingSwitchOffCondition : public UObject
+UCLASS(MinimalAPI, Abstract, EditInlineNew, ClassGroup = MotionWarping)
+class UMotionWarpingSwitchOffCondition : public UObject
 {
 	GENERATED_BODY()
 
@@ -73,26 +75,26 @@ public:
 	 *	@param InTargetActor Target actor used for calculating switch off condition result
 	 */
 	ESwitchOffConditionEffect GetEffect() const { return Effect; }
-	bool Check() const;
+	UE_API bool Check() const;
 	
 	/**
 	 * If bUseWarpTargetAsTargetLocation is true, this will return target FMotionWarpingTarget location.
 	 * If bUseWarpTargetAsTargetLocation is false, this will return target actor location.
 	 */
-	FVector GetTargetLocation() const;
+	UE_API FVector GetTargetLocation() const;
 
 	/**
 	 * Set warp target as context for calculating switch off condition result
 	 * if bUseWarpTargetAsTargetLocation is set to true
 	 */
-	virtual void SetWarpTargetForDestination(const FMotionWarpingTarget* InMotionWarpingTarget);
+	UE_API virtual void SetWarpTargetForDestination(const FMotionWarpingTarget* InMotionWarpingTarget);
 	virtual bool OnCheck() const { return false; }
 
 	/**
 	 * Extra information used for debugging, if CVAR MotionWarping.Debug.SwitchOffCondition is true
 	 */
 	virtual FString ExtraDebugInfo() const { return FString(); }
-	virtual bool IsConditionValid() const;
+	UE_API virtual bool IsConditionValid() const;
 
 	virtual void SetOwnerActor(const AActor* InOwnerActor) { OwnerActor = InOwnerActor; }
 	virtual void SetTargetActor(const AActor* InTargetActor) { TargetActor = InTargetActor; }
@@ -322,3 +324,5 @@ public:
 		UPARAM(DisplayName = "Target Location")						FVector InTargetLocation,
 		UPARAM(DisplayName = "Use warp target as target location")	bool bInUseWarpTargetAsTargetLocation) const;
 };
+
+#undef UE_API

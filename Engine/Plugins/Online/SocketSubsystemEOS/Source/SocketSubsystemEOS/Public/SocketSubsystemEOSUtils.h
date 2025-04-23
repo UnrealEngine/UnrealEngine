@@ -12,7 +12,7 @@
 #include "eos_common.h"
 #endif
 
-class SOCKETSUBSYSTEMEOS_API ISocketSubsystemEOSUtils
+class ISocketSubsystemEOSUtils
 {
 public:
 	virtual ~ISocketSubsystemEOSUtils() {};

@@ -4,19 +4,23 @@
 
 #include "Online/OnlineServicesCommon.h"
 
+#define UE_API ONLINESERVICESNULL_API
+
 namespace UE::Online {
 
-class ONLINESERVICESNULL_API FOnlineServicesNull : public FOnlineServicesCommon
+class FOnlineServicesNull : public FOnlineServicesCommon
 {
 public:
 	using Super = FOnlineServicesCommon;
 
-	FOnlineServicesNull(FName InInstanceName, FName InInstanceConfigName);
-	virtual void RegisterComponents() override;
-	virtual void Initialize() override;
-	virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
+	UE_API FOnlineServicesNull(FName InInstanceName, FName InInstanceConfigName);
+	UE_API virtual void RegisterComponents() override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
 	virtual EOnlineServices GetServicesProvider() const override { return EOnlineServices::Null; }
 
 };
 
 /* UE::Online */ }
+
+#undef UE_API

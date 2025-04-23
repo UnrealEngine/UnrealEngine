@@ -5,6 +5,8 @@
 
 #include "ConversationNode.generated.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 struct FGameplayTag;
 
 class UWorld;
@@ -29,7 +31,7 @@ enum class EConversationNodeDescriptionVerbosity : uint8
  * 
  */
 USTRUCT(BlueprintType)
-struct COMMONCONVERSATIONRUNTIME_API FConversationNodeHandle
+struct FConversationNodeHandle
 {
 	GENERATED_BODY()
 
@@ -57,8 +59,8 @@ public:
 	 * Tries to resolve the node, this may fail, the guid might be bogus, or the node might not be
 	 * in memory.
 	 */
-	const UConversationNode* TryToResolve(const FConversationContext& Context) const;
-	const UConversationNode* TryToResolve_Slow(UWorld* InWorld, const UConversationDatabase* Graph = nullptr) const;
+	UE_API const UConversationNode* TryToResolve(const FConversationContext& Context) const;
+	UE_API const UConversationNode* TryToResolve_Slow(UWorld* InWorld, const UConversationDatabase* Graph = nullptr) const;
 };
 
 inline bool operator==(const FConversationNodeHandle& Lhs, const FConversationNodeHandle& Rhs) { return Lhs.NodeGUID == Rhs.NodeGUID; }
@@ -67,40 +69,40 @@ inline bool operator!=(const FConversationNodeHandle& Lhs, const FConversationNo
 //////////////////////////////////////////////////////////////////////
 
 // Represents a single runtime node in the conversation database.
-UCLASS(Abstract, Const)
-class COMMONCONVERSATIONRUNTIME_API UConversationNode : public UObject
+UCLASS(MinimalAPI, Abstract, Const)
+class UConversationNode : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 	/** fill in data about tree structure */
-	void InitializeNode(UConversationNode* InParentNode);
+	UE_API void InitializeNode(UConversationNode* InParentNode);
 
 	/** initialize any asset related data */
-	virtual void InitializeFromAsset(UConversationDatabase& Asset);
+	UE_API virtual void InitializeFromAsset(UConversationDatabase& Asset);
 
 	/** gathers description of all runtime parameters */
-	virtual void DescribeRuntimeValues(const UCommonDialogueConversation& OwnerComp, EConversationNodeDescriptionVerbosity Verbosity, TArray<FString>& Values) const;
+	UE_API virtual void DescribeRuntimeValues(const UCommonDialogueConversation& OwnerComp, EConversationNodeDescriptionVerbosity Verbosity, TArray<FString>& Values) const;
 
 	/** @return parent node */
 	UConversationNode* GetParentNode() const { return ParentNode; }
 
 	/** @return name of node */
-	FText GetDisplayNameText() const;
+	UE_API FText GetDisplayNameText() const;
 
 	/** @return string containing description of this node instance with all relevant runtime values */
-	FText GetRuntimeDescription(const UCommonDialogueConversation& OwnerComp, EConversationNodeDescriptionVerbosity Verbosity) const;
+	UE_API FText GetRuntimeDescription(const UCommonDialogueConversation& OwnerComp, EConversationNodeDescriptionVerbosity Verbosity) const;
 
 	/** @return string containing description of this node with all setup values */
-	virtual FText GetStaticDescription() const;
+	UE_API virtual FText GetStaticDescription() const;
 
 	/** The node's unique ID. */
 	FGuid GetNodeGuid() const { return Compiled_NodeGUID; }
 
 #if WITH_EDITOR
 	/** Get the name of the icon used to display this node in the editor */
-	virtual FName GetNodeIconName() const;
+	UE_API virtual FName GetNodeIconName() const;
 
 	/** Called after creating new node in behavior tree editor, use for versioning */
 	virtual void OnNodeCreated() {}
@@ -123,11 +125,11 @@ class COMMONCONVERSATIONRUNTIME_API UConversationNode : public UObject
 
 protected:
 	UFUNCTION(BlueprintCallable, Category=Conversation)
-	FLinearColor GetDebugParticipantColor(FGameplayTag ParticipantID) const;
+	UE_API FLinearColor GetDebugParticipantColor(FGameplayTag ParticipantID) const;
 
 #if WITH_EDITOR
 	/** @return true if this property should be hidden in static description, false if should be shown */
-	bool ShouldHideProperty(FProperty* InTestProperty) const;
+	UE_API bool ShouldHideProperty(FProperty* InTestProperty) const;
 #endif // #if WITH_EDITOR
 
 public:
@@ -166,8 +168,8 @@ private:
 
 //////////////////////////////////////////////////////////////////////
 
-UCLASS(Abstract)
-class COMMONCONVERSATIONRUNTIME_API UConversationNodeWithLinks : public UConversationNode
+UCLASS(MinimalAPI, Abstract)
+class UConversationNodeWithLinks : public UConversationNode
 {
 	GENERATED_BODY()
 
@@ -179,3 +181,5 @@ public:
 
 	friend class UConversationRegistry;
 };
+
+#undef UE_API

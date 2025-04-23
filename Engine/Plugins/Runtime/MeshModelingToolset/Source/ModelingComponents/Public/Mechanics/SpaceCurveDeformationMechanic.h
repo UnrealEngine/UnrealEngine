@@ -14,6 +14,8 @@
 
 #include "SpaceCurveDeformationMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class APreviewGeometryActor;
 class ULineSetComponent;
 class UMouseHoverBehavior;
@@ -25,7 +27,7 @@ class UTransformProxy;
 
 
 
-class MODELINGCOMPONENTS_API FSpaceCurveSource
+class FSpaceCurveSource
 {
 public:
 	TUniqueFunction<int32()> GetPointCount;
@@ -62,8 +64,8 @@ enum class ESpaceCurveControlPointFalloffType
 
 
 
-UCLASS()
-class MODELINGCOMPONENTS_API USpaceCurveDeformationMechanicPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USpaceCurveDeformationMechanicPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -88,8 +90,8 @@ public:
 /**
 
  */
-UCLASS()
-class MODELINGCOMPONENTS_API USpaceCurveDeformationMechanic : public UInteractionMechanic, public IClickBehaviorTarget, public IHoverBehaviorTarget
+UCLASS(MinimalAPI)
+class USpaceCurveDeformationMechanic : public UInteractionMechanic, public IClickBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 public:
@@ -105,40 +107,40 @@ public:
 	OnPointsChangedEvent OnPointsChanged;
 
 
-	void SetCurveSource(TSharedPtr<FSpaceCurveSource> CurveSource);
-	void ClearCurveSource();
+	UE_API void SetCurveSource(TSharedPtr<FSpaceCurveSource> CurveSource);
+	UE_API void ClearCurveSource();
 
-	void ClearSelection();
-	void SelectionGrowToNext();
-	void SelectionGrowToPrev();
-	void SelectionGrowToEnd();
-	void SelectionGrowToStart();
-	void SelectionFill();
-	void SelectionClear();
+	UE_API void ClearSelection();
+	UE_API void SelectionGrowToNext();
+	UE_API void SelectionGrowToPrev();
+	UE_API void SelectionGrowToEnd();
+	UE_API void SelectionGrowToStart();
+	UE_API void SelectionFill();
+	UE_API void SelectionClear();
 
 	void GetCurrentCurvePoints(TArray<UE::Geometry::FFrame3d>& PointsOut) { PointsOut = CurvePoints; }
 
 
 	// Some other standard functions
-	virtual ~USpaceCurveDeformationMechanic();
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown() override;
-	void SetWorld(UWorld* World);
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual ~USpaceCurveDeformationMechanic();
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown() override;
+	UE_API void SetWorld(UWorld* World);
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	// IClickBehaviorTarget implementation
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 	// IModifierToggleBehaviorTarget implementation, inherited through IClickBehaviorTarget
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 public:
 	UPROPERTY()
@@ -155,7 +157,7 @@ protected:
 	UE::Geometry::FGeometrySet3 GeometrySet;
 
 	bool bSpatialValid = false;
-	void UpdateSpatial();
+	UE_API void UpdateSpatial();
 
 	/** Used for displaying points/segments */
 	UPROPERTY()
@@ -166,7 +168,7 @@ protected:
 	TObjectPtr<ULineSetComponent> RenderSegments;
 
 	bool bRenderGeometryValid = false;
-	void UpdateRenderGeometry();
+	UE_API void UpdateRenderGeometry();
 
 	// Variables for drawing
 	FColor NormalCurveColor;
@@ -198,15 +200,15 @@ protected:
 	bool bGizmoBeingDragged = false;
 
 	// Callbacks we'll receive from the gizmo proxy
-	void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
-	void GizmoTransformStarted(UTransformProxy* Proxy);
-	void GizmoTransformEnded(UTransformProxy* Proxy);
+	UE_API void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void GizmoTransformStarted(UTransformProxy* Proxy);
+	UE_API void GizmoTransformEnded(UTransformProxy* Proxy);
 
 	// Support for hovering
 	FViewCameraState CameraState;
 	TFunction<bool(const FVector3d&, const FVector3d&)> GeometrySetToleranceTest;
 	int32 HoveredPointID = -1;
-	void ClearHover();
+	UE_API void ClearHover();
 
 	// Support for selection
 	TArray<int32> SelectedPointIDs;
@@ -216,15 +218,15 @@ protected:
 	UE::Geometry::FFrame3d GizmoStartPosition;
 
 	// These issue undo/redo change objects, and must therefore not be called in undo/redo code.
-	void ChangeSelection(int32 NewPointID, bool AddToSelection);
+	UE_API void ChangeSelection(int32 NewPointID, bool AddToSelection);
 
 	// All of the following do not issue undo/redo change objects.
-	bool HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut);
-	void SelectPoint(int32 PointID);
-	bool DeselectPoint(int32 PointID);
-	void UpdateSelection(const TArray<int32>& NewSelection);
-	void UpdateGizmoLocation();
-	void UpdateCurve(const TArray<UE::Geometry::FFrame3d>& NewPositions);
+	UE_API bool HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut);
+	UE_API void SelectPoint(int32 PointID);
+	UE_API bool DeselectPoint(int32 PointID);
+	UE_API void UpdateSelection(const TArray<int32>& NewSelection);
+	UE_API void UpdateGizmoLocation();
+	UE_API void UpdateCurve(const TArray<UE::Geometry::FFrame3d>& NewPositions);
 
 	// Used for expiring undo/redo changes, which compare this to their stored value and expire themselves if they do not match.
 	int32 CurrentChangeStamp = 0;
@@ -236,29 +238,31 @@ protected:
 
 // Undo/redo support:
 
-class MODELINGCOMPONENTS_API FSpaceCurveDeformationMechanicSelectionChange : public FToolCommandChange
+class FSpaceCurveDeformationMechanicSelectionChange : public FToolCommandChange
 {
 public:
-	FSpaceCurveDeformationMechanicSelectionChange(const TArray<int32>& FromIDs, const TArray<int32>& ToIDs);
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
-	virtual FString ToString() const override;
+	UE_API FSpaceCurveDeformationMechanicSelectionChange(const TArray<int32>& FromIDs, const TArray<int32>& ToIDs);
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 	TArray<int32> From, To;
 };
 
 
-class MODELINGCOMPONENTS_API FSpaceCurveDeformationMechanicMovementChange : public FToolCommandChange
+class FSpaceCurveDeformationMechanicMovementChange : public FToolCommandChange
 {
 public:
-	FSpaceCurveDeformationMechanicMovementChange(const TArray<UE::Geometry::FFrame3d>& FromPositions, const TArray<UE::Geometry::FFrame3d>& ToPositions);
+	UE_API FSpaceCurveDeformationMechanicMovementChange(const TArray<UE::Geometry::FFrame3d>& FromPositions, const TArray<UE::Geometry::FFrame3d>& ToPositions);
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
-	virtual FString ToString() const override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 	TArray<UE::Geometry::FFrame3d> From;
 	TArray<UE::Geometry::FFrame3d> To;
 };
+
+#undef UE_API

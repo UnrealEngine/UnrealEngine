@@ -6,7 +6,9 @@
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
 
-class SOCKETSUBSYSTEMSTEAMIP_API FSocketSubsystemSteamIPModule : public IModuleInterface
+#define UE_API SOCKETSUBSYSTEMSTEAMIP_API
+
+class FSocketSubsystemSteamIPModule : public IModuleInterface
 {
 public:
 
@@ -21,8 +23,8 @@ public:
 
 	// IModuleInterface
 
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	virtual bool SupportsDynamicReloading() override
 	{
@@ -44,3 +46,5 @@ public:
 private:
 	bool bEnabled;
 };
+
+#undef UE_API

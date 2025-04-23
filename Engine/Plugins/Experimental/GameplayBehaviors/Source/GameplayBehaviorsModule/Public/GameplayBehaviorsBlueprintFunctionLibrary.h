@@ -5,6 +5,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GameplayBehaviorsBlueprintFunctionLibrary.generated.h"
 
+#define UE_API GAMEPLAYBEHAVIORSMODULE_API
+
 class UBlackboardComponent;
 class UGameplayBehavior;
 struct FBlackboardKeySelector;
@@ -15,28 +17,30 @@ template <typename T> class TSubclassOf;
 class AActor;
 class UBTNode;
 
-UCLASS(meta = (ScriptName = "GameplayBehaviorLibrary"))
-class GAMEPLAYBEHAVIORSMODULE_API UGameplayBehaviorsBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GameplayBehaviorLibrary"))
+class UGameplayBehaviorsBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 	/** Will force-stop GameplayBehavior on given Avatar assuming the current 
 	 *	behavior is of GameplayBehaviorClass class*/
-	static bool StopGameplayBehavior(TSubclassOf<UGameplayBehavior> GameplayBehaviorClass,  AActor* Avatar);
+	static UE_API bool StopGameplayBehavior(TSubclassOf<UGameplayBehavior> GameplayBehaviorClass,  AActor* Avatar);
 
 	UFUNCTION(BlueprintPure, Category = "AI|BehaviorTree", Meta = (HidePin = "NodeOwner", DefaultToSelf = "NodeOwner"))
-	static FGameplayTagContainer GetBlackboardValueAsGameplayTag(UBTNode* NodeOwner, const FBlackboardKeySelector& Key);
+	static UE_API FGameplayTagContainer GetBlackboardValueAsGameplayTag(UBTNode* NodeOwner, const FBlackboardKeySelector& Key);
 
 	UFUNCTION(BlueprintCallable, Category = "AI|BehaviorTree", Meta = (HidePin = "NodeOwner", DefaultToSelf = "NodeOwner"))
-	static void SetBlackboardValueAsGameplayTag(UBTNode* NodeOwner, const FBlackboardKeySelector& Key, FGameplayTagContainer Value);
+	static UE_API void SetBlackboardValueAsGameplayTag(UBTNode* NodeOwner, const FBlackboardKeySelector& Key, FGameplayTagContainer Value);
 
 	UFUNCTION(BlueprintCallable, Category = "AI|BehaviorTree")
-	static void AddGameplayTagFilterToBlackboardKeySelector(FBlackboardKeySelector& InSelector, UObject* Owner, FName PropertyName);
+	static UE_API void AddGameplayTagFilterToBlackboardKeySelector(FBlackboardKeySelector& InSelector, UObject* Owner, FName PropertyName);
 
 	UFUNCTION(BlueprintCallable, Category = "AI|BehaviorTree")
-	static FGameplayTagContainer GetBlackboardValueAsGameplayTagFromBlackboardComp(UBlackboardComponent* BlackboardComp, const FName& KeyName);
+	static UE_API FGameplayTagContainer GetBlackboardValueAsGameplayTagFromBlackboardComp(UBlackboardComponent* BlackboardComp, const FName& KeyName);
 
 	UFUNCTION(BlueprintCallable, Category = "AI|BehaviorTree")
-	static void SetValueAsGameplayTagForBlackboardComp(UBlackboardComponent* BlackboardComp, const FName& KeyName, FGameplayTagContainer GameplayTagValue);
+	static UE_API void SetValueAsGameplayTagForBlackboardComp(UBlackboardComponent* BlackboardComp, const FName& KeyName, FGameplayTagContainer GameplayTagValue);
 
 };
+
+#undef UE_API

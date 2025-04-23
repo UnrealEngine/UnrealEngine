@@ -17,6 +17,8 @@
 
 #include "MeshSpaceDeformerTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UMeshSpaceDeformerTool;
 
 class UDragAlignmentMechanic;
@@ -32,13 +34,13 @@ class FSelectClickedAction;
 /**
  * ToolBuilder
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshSpaceDeformerToolBuilder : public USingleSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UMeshSpaceDeformerToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
 /** ENonlinearOperation determines which type of nonlinear deformation will be applied*/
@@ -74,8 +76,8 @@ enum class EFlareProfileType : int8
 	TriangleMode 
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshSpaceDeformerToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshSpaceDeformerToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -161,8 +163,8 @@ enum class EMeshSpaceDeformerToolAction
 	ShiftToCenter
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshSpaceDeformerToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshSpaceDeformerToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -170,7 +172,7 @@ public:
 	TWeakObjectPtr<UMeshSpaceDeformerTool> ParentTool;
 
 	void Initialize(UMeshSpaceDeformerTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(EMeshSpaceDeformerToolAction Action);
+	UE_API void PostAction(EMeshSpaceDeformerToolAction Action);
 
 	/** Move the gizmo to the center of the object without changing the orientation. */
 	UFUNCTION(CallInEditor, Category = Gizmo)
@@ -178,14 +180,14 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API USpaceDeformerOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class USpaceDeformerOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UMeshSpaceDeformerTool> SpaceDeformerTool;  // back pointer
@@ -195,29 +197,29 @@ public:
 /**
  * Applies non-linear deformations to a mesh 
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshSpaceDeformerTool : public USingleSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UMeshSpaceDeformerTool : public USingleSelectionMeshEditingTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
-	UMeshSpaceDeformerTool();
+	UE_API UMeshSpaceDeformerTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	void RequestAction(EMeshSpaceDeformerToolAction ActionType);
+	UE_API void RequestAction(EMeshSpaceDeformerToolAction ActionType);
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// sync the parameters owned by the MeshSpaceDeformerOp 
-	void UpdateOpParameters(UE::Geometry::FMeshSpaceDeformerOp& MeshSpaceDeformerOp) const;
+	UE_API void UpdateOpParameters(UE::Geometry::FMeshSpaceDeformerOp& MeshSpaceDeformerOp) const;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -286,17 +288,18 @@ protected:
 	TArray<FVector3d> VisualizationPoints;
 	FToolDataVisualizer VisualizationRenderer;
 
-	void TransformProxyChanged(UTransformProxy* Proxy, FTransform Transform);
-	void SetGizmoFrameFromWorldPos(const FVector& Position, const FVector& Normal = FVector(), bool bAlignNormal = false);
+	UE_API void TransformProxyChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void SetGizmoFrameFromWorldPos(const FVector& Position, const FVector& Normal = FVector(), bool bAlignNormal = false);
 	
-	double GetModifierGizmoValue() const;
-	void ApplyModifierGizmoValue(double Value);
+	UE_API double GetModifierGizmoValue() const;
+	UE_API void ApplyModifierGizmoValue(double Value);
 
 	// Apply clicked action
-	void ApplyAction(EMeshSpaceDeformerToolAction Action);
+	UE_API void ApplyAction(EMeshSpaceDeformerToolAction Action);
 
-	void UpdatePreview();
+	UE_API void UpdatePreview();
 
 	friend USpaceDeformerOperatorFactory;
 };
 
+#undef UE_API

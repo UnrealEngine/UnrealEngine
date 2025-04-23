@@ -5,6 +5,8 @@
 #include "WaterBodyActor.h"
 #include "WaterBodyOceanActor.generated.h"
 
+#define UE_API WATER_API
+
 class UOceanBoxCollisionComponent;
 class UOceanCollisionComponent;
 
@@ -24,12 +26,12 @@ public:
 
 // ----------------------------------------------------------------------------------
 
-UCLASS(Blueprintable)
-class WATER_API AWaterBodyOcean : public AWaterBody
+UCLASS(MinimalAPI, Blueprintable)
+class AWaterBodyOcean : public AWaterBody
 {
 	GENERATED_UCLASS_BODY()
 protected:
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -39,3 +41,5 @@ protected:
 	FVector CollisionExtents_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

@@ -5,8 +5,10 @@
 #include "Animation/AnimNodeBase.h"
 #include "AnimNode_WarpTest.generated.h"
 
+#define UE_API ANIMATIONWARPINGRUNTIME_API
+
 USTRUCT(Experimental, BlueprintInternalUseOnly)
-struct ANIMATIONWARPINGRUNTIME_API FAnimNode_WarpTest : public FAnimNode_Base
+struct FAnimNode_WarpTest : public FAnimNode_Base
 {
 	GENERATED_BODY();
 
@@ -23,10 +25,10 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_WarpTest : public FAnimNode_Base
 
 public:
 	// FAnimNode_Base interface
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	// End of FAnimNode_Base interface
 
 	// ComponentTransform represents the previous frame component transform
@@ -34,3 +36,5 @@ public:
 	float CurrentTime = 0.f;
 	int32 CurrentTransformIndex = 0;
 };
+
+#undef UE_API

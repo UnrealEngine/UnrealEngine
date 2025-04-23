@@ -5,6 +5,8 @@
 
 #include "BTDecorator_GameplayTagQuery.generated.h"
 
+#define UE_API GAMEPLAYBEHAVIORSMODULE_API
+
 class UBehaviorTree;
 class UBehaviorTreeComponent;
 class UBlackboardComponent;
@@ -15,21 +17,21 @@ class UAbilitySystemComponent;
  * A decorator node that bases its condition on matching a gameplay tag query.
  */
 
-UCLASS(HideCategories=(Condition))
-class GAMEPLAYBEHAVIORSMODULE_API UBTDecorator_GameplayTagQuery : public UBTDecorator
+UCLASS(MinimalAPI, HideCategories=(Condition))
+class UBTDecorator_GameplayTagQuery : public UBTDecorator
 {
 	GENERATED_BODY()
 	UBTDecorator_GameplayTagQuery(const FObjectInitializer& ObjectInitializer);
 
-	virtual bool CalculateRawConditionValue(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) const override;
+	UE_API virtual bool CalculateRawConditionValue(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) const override;
 
 	/** Callback for when a tag in our query changes */
 	void OnGameplayTagInQueryChanged(const FGameplayTag InTag, int32 NewCount, TWeakObjectPtr<UBehaviorTreeComponent> BehaviorTreeComponent, uint8* NodeMemory);
 
-	virtual FString GetStaticDescription() const override;
+	UE_API virtual FString GetStaticDescription() const override;
 
-	virtual void InitializeMemory(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTMemoryInit::Type InitType) const override;
-	virtual void CleanupMemory(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTMemoryClear::Type CleanupType) const override;
+	UE_API virtual void InitializeMemory(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTMemoryInit::Type InitType) const override;
+	UE_API virtual void CleanupMemory(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTMemoryClear::Type CleanupType) const override;
 
 protected:
 
@@ -44,12 +46,12 @@ protected:
 	TArray<FGameplayTag> QueryTags;
 
 	/** called when execution flow controller becomes active */
-	virtual void OnBecomeRelevant(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) override;
+	UE_API virtual void OnBecomeRelevant(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) override;
 
 	/** called when execution flow controller becomes inactive */
-	virtual void OnCeaseRelevant(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) override;
+	UE_API virtual void OnCeaseRelevant(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) override;
 
-	virtual uint16 GetInstanceMemorySize() const override;
+	UE_API virtual uint16 GetInstanceMemorySize() const override;
 
 #if WITH_EDITOR
 	/** Get the array of tags onto which we need to add delegates 
@@ -57,10 +59,12 @@ protected:
 		want to know the list of gameplay tags inside a query so we 
 		do this only once and cache it.
 	*/
-	virtual void CacheGameplayTagsInsideQuery();
-	virtual FString GetErrorMessage() const override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void CacheGameplayTagsInsideQuery();
+	UE_API virtual FString GetErrorMessage() const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	virtual void InitializeFromAsset(UBehaviorTree& Asset) override;
+	UE_API virtual void InitializeFromAsset(UBehaviorTree& Asset) override;
 };
+
+#undef UE_API

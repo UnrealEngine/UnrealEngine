@@ -5,30 +5,32 @@
 #include "GameFeatureAction.h"
 #include "GameFeatureAction_AddWorldPartitionContent.generated.h"
 
+#define UE_API GAMEFEATURES_API
+
 class UExternalDataLayerAsset;
 
 /**
  *
  */
-UCLASS(meta = (DisplayName = "Add World Partition Content"))
-class GAMEFEATURES_API UGameFeatureAction_AddWorldPartitionContent : public UGameFeatureAction
+UCLASS(MinimalAPI, meta = (DisplayName = "Add World Partition Content"))
+class UGameFeatureAction_AddWorldPartitionContent : public UGameFeatureAction
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	//~ Begin UGameFeatureAction interface
-	virtual void OnGameFeatureRegistering() override;
-	virtual void OnGameFeatureUnregistering() override;
-	virtual void OnGameFeatureActivating() override;
-	virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
+	UE_API virtual void OnGameFeatureRegistering() override;
+	UE_API virtual void OnGameFeatureUnregistering() override;
+	UE_API virtual void OnGameFeatureActivating() override;
+	UE_API virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
 	//~ End UGameFeatureAction interface
 
 #if WITH_EDITOR
 	//~ Begin UObject interface
-	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PreEditUndo() override;
-	virtual void PostEditUndo() override;
+	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 	//~ End UObject interface
 
 	const TObjectPtr<const UExternalDataLayerAsset>& GetExternalDataLayerAsset() const { return ExternalDataLayerAsset; }
@@ -36,7 +38,7 @@ public:
 
 private:
 #if WITH_EDITOR
-	void OnExternalDataLayerAssetChanged(const UExternalDataLayerAsset* OldAsset, const UExternalDataLayerAsset* NewAsset);
+	UE_API void OnExternalDataLayerAssetChanged(const UExternalDataLayerAsset* OldAsset, const UExternalDataLayerAsset* NewAsset);
 #endif
 
 	/** Used to detect changes on the Data Layer Asset in the action. */
@@ -55,3 +57,5 @@ private:
 
 	friend class UGameFeatureActionConvertContentBundleWorldPartitionBuilder;
 };
+
+#undef UE_API

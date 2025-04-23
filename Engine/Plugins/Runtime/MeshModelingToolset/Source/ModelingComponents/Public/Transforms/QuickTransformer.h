@@ -14,7 +14,7 @@ namespace Geometry
 /**
 
  */
-class MODELINGCOMPONENTS_API FQuickTransformer
+class FQuickTransformer
 {
 public:
 	virtual ~FQuickTransformer() {}

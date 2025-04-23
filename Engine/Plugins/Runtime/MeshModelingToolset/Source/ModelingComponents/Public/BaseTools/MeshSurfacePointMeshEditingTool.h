@@ -5,18 +5,21 @@
 #include "BaseTools/MeshSurfacePointTool.h"
 #include "MeshSurfacePointMeshEditingTool.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 /**
  * Base tool builder class for UMeshSurfacePointTools with mesh editing requirements.
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UMeshSurfacePointMeshEditingToolBuilder : public UMeshSurfacePointToolBuilder
+UCLASS(MinimalAPI)
+class UMeshSurfacePointMeshEditingToolBuilder : public UMeshSurfacePointToolBuilder
 {
 	GENERATED_BODY()
 public:
 	/** @return new Tool instance. Override this in subclasses to build a different Tool class type */
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
+#undef UE_API

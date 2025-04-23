@@ -10,6 +10,8 @@
 
 #include "TriangleSetComponent.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 USTRUCT()
 struct FRenderableTriangleVertex
 {
@@ -81,50 +83,50 @@ struct FRenderableTriangle
 /**
 * A component for rendering an arbitrary assortment of triangles. Suitable, for instance, for rendering highlighted faces.
 */
-UCLASS()
-class MODELINGCOMPONENTS_API UTriangleSetComponent : public UMeshComponent
+UCLASS(MinimalAPI)
+class UTriangleSetComponent : public UMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UTriangleSetComponent();
+	UE_API UTriangleSetComponent();
 
 	/** Clear the triangle set */
-	void Clear();
+	UE_API void Clear();
 
 	/** Reserve enough memory for up to the given ID (for inserting via ID) */
-	void ReserveTriangles(const int32 MaxID);
+	UE_API void ReserveTriangles(const int32 MaxID);
 
 	/** Add a triangle to be rendered using the component. */
-	int32 AddTriangle(const FRenderableTriangle& OverlayTriangle);
+	UE_API int32 AddTriangle(const FRenderableTriangle& OverlayTriangle);
 
 	/** Insert a triangle with the given ID to be rendered using the component. */
-	void InsertTriangle(const int32 ID, const FRenderableTriangle& OverlayTriangle);
+	UE_API void InsertTriangle(const int32 ID, const FRenderableTriangle& OverlayTriangle);
 
 	/** Remove a triangle from the component. */
-	void RemoveTriangle(const int32 ID);
+	UE_API void RemoveTriangle(const int32 ID);
 
 	/** Queries whether a triangle with the given ID exists in the component. */
-	bool IsTriangleValid(const int32 ID) const;
+	UE_API bool IsTriangleValid(const int32 ID) const;
 
 	/** Sets the color of all existing triangles */
-	void SetAllTrianglesColor(const FColor& NewColor);
+	UE_API void SetAllTrianglesColor(const FColor& NewColor);
 
 	/** Sets the materials of all existing triangles */
-	void SetAllTrianglesMaterial(UMaterialInterface* Material);
+	UE_API void SetAllTrianglesMaterial(UMaterialInterface* Material);
 
 	/**
 	 * Add a triangle with the given vertices, normal, Color, and Material
 	 * @return ID of the triangle created
 	 */
-	int32 AddTriangle(const FVector& A, const FVector& B, const FVector& C, const FVector& Normal, const FColor& Color, UMaterialInterface* Material);
+	UE_API int32 AddTriangle(const FVector& A, const FVector& B, const FVector& C, const FVector& Normal, const FColor& Color, UMaterialInterface* Material);
 
 	/**
 	 * Add a Quad (two triangles) with the given vertices, normal, Color, and Material
 	 * @return ID of the two triangles created
 	 */
-	UE::Geometry::FIndex2i AddQuad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FVector& Normal, const FColor& Color, UMaterialInterface* Material);
+	UE_API UE::Geometry::FIndex2i AddQuad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FVector& Normal, const FColor& Color, UMaterialInterface* Material);
 
 	// utility construction functions
 
@@ -134,7 +136,7 @@ public:
 	 * @param TriangleGenFunc called to fetch the triangles for an index, callee filles TrianglesOut array (reset before each call)
 	 * @param TrianglesPerIndexHint if > 0, will reserve space for NumIndices*TrianglesPerIndexHint new triangles
 	 */
-	void AddTriangles(
+	UE_API void AddTriangles(
 		int32 NumIndices,
 		TFunctionRef<void(int32 Index, TArray<FRenderableTriangle>& TrianglesOut)> TriangleGenFunc,
 		int32 TrianglesPerIndexHint = -1,
@@ -143,18 +145,18 @@ public:
 private:
 
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin UMeshComponent Interface.
-	virtual int32 GetNumMaterials() const override;
+	UE_API virtual int32 GetNumMaterials() const override;
 	//~ End UMeshComponent Interface.
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ End USceneComponent Interface.
 
-	int32 FindOrAddMaterialIndex(UMaterialInterface* Material);
+	UE_API int32 FindOrAddMaterialIndex(UMaterialInterface* Material);
 
 	UPROPERTY()
 	mutable FBoxSphereBounds Bounds;
@@ -166,7 +168,9 @@ private:
 	TSparseArray<TSparseArray<FRenderableTriangle>> TrianglesByMaterial;
 	TMap<UMaterialInterface*, int32> MaterialToIndex;
 
-	int32 AddTriangleInternal(const FRenderableTriangle& OverlayTriangle);
+	UE_API int32 AddTriangleInternal(const FRenderableTriangle& OverlayTriangle);
 
 	friend class FTriangleSetSceneProxy;
 };
+
+#undef UE_API

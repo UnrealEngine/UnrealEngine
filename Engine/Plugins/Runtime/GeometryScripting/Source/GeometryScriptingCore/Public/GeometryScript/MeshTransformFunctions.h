@@ -8,11 +8,13 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshTransformFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshTransforms"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshTransformFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshTransforms"))
+class UGeometryScriptLibrary_MeshTransformFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -21,7 +23,7 @@ public:
 	* Applies the provided Transform to the vertices of a Mesh.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod, AdvancedDisplay = "bFixOrientationForNegativeScale"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	TransformMesh(
 		UDynamicMesh* TargetMesh,
 		FTransform Transform,
@@ -32,7 +34,7 @@ public:
 	 * Applies the inverse of the provided Transform to the TargetMesh
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta = (ScriptMethod, AdvancedDisplay = "bFixOrientationForNegativeScale"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	InverseTransformMesh(
 		UDynamicMesh* TargetMesh,
 		FTransform Transform,
@@ -43,7 +45,7 @@ public:
 	* Applies the provided Translation to the vertices of a Mesh.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	TranslateMesh(
 		UDynamicMesh* TargetMesh,
 		FVector Translation,
@@ -53,7 +55,7 @@ public:
 	* Rotates the mesh relative to the specified Rotation Origin.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RotateMesh(
 		UDynamicMesh* TargetMesh,
 		FRotator Rotation,
@@ -64,7 +66,7 @@ public:
 	* Applies the provided Scale transformation relative to the Scale Origin to the vertices of a Mesh.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod, AdvancedDisplay = "bFixOrientationForNegativeScale"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ScaleMesh(
 		UDynamicMesh* TargetMesh,
 		FVector Scale = FVector(1,1,1),
@@ -78,7 +80,7 @@ public:
 	* Applies the given Transform to the vertices identified by the Selection of the mesh.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod, AdvancedDisplay = "bFixOrientationForNegativeScale"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	TransformMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -89,7 +91,7 @@ public:
 	 * Applies the inverse of the given Transform to the vertices identified by the Selection of the TargetMesh.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod, AdvancedDisplay = "bFixOrientationForNegativeScale"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	InverseTransformMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -100,7 +102,7 @@ public:
 	* Applies the given Translation to the vertices identified by the Selection of the mesh.
 	*/ 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	TranslateMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -111,7 +113,7 @@ public:
 	* Rotates the selected part of the mesh relative to the specified Rotation Origin.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RotateMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -123,7 +125,7 @@ public:
 	* Applies the given Scale transform relative to the Scale Origin to the selection part of the mesh.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod, AdvancedDisplay = "bFixOrientationForNegativeScale"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ScaleMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -149,3 +151,5 @@ public:
 	}
 
 };
+
+#undef UE_API

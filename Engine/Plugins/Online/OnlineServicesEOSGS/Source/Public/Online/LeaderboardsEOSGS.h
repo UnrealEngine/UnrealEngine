@@ -13,20 +13,20 @@ namespace UE::Online {
 
 class FOnlineServicesEpicCommon;
 
-class ONLINESERVICESEOSGS_API FLeaderboardsEOSGS : public FLeaderboardsCommon
+class FLeaderboardsEOSGS : public FLeaderboardsCommon
 {
 public:
 	using Super = FLeaderboardsCommon;
 
-	FLeaderboardsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	ONLINESERVICESEOSGS_API FLeaderboardsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
 
 	// TOnlineComponent
-	virtual void Initialize() override;
+	ONLINESERVICESEOSGS_API virtual void Initialize() override;
 
 	// ILeaderboards
-	virtual TOnlineAsyncOpHandle<FReadEntriesForUsers> ReadEntriesForUsers(FReadEntriesForUsers::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FReadEntriesAroundRank> ReadEntriesAroundRank(FReadEntriesAroundRank::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FReadEntriesAroundUser> ReadEntriesAroundUser(FReadEntriesAroundUser::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FReadEntriesForUsers> ReadEntriesForUsers(FReadEntriesForUsers::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FReadEntriesAroundRank> ReadEntriesAroundRank(FReadEntriesAroundRank::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FReadEntriesAroundUser> ReadEntriesAroundUser(FReadEntriesAroundUser::Params&& Params) override;
 
 private:
 	void ReadEntriesInRange(uint32 StartIndex, uint32 EndIndex, TArray<FLeaderboardEntry>& OutEntries);

@@ -4,6 +4,8 @@
 
 #include "UObject/ObjectKey.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 class UConversationTaskNode;
 
 /**
@@ -11,14 +13,14 @@ class UConversationTaskNode;
  * an NPC may need to remember a choice or remember a randomly chosen thing.  This memory store allows that
  * across different contexts, such as for the duration of the conversation instance, or as memory on the NPC.
  */
-class COMMONCONVERSATIONRUNTIME_API FConversationMemory : public FNoncopyable
+class FConversationMemory : public FNoncopyable
 {
 public:
 	FConversationMemory() { }
-	~FConversationMemory();
+	UE_API ~FConversationMemory();
 	
 	/** NOTE: It is not valid for your memory struct to store a RAW UObject*, this data is not scanned for garbage collection. */
-	void* GetTaskMemoryOfType(const UConversationTaskNode& Task, const UScriptStruct* TaskMemoryStructType);
+	UE_API void* GetTaskMemoryOfType(const UConversationTaskNode& Task, const UScriptStruct* TaskMemoryStructType);
 
 	/** NOTE: It is not valid for your memory struct to store a RAW UObject*, this data is not scanned for garbage collection. */
 	template <typename TStructTaskMemory>
@@ -89,3 +91,5 @@ private:
 
 	FTaskMemoryAllocator TaskMemoryAllocator;
 };
+
+#undef UE_API

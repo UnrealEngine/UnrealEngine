@@ -6,6 +6,8 @@
 #include "Templates/SubclassOf.h"
 #include "WaterRuntimeSettings.generated.h"
 
+#define UE_API WATER_API
+
 enum ECollisionChannel : int;
 
 class UMaterialInterface;
@@ -19,39 +21,39 @@ class UWaterBodyCustomComponent;
 /**
  * Implements the runtime settings for the Water plugin.
  */
-UCLASS(config = Engine, defaultconfig, meta=(DisplayName="Water"))
-class WATER_API UWaterRuntimeSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Engine, defaultconfig, meta=(DisplayName="Water"))
+class UWaterRuntimeSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UWaterRuntimeSettings();
+	UE_API UWaterRuntimeSettings();
 
-	virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const;
 
 	FName GetDefaultWaterCollisionProfileName() const { return DefaultWaterCollisionProfileName; }
 
-	UMaterialInterface* GetDefaultWaterInfoMaterial() const;
+	UE_API UMaterialInterface* GetDefaultWaterInfoMaterial() const;
 
 	UE_DEPRECATED(5.4, "Seting moved to WaterBodyActor")
-	TSubclassOf<UWaterBodyRiverComponent> GetWaterBodyRiverComponentClass() const;
+	UE_API TSubclassOf<UWaterBodyRiverComponent> GetWaterBodyRiverComponentClass() const;
 
 	UE_DEPRECATED(5.4, "Seting moved to WaterBodyActor")
-	TSubclassOf<UWaterBodyLakeComponent> GetWaterBodyLakeComponentClass() const;
+	UE_API TSubclassOf<UWaterBodyLakeComponent> GetWaterBodyLakeComponentClass() const;
 
 	UE_DEPRECATED(5.4, "Seting moved to WaterBodyActor")
-	TSubclassOf<UWaterBodyOceanComponent> GetWaterBodyOceanComponentClass() const;
+	UE_API TSubclassOf<UWaterBodyOceanComponent> GetWaterBodyOceanComponentClass() const;
 
 	UE_DEPRECATED(5.4, "Seting moved to WaterBodyActor")
-	TSubclassOf<UWaterBodyCustomComponent> GetWaterBodyCustomComponentClass() const;
+	UE_API TSubclassOf<UWaterBodyCustomComponent> GetWaterBodyCustomComponentClass() const;
 
 	//#todo_water: how can we put these settins on the editor settings but still access them from the WaterModule?
 	bool ShouldWarnOnMismatchOceanExtent() const { return bWarnOnMismatchOceanExtent; }
 	void SetShouldWarnOnMismatchOceanExtent(bool bEnable) { Modify(); bWarnOnMismatchOceanExtent = bEnable; }
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 	/** Collision channel to use for tracing and blocking water bodies */
@@ -69,7 +71,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	// Delegate called whenever the curve data is updated
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnUpdateSettings, const UWaterRuntimeSettings* /*Settings*/, EPropertyChangeType::Type /*ChangeType*/);
-	static FOnUpdateSettings OnSettingsChange;
+	static UE_API FOnUpdateSettings OnSettingsChange;
 #endif
 
 private:
@@ -102,3 +104,5 @@ private:
 	float WaterBodyIconWorldSize_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

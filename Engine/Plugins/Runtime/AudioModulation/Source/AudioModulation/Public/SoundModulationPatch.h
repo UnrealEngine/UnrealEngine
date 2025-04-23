@@ -10,13 +10,15 @@
 
 #include "SoundModulationPatch.generated.h"
 
+#define UE_API AUDIOMODULATION_API
+
 // Forward Declarations
 class USoundControlBus;
 
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USTRUCT(BlueprintType)
-struct AUDIOMODULATION_API FSoundModulationTransform : public FWaveTableTransform
+struct FSoundModulationTransform : public FWaveTableTransform
 {
 	GENERATED_USTRUCT_BODY()
 };
@@ -24,11 +26,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 USTRUCT(BlueprintType)
-struct AUDIOMODULATION_API FSoundControlModulationInput
+struct FSoundControlModulationInput
 {
 	GENERATED_USTRUCT_BODY()
 
-	FSoundControlModulationInput();
+	UE_API FSoundControlModulationInput();
 
 	/** Get the modulated input value on parent patch initialization and hold that value for its lifetime */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Input, meta = (DisplayName = "Sample-And-Hold", DisplayPriority = "30"))
@@ -42,12 +44,12 @@ struct AUDIOMODULATION_API FSoundControlModulationInput
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Input, meta = (DisplayPriority = "10"))
 	TObjectPtr<USoundControlBus> Bus = nullptr;
 
-	const USoundControlBus* GetBus() const;
-	const USoundControlBus& GetBusChecked() const;
+	UE_API const USoundControlBus* GetBus() const;
+	UE_API const USoundControlBus& GetBusChecked() const;
 };
 
 USTRUCT(BlueprintType)
-struct AUDIOMODULATION_API FSoundControlModulationPatch
+struct FSoundControlModulationPatch
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -63,8 +65,8 @@ struct AUDIOMODULATION_API FSoundControlModulationPatch
 	TArray<FSoundControlModulationInput> Inputs;
 };
 
-UCLASS(config = Engine, editinlinenew, BlueprintType)
-class AUDIOMODULATION_API USoundModulationPatch : public USoundModulatorBase
+UCLASS(MinimalAPI, config = Engine, editinlinenew, BlueprintType)
+class USoundModulationPatch : public USoundModulatorBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -73,18 +75,20 @@ public:
 	FSoundControlModulationPatch PatchSettings;
 
 	/* USoundModulatorBase Implementation */
-	virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
-	virtual const Audio::FModulationParameter& GetOutputParameter() const override;
+	UE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
+	UE_API virtual const Audio::FModulationParameter& GetOutputParameter() const override;
 
-	virtual TUniquePtr<Audio::IModulatorSettings> CreateProxySettings() const override;
+	UE_API virtual TUniquePtr<Audio::IModulatorSettings> CreateProxySettings() const override;
 
 #if WITH_EDITORONLY_DATA
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

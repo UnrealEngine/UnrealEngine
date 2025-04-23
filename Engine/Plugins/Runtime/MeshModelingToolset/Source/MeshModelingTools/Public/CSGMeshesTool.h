@@ -10,6 +10,8 @@
 
 #include "CSGMeshesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 // Forward declarations
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
@@ -17,8 +19,8 @@ PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 /**
  * Standard properties of the CSG operation
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UCSGMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UCSGMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -65,8 +67,8 @@ public:
 /**
  * Properties of the trim mode
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UTrimMeshesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UTrimMeshesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -100,8 +102,8 @@ public:
 /**
  * Simple Mesh Plane Cutting Tool
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UCSGMeshesTool : public UBaseCreateFromSelectedTool
+UCLASS(MinimalAPI)
+class UCSGMeshesTool : public UBaseCreateFromSelectedTool
 {
 	GENERATED_BODY()
 
@@ -109,27 +111,27 @@ public:
 
 	UCSGMeshesTool() {}
 
-	void EnableTrimMode();
+	UE_API void EnableTrimMode();
 
 protected:
 
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
-	virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh = true) override;
+	UE_API virtual void ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh = true) override;
 
-	virtual void SetupProperties() override;
-	virtual void SaveProperties() override;
-	virtual void SetPreviewCallbacks() override;
+	UE_API virtual void SetupProperties() override;
+	UE_API virtual void SaveProperties() override;
+	UE_API virtual void SetPreviewCallbacks() override;
 
-	virtual FString GetCreatedAssetName() const;
-	virtual FText GetActionName() const;
+	UE_API virtual FString GetCreatedAssetName() const;
+	UE_API virtual FText GetActionName() const;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 
 	UPROPERTY()
 	TObjectPtr<UCSGMeshesToolProperties> CSGProperties;
@@ -154,13 +156,13 @@ protected:
 
 	bool bTrimMode = false;
 
-	virtual int32 GetHiddenGizmoIndex() const;
+	UE_API virtual int32 GetHiddenGizmoIndex() const;
 
 	// Update visibility of ghostly preview meshes (used to show trimming or subtracting surface)
-	void UpdatePreviewsVisibility();
+	UE_API void UpdatePreviewsVisibility();
 
 	// update the material of ghostly preview meshes (used to show trimming or subtracting surface)
-	void UpdatePreviewsMaterial();
+	UE_API void UpdatePreviewsMaterial();
 
 	virtual bool KeepCollisionFrom(int32 TargetIdx) const override
 	{
@@ -181,8 +183,8 @@ protected:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UCSGMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
+UCLASS(MinimalAPI)
+class UCSGMeshesToolBuilder : public UBaseCreateFromSelectedToolBuilder
 {
 	GENERATED_BODY()
 
@@ -210,3 +212,5 @@ public:
 		return Tool;
 	}
 };
+
+#undef UE_API

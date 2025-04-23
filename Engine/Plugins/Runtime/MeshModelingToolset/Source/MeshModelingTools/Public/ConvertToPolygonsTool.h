@@ -11,6 +11,8 @@
 #include "DynamicMesh/MeshSharingUtil.h"
 #include "ConvertToPolygonsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 // predeclaration
 class UConvertToPolygonsTool;
 class FConvertToPolygonsOp;
@@ -24,14 +26,14 @@ namespace UE::Geometry
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UConvertToPolygonsToolBuilder : public USingleTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UConvertToPolygonsToolBuilder : public USingleTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState & SceneState) const override;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState & SceneState) const override;
 	virtual bool RequiresInputSelection() const override { return false; }
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -60,8 +62,8 @@ enum class EConvertToPolygonsMode
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UConvertToPolygonsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UConvertToPolygonsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -152,14 +154,14 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UConvertToPolygonsOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UConvertToPolygonsOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UConvertToPolygonsTool> ConvertToPolygonsTool;  // back pointer
@@ -168,29 +170,29 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UConvertToPolygonsTool : public USingleTargetWithSelectionTool
+UCLASS(MinimalAPI)
+class UConvertToPolygonsTool : public USingleTargetWithSelectionTool
 {
 	GENERATED_BODY()
 
 public:
-	UConvertToPolygonsTool();
+	UE_API UConvertToPolygonsTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	// update parameters in ConvertToPolygonsOp based on current Settings
-	void UpdateOpParameters(FConvertToPolygonsOp& ConvertToPolygonsOp) const;
+	UE_API void UpdateOpParameters(FConvertToPolygonsOp& ConvertToPolygonsOp) const;
 
 protected:
 	
-	void OnSettingsModified();
+	UE_API void OnSettingsModified();
 
 protected:
 	UPROPERTY()
@@ -226,11 +228,13 @@ protected:
 	// current set of detected polygroup edges, relative to ComputeOperatorSharedMesh
 	TArray<int> PolygonEdges;
 	
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 
 	// current input group set used in CopyFromLayer mode, relative to ComputeOperatorSharedMesh
 	TSharedPtr<UE::Geometry::FPolygroupSet, ESPMode::ThreadSafe> ActiveFromGroupSet;
-	void OnSelectedFromGroupLayerChanged();
-	void UpdateFromGroupLayer();
+	UE_API void OnSelectedFromGroupLayerChanged();
+	UE_API void UpdateFromGroupLayer();
 
 };
+
+#undef UE_API

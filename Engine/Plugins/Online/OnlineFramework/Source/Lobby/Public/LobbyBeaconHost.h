@@ -6,6 +6,8 @@
 
 #include "LobbyBeaconHost.generated.h"
 
+#define UE_API LOBBY_API
+
 LOBBY_API DECLARE_LOG_CATEGORY_EXTERN(LogLobbyBeacon, Log, All);
 
 class ALobbyBeaconClient;
@@ -18,13 +20,13 @@ struct FUniqueNetIdRepl;
 /**
  * Host object for maintaining a lobby before players actually join a server ready to receive them
  */
-UCLASS(transient, config=Engine)
-class LOBBY_API ALobbyBeaconHost : public AOnlineBeaconHostObject
+UCLASS(MinimalAPI, transient, config=Engine)
+class ALobbyBeaconHost : public AOnlineBeaconHostObject
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin AOnlineBeaconHostObject Interface 
-	void NotifyClientDisconnected(AOnlineBeaconClient* LeavingClientActor);
+	UE_API void NotifyClientDisconnected(AOnlineBeaconClient* LeavingClientActor);
 	//~ End AOnlineBeaconHostObject Interface 
 
 	/**
@@ -32,14 +34,14 @@ class LOBBY_API ALobbyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @param InSessionName name of session the beacon is associated with
 	 */
-	virtual bool Init(FName InSessionName);
+	UE_API virtual bool Init(FName InSessionName);
 
 	/**
 	 * Create the lobby game state and associate it with the game
 	 *
 	 * @param InMaxPlayers max number of players allowed in the lobby
 	 */
-	virtual void SetupLobbyState(int32 InMaxPlayers);
+	UE_API virtual void SetupLobbyState(int32 InMaxPlayers);
 
 	/**
 	 * Update the party leader for a given player
@@ -47,7 +49,7 @@ class LOBBY_API ALobbyBeaconHost : public AOnlineBeaconHostObject
 	 * @param PartyMemberId player reporting a new party leader
 	 * @param NewPartyLeaderId the new party leader
 	 */
-	void UpdatePartyLeader(const FUniqueNetIdRepl& PartyMemberId, const FUniqueNetIdRepl& NewPartyLeaderId);
+	UE_API void UpdatePartyLeader(const FUniqueNetIdRepl& PartyMemberId, const FUniqueNetIdRepl& NewPartyLeaderId);
 
 	/**
 	 * Actually kick a given player from the lobby
@@ -55,21 +57,21 @@ class LOBBY_API ALobbyBeaconHost : public AOnlineBeaconHostObject
 	 * @param ClientActor client connection to kick
 	 * @param KickReason reason for the kick
 	 */
-	void KickPlayer(ALobbyBeaconClient* ClientActor, const FText& KickReason);
+	UE_API void KickPlayer(ALobbyBeaconClient* ClientActor, const FText& KickReason);
 
 	/**
 	 * Handle a detected disconnect of an existing player on the server
 	 *
 	 * @param InUniqueId unique id of the player
 	 */
-	virtual void HandlePlayerLogout(const FUniqueNetIdRepl& InUniqueId);
+	UE_API virtual void HandlePlayerLogout(const FUniqueNetIdRepl& InUniqueId);
 
 	/**
 	 * Tell all connected beacon clients about the current joinability settings
 	 *
 	 * @param Setting current joinability settings
 	 */
-	virtual void AdvertiseSessionJoinability(const FJoinabilitySettings& Settings);
+	UE_API virtual void AdvertiseSessionJoinability(const FJoinabilitySettings& Settings);
 
 	/**
 	 * Does the session associated with the beacon match the incoming request
@@ -78,12 +80,12 @@ class LOBBY_API ALobbyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return true if sessions match, false otherwise
 	 */
-	bool DoesSessionMatch(const FString& InSessionId) const;
+	UE_API bool DoesSessionMatch(const FString& InSessionId) const;
 
 	/**
 	 * Output current state of beacon to log
 	 */
-	void DumpState() const;
+	UE_API void DumpState() const;
 
 protected:
 
@@ -99,14 +101,14 @@ protected:
 	TObjectPtr<ALobbyBeaconState> LobbyState;
 
 
-	virtual bool PreLogin(const FUniqueNetIdRepl& InUniqueId, const FString& Options);
+	UE_API virtual bool PreLogin(const FUniqueNetIdRepl& InUniqueId, const FString& Options);
 
 	/**
 	 * Notification call that a new lobby connection has been successfully establish
 	 *
 	 * @param ClientActor new lobby client connection
 	 */
-	virtual void PostLogin(ALobbyBeaconClient* ClientActor);
+	UE_API virtual void PostLogin(ALobbyBeaconClient* ClientActor);
 
 	/**
 	 * Process the login for a given connection
@@ -116,14 +118,14 @@ protected:
 	 * @param InUniqueId id of the player logging in
 	 * @param UrlString URL containing player options (name, etc)
 	 */
-	void ProcessLogin(ALobbyBeaconClient* ClientActor, const FString& InSessionId, const FUniqueNetIdRepl& InUniqueId, const FString& UrlString);
+	UE_API void ProcessLogin(ALobbyBeaconClient* ClientActor, const FString& InSessionId, const FUniqueNetIdRepl& InUniqueId, const FString& UrlString);
 
 	/**
 	 * Handle a request from a client when they are actually joining the server (needed for keeping player around when lobby beacon disconnects)
 	 *
 	 * @param ClientActor client that is making the request
 	 */
-	virtual bool ProcessJoinServer(ALobbyBeaconClient* ClientActor);
+	UE_API virtual bool ProcessJoinServer(ALobbyBeaconClient* ClientActor);
 
 	/**
 	 * Handle a request to disconnect a given client from the lobby beacon
@@ -131,7 +133,7 @@ protected:
 	 *
 	 * @param ClientActor client that is making the request
 	 */
-	void ProcessDisconnect(ALobbyBeaconClient* ClientActor);
+	UE_API void ProcessDisconnect(ALobbyBeaconClient* ClientActor);
 
 	/**
 	 * Handle a request from a client to kick another player (may not succeed)
@@ -142,7 +144,7 @@ protected:
 	 *
 	 * @return true if the player was kicked, false if not
 	 */
-	virtual bool ProcessKickPlayer(ALobbyBeaconClient* Instigator, const FUniqueNetIdRepl& PlayerToKick, const FText& Reason);
+	UE_API virtual bool ProcessKickPlayer(ALobbyBeaconClient* Instigator, const FUniqueNetIdRepl& PlayerToKick, const FText& Reason);
 
 	/**
 	 * Handle a player logging in via the host beacon
@@ -153,7 +155,9 @@ protected:
 	 *
 	 * @return new player state object for the logged in player, null if there was any failure
 	 */
-	virtual ALobbyBeaconPlayerState* HandlePlayerLogin(ALobbyBeaconClient* ClientActor, const FUniqueNetIdRepl& InUniqueId, const FString& Options);
+	UE_API virtual ALobbyBeaconPlayerState* HandlePlayerLogin(ALobbyBeaconClient* ClientActor, const FUniqueNetIdRepl& InUniqueId, const FString& Options);
 
 	friend ALobbyBeaconClient;
 };
+
+#undef UE_API

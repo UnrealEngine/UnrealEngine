@@ -16,32 +16,32 @@ DECLARE_LOG_CATEGORY_EXTERN(LogSocketSubsystemEOS, Log, All);
 
 #define EOS_SOCKET_NAME_SIZE 33
 
-class SOCKETSUBSYSTEMEOS_API FInternetAddrEOS
+class FInternetAddrEOS
 	: public FInternetAddr
 {
 public:
-	FInternetAddrEOS();
-	FInternetAddrEOS(const FString& InRemoteUserId, const FString& InSocketName, const int32 InChannel);
+	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS();
+	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const FString& InRemoteUserId, const FString& InSocketName, const int32 InChannel);
 #if WITH_EOS_SDK
-	FInternetAddrEOS(const EOS_ProductUserId InRemoteUserId, const FString& InSocketName, const int32 InChannel);
+	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const EOS_ProductUserId InRemoteUserId, const FString& InSocketName, const int32 InChannel);
 #endif
 	virtual ~FInternetAddrEOS() = default;
 
 //~ Begin FInternetAddr Interface
-	virtual void SetIp(uint32 InAddr) override;
-	virtual void SetIp(const TCHAR* InAddr, bool& bIsValid) override;
-	virtual void GetIp(uint32& OutAddr) const override;
-	virtual void SetPort(int32 InPort) override;
-	virtual int32 GetPort() const override;
-	virtual void SetRawIp(const TArray<uint8>& RawAddr) override;
-	virtual TArray<uint8> GetRawIp() const override;
-	virtual void SetAnyAddress() override;
-	virtual void SetBroadcastAddress() override;
-	virtual void SetLoopbackAddress() override;
-	virtual FString ToString(bool bAppendPort) const override;
-	virtual uint32 GetTypeHash() const override;
-	virtual bool IsValid() const override;
-	virtual TSharedRef<FInternetAddr> Clone() const override;
+	SOCKETSUBSYSTEMEOS_API virtual void SetIp(uint32 InAddr) override;
+	SOCKETSUBSYSTEMEOS_API virtual void SetIp(const TCHAR* InAddr, bool& bIsValid) override;
+	SOCKETSUBSYSTEMEOS_API virtual void GetIp(uint32& OutAddr) const override;
+	SOCKETSUBSYSTEMEOS_API virtual void SetPort(int32 InPort) override;
+	SOCKETSUBSYSTEMEOS_API virtual int32 GetPort() const override;
+	SOCKETSUBSYSTEMEOS_API virtual void SetRawIp(const TArray<uint8>& RawAddr) override;
+	SOCKETSUBSYSTEMEOS_API virtual TArray<uint8> GetRawIp() const override;
+	SOCKETSUBSYSTEMEOS_API virtual void SetAnyAddress() override;
+	SOCKETSUBSYSTEMEOS_API virtual void SetBroadcastAddress() override;
+	SOCKETSUBSYSTEMEOS_API virtual void SetLoopbackAddress() override;
+	SOCKETSUBSYSTEMEOS_API virtual FString ToString(bool bAppendPort) const override;
+	SOCKETSUBSYSTEMEOS_API virtual uint32 GetTypeHash() const override;
+	SOCKETSUBSYSTEMEOS_API virtual bool IsValid() const override;
+	SOCKETSUBSYSTEMEOS_API virtual TSharedRef<FInternetAddr> Clone() const override;
 //~ End FInternetAddr Interface
 
 	FORCEINLINE FInternetAddrEOS& operator=(const FInternetAddrEOS& Other)

@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "MeshBakeFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 UENUM(BlueprintType)
@@ -107,11 +109,11 @@ enum class EGeometryScriptBakeVertexTopology : uint8
 	UseExisting
 };
 
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeTypes
+struct FGeometryScriptBakeTypes
 {
 };
 
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Occlusion : public FGeometryScriptBakeTypes
+struct FGeometryScriptBakeType_Occlusion : public FGeometryScriptBakeTypes
 {
 	/** Number of occlusion rays per sample */
 	int32 OcclusionRays = 16;
@@ -164,7 +166,7 @@ enum class EGeometryScriptBakeCurvatureClampMode : uint8
 	OnlyNegative
 };
 
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Curvature : public FGeometryScriptBakeTypes
+struct FGeometryScriptBakeType_Curvature : public FGeometryScriptBakeTypes
 {
 	/** Type of curvature */
 	EGeometryScriptBakeCurvatureTypeMode CurvatureType = EGeometryScriptBakeCurvatureTypeMode::Mean;
@@ -191,7 +193,7 @@ enum class EGeometryScriptBakeHeightRangeMode : uint8
 	RelativeBounds
 };
 
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Height : public FGeometryScriptBakeTypes
+struct FGeometryScriptBakeType_Height : public FGeometryScriptBakeTypes
 {
 	/**
 	 * When set to Absolute, Inner/Outer distance are interpreted as an absolute distance range in object space.
@@ -206,7 +208,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Height : public FGeomet
 	float OuterDistance = 1.0f;
 };
 
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_UVShell : public FGeometryScriptBakeTypes
+struct FGeometryScriptBakeType_UVShell : public FGeometryScriptBakeTypes
 {
 	/** The source UV layer to sample. */
 	int SourceUVLayer = 0;
@@ -224,7 +226,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_UVShell : public FGeome
 	FLinearColor BackgroundColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 };
 
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Texture : public FGeometryScriptBakeTypes
+struct FGeometryScriptBakeType_Texture : public FGeometryScriptBakeTypes
 {
 	/** Source mesh texture that is to be resampled into a new texture */
 	TObjectPtr<UTexture2D> SourceTexture = nullptr;
@@ -233,7 +235,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Texture : public FGeome
 	int SourceUVLayer = 0;
 };
 
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_MultiTexture : public FGeometryScriptBakeTypes
+struct FGeometryScriptBakeType_MultiTexture : public FGeometryScriptBakeTypes
 {
 	/** For each material ID, the source texture that will be resampled in that material's region*/
 	TArray<TObjectPtr<UTexture2D>> MaterialIDSourceTextures;
@@ -242,7 +244,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_MultiTexture : public F
 	int SourceUVLayer = 0;
 };
 
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Constant : public FGeometryScriptBakeTypes
+struct FGeometryScriptBakeType_Constant : public FGeometryScriptBakeTypes
 {
 	/** Constant value to set */
 	float Value = 0.0f;
@@ -252,7 +254,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Constant : public FGeom
  * Opaque struct for storing bake type options.
  */
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeTypeOptions
+struct FGeometryScriptBakeTypeOptions
 {
 	GENERATED_BODY()
 
@@ -264,7 +266,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeTypeOptions
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeTextureOptions
+struct FGeometryScriptBakeTextureOptions
 {
 	GENERATED_BODY()
 
@@ -304,7 +306,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeTextureOptions
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeVertexOptions
+struct FGeometryScriptBakeVertexOptions
 {
 	GENERATED_BODY()
 
@@ -332,7 +334,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeVertexOptions
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeOutputType
+struct FGeometryScriptBakeOutputType
 {
 	GENERATED_BODY()
 	
@@ -357,7 +359,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeOutputType
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeTargetMeshOptions
+struct FGeometryScriptBakeTargetMeshOptions
 {
 	GENERATED_BODY();
 
@@ -366,7 +368,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeTargetMeshOptions
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeSourceMeshOptions
+struct FGeometryScriptBakeSourceMeshOptions
 {
 	GENERATED_BODY()
 
@@ -381,7 +383,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeSourceMeshOptions
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeRenderCaptureOptions
+struct FGeometryScriptBakeRenderCaptureOptions
 {
 	GENERATED_BODY()
 
@@ -482,7 +484,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeRenderCaptureOptions
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptRenderCaptureTextures
+struct FGeometryScriptRenderCaptureTextures
 {
 	GENERATED_BODY();
 
@@ -541,36 +543,36 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptRenderCaptureTextures
 	bool bHasSubsurfaceColorMap = false;
 };
 
-UCLASS(meta = (ScriptName = "GeometryScript_Bake"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshBakeFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Bake"))
+class UGeometryScriptLibrary_MeshBakeFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake", meta=(CompactNodeTitle = "->", BlueprintAutocast))
-	static UPARAM(DisplayName="Resolution Out") int ConvertBakeResolutionToInt(EGeometryScriptBakeResolution BakeResolution);
+	static UE_API UPARAM(DisplayName="Resolution Out") int ConvertBakeResolutionToInt(EGeometryScriptBakeResolution BakeResolution);
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeTangentNormal();
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeTangentNormal();
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeObjectNormal();
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeObjectNormal();
 	
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeFaceNormal();
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeFaceNormal();
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeBentNormal(
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeBentNormal(
 		int OcclusionRays = 16,
 		float MaxDistance = 0.0f,
 		float SpreadAngle = 180.0f,
 		EGeometryScriptBakeNormalSpace NormalSpace = EGeometryScriptBakeNormalSpace::Tangent);
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypePosition();
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypePosition();
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeCurvature(
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeCurvature(
 		EGeometryScriptBakeCurvatureTypeMode CurvatureType = EGeometryScriptBakeCurvatureTypeMode::Mean,
 		EGeometryScriptBakeCurvatureColorMode ColorMapping = EGeometryScriptBakeCurvatureColorMode::Grayscale,
 		float ColorRangeMultiplier = 1.0f,
@@ -578,30 +580,30 @@ public:
 		EGeometryScriptBakeCurvatureClampMode Clamping = EGeometryScriptBakeCurvatureClampMode::None);
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeAmbientOcclusion(
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeAmbientOcclusion(
 		int OcclusionRays = 16,
 		float MaxDistance = 0.0f,
 		float SpreadAngle = 180.0f,
 		float BiasAngle = 15.0f);
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeTexture(
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeTexture(
 		UTexture2D* SourceTexture = nullptr,
 		int SourceUVLayer = 0);
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeMultiTexture(
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeMultiTexture(
 		const TArray<UTexture2D*>& MaterialIDSourceTextures,
 		UPARAM(DisplayName="Source UV Channel") int SourceUVLayer = 0);
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeVertexColor();
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeVertexColor();
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeMaterialID();
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeMaterialID();
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeUVShell(
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeUVShell(
 		int SourceUVLayer = 0,
 		float WireframeThickness = 1.0f,
 		FLinearColor WireframeColor = FLinearColor::Blue,
@@ -609,17 +611,17 @@ public:
 		FLinearColor BackgroundColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeHeight(
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeHeight(
 		EGeometryScriptBakeHeightRangeMode RangeMode = EGeometryScriptBakeHeightRangeMode::Absolute,
 		float InnerDistance = -1.0f,
 		float OuterDistance = 1.0f);
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeConstant(
+	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeConstant(
 		float Value = 0.0f);
 	
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Textures Out") TArray<UTexture2D*> BakeTexture(
+	static UE_API UPARAM(DisplayName="Textures Out") TArray<UTexture2D*> BakeTexture(
 		UDynamicMesh* TargetMesh,
 		FTransform TargetTransform,
 		FGeometryScriptBakeTargetMeshOptions TargetOptions,
@@ -631,7 +633,7 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Target Mesh") UDynamicMesh* BakeVertex(
+	static UE_API UPARAM(DisplayName="Target Mesh") UDynamicMesh* BakeVertex(
 		UDynamicMesh* TargetMesh,
 		FTransform TargetTransform,
 		FGeometryScriptBakeTargetMeshOptions TargetOptions,
@@ -643,7 +645,7 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Bake")
-	static UPARAM(DisplayName="Textures Out") FGeometryScriptRenderCaptureTextures
+	static UE_API UPARAM(DisplayName="Textures Out") FGeometryScriptRenderCaptureTextures
 	BakeTextureFromRenderCaptures(
 		UDynamicMesh* TargetMesh,
 		FTransform TargetLocalToWorld,
@@ -652,3 +654,5 @@ public:
 		FGeometryScriptBakeRenderCaptureOptions BakeOptions,
 		UGeometryScriptDebug* Debug = nullptr);
 };
+
+#undef UE_API

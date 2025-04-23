@@ -6,6 +6,8 @@
 #include "SmartObjectDefinition.h"
 #include "SmartObjectRuntime.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 class USmartObjectComponent;
 
 namespace UE::SmartObject
@@ -45,7 +47,7 @@ enum class ETrySpawnActorIfDehydrated : uint8
  * Struct describing a reservation between a user and a smart object slot.
  */
 USTRUCT(BlueprintType)
-struct SMARTOBJECTSMODULE_API FSmartObjectClaimHandle
+struct FSmartObjectClaimHandle
 {
 	GENERATED_BODY()
 
@@ -87,7 +89,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectClaimHandle
 			&& UserHandle.IsValid();
 	}
 
-	static const FSmartObjectClaimHandle InvalidHandle;
+	static UE_API const FSmartObjectClaimHandle InvalidHandle;
 
 	/** Handle to the Smart Object where the claimed slot belongs to.  */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Transient, Category="Default")
@@ -129,7 +131,7 @@ DECLARE_DELEGATE_TwoParams(FOnSlotInvalidated, const FSmartObjectClaimHandle&, E
  */
 
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectRuntimeSlot
+struct FSmartObjectRuntimeSlot
 {
 	GENERATED_BODY()
 
@@ -190,8 +192,8 @@ protected:
 	friend class USmartObjectSubsystem;
 	friend struct FSmartObjectRuntime;
 
-	bool Claim(const FSmartObjectUserHandle& InUser, ESmartObjectClaimPriority ClaimPriority);
-	bool Release(const FSmartObjectClaimHandle& ClaimHandle, const bool bAborted);
+	UE_API bool Claim(const FSmartObjectUserHandle& InUser, ESmartObjectClaimPriority ClaimPriority);
+	UE_API bool Release(const FSmartObjectClaimHandle& ClaimHandle, const bool bAborted);
 
 	friend FString LexToString(const FSmartObjectRuntimeSlot& Slot)
 	{
@@ -247,7 +249,7 @@ protected:
  * Struct to store and manage state of a runtime instance associated to a given smart object definition
  */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectRuntime
+struct FSmartObjectRuntime
 {
 	GENERATED_BODY()
 
@@ -350,14 +352,14 @@ public:
 	 * @param ReasonTag Valid Tag to specify the reason for changing the enabled state of the object. Method will ensure if not valid (i.e. None).
 	 * @return True of the Smart Object is enabled.
 	 */
-	bool IsEnabledForReason(FGameplayTag ReasonTag) const;
+	UE_API bool IsEnabledForReason(FGameplayTag ReasonTag) const;
 
 	/**
 	 * Enables or disables the entire smart object.
 	 * @param ReasonTag Valid Tag to specify the reason for changing the enabled state of the object. Method will ensure if not valid (i.e. None).
 	 * @param bEnabled Flag indicating if the object should be enabled or not.
 	 */
-	void SetEnabled(FGameplayTag ReasonTag, bool bEnabled);
+	UE_API void SetEnabled(FGameplayTag ReasonTag, bool bEnabled);
 
 	/**
 	 * Returns the actor associated to the smart object instance.
@@ -365,7 +367,7 @@ public:
 	 *        associated to the smartobject if it is currently owned by an instanced actor.
 	 * @return Pointer to owner actor if present.
 	 */
-	AActor* GetOwnerActor(ETrySpawnActorIfDehydrated TrySpawnActorIfDehydrated = ETrySpawnActorIfDehydrated::No) const;
+	UE_API AActor* GetOwnerActor(ETrySpawnActorIfDehydrated TrySpawnActorIfDehydrated = ETrySpawnActorIfDehydrated::No) const;
 
 	/**
 	 * Returns the actor associated to the smart object instance.
@@ -373,7 +375,7 @@ public:
 	 *        associated to the smartobject if it is currently owned by an instanced actor.
 	 * @return Pointer to owning component if present.
 	 */
-	USmartObjectComponent* GetOwnerComponent(ETrySpawnActorIfDehydrated TrySpawnActorIfDehydrated = ETrySpawnActorIfDehydrated::No) const;
+	UE_API USmartObjectComponent* GetOwnerComponent(ETrySpawnActorIfDehydrated TrySpawnActorIfDehydrated = ETrySpawnActorIfDehydrated::No) const;
 
 	/** @return handle of the specified slot. */
 	const FSmartObjectRuntimeSlot& GetSlot(const int32 Index) const
@@ -398,14 +400,14 @@ public:
 	}
 
 #if WITH_SMARTOBJECT_DEBUG
-	FString DebugGetDisableFlagsString() const;
+	UE_API FString DebugGetDisableFlagsString() const;
 #endif // WITH_SMARTOBJECT_DEBUG
 
 private:
 	/** Struct could have been nested inside the subsystem but not possible with USTRUCT */
 	friend class USmartObjectSubsystem;
 
-	explicit FSmartObjectRuntime(const USmartObjectDefinition& Definition);
+	UE_API explicit FSmartObjectRuntime(const USmartObjectDefinition& Definition);
 
 	void SetTransform(const FTransform& Value)
 	{
@@ -422,13 +424,13 @@ private:
 	 * @param bEnabled Flag indicating if the object should be enabled or not.
 	 * @param ReasonMask Bit mask associated to the reason for disabling the object.
 	 */
-	void SetEnabled(bool bEnabled, uint16 ReasonMask);
+	UE_API void SetEnabled(bool bEnabled, uint16 ReasonMask);
 
 	/**
 	 * Creates full actor from instanced actor owner, if any.
 	 * That actor will register its SmartObjectComponents that will then update OwnerComponent.
 	 */
-	bool ResolveOwnerActor() const;
+	UE_API bool ResolveOwnerActor() const;
 
 	/** World condition runtime state. */
 	UPROPERTY(Transient)
@@ -484,7 +486,7 @@ public:
 };
 
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FConstSmartObjectSlotView
+struct FConstSmartObjectSlotView
 {
 	GENERATED_BODY()
 
@@ -651,7 +653,7 @@ protected:
 };
 
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectSlotView : public FConstSmartObjectSlotView
+struct FSmartObjectSlotView : public FConstSmartObjectSlotView
 {
 	GENERATED_BODY()
 
@@ -704,3 +706,5 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotView : public FConstSmartObjectSlo
 		return nullptr;
 	}
 };
+
+#undef UE_API

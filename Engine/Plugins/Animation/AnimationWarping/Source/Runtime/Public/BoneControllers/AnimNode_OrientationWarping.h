@@ -7,6 +7,8 @@
 #include "EngineDefines.h"
 #include "AnimNode_OrientationWarping.generated.h"
 
+#define UE_API ANIMATIONWARPINGRUNTIME_API
+
 struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
@@ -28,7 +30,7 @@ enum class EOrientationWarpingSpace : uint8
  * Does nothing if the root motion velocity direction matches the desired / current capsule velocity direction
  */
 USTRUCT(BlueprintInternalUseOnly)
-struct ANIMATIONWARPINGRUNTIME_API FAnimNode_OrientationWarping : public FAnimNode_SkeletalControlBase
+struct FAnimNode_OrientationWarping : public FAnimNode_SkeletalControlBase
 {
 	GENERATED_BODY()
 
@@ -158,19 +160,19 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_OrientationWarping : public FAnimNo
 
 public:
 	// FAnimNode_Base interface
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
-	virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
 	// End of FAnimNode_Base interface
 
 	// FAnimNode_SkeletalControlBase interface
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
-	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
+	UE_API virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
 	// End of FAnimNode_SkeletalControlBase interface
 
 private:
 	// FAnimNode_SkeletalControlBase interface
-	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
+	UE_API virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
 	// End of FAnimNode_SkeletalControlBase interface
 
 	struct FOrientationWarpingSpineBoneData
@@ -249,3 +251,5 @@ private:
 	bool bFoundRootMotionAttribute = false;
 #endif
 };
+
+#undef UE_API

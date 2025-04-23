@@ -161,79 +161,79 @@ struct FAccountInfoEOS final : public FAccountInfo
 	EOS_ProductUserId ProductUserId = nullptr;
 };
 
-class ONLINESERVICESEOSGS_API FAccountInfoRegistryEOS final : public FAccountInfoRegistry
+class FAccountInfoRegistryEOS final : public FAccountInfoRegistry
 {
 public:
 	using Super = FAccountInfoRegistry;
 
 	virtual ~FAccountInfoRegistryEOS() = default;
 
-	TSharedPtr<FAccountInfoEOS> Find(FPlatformUserId PlatformUserId) const;
-	TSharedPtr<FAccountInfoEOS> Find(FAccountId AccountId) const;
-	TSharedPtr<FAccountInfoEOS> Find(EOS_EpicAccountId EpicAccountId) const;
-	TSharedPtr<FAccountInfoEOS> Find(EOS_ProductUserId ProductUserId) const;
+	ONLINESERVICESEOSGS_API TSharedPtr<FAccountInfoEOS> Find(FPlatformUserId PlatformUserId) const;
+	ONLINESERVICESEOSGS_API TSharedPtr<FAccountInfoEOS> Find(FAccountId AccountId) const;
+	ONLINESERVICESEOSGS_API TSharedPtr<FAccountInfoEOS> Find(EOS_EpicAccountId EpicAccountId) const;
+	ONLINESERVICESEOSGS_API TSharedPtr<FAccountInfoEOS> Find(EOS_ProductUserId ProductUserId) const;
 
-	void Register(const TSharedRef<FAccountInfoEOS>& UserAuthData);
-	void Unregister(FAccountId AccountId);
+	ONLINESERVICESEOSGS_API void Register(const TSharedRef<FAccountInfoEOS>& UserAuthData);
+	ONLINESERVICESEOSGS_API void Unregister(FAccountId AccountId);
 
 protected:
-	virtual void DoRegister(const TSharedRef<FAccountInfo>& AccountInfo);
-	virtual void DoUnregister(const TSharedRef<FAccountInfo>& AccountInfo);
+	ONLINESERVICESEOSGS_API virtual void DoRegister(const TSharedRef<FAccountInfo>& AccountInfo);
+	ONLINESERVICESEOSGS_API virtual void DoUnregister(const TSharedRef<FAccountInfo>& AccountInfo);
 
 private:
 	TMap<EOS_EpicAccountId, TSharedRef<FAccountInfoEOS>> AuthDataByEpicAccountId;
 	TMap<EOS_ProductUserId, TSharedRef<FAccountInfoEOS>> AuthDataByProductUserId;
 };
 
-class ONLINESERVICESEOSGS_API FAuthEOSGS : public FAuthCommon
+class FAuthEOSGS : public FAuthCommon
 {
 public:
 	using Super = FAuthCommon;
 
-	FAuthEOSGS(FOnlineServicesCommon& InOwningSubsystem);
+	ONLINESERVICESEOSGS_API FAuthEOSGS(FOnlineServicesCommon& InOwningSubsystem);
 	virtual ~FAuthEOSGS() = default;
 
 	// Begin IOnlineComponent
-	virtual void Initialize() override;
+	ONLINESERVICESEOSGS_API virtual void Initialize() override;
 	// End IOnlineComponent
 
 	// Begin IAuth
-	virtual void PreShutdown() override;
-	virtual TOnlineAsyncOpHandle<FAuthLogin> Login(FAuthLogin::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAuthLogout> Logout(FAuthLogout::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAuthQueryVerifiedAuthTicket> QueryVerifiedAuthTicket(FAuthQueryVerifiedAuthTicket::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAuthCancelVerifiedAuthTicket> CancelVerifiedAuthTicket(FAuthCancelVerifiedAuthTicket::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAuthBeginVerifiedAuthSession> BeginVerifiedAuthSession(FAuthBeginVerifiedAuthSession::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAuthEndVerifiedAuthSession> EndVerifiedAuthSession(FAuthEndVerifiedAuthSession::Params&& Params) override;
-	virtual TOnlineResult<FAuthGetRelyingParty> GetRelyingParty(FAuthGetRelyingParty::Params&& Params) const override;
+	ONLINESERVICESEOSGS_API virtual void PreShutdown() override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FAuthLogin> Login(FAuthLogin::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FAuthLogout> Logout(FAuthLogout::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FAuthQueryVerifiedAuthTicket> QueryVerifiedAuthTicket(FAuthQueryVerifiedAuthTicket::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FAuthCancelVerifiedAuthTicket> CancelVerifiedAuthTicket(FAuthCancelVerifiedAuthTicket::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FAuthBeginVerifiedAuthSession> BeginVerifiedAuthSession(FAuthBeginVerifiedAuthSession::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FAuthEndVerifiedAuthSession> EndVerifiedAuthSession(FAuthEndVerifiedAuthSession::Params&& Params) override;
+	ONLINESERVICESEOSGS_API virtual TOnlineResult<FAuthGetRelyingParty> GetRelyingParty(FAuthGetRelyingParty::Params&& Params) const override;
 	// End IAuth
 
 	// Begin FAuthEOSGS
-	virtual TFuture<FAccountId> ResolveAccountId(const FAccountId& LocalAccountId, const EOS_ProductUserId ProductUserId);
-	virtual TFuture<TArray<FAccountId>> ResolveAccountIds(const FAccountId& LocalAccountId, const TArray<EOS_ProductUserId>& ProductUserIds);
-	virtual TFunction<TFuture<FAccountId>(FOnlineAsyncOp& InAsyncOp, const EOS_ProductUserId& ProductUserId)> ResolveProductIdFn();
-	virtual TFunction<TFuture<TArray<FAccountId>>(FOnlineAsyncOp& InAsyncOp, const TArray<EOS_ProductUserId>& ProductUserIds)> ResolveProductIdsFn();
+	ONLINESERVICESEOSGS_API virtual TFuture<FAccountId> ResolveAccountId(const FAccountId& LocalAccountId, const EOS_ProductUserId ProductUserId);
+	ONLINESERVICESEOSGS_API virtual TFuture<TArray<FAccountId>> ResolveAccountIds(const FAccountId& LocalAccountId, const TArray<EOS_ProductUserId>& ProductUserIds);
+	ONLINESERVICESEOSGS_API virtual TFunction<TFuture<FAccountId>(FOnlineAsyncOp& InAsyncOp, const EOS_ProductUserId& ProductUserId)> ResolveProductIdFn();
+	ONLINESERVICESEOSGS_API virtual TFunction<TFuture<TArray<FAccountId>>(FOnlineAsyncOp& InAsyncOp, const TArray<EOS_ProductUserId>& ProductUserIds)> ResolveProductIdsFn();
 	// End FAuthEOSGS
 
 protected:
 	// internal operations.
 
-	TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> LoginEASImpl(const FAuthLoginEASImpl::Params& LoginParams);
-	TFuture<TDefaultErrorResult<FAuthLogoutEASImpl>> LogoutEASImpl(const FAuthLogoutEASImpl::Params& LogoutParams);
-	TDefaultErrorResult<FAuthGetExternalAuthTokenImpl> GetExternalAuthTokenImpl(const FAuthGetExternalAuthTokenImpl::Params& Params);
-	TFuture<TDefaultErrorResult<FAuthLoginConnectImpl>> LoginConnectImpl(const FAuthLoginConnectImpl::Params& LoginParams);
-	TOnlineAsyncOpHandle<FAuthConnectLoginRecoveryImpl> ConnectLoginRecoveryImplOp(FAuthConnectLoginRecoveryImpl::Params&& Params);
-	TOnlineAsyncOpHandle<FAuthHandleConnectLoginStatusChangedImpl> HandleConnectLoginStatusChangedImplOp(FAuthHandleConnectLoginStatusChangedImpl::Params&& Params);
-	TOnlineAsyncOpHandle<FAuthHandleConnectAuthNotifyExpirationImpl> HandleConnectAuthNotifyExpirationImplOp(FAuthHandleConnectAuthNotifyExpirationImpl::Params&& Params);
-	TOnlineAsyncOpHandle<FAuthHandleEASLoginStatusChangedImpl> HandleEASLoginStatusChangedImplOp(FAuthHandleEASLoginStatusChangedImpl::Params&& Params);
+	ONLINESERVICESEOSGS_API TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> LoginEASImpl(const FAuthLoginEASImpl::Params& LoginParams);
+	ONLINESERVICESEOSGS_API TFuture<TDefaultErrorResult<FAuthLogoutEASImpl>> LogoutEASImpl(const FAuthLogoutEASImpl::Params& LogoutParams);
+	ONLINESERVICESEOSGS_API TDefaultErrorResult<FAuthGetExternalAuthTokenImpl> GetExternalAuthTokenImpl(const FAuthGetExternalAuthTokenImpl::Params& Params);
+	ONLINESERVICESEOSGS_API TFuture<TDefaultErrorResult<FAuthLoginConnectImpl>> LoginConnectImpl(const FAuthLoginConnectImpl::Params& LoginParams);
+	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FAuthConnectLoginRecoveryImpl> ConnectLoginRecoveryImplOp(FAuthConnectLoginRecoveryImpl::Params&& Params);
+	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FAuthHandleConnectLoginStatusChangedImpl> HandleConnectLoginStatusChangedImplOp(FAuthHandleConnectLoginStatusChangedImpl::Params&& Params);
+	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FAuthHandleConnectAuthNotifyExpirationImpl> HandleConnectAuthNotifyExpirationImplOp(FAuthHandleConnectAuthNotifyExpirationImpl::Params&& Params);
+	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FAuthHandleEASLoginStatusChangedImpl> HandleEASLoginStatusChangedImplOp(FAuthHandleEASLoginStatusChangedImpl::Params&& Params);
 
 protected:
 	// Service event handling.
-	void RegisterHandlers();
-	void UnregisterHandlers();
-	void OnConnectLoginStatusChanged(const EOS_Connect_LoginStatusChangedCallbackInfo* Data);
-	void OnConnectAuthNotifyExpiration(const EOS_Connect_AuthExpirationCallbackInfo* Data);
-	void OnEASLoginStatusChanged(const EOS_Auth_LoginStatusChangedCallbackInfo* Data);
+	ONLINESERVICESEOSGS_API void RegisterHandlers();
+	ONLINESERVICESEOSGS_API void UnregisterHandlers();
+	ONLINESERVICESEOSGS_API void OnConnectLoginStatusChanged(const EOS_Connect_LoginStatusChangedCallbackInfo* Data);
+	ONLINESERVICESEOSGS_API void OnConnectAuthNotifyExpiration(const EOS_Connect_AuthExpirationCallbackInfo* Data);
+	ONLINESERVICESEOSGS_API void OnEASLoginStatusChanged(const EOS_Auth_LoginStatusChangedCallbackInfo* Data);
 
 protected:
 	template <typename ValueType>
@@ -255,18 +255,18 @@ protected:
 	uint32 NextLoginContinuationId = 1;
 
 #if !UE_BUILD_SHIPPING
-	static void CheckMetadata();
+	static ONLINESERVICESEOSGS_API void CheckMetadata();
 #endif
 
-	virtual const FAccountInfoRegistry& GetAccountInfoRegistry() const override;
+	ONLINESERVICESEOSGS_API virtual const FAccountInfoRegistry& GetAccountInfoRegistry() const override;
 
-	void InitializeConnectLoginRecoveryTimer(const TSharedRef<FAccountInfoEOS>& UserAuthData);
+	ONLINESERVICESEOSGS_API void InitializeConnectLoginRecoveryTimer(const TSharedRef<FAccountInfoEOS>& UserAuthData);
 
-	static FAccountId CreateAccountId(const EOS_ProductUserId ProductUserId);
+	static ONLINESERVICESEOSGS_API FAccountId CreateAccountId(const EOS_ProductUserId ProductUserId);
 
-	FUserScopedData* GetUserScopedData(FPlatformUserId PlatformUserId);
-	const FUserScopedData* GetUserScopedData(FPlatformUserId PlatformUserId) const;
-	FUserScopedData* GetOrCreateUserScopedData(FPlatformUserId PlatformUserId);
+	ONLINESERVICESEOSGS_API FUserScopedData* GetUserScopedData(FPlatformUserId PlatformUserId);
+	ONLINESERVICESEOSGS_API const FUserScopedData* GetUserScopedData(FPlatformUserId PlatformUserId) const;
+	ONLINESERVICESEOSGS_API FUserScopedData* GetOrCreateUserScopedData(FPlatformUserId PlatformUserId);
 
 	EOS_HAuth AuthHandle = nullptr;
 	EOS_HConnect ConnectHandle = nullptr;

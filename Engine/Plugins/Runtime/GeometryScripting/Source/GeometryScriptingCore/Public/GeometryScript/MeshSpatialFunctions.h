@@ -8,11 +8,13 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshSpatialFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "BVH Query Options"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSpatialQueryOptions
+struct FGeometryScriptSpatialQueryOptions
 {
 	GENERATED_BODY()
 public:
@@ -32,7 +34,7 @@ public:
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Ray Hit Result"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptRayHitResult
+struct FGeometryScriptRayHitResult
 {
 	GENERATED_BODY()
 public:
@@ -54,8 +56,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshSpatial"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshSpatial : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshSpatial"))
+class UGeometryScriptLibrary_MeshSpatial : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -64,13 +66,13 @@ public:
 	* Reset the Bounding Volume Hierarchy (BVH) by clearing all the internal data.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta = (ScriptMethod))
-	static void ResetBVH(UPARAM(ref) FGeometryScriptDynamicMeshBVH& ResetBVH);
+	static UE_API void ResetBVH(UPARAM(ref) FGeometryScriptDynamicMeshBVH& ResetBVH);
 	
 	/**
 	* Builds a Bounding Volume Hierarchy (BVH) object for a mesh that can be used with multiple spatial queries.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta=(ScriptMethod, DisplayName="Build BVH For Mesh"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	BuildBVHForMesh(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptDynamicMeshBVH& OutputBVH,
@@ -80,7 +82,7 @@ public:
 	* Checks if the provided Bounding Volume Hierarchy (BVH) can still be used with the Mesh — it generally returns false if the mesh has been changed.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta=(ScriptMethod, DisplayName="Is BVH Valid For Mesh"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	IsBVHValidForMesh(
 		UDynamicMesh* TargetMesh,
 		UPARAM(ref) const FGeometryScriptDynamicMeshBVH& TestBVH,
@@ -91,7 +93,7 @@ public:
 	* Rebuilds the Bounding Volume Hierarchy (BVH) for the mesh in-place, which can reduce memory allocations, compared to building a new BVH.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta=(ScriptMethod, DisplayName="Rebuild BVH For Mesh"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RebuildBVHForMesh(
 		UDynamicMesh* TargetMesh,
 		UPARAM(ref) FGeometryScriptDynamicMeshBVH& UpdateBVH,
@@ -107,7 +109,7 @@ public:
 	* Note NearestResult.bValid will be false if the query failed. 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta=(ScriptMethod, ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	FindNearestPointOnMesh(
 		UDynamicMesh* TargetMesh,
 		UPARAM(ref) const FGeometryScriptDynamicMeshBVH& QueryBVH,
@@ -123,7 +125,7 @@ public:
 	* Should the ray miss, the HitResult.bHit will be false and the Outcome  will be Not Found.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta=(ScriptMethod, ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	FindNearestRayIntersectionWithMesh(
 		UDynamicMesh* TargetMesh,
 		UPARAM(ref) const FGeometryScriptDynamicMeshBVH& QueryBVH,
@@ -141,7 +143,7 @@ public:
 	* @param Options control the fast winding number threshold 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta=(ScriptMethod, ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	IsPointInsideMesh(
 		UDynamicMesh* TargetMesh,
 		UPARAM(ref) const FGeometryScriptDynamicMeshBVH& QueryBVH,
@@ -164,7 +166,7 @@ public:
 	* @param Options control the fast winding number threshold 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Spatial", meta=(ScriptMethod, AdvancedDisplay = "MinNumTrianglePoints"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SelectMeshElementsInBoxWithBVH(
 		UDynamicMesh* TargetMesh,
 		UPARAM(ref) const FGeometryScriptDynamicMeshBVH& QueryBVH,
@@ -176,3 +178,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr );
 
 };
+
+#undef UE_API

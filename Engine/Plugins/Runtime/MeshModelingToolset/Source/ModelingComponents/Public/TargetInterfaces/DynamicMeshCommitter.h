@@ -12,13 +12,13 @@
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 
 
-UINTERFACE()
-class MODELINGCOMPONENTS_API UDynamicMeshCommitter : public UInterface
+UINTERFACE(MinimalAPI)
+class UDynamicMeshCommitter : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class MODELINGCOMPONENTS_API IDynamicMeshCommitter
+class IDynamicMeshCommitter
 {
 	GENERATED_BODY()
 
@@ -31,7 +31,7 @@ public:
 	 * update everything. But it may help some targets do faster updates by not
 	 * updating things that stayed the same.
 	 */
-	struct MODELINGCOMPONENTS_API FDynamicMeshCommitInfo
+	struct FDynamicMeshCommitInfo
 	{
 		/** Initializes each of the b*Changed members to bInitValue */
 		FDynamicMeshCommitInfo(bool bInitValue)

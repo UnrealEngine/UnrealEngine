@@ -11,83 +11,83 @@
 #include "eos_rtc_audio_types.h"
 #include "eos_types.h"
 
-class EOSVOICECHAT_API FEOSVoiceChatUser : public TSharedFromThis<FEOSVoiceChatUser, ESPMode::ThreadSafe>, public IVoiceChatUser
+class FEOSVoiceChatUser : public TSharedFromThis<FEOSVoiceChatUser, ESPMode::ThreadSafe>, public IVoiceChatUser
 {
 public:
-	FEOSVoiceChatUser(FEOSVoiceChat& InEOSVoiceChat);
-	virtual ~FEOSVoiceChatUser();
+	EOSVOICECHAT_API FEOSVoiceChatUser(FEOSVoiceChat& InEOSVoiceChat);
+	EOSVOICECHAT_API virtual ~FEOSVoiceChatUser();
 
 	FEOSVoiceChatUser(const FEOSVoiceChatUser&) = delete;
 
 	// ~Begin IVoiceChatUser Interface
-	virtual void SetSetting(const FString& Name, const FString& Value) override;
-	virtual FString GetSetting(const FString& Name) override;
-	virtual void SetAudioInputVolume(float Volume) override;
-	virtual void SetAudioOutputVolume(float Volume) override;
-	virtual float GetAudioInputVolume() const override;
-	virtual float GetAudioOutputVolume() const override;
-	virtual void SetAudioInputDeviceMuted(bool bIsMuted) override;
-	virtual void SetAudioOutputDeviceMuted(bool bIsMuted) override;
-	virtual bool GetAudioInputDeviceMuted() const override;
-	virtual bool GetAudioOutputDeviceMuted() const override;
-	virtual TArray<FVoiceChatDeviceInfo> GetAvailableInputDeviceInfos() const override;
-	virtual TArray<FVoiceChatDeviceInfo> GetAvailableOutputDeviceInfos() const override;
+	EOSVOICECHAT_API virtual void SetSetting(const FString& Name, const FString& Value) override;
+	EOSVOICECHAT_API virtual FString GetSetting(const FString& Name) override;
+	EOSVOICECHAT_API virtual void SetAudioInputVolume(float Volume) override;
+	EOSVOICECHAT_API virtual void SetAudioOutputVolume(float Volume) override;
+	EOSVOICECHAT_API virtual float GetAudioInputVolume() const override;
+	EOSVOICECHAT_API virtual float GetAudioOutputVolume() const override;
+	EOSVOICECHAT_API virtual void SetAudioInputDeviceMuted(bool bIsMuted) override;
+	EOSVOICECHAT_API virtual void SetAudioOutputDeviceMuted(bool bIsMuted) override;
+	EOSVOICECHAT_API virtual bool GetAudioInputDeviceMuted() const override;
+	EOSVOICECHAT_API virtual bool GetAudioOutputDeviceMuted() const override;
+	EOSVOICECHAT_API virtual TArray<FVoiceChatDeviceInfo> GetAvailableInputDeviceInfos() const override;
+	EOSVOICECHAT_API virtual TArray<FVoiceChatDeviceInfo> GetAvailableOutputDeviceInfos() const override;
 	virtual FOnVoiceChatAvailableAudioDevicesChangedDelegate& OnVoiceChatAvailableAudioDevicesChanged() override { return EOSVoiceChat.OnVoiceChatAvailableAudioDevicesChangedDelegate; }
-	virtual void SetInputDeviceId(const FString& InputDeviceId) override;
-	virtual void SetOutputDeviceId(const FString& OutputDeviceId) override;
-	virtual FVoiceChatDeviceInfo GetInputDeviceInfo() const override;
-	virtual FVoiceChatDeviceInfo GetOutputDeviceInfo() const override;
-	virtual FVoiceChatDeviceInfo GetDefaultInputDeviceInfo() const override;
-	virtual FVoiceChatDeviceInfo GetDefaultOutputDeviceInfo() const override;
-	virtual void Login(FPlatformUserId PlatformId, const FString& PlayerName, const FString& Credentials, const FOnVoiceChatLoginCompleteDelegate& Delegate) override;
-	virtual void Logout(const FOnVoiceChatLogoutCompleteDelegate& Delegate) override;
-	virtual bool IsLoggingIn() const override;
-	virtual bool IsLoggedIn() const override;
+	EOSVOICECHAT_API virtual void SetInputDeviceId(const FString& InputDeviceId) override;
+	EOSVOICECHAT_API virtual void SetOutputDeviceId(const FString& OutputDeviceId) override;
+	EOSVOICECHAT_API virtual FVoiceChatDeviceInfo GetInputDeviceInfo() const override;
+	EOSVOICECHAT_API virtual FVoiceChatDeviceInfo GetOutputDeviceInfo() const override;
+	EOSVOICECHAT_API virtual FVoiceChatDeviceInfo GetDefaultInputDeviceInfo() const override;
+	EOSVOICECHAT_API virtual FVoiceChatDeviceInfo GetDefaultOutputDeviceInfo() const override;
+	EOSVOICECHAT_API virtual void Login(FPlatformUserId PlatformId, const FString& PlayerName, const FString& Credentials, const FOnVoiceChatLoginCompleteDelegate& Delegate) override;
+	EOSVOICECHAT_API virtual void Logout(const FOnVoiceChatLogoutCompleteDelegate& Delegate) override;
+	EOSVOICECHAT_API virtual bool IsLoggingIn() const override;
+	EOSVOICECHAT_API virtual bool IsLoggedIn() const override;
 	virtual FOnVoiceChatLoggedInDelegate& OnVoiceChatLoggedIn() override { return OnVoiceChatLoggedInDelegate; }
 	virtual FOnVoiceChatLoggedOutDelegate& OnVoiceChatLoggedOut() override { return OnVoiceChatLoggedOutDelegate; }
-	virtual FString GetLoggedInPlayerName() const override;
-	virtual void BlockPlayers(const TArray<FString>& PlayerNames) override;
-	virtual void UnblockPlayers(const TArray<FString>& PlayerNames) override;
-	virtual void JoinChannel(const FString& ChannelName, const FString& ChannelCredentials, EVoiceChatChannelType ChannelType, const FOnVoiceChatChannelJoinCompleteDelegate& Delegate, TOptional<FVoiceChatChannel3dProperties> Channel3dProperties = TOptional<FVoiceChatChannel3dProperties>()) override;
-	virtual void LeaveChannel(const FString& Channel, const FOnVoiceChatChannelLeaveCompleteDelegate& Delegate) override;
+	EOSVOICECHAT_API virtual FString GetLoggedInPlayerName() const override;
+	EOSVOICECHAT_API virtual void BlockPlayers(const TArray<FString>& PlayerNames) override;
+	EOSVOICECHAT_API virtual void UnblockPlayers(const TArray<FString>& PlayerNames) override;
+	EOSVOICECHAT_API virtual void JoinChannel(const FString& ChannelName, const FString& ChannelCredentials, EVoiceChatChannelType ChannelType, const FOnVoiceChatChannelJoinCompleteDelegate& Delegate, TOptional<FVoiceChatChannel3dProperties> Channel3dProperties = TOptional<FVoiceChatChannel3dProperties>()) override;
+	EOSVOICECHAT_API virtual void LeaveChannel(const FString& Channel, const FOnVoiceChatChannelLeaveCompleteDelegate& Delegate) override;
 	virtual FOnVoiceChatChannelJoinedDelegate& OnVoiceChatChannelJoined() override { return OnVoiceChatChannelJoinedDelegate; }
 	virtual FOnVoiceChatChannelExitedDelegate& OnVoiceChatChannelExited() override { return OnVoiceChatChannelExitedDelegate; }
 	virtual FOnVoiceChatCallStatsUpdatedDelegate& OnVoiceChatCallStatsUpdated() override { return OnVoiceChatCallStatsUpdatedDelegate; }
-	virtual void Set3DPosition(const FString& ChannelName, const FVector& Position) override;
-	virtual TArray<FString> GetChannels() const override;
-	virtual TArray<FString> GetPlayersInChannel(const FString& ChannelName) const override;
-	virtual EVoiceChatChannelType GetChannelType(const FString& ChannelName) const override;
+	EOSVOICECHAT_API virtual void Set3DPosition(const FString& ChannelName, const FVector& Position) override;
+	EOSVOICECHAT_API virtual TArray<FString> GetChannels() const override;
+	EOSVOICECHAT_API virtual TArray<FString> GetPlayersInChannel(const FString& ChannelName) const override;
+	EOSVOICECHAT_API virtual EVoiceChatChannelType GetChannelType(const FString& ChannelName) const override;
 	virtual FOnVoiceChatPlayerAddedDelegate& OnVoiceChatPlayerAdded() override { return OnVoiceChatPlayerAddedDelegate; }
 	virtual FOnVoiceChatPlayerRemovedDelegate& OnVoiceChatPlayerRemoved() override { return OnVoiceChatPlayerRemovedDelegate; }
-	virtual bool IsPlayerTalking(const FString& PlayerName) const override;
+	EOSVOICECHAT_API virtual bool IsPlayerTalking(const FString& PlayerName) const override;
 	virtual FOnVoiceChatPlayerTalkingUpdatedDelegate& OnVoiceChatPlayerTalkingUpdated() override { return OnVoiceChatPlayerTalkingUpdatedDelegate; }
-	virtual void SetPlayerMuted(const FString& PlayerName, bool bAudioMuted) override;
-	virtual bool IsPlayerMuted(const FString& PlayerName) const override;
-	virtual void SetChannelPlayerMuted(const FString& ChannelName, const FString& PlayerName, bool bAudioMuted) override;
-	virtual bool IsChannelPlayerMuted(const FString& ChannelName, const FString& PlayerName) const override;
+	EOSVOICECHAT_API virtual void SetPlayerMuted(const FString& PlayerName, bool bAudioMuted) override;
+	EOSVOICECHAT_API virtual bool IsPlayerMuted(const FString& PlayerName) const override;
+	EOSVOICECHAT_API virtual void SetChannelPlayerMuted(const FString& ChannelName, const FString& PlayerName, bool bAudioMuted) override;
+	EOSVOICECHAT_API virtual bool IsChannelPlayerMuted(const FString& ChannelName, const FString& PlayerName) const override;
 	virtual FOnVoiceChatPlayerMuteUpdatedDelegate& OnVoiceChatPlayerMuteUpdated() override { return OnVoiceChatPlayerMuteUpdatedDelegate; }
-	virtual void SetPlayerVolume(const FString& PlayerName, float Volume) override;
-	virtual float GetPlayerVolume(const FString& PlayerName) const override;
+	EOSVOICECHAT_API virtual void SetPlayerVolume(const FString& PlayerName, float Volume) override;
+	EOSVOICECHAT_API virtual float GetPlayerVolume(const FString& PlayerName) const override;
 	virtual FOnVoiceChatPlayerVolumeUpdatedDelegate& OnVoiceChatPlayerVolumeUpdated() override { return OnVoiceChatPlayerVolumeUpdatedDelegate; }
-	virtual void TransmitToAllChannels() override;
-	virtual void TransmitToNoChannels() override;
-	virtual void TransmitToSpecificChannels(const TSet<FString>& ChannelNames) override;
-	virtual EVoiceChatTransmitMode GetTransmitMode() const override;
-	virtual TSet<FString> GetTransmitChannels() const override;
-	virtual FDelegateHandle StartRecording(const FOnVoiceChatRecordSamplesAvailableDelegate::FDelegate& Delegate) override;
-	virtual void StopRecording(FDelegateHandle Handle) override;
-	virtual FDelegateHandle RegisterOnVoiceChatAfterCaptureAudioReadDelegate(const FOnVoiceChatAfterCaptureAudioReadDelegate::FDelegate& Delegate) override;
-	virtual void UnregisterOnVoiceChatAfterCaptureAudioReadDelegate(FDelegateHandle Handle) override;
-	virtual FDelegateHandle RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(const FOnVoiceChatBeforeCaptureAudioSentDelegate::FDelegate& Delegate) override;
-	virtual void UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDelegateHandle Handle) override;
-	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) override;
-	virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle) override;
-	virtual FString InsecureGetLoginToken(const FString& PlayerName) override;
-	virtual FString InsecureGetJoinToken(const FString& ChannelName, EVoiceChatChannelType ChannelType, TOptional<FVoiceChatChannel3dProperties> Channel3dProperties = TOptional<FVoiceChatChannel3dProperties>()) override;
+	EOSVOICECHAT_API virtual void TransmitToAllChannels() override;
+	EOSVOICECHAT_API virtual void TransmitToNoChannels() override;
+	EOSVOICECHAT_API virtual void TransmitToSpecificChannels(const TSet<FString>& ChannelNames) override;
+	EOSVOICECHAT_API virtual EVoiceChatTransmitMode GetTransmitMode() const override;
+	EOSVOICECHAT_API virtual TSet<FString> GetTransmitChannels() const override;
+	EOSVOICECHAT_API virtual FDelegateHandle StartRecording(const FOnVoiceChatRecordSamplesAvailableDelegate::FDelegate& Delegate) override;
+	EOSVOICECHAT_API virtual void StopRecording(FDelegateHandle Handle) override;
+	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatAfterCaptureAudioReadDelegate(const FOnVoiceChatAfterCaptureAudioReadDelegate::FDelegate& Delegate) override;
+	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatAfterCaptureAudioReadDelegate(FDelegateHandle Handle) override;
+	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(const FOnVoiceChatBeforeCaptureAudioSentDelegate::FDelegate& Delegate) override;
+	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDelegateHandle Handle) override;
+	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) override;
+	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle) override;
+	EOSVOICECHAT_API virtual FString InsecureGetLoginToken(const FString& PlayerName) override;
+	EOSVOICECHAT_API virtual FString InsecureGetJoinToken(const FString& ChannelName, EVoiceChatChannelType ChannelType, TOptional<FVoiceChatChannel3dProperties> Channel3dProperties = TOptional<FVoiceChatChannel3dProperties>()) override;
 	// ~End IVoiceChatUser Interface
 
-	bool AddLobbyRoom(const FString& LobbyId);
-	bool RemoveLobbyRoom(const FString& LobbyId);
+	EOSVOICECHAT_API bool AddLobbyRoom(const FString& LobbyId);
+	EOSVOICECHAT_API bool RemoveLobbyRoom(const FString& LobbyId);
 
 protected:
 	friend class FEOSVoiceChat;
@@ -295,67 +295,67 @@ protected:
 	bool bInDestructor = false;
 
 	// Helper methods
-	bool IsInitialized();
-	bool IsConnected();
+	EOSVOICECHAT_API bool IsInitialized();
+	EOSVOICECHAT_API bool IsConnected();
 	EOS_HRTC GetRtcInterface() const { return EOSVoiceChat.GetRtcInterface(); }
 	EOS_HLobby GetLobbyInterface() const { return EOSVoiceChat.GetLobbyInterface(); }
-	FGlobalParticipant& GetGlobalParticipant(const FString& PlayerName);
-	const FGlobalParticipant& GetGlobalParticipant(const FString& PlayerName) const;
-	FChannelSession& GetChannelSession(const FString& ChannelName);
-	const FChannelSession& GetChannelSession(const FString& ChannelName) const;
-	void RemoveChannelSession(const FString& ChannelName);
-	void ApplyAudioInputOptions();
-	void ApplyAudioOutputOptions();
-	void ApplyPlayerBlock(const FGlobalParticipant& GlobalParticipant, const FChannelSession& ChannelSession, FChannelParticipant& ChannelParticipant);
-	void ApplyReceivingOptions(const FChannelSession& ChannelSession);
-	void ApplyPlayerReceivingOptions(const FString& PlayerName);
-	void ApplyPlayerReceivingOptions(const FGlobalParticipant& GlobalParticipant, const FChannelSession& ChannelSession, FChannelParticipant& ChannelParticipant);
-	void ApplySendingOptions();
-	void ApplySendingOptions(FChannelSession& ChannelSession);
-	void BindLoginCallbacks();
-	void UnbindLoginCallbacks();
-	void BindChannelCallbacks(FChannelSession& ChannelSession);
-	void UnbindChannelCallbacks(FChannelSession& ChannelSession);
-	void LeaveChannelInternal(const FString& ChannelName, const FOnVoiceChatChannelLeaveCompleteDelegate& Delegate);
-	void LogoutInternal(const FOnVoiceChatLogoutCompleteDelegate& Delegate);
-	void ClearLoginSession();
+	EOSVOICECHAT_API FGlobalParticipant& GetGlobalParticipant(const FString& PlayerName);
+	EOSVOICECHAT_API const FGlobalParticipant& GetGlobalParticipant(const FString& PlayerName) const;
+	EOSVOICECHAT_API FChannelSession& GetChannelSession(const FString& ChannelName);
+	EOSVOICECHAT_API const FChannelSession& GetChannelSession(const FString& ChannelName) const;
+	EOSVOICECHAT_API void RemoveChannelSession(const FString& ChannelName);
+	EOSVOICECHAT_API void ApplyAudioInputOptions();
+	EOSVOICECHAT_API void ApplyAudioOutputOptions();
+	EOSVOICECHAT_API void ApplyPlayerBlock(const FGlobalParticipant& GlobalParticipant, const FChannelSession& ChannelSession, FChannelParticipant& ChannelParticipant);
+	EOSVOICECHAT_API void ApplyReceivingOptions(const FChannelSession& ChannelSession);
+	EOSVOICECHAT_API void ApplyPlayerReceivingOptions(const FString& PlayerName);
+	EOSVOICECHAT_API void ApplyPlayerReceivingOptions(const FGlobalParticipant& GlobalParticipant, const FChannelSession& ChannelSession, FChannelParticipant& ChannelParticipant);
+	EOSVOICECHAT_API void ApplySendingOptions();
+	EOSVOICECHAT_API void ApplySendingOptions(FChannelSession& ChannelSession);
+	EOSVOICECHAT_API void BindLoginCallbacks();
+	EOSVOICECHAT_API void UnbindLoginCallbacks();
+	EOSVOICECHAT_API void BindChannelCallbacks(FChannelSession& ChannelSession);
+	EOSVOICECHAT_API void UnbindChannelCallbacks(FChannelSession& ChannelSession);
+	EOSVOICECHAT_API void LeaveChannelInternal(const FString& ChannelName, const FOnVoiceChatChannelLeaveCompleteDelegate& Delegate);
+	EOSVOICECHAT_API void LogoutInternal(const FOnVoiceChatLogoutCompleteDelegate& Delegate);
+	EOSVOICECHAT_API void ClearLoginSession();
 
 	DECLARE_DELEGATE_OneParam(FOnVoiceChatUserRtcRegisterUserCompleteDelegate, const EOS_EResult /* Result */);
-	void RtcRegisterUser(const FString& UserId, const FOnVoiceChatUserRtcRegisterUserCompleteDelegate& Delegate);
+	EOSVOICECHAT_API void RtcRegisterUser(const FString& UserId, const FOnVoiceChatUserRtcRegisterUserCompleteDelegate& Delegate);
 	DECLARE_DELEGATE_OneParam(FOnVoiceChatUserRtcUnregisterUserCompleteDelegate, const EOS_EResult /* Result */);
-	void RtcUnregisterUser(const FString& UserId, const FOnVoiceChatUserRtcUnregisterUserCompleteDelegate& Delegate);
+	EOSVOICECHAT_API void RtcUnregisterUser(const FString& UserId, const FOnVoiceChatUserRtcUnregisterUserCompleteDelegate& Delegate);
 	
-	void SetHardwareAECEnabled(bool bEnabled);
+	EOSVOICECHAT_API void SetHardwareAECEnabled(bool bEnabled);
     
 	// EOS operation callbacks
-	static void EOS_CALL OnJoinRoomStatic(const EOS_RTC_JoinRoomCallbackInfo* CallbackInfo);
-	void OnJoinRoom(const EOS_RTC_JoinRoomCallbackInfo* CallbackInfo);
-	static void EOS_CALL OnLeaveRoomStatic(const EOS_RTC_LeaveRoomCallbackInfo* CallbackInfo);
-	void OnLeaveRoom(const EOS_RTC_LeaveRoomCallbackInfo* CallbackInfo);
-	static void EOS_CALL OnBlockParticipantStatic(const EOS_RTC_BlockParticipantCallbackInfo* CallbackInfo);
-	void OnBlockParticipant(const EOS_RTC_BlockParticipantCallbackInfo* CallbackInfo);
-	static void EOS_CALL OnUpdateParticipantVolumeStatic(const EOS_RTCAudio_UpdateParticipantVolumeCallbackInfo* CallbackInfo);
-	void OnUpdateParticipantVolume(const EOS_RTCAudio_UpdateParticipantVolumeCallbackInfo* CallbackInfo);
-	static void EOS_CALL OnUpdateReceivingAudioStatic(const EOS_RTCAudio_UpdateReceivingCallbackInfo* CallbackInfo);
-	void OnUpdateReceivingAudio(const EOS_RTCAudio_UpdateReceivingCallbackInfo* CallbackInfo);
-	void OnUpdateSendingAudio(const EOS_RTCAudio_UpdateSendingCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnJoinRoomStatic(const EOS_RTC_JoinRoomCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnJoinRoom(const EOS_RTC_JoinRoomCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnLeaveRoomStatic(const EOS_RTC_LeaveRoomCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnLeaveRoom(const EOS_RTC_LeaveRoomCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnBlockParticipantStatic(const EOS_RTC_BlockParticipantCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnBlockParticipant(const EOS_RTC_BlockParticipantCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnUpdateParticipantVolumeStatic(const EOS_RTCAudio_UpdateParticipantVolumeCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnUpdateParticipantVolume(const EOS_RTCAudio_UpdateParticipantVolumeCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnUpdateReceivingAudioStatic(const EOS_RTCAudio_UpdateReceivingCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnUpdateReceivingAudio(const EOS_RTCAudio_UpdateReceivingCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnUpdateSendingAudio(const EOS_RTCAudio_UpdateSendingCallbackInfo* CallbackInfo);
 
 	// EOS notification callbacks
-	static void EOS_CALL OnChannelDisconnectedStatic(const EOS_RTC_DisconnectedCallbackInfo* CallbackInfo);
-	void OnChannelDisconnected(const EOS_RTC_DisconnectedCallbackInfo* CallbackInfo);
-	static void EOS_CALL OnLobbyChannelConnectionChangedStatic(const EOS_Lobby_RTCRoomConnectionChangedCallbackInfo* CallbackInfo);
-	void OnLobbyChannelConnectionChanged(const EOS_Lobby_RTCRoomConnectionChangedCallbackInfo* CallbackInfo);
-	static void EOS_CALL OnChannelParticipantStatusChangedStatic(const EOS_RTC_ParticipantStatusChangedCallbackInfo* CallbackInfo);
-	void OnChannelParticipantStatusChanged(const EOS_RTC_ParticipantStatusChangedCallbackInfo* CallbackInfo);
-	static void EOS_CALL OnChannelParticipantAudioUpdatedStatic(const EOS_RTCAudio_ParticipantUpdatedCallbackInfo* CallbackInfo);
-	void OnChannelParticipantAudioUpdated(const EOS_RTCAudio_ParticipantUpdatedCallbackInfo* CallbackInfo);
-	void OnChannelAudioBeforeSend(const EOS_RTCAudio_AudioBeforeSendCallbackInfo* CallbackInfo);
-	static void EOS_CALL OnChannelAudioBeforeRenderStatic(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo);
-	void OnChannelAudioBeforeRender(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo);
-	static void EOS_CALL OnChannelAudioInputStateStatic(const EOS_RTCAudio_AudioInputStateCallbackInfo* CallbackInfo);
-	virtual void OnChannelAudioInputState(const EOS_RTCAudio_AudioInputStateCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnChannelDisconnectedStatic(const EOS_RTC_DisconnectedCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnChannelDisconnected(const EOS_RTC_DisconnectedCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnLobbyChannelConnectionChangedStatic(const EOS_Lobby_RTCRoomConnectionChangedCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnLobbyChannelConnectionChanged(const EOS_Lobby_RTCRoomConnectionChangedCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnChannelParticipantStatusChangedStatic(const EOS_RTC_ParticipantStatusChangedCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnChannelParticipantStatusChanged(const EOS_RTC_ParticipantStatusChangedCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnChannelParticipantAudioUpdatedStatic(const EOS_RTCAudio_ParticipantUpdatedCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnChannelParticipantAudioUpdated(const EOS_RTCAudio_ParticipantUpdatedCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnChannelAudioBeforeSend(const EOS_RTCAudio_AudioBeforeSendCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnChannelAudioBeforeRenderStatic(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API void OnChannelAudioBeforeRender(const EOS_RTCAudio_AudioBeforeRenderCallbackInfo* CallbackInfo);
+	static EOSVOICECHAT_API void EOS_CALL OnChannelAudioInputStateStatic(const EOS_RTCAudio_AudioInputStateCallbackInfo* CallbackInfo);
+	EOSVOICECHAT_API virtual void OnChannelAudioInputState(const EOS_RTCAudio_AudioInputStateCallbackInfo* CallbackInfo);
 
-	bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
+	EOSVOICECHAT_API bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
 
 	friend const TCHAR* LexToString(ELoginState State);
 	friend const TCHAR* LexToString(EChannelJoinState State);

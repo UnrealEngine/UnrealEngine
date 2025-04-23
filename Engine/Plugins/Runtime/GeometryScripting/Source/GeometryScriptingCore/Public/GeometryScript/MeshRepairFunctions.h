@@ -7,10 +7,12 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "MeshRepairFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptWeldEdgesOptions
+struct FGeometryScriptWeldEdgesOptions
 {
 	GENERATED_BODY()
 public:
@@ -26,7 +28,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptResolveTJunctionOptions
+struct FGeometryScriptResolveTJunctionOptions
 {
 	GENERATED_BODY()
 public:
@@ -36,7 +38,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSnapBoundariesOptions
+struct FGeometryScriptSnapBoundariesOptions
 {
 	GENERATED_BODY()
 public:
@@ -64,7 +66,7 @@ enum class EGeometryScriptFillHolesMethod : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptFillHolesOptions
+struct FGeometryScriptFillHolesOptions
 {
 	GENERATED_BODY()
 public:
@@ -79,7 +81,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptRemoveSmallComponentOptions
+struct FGeometryScriptRemoveSmallComponentOptions
 {
 	GENERATED_BODY()
 public:
@@ -107,7 +109,7 @@ enum class EGeometryScriptRemoveHiddenTrianglesMethod : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptRemoveHiddenTrianglesOptions
+struct FGeometryScriptRemoveHiddenTrianglesOptions
 {
 	GENERATED_BODY()
 public:
@@ -154,7 +156,7 @@ enum class EGeometryScriptRepairMeshMode : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptDegenerateTriangleOptions
+struct FGeometryScriptDegenerateTriangleOptions
 {
 	GENERATED_BODY()
 public:
@@ -176,8 +178,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshRepair"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshRepairFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshRepair"))
+class UGeometryScriptLibrary_MeshRepairFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -186,7 +188,7 @@ public:
 	* Compacts the mesh's vertices and triangles to remove any "holes" in the Vertex ID or Triangle ID lists.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CompactMesh(  
 		UDynamicMesh* TargetMesh, 
 		UGeometryScriptDebug* Debug = nullptr);
@@ -195,7 +197,7 @@ public:
 	 * Remove vertices that are not used by any triangles. Note: Does not update the IDs of any remaining vertices; use CompactMesh to do so.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	RemoveUnusedVertices(
 		UDynamicMesh* TargetMesh,
 		UGeometryScriptDebug* Debug = nullptr);
@@ -205,7 +207,7 @@ public:
 	 * Unlike ResolveMeshTJunctions, does not introduce new vertices to the mesh
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SnapMeshOpenBoundaries(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptSnapBoundariesOptions SnapOptions,
@@ -216,7 +218,7 @@ public:
 	* Attempts to resolve T-Junctions in the mesh by addition of vertices and welding.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ResolveMeshTJunctions(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptResolveTJunctionOptions ResolveOptions,
@@ -226,7 +228,7 @@ public:
 	* Welds any open boundary edges of the mesh together if possible in order to remove "cracks."
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	WeldMeshEdges(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptWeldEdgesOptions WeldOptions,
@@ -239,7 +241,7 @@ public:
 	* @param NumFailedHolesFills reports the detected holes that were unable to be filled.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	FillAllMeshHoles(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptFillHolesOptions FillOptions,
@@ -251,7 +253,7 @@ public:
 	* Removes connected components of the mesh that have a volume, area, or triangle count below a threshold as specified by the Options.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RemoveSmallComponents(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptRemoveSmallComponentOptions Options,
@@ -262,7 +264,7 @@ public:
 	* as specified by the Options.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RemoveHiddenTriangles(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptRemoveHiddenTrianglesOptions Options,
@@ -273,7 +275,7 @@ public:
 	* and splitting duplicates the shared vertex so each triangle will have a unique copy.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SplitMeshBowties(  
 		UDynamicMesh* TargetMesh, 
 		bool bMeshBowties = true,
@@ -284,9 +286,11 @@ public:
 	* Removes triangles that have area or edge length below specified amounts depending on the Options requested.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RepairMeshDegenerateGeometry(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptDegenerateTriangleOptions Options,
 		UGeometryScriptDebug* Debug = nullptr);
 };
+
+#undef UE_API

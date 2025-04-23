@@ -8,12 +8,14 @@
 
 #include "BaseOps/VoxelBaseOp.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FVoxelBlendMeshesOp : public FVoxelBaseOp
+class FVoxelBlendMeshesOp : public FVoxelBaseOp
 {
 public:
 	virtual ~FVoxelBlendMeshesOp() {}
@@ -31,16 +33,18 @@ public:
 
 	bool bSubtract = false;
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

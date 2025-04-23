@@ -4,19 +4,21 @@
 
 #include "GameFeatureAction.generated.h"
 
+#define UE_API GAMEFEATURES_API
+
 class UGameFeatureData;
 struct FGameFeatureActivatingContext;
 struct FGameFeatureDeactivatingContext;
 struct FAssetBundleData;
 
 /** Represents an action to be taken when a game feature is activated */
-UCLASS(DefaultToInstanced, EditInlineNew, Abstract)
-class GAMEFEATURES_API UGameFeatureAction : public UObject
+UCLASS(MinimalAPI, DefaultToInstanced, EditInlineNew, Abstract)
+class UGameFeatureAction : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	virtual UGameFeatureData* GetGameFeatureData() const;
+	UE_API virtual UGameFeatureData* GetGameFeatureData() const;
 
 	/** Called when the object owning the action is registered for possible activation, this is called even if a feature never activates */
 	virtual void OnGameFeatureRegistering() {}
@@ -31,7 +33,7 @@ public:
 	virtual void OnGameFeatureUnloading() {}
 
 	/** Called when the feature is actually applied */
-	virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context);
+	UE_API virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context);
 
 	/** Older-style activation function with no context, called by base class if context version is not overridden */
 	virtual void OnGameFeatureActivating() {}
@@ -43,12 +45,14 @@ public:
 	virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) {}
 
 	/** Returns whether the action game feature plugin is registered or not. */
-	bool IsGameFeaturePluginRegistered(bool bCheckForRegistering = false) const;
+	UE_API bool IsGameFeaturePluginRegistered(bool bCheckForRegistering = false) const;
 
 	/** Returns whether the action game feature plugin is active or not. */
-	bool IsGameFeaturePluginActive(bool bCheckForActivating = false) const;
+	UE_API bool IsGameFeaturePluginActive(bool bCheckForActivating = false) const;
 
 #if WITH_EDITORONLY_DATA
 	virtual void AddAdditionalAssetBundleData(FAssetBundleData& AssetBundleData) {}
 #endif
 };
+
+#undef UE_API

@@ -4,6 +4,8 @@
 
 #include "ContextualAnimSelectionCriterion.generated.h"
 
+#define UE_API CONTEXTUALANIMATION_API
+
 class UContextualAnimSceneAsset;
 struct FContextualAnimSceneBindingContext;
 
@@ -17,8 +19,8 @@ enum class EContextualAnimCriterionType : uint8
 // UContextualAnimSelectionCriterion
 //===========================================================================
 
-UCLASS(Abstract, BlueprintType, EditInlineNew)
-class CONTEXTUALANIMATION_API UContextualAnimSelectionCriterion : public UObject
+UCLASS(MinimalAPI, Abstract, BlueprintType, EditInlineNew)
+class UContextualAnimSelectionCriterion : public UObject
 {
 	GENERATED_BODY()
 
@@ -27,9 +29,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Default")
 	EContextualAnimCriterionType Type = EContextualAnimCriterionType::Spatial;
 
-	UContextualAnimSelectionCriterion(const FObjectInitializer& ObjectInitializer);
+	UE_API UContextualAnimSelectionCriterion(const FObjectInitializer& ObjectInitializer);
 
-	class UContextualAnimSceneAsset* GetSceneAssetOwner() const;
+	UE_API class UContextualAnimSceneAsset* GetSceneAssetOwner() const;
 
 	virtual bool DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const { return false; }
 };
@@ -37,29 +39,29 @@ public:
 // UContextualAnimSelectionCriterion_Blueprint
 //===========================================================================
 
-UCLASS(Abstract, Blueprintable)
-class CONTEXTUALANIMATION_API UContextualAnimSelectionCriterion_Blueprint : public UContextualAnimSelectionCriterion
+UCLASS(MinimalAPI, Abstract, Blueprintable)
+class UContextualAnimSelectionCriterion_Blueprint : public UContextualAnimSelectionCriterion
 {
 	GENERATED_BODY()
 
 public:
 
-	UContextualAnimSelectionCriterion_Blueprint(const FObjectInitializer& ObjectInitializer);
+	UE_API UContextualAnimSelectionCriterion_Blueprint(const FObjectInitializer& ObjectInitializer);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Default", meta = (DisplayName = "Does Querier Pass Condition"))
-	bool BP_DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const;
+	UE_API bool BP_DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const;
 
 	UFUNCTION(BlueprintPure, Category = "Default")
-	const UContextualAnimSceneAsset* GetSceneAsset() const;
+	UE_API const UContextualAnimSceneAsset* GetSceneAsset() const;
 
-	virtual bool DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const override;
+	UE_API virtual bool DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const override;
 };
 
 // UContextualAnimSelectionCriterion_TriggerArea
 //===========================================================================
 
-UCLASS()
-class CONTEXTUALANIMATION_API UContextualAnimSelectionCriterion_TriggerArea : public UContextualAnimSelectionCriterion
+UCLASS(MinimalAPI)
+class UContextualAnimSelectionCriterion_TriggerArea : public UContextualAnimSelectionCriterion
 {
 	GENERATED_BODY()
 
@@ -71,9 +73,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default", meta = (ClampMin = "0", UIMin = "0"))
 	float Height = 100.f;
 
-	UContextualAnimSelectionCriterion_TriggerArea(const FObjectInitializer& ObjectInitializer);
+	UE_API UContextualAnimSelectionCriterion_TriggerArea(const FObjectInitializer& ObjectInitializer);
 
-	virtual bool DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const override;
+	UE_API virtual bool DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const override;
 };
 
 // UContextualAnimSelectionCriterion_Cone
@@ -89,8 +91,8 @@ enum class EContextualAnimCriterionConeMode : uint8
 	FromPrimary
 };
 
-UCLASS()
-class CONTEXTUALANIMATION_API UContextualAnimSelectionCriterion_Cone : public UContextualAnimSelectionCriterion
+UCLASS(MinimalAPI)
+class UContextualAnimSelectionCriterion_Cone : public UContextualAnimSelectionCriterion
 {
 	GENERATED_BODY()
 
@@ -110,7 +112,7 @@ public:
 
 	UContextualAnimSelectionCriterion_Cone(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}
 
-	virtual bool DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const override;
+	UE_API virtual bool DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const override;
 };
 
 // UContextualAnimSelectionCriterion_Distance
@@ -123,8 +125,8 @@ enum class EContextualAnimCriterionDistanceMode : uint8
 	Distance_2D
 };
 
-UCLASS()
-class CONTEXTUALANIMATION_API UContextualAnimSelectionCriterion_Distance : public UContextualAnimSelectionCriterion
+UCLASS(MinimalAPI)
+class UContextualAnimSelectionCriterion_Distance : public UContextualAnimSelectionCriterion
 {
 	GENERATED_BODY()
 
@@ -141,5 +143,7 @@ public:
 
 	UContextualAnimSelectionCriterion_Distance(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}
 
-	virtual bool DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const override;
+	UE_API virtual bool DoesQuerierPassCondition(const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Querier) const override;
 };
+
+#undef UE_API

@@ -5,20 +5,24 @@
 #include "Selection/SelectionEditInteractiveCommand.h"
 #include "DisconnectGeometrySelectionCommand.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 /**
  * UDisconnectGeometrySelectionCommand disconnects the geometric elements identified by the Selection.
  * Currently only supports mesh selections (Triangle and Polygroup types)
  * Disconnects selected faces, or faces connected to selected edges, or faces connected to selected vertices.
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UDisconnectGeometrySelectionCommand : public UGeometrySelectionEditCommand
+UCLASS(MinimalAPI)
+class UDisconnectGeometrySelectionCommand : public UGeometrySelectionEditCommand
 {
 	GENERATED_BODY()
 public:
 
-	virtual FText GetCommandShortString() const override;
+	UE_API virtual FText GetCommandShortString() const override;
 
-	virtual bool CanExecuteCommandForSelection(UGeometrySelectionEditCommandArguments* Arguments) override;
-	virtual void ExecuteCommandForSelection(UGeometrySelectionEditCommandArguments* Arguments, UInteractiveCommandResult** Result) override;
+	UE_API virtual bool CanExecuteCommandForSelection(UGeometrySelectionEditCommandArguments* Arguments) override;
+	UE_API virtual void ExecuteCommandForSelection(UGeometrySelectionEditCommandArguments* Arguments, UInteractiveCommandResult** Result) override;
 };
+
+#undef UE_API

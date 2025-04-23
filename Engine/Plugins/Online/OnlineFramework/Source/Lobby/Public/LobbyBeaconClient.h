@@ -7,6 +7,8 @@
 
 #include "LobbyBeaconClient.generated.h"
 
+#define UE_API LOBBY_API
+
 struct FJoinabilitySettings;
 
 class ALobbyBeaconPlayerState;
@@ -52,8 +54,8 @@ enum class ELobbyBeaconJoinState : uint8
 /**
  * A beacon client used for quality timings to a specified session
  */
-UCLASS(transient, config=Engine, notplaceable)
-class LOBBY_API ALobbyBeaconClient : public AOnlineBeaconClient
+UCLASS(MinimalAPI, transient, config=Engine, notplaceable)
+class ALobbyBeaconClient : public AOnlineBeaconClient
 {
 	GENERATED_UCLASS_BODY()
 
@@ -65,10 +67,10 @@ class LOBBY_API ALobbyBeaconClient : public AOnlineBeaconClient
 	TObjectPtr<ALobbyBeaconPlayerState> PlayerState;
 
 	/** Clear out any references to this in PlayerState */
-	virtual void EndPlay(EEndPlayReason::Type Reason) override;
+	UE_API virtual void EndPlay(EEndPlayReason::Type Reason) override;
 	
 	//~ Begin AOnlineBeaconClient Interface
-	virtual void OnConnected() override;
+	UE_API virtual void OnConnected() override;
 	//~ End AOnlineBeaconClient Interface
 
 	/**
@@ -76,23 +78,23 @@ class LOBBY_API ALobbyBeaconClient : public AOnlineBeaconClient
 	 *
 	 * @param DesiredHost desired host destination
 	 */
-	virtual void ConnectToLobby(const FOnlineSessionSearchResult& DesiredHost);
+	UE_API virtual void ConnectToLobby(const FOnlineSessionSearchResult& DesiredHost);
 
 	/**
 	 * Tell the client to join the game
 	 */
 	UFUNCTION(client, reliable)
-	virtual void ClientJoinGame();
+	UE_API virtual void ClientJoinGame();
 
 	/**
 	 * Graceful disconnect from server with no intent of joining further
 	 */
-	virtual void DisconnectFromLobby();
+	UE_API virtual void DisconnectFromLobby();
 
 	/**
 	 * Graceful notification that this client is going to join the server
 	 */
-	virtual void JoiningServer();
+	UE_API virtual void JoiningServer();
 
 	/**
 	 * Ask the server to kick a given player (may not succeed)
@@ -100,7 +102,7 @@ class LOBBY_API ALobbyBeaconClient : public AOnlineBeaconClient
 	 * @param PlayerToKick player kick request
 	 * @param Reason reason for the kick to tell client if this succeeds
 	 */
-	void KickPlayer(const FUniqueNetIdRepl& PlayerToKick, const FText& Reason);
+	UE_API void KickPlayer(const FUniqueNetIdRepl& PlayerToKick, const FText& Reason);
 
 	/**
 	 * Tell the server to set a party owner
@@ -108,11 +110,11 @@ class LOBBY_API ALobbyBeaconClient : public AOnlineBeaconClient
 	 * @param InUniqueId unique id of the player making the change
 	 * @param InPartyOwnerId unique id of the party owner
 	 */
-	virtual void SetPartyOwnerId(const FUniqueNetIdRepl& InUniqueId, const FUniqueNetIdRepl& InPartyOwnerId);
+	UE_API virtual void SetPartyOwnerId(const FUniqueNetIdRepl& InUniqueId, const FUniqueNetIdRepl& InPartyOwnerId);
 
 	/** Send updated session settings to client */
 	UFUNCTION(reliable, client)
-	void ClientSetInviteFlags(const FJoinabilitySettings& Settings);
+	UE_API void ClientSetInviteFlags(const FJoinabilitySettings& Settings);
 
 	/** @return delegate fired when a connection with the lobby beacon is established */
 	FOnLobbyConnectionEstablished& OnLobbyConnectionEstablished() { return LobbyConnectionEstablished; }
@@ -133,7 +135,7 @@ class LOBBY_API ALobbyBeaconClient : public AOnlineBeaconClient
 
 	/** Run a cheat command on the server */
 	UFUNCTION(Reliable, Server, WithValidation)
-	void ServerCheat(const FString& Msg);
+	UE_API void ServerCheat(const FString& Msg);
 
 protected:
 
@@ -164,12 +166,12 @@ protected:
 	 * 
 	 * @param InLobbyState reference to the lobby state
 	 */
-	void SetLobbyState(ALobbyBeaconState* InLobbyState);
+	UE_API void SetLobbyState(ALobbyBeaconState* InLobbyState);
 	
 	/**
 	 * Internal function to log in a local players when first connected to the beacon
 	 */
-	virtual void LoginLocalPlayers();
+	UE_API virtual void LoginLocalPlayers();
 
 	/**
 	 * Attempt to login a single local player with the lobby beacon
@@ -179,26 +181,26 @@ protected:
 	 * @param UrlString URL containing player options (name, etc)
 	 */
 	UFUNCTION(server, reliable, WithValidation)
-	virtual void ServerLoginPlayer(const FString& InSessionId, const FUniqueNetIdRepl& InUniqueId, const FString& UrlString);
+	UE_API virtual void ServerLoginPlayer(const FString& InSessionId, const FUniqueNetIdRepl& InUniqueId, const FString& UrlString);
 
 	/**
 	 * Make a graceful disconnect with the server
 	 */
 	UFUNCTION(server, reliable, WithValidation)
-	virtual void ServerDisconnectFromLobby();
+	UE_API virtual void ServerDisconnectFromLobby();
 
 	/**
 	 * Make a graceful request to actually join the server
 	 */
 	UFUNCTION(server, reliable, WithValidation)
-	virtual void ServerNotifyJoiningServer();
+	UE_API virtual void ServerNotifyJoiningServer();
 
 	/**
 	 * Acknowledge that client is traveling
 	 */
-	void AckJoiningServer();
+	UE_API void AckJoiningServer();
 	UFUNCTION(client, reliable)
-	virtual void ClientAckJoiningServer();
+	UE_API virtual void ClientAckJoiningServer();
 
 	/**
 	 * Make a request to kick a given player
@@ -207,7 +209,7 @@ protected:
 	 * @param Reason reason for the kick to tell client if this succeeds
 	 */
 	UFUNCTION(server, reliable, WithValidation)
-	virtual void ServerKickPlayer(const FUniqueNetIdRepl& PlayerToKick, const FText& Reason);
+	UE_API virtual void ServerKickPlayer(const FUniqueNetIdRepl& PlayerToKick, const FText& Reason);
 
 	/**
 	 * Make a request to set the party owner for the given player
@@ -216,7 +218,7 @@ protected:
 	 * @param PartyOwnerUniqueId id the party owner
 	 */
 	UFUNCTION(Server, Reliable, WithValidation)
-	virtual void ServerSetPartyOwner(const FUniqueNetIdRepl& InUniqueId, const FUniqueNetIdRepl& InPartyOwnerId);
+	UE_API virtual void ServerSetPartyOwner(const FUniqueNetIdRepl& InUniqueId, const FUniqueNetIdRepl& InPartyOwnerId);
 
 	/**
 	 * Client notification result for a single login attempt
@@ -225,7 +227,7 @@ protected:
 	 * @param bWasSuccessful result of the login attempt
 	 */
 	UFUNCTION(client, reliable)
-	void ClientLoginComplete(const FUniqueNetIdRepl& InUniqueId, bool bWasSuccessful);
+	UE_API void ClientLoginComplete(const FUniqueNetIdRepl& InUniqueId, bool bWasSuccessful);
 
 	/**
 	 * This was client was kicked by the server
@@ -233,7 +235,7 @@ protected:
 	 * @param KickReason reason the server kicked the local player
 	 */
 	UFUNCTION(client, reliable)
-	void ClientWasKicked(const FText& KickReason);
+	UE_API void ClientWasKicked(const FText& KickReason);
 
 	/**
 	 * Client notification that another player has joined the lobby
@@ -242,7 +244,7 @@ protected:
 	 * @param InUniqueId unique id of new player
 	 */
 	UFUNCTION(client, reliable)
-	virtual void ClientPlayerJoined(const FText& NewPlayerName, const FUniqueNetIdRepl& InUniqueId);
+	UE_API virtual void ClientPlayerJoined(const FText& NewPlayerName, const FUniqueNetIdRepl& InUniqueId);
 
 	/**
 	 * Client notification that another player has left the lobby
@@ -250,7 +252,9 @@ protected:
 	 * @param InUniqueId unique id of new player
 	 */
 	UFUNCTION(client, reliable)
-	virtual void ClientPlayerLeft(const FUniqueNetIdRepl& InUniqueId);
+	UE_API virtual void ClientPlayerLeft(const FUniqueNetIdRepl& InUniqueId);
 
 	friend class ALobbyBeaconHost;
 };
+
+#undef UE_API

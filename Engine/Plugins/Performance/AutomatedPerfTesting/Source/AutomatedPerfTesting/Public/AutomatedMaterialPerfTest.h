@@ -10,16 +10,18 @@
 #include "Camera/CameraTypes.h"
 #include "AutomatedMaterialPerfTest.generated.h"
 
+#define UE_API AUTOMATEDPERFTESTING_API
+
 class AStaticMeshActor;
 
 
-UCLASS(BlueprintType, Config=Engine, DefaultConfig, DisplayName="Automated Performance Testing | Materials")
-class AUTOMATEDPERFTESTING_API UAutomatedMaterialPerfTestProjectSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, BlueprintType, Config=Engine, DefaultConfig, DisplayName="Automated Performance Testing | Materials")
+class UAutomatedMaterialPerfTestProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UAutomatedMaterialPerfTestProjectSettings(const FObjectInitializer&);
+	UE_API UAutomatedMaterialPerfTestProjectSettings(const FObjectInitializer&);
 
 	/** Gets the settings container name for the settings, either Project or Editor */
 	virtual FName GetContainerName() const override { return FName("Project"); }
@@ -99,47 +101,47 @@ public:
 /**
  * 
  */
-UCLASS()
-class AUTOMATEDPERFTESTING_API UAutomatedMaterialPerfTest : public UAutomatedPerfTestControllerBase
+UCLASS(MinimalAPI)
+class UAutomatedMaterialPerfTest : public UAutomatedPerfTestControllerBase
 {
 	GENERATED_BODY()
 	
 public:
 	// ~Begin UAutomatedPerfTestControllerBase Interface
-	virtual void SetupTest() override;
+	UE_API virtual void SetupTest() override;
 	
 	UFUNCTION()
-	virtual void RunTest() override;
+	UE_API virtual void RunTest() override;
 
-	virtual FString GetTestID() override;
+	UE_API virtual FString GetTestID() override;
 
-	virtual bool TryStartCSVProfiler(FString CSVFileName) override;
+	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName) override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	UFUNCTION()
-	void SetUpNextMaterial();
+	UE_API void SetUpNextMaterial();
 
 	UFUNCTION()
-	void EvaluateMaterial();
+	UE_API void EvaluateMaterial();
 	
 	UFUNCTION()
-	void FinishMaterialEvaluation();
+	UE_API void FinishMaterialEvaluation();
 	
 	UFUNCTION()
-	void ScreenshotMaterial();
+	UE_API void ScreenshotMaterial();
 
-	UMaterialInterface* GetCurrentMaterial() const;
-	FString GetCurrentMaterialRegionName();
-	FString GetCurrentMaterialRegionFullName();
+	UE_API UMaterialInterface* GetCurrentMaterial() const;
+	UE_API FString GetCurrentMaterialRegionName();
+	UE_API FString GetCurrentMaterialRegionFullName();
 
-	void MarkMaterialStart();
-	void MarkMaterialEnd();
+	UE_API void MarkMaterialStart();
+	UE_API void MarkMaterialEnd();
 	
 protected:
-	virtual void OnInit() override;
-	virtual void UnbindAllDelegates() override;
+	UE_API virtual void OnInit() override;
+	UE_API virtual void UnbindAllDelegates() override;
 
-	void OpenMaterialPerformanceTestMap() const;
+	UE_API void OpenMaterialPerformanceTestMap() const;
 
 private:
 	ACameraActor* Camera;
@@ -150,3 +152,4 @@ private:
 	const UAutomatedMaterialPerfTestProjectSettings* Settings;
 };
 
+#undef UE_API

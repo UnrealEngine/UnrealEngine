@@ -7,6 +7,8 @@
 #include "LineTypes.h"
 #include "CircleTypes.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 namespace UE
 {
 namespace Geometry
@@ -25,7 +27,7 @@ namespace Geometry
  * 
  * 
  */
-class MODELINGCOMPONENTS_API FBasePositionSnapSolver3
+class FBasePositionSnapSolver3
 {
 public:
 	//
@@ -49,7 +51,7 @@ public:
 
 
 public:
-	FBasePositionSnapSolver3();
+	UE_API FBasePositionSnapSolver3();
 	virtual ~FBasePositionSnapSolver3() {}
 
 	//
@@ -81,7 +83,7 @@ public:
 	 * @param TargetID identifier for this target. Can be shared with other targets
 	 * @param Priority importance of this snap point. Lower priority is more important.
 	 */
-	virtual void AddPointTarget(const FVector3d& Position, int TargetID, int Priority = 100);
+	UE_API virtual void AddPointTarget(const FVector3d& Position, int TargetID, int Priority = 100);
 
 	/**
 	 * Add a snap target point at the given Position
@@ -90,20 +92,20 @@ public:
 	 * @param CustomMetric Use the given custom metric instead of the default metric
 	 * @param Priority importance of this snap point. Lower priority is more important.
 	 */
-	virtual void AddPointTarget(const FVector3d& Position, int TargetID, const FCustomMetric& CustomMetric, int Priority = 100);
+	UE_API virtual void AddPointTarget(const FVector3d& Position, int TargetID, const FCustomMetric& CustomMetric, int Priority = 100);
 
 	/** Remove any point targets with this TargetID */
-	virtual bool RemovePointTargetsByID(int TargetID);
+	UE_API virtual bool RemovePointTargetsByID(int TargetID);
 
 	/**
 	 * Add a snap target line
 	 * @param TargetID identifier for this target. Can be shared with other targets
 	 * @param Priority importance of this snap line. Lower priority is more important.
 	 */
-	virtual void AddLineTarget(const FLine3d& Line, int TargetID, int Priority = 100);
+	UE_API virtual void AddLineTarget(const FLine3d& Line, int TargetID, int Priority = 100);
 
 	/** Remove any line targets with this TargetID */
-	virtual bool RemoveLineTargetsByID(int TargetID);
+	UE_API virtual bool RemoveLineTargetsByID(int TargetID);
 
 
 
@@ -112,23 +114,23 @@ public:
 	 * @param TargetID identifier for this target. Can be shared with other targets
 	 * @param Priority importance of this snap target. Lower priority is more important.
 	 */
-	virtual void AddCircleTarget(const FCircle3d& Circle, int TargetID, int Priority = 100);
+	UE_API virtual void AddCircleTarget(const FCircle3d& Circle, int TargetID, int Priority = 100);
 
 	/** Remove any line targets with this TargetID */
-	virtual bool RemoveCircleTargetsByID(int TargetID);
+	UE_API virtual bool RemoveCircleTargetsByID(int TargetID);
 
 
 	/** Add given TargetID to the ignore list, so any points/lines with that ID will not be snapped-to */
-	virtual void AddIgnoreTarget(int TargetID);
+	UE_API virtual void AddIgnoreTarget(int TargetID);
 	/** Add given TargetID from the ignore list */
-	virtual void RemoveIgnoreTarget(int TargetID);
+	UE_API virtual void RemoveIgnoreTarget(int TargetID);
 	/** @return true if the given TargetID is in the ignore list */
-	virtual bool IsIgnored(int TargetID) const;
+	UE_API virtual bool IsIgnored(int TargetID) const;
 
 	/** Discard the set of snap points and lines and clear the active snap */
-	virtual void Reset();
+	UE_API virtual void Reset();
 	/** Clear the active snap */
-	virtual void ResetActiveSnap();
+	UE_API virtual void ResetActiveSnap();
 
 	//
 	// solving
@@ -219,23 +221,25 @@ protected:
 	FVector3d ActiveSnapToPoint;
 	double SnappedPointMetric;
 
-	virtual void SetActiveSnapData(const FSnapTargetPoint& TargetPoint, const FVector3d& FromPoint, const FVector3d& ToPoint, double Metric);
-	virtual void ClearActiveSnapData();
+	UE_API virtual void SetActiveSnapData(const FSnapTargetPoint& TargetPoint, const FVector3d& FromPoint, const FVector3d& ToPoint, double Metric);
+	UE_API virtual void ClearActiveSnapData();
 
 
 	//
 	// snap measurement functions
 	// 
 
-	int32 FindIndexOfBestSnapInSet(const TArray<FSnapTargetPoint>& TestTargets, double& MinMetric, int& MinPriority,
+	UE_API int32 FindIndexOfBestSnapInSet(const TArray<FSnapTargetPoint>& TestTargets, double& MinMetric, int& MinPriority,
 		const TFunction<FVector3d(const FVector3d&)>& GetSnapPointFromFunc);
-	const FSnapTargetPoint* FindBestSnapInSet(const TArray<FSnapTargetPoint>& TestTargets, double& MinMetric, int& MinPriority,
+	UE_API const FSnapTargetPoint* FindBestSnapInSet(const TArray<FSnapTargetPoint>& TestTargets, double& MinMetric, int& MinPriority,
 		const TFunction<FVector3d(const FVector3d&)>& GetSnapPointFromFunc);
 
-	bool TestSnapTarget(const FSnapTargetPoint& Target, double MinMetric, int MinPriority,
+	UE_API bool TestSnapTarget(const FSnapTargetPoint& Target, double MinMetric, int MinPriority,
 		const TFunction<FVector3d(const FVector3d&)>& GetSnapPointFromFunc);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

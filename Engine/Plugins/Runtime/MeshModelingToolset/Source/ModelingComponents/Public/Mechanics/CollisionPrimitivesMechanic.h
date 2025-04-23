@@ -15,6 +15,8 @@
 
 #include "CollisionPrimitivesMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UPreviewGeometry;
 class ULineSetComponent;
 class UMouseHoverBehavior;
@@ -28,8 +30,8 @@ struct FKAggregateGeom;
 struct FKBoxElem;
 struct FKSphylElem;
 
-UCLASS()
-class MODELINGCOMPONENTS_API UCollisionPrimitivesMechanic : 
+UCLASS(MinimalAPI)
+class UCollisionPrimitivesMechanic : 
 	public UInteractionMechanic, public IClickBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
@@ -47,33 +49,33 @@ public:
 	DECLARE_MULTICAST_DELEGATE(OnSelectionChangedEvent);
 	OnSelectionChangedEvent OnSelectionChanged;
 
-	virtual void Initialize(TSharedPtr<FPhysicsDataCollection>, const UE::Geometry::FAxisAlignedBox3d& MeshBoundsIn, const FTransform3d& LocalToWorldTransform );
-	void SetWorld(UWorld* World);
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void Initialize(TSharedPtr<FPhysicsDataCollection>, const UE::Geometry::FAxisAlignedBox3d& MeshBoundsIn, const FTransform3d& LocalToWorldTransform );
+	UE_API void SetWorld(UWorld* World);
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 
 	// UInteractionMechanic
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown() override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	// IClickBehaviorTarget implementation
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
-	void AddSphere();
-	void AddBox();
-	void AddCapsule();
-	void DuplicateSelectedPrimitive();
-	void DeleteSelectedPrimitive();
-	void DeleteAllPrimitives();
-	void UpdateDrawables();
+	UE_API void AddSphere();
+	UE_API void AddBox();
+	UE_API void AddCapsule();
+	UE_API void DuplicateSelectedPrimitive();
+	UE_API void DeleteSelectedPrimitive();
+	UE_API void DeleteAllPrimitives();
+	UE_API void UpdateDrawables();
 
 	DECLARE_DELEGATE_RetVal(bool, FShouldHideGizmo);
 	FShouldHideGizmo ShouldHideGizmo;
@@ -180,17 +182,17 @@ protected:
 	bool bGizmoBeingDragged = false;
 
 	// Callbacks we'll receive from the gizmo proxies
-	void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
-	void GizmoTransformStarted(UTransformProxy* Proxy);
-	void GizmoTransformEnded(UTransformProxy* Proxy);
+	UE_API void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void GizmoTransformStarted(UTransformProxy* Proxy);
+	UE_API void GizmoTransformEnded(UTransformProxy* Proxy);
 
 	// Callbacks we'll receive from the interval gizmo
-	void IntervalGizmoValueChanged(UIntervalGizmo* IntervalGizmo, const FVector& Direction, float Value);
+	UE_API void IntervalGizmoValueChanged(UIntervalGizmo* IntervalGizmo, const FVector& Direction, float Value);
 
 	// Support for hovering
 	TFunction<bool(const FVector3d&, const FVector3d&)> GeometrySetToleranceTest;
 	int32 HoveredPrimitiveID = -1;
-	void ClearHover();
+	UE_API void ClearHover();
 
 	// Support for selection
 	UPROPERTY()
@@ -199,9 +201,9 @@ protected:
 	TSet<int32> SelectedPrimitiveIDs;
 	TSet<int32> PreDragSelection;
 	TArray<int32> CurrentDragSelection;
-	void OnDragRectangleStarted();
-	void OnDragRectangleChanged(const FCameraRectangle& Rectangle);
-	void OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled);
+	UE_API void OnDragRectangleStarted();
+	UE_API void OnDragRectangleChanged(const FCameraRectangle& Rectangle);
+	UE_API void OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled);
 
 	// The starting point of the gizmo is needed to determine the offset by which to move the points.
 	// TODO: Replace with single FTransform?
@@ -210,14 +212,14 @@ protected:
 	FVector GizmoStartScale;
 
 	// All of the following do not issue undo/redo change objects.
-	bool HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut);
-	void SelectPrimitive(int32 PrimitiveID);
-	bool DeselectPrimitive(int32 PrimitiveID);
-	void UpdateGizmoLocation();
-	void UpdateGizmoVisibility();
+	UE_API bool HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut);
+	UE_API void SelectPrimitive(int32 PrimitiveID);
+	UE_API bool DeselectPrimitive(int32 PrimitiveID);
+	UE_API void UpdateGizmoLocation();
+	UE_API void UpdateGizmoVisibility();
 
-	void UpdateCollisionGeometry(const FKAggregateGeom& NewGeometryIn);
-	void RebuildDrawables( bool bRegenerateCurveLists = true );
+	UE_API void UpdateCollisionGeometry(const FKAggregateGeom& NewGeometryIn);
+	UE_API void RebuildDrawables( bool bRegenerateCurveLists = true );
 
 	// Used for expiring undo/redo changes, which compare this to their stored value and expire themselves if they do not match.
 	int32 CurrentChangeStamp = 0;
@@ -283,8 +285,10 @@ private:
 	UE::TransactionUtil::FLongTransactionTracker LongTransactions;
 
 	// Helper to get a 'safe' copy of scale in which no elements are zero, so we can divide by each dimension
-	FVector3d GetSafeAbsScale(FVector3d Scale3D) const;
+	UE_API FVector3d GetSafeAbsScale(FVector3d Scale3D) const;
 	
-	void SetBoxShapeFromIntervals(FKBoxElem* BoxElem) const;
-	void SetCapsuleShapeFromIntervals(FKSphylElem* CapsuleElem) const;
+	UE_API void SetBoxShapeFromIntervals(FKBoxElem* BoxElem) const;
+	UE_API void SetCapsuleShapeFromIntervals(FKSphylElem* CapsuleElem) const;
 };
+
+#undef UE_API

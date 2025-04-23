@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "AutomatedPerfTestControllerBase.h"
@@ -6,16 +6,18 @@
 #include "Engine/DeveloperSettings.h"
 #include "AutomatedStaticCameraPerfTestBase.generated.h"
 
+#define UE_API AUTOMATEDPERFTESTING_API
 
-UCLASS(BlueprintType, Config=Engine, DefaultConfig, DisplayName="Automated Performance Testing | Static Camera")
-class AUTOMATEDPERFTESTING_API UAutomatedStaticCameraPerfTestProjectSettings : public UDeveloperSettings
+
+UCLASS(MinimalAPI, BlueprintType, Config=Engine, DefaultConfig, DisplayName="Automated Performance Testing | Static Camera")
+class UAutomatedStaticCameraPerfTestProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 	TMap<FString, FSoftObjectPath> MapNameMap; 
 	
 public:
-	UAutomatedStaticCameraPerfTestProjectSettings(const FObjectInitializer&);
+	UE_API UAutomatedStaticCameraPerfTestProjectSettings(const FObjectInitializer&);
 
 	/** Gets the settings container name for the settings, either Project or Editor */
 	virtual FName GetContainerName() const override { return FName("Project"); }
@@ -23,7 +25,7 @@ public:
 	virtual FName GetCategoryName() const override { return FName("Plugins"); }
 
 	UFUNCTION(BlueprintCallable, Category="Static Camera Perf Test")
-	bool GetMapFromAssetName(FString AssetName, FSoftObjectPath& OutSoftObjectPath) const;
+	UE_API bool GetMapFromAssetName(FString AssetName, FSoftObjectPath& OutSoftObjectPath) const;
 	
 	/*
 	 * List of levels to test
@@ -72,50 +74,50 @@ public:
 /**
  * 
  */
-UCLASS()
-class AUTOMATEDPERFTESTING_API UAutomatedStaticCameraPerfTestBase : public UAutomatedPerfTestControllerBase
+UCLASS(MinimalAPI)
+class UAutomatedStaticCameraPerfTestBase : public UAutomatedPerfTestControllerBase
 {
 	GENERATED_BODY()
 	
 public:
 	// ~Begin UAutomatedPerfTestControllerBase Interface
-	virtual void SetupTest() override;
+	UE_API virtual void SetupTest() override;
 	
 	UFUNCTION()
-	virtual void RunTest() override;
+	UE_API virtual void RunTest() override;
 
-	virtual FString GetTestID() override;
+	UE_API virtual FString GetTestID() override;
 
-	virtual bool TryStartCSVProfiler(FString CSVFileName) override;
+	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName) override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	UFUNCTION()
-	void SetUpNextCamera();
+	UE_API void SetUpNextCamera();
 
 	UFUNCTION()
-	void EvaluateCamera();
+	UE_API void EvaluateCamera();
 	
 	UFUNCTION()
-	void FinishCamera();
+	UE_API void FinishCamera();
 	
 	UFUNCTION()
-	void ScreenshotCamera();
+	UE_API void ScreenshotCamera();
 
 	UFUNCTION()
-	void NextMap();
+	UE_API void NextMap();
 
-	virtual TArray<ACameraActor*> GetMapCameraActors();
+	UE_API virtual TArray<ACameraActor*> GetMapCameraActors();
 	
-	ACameraActor* GetCurrentCamera() const;
-	FString GetCurrentCameraRegionName();
-	FString GetCurrentCameraRegionFullName();
+	UE_API ACameraActor* GetCurrentCamera() const;
+	UE_API FString GetCurrentCameraRegionName();
+	UE_API FString GetCurrentCameraRegionFullName();
 
-	void MarkCameraStart();
-	void MarkCameraEnd();
+	UE_API void MarkCameraStart();
+	UE_API void MarkCameraEnd();
 	
 protected:
-	virtual void OnInit() override;
-	virtual void UnbindAllDelegates() override;
+	UE_API virtual void OnInit() override;
+	UE_API virtual void UnbindAllDelegates() override;
 
 private:
 	UPROPERTY()
@@ -129,3 +131,5 @@ private:
 	TArray<FSoftObjectPath> MapsToTest;
 	const UAutomatedStaticCameraPerfTestProjectSettings* Settings;
 };
+
+#undef UE_API

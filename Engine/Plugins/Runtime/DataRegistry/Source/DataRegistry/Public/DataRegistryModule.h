@@ -7,7 +7,7 @@
 /**
  * Module logic, most of the time you want to access DataRegistrySubsystem directly
  */
-class DATAREGISTRY_API FDataRegistryModule : public IModuleInterface
+class FDataRegistryModule : public IModuleInterface
 {
 
 public:

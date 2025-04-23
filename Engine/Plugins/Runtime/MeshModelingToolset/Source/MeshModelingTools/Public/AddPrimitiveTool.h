@@ -13,6 +13,8 @@
 
 #include "AddPrimitiveTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 class UCombinedTransformGizmo;
 class UDragAlignmentMechanic;
@@ -20,8 +22,8 @@ class UDragAlignmentMechanic;
 /**
  * Builder
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UAddPrimitiveToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UAddPrimitiveToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
@@ -40,8 +42,8 @@ public:
 		Capsule
 	};
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	EMakeMeshShapeType ShapeType{EMakeMeshShapeType::Box};
 };
@@ -76,8 +78,8 @@ enum class EMakeMeshPolygroupMode : uint8
 	PerQuad
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralShapeToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UProceduralShapeToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -112,8 +114,8 @@ public:
 	bool bShowGizmoOptions = false;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralBoxToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralBoxToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -152,8 +154,8 @@ enum class EProceduralRectType
 	RoundedRectangle
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralRectangleToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralRectangleToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -204,8 +206,8 @@ enum class EProceduralDiscType
 	PuncturedDisc
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralDiscToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralDiscToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -233,8 +235,8 @@ public:
 	float HoleRadius = 25.f;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralTorusToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralTorusToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -256,8 +258,8 @@ public:
 	int MinorSlices = 16;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralCylinderToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralCylinderToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -280,8 +282,8 @@ public:
 	int HeightSubdivisions = 1;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralConeToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralConeToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -303,8 +305,8 @@ public:
 	int HeightSubdivisions = 1;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralArrowToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralArrowToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -343,8 +345,8 @@ enum class EProceduralSphereType
 	Box
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralSphereToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralSphereToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -373,8 +375,8 @@ public:
 	int VerticalSlices = 16;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralCapsuleToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralCapsuleToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -413,8 +415,8 @@ enum class EProceduralStairsType
 	Spiral
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UProceduralStairsToolProperties : public UProceduralShapeToolProperties
+UCLASS(MinimalAPI)
+class UProceduralStairsToolProperties : public UProceduralShapeToolProperties
 {
 	GENERATED_BODY()
 
@@ -464,42 +466,42 @@ public:
 /**
  * Base tool to create primitives
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UAddPrimitiveTool : public USingleClickTool, public IHoverBehaviorTarget, public IInteractiveToolCameraFocusAPI
+UCLASS(MinimalAPI)
+class UAddPrimitiveTool : public USingleClickTool, public IHoverBehaviorTarget, public IInteractiveToolCameraFocusAPI
 {
 	GENERATED_BODY()
 
 public:
-	explicit UAddPrimitiveTool(const FObjectInitializer&);
+	UE_API explicit UAddPrimitiveTool(const FObjectInitializer&);
 
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// USingleClickTool
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget interface
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 	// IInteractiveToolCameraFocusAPI implementation
-	virtual bool SupportsWorldSpaceFocusBox() override;
-	virtual FBox GetWorldSpaceFocusBox() override;
-	virtual bool SupportsWorldSpaceFocusPoint() override;
-	virtual bool GetWorldSpaceFocusPoint(const FRay& WorldRay, FVector& PointOut) override;
+	UE_API virtual bool SupportsWorldSpaceFocusBox() override;
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
+	UE_API virtual bool SupportsWorldSpaceFocusPoint() override;
+	UE_API virtual bool GetWorldSpaceFocusPoint(const FRay& WorldRay, FVector& PointOut) override;
 
 
 protected:
@@ -512,12 +514,12 @@ protected:
 	};
 
 	EState CurrentState = EState::PlacingPrimitive;
-	void SetState(EState NewState);
+	UE_API void SetState(EState NewState);
 
 	virtual void GenerateMesh(FDynamicMesh3* OutMesh) const {}
 	virtual UProceduralShapeToolProperties* CreateShapeSettings(){return nullptr;}
 
-	virtual void GenerateAsset();
+	UE_API virtual void GenerateAsset();
 
 	/** Property set for type of output object (StaticMesh, Volume, etc) */
 	UPROPERTY()
@@ -543,12 +545,12 @@ protected:
 
 	UWorld* TargetWorld;
 
-	void UpdatePreviewPosition(const FInputDeviceRay& ClickPos);
+	UE_API void UpdatePreviewPosition(const FInputDeviceRay& ClickPos);
 	UE::Geometry::FFrame3d ShapeFrame;
 
-	void UpdatePreviewMesh() const;
+	UE_API void UpdatePreviewMesh() const;
 
-	void UpdateTargetSurface();
+	UE_API void UpdateTargetSurface();
 
 	// @return true if the primitive needs to be centered in the XY plane when placed.
 	virtual bool ShouldCenterXY() const
@@ -689,3 +691,4 @@ protected:
 };
 
 
+#undef UE_API

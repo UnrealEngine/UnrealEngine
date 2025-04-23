@@ -9,8 +9,8 @@
 /**
  * UAudioAssetUserData - Base class for user data being attached to audio assets
  */
-UCLASS(Blueprintable)
-class AUDIOGAMEPLAY_API UAudioAssetUserData : public UAssetUserData
+UCLASS(MinimalAPI, Blueprintable)
+class UAudioAssetUserData : public UAssetUserData
 {
 	GENERATED_BODY()
 	

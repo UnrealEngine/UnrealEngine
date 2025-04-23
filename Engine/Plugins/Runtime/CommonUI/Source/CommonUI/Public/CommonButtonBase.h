@@ -31,7 +31,7 @@ enum class EHoverEventSource : uint8
 	SimulationForTouch,
 };
 
-class COMMONUI_API FCommonButtonMetaData : public ISlateMetaData
+class FCommonButtonMetaData : public ISlateMetaData
 {
 public:
 	SLATE_METADATA_TYPE(FCommonButtonMetaData, ISlateMetaData)
@@ -257,7 +257,7 @@ public:
 	COMMONUI_API void SetMaxDesiredHeight(int32 InMaxHeight);
 	COMMONUI_API void SetMaxDesiredWidth(int32 InMaxWidth);
 
-	COMMONUI_API inline TSharedPtr<class SCommonButton> GetCommonButton() const { return MyCommonButton; }
+	inline TSharedPtr<class SCommonButton> GetCommonButton() const { return MyCommonButton; }
 
 	/** Called when the button is clicked */
 	FOnButtonDoubleClickedEvent HandleDoubleClicked;
@@ -1103,7 +1103,7 @@ public:
 	/** Post-load initialized bit corresponding to this binary state */
 	COMMONUI_API static inline FWidgetStateBitfield Bit;
 
-	COMMONUI_API static const inline FName StateName = FName("Locked");
+	static const inline FName StateName = FName("Locked");
 
 	//~ Begin UWidgetBinaryStateRegistration Interface.
 	COMMONUI_API virtual FName GetStateName() const override;

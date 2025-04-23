@@ -6,12 +6,14 @@
 #include "BoneControllers/AnimNode_SkeletalControlBase.h"
 #include "AnimNode_OverrideRootMotion.generated.h"
 
+#define UE_API ANIMATIONWARPINGRUNTIME_API
+
 struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
 
 USTRUCT(BlueprintInternalUseOnly, Experimental)
-struct ANIMATIONWARPINGRUNTIME_API FAnimNode_OverrideRootMotion : public FAnimNode_Base
+struct FAnimNode_OverrideRootMotion : public FAnimNode_Base
 {
 	GENERATED_BODY();
 
@@ -30,16 +32,16 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_OverrideRootMotion : public FAnimNo
 
 public:
 	// FAnimNode_Base interface
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 	// End of FAnimNode_Base interface
 
 	// Folded property accesors
-	float GetAlpha() const;
-	const FVector& GetOverrideVelocity() const;
+	UE_API float GetAlpha() const;
+	UE_API const FVector& GetOverrideVelocity() const;
 
 private:
 
@@ -48,3 +50,5 @@ private:
 
 	float DeltaTime = 0.f;
 };
+
+#undef UE_API

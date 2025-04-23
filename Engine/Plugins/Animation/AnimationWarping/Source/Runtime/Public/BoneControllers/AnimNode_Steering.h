@@ -7,6 +7,8 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "AnimNode_Steering.generated.h"
 
+#define UE_API ANIMATIONWARPINGRUNTIME_API
+
 struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
@@ -17,7 +19,7 @@ struct FNodeDebugData;
 //  2) Adding additional correction to root motion after accounting for the anticipated (potentially scaled) root motion
 // The effects of 1) and 2) combine
 USTRUCT(BlueprintInternalUseOnly)
-struct ANIMATIONWARPINGRUNTIME_API FAnimNode_Steering : public FAnimNode_SkeletalControlBase
+struct FAnimNode_Steering : public FAnimNode_SkeletalControlBase
 {
 	GENERATED_BODY()
 
@@ -86,13 +88,13 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_Steering : public FAnimNode_Skeleta
 	float CurrentAnimAssetTime = 0.f;
 
 	// FAnimNodeBase interface
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 	// End of FAnimNodeBase interface
 	
 	// FAnimNode_SkeletalControlBase interface
-	virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
-	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
+	UE_API virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override { return true; }
 	// End of FAnimNode_SkeletalControlBase interface
 
@@ -102,3 +104,5 @@ private:
 	
 	FTransform RootBoneTransform;
 };
+
+#undef UE_API

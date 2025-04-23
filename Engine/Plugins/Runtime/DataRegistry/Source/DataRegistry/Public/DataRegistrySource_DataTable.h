@@ -6,12 +6,14 @@
 #include "Templates/SubclassOf.h"
 #include "DataRegistrySource_DataTable.generated.h"
 
+#define UE_API DATAREGISTRY_API
+
 class UDataTable;
 struct FStreamableHandle;
 
 /** Rules struct for data table access */
 USTRUCT()
-struct DATAREGISTRY_API FDataRegistrySource_DataTableRules
+struct FDataRegistrySource_DataTableRules
 {
 	GENERATED_BODY()
 
@@ -26,8 +28,8 @@ struct DATAREGISTRY_API FDataRegistrySource_DataTableRules
 
 
 /** Data source that loads from a specific data table containing the same type of structs as the registry */
-UCLASS(Meta = (DisplayName = "DataTable Source"))
-class DATAREGISTRY_API UDataRegistrySource_DataTable : public UDataRegistrySource
+UCLASS(MinimalAPI, Meta = (DisplayName = "DataTable Source"))
+class UDataRegistrySource_DataTable : public UDataRegistrySource
 {
 	GENERATED_BODY()
 public:
@@ -41,7 +43,7 @@ public:
 	FDataRegistrySource_DataTableRules TableRules;
 
 	/** Update source table and rules, meant to be called from a meta source */
-	void SetSourceTable(const TSoftObjectPtr<UDataTable>& InSourceTable, const FDataRegistrySource_DataTableRules& InTableRules);
+	UE_API void SetSourceTable(const TSoftObjectPtr<UDataTable>& InSourceTable, const FDataRegistrySource_DataTableRules& InTableRules);
 
 protected:
 	/** Hard ref to loaded table */
@@ -65,49 +67,49 @@ protected:
 	TArray<FDataRegistrySourceAcquireRequest> PendingAcquires;
 
 	/** Tells it to set CachedTable if possible */
-	virtual void SetCachedTable(bool bForceLoad = false);
+	UE_API virtual void SetCachedTable(bool bForceLoad = false);
 
 	/** Clears cached table pointer so it can be GCd */
-	virtual void ClearCachedTable();
+	UE_API virtual void ClearCachedTable();
 
 	/** Tells it to go through each pending acquire */
-	virtual void HandlePendingAcquires();
+	UE_API virtual void HandlePendingAcquires();
 
 	/** Callback after table loads */
-	virtual void OnTableLoaded();
+	UE_API virtual void OnTableLoaded();
 
 
 	// Source interface
-	virtual EDataRegistryAvailability GetSourceAvailability() const override;
-	virtual EDataRegistryAvailability GetItemAvailability(const FName& ResolvedName, const uint8** PrecachedDataPtr) const override;
-	virtual void GetResolvedNames(TArray<FName>& Names) const override;
-	virtual void ResetRuntimeState() override;
-	virtual bool AcquireItem(FDataRegistrySourceAcquireRequest&& Request) override;
-	virtual void TimerUpdate(float CurrentTime, float TimerUpdateFrequency) override;
-	virtual FString GetDebugString() const override;
-	virtual FSoftObjectPath GetSourceAssetPath() const override;
-	virtual bool Initialize() override;
+	UE_API virtual EDataRegistryAvailability GetSourceAvailability() const override;
+	UE_API virtual EDataRegistryAvailability GetItemAvailability(const FName& ResolvedName, const uint8** PrecachedDataPtr) const override;
+	UE_API virtual void GetResolvedNames(TArray<FName>& Names) const override;
+	UE_API virtual void ResetRuntimeState() override;
+	UE_API virtual bool AcquireItem(FDataRegistrySourceAcquireRequest&& Request) override;
+	UE_API virtual void TimerUpdate(float CurrentTime, float TimerUpdateFrequency) override;
+	UE_API virtual FString GetDebugString() const override;
+	UE_API virtual FSoftObjectPath GetSourceAssetPath() const override;
+	UE_API virtual bool Initialize() override;
 
 	// Object interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
-	virtual void OnDataTableChanged();
+	UE_API virtual void OnDataTableChanged();
 
 #if WITH_EDITOR
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void EditorRefreshSource() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void EditorRefreshSource() override;
 #endif
 };
 
 
 /** Meta source that will generate DataTable sources at runtime based on a directory scan or asset registration */
-UCLASS(Meta = (DisplayName = "DataTable Meta Source"))
-class DATAREGISTRY_API UMetaDataRegistrySource_DataTable : public UMetaDataRegistrySource
+UCLASS(MinimalAPI, Meta = (DisplayName = "DataTable Meta Source"))
+class UMetaDataRegistrySource_DataTable : public UMetaDataRegistrySource
 {
 	GENERATED_BODY()
 public:
 	/** Constructor */
-	UMetaDataRegistrySource_DataTable();
+	UE_API UMetaDataRegistrySource_DataTable();
 
 	/** What specific source class to spawn */
 	UPROPERTY(EditAnywhere, Category = DataRegistry)
@@ -120,8 +122,10 @@ public:
 protected:
 	
 	// Source interface
-	virtual TSubclassOf<UDataRegistrySource> GetChildSourceClass() const override;
-	virtual bool SetDataForChild(FName SourceId, UDataRegistrySource* ChildSource) override;
-	virtual bool DoesAssetPassFilter(const FAssetData& AssetData, bool bNewRegisteredAsset) override;
+	UE_API virtual TSubclassOf<UDataRegistrySource> GetChildSourceClass() const override;
+	UE_API virtual bool SetDataForChild(FName SourceId, UDataRegistrySource* ChildSource) override;
+	UE_API virtual bool DoesAssetPassFilter(const FAssetData& AssetData, bool bNewRegisteredAsset) override;
 
 };
+
+#undef UE_API

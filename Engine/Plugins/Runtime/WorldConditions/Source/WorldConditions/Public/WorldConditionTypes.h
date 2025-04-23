@@ -111,7 +111,7 @@ enum class EWorldConditionContextDataType : uint8
  * The descriptors are defined in UWorldConditionSchema, and context data is referred using FWorldConditionContextDataRef.
  */
 USTRUCT()
-struct WORLDCONDITIONS_API FWorldConditionContextDataDesc
+struct FWorldConditionContextDataDesc
 {
 	GENERATED_BODY()
 
@@ -142,7 +142,7 @@ struct WORLDCONDITIONS_API FWorldConditionContextDataDesc
  * and allows quick access of that data via FWorldConditionContext.
  */
 USTRUCT()
-struct WORLDCONDITIONS_API FWorldConditionContextDataRef
+struct FWorldConditionContextDataRef
 {
 	GENERATED_BODY()
 

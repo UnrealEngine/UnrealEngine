@@ -6,14 +6,16 @@
 #include "InteractiveTool.h"
 #include "WeightMapSetProperties.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 struct FMeshDescription;
 
 
 /**
  * Basic Tool Property Set that allows for selecting from a list of FNames (that we assume are Weight Maps)
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UWeightMapSetProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UWeightMapSetProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -24,7 +26,7 @@ public:
 
 	// this function is called provide set of available weight maps
 	UFUNCTION()
-	TArray<FString> GetWeightMapsFunc();
+	UE_API TArray<FString> GetWeightMapsFunc();
 
 	// internal list used to implement above
 	UPROPERTY(meta = (TransientToolProperty))
@@ -34,15 +36,16 @@ public:
 	bool bInvertWeightMap = false;
 
 	// set list of weightmap FNames explicitly. Adds "None" as first option.
-	void InitializeWeightMaps(const TArray<FName>& WeightMapNames);
+	UE_API void InitializeWeightMaps(const TArray<FName>& WeightMapNames);
 
 	// set list of weightmap FNames based on per-vertex float attributes in MeshDescription. Adds "None" as first option.
-	void InitializeFromMesh(const FMeshDescription* Mesh);
+	UE_API void InitializeFromMesh(const FMeshDescription* Mesh);
 
 	// return true if any option other than "None" is selected
-	bool HasSelectedWeightMap() const;
+	UE_API bool HasSelectedWeightMap() const;
 
 	// set selected weightmap from its position in the WeightMapsList
-	void SetSelectedFromWeightMapIndex(int32 Index);
+	UE_API void SetSelectedFromWeightMapIndex(int32 Index);
 };
 
+#undef UE_API

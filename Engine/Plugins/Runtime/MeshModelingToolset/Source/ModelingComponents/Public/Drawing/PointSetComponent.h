@@ -7,6 +7,8 @@
 #include "Containers/SparseArray.h"
 #include "PointSetComponent.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class FPrimitiveSceneProxy;
 
 
@@ -44,27 +46,27 @@ struct FRenderablePoint
  * The points are drawn as two triangles (ie a square) orthogonal to the view direction. 
  * The actual point size is calculated in the shader, and so a custom material must be used.
  */
-UCLASS(meta = (BlueprintSpawnableComponent))
-class MODELINGCOMPONENTS_API UPointSetComponent : public UMeshComponent
+UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
+class UPointSetComponent : public UMeshComponent
 {
 	GENERATED_BODY()
 
 public:
-	UPointSetComponent();
+	UE_API UPointSetComponent();
 
 	/** Specify material which handles points */
 	UFUNCTION(BlueprintCallable, Category = "Point Set")
-	void SetPointMaterial(UMaterialInterface* InPointMaterial);
+	UE_API void SetPointMaterial(UMaterialInterface* InPointMaterial);
 
 	/** Clear all primitives */
 	UFUNCTION(BlueprintCallable, Category = "Point Set")
-	void Clear();
+	UE_API void Clear();
 
 	/** Reserve enough memory for up to the given ID */
-	void ReservePoints(const int32 MaxID);
+	UE_API void ReservePoints(const int32 MaxID);
 
 	/** Add a point to be rendered using the component. */
-	int32 AddPoint(const FRenderablePoint& OverlayPoint);
+	UE_API int32 AddPoint(const FRenderablePoint& OverlayPoint);
 
 	/** Create and add a point to be rendered using the component. */
 	int32 AddPoint(const FVector& InPosition, const FColor& InColor, const float InSize, const float InDepthBias = 0.0f)
@@ -78,7 +80,7 @@ public:
 	 * @return Number of added points
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Point Set", meta = (AutoCreateRefTerm = "InColor"))
-	int32 AddPoints(
+	UE_API int32 AddPoints(
 		const TArray<FVector>& Positions,
 		const FColor& InColor = FColor::Black,
 		const float InSize = 2.0f,
@@ -86,34 +88,34 @@ public:
 	);
 
 	/** Insert a point with the given ID into the set. */
-	void InsertPoint(const int32 ID, const FRenderablePoint& OverlayPoint);
+	UE_API void InsertPoint(const int32 ID, const FRenderablePoint& OverlayPoint);
 
 	/** Retrieve a point with the given id. */
-	const FRenderablePoint& GetPoint(const int32 ID);
+	UE_API const FRenderablePoint& GetPoint(const int32 ID);
 
 	/** Sets the position of a point (assumes its existence). */
-	void SetPointPosition(const int32 ID, const FVector& NewPosition);
+	UE_API void SetPointPosition(const int32 ID, const FVector& NewPosition);
 
 	/** Sets the color of a point */
-	void SetPointColor(const int32 ID, const FColor& NewColor);
+	UE_API void SetPointColor(const int32 ID, const FColor& NewColor);
 
 	/** Sets the size of a point */
-	void SetPointSize(const int32 ID, const float NewSize);
+	UE_API void SetPointSize(const int32 ID, const float NewSize);
 
 	/** Sets the color of all points currently in the set. */
-	void SetAllPointsColor(const FColor& NewColor);
+	UE_API void SetAllPointsColor(const FColor& NewColor);
 
 	/** Sets the size of all points currently in the set. */
-	void SetAllPointsSize(float NewSize);
+	UE_API void SetAllPointsSize(float NewSize);
 
 	/** Sets the depth bias of all points currently in the set. */
-	void SetAllPointsDepthBias(float NewDepthBias);
+	UE_API void SetAllPointsDepthBias(float NewDepthBias);
 
 	/** Remove a point from the set. */
-	void RemovePoint(const int32 ID);
+	UE_API void RemovePoint(const int32 ID);
 
 	/** Queries whether a point with the given ID exists */
-	bool IsPointValid(const int32 ID) const;
+	UE_API bool IsPointValid(const int32 ID) const;
 
 	// utility construction functions
 	
@@ -123,7 +125,7 @@ public:
 	 * @param PointGenFunc called to fetch the points for an index, callee filles PointsOut array (reset before each call)
 	 * @param PointsPerIndexHint if > 0, will reserve space for NumIndices*PointsPerIndexHint new points
 	 */
-	void AddPoints(
+	UE_API void AddPoints(
 		int32 NumIndices,
 		TFunctionRef<void(int32 Index, TArray<FRenderablePoint>& PointsOut)> PointGenFunc,
 		int32 PointsPerIndexHint = -1,
@@ -132,15 +134,15 @@ public:
 private:
 
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin UMeshComponent Interface.
-	virtual int32 GetNumMaterials() const override;
+	UE_API virtual int32 GetNumMaterials() const override;
 	//~ End UMeshComponent Interface.
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ Begin USceneComponent Interface.
 
 	UPROPERTY()
@@ -154,7 +156,9 @@ private:
 
 	TSparseArray<FRenderablePoint> Points;
 
-	int32 AddPointInternal(const FRenderablePoint& Point);
+	UE_API int32 AddPointInternal(const FRenderablePoint& Point);
 
 	friend class FPointSetSceneProxy;
 };
+
+#undef UE_API

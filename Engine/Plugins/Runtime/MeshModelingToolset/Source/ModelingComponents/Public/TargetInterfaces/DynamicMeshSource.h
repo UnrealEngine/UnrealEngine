@@ -11,13 +11,13 @@
 class UDynamicMesh;
 class UDynamicMeshComponent;
 
-UINTERFACE()
-class MODELINGCOMPONENTS_API UPersistentDynamicMeshSource : public UInterface
+UINTERFACE(MinimalAPI)
+class UPersistentDynamicMeshSource : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class MODELINGCOMPONENTS_API IPersistentDynamicMeshSource
+class IPersistentDynamicMeshSource
 {
 	GENERATED_BODY()
 

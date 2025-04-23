@@ -8,6 +8,8 @@
 #include "ModelingOperators.h"
 #include "OrientedBoxTypes.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 class FProgressCancel;
 
 namespace UE {
@@ -17,7 +19,7 @@ namespace Geometry {
  * Operator meant to be used with UCubeGridTool that adds or subtracts a box to/from
  * an input mesh, with options to weld the box's corners to make ramps/corners
  */
-class MODELINGOPERATORS_API FCubeGridBooleanOp : public FDynamicMeshOperator
+class FCubeGridBooleanOp : public FDynamicMeshOperator
 {
 
 public:
@@ -97,8 +99,10 @@ public:
 	TSharedPtr<TArray<int32>, ESPMode::ThreadSafe> ChangedTids;
 	bool bTrackChangedTids = false;
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 };
 
 
 }} // end namespace UE::Geometry
+
+#undef UE_API

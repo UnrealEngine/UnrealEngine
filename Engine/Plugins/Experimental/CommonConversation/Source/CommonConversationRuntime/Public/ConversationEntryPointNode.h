@@ -6,8 +6,10 @@
 #include "GameplayTagContainer.h"
 #include "ConversationEntryPointNode.generated.h"
 
-UCLASS(meta=(DisplayName="Entry Point"))
-class COMMONCONVERSATIONRUNTIME_API UConversationEntryPointNode : public UConversationNodeWithLinks
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
+UCLASS(MinimalAPI, meta=(DisplayName="Entry Point"))
+class UConversationEntryPointNode : public UConversationNodeWithLinks
 {
 	GENERATED_BODY()
 
@@ -16,5 +18,7 @@ public:
 	FGameplayTag EntryTag;
 
 	UFUNCTION()
-	virtual FString GetIdentifier();
+	UE_API virtual FString GetIdentifier();
 };
+
+#undef UE_API

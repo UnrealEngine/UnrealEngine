@@ -5,6 +5,8 @@
 #include "ConversationSubNode.h"
 #include "ConversationSideEffectNode.generated.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 struct FConversationContext;
 
 /**
@@ -14,19 +16,21 @@ struct FConversationContext;
  * When a task executes on the server, it replicates to the client that it executed and
  * to then execute any client side effects that may be necessary for that task.
  */
-UCLASS(Abstract, Blueprintable)
-class COMMONCONVERSATIONRUNTIME_API UConversationSideEffectNode : public UConversationSubNode
+UCLASS(MinimalAPI, Abstract, Blueprintable)
+class UConversationSideEffectNode : public UConversationSubNode
 {
 	GENERATED_BODY()
 
 public:
 	/** Called by the client and server code executes the side effect. */
-	void CauseSideEffect(const FConversationContext& Context) const;
+	UE_API void CauseSideEffect(const FConversationContext& Context) const;
 
 protected:
 	UFUNCTION(BlueprintNativeEvent, BlueprintAuthorityOnly)
-	void ServerCauseSideEffect(const FConversationContext& Context) const;
+	UE_API void ServerCauseSideEffect(const FConversationContext& Context) const;
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCosmetic)
-	void ClientCauseSideEffect(const FConversationContext& Context) const;
+	UE_API void ClientCauseSideEffect(const FConversationContext& Context) const;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "BooleanMeshesOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 
 /** CSG operation types */
 UENUM()
@@ -51,7 +53,7 @@ namespace UE
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FBooleanMeshesOp : public FDynamicMeshOperator
+class FBooleanMeshesOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FBooleanMeshesOp() override = default;
@@ -71,13 +73,13 @@ public:
 	/** Angle threshold in degrees used for testing if two triangles should be considered coplanar, or two lines collinear */
 	float TryCollapseExtraEdgesPlanarThresh = 0.01f;
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 	// IDs of any newly-created boundary edges in the result mesh
 	const TArray<int>& GetCreatedBoundaryEdges() const
@@ -92,3 +94,5 @@ private:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -98,7 +98,7 @@ enum class ESmartObjectClaimPriority : uint8
  * Handle to a smartobject user.
  */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectUserHandle
+struct FSmartObjectUserHandle
 {
 	GENERATED_BODY()
 
@@ -142,7 +142,7 @@ private:
 	uint32 ID = INDEX_NONE;
 
 public:
-	static const FSmartObjectUserHandle Invalid;
+	static SMARTOBJECTSMODULE_API const FSmartObjectUserHandle Invalid;
 };
 
 
@@ -150,7 +150,7 @@ public:
  * Handle to a registered smartobject.
  */
 USTRUCT(BlueprintType)
-struct SMARTOBJECTSMODULE_API FSmartObjectHandle
+struct FSmartObjectHandle
 {
 	GENERATED_BODY()
 
@@ -204,7 +204,7 @@ private:
 	static constexpr FGuid InvalidID = FGuid();
 
  public:
- 	static const FSmartObjectHandle Invalid;
+ 	static SMARTOBJECTSMODULE_API const FSmartObjectHandle Invalid;
 };
 
 
@@ -212,7 +212,7 @@ private:
  * Struct used to identify a runtime slot instance
  */
 USTRUCT(BlueprintType)
-struct SMARTOBJECTSMODULE_API FSmartObjectSlotHandle
+struct FSmartObjectSlotHandle
 {
 	GENERATED_BODY()
 
@@ -294,7 +294,7 @@ protected:
  * This is the base struct to inherit from to store custom definition data within the main slot definition
  */
 USTRUCT(meta=(Hidden))
-struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionData
+struct FSmartObjectDefinitionData
 {
 	GENERATED_BODY()
 	virtual ~FSmartObjectDefinitionData() = default;
@@ -306,7 +306,7 @@ using FSmartObjectSlotDefinitionData UE_DEPRECATED(5.4, "Deprecated struct. Plea
  * This is the base struct to inherit from to store custom state data associated to a slot
  */
 USTRUCT(meta=(Hidden))
-struct SMARTOBJECTSMODULE_API FSmartObjectSlotStateData
+struct FSmartObjectSlotStateData
 {
 	GENERATED_BODY()
 };
@@ -315,7 +315,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotStateData
  * This is the base struct to inherit from to store some data associated to a specific entry in the spatial representation structure
  */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectSpatialEntryData
+struct FSmartObjectSpatialEntryData
 {
 	GENERATED_BODY()
 };
@@ -323,8 +323,8 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSpatialEntryData
 /**
  * Base class for space partitioning structure that can be used to store smart object locations
  */
-UCLASS(Abstract)
-class SMARTOBJECTSMODULE_API USmartObjectSpacePartition : public UObject
+UCLASS(MinimalAPI, Abstract)
+class USmartObjectSpacePartition : public UObject
 {
 	GENERATED_BODY()
 
@@ -400,7 +400,7 @@ private:
  * When placed on a slot definition data, the Index is resolved automatically when changed, on load and save. 
  */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectSlotReference
+struct FSmartObjectSlotReference
 {
 	GENERATED_BODY()
 
@@ -460,7 +460,7 @@ enum class ESmartObjectTraceType : uint8
 
 /** Struct used to define how traces should be handled. */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectTraceParams
+struct FSmartObjectTraceParams
 {
 	GENERATED_BODY()
 
@@ -509,7 +509,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectTraceParams
 };
 
 /** Struct defining a collider in world space. */
-struct SMARTOBJECTSMODULE_API FSmartObjectAnnotationCollider
+struct FSmartObjectAnnotationCollider
 {
 	/** Location of the collision shape. */
 	FVector Location = FVector::ZeroVector;
@@ -523,7 +523,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectAnnotationCollider
 
 /** Struct defining Smart Object user capsule size. */
 USTRUCT(BlueprintType)
-struct SMARTOBJECTSMODULE_API FSmartObjectUserCapsuleParams
+struct FSmartObjectUserCapsuleParams
 {
 	GENERATED_BODY()
 
@@ -536,7 +536,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectUserCapsuleParams
 	}
 
 	/** Invalid capsule. */
-	static const FSmartObjectUserCapsuleParams Invalid;
+	static SMARTOBJECTSMODULE_API const FSmartObjectUserCapsuleParams Invalid;
 	
 	bool IsValid() const
 	{
@@ -550,7 +550,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectUserCapsuleParams
 	 * @param Location Location of the collider.
 	 * @param Rotation Rotation of the collider.
 	 * @return annotation collider representing the capsule. */
-	FSmartObjectAnnotationCollider GetAsCollider(const FVector& Location, const FQuat& Rotation) const;
+	SMARTOBJECTSMODULE_API FSmartObjectAnnotationCollider GetAsCollider(const FVector& Location, const FQuat& Rotation) const;
 	
 	/** Radius of the capsule */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default", meta = (ClampMin = "0.0"))
@@ -663,8 +663,8 @@ protected:
  * E.g. we might not allow to enter the SO on water area, but it is fine to exit on water.
  * The values of the CDO are used, the users are expected to derive from this class to create custom settings. 
  */
-UCLASS(Blueprintable, Abstract)
-class SMARTOBJECTSMODULE_API USmartObjectSlotValidationFilter : public UObject
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class USmartObjectSlotValidationFilter : public UObject
 {
 	GENERATED_BODY()
 
@@ -740,7 +740,7 @@ enum class ESmartObjectChangeReason : uint8
  * Struct describing a change in Smart Object or Slot. 
  */
 USTRUCT(BlueprintType)
-struct SMARTOBJECTSMODULE_API FSmartObjectEventData
+struct FSmartObjectEventData
 {
 	GENERATED_BODY()
 
@@ -801,12 +801,12 @@ struct SMARTOBJECTSMODULE_API FSmartObjectEventData
  *		e.g. Claim(SlotHandle, FConstStructView::Make(FSmartObjectActorUserData(Pawn)));
  */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectActorUserData
+struct FSmartObjectActorUserData
 {
 	GENERATED_BODY()
 
 	FSmartObjectActorUserData() = default;
-	explicit FSmartObjectActorUserData(const AActor* InUserActor);
+	SMARTOBJECTSMODULE_API explicit FSmartObjectActorUserData(const AActor* InUserActor);
 
 	UPROPERTY()
 	TWeakObjectPtr<const AActor> UserActor = nullptr;
@@ -817,7 +817,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectActorUserData
  * It identifies an instanced actor that could be in its lightweight representation or a normal actor.
  */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectActorOwnerData
+struct FSmartObjectActorOwnerData
 {
 	GENERATED_BODY()
 
@@ -836,7 +836,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectActorOwnerData
 /**
  * Struct used as a friend to FSmartObjectHandle that is the only caller allowed to create a handle from a Guid.
  */
-struct SMARTOBJECTSMODULE_API FSmartObjectHandleFactory
+struct FSmartObjectHandleFactory
 {
 	static FSmartObjectHandle CreateHandleFromGuid(const FGuid Guid)
 	{
@@ -853,7 +853,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectHandleFactory
 		return FSmartObjectHandle(CreateHandleGuidFromComponent(Component));
 	}
 
-	static FGuid CreateHandleGuidFromComponent(TNotNull<const USmartObjectComponent*> Component);
+	static SMARTOBJECTSMODULE_API FGuid CreateHandleGuidFromComponent(TNotNull<const USmartObjectComponent*> Component);
 
 	UE_DEPRECATED(5.6, "Use CreateHandleFromComponent instead.")
 	static FSmartObjectHandle CreateHandleForComponent(const UWorld& World, const USmartObjectComponent& Component)
@@ -867,13 +867,13 @@ struct SMARTOBJECTSMODULE_API FSmartObjectHandleFactory
  * like the definition itself, its parameters struct, slot data, etc.
  */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionDataHandle
+struct FSmartObjectDefinitionDataHandle
 {
 	GENERATED_BODY()
 
-	static const FSmartObjectDefinitionDataHandle Invalid;
-	static const FSmartObjectDefinitionDataHandle Root;
-	static const FSmartObjectDefinitionDataHandle Parameters;
+	static SMARTOBJECTSMODULE_API const FSmartObjectDefinitionDataHandle Invalid;
+	static SMARTOBJECTSMODULE_API const FSmartObjectDefinitionDataHandle Root;
+	static SMARTOBJECTSMODULE_API const FSmartObjectDefinitionDataHandle Parameters;
 
 	FSmartObjectDefinitionDataHandle() = default;
 

@@ -9,13 +9,15 @@
 #include "GeometryBase.h"
 #include "MeshElementsVisualizer.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 
 /**
  * Visualization settings UMeshElementsVisualizer
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UMeshElementsVisualizerProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshElementsVisualizerProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -48,7 +50,7 @@ public:
 	bool bShowColorSeams = true;
 
 	/** Helper function to set all the bShow... booleans to the same value. */
-	void ShowAllElements(bool bShow);
+	UE_API void ShowAllElements(bool bShow);
 
 	/** Multiplier on edge thicknesses */
 	UPROPERTY(EditAnywhere, Category = MeshElementVisualization, AdvancedDisplay, meta = (UIMin = 0.1, UIMax = 10.0, EditCondition = "bVisible"))
@@ -97,8 +99,8 @@ public:
  *
  * Mesh is accessed via lambda callback provided by creator/client. See SetMeshAccessFunction() comments
  */
-UCLASS(Transient)
-class MODELINGCOMPONENTS_API UMeshElementsVisualizer : public UPreviewGeometry
+UCLASS(MinimalAPI, Transient)
+class UMeshElementsVisualizer : public UPreviewGeometry
 {
 	GENERATED_BODY()
 
@@ -129,19 +131,19 @@ public:
 	 *       ProcessFunc(MyInternalMesh);
 	 *   });
 	 */
-	void SetMeshAccessFunction(TUniqueFunction<void(ProcessDynamicMeshFunc)>&& MeshAccessFunction);
+	UE_API void SetMeshAccessFunction(TUniqueFunction<void(ProcessDynamicMeshFunc)>&& MeshAccessFunction);
 
 	/**
 	 * Call if mesh provided by MeshAccessFunction has been modified, will cause a full recomputation
 	 * of all rendering data structures.
 	 */
-	void NotifyMeshChanged();
+	UE_API void NotifyMeshChanged();
 
 
 	/**
 	 * Client must call this every frame for changes to .Settings to be reflected in rendered result.
 	 */
-	void OnTick(float DeltaTime);
+	UE_API void OnTick(float DeltaTime);
 
 
 public:
@@ -155,13 +157,14 @@ public:
 
 
 protected:
-	virtual void OnCreated() override;
+	UE_API virtual void OnCreated() override;
 
 	bool bSettingsModified = false;
 
-	void UpdateVisibility();
-	void UpdateLineDepthBiasScale();
+	UE_API void UpdateVisibility();
+	UE_API void UpdateLineDepthBiasScale();
 
 	TSharedPtr<IMeshWireframeSourceProvider> WireframeSourceProvider;
 };
 
+#undef UE_API

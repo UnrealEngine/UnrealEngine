@@ -6,12 +6,14 @@
 #include "Util/ProgressCancel.h"
 #include "ModelingOperators.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FSelfUnionMeshesOp : public FDynamicMeshOperator
+class FSelfUnionMeshesOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FSelfUnionMeshesOp() {}
@@ -27,13 +29,13 @@ public:
 	/** Angle threshold in degrees used for testing if two triangles should be considered coplanar, or two lines collinear */
 	float TryCollapseExtraEdgesPlanarThresh = 0.01f;
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 	// IDs of any newly-created boundary edges in the result mesh
 	TArray<int> GetCreatedBoundaryEdges() const
@@ -48,3 +50,5 @@ private:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -6,10 +6,12 @@
 #include "AudioGameplayFlags.h"
 #include "AudioGameplayComponent.generated.h"
 
+#define UE_API AUDIOGAMEPLAY_API
+
 namespace EEndPlayReason { enum Type : int; }
 
-UCLASS(Blueprintable, Config = Game, meta = (BlueprintSpawnableComponent))
-class AUDIOGAMEPLAY_API UAudioGameplayComponent : public UActorComponent
+UCLASS(MinimalAPI, Blueprintable, Config = Game, meta = (BlueprintSpawnableComponent))
+class UAudioGameplayComponent : public UActorComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -20,17 +22,19 @@ public:
 	virtual ~UAudioGameplayComponent() = default;
 
 	//~ Begin UActorComponent interface
-	virtual void Activate(bool bReset = false) override;
-	virtual void Deactivate() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void Activate(bool bReset = false) override;
+	UE_API virtual void Deactivate() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	//~ End UActorComponent interface
 
-	virtual bool HasPayloadType(PayloadFlags InType) const;
+	UE_API virtual bool HasPayloadType(PayloadFlags InType) const;
 
 protected:
 
-	virtual void Enable();
-	virtual void Disable();
+	UE_API virtual void Enable();
+	UE_API virtual void Disable();
 
 	PayloadFlags PayloadType = PayloadFlags::AGCP_None;
 };
+
+#undef UE_API

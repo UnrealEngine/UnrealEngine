@@ -19,7 +19,7 @@ DECLARE_DELEGATE_TwoParams(FOnQueryUniqueNetIdComplete, FUniqueNetIdEOSRef /*Res
 /**
  *	OnlineSubsystemEOS - Implementation of the online subsystem for EOS services
  */
-class ONLINESUBSYSTEMEOS_API IOnlineSubsystemEOS : 
+class IOnlineSubsystemEOS : 
 	public FOnlineSubsystemImpl
 {
 public:

@@ -7,6 +7,8 @@
 #include "UITag.h"
 #include "CommonUIInputSettings.generated.h"
 
+#define UE_API COMMONUI_API
+
 class UPlayerInput;
 
 USTRUCT()
@@ -36,7 +38,7 @@ public:
 };
 
 USTRUCT()
-struct COMMONUI_API FUIInputAction
+struct FUIInputAction
 {
 	GENERATED_BODY()
 		
@@ -56,7 +58,7 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "UI Input Action", meta = (TitleProperty = "Key"))
 	TArray<FUIActionKeyMapping> KeyMappings;
 
-	bool HasAnyHoldMappings() const;
+	UE_API bool HasAnyHoldMappings() const;
 };
 
 USTRUCT()
@@ -116,7 +118,7 @@ public:
 
 	int32 GetUIActionProcessingPriority() const { return UIActionProcessingPriority; }
 	COMMONUI_API const FUIInputAction* FindAction(FUIActionTag ActionTag) const;
-	COMMONUI_API const TArray<FUIInputAction>& GetUIInputActions() const { return InputActions; }
+	const TArray<FUIInputAction>& GetUIInputActions() const { return InputActions; }
 	const FCommonAnalogCursorSettings& GetAnalogCursorSettings() const { return AnalogCursorSettings; }
 	bool ShouldLinkCursorToGamepadFocus() const { return bLinkCursorToGamepadFocus; }
 //
@@ -149,3 +151,5 @@ private:
 	UPROPERTY(EditAnywhere, Config, Category = AnalogCursor)
 	FCommonAnalogCursorSettings AnalogCursorSettings;
 };
+
+#undef UE_API

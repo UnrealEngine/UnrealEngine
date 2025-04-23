@@ -6,6 +6,8 @@
 #include "SmartObjectTypes.h"
 #include "SmartObjectPersistentCollection.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 namespace EEndPlayReason { enum Type : int; }
 
 class ASmartObjectPersistentCollection;
@@ -19,7 +21,7 @@ struct FSmartObjectDefinitionReference;
 
 /** Struct representing a unique registered component in the collection actor */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectCollectionEntry
+struct FSmartObjectCollectionEntry
 {
 	GENERATED_BODY()
 
@@ -29,9 +31,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSmartObjectCollectionEntry(FSmartObjectCollectionEntry&& Other) = default;
 	FSmartObjectCollectionEntry& operator=(const FSmartObjectCollectionEntry& Other) = default;
 	FSmartObjectCollectionEntry& operator=(FSmartObjectCollectionEntry&& Other) = default;
-	FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, TNotNull<USmartObjectComponent*> SmartObjectComponent, const uint32 DefinitionIndex);
+	UE_API FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, TNotNull<USmartObjectComponent*> SmartObjectComponent, const uint32 DefinitionIndex);
 	UE_DEPRECATED(5.6, "Use the constructor taking a pointer to the component instead.")
-	FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, const USmartObjectComponent& SmartObjectComponent, const uint32 DefinitionIndex);
+	UE_API FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, const USmartObjectComponent& SmartObjectComponent, const uint32 DefinitionIndex);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const FSmartObjectHandle& GetHandle() const
@@ -46,7 +48,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 		return Path_DEPRECATED;
 	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif// WITH_EDITORONLY_DATA
 
 	USmartObjectComponent* GetComponent() const;
@@ -114,15 +116,15 @@ protected:
 
 
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectContainer
+struct FSmartObjectContainer
 {
 	GENERATED_BODY()
 
-	explicit FSmartObjectContainer(UObject* InOwner = nullptr);
-	~FSmartObjectContainer();
+	UE_API explicit FSmartObjectContainer(UObject* InOwner = nullptr);
+	UE_API ~FSmartObjectContainer();
 
-	FSmartObjectContainer& operator=(const FSmartObjectContainer& Other);
-	FSmartObjectContainer& operator=(FSmartObjectContainer&& Other);
+	UE_API FSmartObjectContainer& operator=(const FSmartObjectContainer& Other);
+	UE_API FSmartObjectContainer& operator=(FSmartObjectContainer&& Other);
 
 	/**
 	 * Creates a new entry for a given component.
@@ -130,7 +132,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 	 * @param bOutAlreadyInCollection Output parameter to indicate if an existing entry was returned instead of a newly created one.
 	 * @return Pointer to the created or existing entry. An unset value indicates a registration error.
 	 */
-	FSmartObjectCollectionEntry* AddSmartObject(TNotNull<USmartObjectComponent*> SOComponent, bool& bOutAlreadyInCollection);
+	UE_API FSmartObjectCollectionEntry* AddSmartObject(TNotNull<USmartObjectComponent*> SOComponent, bool& bOutAlreadyInCollection);
 
 	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
 	FSmartObjectCollectionEntry* AddSmartObject(USmartObjectComponent& SOComponent, bool& bOutAlreadyInCollection)
@@ -138,7 +140,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 		return AddSmartObject(&SOComponent, bOutAlreadyInCollection);
 	}
 
-	bool RemoveSmartObject(TNotNull<USmartObjectComponent*> SOComponent);
+	UE_API bool RemoveSmartObject(TNotNull<USmartObjectComponent*> SOComponent);
 
 	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
 	bool RemoveSmartObject(USmartObjectComponent& SOComponent)
@@ -151,7 +153,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 	 * If SOComponent is already contained by this FSmartObjectContainer instance then data relating to it will get updated 
 	 * @return whether this container instance contains SOComponent
 	 */
-	bool UpdateSmartObject(TNotNull<const USmartObjectComponent*> SOComponent);
+	UE_API bool UpdateSmartObject(TNotNull<const USmartObjectComponent*> SOComponent);
 
 	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
 	bool UpdateSmartObject(const USmartObjectComponent& SOComponent)
@@ -161,7 +163,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 
 #endif // WITH_EDITORONLY_DATA
 
-	USmartObjectComponent* GetSmartObjectComponent(const FSmartObjectHandle SmartObjectHandle) const;
+	UE_API USmartObjectComponent* GetSmartObjectComponent(const FSmartObjectHandle SmartObjectHandle) const;
 
 	UE_DEPRECATED(5.6, "Use the overload taking a UWorld as parameter.")
 	const USmartObjectDefinition* GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry) const
@@ -169,7 +171,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 		return nullptr;
 	}
 
-	const USmartObjectDefinition* GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry, TNotNull<UWorld*> World) const;
+	UE_API const USmartObjectDefinition* GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry, TNotNull<UWorld*> World) const;
 
 	TConstArrayView<FSmartObjectCollectionEntry> GetEntries() const
 	{
@@ -191,10 +193,10 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 		return CollectionEntries.Num() == 0;
 	}
 
-	void Append(const FSmartObjectContainer& Other);
-	int32 Remove(const FSmartObjectContainer& Other);
+	UE_API void Append(const FSmartObjectContainer& Other);
+	UE_API int32 Remove(const FSmartObjectContainer& Other);
 
-	void ValidateDefinitions();
+	UE_API void ValidateDefinitions();
 
 	/** Note that this implementation is only expected to be used in the editor - it's pretty slow */
 	friend SMARTOBJECTSMODULE_API uint32 GetTypeHash(const FSmartObjectContainer& Instance);
@@ -204,7 +206,7 @@ protected:
 	friend ASmartObjectPersistentCollection;
 
 	// assumes SOComponent to not be part of the collection yet
-	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, TNotNull<USmartObjectComponent*> SOComponent);
+	UE_API FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, TNotNull<USmartObjectComponent*> SOComponent);
 
 	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead")
 	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectDefinition&, const USmartObjectComponent& SOComponent)
@@ -238,8 +240,8 @@ protected:
 		return Owner ? Owner->GetFullName() : TEXT("None");
 	}
 
-	void ConvertDeprecatedDefinitionsToReferences();
-	void ConvertDeprecatedEntries();
+	UE_API void ConvertDeprecatedDefinitionsToReferences();
+	UE_API void ConvertDeprecatedEntries();
 
 	UE_DEPRECATED(5.6, "Use DefinitionReferences instead.")
 	UPROPERTY()
@@ -249,8 +251,8 @@ protected:
 
 
 /** Actor holding smart object persistent data */
-UCLASS(NotBlueprintable, hidecategories = (Rendering, Replication, Collision, Input, HLOD, Actor, LOD, Cooking, WorldPartition))
-class SMARTOBJECTSMODULE_API ASmartObjectPersistentCollection : public AActor
+UCLASS(MinimalAPI, NotBlueprintable, hidecategories = (Rendering, Replication, Collision, Input, HLOD, Actor, LOD, Cooking, WorldPartition))
+class ASmartObjectPersistentCollection : public AActor
 {
 	GENERATED_BODY()
 
@@ -286,7 +288,7 @@ public:
 	}
 
 #if WITH_EDITORONLY_DATA
-	void ResetCollection(const int32 ExpectedNumElements = 0);
+	UE_API void ResetCollection(const int32 ExpectedNumElements = 0);
 	bool ShouldDebugDraw() const
 	{
 		return bEnableDebugDrawing;
@@ -296,31 +298,31 @@ public:
 protected:
 	friend class USmartObjectSubsystem;
 
-	explicit ASmartObjectPersistentCollection(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API explicit ASmartObjectPersistentCollection(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	virtual void PostLoad() override;
-	virtual void PostActorCreated() override;
-	virtual void Destroyed() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void PreRegisterAllComponents() override;
-	virtual void PostUnregisterAllComponents() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostActorCreated() override;
+	UE_API virtual void Destroyed() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void PreRegisterAllComponents() override;
+	UE_API virtual void PostUnregisterAllComponents() override;
 
 #if WITH_EDITOR
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 	
 	/** Removes all entries from the collection. */
 	UFUNCTION(CallInEditor, Category = SmartObject)
-	void ClearCollection();
+	UE_API void ClearCollection();
 
 	/** Rebuild entries in the collection using all the SmartObjectComponents currently loaded in the level. */
 	UFUNCTION(CallInEditor, Category = SmartObject)
-	void RebuildCollection();
+	UE_API void RebuildCollection();
 
 	/** Adds contents of InComponents to the stored SmartObjectContainer. Note that function does not clear out 
 	 * the existing contents of SmartObjectContainer. Call ClearCollection or RebuildCollection if that is required. */
-	void AppendToCollection(const TConstArrayView<USmartObjectComponent*> InComponents);
+	UE_API void AppendToCollection(const TConstArrayView<USmartObjectComponent*> InComponents);
 
-	void OnSmartObjectComponentChanged(TNotNull<const USmartObjectComponent*> Instance);
+	UE_API void OnSmartObjectComponentChanged(TNotNull<const USmartObjectComponent*> Instance);
 
 	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
 	void OnSmartObjectComponentChanged(const USmartObjectComponent& Instance)
@@ -329,16 +331,16 @@ protected:
 	}
 #endif // WITH_EDITOR
 
-	virtual bool RegisterWithSubsystem(const FString& Context);
-	virtual bool UnregisterWithSubsystem(const FString& Context);
+	UE_API virtual bool RegisterWithSubsystem(const FString& Context);
+	UE_API virtual bool UnregisterWithSubsystem(const FString& Context);
 
-	void OnRegistered();
+	UE_API void OnRegistered();
 	bool IsRegistered() const
 	{
 		return bRegistered;
 	}
 
-	void OnUnregistered();
+	UE_API void OnUnregistered();
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
 	FSmartObjectContainer SmartObjectContainer;
@@ -364,3 +366,5 @@ protected:
 protected:
 	bool bRegistered = false;
 };
+
+#undef UE_API

@@ -10,8 +10,8 @@
 #include "MeshSmoothingBrushOps.generated.h"
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UBaseSmoothBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UBaseSmoothBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -20,8 +20,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API USmoothBrushOpProps : public UBaseSmoothBrushOpProps
+UCLASS(MinimalAPI)
+class USmoothBrushOpProps : public UBaseSmoothBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -45,8 +45,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API USecondarySmoothBrushOpProps : public UBaseSmoothBrushOpProps
+UCLASS(MinimalAPI)
+class USecondarySmoothBrushOpProps : public UBaseSmoothBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -109,8 +109,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API USmoothFillBrushOpProps : public UBaseSmoothBrushOpProps
+UCLASS(MinimalAPI)
+class USmoothFillBrushOpProps : public UBaseSmoothBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -182,8 +182,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UFlattenBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UFlattenBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -263,8 +263,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEraseBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UEraseBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:

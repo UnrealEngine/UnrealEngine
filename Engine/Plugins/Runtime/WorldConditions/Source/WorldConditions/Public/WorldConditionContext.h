@@ -5,6 +5,8 @@
 #include "WorldConditionQuery.h"
 #include "WorldConditionSchema.h"
 
+#define UE_API WORLDCONDITIONS_API
+
 struct FWorldConditionBase;
 
 /**
@@ -51,7 +53,7 @@ struct FWorldConditionBase;
 /**
  * Container for World Condition context data for a specific schema.
  */
-struct WORLDCONDITIONS_API FWorldConditionContextData
+struct FWorldConditionContextData
 {
 	FWorldConditionContextData() = default;
 
@@ -195,7 +197,7 @@ protected:
  * The World Condition context is used to activate, update, and deactivate a world condition.
  * It ties together the context data, query definition, and query state, and allows data access for the query conditions.
  */
-struct WORLDCONDITIONS_API FWorldConditionContext
+struct FWorldConditionContext
 {
 	explicit FWorldConditionContext(FWorldConditionQueryState& InQueryState, const FWorldConditionContextData& InContextData)
 		: QueryState(InQueryState)
@@ -276,7 +278,7 @@ struct WORLDCONDITIONS_API FWorldConditionContext
 	 * Calls Activate() on the world conditions in the query.
 	 * @return true of the activation succeeded, or false if failed. Failed queries will return false when IsTrue() is called.
 	 */
-	bool Activate() const;
+	UE_API bool Activate() const;
 
 	/**
 	 * Evaluates the result of the query.
@@ -284,12 +286,12 @@ struct WORLDCONDITIONS_API FWorldConditionContext
 	 * If a cached result is invalidated, or the query relies on dynamic context data, IsTrue() is called on the necessary conditions.
 	 * @return the value of the query condition expression.
 	 */
-	bool IsTrue() const;
+	UE_API bool IsTrue() const;
 
 	/**
 	 * Calls Deactivate() on the world conditions in the query.
 	 */
-	void Deactivate() const;
+	UE_API void Deactivate() const;
 	
 protected:
 	/** World of the QueryState.Owner. */
@@ -301,3 +303,5 @@ protected:
 	/** Reference to the context data for the query to be updated. */
 	const FWorldConditionContextData& ContextData;
 };
+
+#undef UE_API

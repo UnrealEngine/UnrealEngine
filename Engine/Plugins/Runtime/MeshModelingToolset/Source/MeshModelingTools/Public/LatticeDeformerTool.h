@@ -14,6 +14,8 @@
 
 #include "LatticeDeformerTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 namespace UE::Geometry
 {
 	struct FDynamicSubmesh3;
@@ -23,19 +25,19 @@ class ULatticeControlPointsMechanic;
 class UMeshOpPreviewWithBackgroundCompute;
 class UMeshSculptLayerProperties;
 
-UCLASS()
-class MESHMODELINGTOOLS_API ULatticeDeformerToolBuilder : public UMultiTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class ULatticeDeformerToolBuilder : public UMultiTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual UMultiTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 	virtual bool RequiresInputSelection() const override { return false; }
 
 private:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -57,15 +59,15 @@ enum class ELatticeDeformerToolAction  : uint8
 	ClearConstraints
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API ULatticeDeformerToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class ULatticeDeformerToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
 	TWeakObjectPtr<ULatticeDeformerTool> ParentTool;
 	void Initialize(ULatticeDeformerTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(ELatticeDeformerToolAction Action);
+	UE_API void PostAction(ELatticeDeformerToolAction Action);
 
 	/** Number of lattice vertices along the X axis */
 	UPROPERTY(EditAnywhere, Category = Resolution, meta = (UIMin = "2", ClampMin = "2", UIMax = "25", ClampMax = "40", EditCondition = "bCanChangeResolution", HideEditConditionToggle))
@@ -124,14 +126,14 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API ULatticeDeformerOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class ULatticeDeformerOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<ULatticeDeformerTool> LatticeDeformerTool;
@@ -139,8 +141,8 @@ public:
 
 
 /** Deform a mesh using a regular hexahedral lattice */
-UCLASS()
-class MESHMODELINGTOOLS_API ULatticeDeformerTool : public UMultiTargetWithSelectionTool, public IInteractiveToolManageGeometrySelectionAPI, public IModelingToolExternalDynamicMeshUpdateAPI
+UCLASS(MinimalAPI)
+class ULatticeDeformerTool : public UMultiTargetWithSelectionTool, public IInteractiveToolManageGeometrySelectionAPI, public IModelingToolExternalDynamicMeshUpdateAPI
 {
 	GENERATED_BODY()
 
@@ -148,19 +150,19 @@ public:
 
 	virtual ~ULatticeDeformerTool() = default;
 
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
-	UE::Geometry::FVector3i GetLatticeResolution() const;
+	UE_API UE::Geometry::FVector3i GetLatticeResolution() const;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -199,33 +201,33 @@ protected:
 	bool bHasSelection = false;
 
 	// IInteractiveToolExternalDynamicMeshUpdateAPI methods
-	virtual bool AllowToolMeshUpdates() const override;
-	virtual void UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegionChangeBase>(UE::Geometry::FDynamicMesh3&, int32 MeshIdx)> UpdateMesh) override;
-	virtual void ProcessToolMeshes(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&, int32 MeshIdx)> ProcessMesh) const override;
-	virtual int32 NumToolMeshes() const override;
+	UE_API virtual bool AllowToolMeshUpdates() const override;
+	UE_API virtual void UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegionChangeBase>(UE::Geometry::FDynamicMesh3&, int32 MeshIdx)> UpdateMesh) override;
+	UE_API virtual void ProcessToolMeshes(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&, int32 MeshIdx)> ProcessMesh) const override;
+	UE_API virtual int32 NumToolMeshes() const override;
 	
 	// Create and store an FFFDLattice. Pass out the lattice's positions and edges.
-	void InitializeLattice(TArray<FVector3d>& OutLatticePoints, TArray<UE::Geometry::FVector2i>& OutLatticeEdges);
+	UE_API void InitializeLattice(TArray<FVector3d>& OutLatticePoints, TArray<UE::Geometry::FVector2i>& OutLatticeEdges);
 
-	void StartPreview();
+	UE_API void StartPreview();
 
 	TUniquePtr<UE::Solvers::IConstrainedMeshSolver> DeformationSolver;
 	TPimplPtr<UE::Geometry::FDynamicGraph3d> LatticeGraph;
 
 	TMap<int32, FVector3d> ConstrainedLatticePoints;
-	void ConstrainSelectedPoints();
-	void ClearConstrainedPoints();
-	void UpdateMechanicColorOverrides();
-	void ResetConstrainedPoints();
+	UE_API void ConstrainSelectedPoints();
+	UE_API void ClearConstrainedPoints();
+	UE_API void UpdateMechanicColorOverrides();
+	UE_API void ResetConstrainedPoints();
 
-	void RebuildDeformer();
-	void SoftDeformLattice();
+	UE_API void RebuildDeformer();
+	UE_API void SoftDeformLattice();
 
 	int32 CurrentChangeStamp = 0;
 
 	ELatticeDeformerToolAction PendingAction = ELatticeDeformerToolAction::NoAction;
-	void RequestAction(ELatticeDeformerToolAction Action);
-	void ApplyAction(ELatticeDeformerToolAction Action);
+	UE_API void RequestAction(ELatticeDeformerToolAction Action);
+	UE_API void ApplyAction(ELatticeDeformerToolAction Action);
 
 	friend class ULatticeDeformerOperatorFactory;
 	friend class ULatticeDeformerToolProperties;
@@ -234,7 +236,7 @@ protected:
 
 
 // Set of constrained points change
-class MESHMODELINGTOOLS_API FLatticeDeformerToolConstrainedPointsChange : public FToolCommandChange
+class FLatticeDeformerToolConstrainedPointsChange : public FToolCommandChange
 {
 public:
 
@@ -246,15 +248,15 @@ public:
 		ChangeStamp(ChangeStampIn)
 	{}
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 
 	virtual bool HasExpired(UObject* Object) const override
 	{
 		return Cast<ULatticeDeformerTool>(Object)->CurrentChangeStamp != ChangeStamp;
 	}
 
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 
@@ -262,3 +264,5 @@ protected:
 	TMap<int, FVector3d> NewConstrainedLatticePoints;
 	int32 ChangeStamp;
 };
+
+#undef UE_API

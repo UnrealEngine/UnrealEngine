@@ -10,9 +10,11 @@
 
 #include "SoundModulationParameter.generated.h"
 
+#define UE_API AUDIOMODULATION_API
+
 
 USTRUCT(BlueprintType)
-struct AUDIOMODULATION_API FSoundModulationParameterSettings
+struct FSoundModulationParameterSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -36,8 +38,8 @@ struct AUDIOMODULATION_API FSoundModulationParameterSettings
 #endif // WITH_EDITORONLY_DATA
 };
 
-UCLASS(BlueprintType)
-class AUDIOMODULATION_API USoundModulationParameter : public UObject, public IAudioProxyDataFactory
+UCLASS(MinimalAPI, BlueprintType)
+class USoundModulationParameter : public UObject, public IAudioProxyDataFactory
 {
 	GENERATED_BODY()
 
@@ -103,17 +105,17 @@ public:
 	}
 
 	//~Begin IAudioProxyDataFactory Interface.
-	virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
+	UE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
 	//~ End IAudioProxyDataFactory Interface.
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	void RefreshNormalizedValue();
-	void RefreshUnitValue();
+	UE_API void RefreshNormalizedValue();
+	UE_API void RefreshUnitValue();
 #endif // WITH_EDITOR
 
-	Audio::FModulationParameter CreateParameter() const;
+	UE_API Audio::FModulationParameter CreateParameter() const;
 };
 
 // Linearly scaled value between unit minimum and maximum.
@@ -298,3 +300,5 @@ namespace AudioModulation
 	 */
 	AUDIOMODULATION_API const Audio::FModulationParameter& GetOrRegisterParameter(const USoundModulationParameter* InParameter, const FString& InName, const FString& InClassName);
 } // namespace AudioModulation
+
+#undef UE_API

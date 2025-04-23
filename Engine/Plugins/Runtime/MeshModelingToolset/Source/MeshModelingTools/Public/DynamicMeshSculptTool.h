@@ -24,6 +24,8 @@
 #include "Util/UniqueIndexSet.h"
 #include "DynamicMeshSculptTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UCombinedTransformGizmo;
 class UTransformProxy;
 class ULocalTwoAxisPropertyEditInputBehavior;
@@ -96,8 +98,8 @@ enum class EDynamicMeshSculptBrushType : uint8
 /**
  * Tool Builder
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UDynamicMeshSculptToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UDynamicMeshSculptToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
@@ -109,17 +111,17 @@ public:
 		bEnableRemeshing = false;
 	}
 
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UDynamicMeshBrushProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDynamicMeshBrushProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -143,8 +145,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UDynamicMeshBrushSculptProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDynamicMeshBrushSculptProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -179,8 +181,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UDynamicSculptToolActions : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDynamicSculptToolActions : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -189,14 +191,14 @@ public:
 	void Initialize(UDynamicMeshSculptTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
 	UFUNCTION(CallInEditor, Category = MeshEdits)
-	void DiscardAttributes();
+	UE_API void DiscardAttributes();
 };
 
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UBrushRemeshProperties : public URemeshProperties
+UCLASS(MinimalAPI)
+class UBrushRemeshProperties : public URemeshProperties
 {
 	GENERATED_BODY()
 
@@ -220,8 +222,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UFixedPlaneBrushProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UFixedPlaneBrushProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -257,48 +259,48 @@ public:
 /**
  * Dynamic Mesh Sculpt Tool Class
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UDynamicMeshSculptTool : public UMeshSurfacePointTool
+UCLASS(MinimalAPI)
+class UDynamicMeshSculptTool : public UMeshSurfacePointTool
 {
 	GENERATED_BODY()
 
 public:
 	using FFrame3d = UE::Geometry::FFrame3d;
 
-	UDynamicMeshSculptTool();
+	UE_API UDynamicMeshSculptTool();
 
-	virtual void SetWorld(UWorld* World);
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void SetWorld(UWorld* World);
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 
-	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
+	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
 
-	virtual void OnBeginDrag(const FRay& Ray) override;
-	virtual void OnUpdateDrag(const FRay& Ray) override;
-	virtual void OnEndDrag(const FRay& Ray) override;
-	virtual void OnCancelDrag() override;
+	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
+	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
+	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual void OnCancelDrag() override;
 
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 
 	virtual void SetEnableRemeshing(bool bEnable) { bEnableRemeshing = bEnable; }
 	virtual bool GetEnableRemeshing() const { return bEnableRemeshing; }
 
-	virtual void DiscardAttributes();
+	UE_API virtual void DiscardAttributes();
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IInteractiveToolCameraFocusAPI override to focus on brush w/ 'F' 
-	virtual FBox GetWorldSpaceFocusBox() override;
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
 
 public:
 	/** Properties that control brush size/etc*/
@@ -329,16 +331,16 @@ public:
 	TObjectPtr<UDynamicSculptToolActions> SculptToolActions;
 
 public:
-	virtual void IncreaseBrushRadiusAction();
-	virtual void DecreaseBrushRadiusAction();
-	virtual void IncreaseBrushRadiusSmallStepAction();
-	virtual void DecreaseBrushRadiusSmallStepAction();
+	UE_API virtual void IncreaseBrushRadiusAction();
+	UE_API virtual void DecreaseBrushRadiusAction();
+	UE_API virtual void IncreaseBrushRadiusSmallStepAction();
+	UE_API virtual void DecreaseBrushRadiusSmallStepAction();
 
-	virtual void IncreaseBrushSpeedAction();
-	virtual void DecreaseBrushSpeedAction();
+	UE_API virtual void IncreaseBrushSpeedAction();
+	UE_API virtual void DecreaseBrushSpeedAction();
 
-	virtual void NextHistoryBrushModeAction();
-	virtual void PreviousHistoryBrushModeAction();
+	UE_API virtual void NextHistoryBrushModeAction();
+	UE_API virtual void PreviousHistoryBrushModeAction();
 
 private:
 	UWorld* TargetWorld;		// required to spawn UPreviewMesh/etc
@@ -368,7 +370,7 @@ private:
 	UE::Geometry::FTransformSRT3d CurTargetTransform;
 
 	// realtime visualization
-	void OnDynamicMeshComponentChanged();
+	UE_API void OnDynamicMeshComponentChanged();
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
 	TValueWatcher<bool> ShowWireframeWatcher;
@@ -383,30 +385,30 @@ private:
 	TValueWatcher<EDynamicMeshSculptBrushType> BrushTypeWatcher;
 	TValueWatcher<FVector> GizmoPositionWatcher;
 	TValueWatcher<FQuat> GizmoRotationWatcher;
-	void UpdateMaterialMode(EMeshEditingMaterialModes NewMode);
-	void UpdateFlatShadingSetting(bool bNewValue);
-	void UpdateColorSetting(FLinearColor NewColor);
-	void UpdateOpacitySetting(double Opacity);
-	void UpdateTwoSidedSetting(bool bOn);
-	void UpdateCustomMaterial(TWeakObjectPtr<UMaterialInterface> NewMaterial);
-	void UpdateImageSetting(UTexture2D* NewImage);
-	void UpdateBrushType(EDynamicMeshSculptBrushType BrushType);
-	void UpdateGizmoFromProperties();
+	UE_API void UpdateMaterialMode(EMeshEditingMaterialModes NewMode);
+	UE_API void UpdateFlatShadingSetting(bool bNewValue);
+	UE_API void UpdateColorSetting(FLinearColor NewColor);
+	UE_API void UpdateOpacitySetting(double Opacity);
+	UE_API void UpdateTwoSidedSetting(bool bOn);
+	UE_API void UpdateCustomMaterial(TWeakObjectPtr<UMaterialInterface> NewMaterial);
+	UE_API void UpdateImageSetting(UTexture2D* NewImage);
+	UE_API void UpdateBrushType(EDynamicMeshSculptBrushType BrushType);
+	UE_API void UpdateGizmoFromProperties();
 
 	UE::Geometry::FInterval1d BrushRelativeSizeRange;
 	double CurrentBrushRadius;
-	void CalculateBrushRadius();
+	UE_API void CalculateBrushRadius();
 
 	bool bEnableRemeshing;
 	double InitialEdgeLength;
-	void ScheduleRemeshPass();
-	void ConfigureRemesher(UE::Geometry::FSubRegionRemesher& Remesher);
-	void InitializeRemesherROI(UE::Geometry::FSubRegionRemesher& Remesher);
+	UE_API void ScheduleRemeshPass();
+	UE_API void ConfigureRemesher(UE::Geometry::FSubRegionRemesher& Remesher);
+	UE_API void InitializeRemesherROI(UE::Geometry::FSubRegionRemesher& Remesher);
 
 	TSharedPtr<FPersistentStampRemesher> ActiveRemesher;
-	void InitializeActiveRemesher();
-	void PrecomputeRemesherROI();
-	void RemeshROIPass_ActiveRemesher(bool bHasPrecomputedROI);
+	UE_API void InitializeActiveRemesher();
+	UE_API void PrecomputeRemesherROI();
+	UE_API void RemeshROIPass_ActiveRemesher(bool bHasPrecomputedROI);
 
 
 	bool bInDrag;
@@ -427,7 +429,7 @@ private:
 	UE::Geometry::FUniqueIndexSet TriangleROIBuilder;
 	TSet<int> TriangleROI;
 	//TSet<int> TriangleROI;
-	void UpdateROI(const FVector3d& BrushPos);
+	UE_API void UpdateROI(const FVector3d& BrushPos);
 
 	bool bRemeshPending;
 	bool bNormalUpdatePending;
@@ -446,77 +448,77 @@ private:
 	int StampTimestamp = 0;
 	EDynamicMeshSculptBrushType LastStampType = EDynamicMeshSculptBrushType::LastValue;
 	EDynamicMeshSculptBrushType PendingStampType = LastStampType;
-	void ApplyStamp(const FRay& WorldRay);
+	UE_API void ApplyStamp(const FRay& WorldRay);
 
 	FDynamicMesh3 BrushTargetMesh;
 	UE::Geometry::FDynamicMeshAABBTree3 BrushTargetMeshSpatial;
 	UE::Geometry::FMeshNormals BrushTargetNormals;
 	bool bCachedFreezeTarget = false;
-	void UpdateTarget();
-	bool GetTargetMeshNearest(const FVector3d& Position, double SearchRadius, FVector3d& TargetPosOut, FVector3d& TargetNormalOut);
+	UE_API void UpdateTarget();
+	UE_API bool GetTargetMeshNearest(const FVector3d& Position, double SearchRadius, FVector3d& TargetPosOut, FVector3d& TargetNormalOut);
 
-	int FindHitSculptMeshTriangle(const FRay3d& LocalRay);
-	int FindHitTargetMeshTriangle(const FRay3d& LocalRay);
-	bool IsHitTriangleBackFacing(int32 TriangleID, const FDynamicMesh3* QueryMesh);
+	UE_API int FindHitSculptMeshTriangle(const FRay3d& LocalRay);
+	UE_API int FindHitTargetMeshTriangle(const FRay3d& LocalRay);
+	UE_API bool IsHitTriangleBackFacing(int32 TriangleID, const FDynamicMesh3* QueryMesh);
 
-	bool UpdateBrushPosition(const FRay& WorldRay);
-	bool UpdateBrushPositionOnActivePlane(const FRay& WorldRay);
-	bool UpdateBrushPositionOnTargetMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
-	bool UpdateBrushPositionOnSculptMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
-	void AlignBrushToView();
+	UE_API bool UpdateBrushPosition(const FRay& WorldRay);
+	UE_API bool UpdateBrushPositionOnActivePlane(const FRay& WorldRay);
+	UE_API bool UpdateBrushPositionOnTargetMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
+	UE_API bool UpdateBrushPositionOnSculptMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
+	UE_API void AlignBrushToView();
 
-	bool ApplySmoothBrush(const FRay& WorldRay);
-	bool ApplyMoveBrush(const FRay& WorldRay);
-	bool ApplyOffsetBrush(const FRay& WorldRay, bool bUseViewDirection);
-	bool ApplySculptMaxBrush(const FRay& WorldRay);
-	bool ApplyPinchBrush(const FRay& WorldRay);
-	bool ApplyInflateBrush(const FRay& WorldRay);
-	bool ApplyPlaneBrush(const FRay& WorldRay);
-	bool ApplyFixedPlaneBrush(const FRay& WorldRay);
-	bool ApplyFlattenBrush(const FRay& WorldRay);
-	bool ApplyResampleBrush(const FRay& WorldRay);
-	bool ApplyPullKelvinBrush(const FRay& WorldRay);
-	bool ApplyPullSharpKelvinBrush(const FRay& WorldRay);
-	bool ApplyTwistKelvinBrush(const FRay& WorldRay);
-	bool ApplyScaleKelvinBrush(const FRay& WorldRay);
+	UE_API bool ApplySmoothBrush(const FRay& WorldRay);
+	UE_API bool ApplyMoveBrush(const FRay& WorldRay);
+	UE_API bool ApplyOffsetBrush(const FRay& WorldRay, bool bUseViewDirection);
+	UE_API bool ApplySculptMaxBrush(const FRay& WorldRay);
+	UE_API bool ApplyPinchBrush(const FRay& WorldRay);
+	UE_API bool ApplyInflateBrush(const FRay& WorldRay);
+	UE_API bool ApplyPlaneBrush(const FRay& WorldRay);
+	UE_API bool ApplyFixedPlaneBrush(const FRay& WorldRay);
+	UE_API bool ApplyFlattenBrush(const FRay& WorldRay);
+	UE_API bool ApplyResampleBrush(const FRay& WorldRay);
+	UE_API bool ApplyPullKelvinBrush(const FRay& WorldRay);
+	UE_API bool ApplyPullSharpKelvinBrush(const FRay& WorldRay);
+	UE_API bool ApplyTwistKelvinBrush(const FRay& WorldRay);
+	UE_API bool ApplyScaleKelvinBrush(const FRay& WorldRay);
 
 	double SculptMaxFixedHeight = -1.0;
 
-	double CalculateBrushFalloff(double Distance);
+	UE_API double CalculateBrushFalloff(double Distance);
 	TArray<FVector3d> ROIPositionBuffer;
-	void SyncMeshWithPositionBuffer(FDynamicMesh3* Mesh);
+	UE_API void SyncMeshWithPositionBuffer(FDynamicMesh3* Mesh);
 
 	UE::Geometry::FFrame3d ActiveFixedBrushPlane;
-	UE::Geometry::FFrame3d ComputeROIBrushPlane(const FVector3d& BrushCenter, bool bIgnoreDepth, bool bViewAligned);
+	UE_API UE::Geometry::FFrame3d ComputeROIBrushPlane(const FVector3d& BrushCenter, bool bIgnoreDepth, bool bViewAligned);
 
 	TArray<int> NormalsBuffer;
 	TArray<bool> NormalsVertexFlags;
-	void RecalculateNormals_PerVertex(const TSet<int32>& Triangles);
-	void RecalculateNormals_Overlay(const TSet<int32>& Triangles);
+	UE_API void RecalculateNormals_PerVertex(const TSet<int32>& Triangles);
+	UE_API void RecalculateNormals_Overlay(const TSet<int32>& Triangles);
 
 	bool bHaveMeshBoundaries;
 	bool bHaveUVSeams;
 	bool bHaveNormalSeams;
 	TSet<int32> RemeshRemovedTriangles;
 	TSet<int32> RemeshFinalTriangleROI;
-	void PrecomputeRemeshInfo();
-	void RemeshROIPass();
+	UE_API void PrecomputeRemeshInfo();
+	UE_API void RemeshROIPass();
 
 	FMeshVertexChangeBuilder* ActiveVertexChange = nullptr;
 	UE::Geometry::FDynamicMeshChangeTracker* ActiveMeshChange = nullptr;
 	UE::TransactionUtil::FLongTransactionTracker LongTransactions;
 	
-	void BeginChange(bool bIsVertexChange);
-	void EndChange();
-	void CancelChange();
-	void SaveActiveROI();
+	UE_API void BeginChange(bool bIsVertexChange);
+	UE_API void EndChange();
+	UE_API void CancelChange();
+	UE_API void SaveActiveROI();
 
-	double EstimateIntialSafeTargetLength(const FDynamicMesh3& Mesh, int MinTargetTriCount);
+	UE_API double EstimateIntialSafeTargetLength(const FDynamicMesh3& Mesh, int MinTargetTriCount);
 
 	TArray<EDynamicMeshSculptBrushType> BrushTypeHistory;
 	int BrushTypeHistoryIndex = 0;
 
-	UPreviewMesh* MakeDefaultSphereMesh(UObject* Parent, UWorld* World, int Resolution = 32);
+	UE_API UPreviewMesh* MakeDefaultSphereMesh(UObject* Parent, UWorld* World, int Resolution = 32);
 
 	//
 	// support for gizmo in FixedPlane mode
@@ -529,7 +531,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTransformProxy> PlaneTransformProxy;
 
-	void PlaneTransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void PlaneTransformChanged(UTransformProxy* Proxy, FTransform Transform);
 
 	enum class EPendingWorkPlaneUpdate
 	{
@@ -539,11 +541,12 @@ private:
 		MoveToHitPositionViewAligned
 	};
 	EPendingWorkPlaneUpdate PendingWorkPlaneUpdate;
-	void SetFixedSculptPlaneFromWorldPos(const FVector& Position, const FVector& Normal, EPendingWorkPlaneUpdate UpdateType);
-	void UpdateFixedSculptPlanePosition(const FVector& Position);
-	void UpdateFixedSculptPlaneRotation(const FQuat& Rotation);
-	void UpdateFixedPlaneGizmoVisibility(bool bVisible);
+	UE_API void SetFixedSculptPlaneFromWorldPos(const FVector& Position, const FVector& Normal, EPendingWorkPlaneUpdate UpdateType);
+	UE_API void UpdateFixedSculptPlanePosition(const FVector& Position);
+	UE_API void UpdateFixedSculptPlaneRotation(const FQuat& Rotation);
+	UE_API void UpdateFixedPlaneGizmoVisibility(bool bVisible);
 };
 
 
 
+#undef UE_API

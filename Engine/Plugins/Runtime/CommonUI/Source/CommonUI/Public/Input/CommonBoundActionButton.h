@@ -7,26 +7,28 @@
 #include "UIActionBindingHandle.h"
 #include "CommonBoundActionButton.generated.h"
 
+#define UE_API COMMONUI_API
+
 class UCommonTextBlock;
 
-UCLASS(Abstract, meta = (DisableNativeTick))
-class COMMONUI_API UCommonBoundActionButton : public UCommonButtonBase, public ICommonBoundActionButtonInterface
+UCLASS(MinimalAPI, Abstract, meta = (DisableNativeTick))
+class UCommonBoundActionButton : public UCommonButtonBase, public ICommonBoundActionButtonInterface
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin ICommonBoundActionButtonInterface
-	virtual void SetRepresentedAction(FUIActionBindingHandle InBindingHandle) override;
+	UE_API virtual void SetRepresentedAction(FUIActionBindingHandle InBindingHandle) override;
 	//~ End ICommonBoundActionButtonInterface
 	
 protected:
-	virtual void NativeOnClicked() override;
-	virtual void NativeOnCurrentTextStyleChanged() override;
+	UE_API virtual void NativeOnClicked() override;
+	UE_API virtual void NativeOnCurrentTextStyleChanged() override;
 
-	virtual void UpdateInputActionWidget() override;
+	UE_API virtual void UpdateInputActionWidget() override;
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Common Bound Action")
-	void OnUpdateInputAction();
+	UE_API void OnUpdateInputAction();
 
 protected:
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Text Block")
@@ -35,3 +37,5 @@ protected:
 private:
 	FUIActionBindingHandle BindingHandle;
 };
+
+#undef UE_API

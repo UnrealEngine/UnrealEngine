@@ -16,6 +16,8 @@
 #include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "DisplaceMeshTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 struct FMeshDescription;
 class UCurveFloat;
 class UDynamicMeshComponent;
@@ -78,8 +80,8 @@ enum class EDisplaceMeshToolChannelType : uint8
 };
 
 /** The basic set of properties shared by (more or less) all DisplacementTypes. */
-UCLASS()
-class MESHMODELINGTOOLS_API UDisplaceMeshCommonProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDisplaceMeshCommonProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -112,7 +114,7 @@ public:
 	FName WeightMap;
 
 	UFUNCTION()
-	TArray<FString> GetWeightMapsFunc();
+	UE_API TArray<FString> GetWeightMapsFunc();
 
 	UPROPERTY(meta = (TransientToolProperty))
 	TArray<FString> WeightMapsList;
@@ -128,8 +130,8 @@ public:
 };
 
 /** PropertySet for properties affecting the selective tessellation. */
-UCLASS()
-class MESHMODELINGTOOLS_API USelectiveTessellationProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USelectiveTessellationProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 			
@@ -152,8 +154,8 @@ public:
 
 
 /** PropertySet for properties affecting the Image Map displacement type. */
-UCLASS()
-class MESHMODELINGTOOLS_API UDisplaceMeshTextureMapProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDisplaceMeshTextureMapProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 			
@@ -201,8 +203,8 @@ public:
 
 
 /** Properties for a directional filter. Allows for displacement to be applied only to vertices whose normals point in a given direction */
-UCLASS()
-class MESHMODELINGTOOLS_API UDisplaceMeshDirectionalFilterProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDisplaceMeshDirectionalFilterProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -252,8 +254,8 @@ struct FPerlinLayerProperties
 };
 
 /** PropertySet for properties affecting the Perlin Noise displacement type. */
-UCLASS()
-class MESHMODELINGTOOLS_API UDisplaceMeshPerlinNoiseProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDisplaceMeshPerlinNoiseProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -265,8 +267,8 @@ public:
 
 
 /** PropertySet for Sine wave displacement */
-UCLASS()
-class MESHMODELINGTOOLS_API UDisplaceMeshSineWaveProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDisplaceMeshSineWaveProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -289,34 +291,34 @@ public:
 /**
  * Builder for Simple Mesh Displacement Tool
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UDisplaceMeshToolBuilder : public USingleTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UDisplaceMeshToolBuilder : public USingleTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override final;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override final;
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 /**
  * Simple Mesh Displacement Tool
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UDisplaceMeshTool : public USingleTargetWithSelectionTool
+UCLASS(MinimalAPI)
+class UDisplaceMeshTool : public USingleTargetWithSelectionTool
 {
 	GENERATED_BODY()
 public:
-	void Setup() final;
-	void OnShutdown(EToolShutdownType ShutdownType) final;
-	void OnTick(float DeltaTime) final;
+	UE_API void Setup() final;
+	UE_API void OnShutdown(EToolShutdownType ShutdownType) final;
+	UE_API void OnTick(float DeltaTime) final;
 
 	bool HasCancel() const final { return true; }
 	bool HasAccept() const final { return true; }
 
 #if WITH_EDITOR
-	void OnPropertyModified(UObject* PropertySet, FProperty* Property) final;
+	UE_API void OnPropertyModified(UObject* PropertySet, FProperty* Property) final;
 #endif
 
 	/** Shared properties for all displacement modes. */
@@ -352,9 +354,9 @@ public:
 
 
 private:
-	void StartComputation();
-	void AdvanceComputation();
-	void ValidateSubdivisions();
+	UE_API void StartComputation();
+	UE_API void AdvanceComputation();
+	UE_API void ValidateSubdivisions();
 
 	UE::Geometry::FAsyncTaskExecuterWithAbort<UE::Geometry::TModelingOpTask<UE::Geometry::FDynamicMeshOperator>>* SubdivideTask = nullptr;
 	bool bNeedsSubdivided = true;
@@ -364,8 +366,8 @@ private:
 	UE::Geometry::FDynamicMesh3 OriginalMesh;
 	UE::Geometry::FDynamicMeshAABBTree3 OriginalMeshSpatial;
 	TSharedPtr<UE::Geometry::FIndexedWeightMap, ESPMode::ThreadSafe> ActiveWeightMap;
-	void UpdateActiveWeightMap();
-	float WeightMapQuery(const FVector3d& Position, const UE::Geometry::FIndexedWeightMap& WeightMap) const;
+	UE_API void UpdateActiveWeightMap();
+	UE_API float WeightMapQuery(const FVector3d& Position, const UE::Geometry::FIndexedWeightMap& WeightMap) const;
 
 	TSharedPtr<UE::Geometry::FDynamicMesh3, ESPMode::ThreadSafe> SubdividedMesh = nullptr;
 	TSharedPtr<TArray<int>, ESPMode::ThreadSafe> VerticesToDisplace = nullptr;
@@ -382,6 +384,8 @@ private:
 
 	// management of TextureMapProperties->AdjustmentCurve.OnUpdateCurve listener
 	FDelegateHandle ActiveContrastCurveListenerHandle;
-	void UpdateActiveContrastCurveTarget();
-	void DisconnectActiveContrastCurveTarget();
+	UE_API void UpdateActiveContrastCurveTarget();
+	UE_API void DisconnectActiveContrastCurveTarget();
 };
+
+#undef UE_API

@@ -7,13 +7,15 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "SceneUtilityFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UStaticMesh;
 class UMaterialInterface;
 class UDynamicMesh;
 class UDynamicMeshPool;
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptCopyMeshFromComponentOptions
+struct FGeometryScriptCopyMeshFromComponentOptions
 {
 	GENERATED_BODY()
 public:
@@ -32,7 +34,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptDetermineMeshOcclusionOptions
+struct FGeometryScriptDetermineMeshOcclusionOptions
 {
 	GENERATED_BODY()
 public:
@@ -51,8 +53,8 @@ public:
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_SceneUtils"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_SceneUtilityFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_SceneUtils"))
+class UGeometryScriptLibrary_SceneUtilityFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -62,7 +64,7 @@ public:
 	 * Caller needs to create a UProperty reference to the returned object, or it will be garbage-collected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Utility")
-	static UPARAM(DisplayName = "Dynamic Mesh Pool") UDynamicMeshPool*
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh Pool") UDynamicMeshPool*
 	CreateDynamicMeshPool();
 
 
@@ -76,7 +78,7 @@ public:
 	 * @param LocalToWorld local-to-world transform is returned here (whether mesh is in local or world space)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
 	CopyMeshFromComponent(
 		USceneComponent* Component,
 		UDynamicMesh* ToDynamicMesh,
@@ -92,7 +94,7 @@ public:
 	 * This is a simple utility function and it's behavior will depend on the specifics of the Component.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene")
-	static void
+	static UE_API void
 	SetComponentMaterialList(
 		UPrimitiveComponent* Component, 
 		const TArray<UMaterialInterface*>& MaterialList,
@@ -109,7 +111,7 @@ public:
 	 * @param SphereResolution determines tessellation density of sphere and capsule shapes
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (ExpandEnumAsExecs = "Outcome"))
-	static UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
 	CopyCollisionMeshesFromObject(
 		UObject* FromObject,
 		UDynamicMesh* ToDynamicMesh,
@@ -135,7 +137,7 @@ public:
 	 * @param Options				Settings to control how occlusion is tested
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (AutoCreateRefTerm = "SourceMeshes, SourceMeshTransforms, TransparentMeshes, TransparentMeshTransforms, OccludeMeshes, OccludeMeshTransforms, OcclusionOptions"))
-	static void DetermineMeshOcclusion(
+	static UE_API void DetermineMeshOcclusion(
 		const TArray<UDynamicMesh*>& SourceMeshes,
 		const TArray<FTransform>& SourceMeshTransforms,
 		TArray<bool>& OutMeshIsHidden,
@@ -147,3 +149,5 @@ public:
 		const FGeometryScriptDetermineMeshOcclusionOptions& OcclusionOptions,
 		UGeometryScriptDebug* Debug = nullptr);
 };
+
+#undef UE_API

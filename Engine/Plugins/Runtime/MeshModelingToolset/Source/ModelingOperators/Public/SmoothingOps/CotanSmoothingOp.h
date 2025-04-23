@@ -5,29 +5,33 @@
 #include "SmoothingOpBase.h"
 #include "CoreMinimal.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API  FCotanSmoothingOp : public FSmoothingOpBase
+class  FCotanSmoothingOp : public FSmoothingOpBase
 {
 public:
-	FCotanSmoothingOp(const FDynamicMesh3* Mesh, const FSmoothingOpBase::FOptions& OptionsIn);
+	UE_API FCotanSmoothingOp(const FDynamicMesh3* Mesh, const FSmoothingOpBase::FOptions& OptionsIn);
 	
 	// Support for smoothing only selected geometry
-	FCotanSmoothingOp(const FDynamicMesh3* Mesh, const FSmoothingOpBase::FOptions& OptionsIn, const FDynamicSubmesh3& Submesh);
+	UE_API FCotanSmoothingOp(const FDynamicMesh3* Mesh, const FSmoothingOpBase::FOptions& OptionsIn, const FDynamicSubmesh3& Submesh);
 
 	~FCotanSmoothingOp() override {};
 
-	void CalculateResult(FProgressCancel* Progress) override;
+	UE_API void CalculateResult(FProgressCancel* Progress) override;
 
 private:
 	// Compute the smoothed result by using Cotan Biharmonic
-	void Smooth(FProgressCancel* Progress);
+	UE_API void Smooth(FProgressCancel* Progress);
 
-	double GetSmoothPower(int32 VertexID, bool bIsBoundary);
+	UE_API double GetSmoothPower(int32 VertexID, bool bIsBoundary);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

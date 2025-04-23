@@ -9,8 +9,8 @@
 /**
  * 
  */
-UCLASS()
-class AUTOMATEDPERFTESTING_API UAutomatedSoakTest : public UAutomatedPerfTestControllerBase
+UCLASS(MinimalAPI)
+class UAutomatedSoakTest : public UAutomatedPerfTestControllerBase
 {
 	GENERATED_BODY()
 };

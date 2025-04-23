@@ -72,7 +72,7 @@ namespace Geometry
 	 * Vid pairs would be necessary to be robust to that case, but finding an edge from vertices is
 	 * a slower operation compared to the constant-time tri/index lookup used here.
 	 */
-	class MODELINGCOMPONENTS_API FMeshEdgesFromTriangleSubIndices
+	class FMeshEdgesFromTriangleSubIndices
 	{
 	public:
 		template <typename EidContainerType>

@@ -9,8 +9,8 @@
 /**
  * 
  */
-UCLASS()
-class AUTOMATEDPERFTESTING_API UAutomatedPerfTestSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI)
+class UAutomatedPerfTestSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 

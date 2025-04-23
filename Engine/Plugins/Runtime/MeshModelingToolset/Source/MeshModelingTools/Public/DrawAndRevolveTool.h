@@ -14,22 +14,24 @@
 
 #include "DrawAndRevolveTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UCollectSurfacePathMechanic;
 class UConstructionPlaneMechanic;
 class UCurveControlPointsMechanic;
 
-UCLASS()
-class MESHMODELINGTOOLS_API UDrawAndRevolveToolBuilder : public UInteractiveToolBuilder
+UCLASS(MinimalAPI)
+class UDrawAndRevolveToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API URevolveToolProperties : public URevolveProperties
+UCLASS(MinimalAPI)
+class URevolveToolProperties : public URevolveProperties
 {
 	GENERATED_BODY()
 
@@ -70,14 +72,14 @@ protected:
 	}
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API URevolveOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class URevolveOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UDrawAndRevolveTool> RevolveTool;
@@ -85,28 +87,28 @@ public:
 
 
 /** Draws a profile curve and revolves it around an axis. */
-UCLASS()
-class MESHMODELINGTOOLS_API UDrawAndRevolveTool : public UInteractiveTool
+UCLASS(MinimalAPI)
+class UDrawAndRevolveTool : public UInteractiveTool
 {
 	GENERATED_BODY()
 
 public:
 	virtual void SetWorld(UWorld* World) { TargetWorld = World; }
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
-	virtual void OnPointDeletionKeyPress();
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void OnPointDeletionKeyPress();
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	void SetInitialDrawFrame(UE::Geometry::FFrame3d InFrame)
 	{
@@ -129,7 +131,7 @@ protected:
 
 	bool bProfileCurveComplete = false;
 
-	void UpdateRevolutionAxis();
+	UE_API void UpdateRevolutionAxis();
 
 	UPROPERTY()
 	TObjectPtr<UCurveControlPointsMechanic> ControlPointsMechanic = nullptr;
@@ -150,9 +152,11 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMeshOpPreviewWithBackgroundCompute> Preview = nullptr;
 
-	void StartPreview();
+	UE_API void StartPreview();
 
-	void GenerateAsset(const FDynamicMeshOpResult& Result);
+	UE_API void GenerateAsset(const FDynamicMeshOpResult& Result);
 
 	friend class URevolveOperatorFactory;
 };
+
+#undef UE_API

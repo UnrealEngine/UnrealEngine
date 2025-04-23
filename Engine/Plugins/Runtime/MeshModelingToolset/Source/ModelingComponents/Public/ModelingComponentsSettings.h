@@ -6,6 +6,8 @@
 #include "BodySetupEnums.h"
 #include "ModelingComponentsSettings.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 struct FCreateMeshObjectParams;
 
 /**
@@ -13,8 +15,8 @@ struct FCreateMeshObjectParams;
  *   - Behavior of things like optional Rendering features inside Modeling Tools, eg for edit-preview rendering
  *   - Setup of New Mesh Objects emitted by Modeling Tools (eg their default collision settings, etc)
  */
-UCLASS(config=EditorPerProjectUserSettings)
-class MODELINGCOMPONENTS_API UModelingComponentsSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+class UModelingComponentsSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -25,8 +27,8 @@ public:
 	virtual FName GetCategoryName() const { return FName("Plugins"); }
 	virtual FName GetSectionName() const { return FName("Modeling Mode Tools"); }
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 #endif
 
 public:
@@ -60,7 +62,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Modeling Tools|New Mesh Objects")
 	TEnumAsByte<enum ECollisionTraceFlag> CollisionMode = ECollisionTraceFlag::CTF_UseSimpleAndComplex;
 
-	static void ApplyDefaultsToCreateMeshObjectParams(FCreateMeshObjectParams& Params);
+	static UE_API void ApplyDefaultsToCreateMeshObjectParams(FCreateMeshObjectParams& Params);
 
 
 };
@@ -84,8 +86,8 @@ enum class EModelingComponentsPlaneVisualizationMode : uint8
 /**
  * Editor preferences for the Modeling Components plug-in.
  */
-UCLASS(config=EditorSettings)
-class MODELINGCOMPONENTS_API UModelingComponentsEditorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=EditorSettings)
+class UModelingComponentsEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -96,8 +98,8 @@ public:
 	virtual FName GetSectionName() const { return FName("Modeling Mode Tools"); }
 
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 #endif
 
 public:
@@ -122,3 +124,5 @@ public:
 	float GridSize = 0.5;
 
 };
+
+#undef UE_API

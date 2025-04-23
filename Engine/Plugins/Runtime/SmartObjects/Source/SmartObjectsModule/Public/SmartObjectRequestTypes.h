@@ -12,7 +12,7 @@ class USmartObjectBehaviorDefinition;
  * Struct that can be used to filter results of a smart object request when trying to find or claim a smart object
  */
 USTRUCT(BlueprintType)
-struct SMARTOBJECTSMODULE_API FSmartObjectRequestFilter
+struct FSmartObjectRequestFilter
 {
 	GENERATED_BODY()
 
@@ -52,7 +52,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectRequestFilter
  * Struct used to find a smart object within a specific search range and with optional filtering
  */
 USTRUCT(BlueprintType)
-struct SMARTOBJECTSMODULE_API FSmartObjectRequest
+struct FSmartObjectRequest
 {
 	GENERATED_BODY()
 
@@ -75,7 +75,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectRequest
  * Struct that holds the object and slot selected by processing a smart object request.
  */
 USTRUCT(BlueprintType)
-struct SMARTOBJECTSMODULE_API FSmartObjectRequestResult
+struct FSmartObjectRequestResult
 {
 	GENERATED_BODY()
 

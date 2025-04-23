@@ -9,14 +9,16 @@
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "PlaneDistanceFromHitMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 /**
  * UPlaneDistanceFromHitMechanic implements an interaction where a Height/Distance from a plane
  * is defined by intersecting a ray with a target mesh, and then using that hit point to define the distance.
  * Optionally the hit point can be snapped (eg to a world grid), and also the ray can hit other objects to define the height.
  *
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UPlaneDistanceFromHitMechanic : public UInteractionMechanic
+UCLASS(MinimalAPI)
+class UPlaneDistanceFromHitMechanic : public UInteractionMechanic
 {
 	GENERATED_BODY()
 	using FFrame3d = UE::Geometry::FFrame3d;
@@ -46,26 +48,26 @@ public:
 
 public:
 
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	/**
 	 * Set the hit target mesh and the plane frame. Distance is measured along Z axis.
 	 * If bMeshInWorldCoords is true, then HitTargetMesh is in world coords.
 	 * Otherwise we assume it is in local coords of PlaneFrameWorld
 	 */
-	virtual void Initialize(UE::Geometry::FDynamicMesh3&& HitTargetMesh, const FFrame3d& PlaneFrameWorld, bool bMeshInWorldCoords);
+	UE_API virtual void Initialize(UE::Geometry::FDynamicMesh3&& HitTargetMesh, const FFrame3d& PlaneFrameWorld, bool bMeshInWorldCoords);
 
 	/**
 	 * Set the hit target mesh and the plane frame. Distance is measured along Z axis.
 	 * Applies MeshToPlaneFrame to transform the HitTargetMesh to the local space of PlaneFrameWorld
 	 */
-	virtual void Initialize(UE::Geometry::FDynamicMesh3&& HitTargetMesh, const FFrame3d& PlaneFrameWorld, const FTransform& MeshToPlaneFrame);
+	UE_API virtual void Initialize(UE::Geometry::FDynamicMesh3&& HitTargetMesh, const FFrame3d& PlaneFrameWorld, const FTransform& MeshToPlaneFrame);
 
 	/**
 	 * Update the current distance/height based on the input world ray
 	 */
-	virtual void UpdateCurrentDistance(const FRay& WorldRay);
+	UE_API virtual void UpdateCurrentDistance(const FRay& WorldRay);
 
 protected:
 	UE::Geometry::FDynamicMesh3 PreviewHeightTarget;
@@ -73,3 +75,5 @@ protected:
 	FFrame3d PreviewHeightFrame;
 
 };
+
+#undef UE_API

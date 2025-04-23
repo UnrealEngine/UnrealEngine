@@ -8,6 +8,8 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshSelectionFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 
 /**
  * Types of connection between adjacent Mesh Elements (vertices/triangles/polygoups)
@@ -23,8 +25,8 @@ enum class EGeometryScriptTopologyConnectionType : uint8
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshSelection"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshSelectionFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshSelection"))
+class UGeometryScriptLibrary_MeshSelectionFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -35,7 +37,7 @@ public:
 	 * Use GetMeshUniqueSelectionInfo for an accurate count of unique mesh elements
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static void
+	static UE_API void
 	GetMeshSelectionInfo(
 		FGeometryScriptMeshSelection Selection,
 		EGeometryScriptMeshSelectionType& SelectionType,
@@ -45,7 +47,7 @@ public:
 	 * Query information about a Mesh Selection, and get a count of unique selected elements
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod))
-	static void
+	static UE_API void
 	GetMeshUniqueSelectionInfo(
 		const UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -57,7 +59,7 @@ public:
 	 * @param bDisable if true, printing will be disabled (useful for debugging)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static void
+	static UE_API void
 	DebugPrintMeshSelection(
 		FGeometryScriptMeshSelection Selection,
 		bool bDisable = false);
@@ -66,7 +68,7 @@ public:
 	 * Create a Selection of the given SelectionType that contains all the mesh elements of TargetMesh
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CreateSelectAllMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection& Selection,
@@ -76,7 +78,7 @@ public:
 	 * Create a Selection of the SelectionType that contains all mesh elements referencing triangles with the given Material ID
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SelectMeshElementsByMaterialID(
 		UDynamicMesh* TargetMesh,
 		int MaterialID,
@@ -87,7 +89,7 @@ public:
 	 * Create a Selection of the SelectionType that contains all mesh elements referencing triangles with the given PolyGroup ID in the given GroupLayer
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SelectMeshElementsByPolygroup(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptGroupLayer GroupLayer,
@@ -107,7 +109,7 @@ public:
 	 * @param bAllowPartialInclusion if false, perform more limited selection conversion as described above
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ConvertMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection FromSelection,
@@ -121,7 +123,7 @@ public:
 	 * @param CombineMode specifies how the selection elements in SelectionA and SelectionB are interpreted/combined.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static void
+	static UE_API void
 	CombineMeshSelections(
 		FGeometryScriptMeshSelection SelectionA,
 		FGeometryScriptMeshSelection SelectionB,
@@ -134,7 +136,7 @@ public:
 	 * @param SelectionType type of indices specified in the selection
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ConvertIndexArrayToMeshSelection(
 		UDynamicMesh* TargetMesh,
 		const TArray<int32>& IndexArray,
@@ -146,7 +148,7 @@ public:
 	 * @param SelectionType type of indices specified in the selection
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ConvertIndexSetToMeshSelection(
 		UDynamicMesh* TargetMesh,
 		const TSet<int32>& IndexSet,
@@ -158,7 +160,7 @@ public:
 	 * @param ConvertToType optional parameter specifying the type of Index List to convert to. If Set to Any, no conversion will be performed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ConvertMeshSelectionToIndexArray(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection, 
@@ -171,7 +173,7 @@ public:
 	 * @param SelectionType type of indices desired in the Output selection
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ConvertIndexListToMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptIndexList IndexList,
@@ -183,7 +185,7 @@ public:
 	 * @param ConvertToType optional parameter specifying the type of Index List to convert to. If Set to Any, no conversion will be performed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ConvertMeshSelectionToIndexList(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection, 
@@ -198,7 +200,7 @@ public:
 	 * @param MinElementVertices number of vertices of a triangle or edge that must be in the box for it to be selected (clamped to 1-3 for tri; 1-2 for edge)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod, AdvancedDisplay="MinNumTrianglePoints"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SelectMeshElementsInBox(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection& Selection, 
@@ -215,7 +217,7 @@ public:
 	* @param MinElementVertices number of vertices of a triangle or edge that must be in the Sphere for it to be selected (clamped to 1-3 for tri; 1-2 for edge)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod, AdvancedDisplay="MinNumTrianglePoints"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SelectMeshElementsInSphere(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection& Selection, 
@@ -233,7 +235,7 @@ public:
 	* @param MinElementVertices number of vertices of a triangle or edge that must be on the positive Plane side to be selected (clamped to 1-3 for tri; 1-2 for edge)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod, AdvancedDisplay="MinNumTrianglePoints"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SelectMeshElementsWithPlane(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection& Selection, 
@@ -253,7 +255,7 @@ public:
 	* @param MinElementVertices number of vertices of a triangle or edge that must be within the angular deviation for it to be selected  (clamped to 1-3 for tri; 1-2 for edge)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod, AdvancedDisplay="MinNumTrianglePoints"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SelectMeshElementsByNormalAngle(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection& Selection, 
@@ -267,7 +269,7 @@ public:
 	 * Create a new Selection, for the TargetMesh, of all 'sharp' edges where the edge's adjacent triangle normals differ by at least MinAngleDeg
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SelectMeshSharpEdges(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection& Selection,
@@ -278,7 +280,7 @@ public:
 	 * Create a new Selection, for the TargetMesh, of all edges seams in the mesh normal topology -- i.e., where normals can be different across the edge
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SelectMeshSplitNormalEdges(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection& Selection
@@ -288,7 +290,7 @@ public:
 	 * Create a new Selection, for the TargetMesh, of all mesh boundary edges
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SelectMeshBoundaryEdges(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection& Selection
@@ -299,7 +301,7 @@ public:
 	 * @param bExcludeMeshBoundaryEdges If true, do not include Selection boundary edges if they are also mesh boundary edges
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SelectSelectionBoundaryEdges(
 		UDynamicMesh* TargetMesh,
 		const FGeometryScriptMeshSelection& Selection,
@@ -315,7 +317,7 @@ public:
 	 * @param bExcludeMeshBoundaryEdges If true, do not include mesh boundary edges in the selection; otherwise, they will be included.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod, DisplayName = "Select Mesh UV Seam Edges"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SelectMeshUVSeamEdges(
 		UDynamicMesh* TargetMesh, FGeometryScriptMeshSelection& Selection,
 		UPARAM(DisplayName = "UV Channel") int32 UVChannel, bool& bHaveValidUVs,
@@ -328,7 +330,7 @@ public:
 	 * @param bExcludeMeshBoundaryEdges If true, do not include mesh boundary edges in the selection; otherwise, they will be included.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod, DisplayName = "Select Mesh PolyGroup Boundary Edges"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SelectMeshPolyGroupBoundaryEdges(
 		UDynamicMesh* TargetMesh, FGeometryScriptMeshSelection& Selection,
 		FGeometryScriptGroupLayer GroupLayer,
@@ -346,7 +348,7 @@ public:
 	* @param MinElementVertices number of vertices of a triangle or edge that must be within the selection mesh for it to be selected  (clamped to 1-3 for tri; 1-2 for edge)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod, AdvancedDisplay="MinNumTrianglePoints"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SelectMeshElementsInsideMesh(
 		UDynamicMesh* TargetMesh,
 		UDynamicMesh* SelectionMesh,
@@ -364,7 +366,7 @@ public:
 	 * @param bOnlyToConnected if true, the inverse is limited to mesh areas geometrically connected to the Selection, instead of the entire mesh
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	InvertMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection, 
@@ -377,7 +379,7 @@ public:
 	 * @param ConnectionType defines what "connected" means, ie purely geometric connection, or some additional constraint like same MaterialIDs/etc 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ExpandMeshSelectionToConnected(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection, 
@@ -395,7 +397,7 @@ public:
 	 * @param bOnlyExpandToFaceNeighbours if true, only adjacent Triangles/PolyGroups directly connected by an edge are added, vs connected to any selected vertex
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ExpandContractMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection, 
@@ -406,3 +408,5 @@ public:
 
 
 };
+
+#undef UE_API

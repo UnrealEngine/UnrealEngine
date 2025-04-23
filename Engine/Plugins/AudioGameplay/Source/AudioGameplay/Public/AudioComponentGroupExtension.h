@@ -36,13 +36,13 @@ struct FAudioComponentModifier
 	}
 };
 
-UINTERFACE(BlueprintType)
-class AUDIOGAMEPLAY_API UAudioComponentGroupExtension : public UInterface
+UINTERFACE(MinimalAPI, BlueprintType)
+class UAudioComponentGroupExtension : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class AUDIOGAMEPLAY_API IAudioComponentGroupExtension : public IInterface
+class IAudioComponentGroupExtension : public IInterface
 {
 	GENERATED_BODY()
 

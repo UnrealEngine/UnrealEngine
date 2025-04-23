@@ -6,12 +6,14 @@
 #include "WorldConditions/SmartObjectWorldConditionBase.h"
 #include "SmartObjectWorldConditionObjectTagQuery.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 /**
  * World condition to match Smart Object's runtime tags.
  */
 
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectWorldConditionObjectTagQueryState
+struct FSmartObjectWorldConditionObjectTagQueryState
 {
 	GENERATED_BODY()
 	
@@ -19,7 +21,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectWorldConditionObjectTagQueryState
 };
 
 USTRUCT(meta=(DisplayName="Match Runtime Object Tags"))
-struct SMARTOBJECTSMODULE_API FSmartObjectWorldConditionObjectTagQuery : public FSmartObjectWorldConditionBase
+struct FSmartObjectWorldConditionObjectTagQuery : public FSmartObjectWorldConditionBase
 {
 	GENERATED_BODY()
 
@@ -27,17 +29,17 @@ struct SMARTOBJECTSMODULE_API FSmartObjectWorldConditionObjectTagQuery : public 
 
 protected:
 #if WITH_EDITOR
-	virtual FText GetDescription() const override;
+	UE_API virtual FText GetDescription() const override;
 #endif
 	virtual TObjectPtr<const UStruct>* GetRuntimeStateType() const override
 	{
 		static TObjectPtr<const UStruct> Ptr{FStateType::StaticStruct()};
 		return &Ptr;
 	}
-	virtual bool Initialize(const UWorldConditionSchema& Schema) override;
-	virtual bool Activate(const FWorldConditionContext& Context) const override;
-	virtual FWorldConditionResult IsTrue(const FWorldConditionContext& Context) const override;
-	virtual void Deactivate(const FWorldConditionContext& Context) const override;
+	UE_API virtual bool Initialize(const UWorldConditionSchema& Schema) override;
+	UE_API virtual bool Activate(const FWorldConditionContext& Context) const override;
+	UE_API virtual FWorldConditionResult IsTrue(const FWorldConditionContext& Context) const override;
+	UE_API virtual void Deactivate(const FWorldConditionContext& Context) const override;
 
 	FWorldConditionContextDataRef SubsystemRef;
 	FWorldConditionContextDataRef ObjectHandleRef;
@@ -47,3 +49,5 @@ public:
 	UPROPERTY(EditAnywhere, Category="Default")
 	FGameplayTagQuery TagQuery;
 };
+
+#undef UE_API

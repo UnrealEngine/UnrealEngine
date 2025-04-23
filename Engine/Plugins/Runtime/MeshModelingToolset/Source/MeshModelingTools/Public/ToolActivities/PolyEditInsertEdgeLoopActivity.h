@@ -17,6 +17,8 @@
 
 #include "PolyEditInsertEdgeLoopActivity.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMeshChange);
 class UPolyEditActivityContext;
 
@@ -45,8 +47,8 @@ enum class EEdgeLoopInsertionMode
 	PlaneCut
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEdgeLoopInsertionProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UEdgeLoopInsertionProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -92,8 +94,8 @@ public:
 };
 
 /** Interactive activity for inserting (group) edge loops into a mesh. */
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditInsertEdgeLoopActivity : public UInteractiveToolActivity, 
+UCLASS(MinimalAPI)
+class UPolyEditInsertEdgeLoopActivity : public UInteractiveToolActivity, 
 	public UE::Geometry::IDynamicMeshOperatorFactory,
 	public IHoverBehaviorTarget, public IClickBehaviorTarget
 {
@@ -104,31 +106,31 @@ public:
 
 	UPolyEditInsertEdgeLoopActivity() {};
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property);
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property);
 
 	// IInteractiveToolActivity
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual bool CanStart() const override;
-	virtual EToolActivityStartResult Start() override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual bool CanStart() const override;
+	UE_API virtual EToolActivityStartResult Start() override;
 	virtual bool IsRunning() const override { return bIsRunning; }
-	virtual bool CanAccept() const override;
-	virtual EToolActivityEndResult End(EToolShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual EToolActivityEndResult End(EToolShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	// IDynamicMeshOperatorFactory
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	// IClickBehaviorTarget
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override {}
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 protected:
 	UPROPERTY()
@@ -155,18 +157,18 @@ protected:
 	FMeshTopologySelector::FSelectionSettings TopologySelectorSettings;
 	float ProblemVertTickWidth = 8;
 
-	void SetupPreview();
+	UE_API void SetupPreview();
 
-	FInputRayHit HitTest(const FRay& WorldRay);
-	bool UpdateHoveredItem(const FRay& WorldRay);
+	UE_API FInputRayHit HitTest(const FRay& WorldRay);
+	UE_API bool UpdateHoveredItem(const FRay& WorldRay);
 
 	// Safe inputs for the background compute to use, untouched by undo/redo/other CurrentMesh updates.
 	TSharedPtr<const UE::Geometry::FDynamicMesh3, ESPMode::ThreadSafe> ComputeStartMesh;
 	TSharedPtr<const UE::Geometry::FGroupTopology, ESPMode::ThreadSafe> ComputeStartTopology;
-	void UpdateComputeInputs();
+	UE_API void UpdateComputeInputs();
 
-	void ConditionallyUpdatePreview(int32 NewGroupID, double* NewInputLength = nullptr);
-	void ClearPreview();
+	UE_API void ConditionallyUpdatePreview(int32 NewGroupID, double* NewInputLength = nullptr);
+	UE_API void ClearPreview();
 
 	// Taken from user interaction, read as inputs by the op factory
 	int32 InputGroupEdgeID = FDynamicMesh3::InvalidID;
@@ -181,3 +183,5 @@ protected:
 	TSharedPtr<UE::Geometry::FGroupTopology, ESPMode::ThreadSafe> LatestOpTopologyResult;
 	TSharedPtr<TSet<int32>, ESPMode::ThreadSafe> LatestOpChangedTids;
 };
+
+#undef UE_API

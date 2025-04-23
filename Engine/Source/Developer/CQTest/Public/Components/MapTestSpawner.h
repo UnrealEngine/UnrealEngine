@@ -46,7 +46,7 @@ TEST_CLASS(MyFixtureName, "MapSpawner.Example")
 #endif // WITH_EDITOR
 
 /** Class for spawning Actors in a named Map / Level */
-struct CQTEST_API FMapTestSpawner : public FSpawnHelper
+struct FMapTestSpawner : public FSpawnHelper
 {
 	/**
 	 * Construct the MapTestSpawner.
@@ -58,7 +58,7 @@ struct CQTEST_API FMapTestSpawner : public FSpawnHelper
 		: MapDirectory(MapDirectory), MapName(MapName) {}
 
 	/** Destructor */
-	~FMapTestSpawner();
+	CQTEST_API ~FMapTestSpawner();
 
 	/**
 	 * Creates an instance of the MapTestSpawner with a temporary level ready for use.
@@ -67,7 +67,7 @@ struct CQTEST_API FMapTestSpawner : public FSpawnHelper
 	 * 
 	 * @return unique instance of the FMapTestSpawner, nullptr otherwise
 	 */
-	static TUniquePtr<FMapTestSpawner> CreateFromTempLevel(FTestCommandBuilder& InCommandBuilder);
+	static CQTEST_API TUniquePtr<FMapTestSpawner> CreateFromTempLevel(FTestCommandBuilder& InCommandBuilder);
 
 	/**
 	 * Loads the map specified from the MapDirectory and MapName to be prepared for the test.
@@ -78,20 +78,20 @@ struct CQTEST_API FMapTestSpawner : public FSpawnHelper
 	 * @note Must be called outside of a latent action. Preferably within BEFORE_TEST.
 	 * @note If no value is provided for the timeout, value will be pulled from the `TestFramework.CQTest.CommandTimeout.MapTest` CVar.
 	 */
-	void AddWaitUntilLoadedCommand(FAutomationTestBase* TestRunner, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
+	CQTEST_API void AddWaitUntilLoadedCommand(FAutomationTestBase* TestRunner, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
 
 	/**
 	 * Finds the first pawn in the given map.
 	 */
-	APawn* FindFirstPlayerPawn();
+	CQTEST_API APawn* FindFirstPlayerPawn();
 
 protected:
 	/** Returns a newly created world. */
-    virtual UWorld* CreateWorld() override;
+    CQTEST_API virtual UWorld* CreateWorld() override;
 
 private:
 	/** Handler called when the PIE session ends. */
-	void OnEndPlayMap();
+	CQTEST_API void OnEndPlayMap();
 
 	FString MapDirectory;
 	FString MapName;

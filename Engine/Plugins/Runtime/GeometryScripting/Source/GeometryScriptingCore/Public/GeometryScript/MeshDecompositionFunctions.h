@@ -9,11 +9,13 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshDecompositionFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshDecomposition"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshDecompositionFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshDecomposition"))
+class UGeometryScriptLibrary_MeshDecompositionFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -25,7 +27,7 @@ public:
 	 * @param MeshPool New meshes in ComponentMeshes output list are allocated from this pool if it is provided (highly recommended!!)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta = (ScriptMethod, Keywords = "Connected Islands"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SplitMeshByComponents(  
 		UDynamicMesh* TargetMesh, 
 		TArray<UDynamicMesh*>& ComponentMeshes,
@@ -40,7 +42,7 @@ public:
 	 * @param ConnectVerticesThreshold Vertices closer than this distance will be classified as part of the same component, even if they aren't connected by the mesh triangulation
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta = (ScriptMethod, Keywords = "Islands Connected Components"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SplitMeshByVertexOverlap(
 		UDynamicMesh* TargetMesh,
 		TArray<UDynamicMesh*>& ComponentMeshes,
@@ -56,7 +58,7 @@ public:
 	 * @param MeshPool New meshes in ComponentMeshes output list are allocated from this pool if it is provided (highly recommended!!)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SplitMeshByMaterialIDs(  
 		UDynamicMesh* TargetMesh, 
 		TArray<UDynamicMesh*>& ComponentMeshes,
@@ -72,7 +74,7 @@ public:
 	 * @param MeshPool New meshes in ComponentMeshes output list are allocated from this pool if it is provided (highly recommended!!)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta = (ScriptMethod, DisplayName = "Split Mesh By PolyGroups"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SplitMeshByPolygroups(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptGroupLayer GroupLayer,
@@ -91,7 +93,7 @@ public:
 	 * @param SortOrder Whether to sort in order of increasing or decreasing volume
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition")
-	static void
+	static UE_API void
 	SortMeshesByVolume(
 		UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
 		bool bStableSort = false,
@@ -105,7 +107,7 @@ public:
 	 * @param SortOrder Whether to sort in order of increasing or decreasing surface area
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition")
-	static void
+	static UE_API void
 	SortMeshesByArea(
 		UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
 		bool bStableSort = false,
@@ -119,7 +121,7 @@ public:
 	 * @param SortOrder Whether to sort in order of increasing or decreasing bounds volume
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition")
-	static void
+	static UE_API void
 	SortMeshesByBoundsVolume(
 		UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
 		bool bStableSort = false,
@@ -135,7 +137,7 @@ public:
 	 * @param SortOrder Whether to sort in order of increasing or decreasing value
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition")
-	static void
+	static UE_API void
 	SortMeshesByCustomValues(
 		UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
 		const TArray<float>& ValuesToSortBy,
@@ -146,7 +148,7 @@ public:
 	 * CopyMeshSelectionToMesh should be used instead of this function
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetSubMeshFromMesh(  
 		UDynamicMesh* TargetMesh, 
 		UPARAM(DisplayName = "Copy To Submesh", ref) UDynamicMesh* StoreToSubmesh, 
@@ -160,7 +162,7 @@ public:
 	 * @param bPreserveGroupIDs if true, GroupIDs of triangles on TargetMesh are preserved in StoreToSubmesh. Otherwise new GroupIDs are allocated.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CopyMeshSelectionToMesh(  
 		UDynamicMesh* TargetMesh, 
 		UPARAM(DisplayName = "Copy To Submesh", ref) UDynamicMesh* StoreToSubmesh, 
@@ -174,7 +176,7 @@ public:
 	 * Set CopyToMesh to be the same mesh as CopyFromMesh
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Copy From Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Copy From Mesh") UDynamicMesh* 
 	CopyMeshToMesh(  
 		UDynamicMesh* CopyFromMesh, 
 		UPARAM(DisplayName = "Copy To Mesh", ref) UDynamicMesh* CopyToMesh, 
@@ -182,3 +184,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

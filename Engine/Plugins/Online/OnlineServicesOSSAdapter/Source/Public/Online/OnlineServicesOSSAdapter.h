@@ -6,21 +6,23 @@
 
 #include "OnlineIdOSSAdapter.h"
 
+#define UE_API ONLINESERVICESOSSADAPTER_API
+
 class IOnlineSubsystem;
 
 namespace UE::Online {
 
-class ONLINESERVICESOSSADAPTER_API FOnlineServicesOSSAdapter : public FOnlineServicesCommon
+class FOnlineServicesOSSAdapter : public FOnlineServicesCommon
 {
 public:
 	using Super = FOnlineServicesCommon;
 
-	FOnlineServicesOSSAdapter(EOnlineServices InServicesType, const FString& InServiceConfigName, FName InInstanceName, IOnlineSubsystem* InSubsystem);
+	UE_API FOnlineServicesOSSAdapter(EOnlineServices InServicesType, const FString& InServiceConfigName, FName InInstanceName, IOnlineSubsystem* InSubsystem);
 
-	virtual void RegisterComponents() override;
-	virtual void Initialize() override;
+	UE_API virtual void RegisterComponents() override;
+	UE_API virtual void Initialize() override;
 	virtual EOnlineServices GetServicesProvider() const override { return ServicesType; }
-	virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
 
 	IOnlineSubsystem& GetSubsystem() const { return *Subsystem; }
 	FOnlineAccountIdRegistryOSSAdapter& GetAccountIdRegistry() const { return *AccountIdRegistry; }
@@ -33,3 +35,5 @@ protected:
 };
 
 /* UE::Online */ }
+
+#undef UE_API

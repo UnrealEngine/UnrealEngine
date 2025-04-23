@@ -10,6 +10,8 @@
 #include "Properties/RemeshProperties.h"
 #include "RemeshMeshTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UMeshStatisticsProperties;
 class UMeshElementsVisualizer;
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
@@ -18,8 +20,8 @@ PREDECLARE_GEOMETRY(typedef TMeshAABBTree3<FDynamicMesh3> FDynamicMeshAABBTree3)
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API URemeshMeshToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class URemeshMeshToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
@@ -28,23 +30,23 @@ public:
 	 * Return true if we have one object selected. URemeshMeshTool is a UMultiSelectionTool, however we currently 
 	 * only ever apply it to a single mesh. (See comment at URemeshMeshTool definition below.)
 	 */
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 /**
  * Standard properties of the Remesh operation
  */
-UCLASS()
-class MESHMODELINGTOOLS_API URemeshMeshToolProperties : public URemeshProperties
+UCLASS(MinimalAPI)
+class URemeshMeshToolProperties : public URemeshProperties
 {
 	GENERATED_BODY()
 
 public:
-	URemeshMeshToolProperties();
+	UE_API URemeshMeshToolProperties();
 
 	/** Target triangle count */
 	UPROPERTY(EditAnywhere, Category = Remeshing, meta = (ClampMin = 0, EditCondition = "bUseTargetEdgeLength == false"))
@@ -109,28 +111,28 @@ public:
  * only be applied to the first mesh in the selection list. The reason we inherit from UMultiSelectionTool is so 
  * that subclasses of this class can work with multiple meshes (see, for example, UProjectToTargetTool.)
  */
-UCLASS()
-class MESHMODELINGTOOLS_API URemeshMeshTool : public UMultiSelectionMeshEditingTool, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class URemeshMeshTool : public UMultiSelectionMeshEditingTool, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 
-	URemeshMeshTool(const FObjectInitializer&);
+	UE_API URemeshMeshTool(const FObjectInitializer&);
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<URemeshMeshToolProperties> BasicProperties;
@@ -149,5 +151,7 @@ protected:
 	TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3, ESPMode::ThreadSafe> OriginalMeshSpatial;
 	double InitialMeshArea;
 
-	void UpdateVisualization();
+	UE_API void UpdateVisualization();
 };
+
+#undef UE_API

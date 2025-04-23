@@ -10,6 +10,8 @@
 
 #include "GeometrySelectionManager.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UPreviewGeometry;
 class IGeometrySelector;
 class UInteractiveToolsContext;
@@ -74,8 +76,8 @@ ENUM_CLASS_FLAGS(EEnumerateRenderCachesDirtyFlags);
  * The SelectionManager also handles Transactions/FChanges for the active Targets and Selections. 
  * 
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UGeometrySelectionManager : public UObject
+UCLASS(MinimalAPI)
+class UGeometrySelectionManager : public UObject
 {
 	GENERATED_BODY()
 
@@ -94,12 +96,12 @@ public:
 	// Setup/Teardown
 	//
 
-	virtual void Initialize(UInteractiveToolsContext* ToolsContextIn, IToolsContextTransactionsAPI* TransactionsAPIIn);
+	UE_API virtual void Initialize(UInteractiveToolsContext* ToolsContextIn, IToolsContextTransactionsAPI* TransactionsAPIIn);
 
-	virtual void RegisterSelectorFactory(TUniquePtr<IGeometrySelectorFactory> Factory);
+	UE_API virtual void RegisterSelectorFactory(TUniquePtr<IGeometrySelectorFactory> Factory);
 
-	virtual void Shutdown();
-	virtual bool HasBeenShutDown() const;
+	UE_API virtual void Shutdown();
+	UE_API virtual bool HasBeenShutDown() const;
 
 	UInteractiveToolsContext* GetToolsContext() const { return ToolsContext; }
 	IToolsContextTransactionsAPI* GetTransactionsAPI() const { return TransactionsAPI; }
@@ -118,21 +120,21 @@ public:
 		Polygroup = 2
 	};
 
-	virtual void SetSelectionElementType(EGeometryElementType ElementType);
+	UE_API virtual void SetSelectionElementType(EGeometryElementType ElementType);
 	virtual EGeometryElementType GetSelectionElementType() const { return SelectionElementType; }
 
-	virtual void SetMeshTopologyMode(EMeshTopologyMode SelectionMode);
+	UE_API virtual void SetMeshTopologyMode(EMeshTopologyMode SelectionMode);
 	virtual EMeshTopologyMode GetMeshTopologyMode() const { return MeshTopologyMode; }
-	virtual EGeometryTopologyType GetSelectionTopologyType() const;
+	UE_API virtual EGeometryTopologyType GetSelectionTopologyType() const;
 
 	// Switch the selection mode and type, optionally converting any existing selection to the new type and mode
-	virtual void SetMeshSelectionTypeAndMode(EGeometryElementType NewElementType, EMeshTopologyMode NewSelectionMode, bool bConvertSelection);
+	UE_API virtual void SetMeshSelectionTypeAndMode(EGeometryElementType NewElementType, EMeshTopologyMode NewSelectionMode, bool bConvertSelection);
 
 	/**
 	 * Removes Triangle, Line, and Point sets with the given SetIdentifier prefix
 	 * Full Identifier strings are in the format: SetIdentifier_Triangles, SetIdentifier_Lines, and SetIdentifier_Points
 	 */
-	void RemoveSets(const TArrayView<FString>& SetIdentifiers) const;
+	UE_API void RemoveSets(const TArrayView<FString>& SetIdentifiers) const;
 	
 
 
@@ -144,30 +146,30 @@ public:
 	/**
 	 * @return true if there are any active selection targets
 	 */
-	bool HasActiveTargets() const;
+	UE_API bool HasActiveTargets() const;
 
 	/**
 	 * Attempt to validate the current selection state; can be called to detect if e.g. selected objects have been deleted from under the selection manager.
 	 * @return true if current active selection state appears to be valid (i.e., does not include stale / deleted objects)
 	 */
-	bool ValidateSelectionState() const;
+	UE_API bool ValidateSelectionState() const;
 	
 	/**
 	 * Empty the active selection target set
 	 * @warning Active selection must be cleared (eg via ClearSelection()) before calling this function
 	 */
-	void ClearActiveTargets();
+	UE_API void ClearActiveTargets();
 
 	/**
 	 * Add a target to the active target set, if a valid IGeometrySelectorFactory can be found
 	 * @return true on success
 	 */
-	bool AddActiveTarget(FGeometryIdentifier Target);
+	UE_API bool AddActiveTarget(FGeometryIdentifier Target);
 
 
-	bool GetAnyCurrentTargetsLockable() const;
-	bool GetAnyCurrentTargetsLocked() const;
-	void SetCurrentTargetsLockState(bool bLocked);
+	UE_API bool GetAnyCurrentTargetsLockable() const;
+	UE_API bool GetAnyCurrentTargetsLocked() const;
+	UE_API void SetCurrentTargetsLockState(bool bLocked);
 
 
 	/**
@@ -176,7 +178,7 @@ public:
 	 * This function will emit a transaction/change if the target set is modified.
 	 * @param WillChangeActiveTargetsCallback this function will be called if the DesiredActiveSet is not the same as the current active set, allowing calling code to (eg) clear the active selection
 	 */
-	void SynchronizeActiveTargets(
+	UE_API void SynchronizeActiveTargets(
 		const TArray<FGeometryIdentifier>& DesiredActiveSet,
 		TFunctionRef<void()> WillChangeActiveTargetsCallback );
 
@@ -186,7 +188,7 @@ public:
 	 * @param HitResultOut hit information is returned here
 	 * @return true on hit
 	 */
-	virtual bool RayHitTest(
+	UE_API virtual bool RayHitTest(
 		const FRay3d& WorldRay,
 		FInputRayHit& HitResultOut
 	);
@@ -195,7 +197,7 @@ public:
 	 * Invalidates all cached selection elements by default.
 	 * When desired, can choose to not mark the Selectable render cache as dirty
 	 */
-	void MarkRenderCachesDirty(bool bMarkSelectableDirty = true);
+	UE_API void MarkRenderCachesDirty(bool bMarkSelectableDirty = true);
 	
 	//
 	// Selection Updates
@@ -206,13 +208,13 @@ public:
 	 * This function will emit a Transaction for the selection change.
 	 * @param bSaveSelectionBeforeClear if true, calls SaveCurrentSelection() before the selection is cleared, so it can be restored later.
 	 */
-	virtual void ClearSelection(bool bSaveSelectionBeforeClear = false);
+	UE_API virtual void ClearSelection(bool bSaveSelectionBeforeClear = false);
 
 protected:
 	/**
 	 * Save the active selection. Overwrites any existing saved selections with the current selections. Typically used via ClearSelection(true)
 	 */
-	virtual void SaveCurrentSelection();
+	UE_API virtual void SaveCurrentSelection();
 
 public:
 	/**
@@ -220,17 +222,17 @@ public:
 	 * If there is no active saved selection, does nothing. On failure to restore, will still discard the saved selection.
 	 * @return false if could not restore selection, which can happen if the restore was called while transacting (e.g., when a tool is exited via undo), or if the selection objects were not found or not valid
 	 */
-	virtual bool RestoreSavedSelection();
+	UE_API virtual bool RestoreSavedSelection();
 	
 	/**
 	 * Discard the saved selection, if there is one.
 	 */
-	virtual void DiscardSavedSelection();
+	UE_API virtual void DiscardSavedSelection();
 
 	/**
 	 * @return true if there is a non-empty saved selection, false otherwise.
 	 */
-	virtual bool HasSavedSelection();
+	UE_API virtual bool HasSavedSelection();
 
 	/**
 	 * Use the given WorldRay to update the active element selection based on UpdateConfig.
@@ -238,7 +240,7 @@ public:
 	 * RayHitTest() has returned true.
 	 * @param ResultOut information on any element selection modifications is returned here
 	 */
-	virtual void UpdateSelectionViaRaycast(
+	UE_API virtual void UpdateSelectionViaRaycast(
 		const FRay3d& WorldRay,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut
@@ -249,7 +251,7 @@ public:
 	 * Use the given ConvexVolume to update the active element selection based on UpdateConfig.
 	 * @param ResultOut information on any element selection modifications is returned here
 	 */
-	virtual void UpdateSelectionViaConvex(
+	UE_API virtual void UpdateSelectionViaConvex(
 		const FConvexVolume& ConvexVolume,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut
@@ -266,7 +268,7 @@ public:
 	//   - call EndTrackedSelectionChange() to emit changes and close transaction
 
 	/** @return true if a tracked selection change can be initialized */
-	virtual bool CanBeginTrackedSelectionChange() const;
+	UE_API virtual bool CanBeginTrackedSelectionChange() const;
 
 	/** @return true if an active tracked selection change is in flight */
 	virtual bool IsInTrackedSelectionChange() const { return bInTrackedSelectionChange; }
@@ -277,13 +279,13 @@ public:
 	 * @param UpdateConfig how the selection will be modified. Currently this must be consistent across the entire tracked change (ie, only add, only subtract, etc)
 	 * @param bClearOnBegin if true, selection will be initially cleared (eg Replace-style)
 	 */
-	virtual bool BeginTrackedSelectionChange(FGeometrySelectionUpdateConfig UpdateConfig, bool bClearOnBegin);
+	UE_API virtual bool BeginTrackedSelectionChange(FGeometrySelectionUpdateConfig UpdateConfig, bool bClearOnBegin);
 
 	/**
 	 * Update the tracked selection change via a single Raycast, using the active UpdateConfig mode passed to BeginTrackedSelectionChange
 	 * @param ResultOut information on any element selection modifications is returned here* 
 	 */
-	virtual void AccumulateSelectionUpdate_Raycast(
+	UE_API virtual void AccumulateSelectionUpdate_Raycast(
 		const FRay3d& WorldRay,
 		FGeometrySelectionUpdateResult& ResultOut
 	);	
@@ -292,7 +294,7 @@ public:
 	 * Close an active tracked selection change. 
 	 * This will emit one or more FChanges for the selection modifications, and then close the open Transaction
 	 */
-	virtual void EndTrackedSelectionChange();
+	UE_API virtual void EndTrackedSelectionChange();
 
 
 	/**
@@ -301,7 +303,7 @@ public:
 	 * Component must already be an active target, ie set via AddActiveTarget.
 	 * If the selection of the Target would be modified, a selection-change transaction will be emitted.
 	 */
-	virtual bool SetSelectionForComponent(UPrimitiveComponent* Component, const FGeometrySelection& NewSelection);
+	UE_API virtual bool SetSelectionForComponent(UPrimitiveComponent* Component, const FGeometrySelection& NewSelection);
 
 
 	DECLARE_MULTICAST_DELEGATE(FModelingSelectionInteraction_SelectionModified);
@@ -318,14 +320,14 @@ public:
 	//
 public:
 
-	virtual bool UpdateSelectionPreviewViaRaycast(
+	UE_API virtual bool UpdateSelectionPreviewViaRaycast(
 		const FRay3d& WorldRay
 	);
 
 	/**
 	 * Resets the active preview selection and invalidates its associated cached render elements.
 	 */
-	virtual void ClearSelectionPreview();
+	UE_API virtual void ClearSelectionPreview();
 
 	
 	//
@@ -333,29 +335,29 @@ public:
 	//
 public:
 	/** @return true if there is an active element selection */
-	virtual bool HasSelection() const;
+	UE_API virtual bool HasSelection() const;
 
 	/** 
 	 * Get available information about the active selection/state
 	 */
-	virtual void GetActiveSelectionInfo(EGeometryTopologyType& TopologyTypeOut, EGeometryElementType& ElementTypeOut, int& NumTargetsOut, bool& bIsEmpty) const;
+	UE_API virtual void GetActiveSelectionInfo(EGeometryTopologyType& TopologyTypeOut, EGeometryElementType& ElementTypeOut, int& NumTargetsOut, bool& bIsEmpty) const;
 
 	/** @return a world-space bounding box for the active element selection */
-	virtual bool GetSelectionBounds(FGeometrySelectionBounds& BoundsOut) const;
+	UE_API virtual bool GetSelectionBounds(FGeometrySelectionBounds& BoundsOut) const;
 
 	/** @return a 3D transformation frame suitable for use with the active element selection */
-	virtual void GetSelectionWorldFrame(UE::Geometry::FFrame3d& SelectionFrame) const;
+	UE_API virtual void GetSelectionWorldFrame(UE::Geometry::FFrame3d& SelectionFrame) const;
 
 	/** @return a 3D transformation frame suitable for use with the set of active targets */
-	virtual void GetTargetWorldFrame(UE::Geometry::FFrame3d& SelectionFrame) const;
+	UE_API virtual void GetTargetWorldFrame(UE::Geometry::FFrame3d& SelectionFrame) const;
 
 	/** @return true if there is an active IGeometrySelector target for the given Component and it has a non-empty selection */
-	virtual bool HasSelectionForComponent(UPrimitiveComponent* Component) const;
+	UE_API virtual bool HasSelectionForComponent(UPrimitiveComponent* Component) const;
 	/** 
 	 * Get the active element selection for the given Component, if it exists
 	 * @return true if a valid non-empty selection was returned in SelectionOut
 	 */
-	virtual bool GetSelectionForComponent(UPrimitiveComponent* Component, FGeometrySelection& SelectionOut) const;
+	UE_API virtual bool GetSelectionForComponent(UPrimitiveComponent* Component, FGeometrySelection& SelectionOut) const;
 
 
 
@@ -376,18 +378,18 @@ public:
 	 * Begin a transformation of element selections in active Targets.
 	 * @return true if at least one valid Transformer was initialized, ie the transformation will do something
 	 */
-	virtual bool BeginTransformation();
+	UE_API virtual bool BeginTransformation();
 
 	/**
 	 * Update the active transformations with the given PositionTransformFunc.
 	 * See IGeometrySelectionTransformer::UpdateTransform for details on this callback
 	 */
-	virtual void UpdateTransformation( TFunctionRef<FVector3d(int32 VertexID, const FVector3d&, const FTransform&)> PositionTransformFunc );
+	UE_API virtual void UpdateTransformation( TFunctionRef<FVector3d(int32 VertexID, const FVector3d&, const FTransform&)> PositionTransformFunc );
 
 	/**
 	 * End the current active transformation, and emit changes/transactions
 	 */
-	virtual void EndTransformation();
+	UE_API virtual void EndTransformation();
 
 
 	//
@@ -397,12 +399,12 @@ public:
 	/**
 	 * @return true if Command->CanExecuteCommand() returns true for *all* the current Selections
 	 */
-	bool CanExecuteSelectionCommand(UGeometrySelectionEditCommand* Command);
+	UE_API bool CanExecuteSelectionCommand(UGeometrySelectionEditCommand* Command);
 
 	/**
 	 * execute the selection command for *all* the current selections
 	 */
-	void ExecuteSelectionCommand(UGeometrySelectionEditCommand* Command);
+	UE_API void ExecuteSelectionCommand(UGeometrySelectionEditCommand* Command);
 
 
 protected:
@@ -412,7 +414,7 @@ protected:
 	TObjectPtr<UGeometrySelectionEditCommandArguments> SelectionArguments;
 
 	// apply ProcessFunc to active selections via handles, perhaps should be public?
-	void ProcessActiveSelections(TFunctionRef<void(FGeometrySelectionHandle)> ProcessFunc);
+	UE_API void ProcessActiveSelections(TFunctionRef<void(FGeometrySelectionHandle)> ProcessFunc);
 
 
 
@@ -420,8 +422,8 @@ protected:
 	// Undo/Redo
 	//
 public:
-	virtual void ApplyChange(IGeometrySelectionChange* Change);
-	virtual void RevertChange(IGeometrySelectionChange* Change);
+	UE_API virtual void ApplyChange(IGeometrySelectionChange* Change);
+	UE_API virtual void RevertChange(IGeometrySelectionChange* Change);
 
 
 	//
@@ -429,33 +431,33 @@ public:
 	//
 public:
 	/** Print information about the active selection using UE_LOG */
-	virtual void DebugPrintSelection();
+	UE_API virtual void DebugPrintSelection();
 	/** Visualize the active selection using PDI drawing */
-	virtual void DebugRender(IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void DebugRender(IToolsContextRenderAPI* RenderAPI);
 	
 	/** Set the colors to be used during mesh element selection for:
 	 * Unselected elements, Hover over selection, Hover over non-selection, and Selected elements
 	 */
-	void SetSelectionColors(FLinearColor UnselectedCol, FLinearColor HoverOverSelectedCol, FLinearColor HoverOverUnselectedCol, FLinearColor GeometrySelectedCol);
+	UE_API void SetSelectionColors(FLinearColor UnselectedCol, FLinearColor HoverOverSelectedCol, FLinearColor HoverOverUnselectedCol, FLinearColor GeometrySelectedCol);
 
 	/** Disconnect and cleanup for PreviewGeometry object. */
-	void DisconnectPreviewGeometry();
+	UE_API void DisconnectPreviewGeometry();
 	
 protected:
 
 	// current selection mode settings
 
 	EGeometryElementType SelectionElementType = EGeometryElementType::Face;
-	void SetSelectionElementTypeInternal(EGeometryElementType NewElementType);
+	UE_API void SetSelectionElementTypeInternal(EGeometryElementType NewElementType);
 
 	EMeshTopologyMode MeshTopologyMode = EMeshTopologyMode::None;
-	void SetMeshTopologyModeInternal(EMeshTopologyMode NewTopologyMode);
+	UE_API void SetMeshTopologyModeInternal(EMeshTopologyMode NewTopologyMode);
 
-	UE::Geometry::FGeometrySelectionHitQueryConfig GetCurrentSelectionQueryConfig() const;
+	UE_API UE::Geometry::FGeometrySelectionHitQueryConfig GetCurrentSelectionQueryConfig() const;
 
 public:
 	// Selection Filters
-	void SetHitBackFaces(bool bInHitBackFaces);
+	UE_API void SetHitBackFaces(bool bInHitBackFaces);
 	bool GetHitBackFaces() const { return bHitBackFaces; }
 	
 protected:
@@ -506,13 +508,13 @@ protected:
 	// Functional, but needs to be smarter.
 	//
 	TMap<FGeometryIdentifier, TSharedPtr<FGeometrySelectionTarget>> TargetCache;
-	void SleepOrShutdownTarget(TSharedPtr<FGeometrySelectionTarget> Target, bool bForceShutdown);
-	TSharedPtr<FGeometrySelectionTarget> GetCachedTarget(FGeometryIdentifier Identifier, const IGeometrySelectorFactory* UseFactory);
-	void ResetTargetCache();
-	void SetTargetsOnUndoRedo(TArray<FGeometryIdentifier> NewTargets);
-	TArray<FGeometryIdentifier> GetCurrentTargetIdentifiers() const;
+	UE_API void SleepOrShutdownTarget(TSharedPtr<FGeometrySelectionTarget> Target, bool bForceShutdown);
+	UE_API TSharedPtr<FGeometrySelectionTarget> GetCachedTarget(FGeometryIdentifier Identifier, const IGeometrySelectorFactory* UseFactory);
+	UE_API void ResetTargetCache();
+	UE_API void SetTargetsOnUndoRedo(TArray<FGeometryIdentifier> NewTargets);
+	UE_API TArray<FGeometryIdentifier> GetCurrentTargetIdentifiers() const;
 
-	void OnTargetGeometryModified(IGeometrySelector* Selector);
+	UE_API void OnTargetGeometryModified(IGeometrySelector* Selector);
 
 	
 	// todo [nickolas.drake]: cane we move CachedSelectionRenderElements, Cached[Un]selectedPreviewRenderElements, and bSelectionRenderCachesDirty to private?
@@ -525,11 +527,11 @@ protected:
 	 * @param SelectionParams struct containing information (color, depth bias, line thickness, identifier) for the type of selection we are currently
 	 * building a set for (as Selected, Selectable, HoverSelected, HoverUnselected all have different visual information needed to contruct their sets)
 	 */
-	void CreateOrUpdateAllSets(const FGeometrySelectionElements& Elements, const FMeshElementSelectionParams SelectionParams) const;
+	UE_API void CreateOrUpdateAllSets(const FGeometrySelectionElements& Elements, const FMeshElementSelectionParams SelectionParams) const;
 	
 	TArray<FGeometrySelectionElements> CachedSelectionRenderElements;				// Cached 3D geometry for current selection
-	void UpdateSelectionRenderCacheOnTargetChange();
-	void RebuildSelectionRenderCaches();
+	UE_API void UpdateSelectionRenderCacheOnTargetChange();
+	UE_API void RebuildSelectionRenderCaches();
 
     FGeometrySelection ActivePreviewSelection;
 	FGeometrySelection SelectedActivePreviewSelection;
@@ -537,7 +539,7 @@ protected:
 	
 	FGeometrySelectionElements CachedSelectedPreviewRenderElements;		// Cached 3D geometry for active preview elements that are in the current selection
 	FGeometrySelectionElements CachedUnselectedPreviewRenderElements;  // Cached 3D geometry for active preview elements that are NOT in the current selection
-    void ClearActivePreview();
+    UE_API void ClearActivePreview();
 
 	inline static TStaticArray<FString, 3> UnselectedSetIds = { "Unselected_Vertices", "Unselected_Lines", "Unselected_Triangles"};
 	inline static TStaticArray<FString, 3> HoverOverSelectedSetIds = {  "HoverSelected_Vertices", "HoverSelected_Lines", "HoverSelected_Triangles"};
@@ -561,7 +563,7 @@ protected:
 	friend class FGeometrySelectionManager_ActiveTargetsChange;
 	
 	friend class FGeometrySelectionManager_TargetLockStateChange;
-	void SetTargetLockStateOnUndoRedo(FGeometryIdentifier TargetIdentifier, bool bLocked);
+	UE_API void SetTargetLockStateOnUndoRedo(FGeometryIdentifier TargetIdentifier, bool bLocked);
 
 
 	// support for complex selection changes that are driven externally
@@ -579,18 +581,18 @@ private:
 	// to improve rendering performance
 	//
 
-	void RebuildSelectionRenderCache();
+	UE_API void RebuildSelectionRenderCache();
 	
 	TArray<FGeometrySelectionElements> CachedSelectableRenderElements;				// Cached 3D geometry for all selectable elements
-	void RebuildSelectableRenderCache();
+	UE_API void RebuildSelectableRenderCache();
 	
-	void RebuildPreviewRenderCache();
+	UE_API void RebuildPreviewRenderCache();
 
 	EEnumerateRenderCachesDirtyFlags RenderCachesDirtyFlags = EEnumerateRenderCachesDirtyFlags::None;
 
-	void RemoveAllSets() const;
+	UE_API void RemoveAllSets() const;
 
-	void RebuildSelectable() const;
+	UE_API void RebuildSelectable() const;
 
 	// Tracks saved selection state. Useful when the selection is temporarily cleared (e.g., for a tool)
 	struct FSavedSelection
@@ -616,3 +618,4 @@ private:
 
 
 
+#undef UE_API

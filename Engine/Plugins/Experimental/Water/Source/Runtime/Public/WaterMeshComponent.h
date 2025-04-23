@@ -7,23 +7,25 @@
 #include "WaterQuadTreeBuilder.h"
 #include "WaterMeshComponent.generated.h"
 
+#define UE_API WATER_API
+
 struct FPSOPrecacheParams;
 
 /**
  * Water Mesh Component responsible for generating and rendering a continuous water mesh on top of all the existing water body actors in the world
  * The component contains a quadtree which defines where there are water tiles. A function for traversing the quadtree and outputing a list of instance data for each tile to be rendered from a point of view is included
  */
-UCLASS(ClassGroup = (Rendering, Water), hidecategories = (Object, Activation, "Components|Activation", Collision, Lighting, HLOD, Navigation, Replication, Input, MaterialParameters, TextureStreaming), editinlinenew)
-class WATER_API UWaterMeshComponent : public UMeshComponent
+UCLASS(MinimalAPI, ClassGroup = (Rendering, Water), hidecategories = (Object, Activation, "Components|Activation", Collision, Lighting, HLOD, Navigation, Replication, Input, MaterialParameters, TextureStreaming), editinlinenew)
+class UWaterMeshComponent : public UMeshComponent
 {
 	GENERATED_BODY()
 
 public:
-	UWaterMeshComponent();
+	UE_API UWaterMeshComponent();
 
 	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
 	//~ End UObject Interface
 
 	//~ Begin UMeshComponent Interface
@@ -31,11 +33,11 @@ public:
 	//~ End UMeshComponent Interface
 
 	//~ Begin UPrimitiveComponent Interface
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
-	virtual void SetMaterial(int32 ElementIndex, UMaterialInterface* Material) override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	UE_API virtual void SetMaterial(int32 ElementIndex, UMaterialInterface* Material) override;
 #if WITH_EDITOR
-	virtual bool ShouldRenderSelected() const override;
+	UE_API virtual bool ShouldRenderSelected() const override;
 #endif // WITH_EDITOR
 	//~ End UPrimitiveComponent Interface
 
@@ -43,12 +45,12 @@ public:
 	virtual bool IsNavigationRelevant() const override { return false; }
 	//~ End INavRelevantInterface Interface
 
-	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
+	UE_API virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 
-	void Update();
+	UE_API void Update();
 
 	/** Use this instead of GetMaterialRelevance, since this one will go over all materials from all tiles */
-	FMaterialRelevance GetWaterMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	UE_API FMaterialRelevance GetWaterMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
 
 	const FWaterQuadTreeBuilder& GetWaterQuadTreeBuilder() const { return WaterQuadTreeBuilder; }
 
@@ -60,18 +62,18 @@ public:
 
 	float GetLODScale() const { return LODScale + LODScaleBiasScalability; }
 
-	FIntPoint GetExtentInTiles() const;
+	UE_API FIntPoint GetExtentInTiles() const;
 
 	UE_DEPRECATED(5.5, "It is no longer possible to manually set the dynamic mesh center. This is controlled per view by the water view extension.")
 	void SetDynamicWaterMeshCenter(const FVector2D& NewCenter) { }
 	UE_DEPRECATED(5.5, "Dynamic water mesh center is now per-view and must be retrieved through the water view extension (water zone actor provides utilities to do this as well)")
 	FVector2D GetDynamicWaterMeshCenter() const { return FVector2D::ZeroVector; }
 
-	FVector2D GetGlobalWaterMeshCenter() const;
+	UE_API FVector2D GetGlobalWaterMeshCenter() const;
 
-	bool IsLocalOnlyTessellationEnabled() const;
+	UE_API bool IsLocalOnlyTessellationEnabled() const;
 
-	void SetTileSize(float NewTileSize);
+	UE_API void SetTileSize(float NewTileSize);
 	float GetTileSize() const { return TileSize; }
 
 	/** At above what density level a tile is allowed to force collapse even if not all leaf nodes in the subtree are present.
@@ -94,11 +96,11 @@ public:
 
 private:
 	//~ Begin USceneComponent Interface
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ Begin USceneComponent Interface
 
 	/** Based on all water bodies in the scene, rebuild the water mesh */
-	void RebuildWaterMesh(float InTileSize, const FIntPoint& InExtentInTiles);
+	UE_API void RebuildWaterMesh(float InTileSize, const FIntPoint& InExtentInTiles);
 
 	/** World size of the water tiles at LOD0. Multiply this with the ExtentInTiles to get the world extents of the system */
 	UPROPERTY(EditAnywhere, Category = Rendering, meta = (ClampMin = "100", AllowPrivateAcces = "true"))
@@ -150,7 +152,7 @@ private:
 
 #if WITH_EDITOR
 	//~ Begin USceneComponent Interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ Begin USceneComponent Interface
 #endif
 
@@ -159,3 +161,5 @@ private:
 	FIntPoint ExtentInTiles_DEPRECATED = FIntPoint(64, 64);
 #endif // WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

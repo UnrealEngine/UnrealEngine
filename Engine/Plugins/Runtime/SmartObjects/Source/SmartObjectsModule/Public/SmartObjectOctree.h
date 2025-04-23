@@ -7,23 +7,25 @@
 #include "Math/GenericOctree.h"
 #include "SmartObjectOctree.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 struct FInstancedStruct;
 struct FStructView;
 
 typedef TSharedRef<struct FSmartObjectOctreeID, ESPMode::ThreadSafe> FSmartObjectOctreeIDSharedRef;
 
-struct SMARTOBJECTSMODULE_API FSmartObjectOctreeID : public TSharedFromThis<FSmartObjectOctreeID, ESPMode::ThreadSafe>
+struct FSmartObjectOctreeID : public TSharedFromThis<FSmartObjectOctreeID, ESPMode::ThreadSafe>
 {
 	FOctreeElementId2 ID;
 };
 
-struct SMARTOBJECTSMODULE_API FSmartObjectOctreeElement
+struct FSmartObjectOctreeElement
 {
 	FBoxCenterAndExtent Bounds;
 	FSmartObjectHandle SmartObjectHandle;
 	FSmartObjectOctreeIDSharedRef SharedOctreeID;
 
-	FSmartObjectOctreeElement(const FBoxCenterAndExtent& Bounds, const FSmartObjectHandle SmartObjectHandle, const FSmartObjectOctreeIDSharedRef& SharedOctreeID);
+	UE_API FSmartObjectOctreeElement(const FBoxCenterAndExtent& Bounds, const FSmartObjectHandle SmartObjectHandle, const FSmartObjectOctreeIDSharedRef& SharedOctreeID);
 };
 
 struct FSmartObjectOctreeSemantics
@@ -65,7 +67,7 @@ public:
 };
 
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectOctreeEntryData : public FSmartObjectSpatialEntryData
+struct FSmartObjectOctreeEntryData : public FSmartObjectSpatialEntryData
 {
 	GENERATED_BODY()
 
@@ -74,17 +76,19 @@ struct SMARTOBJECTSMODULE_API FSmartObjectOctreeEntryData : public FSmartObjectS
 	FSmartObjectOctreeIDSharedRef SharedOctreeID;
 };
 
-UCLASS()
-class SMARTOBJECTSMODULE_API USmartObjectOctree : public USmartObjectSpacePartition
+UCLASS(MinimalAPI)
+class USmartObjectOctree : public USmartObjectSpacePartition
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void Add(const FSmartObjectHandle Handle, const FBox& Bounds, FInstancedStruct& OutHandle) override;
-	virtual void Remove(const FSmartObjectHandle Handle, FStructView EntryData) override;
-	virtual void Find(const FBox& QueryBox, TArray<FSmartObjectHandle>& OutResults) override;
-	virtual void SetBounds(const FBox& Bounds) override;
+	UE_API virtual void Add(const FSmartObjectHandle Handle, const FBox& Bounds, FInstancedStruct& OutHandle) override;
+	UE_API virtual void Remove(const FSmartObjectHandle Handle, FStructView EntryData) override;
+	UE_API virtual void Find(const FBox& QueryBox, TArray<FSmartObjectHandle>& OutResults) override;
+	UE_API virtual void SetBounds(const FBox& Bounds) override;
 
 private:
 	FSmartObjectOctree SmartObjectOctree;
 };
+
+#undef UE_API

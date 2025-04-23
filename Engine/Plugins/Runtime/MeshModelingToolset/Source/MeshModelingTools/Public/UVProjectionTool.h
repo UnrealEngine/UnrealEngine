@@ -15,6 +15,8 @@
 
 #include "UVProjectionTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 // Forward declarations
 struct FMeshDescription;
@@ -27,15 +29,15 @@ class UUVProjectionTool;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UUVProjectionToolBuilder : public USingleTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UUVProjectionToolBuilder : public USingleTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 	virtual bool RequiresInputSelection() const override { return false; }
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 };
 
 
@@ -49,8 +51,8 @@ enum class EUVProjectionToolActions
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UUVProjectionToolEditActions : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVProjectionToolEditActions : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -58,7 +60,7 @@ public:
 	TWeakObjectPtr<UUVProjectionTool> ParentTool;
 
 	void Initialize(UUVProjectionTool* ParentToolIn) { ParentTool = ParentToolIn; }
-	void PostAction(EUVProjectionToolActions Action);
+	UE_API void PostAction(EUVProjectionToolActions Action);
 
 	/** Automatically fit the UV Projection Dimensions based on the current projection orientation */
 	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "AutoFit", DisplayPriority = 1))
@@ -100,8 +102,8 @@ enum class EUVProjectionToolInitializationMode
 /**
  * Standard properties
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UUVProjectionToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVProjectionToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -185,13 +187,13 @@ public:
  * Factory with enough info to spawn the background-thread Operator to do a chunk of work for the tool
  *  stores a pointer to the tool and enough info to know which specific operator it should spawn
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UUVProjectionOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UUVProjectionOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UUVProjectionTool> Tool;
@@ -201,8 +203,8 @@ public:
 /**
  * UV projection tool
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UUVProjectionTool : public USingleTargetWithSelectionTool
+UCLASS(MinimalAPI)
+class UUVProjectionTool : public USingleTargetWithSelectionTool
 {
 	GENERATED_BODY()
 
@@ -210,19 +212,19 @@ public:
 
 	friend UUVProjectionOperatorFactory;
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void RequestAction(EUVProjectionToolActions ActionType);
+	UE_API virtual void RequestAction(EUVProjectionToolActions ActionType);
 
 protected:
 
@@ -272,22 +274,22 @@ protected:
 	int32 DimensionsWatcher = -1;
 	int32 DimensionsModeWatcher = -1;
 	bool bTransformModified = false;
-	void OnInitializationModeChanged();
-	void ApplyInitializationMode();
+	UE_API void OnInitializationModeChanged();
+	UE_API void ApplyInitializationMode();
 
 	FViewCameraState CameraState;
 
 	FToolDataVisualizer ProjectionShapeVisualizer;
 
-	void InitializeMesh();
-	void UpdateNumPreviews();
+	UE_API void InitializeMesh();
+	UE_API void UpdateNumPreviews();
 
-	void TransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void TransformChanged(UTransformProxy* Proxy, FTransform Transform);
 
-	void OnMaterialSettingsChanged();
-	void OnMeshUpdated(UMeshOpPreviewWithBackgroundCompute* PreviewCompute);
+	UE_API void OnMaterialSettingsChanged();
+	UE_API void OnMeshUpdated(UMeshOpPreviewWithBackgroundCompute* PreviewCompute);
 
-	UE::Geometry::FOrientedBox3d GetProjectionBox() const;
+	UE_API UE::Geometry::FOrientedBox3d GetProjectionBox() const;
 
 
 	//
@@ -299,7 +301,7 @@ protected:
 	UPROPERTY()
 	TObjectPtr<USingleClickInputBehavior> ClickToSetPlaneBehavior;
 
-	void UpdatePlaneFromClick(const FVector3d& Position, const FVector3d& Normal, bool bTransitionOnly);
+	UE_API void UpdatePlaneFromClick(const FVector3d& Position, const FVector3d& Normal, bool bTransitionOnly);
 
 	//
 	// Support for Action Buttons
@@ -307,8 +309,10 @@ protected:
 
 	bool bHavePendingAction = false;
 	EUVProjectionToolActions PendingAction;
-	virtual void ApplyAction(EUVProjectionToolActions ActionType);
-	void ApplyAction_AutoFit(bool bAlign);
-	void ApplyAction_Reset();
+	UE_API virtual void ApplyAction(EUVProjectionToolActions ActionType);
+	UE_API void ApplyAction_AutoFit(bool bAlign);
+	UE_API void ApplyAction_Reset();
 
 };
+
+#undef UE_API

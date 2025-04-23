@@ -5,6 +5,8 @@
 #include "UObject/Interface.h"
 #include "WaterBrushActorInterface.generated.h"
 
+#define UE_API WATER_API
+
 struct FWaterCurveSettings;
 struct FWaterBodyHeightmapSettings;
 struct FWaterBodyWeightmapSettings;
@@ -12,8 +14,8 @@ class UPrimitiveComponent;
 enum ETextureRenderTargetFormat : int;
 
 /** Dummy class needed to support Cast<IWaterBrushActorInterface>(Object). */
-UINTERFACE()
-class WATER_API UWaterBrushActorInterface : public UInterface
+UINTERFACE(MinimalAPI)
+class UWaterBrushActorInterface : public UInterface
 {
 	GENERATED_UINTERFACE_BODY()
 };
@@ -21,7 +23,7 @@ class WATER_API UWaterBrushActorInterface : public UInterface
 /**
  * Interface implemented by actors which can affect the water brush
  */
-class WATER_API IWaterBrushActorInterface
+class IWaterBrushActorInterface
 {
 	GENERATED_IINTERFACE_BODY()
 	
@@ -69,7 +71,7 @@ class WATER_API IWaterBrushActorInterface
 	/** 
 	 * Returns an ordered list of components to render in the actor brush render pass (e.g. USplineMeshComponents for rivers)
 	 */
-	virtual TArray<UPrimitiveComponent*> GetBrushRenderableComponents() const;
+	UE_API virtual TArray<UPrimitiveComponent*> GetBrushRenderableComponents() const;
 
 	/**
 	 * Returns the list of objects this actor depends on to render its brush (textures, materials...)
@@ -106,7 +108,7 @@ class WATER_API IWaterBrushActorInterface
 	 * Event sent whenever a data change occurs on a water brush actor
 	 */
 	DECLARE_EVENT_OneParam(IWaterBrushActorInterface, FWaterBrushActorChangedEvent, const FWaterBrushActorChangedEventParams&);
-	static FWaterBrushActorChangedEvent& GetOnWaterBrushActorChangedEvent();
+	static UE_API FWaterBrushActorChangedEvent& GetOnWaterBrushActorChangedEvent();
 
 	void BroadcastWaterBrushActorChangedEvent(const FWaterBrushActorChangedEventParams& InParams)
 	{
@@ -122,3 +124,5 @@ class WATER_API IWaterBrushActorInterface
 #endif // WITH_EDITOR
 	
 };
+
+#undef UE_API

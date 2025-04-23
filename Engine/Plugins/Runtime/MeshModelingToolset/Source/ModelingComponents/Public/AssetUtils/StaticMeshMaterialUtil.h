@@ -16,7 +16,7 @@ namespace AssetUtils
 	/**
 	 * Information about a mesh material slot (eg a FStaticMaterial)
 	 */
-	struct MODELINGCOMPONENTS_API FStaticMeshMaterialSlot
+	struct FStaticMeshMaterialSlot
 	{
 		UMaterialInterface* Material;
 		FName SlotName;
@@ -32,7 +32,7 @@ namespace AssetUtils
 	 * 
 	 * The GetStaticMeshAssetMaterials() function can be used to build this data structure for a given StaticMesh LOD.
 	 */
-	struct MODELINGCOMPONENTS_API FStaticMeshLODMaterialSetInfo
+	struct FStaticMeshLODMaterialSetInfo
 	{
 		/** MaterialSlots array is a copy of the UStaticMesh::StaticMaterials array/data */
 		TArray<FStaticMeshMaterialSlot> MaterialSlots;

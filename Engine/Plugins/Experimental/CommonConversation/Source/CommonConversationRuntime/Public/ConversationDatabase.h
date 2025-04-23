@@ -7,6 +7,8 @@
 
 #include "ConversationDatabase.generated.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 struct FEditedDocumentInfo;
 
 class UConversationGraph;
@@ -68,30 +70,30 @@ struct FCommonDialogueBankParticipant
 // at runtime to actually run a conversation rather than referencing these
 // database fragments directly.
 
-UCLASS()
-class COMMONCONVERSATIONRUNTIME_API UConversationDatabase : public UPrimaryDataAsset
+UCLASS(MinimalAPI)
+class UConversationDatabase : public UPrimaryDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	UConversationDatabase(const FObjectInitializer& ObjectInitializer);
+	UE_API UConversationDatabase(const FObjectInitializer& ObjectInitializer);
 
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 #if WITH_EDITOR
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
-	virtual EDataValidationResult ValidateOutBoundConnections(class FDataValidationContext& Context) const;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult ValidateOutBoundConnections(class FDataValidationContext& Context) const;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
 	const TMap<FGuid, TObjectPtr<UConversationNode>>& GetFullNodeMap() const { return FullNodeMap; }
 #endif
 
 	bool IsNodeReachable(const FGuid& NodeGUID) const { return ReachableNodeMap.Contains(NodeGUID); }
 
-	FLinearColor GetDebugParticipantColor(FGameplayTag ParticipantID) const;
+	UE_API FLinearColor GetDebugParticipantColor(FGameplayTag ParticipantID) const;
 
 private: // Compiled Data
 	
@@ -136,8 +138,8 @@ private:
 	TArray<TObjectPtr<UEdGraph>> SourceGraphs;
 
 public:
-	FGuid GetGuidFromNode(const UConversationNode* NodeToFind) const;
-	TObjectPtr<class UEdGraphNode> GetSourceGraphNodeFromGuid(FGuid NodeToFind) const;
+	UE_API FGuid GetGuidFromNode(const UConversationNode* NodeToFind) const;
+	UE_API TObjectPtr<class UEdGraphNode> GetSourceGraphNodeFromGuid(FGuid NodeToFind) const;
 
 	// Info about the graphs we last edited
 	UPROPERTY()
@@ -148,3 +150,5 @@ private:
 	friend FConversationCompiler;
 	friend UConversationRegistry;
 };
+
+#undef UE_API

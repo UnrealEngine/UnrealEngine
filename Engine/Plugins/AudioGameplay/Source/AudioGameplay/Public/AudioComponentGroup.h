@@ -8,6 +8,8 @@
 #include "Components/SceneComponent.h"
 #include "AudioComponentGroup.generated.h"
 
+#define UE_API AUDIOGAMEPLAY_API
+
 template <typename InterfaceType> class TScriptInterface;
 
 class USoundBase;
@@ -21,60 +23,60 @@ DECLARE_DYNAMIC_DELEGATE_OneParam(FStringParamCallback, const FString&, Value);
 /*
  * Automatic Handler for voices and parameters across any number of AudioComponents
  */
-UCLASS(BlueprintType, DefaultToInstanced)
-class AUDIOGAMEPLAY_API UAudioComponentGroup : public USceneComponent, public IAudioParameterControllerInterface
+UCLASS(MinimalAPI, BlueprintType, DefaultToInstanced)
+class UAudioComponentGroup : public USceneComponent, public IAudioParameterControllerInterface
 {
 	GENERATED_BODY()
 
 public:
 
-	UAudioComponentGroup(const FObjectInitializer& ObjectInitializer);
+	UE_API UAudioComponentGroup(const FObjectInitializer& ObjectInitializer);
 
 	virtual ~UAudioComponentGroup() = default;
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	static UAudioComponentGroup* StaticGetOrCreateComponentGroup(AActor* Actor);
+	static UE_API UAudioComponentGroup* StaticGetOrCreateComponentGroup(AActor* Actor);
 
-	virtual void BeginPlay() override;
+	UE_API virtual void BeginPlay() override;
 
 	// Stop all instances of this Sound on any internal or external components
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void StopSound(USoundBase* Sound, const float FadeTime = 0.f);
+	UE_API void StopSound(USoundBase* Sound, const float FadeTime = 0.f);
 
 	UFUNCTION(BlueprintPure, BlueprintCosmetic, Category = AudioComponentGroup)
-	bool IsPlayingAny() const;
+	UE_API bool IsPlayingAny() const;
 
 	UFUNCTION(BlueprintPure, BlueprintCosmetic, Category = AudioComponentGroup)
 	bool IsVirtualized() const { return bIsVirtualized; }
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void BroadcastStopAll();
+	UE_API void BroadcastStopAll();
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void BroadcastKill();
+	UE_API void BroadcastKill();
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void BroadcastEvent(const FName EventName);
+	UE_API void BroadcastEvent(const FName EventName);
 
 	// Component interaction
-	UAudioComponent* GetNextAvailableComponent();
+	UE_API UAudioComponent* GetNextAvailableComponent();
 
-	UAudioComponent* AddComponent();
-	UAudioComponent* ResetComponent(UAudioComponent* Component) const;
-	void RemoveComponent(const UAudioComponent* InComponent);
+	UE_API UAudioComponent* AddComponent();
+	UE_API UAudioComponent* ResetComponent(UAudioComponent* Component) const;
+	UE_API void RemoveComponent(const UAudioComponent* InComponent);
 
 	//Allow an externally created AudioComponent to share parameters with this SoundGroup
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void AddExternalComponent(UAudioComponent* ComponentToAdd);
+	UE_API void AddExternalComponent(UAudioComponent* ComponentToAdd);
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void RemoveExternalComponent(UAudioComponent* ComponentToRemove);
+	UE_API void RemoveExternalComponent(UAudioComponent* ComponentToRemove);
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void EnableVirtualization();
+	UE_API void EnableVirtualization();
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void DisableVirtualization();
+	UE_API void DisableVirtualization();
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
 	void SetVolumeMultiplier(const float InVolume) { GroupModifier.Volume = InVolume; }
@@ -88,55 +90,55 @@ public:
 	const TArray<FAudioParameter>& GetParams() { return PersistentParams; }
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void AddExtension(TScriptInterface<IAudioComponentGroupExtension> NewExtension);
+	UE_API void AddExtension(TScriptInterface<IAudioComponentGroupExtension> NewExtension);
 	
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void RemoveExtension(TScriptInterface<IAudioComponentGroupExtension> NewExtension);
+	UE_API void RemoveExtension(TScriptInterface<IAudioComponentGroupExtension> NewExtension);
 
-	void UpdateExtensions(const float DeltaTime);
+	UE_API void UpdateExtensions(const float DeltaTime);
 
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
-
-	UFUNCTION(BlueprintPure, BlueprintCosmetic, Category = AudioComponentGroup)
-	float GetFloatParamValue(const FName ParamName) const;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 
 	UFUNCTION(BlueprintPure, BlueprintCosmetic, Category = AudioComponentGroup)
-	bool GetBoolParamValue(const FName ParamName) const;
+	UE_API float GetFloatParamValue(const FName ParamName) const;
+
+	UFUNCTION(BlueprintPure, BlueprintCosmetic, Category = AudioComponentGroup)
+	UE_API bool GetBoolParamValue(const FName ParamName) const;
 	 
 	UFUNCTION(BlueprintPure, BlueprintCosmetic, Category = AudioComponentGroup)
-	FString GetStringParamValue(const FName ParamName) const;
+	UE_API FString GetStringParamValue(const FName ParamName) const;
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void SubscribeToStringParam(const FName ParamName, FStringParamCallback Delegate);
+	UE_API void SubscribeToStringParam(const FName ParamName, FStringParamCallback Delegate);
 
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void SubscribeToEvent(const FName EventName, FSoundCallback Delegate);
+	UE_API void SubscribeToEvent(const FName EventName, FSoundCallback Delegate);
 	
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void SubscribeToBool(const FName ParamName, FBoolParamCallback Delegate);
+	UE_API void SubscribeToBool(const FName ParamName, FBoolParamCallback Delegate);
 
 	// remove any string, event, and bool subscriptions that are bound to this object
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = AudioComponentGroup)
-	void UnsubscribeObject(const UObject* Object);
+	UE_API void UnsubscribeObject(const UObject* Object);
 	
 	//~ Begin IAudioParameterControllerInterface interface 
-	virtual void ResetParameters() override;
+	UE_API virtual void ResetParameters() override;
 
-	virtual void SetTriggerParameter(FName InName) override;
-	virtual void SetBoolParameter(FName InName, bool InBool) override;
-	virtual void SetBoolArrayParameter(FName InName, const TArray<bool>& InValue) override;
-	virtual void SetIntParameter(FName InName, int32 InInt) override;
-	virtual void SetIntArrayParameter(FName InName, const TArray<int32>& InValue) override;
-	virtual void SetFloatParameter(FName InName, float InFloat) override;
-	virtual void SetFloatArrayParameter(FName InName, const TArray<float>& InValue) override;
-	virtual void SetStringParameter(FName InName, const FString& InValue) override;
-	virtual void SetStringArrayParameter(FName InName, const TArray<FString>& InValue) override;
-	virtual void SetObjectParameter(FName InName, UObject* InValue) override;
-	virtual void SetObjectArrayParameter(FName InName, const TArray<UObject*>& InValue) override;
+	UE_API virtual void SetTriggerParameter(FName InName) override;
+	UE_API virtual void SetBoolParameter(FName InName, bool InBool) override;
+	UE_API virtual void SetBoolArrayParameter(FName InName, const TArray<bool>& InValue) override;
+	UE_API virtual void SetIntParameter(FName InName, int32 InInt) override;
+	UE_API virtual void SetIntArrayParameter(FName InName, const TArray<int32>& InValue) override;
+	UE_API virtual void SetFloatParameter(FName InName, float InFloat) override;
+	UE_API virtual void SetFloatArrayParameter(FName InName, const TArray<float>& InValue) override;
+	UE_API virtual void SetStringParameter(FName InName, const FString& InValue) override;
+	UE_API virtual void SetStringArrayParameter(FName InName, const TArray<FString>& InValue) override;
+	UE_API virtual void SetObjectParameter(FName InName, UObject* InValue) override;
+	UE_API virtual void SetObjectArrayParameter(FName InName, const TArray<UObject*>& InValue) override;
 
-	virtual void SetParameter(FAudioParameter&& InValue) override;
-	virtual void SetParameters(TArray<FAudioParameter>&& InValues) override;
-	virtual void SetParameters_Blueprint(const TArray<FAudioParameter>& InParameters) override;
+	UE_API virtual void SetParameter(FAudioParameter&& InValue) override;
+	UE_API virtual void SetParameters(TArray<FAudioParameter>&& InValues) override;
+	UE_API virtual void SetParameters_Blueprint(const TArray<FAudioParameter>& InParameters) override;
 	//~ End IAudioParameterControllerInterface interface
 
 	UPROPERTY(BlueprintAssignable)
@@ -151,22 +153,22 @@ public:
 	UPROPERTY(BlueprintAssignable)
 	FSoundGroupChanged OnUnvirtualized;
 
-	void IterateComponents(const TFunction<void(UAudioComponent*)> OnIterate);
+	UE_API void IterateComponents(const TFunction<void(UAudioComponent*)> OnIterate);
 
 protected:
 
-	void ApplyParams(UAudioComponent* Component) const;
-	void ApplyModifiers(UAudioComponent* Component, const FAudioComponentModifier& Modifier) const;
+	UE_API void ApplyParams(UAudioComponent* Component) const;
+	UE_API void ApplyModifiers(UAudioComponent* Component, const FAudioComponentModifier& Modifier) const;
 
-	void UpdateComponentParameters();
+	UE_API void UpdateComponentParameters();
 
-	float GetComponentVolume() const;
+	UE_API float GetComponentVolume() const;
 
-	void ExecuteStringParamSubscriptions(const FAudioParameter& StringParam);
-	void ExecuteBoolParamSubscriptions(const FAudioParameter& BoolParam);
-	void ExecuteEventSubscriptions(const FName EventName);
+	UE_API void ExecuteStringParamSubscriptions(const FAudioParameter& StringParam);
+	UE_API void ExecuteBoolParamSubscriptions(const FAudioParameter& BoolParam);
+	UE_API void ExecuteEventSubscriptions(const FName EventName);
 
-	const FAudioParameter* GetParamInternal(const FName ParamName) const;
+	UE_API const FAudioParameter* GetParamInternal(const FName ParamName) const;
 
 	UPROPERTY(VisibleAnywhere, Category = AudioComponentGroup)
 	TArray<TObjectPtr<UAudioComponent>> Components;
@@ -197,3 +199,5 @@ protected:
 
 	friend class FAudioComponentGroupDebug;
 };
+
+#undef UE_API

@@ -13,6 +13,8 @@
 #include "DynamicMesh/MeshSharingUtil.h"
 #include "WeldMeshEdgesTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 // predeclarations
 struct FMeshDescription;
 class UMeshElementsVisualizer;
@@ -22,12 +24,12 @@ class FWeldMeshEdgesOp;
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UWeldMeshEdgesToolBuilder : public USingleTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UWeldMeshEdgesToolBuilder : public USingleTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 public:
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 	virtual bool RequiresInputSelection() const override { return false; };
 };
@@ -44,8 +46,8 @@ enum class EWeldMeshEdgesAttributeUIMode : uint8
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UWeldMeshEdgesToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UWeldMeshEdgesToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -100,14 +102,14 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UWeldMeshEdgesOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UWeldMeshEdgesOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UWeldMeshEdgesTool> WeldMeshEdgesTool;
@@ -117,24 +119,24 @@ public:
 /**
  * Mesh Weld Edges Tool
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UWeldMeshEdgesTool : public USingleTargetWithSelectionTool
+UCLASS(MinimalAPI)
+class UWeldMeshEdgesTool : public USingleTargetWithSelectionTool
 {
 	GENERATED_BODY()
 public:
-	UWeldMeshEdgesTool();
+	UE_API UWeldMeshEdgesTool();
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 	// update parameters in FWeldMeshEdgesOp based on current Settings
-	void UpdateOpParameters(FWeldMeshEdgesOp& Op) const;
+	UE_API void UpdateOpParameters(FWeldMeshEdgesOp& Op) const;
 
 protected:
 	UPROPERTY()
@@ -159,3 +161,5 @@ protected:
 
 
 };
+
+#undef UE_API

@@ -7,17 +7,19 @@
 
 #include "ConversationSettings.generated.h"
 
+#define UE_API COMMONCONVERSATIONRUNTIME_API
+
 /**
  * Conversation settings.
  */
-UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Conversation"))
-class COMMONCONVERSATIONRUNTIME_API UConversationSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, Config = Game, DefaultConfig, meta = (DisplayName = "Conversation"))
+class UConversationSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	UConversationSettings();
+	UE_API UConversationSettings();
 
 	UClass* GetConversationInstanceClass() const { return ConversationInstanceClass.LoadSynchronous(); }
 
@@ -26,3 +28,5 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category=Conversation)
 	TSoftClassPtr<UConversationInstance> ConversationInstanceClass;
 };
+
+#undef UE_API

@@ -10,6 +10,8 @@
 
 #include "PolyLassoMarqueeMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UClickDragInputBehavior;
 class UMouseHoverBehavior;
 
@@ -19,7 +21,7 @@ class UMouseHoverBehavior;
 ///		- a 2D basis for coordinates in this plane, and
 ///		- the vertices of a PolyLasso contained in this plane, in this 2D basis
 /// 
-struct MODELINGCOMPONENTS_API FCameraPolyLasso
+struct FCameraPolyLasso
 {
 	FVector CameraOrigin;
 	bool bCameraIsOrthographic = false;
@@ -29,13 +31,13 @@ struct MODELINGCOMPONENTS_API FCameraPolyLasso
 	TArray<FVector2D> Polyline;
 
 	FCameraPolyLasso() {};
-	FCameraPolyLasso(const FViewCameraState& CachedCameraState);
+	UE_API FCameraPolyLasso(const FViewCameraState& CachedCameraState);
 
 	/** Append a point to the PolyLasso polyine using a world-space ray */
-	void AddPoint(const FRay& WorldRay);
+	UE_API void AddPoint(const FRay& WorldRay);
 
 	/** Project a world-space point into the same space as the 2D PolyLine */
-	FVector2D GetProjectedPoint(const FVector& Point) const;
+	UE_API FVector2D GetProjectedPoint(const FVector& Point) const;
 
 	FVector2D PlaneCoordinates(const FVector& Point) const
 	{
@@ -59,23 +61,23 @@ struct MODELINGCOMPONENTS_API FCameraPolyLasso
  *
  * Attach to the mechanic's delegates and use the passed PolyLasso to test against your geometry. 
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UPolyLassoMarqueeMechanic : public UInteractionMechanic, public IClickDragBehaviorTarget, public IHoverBehaviorTarget
+UCLASS(MinimalAPI)
+class UPolyLassoMarqueeMechanic : public UInteractionMechanic, public IClickDragBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 
 	// UInteractionMechanic
-	virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
 
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 
 	/** @return true if PolyLasso mechanic is enabled */
-	bool IsEnabled() const;
+	UE_API bool IsEnabled() const;
 
 	/** enable/disable the PolyLasso mechanic (effectively controls whether the mechanic's behaviors will be allowed to capture the mouse) */
-	void SetIsEnabled(bool bOn);
+	UE_API void SetIsEnabled(bool bOn);
 
 	/**
 	 * Sets the base priority so that users can make sure that their own behaviors are higher
@@ -85,7 +87,7 @@ public:
 	 *
 	 * Can be called before or after Setup().
 	 */
-	void SetBasePriority(const FInputCapturePriority& Priority);
+	UE_API void SetBasePriority(const FInputCapturePriority& Priority);
 
 	/**
 	 * Gets the current priority range used by behaviors in the mechanic, higher
@@ -94,7 +96,7 @@ public:
 	 * For marquee mechanic, the range will be [BasePriority, BasePriority] since
 	 * it only uses one priority.
 	 */
-	TPair<FInputCapturePriority, FInputCapturePriority> GetPriorityRange() const;
+	UE_API TPair<FInputCapturePriority, FInputCapturePriority> GetPriorityRange() const;
 
 	/**
 	 * Called when user starts dragging a new PolyLasso.
@@ -167,9 +169,9 @@ private:
 	void OnTerminateDragSequence() final;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override {}
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	virtual void OnEndHover() override {}
 
 	bool bIsEnabled = false;
@@ -185,5 +187,7 @@ private:
 
 public:
 	// utility function clients can use to clean up poly-lasso if it is not closed (perhaps should be folded into mechanic behavior)
-	static bool ApproximateSelfClipPolyline(TArray<FVector2D>& Polyline);
+	static UE_API bool ApproximateSelfClipPolyline(TArray<FVector2D>& Polyline);
 };
+
+#undef UE_API

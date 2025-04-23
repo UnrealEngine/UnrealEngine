@@ -7,22 +7,24 @@
 #include "Operations/JoinMeshLoops.h"
 #include "Operations/FFDLattice.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FLatticeDeformerOp : public FDynamicMeshOperator
+class FLatticeDeformerOp : public FDynamicMeshOperator
 {
 public:
 
-	FLatticeDeformerOp(TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> InOriginalMesh,
+	UE_API FLatticeDeformerOp(TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> InOriginalMesh,
 					   TSharedPtr<UE::Geometry::FFFDLattice, ESPMode::ThreadSafe> InLattice,
 					   const TArray<FVector3d>& InLatticeControlPoints,
 					   UE::Geometry::ELatticeInterpolation InInterpolationType,
 					   bool bInDeformNormals);
 
-	FLatticeDeformerOp(TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> InOriginalMesh,
+	UE_API FLatticeDeformerOp(TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> InOriginalMesh,
 					   TSharedPtr<FDynamicSubmesh3, ESPMode::ThreadSafe> InSubmesh,
 					   FTransform3d InWorldTransform,
 					   TSharedPtr<UE::Geometry::FFFDLattice, ESPMode::ThreadSafe> InLattice,
@@ -31,7 +33,7 @@ public:
 					   bool bInDeformNormals);
 
 	// FDynamicMeshOperator implementation
-	void CalculateResult(FProgressCancel* Progress) override;
+	UE_API void CalculateResult(FProgressCancel* Progress) override;
 
 protected:
 
@@ -48,3 +50,4 @@ protected:
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API

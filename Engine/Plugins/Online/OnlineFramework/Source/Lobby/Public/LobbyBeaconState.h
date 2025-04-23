@@ -6,6 +6,8 @@
 #include "GameFramework/Info.h"
 #include "LobbyBeaconState.generated.h"
 
+#define UE_API LOBBY_API
+
 class ALobbyBeaconHost;
 
 class ALobbyBeaconPlayerState;
@@ -165,36 +167,36 @@ struct TStructOpsTypeTraits<FLobbyPlayerStateInfoArray> : public TStructOpsTypeT
  * Duplicates much of the data in the traditional AGameState object for sharing with players
  * connected via beacon only
  */
-UCLASS(transient, config = Game, notplaceable)
-class LOBBY_API ALobbyBeaconState : public AInfo
+UCLASS(MinimalAPI, transient, config = Game, notplaceable)
+class ALobbyBeaconState : public AInfo
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UObject Interface
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 	//~ End UObject Interface
 
 	//~ Begin AActor Interface
-	virtual void PostInitializeComponents() override;
-	virtual bool IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const override;
+	UE_API virtual void PostInitializeComponents() override;
+	UE_API virtual bool IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const override;
 	//~ End AActor Interface
 
 	/**
 	 * Start the lobby for incoming players
 	 */
-	void StartLobby();
+	UE_API void StartLobby();
 
 	/**
 	 * Start the waiting for other players (first player logged in success)
 	 */
-	virtual void StartWaiting();
+	UE_API virtual void StartWaiting();
 
 	/**
 	 * Determines whether the beacon state requires a full game before allowing a lobby to start; False by default
 	 * 
 	 * @return Whether the beacon state requires a full game before allowing a lobby to start; False by default
 	 */
-	virtual bool RequireFullLobbyToStart() const;
+	UE_API virtual bool RequireFullLobbyToStart() const;
 
 	/**
 	 * Create and replicate the appropriate player state for the new player
@@ -204,14 +206,14 @@ class LOBBY_API ALobbyBeaconState : public AInfo
 	 *
 	 * @return player state representation of the new player
 	 */
-	ALobbyBeaconPlayerState* AddPlayer(const FText& PlayerName, const FUniqueNetIdRepl& UniqueId);
+	UE_API ALobbyBeaconPlayerState* AddPlayer(const FText& PlayerName, const FUniqueNetIdRepl& UniqueId);
 
 	/**
 	 * Remove an existing player from the lobby
 	 *
 	 * @param UniqueId unique id of the player to remove
 	 */
-	void RemovePlayer(const FUniqueNetIdRepl& UniqueId);
+	UE_API void RemovePlayer(const FUniqueNetIdRepl& UniqueId);
 
 	/**
 	 * Update the party leader for a given player
@@ -219,7 +221,7 @@ class LOBBY_API ALobbyBeaconState : public AInfo
 	 * @param PartyMemberId player reporting a new party leader
 	 * @param NewPartyLeaderId the new party leader
 	 */
-	void UpdatePartyLeader(const FUniqueNetIdRepl& PartyMemberId, const FUniqueNetIdRepl& NewPartyLeaderId);
+	UE_API void UpdatePartyLeader(const FUniqueNetIdRepl& PartyMemberId, const FUniqueNetIdRepl& NewPartyLeaderId);
 
 	/**
 	 * Get an existing player in the lobby
@@ -228,7 +230,7 @@ class LOBBY_API ALobbyBeaconState : public AInfo
 	 *
 	 * @return player state representation of an existing player
 	 */
-	ALobbyBeaconPlayerState* GetPlayer(const FUniqueNetIdRepl& UniqueId);
+	UE_API ALobbyBeaconPlayerState* GetPlayer(const FUniqueNetIdRepl& UniqueId);
 
 	/**
 	* Get an existing player in the lobby
@@ -237,7 +239,7 @@ class LOBBY_API ALobbyBeaconState : public AInfo
 	*
 	* @return player state representation of an existing player
 	*/
-	ALobbyBeaconPlayerState* GetPlayer(const FString& UniqueId);
+	UE_API ALobbyBeaconPlayerState* GetPlayer(const FString& UniqueId);
 
 	/**
 	 * Get an existing player in the lobby
@@ -246,7 +248,7 @@ class LOBBY_API ALobbyBeaconState : public AInfo
 	 *
 	 * @return player state representation of an existing player
 	 */
-	ALobbyBeaconPlayerState* GetPlayer(const AOnlineBeaconClient* ClientActor);
+	UE_API ALobbyBeaconPlayerState* GetPlayer(const AOnlineBeaconClient* ClientActor);
 
 	/** @return delegate fired when a player is added to the lobby */
 	FOnPlayerLobbyStateChanged& OnPlayerLobbyStateAdded() { return PlayerLobbyStateAdded; }
@@ -272,7 +274,7 @@ class LOBBY_API ALobbyBeaconState : public AInfo
 	/**
 	 * Output current state of lobby to log
 	 */
-	void DumpState() const;
+	UE_API void DumpState() const;
 	
 protected:
 
@@ -301,11 +303,11 @@ protected:
 
 	/** Handle the lobby starting */
 	UFUNCTION()
-	void OnRep_LobbyStarted();
+	UE_API void OnRep_LobbyStarted();
 
 	/** Handle notification of time left to wait for lobby to start */
 	UFUNCTION()
-	void OnRep_WaitForPlayersTimeRemaining();
+	UE_API void OnRep_WaitForPlayersTimeRemaining();
 
 	/** Delegate fired when the lobby starts */
 	FOnLobbyStarted LobbyStarted;
@@ -330,25 +332,27 @@ protected:
 	 *
 	 * @return new player state actor or nullptr if the player should be disconnected
 	 */
-	virtual ALobbyBeaconPlayerState* CreateNewPlayer(const FText& PlayerName, const FUniqueNetIdRepl& UniqueId);
+	UE_API virtual ALobbyBeaconPlayerState* CreateNewPlayer(const FText& PlayerName, const FUniqueNetIdRepl& UniqueId);
 
 	/** One sec tick function to handle countdowns */
-	void OneSecTick();
+	UE_API void OneSecTick();
 
 	/**
 	 * Internal helper function called as part of OneSecTick if the lobby hasn't been started yet
 	 * 
 	 * @param DeltaTime	Time slice since last tick
 	 */
-	virtual void OnPreLobbyStartedTickInternal(double DeltaTime);
+	UE_API virtual void OnPreLobbyStartedTickInternal(double DeltaTime);
 	
 	/**
 	 * Internal helper function called as part of OneSecTick if the lobby has been started already
 	 * 
 	 * @Param DeltaTime	Time slice since last tick
 	 */
-	virtual void OnPostLobbyStartedTickInternal(double DeltaTime);
+	UE_API virtual void OnPostLobbyStartedTickInternal(double DeltaTime);
 
 	friend ALobbyBeaconHost;
 	friend FLobbyPlayerStateInfoArray;
 };
+
+#undef UE_API

@@ -8,8 +8,8 @@
 /**
  * @TODO: CONVERSATION: Comment me
  */
-UCLASS(Abstract)
-class COMMONCONVERSATIONRUNTIME_API UConversationSubNode : public UConversationNode
+UCLASS(MinimalAPI, Abstract)
+class UConversationSubNode : public UConversationNode
 {
 	GENERATED_BODY()
 };

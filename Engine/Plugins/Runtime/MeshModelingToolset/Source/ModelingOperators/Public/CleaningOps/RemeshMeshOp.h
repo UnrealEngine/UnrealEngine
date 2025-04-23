@@ -11,6 +11,8 @@
 
 #include "RemeshMeshOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 /** Remeshing modes */
 UENUM()
 enum class ERemeshType : uint8
@@ -47,7 +49,7 @@ namespace Geometry
 
 class FRemesher;
 
-class MODELINGOPERATORS_API FRemeshMeshOp : public FDynamicMeshOperator
+class FRemeshMeshOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FRemeshMeshOp() {}
@@ -117,23 +119,23 @@ public:
 
 
 	/// Add arbitrary mesh constraints besides the boundary/seam constraints that are computed by this op
-	void SetUserSpecifiedConstraints(const FMeshConstraints& Constraints);
+	UE_API void SetUserSpecifiedConstraints(const FMeshConstraints& Constraints);
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 
 public:
-	static double CalculateTargetEdgeLength(const FDynamicMesh3* Mesh, int TargetTriCount, double PrecomputedMeshArea = 0.0);
+	static UE_API double CalculateTargetEdgeLength(const FDynamicMesh3* Mesh, int TargetTriCount, double PrecomputedMeshArea = 0.0);
 
 
 protected:
 
-	TUniquePtr<FRemesher> CreateRemesher(ERemeshType Type, FDynamicMesh3* TargetMesh);
+	UE_API TUniquePtr<FRemesher> CreateRemesher(ERemeshType Type, FDynamicMesh3* TargetMesh);
 
 private:
 
@@ -145,3 +147,4 @@ private:
 } // end namespace UE
 
 
+#undef UE_API

@@ -14,6 +14,8 @@
 #include "Components/BrushComponent.h"
 #include "Components/DynamicMeshComponent.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class AActor;
 class UPrimitiveComponent;
 
@@ -30,7 +32,7 @@ enum class EGeometryPointType
 	Vertex = 2
 };
 
-struct MODELINGCOMPONENTS_API FSceneGeometryPoint
+struct FSceneGeometryPoint
 {
 	// world ray that was cast, stored here for convenience
 	FRay3d Ray;
@@ -91,7 +93,7 @@ private:
 
 
 
-struct MODELINGCOMPONENTS_API FSceneGeometryID
+struct FSceneGeometryID
 {
 	int32 UniqueID;
 	FSceneGeometryID() { UniqueID = 0; }
@@ -106,33 +108,33 @@ FORCEINLINE uint32 GetTypeHash(const FSceneGeometryID& Identifier)
 
 
 
-class MODELINGCOMPONENTS_API FSceneGeometrySpatialCache
+class FSceneGeometrySpatialCache
 {
 public:
 
 public:
-	FSceneGeometrySpatialCache();
-	virtual ~FSceneGeometrySpatialCache();
+	UE_API FSceneGeometrySpatialCache();
+	UE_API virtual ~FSceneGeometrySpatialCache();
 
-	virtual bool EnableComponentTracking(UPrimitiveComponent* Component, FSceneGeometryID& IdentifierOut);
+	UE_API virtual bool EnableComponentTracking(UPrimitiveComponent* Component, FSceneGeometryID& IdentifierOut);
 
-	virtual void DisableComponentTracking(UPrimitiveComponent* Component);
-	virtual void DisableGeometryTracking(FSceneGeometryID& IdentifierOut);
+	UE_API virtual void DisableComponentTracking(UPrimitiveComponent* Component);
+	UE_API virtual void DisableGeometryTracking(FSceneGeometryID& IdentifierOut);
 
-	virtual bool HaveCacheForComponent(UPrimitiveComponent* Component);
+	UE_API virtual bool HaveCacheForComponent(UPrimitiveComponent* Component);
 
 
-	virtual bool NotifyTransformUpdate(UPrimitiveComponent* Component);
-	virtual bool NotifyGeometryUpdate(UPrimitiveComponent* Component, bool bDeferRebuild);
+	UE_API virtual bool NotifyTransformUpdate(UPrimitiveComponent* Component);
+	UE_API virtual bool NotifyGeometryUpdate(UPrimitiveComponent* Component, bool bDeferRebuild);
 
-	virtual bool FindNearestHit(
+	UE_API virtual bool FindNearestHit(
 		const FRay3d& WorldRay,
 		FSceneGeometryPoint& HitResultOut,
 		FSceneGeometryID& HitIdentifier,
 		const FSceneQueryVisibilityFilter* VisibilityFilter = nullptr,
 		double MaxDistance = TNumericLimits<double>::Max());
 
-	virtual bool GetGeometry(FSceneGeometryID Identifier, EGeometryPointType GeometryType, int32 GeometryIndex, bool bWorldSpace, FVector3d& A, FVector3d& B, FVector3d& C);
+	UE_API virtual bool GetGeometry(FSceneGeometryID Identifier, EGeometryPointType GeometryType, int32 GeometryIndex, bool bWorldSpace, FVector3d& A, FVector3d& B, FVector3d& C);
 
 protected:
 	int32 UniqueIDGenerator = 0;
@@ -149,3 +151,4 @@ protected:
 
 
 
+#undef UE_API

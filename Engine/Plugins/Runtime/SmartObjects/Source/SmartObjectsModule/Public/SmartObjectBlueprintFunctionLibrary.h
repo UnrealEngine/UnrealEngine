@@ -6,6 +6,8 @@
 #include "SmartObjectRuntime.h"
 #include "SmartObjectBlueprintFunctionLibrary.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 struct FBlackboardKeySelector;
 struct FGameplayTagContainer;
 class UBlackboardComponent;
@@ -13,23 +15,23 @@ class AAIController;
 class UBTNode;
 struct FTargetingRequestHandle;
 
-UCLASS(meta = (ScriptName = "SmartObjectLibrary"))
-class SMARTOBJECTSMODULE_API USmartObjectBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "SmartObjectLibrary"))
+class USmartObjectBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(ReturnDisplayName="Claim Handle"))
-	static FSmartObjectClaimHandle GetValueAsSOClaimHandle(UBlackboardComponent* BlackboardComponent, const FName& KeyName);
+	static UE_API FSmartObjectClaimHandle GetValueAsSOClaimHandle(UBlackboardComponent* BlackboardComponent, const FName& KeyName);
 	
 	UFUNCTION(BlueprintCallable, Category = "SmartObject")
-	static void SetValueAsSOClaimHandle(UBlackboardComponent* BlackboardComponent, const FName& KeyName, FSmartObjectClaimHandle Value);
+	static UE_API void SetValueAsSOClaimHandle(UBlackboardComponent* BlackboardComponent, const FName& KeyName, FSmartObjectClaimHandle Value);
 	
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Is Valid (Smart Object Claim Handle)", ReturnDisplayName="Is Valid"))
 	static bool IsValidSmartObjectClaimHandle(const FSmartObjectClaimHandle Handle)	{ return Handle.IsValid(); }
 
 	/** Returns the invalid smart object claim handle. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "SmartObject", meta=(ReturnDisplayName="Invalid Claim Handle"))
-	static FSmartObjectClaimHandle SmartObjectClaimHandle_Invalid();
+	static UE_API FSmartObjectClaimHandle SmartObjectClaimHandle_Invalid();
 
 	/**
 	 * Adds to the simulation all smart objects for an actor or removes them according to 'bAdd'.
@@ -42,7 +44,7 @@ public:
 	 * @see SetSmartObjectEnabled, SetMultipleSmartObjectsEnabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(ReturnDisplayName="bSuccess"))
-	static bool AddOrRemoveSmartObject(UPARAM(DisplayName = "SmartObjectActor") AActor* SmartObject, UPARAM(DisplayName = "bAdd") const bool bEnabled);
+	static UE_API bool AddOrRemoveSmartObject(UPARAM(DisplayName = "SmartObjectActor") AActor* SmartObject, UPARAM(DisplayName = "bAdd") const bool bEnabled);
 
 	/**
 	 * Adds to the simulation all smart objects for multiple actors or removes them according to 'bAdd'.
@@ -55,7 +57,7 @@ public:
 	 * @see SetSmartObjectEnabled, SetMultipleSmartObjectsEnabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(ReturnDisplayName="bSuccess"))
-	static bool AddOrRemoveMultipleSmartObjects(const TArray<AActor*>& SmartObjectActors, const bool bAdd);
+	static UE_API bool AddOrRemoveMultipleSmartObjects(const TArray<AActor*>& SmartObjectActors, const bool bAdd);
 	
 	/**
 	 * Adds to the simulation all smart objects for an actor.
@@ -63,7 +65,7 @@ public:
 	 * @return True if the requested operation succeeded; false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(ReturnDisplayName="bSuccess"))
-	static bool AddSmartObject(AActor* SmartObjectActor);
+	static UE_API bool AddSmartObject(AActor* SmartObjectActor);
 
 	/**
 	 * Adds to the simulation all smart objects for multiple actors.
@@ -71,7 +73,7 @@ public:
 	 * @return True if the requested operation succeeded; false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(ReturnDisplayName="bSuccess"))
-	static bool AddMultipleSmartObjects(const TArray<AActor*>& SmartObjectActors);
+	static UE_API bool AddMultipleSmartObjects(const TArray<AActor*>& SmartObjectActors);
 
 	/**
 	 * Removes from the simulation all smart objects for an actor.
@@ -83,7 +85,7 @@ public:
 	 * @see SetSmartObjectEnabled, SetMultipleSmartObjectsEnabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(ReturnDisplayName="bSuccess"))
-	static bool RemoveSmartObject(AActor* SmartObjectActor);
+	static UE_API bool RemoveSmartObject(AActor* SmartObjectActor);
 
 	/**
 	 * Removes from the simulation all smart objects for multiple actors.
@@ -95,7 +97,7 @@ public:
 	 * @see SetSmartObjectEnabled, SetMultipleSmartObjectsEnabled
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(ReturnDisplayName="bSuccess"))
-	static bool RemoveMultipleSmartObjects(const TArray<AActor*>& SmartObjectActors);
+	static UE_API bool RemoveMultipleSmartObjects(const TArray<AActor*>& SmartObjectActors);
 
 	/**
 	 * Marks all smart objects for an actor as enabled or not according to 'bEnabled'. A smart object marked as Enabled is available for queries.
@@ -109,7 +111,7 @@ public:
 	 * @see AddOrRemoveSmartObject, AddOrRemoveMultipleSmartObjects, AddSmartObject, AddMultipleSmartObjects, RemoveSmartObject, RemoveMultipleSmartObjects
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(ReturnDisplayName="bSuccess"))
-	static bool SetSmartObjectEnabled(AActor* SmartObjectActor, const bool bEnabled);
+	static UE_API bool SetSmartObjectEnabled(AActor* SmartObjectActor, const bool bEnabled);
 
 	/**
 	 * Marks a smart object slot from a request result as claimed.
@@ -120,7 +122,7 @@ public:
 	 * @return A handle binding the claimed smart object, its slot and a user id.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta = (WorldContext = "WorldContextObject", ReturnDisplayName="Claim Handle"))
-	static FSmartObjectClaimHandle MarkSmartObjectSlotAsClaimed(UObject* WorldContextObject, const FSmartObjectSlotHandle SlotHandle, const AActor* UserActor = nullptr, ESmartObjectClaimPriority ClaimPriority = ESmartObjectClaimPriority::Normal);
+	static UE_API FSmartObjectClaimHandle MarkSmartObjectSlotAsClaimed(UObject* WorldContextObject, const FSmartObjectSlotHandle SlotHandle, const AActor* UserActor = nullptr, ESmartObjectClaimPriority ClaimPriority = ESmartObjectClaimPriority::Normal);
 
 	/**
 	 * Marks a previously claimed smart object slot as occupied.
@@ -130,7 +132,7 @@ public:
 	 * @return The base class pointer of the requested behavior definition class associated to the slot
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta = (WorldContext = "WorldContextObject"))
-	static const USmartObjectBehaviorDefinition* MarkSmartObjectSlotAsOccupied(UObject* WorldContextObject, const FSmartObjectClaimHandle ClaimHandle, TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass);
+	static UE_API const USmartObjectBehaviorDefinition* MarkSmartObjectSlotAsOccupied(UObject* WorldContextObject, const FSmartObjectClaimHandle ClaimHandle, TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass);
 
 	/**
 	 * Marks a claimed or occupied smart object as free.
@@ -139,7 +141,7 @@ public:
 	 * @return Whether the claim was successfully released or not
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta = (WorldContext = "WorldContextObject", ReturnDisplayName="bSuccess"))
-	static bool MarkSmartObjectSlotAsFree(UObject* WorldContextObject, const FSmartObjectClaimHandle ClaimHandle);
+	static UE_API bool MarkSmartObjectSlotAsFree(UObject* WorldContextObject, const FSmartObjectClaimHandle ClaimHandle);
 	
 	/**
 	 * Search a given Smart Object Component for slot candidates respecting the request criteria and selection conditions.
@@ -152,7 +154,7 @@ public:
 	 * @return True if at least one candidate was found.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = False, Category = "SmartObject", Meta = (ReturnDisplayName = "bSuccess"))
-	static bool FindSmartObjectsInComponent(const FSmartObjectRequestFilter& Filter, USmartObjectComponent* SmartObjectComponent, TArray<FSmartObjectRequestResult>& OutResults, const AActor* UserActor = nullptr);
+	static UE_API bool FindSmartObjectsInComponent(const FSmartObjectRequestFilter& Filter, USmartObjectComponent* SmartObjectComponent, TArray<FSmartObjectRequestResult>& OutResults, const AActor* UserActor = nullptr);
 
 	/**
 	 * Search a given Actor for slot candidates respecting the request criteria and selection conditions.
@@ -165,7 +167,7 @@ public:
 	 * @return True if at least one candidate was found.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = False, Category = "SmartObject", Meta = (ReturnDisplayName = "bSuccess"))
-	static bool FindSmartObjectsInActor(const FSmartObjectRequestFilter& Filter, AActor* SearchActor, TArray<FSmartObjectRequestResult>& OutResults, const AActor* UserActor = nullptr);
+	static UE_API bool FindSmartObjectsInActor(const FSmartObjectRequestFilter& Filter, AActor* SearchActor, TArray<FSmartObjectRequestResult>& OutResults, const AActor* UserActor = nullptr);
 
 	/**
 	 * Search the results of the given targeting handle request for smart objects that match the request criteria
@@ -179,7 +181,7 @@ public:
 	 * @return True if at least one candidate was found.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = False, Category = "SmartObject", Meta = (WorldContext="WorldContextObject", ReturnDisplayName = "bSuccess"))
-	static bool FindSmartObjectsInTargetingRequest(UObject* WorldContextObject, const FSmartObjectRequestFilter& Filter, const FTargetingRequestHandle TargetingHandle, TArray<FSmartObjectRequestResult>& OutResults, const AActor* UserActor = nullptr);
+	static UE_API bool FindSmartObjectsInTargetingRequest(UObject* WorldContextObject, const FSmartObjectRequestFilter& Filter, const FTargetingRequestHandle TargetingHandle, TArray<FSmartObjectRequestResult>& OutResults, const AActor* UserActor = nullptr);
 	
 	/**
 	 * Search list of specific actors (often from a physics query) for slot candidates respecting request criteria and selection conditions.
@@ -193,19 +195,19 @@ public:
 	 * @return True if at least one candidate was found.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = False, Category = "SmartObject", Meta = (WorldContext="WorldContextObject", ReturnDisplayName = "bSuccess"))
-	static bool FindSmartObjectsInList(UObject* WorldContextObject, const FSmartObjectRequestFilter& Filter, const TArray<AActor*>& ActorList, TArray<FSmartObjectRequestResult>& OutResults, const AActor* UserActor = nullptr);
+	static UE_API bool FindSmartObjectsInList(UObject* WorldContextObject, const FSmartObjectRequestFilter& Filter, const TArray<AActor*>& ActorList, TArray<FSmartObjectRequestResult>& OutResults, const AActor* UserActor = nullptr);
 	
 	/** Converts a SmartObjectClaimHandle value to a string */
 	UFUNCTION(BlueprintPure, Category = "Utilities|String", meta = (DisplayName = "To String (SmartObjectClaimHandle)", CompactNodeTitle = "->", BlueprintAutocast))
-	static FString Conv_SmartObjectClaimHandleToString(const FSmartObjectClaimHandle& Result);
+	static UE_API FString Conv_SmartObjectClaimHandleToString(const FSmartObjectClaimHandle& Result);
 	
 	/** Converts a SmartObjectRequestResult value to a string */
 	UFUNCTION(BlueprintPure, Category = "Utilities|String", meta = (DisplayName = "To String (SmartObjectRequestResult)", CompactNodeTitle = "->", BlueprintAutocast))
-	static FString Conv_SmartObjectRequestResultToString(const FSmartObjectRequestResult& Result);
+	static UE_API FString Conv_SmartObjectRequestResultToString(const FSmartObjectRequestResult& Result);
 
 	/** Converts a SmartObjectDefinition value to a string */
 	UFUNCTION(BlueprintPure, Category = "Utilities|String", meta = (DisplayName = "To String (SmartObjectDefinition)", CompactNodeTitle = "->", BlueprintAutocast))
-	static FString Conv_SmartObjectDefinitionToString(const USmartObjectDefinition* Definition);
+	static UE_API FString Conv_SmartObjectDefinitionToString(const USmartObjectDefinition* Definition);
 	
 	//
 	// FSmartObjectHandle operators
@@ -213,19 +215,19 @@ public:
 	
 	/** Converts a SmartObjectHandle value to a string */
 	UFUNCTION(BlueprintPure, Category = "Utilities|String", meta = (DisplayName = "To String (SmartObjectHandle)", CompactNodeTitle = "->", BlueprintAutocast))
-	static FString Conv_SmartObjectHandleToString(const FSmartObjectHandle& Handle);
+	static UE_API FString Conv_SmartObjectHandleToString(const FSmartObjectHandle& Handle);
 
 	/** Returns true if SmartObjectHandle A is NOT equal to SmartObjectHandle B (A != B) */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Not Equal (SmartObjectHandle)", CompactNodeTitle = "!=", ScriptMethod = "NotEqual", ScriptOperator = "!=", Keywords = "!= not equal"), Category = "SmartObjects")
-	static bool NotEqual_SmartObjectHandleSmartObjectHandle(const FSmartObjectHandle& A, const FSmartObjectHandle& B);
+	static UE_API bool NotEqual_SmartObjectHandleSmartObjectHandle(const FSmartObjectHandle& A, const FSmartObjectHandle& B);
 
 	/** Returns true if SmartObjectHandle A is equal to SmartObjectHandle B (A == B) */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Equal (SmartObjectHandle)", CompactNodeTitle = "==", ScriptMethod = "Equals", ScriptOperator = "==", Keywords = "== equal"), Category = "SmartObjects")
-	static bool Equal_SmartObjectHandleSmartObjectHandle(const FSmartObjectHandle& A, const FSmartObjectHandle& B);
+	static UE_API bool Equal_SmartObjectHandleSmartObjectHandle(const FSmartObjectHandle& A, const FSmartObjectHandle& B);
 
 	/** Returns true if the given handle is valid */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="SmartObjects", meta=(DisplayName="Is Valid (Smart Object Handle)", ReturnDisplayName = "Is Valid"))
-	static bool IsValidSmartObjectHandle(const FSmartObjectHandle& Handle);
+	static UE_API bool IsValidSmartObjectHandle(const FSmartObjectHandle& Handle);
 	
 	//
 	// FSmartObjectSlotHandle operators
@@ -233,19 +235,19 @@ public:
 	
 	/** Converts a SmartObjectSlotHandle value to a string */
 	UFUNCTION(BlueprintPure, Category = "Utilities|String", meta = (DisplayName = "To String (SmartObjectSlotHandle)", CompactNodeTitle = "->", BlueprintAutocast))
-	static FString Conv_SmartObjectSlotHandleToString(const FSmartObjectSlotHandle& Handle);
+	static UE_API FString Conv_SmartObjectSlotHandleToString(const FSmartObjectSlotHandle& Handle);
 	
 	/** Returns true if SmartObjectSlotHandle A is equal to SmartObjectSlotHandle B (A == B) */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Equal (SmartObjectSlotHandle)", CompactNodeTitle = "==", ScriptMethod = "Equals", ScriptOperator = "==", Keywords = "== equal"), Category = "SmartObjects")
-	static bool Equal_SmartObjectSlotHandleSmartObjectSlotHandle(const FSmartObjectSlotHandle& A, const FSmartObjectSlotHandle& B);
+	static UE_API bool Equal_SmartObjectSlotHandleSmartObjectSlotHandle(const FSmartObjectSlotHandle& A, const FSmartObjectSlotHandle& B);
 	
 	/** Returns true if SmartObjectSlotHandle A is NOT equal to SmartObjectSlotHandle B (A != B) */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Not Equal (SmartObjectSlotHandle)", CompactNodeTitle = "!=", ScriptMethod = "NotEqual", ScriptOperator = "!=", Keywords = "!= not equal"), Category = "SmartObjects")
-	static bool NotEqual_SmartObjectSlotHandleSmartObjectSlotHandle(const FSmartObjectSlotHandle& A, const FSmartObjectSlotHandle& B);
+	static UE_API bool NotEqual_SmartObjectSlotHandleSmartObjectSlotHandle(const FSmartObjectSlotHandle& A, const FSmartObjectSlotHandle& B);
 
 	/** Returns true if the given Smart Object Slot Handle is valid. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="SmartObjects", meta=(DisplayName="Is Valid (Smart Object Slot Handle)",  ReturnDisplayName = "Is Valid"))
-	static bool IsValidSmartObjectSlotHandle(const FSmartObjectSlotHandle& Handle);
+	static UE_API bool IsValidSmartObjectSlotHandle(const FSmartObjectSlotHandle& Handle);
 
 	/**
 	 * Marks all smart objects for a list of actors as enabled or not according to 'bEnabled'. A smart object marked as Enabled is available for queries.
@@ -259,11 +261,13 @@ public:
 	 * @see AddOrRemoveSmartObject, AddOrRemoveMultipleSmartObjects, AddSmartObject, AddMultipleSmartObjects, RemoveSmartObject, RemoveMultipleSmartObjects
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta = (DisplayName = "SetMultipleSmartObjectsEnabled", ReturnDisplayName="bSuccess"))
-	static bool SetMultipleSmartObjectsEnabled(const TArray<AActor*>& SmartObjectActors, const bool bEnabled);
+	static UE_API bool SetMultipleSmartObjectsEnabled(const TArray<AActor*>& SmartObjectActors, const bool bEnabled);
 
 	UFUNCTION(BlueprintCallable, Category = "AI|BehaviorTree", meta = (HidePin = "NodeOwner", DefaultToSelf = "NodeOwner", DisplayName = "Set Blackboard Value As Smart Object Claim Handle"))
-	static void SetBlackboardValueAsSOClaimHandle(UBTNode* NodeOwner, const FBlackboardKeySelector& Key, const FSmartObjectClaimHandle& Value);
+	static UE_API void SetBlackboardValueAsSOClaimHandle(UBTNode* NodeOwner, const FBlackboardKeySelector& Key, const FSmartObjectClaimHandle& Value);
 
 	UFUNCTION(BlueprintPure, Category = "AI|BehaviorTree", meta = (HidePin = "NodeOwner", DefaultToSelf = "NodeOwner", DisplayName = "Get Blackboard Value As Smart Object Claim Handle"))
-	static FSmartObjectClaimHandle GetBlackboardValueAsSOClaimHandle(UBTNode* NodeOwner, const FBlackboardKeySelector& Key);
+	static UE_API FSmartObjectClaimHandle GetBlackboardValueAsSOClaimHandle(UBTNode* NodeOwner, const FBlackboardKeySelector& Key);
 };
+
+#undef UE_API

@@ -6,7 +6,9 @@
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
 
-class STEAMSOCKETS_API FSteamSocketsModule : public IModuleInterface
+#define UE_API STEAMSOCKETS_API
+
+class FSteamSocketsModule : public IModuleInterface
 {
 public:
 
@@ -21,8 +23,8 @@ public:
 
 	// IModuleInterface
 
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	virtual bool SupportsDynamicReloading() override
 	{
@@ -45,3 +47,5 @@ private:
 	// Allows for easier configuration of which SteamSockets system to use.
 	bool bEnabled;
 };
+
+#undef UE_API

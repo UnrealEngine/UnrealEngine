@@ -8,11 +8,13 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshDeformFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBendWarpOptions
+struct FGeometryScriptBendWarpOptions
 {
 	GENERATED_BODY()
 public:
@@ -32,7 +34,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptTwistWarpOptions
+struct FGeometryScriptTwistWarpOptions
 {
 	GENERATED_BODY()
 public:
@@ -63,7 +65,7 @@ enum class EGeometryScriptFlareType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptFlareWarpOptions
+struct FGeometryScriptFlareWarpOptions
 {
 	GENERATED_BODY()
 public:
@@ -83,7 +85,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptPerlinNoiseLayerOptions
+struct FGeometryScriptPerlinNoiseLayerOptions
 {
 	GENERATED_BODY()
 public:
@@ -112,7 +114,7 @@ enum class EGeometryScriptMathWarpType : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMathWarpOptions
+struct FGeometryScriptMathWarpOptions
 {
 	GENERATED_BODY()
 public:
@@ -130,7 +132,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptPerlinNoiseOptions
+struct FGeometryScriptPerlinNoiseOptions
 {
 	GENERATED_BODY()
 public:
@@ -147,7 +149,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptIterativeMeshSmoothingOptions
+struct FGeometryScriptIterativeMeshSmoothingOptions
 {
 	GENERATED_BODY()
 public:
@@ -166,7 +168,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptDisplaceFromTextureOptions
+struct FGeometryScriptDisplaceFromTextureOptions
 {
 	GENERATED_BODY()
 public:
@@ -194,8 +196,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshDeformers"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshDeformFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshDeformers"))
+class UGeometryScriptLibrary_MeshDeformFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -205,7 +207,7 @@ public:
 	* The extents of the affected region can be controlled by the Options.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyBendWarpToMesh(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptBendWarpOptions Options,
@@ -219,7 +221,7 @@ public:
 	 * The extents of the affected region can be controlled by the Options.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyTwistWarpToMesh(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptTwistWarpOptions Options,
@@ -234,7 +236,7 @@ public:
 	* and the extents of the affected region can be controlled by the Options.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyFlareWarpToMesh(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptFlareWarpOptions Options,
@@ -250,7 +252,7 @@ public:
 	* currently a 1D or 2D sine-wave with arbitrary orientation may be selected by WarpType.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMathWarpToMesh(  
 		UDynamicMesh* TargetMesh, 
 		FTransform WarpOrientation,
@@ -264,7 +266,7 @@ public:
 	* the Options' EmptyBehavior will be followed.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyPerlinNoiseToMesh(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshSelection Selection,
@@ -277,7 +279,7 @@ public:
 	* the Options' EmptyBehavior will be followed.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyIterativeSmoothingToMesh(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshSelection Selection,
@@ -290,7 +292,7 @@ public:
 	 * the Options' EmptyBehavior will be followed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyDisplaceFromTextureMap(  
 		UDynamicMesh* TargetMesh, 
 		UTexture2D* Texture,
@@ -305,7 +307,7 @@ public:
 	 * @param Selection if non-empty, only the vertices identified by the selection will be displaced. The VectorList must still be the same size as the whole mesh, this is just a filter on which vertices are updated.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyDisplaceFromPerVertexVectors(  
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -314,3 +316,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

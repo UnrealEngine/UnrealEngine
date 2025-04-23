@@ -6,6 +6,8 @@
 
 #include "ReflexBlueprint.generated.h"
 
+#define UE_API REFLEX_API
+
 UENUM(BlueprintType)
 enum class EReflexMode : uint8
 {
@@ -15,28 +17,30 @@ enum class EReflexMode : uint8
 };
 
 
-UCLASS()
-class REFLEX_API UReflexBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UReflexBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 
 	UFUNCTION(BlueprintPure, Category="Reflex")
-	static bool GetReflexAvailable();
+	static UE_API bool GetReflexAvailable();
 
 	UFUNCTION(BlueprintCallable, Category="Reflex")
-	static void SetReflexMode(const EReflexMode Mode);
+	static UE_API void SetReflexMode(const EReflexMode Mode);
 	UFUNCTION(BlueprintPure, Category="Reflex")
-	static EReflexMode GetReflexMode();
+	static UE_API EReflexMode GetReflexMode();
 
 	UFUNCTION(BlueprintCallable, Category="Reflex")
-	static void SetFlashIndicatorEnabled(const bool bEnabled);
+	static UE_API void SetFlashIndicatorEnabled(const bool bEnabled);
 	UFUNCTION(BlueprintPure, Category="Reflex")
-	static bool GetFlashIndicatorEnabled();
+	static UE_API bool GetFlashIndicatorEnabled();
 	
 	UFUNCTION(BlueprintPure, Category="Reflex")
-	static float GetGameToRenderLatencyInMs();
+	static UE_API float GetGameToRenderLatencyInMs();
 	UFUNCTION(BlueprintPure, Category="Reflex")
-	static float GetGameLatencyInMs();
+	static UE_API float GetGameLatencyInMs();
 	UFUNCTION(BlueprintPure, Category="Reflex")
-	static float GetRenderLatencyInMs();
+	static UE_API float GetRenderLatencyInMs();
 };
+
+#undef UE_API

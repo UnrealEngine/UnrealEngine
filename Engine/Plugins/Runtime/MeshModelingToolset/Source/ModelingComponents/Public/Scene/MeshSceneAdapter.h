@@ -8,6 +8,8 @@
 #include "TransformSequence.h"
 #include "DynamicMesh/DynamicMesh3.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class AActor;
 class UActorComponent;
 class UStaticMesh;
@@ -35,7 +37,7 @@ enum class ESceneMeshType
  * a UStaticMesh asset, a FMeshDescription, a FDynamicMesh3, and so on.
  * (Currently only UStaticMesh is supported)
  */
-struct MODELINGCOMPONENTS_API FMeshTypeContainer
+struct FMeshTypeContainer
 {
 	/** raw pointer to the Mesh, used as a key to identify this mesh in various maps/etc */
 	void* MeshPointer = nullptr;
@@ -104,7 +106,7 @@ class IMeshSpatialWrapper;
 /**
  * FMeshSceneRayHit is returned by various ray-intersection functions below
  */
-struct MODELINGCOMPONENTS_API FMeshSceneRayHit
+struct FMeshSceneRayHit
 {
 	// world ray that was cast, stored here for convenience
 	FRay3d Ray;
@@ -132,7 +134,7 @@ struct MODELINGCOMPONENTS_API FMeshSceneRayHit
 /**
  * Abstract interface to a spatial data structure for a mesh
  */
-class MODELINGCOMPONENTS_API IMeshSpatialWrapper
+class IMeshSpatialWrapper
 {
 public:
 	virtual ~IMeshSpatialWrapper() {}
@@ -207,7 +209,7 @@ enum class EActorMeshComponentType
  * however in some cases a Component generates multiple FActorChildMesh (eg an InstancedStaticMeshComponent),
  * and potentially some Actors may store/represent a Mesh directly (no examples currently).
  */
-struct MODELINGCOMPONENTS_API FActorChildMesh
+struct FActorChildMesh
 {
 public:
 	FActorChildMesh() {}
@@ -237,7 +239,7 @@ public:
  * of any child StaticMeshComponents or other mesh Components that can be identified and represented.
  * Note that ChildActorComponents will be flatted into the parent Actor.
  */
-struct MODELINGCOMPONENTS_API FActorAdapter
+struct FActorAdapter
 {
 public:
 	FActorAdapter() {}
@@ -263,7 +265,7 @@ public:
  * Currently this builds an AABBTree and FastWindingTree for each unique Mesh, and
  * supports various queries based on those data structures.
  */
-class MODELINGCOMPONENTS_API FMeshSceneAdapter
+class FMeshSceneAdapter
 {
 public:
 	virtual ~FMeshSceneAdapter() {}
@@ -279,13 +281,13 @@ public:
 	/** 
 	 * Add the given Actors to the Mesh Scene 
 	 */
-	void AddActors(const TArray<AActor*>& ActorsSetIn);
+	UE_API void AddActors(const TArray<AActor*>& ActorsSetIn);
 
 	/** 
 	 * Add the given Components to the Mesh Scene.
 	 * If multiple Components from the same Actor are passed in, duplicate FActorAdapters will be created
 	 */
-	void AddComponents(const TArray<UActorComponent*>& ComponentSetIn);
+	UE_API void AddComponents(const TArray<UActorComponent*>& ComponentSetIn);
 
 	/**
 	 * Generate a new mesh that "caps" the mesh scene on the bottom. This can be used in cases where
@@ -295,25 +297,25 @@ public:
 	 * @param BaseHeight the height in world units from the bounding-box MinZ to consider as part of the "base".
 	 * @param ExtrudeHeight height in world units to extrude the generated base. Positive is in +Z direction. If zero, an open-boundary polygon is generated instead.
 	 */
-	void GenerateBaseClosingMesh(double BaseHeight = 1.0, double ExtrudeHeight = 0.0);
+	UE_API void GenerateBaseClosingMesh(double BaseHeight = 1.0, double ExtrudeHeight = 0.0);
 
 	/**
 	 * Build the Mesh Scene. This must be called after the functions above, and before any queries below can be run.
 	 */
-	void Build(const FMeshSceneAdapterBuildOptions& BuildOptions);
+	UE_API void Build(const FMeshSceneAdapterBuildOptions& BuildOptions);
 
 	/** 
 	 * Precompute data structures that accelerate spatial evaluation queries. Precondition for calling FastWindingNumber() and FindNearestRayIntersection().
 	 * This can be called after Build() has completed
 	 */
-	virtual void BuildSpatialEvaluationCache();
+	UE_API virtual void BuildSpatialEvaluationCache();
 
 	/**
 	 * Update the transforms on all the Components in the current Mesh Scene. Requires that Build() has been called.
 	 * This will invalidate any existing SpatialEvaluationCache
 	 * @param bRebuildSpatialCache if true, rebuild the SpatialEvaluationCache
 	 */
-	void FastUpdateTransforms(bool bRebuildSpatialCache);
+	UE_API void FastUpdateTransforms(bool bRebuildSpatialCache);
 
 
 	//
@@ -321,7 +323,7 @@ public:
 	//
 
 	/** @return bounding box for the Actor set */
-	virtual FAxisAlignedBox3d GetBoundingBox();
+	UE_API virtual FAxisAlignedBox3d GetBoundingBox();
 
 	/**
 	 * Statistics about the Mesh Scene returned by GetGeometryStatistics()
@@ -336,32 +338,32 @@ public:
 	};
 
 	/** @return bounding box for the Actor set */
-	virtual void GetGeometryStatistics(FStatistics& StatsOut);
+	UE_API virtual void GetGeometryStatistics(FStatistics& StatsOut);
 
 	/** @return a set of points on the surface of the meshes, can be used to initialize the MarchingCubes mesher */
-	virtual void CollectMeshSeedPoints(TArray<FVector3d>& PointsOut);
+	UE_API virtual void CollectMeshSeedPoints(TArray<FVector3d>& PointsOut);
 
 	/** 
 	 * @return FastWindingNumber computed at WorldPoint across all mesh Actors/Components 
 	 * @param bFastEarlyOutIfPossible if true, then if any Mesh Scene Element returns a Winding Number of 1, the function returns immediately
 	 */
-	virtual double FastWindingNumber(const FVector3d& WorldPoint, bool bFastEarlyOutIfPossible = true);
+	UE_API virtual double FastWindingNumber(const FVector3d& WorldPoint, bool bFastEarlyOutIfPossible = true);
 
 	/** 
 	 * Intersect the given Ray with the MeshScene and find the nearest mesh hit
 	 * @param HitResultOut ray-intersection information will be returned here
 	 * @return true if hit was found and HitResultOut is initialized
 	 */
-	virtual bool FindNearestRayIntersection(const FRay3d& WorldRay, FMeshSceneRayHit& HitResultOut);
+	UE_API virtual bool FindNearestRayIntersection(const FRay3d& WorldRay, FMeshSceneRayHit& HitResultOut);
 
 	/** Append all instance triangles to a single mesh. May be **very** large. */
-	virtual void GetAccumulatedMesh(FDynamicMesh3& AccumMesh);
+	UE_API virtual void GetAccumulatedMesh(FDynamicMesh3& AccumMesh);
 
 	/** Get all world-space bounding boxes for all Scene Meshes */
-	virtual void GetMeshBoundingBoxes(TArray<FAxisAlignedBox3d>& Bounds);
+	UE_API virtual void GetMeshBoundingBoxes(TArray<FAxisAlignedBox3d>& Bounds);
 
 	/** @return world-space bounding box for the Scene Mesh of the specified Component and ComponentIndex. Requires that SpatialEvaluationCache is available. */
-	virtual FAxisAlignedBox3d GetMeshBoundingBox(UActorComponent* Component, int32 ComponentIndex = -1);
+	UE_API virtual FAxisAlignedBox3d GetMeshBoundingBox(UActorComponent* Component, int32 ComponentIndex = -1);
 
 	/**
 	 * Run a custom query across all world-transformed scene mesh vertices. Requires that SpatialEvaluationCache is available.
@@ -376,7 +378,7 @@ public:
 	 * @param MeshFilterFunc called once for each scene mesh, with unique MeshIndex per scene mesh. Return false to skip this scene mesh.
 	 * @param PerVertexFunc called for each worldspace-transformed scene mesh vertex. Return false to terminate enumeration over this scene mesh.
 	 */
-	virtual void ParallelMeshVertexEnumeration(
+	UE_API virtual void ParallelMeshVertexEnumeration(
 		TFunctionRef<bool(int32 NumMeshes)> InitializeFunc,
 		TFunctionRef<bool(int32 MeshIndex, AActor* SourceActor, const FActorChildMesh* ChildMeshInfo, const FAxisAlignedBox3d& WorldBounds)> MeshFilterFunc,
 		TFunctionRef<bool(int32 MeshIndex, AActor* SourceActor, const FActorChildMesh* ChildMeshInfo, const FVector3d& WorldPos)> PerVertexFunc,
@@ -386,10 +388,10 @@ public:
 	/**
 	 * Run a custom query across all scene actor child meshes.
 	 */
-	virtual void ProcessActorChildMeshes(TFunctionRef<void(const FActorAdapter* ActorAdapter, const FActorChildMesh* ChildMesh)> ProcessFunc);
+	UE_API virtual void ProcessActorChildMeshes(TFunctionRef<void(const FActorAdapter* ActorAdapter, const FActorChildMesh* ChildMesh)> ProcessFunc);
 
 	/** Whether valid actors/components were added to the scene representation */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 protected:
 	// top-level list of ActorAdapters, which represent each Actor and set of Components
@@ -437,13 +439,13 @@ protected:
 	// Unique set of spatial data structure query interfaces, one for each Mesh object, which is identified by void* pointer
 	TMap<void*, TSharedPtr<FSpatialWrapperInfo>> SpatialAdapters;
 
-	void InitializeSpatialWrappers(const TArray<FActorAdapter*>& NewItemsToProcess);
+	UE_API void InitializeSpatialWrappers(const TArray<FActorAdapter*>& NewItemsToProcess);
 
 	bool bSceneIsAllSolids = false;
 
-	void UpdateActorBounds(FActorAdapter& Actor);
+	UE_API void UpdateActorBounds(FActorAdapter& Actor);
 
-	void Build_FullDecompose(const FMeshSceneAdapterBuildOptions& BuildOptions);
+	UE_API void Build_FullDecompose(const FMeshSceneAdapterBuildOptions& BuildOptions);
 
 
 	// FSpatialCacheInfo represents a unique scene mesh with spatial data structure
@@ -465,3 +467,5 @@ protected:
 
 }
 }
+
+#undef UE_API

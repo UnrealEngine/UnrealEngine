@@ -20,7 +20,7 @@ class UAsyncMessageBindingEndpointInterface : public UInterface
  * Interface to implement which will allow users to specify which binding endpoint
  * should be used in any script functions for the async message system.
  */
-class ASYNCMESSAGESYSTEM_API IAsyncMessageBindingEndpointInterface
+class IAsyncMessageBindingEndpointInterface
 {
 	GENERATED_BODY()
 

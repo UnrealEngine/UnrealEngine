@@ -10,6 +10,8 @@
 #include "PropertySets/WeightMapSetProperties.h"
 #include "BaseMeshProcessingTool.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 // predeclarations
 struct FMeshDescription;
 class UDynamicMeshComponent;
@@ -22,15 +24,15 @@ using UE::Geometry::FIndexedWeightMap1f;
 /**
  * ToolBuilder for UBaseMeshProcessingTool
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UBaseMeshProcessingToolBuilder : public USingleTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UBaseMeshProcessingToolBuilder : public USingleTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual bool RequiresInputSelection() const override { return false; }
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 
 public:
@@ -39,7 +41,7 @@ public:
 	virtual UBaseMeshProcessingTool* MakeNewToolInstance(UObject* Outer) const { check(false); return nullptr; }
 
 protected:
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -75,8 +77,8 @@ protected:
  *     before being sent into the computation. Scaling factor (eg for scaling UI constants) can be accessed via GetScaleNormalizationFactor()
  *
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UBaseMeshProcessingTool : public USingleTargetWithSelectionTool, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UBaseMeshProcessingTool : public USingleTargetWithSelectionTool, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 protected:
@@ -88,15 +90,15 @@ public:
 	// InteractiveTool API - generally does not need to be modified by subclasses
 	//
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
-	virtual bool HasAccept() const override;
-	virtual bool CanAccept() const override;
+	UE_API virtual bool HasAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
 
 protected:
@@ -129,10 +131,10 @@ protected:
 	//
 
 	/** @return text string shown to user for Accept Transaction that updates input mesh. Subclass should override. */
-	virtual FText GetToolMessageString() const;
+	UE_API virtual FText GetToolMessageString() const;
 
 	/** @return text string shown to user for Accept Transaction that updates input mesh. Subclass should override. */
-	virtual FText GetAcceptTransactionName() const;
+	UE_API virtual FText GetAcceptTransactionName() const;
 
 	/** This function is called during ::Setup() to allow subclass to register property sets, before kicking off initial computation */
 	virtual void InitializeProperties() {}
@@ -166,9 +168,9 @@ protected:
 	}
 
 	/** Call this function to update optional property sets visibility. Should call base implementation */
-	virtual void UpdateOptionalPropertyVisibility();
+	UE_API virtual void UpdateOptionalPropertyVisibility();
 
-	virtual void AddOptionalPropertySet(UInteractiveToolPropertySet* PropSet, 
+	UE_API virtual void AddOptionalPropertySet(UInteractiveToolPropertySet* PropSet, 
 		TUniqueFunction<bool()> VisibilityFunc, 
 		TUniqueFunction<void()> OnModifiedFunc,
 		bool bChangeInvalidatesResult);
@@ -182,8 +184,8 @@ protected:
 	};
 
 	TArray<FOptionalPropertySet> OptionalProperties;
-	virtual void OnOptionalPropSetModified(int32 Index);
-	virtual void SavePropertySets();
+	UE_API virtual void OnOptionalPropSetModified(int32 Index);
+	UE_API virtual void SavePropertySets();
 
 
 	// Preview object holds temporary Actor with preview mesh component
@@ -197,8 +199,8 @@ protected:
 private:
 	bool bResultValid = false;
 protected:
-	virtual void InvalidateResult();
-	virtual void UpdateResult();
+	UE_API virtual void InvalidateResult();
+	UE_API virtual void UpdateResult();
 
 
 	//
@@ -227,7 +229,7 @@ protected:
 	virtual bool RequiresInitialVtxNormals() const { return false; }
 
 	/** @return calculated base normals. This pointer does not change for the lifetime of the Tool. */
-	TSharedPtr<FMeshNormals>& GetInitialVtxNormals();
+	UE_API TSharedPtr<FMeshNormals>& GetInitialVtxNormals();
 
 private:
 	TSharedPtr<FMeshNormals> InitialVtxNormals;
@@ -246,7 +248,7 @@ protected:
 	virtual bool RequiresInitialBoundaryLoops() const { return false; }
 
 	/** @return calculated base normals. This pointer does not change for the lifetime of the Tool. */
-	TSharedPtr<FMeshBoundaryLoops>& GetInitialBoundaryLoops();
+	UE_API TSharedPtr<FMeshBoundaryLoops>& GetInitialBoundaryLoops();
 
 private:
 	TSharedPtr<FMeshBoundaryLoops> InitialBoundaryLoops;
@@ -269,16 +271,16 @@ protected:
 		return PropSet;
 	}
 
-	virtual void SetupWeightMapPropertySet(UWeightMapSetProperties* Properties);
+	UE_API virtual void SetupWeightMapPropertySet(UWeightMapSetProperties* Properties);
 
-	bool HasActiveWeightMap() const;
-	TSharedPtr<FIndexedWeightMap1f>& GetActiveWeightMap();
+	UE_API bool HasActiveWeightMap() const;
+	UE_API TSharedPtr<FIndexedWeightMap1f>& GetActiveWeightMap();
 
 private:
 	TWeakObjectPtr<UWeightMapSetProperties> WeightMapPropertySet;
 	TUniqueFunction<bool()> WeightMapPropertySetVisibleFunc;
 	TSharedPtr<FIndexedWeightMap1f> ActiveWeightMap;
-	void OnSelectedWeightMapChanged(bool bInvalidate);
+	UE_API void OnSelectedWeightMapChanged(bool bInvalidate);
 
 
 
@@ -304,3 +306,5 @@ private:
 	// transform that does the opposite of scale/translate so that mesh stays in the right spot on screen
 	FTransform OverrideTransform;
 };
+
+#undef UE_API

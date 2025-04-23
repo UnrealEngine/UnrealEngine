@@ -7,6 +7,8 @@
 #include "Chaos/GeometryParticlesfwd.h"
 #include "BuoyancyManager.generated.h"
 
+#define UE_API WATER_API
+
 namespace EEndPlayReason { enum Type : int; }
 struct FBuoyancyComponentAsyncAux;
 struct FBuoyancyManagerAsyncInput;
@@ -29,27 +31,27 @@ private:
 	TMap<Chaos::FUniqueIdx, TUniquePtr<FBuoyancyComponentAsyncAux>> BuoyancyComponentToAux_Internal;
 };
 
-UCLASS()
-class WATER_API ABuoyancyManager : public AActor
+UCLASS(MinimalAPI)
+class ABuoyancyManager : public AActor
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
-	static ABuoyancyManager* Get(const UObject* WorldContextObject);
+	static UE_API ABuoyancyManager* Get(const UObject* WorldContextObject);
 
 	UFUNCTION()
-	static bool GetBuoyancyComponentManager(const UObject* WorldContextObject, ABuoyancyManager*& Manager);
+	static UE_API bool GetBuoyancyComponentManager(const UObject* WorldContextObject, ABuoyancyManager*& Manager);
 
-	void OnCreatePhysics(UActorComponent* Component);
-	void OnDestroyPhysics(UActorComponent* Component);
+	UE_API void OnCreatePhysics(UActorComponent* Component);
+	UE_API void OnDestroyPhysics(UActorComponent* Component);
 
-	void ClearAsyncInputs(UBuoyancyComponent* Component);
+	UE_API void ClearAsyncInputs(UBuoyancyComponent* Component);
 
-	void Register(UBuoyancyComponent* BuoyancyComponent);
-	void Unregister(UBuoyancyComponent* BuoyancyComponent);
+	UE_API void Register(UBuoyancyComponent* BuoyancyComponent);
+	UE_API void Unregister(UBuoyancyComponent* BuoyancyComponent);
 
-	void Update(FPhysScene* PhysScene, float DeltaTime);
+	UE_API void Update(FPhysScene* PhysScene, float DeltaTime);
 
 #if WITH_EDITOR
 	// Prevent import/export of buoyancy manager actors since they should be transient and are always spawned when the map is loaded.
@@ -60,9 +62,9 @@ public:
 	virtual bool IsSelectable() const override { return false; }
 #endif // WITH_EDITOR
 private:
-	void InitializeAsyncAux(UBuoyancyComponent* Component);
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API void InitializeAsyncAux(UBuoyancyComponent* Component);
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	TSet<const UPrimitiveComponent*> PhysicsInitializedSimulatingComponents;
 
@@ -83,3 +85,5 @@ private:
 	FDelegateHandle OnDestroyDelegateHandle;
 	FDelegateHandle OnPhysScenePreTickHandle;
 };
+
+#undef UE_API

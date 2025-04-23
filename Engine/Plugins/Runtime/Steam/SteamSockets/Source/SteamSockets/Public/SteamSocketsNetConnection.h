@@ -5,14 +5,16 @@
 #include "Engine/NetConnection.h"
 #include "SteamSocketsNetConnection.generated.h"
 
+#define UE_API STEAMSOCKETS_API
+
 // Forward declare some types for functional type arguments
 class FSocket;
 class UNetDriver;
 class FInternetAddr;
 class FSteamSocket;
 
-UCLASS(transient, config=Engine)
-class STEAMSOCKETS_API USteamSocketsNetConnection : public UNetConnection
+UCLASS(MinimalAPI, transient, config=Engine)
+class USteamSocketsNetConnection : public UNetConnection
 {
 	GENERATED_BODY()
 
@@ -25,20 +27,20 @@ public:
 	}
 
 	//~ Begin NetConnection Interface
-	virtual void CleanUp() override;
-	virtual void InitBase(UNetDriver* InDriver, FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
-	virtual void InitRemoteConnection(UNetDriver* InDriver, FSocket* InSocket, const FURL& InURL, const FInternetAddr& InRemoteAddr, 
+	UE_API virtual void CleanUp() override;
+	UE_API virtual void InitBase(UNetDriver* InDriver, FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
+	UE_API virtual void InitRemoteConnection(UNetDriver* InDriver, FSocket* InSocket, const FURL& InURL, const FInternetAddr& InRemoteAddr, 
 		EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
-	virtual void InitLocalConnection(UNetDriver* InDriver, FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
-	virtual void LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& Traits) override;
-	FString LowLevelGetRemoteAddress(bool bAppendPort=false) override;
-	FString LowLevelDescribe() override;
+	UE_API virtual void InitLocalConnection(UNetDriver* InDriver, FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
+	UE_API virtual void LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& Traits) override;
+	UE_API FString LowLevelGetRemoteAddress(bool bAppendPort=false) override;
+	UE_API FString LowLevelDescribe() override;
 	//~ End NetConnection Interface
 
 private:
 	const FSteamSocket* GetRawSocket() const { return ConnectionSocket; }
 
-	void HandleRecvMessage(void* InData, int32 SizeOfData, const FInternetAddr* InFormattedAddress);
+	UE_API void HandleRecvMessage(void* InData, int32 SizeOfData, const FInternetAddr* InFormattedAddress);
 
 	void FlagForHandshake() { bInConnectionlessHandshake = true; }
 
@@ -49,3 +51,5 @@ private:
 
 	friend class USteamSocketsNetDriver;
 };
+
+#undef UE_API

@@ -13,6 +13,8 @@
 
 #include "ModelingObjectsCreationAPI.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 
 class UInteractiveToolManager;
 class AActor;
@@ -78,11 +80,11 @@ enum class ECreateObjectTypeHint : uint8
  * The definition of a "mesh object" is implementation-specific.
  */
 USTRUCT(Blueprintable)
-struct MODELINGCOMPONENTS_API FCreateMeshObjectParams
+struct FCreateMeshObjectParams
 {
 	// @param bConstructWithDefaultModelingComponentSettings	Whether to initialize with the default project settings.
 	// Note the modeling component settings will not be used if the CVar "modeling.CreateMesh.IgnoreProjectSettings" is enabled
-	FCreateMeshObjectParams(bool bConstructWithDefaultModelingComponentSettings = true);
+	UE_API FCreateMeshObjectParams(bool bConstructWithDefaultModelingComponentSettings = true);
 
 	GENERATED_BODY()
 
@@ -193,9 +195,9 @@ struct MODELINGCOMPONENTS_API FCreateMeshObjectParams
 	TOptional<FMeshDescription> MeshDescription;
 	TOptional<UE::Geometry::FDynamicMesh3> DynamicMesh;
 
-	void SetMesh(FMeshDescription&& MeshDescriptionIn);
-	void SetMesh(const UE::Geometry::FDynamicMesh3* DynamicMeshIn);
-	void SetMesh(UE::Geometry::FDynamicMesh3&& DynamicMeshIn);
+	UE_API void SetMesh(FMeshDescription&& MeshDescriptionIn);
+	UE_API void SetMesh(const UE::Geometry::FDynamicMesh3* DynamicMeshIn);
+	UE_API void SetMesh(UE::Geometry::FDynamicMesh3&& DynamicMeshIn);
 
 };
 
@@ -205,7 +207,7 @@ struct MODELINGCOMPONENTS_API FCreateMeshObjectParams
  * to indicate success/failure and provide information about created mesh objects
  */
 USTRUCT(BlueprintType)
-struct MODELINGCOMPONENTS_API FCreateMeshObjectResult
+struct FCreateMeshObjectResult
 {
 	GENERATED_BODY()
 
@@ -245,7 +247,7 @@ struct MODELINGCOMPONENTS_API FCreateMeshObjectResult
  * In the UE Editor this is generally a UTexture2D
  */
 USTRUCT(Blueprintable)
-struct MODELINGCOMPONENTS_API FCreateTextureObjectParams
+struct FCreateTextureObjectParams
 {
 	GENERATED_BODY()
 
@@ -298,7 +300,7 @@ struct MODELINGCOMPONENTS_API FCreateTextureObjectParams
  * to indicate success/failure and provide information about created texture objects
  */
 USTRUCT(BlueprintType)
-struct MODELINGCOMPONENTS_API FCreateTextureObjectResult
+struct FCreateTextureObjectResult
 {
 	GENERATED_BODY()
 
@@ -324,7 +326,7 @@ struct MODELINGCOMPONENTS_API FCreateTextureObjectResult
  * UModelingObjectsCreationAPI::CreateMaterialObject().
  */
 USTRUCT(Blueprintable)
-struct MODELINGCOMPONENTS_API FCreateMaterialObjectParams
+struct FCreateMaterialObjectParams
 {
 	GENERATED_BODY()
 
@@ -366,7 +368,7 @@ struct MODELINGCOMPONENTS_API FCreateMaterialObjectParams
  * to indicate success/failure and provide information about created texture objects
  */
 USTRUCT(BlueprintType)
-struct MODELINGCOMPONENTS_API FCreateMaterialObjectResult
+struct FCreateMaterialObjectResult
 {
 	GENERATED_BODY()
 
@@ -390,7 +392,7 @@ struct MODELINGCOMPONENTS_API FCreateMaterialObjectResult
  * UModelingObjectsCreationAPI::CreateNewActor().
  */
 USTRUCT(Blueprintable)
-struct MODELINGCOMPONENTS_API FCreateActorParams
+struct FCreateActorParams
 {
 	GENERATED_BODY()
 	
@@ -432,7 +434,7 @@ struct MODELINGCOMPONENTS_API FCreateActorParams
  * to indicate success/failure and provide information about created actors
  */
 USTRUCT(BlueprintType)
-struct MODELINGCOMPONENTS_API FCreateActorResult
+struct FCreateActorResult
 {
 	GENERATED_BODY()
 
@@ -453,7 +455,7 @@ struct MODELINGCOMPONENTS_API FCreateActorResult
  * UModelingObjectsCreationAPI::CreateNewComponentOnActor().
  */
 USTRUCT(BlueprintType)
-struct MODELINGCOMPONENTS_API FCreateComponentParams
+struct FCreateComponentParams
 {
 	GENERATED_BODY()
 
@@ -483,7 +485,7 @@ struct MODELINGCOMPONENTS_API FCreateComponentParams
  * to indicate success/failure and provide information about created components
  */
 USTRUCT(BlueprintType)
-struct MODELINGCOMPONENTS_API FCreateComponentResult
+struct FCreateComponentResult
 {
 	GENERATED_BODY()
 
@@ -519,8 +521,8 @@ struct MODELINGCOMPONENTS_API FCreateComponentResult
  * 
  * See UEditorModelingObjectsCreationAPI for an example implementation suitable for in-Editor use.
  */
-UCLASS(Abstract, BlueprintType)
-class MODELINGCOMPONENTS_API UModelingObjectsCreationAPI : public UObject
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class UModelingObjectsCreationAPI : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -659,3 +661,5 @@ MODELINGCOMPONENTS_API FString GetComponentAssetBaseName(
 
 }
 }
+
+#undef UE_API

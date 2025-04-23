@@ -6,6 +6,8 @@
 #include "Selections/GeometrySelection.h"
 #include "Selection/GeometrySelector.h"		// for FGeometryIdentifier
 
+#define UE_API MODELINGCOMPONENTS_API
+
 
 /**
  * Base interface intended to be implemented by FToolCommandChange subclasses that represent 
@@ -15,7 +17,7 @@
  * as the UObject target, will call UGeometrySelectionManager::ApplyChange(), which then in turn
  * will call IGeometrySelectionChange::ApplyChange()
  */
-class MODELINGCOMPONENTS_API IGeometrySelectionChange
+class IGeometrySelectionChange
 {
 public:
 	using FGeometrySelection = UE::Geometry::FGeometrySelection;
@@ -34,27 +36,27 @@ public:
 /**
  * FGeometrySelectionDeltaChange stores a Remove-then-Add change in a FGeometrySelection.
  */
-class MODELINGCOMPONENTS_API FGeometrySelectionDeltaChange : public FToolCommandChange, public IGeometrySelectionChange
+class FGeometrySelectionDeltaChange : public FToolCommandChange, public IGeometrySelectionChange
 {
 public:
 	FGeometryIdentifier Identifier;
 	FGeometrySelectionDelta Delta;
 
 	/** Makes the change to the object */
-	virtual void Apply(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
 
 	/** Reverts change to the object */
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 
 	/** Describes this change (for debugging) */
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 
 	/** Change has expired if the SelectionManager no longer exists */
-	virtual bool HasExpired(UObject* Object) const override;
+	UE_API virtual bool HasExpired(UObject* Object) const override;
 
 	virtual FGeometryIdentifier GetIdentifier() const override { return Identifier;	}
-	virtual void ApplyChange(FGeometrySelectionEditor* Editor, FGeometrySelectionDelta& ApplyDelta) override;
-	virtual void RevertChange(FGeometrySelectionEditor* Editor, FGeometrySelectionDelta& RevertDelta) override;
+	UE_API virtual void ApplyChange(FGeometrySelectionEditor* Editor, FGeometrySelectionDelta& ApplyDelta) override;
+	UE_API virtual void RevertChange(FGeometrySelectionEditor* Editor, FGeometrySelectionDelta& RevertDelta) override;
 };
 
 
@@ -63,7 +65,7 @@ public:
  * FGeometrySelectionReplaceChange stores a full replacement of a FGeometrySelection,
  * ie full copies of the selection set before and after the change
  */
-class MODELINGCOMPONENTS_API FGeometrySelectionReplaceChange : public FToolCommandChange, public IGeometrySelectionChange
+class FGeometrySelectionReplaceChange : public FToolCommandChange, public IGeometrySelectionChange
 {
 public:
 	FGeometryIdentifier Identifier;
@@ -71,18 +73,20 @@ public:
 	FGeometrySelection After;
 
 	/** Makes the change to the object */
-	virtual void Apply(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
 
 	/** Reverts change to the object */
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 
 	/** Describes this change (for debugging) */
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 
 	/** Change has expired if the SelectionManager no longer exists */
-	virtual bool HasExpired(UObject* Object) const override;
+	UE_API virtual bool HasExpired(UObject* Object) const override;
 
 	virtual FGeometryIdentifier GetIdentifier() const override { return Identifier;	}
-	virtual void ApplyChange(FGeometrySelectionEditor* Editor, FGeometrySelectionDelta& ApplyDelta) override;
-	virtual void RevertChange(FGeometrySelectionEditor* Editor, FGeometrySelectionDelta& RevertDelta) override;
+	UE_API virtual void ApplyChange(FGeometrySelectionEditor* Editor, FGeometrySelectionDelta& ApplyDelta) override;
+	UE_API virtual void RevertChange(FGeometrySelectionEditor* Editor, FGeometrySelectionDelta& RevertDelta) override;
 };
+
+#undef UE_API

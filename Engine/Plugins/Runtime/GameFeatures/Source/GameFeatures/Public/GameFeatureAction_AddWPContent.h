@@ -6,6 +6,8 @@
 
 #include "GameFeatureAction_AddWPContent.generated.h"
 
+#define UE_API GAMEFEATURES_API
+
 class UGameFeatureData;
 class IPlugin;
 class FContentBundleClient;
@@ -14,17 +16,17 @@ class UContentBundleDescriptor;
 /**
  *
  */
-UCLASS(meta = (DisplayName = "Add World Partition Content (Content Bundle)"))
-class GAMEFEATURES_API UGameFeatureAction_AddWPContent : public UGameFeatureAction
+UCLASS(MinimalAPI, meta = (DisplayName = "Add World Partition Content (Content Bundle)"))
+class UGameFeatureAction_AddWPContent : public UGameFeatureAction
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	//~ Begin UGameFeatureAction interface
-	virtual void OnGameFeatureRegistering() override;
-	virtual void OnGameFeatureUnregistering() override;
-	virtual void OnGameFeatureActivating() override;
-	virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
+	UE_API virtual void OnGameFeatureRegistering() override;
+	UE_API virtual void OnGameFeatureUnregistering() override;
+	UE_API virtual void OnGameFeatureActivating() override;
+	UE_API virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
 	//~ End UGameFeatureAction interface
 
 	const UContentBundleDescriptor* GetContentBundleDescriptor() const { return ContentBundleDescriptor; }
@@ -35,3 +37,5 @@ private:
 
 	TSharedPtr<FContentBundleClient> ContentBundleClient;
 };
+
+#undef UE_API

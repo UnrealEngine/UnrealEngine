@@ -8,10 +8,12 @@
 
 #include "MeshGeodesicFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshGeodesic"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshGeodesicFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshGeodesic"))
+class UGeometryScriptLibrary_MeshGeodesicFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -28,7 +30,7 @@ public:
 	* @param bFoundErrors will be false on success.  
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshGeodesic", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetShortestVertexPath(
 		UDynamicMesh* TargetMesh,
 		int32 StartVertexID,
@@ -51,7 +53,7 @@ public:
 	*       If the provided coordinates are invalid, the value (1/3, 1/3, 1/3) will be used.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshGeodesic", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetShortestSurfacePath(
 		UDynamicMesh* TargetMesh,
 		int32 StartTriangleID,
@@ -77,7 +79,7 @@ public:
 	*       Also, if the direction vector is nearly zero, the up-vector will be used. 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshGeodesic", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CreateSurfacePath(
 		UDynamicMesh* TargetMesh,
 		FVector Direction,
@@ -89,3 +91,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

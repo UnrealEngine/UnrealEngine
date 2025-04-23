@@ -6,26 +6,28 @@
 #include "GameplayBehavior.h"
 #include "GameplayBehavior_BehaviorTree.generated.h"
 
+#define UE_API GAMEPLAYBEHAVIORSMODULE_API
+
 class UBehaviorTree;
 class AAIController;
 
 /** NOTE: this behavior works only for AIControlled pawns */
-UCLASS()
-class GAMEPLAYBEHAVIORSMODULE_API UGameplayBehavior_BehaviorTree : public UGameplayBehavior
+UCLASS(MinimalAPI)
+class UGameplayBehavior_BehaviorTree : public UGameplayBehavior
 {
 	GENERATED_BODY()
 public:
-	UGameplayBehavior_BehaviorTree(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UGameplayBehavior_BehaviorTree(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
-	virtual bool Trigger(AActor& InAvatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr) override;
-	virtual void EndBehavior(AActor& InAvatar, const bool bInterrupted) override;
-	virtual bool NeedsInstance(const UGameplayBehaviorConfig* Config) const override;
+	UE_API virtual bool Trigger(AActor& InAvatar, const UGameplayBehaviorConfig* Config = nullptr, AActor* SmartObjectOwner = nullptr) override;
+	UE_API virtual void EndBehavior(AActor& InAvatar, const bool bInterrupted) override;
+	UE_API virtual bool NeedsInstance(const UGameplayBehaviorConfig* Config) const override;
 
-	void OnTimerTick();
+	UE_API void OnTimerTick();
 
 	UFUNCTION()
-	void OnPossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
+	UE_API void OnPossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
 
 	UPROPERTY()
 	TObjectPtr<UBehaviorTree> PreviousBT;
@@ -39,3 +41,5 @@ protected:
 	
 	FTimerHandle TimerHandle;
 };
+
+#undef UE_API

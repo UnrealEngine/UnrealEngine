@@ -23,33 +23,33 @@ public:
 /**
  * Account id registry specifically for EOS id's which are segmented.
  */
-class ONLINESERVICESEOSGS_API FOnlineAccountIdRegistryEOSGS
+class FOnlineAccountIdRegistryEOSGS
 	: public IOnlineAccountIdRegistryEOSGS
 {
 public:
 	UE_DEPRECATED(5.6, "This method is deprecated, please use the new version taking a EOnlineServices parameter")
-	FOnlineAccountIdRegistryEOSGS();
-	FOnlineAccountIdRegistryEOSGS(EOnlineServices Services);
+	ONLINESERVICESEOSGS_API FOnlineAccountIdRegistryEOSGS();
+	ONLINESERVICESEOSGS_API FOnlineAccountIdRegistryEOSGS(EOnlineServices Services);
 
 	virtual ~FOnlineAccountIdRegistryEOSGS() = default;
 
 	// Begin IOnlineAccountIdRegistryEOSGS
-	virtual FAccountId FindOrAddAccountId(const EOS_ProductUserId ProductUserId) override;
-	virtual FAccountId FindAccountId(const EOS_ProductUserId ProductUserId) const override;
-	virtual EOS_ProductUserId GetProductUserId(const FAccountId& AccountId) const override;
+	ONLINESERVICESEOSGS_API virtual FAccountId FindOrAddAccountId(const EOS_ProductUserId ProductUserId) override;
+	ONLINESERVICESEOSGS_API virtual FAccountId FindAccountId(const EOS_ProductUserId ProductUserId) const override;
+	ONLINESERVICESEOSGS_API virtual EOS_ProductUserId GetProductUserId(const FAccountId& AccountId) const override;
 	// End IOnlineAccountIdRegistryEOSGS
 
 	// Begin IOnlineAccountIdRegistry
-	virtual FString ToString(const FAccountId& AccountId) const override;
-	virtual FString ToLogString(const FAccountId& AccountId) const override;
-	virtual TArray<uint8> ToReplicationData(const FAccountId& AccountId) const override;
-	virtual FAccountId FromReplicationData(const TArray<uint8>& ReplicationData) override;
+	ONLINESERVICESEOSGS_API virtual FString ToString(const FAccountId& AccountId) const override;
+	ONLINESERVICESEOSGS_API virtual FString ToLogString(const FAccountId& AccountId) const override;
+	ONLINESERVICESEOSGS_API virtual TArray<uint8> ToReplicationData(const FAccountId& AccountId) const override;
+	ONLINESERVICESEOSGS_API virtual FAccountId FromReplicationData(const TArray<uint8>& ReplicationData) override;
 	// End IOnlineAccountIdRegistry
 
 	UE_DEPRECATED(5.6, "This method is deprecated, please use the new version taking a EOnlineServices parameter")
-	static IOnlineAccountIdRegistryEOSGS& GetRegistered();
+	static ONLINESERVICESEOSGS_API IOnlineAccountIdRegistryEOSGS& GetRegistered();
 
-	static IOnlineAccountIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
+	static ONLINESERVICESEOSGS_API IOnlineAccountIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
 
 private:
 	TOnlineBasicAccountIdRegistry<EOS_ProductUserId> Registry;

@@ -8,12 +8,14 @@
 #include "GeometryBase.h"
 #include "Polygroups/PolygroupSet.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 
 /**
  * FDynamicMeshGroupEdit stores a modification of polygroup IDs on a set of triangles
  */
-class MODELINGCOMPONENTS_API FDynamicMeshGroupEdit
+class FDynamicMeshGroupEdit
 {
 public:
 	/** GroupLayerIndex indicates which AttributeSet PolyGroup layer to apply the change to, or if -1, apply to the default on the Mesh */
@@ -27,7 +29,7 @@ public:
 
 	virtual ~FDynamicMeshGroupEdit() {}
 
-	virtual void ApplyToMesh(FDynamicMesh3* Mesh, bool bRevert);
+	UE_API virtual void ApplyToMesh(FDynamicMesh3* Mesh, bool bRevert);
 };
 
 
@@ -35,17 +37,17 @@ public:
 /**
  * FDynamicMeshGroupEditBuilder builds up a FDynamicMeshGroupEdit incrementally.
  */
-class MODELINGCOMPONENTS_API FDynamicMeshGroupEditBuilder
+class FDynamicMeshGroupEditBuilder
 {
 public:
-	FDynamicMeshGroupEditBuilder(FDynamicMesh3* Mesh);
-	FDynamicMeshGroupEditBuilder(FDynamicMesh3* Mesh, int32 GroupLayer);
-	FDynamicMeshGroupEditBuilder(UE::Geometry::FPolygroupSet* PolygroupSet);
+	UE_API FDynamicMeshGroupEditBuilder(FDynamicMesh3* Mesh);
+	UE_API FDynamicMeshGroupEditBuilder(FDynamicMesh3* Mesh, int32 GroupLayer);
+	UE_API FDynamicMeshGroupEditBuilder(UE::Geometry::FPolygroupSet* PolygroupSet);
 
 	TUniquePtr<FDynamicMeshGroupEdit> ExtractResult() { return MoveTemp(Edit); }
 
-	void SaveTriangle(int32 TriangleID);
-	void SaveTriangle(int32 TriangleID, int32 OldGroup, int32 NewGroup);
+	UE_API void SaveTriangle(int32 TriangleID);
+	UE_API void SaveTriangle(int32 TriangleID, int32 OldGroup, int32 NewGroup);
 
 	template<typename EnumerableType>
 	void SaveTriangles(EnumerableType Enumerable)
@@ -69,13 +71,14 @@ protected:
 /**
  * FMeshPolygroupChange stores a change to Polygroup IDs on a set of triangles, as a FDynamicMeshGroupEdit.
  */
-class MODELINGCOMPONENTS_API FMeshPolygroupChange : public FMeshChange
+class FMeshPolygroupChange : public FMeshChange
 {
 public:
-	FMeshPolygroupChange(TUniquePtr<FDynamicMeshGroupEdit>&& GroupEditIn);
+	UE_API FMeshPolygroupChange(TUniquePtr<FDynamicMeshGroupEdit>&& GroupEditIn);
 
 	TUniquePtr<FDynamicMeshGroupEdit> GroupEdit;
 
-	virtual void ApplyChangeToMesh(FDynamicMesh3* Mesh, bool bRevert) const override;
+	UE_API virtual void ApplyChangeToMesh(FDynamicMesh3* Mesh, bool bRevert) const override;
 };
 
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "GameFramework/OnlineReplStructs.h"
 #include "PartyTypes.generated.h"
 
+#define UE_API PARTY_API
+
 class USocialParty;
 class UPartyMember;
 
@@ -321,14 +323,14 @@ public:
 	bool bOnlyLeaderFriendsCanJoin = true;
 
 	bool PARTY_API operator==(const FPartyPrivacySettings& Other) const;
-	bool PARTY_API operator!=(const FPartyPrivacySettings& Other) const { return !operator==(Other); }
+	bool operator!=(const FPartyPrivacySettings& Other) const { return !operator==(Other); }
 
 	FPartyPrivacySettings() {}
 };
 
 
 /** Companion to EPartyJoinDenialReason to lessen the hassle of working with a "customized" enum */
-struct PARTY_API FPartyJoinDenialReason
+struct FPartyJoinDenialReason
 {
 public:
 	FPartyJoinDenialReason() {}
@@ -411,19 +413,19 @@ private:
 	EApprovalAction ApprovalAction = EApprovalAction::Approve;
 };
 
-struct PARTY_API FJoinPartyResult
+struct FJoinPartyResult
 {
 public:
-	FJoinPartyResult(); 
-	FJoinPartyResult(FPartyJoinDenialReason InDenialReason);
-	FJoinPartyResult(EJoinPartyCompletionResult InResult);
-	FJoinPartyResult(EJoinPartyCompletionResult InResult, FPartyJoinDenialReason InDenialReason);
-	FJoinPartyResult(EJoinPartyCompletionResult InResult, int32 InResultSubCode);
+	UE_API FJoinPartyResult(); 
+	UE_API FJoinPartyResult(FPartyJoinDenialReason InDenialReason);
+	UE_API FJoinPartyResult(EJoinPartyCompletionResult InResult);
+	UE_API FJoinPartyResult(EJoinPartyCompletionResult InResult, FPartyJoinDenialReason InDenialReason);
+	UE_API FJoinPartyResult(EJoinPartyCompletionResult InResult, int32 InResultSubCode);
 	
-	void SetDenialReason(FPartyJoinDenialReason InDenialReason);
-	void SetResult(EJoinPartyCompletionResult InResult);
+	UE_API void SetDenialReason(FPartyJoinDenialReason InDenialReason);
+	UE_API void SetResult(EJoinPartyCompletionResult InResult);
 	
-	bool WasSuccessful() const;
+	UE_API bool WasSuccessful() const;
 
 	EJoinPartyCompletionResult GetResult() const { return Result; }
 	FPartyJoinDenialReason GetDenialReason() const { return DenialReason; }
@@ -439,7 +441,7 @@ private:
 
 /** Base for all rep data structs */
 USTRUCT()
-struct PARTY_API FOnlinePartyRepDataBase
+struct FOnlinePartyRepDataBase
 {
 	GENERATED_USTRUCT_BODY()
 	virtual ~FOnlinePartyRepDataBase() {}
@@ -461,8 +463,8 @@ protected:
 	virtual const USocialParty* GetOwnerParty() const { return nullptr; }
 	virtual const UPartyMember* GetOwningMember() const { return nullptr; }
 
-	void LogSetPropertyFailure(const TCHAR* OwningStructTypeName, const TCHAR* PropertyName) const;
-	void LogPropertyChanged(const TCHAR* OwningStructTypeName, const TCHAR* PropertyName, bool bFromReplication) const;
+	UE_API void LogSetPropertyFailure(const TCHAR* OwningStructTypeName, const TCHAR* PropertyName) const;
+	UE_API void LogPropertyChanged(const TCHAR* OwningStructTypeName, const TCHAR* PropertyName, bool bFromReplication) const;
 
 	friend class FPartyDataReplicatorHelper;
 	template <typename, class> friend class TPartyDataReplicator;
@@ -709,3 +711,5 @@ namespace PartyJoinMethod
 	const FName Unspecified = FName(TEXT("Unspecified"));
 	
 }
+
+#undef UE_API

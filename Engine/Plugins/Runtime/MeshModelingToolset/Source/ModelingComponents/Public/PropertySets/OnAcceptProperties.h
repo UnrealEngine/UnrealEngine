@@ -7,6 +7,8 @@
 
 #include "OnAcceptProperties.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 
 class UInteractiveToolManager;
 class AActor;
@@ -33,13 +35,13 @@ enum class EHandleSourcesMethod : uint8
 };
 
 // Base class for property settings for tools that create a new actor and need to decide what to do with the input objects.
-UCLASS()
-class MODELINGCOMPONENTS_API UOnAcceptHandleSourcesPropertiesBase : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UOnAcceptHandleSourcesPropertiesBase : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
 
-	void ApplyMethod(const TArray<AActor*>& Actors, UInteractiveToolManager* ToolManager, const AActor* MustKeepActor = nullptr);
+	UE_API void ApplyMethod(const TArray<AActor*>& Actors, UInteractiveToolManager* ToolManager, const AActor* MustKeepActor = nullptr);
 
 protected:
 	virtual EHandleSourcesMethod GetHandleInputs() const
@@ -49,8 +51,8 @@ protected:
 };
 
 // Specialization for property settings for tools that create a new actor and need to decide what to do with multiple input objects.
-UCLASS()
-class MODELINGCOMPONENTS_API UOnAcceptHandleSourcesProperties : public UOnAcceptHandleSourcesPropertiesBase
+UCLASS(MinimalAPI)
+class UOnAcceptHandleSourcesProperties : public UOnAcceptHandleSourcesPropertiesBase
 {
 	GENERATED_BODY()
 public:
@@ -67,8 +69,8 @@ protected:
 };
 
 // Specialization for property settings for tools that create a new actor and need to decide what to do with a single input object.
-UCLASS()
-class MODELINGCOMPONENTS_API UOnAcceptHandleSourcesPropertiesSingle : public UOnAcceptHandleSourcesPropertiesBase
+UCLASS(MinimalAPI)
+class UOnAcceptHandleSourcesPropertiesSingle : public UOnAcceptHandleSourcesPropertiesBase
 {
 	GENERATED_BODY()
 public:
@@ -83,3 +85,5 @@ protected:
 		return HandleInputs;
 	}
 };
+
+#undef UE_API

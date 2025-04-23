@@ -9,6 +9,8 @@
 
 #include "AsyncMessageHandle.generated.h"
 
+#define UE_API ASYNCMESSAGESYSTEM_API
+
 class FAsyncMessageBindingEndpoint;
 
 /**
@@ -17,7 +19,7 @@ class FAsyncMessageBindingEndpoint;
  * owning FAsyncMessageSystemBase that the Message was bound to.
  */
 USTRUCT(BlueprintType)
-struct ASYNCMESSAGESYSTEM_API FAsyncMessageHandle final
+struct FAsyncMessageHandle final
 {
 	GENERATED_BODY()
 public:
@@ -33,46 +35,46 @@ public:
 	/**
 	 * Returns true if this Message handle has a valid internal ID.
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Returns the internal ID of this handle.
 	 */
-	uint32 GetId() const;
+	UE_API uint32 GetId() const;
 
 	/**
 	 * Returns the Message in which this handle is bound to.
 	 */
-	FAsyncMessageId GetBoundMessageId() const;
+	UE_API FAsyncMessageId GetBoundMessageId() const;
 
 	/**
 	 * Returns a formatted string which represents this handle's data.
 	 */
-	FString ToString() const;
+	UE_API FString ToString() const;
 
-	bool operator==(const FAsyncMessageHandle& Other) const;
-	bool operator!=(const FAsyncMessageHandle& Other) const;
-	bool operator>=(const FAsyncMessageHandle& Other) const;
-	bool operator<(const FAsyncMessageHandle& Other) const;
+	UE_API bool operator==(const FAsyncMessageHandle& Other) const;
+	UE_API bool operator!=(const FAsyncMessageHandle& Other) const;
+	UE_API bool operator>=(const FAsyncMessageHandle& Other) const;
+	UE_API bool operator<(const FAsyncMessageHandle& Other) const;
 	ASYNCMESSAGESYSTEM_API friend uint32 GetTypeHash(const FAsyncMessageHandle& InMapping);
 
 	/**
 	 * @return A pointer to the endpoint which this handle is bound to.
 	 */
-	TSharedPtr<FAsyncMessageBindingEndpoint> GetBindingEndpoint() const;
+	UE_API TSharedPtr<FAsyncMessageBindingEndpoint> GetBindingEndpoint() const;
 	
 	/**
 	 * Represents an invalid handle which cannot have any Message listeners bound to it
 	 * and means that no more Messages will be received. 
 	 */
-	static const FAsyncMessageHandle Invalid;
+	static UE_API const FAsyncMessageHandle Invalid;
 
 private:
 
 	/**
 	 * Private constructor for use by the message system
 	 */
-	FAsyncMessageHandle(
+	UE_API FAsyncMessageHandle(
 		const uint32 InHandleValue,
 		 const FAsyncMessageId BoundMessageId,
 		TWeakPtr<FAsyncMessageBindingEndpoint> InBindingEndpoint);
@@ -99,3 +101,5 @@ private:
 	 */
 	TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint = nullptr;
 };
+
+#undef UE_API

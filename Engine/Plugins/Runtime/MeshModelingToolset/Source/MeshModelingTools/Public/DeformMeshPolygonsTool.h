@@ -21,6 +21,8 @@
 
 #include "DeformMeshPolygonsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class FMeshVertexChangeBuilder;
 class FGroupTopologyLaplacianDeformer;
 struct FDeformerVertexConstraintData;
@@ -28,14 +30,14 @@ struct FDeformerVertexConstraintData;
 /**
  * ToolBuilder
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UDeformMeshPolygonsToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UDeformMeshPolygonsToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 };
 
 /** Deformation strategies */
@@ -83,13 +85,13 @@ enum class EQuickTransformerMode : uint8
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UDeformMeshPolygonsTransformProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UDeformMeshPolygonsTransformProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
-	UDeformMeshPolygonsTransformProperties();
+	UE_API UDeformMeshPolygonsTransformProperties();
 
 	//Options
 
@@ -146,32 +148,32 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UDeformMeshPolygonsTool : public UMeshSurfacePointTool, public IInteractiveToolManageGeometrySelectionAPI
+UCLASS(MinimalAPI)
+class UDeformMeshPolygonsTool : public UMeshSurfacePointTool, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
 public:
-	UDeformMeshPolygonsTool();
+	UE_API UDeformMeshPolygonsTool();
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 
-	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
+	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
 	
-	virtual void OnBeginDrag(const FRay& Ray) override;
-	virtual void OnUpdateDrag(const FRay& Ray) override;
-	virtual void OnEndDrag(const FRay& Ray) override;
-	virtual void OnCancelDrag() override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
+	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
+	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual void OnCancelDrag() override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -180,7 +182,7 @@ public:
 	}
 
 public:
-	virtual void NextTransformTypeAction();
+	UE_API virtual void NextTransformTypeAction();
 
 	//
 	float VisualAngleSnapThreshold = 0.5;
@@ -197,10 +199,10 @@ protected:
 	TObjectPtr<UDeformMeshPolygonsTransformProperties> TransformProps;
 
 	// realtime visualization
-	void OnDynamicMeshComponentChanged();
+	UE_API void OnDynamicMeshComponentChanged();
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	
 	// camera state at last render
 	FViewCameraState CameraState;
@@ -219,28 +221,28 @@ protected:
 	FVector StartBrushPosLocal;
 
 	UE::Geometry::FFrame3d ActiveSurfaceFrame;
-	UE::Geometry::FQuickTransformer* GetActiveQuickTransformer();
-	void UpdateActiveSurfaceFrame(FGroupTopologySelection& Selection);
-	void UpdateQuickTransformer();
+	UE_API UE::Geometry::FQuickTransformer* GetActiveQuickTransformer();
+	UE_API void UpdateActiveSurfaceFrame(FGroupTopologySelection& Selection);
+	UE_API void UpdateQuickTransformer();
 
 	FRay UpdateRay;
 	bool bUpdatePending = false;
-	void ComputeUpdate();
+	UE_API void ComputeUpdate();
 
 	FVector3d LastMoveDelta;
 	UE::Geometry::FQuickAxisTranslater QuickAxisTranslater;
-	void ComputeUpdate_Translate();
+	UE_API void ComputeUpdate_Translate();
 
 	UE::Geometry::FQuickAxisRotator QuickAxisRotator;
 	FVector3d RotationStartPointWorld;
 	UE::Geometry::FFrame3d RotationStartFrame;
-	void ComputeUpdate_Rotate();
+	UE_API void ComputeUpdate_Rotate();
 
 	FGroupTopology Topology;
-	void PrecomputeTopology();
+	UE_API void PrecomputeTopology();
 
 	FGroupTopologySelector TopoSelector;
-	FGroupTopologySelector::FSelectionSettings GetTopoSelectorSettings();
+	UE_API FGroupTopologySelector::FSelectionSettings GetTopoSelectorSettings();
 	
 	//
 	// data for current drag
@@ -250,7 +252,7 @@ protected:
 	FToolDataVisualizer HilightRenderer;
 
 	UE::Geometry::FDynamicMeshAABBTree3 MeshSpatial;
-	UE::Geometry::FDynamicMeshAABBTree3& GetSpatial();
+	UE_API UE::Geometry::FDynamicMeshAABBTree3& GetSpatial();
 
 	FMeshVertexChangeBuilder* ActiveVertexChange;
 
@@ -265,11 +267,12 @@ protected:
 	// This is true when the spatial index needs to reflect a modification
 	bool bSpatialDirty; 
 
-	void BeginChange();
-	void EndChange();
-	void UpdateChangeFromROI(bool bFinal);
+	UE_API void BeginChange();
+	UE_API void EndChange();
+	UE_API void UpdateChangeFromROI(bool bFinal);
 
 private:
 	UE::TransactionUtil::FLongTransactionTracker LongTransactions;
 };
 
+#undef UE_API

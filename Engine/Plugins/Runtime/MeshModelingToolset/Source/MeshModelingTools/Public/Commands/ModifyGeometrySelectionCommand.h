@@ -5,14 +5,16 @@
 #include "Selection/SelectionEditInteractiveCommand.h"
 #include "ModifyGeometrySelectionCommand.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 /**
  * UModifyGeometrySelectionCommand updates/edits the current selection in various ways.
  * Default operation is to Select All.
  * Subclasses below can be used in situations where specific per-modification types are needed.
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UModifyGeometrySelectionCommand : public UGeometrySelectionEditCommand
+UCLASS(MinimalAPI)
+class UModifyGeometrySelectionCommand : public UGeometrySelectionEditCommand
 {
 	GENERATED_BODY()
 public:
@@ -33,18 +35,18 @@ public:
 	virtual bool AllowEmptySelection() const override { return GetModificationType() == EModificationType::SelectAll || GetModificationType() == EModificationType::Invert; }
 
 	virtual bool IsModifySelectionCommand() const override { return true; }
-	virtual FText GetCommandShortString() const override;
+	UE_API virtual FText GetCommandShortString() const override;
 
-	virtual bool CanExecuteCommandForSelection(UGeometrySelectionEditCommandArguments* Arguments) override;
-	virtual void ExecuteCommandForSelection(UGeometrySelectionEditCommandArguments* Arguments, UInteractiveCommandResult** Result) override;
+	UE_API virtual bool CanExecuteCommandForSelection(UGeometrySelectionEditCommandArguments* Arguments) override;
+	UE_API virtual void ExecuteCommandForSelection(UGeometrySelectionEditCommandArguments* Arguments, UInteractiveCommandResult** Result) override;
 };
 
 
 /**
  * Command to Invert the current Selection
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UModifyGeometrySelectionCommand_Invert : public UModifyGeometrySelectionCommand
+UCLASS(MinimalAPI)
+class UModifyGeometrySelectionCommand_Invert : public UModifyGeometrySelectionCommand
 {
 	GENERATED_BODY()
 public:
@@ -55,8 +57,8 @@ public:
 /**
  * Command to Expand the current Selection to all connected geometry
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UModifyGeometrySelectionCommand_ExpandToConnected : public UModifyGeometrySelectionCommand
+UCLASS(MinimalAPI)
+class UModifyGeometrySelectionCommand_ExpandToConnected : public UModifyGeometrySelectionCommand
 {
 	GENERATED_BODY()
 public:
@@ -67,8 +69,8 @@ public:
 /**
  * Command to Invert the current Selection, only considering connected geometry
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UModifyGeometrySelectionCommand_InvertConnected : public UModifyGeometrySelectionCommand
+UCLASS(MinimalAPI)
+class UModifyGeometrySelectionCommand_InvertConnected : public UModifyGeometrySelectionCommand
 {
 	GENERATED_BODY()
 public:
@@ -78,8 +80,8 @@ public:
 /**
  * Command to Expand the current Selection by a one-ring
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UModifyGeometrySelectionCommand_Expand : public UModifyGeometrySelectionCommand
+UCLASS(MinimalAPI)
+class UModifyGeometrySelectionCommand_Expand : public UModifyGeometrySelectionCommand
 {
 	GENERATED_BODY()
 public:
@@ -89,10 +91,12 @@ public:
 /**
  * Command to Contract the current Selection by a one-ring
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UModifyGeometrySelectionCommand_Contract : public UModifyGeometrySelectionCommand
+UCLASS(MinimalAPI)
+class UModifyGeometrySelectionCommand_Contract : public UModifyGeometrySelectionCommand
 {
 	GENERATED_BODY()
 public:
 	virtual EModificationType GetModificationType() const override { return EModificationType::Contract; }
 };
+
+#undef UE_API

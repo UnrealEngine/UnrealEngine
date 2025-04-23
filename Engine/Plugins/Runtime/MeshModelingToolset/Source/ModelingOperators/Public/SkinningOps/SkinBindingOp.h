@@ -6,6 +6,8 @@
 #include "ReferenceSkeleton.h"
 #include "SkeletalMeshAttributes.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 
 struct FReferenceSkeleton;
 
@@ -30,7 +32,7 @@ enum class ESkinBindingType : uint8
 };
 
 
-class MODELINGOPERATORS_API FSkinBindingOp : public FDynamicMeshOperator
+class FSkinBindingOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FSkinBindingOp() override {}
@@ -47,25 +49,25 @@ public:
 	int32 MaxInfluences = 5;
 	int32 VoxelResolution = 256;
 
-	void SetTransformHierarchyFromReferenceSkeleton(const FReferenceSkeleton& InRefSkeleton);
+	UE_API void SetTransformHierarchyFromReferenceSkeleton(const FReferenceSkeleton& InRefSkeleton);
 	
-	virtual void CalculateResult(FProgressCancel* InProgress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* InProgress) override;
 
 private:
-	static FDynamicMeshVertexSkinWeightsAttribute* GetOrCreateSkinWeightsAttribute(
+	static UE_API FDynamicMeshVertexSkinWeightsAttribute* GetOrCreateSkinWeightsAttribute(
 		FDynamicMesh3& InMesh,
 		FName InProfileName
 		);
 
 
-	void CreateSkinWeights_DirectDistance(
+	UE_API void CreateSkinWeights_DirectDistance(
 		FDynamicMesh3& InMesh,
 		float InStiffness,
 		const AnimationCore::FBoneWeightsSettings& InSettings
 		) const;
 
 
-	void CreateSkinWeights_GeodesicVoxel(
+	UE_API void CreateSkinWeights_GeodesicVoxel(
 		FDynamicMesh3& InMesh,
 		float InStiffness,
 		const AnimationCore::FBoneWeightsSettings& InSettings
@@ -75,3 +77,4 @@ private:
 
 } // namespace UE::Geometry
 
+#undef UE_API

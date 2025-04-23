@@ -12,6 +12,8 @@
 #include "DynamicMesh/DynamicMeshChangeTracker.h"
 #include "TransformTypes.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 
 class FBasicDynamicMeshSelectionTransformer;
 class FMeshVertexChangeBuilder;
@@ -25,10 +27,10 @@ PREDECLARE_GEOMETRY(class FSegmentTree3);
  * and subclasses of FBaseDynamicMeshSelector are used for both Volumes and StaticMeshComponents.
  * Access to the World transform is provided by a TUniqueFunction set up in the Factory.
  */
-class MODELINGCOMPONENTS_API FBaseDynamicMeshSelector : public IGeometrySelector
+class FBaseDynamicMeshSelector : public IGeometrySelector
 {
 public:
-	virtual ~FBaseDynamicMeshSelector();
+	UE_API virtual ~FBaseDynamicMeshSelector();
 
 	/**
 	 * Initialize the FBaseDynamicMeshSelector for a given source/target UDynamicMesh.
@@ -36,7 +38,7 @@ public:
 	 * @param TargetMesh the target UDynamicMesh
 	 * @param GetWorldTransformFunc function that provides the Local to World Transform
 	 */
-	virtual void Initialize(
+	UE_API virtual void Initialize(
 		FGeometryIdentifier SourceGeometryIdentifier,
 		UDynamicMesh* TargetMesh,
 		TUniqueFunction<UE::Geometry::FTransformSRT3d()> GetWorldTransformFunc);
@@ -53,10 +55,10 @@ public:
 	// IGeometrySelector API implementation
 	//
 
-	virtual void Shutdown() override;
-	virtual bool SupportsSleep() const;
-	virtual bool Sleep();
-	virtual bool Restore();
+	UE_API virtual void Shutdown() override;
+	UE_API virtual bool SupportsSleep() const;
+	UE_API virtual bool Sleep();
+	UE_API virtual bool Restore();
 
 
 	virtual FGeometryIdentifier GetIdentifier() const override
@@ -68,7 +70,7 @@ public:
 		return Identifier;
 	}
 
-	virtual void InitializeSelectionFromPredicate(	
+	UE_API virtual void InitializeSelectionFromPredicate(	
 		FGeometrySelection& SelectionInOut,
 		TFunctionRef<bool(UE::Geometry::FGeoSelectionID)> SelectionIDPredicate,
 		EInitializeSelectionMode InitializeMode = EInitializeSelectionMode::All,
@@ -76,7 +78,7 @@ public:
 
 
 
-	virtual void UpdateSelectionFromSelection(	
+	UE_API virtual void UpdateSelectionFromSelection(	
 		const FGeometrySelection& FromSelection,
 		bool bAllowConversion,
 		FGeometrySelectionEditor& SelectionEditor,
@@ -84,25 +86,25 @@ public:
 		UE::Geometry::FGeometrySelectionDelta* SelectionDelta = nullptr ) override;
 
 
-	virtual bool RayHitTest(
+	UE_API virtual bool RayHitTest(
 		const FWorldRayQueryInfo& RayInfo,
 		UE::Geometry::FGeometrySelectionHitQueryConfig QueryConfig,
 		FInputRayHit& HitResultOut) override;
 
 
-	virtual void UpdateSelectionViaRaycast(
+	UE_API virtual void UpdateSelectionViaRaycast(
 		const FWorldRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
-	virtual void GetSelectionPreviewForRaycast(
+	UE_API virtual void GetSelectionPreviewForRaycast(
 		const FWorldRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor) override;
 
 
 
-	virtual void UpdateSelectionViaShape(	
+	UE_API virtual void UpdateSelectionViaShape(	
 		const FWorldShapeQueryInfo& ShapeInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
@@ -115,18 +117,18 @@ public:
 		return (FTransform)GetWorldTransformFunc();
 	}
 
-	virtual void GetSelectionFrame(const FGeometrySelection& Selection, UE::Geometry::FFrame3d& SelectionFrame, bool bTransformToWorld) override;
-	virtual void GetTargetFrame(const FGeometrySelection& Selection, UE::Geometry::FFrame3d& SelectionFrame) override;
-	virtual void AccumulateSelectionBounds(const FGeometrySelection& Selection, FGeometrySelectionBounds& BoundsInOut, bool bTransformToWorld) override;
+	UE_API virtual void GetSelectionFrame(const FGeometrySelection& Selection, UE::Geometry::FFrame3d& SelectionFrame, bool bTransformToWorld) override;
+	UE_API virtual void GetTargetFrame(const FGeometrySelection& Selection, UE::Geometry::FFrame3d& SelectionFrame) override;
+	UE_API virtual void AccumulateSelectionBounds(const FGeometrySelection& Selection, FGeometrySelectionBounds& BoundsInOut, bool bTransformToWorld) override;
 
 	UE_DEPRECATED(5.5, "AccumulateSelectionElements which takes a bIsForPreview boolean is deprecated."
 				"Please use the function of the same name which takes EEnumerateSelectionMapping flags instead")
-	virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, bool bIsForPreview) override;
+	UE_API virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, bool bIsForPreview) override;
 
 	/** Prefer AccumulateSelectionElements with Flags parameter. */
-	virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) override;
+	UE_API virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) override;
 	
-	virtual void AccumulateElementsFromPredicate(
+	UE_API virtual void AccumulateElementsFromPredicate(
 		FGeometrySelectionElements& Elements,
 		bool bTransformToWorld,
 		bool bIsForPreview,
@@ -147,7 +149,7 @@ public:
 	 * external mesh edit changes, and not all changes (and since the UDynamicMesh changes in response to  
 	 * StaticMesh changes, eg on undo or external edits, it creates a cycle). 
 	 */
-	virtual void UpdateAfterGeometryEdit(
+	UE_API virtual void UpdateAfterGeometryEdit(
 		IToolsContextTransactionsAPI* TransactionsAPI, 
 		bool bInTransaction, 
 		TUniquePtr<UE::Geometry::FDynamicMeshChange> DynamicMeshChange, 
@@ -158,7 +160,7 @@ public:
 public:
 	// these need to be public for the Transformers...can we do it another way?
 	UDynamicMesh* GetDynamicMesh() const { return TargetMesh.Get(); }
-	const UE::Geometry::FGroupTopology* GetGroupTopology();
+	UE_API const UE::Geometry::FGroupTopology* GetGroupTopology();
 
 protected:
 	FGeometryIdentifier SourceGeometryIdentifier;
@@ -168,41 +170,41 @@ protected:
 	//UDynamicMesh* GetDynamicMesh() const { return TargetMesh.Get(); }		// temporarily public above
 
 	FDelegateHandle TargetMesh_OnMeshChangedHandle;
-	void RegisterMeshChangedHandler();
-	void InvalidateOnMeshChange(FDynamicMeshChangeInfo ChangeInfo);
+	UE_API void RegisterMeshChangedHandler();
+	UE_API void InvalidateOnMeshChange(FDynamicMeshChangeInfo ChangeInfo);
 
 	//
 	// FColliderMesh is used to store a hit-testable AABBTree independent of the UDynamicMesh 
 	//
 	TPimplPtr<UE::Geometry::FColliderMesh> ColliderMesh;
-	void UpdateColliderMesh();
-	const UE::Geometry::FColliderMesh* GetColliderMesh();
+	UE_API void UpdateColliderMesh();
+	UE_API const UE::Geometry::FColliderMesh* GetColliderMesh();
 
 	//
 	// GroupTopology will be built on-demand if polygroup selection queries are made
 	//
 	TPimplPtr<UE::Geometry::FGroupTopology> GroupTopology;
-	void UpdateGroupTopology();
+	UE_API void UpdateGroupTopology();
 	//const UE::Geometry::FGroupTopology* GetGroupTopology();		// temporarily public above
 
 	//
 	// GroupEdgeSegmentTree stores a hit-testable AABBTree for the polygroup edges (depends on GroupTopology)
 	//
 	TPimplPtr<UE::Geometry::FSegmentTree3> GroupEdgeSegmentTree;
-	void UpdateGroupEdgeSegmentTree();
-	const UE::Geometry::FSegmentTree3* GetGroupEdgeSpatial();
+	UE_API void UpdateGroupEdgeSegmentTree();
+	UE_API const UE::Geometry::FSegmentTree3* GetGroupEdgeSpatial();
 
 	// support for sleep/restore
 	TWeakObjectPtr<UDynamicMesh> SleepingTargetMesh = nullptr;
 
 
-	virtual void UpdateSelectionViaRaycast_GroupEdges(
+	UE_API virtual void UpdateSelectionViaRaycast_GroupEdges(
 		const FWorldRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut);
 
-	virtual void UpdateSelectionViaRaycast_MeshTopology(
+	UE_API virtual void UpdateSelectionViaRaycast_MeshTopology(
 		const FWorldRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
@@ -215,12 +217,12 @@ protected:
  * FDynamicMeshSelector is an implementation of FBaseDynamicMeshSelector meant to be used
  * with UDynamicMeshComponents.
  */
-class MODELINGCOMPONENTS_API FDynamicMeshSelector : public FBaseDynamicMeshSelector
+class FDynamicMeshSelector : public FBaseDynamicMeshSelector
 {
 public:
 
-	virtual IGeometrySelectionTransformer* InitializeTransformation(const FGeometrySelection& Selection) override;
-	virtual void ShutdownTransformation(IGeometrySelectionTransformer* Transformer) override;
+	UE_API virtual IGeometrySelectionTransformer* InitializeTransformation(const FGeometrySelection& Selection) override;
+	UE_API virtual void ShutdownTransformation(IGeometrySelectionTransformer* Transformer) override;
 
 protected:
 	TSharedPtr<FBasicDynamicMeshSelectionTransformer> ActiveTransformer;
@@ -235,12 +237,12 @@ protected:
  * FDynamicMeshComponentSelectorFactory constructs FDynamicMeshSelector instances 
  * for UDynamicMeshComponents
  */
-class MODELINGCOMPONENTS_API FDynamicMeshComponentSelectorFactory : public IGeometrySelectorFactory
+class FDynamicMeshComponentSelectorFactory : public IGeometrySelectorFactory
 {
 public:
-	virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const;
+	UE_API virtual bool CanBuildForTarget(FGeometryIdentifier TargetIdentifier) const;
 
-	virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const;
+	UE_API virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const;
 };
 
 
@@ -249,27 +251,27 @@ public:
 * used with a FBaseDynamicMeshSelector. This Transformer moves the selected vertices and 
 * nothing else (ie no polygroup-based soft deformation)
 */
-class MODELINGCOMPONENTS_API FBasicDynamicMeshSelectionTransformer : public IGeometrySelectionTransformer
+class FBasicDynamicMeshSelectionTransformer : public IGeometrySelectionTransformer
 {
 public:
-	virtual void Initialize(FBaseDynamicMeshSelector* Selector);
+	UE_API virtual void Initialize(FBaseDynamicMeshSelector* Selector);
 
 	virtual IGeometrySelector* GetSelector() const override
 	{
 		return Selector;
 	}
 
-	virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
+	UE_API virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
 
-	virtual void UpdateTransform( TFunctionRef<FVector3d(int32 VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc ) override;
-	void UpdatePendingVertexChange(bool bFinal);
+	UE_API virtual void UpdateTransform( TFunctionRef<FVector3d(int32 VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc ) override;
+	UE_API void UpdatePendingVertexChange(bool bFinal);
 
 	/** Enable line drawing of selection during transform, this is necessary in some contexts where live mesh update is too slow */
 	bool bEnableSelectionTransformDrawing = false;
 
-	virtual void PreviewRender(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void PreviewRender(IToolsContextRenderAPI* RenderAPI) override;
 
-	virtual void EndTransform(IToolsContextTransactionsAPI* TransactionsAPI) override;
+	UE_API virtual void EndTransform(IToolsContextTransactionsAPI* TransactionsAPI) override;
 
 	TFunction<void(IToolsContextTransactionsAPI* TransactionsAPI)> OnEndTransformFunc;
 
@@ -296,3 +298,4 @@ protected:
 
 
 
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "GameFramework/PhysicsVolume.h"
 #include "WaterBodyExclusionVolume.generated.h"
 
+#define UE_API WATER_API
+
 class AWaterBody;
 
 UENUM()
@@ -38,34 +40,34 @@ struct FWaterExclusionVolumeChangedParams
 /**
  * WaterBodyExclusionVolume allows players not enter surface swimming when touching a water volume
  */
-UCLASS()
-class WATER_API AWaterBodyExclusionVolume : public APhysicsVolume
+UCLASS(MinimalAPI)
+class AWaterBodyExclusionVolume : public APhysicsVolume
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	void UpdateOverlappingWaterBodies(const FWaterExclusionVolumeChangedParams& Params);
+	UE_API void UpdateOverlappingWaterBodies(const FWaterExclusionVolumeChangedParams& Params);
 
 #if WITH_EDITOR
-	void UpdateActorIcon();
+	UE_API void UpdateActorIcon();
 #endif // WITH_EDITOR
 
-	virtual void PostRegisterAllComponents() override;
+	UE_API virtual void PostRegisterAllComponents() override;
 protected:
-	virtual void PostLoad() override;
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void Destroyed() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Destroyed() override;
 
 #if WITH_EDITOR
-	virtual void PostEditMove(bool bFinished) override;
-	virtual void PostEditUndo() override;
-	virtual void PostEditImport() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual FName GetCustomIconName() const override;
+	UE_API virtual void PostEditMove(bool bFinished) override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual FName GetCustomIconName() const override;
 #endif // WITH_EDITOR
 
 	/** Updates all water bodies affected by this exclusion volume to rebuild due to a change in this exclusion volume. */
-	void UpdateAffectedWaterBodyCollisions(const FWaterExclusionVolumeChangedParams& Params);
+	UE_API void UpdateAffectedWaterBodyCollisions(const FWaterExclusionVolumeChangedParams& Params);
 public:
 	/** Determines the behavior of the WaterBodies list. */
 	UPROPERTY(EditAnywhere, Category = Water)
@@ -95,3 +97,5 @@ public:
 	TObjectPtr<class UBillboardComponent> ActorIcon;
 #endif // WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

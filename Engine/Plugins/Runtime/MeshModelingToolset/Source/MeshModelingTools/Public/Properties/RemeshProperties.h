@@ -38,8 +38,8 @@ enum class EMaterialBoundaryConstraint : uint8
 	Ignore = (uint8)EEdgeRefineFlags::NoConstraint UMETA(DisplayName = "Ignore")
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshConstraintProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshConstraintProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -76,8 +76,8 @@ protected:
 	virtual bool IsPreventTinyTrianglesEnabled() const { return true; }
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API URemeshProperties : public UMeshConstraintProperties
+UCLASS(MinimalAPI)
+class URemeshProperties : public UMeshConstraintProperties
 {
 	GENERATED_BODY()
 

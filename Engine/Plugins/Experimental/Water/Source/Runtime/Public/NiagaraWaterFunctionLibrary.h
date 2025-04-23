@@ -9,8 +9,8 @@ class UNiagaraComponent;
 class AWaterBody;
 class UWaterBodyComponent;
 
-UCLASS()
-class WATER_API UNiagaraWaterFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UNiagaraWaterFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

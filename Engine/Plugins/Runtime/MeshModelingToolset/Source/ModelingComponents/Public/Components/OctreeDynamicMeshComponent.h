@@ -10,6 +10,8 @@
 
 #include "OctreeDynamicMeshComponent.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 // predecl
 struct FMeshDescription;
 
@@ -31,8 +33,8 @@ class FBaseDynamicMeshSceneProxy;
  * 
  * (So, if you don't need this capability, and don't want to update an Octree, use UDynamicMeshComponent!)
  */
-UCLASS(hidecategories = (LOD, Physics, Collision), editinlinenew, ClassGroup = Rendering)
-class MODELINGCOMPONENTS_API UOctreeDynamicMeshComponent : public UBaseDynamicMeshComponent
+UCLASS(MinimalAPI, hidecategories = (LOD, Physics, Collision), editinlinenew, ClassGroup = Rendering)
+class UOctreeDynamicMeshComponent : public UBaseDynamicMeshComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -40,7 +42,7 @@ public:
 	/**
 	 * initialize the internal mesh from a DynamicMesh
 	 */
-	virtual void SetMesh(UE::Geometry::FDynamicMesh3&& MoveMesh) override;
+	UE_API virtual void SetMesh(UE::Geometry::FDynamicMesh3&& MoveMesh) override;
 
 	/**
 	 * @return pointer to internal mesh
@@ -67,7 +69,7 @@ public:
 	 * Apply transform to internal mesh. Invalidates RenderProxy.
 	 * @param bInvert if true, inverse tranform is applied instead of forward transform
 	 */
-	virtual void ApplyTransform(const FTransform3d& Transform, bool bInvert) override;
+	UE_API virtual void ApplyTransform(const FTransform3d& Transform, bool bInvert) override;
 
 	//
 	// change tracking/etc
@@ -77,22 +79,22 @@ public:
 	 * Call this if you update the mesh via GetMesh()
 	 * @todo should provide a function that calls a lambda to modify the mesh, and only return const mesh pointer
 	 */
-	virtual void NotifyMeshUpdated() override;
+	UE_API virtual void NotifyMeshUpdated() override;
 
 	/**
 	 * Apply a vertex deformation change to the internal mesh
 	 */
-	virtual void ApplyChange(const FMeshVertexChange* Change, bool bRevert) override;
+	UE_API virtual void ApplyChange(const FMeshVertexChange* Change, bool bRevert) override;
 
 	/**
 	 * Apply a general mesh change to the internal mesh
 	 */
-	virtual void ApplyChange(const FMeshChange* Change, bool bRevert) override;
+	UE_API virtual void ApplyChange(const FMeshChange* Change, bool bRevert) override;
 
 	/**
 	* Apply a general mesh replacement change to the internal mesh
 	*/
-	virtual void ApplyChange(const FMeshReplacementChange* Change, bool bRevert) override;
+	UE_API virtual void ApplyChange(const FMeshReplacementChange* Change, bool bRevert) override;
 
 
 	/**
@@ -111,7 +113,7 @@ protected:
 	 * This is called to tell our RenderProxy about modifications to the material set.
 	 * We need to pass this on for things like material validation in the Editor.
 	 */
-	virtual void NotifyMaterialSetUpdated();
+	UE_API virtual void NotifyMaterialSetUpdated();
 
 private:
 
@@ -119,21 +121,21 @@ private:
 	FOctreeDynamicMeshSceneProxy* GetCurrentSceneProxy() { return (FOctreeDynamicMeshSceneProxy*)SceneProxy; }
 
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ Begin USceneComponent Interface.
 
 	UPROPERTY()
 	TObjectPtr<UDynamicMesh> MeshObject;
 
 	FDelegateHandle MeshObjectChangedHandle;
-	void OnMeshObjectChanged(UDynamicMesh* ChangedMeshObject, FDynamicMeshChangeInfo ChangeInfo);
+	UE_API void OnMeshObjectChanged(UDynamicMesh* ChangedMeshObject, FDynamicMeshChangeInfo ChangeInfo);
 
 	FDelegateHandle PreMeshChangeHandle;
-	void OnPreMeshObjectChanged(UDynamicMesh* ChangedMeshObject, FDynamicMeshChangeInfo ChangeInfo);
+	UE_API void OnPreMeshObjectChanged(UDynamicMesh* ChangedMeshObject, FDynamicMeshChangeInfo ChangeInfo);
 
 	TUniquePtr<UE::Geometry::FDynamicMeshOctree3> Octree;
 	TUniquePtr<UE::Geometry::FDynamicMeshOctree3::FTreeCutSet> OctreeCut;
@@ -147,7 +149,7 @@ private:
 	int32 SpillDecompSetID;
 
 
-	FColor GetTriangleColor(int TriangleID);
+	UE_API FColor GetTriangleColor(int TriangleID);
 
 	//friend class FCustomMeshSceneProxy;
 
@@ -157,5 +159,7 @@ public:
 	virtual UDynamicMesh* GetDynamicMesh() override { return MeshObject; }
 
 	UFUNCTION(BlueprintCallable, Category = "DynamicMesh")
-	void SetDynamicMesh(UDynamicMesh* NewMesh);
+	UE_API void SetDynamicMesh(UDynamicMesh* NewMesh);
 };
+
+#undef UE_API

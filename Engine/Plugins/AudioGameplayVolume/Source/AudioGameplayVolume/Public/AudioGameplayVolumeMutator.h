@@ -6,6 +6,8 @@
 #include "AudioGameplayComponent.h"
 #include "AudioGameplayVolumeMutator.generated.h"
 
+#define UE_API AUDIOGAMEPLAYVOLUME_API
+
 struct FInteriorSettings;
 struct FSoundSubmixSendInfo;
 
@@ -55,26 +57,26 @@ struct FAudioProxyMutatorPriorities
 /**
  *  FProxyVolumeMutator - An audio thread representation of the payload for an AudioGameplayVolumeComponent.
  */
-class AUDIOGAMEPLAYVOLUME_API FProxyVolumeMutator : public TSharedFromThis<FProxyVolumeMutator>
+class FProxyVolumeMutator : public TSharedFromThis<FProxyVolumeMutator>
 {
 public:
 
-	FProxyVolumeMutator();
+	UE_API FProxyVolumeMutator();
 	virtual ~FProxyVolumeMutator() = default;
 
 	using PayloadFlags = AudioGameplay::EComponentPayload;
 
-	virtual void UpdatePriority(FAudioProxyMutatorPriorities& Priorities) const;
-	virtual bool CheckPriority(const FAudioProxyMutatorPriorities& Priorities) const;
+	UE_API virtual void UpdatePriority(FAudioProxyMutatorPriorities& Priorities) const;
+	UE_API virtual bool CheckPriority(const FAudioProxyMutatorPriorities& Priorities) const;
 
-	virtual void Apply(FInteriorSettings& InteriorSettings) const;
+	UE_API virtual void Apply(FInteriorSettings& InteriorSettings) const;
 	virtual void Apply(FAudioProxyActiveSoundParams& Params) const {}
 	virtual void Apply(FAudioGameplayVolumeListener& Listener) const {}
 
 	virtual void Remove(FAudioProxyActiveSoundParams& Params) const {}
 	virtual void Remove(FAudioGameplayVolumeListener& Listener) const {}
 
-	bool HasPayloadType(PayloadFlags InType) const;
+	UE_API bool HasPayloadType(PayloadFlags InType) const;
 
 	int32 Priority = INDEX_NONE;
 	uint32 VolumeID = INDEX_NONE;
@@ -94,8 +96,8 @@ protected:
  *		Currently, components inheriting this base can affect interior settings as well as active sounds or the audio listener(s) inside the volume.
  *		See also: FilterVolumeComponent, AttenuationVolumeComponent, SubmixSendComponent, SubmixOverrideVolumeComponent, and ReverbVolumeComponent
  */
-UCLASS(Abstract, HideDropdown, meta = (IsBlueprintBase = false))
-class AUDIOGAMEPLAYVOLUME_API UAudioGameplayVolumeMutator : public UAudioGameplayComponent
+UCLASS(MinimalAPI, Abstract, HideDropdown, meta = (IsBlueprintBase = false))
+class UAudioGameplayVolumeMutator : public UAudioGameplayComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -104,33 +106,33 @@ public:
 	virtual ~UAudioGameplayVolumeMutator() = default;
 
 	UFUNCTION(BlueprintCallable, Category = "AudioGameplay")
-	void SetPriority(int32 InPriority);
+	UE_API void SetPriority(int32 InPriority);
 
 	int32 GetPriority() const { return Priority; }
 
 	/** Create and fill the appropriate proxy mutator for this component */
-	virtual TSharedPtr<FProxyVolumeMutator> CreateMutator() const final;
+	UE_API virtual TSharedPtr<FProxyVolumeMutator> CreateMutator() const final;
 
 	//~ Begin UObject Interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
 protected:
 
 	//~ Begin UAudioGameplayComponent interface 
-	virtual void Enable() override;
+	UE_API virtual void Enable() override;
 	//~ End UAudioGameplayComponent interface
 	
 	/** Create this component's type of mutator */
-	virtual TSharedPtr<FProxyVolumeMutator> FactoryMutator() const;
+	UE_API virtual TSharedPtr<FProxyVolumeMutator> FactoryMutator() const;
 
 	/** Override in child classes to copy additional data needed to mutators */
 	virtual void CopyAudioDataToMutator(TSharedPtr<FProxyVolumeMutator>& Mutator) const {}
 
 	/** Notify our parent volume our proxy may need updating */
-	void NotifyDataChanged() const;
+	UE_API void NotifyDataChanged() const;
 
 	// The priority of this component.  In the case of overlapping volumes or multiple affecting components, the highest priority is chosen.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AudioGameplay", Meta = (AllowPrivateAccess = "true"))
@@ -139,5 +141,7 @@ protected:
 private:
 
 	/** Called for you during mutator creation. See CopyAudioDataToMutator for adding data to derived classes */
-	void CopyAudioDataToMutatorBase(TSharedPtr<FProxyVolumeMutator>& Mutator) const;
+	UE_API void CopyAudioDataToMutatorBase(TSharedPtr<FProxyVolumeMutator>& Mutator) const;
 };
+
+#undef UE_API

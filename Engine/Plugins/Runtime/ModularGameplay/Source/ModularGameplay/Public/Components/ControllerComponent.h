@@ -6,17 +6,19 @@
 #include "GameFrameworkComponent.h"
 #include "ControllerComponent.generated.h"
 
+#define UE_API MODULARGAMEPLAY_API
+
 /**
  * ControllerComponent is an actor component made for AController and receives controller events.
  */
-UCLASS()
-class MODULARGAMEPLAY_API UControllerComponent : public UGameFrameworkComponent
+UCLASS(MinimalAPI)
+class UControllerComponent : public UGameFrameworkComponent
 {
 	GENERATED_BODY()
 
 public:
 	
-	UControllerComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UControllerComponent(const FObjectInitializer& ObjectInitializer);
 
 	/** Gets the controller that owns the component, this will always be valid during gameplay but can return null in the editor */
 	template <class T>
@@ -77,10 +79,10 @@ public:
 	}
 
 	/** Returns true if the owning controller is considered to be local */
-	bool IsLocalController() const;
+	UE_API bool IsLocalController() const;
 
 	/** Returns the point of view for either a player or controlled pawn */
-	void GetPlayerViewPoint(FVector& Location, FRotator& Rotation) const;
+	UE_API void GetPlayerViewPoint(FVector& Location, FRotator& Rotation) const;
 
 	//////////////////////////////////////////////////////////////////////////////
 	// PlayerController accessors
@@ -108,3 +110,5 @@ public:
 	/** PlayerTick is only called if the PlayerController has a PlayerInput object. Therefore, it will only be called for locally controlled PlayerControllers. */
 	virtual void PlayerTick(float DeltaTime) {}
 };
+
+#undef UE_API

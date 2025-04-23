@@ -5,6 +5,8 @@
 #include "WaterBodyActor.h"
 #include "WaterBodyRiverActor.generated.h"
 
+#define UE_API WATER_API
+
 class URiverGenerator;
 class UMaterialInstanceDynamic;
 class USplineMeshComponent;
@@ -22,12 +24,12 @@ public:
 
 // ----------------------------------------------------------------------------------
 
-UCLASS(Blueprintable)
-class WATER_API AWaterBodyRiver : public AWaterBody
+UCLASS(MinimalAPI, Blueprintable)
+class AWaterBodyRiver : public AWaterBody
 {
 	GENERATED_UCLASS_BODY()
 protected:
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -48,3 +50,5 @@ protected:
 	TObjectPtr<UMaterialInstanceDynamic> OceanTransitionMID_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

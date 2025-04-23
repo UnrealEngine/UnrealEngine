@@ -5,6 +5,8 @@
 #include "QosRegionManager.h"
 #include "QosEvaluator.generated.h"
 
+#define UE_API QOS_API
+
 class FQosDatacenterStats;
 class FTimerManager;
 class IAnalyticsProvider;
@@ -46,8 +48,8 @@ DECLARE_DELEGATE_FourParams(FOnQosSearchComplete, EQosCompletionResult /** Resul
  * Evaluates QoS metrics to determine the best datacenter under current conditions
  * Additionally capable of generically pinging an array of servers that have a QosBeaconHost active
  */
-UCLASS(config = Engine)
-class QOS_API UQosEvaluator : public UObject
+UCLASS(MinimalAPI, config = Engine)
+class UQosEvaluator : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -66,7 +68,7 @@ public:
 	 * @param InDatacenters array of datacenters to query
 	 * @param InCompletionDelegate delegate to fire when a datacenter choice has been made
 	 */
-	void FindDatacenters(const FQosParams& InParams, const TArray<FQosRegionInfo>& InRegions, const TArray<FQosDatacenterInfo>& InDatacenters, const FOnQosSearchComplete& InCompletionDelegate);
+	UE_API void FindDatacenters(const FQosParams& InParams, const TArray<FQosRegionInfo>& InRegions, const TArray<FQosDatacenterInfo>& InDatacenters, const FOnQosSearchComplete& InCompletionDelegate);
 
 	/**
 	 * Is a QoS operation active
@@ -78,9 +80,9 @@ public:
 	/**
 	 * Cancel the current QoS operation at the earliest opportunity
 	 */
-	void Cancel();
+	UE_API void Cancel();
 
-	void SetWorld(UWorld* InWorld);
+	UE_API void SetWorld(UWorld* InWorld);
 
 	bool IsCanceled() const { return bCancelOperation; }
 
@@ -92,22 +94,22 @@ protected:
 	 * @param InParams parameters defining the request
 	 * @param InQosSearchCompleteDelegate delegate to fire when all regions have completed their tests
 	 */
-	bool PingRegionServers(const FQosParams& InParams, const FOnQosSearchComplete& InQosSearchCompleteDelegate);
+	UE_API bool PingRegionServers(const FQosParams& InParams, const FOnQosSearchComplete& InQosSearchCompleteDelegate);
 
 private:
 
-	void ResetDatacenterPingResults();
+	UE_API void ResetDatacenterPingResults();
 
-	static TArray<FIcmpTarget>& PopulatePingRequestList(TArray<FIcmpTarget>& OutTargets,
+	static UE_API TArray<FIcmpTarget>& PopulatePingRequestList(TArray<FIcmpTarget>& OutTargets,
 		const TArray<FDatacenterQosInstance>& Datacenters, int32 NumTestsPerRegion);
 
-	static TArray<FIcmpTarget>& PopulatePingRequestList(TArray<FIcmpTarget>& OutTargets,
+	static UE_API TArray<FIcmpTarget>& PopulatePingRequestList(TArray<FIcmpTarget>& OutTargets,
 		const FQosDatacenterInfo& DatacenterDefinition, int32 NumTestsPerRegion);
 
-	static FDatacenterQosInstance *const FindDatacenterByAddress(TArray<FDatacenterQosInstance>& Datacenters,
+	static UE_API FDatacenterQosInstance *const FindDatacenterByAddress(TArray<FDatacenterQosInstance>& Datacenters,
 		const FString& ServerAddress, int32 ServerPort);
 
-	void OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult, int32 NumTestsPerRegion, const FOnQosSearchComplete& InQosSearchCompleteDelegate);
+	UE_API void OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult, int32 NumTestsPerRegion, const FOnQosSearchComplete& InQosSearchCompleteDelegate);
 
 private:
 
@@ -132,14 +134,14 @@ private:
 	/**
 	 * @return true if all ping requests have completed (new method)
 	 */
-	bool AreAllRegionsComplete();
+	UE_API bool AreAllRegionsComplete();
 
 	/**
 	 * Take all found ping results and process them before consumption at higher levels
 	 *
 	 * @param TimeToDiscount amount of time to subtract from calculation to compensate for external factors (frame rate, etc)
 	 */
-	void CalculatePingAverages(int32 TimeToDiscount = 0);
+	UE_API void CalculatePingAverages(int32 TimeToDiscount = 0);
 
 public:
 
@@ -147,12 +149,12 @@ public:
 	 * Analytics
 	 */
 
-	void SetAnalyticsProvider(TSharedPtr<IAnalyticsProvider> InAnalyticsProvider);
+	UE_API void SetAnalyticsProvider(TSharedPtr<IAnalyticsProvider> InAnalyticsProvider);
 
 private:
 
-	void StartAnalytics();
-	void EndAnalytics(EQosCompletionResult CompletionResult);
+	UE_API void StartAnalytics();
+	UE_API void EndAnalytics(EQosCompletionResult CompletionResult);
 
 	/** Reference to the provider to submit data to */
 	TSharedPtr<IAnalyticsProvider> AnalyticsProvider;
@@ -166,10 +168,10 @@ private:
 	 */
 
 	/** Quick access to the current world */
-	UWorld* GetWorld() const;
+	UE_API UWorld* GetWorld() const;
 
 	/** Quick access to the world timer manager */
-	FTimerManager& GetWorldTimerManager() const;
+	UE_API FTimerManager& GetWorldTimerManager() const;
 };
 
 inline const TCHAR* ToString(EQosDatacenterResult Result)
@@ -217,3 +219,5 @@ inline const TCHAR* ToString(EQosCompletionResult Result)
 
 	return TEXT("");
 }
+
+#undef UE_API

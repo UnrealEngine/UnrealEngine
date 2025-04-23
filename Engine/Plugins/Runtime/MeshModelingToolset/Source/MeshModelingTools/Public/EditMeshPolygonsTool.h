@@ -18,6 +18,8 @@
 
 #include "EditMeshPolygonsTool.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 PREDECLARE_GEOMETRY(class FGroupTopology);
 PREDECLARE_GEOMETRY(struct FGroupTopologySelection);
 PREDECLARE_GEOMETRY(class FDynamicMeshChangeTracker);
@@ -44,15 +46,15 @@ class UTransformProxy;
 /**
  * ToolBuilder
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsToolBuilder : public USingleTargetWithSelectionToolBuilder
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsToolBuilder : public USingleTargetWithSelectionToolBuilder
 {
 	GENERATED_BODY()
 public:
 	bool bTriangleMode = false;
 
-	virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
-	virtual void InitializeNewTool(USingleTargetWithSelectionTool* Tool, const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleTargetWithSelectionTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(USingleTargetWithSelectionTool* Tool, const FToolBuilderState& SceneState) const override;
 
 	virtual bool RequiresInputSelection() const override { return false; }
 };
@@ -69,8 +71,8 @@ enum class ELocalFrameMode
 /** 
  * These are properties that do not get enabled/disabled based on the action 
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditCommonProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolyEditCommonProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -153,15 +155,15 @@ enum class EEditMeshPolygonsToolActions
 	BevelAuto
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsActionModeToolBuilder : public UEditMeshPolygonsToolBuilder
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsActionModeToolBuilder : public UEditMeshPolygonsToolBuilder
 {
 	GENERATED_BODY()
 public:
 	EEditMeshPolygonsToolActions StartupAction = EEditMeshPolygonsToolActions::Extrude;
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual void InitializeNewTool(USingleTargetWithSelectionTool* Tool, const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(USingleTargetWithSelectionTool* Tool, const FToolBuilderState& SceneState) const override;
 };
 
 UENUM()
@@ -175,21 +177,21 @@ enum class EEditMeshPolygonsToolSelectionMode
 	FacesEdgesVertices
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsSelectionModeToolBuilder : public UEditMeshPolygonsToolBuilder
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsSelectionModeToolBuilder : public UEditMeshPolygonsToolBuilder
 {
 	GENERATED_BODY()
 public:
 	EEditMeshPolygonsToolSelectionMode SelectionMode = EEditMeshPolygonsToolSelectionMode::Faces;
 
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
-	virtual void InitializeNewTool(USingleTargetWithSelectionTool* Tool, const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual void InitializeNewTool(USingleTargetWithSelectionTool* Tool, const FToolBuilderState& SceneState) const override;
 };
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsToolActionPropertySet : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsToolActionPropertySet : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -198,11 +200,11 @@ public:
 
 	void Initialize(UEditMeshPolygonsTool* ParentToolIn) { ParentTool = ParentToolIn; }
 
-	void PostAction(EEditMeshPolygonsToolActions Action);
+	UE_API void PostAction(EEditMeshPolygonsToolActions Action);
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditTopologyProperties : public UEditMeshPolygonsToolActionPropertySet
+UCLASS(MinimalAPI)
+class UPolyEditTopologyProperties : public UEditMeshPolygonsToolActionPropertySet
 {
 	GENERATED_BODY()
 
@@ -233,8 +235,8 @@ public:
 };
 
 /** PolyEdit Actions */
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsToolActions : public UEditMeshPolygonsToolActionPropertySet
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsToolActions : public UEditMeshPolygonsToolActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -322,8 +324,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsToolActions_Triangles : public UEditMeshPolygonsToolActionPropertySet
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsToolActions_Triangles : public UEditMeshPolygonsToolActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -380,8 +382,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsToolUVActions : public UEditMeshPolygonsToolActionPropertySet
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsToolUVActions : public UEditMeshPolygonsToolActionPropertySet
 {
 	GENERATED_BODY()
 
@@ -399,8 +401,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsToolEdgeActions : public UEditMeshPolygonsToolActionPropertySet
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsToolEdgeActions : public UEditMeshPolygonsToolActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -446,8 +448,8 @@ public:
 };
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsToolEdgeActions_Triangles : public UEditMeshPolygonsToolActionPropertySet
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsToolEdgeActions_Triangles : public UEditMeshPolygonsToolActionPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -489,8 +491,8 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UEditMeshPolygonsTool : public USingleTargetWithSelectionTool,
+UCLASS(MinimalAPI)
+class UEditMeshPolygonsTool : public USingleTargetWithSelectionTool,
 	public IToolActivityHost, 
 	public IMeshVertexCommandChangeTarget,
 	public IInteractiveToolNestedAcceptCancelAPI
@@ -499,51 +501,51 @@ class MESHMODELINGTOOLS_API UEditMeshPolygonsTool : public USingleTargetWithSele
 	using FFrame3d = UE::Geometry::FFrame3d;
 
 public:
-	UEditMeshPolygonsTool();
+	UE_API UEditMeshPolygonsTool();
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
-	void EnableTriangleMode();
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API void EnableTriangleMode();
 
 	// used by undo/redo
-	void RebuildTopologyWithGivenExtraCorners(const TSet<int32>& Vids);
+	UE_API void RebuildTopologyWithGivenExtraCorners(const TSet<int32>& Vids);
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IInteractiveToolCameraFocusAPI implementation
-	virtual FBox GetWorldSpaceFocusBox() override;
-	virtual bool GetWorldSpaceFocusPoint(const FRay& WorldRay, FVector& PointOut) override;
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
+	UE_API virtual bool GetWorldSpaceFocusPoint(const FRay& WorldRay, FVector& PointOut) override;
 
 	// IToolActivityHost
-	virtual void NotifyActivitySelfEnded(UInteractiveToolActivity* Activity) override;
+	UE_API virtual void NotifyActivitySelfEnded(UInteractiveToolActivity* Activity) override;
 
 	// IMeshVertexCommandChangeTarget
-	virtual void ApplyChange(const FMeshVertexChange* Change, bool bRevert) override;
+	UE_API virtual void ApplyChange(const FMeshVertexChange* Change, bool bRevert) override;
 
 	// IInteractiveToolNestedAcceptCancelAPI
 	virtual bool SupportsNestedCancelCommand() override { return true; }
-	virtual bool CanCurrentlyNestedCancel() override;
-	virtual bool ExecuteNestedCancelCommand() override;
+	UE_API virtual bool CanCurrentlyNestedCancel() override;
+	UE_API virtual bool ExecuteNestedCancelCommand() override;
 	virtual bool SupportsNestedAcceptCommand() override { return true; }
-	virtual bool CanCurrentlyNestedAccept() override;
-	virtual bool ExecuteNestedAcceptCommand() override;
+	UE_API virtual bool CanCurrentlyNestedAccept() override;
+	UE_API virtual bool ExecuteNestedAcceptCommand() override;
 
 public:
 
-	virtual void RequestAction(EEditMeshPolygonsToolActions ActionType);
+	UE_API virtual void RequestAction(EEditMeshPolygonsToolActions ActionType);
 
-	virtual void RequestSingleShotAction(EEditMeshPolygonsToolActions ActionType);
+	UE_API virtual void RequestSingleShotAction(EEditMeshPolygonsToolActions ActionType);
 
-	void SetActionButtonsVisibility(bool bVisible);
+	UE_API void SetActionButtonsVisibility(bool bVisible);
 
 protected:
 	// If bTriangleMode = true, then we use a per-triangle FTriangleGroupTopology instead of polygroup topology.
@@ -627,15 +629,15 @@ protected:
 
 	FText DefaultMessage;
 
-	void ResetUserMessage();
+	UE_API void ResetUserMessage();
 
 	bool bSelectionStateDirty = false;
-	void OnSelectionModifiedEvent();
+	UE_API void OnSelectionModifiedEvent();
 
-	void OnBeginGizmoTransform(UTransformProxy* Proxy);
-	void OnEndGizmoTransform(UTransformProxy* Proxy);
-	void OnGizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
-	void UpdateGizmoFrame(const FFrame3d* UseFrame = nullptr);
+	UE_API void OnBeginGizmoTransform(UTransformProxy* Proxy);
+	UE_API void OnEndGizmoTransform(UTransformProxy* Proxy);
+	UE_API void OnGizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void UpdateGizmoFrame(const FFrame3d* UseFrame = nullptr);
 	FFrame3d LastGeometryFrame;
 	FFrame3d LastTransformerFrame;
 	FFrame3d LockedTransfomerFrame;
@@ -650,9 +652,9 @@ protected:
 	FFrame3d LastUpdateGizmoFrame;
 	FVector3d LastUpdateGizmoScale;
 	bool bLastUpdateUsedWorldFrame = false;
-	void ComputeUpdate_Gizmo();
+	UE_API void ComputeUpdate_Gizmo();
 
-	UE::Geometry::FDynamicMeshAABBTree3& GetSpatial();
+	UE_API UE::Geometry::FDynamicMeshAABBTree3& GetSpatial();
 	bool bSpatialDirty;
 
 	// UV Scale factor to apply to texturing on any new geometry (e.g. new faces added by extrude)
@@ -663,48 +665,48 @@ protected:
 
 	int32 ActivityTimestamp = 1;
 
-	void StartActivity(TObjectPtr<UInteractiveToolActivity> Activity);
-	void EndCurrentActivity(EToolShutdownType ShutdownType);
-	void SetActionButtonPanelsVisible(bool bVisible);
+	UE_API void StartActivity(TObjectPtr<UInteractiveToolActivity> Activity);
+	UE_API void EndCurrentActivity(EToolShutdownType ShutdownType);
+	UE_API void SetActionButtonPanelsVisible(bool bVisible);
 
 	// Emit an undoable change to CurrentMesh and update related structures (preview, spatial, etc)
-	void EmitCurrentMeshChangeAndUpdate(const FText& TransactionLabel,
+	UE_API void EmitCurrentMeshChangeAndUpdate(const FText& TransactionLabel,
 		TUniquePtr<UE::Geometry::FDynamicMeshChange> MeshChangeIn,
 		const UE::Geometry::FGroupTopologySelection& OutputSelection);
 
 	// Emit an undoable start of an activity
-	void EmitActivityStart(const FText& TransactionLabel);
+	UE_API void EmitActivityStart(const FText& TransactionLabel);
 
-	void UpdateGizmoVisibility();
+	UE_API void UpdateGizmoVisibility();
 
-	void ApplyDelete();
+	UE_API void ApplyDelete();
 	
-	void ApplyMerge();
-	void ApplyDeleteFaces();
-	void ApplyRecalcNormals();
-	void ApplyFlipNormals();
-	void ApplyRetriangulate();
-	void ApplyDecompose();
-	void ApplyDisconnect();
-	void ApplyDuplicate();
-	void ApplyPokeSingleFace();
+	UE_API void ApplyMerge();
+	UE_API void ApplyDeleteFaces();
+	UE_API void ApplyRecalcNormals();
+	UE_API void ApplyFlipNormals();
+	UE_API void ApplyRetriangulate();
+	UE_API void ApplyDecompose();
+	UE_API void ApplyDisconnect();
+	UE_API void ApplyDuplicate();
+	UE_API void ApplyPokeSingleFace();
 
-	void ApplyCollapseEdge();
-	void ApplyWeldEdges();
-	void ApplyStraightenEdges();
-	void ApplyDeleteEdges();
-	void ApplyFillHole();
-	void ApplyBridgeEdges();
-	void ApplySimplifyAlongEdges();
+	UE_API void ApplyCollapseEdge();
+	UE_API void ApplyWeldEdges();
+	UE_API void ApplyStraightenEdges();
+	UE_API void ApplyDeleteEdges();
+	UE_API void ApplyFillHole();
+	UE_API void ApplyBridgeEdges();
+	UE_API void ApplySimplifyAlongEdges();
 
-	void ApplyFlipSingleEdge();
+	UE_API void ApplyFlipSingleEdge();
 	UE_DEPRECATED(5.5, "Use ApplyCollapseEdge instead.")
-	void ApplyCollapseSingleEdge();
-	void ApplySplitSingleEdge();
+	UE_API void ApplyCollapseSingleEdge();
+	UE_API void ApplySplitSingleEdge();
 
-	void SimplifyByGroups();
+	UE_API void SimplifyByGroups();
 
-	void ApplyRegenerateExtraCorners();
+	UE_API void ApplyRegenerateExtraCorners();
 	double ExtraCornerDotProductThreshold = -1;
 
 	FFrame3d ActiveSelectionFrameLocal;
@@ -723,7 +725,7 @@ protected:
 	{
 		SourceMaterials, PreviewMaterial, UVMaterial
 	};
-	void UpdateEditPreviewMaterials(EPreviewMaterialType MaterialType);
+	UE_API void UpdateEditPreviewMaterials(EPreviewMaterialType MaterialType);
 	EPreviewMaterialType CurrentPreviewMaterial;
 
 
@@ -731,20 +733,20 @@ protected:
 	// data for current drag
 	//
 	UE::Geometry::FGroupTopologyDeformer LinearDeformer;
-	void UpdateDeformerFromSelection(const UE::Geometry::FGroupTopologySelection& Selection);
+	UE_API void UpdateDeformerFromSelection(const UE::Geometry::FGroupTopologySelection& Selection);
 
 	FMeshVertexChangeBuilder* ActiveVertexChange;
-	void UpdateDeformerChangeFromROI(bool bFinal);
-	void BeginDeformerChange();
-	void EndDeformerChange();
+	UE_API void UpdateDeformerChangeFromROI(bool bFinal);
+	UE_API void BeginDeformerChange();
+	UE_API void EndDeformerChange();
 
-	bool BeginMeshFaceEditChange();
+	UE_API bool BeginMeshFaceEditChange();
 
-	bool BeginMeshEdgeEditChange();
-	bool BeginMeshBoundaryEdgeEditChange(bool bOnlySimple);
-	bool BeginMeshEdgeEditChange(TFunctionRef<bool(int32)> GroupEdgeIDFilterFunc);
+	UE_API bool BeginMeshEdgeEditChange();
+	UE_API bool BeginMeshBoundaryEdgeEditChange(bool bOnlySimple);
+	UE_API bool BeginMeshEdgeEditChange(TFunctionRef<bool(int32)> GroupEdgeIDFilterFunc);
 
-	void UpdateFromCurrentMesh(bool bRebuildTopology);
+	UE_API void UpdateFromCurrentMesh(bool bRebuildTopology);
 	int32 ModifiedTopologyCounter = 0;
 	bool bWasTopologyEdited = false;
 
@@ -755,12 +757,12 @@ protected:
 	friend class UEditMeshPolygonsSelectionModeToolBuilder;
 	friend class UEditMeshPolygonsActionModeToolBuilder;
 	TUniqueFunction<void(UEditMeshPolygonsTool*)> PostSetupFunction;
-	void SetToSelectionModeInterface();
+	UE_API void SetToSelectionModeInterface();
 
 private:
-	void ApplyWeldEdges(double InterpolationT);
-	void ApplyWeldVertices(double InterpolationT);
-	void CollapseGroupEdges(TSet<int32>& GroupEdgesToCollapse, 
+	UE_API void ApplyWeldEdges(double InterpolationT);
+	UE_API void ApplyWeldVertices(double InterpolationT);
+	UE_API void CollapseGroupEdges(TSet<int32>& GroupEdgesToCollapse, 
 		UE::Geometry::FDynamicMeshChangeTracker& ChangeTracker);
 };
 
@@ -770,16 +772,16 @@ private:
  * structures in the tool can be updated. On apply/revert, the topology is rebuilt
  * using stored extra corner vids.
  */
-class MESHMODELINGTOOLS_API FEditMeshPolygonsToolMeshChange : public FToolCommandChange
+class FEditMeshPolygonsToolMeshChange : public FToolCommandChange
 {
 public:
 	FEditMeshPolygonsToolMeshChange(TUniquePtr<UE::Geometry::FDynamicMeshChange> MeshChangeIn)
 		: MeshChange(MoveTemp(MeshChangeIn))
 	{};
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
-	virtual FString ToString() const override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual FString ToString() const override;
 
 	TSet<int32> ExtraCornerVidsBefore;
 	TSet<int32> ExtraCornerVidsAfter;
@@ -793,7 +795,7 @@ protected:
  * FPolyEditActivityStartChange is used to cancel out of an active action on Undo. 
  * No action is taken on Redo, ie we do not re-start the Tool on Redo.
  */
-class MESHMODELINGTOOLS_API FPolyEditActivityStartChange : public FToolCommandChange
+class FPolyEditActivityStartChange : public FToolCommandChange
 {
 public:
 	FPolyEditActivityStartChange(int32 ActivityTimestampIn)
@@ -801,11 +803,13 @@ public:
 		ActivityTimestamp = ActivityTimestampIn;
 	}
 	virtual void Apply(UObject* Object) override {}
-	virtual void Revert(UObject* Object) override;
-	virtual bool HasExpired(UObject* Object) const override;
-	virtual FString ToString() const override;
+	UE_API virtual void Revert(UObject* Object) override;
+	UE_API virtual bool HasExpired(UObject* Object) const override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 	bool bHaveDoneUndo = false;
 	int32 ActivityTimestamp = 0;
 };
+
+#undef UE_API

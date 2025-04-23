@@ -6,11 +6,15 @@
 
 #include "TestGameInstance.generated.h"
 
-UCLASS(config=Game, transient, BlueprintType, Blueprintable)
-class CQTEST_API UTestGameInstance : public UGameInstance
+#define UE_API CQTEST_API
+
+UCLASS(MinimalAPI, config=Game, transient, BlueprintType, Blueprintable)
+class UTestGameInstance : public UGameInstance
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	void InitializeForTest(UWorld& InWorld);
+	UE_API void InitializeForTest(UWorld& InWorld);
 };
+
+#undef UE_API

@@ -7,7 +7,7 @@
 /**
  * Information about a user we are observing the play time and instituting limits for
  */
-class PLAYTIMELIMIT_API FPlayTimeLimitUser : 
+class FPlayTimeLimitUser : 
 	public TSharedFromThis<FPlayTimeLimitUser, ESPMode::ThreadSafe>
 {
 public:

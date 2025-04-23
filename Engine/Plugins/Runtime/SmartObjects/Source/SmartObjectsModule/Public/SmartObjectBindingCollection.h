@@ -8,13 +8,15 @@
 #include "SmartObjectTypes.h"
 #include "SmartObjectBindingCollection.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 class USmartObjectDefinition;
 
 /**
  * Representation of all property bindings in a SmartObjectDefinition
  */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectBindingCollection : public FPropertyBindingBindingCollection
+struct FSmartObjectBindingCollection : public FPropertyBindingBindingCollection
 {
 	GENERATED_BODY()
 
@@ -24,34 +26,34 @@ struct SMARTOBJECTSMODULE_API FSmartObjectBindingCollection : public FPropertyBi
 	}
 
 	/** Moves all bindings outside the collection */
-	[[nodiscard]] TArray<FSmartObjectDefinitionPropertyBinding>&& ExtractBindings();
+	[[nodiscard]] UE_API TArray<FSmartObjectDefinitionPropertyBinding>&& ExtractBindings();
 
-	FPropertyBindingBindableStructDescriptor* GetMutableBindableStructDescriptorFromHandle(const FSmartObjectDefinitionDataHandle InSourceHandle);
+	UE_API FPropertyBindingBindableStructDescriptor* GetMutableBindableStructDescriptorFromHandle(const FSmartObjectDefinitionDataHandle InSourceHandle);
 
 	//~ Begin FPropertyBindingBindingCollection overrides
-	virtual int32 GetNumBindableStructDescriptors() const override;
-	virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const override;
+	UE_API virtual int32 GetNumBindableStructDescriptors() const override;
+	UE_API virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const override;
 
-	virtual int32 GetNumBindings() const override;
-	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
-	virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
-	virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
-	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
-	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
+	UE_API virtual int32 GetNumBindings() const override;
+	UE_API virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	UE_API virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
+	UE_API virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
+	UE_API virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	UE_API virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
 
 protected:
-	virtual void VisitSourceStructDescriptorInternal(TFunctionRef<EVisitResult(const FPropertyBindingBindableStructDescriptor& Descriptor)> InFunction) const override;
-	virtual void OnReset() override;
+	UE_API virtual void VisitSourceStructDescriptorInternal(TFunctionRef<EVisitResult(const FPropertyBindingBindableStructDescriptor& Descriptor)> InFunction) const override;
+	UE_API virtual void OnReset() override;
 
 #if WITH_EDITOR
 public:
-	void AddSmartObjectBinding(FSmartObjectDefinitionPropertyBinding&& InBinding);
+	UE_API void AddSmartObjectBinding(FSmartObjectDefinitionPropertyBinding&& InBinding);
 
 protected:
-	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
-	virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
-	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
-	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+	UE_API virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
+	UE_API virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
+	UE_API virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+	UE_API virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
 #endif // WITH_EDITOR
 	//~ End FPropertyBindingBindingCollection overrides
 
@@ -65,3 +67,5 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "SmartObject")
 	TArray<FSmartObjectDefinitionPropertyBinding> PropertyBindings;
 };
+
+#undef UE_API

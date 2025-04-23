@@ -6,6 +6,8 @@
 #include "Misc/DateTime.h"
 #include "QosRegionManager.generated.h"
 
+#define UE_API QOS_API
+
 class IAnalyticsProvider;
 class UQosEvaluator;
 
@@ -255,7 +257,7 @@ struct FQosRegionInfo
 
 /** Runtime information about a given region */
 USTRUCT()
-struct QOS_API FDatacenterQosInstance
+struct FDatacenterQosInstance
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -327,7 +329,7 @@ struct QOS_API FDatacenterQosInstance
 	 * 
 	 * @see FDatacenterQosInstance::IsNonSubspaceRecommended(const FDatacenterQosInstance&, const FDatacenterQosInstance&, const FQosSubspaceComparisonParams&)
 	 */
-	static bool IsLessWhenBiasedTowardsNonSubspace(const FDatacenterQosInstance& A, const FDatacenterQosInstance& B,
+	static UE_API bool IsLessWhenBiasedTowardsNonSubspace(const FDatacenterQosInstance& A, const FDatacenterQosInstance& B,
 		const FQosSubspaceComparisonParams& ComparisonParams, const TCHAR* const SubspaceDelimiter);
 
 	/**
@@ -339,7 +341,7 @@ struct QOS_API FDatacenterQosInstance
 	 * @param ComparisonParams - Granulator adjustments to the comparison rules
 	 * @return True if the NonSubspace is "better" (i.e. passes the qualifying rules), otherwise false.
 	 */
-	static bool IsNonSubspaceRecommended(const FDatacenterQosInstance& NonSubspace, const FDatacenterQosInstance& Subspace,
+	static UE_API bool IsNonSubspaceRecommended(const FDatacenterQosInstance& NonSubspace, const FDatacenterQosInstance& Subspace,
 		const FQosSubspaceComparisonParams& ComparisonParams);
 
 	/**
@@ -353,7 +355,7 @@ struct QOS_API FDatacenterQosInstance
 	 *
 	 * @see FDatacenterQosInstance::IsNonSubspaceRecommended(const FDatacenterQosInstance&, const FDatacenterQosInstance&, const FQosSubspaceComparisonParams&)
 	 */
-	static const FDatacenterQosInstance& CompareBiasedTowardsNonSubspace(
+	static UE_API const FDatacenterQosInstance& CompareBiasedTowardsNonSubspace(
 		const FDatacenterQosInstance& NonSubspace, const FDatacenterQosInstance& Subspace,
 		const FQosSubspaceComparisonParams& ComparisonParams);
 
@@ -368,13 +370,13 @@ struct QOS_API FDatacenterQosInstance
 	 *
 	 * @see FDatacenterQosInstance::IsNonSubspaceRecommended(const FDatacenterQosInstance&, const FDatacenterQosInstance&, const FQosSubspaceComparisonParams&)
 	 */
-	static const FDatacenterQosInstance* const CompareBiasedTowardsNonSubspace(
+	static UE_API const FDatacenterQosInstance* const CompareBiasedTowardsNonSubspace(
 		const FDatacenterQosInstance* const NonSubspace, const FDatacenterQosInstance* const Subspace,
 		const FQosSubspaceComparisonParams& ComparisonParams);
 };
 
 USTRUCT()
-struct QOS_API FRegionQosInstance
+struct FRegionQosInstance
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -415,19 +417,19 @@ struct QOS_API FRegionQosInstance
 	}
 
 	/** @return the result of this region ping request */
-	EQosDatacenterResult GetRegionResult() const;
+	UE_API EQosDatacenterResult GetRegionResult() const;
 
 	/** @return the ping recorded in the best sub region */
-	int32 GetBestAvgPing() const;
+	UE_API int32 GetBestAvgPing() const;
 
 	/** @return the subregion with the best ping */
-	FString GetBestSubregion() const;
+	UE_API FString GetBestSubregion() const;
 
 	/** @return sorted list of subregions by best ping */
-	void GetSubregionPreferences(TArray<FString>& OutSubregions) const;
+	UE_API void GetSubregionPreferences(TArray<FString>& OutSubregions) const;
 
 	/** Sort the list of datacenter options into ascending order of average ping */
-	void SortDatacenterOptionsByAvgPingAsc();
+	UE_API void SortDatacenterOptionsByAvgPingAsc();
 
 	/**
 	 * Sort the list of datacenter options into ascending order, using rules-based comparison
@@ -440,17 +442,17 @@ struct QOS_API FRegionQosInstance
 	 *
 	 * @see FDatacenterQosInstance::IsLessWhenBiasedTowardsNonSubspace(const FDatacenterQosInstance&, const FDatacenterQosInstance&, const FQosSubspaceComparisonParams&, const TCHAR*);
 	 */
-	void SortDatacenterSubspacesByRecommended(const FQosSubspaceComparisonParams& ComparisonParams, const TCHAR* const SubspaceDelimiter);
+	UE_API void SortDatacenterSubspacesByRecommended(const FQosSubspaceComparisonParams& ComparisonParams, const TCHAR* const SubspaceDelimiter);
 
 	/** Print list of datacenters results for this region to QoS log. */
-	void LogDatacenterResults() const;
+	UE_API void LogDatacenterResults() const;
 };
 
 /**
  * Main Qos interface for actions related to server quality of service
  */
-UCLASS(config = Engine)
-class QOS_API UQosRegionManager : public UObject
+UCLASS(MinimalAPI, config = Engine)
+class UQosRegionManager : public UObject
 {
 
 	GENERATED_UCLASS_BODY()
@@ -460,12 +462,12 @@ public:
 	/**
 	 * Start running the async QoS evaluation 
 	 */
-	void BeginQosEvaluation(UWorld* World, const TSharedPtr<IAnalyticsProvider>& AnalyticsProvider, const FSimpleDelegate& OnComplete);
+	UE_API void BeginQosEvaluation(UWorld* World, const TSharedPtr<IAnalyticsProvider>& AnalyticsProvider, const FSimpleDelegate& OnComplete);
 
 	/**
 	 * Returns true if Qos is in the process of being evaluated
 	 */
-	bool IsQosEvaluationInProgress() const;
+	UE_API bool IsQosEvaluationInProgress() const;
 
 	/**
 	 * Get the region ID for this instance, checking ini and commandline overrides.
@@ -476,21 +478,21 @@ public:
 	 *
 	 * @return the current region identifier
 	 */
-	FString GetRegionId() const;
+	UE_API FString GetRegionId() const;
 
 	/**
 	 * Get the region ID with the current best ping time, checking ini and commandline overrides.
 	 * 
 	 * @return the default region identifier
 	 */
-	FString GetBestRegion() const;
+	UE_API FString GetBestRegion() const;
 
 	/**
 	 * Get the list of regions that the client can choose from (returned from search and must meet min ping requirements)
 	 *
 	 * If this list is empty, the client cannot play.
 	 */
-	const TArray<FRegionQosInstance>& GetRegionOptions() const;
+	UE_API const TArray<FRegionQosInstance>& GetRegionOptions() const;
 
 	/**
 	 * Get a sorted list of subregions within a region
@@ -498,27 +500,27 @@ public:
 	 * @param RegionId region of interest
 	 * @param OutSubregions list of subregions in sorted order
 	 */
-	void GetSubregionPreferences(const FString& RegionId, TArray<FString>& OutSubregions) const;
+	UE_API void GetSubregionPreferences(const FString& RegionId, TArray<FString>& OutSubregions) const;
 
 	/**
 	 * @return true if this is a usable region, false otherwise
 	 */
-	bool IsUsableRegion(const FString& InRegionId) const;
+	UE_API bool IsUsableRegion(const FString& InRegionId) const;
 
 	/**
 	 * Try to set the selected region ID (must be present in GetRegionOptions)
 	 *
 	 * @param bForce if true then use selected region even if QoS eval has not completed successfully
 	 */
-	bool SetSelectedRegion(const FString& RegionId, bool bForce=false);
+	UE_API bool SetSelectedRegion(const FString& RegionId, bool bForce=false);
 
 	/** Clear the region to nothing, used for logging out */
-	void ClearSelectedRegion();
+	UE_API void ClearSelectedRegion();
 
 	/**
 	 * Force the selected region creating a fake RegionOption if necessary
 	 */
-	void ForceSelectRegion(const FString& RegionId);
+	UE_API void ForceSelectRegion(const FString& RegionId);
 
 	/**
 	 * Delegate that fires whenever the current QoS region ID changes.
@@ -533,24 +535,24 @@ public:
 	 *
 	 * @return the default datacenter identifier
 	 */
-	static FString GetDatacenterId();
+	static UE_API FString GetDatacenterId();
 
 	/**
 	 * Get the subregion id for this instance, checking ini and commandline overrides
 	 * This is only relevant for dedicated servers (so they can advertise). Client does
 	 * not search on this (but may choose to prioritize results later)
 	 */
-	static FString GetAdvertisedSubregionId();
+	static UE_API FString GetAdvertisedSubregionId();
 
 	/** @return true if a reasonable enough number of results were returned from all known regions, false otherwise */
-	bool AllRegionsFound() const;
+	UE_API bool AllRegionsFound() const;
 
 	/**
 	 * Debug output for current region / datacenter information
 	 */
-	void DumpRegionStats() const;
+	UE_API void DumpRegionStats() const;
 
-	void RegisterQoSSettingsChangedDelegate(const FSimpleDelegate& OnQoSSettingsChanged);
+	UE_API void RegisterQoSSettingsChangedDelegate(const FSimpleDelegate& OnQoSSettingsChanged);
 
 	DECLARE_MULTICAST_DELEGATE(FOnQosEvalCompleteDelegate);
 
@@ -562,7 +564,7 @@ public:
 public:
 
 	/** Begin UObject interface */
-	virtual void PostReloadConfig(class FProperty* PropertyThatWasLoaded) override;
+	UE_API virtual void PostReloadConfig(class FProperty* PropertyThatWasLoaded) override;
 	/** End UObject interface */
 
 private:
@@ -570,14 +572,14 @@ private:
 	/**
 	 * Get the delimiter string used to split primary subspace ID from a subregion ID.
 	 */
-	const TCHAR* GetSubspaceDelimiter() const;
+	UE_API const TCHAR* GetSubspaceDelimiter() const;
 
 	/**
 	 * Finds the QOS region result that matches the given region ID from an array of region results.
 	 * 
 	 * @return pointer the the region result if found, otherwise nullptr
 	 */
-	static const FRegionQosInstance* FindQosRegionById(const TArray<FRegionQosInstance>& Regions, const FString& RegionId);
+	static UE_API const FRegionQosInstance* FindQosRegionById(const TArray<FRegionQosInstance>& Regions, const FString& RegionId);
 
 	/**
 	 * Finds the QOS region result that has the "best" ping result.
@@ -586,13 +588,13 @@ private:
 	 * 
 	 * @return pointer to the "best" region result, determined by a previous sort of region datacenters, otherwise nullptr if no results exist.
 	 */
-	static const FRegionQosInstance* FindBestQosRegion(const TArray<FRegionQosInstance>& Regions);
+	static UE_API const FRegionQosInstance* FindBestQosRegion(const TArray<FRegionQosInstance>& Regions);
 
 #ifdef DEBUG_SUBCOMPARE_BY_SUBSPACE
 	// Test methods for debugging datacenter comparisons that use special rules when dealing with subspaces.
-	static bool TestCompareDatacentersBySubspace();
-	static bool TestSortDatacenterSubspacesByRecommended();
-	static FRegionQosInstance TestCreateExampleRegionResult();
+	static UE_API bool TestCompareDatacentersBySubspace();
+	static UE_API bool TestSortDatacenterSubspacesByRecommended();
+	static UE_API FRegionQosInstance TestCreateExampleRegionResult();
 #endif // DEBUG_SUBCOMPARE_BY_SUBSPACE
 
 private:
@@ -600,19 +602,19 @@ private:
 	/**
 	 * Double check assumptions based on current region/datacenter definitions
 	 */
-	void SanityCheckDefinitions() const;
+	UE_API void SanityCheckDefinitions() const;
 
-	void OnQosEvaluationComplete(EQosCompletionResult Result, const TArray<FDatacenterQosInstance>& DatacenterInstances, FString* OutSelectedRegion, FString* OutSelectedSubRegion);
+	UE_API void OnQosEvaluationComplete(EQosCompletionResult Result, const TArray<FDatacenterQosInstance>& DatacenterInstances, FString* OutSelectedRegion, FString* OutSelectedSubRegion);
 
 	/**
 	 * Use the existing set value, or if it is currently invalid, set the next best region available
 	 */
-	void TrySetDefaultRegion();
+	UE_API void TrySetDefaultRegion();
 
 	/**
 	 * @return max allowable ping to any region and still be allowed to play
 	 */
-	int32 GetMaxPingMs() const;
+	UE_API int32 GetMaxPingMs() const;
 
 	/**
 	 * Should datacenter QoS results be sorted using rules-based comparison where subspaces are encountered?
@@ -622,7 +624,7 @@ private:
 	 * 
 	 * @return True if rules-based sorting (when dealing with subspaces) is enabled, otherwise false.
 	 */
-	bool IsSubspaceBiasOrderEnabled() const;
+	UE_API bool IsSubspaceBiasOrderEnabled() const;
 
 	/**
 	 * Should datacenter QoS results be sorted using rules-based comparison where subspaces are encountered
@@ -634,7 +636,7 @@ private:
 	 *
 	 * @return True if rules-based sorting (when dealing with subspaces) is enabled, otherwise false.
 	 */
-	bool IsSubspaceBiasOrderEnabled(const FQosRegionInfo& RegionDefinition) const;
+	UE_API bool IsSubspaceBiasOrderEnabled(const FQosRegionInfo& RegionDefinition) const;
 
 	/** Number of times to ping a given region using random sampling of available servers */
 	UPROPERTY(Config)
@@ -695,5 +697,7 @@ private:
 
 	FOnQosRegionIdChanged OnQosRegionIdChangedDelegate;
 
-	static const TCHAR* SubspaceDelimiterDefault;
+	static UE_API const TCHAR* SubspaceDelimiterDefault;
 };
+
+#undef UE_API

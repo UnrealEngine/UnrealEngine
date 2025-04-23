@@ -9,6 +9,8 @@
 
 #include "LineSetComponent.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class FPrimitiveSceneProxy;
 
 struct FRenderableLine
@@ -36,28 +38,28 @@ struct FRenderableLine
 	float DepthBias;
 };
 
-UCLASS(meta=(BlueprintSpawnableComponent))
-class MODELINGCOMPONENTS_API ULineSetComponent : public UMeshComponent
+UCLASS(MinimalAPI, meta=(BlueprintSpawnableComponent))
+class ULineSetComponent : public UMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	ULineSetComponent();
+	UE_API ULineSetComponent();
 
 	/** Specify material which handles lines */
 	UFUNCTION(BlueprintCallable, Category="Line Set")
-	void SetLineMaterial(UMaterialInterface* InLineMaterial);
+	UE_API void SetLineMaterial(UMaterialInterface* InLineMaterial);
 
 	/** Clear the line set */
 	UFUNCTION(BlueprintCallable, Category="Line Set")
-	void Clear();
+	UE_API void Clear();
 
 	/** Reserve enough memory for up to the given ID (for inserting via ID) */
-	void ReserveLines(const int32 MaxID);
+	UE_API void ReserveLines(const int32 MaxID);
 
 	/** Add a line to be rendered using the component. */
-	int32 AddLine(const FRenderableLine& OverlayLine);
+	UE_API int32 AddLine(const FRenderableLine& OverlayLine);
 
 	/** Create and add a line to be rendered using the component. */
 	inline int32 AddLine(const FVector& InStart, const FVector& InEnd, const FColor& InColor, const float InThickness, const float InDepthBias = 0.0f)
@@ -68,7 +70,7 @@ public:
 
 	/** Add lines to be rendered using the component. */
 	UFUNCTION(BlueprintCallable, Category="Line Set", meta = (AutoCreateRefTerm = "InColor"))
-	int32 AddLines(
+	UE_API int32 AddLines(
 		const TArray<FVector>& InStart,
 		const TArray<FVector>& InEnd,
 		const FColor& InColor = FColor::Black,
@@ -76,38 +78,38 @@ public:
 		const float InDepthBias = 0.0f);
 
 	/** Insert a line with the given ID to the overlay */
-	void InsertLine(const int32 ID, const FRenderableLine& OverlayLine);
+	UE_API void InsertLine(const int32 ID, const FRenderableLine& OverlayLine);
 
 	/** Changes the start coordinates of a line */
-	void SetLineStart(const int32 ID, const FVector& NewPostion);
+	UE_API void SetLineStart(const int32 ID, const FVector& NewPostion);
 
 	/** Changes the end coordinates of a line */
-	void SetLineEnd(const int32 ID, const FVector& NewPostion);
+	UE_API void SetLineEnd(const int32 ID, const FVector& NewPostion);
 
 	/** Sets the color of a line */
-	void SetLineColor(const int32 ID, const FColor& NewColor);
+	UE_API void SetLineColor(const int32 ID, const FColor& NewColor);
 
 	/** Sets the thickness of a line */
-	void SetLineThickness(const int32 ID, const float NewThickness);
+	UE_API void SetLineThickness(const int32 ID, const float NewThickness);
 
 
 	/** Sets the color of all existing lines */
-	void SetAllLinesColor(const FColor& NewColor);
+	UE_API void SetAllLinesColor(const FColor& NewColor);
 
 	/** Sets the thickness of all existing lines */
-	void SetAllLinesThickness(const float NewThickness);
+	UE_API void SetAllLinesThickness(const float NewThickness);
 
 	/** Sets the depth bias of all existing lines */
-	void SetAllLinesDepthBias(const float NewDepthBias);
+	UE_API void SetAllLinesDepthBias(const float NewDepthBias);
 
 	/** Rescales each line assuming that vertex 0 is the origin */
-	void SetAllLinesLength(const float NewLength, bool bUpdateBounds = false);
+	UE_API void SetAllLinesLength(const float NewLength, bool bUpdateBounds = false);
 
 	/** Remove a line from the set */
-	void RemoveLine(const int32 ID);
+	UE_API void RemoveLine(const int32 ID);
 
 	/** Queries whether a line with the given ID exists */
-	bool IsLineValid(const int32 ID) const;
+	UE_API bool IsLineValid(const int32 ID) const;
 
 
 	// utility construction functions
@@ -118,7 +120,7 @@ public:
 	 * @param LineGenFunc called to fetch the lines for an index, callee filles LinesOut array (reset before each call)
 	 * @param LinesPerIndexHint if > 0, will reserve space for NumIndices*LinesPerIndexHint new lines
 	 */
-	void AddLines(
+	UE_API void AddLines(
 		int32 NumIndices,
 		TFunctionRef<void(int32 Index, TArray<FRenderableLine>& LinesOut)> LineGenFunc,
 		int32 LinesPerIndexHint = -1,
@@ -127,15 +129,15 @@ public:
 private:
 
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin UMeshComponent Interface.
-	virtual int32 GetNumMaterials() const override;
+	UE_API virtual int32 GetNumMaterials() const override;
 	//~ End UMeshComponent Interface.
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ End USceneComponent Interface.
 
 	UPROPERTY()
@@ -149,7 +151,9 @@ private:
 
 	TSparseArray<FRenderableLine> Lines;
 
-	int32 AddLineInternal(const FRenderableLine& Line);
+	UE_API int32 AddLineInternal(const FRenderableLine& Line);
 
 	friend class FLineSetSceneProxy;
 };
+
+#undef UE_API

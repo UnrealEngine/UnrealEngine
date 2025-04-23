@@ -13,6 +13,8 @@
 
 #include "PolyEditExtrudeActivity.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UPolyEditActivityContext;
 class UPolyEditPreviewMesh;
 class UPlaneDistanceFromHitMechanic;
@@ -105,8 +107,8 @@ enum class EPolyEditPushPullModeOptions
 	VertexNormals = static_cast<int>(UE::Geometry::FExtrudeOp::EDirectionMode::VertexNormals),
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditExtrudeProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolyEditExtrudeProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -153,8 +155,8 @@ public:
 	bool bUseColinearityForSettingBorderGroups = true;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditOffsetProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolyEditOffsetProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -196,8 +198,8 @@ public:
 	bool bUseColinearityForSettingBorderGroups = true;
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditPushPullProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolyEditPushPullProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -247,8 +249,8 @@ public:
 /**
  * 
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditExtrudeActivity : public UInteractiveToolActivity,
+UCLASS(MinimalAPI)
+class UPolyEditExtrudeActivity : public UInteractiveToolActivity,
 	public UE::Geometry::IDynamicMeshOperatorFactory,
 	public IClickBehaviorTarget, public IHoverBehaviorTarget
 
@@ -271,28 +273,28 @@ public:
 	EPropertySetToUse PropertySetToUse = EPropertySetToUse::Extrude;
 
 	// IInteractiveToolActivity
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual bool CanStart() const override;
-	virtual EToolActivityStartResult Start() override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual bool CanStart() const override;
+	UE_API virtual EToolActivityStartResult Start() override;
 	virtual bool IsRunning() const override { return bIsRunning; }
 	virtual bool HasAccept() const { return true; };
-	virtual bool CanAccept() const override;
-	virtual EToolActivityEndResult End(EToolShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual EToolActivityEndResult End(EToolShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	// IDynamicMeshOperatorFactory
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	// IClickBehaviorTarget API
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override {}
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	virtual void OnEndHover() override {}
 
 	UPROPERTY()
@@ -306,11 +308,11 @@ public:
 
 protected:
 
-	FVector3d GetExtrudeDirection() const;
-	virtual void BeginExtrude();
-	virtual void ApplyExtrude();
-	virtual void ReinitializeExtrudeHeightMechanic();
-	virtual void EndInternal();
+	UE_API FVector3d GetExtrudeDirection() const;
+	UE_API virtual void BeginExtrude();
+	UE_API virtual void ApplyExtrude();
+	UE_API virtual void ReinitializeExtrudeHeightMechanic();
+	UE_API virtual void EndInternal();
 
 	UPROPERTY()
 	TObjectPtr<UPlaneDistanceFromHitMechanic> ExtrudeHeightMechanic = nullptr;
@@ -329,3 +331,5 @@ protected:
 
 	bool bRequestedApply = false;
 };
+
+#undef UE_API

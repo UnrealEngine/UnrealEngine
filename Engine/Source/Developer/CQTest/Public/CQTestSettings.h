@@ -8,6 +8,8 @@
 
 #include "CQTestSettings.generated.h"
 
+#define UE_API CQTEST_API
+
 struct FScopedTestEnvironment;
 
 namespace CQTestConsoleVariables 
@@ -23,8 +25,8 @@ constexpr auto MapTestTimeoutName = TEXT("TestFramework.CQTest.CommandTimeout.Ma
 } // namespace CQTestConsoleVariables
 
 /** Implements per project Engine settings for the CQTest plugin. */
-UCLASS(config = Engine, defaultconfig, meta = (DisplayName = "CQ Test Settings"))
-class CQTEST_API UCQTestSettings : public UDeveloperSettingsBackedByCVars
+UCLASS(MinimalAPI, config = Engine, defaultconfig, meta = (DisplayName = "CQ Test Settings"))
+class UCQTestSettings : public UDeveloperSettingsBackedByCVars
 {
 	GENERATED_BODY()
 
@@ -61,5 +63,7 @@ public:
 	 *
 	 * @note Console Variable will reset back to the value prior to getting set once the FScopedTestEnvironment resets or gets destructed.
 	 */
-	[[nodiscard]] static TSharedPtr<FScopedTestEnvironment> SetTestClassTimeouts(FTimespan Duration);
+	[[nodiscard]] static UE_API TSharedPtr<FScopedTestEnvironment> SetTestClassTimeouts(FTimespan Duration);
 };
+
+#undef UE_API

@@ -6,28 +6,30 @@
 #include "IpNetDriver.h"
 #include "NetDriverEOS.generated.h"
 
+#define UE_API SOCKETSUBSYSTEMEOS_API
+
 class ISocketSubsystem;
 
-UCLASS(Transient, Config=Engine)
-class SOCKETSUBSYSTEMEOS_API UNetDriverEOS
+UCLASS(MinimalAPI, Transient, Config=Engine)
+class UNetDriverEOS
 	: public UIpNetDriver
 {
 	GENERATED_BODY()
 
 public:
-	UNetDriverEOS(const FObjectInitializer& ObjectInitializer);
+	UE_API UNetDriverEOS(const FObjectInitializer& ObjectInitializer);
 
 //~ Begin UNetDriver Interface
-	virtual bool IsAvailable() const override;
-	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error) override;
-	virtual bool InitConnect(FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error) override;
-	virtual bool InitListen(FNetworkNotify* InNotify, FURL& LocalURL, bool bReuseAddressAndPort, FString& Error) override;
-	virtual ISocketSubsystem* GetSocketSubsystem() override;
-	virtual void Shutdown() override;
-	virtual int GetClientPort() override;
+	UE_API virtual bool IsAvailable() const override;
+	UE_API virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error) override;
+	UE_API virtual bool InitConnect(FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error) override;
+	UE_API virtual bool InitListen(FNetworkNotify* InNotify, FURL& LocalURL, bool bReuseAddressAndPort, FString& Error) override;
+	UE_API virtual ISocketSubsystem* GetSocketSubsystem() override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual int GetClientPort() override;
 //~ End UNetDriver Interface
 
-	UWorld* FindWorld() const;
+	UE_API UWorld* FindWorld() const;
 
 public:
 	UPROPERTY()
@@ -37,3 +39,5 @@ public:
 	UPROPERTY(Config, meta=(DeprecatedProperty, DeprecationMessage="This property is obsolete. All code that used it now operates as if it were true"))
 	bool bIsUsingP2PSockets = true;
 };
+
+#undef UE_API

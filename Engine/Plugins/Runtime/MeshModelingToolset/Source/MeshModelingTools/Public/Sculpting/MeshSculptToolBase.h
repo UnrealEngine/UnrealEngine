@@ -13,6 +13,8 @@
 #include "TransactionUtil.h"
 #include "MeshSculptToolBase.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 
 class ULocalTwoAxisPropertyEditInputBehavior;
 class UMaterialInstanceDynamic;
@@ -37,7 +39,7 @@ enum class EBrushToolSizeType : uint8
  * The brush size can be defined in various ways.
  */
 USTRUCT()
-struct MESHMODELINGTOOLS_API FBrushToolRadius
+struct FBrushToolRadius
 {
 	GENERATED_BODY()
 
@@ -71,13 +73,13 @@ struct MESHMODELINGTOOLS_API FBrushToolRadius
 	//
 
 	/** Set the WorldSizeRange value and optionally clamp the WorldRadius based on this new range */
-	void InitializeWorldSizeRange(TInterval<float> Range, bool bValidateWorldRadius = true);
+	UE_API void InitializeWorldSizeRange(TInterval<float> Range, bool bValidateWorldRadius = true);
 	/** Return the set/calculated world-space radius for the current settings */
-	float GetWorldRadius() const;
+	UE_API float GetWorldRadius() const;
 	/** Increase the current radius dimension by a fixed step (or a smaller fixed step) */
-	void IncreaseRadius(bool bSmallStep);
+	UE_API void IncreaseRadius(bool bSmallStep);
 	/** Decrease the current radius dimension by a fixed step (or a smaller fixed step) */
-	void DecreaseRadius(bool bSmallStep);
+	UE_API void DecreaseRadius(bool bSmallStep);
 };
 
  
@@ -101,8 +103,8 @@ enum class EMeshSculptFalloffType : uint8
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API USculptBrushProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USculptBrushProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -157,8 +159,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UKelvinBrushProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UKelvinBrushProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -183,8 +185,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UWorkPlaneProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UWorkPlaneProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -217,8 +219,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API USculptMaxBrushProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class USculptMaxBrushProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -237,35 +239,35 @@ public:
 /**
  * Base Tool for mesh sculpting tools, provides some shared functionality
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshSculptToolBase : public UMeshSurfacePointTool
+UCLASS(MinimalAPI)
+class UMeshSculptToolBase : public UMeshSurfacePointTool
 {
 	GENERATED_BODY()
 protected:
 	using FFrame3d = UE::Geometry::FFrame3d;
 public:
 
-	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
-	virtual void SetWorld(UWorld* World);
+	UE_API virtual void SetWorld(UWorld* World);
 
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	// UMeshSurfacePointTool API
-	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
-	virtual void OnBeginDrag(const FRay& Ray) override;
-	virtual void OnUpdateDrag(const FRay& Ray) override;
-	virtual void OnEndDrag(const FRay& Ray) override;
-	virtual void OnCancelDrag() override;
+	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
+	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
+	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
+	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual void OnCancelDrag() override;
 	// end UMeshSurfacePointTool API
 
 protected:
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	
-	virtual void OnCompleteSetup();
+	UE_API virtual void OnCompleteSetup();
 	virtual void OnBeginStroke(const FRay& WorldRay) { check(false); }
 	virtual void OnEndStroke() { check(false); }
 	virtual void OnCancelStroke() { check(false); }
@@ -289,13 +291,13 @@ protected:
 	/** Active transformation on target mesh, includes baked scale */
 	UE::Geometry::FTransformSRT3d CurTargetTransform;
 
-	FRay3d GetLocalRay(const FRay& WorldRay) const;
+	UE_API FRay3d GetLocalRay(const FRay& WorldRay) const;
 
 	/** Returns true if BrushSize Pressure Sensitivity is both supported by the tool and currently enabled. */
-	bool GetBrushSizePressureSensitivityEnabled() const;
+	UE_API bool GetBrushSizePressureSensitivityEnabled() const;
 
 	/** Returns true if Pressure Sensitivity for Brush Strength is both supported by the tool and currently enabled. */
-	bool GetBrushStrengthPressureEnabled();
+	UE_API bool GetBrushStrengthPressureEnabled();
 
 	/**
 	 * Subclass must implement this and return relevant rendering component
@@ -315,14 +317,14 @@ protected:
 	/**
 	 * Subclass calls this to set up editing component
 	 */
-	void InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor);
+	UE_API void InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor);
 
 
 	/**
 	 * Subclass can override this to change what results are written.
 	 * Default is to apply a default vertex positions update to the target object.
 	 */
-	virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology);
+	UE_API virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology);
 
 
 	//
@@ -362,11 +364,11 @@ protected:
 
 	TMap<int32, TUniquePtr<FMeshSculptBrushOpFactory>> SecondaryBrushOpFactories;
 
-	void RegisterBrushType(int32 Identifier, FText Name, TUniquePtr<FMeshSculptBrushOpFactory> Factory, UMeshSculptBrushOpProps* PropSet);
-	void RegisterSecondaryBrushType(int32 Identifier, FText Name, TUniquePtr<FMeshSculptBrushOpFactory> Factory, UMeshSculptBrushOpProps* PropSet);
+	UE_API void RegisterBrushType(int32 Identifier, FText Name, TUniquePtr<FMeshSculptBrushOpFactory> Factory, UMeshSculptBrushOpProps* PropSet);
+	UE_API void RegisterSecondaryBrushType(int32 Identifier, FText Name, TUniquePtr<FMeshSculptBrushOpFactory> Factory, UMeshSculptBrushOpProps* PropSet);
 
-	virtual void SaveAllBrushTypeProperties(UInteractiveTool* SaveFromTool);
-	virtual void RestoreAllBrushTypeProperties(UInteractiveTool* RestoreToTool);
+	UE_API virtual void SaveAllBrushTypeProperties(UInteractiveTool* SaveFromTool);
+	UE_API virtual void RestoreAllBrushTypeProperties(UInteractiveTool* RestoreToTool);
 
 protected:
 	TUniquePtr<FMeshSculptBrushOp> PrimaryBrushOp;
@@ -377,10 +379,10 @@ protected:
 
 	bool bBrushOpPropsVisible = true;
 
-	void SetActivePrimaryBrushType(int32 Identifier);
-	void SetActiveSecondaryBrushType(int32 Identifier);
-	virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
-	void SetBrushOpPropsVisibility(bool bVisible);
+	UE_API void SetActivePrimaryBrushType(int32 Identifier);
+	UE_API void SetActiveSecondaryBrushType(int32 Identifier);
+	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
+	UE_API void SetBrushOpPropsVisibility(bool bVisible);
 
 	//
 	// Falloff types
@@ -395,13 +397,13 @@ public:
 	const TArray<FFalloffTypeInfo>& GetRegisteredPrimaryFalloffTypes() const { return RegisteredPrimaryFalloffTypes; }
 
 	/** Set the active falloff type for the primary brush */
-	virtual void SetPrimaryFalloffType(EMeshSculptFalloffType Falloff);
+	UE_API virtual void SetPrimaryFalloffType(EMeshSculptFalloffType Falloff);
 
 protected:
 	TSharedPtr<FMeshSculptFallofFunc> PrimaryFalloff;
 
 	TArray<FFalloffTypeInfo> RegisteredPrimaryFalloffTypes;
-	void RegisterStandardFalloffTypes();
+	UE_API void RegisterStandardFalloffTypes();
 
 
 	//
@@ -410,9 +412,9 @@ protected:
 protected:
 	UE::Geometry::FInterval1d BrushRelativeSizeRange;
 	double CurrentBrushRadius = 1.0;
-	virtual void InitializeBrushSizeRange(const UE::Geometry::FAxisAlignedBox3d& TargetBounds);
-	virtual void CalculateBrushRadius();
-	virtual double GetActiveBrushRadius();
+	UE_API virtual void InitializeBrushSizeRange(const UE::Geometry::FAxisAlignedBox3d& TargetBounds);
+	UE_API virtual void CalculateBrushRadius();
+	UE_API virtual double GetActiveBrushRadius();
 	virtual double GetCurrentBrushRadius() const { return CurrentBrushRadius; }
 
 	double CurrentBrushFalloff = 0.5;
@@ -422,15 +424,15 @@ protected:
 	virtual double GetActivePressure() const { return ActivePressure; }
 
 	// returns brush strength, factoring in pressure sensitivity if applicable
-	virtual double GetActiveBrushStrength();
-	virtual double GetCurrentBrushStrength();
-	virtual double GetCurrentBrushDepth();
+	UE_API virtual double GetActiveBrushStrength();
+	UE_API virtual double GetCurrentBrushStrength();
+	UE_API virtual double GetCurrentBrushDepth();
 
 public:
-	virtual void IncreaseBrushRadiusAction();
-	virtual void DecreaseBrushRadiusAction();
-	virtual void IncreaseBrushRadiusSmallStepAction();
-	virtual void DecreaseBrushRadiusSmallStepAction();
+	UE_API virtual void IncreaseBrushRadiusAction();
+	UE_API virtual void DecreaseBrushRadiusAction();
+	UE_API virtual void IncreaseBrushRadiusSmallStepAction();
+	UE_API virtual void DecreaseBrushRadiusSmallStepAction();
 
 
 	// client currently needs to implement these...
@@ -442,7 +444,7 @@ public:
 
 public:
 	// IInteractiveToolCameraFocusAPI override to focus on brush w/ 'F'
-	virtual FBox GetWorldSpaceFocusBox() override;
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
 
 
 
@@ -457,8 +459,8 @@ protected:
 	const FFrame3d& GetBrushFrameWorld() const { return LastBrushFrameWorld; }
 	const FFrame3d& GetBrushFrameLocal() const { return LastBrushFrameLocal; }
 	int32 GetBrushTriangleID() const { return LastBrushTriangleID; }
-	void UpdateBrushFrameWorld(const FVector3d& NewPosition, const FVector3d& NewNormal);
-	void AlignBrushToView();
+	UE_API void UpdateBrushFrameWorld(const FVector3d& NewPosition, const FVector3d& NewNormal);
+	UE_API void AlignBrushToView();
 
 	bool GetBrushCanHitBackFaces() const { return BrushProperties->bHitBackFaces; }
 
@@ -467,9 +469,9 @@ protected:
 	/** @return hit triangle at ray position - subclass should implement this for most brushes */
 	virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) { check(false); return IndexConstants::InvalidID;	}
 
-	virtual bool UpdateBrushPositionOnActivePlane(const FRay& WorldRay);
-	virtual bool UpdateBrushPositionOnTargetMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
-	virtual bool UpdateBrushPositionOnSculptMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
+	UE_API virtual bool UpdateBrushPositionOnActivePlane(const FRay& WorldRay);
+	UE_API virtual bool UpdateBrushPositionOnTargetMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
+	UE_API virtual bool UpdateBrushPositionOnSculptMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
 
 
 
@@ -478,7 +480,7 @@ protected:
 	//
 protected:
 	FFrame3d ActiveBrushTargetPlaneWorld;
-	virtual void UpdateBrushTargetPlaneFromHit(const FRay& WorldRay, const FHitResult& Hit);
+	UE_API virtual void UpdateBrushTargetPlaneFromHit(const FRay& WorldRay, const FHitResult& Hit);
 
 
 	//
@@ -488,21 +490,21 @@ protected:
 	bool bInStroke = false;
 	bool bSmoothing = false;
 	bool bInvert = false;
-	virtual void SaveActiveStrokeModifiers();
+	UE_API virtual void SaveActiveStrokeModifiers();
 	virtual bool InStroke() const { return bInStroke; }
 	virtual bool GetInSmoothingStroke() const { return bSmoothing; }
 	virtual bool GetInInvertStroke() const { return bInvert; }
 
 	// when in a stroke, this function determines when a new stamp should be emitted, based on spacing and flow rate settings
-	virtual void UpdateStampPendingState();
+	UE_API virtual void UpdateStampPendingState();
 
 	// for tracking stroke time and length, to apply spacing and flow rate settings
 	double ActiveStrokeTime = 0.0;
 	double ActiveStrokePathArcLen = 0.0;
 	int LastFlowTimeStamp = 0;
 	int LastSpacingTimestamp = 0;
-	virtual void ResetStrokeTime();
-	virtual void AccumulateStrokeTime(float DeltaTime);
+	UE_API virtual void ResetStrokeTime();
+	UE_API virtual void AccumulateStrokeTime(float DeltaTime);
 
 	//
 	// Stamps
@@ -513,11 +515,11 @@ protected:
 	FSculptBrushStamp HoverStamp;
 	FSculptBrushStamp CurrentStamp;
 	FSculptBrushStamp LastStamp;
-	virtual void UpdateHoverStamp(const FFrame3d& StampFrameWorld);
+	UE_API virtual void UpdateHoverStamp(const FFrame3d& StampFrameWorld);
 	virtual bool IsStampPending() const { return bIsStampPending; }
 	virtual const FRay& GetPendingStampRayWorld() const { return PendingStampRay;  }
 	// Temporal Flow Rate defines the frequency of stamp placement. 1 is max rate, 0 is no stamps. Defaults to BrushProperties->FlowRate, but subclasses can re-use that setting for other things
-	virtual float GetStampTemporalFlowRate() const;
+	UE_API virtual float GetStampTemporalFlowRate() const;
 
 
 	//
@@ -525,8 +527,8 @@ protected:
 	//
 protected:
 	FFrame3d StampRegionPlane;
-	virtual FFrame3d ComputeStampRegionPlane(const FFrame3d& StampFrame, const TArray<int32>& StampTriangles, bool bIgnoreDepth, bool bViewAligned, bool bInvDistFalloff = true);
-	virtual FFrame3d ComputeStampRegionPlane(const FFrame3d& StampFrame, const TSet<int32>& StampTriangles, bool bIgnoreDepth, bool bViewAligned, bool bInvDistFalloff = true);
+	UE_API virtual FFrame3d ComputeStampRegionPlane(const FFrame3d& StampFrame, const TArray<int32>& StampTriangles, bool bIgnoreDepth, bool bViewAligned, bool bInvDistFalloff = true);
+	UE_API virtual FFrame3d ComputeStampRegionPlane(const FFrame3d& StampFrame, const TSet<int32>& StampTriangles, bool bIgnoreDepth, bool bViewAligned, bool bInvDistFalloff = true);
 
 
 	// Stroke plane is a plane used by some brush ops
@@ -535,8 +537,8 @@ protected:
 	FFrame3d StrokePlane;
 	virtual const FFrame3d& GetCurrentStrokeReferencePlane() const { return StrokePlane; }
 
-	virtual void UpdateStrokeReferencePlaneForROI(const FFrame3d& StampFrame, const TArray<int32>& TriangleROI, bool bViewAligned);
-	virtual void UpdateStrokeReferencePlaneFromWorkPlane();
+	UE_API virtual void UpdateStrokeReferencePlaneForROI(const FFrame3d& StampFrame, const TArray<int32>& TriangleROI, bool bViewAligned);
+	UE_API virtual void UpdateStrokeReferencePlaneFromWorkPlane();
 
 
 	//
@@ -550,16 +552,16 @@ public:
 	TObjectPtr<UMaterialInstanceDynamic> ActiveOverrideMaterial;
 
 protected:
-	virtual void SetViewPropertiesEnabled(bool bNewValue);
-	virtual void UpdateWireframeVisibility(bool bNewValue);
-	virtual void UpdateMaterialMode(EMeshEditingMaterialModes NewMode);
-	virtual void UpdateFlatShadingSetting(bool bNewValue);
-	virtual void UpdateColorSetting(FLinearColor NewColor);
-	virtual void UpdateTransparentColorSetting(FLinearColor NewColor);
-	virtual void UpdateOpacitySetting(double Opacity);
-	virtual void UpdateTwoSidedSetting(bool bOn);
-	virtual void UpdateCustomMaterial(TWeakObjectPtr<UMaterialInterface> NewMaterial);
-	virtual void UpdateImageSetting(UTexture2D* NewImage);
+	UE_API virtual void SetViewPropertiesEnabled(bool bNewValue);
+	UE_API virtual void UpdateWireframeVisibility(bool bNewValue);
+	UE_API virtual void UpdateMaterialMode(EMeshEditingMaterialModes NewMode);
+	UE_API virtual void UpdateFlatShadingSetting(bool bNewValue);
+	UE_API virtual void UpdateColorSetting(FLinearColor NewColor);
+	UE_API virtual void UpdateTransparentColorSetting(FLinearColor NewColor);
+	UE_API virtual void UpdateOpacitySetting(double Opacity);
+	UE_API virtual void UpdateTwoSidedSetting(bool bOn);
+	UE_API virtual void UpdateCustomMaterial(TWeakObjectPtr<UMaterialInterface> NewMaterial);
+	UE_API virtual void UpdateImageSetting(UTexture2D* NewImage);
 
 
 
@@ -568,16 +570,16 @@ protected:
 	//
 protected:
 	// subclasses should call this to create indicator in their ::Setup()
-	virtual void InitializeIndicator();
+	UE_API virtual void InitializeIndicator();
 
 	// Called by InitializeIndicator to create a mesh for the brush ROI indicator. Default is sphere.
-	virtual UPreviewMesh* MakeBrushIndicatorMesh(UObject* Parent, UWorld* World);
+	UE_API virtual UPreviewMesh* MakeBrushIndicatorMesh(UObject* Parent, UWorld* World);
 
-	virtual void ConfigureIndicator(bool bVolumetric);
-	virtual bool GetIsVolumetricIndicator();
+	UE_API virtual void ConfigureIndicator(bool bVolumetric);
+	UE_API virtual bool GetIsVolumetricIndicator();
 
-	virtual void SetIndicatorVisibility(bool bVisible);
-	virtual bool GetIndicatorVisibility() const;
+	UE_API virtual void SetIndicatorVisibility(bool bVisible);
+	UE_API virtual bool GetIndicatorVisibility() const;
 
 protected:
 	UPROPERTY()
@@ -609,7 +611,7 @@ public:
 	TObjectPtr<UTransformProxy> PlaneTransformProxy;
 
 protected:
-	virtual void UpdateWorkPlane();
+	UE_API virtual void UpdateWorkPlane();
 	virtual bool ShowWorkPlane() const { return false; };
 	// Only relevant when ShowWorkPlane() returns true. Determines whether the plane
 	//  grid lines are drawn.
@@ -619,8 +621,8 @@ protected:
 	TValueWatcher<FVector> GizmoPositionWatcher;
 	TValueWatcher<FQuat> GizmoRotationWatcher;
 
-	virtual void UpdateGizmoFromProperties();
-	virtual void PlaneTransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API virtual void UpdateGizmoFromProperties();
+	UE_API virtual void PlaneTransformChanged(UTransformProxy* Proxy, FTransform Transform);
 
 	enum class EPendingWorkPlaneUpdate
 	{
@@ -630,12 +632,14 @@ protected:
 		MoveToHitPositionViewAligned
 	};
 	EPendingWorkPlaneUpdate PendingWorkPlaneUpdate;
-	virtual void SetFixedSculptPlaneFromWorldPos(const FVector& Position, const FVector& Normal, EPendingWorkPlaneUpdate UpdateType);
-	virtual void UpdateFixedSculptPlanePosition(const FVector& Position);
-	virtual void UpdateFixedSculptPlaneRotation(const FQuat& Rotation);
-	virtual void UpdateFixedPlaneGizmoVisibility(bool bVisible);
+	UE_API virtual void SetFixedSculptPlaneFromWorldPos(const FVector& Position, const FVector& Normal, EPendingWorkPlaneUpdate UpdateType);
+	UE_API virtual void UpdateFixedSculptPlanePosition(const FVector& Position);
+	UE_API virtual void UpdateFixedSculptPlaneRotation(const FQuat& Rotation);
+	UE_API virtual void UpdateFixedPlaneGizmoVisibility(bool bVisible);
 
 protected:
 	UE::TransactionUtil::FLongTransactionTracker LongTransactions;
 
 };
+
+#undef UE_API

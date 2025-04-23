@@ -3,6 +3,8 @@
 #pragma once
 #include "Containers/Map.h" // IWYU pragma: keep
 
+#define UE_API PARTY_API
+
 class FName;
 class FText;
 
@@ -14,26 +16,28 @@ class ISocialInteractionWrapper;
  * Useful for when you'd like to create some tangible list of interactions to compare/sort/classify/iterate.
  * Not explicitly required if you have a particular known interaction in mind - feel free to access the static API of a given interaction directly.
  */
-class PARTY_API FSocialInteractionHandle
+class FSocialInteractionHandle
 {
 public:
 	FSocialInteractionHandle() {}
 
-	bool IsValid() const;
-	bool operator==(const FSocialInteractionHandle& Other) const;
+	UE_API bool IsValid() const;
+	UE_API bool operator==(const FSocialInteractionHandle& Other) const;
 	bool operator!=(const FSocialInteractionHandle& Other) const { return !operator==(Other); }
 
-	FName GetInteractionName() const;
-	FText GetDisplayName(const USocialUser& User) const;
-	FString GetSlashCommandToken() const;
+	UE_API FName GetInteractionName() const;
+	UE_API FText GetDisplayName(const USocialUser& User) const;
+	UE_API FString GetSlashCommandToken() const;
 
-	bool IsAvailable(const USocialUser& User) const;
-	void ExecuteInteraction(USocialUser& User) const;
-	void ExecuteInteractionWithContext(USocialUser& User, const TMap<FString, FString>& AnalyticsContext) const;
+	UE_API bool IsAvailable(const USocialUser& User) const;
+	UE_API void ExecuteInteraction(USocialUser& User) const;
+	UE_API void ExecuteInteractionWithContext(USocialUser& User, const TMap<FString, FString>& AnalyticsContext) const;
 
 private:
 	template <typename> friend class TSocialInteractionWrapper;
-	FSocialInteractionHandle(const ISocialInteractionWrapper& Wrapper);
+	UE_API FSocialInteractionHandle(const ISocialInteractionWrapper& Wrapper);
 
 	const ISocialInteractionWrapper* InteractionWrapper = nullptr;
 };
+
+#undef UE_API

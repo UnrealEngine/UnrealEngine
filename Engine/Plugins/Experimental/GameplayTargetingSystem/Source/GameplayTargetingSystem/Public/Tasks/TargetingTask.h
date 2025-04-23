@@ -7,6 +7,8 @@
 
 #include "TargetingTask.generated.h"
 
+#define UE_API TARGETINGSYSTEM_API
+
 class UTargetingSubsystem;
 struct FTargetingRequestHandle;
 
@@ -40,39 +42,39 @@ struct FTargetingDebugInfo;
 *	the end user might prefer to make decisions on. Distance (min/max), score rating
 *	etc.
 */
-UCLASS(EditInlineNew, Abstract, Const, meta=(ShowWorldContextPin="true"))
-class TARGETINGSYSTEM_API UTargetingTask : public UObject
+UCLASS(MinimalAPI, EditInlineNew, Abstract, Const, meta=(ShowWorldContextPin="true"))
+class UTargetingTask : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UTargetingTask(const FObjectInitializer& ObjectInitializer);
+	UE_API UTargetingTask(const FObjectInitializer& ObjectInitializer);
 
 	/** Lifecycle function called when the task first begins */
-	virtual void Init(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API virtual void Init(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Evaluation function called by derived classes to process the targeting request */
-	virtual void Execute(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API virtual void Execute(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Lifecycle function called when the task was cancelled while in the Executing Async state */
-	virtual void CancelAsync() const;
+	UE_API virtual void CancelAsync() const;
 
 protected:
 	/** Helper method to check if this task is running in an async targeting request */
-	bool IsAsyncTargetingRequest(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API bool IsAsyncTargetingRequest(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Helper method to set the async state for the task (as long as it is the currently running one) */
-	void SetTaskAsyncState(const FTargetingRequestHandle& TargetingHandle, ETargetingTaskAsyncState AsyncState) const;
+	UE_API void SetTaskAsyncState(const FTargetingRequestHandle& TargetingHandle, ETargetingTaskAsyncState AsyncState) const;
 
 	/** Helper method to check if a task is currently executing an async operation */
-	ETargetingTaskAsyncState GetTaskAsyncState(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API ETargetingTaskAsyncState GetTaskAsyncState(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Helper method to get the world from the source context (if possible, returns nullptr if one cannot be found) */
-	UWorld* GetSourceContextWorld(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API UWorld* GetSourceContextWorld(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Helper method to get the Targeting Subsystem in TargetingTask Blueprint Types */
 	UFUNCTION(BlueprintPure, Category="Targeting")
-	UTargetingSubsystem* GetTargetingSubsystem(const FTargetingRequestHandle& TargetingHandle) const;
+	UE_API UTargetingSubsystem* GetTargetingSubsystem(const FTargetingRequestHandle& TargetingHandle) const;
 
 	/** Debug Helper Methods */
 #if ENABLE_DRAW_DEBUG
@@ -83,3 +85,4 @@ public:
 };
 
 
+#undef UE_API

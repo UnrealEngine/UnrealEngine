@@ -6,6 +6,8 @@
 #include "DynamicMesh/MeshSharingUtil.h"
 #include "ModelingOperators.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 
 namespace UE {
 namespace Geometry {
@@ -16,7 +18,7 @@ class FDynamicMesh3;
  * LinearExtrusionOp extrudes a set of triangles of a mesh in a linear direction,
  * with various options for how to process that extrusion. 
  */
-class MODELINGOPERATORS_API FLinearExtrusionOp : public FDynamicMeshOperator
+class FLinearExtrusionOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FLinearExtrusionOp() {}
@@ -112,15 +114,17 @@ public:
 	 * Compute result applied directly to EditMesh
 	 * @return true on success, false on error or if Progress is cancelled
 	 */
-	virtual bool CalculateResultInPlace(FDynamicMesh3& EditMesh, FProgressCancel* Progress);
+	UE_API virtual bool CalculateResultInPlace(FDynamicMesh3& EditMesh, FProgressCancel* Progress);
 
 
 	//
 	// FDynamicMeshOperator interface 
 	//
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 
 };
 
 }} // end UE::Geometry
+
+#undef UE_API

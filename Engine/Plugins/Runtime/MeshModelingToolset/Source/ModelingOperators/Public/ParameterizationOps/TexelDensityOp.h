@@ -10,6 +10,8 @@
 
 #include "TexelDensityOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 UENUM()
 enum class ETexelDensityToolMode
 {
@@ -18,14 +20,14 @@ enum class ETexelDensityToolMode
 	Normalize
 };
 
-UCLASS()
-class MODELINGOPERATORS_API UUVEditorTexelDensitySettings : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UUVEditorTexelDensitySettings : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION()
-	virtual bool InSamplingMode() const;
+	UE_API virtual bool InSamplingMode() const;
 
 	UPROPERTY(EditAnywhere, Category = "TexelDensity", meta = (DisplayName = "Scale Mode", EditCondition = "!InSamplingMode" ))
 	ETexelDensityToolMode TexelDensityMode = ETexelDensityToolMode::ApplyToIslands;
@@ -58,7 +60,7 @@ namespace UE
 			Normalize = 2
 		};
 
-		class MODELINGOPERATORS_API FUVEditorTexelDensityOp : public FDynamicMeshOperator
+		class FUVEditorTexelDensityOp : public FDynamicMeshOperator
 		{
 		public:
 			virtual ~FUVEditorTexelDensityOp() {}
@@ -78,17 +80,17 @@ namespace UE
 			TOptional<TMap<int32, int32>> TextureResolutionPerUDIM;
 			FVector2f UVTranslation = FVector2f::Zero();
 
-			void SetTransform(const FTransformSRT3d& Transform);
+			UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 			//
 			// FDynamicMeshOperator implementation
 			// 
 
-			virtual void CalculateResult(FProgressCancel* Progress) override;
+			UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 		protected:
-			void ExecutePacker(FDynamicMeshUVPacker& Packer);			
-			void ScaleMeshSubRegionByDensity(FDynamicMeshUVOverlay* UVLayer, const TArray<int32>& Tids, TSet<int32>& UVElements, int32 TileResolution);
+			UE_API void ExecutePacker(FDynamicMeshUVPacker& Packer);			
+			UE_API void ScaleMeshSubRegionByDensity(FDynamicMeshUVOverlay* UVLayer, const TArray<int32>& Tids, TSet<int32>& UVElements, int32 TileResolution);
 
 
 		};
@@ -102,14 +104,14 @@ namespace UE
  * Inherits from UObject so that it can hold a strong pointer to the settings UObject, which
  * needs to be a UObject to be displayed in the details panel.
  */
-UCLASS()
-class MODELINGOPERATORS_API UUVTexelDensityOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UUVTexelDensityOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UUVEditorTexelDensitySettings> Settings;
@@ -120,3 +122,5 @@ public:
 	FTransform TargetTransform;
 	TOptional<TMap<int32, int32>> TextureResolutionPerUDIM;
 };
+
+#undef UE_API

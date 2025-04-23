@@ -9,6 +9,8 @@
 #include "GeometryScript/MeshSpatialFunctions.h"
 #include "MeshBasicEditFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 namespace UE::Geometry
 {
@@ -17,7 +19,7 @@ namespace UE::Geometry
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSimpleMeshBuffers
+struct FGeometryScriptSimpleMeshBuffers
 {
 	GENERATED_BODY()
 public:
@@ -73,7 +75,7 @@ enum class EGeometryScriptCombineAttributesMode : uint8
  * Control how details like mesh attributes are handled when one mesh is appended to another
  */
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptAppendMeshOptions
+struct FGeometryScriptAppendMeshOptions
 {
 	GENERATED_BODY()
 public:
@@ -83,14 +85,14 @@ public:
 	EGeometryScriptCombineAttributesMode CombineMode =
 		EGeometryScriptCombineAttributesMode::EnableAllMatching;
 
-	void UpdateAttributesForCombineMode(UE::Geometry::FDynamicMesh3& Target, const UE::Geometry::FDynamicMesh3& Source);
+	UE_API void UpdateAttributesForCombineMode(UE::Geometry::FDynamicMesh3& Target, const UE::Geometry::FDynamicMesh3& Source);
 };
 
 /**
  * Options for merging vertex pairs
  */
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMergeVertexOptions
+struct FGeometryScriptMergeVertexOptions
 {
 	GENERATED_BODY()
 public:
@@ -107,14 +109,14 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshEdits"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshBasicEditFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshEdits"))
+class UGeometryScriptLibrary_MeshBasicEditFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DiscardMeshAttributes( 
 		UDynamicMesh* TargetMesh, 
 		bool bDeferChangeNotifications = false );
@@ -122,7 +124,7 @@ public:
 
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetVertexPosition( 
 		UDynamicMesh* TargetMesh, 
 		int VertexID, 
@@ -135,7 +137,7 @@ public:
 	 * @param PositionList new vertex Positions. Size must be less than or equal to the MaxVertexID of TargetMesh  (ie gaps are supported).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetAllMeshVertexPositions(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptVectorList PositionList,
@@ -145,7 +147,7 @@ public:
 	* Adds a new vertex to the mesh and returns a new Vertex ID (NewVertexIndex).
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AddVertexToMesh( 
 		UDynamicMesh* TargetMesh, 
 		FVector NewPosition, 
@@ -156,7 +158,7 @@ public:
 	* Adds a list of vertices to the mesh, and populates the NewIndicesList with the corresponding new Vertex IDs.
 	*/ 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AddVerticesToMesh( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptVectorList NewPositionsList, 
@@ -168,7 +170,7 @@ public:
 	* Should the delete fail, e.g. if the specified vertex was not a mesh element, the flag bWasVertexDeleted will be set to false. 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DeleteVertexFromMesh( 
 		UDynamicMesh* TargetMesh, 
 		int VertexID,
@@ -180,7 +182,7 @@ public:
 	* On return, NumDeleted will contain the actual number of vertices removed.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DeleteVerticesFromMesh( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptIndexList VertexList,
@@ -191,7 +193,7 @@ public:
 	* Adds a triangle (Vertex ID triplet) to the mesh and updates New Triangle Index with the resulting Triangle ID.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AddTriangleToMesh( 
 		UDynamicMesh* TargetMesh, 
 		FIntVector NewTriangle,
@@ -204,7 +206,7 @@ public:
 	* Adds a list of triangles to the mesh and populates the New Indices List with the corresponding new Triangle IDs.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AddTrianglesToMesh( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptTriangleList NewTrianglesList,
@@ -218,7 +220,7 @@ public:
 	* Should the delete fail, e.g. if the specified triangle was not a mesh element, the flag bWasTriangleDelete will be set to false. 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DeleteTriangleFromMesh( 
 		UDynamicMesh* TargetMesh, 
 		int TriangleID,
@@ -230,7 +232,7 @@ public:
 	* On return, NumDeleted will contain the actual number of triangles removed.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DeleteTrianglesFromMesh( 
 		UDynamicMesh* TargetMesh, 
 		UPARAM(DisplayName = "Triangle ID List") FGeometryScriptIndexList TriangleList,
@@ -242,7 +244,7 @@ public:
 	 * On return, NumDeleted will contain the actual number of triangles removed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DeleteSelectedTrianglesFromMesh( 
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptMeshSelection Selection,
@@ -262,7 +264,7 @@ public:
 	 * @param bDeferChangeNotifications Whether to defer change notifications after this operation
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	MergeMeshVertexPair(
 		UDynamicMesh* TargetMesh,
 		int32 VertexKeep,
@@ -288,7 +290,7 @@ public:
 	 * @param bDeferChangeNotifications Whether to defer change notifications after this operation
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	MergeMeshVerticesInSelections(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection SelectionKeep,
@@ -308,7 +310,7 @@ public:
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMesh( 
 		UDynamicMesh* TargetMesh, 
 		UDynamicMesh* AppendMesh, 
@@ -323,7 +325,7 @@ public:
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	AppendMeshWithMaterials(
 		UDynamicMesh* TargetMesh,
 		const TArray<UMaterialInterface*>& TargetMeshMaterialList,
@@ -343,7 +345,7 @@ public:
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMeshTransformed( 
 		UDynamicMesh* TargetMesh, 
 		UDynamicMesh* AppendMesh, 
@@ -363,7 +365,7 @@ public:
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMeshTransformedWithMaterials( 
 		UDynamicMesh* TargetMesh, 
 		const TArray<UMaterialInterface*>& TargetMeshMaterialList,
@@ -385,7 +387,7 @@ public:
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMeshRepeated( 
 		UDynamicMesh* TargetMesh, 
 		UDynamicMesh* AppendMesh, 
@@ -404,7 +406,7 @@ public:
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMeshRepeatedWithMaterials( 
 		UDynamicMesh* TargetMesh, 
 		const TArray<UMaterialInterface*>& TargetMeshMaterialList,
@@ -424,7 +426,7 @@ public:
 	* Adds a set of vertices/triangles to the mesh, with Normals, UVs, and Colors; returning the new triangles indices 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendBuffersToMesh( 
 		UDynamicMesh* TargetMesh, 
 		const FGeometryScriptSimpleMeshBuffers& Buffers,
@@ -434,3 +436,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr );
 
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "VolumeTextureBakeFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 class UVolumeTexture;
 
@@ -30,7 +32,7 @@ enum class EDistanceFieldUnits : uint8
 
 // Settings for computing distance fields
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FComputeDistanceFieldSettings
+struct FComputeDistanceFieldSettings
 {
 	GENERATED_BODY()
 public:
@@ -74,15 +76,15 @@ public:
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_VolumeBake"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_VolumeTextureBakeFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_VolumeBake"))
+class UGeometryScriptLibrary_VolumeTextureBakeFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 
 	// Write a distance field to the given existing volume texture
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VolumeBake")
-	static UPARAM(DisplayName = "Success") bool BakeSignedDistanceToVolumeTexture(
+	static UE_API UPARAM(DisplayName = "Success") bool BakeSignedDistanceToVolumeTexture(
 		const UDynamicMesh* TargetMesh,
 		UVolumeTexture* VolumeTexture,
 		FComputeDistanceFieldSettings DistanceSettings, 
@@ -90,3 +92,5 @@ public:
 	);
 
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "Animation/AnimCurveTypes.h"
 #include "AnimDistanceMatchingLibrary.generated.h"
 
+#define UE_API ANIMATIONLOCOMOTIONLIBRARYRUNTIME_API
+
 class UAnimSequence;
 
 /**
@@ -15,8 +17,8 @@ class UAnimSequence;
  * Distance Matching effectively changes the play rate of the animation to keep the feet from sliding. It's common to clamp the resulting
  * play rate to avoid animations playing too slow or too fast and to use techniques such as Stride Warping to make up the difference.
  */
-UCLASS()
-class ANIMATIONLOCOMOTIONLIBRARYRUNTIME_API UAnimDistanceMatchingLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UAnimDistanceMatchingLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -31,7 +33,7 @@ public:
 	 * @param PlayRateClamp - A clamp on the effective play rate of the animation after distance matching. Set to (0,0) for no clamping.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Distance Matching", meta=(BlueprintThreadSafe))
-	static FSequenceEvaluatorReference AdvanceTimeByDistanceMatching(const FAnimUpdateContext& UpdateContext, const FSequenceEvaluatorReference& SequenceEvaluator,
+	static UE_API FSequenceEvaluatorReference AdvanceTimeByDistanceMatching(const FAnimUpdateContext& UpdateContext, const FSequenceEvaluatorReference& SequenceEvaluator,
 		float DistanceTraveled, FName DistanceCurveName, FVector2D PlayRateClamp = FVector2D(0.75f, 1.25f));
 
 	/**
@@ -43,7 +45,7 @@ public:
 	 * @param DistanceCurveName - Name of the curve we want to match 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Distance Matching", meta=(BlueprintThreadSafe))
-	static FSequenceEvaluatorReference DistanceMatchToTarget(const FSequenceEvaluatorReference& SequenceEvaluator,
+	static UE_API FSequenceEvaluatorReference DistanceMatchToTarget(const FSequenceEvaluatorReference& SequenceEvaluator,
 		float DistanceToTarget, FName DistanceCurveName);
 
 	/**
@@ -56,6 +58,8 @@ public:
 	 * @param PlayRateClamp - A clamp on how much the animation's play rate can change to match the in-game movement speed. Set to (0,0) for no clamping.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Distance Matching", meta=(BlueprintThreadSafe))
-	static FSequencePlayerReference SetPlayrateToMatchSpeed(const FSequencePlayerReference& SequencePlayer, 
+	static UE_API FSequencePlayerReference SetPlayrateToMatchSpeed(const FSequencePlayerReference& SequencePlayer, 
 		float SpeedToMatch, FVector2D PlayRateClamp = FVector2D(0.75f, 1.25f));
 };
+
+#undef UE_API

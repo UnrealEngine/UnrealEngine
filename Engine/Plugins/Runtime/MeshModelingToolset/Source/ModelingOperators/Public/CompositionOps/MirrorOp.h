@@ -6,12 +6,14 @@
 #include "ModelingOperators.h"
 #include "Util/ProgressCancel.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FMirrorOp : public FDynamicMeshOperator
+class FMirrorOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FMirrorOp() {}
@@ -39,15 +41,17 @@ public:
 	/** Whether, when welding, new bowtie vertex creation should be allowed. */
 	bool bAllowBowtieVertexCreation = false;
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

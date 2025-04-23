@@ -14,8 +14,8 @@ class FDebugRenderSceneProxy;
 class USmartObjectSubsystem;
 
 /** Base class for SmartObject tests. */
-UCLASS(Abstract, EditInlineNew)
-class SMARTOBJECTSMODULE_API USmartObjectTest : public UObject
+UCLASS(MinimalAPI, Abstract, EditInlineNew)
+class USmartObjectTest : public UObject
 {
 	GENERATED_BODY()
 
@@ -24,27 +24,27 @@ public:
 	 * Calls 'Run' method if both Testing actor and SmartObject subsystem are valid.
 	 * @return True if a redraw is required; false otherwise
 	 */
-	bool RunTest();
+	SMARTOBJECTSMODULE_API bool RunTest();
 
 	/**
 	 * Calls 'Reset' method if both Testing actor and SmartObject subsystem are valid.
 	 * @return True if a redraw is required; false otherwise.
 	 */
-	bool ResetTest();
+	SMARTOBJECTSMODULE_API bool ResetTest();
 
 	/**
 	 * Calls 'CalcBounds' method if both Testing actor and SmartObject subsystem are valid.
 	 * @return The box representing the bounds encapsulating all elements of the test.
 	 */
-	FBox CalcTestBounds() const;
+	SMARTOBJECTSMODULE_API FBox CalcTestBounds() const;
 
 #if UE_ENABLE_DEBUG_DRAWING
-	void DebugDraw(FDebugRenderSceneProxy* DebugProxy) const;
-	void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) const;
+	SMARTOBJECTSMODULE_API void DebugDraw(FDebugRenderSceneProxy* DebugProxy) const;
+	SMARTOBJECTSMODULE_API void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) const;
 #endif
 
 protected:
-	virtual void PostInitProperties() override;
+	SMARTOBJECTSMODULE_API virtual void PostInitProperties() override;
 
 	/**
 	 * Method to override to perform a test.
@@ -91,18 +91,18 @@ private:
 
 
 /** Simple test to run a query and draw the results. */
-UCLASS()
-class SMARTOBJECTSMODULE_API USmartObjectSimpleQueryTest : public USmartObjectTest
+UCLASS(MinimalAPI)
+class USmartObjectSimpleQueryTest : public USmartObjectTest
 {
 	GENERATED_BODY()
 
 protected:
-	virtual bool Run(ASmartObjectTestingActor& TestingActor) override;
-	virtual bool Reset(ASmartObjectTestingActor& TestingActor) override;
-	virtual FBox CalcBounds(ASmartObjectTestingActor& TestingActor) const override;
+	SMARTOBJECTSMODULE_API virtual bool Run(ASmartObjectTestingActor& TestingActor) override;
+	SMARTOBJECTSMODULE_API virtual bool Reset(ASmartObjectTestingActor& TestingActor) override;
+	SMARTOBJECTSMODULE_API virtual FBox CalcBounds(ASmartObjectTestingActor& TestingActor) const override;
 
 #if UE_ENABLE_DEBUG_DRAWING
-	virtual void DebugDraw(ASmartObjectTestingActor& TestingActor, FDebugRenderSceneProxy* DebugProxy) const override;
+	SMARTOBJECTSMODULE_API virtual void DebugDraw(ASmartObjectTestingActor& TestingActor, FDebugRenderSceneProxy* DebugProxy) const override;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = Test);
@@ -114,60 +114,60 @@ protected:
 
 
 /** Debug rendering component for SmartObject tests. */
-UCLASS(ClassGroup = Debug, NotPlaceable)
-class SMARTOBJECTSMODULE_API USmartObjectTestRenderingComponent : public USmartObjectDebugRenderingComponent
+UCLASS(MinimalAPI, ClassGroup = Debug, NotPlaceable)
+class USmartObjectTestRenderingComponent : public USmartObjectDebugRenderingComponent
 {
 	GENERATED_BODY()
 protected:
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual void PostInitProperties() override;
+	SMARTOBJECTSMODULE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	SMARTOBJECTSMODULE_API virtual void PostInitProperties() override;
 
 #if UE_ENABLE_DEBUG_DRAWING
-	virtual void DebugDraw(FDebugRenderSceneProxy* DebugProxy) override;
-	virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) override;
+	SMARTOBJECTSMODULE_API virtual void DebugDraw(FDebugRenderSceneProxy* DebugProxy) override;
+	SMARTOBJECTSMODULE_API virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) override;
 #endif
 };
 
 
 /** Debug actor to test SmartObjects. */
-UCLASS(HideCategories = (Activation, Actor, AssetUserData, Collision, Cooking, DataLayers, HLOD, Input, Lighting, LOD, Mobile, Mobility, Navigation, Physics, RayTracing, Rendering, Replication, Tags, TextureStreaming, WorldPartition))
-class SMARTOBJECTSMODULE_API ASmartObjectTestingActor : public AActor
+UCLASS(MinimalAPI, HideCategories = (Activation, Actor, AssetUserData, Collision, Cooking, DataLayers, HLOD, Input, Lighting, LOD, Mobile, Mobility, Navigation, Physics, RayTracing, Rendering, Replication, Tags, TextureStreaming, WorldPartition))
+class ASmartObjectTestingActor : public AActor
 {
 	GENERATED_BODY()
 public:
-	explicit ASmartObjectTestingActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	SMARTOBJECTSMODULE_API explicit ASmartObjectTestingActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	FBox CalcTestsBounds() const;
+	SMARTOBJECTSMODULE_API FBox CalcTestsBounds() const;
 	USmartObjectSubsystem* GetSubsystem() const { return SmartObjectSubsystem; }
 	USmartObjectSubsystem& GetSubsystemRef() const { check(SmartObjectSubsystem) return *SmartObjectSubsystem; }
 
-	void ExecuteOnEachTest(TFunctionRef<void(USmartObjectTest&)> ExecFunc);
-	void ExecuteOnEachTest(TFunctionRef<void(const USmartObjectTest&)> ExecFunc) const;
+	SMARTOBJECTSMODULE_API void ExecuteOnEachTest(TFunctionRef<void(USmartObjectTest&)> ExecFunc);
+	SMARTOBJECTSMODULE_API void ExecuteOnEachTest(TFunctionRef<void(const USmartObjectTest&)> ExecFunc) const;
 
 protected:
 
 #if WITH_EDITOR
-	virtual void PostEditMove(bool bFinished) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	SMARTOBJECTSMODULE_API virtual void PostEditMove(bool bFinished) override;
+	SMARTOBJECTSMODULE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
 	/** Can be used in Editor world to initialize SmartObject runtime with running the simulation */
 	UFUNCTION(CallInEditor, Category = SmartObject, meta = (DisplayName = "Initialize Runtime"))
-	void DebugInitializeSubsystemRuntime();
+	SMARTOBJECTSMODULE_API void DebugInitializeSubsystemRuntime();
 
 	/** Can be used in Editor world to cleanup SmartObject runtime after using debug initialization */
 	UFUNCTION(CallInEditor, Category = SmartObject, meta = (DisplayName = "Cleanup Runtime"))
-	void DebugCleanupSubsystemRuntime();
+	SMARTOBJECTSMODULE_API void DebugCleanupSubsystemRuntime();
 #endif // WITH_EDITOR
 
-	virtual void PostRegisterAllComponents() override;
-	virtual bool ShouldTickIfViewportsOnly() const override;
-	virtual void Tick(float DeltaTime) override;
+	SMARTOBJECTSMODULE_API virtual void PostRegisterAllComponents() override;
+	SMARTOBJECTSMODULE_API virtual bool ShouldTickIfViewportsOnly() const override;
+	SMARTOBJECTSMODULE_API virtual void Tick(float DeltaTime) override;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = Test)
-	void RunTests();
+	SMARTOBJECTSMODULE_API void RunTests();
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = Test)
-	void ResetTests();
+	SMARTOBJECTSMODULE_API void ResetTests();
 
 	UPROPERTY(EditAnywhere, Category = Test, Instanced)
 	TArray<TObjectPtr<USmartObjectTest>> Tests;

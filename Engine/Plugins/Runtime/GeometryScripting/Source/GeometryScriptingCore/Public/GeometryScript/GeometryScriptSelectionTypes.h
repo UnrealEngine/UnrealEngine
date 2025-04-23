@@ -5,6 +5,8 @@
 #include "GeometryScriptTypes.h"
 #include "GeometryScriptSelectionTypes.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 
 namespace UE::Geometry { struct FGeometrySelection; }
 
@@ -72,28 +74,28 @@ enum class EGeometryScriptEmptySelectionBehavior : uint8
  * they are only transient data structures, that can be created and used Blueprint instances.
  */
 USTRUCT(BlueprintType, meta = (DisplayName = "Mesh Selection"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshSelection
+struct FGeometryScriptMeshSelection
 {
 	GENERATED_BODY()
 
-	FGeometryScriptMeshSelection();
+	UE_API FGeometryScriptMeshSelection();
 
-	void SetSelection(const FGeometryScriptMeshSelection& Selection);
-	void SetSelection(const UE::Geometry::FGeometrySelection& Selection);
-	void SetSelection(UE::Geometry::FGeometrySelection&& Selection);
-	void ClearSelection();
+	UE_API void SetSelection(const FGeometryScriptMeshSelection& Selection);
+	UE_API void SetSelection(const UE::Geometry::FGeometrySelection& Selection);
+	UE_API void SetSelection(UE::Geometry::FGeometrySelection&& Selection);
+	UE_API void ClearSelection();
 
-	bool IsEmpty() const;
+	UE_API bool IsEmpty() const;
 
-	EGeometryScriptMeshSelectionType GetSelectionType() const;
+	UE_API EGeometryScriptMeshSelectionType GetSelectionType() const;
 
 	// Note that for edge selections, this can return more elements than expected because both can be redundantly represented
 	// i.e. an edge can be in the selection once per 'half edge', since it is represented by triangle/index-in-triangle pair.
 	// Call GetNumUniqueValidSelected(Mesh) to get the number of unique elements in the selection
-	int32 GetNumSelected() const;
+	UE_API int32 GetNumSelected() const;
 	// Return the number of valid, unique elements in the selection; e.g., with no double-counting of selected edges
-	int32 GetNumUniqueSelected(const UE::Geometry::FDynamicMesh3& Mesh) const;
-	void DebugPrint() const;
+	UE_API int32 GetNumUniqueSelected(const UE::Geometry::FDynamicMesh3& Mesh) const;
+	UE_API void DebugPrint() const;
 
 	static bool ConvertIndexTypeToSelectionType(EGeometryScriptIndexType IndexType, EGeometryScriptMeshSelectionType& OutSelectionType)
 	{
@@ -118,7 +120,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshSelection
 	/** 
 	 * Combine SelectionB with current selection, updating current selection, using CombineMode to control how combining happens
 	 */
-	void CombineSelectionInPlace(const FGeometryScriptMeshSelection& SelectionB, EGeometryScriptCombineSelectionMode CombineMode);
+	UE_API void CombineSelectionInPlace(const FGeometryScriptMeshSelection& SelectionB, EGeometryScriptCombineSelectionMode CombineMode);
 
 	/**
 	 * Convert the current selection to a TArray, optionally converting to ConvertToType.
@@ -126,14 +128,14 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshSelection
 	 * For Vtx=>Tri, all one-ring vertices are included. For Group=>Tri, all Triangles are found via enumerating over mesh.
 	 * (Tri|Vtx)=>Group, all GroupIDs of all triangles/one-ring triangles are included
 	 */
-	EGeometryScriptIndexType ConvertToMeshIndexArray(const UE::Geometry::FDynamicMesh3& Mesh, TArray<int32>& IndexListOut, EGeometryScriptIndexType ConvertToType = EGeometryScriptIndexType::Any) const;
+	UE_API EGeometryScriptIndexType ConvertToMeshIndexArray(const UE::Geometry::FDynamicMesh3& Mesh, TArray<int32>& IndexListOut, EGeometryScriptIndexType ConvertToType = EGeometryScriptIndexType::Any) const;
 
 	/**
 	 * Call PerTriangleFunc for each TriangleID in the Selection.
 	 * For Vertex Selections, Vertex one-rings are enumerated and accumulated in a TSet.
 	 * For PolyGroup Selections, a full mesh iteration is used to find all Triangles in the groups.
 	 */
-	void ProcessByTriangleID(const UE::Geometry::FDynamicMesh3& Mesh,
+	UE_API void ProcessByTriangleID(const UE::Geometry::FDynamicMesh3& Mesh,
 		TFunctionRef<void(int32)> PerTriangleFunc,
 		bool bProcessAllTrisIfSelectionEmpty = false) const;
 
@@ -142,7 +144,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshSelection
 	 * For Triangle Selections, Triangles Vertex tuples are enumerated and accumulated in a TSet.
 	 * For PolyGroup Selections, a full mesh iteration is used to find all Triangle Vertices in the groups (accumulated in a TSet)
 	 */
-	void ProcessByVertexID(const UE::Geometry::FDynamicMesh3& Mesh,
+	UE_API void ProcessByVertexID(const UE::Geometry::FDynamicMesh3& Mesh,
 		TFunctionRef<void(int32)> PerVertexFunc,
 		bool bProcessAllVertsIfSelectionEmpty = false) const;
 
@@ -152,7 +154,7 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshSelection
 	 * For Triangle Selections, Triangle Edges are enumerated and accumulated in a TSet.
 	 * For PolyGroup Selections, a full mesh iteration is used to find all Triangle Edges in the groups (accumulated in a TSet)
 	 */
-	void ProcessByEdgeID(const UE::Geometry::FDynamicMesh3& Mesh,
+	UE_API void ProcessByEdgeID(const UE::Geometry::FDynamicMesh3& Mesh,
 		TFunctionRef<void(int32)> PerEdgeFunc,
 		bool bProcessAllVertsIfSelectionEmpty = false) const;
 
@@ -182,3 +184,4 @@ struct TStructOpsTypeTraits<FGeometryScriptMeshSelection> : public TStructOpsTyp
 	};
 };
 
+#undef UE_API

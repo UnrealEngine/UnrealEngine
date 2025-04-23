@@ -6,6 +6,8 @@
 
 #include "SocialTypes.generated.h"
 
+#define UE_API PARTY_API
+
 class USocialUser;
 class USocialToolkit;
 class USocialManager;
@@ -84,31 +86,31 @@ enum class ECrossplayPreference : uint8
 
 /** Thin wrapper to infuse a raw platform string with some meaning */
 USTRUCT()
-struct PARTY_API FUserPlatform
+struct FUserPlatform
 {
 	GENERATED_BODY()
 
 public:
-	FUserPlatform();
-	FUserPlatform(const FString& InPlatform);
+	UE_API FUserPlatform();
+	UE_API FUserPlatform(const FString& InPlatform);
 
 	operator const FString&() const { return PlatformDescription.Name; }
 	const FString& ToString() const { return PlatformDescription.Name; }
 	const FString& GetTypeName() const { return PlatformDescription.PlatformType; }
 	const FSocialPlatformDescription& GetPlatformDescription() const { return PlatformDescription; }
 
-	bool operator==(const FString& OtherStr) const;
+	UE_API bool operator==(const FString& OtherStr) const;
 	bool operator!=(const FString& OtherStr) const { return !operator==(OtherStr); }
-	bool operator==(const FUserPlatform& Other) const;
+	UE_API bool operator==(const FUserPlatform& Other) const;
 	bool operator!=(const FUserPlatform& Other) const { return !operator==(Other); }
 
-	bool IsValid() const;
-	bool IsDesktop() const;
-	bool IsMobile() const;
-	bool IsConsole() const;
-	bool IsCrossplayWith(const FString& OtherPlatformStr) const;
-	bool IsCrossplayWith(const FUserPlatform& OtherPlatform) const;
-	bool IsCrossplayWithLocalPlatform() const;
+	UE_API bool IsValid() const;
+	UE_API bool IsDesktop() const;
+	UE_API bool IsMobile() const;
+	UE_API bool IsConsole() const;
+	UE_API bool IsCrossplayWith(const FString& OtherPlatformStr) const;
+	UE_API bool IsCrossplayWith(const FUserPlatform& OtherPlatform) const;
+	UE_API bool IsCrossplayWithLocalPlatform() const;
 
 private:
 	UPROPERTY()
@@ -126,16 +128,16 @@ inline bool OptedOutOfCrossplay(ECrossplayPreference InPreference)
 	return false;
 }
 
-struct PARTY_API FSocialActionTimeTracker
+struct FSocialActionTimeTracker
 {
-	void BeginStep(FName StepName);
-	void CompleteStep(FName StepName);
+	UE_API void BeginStep(FName StepName);
+	UE_API void CompleteStep(FName StepName);
 
-	double GetActionStartTime() const;
-	double GetTotalDurationMs() const;
+	UE_API double GetActionStartTime() const;
+	UE_API double GetTotalDurationMs() const;
 
-	FName GetCurrentStepName() const;
-	double GetStepDurationMs(FName StepName) const;
+	UE_API FName GetCurrentStepName() const;
+	UE_API double GetStepDurationMs(FName StepName) const;
 
 private:
 	struct FSocialActionStep
@@ -191,3 +193,5 @@ inline const TCHAR* LexToString(ECrossplayPreference Preference)
 	}
 	return TEXT("Unknown");
 }
+
+#undef UE_API

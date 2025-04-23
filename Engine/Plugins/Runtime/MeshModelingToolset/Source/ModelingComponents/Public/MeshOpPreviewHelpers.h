@@ -10,6 +10,8 @@
 #include "BackgroundModelingComputeSource.h"
 #include "MeshOpPreviewHelpers.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 
 /**
  * FBackgroundDynamicMeshComputeSource is an instantiation of the TBackgroundModelingComputeSource
@@ -21,7 +23,7 @@ using FBackgroundDynamicMeshComputeSource = UE::Geometry::TBackgroundModelingCom
 /**
  * FDynamicMeshOpResult is a container for a computed Mesh and Transform
  */
-struct MODELINGCOMPONENTS_API FDynamicMeshOpResult
+struct FDynamicMeshOpResult
 {
 	TUniquePtr<UE::Geometry::FDynamicMesh3> Mesh;
 	UE::Geometry::FTransformSRT3d Transform;
@@ -45,8 +47,8 @@ struct MODELINGCOMPONENTS_API FDynamicMeshOpResult
  * is active, this material will be used to draw the previous Preview result, to give the 
  * user a visual indication that work is happening.
  */
-UCLASS(Transient)
-class MODELINGCOMPONENTS_API UMeshOpPreviewWithBackgroundCompute : public UObject
+UCLASS(MinimalAPI, Transient)
+class UMeshOpPreviewWithBackgroundCompute : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -59,40 +61,40 @@ public:
 	 * @param InWorld the Preview mesh actor will be created in this UWorld
 	 * @param OpGenerator This factory is called to create new MeshOperators on-demand
 	 */
-	void Setup(UWorld* InWorld, UE::Geometry::IDynamicMeshOperatorFactory* OpGenerator);
+	UE_API void Setup(UWorld* InWorld, UE::Geometry::IDynamicMeshOperatorFactory* OpGenerator);
 
-	void Setup(UWorld* InWorld);
+	UE_API void Setup(UWorld* InWorld);
 
 	/**
 	 * Terminate any active computation and return the current Preview Mesh/Transform
 	 */
-	FDynamicMeshOpResult Shutdown();
+	UE_API FDynamicMeshOpResult Shutdown();
 
 	/**
 	 * Stops any running computes and swaps in a different op generator. Does not 
 	 * update the preview mesh or start a new compute.
 	 */
-	void ChangeOpFactory(UE::Geometry::IDynamicMeshOperatorFactory* OpGenerator);
+	UE_API void ChangeOpFactory(UE::Geometry::IDynamicMeshOperatorFactory* OpGenerator);
 
 
-	void ClearOpFactory();
+	UE_API void ClearOpFactory();
 
 	/**
 	 * Cancel the active computation without returning anything. Doesn't destroy the mesh.
 	 */
-	void CancelCompute();
+	UE_API void CancelCompute();
 
 	/**
 	* Terminate any active computation without returning anything. Destroys the preview
 	* mesh.
 	*/
-	void Cancel();
+	UE_API void Cancel();
 
 	/**
 	 * Tick the background computation and Preview update. 
 	 * @warning this must be called regularly for the class to function properly
 	 */
-	void Tick(float DeltaTime);
+	UE_API void Tick(float DeltaTime);
 
 
 	//
@@ -103,7 +105,7 @@ public:
 	/**
 	 * Request that the current computation be canceled and a new one started
 	 */
-	void InvalidateResult();
+	UE_API void InvalidateResult();
 
 	/**
 	 * @return true if the current PreviewMesh result is valid, ie no update being actively computed
@@ -136,7 +138,7 @@ public:
 	 * @param bOnlyIfValid if true, then only create mesh copy if HaveValidResult() == true
 	 * @return true if MeshOut was initialized
 	 */
-	bool GetCurrentResultCopy(FDynamicMesh3& MeshOut, bool bOnlyIfValid = true);
+	UE_API bool GetCurrentResultCopy(FDynamicMesh3& MeshOut, bool bOnlyIfValid = true);
 
 
 	/**
@@ -144,7 +146,7 @@ public:
 	 * @param bOnlyIfValid if true, then only call ProcessFunc if current result is valid, ie HaveValidResult() == true. Default false.
 	 * @return true if ProcessFunc was called
 	 */
-	bool ProcessCurrentMesh(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)> ProcessFunc, bool bOnlyIfValid = false);
+	UE_API bool ProcessCurrentMesh(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)> ProcessFunc, bool bOnlyIfValid = false);
 
 	/** @return UWorld that the created PreviewMesh exist in */
 	virtual UWorld* GetWorld() const override { return PreviewWorld.Get(); }
@@ -157,7 +159,7 @@ public:
 	/**
 	 * Configure the Standard and In-Progress materials
 	 */
-	void ConfigureMaterials(UMaterialInterface* StandardMaterial, UMaterialInterface* InProgressMaterial);
+	UE_API void ConfigureMaterials(UMaterialInterface* StandardMaterial, UMaterialInterface* InProgressMaterial);
 
 	/**
 	 * Configure the Standard and In-Progress materials
@@ -165,7 +167,7 @@ public:
 	 * @param InProgressMaterial material displayed if the background compute takes longer than WorkingMaterialDelay
 	 * @param SecondaryMaterial optional secondary material passed to mesh component, call PreviewMesh->EnableSecondaryTriangleBuffers to enable
 	 */
-	void ConfigureMaterials(
+	UE_API void ConfigureMaterials(
 		TArray<UMaterialInterface*> StandardMaterials, 
 		UMaterialInterface* InProgressMaterial, 
 		UMaterialInterface* SecondaryMaterial = nullptr);
@@ -175,17 +177,17 @@ public:
 	 * @param InProgressMaterial material displayed if the background compute takes longer than WorkingMaterialDelay
 	 * @param SecondaryMaterial optional secondary material passed to mesh component, call PreviewMesh->EnableSecondaryTriangleBuffers to enable
 	 */
-	void ConfigurePreviewMaterials(
+	UE_API void ConfigurePreviewMaterials(
 		UMaterialInterface* InProgressMaterial, 
 		UMaterialInterface* SecondaryMaterial);
 
 	/** Disable the In Progress and Secondary Materials */
-	void DisablePreviewMaterials();
+	UE_API void DisablePreviewMaterials();
 
 	/**
 	 * Set the visibility of the Preview mesh
 	 */
-	void SetVisibility(bool bVisible);
+	UE_API void SetVisibility(bool bVisible);
 
 	/**
 	 * If set to true, then it will be assumed that the mesh topology (i.e. triangle/edge connectivity) remains constant,
@@ -197,7 +199,7 @@ public:
 	 *  moves verts without changing their UV's, then one would probably pass "EMeshRenderAttributeFlags::Positions | EMeshRenderAttributeFlags::VertexNormals".
 	 *  Has no effect if bOn was set to false.
 	 */
-	void SetIsMeshTopologyConstant(bool bOn, EMeshRenderAttributeFlags ChangingAttributes = EMeshRenderAttributeFlags::AllVertexAttribs);
+	UE_API void SetIsMeshTopologyConstant(bool bOn, EMeshRenderAttributeFlags ChangingAttributes = EMeshRenderAttributeFlags::AllVertexAttribs);
 
 	/**
 	 * Set time that Preview will wait before showing working material
@@ -207,10 +209,10 @@ public:
 	/**
 	 * @return true if currently using the 'in progress' working material
 	 */
-	bool IsUsingWorkingMaterial();
+	UE_API bool IsUsingWorkingMaterial();
 
 	// Configure the maximum allowed number of background tasks
-	void SetMaxActiveBackgroundTasks(int32 NewMaxTasks);
+	UE_API void SetMaxActiveBackgroundTasks(int32 NewMaxTasks);
 
 	// Configure maximum allowed number of background tasks heuristically from the input triangle count
 	void SetMaxActiveBackgroundTasksFromMeshSizeHeuristic(int32 InputMeshTriangleCount, int32 MaxSimultaneousTrianglesToProcess = 10000000, int32 MaxShouldNotExceed = 20)
@@ -283,7 +285,7 @@ protected:
 	TUniquePtr<FBackgroundDynamicMeshComputeSource> BackgroundCompute;
 
 	// update the PreviewMesh if a new result is available from BackgroundCompute
-	void UpdateResults();
+	UE_API void UpdateResults();
 
 private:
 
@@ -437,3 +439,5 @@ protected:
 	}
 
 };
+
+#undef UE_API

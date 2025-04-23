@@ -7,6 +7,8 @@
 #include "ModelingOperators.h"
 #include "VectorTypes.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
@@ -14,12 +16,12 @@ namespace Geometry
 
 class FDynamicMesh3;
 
-class MODELINGOPERATORS_API FMeshBoundaryCache
+class FMeshBoundaryCache
 {
 public:
 	TArray<bool> bIsBoundary;
 	TArray<int32> BoundaryVerts;
-	void Calculate(const FDynamicMesh3& Mesh);
+	UE_API void Calculate(const FDynamicMesh3& Mesh);
 };
 
 
@@ -30,21 +32,21 @@ public:
  *
  * UpdateResultMeshNormals() recalculates normals
  */
-class MODELINGOPERATORS_API FSimpleMeshProcessingBaseOp : public FDynamicMeshOperator
+class FSimpleMeshProcessingBaseOp : public FDynamicMeshOperator
 {
 public:
-	FSimpleMeshProcessingBaseOp(const FDynamicMesh3* Mesh);
+	UE_API FSimpleMeshProcessingBaseOp(const FDynamicMesh3* Mesh);
 
 	virtual ~FSimpleMeshProcessingBaseOp() {}
 
 	// set ability on protected transform.
-	void SetTransform(const FTransformSRT3d& XForm);
+	UE_API void SetTransform(const FTransformSRT3d& XForm);
 
 	// copy the PositionBuffer locations back to the ResultMesh
-	void UpdateResultMeshPositions();
+	UE_API void UpdateResultMeshPositions();
 
 	// recompute noramls of ResultMesh
-	void UpdateResultMeshNormals();
+	UE_API void UpdateResultMeshNormals();
 
 protected:
 	TArray<FVector3d> PositionBuffer;
@@ -53,3 +55,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

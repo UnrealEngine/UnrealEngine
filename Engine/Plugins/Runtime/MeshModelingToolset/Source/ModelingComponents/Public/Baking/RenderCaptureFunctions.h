@@ -10,6 +10,8 @@
 #include "DynamicMesh/MeshTangents.h"
 #include "CoreMinimal.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UTexture2D;
 class AActor;
 
@@ -23,16 +25,16 @@ namespace Geometry
 
 
 
-class MODELINGCOMPONENTS_API FRenderCaptureOcclusionHandler
+class FRenderCaptureOcclusionHandler
 {
 public:
-	FRenderCaptureOcclusionHandler(FImageDimensions Dimensions);
+	UE_API FRenderCaptureOcclusionHandler(FImageDimensions Dimensions);
 
-	void RegisterSample(const FVector2i& ImageCoords, bool bSampleValid);
+	UE_API void RegisterSample(const FVector2i& ImageCoords, bool bSampleValid);
 
-	void PushInfillRequired(bool bInfillRequired);
+	UE_API void PushInfillRequired(bool bInfillRequired);
 
-	void ComputeAndApplyInfill(TArray<TUniquePtr<TImageBuilder<FVector4f>>>& Images);
+	UE_API void ComputeAndApplyInfill(TArray<TUniquePtr<TImageBuilder<FVector4f>>>& Images);
 
 private:
 
@@ -64,10 +66,10 @@ private:
 
 
 
-class MODELINGCOMPONENTS_API FSceneCapturePhotoSetSampler : public FMeshBakerDynamicMeshSampler
+class FSceneCapturePhotoSetSampler : public FMeshBakerDynamicMeshSampler
 {
 public:
-	FSceneCapturePhotoSetSampler(
+	UE_API FSceneCapturePhotoSetSampler(
 		FSceneCapturePhotoSet* SceneCapture,
 		float ValidSampleDepthThreshold,
 		const FDynamicMesh3* Mesh,
@@ -76,12 +78,12 @@ public:
 
 	UE_NONCOPYABLE(FSceneCapturePhotoSetSampler);
 
-	virtual bool SupportsCustomCorrespondence() const override;
+	UE_API virtual bool SupportsCustomCorrespondence() const override;
 
 	// Warning: Expects that Sample.BaseSample.SurfacePoint and Sample.BaseNormal are set when the function is called
-	virtual void* ComputeCustomCorrespondence(const FMeshUVSampleInfo& SampleInfo, FMeshMapEvaluator::FCorrespondenceSample& Sample) const override;
+	UE_API virtual void* ComputeCustomCorrespondence(const FMeshUVSampleInfo& SampleInfo, FMeshMapEvaluator::FCorrespondenceSample& Sample) const override;
 
-	virtual bool IsValidCorrespondence(const FMeshMapEvaluator::FCorrespondenceSample& Sample) const override;
+	UE_API virtual bool IsValidCorrespondence(const FMeshMapEvaluator::FCorrespondenceSample& Sample) const override;
 
 private:
 	FSceneCapturePhotoSet* SceneCapture = nullptr;
@@ -93,7 +95,7 @@ private:
 
 
 
-struct MODELINGCOMPONENTS_API FSceneCaptureConfig
+struct FSceneCaptureConfig
 {
 	int32 RenderCaptureImageSize = 1024;
 	bool bAntiAliasing = false;
@@ -102,8 +104,8 @@ struct MODELINGCOMPONENTS_API FSceneCaptureConfig
 
 	FRenderCaptureTypeFlags Flags = FRenderCaptureTypeFlags::None();
 
-	bool operator==(const FSceneCaptureConfig&) const;
-	bool operator!=(const FSceneCaptureConfig&) const;
+	UE_API bool operator==(const FSceneCaptureConfig&) const;
+	UE_API bool operator!=(const FSceneCaptureConfig&) const;
 };
 
 MODELINGCOMPONENTS_API
@@ -139,7 +141,7 @@ TUniquePtr<FMeshMapBaker> MakeRenderCaptureBaker(
 	EBakeTextureSamplesPerPixel SamplesPerPixel,
 	FRenderCaptureOcclusionHandler* OcclusionHandler);
 
-struct MODELINGCOMPONENTS_API FRenderCaptureTextures
+struct FRenderCaptureTextures
 {
 	UTexture2D* BaseColorMap = nullptr;
 	UTexture2D* NormalMap = nullptr;
@@ -302,3 +304,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 } // end namespace Geometry
 } // end namespace UE
+
+#undef UE_API

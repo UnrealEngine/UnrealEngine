@@ -29,7 +29,7 @@ enum class EPlaneBrushSideMode : uint8
 };
 
 
-struct MESHMODELINGTOOLS_API FSculptBrushStamp
+struct FSculptBrushStamp
 {
 	FFrame3d WorldFrame;
 	FFrame3d LocalFrame;
@@ -59,7 +59,7 @@ struct MESHMODELINGTOOLS_API FSculptBrushStamp
 };
 
 
-struct MESHMODELINGTOOLS_API FSculptBrushOptions
+struct FSculptBrushOptions
 {
 	//bool bPreserveUVFlow = false;
 
@@ -67,7 +67,7 @@ struct MESHMODELINGTOOLS_API FSculptBrushOptions
 };
 
 
-class MESHMODELINGTOOLS_API FMeshSculptFallofFunc
+class FMeshSculptFallofFunc
 {
 public:
 	TUniqueFunction<double(const FSculptBrushStamp& StampInfo, const FVector3d& Position)> FalloffFunc;
@@ -80,8 +80,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UMeshSculptBrushOpProps : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UMeshSculptBrushOpProps : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -107,7 +107,7 @@ public:
 
 
 
-class MESHMODELINGTOOLS_API FMeshSculptBrushOp
+class FMeshSculptBrushOp
 {
 public:
 	// Determines what region of a mesh a brush wants to affect
@@ -266,7 +266,7 @@ public:
 
 
 
-class MESHMODELINGTOOLS_API FMeshSculptBrushOpFactory
+class FMeshSculptBrushOpFactory
 {
 public:
 	virtual ~FMeshSculptBrushOpFactory() {}

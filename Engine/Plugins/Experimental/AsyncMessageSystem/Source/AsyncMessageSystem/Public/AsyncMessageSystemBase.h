@@ -14,13 +14,15 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API ASYNCMESSAGESYSTEM_API
+
 class FAsyncMessageBindingEndpoint;
 
 /**
  * Base abstract implementation of an async message system which can be used to easily
  * pass signals and messages across different threads in Unreal.
  */
-class ASYNCMESSAGESYSTEM_API FAsyncMessageSystemBase :
+class FAsyncMessageSystemBase :
 	public TSharedFromThis<FAsyncMessageSystemBase>
 {
 public:
@@ -46,7 +48,7 @@ protected:
 public:
 
 	UE_NONCOPYABLE(FAsyncMessageSystemBase)
-	virtual ~FAsyncMessageSystemBase();
+	UE_API virtual ~FAsyncMessageSystemBase();
 
 	/**
 	 * Binds the given callback to this message so that when an message of type MessageId is broadcast, it will be executed.
@@ -58,7 +60,7 @@ public:
 	 * @return Async Message handle which can be used to unbind this listener. If the listener is not unbound, then a weak reference to it will be checked
 	 * and cleaned up when this message system is shut down. If the listener goes out of scope and the callback function is no longer valid, it will be unbound.
 	 */
-	FAsyncMessageHandle BindListener(
+	UE_API FAsyncMessageHandle BindListener(
 		const FAsyncMessageId MessageId,
 		FMessageCallbackFunc&& Callback,
 		const FAsyncMessageBindingOptions& Options = {},
@@ -113,7 +115,7 @@ public:
 	 * Listeners will be marked for unbinding and removed from the listener map the next time
 	 * that this system is processed.
 	 */
-	void UnbindListener(const FAsyncMessageHandle& HandleToUnbind);	
+	UE_API void UnbindListener(const FAsyncMessageHandle& HandleToUnbind);	
 	
 	/**
 	 * Queues the given async message for broadcast the next time that this
@@ -125,7 +127,7 @@ public:
 	 *
 	 * @return True if this message had an listeners bound to it and it was successfully queued
 	 */
-	bool QueueMessageForBroadcast(
+	UE_API bool QueueMessageForBroadcast(
 		const FAsyncMessageId MessageId,
 		FConstStructView PayloadData = nullptr,
 		TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint = nullptr);
@@ -135,7 +137,7 @@ public:
 	 * 
 	 * @param Options Which async message binding queue to process the messages from.
 	 */
-	void ProcessMessageQueueForBinding(const FAsyncMessageBindingOptions& Options);
+	UE_API void ProcessMessageQueueForBinding(const FAsyncMessageBindingOptions& Options);
 
 protected:
 	
@@ -143,7 +145,7 @@ protected:
 	 * Provides an opportunity for this message system to run any startup logic which it may need to.
 	 * Utilize this to start any tick groups or other async background tasks which may need to occur.
 	 */
-	void Startup();
+	UE_API void Startup();
 
 public:
 	
@@ -152,9 +154,9 @@ public:
 	 * messages can be queued. Use this to clean up any background work which may need to be done that was created in
 	 * Startup.
 	 */
-	void Shutdown();
+	UE_API void Shutdown();
 
-	void AddReferencedObjects(class UObject* InReferencer, FReferenceCollector& Collector);
+	UE_API void AddReferencedObjects(class UObject* InReferencer, FReferenceCollector& Collector);
 
 protected:
 
@@ -173,7 +175,7 @@ protected:
 	* Handles binding the message callback to the given async message handle. This will return true if the binding was successful 
 	* and false if it failed for some reason (the message system could be shutting down, the MessageId could be invalid, etc.
 	*/
-	[[nodiscard]] virtual bool BindListener_Impl(
+	[[nodiscard]] UE_API virtual bool BindListener_Impl(
 		const FAsyncMessageHandle& HandleToBindTo,
 		const FAsyncMessageId MessageId,
 		FMessageCallbackFunc&& Callback,
@@ -183,14 +185,14 @@ protected:
 	 * Marks the given handle as ready to be unbound. Enqueues this handle to a queue which will be 
 	 * processed on the next call to ProcessUnbindHandleRequests.
 	 */
-	virtual void UnbindListener_Impl(const FAsyncMessageHandle& HandleToUnbind);
+	UE_API virtual void UnbindListener_Impl(const FAsyncMessageHandle& HandleToUnbind);
 
 	/**
 	* Actually queues the message for broadcasting.
 	* 
 	* Note: The payload data provided will be copied to make it safe for listeners on different threads. 
 	*/
-	virtual bool QueueMessageForBroadcast_Impl(
+	UE_API virtual bool QueueMessageForBroadcast_Impl(
 		const FAsyncMessageId MessageId,
 		FConstStructView PayloadData,
 		TWeakPtr<FAsyncMessageBindingEndpoint> BindingEndpoint);
@@ -210,31 +212,31 @@ protected:
 	 * 
 	 * @param Options The binding options which we are currently interested in processing messages for 
 	 */
-	virtual void ProcessMessageQueueForBinding_Impl(const FAsyncMessageBindingOptions& Options);
+	UE_API virtual void ProcessMessageQueueForBinding_Impl(const FAsyncMessageBindingOptions& Options);
 	
 	/**
 	 * Allow an opportunity to pre-process any messages or bindings which may have occurred before 
 	 * the actual processing of the message queue
 	 */
-	virtual void PreProcessMessagesQueue(const FAsyncMessageBindingOptions& Options);
+	UE_API virtual void PreProcessMessagesQueue(const FAsyncMessageBindingOptions& Options);
 
 	/**
 	 * Unbind any handles which have been flagged for removal in "UnbindListener"
 	 */
-	void ProcessUnbindHandleRequests();
+	UE_API void ProcessUnbindHandleRequests();
 
 	/**
 	 * Iterate through the PendingBoundListenerQueue and bind the callback functions as necessary.
 	 * We need to defer the adding of listeners in order to support binding new listeners in response to
 	 * an message which is currently being processed (otherwise we would be modifying the listener array as we iterate it)
 	 */
-	void ProcessListenersPendingBinding();
+	UE_API void ProcessListenersPendingBinding();
 	
 	/**
 	 * Generates a new async message handle by atomically incrementing the NextMessageHandleId.
 	 * If the new value of NextMessageHandleId is above the max allowed handle id, it will be wrapped.
 	 */
-	[[nodiscard]] FAsyncMessageHandle GenerateNextValidMessageHandle(
+	[[nodiscard]] UE_API FAsyncMessageHandle GenerateNextValidMessageHandle(
 		const FAsyncMessageId ForMessageId,
 		TWeakPtr<FAsyncMessageBindingEndpoint> Endpoint);
 	
@@ -314,7 +316,7 @@ public:
     /**
      * A test-only helper function to quickly create an message handle from an index.
      */
-    [[nodiscard]] static FAsyncMessageHandle GenerateHandleAtIndex(
+    [[nodiscard]] static UE_API FAsyncMessageHandle GenerateHandleAtIndex(
     	const uint32 Index,
     	const FAsyncMessageId& ForId,
     	TWeakPtr<FAsyncMessageBindingEndpoint> Endpoint);
@@ -405,3 +407,5 @@ FAsyncMessageHandle FAsyncMessageSystemBase::BindListener(
 
 	return bWasSuccessfullyBound ? NewListenerHandle : FAsyncMessageHandle::Invalid;
 }
+
+#undef UE_API

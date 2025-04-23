@@ -5,6 +5,8 @@
 #include "DTLSHandlerTypes.h"
 #include "Misc/Timespan.h"
 
+#define UE_API DTLSHANDLERCOMPONENT_API
+
 #if WITH_SSL
 
 /*
@@ -39,11 +41,11 @@ public:
 /*
 * Container for an X509 certificate
 */
-struct DTLSHANDLERCOMPONENT_API FDTLSCertificate
+struct FDTLSCertificate
 {
 public:
-	FDTLSCertificate();
-	~FDTLSCertificate();
+	UE_API FDTLSCertificate();
+	UE_API ~FDTLSCertificate();
 
 	FDTLSCertificate(const FDTLSCertificate&) = delete;
 	FDTLSCertificate& operator=(const FDTLSCertificate&) = delete;
@@ -65,7 +67,7 @@ public:
 	 * @param Lifetime number of seconds until the certificate should expire
 	 * @return true if creation succeeded
 	 */
-	bool GenerateCertificate(const FTimespan& Lifetime);
+	UE_API bool GenerateCertificate(const FTimespan& Lifetime);
 
 	/**
 	 * Export current certificate to PEM file format
@@ -73,7 +75,7 @@ public:
 	 * @param CertPath path to output file
 	 * @return true if export succeeded
 	 */
-	bool ExportCertificate(const FString& CertPath);
+	UE_API bool ExportCertificate(const FString& CertPath);
 
 	/**
 	 * Import certificate from PEM file format
@@ -81,11 +83,11 @@ public:
 	 * @param CertPath path to input file
 	 * @return true if import succeeded
 	 */
-	bool ImportCertificate(const FString& CertPath);
+	UE_API bool ImportCertificate(const FString& CertPath);
 
 private:
-	void FreeCertificate();
-	bool GenerateFingerprint();
+	UE_API void FreeCertificate();
+	UE_API bool GenerateFingerprint();
 
 	EVP_PKEY* PKey;
 	X509* Certificate;
@@ -93,3 +95,5 @@ private:
 };
 
 #endif // WITH_SSL
+
+#undef UE_API

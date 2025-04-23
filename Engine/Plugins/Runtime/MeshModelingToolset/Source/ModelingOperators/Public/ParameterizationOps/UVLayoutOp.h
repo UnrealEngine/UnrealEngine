@@ -8,6 +8,8 @@
 
 #include "UVLayoutOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 class UUVLayoutProperties;
 
 namespace UE
@@ -25,7 +27,7 @@ enum class EUVLayoutOpLayoutModes
 	Normalize = 3
 };
 
-class MODELINGOPERATORS_API FUVLayoutOp : public FDynamicMeshOperator
+class FUVLayoutOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FUVLayoutOp() {}
@@ -48,16 +50,16 @@ public:
 	TOptional<TMap<int32, int32>> TextureResolutionPerUDIM;
 	FVector2f UVTranslation = FVector2f::Zero();
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 protected:
-	void ExecutePacker(FDynamicMeshUVPacker& Packer);
+	UE_API void ExecutePacker(FDynamicMeshUVPacker& Packer);
 };
 
 } // end namespace UE::Geometry
@@ -69,14 +71,14 @@ protected:
  * Inherits from UObject so that it can hold a strong pointer to the settings UObject, which
  * needs to be a UObject to be displayed in the details panel.
  */
-UCLASS()
-class MODELINGOPERATORS_API UUVLayoutOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UUVLayoutOperatorFactory : public UObject, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 
 public:
 	// IDynamicMeshOperatorFactory API
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UUVLayoutProperties> Settings;
@@ -86,3 +88,5 @@ public:
 	FTransform TargetTransform;
 	TOptional<TMap<int32, int32>> TextureResolutionPerUDIM;
 };
+
+#undef UE_API

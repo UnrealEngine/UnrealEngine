@@ -6,9 +6,11 @@
 #include "AlphaBlend.h"
 #include "AnimNotifyState_IKWindow.generated.h"
 
+#define UE_API CONTEXTUALANIMATION_API
+
 /** AnimNotifyState used to define areas in an animation where IK should be enable */
-UCLASS(meta = (DisplayName = "IK Window"))
-class CONTEXTUALANIMATION_API UAnimNotifyState_IKWindow : public UAnimNotifyState
+UCLASS(MinimalAPI, meta = (DisplayName = "IK Window"))
+class UAnimNotifyState_IKWindow : public UAnimNotifyState
 {
 	GENERATED_BODY()
 
@@ -26,9 +28,11 @@ public:
 	UPROPERTY()
 	bool bEnable = true;
 
-	UAnimNotifyState_IKWindow(const FObjectInitializer& ObjectInitializer);
+	UE_API UAnimNotifyState_IKWindow(const FObjectInitializer& ObjectInitializer);
 
-	virtual FString GetNotifyName_Implementation() const override;
+	UE_API virtual FString GetNotifyName_Implementation() const override;
 
-	static float GetIKAlphaValue(const FName& GoalName, const struct FAnimMontageInstance* MontageInstance);
+	static UE_API float GetIKAlphaValue(const FName& GoalName, const struct FAnimMontageInstance* MontageInstance);
 };
+
+#undef UE_API

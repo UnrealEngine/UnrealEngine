@@ -7,6 +7,8 @@
 #include "Polyline3.h"
 #include "GroupTopology.h"		// FGroupTopologySelection
 
+#define UE_API MODELINGCOMPONENTS_API
+
 struct FCameraRectangle;
 class FToolDataVisualizer;
 struct FViewCameraState;
@@ -73,7 +75,7 @@ public:
  * @todo optionally have an internal mesh AABBTree that can be used when owner does not provide one?
  */
 
-class MODELINGCOMPONENTS_API FMeshTopologySelector
+class FMeshTopologySelector
 {
 public:
 
@@ -119,7 +121,7 @@ public:
 
 public:
 
-	FMeshTopologySelector();
+	UE_API FMeshTopologySelector();
 
 
 	/**
@@ -136,12 +138,12 @@ public:
 	 * @param bTopologyDeformed if this is true, the mesh vertices have been moved so we need to update bounding boxes/etc
 	 * @param bTopologyModified if this is true, topology has changed and we need to rebuild spatial data structures from scratch
 	 */
-	void Invalidate(bool bTopologyDeformed, bool bTopologyModified);
+	UE_API void Invalidate(bool bTopologyDeformed, bool bTopologyModified);
 
 	/**
 	 * @return the internal GeometrySet. This does lazy updating of the GeometrySet, so this function may take some time.
 	 */
-	const FGeometrySet3& GetGeometrySet();
+	UE_API const FGeometrySet3& GetGeometrySet();
 
 	/**
 	 * Find which element was selected for a given ray.
@@ -157,7 +159,7 @@ public:
 	 *
 	 * @return true if something was selected
 	 */
-	bool FindSelectedElement(const FSelectionSettings& Settings, const FRay3d& Ray, FGroupTopologySelection& ResultOut,
+	UE_API bool FindSelectedElement(const FSelectionSettings& Settings, const FRay3d& Ray, FGroupTopologySelection& ResultOut,
 		FVector3d& SelectedPositionOut, FVector3d& SelectedNormalOut, int32* EdgeSegmentIdOut = nullptr);
 
 	/**
@@ -178,7 +180,7 @@ public:
 	 *
 	 * @return true if something was selected.
 	 */
-	bool FindSelectedElement(const FSelectionSettings& Settings, const FCameraRectangle& CameraRectangle, 
+	UE_API bool FindSelectedElement(const FSelectionSettings& Settings, const FCameraRectangle& CameraRectangle, 
 		FTransform3d TargetTransform, FGroupTopologySelection& ResultOut, 
 		TMap<int32, bool>* TriIsOccludedCache = nullptr);
 
@@ -216,10 +218,12 @@ protected:
 	bool bGeometryUpToDate = false;
 	FGeometrySet3 GeometrySet;
 
-	bool DoCornerBasedSelection(const FSelectionSettings& Settings, const FRay3d& Ray,
+	UE_API bool DoCornerBasedSelection(const FSelectionSettings& Settings, const FRay3d& Ray,
 		FDynamicMeshAABBTree3* Spatial, const FGeometrySet3& TopoSpatial, 
 		FGroupTopologySelection& ResultOut, FVector3d& SelectedPositionOut, int32 *EdgeSegmentIdOut) const;
-	bool DoEdgeBasedSelection(const FSelectionSettings& Settings, const FRay3d& Ray,
+	UE_API bool DoEdgeBasedSelection(const FSelectionSettings& Settings, const FRay3d& Ray,
 		FDynamicMeshAABBTree3* Spatial, const FGeometrySet3& TopoSpatial,
 		FGroupTopologySelection& ResultOut, FVector3d& SelectedPositionOut, int32 *EdgeSegmentIdOut) const;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "AI/Navigation/NavQueryFilter.h"
 #include "SmartObjectSlotEntranceAnnotation.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 class ANavigationData;
 class USmartObjectDefinition;
 struct FNavLocation;
@@ -40,7 +42,7 @@ enum class ESmartObjectEntrancePriority : uint8
  * This can be used to add multiple entry points to a slot, or to validate the entries against navigation data. 
  */
 USTRUCT(meta = (DisplayName="Entrance"))
-struct SMARTOBJECTSMODULE_API FSmartObjectSlotEntranceAnnotation : public FSmartObjectSlotAnnotation
+struct FSmartObjectSlotEntranceAnnotation : public FSmartObjectSlotAnnotation
 {
 	GENERATED_BODY()
 
@@ -57,28 +59,28 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotEntranceAnnotation : public FSmart
 	FSmartObjectSlotEntranceAnnotation(FSmartObjectSlotEntranceAnnotation&&) = default;
 	FSmartObjectSlotEntranceAnnotation& operator=(const FSmartObjectSlotEntranceAnnotation&) = default;
 	FSmartObjectSlotEntranceAnnotation& operator=(FSmartObjectSlotEntranceAnnotation&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	virtual void DrawVisualization(FSmartObjectVisualizationContext& VisContext) const override;
-	virtual void DrawVisualizationHUD(FSmartObjectVisualizationContext& VisContext) const override;
-	virtual void AdjustWorldTransform(const FTransform& SlotTransform, const FVector& DeltaTranslation, const FRotator& DeltaRotation) override;
+	UE_API virtual void DrawVisualizationHUD(FSmartObjectVisualizationContext& VisContext) const override;
+	UE_API virtual void AdjustWorldTransform(const FTransform& SlotTransform, const FVector& DeltaTranslation, const FRotator& DeltaRotation) override;
 #endif
 	
 	virtual bool HasTransform() const override { return true; }
-	virtual FTransform GetAnnotationWorldTransform(const FTransform& SlotTransform) const override;
-	virtual FVector GetWorldLocation(const FTransform& SlotTransform) const;
-	virtual FRotator GetWorldRotation(const FTransform& SlotTransform) const;
+	UE_API virtual FTransform GetAnnotationWorldTransform(const FTransform& SlotTransform) const override;
+	UE_API virtual FVector GetWorldLocation(const FTransform& SlotTransform) const;
+	UE_API virtual FRotator GetWorldRotation(const FTransform& SlotTransform) const;
 
 	/** @returns array of colliders that should free of collisions with world for this entrance to be used. */
-	virtual void GetTrajectoryColliders(const FTransform& SlotTransform, TArray<FSmartObjectAnnotationCollider>& OutColliders) const;
+	UE_API virtual void GetTrajectoryColliders(const FTransform& SlotTransform, TArray<FSmartObjectAnnotationCollider>& OutColliders) const;
 
 #if WITH_EDITORONLY_DATA
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 #endif
 	
 #if WITH_GAMEPLAY_DEBUGGER
-	virtual void CollectDataForGameplayDebugger(FSmartObjectAnnotationGameplayDebugContext& DebugContext) const override;
+	UE_API virtual void CollectDataForGameplayDebugger(FSmartObjectAnnotationGameplayDebugContext& DebugContext) const override;
 #endif // WITH_GAMEPLAY_DEBUGGER	
 
 	/** Local space offset of the entry. */
@@ -188,3 +190,5 @@ namespace UE::SmartObject::Annotations
 	extern SMARTOBJECTSMODULE_API bool TestCollidersOverlap(const UWorld& World, TConstArrayView<FSmartObjectAnnotationCollider> Colliders, const FSmartObjectTraceParams& TraceParameters, const FCollisionQueryParams& CollisionQueryParams);
 
 } // UE::SmartObject::Annotations
+
+#undef UE_API

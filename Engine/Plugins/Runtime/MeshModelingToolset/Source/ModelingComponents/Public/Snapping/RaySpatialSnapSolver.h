@@ -4,6 +4,8 @@
 
 #include "Snapping/BasePositionSnapSolver3.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class FToolDataVisualizer;
 
 namespace UE
@@ -19,10 +21,10 @@ namespace Geometry
  * See FBasePositionSnapSolver3 for details on how to set up the snap problem
  * and get results.
  */
-class MODELINGCOMPONENTS_API FRaySpatialSnapSolver : public FBasePositionSnapSolver3
+class FRaySpatialSnapSolver : public FBasePositionSnapSolver3
 {
 public:
-	FRaySpatialSnapSolver();
+	UE_API FRaySpatialSnapSolver();
 
 	/**
 	 * Optional function that will be used to project potential snap points onto constraints.
@@ -37,21 +39,23 @@ public:
 	//
 
 	/** Solve the snapping problem */
-	void UpdateSnappedPoint(const FRay3d& Ray);
+	UE_API void UpdateSnappedPoint(const FRay3d& Ray);
 
 	//
 	// Utility rendering
 	//
 
 	/** Visualization of snap targets and result (if available) */
-	void Draw(FToolDataVisualizer* Renderer, float LineLength, TMap<int,FLinearColor>* ColorMap = nullptr);
+	UE_API void Draw(FToolDataVisualizer* Renderer, float LineLength, TMap<int,FLinearColor>* ColorMap = nullptr);
 
 protected:
 
 	TArray<FSnapTargetPoint> GeneratedTargetPoints;
-	void GenerateTargetPoints(const FRay3d& Ray);
+	UE_API void GenerateTargetPoints(const FRay3d& Ray);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

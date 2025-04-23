@@ -5,8 +5,10 @@
 #include "GauntletTestController.h"
 #include "GauntletTestControllerErrorTest.generated.h"
 
-UCLASS()
-class GAUNTLET_API UGauntletTestControllerErrorTest : public UGauntletTestController
+#define UE_API GAUNTLET_API
+
+UCLASS(MinimalAPI)
+class UGauntletTestControllerErrorTest : public UGauntletTestController
 {
 	GENERATED_BODY()
 
@@ -16,7 +18,8 @@ protected:
 	FString			ErrorType;
 	bool			RunOnServer;
 
-	void	OnInit() override;
-	void	OnTick(float TimeDelta)		override;
+	UE_API void	OnInit() override;
+	UE_API void	OnTick(float TimeDelta)		override;
 };
 
+#undef UE_API

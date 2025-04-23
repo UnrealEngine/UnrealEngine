@@ -11,7 +11,7 @@
 
 
 
-class MESHMODELINGTOOLS_API FMeshTriangleGroupEditBrushOp : public FMeshSculptBrushOp
+class FMeshTriangleGroupEditBrushOp : public FMeshSculptBrushOp
 {
 public:
 
@@ -39,8 +39,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UGroupEraseBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UGroupEraseBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
@@ -97,8 +97,8 @@ public:
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UGroupPaintBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UGroupPaintBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:

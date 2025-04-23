@@ -7,6 +7,8 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "MeshVoxelFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 UENUM(BlueprintType)
@@ -21,7 +23,7 @@ enum class EGeometryScriptGridSizingMethod : uint8
  * Parameters for 3D grids, eg grids used for sampling, SDFs, voxelization, etc
  */
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScript3DGridParameters
+struct FGeometryScript3DGridParameters
 {
 	GENERATED_BODY()
 public:
@@ -40,7 +42,7 @@ public:
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSolidifyOptions
+struct FGeometryScriptSolidifyOptions
 {
 	GENERATED_BODY()
 public:
@@ -98,7 +100,7 @@ enum class EGeometryScriptMorphologicalOpType : uint8
 
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMorphologyOptions
+struct FGeometryScriptMorphologyOptions
 {
 	GENERATED_BODY()
 public:
@@ -127,8 +129,8 @@ public:
 
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshVoxelProcessing"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshVoxelFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshVoxelProcessing"))
+class UGeometryScriptLibrary_MeshVoxelFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -137,7 +139,7 @@ public:
 	* Replaces the mesh with a voxelized-and-meshed approximation (VoxWrap operation).
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Voxel", meta = (ScriptMethod, Keywords = "Vox Wrap", DisplayName = "Apply Mesh Solidify (Voxel Wrap)"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshSolidify(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptSolidifyOptions Options,
@@ -147,10 +149,12 @@ public:
 	* Replaces the mesh with an SDF-based offset mesh approximation (VoxOffset operation).
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Voxel", meta=(ScriptMethod, Keywords="Vox Offset Dilate Contract", DisplayName = "Apply Mesh Morphology (Voxel Offset)"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshMorphology(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMorphologyOptions Options,
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

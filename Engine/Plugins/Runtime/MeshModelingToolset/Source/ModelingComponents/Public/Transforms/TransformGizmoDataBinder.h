@@ -6,6 +6,8 @@
 
 #include "BaseGizmos/TransformGizmoUtil.h" // UCombinedTransformGizmoContextObject::IGizmoBinder
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UCombinedTransformGizmo;
 class UTransformProxy;
 
@@ -22,36 +24,36 @@ class UTransformProxy;
  * will switch bindings as different gizmos are dragged), or just bind to a particular gizmo
  * using BindToInitializedGizmo after its SetActiveTarget call has been made..
  */
-class MODELINGCOMPONENTS_API FTransformGizmoDataBinder : public TSharedFromThis<FTransformGizmoDataBinder, ESPMode::ThreadSafe>
+class FTransformGizmoDataBinder : public TSharedFromThis<FTransformGizmoDataBinder, ESPMode::ThreadSafe>
 {
 public:
 
-	virtual ~FTransformGizmoDataBinder();
+	UE_API virtual ~FTransformGizmoDataBinder();
 
 	/**
 	 * Set the vectors that should reflect the gizmo transform. Any of these pointers can be null,
 	 * but currently the same amount of work is done by the binder (it will simply bind to some
 	 * internal vectors).
 	 */
-	virtual void InitializeBoundVectors(FVector3d* Translation, FVector3d* RotaionEulerAngles, FVector3d* Scale);
+	UE_API virtual void InitializeBoundVectors(FVector3d* Translation, FVector3d* RotaionEulerAngles, FVector3d* Scale);
 	
 	/**
 	 * Makes it so that the gizmo binder attaches to any gizmos created by the context object
 	 * in the future. The binding is automatically removed if FTransformGizmoDataBinder is
 	 * destroyed.
 	 */
-	virtual void BindToGizmoContextObject(UCombinedTransformGizmoContextObject* ContextObject);
+	UE_API virtual void BindToGizmoContextObject(UCombinedTransformGizmoContextObject* ContextObject);
 
 	/**
 	 * Binds to a specific gizmo for tracking. Requires ActiveTarget to be set, and is
 	 * done automatically for gizmos when binding via the gizmo context object.
 	 */
-	virtual void BindToInitializedGizmo(UCombinedTransformGizmo* Gizmo, UTransformProxy*);
+	UE_API virtual void BindToInitializedGizmo(UCombinedTransformGizmo* Gizmo, UTransformProxy*);
 	/**
 	 * Unbinds from a given gizmo. Done automatically for gizmos when their ActiveTarget
 	 * is cleared when binding via the gizmo context object.
 	 */
-	virtual void UnbindFromGizmo(UCombinedTransformGizmo* Gizmo, UTransformProxy*);
+	UE_API virtual void UnbindFromGizmo(UCombinedTransformGizmo* Gizmo, UTransformProxy*);
 
 	// These are used to push updates from the current value of vectors to the gizmo:
 
@@ -59,30 +61,30 @@ public:
 	 * Should be called at the beginning of a sequence of UpdateAfterDataEdit calls, for instance
 	 * if the bound values are being scrubbed in a display.
 	 */
-	void BeginDataEditSequence();
+	UE_API void BeginDataEditSequence();
 	/**
 	 * Called to update the gizmo after updating the bound data. This acts slightly differently
 	 * depending on whether we're between begin/end sequence calls (for instance it will trigger
 	 * individual undo transactions if not between Begin/End calls).
 	 */
-	void UpdateAfterDataEdit();
+	UE_API void UpdateAfterDataEdit();
 	/**
 	 * Should be called at the end of a sequence of UpdateAfterDataEdit calls, for instance
 	 * if the bound values are being scrubbed in a display.
 	 */
-	void EndDataEditSequence();
+	UE_API void EndDataEditSequence();
 
 	/**
 	 * Can either be called on tick or in response to some broadcast to allow the binder
 	 * to respond to coordinate system changes. If not called, the coordinate system will
 	 * still be updated the next time that the gizmo is modified.
 	 */
-	virtual void UpdateCoordinateSystem();
+	UE_API virtual void UpdateCoordinateSystem();
 
 	/**
 	 * Determines whether there is a visible currently tracked gizmo.
 	 */
-	virtual bool HasVisibleGizmo();
+	UE_API virtual bool HasVisibleGizmo();
 
 	/**
 	 * In delta mode, the bound values hold the difference of the current gizmo transform relative
@@ -95,20 +97,20 @@ public:
 	 * Sets to delta mode with given start transform. This call will update the bound values
 	 * appropriately from the current gizmo transform.
 	 */
-	virtual void SetToDeltaMode(const FTransform& StartTransform);
+	UE_API virtual void SetToDeltaMode(const FTransform& StartTransform);
 
 	/**
 	 * Much like SetToDeltaMode, but uses the current gizmo transform as the start transform, meaning
 	 * that the bound data values will be reset to zero.
 	 */
-	virtual void ResetToDeltaMode();
+	UE_API virtual void ResetToDeltaMode();
 
 	/**
 	 * Sets to destination mode (as opposed to delta mode). Calling this will update the bound values
 	 * to reflect the current tracked gizmo transform. If the gizmo is in local coordinate mode and it
 	 * has a custom reference transform, that will be used as the reference.
 	 */
-	virtual void SetToDestinationMode();
+	UE_API virtual void SetToDestinationMode();
 
 	/**
 	 * If the gizmo doesn't have all three axes, then it likely needs to stay constrained in some
@@ -120,7 +122,7 @@ public:
 	 * that doesn't satisfy the above definition of safety, though it won't prevent the mode from
 	 * being switched from there...
 	 */
-	virtual bool ShouldDestinationModeBeAllowed();
+	UE_API virtual bool ShouldDestinationModeBeAllowed();
 
 	/**
 	 * Changes which gizmo is being tracked, out of those to which the data binder has been
@@ -130,7 +132,7 @@ public:
 	 * automatically whenever a gizmo is dragged, or whenever a gizmo becomes visible without the previously
 	 * tracked gizmo being visible.
 	 */
-	virtual void SetTrackedGizmo(UCombinedTransformGizmo* Gizmo);
+	UE_API virtual void SetTrackedGizmo(UCombinedTransformGizmo* Gizmo);
 
 	/**
 	 * Allows the data bound to the translation component to be stored in different units than
@@ -157,7 +159,7 @@ public:
 	/**
 	 * Unbinds from everything
 	 */
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	/**
 	 * Broadcast whenever the tracked gizmo is changed (because one of multiple gizmos is
@@ -186,8 +188,8 @@ protected:
 	FVector3d LastEulerAngles;
 	FVector3d LastScale;
 
-	FTransform GetGizmoTransformFromDataValues(bool bLocalCoordinates);
-	void UpdateDataValuesFromGizmo();
+	UE_API FTransform GetGizmoTransformFromDataValues(bool bLocalCoordinates);
+	UE_API void UpdateDataValuesFromGizmo();
 
 	// Controls delta mode, where the gizmo specifies a difference from some start transform.
 	bool bUsingDeltaMode = false;
@@ -227,14 +229,14 @@ protected:
 	// Used in binding to gizmos. Currently these need to be member variables
 	// to allow the use of AddSP, as there is not an AddLambda overload that allows
 	// for subsequent RemoveAll() calls (because AddWeakLambda only works with UObjects).
-	void OnProxyBeginTransformEdit(UTransformProxy* TransformProxy, UCombinedTransformGizmo* Gizmo);
-	void OnProxyTransformChanged(UTransformProxy* TransformProxy, FTransform Transform, UCombinedTransformGizmo* Gizmo);
-	void OnProxyEndTransformEdit(UTransformProxy* TransformProxy, UCombinedTransformGizmo* Gizmo);
-	void OnDisplaySpaceTransformChanged(UCombinedTransformGizmo* Gizmo, TOptional<FTransform> Transform);
-	void OnGizmoVisibilityChanged(UCombinedTransformGizmo* Gizmo, bool bVisible);
+	UE_API void OnProxyBeginTransformEdit(UTransformProxy* TransformProxy, UCombinedTransformGizmo* Gizmo);
+	UE_API void OnProxyTransformChanged(UTransformProxy* TransformProxy, FTransform Transform, UCombinedTransformGizmo* Gizmo);
+	UE_API void OnProxyEndTransformEdit(UTransformProxy* TransformProxy, UCombinedTransformGizmo* Gizmo);
+	UE_API void OnDisplaySpaceTransformChanged(UCombinedTransformGizmo* Gizmo, TOptional<FTransform> Transform);
+	UE_API void OnGizmoVisibilityChanged(UCombinedTransformGizmo* Gizmo, bool bVisible);
 
 	// Used for binding to context object, called from the OnGizmoCreated delegate.
-	void BindToUninitializedGizmo(UCombinedTransformGizmo* Gizmo);
+	UE_API void BindToUninitializedGizmo(UCombinedTransformGizmo* Gizmo);
 
 	// Used to clean up our registration with context object when being destroyed
 	TArray<TWeakObjectPtr<UCombinedTransformGizmoContextObject>> ContextObjectsToUnregisterWith;
@@ -249,3 +251,5 @@ private:
 	bool bChangeDisplayedGizmoOnDrag = true;
 	bool bAvoidDestinationModeWhenUnsafe = true;
 };
+
+#undef UE_API

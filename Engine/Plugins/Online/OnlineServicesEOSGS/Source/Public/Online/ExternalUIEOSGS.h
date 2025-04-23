@@ -8,6 +8,8 @@
 
 #include "eos_ui_types.h"
 
+#define UE_API ONLINESERVICESEOSGS_API
+
 namespace UE::Online {
 
 class FOnlineServicesEpicCommon;
@@ -32,23 +34,23 @@ struct FExternalUIProcessDisplaySettingsUpdatedImp
 	};
 };
 
-class ONLINESERVICESEOSGS_API FExternalUIEOSGS : public FExternalUICommon
+class FExternalUIEOSGS : public FExternalUICommon
 {
 public:
 	using Super = FExternalUICommon;
 
-	FExternalUIEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	UE_API FExternalUIEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
 
-	virtual void Initialize() override;
-	virtual void PreShutdown() override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual void PreShutdown() override;
 
 protected:
-	void RegisterEventHandlers();
-	void UnregisterEventHandlers();
+	UE_API void RegisterEventHandlers();
+	UE_API void UnregisterEventHandlers();
 
-	void HandleDisplaySettingsUpdated(const EOS_UI_OnDisplaySettingsUpdatedCallbackInfo* Data);
+	UE_API void HandleDisplaySettingsUpdated(const EOS_UI_OnDisplaySettingsUpdatedCallbackInfo* Data);
 
-	TOnlineAsyncOpHandle<FExternalUIProcessDisplaySettingsUpdatedImp> ProcessDisplaySettingsUpdatedImplOp(FExternalUIProcessDisplaySettingsUpdatedImp::Params&& Params);
+	UE_API TOnlineAsyncOpHandle<FExternalUIProcessDisplaySettingsUpdatedImp> ProcessDisplaySettingsUpdatedImplOp(FExternalUIProcessDisplaySettingsUpdatedImp::Params&& Params);
 
 	EOS_HUI UIInterfaceHandle = nullptr;
 	FEOSEventRegistrationPtr OnDisplaySettingsUpdated;
@@ -67,3 +69,5 @@ END_ONLINE_STRUCT_META()
 /* Meta*/ }
 
 /* UE::Online */ }
+
+#undef UE_API

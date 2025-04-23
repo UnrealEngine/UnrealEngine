@@ -16,6 +16,8 @@
 
 #include "SoundModulationEnvelopeFollower.generated.h"
 
+#define UE_API AUDIOMODULATION_API
+
 
 // Forward Declarations
 class UAudioBus;
@@ -50,8 +52,8 @@ struct FEnvelopeFollowerGeneratorParams
 	float ReleaseTime = 0.100f;
 };
 
-UCLASS(hidecategories = Object, BlueprintType, editinlinenew, meta = (DisplayName = "Envelope Follower Generator"))
-class AUDIOMODULATION_API USoundModulationGeneratorEnvelopeFollower : public USoundModulationGenerator
+UCLASS(MinimalAPI, hidecategories = Object, BlueprintType, editinlinenew, meta = (DisplayName = "Envelope Follower Generator"))
+class USoundModulationGeneratorEnvelopeFollower : public USoundModulationGenerator
 {
 	GENERATED_BODY()
 
@@ -59,5 +61,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = Modulation, BlueprintReadWrite, meta = (ShowOnlyInnerProperties))
 	FEnvelopeFollowerGeneratorParams Params;
 
-	virtual AudioModulation::FGeneratorPtr CreateInstance() const override;
+	UE_API virtual AudioModulation::FGeneratorPtr CreateInstance() const override;
 };
+
+#undef UE_API

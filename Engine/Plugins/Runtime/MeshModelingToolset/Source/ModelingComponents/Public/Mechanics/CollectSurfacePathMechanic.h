@@ -9,6 +9,8 @@
 #include "ToolDataVisualizer.h"
 #include "CollectSurfacePathMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 using UE::Geometry::FDynamicMesh3;
 
 enum class ECollectSurfacePathDoneMode
@@ -24,8 +26,8 @@ enum class ECollectSurfacePathDoneMode
 
 /**
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UCollectSurfacePathMechanic : public UInteractionMechanic
+UCLASS(MinimalAPI)
+class UCollectSurfacePathMechanic : public UInteractionMechanic
 {
 	GENERATED_BODY()
 public:
@@ -54,31 +56,31 @@ public:
 
 
 public:
-	UCollectSurfacePathMechanic();
+	UE_API UCollectSurfacePathMechanic();
 
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown() override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	/**
 	 * Set the hit target mesh.
 	 */
-	virtual void InitializeMeshSurface(FDynamicMesh3&& TargetSurfaceMesh);
-	virtual void InitializePlaneSurface(const FFrame3d& TargetPlane);
+	UE_API virtual void InitializeMeshSurface(FDynamicMesh3&& TargetSurfaceMesh);
+	UE_API virtual void InitializePlaneSurface(const FFrame3d& TargetPlane);
 
-	virtual void SetFixedNumPointsMode(int32 NumPoints);
-	virtual void SetDrawClosedLoopMode();
-	virtual void SetCloseWithLambdaMode();
-	virtual void SetDoubleClickOrCloseLoopMode();
+	UE_API virtual void SetFixedNumPointsMode(int32 NumPoints);
+	UE_API virtual void SetDrawClosedLoopMode();
+	UE_API virtual void SetCloseWithLambdaMode();
+	UE_API virtual void SetDoubleClickOrCloseLoopMode();
 
 
-	virtual bool IsHitByRay(const FRay3d& Ray, FFrame3d& HitPoint);
-	virtual bool UpdatePreviewPoint(const FRay3d& Ray);
-	virtual bool TryAddPointFromRay(const FRay3d& Ray);
+	UE_API virtual bool IsHitByRay(const FRay3d& Ray, FFrame3d& HitPoint);
+	UE_API virtual bool UpdatePreviewPoint(const FRay3d& Ray);
+	UE_API virtual bool TryAddPointFromRay(const FRay3d& Ray);
 
-	virtual bool PopLastPoint();
+	UE_API virtual bool PopLastPoint();
 
-	virtual bool IsDone() const;
+	UE_API virtual bool IsDone() const;
 
 	/** Whether the path was finished by the user clicking on the first point */
 	bool LoopWasClosed() const
@@ -93,13 +95,15 @@ protected:
 	FFrame3d TargetPlane;
 	bool bHaveTargetPlane;
 
-	bool RayToPathPoint(const FRay3d& Ray, FFrame3d& PointOut, bool bEnableSnapping);
+	UE_API bool RayToPathPoint(const FRay3d& Ray, FFrame3d& PointOut, bool bEnableSnapping);
 
 	ECollectSurfacePathDoneMode DoneMode = ECollectSurfacePathDoneMode::SnapDoubleClick;
 	int32 FixedPointTargetCount = 0;
 	bool bCurrentPreviewWillComplete = false;
 	bool bGeometricCloseOccurred = false;
-	bool CheckGeometricClosure(const FFrame3d& Point, bool* bLoopWasClosedOut = nullptr);
+	UE_API bool CheckGeometricClosure(const FFrame3d& Point, bool* bLoopWasClosedOut = nullptr);
 
 	bool bLoopWasClosed = false;
 };
+
+#undef UE_API

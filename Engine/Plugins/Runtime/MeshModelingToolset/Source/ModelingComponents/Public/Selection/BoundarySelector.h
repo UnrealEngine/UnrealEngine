@@ -5,6 +5,8 @@
 #include "GroupTopologySelector.h"
 #include "MeshBoundaryLoops.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 using UE::Geometry::FMeshBoundaryLoops;
 using UE::Geometry::FEdgeLoop;
 
@@ -112,7 +114,7 @@ private:
 * This class allows selection of mesh boundary loops. It inherits from FGroupTopologySelector to leverage a lot of the selection functionality, but it uses
 * a FMeshBoundaryLoops object rather than a FGroupTopology object to determine which loops are selectable.
 */
-class MODELINGCOMPONENTS_API FBoundarySelector : public FMeshTopologySelector
+class FBoundarySelector : public FMeshTopologySelector
 {
 public:
 
@@ -120,8 +122,9 @@ public:
 	 * Initialize the selector with the given Mesh and Topology.
 	 * This does not create the internal data structures, this happens lazily on GetGeometrySet()
 	 */
-	FBoundarySelector(const FDynamicMesh3* Mesh, const FMeshBoundaryLoops* BoundaryLoops);
+	UE_API FBoundarySelector(const FDynamicMesh3* Mesh, const FMeshBoundaryLoops* BoundaryLoops);
 
-	virtual void DrawSelection(const FGroupTopologySelection& Selection, FToolDataVisualizer* Renderer, const FViewCameraState* CameraState, ECornerDrawStyle CornerDrawStyle = ECornerDrawStyle::Point) override;
+	UE_API virtual void DrawSelection(const FGroupTopologySelection& Selection, FToolDataVisualizer* Renderer, const FViewCameraState* CameraState, ECornerDrawStyle CornerDrawStyle = ECornerDrawStyle::Point) override;
 };
 
+#undef UE_API

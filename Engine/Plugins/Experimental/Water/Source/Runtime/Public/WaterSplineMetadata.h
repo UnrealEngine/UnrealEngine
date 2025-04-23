@@ -6,6 +6,8 @@
 
 #include "WaterSplineMetadata.generated.h"
 
+#define UE_API WATER_API
+
 
 #if WITH_EDITOR
 
@@ -52,30 +54,30 @@ struct FWaterSplineCurveDefaults
 	float DefaultAudioIntensity;
 
 };
-UCLASS()
-class WATER_API UWaterSplineMetadata : public USplineMetadata
+UCLASS(MinimalAPI)
+class UWaterSplineMetadata : public USplineMetadata
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 #if WITH_EDITOR
-	bool CanEditRiverWidth() const;
-	bool CanEditDepth() const;
-	bool CanEditVelocity() const;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API bool CanEditRiverWidth() const;
+	UE_API bool CanEditDepth() const;
+	UE_API bool CanEditVelocity() const;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	/** Insert point before index, lerping metadata between previous and next key values */
-	virtual void InsertPoint(int32 Index, float t, bool bClosedLoop) override;
+	UE_API virtual void InsertPoint(int32 Index, float t, bool bClosedLoop) override;
 	/** Update point at index by lerping metadata between previous and next key values */
-	virtual void UpdatePoint(int32 Index, float t, bool bClosedLoop) override;
-	virtual void AddPoint(float InputKey) override;
-	virtual void RemovePoint(int32 Index) override;
-	virtual void DuplicatePoint(int32 Index) override;
-	virtual void CopyPoint(const USplineMetadata* FromSplineMetadata, int32 FromIndex, int32 ToIndex) override;
-	virtual void Reset(int32 NumPoints) override;
-	virtual void Fixup(int32 NumPoints, USplineComponent* SplineComp) override;
+	UE_API virtual void UpdatePoint(int32 Index, float t, bool bClosedLoop) override;
+	UE_API virtual void AddPoint(float InputKey) override;
+	UE_API virtual void RemovePoint(int32 Index) override;
+	UE_API virtual void DuplicatePoint(int32 Index) override;
+	UE_API virtual void CopyPoint(const USplineMetadata* FromSplineMetadata, int32 FromIndex, int32 ToIndex) override;
+	UE_API virtual void Reset(int32 NumPoints) override;
+	UE_API virtual void Fixup(int32 NumPoints, USplineComponent* SplineComp) override;
 
-	bool PropagateDefaultValue(int32 PointIndex, const FWaterSplineCurveDefaults& CurrentDefaults, const FWaterSplineCurveDefaults& NewDefaults);
+	UE_API bool PropagateDefaultValue(int32 PointIndex, const FWaterSplineCurveDefaults& CurrentDefaults, const FWaterSplineCurveDefaults& NewDefaults);
 
 	UPROPERTY(EditAnywhere, Category="Water")
 	FInterpCurveFloat Depth;
@@ -116,3 +118,5 @@ private:
 	UPROPERTY()
 	FInterpCurveVector WaterVelocity_DEPRECATED;
 };
+
+#undef UE_API

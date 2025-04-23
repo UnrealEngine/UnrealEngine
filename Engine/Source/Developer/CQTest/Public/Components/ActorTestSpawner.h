@@ -4,6 +4,8 @@
 
 #include "SpawnHelper.h"
 
+#define UE_API CQTEST_API
+
 /*
 //Example boiler plate
 
@@ -31,22 +33,24 @@ TEST_CLASS(MyFixtureName, "ActorSpawner.Example")
 class UTestGameInstance;
 
 /** Class for spawning actors in an ActorTest context(no PIE loaded) */
-struct CQTEST_API FActorTestSpawner : public FSpawnHelper
+struct FActorTestSpawner : public FSpawnHelper
 {
 	FActorTestSpawner() = default;
 
-	virtual ~FActorTestSpawner() override;
+	UE_API virtual ~FActorTestSpawner() override;
 
 	/** Initialize the GameSubsystem for the test world. */
-	void InitializeGameSubsystems();
+	UE_API void InitializeGameSubsystems();
 
 	/** Returns a pointer to the test game instance. */
-	UTestGameInstance* GetGameInstance();
+	UE_API UTestGameInstance* GetGameInstance();
 
 protected:
 	/** Returns a newly created world. */
-	virtual UWorld* CreateWorld() override;
+	UE_API virtual UWorld* CreateWorld() override;
 
 private:
 	UTestGameInstance* GameInstance{ nullptr };
 };
+
+#undef UE_API

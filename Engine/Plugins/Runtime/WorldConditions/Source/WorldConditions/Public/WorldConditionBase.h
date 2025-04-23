@@ -5,6 +5,8 @@
 #include "WorldConditionTypes.h"
 #include "WorldConditionBase.generated.h"
 
+#define UE_API WORLDCONDITIONS_API
+
 struct FWorldConditionContext;
 struct FWorldConditionQueryState;
 class UWorldConditionSchema;
@@ -112,7 +114,7 @@ class UWorldConditionSchema;
  *		}
  */
 USTRUCT(meta=(Hidden))
-struct WORLDCONDITIONS_API FWorldConditionBase
+struct FWorldConditionBase
 {
 	GENERATED_BODY()
 
@@ -122,14 +124,14 @@ struct WORLDCONDITIONS_API FWorldConditionBase
 		, bInvert(false)
 	{
 	}
-	virtual ~FWorldConditionBase();
+	UE_API virtual ~FWorldConditionBase();
 
 	/** @return The Instance data type of the condition. */
 	virtual TObjectPtr<const UStruct>* GetRuntimeStateType() const { return nullptr; }
 
 #if WITH_EDITOR
 	/** @return Description to be shown in the UI. */
-	virtual FText GetDescription() const;
+	UE_API virtual FText GetDescription() const;
 #endif
 
 	/**
@@ -140,7 +142,7 @@ struct WORLDCONDITIONS_API FWorldConditionBase
 	 * @param Schema The schema to initialize the condition for.
 	 * @return True if init succeeded. 
 	 */
-	virtual bool Initialize(const UWorldConditionSchema& Schema);
+	UE_API virtual bool Initialize(const UWorldConditionSchema& Schema);
 
 	/**
 	 * Called to activate the condition.
@@ -148,7 +150,7 @@ struct WORLDCONDITIONS_API FWorldConditionBase
 	 * @param Context Context that stores the context data and state of the query.
 	 * @return True if activation succeeded.
 	 */
-	virtual bool Activate(const FWorldConditionContext& Context) const;
+	UE_API virtual bool Activate(const FWorldConditionContext& Context) const;
 
 	/**
 	 * Called to check the condition state.
@@ -156,14 +158,14 @@ struct WORLDCONDITIONS_API FWorldConditionBase
 	 * @param Context Context that stores the context data and state of the query.
 	 * @return The state of the condition.
 	 */
-	virtual FWorldConditionResult IsTrue(const FWorldConditionContext& Context) const;
+	UE_API virtual FWorldConditionResult IsTrue(const FWorldConditionContext& Context) const;
 
 	/**
 	 * Called to deactivate the condition.
 	 * The state data for the conditions can be accessed via the Context.
 	 * @param Context Context that stores the context data and state of the query.
 	 */
-	virtual void Deactivate(const FWorldConditionContext& Context) const;
+	UE_API virtual void Deactivate(const FWorldConditionContext& Context) const;
 
 	/** @return offset in state memory where the conditions state is stored. */
 	uint16 GetStateDataOffset() const { return StateDataOffset; }
@@ -217,7 +219,7 @@ protected:
  * Base struct for world conditions that do not need a specific context data to work (e.g. interfaces a subsystem).
  */
 USTRUCT(meta=(Hidden))
-struct WORLDCONDITIONS_API FWorldConditionCommonBase : public FWorldConditionBase 
+struct FWorldConditionCommonBase : public FWorldConditionBase 
 {
 	GENERATED_BODY()
 };
@@ -226,7 +228,9 @@ struct WORLDCONDITIONS_API FWorldConditionCommonBase : public FWorldConditionBas
  * Base struct for world conditions that require just an AActor as a context data to work.
  */
 USTRUCT(meta=(Hidden))
-struct WORLDCONDITIONS_API FWorldConditionCommonActorBase : public FWorldConditionBase
+struct FWorldConditionCommonActorBase : public FWorldConditionBase
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

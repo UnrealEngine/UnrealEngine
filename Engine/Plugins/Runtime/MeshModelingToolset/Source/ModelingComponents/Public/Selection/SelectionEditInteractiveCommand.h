@@ -9,8 +9,8 @@
 /**
  * Arguments for a UGeometrySelectionEditCommand
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UGeometrySelectionEditCommandArguments : public UInteractiveCommandArguments
+UCLASS(MinimalAPI)
+class UGeometrySelectionEditCommandArguments : public UInteractiveCommandArguments
 {
 	GENERATED_BODY()
 public:
@@ -31,8 +31,8 @@ public:
 };
 
 
-UCLASS()
-class MODELINGCOMPONENTS_API UGeometrySelectionEditCommandResult : public UInteractiveCommandResult
+UCLASS(MinimalAPI)
+class UGeometrySelectionEditCommandResult : public UInteractiveCommandResult
 {
 	GENERATED_BODY()
 public:
@@ -46,8 +46,8 @@ public:
  * UGeometrySelectionEditCommand is a command that edits geometry based on a selection.
  * Requires a UGeometrySelectionEditCommandArguments
  */
-UCLASS(Abstract)
-class MODELINGCOMPONENTS_API UGeometrySelectionEditCommand : public UInteractiveCommand
+UCLASS(MinimalAPI, Abstract)
+class UGeometrySelectionEditCommand : public UInteractiveCommand
 {
 	GENERATED_BODY()
 public:

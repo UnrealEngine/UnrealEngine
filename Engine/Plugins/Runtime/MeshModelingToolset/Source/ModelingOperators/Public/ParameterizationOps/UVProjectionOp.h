@@ -9,6 +9,8 @@
 
 #include "UVProjectionOp.generated.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 UENUM()
 enum class EUVProjectionMethod : uint8
 {
@@ -27,7 +29,7 @@ namespace UE
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FUVProjectionOp : public FDynamicMeshOperator
+class FUVProjectionOp : public FDynamicMeshOperator
 {
 public:
 	virtual ~FUVProjectionOp() {}
@@ -63,15 +65,16 @@ public:
 	//
 	// FDynamicMeshOperator implementation
 	// 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 
-	virtual void CalculateResult_Box(FProgressCancel* Progress);
-	virtual void CalculateResult_Plane(FProgressCancel* Progress);
-	virtual void CalculateResult_ExpMap(FProgressCancel* Progress);
-	virtual void CalculateResult_Cylinder(FProgressCancel* Progress);
+	UE_API virtual void CalculateResult_Box(FProgressCancel* Progress);
+	UE_API virtual void CalculateResult_Plane(FProgressCancel* Progress);
+	UE_API virtual void CalculateResult_ExpMap(FProgressCancel* Progress);
+	UE_API virtual void CalculateResult_Cylinder(FProgressCancel* Progress);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API

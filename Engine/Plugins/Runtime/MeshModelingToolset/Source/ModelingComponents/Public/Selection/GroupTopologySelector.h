@@ -6,6 +6,8 @@
 #include "GroupTopology.h"
 #include "UObject/ObjectPtr.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 using UE::Geometry::FGroupTopology;
 
 /**
@@ -118,7 +120,7 @@ struct FGroupTopologyUtils
 * FGroupTopologySelector is a MeshTopologySelector subclass using an FGroupTopology to define groups, edges, and vertices
 */
 
-class MODELINGCOMPONENTS_API FGroupTopologySelector : public FMeshTopologySelector
+class FGroupTopologySelector : public FMeshTopologySelector
 {
 
 public:
@@ -129,15 +131,15 @@ public:
 	 * Create the selector with the given Mesh and Topology.
 	 * This does not create the internal data structures, this happens lazily on GetGeometrySet()
 	 */
-	FGroupTopologySelector(const FDynamicMesh3* Mesh, const FGroupTopology* Topology);
+	UE_API FGroupTopologySelector(const FDynamicMesh3* Mesh, const FGroupTopology* Topology);
 
 	/**
 	 * Initialize the selector with the given Mesh and Topology.
 	 * This does not create the internal data structures, this happens lazily on GetGeometrySet()
 	 */
-	void Initialize(const FDynamicMesh3* Mesh, const FGroupTopology* Topology);
+	UE_API void Initialize(const FDynamicMesh3* Mesh, const FGroupTopology* Topology);
 
-	virtual void DrawSelection(const FGroupTopologySelection& Selection, FToolDataVisualizer* Renderer, const FViewCameraState* CameraState, ECornerDrawStyle CornerDrawStyle = ECornerDrawStyle::Point) override;
+	UE_API virtual void DrawSelection(const FGroupTopologySelection& Selection, FToolDataVisualizer* Renderer, const FViewCameraState* CameraState, ECornerDrawStyle CornerDrawStyle = ECornerDrawStyle::Point) override;
 
 	/**
 	 * Using the edges in the given selection as starting points, add any "edge loops" containing the edges. An
@@ -148,7 +150,7 @@ public:
 	 * @returns true if selection was modified (i.e., were the already selected edges part of any edge loops whose
 	 *  member edges were not yet all selected).
 	 */
-	bool ExpandSelectionByEdgeLoops(FGroupTopologySelection& Selection);
+	UE_API bool ExpandSelectionByEdgeLoops(FGroupTopologySelection& Selection);
 
 	/**
 	 * Using the edges in the given selection as starting points, add any "boundary loops" containing the edges. A
@@ -159,7 +161,7 @@ public:
 	 * @returns true if selection was modified (i.e., were the already selected edges part of any boundary loops whose
 	 *  member edges were not yet all selected).
 	 */
-	bool ExpandSelectionByBoundaryLoops(FGroupTopologySelection& Selection);
+	UE_API bool ExpandSelectionByBoundaryLoops(FGroupTopologySelection& Selection);
 
 	/**
 	 * Using the edges in the given selection as starting points, add any "edge rings" containing the edges. An
@@ -170,7 +172,7 @@ public:
 	 * @returns true if selection was modified (i.e., were the already selected edges part of any edge rings whose
 	 *  member edges were not yet all selected).
 	 */
-	bool ExpandSelectionByEdgeRings(FGroupTopologySelection& Selection);
+	UE_API bool ExpandSelectionByEdgeRings(FGroupTopologySelection& Selection);
 
 private:
 
@@ -178,3 +180,4 @@ private:
 
 };
 
+#undef UE_API

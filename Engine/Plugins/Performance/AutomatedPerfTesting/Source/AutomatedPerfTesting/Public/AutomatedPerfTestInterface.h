@@ -5,9 +5,11 @@
 #include "UObject/Interface.h"
 #include "AutomatedPerfTestInterface.generated.h"
 
+#define UE_API AUTOMATEDPERFTESTING_API
+
 // This class does not need to be modified.
-UINTERFACE(BlueprintType)
-class AUTOMATEDPERFTESTING_API UAutomatedPerfTestInterface : public UInterface
+UINTERFACE(MinimalAPI, BlueprintType)
+class UAutomatedPerfTestInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -15,21 +17,23 @@ class AUTOMATEDPERFTESTING_API UAutomatedPerfTestInterface : public UInterface
 /**
  * 
  */
-class AUTOMATEDPERFTESTING_API IAutomatedPerfTestInterface
+class IAutomatedPerfTestInterface
 {
 	GENERATED_BODY()
 
 	// Add interface functions to this class. This is the class that will be inherited to implement this interface.
 public:
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category="Automated Perf Test")
-	void SetupTest();
+	UE_API void SetupTest();
 
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category="Automated Perf Test")
-	void TeardownTest();
+	UE_API void TeardownTest();
 
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category="Automated Perf Test")
-	void RunTest();
+	UE_API void RunTest();
 
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category="Automated Perf Test")
-	void Exit();
+	UE_API void Exit();
 };
+
+#undef UE_API

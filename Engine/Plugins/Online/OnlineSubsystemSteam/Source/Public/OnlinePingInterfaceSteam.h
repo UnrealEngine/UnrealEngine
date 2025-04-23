@@ -8,7 +8,7 @@
  * An abstract ping interface for Steam ideally usable with the new 
  * SteamSocket internet protocol
  */
-class ONLINESUBSYSTEMSTEAM_API FOnlinePingInterfaceSteam
+class FOnlinePingInterfaceSteam
 {
 public:
 	FOnlinePingInterfaceSteam(class FOnlineSubsystemSteam* InSubsystem) :

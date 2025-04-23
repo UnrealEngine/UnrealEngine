@@ -5,6 +5,8 @@
 #include "WaterSplineMetadata.h"
 #include "WaterSplineComponent.generated.h"
 
+#define UE_API WATER_API
+
 #if WITH_EDITOR
 struct FOnWaterSplineDataChangedParams
 {
@@ -21,8 +23,8 @@ struct FOnWaterSplineDataChangedParams
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnWaterSplineDataChanged, const FOnWaterSplineDataChangedParams&);
 #endif // WITH_EDITOR
 
-UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
-class WATER_API UWaterSplineComponent : public USplineComponent
+UCLASS(MinimalAPI, ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
+class UWaterSplineComponent : public USplineComponent
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -39,14 +41,14 @@ public:
 	UPROPERTY()
 	FWaterSplineCurveDefaults PreviousWaterSplineDefaults;
 public:
-	virtual void PostLoad() override;
-	virtual void PostDuplicate(bool bDuplicateForPie) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPie) override;
 
 	/** Spline component interface */
-	virtual USplineMetadata* GetSplinePointsMetadata() override;
-	virtual const USplineMetadata* GetSplinePointsMetadata() const override;
+	UE_API virtual USplineMetadata* GetSplinePointsMetadata() override;
+	UE_API virtual const USplineMetadata* GetSplinePointsMetadata() const override;
 
-	virtual TArray<ESplinePointType::Type> GetEnabledSplinePointTypes() const override;
+	UE_API virtual TArray<ESplinePointType::Type> GetEnabledSplinePointTypes() const override;
 
 	virtual bool AllowsSplinePointScaleEditing() const override { return false; }
 
@@ -55,25 +57,27 @@ public:
 	 * Necessary if using USplineComponent::AddPoint(s) instead of editing the spline in editor
 	 */
 	UFUNCTION(BlueprintCallable, Category = Water, DisplayName="Synchronize And Broadcast Data Change")
-	void K2_SynchronizeAndBroadcastDataChange();
+	UE_API void K2_SynchronizeAndBroadcastDataChange();
 
 #if WITH_EDITOR
 	FOnWaterSplineDataChanged& OnWaterSplineDataChanged() { return WaterSplineDataChangedEvent; }
 
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual void PostEditUndo() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditImport() override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditImport() override;
 	
-	void ResetSpline(const TArray<FVector>& Points);
-	bool SynchronizeWaterProperties();
+	UE_API void ResetSpline(const TArray<FVector>& Points);
+	UE_API bool SynchronizeWaterProperties();
 #endif // WITH_EDITOR
 
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 private:
 #if WITH_EDITOR
 	FOnWaterSplineDataChanged WaterSplineDataChangedEvent;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

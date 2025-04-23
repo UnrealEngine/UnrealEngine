@@ -11,6 +11,8 @@
 
 #include "PolyEditCutFacesActivity.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UPolyEditActivityContext;
 class UPolyEditPreviewMesh;
 class UCollectSurfacePathMechanic;
@@ -22,8 +24,8 @@ enum class EPolyEditCutPlaneOrientation
 	ViewDirection
 };
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditCutProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolyEditCutProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -39,38 +41,38 @@ public:
 /**
  *
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditCutFacesActivity : public UInteractiveToolActivity,
+UCLASS(MinimalAPI)
+class UPolyEditCutFacesActivity : public UInteractiveToolActivity,
 	public IClickBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 	// IInteractiveToolActivity
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual bool CanStart() const override;
-	virtual EToolActivityStartResult Start() override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual bool CanStart() const override;
+	UE_API virtual EToolActivityStartResult Start() override;
 	virtual bool IsRunning() const override { return bIsRunning; }
-	virtual bool CanAccept() const override;
-	virtual EToolActivityEndResult End(EToolShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual EToolActivityEndResult End(EToolShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	// IClickBehaviorTarget API
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override {}
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	virtual void OnEndHover() override {}
 
 protected:
-	void Clear();
-	void BeginCutFaces();
-	void ApplyCutFaces();
+	UE_API void Clear();
+	UE_API void BeginCutFaces();
+	UE_API void ApplyCutFaces();
 
 	UPROPERTY()
 	TObjectPtr<UPolyEditCutProperties> CutProperties;
@@ -95,7 +97,7 @@ protected:
 /**
  * This should get emitted when setting the first point so that we can undo it.
  */
-class MESHMODELINGTOOLS_API FPolyEditCutFacesActivityFirstPointChange : public FToolCommandChange
+class FPolyEditCutFacesActivityFirstPointChange : public FToolCommandChange
 {
 public:
 	FPolyEditCutFacesActivityFirstPointChange(int32 CurrentActivityStamp)
@@ -103,7 +105,7 @@ public:
 	{};
 
 	virtual void Apply(UObject* Object) override {};
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 	virtual bool HasExpired(UObject* Object) const override
 	{
 		return bHaveDoneUndo || Cast<UPolyEditCutFacesActivity>(Object)->ActivityStamp != ActivityStamp;
@@ -117,3 +119,5 @@ protected:
 	int32 ActivityStamp;
 	bool bHaveDoneUndo = false;
 };
+
+#undef UE_API

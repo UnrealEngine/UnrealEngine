@@ -14,6 +14,8 @@
 
 #include "LatticeControlPointsMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class APreviewGeometryActor;
 class ULineSetComponent;
 class UMouseHoverBehavior;
@@ -22,8 +24,8 @@ class USingleClickInputBehavior;
 class UCombinedTransformGizmo;
 class UTransformProxy;
 
-UCLASS()
-class MODELINGCOMPONENTS_API ULatticeControlPointsMechanic : 
+UCLASS(MinimalAPI)
+class ULatticeControlPointsMechanic : 
 	public UInteractionMechanic, public IClickBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
@@ -41,36 +43,36 @@ public:
 	DECLARE_MULTICAST_DELEGATE(OnSelectionChangedEvent);
 	OnSelectionChangedEvent OnSelectionChanged;
 
-	virtual void Initialize(const TArray<FVector3d>& Points, 
+	UE_API virtual void Initialize(const TArray<FVector3d>& Points, 
 							const TArray<FVector2i>& Edges,
 							const FTransform3d& LocalToWorldTransform );
 
-	void SetWorld(UWorld* World);
-	const TArray<FVector3d>& GetControlPoints() const;
-	void UpdateControlPointPositions(const TArray<FVector3d>& NewPoints);
+	UE_API void SetWorld(UWorld* World);
+	UE_API const TArray<FVector3d>& GetControlPoints() const;
+	UE_API void UpdateControlPointPositions(const TArray<FVector3d>& NewPoints);
 
-	void SetCoordinateSystem(EToolContextCoordinateSystem InCoordinateSystem);
-	EToolContextCoordinateSystem GetCoordinateSystem() const;
+	UE_API void SetCoordinateSystem(EToolContextCoordinateSystem InCoordinateSystem);
+	UE_API EToolContextCoordinateSystem GetCoordinateSystem() const;
 
-	void UpdateSetPivotMode(bool bInSetPivotMode);
+	UE_API void UpdateSetPivotMode(bool bInSetPivotMode);
 
-	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 
 	// UInteractionMechanic
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown() override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	// IClickBehaviorTarget implementation
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	bool bHasChanged = false;
 
@@ -99,9 +101,9 @@ public:
 		ColorOverrides.Reset();
 	}
 
-	void UpdateDrawables();
+	UE_API void UpdateDrawables();
 
-	void UpdatePointLocations(const TMap<int32, FVector3d>& NewLocations);
+	UE_API void UpdatePointLocations(const TMap<int32, FVector3d>& NewLocations);
 
 	bool IsGizmoBeingDragged() const
 	{
@@ -164,14 +166,14 @@ protected:
 	bool bGizmoBeingDragged = false;
 
 	// Callbacks we'll receive from the gizmo proxy
-	void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
-	void GizmoTransformStarted(UTransformProxy* Proxy);
-	void GizmoTransformEnded(UTransformProxy* Proxy);
+	UE_API void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void GizmoTransformStarted(UTransformProxy* Proxy);
+	UE_API void GizmoTransformEnded(UTransformProxy* Proxy);
 
 	// Support for hovering
 	TFunction<bool(const FVector3d&, const FVector3d&)> GeometrySetToleranceTest;
 	int32 HoveredPointID = -1;
-	void ClearHover();
+	UE_API void ClearHover();
 
 	// Support for selection
 	UPROPERTY()
@@ -180,9 +182,9 @@ protected:
 	TSet<int32> SelectedPointIDs;
 	TSet<int32> PreDragSelection;
 	TArray<int32> CurrentDragSelection;
-	void OnDragRectangleStarted();
-	void OnDragRectangleChanged(const FCameraRectangle& Rectangle);
-	void OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled);
+	UE_API void OnDragRectangleStarted();
+	UE_API void OnDragRectangleChanged(const FCameraRectangle& Rectangle);
+	UE_API void OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled);
 
 	// We need the selected point start positions so we can move multiple points appropriately.
 	TMap<int32, FVector3d> SelectedPointStartPositions;
@@ -194,13 +196,13 @@ protected:
 	FVector GizmoStartScale;
 
 	// All of the following do not issue undo/redo change objects.
-	bool HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut);
-	void SelectPoint(int32 PointID);
-	bool DeselectPoint(int32 PointID);
-	void UpdateGizmoLocation();
-	void UpdateGizmoVisibility();
+	UE_API bool HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut);
+	UE_API void SelectPoint(int32 PointID);
+	UE_API bool DeselectPoint(int32 PointID);
+	UE_API void UpdateGizmoLocation();
+	UE_API void UpdateGizmoVisibility();
 
-	void RebuildDrawables();
+	UE_API void RebuildDrawables();
 
 	// Used for expiring undo/redo changes, which compare this to their stored value and expire themselves if they do not match.
 	int32 CurrentChangeStamp = 0;
@@ -218,22 +220,22 @@ private:
 // Undo/redo support:
 
 // Control point selection has changed
-class MODELINGCOMPONENTS_API FLatticeControlPointsMechanicSelectionChange : public FToolCommandChange
+class FLatticeControlPointsMechanicSelectionChange : public FToolCommandChange
 {
 public:
-	FLatticeControlPointsMechanicSelectionChange(int32 PointIDIn, bool bAddedIn, const FTransform& PreviousTransformIn,
+	UE_API FLatticeControlPointsMechanicSelectionChange(int32 PointIDIn, bool bAddedIn, const FTransform& PreviousTransformIn,
 												 const FTransform& NewTransformIn, int32 ChangeStampIn);
 
-	FLatticeControlPointsMechanicSelectionChange(const TSet<int32>& PointIDsIn, bool bAddedIn, const FTransform& PreviousTransformIn,
+	UE_API FLatticeControlPointsMechanicSelectionChange(const TSet<int32>& PointIDsIn, bool bAddedIn, const FTransform& PreviousTransformIn,
 												 const FTransform& NewTransformIn, int32 ChangeStampIn);
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 	virtual bool HasExpired(UObject* Object) const override
 	{
 		return Cast<ULatticeControlPointsMechanic>(Object)->CurrentChangeStamp != ChangeStamp;
 	}
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 	TSet<int32> PointIDs;
@@ -247,23 +249,23 @@ protected:
 
 
 // Control points have moved
-class MODELINGCOMPONENTS_API FLatticeControlPointsMechanicMovementChange : public FToolCommandChange
+class FLatticeControlPointsMechanicMovementChange : public FToolCommandChange
 {
 public:
 
-	FLatticeControlPointsMechanicMovementChange(
+	UE_API FLatticeControlPointsMechanicMovementChange(
 		const TMap<int32, FVector3d>& OriginalPositionsIn,
 		const TMap<int32, FVector3d>& NewPositionsIn,
 		int32 ChangeStampIn,
 		bool bFirstMovementIn);
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 	virtual bool HasExpired(UObject* Object) const override
 	{
 		return Cast<ULatticeControlPointsMechanic>(Object)->CurrentChangeStamp != ChangeStamp;
 	}
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 
@@ -272,3 +274,5 @@ protected:
 	int32 ChangeStamp;
 	bool bFirstMovement;
 };
+
+#undef UE_API

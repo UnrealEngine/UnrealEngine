@@ -4,6 +4,8 @@
 
 #include "AssetRegistry/ARFilter.h"
 
+#define UE_API CQTEST_API
+
 namespace CQTestAssetHelper 
 {
 
@@ -12,7 +14,7 @@ namespace CQTestAssetHelper
  * 
  * @see FARFilter
  */
-class CQTEST_API FAssetFilterBuilder
+class FAssetFilterBuilder
 {
 public:
 	/** Construct the FAssetFilterBuilder. */
@@ -27,7 +29,7 @@ public:
 	 *
 	 * @note Method can be called multiple times to provide additional names.
 	 */
-	FAssetFilterBuilder& WithPackageName(const FName& PackageName);
+	UE_API FAssetFilterBuilder& WithPackageName(const FName& PackageName);
 
 	/**
 	 * Specifies the package path to be matched against.
@@ -40,7 +42,7 @@ public:
 	 * @note The path will be sanitized prior to being added to the filer (e.g. `Game/Assets/` converts to `/Game/Assets`).
 	 * @note The specified path, but not sub paths(by default), will be included. Sub paths will be included only if IncludeRecursivePaths is called with true.
 	 */
-	FAssetFilterBuilder& WithPackagePath(const FName& PackagePath);
+	UE_API FAssetFilterBuilder& WithPackagePath(const FName& PackagePath);
 
 	/**
 	 * Specifies the paths of specific assets to match.
@@ -51,7 +53,7 @@ public:
 	 *
 	 * @note Method can be called multiple times to provide additional paths.
 	 */
-	FAssetFilterBuilder& WithSoftObjectPath(const FSoftObjectPath& SoftObjectPath);
+	UE_API FAssetFilterBuilder& WithSoftObjectPath(const FSoftObjectPath& SoftObjectPath);
 
 	/**
 	 * Specifies the class paths of specific class instances to match.
@@ -63,7 +65,7 @@ public:
 	 * @note Method can be called multiple times to provide additional paths.
 	 * @note Instances of the specified classes, but not subclasses (by default), will be included. Derived classes will be included only if IncludeRecursiveClasses is called with true.
 	 */
-	FAssetFilterBuilder& WithClassPath(const FTopLevelAssetPath& ClassPath);
+	UE_API FAssetFilterBuilder& WithClassPath(const FTopLevelAssetPath& ClassPath);
 
 	/**
 	 * Specifies the tag and value of an asset to match.
@@ -76,7 +78,7 @@ public:
 	 * @note Method can be called multiple times to provide additional tag/value pairs.
 	 * @note Will only work on assets with properties marked with the AssetRegistrySearchable flag.
 	 */
-	FAssetFilterBuilder& WithTagAndValue(const FName& Tag, TOptional<FString> Value);
+	UE_API FAssetFilterBuilder& WithTagAndValue(const FName& Tag, TOptional<FString> Value);
 
 	/**
 	 * Specifies the class paths to exclude.
@@ -87,28 +89,28 @@ public:
 	 *
 	 * @note Method can be called multiple times to provide additional paths.
 	 */
-	FAssetFilterBuilder& WithRecursiveClassPathsExclusion(const FTopLevelAssetPath& RecursiveClassPathsExclusion);
+	UE_API FAssetFilterBuilder& WithRecursiveClassPathsExclusion(const FTopLevelAssetPath& RecursiveClassPathsExclusion);
 
 	/**
 	 * Enables the inclusion of sub paths.
 	 *
 	 * @return a reference to this
 	 */
-	FAssetFilterBuilder& IncludeRecursivePaths();
+	UE_API FAssetFilterBuilder& IncludeRecursivePaths();
 
 	/**
 	 * Enables the inclusion of subclass paths.
 	 *
 	 * @return a reference to this
 	 */
-	FAssetFilterBuilder& IncludeRecursiveClasses();
+	UE_API FAssetFilterBuilder& IncludeRecursiveClasses();
 
 	/**
 	 * Enables matching only on assets found on disk and not in memory.
 	 *
 	 * @return a reference to this
 	 */
-	FAssetFilterBuilder& IncludeOnlyOnDiskAssets();
+	UE_API FAssetFilterBuilder& IncludeOnlyOnDiskAssets();
 
 	/**
 	 * Specifies matching only on assets with the specified flags.
@@ -117,7 +119,7 @@ public:
 	 *
 	 * @return a reference to this
 	 */
-	FAssetFilterBuilder& WithPackageFlags(uint32 PackageFlags);
+	UE_API FAssetFilterBuilder& WithPackageFlags(uint32 PackageFlags);
 
 	/**
 	 * Specifies matching only on assets without the specified flags.
@@ -126,17 +128,19 @@ public:
 	 *
 	 * @return a reference to this
 	 */
-	FAssetFilterBuilder& WithoutPackageFlags(uint32 PackageFlags);
+	UE_API FAssetFilterBuilder& WithoutPackageFlags(uint32 PackageFlags);
 
 	/**
 	 * Build the FARFilter with the provided data.
 	 *
 	 * @return the generated FARFilterparam OutFilter - Reference to the FARFilter.
 	 */
-	FARFilter Build();
+	UE_API FARFilter Build();
 
 private:
 	FARFilter AssetRegistryFilter;
 };
 
 } // CQTestAssetHelper
+
+#undef UE_API

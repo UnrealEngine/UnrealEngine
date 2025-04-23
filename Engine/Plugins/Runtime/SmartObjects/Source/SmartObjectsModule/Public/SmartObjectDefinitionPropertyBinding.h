@@ -6,6 +6,8 @@
 #include "SmartObjectTypes.h"
 #include "SmartObjectDefinitionPropertyBinding.generated.h"
 
+#define UE_API SMARTOBJECTSMODULE_API
+
 class USmartObjectDefinition;
 
 #if WITH_EDITORONLY_DATA
@@ -24,7 +26,7 @@ enum class ESmartObjectPropertyPathRetargetingStatus : uint8
  * allowing to refer to bindable structs in the SmartObjectDefinition (e.g., Parameters, Slots, etc.)
  */
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionPropertyBinding : public FPropertyBindingBinding
+struct FSmartObjectDefinitionPropertyBinding : public FPropertyBindingBinding
 {
 	GENERATED_BODY()
 
@@ -59,7 +61,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSmartObjectDefinitionPropertyBinding(FSmartObjectDefinitionPropertyBinding&& Other) = default;
 	FSmartObjectDefinitionPropertyBinding& operator=(const FSmartObjectDefinitionPropertyBinding& Other) = default;
 
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 private:
 	UE_DEPRECATED(5.6, "Use FPropertyBindingBinding::SourcePropertyPath instead.")
@@ -83,3 +85,5 @@ struct TStructOpsTypeTraits<FSmartObjectDefinitionPropertyBinding> : public TStr
 	};
 };
 #endif // WITH_EDITORONLY_DATA
+
+#undef UE_API

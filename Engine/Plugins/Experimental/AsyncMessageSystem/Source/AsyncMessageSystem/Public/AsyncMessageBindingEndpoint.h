@@ -9,6 +9,8 @@
 #include "Containers/Map.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API ASYNCMESSAGESYSTEM_API
+
 /**
 * The message binding endpoint is what stores the actual map of listeners and what Message Id's
 * they are bound to.
@@ -21,7 +23,7 @@
 * One example would be to add create an Actor Component which has an endpoint. This way,
 * you could send messages directly to a single specific actor.
 */
-class ASYNCMESSAGESYSTEM_API FAsyncMessageBindingEndpoint final :
+class FAsyncMessageBindingEndpoint final :
 	public TSharedFromThis<FAsyncMessageBindingEndpoint>
 {
 public:
@@ -68,25 +70,25 @@ public:
 	 * @param MessageId The message id to find bindings for.
 	 * @return A pointer to the bound message data. Nullptr if there are no listeners bound to this message. 
 	 */
-	FAsyncMessageBoundData* GetBoundDataForMessage(const FAsyncMessageId& MessageId);
+	UE_API FAsyncMessageBoundData* GetBoundDataForMessage(const FAsyncMessageId& MessageId);
 
 	/**
 	 * Finds or adds a binding to the given message id.
 	 * @param MessageId 
 	 * @return 
 	 */
-	FAsyncMessageBoundData& FindOrAddMessageData(const FAsyncMessageId& MessageId);
+	UE_API FAsyncMessageBoundData& FindOrAddMessageData(const FAsyncMessageId& MessageId);
 	
 	/**
 	 * @return The total number of bound listeners to this endpoint
 	 */
-	uint32 GetNumberOfBoundListeners() const;
+	UE_API uint32 GetNumberOfBoundListeners() const;
 
 	/**
 	 * @param Handle The message handle to check if it is bound to this endpoint
 	 * @return True if the given handle is bound to this endpoint
 	 */
-	bool IsHandleBound(const FAsyncMessageHandle& Handle) const;
+	UE_API bool IsHandleBound(const FAsyncMessageHandle& Handle) const;
 
 private:
 
@@ -95,3 +97,5 @@ private:
 	 */
 	TMap<FAsyncMessageId, FAsyncMessageBindingEndpoint::FAsyncMessageBoundData> BoundMessageListenerMap;
 };
+
+#undef UE_API

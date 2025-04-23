@@ -24,18 +24,18 @@ struct FVoiceChatMetadataItem
 	FString Value;
 };
 
-class EOSVOICECHAT_API FEOSVoiceChatDelegates
+class FEOSVoiceChatDelegates
 {
 public:
 	/** Delegate called when the status of the audio device has changed. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAudioInputDeviceStatusChanged, FString /*PlayerName*/, EOS_ERTCAudioInputStatus /*Status*/);
-	static FOnAudioInputDeviceStatusChanged OnAudioInputDeviceStatusChanged;
+	static EOSVOICECHAT_API FOnAudioInputDeviceStatusChanged OnAudioInputDeviceStatusChanged;
 	/** Delegate called when ParticipantMetadata is included in the player joined event **/
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnVoiceChatPlayerAddedMetadataDelegate, const FString& /*LoginPlayerName*/, const FString& /* ChannelName */, const FString& /*PlayerName*/, const TArray<FVoiceChatMetadataItem>& /* PlayerMetadata */);
-	static FOnVoiceChatPlayerAddedMetadataDelegate OnVoiceChatPlayerAddedMetadata;
+	static EOSVOICECHAT_API FOnVoiceChatPlayerAddedMetadataDelegate OnVoiceChatPlayerAddedMetadata;
 	/** Delegate called when the audio status has changed **/
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnAudioStatusChanged, const FString& /*LoginPlayerName*/, const FString& /* ChannelName */, const FString& /*PlayerName*/, const EOS_ERTCAudioStatus /*Status*/);
-	static FOnAudioStatusChanged OnAudioStatusChanged;
+	static EOSVOICECHAT_API FOnAudioStatusChanged OnAudioStatusChanged;
 };
 
 class FEOSAudioDevicePool;

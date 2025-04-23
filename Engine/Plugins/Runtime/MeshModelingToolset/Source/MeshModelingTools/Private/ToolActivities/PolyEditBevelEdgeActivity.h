@@ -13,14 +13,16 @@
 
 #include "PolyEditBevelEdgeActivity.generated.h"
 
+#define UE_API MESHMODELINGTOOLS_API
+
 class UPolyEditActivityContext;
 class UPolyEditPreviewMesh;
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
 
 
 
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditBevelEdgeProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UPolyEditBevelEdgeProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -50,8 +52,8 @@ public:
 /**
  * 
  */
-UCLASS()
-class MESHMODELINGTOOLS_API UPolyEditBevelEdgeActivity : public UInteractiveToolActivity,
+UCLASS(MinimalAPI)
+class UPolyEditBevelEdgeActivity : public UInteractiveToolActivity,
 	public UE::Geometry::IDynamicMeshOperatorFactory
 
 {
@@ -60,28 +62,28 @@ class MESHMODELINGTOOLS_API UPolyEditBevelEdgeActivity : public UInteractiveTool
 public:
 
 	// IInteractiveToolActivity
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual bool CanStart() const override;
-	virtual EToolActivityStartResult Start() override;
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual bool CanStart() const override;
+	UE_API virtual EToolActivityStartResult Start() override;
 	virtual bool IsRunning() const override { return bIsRunning; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
-	virtual EToolActivityEndResult End(EToolShutdownType) override;
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool CanAccept() const override;
+	UE_API virtual EToolActivityEndResult End(EToolShutdownType) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 
 	// IDynamicMeshOperatorFactory
-	virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
+	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
 	UPROPERTY()
 	TObjectPtr<UPolyEditBevelEdgeProperties> BevelProperties = nullptr;
 
 protected:
 
-	virtual void BeginBevel();
-	virtual void ApplyBevel();
-	virtual void EndInternal();
+	UE_API virtual void BeginBevel();
+	UE_API virtual void ApplyBevel();
+	UE_API virtual void EndInternal();
 
 	UPROPERTY()
 	TObjectPtr<UPolyEditActivityContext> ActivityContext;
@@ -90,3 +92,5 @@ protected:
 
 	UE::Geometry::FGroupTopologySelection ActiveSelection;
 };
+
+#undef UE_API

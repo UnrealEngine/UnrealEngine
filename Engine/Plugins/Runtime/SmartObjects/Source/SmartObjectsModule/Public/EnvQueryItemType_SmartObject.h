@@ -30,17 +30,17 @@ struct FSmartObjectSlotEQSItem
 };
 
 
-UCLASS()
-class SMARTOBJECTSMODULE_API UEnvQueryItemType_SmartObject : public UEnvQueryItemType_VectorBase
+UCLASS(MinimalAPI)
+class UEnvQueryItemType_SmartObject : public UEnvQueryItemType_VectorBase
 {
 	GENERATED_BODY()
 public:
 	typedef FSmartObjectSlotEQSItem FValueType;
 
-	UEnvQueryItemType_SmartObject();
+	SMARTOBJECTSMODULE_API UEnvQueryItemType_SmartObject();
 
-	static const FSmartObjectSlotEQSItem& GetValue(const uint8* RawData);
-	static void SetValue(uint8* RawData, const FSmartObjectSlotEQSItem& Value);
+	static SMARTOBJECTSMODULE_API const FSmartObjectSlotEQSItem& GetValue(const uint8* RawData);
+	static SMARTOBJECTSMODULE_API void SetValue(uint8* RawData, const FSmartObjectSlotEQSItem& Value);
 
-	virtual FVector GetItemLocation(const uint8* RawData) const override;
+	SMARTOBJECTSMODULE_API virtual FVector GetItemLocation(const uint8* RawData) const override;
 };

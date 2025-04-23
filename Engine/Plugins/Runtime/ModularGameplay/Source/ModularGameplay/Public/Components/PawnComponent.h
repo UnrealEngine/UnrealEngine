@@ -6,19 +6,21 @@
 #include "GameFramework/Pawn.h" // IWYU pragma: keep
 #include "PawnComponent.generated.h"
 
+#define UE_API MODULARGAMEPLAY_API
+
 class APlayerState;
 
 /**
  * PawnComponent is an actor component made for APawn and receives pawn events.
  */
-UCLASS()
-class MODULARGAMEPLAY_API UPawnComponent : public UGameFrameworkComponent
+UCLASS(MinimalAPI)
+class UPawnComponent : public UGameFrameworkComponent
 {
 	GENERATED_BODY()
 
 public:
 	
-	UPawnComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UPawnComponent(const FObjectInitializer& ObjectInitializer);
 
 	/** Gets the pawn that owns the component, this will always be valid during gameplay but can return null in the editor */
 	template <class T>
@@ -56,3 +58,5 @@ public:
 	}
 
 };
+
+#undef UE_API

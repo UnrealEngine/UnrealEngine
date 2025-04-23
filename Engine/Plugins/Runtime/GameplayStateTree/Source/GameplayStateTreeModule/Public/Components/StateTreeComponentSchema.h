@@ -7,6 +7,8 @@
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeComponentSchema.generated.h"
 
+#define UE_API GAMEPLAYSTATETREEMODULE_API
+
 class UBrainComponent;
 class UStateTree;
 
@@ -23,24 +25,24 @@ enum class EStateTreeComponentSchemaScheduledTickPolicy : uint8
 /**
  * StateTree for Actors with StateTree component. 
  */
-UCLASS(BlueprintType, EditInlineNew, CollapseCategories, meta = (DisplayName = "StateTree Component", CommonSchema))
-class GAMEPLAYSTATETREEMODULE_API UStateTreeComponentSchema : public UStateTreeSchema
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories, meta = (DisplayName = "StateTree Component", CommonSchema))
+class UStateTreeComponentSchema : public UStateTreeSchema
 {
 	GENERATED_BODY()
 
 public:
-	UStateTreeComponentSchema();
+	UE_API UStateTreeComponentSchema();
 
 	UClass* GetContextActorClass() const { return ContextActorClass; };
 	
-	static bool SetContextRequirements(UBrainComponent& BrainComponent, FStateTreeExecutionContext& Context, bool bLogErrors = false);
-	static bool CollectExternalData(const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> Descs, TArrayView<FStateTreeDataView> OutDataViews);
+	static UE_API bool SetContextRequirements(UBrainComponent& BrainComponent, FStateTreeExecutionContext& Context, bool bLogErrors = false);
+	static UE_API bool CollectExternalData(const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> Descs, TArrayView<FStateTreeDataView> OutDataViews);
 
 protected:
-	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
-	virtual bool IsClassAllowed(const UClass* InScriptStruct) const override;
-	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;
-	virtual bool IsScheduledTickAllowed() const override;
+	UE_API virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
+	UE_API virtual bool IsClassAllowed(const UClass* InScriptStruct) const override;
+	UE_API virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;
+	UE_API virtual bool IsScheduledTickAllowed() const override;
 
 	/** Helper class to set the context data on the ExecutionContext */
 	struct FContextDataSetter
@@ -61,15 +63,15 @@ protected:
 		TNotNull<const UBrainComponent*> BrainComponent;
 		FStateTreeExecutionContext& ExecutionContext;
 	};
-	virtual void SetContextData(FContextDataSetter& ContextDataSetter, bool bLogErrors) const;
+	UE_API virtual void SetContextData(FContextDataSetter& ContextDataSetter, bool bLogErrors) const;
 
-	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const override;
+	UE_API virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const override;
 
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	
 	const FStateTreeExternalDataDesc& GetContextActorDataDesc() const { return ContextDataDescs[0]; }
@@ -95,3 +97,5 @@ protected:
 	UPROPERTY()
 	TArray<FStateTreeExternalDataDesc> ContextDataDescs;
 };
+
+#undef UE_API

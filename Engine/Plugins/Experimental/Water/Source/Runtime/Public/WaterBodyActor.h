@@ -7,6 +7,8 @@
 #include "WaterBodyComponent.h"
 #include "WaterBodyActor.generated.h"
 
+#define UE_API WATER_API
+
 class UWaterSplineComponent;
 class UWaterBodyInfoMeshComponent;
 class AWaterBodyIsland;
@@ -23,8 +25,8 @@ class UWaterBodyCustomComponent;
 // ----------------------------------------------------------------------------------
 
 // For internal use.
-UCLASS(Abstract, Deprecated, Within = WaterBody)
-class WATER_API UDEPRECATED_WaterBodyGenerator : public UObject
+UCLASS(MinimalAPI, Abstract, Deprecated, Within = WaterBody)
+class UDEPRECATED_WaterBodyGenerator : public UObject
 {
 	GENERATED_UCLASS_BODY()
 };
@@ -41,8 +43,8 @@ class WATER_API UDEPRECATED_WaterBodyGenerator : public UObject
  * The new class will automatically have a corresponding UWaterBodyComponent specific to that water body type.
  * The component class for each water body type can be defined in the Editor Settings.
  */
-UCLASS(Blueprintable, config = Engine, Abstract, HideCategories = (Tags, Activation, Cooking, Replication, Input, Actor, AssetUserData))
-class WATER_API AWaterBody : public AActor, public IWaterBrushActorInterface
+UCLASS(MinimalAPI, Blueprintable, config = Engine, Abstract, HideCategories = (Tags, Activation, Cooking, Replication, Input, Actor, AssetUserData))
+class AWaterBody : public AActor, public IWaterBrushActorInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -64,32 +66,32 @@ public:
 	//~ End IWaterBrushActorInterface interface
 
 	/** Actor Interface */
-	virtual void NotifyActorBeginOverlap(AActor* OtherActor) override;
-	virtual void NotifyActorEndOverlap(AActor* OtherActor) override;
-	virtual void PreRegisterAllComponents() override;
-	virtual void UnregisterAllComponents(bool bForReregister = false) override;
-	virtual void PreInitializeComponents() override;
-	virtual void PostInitProperties() override;
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
-	virtual void PostRegisterAllComponents() override;
-	virtual bool IsHLODRelevant() const override;
-	virtual bool IsComponentRelevantForNavigation(UActorComponent* Component) const override;
+	UE_API virtual void NotifyActorBeginOverlap(AActor* OtherActor) override;
+	UE_API virtual void NotifyActorEndOverlap(AActor* OtherActor) override;
+	UE_API virtual void PreRegisterAllComponents() override;
+	UE_API virtual void UnregisterAllComponents(bool bForReregister = false) override;
+	UE_API virtual void PreInitializeComponents() override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostRegisterAllComponents() override;
+	UE_API virtual bool IsHLODRelevant() const override;
+	UE_API virtual bool IsComponentRelevantForNavigation(UActorComponent* Component) const override;
 
 #if WITH_EDITOR
-	virtual void SetActorHiddenInGame(bool bNewHidden) override;
-	virtual void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
-	virtual bool SetIsHiddenEdLayer(bool bIsHiddenEdLayer) override;
-	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
+	UE_API virtual void SetActorHiddenInGame(bool bNewHidden) override;
+	UE_API virtual void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
+	UE_API virtual bool SetIsHiddenEdLayer(bool bIsHiddenEdLayer) override;
+	UE_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
 
-	virtual void PostActorCreated() override;
+	UE_API virtual void PostActorCreated() override;
 
-	virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) override;
 
-	virtual void PostEditMove(bool bFinished) override;
-	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostEditMove(bool bFinished) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 #endif // WITH_EDITOR
 	
 	/** Returns the type of body */
@@ -105,7 +107,7 @@ public:
 	const UWaterSplineMetadata* GetWaterSplineMetadata() const { return WaterSplineMetadata; }
 
 	UFUNCTION(BlueprintCallable, Category = Wave)
-	void SetWaterWaves(UWaterWavesBase* InWaterWaves);
+	UE_API void SetWaterWaves(UWaterWavesBase* InWaterWaves);
 	UWaterWavesBase* GetWaterWaves() const { return WaterWaves; }
 
 	/** Returns the water body component */
@@ -114,9 +116,9 @@ public:
 
 protected:
 	/** Initializes the water body by creating the respective component for this water body type. */
-	virtual void InitializeBody();
+	UE_API virtual void InitializeBody();
 
-	virtual void DeprecateData();
+	UE_API virtual void DeprecateData();
 
 	/** The spline data attached to this water type. */
 	UPROPERTY(Category = Water, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
@@ -148,15 +150,15 @@ protected:
 	UPROPERTY(TextExportTransient, NonPIEDuplicateTransient)
 	TArray<TObjectPtr<UWaterBodyStaticMeshComponent>> WaterBodyStaticMeshComponents;
 
-	void SetWaterWavesInternal(UWaterWavesBase* InWaterWaves);
+	UE_API void SetWaterWavesInternal(UWaterWavesBase* InWaterWaves);
 
 	const TArray<TObjectPtr<UWaterBodyStaticMeshComponent>>& GetWaterBodyStaticMeshComponents() const { return WaterBodyStaticMeshComponents; }
 
 	/** Removes all invalid references in the WaterBodyStaticMeshComponents list. */
-	void CleanupInvalidStaticMeshComponents();
+	UE_API void CleanupInvalidStaticMeshComponents();
 
 	/** Sets up a new list of water body static mesh components. */
-	void SetWaterBodyStaticMeshComponents(TArrayView<TObjectPtr<UWaterBodyStaticMeshComponent>> NewComponentList, TConstArrayView<TObjectPtr<UWaterBodyStaticMeshComponent>> ComponentsToUnregister = {});
+	UE_API void SetWaterBodyStaticMeshComponents(TArrayView<TObjectPtr<UWaterBodyStaticMeshComponent>> NewComponentList, TConstArrayView<TObjectPtr<UWaterBodyStaticMeshComponent>> ComponentsToUnregister = {});
 
 	UPROPERTY(EditDefaultsOnly, Config, Category = Water,  meta = (MetaClass = "/Script/Water.WaterBodyRiverComponent"))
 	TSubclassOf<UWaterBodyRiverComponent> WaterBodyRiverComponentClass;
@@ -293,3 +295,5 @@ protected:
 
 #pragma endregion // Deprecated
 };
+
+#undef UE_API

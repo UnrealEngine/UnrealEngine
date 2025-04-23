@@ -9,8 +9,8 @@
 
 #include "MeshEraseSculptLayerBrushOps.generated.h"
 
-UCLASS()
-class MESHMODELINGTOOLS_API UEraseSculptLayerBrushOpProps : public UMeshSculptBrushOpProps
+UCLASS(MinimalAPI)
+class UEraseSculptLayerBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 

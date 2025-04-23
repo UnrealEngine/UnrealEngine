@@ -15,6 +15,8 @@
 
 #include "CurveControlPointsMechanic.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class APreviewGeometryActor;
 class ULineSetComponent;
 class UMouseHoverBehavior;
@@ -38,8 +40,8 @@ class UTransformProxy;
  * - Allow deselection of vertices by clicking away?
  * - Lump the point/line set components into PreviewGeometryActor.
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UCurveControlPointsMechanic : public UInteractionMechanic, public IClickBehaviorTarget, public IHoverBehaviorTarget
+UCLASS(MinimalAPI)
+class UCurveControlPointsMechanic : public UInteractionMechanic, public IClickBehaviorTarget, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -207,13 +209,13 @@ public:
 	OnModeChangedEvent OnModeChanged;
 
 	// Functions used for initializing the mechanic
-	virtual void Initialize(const TArray<FVector3d>& Points, bool bIsLoop);
-	int32 AppendPoint(const FVector3d& PointCoordinates);
+	UE_API virtual void Initialize(const TArray<FVector3d>& Points, bool bIsLoop);
+	UE_API int32 AppendPoint(const FVector3d& PointCoordinates);
 	
 	// Interactive initialization mode allows the user to click multiple times to initialize
 	// the curve (without having to hold Ctrl), and to transition to edit mode by clicking the
 	// last or first points (provided the minimal numbers of points have been met)
-	void SetInteractiveInitialization(bool bOn);
+	UE_API void SetInteractiveInitialization(bool bOn);
 	bool IsInInteractiveIntialization()
 	{
 		return bInteractiveInitializationMode;
@@ -236,7 +238,7 @@ public:
 	}
 
 
-	void SetIsLoop(bool bIsLoop);
+	UE_API void SetIsLoop(bool bIsLoop);
 
 	/** Returns whether the underlying sequence of control points is a loop. */
 	bool GetIsLoop()
@@ -245,21 +247,21 @@ public:
 	}
 
 	/** Sets the plane on which new points are added on the ends and in which the points are moved. */
-	void SetPlane(const UE::Geometry::FFrame3d& DrawPlaneIn);
+	UE_API void SetPlane(const UE::Geometry::FFrame3d& DrawPlaneIn);
 	// TODO: It is simple to allow the points to be moved arbitrarily, not just inside the plane, if we ever
 	// want to use the mechanic somewhere where that is desirable. However, we'd need to do a little more work
 	// to allow new points to be added in arbitrary locations.
 
-	void SetSnappingEnabled(bool bOn);
+	UE_API void SetSnappingEnabled(bool bOn);
 
 	// Adds additional line to snap points to. Useful, for instance, if the curve is a revolution profile curve
 	// and needs to be able to snap to the revolution axis.
-	void AddSnapLine(int32 LineID, const UE::Geometry::FLine3d& Line);
+	UE_API void AddSnapLine(int32 LineID, const UE::Geometry::FLine3d& Line);
 
-	void RemoveSnapLine(int32 LineID);
+	UE_API void RemoveSnapLine(int32 LineID);
 
 	/** Clears all points in the mechanic. */
-	void ClearPoints();
+	UE_API void ClearPoints();
 
 	/**
 	 * Deletes currently selected points- can be called on a key press from the parent tool.
@@ -268,7 +270,7 @@ public:
 	 * about it. However for now, we are limited to having to register the key handler in the
 	 * tool.
 	 */
-	void DeleteSelectedPoints();
+	UE_API void DeleteSelectedPoints();
 
 	/** Expires any changes currently associated with the mechanic in the undo/redo stack. */
 	void ExpireChanges()
@@ -277,7 +279,7 @@ public:
 	}
 
 	/** Outputs the positions of the points in the control point sequence. Does not clear PositionsOut before use. */
-	void ExtractPointPositions(TArray<FVector3d> &PositionsOut);
+	UE_API void ExtractPointPositions(TArray<FVector3d> &PositionsOut);
 
 	/** Gives number of points currently managed by the mechanic. */
 	int32 GetNumPoints()
@@ -287,24 +289,24 @@ public:
 
 
 	// Some other standard functions
-	virtual ~UCurveControlPointsMechanic();
-	virtual void Setup(UInteractiveTool* ParentTool) override;
-	virtual void Shutdown() override;
-	void SetWorld(UWorld* World);
-	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual ~UCurveControlPointsMechanic();
+	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
+	UE_API virtual void Shutdown() override;
+	UE_API void SetWorld(UWorld* World);
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	// IClickBehaviorTarget implementation
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
 
 	// IHoverBehaviorTarget implementation
-	virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
-	virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
-	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
-	virtual void OnEndHover() override;
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 	// IModifierToggleBehaviorTarget implementation, inherited through IClickBehaviorTarget
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
+	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 protected:
 
@@ -388,19 +390,19 @@ protected:
 	bool bGizmoBeingDragged = false;
 
 	// Callbacks we'll receive from the gizmo proxy
-	void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
-	void GizmoTransformStarted(UTransformProxy* Proxy);
-	void GizmoTransformEnded(UTransformProxy* Proxy);
+	UE_API void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API void GizmoTransformStarted(UTransformProxy* Proxy);
+	UE_API void GizmoTransformEnded(UTransformProxy* Proxy);
 
 	// Support for hovering
 	FViewCameraState CameraState;
 	TFunction<bool(const FVector3d&, const FVector3d&)> GeometrySetToleranceTest;
 	int32 HoveredPointID = -1;
-	void ClearHover();
+	UE_API void ClearHover();
 	// Used to unhover a point, since this will differ depending on whether the point is selected.
 	FColor PreHoverPointColor;
-	void UpdateSnapTargetsForHover();
-	void UpdateSnapHistoryPoint(int32 Index, FVector3d NewPosition);
+	UE_API void UpdateSnapTargetsForHover();
+	UE_API void UpdateSnapHistoryPoint(int32 Index, FVector3d NewPosition);
 
 	// Support for selection
 	TArray<int32> SelectedPointIDs;
@@ -410,18 +412,18 @@ protected:
 	FVector GizmoStartPosition;
 
 	// These issue undo/redo change objects, and must therefore not be called in undo/redo code.
-	void ChangeSelection(int32 NewPointID, bool AddToSelection);
-	void ClearSelection();
+	UE_API void ChangeSelection(int32 NewPointID, bool AddToSelection);
+	UE_API void ClearSelection();
 
 	// All of the following do not issue undo/redo change objects.
-	int32 InsertPointAt(int32 SequencePosition, const FVector3d& NewPointCoordinates, const int32* KnownPointID = nullptr);
-	int32 DeletePoint(int32 SequencePosition);
-	bool HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut);
-	void SelectPoint(int32 PointID);
-	bool DeselectPoint(int32 PointID);
-	void UpdateGizmoVisibility();
-	void UpdateGizmoLocation();
-	void UpdatePointLocation(int32 PointID, const FVector3d& NewLocation);
+	UE_API int32 InsertPointAt(int32 SequencePosition, const FVector3d& NewPointCoordinates, const int32* KnownPointID = nullptr);
+	UE_API int32 DeletePoint(int32 SequencePosition);
+	UE_API bool HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut);
+	UE_API void SelectPoint(int32 PointID);
+	UE_API bool DeselectPoint(int32 PointID);
+	UE_API void UpdateGizmoVisibility();
+	UE_API void UpdateGizmoLocation();
+	UE_API void UpdatePointLocation(int32 PointID, const FVector3d& NewLocation);
 
 	// Used for expiring undo/redo changes, which compare this to their stored value and expire themselves if they do not match.
 	int32 CurrentChangeStamp = 0;
@@ -435,18 +437,18 @@ protected:
 
 // Undo/redo support:
 
-class MODELINGCOMPONENTS_API FCurveControlPointsMechanicSelectionChange : public FToolCommandChange
+class FCurveControlPointsMechanicSelectionChange : public FToolCommandChange
 {
 public:
-	FCurveControlPointsMechanicSelectionChange(int32 SequencePositionIn, bool AddedIn, int32 ChangeStampIn);
+	UE_API FCurveControlPointsMechanicSelectionChange(int32 SequencePositionIn, bool AddedIn, int32 ChangeStampIn);
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 	virtual bool HasExpired(UObject* Object) const override
 	{
 		return Cast<UCurveControlPointsMechanic>(Object)->CurrentChangeStamp != ChangeStamp;
 	}
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 	int32 PointID;
@@ -454,19 +456,19 @@ protected:
 	int32 ChangeStamp;
 };
 
-class MODELINGCOMPONENTS_API FCurveControlPointsMechanicInsertionChange : public FToolCommandChange
+class FCurveControlPointsMechanicInsertionChange : public FToolCommandChange
 {
 public:
-	FCurveControlPointsMechanicInsertionChange(int32 SequencePositionIn, int32 PointID, 
+	UE_API FCurveControlPointsMechanicInsertionChange(int32 SequencePositionIn, int32 PointID, 
 		const FVector3d& CoordinatesIn, bool AddedIn, int32 ChangeStampIn);
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 	virtual bool HasExpired(UObject* Object) const override
 	{
 		return Cast<UCurveControlPointsMechanic>(Object)->CurrentChangeStamp != ChangeStamp;
 	}
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 	int32 SequencePosition;
@@ -476,18 +478,18 @@ protected:
 	int32 ChangeStamp;
 };
 
-class MODELINGCOMPONENTS_API FCurveControlPointsMechanicModeChange : public FToolCommandChange
+class FCurveControlPointsMechanicModeChange : public FToolCommandChange
 {
 public:
-	FCurveControlPointsMechanicModeChange(bool bDoneWithInitializationIn, bool bIsLoopIn, int32 ChangeStampIn);
+	UE_API FCurveControlPointsMechanicModeChange(bool bDoneWithInitializationIn, bool bIsLoopIn, int32 ChangeStampIn);
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 	virtual bool HasExpired(UObject* Object) const override
 	{
 		return Cast<UCurveControlPointsMechanic>(Object)->CurrentChangeStamp != ChangeStamp;
 	}
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 	bool bDoneWithInitialization;
@@ -495,19 +497,19 @@ protected:
 	int32 ChangeStamp;
 };
 
-class MODELINGCOMPONENTS_API FCurveControlPointsMechanicMovementChange : public FToolCommandChange
+class FCurveControlPointsMechanicMovementChange : public FToolCommandChange
 {
 public:
-	FCurveControlPointsMechanicMovementChange(int32 PointIDIn, const FVector3d& OriginalPositionIn, 
+	UE_API FCurveControlPointsMechanicMovementChange(int32 PointIDIn, const FVector3d& OriginalPositionIn, 
 		const FVector3d& NewPositionIn, int32 ChangeStampIn);
 
-	virtual void Apply(UObject* Object) override;
-	virtual void Revert(UObject* Object) override;
+	UE_API virtual void Apply(UObject* Object) override;
+	UE_API virtual void Revert(UObject* Object) override;
 	virtual bool HasExpired(UObject* Object) const override
 	{
 		return Cast<UCurveControlPointsMechanic>(Object)->CurrentChangeStamp != ChangeStamp;
 	}
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 
 protected:
 	int32 PointID;
@@ -515,3 +517,5 @@ protected:
 	FVector3d NewPosition;
 	int32 ChangeStamp;
 };
+
+#undef UE_API

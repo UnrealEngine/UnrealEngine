@@ -7,30 +7,32 @@
 #include "StateTreeTypes.h"
 #include "GameplayInteractionStateTreeSchema.generated.h"
 
+#define UE_API GAMEPLAYINTERACTIONSMODULE_API
+
 struct FStateTreeExternalDataDesc;
 
-UCLASS(BlueprintType, EditInlineNew, CollapseCategories, meta = (DisplayName = "Gameplay Interactions"))
-class GAMEPLAYINTERACTIONSMODULE_API UGameplayInteractionStateTreeSchema : public UStateTreeSchema
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories, meta = (DisplayName = "Gameplay Interactions"))
+class UGameplayInteractionStateTreeSchema : public UStateTreeSchema
 {
 	GENERATED_BODY()
 
 public:
-	UGameplayInteractionStateTreeSchema();
+	UE_API UGameplayInteractionStateTreeSchema();
 
 	UClass* GetContextActorClass() const { return ContextActorClass; };
 	UClass* GetSmartObjectActorClass() const { return SmartObjectActorClass; };
 
 protected:
-	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
-	virtual bool IsClassAllowed(const UClass* InScriptStruct) const override;
-	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;
+	UE_API virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
+	UE_API virtual bool IsClassAllowed(const UClass* InScriptStruct) const override;
+	UE_API virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;
 
 	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const override { return ContextDataDescs; }
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	
 	/** Actor class the StateTree is expected to run on. Allows to bind to specific Actor class' properties. */
@@ -45,3 +47,5 @@ protected:
 	UPROPERTY()
 	TArray<FStateTreeExternalDataDesc> ContextDataDescs;
 };
+
+#undef UE_API

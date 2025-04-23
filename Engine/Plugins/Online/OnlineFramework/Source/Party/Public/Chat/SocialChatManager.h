@@ -9,6 +9,8 @@
 #include "SocialGroupChannel.h"
 #include "SocialChatManager.generated.h"
 
+#define UE_API PARTY_API
+
 class USocialChatRoom;
 class USocialPrivateMessageChannel;
 class USocialReadOnlyChatChannel;
@@ -43,16 +45,16 @@ struct FSocialChatChannelConfig
 };
 
 /** The chat manager is a fully passive construct that watches for creation of chat rooms and message activity therein */
-UCLASS(Within=SocialToolkit, Config=Game)
-class PARTY_API USocialChatManager : public UObject
+UCLASS(MinimalAPI, Within=SocialToolkit, Config=Game)
+class USocialChatManager : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	static USocialChatManager* CreateChatManager(USocialToolkit& InOwnerToolkit);	
+	static UE_API USocialChatManager* CreateChatManager(USocialToolkit& InOwnerToolkit);	
 	
-	USocialChatRoom* GetChatRoom(const FChatRoomId& ChannelId) const;
-	virtual void GetJoinedChannels(TArray<USocialChatChannel*>& JoinedChannels) const;
+	UE_API USocialChatRoom* GetChatRoom(const FChatRoomId& ChannelId) const;
+	UE_API virtual void GetJoinedChannels(TArray<USocialChatChannel*>& JoinedChannels) const;
 
 	//void SendDirectMessage(const ISocialUserRef& InRecipient, const FString& InMessage);
 	//void SendMessage(const USocialChatChannel& Channel, const FString& InMessage);
@@ -64,10 +66,10 @@ public:
 
 	//virtual void ConfigureChatRoom(const FChatRoomId& RoomId, const FChatRoomConfig& InChatRoomConfig = FChatRoomConfig(), ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary) override;
 
-	virtual void JoinChatRoomPublic(const FChatRoomId& RoomId, const FChatRoomConfig& InChatRoomConfig = FChatRoomConfig(), ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary);
-	virtual void JoinChatRoomPrivate(const FChatRoomId& RoomId, const FChatRoomConfig& InChatRoomConfig = FChatRoomConfig(), ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary);
+	UE_API virtual void JoinChatRoomPublic(const FChatRoomId& RoomId, const FChatRoomConfig& InChatRoomConfig = FChatRoomConfig(), ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary);
+	UE_API virtual void JoinChatRoomPrivate(const FChatRoomId& RoomId, const FChatRoomConfig& InChatRoomConfig = FChatRoomConfig(), ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary);
 
-	virtual void ExitChatRoom(const FChatRoomId& RoomId, ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary);
+	UE_API virtual void ExitChatRoom(const FChatRoomId& RoomId, ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary);
 
 	DECLARE_EVENT_OneParam(USocialChatManager, FOnChatChannelCreated, USocialChatChannel&);
 	virtual FOnChatChannelCreated& OnChannelCreated() const { return OnChannelCreatedEvent; }
@@ -80,32 +82,32 @@ public:
 	virtual FOnSocialChannelChanged& OnChatRoomExited() override { return OnChatRoomExitedEvent; }*/
 
 	// TODO - Deubanks - Move to Protected here (public version in UFortChatManager once it exists)
-	virtual USocialChatChannel& CreateChatChannel(USocialUser& InRecipient);
-	virtual USocialChatChannel* CreateChatChannel(FSocialChatChannelConfig& InConfig);
+	UE_API virtual USocialChatChannel& CreateChatChannel(USocialUser& InRecipient);
+	UE_API virtual USocialChatChannel* CreateChatChannel(FSocialChatChannelConfig& InConfig);
 
 	DECLARE_EVENT_OneParam(USocialChatManager, FOnChatChannelFocusRequested, USocialChatChannel&);
 	DECLARE_EVENT_OneParam(USocialChatManager, FOnChatChannelDisplayRequested, USocialChatChannel&);
 	FOnChatChannelFocusRequested& OnChannelFocusRequested() const { return OnChannelFocusRequestedEvent; }
 	FOnChatChannelDisplayRequested& OnChannelDisplayRequested() const { return OnChannelDisplayRequestedEvent; }
 
-	virtual void FocusChatChannel(USocialUser& InChannelUser);
-	virtual void FocusChatChannel(USocialChatChannel& InChannel);
-	virtual void DisplayChatChannel(USocialChatChannel& InChannel);
+	UE_API virtual void FocusChatChannel(USocialUser& InChannelUser);
+	UE_API virtual void FocusChatChannel(USocialChatChannel& InChannel);
+	UE_API virtual void DisplayChatChannel(USocialChatChannel& InChannel);
 
-	virtual TSubclassOf<USocialChatRoom> GetClassForChatRoom(ESocialChannelType Type) const;
+	UE_API virtual TSubclassOf<USocialChatRoom> GetClassForChatRoom(ESocialChannelType Type) const;
 	virtual TSubclassOf<USocialChatChannel> GetClassForPrivateMessage() const { return USocialPrivateMessageChannel::StaticClass(); }
 
 	// @todo - don.eubanks - Maybe move this down into Fort level?
 	virtual TSubclassOf<USocialChatChannel> GetClassForReadOnlyChannel() const { return USocialReadOnlyChatChannel::StaticClass(); }
 
-	virtual bool IsChatRestricted() const;
+	UE_API virtual bool IsChatRestricted() const;
 	virtual TSubclassOf<USocialGroupChannel> GetClassForGroupChannel() const { return USocialGroupChannel::StaticClass(); }
 
-	USocialToolkit& GetOwningToolkit() const;
+	UE_API USocialToolkit& GetOwningToolkit() const;
 
 	bool AreSlashCommandsEnabled() { return bEnableChatSlashCommands; }
 
-	USocialChatChannel* GetChatRoomForType(ESocialChannelType Key);
+	UE_API USocialChatChannel* GetChatRoomForType(ESocialChannelType Key);
 
 
 
@@ -115,53 +117,53 @@ public:
 
 public:
 
-	virtual void GetGroupChannels(TArray<USocialGroupChannel*>& JoinedChannels) const;
+	UE_API virtual void GetGroupChannels(TArray<USocialGroupChannel*>& JoinedChannels) const;
 
 	//DECLARE_EVENT_OneParam(USocialChatManager, FOnChatChannelFocusRequested, USocialChatChannel&);
 	//FOnChatChannelFocusRequested& OnGroupsChanged() const { return OnChannelFocusRequestedEvent; }
 
 protected:
-	virtual void InitializeGroupChannels();
-	void LocalUserInitialized(USocialUser& LocalUser);
-	void RefreshGroupsRequestCompleted(FGroupsResult Result);
+	UE_API virtual void InitializeGroupChannels();
+	UE_API void LocalUserInitialized(USocialUser& LocalUser);
+	UE_API void RefreshGroupsRequestCompleted(FGroupsResult Result);
 
-	IOnlineGroupsPtr GetOnlineGroupInterface(ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary) const;
-	USocialGroupChannel& FindOrCreateGroupChannel(IOnlineGroupsPtr InGroupInterface, const FUniqueNetId& GroupId);
+	UE_API IOnlineGroupsPtr GetOnlineGroupInterface(ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary) const;
+	UE_API USocialGroupChannel& FindOrCreateGroupChannel(IOnlineGroupsPtr InGroupInterface, const FUniqueNetId& GroupId);
 
-	void OnGroupUpdated(const FUniqueNetId& GroupId);
+	UE_API void OnGroupUpdated(const FUniqueNetId& GroupId);
 
-	bool IsUniqueIdOfOwner(const FUniqueNetId& LocalUserId) const;
+	UE_API bool IsUniqueIdOfOwner(const FUniqueNetId& LocalUserId) const;
 
 	// END KIAROS GROUP MANAGEMENT
 	//----------------------------------------------------------------------
 
 protected:
-	IOnlineChatPtr GetOnlineChatInterface(ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary) const;
-	virtual void InitializeChatManager();
-	virtual ESocialChannelType TryChannelTypeLookupByRoomId(const FChatRoomId& RoomID);
+	UE_API IOnlineChatPtr GetOnlineChatInterface(ESocialSubsystem InSocialSubsystem = ESocialSubsystem::Primary) const;
+	UE_API virtual void InitializeChatManager();
+	UE_API virtual ESocialChannelType TryChannelTypeLookupByRoomId(const FChatRoomId& RoomID);
 
-	virtual void HandleChatRoomMessageSent(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
-	virtual void HandleChatRoomMessageReceived(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, const TSharedRef<FChatMessage>& ChatMessage);
-	virtual void HandleChatPrivateMessageSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& RecipientId, bool bWasSuccessful, const FString& Error);
-	virtual void HandleChatPrivateMessageReceived(const FUniqueNetId& LocalUserId, const TSharedRef<FChatMessage>& ChatMessage);
+	UE_API virtual void HandleChatRoomMessageSent(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
+	UE_API virtual void HandleChatRoomMessageReceived(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, const TSharedRef<FChatMessage>& ChatMessage);
+	UE_API virtual void HandleChatPrivateMessageSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& RecipientId, bool bWasSuccessful, const FString& Error);
+	UE_API virtual void HandleChatPrivateMessageReceived(const FUniqueNetId& LocalUserId, const TSharedRef<FChatMessage>& ChatMessage);
 
-	virtual void OnChannelCreatedInternal(USocialChatChannel& CreatedChannel);
-	virtual void OnChannelLeftInternal(USocialChatChannel& ChannelLeft);
+	UE_API virtual void OnChannelCreatedInternal(USocialChatChannel& CreatedChannel);
+	UE_API virtual void OnChannelLeftInternal(USocialChatChannel& ChannelLeft);
 protected:
 	TMap < ESocialChannelType, TWeakObjectPtr<USocialChatChannel>> ChannelsByType;
 
-	USocialChatRoom& FindOrCreateRoom(const FChatRoomId& RoomId);
-	USocialChatChannel& FindOrCreateChannel(USocialUser& SocialUser);
-	USocialChatChannel& FindOrCreateChannel(const FText& DisplayName);
+	UE_API USocialChatRoom& FindOrCreateRoom(const FChatRoomId& RoomId);
+	UE_API USocialChatChannel& FindOrCreateChannel(USocialUser& SocialUser);
+	UE_API USocialChatChannel& FindOrCreateChannel(const FText& DisplayName);
 
-	void HandleChatRoomCreated(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
-	void HandleChatRoomConfigured(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
-	void HandleChatRoomJoinPublic(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
-	void HandleChatRoomJoinPrivate(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
-	void HandleChatRoomExit(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
-	void HandleChatRoomMemberJoin(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, const FUniqueNetId& MemberId);
-	void HandleChatRoomMemberExit(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, const FUniqueNetId& MemberId);
-	void HandleChatRoomMemberUpdate(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, const FUniqueNetId& MemberId);
+	UE_API void HandleChatRoomCreated(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
+	UE_API void HandleChatRoomConfigured(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
+	UE_API void HandleChatRoomJoinPublic(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
+	UE_API void HandleChatRoomJoinPrivate(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
+	UE_API void HandleChatRoomExit(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, bool bWasSuccessful, const FString& Error);
+	UE_API void HandleChatRoomMemberJoin(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, const FUniqueNetId& MemberId);
+	UE_API void HandleChatRoomMemberExit(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, const FUniqueNetId& MemberId);
+	UE_API void HandleChatRoomMemberUpdate(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, const FUniqueNetId& MemberId);
 
 	// Failure handlers (called by HandleXXX functions above)
 	virtual void HandleChatRoomCreatedFailure(const FUniqueNetId& LocalUserId, const FChatRoomId& RoomId, const FString& Error) { }
@@ -191,3 +193,5 @@ protected:
 	mutable FOnChatChannelFocusRequested OnChannelFocusRequestedEvent;
 	mutable FOnChatChannelDisplayRequested OnChannelDisplayRequestedEvent;
 };
+
+#undef UE_API

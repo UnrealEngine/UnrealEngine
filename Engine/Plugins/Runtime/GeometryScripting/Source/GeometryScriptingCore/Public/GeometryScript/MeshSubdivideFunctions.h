@@ -8,13 +8,15 @@
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshSubdivideFunctions.generated.h"
 
+#define UE_API GEOMETRYSCRIPTINGCORE_API
+
 class UDynamicMesh;
 
 //
 // PN Tessellate options
 //
 USTRUCT(BlueprintType, meta = (DisplayName = "PN Tessellate Options"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptPNTessellateOptions
+struct FGeometryScriptPNTessellateOptions
 {
 	GENERATED_BODY()
 public:
@@ -34,7 +36,7 @@ enum class ESelectiveTessellatePatternType : uint8
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Selective Tessellate Options"))
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSelectiveTessellateOptions
+struct FGeometryScriptSelectiveTessellateOptions
 {
 	GENERATED_BODY()
 public:
@@ -47,8 +49,8 @@ public:
 };
 
 
-UCLASS(meta = (ScriptName = "GeometryScript_MeshSubdivide"))
-class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshSubdivideFunctions : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshSubdivide"))
+class UGeometryScriptLibrary_MeshSubdivideFunctions : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
@@ -59,7 +61,7 @@ public:
 	 * Apply PN Tessellation to the Target Mesh as controlled by the Tessellation Level and the Options.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod, DisplayName = "Apply PN Tessellation"))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyPNTessellation(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptPNTessellateOptions Options,
@@ -70,7 +72,7 @@ public:
 	* Apply Uniform Tessellation to the Target Mesh as controlled by the Tessellation Level and the Options.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyUniformTessellation(
 		UDynamicMesh* TargetMesh,
 		int TessellationLevel = 3,
@@ -84,7 +86,7 @@ public:
 	* @param TessellationLevel determines the amount of tessellation
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod))
-	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplySelectiveTessellation(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
@@ -94,3 +96,5 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 };
+
+#undef UE_API

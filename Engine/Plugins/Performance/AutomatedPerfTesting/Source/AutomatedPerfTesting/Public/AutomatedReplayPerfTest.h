@@ -13,14 +13,16 @@
 
 #include "AutomatedReplayPerfTest.generated.h"
 
+#define UE_API AUTOMATEDPERFTESTING_API
 
-UCLASS(BlueprintType, Config = Engine, DefaultConfig, DisplayName = "Automated Performance Testing | Replay")
-class AUTOMATEDPERFTESTING_API UAutomatedReplayPerfTestProjectSettings : public UDeveloperSettings
+
+UCLASS(MinimalAPI, BlueprintType, Config = Engine, DefaultConfig, DisplayName = "Automated Performance Testing | Replay")
+class UAutomatedReplayPerfTestProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UAutomatedReplayPerfTestProjectSettings(const FObjectInitializer&);
+	UE_API UAutomatedReplayPerfTestProjectSettings(const FObjectInitializer&);
 
 	/** Gets the settings container name for the settings, either Project or Editor */
 	virtual FName GetContainerName() const override { return FName("Project"); }
@@ -36,35 +38,37 @@ public:
 
 	/* Get replay path from given replay name */
 	UFUNCTION(BlueprintCallable, Category = "Replay Perf Test")
-	bool GetReplayPathFromName(FName TestName, FString& FoundReplay) const;
+	UE_API bool GetReplayPathFromName(FName TestName, FString& FoundReplay) const;
 };
 
 /**
  *
  */
-UCLASS()
-class AUTOMATEDPERFTESTING_API UAutomatedReplayPerfTest : public UAutomatedPerfTestControllerBase
+UCLASS(MinimalAPI)
+class UAutomatedReplayPerfTest : public UAutomatedPerfTestControllerBase
 {
 	GENERATED_BODY()
 
 public:
 	// ~Begin UAutomatedPerfTestControllerBase Interface
-	virtual FString GetTestID() override;
-	virtual void SetupTest() override;
+	UE_API virtual FString GetTestID() override;
+	UE_API virtual void SetupTest() override;
 
 	UFUNCTION()
-	virtual void RunTest() override;
-	virtual void TeardownTest(bool bExitAfterTeardown = true) override;
-	virtual void Exit() override;
+	UE_API virtual void RunTest() override;
+	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true) override;
+	UE_API virtual void Exit() override;
 
 protected:
-	virtual void OnInit() override;
-	virtual void UnbindAllDelegates() override;
+	UE_API virtual void OnInit() override;
+	UE_API virtual void UnbindAllDelegates() override;
 
-	void OnReplayComplete(UWorld* World);
-	void OnReplayFailure(UWorld* World, const UE::Net::TNetResult<EReplayResult>& Error);
+	UE_API void OnReplayComplete(UWorld* World);
+	UE_API void OnReplayFailure(UWorld* World, const UE::Net::TNetResult<EReplayResult>& Error);
 
 private:
 	FString ReplayName;
 	bool	bIsReplayTriggered = false;
 };
+
+#undef UE_API

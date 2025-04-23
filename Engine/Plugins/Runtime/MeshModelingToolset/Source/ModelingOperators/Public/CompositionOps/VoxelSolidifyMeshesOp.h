@@ -8,12 +8,14 @@
 
 #include "BaseOps/VoxelBaseOp.h"
 
+#define UE_API MODELINGOPERATORS_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class MODELINGOPERATORS_API FVoxelSolidifyMeshesOp : public FVoxelBaseOp
+class FVoxelSolidifyMeshesOp : public FVoxelBaseOp
 {
 public:
 	virtual ~FVoxelSolidifyMeshesOp() {}
@@ -30,16 +32,18 @@ public:
 	bool bApplyThickenShells = false;
 	double ThickenShells = 5;
 
-	void SetTransform(const FTransformSRT3d& Transform);
+	UE_API void SetTransform(const FTransformSRT3d& Transform);
 
 	//
 	// FDynamicMeshOperator implementation
 	// 
 
-	virtual void CalculateResult(FProgressCancel* Progress) override;
+	UE_API virtual void CalculateResult(FProgressCancel* Progress) override;
 
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "Misc/Optional.h"
 #include "Online/AchievementsCommon.h"
 
+#define UE_API ONLINESERVICESNULL_API
+
 namespace UE::Online {
 
 class FOnlineServicesNull;
@@ -22,24 +24,24 @@ END_ONLINE_STRUCT_META()
 
 /* Meta */ }
 
-class ONLINESERVICESNULL_API FAchievementsNull : public FAchievementsCommon
+class FAchievementsNull : public FAchievementsCommon
 {
 public:
 	using Super = FAchievementsCommon;
 
-	FAchievementsNull(FOnlineServicesNull& InOwningSubsystem);
+	UE_API FAchievementsNull(FOnlineServicesNull& InOwningSubsystem);
 
 	// IOnlineComponent
-	virtual void UpdateConfig() override;
+	UE_API virtual void UpdateConfig() override;
 
 	// IAchievements
-	virtual TOnlineAsyncOpHandle<FQueryAchievementDefinitions> QueryAchievementDefinitions(FQueryAchievementDefinitions::Params&& Params) override;
-	virtual TOnlineResult<FGetAchievementIds> GetAchievementIds(FGetAchievementIds::Params&& Params) override;
-	virtual TOnlineResult<FGetAchievementDefinition> GetAchievementDefinition(FGetAchievementDefinition::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FQueryAchievementStates> QueryAchievementStates(FQueryAchievementStates::Params&& Params) override;
-	virtual TOnlineResult<FGetAchievementState> GetAchievementState(FGetAchievementState::Params&& Params) const override;
-	virtual TOnlineAsyncOpHandle<FUnlockAchievements> UnlockAchievements(FUnlockAchievements::Params&& Params) override;
-	virtual TOnlineResult<FDisplayAchievementUI> DisplayAchievementUI(FDisplayAchievementUI::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FQueryAchievementDefinitions> QueryAchievementDefinitions(FQueryAchievementDefinitions::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetAchievementIds> GetAchievementIds(FGetAchievementIds::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetAchievementDefinition> GetAchievementDefinition(FGetAchievementDefinition::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FQueryAchievementStates> QueryAchievementStates(FQueryAchievementStates::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetAchievementState> GetAchievementState(FGetAchievementState::Params&& Params) const override;
+	UE_API virtual TOnlineAsyncOpHandle<FUnlockAchievements> UnlockAchievements(FUnlockAchievements::Params&& Params) override;
+	UE_API virtual TOnlineResult<FDisplayAchievementUI> DisplayAchievementUI(FDisplayAchievementUI::Params&& Params) override;
 
 protected:
 	using FAchievementDefinitionMap = TMap<FString, FAchievementDefinition>;
@@ -49,7 +51,9 @@ protected:
 
 	FAchievementsNullConfig Config;
 
-	const FAchievementDefinition* FindAchievementDefinition(const FString& AchievementId) const;
+	UE_API const FAchievementDefinition* FindAchievementDefinition(const FString& AchievementId) const;
 };
 
 /* UE::Online */ }
+
+#undef UE_API

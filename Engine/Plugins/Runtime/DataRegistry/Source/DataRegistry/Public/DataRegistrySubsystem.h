@@ -6,6 +6,8 @@
 #include "Subsystems/EngineSubsystem.h"
 #include "DataRegistrySubsystem.generated.h"
 
+#define UE_API DATAREGISTRY_API
+
 class UDataRegistry;
 struct FRealCurve;
 struct FTableRowBase;
@@ -22,8 +24,8 @@ enum class EDataRegistrySubsystemGetItemResult : uint8
 };
 
 /** Singleton manager that provides synchronous and asynchronous access to data registries */
-UCLASS(NotBlueprintType)
-class DATAREGISTRY_API UDataRegistrySubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI, NotBlueprintType)
+class UDataRegistrySubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 public:
@@ -81,7 +83,7 @@ public:
 	 * @returns					Returns true if request was started, false on unrecoverable error
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataRegistry, meta = (DisplayName = "Acquire Data Registry Item") )
-	static bool AcquireItemBP(FDataRegistryId ItemId, FDataRegistryItemAcquiredBPCallback AcquireCallback);
+	static UE_API bool AcquireItemBP(FDataRegistryId ItemId, FDataRegistryItemAcquiredBPCallback AcquireCallback);
 
 	/** 
 	 * Returns the list of known identifiers for an active data registry so they can be iterated with Find or Acquire.
@@ -91,7 +93,7 @@ public:
 	 * @param OutIdList		The list of known identifiers for the type, which will be empty if the type is not registered
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = DataRegistry, meta = (DisplayName = "Get Possible Data Registry Id List"))
-	static void GetPossibleDataRegistryIdList(FDataRegistryType RegistryType, TArray<FDataRegistryId>& OutIdList);
+	static UE_API void GetPossibleDataRegistryIdList(FDataRegistryType RegistryType, TArray<FDataRegistryId>& OutIdList);
 
 	/**
 	 * Attempts to evaluate a curve stored in a DataRegistry cache using a specific input value
@@ -102,91 +104,91 @@ public:
 	 * @param OutValue		Result will be replaced with evaluated value, or default if that fails
 	 */
 	UFUNCTION(BlueprintCallable, Category = DataRegistry, meta = (ExpandEnumAsExecs = "OutResult"))
-	static void EvaluateDataRegistryCurve(FDataRegistryId ItemId, float InputValue, float DefaultValue, EDataRegistrySubsystemGetItemResult& OutResult, float& OutValue);
+	static UE_API void EvaluateDataRegistryCurve(FDataRegistryId ItemId, float InputValue, float DefaultValue, EDataRegistrySubsystemGetItemResult& OutResult, float& OutValue);
 
 
 	/** Returns true if this is a non-empty type, does not check if it is currently registered */
 	UFUNCTION(BlueprintPure, Category = DataRegistry, meta = (ScriptMethod = "IsValid", ScriptOperator = "bool", BlueprintThreadSafe))
-	static bool IsValidDataRegistryType(FDataRegistryType DataRegistryType);
+	static UE_API bool IsValidDataRegistryType(FDataRegistryType DataRegistryType);
 
 	/** Converts a Data Registry Type to a string. The other direction is not provided because it cannot be validated */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (DataRegistryType)", CompactNodeTitle = "->", ScriptMethod = "ToString", BlueprintThreadSafe), Category = DataRegistry)
-	static FString Conv_DataRegistryTypeToString(FDataRegistryType DataRegistryType);
+	static UE_API FString Conv_DataRegistryTypeToString(FDataRegistryType DataRegistryType);
 
 	/** Returns true if the values are equal (A == B) */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Equal (DataRegistryType)", CompactNodeTitle = "==", ScriptOperator = "==", BlueprintThreadSafe), Category = DataRegistry)
-	static bool EqualEqual_DataRegistryType(FDataRegistryType A, FDataRegistryType B);
+	static UE_API bool EqualEqual_DataRegistryType(FDataRegistryType A, FDataRegistryType B);
 
 	/** Returns true if the values are not equal (A != B) */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Not Equal (DataRegistryType)", CompactNodeTitle = "!=", ScriptOperator = "!=", BlueprintThreadSafe), Category = DataRegistry)
-	static bool NotEqual_DataRegistryType(FDataRegistryType A, FDataRegistryType B);
+	static UE_API bool NotEqual_DataRegistryType(FDataRegistryType A, FDataRegistryType B);
 
 	/** Returns true if this is a non-empty item identifier, does not check if it is currently registered */
 	UFUNCTION(BlueprintPure, Category = "AssetManager", meta=(ScriptMethod="IsValid", ScriptOperator="bool", BlueprintThreadSafe))
-	static bool IsValidDataRegistryId(FDataRegistryId DataRegistryId);
+	static UE_API bool IsValidDataRegistryId(FDataRegistryId DataRegistryId);
 
 	/** Converts a Data Registry Id to a string. The other direction is not provided because it cannot be validated */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (DataRegistryId)", CompactNodeTitle = "->", ScriptMethod="ToString", BlueprintThreadSafe), Category = DataRegistry)
-	static FString Conv_DataRegistryIdToString(FDataRegistryId DataRegistryId);
+	static UE_API FString Conv_DataRegistryIdToString(FDataRegistryId DataRegistryId);
 
 	/** Returns true if the values are equal (A == B) */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Equal (DataRegistryId)", CompactNodeTitle = "==", ScriptOperator="==", BlueprintThreadSafe), Category = DataRegistry)
-	static bool EqualEqual_DataRegistryId(FDataRegistryId A, FDataRegistryId B);
+	static UE_API bool EqualEqual_DataRegistryId(FDataRegistryId A, FDataRegistryId B);
 
 	/** Returns true if the values are not equal (A != B) */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Not Equal (DataRegistryId)", CompactNodeTitle = "!=", ScriptOperator="!=", BlueprintThreadSafe), Category = DataRegistry)
-	static bool NotEqual_DataRegistryId(FDataRegistryId A, FDataRegistryId B);
+	static UE_API bool NotEqual_DataRegistryId(FDataRegistryId A, FDataRegistryId B);
 
 
 	// Native interface, works using subsystem instance
 
 	/** Returns the global subsystem instance, this can return null during early engine startup and shutdown */
-	static UDataRegistrySubsystem* Get();
+	static UE_API UDataRegistrySubsystem* Get();
 
 	/** Finds the right registry for a type name */
-	UDataRegistry* GetRegistryForType(FName RegistryType) const;
+	UE_API UDataRegistry* GetRegistryForType(FName RegistryType) const;
 
 	/** Returns proper display text for an id, using the correct id format */
-	FText GetDisplayTextForId(FDataRegistryId ItemId) const;
+	UE_API FText GetDisplayTextForId(FDataRegistryId ItemId) const;
 
 	/** Gets list of all registries, useful for iterating in UI or utilities */
-	void GetAllRegistries(TArray<UDataRegistry*>& AllRegistries, bool bSortByType = true) const;
+	UE_API void GetAllRegistries(TArray<UDataRegistry*>& AllRegistries, bool bSortByType = true) const;
 
 	/** Refreshes the active registry map based on what's in memory */
-	void RefreshRegistryMap();
+	UE_API void RefreshRegistryMap();
 
 	/** Loads all registry assets and initializes them, this is called early in startup */
-	void LoadAllRegistries();
+	UE_API void LoadAllRegistries();
 
 	/** True if all registries should have been initialized*/
-	bool AreRegistriesInitialized() const;
+	UE_API bool AreRegistriesInitialized() const;
 
 	/** Returns true if the system is enabled via any config scan settings, will optionally warn if not enabled */
-	bool IsConfigEnabled(bool bWarnIfNotEnabled = false) const;
+	UE_API bool IsConfigEnabled(bool bWarnIfNotEnabled = false) const;
 
 	/** Accesses the delegate called when the subsystem has finished scanning for and initializing all known data registries */
-	FDataRegistrySubsystemInitializedCallback& OnSubsystemInitialized();
+	UE_API FDataRegistrySubsystemInitializedCallback& OnSubsystemInitialized();
 
 	/** Accesses the delegate called before the subsystem has loaded data registries */
-	FPreLoadAllDataRegistriesCallback& OnPreLoadAllDataRegistries();
+	UE_API FPreLoadAllDataRegistriesCallback& OnPreLoadAllDataRegistries();
 
 	/** Initializes all loaded registries and prepares them for queries */
-	void InitializeAllRegistries(bool bResetIfInitialized = false);
+	UE_API void InitializeAllRegistries(bool bResetIfInitialized = false);
 
 	/** De-initializes all loaded registries */
-	void DeinitializeAllRegistries();
+	UE_API void DeinitializeAllRegistries();
 
 	/** Load and initialize a specific registry, useful for plugins. This can hitch so the asset should be preloaded elsewhere if needed */
-	bool LoadRegistryPath(const FSoftObjectPath& RegistryAssetPath);
+	UE_API bool LoadRegistryPath(const FSoftObjectPath& RegistryAssetPath);
 
 	/** Removes specific data registry asset from the registration map, can be undone with LoadRegistryPath */
-	bool IgnoreRegistryPath(const FSoftObjectPath& RegistryAssetPath);
+	UE_API bool IgnoreRegistryPath(const FSoftObjectPath& RegistryAssetPath);
 
 	/** Resets state for all registries, call when gameplay has concluded to destroy caches */
-	void ResetRuntimeState();
+	UE_API void ResetRuntimeState();
 
 	/** Handles changes to DataRegistrySettings while engine is running */
-	void ReinitializeFromConfig();
+	UE_API void ReinitializeFromConfig();
 
 	/** 
 	 * Attempt to register a specified asset with all active sources that allow dynamic registration, returning true if anything changed.
@@ -196,25 +198,25 @@ public:
 	 * @param AssetData			Filled in asset data of asset to attempt to register
 	 * @Param AssetPriority		Priority of asset relative to others, higher numbers will be searched first
 	 */
-	bool RegisterSpecificAsset(FDataRegistryType RegistryType, FAssetData& AssetData, int32 AssetPriority = 0);
+	UE_API bool RegisterSpecificAsset(FDataRegistryType RegistryType, FAssetData& AssetData, int32 AssetPriority = 0);
 
 	/** Removes references to a specific asset, returns bool if it was removed */
-	bool UnregisterSpecificAsset(FDataRegistryType RegistryType, const FSoftObjectPath& AssetPath);
+	UE_API bool UnregisterSpecificAsset(FDataRegistryType RegistryType, const FSoftObjectPath& AssetPath);
 
 	/** Unregisters all previously registered assets in a specific registry with a specific priority, can be used as a batch reset. Returns number of assets unregistered */
-	int32 UnregisterAssetsWithPriority(FDataRegistryType RegistryType, int32 AssetPriority);
+	UE_API int32 UnregisterAssetsWithPriority(FDataRegistryType RegistryType, int32 AssetPriority);
 
 	/** Schedules registration of assets by path, this will happen immediately or will be queued if the data registries don't exist yet */
-	void PreregisterSpecificAssets(const TMap<FDataRegistryType, TArray<FSoftObjectPath>>& AssetMap, int32 AssetPriority = 0);
+	UE_API void PreregisterSpecificAssets(const TMap<FDataRegistryType, TArray<FSoftObjectPath>>& AssetMap, int32 AssetPriority = 0);
 
 	/** Gets the cached or precached data and struct type. The return value specifies the cache safety for the data */
-	FDataRegistryCacheGetResult GetCachedItemRaw(const uint8*& OutItemMemory, const UScriptStruct*& OutItemStruct, const FDataRegistryId& ItemId) const;
+	UE_API FDataRegistryCacheGetResult GetCachedItemRaw(const uint8*& OutItemMemory, const UScriptStruct*& OutItemStruct, const FDataRegistryId& ItemId) const;
 
 	/** Gets the cached or precached data and struct type using an async acquire result. The return value specifies the cache safety for the data */
-	FDataRegistryCacheGetResult GetCachedItemRawFromLookup(const uint8*& OutItemMemory, const UScriptStruct*& OutItemStruct, const FDataRegistryId& ItemId, const FDataRegistryLookup& Lookup) const;
+	UE_API FDataRegistryCacheGetResult GetCachedItemRawFromLookup(const uint8*& OutItemMemory, const UScriptStruct*& OutItemStruct, const FDataRegistryId& ItemId, const FDataRegistryLookup& Lookup) const;
 
 	/** Computes an evaluated curve value, as well as the actual curve if it is found. The return value specifies the cache safety for the curve */
-	FDataRegistryCacheGetResult EvaluateCachedCurve(float& OutValue, const FRealCurve*& OutCurve, FDataRegistryId ItemId, float InputValue, float DefaultValue = 0.0f) const;
+	UE_API FDataRegistryCacheGetResult EvaluateCachedCurve(float& OutValue, const FRealCurve*& OutCurve, FDataRegistryId ItemId, float InputValue, float DefaultValue = 0.0f) const;
 
 	/** Returns a cached item of specified struct type. This will return null if the item is not already in memory */
 	template <class T>
@@ -229,31 +231,31 @@ public:
 	}
 
 	/** Start an async load of an item, delegate will be called on success or failure of acquire. Returns false if delegate could not be scheduled */
-	bool AcquireItem(const FDataRegistryId& ItemId, FDataRegistryItemAcquiredCallback DelegateToCall) const;
+	UE_API bool AcquireItem(const FDataRegistryId& ItemId, FDataRegistryItemAcquiredCallback DelegateToCall) const;
 
 
 	// Debug commands, bound as cvars or callable manually
 
 	/** Outputs all registered types and some info */
-	static void DumpRegistryTypeSummary();
+	static UE_API void DumpRegistryTypeSummary();
 
 	/** Dumps out a text representation of every item in the registry */
-	static void DumpCachedItems(const TArray<FString>& Args);
+	static UE_API void DumpCachedItems(const TArray<FString>& Args);
 
 protected:
 	typedef TPair<FName, TObjectPtr<UDataRegistry>> FRegistryMapPair;
 	TSortedMap<FName, TObjectPtr<UDataRegistry>, FDefaultAllocator, FNameFastLess> RegistryMap;
 
 	// Initialization order, need to wait for other early-load systems to initialize
-	virtual void PostEngineInit();
-	virtual void PostGameplayTags();
-	virtual void PostAssetManager();
-	virtual void ApplyPreregisterMap(UDataRegistry* Registry);
+	UE_API virtual void PostEngineInit();
+	UE_API virtual void PostGameplayTags();
+	UE_API virtual void PostAssetManager();
+	UE_API virtual void ApplyPreregisterMap(UDataRegistry* Registry);
 
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	// Paths that will be scanned for registries
 	TArray<FString> AssetScanPaths;
@@ -281,14 +283,14 @@ protected:
 	FPreLoadAllDataRegistriesCallback OnPreLoadAllDataRegistriesCallback;
 
 	/** Singleton object for the DataRegistrySubsystem::Get function to use, populated in Initialize and cleared out in Deinitialize */
-	static TObjectPtr<UDataRegistrySubsystem> SingletonSubSystem;
+	static UE_API TObjectPtr<UDataRegistrySubsystem> SingletonSubSystem;
 
 #if WITH_EDITOR
 	bool bLoadAllRegistriesOnNextPIE = false;
-	virtual void PreBeginPIE(bool bStartSimulate);
-	virtual void EndPIE(bool bStartSimulate);
+	UE_API virtual void PreBeginPIE(bool bStartSimulate);
+	UE_API virtual void EndPIE(bool bStartSimulate);
 #endif
-	void FlushDeferredRegistryLoad(bool bExpected) const;
+	UE_API void FlushDeferredRegistryLoad(bool bExpected) const;
 };
 
 /* Test actor, move later
@@ -306,3 +308,5 @@ class ADataRegistryTestActor : public AActor
 	void AsyncReadComplete(const FDataRegistryAcquireResult& Result);
 };
 */
+
+#undef UE_API

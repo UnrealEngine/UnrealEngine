@@ -11,6 +11,8 @@
 #include "PropertySets/CreateMeshObjectTypeProperties.h"
 #include "BaseCreateFromSelectedTool.generated.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UCombinedTransformGizmo;
 class UTransformProxy;
 class UBaseCreateFromSelectedTool;
@@ -18,15 +20,15 @@ class UBaseCreateFromSelectedTool;
 /**
  * ToolBuilder for UBaseCreateFromSelectedTool
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UBaseCreateFromSelectedToolBuilder : public UMultiSelectionMeshEditingToolBuilder
+UCLASS(MinimalAPI)
+class UBaseCreateFromSelectedToolBuilder : public UMultiSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
-	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
 
 public:
 	virtual TOptional<int32> MaxComponentsSupported() const { return TOptional<int32>(); }
@@ -48,8 +50,8 @@ enum class EBaseCreateFromSelectedTargetType
 };
 
 
-UCLASS()
-class MODELINGCOMPONENTS_API UBaseCreateFromSelectedHandleSourceProperties : public UOnAcceptHandleSourcesProperties
+UCLASS(MinimalAPI)
+class UBaseCreateFromSelectedHandleSourceProperties : public UOnAcceptHandleSourcesProperties
 {
 	GENERATED_BODY()
 public:
@@ -68,8 +70,8 @@ public:
 	FString OutputExistingName;
 };
 
-UCLASS()
-class MODELINGCOMPONENTS_API UBaseCreateFromSelectedCollisionProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UBaseCreateFromSelectedCollisionProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
@@ -81,8 +83,8 @@ public:
 /**
  * Properties of UI to adjust input meshes
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UTransformInputsToolProperties : public UInteractiveToolPropertySet
+UCLASS(MinimalAPI)
+class UTransformInputsToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
@@ -97,8 +99,8 @@ public:
  * UBaseCreateFromSelectedTool is a base Tool (must be subclassed) 
  * that provides support for common functionality in tools that create a new mesh from a selection of one or more existing meshes
  */
-UCLASS()
-class MODELINGCOMPONENTS_API UBaseCreateFromSelectedTool : public UMultiSelectionMeshEditingTool, public UE::Geometry::IDynamicMeshOperatorFactory
+UCLASS(MinimalAPI)
+class UBaseCreateFromSelectedTool : public UMultiSelectionMeshEditingTool, public UE::Geometry::IDynamicMeshOperatorFactory
 {
 	GENERATED_BODY()
 protected:
@@ -110,16 +112,16 @@ public:
 	// InteractiveTool API - generally does not need to be modified by subclasses
 	//
 
-	virtual void Setup() override;
-	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void Setup() override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
-	virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override;
+	UE_API virtual bool CanAccept() const override;
 
-	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	
 
@@ -151,10 +153,10 @@ protected:
 	virtual FString GetCreatedAssetName() const { return TEXT("Generated"); }
 
 	/** Return the name of the action to be used in the Undo stack */
-	virtual FText GetActionName() const;
+	UE_API virtual FText GetActionName() const;
 
 	/** Return the materials to be used on the output mesh on tool accept; defaults to the materials set on the preview */
-	virtual TArray<UMaterialInterface*> GetOutputMaterials() const;
+	UE_API virtual TArray<UMaterialInterface*> GetOutputMaterials() const;
 
 	// Override this to control whether the Transfer Collision setting is available
 	virtual bool SupportsCollisionTransfer() const
@@ -181,21 +183,21 @@ protected:
 protected:
 
 	/** Helper to build asset names */
-	FString PrefixWithSourceNameIfSingleSelection(const FString& AssetName) const;
+	UE_API FString PrefixWithSourceNameIfSingleSelection(const FString& AssetName) const;
 
 	// Helpers for managing transform gizoms; typically do not need to be overloaded
-	virtual void UpdateGizmoVisibility();
-	virtual void SetTransformGizmos();
-	virtual void TransformChanged(UTransformProxy* Proxy, FTransform Transform);
+	UE_API virtual void UpdateGizmoVisibility();
+	UE_API virtual void SetTransformGizmos();
+	UE_API virtual void TransformChanged(UTransformProxy* Proxy, FTransform Transform);
 
 	// Helper to generate assets when a result is accepted; typically does not need to be overloaded
-	virtual void GenerateAsset(const FDynamicMeshOpResult& Result);
+	UE_API virtual void GenerateAsset(const FDynamicMeshOpResult& Result);
 
 	// Helper to generate assets when a result is accepted; typically does not need to be overloaded
-	virtual void UpdateAsset(const FDynamicMeshOpResult& Result, UToolTarget* Target);
+	UE_API virtual void UpdateAsset(const FDynamicMeshOpResult& Result, UToolTarget* Target);
 
 	// Which of the transform gizmos to hide, or -1 if all gizmos can be shown
-	virtual int32 GetHiddenGizmoIndex() const;
+	UE_API virtual int32 GetHiddenGizmoIndex() const;
 
 protected:
 
@@ -221,3 +223,4 @@ protected:
 	TArray<TObjectPtr<UCombinedTransformGizmo>> TransformGizmos;
 };
 
+#undef UE_API

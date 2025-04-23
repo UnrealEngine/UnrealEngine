@@ -5,24 +5,26 @@
 #include "Misc/Optional.h"
 #include "Online/TitleFileCommon.h"
 
+#define UE_API ONLINESERVICESNULL_API
+
 namespace UE::Online {
 
 class FOnlineServicesNull;
 
-class ONLINESERVICESNULL_API FTitleFileNull : public FTitleFileCommon
+class FTitleFileNull : public FTitleFileCommon
 {
 public:
 	using Super = FTitleFileCommon;
 
-	FTitleFileNull(FOnlineServicesNull& InOwningSubsystem);
+	UE_API FTitleFileNull(FOnlineServicesNull& InOwningSubsystem);
 
 	// IOnlineComponent
-	virtual void UpdateConfig() override;
+	UE_API virtual void UpdateConfig() override;
 
 	// ITitleFile
-	virtual TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> EnumerateFiles(FTitleFileEnumerateFiles::Params&& Params) override;
-	virtual TOnlineResult<FTitleFileGetEnumeratedFiles> GetEnumeratedFiles(FTitleFileGetEnumeratedFiles::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FTitleFileReadFile> ReadFile(FTitleFileReadFile::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> EnumerateFiles(FTitleFileEnumerateFiles::Params&& Params) override;
+	UE_API virtual TOnlineResult<FTitleFileGetEnumeratedFiles> GetEnumeratedFiles(FTitleFileGetEnumeratedFiles::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FTitleFileReadFile> ReadFile(FTitleFileReadFile::Params&& Params) override;
 
 protected:
 	TMap<FString, FTitleFileContentsRef> TitleFiles;
@@ -31,3 +33,5 @@ protected:
 };
 
 /* UE::Online */ }
+
+#undef UE_API

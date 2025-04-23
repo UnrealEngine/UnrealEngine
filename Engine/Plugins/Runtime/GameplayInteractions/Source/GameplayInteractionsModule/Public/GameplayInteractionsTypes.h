@@ -35,7 +35,7 @@ enum class EGameplayInteractionAbortReason : uint8
  * Struct holding data related to the abort action  
  */
 USTRUCT(BlueprintType)
-struct GAMEPLAYINTERACTIONSMODULE_API FGameplayInteractionAbortContext
+struct FGameplayInteractionAbortContext
 {
 	GENERATED_BODY()
 
@@ -50,7 +50,7 @@ struct GAMEPLAYINTERACTIONSMODULE_API FGameplayInteractionAbortContext
  * Data added to a Smart Object slot when interaction is started on it. Allows to look up the user.
  */
 USTRUCT(BlueprintType)
-struct GAMEPLAYINTERACTIONSMODULE_API FGameplayInteractionSlotUserData : public FSmartObjectSlotStateData
+struct FGameplayInteractionSlotUserData : public FSmartObjectSlotStateData
 {
 	GENERATED_BODY()
 
@@ -67,14 +67,14 @@ struct GAMEPLAYINTERACTIONSMODULE_API FGameplayInteractionSlotUserData : public 
  * This allows schemas to safely include all tasks child of this struct. 
  */
 USTRUCT(meta = (Hidden))
-struct GAMEPLAYINTERACTIONSMODULE_API FGameplayInteractionStateTreeTask : public FStateTreeTaskBase
+struct FGameplayInteractionStateTreeTask : public FStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 };
 
 USTRUCT(meta = (Hidden))
-struct GAMEPLAYINTERACTIONSMODULE_API FGameplayInteractionStateTreeCondition : public FStateTreeConditionBase
+struct FGameplayInteractionStateTreeCondition : public FStateTreeConditionBase
 {
 	GENERATED_BODY()
 
