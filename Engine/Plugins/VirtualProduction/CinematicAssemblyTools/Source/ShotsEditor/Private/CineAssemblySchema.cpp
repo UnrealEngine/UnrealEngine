@@ -6,7 +6,7 @@
 #include "AssetToolsModule.h"
 #include "Modules/ModuleManager.h"
 
-const FSoftObjectPath UCineAssemblySchema::DefaultThumbnailPath = FSoftObjectPath(TEXT("/Shots/DefaultSchemaThumbnail.DefaultSchemaThumbnail"));
+const FSoftObjectPath UCineAssemblySchema::DefaultThumbnailPath = FSoftObjectPath(TEXT("/CinematicAssemblyTools/DefaultSchemaThumbnail.DefaultSchemaThumbnail"));
 
 UCineAssemblySchema::UCineAssemblySchema()
 {

@@ -23,7 +23,7 @@ FShotsEditorStyle::FShotsEditorStyle()
 	// Icons
 	const FVector2D Icon16x16(16.0f, 16.0f);
 
-	const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("Shots"))->GetContentDir();
+	const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("CinematicAssemblyTools"))->GetContentDir();
 	SetContentRoot(ContentDir);
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 

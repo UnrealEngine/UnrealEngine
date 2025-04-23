@@ -86218,6 +86218,21 @@
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_frames_count_negative.cptake" Hash="b24b3e232256cfcc9433d183bcc47628fc6411a4" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_invalid_orientation.cptake" Hash="21e7bb3058a7685e5c921738c6511a07d78c5ab3" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_timecode_start_invalid_format.cptake" Hash="6c483e8fbb5c254d7b8f1bb2db1ec9227cef166a" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/DefaultSchemaThumbnail.uasset" Hash="7f581123435e770ea441d85fc3da3958dd91584f" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/Animation_16.svg" Hash="bf6b067544df33b5f9f56eea97b5bdfa6d8836fd" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/Camera.svg" Hash="d449a6b06265a047868fd497bbeb84489a4359c2" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/CircleBadgeDot.svg" Hash="83690e2f35b38159d66ea14e6cdff44bf4adb5c6" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/DataAsset.svg" Hash="ad66ba668fbb97a1b58203878875ef0865b61488" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/ExportAll.svg" Hash="0d0bfc522068f8fa5346d2c2560bcdb3d63dacb8" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/Initialize_16.svg" Hash="5fdf54149a4740a1e9ff99dc50fd3ee5578a2aa9" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/NamedSlot.svg" Hash="ecb43f20e168aa93adcc2d311599261243a77c30" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/Note.svg" Hash="78f2f3a2b6740d2bbdecf08bc1a6895dc8c9f45f" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/Rename.svg" Hash="7dc0da4959bc5425acd8393e921641bf05fc66fe" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/RevisionControl.svg" Hash="00c1ee229ae460f5f5a79fa7aa1319d110afdd1e" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/Sequencer_16.svg" Hash="cbe4571b75cc4069304a33b81aecd5b05d2e57ca" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/Shot_16.svg" Hash="cda27a279bfaa2953680a76494da77bec3851198" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/drag-handle.svg" Hash="977c589b434982b1f7a59187844dc10287cf8209" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/folder-closed.svg" Hash="1e2d17e4ea7d7f20b34f88edf328e70db236dbb1" />
     <File Name="Engine/Plugins/VirtualProduction/CompositePlane/Content/BP_CineCameraProj.uasset" Hash="872bd4d047ceb8a387ab310600ab3d7553861c42" />
     <File Name="Engine/Plugins/VirtualProduction/CompositePlane/Content/E_CamProjAlphaSrc.uasset" Hash="49260727ff30fc35e044d8ce0dc54d944b16e637" />
     <File Name="Engine/Plugins/VirtualProduction/CompositePlane/Content/E_CamProjRenderingMode.uasset" Hash="db8cafb55a3b6a661861deb74cbfd3df993a1e0c" />
@@ -87021,21 +87036,6 @@
     <File Name="Engine/Plugins/VirtualProduction/SequencerPlaylists/Resources/Playlist.svg" Hash="96be4c3e06155db7d2d673272a18cc42a04a2c1a" />
     <File Name="Engine/Plugins/VirtualProduction/SequencerPlaylists/Resources/PlaylistLoad.svg" Hash="852827501c2414daaa1ee9e8c0b09b3e96afe3d8" />
     <File Name="Engine/Plugins/VirtualProduction/SequencerPlaylists/Resources/PlaylistNew.svg" Hash="449ad30bd08f93fb63a2dd1ecf0d74e87294b62a" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/DefaultSchemaThumbnail.uasset" Hash="7f581123435e770ea441d85fc3da3958dd91584f" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/Animation_16.svg" Hash="bf6b067544df33b5f9f56eea97b5bdfa6d8836fd" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/Camera.svg" Hash="d449a6b06265a047868fd497bbeb84489a4359c2" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/CircleBadgeDot.svg" Hash="83690e2f35b38159d66ea14e6cdff44bf4adb5c6" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/DataAsset.svg" Hash="ad66ba668fbb97a1b58203878875ef0865b61488" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/ExportAll.svg" Hash="0d0bfc522068f8fa5346d2c2560bcdb3d63dacb8" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/Initialize_16.svg" Hash="5fdf54149a4740a1e9ff99dc50fd3ee5578a2aa9" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/NamedSlot.svg" Hash="ecb43f20e168aa93adcc2d311599261243a77c30" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/Note.svg" Hash="78f2f3a2b6740d2bbdecf08bc1a6895dc8c9f45f" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/Rename.svg" Hash="7dc0da4959bc5425acd8393e921641bf05fc66fe" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/RevisionControl.svg" Hash="00c1ee229ae460f5f5a79fa7aa1319d110afdd1e" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/Sequencer_16.svg" Hash="cbe4571b75cc4069304a33b81aecd5b05d2e57ca" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/Shot_16.svg" Hash="cda27a279bfaa2953680a76494da77bec3851198" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/drag-handle.svg" Hash="977c589b434982b1f7a59187844dc10287cf8209" />
-    <File Name="Engine/Plugins/VirtualProduction/Shots/Content/Slate/folder-closed.svg" Hash="88b65e9007caec288a15a5f529880a9dee684f79" />
     <File Name="Engine/Plugins/VirtualProduction/StageMonitoring/Content/StageMonitor.svg" Hash="d3f1aa308f94858a216364b86dd1e1dd3883622f" />
     <File Name="Engine/Plugins/VirtualProduction/StageMonitoring/Content/Switch_OFF.png" Hash="d544ab5d4cdec9eee472a1940ade1d3362be9d00" />
     <File Name="Engine/Plugins/VirtualProduction/StageMonitoring/Content/Switch_ON.png" Hash="f5fe4d4d4e5080e2d8088090e87a0790e659be85" />
@@ -146714,7 +146714,6 @@
     <Blob Hash="88b412db58b8a1e07524af8adb8a00ade7fac6d9" Size="135920" PackHash="290bdc1a76702b6f5ca1149f6fe23a1a334b6a79" PackOffset="1653432" />
     <Blob Hash="88b489f7a3ec7527b59417d04048445f0613d348" Size="22922" PackHash="77d2fb502141f012e42b39e20098f1e514a8b9e3" PackOffset="331143" />
     <Blob Hash="88b6550bff7c4ab7039cd0e74e53d6a16e6195e6" Size="596" PackHash="61e2129a73fd7736ad1679a7b9817028dea3c8ca" PackOffset="778586" />
-    <Blob Hash="88b65e9007caec288a15a5f529880a9dee684f79" Size="390" PackHash="8a2e7e563d74b1c892af306fa4cd1e13c9a67688" PackOffset="4334" />
     <Blob Hash="88b6b8dad550209faaa8673756750e5b93efd9dc" Size="827" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1423684" />
     <Blob Hash="88b70615d56f6296e623501732d5d48074e59d3c" Size="247324" PackHash="fc8394a89f206eb3bc4725ff00369b0b2fc20b48" PackOffset="1846800" />
     <Blob Hash="88bbb8fc24f9becc79955253f797f3f16fd166b3" Size="1305" PackHash="a0516a9d70c093037dd005f81b1db5961a1ef8dc" PackOffset="8" />
