@@ -6,10 +6,8 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
-#include "SlateCore.h"
+#include "Styling/AppStyle.h"
 #include "SlateIM.h"
-
-
 
 namespace AudioMotorModelDebugWidgetPrivate
 {
