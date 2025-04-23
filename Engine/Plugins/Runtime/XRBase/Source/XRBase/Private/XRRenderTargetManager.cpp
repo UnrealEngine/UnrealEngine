@@ -51,10 +51,9 @@ void FXRRenderTargetManager::UpdateViewportRHIBridge(bool bUseSeparateRenderTarg
 	FXRRenderBridge* Bridge = GetActiveRenderBridge_GameThread(bUseSeparateRenderTarget);
 	if (Bridge != nullptr)
 	{
-		Bridge->UpdateViewport(Viewport, ViewportRHI);	
+		Bridge->UpdateViewport(Viewport, ViewportRHI);
+		ViewportRHI->SetCustomPresent(Bridge);
 	}
-	
-	ViewportRHI->SetCustomPresent(Bridge);
 }
 
 void FXRRenderTargetManager::UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget /*= nullptr*/)
@@ -77,14 +76,8 @@ void FXRRenderTargetManager::UpdateViewport(bool bUseSeparateRenderTarget, const
 		UpdateViewportWidget(bUseSeparateRenderTarget, Viewport, ViewportWidget);
 	}
 
-	if (!ShouldUseSeparateRenderTarget())
+	if (ShouldUseSeparateRenderTarget())
 	{
-		if ((!bUseSeparateRenderTarget || GIsEditor) && ViewportRHI)
-		{
-			ViewportRHI->SetCustomPresent(nullptr);
-		}
-		return;
+		UpdateViewportRHIBridge(bUseSeparateRenderTarget, Viewport, ViewportRHI);
 	}
-
-	UpdateViewportRHIBridge(bUseSeparateRenderTarget, Viewport, ViewportRHI);
 }
