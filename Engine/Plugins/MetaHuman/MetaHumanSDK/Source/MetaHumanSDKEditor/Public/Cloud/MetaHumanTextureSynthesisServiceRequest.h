@@ -75,6 +75,8 @@ namespace UE::MetaHuman
 			struct FImpl;
 			TPimplPtr<FImpl> Impl;
 
+			bool CheckCanRequest();
+
 			virtual bool DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
 			virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) = 0;
 			virtual void OnRequestFailed(EMetaHumanServiceRequestResult Result, FRequestContextBasePtr MaybeContext) override;

@@ -64,6 +64,17 @@ namespace UE::MetaHuman
 			InternalNonProdData = NonProdData;
 		}
 
+		bool HasLoggedInUser()
+		{
+			if (!AuthClient.IsValid())
+			{
+				const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
+				const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
+				AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
+			}
+			return AuthClient->HasLoggedInUser();
+		}
+
 		void LogoutFromAuthEnvironment(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate)
 		{
 			if (AuthClient.IsValid())

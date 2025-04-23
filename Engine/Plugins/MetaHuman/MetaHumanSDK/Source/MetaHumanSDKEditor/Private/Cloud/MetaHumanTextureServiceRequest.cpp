@@ -197,6 +197,16 @@ namespace UE::MetaHuman
 		return Client;
 	}
 
+	bool detail::FTextureSynthesisServiceRequestBase::CheckCanRequest()
+	{
+		if (!UE::MetaHuman::ServiceAuthentication::HasLoggedInUser())
+		{
+			FTextureSynthesisServiceRequestBase::OnRequestFailed(EMetaHumanServiceRequestResult::Unauthorized, nullptr);
+			return false;
+		}
+		return true;
+	}
+
 	bool FTextureSynthesisServiceRequestBase::DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context)
 	{
 		check(Context.IsValid());
@@ -245,6 +255,11 @@ namespace UE::MetaHuman
 
 	void FFaceTextureSynthesisServiceRequest::RequestTexturesAsync(TConstArrayView<FFaceTextureRequestParams> TexturesToRequestParams)
 	{
+		if (!CheckCanRequest())
+		{
+			return;
+		}
+
 		TArray<int32> HighFrequencyIndices;
 		HighFrequencyIndices.Init(Impl->CreateParams.Face.HighFrequency, TexturesToRequestParams.Num());
 
@@ -370,6 +385,11 @@ namespace UE::MetaHuman
 
 	void FBodyTextureSynthesisServiceRequest::RequestTexturesAsync(TConstArrayView<FBodyTextureRequestParams> TexturesToRequestParams)
 	{
+		if (!CheckCanRequest())
+		{
+			return;
+		}
+
 		TArray<int> TextureRequestIndices;
 		for (const FBodyTextureRequestParams& RequestParams : TexturesToRequestParams)
 		{
