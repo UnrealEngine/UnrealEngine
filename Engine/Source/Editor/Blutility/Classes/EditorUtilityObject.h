@@ -23,6 +23,9 @@ class BLUTILITY_API UEditorUtilityObject : public UObject, public IAssetRegistry
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category = "Editor")
 	void Run();
 
+	// we use this to call tool started delegate
+	virtual void PostLoad() override;
+
 	//~ Begin IAssetRegistryTagProviderInterface interface
 	virtual bool ShouldAddCDOTagsToBlueprintClass() const override 
 	{ 

@@ -63,6 +63,10 @@ public:
 	virtual bool IsEditorUtility() const override { return true; }
 
 protected:
+
+	/** Used to send event OnEditorToolStarted event on initialize */
+	virtual void NativeOnInitialized() override;
+
 	/** The display name for tabs spawned with this widget */
 	UPROPERTY(Category = Config, EditDefaultsOnly, BlueprintReadWrite, AssetRegistrySearchable)
 	FText TabDisplayName;

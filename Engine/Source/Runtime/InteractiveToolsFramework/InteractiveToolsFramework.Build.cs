@@ -32,5 +32,10 @@ public class InteractiveToolsFramework : ModuleRules
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.Add("EditorToolEvents");
+		}
 	}
 }

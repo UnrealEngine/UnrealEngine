@@ -47,6 +47,7 @@ public class Blutility : ModuleRules
 				"ImageWrapper",
 				"ImageWriteQueue",
 				"DeveloperSettings",
+				"EditorToolEvents"
 			}
 			);
 	}

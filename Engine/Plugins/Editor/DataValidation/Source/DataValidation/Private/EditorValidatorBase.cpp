@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataToken.h"
+#include "EditorToolDelegates.h"
 #include "EditorValidatorSubsystem.h"
 #include "Misc/DataValidation.h"
 #include "Trace/Trace.inl"
@@ -78,6 +79,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_LOG(LogContentValidation, VeryVerbose, TEXT("%s"), *ElapsedTimeMessage.ToString());
 	}
 	Result = CombineDataValidationResults(Result, ExtractValidationState(Context)); // Extract messages and validation state from members (primarily for use by BP interface functions)
+
+	if (bTriedToValidate)
+	{
+		FEditorToolDelegates::OnEditorToolStarted.Broadcast(GetClass()->GetName());
+	}
 
 	return Result;
 }

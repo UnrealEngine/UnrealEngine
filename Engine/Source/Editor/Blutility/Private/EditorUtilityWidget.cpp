@@ -3,6 +3,7 @@
 #include "EditorUtilityWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "EditorToolDelegates.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/AssertionMacros.h"
 #include "ScopedTransaction.h"
@@ -31,6 +32,12 @@ void UEditorUtilityWidget::ExecuteDefaultAction()
 	Run();
 }
 
+void UEditorUtilityWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	FEditorToolDelegates::OnEditorToolStarted.Broadcast(GetClass()->GetName());
+}
 
 
 #undef LOCTEXT_NAMESPACE

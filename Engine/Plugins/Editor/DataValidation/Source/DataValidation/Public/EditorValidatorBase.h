@@ -13,7 +13,6 @@ struct FAssetData;
 class FDataValidationContext;
 class FTokenizedMessage;
 class UDataValidationChangelist;
-
 /*
 * The EditorValidatorBase is a class which verifies that an asset meets a specific ruleset.
 * It should be used when checking engine-level classes, as UObject::IsDataValid requires

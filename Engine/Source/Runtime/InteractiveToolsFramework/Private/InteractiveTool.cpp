@@ -2,6 +2,10 @@
 
 
 #include "InteractiveTool.h"
+
+#if WITH_EDITOR
+#include "EditorToolDelegates.h"
+#endif
 #include "InteractiveToolManager.h"
 #include "UObject/Class.h"
 
@@ -39,6 +43,9 @@ UInteractiveTool::UInteractiveTool()
 
 void UInteractiveTool::Setup()
 {
+#if WITH_EDITOR
+	FEditorToolDelegates::OnEditorToolStarted.Broadcast(GetClass()->GetName());
+#endif
 }
 
 void UInteractiveTool::Shutdown(EToolShutdownType ShutdownType)
