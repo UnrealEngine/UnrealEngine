@@ -35,8 +35,8 @@ SHeaderRow::FColumn::FArguments FNavigationToolHBiasColumn::ConstructHeaderRowCo
 		.OnGetMenuContent(InToolView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FNavigationToolHBiasColumn::ConstructRowWidget(const FNavigationToolItemPtr& InItem
-	, const TSharedRef<INavigationToolView>& InToolView
+TSharedRef<SWidget> FNavigationToolHBiasColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
 	if (!InItem->IsA<FNavigationToolSequence>())
@@ -44,7 +44,7 @@ TSharedRef<SWidget> FNavigationToolHBiasColumn::ConstructRowWidget(const FNaviga
 		return SNullWidget::NullWidget;
 	}
 
-	return SNew(SNavigationToolHBias, InItem, InToolView, InRow);
+	return SNew(SNavigationToolHBias, InItem, InView, InRow);
 }
 
 }

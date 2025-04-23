@@ -5,7 +5,6 @@
 #include "Filters/Widgets/SFilterExpressionHelpDialog.h"
 #include "Filters/Widgets/SSequencerFilter.h"
 #include "MovieScene.h"
-#include "Sequencer.h"
 #include "SequencerLog.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_CustomText.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilterBase.h"

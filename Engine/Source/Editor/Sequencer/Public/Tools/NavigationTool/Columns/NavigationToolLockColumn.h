@@ -23,7 +23,7 @@ protected:
 	SEQUENCER_API virtual const FSlateBrush* GetIconBrush() const override;
 	virtual bool ShouldShowColumnByDefault() const override { return true; }
 	SEQUENCER_API virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn(const TSharedRef<INavigationToolView>& InToolView, const float InFillSize) override;
-	SEQUENCER_API virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemPtr& InItem
+	SEQUENCER_API virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemRef& InItem
 		, const TSharedRef<INavigationToolView>& InToolView
 		, const TSharedRef<SNavigationToolTreeRow>& InRow) override;
 	//~ End INavigationToolColumn

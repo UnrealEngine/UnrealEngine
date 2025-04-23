@@ -1,20 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNavigationToolEndFrameOffset.h"
-#include "Sequencer.h"
+#include "Sections/MovieSceneSubSection.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
-#include "TrackEditors/SubTrackEditorBase.h"
-#include "Widgets/Input/SSpinBox.h"
 
 using namespace UE::Sequencer::NavigationTool;
 
 #define LOCTEXT_NAMESPACE "SNavigationToolEndFrameOffset"
 
 void SNavigationToolEndFrameOffset::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -22,14 +20,7 @@ void SNavigationToolEndFrameOffset::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	if (!WeakItem.IsValid()
-		|| !WeakView.IsValid()
-		|| !WeakRowWidget.IsValid())
-	{
-		return;
-	}
-
-	const FNavigationToolSequence* const SequenceItem = WeakItem.Pin()->CastTo<FNavigationToolSequence>();
+	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
 	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
 	{
 		return;

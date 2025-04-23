@@ -16,22 +16,14 @@
 #include "Tools/NavigationTool/NavigationToolDefines.h"
 #include "Templates/SharedPointer.h"
 
-class AActor;
-class FArchive;
-class FSequencer;
 class FUICommandList;
-class UMovieSceneSequence;
-enum class EItemDropZone;
-struct FAttachmentTransformRules;
 template<typename OptionalType> struct TOptional;
 
 namespace UE::Sequencer::NavigationTool
 {
 
-class FNavigationToolEditorSelection;
 class FNavigationToolProvider;
 class INavigationToolAction;
-class INavigationToolFilterBar;
 class INavigationToolView;
 struct FNavigationToolItemId;
 

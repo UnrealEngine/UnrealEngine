@@ -8,14 +8,12 @@
 #include "Tools/NavigationTool/Columns/NavigationToolTakeColumn.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SMenuAnchor;
 class UMovieSceneSequence;
 
 namespace UE::Sequencer::NavigationTool
 {
 
 class INavigationTool;
-class INavigationToolItem;
 class INavigationToolView;
 class SNavigationToolTreeRow;
 
@@ -34,7 +32,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemPtr& InItem
+		, const FNavigationToolItemRef& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 

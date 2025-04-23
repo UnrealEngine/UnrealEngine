@@ -44,8 +44,8 @@ SHeaderRow::FColumn::FArguments FNavigationToolMarkerVisibilityColumn::Construct
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolMarkerVisibilityColumn::ConstructRowWidget(const FNavigationToolItemPtr& InItem
-	, const TSharedRef<INavigationToolView>& InToolView
+TSharedRef<SWidget> FNavigationToolMarkerVisibilityColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
 	if (!InItem->IsA<IMarkerVisibilityExtension>())
@@ -53,7 +53,7 @@ TSharedRef<SWidget> FNavigationToolMarkerVisibilityColumn::ConstructRowWidget(co
 		return SNullWidget::NullWidget;
 	}
 
-	return SNew(SNavigationToolMarkerVisibility, SharedThis(this), InItem, InToolView, InRow);
+	return SNew(SNavigationToolMarkerVisibility, SharedThis(this), InItem, InView, InRow);
 }
 
 }

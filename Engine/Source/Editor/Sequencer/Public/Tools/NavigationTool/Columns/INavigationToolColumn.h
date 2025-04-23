@@ -33,7 +33,7 @@ public:
 
 	virtual bool CanHideColumn(const FName InColumnId) const { return true; }
 
-	virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemPtr& InItem
+	virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemRef& InItem
 		, const TSharedRef<INavigationToolView>& InToolView
 		, const TSharedRef<SNavigationToolTreeRow>& InRow) = 0;
 

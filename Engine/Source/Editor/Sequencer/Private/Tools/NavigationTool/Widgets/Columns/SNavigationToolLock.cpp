@@ -71,7 +71,7 @@ void SetItemLocked(const FNavigationToolItemPtr& InItem, const bool bInIsLocked)
 }
 
 void SNavigationToolLock::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {

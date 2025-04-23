@@ -24,8 +24,8 @@ protected:
 	virtual bool ShouldShowColumnByDefault() const override { return false; }
 	virtual float GetFillWidth() const override { return 5.f; }
 	SEQUENCER_API virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn(const TSharedRef<INavigationToolView>& InToolView, const float InFillSize) override;
-	SEQUENCER_API virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemPtr& InItem
-		, const TSharedRef<INavigationToolView>& InToolView
+	SEQUENCER_API virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemRef& InItem
+		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRow) override;
 	//~ End INavigationToolColumn
 };

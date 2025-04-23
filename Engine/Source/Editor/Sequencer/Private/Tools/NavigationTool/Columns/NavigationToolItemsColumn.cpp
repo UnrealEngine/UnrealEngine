@@ -34,11 +34,11 @@ SHeaderRow::FColumn::FArguments FNavigationToolItemsColumn::ConstructHeaderRowCo
 		.OnGetMenuContent(InToolView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FNavigationToolItemsColumn::ConstructRowWidget(const FNavigationToolItemPtr& InItem
-	, const TSharedRef<INavigationToolView>& InToolView
+TSharedRef<SWidget> FNavigationToolItemsColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	return SNew(SNavigationToolItemList, InItem, InToolView, InRow);
+	return SNew(SNavigationToolItemList, InItem, InView, InRow);
 }
 
 }

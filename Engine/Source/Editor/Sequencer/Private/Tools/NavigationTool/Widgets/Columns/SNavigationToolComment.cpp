@@ -16,7 +16,7 @@ namespace UE::Sequencer::NavigationTool
 {
 
 void SNavigationToolComment::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -24,24 +24,9 @@ void SNavigationToolComment::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	auto EmptyContent = [this]()
-	{
-		ChildSlot
-		[
-			SNullWidget::NullWidget
-		];
-	};
-
-	if (!WeakItem.IsValid() || !WeakView.IsValid())
-	{
-		EmptyContent();
-		return;
-	}
-
-	const FNavigationToolSequence* const SequenceItem = WeakItem.Pin()->CastTo<FNavigationToolSequence>();
+	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
 	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
 	{
-		EmptyContent();
 		return;
 	}
 

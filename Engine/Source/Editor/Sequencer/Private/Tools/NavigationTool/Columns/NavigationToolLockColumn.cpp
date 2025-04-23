@@ -43,8 +43,8 @@ SHeaderRow::FColumn::FArguments FNavigationToolLockColumn::ConstructHeaderRowCol
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolLockColumn::ConstructRowWidget(const FNavigationToolItemPtr& InItem
-	, const TSharedRef<INavigationToolView>& InToolView
+TSharedRef<SWidget> FNavigationToolLockColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
 	if (!InItem->IsA<ISequenceLockableExtension>())
@@ -57,7 +57,7 @@ TSharedRef<SWidget> FNavigationToolLockColumn::ConstructRowWidget(const FNavigat
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
-			SNew(SNavigationToolLock, InItem, InToolView, InRow)
+			SNew(SNavigationToolLock, InItem, InView, InRow)
 		];
 }
 

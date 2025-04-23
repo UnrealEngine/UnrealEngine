@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNavigationToolTake.h"
+#include "AssetRegistry/AssetData.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "ISequencer.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneToolHelpers.h"
-#include "ScopedTransaction.h"
-#include "Sequencer.h"
 #include "Styling/StyleColors.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
 #include "Tools/NavigationTool/NavigationTool.h"
@@ -101,7 +101,7 @@ public:
 };
 
 void SNavigationToolTake::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -115,11 +115,6 @@ void SNavigationToolTake::Construct(const FArguments& InArgs
 
 	if (!ActiveTakeInfo.IsValid())
 	{
-		ChildSlot
-		[
-			SNullWidget::NullWidget
-		];
-
 		return;
 	}
 
@@ -330,7 +325,6 @@ void SNavigationToolTake::SetActiveTake(UMovieSceneSequence* const InSequence)
 		return;
 	}
 
-	//FSequencer& Sequencer = Tool->GetSequencer();
 	const TSharedPtr<ISequencer> Sequencer = Tool->GetSequencer();
 	if (!Sequencer.IsValid())
 	{

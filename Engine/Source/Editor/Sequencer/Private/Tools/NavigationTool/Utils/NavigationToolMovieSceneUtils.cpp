@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationToolMovieSceneUtils.h"
+#include "ISequencer.h"
 #include "Misc/FrameTime.h"
 #include "MovieScene.h"
 #include "Sections/MovieSceneSubSection.h"
@@ -54,7 +55,7 @@ bool IsGloballyMarkedFramesForSequence(UMovieSceneSequence* const InSequence)
 		return false;
 	}
 
-	UMovieScene* const MovieScene = InSequence->GetMovieScene();
+	const UMovieScene* const MovieScene = InSequence->GetMovieScene();
 	if (!IsValid(MovieScene))
 	{
 		return false;
@@ -117,7 +118,7 @@ void GetSequenceSubSections(UMovieSceneSequence* const InSequence, TArray<UMovie
 		return;
 	}
 
-	UMovieScene* const MovieScene = InSequence->GetMovieScene();
+	const UMovieScene* const MovieScene = InSequence->GetMovieScene();
 	if (!IsValid(MovieScene))
 	{
 		return;

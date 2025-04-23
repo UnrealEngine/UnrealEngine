@@ -34,7 +34,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs
-		, const TSharedRef<INavigationToolItem>& InItem
+		, const FNavigationToolItemRef& InItem
 		, const TSharedPtr<INavigationToolView>& InView);
 
 	//~ Begin SWidget

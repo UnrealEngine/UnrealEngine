@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/Filters/TextExpressions/NavigationToolFilterTextExpressionContext.h"
-#include "Sequencer.h"
 #include "Tools/NavigationTool/Filters/INavigationToolFilterBar.h"
-#include "Tools/NavigationTool/Items/NavigationToolItem.h"
+#include "Tools/NavigationTool/Items/INavigationToolItem.h"
 
 namespace UE::Sequencer::NavigationTool
 {

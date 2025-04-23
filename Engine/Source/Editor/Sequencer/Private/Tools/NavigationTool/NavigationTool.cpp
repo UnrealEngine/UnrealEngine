@@ -4,19 +4,15 @@
 #include "Algo/Reverse.h"
 #include "BlueprintEditorSettings.h"
 #include "Components/ActorComponent.h"
+#include "Editor.h"
 #include "Editor/Transactor.h"
-#include "Engine/Level.h"
-#include "Engine/LevelStreaming.h"
-#include "Engine/World.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
-#include "GameFramework/WorldSettings.h"
+#include "ISequencer.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Misc/Optional.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "Sequencer.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
@@ -58,7 +54,7 @@ void FNavigationTool::Init()
 
 	FNavigationToolExtender::OnProvidersChanged().AddSP(this, &FNavigationTool::OnProvidersChanged);
 
-	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
+	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
 		Sequencer->OnActivateSequence().AddSP(this, &FNavigationTool::OnSequencerActivate);
 		Sequencer->OnCloseEvent().AddSP(this, &FNavigationTool::OnSequencerClose);
@@ -75,7 +71,7 @@ void FNavigationTool::Shutdown()
 
 	FNavigationToolExtender::OnProvidersChanged().RemoveAll(this);
 
-	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
+	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
 		Sequencer->OnActivateSequence().RemoveAll(this);
 		Sequencer->OnCloseEvent().RemoveAll(this);
@@ -508,7 +504,7 @@ void FNavigationTool::SetIgnoreNotify(const ENavigationToolIgnoreNotifyFlags InF
 
 void FNavigationTool::PostUndo(const bool bInSuccess)
 {
-	if (bInSuccess)
+	if (GEditor && bInSuccess)
 	{
 		const int32 QueueIndex = GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount();
 		const FTransaction* Transaction = GEditor->Trans->GetTransaction(QueueIndex);
@@ -518,7 +514,7 @@ void FNavigationTool::PostUndo(const bool bInSuccess)
 
 void FNavigationTool::PostRedo(const bool bInSuccess)
 {
-	if (bInSuccess)
+	if (GEditor && bInSuccess)
 	{
 		const int32 QueueIndex = GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount();
 		const FTransaction* Transaction = GEditor->Trans->GetTransaction(QueueIndex);
@@ -1058,7 +1054,7 @@ void FNavigationTool::OnTabVisibilityChanged(const bool bInVisible)
 
 void FNavigationTool::BindEvents()
 {
-	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
+	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
 		Sequencer->OnChannelChanged().AddSPLambda(this, [this](const FMovieSceneChannelMetaData*, UMovieSceneSection*)
 			{
@@ -1077,8 +1073,14 @@ void FNavigationTool::BindEvents()
 		Sequencer->OnTreeViewChanged().AddSP(this, &FNavigationTool::OnTreeViewChanged);
 		Sequencer->OnEndScrubbingEvent().AddSP(this, &FNavigationTool::OnTreeViewChanged);
 
-		Sequencer->GetSelection().Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
-		Sequencer->GetSelection().TrackArea.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
+		if (const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel())
+		{
+			if (const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection())
+			{
+				SequencerSelection->Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
+				SequencerSelection->TrackArea.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
+			}
+		}
 	}
 
 	// Listen to object replacement changes
@@ -1088,7 +1090,7 @@ void FNavigationTool::BindEvents()
 
 void FNavigationTool::UnbindEvents()
 {
-	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
+	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
 		Sequencer->OnChannelChanged().RemoveAll(this);
 		Sequencer->OnMovieSceneBindingsChanged().RemoveAll(this);
@@ -1098,8 +1100,14 @@ void FNavigationTool::UnbindEvents()
 		Sequencer->OnTreeViewChanged().RemoveAll(this);
 		Sequencer->OnEndScrubbingEvent().RemoveAll(this);
 
-		Sequencer->GetSelection().Outliner.OnChanged.RemoveAll(this);
-		Sequencer->GetSelection().TrackArea.OnChanged.RemoveAll(this);
+		if (const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel())
+		{
+			if (const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection())
+			{
+				SequencerSelection->Outliner.OnChanged.RemoveAll(this);
+				SequencerSelection->TrackArea.OnChanged.RemoveAll(this);
+			}
+		}
 	}
 
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
@@ -1187,22 +1195,32 @@ void FNavigationTool::OnSequencerSelectionChanged()
 		return;
 	}
 
-	const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin());
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (!Sequencer.IsValid())
 	{
 		return;
 	}
 
-	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+	if (!ViewModel.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection();
+	if (!SequencerSelection.IsValid())
+	{
+		return;
+	}
 
 	if (!ItemsLastSelected.IsValid())
 	{
 		ItemsLastSelected = MakeShared<TArray<FNavigationToolItemWeakPtr>>();
 	}
 
-	ItemsLastSelected->Reserve(ItemsLastSelected->Num() + SequencerSelection.Outliner.Num());
+	ItemsLastSelected->Reserve(ItemsLastSelected->Num() + SequencerSelection->Outliner.Num());
 
-	for (const FViewModelPtr OutlinerItem : SequencerSelection.Outliner)
+	for (const FViewModelPtr OutlinerItem : SequencerSelection->Outliner)
 	{
 		ItemsLastSelected->Append(TryFindItems(OutlinerItem));
 	}

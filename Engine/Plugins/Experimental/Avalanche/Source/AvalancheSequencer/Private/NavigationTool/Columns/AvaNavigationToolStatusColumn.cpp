@@ -38,8 +38,8 @@ SHeaderRow::FColumn::FArguments FAvaNavigationToolStatusColumn::ConstructHeaderR
 		.OnGetMenuContent(InToolView, &INavigationToolView::GetColumnMenuContent, ColumnId);
 }
 
-TSharedRef<SWidget> FAvaNavigationToolStatusColumn::ConstructRowWidget(const FNavigationToolItemPtr& InItem
-	, const TSharedRef<INavigationToolView>& InToolView
+TSharedRef<SWidget> FAvaNavigationToolStatusColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
 	if (!InItem->IsA<FNavigationToolAvaSequence>())
@@ -47,7 +47,7 @@ TSharedRef<SWidget> FAvaNavigationToolStatusColumn::ConstructRowWidget(const FNa
 		return SNullWidget::NullWidget;
 	}
 
-	const TSharedPtr<INavigationTool> OwnerTool = InToolView->GetOwnerTool();
+	const TSharedPtr<INavigationTool> OwnerTool = InView->GetOwnerTool();
 	if (!OwnerTool.IsValid())
 	{
 		return SNullWidget::NullWidget;
@@ -59,7 +59,7 @@ TSharedRef<SWidget> FAvaNavigationToolStatusColumn::ConstructRowWidget(const FNa
 		return SNullWidget::NullWidget;
 	}
 
-	return SNew(SAvaNavigationToolStatus, InItem, InToolView, InRow, Sequencer.ToSharedRef());
+	return SNew(SAvaNavigationToolStatus, InItem, InView, InRow, Sequencer.ToSharedRef());
 }
 
 } // UE::Sequencer::NavigationTool

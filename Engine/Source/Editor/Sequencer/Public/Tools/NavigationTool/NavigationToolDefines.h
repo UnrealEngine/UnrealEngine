@@ -14,6 +14,7 @@ namespace UE::Sequencer::NavigationTool
 
 class INavigationToolItem;
 
+using FNavigationToolItemRef = TSharedRef<INavigationToolItem>;
 using FNavigationToolItemPtr = TSharedPtr<INavigationToolItem>;
 using FNavigationToolItemWeakPtr = TWeakPtr<INavigationToolItem>;
 

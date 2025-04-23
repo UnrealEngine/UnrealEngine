@@ -12,8 +12,6 @@ namespace UE::Sequencer::NavigationTool
 
 class FNavigationToolItem;
 class FNavigationToolDeactiveStateColumn;
-class FNavigationToolView;
-class INavigationToolItem;
 class INavigationToolView;
 class SNavigationToolTreeRow;
 enum class EItemSequenceInactiveState;
@@ -27,8 +25,8 @@ public:
 
 	void Construct(const FArguments& InArgs
 		, const TSharedRef<FNavigationToolDeactiveStateColumn>& InColumn
+		, const FNavigationToolItemRef& InItem
 		, const TSharedRef<INavigationToolView>& InView
-		, const FNavigationToolItemPtr& InItem
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
 private:

@@ -22,7 +22,7 @@ public:
 
 	void Construct(const FArguments& InArgs
 		, const TSharedRef<FNavigationToolPlayheadColumn>& InColumn
-		, const FNavigationToolItemPtr& InItem
+		, const FNavigationToolItemRef& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 

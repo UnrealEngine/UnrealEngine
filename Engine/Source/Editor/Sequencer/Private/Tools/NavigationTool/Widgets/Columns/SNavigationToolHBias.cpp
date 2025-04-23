@@ -16,7 +16,7 @@ namespace UE::Sequencer::NavigationTool
 {
 
 void SNavigationToolHBias::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -24,31 +24,9 @@ void SNavigationToolHBias::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	auto EmptyContent = [this]()
+	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
+	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
 	{
-		ChildSlot
-		[
-			SNullWidget::NullWidget
-		];
-	};
-
-	if (!WeakItem.IsValid() || !WeakView.IsValid())
-	{
-		EmptyContent();
-		return;
-	}
-
-	const FNavigationToolSequence* const SequenceItem = WeakItem.Pin()->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem)
-	{
-		EmptyContent();
-		return;
-	}
-
-	UMovieSceneSubSection* const SubSection = SequenceItem->GetSubSection();
-	if (!IsValid(SubSection))
-	{
-		EmptyContent();
 		return;
 	}
 

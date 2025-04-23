@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNavigationToolTime.h"
-#include "Sequencer.h"
+#include "ISequencer.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
 #include "Tools/NavigationTool/NavigationToolStyle.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
@@ -14,20 +14,13 @@ namespace UE::Sequencer::NavigationTool
 {
 
 void SNavigationToolTime::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
 	WeakItem = InItem;
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
-
-	if (!WeakItem.IsValid()
-		|| !WeakView.IsValid()
-		|| !WeakRowWidget.IsValid())
-	{
-		return;
-	}
 
 	ChildSlot
 	[
@@ -95,9 +88,9 @@ TSharedPtr<INumericTypeInterface<double>> SNavigationToolTime::GetNumericTypeInt
 
 double SNavigationToolTime::GetDisplayRateDeltaFrameCount() const
 {
-	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(GetSequencer()))
+	if (const TSharedPtr<ISequencer> Sequencer = GetSequencer())
 	{
-		return Sequencer->GetDisplayRateDeltaFrameCount();
+		return Sequencer->GetFocusedTickResolution().AsDecimal() * Sequencer->GetFocusedDisplayRate().AsInterval();
 	}
 	return 0.;
 }

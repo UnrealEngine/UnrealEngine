@@ -46,8 +46,8 @@ SHeaderRow::FColumn::FArguments FNavigationToolDeactiveStateColumn::ConstructHea
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolDeactiveStateColumn::ConstructRowWidget(const FNavigationToolItemPtr& InItem
-	, const TSharedRef<INavigationToolView>& InToolView
+TSharedRef<SWidget> FNavigationToolDeactiveStateColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
 	if (!InItem->IsA<ISequenceInactivableExtension>())
@@ -60,7 +60,7 @@ TSharedRef<SWidget> FNavigationToolDeactiveStateColumn::ConstructRowWidget(const
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
-			SNew(SNavigationToolDeactiveState, SharedThis(this), InToolView, InItem, InRow)
+			SNew(SNavigationToolDeactiveState, SharedThis(this), InItem, InView, InRow)
 		];
 }
 

@@ -41,8 +41,8 @@ SHeaderRow::FColumn::FArguments FNavigationToolPlayheadColumn::ConstructHeaderRo
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolPlayheadColumn::ConstructRowWidget(const FNavigationToolItemPtr& InItem
-	, const TSharedRef<INavigationToolView>& InToolView
+TSharedRef<SWidget> FNavigationToolPlayheadColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
 	if (!InItem->IsA<IPlayheadExtension>())
@@ -50,7 +50,7 @@ TSharedRef<SWidget> FNavigationToolPlayheadColumn::ConstructRowWidget(const FNav
 		return SNullWidget::NullWidget;
 	}
 
-	return SNew(SNavigationToolPlayhead, SharedThis(this), InItem, InToolView, InRow);
+	return SNew(SNavigationToolPlayhead, SharedThis(this), InItem, InView, InRow);
 }
 
 }

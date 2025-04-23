@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/Items/NavigationToolMarker.h"
+#include "ISequencer.h"
 #include "MovieScene.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Sequencer.h"
+#include "SequencerSettings.h"
 #include "Styling/StyleColors.h"
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 #include "Tools/NavigationTool/NavigationTool.h"

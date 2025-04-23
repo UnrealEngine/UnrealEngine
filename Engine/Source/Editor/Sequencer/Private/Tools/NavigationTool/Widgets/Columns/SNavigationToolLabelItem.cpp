@@ -18,13 +18,11 @@ namespace UE::Sequencer::NavigationTool
 {
 
 void SNavigationToolLabelItem::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
 	WeakItem = InItem;
 	WeakView = InRowWidget->GetToolView();
-
-	const auto ItemRef = InItem.ToSharedRef();
 
 	InItem->OnRenameAction().AddSP(this, &SNavigationToolLabelItem::OnRenameAction);
 
@@ -60,9 +58,9 @@ void SNavigationToolLabelItem::Construct(const FArguments& InArgs
 					[
 						SNew(SImage)
 						.IsEnabled(this, &SNavigationToolLabelItem::IsItemEnabled)
-						.ColorAndOpacity(ItemRef, &INavigationToolItem::GetIconColor)
-						.Image(ItemRef, &INavigationToolItem::GetIconBrush)
-						.ToolTipText(ItemRef, &INavigationToolItem::GetIconTooltipText)
+						.ColorAndOpacity(InItem, &INavigationToolItem::GetIconColor)
+						.Image(InItem, &INavigationToolItem::GetIconBrush)
+						.ToolTipText(InItem, &INavigationToolItem::GetIconTooltipText)
 					]
 				]
 				+ SHorizontalBox::Slot()

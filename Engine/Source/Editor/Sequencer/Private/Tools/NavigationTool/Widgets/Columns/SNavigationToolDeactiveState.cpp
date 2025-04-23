@@ -73,8 +73,8 @@ void SetItemInactive(const FNavigationToolItemPtr& InItem, const bool bInInactiv
 
 void SNavigationToolDeactiveState::Construct(const FArguments& InArgs
 	, const TSharedRef<FNavigationToolDeactiveStateColumn>& InColumn
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<INavigationToolView>& InView
-	, const FNavigationToolItemPtr& InItem
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
 	WeakColumn = InColumn;

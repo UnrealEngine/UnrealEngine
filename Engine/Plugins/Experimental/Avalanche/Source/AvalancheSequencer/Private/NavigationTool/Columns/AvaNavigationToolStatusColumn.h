@@ -22,8 +22,8 @@ protected:
 	virtual bool ShouldShowColumnByDefault() const override { return false; }
 	virtual float GetFillWidth() const override { return 10.f; }
 	virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn(const TSharedRef<INavigationToolView>& InToolView, const float InFillSize) override;
-	virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemPtr& InItem
-		, const TSharedRef<INavigationToolView>& InToolView
+	virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemRef& InItem
+		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRow) override;
 	//~ End INavigationToolColumn
 };

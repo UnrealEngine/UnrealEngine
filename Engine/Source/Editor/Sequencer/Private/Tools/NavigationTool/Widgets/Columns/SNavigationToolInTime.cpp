@@ -13,7 +13,7 @@ namespace UE::Sequencer::NavigationTool
 {
 
 void SNavigationToolInTime::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
@@ -21,10 +21,7 @@ void SNavigationToolInTime::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	if (!WeakItem.IsValid()
-		|| !WeakView.IsValid()
-		|| !WeakRowWidget.IsValid()
-		|| !WeakItem.Pin()->IsA<IInTimeExtension>())
+	if (!InItem->IsA<IInTimeExtension>())
 	{
 		return;
 	}

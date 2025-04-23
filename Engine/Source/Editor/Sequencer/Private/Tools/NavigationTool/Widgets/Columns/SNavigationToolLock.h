@@ -21,7 +21,6 @@ namespace UE::Sequencer::NavigationTool
 
 class INavigationToolView;
 class SNavigationToolTreeRow;
-enum class ESequenceLockState;
 
 class SNavigationToolLock : public SImage
 {
@@ -32,7 +31,7 @@ public:
 	virtual ~SNavigationToolLock() override {}
 
 	void Construct(const FArguments& InArgs
-		, const FNavigationToolItemPtr& InItem
+		, const FNavigationToolItemRef& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 

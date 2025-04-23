@@ -34,11 +34,11 @@ SHeaderRow::FColumn::FArguments FNavigationToolColorColumn::ConstructHeaderRowCo
 		];
 }
 
-TSharedRef<SWidget> FNavigationToolColorColumn::ConstructRowWidget(const FNavigationToolItemPtr& InItem
-	, const TSharedRef<INavigationToolView>& InToolView
+TSharedRef<SWidget> FNavigationToolColorColumn::ConstructRowWidget(const FNavigationToolItemRef& InItem
+	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	return SNew(SNavigationToolColor, InItem, InToolView, InRow);
+	return SNew(SNavigationToolColor, InItem, InView, InRow);
 }
 
 }

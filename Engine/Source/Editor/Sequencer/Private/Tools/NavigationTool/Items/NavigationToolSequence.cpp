@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
-#include "LevelSequenceActor.h"
 #include "GameFramework/Actor.h"
+#include "LevelSequenceActor.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "MovieScene.h"
 #include "MVVM/SectionModelStorageExtension.h"
@@ -10,8 +10,8 @@
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "Sequencer.h"
 #include "SequencerChannelInterface.h"
+#include "SequencerSettings.h"
 #include "Styling/SlateIconFinder.h"
 #include "Tools/NavigationTool/INavigationTool.h"
 #include "Tools/NavigationTool/Items/NavigationToolActor.h"

@@ -3,8 +3,6 @@
 #include "SNavigationToolItemList.h"
 #include "Tools/NavigationTool/Items/NavigationToolItem.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
-#include "Tools/NavigationTool/Items/NavigationToolBinding.h"
-#include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 #include "Tools/NavigationTool/Utils/NavigationToolMiscUtils.h"
 #include "Tools/NavigationTool/Widgets/Columns/SNavigationToolItemChip.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
@@ -16,7 +14,7 @@ namespace UE::Sequencer::NavigationTool
 {
 
 void SNavigationToolItemList::Construct(const FArguments& InArgs
-	, const FNavigationToolItemPtr& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {

@@ -5,7 +5,8 @@
 #include "Filters/Widgets/SFilterExpressionHelpDialog.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
-#include "Sequencer.h"
+#include "ISequencer.h"
+#include "SequencerSettings.h"
 #include "Stats/StatsMisc.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_CustomText.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_Dirty.h"
@@ -351,7 +352,7 @@ FText FNavigationToolFilterBar::GetFilterErrorText() const
 
 void FNavigationToolFilterBar::RequestFilterUpdate()
 {
-	const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(Tool.GetSequencer());
+	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
 	if (!Sequencer.IsValid())
 	{
 		return;

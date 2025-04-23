@@ -24,7 +24,7 @@ protected:
 	SEQUENCER_API virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn(const TSharedRef<INavigationToolView>& InToolView, const float InFillSize) override;
 	virtual float GetFillWidth() const override { return 10.f; }
 	virtual bool CanHideColumn(const FName InColumnId) const override { return false; }
-	SEQUENCER_API virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemPtr& InItem
+	SEQUENCER_API virtual TSharedRef<SWidget> ConstructRowWidget(const FNavigationToolItemRef& InItem
 		, const TSharedRef<INavigationToolView>& InToolView
 		, const TSharedRef<SNavigationToolTreeRow>& InRow) override;
 	//~ End INavigationToolColumn

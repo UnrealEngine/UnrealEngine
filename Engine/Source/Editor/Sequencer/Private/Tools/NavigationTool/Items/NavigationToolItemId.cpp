@@ -5,7 +5,9 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
-#include "Sequencer.h"
+#include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/ViewModels/SectionModel.h"
+#include "MVVM/ViewModels/SequenceModel.h"
 #include "Tools/NavigationTool/Items/INavigationToolItem.h"
 
 namespace UE::Sequencer::NavigationTool

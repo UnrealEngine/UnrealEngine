@@ -17,7 +17,7 @@ namespace UE::Sequencer::NavigationTool
 {
 
 void SNavigationToolItemChip::Construct(const FArguments& InArgs
-	, const TSharedRef<INavigationToolItem>& InItem
+	, const FNavigationToolItemRef& InItem
 	, const TSharedPtr<INavigationToolView>& InView)
 {
 	WeakItem = InItem;

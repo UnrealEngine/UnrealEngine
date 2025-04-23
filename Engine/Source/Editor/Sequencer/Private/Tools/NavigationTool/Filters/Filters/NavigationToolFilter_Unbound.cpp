@@ -1,7 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_Unbound.h"
-#include "Sequencer.h"
 #include "Tools/NavigationTool/Filters/NavigationToolFilterCommands.h"
 #include "Tools/NavigationTool/Items/NavigationToolBinding.h"
 

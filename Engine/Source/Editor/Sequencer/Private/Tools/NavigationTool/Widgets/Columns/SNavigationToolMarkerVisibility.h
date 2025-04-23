@@ -24,7 +24,7 @@ public:
 
 	void Construct(const FArguments& InArgs
 		, const TSharedRef<FNavigationToolMarkerVisibilityColumn>& InColumn
-		, const FNavigationToolItemPtr& InItem
+		, const FNavigationToolItemRef& InItem
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
