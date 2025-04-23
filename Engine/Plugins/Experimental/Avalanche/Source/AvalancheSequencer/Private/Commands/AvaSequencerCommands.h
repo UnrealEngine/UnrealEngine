@@ -16,9 +16,7 @@ public:
 	{
 	}
 
-	virtual void RegisterCommands() override;
-
-	TSharedPtr<FUICommandInfo> AddNew;
+	virtual void RegisterCommands() override;	
 
 	TSharedPtr<FUICommandInfo> PlaySelected;
 

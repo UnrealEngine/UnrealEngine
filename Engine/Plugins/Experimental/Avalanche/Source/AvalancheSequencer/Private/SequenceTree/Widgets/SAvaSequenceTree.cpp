@@ -196,36 +196,36 @@ void SAvaSequenceTree::BindCommands(const TSharedRef<FAvaSequencer>& InSequencer
 	const FAvaSequencerCommands& AvaSequencerCommands = FAvaSequencerCommands::Get();
 
 	CommandList->MapAction(GenericCommands.Duplicate
-		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::DuplicateSequences_Execute)
-		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::DuplicateSequences_CanExecute));
+		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::DuplicateSequence_Execute)
+		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::DuplicateSequence_CanExecute));
 
 	CommandList->MapAction(GenericCommands.Delete
-		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::DeleteSequences_Execute)
-		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::DeleteSequences_CanExecute));
+		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::DeleteSequence_Execute)
+		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::DeleteSequence_CanExecute));
 
 	CommandList->MapAction(GenericCommands.Rename
 		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::RelabelSequence_Execute)
 		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::RelabelSequence_CanExecute));
 
 	CommandList->MapAction(AvaSequencerCommands.PlaySelected
-		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::PlaySequences_Execute)
-		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::PlaySequences_CanExecute));
+		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::PlaySelected_Execute)
+		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::PlaySelected_CanExecute));
 
 	CommandList->MapAction(AvaSequencerCommands.ContinueSelected
-		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ContinueSequences_Execute)
-		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ContinueSequences_CanExecute));
+		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ContinueSelected_Execute)
+		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ContinueSelected_CanExecute));
 
 	CommandList->MapAction(AvaSequencerCommands.StopSelected
-		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::StopSequences_Execute)
-		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::StopSequences_CanExecute));
+		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::StopSelected_Execute)
+		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::StopSelected_CanExecute));
 
 	CommandList->MapAction(AvaSequencerCommands.ExportSequence
-		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ExportSequences_Execute)
-		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ExportSequences_CanExecute));
+		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ExportSequence_Execute)
+		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::ExportSequence_CanExecute));
 
 	CommandList->MapAction(AvaSequencerCommands.SpawnSequencePlayer
-		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::SpawnPlayers_Execute)
-		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::SpawnPlayers_CanExecute));
+		, FExecuteAction::CreateSP(InSequencer, &FAvaSequencer::SpawnPlayer_Execute)
+		, FCanExecuteAction::CreateSP(InSequencer, &FAvaSequencer::SpawnPlayer_CanExecute));
 }
 
 TSharedRef<ITableRow> SAvaSequenceTree::OnGenerateRow(FAvaSequenceItemPtr InListItem
@@ -324,7 +324,7 @@ FReply SAvaSequenceTree::OnNewSequenceClicked()
 {
 	if (SequencerWeak.IsValid())
 	{
-		SequencerWeak.Pin()->AddSequence();
+		SequencerWeak.Pin()->AddSequence_Execute();
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();

@@ -4,7 +4,6 @@
 
 #include "AvaSceneTree.h"
 #include "Delegates/Delegate.h"
-#include "EditorSequenceNavigationDefs.h"
 #include "GameFramework/Actor.h"
 #include "IAvaRemoteControlInterface.h"
 #include "IAvaSceneInterface.h"
@@ -62,7 +61,7 @@ public:
 
 	//~ Begin IAvaSceneInterface
 	virtual ULevel* GetSceneLevel() const override;
-	virtual UAvaSceneSettings* GetSceneSettings() const override { return SceneSettings; }
+	virtual UAvaSceneSettings* GetSceneSettings() const { return SceneSettings; }
 	virtual UAvaSceneState* GetSceneState() const override { return SceneState; }
 	virtual FAvaSceneTree& GetSceneTree() override { return SceneTree; }
 	virtual const FAvaSceneTree& GetSceneTree() const override { return SceneTree; }
@@ -70,7 +69,6 @@ public:
 	virtual IAvaSequenceProvider* GetSequenceProvider() override { return this; }
 	virtual const IAvaSequenceProvider* GetSequenceProvider() const override { return this; }
 	virtual URemoteControlPreset* GetRemoteControlPreset() const override { return RemoteControlPreset; }
-	virtual FNavigationToolSaveState& GetNavigationToolSaveState() override { return NavigationToolState; }
 	//~ End IAvaSceneInterface
 
 	//~ Begin IAvaSequenceProvider
@@ -171,10 +169,6 @@ protected:
 	/** Whether the motion design mode should auto start */
 	UPROPERTY()
 	bool bAutoStartMode = true;
-
-	/** Saved Navigation Tool state to restore */
-	UPROPERTY()
-	FNavigationToolSaveState NavigationToolState;
 #endif
 
 };

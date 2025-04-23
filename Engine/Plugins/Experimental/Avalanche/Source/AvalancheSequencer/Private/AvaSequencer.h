@@ -9,50 +9,49 @@
 #include "IAvaSequencerProvider.h"
 #include "MovieSceneSequenceID.h"
 #include "Widgets/Layout/SSplitter.h"
-#include "Widgets/Views/STreeView.h"
 
 class AActor;
 class FAvaEaseCurveTool;
 class FAvaEditorSelection;
-class FAvaNavigationToolProvider;
 class FAvaSequencerAction;
 class FAvaSequencerCleanView;
+class FAvaSequencerController;
+class FAvaStaggerTool;
 class FExtender;
 class FMenuBuilder;
+class FProperty;
 class FUICommandList;
 class IAvaSequenceColumn;
 class IAvaSequencerController;
+class IPropertyHandle;
 class ISequencer;
+class ISequencerObjectChangeListener;
 class SAvaSequenceTree;
+class SBox;
 class SHeaderRow;
+class SSidebar;
+class SSidebarContainer;
 class SWidget;
 class UAvaSequence;
+class UAvaSequencerSettings;
+class UMovieScene3DTransformTrack;
 class UMovieScene;
+class UMovieSceneTrack;
 class USequencerSettings;
+class UToolMenu;
 enum class EMovieSceneTransformChannel : uint32;
 struct FAvaSequencePreset;
 struct FAvaSequencerArgs;
 struct FMovieSceneBinding;
 struct FMovieScenePossessable;
+struct FSequencerInitParams;
 struct FSidebarState;
+struct FToolMenuContext;
+template<typename ItemType> class STreeView;
 
-namespace UE
+namespace UE::Sequencer
 {
-	namespace Sequencer
-	{
-		class SOutlinerView;
-
-		namespace NavigationTool
-		{
-			class FNavigationToolAvaSequence;
-			class FNavigationToolProvider;
-		}
-	}
-
-	namespace AvaSequencer
-	{
-		class FAvaNavigationToolProvider;
-	}
+	class SOutlinerView;
 }
 
 class FAvaSequencer : public IAvaSequencer, public FEditorUndoClient, public TSharedFromThis<FAvaSequencer>
@@ -122,14 +121,38 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnViewedSequenceChanged, UAvaSequence*);
 	FOnViewedSequenceChanged& GetOnViewedSequenceChanged() { return OnViewedSequenceChanged; }
 
-	FOnSequenceAdded& OnSequenceAdded() override { return OnSequenceAddedDelegate; }
-	FOnSequenceRemoved& OnSequenceRemoved() override { return OnSequenceRemovedDelegate; }
-
 	void AddTransformKey(EMovieSceneTransformChannel InTransformChannel);
 
 	void ApplyDefaultPresetToSelection(FName InPresetName);
 	void ApplyCustomPresetToSelection(FName InPresetName);
 	void ApplyPresetToSelection(const FAvaSequencePreset& InPreset);
+
+	bool AddSequence_CanExecute() const;
+	void AddSequence_Execute();
+
+	bool DuplicateSequence_CanExecute() const;
+	void DuplicateSequence_Execute();
+
+	bool ExportSequence_CanExecute() const;
+	void ExportSequence_Execute();
+
+	bool SpawnPlayer_CanExecute() const;
+	void SpawnPlayer_Execute();
+
+	bool DeleteSequence_CanExecute() const;
+	void DeleteSequence_Execute();
+
+	bool RelabelSequence_CanExecute() const;
+	void RelabelSequence_Execute();
+
+	bool PlaySelected_CanExecute() const;
+	void PlaySelected_Execute();
+
+	bool ContinueSelected_CanExecute() const;
+	void ContinueSelected_Execute();
+
+	bool StopSelected_CanExecute() const;
+	void StopSelected_Execute();
 
 	/**
  	 * Attempts to find the best matching subobject of the given Parent Object
@@ -174,10 +197,9 @@ public:
 
 	TSharedRef<FAvaEaseCurveTool> GetEaseCurveTool() const;
 	
-	TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(const FGuid& InBindingId, UMovieSceneSequence* Sequence) const;
+	TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(const FGuid& InBindingId, class UMovieSceneSequence* Sequence) const;
 
 	//~ Begin IAvaSequencer
-
 	virtual const IAvaSequencerProvider& GetProvider() const override { return Provider; }
 	virtual TSharedRef<ISequencer> GetSequencer() const override;
 	virtual USequencerSettings* GetSequencerSettings() const override;
@@ -191,74 +213,15 @@ public:
 	virtual void OnActorsPasted(FStringView InPastedData, const TMap<FName, AActor*>& InPastedActors) override;
 	virtual void OnEditorSelectionChanged(const FAvaEditorSelection& InEditorSelection) override;
 	virtual void NotifyOnSequenceTreeChanged() override;
-	virtual const TArray<TWeakObjectPtr<UAvaSequence>>& GetRootSequences() const override;
-
 	//~ End IAvaSequencer
 
-	virtual bool CanAddSequence() const;
-	virtual UAvaSequence* AddSequence(UAvaSequence* const InParentSequence = nullptr);
-
-	virtual bool CanDuplicateSequences() const;
-	virtual void DuplicateSequences();
-
-	virtual bool CanExportSequences() const;
-	virtual void ExportSequences();
-
-	virtual bool CanSpawnPlayers() const;
-	virtual void SpawnPlayers();
-
-	virtual bool CanDeleteSequence() const;
-	virtual void DeleteSequence();
-	virtual void DeleteSequences(const TSet<UAvaSequence*>& InSequences);
-
-	virtual bool CanRelabelSequence() const;
-	virtual void RelabelSequence();
-
-	virtual bool CanPlaySequences() const;
-	virtual void PlaySequences();
-
-	virtual bool CanContinueSequences() const;
-	virtual void ContinueSequences();
-
-	virtual bool CanStopSequences() const;
-	virtual void StopSequences();
-
-	bool AddSequence_CanExecute() const;
-	void AddSequence_Execute();
-
-	bool DuplicateSequences_CanExecute() const;
-	void DuplicateSequences_Execute();
-
-	bool ExportSequences_CanExecute() const;
-	void ExportSequences_Execute();
-
-	bool SpawnPlayers_CanExecute() const;
-	void SpawnPlayers_Execute();
-
-	bool DeleteSequences_CanExecute() const;
-	void DeleteSequences_Execute();
-
-	bool RelabelSequence_CanExecute() const;
-	void RelabelSequence_Execute();
-
-	bool PlaySequences_CanExecute() const;
-	void PlaySequences_Execute();
-
-	bool ContinueSequences_CanExecute() const;
-	void ContinueSequences_Execute();
-
-	bool StopSequences_CanExecute() const;
-	void StopSequences_Execute();
-
-	//~ Begin FEditorUndoClient
-	virtual void PostUndo(bool bInSuccess) override;
-	virtual void PostRedo(bool bInSuccess) override;
+	//~ Begin FEditorUndoClient Interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 	// End of FEditorUndoClient
 
 private:
-	TArray<TSharedPtr<UE::Sequencer::NavigationTool::FNavigationToolAvaSequence>> GetSelectedSequenceItems() const;
-
-	TArray<UAvaSequence*> GetSelectedSequences() const;
+	TArray<UAvaSequence*, TInlineAllocator<1>> GetSelectedSequences() const;
 
 	TSharedPtr<UE::Sequencer::SOutlinerView> GetOutlinerView() const;
 
@@ -275,13 +238,7 @@ private:
 
 	void OnSequencerClosed(const TSharedRef<ISequencer> InSequencer);
 
-	void RegisterNavigationTool();
-	void UnregisterNavigationTool();
-
 	FOnViewedSequenceChanged OnViewedSequenceChanged;
-
-	FOnSequenceAdded OnSequenceAddedDelegate;
-	FOnSequenceRemoved OnSequenceRemovedDelegate;
 
 	IAvaSequencerProvider& Provider;
 
@@ -301,7 +258,6 @@ private:
 
 	FDelegateHandle SequencerAddTrackExtenderHandle;
 
-	// BEGIN REMOVE AFTER NAVIGATION TOOL INTEGRATION
 	TMap<FName, TSharedPtr<IAvaSequenceColumn>> SequenceColumns;
 
 	TArray<FAvaSequenceItemPtr> RootSequenceItems;
@@ -311,7 +267,6 @@ private:
 	TSharedPtr<SAvaSequenceTree> SequenceTree;
 
 	TSharedPtr<STreeView<FAvaSequenceItemPtr>> SequenceTreeView;
-	// END REMOVE AFTER NAVIGATION TOOL INTEGRATION
 
 	TSharedRef<FAvaSequencerCleanView> CleanView;
 
@@ -337,6 +292,4 @@ private:
 	TSharedPtr<FExtender> SidebarExtender;
 
 	FDelegateHandle SidebarSelectionExtenderHandle;
-
-	TSharedPtr<UE::AvaSequencer::FAvaNavigationToolProvider> NavigationToolProvider;
 };

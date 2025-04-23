@@ -7,14 +7,7 @@
 #include "Templates/SharedPointerFwd.h"
 #include "Templates/Function.h"
 
-class IAvaSceneInterface;
-class IAvaSequenceProvider;
-class IAvaSequencer;
 class IAvaSequencerController;
-class ISequencer;
-class UAvaSceneSubsystem;
-class UAvaSequencerSubsystem;
-class UWorld;
 enum class EMovieSceneTransformChannel : uint32;
 
 struct FAvaSequencerUtils
@@ -36,22 +29,4 @@ struct FAvaSequencerUtils
 	}
 
 	AVALANCHESEQUENCER_API static TSharedRef<IAvaSequencerController> CreateSequencerController();
-
-	/** @return Motion Design Sequencer World from an ISequencer */
-	static UWorld* GetSequencerWorld(const TSharedRef<ISequencer>& InSequencer);
-
-	/** @return Motion Design Sequencer Subsystem from an ISequencer */
-	static UAvaSequencerSubsystem* GetSequencerSubsystem(const TSharedRef<ISequencer>& InSequencer);
-
-	/** @return Motion Design Scene Subsystem from an ISequencer */
-	static UAvaSceneSubsystem* GetSceneSubsystem(const TSharedRef<ISequencer>& InSequencer);
-
-	/** @return Motion Design Scene Interface from an ISequencer */
-	static IAvaSceneInterface* GetSceneInterface(const TSharedRef<ISequencer>& InSequencer);
-
-	/** @return Motion Design Sequence Provider from an ISequencer */
-	static IAvaSequenceProvider* GetSequenceProvider(const TSharedRef<ISequencer>& InSequencer);
-
-	/** @return Motion Design Sequencer from an ISequencer */
-	static TSharedPtr<IAvaSequencer> GetAvaSequencer(const TSharedRef<ISequencer>& InSequencer);
 };

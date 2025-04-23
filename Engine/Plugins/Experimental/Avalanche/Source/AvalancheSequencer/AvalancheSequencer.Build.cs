@@ -26,7 +26,6 @@ public class AvalancheSequencer : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
-				"Avalanche",
 				"AvalancheCore",
 				"AvalancheEditorCore",
 				"AvalancheOutliner",
