@@ -753,7 +753,8 @@ namespace uba
 			}
 		}
 
-		StringBuffer<> disconnectResponse;
+		StringBuffer<> tempBuffer;
+		auto& disconnectResponse = tempBuffer;
 
 		if (binAsVersion && clientAgentKey != agentBinaryKey)
 		{
@@ -821,6 +822,11 @@ namespace uba
 		writer.WriteBool(m_remoteLogEnabled);
 		writer.WriteBool(m_remoteTraceEnabled);
 		writer.WriteBool(m_readIntermediateFilesCompressed);
+
+		auto& computerName = tempBuffer.Clear();
+		GetComputerNameW(computerName);
+		writer.WriteString(computerName);
+
 		WriteRemoteEnvironmentVariables(writer);
 
 		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name, info); // Must be inside lock for TraceSessionUpdate() to not include

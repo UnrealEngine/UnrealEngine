@@ -1362,6 +1362,10 @@ namespace uba
 		m_shouldSendTraceToServer = reader.ReadBool();
 		m_readIntermediateFilesCompressed = reader.ReadBool();
 
+		auto& serverName = detoursFile[0].Clear(); // reuse
+		reader.ReadString(serverName);
+		m_logger.Info(TC("Connected to server %s"), serverName.data);
+
 		if (m_shouldSendTraceToServer)
 		{
 			//if (m_detailedTrace)
