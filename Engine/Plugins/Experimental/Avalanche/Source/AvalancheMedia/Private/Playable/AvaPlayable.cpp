@@ -249,7 +249,7 @@ EAvaPlayableCommandResult UAvaPlayable::ExecuteAnimationCommand(EAvaPlaybackAnim
 	return EAvaPlayableCommandResult::Executed;
 }
 
-EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues)
+EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues, EAvaPlayableRCUpdateFlags InFlags)
 {
 	const EAvaPlayableStatus PlayableStatus = GetPlayableStatus();
 
@@ -291,37 +291,57 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 		return EAvaPlayableCommandResult::ErrorDiscard;
 	}
 
-	LatestRemoteControlValues = InRemoteControlValues;
-
 	using namespace UE::AvaPlayable::Private;
 	UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Executing RC Update."), *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
 
 	TSet<FGuid> AppliedEntities;
 	
-	// Apply special controllers that don't work just with entity values.
-	const bool bExecuteSpecialControllerBehavior = CVarExecuteSpecialRCControllerBehavior.GetValueOnGameThread();
-	const bool bUpdateControllerValues = CVarUpdateRCControllerValues.GetValueOnGameThread();
-	if (bExecuteSpecialControllerBehavior || bUpdateControllerValues)
+	if (CVarUpdateRCControllerValues.GetValueOnGameThread())
 	{
+		// Apply special controllers that don't work just with entity values.
+		const bool bExecuteSpecialControllerBehavior = CVarExecuteSpecialRCControllerBehavior.GetValueOnGameThread();
+		const bool bExecuteAllControllerBehaviors = EnumHasAnyFlags(InFlags, EAvaPlayableRCUpdateFlags::ExecuteControllerBehaviors);
+
+		TSet<FGuid> ModifiedControllers;
+
+		// Behaviors are executed only on the controller values that changed. 
+		if (bExecuteAllControllerBehaviors)
+		{
+			for (const TPair<FGuid, FAvaPlayableRemoteControlValue>& Controller : InRemoteControlValues->ControllerValues)
+			{
+				if (LatestRemoteControlValues)
+				{
+					const FAvaPlayableRemoteControlValue* FoundValue = LatestRemoteControlValues->ControllerValues.Find(Controller.Key);
+					if (!FoundValue || !FoundValue->IsSameValueAs(Controller.Value))
+					{
+						ModifiedControllers.Add(Controller.Key);
+					}
+				}
+				else
+				{
+					ModifiedControllers.Add(Controller.Key);
+				}
+			}
+		}
+		
 		TArray<URCVirtualPropertyBase*> Controllers = RemoteControlPreset->GetControllers();
 		for (URCVirtualPropertyBase* Controller : Controllers)
 		{
-			using namespace UE::AvaPlayableRemoteControl;
-			using namespace UE::RCCustomControllers;
-
-			// Texture Controller Require the Bind Behavior to be executed to setup the texture in external mode.
-			if (bExecuteSpecialControllerBehavior &&
-				GetCustomControllerTypeName(Controller) == CustomTextureControllerName)
+			if (const FAvaPlayableRemoteControlValue* ControllerValue = InRemoteControlValues->GetControllerValue(Controller->Id))
 			{
-				if (const FAvaPlayableRemoteControlValue* ControllerValue = InRemoteControlValues->GetControllerValue(Controller->Id))
+				using namespace UE::AvaPlayableRemoteControl;
+				using namespace UE::RCCustomControllers;
+
+				// Texture Controller Require the Bind Behavior to be executed to setup the texture in external mode.
+				if ((bExecuteSpecialControllerBehavior && GetCustomControllerTypeName(Controller) == CustomTextureControllerName)
+					|| (bExecuteAllControllerBehaviors && (ModifiedControllers.Contains(Controller->Id))))
 				{
 					SetValueOfController(Controller, ControllerValue->Value);
 					GetEntitiesControlledByController(RemoteControlPreset, Controller, AppliedEntities);
+					UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Updating Controller %s (with behaviors)."),
+						*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *Controller->DisplayName.ToString());
 				}
-			}
-			else if (bUpdateControllerValues)
-			{
-				if (const FAvaPlayableRemoteControlValue* ControllerValue = InRemoteControlValues->GetControllerValue(Controller->Id))
+				else
 				{
 					FScopedPushControllerBehavioursEnable PushBehaviorsEnable(Controller, /*bInBehaviorsEnabled*/ false);
 					SetValueOfController(Controller, ControllerValue->Value);
@@ -365,6 +385,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 		}
 	}
 
+	LatestRemoteControlValues = InRemoteControlValues;
 	OnRemoteControlValuesApplied();
 
 	return EAvaPlayableCommandResult::Executed;

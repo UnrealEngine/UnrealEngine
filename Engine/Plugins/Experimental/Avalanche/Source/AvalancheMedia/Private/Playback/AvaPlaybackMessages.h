@@ -457,6 +457,9 @@ struct FAvaPlaybackRemoteControlUpdateRequest : public FAvaPlaybackClientMessage
 	
 	UPROPERTY()
 	FAvaPlayableRemoteControlValues RemoteControlValues;
+	
+	UPROPERTY()
+	EAvaPlayableRCUpdateFlags UpdateFlags = EAvaPlayableRCUpdateFlags::None;
 };
 
 USTRUCT()

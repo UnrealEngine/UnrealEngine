@@ -272,7 +272,7 @@ public:
 	virtual void Tick(float DeltaTime);
 	
 	void PushAnimationCommand(const FSoftObjectPath& InSourceAssetPath, const FString& InChannelName, EAvaPlaybackAnimAction InAnimAction, const FAvaPlaybackAnimPlaySettings& InAnimSettings);
-	void PushRemoteControlValues(const FSoftObjectPath& InSourceAssetPath, const FString& InChannelName, const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues);
+	void PushRemoteControlValues(const FSoftObjectPath& InSourceAssetPath, const FString& InChannelName, const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues, EAvaPlayableRCUpdateFlags InFlags = EAvaPlayableRCUpdateFlags::None);
 
 	void SetupPlaybackNode(UAvaPlaybackNode* InPlaybackNode, bool bSelectNewNode = true);
 
@@ -440,6 +440,7 @@ protected:
 	struct FRemoteControlCommand : public FPlaybackCommand
 	{
 		TSharedRef<FAvaPlayableRemoteControlValues> Values;
+		EAvaPlayableRCUpdateFlags Flags;
 	};
 	
 	TArray<FAnimationCommand> PendingAnimationCommands;

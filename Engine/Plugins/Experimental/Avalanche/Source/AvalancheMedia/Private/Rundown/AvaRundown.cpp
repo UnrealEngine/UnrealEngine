@@ -1965,7 +1965,9 @@ bool UAvaRundown::PushRuntimeRemoteControlValues(int32 InPageId, bool bInIsPrevi
 		{
 			if (UAvaPlaybackGraph* Playback = PagePlayer->GetPlayback(InstanceIndex))
 			{
-				Playback->PushRemoteControlValues(PagePlayer->GetSourceAssetPath(InstanceIndex), PagePlayer->ChannelName, SharedRCValues);
+				// Remote Control Value (live) updates, when not part of a transition, will execute the controller behaviors on the runtime instances.
+				constexpr EAvaPlayableRCUpdateFlags UpdateFlags = EAvaPlayableRCUpdateFlags::ExecuteControllerBehaviors;
+				Playback->PushRemoteControlValues(PagePlayer->GetSourceAssetPath(InstanceIndex), PagePlayer->ChannelName, SharedRCValues, UpdateFlags);
 			}
 		}
 		bValuesPushed = true;

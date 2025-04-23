@@ -172,6 +172,16 @@ enum class EAvaPlayableTransitionEventFlags : uint8
 };
 ENUM_CLASS_FLAGS(EAvaPlayableTransitionEventFlags);
 
+/** Flags for the remote control values update command. */
+UENUM(meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EAvaPlayableRCUpdateFlags : uint8
+{
+	None = 0,
+	/** Execute Controller Behaviors */
+	ExecuteControllerBehaviors = 1 << 0
+};
+ENUM_CLASS_FLAGS(EAvaPlayableRCUpdateFlags);
+
 /*
  * Parameters used to tell a Channel its Playback Settings
  */

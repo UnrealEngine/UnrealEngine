@@ -225,7 +225,7 @@ public:
 	TArray<FSoftObjectPath> StopAllPlaybacks(bool bInUnload);
 
 	bool PushAnimationCommand(const FGuid& InInstanceId, const FSoftObjectPath& InSourcePath, const FString& InChannelName, EAvaPlaybackAnimAction InAction, const FAvaPlaybackAnimPlaySettings& InAnimSettings);
-	bool PushRemoteControlCommand(const FGuid& InInstanceId, const FSoftObjectPath& InSourcePath, const FString& InChannelName, const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues);
+	bool PushRemoteControlCommand(const FGuid& InInstanceId, const FSoftObjectPath& InSourcePath, const FString& InChannelName, const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues, EAvaPlayableRCUpdateFlags InFlags = EAvaPlayableRCUpdateFlags::None);
 	bool PushPlaybackTransitionStartCommand(UAvaPlaybackTransition* InTransitionToStart);
 
 	/** This is used on the playback server to apply any pending commands to a playback instance. */
@@ -348,6 +348,7 @@ private:
 		struct FRemoteControlCommand
 		{
 			TSharedRef<FAvaPlayableRemoteControlValues> Values;
+			EAvaPlayableRCUpdateFlags UpdateFlags;
 		};
 	
 		TArray<FAnimationCommand> AnimationCommands;

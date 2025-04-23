@@ -541,10 +541,10 @@ void UAvaPlaybackGraph::PushAnimationCommand(const FSoftObjectPath& InSourceAsse
 	PendingAnimationCommands.Add({{Timeout, InSourceAssetPath, InChannelName, FName(InChannelName)}, InAnimAction, InAnimSettings});
 }
 
-void UAvaPlaybackGraph::PushRemoteControlValues(const FSoftObjectPath& InSourceAssetPath, const FString& InChannelName, const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues)
+void UAvaPlaybackGraph::PushRemoteControlValues(const FSoftObjectPath& InSourceAssetPath, const FString& InChannelName, const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues, EAvaPlayableRCUpdateFlags InFlags)
 {
 	const FDateTime Timeout = FDateTime::UtcNow() + FTimespan::FromSeconds(10);
-	PendingRemoteControlCommands.Add({{Timeout, InSourceAssetPath, InChannelName, FName(InChannelName)}, InRemoteControlValues});
+	PendingRemoteControlCommands.Add({{Timeout, InSourceAssetPath, InChannelName, FName(InChannelName)}, InRemoteControlValues, InFlags});
 }
 
 void UAvaPlaybackGraph::SetupPlaybackNode(UAvaPlaybackNode* InPlaybackNode, bool bSelectNewNode)
@@ -714,7 +714,7 @@ void UAvaPlaybackGraph::ExecutePendingRemoteControlCommands()
 			continue;
 		}
 
-		const EAvaPlayableCommandResult Result = Playable->UpdateRemoteControlCommand(RemoteControlCommand.Values);
+		const EAvaPlayableCommandResult Result = Playable->UpdateRemoteControlCommand(RemoteControlCommand.Values, RemoteControlCommand.Flags);
 		if (Result == EAvaPlayableCommandResult::KeepPending)
 		{
 			StillPendingRemoteControlCommands.Add(RemoteControlCommand);

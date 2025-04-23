@@ -486,7 +486,7 @@ bool FAvaPlaybackManager::PushAnimationCommand(const FGuid& InInstanceId, const 
 	return bAnimationCommandPushed;
 }
 
-bool FAvaPlaybackManager::PushRemoteControlCommand(const FGuid& InInstanceId, const FSoftObjectPath& InSourcePath, const FString& InChannelName, const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues)
+bool FAvaPlaybackManager::PushRemoteControlCommand(const FGuid& InInstanceId, const FSoftObjectPath& InSourcePath, const FString& InChannelName, const TSharedRef<FAvaPlayableRemoteControlValues>& InRemoteControlValues, EAvaPlayableRCUpdateFlags InFlags)
 {
 	bool bRemoteControlValuesPushed = false;
 	if (InInstanceId.IsValid())
@@ -494,18 +494,18 @@ bool FAvaPlaybackManager::PushRemoteControlCommand(const FGuid& InInstanceId, co
 		// Check if we have the entry directly in the map. Rundown path.
 		if (const TSharedPtr<FAvaPlaybackInstance> PlaybackInstance = FindPlaybackInstance(InInstanceId, InSourcePath, InChannelName))
 		{
-			PlaybackInstance->GetPlayback()->PushRemoteControlValues(InSourcePath, InChannelName, InRemoteControlValues);
+			PlaybackInstance->GetPlayback()->PushRemoteControlValues(InSourcePath, InChannelName, InRemoteControlValues, InFlags);
 			bRemoteControlValuesPushed = true;
 		}
 	}
 	else
 	{
 		// If we had a playback asset (not from the rundown path), check if it is present in one of the playback instances.
-		ForAllPlaybackInstances([InSourcePath, InChannelName, InRemoteControlValues, &bRemoteControlValuesPushed](FAvaPlaybackInstance& InPlaybackInstance)
+		ForAllPlaybackInstances([InSourcePath, InChannelName, InRemoteControlValues, &bRemoteControlValuesPushed, InFlags](FAvaPlaybackInstance& InPlaybackInstance)
 		{
 			if (InPlaybackInstance.GetPlayback()->HasPlayerNodeForSourceAsset(InSourcePath))
 			{
-				InPlaybackInstance.GetPlayback()->PushRemoteControlValues(InSourcePath, InChannelName, InRemoteControlValues);
+				InPlaybackInstance.GetPlayback()->PushRemoteControlValues(InSourcePath, InChannelName, InRemoteControlValues, InFlags);
 				bRemoteControlValuesPushed = true;
 			}
 		});
@@ -514,7 +514,7 @@ bool FAvaPlaybackManager::PushRemoteControlCommand(const FGuid& InInstanceId, co
 	if (!bRemoteControlValuesPushed && bEnablePlaybackCommandsBuffering)
 	{
 		FString CommandBufferKey = MakeCommandBufferKey(InInstanceId, InSourcePath, InChannelName);
-		GetOrCreatePlaybackCommandBuffers(MoveTemp(CommandBufferKey)).RemoteControlCommands.Add({InRemoteControlValues});
+		GetOrCreatePlaybackCommandBuffers(MoveTemp(CommandBufferKey)).RemoteControlCommands.Add({InRemoteControlValues, InFlags});
 	}
 	return bRemoteControlValuesPushed;
 }
@@ -542,7 +542,7 @@ void FAvaPlaybackManager::ApplyPendingCommands(UAvaPlaybackGraph* InPlaybackObje
 		}
 		for (const FPlaybackObjectCommandBuffers::FRemoteControlCommand& RCCommand : Commands->RemoteControlCommands)
 		{
-			InPlaybackObject->PushRemoteControlValues(InSourcePath, InChannelName, RCCommand.Values);
+			InPlaybackObject->PushRemoteControlValues(InSourcePath, InChannelName, RCCommand.Values, RCCommand.UpdateFlags);
 		}
 		PlaybackObjectCommandBuffers.Remove(CommandBufferKey);
 	}

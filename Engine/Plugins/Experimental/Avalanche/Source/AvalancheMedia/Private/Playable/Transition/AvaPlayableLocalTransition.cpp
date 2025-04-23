@@ -332,7 +332,8 @@ bool UAvaPlayableLocalTransition::Start()
 	{
 		if (EnterPlayableValues.IsValidIndex(ArrayIndex) && EnterPlayableValues[ArrayIndex].IsValid() && !IsPlayingPlayable(Playable))
 		{
-			Playable->UpdateRemoteControlCommand(EnterPlayableValues[ArrayIndex].ToSharedRef());
+			// Note: we are still not running the controller behaviors when updating RC from a transition.
+			Playable->UpdateRemoteControlCommand(EnterPlayableValues[ArrayIndex].ToSharedRef(), EAvaPlayableRCUpdateFlags::None);
 		}
 
 		if (bIsPreviewFrameTransition || !Helper.AddTransitionBehaviorInstance(Playable, EAvaPlayableTransitionEntryRole::Enter))

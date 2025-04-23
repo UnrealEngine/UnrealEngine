@@ -93,7 +93,7 @@ bool UAvaPlayableLibrary::UpdatePlayableRemoteControlValues(const UObject* InWor
 
 			if (const TSharedPtr<FAvaPlayableRemoteControlValues> RemoteControlValues = Transition->GetValuesForPlayable(Playable, bIsEnterPlayable))
 			{
-				if (Playable->UpdateRemoteControlCommand(RemoteControlValues.ToSharedRef()) == EAvaPlayableCommandResult::Executed)
+				if (Playable->UpdateRemoteControlCommand(RemoteControlValues.ToSharedRef(), EAvaPlayableRCUpdateFlags::ExecuteControllerBehaviors) == EAvaPlayableCommandResult::Executed)
 				{
 					return true;
 				}

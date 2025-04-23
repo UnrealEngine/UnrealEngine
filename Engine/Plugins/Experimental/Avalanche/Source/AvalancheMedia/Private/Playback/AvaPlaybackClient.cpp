@@ -399,13 +399,15 @@ void FAvaPlaybackClient::RequestAnimAction(const FGuid& InInstanceId, const FSof
 
 void FAvaPlaybackClient::RequestRemoteControlUpdate(const FGuid& InInstanceId, const FSoftObjectPath& InAssetPath,
 														 const FString& InChannelName,
-														 const FAvaPlayableRemoteControlValues& InRemoteControlValues)
+														 const FAvaPlayableRemoteControlValues& InRemoteControlValues,
+														 EAvaPlayableRCUpdateFlags InFlags)
 {
 	FAvaPlaybackRemoteControlUpdateRequest* Request = FMessageEndpoint::MakeMessage<FAvaPlaybackRemoteControlUpdateRequest>();
 	Request->InstanceId = InInstanceId;
 	Request->AssetPath = InAssetPath;
 	Request->ChannelName = InChannelName;
 	Request->RemoteControlValues = InRemoteControlValues;
+	Request->UpdateFlags = InFlags;
 
 	if (!InAssetPath.IsValid())
 	{
