@@ -115,19 +115,6 @@ FIPv4Endpoint MakeMulticastAddressFromSourceNumber(uint8 InSourceNumber, uint16 
 	return FIPv4Endpoint(FIPv4Address(235, 135, 1, SourceNumber), InPortNumber);
 }
 
-/**
- * Makes an interim camera label based on the OpenTrackIO Source Number.
- * Useful when the producer hasn't sent static camera data yet.
- *
- * @param InSourceNumber OpenTrackIO Source Number to insert into the subject name.
- * 
- * @return FString In the form "OpenTrackIO_<SourceNumber>".
- */
-FString MakeInterimCameraLabelFromSourceNumber(uint8 InSourceNumber)
-{
-	return FString::Printf(TEXT("OpenTrackIO_%03u"), InSourceNumber);
-}
-
 }
 
 FLiveLinkOpenTrackIOSource::FLiveLinkOpenTrackIOSource(FLiveLinkOpenTrackIOConnectionSettings InConnectionSettings)
@@ -356,40 +343,31 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 		Client->PushSubjectStaticData_AnyThread({ SourceGuid, SubjectName }, ULiveLinkLensRole::StaticClass(), MoveTemp(*StaticData));
 
 		// Remove the interim live link subject, if any.
-		if (!DefaultSubjectName.IsNone())
+		if (!Cache->DefaultSubjectName.IsNone())
 		{
-			Client->RemoveSubject_AnyThread({ SourceGuid, DefaultSubjectName });
-			DefaultSubjectName = NAME_None;
+			Client->RemoveSubject_AnyThread({ SourceGuid, Cache->DefaultSubjectName });
+			Cache->DefaultSubjectName = NAME_None;
 		}
 	}
 	else
 	{
-		// If no static camera data has arrived, we add an interim one named after the OpenTrackIO Source Number to support producers
-		// that do not send this information. If valid static camera data arrives later, the interim live link subject will be removed
+		// If no static camera data has arrived, we add an interim live link subject named after the OpenTrackIO Source Number
+		// to support producers that do not send this information. If valid static camera data arrives later, it will be removed
 		// and replaced with the new one.
-		if (!Cache->StaticCameras.Num())
+		if (!Cache->StaticCameras.Num() && Cache->DefaultSubjectName.IsNone())
 		{
-			using namespace UE::LiveLinkOpenTrackIO::Private;
+			StaticData = Cache->MakeStaticData(InData);
+			check(StaticData.IsSet());
 
-			FLiveLinkOpenTrackIOData InterimCameraData = InData;
+			// This is where the interim subject name is created and stored in the Cache's DefaultSubjectName.
+			Cache->DefaultSubjectName = FName(FString::Printf(TEXT("OpenTrackIO_%03u"), ConnectionSettings.SourceNumber));
 
-			InterimCameraData.Static.Camera.Label = MakeInterimCameraLabelFromSourceNumber(ConnectionSettings.SourceNumber);
-			InterimCameraData.Static.Camera.Make = "N/A";
-			InterimCameraData.Static.Camera.Model = "N/A";
-			InterimCameraData.Static.Camera.SerialNumber = "N/A";
-
-			StaticData = Cache->TryAddCamera(InterimCameraData);
-
-			if (ensure(StaticData.IsSet())) // Should not fail since we populated the static camera data.
-			{
-				DefaultSubjectName = Cache->GetSubjectNameFromData(InterimCameraData);
-
-				Client->PushSubjectStaticData_AnyThread({ SourceGuid, DefaultSubjectName }, ULiveLinkLensRole::StaticClass(), MoveTemp(*StaticData));
-			}
+			Client->PushSubjectStaticData_AnyThread({ SourceGuid, Cache->DefaultSubjectName }, ULiveLinkLensRole::StaticClass(), MoveTemp(*StaticData));
 		}
 	}
 
 	TArray<FSubjectAndFrameDataTuple> FrameData = Cache->TryReadFrameData(InData);
+
 	/**
 	 * This loop will consume the data in FrameData and move it into the Live Link thread. You should consider the data invalid
 	 * after this loop completes.

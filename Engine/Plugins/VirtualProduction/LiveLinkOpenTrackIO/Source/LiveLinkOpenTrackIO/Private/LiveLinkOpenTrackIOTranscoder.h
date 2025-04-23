@@ -20,6 +20,10 @@ struct FLiveLinkOpenTrackIOCache
 	TMap<FName, FLiveLinkOpenTrackIOStaticCamera> StaticCameras;
 	TMap<FName, FLiveLinkOpenTrackIOStaticLens>   StaticLenses;
 
+	/** Subject name to use if it fails to make one from the data. */
+	FName DefaultSubjectName;
+
+	/** Constructs a subject name from the given data. */
 	FName GetSubjectNameFromData(const FLiveLinkOpenTrackIOData& Data);
 	
 	/**
@@ -27,6 +31,9 @@ struct FLiveLinkOpenTrackIOCache
 	 * struct is returned.
 	 */
 	TOptional<FLiveLinkStaticDataStruct> TryAddCamera(const FLiveLinkOpenTrackIOData& StaticData);
+
+	/** Create Live Link static data from the OpenTrackIO data */
+	FLiveLinkStaticDataStruct MakeStaticData(const FLiveLinkOpenTrackIOData& StaticData);
 
 	/**
 	 * Attempt to read the per-frame data for the given OpenTrackIO sample. If valid data is present then a constructed frame data will be provided

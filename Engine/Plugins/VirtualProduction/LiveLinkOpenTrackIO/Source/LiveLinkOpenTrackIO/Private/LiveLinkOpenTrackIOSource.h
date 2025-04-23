@@ -192,7 +192,4 @@ private:
 
 	/** Counter to track the number of inbound OpenTrackIO packets received. */
 	std::atomic<uint64> OpenTrackIOPacketCount = 0;
-	
-	/** Default subject name, used while no static camera data has arrived */
-	FName DefaultSubjectName;
 };
