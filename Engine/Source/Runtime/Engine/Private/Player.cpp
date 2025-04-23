@@ -17,7 +17,7 @@
 #include "GameFramework/CheatManager.h"
 #include "GameFramework/GameStateBase.h"
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Player)
 
