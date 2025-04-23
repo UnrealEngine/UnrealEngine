@@ -4,12 +4,14 @@
 
 #include "Modules/ModuleInterface.h"
 
+#include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Logging/LogMacros.h"
 
 class IMediaStreamPlayer;
 enum class EMediaStreamPlaybackState : uint8;
+struct FCanLoadMap;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMediaStream, Log, All);
 
@@ -29,4 +31,13 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 	//~ End IModuleInterface
+
+#if WITH_EDITOR
+protected:
+	bool bIsMapLoading;
+
+	void OnMapLoad(const FString& InFilename, FCanLoadMap& OutCanLoadMap);
+
+	void OnMapOpened(const FString& InFilename, bool bInTemplate);
+#endif
 };
