@@ -76,8 +76,8 @@ public:
 	//~ End UComputeDataProvider Interface
 
 private:
-	void InitFromLandscape(ALandscape* InLandscape, const FBox& Bounds);
-	void InitializeRuntimeVirtualTextures(ALandscape* InLandscape);
+	void InitFromLandscape(ALandscape* InLandscape, const FBox& Bounds, bool bAllowSampleVirtualTexture, bool bAllowSampleVirtualTextureNormal);
+	void InitializeRuntimeVirtualTextures(ALandscape* InLandscape, bool bAllowSampleVirtualTextureNormal);
 	void InitializeFromLandscapeCollision(ALandscape* InLandscape, const FBox& Bounds);
 
 private:
@@ -91,7 +91,6 @@ private:
 	TObjectPtr<const URuntimeVirtualTexture> NormalVirtualTexture = nullptr;
 
 	TSharedPtr<FPCGLandscapeResource> Resource;
-	bool bCanSampleVirtualTextures = false;
 	bool bBaseColorSRGB = false;
 	PCGVirtualTextureCommon::EBaseColorUnpackType BaseColorVirtualTextureUnpackType = PCGVirtualTextureCommon::EBaseColorUnpackType::None;
 	ERuntimeVirtualTextureMaterialType NormalVirtualTextureMode = ERuntimeVirtualTextureMaterialType::Count;

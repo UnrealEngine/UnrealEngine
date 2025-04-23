@@ -37,6 +37,17 @@ struct FPCGLandscapeDataProps
 	/** Controls whether the component coordinates will be added the point as attributes ('CoordinateX', 'CoordinateY') */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bGetComponentCoordinates = false;
+
+	/** Controls whether the landscape will try to sample from the landscape virtual textures (if they exist). Only relevant to GPU sampling. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = GPU, meta = (PCG_Overridable))
+	bool bSampleVirtualTextures = true;
+
+	/**
+	 * Controls whether the landscape will try to sample normals from a normals virtual texture (if it exists), otherwise computes normals from multiple height samples. Only relevant to GPU sampling.
+	 * Note that normal virtual textures may be detail normals and not match the actual landscape surface normals, so enable this with caution. Requires bSampleVirtualTextures to be true.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = GPU, meta = (PCG_Overridable, EditCondition = "bSampleVirtualTextures", EditConditionHides))
+	bool bSampleVirtualTextureNormals = false;
 };
 
 /**
@@ -84,6 +95,8 @@ public:
 	TArray<TSoftObjectPtr<ALandscapeProxy>> Landscapes;
 
 	bool IsUsingMetadata() const { return DataProps.bGetLayerWeights; }
+	bool CanSampleVirtualTextures() const { return DataProps.bSampleVirtualTextures; }
+	bool CanSampleVirtualTextureNormals() const { return CanSampleVirtualTextures() && DataProps.bSampleVirtualTextureNormals; }
 
 protected:
 	/** Returns the landscape info associated to the first landscape that contains the given position

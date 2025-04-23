@@ -31,6 +31,10 @@ struct FPCGVirtualTexturePrimingInfo
 	/** Largest grid on which this virtual texture is sampled. */
 	UPROPERTY(EditAnywhere, Category = "")
 	EPCGHiGenGrid Grid = EPCGHiGenGrid::Grid32;
+
+	/** Desired world size (cm) of a texel in the primed virtual texture. Determines what mip level will be primed. */
+	UPROPERTY(EditAnywhere, Category = "", meta = (ClampMin=0.1))
+	float WorldTexelSize = 100.0f;
 };
 
 /**

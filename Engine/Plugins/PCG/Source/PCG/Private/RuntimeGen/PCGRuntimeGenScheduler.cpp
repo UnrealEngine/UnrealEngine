@@ -34,6 +34,7 @@
 namespace PCGRuntimeGenSchedulerConstants
 {
 	const FString PooledPartitionActorName = TEXT("PCGRuntimePartitionGridActor_POOLED");
+	static constexpr float MinWorldVirtualTextureTexelSize = 0.1;
 }
 
 namespace PCGRuntimeGenSchedulerHelpers
@@ -98,7 +99,7 @@ namespace PCGRuntimeGenSchedulerHelpers
 
 	static TAutoConsoleVariable<bool> CVarEnableVirtualTexturePriming(
 		TEXT("pcg.VirtualTexturePriming.Enable"),
-		false,
+		true,
 		TEXT("Enable priming of virtual textures for PCG Components which request it."));
 
 	static TAutoConsoleVariable<bool> CVarDebugDrawTexturePrimingBounds(
@@ -986,7 +987,7 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 
 		for (const FPCGVirtualTexturePrimingInfo* PrimingInfo : PrimingInfos)
 		{
-			if (!PrimingInfo || !PrimingInfo->VirtualTexture)
+			if (!PrimingInfo || !PrimingInfo->VirtualTexture || PrimingInfo->WorldTexelSize < PCGRuntimeGenSchedulerConstants::MinWorldVirtualTextureTexelSize)
 			{
 				continue;
 			}
@@ -1014,28 +1015,38 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 					}
 
 					FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
+
 					if (OriginalComponent->Use2DGrid())
 					{
 						GenSourcePosition.Z = OriginalComponentBounds.GetCenter().Z;
 					}
+
 					const FSphere PrimingBounds = FSphere(GenSourcePosition, PrimingRadius);
 
-					const FBox OverlapBox = OriginalComponentBounds.Overlap(FBox(PrimingBounds));
-					if (OverlapBox.GetVolume() > 0)
+					if (OriginalComponentBounds.Intersect(FBox(PrimingBounds)))
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(RequestVirtualTexturePreload);
 
-						VirtualTextureComponent->RequestPreload(PrimingBounds, /*Level=*/0);
+						const double BoundsMaxExtent = FMath::Max(VirtualTextureComponent->Bounds.BoxExtent.X, VirtualTextureComponent->Bounds.BoxExtent.Y);
+						const int32 VirtualTextureSizeTexels = FMath::Max(1, PrimingInfo->VirtualTexture->GetSize());
+						const int32 SizeTexelsLog2 = FMath::FloorLog2(VirtualTextureSizeTexels);
+						const int32 RequestedNumTexels = FMath::Max(1, BoundsMaxExtent / PrimingInfo->WorldTexelSize);
+						const int32 RequestedTexelsLog2 = FMath::FloorLog2(RequestedNumTexels);
+						const int32 MipLevel = FMath::Max(0, SizeTexelsLog2 - RequestedTexelsLog2);
+
+						VirtualTextureComponent->RequestPreload(PrimingBounds, MipLevel);
 
 						if (PCGRuntimeGenSchedulerHelpers::CVarDebugDrawTexturePrimingBounds.GetValueOnAnyThread())
 						{
 							check(World);
 
-							DrawDebugSphere(World,
-								PrimingBounds.Center,
-								PrimingBounds.W,
-								8,
-								FColor::Red,
+							DrawDebugCylinder(
+								World,
+								FVector(GenSourcePosition.X, GenSourcePosition.Y, OriginalComponentBounds.Min.Z),
+								FVector(GenSourcePosition.X, GenSourcePosition.Y, OriginalComponentBounds.Max.Z),
+								/*Radius=*/PrimingBounds.W,
+								/*Segments=*/8,
+								/*Color=*/FColor::Red,
 								/*bPersistentLines=*/false,
 								/*LifeTime=*/0.02f);
 						}
