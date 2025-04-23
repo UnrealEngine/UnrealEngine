@@ -362,7 +362,7 @@ bool FPCGCopyAttributeTests_Params_SingleValue::RunTest(const FString& Parameter
 	check(InputAttribute && OutputAttribute);
 
 	UTEST_EQUAL("Output Attribute default value is the same as default of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
-	UTEST_EQUAL("Output Attribute has the same value as Input Attribute for entry 0", OutputAttribute->GetValueFromItemKey(PCGMetadataEntryKey(0)), InputAttribute->GetValueFromItemKey(PCGMetadataEntryKey(0)));
+	UTEST_EQUAL("Output Attribute has the same value as Input Attribute for entry 0", OutputAttribute->GetValueFromItemKey(PCGFirstEntryKey), InputAttribute->GetValueFromItemKey(PCGFirstEntryKey));
 
 	return true;
 }
@@ -738,7 +738,7 @@ bool FPCGCopyAttributeTests_MultiDomain_CopyAll_DataToData::RunTest(const FStrin
 	check(Attribute);
 
 	UTEST_EQUAL("Target Attribute default value is the same as default value of Source Attribute", Attribute->GetValueFromItemKey(PCGInvalidEntryKey), SourceAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
-	UTEST_EQUAL("Target Attribute value is the same as value of Source Attribute", Attribute->GetValueFromItemKey(PCGMetadataEntryKey(0)), SourceAttribute->GetValueFromItemKey(PCGMetadataEntryKey(0)));
+	UTEST_EQUAL("Target Attribute value is the same as value of Source Attribute", Attribute->GetValueFromItemKey(PCGFirstEntryKey), SourceAttribute->GetValueFromItemKey(PCGFirstEntryKey));
 	
 	return true;
 }
@@ -796,7 +796,7 @@ bool FPCGCopyAttributeTests_MultiDomain_CopyAll_AllToAll::RunTest(const FString&
 	check(Attribute);
 
 	UTEST_EQUAL("Target Attribute default value is the same as default value of Source Attribute", Attribute->GetValueFromItemKey(PCGInvalidEntryKey), SourceAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
-	UTEST_EQUAL("Target Attribute value is the same as value of Source Attribute", Attribute->GetValueFromItemKey(PCGMetadataEntryKey(0)), SourceAttribute->GetValueFromItemKey(PCGMetadataEntryKey(0)));
+	UTEST_EQUAL("Target Attribute value is the same as value of Source Attribute", Attribute->GetValueFromItemKey(PCGFirstEntryKey), SourceAttribute->GetValueFromItemKey(PCGFirstEntryKey));
 
 	const FPCGMetadataAttribute<double>* ExistingElementsAttribute = ElementsDomain->GetConstTypedAttribute<double>(TEXT("MyAttr"));
 	UTEST_NOT_NULL("Existing attribute is still there in the output elements metadata domain", ExistingElementsAttribute);
@@ -902,7 +902,7 @@ bool FPCGCopyAttributeTests_MultiDomain_CopyAll_ElementsToData::RunTest(const FS
 
 	check(InputAttribute && OutputAttribute);
 
-	UTEST_EQUAL("Output Attribute default value is the same as the first value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(0));
+	UTEST_EQUAL("Output Attribute default value is the same as default of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
 	UTEST_EQUAL("Output Attribute value is the same as value of Input Attribute", OutputAttribute->GetValueFromItemKey(0), InputAttribute->GetValueFromItemKey(0));
 	
 	return true;

@@ -362,7 +362,7 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 				continue;
 			}
 
-			if (!HeightAccessor->Get<double>(ModuleHeight, FPCGAttributeAccessorKeysEntries(PCGInvalidEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+			if (!HeightAccessor->Get<double>(ModuleHeight, FPCGAttributeAccessorKeysEntries(PCGFirstEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 			{
 				PCGLog::Metadata::LogFailToGetAttributeError(Selector, InContext);
 				continue;
@@ -417,7 +417,7 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);
 			}
 			// Otherwise, get the value, if it fails, the attribute wasn't compatible
-			else if (!SeedAccessor->Get(Parameters.AdditionalSeed, FPCGAttributeAccessorKeysEntries(PCGInvalidEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+			else if (!SeedAccessor->Get(Parameters.AdditionalSeed, FPCGAttributeAccessorKeysEntries(PCGFirstEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 			{
 				PCGLog::Metadata::LogFailToGetAttributeError<int32>(Selector, SeedAccessor.Get(), InContext);
 			}
@@ -427,7 +427,7 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			const FPCGAttributePropertyInputSelector Selector = Settings->GrammarSelection.GrammarAttribute.CopyAndFixLast(InputPolyLineData);
 			const TUniquePtr<const IPCGAttributeAccessor> GrammarAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPolyLineData, Selector);
-			const FPCGAttributeAccessorKeysEntries Keys(PCGInvalidEntryKey);
+			const FPCGAttributeAccessorKeysEntries Keys(PCGFirstEntryKey);
 			if (!GrammarAccessor)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);

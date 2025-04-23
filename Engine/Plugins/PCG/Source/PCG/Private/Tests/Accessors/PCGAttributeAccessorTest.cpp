@@ -593,7 +593,7 @@ bool FPCGAttributeAccessorSingleSetPointsTest::RunTest(const FString& Parameters
 	// Points should not have a different entry key, if it was not invalid in the first place
 	if (!TestEqual("Point 0 should have entry 2", MetadataEntryRange[0], PCGMetadataEntryKey(2))
 		|| !TestEqual("Point 1 should have entry 1", MetadataEntryRange[1], PCGMetadataEntryKey(1))
-		|| !TestEqual("Point 2 should have entry 0", MetadataEntryRange[2], PCGMetadataEntryKey(0)))
+		|| !TestEqual("Point 2 should have entry 0", MetadataEntryRange[2], PCGFirstEntryKey))
 	{
 		return false;
 	}
@@ -634,7 +634,7 @@ bool FPCGAttributeAccessorSetRangePointsTest::RunTest(const FString& Parameters)
 	// Points should not have a different entry key, if it was not invalid in the first place
 	if (!TestEqual("Point 0 should have entry 2", MetadataEntryRange[0], PCGMetadataEntryKey(2))
 		|| !TestEqual("Point 1 should have entry 1", MetadataEntryRange[1], PCGMetadataEntryKey(1))
-		|| !TestEqual("Point 2 should have entry 0", MetadataEntryRange[2], PCGMetadataEntryKey(0)))
+		|| !TestEqual("Point 2 should have entry 0", MetadataEntryRange[2], PCGFirstEntryKey))
 	{
 		return false;
 	}

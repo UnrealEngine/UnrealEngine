@@ -132,7 +132,7 @@ PCGGrammar::FTokenizedGrammar FPCGSubdivisionBaseElement::GetTokenizedGrammar(FP
 			return {};
 		}
 
-		if (!Accessor->Get(Grammar, FPCGAttributeAccessorKeysEntries(PCGInvalidEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+		if (!Accessor->Get(Grammar, FPCGAttributeAccessorKeysEntries(PCGFirstEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 		{
 			PCGLog::Metadata::LogFailToGetAttributeError<FString>(Selector, Accessor.Get(), InContext);
 			return {};

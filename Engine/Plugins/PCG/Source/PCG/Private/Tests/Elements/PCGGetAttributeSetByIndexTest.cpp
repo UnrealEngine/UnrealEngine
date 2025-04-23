@@ -68,11 +68,11 @@ bool FPCGGetAttributeSetByIndexTest_Basic::RunTest(const FString& Parameters)
 
 	check(OutDoubleAttr && OutIntAttr);
 
-	UTEST_EQUAL("Double attribute first entry", OutDoubleAttr->GetValueFromItemKey(PCGMetadataEntryKey(0)), 2.0);
-	UTEST_EQUAL("Double attribute default value was set to the first entry", OutDoubleAttr->GetValueFromItemKey(PCGInvalidEntryKey), 2.0);
+	UTEST_EQUAL("Double attribute first entry", OutDoubleAttr->GetValueFromItemKey(PCGFirstEntryKey), 2.0);
+	UTEST_EQUAL("Double attribute default value was not changed", OutDoubleAttr->GetValueFromItemKey(PCGInvalidEntryKey), 0.0);
 
-	UTEST_EQUAL("Int attribute first entry", OutIntAttr->GetValueFromItemKey(PCGMetadataEntryKey(0)), 3);
-	UTEST_EQUAL("Int attribute default value was set to the first entry", OutIntAttr->GetValueFromItemKey(PCGInvalidEntryKey), 3);
+	UTEST_EQUAL("Int attribute first entry", OutIntAttr->GetValueFromItemKey(PCGFirstEntryKey), 3);
+	UTEST_EQUAL("Int attribute default value was not changed", OutIntAttr->GetValueFromItemKey(PCGInvalidEntryKey), 0);
 
 	return true;
 }

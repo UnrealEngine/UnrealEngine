@@ -162,7 +162,7 @@ public:
 			}
 			else if (!bSupportsMultiEntries && ensure(EntriesToSet.Num() == 1))
 			{
-				*(EntriesToSet[0]) = PCGMetadataEntryKey(0);
+				*(EntriesToSet[0]) = PCGFirstEntryKey;
 			}
 		}
 

@@ -192,7 +192,7 @@ namespace PCGMetadataHelpers
 				if (FPCGMetadataAttributeBase* NewAttr = TargetMetadataDomain->CopyAttribute(SourceAttribute, LocalDestinationAttribute.Name, /*bKeepParent=*/false, /*bCopyEntries=*/bCopyEntries, /*bCopyValues=*/true))
 				{
 					// And finally, we create our source and target keys, to get all the metadata entry keys, to remap if we are not the same origin and that we have multiple entries.
-					if (!bCopyEntries && bSourceSupportsMultiEntries)
+					if (!bCopyEntries)
 					{
 						TUniquePtr<const IPCGAttributeAccessorKeys> SourceKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SourceData, InputSource);
 						TUniquePtr<IPCGAttributeAccessorKeys> TargetKeys = PCGAttributeAccessorHelpers::CreateKeys(TargetData, OutputTarget);
@@ -205,8 +205,10 @@ namespace PCGMetadataHelpers
 							TArray<const PCGMetadataEntryKey*> AllSourceEntryKeysPtr;
 							TArray<PCGMetadataEntryKey*> AllTargetEntryKeysPtr;
 
-							AllSourceEntryKeysPtr.SetNumUninitialized(FMath::Min(SourceKeys->GetNum(), TargetKeys->GetNum()));
-							AllTargetEntryKeysPtr.SetNumUninitialized(TargetKeys->GetNum());
+							int32 NumTargetKeys = bSourceSupportsMultiEntries ? TargetKeys->GetNum() : 1;
+
+							AllSourceEntryKeysPtr.SetNumUninitialized(FMath::Min(SourceKeys->GetNum(), NumTargetKeys));
+							AllTargetEntryKeysPtr.SetNumUninitialized(NumTargetKeys);
 
 							if (SourceKeys->GetKeys<PCGMetadataEntryKey>(0, AllSourceEntryKeysPtr) && TargetKeys->GetKeys<PCGMetadataEntryKey>(0, AllTargetEntryKeysPtr))
 							{
@@ -240,7 +242,7 @@ namespace PCGMetadataHelpers
 								for (int EntryIndex = 0; EntryIndex < AllTargetEntryKeysPtr.Num(); ++EntryIndex)
 								{
 									PCGMetadataEntryKey& EntryKey = *AllTargetEntryKeysPtr[EntryIndex];
-									if (EntryKey == PCGInvalidEntryKey || (EntryKey < TargetMetadataDomain->GetItemKeyCountForParent()))
+									if (EntryKey == PCGInvalidEntryKey || (bSourceSupportsMultiEntries && EntryKey < TargetMetadataDomain->GetItemKeyCountForParent()))
 									{
 										AllTargetEntryKeysPtrTemp.Add(&EntryKey);
 									}
@@ -253,18 +255,8 @@ namespace PCGMetadataHelpers
 								}
 
 								NewAttr->SetValuesFromValueKeys(AllTargetEntryKeysPtr, FinalValueKeys, /*bResetValueOnDefaultValueKey=*/true);
-
-								// To keep the previous behavior for single value attributes, we force the copied attribute to have its default value set to the first entry (only done if there is just a single valid entry key).
-								if (AllSourceEntryKeys.Num() == 1 && AllSourceEntryKeys[0] != PCGInvalidEntryKey)
-								{
-									NewAttr->SetDefaultValueToFirstEntry();
-								}
 							}
 						}
-					}
-					else if (!bCopyEntries && !bSourceSupportsMultiEntries)
-					{
-						NewAttr->SetDefaultValueToFirstEntry();
 					}
 				}
 				else

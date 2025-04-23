@@ -67,16 +67,13 @@ void FPCGAttributeAccessorKeysEntries::InitializeFromMetadata(const FPCGMetadata
 	}
 
 	check(ExtractedEntries.IsEmpty());
-
-	const PCGMetadataEntryKey ItemKeyLowerBound = Metadata->GetItemKeyCountForParent();
 	const PCGMetadataEntryKey ItemKeyUpperBound = Metadata->GetItemCountForChild();
-	const int64 Count = ItemKeyUpperBound - ItemKeyLowerBound;
 
-	if (Count > 0)
+	if (ItemKeyUpperBound > 0)
 	{
-		ExtractedEntries.Reserve(Count);
+		ExtractedEntries.Reserve(ItemKeyUpperBound);
 
-		for (PCGMetadataEntryKey Entry = ItemKeyLowerBound; Entry < ItemKeyUpperBound; ++Entry)
+		for (PCGMetadataEntryKey Entry = 0; Entry < ItemKeyUpperBound; ++Entry)
 		{
 			ExtractedEntries.Add(Entry);
 		}

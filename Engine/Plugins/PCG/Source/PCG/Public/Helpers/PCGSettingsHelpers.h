@@ -69,7 +69,7 @@ namespace PCGSettingsHelpers
 			using PropertyType = decltype(Dummy);
 
 			// Override were using the first entry (0) by default.
-			FPCGAttributeAccessorKeysEntries FirstEntry(PCGMetadataEntryKey(0));
+			FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
 
 			if (!AttributeAccessor->Get<T>(OutValue, FirstEntry, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible))
 			{

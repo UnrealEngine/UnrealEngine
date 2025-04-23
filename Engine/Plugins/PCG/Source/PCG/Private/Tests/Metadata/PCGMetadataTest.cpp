@@ -242,7 +242,7 @@ bool FPCGMetadataTest_TwoAddEntryToData::RunTest(const FString& Parameters)
 	}
 
 	UTEST_EQUAL("Just have a single entry", ParamMetadataDomain->GetItemCountForChild(), 1);
-	UTEST_EQUAL("Entry has the latest value", Attribute->GetValueFromItemKey(PCGMetadataEntryKey(0)), 1);
+	UTEST_EQUAL("Entry has the latest value", Attribute->GetValueFromItemKey(PCGFirstEntryKey), 1);
 	
 	return true;
 }
@@ -264,7 +264,7 @@ bool FPCGMetadataTest_AddEntriesToData::RunTest(const FString& Parameters)
 	Attribute->SetValues(NewKeys, Values);
 
 	UTEST_EQUAL("Just have a single entry", ParamMetadataDomain->GetItemCountForChild(), 1);
-	UTEST_EQUAL("Entry has the latest value", Attribute->GetValueFromItemKey(PCGMetadataEntryKey(0)), Values[1]);
+	UTEST_EQUAL("Entry has the latest value", Attribute->GetValueFromItemKey(PCGFirstEntryKey), Values[1]);
 	
 	return true;
 }
@@ -288,7 +288,7 @@ bool FPCGMetadataTest_AddEntriesInPlaceToData::RunTest(const FString& Parameters
 	Attribute->SetValues(Keys, Values);
 
 	UTEST_EQUAL("Just have a single entry", ParamMetadataDomain->GetItemCountForChild(), 1);
-	UTEST_EQUAL("Entry has the latest value", Attribute->GetValueFromItemKey(PCGMetadataEntryKey(0)), Values[1]);
+	UTEST_EQUAL("Entry has the latest value", Attribute->GetValueFromItemKey(PCGFirstEntryKey), Values[1]);
 	
 	return true;
 }
@@ -319,7 +319,7 @@ bool FPCGMetadataTest_DelayedAddEntriesToData::RunTest(const FString& Parameters
 	ParamMetadataDomain->AddDelayedEntries(Mapping);
 
 	UTEST_EQUAL("Just have a single entry", ParamMetadataDomain->GetItemCountForChild(), 1);
-	UTEST_EQUAL("Entry has the latest value", Attribute->GetValueFromItemKey(PCGMetadataEntryKey(0)), Values[1]);
+	UTEST_EQUAL("Entry has the latest value", Attribute->GetValueFromItemKey(PCGFirstEntryKey), Values[1]);
 	
 	return true;
 }

@@ -553,11 +553,6 @@ namespace PCGMetadataPartitionCommon
 				{
 					NewAttribute->SetValue(EntryKeys[i], OriginalAttribute, Indices[i]);
 				}
-
-				if (Indices.Num() == 1)
-				{
-					NewAttribute->SetDefaultValueToFirstEntry();
-				}
 			}
 		}
 
@@ -625,11 +620,6 @@ namespace PCGMetadataPartitionCommon
 				check(OriginalAttribute && NewAttribute);
 
 				NewAttribute->SetValue(CurrentEntryKey, OriginalAttribute, Indices[0]);
-
-				if (Partition.Num() == 1)
-				{
-					NewAttribute->SetDefaultValueToFirstEntry();
-				}
 			}
 		}
 

@@ -93,14 +93,6 @@ bool FPCGAttributeGetFromIndexElement::ExecuteInternal(FPCGContext* Context) con
 		TArray<EPCGMetadataTypes> AttributeTypes;
 		SubParam->Metadata->GetAttributes(AttributeNames, AttributeTypes);
 
-		for (const FName AttributeName : AttributeNames)
-		{
-			if (FPCGMetadataAttributeBase* Attribute = SubParam->Metadata->GetMutableAttribute(AttributeName))
-			{
-				Attribute->SetDefaultValueToFirstEntry();
-			}
-		}
-
 		FPCGTaggedData& TaggedData = Context->OutputData.TaggedData.Emplace_GetRef(Input);
 		TaggedData.Data = SubParam;
 	}

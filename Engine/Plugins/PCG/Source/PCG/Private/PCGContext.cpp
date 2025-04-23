@@ -41,7 +41,7 @@ namespace PCGContextHelpers
 	bool GetOverrideParamValue(const IPCGAttributeAccessor& InAccessor, T& OutValue)
 	{
 		// Override were using the first entry (0) by default.
-		FPCGAttributeAccessorKeysEntries FirstEntry(PCGMetadataEntryKey(0));
+		FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
 		return InAccessor.Get<T>(OutValue, FirstEntry, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 	}
 }
@@ -414,7 +414,7 @@ void FPCGContext::OverrideSettings()
 			using PropertyType = decltype(Dummy);
 
 			// Override were using the first entry (0) by default.
-			FPCGAttributeAccessorKeysEntries FirstEntry(PCGMetadataEntryKey(0));
+			FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
 					
 			PropertyType Value{};
 			if (!PCGContextHelpers::GetOverrideParamValue(*AttributeAccessor, Value))
