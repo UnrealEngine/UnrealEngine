@@ -43,6 +43,11 @@ public:
 	DECLARE_DELEGATE_TwoParams(FOnBuildComplete, EMetaHumanBuildStatus /* Status */, TSharedPtr<FMetaHumanCollectionBuiltData> /* BuiltData */);
 
 	/**
+	 * Called before BuildCollection
+	 */
+	METAHUMANCHARACTERPALETTE_API virtual bool PreBuildCollection(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName);
+
+	/**
 	 * Build the Collection
 	 * 
 	 * For any slot that has at least one entry in SortedPinnedSlotSelections, the slot will be 

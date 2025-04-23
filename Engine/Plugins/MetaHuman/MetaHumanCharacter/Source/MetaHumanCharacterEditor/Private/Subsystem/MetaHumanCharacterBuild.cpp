@@ -466,6 +466,15 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		// Select the character being built as the option for the Character slot
 		Instance->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InMetaHumanCharacter->GetInternalCollectionKey());
 
+		// Call PreBuildCollection for the pipeline to prepare the unpack operation		
+		if (!Collection->GetMutablePipeline()->GetMutableEditorPipeline()->PreBuildCollection(Collection, InParams.NameOverride.IsEmpty() ? CharacterName : InParams.NameOverride))
+		{
+			const FText SuccessMessageText = FText::GetEmpty();
+			const FText FailureMessageText = LOCTEXT("PreBuildCollectionFailed", "Pre Build Collection failed");
+			ReportMessageLogErrors(false, SuccessMessageText, FailureMessageText);
+			return;
+		}
+
 		// For legacy export, newly created objects (Instance, Collection and Blueprint) and it's packages are marked as
 		// transient as we don't want to export them but they'll be targets for the GC. Since BP compilation triggers
 		// GC, we need to keep Instance and Collection in memory throughout this process. Currently the build process is

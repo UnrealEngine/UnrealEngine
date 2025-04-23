@@ -310,15 +310,15 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						}
 					}
 
-					if (bCopyCommonAssets)
-					{
-						UnpackCommonDependencies(GeneratedAssets, CharacterPalette);
-					}
-
 					// Set the post process anim blueprint
 					if (IsValid(BodyProperties.PostProcessAnimBp.Get()))
 					{
 						GeneratedAssets.BodyMesh->SetPostProcessAnimBlueprint(BodyProperties.PostProcessAnimBp.Get());
+					}
+
+					if (bCopyCommonAssets)
+					{
+						UnpackCommonDependencies(GeneratedAssets, CharacterPalette);
 					}
 
 					if (BodyProperties.bUnpackRigLogic)
@@ -1424,12 +1424,18 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			// will fail to unload. The textures exported here are meant to be referenced by some material so its safe to remove them from root here
 			ActualTexture->RemoveFromRoot();
 
-			UE_LOG(LogTemp, Warning, TEXT("%s: sRGB: %d"), *ActualTexture->GetName(), ActualTexture->SRGB);
+			const bool bAlreadyIncluded = InOutGeneratedAssets.Metadata.ContainsByPredicate([ActualTexture](const FMetaHumanGeneratedAssetMetadata& CandidateMetadata)
+																							{
+																								return CandidateMetadata.Object == ActualTexture;
+																							});
 
-			// Add the texture metadata to the list of generated assets
-			FMetaHumanGeneratedAssetMetadata TextureMetadata;
-			TextureMetadata.Object = ActualTexture;
-			InOutGeneratedAssets.Metadata.Emplace(TextureMetadata);
+			if (!bAlreadyIncluded)
+			{
+				// Add the texture metadata to the list of generated assets
+				FMetaHumanGeneratedAssetMetadata TextureMetadata;
+				TextureMetadata.Object = ActualTexture;
+				InOutGeneratedAssets.Metadata.Emplace(TextureMetadata);
+			}
 
 			GeneratedTexture.MaterialInstance->SetTextureParameterValueEditorOnly(GeneratedTexture.ParameterName, ActualTexture);
 		}
@@ -1838,6 +1844,10 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCommonDependencies(FMetaHumanCha
 	DuplicatedDependencies.GenerateValueArray(DuplicatedDependenciesArray);
 	ObjectsToReplaceWithin.Append(DuplicatedDependenciesArray);
 
+	TArray<ObjectTools::FReplaceRequest> ReplaceRequests;
+	
+	TArray<TArray<UObject*>> Storage;
+
 	// Perform the actual reference placement
 	for (const TPair<UObject*, UObject*>& DependencyPair : DuplicatedDependencies)
 	{
@@ -1846,21 +1856,33 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCommonDependencies(FMetaHumanCha
 
 		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UpdatingReferences", "Updating references for '{0}'"), FText::FromName(OldObject->GetFName())));
 
+		TArray<UObject*>& OldObjectArray = Storage.AddDefaulted_GetRef();
+		OldObjectArray.Add(OldObject);
+
+		ReplaceRequests.Emplace(ObjectTools::FReplaceRequest
+								{
+									.New = ObjectToReplaceWith,
+									.Old = MakeArrayView(OldObjectArray)
+								});
+
 		if (UBlueprint* OldBlueprint = Cast<UBlueprint>(OldObject))
 		{
 			UClass* OldClass = OldBlueprint->GeneratedClass;
 			UClass* ClassToReplaceWith = ObjectToReplaceWith ? CastChecked<UBlueprint>(ObjectToReplaceWith)->GeneratedClass : nullptr;
 
-			// Replace any references to the blueprint generated classes
-			TArray<UObject*> ClassesToReplace = { OldClass };
-			ObjectTools::ForceReplaceReferences(ClassToReplaceWith, ClassesToReplace, ObjectsToReplaceWithin);
-		}
+			TArray<UObject*>& OldClassArray = Storage.AddDefaulted_GetRef();
+			OldClassArray.Add(OldClass);
 
-		// TODO: Replace this with the batched version once its available
-		// Replace references to objects
-		TArray<UObject*> ObjectsToReplace = { OldObject };
-		ObjectTools::ForceReplaceReferences(ObjectToReplaceWith, ObjectsToReplace, ObjectsToReplaceWithin);
+			// Replace any references to the blueprint generated classes
+			ReplaceRequests.Emplace(ObjectTools::FReplaceRequest
+									{
+										.New = ClassToReplaceWith,
+										.Old = MakeArrayView(OldClassArray)
+									});
+		}
 	}
+
+	ObjectTools::ForceReplaceReferences(ReplaceRequests, ObjectsToReplaceWithin);
 
 	// Notify the pipeline that the common dependencies have been unpacked for further processing
 	// Convert the map to have const pointers as keys

@@ -59,8 +59,23 @@ namespace UE::MetaHuman::Private
 		FMetaHumanCharacterEditorBuild::DownsizeTexture(InTexture, static_cast<int32>(EMetaHumanBuildTextureResolution::Res2048), RunningPlatform);
 	}
 
-	static TArray<UMaterialExpression*> ReconnectPathTracingQualitySwitches(TConstArrayView<UMaterialExpression*> Expressions)
+	static TArray<UMaterialExpression*> ReconnectPathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction)
 	{
+		TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions;
+
+		if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
+		{
+			Expressions = Material->GetExpressions();
+		}
+		else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(InMaterialOrMaterialFunction))
+		{
+			Expressions = MaterialFunction->GetExpressions();
+		}
+		else
+		{
+			checkNoEntry();
+		}
+
 		TArray<UMaterialExpression*> PathTracingQualitySwitchExpressions = Expressions.FilterByPredicate(
 			[](const UMaterialExpression* Expression)
 			{
@@ -72,21 +87,35 @@ namespace UE::MetaHuman::Private
 			}
 		);
 
-		for (UMaterialExpression* PathTracingQualitySwitchExpression : PathTracingQualitySwitchExpressions)
+		for (UMaterialExpression* PathTrackingQualitySwitchExpression : PathTracingQualitySwitchExpressions)
 		{
 			// Get the input expression connected to the Normal input
-			TNotNull<FExpressionInput*> NormalExpressionInput = PathTracingQualitySwitchExpression->GetInput(0);
+			FExpressionInput* NormalExpressionInput = PathTrackingQualitySwitchExpression->GetInput(0);
 
 			// Now find all other expressions that have their input as the quality switch
 			for (UMaterialExpression* CandidateExpression : Expressions)
 			{
 				for (FExpressionInputIterator InputIt{ CandidateExpression }; InputIt; ++InputIt)
 				{
-					if (InputIt->Expression == PathTracingQualitySwitchExpression)
+					if (InputIt->Expression == PathTrackingQualitySwitchExpression)
 					{
 						// Connect the expression that was connected to the normal input of quality switch
 						// to the input of where the output of the quality switch was connected to
 						InputIt->Connect(NormalExpressionInput->OutputIndex, NormalExpressionInput->Expression);
+					}
+				}
+			}
+
+			if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
+			{
+				// Check material parameter inputs, to make sure that if the expression is not connected to it
+				// the correct link will be made
+				for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
+				{
+					FExpressionInput* Input = Material->GetExpressionInputForProperty((EMaterialProperty) InputIndex);
+					if (Input && Input->Expression == PathTrackingQualitySwitchExpression)
+					{
+						Input->Connect(NormalExpressionInput->OutputIndex, NormalExpressionInput->Expression);
 					}
 				}
 			}
@@ -101,7 +130,7 @@ namespace UE::MetaHuman::Private
 
 		if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
 		{
-			ToDelete = ReconnectPathTracingQualitySwitches(Material->GetExpressions());
+			ToDelete = ReconnectPathTracingQualitySwitches(Material);
 
 			for (UMaterialExpression* Expression : ToDelete)
 			{
@@ -115,7 +144,7 @@ namespace UE::MetaHuman::Private
 		}
 		else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(InMaterialOrMaterialFunction))
 		{
-			ToDelete = ReconnectPathTracingQualitySwitches(MaterialFunction->GetExpressions());
+			ToDelete = ReconnectPathTracingQualitySwitches(MaterialFunction);
 
 			for (UMaterialExpression* Expression : ToDelete)
 			{
@@ -231,21 +260,53 @@ UMetaHumanDefaultEditorPipelineUEFN::UMetaHumanDefaultEditorPipelineUEFN()
 	bCopyCommonAssets = true;
 }
 
+bool UMetaHumanDefaultEditorPipelineUEFN::PreBuildCollection(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
+{
+	if (Super::PreBuildCollection(InCollection, InCharacterName))
+	{
+		// Load the UEFN plugin so we can export the assets
+
+		if (UefnProjectFilePath.FilePath.IsEmpty())
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("UEFNExportFailure_NoCollection", "No UEFN project file set for the UEFN export pipeline."));
+			return false;
+		}
+
+		FString TargetUEFNPluginFilename;
+		FText LoadFailReason;
+		if (UE::MetaHuman::Private::GetTargetUEFNRootPluginForProject(UefnProjectFilePath.FilePath, TargetUEFNPluginFilename, LoadFailReason))
+		{
+			FPluginUtils::FLoadPluginParams LoadParams =
+			{
+				.bSynchronousAssetsScan = true,
+				.OutFailReason = &LoadFailReason
+			};
+
+			UEFNPlugin = FPluginUtils::LoadPlugin(TargetUEFNPluginFilename, LoadParams);
+		}
+
+		if (!UEFNPlugin.IsValid())
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(LOCTEXT("UEFNExportFailure_ErrorLoadingPlugin", "Failed to load UEFN plugin."))
+				->AddText(FText::FromString(TargetUEFNPluginFilename))
+				->AddText(LoadFailReason);
+
+			return false;
+		}
+
+		InCollection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
+		InCollection->UnpackFolderPath = UEFNPlugin->GetMountedAssetPath() / TEXT("MetaHumans") / InCharacterName;
+	}
+
+	return true;
+}
+
 void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 	TNotNull<UMetaHumanCollection*> InCharacterPalette, 
 	FMetaHumanCollectionBuiltData& InCollectionBuiltData,
 	const FOnUnpackComplete& InOnComplete) const
 {
-	if (UefnProjectFilePath.FilePath.IsEmpty())
-	{
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("UEFNExportFailure_NoCollection", "No UEFN project file set for the UEFN export pipeline."));
-		InOnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-		return;
-	}
-
-	// Load the UEFN plugin so we can export the assets
-	TSharedPtr<IPlugin> UEFNPlugin = nullptr;
-
 	ON_SCOPE_EXIT
 	{
 		if (UEFNPlugin.IsValid())
@@ -263,48 +324,21 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 			FText UnloadFailReason;
 			if (!FPluginUtils::UnloadPlugin(UEFNPlugin.ToSharedRef(), &UnloadFailReason))
 			{
-				// TODO: add error to message log
-// 				const FText SourceMessageText = FText::GetEmpty();
-// 				ReportErrors(false, SourceMessageText, UnloadFailReason);
+				FMessageLog(UE::MetaHuman::MessageLogName)
+					.Error(LOCTEXT("UEFNExportFailure_Unload", "Faled to unload UEFN project"))
+					->AddText(UnloadFailReason);
 			}
 
 			CVarVerifyUnload->Set(bPreviousValue);
+
+			UEFNPlugin.Reset();
 		}
 	};
 
-	//if (!UefnProjectFilePath.IsEmpty())
-	FString TargetBuildPath;
-	{
-		bool bWasLoaded = false;
-
-		FString TargetUEFNPluginFilename;
-		FText LoadFailReason;
-		if (UE::MetaHuman::Private::GetTargetUEFNRootPluginForProject(UefnProjectFilePath.FilePath, TargetUEFNPluginFilename, LoadFailReason))
-		{
-			FPluginUtils::FLoadPluginParams LoadParams =
-			{
-				.bSynchronousAssetsScan = true,
-				.OutFailReason = &LoadFailReason
-			};
-
-			UEFNPlugin = FPluginUtils::LoadPlugin(TargetUEFNPluginFilename, LoadParams);
-
-			bWasLoaded = UEFNPlugin.IsValid();
-		}
-
-		if (!bWasLoaded)
-		{
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("UEFNExportFailure_ErrorLoadingPlugin", "Failed to load UEFN plugin."));
-			InOnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-			return;
-		}
-
-		TargetBuildPath = UEFNPlugin->GetMountedAssetPath() / TEXT("MetaHumans");
-	}
-
 	// Override the common dependencies path for UEFN export
 	const bool bWithoutSlashes = false;
-	MountingPoint = FPackageName::GetPackageMountPoint(TargetBuildPath, bWithoutSlashes).ToString();
+	const FString UnpackFolder = InCharacterPalette->GetUnpackFolder();
+	MountingPoint = FPackageName::GetPackageMountPoint(UnpackFolder, bWithoutSlashes).ToString();
 	const_cast<UMetaHumanDefaultEditorPipelineUEFN*>(this)->CommonAssetsPath.Path =  MountingPoint / TEXT("MetaHumans/Common");
 
 	Super::UnpackCollectionAssets(InCharacterPalette, InCollectionBuiltData, InOnComplete);
@@ -496,8 +530,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FStri
 						Property->CopyCompleteValue_InContainer((void*) NewMetaHumanComponent, MetaHumanComponentBase);
 					}
 
-					// TODO: Replace for BlendableBody type when it becomes available
-					// BodyLODThresholdProperty->SetValue_InContainer((void*) NewMetaHumanComponent, static_cast<int32>(EMetaHumanBodyType::f_med_nrw));
+					BodyLODThresholdProperty->SetValue_InContainer((void*) NewMetaHumanComponent, static_cast<int32>(EMetaHumanBodyType::BlendableBody));
 				}
 			}
 		}

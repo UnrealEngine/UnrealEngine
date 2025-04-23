@@ -132,16 +132,19 @@ FMetaHumanCharacterEditorBuildParameters UMetaHumanCharacterEditorPipelineToolPr
 
 	BuildParams.NameOverride = NameOverride;
 
-	// Make the full output path to be used based on the MH SDK settings
-	if (const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>())
+	if (PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)
 	{
-		if (PipelineQuality == EMetaHumanQualityLevel::Cinematic)
+		// Make the full output path to be used based on the MH SDK settings
+		if (const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>())
 		{
-			BuildParams.AbsoluteBuildPath = Settings->CinematicImportPath.Path;
-		}
-		else
-		{
-			BuildParams.AbsoluteBuildPath = Settings->OptimizedImportPath.Path;
+			if (PipelineQuality == EMetaHumanQualityLevel::Cinematic)
+			{
+				BuildParams.AbsoluteBuildPath = Settings->CinematicImportPath.Path;
+			}
+			else
+			{
+				BuildParams.AbsoluteBuildPath = Settings->OptimizedImportPath.Path;
+			}
 		}
 	}
 

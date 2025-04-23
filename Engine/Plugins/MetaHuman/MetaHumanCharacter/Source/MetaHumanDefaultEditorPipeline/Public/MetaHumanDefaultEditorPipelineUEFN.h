@@ -16,6 +16,7 @@ public:
 	UMetaHumanDefaultEditorPipelineUEFN();
 
 	//~Begin UMetaHumanDefaultPipelineLegacy interface
+	virtual bool PreBuildCollection(TNotNull<class UMetaHumanCollection*> InCollection, const FString& InCharacterName) override;
 	virtual void UnpackCollectionAssets(
 		TNotNull<UMetaHumanCollection*> InCharacterPalette, 
 		FMetaHumanCollectionBuiltData& InCollectionBuiltData, 
@@ -24,6 +25,8 @@ public:
 	virtual UBlueprint* WriteActorBlueprint(const FString& InBlueprintPath) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
 	//~End UMetaHumanDefaultPipelineLegacy interface
+
+public:
 
 	/** File path to the UEFN project where the assembled MetaHuman assets will be exported */
 	UPROPERTY(EditAnywhere, DisplayName = "UEFN Project", Category = "Targets", meta = (PipelineDisplay = "Targets"))
@@ -41,6 +44,8 @@ protected:
 	//~End UMetaHumanDefaultPipelineLegacy interface
 
 private:
+
+	mutable TSharedPtr<class IPlugin> UEFNPlugin;
 
 	mutable FString MountingPoint;
 };

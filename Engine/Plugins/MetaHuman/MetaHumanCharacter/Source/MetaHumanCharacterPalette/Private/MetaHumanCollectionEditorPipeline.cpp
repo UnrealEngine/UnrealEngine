@@ -6,6 +6,11 @@
 
 #if WITH_EDITOR
 
+bool UMetaHumanCollectionEditorPipeline::PreBuildCollection(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
+{
+	return true;
+}
+
 TNotNull<const UMetaHumanCollectionPipeline*> UMetaHumanCollectionEditorPipeline::GetRuntimePipeline() const
 {
 	// The editor pipeline is assumed to be a direct subobject of the runtime pipeline.
