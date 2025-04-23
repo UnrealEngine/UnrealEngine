@@ -56,6 +56,7 @@ void FVisualLoggerTraceDevice::Serialize(const UObject* InLogOwner, const FName&
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(VisualLoggerChannel))
 	{
 		FBufferArchive Archive;
+		Archive.Reserve(1024);
 		Archive.UsingCustomVersion(EVisualLoggerVersion::GUID);
 		Archive.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 		Archive.SetCustomVersion(FUE5MainStreamObjectVersion::GUID, FUE5MainStreamObjectVersion::LatestVersion, "UE5MainStreamObjectVersion");

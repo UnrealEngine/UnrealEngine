@@ -111,6 +111,8 @@ struct FVisualLogLine
 	FColor Color = FColor::White;
 	bool bMonospace = false;
 	FVisualLogLine() = default;
+	FVisualLogLine(FVisualLogLine&& Other) = default;
+	FVisualLogLine(const FVisualLogLine& Other) = default;
 	FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine);
 	FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine, int64 InUserData);
 	FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine, const FColor& InColor, bool bInMonospace);
@@ -136,6 +138,26 @@ struct FVisualLogStatusCategory
 
 struct FVisualLogShapeElement
 {
+	FVisualLogShapeElement(FVisualLogShapeElement&& Other)
+		:	Description(MoveTemp(Other.Description)),
+			Category(Other.Category),
+			Verbosity(Other.Verbosity),
+			Points(MoveTemp(Other.Points)),
+			TransformationMatrix(Other.TransformationMatrix),
+			UniqueId(Other.UniqueId),
+			Type(Other.Type),
+			Thickness(Other.Thickness)
+	{
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FVisualLogShapeElement(const FVisualLogShapeElement& Other) = default;
+	FVisualLogShapeElement& operator=(const FVisualLogShapeElement& Other) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	ENGINE_API explicit FVisualLogShapeElement(EVisualLoggerShapeElement InType = EVisualLoggerShapeElement::Invalid);
+	FVisualLogShapeElement(const FString& InDescription, const FColor& InColor, uint16 InThickness, const FName& InCategory);
+
 	FString Description;
 	FName Category = UE::VisualLogger::NAME_UnnamedCategory;
 	TEnumAsByte<ELogVerbosity::Type> Verbosity = ELogVerbosity::All;
@@ -153,8 +175,6 @@ struct FVisualLogShapeElement
 		uint16 Mag;
 	};
 
-	ENGINE_API explicit FVisualLogShapeElement(EVisualLoggerShapeElement InType = EVisualLoggerShapeElement::Invalid);
-	FVisualLogShapeElement(const FString& InDescription, const FColor& InColor, uint16 InThickness, const FName& InCategory);
 	void SetColor(const FColor& InColor);
 	EVisualLoggerShapeElement GetType() const;
 	void SetType(EVisualLoggerShapeElement InType);

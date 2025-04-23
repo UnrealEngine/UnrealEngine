@@ -100,6 +100,21 @@ int32 FVisualLogEntry::AddEvent(const FVisualLogEventBase& Event)
 	return Events.Add(Event);
 }
 
+template<typename T>
+FORCEINLINE void AppendMoveArray(TArray<T>& DestArray, TArray<T>& SourceArray)
+{
+	if (DestArray.IsEmpty())
+	{
+		// Safe to do a swap
+		DestArray = MoveTemp(SourceArray);
+	}
+	else
+	{
+		// We have to copy memory from the source to the end of the dest
+		DestArray.Append(MoveTemp(SourceArray));
+	}
+}
+
 void FVisualLogEntry::MoveTo(FVisualLogEntry& Other)
 {
 	ensureMsgf(bIsInitialized && Other.bIsInitialized, TEXT("Both entries need to be initialized to move to the other"));
@@ -107,12 +122,13 @@ void FVisualLogEntry::MoveTo(FVisualLogEntry& Other)
 	ensureMsgf(bPassedClassAllowList == Other.bPassedClassAllowList, TEXT("Can only move similar entries"));
 	ensureMsgf(bPassedObjectAllowList == Other.bPassedObjectAllowList, TEXT("Can only move similar entries"));
 	ensureMsgf(bIsAllowedToLog == Other.bIsAllowedToLog, TEXT("Can only move similar entries"));
-	Other.Events.Append(Events);
-	Other.LogLines.Append(LogLines);
-	Other.Status.Append(Status);
-	Other.ElementsToDraw.Append(ElementsToDraw);
-	Other.HistogramSamples.Append(HistogramSamples);
-	Other.DataBlocks.Append(DataBlocks);
+
+	AppendMoveArray(Other.Events, Events);
+	AppendMoveArray(Other.LogLines, LogLines);
+	AppendMoveArray(Other.Status, Status);
+	AppendMoveArray(Other.ElementsToDraw, ElementsToDraw);
+	AppendMoveArray(Other.HistogramSamples, HistogramSamples);
+	AppendMoveArray(Other.DataBlocks, DataBlocks);
 	Reset();
 }
 
