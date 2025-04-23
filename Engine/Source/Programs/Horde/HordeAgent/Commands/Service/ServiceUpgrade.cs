@@ -7,8 +7,8 @@ using System.Runtime.Versioning;
 using System.ServiceProcess;
 using System.Text;
 using EpicGames.Core;
+using HordeAgent.Utility;
 using Microsoft.Extensions.Logging;
-using Microsoft.Management.Infrastructure;
 
 namespace HordeAgent.Commands.Service
 {
@@ -145,7 +145,7 @@ namespace HordeAgent.Commands.Service
 		void UpgradeWindowsService(ILogger logger, Process otherProcess, HashSet<string> targetFiles, List<Tuple<string, string>> renameFiles)
 		{
 			// Try to get the service associated with the passed-in process id
-			using ServiceController? service = GetServiceForProcess(ProcessId);
+			using ServiceController? service = NativeWindowsServiceUtils.GetServiceForProcess(ProcessId);
 
 			// Stop the process
 			if (service == null)
@@ -200,43 +200,6 @@ namespace HordeAgent.Commands.Service
 				logger.LogInformation("Restarting service...");
 				service.Start();
 			}
-		}
-
-		/// <summary>
-		/// Try to find the service controller for the given process id
-		/// </summary>
-		/// <param name="processId">The process id to search for</param>
-		/// <returns>The service controller corresponding to this process</returns>
-		[SupportedOSPlatform("windows")]
-		public static ServiceController? GetServiceForProcess(int processId)
-		{
-			try
-			{
-				using (CimSession session = CimSession.Create(null))
-				{
-					const string QueryNamespace = @"root\cimv2";
-					const string QueryDialect = "WQL";
-
-					foreach (CimInstance instance in session.QueryInstances(QueryNamespace, QueryDialect, $"SELECT Name FROM Win32_Service WHERE ProcessId={processId}"))
-					{
-						foreach (CimProperty property in instance.CimInstanceProperties)
-						{
-							if (property.Name.Equals("Name", StringComparison.OrdinalIgnoreCase))
-							{
-								string? value = property.Value as string;
-								if (value != null)
-								{
-									return new ServiceController(value);
-								}
-							}
-						}
-					}
-				}
-			}
-			catch
-			{
-			}
-			return null;
 		}
 	}
 }
