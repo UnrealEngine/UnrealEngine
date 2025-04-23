@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Nodes/HyprsenseRealtimeSmoothingNode.h"
-#include "MetaHumanHeadTransform.h"
 
 
 
@@ -51,11 +50,8 @@ bool FHyprsenseRealtimeSmoothingNode::Process(const TSharedPtr<FPipelineData>& I
 		Keys.Add(FName("HeadTranslationZ"));
 	}
 
-	// Convert input pose into the head bone relative transformation expected by the smoothing
-	const FTransform HeadPose = FMetaHumanHeadTransform::MeshToBone(Input.Pose);
-
-	const FRotator HeadRotator = HeadPose.Rotator();
-	const FVector HeadTranslation = HeadPose.GetTranslation();
+	const FRotator HeadRotator = Input.Pose.Rotator();
+	const FVector HeadTranslation = Input.Pose.GetTranslation();
 
 	// Fill in values to be smoothed
 	TArray<float> Values;
@@ -96,7 +92,7 @@ bool FHyprsenseRealtimeSmoothingNode::Process(const TSharedPtr<FPipelineData>& I
 
 	const FTransform NewHeadPose(NewHeadRotator, NewHeadTranslation);
 
-	Output.Pose = FMetaHumanHeadTransform::BoneToMesh(NewHeadPose);
+	Output.Pose = NewHeadPose;
 
 	InPipelineData->SetData<FFrameAnimationData>(Pins[1], MoveTemp(Output));
 

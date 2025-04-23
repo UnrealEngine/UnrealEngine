@@ -65,3 +65,8 @@ FTransform FMetaHumanHeadTransform::BoneToMesh(const FTransform& InTransform)
 
 	return RootTransform * FTransform(FRotator(0, 90, 0));
 }
+
+FTransform FMetaHumanHeadTransform::HeadToRoot(const FTransform& InTransform)
+{
+	return FTransform(-HeadBonePosition) * InTransform;
+}

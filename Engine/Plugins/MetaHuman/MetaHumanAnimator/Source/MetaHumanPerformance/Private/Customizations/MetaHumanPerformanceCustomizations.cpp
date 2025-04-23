@@ -15,6 +15,10 @@
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Misc/MessageDialog.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanPerformance"
 
 TSharedRef<IDetailCustomization> FMetaHumanPerformanceCustomization::MakeInstance()
 {
@@ -178,7 +182,7 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 
 	// Update edit conditions based on data input type.
 	// Need to set an edit condition when input type uses a head movement reference frame. But need to use edit condition hides to hide properties when using other types.
-	bool bShowHeadMovementReferenceFrameDetails = Performance->InputType == EDataInputType::DepthFootage;
+	bool bShowHeadMovementReferenceFrameDetails = (Performance->InputType == EDataInputType::DepthFootage || Performance->InputType == EDataInputType::MonoFootage);
 	
 	TSharedRef<IPropertyHandle> HeadMovementReferenceFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, HeadMovementReferenceFrame));
 	TSharedRef<IPropertyHandle> AutoChooseReferenceFrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bAutoChooseHeadMovementReferenceFrame));
@@ -311,6 +315,71 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			})
 			.OnShouldFilterAsset(this, &FMetaHumanPerformanceCustomization::ShouldFilterControlRigAsset)
 		];
+
+	TSharedRef<IPropertyHandle> FocalLengthProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, FocalLength));
+	IDetailPropertyRow& FocalLengthRow = InDetailBuilder.AddPropertyToCategory(FocalLengthProperty);
+
+	FocalLengthRow.GetDefaultWidgets(NameWidget, ValueWidget);
+
+	FocalLengthRow.CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0, 5, 0, 0)
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.ToolTipText_Lambda([Performance]()
+				{
+					if (Performance->FocalLength < 0)
+					{
+						return LOCTEXT("FocalNotSetTooltip", "Focal length is set when the \"Estimate\" button is pressed");
+					}
+					else
+					{
+						return FText::FromString(FString::Printf(TEXT("%.2f pixels"), Performance->FocalLength));
+					}
+				})
+				.Text_Lambda([Performance]()
+				{
+					if (Performance->FocalLength < 0)
+					{ 
+						return LOCTEXT("FocalNotSet", "Not Set");
+					}
+					else
+					{
+						return FText::FromString(FString::Printf(TEXT("%.2f px"), Performance->FocalLength));
+					}
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(10, 0, 0, 0)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("FocalEstimate", "Estimate"))
+				.IsEnabled_Lambda([Performance]()
+				{
+					return Performance->CanProcess();
+				})
+				.OnClicked_Lambda([Performance]()
+				{
+					FString ErrorMessage;
+					if (!Performance->EstimateFocalLength(ErrorMessage))
+					{
+						FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(FString::Printf(TEXT("Failed to estimate focal length:\n%s"), *ErrorMessage)));
+					}
+
+					return FReply::Handled();
+				})
+			]
+		];
 }
 
 bool FMetaHumanPerformanceCustomization::ShouldFilterControlRigAsset(const FAssetData& InAssetData) const
@@ -342,3 +411,5 @@ bool FMetaHumanPerformanceCustomization::ShouldFilterControlRigAsset(const FAsse
 	// Returning true means the asset will not be displayed in the dropdown menu
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE

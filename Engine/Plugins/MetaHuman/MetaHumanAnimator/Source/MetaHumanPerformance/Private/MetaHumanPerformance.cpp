@@ -15,6 +15,7 @@
 #include "MetaHumanSupportedRHI.h"
 #include "MetaHumanAuthoringObjects.h"
 #include "MetaHumanFaceTrackerInterface.h"
+#include "MetaHumanHeadTransform.h"
 
 #include "CaptureData.h"
 #include "CameraCalibration.h"
@@ -197,6 +198,7 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		{
 			Camera.Reset();
 			UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
+			FocalLength = -1;
 		}
 
 		if (bControlRigClassChanged && !ControlRigClass) // Covers the case where ControlRigClass is reset to default value
@@ -232,6 +234,7 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		else if (bCameraChanged)
 		{
 			UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
+			FocalLength = -1;
 
 			const bool bResetRanges = false;
 			OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
@@ -552,10 +555,6 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 				check(ViewIndex >= 0 && ViewIndex < FootageCaptureData->DepthSequences.Num());
 				check(FootageCaptureData->DepthSequences[ViewIndex]);
 			}
-			else
-			{
-				check(VisualizationMesh);
-			}
 		}
 	);
 
@@ -705,21 +704,8 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	{
 		RealtimeMonoSolver = MakeShared<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
 		RealtimeMonoSolver->LoadModels();
-
-		// Temporary measure since realtime pose contains no translation at the moment.
-		// Use the head bone to set a position.
-		const FName BoneName = TEXT("head");
-		const FReferenceSkeleton& RefSkel = VisualizationMesh->GetRefSkeleton();
-		const int32 BoneIndex = RefSkel.FindBoneIndex(BoneName);
-
-		if (BoneIndex == INDEX_NONE)
-		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("No bone found for realtime animation origin"));
-		}
-		else
-		{
-			RealtimeSolverOrigin = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkel, BoneIndex).GetLocation();
-		}
+		RealtimeMonoSolver->SetHeadStabilization(bHeadStabalization);
+		RealtimeMonoSolver->SetFocalLength(FocalLength);
 	}
 
 	CurrentlyProcessedPerformance = this;
@@ -1558,11 +1544,6 @@ bool UMetaHumanPerformance::CanProcess() const
 			{
 				return false;
 			}
-
-			if (!VisualizationMesh)
-			{
-				return false;
-			}
 		}
 		// Trying to process Depth Footage
 		else
@@ -1667,11 +1648,6 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 			if (VerifyResult.HasError())
 			{
 				return FText::Format(LOCTEXT("CannotProcessMonoFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
-			}
-
-			if (!VisualizationMesh)
-			{
-				return FText::Format(LOCTEXT("CannotProcessVisualizationMeshNotSetTooltipText", "{0} set the Visualization Mesh property of this Performance in the Details panel."), ToEnableThisOption);
 			}
 		}
 		else
@@ -1953,13 +1929,19 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 
 		if (InputType == EDataInputType::MonoFootage)
 		{
-			// Temporary measure since realtime pose contains no translation at the moment.
+			// Orientation of pose is in correct coord system
+			// Translation is not however.
+			
+			FTransform Pose = AnimationFrame.Pose;
 
-			// Translate it such that an arbitrary pre-selected point (eg the head bone) becomes the origin.
-			AnimationFrame.Pose.SetLocation(-AnimationFrame.Pose.TransformPosition(RealtimeSolverOrigin));
+			FVector Trans;
+			Trans.X = -Pose.GetTranslation().Y;
+			Trans.Y = -Pose.GetTranslation().Z;
+			Trans.Z = Pose.GetTranslation().X;
 
-			// Then translate it away from the origin along the view direction to ensure its in view (camera viewpoint is at origin and looking down +X)
-			AnimationFrame.Pose *= FTransform(FVector(40.0, 0.0, 0.0));
+			Pose.SetTranslation(Trans);
+
+			AnimationFrame.Pose = FMetaHumanHeadTransform::HeadToRoot(Pose);
 		}
 
 		// if first valid frame, get the estimated scale from the estimated scale pin
@@ -2505,6 +2487,113 @@ FVector UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(USkeletalMeshCom
 	}
 
 	return BonePosition;
+}
+
+bool UMetaHumanPerformance::EstimateFocalLength(FString &OutErrorMessage)
+{
+	bEstimateFocalLengthOK = false;
+	EstimateFocalLengthErrorMessage = "";
+
+	UE::MetaHuman::Pipeline::FPipeline Pipeline;
+
+	check(FootageCaptureData);
+	check(FootageCaptureData->ImageSequences.Num() != 0);
+	const int32 ViewIndex = FootageCaptureData->GetViewIndexByCameraName(Camera);
+	check(ViewIndex >= 0 && ViewIndex < FootageCaptureData->ImageSequences.Num());
+
+	const UImgMediaSource* ImageSequence = FootageCaptureData->ImageSequences[ViewIndex];
+	check(ImageSequence);
+
+	TSharedPtr<UE::MetaHuman::Pipeline::FUEImageLoadNode> Color = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FUEImageLoadNode>("Color");
+	Color->bFailOnMissingFile = true;
+
+	FString ColorFilePath;
+	int32 ColorFrameOffset = 0;
+	int32 ColorNumFrames = 0;
+
+	if (FTrackingPathUtils::GetTrackingFilePathAndInfo(ImageSequence, ColorFilePath, ColorFrameOffset, ColorNumFrames))
+	{
+		const int32 FrameNumberOffset = ColorFrameOffset - MediaFrameRanges[ImageSequence].GetLowerBoundValue().Value;
+		UE::MetaHuman::FFrameNumberTransformer FrameNumberTransformer(FrameNumberOffset);
+		Color->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolver>(ColorFilePath, MoveTemp(FrameNumberTransformer));
+
+		TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FNeutralFrameNode>("Neutral Frame");
+		NeutralFrame->bIsNeutralFrame = true;
+
+		Pipeline.MakeConnection(Color, NeutralFrame);
+
+		RealtimeMonoSolver = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
+		RealtimeMonoSolver->LoadModels();
+		RealtimeMonoSolver->SetHeadStabilization(bHeadStabalization);
+
+		Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
+
+		UE::MetaHuman::Pipeline::FFrameComplete OnFrameComplete;
+		UE::MetaHuman::Pipeline::FProcessComplete OnProcessComplete;
+
+		OnFrameComplete.AddUObject(this, &UMetaHumanPerformance::EstimateFocalLengthFrameComplete);
+		OnProcessComplete.AddUObject(this, &UMetaHumanPerformance::EstimateFocalLengthProcessComplete);
+
+		uint32 CurrentFrame = OnGetCurrentFrame().Execute().Value;
+
+		if (CurrentFrame >= StartFrameToProcess && CurrentFrame < EndFrameToProcess)
+		{
+			UE::MetaHuman::Pipeline::FPipelineRunParameters PipelineRunParameters;
+			PipelineRunParameters.SetStartFrame(CurrentFrame);
+			PipelineRunParameters.SetEndFrame(CurrentFrame + 1);
+			PipelineRunParameters.SetOnFrameComplete(OnFrameComplete);
+			PipelineRunParameters.SetOnProcessComplete(OnProcessComplete);
+			PipelineRunParameters.SetMode(UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes);
+
+			Pipeline.Run(PipelineRunParameters);
+		}
+		else
+		{
+			EstimateFocalLengthErrorMessage = "Current frame outside of range";
+		}
+	}
+	else
+	{
+		EstimateFocalLengthErrorMessage = FString::Printf(TEXT("Failed to find image sequence in file path %s"), *ImageSequence->GetFullPath());
+	}
+
+	if (!bEstimateFocalLengthOK)
+	{
+		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Can not estimate focal length - %s"), *EstimateFocalLengthErrorMessage);
+	}
+
+	OutErrorMessage = EstimateFocalLengthErrorMessage;
+
+	return bEstimateFocalLengthOK;
+}
+
+void UMetaHumanPerformance::EstimateFocalLengthFrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
+{
+	const FString FocalLengthPin = RealtimeMonoSolver->Name + ".Focal Length Out";
+
+	if (InPipelineData->HasData<float>(FocalLengthPin))
+	{
+		FocalLength = InPipelineData->GetData<float>(FocalLengthPin);
+	}
+	else
+	{ 
+		EstimateFocalLengthErrorMessage = "No focal length found";
+	}
+}
+
+void UMetaHumanPerformance::EstimateFocalLengthProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
+{
+	if (EstimateFocalLengthErrorMessage.IsEmpty())
+	{
+		if (InPipelineData->GetExitStatus() == UE::MetaHuman::Pipeline::EPipelineExitStatus::Ok)
+		{
+			bEstimateFocalLengthOK = true;
+		}
+		else
+		{
+			EstimateFocalLengthErrorMessage = "Failed to run";
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

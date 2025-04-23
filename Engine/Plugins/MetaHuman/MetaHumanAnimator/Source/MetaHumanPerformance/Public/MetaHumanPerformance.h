@@ -291,6 +291,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	FAudioDrivenAnimationModels AudioDrivenAnimationModels;
 
+	/* The estimated focal length of the footage */
+	UPROPERTY(VisibleAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	float FocalLength = -1;
+
+	/* Reduces noise in head position and orientation. */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	bool bHeadStabalization = true;
+
 	/* Smoothing parameters to use for mono video processing */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", DisplayName = "Smoothing", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	TObjectPtr<UMetaHumanRealtimeSmoothingParams> MonoSmoothingParams;
@@ -412,6 +420,9 @@ public:
 	/** Returns a bone position in the reference skeleton - used to account for variations in the heights of different MetaHumans */
 	static FVector GetSkelMeshReferenceBoneLocation(USkeletalMeshComponent* InSkelMeshComponent, const FName& InBoneName);
 
+	/** Estimate the focal length of the footage */
+	bool EstimateFocalLength(FString &OutErrorMessage);
+
 private:
 #if WITH_EDITOR
 	FOnDataInputTypeChanged OnDataInputTypeChangedDelegate;
@@ -445,7 +456,6 @@ private:
 	TSharedPtr<UE::MetaHuman::Pipeline::FSpeechToAnimNode> SpeechToAnimSolver;
 	TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode> RealtimeMonoSolver;
 	TSharedPtr<UE::MetaHuman::Pipeline::FRealtimeSpeechToAnimNode> RealtimeSpeechToAnimSolver;
-	FVector RealtimeSolverOrigin = FVector::ZeroVector; // Temporary measure since realtime pose contains no translation at the moment.
 
 	void StartPipelineStage();
 	void SendTelemetryForProcessFootageRequest(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
@@ -497,4 +507,9 @@ private:
 
 	bool bIsScriptedProcessing = false;
 	double ProcessingStartTime = 0.f;
+
+	FString EstimateFocalLengthErrorMessage;
+	bool bEstimateFocalLengthOK = false;
+	void EstimateFocalLengthFrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+	void EstimateFocalLengthProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 };
