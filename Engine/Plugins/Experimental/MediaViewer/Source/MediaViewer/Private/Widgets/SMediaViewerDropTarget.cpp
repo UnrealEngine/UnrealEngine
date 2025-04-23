@@ -204,7 +204,7 @@ void SMediaViewerDropTarget::HandleDroppeFileOp(const FExternalDragOperation& In
 	{
 		Delegates->SetImageViewer.Execute(
 			static_cast<EMediaImageViewerPosition>(Index),
-			MakeShared<FMediaSourceImageViewer>(Sources[Index])
+			MakeShared<FMediaSourceImageViewer>(Sources[Index], FText::FromString(Sources[Index]->GetFilePath()))
 		);
 	}
 }

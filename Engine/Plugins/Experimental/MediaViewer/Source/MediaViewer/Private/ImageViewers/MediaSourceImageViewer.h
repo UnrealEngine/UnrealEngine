@@ -56,20 +56,12 @@ public:
 	{
 		TObjectPtr<UTexture> Texture;
 
-		FItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMediaSource*> InMediaSource);
+		FItem(const FText& InName, const FText& InToolTip, bool bInTransient, const FString& InStringValue);
 
-		FItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMediaSource*> InMediaSource);
-
-		FItem(FPrivateToken&& InPrivateToken, const FMediaViewerLibraryItem& InItem);
-
-		virtual ~FItem() override = default;
+		FItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient, const FString& InStringValue);
 
 		//~ Begin FMediaViewerLibraryItem
-		virtual FName GetItemType() const override;
-		virtual FText GetItemTypeDisplayName() const override;
 		virtual TSharedPtr<FSlateBrush> CreateThumbnail() override;
-		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer() const override;
-		virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const override;
 		//~ End FMediaViewerLibraryItem
 
 		//~ Begin FGCObject
@@ -78,10 +70,47 @@ public:
 		//~ End FGCObject
 	};
 
-	static const FLazyName ItemTypeName;
+	struct FAssetItem : public FItem
+	{
+		FAssetItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMediaSource*> InMediaSource);
 
-	FMediaSourceImageViewer(TNotNull<UMediaSource*> InMediaSource);
-	FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMediaSource*> InMediaSource);
+		FAssetItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMediaSource*> InMediaSource);
+
+		FAssetItem(FPrivateToken&& InPrivateToken, const FMediaViewerLibraryItem& InItem);
+
+		virtual ~FAssetItem() override = default;
+
+		//~ Begin FMediaViewerLibraryItem
+		virtual FName GetItemType() const override;
+		virtual FText GetItemTypeDisplayName() const override;
+		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer() const override;
+		virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const override;
+		//~ End FMediaViewerLibraryItem
+	};
+
+	struct FExternalItem : public FItem
+	{
+		FExternalItem(const FText& InName, const FText& InToolTip, const FString& InFilePath);
+
+		FExternalItem(const FGuid& InId, const FText& InName, const FText& InToolTip, const FString& InFilePath);
+
+		FExternalItem(FPrivateToken&& InPrivateToken, const FMediaViewerLibraryItem& InItem);
+
+		virtual ~FExternalItem() override = default;
+
+		//~ Begin FMediaViewerLibraryItem
+		virtual FName GetItemType() const override;
+		virtual FText GetItemTypeDisplayName() const override;
+		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer() const override;
+		virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const override;
+		//~ End FMediaViewerLibraryItem
+	};
+
+	static const FLazyName ItemTypeName_Asset;
+	static const FLazyName ItemTypeName_File;
+
+	FMediaSourceImageViewer(TNotNull<UMediaSource*> InMediaSource, const FText& InDisplayName);
+	FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMediaSource*> InMediaSource, const FText& InDisplayName);
 
 	virtual ~FMediaSourceImageViewer() override = default;
 

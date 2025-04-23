@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Engine/Texture2D.h"
+#include "FileMediaSource.h"
 #include "IMediaStreamPlayer.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -32,7 +33,8 @@ UTexture2D* GetMediaSourceThumbnailTexture()
 	return LoadObject<UTexture2D>(GetTransientPackage(), MediaSourceThumbnailTexturePath);
 }
 
-const FLazyName FMediaSourceImageViewer::ItemTypeName = TEXT("MediaSource");
+const FLazyName FMediaSourceImageViewer::ItemTypeName_Asset = TEXT("MediaAsset");
+const FLazyName FMediaSourceImageViewer::ItemTypeName_File = TEXT("MediaFile");
 
 bool FMediaSourceImageViewer::FFactory::SupportsAsset(const FAssetData& InAssetData) const
 {
@@ -73,7 +75,7 @@ TSharedPtr<FMediaImageViewer> FMediaSourceImageViewer::FFactory::CreateImageView
 {
 	if (UMediaSource* MediaSource = Cast<UMediaSource>(InObject))
 	{
-		return MakeShared<FMediaSourceImageViewer>(MediaSource);
+		return MakeShared<FMediaSourceImageViewer>(MediaSource, FText::FromName(MediaSource->GetFName()));
 	}
 
 	return nullptr;
@@ -83,7 +85,7 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::FFactory::CreateLib
 {
 	if (UMediaSource* MediaSource = Cast<UMediaSource>(InObject))
 	{
-		return MakeShared<FMediaSourceImageViewer::FItem>(
+		return MakeShared<FMediaSourceImageViewer::FAssetItem>(
 			FText::FromName(MediaSource->GetFName()),
 			FText::Format(LOCTEXT("FactoryToolTipFormat", "{0} [Media Source]"), FText::FromString(MediaSource->GetPathName())),
 			MediaSource->HasAnyFlags(EObjectFlags::RF_Transient) || MediaSource->IsIn(GetTransientPackage()),
@@ -96,76 +98,35 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::FFactory::CreateLib
 
 bool FMediaSourceImageViewer::FFactory::SupportsItemType(FName InItemType) const
 {
-	return InItemType == FMediaSourceImageViewer::ItemTypeName;
+	return InItemType == FMediaSourceImageViewer::ItemTypeName_Asset;
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::FFactory::CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const
 {
-	return MakeShared<FMediaSourceImageViewer::FItem>(FPrivateToken(), InSavedItem);
+	return MakeShared<FMediaSourceImageViewer::FAssetItem>(FPrivateToken(), InSavedItem);
 }
 
-FMediaSourceImageViewer::FItem::FItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMediaSource*> InMediaSource)
-	: FItem(FGuid::NewGuid(), InName, InToolTip, bInTransient, InMediaSource)
+FMediaSourceImageViewer::FItem::FItem(const FText& InName, const FText& InToolTip, bool bInTransient, const FString& InStringValue)
+	: FMediaSourceImageViewer::FItem::FItem(FGuid::NewGuid(), InName, InToolTip, bInTransient, InStringValue)
 {
+
 }
 
-FMediaSourceImageViewer::FItem::FItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient,
-	TNotNull<UMediaSource*> InMediaSource)
-	: FMediaViewerLibraryItem(InId, InName, InToolTip, bInTransient, InMediaSource->GetPathName())
+FMediaSourceImageViewer::FItem::FItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient, const FString& InStringValue)
+	: FMediaViewerLibraryItem(InName, InToolTip, bInTransient, InStringValue)
 {
-}
 
-FMediaSourceImageViewer::FItem::FItem(FPrivateToken&& InPrivateToken, const FMediaViewerLibraryItem& InItem)
-	: FMediaViewerLibraryItem(InItem.GetId(), InItem.Name, InItem.ToolTip, InItem.IsTransient(), InItem.GetStringValue())
-{
-}
-
-FName FMediaSourceImageViewer::FItem::GetItemType() const
-{
-	return FMediaSourceImageViewer::ItemTypeName;
-}
-
-FText FMediaSourceImageViewer::FItem::GetItemTypeDisplayName() const
-{
-	return LOCTEXT("MediaSource", "Media");
 }
 
 TSharedPtr<FSlateBrush> FMediaSourceImageViewer::FItem::CreateThumbnail()
 {
 	// Loading the media to create a thumbnail is not a good idea.
 	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(
-		GetMediaSourceThumbnailTexture(), 
+		GetMediaSourceThumbnailTexture(),
 		FVector2D(64.0, 64.0)
 	);
 
 	return ThumbnailBrush;
-}
-
-TSharedPtr<FMediaImageViewer> FMediaSourceImageViewer::FItem::CreateImageViewer() const
-{
-	UMediaSource* MediaSource = LoadAssetFromString<UMediaSource>(StringValue);
-
-	if (!MediaSource)
-	{
-		return nullptr;
-	}
-
-	if (Id.IsValid())
-	{
-		return MakeShared<FMediaSourceImageViewer>(Id, MediaSource);
-	}
-
-	return MakeShared<FMediaSourceImageViewer>(MediaSource);
-}
-
-TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::FItem::Clone() const
-{
-	if (StringValue.IsEmpty())
-	{
-		return nullptr;
-	}
-
-	return MakeShared<FMediaSourceImageViewer::FItem>(FPrivateToken(), *this);
 }
 
 FString FMediaSourceImageViewer::FItem::GetReferencerName() const
@@ -182,17 +143,122 @@ void FMediaSourceImageViewer::FItem::AddReferencedObjects(FReferenceCollector& C
 	}
 }
 
-FMediaSourceImageViewer::FMediaSourceImageViewer(TNotNull<UMediaSource*> InMediaSource)
-	: FMediaSourceImageViewer(FGuid::NewGuid(), InMediaSource)
+FMediaSourceImageViewer::FAssetItem::FAssetItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMediaSource*> InMediaSource)
+	: FMediaSourceImageViewer::FAssetItem(FGuid::NewGuid(), InName, InToolTip, bInTransient, InMediaSource)
 {
 }
 
-FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMediaSource*> InMediaSource)
+FMediaSourceImageViewer::FAssetItem::FAssetItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient,
+	TNotNull<UMediaSource*> InMediaSource)
+	: FItem(InId, InName, InToolTip, bInTransient, InMediaSource->GetPathName())
+{
+}
+
+FMediaSourceImageViewer::FAssetItem::FAssetItem(FPrivateToken&& InPrivateToken, const FMediaViewerLibraryItem& InItem)
+	: FMediaSourceImageViewer::FItem(InItem.GetId(), InItem.Name, InItem.ToolTip, InItem.IsTransient(), InItem.GetStringValue())
+{
+}
+
+FName FMediaSourceImageViewer::FAssetItem::GetItemType() const
+{
+	return FMediaSourceImageViewer::ItemTypeName_Asset;
+}
+
+FText FMediaSourceImageViewer::FAssetItem::GetItemTypeDisplayName() const
+{
+	return LOCTEXT("MediaSource", "Media Asset");
+}
+
+TSharedPtr<FMediaImageViewer> FMediaSourceImageViewer::FAssetItem::CreateImageViewer() const
+{
+	UMediaSource* MediaSource = LoadAssetFromString<UMediaSource>(StringValue);
+
+	if (!MediaSource)
+	{
+		return nullptr;
+	}
+
+	const FText DisplayName = FText::FromName(MediaSource->GetFName());
+
+	if (Id.IsValid())
+	{
+		return MakeShared<FMediaSourceImageViewer>(Id, MediaSource, DisplayName);
+	}
+
+	return MakeShared<FMediaSourceImageViewer>(MediaSource, DisplayName);
+}
+
+TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::FAssetItem::Clone() const
+{
+	if (StringValue.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	return MakeShared<FMediaSourceImageViewer::FAssetItem>(FPrivateToken(), *this);
+}
+
+FMediaSourceImageViewer::FExternalItem::FExternalItem(const FText& InName, const FText& InToolTip, const FString& InFilePath)
+	: FMediaSourceImageViewer::FExternalItem(FGuid::NewGuid(), InName, InToolTip, InFilePath)
+{
+}
+
+FMediaSourceImageViewer::FExternalItem::FExternalItem(const FGuid& InId, const FText& InName, const FText& InToolTip, const FString& InFilePath)
+	: FMediaSourceImageViewer::FItem(InId, InName, InToolTip, /* Transient */ false, InFilePath)
+{
+}
+
+FMediaSourceImageViewer::FExternalItem::FExternalItem(FPrivateToken&& InPrivateToken, const FMediaViewerLibraryItem& InItem)
+	: FMediaSourceImageViewer::FItem(InItem.GetId(), InItem.Name, InItem.ToolTip, InItem.IsTransient(), InItem.GetStringValue())
+{
+}
+
+FName FMediaSourceImageViewer::FExternalItem::GetItemType() const
+{
+	return FMediaSourceImageViewer::ItemTypeName_File;
+}
+
+FText FMediaSourceImageViewer::FExternalItem::GetItemTypeDisplayName() const
+{
+	return LOCTEXT("MediaFile", "Media File");
+}
+
+TSharedPtr<FMediaImageViewer> FMediaSourceImageViewer::FExternalItem::CreateImageViewer() const
+{
+	UFileMediaSource* FileMediaSource = NewObject<UFileMediaSource>(GetTransientPackage());
+	FileMediaSource->SetFilePath(StringValue);
+
+	const FText DisplayName = FText::FromString(StringValue);
+
+	if (Id.IsValid())
+	{
+		return MakeShared<FMediaSourceImageViewer>(Id, FileMediaSource, DisplayName);
+	}
+
+	return MakeShared<FMediaSourceImageViewer>(FileMediaSource, DisplayName);
+}
+
+TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::FExternalItem::Clone() const
+{
+	if (StringValue.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	return MakeShared<FMediaSourceImageViewer::FExternalItem>(FPrivateToken(), *this);
+}
+
+FMediaSourceImageViewer::FMediaSourceImageViewer(TNotNull<UMediaSource*> InMediaSource, const FText& InDisplayName)
+	: FMediaSourceImageViewer(FGuid::NewGuid(), InMediaSource, InDisplayName)
+{
+}
+
+FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMediaSource*> InMediaSource, const FText& InDisplayName)
 	: FMediaImageViewer({
 		InId,
 		FIntPoint(1, 1),
 		1,
-		FText::FromName(InMediaSource->GetFName())
+		InDisplayName
 	})
 {
 	MediaSourceSettings.MediaSource = InMediaSource;
@@ -244,12 +310,25 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::CreateLibraryItem()
 		return nullptr;
 	}
 
-	return MakeShared<FItem>(
+	const bool bIsTransient = MediaSource->HasAnyFlags(EObjectFlags::RF_Transient) || MediaSource->IsIn(GetTransientPackage());
+	UFileMediaSource* FileMediaSource = Cast<UFileMediaSource>(MediaSource);
+
+	if (!bIsTransient || !FileMediaSource)
+	{
+		return MakeShared<FAssetItem>(
+			ImageInfo.Id,
+			FText::FromName(MediaSource->GetFName()),
+			FText::Format(LOCTEXT("LibraryToolTipFormat", "{0} [Media Texture - {1}x{2}]"), FText::FromString(MediaSource->GetPathName()), FText::AsNumber(ImageInfo.Size.X), FText::AsNumber(ImageInfo.Size.Y)),
+			bIsTransient,
+			MediaSource
+		);
+	}
+
+	return MakeShared<FExternalItem>(
 		ImageInfo.Id,
-		FText::FromName(MediaSource->GetFName()),
-		FText::Format(LOCTEXT("LibraryToolTipFormat", "{0} [Media Texture - {1}x{2}]"), FText::FromString(MediaSource->GetPathName()), FText::AsNumber(ImageInfo.Size.X), FText::AsNumber(ImageInfo.Size.Y)),
-		MediaSource->HasAnyFlags(EObjectFlags::RF_Transient) || MediaSource->IsIn(GetTransientPackage()),
-		MediaSource
+		FText::FromString(FileMediaSource->GetFilePath()),
+		FText::Format(LOCTEXT("LibraryToolTipFormat", "{0} [Media Texture - {1}x{2}]"), FText::FromString(FileMediaSource->GetFilePath()), FText::AsNumber(ImageInfo.Size.X), FText::AsNumber(ImageInfo.Size.Y)),
+		FileMediaSource->GetFilePath()
 	);
 }
 
