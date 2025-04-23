@@ -1591,8 +1591,8 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleImportDNA()
 				{
 					UMetaHumanIdentity::HandleError(ImportDNA, true);
 
-					const FText MessageText = LOCTEXT("ImportDNAIncompatibleText", "Selected DNA file is not compatible with this plugin, please check the UE log for more details.");
-					const FText TitleText = LOCTEXT("ImportDNAIncompatibleTitle", "DNA incompatible");
+					const FText MessageText = LOCTEXT("ImportDNAIncompatibleText", "The selected DNA file is not compatible with the chosen Skeletal Mesh, please check the UE log for more details.");
+					const FText TitleText = LOCTEXT("ImportDNAIncompatibleTitle", "DNA Incompatible");
 					FMessageDialog::Open(EAppMsgType::Ok, MessageText, TitleText);
 				}
 
