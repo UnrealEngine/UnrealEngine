@@ -587,7 +587,11 @@ struct FFastGeoPSOPrecacheFinishedTask
 	{
 		if (FFastGeoPrimitiveComponent* PrimitiveComponent = WeakPrimitiveComponent.Get<FFastGeoPrimitiveComponent>())
 		{
-			PrimitiveComponent->OnPrecacheFinished(JobSetThatJustCompleted);
+			// Validate that the component is still part of a streamed-in level
+			if (PrimitiveComponent->GetWorld())
+			{
+				PrimitiveComponent->OnPrecacheFinished(JobSetThatJustCompleted);
+			}
 		}
 	}
 
