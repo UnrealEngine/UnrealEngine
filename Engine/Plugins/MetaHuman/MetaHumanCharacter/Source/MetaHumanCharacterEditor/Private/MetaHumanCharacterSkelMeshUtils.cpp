@@ -16,13 +16,59 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Logging/StructuredLog.h"
-
-#include "MetaHumanCharacterEditorLog.h"
+#include "AssetToolsModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Interfaces/IPluginManager.h"
-#include "Rendering/SkeletalMeshLODModel.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Subsystem/MetaHumanCharacterSkinMaterials.h"
+
+#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorLog.h"
+#include "UI/Widgets/DNAImportDialogWidget.h"
+
+static FAutoConsoleCommand CVarImportDNA(
+	TEXT("MH.Import.DNA"),
+	TEXT("Launches the DNA import dialog."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		TArray<FString> OutFiles;
+		TSharedRef<SDNAImportDialogWidget> Window = SNew(SDNAImportDialogWidget);
+		FSlateApplication::Get().AddModalWindow(Window, FGlobalTabmanager::Get()->GetRootWindow());
+		
+		const FString DNAPath = Window->GetFilePath();
+		const FString FileName = Window->GetImportName();
+		const FString ImportPath = TEXT("/Game/ImportedMesh");
+		
+		TArray<uint8> DNADataAsBuffer;
+		if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *DNAPath))
+		{
+			TSharedPtr<IDNAReader> DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::All);
+			if (DNAReader)
+			{
+				EMetaHumanImportDNAType ImportType = Window->GetMeshType() == "Face" ? EMetaHumanImportDNAType::Face : EMetaHumanImportDNAType::Body;
+				EMetaHumanCharacterSkinPreviewMaterial MaterialType = *Window->GetSelectedMaterial().Get();
+				const FString UniqueAssetName = MakeUniqueObjectName(GetTransientPackage(), USkeletalMesh::StaticClass(), FName{ FileName }, EUniqueObjectNameOptions::GloballyUnique).ToString();			
+				USkeletalMesh* SkelMeshAsset = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(DNAReader, ImportPath, UniqueAssetName, ImportType);
+				FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(SkelMeshAsset, DNAReader, true);
+				FMetaHumanCharacterFaceMaterialSet Materials = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(MaterialType);
+				FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(Materials, SkelMeshAsset);
+
+				if (MaterialType == EMetaHumanCharacterSkinPreviewMaterial::Clay)
+				{
+					Materials.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+						[](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+						{
+							Material->SetScalarParameterValue(TEXT("ClayMaterial"), 1.0f);
+						}
+					);
+				}
+			}
+		}
+	})
+);
 
 namespace UE::MetaHuman
 {
