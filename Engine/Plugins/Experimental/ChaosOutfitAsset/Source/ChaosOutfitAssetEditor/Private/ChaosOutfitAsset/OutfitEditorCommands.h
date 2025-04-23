@@ -18,6 +18,11 @@ namespace UE::Chaos::OutfitAsset
 		 */
 		static void UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind = false);
 
+		const TSharedPtr<FUICommandInfo>& GetConvertToSkeletalMesh() const
+		{
+			return ConvertToSkeletalMesh;
+		}
+
 	private:
 		friend TCommands<FOutfitEditorCommands>;
 
@@ -27,6 +32,6 @@ namespace UE::Chaos::OutfitAsset
 		virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override {}
 		//~ End TBaseCharacterFXEditorCommands<FOutfitEditorCommands> interface
 
-		TSharedPtr<FUICommandInfo> OpenOutfitEditor;
+		TSharedPtr<FUICommandInfo> ConvertToSkeletalMesh;
 	};
 } // namespace UE::Chaos::OutfitAsset

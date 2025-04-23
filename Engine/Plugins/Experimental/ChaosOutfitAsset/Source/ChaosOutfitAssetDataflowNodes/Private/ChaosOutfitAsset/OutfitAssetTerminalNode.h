@@ -30,7 +30,7 @@ private:
 	UPROPERTY(Meta = (DataflowInput))
 	TObjectPtr<const UChaosOutfit> Outfit;
 
-	/** Export this outfit as a skeletal mesh asset. */
+	/** Convert this outfit to a SkeletalMesh asset. */
 	UPROPERTY(EditAnywhere, Category = "Outfit Asset Terminal", Meta = (ButtonImage = "Icons.Convert"))
 	FDataflowFunctionProperty ConvertToSkeletalMesh;
 };

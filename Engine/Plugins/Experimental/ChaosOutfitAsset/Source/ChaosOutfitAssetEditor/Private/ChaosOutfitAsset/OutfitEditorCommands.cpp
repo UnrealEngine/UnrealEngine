@@ -20,7 +20,7 @@ namespace UE::Chaos::OutfitAsset
 	{
 		TBaseCharacterFXEditorCommands::RegisterCommands();
 
-		UI_COMMAND(OpenOutfitEditor, "Outfit Editor", "Open the Outfit Editor window", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(ConvertToSkeletalMesh, "Convert to SkeletalMesh", "Convert the selected OutfitAsset(s) to SkeletalMesh(es).", EUserInterfaceActionType::Button, FInputChord());
 	}
 
 	void FOutfitEditorCommands::UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind)

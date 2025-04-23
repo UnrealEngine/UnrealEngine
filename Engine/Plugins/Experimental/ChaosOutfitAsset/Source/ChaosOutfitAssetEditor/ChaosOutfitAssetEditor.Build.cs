@@ -16,6 +16,7 @@ public class ChaosOutfitAssetEditor : ModuleRules
 				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
 				"ChaosOutfitAssetEngine",
+				"ContentBrowser",
 				"Core",
 				"CoreUObject",
 				"DataflowEditor",
@@ -23,9 +24,10 @@ public class ChaosOutfitAssetEditor : ModuleRules
 				"Engine",
 				"InputCore",
 				"InteractiveToolsFramework",
-                "Projects",
-                "Slate",
+				"Projects",
+				"Slate",
 				"SlateCore",
+				"ToolMenus",
 				"UnrealEd"
 			}
 		);

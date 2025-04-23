@@ -53,7 +53,7 @@ namespace UE::Chaos::OutfitAsset::Private
 			SkeletalMeshName = FPackageName::GetLongPackageAssetName(SkeletalMeshPackageName);
 
 			constexpr float NumSteps = 0.f;
-			FScopedSlowTask SlowTask(NumSteps, LOCTEXT("ExportToSkeletalMesh", "Exporting Cloth Outfit to a Skeletal Mesh asset..."));
+			FScopedSlowTask SlowTask(NumSteps, LOCTEXT("ConvertToSkeletalMesh", "Converting Cloth Outfit to a Skeletal Mesh asset..."));
 			SlowTask.MakeDialog();
 
 			UPackage* const SkeletalMeshPackage = CreatePackage(*SkeletalMeshPackageName);
