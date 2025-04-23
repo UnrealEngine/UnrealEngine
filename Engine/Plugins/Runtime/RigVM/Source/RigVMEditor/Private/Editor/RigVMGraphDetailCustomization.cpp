@@ -2317,12 +2317,6 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 			})
 		);
 
-		// disable the reset to default arrow
-		if(!CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
-		{
-			ResetToDefault = FResetToDefaultOverride::Create(true, FSimpleDelegate(), true);
-		}
-
 		static const FSlateFontInfo NameFont = FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont") );
 
 		FText LabelOverride;
