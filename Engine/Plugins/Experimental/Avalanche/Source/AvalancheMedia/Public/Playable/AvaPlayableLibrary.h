@@ -44,4 +44,16 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Motion Design|Playable", meta=(WorldContext = "InWorldContextObject"))
 	static AVALANCHEMEDIA_API bool SetPlayableHidden(const UObject* InWorldContextObject, bool bInShouldBeHidden);
+
+	/**
+	 * Push a playable sync event with the given signature on the cluster.
+	 * The action will complete when the event has occured on all nodes of the cluster.
+	 * The event signature includes the playable id as well. Therefore, the given signature need only be
+	 * unique in terms of any sequence of synchronized events for the given playable.
+	 * 
+	 * @param InEventSignature Event signature, must be unique in terms of sequence of events for the given playable. 
+	 * @param bInSuccess If true upon completion, the event has been synchronized successfully.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Motion Design|Playable", meta=(Latent, LatentInfo="InLatentInfo", WorldContext="InWorldContextObject"))
+	static AVALANCHEMEDIA_API void PlayableSyncEventLatent(const UObject* InWorldContextObject, FLatentActionInfo InLatentInfo, const FString& InEventSignature, bool& bInSuccess);
 };
