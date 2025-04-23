@@ -163,7 +163,7 @@ void UNavigationToolSettings::SetBuiltInFilterEnabled(const FName InFilterName, 
 
 FSequencerFilterBarConfig& UNavigationToolSettings::FindOrAddFilterBar(const FName InIdentifier, const bool bInSaveConfig)
 {
-	FSequencerFilterBarConfig& FilterBarSettings = NavigationToolFilterBars.FindOrAdd(InIdentifier);
+	FSequencerFilterBarConfig& FilterBarSettings = FilterBars.FindOrAdd(InIdentifier);
 
 	if (bInSaveConfig)
 	{
@@ -175,12 +175,12 @@ FSequencerFilterBarConfig& UNavigationToolSettings::FindOrAddFilterBar(const FNa
 
 FSequencerFilterBarConfig* UNavigationToolSettings::FindFilterBar(const FName InIdentifier)
 {
-	return NavigationToolFilterBars.Find(InIdentifier);
+	return FilterBars.Find(InIdentifier);
 }
 
 bool UNavigationToolSettings::RemoveFilterBar(const FName InIdentifier)
 {
-	const int32 RemovedCount = NavigationToolFilterBars.Remove(InIdentifier);
+	const int32 RemovedCount = FilterBars.Remove(InIdentifier);
 	const bool bRemoveSuccess = RemovedCount > 0;
 
 	if (bRemoveSuccess)
