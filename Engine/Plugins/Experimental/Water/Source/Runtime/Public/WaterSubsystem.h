@@ -267,6 +267,7 @@ private:
 	 * every actors components to find one when global events are triggered.
 	 */
 	TMultiMap<const AActor*, TWeakObjectPtr<UWaterTerrainComponent>> WaterTerrainActors;
+	FDelegateHandle OnMarkRenderStateDirtyHandle{};
 
 #if WITH_EDITOR
 	/** By default, there is no water subsystem allowed on preview worlds except when explicitly requested : */

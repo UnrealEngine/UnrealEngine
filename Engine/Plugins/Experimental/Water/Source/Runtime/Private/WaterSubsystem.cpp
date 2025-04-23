@@ -308,8 +308,6 @@ void UWaterSubsystem::PostInitialize()
 		GEngine->OnActorMoved().AddUObject(this, &UWaterSubsystem::OnActorMoved);
 	}
 #endif // WITH_EDITOR
-
-	UActorComponent::MarkRenderStateDirtyEvent.AddUObject(this, &UWaterSubsystem::OnMarkRenderStateDirty);
 }
 
 void UWaterSubsystem::Deinitialize()
@@ -324,7 +322,10 @@ void UWaterSubsystem::Deinitialize()
 	}
 #endif // WITH_EDITOR
 
-	UActorComponent::MarkRenderStateDirtyEvent.RemoveAll(this);
+	if (OnMarkRenderStateDirtyHandle.IsValid())
+	{
+		UActorComponent::MarkRenderStateDirtyEvent.Remove(OnMarkRenderStateDirtyHandle);
+	}
 
 	FConsoleVariableDelegate NullCallback;
 	CVarShallowWaterSimulationRenderTargetSize->SetOnChangedCallback(NullCallback);
@@ -667,6 +668,11 @@ void UWaterSubsystem::RegisterWaterTerrainComponent(UWaterTerrainComponent* InWa
 	{
 		 WaterTerrainActors.Add(TerrainActor,  InWaterTerrainComponent);
 	}
+
+	if (!WaterTerrainActors.IsEmpty() && !OnMarkRenderStateDirtyHandle.IsValid())
+	{
+		OnMarkRenderStateDirtyHandle = UActorComponent::MarkRenderStateDirtyEvent.AddUObject(this, &UWaterSubsystem::OnMarkRenderStateDirty);
+	}
 }
 
 void UWaterSubsystem::UnregisterWaterTerrainComponent(UWaterTerrainComponent* InWaterTerrainComponent)
@@ -675,6 +681,12 @@ void UWaterSubsystem::UnregisterWaterTerrainComponent(UWaterTerrainComponent* In
 	if (const AActor* TerrainActor = InWaterTerrainComponent->GetOwner())
 	{
 		WaterTerrainActors.RemoveSingle(TerrainActor, InWaterTerrainComponent);
+	}
+
+	if (WaterTerrainActors.IsEmpty() && ensure(OnMarkRenderStateDirtyHandle.IsValid()))
+	{
+		UActorComponent::MarkRenderStateDirtyEvent.Remove(OnMarkRenderStateDirtyHandle);
+		OnMarkRenderStateDirtyHandle.Reset();
 	}
 }
 
