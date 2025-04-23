@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "DataLink OAuth",
+	"FriendlyName": "Motion Design Data Link OAuth",
 	"Description": "Data Link functionality for OAuth 2.0",
 	"Category": "Other",
 	"CreatedBy": "",
