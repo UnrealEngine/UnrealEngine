@@ -13,6 +13,8 @@ public class FoundationTestsTarget : TestTargetRules
 
 		bCompileAgainstCoreUObject = true;
 
+		bCompileAgainstApplicationCore = true;
+
 		bBuildWithEditorOnlyData = Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop)
 			&& (Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.Development);
 	}
