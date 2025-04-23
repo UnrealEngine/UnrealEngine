@@ -2,12 +2,13 @@
 
 #pragma  once
 
+#include "Misc/Attribute.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
 #include "Containers/ArrayView.h"
 #include "CurveEditorTypes.h"
 
-
+struct FCurveEditorZoomScaleConfig;
 class FCurveEditor;
 class SCurveEditorView;
 class ICurveEditorExtension;
@@ -36,6 +37,9 @@ struct FCurveEditorInitParams
 	
 	/** Extensions you want to inject for this curve editor. */
 	TArray<TSharedRef<ICurveEditorExtension>> AdditionalEditorExtensions;
+
+	/** Optional. If set, defines multipliers for zooming. */
+	TAttribute<const FCurveEditorZoomScaleConfig*> ZoomScalingAttr;
 };
 
 /**
@@ -45,7 +49,7 @@ class ICurveEditorModule : public IModuleInterface
 {
 public:
 
-	static ICurveEditorModule& Get()
+static ICurveEditorModule& Get()
 	{
 		return FModuleManager::Get().GetModuleChecked<ICurveEditorModule>("CurveEditor");
 	}

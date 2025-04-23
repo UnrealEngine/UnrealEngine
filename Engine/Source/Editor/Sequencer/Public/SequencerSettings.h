@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CurveEditorZoomScaleConfig.h"
 #include "Filters/SequencerFilterBarConfig.h"
 #include "Misc/SequencerThumbnailCaptureSettings.h"
 #include "UObject/ObjectMacros.h"
@@ -138,7 +139,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam( FOnAllowEditsModeChanged, EAllowEditsMode );
 	DECLARE_MULTICAST_DELEGATE(FOnLoopStateChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnTimeDisplayFormatChanged);
-
+	
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Gets the current auto change mode. */
@@ -288,6 +289,11 @@ public:
 	bool GetCurveEditorVisible() const { return bCurveEditorVisible; }
 	/** Assign whether we should filter the curve editor tree to only nodes that are relevant to the current sequencer selection */
 	void SetCurveEditorVisible(bool bCurveEditorVisible);
+
+	/** @return The config affecting the zooming behavior of Sequencer's Curve Editor. */
+	const FCurveEditorZoomScaleConfig& GetCurveEditorZoomScaling() { return CurveEditorZoomScaling; }
+	/** Sets the config affecting the zooming behaviour of Sequencer's Curve Editor. */
+	void SetCurveEditorZoomScaling(const FCurveEditorZoomScaleConfig& Value);
 
 	/** Gets the loop mode. */
 	ESequencerLoopMode GetLoopMode() const;
@@ -676,6 +682,10 @@ protected:
 	/** Whether the curve editor is visible */
 	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
 	bool bCurveEditorVisible;
+
+	/** Affects the zooming behavior of in Sequencer's Curve Editor. */
+	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
+	FCurveEditorZoomScaleConfig CurveEditorZoomScaling;
 
 	/** The loop mode of the playback in timeline. */
 	UPROPERTY( config )

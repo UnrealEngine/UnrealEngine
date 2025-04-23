@@ -84,6 +84,15 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	SectionColorTints.Add(FColor(147, 119, 101, 255)); // orange
 	SectionColorTints.Add(FColor(139, 95, 108, 255)); // red 
 	SectionColorTints.Add(FColor(109, 74, 121, 255)); // purple
+	
+	// Positive x -> zooming out, Negative x -> zooming in. X is in seconds.
+	// Don't add any factors for zoom-in. Zoom-in is already very fast with a zoom factor of 1.
+	CurveEditorZoomScaling.HorizontalZoomScale.EditorCurveData.AddKey(100, 6); // ... e.g. showing 100 seconds worth of frames, zoom out factor is 6.
+	CurveEditorZoomScaling.VerticalZoomScale.EditorCurveData.AddKey(100, 6);
+	CurveEditorZoomScaling.bLimitHorizontalZoomOut = true;
+	CurveEditorZoomScaling.bLimitVerticalZoomOut = true;
+	CurveEditorZoomScaling.MaxHorizontalZoomOut = 900; // Cannot zoom out more than 900 seconds = 15 minutes.
+	CurveEditorZoomScaling.MaxVerticalZoomOut = 10000;
 }
 
 void USequencerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -428,6 +437,12 @@ void USequencerSettings::SetAutoScrollEnabled(bool bInAutoScrollEnabled)
 		bAutoScrollEnabled = bInAutoScrollEnabled;
 		SaveConfig();
 	}
+}
+
+void USequencerSettings::SetCurveEditorZoomScaling(const FCurveEditorZoomScaleConfig& Value)
+{
+	CurveEditorZoomScaling = Value;
+	SaveConfig();
 }
 
 ESequencerLoopMode USequencerSettings::GetLoopMode() const

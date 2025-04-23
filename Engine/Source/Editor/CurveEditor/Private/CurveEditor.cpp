@@ -10,6 +10,7 @@
 #include "CurveEditorSettings.h"
 #include "CurveEditorSnapMetrics.h"
 #include "CurveEditorAxis.h"
+#include "CurveEditorZoomScaleConfig.h"
 #include "CurveModel.h"
 #include "Curves/KeyHandle.h"
 #include "Curves/RichCurve.h"
@@ -107,6 +108,7 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 	ICurveEditorModule& CurveEditorModule = FModuleManager::LoadModuleChecked<ICurveEditorModule>("CurveEditor");
 
 	Selection = FCurveEditorSelection(SharedThis(this));
+	ZoomScalingAttr = InInitParams.ZoomScalingAttr;
 
 	// Editor Extensions can be registered in the Curve Editor module. To allow users to derive from FCurveEditor
 	// we have to manually reach out to the module and get a list of extensions to create an instance of them.
@@ -122,6 +124,7 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 		TSharedRef<ICurveEditorExtension> NewExtension = Extensions[DelegateIndex].Execute(SharedThis(this));
 		EditorExtensions.Add(NewExtension);
 	}
+
 
 	TArrayView<const FOnCreateCurveEditorToolExtension> Tools = CurveEditorModule.GetToolExtensions();
 	for (int32 DelegateIndex = 0; DelegateIndex < Tools.Num(); ++DelegateIndex)
@@ -664,6 +667,15 @@ void FCurveEditor::ZoomToFitCurves(TArrayView<const FCurveModelID> CurveModelIDs
 void FCurveEditor::ZoomToFitSelection(EAxisList::Type Axes)
 {
 	ZoomToFitInternal(Axes, Selection.GetAll());
+}
+
+const FCurveEditorZoomScaleConfig& FCurveEditor::GetZoomScaleConfig() const
+{
+	const bool bCanCallGet = ZoomScalingAttr.IsBound() || ZoomScalingAttr.IsSet();
+	const FCurveEditorZoomScaleConfig* OverrideConfig = bCanCallGet ? ZoomScalingAttr.Get() : nullptr;
+	
+	static FCurveEditorZoomScaleConfig Default;
+	return OverrideConfig ? *OverrideConfig : Default;
 }
 
 void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveModelID, FKeyHandleSet>& CurveKeySet)

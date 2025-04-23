@@ -180,6 +180,10 @@ public:
 	 * @param Axes         (Optional) Axes to lock the zoom to
 	 */
 	void ZoomToFitSelection(EAxisList::Type Axes = EAxisList::All);
+
+	/** @return The config to use for scaling the zooms. */
+	const FCurveEditorZoomScaleConfig& GetZoomScaleConfig() const;
+	
 	/**
 	* Assign a new bounds container to this curve editor
 	*/
@@ -730,6 +734,9 @@ protected:
 
 	/** List of editor extensions we have initialized. */
 	TArray<TSharedRef<ICurveEditorExtension>> EditorExtensions;
+
+	/** The zoom scale config that was passed in to us in InitCurveEditor. */
+	TAttribute<const FCurveEditorZoomScaleConfig*> ZoomScalingAttr;
 
 	/** List of tool extensions we have initialized. */
 	TMap<FCurveEditorToolID, TUniquePtr<ICurveEditorToolExtension>> ToolExtensions;

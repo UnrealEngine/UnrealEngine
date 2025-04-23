@@ -289,11 +289,15 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 
 	// Create the curve editor;
 	{
+		USequencerSettings* SequencerSettings = Sequencer->GetSequencerSettings();
+		
 		FCurveEditorInitParams CurveEditorInitParams;
 		CurveEditorInitParams.AdditionalEditorExtensions = { MakeShared<FSequencerCurveEditorToolbarExtender>(Sequencer.ToWeakPtr()) };
-
-		USequencerSettings* SequencerSettings = Sequencer->GetSequencerSettings();
-
+		CurveEditorInitParams.ZoomScalingAttr.BindLambda([SequencerSettings]
+		{
+			return &SequencerSettings->GetCurveEditorZoomScaling();
+		});
+		
 		CurveEditorModel = MakeShared<FSequencerCurveEditor>(Sequencer, TimeSliderArgs.NumericTypeInterface);
 		CurveEditorModel->SetBounds(MakeUnique<FSequencerCurveEditorBounds>(Sequencer.ToSharedRef()));
 		CurveEditorModel->InitCurveEditor(CurveEditorInitParams);

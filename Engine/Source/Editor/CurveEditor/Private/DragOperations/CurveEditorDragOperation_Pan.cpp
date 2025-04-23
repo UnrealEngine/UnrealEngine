@@ -4,6 +4,7 @@
 
 #include "CurveEditor.h"
 #include "CurveEditorScreenSpace.h"
+#include "CurveEditorZoomScaleConfig.h"
 #include "ICurveEditorBounds.h"
 #include "Input/Events.h"
 #include "Math/UnrealMathUtility.h"
@@ -52,11 +53,13 @@ FReply FCurveEditorDragOperation_PanView::OnMouseWheel(FVector2D InitialPosition
 	if (bIsDragging)
 	{
 		FCurveEditorScreenSpace ViewSpace = View->GetViewSpace();
-		float ZoomDelta = 1.f - FMath::Clamp(0.1f * MouseEvent.GetWheelDelta(), -0.9f, 0.9f);
 
 		double CurrentTime = ViewSpace.ScreenToSeconds(CurrentPosition.X);
 		double CurrentValue = ViewSpace.ScreenToValue(CurrentPosition.Y);
 
+
+		const double WheelMultiplier = CurveEditor->GetZoomScaleConfig().GetMouseWheelZoomMultiplierClamped();
+		const double ZoomDelta = 1.0 - FMath::Clamp(0.1 * WheelMultiplier * MouseEvent.GetWheelDelta(), -0.9, 0.9);
 		View->ZoomAround(FVector2D(ZoomDelta, ZoomDelta), CurrentTime, CurrentValue);
 
 		// Adjust the stored initial bounds by the zoom delta so delta calculations work properly
