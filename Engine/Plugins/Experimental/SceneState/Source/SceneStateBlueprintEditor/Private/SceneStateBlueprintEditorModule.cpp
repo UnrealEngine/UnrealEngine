@@ -133,7 +133,13 @@ void FBlueprintEditorModule::RegisterCompiler()
 	KismetCompilerModule.OverrideBPTypeForClass(USceneStateObject::StaticClass(), USceneStateBlueprint::StaticClass());
 	KismetCompilerModule.OverrideBPTypeForClass(USceneStateBlueprintableTask::StaticClass(), USceneStateTaskBlueprint::StaticClass());
 
-	FBlueprintEditorModule::RegisterCompiler(USceneStateBlueprint::StaticClass());
+	for (UClass* Class : TObjectRange<UClass>())
+	{
+		if (Class && Class->IsChildOf<USceneStateBlueprint>())
+		{
+			FBlueprintEditorModule::RegisterCompiler(Class);
+		}
+	}
 }
 
 void FBlueprintEditorModule::RegisterDefaultEvents()

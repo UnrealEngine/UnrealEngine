@@ -6,7 +6,6 @@
 #include "AvaSceneStateEditorStyle.h"
 #include "AvaSceneStateExtension.h"
 #include "DetailsView/AvaSceneStateRCTaskDetails.h"
-#include "ISceneStateBlueprintEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "RemoteControl/AvaSceneStateRCEventBehaviorNode.h"
@@ -17,8 +16,6 @@ IMPLEMENT_MODULE(FAvaSceneStateEditorModule, AvalancheSceneStateEditor)
 void FAvaSceneStateEditorModule::StartupModule()
 {
 	UE::AvaSceneState::Editor::FEditorStyle::Get();
-
-	UE::SceneState::Editor::IBlueprintEditorModule::Get().RegisterCompiler(UAvaSceneStateBlueprint::StaticClass());
 
 	OnEditorBuildHandle = FAvaEditorBuilder::OnEditorBuild.AddLambda(
 		[](FAvaEditorBuilder& InBuilder)
