@@ -234,7 +234,7 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 		if (CopyRigControl)
 		{
 			FRigControlCopy* InitialFound = nullptr;
-			int32* Index = InitialPose.CopyOfControlsNameToIndex.Find(CopyRigControl->Name);
+			int32* Index = InitialPose.CopyOfControlsNameToIndex.Find(ControlElement->GetFName());
 			if (Index)
 			{
 				InitialFound = &(InitialPose.CopyOfControls[*Index]);

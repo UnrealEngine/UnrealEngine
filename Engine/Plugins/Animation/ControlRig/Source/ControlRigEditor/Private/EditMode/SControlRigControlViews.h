@@ -71,6 +71,9 @@ private:
 	static bool bIsKey;
 	static bool bIsMirror;
 	static bool bIsAdditive;
+	static float bDynamicMin;
+	static float bDynamicMax;
+
 	float PoseBlendValue;
 	bool bIsBlending;
 	bool bSliderStartedTransaction;
