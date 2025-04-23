@@ -18,8 +18,7 @@ using System.Runtime.InteropServices;
 
 #if !SPECIFIC_VERSION
 // Automatically generate a version number based on the time of compilation
-[assembly: AssemblyVersion("5.6.0.0")]
-[assembly: AssemblyFileVersion("5.6.0.0")]
-[assembly: AssemblyInformationalVersion("5.6.0.0")]
+[assembly: AssemblyVersion("5.7.0.0")]
+[assembly: AssemblyFileVersion("5.7.0.0")]
+[assembly: AssemblyInformationalVersion("5.7.0.0")]
 #endif
-
