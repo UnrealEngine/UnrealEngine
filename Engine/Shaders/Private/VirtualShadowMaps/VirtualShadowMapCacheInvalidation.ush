@@ -15,9 +15,9 @@ VirtualShadowMapCacheInvalidation.ush:
 
 RWStructuredBuffer<FPhysicalPageMetaData> PhysicalPageMetaDataOut;
 
-// We write the invalidation flags to the page request flags buffer to be consumed by the next
+// We write the invalidation flags to the prev page flags buffer to be consumed by the next
 // physical page update pass.
-RWTexture2D<uint> OutPageRequestFlags;
+RWTexture2D<uint> OutPrevPageFlags;
 
 bool IsValidInstanceAndCastShadows(FInstanceSceneData InstanceSceneData)
 {
@@ -137,7 +137,7 @@ void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionDat
 								// We don't look up the page table here because pages that weren't requested this frame
 								// are not in the page table, but still need to be invalidated. Thus we mark a bit in
 								// the page request flags instead which will get picked up during the next page update pass.
-								InterlockedOr(OutPageRequestFlags[PageFlagOffset.GetResourceAddress()], InvalidationFlags);
+								InterlockedOr(OutPrevPageFlags[PageFlagOffset.GetResourceAddress()], InvalidationFlags);
 							}
 						}
 					}
