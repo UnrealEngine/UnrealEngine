@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "RewindDebugger/AnimNextTrace.h"
+
+#if ANIMNEXT_TRACE_ENABLED
 #include "IRewindDebuggerTrackCreator.h"
 #include "RewindDebuggerTrack.h"
 #include "Textures/SlateIcon.h"
 #include "SEventTimelineView.h"
 #include "StructUtils/PropertyBag.h"
 #include "IDetailsView.h"
-#include "SEventTimelineView.h"
+#endif // ANIMNEXT_TRACE_ENABLED 
 
 #include "AnimNextModuleTrack.generated.h"
 
@@ -21,6 +24,7 @@ public:
 	FInstancedPropertyBag Properties;
 };
 
+#if ANIMNEXT_TRACE_ENABLED
 namespace UE::AnimNextEditor
 {
 	
@@ -72,3 +76,4 @@ private:
 };
 
 }
+#endif // ANIMNEXT_TRACE_ENABLED

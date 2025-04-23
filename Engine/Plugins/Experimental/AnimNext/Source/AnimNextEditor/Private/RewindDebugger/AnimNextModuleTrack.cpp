@@ -2,6 +2,7 @@
 
 #include "AnimNextModuleTrack.h"
 
+#if ANIMNEXT_TRACE_ENABLED
 #include "AnimNextProvider.h"
 #include "Editor.h"
 #include "IGameplayProvider.h"
@@ -9,12 +10,9 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "RewindDebugger/AnimNextTrace.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
-#include "Serialization/ObjectReader.h"
 #include "StructUtils/PropertyBag.h"
 #include "Serialization/MemoryReader.h"
-#include "StructUtils/UserDefinedStruct.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextModuleTrack"
 
@@ -287,3 +285,5 @@ bool FAnimNextModuleTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#endif // ANIMNEXT_TRACE_ENABLED
