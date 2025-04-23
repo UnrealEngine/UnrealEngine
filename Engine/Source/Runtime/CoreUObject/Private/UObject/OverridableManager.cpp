@@ -395,7 +395,7 @@ FOverridableManager::FOverridableManager()
 void FOverridableManager::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
 {
 #if WITH_EDITORONLY_DATA
-	UE::TScopeLock AnnotationMapLock(AnnotationMapCritical);
+	UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_ReadOnly);
 	for (const auto& Pair : GetAnnotationMap())
 	{
 		if (FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
@@ -413,7 +413,7 @@ void FOverridableManager::AddReferencedObjects(FReferenceCollector& Collector)
 	// that the replace references archives go through this object
 	if (!GIsGarbageCollecting)
 	{
-		UE::TScopeLock AnnotationMapLock(AnnotationMapCritical);
+		UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_ReadOnly);
 		for (const auto& Pair : GetAnnotationMap())
 		{
 			if (FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
@@ -428,7 +428,7 @@ void FOverridableManager::AddReferencedObjects(FReferenceCollector& Collector)
 void FOverridableManager::HandleDeadObjectReferences(const TSet<UClass*>& DeadClasses, const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances)
 {
 #if WITH_EDITORONLY_DATA
-	UE::TScopeLock AnnotationMapLock(AnnotationMapCritical);
+	UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_ReadOnly);
 	for (const auto& Pair : GetAnnotationMap())
 	{
 		if (FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
