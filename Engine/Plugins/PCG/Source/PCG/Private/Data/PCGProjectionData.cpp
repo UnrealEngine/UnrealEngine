@@ -310,7 +310,7 @@ const UPCGBasePointData* UPCGProjectionData::CreateBasePointData(FPCGContext* Co
 		PointData->SetNumPoints(SourcePointData->GetNumPoints(), /*bInitializeValues=*/false);
 
 		// @todo_pcg: try to optimize allocations here
-		PointData->AllocateProperties(SourcePointData->GetAllocatedProperties() | EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Color | EPCGPointNativeProperties::Density);
+		PointData->AllocateProperties(SourcePointData->GetAllocatedProperties() | EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Color | EPCGPointNativeProperties::Density | EPCGPointNativeProperties::MetadataEntry);
 		PointData->CopyUnallocatedPropertiesFrom(SourcePointData);
 	};
 
