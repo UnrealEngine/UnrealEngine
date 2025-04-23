@@ -504,6 +504,7 @@ void FRigUnit_HierarchyAddControl_ShapeSettings::Configure(FRigControlSettings& 
 	OutSettings.bShapeVisible = bVisible;
 	OutSettings.ShapeName = Name;
 	OutSettings.ShapeColor = Color;
+	OutSettings.ShapeTransform = Transform;
 }
 
 void FRigUnit_HierarchyAddControl_ProxySettings::ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings)

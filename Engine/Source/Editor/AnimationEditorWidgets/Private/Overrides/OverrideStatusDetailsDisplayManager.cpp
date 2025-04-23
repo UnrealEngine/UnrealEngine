@@ -55,14 +55,14 @@ TSharedPtr<FOverrideStatusDetailsWidgetBuilder> FOverrideStatusDetailsDisplayMan
 	// if we are displaying an overrideable object, create the overrides widget
 	if ( bIsDisplayingOverrideableObject )
 	{
-		TArray<TWeakObjectPtr<const UObject>> Objects;
+		TArray<FOverrideStatusObject> Objects;
 		if(Args.Objects)
 		{
 			for(const TWeakObjectPtr<UObject>& ObjectPtr : *Args.Objects)
 			{
 				if(ObjectPtr.IsValid())
 				{
-					Objects.Add(ObjectPtr);
+					Objects.Add(ObjectPtr.Get() /* todo Keys */);
 				}
 			}
 		}

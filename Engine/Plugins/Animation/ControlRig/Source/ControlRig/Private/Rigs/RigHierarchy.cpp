@@ -2946,7 +2946,37 @@ FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, EElem
 
 #if WITH_EDITOR
 	
-	const FName& DisplayName = InElement->GetDisplayName();
+	const FName& OriginalDisplayName = InElement->GetDisplayName();
+	FName DisplayName = OriginalDisplayName;
+	
+	if(CVarControlRigEnableOverrides.GetValueOnAnyThread())
+	{
+		if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+		{
+			if(UControlRig* ControlRig = GetTypedOuter<UControlRig>())
+			{
+				static const FString DisplayNamePath = TEXT("Settings->DisplayName");
+				for(const UControlRigOverrideAsset* OverrideAsset : ControlRig->OverrideAssets)
+				{
+					if(OverrideAsset)
+					{
+						if(const FControlRigOverrideValue* Override = OverrideAsset->Overrides.Find(DisplayNamePath, ControlElement->GetFName()))
+						{
+							ensureMsgf(Override->GetLeafProperty()->IsA<FNameProperty>(), TEXT("Encountered an override property that's not a FName."));
+							if(const FName* DisplayNameFromOverride = Override->GetData<FName>())
+							{
+								if(!DisplayNameFromOverride->IsNone())
+								{
+									DisplayName = *DisplayNameFromOverride;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	
 	FString DisplayNameString = DisplayName.ToString();
 	
 	const FRigHierarchyModulePath ModulePath(DisplayNameString);

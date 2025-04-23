@@ -171,6 +171,156 @@ void UControlRig::BeginDestroy()
 	TRACE_OBJECT_LIFETIME_END(this);
 }
 
+int32 UControlRig::NumOverrideAssets() const
+{
+	return OverrideAssets.Num();
+}
+
+const UControlRigOverrideAsset* UControlRig::GetLastOverrideAsset() const
+{
+	return OverrideAssets.IsEmpty() ? nullptr : OverrideAssets.Last();
+}
+
+UControlRigOverrideAsset* UControlRig::GetLastOverrideAsset()
+{
+	return OverrideAssets.IsEmpty() ? nullptr : OverrideAssets.Last();
+}
+
+const UControlRigOverrideAsset* UControlRig::GetOverrideAsset(int32 InIndex) const
+{
+	return OverrideAssets.IsValidIndex(InIndex) ? OverrideAssets[InIndex] : nullptr;
+}
+
+UControlRigOverrideAsset* UControlRig::GetOverrideAsset(int32 InIndex)
+{
+	return OverrideAssets.IsValidIndex(InIndex) ? OverrideAssets[InIndex] : nullptr;
+}
+
+int32 UControlRig::LinkOverrideAsset(UControlRigOverrideAsset* InAsset)
+{
+	if (!InAsset)
+	{
+		return INDEX_NONE;
+	}
+
+	if (OverrideAssets.Contains(InAsset))
+	{
+		return INDEX_NONE;
+	}
+	
+	const int32 Index = OverrideAssets.Add(InAsset);
+	InAsset->OnChanged().AddUObject(this, &UControlRig::HandleOverrideChanged);
+	OverrideAssetsChangedDelegate.Broadcast(this);
+	RequestConstruction();
+	return Index;
+}
+
+bool UControlRig::UnlinkOverrideAsset(UControlRigOverrideAsset* InAsset)
+{
+	const int32 NumRemoved = OverrideAssets.Remove(const_cast<UControlRigOverrideAsset*>(InAsset));
+	if (NumRemoved == 0)
+	{
+		return false;
+	}
+	
+	if (InAsset)
+	{
+		InAsset->OnChanged().RemoveAll(this);
+	}
+		
+	OverrideAssetsChangedDelegate.Broadcast(this);
+	RequestConstruction();
+	
+	return true;
+}
+
+bool UControlRig::UnlinkAllOverrideAssets()
+{
+	if (OverrideAssets.IsEmpty())
+	{
+		return false;
+	}
+
+	for (const TObjectPtr<UControlRigOverrideAsset>& OverrideAsset : OverrideAssets)
+	{
+		OverrideAsset->OnChanged().RemoveAll(this);
+	}
+	OverrideAssets.Reset();
+	OverrideAssetsChangedDelegate.Broadcast(this);
+	RequestConstruction();
+	
+	return true;
+}
+
+bool UControlRig::IsLinkedToOverrideAsset(const UControlRigOverrideAsset* InOverrideAsset) const
+{
+	return OverrideAssets.Contains(InOverrideAsset);
+}
+
+void UControlRig::ApplyElementOverrides()
+{
+	if (!CVarControlRigEnableOverrides.GetValueOnAnyThread())
+	{
+		return;
+	}
+	
+	URigHierarchy* Hierarchy = GetHierarchy();
+	if(!Hierarchy)
+	{
+		return;
+	}
+	
+	TSet<FRigControlElement*> ControlsChanged;
+	
+	for (const UControlRigOverrideAsset* OverrideAsset : OverrideAssets)
+	{
+		if (!OverrideAsset)
+		{
+			continue;
+		}
+
+		for (const FControlRigOverrideValue& Override : OverrideAsset->Overrides)
+		{
+			const FRigElementKey Key(Override.GetSubjectKey(), ERigElementType::Control);
+			FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key);
+			if(!ControlElement)
+			{
+				continue;
+			}
+			
+			const FProperty* ShapeTransformProperty =
+				FRigControlSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigControlSettings, ShapeTransform));
+			const bool bIsTransformShapeOverride = Override.ContainsProperty(ShapeTransformProperty);
+			if (bIsTransformShapeOverride)
+			{
+				ControlElement->Settings.ShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::InitialLocal);
+			}
+
+			// in the future let's avoid this check know on a container level
+			// if this container represents changes to the control
+			if (!Override.CopyToSubject(ControlElement, FRigControlElement::StaticStruct()))
+			{
+				continue;
+			}
+			ControlsChanged.Add(ControlElement);
+
+			if (bIsTransformShapeOverride)
+			{
+				Hierarchy->SetControlShapeTransformByIndex(ControlElement->GetIndex(), ControlElement->Settings.ShapeTransform, true);
+				Hierarchy->SetControlShapeTransformByIndex(ControlElement->GetIndex(), ControlElement->Settings.ShapeTransform, false);
+			}
+		}
+	}
+}
+
+void UControlRig::HandleOverrideChanged(const UControlRigOverrideAsset* InOverrideAsset)
+{
+	if (!bSuspendOverrideAssetChangedDelegate&& InOverrideAsset && OverrideAssets.Contains(InOverrideAsset))
+	{
+		RequestConstruction();
+	}
+}
+
 UWorld* UControlRig::GetWorld() const
 {
 	if (ObjectBinding.IsValid())
@@ -1082,6 +1232,7 @@ bool UControlRig::Execute(const FName& InEventName)
 
 				if(!bPostConstructionEventInQueue)
 				{
+					ApplyElementOverrides();
 					EmitPostConstructionEventFinished();
 				}
 
@@ -1193,6 +1344,7 @@ bool UControlRig::Execute(const FName& InEventName)
 
 		if (bIsPostConstructionEvent)
 		{
+			ApplyElementOverrides();
 			EmitPostConstructionEventFinished();
 		}
 
@@ -1897,6 +2049,11 @@ void UControlRig::Serialize(FArchive& Ar)
 	else
 	{
 		PhysicsSimulations.Reset();
+	}
+
+	if(Ar.IsObjectReferenceCollector())
+	{
+		Ar << OverrideAssets;
 	}
 }
 

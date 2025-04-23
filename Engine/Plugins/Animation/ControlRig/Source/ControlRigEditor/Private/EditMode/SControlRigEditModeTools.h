@@ -103,6 +103,8 @@ private:
 	TSharedPtr<SExpandableArea> ConstraintPickerExpander = nullptr;
 	TSharedPtr<SConstraintsEditionWidget> ConstraintsEditionWidget = nullptr; 
 
+	TSharedPtr<IDetailsView> OverridesDetailsView;
+
 	/** Display or edit set up for property */
 	static bool ShouldShowPropertyOnDetailCustomization(const struct FPropertyAndParent& InPropertyAndParent);
 	static bool IsReadOnlyPropertyOnDetailCustomization(const struct FPropertyAndParent& InPropertyAndParent);
@@ -131,6 +133,11 @@ private:
 	FText GetShowConstraintsName() const;
 	FText GetShowConstraintsTooltip() const;
 
+	EVisibility GetOverridesExpanderVisibility() const;
+	void OnOverrideOptionFinishedChange(const FPropertyChangedEvent& PropertyChangedEvent);
+	bool ShouldShowOverrideProperty(const FPropertyAndParent& InPropertyAndParent) const;
+	void UpdateOverridesDetailsView();
+	
 private:
 	/** Toolbar functions and windows*/
 	void ToggleEditPivotMode();
@@ -155,6 +162,4 @@ public:
 	FText GetActiveToolName() const;
 	FText GetActiveToolMessage() const;
 };
-
-
 

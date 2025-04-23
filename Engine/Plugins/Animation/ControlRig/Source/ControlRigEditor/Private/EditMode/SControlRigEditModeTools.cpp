@@ -110,6 +110,9 @@ void SControlRigEditModeTools::SetControlRigs(const TArrayView<TWeakObjectPtr<UC
 	}
 	RigOptionsDetailsView->SetObjects(Objects);
 
+	UpdateOverridesDetailsView();
+
+
 #if USE_LOCAL_DETAILS
 	HierarchyTreeView->RefreshTreeView(true);
 #endif
@@ -210,6 +213,10 @@ void SControlRigEditModeTools::Construct(const FArguments& InArgs, TSharedPtr<FC
 	RigOptionsDetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 	RigOptionsDetailsView->SetKeyframeHandler(SharedThis(this));
 	RigOptionsDetailsView->OnFinishedChangingProperties().AddSP(this, &SControlRigEditModeTools::OnRigOptionFinishedChange);
+
+	OverridesDetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
+	OverridesDetailsView->OnFinishedChangingProperties().AddSP(this, &SControlRigEditModeTools::OnOverrideOptionFinishedChange);
+	OverridesDetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SControlRigEditModeTools::ShouldShowOverrideProperty));
 
 	DisplaySettings.bShowBones = false;
 	DisplaySettings.bShowControls = true;
@@ -507,6 +514,37 @@ void SControlRigEditModeTools::Construct(const FArguments& InArgs, TSharedPtr<FC
 					RigOptionsDetailsView.ToSharedRef()
 				]
 			]
+
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SExpandableArea)
+				.InitiallyCollapsed(true)
+				.Visibility(this, &SControlRigEditModeTools::GetOverridesExpanderVisibility)
+				.AreaTitle(LOCTEXT("OverridesWidget", "Overrides"))
+				.AreaTitleFont(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"))
+				.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f))
+				.HeaderContent()
+				[
+					SNew(SHorizontalBox)
+
+					// "Overrides" label
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(0.f, 0.f, 0.f, 0.f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("OverridesWidget", "Overrides"))
+						.Font(FCoreStyle::Get().GetFontStyle("ExpandableArea.TitleFont"))
+					]
+				]
+				.BodyContent()
+				[
+					OverridesDetailsView.ToSharedRef()
+				]
+			]
 		]
 	];
 #if USE_LOCAL_DETAILS
@@ -654,6 +692,7 @@ void SControlRigEditModeTools::SetSequencer(TWeakPtr<ISequencer> InSequencer)
 	{
 		ConstraintsEditionWidget->SequencerChanged(InSequencer);
 	}
+	UpdateOverridesDetailsView();
 }
 
 bool SControlRigEditModeTools::IsPropertyKeyable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const
@@ -1227,7 +1266,7 @@ EVisibility SControlRigEditModeTools::GetRigOptionExpanderVisibility() const
 			}
 		}
 	}
-	return EVisibility::Hidden;
+	return EVisibility::Collapsed;
 }
 
 void SControlRigEditModeTools::OnRigOptionFinishedChange(const FPropertyChangedEvent& PropertyChangedEvent)
@@ -1431,6 +1470,74 @@ FText SControlRigEditModeTools::GetActiveToolName() const
 FText SControlRigEditModeTools::GetActiveToolMessage() const
 {
 	return  FText();
+}
+
+EVisibility SControlRigEditModeTools::GetOverridesExpanderVisibility() const
+{
+	if(CVarControlRigEnableOverrides.GetValueOnAnyThread())
+	{
+		if(!OverridesDetailsView->GetSelectedObjects().IsEmpty())
+		{
+			return EVisibility::Visible;
+		}
+	}
+	return EVisibility::Collapsed;
+}
+
+void SControlRigEditModeTools::OnOverrideOptionFinishedChange(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	TArray<TWeakObjectPtr<UObject>> SelectedObjects = OverridesDetailsView->GetSelectedObjects();
+	for(const TWeakObjectPtr<UObject>& SelectedObject : SelectedObjects)
+	{
+		if(UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(SelectedObject.Get()))
+		{
+			if(UControlRig* ControlRig = CRSection->GetControlRig())
+			{
+				TGuardValue<bool> _(CRSection->bSuspendOverrideAssetSync, true);
+				ControlRig->UnlinkAllOverrideAssets();
+				for(const TSoftObjectPtr<UControlRigOverrideAsset>& OverrideAssetPtr : CRSection->OverrideAssets)
+				{
+					if(UControlRigOverrideAsset* OverrideAsset = OverrideAssetPtr.LoadSynchronous())
+					{
+						ControlRig->LinkOverrideAsset(OverrideAsset);
+					}
+				}
+				CRSection->UpdateOverrideAssetDelegates();
+				CRSection->ReconstructChannelProxy();
+			}
+		}
+	}
+}
+
+bool SControlRigEditModeTools::ShouldShowOverrideProperty(const FPropertyAndParent& InPropertyAndParent) const
+{
+	static const FProperty* OverrideAssetsProperty = UMovieSceneControlRigParameterSection::StaticClass()->FindPropertyByName(
+		GET_MEMBER_NAME_CHECKED(UMovieSceneControlRigParameterSection, OverrideAssets));
+	return OverrideAssetsProperty == &InPropertyAndParent.Property ||
+		InPropertyAndParent.ParentProperties.Contains(OverrideAssetsProperty);
+}
+
+void SControlRigEditModeTools::UpdateOverridesDetailsView()
+{
+	TArray<TWeakObjectPtr<>> Sections;
+	if(WeakSequencer.IsValid())
+	{
+		ISequencer* Sequencer = WeakSequencer.Pin().Get();
+		for(const TWeakObjectPtr<UControlRig>& WeakControlRig : ControlRigs)
+		{
+			if(const UControlRig* ControlRig = WeakControlRig.Get())
+			{
+				if(!ControlRig->CurrentControlSelection().IsEmpty())
+				{
+					if(UMovieSceneControlRigParameterSection* CRSection = FControlRigSpaceChannelHelpers::GetControlRigSection(Sequencer, ControlRig))
+					{
+						Sections.Emplace(CRSection);
+					}
+				}
+			}
+		}
+	}
+	OverridesDetailsView->SetObjects(Sections);
 }
 
 #undef LOCTEXT_NAMESPACE

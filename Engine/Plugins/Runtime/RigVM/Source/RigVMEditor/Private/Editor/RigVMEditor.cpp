@@ -2957,7 +2957,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 
 		ObjectFilter->OnCanCreateWidget().BindLambda([](const FOverrideStatusSubject& InSubject) -> bool
 		{
-			return InSubject.Contains<URigVMDetailsViewWrapperObject>([](const URigVMDetailsViewWrapperObject* InWrapper)
+			return InSubject.Contains<URigVMDetailsViewWrapperObject>([](const FOverrideStatusObjectHandle<URigVMDetailsViewWrapperObject>& InWrapper)
 			{
 				return Cast<URigVMNode>(InWrapper->GetSubject()) != nullptr;
 			});
@@ -2975,7 +2975,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 		{
 			const FString PinPath = PropertyPathToPinPath(InSubject);
 			return InSubject.GetStatus<URigVMDetailsViewWrapperObject>(
-				[PinPath](const URigVMDetailsViewWrapperObject* InWrapper) -> TOptional<EOverrideWidgetStatus::Type>
+				[PinPath](const FOverrideStatusObjectHandle<URigVMDetailsViewWrapperObject>& InWrapper) -> TOptional<EOverrideWidgetStatus::Type>
 				{
 					if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
 					{
@@ -3025,7 +3025,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 				TArray<FName> NodeNames;
 
 				InSubject.ForEach<URigVMDetailsViewWrapperObject>(
-					[PinPath, &PinPaths, &NodeNames](const URigVMDetailsViewWrapperObject* InWrapper)
+					[PinPath, &PinPaths, &NodeNames](const FOverrideStatusObjectHandle<URigVMDetailsViewWrapperObject>& InWrapper)
 					{
 						if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
 						{
@@ -3070,7 +3070,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 				TArray<FName> NodeNames;
 
 				InSubject.ForEach<URigVMDetailsViewWrapperObject>(
-					[PinPath, &PinPaths, &NodeNames](const URigVMDetailsViewWrapperObject* InWrapper)
+					[PinPath, &PinPaths, &NodeNames](const FOverrideStatusObjectHandle<URigVMDetailsViewWrapperObject>& InWrapper)
 					{
 						if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
 						{
@@ -3115,7 +3115,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 				TArray<FName> NodeNames;
 
 				InSubject.ForEach<URigVMDetailsViewWrapperObject>(
-					[PinPath, &PinPaths, &NodeNames](const URigVMDetailsViewWrapperObject* InWrapper)
+					[PinPath, &PinPaths, &NodeNames](const FOverrideStatusObjectHandle<URigVMDetailsViewWrapperObject>& InWrapper)
 					{
 						if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
 						{
@@ -3157,7 +3157,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 			[this, PropertyPathToPinPath](const FOverrideStatusSubject& InSubject)
 			{
 				const FString PinPath = PropertyPathToPinPath(InSubject);
-				return InSubject.Contains<URigVMDetailsViewWrapperObject>([PinPath](const URigVMDetailsViewWrapperObject* InWrapper)
+				return InSubject.Contains<URigVMDetailsViewWrapperObject>([PinPath](const FOverrideStatusObjectHandle<URigVMDetailsViewWrapperObject>& InWrapper)
 				{
 					if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
 					{

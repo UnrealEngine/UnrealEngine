@@ -60,6 +60,7 @@
 #include "ControlRigDrawingDetails.h"
 #include "ControlRigAnimGraphDetails.h"
 #include "ControlRigBlueprintDetails.h"
+#include "ControlRigOverrideDetails.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "ActorFactories/ActorFactorySkeletalMesh.h"
@@ -157,22 +158,6 @@ void FControlRigEditorModule::StartupModule()
 	const FName PropertyEditorModuleName("PropertyEditor");
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditorModuleName);
 
-	// Register the custom class layout common to classes that inherit AnimDetailsProxyBase
-	for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
-	{
-		if (ClassIterator->IsChildOf(UAnimDetailsProxyBase::StaticClass()))
-		{
-			const FName ClassName = ClassIterator->GetFName();
-			if (ClassName == UAnimDetailsProxyBase::StaticClass()->GetFName())
-			{
-				continue;
-			}
-
-			ClassesToUnregisterOnShutdown.Add(ClassName);
-			PropertyEditorModule.RegisterCustomClassLayout(ClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FAnimDetailsProxyDetails::MakeInstance));
-		}
-	}
-
 	// same as ClassesToUnregisterOnShutdown but for properties, there is none right now
 	PropertiesToUnregisterOnShutdown.Reset();
 	PropertiesToUnregisterOnShutdown.Add(FRigVMCompileSettings::StaticStruct()->GetFName());
@@ -227,6 +212,9 @@ void FControlRigEditorModule::StartupModule()
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRigConnectionRuleDetails::MakeInstance));
 
 	FRigBaseElementDetails::RegisterSectionMappings(PropertyEditorModule);
+
+	PropertiesToUnregisterOnShutdown.Add(FControlRigOverrideContainer::StaticStruct()->GetFName());
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigOverrideDetails::MakeInstance));
 
 	// Register asset tools
 	auto RegisterAssetTypeAction = [this](const TSharedRef<IAssetTypeActions>& InAssetTypeAction)

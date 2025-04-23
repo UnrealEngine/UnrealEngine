@@ -6,160 +6,64 @@
 
 #if WITH_EDITOR
 #include "PropertyPath.h"
+#include "AssetToolsModule.h"
+#include "Misc/TransactionObjectEvent.h"
 #endif
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigOverride)
+
+TAutoConsoleVariable<bool> CVarControlRigEnableOverrides(TEXT("ControlRig.Overrides"), false, TEXT("Enables overrides for use in Control Rig"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+{
+	for (TObjectIterator<UControlRigOverrideAsset> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		UControlRigOverrideAsset* Override = *It;
+		if(IsValid(Override))
+		{
+			Override->BroadcastChanged();
+		}
+	}
+}));
 
 ////////////////////////////////////////////////////////////////////////////////
 // FControlRigOverrideValue
 ////////////////////////////////////////////////////////////////////////////////
 
 FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UObject* InSubject)
+	: SubjectKey(InSubject ? InSubject->GetFName() : NAME_None)
 {
 	if(InSubject)
 	{
-		*this = FControlRigOverrideValue(InPath, InSubject->GetClass(), InSubject, InSubject->GetFName());
+		if(SetPropertiesFromPath(InPath, InSubject->GetClass()))
+		{
+			(void)SetFromSubject(InSubject);
+		}
 	}
 }
 
-FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectName)
+FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectKey)
+	: SubjectKey(InSubjectKey)
 {
 	ensure(InOwnerStruct);
 	ensureMsgf(InPath.Contains(TEXT(".")) == false, TEXT("Paths for overrides should use the -> separator."));
-	
-	Path = InPath;
-	SubjectName = InSubjectName;
 
-	FString PropertyNameString;
-	FString ArrayIndexString;
-	bool bIsParsingPropertyName = true;
-	const UStruct* OwnerStruct = InOwnerStruct;
-
-	auto ProcessPropertyName = [this, &PropertyNameString, &OwnerStruct]() -> bool
+	if(SetPropertiesFromPath(InPath, InOwnerStruct))
 	{
-		FString StringToProcess;
-		Swap(StringToProcess, PropertyNameString);
-		if(!StringToProcess.IsEmpty())
+		if(InSubjectPtr)
 		{
-			if(FProperty* Property = FindProperty(OwnerStruct, StringToProcess))
-			{
-				FProperty* PropertyForPath = Property;
-				
-				if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
-				{
-					Property = ArrayProperty->Inner;
-
-					if(Properties.IsEmpty())
-					{
-						PropertyForPath = Property;
-					}
-				}
-				if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-				{
-					OwnerStruct = StructProperty->Struct;
-				}
-
-				Properties.Add({PropertyForPath, INDEX_NONE});
-
-				return true;
-			}
+			(void)SetFromSubject(InSubjectPtr);
 		}
-		return false;
-	};
-	
-	auto ProcessArrayIndex = [this, &ArrayIndexString]() -> bool
-	{
-		FString StringToProcess;
-		Swap(StringToProcess, ArrayIndexString);
-		if(!StringToProcess.IsEmpty())
-		{
-			Properties.Last().ArrayIndex = FCString::Atoi(*StringToProcess);
-			return true;
-		}
-		return false;
-	};
-
-	// Parse the provided Property path. Path may look like
-	// Settings[2]->Color->R resulting in three segments, the
-	// first one with an array index != INDEX_NONE
-	int32 CharIndex = 0;
-	while(CharIndex < InPath.Len())
-	{
-		// potentially start parsing an array index
-		if(InPath[CharIndex] == TEXT('['))
-		{
-			if(!ProcessPropertyName())
-			{
-				Reset();
-				return;
-			}
-			bIsParsingPropertyName = false;
-			CharIndex++;
-			continue;;
-		}
-		
-		// potentially end parsing an array index
-		if(InPath[CharIndex] == TEXT(']'))
-		{
-			if(!ProcessArrayIndex())
-			{
-				Reset();
-				return;
-			}
-			CharIndex++;
-			continue;;
-		}
-
-		// given a path separator parse the property name and store it.
-		// if bIsParsingPropertyName == false we already processed the property name
-		// and have been parsing an array index
-		if(InPath.Mid(CharIndex, PathSeparatorLength).Equals(PathSeparator, ESearchCase::CaseSensitive))
-		{
-			if(bIsParsingPropertyName)
-			{
-				if(!ProcessPropertyName())
-				{
-					Reset();
-					return;
-				}
-			}
-			bIsParsingPropertyName = true;
-			CharIndex += PathSeparatorLength;
-			continue;
-		}
-
-		if(bIsParsingPropertyName)
-		{
-			PropertyNameString += InPath[CharIndex];
-		}
-		else
-		{
-			ArrayIndexString += InPath[CharIndex];
-		}
-		CharIndex++;
-	}
-
-	if(!PropertyNameString.IsEmpty() && !ProcessPropertyName())
-	{
-		Reset();
-		return;
-	}
-	if(!ArrayIndexString.IsEmpty() && !ProcessArrayIndex())
-	{
-		Reset();
-		return;
-	}
-
-	if(InSubjectPtr)
-	{
-		SetFromSubject(InSubjectPtr);
 	}
 }
 
-FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectName)
+FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey)
+	: SubjectKey(InSubjectKey)
 {
-	*this = FControlRigOverrideValue(InPath, InOwnerStruct, nullptr, InSubjectName);
-	SetFromString(InValueAsString);
+	if(SetPropertiesFromPath(InPath, InOwnerStruct))
+	{
+		SetFromString(InValueAsString);
+	}
 }
 
 FControlRigOverrideValue::FControlRigOverrideValue(const FControlRigOverrideValue& InOther)
@@ -176,11 +80,12 @@ FControlRigOverrideValue& FControlRigOverrideValue::operator=(const FControlRigO
 {
 	Reset();
 	Path = InOther.Path;
-	SubjectName = InOther.SubjectName;
+	SubjectKey = InOther.SubjectKey;
 	CachedStringValue = InOther.CachedStringValue;
 	Properties = InOther.Properties;
+	Hash = InOther.Hash;
 
-	if(const FProperty* LeafProperty = GetLeafProperty())
+	if(GetLeafProperty())
 	{
 		if(const void* OtherDataPtr = InOther.GetData())
 		{
@@ -200,7 +105,7 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		Reset();
 	}
 
-	Ar << SubjectName;
+	Ar << SubjectKey;
 	
 	int32 NumProperties = 0;
 
@@ -285,6 +190,8 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 			// we can't deserialize the data - skip it
 			Ar.Seek(ArchivePositionBeforeData + OffsetForData);
 		}
+
+		UpdateHash();
 	}
 	else
 	{
@@ -316,12 +223,13 @@ void FControlRigOverrideValue::Reset()
 	FreeDataIfRequired();
 	CachedStringValue.Reset();
 	Properties.Reset();
+	Hash = 0;
 }
 
-const FName& FControlRigOverrideValue::GetSubjectName() const
+const FName& FControlRigOverrideValue::GetSubjectKey() const
 {
 	static const FName InvalidName = FName(NAME_None);
-	return SubjectName.Get(InvalidName);
+	return SubjectKey.Get(InvalidName);
 }
 
 const FString& FControlRigOverrideValue::GetPath() const
@@ -434,17 +342,7 @@ FProperty* FControlRigOverrideValue::FindProperty(const UStruct* InStruct, const
 
 uint32 GetTypeHash(const FControlRigOverrideValue& InOverride)
 {
-	uint32 Hash = GetTypeHash(InOverride.SubjectName);
-	if(InOverride.IsValid())
-	{
-		for(const FControlRigOverrideValue::FPropertyInfo& PropertyInfo : InOverride.Properties)
-		{
-			Hash = HashCombine(Hash, GetTypeHash(PropertyInfo.Property));
-			Hash = HashCombine(Hash, GetTypeHash(PropertyInfo.ArrayIndex));
-		}
-		Hash = HashCombine(Hash, GetTypeHash(InOverride.ToString()));
-	}
-	return Hash;
+	return InOverride.Hash;
 }
 
 const FProperty* FControlRigOverrideValue::GetLeafProperty() const
@@ -478,6 +376,40 @@ const FProperty* FControlRigOverrideValue::GetLeafProperty() const
 	return nullptr;
 }
 
+int32 FControlRigOverrideValue::GetNumProperties() const
+{
+	return Properties.Num();
+}
+
+const FProperty* FControlRigOverrideValue::GetProperty(int32 InIndex) const
+{
+	if(Properties[InIndex].Property.IsValid())
+	{
+		return Properties[InIndex].Property.Get();
+	}
+	return nullptr;
+}
+
+int32 FControlRigOverrideValue::GetArrayIndex(int32 InIndex) const
+{
+	return Properties[InIndex].ArrayIndex;
+}
+
+bool FControlRigOverrideValue::ContainsProperty(const FProperty* InProperty) const
+{
+	for(int32 Index = 0; Index < Properties.Num(); Index++)
+	{
+		if(Properties[Index].Property.IsValid())
+		{
+			if(Properties[Index].Property.Get() == InProperty)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void* FControlRigOverrideValue::GetData()
 {
 	if(DataArray.IsEmpty())
@@ -494,6 +426,132 @@ const void* FControlRigOverrideValue::GetData() const
 		return nullptr;
 	}
 	return DataArray.GetData();
+}
+
+bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct)
+{
+	Path = InPath;
+
+	FString PropertyNameString;
+	FString ArrayIndexString;
+	bool bIsParsingPropertyName = true;
+	const UStruct* OwnerStruct = InOwnerStruct;
+
+	auto ProcessPropertyName = [this, &PropertyNameString, &OwnerStruct]() -> bool
+	{
+		FString StringToProcess;
+		Swap(StringToProcess, PropertyNameString);
+		if(!StringToProcess.IsEmpty())
+		{
+			if(FProperty* Property = FindProperty(OwnerStruct, StringToProcess))
+			{
+				FProperty* PropertyForPath = Property;
+				
+				if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+				{
+					Property = ArrayProperty->Inner;
+
+					if(Properties.IsEmpty())
+					{
+						PropertyForPath = Property;
+					}
+				}
+				if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+				{
+					OwnerStruct = StructProperty->Struct;
+				}
+
+				Properties.Add({PropertyForPath, INDEX_NONE});
+
+				return true;
+			}
+		}
+		return false;
+	};
+	
+	auto ProcessArrayIndex = [this, &ArrayIndexString]() -> bool
+	{
+		FString StringToProcess;
+		Swap(StringToProcess, ArrayIndexString);
+		if(!StringToProcess.IsEmpty())
+		{
+			Properties.Last().ArrayIndex = FCString::Atoi(*StringToProcess);
+			return true;
+		}
+		return false;
+	};
+
+	// Parse the provided Property path. Path may look like
+	// Settings[2]->Color->R resulting in three segments, the
+	// first one with an array index != INDEX_NONE
+	int32 CharIndex = 0;
+	while(CharIndex < InPath.Len())
+	{
+		// potentially start parsing an array index
+		if(InPath[CharIndex] == TEXT('['))
+		{
+			if(!ProcessPropertyName())
+			{
+				Reset();
+				return false;
+			}
+			bIsParsingPropertyName = false;
+			CharIndex++;
+			continue;;
+		}
+		
+		// potentially end parsing an array index
+		if(InPath[CharIndex] == TEXT(']'))
+		{
+			if(!ProcessArrayIndex())
+			{
+				Reset();
+				return false;
+			}
+			CharIndex++;
+			continue;;
+		}
+
+		// given a path separator parse the property name and store it.
+		// if bIsParsingPropertyName == false we already processed the property name
+		// and have been parsing an array index
+		if(InPath.Mid(CharIndex, PathSeparatorLength).Equals(PathSeparator, ESearchCase::CaseSensitive))
+		{
+			if(bIsParsingPropertyName)
+			{
+				if(!ProcessPropertyName())
+				{
+					Reset();
+					return false;
+				}
+			}
+			bIsParsingPropertyName = true;
+			CharIndex += PathSeparatorLength;
+			continue;
+		}
+
+		if(bIsParsingPropertyName)
+		{
+			PropertyNameString += InPath[CharIndex];
+		}
+		else
+		{
+			ArrayIndexString += InPath[CharIndex];
+		}
+		CharIndex++;
+	}
+
+	if(!PropertyNameString.IsEmpty() && !ProcessPropertyName())
+	{
+		Reset();
+		return false;
+	}
+	if(!ArrayIndexString.IsEmpty() && !ProcessArrayIndex())
+	{
+		Reset();
+		return false;
+	}
+	return true;
 }
 
 void* FControlRigOverrideValue::AllocateDataIfRequired()
@@ -572,6 +630,20 @@ void FControlRigOverrideValue::CopyValue(void* InDestPtr, const void* InSourcePt
 	}
 }
 
+void FControlRigOverrideValue::UpdateHash()
+{
+	Hash = GetTypeHash(SubjectKey);
+	if(IsValid())
+	{
+		for(const FPropertyInfo& PropertyInfo : Properties)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(PropertyInfo.Property));
+			Hash = HashCombine(Hash, GetTypeHash(PropertyInfo.ArrayIndex));
+		}
+		Hash = HashCombine(Hash, GetTypeHash(CachedStringValue));
+	}
+}
+
 const FString& FControlRigOverrideValue::ToString() const
 {
 	static const FString EmptyPath;
@@ -596,6 +668,7 @@ bool FControlRigOverrideValue::SetFromString(const FString& InValue)
 				Swap(DataArray, TempDataArray);
 				
 				CachedStringValue = InValue;
+				UpdateHash();
 				return true;
 			}
 			FreeDataIfRequired(TempDataArray);
@@ -707,9 +780,9 @@ bool FControlRigOverrideValue::SetFromString(const FString& InValue)
 				}
 			}
 
-			if(SubjectName.IsSet())
+			if(SubjectKey.IsSet())
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Unable to import default value '%s' for override '%s' on subject '%s'."), *InValue, *GetPath(), *SubjectName.GetValue().ToString());
+				UE_LOG(LogControlRig, Warning, TEXT("Unable to import default value '%s' for override '%s' on subject '%s'."), *InValue, *GetPath(), *SubjectKey.GetValue().ToString());
 			}
 			else
 			{
@@ -722,28 +795,9 @@ bool FControlRigOverrideValue::SetFromString(const FString& InValue)
 
 bool FControlRigOverrideValue::operator==(const FControlRigOverrideValue& InOtherValue) const
 {
-	if(!IsValid() || !InOtherValue.IsValid())
+	if(Hash != InOtherValue.Hash)
 	{
 		return false;
-	}
-	if(GetSubjectName() != InOtherValue.GetSubjectName())
-	{
-		return false;
-	}
-	if(Properties.Num() != InOtherValue.Properties.Num())
-	{
-		return false;
-	}
-	for(int32 PropertyIndex = 0; PropertyIndex < Properties.Num(); PropertyIndex++)
-	{
-		if(Properties[PropertyIndex].Property != InOtherValue.Properties[PropertyIndex].Property)
-		{
-			return false;
-		}
-		if(Properties[PropertyIndex].ArrayIndex != InOtherValue.Properties[PropertyIndex].ArrayIndex)
-		{
-			return false;
-		}
 	}
 	return IdenticalValue(InOtherValue.GetData());
 }
@@ -771,7 +825,7 @@ bool FControlRigOverrideValue::IdenticalValueInSubject(const void* InSubjectPtr)
 	return IdenticalValue(SubjectPtrToValuePtr(InSubjectPtr, false));
 }
 
-void FControlRigOverrideValue::CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct) const
+bool FControlRigOverrideValue::CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct) const
 {
 	if(InSubjectStruct)
 	{
@@ -779,7 +833,7 @@ void FControlRigOverrideValue::CopyToSubject(void* InSubjectPtr, const UStruct* 
 		{
 			if(RootProperty->GetOwnerStruct() != InSubjectStruct)
 			{
-				return;
+				return false;
 			}
 		}
 	}
@@ -789,11 +843,14 @@ void FControlRigOverrideValue::CopyToSubject(void* InSubjectPtr, const UStruct* 
 		if(void* DestPtr = SubjectPtrToValuePtr(InSubjectPtr, true))
 		{
 			CopyValue(DestPtr, SourcePtr);
+			return true;
 		}
 	}
+
+	return false;
 }
 
-void FControlRigOverrideValue::SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct)
+bool FControlRigOverrideValue::SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct)
 {
 	if(InSubjectStruct)
 	{
@@ -801,13 +858,11 @@ void FControlRigOverrideValue::SetFromSubject(const void* InSubjectPtr, const US
 		{
 			if(RootProperty->GetOwnerStruct() != InSubjectStruct)
 			{
-				return;
+				return false;
 			}
 		}
 	}
 	
-	CachedStringValue.Reset();
-
 	if(const FProperty* LeafProperty = GetLeafProperty())
 	{
 		void* DestPtr = AllocateDataIfRequired();
@@ -819,16 +874,20 @@ void FControlRigOverrideValue::SetFromSubject(const void* InSubjectPtr, const US
 				CopyValue(DestPtr, SourcePtr);
 				LeafProperty->ExportTextItem_Direct(ValueAsString, DestPtr, DestPtr, nullptr, PPF_None, nullptr);
 				CachedStringValue = ValueAsString;
+				UpdateHash();
+				return true;
 			}
 		}
 	}
+
+	return false;
 }
 
 void FControlRigOverrideValue::CopyToUObject(UObject* InSubjectPtr) const
 {
 	if(InSubjectPtr)
 	{
-		CopyToSubject(InSubjectPtr, InSubjectPtr->GetClass());
+		(void)CopyToSubject(InSubjectPtr, InSubjectPtr->GetClass());
 	}
 }
 
@@ -836,7 +895,7 @@ void FControlRigOverrideValue::SetFromUObject(const UObject* InSubjectPtr)
 {
 	if(InSubjectPtr)
 	{
-		SetFromSubject(InSubjectPtr, InSubjectPtr->GetClass());
+		(void)SetFromSubject(InSubjectPtr, InSubjectPtr->GetClass());
 	}
 }
 
@@ -866,14 +925,14 @@ void FControlRigOverrideContainer::Reserve(int32 InNum)
 	HashIndexLookup.Reserve(InNum);
 }
 
-bool FControlRigOverrideContainer::UsesSubjectName() const
+bool FControlRigOverrideContainer::UsesKeyForSubject() const
 {
-	return bUsesSubjectName;
+	return bUsesKeyForSubject;
 }
 
-void FControlRigOverrideContainer::SetUsesSubjectName(bool InUsesSubjectName)
+void FControlRigOverrideContainer::SetUsesKeyForSubject(bool InUsesKeyForSubject)
 {
-	bUsesSubjectName = InUsesSubjectName;
+	bUsesKeyForSubject = InUsesKeyForSubject;
 	RebuildLookup();
 	InvalidateCache();
 }
@@ -888,17 +947,17 @@ int32 FControlRigOverrideContainer::Add(const FControlRigOverrideValue& InValue)
 	const FString& Path = InValue.GetPath();
 	if(!Path.IsEmpty())
 	{
-		if(!Contains(Path, InValue.GetSubjectName()))
+		if(!Contains(Path, InValue.GetSubjectKey()))
 		{
 			// don't allow to add overrides for child paths of
 			// existing parent paths
-			if(ContainsParentPathOf(Path, InValue.GetSubjectName()))
+			if(ContainsParentPathOf(Path, InValue.GetSubjectKey()))
 			{
 				return INDEX_NONE;
 			}
 			
 			// remove child paths when adding parent overrides
-			if(ContainsChildPathOf(Path, InValue.GetSubjectName()))
+			if(ContainsChildPathOf(Path, InValue.GetSubjectKey()))
 			{
 				TArray<int32> IndicesToRemove;
 				for(int32 Index = 0; Index < Values.Num(); Index++)
@@ -922,13 +981,10 @@ int32 FControlRigOverrideContainer::Add(const FControlRigOverrideValue& InValue)
 			}
 			
 			const int32 Index = Values.Add(InValue);
-			const uint32 Hash = GetLookupHash(Path, InValue.GetSubjectName());
+			const uint32 Hash = GetLookupHash(Path, InValue.GetSubjectKey());
 			HashIndexLookup.Add(Hash, Index);
+			SubjectIndexLookup.FindOrAdd(InValue.GetSubjectKey()).Add(Index);
 
-			if(bUsesSubjectName)
-			{
-				SubjectIndexLookup.FindOrAdd(InValue.GetSubjectName()).Add(Index);
-			}
 			InvalidateCache();
 			return Index;
 		}
@@ -941,7 +997,7 @@ const FControlRigOverrideValue* FControlRigOverrideContainer::FindOrAdd(const FC
 	const FString& Path = InValue.GetPath();
 	if(!Path.IsEmpty())
 	{
-		if(FControlRigOverrideValue* ExistingValue = Find(Path, InValue.GetSubjectName()))
+		if(FControlRigOverrideValue* ExistingValue = Find(Path, InValue.GetSubjectKey()))
 		{
 			*ExistingValue = InValue;
 			return ExistingValue;
@@ -958,12 +1014,12 @@ const FControlRigOverrideValue* FControlRigOverrideContainer::FindOrAdd(const FC
 
 bool FControlRigOverrideContainer::Remove(const FControlRigOverrideValue& InValue)
 {
-	return Remove(InValue.GetPath(), InValue.GetSubjectName());
+	return Remove(InValue.GetPath(), InValue.GetSubjectKey());
 }
 
-bool FControlRigOverrideContainer::Remove(const FString& InPath, const FName& InSubjectName)
+bool FControlRigOverrideContainer::Remove(const FString& InPath, const FName& InSubjectKey)
 {
-	const int32 Index = GetIndex(InPath, InSubjectName);
+	const int32 Index = GetIndex(InPath, InSubjectKey);
 	if(IsValidIndex(Index))
 	{
 		Values.RemoveAt(Index);
@@ -974,15 +1030,15 @@ bool FControlRigOverrideContainer::Remove(const FString& InPath, const FName& In
 	return false;
 }
 
-bool FControlRigOverrideContainer::RemoveAll(const FName& InSubjectName)
+bool FControlRigOverrideContainer::RemoveAll(const FName& InSubjectKey)
 {
 	if(IsEmpty())
 	{
 		return false;
 	}
-	if(bUsesSubjectName)
+	if(!InSubjectKey.IsNone())
 	{
-		if(const TArray<int32>* IndicesPtr = GetIndicesForSubject(InSubjectName))
+		if(const TArray<int32>* IndicesPtr = GetIndicesForSubject(InSubjectKey))
 		{
 			for(int32 Index = IndicesPtr->Num() - 1; Index >= 0; Index--)
 			{
@@ -1001,9 +1057,9 @@ bool FControlRigOverrideContainer::RemoveAll(const FName& InSubjectName)
 	return true;
 }
 
-int32 FControlRigOverrideContainer::GetIndex(const FString& InPath, const FName& InSubjectName) const
+int32 FControlRigOverrideContainer::GetIndex(const FString& InPath, const FName& InSubjectKey) const
 {
-	const uint32 Hash = GetLookupHash(InPath, InSubjectName);
+	const uint32 Hash = GetLookupHash(InPath, InSubjectKey);
 	if(const int32* Index = HashIndexLookup.Find(Hash))
 	{
 		return *Index;
@@ -1011,14 +1067,14 @@ int32 FControlRigOverrideContainer::GetIndex(const FString& InPath, const FName&
 	return INDEX_NONE;
 }
 
-const TArray<int32>* FControlRigOverrideContainer::GetIndicesForSubject(const FName& InSubjectName) const
+const TArray<int32>* FControlRigOverrideContainer::GetIndicesForSubject(const FName& InSubjectKey) const
 {
-	return SubjectIndexLookup.Find(InSubjectName);
+	return SubjectIndexLookup.Find(InSubjectKey);
 }
 
-const FControlRigOverrideValue* FControlRigOverrideContainer::Find(const FString& InPath, const FName& InSubjectName) const
+const FControlRigOverrideValue* FControlRigOverrideContainer::Find(const FString& InPath, const FName& InSubjectKey) const
 {
-	const int32 Index = GetIndex(InPath, InSubjectName);
+	const int32 Index = GetIndex(InPath, InSubjectKey);
 	if(IsValidIndex(Index))
 	{
 		return &Values[Index];
@@ -1026,9 +1082,9 @@ const FControlRigOverrideValue* FControlRigOverrideContainer::Find(const FString
 	return nullptr;
 }
 
-FControlRigOverrideValue* FControlRigOverrideContainer::Find(const FString& InPath, const FName& InSubjectName)
+FControlRigOverrideValue* FControlRigOverrideContainer::Find(const FString& InPath, const FName& InSubjectKey)
 {
-	const int32 Index = GetIndex(InPath, InSubjectName);
+	const int32 Index = GetIndex(InPath, InSubjectKey);
 	if(IsValidIndex(Index))
 	{
 		return &Values[Index];
@@ -1036,52 +1092,59 @@ FControlRigOverrideValue* FControlRigOverrideContainer::Find(const FString& InPa
 	return nullptr;
 }
 
-const FControlRigOverrideValue& FControlRigOverrideContainer::FindChecked(const FString& InPath, const FName& InSubjectName) const
+const FControlRigOverrideValue& FControlRigOverrideContainer::FindChecked(const FString& InPath, const FName& InSubjectKey) const
 {
-	const int32 Index = GetIndex(InPath, InSubjectName);
+	const int32 Index = GetIndex(InPath, InSubjectKey);
 	check(IsValidIndex(Index));
 	return Values[Index];
 }
 
-FControlRigOverrideValue& FControlRigOverrideContainer::FindChecked(const FString& InPath, const FName& InSubjectName)
+FControlRigOverrideValue& FControlRigOverrideContainer::FindChecked(const FString& InPath, const FName& InSubjectKey)
 {
-	const int32 Index = GetIndex(InPath, InSubjectName);
+	const int32 Index = GetIndex(InPath, InSubjectKey);
 	check(IsValidIndex(Index));
 	return Values[Index];
 }
 
-bool FControlRigOverrideContainer::Contains(const FString& InPath, const FName& InSubjectName) const
+TArray<FName> FControlRigOverrideContainer::GenerateSubjectArray() const
 {
-	return IsValidIndex(GetIndex(InPath, InSubjectName));
+	TArray<FName> Keys;
+	SubjectIndexLookup.GenerateKeyArray(Keys);
+	return Keys;
 }
 
-bool FControlRigOverrideContainer::ContainsParentPathOf(const FString& InChildPath, const FName& InSubjectName) const
+bool FControlRigOverrideContainer::Contains(const FString& InPath, const FName& InSubjectKey) const
+{
+	return IsValidIndex(GetIndex(InPath, InSubjectKey));
+}
+
+bool FControlRigOverrideContainer::ContainsParentPathOf(const FString& InChildPath, const FName& InSubjectKey) const
 {
 	if(InChildPath.IsEmpty())
 	{
 		return false;
 	}
 
-	const uint32 Hash = GetLookupHash(InChildPath, InSubjectName);
+	const uint32 Hash = GetLookupHash(InChildPath, InSubjectKey);
 	if(const bool* CachedResult = ContainsParentPathCache.Find(Hash))
 	{
 		return *CachedResult;
 	}
 
 	const FString ParentPath = GetParentPath(InChildPath);
-	const bool bResult = !ParentPath.IsEmpty() && (Contains(ParentPath, InSubjectName) || ContainsParentPathOf(ParentPath, InSubjectName));
+	const bool bResult = !ParentPath.IsEmpty() && (Contains(ParentPath, InSubjectKey) || ContainsParentPathOf(ParentPath, InSubjectKey));
 	ContainsParentPathCache.Add(Hash, bResult);
 	return bResult;
 }
 
-bool FControlRigOverrideContainer::ContainsChildPathOf(const FString& InParentPath, const FName& InSubjectName) const
+bool FControlRigOverrideContainer::ContainsChildPathOf(const FString& InParentPath, const FName& InSubjectKey) const
 {
 	if(InParentPath.IsEmpty())
 	{
 		return false;
 	}
 	
-	const uint32 Hash = GetLookupHash(InParentPath, InSubjectName);
+	const uint32 Hash = GetLookupHash(InParentPath, InSubjectKey);
 	if(const bool* CachedResult = ContainsChildPathCache.Find(Hash))
 	{
 		return *CachedResult;
@@ -1089,9 +1152,9 @@ bool FControlRigOverrideContainer::ContainsChildPathOf(const FString& InParentPa
 
 	for(const FControlRigOverrideValue& Value : Values)
 	{
-		if(bUsesSubjectName)
+		if(bUsesKeyForSubject)
 		{
-			if(Value.GetSubjectName() != InSubjectName)
+			if(Value.GetSubjectKey() != InSubjectKey)
 			{
 				continue;
 			}
@@ -1108,48 +1171,65 @@ bool FControlRigOverrideContainer::ContainsChildPathOf(const FString& InParentPa
 	return false;
 }
 
+bool FControlRigOverrideContainer::ContainsAnyPathForSubject(const FName& InSubjectKey) const
+{
+	return SubjectIndexLookup.Contains(InSubjectKey);
+}
+
+bool FControlRigOverrideContainer::ContainsPathForAnySubject(const FString& InPath) const
+{
+	for(const FControlRigOverrideValue& Override : Values)
+	{
+		if(Override.GetPath() == InPath)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FControlRigOverrideContainer::Contains(const FControlRigOverrideValue& InOverrideValue) const
 {
-	return Contains(InOverrideValue.GetPath(), InOverrideValue.GetSubjectName());
+	return Contains(InOverrideValue.GetPath(), InOverrideValue.GetSubjectKey());
 }
 
 bool FControlRigOverrideContainer::ContainsParentPathOf(const FControlRigOverrideValue& InOverrideValue) const
 {
-	return ContainsParentPathOf(InOverrideValue.GetPath(), InOverrideValue.GetSubjectName());
+	return ContainsParentPathOf(InOverrideValue.GetPath(), InOverrideValue.GetSubjectKey());
 }
 
 bool FControlRigOverrideContainer::ContainsChildPathOf(const FControlRigOverrideValue& InOverrideValue) const
 {
-	return ContainsChildPathOf(InOverrideValue.GetPath(), InOverrideValue.GetSubjectName());
+	return ContainsChildPathOf(InOverrideValue.GetPath(), InOverrideValue.GetSubjectKey());
 }
 
-void FControlRigOverrideContainer::CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct, const FName& InSubjectName) const
+void FControlRigOverrideContainer::CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct, const FName& InSubjectKey) const
 {
 	for(const FControlRigOverrideValue& Override : Values)
 	{
-		if(bUsesSubjectName)
+		if(bUsesKeyForSubject)
 		{
-			if(Override.GetSubjectName() != InSubjectName)
+			if(Override.GetSubjectKey() != InSubjectKey)
 			{
 				continue;
 			}
 		}
-		Override.CopyToSubject(InSubjectPtr, InSubjectStruct);
+		(void)Override.CopyToSubject(InSubjectPtr, InSubjectStruct);
 	}
 }
 
-void FControlRigOverrideContainer::SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct, const FName& InSubjectName)
+void FControlRigOverrideContainer::SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct, const FName& InSubjectKey)
 {
 	for(FControlRigOverrideValue& Override : Values)
 	{
-		if(bUsesSubjectName)
+		if(bUsesKeyForSubject)
 		{
-			if(Override.GetSubjectName() != InSubjectName)
+			if(Override.GetSubjectKey() != InSubjectKey)
 			{
 				continue;
 			}
 		}
-		Override.SetFromSubject(InSubjectPtr, InSubjectStruct);
+		(void)Override.SetFromSubject(InSubjectPtr, InSubjectStruct);
 	}
 }
 
@@ -1165,7 +1245,7 @@ void FControlRigOverrideContainer::SetFromUObject(const UObject* InSubjectPtr)
 
 bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 {
-	Ar << bUsesSubjectName;
+	Ar << bUsesKeyForSubject;
 	Ar << Values;
 	
 	if(Ar.IsLoading())
@@ -1173,7 +1253,6 @@ bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 		RebuildLookup();
 		InvalidateCache();
 	}
-
 	return true;
 }
 
@@ -1190,13 +1269,9 @@ void FControlRigOverrideContainer::RebuildLookup()
 			const FString& Path = Values[Index].GetPath();
 			if(!Path.IsEmpty())
 			{
-				const uint32 Hash = GetLookupHash(Path, Values[Index].GetSubjectName());
+				const uint32 Hash = GetLookupHash(Path, Values[Index].GetSubjectKey());
 				HashIndexLookup.Add(Hash, Index);
-
-				if(bUsesSubjectName)
-				{
-					SubjectIndexLookup.FindOrAdd(Values[Index].GetSubjectName()).Add(Index);
-				}
+				SubjectIndexLookup.FindOrAdd(Values[Index].GetSubjectKey()).Add(Index);
 			}
 		}
 	}
@@ -1206,6 +1281,107 @@ void FControlRigOverrideContainer::InvalidateCache() const
 {
 	ContainsParentPathCache.Reset();
 	ContainsChildPathCache.Reset();
+}
+
+#if WITH_EDITOR
+void UControlRigOverrideAsset::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	UObject::PostTransacted(TransactionEvent);
+
+	if(TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		for (TObjectIterator<UControlRig> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			UControlRig* ControlRig = *It;
+			if(IsValid(ControlRig))
+			{
+				if(ControlRig->IsLinkedToOverrideAsset(this))
+				{
+					ControlRig->RequestConstruction();
+				}
+			}
+		}
+
+	}
+}
+#endif
+
+UControlRigOverrideAsset* UControlRigOverrideAsset::CreateOverrideAsset(const FString& InLongName)
+{
+	UControlRigOverrideAsset* Asset = nullptr;
+#if WITH_EDITOR
+	const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+	FString UniquePackageName;
+	FString UniqueAssetName;
+	AssetToolsModule.Get().CreateUniqueAssetName(InLongName, TEXT(""), UniquePackageName, UniqueAssetName);
+	if (UniquePackageName.EndsWith(UniqueAssetName))
+	{
+		UniquePackageName = UniquePackageName.LeftChop(UniqueAssetName.Len() + 1);
+	}
+	Asset = Cast<UControlRigOverrideAsset>(AssetToolsModule.Get().CreateAsset(*UniqueAssetName, *UniquePackageName, UControlRigOverrideAsset::StaticClass(), nullptr));
+	check(Asset);
+#endif
+	return Asset;
+}
+
+UControlRigOverrideAsset* UControlRigOverrideAsset::CreateOverrideAssetInDeveloperFolder(const UObject* InSubject)
+{
+	UControlRigOverrideAsset* Asset = nullptr;
+#if WITH_EDITOR
+	FString DeveloperPathWithoutSlash = FPackageName::FilenameToLongPackageName(FPaths::GameUserDeveloperDir()).LeftChop(1);
+	FString ShortName = InSubject ? InSubject->GetClass()->GetOutermost()->GetName() : TEXT("Default");
+	ShortName = FPaths::GetBaseFilename(ShortName) + TEXT("_Override");
+	const FString LongName = FPaths::Combine(DeveloperPathWithoutSlash, TEXT("Overrides"), ShortName);
+	Asset = CreateOverrideAsset(LongName);
+#endif
+	return Asset;
+}
+
+void UControlRigOverrideAsset::BroadcastChanged()
+{
+	OverrideChangedDelegate.Broadcast(this);
+}
+
+void FControlRigOverrideContainer::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+	for(const FControlRigOverrideValue& Override : Values)
+	{
+		if(const FProperty* RootProperty = Override.GetRootProperty())
+		{
+			if(UClass* Class = RootProperty->GetOwnerClass())
+			{
+				TWeakObjectPtr<UClass> WeakClass(Class);
+				Collector.AddReferencedObject(WeakClass);
+			}
+			else if(UStruct* Struct = RootProperty->GetOwnerStruct())
+			{
+				TWeakObjectPtr<UStruct> WeakStruct(Struct);
+				Collector.AddReferencedObject(WeakStruct);
+			}
+		}
+	}
+}
+
+bool FControlRigOverrideContainer::Identical(const FControlRigOverrideContainer* Other, uint32 PortFlags) const
+{
+	if(Other == nullptr)
+	{
+		return false;
+	}
+	if(Num() != Other->Num())
+	{
+		return false;
+	}
+	for(int32 Index = 0; Index < Num(); Index++)
+	{
+		const FControlRigOverrideValue& Value = operator[](Index);
+		const FControlRigOverrideValue& OtherValue = Other->operator[](Index);
+		if(!Value.Identical(OtherValue))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 FString FControlRigOverrideContainer::GetParentPath(const FString& InChildPath)
@@ -1271,7 +1447,7 @@ TSharedPtr<FPropertyPath> FControlRigOverrideValue::ToPropertyPath() const
 
 uint32 GetTypeHash(const FControlRigOverrideContainer& InContainer)
 {
-	uint32 Hash = 0;
+	uint32 Hash = GetTypeHash(InContainer.bUsesKeyForSubject);
 	for(const FControlRigOverrideValue& Override : InContainer.Values)
 	{
 		Hash = HashCombine(Hash, GetTypeHash(Override));

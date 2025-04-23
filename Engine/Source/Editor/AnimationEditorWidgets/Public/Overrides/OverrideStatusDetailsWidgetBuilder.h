@@ -27,7 +27,7 @@ public:
 	 */
 	FOverrideStatusDetailsWidgetBuilder(
 		const TSharedRef<FOverrideStatusDetailsDisplayManager>& InDetailsDisplayManager,
-		const TArray<TWeakObjectPtr<const UObject>>& InObjects,
+		const TArray<FOverrideStatusObject>& InObjects,
 		const TSharedPtr<const FPropertyPath>& InPropertyPath,
 		const FName& InCategory);
 

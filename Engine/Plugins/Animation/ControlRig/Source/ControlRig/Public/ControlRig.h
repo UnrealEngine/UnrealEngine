@@ -7,6 +7,7 @@
 #include "Templates/SubclassOf.h"
 #include "ControlRigDefines.h"
 #include "ControlRigGizmoLibrary.h"
+#include "ControlRigOverride.h"
 #include "Rigs/RigHierarchy.h"
 #include "Units/RigUnitContext.h"
 #include "Animation/NodeMappingProviderInterface.h"
@@ -21,6 +22,7 @@
 #include "Animation/MeshDeformerInstance.h"
 #include "Animation/MeshDeformerProducer.h"
 #include "Rigs/RigModuleDefines.h"
+#include "UObject/OverriddenPropertySet.h"
 
 #if WITH_EDITOR
 #include "RigVMModel/RigVMPin.h"
@@ -43,11 +45,13 @@ class AActor;
 class UTransformableControlHandle;
 class UControlRigReplay;
 class UControlRig;
+class UControlRigOverrideAsset;
 
 struct FReferenceSkeleton;
 struct FRigUnit;
 struct FRigControl;
 struct FRigPhysicsSimulationBase;
+struct FControlRigOverrideContainer;
 
 CONTROLRIG_API DECLARE_LOG_CATEGORY_EXTERN(LogControlRig, Log, All);
 
@@ -109,6 +113,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FControlRigInteractionStartedEven
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FControlRigInteractionEndedEvent, UControlRig*, ControlRig, TArray<FRigElementKey>, InteractionKeys);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FControlRigInteractionUpdatedEvent, UControlRig*, ControlRig, TArray<FRigElementKey>, InteractionKeys, FControlRigInteractionTransformContext, TransformContext);
 #endif
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FControlRigOverrideAssetsChanged, UControlRig*);
 
 /** Runs logic for mapping input data to transforms (the "Rig") */
 UCLASS(MinimalAPI, Blueprintable, Abstract, editinlinenew)
@@ -282,10 +288,41 @@ public:
 	//~ Begin IMeshDeformerProducer interface
 	virtual FMeshDeformerBeginDestroyEvent& OnBeginDestroy() override {return BeginDestroyEvent;};
 	//~ End IMeshDeformerProducer interface
+
+	CONTROLRIG_API int32 NumOverrideAssets() const;
 	
+	/**
+	 * The active override asset is the last one linked to this control rig,
+	 * which can be used to record changes.
+	 * It needs to be the last once since they get applied in order, and if two
+	 * override assets override the same property the last one is the one that will win.
+	 */
+	CONTROLRIG_API const UControlRigOverrideAsset* GetLastOverrideAsset() const;
+	CONTROLRIG_API UControlRigOverrideAsset* GetLastOverrideAsset();
+	CONTROLRIG_API const UControlRigOverrideAsset* GetOverrideAsset(int32 InIndex) const;
+	CONTROLRIG_API UControlRigOverrideAsset* GetOverrideAsset(int32 InIndex);
+	CONTROLRIG_API int32 LinkOverrideAsset(UControlRigOverrideAsset* InOverrideAsset);
+	CONTROLRIG_API bool UnlinkOverrideAsset(UControlRigOverrideAsset* InContainer);
+	CONTROLRIG_API bool UnlinkAllOverrideAssets();
+	CONTROLRIG_API bool IsLinkedToOverrideAsset(const UControlRigOverrideAsset* InOverrideAsset) const;
+	CONTROLRIG_API FControlRigOverrideAssetsChanged& OnOverrideAssetsChanged() { return OverrideAssetsChangedDelegate; }
+	CONTROLRIG_API void SetSuspendOverrideAssetChangedDelegate(bool bSuspended)
+	{
+		bSuspendOverrideAssetChangedDelegate = bSuspended;
+	}
+
 private:
+
+	void ApplyElementOverrides();
+	void HandleOverrideChanged(const UControlRigOverrideAsset* InOverrideAsset);
+
 	/** Broadcasts a notification just before the controlrig is destroyed. */
 	FMeshDeformerBeginDestroyEvent BeginDestroyEvent;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UControlRigOverrideAsset>> OverrideAssets;
+
+	bool bSuspendOverrideAssetChangedDelegate = false;
 	
 public:	
 	
@@ -385,6 +422,7 @@ public:
 	CONTROLRIG_API FVector GetControlSpecifiedEulerAngle(const FRigControlElement* InControlElement, bool bIsInitial = false) const;
 
 	CONTROLRIG_API virtual const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() const;
+	CONTROLRIG_API const TMap<FString, FString>& GetShapeLibraryNameMap() const { return ShapeLibraryNameMap; }
 	CONTROLRIG_API virtual void CreateRigControlsForCurveContainer();
 	CONTROLRIG_API virtual void GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const;
 
@@ -749,6 +787,8 @@ protected:
 
 	TArray<FRigElementKey> QueuedModifiedControls;
 
+	FControlRigOverrideAssetsChanged OverrideAssetsChangedDelegate;
+
 private:
 
 #if WITH_EDITORONLY_DATA
@@ -1017,6 +1057,7 @@ private:
 	friend class UModularRigController;
 	friend struct FControlRigHierarchyMappings;
 	friend class UControlRigReplay;
+	friend class FControlRigEditModeShapeSettingsDetails;
 };
 
 class FControlRigBracketScope

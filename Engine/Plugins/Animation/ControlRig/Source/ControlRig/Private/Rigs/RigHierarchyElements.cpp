@@ -1389,7 +1389,8 @@ FRigControlSettings::FRigControlSettings()
 , bGroupWithParentControl(false)
 , bRestrictSpaceSwitching(false) 
 , PreferredRotationOrder(FRigPreferredEulerAngles::DefaultRotationOrder)
-, bUsePreferredRotationOrder(false) 
+, bUsePreferredRotationOrder(false)
+, ShapeTransform(FTransform::Identity)
 {
 	// rely on the default provided by the shape definition
 	ShapeName = FControlRigShapeDefinition().ShapeName; 
@@ -1642,6 +1643,7 @@ void FRigControlSettings::Load(FArchive& Ar)
 		bUsePreferredRotationOrder = false;
 	}
 
+	ShapeTransform = FTransform::Identity;
 }
 
 uint32 GetTypeHash(const FRigControlSettings& Settings)

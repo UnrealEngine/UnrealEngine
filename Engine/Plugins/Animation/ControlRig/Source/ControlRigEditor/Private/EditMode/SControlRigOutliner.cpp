@@ -41,6 +41,7 @@
 #include "SEnumCombo.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Overrides/SOverrideStatusWidget.h"
+#include "Async/TaskGraphInterfaces.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigOutliner"
 
@@ -134,6 +135,11 @@ FText FMultiRigData::GetDisplayName(const FRigTreeDisplaySettings& InSettings) c
 	}
 	
 	return *CachedDisplayName;
+}
+
+void FMultiRigData::InvalidateDisplayName() const
+{
+	CachedDisplayName.Reset();
 }
 
 FText FMultiRigData::GetToolTipText(const FRigTreeDisplaySettings& Settings) const
@@ -266,6 +272,7 @@ void FMultiRigTreeElement::RefreshDisplaySettings(const URigHierarchy* InHierarc
 		TextColor = FSlateColor::UseForeground();
 	}
 
+	Data.InvalidateDisplayName();
 }
 
 bool FMultiRigTreeElement::AreControlsVisible() const
@@ -1525,7 +1532,7 @@ void SMultiRigHierarchyTreeView::SetControlRigs(const TArrayView<TWeakObjectPtr<
 	{
 		if (ControlRig.IsValid())
 		{
-			ControlRigs.Add(ControlRig.Get());
+			ControlRigs.AddUnique(ControlRig);
 		}
 	}
 	
@@ -1920,10 +1927,15 @@ SControlRigOutliner::~SControlRigOutliner()
 		if (ControlRig.IsValid())
 		{
 			ControlRig.Get()->ControlRigBound().RemoveAll(this);
+			ControlRig.Get()->OnPostConstruction_AnyThread().RemoveAll(this);
 			const TSharedPtr<IControlRigObjectBinding> Binding = ControlRig.Get()->GetObjectBinding();
 			if (Binding)
 			{
 				Binding->OnControlRigBind().RemoveAll(this);
+			}
+			if(URigHierarchy* Hierarchy = ControlRig.Get()->GetHierarchy())
+			{
+				Hierarchy->OnModified().RemoveAll(this);
 			}
 		}
 	}
@@ -1992,6 +2004,39 @@ void SControlRigOutliner::HandleRigVisibilityChanged(TArray<UControlRig*> InCont
 				if (!InControlRigs.Contains(Module->GetRig()))
 				{
 					Module->GetRig()->ToggleControlsVisible();
+				}
+			}
+		}
+	}
+}
+
+void SControlRigOutliner::HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy,
+	const FRigNotificationSubject& InSubject)
+{
+	if(InHierarchy == nullptr)
+	{
+		return;
+	}
+	
+	UControlRig* ControlRig = InHierarchy->GetTypedOuter<UControlRig>();
+	if(ControlRig == nullptr)
+	{
+		return;
+	}
+	
+	if(InNotification == ERigHierarchyNotification::ControlSettingChanged)
+	{
+		if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(InSubject.Element))
+		{
+			const FRigElementKey Key = ControlElement->GetKey();
+			const FMultiRigData Data(ControlRig, Key);
+
+			for (int32 RootIndex = 0; RootIndex < HierarchyTreeView->GetTreeView()->GetRootElements().Num(); ++RootIndex)
+			{
+				TSharedPtr<FMultiRigTreeElement> Found = HierarchyTreeView->GetTreeView()->FindElement(Data, HierarchyTreeView->GetTreeView()->GetRootElements()[RootIndex]);
+				if (Found.IsValid())
+				{
+					Found->RefreshDisplaySettings(InHierarchy, GetDisplaySettings());
 				}
 			}
 		}
@@ -2177,10 +2222,18 @@ void SControlRigOutliner::SetEditMode(FControlRigEditMode& InEditMode)
 					ControlRig.Get()->ControlRigBound().AddRaw(this, &SControlRigOutliner::HandleOnControlRigBound);
 					BoundControlRigs.Add(ControlRig);
 				}
+				if(!ControlRig.Get()->OnPostConstruction_AnyThread().IsBoundToObject(this))
+				{
+					ControlRig.Get()->OnPostConstruction_AnyThread().AddRaw(this, &SControlRigOutliner::HandlePostConstruction);
+				}
 				const TSharedPtr<IControlRigObjectBinding> Binding = ControlRig.Get()->GetObjectBinding();
 				if (Binding && !Binding->OnControlRigBind().IsBoundToObject(this))
 				{
 					Binding->OnControlRigBind().AddRaw(this, &SControlRigOutliner::HandleOnObjectBoundToControlRig);
+				}
+				if(URigHierarchy* Hierarchy = ControlRig.Get()->GetHierarchy())
+				{
+					Hierarchy->OnModified().AddRaw(this, &SControlRigOutliner::HandleHierarchyModified);
 				}
 			}
 		}
@@ -2205,6 +2258,10 @@ void SControlRigOutliner::HandleControlAdded(UControlRig* ControlRig, bool bIsAd
 			{
 				Binding->OnControlRigBind().AddRaw(this, &SControlRigOutliner::HandleOnObjectBoundToControlRig);
 			}
+			if(!ControlRig->OnPostConstruction_AnyThread().IsBoundToObject(this))
+			{
+				ControlRig->OnPostConstruction_AnyThread().AddRaw(this, &SControlRigOutliner::HandlePostConstruction);
+			}
 		}
 		else
 		{
@@ -2215,6 +2272,11 @@ void SControlRigOutliner::HandleControlAdded(UControlRig* ControlRig, bool bIsAd
 			{
 				Binding->OnControlRigBind().RemoveAll(this);
 			}
+			if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+			{
+				Hierarchy->OnModified().RemoveAll(this);
+			}
+			ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
 		}
 	}
 	if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName)))
@@ -2245,18 +2307,30 @@ void SControlRigOutliner::HandleOnObjectBoundToControlRig(UObject* InObject)
 	//just refresh the views, but do so on next tick since with FK control rig's the controls aren't set up
 	//until AFTER we are bound.
 	TWeakPtr<SControlRigOutliner> WeakPtr = StaticCastSharedRef<SControlRigOutliner>(AsShared()).ToWeakPtr();
-	GEditor->GetTimerManager()->SetTimerForNextTick([WeakPtr]()
+	FFunctionGraphTask::CreateAndDispatchWhenReady([WeakPtr]()
 	{
 		if (WeakPtr.IsValid())
 		{
 			TSharedPtr<SControlRigOutliner> StrongThis = WeakPtr.Pin();
-			if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(StrongThis->ModeTools->GetActiveMode(FControlRigEditMode::ModeName)))
+			if(StrongThis)
 			{
-				TArrayView<TWeakObjectPtr<UControlRig>> ControlRigs = EditMode->GetControlRigs();
-				StrongThis->HierarchyTreeView->GetTreeView()->SetControlRigs(ControlRigs); //will refresh tree
+				if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(StrongThis->ModeTools->GetActiveMode(FControlRigEditMode::ModeName)))
+				{
+					TArrayView<TWeakObjectPtr<UControlRig>> ControlRigs = EditMode->GetControlRigs();
+					if(StrongThis->HierarchyTreeView)
+					{
+						StrongThis->HierarchyTreeView->GetTreeView()->SetControlRigs(ControlRigs); //will refresh tree
+					}
+				}
 			}
 		}
-	});
+	}, TStatId(), nullptr, ENamedThreads::GameThread);
+}
+
+void SControlRigOutliner::HandlePostConstruction(UControlRig* InControlRig, const FName& InEventName)
+{
+	// rely on the code above to refresh the views
+	HandleOnObjectBoundToControlRig(nullptr);
 }
 
 #undef LOCTEXT_NAMESPACE

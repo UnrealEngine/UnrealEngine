@@ -5,6 +5,7 @@
 #include "AnimDetailsSequencerProxyItem.h"
 #include "Rigs/RigHierarchyCache.h"
 #include "Misc/Optional.h"
+#include "Units/Execution/RigUnit_DynamicHierarchy.h"
 
 #include "AnimDetailsProxyBase.generated.h"
 
@@ -44,7 +45,10 @@ public:
 	FRigControlElement* GetControlElement() const;
 
 	/** Returns a key to the control element this proxy handles. */
-	FRigElementKey GetControlElementKey() const;
+	const FRigElementKey& GetControlElementKey() const;
+
+	/** Returns the name of the control element his proxy handles */
+	const FName& GetControlName() const;
 
 	/** Returns the sequencer binding, or nullptr if this proxy is not assigned to a seqeuncer object */
 	const FAnimDetailsSequencerProxyItem& GetSequencerItem() { return SequencerItem; }
@@ -98,6 +102,9 @@ public:
 	/** Updates the proxy values from the sequencer binding or the control in the control rig respectively */
 	virtual void UpdateProxyValues() PURE_VIRTUAL(UAnimDetailsProxyBase::UpdateProxyValues, return;)
 
+	/** Updates the proxy shape override properties such as DisplayName and shape */
+	virtual void UpdateOverrideableProperties();
+
 	/** Returns the channel to key flags from the property name */
 	virtual EControlRigContextChannelToKey GetChannelToKeyFromPropertyName(const FName& PropertyName) const PURE_VIRTUAL(UAnimDetailsProxyBase::GetChannelToKeyFromPropertyName, return EControlRigContextChannelToKey::AllTransform;) 
 	
@@ -114,6 +121,14 @@ public:
 
 	/** The control rig type to use for this proxy. Note this is used even if there is only a sequencer binding but no control rig */
 	ERigControlType Type = ERigControlType::Transform;
+
+	/** An overrideable display name for the control */
+	UPROPERTY(EditAnywhere, Category = "Overrides")
+	FString DisplayName;
+
+	/** Overrideable shape settings for the control */
+	UPROPERTY(EditAnywhere, Category = "Overrides", meta=(ExpandByDefault))
+	FRigUnit_HierarchyAddControl_ShapeSettings Shape;	
 
 protected:
 	/** Sets the control rig element value from the current proxy value */

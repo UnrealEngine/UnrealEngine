@@ -335,6 +335,12 @@ protected:
 	UPROPERTY()
 	TArray<FConstraintAndActiveChannel> ConstraintsChannels;
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category=Customization)
+	TArray<TSoftObjectPtr<UControlRigOverrideAsset>> OverrideAssets;
+	bool bSuspendOverrideAssetSync = false;
+#endif
+
 public:
 
 	UE_API UMovieSceneControlRigParameterSection();
@@ -652,8 +658,14 @@ protected:
 
 #if WITH_EDITOR
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
 
+	void HandleOverrideAssetsChanged(UControlRig* InControlRig);
+	void HandleOverrideAssetChanged(const UControlRigOverrideAsset* InOverrideAsset);
+	UE_API void UpdateOverrideAssetDelegates();
+
+	FDelegateHandle OnOverrideAssetsChangedHandle;
 
 	// When true we do not set a key on the section, since it will be set because we changed the value
 	// We need this because control rig notifications are set on every change even when just changing sequencer time
@@ -727,6 +739,8 @@ private:
 		return IndicesToRemove.Num() > 0;
 	}
 	UE_API void HACK_FixMultipleParamsWithSameName();
+
+	friend class SControlRigEditModeTools;
 };
 
 #undef UE_API

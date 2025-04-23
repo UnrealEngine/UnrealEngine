@@ -31,10 +31,13 @@
 #include "MovieSceneTracksComponentTypes.h"
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "ControlRigObjectBinding.h"
+#include "UObject/UObjectIterator.h"
+#include "ControlRigOverride.h"
 
 #if WITH_EDITOR
 #include "Misc/MessageDialog.h"
 #include "Settings/ControlRigSettings.h"
+#include "Misc/TransactionObjectEvent.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterSection)
@@ -1077,7 +1080,86 @@ void UMovieSceneControlRigParameterSection::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);	
 }
+
+void UMovieSceneControlRigParameterSection::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if(TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		const FName OverrideAssetsName = GET_MEMBER_NAME_CHECKED(UMovieSceneControlRigParameterSection, OverrideAssets); 
+		if(TransactionEvent.GetChangedProperties().Contains(OverrideAssetsName))
+		{
+			if(ControlRig)
+			{
+				ControlRig->UnlinkAllOverrideAssets();
+				for(const TSoftObjectPtr<UControlRigOverrideAsset>& OverrideAssetPtr : OverrideAssets)
+				{
+					if(UControlRigOverrideAsset* OverrideAsset = OverrideAssetPtr.LoadSynchronous())
+					{
+						ControlRig->LinkOverrideAsset(OverrideAsset);
+					}
+				}
+				ControlRig->RequestConstruction();
+			}
+
+			UpdateOverrideAssetDelegates();
+		}
+	}
+}
+
 #endif
+
+void UMovieSceneControlRigParameterSection::HandleOverrideAssetsChanged(UControlRig* InControlRig)
+{
+#if WITH_EDITORONLY_DATA
+	if(bSuspendOverrideAssetSync)
+	{
+		return;
+	}
+	if(InControlRig != ControlRig)
+	{
+		return;
+	}
+	Modify();
+	OverrideAssets.Reset();
+	for(int32 Index=0;Index<InControlRig->NumOverrideAssets();Index++)
+	{
+		OverrideAssets.AddUnique(InControlRig->GetOverrideAsset(Index));
+	}
+	UpdateOverrideAssetDelegates();
+	ReconstructChannelProxy();
+#endif
+}
+
+void UMovieSceneControlRigParameterSection::UpdateOverrideAssetDelegates()
+{
+	for (TObjectIterator<UControlRigOverrideAsset> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		It->OnChanged().RemoveAll(this);
+	}
+#if WITH_EDITORONLY_DATA
+	for(const TSoftObjectPtr<UControlRigOverrideAsset>& OverrideAssetPtr : OverrideAssets)
+	{
+		if(UControlRigOverrideAsset* OverrideAsset = OverrideAssetPtr.Get())
+		{
+			OverrideAsset->OnChanged().AddUObject(this, &UMovieSceneControlRigParameterSection::HandleOverrideAssetChanged);
+		}
+	}
+#endif
+}
+
+void UMovieSceneControlRigParameterSection::HandleOverrideAssetChanged(const UControlRigOverrideAsset* InOverrideAsset)
+{
+	if(InOverrideAsset)
+	{
+		static const FString DisplayNameString = TEXT("Settings->DisplayName");
+		if(InOverrideAsset->Overrides.ContainsPathForAnySubject(DisplayNameString))
+		{
+			ReconstructChannelProxy();
+		}
+	}
+}
 
 void UMovieSceneControlRigParameterSection::PostEditImport()
 {
@@ -3050,8 +3132,45 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 
 void UMovieSceneControlRigParameterSection::SetControlRig(UControlRig* InControlRig)
 {
+	if(ControlRig)
+	{
+		ControlRig->OnOverrideAssetsChanged().Remove(OnOverrideAssetsChangedHandle);
+#if WITH_EDITORONLY_DATA
+		for(const TSoftObjectPtr<UControlRigOverrideAsset>& OverrideAssetPtr : OverrideAssets)
+		{
+			if(UControlRigOverrideAsset* OverrideAsset = OverrideAssetPtr.Get())
+			{
+				ControlRig->UnlinkOverrideAsset(OverrideAsset);
+			}
+		}
+#endif
+	}
+	
 	ControlRig = InControlRig;
 	ControlRigClass = ControlRig ? ControlRig->GetClass() : nullptr;
+
+	if(ControlRig)
+	{
+#if WITH_EDITORONLY_DATA
+		for(const TSoftObjectPtr<UControlRigOverrideAsset>& OverrideAssetPtr : OverrideAssets)
+		{
+			if(UControlRigOverrideAsset* OverrideAsset = OverrideAssetPtr.LoadSynchronous())
+			{
+				ControlRig->LinkOverrideAsset(OverrideAsset);
+			}
+		}
+#endif
+		TWeakObjectPtr<UMovieSceneControlRigParameterSection> WeakThis(this);
+		OnOverrideAssetsChangedHandle = ControlRig->OnOverrideAssetsChanged().AddLambda(
+			[WeakThis](UControlRig* InControlRig)
+			{
+				if(WeakThis.IsValid())
+				{
+					WeakThis->HandleOverrideAssetsChanged(InControlRig);
+				}
+			}
+		);
+	}
 }
 
 void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FName& InControlName, const  TOptional<EEulerRotationOrder>& OldOrder,

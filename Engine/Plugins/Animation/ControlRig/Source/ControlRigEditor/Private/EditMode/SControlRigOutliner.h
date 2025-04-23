@@ -104,6 +104,7 @@ public:
 	FMultiRigData(UControlRig* InControlRig, EMultiRigDataType InType, FName InName) : WeakControlRig(InControlRig), Type(InType), Name(InName) {};
 	FText GetName() const;
 	FText GetDisplayName(const FRigTreeDisplaySettings& DisplaySettings) const;
+	void InvalidateDisplayName() const;
 	FText GetToolTipText(const FRigTreeDisplaySettings& Settings) const;
 	bool operator == (const FMultiRigData & Other) const;
 	bool IsValid() const;
@@ -346,10 +347,12 @@ private:
 	virtual void HandleControlAdded(UControlRig* ControlRig, bool bIsAdded) override;
 	virtual void HandleControlSelected(UControlRig* Subject, FRigControlElement* InControl, bool bSelected) override;
 	virtual void HandleRigVisibilityChanged(TArray<UControlRig*> InControlRigs) override;
+	virtual void HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
 	//control rig delegates
 	void HandleOnControlRigBound(UControlRig* InControlRig);
 	void HandleOnObjectBoundToControlRig(UObject* InObject);
+	void HandlePostConstruction(UControlRig* InControlRig, const FName& InEventName);
 
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
 	void OnSequencerTreeViewChanged(EMovieSceneDataChangeType MovieSceneDataChange);
@@ -365,5 +368,3 @@ private:
 	//set of control rigs we are bound too and need to clear delegates from
 	TArray<TWeakObjectPtr<UControlRig>> BoundControlRigs;
 };
-
-

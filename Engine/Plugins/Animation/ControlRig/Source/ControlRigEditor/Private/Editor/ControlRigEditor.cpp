@@ -1570,7 +1570,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 		}
 	}
 
-	if(!Objects.IsEmpty() && CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
+	if(!Objects.IsEmpty() && CVarControlRigEnableOverrides.GetValueOnAnyThread())
 	{
 		TSharedPtr<FOverrideStatusDetailsViewObjectFilter> ObjectFilter = FOverrideStatusDetailsViewObjectFilter::Create();
 
@@ -1596,7 +1596,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 		{
 			const FString PropertyPath = InSubject.GetPropertyPathString();
 			return InSubject.GetStatus<UControlRig>(
-				[PropertyPath, RigBlueprint](const UControlRig* InModuleRig) -> TOptional<EOverrideWidgetStatus::Type>
+				[PropertyPath, RigBlueprint](const FOverrideStatusObjectHandle<UControlRig>& InModuleRig) -> TOptional<EOverrideWidgetStatus::Type>
 				{
 					if(const FRigModuleReference* ModuleReference = RigBlueprint->ModularRigModel.FindModule(InModuleRig->GetFName()))
 					{
@@ -1636,11 +1636,11 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 				RigBlueprint->Modify();
 
 				InSubject.ForEach<UControlRig>(
-					[RigBlueprint, InSubject](const UControlRig* InModuleRig)
+					[RigBlueprint, InSubject](const FOverrideStatusObjectHandle<UControlRig>& InModuleRig)
 					{
 						if(InSubject.HasPropertyPath())
 						{
-							const FControlRigOverrideValue Value(InSubject.GetPropertyPathString(), InModuleRig);
+							const FControlRigOverrideValue Value(InSubject.GetPropertyPathString(), InModuleRig.GetObject());
 							if(Value.IsValid())
 							{
 								RigBlueprint->GetModularRigController()->SetConfigValueInModule(InModuleRig->GetFName(), Value);
@@ -1652,7 +1652,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 							for(const FRigVMExternalVariable& Variable : Variables)
 							{
 								const FString PropertyPath = Variable.Name.ToString();
-								const FControlRigOverrideValue Value(PropertyPath, InModuleRig);
+								const FControlRigOverrideValue Value(PropertyPath, InModuleRig.GetObject());
 								RigBlueprint->GetModularRigController()->SetConfigValueInModule(InModuleRig->GetFName(), Value);
 							}
 						}
@@ -1669,7 +1669,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 				RigBlueprint->Modify();
 
 				InSubject.ForEach<UControlRig>(
-					[RigBlueprint, InSubject](const UControlRig* InModuleRig)
+					[RigBlueprint, InSubject](const FOverrideStatusObjectHandle<UControlRig>& InModuleRig)
 					{
 						if(InSubject.HasPropertyPath())
 						{
@@ -1707,7 +1707,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 				RigBlueprint->Modify();
 
 				InSubject.ForEach<UControlRig>(
-					[RigBlueprint, InSubject](const UControlRig* InModuleRig)
+					[RigBlueprint, InSubject](const FOverrideStatusObjectHandle<UControlRig>& InModuleRig)
 					{
 						if(InSubject.HasPropertyPath())
 						{
@@ -1742,7 +1742,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 			[this, RigBlueprint](const FOverrideStatusSubject& InSubject)
 			{
 				return InSubject.GetCommonValue<bool, UControlRig>(
-					[RigBlueprint, InSubject](const UControlRig* InModuleRig)
+					[RigBlueprint, InSubject](const FOverrideStatusObjectHandle<UControlRig>& InModuleRig)
 					{
 						if(const FRigModuleReference* ModuleReference = RigBlueprint->ModularRigModel.FindModule(InModuleRig->GetFName()))
 						{

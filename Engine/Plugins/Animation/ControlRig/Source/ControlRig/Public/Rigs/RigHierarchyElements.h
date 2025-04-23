@@ -1600,6 +1600,12 @@ struct FRigControlSettings
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage = "Use animation_type or shape_visible instead."))
 	bool bShapeEnabled_DEPRECATED = true;
 #endif
+
+	/**
+	 * Transient storage for overrides when changing the shape transform
+	 */
+	UPROPERTY(BlueprintReadOnly, Transient, Category = Animation)
+	FTransform ShapeTransform;
 	
 	/** Applies the limits expressed by these settings to a value */
 	void ApplyLimits(FRigControlValue& InOutValue) const

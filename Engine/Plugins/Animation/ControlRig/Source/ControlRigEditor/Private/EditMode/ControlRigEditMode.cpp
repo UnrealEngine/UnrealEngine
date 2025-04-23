@@ -4487,6 +4487,10 @@ void FControlRigEditMode::RecreateControlShapeActors()
 	TArray<UControlRig*> ControlRigsCopy = ControlRigsToRecreate;
 	for (UControlRig* ControlRig : ControlRigsCopy)
 	{
+		if(!IsValid(ControlRig))
+		{
+			continue;
+		}
 		const bool bUpdated = TryUpdatingControlsShapes(ControlRig);
 		if (!bUpdated)
 		{
@@ -4495,7 +4499,14 @@ void FControlRigEditMode::RecreateControlShapeActors()
 		}
 	}
 	RecreateControlShapesRequired = ERecreateControlRigShape::RecreateNone;
-	ControlRigsToRecreate.SetNum(0);
+	ControlRigsToRecreate.Empty();
+
+	// todo:
+	/*if(ControlProxy)
+	{
+		ControlProxy->SyncAllProxies();
+	}
+	//*/
 }
 
 void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)

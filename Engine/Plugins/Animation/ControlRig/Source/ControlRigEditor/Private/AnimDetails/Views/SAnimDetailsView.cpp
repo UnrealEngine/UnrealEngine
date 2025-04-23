@@ -4,7 +4,9 @@
 
 #include "AnimDetails/AnimDetailsProxyManager.h"
 #include "AnimDetails/AnimDetailsSelection.h"
+#include "AnimDetails/Customizations/AnimDetailsProxyDetails.h"
 #include "AnimDetails/Customizations/AnimDetailsProxyManagerDetails.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyBase.h"
 #include "AnimDetails/Widgets/SAnimDetailsOptions.h"
 #include "AnimDetails/Widgets/SAnimDetailsSearchBox.h"
 #include "CurveEditor.h"
@@ -15,12 +17,13 @@
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
+#include "SAnimOverrideDetailsView.h"
 
 namespace UE::ControlRigEditor
 {
 	void SAnimDetailsView::Construct(const FArguments& InArgs)
 	{
-		FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+		const FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 		UAnimDetailsProxyManager* ProxyManager = EditMode ? EditMode->GetAnimDetailsProxyManager() : nullptr;
 		if (!EditMode || !ProxyManager)
 		{
@@ -50,6 +53,7 @@ namespace UE::ControlRigEditor
 		DetailsView->SetGenericLayoutDetailsDelegate(FOnGetDetailCustomizationInstance::CreateStatic(&FAnimDetailProxyManagerDetails::MakeInstance));
 		DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SAnimDetailsView::ShouldDisplayProperty));
 		DetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SAnimDetailsView::IsReadOnlyProperty));
+		DetailsView->RegisterInstancedCustomPropertyLayout(UAnimDetailsProxyBase::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FAnimDetailsProxyDetails::MakeInstance));
 
 		DetailsView->SetObjects({ TWeakObjectPtr<UObject>(ProxyManager) });
 		
@@ -85,7 +89,24 @@ namespace UE::ControlRigEditor
 			+ SVerticalBox::Slot()
 			.FillHeight(1.f)
 			[
-				DetailsView
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					DetailsView
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SAnimOverrideDetailsView)
+					.OnRequestRefreshDetails(this, &SAnimDetailsView::RefreshDetailsView)
+					.Visibility_Lambda([]()
+					{
+						return CVarControlRigEnableOverrides.GetValueOnAnyThread() ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+				]
 			]
 		];
 
@@ -118,7 +139,7 @@ namespace UE::ControlRigEditor
 
 	void SAnimDetailsView::RefreshDetailsView()
 	{
-		FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+		const FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 		UAnimDetailsProxyManager* ProxyManager = EditMode ? EditMode->GetAnimDetailsProxyManager() : nullptr;
 		if (!EditMode || !ProxyManager)
 		{
@@ -128,10 +149,7 @@ namespace UE::ControlRigEditor
 		const FText SearchText = SearchBox->GetSearchText();
 		ProxyManager->GetAnimDetailsFilter().Update(SearchText, ProxyManager->GetExternalSelection());
 
-		if (WeakDetailsView.IsValid())
-		{
-			WeakDetailsView.Pin()->ForceRefresh();
-		}
+		OnOptionsChanged();
 	}
 
 	void SAnimDetailsView::OnOptionsChanged()
@@ -146,7 +164,7 @@ namespace UE::ControlRigEditor
 	{
 		auto ShouldPropertyBeVisible = [](const FProperty& InProperty)
 			{
-				bool bShow = InProperty.HasAnyPropertyFlags(CPF_Interp) || InProperty.HasMetaData(FRigVMStruct::InputMetaName) || InProperty.HasMetaData(FRigVMStruct::OutputMetaName);
+				const bool bShow = InProperty.HasAnyPropertyFlags(CPF_Interp) || InProperty.HasMetaData(FRigVMStruct::InputMetaName) || InProperty.HasMetaData(FRigVMStruct::OutputMetaName);
 				return bShow;
 			};
 
@@ -183,7 +201,7 @@ namespace UE::ControlRigEditor
 
 		auto ShouldPropertyBeEnabledLambda = [](const FProperty& InProperty)
 			{
-				bool bShouldPropertyBeEnabled = InProperty.HasAnyPropertyFlags(CPF_Interp) || InProperty.HasMetaData(FRigVMStruct::InputMetaName);
+				const bool bShouldPropertyBeEnabled = InProperty.HasAnyPropertyFlags(CPF_Interp) || InProperty.HasMetaData(FRigVMStruct::InputMetaName);
 				return bShouldPropertyBeEnabled;
 			};
 

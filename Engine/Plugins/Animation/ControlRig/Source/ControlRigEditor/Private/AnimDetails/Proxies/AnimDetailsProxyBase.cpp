@@ -603,9 +603,14 @@ FRigControlElement* UAnimDetailsProxyBase::GetControlElement() const
 	return const_cast<FRigControlElement*>(ControlElement);
 }
 
-FRigElementKey UAnimDetailsProxyBase::GetControlElementKey() const
+const FRigElementKey& UAnimDetailsProxyBase::GetControlElementKey() const
 {
 	return CachedRigElement.GetResolvedKey();
+}
+
+const FName& UAnimDetailsProxyBase::GetControlName() const
+{
+	return GetControlElementKey().Name;
 }
 
 void UAnimDetailsProxyBase::PropagonateValues()
@@ -636,6 +641,11 @@ void UAnimDetailsProxyBase::PropagonateValues()
 
 FText UAnimDetailsProxyBase::GetDisplayNameText() const
 {
+	if(!DisplayName.IsEmpty())
+	{
+		return FText::FromString(DisplayName);
+	}
+	
 	const URigHierarchy* Hierarchy = WeakControlRig.IsValid() ? WeakControlRig->GetHierarchy() : nullptr;
 	const FRigControlElement* ControlElement = WeakControlRig.IsValid() ? GetControlElement() : nullptr;
 	if (Hierarchy && ControlElement)
@@ -783,6 +793,15 @@ void UAnimDetailsProxyBase::GetLocalizedPropertyName(const FName& InPropertyName
 	else if (const TSharedPtr<FTrackInstancePropertyBindings>& Binding = SequencerItem.GetBinding())
 	{
 		OutPropertyDisplayName = FText::FromName(SequencerItem.GetBinding()->GetPropertyName());
+	}
+}
+
+void UAnimDetailsProxyBase::UpdateOverrideableProperties()
+{
+	if(const FRigControlElement* ControlElement = GetControlElement())
+	{
+		DisplayName = ControlElement->GetDisplayName().ToString();
+		Shape.ConfigureFrom(ControlElement, ControlElement->Settings);
 	}
 }
 

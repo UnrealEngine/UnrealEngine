@@ -6,6 +6,7 @@
 #include "Hash/CityHash.h"
 #include "UObject/WeakFieldPtr.h"
 #include "RigVMStringUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "ControlRigOverride.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -13,6 +14,8 @@
 #if WITH_EDITOR
 class FPropertyPath;
 #endif
+
+extern CONTROLRIG_API TAutoConsoleVariable<bool> CVarControlRigEnableOverrides;
 
 /**
  * A single value used to represent an override on a subject.
@@ -33,17 +36,17 @@ public:
 	static inline constexpr int32 PathSeparatorLength = 2;
 	static inline constexpr TCHAR ArraySeparator = TEXT('[');
 
-	FControlRigOverrideValue()
+	UE_API FControlRigOverrideValue()
 	{}
 
 	// constructor given the path and the subject (the instance representing the memory)
 	UE_API FControlRigOverrideValue(const FString& InPath, const UObject* InSubject);
 
 	// constructor given the path, the owning structure as well as the container
-	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectName = NAME_None);
+	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectKey = NAME_None);
 
 	// constructor given the path, the owning structure as well as the value as string
-	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectName = NAME_None);
+	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey = NAME_None);
 
 	UE_API FControlRigOverrideValue(const FControlRigOverrideValue& InOther);
 
@@ -67,7 +70,7 @@ public:
 	UE_API void Reset();
 
 	// returns the name of the subject
-	UE_API const FName& GetSubjectName() const;
+	UE_API const FName& GetSubjectKey() const;
 
 	// returns the path this value represents
 	UE_API const FString& GetPath() const;
@@ -82,14 +85,14 @@ public:
 	template<typename T>
 	T* GetData()
 	{
-		return static_cast<T*>(GetData());
+		return reinterpret_cast<T*>(GetData());
 	}
 
 	// returns the raw data of this value
 	template<typename T>
 	const T* GetData() const
 	{
-		return static_cast<T*>(GetData());
+		return reinterpret_cast<const T*>(GetData());
 	}
 
 	// returns the value of this override as a string (or an empty string)  
@@ -99,10 +102,10 @@ public:
 	UE_API bool SetFromString(const FString& InValue);
 
 	// copies the override value onto a container
-	UE_API void CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr) const;
+	[[nodiscard]] UE_API bool CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr) const;
 
 	// copies the value from a container into this override value
-	UE_API void SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr);
+	[[nodiscard]] UE_API bool SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr);
 
 	// copies the override value onto a container
 	UE_API void CopyToUObject(UObject* InSubjectPtr) const;
@@ -132,6 +135,17 @@ public:
 	// returns the leaf property represented by this value (potentially leaf == root property)
 	UE_API const FProperty* GetLeafProperty() const;
 
+	// number of properties in the override
+	int32 GetNumProperties() const;
+
+	// returns a given property
+	const FProperty* GetProperty(int32 InIndex) const;
+
+	// returns the array index for a given property
+	int32 GetArrayIndex(int32 InIndex) const;
+
+	bool ContainsProperty(const FProperty* InProperty) const;
+
 	/**
 	 * converts a memory pointer from the subject to the leaf property.
 	 * @param bResizeArrays If set to true the subject memory will be resized to fit the property chain
@@ -141,15 +155,17 @@ public:
 	// helper method to look up a property under a structure
 	static UE_API FProperty* FindProperty(const UStruct* InStruct, const FString& InNameOrDisplayName);
 
-	CONTROLRIG_API friend uint32 GetTypeHash(const FControlRigOverrideValue& InOverride);
+	UE_API friend uint32 GetTypeHash(const FControlRigOverrideValue& InOverride);
 
 private:
 
+	UE_API bool SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct);
 	UE_API void* AllocateDataIfRequired();
 	UE_API void FreeDataIfRequired();
 	UE_API void* AllocateDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray) const;
 	UE_API void FreeDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray) const;
 	UE_API void CopyValue(void* InDestPtr, const void* InSourcePtr) const;
+	UE_API void UpdateHash();
 
 	template<typename T>
 	bool InitFromLegacyString(const FString& InLegacyString, const T& InDefault)
@@ -160,6 +176,7 @@ private:
 			void* DataPtr = AllocateDataIfRequired(); 
 			CopyValue(DataPtr, &Value);
 			CachedStringValue = InLegacyString;
+			UpdateHash();
 			return true;
 		}
 		return false;
@@ -167,7 +184,8 @@ private:
 
 	TOptional<FString> Path;
 	TOptional<FString> CachedStringValue;
-	TOptional<FName> SubjectName;
+	TOptional<FName> SubjectKey;
+	uint32 Hash;
 
 	struct FPropertyInfo
 	{
@@ -191,7 +209,7 @@ struct TStructOpsTypeTraits<FControlRigOverrideValue> : public TStructOpsTypeTra
 
 /**
  * A container to represent a set of override values for one or more subjects.
- * The bUsesSubjectName setting will control if the subject name is respected when
+ * The bUsesKeyForSubject setting will control if the subject name is respected when
  * adding / looking up / applying overrides.
  * This data-structure is not thread-safe for writing.
  */
@@ -203,7 +221,7 @@ struct FControlRigOverrideContainer
 public:
 
 	FControlRigOverrideContainer()
-		: bUsesSubjectName(true)
+		: bUsesKeyForSubject(true)
 	{}
 
 	bool IsEmpty() const { return Values.IsEmpty(); }
@@ -219,18 +237,18 @@ public:
 	UE_API void Reset();
 	UE_API void Empty();
 	UE_API void Reserve(int32 InNum);
-	UE_API bool UsesSubjectName() const;
-	UE_API void SetUsesSubjectName(bool InUsesSubjectName);
+	UE_API bool UsesKeyForSubject() const;
+	UE_API void SetUsesKeyForSubject(bool InUsesKeyForSubject);
 
 	UE_API int32 Add(const FControlRigOverrideValue& InValue);
 	UE_API const FControlRigOverrideValue* FindOrAdd(const FControlRigOverrideValue& InValue);
 	UE_API bool Remove(const FControlRigOverrideValue& InValue);
-	UE_API bool Remove(const FString& InPath, const FName& InSubjectName = NAME_None);
-	UE_API bool RemoveAll(const FName& InSubjectName = NAME_None);
+	UE_API bool Remove(const FString& InPath, const FName& InSubjectKey = NAME_None);
+	UE_API bool RemoveAll(const FName& InSubjectKey = NAME_None);
 
-	int32 Emplace(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectName = NAME_None)
+	int32 Emplace(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectKey = NAME_None)
 	{
-		const FControlRigOverrideValue Value(InPath, InOwnerStruct, InSubjectPtr, InSubjectName);
+		const FControlRigOverrideValue Value(InPath, InOwnerStruct, InSubjectPtr, InSubjectKey);
 		return Add(Value);
 	}
 
@@ -240,32 +258,36 @@ public:
 		return Add(Value);
 	}
 	
-	int32 Emplace(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectName = NAME_None)
+	int32 Emplace(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey = NAME_None)
 	{
-		const FControlRigOverrideValue Value(InPath, InOwnerStruct, InValueAsString, InSubjectName);
+		const FControlRigOverrideValue Value(InPath, InOwnerStruct, InValueAsString, InSubjectKey);
 		return Add(Value);
 	}
 
-	UE_API int32 GetIndex(const FString& InPath, const FName& InSubjectName = NAME_None) const;
-	UE_API const TArray<int32>* GetIndicesForSubject(const FName& InSubjectName) const;
-	UE_API const FControlRigOverrideValue* Find(const FString& InPath, const FName& InSubjectName = NAME_None) const;
-	UE_API FControlRigOverrideValue* Find(const FString& InPath, const FName& InSubjectName = NAME_None);
-	UE_API const FControlRigOverrideValue& FindChecked(const FString& InPath, const FName& InSubjectName = NAME_None) const;
-	UE_API FControlRigOverrideValue& FindChecked(const FString& InPath, const FName& InSubjectName = NAME_None);
+	UE_API int32 GetIndex(const FString& InPath, const FName& InSubjectKey = NAME_None) const;
+	UE_API const TArray<int32>* GetIndicesForSubject(const FName& InSubjectKey) const;
+	UE_API const FControlRigOverrideValue* Find(const FString& InPath, const FName& InSubjectKey = NAME_None) const;
+	UE_API FControlRigOverrideValue* Find(const FString& InPath, const FName& InSubjectKey = NAME_None);
+	UE_API const FControlRigOverrideValue& FindChecked(const FString& InPath, const FName& InSubjectKey = NAME_None) const;
+	UE_API FControlRigOverrideValue& FindChecked(const FString& InPath, const FName& InSubjectKey = NAME_None);
 
-	UE_API bool Contains(const FString& InPath, const FName& InSubjectName = NAME_None) const;
-	UE_API bool ContainsParentPathOf(const FString& InChildPath, const FName& InSubjectName = NAME_None) const;
-	UE_API bool ContainsChildPathOf(const FString& InParentPath, const FName& InSubjectName = NAME_None) const;
+	UE_API TArray<FName> GenerateSubjectArray() const;
+
+	UE_API bool Contains(const FString& InPath, const FName& InSubjectKey = NAME_None) const;
+	UE_API bool ContainsParentPathOf(const FString& InChildPath, const FName& InSubjectKey = NAME_None) const;
+	UE_API bool ContainsChildPathOf(const FString& InParentPath, const FName& InSubjectKey = NAME_None) const;
+	UE_API bool ContainsAnyPathForSubject(const FName& InSubjectKey) const;
+	UE_API bool ContainsPathForAnySubject(const FString& InPath) const;
 
 	UE_API bool Contains(const FControlRigOverrideValue& InOverrideValue) const;
 	UE_API bool ContainsParentPathOf(const FControlRigOverrideValue& InOverrideValue) const;
 	UE_API bool ContainsChildPathOf(const FControlRigOverrideValue& InOverrideValue) const;
 
 	// copies the override values onto a subject.
-	UE_API void CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr, const FName& InSubjectName = NAME_None) const;
+	UE_API void CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr, const FName& InSubjectKey = NAME_None) const;
 
 	// copies the value from the subject into this container
-	UE_API void SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr, const FName& InSubjectName = NAME_None);
+	UE_API void SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr, const FName& InSubjectKey = NAME_None);
 
 	// copies the override values onto a subject.
 	UE_API void CopyToUObject(UObject* InSubjectPtr) const;
@@ -274,11 +296,16 @@ public:
 	UE_API void SetFromUObject(const UObject* InSubjectPtr);
 
 	UE_API bool Serialize(FArchive& Ar);
+
 	friend FArchive& operator<<(FArchive& Ar, FControlRigOverrideContainer& P)
 	{
 		P.Serialize(Ar);
 		return Ar;
 	}
+
+	void AddStructReferencedObjects(FReferenceCollector& Collector);
+
+	bool Identical(const FControlRigOverrideContainer* Other, uint32 PortFlags) const;
 
 	// returns a parent path of a given child path, separators used are -> and [,
 	// so parent of 'Values[1]->Flag' is 'Values[1]',
@@ -288,29 +315,25 @@ public:
 	// returns true if a given child path is a child of a given parent path 
 	static UE_API bool IsChildPathOf(const FString& InChildPath, const FString& InParentPath);
 
-	CONTROLRIG_API friend uint32 GetTypeHash(const FControlRigOverrideContainer& InContainer);
+	UE_API friend uint32 GetTypeHash(const FControlRigOverrideContainer& InContainer);
 
 private:
 
 	UE_API void RebuildLookup();
 	UE_API void InvalidateCache() const;
 	
-	FORCEINLINE uint32 GetLookupHash(const FString& InPath, const FName& InSubjectName) const
+	FORCEINLINE uint32 GetLookupHash(const FString& InPath, const FName& InSubjectKey) const
 	{
 		const uint32 PathHash = CityHash32(
 				(const char*)InPath.GetCharArray().GetData(),
 				InPath.GetCharArray().GetTypeSize() *
 				InPath.GetCharArray().Num());
-		if(!bUsesSubjectName)
-		{
-			return PathHash;
-		}
-		return HashCombineFast(GetTypeHash(InSubjectName), PathHash);
+		return HashCombineFast(GetTypeHash(InSubjectKey), PathHash);
 	}
 
 	TArray<FControlRigOverrideValue> Values;
 
-	bool bUsesSubjectName;
+	bool bUsesKeyForSubject;
 	TMap<uint32, int32> HashIndexLookup;
 	TMap<FName, TArray<int32>> SubjectIndexLookup;
 	mutable TMap<uint32, bool> ContainsParentPathCache; 
@@ -323,8 +346,106 @@ struct TStructOpsTypeTraits<FControlRigOverrideContainer> : public TStructOpsTyp
 	enum 
 	{
 		WithSerializer = true,
+		WithIdentical = true,
+		WithAddStructReferencedObjects = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
+
+class UControlRigOverrideAsset;
+DECLARE_EVENT_OneParam(UControlRigOverrideAsset, FControlRigOverrideChanged, const UControlRigOverrideAsset*);
+
+UCLASS(MinimalAPI, BlueprintType)
+class UControlRigOverrideAsset : public UObject
+{
+public:
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Overrides")
+	FControlRigOverrideContainer Overrides;
+
+#if WITH_EDITOR
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+#endif
+
+	UE_API static UControlRigOverrideAsset* CreateOverrideAsset(const FString& InLongName);
+	UE_API static UControlRigOverrideAsset* CreateOverrideAssetInDeveloperFolder(const UObject* InSubject);
+
+	UE_API FControlRigOverrideChanged& OnChanged() { return OverrideChangedDelegate; }
+	UE_API void BroadcastChanged();
+
+private:
+	FControlRigOverrideChanged OverrideChangedDelegate;
+};
+
+template<typename T>
+class TControlRigOverrideHandle : public TSharedFromThis<TControlRigOverrideHandle<T>>
+{
+public:
+	
+	TControlRigOverrideHandle(UControlRigOverrideAsset* InOverrideAsset, int32 InIndex)
+		: WeakOverrideAsset(InOverrideAsset)
+		, OverrideIndex(InIndex)
+		, LeafProperty(nullptr)
+	{
+		if(UControlRigOverrideAsset* OverrideAsset = GetOverrideAsset())
+		{
+			if(OverrideAsset->Overrides.IsValidIndex(OverrideIndex))
+			{
+				LeafProperty = OverrideAsset->Overrides[OverrideIndex].GetLeafProperty();
+			}
+		}
+	}
+
+	bool IsValid() const
+	{
+		if(UControlRigOverrideAsset* OverrideAsset = GetOverrideAsset())
+		{
+			if(OverrideAsset->Overrides.IsValidIndex(OverrideIndex))
+			{
+				return OverrideAsset->Overrides[OverrideIndex].GetLeafProperty() == LeafProperty;
+			}
+		}
+		return false;
+	}
+
+	UControlRigOverrideAsset* GetOverrideAsset() const
+	{
+		if(WeakOverrideAsset.IsValid())
+		{
+			return WeakOverrideAsset.Get();
+		}
+		return nullptr;
+	}
+
+	const FProperty* GetLeafProperty() const
+	{
+		return LeafProperty;
+	}
+
+	const T* GetData() const
+	{
+		if(!IsValid())
+		{
+			return nullptr;
+		}
+		return GetOverrideAsset()->Overrides[OverrideIndex].template GetData<T>();
+	}
+
+	T* GetData()
+    {
+    	if(!IsValid())
+    	{
+    		return nullptr;
+    	}
+    	return GetOverrideAsset()->Overrides[OverrideIndex].template GetData<T>();
+    }
+
+private:
+
+	TWeakObjectPtr<UControlRigOverrideAsset> WeakOverrideAsset;
+	int32 OverrideIndex;
+	const FProperty* LeafProperty;
+};;
 
 #undef UE_API

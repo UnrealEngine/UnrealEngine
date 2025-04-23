@@ -109,7 +109,7 @@ void FRigModuleReference::PatchModelsOnLoad()
 		if(!ConfigValues_DEPRECATED.IsEmpty())
 		{
 			ConfigOverrides.Reset();
-			ConfigOverrides.SetUsesSubjectName(false);
+			ConfigOverrides.SetUsesKeyForSubject(false);
 			ConfigOverrides.Reserve(ConfigValues_DEPRECATED.Num());
 			for(const TPair<FName, FString>& Pair : ConfigValues_DEPRECATED)
 			{

@@ -76,7 +76,7 @@ void SOverrideListWidget::Tick(
 				Content = FText::Format(
 					LOCTEXT("SubjectFormat", "{0}\n{1} {2}"),
 					Content,
-					FText::FromName(Subject[0]->GetFName()),
+					FText::FromName(Subject[0].GetFName()),
 					FText::FromString(Subject.GetPropertyPathString())
 				);
 			}

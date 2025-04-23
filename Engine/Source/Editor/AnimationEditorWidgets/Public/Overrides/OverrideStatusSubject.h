@@ -18,6 +18,89 @@ DECLARE_DELEGATE_RetVal_OneParam(FReply, FOverrideStatus_ResetToDefault, const F
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOverrideStatus_ValueDiffersFromDefault, const FOverrideStatusSubject&);
 
 /**
+ * A template handle pointing to given object type
+ */
+template<typename T>
+struct FOverrideStatusObjectHandle
+{
+public:
+
+	FOverrideStatusObjectHandle()
+		: Object(nullptr)
+		, Key(NAME_None)
+	{
+	}
+	
+	FOverrideStatusObjectHandle(const T* InObject, const FName& InKey = NAME_None)
+		: Object(InObject)
+		, Key(InKey)
+	{
+	}
+
+	bool IsValid() const
+	{
+		return Object != nullptr;
+	}
+
+	operator bool() const
+	{
+		return IsValid();
+	}
+
+	const T* GetObject() const
+	{
+		return Object;
+	}
+	
+	const FName& GetKey() const
+	{
+		return Key;
+	}
+
+	bool operator==(const FOverrideStatusObjectHandle& InOther) const
+	{
+		return (Object == InOther.Object) && (Key == InOther.Key);
+	}
+
+	const T* operator->() const
+	{
+		return GetObject();
+	}
+
+private:
+	const T* Object;
+	FName Key;
+};
+
+/**
+ * A single object used within an override widget - the object is identified by a weak object pointer and a potential sub object key.
+ */
+struct ANIMATIONEDITORWIDGETS_API FOverrideStatusObject
+{
+public:
+
+	FOverrideStatusObject();
+	FOverrideStatusObject(const UObject* InObject, const FName& InKey = NAME_None);
+
+	FName GetFName() const;
+	bool IsValid() const;
+	const UObject* GetObject() const;
+	const FName& GetKey() const;
+
+	bool operator==(const FOverrideStatusObject& InOther) const;
+
+	template<typename T>
+	FOverrideStatusObjectHandle<T> GetHandle() const
+	{
+		return FOverrideStatusObjectHandle<T>(Cast<T>(GetObject()), GetKey());
+	}
+
+private:
+	TWeakObjectPtr<const UObject> WeakObjectPtr;
+	FName Key;
+};
+
+/**
  * The subject of an override status (widget).
  * To support multi selection the subject is represented by an array of objects and a property path.
  * This class also offers helper template functions to facilitate the interaction between the list
@@ -26,9 +109,9 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOverrideStatus_ValueDiffersFromDefault, 
 struct ANIMATIONEDITORWIDGETS_API FOverrideStatusSubject
 {
 public:
-	FOverrideStatusSubject(const TArray<TWeakObjectPtr<const UObject>>& InObjects, const TSharedPtr<const FPropertyPath>& InPropertyPath, const FName& InCategory);
-	FOverrideStatusSubject(const TWeakObjectPtr<const UObject>& InObject, const TSharedPtr<const FPropertyPath>& InPropertyPath = nullptr, const FName& InCategory = NAME_None);
-	FOverrideStatusSubject(const UObject* InObject, const TSharedPtr<const FPropertyPath>& InPropertyPath = nullptr, const FName& InCategory = NAME_None);
+	FOverrideStatusSubject(const TArray<FOverrideStatusObject>& InObjects, const TSharedPtr<const FPropertyPath>& InPropertyPath, const FName& InCategory);
+	FOverrideStatusSubject(const FOverrideStatusObject& InObject, const TSharedPtr<const FPropertyPath>& InPropertyPath = nullptr, const FName& InCategory = NAME_None);
+	FOverrideStatusSubject(const UObject* InObject, const TSharedPtr<const FPropertyPath>& InPropertyPath = nullptr, const FName& InCategory = NAME_None, const FName& InKey = NAME_None);
 
 	// returns true if any of the objects within the subject is still valid
 	bool IsValid() const;
@@ -37,11 +120,18 @@ public:
 	int32 Num() const;
 
 	// array access operator 
-	const UObject* operator [](int32 InIndex) const;
+	const FOverrideStatusObject& operator [](int32 InIndex) const;
+
+	// array handle access
+	template<typename T>
+	FOverrideStatusObjectHandle<T> GetHandle(int32 InIndex) const
+	{
+		return operator[](InIndex).GetHandle<T>();
+	}
 
 	// range access
-	TArray<TWeakObjectPtr<const UObject>>::RangedForConstIteratorType begin() const { return Objects.begin(); }
-	TArray<TWeakObjectPtr<const UObject>>::RangedForConstIteratorType end() const { return Objects.end(); }
+	TArray<FOverrideStatusObject>::RangedForConstIteratorType begin() const { return Objects.begin(); }
+	TArray<FOverrideStatusObject>::RangedForConstIteratorType end() const { return Objects.end(); }
 
 	// returns true if this subject contains a property path
 	bool HasPropertyPath() const;
@@ -59,7 +149,7 @@ public:
 	const FName& GetCategory() const;
 
 	// returns true if a given object is part of the subject
-	bool Contains(const UObject* InObject) const;
+	bool Contains(const FOverrideStatusObject& InObject) const;
 
 	// returns true if the subject contains an object of type ObjectType
 	template<typename ObjectType>
@@ -67,7 +157,7 @@ public:
 	{
 		for(int32 Index = 0; Index < Num(); Index++)
 		{
-			if(Cast<ObjectType>(operator[](Index)))
+			if(Cast<ObjectType>(operator[](Index).GetObject()))
 			{
 				return true;
 			}
@@ -77,13 +167,13 @@ public:
 
 	// returns true if the subject contains an object matching the given predicate
 	template<typename ObjectType = UObject>
-	bool Contains(TFunction<bool(const ObjectType*)> InMatchPredicate) const
+	bool Contains(TFunction<bool(const FOverrideStatusObjectHandle<ObjectType>&)> InMatchPredicate) const
 	{
 		for(int32 Index = 0; Index < Num(); Index++)
 		{
-			if(const ObjectType* CastObject = Cast<ObjectType>(operator[](Index)))
+			if(const FOverrideStatusObjectHandle Handle = GetHandle<ObjectType>(Index))
 			{
-				if(InMatchPredicate(CastObject))
+				if(InMatchPredicate(Handle))
 				{
 					return true;
 				}
@@ -93,18 +183,18 @@ public:
 	}
 
 	// returns the index of a given object or INDEX_NONE
-	int32 Find(const UObject* InObject) const;
+	int32 Find(const FOverrideStatusObject& InObject) const;
 
 	// returns the index of a given object or INDEX_NONE,
 	// the match is determined based on the given predicate 
 	template<typename ObjectType = UObject>
-	int32 Find(TFunction<bool(const ObjectType*)> InMatchPredicate) const
+	int32 Find(TFunction<bool(const FOverrideStatusObjectHandle<ObjectType>&)> InMatchPredicate) const
 	{
 		for(int32 Index = 0; Index < Num(); Index++)
 		{
-			if(const ObjectType* CastObject = Cast<ObjectType>(operator[](Index)))
+			if(const FOverrideStatusObjectHandle Handle = GetHandle<ObjectType>(Index))
 			{
-				if(InMatchPredicate(CastObject))
+				if(InMatchPredicate(Handle))
 				{
 					return true;
 				}
@@ -115,13 +205,13 @@ public:
 
 	// executes a given predicate for each object in the subject
 	template<typename ObjectType = UObject>
-	void ForEach(TFunction<void(const ObjectType*)> InPerObjectPredicate) const
+	void ForEach(TFunction<void(const FOverrideStatusObjectHandle<ObjectType>&)> InPerObjectPredicate) const
 	{
 		for(int32 Index = 0; Index < Num(); Index++)
 		{
-			if(const ObjectType* CastObject = Cast<ObjectType>(operator[](Index)))
+			if(const FOverrideStatusObjectHandle Handle = GetHandle<ObjectType>(Index))
 			{
-				InPerObjectPredicate(CastObject);
+				InPerObjectPredicate(Handle);
 			}
 		}
 	}
@@ -129,13 +219,13 @@ public:
 	// returns the first valid value for a given predicate (or an unset TOptional). each object in the subject
 	// is interrogated for using the predicate and can return a TOptional indicating success.
 	template<typename ValueType, typename ObjectType = UObject>
-	TOptional<ValueType> GetFirstValue(TFunction<TOptional<ValueType>(const ObjectType*)> InGetValuePerObjectPredicate) const
+	TOptional<ValueType> GetFirstValue(TFunction<TOptional<ValueType>(const FOverrideStatusObjectHandle<ObjectType>&)> InGetValuePerObjectPredicate) const
 	{
 		for(int32 Index = 0; Index < Num(); Index++)
 		{
-			if(const ObjectType* CastObject = Cast<ObjectType>(operator[](Index)))
+			if(const FOverrideStatusObjectHandle Handle = GetHandle<ObjectType>(Index))
 			{
-				const TOptional<ValueType> SingleValue = InGetValuePerObjectPredicate(CastObject);
+				const TOptional<ValueType> SingleValue = InGetValuePerObjectPredicate(Handle);
 				if(SingleValue.IsSet())
 				{
 					return SingleValue;
@@ -150,14 +240,14 @@ public:
 	// if the value matches for all objects the value will be returned as a set TOptional, otherwise
 	// an unset TOptional will be returned.
 	template<typename ValueType, typename ObjectType = UObject>
-	TOptional<ValueType> GetCommonValue(TFunction<TOptional<ValueType>(const ObjectType*)> InGetValuePerObjectPredicate) const
+	TOptional<ValueType> GetCommonValue(TFunction<TOptional<ValueType>(const FOverrideStatusObjectHandle<ObjectType>&)> InGetValuePerObjectPredicate) const
 	{
 		TOptional<ValueType> Result;
 		for(int32 Index = 0; Index < Num(); Index++)
 		{
-			if(const ObjectType* CastObject = Cast<ObjectType>(operator[](Index)))
+			if(const FOverrideStatusObjectHandle Handle = GetHandle<ObjectType>(Index))
 			{
-				const TOptional<ValueType> SingleValue = InGetValuePerObjectPredicate(CastObject);
+				const TOptional<ValueType> SingleValue = InGetValuePerObjectPredicate(Handle);
 				if(SingleValue.IsSet())
 				{
 					if(Result.IsSet())
@@ -180,14 +270,15 @@ public:
 
 	// returns the status provided by the subject's objects or an empty TOptional if it varies across objects
 	template<typename ObjectType = UObject>
-	TOptional<EOverrideWidgetStatus::Type> GetStatus(TFunction<TOptional<EOverrideWidgetStatus::Type>(const ObjectType*)> InGetValuePerObjectPredicate) const
+	TOptional<EOverrideWidgetStatus::Type> GetStatus(TFunction<TOptional<EOverrideWidgetStatus::Type>(const FOverrideStatusObjectHandle<ObjectType>&)> InGetValuePerObjectPredicate) const
 	{
 		return GetCommonValue<EOverrideWidgetStatus::Type, ObjectType>(InGetValuePerObjectPredicate);
 	}
 
 private:
-	TArray<TWeakObjectPtr<const UObject>> Objects;
+	TArray<FOverrideStatusObject> Objects;
 	TSharedPtr<const FPropertyPath> PropertyPath;
+	FName SubObjectKey;
 	FName Category;
 	
 	mutable TOptional<FString> LastSeparator;

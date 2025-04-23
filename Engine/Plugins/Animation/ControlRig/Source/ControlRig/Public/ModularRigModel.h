@@ -62,7 +62,7 @@ public:
 		, PreviousName(NAME_None)
 		, PreviousParentName(NAME_None)
 	{
-		ConfigOverrides.SetUsesSubjectName(false);
+		ConfigOverrides.SetUsesKeyForSubject(false);
 	}
 	
 	FRigModuleReference(const FName& InName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, const FModularRigModel* InModel)
@@ -74,7 +74,7 @@ public:
 		, PreviousParentName(NAME_None)
 		, Model(InModel)
 	{
-		ConfigOverrides.SetUsesSubjectName(false);
+		ConfigOverrides.SetUsesKeyForSubject(false);
 	}
 
 	UPROPERTY()
