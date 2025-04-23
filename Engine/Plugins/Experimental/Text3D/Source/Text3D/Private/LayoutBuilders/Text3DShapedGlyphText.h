@@ -31,8 +31,8 @@ struct FText3DShapedGlyphText
 	/** Individual character size */
 	TArray<FVector> GlyphSizes;
 
-	/** General kerning for invisible character */
-	float Kerning;
+	/** General tracking for all characters */
+	float Tracking;
 
 	/** Spacing between words */
 	float WordSpacing;

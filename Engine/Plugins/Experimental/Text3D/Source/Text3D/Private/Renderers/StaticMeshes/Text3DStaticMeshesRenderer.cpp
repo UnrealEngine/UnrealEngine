@@ -72,8 +72,9 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 
 		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
 
-		for (UStaticMeshComponent* StaticMeshComponent : CharacterMeshes)
+		TextComponent->ForEachCharacter([this, MaterialExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
+			UStaticMeshComponent* StaticMeshComponent = CharacterMeshes[InIndex];
 			for (int32 GroupIndex = 0; GroupIndex < static_cast<int32>(EText3DGroupType::TypeCount); GroupIndex++)
 			{
 				const int32 MaterialIndex = StaticMeshComponent->GetMaterialIndex(SlotNames[GroupIndex]);
@@ -90,23 +91,24 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 					StaticMeshComponent->SetMaterial(MaterialIndex, Material);
 				}
 			}
-		}
+		});
 	}
 
 	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Visibility))
 	{
 		const UText3DRenderingExtensionBase* RenderingExtension = TextComponent->GetRenderingExtension();
 
-		for (UStaticMeshComponent* StaticMeshComponent : CharacterMeshes)
+		TextComponent->ForEachCharacter([this, TextComponent, RenderingExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
+			UStaticMeshComponent* StaticMeshComponent = CharacterMeshes[InIndex];
 			StaticMeshComponent->SetHiddenInGame(TextComponent->bHiddenInGame);
-			StaticMeshComponent->SetVisibility(TextComponent->GetVisibleFlag());
+			StaticMeshComponent->SetVisibility(TextComponent->GetVisibleFlag() && InCharacter->GetVisibility());
 			StaticMeshComponent->SetCastShadow(RenderingExtension->GetTextCastShadow());
 			StaticMeshComponent->SetCastHiddenShadow(RenderingExtension->GetTextCastHiddenShadow());
 			StaticMeshComponent->SetAffectDynamicIndirectLighting(RenderingExtension->GetTextAffectDynamicIndirectLighting());
 			StaticMeshComponent->SetAffectIndirectLightingWhileHidden(RenderingExtension->GetTextAffectIndirectLightingWhileHidden());
 			StaticMeshComponent->SetHoldout(RenderingExtension->GetTextHoldout());
-		}
+		});
 	}
 }
 

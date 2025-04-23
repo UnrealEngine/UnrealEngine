@@ -35,7 +35,7 @@ EText3DExtensionResult UText3DDefaultCharacterExtension::PreRendererUpdate(EText
 		return EText3DExtensionResult::Active;
 	}
 
-	UText3DComponent* Text3DComponent = GetText3DComponent();
+	const UText3DComponent* Text3DComponent = GetText3DComponent();
 	const FTypefaceEntry* TypeFaceEntry = Text3DComponent->GetTypeFaceEntry();
 
 	if (!TypeFaceEntry)
@@ -77,7 +77,11 @@ void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacter
 	{
 		for (int32 CharacterIndex = InCharacterCount; CharacterIndex < TextCharacters.Num(); CharacterIndex++)
 		{
-			TextCharactersPool.Add(TextCharacters[CharacterIndex]);
+			if (UText3DCharacterBase* Character = TextCharacters[CharacterIndex])
+			{
+				Character->ResetCharacterState();
+				TextCharactersPool.Add(Character);
+			}
 		}
 	}
 	else if (RemainingCharacterCount < 0)

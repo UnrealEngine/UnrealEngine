@@ -23,16 +23,16 @@ public:
 	static TEXT3D_API FName GetMaxWidthPropertyName();
 	static TEXT3D_API FName GetScaleProportionallyPropertyName();
 
-	/** Get the kerning value and signal the primitives to be rebuilt */
+	/** Get the tracking value and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintPure, Category = "Text3D|Layout")
-	float GetKerning() const
+	float GetTracking() const
 	{
-		return Kerning;
+		return Tracking;
 	}
 
-	/** Set the kerning value and signal the primitives to be rebuilt */
+	/** Set the tracking value and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Layout")
-	void SetKerning(const float Value);
+	void SetTracking(const float Value);
 
 	/** Get the line spacing value and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintPure, Category = "Text3D|Layout")
@@ -173,9 +173,9 @@ protected:
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true", CustomAlignmentWidget))
 	EText3DVerticalTextAlignment VerticalAlignment = EText3DVerticalTextAlignment::FirstLine;
 
-	/** Text kerning */
+	/** Text tracking affects all characters */
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true"))
-	float Kerning = 0.0f;
+	float Tracking = 0.0f;
 
 	/** Extra line spacing */
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true"))

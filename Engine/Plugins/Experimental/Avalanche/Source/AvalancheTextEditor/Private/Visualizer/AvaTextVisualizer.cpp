@@ -4,7 +4,6 @@
 
 #include "AvaField.h"
 #include "AvaShapeSprites.h"
-#include "AvaText3DComponent.h"
 #include "Characters/Text3DDefaultCharacter.h"
 #include "EditorViewportClient.h"
 #include "Engine/Texture2D.h"
@@ -704,7 +703,6 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 							bHasBeenModified = true;
 						}
 
-						Character->SetKerningOverride(true);
 						Character->SetKerning(Kerning);
 						return true;
 					}
@@ -791,7 +789,6 @@ bool FAvaTextVisualizer::ResetValue(FEditorViewportClient* InViewportClient, HHi
 		{
 			Character->Modify();
 			const UText3DDefaultCharacter* CDO = GetDefault<UText3DDefaultCharacter>();
-			Character->SetKerningOverride(CDO->GetKerningOverride());
 			Character->SetKerning(CDO->GetKerning());
 			FAvaVisualizerBase::NotifyPropertyModified(Character, CharacterKerningProperty, EPropertyChangeType::ValueSet);
 		}
@@ -1143,7 +1140,7 @@ void FAvaTextVisualizer::StoreInitialValues()
 	{
 		if (const UText3DCharacterBase* Character = TextComponent->GetCharacter(EditingKerningIndex))
 		{
-			InitialCharacterKerning = Character->GetCharacterKerning().Get(0.f);
+			InitialCharacterKerning = Character->GetCharacterKerning();
 		}
 	}
 }

@@ -7,17 +7,6 @@ FName UText3DDefaultCharacter::GetKerningPropertyName()
 	return GET_MEMBER_NAME_CHECKED(UText3DDefaultCharacter, Kerning);
 }
 
-void UText3DDefaultCharacter::SetKerningOverride(bool bInKerningOverride)
-{
-	if (bKerningOverride == bInKerningOverride)
-	{
-		return;
-	}
-
-	bKerningOverride = bInKerningOverride;
-	OnCharacterDataChanged();
-}
-
 void UText3DDefaultCharacter::SetKerning(float InKerning)
 {
 	if (FMath::IsNearlyEqual(Kerning, InKerning))
@@ -26,7 +15,7 @@ void UText3DDefaultCharacter::SetKerning(float InKerning)
 	}
 
 	Kerning = InKerning;
-	OnCharacterDataChanged();
+	OnCharacterDataChanged(EText3DRendererFlags::Layout);
 }
 
 #if WITH_EDITOR
@@ -36,15 +25,22 @@ void UText3DDefaultCharacter::PostEditChangeProperty(FPropertyChangedEvent& InEv
 
 	const FName MemberName = InEvent.GetMemberPropertyName();
 
-	if (MemberName == GET_MEMBER_NAME_CHECKED(UText3DDefaultCharacter, Kerning)
-		|| MemberName == GET_MEMBER_NAME_CHECKED(UText3DDefaultCharacter, bKerningOverride))
+	if (MemberName == GET_MEMBER_NAME_CHECKED(UText3DDefaultCharacter, Kerning))
 	{
-		OnCharacterDataChanged();
+		OnCharacterDataChanged(EText3DRendererFlags::Layout);
 	}
 }
 #endif
 
-TOptional<float> UText3DDefaultCharacter::GetCharacterKerning() const
+float UText3DDefaultCharacter::GetCharacterKerning() const
 {
-	return bKerningOverride ? Kerning : TOptional<float>();
+	return Kerning;
+}
+
+void UText3DDefaultCharacter::ResetCharacterState()
+{
+	Super::ResetCharacterState();
+
+	const UText3DDefaultCharacter* CDO = GetDefault<UText3DDefaultCharacter>();
+	Kerning = CDO->Kerning;
 }

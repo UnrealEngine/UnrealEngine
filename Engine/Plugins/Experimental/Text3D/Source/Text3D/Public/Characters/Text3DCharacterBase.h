@@ -16,6 +16,7 @@ public:
 	static TEXT3D_API FName GetRelativeLocationPropertyName();
 	static TEXT3D_API FName GetRelativeRotationPropertyName();
 	static TEXT3D_API FName GetRelativeScalePropertyName();
+	static TEXT3D_API FName GetVisiblePropertyName();
 
 	TEXT3D_API FTransform& GetTransform(bool bInReset);
 
@@ -62,11 +63,21 @@ public:
 		return RelativeScale;
 	}
 
-	/** Get character custom kerning if supported */
-	virtual TOptional<float> GetCharacterKerning() const
+	UFUNCTION()
+	TEXT3D_API void SetVisibility(bool bInVisibility);
+	bool GetVisibility() const
 	{
-		return TOptional<float>();
+		return bVisible;
 	}
+
+	/** Get character custom kerning */
+	virtual float GetCharacterKerning() const
+	{
+		return 0.f;
+	}
+
+	/** Reset properties to their initial state when character is recycled */
+	TEXT3D_API virtual void ResetCharacterState();
 
 protected:
 	//~ Begin UObject
@@ -76,7 +87,7 @@ protected:
 #endif
 	//~ End UObject
 
-	void OnCharacterDataChanged() const;
+	void OnCharacterDataChanged(EText3DRendererFlags InFlags) const;
 
 #if WITH_EDITORONLY_DATA
 	/** Used for TitleProperty of the array to display this instead of the index */
@@ -92,6 +103,9 @@ protected:
 	
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Character", meta=(Delta="0.05", MotionDesignVectorWidget, AllowPreserveRatio="XYZ", ClampMin="0", AllowPrivateAccess = "true"))
 	FVector RelativeScale = FVector::OneVector;
+
+	UPROPERTY(EditInstanceOnly, Setter="SetVisibility", Getter="GetVisibility", Category="Character", meta=(AllowPrivateAccess = "true"))
+	bool bVisible = true;
 
 	/** Final transform after all extensions are applied */
 	FTransform Transform = FTransform::Identity;

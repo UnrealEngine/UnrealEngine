@@ -45,14 +45,14 @@ FName UText3DDefaultLayoutExtension::GetScaleProportionallyPropertyName()
 	return GET_MEMBER_NAME_CHECKED(UText3DDefaultLayoutExtension, bScaleProportionally);
 }
 
-void UText3DDefaultLayoutExtension::SetKerning(const float Value)
+void UText3DDefaultLayoutExtension::SetTracking(const float Value)
 {
-	if (FMath::IsNearlyEqual(Kerning, Value))
+	if (FMath::IsNearlyEqual(Tracking, Value))
 	{
 		return;
 	}
 	
-	Kerning = Value;
+	Tracking = Value;
 	OnLayoutOptionsChanged();
 }
 
@@ -271,7 +271,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 	ShapedText->GlyphSizes.SetNum(Text3DComponent->GetCharacterCount());
 	Text3DComponent->ForEachCharacter([this](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 	{
-		ShapedText->Kernings[InIndex] = InCharacter->GetCharacterKerning().Get(Kerning);
+		ShapedText->Kernings[InIndex] = InCharacter->GetCharacterKerning();
 		ShapedText->GlyphSizes[InIndex] = InCharacter->GetCharacterMetadata().MeshBounds.GetSize();
 		ShapedText->CharacterGlyphMap.Add(InCharacter->GetCharacterMetadata().LayoutIndex, InIndex);
 	});
@@ -279,7 +279,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 	UText3DGeometryExtensionBase* GeometryExtension = Text3DComponent->GetGeometryExtension();
 	ShapedText->PivotHAlignment = GeometryExtension->GetGlyphHAlignment();
 	ShapedText->PivotVAlignment = GeometryExtension->GetGlyphVAlignment();
-	ShapedText->Kerning = Kerning;
+	ShapedText->Tracking = Tracking;
 	ShapedText->WordSpacing = WordSpacing;
 	ShapedText->MaxWidth = MaxWidth;
 	ShapedText->bWrap = bUseMaxWidth && MaxWidthBehavior == EText3DMaxWidthHandling::WrapAndScale;
@@ -317,9 +317,9 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 					break;
 				}
 
-				if (ShapedGlyph.GetIndex() != 0)
+				if (ShapedGlyph.GetIndex() != 0 && ShapedGlyph.GetIndex() != ShapedLine->GlyphsToRender.Num() - 1)
 				{
-					Shift.Y += ShapedText->Kernings[*CharacterIndex];
+					Shift.Y += Tracking + ShapedText->Kernings[*CharacterIndex];
 				}
 
 				CharacterTransform.Accumulate(FTransform(Location + Shift));
@@ -431,7 +431,7 @@ void UText3DDefaultLayoutExtension::PostEditChangeProperty(FPropertyChangedEvent
 
 	static const TSet<FName> LayoutPropertyNames
 	{
-		GET_MEMBER_NAME_CHECKED(UText3DDefaultLayoutExtension, Kerning),
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultLayoutExtension, Tracking),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultLayoutExtension, LineSpacing),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultLayoutExtension, WordSpacing),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultLayoutExtension, HorizontalAlignment),

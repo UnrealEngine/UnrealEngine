@@ -15,12 +15,6 @@ class UText3DDefaultCharacter : public UText3DCharacterBase
 public:
 	static TEXT3D_API FName GetKerningPropertyName();
 
-	TEXT3D_API void SetKerningOverride(bool bInKerningOverride);
-	bool GetKerningOverride() const
-	{
-		return bKerningOverride;
-	}
-
 	TEXT3D_API void SetKerning(float InKerning);
 	float GetKerning() const
 	{
@@ -35,13 +29,11 @@ protected:
 	//~ End UObject
 
 	//~ Begin UText3DCharacterBase
-	virtual TOptional<float> GetCharacterKerning() const override;
+	virtual float GetCharacterKerning() const override;
+	virtual void ResetCharacterState() override;
 	//~ End UText3DCharacterBase
 
-	UPROPERTY(EditInstanceOnly, Getter="GetKerningOverride", Setter="SetKerningOverride", Category="Character", meta=(AllowPrivateAccess = "true"))
-	bool bKerningOverride = false;
-
 	/** Kerning adjusts the space between this character */
-	UPROPERTY(EditInstanceOnly, Getter, Setter, Category="Character", meta=(EditCondition="bKerningOverride", AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Getter, Setter, Category="Character", meta=(AllowPrivateAccess = "true"))
 	float Kerning = 0.f;
 };

@@ -294,7 +294,7 @@ void UText3DComponent::Serialize(FArchive& InArchive)
 			{
 				DefaultLayoutExtension->SetHorizontalAlignment(HorizontalAlignment_DEPRECATED);
 				DefaultLayoutExtension->SetVerticalAlignment(VerticalAlignment_DEPRECATED);
-				DefaultLayoutExtension->SetKerning(Kerning_DEPRECATED);
+				DefaultLayoutExtension->SetTracking(Kerning_DEPRECATED);
 				DefaultLayoutExtension->SetLineSpacing(LineSpacing_DEPRECATED);
 				DefaultLayoutExtension->SetWordSpacing(WordSpacing_DEPRECATED);
 				DefaultLayoutExtension->SetUseMaxWidth(bHasMaxWidth_DEPRECATED);
@@ -553,7 +553,7 @@ float UText3DComponent::GetKerning() const
 {
 	if (const UText3DDefaultLayoutExtension* DefaultLayoutExtension = GetCastedLayoutExtension<UText3DDefaultLayoutExtension>())
 	{
-		return DefaultLayoutExtension->GetKerning();
+		return DefaultLayoutExtension->GetTracking();
 	}
 
 	return 0.f;
@@ -587,7 +587,7 @@ void UText3DComponent::SetKerning(const float Value)
 {
 	if (UText3DDefaultLayoutExtension* DefaultLayoutExtension = GetCastedLayoutExtension<UText3DDefaultLayoutExtension>())
 	{
-		DefaultLayoutExtension->SetKerning(Value);
+		DefaultLayoutExtension->SetTracking(Value);
 	}
 }
 

@@ -19,6 +19,11 @@ FName UText3DCharacterBase::GetRelativeScalePropertyName()
 	return GET_MEMBER_NAME_CHECKED(UText3DCharacterBase, RelativeScale);
 }
 
+FName UText3DCharacterBase::GetVisiblePropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UText3DCharacterBase, bVisible);
+}
+
 FTransform& UText3DCharacterBase::GetTransform(bool bInReset)
 {
 	if (bInReset)
@@ -42,7 +47,7 @@ void UText3DCharacterBase::SetRelativeLocation(const FVector& InLocation)
 	}
 
 	RelativeLocation = InLocation;
-	OnCharacterDataChanged();
+	OnCharacterDataChanged(EText3DRendererFlags::Layout);
 }
 
 void UText3DCharacterBase::SetRelativeRotation(const FRotator& InRotation)
@@ -53,7 +58,7 @@ void UText3DCharacterBase::SetRelativeRotation(const FRotator& InRotation)
 	}
 
 	RelativeRotation = InRotation;
-	OnCharacterDataChanged();
+	OnCharacterDataChanged(EText3DRendererFlags::Layout);
 }
 
 void UText3DCharacterBase::SetRelativeScale(const FVector& InScale)
@@ -64,7 +69,32 @@ void UText3DCharacterBase::SetRelativeScale(const FVector& InScale)
 	}
 
 	RelativeScale = InScale;
-	OnCharacterDataChanged();
+	OnCharacterDataChanged(EText3DRendererFlags::Layout);
+}
+
+void UText3DCharacterBase::SetVisibility(bool bInVisibility)
+{
+	if (bVisible == bInVisibility)
+	{
+		return;
+	}
+
+	bVisible = bInVisibility;
+	OnCharacterDataChanged(EText3DRendererFlags::Visibility);
+}
+
+void UText3DCharacterBase::ResetCharacterState()
+{
+	const UText3DCharacterBase* CDO = GetDefault<UText3DCharacterBase>();
+#if WITH_EDITORONLY_DATA
+	Character = CDO->Character;
+#endif
+	RelativeLocation = CDO->RelativeLocation;
+	RelativeRotation = CDO->RelativeRotation;
+	RelativeScale = CDO->RelativeScale;
+	bVisible = CDO->bVisible;
+	Transform = CDO->Transform;
+	Metadata = CDO->Metadata;
 }
 
 #if WITH_EDITOR
@@ -72,32 +102,41 @@ void UText3DCharacterBase::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	OnCharacterDataChanged();
+	EText3DRendererFlags Flags = EText3DRendererFlags::Layout;
+	EnumAddFlags(Flags, EText3DRendererFlags::Visibility);
+
+	OnCharacterDataChanged(Flags);
 }
 
 void UText3DCharacterBase::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
 {
 	Super::PostEditChangeProperty(InEvent);
 
-	static const TSet<FName> PropertyNames =
+	static const TSet<FName> LayoutPropertyNames =
 	{
 		GET_MEMBER_NAME_CHECKED(UText3DCharacterBase, RelativeLocation),
 		GET_MEMBER_NAME_CHECKED(UText3DCharacterBase, RelativeRotation),
 		GET_MEMBER_NAME_CHECKED(UText3DCharacterBase, RelativeScale)
 	};
 
-	if (PropertyNames.Contains(InEvent.GetMemberPropertyName()))
+	const FName MemberPropertyName = InEvent.GetMemberPropertyName();
+
+	if (LayoutPropertyNames.Contains(MemberPropertyName))
 	{
-		OnCharacterDataChanged();
+		OnCharacterDataChanged(EText3DRendererFlags::Layout);
+	}
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UText3DCharacterBase, bVisible))
+	{
+		OnCharacterDataChanged(EText3DRendererFlags::Visibility);
 	}
 }
 #endif
 
-void UText3DCharacterBase::OnCharacterDataChanged() const
+void UText3DCharacterBase::OnCharacterDataChanged(EText3DRendererFlags InFlags) const
 {
 	if (UText3DComponent* Component = GetTypedOuter<UText3DComponent>())
 	{
 		constexpr bool bImmediate = true;
-		Component->RequestUpdate(EText3DRendererFlags::Layout, bImmediate);
+		Component->RequestUpdate(InFlags, bImmediate);
 	}
 }
