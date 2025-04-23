@@ -133,11 +133,6 @@ static TArray<FMetaHumanCharacterBodyConstraint> BodyConstraintItemsToConstraint
 	return BodyConstraints;
 }
 
-void UMetaHumanCharacterParametricBodyProperties::SetEnabled(bool bInIsEnabled)
-{
-	bShowMeasurements = bInIsEnabled;
-}
-
 void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool bInCommitChange)
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -155,7 +150,7 @@ void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool 
 
 		const FText CommandChangeDescription = LOCTEXT("BodyParametricCommandChange", "Adjust Parametric Body");
 	
-		// Creates a command change that allows the user to revert back the stateZ
+		// Creates a command change that allows the user to revert back the state
 		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), BodyState.ToSharedRef(), OwnerTool->GetToolManager());
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
 	
@@ -165,6 +160,29 @@ void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool 
 	{
 		// Update measurements
 		UpdateMeasurements();
+	}
+}
+
+void UMetaHumanCharacterParametricBodyProperties::ResetConstraints()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	MetaHumanCharacterSubsystem->ResetParametricBody(MetaHumanCharacter);
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+
+	if (PreviousBodyState.IsValid())
+	{
+		const FText CommandChangeDescription = LOCTEXT("BodyParametricResetCommandChange", "Reset Parametric Body");
+	
+		// Creates a command change that allows the user to revert back the stateZ
+		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), BodyState.ToSharedRef(), OwnerTool->GetToolManager());
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+
+		PreviousBodyState = BodyState;
 	}
 }
 
@@ -293,6 +311,7 @@ void UMetaHumanCharacterEditorBodyModelTool::Setup()
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
 
 	ParametricBodyProperties = NewObject<UMetaHumanCharacterParametricBodyProperties>(this);
+	ParametricBodyProperties->RestoreProperties(this, TEXT("BodyModelToolParametric"));
 	ParametricBodyProperties->BodyConstraintItems = BodyConstraintsToConstraintItems(BodyState->GetBodyConstraints());
 	ParametricBodyProperties->UpdateMeasurements();	
 	ParametricBodyProperties->PreviousBodyState = BodyState;
@@ -331,6 +350,8 @@ void UMetaHumanCharacterEditorBodyModelTool::Setup()
 void UMetaHumanCharacterEditorBodyModelTool::Shutdown(EToolShutdownType InShutdownType)
 {
 	Super::Shutdown(InShutdownType);
+
+	ParametricBodyProperties->SaveProperties(this, TEXT("BodyModelToolParametric"));
 	
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
@@ -339,7 +360,7 @@ void UMetaHumanCharacterEditorBodyModelTool::Shutdown(EToolShutdownType InShutdo
 
 void UMetaHumanCharacterEditorBodyModelTool::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	if (ParametricBodyProperties->bShowMeasurements)
+	if (ParametricBodyProperties->bSubToolActive && ParametricBodyProperties->bShowMeasurements)
 	{
 		FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
 		check(PDI);

@@ -59,6 +59,9 @@ private:
 	/** On parametric constraints changed */
 	void OnParametricConstraintsChanged(bool bInCommit);
 
+	/** On reset parametric clicked */
+	FReply OnResetButtonClicked();
+
 	/** Creates the section widget for showing the fixed compatibility properties. */
 	TSharedRef<SWidget> CreateFixedCompatibilitySubToolViewSection();
 

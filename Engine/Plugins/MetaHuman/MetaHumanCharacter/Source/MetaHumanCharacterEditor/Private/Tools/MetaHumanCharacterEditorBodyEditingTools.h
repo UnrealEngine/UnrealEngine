@@ -44,7 +44,13 @@ class UMetaHumanCharacterBodyModelSubToolBase : public UInteractiveToolPropertyS
 	GENERATED_BODY()
 
 public:
-	virtual void SetEnabled(bool bInIsEnabled) {};
+	virtual void SetEnabled(bool bInIsEnabled)
+	{
+		bSubToolActive = bInIsEnabled;
+	};
+
+	UPROPERTY(Transient)
+	bool bSubToolActive = true;
 };
 
 
@@ -67,15 +73,14 @@ class UMetaHumanCharacterParametricBodyProperties : public UMetaHumanCharacterBo
 	GENERATED_BODY()
 
 public:
-	virtual void SetEnabled(bool bInIsEnabled) override;
-
 	void OnConstraintItemsChanged(bool bInCommitChange);
+	void ResetConstraints();
 
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> GetConstraintItems(const TArray<FName>& ConstraintNames);
 	void OnBodyStateChanged();
 	void UpdateMeasurements();
 
-	UPROPERTY(Transient)
+	UPROPERTY()
 	bool bShowMeasurements = true;
 
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintItems;

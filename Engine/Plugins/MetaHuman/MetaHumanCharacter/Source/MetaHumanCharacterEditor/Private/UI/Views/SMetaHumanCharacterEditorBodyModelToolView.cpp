@@ -3,9 +3,11 @@
 #include "SMetaHumanCharacterEditorBodyModelToolView.h"
 
 #include "Tools/MetahumanCharacterEditorBodyEditingTools.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorParametricView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorFixedCompatibilityPanel.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBodyModelToolView"
@@ -142,6 +144,13 @@ void SMetaHumanCharacterEditorBodyModelToolView::MakeFixedCompatibilitySubToolVi
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametricSubToolViewSection()
 {
+	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties());
+	if (!ParametricBodyProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+	FProperty* ShowMeasurementsProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bShowMeasurements));
+
 	const TSharedRef<SWidget> ParametricConstraintsWidget =
 		SNew(SVerticalBox)
 
@@ -166,10 +175,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 			.AutoHeight()
 			[
 				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelUpperTorso", "Upper Torso"), {
-					FName(TEXT("Bust")),
-					FName(TEXT("Underbust")),
-					FName(TEXT("Bust Span")),
 					FName(TEXT("Across Shoulder")),
+					FName(TEXT("Front Interscye Length")),
+					FName(TEXT("Bust")),
+					FName(TEXT("Bust Span")),
+					FName(TEXT("Underbust")),
 					FName(TEXT("Neck to Waist"))
 				})
 			]
@@ -182,8 +192,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 			[
 				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelLowerTorso", "Lower Torso"), {
 					FName(TEXT("Waist")),
+					FName(TEXT("High Hip")),
 					FName(TEXT("Hip")),
-					FName(TEXT("High Hip"))
+					FName(TEXT("Rise"))
 				})
 			]
 
@@ -221,25 +232,46 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 			.AutoHeight()
 			[
 				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelLegs", "Legs"), {
-					FName(TEXT("Knee")),
+					FName(TEXT("Inseam")),
 					FName(TEXT("Thigh")),
+					FName(TEXT("Knee")),
 					FName(TEXT("Calf"))
 				})
 			]
 
 		+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			.Padding(4.f)
-			.AutoHeight()
-			[
-				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelDiagnostics", "Diagnostics"), {
-					FName(TEXT("Inseam")),
-					FName(TEXT("Front Interscye Length")),
-					FName(TEXT("Rise"))
-					},
-					true)
-			];
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Bottom)
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			SNew(SMetaHumanCharacterEditorToolPanel)
+				.Label(LOCTEXT("ParametricToolOptions", "Options"))
+				.Content()
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					[
+						CreatePropertyCheckBoxWidget(TEXT("Show Measurements"), ShowMeasurementsProperty, ParametricBodyProperties)
+					]
+					+ SVerticalBox::Slot()
+					.Padding(4.f)
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+						.ForegroundColor(FLinearColor::White)
+						.OnClicked(this, &SMetaHumanCharacterEditorBodyModelToolView::OnResetButtonClicked)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("ResetParametricBody", "Reset Body"))
+							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+						]
+					]
+				]
+		];
+
 
 	return ParametricConstraintsWidget;
 }
@@ -259,6 +291,12 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 void SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged(bool bInCommit)
 {
 	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->OnConstraintItemsChanged(bInCommit);
+}
+
+FReply SMetaHumanCharacterEditorBodyModelToolView::OnResetButtonClicked()
+{
+	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->ResetConstraints();
+	return FReply::Handled();
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateFixedCompatibilitySubToolViewSection()

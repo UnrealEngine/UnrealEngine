@@ -32,8 +32,6 @@ struct FMetaHumanCharacterBodyIdentity::FImpl
 	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> MHCBodyAPI;
 	std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> BodyTypeLegacyIndexMap;
 	TArray<int32> RegionIndices;
-
-	mutable FCriticalSection StateCS;
 };
 
 struct FMetaHumanCharacterBodyIdentity::FState::FImpl
@@ -42,9 +40,6 @@ struct FMetaHumanCharacterBodyIdentity::FState::FImpl
 	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> MHCBodyState;
 	std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> BodyTypeLegacyIndexMap;
 	TArray<int32> RegionIndices;
-	
-	FCriticalSection* StateCS;
-
 	EMetaHumanBodyType MetaHumanBodyType = EMetaHumanBodyType::BlendableBody;
 };
 
@@ -141,7 +136,6 @@ TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> FMetaHumanCharacterBodyIdent
 	State->Impl->MHCBodyAPI = Impl->MHCBodyAPI;
 	State->Impl->BodyTypeLegacyIndexMap = Impl->BodyTypeLegacyIndexMap;
 	State->Impl->RegionIndices = Impl->RegionIndices;
-	State->Impl->StateCS = &(Impl->StateCS);
 
 	return State;
 }
@@ -164,8 +158,6 @@ TArray<FMetaHumanCharacterBodyConstraint> FMetaHumanCharacterBodyIdentity::FStat
 	check(Impl->MHCBodyState);
 
 	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints;
-	
-	FScopeLock lock(Impl->StateCS);
 
 	int ConstraintsNum = Impl->MHCBodyState->GetConstraintNum();
 	BodyConstraints.AddUninitialized( StaticCast<int32>(ConstraintsNum));
@@ -212,31 +204,23 @@ void FMetaHumanCharacterBodyIdentity::FState::EvaluateBodyConstraints(const TArr
 	TArray<FVector3f> Out;
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState;
-	{
-		FScopeLock lock(Impl->StateCS);
-		NewBodyShapeState = Impl->MHCBodyState->Clone();
-	}
+	NewBodyShapeState = Impl->MHCBodyState->Clone();
 
+	for (int32 ConstraintIndex = 0; ConstraintIndex < BodyConstraints.Num(); ConstraintIndex++)
 	{
-		for (int32 ConstraintIndex = 0; ConstraintIndex < BodyConstraints.Num(); ConstraintIndex++)
+		if (BodyConstraints[ConstraintIndex].bIsActive)
 		{
-			if (BodyConstraints[ConstraintIndex].bIsActive)
-			{
-				NewBodyShapeState->SetConstraintTarget(StaticCast<int>(ConstraintIndex), BodyConstraints[ConstraintIndex].TargetMeasurement);
-			}
-			else
-			{
-				NewBodyShapeState->RemoveConstraintTarget(StaticCast<int>(ConstraintIndex));
-			}
+			NewBodyShapeState->SetConstraintTarget(StaticCast<int>(ConstraintIndex), BodyConstraints[ConstraintIndex].TargetMeasurement);
 		}
-		
-		Impl->MHCBodyAPI->Evaluate(*NewBodyShapeState);
+		else
+		{
+			NewBodyShapeState->RemoveConstraintTarget(StaticCast<int>(ConstraintIndex));
+		}
 	}
 	
-	{
-		FScopeLock lock(Impl->StateCS);
-		Impl->MHCBodyState = NewBodyShapeState;
-	}
+	Impl->MHCBodyAPI->Evaluate(*NewBodyShapeState);
+	Impl->MHCBodyState = NewBodyShapeState;
+
 }
 
 FMetaHumanRigEvaluatedState FMetaHumanCharacterBodyIdentity::FState::GetVerticesAndVertexNormals() const
@@ -244,7 +228,6 @@ FMetaHumanRigEvaluatedState FMetaHumanCharacterBodyIdentity::FState::GetVertices
 	check(Impl->MHCBodyState);
 
 	FMetaHumanRigEvaluatedState Out;
- 	FScopeLock lock(Impl->StateCS);
 
 	int32 NumVertices = 0;
 	for (int32 Lod = 0; Lod < Impl->MHCBodyAPI->NumLODs(); ++Lod)
@@ -356,7 +339,6 @@ int32 FMetaHumanCharacterBodyIdentity::FState::GetNumberOfConstraints() const
 {
 	check(Impl->MHCBodyState);
 
-	FScopeLock lock(Impl->StateCS);
 	return StaticCast<int32>(Impl->MHCBodyState->GetConstraintNum());
 }
 
@@ -364,7 +346,6 @@ float FMetaHumanCharacterBodyIdentity::FState::GetMeasurement(int32 ConstraintIn
 {
 	check(Impl->MHCBodyState);
 
-	FScopeLock lock(Impl->StateCS);
 	return Impl->MHCBodyState->GetMeasurements()[ConstraintIndex];
 }
 
@@ -393,7 +374,6 @@ void FMetaHumanCharacterBodyIdentity::FState::GetMeasurementsForFaceAndBody(TSha
 	Eigen::VectorXf Measurements;
 	std::vector<std::string> MeasurementNames;
 
-	FScopeLock lock(Impl->StateCS);
 	Impl->MHCBodyAPI->GetMeasurements(FaceVertices, BodyVertices, Measurements, MeasurementNames);
 	check(Measurements.size() == MeasurementNames.size());
 
@@ -411,8 +391,6 @@ TArray<FVector> FMetaHumanCharacterBodyIdentity::FState::GetContourVertices(int3
 
 	TArray<FVector> Out;
 
-	FScopeLock lock(Impl->StateCS);
-
 	const Eigen::Matrix3Xf ContourVertices = Impl->MHCBodyState->GetContourVertices(ConstraintIndex);;
 
 	for (int32 ContourValueIndex = 0; ContourValueIndex < (int32)ContourVertices.cols(); ContourValueIndex++)
@@ -429,7 +407,6 @@ TArray<FTransform> FMetaHumanCharacterBodyIdentity::FState::CopyBindPose() const
 
 	TArray<FTransform> Out;
 
-	FScopeLock lock(Impl->StateCS);
 	av::ConstArrayView<float> BindPose = Impl->MHCBodyState->GetBindPose();;
 	Out.AddUninitialized(BindPose.size() / 9);
 	FMemory::Memcpy((float*)Out.GetData(), BindPose.data(), BindPose.size()*sizeof(float));
@@ -441,7 +418,6 @@ void FMetaHumanCharacterBodyIdentity::FState::CopyCombinedModelVertexInfluenceWe
 {
 	check(Impl->MHCBodyState);
 
-	FScopeLock lock(Impl->StateCS);
 	std::vector<TITAN_NAMESPACE::SparseMatrix<float>> VertexInfluenceWeights;
 
 	Impl->MHCBodyAPI->GetVertexInfluenceWeights(*Impl->MHCBodyState, VertexInfluenceWeights);
@@ -464,11 +440,11 @@ void FMetaHumanCharacterBodyIdentity::FState::CopyCombinedModelVertexInfluenceWe
 
 void FMetaHumanCharacterBodyIdentity::FState::Reset()
 {
-	//check(Impl->BodyShapeAPI);
+	check(Impl->MHCBodyState);
 
-	//std::shared_ptr<TITAN_API_NAMESPACE::BodyShapeEditorAPI::State> NewBodyShapeState = Impl->BodyShapeState->Clone();
-	//NewBodyShapeState->Reset();
-	//Impl->BodyShapeState = NewBodyShapeState;
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyAPI->CreateState();
+	Impl->MHCBodyState = NewBodyShapeState;
+	Impl->MetaHumanBodyType = EMetaHumanBodyType::BlendableBody;
 }
 
 EMetaHumanBodyType FMetaHumanCharacterBodyIdentity::FState::GetMetaHumanBodyType() const

@@ -1117,8 +1117,15 @@ public:
 	 */
 	bool FitToBodyDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
+	/**
+	 * Set body constraints and evaluate the parametric body
+	 */
 	void SetBodyConstraints(TNotNull<const UMetaHumanCharacter*> InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
 
+	/**
+	* Reset the parametric body
+	*/
+	void ResetParametricBody(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/**
 	 * Sets the MetaHuman body on the body editing state
