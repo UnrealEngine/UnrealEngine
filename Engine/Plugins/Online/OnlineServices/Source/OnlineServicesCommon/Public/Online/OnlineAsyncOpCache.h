@@ -246,7 +246,7 @@ public:
 
 	// Create an operation
 	template <typename OpType>
-	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
+	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeirarchy)
 	{
 		TUniquePtr<TWrappedOperation<OpType>> WrappedOp = MakeUnique<TWrappedOperation<OpType>>(Services, MoveTemp(Params));
 		TSharedRef<TOnlineAsyncOp<OpType>> Op = WrappedOp->GetDataRef();
@@ -276,7 +276,7 @@ public:
 
 	// Join an existing operation or use a non-expired cached result, or create an operation that can later be joined
 	template <typename OpType, typename ParamsFuncsType /*= TJoinableOpParamsFuncs<OpType>*/>
-	TOnlineAsyncOpRef<OpType> GetJoinableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
+	TOnlineAsyncOpRef<OpType> GetJoinableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeirarchy)
 	{
 		TSharedPtr<TOnlineAsyncOp<OpType>> Op;
 
@@ -306,7 +306,7 @@ public:
 		{
 			FOperationConfig Config;
 			check(LoadConfigFn);
-			LoadConfigFn(Config, ConfigSectionHeiarchy);
+			LoadConfigFn(Config, ConfigSectionHeirarchy);
 			
 			Op = CreateOp<OpType, ParamsFuncsType>(MoveTemp(Params));
 			Op->OpCacheHandle = Op->OnComplete().Add(GetSharedThis(), [this, Config](const TOnlineAsyncOp<OpType>& ThisOp, const TOnlineResult<OpType>& Result)
@@ -352,7 +352,7 @@ public:
 
 	// Merge with a pending operation, or create an operation
 	template <typename OpType, typename ParamsFuncsType /*= TMergeableOpParamsFuncs<OpType>*/>
-	TOnlineAsyncOpRef<OpType> GetMergeableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
+	TOnlineAsyncOpRef<OpType> GetMergeableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeirarchy)
 	{
 		TSharedPtr<TOnlineAsyncOp<OpType>> Op;
 
@@ -380,7 +380,7 @@ public:
 		{
 			FOperationConfig Config;
 			check(LoadConfigFn);
-			LoadConfigFn(Config, ConfigSectionHeiarchy);
+			LoadConfigFn(Config, ConfigSectionHeirarchy);
 
 			Op = CreateOp<OpType, ParamsFuncsType>(MoveTemp(Params));
 			// remove from cache once operation has started. It is no longer mergeable at that point

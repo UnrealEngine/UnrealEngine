@@ -183,19 +183,25 @@ public:
 	const FString& GetConfigName() const { return ServiceConfigName; }
 	const FString& GetServiceConfigName() const { return ServiceConfigName; }
 
+	UE_DEPRECATED(5.6, "GetConfigSectionHeiarchy has been renamed GetConfigSectionHeirarchy")
 	TArray<FString> GetConfigSectionHeiarchy(const FString& OperationName = FString()) const
 	{
-		TArray<FString> SectionHeiarchy;
+		return GetConfigSectionHeirarchy(OperationName);
+	}
+	
+	TArray<FString> GetConfigSectionHeirarchy(const FString& OperationName = FString()) const
+	{
+		TArray<FString> SectionHeirarchy;
 		FString SectionName = TEXT("OnlineServices");
-		SectionHeiarchy.Add(SectionName);
+		SectionHeirarchy.Add(SectionName);
 		SectionName += TEXT(".") + GetServiceConfigName();
-		SectionHeiarchy.Add(SectionName);
+		SectionHeirarchy.Add(SectionName);
 		if (!OperationName.IsEmpty())
 		{
 			SectionName += TEXT(".") + OperationName;
-			SectionHeiarchy.Add(SectionName);
+			SectionHeirarchy.Add(SectionName);
 		}
-		return SectionHeiarchy;
+		return SectionHeirarchy;
 	}
 
 	/**
@@ -216,36 +222,42 @@ public:
 	template <typename StructType>
 	bool LoadConfig(StructType& Struct, const FString& InterfaceName = FString(), const FString& OperationName = FString()) const
 	{
-		TArray<FString> SectionHeiarchy;
+		TArray<FString> SectionHeirarchy;
 		FString SectionName = TEXT("OnlineServices");
-		SectionHeiarchy.Add(SectionName);
+		SectionHeirarchy.Add(SectionName);
 		if (!InterfaceName.IsEmpty())
 		{
-			SectionHeiarchy.Add(SectionName + TEXT(".") + InterfaceName);
+			SectionHeirarchy.Add(SectionName + TEXT(".") + InterfaceName);
 		}
 		SectionName += TEXT(".") + GetServiceConfigName();
-		SectionHeiarchy.Add(SectionName);
+		SectionHeirarchy.Add(SectionName);
 		if (!InterfaceName.IsEmpty())
 		{
 			SectionName += TEXT(".") + InterfaceName;
-			SectionHeiarchy.Add(SectionName);
+			SectionHeirarchy.Add(SectionName);
 			if (!OperationName.IsEmpty())
 			{
 				SectionName += TEXT(".") + OperationName;
-				SectionHeiarchy.Add(SectionName);
+				SectionHeirarchy.Add(SectionName);
 			}
 		}
-		return LoadConfig(Struct, SectionHeiarchy);
+		return LoadConfig(Struct, SectionHeirarchy);
+	}
+	
+	UE_DEPRECATED(5.6, "GetConfigSectionHeirachWithOverrides has been renamed GetConfigSectionHeirarchyWithOverrides")
+	TArray<FString> GetConfigSectionHeirachWithOverrides(const TArray<FString>& SectionHeirarchy) const
+	{
+		return GetConfigSectionHeirarchyWithOverrides(SectionHeirarchy);
 	}
 
 	/**
 	 * Get an array of a config section with the overrides added in
 	 * 
-	 * @param SectionHeiarchy Array of config sections to load values from
+	 * @param SectionHeirarchy Array of config sections to load values from
 	 * 
 	 * @return Array of the sections with overrides for values to be loaded from
 	 */
-	TArray<FString> GetConfigSectionHeirachWithOverrides(const TArray<FString>& SectionHeiarchy) const
+	TArray<FString> GetConfigSectionHeirarchyWithOverrides(const TArray<FString>& SectionHeirarchy) const
 	{
 		TArray<FString> AllConfigSectionOverrides = ConfigSectionOverrides;
 
@@ -254,37 +266,37 @@ public:
 			AllConfigSectionOverrides.Add("Editor");
 		}
 
-		TArray<FString> SectionHeiarchyWithOverrides;
-		for (const FString& Section : SectionHeiarchy)
+		TArray<FString> SectionHeirarchyWithOverrides;
+		for (const FString& Section : SectionHeirarchy)
 		{
-			SectionHeiarchyWithOverrides.Add(Section);
+			SectionHeirarchyWithOverrides.Add(Section);
 
 			for (const FString& Override : AllConfigSectionOverrides)
 			{
 				// Using of space in online config section is deprecated
 				FString OverrideSection = Section + TEXT(" ") + Override;
-				SectionHeiarchyWithOverrides.Add(OverrideSection);
+				SectionHeirarchyWithOverrides.Add(OverrideSection);
 
 				OverrideSection = Section + TEXT(":") + Override;
-				SectionHeiarchyWithOverrides.Add(OverrideSection);
+				SectionHeirarchyWithOverrides.Add(OverrideSection);
 			}
 		}
 
-		return SectionHeiarchyWithOverrides;
+		return SectionHeirarchyWithOverrides;
 	}
 
 	/**
-	 * Load a config struct for a section heiarchy, also using the ConfigSectionOverrides
+	 * Load a config struct for a section heirarchy, also using the ConfigSectionOverrides
 	 *
 	 * @param Struct Struct to populate with values from config
-	 * @param SectionHeiarchy Array of config sections to load values from
+	 * @param SectionHeirarchy Array of config sections to load values from
 	 *
 	 * @return true if a value was loaded
 	 */
 	template <typename StructType>
-	bool LoadConfig(StructType& Struct, const TArray<FString>& SectionHeiarchy) const
+	bool LoadConfig(StructType& Struct, const TArray<FString>& SectionHeirarchy) const
 	{
-		return ::UE::Online::LoadConfig(*ConfigProvider, GetConfigSectionHeirachWithOverrides(SectionHeiarchy), Struct);
+		return ::UE::Online::LoadConfig(*ConfigProvider, GetConfigSectionHeirarchyWithOverrides(SectionHeirarchy), Struct);
 	}
 
 	/* Get op (OnlineServices) */
@@ -292,43 +304,43 @@ public:
 	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params)
 	{
 		LogErrorIfOnlineServicesHasShutdown<OpType>();
-		return OpCache.GetOp<OpType>(MoveTemp(Params), GetConfigSectionHeiarchy());
+		return OpCache.GetOp<OpType>(MoveTemp(Params), GetConfigSectionHeirarchy());
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TJoinableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetJoinableOp(typename OpType::Params&& Params)
 	{
 		LogErrorIfOnlineServicesHasShutdown<OpType>();
-		return OpCache.GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeiarchy());
+		return OpCache.GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeirarchy());
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TMergeableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetMergeableOp(typename OpType::Params&& Params)
 	{
 		LogErrorIfOnlineServicesHasShutdown<OpType>();
-		return OpCache.GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeiarchy());
+		return OpCache.GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeirarchy());
 	}
 
 	/* Get op (Interface) */
 	template <typename OpType>
-	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
+	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeirarchy)
 	{
 		LogErrorIfOnlineServicesHasShutdown<OpType>();
-		return OpCache.GetOp<OpType>(MoveTemp(Params), ConfigSectionHeiarchy);
+		return OpCache.GetOp<OpType>(MoveTemp(Params), ConfigSectionHeirarchy);
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TJoinableOpParamsFuncs<OpType>>
-	TOnlineAsyncOpRef<OpType> GetJoinableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
+	TOnlineAsyncOpRef<OpType> GetJoinableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeirarchy)
 	{
 		LogErrorIfOnlineServicesHasShutdown<OpType>();
-		return OpCache.GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), ConfigSectionHeiarchy);
+		return OpCache.GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), ConfigSectionHeirarchy);
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TMergeableOpParamsFuncs<OpType>>
-	TOnlineAsyncOpRef<OpType> GetMergeableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
+	TOnlineAsyncOpRef<OpType> GetMergeableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeirarchy)
 	{
 		LogErrorIfOnlineServicesHasShutdown<OpType>();
-		return OpCache.GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), ConfigSectionHeiarchy);
+		return OpCache.GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), ConfigSectionHeirarchy);
 	}
 
 	/* Queue for executing tasks in parallel. Serial queues feed into this */

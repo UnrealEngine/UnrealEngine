@@ -52,19 +52,19 @@ public:
 	template <typename OpType>
 	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params)
 	{
-		return Services.template GetOp<OpType>(MoveTemp(Params), GetConfigSectionHeiarchy(OpType::Name));
+		return Services.template GetOp<OpType>(MoveTemp(Params), GetConfigSectionHeirarchy(OpType::Name));
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TJoinableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetJoinableOp(typename OpType::Params&& Params)
 	{
-		return Services.template GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeiarchy(OpType::Name));
+		return Services.template GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeirarchy(OpType::Name));
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TMergeableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetMergeableOp(typename OpType::Params&& Params)
 	{
-		return Services.template GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeiarchy(OpType::Name));
+		return Services.template GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeirarchy(OpType::Name));
 	}
 
 	template <typename ServicesType = FOnlineServicesCommon>
@@ -97,21 +97,27 @@ public:
 		return **Queue;
 	}
 
+	UE_DEPRECATED(5.6, "GetConfigSectionHeiarchy has been renamed GetConfigSectionHeirarchy")
 	TArray<FString> GetConfigSectionHeiarchy(const FString& OperationName = FString())
 	{
-		TArray<FString> SectionHeiarchy;
+		return GetConfigSectionHeirarchy(OperationName);
+	}
+
+	TArray<FString> GetConfigSectionHeirarchy(const FString& OperationName = FString())
+	{
+		TArray<FString> SectionHeirarchy;
 		FString SectionName = TEXT("OnlineServices");
-		SectionHeiarchy.Add(SectionName);
+		SectionHeirarchy.Add(SectionName);
 		SectionName += TEXT(".") + GetServices().GetServiceConfigName();
-		SectionHeiarchy.Add(SectionName);
+		SectionHeirarchy.Add(SectionName);
 		SectionName += TEXT(".") + GetConfigName();
-		SectionHeiarchy.Add(SectionName);
+		SectionHeirarchy.Add(SectionName);
 		if (!OperationName.IsEmpty())
 		{
 			SectionName += TEXT(".") + OperationName;
-			SectionHeiarchy.Add(SectionName);
+			SectionHeirarchy.Add(SectionName);
 		}
-		return SectionHeiarchy;
+		return SectionHeirarchy;
 	}
 
 	virtual void RegisterCommands() {}
