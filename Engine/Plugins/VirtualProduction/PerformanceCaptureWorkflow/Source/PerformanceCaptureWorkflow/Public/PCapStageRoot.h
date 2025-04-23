@@ -28,7 +28,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite,  Category="Peformance Capture|StageRoot")
 	TObjectPtr<UDecalComponent> DecalComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite,  Category="Peformance Capture|StageRoot", meta=(tooltip="You should parent your stage meshes under this component"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite,  Category="Peformance Capture|StageRoot")
 	TObjectPtr<USceneComponent> StageMeshParent;
 	
 };
