@@ -2,12 +2,13 @@
 
 #pragma once
 
+#include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/Object.h"
 #include "PropertyAnimatorCoreConverterBase.generated.h"
 
 class UScriptStruct;
-struct FInstancedStruct;
+struct FPropertyAnimatorCoreConverterRuleBase;
 
 /**
  * Abstract base class,
@@ -27,7 +28,7 @@ public:
 	}
 
 	/** Converts from input bag to output bag with optional rules, returns true on success */
-	virtual bool Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const FInstancedStruct* InRule = nullptr)
+	virtual bool Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const TInstancedStruct<FPropertyAnimatorCoreConverterRuleBase>& InRule)
 	{
 		return false;
 	}

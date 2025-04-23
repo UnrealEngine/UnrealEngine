@@ -15,7 +15,7 @@ bool UPropertyAnimatorCoreFloatToBoolConverter::IsConversionSupported(const FPro
 	return Super::IsConversionSupported(InFromProperty, InToProperty);
 }
 
-bool UPropertyAnimatorCoreFloatToBoolConverter::Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const FInstancedStruct* InRule)
+bool UPropertyAnimatorCoreFloatToBoolConverter::Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const TInstancedStruct<FPropertyAnimatorCoreConverterRuleBase>& InRule)
 {
 	TValueOrError<float, EPropertyBagResult> FromValueResult = InFromBag.GetValueFloat(InFromProperty.Name);
 
@@ -25,7 +25,7 @@ bool UPropertyAnimatorCoreFloatToBoolConverter::Convert(const FPropertyBagProper
 	}
 
 	bool bOutValue;
-	if (TValueConverterTraits<float, bool, FBoolConverterRule>::Convert(FromValueResult.GetValue(), bOutValue, &InRule->Get<FBoolConverterRule>()))
+	if (TValueConverterTraits<float, bool, FBoolConverterRule>::Convert(FromValueResult.GetValue(), bOutValue, InRule.GetPtr<FBoolConverterRule>()))
 	{
 		InToBag.SetValueBool(InToProperty.Name, bOutValue);
 		return true;

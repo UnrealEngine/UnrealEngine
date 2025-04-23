@@ -17,7 +17,7 @@ TArray<FPropertyAnimatorCoreData> UPropertyAnimatorCoreContext::ResolveProperty(
 
 	if (UPropertyAnimatorCoreResolver* PropertyResolver = GetResolver())
 	{
-		PropertyResolver->ResolveProperties(AnimatedProperty, ResolvedProperties, bInForEvaluation);
+		PropertyResolver->ResolveTemplateProperties(AnimatedProperty, ResolvedProperties, bInForEvaluation);
 	}
 	else
 	{
@@ -110,9 +110,9 @@ void UPropertyAnimatorCoreContext::SetConverterClass(TSubclassOf<UPropertyAnimat
 
 	if (const UPropertyAnimatorCoreConverterBase* Converter = InConverterClass.GetDefaultObject())
 	{
-		if (UScriptStruct* RuleStruct = Converter->GetConversionRuleStruct())
+		if (const UScriptStruct* RuleStruct = Converter->GetConversionRuleStruct())
 		{
-			ConverterRule = FInstancedStruct(RuleStruct);
+			ConverterRule.InitializeAsScriptStruct(RuleStruct);
 			CheckEditConverterRule();
 		}
 	}
@@ -276,7 +276,7 @@ bool UPropertyAnimatorCoreContext::ExportPreset(const UPropertyAnimatorCorePrese
 
 void UPropertyAnimatorCoreContext::OnAnimatedPropertyLinked()
 {
-	bEditMagnitude = AnimatedProperty.IsA<FNumericProperty>() || AnimatedProperty.HasA<FNumericProperty>();
+	bEditMagnitude = AnimatedProperty.IsResolved();
 
 	if (const UPropertyAnimatorCoreResolver* PropertyResolver = AnimatedProperty.GetPropertyResolver())
 	{
@@ -490,7 +490,7 @@ void UPropertyAnimatorCoreContext::CommitEvaluationResult(const FPropertyAnimato
 
 	if (UPropertyAnimatorCoreConverterBase* Converter = ConverterClass.GetDefaultObject())
 	{
-		if (!Converter->Convert(*FromProperty, InEvaluatedValues, *ToProperty, DeltaPropertyValues, ConverterRule.IsValid() ? &ConverterRule : nullptr))
+		if (!Converter->Convert(*FromProperty, InEvaluatedValues, *ToProperty, DeltaPropertyValues, ConverterRule))
 		{
 			return;
 		}

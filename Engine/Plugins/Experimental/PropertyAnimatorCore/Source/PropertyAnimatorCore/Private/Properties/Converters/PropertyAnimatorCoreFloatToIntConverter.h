@@ -13,7 +13,7 @@ class UPropertyAnimatorCoreFloatToIntConverter : public UPropertyAnimatorCoreCon
 public:
 	//~ Begin UPropertyAnimatorCoreConverterBase
 	virtual bool IsConversionSupported(const FPropertyBagPropertyDesc& InFromProperty, const FPropertyBagPropertyDesc& InToProperty) const override;
-	virtual bool Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const FInstancedStruct* InRule) override;
+	virtual bool Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const TInstancedStruct<FPropertyAnimatorCoreConverterRuleBase>& InRule) override;
 	virtual UScriptStruct* GetConversionRuleStruct() const override;
 	//~ End UPropertyAnimatorCoreConverterBase
 };

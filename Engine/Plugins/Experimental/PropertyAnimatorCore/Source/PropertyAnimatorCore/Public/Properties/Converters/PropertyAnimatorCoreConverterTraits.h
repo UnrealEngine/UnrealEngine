@@ -4,6 +4,13 @@
 
 #include "PropertyAnimatorCoreConverterTraits.generated.h"
 
+/** Base struct for converter rules */
+USTRUCT()
+struct FPropertyAnimatorCoreConverterRuleBase
+{
+	GENERATED_BODY()
+};
+
 /** Helper to define a converter from a type to another along an optional struct for rules */
 template<typename InFromType, typename InToType, typename InRuleType = void>
 struct TValueConverterTraits
@@ -52,7 +59,7 @@ struct FBoolConverterCondition
 };
 
 USTRUCT(BlueprintType)
-struct FBoolConverterRule
+struct FBoolConverterRule : public FPropertyAnimatorCoreConverterRuleBase
 {
 	GENERATED_BODY()
 
@@ -235,7 +242,7 @@ enum class EInt32ConverterMethod : uint8
 };
 
 USTRUCT(BlueprintType)
-struct FInt32ConverterRule
+struct FInt32ConverterRule : public FPropertyAnimatorCoreConverterRuleBase
 {
 	GENERATED_BODY()
 

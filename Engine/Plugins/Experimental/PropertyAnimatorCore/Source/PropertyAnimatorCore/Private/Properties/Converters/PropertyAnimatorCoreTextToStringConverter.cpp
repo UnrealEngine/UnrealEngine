@@ -15,7 +15,7 @@ bool UPropertyAnimatorCoreTextToStringConverter::IsConversionSupported(const FPr
 	return Super::IsConversionSupported(InFromProperty, InToProperty);
 }
 
-bool UPropertyAnimatorCoreTextToStringConverter::Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const FInstancedStruct* InRule)
+bool UPropertyAnimatorCoreTextToStringConverter::Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const TInstancedStruct<FPropertyAnimatorCoreConverterRuleBase>& InRule)
 {
 	TValueOrError<FText, EPropertyBagResult> FromValueResult = InFromBag.GetValueText(InFromProperty.Name);
 

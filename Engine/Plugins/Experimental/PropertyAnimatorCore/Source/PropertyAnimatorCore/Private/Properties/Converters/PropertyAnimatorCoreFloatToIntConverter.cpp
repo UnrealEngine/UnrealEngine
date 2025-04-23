@@ -16,7 +16,7 @@ bool UPropertyAnimatorCoreFloatToIntConverter::IsConversionSupported(const FProp
 	return Super::IsConversionSupported(InFromProperty, InToProperty);
 }
 
-bool UPropertyAnimatorCoreFloatToIntConverter::Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const FInstancedStruct* InRule)
+bool UPropertyAnimatorCoreFloatToIntConverter::Convert(const FPropertyBagPropertyDesc& InFromProperty, const FInstancedPropertyBag& InFromBag, const FPropertyBagPropertyDesc& InToProperty, FInstancedPropertyBag& InToBag, const TInstancedStruct<FPropertyAnimatorCoreConverterRuleBase>& InRule)
 {
 	TValueOrError<float, EPropertyBagResult> FromValueResult = InFromBag.GetValueFloat(InFromProperty.Name);
 
@@ -26,7 +26,7 @@ bool UPropertyAnimatorCoreFloatToIntConverter::Convert(const FPropertyBagPropert
 	}
 
 	int32 OutValue;
-	if (TValueConverterTraits<float, int32, FInt32ConverterRule>::Convert(FromValueResult.GetValue(), OutValue, &InRule->Get<FInt32ConverterRule>()))
+	if (TValueConverterTraits<float, int32, FInt32ConverterRule>::Convert(FromValueResult.GetValue(), OutValue, InRule.GetPtr<FInt32ConverterRule>()))
 	{
 		InToBag.SetValueDouble(InToProperty.Name, OutValue);
 		return true;

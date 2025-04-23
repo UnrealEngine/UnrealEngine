@@ -18,7 +18,8 @@ UENUM()
 enum class EPropertyAnimatorTextResolverRangeDirection : uint8
 {
 	LeftToRight,
-	RightToLeft
+	RightToLeft,
+	FromCenter
 };
 
 /**
@@ -43,104 +44,83 @@ public:
 		return Unit;
 	}
 
-	PROPERTYANIMATOR_API void SetStart(float InRangeStart);
-	float GetStart() const
+	float GetPercentageRange() const
 	{
-		return Start;
+		return PercentageRange;
 	}
 
-	PROPERTYANIMATOR_API void SetEnd(float InRangeEnd);
-	float GetEnd() const
+	void SetPercentageRange(float InPercentageRange);
+
+	float GetPercentageOffset() const
 	{
-		return End;
+		return PercentageOffset;
 	}
 
-	PROPERTYANIMATOR_API void SetOffset(float InRangeOffset);
-	float GetOffset() const
+	void SetPercentageOffset(float InPercentageOffset);
+
+	int32 GetCharacterRangeCount() const
 	{
-		return Offset;
+		return CharacterRangeCount;
 	}
 
-	PROPERTYANIMATOR_API void SetCharacterStartIndex(int32 InRangeStart);
-	int32 GetCharacterStartIndex() const
+	void SetCharacterRangeCount(int32 InCharacterRangeCount);
+
+	int32 GetCharacterOffsetCount() const
 	{
-		return CharacterStartIndex;
+		return CharacterOffsetCount;
 	}
 
-	PROPERTYANIMATOR_API void SetCharacterEndIndex(int32 InRangeEnd);
-	int32 GetCharacterEndIndex() const
+	void SetCharacterOffsetCount(int32 InCharacterOffsetCount);
+
+	int32 GetWordRangeCount() const
 	{
-		return CharacterEndIndex;
+		return WordRangeCount;
 	}
 
-	PROPERTYANIMATOR_API void SetCharacterOffsetIndex(int32 InRangeOffset);
-	int32 GetCharacterOffsetIndex() const
+	void SetWordRangeCount(int32 InWordRangeCount);
+
+	int32 GetWordOffsetCount() const
 	{
-		return CharacterOffsetIndex;
+		return WordOffsetCount;
 	}
 
-	PROPERTYANIMATOR_API void SetWordStartIndex(int32 InRangeStart);
-	int32 GetWordStartIndex() const
-	{
-		return WordStartIndex;
-	}
-
-	PROPERTYANIMATOR_API void SetWordEndIndex(int32 InRangeEnd);
-	int32 GetWordEndIndex() const
-	{
-		return WordEndIndex;
-	}
-
-	PROPERTYANIMATOR_API void SetWordOffsetIndex(int32 InRangeOffset);
-	int32 GetWordOffsetIndex() const
-	{
-		return WordOffsetIndex;
-	}
-
+	void SetWordOffsetCount(int32 InWordOffsetCount);
+ 
 	PROPERTYANIMATOR_API void SetDirection(EPropertyAnimatorTextResolverRangeDirection InDirection);
 	EPropertyAnimatorTextResolverRangeDirection GetDirection() const
 	{
 		return Direction;
 	}
 
+protected:
 	//~ Begin UPropertyAnimatorCoreResolver
 	virtual bool FixUpProperty(FPropertyAnimatorCoreData& InOldProperty) override;
 	virtual void GetTemplateProperties(UObject* InContext, TSet<FPropertyAnimatorCoreData>& OutProperties, const TArray<FName>* InSearchPath) override;
-	virtual void ResolveProperties(const FPropertyAnimatorCoreData& InTemplateProperty, TArray<FPropertyAnimatorCoreData>& OutProperties, bool bInForEvaluation) override;
+	virtual void ResolveTemplateProperties(const FPropertyAnimatorCoreData& InTemplateProperty, TArray<FPropertyAnimatorCoreData>& OutProperties, bool bInForEvaluation) override;
 	virtual bool ImportPreset(const UPropertyAnimatorCorePresetBase* InPreset, const TSharedRef<FPropertyAnimatorCorePresetArchive>& InValue) override;
 	virtual bool ExportPreset(const UPropertyAnimatorCorePresetBase* InPreset, TSharedPtr<FPropertyAnimatorCorePresetArchive>& OutValue) const override;
 	//~ End UPropertyAnimatorCoreResolver
 
-protected:
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator")
 	EPropertyAnimatorTextResolverRangeUnit Unit = EPropertyAnimatorTextResolverRangeUnit::Percentage;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(ClampMin="0", ClampMax="100", Units=Percent, EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Percentage", EditConditionHides))
-	float Start = 0.f;
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Delta="1", ClampMin="0", ClampMax="100", Units=Percent, EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Percentage", EditConditionHides))
+	float PercentageRange = 100.f;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(ClampMin="0", ClampMax="100", Units=Percent, EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Percentage", EditConditionHides))
-	float End = 100.f;
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Delta="1", Units=Percent, EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Percentage", EditConditionHides))
+	float PercentageOffset = 0.f;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Units=Percent, Delta="1", EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Percentage", EditConditionHides))
-	float Offset = 0.f;
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Delta="1", ClampMin="0", EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Character", EditConditionHides))
+	int32 CharacterRangeCount = 100;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(ClampMin="0", EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Character", EditConditionHides))
-	int32 CharacterStartIndex = 0;
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Delta="1", EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Character", EditConditionHides))
+	int32 CharacterOffsetCount = 0;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(ClampMin="0", EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Character", EditConditionHides))
-	int32 CharacterEndIndex = 100;
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Delta="1", ClampMin="0", EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Word", EditConditionHides))
+	int32 WordRangeCount = 100;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Character", EditConditionHides))
-	int32 CharacterOffsetIndex = 0;
-
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(ClampMin="0", EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Word", EditConditionHides))
-	int32 WordStartIndex = 0;
-
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(ClampMin="0", EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Word", EditConditionHides))
-	int32 WordEndIndex = 100;
-
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Word", EditConditionHides))
-	int32 WordOffsetIndex = 0;
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Delta="1", EditCondition="Unit == EPropertyAnimatorTextResolverRangeUnit::Word", EditConditionHides))
+	int32 WordOffsetCount = 0;
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator")
 	EPropertyAnimatorTextResolverRangeDirection Direction = EPropertyAnimatorTextResolverRangeDirection::LeftToRight;

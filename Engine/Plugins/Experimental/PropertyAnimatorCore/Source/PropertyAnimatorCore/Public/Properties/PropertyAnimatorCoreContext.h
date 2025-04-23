@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Converters/PropertyAnimatorCoreConverterTraits.h"
 #include "PropertyAnimatorCoreData.h"
 #include "Presets/PropertyAnimatorCorePresetable.h"
 #include "Presets/PropertyAnimatorCorePresetBase.h"
@@ -9,11 +10,11 @@
 #include "UObject/Object.h"
 #include "PropertyAnimatorCoreContext.generated.h"
 
-struct FInstancedStruct;
 class UPropertyAnimatorCoreBase;
 class UPropertyAnimatorCoreConverterBase;
 class UPropertyAnimatorCoreResolver;
 class UScriptStruct;
+struct FPropertyAnimatorCoreConverterRuleBase;
 
 /** Mode supported for properties value */
 UENUM(BlueprintType)
@@ -174,8 +175,8 @@ private:
 	bool bEditConverterRule = false;
 
 	/** If a converter is used, rules may be used to convert the property */
-	UPROPERTY(EditInstanceOnly, Category="Animator", meta=(HideEditConditionToggle, EditCondition="bEditConverterRule", EditConditionHides, AllowPrivateAccess="true"))
-	FInstancedStruct ConverterRule;
+	UPROPERTY(EditInstanceOnly, Category="Animator", NoClear, meta=(HideEditConditionToggle, EditCondition="bEditConverterRule", EditConditionHides, AllowPrivateAccess="true"))
+	TInstancedStruct<FPropertyAnimatorCoreConverterRuleBase> ConverterRule;
 
 	/** Edit condition for property resolver */
 	UPROPERTY(Transient)

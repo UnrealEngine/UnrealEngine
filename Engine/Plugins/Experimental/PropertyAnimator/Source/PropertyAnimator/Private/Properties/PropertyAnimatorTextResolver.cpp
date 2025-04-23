@@ -12,49 +12,34 @@ void UPropertyAnimatorTextResolver::SetUnit(EPropertyAnimatorTextResolverRangeUn
 	Unit = InUnit;
 }
 
-void UPropertyAnimatorTextResolver::SetStart(float InRangeStart)
+void UPropertyAnimatorTextResolver::SetPercentageRange(float InPercentageRange)
 {
-	Start = FMath::Clamp(InRangeStart, 0, 100);
+	PercentageRange = FMath::Clamp(InPercentageRange, 0.f, 100.f);
 }
 
-void UPropertyAnimatorTextResolver::SetEnd(float InRangeEnd)
+void UPropertyAnimatorTextResolver::SetPercentageOffset(float InPercentageOffset)
 {
-	End = FMath::Clamp(InRangeEnd, 0, 100);
+	PercentageOffset = InPercentageOffset;
 }
 
-void UPropertyAnimatorTextResolver::SetOffset(float InRangeOffset)
+void UPropertyAnimatorTextResolver::SetCharacterRangeCount(int32 InCharacterRangeCount)
 {
-	Offset = InRangeOffset;
+	CharacterRangeCount = FMath::Max(InCharacterRangeCount, 0);
 }
 
-void UPropertyAnimatorTextResolver::SetCharacterStartIndex(int32 InRangeStart)
+void UPropertyAnimatorTextResolver::SetCharacterOffsetCount(int32 InCharacterOffsetCount)
 {
-	CharacterStartIndex = FMath::Max(InRangeStart, 0);
+	CharacterOffsetCount = InCharacterOffsetCount;
 }
 
-void UPropertyAnimatorTextResolver::SetCharacterEndIndex(int32 InRangeEnd)
+void UPropertyAnimatorTextResolver::SetWordRangeCount(int32 InWordRangeCount)
 {
-	CharacterEndIndex = FMath::Max(InRangeEnd, 0);
+	WordRangeCount = FMath::Max(InWordRangeCount, 0);
 }
 
-void UPropertyAnimatorTextResolver::SetCharacterOffsetIndex(int32 InRangeOffset)
+void UPropertyAnimatorTextResolver::SetWordOffsetCount(int32 InWordOffsetCount)
 {
-	CharacterOffsetIndex = InRangeOffset;
-}
-
-void UPropertyAnimatorTextResolver::SetWordStartIndex(int32 InRangeStart)
-{
-	WordStartIndex = FMath::Max(InRangeStart, 0);
-}
-
-void UPropertyAnimatorTextResolver::SetWordEndIndex(int32 InRangeEnd)
-{
-	WordEndIndex = FMath::Max(InRangeEnd, 0);
-}
-
-void UPropertyAnimatorTextResolver::SetWordOffsetIndex(int32 InRangeOffset)
-{
-	WordOffsetIndex = InRangeOffset;
+	WordOffsetCount = InWordOffsetCount;
 }
 
 void UPropertyAnimatorTextResolver::SetDirection(EPropertyAnimatorTextResolverRangeDirection InDirection)
@@ -103,6 +88,7 @@ void UPropertyAnimatorTextResolver::GetTemplateProperties(UObject* InContext, TS
 	}
 
 	TArray<FPropertyAnimatorCoreData> TemplateProperties;
+	TemplateProperties.Reserve(4);
 
 	FProperty* RelativeLocation = FindFProperty<FProperty>(UText3DCharacterBase::StaticClass(), UText3DCharacterBase::GetRelativeLocationPropertyName());
 	FPropertyAnimatorCoreData RelativeLocationProperty(TextComponent, RelativeLocation, nullptr, GetClass());
@@ -115,6 +101,10 @@ void UPropertyAnimatorTextResolver::GetTemplateProperties(UObject* InContext, TS
 	FProperty* RelativeScale = FindFProperty<FProperty>(UText3DCharacterBase::StaticClass(), UText3DCharacterBase::GetRelativeScalePropertyName());
 	FPropertyAnimatorCoreData RelativeScaleProperty(TextComponent, RelativeScale, nullptr, GetClass());
 	TemplateProperties.Add(RelativeScaleProperty);
+
+	FProperty* Visible = FindFProperty<FProperty>(UText3DCharacterBase::StaticClass(), UText3DCharacterBase::GetVisiblePropertyName());
+	FPropertyAnimatorCoreData VisibleProperty(TextComponent, Visible, nullptr, GetClass());
+	TemplateProperties.Add(VisibleProperty);
 
 	if (!InSearchPath || InSearchPath->IsEmpty())
 	{
@@ -155,7 +145,7 @@ void UPropertyAnimatorTextResolver::GetTemplateProperties(UObject* InContext, TS
 	}
 }
 
-void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCoreData& InTemplateProperty, TArray<FPropertyAnimatorCoreData>& OutProperties, bool bInForEvaluation)
+void UPropertyAnimatorTextResolver::ResolveTemplateProperties(const FPropertyAnimatorCoreData& InTemplateProperty, TArray<FPropertyAnimatorCoreData>& OutProperties, bool bInForEvaluation)
 {
 	if (!InTemplateProperty.IsResolvable())
 	{
@@ -171,18 +161,11 @@ void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCor
 	const TArray<FProperty*> ChainProperties = InTemplateProperty.GetChainProperties();
 
 	// Gather each character in the text
-	for (int32 CharacterIndex = 0; CharacterIndex < TextComponent->GetCharacterCount(); CharacterIndex++)
+	TextComponent->ForEachCharacter([this, &OutProperties, &ChainProperties](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 	{
-		UText3DCharacterBase* Character = TextComponent->GetCharacter(CharacterIndex);
-
-		if (!Character)
-		{
-			continue;
-		}
-
-		FPropertyAnimatorCoreData CharacterProperty(Character, ChainProperties);
-		OutProperties.Add(CharacterProperty);
-	}
+		FPropertyAnimatorCoreData CharacterProperty(InCharacter, ChainProperties);
+		OutProperties.Emplace(CharacterProperty);
+	});
 
 	if (!bInForEvaluation || OutProperties.IsEmpty())
 	{
@@ -197,39 +180,59 @@ void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCor
 	{
 		case EPropertyAnimatorTextResolverRangeUnit::Percentage:
 		{
-			float StartPercentage = Start / 100.f;
-			float EndPercentage = End / 100.f;
-			float OffsetPercentage = Offset / 100.f;
+			const float Range = PercentageRange / 100.f;
+			const float Offset = PercentageOffset / 100.f;
+
+			const int32 RangeCount = FMath::Clamp(FMath::RoundToInt(MaxIndex * Range), 0, MaxIndex);
+			int32 RangeOffset = FMath::RoundToInt(MaxIndex * Offset);
+
+			int32 CharacterStart = 0;
+			int32 CharacterEnd = RangeCount;
 
 			if (Direction == EPropertyAnimatorTextResolverRangeDirection::RightToLeft)
 			{
-				const float Temp = 1.f - StartPercentage;
-				StartPercentage = 1.f - EndPercentage;
-				EndPercentage = Temp;
-				OffsetPercentage *= -1;
+				CharacterStart = MaxIndex - RangeCount;
+				CharacterEnd = MaxIndex;
+				RangeOffset *= -1;
+			}
+			else if (Direction == EPropertyAnimatorTextResolverRangeDirection::FromCenter)
+			{
+				const int32 CharacterMid = MaxIndex / 2;
+				const int32 ExpansionLeft = RangeCount / 2;
+				const int32 ExpansionRight = RangeCount - ExpansionLeft;
+				CharacterStart = CharacterMid - ExpansionLeft;
+				CharacterEnd = CharacterMid + ExpansionRight;
 			}
 
-			BeginIndex = StartPercentage * MaxIndex + OffsetPercentage * MaxIndex;
-			EndIndex = EndPercentage * MaxIndex + OffsetPercentage * MaxIndex;
+			BeginIndex = CharacterStart + RangeOffset;
+			EndIndex = CharacterEnd + RangeOffset;
 		}
 		break;
 
 		case EPropertyAnimatorTextResolverRangeUnit::Character:
 		{
-			int32 CharacterStart = CharacterStartIndex;
-			int32 CharacterEnd = CharacterEndIndex;
-			int32 CharacterOffset = CharacterOffsetIndex;
+			const int32 RangeCount = CharacterRangeCount;
+			int32 RangeOffset = CharacterOffsetCount;
+			int32 CharacterStart = 0;
+			int32 CharacterEnd = CharacterRangeCount - 1;
 
 			if (Direction == EPropertyAnimatorTextResolverRangeDirection::RightToLeft)
 			{
-				const int32 Temp = MaxIndex - CharacterStart;
-				CharacterStart = MaxIndex - CharacterEnd;
-				CharacterEnd = Temp;
-				CharacterOffset *= -1;
+				CharacterStart = MaxIndex - RangeCount;
+				CharacterEnd = MaxIndex;
+				RangeOffset *= -1;
+			}
+			else if (Direction == EPropertyAnimatorTextResolverRangeDirection::FromCenter)
+			{
+				const int32 CharacterMid = MaxIndex / 2;
+				const int32 ExpansionLeft = RangeCount / 2;
+				const int32 ExpansionRight = RangeCount - ExpansionLeft;
+				CharacterStart = CharacterMid - ExpansionLeft;
+				CharacterEnd = CharacterMid + ExpansionRight;
 			}
 
-			BeginIndex = CharacterStart + CharacterOffset;
-			EndIndex = CharacterEnd + CharacterOffset;
+			BeginIndex = CharacterStart + RangeOffset;
+			EndIndex = CharacterEnd + RangeOffset;
 		}
 		break;
 
@@ -243,36 +246,43 @@ void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCor
 			}
 
 			const int32 WordCount = TextStats.Words.Num();
-			int32 WordStart = WordStartIndex;
-			int32 WordEnd = WordEndIndex;
-			int32 WordOffset = WordOffsetIndex;
+			const int32 RangeCount = FMath::Clamp(WordRangeCount, 0, WordCount);
+			int32 WordOffset = WordOffsetCount;
+
+			int32 WordStart = 0;
+			int32 WordEnd = RangeCount - 1;
 
 			if (Direction == EPropertyAnimatorTextResolverRangeDirection::RightToLeft)
 			{
-				const int32 Temp = WordCount - WordStart;
-				WordStart = WordCount - WordEnd;
-				WordEnd = Temp;
+				WordStart = WordCount - RangeCount;
+				WordEnd = WordCount - 1;
 				WordOffset *= -1;
 			}
-
-			if (WordStart != WordEnd)
+			else if (Direction == EPropertyAnimatorTextResolverRangeDirection::FromCenter)
 			{
-				WordStart += WordOffset;
-				WordEnd += WordOffset - 1;
+				const int32 WordMid = WordCount / 2;
+				const int32 ExpansionLeft = RangeCount / 2;
+				const int32 ExpansionRight = RangeCount - ExpansionLeft;
 
-				if (TextStats.Words.IsValidIndex(WordStart))
-				{
-					BeginIndex = TextStats.Words[WordStart].RenderRange.BeginIndex;
-				}
+				WordStart = WordMid - ExpansionLeft;
+				WordEnd = WordMid + ExpansionRight - 1;
+			}
 
-				if (TextStats.Words.IsValidIndex(WordEnd))
-				{
-					EndIndex = TextStats.Words[WordEnd].RenderRange.EndIndex;
-				}
-				else if (WordEnd >= WordCount && WordStart < WordCount)
-				{
-					EndIndex = TextStats.Words.Last().RenderRange.EndIndex;
-				}
+			WordStart += WordOffset;
+			WordEnd += WordOffset;
+
+			if (TextStats.Words.IsValidIndex(WordStart))
+			{
+				BeginIndex = TextStats.Words[WordStart].RenderRange.BeginIndex;
+			}
+
+			if (TextStats.Words.IsValidIndex(WordEnd))
+			{
+				EndIndex = TextStats.Words[WordEnd].RenderRange.EndIndex;
+			}
+			else if (WordEnd >= WordCount && WordStart < WordCount)
+			{
+				EndIndex = TextStats.Words.Last().RenderRange.EndIndex;
 			}
 		}
 		break;
@@ -307,45 +317,47 @@ bool UPropertyAnimatorTextResolver::ImportPreset(const UPropertyAnimatorCorePres
 		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, Unit), UnitValue);
 		SetUnit(static_cast<EPropertyAnimatorTextResolverRangeUnit>(UnitValue));
 
-		double StartValue = Start;
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, Start), StartValue);
-		SetStart(StartValue);
+		{
+			double PercentageRangeValue = PercentageRange;
+			ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, PercentageRange), PercentageRangeValue);
+			SetPercentageRange(PercentageRangeValue);
+		}
 
-		double EndValue = End;
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, End), EndValue);
-		SetEnd(EndValue);
+		{
+			double PercentageOffsetValue = PercentageOffset;
+			ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, PercentageOffset), PercentageOffsetValue);
+			SetPercentageOffset(PercentageOffsetValue);
+		}
 
-		double OffsetValue = Offset;
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, Offset), OffsetValue);
-		SetOffset(OffsetValue);
+		{
+			int64 CharacterRangeCountValue = CharacterRangeCount;
+			ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterRangeCount), CharacterRangeCountValue);
+			SetCharacterRangeCount(CharacterRangeCountValue);
+		}
 
-		int64 CharStartIndexValue = CharacterStartIndex;
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterStartIndex), CharStartIndexValue);
-		SetCharacterStartIndex(CharStartIndexValue);
+		{
+			int64 CharacterOffsetCountValue = CharacterOffsetCount;
+			ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterOffsetCount), CharacterOffsetCountValue);
+			SetCharacterOffsetCount(CharacterOffsetCountValue);
+		}
 
-		int64 CharEndIndexValue = CharacterEndIndex;
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterEndIndex), CharEndIndexValue);
-		SetCharacterEndIndex(CharEndIndexValue);
+		{
+			int64 WordRangeCountValue = WordRangeCount;
+			ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordRangeCount), WordRangeCountValue);
+			SetWordRangeCount(WordRangeCountValue);
+		}
 
-		int64 CharOffsetIndexValue = CharacterOffsetIndex;
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterOffsetIndex), CharOffsetIndexValue);
-		SetCharacterOffsetIndex(CharOffsetIndexValue);
+		{
+			int64 WordOffsetCountValue = WordOffsetCount;
+			ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordOffsetCount), WordOffsetCountValue);
+			SetWordOffsetCount(WordOffsetCountValue);
+		}
 
-		int64 WordStartIndexValue = WordStartIndex;
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordStartIndex), WordStartIndexValue);
-		SetWordStartIndex(WordStartIndexValue);
-
-		int64 WordEndIndexValue = WordEndIndex;
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordEndIndex), WordEndIndexValue);
-		SetWordEndIndex(WordEndIndexValue);
-
-		int64 WordOffsetIndexValue = WordOffsetIndex;
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordOffsetIndex), WordOffsetIndexValue);
-		SetWordOffsetIndex(WordOffsetIndexValue);
-
-		uint64 DirectionValue = static_cast<uint64>(Direction);
-		ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, Direction), DirectionValue);
-		SetDirection(static_cast<EPropertyAnimatorTextResolverRangeDirection>(WordOffsetIndexValue));
+		{
+			uint64 DirectionValue = static_cast<uint64>(Direction);
+			ResolverArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, Direction), DirectionValue);
+			SetDirection(static_cast<EPropertyAnimatorTextResolverRangeDirection>(DirectionValue));
+		}
 
 		return true;
 	}
@@ -360,15 +372,12 @@ bool UPropertyAnimatorTextResolver::ExportPreset(const UPropertyAnimatorCorePres
 		const TSharedPtr<FPropertyAnimatorCorePresetObjectArchive> ResolverArchive = OutValue->AsMutableObject();
 
 		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, Unit), static_cast<uint64>(Unit));
-		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, Start), Start);
-		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, End), End);
-		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, Offset), Offset);
-		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterStartIndex), static_cast<int64>(CharacterStartIndex));
-		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterEndIndex), static_cast<int64>(CharacterEndIndex));
-		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterOffsetIndex), static_cast<int64>(CharacterOffsetIndex));
-		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordStartIndex), static_cast<int64>(WordStartIndex));
-		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordEndIndex), static_cast<int64>(WordEndIndex));
-		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordOffsetIndex), static_cast<int64>(WordOffsetIndex));
+		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, PercentageRange), PercentageRange);
+		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, PercentageOffset), PercentageOffset);
+		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterRangeCount), static_cast<int64>(CharacterRangeCount));
+		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, CharacterOffsetCount), static_cast<int64>(CharacterOffsetCount));
+		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordRangeCount), static_cast<int64>(WordRangeCount));
+		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, WordOffsetCount), static_cast<int64>(WordOffsetCount));
 		ResolverArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorTextResolver, Direction), static_cast<uint64>(Direction));
 
 		return true;
