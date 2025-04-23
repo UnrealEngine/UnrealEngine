@@ -26,11 +26,15 @@
 	],
 	"Plugins": [
 		{
-			"Name": "LiveLinkLens",
+			"Name": "LiveLink",
 			"Enabled": true
 		},
 		{
-			"Name": "LiveLink",
+			"Name": "LiveLinkCamera",
+			"Enabled": true
+		},
+		{
+			"Name": "LiveLinkLens",
 			"Enabled": true
 		}
 	]

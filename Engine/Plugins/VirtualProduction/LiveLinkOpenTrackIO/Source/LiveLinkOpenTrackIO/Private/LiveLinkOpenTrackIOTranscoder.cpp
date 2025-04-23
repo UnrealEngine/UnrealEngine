@@ -2,11 +2,11 @@
 // 
 #include "LiveLinkOpenTrackIOTranscoder.h"
 
+#include "LiveLinkLensTypes.h"
+#include "LiveLinkOpenTrackIOConversions.h"
+#include "Misc/App.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "Roles/LiveLinkCameraTypes.h"
-#include "LiveLinkLensTypes.h"
-#include "Roles/LiveLinkCameraTypes.h"
-#include "Misc/App.h"
 
 template<typename T>
 bool AddStaticData(FName SourceId, const T& Item, TMap<FName, T>& Container)
@@ -77,13 +77,15 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 
 TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(const FLiveLinkOpenTrackIOData& Data)
 {
+	using namespace LiveLinkOpenTrackIOConversions;
+
 	TArray<FSubjectAndFrameDataTuple> Result;
 	
 	/** Compute the final transform by concatentating the transforms in the frame data. */
 	FTransform FinalTransform; 
 	for (const FLiveLinkOpenTrackIOTransform& Transform : Data.Transforms)
 	{
-		FinalTransform *= Transform.ToUnrealTransform();
+		FinalTransform *= ConvertTransform(Transform);
 	}
 
 	// Apply entrance pupil offset as a final transform in the forward direction.
@@ -92,7 +94,7 @@ TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(co
 
 		const FTransform PupilOffset(
 			FQuat::Identity,
-			EntrancePupilAsXYZ.ToUnrealTranslation(),
+			ConvertTranslation(EntrancePupilAsXYZ),
 			FVector(1, 1, 1)
 		);
 
@@ -113,8 +115,6 @@ TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(co
 		SampleTC = Data.Timing.Timecode.GetQualifiedFrameTime();
 	}
 
-	double WorldTime = FPlatformTime::Seconds();
-
 	const FName SourceId = FName(Data.SourceId);
 	const FLiveLinkOpenTrackIOStaticCamera* Camera = StaticCameras.Find(SourceId);
 	const FLiveLinkOpenTrackIOStaticLens* Lens = StaticLenses.Find(SourceId);
@@ -122,24 +122,11 @@ TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(co
 	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FLiveLinkLensFrameData::StaticStruct());
 	FLiveLinkLensFrameData& CameraAndLensData = *FrameDataStruct.Cast<FLiveLinkLensFrameData>();
 
+	ConvertLens(CameraAndLensData, &Data.Lens, Camera);
+
 	CameraAndLensData.Transform = FinalTransform;
 	CameraAndLensData.MetaData.SceneTime = SampleTC;
-	CameraAndLensData.WorldTime = WorldTime;
-
-	CameraAndLensData.FocusDistance = Data.Lens.FocusDistance;
-	CameraAndLensData.Aperture = Data.Lens.FStop;
-	CameraAndLensData.FocalLength = Data.Lens.PinholeFocalLength;
-
-	if (Camera)
-	{
-		CameraAndLensData.FilmBackHeight = Camera->ActiveSensorPhysicalDimensions.Height;
-		CameraAndLensData.FilmBackWidth = Camera->ActiveSensorPhysicalDimensions.Width;
-	}
-		
-	if (Lens)
-	{
-		CameraAndLensData.PrincipalPoint = Data.Lens.DistortionOffset.AsVector();
-	}
+	CameraAndLensData.WorldTime = FPlatformTime::Seconds();
 
 	FName SubjectName = GetSubjectNameFromData(Data);
 
