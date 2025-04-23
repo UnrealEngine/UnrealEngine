@@ -154,42 +154,38 @@ FMoverDataCollection& FMoverDataCollection::operator=(const FMoverDataCollection
 	// Perform deep copy of this Group
 	if (this != &Other)
 	{
-		// If all of our data collection types already match, we can copy in place without reallocating memory
-		bool bCanCopyInPlace = (UE::Mover::DisableDataCopyInPlace == 0);
-		
+		bool bCanCopyInPlace = (UE::Mover::DisableDataCopyInPlace == 0 && DataArray.Num() == Other.DataArray.Num());
 		if (bCanCopyInPlace)
 		{
-			if (DataArray.Num() != Other.DataArray.Num())
+			// If copy in place is enabled and the arrays are the same size, copy by index
+			for (int32 i = 0; i < DataArray.Num(); ++i)
 			{
-				bCanCopyInPlace = false;
-			}
-			else
-			{
-				for (int32 i = 0; i < DataArray.Num(); ++i)
+				if (FMoverDataStructBase* SrcData = Other.DataArray[i].Get())
 				{
-					if ((!DataArray[i].IsValid() || !Other.DataArray[i].IsValid()) ||
-						(DataArray[i]->GetScriptStruct() != Other.DataArray[i]->GetScriptStruct()))
+					FMoverDataStructBase* DestData = DataArray[i].Get();
+					UScriptStruct* SourceStruct = SrcData->GetScriptStruct();
+
+					if (DestData && SourceStruct == DestData->GetScriptStruct())
 					{
-						bCanCopyInPlace = false;
-						break;
+						// Same type so copy in place
+						SourceStruct->CopyScriptStruct(DestData, SrcData, 1);
 					}
+					else
+					{
+						// Different type so replace the shared ptr with a clone
+						DataArray[i] = TSharedPtr<FMoverDataStructBase>(SrcData->Clone());
+					}
+				}
+				else
+				{
+					// Found invalid source, fall back to full copy
+					bCanCopyInPlace = false;
+					break;
 				}
 			}
 		}
-
-		if (bCanCopyInPlace)
-		{
-			// Copy all structs in place
-			for (int32 i = 0; i < DataArray.Num(); ++i)
-			{
-				UScriptStruct* ScriptStruct = DataArray[i]->GetScriptStruct();
-				FMoverDataStructBase* Dest = DataArray[i].Get();
-				FMoverDataStructBase* Src = Other.DataArray[i].Get();
-
-				ScriptStruct->CopyScriptStruct(Dest, Src, 1);
-			}
-		}
-		else
+		
+		if (!bCanCopyInPlace)
 		{
 			// Deep copy active data blocks
 			DataArray.Empty(Other.DataArray.Num());

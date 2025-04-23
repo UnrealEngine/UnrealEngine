@@ -165,41 +165,38 @@ void FLayeredMoveGroup::NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSerialize/
 
 static void CopyLayeredMoveArray(TArray<TSharedPtr<FLayeredMoveBase>>& Dest, const TArray<TSharedPtr<FLayeredMoveBase>>& Src)
 {
-	bool bCanCopyInPlace = (UE::Mover::DisableDataCopyInPlace == 0);
-
+	bool bCanCopyInPlace = (UE::Mover::DisableDataCopyInPlace == 0 && Dest.Num() == Src.Num());
 	if (bCanCopyInPlace)
 	{
-		if (Dest.Num() != Src.Num())
+		// If copy in place is enabled and the arrays are the same size, copy by index
+		for (int32 i = 0; i < Dest.Num(); ++i)
 		{
-			bCanCopyInPlace = false;
-		}
-		else
-		{
-			for (int32 i = 0; i < Dest.Num(); ++i)
+			if (FLayeredMoveBase* SrcData = Src[i].Get())
 			{
-				if ((!Dest[i].IsValid() || !Src[i].IsValid()) ||
-					(Dest[i]->GetScriptStruct() != Src[i]->GetScriptStruct()))
+				FLayeredMoveBase* DestData = Dest[i].Get();
+				UScriptStruct* SourceStruct = SrcData->GetScriptStruct();
+
+				if (DestData && SourceStruct == DestData->GetScriptStruct())
 				{
-					bCanCopyInPlace = false;
-					break;
+					// Same type so copy in place
+					SourceStruct->CopyScriptStruct(DestData, SrcData, 1);
 				}
+				else
+				{
+					// Different type so replace the shared ptr with a clone
+					Dest[i] = TSharedPtr<FLayeredMoveBase>(SrcData->Clone());
+				}
+			}
+			else
+			{
+				// Found invalid source, fall back to full copy
+				bCanCopyInPlace = false;
+				break;
 			}
 		}
 	}
-
-	if (bCanCopyInPlace)
-	{
-		// Copy all structs in place
-		for (int32 i = 0; i < Dest.Num(); ++i)
-		{
-			UScriptStruct* ScriptStruct = Dest[i]->GetScriptStruct();
-			FLayeredMoveBase* DestMove = Dest[i].Get();
-			FLayeredMoveBase* SrcMove = Src[i].Get();
-
-			ScriptStruct->CopyScriptStruct(DestMove, SrcMove, 1);
-		}
-	}
-	else
+	
+	if (!bCanCopyInPlace)
 	{
 		// Deep copy active moves
 		Dest.Empty(Src.Num());

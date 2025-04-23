@@ -138,42 +138,38 @@ TArray<TSharedPtr<FMovementModifierBase>> FMovementModifierGroup::GenerateActive
 
 static void CopyModifierArray(TArray<TSharedPtr<FMovementModifierBase>>& Dest, const TArray<TSharedPtr<FMovementModifierBase>>& Src)
 {
-	// If all of our modifiers types already match, we can copy in place without reallocating memory
-	bool bCanCopyInPlace = (UE::Mover::DisableDataCopyInPlace == 0);
-
+	bool bCanCopyInPlace = (UE::Mover::DisableDataCopyInPlace == 0 && Dest.Num() == Src.Num());
 	if (bCanCopyInPlace)
 	{
-		if (Dest.Num() != Src.Num())
+		// If copy in place is enabled and the arrays are the same size, copy by index
+		for (int32 i = 0; i < Dest.Num(); ++i)
 		{
-			bCanCopyInPlace = false;
-		}
-		else
-		{
-			for (int32 i = 0; i < Dest.Num(); ++i)
+			if (FMovementModifierBase* SrcData = Src[i].Get())
 			{
-				if ((!Dest[i].IsValid() || !Src[i].IsValid()) ||
-					(Dest[i]->GetScriptStruct() != Src[i]->GetScriptStruct()))
+				FMovementModifierBase* DestData = Dest[i].Get();
+				UScriptStruct* SourceStruct = SrcData->GetScriptStruct();
+
+				if (DestData && SourceStruct == DestData->GetScriptStruct())
 				{
-					bCanCopyInPlace = false;
-					break;
+					// Same type so copy in place
+					SourceStruct->CopyScriptStruct(DestData, SrcData, 1);
 				}
+				else
+				{
+					// Different type so replace the shared ptr with a clone
+					Dest[i] = TSharedPtr<FMovementModifierBase>(SrcData->Clone());
+				}
+			}
+			else
+			{
+				// Found invalid source, fall back to full copy
+				bCanCopyInPlace = false;
+				break;
 			}
 		}
 	}
 
-	if (bCanCopyInPlace)
-	{
-		// Copy all structs in place
-		for (int32 i = 0; i < Dest.Num(); ++i)
-		{
-			UScriptStruct* ScriptStruct = Dest[i]->GetScriptStruct();
-			FMovementModifierBase* DestMod = Dest[i].Get();
-			FMovementModifierBase* SrcMod = Src[i].Get();
-
-			ScriptStruct->CopyScriptStruct(DestMod, SrcMod, 1);
-		}
-	}
-	else
+	if (!bCanCopyInPlace)
 	{
 		// Deep copy active modifiers
 		Dest.Empty(Src.Num());
