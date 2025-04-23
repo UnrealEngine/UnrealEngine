@@ -58,7 +58,6 @@
 #include "SceneInterface.h"
 #include "StereoRenderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "PreLoadSettingsContainer.h"
 #endif
 #if WITH_APPLICATION_CORE
 #include "HAL/PlatformApplicationMisc.h"
@@ -2934,13 +2933,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		// The editor makes use of all cultures in its UI, so pre-load the resource data now to avoid a hitch later
 		FInternationalization::Get().LoadAllCultureData();
 	}
-
-#if WITH_ENGINE
-	{
-		SCOPED_BOOT_TIMING("Begin Async Pre-Load Images");
-		FPreLoadSettingsContainerBase::Get().BeginAsyncLoadCustomBrushImages();
-	}
-#endif
 
 	FEmbeddedCommunication::ForceTick(3);
 

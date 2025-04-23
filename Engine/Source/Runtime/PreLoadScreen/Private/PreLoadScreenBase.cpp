@@ -2,6 +2,7 @@
 
 #include "PreLoadScreenBase.h"
 
+#include "Interfaces/IPluginManager.h"
 #include "PreLoadSettingsContainer.h"
 
 #include "Misc/ConfigCacheIni.h"
@@ -13,11 +14,16 @@ void FPreLoadScreenBase::InitSettingsFromConfig(const FString& ConfigFileName)
     const FString UIConfigSection = TEXT("PreLoadScreen.UISettings");
 
     //Find plugin content path from name by going through enabled content plugins and see if one matches.
-    TOptional<FString> PluginContentDir = FPreLoadSettingsContainerBase::FindPluginContentDirIgnoreCase(PluginName);
-    if (PluginContentDir.IsSet())
+    FString PluginContentDir;
+    for (TSharedRef<IPlugin> Plugin : IPluginManager::Get().GetEnabledPlugins())
     {
-        FPreLoadSettingsContainerBase::Get().SetPluginContentDir(*PluginContentDir);
+        if (Plugin->CanContainContent() && (Plugin->GetName().Equals(PluginName, ESearchCase::IgnoreCase)))
+        {
+            PluginContentDir = Plugin->GetContentDir();
+            break;
+        }
     }
+    FPreLoadSettingsContainerBase::Get().SetPluginContentDir(PluginContentDir);
 
     FConfigFile* Config = GConfig->FindConfigFileWithBaseName(*ConfigFileName);
     if (ensureAlwaysMsgf(Config, TEXT("Unable to find .ini file for %s"), *ConfigFileName))
