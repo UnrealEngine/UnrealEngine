@@ -53,6 +53,14 @@ void SetCoreUObjectPluginManager(ICoreUObjectPluginManager& Handler)
 {
 	CoreUObjectPluginHandler = &Handler;
 }
+
+void CheckForDeprecatedPlugin(FPlugin& Plugin)
+{
+	if (const FString& DeprecatedEngineVersion = Plugin.GetDeprecatedEngineVersion(); !DeprecatedEngineVersion.IsEmpty())
+	{
+		UE_LOG(LogPluginManager, Display, TEXT("The Plugin %s has been marked deprecated for %s and will be removed soon. Please update your dependencies."), *Plugin.GetName(), *DeprecatedEngineVersion);
+	}
+}
 	
 TArray<FString> GetPluginPathsByEnv( const TCHAR* EnvVariable )
 {
@@ -1924,7 +1932,9 @@ bool FPluginManager::ConfigureEnabledPlugins()
 				
 				UE_LOG(LogPluginManager, Log, TEXT("Mounting %s plugin %s"), *EnumToString(Plugin.Type), *Plugin.GetName());
 				UE_LOG(LogPluginManager, Verbose, TEXT("Plugin path: %s"), *Plugin.FileName);
-				
+
+				UE::PluginManager::Private::CheckForDeprecatedPlugin(Plugin);
+
 				// register this plugin, so it can be found right now, but also when loading other platforms, or when modifying it by other plugins
 				const bool bIncludePluginNameInBranchName = false;
 				FConfigCacheIni::RegisterPlugin(PluginName, Plugin.GetBaseDir(), Plugin.GetExtensionBaseDirs(), DynamicLayerPriority::Plugin, bIncludePluginNameInBranchName);
@@ -3468,6 +3478,8 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 	Plugin->bEnabled = true;
 	PluginsEnabledForTarget.Add(Plugin->GetName());
 
+	UE::PluginManager::Private::CheckForDeprecatedPlugin(*Plugin);
+	
 	// Mount the plugin content directory
 	const bool bHasContentOrVerse = (Plugin->CanContainContent() || Plugin->CanContainVerse()) && ensure(RegisterMountPointDelegate.IsBound());
 	if (bHasContentOrVerse)

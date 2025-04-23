@@ -116,6 +116,11 @@ public:
 		return Descriptor.VerseVersion;
 	}
 
+	virtual const FString& GetDeprecatedEngineVersion() const override
+	{
+		return Descriptor.DeprecatedEngineVersion;
+	}
+		
 	virtual bool IsSceneGraphEnabled() const override
 	{
 		return Descriptor.bEnableSceneGraph;

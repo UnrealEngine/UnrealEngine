@@ -123,6 +123,14 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (!String.IsNullOrEmpty(Descriptor.DeprecatedEngineVersion))
+			{
+				// Eventually we need to promote this to an actual warning but there are a number of uses of deprecated plugins that would cause a lot
+				// of noise and we want to gently nudge people to migrate plugins.
+				logger.LogInformation("Project depends on plugin '{PluginName}' which was deprecated in {EngineVersion} and will soon be removed. Please update your dependencies.",
+									  Name, Descriptor.DeprecatedEngineVersion);
+			}
+			
 			// Check that any plugins with the NoCode specifier do not contain modules.
 			if (Descriptor.bNoCode && Modules.Any())
 			{

@@ -217,6 +217,14 @@ public:
 	virtual const FString& GetVersePath() const = 0;
 
 	/**
+	 * Gets the engine version that this plugin was deprecated.  If unset
+	 * then this plugin is not deprecated.
+	 *
+	 * @return Deprecated engine version.  This may be an empty string.
+	 */
+	virtual const FString& GetDeprecatedEngineVersion() const = 0;
+
+	/**
 	 * Return the Verse language version to compile the plugin with (if unspecified, the latest stable version is used)
 	 */
 	virtual TOptional<uint32> GetVerseVersion() const = 0;

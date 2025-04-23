@@ -221,6 +221,7 @@ bool FPluginDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*=
 	}
 
 	Object.TryGetStringField(TEXT("VersePath"), VersePath);
+	Object.TryGetStringField(TEXT("DeprecatedEngineVersion"), DeprecatedEngineVersion);
 
 	// Read the Verse scope
 	TSharedPtr<FJsonValue> VerseScopeValue = Object.TryGetField(TEXT("VerseScope"));

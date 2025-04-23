@@ -94,6 +94,9 @@ struct FPluginDescriptor
 	/** The Verse path to the root of this plugin's content directory */
 	FString VersePath;
 
+	/** Set when a plugin is loaded that has the DeprecatedEngineVersion set. */
+	FString DeprecatedEngineVersion; 
+
 	/** Origin/visibility of Verse code in this plugin's Content/Verse folder */
 	EVerseScope::Type VerseScope = EVerseScope::PublicUser;
 
