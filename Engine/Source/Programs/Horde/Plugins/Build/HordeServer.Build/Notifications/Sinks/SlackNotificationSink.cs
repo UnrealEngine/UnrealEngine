@@ -2858,7 +2858,15 @@ namespace HordeServer.Notifications.Sinks
 					}
 					catch (SlackException ex)
 					{
-						_logger.LogError(ex, "Slack exception while escalating issue {IssueId}; cancelling.", issueId);
+						if (ex.Message.Equals("channel_not_found", StringComparison.Ordinal))
+						{
+							_logger.LogWarning(ex, "Slack channel not found while escalating issue {IssueId}; cancelling.", issueId);
+						}
+						else
+						{
+							_logger.LogError(ex, "Slack exception while escalating issue {IssueId}; cancelling.", issueId);
+						}
+							
 						await _redisService.GetDatabase().SortedSetRemoveAsync(s_escalateIssues, issueId);
 					}
 				}
