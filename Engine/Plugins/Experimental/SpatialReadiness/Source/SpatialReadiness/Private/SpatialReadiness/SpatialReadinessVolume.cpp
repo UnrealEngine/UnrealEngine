@@ -88,6 +88,11 @@ bool FSpatialReadinessVolume::IsReady() const
 
 void FSpatialReadinessVolume::MarkReady()
 {
+	if (!IsValid())
+	{
+		return;
+	}
+
 	if (IsReady())
 	{
 		return;
@@ -131,7 +136,7 @@ void FSpatialReadinessVolume::MarkUnready()
 	}
 }
 
-void FSpatialReadinessVolume::MarkUnready(FBox& NewBounds)
+void FSpatialReadinessVolume::MarkUnready(const FBox& NewBounds)
 {
 	// Store new bounds
 	Bounds = NewBounds;

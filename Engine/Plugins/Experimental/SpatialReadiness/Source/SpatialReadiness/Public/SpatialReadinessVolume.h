@@ -33,7 +33,7 @@ public:
 	SPATIALREADINESS_API void MarkUnready();
 
 	// Optional override to MakeUnready() which adjusts the bounds
-	SPATIALREADINESS_API void MarkUnready(FBox& NewBounds);
+	SPATIALREADINESS_API void MarkUnready(const FBox& NewBounds);
 
 	// Get the description of this handle - will be empty string if
 	// the WITH_SPATIAL_READINESS_DESCRIPTIONS macro is 0
