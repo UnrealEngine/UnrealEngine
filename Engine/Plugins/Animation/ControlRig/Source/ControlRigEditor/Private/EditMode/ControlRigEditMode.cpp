@@ -5855,7 +5855,10 @@ void FControlRigEditMode::AddControlRigInternal(UControlRig* InControlRig)
 	{
 		ModularRig->ForEachModule([](FRigModuleInstance* Module)
 		{
-			Module->GetRig()->SetControlsVisible(true);
+			if (UControlRig* Rig = Module->GetRig())
+			{
+				Rig->SetControlsVisible(true);
+			}
 			return true;
 		});
 	}
