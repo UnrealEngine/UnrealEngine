@@ -61,12 +61,6 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 
 	Delegates = InDelegates;
 
-	const bool bDisplayLeft = InPosition == EMediaImageViewerPosition::First
-		&& InDelegates->GetABOrientation.Execute() == Orient_Horizontal;
-
-	const float PaddingLeft = bDisplayLeft ? 30.f : 0.f;
-	const float PaddingRight = !bDisplayLeft ? 30.f : 0.f;
-
 	ChildSlot
 	[
 		SNew(SScissorRectBox)
@@ -77,7 +71,6 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 			.AutoHeight()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Center)
-			.Padding(PaddingLeft, 0.f, PaddingRight, 0.f)
 			[
 				CreateStatusBar(InDelegates)
 			]
@@ -87,7 +80,7 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			[
-				CreateOverlay(InArgs._bShowPanelName)
+				CreateOverlay(InArgs._bComparisonView)
 			]
 		]
 	];
@@ -429,7 +422,7 @@ void SMediaImageViewerOverlay::BindCommands()
 	);
 }
 
-TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInShowPanelName)
+TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInComparisonView)
 {
 	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
@@ -442,16 +435,57 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInShowPanelNam
 
 	TSharedPtr<SWidget> ImageViewerOverlay = ImageViewer.IsValid() ? ImageViewer->GetOverlayWidget(Position) : nullptr;
 
-	Overlay->AddSlot()
-		[
-			SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
-			.Position(Position)
+	if (bInComparisonView)
+	{
+		Overlay->AddSlot()
 			[
-				ImageViewerOverlay.IsValid() ? ImageViewerOverlay.ToSharedRef() : SNullWidget::NullWidget
-			]
-		];
+				SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+				.Position(Position)
+				.bComparisonView(bInComparisonView)
+			];
+	}
+	else
+	{
+		Overlay->AddSlot()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.25f)
+				.Padding(0.f, 0.f, 0.f, 20.f)
+				[
+					SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+					.Position(EMediaImageViewerPosition::First)
+					.bComparisonView(bInComparisonView)
+					.bForceComparisonView(true)
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.5f)
+				.Padding(10.f, 0.f, 10.f, 20.f)
+				[
+					SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+					.Position(EMediaImageViewerPosition::First)
+					.bComparisonView(bInComparisonView)
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.25f)
+				.Padding(0.f, 0.f, 0.f, 20.f)
+				[
+					SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+					.Position(EMediaImageViewerPosition::Second)
+					.bComparisonView(bInComparisonView)
+				]
+			];
+	}
 
-	if (bInShowPanelName)
+	if (ImageViewerOverlay.IsValid())
+	{
+		Overlay->AddSlot()
+			[
+				ImageViewerOverlay.ToSharedRef()
+			];
+	}
+
+	if (bInComparisonView)
 	{
 		const EHorizontalAlignment HAlign = (Position == EMediaImageViewerPosition::First
 			&& Delegates->GetActiveView.Execute() == EMediaImageViewerActivePosition::Both

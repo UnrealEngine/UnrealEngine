@@ -28,10 +28,10 @@ class SMediaImageViewerOverlay : public SCompoundWidget
 	SLATE_DECLARE_WIDGET(SMediaImageViewerOverlay, SCompoundWidget)
 
 	SLATE_BEGIN_ARGS(SMediaImageViewerOverlay)
-		: _bShowPanelName(true)
+		: _bComparisonView(true)
 		, _bScaleToFit(false)
 		{}
-		SLATE_ARGUMENT(bool, bShowPanelName)
+		SLATE_ARGUMENT(bool, bComparisonView)
 		SLATE_ARGUMENT(bool, bScaleToFit)
 	SLATE_END_ARGS()
 
@@ -99,7 +99,7 @@ protected:
 
 	void BindCommands();
 
-	TSharedRef<SWidget> CreateOverlay(bool bInShowPanelName);
+	TSharedRef<SWidget> CreateOverlay(bool bInComparisonView);
 
 	TSharedRef<SWidget> CreateStatusBar(const TSharedRef<FMediaViewerDelegates>& InDelegates);
 

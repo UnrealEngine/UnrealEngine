@@ -54,6 +54,9 @@ struct FMediaViewerDelegates
 
 	/** Changes to single view mode. */
 	FSimpleDelegate SetSingleView;
+
+	/** Changes to AB view. */
+	FSimpleDelegate SetABView;
 	
 	/** Gets the orientation in A/B mode. Will return the currently selected orientation even if not in A/B mode. */
 	FGetOrientation GetABOrientation;

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "SDropTarget.h"
+#include "Widgets/SCompoundWidget.h"
 
 #include "SMediaViewer.h"
 
@@ -12,15 +12,19 @@ namespace UE::MediaViewer::Private
 class FMediaViewerLibraryItemDragDropOperation;
 struct FMediaViewerDelegates;
 
-class SMediaViewerDropTarget : public SDropTarget
+class SMediaViewerDropTarget : public SCompoundWidget
 {
-	SLATE_DECLARE_WIDGET(SMediaViewerDropTarget, SDropTarget)
+	SLATE_DECLARE_WIDGET(SMediaViewerDropTarget, SCompoundWidget)
 
 	SLATE_BEGIN_ARGS(SMediaViewerDropTarget)
 		: _Position(EMediaImageViewerPosition::First)
+		, _bComparisonView(false)
+		, _bForceComparisonView(false)
 		{}
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 		SLATE_ARGUMENT(EMediaImageViewerPosition, Position)
+		SLATE_ARGUMENT(bool, bComparisonView)
+		SLATE_ARGUMENT(bool, bForceComparisonView)
 	SLATE_END_ARGS()
 
 public:
@@ -35,8 +39,14 @@ protected:
 
 	TSharedPtr<FMediaViewerDelegates> Delegates;
 	EMediaImageViewerPosition Position;
+	bool bComparisonView;
+	bool bForceComparisonView;
 
 	EVisibility GetDragDescriptionVisibility() const;
+
+	bool OnAllowDrop(TSharedPtr<FDragDropOperation> InDragDropOperation) const;
+
+	bool OnIsRecognized(TSharedPtr<FDragDropOperation> InDragDropOperation) const;
 
 	FReply OnDropped(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
 
@@ -45,11 +55,6 @@ protected:
 	void HandleDroppedAssets(const TArrayView<FAssetData> InDroppedAssets);
 	
 	void HandleDroppeFileOp(const FExternalDragOperation& InFileDragDropOp);
-
-	//~ Begin SDropTarget
-	virtual bool OnAllowDrop(TSharedPtr<FDragDropOperation> InDragDropOperation) const override;
-	virtual bool OnIsRecognized(TSharedPtr<FDragDropOperation> InDragDropOperation) const override;
-	//~ End SDropTarget
 };
 
 } // UE::MediaViewer::Private

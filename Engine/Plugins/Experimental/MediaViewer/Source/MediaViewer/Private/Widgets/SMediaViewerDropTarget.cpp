@@ -12,6 +12,7 @@
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryItem.h"
 #include "MediaPlayer.h"
+#include "SDropTarget.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Layout/SBox.h"
@@ -33,31 +34,66 @@ void SMediaViewerDropTarget::Construct(const FArguments& InArgs, const TSharedRe
 {
 	Delegates = InDelegates;
 	Position = InArgs._Position;
+	bComparisonView = InArgs._bComparisonView;
+	bForceComparisonView = InArgs._bForceComparisonView;
 
-	SDropTarget::Construct(
-		SDropTarget::FArguments()
-		.OnDropped(this, &SMediaViewerDropTarget::OnDropped)
+	FText UpperMessage;
+
+	if (bComparisonView || (Position == EMediaImageViewerPosition::First && !bForceComparisonView))
+	{
+		UpperMessage = LOCTEXT("ReplaceImage", "Replace Image");
+	}
+	else
+	{
+		UpperMessage = LOCTEXT("CompareImage", "Compare Image");
+	}
+
+	ChildSlot
+	[
+		SNew(SOverlay)
+		+ SOverlay::Slot()
 		[
-			SNew(SOverlay)
-			+ SOverlay::Slot()
+			SNew(SDropTarget)
+			.OnAllowDrop(this, &SMediaViewerDropTarget::OnAllowDrop)
+			.OnIsRecognized(this, &SMediaViewerDropTarget::OnIsRecognized)
+			.OnDropped(this, &SMediaViewerDropTarget::OnDropped)
+		]
+		+ SOverlay::Slot()
+		[
+			InArgs._Content.Widget
+		]
+		+ SOverlay::Slot()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.FillHeight(1.f)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Bottom)
+			.Padding(0.f, 0.f, 0.f, 5.f)
 			[
-				InArgs._Content.Widget
+				SNew(STextBlock)
+				.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
+				.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
+				.ShadowOffset(FVector2D(1.f, 1.f))
+				.Visibility(this, &SMediaViewerDropTarget::GetDragDescriptionVisibility)
+				.Text(UpperMessage)
 			]
-			+ SOverlay::Slot()
+			+ SVerticalBox::Slot()
+			.FillHeight(1.f)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Top)
+			.Padding(5.f)
 			[
-				SNew(SBox)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
-					.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
-					.ShadowOffset(FVector2D(1.f, 1.f))
-					.Visibility(this, &SMediaViewerDropTarget::GetDragDescriptionVisibility)
-					.Text(LOCTEXT("DropTargetMessage", "Drop supported asset or library item here."))
-				]
+				SNew(STextBlock)
+				.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
+				.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
+				.ShadowOffset(FVector2D(1.f, 1.f))
+				.Visibility(this, &SMediaViewerDropTarget::GetDragDescriptionVisibility)
+				.Text(LOCTEXT("DropTargetMessage", "Drop supported asset or library item here."))
+				.AutoWrapText(true)
 			]
-		]);
+		]
+	];
 }
 
 void SMediaViewerDropTarget::OnDragLeave(const FDragDropEvent& InDragDropEvent)
@@ -134,6 +170,13 @@ void SMediaViewerDropTarget::HandleDroppedMediaViewerOp(const FMediaViewerLibrar
 	{
 		if (TSharedPtr<FMediaImageViewer> ImageViewer = LibraryItem->CreateImageViewer())
 		{
+			// Swap images and then replace first image.
+			if (bForceComparisonView && Position == EMediaImageViewerPosition::First)
+			{
+				Delegates->SwapAB.Execute();
+				Delegates->SetABView.Execute();
+			}
+
 			Delegates->SetImageViewer.Execute(Position, ImageViewer.ToSharedRef());
 		}
 	}
@@ -171,6 +214,13 @@ void SMediaViewerDropTarget::HandleDroppedAssets(const TArrayView<FAssetData> In
 	}
 	else if (ImageViewers.Num() == 1)
 	{
+		// Swap images and then replace first image.
+		if (bForceComparisonView && Position == EMediaImageViewerPosition::First)
+		{
+			Delegates->SwapAB.Execute();
+			Delegates->SetABView.Execute();
+		}
+
 		Delegates->SetImageViewer.Execute(Position, ImageViewers[0]);
 	}
 }
@@ -200,11 +250,28 @@ void SMediaViewerDropTarget::HandleDroppeFileOp(const FExternalDragOperation& In
 
 	TestMediaPlayer->Close();
 
-	for (int32 Index = 0; Index < Sources.Num(); ++Index)
+	if (Sources.Num() > 1)
 	{
+		for (int32 Index = 0; Index < Sources.Num(); ++Index)
+		{
+			Delegates->SetImageViewer.Execute(
+				static_cast<EMediaImageViewerPosition>(Index),
+				MakeShared<FMediaSourceImageViewer>(Sources[Index], FText::FromString(Sources[Index]->GetFilePath()))
+			);
+		}
+	}
+	else if (Sources.Num() == 1)
+	{
+		// Swap images and then replace first image.
+		if (bForceComparisonView && Position == EMediaImageViewerPosition::First)
+		{
+			Delegates->SwapAB.Execute();
+			Delegates->SetABView.Execute();
+		}
+
 		Delegates->SetImageViewer.Execute(
-			static_cast<EMediaImageViewerPosition>(Index),
-			MakeShared<FMediaSourceImageViewer>(Sources[Index], FText::FromString(Sources[Index]->GetFilePath()))
+			EMediaImageViewerPosition::First,
+			MakeShared<FMediaSourceImageViewer>(Sources[0], FText::FromString(Sources[0]->GetFilePath()))
 		);
 	}
 }
@@ -222,7 +289,7 @@ bool SMediaViewerDropTarget::OnAllowDrop(TSharedPtr<FDragDropOperation> InDragDr
 
 		if (!Delegates->GetLibrary.Execute()->GetItem(LibraryItemDragDropOp->GetGroupItem().ItemId).IsValid())
 		{
-			if (IsDragOver())
+			if (IsHovered())
 			{
 				LibraryItemDragDropOp->SetToolTip(LOCTEXT("InvalidItem", "Invalid Library Item"), FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error")));
 			}

@@ -18,7 +18,7 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/SMediaImageViewerOverlay.h"
-#include "Widgets/SMediaViewerDropTarget.h"
+
 #include "Widgets/SMediaViewerLibrary.h"
 #include "Widgets/SMediaViewerLibraryPrivate.h"
 #include "Widgets/SMediaViewerToolbar.h"
@@ -223,11 +223,6 @@ bool SMediaViewer::IsShowingBothImageViewers() const
 
 void SMediaViewer::SwapABImageViewers()
 {
-	if (!IsShowingBothImageViewers())
-	{
-		return;
-	}
-
 	TSharedPtr<FMediaImageViewer> OldSecond = ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)];	
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)] = ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)];
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)] = OldSecond;
@@ -247,6 +242,18 @@ void SMediaViewer::SetSingleView()
 	}
 
 	RequestedView = EMediaImageViewerActivePosition::Single;
+
+	InvalidateView();
+}
+
+void SMediaViewer::SetABView()
+{
+	if (ActiveView == EMediaImageViewerActivePosition::Both)
+	{
+		return;
+	}
+
+	RequestedView = EMediaImageViewerActivePosition::Both;
 
 	InvalidateView();
 }
@@ -487,6 +494,7 @@ void SMediaViewer::CreateDelegates()
 
 	// Global viewer delegates
 	Delegates->SetSingleView.BindSP(this, &SMediaViewer::SetSingleView);
+	Delegates->SetABView.BindSP(this, &SMediaViewer::SetABView);
 	Delegates->GetABOrientation.BindSPLambda(this, [this] { return MediaViewerSettings.ABOrientation; });
 	Delegates->SetABOrientation.BindSP(this, &SMediaViewer::SetABOrientation);
 	Delegates->GetActiveView.BindSPLambda(this, [this] { return ActiveView; });
@@ -521,7 +529,7 @@ void SMediaViewer::CreateDelegates()
 	Delegates->GetCommandListForPosition.BindSP(this, &SMediaViewer::GetOverlayCommandList);
 }
 
-TSharedRef<SMediaImageViewerOverlay> SMediaViewer::CreateOverlay(EMediaImageViewerPosition InPosition, bool bInShowPanelName)
+TSharedRef<SMediaImageViewerOverlay> SMediaViewer::CreateOverlay(EMediaImageViewerPosition InPosition, bool bInComparisonView)
 {
 	bool bScaleToFitImage = false;
 	const int32 Index = static_cast<int32>(InPosition);
@@ -533,7 +541,7 @@ TSharedRef<SMediaImageViewerOverlay> SMediaViewer::CreateOverlay(EMediaImageView
 	}
 
 	return SNew(SMediaImageViewerOverlay, InPosition, Delegates.ToSharedRef())
-		.bShowPanelName(bInShowPanelName)
+		.bComparisonView(bInComparisonView)
 		.bScaleToFit(bScaleToFitImage);
 }
 

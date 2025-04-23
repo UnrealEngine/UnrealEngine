@@ -72,8 +72,9 @@ public:
 
 	void SwapABImageViewers();
 
-	/** Removes the second/B image and goes into single view. */
 	void SetSingleView();
+
+	void SetABView();
 
 	/** Sets the orientation of the A/B view. */
 	void SetABOrientation(EOrientation InOrientation);
@@ -147,7 +148,7 @@ protected:
 	void BindCommands();
 
 	/** Create and overlay widget for the given position. */
-	TSharedRef<SMediaImageViewerOverlay> CreateOverlay(EMediaImageViewerPosition InPosition, bool bInShowPanelName);
+	TSharedRef<SMediaImageViewerOverlay> CreateOverlay(EMediaImageViewerPosition InPosition, bool bInComparisonView);
 
 	/** Creates the toolbar. */
 	TSharedRef<SWidget> CreateToolbar();
