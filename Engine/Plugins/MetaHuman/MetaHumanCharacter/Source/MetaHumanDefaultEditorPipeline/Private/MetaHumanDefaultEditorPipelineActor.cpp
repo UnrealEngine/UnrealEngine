@@ -5,6 +5,7 @@
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanDefaultPipeline.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
+#include "Item/MetaHumanOutfitPipeline.h"
 
 #include "ChaosClothAsset/ClothComponent.h"
 #include "GroomComponent.h"
@@ -73,13 +74,13 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 	// Set up cloth components
 	{
 		// Remove unneeded components
-		for (int32 Index = AssemblyOutput.ClothAssets.Num(); Index < ClothComponents.Num(); Index++)
+		for (int32 Index = AssemblyOutput.ClothData.Num(); Index < ClothComponents.Num(); Index++)
 		{
 			ClothComponents[Index]->DestroyComponent();
 		}
 
 		// Remove unneeded entries and create new ones if needed
-		ClothComponents.SetNum(AssemblyOutput.ClothAssets.Num());
+		ClothComponents.SetNum(AssemblyOutput.ClothData.Num());
 
 		for (int32 Index = 0; Index < ClothComponents.Num(); Index++)
 		{
@@ -93,7 +94,7 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 				ClothComponents[Index] = ClothComponent;
 			}
 
-			ClothComponents[Index]->SetAsset(AssemblyOutput.ClothAssets[Index]);
+			UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyOutput.ClothData[Index], ClothComponents[Index]);
 		}
 	}
 }

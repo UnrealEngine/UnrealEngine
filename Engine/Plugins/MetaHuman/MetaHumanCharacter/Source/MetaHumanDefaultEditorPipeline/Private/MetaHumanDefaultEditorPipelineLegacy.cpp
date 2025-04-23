@@ -4,6 +4,7 @@
 
 #include "Item/MetaHumanGroomPipeline.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
+#include "Item/MetaHumanOutfitPipeline.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanDefaultPipelineLegacy.h"
@@ -208,13 +209,13 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 		}
 
 		// While we have too many components, remove one
-		while (AssemblyStruct->ClothAssets.Num() < ClothingComponentHandles.Num())
+		while (AssemblyStruct->ClothData.Num() < ClothingComponentHandles.Num())
 		{
 			SubobjectDataSubsystem->DeleteSubobject(RootHandle, ClothingComponentHandles.Pop(), InBlueprint);
 		}
 
 		// While we have too few components, add one
-		while (AssemblyStruct->ClothAssets.Num() > ClothingComponentHandles.Num())
+		while (AssemblyStruct->ClothData.Num() > ClothingComponentHandles.Num())
 		{
 			FAddNewSubobjectParams Params;
 			Params.ParentHandle = BodyHandle;
@@ -248,7 +249,7 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 		{
 			if (UChaosClothComponent* ClothingComponent = const_cast<UChaosClothComponent*>(ClothingComponentHandles[ClothingCompIndex].GetData()->GetObjectForBlueprint<UChaosClothComponent>(InBlueprint)))
 			{
-				ClothingComponent->SetAsset(AssemblyStruct->ClothAssets[ClothingCompIndex]);
+				UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyStruct->ClothData[ClothingCompIndex], ClothingComponent);
 			}
 		}
 	}

@@ -682,7 +682,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 		else if (UChaosClothAssetBase* ClothAsset = Cast<UChaosClothAssetBase>(PrincipalAsset))
 		{
 			FInstancedStruct PartOutput;
-			FMetaHumanClothPartOutput& ClothOutputStruct = PartOutput.InitializeAs<FMetaHumanClothPartOutput>();
+			FMetaHumanOutfitPipelineBuildOutput& OutfitOutputStruct = PartOutput.InitializeAs<FMetaHumanOutfitPipelineBuildOutput>();
 
 			if (!ItemPipeline)
 			{
@@ -741,7 +741,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 						if (MergedHeadAndBody)
 						{
-							ClothOutputStruct.MergedMeshes.Add(MergedHeadAndBody);
+							OutfitOutputStruct.MergedMeshes.Add(MergedHeadAndBody);
 
 							// Add body user data for measurements
 							{
@@ -791,7 +791,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					ClothForCharacter = ClothAsset;
 				}
 
-				ClothOutputStruct.CharacterFittedCloth.Add(Pair.Key.GetPathEntry(0), ClothForCharacter);
+				OutfitOutputStruct.CharacterFittedCloth.Add(Pair.Key.GetPathEntry(0), ClothForCharacter);
 			}
 
 			FMetaHumanPipelineBuiltData& ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()));
@@ -917,12 +917,12 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 				}
 			}
 		}
-		else if (const FMetaHumanClothPartOutput* ClothPart = Item.Value.BuildOutput.GetPtr<FMetaHumanClothPartOutput>())
+		else if (const FMetaHumanOutfitPipelineBuildOutput* OutfitPart = Item.Value.BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
 		{
-			FScopedSlowTask UnpackSlowTask(ClothPart->CharacterFittedCloth.Num(), LOCTEXT("UnpackingClothAssets", "Unpacking Cloth Assets"));
+			FScopedSlowTask UnpackSlowTask(OutfitPart->CharacterFittedCloth.Num(), LOCTEXT("UnpackingClothAssets", "Unpacking Cloth Assets"));
 			UnpackSlowTask.MakeDialog();
 
-			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UChaosClothAssetBase>>& FittedCloth : ClothPart->CharacterFittedCloth)
+			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UChaosClothAssetBase>>& FittedCloth : OutfitPart->CharacterFittedCloth)
 			{
 				const FString ClothAssetName = FString::Format(TEXT("{0}_{1}"), { FittedCloth.Key.ToAssetNameString(), Item.Value.SlotName.ToString() }).Replace(TEXT(" "), TEXT(""));
 				FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / ClothAssetName;
@@ -936,7 +936,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 				}
 			}
 
-			for (const TObjectPtr<USkeletalMesh>& MergedMesh : ClothPart->MergedMeshes)
+			for (const TObjectPtr<USkeletalMesh>& MergedMesh : OutfitPart->MergedMeshes)
 			{
 				const FString MeshName = FString::Format(TEXT("{0}_Mesh"), { Item.Value.SlotName.ToString() }).Replace(TEXT(" "), TEXT(""));
 				FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / MeshName;

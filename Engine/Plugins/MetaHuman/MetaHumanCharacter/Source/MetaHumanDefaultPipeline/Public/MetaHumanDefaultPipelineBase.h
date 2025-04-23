@@ -4,6 +4,7 @@
 
 #include "Item/MetaHumanGroomPipeline.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
+#include "Item/MetaHumanOutfitPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCollectionPipeline.h"
 
@@ -49,24 +50,6 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct FMetaHumanClothPartOutput
-{
-	GENERATED_BODY()
-
-public:
-	/** 
-	 * Map from Character item key to the fitted cloth for that Character.
-	 * 
-	 * If the cloth can't be fitted, this will just be a reference to the original cloth asset.
-	 */
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TMap<FMetaHumanPaletteItemKey, TObjectPtr<class UChaosClothAssetBase>> CharacterFittedCloth;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TArray<TObjectPtr<USkeletalMesh>> MergedMeshes;
-};
-
-USTRUCT(BlueprintType)
 struct FMetaHumanDefaultAssemblyOutput
 {
 	GENERATED_BODY()
@@ -106,7 +89,7 @@ public:
 	FMetaHumanSkeletalMeshPipelineAssemblyOutput Shoes;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TArray<TObjectPtr<class UChaosClothAssetBase>> ClothAssets;
+	TArray<FMetaHumanOutfitPipelineAssemblyOutput> ClothData;
 };
 
 /**
