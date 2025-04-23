@@ -38,6 +38,11 @@ class UInterchangePipelineBase;
 class UInterchangePythonPipelineBase;
 class ULevel;
 
+namespace UE::Interchange
+{
+	struct FAnalyticsHelper;
+}
+
 /** Some utility delegates for automating Interchange. */
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnObjectImportDoneDynamic, UObject*, Object);
 DECLARE_DELEGATE_OneParam(FOnObjectImportDoneNative, UObject*);

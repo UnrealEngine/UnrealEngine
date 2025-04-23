@@ -72,7 +72,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeMaterialXTranslator::GetTex
 	}
 #endif
 
-	UE::Interchange::Private::FScopedTranslator ScopedTranslator(Filename, Results);
+	UE::Interchange::Private::FScopedTranslator ScopedTranslator(Filename, Results, AnalyticsHelper);
 	const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 
 	if(!ensure(TextureTranslator))

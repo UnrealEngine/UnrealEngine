@@ -4718,7 +4718,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		TOptional<FString>& AlternateTexturePath,
 		const UInterchangeTranslatorBase* Translator,
 		UInterchangeUSDTranslatorImpl& Impl,
-		UInterchangeResultsContainer* Results
+		UInterchangeResultsContainer* Results,
+		TSharedPtr<UE::Interchange::FAnalyticsHelper> AnalyticsHelper
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetMaterialXTexturePayloadData)
@@ -4736,7 +4737,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			CompressionSettings = TextureCompressionSettings(FCString::Atoi(*PayloadKey.Mid(IndexTextureCompression + 1)));
 		}
 #endif
-		UE::Interchange::Private::FScopedTranslator ScopedTranslator(Filename, Results);
+		UE::Interchange::Private::FScopedTranslator ScopedTranslator(Filename, Results, AnalyticsHelper);
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 
 		if (!TextureTranslator)
@@ -4781,7 +4782,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 	if (bDecoded)
 	{
 		// Defer back to another translator to actually parse the texture raw data
-		UE::Interchange::Private::FScopedTranslator ScopedTranslator(FilePath, Results);
+		UE::Interchange::Private::FScopedTranslator ScopedTranslator(FilePath, Results, AnalyticsHelper);
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 		if (TextureTranslator)
 		{
@@ -4822,7 +4823,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 	// copying the behavior from InterchangeMaterialXTranslator
 	if (!TexturePayloadData.IsSet())
 	{
-		TexturePayloadData = GetMaterialXTexturePayloadData(PayloadKey, AlternateTexturePath, this, *ImplPtr, Results);
+		TexturePayloadData = GetMaterialXTexturePayloadData(PayloadKey, AlternateTexturePath, this, *ImplPtr, Results, AnalyticsHelper);
 	}
 
 #endif	  // USE_USD_SDK
@@ -4887,7 +4888,7 @@ TOptional<UE::Interchange::FImportBlockedImage> UInterchangeUSDTranslator::GetBl
 		}
 
 		// Find another translator that actually supports that filetype to handle the texture
-		UE::Interchange::Private::FScopedTranslator ScopedTranslator(TileFilePath, Results);
+		UE::Interchange::Private::FScopedTranslator ScopedTranslator(TileFilePath, Results, AnalyticsHelper);
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 		if (!ensure(TextureTranslator))
 		{

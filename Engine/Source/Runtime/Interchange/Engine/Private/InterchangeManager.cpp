@@ -23,6 +23,7 @@
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeFactoryBase.h"
 #include "InterchangeHelper.h"
+#include "InterchangeAnalyticsHelper.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangePythonPipelineBase.h"
 #include "InterchangeSceneImportAsset.h"
@@ -1811,14 +1812,11 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	static int32 GeneratedUniqueID = 0;
 	int32 UniqueId = ++GeneratedUniqueID;
 
-	TArray<FAnalyticsEventAttribute> Attribs;
-	auto PreReturn = [&Attribs]()
+	TSharedPtr<UE::Interchange::FAnalyticsHelper, ESPMode::ThreadSafe> AnalyticsHelper = MakeShared< UE::Interchange::FAnalyticsHelper, ESPMode::ThreadSafe>();
+	const FString UsageImportAnalayticsId = TEXT("Interchange.Usage.Import");
+	auto PreReturn = [&AnalyticsHelper]()
 	{
-		if (FEngineAnalytics::IsAvailable())
-		{
-			FString EventString = TEXT("Interchange.Usage.Import");
-			FEngineAnalytics::GetProvider().RecordEvent(EventString, Attribs);
-		}
+		AnalyticsHelper->SendAnalytics();
 	};
 
 	auto EarlyExit = [&PreReturn]()
@@ -1830,24 +1828,20 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		return ImportResult;
 	};
 
-	if (FEngineAnalytics::IsAvailable())
+	AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("UniqueId"), UniqueId));
+	AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("ImportType"), ImportType == UE::Interchange::EImportType::ImportType_Asset ? TEXT("Asset") : TEXT("Scene")));
+	AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.IsAutomated"), ImportAssetParameters.bIsAutomated));
+	AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.IsReimport"), ImportAssetParameters.ReimportAsset != nullptr));
+	if (ImportAssetParameters.ReimportAsset != nullptr)
 	{
-		Attribs.Add(FAnalyticsEventAttribute(TEXT("UniqueId"), UniqueId));
-		Attribs.Add(FAnalyticsEventAttribute(TEXT("ImportType"), ImportType == UE::Interchange::EImportType::ImportType_Asset ? TEXT("Asset") : TEXT("Scene")));
-		Attribs.Add(FAnalyticsEventAttribute(TEXT("Parameters.IsAutomated"), ImportAssetParameters.bIsAutomated));
-		const bool bIsReimport = ImportAssetParameters.ReimportAsset != nullptr;
-		Attribs.Add(FAnalyticsEventAttribute(TEXT("Parameters.IsReimport"), bIsReimport));
-		if (ImportAssetParameters.ReimportAsset != nullptr)
-		{
-			Attribs.Add(FAnalyticsEventAttribute(TEXT("Parameters.ReimportSourceIndex"), ImportAssetParameters.ReimportSourceIndex));
-		}
-		const bool bIsPipelineOverride = ImportAssetParameters.OverridePipelines.Num() > 0;
-		Attribs.Add(FAnalyticsEventAttribute(TEXT("Parameters.IsPipelineOverrided"), bIsPipelineOverride));
-		Attribs.Add(FAnalyticsEventAttribute(TEXT("Parameters.bReplaceExisting"), ImportAssetParameters.bReplaceExisting));
-		if(!ImportAssetParameters.DestinationName.IsEmpty())
-		{
-			Attribs.Add(FAnalyticsEventAttribute(TEXT("Parameters.DestinationName"), ImportAssetParameters.DestinationName));
-		}
+		AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.ReimportSourceIndex"), ImportAssetParameters.ReimportSourceIndex));
+	}
+	const bool bIsPipelineOverride = ImportAssetParameters.OverridePipelines.Num() > 0;
+	AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.IsPipelineOverrided"), bIsPipelineOverride));
+	AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.bReplaceExisting"), ImportAssetParameters.bReplaceExisting));
+	if (!ImportAssetParameters.DestinationName.IsEmpty())
+	{
+		AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.DestinationName"), ImportAssetParameters.DestinationName));
 	}
 
 	if (this != &GetInterchangeManager())
@@ -1872,10 +1866,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		Translator->ReleaseSource();
 	}
 
-	if (FEngineAnalytics::IsAvailable())
-	{
-		Attribs.Add(FAnalyticsEventAttribute(TEXT("SourceExtension"), FPaths::GetExtension(SourceData->GetFilename())));
-	}
+	AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("SourceExtension"), FPaths::GetExtension(SourceData->GetFilename())));
 
 	bool bImportScene = ImportType == UE::Interchange::EImportType::ImportType_Scene;
 	const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bImportScene);
@@ -1971,10 +1962,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 							}
 
 							//Add an analytic so we can know if a not re-import was turn into a re-import
-							if (FEngineAnalytics::IsAvailable())
-							{
-								Attribs.Add(FAnalyticsEventAttribute(TEXT("Parameters.ConvertToReimport"), true));
-							}
+							AnalyticsHelper->Add(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Parameters.ConvertToReimport"), true));
 						}
 					}
 				}
@@ -2070,6 +2058,9 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		{
 			return EarlyExit();
 		}
+
+		SourceTranslator->AnalyticsHelper = AnalyticsHelper;
+
 		if (bIsReimport)
 		{
 			//Set translator settings if we are doing a reimport
@@ -2172,10 +2163,8 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 #else
 		bool bShowPipelineStacksConfigurationDialog = false;
 #endif
-		if (FEngineAnalytics::IsAvailable())
-		{
-			Attribs.Add(FAnalyticsEventAttribute(TEXT("ShowImportDialog"), bShowPipelineStacksConfigurationDialog));
-		}
+		
+		AnalyticsHelper->AddThreadSafe(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("ShowImportDialog"), bShowPipelineStacksConfigurationDialog));
 
 		//If we need to display the dialog we want to translate the source file before showing it
 		if (RegisteredPipelineConfiguration && bShowPipelineStacksConfigurationDialog)
@@ -2442,10 +2431,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	//Cancel the import do not queue task
 	if (bImportCanceled || bImportAborted)
 	{
-		if (FEngineAnalytics::IsAvailable())
-		{
-			Attribs.Add(FAnalyticsEventAttribute(TEXT("Canceled"), bImportCanceled));
-		}
+		AnalyticsHelper->AddThreadSafe(UsageImportAnalayticsId, FAnalyticsEventAttribute(TEXT("Canceled"), bImportCanceled));
 
 		AsyncHelper->InitCancel();
 		AsyncHelper->CleanUp();

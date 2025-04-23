@@ -9,12 +9,17 @@
 
 class UInterchangeResultsContainer;
 
+namespace UE::Interchange
+{
+	struct FAnalyticsHelper;
+}
+
 namespace UE::Interchange::Private
 {
 	struct FScopedTranslator
 	{
 	public:
-		UE_API FScopedTranslator(const FString& PayLoadKey, UInterchangeResultsContainer* Results);
+		UE_API FScopedTranslator(const FString& PayLoadKey, UInterchangeResultsContainer* Results, TSharedPtr<UE::Interchange::FAnalyticsHelper> AnalyticsHelper);
 		UE_API ~FScopedTranslator();
 
 		template <class T>

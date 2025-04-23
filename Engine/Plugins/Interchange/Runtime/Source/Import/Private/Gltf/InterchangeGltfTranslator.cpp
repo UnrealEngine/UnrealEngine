@@ -11,6 +11,7 @@
 #include "GLTFReader.h"
 #include "GLTFTexture.h"
 
+#include "InterchangeAnalyticsHelper.h"
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeCameraNode.h"
 #include "InterchangeImportLog.h"
@@ -152,68 +153,66 @@ namespace UE::Interchange::Gltf::Private
 		GLTFREADER_FAILED,
 		NOTSUPPORTED_EXTENSION_FOUND
 	};
-	void SendAnalytics(const TranslationResult& TranslationResult,
+	void AddAnalytics(const TranslationResult& TranslationResult,
+		TSharedPtr<UE::Interchange::FAnalyticsHelper> AnalyticsHelper,
 		const GLTF::FAsset& Asset = GLTF::FAsset(),
 		const FText& GLTFReaderLogMessage = FText::GetEmpty())
 	{
-		if (FEngineAnalytics::IsAvailable())
+		TMap<FString, FString> MetadataExtras;
+		for (GLTF::FMetadata::FExtraData ExtraData : Asset.Metadata.Extras)
 		{
-			TMap<FString, FString> MetadataExtras;
-			for (GLTF::FMetadata::FExtraData ExtraData : Asset.Metadata.Extras)
-			{
-				MetadataExtras.Add(ExtraData.Name, ExtraData.Value);
-			}
-
-			TSet<FString> AllExtensions;
-			AllExtensions.Append(Asset.ExtensionsUsed);
-			AllExtensions.Append(Asset.ExtensionsRequired);
-
-			TArray<FString> ExtensionsSupported;
-			TArray<FString> ExtensionsUnsupported;
-
-			for (const FString& Extension : AllExtensions)
-			{
-				if (ImporterSupportedExtensions.Find(Extension) == INDEX_NONE)
-				{
-					ExtensionsUnsupported.Add(Extension);
-				}
-				else
-				{
-					ExtensionsSupported.Add(Extension);
-				}
-			}
-
-			TArray<FAnalyticsEventAttribute> GLTFAnalytics;
-			if (Asset.ExtensionsUsed.Num() > 0)				GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("ExtensionsUsed"), Asset.ExtensionsUsed));
-			if (Asset.ExtensionsRequired.Num() > 0)			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("ExtensionsRequired"), Asset.ExtensionsRequired));
-			if (ExtensionsSupported.Num() > 0)				GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("ExtensionsSupported"), ExtensionsSupported));
-			if (ExtensionsUnsupported.Num() > 0)			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("ExtensionsUnsupported"), ExtensionsUnsupported));
-			if (Asset.Metadata.GeneratorName.Len() > 0)		GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("MetaData.GeneratorName"), Asset.Metadata.GeneratorName));
-			if (MetadataExtras.Num() > 0)					GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("MetaData.Extras"), MetadataExtras));
-			/*Version is always set at this point.*/		GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("MetaData.Version"), Asset.Metadata.Version));
-			if (Asset.HasAbnormalInverseBindMatrices)		GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("HasAbnormalInverseBindMatrices"), true));
-
-			switch (TranslationResult)
-			{
-			case SUCCESSFULL:
-				GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "Successful."));
-				break;
-			case INPUT_FILE_NOTFOUND:
-				GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "[Failed] Input File Not Found."));
-				break;
-			case GLTFREADER_FAILED:
-				GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "[Failed] Parsing error."));
-				break;
-			case NOTSUPPORTED_EXTENSION_FOUND:
-				GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "[Failed] Unsupported Extension Found."));
-				break;
-			default:
-				break;
-			}
-
-			//Send Analytics
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("Interchange.Usage.Import.GLTF"), GLTFAnalytics);
+			MetadataExtras.Add(ExtraData.Name, ExtraData.Value);
 		}
+
+		TSet<FString> AllExtensions;
+		AllExtensions.Append(Asset.ExtensionsUsed);
+		AllExtensions.Append(Asset.ExtensionsRequired);
+
+		TArray<FString> ExtensionsSupported;
+		TArray<FString> ExtensionsUnsupported;
+
+		for (const FString& Extension : AllExtensions)
+		{
+			if (ImporterSupportedExtensions.Find(Extension) == INDEX_NONE)
+			{
+				ExtensionsUnsupported.Add(Extension);
+			}
+			else
+			{
+				ExtensionsSupported.Add(Extension);
+			}
+		}
+
+		const FString GLTFAnalyticsIdentifier = TEXT("Interchange.Usage.Import.GLTF");
+		TArray<FAnalyticsEventAttribute> GLTFAnalytics;
+		if (Asset.ExtensionsUsed.Num() > 0)				GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("ExtensionsUsed"), Asset.ExtensionsUsed));
+		if (Asset.ExtensionsRequired.Num() > 0)			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("ExtensionsRequired"), Asset.ExtensionsRequired));
+		if (ExtensionsSupported.Num() > 0)				GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("ExtensionsSupported"), ExtensionsSupported));
+		if (ExtensionsUnsupported.Num() > 0)			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("ExtensionsUnsupported"), ExtensionsUnsupported));
+		if (Asset.Metadata.GeneratorName.Len() > 0)		GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("MetaData.GeneratorName"), Asset.Metadata.GeneratorName));
+		if (MetadataExtras.Num() > 0)					GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("MetaData.Extras"), MetadataExtras));
+		/*Version is always set at this point.*/		GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("MetaData.Version"), Asset.Metadata.Version));
+		if (Asset.HasAbnormalInverseBindMatrices)		GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("HasAbnormalInverseBindMatrices"), true));
+
+		switch (TranslationResult)
+		{
+		case SUCCESSFULL:
+			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "Successful."));
+			break;
+		case INPUT_FILE_NOTFOUND:
+			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "[Failed] Input File Not Found."));
+			break;
+		case GLTFREADER_FAILED:
+			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "[Failed] Parsing error."));
+			break;
+		case NOTSUPPORTED_EXTENSION_FOUND:
+			GLTFAnalytics.Add(FAnalyticsEventAttribute(TEXT("TranslationStatus"), "[Failed] Unsupported Extension Found."));
+			break;
+		default:
+			break;
+		}
+
+		AnalyticsHelper->AppendThreadSafe(GLTFAnalyticsIdentifier, GLTFAnalytics);
 	};
 }
 
@@ -501,7 +500,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	FString FilePath = GetSourceData()->GetFilename();
 	if ( !FPaths::FileExists( FilePath ) )
 	{
-		SendAnalytics(TranslationResult::INPUT_FILE_NOTFOUND);
+		AddAnalytics(TranslationResult::INPUT_FILE_NOTFOUND, AnalyticsHelper);
 		return false;
 	}
 
@@ -583,7 +582,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			ErrorResult->SourceAssetName = FileName;
 			ErrorResult->Text = LogMessage.Value;
 
-			SendAnalytics(TranslationResult::GLTFREADER_FAILED, GltfAsset, LogMessage.Value);
+			AddAnalytics(TranslationResult::GLTFREADER_FAILED, AnalyticsHelper, GltfAsset, LogMessage.Value);
 			return false;
 		}
 	}
@@ -607,7 +606,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			LOCTEXT("UnsupportedRequiredExtensions", "Not all required extensions are supported. (Unsupported extensions: {0})"),
 			FText::FromString(NotSupportedRequiredExtensionsStringified));
 
-		SendAnalytics(TranslationResult::NOTSUPPORTED_EXTENSION_FOUND, GltfAsset);
+		AddAnalytics(TranslationResult::NOTSUPPORTED_EXTENSION_FOUND, AnalyticsHelper, GltfAsset);
 		return false;
 	}
 
@@ -982,7 +981,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		UE_LOG(LogInterchangeImport, Warning, TEXT("glTF Mesh Import Warning: glTF mesh usage expectations are not met."));
 	}
 
-	SendAnalytics(TranslationResult::SUCCESSFULL, GltfAsset);
+	AddAnalytics(TranslationResult::SUCCESSFULL, AnalyticsHelper, GltfAsset);
 	return true;
 }
 
@@ -1020,7 +1019,7 @@ TOptional< UE::Interchange::FImportImage > UInterchangeGLTFTranslator::GetTextur
 	else
 	{
 		const FString TextureFilePath = FPaths::ConvertRelativePathToFull(GltfTexture.Source.FilePath);
-		UE::Interchange::Private::FScopedTranslator ScopedTranslator(TextureFilePath, Results);
+		UE::Interchange::Private::FScopedTranslator ScopedTranslator(TextureFilePath, Results, AnalyticsHelper);
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 		if (!ensure(TextureTranslator))
 		{
