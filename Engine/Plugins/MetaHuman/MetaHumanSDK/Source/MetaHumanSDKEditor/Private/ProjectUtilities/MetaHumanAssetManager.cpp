@@ -19,7 +19,7 @@
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "HAL/PlatformFileManager.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "JsonObjectConverter.h"
 #include "K2Node_Variable.h"
 #include "Logging/StructuredLog.h"

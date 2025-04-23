@@ -11,7 +11,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "HAL/FileManager.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "Misc/PackageName.h"
 #include "Misc/WildcardString.h"

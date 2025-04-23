@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 
 namespace UE { namespace ZenCookOnTheFly { namespace Messaging
 {

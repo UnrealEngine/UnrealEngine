@@ -17,7 +17,7 @@
 #include "Memory/SharedBuffer.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "SocketSubsystem.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "BuiltInHttpClient/BuiltInHttpClient.h"
 #include "BuiltInHttpClient/BuiltInHttpClientFSocket.h"
 #include "BuiltInHttpClient/BuiltInHttpClientPlatformSocket.h"

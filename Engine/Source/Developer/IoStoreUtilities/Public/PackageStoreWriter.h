@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "Serialization/PackageWriter.h"
 
 class FZenStoreWriter;

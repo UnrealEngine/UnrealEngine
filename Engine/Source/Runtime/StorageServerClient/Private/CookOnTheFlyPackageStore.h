@@ -6,7 +6,7 @@
 
 #if WITH_COTF
 
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "CookOnTheFly.h"
 #include "Misc/ScopeRWLock.h"
 

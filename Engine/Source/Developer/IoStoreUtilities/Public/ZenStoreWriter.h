@@ -16,7 +16,7 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
 #include "IO/IoDispatcher.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"

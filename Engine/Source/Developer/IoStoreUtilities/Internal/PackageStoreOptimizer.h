@@ -4,7 +4,7 @@
 
 #include "Containers/StringFwd.h"
 #include "Serialization/AsyncLoading2.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "IO/IoDispatcher.h"
 #include "UObject/PackageFileSummary.h"
 #include "UObject/UObjectMarks.h"

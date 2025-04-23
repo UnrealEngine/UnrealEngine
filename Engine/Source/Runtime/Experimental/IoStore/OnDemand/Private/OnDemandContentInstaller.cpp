@@ -9,7 +9,7 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "IO/IoStatus.h"
 #include "OnDemandHttpThread.h"
 #include "OnDemandInstallCache.h"

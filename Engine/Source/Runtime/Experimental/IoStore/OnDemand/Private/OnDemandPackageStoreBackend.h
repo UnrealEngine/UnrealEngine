@@ -3,7 +3,7 @@
 #pragma once
 
 #include "IO/IoStatus.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "Templates/SharedPointer.h"
 
 struct FIoContainerHeader;

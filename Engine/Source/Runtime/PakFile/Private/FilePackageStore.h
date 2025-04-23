@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IO/PackageId.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "Misc/PackagePath.h"
 
 struct FIoContainerHeader;

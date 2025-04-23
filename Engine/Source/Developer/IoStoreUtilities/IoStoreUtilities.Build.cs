@@ -31,6 +31,7 @@ public class IoStoreUtilities : ModuleRules
 
 		PublicIncludePathModuleNames.AddRange(new string[] {
 			"Zen",
+			"CoreUObject",
 		});
 	}
 }

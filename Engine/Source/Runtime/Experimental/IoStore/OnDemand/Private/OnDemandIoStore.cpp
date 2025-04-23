@@ -21,7 +21,7 @@
 #include "IO/IoContainerHeader.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "IasCache.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"

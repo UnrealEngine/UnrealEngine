@@ -10,7 +10,7 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
 #include "IO/IoStatus.h"
-#include "IO/PackageStore.h"
+#include "Serialization/PackageStore.h"
 #include "Serialization/FileRegions.h"
 #include "Tasks/Task.h"
 #include "UObject/NameTypes.h"
