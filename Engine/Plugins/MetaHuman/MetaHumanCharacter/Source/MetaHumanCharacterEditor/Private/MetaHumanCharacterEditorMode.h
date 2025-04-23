@@ -52,4 +52,12 @@ private:
 	FDelegateHandle CharacterRiggingStateChanged;
 	/** the function which gets called */
 	void OnRiggingStateChanged();
+
+	/** Delegate handle for when the subsystem downloading textures state changes*/
+	FDelegateHandle DownloadingTexturesStateChanged;
+	/** Called when change in downloading textures state */
+	void OnDownloadingTexturesStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/** Updates warning text dependent on rigging state and if downloading textures*/
+	void UpdateWarningText();
 };

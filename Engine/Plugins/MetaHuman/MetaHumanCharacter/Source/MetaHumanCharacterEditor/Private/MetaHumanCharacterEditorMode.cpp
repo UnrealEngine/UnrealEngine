@@ -42,6 +42,8 @@ void UMetaHumanCharacterEditorMode::Enter()
 	RegisterModeTools();
 	RegisterModeToolTargetFactories();
 
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	DownloadingTexturesStateChanged = MetaHumanCharacterSubsystem->OnDownloadingTexturesStateChanged.AddUObject(this, &UMetaHumanCharacterEditorMode::OnDownloadingTexturesStateChanged);
 }
 
 void UMetaHumanCharacterEditorMode::Exit()
@@ -52,6 +54,9 @@ void UMetaHumanCharacterEditorMode::Exit()
 
 	Character->OnRiggingStateChanged.Remove(CharacterRiggingStateChanged);
 	CharacterRiggingStateChanged.Reset();
+
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	MetaHumanCharacterSubsystem->OnDownloadingTexturesStateChanged.Remove(DownloadingTexturesStateChanged);
 
 	Super::Exit();
 }
@@ -81,21 +86,9 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	if (MetaHumanCharacterSubsystem)
 	{
-		TSharedPtr<FMetaHumanCharacterEditorModeToolkit> MetaHumanCharacterEditorModeToolkit = StaticCastSharedPtr<FMetaHumanCharacterEditorModeToolkit>(Toolkit);
-		EMetaHumanCharacterRigState State = MetaHumanCharacterSubsystem->GetRiggingState(Character);
-		if (State == EMetaHumanCharacterRigState::Rigged)
-		{
-			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigged", "The Asset you're editing is rigged. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));
-		}
-		else if (State == EMetaHumanCharacterRigState::RigPending)
-		{
-			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigPending", "The Asset you're editing is rig-pending. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));	
-		}
-		else
-		{			
-			MetaHumanCharacterEditorModeToolkit->ClearWarning();
-		}
+		UpdateWarningText();
 
+		EMetaHumanCharacterRigState State = MetaHumanCharacterSubsystem->GetRiggingState(Character);	
 		if (State != EMetaHumanCharacterRigState::Unrigged)
 		{
 			// deactivate any tools which allow editting of the mesh in rigged state
@@ -128,7 +121,53 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 
 }
 
+void UMetaHumanCharacterEditorMode::OnDownloadingTexturesStateChanged(TNotNull<const UMetaHumanCharacter*>)
+{
+	UpdateWarningText();
 
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	bool bIsDownloadingTextures = MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(Character);
+	if (bIsDownloadingTextures)
+	{
+		if (GetInteractiveToolsContext()->HasActiveTool())
+		{
+			const TArray<FString> ToolsToDeactivate = { "BeginPresetsTool", "BeginSkinTool"};
+			if (ToolsToDeactivate.Contains(GetInteractiveToolsContext()->GetActiveToolName()))
+			{
+				GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);
+			}
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorMode::UpdateWarningText()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (MetaHumanCharacterSubsystem)
+	{
+		TSharedPtr<FMetaHumanCharacterEditorModeToolkit> MetaHumanCharacterEditorModeToolkit = StaticCastSharedPtr<FMetaHumanCharacterEditorModeToolkit>(Toolkit);
+
+		EMetaHumanCharacterRigState RiggingState = MetaHumanCharacterSubsystem->GetRiggingState(Character);
+		bool bIsDownloadingTextures = MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(Character);
+
+		if (RiggingState == EMetaHumanCharacterRigState::Rigged)
+		{
+			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigged", "The Asset you're editing is rigged. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));
+		}
+		else if (RiggingState == EMetaHumanCharacterRigState::RigPending)
+		{
+			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigPending", "The Asset you're editing is rig-pending. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));	
+		}
+		else if (bIsDownloadingTextures)
+		{
+			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("DownloadingTexturesWarning", "The Asset you're editing is downloading high resolution textures. \nPreset and Material selections are unavailable while textures are downloading."));
+		}
+		else
+		{
+			MetaHumanCharacterEditorModeToolkit->ClearWarning();
+		}
+	}
+}
 
 void UMetaHumanCharacterEditorMode::RegisterTool(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope /*= EToolsContextScope::Default*/)
 {

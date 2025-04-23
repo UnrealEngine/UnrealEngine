@@ -16,6 +16,7 @@ public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
+	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 protected:

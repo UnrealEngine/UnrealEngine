@@ -2227,7 +2227,9 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<
 		{ EFaceTextureType::Cavity, static_cast<int32>(InResolution) },
 	};
 	CloudRequests.TextureSynthesisStartTime = FPlatformTime::Seconds();
-	// check if the cache contains some or all of the textures we will need and fetch the ones that are missing	
+
+	// check if the cache contains some or all of the textures we will need and fetch the ones that are missing
+	OnDownloadingTexturesStateChanged.Broadcast(InCharacter);
 	CloudRequests.TextureSynthesis->RequestTexturesAsync(MakeConstArrayView<UE::MetaHuman::FFaceTextureRequestParams>(TextureTypesToRequest.GetData(), TextureTypesToRequest.Num()));
 
 	if (InResolution == ERequestTextureResolution::Res4k || InResolution == ERequestTextureResolution::Res8k)
@@ -2284,6 +2286,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 
 		if (!CloudRequests.HasActiveRequest())
 		{
+			OnDownloadingTexturesStateChanged.Broadcast(InCharacterKey.ResolveObjectPtr());
 			CharacterCloudRequests.Remove(InCharacterKey);
 		}
 	};
@@ -2344,6 +2347,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed(E
 	CloudRequests.TextureSynthesisRequestFinished();
 	if (!CloudRequests.HasActiveRequest())
 	{
+		OnDownloadingTexturesStateChanged.Broadcast(InCharacterKey.ResolveObjectPtr());
 		CharacterCloudRequests.Remove(InCharacterKey);
 	}
 }
@@ -2383,6 +2387,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestComp
 
 		if (!CloudRequests.HasActiveRequest())
 		{
+			OnDownloadingTexturesStateChanged.Broadcast(InCharacterKey.ResolveObjectPtr());
 			CharacterCloudRequests.Remove(InCharacterKey);
 		}
 	};
@@ -2448,6 +2453,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestFail
 	CloudRequests.BodyTextureRequestFinished();
 	if (!CloudRequests.HasActiveRequest())
 	{
+		OnDownloadingTexturesStateChanged.Broadcast(InCharacterKey.ResolveObjectPtr());
 		CharacterCloudRequests.Remove(InCharacterKey);
 	}
 }

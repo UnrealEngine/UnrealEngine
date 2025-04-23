@@ -4,6 +4,7 @@
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
+#include "MetaHumanCharacterEditorModule.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
 #include "GenericPlatform/GenericPlatformMath.h"
@@ -84,6 +85,8 @@ void FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(const FMetaHumanCh
 {
 	if (OutBodyTextures.IsEmpty())
 	{
+		const bool bMetaHumanContentAvailable = FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled();
+		
 		for (EBodyTextureType TextureType : TEnumRange<EBodyTextureType>())
 		{
 			if (const FMetaHumanCharacterTextureInfo* TextureInfo = InTextureInfo.Find(TextureType))
@@ -94,7 +97,7 @@ void FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(const FMetaHumanCh
 		
 				OutBodyTextures.FindOrAdd(TextureType) = CreateBodyTexture(TextureType, TextureSizeX, TextureSizeY);
 			}
-			else
+			else if (bMetaHumanContentAvailable)
 			{
 				OutBodyTextures.FindOrAdd(TextureType) = UE::MetaHuman::GetBodyTexture(TextureType, GetSkinToneIndex(InSkinProperties), GetBodySurfaceMapId(InSkinProperties));
 			}
@@ -220,21 +223,6 @@ UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTexture(EBodyTextureT
 	check(InSizeX >= 0 && (InSizeX == InSizeY));
 
 	// Order should match the one in EBodyTextureType
-	// static constexpr EPixelFormat TextureTypeToPixelFormat[] =
-	// {
-	// 	PF_DXT1,	// Body_Basecolor
-	// 	PF_BC5,		// Body_Normal
-	// 	PF_DXT1,	// Body_Cavity
-	// 	PF_DXT1,	// Body_Underwear_Basecolor
-	// 	PF_BC5,		// Body_Underwear_Normal
-	// 	PF_DXT1,	// Body_Underwear_Mask
-	// 	PF_DXT1,	// Chest_Basecolor
-	// 	PF_BC5,		// Chest_Normal
-	// 	PF_DXT1,	// Chest_Cavity
-	// 	PF_DXT1,	// Chest_Underwear_Basecolor
-	// 	PF_BC5		// Chest_Underwear_Normal
-	// };
-
 	static constexpr TextureCompressionSettings TextureTypeToCompressionSettings[] =
 	{
 		TC_Default,			// Body_Basecolor
@@ -265,7 +253,6 @@ UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTexture(EBodyTextureT
 		TEXTUREGROUP_CharacterNormalMap		// Chest_Underwear_Normal
 	};
 
-	//static_assert(UE_ARRAY_COUNT(TextureTypeToPixelFormat) == static_cast<int32>(EBodyTextureType::Count));
 	static_assert(UE_ARRAY_COUNT(TextureTypeToCompressionSettings) == static_cast<int32>(EBodyTextureType::Count));
 	static_assert(UE_ARRAY_COUNT(TextureTypeToTextureGroup) == static_cast<int32>(EBodyTextureType::Count));
 
@@ -275,7 +262,6 @@ UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTexture(EBodyTextureT
 	const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
 
 	// Create texture
-	//EPixelFormat PixelFormat = TextureTypeToPixelFormat[static_cast<int32>(InTextureType)];
 	EPixelFormat PixelFormat = PF_B8G8R8A8;
 	UTexture2D* Texture = UTexture2D::CreateTransient(InSizeX, InSizeY, PixelFormat, AssetName);
 	if (Texture)

@@ -6,6 +6,7 @@
 #include "MetaHumanCharacterEditorToolCommandChange.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
+#include "ToolBuilderUtil.h"
 #include "ToolTargetManager.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolChange.h"
@@ -157,6 +158,25 @@ UInteractiveTool* UMetaHumanCharacterEditorSkinToolBuilder::BuildTool(const FToo
 	SkinTool->SetTarget(Target);
 
 	return SkinTool;
+}
+
+bool UMetaHumanCharacterEditorSkinToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
+{
+	bool bCanBuildTool = Super::CanBuildTool(InSceneState);
+
+	UActorComponent* Component = ToolBuilderUtil::FindFirstComponent(InSceneState, [&](UActorComponent* Component)
+	{
+		return IsValid(Component) && Component->GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();;
+	});
+
+	if (Component)
+	{
+		IMetaHumanCharacterEditorActorInterface* CharacterActorInterface = Cast<IMetaHumanCharacterEditorActorInterface>(Component->GetOwner());
+		bool bIsRequestingHighResTextures = UMetaHumanCharacterEditorSubsystem::Get()->IsRequestingHighResolutionTextures(CharacterActorInterface->GetCharacter());
+		bCanBuildTool = bCanBuildTool && !bIsRequestingHighResTextures;
+	}
+
+	return bCanBuildTool;
 }
 
 const FToolTargetTypeRequirements& UMetaHumanCharacterEditorSkinToolBuilder::GetTargetRequirements() const

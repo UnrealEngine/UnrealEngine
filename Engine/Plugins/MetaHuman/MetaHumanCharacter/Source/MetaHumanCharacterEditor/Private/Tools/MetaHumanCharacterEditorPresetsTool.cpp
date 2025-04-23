@@ -64,6 +64,25 @@ UInteractiveTool* UMetaHumanCharacterEditorPresetsToolBuilder::BuildTool(const F
 	return PresetsTool;
 }
 
+bool UMetaHumanCharacterEditorPresetsToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
+{
+	bool bCanBuildTool = Super::CanBuildTool(InSceneState);
+
+	UActorComponent* Component = ToolBuilderUtil::FindFirstComponent(InSceneState, [&](UActorComponent* Component)
+	{
+		return IsValid(Component) && Component->GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();;
+	});
+
+	if (Component)
+	{
+		IMetaHumanCharacterEditorActorInterface* CharacterActorInterface = Cast<IMetaHumanCharacterEditorActorInterface>(Component->GetOwner());
+		bool bIsRequestingHighResTextures = UMetaHumanCharacterEditorSubsystem::Get()->IsRequestingHighResolutionTextures(CharacterActorInterface->GetCharacter());
+		bCanBuildTool = bCanBuildTool && !bIsRequestingHighResTextures;
+	}
+
+	return bCanBuildTool;
+}
+
 const FToolTargetTypeRequirements& UMetaHumanCharacterEditorPresetsToolBuilder::GetTargetRequirements() const
 {
 	static FToolTargetTypeRequirements TypeRequirements(

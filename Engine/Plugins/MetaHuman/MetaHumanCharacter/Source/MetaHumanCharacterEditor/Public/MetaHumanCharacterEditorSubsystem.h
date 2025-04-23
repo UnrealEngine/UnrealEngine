@@ -637,6 +637,10 @@ public:
 	 */
 	void UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial);
 
+	/** Callback when downloading textures state changes in editor */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FMetaHumanOnDownloadingTexturesStateChanged, TNotNull<const UMetaHumanCharacter*>);
+	FMetaHumanOnDownloadingTexturesStateChanged OnDownloadingTexturesStateChanged;
+
 private:
 
 	/**
