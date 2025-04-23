@@ -8,7 +8,6 @@ using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Management.Infrastructure;
 
 namespace HordeAgent.Services;
 
@@ -231,23 +230,7 @@ public sealed class WindowsSystemMetrics : ISystemMetrics, IDisposable
 
 	private static uint GetPhysicalMemory()
 	{
-		using CimSession session = CimSession.Create(null);
-		const string QueryNamespace = @"root\cimv2";
-		const string QueryDialect = "WQL";
-		ulong totalCapacity = 0;
-
-		foreach (CimInstance instance in session.QueryInstances(QueryNamespace, QueryDialect, "select Capacity from Win32_PhysicalMemory"))
-		{
-			foreach (CimProperty property in instance.CimInstanceProperties)
-			{
-				if (property.Name.Equals("Capacity", StringComparison.OrdinalIgnoreCase) && property.Value is ulong capacity)
-				{
-					totalCapacity += capacity;
-				}
-			}
-		}
-
-		return (uint)(totalCapacity / 1024); // as kibibytes
+		return (uint)(WindowsCapabilities.GetPhysicalMemory() / 1024);
 	}
 }
 
