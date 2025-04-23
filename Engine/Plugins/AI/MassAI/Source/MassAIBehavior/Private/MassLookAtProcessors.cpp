@@ -317,6 +317,11 @@ void UMassLookAtProcessor::FindNewGazeTarget(const UMassNavigationSubsystem& Mas
 				const FMassLookAtTargetFragment& TargetFragment = EntityManager.GetFragmentDataChecked<FMassLookAtTargetFragment>(CandidateEntity);
 
 				const FVector TargetLocation = TargetTransform.GetTransform().TransformPosition(TargetFragment.Offset);
+				if (!QueryBox.IsInside(TargetLocation))
+				{
+					continue;
+				}
+
 				FVector Direction = (TargetLocation - Location).GetSafeNormal();
 				Direction = Transform.InverseTransformVector(Direction);
 
