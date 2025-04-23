@@ -199,7 +199,7 @@ bool UFastGeoWorldPartitionRuntimeCellTransformer::IsDebugMode() const
 
 void UFastGeoWorldPartitionRuntimeCellTransformer::OnSelectionChanged(UObject* Object)
 {
-	if (bDebugModeOnEditorSelection)
+	if (bDebugModeOnEditorSelection && IsEnabled())
 	{
 		UWorldPartition* OuterWorldPartition = GetTypedOuter<UWorldPartition>();
 		UWorld* World = OuterWorldPartition ? OuterWorldPartition->GetWorld() : nullptr;

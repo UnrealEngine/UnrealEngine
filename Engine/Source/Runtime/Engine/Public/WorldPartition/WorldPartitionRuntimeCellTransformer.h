@@ -15,4 +15,10 @@ public:
 	virtual void Transform(ULevel* InLevel) {}
 	virtual void PostTransform(ULevel* InLevel) {}
 #endif
+
+	bool IsEnabled() const { return bEnabled; }
+
+private:
+	UPROPERTY(EditAnywhere, Category = Transformer)
+	bool bEnabled = true;
 };
