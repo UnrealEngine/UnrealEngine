@@ -5,6 +5,7 @@
 #include "Retargeter/RetargetOps/AlignPoleVectorOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
+#include "Retargeter/RetargetOps/RetargetPoseOp.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
 #include "RigEditor/IKRigStructViewer.h"
 #include "Templates/SharedPointer.h"
@@ -218,4 +219,43 @@ class UPoleVectorSettingsWrapper : public UIKRigStructWrapperBase
 public:
 	UPROPERTY(EditAnywhere, Category = "Pole Vector Settings")
 	FRetargetPoleVectorSettings Settings;
+};
+
+//
+// Retarget Pose Op Customization
+//
+
+class FRetargetPoseOpCustomization : public FIKRetargetOpBaseSettingsCustomization
+{
+public:
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
+	{
+		return MakeShared<FRetargetPoseOpCustomization>();
+	}
+
+	// IPropertyTypeCustomization
+	virtual void CustomizeChildren(
+		TSharedRef<IPropertyHandle> StructPropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder,
+		IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	// End IPropertyTypeCustomization
+
+private:
+	
+	void UpdatePoseNameOptions();
+
+	TSharedPtr<IPropertyHandle> SourceOrTargetProperty;
+	TSharedPtr<IPropertyHandle> CurrentPoseProperty;
+	
+	TSharedPtr<FName> CurrentPoseOption;
+	TArray<TSharedPtr<FName>> PoseNameOptions;
+};
+
+UCLASS(BlueprintType)
+class URetargetPoseOpSettingsWrapper : public UIKRigStructWrapperBase
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category = "Retarget Pose Settings")
+	FIKRetargetPoseOpSettings Settings;
 };

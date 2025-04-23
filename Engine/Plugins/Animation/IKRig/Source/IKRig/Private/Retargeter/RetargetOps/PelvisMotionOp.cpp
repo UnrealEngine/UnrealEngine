@@ -139,7 +139,7 @@ bool FIKRetargetPelvisMotionOp::InitializeSource(
 	}
 	
 	// record initial root data
-	const FTransform InitialTransform = SourceSkeleton.RetargetGlobalPose[Source.BoneIndex]; 
+	const FTransform InitialTransform = SourceSkeleton.RetargetPoses.GetGlobalRetargetPose()[Source.BoneIndex]; 
 	float InitialHeight = static_cast<float>(InitialTransform.GetTranslation().Z);
 	Source.InitialRotation = InitialTransform.GetRotation();
 
@@ -173,7 +173,7 @@ bool FIKRetargetPelvisMotionOp::InitializeTarget(
 		return false;
 	}
 
-	const FTransform TargetInitialTransform = TargetSkeleton.RetargetGlobalPose[Target.BoneIndex];
+	const FTransform TargetInitialTransform = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose()[Target.BoneIndex];
 	Target.InitialHeight = static_cast<float>(TargetInitialTransform.GetTranslation().Z);
 	Target.InitialRotation = TargetInitialTransform.GetRotation();
 	Target.InitialPosition = TargetInitialTransform.GetTranslation();

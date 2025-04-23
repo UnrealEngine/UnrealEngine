@@ -127,7 +127,7 @@ void FChainDecoderFK::DecodePose(
 	if (!Settings.EnableFK)
 	{
 		// put the chain in the global ref pose (globally rotated by parent bone in it's currently retargeted state)
-		BoneChain->FillTransformsWithGlobalRefPoseOfChain(TargetSkeleton, InOutGlobalPose, TargetBoneIndices, CurrentGlobalTransforms);
+		BoneChain->FillTransformsWithGlobalRetargetPoseOfChain(TargetSkeleton, InOutGlobalPose, TargetBoneIndices, CurrentGlobalTransforms);
 		
 		for (int32 ChainIndex=0; ChainIndex<TargetBoneIndices.Num(); ++ChainIndex)
 		{
@@ -212,6 +212,7 @@ void FChainDecoderFK::DecodePose(
 		const FQuat RotationDelta = SourceCurrentRotation * SourceInitialRotation.Inverse();
 		const FQuat TargetInitialRotation = TargetInitialTransform.GetRotation();
 		const FQuat OutRotation = RotationDelta * TargetInitialRotation;
+		
 
 		// calculate output POSITION based on translation mode setting
 		FTransform ParentGlobalTransform = FTransform::Identity;
@@ -225,7 +226,7 @@ void FChainDecoderFK::DecodePose(
 		{
 		case EFKChainTranslationMode::None:
 			{
-				const FVector InitialLocalOffset = TargetSkeleton.RetargetLocalPose[BoneIndex].GetTranslation();
+				const FVector InitialLocalOffset = TargetSkeleton.RetargetPoses.GetLocalRetargetPose()[BoneIndex].GetTranslation();
 				OutPosition = ParentGlobalTransform.TransformPosition(InitialLocalOffset);
 				break;
 			}
@@ -244,7 +245,7 @@ void FChainDecoderFK::DecodePose(
 			{
 				if (ChainIndex==0)
 				{
-					const FVector InitialLocalOffset = TargetSkeleton.RetargetLocalPose[BoneIndex].GetTranslation();
+					const FVector InitialLocalOffset = TargetSkeleton.RetargetPoses.GetLocalRetargetPose()[BoneIndex].GetTranslation();
 					OutPosition = ParentGlobalTransform.TransformPosition(InitialLocalOffset);
 					break;
 				}
@@ -253,7 +254,7 @@ void FChainDecoderFK::DecodePose(
 				double SourceChainLengthCurrent = BoneChain->GetChainLength(SourceChain.CurrentGlobalTransforms);
 				double StretchRatio = SourceChainLengthInitial < UE_KINDA_SMALL_NUMBER ? 1.0f : SourceChainLengthCurrent / SourceChainLengthInitial;
 				// stretch local translation
-				const FVector InitialLocalOffset = TargetSkeleton.RetargetLocalPose[BoneIndex].GetTranslation();
+				const FVector InitialLocalOffset = TargetSkeleton.RetargetPoses.GetLocalRetargetPose()[BoneIndex].GetTranslation();
 				OutPosition = ParentGlobalTransform.TransformPosition(InitialLocalOffset * StretchRatio);
 				break;
 			}
@@ -262,13 +263,13 @@ void FChainDecoderFK::DecodePose(
 				const double Param = BoneChain->Params[ChainIndex];
 				double StretchRatio = SourceChain.BoneChain->GetStretchAtParam( SourceChain.BoneChain->RefPoseGlobalTransforms, SourceChain.CurrentGlobalTransforms, Param);
 				// stretch local translation
-				const FVector InitialLocalOffset = TargetSkeleton.RetargetLocalPose[BoneIndex].GetTranslation();
+				const FVector InitialLocalOffset = TargetSkeleton.RetargetPoses.GetLocalRetargetPose()[BoneIndex].GetTranslation();
 				OutPosition = ParentGlobalTransform.TransformPosition(InitialLocalOffset * StretchRatio);
 				break;
 			}
 			default:
 			{
-				const FVector InitialLocalOffset = TargetSkeleton.RetargetLocalPose[BoneIndex].GetTranslation();
+				const FVector InitialLocalOffset = TargetSkeleton.RetargetPoses.GetLocalRetargetPose()[BoneIndex].GetTranslation();
 				OutPosition = ParentGlobalTransform.TransformPosition(InitialLocalOffset);
 				break;
 			}

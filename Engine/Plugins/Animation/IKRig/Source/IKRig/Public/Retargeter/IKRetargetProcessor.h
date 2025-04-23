@@ -30,6 +30,47 @@ struct FIKRetargetPelvisMotionOp;
 struct FResolvedBoneChain;
 struct FIKRetargetDebugDrawState;
 
+
+// cached retarget pose transforms (both local and global) after it has been applied/resolved on a specific skeletal mesh
+struct FResolvedRetargetPose
+{
+	FResolvedRetargetPose(const FName InName) : Name(InName) {}
+	
+	FName Name;						// the name of the retarget pose this was initialized with
+	int32 Version;					// the version of the retarget pose this was initialized with (transient)
+	double Scale;					// the scale of the retarget pose this was initialized with (transient)
+	
+	TArray<FTransform> LocalPose;	// local space retarget pose
+	TArray<FTransform> GlobalPose;	// global space retarget pose
+};
+
+// the set of all resolved/cached retarget poses in use for a source or target skeleton
+struct FResolvedRetargetPoseSet
+{
+	FName CurrentRetargetPoseName;
+	TArray<FResolvedRetargetPose> RetargetPoses;	// all the retarget poses resolved on the target skeleton
+
+	UE_API FResolvedRetargetPose& AddOrUpdateRetargetPose(
+		const FRetargetSkeleton& InSkeleton,
+		const FName InRetargetPoseName,
+		const FIKRetargetPose* InRetargetPose,
+		const FName PelvisBoneName,
+		const double ScaleFactor);
+
+	UE_API const FResolvedRetargetPose* FindRetargetPoseByName(const FName InRetargetPoseName) const;
+
+	UE_API const TArray<FTransform>& GetLocalRetargetPose() const;
+	
+	UE_API const TArray<FTransform>& GetGlobalRetargetPose() const;
+
+	UE_API FTransform GetGlobalRetargetPoseOfSingleBone(
+		const FRetargetSkeleton& InSkeleton,
+		const int32 BoneIndex,
+		const TArray<FTransform>& InGlobalPose) const;
+
+	UE_API void Reset();
+};
+
 /**
  * A retarget skeleton contains:
  * 1. hierarchy data (bones, parents)
@@ -42,19 +83,13 @@ struct FRetargetSkeleton
 {
 	TArray<FName> BoneNames;				// list of all bone names in ref skeleton order
 	TArray<int32> ParentIndices;			// per-bone indices of parent bones (the hierarchy)
-	TArray<FTransform> RetargetLocalPose;	// local space retarget pose
-	TArray<FTransform> RetargetGlobalPose;	// global space retarget pose
-	
-	FName RetargetPoseName;					// the name of the retarget pose this was initialized with
-	int32 RetargetPoseVersion;				// the version of the retarget pose this was initialized with (transient)
-	double RetargetPoseScale;				// the scale of the retarget pose this was initialized with (transient)
-	
+	FResolvedRetargetPoseSet RetargetPoses;	// the set of cached retarget poses
 	const USkeletalMesh* SkeletalMesh;		// the skeletal mesh this was initialized with
 
 	UE_API void Initialize(
 		const USkeletalMesh* InSkeletalMesh,
-		const FName InRetargetPoseName,
-		const FIKRetargetPose* RetargetPose,
+		const ERetargetSourceOrTarget InSourceOrTarget,
+		const UIKRetargeter* InRetargetAsset,
 		const FName RetargetRootBone,
 		const double ScaleFactor);
 	
@@ -95,10 +130,6 @@ struct FRetargetSkeleton
 		TArray<FTransform>& OutLocalPose,
 		const TArray<FTransform>& InGlobalPose) const;
 
-	UE_API FTransform GetGlobalRetargetPoseOfSingleBone(
-		const int32 BoneIndex,
-		const TArray<FTransform>& InGlobalPose) const;
-
 	UE_API int32 GetCachedEndOfBranchIndex(const int32 InBoneIndex) const;
 
 	UE_API void GetChildrenIndices(const int32 BoneIndex, TArray<int32>& OutChildren) const;
@@ -125,8 +156,8 @@ struct FTargetSkeleton : public FRetargetSkeleton
 
 	void Initialize(
 		const USkeletalMesh* InSkeletalMesh,
-		const FName InRetargetPoseName,
-		const FIKRetargetPose* RetargetPose,
+		const ERetargetSourceOrTarget InSourceOrTarget,
+		const UIKRetargeter* InRetargetAsset,
 		const FName RetargetRootBone);
 
 	void Reset();
@@ -188,8 +219,8 @@ struct FResolvedBoneChain
 		const TArray<FTransform>& InGlobalPose,
 		const TArray<int32>& BoneIndices,
 		TArray<FTransform>& OutLocalTransforms);
-
-	static UE_API void FillTransformsWithGlobalRefPoseOfChain(
+	
+	static UE_API void FillTransformsWithGlobalRetargetPoseOfChain(
 		const FRetargetSkeleton& Skeleton,
 		const TArray<FTransform>& InGlobalPose,
 		const TArray<int32>& BoneIndices,

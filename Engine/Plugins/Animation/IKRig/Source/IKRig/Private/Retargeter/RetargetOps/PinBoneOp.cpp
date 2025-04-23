@@ -46,11 +46,15 @@ void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, co
     const FRetargetSkeleton& SkeletonToCopyFrom = Processor.GetSkeleton(InSkeletonToCopyFrom);
     const FRetargetSkeleton& SkeletonToCopyTo = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
 
+	// get retarget pose of source and target
+	const TArray<FTransform>& FromRetargetPose = SkeletonToCopyFrom.RetargetPoses.GetGlobalRetargetPose();
+	const TArray<FTransform>& ToRetargetPose = SkeletonToCopyTo.RetargetPoses.GetGlobalRetargetPose();
+
 	// get relevant transforms from the retarget poses
-	FTransform BoneToCopyFromParentRefPoseGlobal = GetParentTransform(BoneToCopyFrom.BoneIndex, SkeletonToCopyFrom, SkeletonToCopyFrom.RetargetGlobalPose);
-	FTransform BoneToCopyToParentRefPoseGlobal = GetParentTransform(BoneToCopyTo.BoneIndex, SkeletonToCopyTo, SkeletonToCopyTo.RetargetGlobalPose);
-	FTransform BoneToCopyFromRefPoseGlobal = SkeletonToCopyFrom.RetargetGlobalPose[BoneToCopyFrom.BoneIndex];
-	FTransform BoneToCopyToRefPoseGlobal = SkeletonToCopyTo.RetargetGlobalPose[BoneToCopyTo.BoneIndex];
+	FTransform BoneToCopyFromParentRefPoseGlobal = GetParentTransform(BoneToCopyFrom.BoneIndex, SkeletonToCopyFrom, FromRetargetPose);
+	FTransform BoneToCopyToParentRefPoseGlobal = GetParentTransform(BoneToCopyTo.BoneIndex, SkeletonToCopyTo, ToRetargetPose);
+	FTransform BoneToCopyFromRefPoseGlobal = FromRetargetPose[BoneToCopyFrom.BoneIndex];
+	FTransform BoneToCopyToRefPoseGlobal = ToRetargetPose[BoneToCopyTo.BoneIndex];
 
 	// cache offset from BoneToCopyFrom to BoneToCopyTo in ref pose
     OffsetFromBoneToCopyFromInRefPose = BoneToCopyFromRefPoseGlobal.GetRelativeTransform(BoneToCopyToRefPoseGlobal);
@@ -335,8 +339,11 @@ FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(
 		}
 	case EPinBoneRotationMode::MaintainOffsetFromBoneToCopyFrom:
 		{
-			const FTransform& BoneToCopyFromRefPoseGlobal = CopyFrom.RetargetGlobalPose[PinData.BoneToCopyFrom.BoneIndex];
-			const FTransform& BoneToCopyToRefPoseGlobal = CopyTo.RetargetGlobalPose[PinData.BoneToCopyTo.BoneIndex];
+			// get retarget pose of source and target
+			const TArray<FTransform>& FromRetargetPose = CopyFrom.RetargetPoses.GetGlobalRetargetPose();
+			const TArray<FTransform>& ToRetargetPose = CopyTo.RetargetPoses.GetGlobalRetargetPose();
+			const FTransform& BoneToCopyFromRefPoseGlobal = FromRetargetPose[PinData.BoneToCopyFrom.BoneIndex];
+			const FTransform& BoneToCopyToRefPoseGlobal = ToRetargetPose[PinData.BoneToCopyTo.BoneIndex];
 			const FTransform Offset = BoneToCopyFromRefPoseGlobal.GetRelativeTransform(BoneToCopyToRefPoseGlobal);
 			const FTransform BoneToCopyFromTransform = PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex];
 			Result.SetRotation((Offset * BoneToCopyFromTransform).GetRotation());

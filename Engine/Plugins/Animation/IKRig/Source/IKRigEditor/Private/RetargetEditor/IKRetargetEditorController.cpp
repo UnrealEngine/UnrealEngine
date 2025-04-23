@@ -603,9 +603,10 @@ void FIKRetargetEditorController::GetGlobalRetargetPoseOfImmediateChildren(
 	RetargetSkeleton.GetChildrenIndices(BoneIndex, OutChildrenIndices);
 
 	// get the positions of the immediate children
+	const TArray<FTransform>& RetargetPose = RetargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
 	for (const int32& ChildIndex : OutChildrenIndices)
 	{
-		OutChildrenPositions.Emplace(RetargetSkeleton.RetargetGlobalPose[ChildIndex].GetTranslation());
+		OutChildrenPositions.Emplace(RetargetPose[ChildIndex].GetTranslation());
 	}
 
 	// apply scale and offset to positions
@@ -1620,7 +1621,6 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 		return;
 	}
 
-	const FName CurrentRetargetPoseName = AssetController->GetCurrentRetargetPoseName(SourceOrTarget);
 	FIKRetargetPose& CurrentRetargetPose = AssetController->GetCurrentRetargetPose(SourceOrTarget);
 	const FName RetargetRootBoneName = AssetController->GetPelvisBone(SourceOrTarget);
 	if (RetargetRootBoneName == NAME_None)
@@ -1633,8 +1633,8 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 	FRetargetSkeleton DummySkeleton;
 	DummySkeleton.Initialize(
 		SkeletalMesh,
-		CurrentRetargetPoseName,
-		&CurrentRetargetPose,
+		SourceOrTarget,
+		AssetController->GetAsset(),
 		RetargetRootBoneName,
 		ScaleFactor);
 
@@ -1644,7 +1644,7 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 		return;
 	}
 
-	const FTransform& RootTransform = DummySkeleton.RetargetGlobalPose[RootBoneIndex];
+	const FTransform& RootTransform = DummySkeleton.RetargetPoses.GetGlobalRetargetPose()[RootBoneIndex];
 	if (RootTransform.GetLocation().Z < 1.0f)
 	{
 		if (PromptToFixRootHeight(SourceOrTarget))

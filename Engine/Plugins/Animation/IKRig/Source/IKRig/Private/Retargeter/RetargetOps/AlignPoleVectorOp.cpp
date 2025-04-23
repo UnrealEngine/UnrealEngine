@@ -18,12 +18,15 @@ bool FPoleVectorMatcher::Initialize(
 	Settings = InSettings;
 	SourceBoneChain = &InSourceBoneChain;
 	TargetBoneChain = &InTargetBoneChain;
-	
-	SourcePoleAxis = CalculateBestPoleAxisForChain(SourceBoneChain->BoneIndices, InSourceSkeleton.RetargetGlobalPose);
-	TargetPoleAxis = CalculateBestPoleAxisForChain(TargetBoneChain->BoneIndices, InTargetSkeleton.RetargetGlobalPose);
 
-	const FVector SourcePoleVector = CalculatePoleVector(SourcePoleAxis, SourceBoneChain->BoneIndices, InSourceSkeleton.RetargetGlobalPose);
-	const FVector TargetPoleVector = CalculatePoleVector(TargetPoleAxis, TargetBoneChain->BoneIndices, InTargetSkeleton.RetargetGlobalPose);
+	const TArray<FTransform>& SourceRetargetPose = InSourceSkeleton.RetargetPoses.GetGlobalRetargetPose();
+	const TArray<FTransform>& TargetRetargetPose = InTargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
+	
+	SourcePoleAxis = CalculateBestPoleAxisForChain(SourceBoneChain->BoneIndices, SourceRetargetPose);
+	TargetPoleAxis = CalculateBestPoleAxisForChain(TargetBoneChain->BoneIndices, TargetRetargetPose);
+
+	const FVector SourcePoleVector = CalculatePoleVector(SourcePoleAxis, SourceBoneChain->BoneIndices, SourceRetargetPose);
+	const FVector TargetPoleVector = CalculatePoleVector(TargetPoleAxis, TargetBoneChain->BoneIndices, TargetRetargetPose);
 	
 	TargetToSourceAngularOffsetAtRefPose = static_cast<float>(FMath::Acos(FVector::DotProduct(TargetPoleVector, SourcePoleVector)));
 

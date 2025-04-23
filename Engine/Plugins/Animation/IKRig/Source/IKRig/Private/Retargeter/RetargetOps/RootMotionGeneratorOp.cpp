@@ -114,9 +114,13 @@ bool FIKRetargetRootMotionOp::Initialize(
 		return false;
 	}
 
-	TargetPelvisInRefPose = TargetSkeleton.RetargetGlobalPose[TargetPelvisIndex];
-	SourceRootInRefPose = SourceSkeleton.RetargetGlobalPose[SourceRootIndex];
-	TargetRootInRefPose = TargetSkeleton.RetargetGlobalPose[TargetRootIndex];
+	// get retarget pose of source and target
+	const TArray<FTransform>& TargetRetargetPose = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
+	const TArray<FTransform>& SourceRetargetPose = SourceSkeleton.RetargetPoses.GetGlobalRetargetPose();
+
+	TargetPelvisInRefPose = TargetRetargetPose[TargetPelvisIndex];
+	SourceRootInRefPose = SourceRetargetPose[SourceRootIndex];
+	TargetRootInRefPose = TargetRetargetPose[TargetRootIndex];
 	TargetPelvisRelativeToTargetRootRefPose = TargetRootInRefPose.GetRelativeTransform(TargetPelvisInRefPose);
 
 	bIsInitialized = true;

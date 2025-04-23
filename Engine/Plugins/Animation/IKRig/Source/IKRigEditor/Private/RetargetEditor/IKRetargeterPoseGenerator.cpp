@@ -304,7 +304,7 @@ void FRetargetAutoPoseGenerator::SnapToGround(const FName BoneToPutOnGround, con
 			{
 				continue;
 			}
-			const FTransform& BoneTransform = Skeleton.RetargetGlobalPose[BoneIndex];
+			const FTransform& BoneTransform = Skeleton.RetargetPoses.GetGlobalRetargetPose()[BoneIndex];
 			const float BoneHeight = static_cast<float>(BoneTransform.GetLocation().Z);
 			if (BoneHeight < HeightOfBoneInRetargetPose)
 			{
@@ -317,7 +317,7 @@ void FRetargetAutoPoseGenerator::SnapToGround(const FName BoneToPutOnGround, con
 	{
 		// use the user specified bone
 		BoneToSnapIndex = Skeleton.FindBoneIndexByName(BoneToPutOnGround);
-		HeightOfBoneInRetargetPose = static_cast<float>(Skeleton.RetargetGlobalPose[BoneToSnapIndex].GetLocation().Z);
+		HeightOfBoneInRetargetPose = static_cast<float>(Skeleton.RetargetPoses.GetGlobalRetargetPose()[BoneToSnapIndex].GetLocation().Z);
 	}
 
 	if (BoneToSnapIndex == INDEX_NONE)
@@ -430,7 +430,7 @@ bool FRetargetAutoPoseGenerator::GetChainTangentFromMesh(
 	// return vector from bone to centroid of mesh
 	const FRetargetSkeleton& Skeleton = Processor->GetSkeleton(SourceOrTarget);
 	const int32 BoneIndex = Skeleton.FindBoneIndexByName(BoneName);
-	const FVector BonePosition = Skeleton.RetargetGlobalPose[BoneIndex].GetLocation();
+	const FVector BonePosition = Skeleton.RetargetPoses.GetGlobalRetargetPose()[BoneIndex].GetLocation();
 	OutDirection = (Centroid - BonePosition).GetSafeNormal();
 	return true;
 }
@@ -484,7 +484,7 @@ void FRetargetAutoPoseGenerator::GetPointsWeightedToBones(
 		VerticesToConsider,
 		VertexRefPose,
 		ComponentSpaceRefPoseBoneTransforms,
-		Skeleton.RetargetGlobalPose,
+		Skeleton.RetargetPoses.GetGlobalRetargetPose(),
 		SkinWeights,
 		SourceOrTarget,
 		OutPoints);
@@ -652,7 +652,7 @@ void FRetargetAutoPoseGenerator::ApplyWorldRotationToRetargetPose(
 	const int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
 	if (ParentIndex != INDEX_NONE)
 	{
-		ParentGlobalTransform = Skeleton.RetargetGlobalPose[ParentIndex];
+		ParentGlobalTransform = Skeleton.RetargetPoses.GetGlobalRetargetPose()[ParentIndex];
 	}
 
 	// get the current global transform with no delta's at all

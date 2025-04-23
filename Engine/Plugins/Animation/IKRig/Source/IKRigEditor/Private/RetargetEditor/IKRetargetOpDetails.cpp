@@ -4,6 +4,7 @@
 
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
+#include "Widgets/Input/SComboBox.h"
 #include "RetargetEditor/IKRetargeterController.h"
 #include "RetargetEditor/SIKRetargetChainMapList.h"
 #include "Retargeter/IKRetargeter.h"
@@ -536,5 +537,102 @@ void FPoleVectorOpCustomization::CustomizeChildren(
 	];
 }
 
+void FRetargetPoseOpCustomization::CustomizeChildren(
+	TSharedRef<IPropertyHandle> StructPropertyHandle,
+	IDetailChildrenBuilder& ChildBuilder,
+	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	if (!LoadAndValidateStructToCustomize(StructPropertyHandle, StructCustomizationUtils))
+	{
+		return;
+	}
+
+	// store property handles for callbacks
+	SourceOrTargetProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetPoseOpSettings, SourceOrTarget));
+	CurrentPoseProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetPoseOpSettings, CurrentPose));
+
+	// add the source/target property
+	ChildBuilder.AddProperty(SourceOrTargetProperty.ToSharedRef());
+
+	// add the mode property
+	TSharedPtr<IPropertyHandle> ModeProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetPoseOpSettings, Mode));
+	ChildBuilder.AddProperty(ModeProperty.ToSharedRef());
+
+	// add a callback to update the pose name list when switching source/target
+	SourceOrTargetProperty->SetOnPropertyValueChanged((FSimpleDelegate::CreateLambda([this]()
+	{
+		UpdatePoseNameOptions();
+	})));
+	
+	UpdatePoseNameOptions();
+
+	// add dropdown menu to select retarget pose
+	ChildBuilder.AddCustomRow(LOCTEXT("CurrentPoseLabel", "Current Pose"))
+	.NameContent()
+	[
+		CurrentPoseProperty->CreatePropertyNameWidget()
+	]
+	.ValueContent()
+	.MinDesiredWidth(200)
+	[
+		SNew(SComboBox<TSharedPtr<FName>>)
+		.OptionsSource(&PoseNameOptions)
+		.InitiallySelectedItem(CurrentPoseOption)
+		.OnGenerateWidget_Lambda([](TSharedPtr<FName> InItem)
+		{
+			return SNew(STextBlock).Text(FText::FromName(*InItem));
+		})
+		.OnSelectionChanged_Lambda([this](TSharedPtr<FName> NewSelection, ESelectInfo::Type)
+		{
+			if (NewSelection.IsValid())
+			{
+				CurrentPoseProperty->SetValue(*NewSelection);
+			}
+		})
+		[
+			SNew(STextBlock)
+			.Text_Lambda([this]() {
+				FName Value;
+				CurrentPoseProperty->GetValue(Value);
+				return FText::FromName(Value);
+			})
+		]
+	];
+}
+
+void FRetargetPoseOpCustomization::UpdatePoseNameOptions()
+{
+	// determine currently selected pose
+	FName CurrentPoseName;
+	CurrentPoseProperty->GetValue(CurrentPoseName);
+	
+	// get all the retarget poses
+	int64 EnumValueInt;
+	SourceOrTargetProperty->GetValue(EnumValueInt);
+	ERetargetSourceOrTarget SourceOrTarget = static_cast<ERetargetSourceOrTarget>(EnumValueInt);
+	const TMap<FName, FIKRetargetPose>& RetargetPoses = AssetController->GetRetargetPoses(SourceOrTarget);
+	TArray<FName> PoseNames;
+	RetargetPoses.GetKeys(PoseNames);
+
+	// reset list of names
+	PoseNameOptions.Reset(PoseNames.Num());
+
+	// add all the other poses
+	for (const FName& PoseName : PoseNames)
+	{
+		TSharedPtr<FName> PostNameOption = MakeShared<FName>(PoseName);
+		if (PoseName == CurrentPoseName)
+		{
+			CurrentPoseOption = PostNameOption;
+		}
+		PoseNameOptions.Emplace(PostNameOption);
+	}
+
+	// default to first pose if stored pose no longer available
+	if (!CurrentPoseOption.IsValid())
+	{
+		CurrentPoseOption = PoseNameOptions[0];
+	}
+}
 
 #undef LOCTEXT_NAMESPACE

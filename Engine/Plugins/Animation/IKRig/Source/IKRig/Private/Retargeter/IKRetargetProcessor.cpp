@@ -21,10 +21,137 @@
 // This is the default end of branch index value, meaning we haven't cached it yet
 #define RETARGETSKELETON_INVALID_BRANCH_INDEX -2
 
+FResolvedRetargetPose& FResolvedRetargetPoseSet::AddOrUpdateRetargetPose(
+	const FRetargetSkeleton& InSkeleton,
+	const FName InRetargetPoseName,
+	const FIKRetargetPose* InRetargetPose,
+	const FName PelvisBoneName,
+	const double ScaleFactor)
+{
+	int32 NewPoseIndex = RetargetPoses.Emplace(InRetargetPoseName);
+	FResolvedRetargetPose& NewRetargetPose = RetargetPoses[NewPoseIndex];
+	
+	// record the name of the retarget pose (prevents re-initialization if profile swaps it)
+	NewRetargetPose.Version = InRetargetPose->GetVersion();
+	NewRetargetPose.Scale = ScaleFactor;
+	
+	// initialize retarget pose to the skeletal mesh reference pose
+	NewRetargetPose.LocalPose = InSkeleton.SkeletalMesh->GetRefSkeleton().GetRefBonePose();
+	// copy local pose to global
+	NewRetargetPose.GlobalPose = NewRetargetPose.LocalPose;
+	// convert to global space
+	InSkeleton.UpdateGlobalTransformsBelowBone(INDEX_NONE, NewRetargetPose.LocalPose, NewRetargetPose.GlobalPose);
+
+	// strip scale (done AFTER generating global pose so that scales are baked into translation)
+	for (int32 BoneIndex=0; BoneIndex<InSkeleton.BoneNames.Num(); ++BoneIndex)
+	{
+		NewRetargetPose.LocalPose[BoneIndex].SetScale3D(FVector::OneVector);
+		NewRetargetPose.GlobalPose[BoneIndex].SetScale3D(FVector::OneVector);
+	}
+
+	// apply pelvis translation offset
+	const int32 PelvisBoneIndex = InSkeleton.FindBoneIndexByName(PelvisBoneName);
+	if (PelvisBoneIndex != INDEX_NONE)
+	{
+		FTransform& PelvisTransform = NewRetargetPose.GlobalPose[PelvisBoneIndex];
+		PelvisTransform.AddToTranslation(InRetargetPose->GetRootTranslationDelta());
+		InSkeleton.UpdateLocalTransformOfSingleBone(PelvisBoneIndex, NewRetargetPose.LocalPose, NewRetargetPose.GlobalPose);
+	}
+
+	// apply retarget pose offsets (retarget pose is stored as offset relative to reference pose)
+	const TArray<FTransform>& RefPoseLocal = InSkeleton.SkeletalMesh->GetRefSkeleton().GetRefBonePose();
+	for (const TTuple<FName, FQuat>& BoneDelta : InRetargetPose->GetAllDeltaRotations())
+	{
+		const int32 BoneIndex = InSkeleton.FindBoneIndexByName(BoneDelta.Key);
+		if (BoneIndex == INDEX_NONE)
+		{
+			// this can happen if a retarget pose recorded a bone offset for a bone that is not present in the
+			// target skeleton; ie, the retarget pose was generated from a different Skeletal Mesh with extra bones
+			continue;
+		}
+
+		const FQuat LocalBoneRotation = RefPoseLocal[BoneIndex].GetRotation() * BoneDelta.Value;
+		NewRetargetPose.LocalPose[BoneIndex].SetRotation(LocalBoneRotation);
+	}
+
+	// update global transforms based on local pose modified by the retarget pose offsets
+	InSkeleton.UpdateGlobalTransformsBelowBone(INDEX_NONE, NewRetargetPose.LocalPose, NewRetargetPose.GlobalPose);
+
+	// scale the retarget pose
+	if (!FMath::IsNearlyEqual(ScaleFactor, 1.0f))
+	{
+		// scale translations of global transforms
+		for (FTransform& BoneTransform : NewRetargetPose.GlobalPose)
+		{
+			BoneTransform.SetTranslation(BoneTransform.GetTranslation() * ScaleFactor);
+		}
+
+		// update the local transforms
+		InSkeleton.UpdateLocalTransformsBelowBone(INDEX_NONE, NewRetargetPose.LocalPose, NewRetargetPose.GlobalPose);
+	}
+
+	return NewRetargetPose;
+}
+
+const FResolvedRetargetPose* FResolvedRetargetPoseSet::FindRetargetPoseByName(const FName InRetargetPoseName) const
+{
+	for (const FResolvedRetargetPose& Pose : RetargetPoses)
+	{
+		if (Pose.Name == CurrentRetargetPoseName)
+		{
+			return &Pose;
+		}
+	}
+
+	ensureMsgf(false, TEXT("Specified retarget pose was not found. Calling code should check existence of pose."));
+	return nullptr;
+}
+
+const TArray<FTransform>& FResolvedRetargetPoseSet::GetLocalRetargetPose() const
+{
+	if (const FResolvedRetargetPose* ResolvedRetargetPose = FindRetargetPoseByName(CurrentRetargetPoseName))
+	{
+		return ResolvedRetargetPose->LocalPose;
+	}
+	
+	return RetargetPoses[0].LocalPose;
+}
+
+const TArray<FTransform>& FResolvedRetargetPoseSet::GetGlobalRetargetPose() const
+{
+	if (const FResolvedRetargetPose* ResolvedRetargetPose = FindRetargetPoseByName(CurrentRetargetPoseName))
+	{
+		return ResolvedRetargetPose->GlobalPose;
+	}
+	
+	return RetargetPoses[0].GlobalPose;
+}
+
+FTransform FResolvedRetargetPoseSet::GetGlobalRetargetPoseOfSingleBone(
+	const FRetargetSkeleton& InSkeleton,
+	const int32 BoneIndex,
+	const TArray<FTransform>& InGlobalPose) const
+{
+	const TArray<FTransform>& LocalRetargetPose = GetLocalRetargetPose();
+	const int32 ParentIndex = InSkeleton.ParentIndices[BoneIndex];
+	if (ParentIndex == INDEX_NONE)
+	{
+		return LocalRetargetPose[BoneIndex]; // root always in global space
+	}
+	const FTransform& ChildLocalTransform = LocalRetargetPose[BoneIndex];
+	const FTransform& ParentGlobalTransform = InGlobalPose[ParentIndex];
+	return ChildLocalTransform * ParentGlobalTransform;
+}
+
+void FResolvedRetargetPoseSet::Reset()
+{
+	RetargetPoses.Reset();
+}
+
 void FRetargetSkeleton::Initialize(
 	const USkeletalMesh* InSkeletalMesh,
-	const FName InRetargetPoseName,
-	const FIKRetargetPose* RetargetPose,
+	const ERetargetSourceOrTarget InSourceOrTarget,
+	const UIKRetargeter* InRetargetAsset,
 	const FName RetargetRootBone,
 	const double ScaleFactor)
 {
@@ -45,85 +172,29 @@ void FRetargetSkeleton::Initialize(
 	// initialize branch caching
 	CachedEndOfBranchIndices.Init(RETARGETSKELETON_INVALID_BRANCH_INDEX, ParentIndices.Num());
 
-	// update retarget pose to reflect custom offsets (applies stored offsets)
-	// NOTE: this must be done AFTER generating IsBoneInAnyTargetChain array above
-	GenerateRetargetPose(InRetargetPoseName, RetargetPose, RetargetRootBone, ScaleFactor);
+	// add default retarget pose for this skeleton
+	static FName DefaultRetargetPoseName = UIKRetargeter::GetDefaultPoseName();
+	const FIKRetargetPose* DefaultRetargetPose = InRetargetAsset->GetRetargetPoseByName(InSourceOrTarget, UIKRetargeter::GetDefaultPoseName());
+	RetargetPoses.AddOrUpdateRetargetPose(*this,DefaultRetargetPoseName, DefaultRetargetPose, RetargetRootBone, ScaleFactor);
+	RetargetPoses.CurrentRetargetPoseName = DefaultRetargetPoseName;
+
+	// add current retarget pose
+	const FName CurrentRetargetPoseName = InRetargetAsset->GetCurrentRetargetPoseName(InSourceOrTarget);
+	const FIKRetargetPose* CurrentRetargetPose = InRetargetAsset->GetRetargetPoseByName(InSourceOrTarget, CurrentRetargetPoseName);
+	if (CurrentRetargetPose)
+	{
+		RetargetPoses.AddOrUpdateRetargetPose(*this,CurrentRetargetPoseName, CurrentRetargetPose, RetargetRootBone, ScaleFactor);
+		// set this as the current pose to use (may be overridden by ops)
+		RetargetPoses.CurrentRetargetPoseName = CurrentRetargetPoseName;
+	}
 }
 
 void FRetargetSkeleton::Reset()
 {
 	BoneNames.Reset();
 	ParentIndices.Reset();
-	RetargetLocalPose.Reset();
-	RetargetGlobalPose.Reset();
+	RetargetPoses.Reset();
 	SkeletalMesh = nullptr;
-}
-
-void FRetargetSkeleton::GenerateRetargetPose(
-	const FName InRetargetPoseName,
-	const FIKRetargetPose* InRetargetPose,
-	const FName PelvisBoneName,
-	const double ScaleFactor)
-{
-	// record the name of the retarget pose (prevents re-initialization if profile swaps it)
-	RetargetPoseName = InRetargetPoseName;
-	RetargetPoseVersion = InRetargetPose->GetVersion();
-	RetargetPoseScale = ScaleFactor;
-	
-	// initialize retarget pose to the skeletal mesh reference pose
-	RetargetLocalPose = SkeletalMesh->GetRefSkeleton().GetRefBonePose();
-	// copy local pose to global
-	RetargetGlobalPose = RetargetLocalPose;
-	// convert to global space
-	UpdateGlobalTransformsBelowBone(INDEX_NONE, RetargetLocalPose, RetargetGlobalPose);
-
-	// strip scale (done AFTER generating global pose so that scales are baked into translation)
-	for (int32 BoneIndex=0; BoneIndex<BoneNames.Num(); ++BoneIndex)
-	{
-		RetargetLocalPose[BoneIndex].SetScale3D(FVector::OneVector);
-		RetargetGlobalPose[BoneIndex].SetScale3D(FVector::OneVector);
-	}
-
-	// apply pelvis translation offset
-	const int32 PelvisBoneIndex = FindBoneIndexByName(PelvisBoneName);
-	if (PelvisBoneIndex != INDEX_NONE)
-	{
-		FTransform& PelvisTransform = RetargetGlobalPose[PelvisBoneIndex];
-		PelvisTransform.AddToTranslation(InRetargetPose->GetRootTranslationDelta());
-		UpdateLocalTransformOfSingleBone(PelvisBoneIndex, RetargetLocalPose, RetargetGlobalPose);
-	}
-
-	// apply retarget pose offsets (retarget pose is stored as offset relative to reference pose)
-	const TArray<FTransform>& RefPoseLocal = SkeletalMesh->GetRefSkeleton().GetRefBonePose();
-	for (const TTuple<FName, FQuat>& BoneDelta : InRetargetPose->GetAllDeltaRotations())
-	{
-		const int32 BoneIndex = FindBoneIndexByName(BoneDelta.Key);
-		if (BoneIndex == INDEX_NONE)
-		{
-			// this can happen if a retarget pose recorded a bone offset for a bone that is not present in the
-			// target skeleton; ie, the retarget pose was generated from a different Skeletal Mesh with extra bones
-			continue;
-		}
-
-		const FQuat LocalBoneRotation = RefPoseLocal[BoneIndex].GetRotation() * BoneDelta.Value;
-		RetargetLocalPose[BoneIndex].SetRotation(LocalBoneRotation);
-	}
-
-	// update global transforms based on local pose modified by the retarget pose offsets
-	UpdateGlobalTransformsBelowBone(INDEX_NONE, RetargetLocalPose, RetargetGlobalPose);
-
-	// scale the retarget pose
-	if (!FMath::IsNearlyEqual(ScaleFactor, 1.0f))
-	{
-		// scale translations of global transforms
-		for (FTransform& BoneTransform : RetargetGlobalPose)
-		{
-			BoneTransform.SetTranslation(BoneTransform.GetTranslation() * ScaleFactor);
-		}
-
-		// update the local transforms
-		UpdateLocalTransformsBelowBone(INDEX_NONE, RetargetLocalPose, RetargetGlobalPose);
-	}
 }
 
 int32 FRetargetSkeleton::FindBoneIndexByName(const FName InName) const
@@ -213,20 +284,6 @@ void FRetargetSkeleton::UpdateLocalTransformOfSingleBone(
 	const FTransform& ChildGlobalTransform = InGlobalPose[BoneIndex];
 	const FTransform& ParentGlobalTransform = InGlobalPose[ParentIndex];
 	OutLocalPose[BoneIndex] = ChildGlobalTransform.GetRelativeTransform(ParentGlobalTransform);
-}
-
-FTransform FRetargetSkeleton::GetGlobalRetargetPoseOfSingleBone(
-	const int32 BoneIndex,
-	const TArray<FTransform>& InGlobalPose) const
-{
-	const int32 ParentIndex = ParentIndices[BoneIndex];
-	if (ParentIndex == INDEX_NONE)
-	{
-		return RetargetLocalPose[BoneIndex]; // root always in global space
-	}
-	const FTransform& ChildLocalTransform = RetargetLocalPose[BoneIndex];
-	const FTransform& ParentGlobalTransform = InGlobalPose[ParentIndex];
-	return ChildLocalTransform * ParentGlobalTransform;
 }
 
 int32 FRetargetSkeleton::GetCachedEndOfBranchIndex(const int32 InBoneIndex) const
@@ -336,15 +393,15 @@ int32 FRetargetSkeleton::GetParentIndex(const int32 BoneIndex) const
 }
 
 void FTargetSkeleton::Initialize(
-	const USkeletalMesh* InSkeletalMesh,
-	const FName InRetargetPoseName,
-	const FIKRetargetPose* RetargetPose,
+const USkeletalMesh* InSkeletalMesh,
+	const ERetargetSourceOrTarget InSourceOrTarget,
+	const UIKRetargeter* InRetargetAsset,
 	const FName RetargetRootBone)
 {
 	Reset();
 
 	constexpr double TargetSkeletonScaleFactor = 1.0;
-	FRetargetSkeleton::Initialize(InSkeletalMesh, InRetargetPoseName, RetargetPose, RetargetRootBone, TargetSkeletonScaleFactor);
+	FRetargetSkeleton::Initialize(InSkeletalMesh, InSourceOrTarget, InRetargetAsset, RetargetRootBone, TargetSkeletonScaleFactor);
 
 	// make storage for per-bone "Is Retargeted" flag (used for hierarchy updates)
 	// these are bones that are in a target chain that is mapped to a source chain (ie, will actually be retargeted)
@@ -352,11 +409,11 @@ void FTargetSkeleton::Initialize(
 	bIsMaskInitialized = false;
 	IsBoneRetargeted.Init(false, BoneNames.Num());
 
-	// initialize pose for base local pose (may be overridden by pose copier, but uses retarget pose by default)
-	InputLocalPose = RetargetLocalPose;
+	// initialize base local pose (may be overridden by pose copier, but uses retarget pose by default)
+	InputLocalPose = RetargetPoses.GetLocalRetargetPose();
 	
 	// initialize storage for output pose (the result of the retargeting)
-	OutputGlobalPose = RetargetGlobalPose;
+	OutputGlobalPose = RetargetPoses.GetGlobalRetargetPose();
 }
 
 void FTargetSkeleton::Reset()
@@ -468,20 +525,22 @@ bool FResolvedBoneChain::IsValid() const
 
 void FResolvedBoneChain::UpdatePoseFromSkeleton(const FRetargetSkeleton& InSkeleton)
 {
+	const TArray<FTransform>& GlobalRetargetPose = InSkeleton.RetargetPoses.GetGlobalRetargetPose();
+	
 	// store all the initial bone transforms in the bone chain
 	RefPoseGlobalTransforms.Reset();
 	for (int32 Index=0; Index < BoneIndices.Num(); ++Index)
 	{
 		const int32 BoneIndex = BoneIndices[Index];
-		if (ensure(InSkeleton.RetargetGlobalPose.IsValidIndex(BoneIndex)))
+		if (ensure(GlobalRetargetPose.IsValidIndex(BoneIndex)))
 		{
-			RefPoseGlobalTransforms.Emplace(InSkeleton.RetargetGlobalPose[BoneIndex]);
+			RefPoseGlobalTransforms.Emplace(GlobalRetargetPose[BoneIndex]);
 		}
 	}
 
 	// get the local space of the chain in retarget pose
 	RefPoseLocalTransforms.SetNum(RefPoseGlobalTransforms.Num());
-	FillTransformsWithLocalSpaceOfChain(InSkeleton, InSkeleton.RetargetGlobalPose, BoneIndices, RefPoseLocalTransforms);
+	FillTransformsWithLocalSpaceOfChain(InSkeleton, GlobalRetargetPose, BoneIndices, RefPoseLocalTransforms);
 
 	// initialize storage for current local transforms
 	CurrentLocalTransforms = RefPoseLocalTransforms;
@@ -491,7 +550,7 @@ void FResolvedBoneChain::UpdatePoseFromSkeleton(const FRetargetSkeleton& InSkele
 	ChainParentInitialGlobalTransform = FTransform::Identity;
 	if (ChainParentBoneIndex != INDEX_NONE)
 	{
-		ChainParentInitialGlobalTransform = InSkeleton.RetargetGlobalPose[ChainParentBoneIndex];
+		ChainParentInitialGlobalTransform = GlobalRetargetPose[ChainParentBoneIndex];
 	}
 }
 
@@ -667,8 +726,8 @@ void FResolvedBoneChain::FillTransformsWithLocalSpaceOfChain(
 	}
 }
 
-void FResolvedBoneChain::FillTransformsWithGlobalRefPoseOfChain(
-	const FRetargetSkeleton& Skeleton,
+void FResolvedBoneChain::FillTransformsWithGlobalRetargetPoseOfChain(
+	const FRetargetSkeleton& InSkeleton,
 	const TArray<FTransform>& InGlobalPose,
 	const TArray<int32>& InBoneIndices,
 	TArray<FTransform>& OutGlobalTransforms)
@@ -676,20 +735,21 @@ void FResolvedBoneChain::FillTransformsWithGlobalRefPoseOfChain(
 	check(InBoneIndices.Num() == OutGlobalTransforms.Num())
 	
 	// update chain current transforms to the retarget pose in global space
+	TArray<FTransform> LocalRetargetPose = InSkeleton.RetargetPoses.GetLocalRetargetPose();
 	for (int32 ChainIndex=0; ChainIndex<InBoneIndices.Num(); ++ChainIndex)
 	{
 		// update first bone in chain based on the incoming parent
 		if (ChainIndex == 0)
 		{
 			const int32 BoneIndex = InBoneIndices[ChainIndex];
-			OutGlobalTransforms[ChainIndex] = Skeleton.GetGlobalRetargetPoseOfSingleBone(BoneIndex, InGlobalPose);
+			OutGlobalTransforms[ChainIndex] = InSkeleton.RetargetPoses.GetGlobalRetargetPoseOfSingleBone(InSkeleton, BoneIndex, InGlobalPose);
 		}
 		else
 		{
 			// all subsequent bones in chain are based on previous parent
 			const int32 BoneIndex = InBoneIndices[ChainIndex];
 			const FTransform& ParentGlobalTransform = OutGlobalTransforms[ChainIndex-1];
-			const FTransform& ChildLocalTransform = Skeleton.RetargetLocalPose[BoneIndex];
+			const FTransform& ChildLocalTransform = LocalRetargetPose[BoneIndex];
 			OutGlobalTransforms[ChainIndex] = ChildLocalTransform * ParentGlobalTransform;
 		}
 	}
@@ -1087,16 +1147,16 @@ void FIKRetargetProcessor::Initialize(
 	// initialize source skeleton
 	SourceSkeleton.Initialize(
 		SourceSkeletalMesh,
-		RetargeterAsset->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Source),
-		RetargeterAsset->GetCurrentRetargetPose(ERetargetSourceOrTarget::Source),
+		ERetargetSourceOrTarget::Source,
+		RetargeterAsset,
 		SourceIKRig->GetRetargetRoot(),
 		GetSourceScaleFactor());
 	
 	// initialize target skeleton
 	TargetSkeleton.Initialize(
 		TargetSkeletalMesh,
-		RetargeterAsset->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Target),
-		RetargeterAsset->GetCurrentRetargetPose(ERetargetSourceOrTarget::Target),
+		ERetargetSourceOrTarget::Target,
+		RetargeterAsset,
 		TargetIKRig->GetRetargetRoot());
 
 	// setup the goal container
@@ -1297,8 +1357,8 @@ void FIKRetargetProcessor::ScaleSourcePose(TArray<FTransform>& InOutSourceGlobal
 void FIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose)
 {
 	// start from the retarget pose
-	TargetSkeleton.OutputGlobalPose = TargetSkeleton.RetargetGlobalPose;
-	TargetSkeleton.InputLocalPose = TargetSkeleton.RetargetLocalPose;
+	TargetSkeleton.OutputGlobalPose = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
+	TargetSkeleton.InputLocalPose = TargetSkeleton.RetargetPoses.GetLocalRetargetPose();
 
 	// partially override with input pose
 	FName CopyBasePoseRootBoneName;
@@ -1560,7 +1620,9 @@ FTransform FIKRetargetProcessor::GetRetargetPoseBoneTransform(
 	}
 
 	const FRetargetSkeleton& Skeleton = GetSkeleton(SourceOrTarget);
-	return BoneSpace == ERetargetBoneSpace::Global ? Skeleton.RetargetGlobalPose[BoneIndex] : Skeleton.RetargetLocalPose[BoneIndex];
+	const bool bGlobal = BoneSpace == ERetargetBoneSpace::Global;
+	const TArray<FTransform>& Pose = bGlobal ? Skeleton.RetargetPoses.GetGlobalRetargetPose() : Skeleton.RetargetPoses.GetLocalRetargetPose();
+	return Pose[BoneIndex];
 }
 
 float FIKRetargetProcessor::GetParamOfBoneInChain(
@@ -1732,27 +1794,55 @@ void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	{
 		return; // retarget pose not found
 	}
+	
+	auto AddOrUpdateNewRetargetPose = [this, NewRetargetPoseName, NewRetargetPose, SourceOrTarget]()
+	{
+		const FName PelvisBoneName = GetPelvisBone(SourceOrTarget);
+		const double ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? GetSourceScaleFactor() : 1.0;
+		const bool bIsSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
+		FRetargetSkeleton& RetargetSkeleton = bIsSource ? SourceSkeleton : TargetSkeleton;
+		return RetargetSkeleton.RetargetPoses.AddOrUpdateRetargetPose(
+			RetargetSkeleton,
+			NewRetargetPoseName,
+			NewRetargetPose,
+			PelvisBoneName,
+			ScaleFactor);
+	};
 
 	const bool bIsSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
 	FRetargetSkeleton& RetargetSkeleton = bIsSource ? SourceSkeleton : TargetSkeleton;
-	const bool bSameRetargetPose = RetargetSkeleton.RetargetPoseName == NewRetargetPoseName;
-	const bool bSameVersion = RetargetSkeleton.RetargetPoseVersion == NewRetargetPose->GetVersion();
+	const FResolvedRetargetPose* NewResolvedPose = RetargetSkeleton.RetargetPoses.FindRetargetPoseByName(NewRetargetPoseName);
+	if (!NewResolvedPose)
+	{
+		// trying to switch to a retarget pose that hasn't been loaded yet, so load it
+		AddOrUpdateNewRetargetPose();
+		NewResolvedPose = RetargetSkeleton.RetargetPoses.FindRetargetPoseByName(NewRetargetPoseName);
+		if (!NewResolvedPose)
+		{
+			// could not load the new pose
+			return;
+		}
+	}
+
+	// verify if pose needs rebuilding
+	const FName CurrentRetargetPoseName = RetargetSkeleton.RetargetPoses.CurrentRetargetPoseName;
+	const FResolvedRetargetPose* CurrentResolvedPose = RetargetSkeleton.RetargetPoses.FindRetargetPoseByName(CurrentRetargetPoseName);
+	const bool bSameRetargetPose = NewResolvedPose->Name == CurrentResolvedPose->Name;
+	const bool bSameVersion = CurrentResolvedPose->Version == NewRetargetPose->GetVersion();
 	const double SourceScaleFactor = GetSourceScaleFactor();
-	const bool bSameGlobalScale = bIsSource ? FMath::IsNearlyEqual(RetargetSkeleton.RetargetPoseScale, SourceScaleFactor) : true;
+	const bool bSameGlobalScale = bIsSource ? FMath::IsNearlyEqual(CurrentResolvedPose->Scale, SourceScaleFactor) : true;
 	if (bSameRetargetPose && bSameVersion && bSameGlobalScale)
 	{
 		return; // retarget pose has not changed since it was initialized
 	}
 	
 	// re-generate the retarget pose
-	const double ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceScaleFactor : 1.0;
-	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget);
-	RetargetSkeleton.GenerateRetargetPose(NewRetargetPoseName, NewRetargetPose, PelvisBoneName, ScaleFactor);
+	AddOrUpdateNewRetargetPose();
 
 	// re-load the updated pose into the bone chains
 	AllBoneChains.UpdatePoseFromSkeleton(RetargetSkeleton, SourceOrTarget);
 
-	// re-initialize the op stack (ops sometimes cache retarget poses
+	// re-initialize the op stack (ops sometimes cache retarget poses)
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();

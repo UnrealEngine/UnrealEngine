@@ -98,6 +98,7 @@ bool FIKRetargetStrideWarpingOp::Initialize(
 	
 	const FRetargeterBoneChains& BoneChains = InProcessor.GetBoneChains();
 	const FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
+	const TArray<FTransform>& TargetGlobalRetargetPose = InTargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
 	for (const FRetargetStrideWarpChainSettings& ChainSettings : Settings.ChainSettings)
 	{
 		if (!ChainSettings.EnableStrideWarping)
@@ -144,7 +145,7 @@ bool FIKRetargetStrideWarpingOp::Initialize(
 		}
 		
 		// store goal to warp
-		GoalsToWarp.Emplace(Goal->Name, InTargetSkeleton.RetargetGlobalPose[GoalBoneIndex]);
+		GoalsToWarp.Emplace(Goal->Name, TargetGlobalRetargetPose[GoalBoneIndex]);
 	}
 
 	bIsInitialized = !GoalsToWarp.IsEmpty();
@@ -270,12 +271,13 @@ void FIKRetargetStrideWarpingOp::Run(
 	case EWarpingDirectionSource::RootBone:
 		{
 			const FTargetSkeleton& TargetSkeleton = InProcessor.GetTargetSkeleton();
+			const TArray<FTransform>& TargetRetargetPose = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
 			// use the root bone
-			InitialBodyPosition = TargetSkeleton.RetargetGlobalPose[0].GetTranslation();
+			InitialBodyPosition = TargetRetargetPose[0].GetTranslation();
 			CurrentBodyPosition = TargetSkeleton.OutputGlobalPose[0].GetTranslation();
 
 			// get the forward vectors of the root bone
-			const FQuat DeltaRotation = TargetSkeleton.RetargetGlobalPose[0].GetRotation() * TargetSkeleton.OutputGlobalPose[0].GetRotation().Inverse();
+			const FQuat DeltaRotation = TargetRetargetPose[0].GetRotation() * TargetSkeleton.OutputGlobalPose[0].GetRotation().Inverse();
 			FVector ForwardOrig = Settings.GetAxisVector(Settings.ForwardDirection);
 			FVector ForwardCurrent = DeltaRotation.RotateVector(ForwardOrig);
 
