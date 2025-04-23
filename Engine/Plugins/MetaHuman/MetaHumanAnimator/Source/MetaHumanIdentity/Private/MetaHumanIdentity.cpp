@@ -852,10 +852,10 @@ void UMetaHumanIdentity::HandleAutoRigServiceError(EMetaHumanServiceRequestResul
 			ErrorText = LOCTEXT("ARSServerLoginError", "Unable to log in successfully");
 			break;
 		case EMetaHumanServiceRequestResult::Timeout:
-			ErrorText = LOCTEXT("ARSServerLoginError", "Timeout on the Request to the MetaHuman Service");
+			ErrorText = LOCTEXT("ARSServerTimeoutError", "Timeout on the Request to the MetaHuman Service");
 			break;
 		case EMetaHumanServiceRequestResult::GatewayError:
-			ErrorText = LOCTEXT("ARSServerLoginError", "Gateway error when interacting with MetaHuman service");
+			ErrorText = LOCTEXT("ARSServerGatewayError", "Gateway error when interacting with MetaHuman service");
 			break;
 		default:
 			ErrorText = LOCTEXT("ARSUnknownError", "Unknown error while interacting with the MetaHuman Service");
