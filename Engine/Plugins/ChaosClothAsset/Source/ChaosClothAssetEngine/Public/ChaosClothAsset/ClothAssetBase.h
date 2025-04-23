@@ -260,6 +260,16 @@ public:
 
 	void SetHasVertexColors(bool InbHasVertexColors);
 
+#if WITH_EDITOR
+	/**
+	 * Export the graphical representation of this asset to a SkeletalMesh asset.
+	 * Includes skinning, but excludes all clothing simulation data since it isn't compatible with the Cloth Asset.
+	 * @param SkeletalMesh The empty skeletal mesh asset to be written to.
+	 * @return Whether the initialization of the skeletal mesh has succeeded or not.
+	 */
+	bool ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) const;
+#endif
+
 protected:
 	/** Reregister all components using this asset to reset the simulation in case anything has changed. */
 	void ReregisterComponents();

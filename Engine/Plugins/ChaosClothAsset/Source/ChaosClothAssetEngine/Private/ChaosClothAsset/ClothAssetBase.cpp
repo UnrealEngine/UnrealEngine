@@ -6,13 +6,15 @@
 #endif
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothComponent.h"
+#include "ChaosClothAsset/SkeletalMeshConverterClassProvider.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
-#include "Rendering/SkeletalMeshRenderData.h"
 #if WITH_EDITOR
+#include "Features/IModularFeatures.h"
 #include "Interfaces/ITargetPlatform.h"
 #endif
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 
@@ -483,6 +485,32 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bHasVertexColors = InbHasVertexColors;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+
+#if WITH_EDITOR
+bool UChaosClothAssetBase::ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) const
+{
+	using namespace UE::Chaos::ClothAsset;
+	using namespace UE::Geometry;
+
+	const TArray<IClothAssetSkeletalMeshConverterClassProvider*> ClassProviders =
+		IModularFeatures::Get().GetModularFeatureImplementations<IClothAssetSkeletalMeshConverterClassProvider>(IClothAssetSkeletalMeshConverterClassProvider::FeatureName);
+	if (const IClothAssetSkeletalMeshConverterClassProvider* const ClassProvider = ClassProviders.Num() ? ClassProviders[0] : nullptr)
+	{
+		if (const TSubclassOf<UClothAssetSkeletalMeshConverter> ClothAssetSkeletalMeshConverterClass = ClassProvider->GetClothAssetSkeletalMeshConverter())
+		{
+			if (UClothAssetSkeletalMeshConverter* const ClothAssetSkeletalMeshConverter = ClothAssetSkeletalMeshConverterClass->GetDefaultObject<UClothAssetSkeletalMeshConverter>())
+			{
+				return ClothAssetSkeletalMeshConverter->ExportToSkeletalMesh(*this, SkeletalMesh);
+			}
+		}
+	}
+	else
+	{
+		UE_LOG(LogChaosClothAsset, Error, TEXT("The export to SkeletalMesh has failed: Cannot find a SkeletalMesh converter. Make sure to enable the ChaosClothAssetEditor plugin."));
+	}
+	return false;
+}
+#endif  // #if WITH_EDITOR
 
 void UChaosClothAssetBase::ReregisterComponents()
 {

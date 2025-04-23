@@ -625,7 +625,13 @@ private:
 };
 
 
-void FClothPatternToDynamicMesh::Convert(const TSharedRef<const FManagedArrayCollection> ClothCollection, int32 PatternIndex, EClothPatternVertexType VertexDataType, UE::Geometry::FDynamicMesh3& MeshOut, bool bDisableAttributes)
+void FClothPatternToDynamicMesh::Convert(
+	const TSharedRef<const FManagedArrayCollection> ClothCollection,
+	int32 PatternIndex,
+	EClothPatternVertexType VertexDataType,
+	UE::Geometry::FDynamicMesh3& MeshOut,
+	bool bDisableAttributes,
+	int32 MaterialOffset)
 {
 	const FCollectionClothConstFacade ClothFacade(ClothCollection);
 
@@ -703,14 +709,42 @@ void FClothPatternToDynamicMesh::Convert(const TSharedRef<const FManagedArrayCol
 		MeshOut.EnableAttributes();
 		FClothPatternToDynamicMeshMappingSupport::AttachTriangleMappingData(PatternToDynamicMesh.ToSrcTriIDMap, MeshOut);
 	}
+
+	// Fix up any triangles without valid material IDs and apply material offset
+	if (VertexDataType == EClothPatternVertexType::Render && MaterialOffset != INDEX_NONE)
+	{
+		const TConstArrayView<FString> MaterialPaths = ClothFacade.GetRenderMaterialPathName();
+		int32 DefaultMaterialID = 0;
+		for (const int32 TriID : MeshOut.TriangleIndicesItr())
+		{
+			int32 MaterialID;
+			MeshOut.Attributes()->GetMaterialID()->GetValue(TriID, &MaterialID);
+			//const int32 MaterialID = MeshOut.Attributes()->GetMaterialID()->GetValue(TriID);
+			if (!MaterialPaths.IsValidIndex(MaterialID))
+			{
+				MeshOut.Attributes()->GetMaterialID()->SetValue(TriID, DefaultMaterialID);
+			}
+			else
+			{
+				MeshOut.Attributes()->GetMaterialID()->SetValue(TriID, MaterialID + MaterialOffset);
+			}
+		}
+	}
 }
 
-void FClothPatternToDynamicMesh::Convert(const UChaosClothAsset* ClothAssetMeshIn, int32 LODIndex, int32 PatternIndex, EClothPatternVertexType VertexDataType, UE::Geometry::FDynamicMesh3& MeshOut)
+void FClothPatternToDynamicMesh::Convert(
+	const UChaosClothAsset* ClothAssetMeshIn,
+	int32 LODIndex,
+	int32 PatternIndex,
+	EClothPatternVertexType VertexDataType,
+	UE::Geometry::FDynamicMesh3& MeshOut,
+	int32 MaterialOffset)
 {
 	const TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = ClothAssetMeshIn->GetClothCollections();
 	check(ClothCollections.IsValidIndex(LODIndex));
 
-	Convert(ClothCollections[LODIndex], PatternIndex, VertexDataType, MeshOut);
+	constexpr bool bDisableAttributes = false;
+	Convert(ClothCollections[LODIndex], PatternIndex, VertexDataType, MeshOut, bDisableAttributes, MaterialOffset);
 }
 
 }	// namespace UE::Chaos::ClothAsset
@@ -719,8 +753,24 @@ void FClothPatternToDynamicMesh::Convert(const UChaosClothAsset* ClothAssetMeshI
 
 namespace UE::Chaos::ClothAsset
 {
+void FClothPatternToDynamicMesh::Convert(
+	const TSharedRef<const FManagedArrayCollection> ClothCollection,
+	int32 PatternIndex,
+	EClothPatternVertexType VertexDataType,
+	UE::Geometry::FDynamicMesh3& MeshOut,
+	bool bDisableAttributes,
+	int32 MaterialOffset)
+{
+	// Conversion only supported with editor.
+	check(0);
+}
 
-void FClothAssetToDynamicMesh::Convert(const UChaosClothAsset* ClothAssetMeshIn, FDynamicMesh3& MeshOut, int32 LODIndex, int32 PatternIndex)
+void FClothPatternToDynamicMesh::Convert(
+	const UChaosClothAsset* ClothAssetMeshIn,
+	FDynamicMesh3& MeshOut,
+	int32 LODIndex,
+	int32 PatternIndex,
+	int32 MaterialOffset)
 {
 	// Conversion only supported with editor.
 	check(0);

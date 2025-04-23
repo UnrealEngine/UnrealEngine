@@ -2,6 +2,7 @@
 
 #pragma once 
 
+#include "Dataflow/DataflowFunctionProperty.h"
 #include "Dataflow/DataflowTerminalNode.h"
 #include "OutfitAssetTerminalNode.generated.h"
 
@@ -28,5 +29,9 @@ private:
 	/** Input outfit collection. */
 	UPROPERTY(Meta = (DataflowInput))
 	TObjectPtr<const UChaosOutfit> Outfit;
+
+	/** Export this outfit as a skeletal mesh asset. */
+	UPROPERTY(EditAnywhere, Category = "Outfit Asset Terminal", Meta = (ButtonImage = "Icons.Convert"))
+	FDataflowFunctionProperty ConvertToSkeletalMesh;
 };
 

@@ -31,7 +31,10 @@ public class ChaosClothAssetTools : ModuleRules
 				"ClothPainter",                 // For clothing asset exporter
 				"ClothingSystemRuntimeCommon",
 				"GeometryCore",					// For DynamicMesh conversion
+				"MeshConversion",
+				"MeshDescription",
 				"SkeletalMeshDescription",		// For FSkeletalMeshAttributes::DefaultSkinWeightProfileName
+				"SkeletalMeshUtilitiesCommon"           
 			}
 		);
 	}
