@@ -857,13 +857,13 @@ static uint32_t GPSOHarvestCount = 0;
 
 static NS::URL* PipelineCacheSaveLocation()
 {
-	NSString* path = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
-	if (!path)
+	NSString* dir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
+	if (!dir)
 	{
 		UE_LOG(LogMetal, Error, TEXT("Metal Pipeline Cache: Unable to find Documents folder"));
 	}
-	NSURL* url = [NSURL fileURLWithPath : [NSString stringWithFormat : @"%@/mtlarchive.bin", path] ];
-    NS::URL* NativeURL = NS::URL::fileURLWithPath(NS::String::string(url.absoluteString.UTF8String, NS::UTF8StringEncoding));
+	NSString* path = [dir stringByAppendingString : @"/mtlarchive.bin"];
+	NS::URL* NativeURL = NS::URL::fileURLWithPath(NS::String::string(path.UTF8String, NS::UTF8StringEncoding));
 	return NativeURL;
 }
 
