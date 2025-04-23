@@ -11,8 +11,11 @@
 #if WITH_EDITOR
 
 void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
+	const FMetaHumanPaletteItemPath& ItemPath,
 	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 	const FInstancedStruct& BuildInput,
+	TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 	FMetaHumanPaletteBuildCacheEntry& BuildCache,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
@@ -22,8 +25,11 @@ void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
 	FSharedEventRef Event;
 
 	BuildItem(
+		ItemPath,
 		WardrobeItem,
 		BuildInput,
+		SortedPinnedSlotSelections,
+		SortedItemsToExclude,
 		BuildCache,
 		Quality,
 		TargetPlatform,
@@ -41,13 +47,13 @@ void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
 bool UMetaHumanItemEditorPipeline::TryUnpackItemAssets(
 	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 	const FMetaHumanPaletteItemPath& BaseItemPath,
-	TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& ItemBuiltData,
+	TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& ItemBuiltData,
 	const FString& UnpackFolder,
 	const FTryUnpackObjectDelegate& TryUnpackObjectDelegate) const
 {
 	// TODO: Unpack sub-items first
 
-	for (const FMetaHumanGeneratedAssetMetadata& AssetMetadata : ItemBuiltData[BaseItemPath].BuiltData.Metadata)
+	for (const FMetaHumanGeneratedAssetMetadata& AssetMetadata : ItemBuiltData[BaseItemPath].Metadata)
 	{
 		if (!AssetMetadata.Object)
 		{

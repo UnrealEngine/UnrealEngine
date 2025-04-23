@@ -18,6 +18,7 @@
 
 
 class AActor;
+struct FMetaHumanPinnedSlotSelection;
 class UMetaHumanCharacterEditorPipeline;
 class UMetaHumanCharacterInstance;
 class UMetaHumanCharacterPipelineSpecification;
@@ -179,4 +180,16 @@ public:
 	 */
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const
 		PURE_VIRTUAL(UMetaHumanCharacterPipeline::GetSpecification, return NewObject<UMetaHumanCharacterPipelineSpecification>(););
+
+	/**
+	 * Takes a sorted list of selections and returns a view of any selections that relate to the filtered item or its sub-items.
+	 */
+	METAHUMANCHARACTERPALETTE_API static TArrayView<const FMetaHumanPinnedSlotSelection> FilterPinnedSlotSelectionsToItem(
+		TArrayView<const FMetaHumanPinnedSlotSelection> SortedSlotSelections, 
+		const FMetaHumanPaletteItemPath& FilteredItem);
+
+	/** Takes a sorted list of item paths and returns a view of any that include the filtered item. */
+	METAHUMANCHARACTERPALETTE_API static TArrayView<const FMetaHumanPaletteItemPath> FilterItemPaths(
+		TArrayView<const FMetaHumanPaletteItemPath> SortedItemPaths, 
+		const FMetaHumanPaletteItemPath& FilteredItem);
 };

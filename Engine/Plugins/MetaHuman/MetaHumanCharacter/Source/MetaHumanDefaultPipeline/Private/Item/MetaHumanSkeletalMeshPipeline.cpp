@@ -67,11 +67,13 @@ TSubclassOf<UMetaHumanItemEditorPipeline> UMetaHumanSkeletalMeshPipeline::GetEdi
 void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 	const FMetaHumanPaletteItemPath& BaseItemPath,
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-	const FInstancedStruct& BuildOutput,
+	const FMetaHumanPaletteBuiltData& ItemBuiltData,
 	const FInstancedStruct& AssemblyInput,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	const FOnAssemblyComplete& OnComplete) const
 {
+	const FInstancedStruct& BuildOutput = ItemBuiltData.ItemBuiltData[BaseItemPath].BuildOutput;
+
 	if (!AssemblyInput.GetPtr<FMetaHumanSkeletalMeshPipelineAssemblyInput>())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Assembly input not provided to SkeletalMesh pipeline during assembly");

@@ -125,6 +125,12 @@ public:
 	const TArray<FMetaHumanPipelineSlotSelectionData>& GetSlotSelectionData() const;
 
 	/** 
+	 * Formats the slot selections and overridden instance parameters stored in this instance to be
+	 * passed into a Collection build as pinned selections.
+	 */
+	TArray<FMetaHumanPinnedSlotSelection> ToPinnedSlotSelections() const;
+
+	/** 
 	 * Returns the Instance Parameters produced by the last assembly and their original values.
 	 * 
 	 * Instance Parameters are values that can be set after assembly, such as material parameters.

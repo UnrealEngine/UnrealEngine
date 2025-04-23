@@ -17,8 +17,11 @@ UMetaHumanGroomEditorPipeline::UMetaHumanGroomEditorPipeline()
 }
 
 void UMetaHumanGroomEditorPipeline::BuildItem(
+	const FMetaHumanPaletteItemPath& ItemPath,
 	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 	const FInstancedStruct& BuildInput,
+	TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 	FMetaHumanPaletteBuildCacheEntry& BuildCache,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
@@ -45,8 +48,9 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 
 	const FMetaHumanGroomPipelineBuildInput& GroomBuildInput = BuildInput.Get<FMetaHumanGroomPipelineBuildInput>();
 
-	FMetaHumanPaletteBuiltData BuiltData;
-	FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = BuiltData.PaletteBuiltData.BuildOutput.InitializeAs<FMetaHumanGroomPipelineBuildOutput>();
+	FMetaHumanPaletteBuiltData BuiltDataResult;
+	FMetaHumanPipelineBuiltData& GroomBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
+	FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.InitializeAs<FMetaHumanGroomPipelineBuildOutput>();
 
 	for (const TObjectPtr<USkeletalMesh>& Mesh : GroomBuildInput.BindingMeshes)
 	{
@@ -55,7 +59,8 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 			// TODO: Read/write build cache here
 
 			UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
-			BuiltData.PaletteBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
+
+			GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
 
 			CharacterBinding->SetTargetSkeletalMesh(Mesh);
 							
@@ -71,7 +76,7 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 		}
 	}
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuiltData));
+	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanGroomEditorPipeline::GetSpecification() const

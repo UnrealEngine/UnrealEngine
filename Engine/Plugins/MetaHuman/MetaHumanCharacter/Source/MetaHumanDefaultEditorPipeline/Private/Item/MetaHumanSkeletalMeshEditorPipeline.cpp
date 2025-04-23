@@ -17,8 +17,11 @@ UMetaHumanSkeletalMeshEditorPipeline::UMetaHumanSkeletalMeshEditorPipeline()
 }
 
 void UMetaHumanSkeletalMeshEditorPipeline::BuildItem(
+	const FMetaHumanPaletteItemPath& ItemPath,
 	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 	const FInstancedStruct& BuildInput,
+	TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 	FMetaHumanPaletteBuildCacheEntry& BuildCache,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
@@ -43,12 +46,13 @@ void UMetaHumanSkeletalMeshEditorPipeline::BuildItem(
 		return;
 	}
 
-	FMetaHumanPaletteBuiltData BuiltData;
-	FMetaHumanSkeletalMeshPipelineBuildOutput& SkeletalMeshBuildOutput = BuiltData.PaletteBuiltData.BuildOutput.InitializeAs<FMetaHumanSkeletalMeshPipelineBuildOutput>();
+	FMetaHumanPaletteBuiltData BuiltDataResult;
+	FMetaHumanPipelineBuiltData& SkeletalMeshBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
+	FMetaHumanSkeletalMeshPipelineBuildOutput& SkeletalMeshBuildOutput = SkeletalMeshBuiltData.BuildOutput.InitializeAs<FMetaHumanSkeletalMeshPipelineBuildOutput>();
 
 	// This pipeline only updates the material, nothing to do here at the moment.
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuiltData));
+	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanSkeletalMeshEditorPipeline::GetSpecification() const

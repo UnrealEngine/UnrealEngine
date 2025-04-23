@@ -8,7 +8,7 @@
 void UMetaHumanItemPipeline::AssembleItemSynchronous(
 	const FMetaHumanPaletteItemPath& BaseItemPath,
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-	const FInstancedStruct& BuildOutput,
+	const FMetaHumanPaletteBuiltData& ItemBuiltData,
 	const FInstancedStruct& AssemblyInput,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	FMetaHumanAssemblyOutput& OutAssemblyOutput) const
@@ -18,7 +18,7 @@ void UMetaHumanItemPipeline::AssembleItemSynchronous(
 	AssembleItem(
 		BaseItemPath,
 		SlotSelections,
-		BuildOutput,
+		ItemBuiltData,
 		AssemblyInput,
 		OuterForGeneratedObjects,
 		FOnAssemblyComplete::CreateLambda(

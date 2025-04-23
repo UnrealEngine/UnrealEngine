@@ -152,7 +152,8 @@ void UMetaHumanDefaultEditorPipelineBase::PostEditChangeProperty(struct FPropert
 void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	TNotNull<const UMetaHumanCollection*> CharacterPalette,
 	TNotNull<UObject*> OuterForGeneratedAssets,
-	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
+	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
+	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 	const FInstancedStruct& BuildInput,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
@@ -201,9 +202,11 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
 		{
 			UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
+			const FMetaHumanPaletteItemPath ItemPath(Item.GetItemKey());
 
 			if (Item.SlotName == NAME_None
-				|| !PrincipalAsset)
+				|| !PrincipalAsset
+				|| SortedItemsToExclude.Contains(ItemPath))
 			{
 				continue;
 			}
@@ -238,8 +241,8 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				return;
 			}
 
-			FMetaHumanPipelineBuiltDataForSlot ItemBuiltData;
-			FInstancedStruct& BuildOutput = ItemBuiltData.BuiltData.BuildOutput;
+			FMetaHumanPipelineBuiltData ItemBuiltData;
+			FInstancedStruct& BuildOutput = ItemBuiltData.BuildOutput;
 			ItemBuiltData.SlotName = RealSlotName.GetValue();
 
 			if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
@@ -392,7 +395,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		}
 
 		// Groom slots are processed in a second pass, so that bindings can be generated for each Character
-		ProcessGroomAndClothSlots(CharacterPalette, BuiltData, Quality, TargetPlatform, OuterForGeneratedAssets);
+		ProcessGroomAndClothSlots(CharacterPalette, BuiltData, SortedPinnedSlotSelections, SortedItemsToExclude, Quality, TargetPlatform, OuterForGeneratedAssets);
 	}
 
 	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, BuiltData);
@@ -528,14 +531,19 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& T
 void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 	TNotNull<const UMetaHumanCollection*> CharacterCollection, 
 	TSharedRef<FMetaHumanCollectionBuiltData> BuiltData,
+	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
+	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedAssets) const
 {
 	for (const FMetaHumanCharacterPaletteItem& Item : CharacterCollection->GetItems())
 	{
+		const FMetaHumanPaletteItemPath ItemPath(Item.GetItemKey());
+
 		if (Item.SlotName == NAME_None
-			|| !Item.WardrobeItem)
+			|| !Item.WardrobeItem
+			|| SortedItemsToExclude.Contains(ItemPath))
 		{
 			continue;
 		}
@@ -551,7 +559,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 		}
 
 		const UMetaHumanItemPipeline* ItemPipeline = nullptr;
-		static_cast<void>(CharacterCollection->TryResolveItemPipeline(FMetaHumanPaletteItemPath(Item.GetItemKey()), ItemPipeline));
+		static_cast<void>(CharacterCollection->TryResolveItemPipeline(ItemPath, ItemPipeline));
 
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 
@@ -620,12 +628,12 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 			FInstancedStruct BuildInput;
 			FMetaHumanGroomPipelineBuildInput& GroomBuildInput = BuildInput.InitializeAs<FMetaHumanGroomPipelineBuildInput>();
-			for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& Pair : BuiltData->PaletteBuiltData.ItemBuiltData)
+			for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& Pair : BuiltData->PaletteBuiltData.ItemBuiltData)
 			{
 				if (Pair.Key.IsDirectChildPathOf(FMetaHumanPaletteItemPath::Collection)
 					&& Pair.Value.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 				{
-					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = Pair.Value.BuiltData.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
+					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = Pair.Value.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
 
 					if (CharacterOutputStruct.GeneratedAssets.FaceMesh)
 					{
@@ -634,21 +642,29 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				}
 			}
 
-			FMetaHumanPaletteBuildCacheEntry BuildCache;// TODO = CharacterCollection->ItemBuildCache.FindOrAdd(FMetaHumanPaletteItemPath(Item.GetItemKey()));
+			FMetaHumanPaletteBuildCacheEntry BuildCache;// TODO = CharacterCollection->ItemBuildCache.FindOrAdd(ItemPath);
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
+			const TArrayView<const FMetaHumanPinnedSlotSelection> PinnedSlotSelectionsForItem = 
+				UMetaHumanCharacterPipeline::FilterPinnedSlotSelectionsToItem(SortedPinnedSlotSelections, ItemPath);
+
+			const TArrayView<const FMetaHumanPaletteItemPath> ItemsToExcludeForItem = UMetaHumanCharacterPipeline::FilterItemPaths(SortedItemsToExclude, ItemPath);
+
 			ItemEditorPipeline->BuildItemSynchronous(
+				ItemPath,
 				Item.WardrobeItem,
 				BuildInput,
+				PinnedSlotSelectionsForItem,
+				ItemsToExcludeForItem,
 				BuildCache,
 				Quality,
 				TargetPlatform,
 				OuterForGeneratedAssets,
 				ItemBuiltData);
 
-			if (ItemBuiltData.IsValidItemOutput())
+			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
 			{
-				if (!ItemBuiltData.PaletteBuiltData.BuildOutput.GetScriptStruct()->IsChildOf(ItemOutputStruct))
+				if (!ItemBuiltData.ItemBuiltData[ItemPath].BuildOutput.GetScriptStruct()->IsChildOf(ItemOutputStruct))
 				{
 					// The item produced a struct that isn't compatible with the struct its 
 					// specification said it would produce.
@@ -660,7 +676,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					continue;
 				}
 
-				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(FMetaHumanPaletteItemPath(Item.GetItemKey()), Item.SlotName, MoveTemp(ItemBuiltData));
+				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
 			}
 		}
 		else if (UChaosClothAssetBase* ClothAsset = Cast<UChaosClothAssetBase>(PrincipalAsset))
@@ -683,7 +699,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			}
 
 			// Generate a fitted version of this cloth for each Character
-			for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& Pair : BuiltData->PaletteBuiltData.ItemBuiltData)
+			for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& Pair : BuiltData->PaletteBuiltData.ItemBuiltData)
 			{
 				if (!Pair.Key.IsDirectChildPathOf(FMetaHumanPaletteItemPath::Collection)
 					|| Pair.Value.SlotName != UE::MetaHuman::CharacterPipelineSlots::Character)
@@ -691,7 +707,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					continue;
 				}
 
-				const FMetaHumanCharacterPartOutput& CharacterOutputStruct = Pair.Value.BuiltData.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
+				const FMetaHumanCharacterPartOutput& CharacterOutputStruct = Pair.Value.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
 
 				const UMetaHumanOutfitEditorPipeline* OutfitEditorPipeline = Cast<UMetaHumanOutfitEditorPipeline>(ItemEditorPipeline);
 
@@ -778,9 +794,9 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				ClothOutputStruct.CharacterFittedCloth.Add(Pair.Key.GetPathEntry(0), ClothForCharacter);
 			}
 
-			FMetaHumanPipelineBuiltDataForSlot& ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()));
+			FMetaHumanPipelineBuiltData& ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()));
 			ItemBuildOutput.SlotName = Item.SlotName;
-			ItemBuildOutput.BuiltData.BuildOutput = MoveTemp(PartOutput);
+			ItemBuildOutput.BuildOutput = MoveTemp(PartOutput);
 		}
 	}
 }
@@ -790,8 +806,9 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
 	FMetaHumanCollectionBuiltData& CollectionBuiltData,
 	const FOnUnpackComplete& OnComplete) const
 {
+	// TODO: UnpackCollectionAssets should use the existing built data instead of doing its own build
+
 	Collection->Build(
-		TArray<FMetaHumanPaletteItemPath>(),
 		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Production,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
@@ -800,7 +817,8 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
 			&UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked,
 			TWeakObjectPtr<UMetaHumanCollection>(Collection),
 			TNotNull<FMetaHumanCollectionBuiltData*>(&CollectionBuiltData),
-			OnComplete));
+			OnComplete),
+		Collection->GetDefaultInstance()->ToPinnedSlotSelections());
 }
 
 void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
@@ -825,7 +843,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 	// assets to the same path.
 	TSet<FString> UnpackedAssetPaths;
 
-	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& Item : CollectionBuiltData->PaletteBuiltData.ItemBuiltData)
+	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& Item : CollectionBuiltData->PaletteBuiltData.ItemBuiltData)
 	{
 		// Only process items directly owned by the collection, i.e. not sub-items
 		if (!Item.Key.IsDirectChildPathOf(FMetaHumanPaletteItemPath::Collection))
@@ -833,7 +851,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 			continue;
 		}
 
-		if (const FMetaHumanCharacterPartOutput* CharacterPart = Item.Value.BuiltData.BuildOutput.GetPtr<FMetaHumanCharacterPartOutput>())
+		if (const FMetaHumanCharacterPartOutput* CharacterPart = Item.Value.BuildOutput.GetPtr<FMetaHumanCharacterPartOutput>())
 		{
 			// TODO: It seems that reporting progress is causing a crash when exporting to UEFN since it causes a redraw
 			// FScopedSlowTask UnpackSlowTask(CharacterPart->GeneratedAssets.Metadata.Num(), LOCTEXT("UnpackingCharacterItemsTask", "Unpacking Character Assets"));
@@ -899,7 +917,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 				}
 			}
 		}
-		else if (const FMetaHumanClothPartOutput* ClothPart = Item.Value.BuiltData.BuildOutput.GetPtr<FMetaHumanClothPartOutput>())
+		else if (const FMetaHumanClothPartOutput* ClothPart = Item.Value.BuildOutput.GetPtr<FMetaHumanClothPartOutput>())
 		{
 			FScopedSlowTask UnpackSlowTask(ClothPart->CharacterFittedCloth.Num(), LOCTEXT("UnpackingClothAssets", "Unpacking Cloth Assets"));
 			UnpackSlowTask.MakeDialog();

@@ -84,6 +84,31 @@ bool FMetaHumanPaletteItemPath::IsDirectChildPathOf(const FMetaHumanPaletteItemP
 	return ParentItems.Last() == ParentPath.Item;
 }
 
+bool FMetaHumanPaletteItemPath::IsEqualOrChildPathOf(const FMetaHumanPaletteItemPath& ParentPath) const
+{
+	if (ParentPath.IsEmpty())
+	{
+		// All paths are equal to or children of the empty path
+		return true;
+	}
+
+	if (ParentPath.GetNumPathEntries() > GetNumPathEntries())
+	{
+		// Parent path is longer, so it can't be equal or a parent of this path
+		return false;
+	}
+
+	for (int32 Index = 0; Index < ParentPath.GetNumPathEntries(); Index++)
+	{
+		if (ParentPath.GetPathEntry(Index) != GetPathEntry(Index))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void FMetaHumanPaletteItemPath::Append(const FMetaHumanPaletteItemPath& PathToAppend)
 {
 	if (PathToAppend.IsEmpty())
@@ -118,4 +143,57 @@ FString FMetaHumanPaletteItemPath::ToDebugString() const
 	const FString ParentPath = FString::JoinBy(ParentItems, TEXT("."), &FMetaHumanPaletteItemKey::ToDebugString);
 	
 	return ParentPath + TEXT(".") + Item.ToDebugString();
+}
+
+int32 FMetaHumanPaletteItemPath::Compare(const FMetaHumanPaletteItemPath& Other) const
+{
+	const int32 ThisNumEntries = GetNumPathEntries();
+	const int32 OtherNumEntries = Other.GetNumPathEntries();
+
+	if (ThisNumEntries > OtherNumEntries)
+	{
+		// Shorter paths are always "less" than longer paths
+		return 1;
+	}
+
+	// We now know that ThisNumEntries <= OtherNumEntries, so it's safe to iterate up to 
+	// ThisNumEntries on both.
+
+	for (int32 Index = 0; Index < ThisNumEntries; Index++)
+	{
+		const FMetaHumanPaletteItemKey ThisEntry = GetPathEntry(Index);
+		const FMetaHumanPaletteItemKey OtherEntry = Other.GetPathEntry(Index);
+
+		if (ThisEntry < OtherEntry)
+		{
+			return -1;
+		}
+
+		if (ThisEntry != OtherEntry)
+		{
+			// ThisEntry > OtherEntry
+			return 1;
+		}
+
+		// ThisEntry == OtherEntry
+	}
+
+	// The two paths are equal up to ThisNumEntries.
+	//
+	// If they're the same length, the paths are equal. Otherwise, the Other path must be longer
+	// and is therefore "more" than this path.
+	
+	if (ThisNumEntries == OtherNumEntries)
+	{
+		return 0;
+	}
+	else
+	{
+		return 1;
+	}
+}
+
+bool operator<(const FMetaHumanPaletteItemPath& A, const FMetaHumanPaletteItemPath& B)
+{
+	return A.Compare(B) < 0;
 }

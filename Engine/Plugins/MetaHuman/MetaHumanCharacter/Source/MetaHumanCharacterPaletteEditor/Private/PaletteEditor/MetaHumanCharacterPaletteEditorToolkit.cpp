@@ -282,7 +282,6 @@ void FMetaHumanCharacterPaletteEditorToolkit::Build()
 	}
 
 	Collection->Build(
-		TArray<FMetaHumanPaletteItemPath>(),
 		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Production,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),

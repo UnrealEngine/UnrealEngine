@@ -1298,11 +1298,11 @@ void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 	}
 
 	MetaHumanCharacter->GetMutableInternalCollection()->Build(
-		TArray<FMetaHumanPaletteItemPath>(),
 		BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollection::FOnBuildComplete());
+		UMetaHumanCollection::FOnBuildComplete(),
+		MetaHumanCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections());
 }
 
 #undef LOCTEXT_NAMESPACE

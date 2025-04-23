@@ -45,6 +45,15 @@ struct FMetaHumanPipelineBuiltData
 	GENERATED_BODY()
 
 public:
+	/** 
+	 * If this is an item, SlotName is the real slot in the parent pipeline that this item was 
+	 * built for.
+	 * 
+	 * This property is ignored for Collection build output.
+	 */
+	UPROPERTY()
+	FName SlotName;
+
 	UPROPERTY()
 	FInstancedStruct BuildOutput;
 
@@ -52,20 +61,6 @@ public:
 	UPROPERTY()
 	TArray<FMetaHumanGeneratedAssetMetadata> Metadata;
 #endif
-};
-
-/** FMetaHumanPipelineBuiltData with an extra annotation to say which slot it was built for */
-USTRUCT()
-struct FMetaHumanPipelineBuiltDataForSlot
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
-	FName SlotName;
-
-	UPROPERTY()
-	FMetaHumanPipelineBuiltData BuiltData;
 };
 
 /** 
@@ -77,23 +72,41 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteBuiltData
 	GENERATED_BODY()
 
 public:
-	/** Returns true if this built data has been populated from a successful build */
-	bool IsValidCollectionOutput() const;
-	bool IsValidItemOutput() const;
+	/** Returns true if there is any build output for this specific item */
+	bool HasBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
 
+	/** 
+	 * Returns true if this struct contains *only* the build output for the given item and its 
+	 * sub-items. 
+	 * 
+	 * This is used to validate the output of item pipelines.
+	 */
+	bool ContainsOnlyValidBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
+
+#if WITH_EDITOR
+	/**
+	 * Move the build output from an item into this struct.
+	 * 
+	 * Call ContainsOnlyValidBuildOutputForItem on the source data first, to ensure it's valid.
+	 * Passing invalid source data into this function will cause an assertion to fail.
+	 */
 	void IntegrateItemBuiltData(const FMetaHumanPaletteItemPath& SourceItemPath, FName SourceItemSlotName, FMetaHumanPaletteBuiltData&& SourceItemBuiltData);
-
-	/** The built data for the palette itself, if any. */
-	UPROPERTY()
-	FMetaHumanPipelineBuiltData PaletteBuiltData;
+#endif // WITH_EDITOR
 
 	/** 
 	 * The built data for each item in the palette, including items nested within other items.
 	 * 
-	 * The key is the path to the item from this palette.
+	 * The key is the path to the item *from the owning Collection*. In other words, it's the 
+	 * absolute path to the item, rather than the relative path from this palette.
+	 * 
+	 * The output for the Collection itself is stored with the empty item path as the key. SlotName
+	 * will be ignored for this entry.
+	 * 
+	 * In future, we will improve the encapsulation of item built data by making this private and
+	 * only allowing an item's pipeline to access data belonging to that item.
 	 */
 	UPROPERTY()
-	TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot> ItemBuiltData;
+	TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData> ItemBuiltData;
 };
 
 /** Caches data that is expensive to rebuild */

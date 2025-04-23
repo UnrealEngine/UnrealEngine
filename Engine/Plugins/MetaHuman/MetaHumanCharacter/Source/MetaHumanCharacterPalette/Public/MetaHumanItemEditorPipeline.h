@@ -13,6 +13,7 @@
 struct FInstancedStruct;
 struct FMetaHumanPaletteBuildCacheEntry;
 struct FMetaHumanPaletteBuiltData;
+struct FMetaHumanPinnedSlotSelection;
 class UMetaHumanItemPipeline;
 
 /**
@@ -35,10 +36,20 @@ public:
 	 * 
 	 * Can only be called from a Collection or Item pipeline. Items can't be built by themselves,
 	 * they need to be hosted by a Collection.
+	 * 
+	 * SortedPinnedSlotSelections will be filtered to only include this item and its sub-items. If
+	 * this item is pinned, it will be in SortedPinnedSlotSelections.
+	 * 
+	 * SortedItemsToExclude will be filtered to only include sub-items of this item. If this item
+	 * is excluded, BuildItem won't be called at all, so there is no need to search 
+	 * SortedItemsToExclude for this item.
 	 */
 	virtual void BuildItem(
+		const FMetaHumanPaletteItemPath& ItemPath,
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FInstancedStruct& BuildInput,
+		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
@@ -47,8 +58,11 @@ public:
 		PURE_VIRTUAL(UMetaHumanItemEditorPipeline::BuildItem,);
 
 	METAHUMANCHARACTERPALETTE_API virtual void BuildItemSynchronous(
+		const FMetaHumanPaletteItemPath& ItemPath,
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FInstancedStruct& BuildInput,
+		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
@@ -66,7 +80,7 @@ public:
 	METAHUMANCHARACTERPALETTE_API virtual bool TryUnpackItemAssets(
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FMetaHumanPaletteItemPath& BaseItemPath,
-		TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& ItemBuiltData,
+		TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& ItemBuiltData,
 		const FString& UnpackFolder,
 		const FTryUnpackObjectDelegate& TryUnpackObjectDelegate) const;
 

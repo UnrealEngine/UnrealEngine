@@ -2620,14 +2620,12 @@ void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHum
 	}
 
 	Collection->Build(
-		TArray<FMetaHumanPaletteItemPath>(),
 		BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollection::FOnBuildComplete());
 
 	Collection->GetMutableDefaultInstance()->Assemble();
-
 }
 
 
@@ -4022,7 +4020,6 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	}
 	
 	OutCollection->Build(
-		TArray<FMetaHumanPaletteItemPath>(),
 		BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),

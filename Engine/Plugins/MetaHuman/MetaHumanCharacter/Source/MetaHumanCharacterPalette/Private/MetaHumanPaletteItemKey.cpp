@@ -129,3 +129,14 @@ bool operator!=(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKe
 {
 	return !(A == B);
 }
+
+bool operator<(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKey& B)
+{
+	if (A.PrincipalAssetOrExternalWardrobeItem.ToSoftObjectPath().FastLess(B.PrincipalAssetOrExternalWardrobeItem.ToSoftObjectPath()))
+	{
+		return true;
+	}
+
+	return A.PrincipalAssetOrExternalWardrobeItem == B.PrincipalAssetOrExternalWardrobeItem
+		&& A.Variation.CompareIndexes(B.Variation) < 0;
+}

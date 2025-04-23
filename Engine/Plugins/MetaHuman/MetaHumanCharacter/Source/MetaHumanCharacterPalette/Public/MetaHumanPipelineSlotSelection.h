@@ -33,6 +33,16 @@ public:
 	friend bool operator==(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
 	friend bool operator!=(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
 
+	/** 
+	 * Define less-than for sorting by item path.
+	 * 
+	 * Only if the full item path is equal will SlotName be compared.
+	 * 
+	 * This operator is designed for fast sorting at runtime and may not give the same results in
+	 * different instances of the engine.
+	 */
+	METAHUMANCHARACTERPALETTE_API friend bool operator<(const FMetaHumanPipelineSlotSelection& A, const FMetaHumanPipelineSlotSelection& B);
+
 	/** Returns the full path to the selected item */
 	FMetaHumanPaletteItemPath GetSelectedItemPath() const;
 

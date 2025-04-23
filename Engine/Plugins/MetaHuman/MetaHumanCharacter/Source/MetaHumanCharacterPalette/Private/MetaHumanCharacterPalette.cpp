@@ -19,44 +19,66 @@
 #include "Misc/PackageName.h"
 #endif
 
-bool FMetaHumanPaletteBuiltData::IsValidCollectionOutput() const
-{
-	// Collections are not obliged to produce their own build output
-	return PaletteBuiltData.BuildOutput.IsValid()
-		|| ItemBuiltData.Num() > 0;
-}
-
-bool FMetaHumanPaletteBuiltData::IsValidItemOutput() const
+bool FMetaHumanPaletteBuiltData::HasBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const
 {
 	// Items must produce their own build output
-	return PaletteBuiltData.BuildOutput.IsValid();
+	const FMetaHumanPipelineBuiltData* BuiltData = ItemBuiltData.Find(ItemPath);
+	if (!BuiltData)
+	{
+		return false;
+	}
+
+	return BuiltData->BuildOutput.IsValid();
 }
 
-void FMetaHumanPaletteBuiltData::IntegrateItemBuiltData(const FMetaHumanPaletteItemPath& SourceItemPath, FName SourceItemSlotName, FMetaHumanPaletteBuiltData&& SourceItemBuiltData)
+bool FMetaHumanPaletteBuiltData::ContainsOnlyValidBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const
 {
-	if (!SourceItemBuiltData.IsValidItemOutput())
+	if (!ItemBuiltData.Contains(ItemPath))
 	{
-		return;
+		// Items must produce build output for themselves
+		return false;
 	}
 
-	// Integrate main item output
+	for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& Pair : ItemBuiltData)
 	{
-		FMetaHumanPipelineBuiltDataForSlot& Value = ItemBuiltData.Add(SourceItemPath);
-		Value.SlotName = SourceItemSlotName;
-		Value.BuiltData = MoveTemp(SourceItemBuiltData.PaletteBuiltData);
+		if (!Pair.Key.IsEqualOrChildPathOf(ItemPath))
+		{
+			// Items may not produce build output for items outside of their own path
+			return false;
+		}
+
+		if (Pair.Value.SlotName == NAME_None
+			&& Pair.Key != ItemPath)
+		{
+			// Invalid slot name for item
+			//
+			// The base item is allowed to have an empty slot name, because the item pipeline
+			// doesn't know which slot the item is in.
+			return false;
+		}
+
+		if (!Pair.Value.BuildOutput.IsValid())
+		{
+			// Build output struct must be valid
+			return false;
+		}
 	}
 
-	// Integrate sub-item output
-	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& Pair : SourceItemBuiltData.ItemBuiltData)
-	{
-		FMetaHumanPaletteItemPath NewPath = SourceItemPath;
-		NewPath.Append(Pair.Key);
-
-		ItemBuiltData.Add(NewPath, MoveTemp(Pair.Value));
-	}
+	return true;
 }
 
 #if WITH_EDITOR
+
+void FMetaHumanPaletteBuiltData::IntegrateItemBuiltData(const FMetaHumanPaletteItemPath& SourceItemPath, FName SourceItemSlotName, FMetaHumanPaletteBuiltData&& SourceItemBuiltData)
+{
+	check(SourceItemBuiltData.ContainsOnlyValidBuildOutputForItem(SourceItemPath));
+
+	FMetaHumanPipelineBuiltData& ItemOwnBuiltData = SourceItemBuiltData.ItemBuiltData.FindChecked(SourceItemPath);
+	// The item pipeline doesn't know which slot the item is in, so we write that here.
+	ItemOwnBuiltData.SlotName = SourceItemSlotName;
+
+	ItemBuiltData.Append(MoveTemp(SourceItemBuiltData.ItemBuiltData));
+}
 
 bool UMetaHumanCharacterPalette::TryAddItem(const FMetaHumanCharacterPaletteItem& NewItem)
 {

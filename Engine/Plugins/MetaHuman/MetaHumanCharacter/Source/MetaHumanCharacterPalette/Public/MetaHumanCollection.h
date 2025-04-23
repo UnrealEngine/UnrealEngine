@@ -5,6 +5,7 @@
 #include "MetaHumanCharacterPalette.h"
 
 #include "MetaHumanCharacterEditorPipeline.h"
+#include "MetaHumanPinnedSlotSelection.h"
 
 #include "MetaHumanCollection.generated.h"
 
@@ -54,6 +55,9 @@ public:
 	UPROPERTY()
 	FMetaHumanPaletteBuiltData PaletteBuiltData;
 
+	UPROPERTY()
+	TArray<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections;
+
 	/** The level of quality this data was built for */
 	UPROPERTY()
 	EMetaHumanCharacterPaletteBuildQuality Quality = EMetaHumanCharacterPaletteBuildQuality::Production;
@@ -83,11 +87,12 @@ public:
 	
 	/** Builds the collection so that Character Instances can assemble characters from it */
 	void Build(
-		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
 		const FInstancedStruct& BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
-		const FOnBuildComplete& OnComplete);
+		const FOnBuildComplete& OnComplete,
+		const TArray<FMetaHumanPinnedSlotSelection>& PinnedSlotSelections = TArray<FMetaHumanPinnedSlotSelection>(),
+		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude = TArray<FMetaHumanPaletteItemPath>());
 
 	/**
 	 * Moves any built assets stored within this Collection to their own asset packages, making them

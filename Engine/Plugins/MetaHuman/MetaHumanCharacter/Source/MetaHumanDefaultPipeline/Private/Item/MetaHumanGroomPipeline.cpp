@@ -67,11 +67,13 @@ TSubclassOf<UMetaHumanItemEditorPipeline> UMetaHumanGroomPipeline::GetEditorPipe
 void UMetaHumanGroomPipeline::AssembleItem(
 	const FMetaHumanPaletteItemPath& BaseItemPath,
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-	const FInstancedStruct& BuildOutput,
+	const FMetaHumanPaletteBuiltData& ItemBuiltData,
 	const FInstancedStruct& AssemblyInput,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	const FOnAssemblyComplete& OnComplete) const
 {
+	const FInstancedStruct& BuildOutput = ItemBuiltData.ItemBuiltData[BaseItemPath].BuildOutput;
+
 	if (!BuildOutput.GetPtr<FMetaHumanGroomPipelineBuildOutput>())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Build output not provided to Groom pipeline during assembly");

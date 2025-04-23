@@ -71,6 +71,8 @@ public:
 
 	METAHUMANCHARACTERPALETTE_API friend bool operator==(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKey& B);
 	METAHUMANCHARACTERPALETTE_API friend bool operator!=(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKey& B);
+	// A fast less-than operator that is not guaranteed to return the same result across engine instances.
+	METAHUMANCHARACTERPALETTE_API friend bool operator<(const FMetaHumanPaletteItemKey& A, const FMetaHumanPaletteItemKey& B);
 
 	/** 
 	 * A name used to disambiguate items that reference the same asset or wardrobe item.

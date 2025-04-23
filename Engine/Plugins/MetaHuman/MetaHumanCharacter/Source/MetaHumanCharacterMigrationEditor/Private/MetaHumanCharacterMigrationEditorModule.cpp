@@ -368,11 +368,11 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	UMetaHumanCollection* Collection = Character->GetMutableInternalCollection();
 
 	Collection->Build(
-		TArray<FMetaHumanPaletteItemPath>(),
 		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Production,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollection::FOnBuildComplete());
+		UMetaHumanCollection::FOnBuildComplete(),
+		Collection->GetDefaultInstance()->ToPinnedSlotSelections());
 
 	UpdateWardrobe(Character, MigrationInfo, SlotSelections);
 

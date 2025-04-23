@@ -516,11 +516,11 @@ protected:
 		}
 
 		Collection->Build(
-			TArray<FMetaHumanPaletteItemPath>(),
 			BuildInput,
 			EMetaHumanCharacterPaletteBuildQuality::Preview,
 			GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-			UMetaHumanCollection::FOnBuildComplete());
+			UMetaHumanCollection::FOnBuildComplete(),
+			Collection->GetDefaultInstance()->ToPinnedSlotSelections());
 			
 		Collection->GetMutableDefaultInstance()->Assemble();
 	}

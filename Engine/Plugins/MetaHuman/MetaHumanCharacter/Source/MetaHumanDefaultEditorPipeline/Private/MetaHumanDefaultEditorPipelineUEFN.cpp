@@ -330,7 +330,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 			continue;
 		}
 
-		const FMetaHumanPipelineBuiltDataForSlot* ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(Item.GetItemKey()));
+		const FMetaHumanPipelineBuiltData* ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(Item.GetItemKey()));
 		if (!ItemBuildOutput)
 		{
 			continue;
@@ -339,7 +339,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 		if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 		{
 			// Save all generated assets since we are targeting UEFN and the plugin will get unloaded
-			const FMetaHumanCharacterPartOutput& CharacterOutputStruct = ItemBuildOutput->BuiltData.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
+			const FMetaHumanCharacterPartOutput& CharacterOutputStruct = ItemBuildOutput->BuildOutput.Get<FMetaHumanCharacterPartOutput>();
 
 			FScopedSlowTask SavingPackagesTask(CharacterOutputStruct.GeneratedAssets.Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
 			SavingPackagesTask.MakeDialog();
@@ -369,17 +369,17 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 		}
 		else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
 		{
-			const FMetaHumanMeshPartOutput& MeshOutputStruct = ItemBuildOutput->BuiltData.BuildOutput.Get<FMetaHumanMeshPartOutput>();
+			const FMetaHumanMeshPartOutput& MeshOutputStruct = ItemBuildOutput->BuildOutput.Get<FMetaHumanMeshPartOutput>();
 			UE::MetaHuman::Private::SavePackageDirect(MeshOutputStruct.Mesh);
 			Algo::ForEach(MeshOutputStruct.BakedMaterials, UE::MetaHuman::Private::SavePackageDirect);
 			Algo::ForEach(MeshOutputStruct.OverrideMaterials, UE::MetaHuman::Private::SavePackageDirect);
 		}
 		else
 		{
-			FScopedSlowTask SavingPackagesTask(ItemBuildOutput->BuiltData.Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
+			FScopedSlowTask SavingPackagesTask(ItemBuildOutput->Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
 			SavingPackagesTask.MakeDialog();
 
-			for (const FMetaHumanGeneratedAssetMetadata& Metadata : ItemBuildOutput->BuiltData.Metadata)
+			for (const FMetaHumanGeneratedAssetMetadata& Metadata : ItemBuildOutput->Metadata)
 			{
 				UObject* Object = Metadata.Object;
 

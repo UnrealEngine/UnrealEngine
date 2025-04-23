@@ -300,7 +300,8 @@ public:
 	virtual void BuildCollection(
 		TNotNull<const UMetaHumanCollection*> Collection,
 		TNotNull<UObject*> OuterForGeneratedAssets,
-		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
+		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
+		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 		const FInstancedStruct& BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
@@ -462,6 +463,8 @@ private:
 	void ProcessGroomAndClothSlots(
 		TNotNull<const UMetaHumanCollection*> CharacterCollection,
 		TSharedRef<struct FMetaHumanCollectionBuiltData> BuiltData,
+		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
+		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedAssets) const;

@@ -15,8 +15,11 @@ UMetaHumanOutfitEditorPipeline::UMetaHumanOutfitEditorPipeline()
 }
 
 void UMetaHumanOutfitEditorPipeline::BuildItem(
+	const FMetaHumanPaletteItemPath& ItemPath,
 	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 	const FInstancedStruct& BuildInput,
+	TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 	FMetaHumanPaletteBuildCacheEntry& BuildCache,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
@@ -35,10 +38,11 @@ void UMetaHumanOutfitEditorPipeline::BuildItem(
 
 	const FMetaHumanOutfitPipelineBuildInput& OutfitBuildInput = BuildInput.Get<FMetaHumanOutfitPipelineBuildInput>();
 
-	FMetaHumanPaletteBuiltData BuiltData;
-	FMetaHumanOutfitPipelineBuildOutput& OutfitBuildOutput = BuiltData.PaletteBuiltData.BuildOutput.InitializeAs<FMetaHumanOutfitPipelineBuildOutput>();
+	FMetaHumanPaletteBuiltData BuiltDataResult;
+	FMetaHumanPipelineBuiltData& OutfitBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
+	FMetaHumanOutfitPipelineBuildOutput& OutfitBuildOutput = OutfitBuiltData.BuildOutput.InitializeAs<FMetaHumanOutfitPipelineBuildOutput>();
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuiltData));
+	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanOutfitEditorPipeline::GetSpecification() const

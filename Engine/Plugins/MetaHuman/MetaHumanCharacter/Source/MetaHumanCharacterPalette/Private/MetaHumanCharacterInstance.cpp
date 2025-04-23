@@ -6,6 +6,7 @@
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanPinnedSlotSelection.h"
 
 #include "Algo/Find.h"
 #include "Logging/StructuredLog.h"
@@ -75,6 +76,8 @@ void UMetaHumanCharacterInstance::Assemble(
 
 				if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
 				{
+					// TODO: Apply the instance parameters from the pinned slot selections here as well
+
 					// Apply any overridden parameters to the new assembly output
 					for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& Pair : OverriddenInstanceParameters)
 					{
@@ -235,6 +238,26 @@ bool UMetaHumanCharacterInstance::TryRemoveSlotSelection(const FMetaHumanPipelin
 const TArray<FMetaHumanPipelineSlotSelectionData>& UMetaHumanCharacterInstance::GetSlotSelectionData() const
 {
 	return SlotSelections;
+}
+
+TArray<FMetaHumanPinnedSlotSelection> UMetaHumanCharacterInstance::ToPinnedSlotSelections() const
+{
+	TArray<FMetaHumanPinnedSlotSelection> Result;
+	Result.Reserve(SlotSelections.Num());
+
+	for (const FMetaHumanPipelineSlotSelectionData& SelectionData : SlotSelections)
+	{
+		FMetaHumanPinnedSlotSelection& PinnedSelection = Result.AddDefaulted_GetRef();
+		PinnedSelection.Selection = SelectionData.Selection;
+
+		const FInstancedPropertyBag* Params = OverriddenInstanceParameters.Find(SelectionData.Selection.GetSelectedItemPath());
+		if (Params)
+		{
+			PinnedSelection.InstanceParameters = *Params;
+		}
+	}
+
+	return Result;
 }
 
 const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& UMetaHumanCharacterInstance::GetAssemblyInstanceParameters() const

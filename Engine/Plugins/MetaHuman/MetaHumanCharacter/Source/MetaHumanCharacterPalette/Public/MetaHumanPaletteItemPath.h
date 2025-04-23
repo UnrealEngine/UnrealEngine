@@ -48,13 +48,37 @@ public:
 	 */
 	bool IsDirectChildPathOf(const FMetaHumanPaletteItemPath& ParentPath) const;
 
+	/** 
+	 * Returns true if this path is equal to the other path, or is a child path of it.
+	 * 
+	 * This is useful when filtering a list of item paths to include only paths that relate to a 
+	 * particular item and its sub-items.
+	 * 
+	 * For example, given a list of item paths, if the expression X.IsEqualOrChildPathOf(ItemToFilter)
+	 * returns true for a path X from the list, it's either ItemToFilter itself or one of its 
+	 * sub-items (or sub-sub-items, etc).
+	 */
+	bool IsEqualOrChildPathOf(const FMetaHumanPaletteItemPath& ParentPath) const;
+
 	void Append(const FMetaHumanPaletteItemPath& PathToAppend);
 
 	FString ToDebugString() const;
 
+	/**
+	 * Compare this path with the other path to determine their sort order.
+	 * 
+	 * Returns -1 if this path is "less" than the other, 1 if it's "more", and 0 if they're equal.
+	 */
+	int32 Compare(const FMetaHumanPaletteItemPath& Other) const;
+
 	// Allow the compiler to generate default equality operations
 	friend bool operator==(const FMetaHumanPaletteItemPath&, const FMetaHumanPaletteItemPath&) = default;
 	friend bool operator!=(const FMetaHumanPaletteItemPath&, const FMetaHumanPaletteItemPath&) = default;
+
+	// A fast less-than operator for sorting that is *not* stable across engine instances, i.e. if 
+	// the results are written to disk and loaded by another instance of the engine, the sort order
+	// may change even though the sorted elements are the same.
+	METAHUMANCHARACTERPALETTE_API friend bool operator<(const FMetaHumanPaletteItemPath& A, const FMetaHumanPaletteItemPath& B);
 
 	friend uint32 GetTypeHash(const FMetaHumanPaletteItemPath& ItemKey)
 	{

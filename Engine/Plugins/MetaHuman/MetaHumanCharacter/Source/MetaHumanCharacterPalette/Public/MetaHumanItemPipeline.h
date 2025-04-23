@@ -6,6 +6,7 @@
 
 #include "MetaHumanItemPipeline.generated.h"
 
+struct FMetaHumanPaletteBuiltData;
 class UMetaHumanItemEditorPipeline;
 
 /** The Wardrobe Item-specific subclass of Character Pipeline */
@@ -25,11 +26,14 @@ public:
 	 * editor pipeline.
 	 * 
 	 * Can only be called from a Collection pipeline. Items can't be assembled without a Collection.
+	 * 
+	 * ItemBuiltData is a filtered view of the built data that only allows access to data belonging
+	 * to this item and its sub-items.
 	 */
 	virtual void AssembleItem(
 		const FMetaHumanPaletteItemPath& BaseItemPath,
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-		const FInstancedStruct& BuildOutput,
+		const FMetaHumanPaletteBuiltData& ItemBuiltData,
 		const FInstancedStruct& AssemblyInput,
 		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnAssemblyComplete& OnComplete) const
@@ -38,7 +42,7 @@ public:
 	METAHUMANCHARACTERPALETTE_API virtual void AssembleItemSynchronous(
 		const FMetaHumanPaletteItemPath& BaseItemPath,
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-		const FInstancedStruct& BuildOutput,
+		const FMetaHumanPaletteBuiltData& ItemBuiltData,
 		const FInstancedStruct& AssemblyInput,
 		TNotNull<UObject*> OuterForGeneratedObjects,
 		FMetaHumanAssemblyOutput& OutAssemblyOutput) const;

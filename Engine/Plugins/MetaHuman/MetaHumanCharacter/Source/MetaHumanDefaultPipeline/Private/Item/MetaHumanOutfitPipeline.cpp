@@ -61,11 +61,13 @@ TSubclassOf<UMetaHumanItemEditorPipeline> UMetaHumanOutfitPipeline::GetEditorPip
 void UMetaHumanOutfitPipeline::AssembleItem(
 	const FMetaHumanPaletteItemPath& BaseItemPath,
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-	const FInstancedStruct& BuildOutput,
+	const FMetaHumanPaletteBuiltData& ItemBuiltData,
 	const FInstancedStruct& AssemblyInput,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	const FOnAssemblyComplete& OnComplete) const
 {
+	const FInstancedStruct& BuildOutput = ItemBuiltData.ItemBuiltData[BaseItemPath].BuildOutput;
+
 	if (!BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Build output not provided to Outfit pipeline during assembly");

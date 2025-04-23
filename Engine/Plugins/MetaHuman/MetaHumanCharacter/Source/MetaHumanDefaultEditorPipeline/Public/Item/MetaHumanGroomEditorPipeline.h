@@ -27,8 +27,11 @@ public:
 	UMetaHumanGroomEditorPipeline();
 
 	virtual void BuildItem(
+		const FMetaHumanPaletteItemPath& ItemPath,
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FInstancedStruct& BuildInput,
+		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,

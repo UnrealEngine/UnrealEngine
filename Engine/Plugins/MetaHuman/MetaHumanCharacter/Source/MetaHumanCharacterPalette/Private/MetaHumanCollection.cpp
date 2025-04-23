@@ -17,7 +17,7 @@
 
 bool FMetaHumanCollectionBuiltData::IsValid() const
 {
-	return PaletteBuiltData.IsValidCollectionOutput();
+	return PaletteBuiltData.ItemBuiltData.Num() > 0;
 }
 
 UMetaHumanCollection::UMetaHumanCollection()
@@ -35,11 +35,12 @@ UMetaHumanCollection::UMetaHumanCollection()
 
 #if WITH_EDITOR
 void UMetaHumanCollection::Build(
-	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
 	const FInstancedStruct& BuildInput,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
-	const FOnBuildComplete& OnComplete)
+	const FOnBuildComplete& OnComplete,
+	const TArray<FMetaHumanPinnedSlotSelection>& PinnedSlotSelections,
+	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude)
 {
 	if (!Pipeline
 		|| !Pipeline->GetEditorPipeline())
@@ -47,18 +48,117 @@ void UMetaHumanCollection::Build(
 		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 	}
 
+	TArray<FMetaHumanPaletteItemPath> LocalItemsToExclude;
+	LocalItemsToExclude.Reserve(ItemsToExclude.Num());
+
+	// Any invalid pinned slot selections detected below will be treated as a build failure, 
+	// because they could have significant downstream effects that are hard to detect later, e.g. a
+	// large amount of content being unintentionally built.
+	{
+		for (int32 Index = 0; Index < PinnedSlotSelections.Num(); Index++)
+		{
+			const FMetaHumanPinnedSlotSelection& PinnedSelection = PinnedSlotSelections[Index];
+			if (PinnedSelection.Selection.SlotName == NAME_None)
+			{
+				OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+				continue;
+			}
+
+			// Find out if this pinned slot has already been processed
+			{
+				bool bAlreadyProcessed = false;
+				for (int32 CompareIndex = Index - 1; CompareIndex >= 0; CompareIndex--)
+				{
+					const FMetaHumanPinnedSlotSelection& CompareSelection = PinnedSlotSelections[CompareIndex];
+					if (CompareSelection.Selection.ParentItemPath == PinnedSelection.Selection.ParentItemPath
+						&& CompareSelection.Selection.SlotName == PinnedSelection.Selection.SlotName)
+					{
+						bAlreadyProcessed = true;
+						break;
+					}
+				}
+
+				if (bAlreadyProcessed)
+				{
+					continue;
+				}
+			}
+
+			const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+			{
+				FMetaHumanCharacterPaletteItem PinnedItem;
+				if (!TryResolveItem(PinnedSelection.Selection.GetSelectedItemPath(), ContainingPalette, PinnedItem))
+				{
+					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+					continue;
+				}
+			}
+
+			for (const FMetaHumanCharacterPaletteItem& Item : ContainingPalette->GetItems())
+			{
+				if (Item.SlotName != PinnedSelection.Selection.SlotName)
+				{
+					continue;
+				}
+
+				const FMetaHumanPaletteItemKey ItemKey = Item.GetItemKey();
+				
+				if (!PinnedSlotSelections.ContainsByPredicate(
+					[&ItemKey, &PinnedSelection](const FMetaHumanPinnedSlotSelection& OtherPinnedSelection)
+					{
+						return OtherPinnedSelection.Selection.ParentItemPath == PinnedSelection.Selection.ParentItemPath
+							&& OtherPinnedSelection.Selection.SlotName == PinnedSelection.Selection.SlotName
+							&& OtherPinnedSelection.Selection.SelectedItem == ItemKey;
+					}))
+				{
+					// This item is in the same slot as the pinned item, but is not itself pinned
+
+					// Since each pinned slot is only processed once and each item can only be in one slot,
+					// there should be no duplicates in this list.
+					LocalItemsToExclude.Emplace(PinnedSelection.Selection.ParentItemPath, ItemKey);
+				}
+			}
+		}
+	}
+
+	if (LocalItemsToExclude.Num() > 0)
+	{
+		for (const FMetaHumanPaletteItemPath& Item : ItemsToExclude)
+		{
+			LocalItemsToExclude.AddUnique(Item);
+		}
+	}
+	else
+	{
+		LocalItemsToExclude = ItemsToExclude;
+	}
+
+	LocalItemsToExclude.Sort();
+
+	TArray<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections = PinnedSlotSelections;
+	SortedPinnedSlotSelections.Sort([](const FMetaHumanPinnedSlotSelection& A, const FMetaHumanPinnedSlotSelection& B) { return A.Selection < B.Selection; });
+
 	Pipeline->GetEditorPipeline()->BuildCollection(
 		this,
 		this,
-		ItemsToExclude,
+		SortedPinnedSlotSelections,
+		LocalItemsToExclude,
 		BuildInput,
 		Quality,
 		TargetPlatform,
 		UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateWeakLambda(this, 
-			[this, OnComplete, TargetPlatform](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> BuiltData)
+			[this, OnComplete, TargetPlatform, Quality, SortedPinnedSlotSelections](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> BuiltData)
 			{
 				if (BuiltData.IsValid())
 				{
+					// Overwrite these to ensure they're set to the values that were passed into 
+					// BuildCollection.
+					BuiltData->Quality = Quality;
+					// Note that SortedPinnedSlotSelections may reference UObjects, but is not 
+					// visible to the GC while stored in the lambda capture. This will need to be 
+					// addressed when we make building properly async.
+					BuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
+
 					SetPlatformBuiltData(TargetPlatform, BuiltData.ToSharedRef());
 				}
 
