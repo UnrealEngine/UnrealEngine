@@ -59,6 +59,9 @@ protected:
 	bool Reverse_IsEnabled() const;
 	FReply Reverse_OnClicked();
 
+	bool StepBack_IsEnabled() const;
+	FReply StepBack_OnClicked();
+
 	bool Play_IsEnabled() const;
 	EVisibility Play_GetVisibility() const;
 	FReply Play_OnClicked();
@@ -66,6 +69,9 @@ protected:
 	bool Pause_IsEnabled() const;
 	EVisibility Pause_GetVisibility() const;
 	FReply Pause_OnClicked();
+
+	bool StepForward_IsEnabled() const;
+	FReply StepForward_OnClicked();
 
 	bool Forward_IsEnabled() const;
 	FReply Forward_OnClicked();

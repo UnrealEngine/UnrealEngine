@@ -74,20 +74,20 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 			SAssignNew(Container, SVerticalBox)
 
 			+ SVerticalBox::Slot()
-			.FillHeight(1.f)
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			[
-				CreateOverlay(InArgs._bShowPanelName)
-			]
-
-			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Center)
 			.Padding(PaddingLeft, 0.f, PaddingRight, 0.f)
 			[
 				CreateStatusBar(InDelegates)
+			]
+
+			+ SVerticalBox::Slot()
+			.FillHeight(1.f)
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			[
+				CreateOverlay(InArgs._bShowPanelName)
 			]
 		]
 	];

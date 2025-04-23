@@ -208,7 +208,7 @@ public:
 	virtual void ExtendToolbar(const TSharedRef<FExtender>& InOutToolbarExtender) {}
 
 	/**
-	 * Extend the status bar (bottom). @see MediaViewer.h
+	 * Extend the status bar (top over overlay). @see MediaViewer.h
 	 * @param InOutStatusBarExtender - The extender to populate.
 	 */
 	virtual void ExtendStatusBar(FMediaImageStatusBarExtender& InOutStatusBarExtender) {}
