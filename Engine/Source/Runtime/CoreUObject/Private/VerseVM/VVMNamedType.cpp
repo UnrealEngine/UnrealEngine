@@ -77,6 +77,18 @@ void VNamedType::AppendQualifiedName(FUtf8StringBuilderBase& Builder) const
 	Builder << BaseName->AsStringView();
 }
 
+void VNamedType::AppendScopeName(FUtf8StringBuilderBase& Builder) const
+{
+	Builder << Package->GetRootPath().AsStringView();
+	if (FUtf8StringView Path = RelativePath->AsStringView(); !Path.IsEmpty())
+	{
+		Builder << "/";
+		Builder << Path;
+	}
+	Builder << "/";
+	Builder << BaseName->AsStringView();
+}
+
 void VNamedType::AppendMangledName(FUtf8StringBuilderBase& Builder, UTF8CHAR Separator) const
 {
 	if (FUtf8StringView Path = RelativePath->AsStringView(); !Path.IsEmpty())

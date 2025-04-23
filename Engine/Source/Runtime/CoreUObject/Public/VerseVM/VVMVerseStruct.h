@@ -6,12 +6,12 @@
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
+#include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollection.h"
 #include "VerseVM/VVMWriteBarrier.h"
 #endif
-
 #include "VVMVerseStruct.generated.h"
 
 class UStructCookedMetaData;
@@ -96,7 +96,12 @@ public:
 
 	COREUOBJECT_API void InvokeDefaultFactoryFunction(uint8* InStructData) const;
 
-	COREUOBJECT_API void SetNativeBound();
+	bool IsUHTNative() const { return (VerseClassFlags & VCLASS_UHTNative) != VCLASS_None; }
+
+	void SetNativeBound()
+	{
+		VerseClassFlags |= VCLASS_NativeBound;
+	}
 
 private:
 #if WITH_EDITORONLY_DATA

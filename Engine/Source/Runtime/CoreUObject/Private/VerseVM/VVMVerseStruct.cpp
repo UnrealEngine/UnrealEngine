@@ -43,17 +43,12 @@ UVerseStruct::UVerseStruct(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-void UVerseStruct::SetNativeBound()
-{
-	VerseClassFlags |= VCLASS_NativeBound;
-}
-
 void UVerseStruct::Serialize(FArchive& Ar)
 {
 	// If this is a UHT VNI objects, we want to track the cooking state and don't perform any serialization.
 	//
 	// In the long term, we want UHT generated VNI types excluded from cooked builds.
-	bool bIsNativeCooked = (VerseClassFlags & VCLASS_UHTNative) != 0 && Ar.IsCooking();
+	bool bIsNativeCooked = IsUHTNative() && Ar.IsCooking();
 	Ar << bIsNativeCooked;
 	if (!bIsNativeCooked)
 	{

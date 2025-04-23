@@ -26,6 +26,7 @@ struct VNamedType : VType
 	VArray& GetBaseName() const { return *BaseName; }
 
 	void AppendQualifiedName(FUtf8StringBuilderBase& Builder) const;
+	void AppendScopeName(FUtf8StringBuilderBase& Builder) const;
 	COREUOBJECT_API void AppendMangledName(FUtf8StringBuilderBase& Builder, UTF8CHAR Separator = UTF8CHAR('-')) const;
 
 	bool IsNativeBound() const { return bNativeBound; }

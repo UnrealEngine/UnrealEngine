@@ -8,6 +8,14 @@
 
 #include "VVMVerseFunction.generated.h"
 
+UENUM(Flags)
+enum class EVerseFunctionFlags : uint32
+{
+	None = 0x00000000u,
+	UHTNative = 0x00000001u,
+};
+ENUM_CLASS_FLAGS(EVerseFunctionFlags)
+
 // A UFunction wrapper for a VerseVM callee (VFunction or VNativeFunction)
 UCLASS(MinimalAPI)
 class UVerseFunction : public UFunction
@@ -20,6 +28,22 @@ public:
 
 	// The alternate name is used between the native function declaration and the expected verse name
 	FName AlternateName;
+
+	EVerseFunctionFlags VerseFunctionFlags = EVerseFunctionFlags::None;
+
+	bool IsUHTNative()
+	{
+		return EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::UHTNative);
+	}
+
+	static bool IsVerseGeneratedFunction(UField* Field)
+	{
+		if (UVerseFunction* VerseFunction = Cast<UVerseFunction>(Field))
+		{
+			return !VerseFunction->IsUHTNative();
+		}
+		return false;
+	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);

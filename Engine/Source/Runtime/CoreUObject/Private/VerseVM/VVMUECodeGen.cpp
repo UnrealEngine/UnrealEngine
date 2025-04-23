@@ -75,6 +75,7 @@ void ConstructUVerseFunction(UFunction** SingletonPtr, const UECodeGen_Private::
 				Params.FunctionFlags,
 				Params.StructureSize);
 			NewFunction->AlternateName = FName(UTF8_TO_TCHAR(Params.AlternateName));
+			NewFunction->VerseFunctionFlags |= EVerseFunctionFlags::UHTNative;
 			return NewFunction;
 		});
 }
@@ -99,9 +100,20 @@ void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FVerseClas
 			}
 		}
 
-		VerseClass->PackageRelativeVersePath = VerseClass->GetFName().ToString();
+		if (!EnumHasAnyFlags(VerseClass->ClassFlags, CLASS_Interface))
+		{
+			VerseClass->PackageRelativeVersePath = VerseClass->GetFName().ToString();
+		}
 		VerseClass->MangledPackageVersePath = FName(UTF8_TO_TCHAR(Params.MangledPackageVersePath));
 	});
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+COREUOBJECT_API void RegisterVerseCallableThunks(UClass* Class, const FVerseCallableThunk* InThunks, uint32 InNumThunks)
+{
+	UVerseClass* VerseClass = static_cast<UVerseClass*>(Class);
+	VerseClass->SetVerseCallableThunks(InThunks, InNumThunks);
+}
+#endif
 
 } // namespace Verse::CodeGen::Private

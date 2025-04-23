@@ -6,9 +6,11 @@
 #include "Misc/NotNull.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
+#include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMClass.h"
+#include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
@@ -17,28 +19,12 @@
 
 class UClassCookedMetaData;
 
-enum EVerseClassFlags
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+namespace Verse
 {
-	VCLASS_None = 0x00000000u,
-	VCLASS_NativeBound = 0x00000001u,
-	VCLASS_UniversallyAccessible = 0x00000002u,   // The class is accessible from any Verse path, and is in a package with a public scope.
-	VCLASS_Concrete = 0x00000004u,                // The class can be instantiated without explicitly setting any properties
-	VCLASS_Module = 0x00000008u,                  // This class represents a Verse module
-	VCLASS_UHTNative = 0x00000010u,               // This class was created by UHT
-	VCLASS_Tuple = 0x00000020u,                   // This class represents a tuple
-	VCLASS_EpicInternal = 0x00000040u,            // This class is epic_internal
-	VCLASS_HasInstancedSemantics = 0x00000080u,   // This class is using explicit instanced reference semantics (backcompat)
-	VCLASS_FinalSuper = 0x00000100u,              // This class has a <final_super> attribute
-	VCLASS_Castable = 0x00000200u,                // This class has a <castable> attribute
-	VCLASS_EpicInternalConstructor = 0x00000400u, // This class' has a <castable> attribute's constructor is epic_internal
-
-	// @TODO: this should be a per-function flag; a class flag is not granular enough
-	VCLASS_Err_Inoperable = 0x40000000u, // One or more of the class's functions contain mis-linked (malformed) bytecode
-
-	VCLASS_Err_Incomplete = 0x80000000u, // The class layout is malformed (missing super, illformed data-member, etc.)
-
-	VCLASS_Err = (VCLASS_Err_Incomplete | VCLASS_Err_Inoperable)
-};
+struct VPackage;
+}
+#endif
 
 USTRUCT()
 struct FVersePersistentVar
@@ -128,6 +114,15 @@ struct FVerseFunctionDescriptor
 		return Owner != nullptr;
 	}
 };
+
+// This class is deliberately simple (i.e. POD) to keep generated code size down.
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+struct FVerseCallableThunk
+{
+	const char* NameUTF8;
+	Verse::VNativeFunction::FThunkFn Pointer;
+};
+#endif
 
 UCLASS(MinimalAPI, within = Package, Config = Engine)
 class UVerseClass : public UClass
@@ -306,7 +301,7 @@ public:
 	bool HasInstancedSemantics() const { return (SolClassFlags & VCLASS_HasInstancedSemantics) != VCLASS_None; }
 	bool IsUHTNative() const { return (SolClassFlags & VCLASS_UHTNative) != VCLASS_None; }
 
-	FORCEINLINE void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
+	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 
 	const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{
@@ -433,6 +428,32 @@ public:
 	 */
 	COREUOBJECT_API static int32 GetVerseFunctionParameterCount(UFunction* Func);
 
+	struct FStaleClassInfo
+	{
+		TObjectPtr<UVerseClass> SourceClass;
+		TMap<FName, FName> DisplayNameToUENameFunctionMap;
+		TMap<FName, FName> FunctionMangledNames;
+		TArray<TObjectPtr<UVerseClass>> TaskClasses;
+		TArray<TKeyValuePair<FName, TObjectPtr<UField>>> Children;
+	};
+
+	// Reset the contents of the UHT class and return the reset information so it can be restored if the compiled failed.
+	// Being able to restore will probably not be needed once BPVM is removed
+	COREUOBJECT_API FStaleClassInfo ResetUHTNative();
+
+	// Strip verse generated functions from the function list and place into the output container for later restoring
+	COREUOBJECT_API void StripVerseGeneratedFunctions(TArray<TKeyValuePair<FName, TObjectPtr<UField>>>* StrippedFields);
+
+#if WITH_VERSE_BPVM
+	COREUOBJECT_API void BindVerseFunction(const char* DecoratedFunctionName, FNativeFuncPtr NativeThunkPtr);
+	COREUOBJECT_API void BindVerseCoroClass(const char* DecoratedFunctionName, FNativeFuncPtr NativeThunkPtr);
+#endif
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	COREUOBJECT_API void SetVerseCallableThunks(const FVerseCallableThunk* InThunks, uint32 NumThunks);
+	COREUOBJECT_API void BindVerseCallableFunctions(Verse::VPackage* VersePackage, FUtf8StringView VerseScopePath);
+#endif
+
 private:
 	COREUOBJECT_API void CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
 	COREUOBJECT_API void CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
@@ -449,4 +470,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<UClassCookedMetaData> CachedCookedMetaDataPtr;
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	TArray<FVerseCallableThunk> VerseCallableThunks;
+#endif
 };

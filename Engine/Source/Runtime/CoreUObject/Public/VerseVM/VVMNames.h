@@ -226,6 +226,6 @@ COREUOBJECT_API FString AddVerseDeadPrefix(FStringView Name);
 // Remove the verse dead prefix if it exists
 COREUOBJECT_API FStringView RemoveVerseDeadPrefix(FStringView Name);
 
-// Rename the given type to dead and in the destination package
-COREUOBJECT_API void MakeTypeDead(UObject* Object, UPackage* DestinationPackage);
+// Rename the given type to dead and move it to the given new outer
+COREUOBJECT_API void MakeTypeDead(UObject* Object, UObject* NewOuter);
 } // namespace Verse::Names

@@ -45,7 +45,12 @@ public:
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
-	FORCEINLINE void SetNativeBound()
+	bool IsUHTNative() const
+	{
+		return EnumHasAnyFlags(VerseEnumFlags, EVerseEnumFlags::UHTNative);
+	}
+
+	void SetNativeBound()
 	{
 		VerseEnumFlags |= EVerseEnumFlags::NativeBound;
 	}

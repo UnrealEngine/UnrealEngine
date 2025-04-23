@@ -95,11 +95,11 @@ bool VerseVM::IsUHTGeneratedVerseVNIObject(UObject* Object)
 	}
 	else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Object))
 	{
-		return (VerseStruct->VerseClassFlags & VCLASS_UHTNative) != 0;
+		return VerseStruct->IsUHTNative();
 	}
 	else if (UVerseEnum* VerseEnum = Cast<UVerseEnum>(Object))
 	{
-		return EnumHasAnyFlags(VerseEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative);
+		return VerseEnum->IsUHTNative();
 	}
 	else
 	{

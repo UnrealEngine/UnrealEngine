@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMVerseClass.h"
+#endif
 
 class UEnum;
 class UScriptStruct;
@@ -54,4 +57,8 @@ COREUOBJECT_API void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Privat
 COREUOBJECT_API void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::FVerseStructParams& Params);
 COREUOBJECT_API void ConstructUVerseFunction(UFunction** SingletonPtr, const UECodeGen_Private::FVerseFunctionParams& Params);
 COREUOBJECT_API void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FVerseClassParams& Params);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+COREUOBJECT_API void RegisterVerseCallableThunks(UClass* Class, const FVerseCallableThunk* InThunks, uint32 InNumThunks);
+#endif
 } // namespace Verse::CodeGen::Private

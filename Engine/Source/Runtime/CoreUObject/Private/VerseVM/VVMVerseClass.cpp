@@ -16,6 +16,7 @@
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 #if WITH_EDITOR
@@ -1242,3 +1243,111 @@ void UVerseClass::DisableDynamicInstancedReferenceSupport()
 	// Signal that this class now has explicitly-instanced properties and no longer supports dynamic instancing.
 	SolClassFlags |= VCLASS_HasInstancedSemantics;
 }
+
+UVerseClass::FStaleClassInfo UVerseClass::ResetUHTNative()
+{
+	check(IsUHTNative());
+
+	FStaleClassInfo StaleState;
+	StaleState.SourceClass = this;
+	Swap(StaleState.DisplayNameToUENameFunctionMap, DisplayNameToUENameFunctionMap);
+	Swap(StaleState.FunctionMangledNames, FunctionMangledNames);
+	Swap(StaleState.TaskClasses, TaskClasses);
+	StripVerseGeneratedFunctions(&StaleState.Children);
+	return StaleState;
+}
+
+void UVerseClass::StripVerseGeneratedFunctions(TArray<TKeyValuePair<FName, TObjectPtr<UField>>>* StrippedFields)
+{
+	UField* Current = Children;
+	Children = nullptr;
+	UField::FLinkedListBuilder KeepBuilder(ToRawPtr(MutableView(Children)));
+	while (Current != nullptr)
+	{
+		UField* NextField = Current->Next;
+		Current->Next = nullptr;
+		if (UVerseFunction::IsVerseGeneratedFunction(Current))
+		{
+			if (UFunction* AsFunction = Cast<UFunction>(Current))
+			{
+				RemoveFunctionFromFunctionMap(AsFunction);
+				FName OriginalName = AsFunction->GetFName();
+				Verse::Names::MakeTypeDead(AsFunction, AsFunction->GetOuter());
+				if (StrippedFields != nullptr)
+				{
+					StrippedFields->Emplace(OriginalName, AsFunction);
+				}
+			}
+		}
+		else
+		{
+			KeepBuilder.AppendNoTerminate(*Current);
+		}
+		Current = NextField;
+	}
+}
+
+#if WITH_VERSE_BPVM
+void UVerseClass::BindVerseFunction(const char* DecoratedFunctionName, FNativeFuncPtr NativeThunkPtr)
+{
+	FString UEName = Verse::Names::VerseFuncToUEName(FString(DecoratedFunctionName));
+	FName UEFName = FName(UEName);
+
+	// If this class has yet to be loaded, or was just loaded, deal with it later in UVerseClass::Link
+	if (!HasAnyFlags(RF_NeedLoad | RF_WasLoaded))
+	{
+		// Not a loaded class, bind immediately
+		UFunction* UeFunction = FindFunctionByName(UEFName);
+		if (ensureAlwaysMsgf(UeFunction, TEXT("Missing generated function: `%s.%s`"), *GetName(), *UEName))
+		{
+			UeFunction->SetNativeFunc(NativeThunkPtr);
+			UeFunction->FunctionFlags |= FUNC_Native;
+		}
+	}
+
+	// Register this native call in the NativeFunctionLookupTable
+	FNativeFunctionLookup* FuncMapping = NativeFunctionLookupTable.FindByPredicate([UEFName](const FNativeFunctionLookup& NativeFunctionLookup) {
+		return UEFName == NativeFunctionLookup.Name;
+	});
+	if (FuncMapping == nullptr)
+	{
+		NativeFunctionLookupTable.Emplace(UEFName, NativeThunkPtr);
+	}
+	else
+	{
+		FuncMapping->Pointer = NativeThunkPtr;
+	}
+}
+#endif
+
+#if WITH_VERSE_BPVM
+void UVerseClass::BindVerseCoroClass(const char* DecoratedFunctionName, FNativeFuncPtr NativeThunkPtr)
+{
+	FString UEName = Verse::Names::VerseFuncToUEName(FString(DecoratedFunctionName));
+
+	const FString TaskClassName = Verse::FPackageName::GetTaskUClassName(*this, *UEName);
+	UVerseClass* TaskClass = FindObject<UVerseClass>(GetOutermost(), *TaskClassName);
+	if (ensureAlwaysMsgf(TaskClass, TEXT("Failed to find coroutine task class: `%s`"), *TaskClassName))
+	{
+		TaskClass->BindVerseFunction("Update", NativeThunkPtr);
+	}
+}
+#endif
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void UVerseClass::SetVerseCallableThunks(const FVerseCallableThunk* InThunks, uint32 NumThunks)
+{
+	VerseCallableThunks.Empty();
+	VerseCallableThunks.Append(InThunks, NumThunks);
+}
+#endif
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void UVerseClass::BindVerseCallableFunctions(Verse::VPackage* VersePackage, FUtf8StringView VerseScopePath)
+{
+	for (const FVerseCallableThunk& Thunk : VerseCallableThunks)
+	{
+		Verse::VNativeFunction::SetThunk(VersePackage, VerseScopePath, Thunk.NameUTF8, Thunk.Pointer);
+	}
+}
+#endif

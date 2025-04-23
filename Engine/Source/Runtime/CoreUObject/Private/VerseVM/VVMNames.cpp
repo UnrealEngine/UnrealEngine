@@ -516,12 +516,12 @@ FStringView RemoveVerseDeadPrefix(FStringView Name)
 	return HasVerseDeadPrefix(Name) ? Name.RightChop(Private::DeadPrefix.Len()) : Name;
 }
 
-void MakeTypeDead(UObject* Object, UPackage* DestinationPackage)
+void MakeTypeDead(UObject* Object, UObject* NewOuter)
 {
 	check(Object != nullptr);
-	check(DestinationPackage != nullptr);
-	const FName NewNameUnique = MakeUniqueObjectName(DestinationPackage, Object->GetClass(), *AddVerseDeadPrefix(Object->GetName()));
-	const bool bRenameSuccess = Object->Rename(*NewNameUnique.ToString(), DestinationPackage, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+	check(NewOuter != nullptr);
+	const FName NewNameUnique = MakeUniqueObjectName(NewOuter, Object->GetClass(), *AddVerseDeadPrefix(Object->GetName()));
+	const bool bRenameSuccess = Object->Rename(*NewNameUnique.ToString(), NewOuter, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 }
 
 } // namespace Verse::Names

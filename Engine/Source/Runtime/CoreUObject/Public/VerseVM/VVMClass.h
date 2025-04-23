@@ -29,6 +29,9 @@ struct VPackage;
 struct VFunction;
 struct VScope;
 struct VNativeConstructorWrapper;
+struct FInitOrValidateUVerseClass;
+struct FInitOrValidateUVerseStruct;
+struct FInitOrValidateUStruct;
 
 /// This provides a custom comparison that allows us to do pointer-based compares of each unique string set, rather than hash-based comparisons.
 struct FEmergentTypesCacheKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, /*bInAllowDuplicateKeys*/ false>
@@ -163,7 +166,7 @@ struct VClass : VNamedType
 	VArchetype& GetArchetype() const { return *Archetype.Get(); }
 	VFunction& GetConstructor() const { return *Constructor.Get(); }
 
-	/// Allocates a new `VValueObject` that has enough space to accomodate the entries in the archetype.
+	/// Allocates a new `VValueObject` that has enough space to accommodate the entries in the archetype.
 	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
 
 	COREUOBJECT_API VNativeConstructorWrapper& NewNativeStruct(FAllocationContext Context);
@@ -245,6 +248,12 @@ private:
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	COREUOBJECT_API UStruct* CreateUEType(FAllocationContext Context);
+
+	void Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type);
+	void Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type);
+
+	template <typename UEType>
+	void CommonPrepare(FAllocationContext Context, UEType* Type);
 
 	void CreateShapeForUStruct(
 		FAllocationContext Context,
