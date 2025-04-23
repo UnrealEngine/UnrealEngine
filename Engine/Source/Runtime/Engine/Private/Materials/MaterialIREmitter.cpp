@@ -2700,7 +2700,8 @@ static FValueRef EmitInlineHLSL(FEmitter& Emitter, const FType* Type, const FMat
 		Prototype.NumArguments = InputValues.Num();
 		for (int32 i = 0; i < InputValues.Num(); ++i)
 		{
-			Prototype.NumArguments = InputValues[i];
+			checkf(InputValues[i], TEXT("InputValues[%d] must not be null when InlineHLSL-instruction is emitted"), i);
+			Prototype.Arguments[i] = InputValues[i];
 		}
 	}
 
