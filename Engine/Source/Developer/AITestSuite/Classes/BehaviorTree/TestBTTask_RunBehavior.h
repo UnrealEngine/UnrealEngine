@@ -5,7 +5,7 @@
 #include "BehaviorTree/Tasks/BTTask_RunBehavior.h"
 #include "TestBTTask_RunBehavior.generated.h"
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (HiddenNode))
 class UTestBTTask_RunBehavior : public UBTTask_RunBehavior
 {
 	GENERATED_UCLASS_BODY()
