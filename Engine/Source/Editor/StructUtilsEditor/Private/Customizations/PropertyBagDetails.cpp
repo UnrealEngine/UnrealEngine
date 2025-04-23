@@ -1677,7 +1677,9 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 
 	if (const FProperty* MetaDataProperty = StructProperty->GetMetaDataProperty())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bFixedLayout = MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::FixedLayoutName);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		bAllowContainers = MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::AllowContainersName)
 			? MetaDataProperty->GetBoolMetaData(UE::StructUtils::Metadata::AllowContainersName)
@@ -1717,7 +1719,9 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 	}
 
 	TSharedPtr<SWidget> ValueWidget = SNullWidget::NullWidget;
-	if (!bFixedLayout)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!bFixedLayout && ChildRowFeatures != EPropertyBagChildRowFeatures::Fixed)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		ValueWidget = MakeAddPropertyWidget(StructProperty, PropUtils, DefaultType);
 	}
