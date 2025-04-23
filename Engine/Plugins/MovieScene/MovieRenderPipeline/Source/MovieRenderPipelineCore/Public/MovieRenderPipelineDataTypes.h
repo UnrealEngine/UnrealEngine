@@ -1114,6 +1114,7 @@ namespace MoviePipeline
 		TUniquePtr<FImagePixelData> PixelData;
 	};
 
+
 }
 
 struct FImagePixelDataPayload : IImagePixelDataPayload, public TSharedFromThis<FImagePixelDataPayload, ESPMode::ThreadSafe>
@@ -1382,6 +1383,60 @@ namespace UE
 		{
 			TSubclassOf<UMovieRenderDebugWidget> DebugWidgetClass;
 			bool bRenderViewport = false;
+		};
+
+		struct FPanoramicPane
+		{
+			// The camera location as defined by the actual sequence, consistent for all panes.
+			FVector OriginalCameraLocation;
+			// The camera location last frame, used to ensure camera motion vectors are right.
+			FVector PrevOriginalCameraLocation;
+			// The camera rotation as defined by the actual sequence
+			FRotator OriginalCameraRotation;
+			// The camera rotation last frame, used to ensure camera motion vectors are right.
+			FRotator PrevOriginalCameraRotation;
+			// The near clip plane distance from the camera.
+			float NearClippingPlane;
+
+			// How far apart are the eyes (total) for stereo?
+			float EyeSeparation;
+			float EyeConvergenceDistance;
+
+			// The horizontal field of view this pane was rendered with
+			float HorizontalFieldOfView;
+			float VerticalFieldOfView;
+
+			FIntPoint Resolution;
+
+			// The actual rendering location for this pane, offset by the stereo eye if needed.
+			FVector CameraLocation;
+			FVector PrevCameraLocation;
+			FRotator CameraRotation;
+			FRotator CameraLocalRotation;
+			FRotator PrevCameraRotation;
+
+			// If true, uses only the CameraLocalRotation which means that if the camera yaws, so will the resulting blended image.
+			bool bUseLocalRotation;
+
+			// How many horizontal segments are there total.
+			int32 NumHorizontalSteps;
+			int32 NumVerticalSteps;
+
+			// Which horizontal segment are we?
+			int32 HorizontalStepIndex;
+			// Which vertical segment are we?
+			int32 VerticalStepIndex;
+
+			// When indexing into arrays of Panes, which index is this?
+			int32 GetAbsoluteIndex() const
+			{
+				const int32 EyeOffset = EyeIndex == -1 ? 0 : EyeIndex;
+				const int32 NumEyeRenders = EyeIndex == -1 ? 1 : 2;
+				return  (VerticalStepIndex * NumHorizontalSteps * NumEyeRenders) + HorizontalStepIndex + EyeOffset;
+			}
+
+			// -1 if no stereo, 0 left eye, 1 right eye.
+			int32 EyeIndex;
 		};
 	}
 }

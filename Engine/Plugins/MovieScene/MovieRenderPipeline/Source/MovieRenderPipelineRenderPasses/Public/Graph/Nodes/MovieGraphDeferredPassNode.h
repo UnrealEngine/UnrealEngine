@@ -33,6 +33,7 @@ protected:
 	virtual int32 GetNumSpatialSamples() const override;
 	virtual bool GetDisableToneCurve() const override;
 	virtual bool GetAllowOCIO() const override;
+	virtual bool GetOverrideAntiAliasing() const override { return bOverride_AntiAliasingMethod; }
 	virtual EAntiAliasingMethod GetAntiAliasingMethod() const override;
 	virtual bool GetEnableHighResolutionTiling() const override { return bEnableHighResolutionTiling; }
 	virtual FIntPoint GetTileCount() const override { return FIntPoint(TileCount, TileCount); }

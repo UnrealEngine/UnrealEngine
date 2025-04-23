@@ -62,9 +62,12 @@ public:
 	/** Should the denoiser be run on the resulting image (only has any effect with the Path Tracer) */
 	virtual bool GetAllowDenoiser() const { return true; }
 
+	/** Should we override the anti-aliasing setting specified by the Project Settings? */
+	virtual bool GetOverrideAntiAliasing() const { return false; }
+
 	/** Which AA Method should be used? */
 	virtual EAntiAliasingMethod GetAntiAliasingMethod() const { return EAntiAliasingMethod::AAM_None; }
-
+	
 	/** Whether this node allows changing the Show Flags in the details panel. */
 	virtual bool GetAllowsShowFlagsCustomization() const { return true; }
 

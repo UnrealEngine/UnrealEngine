@@ -109,10 +109,10 @@ void FMoviePipelinePanoramicBlender::OnCompleteRenderPassDataAvailable_AnyThread
 
 	// We calculate all of these immediately on the task thread because it's read-only and we need the
 	// information calculated by it to allocate memory when we start working on a sample.
-	FIntPoint SampleSize = DataPayload->Pane.Resolution;
-	FRotator SampleRotation = FRotator(DataPayload->Pane.bUseLocalRotation ? DataPayload->Pane.CameraLocalRotation : DataPayload->Pane.CameraRotation);
-	const float SampleHalfHorizontalFoVDegrees = 0.5f * DataPayload->Pane.HorizontalFieldOfView;
-	const float SampleHalfVerticalFoVDegrees = 0.5f * DataPayload->Pane.VerticalFieldOfView; // FMath::RadiansToDegrees((FMath::Atan((0.5f * SampleSize.X / FMath::Tan(DataPayload->Pane.HorizontalFieldOfView / 2.f))))); // CTransformTools::getVFovFromHFovAndARInDegrees(iSampleFovInDegrees, static_cast<float>(iSampleSize.X) / static_cast<float>(iSampleSize.Y));
+	FIntPoint SampleSize = DataPayload->Pane.Data.Resolution;
+	FRotator SampleRotation = FRotator(DataPayload->Pane.Data.bUseLocalRotation ? DataPayload->Pane.Data.CameraLocalRotation : DataPayload->Pane.Data.CameraRotation);
+	const float SampleHalfHorizontalFoVDegrees = 0.5f * DataPayload->Pane.Data.HorizontalFieldOfView;
+	const float SampleHalfVerticalFoVDegrees = 0.5f * DataPayload->Pane.Data.VerticalFieldOfView; // FMath::RadiansToDegrees((FMath::Atan((0.5f * SampleSize.X / FMath::Tan(DataPayload->Pane.Data.HorizontalFieldOfView / 2.f))))); // CTransformTools::getVFovFromHFovAndARInDegrees(iSampleFovInDegrees, static_cast<float>(iSampleSize.X) / static_cast<float>(iSampleSize.Y));
 	const float SampleHalfHorizontalFoVCosine = FMath::Cos(FMath::DegreesToRadians(SampleHalfHorizontalFoVDegrees));
 	const float SampleHalfVerticalFoVCosine = FMath::Cos(FMath::DegreesToRadians(SampleHalfVerticalFoVDegrees));
 
@@ -123,7 +123,7 @@ void FMoviePipelinePanoramicBlender::OnCompleteRenderPassDataAvailable_AnyThread
 	const FVector SampleDirectionOnPhi = FVector(FMath::Cos(SamplePitchRad), 0.f, FMath::Sin(SamplePitchRad));
 
 	// Now construct a projection matrix representing the sample matching the original perspective it was taken from.
-	const FMatrix SampleProjectionMatrix = FReversedZPerspectiveMatrix(FMath::DegreesToRadians(SampleHalfHorizontalFoVDegrees), SampleSize.X, SampleSize.Y, DataPayload->Pane.NearClippingPlane);
+	const FMatrix SampleProjectionMatrix = FReversedZPerspectiveMatrix(FMath::DegreesToRadians(SampleHalfHorizontalFoVDegrees), SampleSize.X, SampleSize.Y, DataPayload->Pane.Data.NearClippingPlane);
 
 	// For our given output size, figure out how many degrees each pixel represents.
 	const float EquiRectMapThetaStep = 360.f / (float)OutputEquirectangularMapSize.X;
@@ -165,8 +165,8 @@ void FMoviePipelinePanoramicBlender::OnCompleteRenderPassDataAvailable_AnyThread
 			// UE_LOG(LogMovieRenderPipeline, Log, TEXT("Starting a new Output Frame in the Panoramic Blender for frame: %d"), DataPayload->SampleState.OutputState.OutputFrameNumber);
 
 			OutputFrame = PendingData.Add(DataPayload->SampleState.OutputState, MakeShared<FPanoramicOutputFrame>());
-			int32 EyeMultiplier = DataPayload->Pane.EyeIndex == -1 ? 1 : 2;
-			int32 TotalSampleCount = DataPayload->Pane.NumHorizontalSteps * DataPayload->Pane.NumVerticalSteps * EyeMultiplier;
+			int32 EyeMultiplier = DataPayload->Pane.Data.EyeIndex == -1 ? 1 : 2;
+			int32 TotalSampleCount = DataPayload->Pane.Data.NumHorizontalSteps * DataPayload->Pane.Data.NumVerticalSteps * EyeMultiplier;
 			OutputFrame->NumSamplesTotal = TotalSampleCount;
 
 			{
@@ -182,10 +182,10 @@ void FMoviePipelinePanoramicBlender::OnCompleteRenderPassDataAvailable_AnyThread
 	{
 		FScopeLock ScopeLock(&GlobalQueueDataMutex);
 		BlendDataTarget = MakeShared<FPanoramicBlendData>();
-		BlendDataTarget->EyeIndex = DataPayload->Pane.EyeIndex;
+		BlendDataTarget->EyeIndex = DataPayload->Pane.Data.EyeIndex;
 		BlendDataTarget->bFinished = false;
 		BlendDataTarget->OriginalDataPayload = StaticCastSharedRef<FPanoramicImagePixelDataPayload>(DataPayload->Copy());
-		TArray<TSharedPtr<FPanoramicBlendData>>& EyeArray = OutputFrame->BlendedData.FindOrAdd(DataPayload->Pane.EyeIndex);
+		TArray<TSharedPtr<FPanoramicBlendData>>& EyeArray = OutputFrame->BlendedData.FindOrAdd(DataPayload->Pane.Data.EyeIndex);
 		EyeArray.Add(BlendDataTarget);
 	}
 
@@ -302,9 +302,9 @@ void FMoviePipelinePanoramicBlender::OnCompleteRenderPassDataAvailable_AnyThread
 		// of the image. We've already made the array twice as big as it needs to be (in the case of stereo) and
 		// below EyeIndex 0 (left eye) will go in the first half of the image, eye index 1 in the second.
 		int32 EyeOffset = 0;
-		if (BlendDataTarget->OriginalDataPayload->Pane.EyeIndex != -1)
+		if (BlendDataTarget->OriginalDataPayload->Pane.Data.EyeIndex != -1)
 		{
-			EyeOffset = (OutputEquirectangularMapSize.X * OutputEquirectangularMapSize.Y) * BlendDataTarget->OriginalDataPayload->Pane.EyeIndex;
+			EyeOffset = (OutputEquirectangularMapSize.X * OutputEquirectangularMapSize.Y) * BlendDataTarget->OriginalDataPayload->Pane.Data.EyeIndex;
 		}
 
 		for (int32 SampleY = 0; SampleY < BlendDataTarget->PixelHeight; SampleY++)
@@ -327,17 +327,17 @@ void FMoviePipelinePanoramicBlender::OnCompleteRenderPassDataAvailable_AnyThread
 		{
 			// Write each blended sample to the output as a debug sample so we can inspect the job blending is doing for each pane.
 			// Hack up the debug output name a bit so they're unique.
-			if (BlendDataTarget->OriginalDataPayload->Pane.EyeIndex >= 0)
+			if (BlendDataTarget->OriginalDataPayload->Pane.Data.EyeIndex >= 0)
 			{
 				BlendDataTarget->OriginalDataPayload->Debug_OverrideFilename = FString::Printf(TEXT("/%s_PaneX_%d_PaneY_%dEye_%d-Blended.%d"),
-					*BlendDataTarget->OriginalDataPayload->PassIdentifier.Name, BlendDataTarget->OriginalDataPayload->Pane.HorizontalStepIndex,
-					BlendDataTarget->OriginalDataPayload->Pane.VerticalStepIndex, DataPayload->Pane.EyeIndex, BlendDataTarget->OriginalDataPayload->SampleState.OutputState.OutputFrameNumber);
+					*BlendDataTarget->OriginalDataPayload->PassIdentifier.Name, BlendDataTarget->OriginalDataPayload->Pane.Data.HorizontalStepIndex,
+					BlendDataTarget->OriginalDataPayload->Pane.Data.VerticalStepIndex, DataPayload->Pane.Data.EyeIndex, BlendDataTarget->OriginalDataPayload->SampleState.OutputState.OutputFrameNumber);
 			}
 			else
 			{
 				BlendDataTarget->OriginalDataPayload->Debug_OverrideFilename = FString::Printf(TEXT("/%s_PaneX_%d_PaneY_%d-Blended.%d"),
-					*BlendDataTarget->OriginalDataPayload->PassIdentifier.Name, BlendDataTarget->OriginalDataPayload->Pane.HorizontalStepIndex,
-					BlendDataTarget->OriginalDataPayload->Pane.VerticalStepIndex, BlendDataTarget->OriginalDataPayload->SampleState.OutputState.OutputFrameNumber);
+					*BlendDataTarget->OriginalDataPayload->PassIdentifier.Name, BlendDataTarget->OriginalDataPayload->Pane.Data.HorizontalStepIndex,
+					BlendDataTarget->OriginalDataPayload->Pane.Data.VerticalStepIndex, BlendDataTarget->OriginalDataPayload->SampleState.OutputState.OutputFrameNumber);
 			}
 
 			// Now that the sample has been blended pass it (and the memory it owned, we already read from it) to the debug output step.
@@ -393,7 +393,7 @@ void FMoviePipelinePanoramicBlender::OnCompleteRenderPassDataAvailable_AnyThread
 		TSharedRef<FImagePixelDataPayload, ESPMode::ThreadSafe> NewPayload = DataPayload->Copy();
 
 		int32 OutputSizeX = OutputEquirectangularMapSize.X;
-		int32 OutputSizeY = DataPayload->Pane.EyeIndex >= 0 ? OutputEquirectangularMapSize.Y * 2 : OutputEquirectangularMapSize.Y;
+		int32 OutputSizeY = DataPayload->Pane.Data.EyeIndex >= 0 ? OutputEquirectangularMapSize.Y * 2 : OutputEquirectangularMapSize.Y;
 		TUniquePtr<TImagePixelData<FLinearColor>> FinalPixelData = MakeUnique<TImagePixelData<FLinearColor>>(FIntPoint(OutputSizeX, OutputSizeY), TArray64<FLinearColor>(MoveTemp(OutputFrame->OutputEquirectangularMap)), NewPayload);
 
 		if(ensure(OutputMerger.IsValid()))

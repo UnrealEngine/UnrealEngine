@@ -23,7 +23,7 @@ public:
 		, bOverrideSubSurfaceScattering(false)
 		, BurleySampleCount(64)
 		, bAllocateHistoryPerTile(true)
-		, bSystemMemoryMirror(false)
+		, bPageToSystemMemory(false)
 	{
 	}
 	
@@ -212,7 +212,7 @@ public:
 	* If true, persistent GPU data per high resolution tile is mirrored to system memory, allowing higher resolutions, but increasing render time.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
-	bool bSystemMemoryMirror;
+	bool bPageToSystemMemory;
 
 
 private:

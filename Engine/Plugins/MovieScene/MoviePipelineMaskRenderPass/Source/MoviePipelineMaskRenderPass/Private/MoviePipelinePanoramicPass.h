@@ -17,56 +17,9 @@ struct FSceneViewStateSystemMemoryMirror;
 
 struct FPanoPane : public UMoviePipelineImagePassBase::IViewCalcPayload
 {
-	// The camera location as defined by the actual sequence, consistent for all panes.
-	FVector OriginalCameraLocation;
-	// The camera location last frame, used to ensure camera motion vectors are right.
-	FVector PrevOriginalCameraLocation;
-	// The camera rotation as defined by the actual sequence
-	FRotator OriginalCameraRotation;
-	// The camera rotation last frame, used to ensure camera motion vectors are right.
-	FRotator PrevOriginalCameraRotation;
-	// The near clip plane distance from the camera.
-	float NearClippingPlane;
-
-	// How far apart are the eyes (total) for stereo?
-	float EyeSeparation;
-	float EyeConvergenceDistance;
-
-	// The horizontal field of view this pane was rendered with
-	float HorizontalFieldOfView;
-	float VerticalFieldOfView;
-
-	FIntPoint Resolution;
-
-	// The actual rendering location for this pane, offset by the stereo eye if needed.
-	FVector CameraLocation;
-	FVector PrevCameraLocation;
-	FRotator CameraRotation;
-	FRotator CameraLocalRotation;
-	FRotator PrevCameraRotation;
-
-	// If true, uses only the CameraLocalRotation which means that if the camera yaws, so will the resulting blended image.
-	bool bUseLocalRotation;
-
-	// How many horizontal segments are there total.
-	int32 NumHorizontalSteps;
-	int32 NumVerticalSteps;
-
-	// Which horizontal segment are we?
-	int32 HorizontalStepIndex;
-	// Which vertical segment are we?
-	int32 VerticalStepIndex;
-
-	// When indexing into arrays of Panes, which index is this?
-	int32 GetAbsoluteIndex() const
-	{
-		const int32 EyeOffset = EyeIndex == -1 ? 0 : EyeIndex;
-		const int32 NumEyeRenders = EyeIndex == -1 ? 1 : 2;
-		return  (VerticalStepIndex * NumHorizontalSteps * NumEyeRenders) + HorizontalStepIndex + EyeOffset;
-	}
-
-	// -1 if no stereo, 0 left eye, 1 right eye.
-	int32 EyeIndex;
+	// Need to split the shared data (between MoviePipeline and MovieGraph) and want to
+	// avoid multiple inheritance in this struct.
+	UE::MoviePipeline::FPanoramicPane Data;
 };
 
 struct FPanoramicImagePixelDataPayload : public FImagePixelDataPayload
@@ -78,25 +31,25 @@ struct FPanoramicImagePixelDataPayload : public FImagePixelDataPayload
 		
 	virtual FIntPoint GetAccumulatorSize() const override
 	{
-		return Pane.Resolution;
+		return Pane.Data.Resolution;
 	}
 
 	virtual FIntPoint GetOverlapPaddedSize() const override
 	{
-		return Pane.Resolution;
+		return Pane.Data.Resolution;
 	}
 
 	virtual bool GetOverlapPaddedSizeIsValid(const FIntPoint InRawSize) const override
 	{
 		// Panoramic images don't support any additional padding/overlap.
-		return InRawSize == Pane.Resolution;
+		return InRawSize == Pane.Data.Resolution;
 	}
 
 	virtual void GetWeightFunctionParams(MoviePipeline::FTileWeight1D& WeightFunctionX, MoviePipeline::FTileWeight1D& WeightFunctionY) const override
 	{
 		// 
-		WeightFunctionX.InitHelper(0, Pane.Resolution.X, 0);
-		WeightFunctionY.InitHelper(0, Pane.Resolution.Y, 0);
+		WeightFunctionX.InitHelper(0, Pane.Data.Resolution.X, 0);
+		WeightFunctionY.InitHelper(0, Pane.Data.Resolution.Y, 0);
 	}
 
 	FPanoPane Pane;
@@ -203,7 +156,7 @@ public:
 	* If true, persistent GPU data per panoramic pane is mirrored to system memory, allowing higher resolutions, but increasing render time.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
-	bool bSystemMemoryMirror;
+	bool bPageToSystemMemory;
 
 protected:
 	TSharedPtr<FAccumulatorPool, ESPMode::ThreadSafe> AccumulatorPool;

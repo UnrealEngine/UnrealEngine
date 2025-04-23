@@ -281,7 +281,7 @@ void UMoviePipelineDeferredPassBase::SetupImpl(const MoviePipeline::FMoviePipeli
 		// But we do need the history for some features (like Lumen) to work, so it's optional.
 		int32 HighResTileCount = HighResSettings->bAllocateHistoryPerTile ? HighResSettings->TileCount : 1;
 
-		if (HighResTileCount > 1 && HighResSettings->bSystemMemoryMirror)
+		if (HighResTileCount > 1 && HighResSettings->bPageToSystemMemory)
 		{
 			CameraData.SystemMemoryMirror = FSceneViewStateInterface::SystemMemoryMirrorAllocate();
 		}

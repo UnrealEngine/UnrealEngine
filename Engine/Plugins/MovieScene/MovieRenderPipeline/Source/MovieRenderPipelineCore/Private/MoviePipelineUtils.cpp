@@ -121,32 +121,39 @@ namespace UE
 		}
 	
 		/**
+		* This defaults to the project setting, and then
+		* uses the one specified by the setting if overriden.
+		*/
+		EAntiAliasingMethod GetEffectiveAntiAliasingMethod(bool bOverride, EAntiAliasingMethod OverrideMethod)
+		{
+			if (bOverride)
+			{
+				return OverrideMethod;
+			}
+			else
+			{
+				IConsoleVariable* AntiAliasingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"));
+				if (AntiAliasingCVar)
+				{
+					int32 Value = AntiAliasingCVar->GetInt();
+					if (Value >= 0 && Value < AAM_MAX)
+					{
+						return (EAntiAliasingMethod)Value;
+					}
+				}
+			}
+
+			return EAntiAliasingMethod::AAM_None;
+		}
+
+		/**
 		* Returns the anti-aliasing setting that we should use. This defaults to the project setting, and then
 		* uses the one specified by the setting if overriden.
 		*/
 		EAntiAliasingMethod GetEffectiveAntiAliasingMethod(const UMoviePipelineAntiAliasingSetting* InSetting)
 		{
-			EAntiAliasingMethod AntiAliasingMethod = EAntiAliasingMethod::AAM_None;
-
-			IConsoleVariable* AntiAliasingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"));
-			if (AntiAliasingCVar)
-			{
-				int32 Value = AntiAliasingCVar->GetInt();
-				if (Value >= 0 && Value < AAM_MAX)
-				{
-					AntiAliasingMethod = (EAntiAliasingMethod)Value;
-				}
-			}
-
-			if (InSetting)
-			{
-				if (InSetting->bOverrideAntiAliasing)
-				{
-					AntiAliasingMethod = InSetting->AntiAliasingMethod;
-				}
-			}
-
-			return AntiAliasingMethod;
+			check(InSetting);
+			return GetEffectiveAntiAliasingMethod(InSetting->bOverrideAntiAliasing, InSetting->AntiAliasingMethod);
 		}
 
 		uint64 GetRendererFrameCount()
@@ -1434,6 +1441,66 @@ namespace UE
 			}
 
 			return EffectiveResolution;
+		}
+		
+		namespace Panoramic
+		{
+			TArray<float> DistributeValuesInInterval(float InMin, float InMax, int32 InNumDivisions, bool bInInclusiveMax)
+			{
+				TArray<float> Results;
+				Results.Reserve(bInInclusiveMax);
+
+				float Delta = (InMax - InMin) / static_cast<float>(FMath::Max(bInInclusiveMax ? InNumDivisions - 1 : InNumDivisions, 1));
+				float CurrentValue = InMin;
+				for (int32 Index = 0; Index < InNumDivisions; Index++)
+				{
+					Results.Add(CurrentValue);
+
+					CurrentValue += Delta;
+				}
+
+				return Results;
+			};
+
+			void GetCameraOrientationForStereo(FVector& OutLocation, FRotator& OutRotation, FRotator& OutLocalRotation, const UE::MoviePipeline::FPanoramicPane& InPane, const int32 InStereoIndex, const bool bInPrevPosition)
+			{
+				// ToDo: This 110 (-55, 55) comes from TwinMotion who uses a hard-coded number of v-steps, may need adjusting.
+				const TArray<float> PitchValues = DistributeValuesInInterval(-55, 55, InPane.NumVerticalSteps, /*Inclusive Max*/true);
+				const TArray<float> YawValues = DistributeValuesInInterval(0, 360, InPane.NumHorizontalSteps, /*Inclusive Max*/false);
+
+				const float HorizontalRotationDeg = YawValues[InPane.HorizontalStepIndex];
+				const float VerticalRotationDeg = PitchValues[InPane.VerticalStepIndex];
+
+				const FQuat HorizontalRotQuat = FQuat(FVector::UnitZ(), FMath::DegreesToRadians(HorizontalRotationDeg));
+				const FQuat VerticalRotQuat = FQuat(FVector::UnitY(), FMath::DegreesToRadians(VerticalRotationDeg));
+
+				const FRotator SourceRot = bInPrevPosition ? InPane.PrevOriginalCameraRotation : InPane.OriginalCameraRotation;
+				FQuat RotationResult = FQuat(SourceRot) * HorizontalRotQuat * VerticalRotQuat;
+				OutRotation = FRotator(RotationResult);
+				OutLocalRotation = FRotator(HorizontalRotQuat * VerticalRotQuat);
+
+				// If not using stereo rendering then the eye is just the camera location
+				if (InStereoIndex < 0)
+				{
+					OutLocation = bInPrevPosition ? InPane.PrevOriginalCameraLocation : InPane.OriginalCameraLocation;
+				}
+				else
+				{
+					check(InStereoIndex == 0 || InStereoIndex == 1);
+
+					float EyeOffset = InStereoIndex == 0 ? (-InPane.EyeSeparation / 2.f) : (InPane.EyeSeparation / 2.f);
+					OutLocation = bInPrevPosition ? InPane.PrevOriginalCameraLocation : InPane.OriginalCameraLocation;
+
+					// Translate the eye either left or right of the target rotation.
+					OutLocation += RotationResult.RotateVector(FVector(0.f, EyeOffset, 0.f));
+				}
+			}
+
+			// Cube capture is arranged in 3x2 square tiles, rounded down to a multiple of 8 pixels.
+			int32 ComputeAutoExposureCubeCaptureSize(FIntPoint Resolution)
+			{
+				return AlignDown(FMath::Min(Resolution.X / 3, Resolution.Y / 2), 8);
+			}
 		}
 
 	}

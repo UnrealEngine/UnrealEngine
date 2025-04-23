@@ -17,6 +17,7 @@
 #include "TextureResource.h"
 #include "SceneUtils.h"
 #include "Camera/CameraComponent.h"
+#include "MoviePipelineUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelinePanoramicPass)
 
@@ -29,74 +30,14 @@ UMoviePipelinePanoramicPass::UMoviePipelinePanoramicPass()
 	, EyeSeparation(6.5f)
 	, EyeConvergenceDistance(EyeSeparation * 30.f)
 	, bAllocateHistoryPerPane(false)
-	, bSystemMemoryMirror(false)
+	, bPageToSystemMemory(false)
 	, bHasWarnedSettings(false)
 {
 	PassIdentifier = FMoviePipelinePassIdentifier("Panoramic");
 }
 
-namespace MoviePipeline
-{
-	namespace Panoramic
-	{
-		static TArray<float> DistributeValuesInInterval(float InMin, float InMax, int32 InNumDivisions, bool bInInclusiveMax)
-		{
-			TArray<float> Results;
-			Results.Reserve(bInInclusiveMax);
 
-			float Delta = (InMax - InMin) / static_cast<float>(FMath::Max(bInInclusiveMax ? InNumDivisions - 1 : InNumDivisions, 1));
-			float CurrentValue = InMin;
-			for (int32 Index = 0; Index < InNumDivisions; Index++)
-			{
-				Results.Add(CurrentValue);
 
-				CurrentValue += Delta;
-			}
-
-			return Results;
-		};
-
-		void GetCameraOrientationForStereo(FVector& OutLocation, FRotator& OutRotation, FRotator& OutLocalRotation, const FPanoPane& InPane, const int32 InStereoIndex, const bool bInPrevPosition)
-		{
-			// ToDo: This 110 (-55, 55) comes from TwinMotion who uses a hard-coded number of v-steps, may need adjusting.
-			const TArray<float> PitchValues = MoviePipeline::Panoramic::DistributeValuesInInterval(-55, 55, InPane.NumVerticalSteps, /*Inclusive Max*/true);
-			const TArray<float> YawValues = MoviePipeline::Panoramic::DistributeValuesInInterval(0, 360, InPane.NumHorizontalSteps, /*Inclusive Max*/false);
-
-			const float HorizontalRotationDeg = YawValues[InPane.HorizontalStepIndex];
-			const float VerticalRotationDeg = PitchValues[InPane.VerticalStepIndex];
-
-			const FQuat HorizontalRotQuat = FQuat(FVector::UnitZ(), FMath::DegreesToRadians(HorizontalRotationDeg));
-			const FQuat VerticalRotQuat = FQuat(FVector::UnitY(), FMath::DegreesToRadians(VerticalRotationDeg));
-
-			const FRotator SourceRot = bInPrevPosition ? InPane.PrevOriginalCameraRotation : InPane.OriginalCameraRotation;
-			FQuat RotationResult = FQuat(SourceRot) * HorizontalRotQuat * VerticalRotQuat;
-			OutRotation = FRotator(RotationResult);
-			OutLocalRotation = FRotator(HorizontalRotQuat * VerticalRotQuat);
-
-			// If not using stereo rendering then the eye is just the camera location
-			if (InStereoIndex < 0)
-			{
-				OutLocation = bInPrevPosition ? InPane.PrevOriginalCameraLocation : InPane.OriginalCameraLocation;
-			}
-			else
-			{
-				check(InStereoIndex == 0 || InStereoIndex == 1);
-
-				float EyeOffset = InStereoIndex == 0 ? (-InPane.EyeSeparation / 2.f) : (InPane.EyeSeparation / 2.f);
-				OutLocation = bInPrevPosition ? InPane.PrevOriginalCameraLocation : InPane.OriginalCameraLocation;
-
-				// Translate the eye either left or right of the target rotation.
-				OutLocation += RotationResult.RotateVector(FVector(0.f, EyeOffset, 0.f));
-			}
-		}
-	}
-}
-
-// Cube capture is arranged in 3x2 square tiles, rounded down to a multiple of 8 pixels.
-static int32 ComputeAutoExposureCubeCaptureSize(FIntPoint Resolution)
-{
-	return AlignDown(FMath::Min(Resolution.X / 3, Resolution.Y / 2), 8);
-}
 
 void UMoviePipelinePanoramicPass::MoviePipelineRenderShowFlagOverride(FEngineShowFlags& OutShowFlag)
 {
@@ -129,7 +70,7 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 	int32 NumPanoramicPanes = NumPanes * StereoMultiplier;
 	if (bAllocateHistoryPerPane)
 	{
-		if (bSystemMemoryMirror)
+		if (bPageToSystemMemory)
 		{
 			SystemMemoryMirror = FSceneViewStateInterface::SystemMemoryMirrorAllocate();
 		}
@@ -154,7 +95,7 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 		}
 
 		// Set up view states for the auto-exposure cube map pass, if manual exposure isn't enabled
-		if (!bManualExposureEnabled && ComputeAutoExposureCubeCaptureSize(PaneResolution) > 0)
+		if (!bManualExposureEnabled && UE::MoviePipeline::Panoramic::ComputeAutoExposureCubeCaptureSize(PaneResolution) > 0)
 		{
 			AutoExposureViewStates.SetNum(CubeFace_MAX);
 
@@ -255,7 +196,7 @@ FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetSceneViewStateInterfac
 
 	if (bAllocateHistoryPerPane)
 	{
-		return OptionalPaneViewStates[PanoPane->GetAbsoluteIndex()].GetReference();
+		return OptionalPaneViewStates[PanoPane->Data.GetAbsoluteIndex()].GetReference();
 	}
 	else
 	{
@@ -341,7 +282,7 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 
 	if (InOutSampleState.bAutoExposureCubePass)
 	{
-		int32 CubeCaptureSize = ComputeAutoExposureCubeCaptureSize(PanoPane->Resolution);
+		int32 CubeCaptureSize = UE::MoviePipeline::Panoramic::ComputeAutoExposureCubeCaptureSize(PanoPane->Data.Resolution);
 		check(CubeCaptureSize > 0);
 
 		PaneSizeX = CubeCaptureSize;
@@ -362,15 +303,15 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 	else
 	{
 		// We ignore the resolution that comes from the main render job as that will be our output resolution.
-		PaneSizeX = PanoPane->Resolution.X;
-		PaneSizeY = PanoPane->Resolution.Y;
+		PaneSizeX = PanoPane->Data.Resolution.X;
+		PaneSizeY = PanoPane->Data.Resolution.Y;
 
 		ViewRectOffset = FIntPoint(0, 0);
 	}
 
 	FSceneViewInitOptions ViewInitOptions;
 	ViewInitOptions.ViewFamily = ViewFamily;
-	ViewInitOptions.ViewOrigin = PanoPane->CameraLocation;
+	ViewInitOptions.ViewOrigin = PanoPane->Data.CameraLocation;
 	ViewInitOptions.SetViewRectangle(FIntRect(ViewRectOffset, ViewRectOffset + FIntPoint(PaneSizeX, PaneSizeY)));
 	ViewInitOptions.ViewActor = LocalPlayerController ? LocalPlayerController->GetViewTarget() : nullptr;
 
@@ -380,7 +321,7 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 	}
 	else
 	{
-		ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(FRotator(PanoPane->CameraRotation));
+		ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(FRotator(PanoPane->Data.CameraRotation));
 
 		// Rotate the view 90 degrees (reason: unknown)
 		ViewInitOptions.ViewRotationMatrix = ViewInitOptions.ViewRotationMatrix * FMatrix(
@@ -390,7 +331,7 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 			FPlane(0, 0, 0, 1));
 	}
 
-	float ViewFOV = InOutSampleState.bAutoExposureCubePass ? 90.f : PanoPane->HorizontalFieldOfView;
+	float ViewFOV = InOutSampleState.bAutoExposureCubePass ? 90.f : PanoPane->Data.HorizontalFieldOfView;
 
 	// Inflate our FOV to support the overscan  
 	// Overscan not supported right now.
@@ -406,7 +347,7 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 			float NearClipPlane = LocalPlayerController->PlayerCameraManager->GetCameraCacheView().PerspectiveNearClipPlane;
 			MinZ = NearClipPlane > 0 ? NearClipPlane : MinZ;
 		}
-		PanoPane->NearClippingPlane = MinZ;
+		PanoPane->Data.NearClippingPlane = MinZ;
 		const float MaxZ = MinZ;
 		// Avoid zero ViewFOV's which cause divide by zero's in projection matrix
 		const float MatrixFOV = FMath::Max(0.001f, ViewFOV) * (float)PI / 360.0f;
@@ -436,14 +377,14 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 			);
 		
 		// If doing a stereo render, the matrix needs to be offset.
-		if (PanoPane->EyeIndex >= 0)
+		if (PanoPane->Data.EyeIndex >= 0)
 		{
-			float HalfEyeOffset = PanoPane->EyeSeparation * 0.5f;
+			float HalfEyeOffset = PanoPane->Data.EyeSeparation * 0.5f;
 
 			// ToDo: Left eye uses a positive offset and right eye uses a negative? Seems backwards.
-			float ProjectionOffset = PanoPane->EyeIndex == 0
-				? HalfEyeOffset / PanoPane->EyeConvergenceDistance
-				: -HalfEyeOffset / PanoPane->EyeConvergenceDistance;
+			float ProjectionOffset = PanoPane->Data.EyeIndex == 0
+				? HalfEyeOffset / PanoPane->Data.EyeConvergenceDistance
+				: -HalfEyeOffset / PanoPane->Data.EyeConvergenceDistance;
 			BaseProjMatrix.M[2][0] = ProjectionOffset;
 
 		}
@@ -469,13 +410,13 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 	{
 		// Rotation is world space for exposure cube map passes, generate it from the matrix.  Also, it's invariant, so previous rotation is the same as current.
 		View->ViewRotation = ViewInitOptions.ViewRotationMatrix.Rotator();
-		View->PreviousViewTransform = FTransform(View->ViewRotation, PanoPane->PrevCameraLocation);
+		View->PreviousViewTransform = FTransform(View->ViewRotation, PanoPane->Data.PrevCameraLocation);
 	}
 	else
 	{
-		View->ViewRotation = PanoPane->CameraRotation;
+		View->ViewRotation = PanoPane->Data.CameraRotation;
 		// Override previous/current view transforms so that tiled renders don't use the wrong occlusion/motion blur information.
-		View->PreviousViewTransform = FTransform(PanoPane->PrevCameraRotation, PanoPane->PrevCameraLocation);
+		View->PreviousViewTransform = FTransform(PanoPane->Data.PrevCameraRotation, PanoPane->Data.PrevCameraLocation);
 	}
 
 	View->StartFinalPostprocessSettings(View->ViewLocation);
@@ -514,7 +455,7 @@ FIntPoint UMoviePipelinePanoramicPass::GetPayloadPaneResolution(const FIntPoint&
 	if (OptPayload)
 	{
 		FPanoPane* PanoPane = (FPanoPane*)OptPayload;
-		return PanoPane->Resolution;
+		return PanoPane->Data.Resolution;
 	}
 
 	return InSize;
@@ -547,27 +488,27 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 
 		// Construct a pane that will be attached to the render information.  Most of the fields here aren't used for the auto exposure pass...
 		FPanoPane Pane;
-		Pane.OriginalCameraLocation = InSampleState.FrameInfo.CurrViewLocation;
-		Pane.PrevOriginalCameraLocation = InSampleState.FrameInfo.PrevViewLocation;
-		Pane.OriginalCameraRotation = InSampleState.FrameInfo.CurrViewRotation;
-		Pane.PrevOriginalCameraRotation = InSampleState.FrameInfo.PrevViewRotation;
-		Pane.EyeIndex = -1;
-		Pane.VerticalStepIndex = 0;
-		Pane.HorizontalStepIndex = 0;
-		Pane.NumHorizontalSteps = 1;
-		Pane.NumVerticalSteps = 1;
-		Pane.EyeSeparation = EyeSeparation;
-		Pane.EyeConvergenceDistance = EyeConvergenceDistance;
-		Pane.bUseLocalRotation = bFollowCameraOrientation;
+		Pane.Data.OriginalCameraLocation = InSampleState.FrameInfo.CurrViewLocation;
+		Pane.Data.PrevOriginalCameraLocation = InSampleState.FrameInfo.PrevViewLocation;
+		Pane.Data.OriginalCameraRotation = InSampleState.FrameInfo.CurrViewRotation;
+		Pane.Data.PrevOriginalCameraRotation = InSampleState.FrameInfo.PrevViewRotation;
+		Pane.Data.EyeIndex = -1;
+		Pane.Data.VerticalStepIndex = 0;
+		Pane.Data.HorizontalStepIndex = 0;
+		Pane.Data.NumHorizontalSteps = 1;
+		Pane.Data.NumVerticalSteps = 1;
+		Pane.Data.EyeSeparation = EyeSeparation;
+		Pane.Data.EyeConvergenceDistance = EyeConvergenceDistance;
+		Pane.Data.bUseLocalRotation = bFollowCameraOrientation;
 		
-		MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.CameraLocation, /*Out*/ Pane.CameraRotation, /*Out*/ Pane.CameraLocalRotation, Pane, -1, /*bInPrevPos*/ false);
+		UE::MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.Data.CameraLocation, /*Out*/ Pane.Data.CameraRotation, /*Out*/ Pane.Data.CameraLocalRotation, Pane.Data, -1, /*bInPrevPos*/ false);
 		FRotator DummyPrevLocalRot;
-		MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.PrevCameraLocation, /*Out*/ Pane.PrevCameraRotation, /*Out*/ DummyPrevLocalRot, Pane, -1, /*bInPrevPos*/ true);
+		UE::MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.Data.PrevCameraLocation, /*Out*/ Pane.Data.PrevCameraRotation, /*Out*/ DummyPrevLocalRot, Pane.Data, -1, /*bInPrevPos*/ true);
 
-		Pane.HorizontalFieldOfView = 90.0f;
-		Pane.VerticalFieldOfView = 90.0f;
+		Pane.Data.HorizontalFieldOfView = 90.0f;
+		Pane.Data.VerticalFieldOfView = 90.0f;
 		
-		Pane.Resolution = PaneResolution;
+		Pane.Data.Resolution = PaneResolution;
 
 		TSharedPtr<FSceneViewFamilyContext> ViewFamily = CalculateViewFamily(InOutSampleState, &Pane);
 
@@ -583,7 +524,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 	}
 
 	// This function will be called for each sample of every tile. We'll then submit renders for each
-	// Panoramic Pane. This effectively means that all panes will fill in their top left corners first.
+	// Panoramic Pane.Data. This effectively means that all panes will fill in their top left corners first.
 	// The accumulation stage will sort out waiting for all the high-res tiles to come in, and once those
 	// are all put together into one-image-per-pane, then we can blend them together.
 	
@@ -601,34 +542,34 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 
 				// Construct a pane that will be attached to the render information
 				FPanoPane Pane;
-				Pane.OriginalCameraLocation = InSampleState.FrameInfo.CurrViewLocation;
-				Pane.PrevOriginalCameraLocation = InSampleState.FrameInfo.PrevViewLocation;
-				Pane.OriginalCameraRotation = InSampleState.FrameInfo.CurrViewRotation;
-				Pane.PrevOriginalCameraRotation = InSampleState.FrameInfo.PrevViewRotation;
+				Pane.Data.OriginalCameraLocation = InSampleState.FrameInfo.CurrViewLocation;
+				Pane.Data.PrevOriginalCameraLocation = InSampleState.FrameInfo.PrevViewLocation;
+				Pane.Data.OriginalCameraRotation = InSampleState.FrameInfo.CurrViewRotation;
+				Pane.Data.PrevOriginalCameraRotation = InSampleState.FrameInfo.PrevViewRotation;
 
 				int32 StereoIndex = bStereo ? EyeLoopIndex : -1;
-				Pane.EyeIndex = StereoIndex;
-				Pane.VerticalStepIndex = VerticalStepIndex;
-				Pane.HorizontalStepIndex = HorizontalStepIndex;
-				Pane.NumHorizontalSteps = NumHorizontalSteps;
-				Pane.NumVerticalSteps = NumVerticalSteps;
-				Pane.EyeSeparation = EyeSeparation;
-				Pane.EyeConvergenceDistance = EyeConvergenceDistance;
-				Pane.bUseLocalRotation = bFollowCameraOrientation;
+				Pane.Data.EyeIndex = StereoIndex;
+				Pane.Data.VerticalStepIndex = VerticalStepIndex;
+				Pane.Data.HorizontalStepIndex = HorizontalStepIndex;
+				Pane.Data.NumHorizontalSteps = NumHorizontalSteps;
+				Pane.Data.NumVerticalSteps = NumVerticalSteps;
+				Pane.Data.EyeSeparation = EyeSeparation;
+				Pane.Data.EyeConvergenceDistance = EyeConvergenceDistance;
+				Pane.Data.bUseLocalRotation = bFollowCameraOrientation;
 
 				// Get the actual camera location/rotation for this particular pane, the above values are from the global camera.
-				MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.CameraLocation, /*Out*/ Pane.CameraRotation, /*Out*/ Pane.CameraLocalRotation, Pane, StereoIndex, /*bInPrevPos*/ false);
+				UE::MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.Data.CameraLocation, /*Out*/ Pane.Data.CameraRotation, /*Out*/ Pane.Data.CameraLocalRotation, Pane.Data, StereoIndex, /*bInPrevPos*/ false);
 				FRotator DummyPrevLocalRot;
-				MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.PrevCameraLocation, /*Out*/ Pane.PrevCameraRotation, /*Out*/ DummyPrevLocalRot, Pane, StereoIndex, /*bInPrevPos*/ true);
+				UE::MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.Data.PrevCameraLocation, /*Out*/ Pane.Data.PrevCameraRotation, /*Out*/ DummyPrevLocalRot, Pane.Data, StereoIndex, /*bInPrevPos*/ true);
 
-				GetFieldOfView(Pane.HorizontalFieldOfView, Pane.VerticalFieldOfView, bStereo);
+				GetFieldOfView(Pane.Data.HorizontalFieldOfView, Pane.Data.VerticalFieldOfView, bStereo);
 
 				// Copy the backbufffer size we actually allocated the texture at into the Pane, instead of using
 				// the global output resolution, which is the final image size.
-				Pane.Resolution = PaneResolution;
+				Pane.Data.Resolution = PaneResolution;
 
 				// Optional system memory mirroring
-				if (bAllocateHistoryPerPane && bSystemMemoryMirror)
+				if (bAllocateHistoryPerPane && bPageToSystemMemory)
 				{
 					FSceneViewStateInterface* SceneViewState = GetSceneViewStateInterface(&Pane);
 					check(SceneViewState);
@@ -676,7 +617,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 				ScheduleReadbackAndAccumulation(InOutSampleState, Pane, Canvas);
 
 				// Optional system memory mirroring
-				if (bAllocateHistoryPerPane && bSystemMemoryMirror)
+				if (bAllocateHistoryPerPane && bPageToSystemMemory)
 				{
 					FSceneViewStateInterface* SceneViewState = GetSceneViewStateInterface(&Pane);
 					check(SceneViewState);
@@ -703,9 +644,9 @@ void UMoviePipelinePanoramicPass::ScheduleReadbackAndAccumulation(const FMoviePi
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MoviePipeline_WaitForAvailableAccumulator);
 		
-		// Generate a unique PassIdentifier for this Panoramic Pane. High Res tile isn't taken into account because
+		// Generate a unique PassIdentifier for this Panoramic Pane.Data. High Res tile isn't taken into account because
 		// the same accumulator is used for all tiles.
-		FMoviePipelinePassIdentifier PanePassIdentifier = FMoviePipelinePassIdentifier(FString::Printf(TEXT("%s_x%d_y%d"), *PassIdentifier.Name, InPane.VerticalStepIndex, InPane.HorizontalStepIndex));
+		FMoviePipelinePassIdentifier PanePassIdentifier = FMoviePipelinePassIdentifier(FString::Printf(TEXT("%s_x%d_y%d"), *PassIdentifier.Name, InPane.Data.VerticalStepIndex, InPane.Data.HorizontalStepIndex));
 		SampleAccumulator = AccumulatorPool->BlockAndGetAccumulator_GameThread(InSampleState.OutputState.OutputFrameNumber, PanePassIdentifier);
 	}
 
@@ -715,19 +656,19 @@ void UMoviePipelinePanoramicPass::ScheduleReadbackAndAccumulation(const FMoviePi
 	FramePayload->SortingOrder = GetOutputFileSortingOrder();
 	FramePayload->Pane = InPane;
 
-	if (FramePayload->Pane.EyeIndex >= 0)
+	if (FramePayload->Pane.Data.EyeIndex >= 0)
 	{
 		FramePayload->Debug_OverrideFilename = FString::Printf(TEXT("/%s_SS_%d_TS_%d_TileX_%d_TileY_%d_PaneX_%d_PaneY_%d_Eye_%d.%d.exr"),
 			*FramePayload->PassIdentifier.Name, FramePayload->SampleState.SpatialSampleIndex, FramePayload->SampleState.TemporalSampleIndex,
-			FramePayload->SampleState.TileIndexes.X, FramePayload->SampleState.TileIndexes.Y, FramePayload->Pane.HorizontalStepIndex,
-			FramePayload->Pane.VerticalStepIndex, FramePayload->Pane.EyeIndex, FramePayload->SampleState.OutputState.OutputFrameNumber);
+			FramePayload->SampleState.TileIndexes.X, FramePayload->SampleState.TileIndexes.Y, FramePayload->Pane.Data.HorizontalStepIndex,
+			FramePayload->Pane.Data.VerticalStepIndex, FramePayload->Pane.Data.EyeIndex, FramePayload->SampleState.OutputState.OutputFrameNumber);
 	}
 	else
 	{
 		FramePayload->Debug_OverrideFilename = FString::Printf(TEXT("/%s_SS_%d_TS_%d_TileX_%d_TileY_%d_PaneX_%d_PaneY_%d.%d.exr"),
 			*FramePayload->PassIdentifier.Name, FramePayload->SampleState.SpatialSampleIndex, FramePayload->SampleState.TemporalSampleIndex,
-			FramePayload->SampleState.TileIndexes.X, FramePayload->SampleState.TileIndexes.Y, FramePayload->Pane.HorizontalStepIndex,
-			FramePayload->Pane.VerticalStepIndex, FramePayload->SampleState.OutputState.OutputFrameNumber);
+			FramePayload->SampleState.TileIndexes.X, FramePayload->SampleState.TileIndexes.Y, FramePayload->Pane.Data.HorizontalStepIndex,
+			FramePayload->Pane.Data.VerticalStepIndex, FramePayload->SampleState.OutputState.OutputFrameNumber);
 	}
 	
 	TSharedPtr<FMoviePipelineSurfaceQueue, ESPMode::ThreadSafe> LocalSurfaceQueue = GetOrCreateSurfaceQueue(InSampleState.BackbufferSize, (IViewCalcPayload*)(&FramePayload->Pane));
