@@ -18,16 +18,6 @@ enum class EPropertyAnimatorCoreManualStatus : uint8
 	PlayingBackward = 1 << 3
 };
 
-/** Used to store status of player, for type customization */
-USTRUCT()
-struct FPropertyAnimatorCoreManualState
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditInstanceOnly, Category="Animator")
-	EPropertyAnimatorCoreManualStatus Status = EPropertyAnimatorCoreManualStatus::Stopped;
-};
-
 UCLASS(MinimalAPI)
 class UPropertyAnimatorCoreManualTimeSource : public UPropertyAnimatorCoreTimeSourceBase
 {
@@ -38,22 +28,16 @@ public:
 		: UPropertyAnimatorCoreTimeSourceBase(TEXT("Manual"))
 	{}
 
-	void SetOverrideTime(bool bInOverride);
-	bool GetOverrideTime() const
-	{
-		return bOverrideTime;
-	}
-
 	PROPERTYANIMATORCORE_API void SetCustomTime(double InTime);
 	double GetCustomTime() const
 	{
 		return CustomTime;
 	}
 
-	void SetState(const FPropertyAnimatorCoreManualState& InState);
-	const FPropertyAnimatorCoreManualState& GetState() const
+	PROPERTYANIMATORCORE_API void SetPlaybackState(EPropertyAnimatorCoreManualStatus InState);
+	EPropertyAnimatorCoreManualStatus GetPlaybackState() const
 	{
-		return State;
+		return PlaybackState;
 	}
 
 	void Play(bool bInForward);
@@ -79,20 +63,15 @@ protected:
 	//~ End UPropertyAnimatorTimeSourceBase
 
 	void OnStateChanged();
-	void OnOverrideTimeChanged();
-
-	/** Allows you to drive controllers with this float */
-	UPROPERTY(EditInstanceOnly, Setter="SetOverrideTime", Getter="GetOverrideTime", Category="Animator", meta=(InlineEditConditionToggle))
-	bool bOverrideTime = true;
 
 	/** Time to evaluate */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(EditCondition="bOverrideTime", Units=Seconds))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator")
 	double CustomTime = 0.f;
 
 	/** Playback state */
-	UPROPERTY(EditInstanceOnly, Transient, DuplicateTransient, Setter, Getter, Category="Animator", meta=(EditCondition="!bOverrideTime", EditConditionHides, HideEditConditionToggles))
-	FPropertyAnimatorCoreManualState State;
+	UPROPERTY(EditInstanceOnly, Transient, DuplicateTransient, Setter, Getter, Category="Animator")
+	EPropertyAnimatorCoreManualStatus PlaybackState = EPropertyAnimatorCoreManualStatus::Paused;
 
 	/** Current active status for the player */
-	EPropertyAnimatorCoreManualStatus ActiveStatus = EPropertyAnimatorCoreManualStatus::Stopped;
+	EPropertyAnimatorCoreManualStatus ActiveStatus = EPropertyAnimatorCoreManualStatus::Paused;
 };

@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/NameTypes.h"
 
 class FPropertyAnimatorCoreEditorModule : public IModuleInterface
 {
@@ -13,5 +15,6 @@ public:
 	//~ End IModuleInterface
 
 private:
+	TArray<FName> RegisteredCustomizations;
 	FDelegateHandle AnimatorTrackCreateEditorHandle;
 };

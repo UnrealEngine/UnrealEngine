@@ -17,7 +17,7 @@ void FPropertyAnimatorCoreEditorManualStateTypeCustomization::CustomizeHeader(TS
 		return;
 	}
 
-	StatusPropertyHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPropertyAnimatorCoreManualState, Status));
+	StatusPropertyHandle = InPropertyHandle;
 
 	InRow.NameContent()
 	[
@@ -48,7 +48,7 @@ void FPropertyAnimatorCoreEditorManualStateTypeCustomization::CustomizeHeader(TS
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.Padding(0.f, 0.f, 0.f, 5.f)
+		.Padding(5.f, 0.f, 0.f, 5.f)
 		.HAlign(HAlign_Fill)
 		[
 			SNew(SButton)
@@ -64,7 +64,7 @@ void FPropertyAnimatorCoreEditorManualStateTypeCustomization::CustomizeHeader(TS
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.Padding(0.f, 0.f, 0.f, 5.f)
+		.Padding(5.f, 0.f, 0.f, 5.f)
 		.HAlign(HAlign_Fill)
 		[
 			SNew(SButton)
@@ -80,7 +80,7 @@ void FPropertyAnimatorCoreEditorManualStateTypeCustomization::CustomizeHeader(TS
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.Padding(0.f, 0.f, 0.f, 5.f)
+		.Padding(5.f, 0.f, 0.f, 5.f)
 		.HAlign(HAlign_Fill)
 		[
 			SNew(SButton)

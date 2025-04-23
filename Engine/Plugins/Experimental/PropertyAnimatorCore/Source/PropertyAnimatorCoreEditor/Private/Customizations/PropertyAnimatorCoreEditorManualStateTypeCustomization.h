@@ -10,7 +10,7 @@ class IPropertyHandle;
 enum class EPropertyAnimatorCoreManualStatus : uint8;
 struct FSlateColor;
 
-/** Type customization for FPropertyAnimatorCoreManualState to show a player */
+/** Type customization for EPropertyAnimatorCoreManualStatus to show a player */
 class FPropertyAnimatorCoreEditorManualStateTypeCustomization : public IPropertyTypeCustomization
 {
 public:

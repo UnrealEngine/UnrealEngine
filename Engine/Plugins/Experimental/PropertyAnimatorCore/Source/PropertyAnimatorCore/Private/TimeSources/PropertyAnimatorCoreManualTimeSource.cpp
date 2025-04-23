@@ -5,20 +5,9 @@
 #include "Misc/App.h"
 #include "Presets/PropertyAnimatorCorePresetArchive.h"
 
-void UPropertyAnimatorCoreManualTimeSource::SetOverrideTime(bool bInOverride)
-{
-	if (bOverrideTime == bInOverride)
-	{
-		return;
-	}
-
-	bOverrideTime = bInOverride;
-	OnOverrideTimeChanged();
-}
-
 void UPropertyAnimatorCoreManualTimeSource::SetCustomTime(double InTime)
 {
-	if (!bOverrideTime || FMath::IsNearlyEqual(InTime, CustomTime))
+	if (FMath::IsNearlyEqual(InTime, CustomTime))
 	{
 		return;
 	}
@@ -26,49 +15,43 @@ void UPropertyAnimatorCoreManualTimeSource::SetCustomTime(double InTime)
 	CustomTime = InTime;
 }
 
-void UPropertyAnimatorCoreManualTimeSource::SetState(const FPropertyAnimatorCoreManualState& InState)
+void UPropertyAnimatorCoreManualTimeSource::SetPlaybackState(EPropertyAnimatorCoreManualStatus InState)
 {
-	if (State.Status == InState.Status)
+	if (PlaybackState == InState)
 	{
 		return;
 	}
 
-	State = InState;
+	PlaybackState = InState;
 	OnStateChanged();
 }
 
 bool UPropertyAnimatorCoreManualTimeSource::UpdateEvaluationData(FPropertyAnimatorCoreTimeSourceEvaluationData& OutData)
 {
-	if (!bOverrideTime)
+	/*
+	 * Don't use world delta time to avoid time dilation,
+	 * get the app to use raw time between frames and increment when this time source is enabled
+	 */
+	if (ActiveStatus == EPropertyAnimatorCoreManualStatus::PlayingForward)
 	{
-		/*
-		 * Don't use world delta time to avoid time dilation,
-		 * get the app to use raw time between frames and increment when this time source is enabled
-		 */
-		if (ActiveStatus == EPropertyAnimatorCoreManualStatus::PlayingForward)
-		{
-			CustomTime += FApp::GetDeltaTime();
-		}
-		else if (ActiveStatus == EPropertyAnimatorCoreManualStatus::PlayingBackward)
-		{
-			CustomTime -= FApp::GetDeltaTime();
-		}
-
-		OutData.TimeElapsed = CustomTime;
-
-		return ActiveStatus != EPropertyAnimatorCoreManualStatus::Stopped;
+		CustomTime += FApp::GetDeltaTime();
+	}
+	else if (ActiveStatus == EPropertyAnimatorCoreManualStatus::PlayingBackward)
+	{
+		CustomTime -= FApp::GetDeltaTime();
 	}
 
 	OutData.TimeElapsed = CustomTime;
 
-	return true;
+	return ActiveStatus != EPropertyAnimatorCoreManualStatus::Stopped;
 }
 
 void UPropertyAnimatorCoreManualTimeSource::OnTimeSourceActive()
 {
 	Super::OnTimeSourceActive();
 
-	ActiveStatus = EPropertyAnimatorCoreManualStatus::Stopped;
+	PlaybackState = EPropertyAnimatorCoreManualStatus::Paused;
+	ActiveStatus = PlaybackState;
 }
 
 void UPropertyAnimatorCoreManualTimeSource::OnTimeSourceInactive()
@@ -88,10 +71,6 @@ bool UPropertyAnimatorCoreManualTimeSource::ImportPreset(const UPropertyAnimator
 		ObjectArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreManualTimeSource, CustomTime), CustomTimeValue);
 		SetCustomTime(CustomTimeValue);
 
-		bool bOverrideTimeValue = bOverrideTime;
-		ObjectArchive->Get(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreManualTimeSource, bOverrideTime), bOverrideTimeValue);
-		SetOverrideTime(bOverrideTimeValue);
-
 		return true;
 	}
 
@@ -105,7 +84,6 @@ bool UPropertyAnimatorCoreManualTimeSource::ExportPreset(const UPropertyAnimator
 		TSharedPtr<FPropertyAnimatorCorePresetObjectArchive> ObjectArchive = OutValue->AsMutableObject();
 
 		ObjectArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreManualTimeSource, CustomTime), CustomTime);
-		ObjectArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreManualTimeSource, bOverrideTime), bOverrideTime);
 
 		return true;
 	}
@@ -115,11 +93,6 @@ bool UPropertyAnimatorCoreManualTimeSource::ExportPreset(const UPropertyAnimator
 
 void UPropertyAnimatorCoreManualTimeSource::Play(bool bInForward)
 {
-	if (bOverrideTime)
-	{
-		return;
-	}
-
 	// Allow change from playing forward to backward
 	if (!IsPlaying()
 		|| (bInForward && ActiveStatus == EPropertyAnimatorCoreManualStatus::PlayingBackward)
@@ -153,12 +126,12 @@ void UPropertyAnimatorCoreManualTimeSource::Stop()
 
 EPropertyAnimatorCoreManualStatus UPropertyAnimatorCoreManualTimeSource::GetPlaybackStatus() const
 {
-	return bOverrideTime ? EPropertyAnimatorCoreManualStatus::Stopped : ActiveStatus;
+	return ActiveStatus;
 }
 
 bool UPropertyAnimatorCoreManualTimeSource::IsPlaying() const
 {
-	return !bOverrideTime && (ActiveStatus == EPropertyAnimatorCoreManualStatus::PlayingBackward || ActiveStatus == EPropertyAnimatorCoreManualStatus::PlayingForward);
+	return ActiveStatus == EPropertyAnimatorCoreManualStatus::PlayingBackward || ActiveStatus == EPropertyAnimatorCoreManualStatus::PlayingForward;
 }
 
 #if WITH_EDITOR
@@ -168,20 +141,16 @@ void UPropertyAnimatorCoreManualTimeSource::PostEditChangeProperty(FPropertyChan
 
 	const FName MemberName = InPropertyChangedEvent.GetMemberPropertyName();
 
-	if (MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreManualTimeSource, State))
+	if (MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreManualTimeSource, PlaybackState))
 	{
 		OnStateChanged();
-	}
-	else if (MemberName == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreManualTimeSource, bOverrideTime))
-	{
-		OnOverrideTimeChanged();
 	}
 }
 #endif
 
 void UPropertyAnimatorCoreManualTimeSource::OnStateChanged()
 {
-	switch (State.Status)
+	switch (PlaybackState)
 	{
 	case EPropertyAnimatorCoreManualStatus::Stopped:
 		Stop();
@@ -196,11 +165,4 @@ void UPropertyAnimatorCoreManualTimeSource::OnStateChanged()
 		Play(/** Forward */false);
 		break;
 	}
-}
-
-void UPropertyAnimatorCoreManualTimeSource::OnOverrideTimeChanged()
-{
-	Stop();
-	CustomTime = 0.f;
-	State.Status = EPropertyAnimatorCoreManualStatus::Stopped;
 }
