@@ -4,8 +4,6 @@
 
 #define LOCTEXT_NAMESPACE "GenericCommands"
 
-UE_DEFINE_COMMANDS_TLS(FGenericCommands)
-
 void FGenericCommands::RegisterCommands()
 {
 	UI_COMMAND(Cut, "Cut", "Cut selection", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::X))

@@ -24,9 +24,6 @@ SLATE_API void MakeUICommand_InternalUseOnly(FBindingContext* This, TSharedPtr< 
 
 #undef LOC_DEFINE_REGION
 
-#define UE_DECLARE_COMMANDS_TLS(Type, Api) template<> Api TWeakPtr<Type>& TCommands<Type>::GetInstance();
-#define UE_DEFINE_COMMANDS_TLS(Type) template<> TWeakPtr<Type>& TCommands<Type>::GetInstance() { static TWeakPtr<Type> Inst; return Inst; }
-
 /** A base class for a set of commands. Inherit from it to make a set of commands. See MainFrameActions for an example. */
 template<typename CommandContextType>
 class TCommands : public FBindingContext
@@ -35,7 +32,7 @@ public:
 	
 
 	/** Use this method to register commands. Usually done in StartupModule(). */
-	inline static void Register()
+	FORCENOINLINE static void Register()
 	{
 		if ( !Instance.IsValid() )
 		{
@@ -63,13 +60,13 @@ public:
 		}
 	}
 
-	inline static bool IsRegistered()
+	FORCENOINLINE static bool IsRegistered()
 	{
 		return Instance.IsValid();
 	}
 
 	/** Get the singleton instance of this set of commands. */
-	inline static const CommandContextType& Get()
+	FORCENOINLINE static const CommandContextType& Get()
 	{
 		// If you get a crash here, then either your commands object wasn't registered, or it was not kept
 		//  alive. The latter could happen if your RegisterCommands() function does not actually register 
@@ -78,7 +75,7 @@ public:
 	}
 
 	/** Use this method to clean up any resources used by the command set. Usually done in ShutdownModule() */
-	inline static void Unregister()
+	FORCENOINLINE static void Unregister()
 	{
 		// The instance may not be valid if it was never used.
 		if( Instance.IsValid() )
@@ -95,7 +92,7 @@ public:
 	}
 
 	/** Get the BindingContext for this set of commands. */
-	inline static const FBindingContext& GetContext()
+	FORCENOINLINE static const FBindingContext& GetContext()
 	{
 		check( Instance.IsValid() );
 		return *(Instance.Pin());
@@ -114,20 +111,10 @@ protected:
 
 	/** A static instance of the command set. */
 #if PLATFORM_UNIX || PLATFORM_APPLE
-	static SLATE_API TWeakPtr<CommandContextType>& GetInstance()
-	{
-		static TWeakPtr<CommandContextType> Inst;
-		return Inst;
-	}
+	static SLATE_API TWeakPtr< CommandContextType > Instance;
 #else
-	static TWeakPtr<CommandContextType>& GetInstance()
-	{
-		static TWeakPtr<CommandContextType> Inst;
-		return Inst;
-	}
+	static TWeakPtr< CommandContextType > Instance;
 #endif
-
-	static TWeakPtr<CommandContextType>& Instance;
 
 	/** Pure virtual to override; describe and instantiate the commands in here by using the UI COMMAND macro. */
 	virtual void RegisterCommands() = 0;
@@ -135,4 +122,5 @@ protected:
 };
 
 template<typename CommandContextType>
-TWeakPtr<CommandContextType>& TCommands<CommandContextType>::Instance = TCommands<CommandContextType>::GetInstance();
+TWeakPtr< CommandContextType > TCommands<CommandContextType>::Instance = NULL;
+
