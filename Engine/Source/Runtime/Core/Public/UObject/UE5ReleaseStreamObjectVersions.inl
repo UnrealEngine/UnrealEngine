@@ -162,5 +162,8 @@ UE5_RELEASE_VERSION(SinglePrecisonParticleDataPT, 50)
 //Orthographic Near and Far Plane Auto-resolve enabled by default
 UE5_RELEASE_VERSION(OrthographicAutoNearFarPlane, 51)
 
+// Fix a bug where BlendMask counts could get out of sync with BlendPose counts.
+UE5_RELEASE_VERSION(AnimLayeredBoneBlendMasksFix, 52)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION

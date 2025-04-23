@@ -19,7 +19,7 @@
 UAnimGraphNode_LayeredBoneBlend::UAnimGraphNode_LayeredBoneBlend(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	Node.AddPose();
+	Node.AddFirstPose();
 }
 
 FLinearColor UAnimGraphNode_LayeredBoneBlend::GetNodeTitleColor() const
@@ -47,18 +47,7 @@ void UAnimGraphNode_LayeredBoneBlend::PostEditChangeProperty(struct FPropertyCha
 		// If we  change blend modes, we need to resize our containers
 		FScopedTransaction Transaction(LOCTEXT("ChangeBlendMode", "Change Blend Mode"));
 		Modify();
-
-		const int32 NumPoses = Node.BlendPoses.Num();
-		if (Node.BlendMode == ELayeredBoneBlendMode::BlendMask)
-		{
-			Node.LayerSetup.Reset();
-			Node.BlendMasks.SetNum(NumPoses);
-		}
-		else
-		{
-			Node.BlendMasks.Reset();
-			Node.LayerSetup.SetNum(NumPoses);
-		}
+		Node.SyncBlendMasksAndLayers();
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetBlueprint());
 	}
@@ -201,13 +190,10 @@ void UAnimGraphNode_LayeredBoneBlend::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
-
-	if (Ar.IsLoading() && Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::AnimLayeredBoneBlendMasks)
+	
+	if (Ar.IsLoading() && Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::AnimLayeredBoneBlendMasksFix)
 	{
-		if (Node.BlendMode == ELayeredBoneBlendMode::BlendMask && Node.BlendMasks.Num() != Node.BlendPoses.Num())
-		{
-			Node.BlendMasks.SetNum(Node.BlendPoses.Num());
-		}
+		Node.SyncBlendMasksAndLayers();
 	}
 }
 

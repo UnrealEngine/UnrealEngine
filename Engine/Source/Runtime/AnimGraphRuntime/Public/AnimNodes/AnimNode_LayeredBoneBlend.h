@@ -81,7 +81,7 @@ protected:
 
 public:
 	/*
- 	 * Max LOD that this node is allowed to run
+	 * Max LOD that this node is allowed to run
 	 * For example if you have LODThreshold to be 2, it will run until LOD 2 (based on 0 index)
 	 * when the component LOD becomes 3, it will stop update/evaluate
 	 * currently transition would be issue and that has to be re-visited
@@ -137,15 +137,7 @@ public:
 	{
 		BlendWeights.Add(1.f);
 		BlendPoses.AddDefaulted();
-
-		if (BlendMode == ELayeredBoneBlendMode::BlendMask) 
-		{ 
-			BlendMasks.Add(nullptr); 
-		}
-		else /*if (BlendMode::BranchFilter)*/ 
-		{ 
-			LayerSetup.AddDefaulted(); 
-		}
+		SyncBlendMasksAndLayers();
 	}
 
 	void RemovePose(int32 PoseIndex)
@@ -155,13 +147,15 @@ public:
 
 		if (BlendMasks.IsValidIndex(PoseIndex)) 
 		{ 
-			BlendMasks.RemoveAt(PoseIndex); 
+			BlendMasks.RemoveAt(PoseIndex);
 		}
 
 		if (LayerSetup.IsValidIndex(PoseIndex)) 
 		{ 
 			LayerSetup.RemoveAt(PoseIndex); 
 		}
+		// just in case, we've seen problems.
+		SyncBlendMasksAndLayers();
 	}
 
 	// Set the blend mask for the specified input pose
@@ -172,8 +166,22 @@ public:
 	
 	// Invalidates the cached bone data so it is recalculated the next time this node is updated
 	void InvalidateCachedBoneData() { RequiredBonesSerialNumber = 0; }
-	
+
 private:
+
+	// just for the graph constructor to call.
+	void AddFirstPose()
+	{
+		check(BlendWeights.IsEmpty());
+		BlendWeights.Add(1.f);
+		BlendPoses.AddDefaulted();
+		check(BlendMode == ELayeredBoneBlendMode::BranchFilter);
+		LayerSetup.AddDefaulted();
+	}
+
+	// Synchronize the number of BlendMasks or Layers with the number of BlendPoses.
+	ANIMGRAPHRUNTIME_API void SyncBlendMasksAndLayers();
+	
 	// Rebuild cache per bone blend weights from the skeleton
 	ANIMGRAPHRUNTIME_API void RebuildPerBoneBlendWeights(const USkeleton* InSkeleton);
 
