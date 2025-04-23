@@ -296,7 +296,7 @@ public:
 	 * @param Mesh Mesh to serialize.
 	 * @returns Passing down serializing archive.
 	 */
-	friend GEOMETRYCORE_API FArchive& operator<<(FArchive& Ar, FDynamicMesh3& Mesh)
+	friend FArchive& operator<<(FArchive& Ar, FDynamicMesh3& Mesh)
 	{
 		Mesh.Serialize(Ar);
 		return Ar;

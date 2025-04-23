@@ -57,9 +57,9 @@ namespace Chaos
 	public:
 		// Downcasts exposed until we deprecate and remove FPerShapeData
 		FShapeInstanceProxy* AsShapeInstanceProxy();
-		CHAOS_API const FShapeInstanceProxy* AsShapeInstanceProxy() const;
+		const FShapeInstanceProxy* AsShapeInstanceProxy() const;
 		FShapeInstance* AsShapeInstance();
-		CHAOS_API const FShapeInstance* AsShapeInstance() const;
+		const FShapeInstance* AsShapeInstance() const;
 
 	public:
 		static constexpr bool AlwaysSerializable = true;

@@ -32,18 +32,18 @@ enum class EConstraintType
 	void Set##FNAME(TYPE InValue){ PROP.Modify(/*bInvalidate=*/true, DirtyFlags, Proxy, [&InValue](auto& Data) { Data.VNAME = InValue; }); }\
 	TYPE Get##FNAME() const{return PROP.Read().VNAME;}\
 
-class CHAOS_API FConstraintBase
+class FConstraintBase
 {
 public:
 	virtual ~FConstraintBase() {}
 
 	typedef TVector<TGeometryParticleHandle<FReal, 3>*, 2> FParticleHandlePair;
 
-	FConstraintBase(EConstraintType InType);
+	CHAOS_API FConstraintBase(EConstraintType InType);
 
 	EConstraintType GetType() const { return Type; }
 	bool IsType(EConstraintType InType) { return (Type == InType); }
-	bool IsValid() const;
+	CHAOS_API bool IsValid() const;
 
 	bool IsDirty() const { return DirtyFlags.IsDirty(); }
 	bool IsDirty(const EChaosPropertyFlags CheckBits) const { return DirtyFlags.IsDirty(CheckBits); }
@@ -55,7 +55,7 @@ public:
 
 	template<typename T = IPhysicsProxyBase> T* GetProxy() { return static_cast<T*>(Proxy); }
 
-	void SetProxy(IPhysicsProxyBase* InProxy);
+	CHAOS_API void SetProxy(IPhysicsProxyBase* InProxy);
 
 	void SyncRemoteData(FDirtyPropertiesManager& Manager, int32 DataIdx, FDirtyChaosProperties& RemoteData)
 	{

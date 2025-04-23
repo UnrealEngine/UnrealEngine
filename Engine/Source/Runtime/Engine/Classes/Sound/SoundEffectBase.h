@@ -68,7 +68,7 @@ class USoundEffectPreset;
 		FCriticalSection SettingsCritSect; \
 		F##EFFECT_NAME##Settings SettingsCopy; \
 
-class ENGINE_API FSoundEffectBase
+class FSoundEffectBase
 {
 public:
 	virtual ~FSoundEffectBase() = default;
@@ -77,31 +77,31 @@ public:
 	virtual void OnPresetChanged() { }
 
 	/** Returns if the submix is active or bypassing audio. */
-	bool IsActive() const;
+	ENGINE_API bool IsActive() const;
 
 	/** Enables the submix effect. */
-	void SetEnabled(const bool bInIsEnabled);
+	ENGINE_API void SetEnabled(const bool bInIsEnabled);
 
 	/** Updates preset on audio render thread. Returns true if update processed a preset update, false if not. */
-	bool Update();
+	ENGINE_API bool Update();
 
-	USoundEffectPreset* GetPreset();
-	TWeakObjectPtr<USoundEffectPreset>& GetPresetPtr();
+	ENGINE_API USoundEffectPreset* GetPreset();
+	ENGINE_API TWeakObjectPtr<USoundEffectPreset>& GetPresetPtr();
 
 	/** Queries if the given preset object is the uobject preset for this preset instance, i.e. the preset which spawned this effect instance. */
-	bool IsPreset(USoundEffectPreset* InPreset) const;
+	ENGINE_API bool IsPreset(USoundEffectPreset* InPreset) const;
 
 	/** Enqueues a lambda command on a thread safe queue which is pumped from the audio render thread. */
-	void EffectCommand(TUniqueFunction<void()> Command);
+	ENGINE_API void EffectCommand(TUniqueFunction<void()> Command);
 
 	/** Returns the unique ID of the parent preset. */
 	uint32 GetParentPresetId() const { return ParentPresetUniqueId; }
 
 protected:
-	FSoundEffectBase();
+	ENGINE_API FSoundEffectBase();
 
 	/** Pumps messages awaiting execution on the audio render thread */
-	void PumpPendingMessages();
+	ENGINE_API void PumpPendingMessages();
 
 	FCriticalSection SettingsCritSect;
 	TArray<uint8> CurrentAudioThreadSettingsData;
