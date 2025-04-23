@@ -30,6 +30,39 @@ namespace UE::MovieSceneTools
 		virtual const UE::CurveEditor::FCurveDrawParamsHandle& GetDrawParamsHandle() const = 0;
 	};
 
+	/** States of a task in the pool */
+	enum class ECurvePainterTaskStateFlags : uint8
+	{
+		None = 0,
+
+		/** The visible part was written immediately, synchronous */
+		Interactive = 1 << 0,
+
+		/** The task successfully finished */
+		Completed = 1 << 1,
+
+		/** The task is running but no longer useful */
+		Void = 1 << 2,
+	};
+	ENUM_CLASS_FLAGS(ECurvePainterTaskStateFlags);
+
+	/** Interface for tasks the curve cache pool can handle */
+	class IMovieSceneInterpolatingPointsDrawTask
+		: public TSharedFromThis<IMovieSceneInterpolatingPointsDrawTask>
+	{
+	public:
+		virtual ~IMovieSceneInterpolatingPointsDrawTask() = default;
+
+		/** Sets flags for this task */
+		virtual void SetFlags(ECurvePainterTaskStateFlags NewFlags) = 0;
+
+		/** Returns true if the task has the specified flag set */
+		virtual bool HasAnyFlags(ECurvePainterTaskStateFlags Flags) const = 0;
+
+		/** Refines the full range of the interpolating points */
+		virtual void RefineFullRangeInterpolatingPoints() = 0;
+	};
+
 	/** A pool of cached curves in a curve editor */
 	class FMovieSceneCurveCachePool
 		: public UE::CurveEditor::ICurveEditorCurveCachePool
@@ -50,6 +83,9 @@ namespace UE::MovieSceneTools
 		/** Lets a cached curve leave the cache pool */
 		void Leave(const IMovieSceneCachedCurve& CachedCurve);
 
+		/** Adds a task to the curve cache pool */
+		void AddTask(const TSharedRef<IMovieSceneCachedCurve>& CachedCurve, const TSharedRef<IMovieSceneInterpolatingPointsDrawTask>& Task);
+
 	private:
 		/** Lets cached curves draw to their draw params */
 		void DrawCachedCurves(const TArray<TWeakPtr<IMovieSceneCachedCurve>>& CachedCurves) const;
@@ -57,7 +93,19 @@ namespace UE::MovieSceneTools
 		/** Culls cached curves */
 		void CullCachedCurves(const TArray<TWeakPtr<IMovieSceneCachedCurve>>& CachedCurves) const;
 
+		/** Called on end frame. Updates work on tick */
+		void OnEndFrame();
+
 		/** Cached curves per curve editor */
 		TMap<TWeakPtr<const FCurveEditor>, TArray<TWeakPtr<IMovieSceneCachedCurve>>> CurveEditorToCachedCurvesMap;
+
+		/** A map of cached curves with their related tasks that need to be performed asynchronous */
+		TMap<TWeakPtr<IMovieSceneCachedCurve>, TSharedPtr<IMovieSceneInterpolatingPointsDrawTask>> CachedCurveToTaskMap;
+
+		/** True while work is ongoing */
+		std::atomic<bool> bWorking = false;
+
+		/** Critical section to access tasks */
+		FCriticalSection AccessTasksCritSec;
 	};
 }

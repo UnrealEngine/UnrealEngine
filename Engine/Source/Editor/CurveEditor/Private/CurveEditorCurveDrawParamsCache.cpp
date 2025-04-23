@@ -12,13 +12,12 @@
 
 namespace UE::CurveEditor
 {
-	int32 GCurveEditorUseCurveCachePool = 0;
+	int32 GCurveEditorUseCurveCachePool = 1;
 
 	static FAutoConsoleVariableRef CCurveEditorUseCurveCachePool(
 		TEXT("CurveEditor.UseCurveCachePool"),
 		GCurveEditorUseCurveCachePool,
-		TEXT("Enables support for curve editor cache Pool"),
-		ECVF_Default);
+		TEXT("Enables improved curve editor performance by using a curve cache pool"));
 
 	void FCurveDrawParamsCache::Invalidate(const TSharedRef<SCurveEditorView>& CurveEditorView, const TArray<FCurveModelID>& ModelIDs)
 	{
@@ -212,7 +211,7 @@ namespace UE::CurveEditor
 
 	void FCurveDrawParamsCache::UpdateCurveDrawParams(const TSharedRef<SCurveEditorView>& CurveEditorView, const TArray<FCurveDrawParamsHandle>& CurveDrawParamsHandles)
 	{
-		if (!WeakCurveEditor.IsValid())
+		if (!WeakCurveEditor.IsValid() || IsEngineExitRequested())
 		{
 			return;
 		}

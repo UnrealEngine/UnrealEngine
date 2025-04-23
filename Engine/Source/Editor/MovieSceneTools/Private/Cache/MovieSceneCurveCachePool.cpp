@@ -84,6 +84,32 @@ namespace UE::MovieSceneTools
 		}
 	}
 
+	void FMovieSceneCurveCachePool::AddTask(const TSharedRef<IMovieSceneCachedCurve>& CachedCurve, const TSharedRef<IMovieSceneInterpolatingPointsDrawTask>& Task)
+	{
+		check(IsInGameThread()); // Note, if concurrency is ever desired here, we can lock access to CachedCurveToTaskMap
+
+		if (CachedCurveToTaskMap.IsEmpty() &&
+			!FCoreDelegates::OnEndFrame.IsBoundToObject(this))
+		{
+			// Ticking was disabled if there is was no task
+			FCoreDelegates::OnEndFrame.AddSP(this, &FMovieSceneCurveCachePool::OnEndFrame);
+		}
+		
+		TSharedPtr<IMovieSceneInterpolatingPointsDrawTask>* RunningTaskPtr = CachedCurveToTaskMap.Find(CachedCurve);
+		if (RunningTaskPtr && (*RunningTaskPtr).IsValid())
+		{
+			// Let a currently running task know he's now void
+			(*RunningTaskPtr)->SetFlags(ECurvePainterTaskStateFlags::Void);
+			// Set the new task
+			(*RunningTaskPtr) = Task;
+		}
+		else
+		{
+			// Add the new task
+			CachedCurveToTaskMap.Add(CachedCurve, Task);
+		}
+	}
+
 	void FMovieSceneCurveCachePool::DrawCachedCurves(const TArray<TWeakPtr<IMovieSceneCachedCurve>>& CachedCurves) const
 	{
 		ParallelFor(CachedCurves.Num(),
@@ -174,5 +200,55 @@ namespace UE::MovieSceneTools
 				(*DrawParamsPtr).bDrawInterpolatingPoints = true;
 			}
 		}
+	}
+
+	void FMovieSceneCurveCachePool::OnEndFrame()
+	{
+		check(IsInGameThread()); // Note, if concurrency is ever desired here, we can lock access to CachedCurveToTaskMap
+
+		// Avoid any concurrency while work is ongoing
+		if (bWorking)
+		{
+			return;
+		}
+
+		// Remove completed and void tasks
+		for (TMap<TWeakPtr<IMovieSceneCachedCurve>, TSharedPtr<IMovieSceneInterpolatingPointsDrawTask>>::TIterator It(CachedCurveToTaskMap); It; ++It)
+		{
+			if ((*It).Value->HasAnyFlags(ECurvePainterTaskStateFlags::Completed | ECurvePainterTaskStateFlags::Void))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		if (CachedCurveToTaskMap.IsEmpty())
+		{
+			// All tasks have terminated, stop ticking
+			FCoreDelegates::OnEndFrame.RemoveAll(this);
+			return;
+		}
+
+		TArray<TSharedPtr<IMovieSceneInterpolatingPointsDrawTask>> Tasks;
+		CachedCurveToTaskMap.GenerateValueArray(Tasks);
+
+		UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[Tasks, this]()
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FMovieSceneAsyncCurvePainter DrawInterpolatiedPointsAsync);
+
+				bWorking = true;
+
+				ParallelFor(Tasks.Num(),
+					[&Tasks](int32 TaskIndex)
+					{
+						const TSharedPtr<IMovieSceneInterpolatingPointsDrawTask>& Task = Tasks[TaskIndex];
+						if (!Task->HasAnyFlags(ECurvePainterTaskStateFlags::Void))
+						{
+							Task->RefineFullRangeInterpolatingPoints();
+						}
+					});
+
+
+				bWorking = false;
+			}, LowLevelTasks::ETaskPriority::BackgroundNormal);
 	}
 }

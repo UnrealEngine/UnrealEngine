@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Cache/MovieSceneAsyncCurvePainter.h"
 #include "Cache/MovieSceneCurveCachePool.h"
+#include "Cache/MovieSceneInterpolatingPointsDrawTask.h"
 #include "Cache/MovieSceneUpdateCachedCurveData.h"
 #include "Channels/MovieSceneInterpolation.h"
 #include "CurveDataAbstraction.h"
@@ -16,17 +16,24 @@ namespace UE::MovieSceneTools
 {
 	template <typename ChannelType> struct FMovieSceneUpdateCachedCurveData;
 
+	int32 GZoomInterpolatesCurvePointsAsync = 0;
+	static FAutoConsoleVariableRef CZoomInterpolatesCurvePointsAsync(
+		TEXT("MovieSceneTools.ZoomInterpolatesCurvePointsAsync"),
+		GZoomInterpolatesCurvePointsAsync,
+		TEXT("When set to true, zoom is smoother but curve lines will not update instantaneously"),
+		ECVF_Default);
+
 	/** Flags defining how the cache changed when it was last updated */
 	enum class EMovieSceneCurveCacheChangeFlags : uint32
 	{
 		None = 0,
 		ChangedPosition = 1 << 0,
 		ChangedSize = 1 << 1,
-		ChangedKeyIndices = 1 << 3,
-		ChangedTangentVisibility = 1 << 4,
-		ChangedSelection = 1 << 5,
-		ChangedCurveData = 1 << 6,
-		ChangedInterpolatingPoints = 1 << 7,
+		ChangedKeyIndices = 1 << 2,
+		ChangedTangentVisibility = 1 << 3,
+		ChangedSelection = 1 << 4,
+		ChangedCurveData = 1 << 5,
+		ChangedInterpolatingPoints = 1 << 6,
 	};
 	ENUM_CLASS_FLAGS(EMovieSceneCurveCacheChangeFlags);
 
@@ -64,17 +71,26 @@ namespace UE::MovieSceneTools
 		/** Returns the cached tick resolution */
 		const FFrameRate& GetTickResolution() const { return TickResolution; }
 
+		/** Cached first index of the visible space in keys / values */
+		int32 GetStartingIndex() const { return StartingIndex; }
+
+		/** Cached last index of the visible space in keys / values */
+		int32 GetEndingIndex() const { return EndingIndex; }
+
+		/** Returns cached curve times */
+		TArray<const FFrameNumber> GetTimes() const { return Times; }
+
+		/** Returns cached curve values */
+		TArray<const ChannelValueType> GetValues() const { return Values; }
+
 		/** Returns the threshold of visible pixels per time */
 		double GetTimeThreshold() const { return FMath::Max(0.0001, 1.0 / ScreenSpace.PixelsPerInput()); }
 
 		/** Returns the threshold of visible pixels per value */
-		double GetValueThreshold() const { return FMath::Max(0.0001, 1.0 / ScreenSpace.PixelsPerInput()); }
+		double GetValueThreshold() const { return FMath::Max(0.0001, 1.0 / ScreenSpace.PixelsPerOutput()); }
 
 		/** Returns the cached piecewise curve */
 		const TSharedPtr<UE::MovieScene::FPiecewiseCurve>& GetPiecewiseCurve() const { return PiecewiseCurve; }
-
-		/** Returns the points where keys reside */
-		TArray<FVector2D> GetKeyPoints();
 
 		// IMovieSceneCachedCurve interface
 		virtual uint32 GetInterpolatingPointsHash() const override;
@@ -115,8 +131,8 @@ namespace UE::MovieSceneTools
 		/** Updates the piecewise cuve depending on flags */
 		void ConditionallyUpdatePiecewiseCurve(const FMovieSceneUpdateCachedCurveData<ChannelType>& Data);
 
-		/** Draws the full range of interpolating points, possibly async. */
-		void DrawFullRangeInterpolatingPoints();
+		/** Creates a task to draw full range interpolating points, possibly async. */
+		void CreateFullRangeInterpolatingPointsDrawTask(const ChannelType& Channel);
 
 		/** Draws the interpolating points from the currently cached full range interpolating points */
 		void DrawInterpolatingPointsFromFullRange();
@@ -148,10 +164,10 @@ namespace UE::MovieSceneTools
 		/** Cached input display offset */
 		double InputDisplayOffset = TNumericLimits<double>::Max();
 
-		/** Cached first index in keys / values */
+		/** Cached first index of the visible space in keys / values */
 		int32 StartingIndex = INDEX_NONE;
 
-		/** Cached last index in keys / values */
+		/** Cached last index of the visible space in keys / values */
 		int32 EndingIndex = INDEX_NONE;
 
 		/** Cached selection */
@@ -214,7 +230,7 @@ namespace UE::MovieSceneTools
 		UE::CurveEditor::FCurveDrawParamsHandle DrawParamsHandle;
 
 		/** Flags defining how the cache changed since it last was updated */
-		std::atomic<EMovieSceneCurveCacheChangeFlags> Flags = EMovieSceneCurveCacheChangeFlags::None;
+		std::atomic<EMovieSceneCurveCacheChangeFlags> Flags = EMovieSceneCurveCacheChangeFlags::ChangedCurveData;
 	};
 
 	template <typename ChannelType>
@@ -234,12 +250,6 @@ namespace UE::MovieSceneTools
 	void FMovieSceneCachedCurve<ChannelType>::Initialize(TWeakPtr<const FCurveEditor> WeakCurveEditor)
 	{
 		FMovieSceneCurveCachePool::Get().Join(WeakCurveEditor, AsShared());
-	}
-
-	template <typename ChannelType>
-	TArray<FVector2D> FMovieSceneCachedCurve<ChannelType>::GetKeyPoints()
-	{
-		return CachedDrawParams.InterpolatingPoints;
 	}
 
 	template <typename ChannelType>
@@ -268,6 +278,9 @@ namespace UE::MovieSceneTools
 		// Update depending on above data
 		ConditionallyUpdateKeyDrawInfos(UpdateData);
 		ConditionallyUpdatePiecewiseCurve(UpdateData);
+
+		// Create a task for the curve painter
+		CreateFullRangeInterpolatingPointsDrawTask(UpdateData.Channel);
 	}
 
 	template <typename ChannelType>
@@ -281,7 +294,6 @@ namespace UE::MovieSceneTools
 		else
 		{
 			DrawKeys();
-			DrawFullRangeInterpolatingPoints();
 			DrawInterpolatingPointsFromFullRange();
 
 			ApplyDrawParams();
@@ -521,32 +533,36 @@ namespace UE::MovieSceneTools
 	}
 
 	template <typename ChannelType>
-	void FMovieSceneCachedCurve<ChannelType>::DrawFullRangeInterpolatingPoints()
+	void FMovieSceneCachedCurve<ChannelType>::CreateFullRangeInterpolatingPointsDrawTask(const ChannelType& Channel)
 	{
-		// Only draw the full range interpolating points when the curve was edited or when zooming
+		// Optimization: If there's less than two keys there's nothing to interpolate. 
+		// FMovieSceneInterpolatingPointsDrawTask ensures no such tasks are created to avoid needless overhead. 
+		// Adopt this principle here.
+		if (Times.Num() < 2)
+		{
+			return;
+		}
 
+		// Only draw the full range interpolating points when the curve was edited or when zooming
 		const bool bCurveIsBeingEdited = EnumHasAnyFlags(Flags.load(), EMovieSceneCurveCacheChangeFlags::ChangedCurveData);
 		const bool bZooming = EnumHasAnyFlags(Flags.load(), EMovieSceneCurveCacheChangeFlags::ChangedSize);
 		if (bCurveIsBeingEdited || bZooming)
 		{
-			const FScopeLock Lock(&LockInterpolatingPoints);
+			// Paint the visible part of the curve interactively when the it is being edited or when GZoomInterpolatesCurvePointsAsync
+			const bool bDeferredZooming = GZoomInterpolatesCurvePointsAsync > 0 ? bZooming : false;
+			const bool bInteractive = bCurveIsBeingEdited || !bDeferredZooming;
 
-			CachedDrawParams.InterpolatingPoints.Reset();
-
-			CachedDrawParams.InterpolatingPoints.Reserve(Times.Num());
-			for (int32 DataIndex = 0; DataIndex < Times.Num(); DataIndex++)
-			{
-				CachedDrawParams.InterpolatingPoints.Emplace(Times[DataIndex] / TickResolution, double(Values[DataIndex].Value));
-			}
-
-			// Paint the curve synchronous when the it is being edited
-			const bool bSynchronous = bCurveIsBeingEdited;
-
-			FMovieSceneAsyncCurvePainter<ChannelType>::PaintCurve(
+			const TSharedRef<FMovieSceneInterpolatingPointsDrawTask<ChannelType>> Task = MakeShared<FMovieSceneInterpolatingPointsDrawTask<ChannelType>>(
 				SharedThis(this),
-				bSynchronous,
-				[this](TArray<FVector2D> NewInterpolatingPoints, TArray<int32> NewKeyOffsets)
+				Channel,
+				bInteractive,
+				[WeakThis = AsWeak(), this](TArray<FVector2D> NewInterpolatingPoints, TArray<int32> NewKeyOffsets)
 				{
+					if (!WeakThis.IsValid())
+					{
+						return;
+					}
+
 					const FScopeLock Lock(&LockInterpolatingPoints);
 
 					FullRangeInterpolation.Points = NewInterpolatingPoints;
@@ -563,6 +579,8 @@ namespace UE::MovieSceneTools
 
 					Flags.store(Flags.load() | EMovieSceneCurveCacheChangeFlags::ChangedInterpolatingPoints);
 				});
+
+			FMovieSceneCurveCachePool::Get().AddTask(SharedThis(this), Task);
 		}
 	}
 
