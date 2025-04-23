@@ -707,14 +707,11 @@ public:
 
 			TrackCaptureSource(Entry, TrackingMode);
 
-			EPreAnimatedStorageRequirement Requirement = ParentExtension->HasActiveCaptureSource()
-				? EPreAnimatedStorageRequirement::Transient
-				: EPreAnimatedStorageRequirement::Persistent;
-
-			if (!IsStorageRequirementSatisfied(Entry.ValueHandle.StorageIndex, Requirement))
+			EPreAnimatedStorageRequirement StorageRequirement = this->ParentExtension->GetStorageRequirement(Entry);
+			if (!IsStorageRequirementSatisfied(Entry.ValueHandle.StorageIndex, StorageRequirement))
 			{
 				StorageType NewValue = this->Traits.CachePreAnimatedValue(this->Traits.ResolveComponent(Values)...);
-				this->AssignPreAnimatedValue(Entry.ValueHandle.StorageIndex, Requirement, MoveTemp(NewValue));
+				this->AssignPreAnimatedValue(Entry.ValueHandle.StorageIndex, StorageRequirement, MoveTemp(NewValue));
 			}
 		}
 	}
@@ -748,14 +745,11 @@ public:
 		FPreAnimatedStateEntry Entry{ GroupHandle, FPreAnimatedStateCachedValueHandle{ this->StorageID, StorageIndex } };
 		TrackCaptureSource(Entry, TrackingMode);
 
-		EPreAnimatedStorageRequirement Requirement = ParentExtension->HasActiveCaptureSource()
-			? EPreAnimatedStorageRequirement::Transient
-			: EPreAnimatedStorageRequirement::Persistent;
-
-		if (!IsStorageRequirementSatisfied(Entry.ValueHandle.StorageIndex, Requirement))
+		EPreAnimatedStorageRequirement StorageRequirement = this->ParentExtension->GetStorageRequirement(Entry);
+		if (!IsStorageRequirementSatisfied(Entry.ValueHandle.StorageIndex, StorageRequirement))
 		{
 			StorageType NewValue = CacheCallback(InKey);
-			AssignPreAnimatedValue(StorageIndex, Requirement, MoveTemp(NewValue));
+			AssignPreAnimatedValue(StorageIndex, StorageRequirement, MoveTemp(NewValue));
 		}
 	}
 

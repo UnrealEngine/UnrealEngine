@@ -856,11 +856,8 @@ void FPreAnimatedStateExtension::SavePreAnimatedStateDirectly(UObject& InObject,
 
 	AddSourceMetaData(Entry);
 
-	EPreAnimatedStorageRequirement Requirement = HasActiveCaptureSource()
-		? EPreAnimatedStorageRequirement::Transient
-		: EPreAnimatedStorageRequirement::Persistent;
-
-	if (!ObjectStorage->IsStorageRequirementSatisfied(StorageIndex, Requirement))
+	EPreAnimatedStorageRequirement StorageRequirement = GetStorageRequirement(Entry);
+	if (!ObjectStorage->IsStorageRequirementSatisfied(StorageIndex, StorageRequirement))
 	{
 		IMovieScenePreAnimatedTokenPtr Token = Producer.CacheExistingState(InObject);
 		if (Token.IsValid())
@@ -871,7 +868,7 @@ void FPreAnimatedStateExtension::SavePreAnimatedStateDirectly(UObject& InObject,
 				Producer.InitializeObjectForAnimation(InObject);
 			}
 
-			ObjectStorage->AssignPreAnimatedValue(StorageIndex, Requirement, MoveTemp(Token));
+			ObjectStorage->AssignPreAnimatedValue(StorageIndex, StorageRequirement, MoveTemp(Token));
 		}
 	}
 }
@@ -900,11 +897,8 @@ void FPreAnimatedStateExtension::SavePreAnimatedStateDirectly(FMovieSceneAnimTyp
 
 	AddSourceMetaData(Entry);
 
-	EPreAnimatedStorageRequirement Requirement = HasActiveCaptureSource()
-		? EPreAnimatedStorageRequirement::Transient
-		: EPreAnimatedStorageRequirement::Persistent;
-
-	if (!RootStorage->IsStorageRequirementSatisfied(StorageIndex, Requirement))
+	EPreAnimatedStorageRequirement StorageRequirement = GetStorageRequirement(Entry);
+	if (!RootStorage->IsStorageRequirementSatisfied(StorageIndex, StorageRequirement))
 	{
 		IMovieScenePreAnimatedGlobalTokenPtr Token = Producer.CacheExistingState();
 		if (Token.IsValid())
@@ -915,7 +909,7 @@ void FPreAnimatedStateExtension::SavePreAnimatedStateDirectly(FMovieSceneAnimTyp
 				Producer.InitializeForAnimation();
 			}
 
-			RootStorage->AssignPreAnimatedValue(StorageIndex, Requirement, MoveTemp(Token));
+			RootStorage->AssignPreAnimatedValue(StorageIndex, StorageRequirement, MoveTemp(Token));
 		}
 	}
 }
