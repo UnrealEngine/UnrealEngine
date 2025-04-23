@@ -131,6 +131,20 @@ public:
 	/** Mapping from shadermap hashes to an array of asset names - this is used for on-disk storage as it is shorter. */
 	TMap<FSHAHash, FShaderMapAssetPaths> ShaderCodeToAssets;
 
+	struct FShaderTypeHashes
+	{
+		TArray<uint64> Data;
+
+		friend FArchive& operator<<(FArchive& Ar, FShaderTypeHashes& Ref)
+		{
+			Ar << Ref.Data;
+			return Ar;
+		}
+	};
+	
+	/** Array of all shader type hashes which deduplicated to each individual shader; indexed as ShaderEntries array */
+	TArray<FShaderTypeHashes> ShaderTypes;
+
 	enum class EAssetInfoVersion : uint8
 	{
 		CurrentVersion = 2
@@ -197,6 +211,7 @@ public:
 #endif
 #if WITH_EDITOR
 			+ ShaderCodeToAssets.GetAllocatedSize()
+			+ ShaderTypes.GetAllocatedSize()
 #endif // WITH_EDITOR
 			;
 	}
@@ -209,6 +224,9 @@ public:
 		ShaderEntries.Empty();
 #endif
 		ShaderHashTable.Clear();
+#if WITH_EDITOR
+		ShaderTypes.Empty();
+#endif
 	}
 
 	void EmptyShaderMaps()
@@ -240,6 +258,7 @@ public:
 		return ShaderMapEntries.IsEmpty() && ShaderEntries.IsEmpty() && PreloadEntries.IsEmpty()
 #if WITH_EDITOR
 			&& ShaderCodeToAssets.IsEmpty()
+			&& ShaderTypes.IsEmpty()
 #endif
 			;
 	}

@@ -82,6 +82,7 @@ class FShaderType;
 class FVertexFactoryType;
 class FRHIShaderBindingLayout;
 struct FShaderCompiledShaderInitializerType;
+struct FShaderCompileJobKey;
 struct FShaderCompilerOutput;
 struct FShaderSerializeContext;
 using FShaderMapAssetPaths = TSet<FName>; // Copied from ShaderCodeLibrary.h
@@ -551,13 +552,17 @@ public:
 		 *  the same code, all warnings for each unique source will be reported).
 		 *  Does not contain errors since if there were any errors, this object wouldn't exist. */
 		TArray<FString> CompilerWarnings;
+		
+		/** An array of the hash of all FShaderType names which generate this particular shader (i.e. the return value
+		 * of FShaderType::GetHashedName().GetHash()). */
+		TArray<uint64> ShaderTypeHashes;
 
 		/** Generic, data-driven key/value pairs of statistics. */
 		TArray<FGenericShaderStat> ShaderStatistics;
 
 		friend FArchive& operator<<(FArchive& Ar, FShaderEditorOnlyDataEntry& Entry)
 		{
-			return Ar << Entry.DebugInfo << Entry.CompilerWarnings << Entry.ShaderStatistics;
+			return Ar << Entry.DebugInfo << Entry.CompilerWarnings << Entry.ShaderTypeHashes << Entry.ShaderStatistics;
 		}
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -588,13 +593,16 @@ public:
 
 	RENDERCORE_API uint32 GetSizeBytes() const;
 
-	RENDERCORE_API void AddShaderCompilerOutput(const FShaderCompilerOutput& Output, const FString& DebugName = FString(), FString DebugInfo = FString());
+	UE_DEPRECATED(5.6, "AddShaderCompilerOutput now accepts an FShaderCompileJobKey instead of DebugName")
+	inline void AddShaderCompilerOutput(const FShaderCompilerOutput& Output, const FString& DebugName = FString(), FString DebugInfo = FString()) {}
+
+	RENDERCORE_API void AddShaderCompilerOutput(const FShaderCompilerOutput& Output, const FShaderCompileJobKey& Key, FString DebugInfo = FString());
 
 	int32 FindShaderIndex(const FSHAHash& InHash) const;
 
 #if WITH_EDITORONLY_DATA
-	void AddEditorOnlyData(int32 Index, const FString& DebugName, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const TArray<FGenericShaderStat>& ShaderStatistics, const FString& DebugInfo = FString());
-	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo);
+	void AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const TArray<FGenericShaderStat>& ShaderStatistics, const FString& DebugInfo = FString());
+	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo);
 
 	RENDERCORE_API void LogShaderCompilerWarnings();
 #endif
@@ -1234,6 +1242,15 @@ private:
 template<typename ShaderType>
 using TShaderRef = TShaderRefBase<ShaderType, FShaderMapPointerTable>;
 
+#define SHADER_TYPE_LIST \
+	SHADER_TYPE_ENTRY(Global), \
+	SHADER_TYPE_ENTRY(Material), \
+	SHADER_TYPE_ENTRY(MeshMaterial), \
+	SHADER_TYPE_ENTRY(Niagara), \
+	SHADER_TYPE_ENTRY(OCIO), \
+	SHADER_TYPE_ENTRY(ComputeKernel), \
+	SHADER_TYPE_ENTRY(NNERuntimeIREE),
+
 /**
  * An object which is used to serialize/deserialize, compile, and cache a particular shader class.
  *
@@ -1243,17 +1260,13 @@ using TShaderRef = TShaderRefBase<ShaderType, FShaderMapPointerTable>;
 class FShaderType
 {
 public:
+#define SHADER_TYPE_ENTRY(Name) Name
 	enum class EShaderTypeForDynamicCast : uint32
 	{
-		Global,
-		Material,
-		MeshMaterial,
-		Niagara,
-		OCIO,
-		ComputeKernel,
-		NNERuntimeIREE,
+		SHADER_TYPE_LIST
 		NumShaderTypes,
 	};
+#undef SHADER_TYPE_ENTRY
 
 	/**
 	 * Derived FShaderTypes should derive from this class to pass params to FShader constructor
@@ -1584,6 +1597,19 @@ protected:
 	TSet<const FShaderParametersMetadata*> ReferencedUniformBuffers;
 #endif // WITH_EDITOR
 };
+
+inline FString LexToString(FShaderType::EShaderTypeForDynamicCast ShaderType)
+{
+#define SHADER_TYPE_ENTRY(Name) TEXT(#Name)
+	static const TCHAR* TypeStrings[] =
+	{
+		SHADER_TYPE_LIST
+	};
+#undef SHADER_TYPE_ENTRY
+	checkf(ShaderType < FShaderType::EShaderTypeForDynamicCast::NumShaderTypes, TEXT("Invalid shader type"));
+	static_assert((sizeof(TypeStrings) / sizeof(TCHAR*)) == (int)FShaderType::EShaderTypeForDynamicCast::NumShaderTypes);
+	return TypeStrings[static_cast<uint32>(ShaderType)];
+}
 
 /**
  * Registers a shader type in various systems. Should be created as a static field/global.
