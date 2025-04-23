@@ -713,8 +713,6 @@ struct FLoadPackageAsyncProgressParams
 	const UPackage* LoadedPackage { nullptr };
 	/* Progress of async loading. */
 	const EAsyncLoadingProgress ProgressType { EAsyncLoadingProgress::Failed };
-	/* Whether the current delegate should be released or destroyed when not required anymore. */
-	bool bReleaseDelegate { false };
 };
 
 /**
@@ -763,7 +761,7 @@ struct FLoadPackageAsyncOptionalParams
 	/** Non Thread-safe delegate to be invoked from game-thread on completion. **/
 	TUniquePtr<FLoadPackageAsyncDelegate> CompletionDelegate;
 	/** Thread-safe delegate to be invoked at different state of progress for the given package. **/
-	TUniquePtr<FLoadPackageAsyncProgressDelegate> ProgressDelegate;
+	TSharedPtr<FLoadPackageAsyncProgressDelegate> ProgressDelegate;
 	/** Package flags used to construct loaded package in memory. **/
 	EPackageFlags PackageFlags { PKG_None };
 	/** Play in Editor instance ID. **/
@@ -851,6 +849,8 @@ DECLARE_DELEGATE_ThreeParams(FLoadAssetAsyncDelegate, const FTopLevelAssetPath& 
  */
 struct FLoadAssetAsyncOptionalParams
 {
+	/** Thread-safe delegate to be invoked at different state of progress for the given package. **/
+	TSharedPtr<FLoadPackageAsyncProgressDelegate> ProgressDelegate;
 	/** Loading priority. **/
 	int32 PackagePriority { 0 };
 	/** Additional context to map object names to their instanced counterpart when loading an instanced package. **/

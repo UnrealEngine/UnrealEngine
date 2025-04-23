@@ -112,7 +112,7 @@ namespace UnattendedLoadTestImpl
 				UE_LOG(LogTemp, Display, TEXT("Loading %s (Remaining: %d)"), *PackageName.ToString(), PackagesToLoad.Num());
 				LoadPackageAsync(PackageName.ToString(),
 					{
-						.ProgressDelegate = MakeUnique<FLoadPackageAsyncProgressDelegate>(
+						.ProgressDelegate = MakeShared<FLoadPackageAsyncProgressDelegate>(
 							FLoadPackageAsyncProgressDelegate::DelegateType::CreateLambda(
 								[this, ExecutionCheck = FExecutionCheck()](FLoadPackageAsyncProgressParams& Params) mutable
 								{
