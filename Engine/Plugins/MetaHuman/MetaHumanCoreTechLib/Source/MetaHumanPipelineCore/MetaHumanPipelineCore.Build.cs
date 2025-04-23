@@ -35,7 +35,6 @@ public class MetaHumanPipelineCore : ModuleRules
 			"AudioPlatformConfiguration",
 			"CaptureDataCore",
 			"MetaHumanCoreTech",
-			"MetaHumanCoreTechLib",
 			"MetaHumanCaptureData",
 		});
 
