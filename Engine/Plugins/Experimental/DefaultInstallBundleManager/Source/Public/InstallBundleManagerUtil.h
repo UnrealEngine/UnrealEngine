@@ -47,7 +47,7 @@ namespace InstallBundleManagerUtil
 	class FContentBuildMetaData : public FJsonSerializable
 	{
 	public:
-		UE_API BEGIN_JSON_SERIALIZER
+		BEGIN_JSON_SERIALIZER
 			JSON_MCI_VALUE(AppName);
 			JSON_MCI_VALUE(BuildVersion);
 			JSON_MCI_VALUE(Platform);
