@@ -13,6 +13,7 @@
 #include "UObject/ScriptInterface.h"
 #include "UObject/WeakObjectPtrFwd.h"
 #include "Engine/DataAsset.h"
+#include "EditorUtilityObject.h"
 
 #include "MetaHumanDefaultEditorPipelineBase.generated.h"
 
@@ -218,6 +219,22 @@ struct FMetaHumanLODProperties
 	TSoftObjectPtr<class USkeletalMeshLODSettings> BodyLODSettings;
 };
 
+/**
+ * Base class for an Editor Utility Object that is capable of baking the Normals
+ * of a skeletal mesh into a texture
+ */
+UCLASS(Abstract, Blueprintable)
+class ULODBakingUtility : public UEditorUtilityObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UFUNCTION(BlueprintImplementableEvent)
+	UPARAM(DisplayName = "Baked Texture")
+	TArray<UTexture2D*> BakeTangentNormals(USkeletalMesh* InTarget, class UGeometryScriptDebug* InDebug);
+};
+
 UCLASS()
 class UMetaHumanMaterialBakingSettings : public UDataAsset
 {
@@ -232,6 +249,10 @@ public:
 	/** The output materials that the baked textures should be set on */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TArray<FMetaHumanBakedMaterialProperties> BakedMaterials;
+
+	/** The class responsible for baking the normals for use in higher LODs */
+	UPROPERTY(EditAnywhere, Category = "LOD Baking")
+	TSubclassOf<ULODBakingUtility> LODBakingUtilityClass;
 
 	/**
 	 * If this is enabled, the Texture Graph Instances and source textures for the bake will be

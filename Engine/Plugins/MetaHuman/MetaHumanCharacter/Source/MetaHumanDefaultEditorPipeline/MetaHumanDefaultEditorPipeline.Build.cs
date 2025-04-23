@@ -46,7 +46,9 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"PluginUtils",
 			"RigLogicModule",
 			"ControlRigDeveloper",
-			"EditorScriptingUtilities"
+			"EditorScriptingUtilities",
+			"Blutility",
+			"GeometryScriptingCore",
 		});
 	}
 }

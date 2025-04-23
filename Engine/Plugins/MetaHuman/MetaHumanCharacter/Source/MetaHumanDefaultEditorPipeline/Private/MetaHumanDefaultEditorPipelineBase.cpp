@@ -51,6 +51,7 @@
 #include "AssetToolsModule.h"
 #include "ObjectTools.h"
 #include "Misc/MessageDialog.h"
+#include "GeometryScript/GeometryScriptTypes.h"
 
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanRigLogicUnpackLibrary.h"
@@ -478,6 +479,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& T
 		{
 			return false;
 		}
+
 		GeneratedAssets.FaceMesh->SetMaterials(FaceMeshMaterials);
 
 		// When baking materials is enabled, Basecolor and Normal synthesized textures are not used, so remove them from the list of exported assets
@@ -499,8 +501,29 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& T
 		// Apply the animated maps to the baked materials
 		const FMetaHumanCharacterFaceMaterialSet BakedFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
 
+		TArray<UTexture2D*> BakedNormalsTextures;
+
+		if (FaceMaterialBakingOptions.BakingSettings->LODBakingUtilityClass != nullptr)
+		{
+			ULODBakingUtility* LODBaking = NewObject<ULODBakingUtility>(GetTransientPackage(), FaceMaterialBakingOptions.BakingSettings->LODBakingUtilityClass);
+			UGeometryScriptDebug* DebugObject = NewObject<UGeometryScriptDebug>(LODBaking);
+			BakedNormalsTextures = LODBaking->BakeTangentNormals(GeneratedAssets.FaceMesh, DebugObject);
+
+			if (BakedNormalsTextures.IsEmpty())
+			{
+				// TODO: Log the messages from the Debug Object, if any
+				return false;
+			}
+			else
+			{
+				GeneratedAssets.Metadata.Emplace(BakedNormalsTextures[0], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD3"));
+				GeneratedAssets.Metadata.Emplace(BakedNormalsTextures[1], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD4"));
+				GeneratedAssets.Metadata.Emplace(BakedNormalsTextures[2], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD5"));
+			}
+		}
+
 		BakedFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceConstant>(
-			[&GeneratedAssets](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceConstant* BakedSkinMaterial)
+			[&GeneratedAssets, &BakedNormalsTextures](EMetaHumanCharacterSkinMaterialSlot Slot, UMaterialInstanceConstant* BakedSkinMaterial)
 			{
 				for (EFaceTextureType AnimatedMapType : UE::MetaHuman::Private::GetAnimatedMapTypes())
 				{
@@ -509,6 +532,27 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& T
 						const FName FaceTextureParameterName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(AnimatedMapType);
 						BakedSkinMaterial->SetTextureParameterValueEditorOnly(FaceTextureParameterName, *FoundAnimatedMap);
 					}
+				}
+
+				UTexture2D* BakedLODNormal = nullptr;
+
+				if (Slot == EMetaHumanCharacterSkinMaterialSlot::LOD3 && BakedNormalsTextures.IsValidIndex(0))
+				{
+					BakedLODNormal = BakedNormalsTextures[0];
+				}
+				else if (Slot == EMetaHumanCharacterSkinMaterialSlot::LOD4 && BakedNormalsTextures.IsValidIndex(1))
+				{
+					BakedLODNormal = BakedNormalsTextures[1];
+				}
+				else if (Slot == EMetaHumanCharacterSkinMaterialSlot::LOD5to7 && BakedNormalsTextures.IsValidIndex(2))
+				{
+					BakedLODNormal = BakedNormalsTextures[2];
+				}
+
+				if (IsValid(BakedLODNormal))
+				{
+					// TODO: Get this parameter name from FMetaHumanCharacterSkinMaterials
+					BakedSkinMaterial->SetTextureParameterValueEditorOnly(TEXT("Normal LOD Baked"), BakedLODNormal);
 				}
 			}
 		);
@@ -1193,7 +1237,6 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 	FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const
 {
 	TNotNull<UMetaHumanMaterialBakingSettings*> BakingSettings = InMaterialBakingOptions.BakingSettings.LoadSynchronous();
-
 
 	FScopedSlowTask BakeTask{ 4, LOCTEXT("BakingFaceMaterialsTaskLabel", "Baking Face Materials") };
 	BakeTask.MakeDialog();
