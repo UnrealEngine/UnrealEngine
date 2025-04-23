@@ -62,6 +62,10 @@
 		{
 			"Name": "NamingTokens",
 			"Enabled": true
+		},
+		{
+			"Name": "LiveLinkHub",
+			"Enabled": true
 		}
 	]
 }
