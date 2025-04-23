@@ -346,6 +346,9 @@ public:
 		ExtendLevelToolbar();
 		ExtendOldLevelToolbar();
 
+		TSharedRef<SWidget> LegacyToolbar = SLevelViewport::MakeViewportToolbar().ToSharedRef();
+		TSharedRef<SWidget> Toolbar = SLevelViewport::BuildViewportToolbar().ToSharedRef();
+
 		// clang-format off
 		TSharedRef<SVerticalBox> ToolbarsWidget =
 			SNew(SVerticalBox)
@@ -360,7 +363,7 @@ public:
 					}
 				)
 				[
-					SLevelViewport::BuildViewportToolbar().ToSharedRef()
+					Toolbar
 				]
 			]
 			+ SVerticalBox::Slot()
@@ -381,7 +384,7 @@ public:
 					}
 				)
 				[
-					SLevelViewport::MakeViewportToolbar().ToSharedRef()
+					LegacyToolbar
 				]
 			];
 		// clang-format on

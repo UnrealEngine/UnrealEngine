@@ -2319,8 +2319,8 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				
 				FallbackSection.AddDynamicEntry("FallbackExtensionPanels", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 				{
-					ULevelViewportContext* Context = Section.FindContext<ULevelViewportContext>();
-					if (!Context)
+					ULegacyLevelViewportToolbarContext* Context = Section.FindContext<ULegacyLevelViewportToolbarContext>();
+					if (!Context || !Context->LevelViewport.IsValid() || !Context->LevelViewportToolBarWidget.IsValid())
 					{
 						return;
 					}
@@ -2422,9 +2422,17 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 		{
 			ULevelViewportContext* const ContextObject = NewObject<ULevelViewportContext>();
 			ContextObject->LevelViewport = SharedThis(this);
-			// Provide a non-null toolbar widget so that legacy extensions with bad null handling don't crash
-			ContextObject->LevelViewportToolBarWidget = LevelViewportToolBar;
 			ViewportToolbarContext.AddObject(ContextObject);
+		}
+		
+		// Support legacy SExtensionPanel extensions
+		if (LevelViewportToolBar)
+		{
+			// Provide a non-null toolbar widget so that legacy extensions with bad null handling don't crash
+			ULegacyLevelViewportToolbarContext* const LegacyContext = NewObject<ULegacyLevelViewportToolbarContext>();
+			LegacyContext->LevelViewport = SharedThis(this);
+			LegacyContext->LevelViewportToolBarWidget = LevelViewportToolBar;
+			ViewportToolbarContext.AddObject(LegacyContext);
 		}
 
 		ExtendToolbarContext(ViewportToolbarContext);

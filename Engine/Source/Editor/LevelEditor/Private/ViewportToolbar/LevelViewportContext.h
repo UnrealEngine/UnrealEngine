@@ -8,12 +8,22 @@
 
 #include "LevelViewportContext.generated.h"
 
-// Inherits from ULevelViewportToolBarContext for backwards compatability.
 UCLASS()
-class LEVELEDITOR_API ULevelViewportContext : public ULevelViewportToolBarContext
+class LEVELEDITOR_API ULevelViewportContext : public UObject
 {
 	GENERATED_BODY()
 
+public:
+	TWeakPtr<SLevelViewport> LevelViewport;
+};
+
+// Customizes ULevelViewportToolBarContext for backwards compatability
+// TODO: Remove this once the old toolbars are deprecated.
+UCLASS()
+class LEVELEDITOR_API ULegacyLevelViewportToolbarContext : public ULevelViewportToolBarContext
+{
+	GENERATED_BODY()
+	
 public:
 	TWeakPtr<SLevelViewport> LevelViewport;
 	

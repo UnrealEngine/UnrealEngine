@@ -4,7 +4,7 @@
 
 #include "Editor/LevelEditor/Private/LevelEditorInternalTools.h"
 
-FLevelEditorViewportClient* ULevelViewportContext::GetLevelViewportClient() const
+FLevelEditorViewportClient* ULegacyLevelViewportToolbarContext::GetLevelViewportClient() const
 {
 	if (TSharedPtr<SLevelViewport> Viewport = LevelViewport.Pin())
 	{
