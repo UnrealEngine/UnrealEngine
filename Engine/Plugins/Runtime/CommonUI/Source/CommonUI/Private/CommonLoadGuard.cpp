@@ -39,6 +39,8 @@ void SLoadGuard::Construct(const FArguments& InArgs)
 		}
 	}
 
+	OnLoadingStateChanged = InArgs._OnLoadingStateChanged;
+
 	TSharedRef<SWidget> Throbber = InArgs._Throbber.IsValid() ? InArgs._Throbber.ToSharedRef() : SNew(SImage).Image(&ICommonUIModule::GetSettings().GetDefaultThrobberBrush());
 
 	ChildSlot
