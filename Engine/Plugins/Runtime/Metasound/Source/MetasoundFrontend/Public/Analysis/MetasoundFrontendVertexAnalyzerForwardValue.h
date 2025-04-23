@@ -89,7 +89,7 @@ namespace Metasound
 		};
 
 		#define METASOUND_DECLARE_FORWARD_VALUE_ANALYZER(ClassType, AnalyzerFName, DataType) \
-			class METASOUNDFRONTEND_API ClassType : public TVertexAnalyzerForwardValue<ClassType, DataType> \
+			class ClassType : public TVertexAnalyzerForwardValue<ClassType, DataType> \
 			{ \
 			public: \
 				static const FName& GetAnalyzerName() \

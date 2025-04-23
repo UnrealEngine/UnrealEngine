@@ -97,7 +97,7 @@ namespace Metasound
 	/** Metasound Enum String Helper
 	 */
 	template<typename T>
-	struct METASOUNDFRONTEND_API TEnumStringHelper : TEnumStringHelperBase<TEnumStringHelper<T>, T>
+	struct TEnumStringHelper : TEnumStringHelperBase<TEnumStringHelper<T>, T>
 	{
 		static_assert(TIsEnum<T>::Value, "Please define a specialization of this class. The DECLARE_METASOUND_ENUM macros will do this for you");
 	};
@@ -303,12 +303,12 @@ namespace Metasound
 #define DECLARE_METASOUND_ENUM(ENUMNAME, DEFAULT, API, ENUMTYPEDEF, TYPEINFO, READREF, WRITEREF)\
 	using ENUMTYPEDEF = Metasound::TEnum<ENUMNAME, DEFAULT>; \
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(ENUMTYPEDEF, API, TYPEINFO, READREF, WRITEREF);\
-	template<> struct API Metasound::TEnumStringHelper<ENUMNAME> : Metasound::TEnumStringHelperBase<Metasound::TEnumStringHelper<ENUMNAME>, ENUMNAME>\
+	template<> struct Metasound::TEnumStringHelper<ENUMNAME> : Metasound::TEnumStringHelperBase<Metasound::TEnumStringHelper<ENUMNAME>, ENUMNAME>\
 	{\
 		static FName GetNamespace()\
 		{\
 			static const FName ThisName { TEXT(#ENUMNAME) };\
 			return ThisName;\
 		}\
-		static TArrayView<const Metasound::TEnumEntry<ENUMNAME>> GetAllEntries();\
+		static API TArrayView<const Metasound::TEnumEntry<ENUMNAME>> GetAllEntries();\
 	};

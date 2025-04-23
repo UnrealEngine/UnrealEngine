@@ -31,7 +31,7 @@ struct TNetTokenStructOpsTypeTraits : public TStructOpsTypeTraitsBase2<T>
 // Optional, declares a default native NetSerializer method, GetTokenStoreName method and Equality operators (for equality via identity) for a NetToken Struct type
 #define UE_NET_NETTOKEN_GENERATED_BODY(NAME, API) \
 	inline static FName TokenStoreName = TEXT( PREPROCESSOR_TO_STRING(F##NAME) );\
-	API static FName GetTokenStoreName() \
+	static FName GetTokenStoreName() \
 	{ \
 		return TokenStoreName; \
 	} \

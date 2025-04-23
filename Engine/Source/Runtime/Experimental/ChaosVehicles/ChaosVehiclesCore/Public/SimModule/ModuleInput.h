@@ -9,6 +9,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogModularInput, Log, All);
 
+#define UE_API CHAOSVEHICLESCORE_API
 
 UENUM(BlueprintType)
 enum class EModuleInputValueType : uint8
@@ -166,7 +167,7 @@ bool WriteCompressedFloat(const T Value, FArchive& Ar)
 }
 
 USTRUCT(BlueprintType)
-struct CHAOSVEHICLESCORE_API FModuleInputValue
+struct FModuleInputValue
 {
 	GENERATED_BODY()
 
@@ -346,7 +347,7 @@ public:
 	float operator[](int32 Index) const { return Value[Index]; }
 
 	bool IsQuantizedNonZero(float Tolerance = KINDA_SMALL_NUMBER) const { return ReturnQuantized().IsNonZero(Tolerance); }
-	bool IsNonZero(float Tolerance = KINDA_SMALL_NUMBER) const;
+	UE_API bool IsNonZero(float Tolerance = KINDA_SMALL_NUMBER) const;
 
 	// In-place type conversion
 	FModuleInputValue& ConvertToType(EModuleInputValueType Type)
@@ -361,23 +362,23 @@ public:
 
 	EModuleInputValueType GetValueType() const { return ValueType; }
 
-	float GetMagnitudeSq() const;
-	float GetMagnitude() const;
-	int32 GetMagnitudeInt() const;
+	UE_API float GetMagnitudeSq() const;
+	UE_API float GetMagnitude() const;
+	UE_API int32 GetMagnitudeInt() const;
 
 	// Serialize values
-	void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
-	void NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
-	void DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess,const FModuleInputValue& PreviousInputValue);
+	UE_API void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	UE_API void NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	UE_API void DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess,const FModuleInputValue& PreviousInputValue);
 
-	void Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha);
+	UE_API void Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha);
 
-	void Merge(const FModuleInputValue& From);
+	UE_API void Merge(const FModuleInputValue& From);
 
-	void Decay(const float DecayAmount);
+	UE_API void Decay(const float DecayAmount);
 
 	// Type sensitive debug stringify
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	/** During physics resimulation, apply decay for this input while it's being extrapolated */
 	void SetApplyInputDecay(const bool bInApplyInputDecay) { bApplyInputDecay = bInApplyInputDecay; }
@@ -432,7 +433,7 @@ inline FModuleInputValue::MInteger FModuleInputValue::Get() const
 }
 
 
-class CHAOSVEHICLESCORE_API FModuleInputConversion
+class FModuleInputConversion
 {
 public:
 
@@ -473,8 +474,8 @@ public:
 };
 
 
-UCLASS(BlueprintType, Blueprintable)
-class CHAOSVEHICLESCORE_API UDefaultModularVehicleInputModifier : public UObject
+UCLASS(BlueprintType, Blueprintable, MinimalAPI)
+class UDefaultModularVehicleInputModifier : public UObject
 {
 	GENERATED_BODY()
 
@@ -513,13 +514,13 @@ public:
 	//FRuntimeFloatCurve UserCurve;
 
 	/** Change an output value using max rise and fall rates */
-	virtual FModuleInputValue InterpInputValue(float DeltaTime, const FModuleInputValue& CurrentValue, const FModuleInputValue& NewValue) const;
-	virtual float CalcControlFunction(float InputValue);
+	UE_API virtual FModuleInputValue InterpInputValue(float DeltaTime, const FModuleInputValue& CurrentValue, const FModuleInputValue& NewValue) const;
+	UE_API virtual float CalcControlFunction(float InputValue);
 };
 
 
 USTRUCT(BlueprintType)
-struct CHAOSVEHICLESCORE_API FModuleInputSetup
+struct FModuleInputSetup
 {
 	GENERATED_BODY()
 
@@ -555,7 +556,7 @@ struct CHAOSVEHICLESCORE_API FModuleInputSetup
 	bool bApplyInputDecay;
 };
 
-class CHAOSVEHICLESCORE_API FScopedModuleInputInitializer
+class FScopedModuleInputInitializer
 {
 public:
 	FScopedModuleInputInitializer(TArray<struct FModuleInputSetup>& InSetupData)
@@ -573,12 +574,12 @@ public:
 	
 private:
 
-	static TArray<struct FModuleInputSetup>* InitSetupData;
+	static UE_API TArray<struct FModuleInputSetup>* InitSetupData;
 };
 
 
 USTRUCT()
-struct CHAOSVEHICLESCORE_API FModuleInputContainer
+struct FModuleInputContainer
 {
 	GENERATED_BODY()
 
@@ -624,22 +625,22 @@ public:
 		return *this;
 	}
 
-	void Initialize(TArray<FModuleInputSetup>& SetupData, FInputNameMap& NameMapOut);
+	UE_API void Initialize(TArray<FModuleInputSetup>& SetupData, FInputNameMap& NameMapOut);
 
-	void ZeroValues();
+	UE_API void ZeroValues();
 
-	void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	UE_API void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 
-	int AddInput(EModuleInputValueType Type, TSubclassOf<UDefaultModularVehicleInputModifier>& InputModifierClass);
+	UE_API int AddInput(EModuleInputValueType Type, TSubclassOf<UDefaultModularVehicleInputModifier>& InputModifierClass);
 
-	void RemoveAllInputs();
+	UE_API void RemoveAllInputs();
 
-	void Lerp(const FModuleInputContainer& Min, const FModuleInputContainer& Max, float Alpha);
+	UE_API void Lerp(const FModuleInputContainer& Min, const FModuleInputContainer& Max, float Alpha);
 
-	void Merge(const FModuleInputContainer& From);
+	UE_API void Merge(const FModuleInputContainer& From);
 
 	/**  Decay input during resimulation by DecayAmount which increases over resimulation frames from 0.0 -> 1.0 when the input is being reused */
-	void Decay(const float DecayAmount);
+	UE_API void Decay(const float DecayAmount);
 
 	TArray<FModuleInputValue>& AccessInputValues() { return InputValues; }
 
@@ -650,7 +651,7 @@ private:
 };
 
 
-class CHAOSVEHICLESCORE_API FInputInterface
+class FInputInterface
 {
 public:
 
@@ -662,13 +663,13 @@ public:
 	{
 	}
 
-	void SetValue(const FName& InName, const FModuleInputValue& InValue, bool Quantize = true);
-	void MergeValue(const FName& InName, const FModuleInputValue& InValue);
-	FModuleInputValue GetValue(const FName& InName) const;
-	EModuleInputValueType GetValueType(const FName& InName) const;
-	float GetMagnitude(const FName& InName) const;
-	int32 GetMagnitudeInt(const FName& InName) const;
-	bool InputsNonZero() const;
+	UE_API void SetValue(const FName& InName, const FModuleInputValue& InValue, bool Quantize = true);
+	UE_API void MergeValue(const FName& InName, const FModuleInputValue& InValue);
+	UE_API FModuleInputValue GetValue(const FName& InName) const;
+	UE_API EModuleInputValueType GetValueType(const FName& InName) const;
+	UE_API float GetMagnitude(const FName& InName) const;
+	UE_API int32 GetMagnitudeInt(const FName& InName) const;
+	UE_API bool InputsNonZero() const;
 
 	// Quick Access to data type
 	bool GetBool(const FName& InName) const
@@ -731,8 +732,8 @@ public:
 	FModuleInputContainer& ValueContainer;	// per vehicle instance
 };
 
-UCLASS(Abstract, BlueprintType, Blueprintable, EditInlineNew)
-class CHAOSVEHICLESCORE_API UVehicleInputProducerBase : public UObject
+UCLASS(Abstract, BlueprintType, Blueprintable, EditInlineNew, MinimalAPI)
+class UVehicleInputProducerBase : public UObject
 {
 	GENERATED_BODY()
 	
@@ -756,3 +757,4 @@ public:
 
 };
 
+#undef UE_API 

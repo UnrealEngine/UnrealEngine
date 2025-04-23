@@ -5,6 +5,8 @@
 #include "SceneTypes.h"		// FPrimitiveComponentId
 #include "Image/SpatialPhotoSet.h"
 
+#define UE_API MODELINGCOMPONENTS_API
+
 class UTextureRenderTarget2D;
 class AActor;
 
@@ -46,7 +48,7 @@ void ForEachCaptureType(const FunctionType& Function)
 	Function(ERenderCaptureType::DeviceDepth);
 }
 
-struct MODELINGCOMPONENTS_API FRenderCaptureConfig
+struct FRenderCaptureConfig
 {
 	// You might want to disable this if you're using FMeshMapBaker because it supports multi-sampling in a way which
 	// will avoid blending pixels at different depths. This option is ignored for ERenderCaptureType::DeviceDepth
@@ -68,7 +70,7 @@ FRenderCaptureConfig MODELINGCOMPONENTS_API GetDefaultRenderCaptureConfig(ERende
 /**
  * FRenderCaptureTypeFlags is a set of per-capture-type booleans
  */
-struct MODELINGCOMPONENTS_API FRenderCaptureTypeFlags
+struct FRenderCaptureTypeFlags
 {
 	bool bBaseColor = false;
 	bool bRoughness = false;
@@ -82,36 +84,36 @@ struct MODELINGCOMPONENTS_API FRenderCaptureTypeFlags
 	bool bSubsurfaceColor = false;
 
 	/** @return FRenderCaptureTypeFlags with all types enabled/true */
-	static FRenderCaptureTypeFlags All(bool bCombinedMRS = false);
+	static UE_API FRenderCaptureTypeFlags All(bool bCombinedMRS = false);
 
 	/** @return FRenderCaptureTypeFlags with all types disabled/false */
-	static FRenderCaptureTypeFlags None();
+	static UE_API FRenderCaptureTypeFlags None();
 
 	/** @return FRenderCaptureTypeFlags with only BaseColor enabled/true */
-	static FRenderCaptureTypeFlags BaseColor();
+	static UE_API FRenderCaptureTypeFlags BaseColor();
 
 	/** @return FRenderCaptureTypeFlags with only WorldNormal enabled/true */
-	static FRenderCaptureTypeFlags WorldNormal();
+	static UE_API FRenderCaptureTypeFlags WorldNormal();
 
 	/** @return FRenderCaptureTypeFlags with a single capture type enabled/true */
-	static FRenderCaptureTypeFlags Single(ERenderCaptureType CaptureType);
+	static UE_API FRenderCaptureTypeFlags Single(ERenderCaptureType CaptureType);
 
 	/** Set the indicated CaptureType to enabled */
-	void SetEnabled(ERenderCaptureType CaptureType, bool bEnabled);
+	UE_API void SetEnabled(ERenderCaptureType CaptureType, bool bEnabled);
 
 	/** @return mutable flag corresponding to the given CaptureType */
-	bool& operator[](ERenderCaptureType CaptureType);
+	UE_API bool& operator[](ERenderCaptureType CaptureType);
 
 	/** @return constant flag corresponding to the given CaptureType */
-	const bool& operator[](ERenderCaptureType CaptureType) const;
+	UE_API const bool& operator[](ERenderCaptureType CaptureType) const;
 
 	/** @return true if the flags for this object match the Other object and false otherwise */
-	bool operator==(const FRenderCaptureTypeFlags& Other) const;
-	bool operator!=(const FRenderCaptureTypeFlags& Other) const;
+	UE_API bool operator==(const FRenderCaptureTypeFlags& Other) const;
+	UE_API bool operator!=(const FRenderCaptureTypeFlags& Other) const;
 };
 
 template <typename T>
-struct MODELINGCOMPONENTS_API TRenderCaptureTypeData
+struct TRenderCaptureTypeData
 {
 	// FRenderCaptureTypeFlags uses the correct member naming convention and has additional boolean helpers
 	static_assert(std::is_same_v<T, bool> == false, "Use FRenderCaptureTypeFlags instead");
@@ -211,7 +213,7 @@ FViewMatrices GetRenderCaptureViewMatrices(const FFrame3d& ViewFrame, double Hor
  * specific viewpoint. Various types of rendering are supported, as defined by ERenderCaptureType.
  * Currently rendering an entire World, ie without an explicit list of Actors or Components, is not supported.
  */
-class MODELINGCOMPONENTS_API FWorldRenderCapture
+class FWorldRenderCapture
 {
 public:
 
@@ -221,30 +223,30 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS // Silence deprecation warnings for deprecat
 	FWorldRenderCapture(FWorldRenderCapture&&) noexcept = default;
 	FWorldRenderCapture& operator=(const FWorldRenderCapture&) = default;
 	FWorldRenderCapture& operator=(FWorldRenderCapture&&) noexcept = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	~FWorldRenderCapture();
 
 	/** Explicitly release any allocated textures or other data structres */
-	void Shutdown();
+	UE_API void Shutdown();
 
 	/** Set the target World */
-	void SetWorld(UWorld* World);
+	UE_API void SetWorld(UWorld* World);
 
 	/** 
 	 *  Set the set of Actors in the target World that should be included in the Rendering.
 	 */
-	void SetVisibleActors(const TArray<AActor*>& Actors);
+	UE_API void SetVisibleActors(const TArray<AActor*>& Actors);
 
 	/**
 	 *  Set the set of Components in the target World that should be included in the Rendering.
 	 */
-	void SetVisibleComponents(const TArray<UActorComponent*>& Components);
+	UE_API void SetVisibleComponents(const TArray<UActorComponent*>& Components);
 
 	/**
 	 *  Set the set of Actors and Components in the target World that should be included in the Rendering.
 	 */
-	void SetVisibleActorsAndComponents(const TArray<AActor*>& VisibleActors, const TArray<UActorComponent*>& VisibleComponents);
+	UE_API void SetVisibleActorsAndComponents(const TArray<AActor*>& VisibleActors, const TArray<UActorComponent*>& VisibleComponents);
 
 	/** Get bounding-box of the Visible actors */
 	FBoxSphereBounds GetVisibleActorBounds() const { return VisibleBounds; }
@@ -254,10 +256,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * will be fully visible (ie a square capture will not have any clipping), for the given Field of View.
 	 * SafetyBoundsScale multiplier is applied to the bounding box.
 	 */
-	FSphere ComputeContainingRenderSphere(float HorzFOVDegrees, float SafetyBoundsScale = 1.25f) const;
+	UE_API FSphere ComputeContainingRenderSphere(float HorzFOVDegrees, float SafetyBoundsScale = 1.25f) const;
 
 	/** Set desired pixel dimensions of the rendered target image */
-	void SetDimensions(const FImageDimensions& Dimensions);
+	UE_API void SetDimensions(const FImageDimensions& Dimensions);
 
 	/** @return pixel dimensions that target image will be rendered at */
 	const FImageDimensions& GetDimensions() const { return Dimensions; }
@@ -280,7 +282,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param ResultImageOut output image of size GetDimensions() is stored here.
 	 * @return true if capture could be rendered successfully
 	 */
-	bool CaptureFromPosition(
+	UE_API bool CaptureFromPosition(
 		ERenderCaptureType CaptureType,
 		const FFrame3d& ViewFrame,
 		double HorzFOVDegrees,
@@ -293,7 +295,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * If FolderName is not specified, "WorldRenderCapture" is used by default.
 	 * If an ImageCounter is not specified, an internal static counter is used that increments on every write
 	 */
-	void SetEnableWriteDebugImage(bool bEnable, int32 ImageCounter = -1, FString FolderName = FString());
+	UE_API void SetEnableWriteDebugImage(bool bEnable, int32 ImageCounter = -1, FString FolderName = FString());
 
 protected:
 	UWorld* World = nullptr;
@@ -309,8 +311,8 @@ protected:
 	UTextureRenderTarget2D* DepthRenderTexture = nullptr;
 
 	FImageDimensions RenderTextureDimensions;
-	UTextureRenderTarget2D* GetRenderTexture(bool bLinear);
-	UTextureRenderTarget2D* GetDepthRenderTexture();
+	UE_API UTextureRenderTarget2D* GetRenderTexture(bool bLinear);
+	UE_API UTextureRenderTarget2D* GetDepthRenderTexture();
 
 	UE_DEPRECATED(5.4, "Please use GetRenderCaptureViewMatrices instead")
 	FViewMatrices LastCaptureViewMatrices;
@@ -320,7 +322,7 @@ protected:
 
 	/** Emissive is a special case and uses different code than capture of color/property channels */
 	UE_DEPRECATED(5.4, "Please use CaptureBufferVisualizationFromPosition with VisualizationMode=PreTonemapHDRColor instead")
-	bool CaptureEmissiveFromPosition(
+	UE_API bool CaptureEmissiveFromPosition(
 		const FFrame3d& Frame,
 		double HorzFOVDegrees,
 		double NearPlaneDist,
@@ -328,7 +330,7 @@ protected:
 		const FRenderCaptureConfig& Config = {});
 
 	/** Combined Metallic/Roughness/Specular uses a custom postprocess material */
-	bool CaptureMRSFromPosition(
+	UE_API bool CaptureMRSFromPosition(
 		const FFrame3d& Frame,
 		double HorzFOVDegrees,
 		double NearPlaneDist,
@@ -336,7 +338,7 @@ protected:
 		const FRenderCaptureConfig& Config = {});
 
 	/** Depth is a special case and uses different code than capture of color/property channels */
-	bool CaptureDeviceDepthFromPosition(
+	UE_API bool CaptureDeviceDepthFromPosition(
 		const FFrame3d& Frame,
 		double HorzFOVDegrees,
 		double NearPlaneDist,
@@ -350,7 +352,7 @@ protected:
 	 * Its not clear where the valid VisualizationMode FNames are defined, it may be in the [Engine.BufferVisualizationMaterials] section of
 	 * Config/BaseEngine.ini, which is read by FBufferVisualizationData::Initialize() and called when the engine initializes in UEngine::Init()
 	 */
-	bool CaptureBufferVisualizationFromPosition(
+	UE_API bool CaptureBufferVisualizationFromPosition(
 		const FName& VisualizationMode,
 		const FFrame3d& Frame,
 		double HorzFOVDegrees,
@@ -361,7 +363,7 @@ protected:
 	bool bWriteDebugImage = false;
 	int32 DebugImageCounter = -1;
 	FString DebugImageFolderName = TEXT("WorldRenderCapture");
-	void WriteDebugImage(const FImageAdapter& ResultImageOut, const FString& ImageTypeName);
+	UE_API void WriteDebugImage(const FImageAdapter& ResultImageOut, const FString& ImageTypeName);
 };
 
 
@@ -370,3 +372,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

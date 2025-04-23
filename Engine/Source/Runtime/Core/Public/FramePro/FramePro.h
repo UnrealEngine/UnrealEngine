@@ -1607,9 +1607,9 @@ namespace FramePro
 
 	FRAMEPRO_API extern RelaxedAtomic<unsigned int> g_ConditionalScopeMinTime;
 
-	FRAMEPRO_API inline bool IsConnected() { return g_Connected; }
+	inline bool IsConnected() { return g_Connected; }
 
-	FRAMEPRO_API inline unsigned int GetConditionalScopeMinTime() { return g_ConditionalScopeMinTime; }
+	inline unsigned int GetConditionalScopeMinTime() { return g_ConditionalScopeMinTime; }
 
 	FRAMEPRO_API void Shutdown();
 
