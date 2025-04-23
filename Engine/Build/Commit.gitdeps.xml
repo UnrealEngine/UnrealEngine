@@ -72400,6 +72400,8 @@
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Images/t_defaulthdcanvasgeneric.jpg" Hash="0d9a67fa7fd330bb64492e6fb7cfaa383bd52ab7" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Templates/TP_ME_BroadcastBP/Media/TP_ME_BroadcastBP.png" Hash="eec5ef4a3f6bdd4431e277538f2b51c3c45b3176" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Templates/TP_ME_BroadcastBP/Media/TP_ME_BroadcastBP_Preview.png" Hash="b4f983f0e9b9cb24da1930d564a2160a097713de" />
+    <File Name="Engine/Plugins/Experimental/AvalancheSceneState/Content/Icons/Tasks/PlaySequence.svg" Hash="cb080b9a36e321130e24db2732ef635ed4042855" />
+    <File Name="Engine/Plugins/Experimental/AvalancheSceneState/Content/Icons/Tasks/RemoteControl.png" Hash="d4223e8b04a270e8b06642c57a09f00289e3830e" />
     <File Name="Engine/Plugins/Experimental/BlueprintStats/Resources/Icon128.png" Hash="ae5f19f3383c30e49e57fce3cecd7805e0374837" />
     <File Name="Engine/Plugins/Experimental/CelestialVault/Content/DSCA_CelestialVault.uasset" Hash="6076f55e2baf0bbacc1787d1ff4111a6b7faa6a0" />
     <File Name="Engine/Plugins/Experimental/CelestialVault/Content/DS_CelestialVault.uasset" Hash="423d6037d109ad8846853cc00ea5d79e0639e46c" />
