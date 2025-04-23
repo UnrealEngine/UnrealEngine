@@ -6,6 +6,7 @@
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMIntType.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValue.h"
@@ -36,13 +37,125 @@ FVValueProperty::FVValueProperty(FFieldVariant InOwner, const UECodeGen_Private:
 
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
 	: Super(InOwner, InName, InObjectFlags)
+#if WITH_EDITORONLY_DATA
+	, NativeProperty(nullptr)
+#endif
 {
 }
 
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
 	: Super(InOwner, Prop)
+#if WITH_EDITORONLY_DATA
+	, NativeProperty(nullptr)
+#endif
 {
 }
+
+#if WITH_EDITORONLY_DATA
+
+FVRestValueProperty::~FVRestValueProperty()
+{
+	if (NativeProperty)
+	{
+		delete NativeProperty;
+		NativeProperty = nullptr;
+	}
+}
+
+EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults)
+{
+	// Is this a native tag and do we know how to deserialize it?
+	// Note that this type comparison is shallow and does not verify inner types for compatibility
+	if (Tag.Type != GetID() && NativeProperty && NativeProperty->CanSerializeFromTypeName(Tag.GetType()))
+	{
+		Verse::FRunningContext Context{ Verse::FRunningContextPromise{} };
+
+		// Deserialize native value
+		V_DIE_UNLESS(NativeProperty->GetElementSize() > 0 && NativeProperty->GetElementSize() <= 1024);
+		void* DeserializedData = FMemory_Alloca_Aligned(NativeProperty->GetElementSize(), NativeProperty->GetMinAlignment());
+		if (NativeProperty->IsA<FStructProperty>())
+		{
+			// We treat structs differently as not all member fields might be present in the serialized data
+			// So we need to initialize them with defaults before we deserialize
+			Verse::VRestValue& DefaultValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
+			Verse::VValueObject* DefaultStruct = DefaultValue.Get(Context).DynamicCast<Verse::VValueObject>();
+			if (!DefaultStruct)
+			{
+				Verse::VVar* DefaultVar = DefaultValue.Get(Context).DynamicCast<Verse::VVar>();
+				if (DefaultVar)
+				{
+					DefaultStruct = DefaultVar->Get(Context).DynamicCast<Verse::VValueObject>();
+				}
+			}
+			V_DIE_UNLESS(DefaultStruct);
+			UVerseStruct* UeStruct = CastChecked<UVerseStruct>(static_cast<FStructProperty*>(NativeProperty)->Struct);
+			Verse::VShape* Shape = UeStruct->Shape.Get();
+			for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+			{
+				V_DIE_UNLESS(ShapeEntry->Value.Type == Verse::EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
+				Verse::FOpResult DefaultEntry = DefaultStruct->LoadField(Context, *ShapeEntry->Key);
+				V_DIE_UNLESS(DefaultEntry.IsReturn() && !DefaultEntry.Value.IsUninitialized());
+				ShapeEntry->Value.UProperty->ContainerPtrToValuePtr<Verse::VRestValue>(DeserializedData)->Set(Context, DefaultEntry.Value);
+			}
+		}
+		else
+		{
+			// Non-struct properties are guaranteed to be completely contained in the serialized data, so default initialization suffices
+			NativeProperty->InitializeValue(DeserializedData);
+		}
+		NativeProperty->SerializeItem(Slot, DeserializedData);
+
+		// Convert native to VValue
+		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, NativeProperty);
+		V_DIE_UNLESS(Result.IsReturn());
+		Verse::VValue ConvertedValue = Result.Value;
+
+		// Clean up
+		NativeProperty->DestroyValue(DeserializedData);
+
+		// Store in this property's data value
+		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
+		if (Type->IsA<Verse::VPointerType>())
+		{
+			if (Verse::VVar* ExistingVar = RestValue.Get(Context).DynamicCast<Verse::VVar>())
+			{
+				ExistingVar->SetNonTransactionally(Context, ConvertedValue);
+			}
+			else
+			{
+				Verse::VVar& NewVar = Verse::VVar::New(Context);
+				NewVar.SetNonTransactionally(Context, ConvertedValue);
+				RestValue.Set(Context, NewVar);
+			}
+		}
+		else
+		{
+			RestValue.Set(Context, ConvertedValue);
+		}
+
+		return EConvertFromTypeResult::Converted;
+	}
+
+	// Else, return default which will either deserialize a FVRestValueProperty, or trigger an error
+	return EConvertFromTypeResult::UseSerializeItem;
+}
+
+void FVRestValueProperty::LinkInternal(FArchive& Ar)
+{
+	if (NativeProperty)
+	{
+		NativeProperty->Link(Ar);
+	}
+
+	Super::LinkInternal(Ar);
+}
+
+void FVRestValueProperty::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedVerseValue(Type);
+}
+
+#endif // WITH_VERSE_CONVERT_ON_LOAD
 
 template <typename T>
 FString TFVersePropertyBase<T>::GetCPPMacroType(FString& ExtendedTypeText) const

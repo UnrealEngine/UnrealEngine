@@ -9,8 +9,11 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMEnumerationInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
+#include "VerseVM/Inline/VVMObjectInline.h"
+#include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/VVMNativeConverter.h"
+#include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/VVMVerseException.h"
 #include "VerseVM/VVMVerseStruct.h"
@@ -97,6 +100,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 	{
 		void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
 		VClass* Class = nullptr;
+		VShape* Shape = nullptr;
 		if (UVerseStruct* UeStruct = Cast<UVerseStruct>(StructProperty->Struct))
 		{
 			if ((UeStruct->VerseClassFlags & VCLASS_Tuple) != 0)
@@ -118,6 +122,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 			}
 
 			Class = UeStruct->Class.Get();
+			Shape = UeStruct->Shape.Get();
 		}
 		else
 		{
@@ -125,10 +130,37 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 			V_DIE_UNLESS(ImportedType);
 			Class = &ImportedType->StaticCast<VClass>();
 		}
-		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
-		VNativeStruct& Struct = VNativeStruct::NewUninitialized(Context, EmergentType);
-		StructProperty->CopyCompleteValue(Struct.GetStruct(), NativeValue);
-		V_RETURN(Struct);
+
+		if (Class->IsNativeStruct())
+		{
+			VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
+			VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
+			StructProperty->CopyCompleteValue(NativeStruct.GetStruct(), NativeValue);
+			V_RETURN(NativeStruct);
+		}
+
+		V_DIE_UNLESS(Shape); // Must have a shape at this point
+		TArray<VArchetype::VEntry> ArchetypeEntries;
+		ArchetypeEntries.Reserve(Shape->GetNumFields());
+		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+		{
+			ArchetypeEntries.Add(VArchetype::VEntry::Field(Context, *ShapeEntry->Key, false, false, false, VValue()));
+		}
+		VArchetype& Archetype = VArchetype::New(Context, ArchetypeEntries);
+		Archetype.Class.Set(Context, *Class);
+		Archetype.NextArchetype.Set(Context, Class->GetArchetype());
+		VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
+		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+		{
+			bool bCreated = ValueStruct.CreateField(*ShapeEntry->Key);
+			V_DIE_UNLESS(bCreated);
+			V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
+			FOpResult Value = Get(Context, NativeValue, ShapeEntry->Value.UProperty);
+			V_DIE_UNLESS(Value.IsReturn());
+			FOpResult Result = ValueStruct.SetField(Context, *ShapeEntry->Key, Value.Value);
+			V_DIE_UNLESS(Result.IsReturn());
+		}
+		V_RETURN(ValueStruct);
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
@@ -176,6 +208,11 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 		{
 			V_RETURN(GlobalFalse());
 		}
+	}
+	else if (FVRestValueProperty* RestValueProperty = CastField<FVRestValueProperty>(Property))
+	{
+		VRestValue* NativeValue = RestValueProperty->ContainerPtrToValuePtr<VRestValue>(Container);
+		V_RETURN(NativeValue->Get(Context));
 	}
 	else
 	{

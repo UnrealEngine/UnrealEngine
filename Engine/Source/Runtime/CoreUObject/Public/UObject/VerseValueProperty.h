@@ -9,6 +9,11 @@
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
+namespace Verse
+{
+struct VType;
+}
+
 template <>
 inline const TCHAR* TPropertyTypeFundamentals<Verse::TWriteBarrier<Verse::VCell>>::GetTypeName()
 {
@@ -141,6 +146,15 @@ class FVRestValueProperty : public TFVersePropertyBase<Verse::VRestValue>
 	DECLARE_FIELD_API(FVRestValueProperty, TFVersePropertyBase<Verse::VRestValue>, CASTCLASS_FVRestValueProperty, COREUOBJECT_API)
 
 public:
+
+#if WITH_EDITORONLY_DATA
+	// For validation purposes when we convert during deserialization from native in uncooked data
+	Verse::TWriteBarrier<Verse::VType> Type;
+
+	// For conversion from BPVM/native data during deserialization
+	FProperty* NativeProperty;
+#endif
+
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
 
 	/**
@@ -149,6 +163,19 @@ public:
 	 * @param Prop Pointer to the compiled in structure describing the property
 	 **/
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
+
+#if WITH_EDITORONLY_DATA
+	COREUOBJECT_API virtual ~FVRestValueProperty();
+#endif
+
+private:
+
+#if WITH_EDITORONLY_DATA
+	/// Allows us to convert during deserialization if we so choose
+	COREUOBJECT_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults) override;
+	COREUOBJECT_API virtual void LinkInternal(FArchive& Ar) override;
+	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+#endif
 };
 
 COREUOBJECT_API inline bool IsVerseProperty(const FProperty* Property)
