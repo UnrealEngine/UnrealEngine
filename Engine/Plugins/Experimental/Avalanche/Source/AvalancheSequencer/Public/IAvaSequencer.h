@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "AvaSequence.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringView.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTypeTraits.h"
+#include "UObject/WeakObjectPtrTemplatesFwd.h"
 
 class AActor;
 class FAvaEditorSelection;
@@ -16,7 +18,6 @@ class IAvaSequencerProvider;
 class IPropertyHandle;
 class ISequencer;
 class SWidget;
-class UAvaSequence;
 class UObject;
 class USequencerSettings;
 
@@ -59,4 +60,13 @@ public:
 
 	/** Should be called when the UAvaSequence tree has changed, so that FAvaSequencer can trigger a UI refresh */
 	virtual void NotifyOnSequenceTreeChanged() = 0;
+
+	/** Gets the list of embedded level sequences */
+	virtual const TArray<TWeakObjectPtr<UAvaSequence>>& GetRootSequences() const = 0;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSequenceAdded, UAvaSequence*);
+	virtual FOnSequenceAdded& OnSequenceAdded() = 0;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSequenceRemoved, UAvaSequence*);
+	virtual FOnSequenceRemoved& OnSequenceRemoved() = 0;
 };

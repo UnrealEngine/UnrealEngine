@@ -47,6 +47,7 @@ public class Avalanche : ModuleRules
 				"HeadMountedDisplay",
 				"InputCore",
 				"MediaCompositing",
+				"MovieScene",
 				"Niagara",
 				"NiagaraCore",
 				"ProceduralMeshComponent",

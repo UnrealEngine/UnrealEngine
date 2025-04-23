@@ -13,6 +13,10 @@ class ULevel;
 class URemoteControlPreset;
 struct FAvaSceneTree;
 
+#if WITH_EDITOR
+struct FNavigationToolSaveState;
+#endif
+
 /**
  * Interface for the driver class of an Motion Design Scene
  * This interface's purpose is to provide access to scene data and to core interfaces in the Scene
@@ -45,4 +49,8 @@ public:
 	virtual IAvaSequencePlaybackObject* GetPlaybackObject() const = 0;
 
 	virtual URemoteControlPreset* GetRemoteControlPreset() const = 0;
+
+#if WITH_EDITOR
+	virtual FNavigationToolSaveState& GetNavigationToolSaveState() = 0;
+#endif
 };
