@@ -13,7 +13,7 @@
 	"CanContainContent": true,
 	"EnabledByDefault": false,
 	"IsBetaVersion": false,
-	"IsExperimentalVersion": true,
+	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Hidden": true,
 	"Modules": [
@@ -41,7 +41,7 @@
 			"Name": "CaptureManagerTakeMetadata",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
-		}		
+		}
 	],
 	"Plugins": [
 		{
