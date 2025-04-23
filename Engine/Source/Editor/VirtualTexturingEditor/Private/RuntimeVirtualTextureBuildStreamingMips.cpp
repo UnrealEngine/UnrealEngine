@@ -6,6 +6,7 @@
 #include "Components/RuntimeVirtualTextureComponent.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "ContentStreaming.h"
+#include "EngineModule.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Materials/Material.h"
@@ -259,14 +260,14 @@ namespace RuntimeVirtualTexture
 					CustomMaterialData, FixedColor,
 					&RenderTargetsCurrentState](FRHICommandListImmediate& RHICmdList)
 				{
-					const FBox2D TileBox(FVector2D(0, 0), FVector2D(TileSize, TileSize));
 					const FIntRect TileRect(0, 0, TileSize, TileSize);
 
 					{
 						FRDGBuilder GraphBuilder(RHICmdList);
+						FScenePrimitiveRenderingContextScopeHelper RenderingScope(GetRendererModule().BeginScenePrimitiveRendering(GraphBuilder, *Scene));
 
 						RuntimeVirtualTexture::FRenderPageBatchDesc Desc;
-						Desc.Scene = Scene->GetRenderScene();
+						Desc.SceneRenderer = RenderingScope.ScenePrimitiveRenderingContext->GetSceneRenderer();
 						Desc.RuntimeVirtualTextureId = RuntimeVirtualTextureId;
 						Desc.UVToWorld = Transform;
 						Desc.WorldBounds = Bounds;
@@ -283,12 +284,12 @@ namespace RuntimeVirtualTexture
 							Desc.Targets[Layer].TextureAccessBefore = RenderTargetsCurrentState;
 							// Leave the render targets in CopySrc state since we'll read from them right after, to avoid a useless transition :
 							Desc.Targets[Layer].TextureAccessAfter = ERHIAccess::CopySrc;
-							Desc.PageDescs[0].DestBox[Layer] = TileBox;
+							Desc.PageDescs[0].DestRect[Layer] = TileRect;
 						}
 						Desc.PageDescs[0].UVRange = UVRange;
 						Desc.PageDescs[0].vLevel = IntCastChecked<uint8>(RenderLevel);
 
-						RuntimeVirtualTexture::RenderPagesStandAlone(GraphBuilder, Desc);
+						RuntimeVirtualTexture::RenderPages(GraphBuilder, Desc);
 
 						GraphBuilder.Execute();
 					}

@@ -3,20 +3,21 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "VT/RuntimeVirtualTextureEnum.h"
 #include "RHIAccess.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
 
 class FRHITexture;
 class FRDGBuilder;
 class FScene;
 class FSceneInterface;
 struct IPooledRenderTarget;
+class ISceneRenderer;
 class URuntimeVirtualTextureComponent;
 
 namespace RuntimeVirtualTexture
 {
 	/** Enum for our maximum RenderPages() batch size. */
-	enum { EMaxRenderPageBatch = 8 };
+	enum { MaxRenderPageBatch = 8 };
 
 	/** Structure containing a texture layer target description for a call for RenderPages(). */
 	struct FRenderPageTarget
@@ -41,13 +42,22 @@ namespace RuntimeVirtualTexture
 		/** UV range to render in virtual texture space. */
 		FBox2D UVRange;
 		/** Destination box to render in texel space of the target physical texture. */
-		FBox2D DestBox[RuntimeVirtualTexture::MaxTextureLayers];
+		FIntRect DestRect[MaxTextureLayers];
+		UE_DEPRECATED(5.6, "Use DestRect instead.")
+		FBox2D DestBox[MaxTextureLayers];
+	
+		// Disable deprecation warnings for implicit copying of deprecated members.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FRenderPageDesc& operator=(FRenderPageDesc const& RHS) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** A description of a batch of pages to be rendered with a single call to RenderPages(). */
 	struct FRenderPageBatchDesc
 	{
 		/** Scene to use when rendering the batch. */
+		ISceneRenderer* SceneRenderer;
+		UE_DEPRECATED(5.6, "Use SceneRenderer instead.")
 		FScene* Scene;
 		/** Unique object ID of the runtime virtual texture that we are rendering. */
 		int32 RuntimeVirtualTextureId;
@@ -71,13 +81,21 @@ namespace RuntimeVirtualTexture
 		FVector4f CustomMaterialData;
 
 		/** Physical texture targets to render to. */
-		FRenderPageTarget Targets[RuntimeVirtualTexture::MaxTextureLayers];
+		FRenderPageTarget Targets[MaxTextureLayers];
 		
 		/** Number of pages to render. */
 		int32 NumPageDescs;
 		/** Page descriptions for each page in the batch. */
-		FRenderPageDesc PageDescs[EMaxRenderPageBatch];
+		FRenderPageDesc PageDescs[MaxRenderPageBatch];
+
+		// Disable deprecation warnings for implicit copying of deprecated members.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FRenderPageBatchDesc& operator=(FRenderPageBatchDesc const& RHS) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
+
+	/** Opaque class with context for rendering a batch of pages. */
+	class FBatchRenderContext;
 
 	/** Returns true if the scene is initialized for rendering to runtime virtual textures. Always check this before calling RenderPages(). */
 	RENDERER_API bool IsSceneReadyToRender(FSceneInterface* Scene);
@@ -85,11 +103,18 @@ namespace RuntimeVirtualTexture
 	/** Render a batch of pages for a runtime virtual texture. */
 	RENDERER_API void RenderPages(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc);
 
-	/** 
-	 * Render a batch of pages for a runtime virtual texture. 
-	 * Performs the required scene rendering setup such that it can be called from a render thread task.
-	 */
-	RENDERER_API void RenderPagesStandAlone(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc);
+	/** Get a context for rendering a batch of pages. */
+	FBatchRenderContext const* InitPageBatch(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc);
+	/** Do rendering for all pages in a context. */
+	void RenderPageBatch(FRDGBuilder& GraphBuilder, FBatchRenderContext const& InBatch);
+	/** Finalize all pages in a context to their final physical location. */
+	void FinalizePageBatch(FRDGBuilder& GraphBuilder, FBatchRenderContext const& InBatch);
+
+	UE_DEPRECATED(5.6, "Use RenderPages().")
+	inline void RenderPagesStandAlone(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc)
+	{
+		RenderPages(GraphBuilder, InDesc);
+	}
 
 #if WITH_EDITOR
 	UE_DEPRECATED(5.6, "Use RuntimeVirtualTextureId everywhere that you would previously use a SceneIndex.")

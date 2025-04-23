@@ -10,23 +10,23 @@
 #include "GPUScene.h"
 #include "MaterialShader.h"
 #include "MeshPassProcessor.h"
+#include "MeshPassProcessor.inl"
+#include "PostProcess/SceneRenderTargets.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "RenderCaptureInterface.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
-#include "ShaderPlatformCachedIniValue.h"
+#include "RHIResourceUtils.h"
 #include "ScenePrivate.h"
-#include "PostProcess/SceneRenderTargets.h"
+#include "SceneRendering.h"
+#include "ShaderPlatformCachedIniValue.h"
 #include "ShaderBaseClasses.h"
+#include "SimpleMeshDrawCommandPass.h"
+#include "StaticMeshBatch.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/RuntimeVirtualTextureSceneExtension.h"
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
-#include "MeshPassProcessor.inl"
-#include "RenderCaptureInterface.h"
-#include "SimpleMeshDrawCommandPass.h"
-#include "StaticMeshBatch.h"
-#include "SceneRendering.h"
-#include "RHIResourceUtils.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(VirtualTexturing);
 
@@ -557,9 +557,6 @@ namespace RuntimeVirtualTexture
 			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRuntimeVirtualTexturePassParameters, RuntimeVirtualTexturePassParameters)
 			SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
-			RDG_TEXTURE_ACCESS(PhysicalTexture0, ERHIAccess::SRVGraphics)
-			RDG_TEXTURE_ACCESS(PhysicalTexture1, ERHIAccess::SRVGraphics)
-			RDG_TEXTURE_ACCESS(PhysicalTexture2, ERHIAccess::SRVGraphics)
 			RENDER_TARGET_BINDING_SLOTS()
 		END_SHADER_PARAMETER_STRUCT()
 
@@ -779,6 +776,7 @@ namespace RuntimeVirtualTexture
 			default: return TGetBlendStateFromAttributeMask<31>();
 			}
 		}
+
 	public:
 		static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 		{
@@ -965,24 +963,64 @@ namespace RuntimeVirtualTexture
 			}
 		}
 
+		/** Initializer description for the graph setup. */
 		struct FInitDesc
 		{
 			ERHIFeatureLevel::Type FeatureLevel;
 			ERuntimeVirtualTextureMaterialType MaterialType;
 			FIntPoint TextureSize;
+			int32 PageCount = 1;
 			EPixelFormat OutputFormat0 = PF_Unknown;
 			TArray<TRefCountPtr<IPooledRenderTarget>> OutputTargets;
 			bool bClearTextures = false;
 			bool bIsThumbnails = false;
 
-			FInitDesc(ERHIFeatureLevel::Type InFeatureLevel, ERuntimeVirtualTextureMaterialType InMaterialType, FIntPoint InTextureSize)
-				: FeatureLevel(InFeatureLevel)
-				, MaterialType(InMaterialType)
-				, TextureSize(InTextureSize)
-			{}
+			/** Initialize from a page batch description. */
+			FInitDesc(FRenderPageBatchDesc const& InDesc)
+			{
+				check(InDesc.SceneRenderer != nullptr && InDesc.SceneRenderer->GetScene() != nullptr);
+				FeatureLevel = InDesc.SceneRenderer->GetScene()->GetFeatureLevel();
+				MaterialType = InDesc.MaterialType;
+				PageCount = InDesc.NumPageDescs;
+				TextureSize = InDesc.PageDescs[0].DestRect[0].Size();
+				OutputFormat0 = InDesc.Targets[0].Texture != nullptr ? InDesc.Targets[0].Texture->GetFormat() : PF_Unknown;
+				OutputTargets.Add(InDesc.Targets[0].PooledRenderTarget);
+				OutputTargets.Add(InDesc.Targets[1].PooledRenderTarget);
+				OutputTargets.Add(InDesc.Targets[2].PooledRenderTarget);
+				bClearTextures = InDesc.bClearTextures;
+				bIsThumbnails = InDesc.bIsThumbnails;
+			}
 		};
 
-		FRenderGraphSetup(FRDGBuilder& GraphBuilder, FInitDesc const& Desc)
+		/** CreateTextureDesc() creates a texture2Darray if we have page batch size > 1 or a simple texture2D otherwise. */
+		static FRDGTextureDesc CreateTextureDesc(FIntPoint Size, EPixelFormat Format, FClearValueBinding ClearValue, ETextureCreateFlags Flags, uint16 ArraySize)
+		{
+			if (ArraySize > 1)
+			{
+				return FRDGTextureDesc::Create2DArray(Size, Format, ClearValue, Flags | TexCreate_TargetArraySlicesIndependently, ArraySize);
+			}
+			else
+			{
+				return FRDGTextureDesc::Create2D(Size, Format, ClearValue, Flags);
+			}
+		}
+
+		/** CreateTextureSRV() createss an SRV for a single slice if Texture is a texture array. */
+		static FRDGTextureSRVRef CreateTextureSRV(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture, int32 ArraySlice)
+		{
+			if (Texture == nullptr)
+			{
+				return nullptr;
+			}
+			if (ArraySlice >= 0)
+			{
+				return GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(Texture, ArraySlice));
+			}
+			return GraphBuilder.CreateSRV(Texture);
+		}
+
+		/** Initialize the graph setup. */
+		void Init(FRDGBuilder& GraphBuilder, FInitDesc const& Desc)
 		{
 			bRenderPass = Desc.OutputFormat0 != PF_Unknown;
 			bCopyThumbnailPass = bRenderPass && Desc.bIsThumbnails;
@@ -1007,12 +1045,14 @@ namespace RuntimeVirtualTexture
 			const EPixelFormat Compressed64BitFormat = UseRGBA16(GMaxRHIShaderPlatform) ? PF_R16G16B16A16_UINT : PF_R32G32_UINT;
 			const EPixelFormat Compressed128BitFormat = PF_R32G32B32A32_UINT;
 
+			const int32 PageCount = Desc.PageCount;
+
 			switch (Desc.MaterialType)
 			{
 			case ERuntimeVirtualTextureMaterialType::BaseColor:
 				if (bRenderPass)
 				{
-					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags), TEXT("RenderTexture0"));
+					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags, PageCount), TEXT("RenderTexture0"));
 				}
 				if (bCompressPass)
 				{
@@ -1024,20 +1064,20 @@ namespace RuntimeVirtualTexture
 					}
 					else
 					{
-						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed64BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture0"));
+						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed64BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture0"));
 						CompressTextureUAV0_64bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0));
 					}
 				}
 				if (bCopyThumbnailPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags), TEXT("CopyTexture0"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags, PageCount), TEXT("CopyTexture0"));
 				}
 				break;
 			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness:
 				if (bRenderPass)
 				{
-					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, bLQFormat ? PF_R5G6B5_UNORM : PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("RenderTexture0"));
-					OutputAlias1 = RenderTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, bLQFormat ? PF_R5G6B5_UNORM : PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("RenderTexture1"));
+					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, bLQFormat ? PF_R5G6B5_UNORM : PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("RenderTexture0"));
+					OutputAlias1 = RenderTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, bLQFormat ? PF_R5G6B5_UNORM : PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("RenderTexture1"));
 				}
 				if (bCompressPass)
 				{
@@ -1051,24 +1091,24 @@ namespace RuntimeVirtualTexture
 					}
 					else
 					{
-						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed64BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture0"));
+						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed64BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture0"));
 						CompressTextureUAV0_64bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0));
-						OutputAlias1 = CompressTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture1"));
+						OutputAlias1 = CompressTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture1"));
 						CompressTextureUAV1_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture1));
 					}
 				}
 				if (bCopyThumbnailPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, bLQFormat ? PF_R5G6B5_UNORM : PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture0"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, bLQFormat ? PF_R5G6B5_UNORM : PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture0"));
 					OutputAlias1 = nullptr;
 				}
 				break;
 			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:
 				if (bRenderPass)
 				{
-					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags), TEXT("RenderTexture0"));
-					RenderTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags), TEXT("RenderTexture1"));
-					RenderTexture2 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags), TEXT("RenderTexture2"));
+					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags, PageCount), TEXT("RenderTexture0"));
+					RenderTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags, PageCount), TEXT("RenderTexture1"));
+					RenderTexture2 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags, PageCount), TEXT("RenderTexture2"));
 				}
 				if (bCompressPass)
 				{
@@ -1082,28 +1122,28 @@ namespace RuntimeVirtualTexture
 					}
 					else
 					{
-						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture0"));
+						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture0"));
 						CompressTextureUAV0_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0));
-						OutputAlias1 = CompressTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture1"));
+						OutputAlias1 = CompressTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture1"));
 						CompressTextureUAV1_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture1));
 					}
 				}
 				if (bCopyPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags), TEXT("CopyTexture0"));
-					OutputAlias1 = CopyTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture1"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags, PageCount), TEXT("CopyTexture0"));
+					OutputAlias1 = CopyTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture1"));
 				}
 				if (bCopyThumbnailPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags), TEXT("CopyTexture0"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags, PageCount), TEXT("CopyTexture0"));
 				}
 				break;
 			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
 				if (bRenderPass)
 				{
-					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags), TEXT("RenderTexture0"));
-					RenderTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags), TEXT("RenderTexture1"));
-					RenderTexture2 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags), TEXT("RenderTexture2"));
+					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags, PageCount), TEXT("RenderTexture0"));
+					RenderTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags, PageCount), TEXT("RenderTexture1"));
+					RenderTexture2 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags, PageCount), TEXT("RenderTexture2"));
 				}
 				if (bCompressPass)
 				{
@@ -1120,31 +1160,31 @@ namespace RuntimeVirtualTexture
 					}
 					else
 					{
-						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture0"));
+						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture0"));
 						CompressTextureUAV0_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0));
-						OutputAlias1 = CompressTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture1"));
+						OutputAlias1 = CompressTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture1"));
 						CompressTextureUAV1_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture1));
-						OutputAlias2 = CompressTexture2 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed64BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture2"));
+						OutputAlias2 = CompressTexture2 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed64BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture2"));
 						CompressTextureUAV2_64bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture2));
 					}
 				}
 				if (bCopyPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture0"));
-					OutputAlias1 = CopyTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture1"));
-					OutputAlias2 = CopyTexture2 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture2"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture0"));
+					OutputAlias1 = CopyTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture1"));
+					OutputAlias2 = CopyTexture2 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture2"));
 				}
 				if (bCopyThumbnailPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags), TEXT("CopyTexture0"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags, PageCount), TEXT("CopyTexture0"));
 				}
 				break;
 			case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg:
 				if (bRenderPass)
 				{
-					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags), TEXT("RenderTexture0"));
-					RenderTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags), TEXT("RenderTexture1"));
-					RenderTexture2 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags), TEXT("RenderTexture2"));
+					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags, PageCount), TEXT("RenderTexture0"));
+					RenderTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags, PageCount), TEXT("RenderTexture1"));
+					RenderTexture2 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::DefaultNormal8Bit, RTCreateFlags, PageCount), TEXT("RenderTexture2"));
 				}
 				if (bCompressPass)
 				{
@@ -1161,30 +1201,30 @@ namespace RuntimeVirtualTexture
 					}
 					else
 					{
-						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture0"));
+						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture0"));
 						CompressTextureUAV0_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0));
-						OutputAlias1 = CompressTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture1"));
+						OutputAlias1 = CompressTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture1"));
 						CompressTextureUAV1_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture1));
-						OutputAlias2 = CompressTexture2 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture2"));
+						OutputAlias2 = CompressTexture2 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture2"));
 						CompressTextureUAV2_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture2));
 					}
 				}
 				if (bCopyPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture0"));
-					OutputAlias1 = CopyTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture1"));
-					OutputAlias2 = CopyTexture2 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture2"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture0"));
+					OutputAlias1 = CopyTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture1"));
+					OutputAlias2 = CopyTexture2 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture2"));
 				}
 				if (bCopyThumbnailPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags), TEXT("CopyTexture0"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags | RTSrgbFlags, PageCount), TEXT("CopyTexture0"));
 				}
 				break;
 			case ERuntimeVirtualTextureMaterialType::Mask4:
 				if (bRenderPass)
 				{
-					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("RenderTexture0"));
-					OutputAlias1 = RenderTexture1 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("RenderTexture1"));
+					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("RenderTexture0"));
+					OutputAlias1 = RenderTexture1 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("RenderTexture1"));
 				}
 				if (bCompressPass)
 				{
@@ -1196,29 +1236,29 @@ namespace RuntimeVirtualTexture
 					}
 					else
 					{
-						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture0"));
+						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed128BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture0"));
 						CompressTextureUAV0_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0));
 					}
 				}
 				if (bCopyPass || bCopyThumbnailPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture0"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture0"));
 				}
 				break;
 			case ERuntimeVirtualTextureMaterialType::WorldHeight:
 				if (bRenderPass)
 				{
-					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_G16, FClearValueBinding::Black, RTCreateFlags), TEXT("RenderTexture0"));
+					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_G16, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("RenderTexture0"));
 				}
 				if (bCopyThumbnailPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture0"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture0"));
 				}
 				break;
 			case ERuntimeVirtualTextureMaterialType::Displacement:
 				if (bRenderPass)
 				{
-					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_G16, FClearValueBinding::Black, RTCreateFlags), TEXT("RenderTexture0"));
+					OutputAlias0 = RenderTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_G16, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("RenderTexture0"));
 				}
 				if (bCompressPass)
 				{
@@ -1230,13 +1270,13 @@ namespace RuntimeVirtualTexture
 					}
 					else
 					{
-						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize / 4, Compressed64BitFormat, FClearValueBinding::None, TexCreate_UAV), TEXT("CompressTexture0"));
+						OutputAlias0 = CompressTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize / 4, Compressed64BitFormat, FClearValueBinding::None, TexCreate_UAV, PageCount), TEXT("CompressTexture0"));
 						CompressTextureUAV0_64bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0));
 					}
 				}
 				if (bCopyThumbnailPass)
 				{
-					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags), TEXT("CopyTexture0"));
+					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture0"));
 				}
 				break;
 			}
@@ -1248,7 +1288,7 @@ namespace RuntimeVirtualTexture
 		bool bCopyPass = false;
 		bool bCopyThumbnailPass = false;
 		bool bDirectAliasing = false;
-		
+
 		/** Render graph textures needed for this virtual texture layout. */
 		FRDGTextureRef RenderTexture0 = nullptr;
 		FRDGTextureRef RenderTexture1 = nullptr;
@@ -1272,6 +1312,18 @@ namespace RuntimeVirtualTexture
 		FRDGTextureRef OutputAlias2 = nullptr;
 	};
 
+	/** 
+	 * Context for rendering a batch of pages. 
+	 * Holds the batch description and the render graph allocations.
+	 * Allows us to maintain state across RenderFinalize() and Finalize() calls.
+	 */
+	class FBatchRenderContext
+	{
+	public:
+		FRenderGraphSetup GraphSetup;
+		FRenderPageBatchDesc BatchDesc;
+		bool bAllowCachedMeshDrawCommands = true;
+	};
 
 	/** Mesh processor for rendering static meshes to the virtual texture */
 	class FRuntimeVirtualTextureMeshProcessor : public FSceneRenderingAllocatorObject<FRuntimeVirtualTextureMeshProcessor>, public FMeshPassProcessor
@@ -1602,9 +1654,7 @@ namespace RuntimeVirtualTexture
 	public:
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER(FUintVector4, SourceRect)
-			SHADER_PARAMETER(FUintVector2, DestPos0)
-			SHADER_PARAMETER(FUintVector2, DestPos1)
-			SHADER_PARAMETER(FUintVector2, DestPos2)
+			SHADER_PARAMETER_SCALAR_ARRAY(int32, DestPos, [MaxRenderPageBatch * MaxTextureLayers * 2])
 			SHADER_PARAMETER_STRUCT_REF(FEtcParameters, EtcParameters)
 			SHADER_PARAMETER_STRUCT_REF(FAstcParameters, AstcParameters)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, RenderTexture0)
@@ -1621,20 +1671,35 @@ namespace RuntimeVirtualTexture
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, OutCompressTexture2_128bit)
 		END_SHADER_PARAMETER_STRUCT()
 
+		class FUseSrcTextureArray : SHADER_PERMUTATION_BOOL("USE_SRC_TEXTURE_ARRAY");
+		class FUseDstTextureArray : SHADER_PERMUTATION_BOOL("USE_DST_TEXTURE_ARRAY");
 		class FAstcHighProfile : SHADER_PERMUTATION_BOOL("ASTC_HIGH_PROFILE");
-		using FPermutationDomain = TShaderPermutationDomain<FAstcHighProfile>;
+		using FPermutationDomain = TShaderPermutationDomain<FUseSrcTextureArray, FUseDstTextureArray, FAstcHighProfile>;
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			
 			OutEnvironment.SetDefine(TEXT("ETC_PROFILE"), UseEtcProfile(Parameters.Platform) ? 1 : 0);
 			OutEnvironment.SetDefine(TEXT("ASTC_PROFILE"), UseAstcProfile(Parameters.Platform) ? 1 : 0);
 			OutEnvironment.SetDefine(TEXT("PACK_RG32_RGBA16"), UseRGBA16(Parameters.Platform) ? 1 : 0);
+			
+			OutEnvironment.SetDefine(TEXT("MAX_BATCH_SIZE"), MaxRenderPageBatch);
+			OutEnvironment.SetDefine(TEXT("MAX_DST_LAYERS"), MaxTextureLayers);
+
+			const FPermutationDomain PermutationVector(Parameters.PermutationId);
+			const bool bUseSrcTextureArray = PermutationVector.Get<FUseSrcTextureArray>();
+			OutEnvironment.SetDefine(TEXT("BLOCK_COMPRESS_SRC_TEXTURE_ARRAY"), bUseSrcTextureArray ? 1 : 0);
 		}
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 		{
 			FPermutationDomain PermutationVector(Parameters.PermutationId);
+			if (!PermutationVector.Get<FUseSrcTextureArray>() && PermutationVector.Get<FUseDstTextureArray>())
+			{
+				// No compress pass goes from simple source texture to destination array texture.
+				return false;
+			}
 			if (PermutationVector.Get<FAstcHighProfile>())
 			{
 				return UseAstcHighProfile(Parameters.Platform);
@@ -1683,11 +1748,13 @@ namespace RuntimeVirtualTexture
 
 	/** Add the BC compression pass to the graph. */
 	template< ERuntimeVirtualTextureMaterialType MaterialType >
-	void AddCompressPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCompress::FParameters* Parameters, FIntVector GroupCount)
+	void AddCompressPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCompress::FParameters* Parameters, FIntVector GroupCount, bool bDirectAliasing)
 	{
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
 
 		FShader_VirtualTextureCompress::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FShader_VirtualTextureCompress::FUseSrcTextureArray>(GroupCount.Z > 1);
+		PermutationVector.Set<FShader_VirtualTextureCompress::FUseDstTextureArray>(GroupCount.Z > 1 && !bDirectAliasing);
 		PermutationVector.Set<FShader_VirtualTextureCompress::FAstcHighProfile>(UseAstcHighProfile(GShaderPlatformForFeatureLevel[FeatureLevel]));
 		TShaderMapRef< FShader_VirtualTextureCompress_CS< MaterialType > > ComputeShader(GlobalShaderMap, PermutationVector);
 
@@ -1698,33 +1765,40 @@ namespace RuntimeVirtualTexture
 	}
 
 	/** Set up the BC compression pass for the given MaterialType. */
-	void AddCompressPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCompress::FParameters* Parameters, FIntPoint TextureSize, ERuntimeVirtualTextureMaterialType MaterialType)
+	void AddCompressPass(
+		FRDGBuilder& GraphBuilder, 
+		ERHIFeatureLevel::Type FeatureLevel, 
+		FShader_VirtualTextureCompress::FParameters* Parameters, 
+		FIntPoint TextureSize, 
+		int32 NumSlices, 
+		ERuntimeVirtualTextureMaterialType MaterialType, 
+		bool bDirectAliasing)
 	{
-		const FIntVector GroupCount(((TextureSize.X / 4) + 7) / 8, ((TextureSize.Y / 4) + 7) / 8, 1);
+		const FIntVector GroupCount(((TextureSize.X / 4) + 7) / 8, ((TextureSize.Y / 4) + 7) / 8, NumSlices);
 
 		// Dispatch using the shader variation for our MaterialType
 		switch (MaterialType)
 		{
 		case ERuntimeVirtualTextureMaterialType::BaseColor:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor>(GraphBuilder, FeatureLevel, Parameters, GroupCount);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular>(GraphBuilder, FeatureLevel, Parameters, GroupCount);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness>(GraphBuilder, FeatureLevel, Parameters, GroupCount);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg>(GraphBuilder, FeatureLevel, Parameters, GroupCount);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg>(GraphBuilder, FeatureLevel, Parameters, GroupCount);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::Mask4:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::Mask4>(GraphBuilder, FeatureLevel, Parameters, GroupCount);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::Mask4>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
 			break;
 		case ERuntimeVirtualTextureMaterialType::Displacement:
-			AddCompressPass<ERuntimeVirtualTextureMaterialType::Displacement>(GraphBuilder, FeatureLevel, Parameters, GroupCount);
+			AddCompressPass<ERuntimeVirtualTextureMaterialType::Displacement>(GraphBuilder, FeatureLevel, Parameters, GroupCount, bDirectAliasing);
 			break;
 		}
 	}
@@ -1737,11 +1811,11 @@ namespace RuntimeVirtualTexture
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			RENDER_TARGET_BINDING_SLOTS()
 			SHADER_PARAMETER(FIntVector4, DestRect)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, RenderTexture0)
+			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, RenderTexture0)
 			SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler0)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, RenderTexture1)
+			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, RenderTexture1)
 			SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler1)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, RenderTexture2)
+			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, RenderTexture2)
 			SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler2)
 		END_SHADER_PARAMETER_STRUCT()
 
@@ -1752,6 +1826,13 @@ namespace RuntimeVirtualTexture
 			: FGlobalShader(Initializer)
 		{
 			Bindings.BindForLegacyShaderParameters(this, Initializer.PermutationId, Initializer.ParameterMap, *FParameters::FTypeInfo::GetStructMetadata());
+		}
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			OutEnvironment.SetDefine(TEXT("MAX_BATCH_SIZE"), 1);
+			OutEnvironment.SetDefine(TEXT("MAX_DST_LAYERS"), 1);
 		}
 	};
 
@@ -1873,11 +1954,19 @@ namespace RuntimeVirtualTexture
 	END_SHADER_PARAMETER_STRUCT()
 
 	/** Set up the copy to final output physical texture. */
-	void AddCopyToOutputPass(FRDGBuilder& GraphBuilder, FRDGTextureRef InputTexture, FRHITexture* OutputTexture, ERHIAccess OutputTextureAccessBefore, ERHIAccess OutputTextureAccessAfter, FBox2D const& DestBox)
+	void AddCopyToOutputPass(
+		FRDGBuilder& GraphBuilder, 
+		FRDGTextureRef InputTexture, 
+		FRHITexture* OutputTexture, 
+		ERHIAccess OutputTextureAccessBefore, 
+		ERHIAccess OutputTextureAccessAfter, 
+		int32 SourceSliceIndex, 
+		FIntPoint const& DestPosition)
 	{
 		FRHICopyTextureInfo CopyInfo;
 		CopyInfo.Size = InputTexture->Desc.GetSize();
-		CopyInfo.DestPosition = FIntVector(DestBox.Min.X, DestBox.Min.Y, 0);
+		CopyInfo.SourceSliceIndex = SourceSliceIndex;
+		CopyInfo.DestPosition = FIntVector(DestPosition.X, DestPosition.Y, 0);
 
 		FCopyToOutputParameters* Parameters = GraphBuilder.AllocParameters<FCopyToOutputParameters>();
 		Parameters->Input = InputTexture;
@@ -1887,18 +1976,22 @@ namespace RuntimeVirtualTexture
 			Parameters,
 			ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
 			[InputTexture, OutputTexture, OutputTextureAccessBefore, OutputTextureAccessAfter, CopyInfo](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			if (OutputTextureAccessBefore != ERHIAccess::Unknown)
 			{
 				RHICmdList.Transition(FRHITransitionInfo(OutputTexture, OutputTextureAccessBefore, ERHIAccess::CopyDest));
-				RHICmdList.CopyTexture(InputTexture->GetRHI(), OutputTexture, CopyInfo);
+			}
+
+			RHICmdList.CopyTexture(InputTexture->GetRHI(), OutputTexture, CopyInfo);
+
+			if (OutputTextureAccessAfter != ERHIAccess::Unknown)
+			{
 				RHICmdList.Transition(FRHITransitionInfo(OutputTexture, ERHIAccess::CopyDest, OutputTextureAccessAfter));
-			});
+			}
+		});
 	}
 
-	bool IsSceneReadyToRender(FSceneInterface* Scene)
-	{
-		return Scene != nullptr && Scene->GetRenderScene() != nullptr && Scene->GetRenderScene()->GPUScene.IsRendering();
-	}
-
+	/** Get the debug color to use for a given mip level. Returns InDefaultColor if mip debugging is disabled. */
 	FLinearColor GetDebugMipLevelColor(uint32 InLevel, FLinearColor InDefaultColor)
 	{
 		const int32 MipColorMode = CVarVTMipColors.GetValueOnRenderThread();
@@ -1919,57 +2012,35 @@ namespace RuntimeVirtualTexture
 		return InDefaultColor;
 	}
 
-	void RenderPage(
-		FRDGBuilder& GraphBuilder,
-		FScene* Scene,
-		ISceneRenderer* SceneRenderer,
-		int32 RuntimeVirtualTextureId,
-		ERuntimeVirtualTextureMaterialType MaterialType,
-		bool bClearTextures,
-		bool bIsThumbnails,
-		bool bAllowCachedMeshDrawCommands,
-		FRHITexture* OutputTexture0,		// todo[vt]: Only use IPooledRenderTarget or FRDGTextureRef, not raw RHI textures.
-		ERHIAccess OutputTextureAccessBefore0, 
-		ERHIAccess OutputTextureAccessAfter0, 
-		IPooledRenderTarget* OutputTarget0,
-		FBox2D const& DestBox0,
-		FRHITexture* OutputTexture1,
-		ERHIAccess OutputTextureAccessBefore1, 
-		ERHIAccess OutputTextureAccessAfter1,
-		IPooledRenderTarget* OutputTarget1,
-		FBox2D const& DestBox1,
-		FRHITexture* OutputTexture2, 
-		ERHIAccess OutputTextureAccessBefore2, 
-		ERHIAccess OutputTextureAccessAfter2, 
-		IPooledRenderTarget* OutputTarget2,
-		FBox2D const& DestBox2,
-		FTransform const& UVToWorld,
-		FBox const& WorldBounds,
-		FBox2D const& UVRange,
-		uint8 vLevel,
-		uint8 MaxLevel,
-		FLinearColor const& FixedColor, 
-		FVector4f const& CustomMaterialData)
+	/** 
+	 * Render a single page from a batch. 
+	 * todo[vt]: Can we add some batch rendering mesh pass where all prerequesite BuildRenderingCommands/Compute phases are batched and then all Graphics draws are batched.
+	 */
+	void RenderPage(FRDGBuilder& GraphBuilder, FBatchRenderContext const& BatchRenderContext, int32 PageIndex)
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "VirtualTextureDynamicCache");
 		CSV_CUSTOM_STAT(VirtualTexturing, RenderedPages, 1, ECsvCustomStatOp::Accumulate);
 		INC_DWORD_STAT_BY(STAT_RenderedPages, 1);
 
-		// Initialize a temporary view required for the material render pass
-		//todo[vt]: Some of this, such as ViewRotationMatrix, can be computed once in the Finalizer and passed down.
-		//todo[vt]: Have specific shader variations and setup for different output texture configs
+		FRenderGraphSetup const& GraphSetup = BatchRenderContext.GraphSetup;
+		FRenderPageBatchDesc const& BatchDesc = BatchRenderContext.BatchDesc;
+		FRenderPageDesc const& PageDesc = BatchDesc.PageDescs[PageIndex];
+		FScene* Scene = BatchDesc.SceneRenderer->GetScene();
+
+		// Initialize the view required for the material render pass
 		FSceneViewFamily::ConstructionValues ViewFamilyInit(nullptr, Scene, FEngineShowFlags(ESFIM_Game));
 		ViewFamilyInit.SetTime(FGameTime());
 		FViewFamilyInfo& ViewFamily = *GraphBuilder.AllocObject<FViewFamilyInfo>(ViewFamilyInit);
-		ViewFamily.SetSceneRenderer(SceneRenderer);
+		ViewFamily.SetSceneRenderer(BatchDesc.SceneRenderer);
 
 		FSceneViewInitOptions ViewInitOptions;
 		ViewInitOptions.ViewFamily = &ViewFamily;
 
-		const FIntPoint TextureSize = (DestBox0.Max - DestBox0.Min).IntPoint();
+		const FIntPoint TextureSize = PageDesc.DestRect[0].Size();
 		ViewInitOptions.SetViewRectangle(FIntRect(FIntPoint(0, 0), TextureSize));
 
+		FBox2D const& UVRange = PageDesc.UVRange;
 		const FVector UVCenter = FVector(UVRange.GetCenter(), 0.f);
+		FTransform const& UVToWorld = BatchDesc.UVToWorld;
 		const FVector CameraLookAt = UVToWorld.TransformPosition(UVCenter);
 		const float BoundBoxZ = UVToWorld.GetScale3D().Z;
 		const FVector CameraPos = CameraLookAt + BoundBoxZ * UVToWorld.GetUnitAxis(EAxis::Z);
@@ -1991,8 +2062,11 @@ namespace RuntimeVirtualTexture
 		const float ZOffset = -NearPlane;
 		ViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(OrthoWidth, OrthoHeight, ZScale, ZOffset);
 
+		const uint8 vLevel = PageDesc.vLevel;
+		const uint8 MaxLevel = BatchDesc.MaxLevel;
 		const FVector4f MipLevelParameter = FVector4f((float)vLevel, (float)MaxLevel, OrthoWidth / (float)TextureSize.X, OrthoHeight / (float)TextureSize.Y);
 		
+		FBox const& WorldBounds = BatchDesc.WorldBounds;
 		const float HeightRange = FMath::Max<float>(WorldBounds.Max.Z - WorldBounds.Min.Z, 1.f);
 		const FVector2D WorldHeightPackParameter = FVector2D(1.f / HeightRange, -WorldBounds.Min.Z / HeightRange);
 
@@ -2008,176 +2082,217 @@ namespace RuntimeVirtualTexture
 		View->SetupUniformBufferParameters(nullptr, 0, *View->CachedViewUniformShaderParameters);
 		View->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(*View->CachedViewUniformShaderParameters, UniformBuffer_SingleFrame);
 
-		// Build graph
-		FRenderGraphSetup::FInitDesc GraphSetupDesc(Scene->GetFeatureLevel(), MaterialType, TextureSize);
-		GraphSetupDesc.OutputFormat0 = OutputTexture0 != nullptr ? OutputTexture0->GetFormat() : PF_Unknown;
-		GraphSetupDesc.OutputTargets.Add(OutputTarget0);
-		GraphSetupDesc.OutputTargets.Add(OutputTarget1);
-		GraphSetupDesc.OutputTargets.Add(OutputTarget2);
-		GraphSetupDesc.bClearTextures = bClearTextures;
-		GraphSetupDesc.bIsThumbnails = bIsThumbnails;
-		FRenderGraphSetup GraphSetup(GraphBuilder, GraphSetupDesc);
-
-		// Draw Pass
-		if (GraphSetup.bRenderPass)
 		{
-			RDG_EVENT_SCOPE(GraphBuilder, "RenderPass");
+			RenderCaptureInterface::FScopedCapture RenderCapture((RenderCaptureNextRVTPagesDraws != 0), GraphBuilder, TEXT("RenderRVTPage"));
+			RenderCaptureNextRVTPagesDraws = FMath::Max(RenderCaptureNextRVTPagesDraws - 1, 0);
 
-			ERenderTargetLoadAction LoadAction = bClearTextures ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ENoAction;
+			ERenderTargetLoadAction LoadAction = BatchDesc.bClearTextures ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ENoAction;
 			FShader_VirtualTextureMaterialDraw::FParameters* PassParameters = GraphBuilder.AllocParameters<FShader_VirtualTextureMaterialDraw::FParameters>();
 			PassParameters->View = View->ViewUniformBuffer;
-			PassParameters->Scene = SceneRenderer->GetSceneUniformBufferRef(GraphBuilder);
+			PassParameters->Scene = BatchDesc.SceneRenderer->GetSceneUniformBufferRef(GraphBuilder);
 
 			FRuntimeVirtualTexturePassParameters* RuntimeVirtualTexturePassParameters = GraphBuilder.AllocParameters<FRuntimeVirtualTexturePassParameters>();
 			RuntimeVirtualTexturePassParameters->MipLevel = MipLevelParameter;
-			RuntimeVirtualTexturePassParameters->CustomMaterialData = CustomMaterialData;
-			RuntimeVirtualTexturePassParameters->DebugParams = GetDebugMipLevelColor(vLevel, FixedColor);
+			RuntimeVirtualTexturePassParameters->CustomMaterialData = BatchDesc.CustomMaterialData;
+			RuntimeVirtualTexturePassParameters->DebugParams = GetDebugMipLevelColor(vLevel, BatchDesc.FixedColor);
 			RuntimeVirtualTexturePassParameters->PackHeight = FVector2f(WorldHeightPackParameter);	// LWC_TODO: Precision loss
  			PassParameters->RuntimeVirtualTexturePassParameters = GraphBuilder.CreateUniformBuffer(RuntimeVirtualTexturePassParameters);
 
-			// When direct aliasing the output physical texture for compression, the texture gets managed by RDG.
-			// The texture needs to be transitioned to UAV during the compression pass.
-			// But we may also be accessing the physical texture in a material in this render pass (using the raw RHI SRV).
-			// So we need to declare the physical textures as SRV here to avoid RDG hoisting their UAV transition to before this pass.
-			const bool bFixEarlyUAVTransition = GraphSetup.bCompressPass && GraphSetup.bDirectAliasing;
-			PassParameters->PhysicalTexture0 = bFixEarlyUAVTransition ? GraphSetup.CompressTexture0 : nullptr;
-			PassParameters->PhysicalTexture1 = bFixEarlyUAVTransition ? GraphSetup.CompressTexture1 : nullptr;
-			PassParameters->PhysicalTexture2 = bFixEarlyUAVTransition ? GraphSetup.CompressTexture2 : nullptr;
-			PassParameters->RenderTargets[0] = GraphSetup.RenderTexture0 ? FRenderTargetBinding(GraphSetup.RenderTexture0, LoadAction) : FRenderTargetBinding();
-			PassParameters->RenderTargets[1] = GraphSetup.RenderTexture1 ? FRenderTargetBinding(GraphSetup.RenderTexture1, LoadAction) : FRenderTargetBinding();
-			PassParameters->RenderTargets[2] = GraphSetup.RenderTexture2 ? FRenderTargetBinding(GraphSetup.RenderTexture2, LoadAction) : FRenderTargetBinding();
+			PassParameters->RenderTargets[0] = GraphSetup.RenderTexture0 ? FRenderTargetBinding(GraphSetup.RenderTexture0, LoadAction, 0, PageIndex) : FRenderTargetBinding();
+			PassParameters->RenderTargets[1] = GraphSetup.RenderTexture1 ? FRenderTargetBinding(GraphSetup.RenderTexture1, LoadAction, 0, PageIndex) : FRenderTargetBinding();
+			PassParameters->RenderTargets[2] = GraphSetup.RenderTexture2 ? FRenderTargetBinding(GraphSetup.RenderTexture2, LoadAction, 0, PageIndex) : FRenderTargetBinding();
     		
-			AddSimpleMeshPass(GraphBuilder, PassParameters, Scene, *View, nullptr, RDG_EVENT_NAME("VirtualTextureDraw"), View->ViewRect,
+			const int32 RuntimeVirtualTextureId = BatchDesc.RuntimeVirtualTextureId;
+			const ERuntimeVirtualTextureMaterialType MaterialType = BatchDesc.MaterialType;
+			const bool bAllowCachedMeshDrawCommands = BatchRenderContext.bAllowCachedMeshDrawCommands;
+
+			AddSimpleMeshPass(GraphBuilder, PassParameters, Scene, *View, nullptr, RDG_EVENT_NAME("VirtualTextureDraw"), View->ViewRect, ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
 	    	[Scene, View, MaterialType, RuntimeVirtualTextureId, vLevel, MaxLevel, bAllowCachedMeshDrawCommands](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 	    	{
 	    		GatherMeshesToDraw(DynamicMeshPassContext, Scene, View, MaterialType, RuntimeVirtualTextureId, vLevel, MaxLevel, bAllowCachedMeshDrawCommands);
 	    	});
 		}
+	}
 
-		// Compression Pass
-		if (GraphSetup.bCompressPass)
+	/** 
+	 * Copy a single rendered page doing any attribute packing.
+	 * This path is rarely used, since most use cases want to compress the results of rendering.
+	 * We use a pixel shader, but could use a compute shader which batches multiple pages.
+	 */
+	void CopyPage(FRDGBuilder& GraphBuilder, FBatchRenderContext const& BatchRenderContext, int32 PageIndex)
+	{
+		FRenderGraphSetup const& GraphSetup = BatchRenderContext.GraphSetup;
+		FRenderPageBatchDesc const& BatchDesc = BatchRenderContext.BatchDesc;
+		FRenderPageDesc const& PageDesc = BatchDesc.PageDescs[PageIndex];
+		const int32 ArraySlice = BatchDesc.NumPageDescs > 1 ? PageIndex : -1;
+		FScene* Scene = BatchDesc.SceneRenderer->GetScene();
+		const FIntPoint TextureSize = PageDesc.DestRect[0].Size();
+		
+		FShader_VirtualTextureCopy::FParameters* PassParameters = GraphBuilder.AllocParameters<FShader_VirtualTextureCopy::FParameters>();
+		PassParameters->RenderTargets[0] = GraphSetup.CopyTexture0 ? FRenderTargetBinding(GraphSetup.CopyTexture0, ERenderTargetLoadAction::ENoAction, 0, PageIndex) : FRenderTargetBinding();
+		PassParameters->RenderTargets[1] = GraphSetup.CopyTexture1 ? FRenderTargetBinding(GraphSetup.CopyTexture1, ERenderTargetLoadAction::ENoAction, 0, PageIndex) : FRenderTargetBinding();
+		PassParameters->RenderTargets[2] = GraphSetup.CopyTexture2 ? FRenderTargetBinding(GraphSetup.CopyTexture2, ERenderTargetLoadAction::ENoAction, 0, PageIndex) : FRenderTargetBinding();
+		PassParameters->DestRect = FIntVector4(0, 0, TextureSize.X, TextureSize.Y);
+		PassParameters->RenderTexture0 = FRenderGraphSetup::CreateTextureSRV(GraphBuilder, GraphSetup.RenderTexture0, ArraySlice);
+		PassParameters->TextureSampler0 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->RenderTexture1 = FRenderGraphSetup::CreateTextureSRV(GraphBuilder, GraphSetup.RenderTexture1, ArraySlice);
+		PassParameters->TextureSampler1 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->RenderTexture2 = FRenderGraphSetup::CreateTextureSRV(GraphBuilder, GraphSetup.RenderTexture2, ArraySlice);
+		PassParameters->TextureSampler2 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+		if (GraphSetup.bCopyPass)
 		{
-			FShader_VirtualTextureCompress::FParameters* PassParameters = GraphBuilder.AllocParameters<FShader_VirtualTextureCompress::FParameters>();
-			PassParameters->SourceRect = FUintVector4(0, 0, TextureSize.X, TextureSize.Y);
-			PassParameters->DestPos0 = GraphSetup.bDirectAliasing ? FUintVector2(DestBox0.Min.X / 4, DestBox0.Min.Y / 4) : FUintVector2(0, 0);
-			PassParameters->DestPos1 = GraphSetup.bDirectAliasing ? FUintVector2(DestBox1.Min.X / 4, DestBox1.Min.Y / 4) : FUintVector2(0, 0);
-			PassParameters->DestPos2 = GraphSetup.bDirectAliasing ? FUintVector2(DestBox2.Min.X / 4, DestBox2.Min.Y / 4) : FUintVector2(0, 0);
-			PassParameters->EtcParameters = GetEtcParametersUniformBufferRef();
-			PassParameters->AstcParameters = GetAstcParametersUniformBufferRef();
-			PassParameters->RenderTexture0 = GraphSetup.RenderTexture0;
-			PassParameters->TextureSampler0 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			PassParameters->RenderTexture1 = GraphSetup.RenderTexture1;
-			PassParameters->TextureSampler1 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			PassParameters->RenderTexture2 = GraphSetup.RenderTexture2;
-			PassParameters->TextureSampler2 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			PassParameters->OutCompressTexture0_64bit = GraphSetup.CompressTextureUAV0_64bit;
-			PassParameters->OutCompressTexture1_64bit = GraphSetup.CompressTextureUAV1_64bit;
-			PassParameters->OutCompressTexture2_64bit = GraphSetup.CompressTextureUAV2_64bit;
-			PassParameters->OutCompressTexture0_128bit = GraphSetup.CompressTextureUAV0_128bit;
-			PassParameters->OutCompressTexture1_128bit = GraphSetup.CompressTextureUAV1_128bit;
-			PassParameters->OutCompressTexture2_128bit = GraphSetup.CompressTextureUAV2_128bit;
+			AddCopyPass(GraphBuilder, Scene->GetFeatureLevel(), PassParameters, TextureSize, BatchDesc.MaterialType);
+		}
+		else
+		{
+			AddCopyThumbnailPass(GraphBuilder, Scene->GetFeatureLevel(), PassParameters, TextureSize, BatchDesc.MaterialType);
+		}
+	}
 
-			AddCompressPass(GraphBuilder, Scene->GetFeatureLevel(), PassParameters, TextureSize, MaterialType);
+	/** Compress all pages in a batch. */
+	void CompressPages(FRDGBuilder& GraphBuilder, FBatchRenderContext const& BatchRenderContext)
+	{
+		FRenderGraphSetup const& GraphSetup = BatchRenderContext.GraphSetup;
+		FRenderPageBatchDesc const& BatchDesc = BatchRenderContext.BatchDesc;
+
+		FScene* Scene = BatchDesc.SceneRenderer->GetScene();
+		const FIntPoint TextureSize = BatchDesc.PageDescs[0].DestRect[0].Size();
+
+		FShader_VirtualTextureCompress::FParameters* PassParameters = GraphBuilder.AllocParameters<FShader_VirtualTextureCompress::FParameters>();
+		PassParameters->SourceRect = FUintVector4(0, 0, TextureSize.X, TextureSize.Y);
+		PassParameters->EtcParameters = GetEtcParametersUniformBufferRef();
+		PassParameters->AstcParameters = GetAstcParametersUniformBufferRef();
+		PassParameters->RenderTexture0 = GraphSetup.RenderTexture0;
+		PassParameters->TextureSampler0 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->RenderTexture1 = GraphSetup.RenderTexture1;
+		PassParameters->TextureSampler1 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->RenderTexture2 = GraphSetup.RenderTexture2;
+		PassParameters->TextureSampler2 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->OutCompressTexture0_64bit = GraphSetup.CompressTextureUAV0_64bit;
+		PassParameters->OutCompressTexture1_64bit = GraphSetup.CompressTextureUAV1_64bit;
+		PassParameters->OutCompressTexture2_64bit = GraphSetup.CompressTextureUAV2_64bit;
+		PassParameters->OutCompressTexture0_128bit = GraphSetup.CompressTextureUAV0_128bit;
+		PassParameters->OutCompressTexture1_128bit = GraphSetup.CompressTextureUAV1_128bit;
+		PassParameters->OutCompressTexture2_128bit = GraphSetup.CompressTextureUAV2_128bit;
+
+		for (int32 PageIndex = 0; PageIndex < BatchDesc.NumPageDescs; ++PageIndex)
+		{
+			FRenderPageDesc const& PageDesc = BatchDesc.PageDescs[PageIndex];
+			for (int32 LayerIndex = 0; LayerIndex < MaxTextureLayers; ++LayerIndex)
+			{
+				const int32 WriteIndex = (PageIndex * MaxTextureLayers + LayerIndex) * 2;
+
+				// Direct aliasing case assumes needs to adjust dest position for BC block size.
+				const int32 DestPosX = GraphSetup.bDirectAliasing ? PageDesc.DestRect[LayerIndex].Min.X / 4 : 0;
+				const int32 DestPosY = GraphSetup.bDirectAliasing ? PageDesc.DestRect[LayerIndex].Min.Y / 4 : 0;
+
+				GET_SCALAR_ARRAY_ELEMENT(PassParameters->DestPos, WriteIndex) = DestPosX;
+				GET_SCALAR_ARRAY_ELEMENT(PassParameters->DestPos, WriteIndex + 1) = DestPosY;
+			}
+		}
+
+		AddCompressPass(GraphBuilder, Scene->GetFeatureLevel(), PassParameters, TextureSize, BatchDesc.NumPageDescs, BatchDesc.MaterialType, GraphSetup.bDirectAliasing);
+	}
+	
+	/** Copy all pages in a batch to the final output textures. */
+	void CopyPagesToOutput(FRDGBuilder& GraphBuilder, FBatchRenderContext const& BatchRenderContext)
+	{
+		FRenderGraphSetup const& GraphSetup = BatchRenderContext.GraphSetup;
+		FRenderPageBatchDesc const& BatchDesc = BatchRenderContext.BatchDesc;
+
+		FRDGTextureRef OutputAlias[MaxTextureLayers] = { GraphSetup.OutputAlias0, GraphSetup.OutputAlias1, GraphSetup.OutputAlias2 };
+		FRHITexture* OutputTexture[MaxTextureLayers] = { BatchDesc.Targets[0].Texture, BatchDesc.Targets[1].Texture, BatchDesc.Targets[2].Texture };
+		ERHIAccess OutputTextureAccessBefore[MaxTextureLayers] = { BatchDesc.Targets[0].TextureAccessBefore, BatchDesc.Targets[1].TextureAccessBefore, BatchDesc.Targets[2].TextureAccessBefore };
+		ERHIAccess OutputTextureAccessAfter[MaxTextureLayers] = { BatchDesc.Targets[0].TextureAccessAfter, BatchDesc.Targets[1].TextureAccessAfter, BatchDesc.Targets[2].TextureAccessAfter };
+
+		for (int32 PageIndex = 0; PageIndex < BatchDesc.NumPageDescs; ++PageIndex)
+		{
+			FRenderPageDesc const& PageDesc = BatchDesc.PageDescs[PageIndex];
+
+			for (int32 LayerIndex = 0; LayerIndex < MaxTextureLayers; ++LayerIndex)
+			{
+				if (OutputAlias[LayerIndex] != nullptr && OutputTexture[LayerIndex] != nullptr)
+				{
+					const ERHIAccess TransitionBefore = PageIndex == 0 ? OutputTextureAccessBefore[LayerIndex] : ERHIAccess::Unknown;
+					const ERHIAccess TransitionAfter = PageIndex == BatchDesc.NumPageDescs - 1 ? OutputTextureAccessAfter[LayerIndex] : ERHIAccess::Unknown;
+					
+					AddCopyToOutputPass(GraphBuilder, OutputAlias[LayerIndex], OutputTexture[LayerIndex], TransitionBefore, TransitionAfter, PageIndex, PageDesc.DestRect[LayerIndex].Min);
+				}
+			}
+		}
+	}
+
+	bool IsSceneReadyToRender(FSceneInterface* Scene)
+	{
+		return Scene != nullptr && Scene->GetRenderScene() != nullptr && Scene->GetRenderScene()->GPUScene.IsRendering();
+	}
+
+	FBatchRenderContext const* InitPageBatch(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc)
+	{
+		FBatchRenderContext* Context = GraphBuilder.AllocObject<FBatchRenderContext>();
+		Context->GraphSetup.Init(GraphBuilder, FRenderGraphSetup::FInitDesc(InDesc));
+		Context->BatchDesc = InDesc;
+		return Context;
+	}
+
+	void RenderPageBatch(FRDGBuilder& GraphBuilder, FBatchRenderContext const& InContext)
+	{
+		FRenderGraphSetup const& GraphSetup = InContext.GraphSetup;
+		FRenderPageBatchDesc const& Desc = InContext.BatchDesc;
+
+		if (GraphSetup.bRenderPass)
+		{
+			for (int32 PageIndex = 0; PageIndex < Desc.NumPageDescs; ++PageIndex)
+			{
+				RenderPage(GraphBuilder, InContext, PageIndex);
+			}
 		}
 		
-		// Copy Pass
 		if (GraphSetup.bCopyPass || GraphSetup.bCopyThumbnailPass)
 		{
-			FShader_VirtualTextureCopy::FParameters* PassParameters = GraphBuilder.AllocParameters<FShader_VirtualTextureCopy::FParameters>();
-			PassParameters->RenderTargets[0] = GraphSetup.CopyTexture0 ? FRenderTargetBinding(GraphSetup.CopyTexture0, ERenderTargetLoadAction::ENoAction) : FRenderTargetBinding();
-			PassParameters->RenderTargets[1] = GraphSetup.CopyTexture1 ? FRenderTargetBinding(GraphSetup.CopyTexture1, ERenderTargetLoadAction::ENoAction) : FRenderTargetBinding();
-			PassParameters->RenderTargets[2] = GraphSetup.CopyTexture2 ? FRenderTargetBinding(GraphSetup.CopyTexture2, ERenderTargetLoadAction::ENoAction) : FRenderTargetBinding();
-			PassParameters->DestRect = FIntVector4(0, 0, TextureSize.X, TextureSize.Y);
-			PassParameters->RenderTexture0 = GraphSetup.RenderTexture0;
-			PassParameters->TextureSampler0 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			PassParameters->RenderTexture1 = GraphSetup.RenderTexture1;
-			PassParameters->TextureSampler1 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			PassParameters->RenderTexture2 = GraphSetup.RenderTexture2;
-			PassParameters->TextureSampler2 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-
-			if (GraphSetup.bCopyPass)
+			for (int32 PageIndex = 0; PageIndex < Desc.NumPageDescs; ++PageIndex)
 			{
-				AddCopyPass(GraphBuilder, Scene->GetFeatureLevel(), PassParameters, TextureSize, MaterialType);
-			}
-			else
-			{
-				AddCopyThumbnailPass(GraphBuilder, Scene->GetFeatureLevel(), PassParameters, TextureSize, MaterialType);
+				CopyPage(GraphBuilder, InContext, PageIndex);
 			}
 		}
 
-		// Copy to Output for each output texture
-		if (GraphSetup.OutputAlias0 != nullptr && OutputTexture0 != nullptr)
+		// Batch compress pages now if not direct aliasing the final output texture.
+		// This can reduce the memory high water mark.
+		// If we are direct aliasing then we must defer compression to FinalizePageBatch().
+		if (GraphSetup.bCompressPass && !InContext.GraphSetup.bDirectAliasing)
 		{
-			AddCopyToOutputPass(GraphBuilder, GraphSetup.OutputAlias0, OutputTexture0, OutputTextureAccessBefore0, OutputTextureAccessAfter0, DestBox0);
-		}
-		if (GraphSetup.OutputAlias1 != nullptr && OutputTexture1 != nullptr)
-		{
-			AddCopyToOutputPass(GraphBuilder, GraphSetup.OutputAlias1, OutputTexture1, OutputTextureAccessBefore1, OutputTextureAccessAfter1, DestBox1);
-		}
-		if (GraphSetup.OutputAlias2 != nullptr && OutputTexture2 != nullptr)
-		{
-			AddCopyToOutputPass(GraphBuilder, GraphSetup.OutputAlias2, OutputTexture2, OutputTextureAccessBefore2, OutputTextureAccessAfter2, DestBox2);
+			CompressPages(GraphBuilder, InContext);
 		}
 	}
 
-	void RenderPagesInternal(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc, ISceneRenderer* SceneRenderer, bool bAllowCachedMeshDrawCommands)
+	void FinalizePageBatch(FRDGBuilder& GraphBuilder, FBatchRenderContext const& InContext)
 	{
-		check(InDesc.NumPageDescs <= EMaxRenderPageBatch);
+		FRenderGraphSetup const& GraphSetup = InContext.GraphSetup;
 
-		if (InDesc.NumPageDescs > 0)
+		if (GraphSetup.bCompressPass && GraphSetup.bDirectAliasing)
 		{
-			RenderCaptureInterface::FScopedCapture RenderCapture((RenderCaptureNextRVTPagesDraws != 0), GraphBuilder, TEXT("RenderRVTPages"));
-			RenderCaptureNextRVTPagesDraws = FMath::Max(RenderCaptureNextRVTPagesDraws - 1, 0);
-
-			for (int32 PageIndex = 0; PageIndex < InDesc.NumPageDescs; ++PageIndex)
-			{
-				FRenderPageDesc const& PageDesc = InDesc.PageDescs[PageIndex];
-
-				RenderPage(
-					GraphBuilder,
-					InDesc.Scene,
-					SceneRenderer,
-					InDesc.RuntimeVirtualTextureId,
-					InDesc.MaterialType,
-					InDesc.bClearTextures,
-					InDesc.bIsThumbnails,
-					bAllowCachedMeshDrawCommands,
-					InDesc.Targets[0].Texture, InDesc.Targets[0].TextureAccessBefore, InDesc.Targets[0].TextureAccessAfter, InDesc.Targets[0].PooledRenderTarget, PageDesc.DestBox[0],
-					InDesc.Targets[1].Texture, InDesc.Targets[1].TextureAccessBefore, InDesc.Targets[1].TextureAccessAfter, InDesc.Targets[1].PooledRenderTarget, PageDesc.DestBox[1],
-					InDesc.Targets[2].Texture, InDesc.Targets[2].TextureAccessBefore, InDesc.Targets[2].TextureAccessAfter, InDesc.Targets[2].PooledRenderTarget, PageDesc.DestBox[2],
-					InDesc.UVToWorld,
-					InDesc.WorldBounds,
-					PageDesc.UVRange,
-					PageDesc.vLevel,
-					InDesc.MaxLevel,
-					InDesc.FixedColor,
-					InDesc.CustomMaterialData);
-			}
+			CompressPages(GraphBuilder, InContext);
 		}
-	}
-
-	void RenderPagesStandAlone(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc)
-	{
-		check(InDesc.Scene != nullptr);
-		FScenePrimitiveRenderingContextScopeHelper RenderingScope(GetRendererModule().BeginScenePrimitiveRendering(GraphBuilder, *InDesc.Scene));
-
-		// Disable MDC caching because we can't guarantee that primitives associated with the scene have been recreated (e.g. by World->SendAllEndOfFrameUpdates()).
-		const bool bAllowCachedMeshDrawCommands = false;
-		RenderPagesInternal(GraphBuilder, InDesc, RenderingScope.ScenePrimitiveRenderingContext->GetSceneRenderer(), bAllowCachedMeshDrawCommands);
+		
+		if (!GraphSetup.bDirectAliasing)
+		{
+			CopyPagesToOutput(GraphBuilder, InContext);
+		}
 	}
 
 	void RenderPages(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc)
 	{
-		check(InDesc.Scene != nullptr);
-		if (ensure(InDesc.Scene->GPUScene.IsRendering()))
-		{
-			FSceneRendererBase* SceneRenderer = FSceneRendererBase::GetActiveInstance(GraphBuilder);
-			checkf(SceneRenderer, TEXT("RenderPages needs to be called from within the context of a scene renderer."));
-			checkf(SceneRenderer->Scene == InDesc.Scene, TEXT("Provided scene doesn't match the parent scene renderer's scene."));
+		FBatchRenderContext Context;
+		Context.GraphSetup.Init(GraphBuilder, FRenderGraphSetup::FInitDesc(InDesc));
+		Context.BatchDesc = InDesc;
 
-			const bool bAllowCachedMeshDrawCommands = true;
-			RenderPagesInternal(GraphBuilder, InDesc, SceneRenderer, bAllowCachedMeshDrawCommands);
-		}
+		// Disable MDC caching for this standalone path because we can't guarantee that primitives 
+		// associated with the scene have been recreated (e.g. by World->SendAllEndOfFrameUpdates()).
+		Context.bAllowCachedMeshDrawCommands = false;
+
+		RenderPageBatch(GraphBuilder, Context);
+		FinalizePageBatch(GraphBuilder, Context);
 	}
 
 	/** This function is deprecated! */

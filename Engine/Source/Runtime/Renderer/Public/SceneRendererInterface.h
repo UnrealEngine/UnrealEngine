@@ -5,6 +5,7 @@
 #include "SceneView.h"
 #include "ShaderParameterStructDeclaration.h"
 
+class FScene;
 class FSceneUniformBuffer;
 class FPrimitiveSceneInfo;
 struct FPersistentPrimitiveIndex;
@@ -47,6 +48,7 @@ class ISceneRenderer
 public:
 	virtual ~ISceneRenderer() = default;
 
+	virtual FScene* GetScene() = 0;
 	virtual const FSceneUniformBuffer& GetSceneUniforms() const = 0;
 	virtual FSceneUniformBuffer& GetSceneUniforms() = 0;
 

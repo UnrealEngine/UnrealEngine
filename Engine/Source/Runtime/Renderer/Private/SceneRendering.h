@@ -2004,6 +2004,7 @@ public:
 	static FSceneRendererBase* GetActiveInstance(FRDGBuilder& GraphBuilder);
 
 	// ISceneRenderer interface
+	FScene* GetScene() final override { return Scene; }
 	const FSceneUniformBuffer& GetSceneUniforms() const final override { return SceneUniforms; }
 	FSceneUniformBuffer& GetSceneUniforms() final override { return SceneUniforms; }
 

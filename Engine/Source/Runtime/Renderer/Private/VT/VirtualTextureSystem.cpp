@@ -1285,7 +1285,7 @@ void FVirtualTextureSystem::LoadPendingTiles(FRDGBuilder& GraphBuilder, ERHIFeat
 		// No need to sort requests, since we're submitting all of them here (no throttling)
 		AllocateResources(GraphBuilder);
 		SubmitRequests(GraphBuilder.RHICmdList, FeatureLevel, Allocator, Settings, RequestList, false);
-		FinalizeRequests(GraphBuilder);
+		FinalizeRequests(GraphBuilder, nullptr);
 
 		// Swap any failed tile locks to be picked up by next BeginUpdate()
 		TilesToLock = MoveTemp(TilesToLockForNextFrame);
@@ -2523,27 +2523,41 @@ void FVirtualTextureSystem::SubmitRequests(FRHICommandList& RHICmdList, ERHIFeat
 	}
 }
 
-void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder)
+void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder, ISceneRenderer* SceneRenderer)
 {
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, VirtualTextureSystem_Update);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::FinalizeRequests);
-	
 	RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTexture);
+
+	FRDGExternalAccessQueue ExternalAccessQueue;
 
 	// Finalize requests
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ProcessRequests_Finalize);
 		RDG_EVENT_SCOPE(GraphBuilder, "VirtualTextureFinalizeRequests");
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::Finalize);
-		
+
+		for (IVirtualTextureFinalizer* VTFinalizer : Finalizers)
+		{
+			VTFinalizer->RenderFinalize(GraphBuilder, SceneRenderer);
+		}
+
 		for (IVirtualTextureFinalizer* VTFinalizer : Finalizers)
 		{
 			VTFinalizer->Finalize(GraphBuilder);
 		}
+		
 		Finalizers.Reset();
-	}
 
-	FRDGExternalAccessQueue ExternalAccessQueue;
+		// Transition any touched physical textures
+		for (FVirtualTexturePhysicalSpace* PhysicalSpace : PhysicalSpaces)
+		{
+			if (PhysicalSpace != nullptr)
+			{
+				PhysicalSpace->FinalizeTextures(GraphBuilder, ExternalAccessQueue);
+			}
+		}
+	}
 
 	// Update page tables
 	{
@@ -2557,14 +2571,6 @@ void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder)
 			{
 				Spaces[ID]->ApplyUpdates(this, GraphBuilder, ExternalAccessQueue);
 			}
-		}
-	}
-
-	for (FVirtualTexturePhysicalSpace* PhysicalSpace : PhysicalSpaces)
-	{
-		if (PhysicalSpace != nullptr)
-		{
-			PhysicalSpace->FinalizeTextures(GraphBuilder, ExternalAccessQueue);
 		}
 	}
 
@@ -2821,7 +2827,7 @@ void FVirtualTextureSystem::CallPendingCallbacks()
 	Producers.CallPendingCallbacks();
 }
 
-TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FScene* Scene, const FVirtualTextureUpdateSettings& Settings)
+TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, ISceneRenderer* SceneRenderer, const FVirtualTextureUpdateSettings& Settings)
 {
 	check(IsInRenderingThread());
 	check(!bUpdating);
@@ -2905,6 +2911,7 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 	}
 
 	// Flush any dirty runtime virtual textures for the current scene
+	FScene* Scene = SceneRenderer != nullptr ? SceneRenderer->GetScene() : nullptr;
 	if (Scene != nullptr)
 	{
 		// Only flush if we know that there is GPU feedback available to refill the visible data this frame
@@ -2999,17 +3006,17 @@ void FVirtualTextureSystem::EndUpdate(FRDGBuilder& GraphBuilder, TUniquePtr<FVir
 	TilesToLock = MoveTemp(TilesToLockForNextFrame);
 }
 
-void FVirtualTextureSystem::Update(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FScene* Scene, const FVirtualTextureUpdateSettings& InSettings)
+void FVirtualTextureSystem::Update(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, ISceneRenderer* SceneRenderer, const FVirtualTextureUpdateSettings& InSettings)
 {
 	CallPendingCallbacks();
 
 	FVirtualTextureUpdateSettings Settings = InSettings;
 	Settings.EnableAsyncTasks(false);
 
-	TUniquePtr<FVirtualTextureUpdater> Updater = BeginUpdate(GraphBuilder, FeatureLevel, Scene, Settings);
+	TUniquePtr<FVirtualTextureUpdater> Updater = BeginUpdate(GraphBuilder, FeatureLevel, SceneRenderer, Settings);
 	EndUpdate(GraphBuilder, MoveTemp(Updater), FeatureLevel);
 
-	FinalizeRequests(GraphBuilder);
+	FinalizeRequests(GraphBuilder, SceneRenderer);
 }
 
 void FVirtualTextureSystem::ReleasePendingResources()

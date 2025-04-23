@@ -359,15 +359,10 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 		const auto FeatureLevel = View.GetFeatureLevel();
 		const EShadingPath ShadingPath = GetFeatureLevelShadingPath(FeatureLevel);
 
-		FScene* Scene = nullptr;
-		if (ViewFamily->Scene)
-		{
-			Scene = ViewFamily->Scene->GetRenderScene();
-		}
+		FScene* Scene = ViewFamily->Scene ? ViewFamily->Scene->GetRenderScene() : nullptr;
 
 		Mesh.MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(FeatureLevel);
 		FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
-
 
 		FRDGBuilder& GraphBuilder = RenderContext.GraphBuilder;
 		
@@ -378,14 +373,15 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 			FRDGSystemTextures::Create(GraphBuilder);
 		}
 
-		// Materials sampling VTs need FVirtualTextureSystem to be updated before being rendered
+		// Materials sampling VTs need FVirtualTextureSystem to be updated before being rendered.
+		// Note that we any VTs dependent on having a SceneRenderer (eg RVT) cannot be warmed up here.
 		const FMaterial& MeshMaterial = Mesh.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
 		const bool bUseVirtualTexturing = UseVirtualTexturing(View.GetShaderPlatform()) && !MeshMaterial.GetUniformVirtualTextureExpressions().IsEmpty();
 		if (bUseVirtualTexturing)
 		{
 			FVirtualTextureUpdateSettings Settings;
 			Settings.EnableThrottling(false);
-			FVirtualTextureSystem::Get().Update(GraphBuilder, FeatureLevel, Scene, Settings);
+			FVirtualTextureSystem::Get().Update(GraphBuilder, FeatureLevel, nullptr, Settings);
 
 			VirtualTextureFeedbackBegin(GraphBuilder, TArrayView<const FViewInfo>(&View, 1), RenderContext.GetViewportRect().Size());
 		}

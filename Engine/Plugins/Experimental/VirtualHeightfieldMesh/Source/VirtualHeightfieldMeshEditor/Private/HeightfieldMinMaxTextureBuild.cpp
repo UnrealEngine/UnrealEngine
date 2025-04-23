@@ -4,6 +4,7 @@
 
 #include "Components/RuntimeVirtualTextureComponent.h"
 #include "ContentStreaming.h"
+#include "EngineModule.h"
 #include "HeightfieldMinMaxRender.h"
 #include "HeightfieldMinMaxTexture.h"
 #include "Misc/ScopedSlowTask.h"
@@ -193,12 +194,10 @@ namespace VirtualHeightfieldMesh
 				{
 					// Rendering one page at a time, but could batch here?
 					FRDGBuilder GraphBuilder(RHICmdList);
-
-					const FBox2D TileBox(FVector2D(0, 0), FVector2D(TileSize, TileSize));
-					const FIntRect TileRect(0, 0, TileSize, TileSize);
+					FScenePrimitiveRenderingContextScopeHelper RenderingScope(GetRendererModule().BeginScenePrimitiveRendering(GraphBuilder, *Scene));
 
 					RuntimeVirtualTexture::FRenderPageBatchDesc Desc;
-					Desc.Scene = Scene->GetRenderScene();
+					Desc.SceneRenderer = RenderingScope.ScenePrimitiveRenderingContext->GetSceneRenderer();
 					Desc.RuntimeVirtualTextureId = RuntimeVirtualTextureId;
 					Desc.UVToWorld = Transform;
 					Desc.WorldBounds = Bounds;
@@ -211,13 +210,13 @@ namespace VirtualHeightfieldMesh
 					Desc.Targets[0].Texture = RenderTileResources.GetTileRenderTarget()->GetRHI();
 					Desc.Targets[1].Texture = nullptr;
 					Desc.Targets[2].Texture = nullptr;
-					Desc.PageDescs[0].DestBox[0] = TileBox;
-					Desc.PageDescs[0].DestBox[1] = TileBox;
-					Desc.PageDescs[0].DestBox[2] = TileBox;
+					Desc.PageDescs[0].DestRect[0] = FIntRect(0, 0, TileSize, TileSize);
+					Desc.PageDescs[0].DestRect[1] = FIntRect();
+					Desc.PageDescs[0].DestRect[2] = FIntRect();
 					Desc.PageDescs[0].UVRange = UVRange;
 					Desc.PageDescs[0].vLevel = MipLevel;
 
-					RenderPagesStandAlone(GraphBuilder, Desc);
+					RenderPages(GraphBuilder, Desc);
 
 					// Downsample page to texel in output
 					FRDGTextureRef SrcTexture = GraphBuilder.RegisterExternalTexture(RenderTileResources.GetTileRenderTarget());

@@ -3,6 +3,7 @@
 #include "RuntimeVirtualTextureThumbnailRenderer.h"
 
 #include "Components/RuntimeVirtualTextureComponent.h"
+#include "EngineModule.h"
 #include "Engine/World.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
@@ -87,7 +88,7 @@ void URuntimeVirtualTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int
 		World->SendAllEndOfFrameUpdates();
 	}
 
-	const FBox2D DestBox = FBox2D(FVector2D(X, Y), FVector2D(Width, Height));
+	const FIntRect DestRect = FIntRect(X, Y, X + Width, Y + Height);
 	const FTransform Transform = RuntimeVirtualTextureComponent->GetComponentTransform();
 	const FBox Bounds = RuntimeVirtualTextureComponent->Bounds.GetBox();
 	const ERuntimeVirtualTextureMaterialType MaterialType = RuntimeVirtualTexture->GetMaterialType();
@@ -102,14 +103,15 @@ void URuntimeVirtualTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
 	ENQUEUE_RENDER_COMMAND(BakeStreamingTextureTileCommand)(
-		[Scene, RuntimeVirtualTextureId, MaterialType, RenderTarget, DestBox, Transform, Bounds, MaxLevel, CustomMaterialData](FRHICommandListImmediate& RHICmdList)
+		[Scene, RuntimeVirtualTextureId, MaterialType, RenderTarget, DestRect, Transform, Bounds, MaxLevel, CustomMaterialData](FRHICommandListImmediate& RHICmdList)
 	{
 		FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
 
 		FRDGBuilder GraphBuilder(RHICmdList);
+		FScenePrimitiveRenderingContextScopeHelper RenderingScope(GetRendererModule().BeginScenePrimitiveRendering(GraphBuilder, *Scene));
 
 		RuntimeVirtualTexture::FRenderPageBatchDesc Desc;
-		Desc.Scene = Scene->GetRenderScene();
+		Desc.SceneRenderer = RenderingScope.ScenePrimitiveRenderingContext->GetSceneRenderer();
 		Desc.RuntimeVirtualTextureId = RuntimeVirtualTextureId;
 		Desc.UVToWorld = Transform;
 		Desc.WorldBounds = Bounds;
@@ -124,11 +126,11 @@ void URuntimeVirtualTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int
 		// The target is in RTV state and should be left in RTV state (RenderPage needs the input/output state) : 
 		Desc.Targets[0].TextureAccessBefore = ERHIAccess::RTV;
 		Desc.Targets[0].TextureAccessAfter = ERHIAccess::RTV;
-		Desc.PageDescs[0].DestBox[0] = DestBox;
+		Desc.PageDescs[0].DestRect[0] = DestRect;
 		Desc.PageDescs[0].UVRange = FBox2D(FVector2D(0, 0), FVector2D(1, 1));
 		Desc.PageDescs[0].vLevel = IntCastChecked<uint8>(MaxLevel);
 
-		RuntimeVirtualTexture::RenderPagesStandAlone(GraphBuilder, Desc);
+		RuntimeVirtualTexture::RenderPages(GraphBuilder, Desc);
 
 		GraphBuilder.Execute();
 	});

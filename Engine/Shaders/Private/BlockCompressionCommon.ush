@@ -7,8 +7,20 @@
 
 #pragma once
 
+#ifndef BLOCK_COMPRESS_SRC_TEXTURE_ARRAY
+#define BLOCK_COMPRESS_SRC_TEXTURE_ARRAY 0
+#endif
+
+#if BLOCK_COMPRESS_SRC_TEXTURE_ARRAY
+#define TextureType Texture2DArray
+#define CoordType float3
+#else
+#define TextureType Texture2D
+#define CoordType float2
+#endif
+
 // Read a 4x4 color block ready for BC compression
-void ReadBlockRGB(Texture2D<float4> SourceTexture, SamplerState TextureSampler, float2 UV, float2 TexelUVSize, out float3 Block[16])
+void ReadBlockRGB(TextureType<float4> SourceTexture, SamplerState TextureSampler, CoordType UV, float2 TexelUVSize, out float3 Block[16])
 {
 	{
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UV);
@@ -20,7 +32,8 @@ void ReadBlockRGB(Texture2D<float4> SourceTexture, SamplerState TextureSampler, 
 		Block[5] = float3(Red[1], Green[1], Blue[1]);
 	}
 	{
-		float2 UVOffset = UV + float2(2.f * TexelUVSize.x, 0);
+		CoordType UVOffset = UV;
+		UVOffset.x += 2.f * TexelUVSize.x;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		float4 Blue = SourceTexture.GatherBlue(TextureSampler, UVOffset);
@@ -30,7 +43,8 @@ void ReadBlockRGB(Texture2D<float4> SourceTexture, SamplerState TextureSampler, 
 		Block[7] = float3(Red[1], Green[1], Blue[1]);
 	}
 	{
-		float2 UVOffset = UV + float2(0, 2.f * TexelUVSize.y);
+		CoordType UVOffset = UV;
+		UVOffset.y += 2.f * TexelUVSize.y;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		float4 Blue = SourceTexture.GatherBlue(TextureSampler, UVOffset);
@@ -40,7 +54,8 @@ void ReadBlockRGB(Texture2D<float4> SourceTexture, SamplerState TextureSampler, 
 		Block[13] = float3(Red[1], Green[1], Blue[1]);
 	}
 	{
-		float2 UVOffset = UV + 2.f * TexelUVSize;
+		CoordType UVOffset = UV;
+		UVOffset.xy += 2.f * TexelUVSize;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		float4 Blue = SourceTexture.GatherBlue(TextureSampler, UVOffset);
@@ -52,7 +67,7 @@ void ReadBlockRGB(Texture2D<float4> SourceTexture, SamplerState TextureSampler, 
 }
 
 // Read a 4x4 alpha block ready for BC compression
-void ReadBlockAlpha(Texture2D<float4> SourceTexture, SamplerState TextureSampler, float2 UV, float2 TexelUVSize, out float Block[16])
+void ReadBlockAlpha(TextureType<float4> SourceTexture, SamplerState TextureSampler, CoordType UV, float2 TexelUVSize, out float Block[16])
 {
 	{
 		float4 Alpha = SourceTexture.GatherAlpha(TextureSampler, UV);
@@ -62,7 +77,8 @@ void ReadBlockAlpha(Texture2D<float4> SourceTexture, SamplerState TextureSampler
 		Block[5] = Alpha[1];
 	}
 	{
-		float2 UVOffset = UV + float2(2.f * TexelUVSize.x, 0);
+		CoordType UVOffset = UV;
+		UVOffset.x += 2.f * TexelUVSize.x;
 		float4 Alpha = SourceTexture.GatherAlpha(TextureSampler, UVOffset);
 		Block[2] = Alpha[3];
 		Block[3] = Alpha[2];
@@ -70,7 +86,8 @@ void ReadBlockAlpha(Texture2D<float4> SourceTexture, SamplerState TextureSampler
 		Block[7] = Alpha[1];
 	}
 	{
-		float2 UVOffset = UV + float2(0, 2.f * TexelUVSize.y);
+		CoordType UVOffset = UV;
+		UVOffset.y += 2.f * TexelUVSize.y;
 		float4 Alpha = SourceTexture.GatherAlpha(TextureSampler, UVOffset);
 		Block[8] = Alpha[3];
 		Block[9] = Alpha[2];
@@ -78,7 +95,8 @@ void ReadBlockAlpha(Texture2D<float4> SourceTexture, SamplerState TextureSampler
 		Block[13] = Alpha[1];
 	}
 	{
-		float2 UVOffset = UV + 2.f * TexelUVSize;
+		CoordType UVOffset = UV;
+		UVOffset.xy += 2.f * TexelUVSize;
 		float4 Alpha = SourceTexture.GatherAlpha(TextureSampler, UVOffset);
 		Block[10] = Alpha[3];
 		Block[11] = Alpha[2];
@@ -87,7 +105,7 @@ void ReadBlockAlpha(Texture2D<float4> SourceTexture, SamplerState TextureSampler
 	}
 }
 
-void ReadBlockRGBA(Texture2D<float4> SourceTexture, SamplerState TextureSampler, float2 UV, float2 TexelUVSize, out float4 Block[16])
+void ReadBlockRGBA(TextureType<float4> SourceTexture, SamplerState TextureSampler, CoordType UV, float2 TexelUVSize, out float4 Block[16])
 {
 	{
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UV);
@@ -101,7 +119,8 @@ void ReadBlockRGBA(Texture2D<float4> SourceTexture, SamplerState TextureSampler,
 		Block[5] = float4(Red[1], Green[1], Blue[1], Alpha[1]);
 	}
 	{
-		float2 UVOffset = UV + float2(2.f * TexelUVSize.x, 0);
+		CoordType UVOffset = UV;
+		UVOffset.x += 2.f * TexelUVSize.x;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		float4 Blue = SourceTexture.GatherBlue(TextureSampler, UVOffset);
@@ -113,7 +132,8 @@ void ReadBlockRGBA(Texture2D<float4> SourceTexture, SamplerState TextureSampler,
 		Block[7] = float4(Red[1], Green[1], Blue[1], Alpha[1]);
 	}
 	{
-		float2 UVOffset = UV + float2(0, 2.f * TexelUVSize.y);
+		CoordType UVOffset = UV;
+		UVOffset.y += 2.f * TexelUVSize.y;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		float4 Blue = SourceTexture.GatherBlue(TextureSampler, UVOffset);
@@ -124,7 +144,8 @@ void ReadBlockRGBA(Texture2D<float4> SourceTexture, SamplerState TextureSampler,
 		Block[13] = float4(Red[1], Green[1], Blue[1], Alpha[1]);
 	}
 	{
-		float2 UVOffset = UV + 2.f * TexelUVSize;
+		CoordType UVOffset = UV;
+		UVOffset.xy += 2.f * TexelUVSize;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		float4 Blue = SourceTexture.GatherBlue(TextureSampler, UVOffset);
@@ -137,7 +158,7 @@ void ReadBlockRGBA(Texture2D<float4> SourceTexture, SamplerState TextureSampler,
 }
 
 // Read a 4x4 color of channel X block ready for BC compression
-void ReadBlockX(Texture2D<float4> SourceTexture, SamplerState TextureSampler, float2 UV, float2 TexelUVSize, out float Block[16])
+void ReadBlockX(TextureType<float4> SourceTexture, SamplerState TextureSampler, CoordType UV, float2 TexelUVSize, out float Block[16])
 {
 	{
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UV);
@@ -147,7 +168,8 @@ void ReadBlockX(Texture2D<float4> SourceTexture, SamplerState TextureSampler, fl
 		Block[5] = Red[1];
 	}
 	{
-		float2 UVOffset = UV + float2(2.f * TexelUVSize.x, 0);
+		CoordType UVOffset = UV;
+		UVOffset.x += 2.f * TexelUVSize.x;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		Block[2] = Red[3];
 		Block[3] = Red[2];
@@ -155,7 +177,8 @@ void ReadBlockX(Texture2D<float4> SourceTexture, SamplerState TextureSampler, fl
 		Block[7] = Red[1];
 	}
 	{
-		float2 UVOffset = UV + float2(0, 2.f * TexelUVSize.y);
+		CoordType UVOffset = UV;
+		UVOffset.y += 2.f * TexelUVSize.y;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		Block[8] = Red[3];
 		Block[9] = Red[2];
@@ -163,7 +186,8 @@ void ReadBlockX(Texture2D<float4> SourceTexture, SamplerState TextureSampler, fl
 		Block[13] = Red[1];
 	}
 	{
-		float2 UVOffset = UV + 2.f * TexelUVSize;
+		CoordType UVOffset = UV;
+		UVOffset.xy += 2.f * TexelUVSize;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		Block[10] = Red[3];
 		Block[11] = Red[2];
@@ -173,7 +197,7 @@ void ReadBlockX(Texture2D<float4> SourceTexture, SamplerState TextureSampler, fl
 }
 
 // Read a 4x4 block of XY channels from a normal texture ready for BC5 compression.
-void ReadBlockXY(Texture2D<float4> SourceTexture, SamplerState TextureSampler, float2 UV, float2 TexelUVSize, out float BlockX[16], out float BlockY[16])
+void ReadBlockXY(TextureType<float4> SourceTexture, SamplerState TextureSampler, CoordType UV, float2 TexelUVSize, out float BlockX[16], out float BlockY[16])
 {
 	{
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UV);
@@ -184,7 +208,8 @@ void ReadBlockXY(Texture2D<float4> SourceTexture, SamplerState TextureSampler, f
 		BlockX[5] = Red[1]; BlockY[5] = Green[1];
 	}
 	{
-		float2 UVOffset = UV + float2(2.f * TexelUVSize.x, 0);
+		CoordType UVOffset = UV;
+		UVOffset.x += 2.f * TexelUVSize.x;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		BlockX[2] = Red[3]; BlockY[2] = Green[3];
@@ -193,7 +218,8 @@ void ReadBlockXY(Texture2D<float4> SourceTexture, SamplerState TextureSampler, f
 		BlockX[7] = Red[1]; BlockY[7] = Green[1];
 	}
 	{
-		float2 UVOffset = UV + float2(0, 2.f * TexelUVSize.y);
+		CoordType UVOffset = UV;
+		UVOffset.y += 2.f * TexelUVSize.y;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		BlockX[8] = Red[3]; BlockY[8] = Green[3];
@@ -202,7 +228,8 @@ void ReadBlockXY(Texture2D<float4> SourceTexture, SamplerState TextureSampler, f
 		BlockX[13] = Red[1]; BlockY[13] = Green[1];
 	}
 	{
-		float2 UVOffset = UV + 2.f * TexelUVSize;
+		CoordType UVOffset = UV;
+		UVOffset.xy += 2.f * TexelUVSize;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		BlockX[10] = Red[3]; BlockY[10] = Green[3];
@@ -213,7 +240,7 @@ void ReadBlockXY(Texture2D<float4> SourceTexture, SamplerState TextureSampler, f
 }
 
 // Read a 4x4 block of XYA channels ready for BC4/BC5 compression.
-void ReadBlockXYA(Texture2D<float4> SourceTexture, SamplerState TextureSampler, float2 UV, float2 TexelUVSize, out float BlockX[16], out float BlockY[16], out float BlockA[16])
+void ReadBlockXYA(TextureType<float4> SourceTexture, SamplerState TextureSampler, CoordType UV, float2 TexelUVSize, out float BlockX[16], out float BlockY[16], out float BlockA[16])
 {
 	{
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UV);
@@ -225,7 +252,8 @@ void ReadBlockXYA(Texture2D<float4> SourceTexture, SamplerState TextureSampler, 
 		BlockX[5] = Red[1]; BlockY[5] = Green[1]; BlockA[5] = Blue[1];
 	}
 	{
-		float2 UVOffset = UV + float2(2.f * TexelUVSize.x, 0);
+		CoordType UVOffset = UV;
+		UVOffset.x += 2.f * TexelUVSize.x;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		float4 Blue = SourceTexture.GatherBlue(TextureSampler, UVOffset);
@@ -235,7 +263,8 @@ void ReadBlockXYA(Texture2D<float4> SourceTexture, SamplerState TextureSampler, 
 		BlockX[7] = Red[1]; BlockY[7] = Green[1]; BlockA[7] = Blue[1];
 	}
 	{
-		float2 UVOffset = UV + float2(0, 2.f * TexelUVSize.y);
+		CoordType UVOffset = UV;
+		UVOffset.y += 2.f * TexelUVSize.y;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		float4 Blue = SourceTexture.GatherBlue(TextureSampler, UVOffset);
@@ -245,7 +274,8 @@ void ReadBlockXYA(Texture2D<float4> SourceTexture, SamplerState TextureSampler, 
 		BlockX[13] = Red[1]; BlockY[13] = Green[1]; BlockA[13] = Blue[1];
 	}
 	{
-		float2 UVOffset = UV + 2.f * TexelUVSize;
+		CoordType UVOffset = UV;
+		UVOffset.xy += 2.f * TexelUVSize;
 		float4 Red = SourceTexture.GatherRed(TextureSampler, UVOffset);
 		float4 Green = SourceTexture.GatherGreen(TextureSampler, UVOffset);
 		float4 Blue = SourceTexture.GatherBlue(TextureSampler, UVOffset);
@@ -255,3 +285,6 @@ void ReadBlockXYA(Texture2D<float4> SourceTexture, SamplerState TextureSampler, 
 		BlockX[15] = Red[1]; BlockY[15] = Green[1]; BlockA[15] = Blue[1];
 	}
 }
+
+#undef TextureType
+#undef CoordType

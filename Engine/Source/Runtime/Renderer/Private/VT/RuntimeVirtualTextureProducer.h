@@ -10,6 +10,7 @@
 enum class ERuntimeVirtualTextureMaterialType : uint8;
 class FRHITexture;
 class FSceneInterface;
+namespace RuntimeVirtualTexture { class FBatchRenderContext; }
 
 /** IVirtualTextureFinalizer implementation that renders the virtual texture pages on demand. */
 class FRuntimeVirtualTextureFinalizer : public IVirtualTextureFinalizer
@@ -42,6 +43,7 @@ public:
 	void AddTile(FTileEntry& Tile);
 
 	//~ Begin IVirtualTextureFinalizer Interface.
+	virtual void RenderFinalize(FRDGBuilder& GraphBuilder, ISceneRenderer* SceneRenderer) override;
 	virtual void Finalize(FRDGBuilder& GraphBuilder) override;
 	//~ End IVirtualTextureFinalizer Interface.
 
@@ -64,6 +66,8 @@ private:
 	FVector4f CustomMaterialData;
 	/** Array of tiles in the queue to finalize. */
 	TArray<FTileEntry> Tiles;
+	/** Array of batch render contexts used during finalize. */
+	TArray<RuntimeVirtualTexture::FBatchRenderContext const*> Batches;
 };
 
 /** IVirtualTexture implementation that is handling runtime rendered page data requests. */

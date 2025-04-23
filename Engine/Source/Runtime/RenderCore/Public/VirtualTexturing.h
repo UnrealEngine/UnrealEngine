@@ -24,6 +24,7 @@ class FRHICommandListImmediate;
 class FRHIShaderResourceView;
 class FRHITexture;
 class FRHIUnorderedAccessView;
+class ISceneRenderer;
 namespace ERHIFeatureLevel { enum Type : int; }
 enum class EVTProducerPriority : uint8;
 enum class EVTInvalidatePriority : uint8;
@@ -189,9 +190,22 @@ struct FVTProducerDescription
 
 typedef void (FVTProducerDestroyedFunction)(const FVirtualTextureProducerHandle& InHandle, void* Baton);
 
+/** 
+ * A Finalizer is an object that does the final work of filling the physical textures. 
+ * The work for all finalizers is scheduled at a specific point in the frame where we can write to the physical texture without hazards, and
+ * where the virtual texture page tables are also updated.
+ * The finalizer work may be split into two parts.
+ * RenderFinalize() does not write to the physical texture, but can read from virtual textures. This is a phase that allows any 
+ * page rendering which may need to sample virtual textures. Runtime virtual textures and material systems require this.
+ * Finalise() must write to the physical textures, but cannot sample from them.
+ * All finalizers need to implement Finalize() but only ones that need to sample virtual textures need to implement RenderFinalize().
+ */
 class IVirtualTextureFinalizer
 {
 public:
+	/** Finalize work that has read only access to the virtual texture physical pools. */
+	virtual void RenderFinalize(FRDGBuilder& GraphBuilder, ISceneRenderer* SceneRenderingContext) {}
+	/** Finalize work that has write only access to the virtual texture physical pools. */
 	virtual void Finalize(FRDGBuilder& GraphBuilder) = 0;
 };
 

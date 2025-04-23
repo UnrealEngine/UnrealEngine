@@ -38,13 +38,12 @@ void FRuntimeVirtualTextureFinalizer::AddTile(FTileEntry& Tile)
 	Tiles.Add(Tile);
 }
 
-void FRuntimeVirtualTextureFinalizer::Finalize(FRDGBuilder& GraphBuilder)
+void FRuntimeVirtualTextureFinalizer::RenderFinalize(FRDGBuilder& GraphBuilder, ISceneRenderer* SceneRenderer)
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "RuntimeVirtualTextureFinalize");
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
 	RuntimeVirtualTexture::FRenderPageBatchDesc RenderPageBatchDesc;
-	RenderPageBatchDesc.Scene = Scene->GetRenderScene();
+	RenderPageBatchDesc.SceneRenderer = SceneRenderer;
 	RenderPageBatchDesc.RuntimeVirtualTextureId = RuntimeVirtualTextureId;
 	RenderPageBatchDesc.UVToWorld = UVToWorld;
 	RenderPageBatchDesc.WorldBounds = WorldBounds;
@@ -71,10 +70,10 @@ void FRuntimeVirtualTextureFinalizer::Finalize(FRDGBuilder& GraphBuilder)
 			bBreakBatchForTextures |= (RenderPageBatchDesc.Targets[LayerIndex].Texture != Entry.Targets[LayerIndex].TextureRHI);
 		}
 
-		if (BatchSize == RuntimeVirtualTexture::EMaxRenderPageBatch || bBreakBatchForTextures)
+		if (BatchSize == RuntimeVirtualTexture::MaxRenderPageBatch || bBreakBatchForTextures)
 		{
 			RenderPageBatchDesc.NumPageDescs = BatchSize;
-			RuntimeVirtualTexture::RenderPages(GraphBuilder, RenderPageBatchDesc);
+			Batches.Add(RuntimeVirtualTexture::InitPageBatch(GraphBuilder, RenderPageBatchDesc));
 			BatchSize = 0;
 		}
 
@@ -105,19 +104,32 @@ void FRuntimeVirtualTextureFinalizer::Finalize(FRDGBuilder& GraphBuilder)
 		const int32 TileSize = Desc.TileSize + 2 * Desc.TileBorderSize;
 		for (int LayerIndex = 0; LayerIndex < RuntimeVirtualTexture::MaxTextureLayers; ++LayerIndex)
 		{
-			const FVector2D DestinationBoxStart0(Entry.Targets[LayerIndex].pPageLocation.X * TileSize, Entry.Targets[LayerIndex].pPageLocation.Y * TileSize);
-			RenderPageDesc.DestBox[LayerIndex] = FBox2D(DestinationBoxStart0, DestinationBoxStart0 + FVector2D(TileSize, TileSize));
+			const FIntPoint DestinationRectStart0(Entry.Targets[LayerIndex].pPageLocation.X * TileSize, Entry.Targets[LayerIndex].pPageLocation.Y * TileSize);
+			RenderPageDesc.DestRect[LayerIndex] = FIntRect(DestinationRectStart0, DestinationRectStart0 + FIntPoint(TileSize, TileSize));
 		}
-
 	}
 
 	if (BatchSize > 0)
 	{
 		RenderPageBatchDesc.NumPageDescs = BatchSize;
-		RuntimeVirtualTexture::RenderPages(GraphBuilder, RenderPageBatchDesc);
+		Batches.Add(RuntimeVirtualTexture::InitPageBatch(GraphBuilder, RenderPageBatchDesc));
+	}
+
+	for (RuntimeVirtualTexture::FBatchRenderContext const* Batch : Batches)
+	{
+		RuntimeVirtualTexture::RenderPageBatch(GraphBuilder, *Batch);
+	}
+}
+
+void FRuntimeVirtualTextureFinalizer::Finalize(FRDGBuilder& GraphBuilder)
+{
+	for (RuntimeVirtualTexture::FBatchRenderContext const* Batch : Batches)
+	{
+		RuntimeVirtualTexture::FinalizePageBatch(GraphBuilder, *Batch);
 	}
 
 	Tiles.SetNumUnsafeInternal(0);
+	Batches.SetNumUnsafeInternal(0);
 }
 
 FRuntimeVirtualTextureProducer::FRuntimeVirtualTextureProducer(
