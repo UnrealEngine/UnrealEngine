@@ -73,7 +73,7 @@ public:
 		TEXT("TimersViewCommands"),
 		NSLOCTEXT("Contexts", "TimersViewCommands", "Insights - Timers View"),
 		NAME_None,
-		FInsightsStyle::Get().GetStyleSetName())
+		FInsightsStyle::GetStyleSetName())
 	{
 	}
 
@@ -167,7 +167,6 @@ public:
 	TSharedPtr<FUICommandInfo> Command_ExportThreads;
 	TSharedPtr<FUICommandInfo> Command_ExportTimers;
 	TSharedPtr<FUICommandInfo> Command_OpenSource;
-
 	TSharedPtr<FUICommandInfo> Command_FindMaxInstance;
 	TSharedPtr<FUICommandInfo> Command_FindMinInstance;
 	TSharedPtr<FUICommandInfo> Command_FindMaxInstanceInSelection;
@@ -180,11 +179,6 @@ public:
 
 STimersView::STimersView()
 	: Table(MakeShared<FTable>())
-	, bExpansionSaved(false)
-	, bFilterOutZeroCountTimers(false)
-	, GroupingMode(ETimerGroupingMode::ByType)
-	, AvailableSorters()
-	, CurrentSorter(nullptr)
 	, ColumnBeingSorted(GetDefaultColumnBeingSorted())
 	, ColumnSortMode(GetDefaultColumnSortMode())
 	, Aggregator(MakeShared<FTimerAggregator>())
@@ -1556,8 +1550,7 @@ FTimerNodePtr STimersView::GetSingleSelectedTimerNode() const
 		return nullptr;
 	}
 	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	const int32 NumSelectedNodes = SelectedNodes.Num();
-	if (NumSelectedNodes == 1)
+	if (SelectedNodes.Num() == 1)
 	{
 		return SelectedNodes[0];
 	}
@@ -2894,6 +2887,8 @@ void STimersView::ContextMenu_CopyTimerNameToClipboard_Execute()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Export
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool STimersView::ContextMenu_Export_CanExecute() const
 {
@@ -3316,6 +3311,8 @@ IFileHandle* STimersView::OpenExportFile(const TCHAR* InFilename) const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// OpenSource
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool STimersView::ContextMenu_OpenSource_CanExecute() const
 {
@@ -3349,6 +3346,36 @@ void STimersView::ContextMenu_OpenSource_Execute() const
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::OpenSourceFileInIDE(FTimerNodePtr InNode) const
+{
+	if (!InNode.IsValid() || InNode->GetType() == ETimerNodeType::Group)
+	{
+		return;
+	}
+
+	FString File;
+	uint32 Line = 0;
+	if (!InNode->GetSourceFileAndLine(File, Line))
+	{
+		return;
+	}
+
+	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
+	if (FPaths::FileExists(File))
+	{
+		ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
+		SourceCodeAccessor.OpenFileAtLine(File, Line);
+	}
+	else
+	{
+		SourceCodeAccessModule.OnOpenFileFailed().Broadcast(File);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Find Min/Max Instance
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool STimersView::ContextMenu_FindInstance_CanExecute() const
@@ -3417,51 +3444,7 @@ void STimersView::ContextMenu_FindInstanceInSelection_Execute(bool bFindMax) con
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void STimersView::OpenSourceFileInIDE(FTimerNodePtr InNode) const
-{
-	if (!InNode.IsValid() || InNode->GetType() == ETimerNodeType::Group)
-	{
-		return;
-	}
-
-	FString File;
-	uint32 Line = 0;
-	if (!InNode->GetSourceFileAndLine(File, Line))
-	{
-		return;
-	}
-
-	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
-	if (FPaths::FileExists(File))
-	{
-		ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
-		SourceCodeAccessor.OpenFileAtLine(File, Line);
-	}
-	else
-	{
-		SourceCodeAccessModule.OnOpenFileFailed().Broadcast(File);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FReply STimersView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
-{
-	return CommandList->ProcessCommandBindings(InKeyEvent) == true ? FReply::Handled() : FReply::Unhandled();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void STimersView::SetTimingViewFrameType()
-{
-	TSharedPtr<STimingView> TimingView = GetTimingView();
-	if (TimingView.IsValid())
-	{
-		TimingView->SelectTimeInterval(TimingView->GetSelectionStartTime(), TimingView->GetSelectionEndTime() - TimingView->GetSelectionStartTime());
-	}
-}
-
+// Persistent Settings
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimersView::SaveVisibleColumnsSettings()
@@ -3572,6 +3555,18 @@ void STimersView::LoadSettings()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::SetTimingViewFrameType()
+{
+	TSharedPtr<STimingView> TimingView = GetTimingView();
+	if (TimingView.IsValid())
+	{
+		TimingView->SelectTimeInterval(TimingView->GetSelectionStartTime(), TimingView->GetSelectionEndTime() - TimingView->GetSelectionStartTime());
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimersView::OnTimingViewTrackListChanged()
 {
@@ -3589,6 +3584,13 @@ TSharedPtr<STimingView> STimersView::GetTimingView() const
 {
 	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
 	return ProfilerWindow.IsValid() ? ProfilerWindow->GetTimingView() : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FReply STimersView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	return CommandList->ProcessCommandBindings(InKeyEvent) == true ? FReply::Handled() : FReply::Unhandled();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

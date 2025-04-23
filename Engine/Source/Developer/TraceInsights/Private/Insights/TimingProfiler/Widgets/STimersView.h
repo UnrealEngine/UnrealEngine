@@ -88,13 +88,13 @@ public:
 	FTimerNodePtr GetTimerNode(uint32 TimerId) const;
 	void SelectTimerNode(uint32 TimerId);
 
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-
 	ETraceFrameType GetFrameTypeMode() { return ModeFrameType; }
 
 	void OnTimingViewTrackListChanged();
 
 	void ToggleTimingViewMainGraphEventSeries(FTimerNodePtr TimerNode) const;
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 	void InitCommandList();
@@ -125,13 +125,20 @@ private:
 	TSharedPtr<SWidget> TreeView_GetMenuContent();
 	void TreeView_BuildSortByMenu(FMenuBuilder& MenuBuilder);
 	void TreeView_BuildViewColumnMenu(FMenuBuilder& MenuBuilder);
-	void TreeView_BuildExportMenu(FMenuBuilder& MenuBuilder);
+
+	//////////////////////////////////////////////////
+	// Copy to Clipboard
 
 	bool ContextMenu_CopyToClipboard_CanExecute() const;
 	void ContextMenu_CopyToClipboard_Execute();
 
 	bool ContextMenu_CopyTimerNameToClipboard_CanExecute() const;
 	void ContextMenu_CopyTimerNameToClipboard_Execute();
+
+	//////////////////////////////////////////////////
+	// Export
+
+	void TreeView_BuildExportMenu(FMenuBuilder& MenuBuilder);
 
 	bool ContextMenu_Export_CanExecute() const;
 	void ContextMenu_Export_Execute();
@@ -153,8 +160,23 @@ private:
 	bool OpenSaveTextFileDialog(const FString& InDialogTitle, const FString& InDefaultFile, FString& OutFilename) const;
 	class IFileHandle* OpenExportFile(const TCHAR* InFilename) const;
 
+	//////////////////////////////////////////////////
+	// Open Source File in IDE
+
 	bool ContextMenu_OpenSource_CanExecute() const;
 	void ContextMenu_OpenSource_Execute() const;
+
+	void OpenSourceFileInIDE(FTimerNodePtr InNode) const;
+
+	//////////////////////////////////////////////////
+	// Plot (Graph Series)
+
+	void TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder);
+
+	//////////////////////////////////////////////////
+	// Find Instance
+
+	void TreeView_FindMenu(FMenuBuilder& MenuBuilder);
 
 	bool ContextMenu_FindInstance_CanExecute() const;
 	void ContextMenu_FindInstance_Execute(bool bFindMax) const;
@@ -245,7 +267,7 @@ private:
 	TSharedRef<SWidget> Mode_OnGenerateWidget(TSharedPtr<ETraceFrameType> InGroupingMode) const;
 
 	FText Mode_GetSelectedText() const;
-	
+
 	FText Mode_GetText(ETraceFrameType InFrameType) const;
 
 	FText Mode_GetSelectedTooltipText() const;
@@ -269,7 +291,7 @@ private:
 	void OnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type SortMode);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Sorting actions
+	// Sorting Actions
 
 	// SortMode (HeaderMenu)
 	bool HeaderMenu_SortMode_IsChecked(const FName ColumnId, const EColumnSortMode::Type InSortMode);
@@ -287,7 +309,7 @@ private:
 	void ContextMenu_SortByColumn_Execute(const FName ColumnId);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Column visibility actions
+	// Column Visibility Actions
 
 	// ShowColumn
 	bool CanShowColumn(const FName ColumnId) const;
@@ -315,12 +337,12 @@ private:
 	void ContextMenu_ResetColumns_Execute();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Event Highlight/Filtering in Timing View
 
 	void ToggleTimingViewEventFilter(FTimerNodePtr TimerNode) const;
 
-	void TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder);
-
-	void TreeView_FindMenu(FMenuBuilder& MenuBuilder);
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Plot (Graph Series)
 
 	TSharedPtr<FTimingGraphTrack> GetTimingViewMainGraphTrack() const;
 	TSharedPtr<SFrameTrack> GetFrameTrack() const;
@@ -346,8 +368,6 @@ private:
 	 * @param  InDeltaTime  Real time passed since last tick
 	 */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-
-	void OpenSourceFileInIDE(FTimerNodePtr InNode) const;
 
 	void SaveSettings();
 	void SaveVisibleColumnsSettings();
@@ -407,7 +427,7 @@ private:
 	TSet<FTimerNodePtr> ExpandedNodes;
 
 	/** If true, the expanded nodes have been saved before applying a text filter. */
-	bool bExpansionSaved;
+	bool bExpansionSaved = false;
 
 	//////////////////////////////////////////////////
 	// Search box and filters
@@ -427,7 +447,7 @@ private:
 	bool bTimerTypeIsVisible[static_cast<int>(ETimerNodeType::InvalidOrMax)];
 
 	/** Filter out the timers having zero total instance count (aggregated stats). */
-	bool bFilterOutZeroCountTimers;
+	bool bFilterOutZeroCountTimers = false;
 
 	//////////////////////////////////////////////////
 	// Grouping
@@ -439,7 +459,7 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<ETimerGroupingMode>>> GroupByComboBox;
 
 	/** How we group the timers? */
-	ETimerGroupingMode GroupingMode;
+	ETimerGroupingMode GroupingMode = ETimerGroupingMode::ByType;
 
 	//////////////////////////////////////////////////
 	// Frame Type
@@ -448,12 +468,10 @@ private:
 
 	TSharedPtr<SComboBox<TSharedPtr<ETraceFrameType>>> ModeComboBox;
 
-	ETraceFrameType ModeFrameType;
+	ETraceFrameType ModeFrameType = ETraceFrameType::TraceFrameType_Game;
 
 	//////////////////////////////////////////////////
 	// Sorting
-
-	//bool bUseSorting;
 
 	/** All available sorters. */
 	TArray<TSharedPtr<ITableCellValueSorter>> AvailableSorters;
@@ -465,7 +483,7 @@ private:
 	FName ColumnBeingSorted;
 
 	/** How we sort the nodes? Ascending or Descending. */
-	EColumnSortMode::Type ColumnSortMode;
+	EColumnSortMode::Type ColumnSortMode = EColumnSortMode::Type::Ascending;
 
 	//////////////////////////////////////////////////
 
