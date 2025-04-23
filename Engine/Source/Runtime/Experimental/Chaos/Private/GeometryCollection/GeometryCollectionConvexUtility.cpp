@@ -12,7 +12,6 @@
 #include "CompGeom/ConvexHull3.h"
 #include "Templates/Sorting.h"
 #include "Spatial/PointHashGrid3.h"
-#include "CompGeom/ConvexDecomposition3.h"
 #include "Operations/MeshBoolean.h"
 #include "Operations/MeshSelfUnion.h"
 #include "MeshQueries.h"
@@ -1307,7 +1306,8 @@ void HullsFromGeometry(
 	TFunction<bool(int32)> SkipBoneFn = nullptr,
 	const FGeometryCollectionConvexUtility::FConvexDecompositionSettings* OptionalDecompositionSettings = nullptr,
 	const TArray<FGeometryCollectionConvexUtility::FTransformedConvex>* OptionalIntersectConvexHulls = nullptr,
-	const TArray<TSet<int32>>* OptionalTransformToIntersectHulls = nullptr
+	const TArray<TSet<int32>>* OptionalTransformToIntersectHulls = nullptr,
+	TArray<FGeometryCollectionConvexUtility::FSphereCoveringInfo>* OutComputedNavigableSpheres = nullptr
 )
 {
 	TArray<FVector> GlobalVertices;
@@ -1325,6 +1325,7 @@ void HullsFromGeometry(
 	int32 NumBones = Geometry.TransformToGeometryIndex.Num();
 	TransformToConvexIndices.SetNum(NumBones);
 	FCriticalSection HullCS;
+	FCriticalSection NavSpheresCS;
 	ParallelFor(NumBones, [&](int32 Idx)
 	{
 		if (SkipBoneFn && !SkipBoneFn(Idx))
@@ -1497,6 +1498,19 @@ void HullsFromGeometry(
 						Decomposition.ThickenAfterHullFailure = PreprocessOptions.ThickenInputAfterHullFailure;
 
 						Decomposition.InitializeNegativeSpace(Settings);
+						if (OutComputedNavigableSpheres)
+						{
+							FGeometryCollectionConvexUtility::FSphereCoveringInfo SphereInfo
+							{
+								.Transform = GlobalTransformArray[Idx],
+								.SourceBoneIndex = Idx,
+								.SphereCovering = Decomposition.GetNegativeSpace()
+							};
+							SphereInfo.SphereCovering.ApplyTransform(Decomposition.ResultTransform);
+							NavSpheresCS.Lock();
+							OutComputedNavigableSpheres->Add(MoveTemp(SphereInfo));
+							NavSpheresCS.Unlock();
+						}
 
 						constexpr int32 MaxAllowedSplits = 1000000; // more parts than any expected / reasonable decomposition
 						int32 TargetNumSplits = OptionalDecompositionSettings->MaxHullsPerGeometry > 0 ? OptionalDecompositionSettings->MaxHullsPerGeometry - 1 : MaxAllowedSplits + 1;
@@ -1713,7 +1727,8 @@ UE::GeometryCollectionConvexUtility::FConvexHulls
 FGeometryCollectionConvexUtility::ComputeLeafHulls(FGeometryCollection* GeometryCollection, const TArray<FTransform>& GlobalTransformArray, double SimplificationDistanceThreshold, double OverlapRemovalShrinkPercent,
 	TFunction<bool(int32)> SkipBoneFn, const FConvexDecompositionSettings* OptionalDecompositionSettings,
 	const TArray<FTransformedConvex>* OptionalIntersectConvexHulls,
-	const TArray<TSet<int32>>* OptionalTransformToIntersectHulls)
+	const TArray<TSet<int32>>* OptionalTransformToIntersectHulls,
+	TArray<FGeometryCollectionConvexUtility::FSphereCoveringInfo>* OutComputedNavigableSpheres)
 {
 	check(GeometryCollection);
 
@@ -1731,7 +1746,7 @@ FGeometryCollectionConvexUtility::ComputeLeafHulls(FGeometryCollection* Geometry
 
 	HullsFromGeometry(*GeometryCollection, GlobalTransformArray, HasCustomConvexFn, Hulls.Hulls, Hulls.Pivots, Hulls.TransformToHullsIndices, GeometryCollection->SimulationType,
 		FGeometryCollection::ESimulationTypes::FST_Rigid, SimplificationDistanceThreshold, Hulls.OverlapRemovalShrinkPercent, SkipBoneFn, OptionalDecompositionSettings,
-		OptionalIntersectConvexHulls, OptionalTransformToIntersectHulls
+		OptionalIntersectConvexHulls, OptionalTransformToIntersectHulls, OutComputedNavigableSpheres
 	);
 
 	return Hulls;
@@ -1788,7 +1803,12 @@ FGeometryCollectionConvexUtility::FGeometryCollectionConvexData FGeometryCollect
 	return { TransformToConvexIndices, ConvexHull };
 }
 
-void FGeometryCollectionConvexUtility::GenerateLeafConvexHulls(FGeometryCollection& Collection, bool bRestrictToSelection, const TArrayView<const int32> TransformSubset, const FLeafConvexHullSettings& Settings)
+void FGeometryCollectionConvexUtility::GenerateLeafConvexHulls(
+	FGeometryCollection& Collection, bool bRestrictToSelection, 
+	const TArrayView<const int32> TransformSubset, const FLeafConvexHullSettings& Settings,
+	TArray<FSphereCoveringInfo>* OutComputedNavigableSpheres
+
+)
 {
 	int32 NumTransforms = Collection.NumElements(FGeometryCollection::TransformGroup);
 
@@ -1951,7 +1971,9 @@ void FGeometryCollectionConvexUtility::GenerateLeafConvexHulls(FGeometryCollecti
 		}
 		ComputedHulls = ComputeLeafHulls(&Collection, IdentityTransformArray, Settings.SimplificationDistanceThreshold, 0, SkipBoneFn, &Settings.DecompositionSettings,
 			Settings.bComputeIntersectionsBeforeHull ? &ExternalHulls : nullptr, 
-			Settings.bComputeIntersectionsBeforeHull ? &TransformToExternalHullsIndices : nullptr);
+			Settings.bComputeIntersectionsBeforeHull ? &TransformToExternalHullsIndices : nullptr,
+			OutComputedNavigableSpheres
+		);
 
 		if (!bUseIntersect)
 		{

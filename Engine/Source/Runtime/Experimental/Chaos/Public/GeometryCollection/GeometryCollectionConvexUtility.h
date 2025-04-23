@@ -5,16 +5,12 @@
 #include "CoreMinimal.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Chaos/ImplicitFwd.h"
+#include "CompGeom/ConvexDecomposition3.h"
 
 #include "GeometryCollectionConvexUtility.generated.h"
 
 class FGeometryCollection;
 
-namespace UE::Geometry
-{
-	class FSphereCovering;
-	struct FNegativeSpaceSampleSettings;
-}
 
 UENUM()
 enum class EConvexOverlapRemoval : int32
@@ -253,8 +249,20 @@ public:
 		// Note: It seems more logical for this setting to be true, but we expose it as an option because in some special cases the results when it was false were preferred
 		bool bComputeIntersectionsBeforeHull = true;
 	};
+
+	// Computed sphere covering, and optional associated transform/bone
+	struct FSphereCoveringInfo
+	{
+		FTransform Transform = FTransform::Identity;
+		int32 SourceBoneIndex = INDEX_NONE;
+		UE::Geometry::FSphereCovering SphereCovering;
+	};
 	
-	static CHAOS_API void GenerateLeafConvexHulls(FGeometryCollection& Collection, bool bRestrictToSelection, const TArrayView<const int32> TransformSubset, const FLeafConvexHullSettings& Settings);
+	static CHAOS_API void GenerateLeafConvexHulls(
+		FGeometryCollection& Collection, bool bRestrictToSelection, 
+		const TArrayView<const int32> TransformSubset, const FLeafConvexHullSettings& Settings,
+		TArray<FSphereCoveringInfo>* OutComputedNavigableSpheres = nullptr
+	);
 
 	/** Returns the convex hull of the vertices contained in the specified geometry. */
 	static CHAOS_API Chaos::FConvexPtr GetConvexHull(const FGeometryCollection* GeometryCollection, int32 GeometryIndex);
@@ -314,7 +322,8 @@ public:
 	static CHAOS_API UE::GeometryCollectionConvexUtility::FConvexHulls ComputeLeafHulls(FGeometryCollection* GeometryCollection, const TArray<FTransform>& GlobalTransformArray, double SimplificationDistanceThreshold = 0.0, double OverlapRemovalShrinkPercent = 0.0,
 		TFunction<bool(int32)> SkipBoneFn = nullptr, const FConvexDecompositionSettings* OptionalDecompositionSettings = nullptr,
 		const TArray<FTransformedConvex>* OptionalIntersectConvexHulls = nullptr,
-		const TArray<TSet<int32>>* OptionalTransformToIntersectHulls = nullptr);
+		const TArray<TSet<int32>>* OptionalTransformToIntersectHulls = nullptr,
+		TArray<FGeometryCollectionConvexUtility::FSphereCoveringInfo>* OutComputedNavigableSpheres = nullptr);
 
 	// generate a list of convex out of a hierarchy of implciit shapes
 	// suported shapes are scaled / transformed implicits as well as Boxes, convexes, spheres and capsules

@@ -33,6 +33,18 @@ enum class EConvexOverlapRemovalMethodEnum : uint8
 	Dataflow_Max                UMETA(Hidden)
 };
 
+//~ Simple wrapper class to make the sphere covering data possible to pass via dataflow
+// A set of spheres generated to represent empty space when creating a minimal set of convex hulls, e.g. in one of the Generate Cluster Convex Hulls nodes
+USTRUCT()
+struct FDataflowSphereCovering
+{
+	GENERATED_USTRUCT_BODY()
+
+public:
+	UE::Geometry::FSphereCovering Spheres;
+};
+
+
 USTRUCT()
 struct FDataflowConvexDecompositionSettings
 {
@@ -152,6 +164,9 @@ struct FCreateLeafConvexHullsDataflowNode : public FDataflowNode
 private:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput))
 	FManagedArrayCollection Collection;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowSphereCovering SphereCovering;
 
 	/** Optional transform selection to compute leaf hulls on -- if not provided, all leaf hulls will be computed. */
 	UPROPERTY(meta = (DataflowInput))
@@ -319,17 +334,6 @@ private:
 #endif
 public:
 	FCreateNonOverlappingConvexHullsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-};
-
-//~ Simple wrapper class to make the sphere covering data possible to pass via dataflow
-// A set of spheres generated to represent empty space when creating a minimal set of convex hulls, e.g. in one of the Generate Cluster Convex Hulls nodes
-USTRUCT()
-struct FDataflowSphereCovering
-{
-	GENERATED_USTRUCT_BODY()
-
-public:
-	UE::Geometry::FSphereCovering Spheres;
 };
 
 //~ Dataflow-specific copy of the negative space sampling method enum in ConvexDecomposition3.h,
@@ -598,6 +602,28 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+
+/** Copy convex hulls from a reference collection */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCopyConvexHullsAcrossCollectionBonesDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCopyConvexHullsAcrossCollectionBonesDataflowNode, "CopyConvexHullsAcrossCollectionBones", "GeometryCollection|Utilities", "")
+
+private:
+	UPROPERTY(meta = (DataflowInput))
+	FManagedArrayCollection SourceCollection;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FManagedArrayCollection TargetCollection;
+
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection SourceTransformSelection;
+
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection TargetTransformSelection;
 };
 
 

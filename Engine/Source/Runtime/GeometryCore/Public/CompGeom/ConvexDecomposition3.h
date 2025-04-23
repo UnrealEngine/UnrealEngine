@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "IndexTypes.h"
+#include "Math/Sphere.h"
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
 #include "MathUtil.h"
@@ -243,7 +244,7 @@ public:
 		}
 	}
 
-	void AppendSpheres(TArrayView<const FSphere> Spheres)
+	void AppendSpheres(TArrayView<const UE::Math::TSphere<double>> Spheres)
 	{
 		const int32 AddCount = Spheres.Num();
 		const int32 OrigCount = Position.Num();
@@ -262,11 +263,41 @@ public:
 		Radius.Add(InRadius);
 	}
 
+	// Apply transform to spheres
+	// Note: Non-uniform scales will scale the radius by the smallest scale axis's magnitude (matching how physics collision transforms spheres)
+	void ApplyTransform(const FTransform& Transform)
+	{
+		TransformRange(0, Position.Num(), Transform);
+	}
+
+	// Append spheres from Other w/ the given Transform
+	// Note: Non-uniform scales will scale the radius by the smallest scale axis's magnitude (matching how physics collision transforms spheres)
+	void AppendTransformed(const FSphereCovering& Other, const FTransform& Transform)
+	{
+		int32 AppendStart = Position.Num();
+		Position.Append(Other.Position);
+		Radius.Append(Other.Radius);
+		TransformRange(AppendStart, Position.Num(), Transform);
+	}
+
 private:
 	// Sphere centers
 	TArray<FVector3d> Position;
 	// Sphere radii
 	TArray<double> Radius;
+
+	void TransformRange(const int32 Start, const int32 Max, const FTransform& Transform)
+	{
+		for (int32 Idx = Start; Idx < Max; ++Idx)
+		{
+			Position[Idx] = Transform.TransformPosition(Position[Idx]);
+		}
+		double RadiusScale = Transform.GetScale3D().GetAbsMin();
+		for (int32 Idx = Start; Idx < Max; ++Idx)
+		{
+			Radius[Idx] *= RadiusScale;
+		}
+	}
 };
 
 

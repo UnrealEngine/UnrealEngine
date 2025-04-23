@@ -16,7 +16,6 @@
 
 namespace IndexUtil
 {
-	using namespace UE::Math;
 	using namespace UE::Geometry;
 	using UE::Geometry::FIndex2i;
 
@@ -257,7 +256,7 @@ namespace IndexUtil
 	 * Replace Val with MapFunc[Val] using index operator
 	 */
 	template<typename T, typename Func>
-	void ApplyMap(TVector<T> & Val, Func MapFunc)
+	void ApplyMap(UE::Math::TVector<T> & Val, Func MapFunc)
 	{
 		Val[0] = MapFunc[Val[0]];
 		Val[1] = MapFunc[Val[1]];
@@ -279,9 +278,9 @@ namespace IndexUtil
 	 * @return MapFunc[Val] using index operator
 	 */
 	template<typename T, typename Func>
-	TVector<T> ApplyMap(const TVector<T> & Val, Func MapFunc)
+	UE::Math::TVector<T> ApplyMap(const UE::Math::TVector<T> & Val, Func MapFunc)
 	{
-		return TVector<T>(MapFunc[Val[0]], MapFunc[Val[1]], MapFunc[Val[2]]);
+		return UE::Math::TVector<T>(MapFunc[Val[0]], MapFunc[Val[1]], MapFunc[Val[2]]);
 	}
 	
 	/**

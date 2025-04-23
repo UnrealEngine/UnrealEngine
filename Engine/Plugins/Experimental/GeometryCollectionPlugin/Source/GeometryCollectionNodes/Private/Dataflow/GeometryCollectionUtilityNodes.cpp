@@ -129,6 +129,7 @@ FCreateLeafConvexHullsDataflowNode::FCreateLeafConvexHullsDataflowNode(const UE:
 	RegisterInputConnection(&SimplificationDistanceThreshold).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&ConvexDecompositionSettings).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection);
+	RegisterOutputConnection(&SphereCovering);
 
 	DebugDrawRenderSettings.RenderType = EDataflowDebugDrawRenderType::Wireframe;
 	DebugDrawRenderSettings.Color = FLinearColor::Green;
@@ -137,12 +138,14 @@ FCreateLeafConvexHullsDataflowNode::FCreateLeafConvexHullsDataflowNode(const UE:
 
 void FCreateLeafConvexHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&Collection))
+	if (Out->IsA(&Collection) || Out->IsA(&SphereCovering))
 	{
 		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		FDataflowSphereCovering CombinedSphereCovering;
 		if (InCollection.NumElements(FGeometryCollection::TransformGroup) == 0)
 		{
 			SetValue(Context, InCollection, &Collection);
+			SetValue(Context, MoveTemp(CombinedSphereCovering), &SphereCovering);
 			return;
 		}
 
@@ -177,8 +180,16 @@ void FCreateLeafConvexHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 			LeafSettings.DecompositionSettings.NegativeSpaceTolerance = InDecompSettings.NegativeSpaceTolerance;
 
 			LeafSettings.bComputeIntersectionsBeforeHull = bComputeIntersectionsBeforeHull;
-			FGeometryCollectionConvexUtility::GenerateLeafConvexHulls(*GeomCollection, bRestrictToSelection, SelectedBones, LeafSettings);
+			TArray<FGeometryCollectionConvexUtility::FSphereCoveringInfo> SphereCoverings;
+			FGeometryCollectionConvexUtility::GenerateLeafConvexHulls(*GeomCollection, bRestrictToSelection, SelectedBones, LeafSettings, &SphereCoverings);
 			SetValue(Context, (const FManagedArrayCollection&)(*GeomCollection), &Collection);
+			
+			for (FGeometryCollectionConvexUtility::FSphereCoveringInfo& Info : SphereCoverings)
+			{
+				CombinedSphereCovering.Spheres.AppendTransformed(Info.SphereCovering, Info.Transform);
+			}
+			
+			SetValue(Context, MoveTemp(CombinedSphereCovering), &SphereCovering);
 		}
 	}
 }
