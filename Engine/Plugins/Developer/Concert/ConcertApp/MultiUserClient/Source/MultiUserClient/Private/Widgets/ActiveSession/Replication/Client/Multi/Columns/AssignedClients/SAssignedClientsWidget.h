@@ -36,8 +36,8 @@ namespace UE::MultiUserClient::Replication::MultiStreamColumns
 
 		void Construct(
 			const FArguments& InArgs,
-			FAssignedClientsModel& InModel UE_LIFETIMEBOUND,
-			const FUnifiedClientView& InClientView UE_LIFETIMEBOUND
+			FAssignedClientsModel& InModel,
+			const FUnifiedClientView& InClientView
 			);
 	
 		virtual ~SAssignedClientsWidget() override;

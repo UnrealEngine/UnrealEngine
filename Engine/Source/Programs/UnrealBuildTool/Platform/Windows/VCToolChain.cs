@@ -498,7 +498,8 @@ namespace UnrealBuildTool
 				}
 
 				// Resource dir is for built-in includes. We need it for vfs but also for uba include crawler to find includes to transfer
-				DirectoryReference ResourceDir = DirectoryReference.Combine(EnvVars.CompilerDir!, "lib", "clang", EnvVars.CompilerVersion.Components[0].ToString());
+				VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
+				DirectoryReference ResourceDir = DirectoryReference.Combine(EnvVars.CompilerDir!, "lib", "clang", ClangVersion.GetComponent(0).ToString());
 				Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(ResourceDir, CompileEnvironment.RootPaths)}\"");
 
 			}
@@ -939,11 +940,22 @@ namespace UnrealBuildTool
 				if (CompileEnvironment.bPGOProfile)
 				{
 					// Generate instrumented code.
-					if (Target.WindowsPlatform.Compiler.IsIntel() && Target.WindowsPlatform.bSampleBasedPGO)
+					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
-						Arguments.Add("-fprofile-sample-generate");
-						Arguments.Add($"-fprofile-dwo-dir=\"{CompileEnvironment.PGODirectory!}\"");
-						Arguments.Add("-gsplit-dwarf");
+						if (Target.WindowsPlatform.Compiler.IsIntel())
+						{
+							Arguments.Add("-fprofile-sample-generate");
+							Arguments.Add($"-fprofile-dwo-dir=\"{CompileEnvironment.PGODirectory!}\"");
+							Arguments.Add("-gsplit-dwarf");
+						}
+						else
+						{
+							Arguments.Add("-gdwarf");
+							Arguments.Add("-gsplit-dwarf");
+							Arguments.Add("-gline-tables-only");
+							Arguments.Add("/clang:-fdebug-info-for-profiling");
+							Arguments.Add("/clang:-funique-internal-linkage-names");
+						}
 					}
 					else
 					{
@@ -955,9 +967,20 @@ namespace UnrealBuildTool
 					// Use a merged profdata file.
 					string ProfDataFilename = GetClangProfDataFilename(CompileEnvironment);
 					Log.TraceInformationOnce($"Using PGO profile data \"{ProfDataFilename}\"");
-					if (Target.WindowsPlatform.Compiler.IsIntel() && Target.WindowsPlatform.bSampleBasedPGO)
+					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
-						Arguments.Add($"-fprofile-sample-use=\"{ProfDataFilename}\"");
+						if (Target.WindowsPlatform.Compiler.IsIntel())
+						{
+							Arguments.Add($"-fprofile-sample-use=\"{ProfDataFilename}\"");
+						}
+						else
+						{
+							Arguments.Add("-gdwarf");
+							Arguments.Add("-gline-tables-only");
+							Arguments.Add("/clang:-fdebug-info-for-profiling");
+							Arguments.Add("/clang:-funique-internal-linkage-names");
+							Arguments.Add($"/clang:-fprofile-sample-use=\"{ProfDataFilename}\"");
+						}
 					}
 					else
 					{
@@ -1040,7 +1063,7 @@ namespace UnrealBuildTool
 			}
 
 			// If enabled, create debug information.
-			if (CompileEnvironment.bCreateDebugInfo && !(Target.WindowsPlatform.Compiler.IsIntel() && (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile || CompileEnvironment.bAllowLTCG)))
+			if (CompileEnvironment.bCreateDebugInfo && !(Target.WindowsPlatform.Compiler.IsClang() && (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile || CompileEnvironment.bAllowLTCG)))
 			{
 				/*
 				Disabled until we can find a better means to limit the cost of /JMC as it can add considerable runtime overhead
@@ -1164,6 +1187,14 @@ namespace UnrealBuildTool
 				Arguments.Add("/Qopt-streaming-stores:auto");
 				Arguments.Add("/Qopt-jump-tables");
 				Arguments.Add("/Qbranches-within-32B-boundaries");
+
+				VersionNumber ClangVersion = MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath);
+
+				// Intel ICX 2025.1 reports ldexpf as part of math library, but comes up as unresolved
+				if (ClangVersion >= new VersionNumber(20))
+				{
+					Arguments.Add("-fno-builtin-ldexpf");
+				}
 			}
 
 			// Intel oneAPI compiler does not support /Zo
@@ -1492,25 +1523,31 @@ namespace UnrealBuildTool
 			// Prevents the linker from displaying its logo for each invocation.
 			Arguments.Add("/NOLOGO");
 
+			// On Clang, use DWARF debug info format for PGO configs.
+			if (Target.WindowsPlatform.Compiler == WindowsCompiler.Clang && Target.WindowsPlatform.bAllowClangLinker &&
+				(LinkEnvironment.bPGOOptimize || LinkEnvironment.bPGOProfile))
+			{
+				Arguments.Add("/DEBUG:DWARF");
+			}
 			// Address sanitizer requires debug info for symbolizing callstacks whether
 			// we're building debug or shipping.
-			if (LinkEnvironment.bCreateDebugInfo || Target.WindowsPlatform.bEnableAddressSanitizer)
+			else if (LinkEnvironment.bCreateDebugInfo || Target.WindowsPlatform.bEnableAddressSanitizer)
 			{
 				// Output debug info for the linked executable.
 				// Beginning in Visual Studio 2017 /DEBUG defaults to /DEBUG:FASTLINK for debug builds
 				Arguments.Add("/DEBUG:FULL");
-			}
 
-			if (LinkEnvironment.bCreateDebugInfo && LinkEnvironment.bUseFastPDBLinking)
-			{
-				// Allow partial PDBs for faster linking on Clang and Intel
-				if (Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bAllowClangLinker)
+				if (LinkEnvironment.bCreateDebugInfo && LinkEnvironment.bUseFastPDBLinking)
 				{
-					Arguments[^1] = "/DEBUG:GHASH";
-				}
-				else
-				{
-					Arguments[^1] = "/DEBUG:FASTLINK";
+					// Allow partial PDBs for faster linking on Clang and Intel
+					if (Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bAllowClangLinker)
+					{
+						Arguments[^1] = "/DEBUG:GHASH";
+					}
+					else
+					{
+						Arguments[^1] = "/DEBUG:FASTLINK";
+					}
 				}
 			}
 
@@ -1659,7 +1696,7 @@ namespace UnrealBuildTool
 			}
 
 			// Identical COMDAT folding. Prevent Identical Code Folding when instrumentation is enabled to avoid thunks to all be folded together and prevent hotpatching.
-			if (Target.WindowsPlatform.bMergeIdenticalCOMDATs && !(Target.WindowsPlatform.Compiler.IsIntel() && Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.bPGOProfile) && !Target.WindowsPlatform.bEnableInstrumentation)
+			if (Target.WindowsPlatform.bMergeIdenticalCOMDATs && !(Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.bPGOProfile) && !Target.WindowsPlatform.bEnableInstrumentation)
 			{
 				Arguments.Add("/OPT:ICF");
 			}
@@ -3483,7 +3520,7 @@ namespace UnrealBuildTool
 				// Link arguments used for PGO on Clang/Intel compiler
 				if (bPGOOptimize)
 				{
-					if (Target.WindowsPlatform.Compiler.IsIntel() && Target.WindowsPlatform.bSampleBasedPGO)
+					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
 						Log.TraceInformationOnce("Enabling using Sample-Based Profile Guided Optimization (SPGO). Linking will take a while.");
 					}
@@ -3494,11 +3531,16 @@ namespace UnrealBuildTool
 				}
 				else if (bPGOProfile)
 				{
-					// Clang does not yet support sample-based PGO
-					if (Target.WindowsPlatform.Compiler.IsIntel() && Target.WindowsPlatform.bSampleBasedPGO)
+					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
 						Log.TraceInformationOnce("Enabling generating Sample-based Profile Guided Optimization (SPGO). Linking will take a while.");
-						Arguments.Add("-profile-sample-generate");
+
+						if (Target.WindowsPlatform.Compiler.IsIntel())
+						{
+							Arguments.Add("-profile-sample-generate");
+						}
+
+						Arguments.Add($"/dwodir:\"{LinkEnvironment.PGODirectory!}\"");
 					}
 					else
 					{
