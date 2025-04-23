@@ -13,7 +13,7 @@ namespace uLang
 class CModule;
 
 // An imported module: Alias := import(...)
-class VERSECOMPILER_API CModuleAlias : public CDefinition
+class CModuleAlias : public CDefinition
 {
 public:
     static const CDefinition::EKind StaticDefinitionKind = CDefinition::EKind::ModuleAlias;

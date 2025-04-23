@@ -8,6 +8,8 @@
 #include "uLang/Common/Containers/UniquePointer.h"
 #include "uLang/Semantics/SemanticClass.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 
@@ -35,14 +37,14 @@ public:
 /**
  * Error expression - "~er~" produced when an expression couldn't be analyzed due to an error.
  **/
-class VERSECOMPILER_API CExprError : public CExpressionBase
+class CExprError : public CExpressionBase
 {
 public:
-    CExprError(TUPtr<CUnknownType>&& ExprType = nullptr, bool bCanFail = false);
+    UE_API CExprError(TUPtr<CUnknownType>&& ExprType = nullptr, bool bCanFail = false);
 
     virtual EAstNodeType GetNodeType() const override    { return EAstNodeType::Error_; }
     virtual CUTF8String GetErrorDesc() const override    { return "error"; }
-    virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
+    UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual bool CanFail(const CAstPackage* Package) const override { return _bCanFail; }
 
     // We hold onto child expressions in service of semantic analysis -- we may want info
@@ -62,14 +64,14 @@ private:
 /**
  * Placeholder expression - "~ph~" produced by placeholder nodes in the Vst.
  **/
-class VERSECOMPILER_API CExprPlaceholder : public CExpressionBase
+class CExprPlaceholder : public CExpressionBase
 {
 public:
-    CExprPlaceholder(TUPtr<CUnknownType>&& ExprType = nullptr);
+    UE_API CExprPlaceholder(TUPtr<CUnknownType>&& ExprType = nullptr);
 
     virtual EAstNodeType GetNodeType() const override    { return EAstNodeType::Placeholder_; }
     virtual CUTF8String GetErrorDesc() const override    { return "placeholder"; }
-    virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
+    UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
 
     virtual bool operator==(const CExpressionBase& Other) const override { return false; } // Never equal
 
@@ -78,3 +80,5 @@ private:
 };
 
 }  // namespace uLang
+
+#undef UE_API

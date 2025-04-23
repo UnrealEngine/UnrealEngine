@@ -12,6 +12,8 @@
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/VisitStamp.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 class CEnumeration;
@@ -21,7 +23,7 @@ class CExprEnumDefinition;
 /**
  * Description for a single enumerator
  **/
-class VERSECOMPILER_API CEnumerator : public CDefinition
+class CEnumerator : public CDefinition
 {
 public:
 
@@ -33,18 +35,18 @@ public:
     /// Type this enumerator belongs to
     CEnumeration* _Enumeration{nullptr};
 
-    CEnumerator(CEnumeration& Enumeration, const CSymbol& Name, int32_t Value);
+    UE_API CEnumerator(CEnumeration& Enumeration, const CSymbol& Name, int32_t Value);
 
-    CUTF8String AsCode() const;
+    UE_API CUTF8String AsCode() const;
 
     // CDefinition interface.
-    void SetAstNode(CExprEnumLiteral* AstNode);
-    CExprEnumLiteral* GetAstNode() const;
+    UE_API void SetAstNode(CExprEnumLiteral* AstNode);
+    UE_API CExprEnumLiteral* GetAstNode() const;
 
-    void SetIrNode(CExprEnumLiteral* AstNode);
-    CExprEnumLiteral* GetIrNode(bool bForce = false) const;
+    UE_API void SetIrNode(CExprEnumLiteral* AstNode);
+    UE_API CExprEnumLiteral* GetIrNode(bool bForce = false) const;
 
-    virtual bool IsPersistenceCompatConstraint() const override;
+    UE_API virtual bool IsPersistenceCompatConstraint() const override;
 };
 
 
@@ -52,7 +54,7 @@ public:
  * Enumeration type
  * @jira SOL-1013 : Make enums derive from Class?
  **/
-class VERSECOMPILER_API CEnumeration : public CDefinition, public CLogicalScope, public CNominalType
+class CEnumeration : public CDefinition, public CLogicalScope, public CNominalType
 {
 public:
     static const ETypeKind StaticTypeKind = ETypeKind::Enumeration;
@@ -60,15 +62,15 @@ public:
 
     CAttributable _EffectAttributable;
 
-    CEnumeration(const CSymbol& Name, CScope& EnclosingScope);
+    UE_API CEnumeration(const CSymbol& Name, CScope& EnclosingScope);
 
-    CEnumerator& CreateEnumerator(const CSymbol& EnumeratorName, int32_t Value);
+    UE_API CEnumerator& CreateEnumerator(const CSymbol& EnumeratorName, int32_t Value);
 
     // CTypeBase interface.
     using CTypeBase::GetProgram;
-    virtual SmallDefinitionArray FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier = SQualifier::Unknown(), VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    UE_API virtual SmallDefinitionArray FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier = SQualifier::Unknown(), VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
     virtual EComparability GetComparability() const override { return EComparability::ComparableAndHashable; }
-    virtual bool IsPersistable() const override;
+    UE_API virtual bool IsPersistable() const override;
     virtual bool CanBeCustomAccessorDataType() const override { return true; };
 
     // CNominalType interface.
@@ -78,14 +80,14 @@ public:
     virtual CSymbol GetScopeName() const override { return GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }
     virtual const CDefinition* ScopeAsDefinition() const override { return this; }
-    virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
+    UE_API virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
 
     // CDefinition interface.
-    void SetAstNode(CExprEnumDefinition* AstNode);
-    CExprEnumDefinition* GetAstNode() const;
+    UE_API void SetAstNode(CExprEnumDefinition* AstNode);
+    UE_API CExprEnumDefinition* GetAstNode() const;
 
-    void SetIrNode(CExprEnumDefinition* AstNode);
-    CExprEnumDefinition* GetIrNode(bool bForce = false) const;
+    UE_API void SetIrNode(CExprEnumDefinition* AstNode);
+    UE_API CExprEnumDefinition* GetIrNode(bool bForce = false) const;
 
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const override { return this; }
 
@@ -101,7 +103,9 @@ public:
         Invalid,
     };
 
-    EEnumOpenness GetOpenness() const;
+    UE_API EEnumOpenness GetOpenness() const;
 };
 
 }
+
+#undef UE_API

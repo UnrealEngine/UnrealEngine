@@ -20,7 +20,7 @@ enum class EBuildEvent
 
 // In the future, for other types of events (e.g. memory calculation) this can be expanded to accommodate other types of statistics
 // that aren't just a simple "number of events".
-struct VERSECOMPILER_API SBuildEventInfo
+struct SBuildEventInfo
 {
     union
     {
@@ -30,7 +30,7 @@ struct VERSECOMPILER_API SBuildEventInfo
 };
 
 /// Various statistics for a given build that can be used in analytics.
-struct VERSECOMPILER_API SBuildStatistics
+struct SBuildStatistics
 {
     uint32_t NumExperimentalDefinitions = 0;
     uint32_t NumPersistentWeakMaps = 0;

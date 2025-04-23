@@ -6,6 +6,8 @@
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/CompilerPasses/IPostVstFilter.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 
@@ -15,7 +17,7 @@ struct SBuildVersionInfo
 };
 
 // Filter out any symbol with a version attribute that would exclude it from the compile
-class VERSECOMPILER_API CAvailableAttributeVstFilter final : public IPostVstFilter
+class CAvailableAttributeVstFilter final : public IPostVstFilter
 {
 public:
     CAvailableAttributeVstFilter() {}
@@ -27,11 +29,13 @@ public:
     }
     //~ End IPostVstFilter interface
 
-    static void StaticFilter(const TSRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildContext);
+    static UE_API void StaticFilter(const TSRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildContext);
 
 private:
-    static void StaticFilterHelper(const TSRef<Verse::Vst::Node>& VstNode,
+    static UE_API void StaticFilterHelper(const TSRef<Verse::Vst::Node>& VstNode,
         const SBuildContext& BuildContext,
         const SBuildVersionInfo& BuildVersion);
 };
 }
+
+#undef UE_API

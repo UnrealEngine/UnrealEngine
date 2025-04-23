@@ -16,6 +16,8 @@
 #include "uLang/Semantics/UnknownType.h"
 #include "uLang/Semantics/VisitStamp.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 class CAstModule;
@@ -83,20 +85,20 @@ private:
 /**
  * Semantically represents a module
  **/
-class VERSECOMPILER_API CModule : public CDefinition, public CNominalType, public CLogicalScope, public CAstPackageRef
+class CModule : public CDefinition, public CNominalType, public CLogicalScope, public CAstPackageRef
 {
 public:
     static const ETypeKind StaticTypeKind = ETypeKind::Module;
     static const CDefinition::EKind StaticDefinitionKind = CDefinition::EKind::Module;
     using PartArray = TUPtrArrayG<CModulePart, false, TInlineElementAllocator<1>>;
 
-    CModule(const CSymbol& Name, CScope& EnclosingScope);
+    UE_API CModule(const CSymbol& Name, CScope& EnclosingScope);
 
     // Handling of partial module definitions
     bool HasParts() const { return _Parts.IsFilled(); }
     const PartArray& GetParts() const { return _Parts; }
-    CModulePart& CreatePart(CScope* ParentScope, bool bExplicitDefinition);
-    bool IsExplicitDefinition() const;
+    UE_API CModulePart& CreatePart(CScope* ParentScope, bool bExplicitDefinition);
+    UE_API bool IsExplicitDefinition() const;
 
     // CScope interface
     virtual CSymbol GetScopeName() const override { return CNamed::GetName(); }
@@ -104,7 +106,7 @@ public:
     virtual const CDefinition* ScopeAsDefinition() const override { return this; }
 
     // CLogicalScope interface
-    virtual SmallDefinitionArray FindDefinitions(
+    UE_API virtual SmallDefinitionArray FindDefinitions(
         const CSymbol& Name,
         EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
         const SQualifier& Qualifier = SQualifier::Unknown(),
@@ -112,7 +114,7 @@ public:
         VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
 
     // CTypeBase interface.
-    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
     virtual bool CanBeCustomAccessorDataType() const override { return false; };
 
     // CNominalType interface.
@@ -125,7 +127,7 @@ public:
     void SetIrNode(CExprModuleDefinition* AstNode) { CDefinition::SetIrNode(AstNode); }
     CExprModuleDefinition* GetIrNode(bool bForce = false) const { return static_cast<CExprModuleDefinition*>(CDefinition::GetIrNode(bForce)); }
 
-    void MarkPersistenceCompatConstraint() const;
+    UE_API void MarkPersistenceCompatConstraint() const;
 
     virtual bool IsPersistenceCompatConstraint() const override { return _bPersistenceCompatConstraint; }
 
@@ -141,7 +143,7 @@ private:
  * aka a module definition either via vmodule file or module macro
  * Always is directly parented to a CModule
  **/
-class VERSECOMPILER_API CModulePart : public CScope, public TAstNodeRef<CExprModuleDefinition>, public CAstPackageRef
+class CModulePart : public CScope, public TAstNodeRef<CExprModuleDefinition>, public CAstPackageRef
 {
 public:
     CModulePart(CModule& Module, CScope* ParentScope, bool bExplicitDefinition, CSemanticProgram& Program) : CScope(EKind::ModulePart, ParentScope, Program), _Module(Module), _bExplicitDefinition(bExplicitDefinition) {}
@@ -179,25 +181,25 @@ public:
 /**
  * Container structure for the various pre-defined, intrinsic symbols.
  */
-class VERSECOMPILER_API CIntrinsicSymbols
+class CIntrinsicSymbols
 {
 public:
-    void Initialize(CSymbolTable&);
+    UE_API void Initialize(CSymbolTable&);
 
-    CSymbol GetArithmeticOpName(CExprBinaryArithmetic::EOp) const;
+    UE_API CSymbol GetArithmeticOpName(CExprBinaryArithmetic::EOp) const;
 
-    CSymbol GetComparisonOpName(CExprComparison::EOp) const;
+    UE_API CSymbol GetComparisonOpName(CExprComparison::EOp) const;
 
-    CSymbol GetAssignmentOpName(CExprAssignment::EOp) const;
+    UE_API CSymbol GetAssignmentOpName(CExprAssignment::EOp) const;
 
-    CUTF8String MakeExtensionFieldOpName(CSymbol FieldName) const;
-    CUTF8StringView StripExtensionFieldOpName(CSymbol FieldName) const;
+    UE_API CUTF8String MakeExtensionFieldOpName(CSymbol FieldName) const;
+    UE_API CUTF8StringView StripExtensionFieldOpName(CSymbol FieldName) const;
 
-    bool IsOperatorOpName(CSymbol) const;
+    UE_API bool IsOperatorOpName(CSymbol) const;
 
-    bool IsPrefixOpName(CSymbol) const;
+    UE_API bool IsPrefixOpName(CSymbol) const;
 
-    bool IsPostfixOpName(CSymbol) const;
+    UE_API bool IsPostfixOpName(CSymbol) const;
 
     CSymbol _OpNameNegate;
     CSymbol _OpNameAdd;
@@ -245,7 +247,7 @@ private:
 /**
  * Serves as an alternate root scope for definitions in packages that define compatibility constraints.
  **/
-class VERSECOMPILER_API CCompatConstraintRoot : public CSharedMix, public CLogicalScope
+class CCompatConstraintRoot : public CSharedMix, public CLogicalScope
 {
 public:
     CCompatConstraintRoot(CSemanticProgram& Program)
@@ -255,13 +257,13 @@ public:
     // CScope interface
     virtual CSymbol GetScopeName() const override { return GetSymbols()->AddChecked("CompatConstraintRoot"); }
 
-    virtual SmallDefinitionArray FindDefinitions(const CSymbol& Name, EMemberOrigin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType) const override;
+    UE_API virtual SmallDefinitionArray FindDefinitions(const CSymbol& Name, EMemberOrigin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType) const override;
 };
 
 /**
  * Stores whole parsed semantic hierarchy/infrastructure
  **/
-class VERSECOMPILER_API CSemanticProgram : public CSharedMix, public CLogicalScope
+class CSemanticProgram : public CSharedMix, public CLogicalScope
 {
 public:
 // Public data members
@@ -312,9 +314,9 @@ public:
     CTypeAlias* _typeAlias{nullptr};
 
     // Task class
-    const CFunction* GetTaskFunction() const;
-    const CClass* GetTaskClass() const;
-    const CTypeBase* InstantiateTaskType(const CTypeBase* TypeArgument);
+    UE_API const CFunction* GetTaskFunction() const;
+    UE_API const CClass* GetTaskClass() const;
+    UE_API const CTypeBase* InstantiateTaskType(const CTypeBase* TypeArgument);
 
     // Attribute classes
     CClass* _attributeClass{nullptr};
@@ -521,52 +523,52 @@ public:
         _AstProject.Reset();
     }
 
-    void Initialize(TSPtr<CSymbolTable> Symbols = TSPtr<CSymbolTable>());
+    UE_API void Initialize(TSPtr<CSymbolTable> Symbols = TSPtr<CSymbolTable>());
 
     ULANG_FORCEINLINE const TSPtr<CSymbolTable>& GetSymbols() const { return _Symbols; }
 
-    CSnippet& GetOrCreateSnippet(const CSymbol& Path, CScope* ParentScope);
-    CSnippet* FindSnippet(const CUTF8StringView& NameStr) const;
+    UE_API CSnippet& GetOrCreateSnippet(const CSymbol& Path, CScope* ParentScope);
+    UE_API CSnippet* FindSnippet(const CUTF8StringView& NameStr) const;
 
-    CArrayType& GetOrCreateArrayType(const CTypeBase* ElementType);
-    CGeneratorType& GetOrCreateGeneratorType(const CTypeBase* ElementType);
-    CMapType& GetOrCreateMapType(const CTypeBase* KeyType, const CTypeBase* ValueType);
-    CMapType& GetOrCreateWeakMapType(const CTypeBase& KeyType, const CTypeBase& ValueType);
-    CMapType& GetOrCreateMapType(const CTypeBase& KeyType, const CTypeBase& ValueType, bool bWeak);
-    CPointerType& GetOrCreatePointerType(const CTypeBase* NegativeValueType, const CTypeBase* PositiveValueType);
-    CReferenceType& GetOrCreateReferenceType(const CTypeBase* NegativeValueType, const CTypeBase* PositiveValueType);
-    COptionType& GetOrCreateOptionType(const CTypeBase* ValueType);
-    CTypeType& GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType, const ERequiresCastable RequiresCastable = ERequiresCastable::Positive);
-    CTypeType& GetOrCreateSubtypeType(const CTypeBase* PositiveType);
-    CTypeType& GetOrCreateCastableSubtypeType(const CTypeBase* PositiveType);
-    CTupleType& GetOrCreateTupleType(CTupleType::ElementArray&& Elements);
-    CTupleType& GetOrCreateTupleType(
+    UE_API CArrayType& GetOrCreateArrayType(const CTypeBase* ElementType);
+    UE_API CGeneratorType& GetOrCreateGeneratorType(const CTypeBase* ElementType);
+    UE_API CMapType& GetOrCreateMapType(const CTypeBase* KeyType, const CTypeBase* ValueType);
+    UE_API CMapType& GetOrCreateWeakMapType(const CTypeBase& KeyType, const CTypeBase& ValueType);
+    UE_API CMapType& GetOrCreateMapType(const CTypeBase& KeyType, const CTypeBase& ValueType, bool bWeak);
+    UE_API CPointerType& GetOrCreatePointerType(const CTypeBase* NegativeValueType, const CTypeBase* PositiveValueType);
+    UE_API CReferenceType& GetOrCreateReferenceType(const CTypeBase* NegativeValueType, const CTypeBase* PositiveValueType);
+    UE_API COptionType& GetOrCreateOptionType(const CTypeBase* ValueType);
+    UE_API CTypeType& GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType, const ERequiresCastable RequiresCastable = ERequiresCastable::Positive);
+    UE_API CTypeType& GetOrCreateSubtypeType(const CTypeBase* PositiveType);
+    UE_API CTypeType& GetOrCreateCastableSubtypeType(const CTypeBase* PositiveType);
+    UE_API CTupleType& GetOrCreateTupleType(CTupleType::ElementArray&& Elements);
+    UE_API CTupleType& GetOrCreateTupleType(
         CTupleType::ElementArray&& Elements,
         int32_t FirstNamedIndex);
-    CNamedType& GetOrCreateNamedType(
+    UE_API CNamedType& GetOrCreateNamedType(
         CSymbol Name,
         const CTypeBase* ValueType,
         bool HasValue);
-    const CFunctionType& GetOrCreateFunctionType(
+    UE_API const CFunctionType& GetOrCreateFunctionType(
         const CTypeBase& ParamsType,
         const CTypeBase& ReturnType,
         SEffectSet Effects = EffectSets::FunctionDefault,
         TArray<const CTypeVariable*> TypeVariables = {},
         bool ImplicitlySpecialized = false);
 
-    const CIntType& GetOrCreateConstrainedIntType(FIntOrNegativeInfinity Min, FIntOrPositiveInfinity Max);
-    const CFloatType& GetOrCreateConstrainedFloatType(double Min, double Max);
+    UE_API const CIntType& GetOrCreateConstrainedIntType(FIntOrNegativeInfinity Min, FIntOrPositiveInfinity Max);
+    UE_API const CFloatType& GetOrCreateConstrainedFloatType(double Min, double Max);
 
-    CFlowType& CreateFlowType(ETypePolarity);
-    CFlowType& CreateFlowType(ETypePolarity, const CTypeBase*);
+    UE_API CFlowType& CreateFlowType(ETypePolarity);
+    UE_API CFlowType& CreateFlowType(ETypePolarity, const CTypeBase*);
 
     CFlowType& CreateNegativeFlowType() { return CreateFlowType(ETypePolarity::Negative, &_anyType); }
 
     CFlowType& CreatePositiveFlowType() { return CreateFlowType(ETypePolarity::Positive, &_falseType); }
 
-    CInstantiatedClass& CreateInstantiatedClass(const CClass&, ETypePolarity, TArray<STypeVariableSubstitution>);
+    UE_API CInstantiatedClass& CreateInstantiatedClass(const CClass&, ETypePolarity, TArray<STypeVariableSubstitution>);
 
-    CInstantiatedInterface& CreateInstantiatedInterface(const CInterface&, ETypePolarity, TArray<STypeVariableSubstitution>);
+    UE_API CInstantiatedInterface& CreateInstantiatedInterface(const CInterface&, ETypePolarity, TArray<STypeVariableSubstitution>);
 
     struct SExplicitTypeParam
     {
@@ -575,14 +577,14 @@ public:
         CTypeVariable* NegativeTypeVariable;
     };
 
-    SExplicitTypeParam CreateExplicitTypeParam(
+    UE_API SExplicitTypeParam CreateExplicitTypeParam(
         CFunction*,
         CSymbol DataName,
         CSymbol TypeName,
         CSymbol NegativeTypeName,
         const CTypeType* Type);
 
-    void AddStandardAccessLevelAttributes(CAttributable* NewAccessLevel) const;
+    UE_API void AddStandardAccessLevelAttributes(CAttributable* NewAccessLevel) const;
 
     const CUnknownType* GetDefaultUnknownType() const { return _DefaultUnknownType.Get(); }
 
@@ -599,7 +601,7 @@ public:
 
     /// Add common classes and bindings
     // TODO-Verse: This might be always done, though it may be done solely by converting a CSyntaxProgram
-    void PopulateCoreAPI();
+    UE_API void PopulateCoreAPI();
 
     //~ Begin CScope interface
     virtual CSymbol GetScopeName() const override { return CSymbol(); } // Program has no name
@@ -611,20 +613,20 @@ public:
     }
 
     // Construct the effects descriptor table against this instance of the program's notion of the effect classes
-    const SEffectDescriptor& FindEffectDescriptorChecked(const CClass* effectKey, uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest) const;
+    UE_API const SEffectDescriptor& FindEffectDescriptorChecked(const CClass* effectKey, uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest) const;
     inline const TArray<const CClass*>& GetAllEffectClasses() const { return _AllEffectClasses; }
     
-    TOptional<SEffectSet> ConvertEffectClassesToEffectSet(
+    UE_API TOptional<SEffectSet> ConvertEffectClassesToEffectSet(
         const TArray<const CClass*>& EffectClasses,
         const SEffectSet& DefaultEffectSet,
         SConvertEffectClassesToEffectSetError* OutError = nullptr,
         uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest) const;
 
-    TOptional<TArray<const CClass*>> ConvertEffectSetToEffectClasses(const SEffectSet& EffectSet, const SEffectSet& DefaultEffectSet) const;
+    UE_API TOptional<TArray<const CClass*>> ConvertEffectSetToEffectClasses(const SEffectSet& EffectSet, const SEffectSet& DefaultEffectSet) const;
 
 #if WITH_VERSE_BPVM
-    const CTupleType* GetProfileLocusType();
-    const CTupleType* GetProfileDataType();
+    UE_API const CTupleType* GetProfileLocusType();
+    UE_API const CTupleType* GetProfileDataType();
 #endif
 
 private:
@@ -695,10 +697,10 @@ private:
     TMap<const CClass*, int32_t> _OrderedEffectDecompositionDataIndexFromClass;
 
     bool bEffectsTablePopulated{ false };
-    void PopulateEffectDescriptorTable();
-    void ValidateEffectDescriptorTable(const TMap<const CClass*, SEffectDescriptor>& DescriptorTable) const;
-    CDefinition* FindDefinitionByVersePathInternal(CUTF8StringView VersePath) const;
-    const TMap<const CClass*, SEffectDescriptor>& GetEffectDescriptorTableForVersion(uint32_t UploadedAtFNVersion) const;
+    UE_API void PopulateEffectDescriptorTable();
+    UE_API void ValidateEffectDescriptorTable(const TMap<const CClass*, SEffectDescriptor>& DescriptorTable) const;
+    UE_API CDefinition* FindDefinitionByVersePathInternal(CUTF8StringView VersePath) const;
+    UE_API const TMap<const CClass*, SEffectDescriptor>& GetEffectDescriptorTableForVersion(uint32_t UploadedAtFNVersion) const;
 
     mutable TMap<SCachedEffectSetToEffectClassesKey, TArray<const CClass*>> _CachedEffectSetToEffectClasses;
 
@@ -710,3 +712,5 @@ private:
 };
 
 }  // namespace uLang
+
+#undef UE_API

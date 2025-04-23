@@ -8,6 +8,8 @@
 #include "uLang/CompilerPasses/IPostSemanticAnalysisFilter.h"
 #include "uLang/Diagnostics/Diagnostics.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 // Forward declarations
@@ -42,18 +44,18 @@ struct SBuildManagerParams
     TSPtr<CSemanticProgram> _ExistingProgram; // Optional existing program
 };
 
-class VERSECOMPILER_API CProgramBuildManager : public CSharedMix
+class CProgramBuildManager : public CSharedMix
 {
 public:
-    CProgramBuildManager(const SBuildManagerParams& Params);
-    ~CProgramBuildManager();
+    UE_API CProgramBuildManager(const SBuildManagerParams& Params);
+    UE_API ~CProgramBuildManager();
 
-    void SetSourceProject(const TSRef<CSourceProject>& Project);
-    void AddSourceSnippet(const TSRef<ISourceSnippet>& Snippet, const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);
-    void RemoveSourceSnippet(const TSRef<ISourceSnippet>& Snippet);
-    const CSourceProject::SPackage& FindOrAddSourcePackage(const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);
+    UE_API void SetSourceProject(const TSRef<CSourceProject>& Project);
+    UE_API void AddSourceSnippet(const TSRef<ISourceSnippet>& Snippet, const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);
+    UE_API void RemoveSourceSnippet(const TSRef<ISourceSnippet>& Snippet);
+    UE_API const CSourceProject::SPackage& FindOrAddSourcePackage(const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);
 
-    SBuildResults Build(const SBuildParams& Params, TSRef<CDiagnostics> Diagnostics);
+    UE_API SBuildResults Build(const SBuildParams& Params, TSRef<CDiagnostics> Diagnostics);
 
     const TSRef<CToolchain>& GetToolchain() const               { return _Toolchain; }
     const SProgramContext& GetProgramContext() const            { return _ProgramContext; }
@@ -62,25 +64,25 @@ public:
     TArray<FSolLocalizationInfo> TakeLocalizationInfo()         { return _Toolchain->TakeLocalizationInfo(); }
     TArray<FSolLocalizationInfo> TakeStringInfo()               { return _Toolchain->TakeStringInfo(); }
 
-    SBuildResults BuildProject(const CSourceProject& SourceProject, const SBuildContext& BuildContext);
-    ECompilerResult ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst, const CUTF8StringView& TextSnippet, const SBuildContext& BuildContext);
-    ECompilerResult SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext);
-    ECompilerResult IrGenerateProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext);
-    ECompilerResult AssembleProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext);
-    ELinkerResult Link(const SBuildContext& BuildContext);
+    UE_API SBuildResults BuildProject(const CSourceProject& SourceProject, const SBuildContext& BuildContext);
+    UE_API ECompilerResult ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst, const CUTF8StringView& TextSnippet, const SBuildContext& BuildContext);
+    UE_API ECompilerResult SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext);
+    UE_API ECompilerResult IrGenerateProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext);
+    UE_API ECompilerResult AssembleProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext);
+    UE_API ELinkerResult Link(const SBuildContext& BuildContext);
 
-    void ResetSemanticProgram();
+    UE_API void ResetSemanticProgram();
     const TSPtr<Verse::Vst::Project>& GetProjectVst() const { return _Toolchain->GetProjectVst(); }
     void SetProjectVst(const TSRef<Verse::Vst::Project>& NewProject)
     {
         return _Toolchain->SetProjectVst(NewProject);
     }
 
-    void EnablePackageUsage(bool bEnable = true);
+    UE_API void EnablePackageUsage(bool bEnable = true);
 
 private:
-    void OnBuildDiagnostic(const TSRef<SGlitch>& Diagnostic);
-    void OnBuildStatistic(const SBuildEventInfo& EventInfo);
+    UE_API void OnBuildDiagnostic(const TSRef<SGlitch>& Diagnostic);
+    UE_API void OnBuildStatistic(const SBuildEventInfo& EventInfo);
 
     TSRef<CToolchain> _Toolchain;
     SProgramContext _ProgramContext;
@@ -90,3 +92,5 @@ private:
 };
 
 } // namespace uLang
+
+#undef UE_API

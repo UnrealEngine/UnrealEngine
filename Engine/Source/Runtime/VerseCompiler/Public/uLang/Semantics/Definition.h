@@ -10,6 +10,8 @@
 #include "uLang/Semantics/VisitStamp.h"
 #include "uLang/Semantics/AccessLevel.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 class CScope;
@@ -123,7 +125,7 @@ using CAstNodeRef = TAstNodeRef<CExpressionBase>;
 /**
  * The base class of scoped definitions.
  */
-class VERSECOMPILER_API CDefinition : public CAttributable, public CNamed, public TAstNodeRef<CExpressionBase>, public CSharedMix
+class CDefinition : public CAttributable, public CNamed, public TAstNodeRef<CExpressionBase>, public CSharedMix
 {
 public:
 
@@ -144,9 +146,9 @@ public:
     // If the definition overrides via an explicit qualifier, this is the qualifier type
     SQualifier _Qualifier;
 
-    CDefinition(EKind Kind, CScope& EnclosingScope, const CSymbol& Name);
+    UE_API CDefinition(EKind Kind, CScope& EnclosingScope, const CSymbol& Name);
 
-    ~CDefinition();
+    UE_API ~CDefinition();
 
     // If this definition has the given visit stamp, return false.
     // Otherwise, mark this definition *and all definitions it overrides* with the visit stamp and
@@ -209,7 +211,7 @@ public:
     }
 
     // As above but will stop before interface.
-    const CDefinition& GetBaseClassOverriddenDefinition() const;
+    UE_API const CDefinition& GetBaseClassOverriddenDefinition() const;
 
     const CDefinition* GetPrototypeDefinition() const { return _PrototypeDefinition; }
 
@@ -235,28 +237,28 @@ public:
     const TOptional<SAccessLevel>& SelfAccessLevel() const { return _PrototypeDefinition->_AccessLevel; }
     // This is the true AccessLevel of this definition. This is what you want to use most of the time when checking if
     // it's accessible.
-    SAccessLevel DerivedAccessLevel() const;
+    UE_API SAccessLevel DerivedAccessLevel() const;
 
     // Returns whether this is a member of some instantiated type like a class or interface.
-    bool IsInstanceMember() const;
+    UE_API bool IsInstanceMember() const;
 
     // Returns whether this definition has the deprecated attribute.
-    bool IsDeprecated() const;
+    UE_API bool IsDeprecated() const;
 
     // Returns whether this definition has the experimental attribute.
-    bool IsExperimental() const;
+    UE_API bool IsExperimental() const;
 
     // Returns whether this is a final field of an inheritable type like a class or interface.
-    bool IsFinal() const;
+    UE_API bool IsFinal() const;
 
     // If the definition is native, returns the native specifier expression.
-    const CExpressionBase* GetNativeSpecifierExpression() const;
+    UE_API const CExpressionBase* GetNativeSpecifierExpression() const;
 
     // Returns whether this is a native definition.
-    bool IsNative() const;
+    UE_API bool IsNative() const;
 
     // Returns whether this is a built-in definition.
-    bool IsBuiltIn() const;
+    UE_API bool IsBuiltIn() const;
 
     // If this definition has a corresponding scope, yield it.
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const { return nullptr; }
@@ -282,7 +284,7 @@ public:
         return *GetBaseOverriddenDefinition().GetPrototypeDefinition();
     }
 
-    bool IsAccessibleFrom(const CScope&) const;
+    UE_API bool IsAccessibleFrom(const CScope&) const;
 
     virtual bool IsPersistenceCompatConstraint() const = 0;
 
@@ -297,10 +299,10 @@ public:
 
     // Find a definition that corresponds to the nearest enclosing scope with a corresponding definition.
     // If there is none, returns nullptr.
-    const CDefinition* GetEnclosingDefinition() const;
+    UE_API const CDefinition* GetEnclosingDefinition() const;
 
     /// Determines the qualifier for this definition, even if not explicitly specified (from the original source).
-    SQualifier GetImplicitQualifier() const;
+    UE_API SQualifier GetImplicitQualifier() const;
 
 protected:
 
@@ -360,3 +362,5 @@ TDefinition const& CDefinition::AsChecked() const
 }
 
 }  // namespace uLang
+
+#undef UE_API

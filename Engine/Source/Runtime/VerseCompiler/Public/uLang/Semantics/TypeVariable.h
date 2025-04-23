@@ -17,7 +17,7 @@ namespace uLang
 class CDataDefinition;
 class CExprDefinition;
 
-class VERSECOMPILER_API CTypeVariable : public CDefinition, public CNominalType
+class CTypeVariable : public CDefinition, public CNominalType
 {
 public:
     static const CDefinition::EKind StaticDefinitionKind = CDefinition::EKind::TypeVariable;

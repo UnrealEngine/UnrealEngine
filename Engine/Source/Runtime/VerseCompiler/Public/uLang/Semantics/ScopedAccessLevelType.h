@@ -6,6 +6,8 @@
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/SemanticClass.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
     class CScopedAccessLevelDefinition;
@@ -18,21 +20,23 @@ namespace uLang
     // HACK! CClass expects its associated definition to be a CClassDefinition type, so our CScopedAccessLevelDefinition also needs to be a CClassDefinition type
     // HACK! Ordinarily, we could just use CClassDefinition directly without this extra child type, except the CClassDefinition linkage to the AST demands
     // HACK! that the CExpr* type be CExprClassDefinition even though it ultimately relaxes to CExpressionBase.
-    class VERSECOMPILER_API CScopedAccessLevelDefinition : public CClassDefinition
+    class CScopedAccessLevelDefinition : public CClassDefinition
     {
     public:
-        CScopedAccessLevelDefinition(TOptional<CSymbol> ClassName, CScope& EnclosingScope);
+        UE_API CScopedAccessLevelDefinition(TOptional<CSymbol> ClassName, CScope& EnclosingScope);
 
         TArray<const CScope*> _Scopes;
         bool _IsAnonymous;
 
         // CDefinition interface glue.
-        void SetAstNode(CExprScopedAccessLevelDefinition* AstNode);
-        CExprScopedAccessLevelDefinition* GetAstNode() const;
+        UE_API void SetAstNode(CExprScopedAccessLevelDefinition* AstNode);
+        UE_API CExprScopedAccessLevelDefinition* GetAstNode() const;
 
-        void SetIrNode(CExprScopedAccessLevelDefinition* AstNode);
-        CExprScopedAccessLevelDefinition* GetIrNode(bool bForce = false) const;
+        UE_API void SetIrNode(CExprScopedAccessLevelDefinition* AstNode);
+        UE_API CExprScopedAccessLevelDefinition* GetIrNode(bool bForce = false) const;
 
-        virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;
+        UE_API virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;
     };
 }
+
+#undef UE_API

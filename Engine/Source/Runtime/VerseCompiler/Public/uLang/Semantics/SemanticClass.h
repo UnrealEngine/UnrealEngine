@@ -17,6 +17,8 @@
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/Semantics/VisitStamp.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 
@@ -27,7 +29,7 @@ class CClassDefinition;
  *  Class defining a class instance / object
  *  [Might break off CStructType to differentiate stack based types.]
  **/
-class VERSECOMPILER_API CClass : public CNominalType, public CLogicalScope
+class CClass : public CNominalType, public CLogicalScope
 {
 public:
     static const ETypeKind StaticTypeKind = ETypeKind::Class;
@@ -67,7 +69,7 @@ public:
     // Methods
 
     // Construct a generalized positive class
-    CClass(
+    UE_API CClass(
         CClassDefinition*,
         CScope& EnclosingScope,
         CClass* Superclass = nullptr,
@@ -76,7 +78,7 @@ public:
         SEffectSet ConstructorEffects = EffectSets::ClassAndInterfaceDefault);
 
     // Construct a positive class instantiation
-    CClass(
+    UE_API CClass(
         CScope* ParentScope,
         CClassDefinition*,
         EStructOrClass,
@@ -87,13 +89,13 @@ public:
         TArray<STypeVariableSubstitution>);
 
     // Construct a negative class from a positive class
-    explicit CClass(CClass* PositiveClass);
+    UE_API explicit CClass(CClass* PositiveClass);
 
     using CTypeBase::GetProgram;
 
-    const CTypeType* GetTypeType() const;
+    UE_API const CTypeType* GetTypeType() const;
 
-    void SetSuperclass(CClass* SuperClass);
+    UE_API void SetSuperclass(CClass* SuperClass);
 
     /// Determine if current class is the same class or a subclass of the specified `Class`
     bool IsClass(const CClass& Class) const;
@@ -105,56 +107,56 @@ public:
     bool IsSuperclassOf(const CClass& Subclass) const;
 
     /// Determine if current class implements `Interface`
-    bool ImplementsInterface(const CInterface& Interface) const;
+    UE_API bool ImplementsInterface(const CInterface& Interface) const;
 
     /// Is this class a struct?
     bool IsStruct() const { return _StructOrClass == EStructOrClass::Struct; }
 
     bool IsNative() const { return Definition()->IsNative(); }
 
-    bool IsAbstract() const;
+    UE_API bool IsAbstract() const;
 
-    bool IsPersistent() const;
+    UE_API bool IsPersistent() const;
 
-    bool IsUnique() const;
+    UE_API bool IsUnique() const;
 
     /// Does this class hold a concrete attribute?
-    bool HasConcreteAttribute() const;
+    UE_API bool HasConcreteAttribute() const;
 
     /// Return first class in the inheritance chain that contains the concrete attribute or null
-    const CClass* FindConcreteBase() const;
+    UE_API const CClass* FindConcreteBase() const;
 
     /// Return topmost class in the inheritance chain that contains the concrete attribute or null
-    const CClass* FindInitialConcreteBase() const;
+    UE_API const CClass* FindInitialConcreteBase() const;
 
     /// Is this class concrete either by having a concrete attribute or inheriting one
     bool IsConcrete() const { return FindConcreteBase() != nullptr; }
 
     /// Does this class hold a castable attribute?
-    bool HasCastableAttribute() const;
+    UE_API bool HasCastableAttribute() const;
 
     /// Return first class in the inheritance chain that contains the castable attribute. Otherwise null
-    const CNominalType* FindExplicitlyCastableBase() const;
+    UE_API const CNominalType* FindExplicitlyCastableBase() const;
 
     /// Is this class castable either by having a castable attribute or inheriting one
     bool IsExplicitlyCastable() const { return FindExplicitlyCastableBase() != nullptr; }
 
     /// Does this class hold a <final_super_base> attribute?
-    bool HasFinalSuperBaseAttribute() const;
+    UE_API bool HasFinalSuperBaseAttribute() const;
     
     /// Does this class hold a <final_super> attribute?
-    bool HasFinalSuperAttribute() const;
+    UE_API bool HasFinalSuperAttribute() const;
 
     // CScope interface
     virtual CSymbol GetScopeName() const override { return Definition()->GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }
     virtual const CDefinition* ScopeAsDefinition() const override { return Definition(); }
-    virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
-    virtual void CreateNegativeDataDefinition(const CDataDefinition& PositiveDataDefinition) const override;
-    virtual void CreateNegativeFunction(const CFunction& PositiveFunction) const override;
+    UE_API virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
+    UE_API virtual void CreateNegativeDataDefinition(const CDataDefinition& PositiveDataDefinition) const override;
+    UE_API virtual void CreateNegativeFunction(const CFunction& PositiveFunction) const override;
 
     // CLogicalScope interface.
-    virtual SmallDefinitionArray FindDefinitions(
+    UE_API virtual SmallDefinitionArray FindDefinitions(
         const CSymbol& Name,
         EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
         const SQualifier& Qualifier = SQualifier::Unknown(),
@@ -162,11 +164,11 @@ public:
         VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
 
     // CTypeBase interface.
-    virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;
-    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier = SQualifier::Unknown(), const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
-    virtual EComparability GetComparability() const override;
-    EComparability GetComparability(VisitStampType) const;
-    bool IsPersistable() const override;
+    UE_API virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;
+    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier = SQualifier::Unknown(), const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    UE_API virtual EComparability GetComparability() const override;
+    UE_API EComparability GetComparability(VisitStampType) const;
+    UE_API bool IsPersistable() const override;
     virtual void SetRevision(SemanticRevision Revision) override;
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return !IsStruct(); }
@@ -188,7 +190,7 @@ public:
     }
 
     bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
-    void AddAttribute(SAttribute) const;
+    UE_API void AddAttribute(SAttribute) const;
     TOptional<SAttribute> FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
     bool HasCyclesBroken() const;
     bool IsParametric() const
@@ -197,7 +199,7 @@ public:
     }
 };  // CClass
 
-class VERSECOMPILER_API CClassDefinition : public CDefinition, public CClass
+class CClassDefinition : public CDefinition, public CClass
 {
 public:
     CAttributable _EffectAttributable;
@@ -222,20 +224,20 @@ public:
     }
 
     // CDefinition interface.
-    void SetAstNode(CExprClassDefinition* AstNode);
-    CExprClassDefinition* GetAstNode() const;
+    UE_API void SetAstNode(CExprClassDefinition* AstNode);
+    UE_API CExprClassDefinition* GetAstNode() const;
 
-    void SetIrNode(CExprClassDefinition* AstNode);
-    CExprClassDefinition* GetIrNode(bool bForce = false) const;
+    UE_API void SetIrNode(CExprClassDefinition* AstNode);
+    UE_API CExprClassDefinition* GetIrNode(bool bForce = false) const;
 
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const override { return this; }
 
     virtual bool IsPersistenceCompatConstraint() const override { return IsPersistable(); }
 
-    TArray<TSRef<CExpressionBase>> FindMembersWithPredictsAttribute() const;
+    UE_API TArray<TSRef<CExpressionBase>> FindMembersWithPredictsAttribute() const;
 };
 
-class VERSECOMPILER_API CInstantiatedClass : public CInstantiatedType
+class CInstantiatedClass : public CInstantiatedType
 {
 public:
     CInstantiatedClass(CSemanticProgram& Program, const CClass& Class, ETypePolarity Polarity, TArray<STypeVariableSubstitution> Arguments)
@@ -257,7 +259,7 @@ public:
     }
 
 protected:
-    virtual const CNormalType& CreateNormalType() const override;
+    UE_API virtual const CNormalType& CreateNormalType() const override;
 
 private:
     const CClass* _Class;
@@ -386,3 +388,5 @@ inline bool CClass::HasCyclesBroken() const
 }
 
 }  // namespace uLang
+
+#undef UE_API

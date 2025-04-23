@@ -12,6 +12,8 @@
 #include "uLang/Common/Text/Named.h"
 #include "uLang/Common/Misc/Optional.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 
@@ -68,7 +70,7 @@ enum class EExtensionFieldAccessorKind
  *
  * All sub-expressions have their code text indexes relative to this containing context.
  **/
-class VERSECOMPILER_API CFunction : public CDefinition, public CLogicalScope
+class CFunction : public CDefinition, public CLogicalScope
 {
 public:
     static const CDefinition::EKind StaticDefinitionKind = CDefinition::EKind::Function;
@@ -81,9 +83,9 @@ public:
 
     const CFunctionType* _NegativeType = nullptr;
 
-    CFunction(const int32_t Index, const CSymbol& FunctionName, CScope& EnclosingScope);
+    UE_API CFunction(const int32_t Index, const CSymbol& FunctionName, CScope& EnclosingScope);
 
-    int32_t Index() const;
+    UE_API int32_t Index() const;
 
     //~ Begin CScope interface
     virtual CSymbol GetScopeName() const override { return CNamed::GetName(); }
@@ -121,14 +123,14 @@ public:
         return *I;
     }
 
-    void SetSignature(SSignature&& Signature, SemanticRevision NextRevision);
-    void MapSignature(const CFunctionType& FuncType, SemanticRevision NextRevision);
+    UE_API void SetSignature(SSignature&& Signature, SemanticRevision NextRevision);
+    UE_API void MapSignature(const CFunctionType& FuncType, SemanticRevision NextRevision);
 
     TSPtr<CExpressionBase> GetBodyAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");  return GetAstNode() ? GetAstNode()->Value() : nullptr; }
 
-    TSPtr<CExprClassDefinition> GetBodyClassDefinitionAst() const;
+    UE_API TSPtr<CExprClassDefinition> GetBodyClassDefinitionAst() const;
 
-    TSPtr<CExprInterfaceDefinition> GetBodyInterfaceDefinitionAst() const;
+    UE_API TSPtr<CExprInterfaceDefinition> GetBodyInterfaceDefinitionAst() const;
 
     TSPtr<CExpressionBase> GetReturnTypeAst() const { ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");  return GetAstNode() ? GetAstNode()->ValueDomain() : nullptr; }
     
@@ -136,9 +138,9 @@ public:
 
     CExpressionBase* GetBodyIr() const { return GetIrNode()->Value(); }
 
-    CExprClassDefinition* GetBodyClassDefinitionIr() const;
+    UE_API CExprClassDefinition* GetBodyClassDefinitionIr() const;
 
-    CExprInterfaceDefinition* GetBodyInterfaceDefinitionIr() const;
+    UE_API CExprInterfaceDefinition* GetBodyInterfaceDefinitionIr() const;
 
     CExpressionBase* GetReturnTypeIr() const { return GetIrNode()->ValueDomain(); }
 
@@ -154,15 +156,15 @@ public:
         * @TODO: SOL-1567, we should never need to explicitly query for a function's class, when 
         *        functions could belong to a module, interface, other function etc.
         */
-    TOptional<const CClass*> GetMaybeClassScope() const;
-    TOptional<const CModule*> GetMaybeModuleScope() const;
-    TOptional<const CNominalType*> GetMaybeContextType() const;
+    UE_API TOptional<const CClass*> GetMaybeClassScope() const;
+    UE_API TOptional<const CModule*> GetMaybeModuleScope() const;
+    UE_API TOptional<const CNominalType*> GetMaybeContextType() const;
 
     /** Returns a decorated name for this function that includes its signature, for use in overloading. */
-    CUTF8String GetDecoratedName(uint16_t StrFlags = uint16_t(EFunctionStringFlag::QualifiedVersion2)) const;
+    UE_API CUTF8String GetDecoratedName(uint16_t StrFlags = uint16_t(EFunctionStringFlag::QualifiedVersion2)) const;
 
     /* Returns the qualifier in canonical form */
-    CUTF8String GetQualifier() const;
+    UE_API CUTF8String GetQualifier() const;
 
     void MarkCoercion(const CFunction& CoercedFrom) { _CoercedOriginalFunction = &CoercedFrom; }
 
@@ -172,20 +174,20 @@ public:
 
     bool IsCoercedOverride() const { return _bCoercedOverride; }
 
-    bool HasImplementation() const;
-    bool IsNative() const;
+    UE_API bool HasImplementation() const;
+    UE_API bool IsNative() const;
 
-    bool IsConstructor() const;
+    UE_API bool IsConstructor() const;
 
     // CDefinition interface.
     void SetPrototypeDefinition(const CFunction& PrototypeDefinition) { CDefinition::SetPrototypeDefinition(PrototypeDefinition); }
     const CFunction* GetPrototypeDefinition() const { return static_cast<const CFunction*>(CDefinition::GetPrototypeDefinition()); }
 
-    void SetAstNode(CExprFunctionDefinition* AstNode);
-    CExprFunctionDefinition* GetAstNode() const;
+    UE_API void SetAstNode(CExprFunctionDefinition* AstNode);
+    UE_API CExprFunctionDefinition* GetAstNode() const;
 
-    void SetIrNode(CExprFunctionDefinition* AstNode);
-    CExprFunctionDefinition* GetIrNode(bool bForce = false) const;
+    UE_API void SetIrNode(CExprFunctionDefinition* AstNode);
+    UE_API CExprFunctionDefinition* GetIrNode(bool bForce = false) const;
 
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const override { return this; }
 
@@ -193,7 +195,7 @@ public:
 
     mutable bool _bIsAccessorOfSomeClassVar = false; // HACK: using mutable here to set this after the fact
 
-    bool CanBeCalledFromPredicts() const;
+    UE_API bool CanBeCalledFromPredicts() const;
 
 private:
     const int32_t _Index;
@@ -215,3 +217,5 @@ private:
 };
 
 }  // namespace uLang
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "uLang/Common/Containers/SharedPointerArray.h"
 #include "uLang/Common/Text/UTF8String.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 class CClass;
@@ -45,31 +47,31 @@ TIterator FindAttributeHack(TIterator First, TIterator Last, const ClassOrFuncti
 }
 
 /// Base class for everything that can have attributes attached to it (classes, expressions, etc.)
-class VERSECOMPILER_API CAttributable
+class CAttributable
 {
 public:
     TArray<SAttribute> _Attributes;
 
     bool HasAttributes() const { return _Attributes.Num() > 0; }
-    bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
-    int32_t GetAttributeClassCount(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API int32_t GetAttributeClassCount(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
-    TArray<const CExpressionBase*> GetAttributesWithAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API TArray<const CExpressionBase*> GetAttributesWithAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
-    const CExpressionBase* FindAttributeExpr(const CClass* AttributeClass, const CSemanticProgram& Program) const;
-    const TArray<CExpressionBase*> FindAttributeExprs(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API const CExpressionBase* FindAttributeExpr(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API const TArray<CExpressionBase*> FindAttributeExprs(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
-    TOptional<SAttribute> FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
-    TArray<SAttribute> FindAttributes(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API TOptional<SAttribute> FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API TArray<SAttribute> FindAttributes(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
-    void AddAttributeClass(const CClass* AttributeClass);
-    void AddAttribute(SAttribute Attribute);
-    void RemoveAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program);
+    UE_API void AddAttributeClass(const CClass* AttributeClass);
+    UE_API void AddAttribute(SAttribute Attribute);
+    UE_API void RemoveAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program);
 
     // @HACK: SOL-972, We need full proper support for compile-time evaluation of attribute types
-    TOptional<CUTF8String> GetAttributeTextValue(const CClass* AttributeClass, const CSemanticProgram& Program) const;
-    static TOptional<CUTF8String> GetAttributeTextValue(const TArray<SAttribute>& Attributes, const CClass* AttributeClass, const CSemanticProgram& Program);
+    UE_API TOptional<CUTF8String> GetAttributeTextValue(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    static UE_API TOptional<CUTF8String> GetAttributeTextValue(const TArray<SAttribute>& Attributes, const CClass* AttributeClass, const CSemanticProgram& Program);
 
     // Specifies the attribute scope for expressions (e.g. should only respect class-scoped attributes, etc.)
     enum class EAttributableScope : uint8_t
@@ -94,11 +96,13 @@ public:
     CAttributable& operator=(const CAttributable& Other) = delete;
     CAttributable& operator=(CAttributable&& Other) = delete;
 
-    bool HasAttributeClassHack(const CClass* AttributeClass, const CSemanticProgram&) const;
-    bool HasAttributeFunctionHack(const CFunction* AttributeFunction, const CSemanticProgram&) const;
+    UE_API bool HasAttributeClassHack(const CClass* AttributeClass, const CSemanticProgram&) const;
+    UE_API bool HasAttributeFunctionHack(const CFunction* AttributeFunction, const CSemanticProgram&) const;
 
 private:
-    TOptional<int32_t> FindAttributeImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const;
-    TArray<int32_t> FindAttributesImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API TOptional<int32_t> FindAttributeImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API TArray<int32_t> FindAttributesImpl(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 };
 }
+
+#undef UE_API

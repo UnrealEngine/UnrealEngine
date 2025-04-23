@@ -16,10 +16,12 @@
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/VisitStamp.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 /** A interface: a named set of function signatures that can be implemented for other types. */
-class VERSECOMPILER_API CInterface : public CDefinition, public CNominalType, public CLogicalScope
+class CInterface : public CDefinition, public CNominalType, public CLogicalScope
 {
 public:
     static const ETypeKind StaticTypeKind = ETypeKind::Interface;
@@ -70,7 +72,7 @@ public:
     }
 
     // Construct a negative interface from a positive interface
-    explicit CInterface(CInterface* PositiveInterface);
+    UE_API explicit CInterface(CInterface* PositiveInterface);
 
     SAccessLevel DerivedConstructorAccessLevel() const
     {
@@ -80,10 +82,10 @@ public:
     using CTypeBase::GetProgram;
 
     // CTypeBase interface.
-    virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;
-    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier = SQualifier::Unknown(), const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
-    virtual EComparability GetComparability() const override;
-    EComparability GetComparability(VisitStampType) const;
+    UE_API virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;
+    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier = SQualifier::Unknown(), const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    UE_API virtual EComparability GetComparability() const override;
+    UE_API EComparability GetComparability(VisitStampType) const;
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return !IsParametric(); }
 
@@ -91,10 +93,10 @@ public:
     virtual CSymbol GetScopeName() const override { return CNamed::GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }
     virtual const CDefinition* ScopeAsDefinition() const override { return this; }
-    virtual void CreateNegativeFunction(const CFunction& PositiveFunction) const override;
+    UE_API virtual void CreateNegativeFunction(const CFunction& PositiveFunction) const override;
 
     // CLogicalScope interface.
-    virtual SmallDefinitionArray FindDefinitions(
+    UE_API virtual SmallDefinitionArray FindDefinitions(
         const CSymbol& Name,
         EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
         const SQualifier& Qualifier = SQualifier::Unknown(),
@@ -122,25 +124,25 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return false; }
 
-    bool IsUnique() const;
+    UE_API bool IsUnique() const;
 
     /// Does this interface hold a castable attribute?
-    bool HasCastableAttribute() const;
+    UE_API bool HasCastableAttribute() const;
 
     /// Return first class in the inheritance chain that contains the castable attribute. Otherwise null
-    const CNominalType* FindExplicitlyCastableBase() const;
+    UE_API const CNominalType* FindExplicitlyCastableBase() const;
 
     /// Is this interface castable either by having a castable attribute or inheriting one
     bool IsExplicitlyCastable() const { return FindExplicitlyCastableBase() != nullptr; }
 
     /// Does this interface hold a <final_super_base> attribute?
-    bool HasFinalSuperBaseAttribute() const;
+    UE_API bool HasFinalSuperBaseAttribute() const;
 
     /// Determine if current interface is the same interface or a sub interface of the specified `Interface`
-    bool IsInterface(const CInterface& Interface) const;
+    UE_API bool IsInterface(const CInterface& Interface) const;
 };
 
-class VERSECOMPILER_API CInstantiatedInterface : public CInstantiatedType
+class CInstantiatedInterface : public CInstantiatedType
 {
 public:
     CInstantiatedInterface(CSemanticProgram& Program, const CInterface& Interface, ETypePolarity Polarity, TArray<STypeVariableSubstitution> Arguments)
@@ -152,7 +154,7 @@ public:
     virtual bool CanBeCustomAccessorDataType() const override { return false; };
 
 protected:
-    virtual const CNormalType& CreateNormalType() const override;
+    UE_API virtual const CNormalType& CreateNormalType() const override;
 
 private:
     const CInterface* _Interface;
@@ -192,3 +194,5 @@ VERSECOMPILER_API void SetNegativeInterfaceMemberDefinitionTypes(const CInterfac
 
 VERSECOMPILER_API void SetNegativeMemberDefinitionType(CFunction& NegativeFunction, const CFunction& PositiveFunction);
 }
+
+#undef UE_API

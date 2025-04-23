@@ -10,6 +10,8 @@
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/Map.h"
 
+#define UE_API VERSECOMPILER_API
+
 namespace uLang
 {
 class CExprDefinition;
@@ -35,7 +37,7 @@ struct SClassVarAccessorFunctions
 /**
  *  Joining structure, making data-members attributable.
  **/
-class VERSECOMPILER_API CDataDefinition : public CDefinition
+class CDataDefinition : public CDefinition
 {
 public:
     static const CDefinition::EKind StaticDefinitionKind = CDefinition::EKind::Data;
@@ -65,16 +67,16 @@ public:
     void SetPrototypeDefinition(const CDataDefinition& PrototypeDefinition) { CDefinition::SetPrototypeDefinition(PrototypeDefinition); }
     const CDataDefinition* GetPrototypeDefinition() const { return static_cast<const CDataDefinition*>(CDefinition::GetPrototypeDefinition()); }
 
-    void SetAstNode(CExprDefinition* AstNode);
-    CExprDefinition* GetAstNode() const;
+    UE_API void SetAstNode(CExprDefinition* AstNode);
+    UE_API CExprDefinition* GetAstNode() const;
 
-    void SetIrNode(CExprDefinition* AstNode);
-    CExprDefinition* GetIrNode(bool bForce = false) const;
+    UE_API void SetIrNode(CExprDefinition* AstNode);
+    UE_API CExprDefinition* GetIrNode(bool bForce = false) const;
 
     void             SetType(const CTypeBase* Type) { _Type = Type; }
     const CTypeBase* GetType() const { return _Type; }
 
-    CUTF8String GetScopePath(uLang::UTF8Char SeparatorChar = '.', CScope::EPathMode Mode = CScope::EPathMode::Default) const;
+    UE_API CUTF8String GetScopePath(uLang::UTF8Char SeparatorChar = '.', CScope::EPathMode Mode = CScope::EPathMode::Default) const;
 
     void SetOverriddenDefinition(const CDataDefinition& OverriddenDefinition) { CDefinition::SetOverriddenDefinition(OverriddenDefinition); }
     const CDataDefinition* GetOverriddenDefinition() const
@@ -127,25 +129,25 @@ public:
         return GetDefinitionAccessibilityRoot().AsChecked<CDataDefinition>().SelfVarAccessLevel().Get(DefaultVarAccessLevelKind);
     }
 
-    bool IsVarWritableFrom(const CScope&) const;
+    UE_API bool IsVarWritableFrom(const CScope&) const;
 
     const CDataDefinition& GetDefinitionVarAccessibilityRoot() const
     {
         return GetDefinitionAccessibilityRoot().AsChecked<CDataDefinition>();
     }
 
-    bool IsModuleScopedVar() const;
+    UE_API bool IsModuleScopedVar() const;
 
-    void MarkPersistenceCompatConstraint() const;
+    UE_API void MarkPersistenceCompatConstraint() const;
 
-    virtual bool IsPersistenceCompatConstraint() const override;
+    UE_API virtual bool IsPersistenceCompatConstraint() const override;
 
     SClassVarAccessorFunctions _OptionalAccessors;
-    bool CanHaveCustomAccessors() const;
-    bool HasCustomAccessors() const;
+    UE_API bool CanHaveCustomAccessors() const;
+    UE_API bool HasCustomAccessors() const;
 
-    bool HasPredictsAttribute() const;
-    bool CanBeAccessedFromPredicts() const;
+    UE_API bool HasPredictsAttribute() const;
+    UE_API bool CanBeAccessedFromPredicts() const;
 
     // Used for default value of data definitions in interfaces.
     TSPtr<CExpressionBase> DefaultValue;
@@ -158,3 +160,5 @@ private:
 };
 
 }  // namespace uLang
+
+#undef UE_API
