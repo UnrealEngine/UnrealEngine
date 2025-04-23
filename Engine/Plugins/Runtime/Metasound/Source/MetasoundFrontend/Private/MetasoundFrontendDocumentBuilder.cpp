@@ -3335,7 +3335,10 @@ void FMetaSoundFrontendDocumentBuilder::InitDocument(const FMetasoundFrontendDoc
 	else
 	{
 		// 1a. Initialize class using default data
-		Document.RootGraph.InitDefaultGraphPage();
+		if (Document.RootGraph.GetConstGraphPages().IsEmpty())
+		{
+			Document.RootGraph.InitDefaultGraphPage();
+		}
 		FMetasoundFrontendClassMetadata& ClassMetadata = Document.RootGraph.Metadata;
 		InitGraphClassMetadata(Document.RootGraph.Metadata, bResetVersion, InNewClassName);
 

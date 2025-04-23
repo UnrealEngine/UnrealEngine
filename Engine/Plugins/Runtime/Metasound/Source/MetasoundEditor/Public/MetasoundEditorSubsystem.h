@@ -78,8 +78,10 @@ public:
 		UPARAM(DisplayName = "Location") const FVector2D& InLocation,
 		EMetaSoundBuilderResult& OutResult);
 
-	// Initialize the UObject asset, with an optional MetaSound to be referenced if the asset is a preset
-	void InitAsset(UObject& InNewMetaSound, UObject* InReferencedMetaSound = nullptr);
+	// Initialize the UObject asset
+	// with an optional MetaSound to be referenced if the asset is a preset
+	// and optionally clearing the existing MetaSound document (for the case of duplicated assets) 
+	void InitAsset(UObject& InNewMetaSound, UObject* InReferencedMetaSound = nullptr, const bool bClearDocument = false);
 
 	UE_DEPRECATED(5.5, "EdGraph is now transiently generated and privately managed for asset editor use only.")
 	void InitEdGraph(UObject& InMetaSound);

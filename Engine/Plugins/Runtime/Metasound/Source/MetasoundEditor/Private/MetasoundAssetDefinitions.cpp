@@ -400,19 +400,19 @@ namespace MenuExtension_MetaSoundSourceTemplate
 
 				IAssetTools::Get().CreateUniqueAssetName(ReferencedMetaSound->GetOutermost()->GetName(), TEXT("_Preset"), PackagePath, AssetName);
 
-				UMetaSoundBaseFactory* Factory = NewObject<TFactoryClass>();
-				Factory->ReferencedMetaSoundObject = ReferencedMetaSound;
-
-				UObject* NewMetaSound = IAssetTools::Get().CreateAssetWithDialog(AssetName, FPackageName::GetLongPackagePath(PackagePath), Factory->GetSupportedClass(), Factory);
-
+				// Duplicate asset to preserve properties from referenced asset (ex. quality settings, soundwave properties)
+				UObject* NewMetaSound = IAssetTools::Get().DuplicateAssetWithDialogAndTitle(AssetName, FPackageName::GetLongPackagePath(PackagePath), ReferencedMetaSound, LOCTEXT("CreateMetaSoundPresetTitle", "Create MetaSound Preset"));
+				
 				if (NewMetaSound)
 				{
+					UMetaSoundEditorSubsystem::GetChecked().InitAsset(*NewMetaSound, ReferencedMetaSound, /*bClearDocument=*/true);
+
 					FGraphBuilder::RegisterGraphWithFrontend(*NewMetaSound);
 					ObjectsToSync.Add(NewMetaSound);
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("Error creating new asset with factory '%s' when creating preset '%s' or asset creation was canceled by user."), *Factory->GetName(), *AssetName);
+					UE_LOG(LogMetaSound, Display, TEXT("Error creating new asset when creating preset '%s' or asset creation was canceled by user."), *AssetName);
 				}
 			}
 
