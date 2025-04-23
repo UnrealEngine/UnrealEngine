@@ -22,6 +22,7 @@ void FAnimNextAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 
 	Builder.RouteEvent(RouteId_Module, "AnimNext", "Instance");
 	Builder.RouteEvent(RouteId_InstanceVariables, "AnimNext", "InstanceVariables");
+	Builder.RouteEvent(RouteId_InstanceVariableDescriptions, "AnimNext", "InstanceVariableDescriptions");
 }
 
 bool FAnimNextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -47,10 +48,18 @@ bool FAnimNextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 			uint64 ModuleInstanceId = EventData.GetValue<uint64>("InstanceId");
 			uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 			double RecordingTime = EventData.GetValue<double>("RecordingTime");
-
+			uint32 VariableDescHash = EventData.GetValue<uint32>("VariableDescriptionHash");
 			TArrayView<const uint8> VariableData = EventData.GetArrayView<uint8>("VariableData");
 
-			Provider.AppendVariables(Context.EventTime.AsSeconds(Cycle), RecordingTime, ModuleInstanceId, VariableData);
+			Provider.AppendVariables(Context.EventTime.AsSeconds(Cycle), RecordingTime, ModuleInstanceId, VariableDescHash, VariableData);
+			break;
+		}
+		case RouteId_InstanceVariableDescriptions:
+		{
+			uint32 VariableDescHash = EventData.GetValue<uint32>("VariableDescriptionHash");
+			TArrayView<const uint8> VariableDescData = EventData.GetArrayView<uint8>("VariableDescriptionData");
+
+			Provider.AppendVariableDescriptions(VariableDescHash, VariableDescData);
 			break;
 		}
 	}

@@ -21,6 +21,7 @@ private:
 	{
 		RouteId_Module,
 		RouteId_InstanceVariables,
+		RouteId_InstanceVariableDescriptions
 	};
 
 	TraceServices::IAnalysisSession& Session;

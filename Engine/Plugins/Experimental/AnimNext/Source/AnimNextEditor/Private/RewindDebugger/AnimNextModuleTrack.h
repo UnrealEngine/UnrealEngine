@@ -54,8 +54,10 @@ private:
 	double PreviousScrubTime = -1.0;
 	TWeakObjectPtr<UPropertyBagDetailsObject> DetailsObjectWeakPtr;
 	TSharedPtr<SEventTimelineView::FTimelineEventData> ExistenceRange;
+	mutable FText DisplayNameCache;
 
 	TArray<TSharedPtr<FAnimNextModuleTrack>> Children;
+	TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
 };
 
 

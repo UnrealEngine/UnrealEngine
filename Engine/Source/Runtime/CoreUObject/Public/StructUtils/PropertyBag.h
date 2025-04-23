@@ -48,6 +48,11 @@ enum class EPropertyBagContainerType : uint8
 	Count UMETA(Hidden)
 };
 
+namespace FPropertyBagCustomVersion
+{
+	COREUOBJECT_API extern const FGuid GUID;
+}
+
 /** Helper to manage container types, with nested container support. */
 USTRUCT()
 struct FPropertyBagContainerTypes
@@ -293,6 +298,14 @@ struct FPropertyBagPropertyDesc
 
 	/** @return true if the property bag's unique IDs match */
 	UE_API bool operator==(const FPropertyBagPropertyDesc& OtherDesc) const;
+
+	/**
+	 * Serializes a PropertyBagPropertyDesc from or into an archive.
+	 *
+	 * @param Ar The archive to serialize from or into.
+	 * @param FPropertyBagPropertyDesc The PropertyBagPropertyDesc to serialize.
+	 */
+	 UE_API friend FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDesc& Desc);
 
 	/** Pointer to object that defines the Enum, Struct, or Class. */
 	UPROPERTY(EditAnywhere, Category="Default")

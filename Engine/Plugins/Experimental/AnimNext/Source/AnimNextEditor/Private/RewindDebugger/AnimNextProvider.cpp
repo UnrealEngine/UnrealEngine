@@ -28,9 +28,12 @@ void FAnimNextProvider::AppendInstance(uint64 InstanceId, uint64 HostInstanceId,
 	Data->AssetId = AssetId;
 
 	DataInterfaceData.Add(InstanceId, Data);
+	
+	TArray<TSharedRef<FDataInterfaceData>>& ChildList = HostToChildDataMap.FindOrAdd(HostInstanceId);
+	ChildList.AddUnique(Data);
 }
 
-void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime, uint64 DataInterfaceId, const TArrayView<const uint8>& VariableData)
+void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime, uint64 DataInterfaceId, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData)
 {
 	Session.WriteAccessCheck();
 	
@@ -38,7 +41,7 @@ void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime
 	{
 		if (!VariableData.IsEmpty())
 		{
-			(*Data)->VariablesTimeline.AppendEvent(ProfileTime, TArray<uint8>(VariableData));
+			(*Data)->VariablesTimeline.AppendEvent(ProfileTime, FPropertyVariableData(PropertyDescriptionHash, VariableData));
 		}
 		(*Data)->EndTime = RecordingTime;
 		if ((*Data)->StartTime < 0)
@@ -47,6 +50,20 @@ void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime
 		}
 	}
 }
+
+void FAnimNextProvider::AppendVariableDescriptions(uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableDescriptionData)
+{
+	Session.WriteAccessCheck();
+	
+	if (HashToPropertyDescriptionDataMap.Contains(PropertyDescriptionHash) == false)
+	{
+		if (!VariableDescriptionData.IsEmpty())
+		{
+			HashToPropertyDescriptionDataMap.Add(PropertyDescriptionHash, FPropertyDescriptionData(VariableDescriptionData));
+		}
+	}
+}
+
 
 bool FAnimNextProvider::GetModuleId(uint64 ComponentId, uint64& OutModuleId) const
 {
@@ -74,15 +91,15 @@ void FAnimNextProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<
 {
 	Session.ReadAccessCheck();
 
-	for (auto& Data : DataInterfaceData)
+	if (const TArray<TSharedRef<FDataInterfaceData>>* Children = HostToChildDataMap.Find(InstanceId))
 	{
-		const TSharedPtr<FDataInterfaceData>& Instance = Data.Value;
-		
-		if (Instance->HostInstanceId == InstanceId)
+		for (auto Data : *Children)
 		{
-			Callback(*Instance);
+			check (Data->HostInstanceId == InstanceId);
+			Callback(*Data);
 		}
 	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

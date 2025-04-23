@@ -28,7 +28,7 @@ static TAutoConsoleVariable<bool> CVarValidatePropertyBagDescriptionEquality(
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBag)
 
-struct FPropertyBagCustomVersion
+namespace FPropertyBagCustomVersion
 {
 	enum Type
 	{
@@ -44,12 +44,6 @@ struct FPropertyBagCustomVersion
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
 	};
-
-	// The GUID for this custom version number
-	const static FGuid GUID;
-
-private:
-	FPropertyBagCustomVersion() {}
 };
 
 
@@ -1665,7 +1659,7 @@ FPropertyBagPropertyDesc::FPropertyBagPropertyDesc(const FName InName, const FPr
 #endif
 }
 
-static FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDesc& Bag)
+FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDesc& Bag)
 {
 	Ar << Bag.ValueTypeObject;
 	Ar << Bag.ID;

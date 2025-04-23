@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "ObjectTrace.h"
 #include "CoreMinimal.h"
+#include "StructUtils/PropertyBag.h"
 #include "Trace/Trace.h"
 
 #define ANIMNEXT_TRACE_ENABLED (OBJECT_TRACE_ENABLED && !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
@@ -19,9 +20,10 @@ struct FAnimNextGraphInstance;
 
 namespace UE::AnimNext
 {
-
 struct FAnimNextTrace
 {
+	ANIMNEXT_API static const FGuid CustomVersionGUID;
+	
 	ANIMNEXT_API static void Reset();
 	
 	ANIMNEXT_API static void OutputAnimNextInstance(const FAnimNextDataInterfaceInstance* DataInterface, const UObject* OuterObject);
