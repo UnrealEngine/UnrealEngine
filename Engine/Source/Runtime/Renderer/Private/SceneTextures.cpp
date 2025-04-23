@@ -782,7 +782,9 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 #endif
 
 #if SUPPORTS_VISUALIZE_TEXTURE
-	if (GVisualizeTexture.IsRequestedView())
+	// This function can be called for a Custom Render Pass view family.  Skip those, by checking if this is the
+	// main view family (the first view is the same as the first one in "AllViews").
+	if (GVisualizeTexture.IsRequestedView() && ViewFamily.Views[0] == ViewFamily.AllViews[0])
 	{
 		TArray<FIntRect> FamilyViewRects;
 		FamilyViewRects.SetNumUninitialized(ViewFamily.Views.Num());

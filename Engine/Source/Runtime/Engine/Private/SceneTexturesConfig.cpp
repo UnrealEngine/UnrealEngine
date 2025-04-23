@@ -280,7 +280,12 @@ void FSceneTexturesConfig::Init(const FSceneTexturesConfigInitSettings& InitSett
 	ShadingPath				= GetFeatureLevelShadingPath(FeatureLevel);
 	ShaderPlatform			= GetFeatureLevelShaderPlatform(FeatureLevel);
 	Extent					= InitSettings.Extent;
+
+	// Note that the GetDefaultMSAACount call is mirrored in the FSceneRenderer constructor where custom render passes are initialized.
+	// Custom render passes don't support MSAA, and use a different config with MSAA disabled, when its enabled for the main view.  If
+	// this calculation of NumSamples changes, that corresponding code would need to be updated.
 	NumSamples				= GetDefaultMSAACount(FeatureLevel, GDynamicRHI->RHIGetPlatformTextureMaxSampleCount());
+
 	EditorPrimitiveNumSamples = GetEditorPrimitiveNumSamples(FeatureLevel);
 	ColorFormat				= PF_Unknown;
 	ColorClearValue			= FClearValueBinding::Black;

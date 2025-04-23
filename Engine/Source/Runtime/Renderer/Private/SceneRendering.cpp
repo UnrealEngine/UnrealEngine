@@ -2585,6 +2585,11 @@ FViewFamilyInfo::~FViewFamilyInfo()
 	}
 }
 
+FSceneRenderer::FCustomRenderPassInfo::FCustomRenderPassInfo(const FSceneViewFamily::ConstructionValues& CVS)
+	: ViewFamily(CVS)
+{
+}
+
 FSceneRenderer::FCustomRenderPassInfo::FCustomRenderPassInfo(const FSceneViewFamily::ConstructionValues& CVS, const FViewFamilyInfo& MainViewFamily)
 	: ViewFamily(CVS, MainViewFamily)
 {
@@ -2927,11 +2932,34 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		// color where it isn't used, and translucency should be disabled as an unnecessary perf cost.
 		FamilyCVS.EngineShowFlags.SetTranslucency(CustomRenderPass->IsTranslucentIncluded());
 
-		FCustomRenderPassInfo& CustomRenderPassInfo = CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, ViewFamily);
-		CustomRenderPassInfo.CustomRenderPass = CustomRenderPass;
-		CustomRenderPassInfo.ViewFamily.Time = ViewFamily.Time;
-		CustomRenderPassInfo.ViewFamily.SetSceneRenderer(this);
-		CustomRenderPassInfo.ViewFamily.bIsSceneTextureSizedCapture = SceneCaptureUserData.bMainViewResolution;
+		// The GetDefaultMSAACount call below must match the logic that initializes NumSamples in FSceneTexturesConfig::Init.  Downstream
+		// code uses NumSamples to detect MSAA, after the config has been initialized.
+		FCustomRenderPassInfo* CustomRenderPassInfo;
+		if (GetDefaultMSAACount(Scene->GetFeatureLevel(), GDynamicRHI->RHIGetPlatformTextureMaxSampleCount()) > 1)
+		{
+			// If main pass is MSAA, create a view family with its own FSceneTextures, by calling the constructor that doesn't accept another view family.
+			// MSAA isn't supported for custom render passes, so we'll initialize this one without MSAA (see FSceneRenderer::OnRenderBegin, where we set
+			// NumSamples to 1 for Custom Render Pass scene texture configs).  First custom render pass gets its own, subsequent custom render passes share
+			// with the first custom render pass.
+			if (CustomRenderPassInfos.Num() == 0)
+			{
+				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS);
+			}
+			else
+			{
+				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, CustomRenderPassInfos[0].ViewFamily);
+			}
+		}
+		else
+		{
+			// Passing a View Family to the constructor shares its FSceneTextures struct.
+			CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, ViewFamily);
+		}
+
+		CustomRenderPassInfo->CustomRenderPass = CustomRenderPass;
+		CustomRenderPassInfo->ViewFamily.Time = ViewFamily.Time;
+		CustomRenderPassInfo->ViewFamily.SetSceneRenderer(this);
+		CustomRenderPassInfo->ViewFamily.bIsSceneTextureSizedCapture = SceneCaptureUserData.bMainViewResolution;
 
 		FSceneViewInitOptions ViewInitOptions;
 		ViewInitOptions.SceneViewStateInterface = PassInput.ViewStateInterface;
@@ -2940,14 +2968,14 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		ViewInitOptions.ViewRotationMatrix = PassInput.ViewRotationMatrix;
 		ViewInitOptions.ProjectionMatrix = PassInput.ProjectionMatrix;
 		ViewInitOptions.bIsSceneCapture = PassInput.bIsSceneCapture;
-		ViewInitOptions.ViewFamily = &CustomRenderPassInfo.ViewFamily;
+		ViewInitOptions.ViewFamily = &CustomRenderPassInfo->ViewFamily;
 		ViewInitOptions.ViewActor = PassInput.ViewActor;
 		ViewInitOptions.ShowOnlyPrimitives = PassInput.ShowOnlyPrimitives;
 		ViewInitOptions.HiddenPrimitives = PassInput.HiddenPrimitives;
 
 		FSceneView NewView(ViewInitOptions);
-		FViewInfo* ViewInfo = &CustomRenderPassInfo.Views.Emplace_GetRef(&NewView);
-		CustomRenderPassInfo.ViewFamily.Views.Add(ViewInfo);
+		FViewInfo* ViewInfo = &CustomRenderPassInfo->Views.Emplace_GetRef(&NewView);
+		CustomRenderPassInfo->ViewFamily.Views.Add(ViewInfo);
 
 		if (PassInput.bOverridesPostVolumeUserFlags)
 		{
@@ -3902,6 +3930,11 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 				for (FCustomRenderPassInfo& CustomRenderPass : Renderer->CustomRenderPassInfos)
 				{
 					CustomRenderPass.ViewFamily.SceneTexturesConfig = Renderer->ViewFamily.SceneTexturesConfig;
+
+					// Custom Render Passes don't support MSAA.  If MSAA is enabled, the first Custom Render Pass will allocate a separate non-MSAA
+					// FSceneTextures, initialized using this config (see logic in the FSceneRenderer constructor that fills in CustomRenderPassInfos).
+					CustomRenderPass.ViewFamily.SceneTexturesConfig.NumSamples = 1;
+					CustomRenderPass.ViewFamily.SceneTexturesConfig.EditorPrimitiveNumSamples = 1;
 				}
 	
 				Renderer->PrepareViewStateForVisibility(SceneTexturesConfig);
