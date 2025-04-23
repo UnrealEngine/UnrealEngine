@@ -481,7 +481,8 @@ const FPlatformMemoryConstants& FApplePlatformMemory::GetConstants()
 	{
 		// Gather platform memory constants.
 		int64 AvailablePhysical = 0;
-#if PLATFORM_IOS
+		
+#if PLATFORM_IOS && !WITH_IOS_SIMULATOR
 		AvailablePhysical = os_proc_available_memory();
 #else
 		int Mib[] = {CTL_HW, HW_MEMSIZE};
