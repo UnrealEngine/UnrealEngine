@@ -180,7 +180,7 @@ public:
 };
 
 UCLASS(Abstract)
-class UMetaHumanCharacterEditorMeshBlendTool : public UMetaHumanCharacterEditorMeshEditingTool, public IClickBehaviorTarget
+class UMetaHumanCharacterEditorMeshBlendTool : public UMetaHumanCharacterEditorMeshEditingTool
 {
 	GENERATED_BODY()
 
@@ -200,11 +200,6 @@ public:
 	virtual void OnClickPress(const FInputDeviceRay& InClickPos) override;
 	//~End UMeshSurfacePointTool interface
 	
-	//~Begin IClickBehaviorTarget interface
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
-	//~End IClickBehaviorTarget interface
-
 	/** Properties of the Blend Tool. These are displayed in the details panel when the tool is activated. */
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorMeshBlendToolProperties> BlendProperties;
@@ -245,7 +240,4 @@ private:
 	void SetWeightOnPresetMaterials(const TArray<float>& Weights);
 
 	TObjectPtr<UStaticMeshComponent> AncestryCircleComponent;
-
-	/** Component used for blending all regions, outside of region manipulators */
-	TObjectPtr<UStaticMeshComponent> BlendAllRegionsComponent;
 };

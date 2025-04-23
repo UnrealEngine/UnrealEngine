@@ -39,6 +39,9 @@ public:
 
 	void SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget);
 
+	void ClearViewportMessage();
+	void SetViewportMessage(const FText& InText);
+
 private:
 
 	void FocusOnFace(float InDistanceScale, const FVector& InOffset, bool bInInstant);
@@ -58,4 +61,7 @@ private:
 
 	/** Last selected camera framing in viewport. */
 	EMetaHumanCharacterCameraFrame LastSelectedFrame;
+
+	/** Viewport message. */
+	FText ViewportMessage;
 };

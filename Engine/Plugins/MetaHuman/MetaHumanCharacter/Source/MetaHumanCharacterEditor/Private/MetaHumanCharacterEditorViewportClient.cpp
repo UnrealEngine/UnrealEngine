@@ -340,5 +340,25 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			TextItem.Scale = FVector2D(1.5f, 1.5f); 
 			InCanvas->DrawItem(TextItem);
 		}
+
+		if (!ViewportMessage.IsEmpty())
+		{
+			FLinearColor Color = FLinearColor::Gray;
+			const int32 X = 20;
+			const int32 Y = 20;
+
+			FCanvasTextItem TextItem(FVector2D(X, Y), ViewportMessage, GEngine->GetLargeFont(), Color);
+			InCanvas->DrawItem(TextItem);
+		}
 	}
+}
+
+void FMetaHumanCharacterViewportClient::ClearViewportMessage()
+{
+	ViewportMessage = FText();
+}
+
+void FMetaHumanCharacterViewportClient::SetViewportMessage(const FText& InText)
+{
+	ViewportMessage = InText;
 }

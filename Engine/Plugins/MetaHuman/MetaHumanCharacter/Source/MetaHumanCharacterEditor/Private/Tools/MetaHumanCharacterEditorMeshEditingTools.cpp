@@ -3,6 +3,7 @@
 #include "MetaHumanCharacterEditorMeshEditingTools.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
 #include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolObjects.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
@@ -16,6 +17,7 @@
 #include "RBF/RBFSolver.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
+#include "ContextObjectStore.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -167,6 +169,14 @@ void UMetaHumanCharacterEditorMeshEditingTool::Shutdown(EToolShutdownType InShut
 
 	MeshStateChangeTransactor->GetStateChangedDelegate(MetaHumanCharacter).Remove(DelegateHandle);
 	DelegateHandle.Reset();
+
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	if (MetaHumanCharacterViewportClient)
+	{
+		MetaHumanCharacterViewportClient->ClearViewportMessage();
+	}
+
 }
 
 void UMetaHumanCharacterEditorMeshEditingTool::OnTick(float InDeltaTime)
@@ -277,6 +287,11 @@ void UMetaHumanCharacterEditorMeshEditingTool::OnUpdateDrag(const FRay& InRay)
 
 void UMetaHumanCharacterEditorMeshEditingTool::OnEndDrag(const FRay& InRay)
 {
+	if (SelectedManipulator == INDEX_NONE)
+	{
+		return;
+	}
+
 	if (ManipulatorComponents.IsValidIndex(SelectedManipulator))
 	{
 		SetManipulatorDragState(SelectedManipulator, false);
@@ -370,13 +385,36 @@ void UMetaHumanCharacterEditorMeshBlendTool::Setup()
 {
 	Super::Setup();
 
-	USingleClickOrDragInputBehavior* MouseBehavior = NewObject<USingleClickOrDragInputBehavior>();
-	MouseBehavior->Initialize(this, this);
-	AddInputBehavior(MouseBehavior);
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	if (MetaHumanCharacterViewportClient)
+	{
+		MetaHumanCharacterViewportClient->SetViewportMessage(LOCTEXT("MeshBlendTool", "Hold SHIFT to blend entire face."));
+	}
 }
 
 void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
 {
+	if (SelectedManipulator == INDEX_NONE)
+	{
+		return;
+	}
+
+	// check if mesh is occluding the selected manipulator 
+	FVector HitVertex;
+	FVector HitNormal;
+	int32 HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectFaceVertex(MetaHumanCharacter, LastWorldRay, HitVertex, HitNormal);
+	if (HitVertexID >= 0)
+	{
+		FVector3f ManipulatorPosition = GetManipulatorPositions()[SelectedManipulator];
+		float Threshold = 1.0f;
+		if ((HitVertex - InRay.Origin).Length() + Threshold < (FVector(ManipulatorPosition.X, ManipulatorPosition.Y, ManipulatorPosition.Z) - InRay.Origin).Length())
+		{
+			SelectedManipulator = INDEX_NONE;
+			return;
+		}
+	}
+
 	// Spawn preset widget components.
 	UStaticMesh* ManipulatorMesh = GetManipulatorMesh();
 	check(ManipulatorMesh);
@@ -434,6 +472,11 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
 
 void UMetaHumanCharacterEditorMeshBlendTool::OnEndDrag(const FRay& InRay)
 {
+	if (SelectedManipulator == INDEX_NONE)
+	{
+		return;
+	}
+
 	AncestryCircleComponent->UnregisterComponent();
 	AncestryCircleComponent->DestroyComponent();
  
@@ -458,13 +501,6 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnEndDrag(const FRay& InRay)
 		}
 		PresetItemComponents.Empty();
 		PresetItemPositions.Empty();
-
-		if (BlendAllRegionsComponent)
-		{
-			ManipulatorComponents.RemoveSingle(BlendAllRegionsComponent);
-			BlendAllRegionsComponent->UnregisterComponent();
-			BlendAllRegionsComponent->DestroyComponent();
-		}
 	}
  
 	Super::OnEndDrag(InRay);
@@ -493,7 +529,7 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 			{
 				// Update materials in preset items based on weight
 				int32 RegionIndex = SelectedManipulator;
-				if (ManipulatorComponents[SelectedManipulator] == BlendAllRegionsComponent)
+				if (GetShiftToggle())
 				{
 					// Blend all regions.
 					RegionIndex = INDEX_NONE;
@@ -540,41 +576,6 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 void UMetaHumanCharacterEditorMeshBlendTool::OnClickPress(const FInputDeviceRay& InClickPos)
 {
 	Super::OnClickPress(InClickPos);
-}
-
-FInputRayHit UMetaHumanCharacterEditorMeshBlendTool::IsHitByClick(const FInputDeviceRay& ClickPos)
-{
-	FHitResult HitResult;
-	if (!HitTest(ClickPos.WorldRay, HitResult))
-	{
-		FVector ManipulatorLocation = ManipulatorComponents[0]->GetComponentLocation();
-		WithSceneView([this, ClickPos, &ManipulatorLocation](FSceneView* View)
-			{						
-						  const FPlane ManipScreenPos = View->Project(ManipulatorLocation);
-
-						  // Converts the pixel locations to screen space and apply the perspective depth W
-						  // of the marker location so that when unprojected they will have the same depth
-						  FVector4 ScreenPos = View->PixelToScreen(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y, ManipScreenPos.Z);
-						  ScreenPos *= ManipScreenPos.W;
-
-						  // Project the screen positions back world
-						  const FVector4 ProjectedPos = View->ScreenToWorld(ScreenPos);
-						  ManipulatorLocation = FVector(ProjectedPos);
-			});
-		BlendAllRegionsComponent = CreateManipulator(FVector3f(ManipulatorLocation));
-
-	}
-	return FInputRayHit(0.0f);
-}
-
-void UMetaHumanCharacterEditorMeshBlendTool::OnClicked(const FInputDeviceRay& ClickPos)
-{		
-	if (BlendAllRegionsComponent)
-	{
-		ManipulatorComponents.RemoveSingle(BlendAllRegionsComponent);
-		BlendAllRegionsComponent->UnregisterComponent();
-		BlendAllRegionsComponent->DestroyComponent();
-	}
 }
 
 UStaticMesh* UMetaHumanCharacterEditorMeshBlendTool::GetManipulatorMesh() const
