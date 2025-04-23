@@ -61,12 +61,12 @@ public:
 		WorldContext = "WorldContextObject",
 		Keywords = "modulation modulator")
 	)
-	static UE_API void ActivateBusMix(const UObject* WorldContextObject, USoundControlBusMix* BusMix);
+	static UE_API void ActivateBusMix(const UObject* WorldContextObject, USoundControlBusMix* Mix);
 
 	/** Manually activates a modulation generator. If called, deactivation will only occur
 	 * if generator is manually deactivated and not referenced or destroyed (i.e. will not deactivate
 	 * when all references become inactive).
-	 * @param Generator - Generator to activate
+	 * @param Modulator - Modulator to activate
 	 */
 	UE_DEPRECATED(5.6, "To manually control the activation state of a modulator, use CreateModulationDestination.")
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Activate Modulation Generator", meta = (
@@ -90,7 +90,7 @@ public:
 	)
 	static UE_API UPARAM(DisplayName = "Bus") USoundControlBus* CreateBus(UObject* WorldContextObject, FName Name, USoundModulationParameter* Parameter, bool Activate = false);
 
-	/** Create a mix with stages created for each provided bus that are initialized to the supplied value and timing parameters.
+	/* Create a mix with stages created for each provided bus that are initialized to the supplied value and timing parameters.
 	 * @param Buses - Buses to assign stages within new mix to
 	 * @param Value - Initial value for all stages created within the new mix.
 	 * @param AttackTime - Fade time to user when mix activates.
@@ -128,30 +128,23 @@ public:
 		float AttackTime = 0.1f,
 		float ReleaseTime = 0.1f);
 
-	/** Creates a Control Bus Mix with the given stage configuration.
+	/** Creates a modulation bus mix, with a bus stage set to the provided target value.
 	 * @param Name - Name of mix.
 	 * @param Stages - Stages mix is responsible for.
 	 * @param Activate - Whether or not to activate mix on creation. If true, deactivation will only occur
 	 * if returned mix is manually deactivated and not referenced or destroyed (i.e. will not deactivate
-	 * when all references become inactive). It will also still deactivate based on the Duration value.
-	 * @param Duration - Amount of time the Mix will stay active for before deactivating itself.
-	 *					 When less than 0, the mix will stay active until manually deactivated.
-	 * @param bRetriggerOnActivation - If true, if this mix is already active when Activate is called,
-	 *								   stages will return to their default values before activating.
+	 * when all references become inactive).
 	 * @return Capture this in a Blueprint variable to prevent it from being garbage collected. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Create Control Bus Mix", meta = (
 		WorldContext = "WorldContextObject",
-		AdvancedDisplay = "3",
 		Keywords = "make modulation modulator")
 	)
 	static UE_API UPARAM(DisplayName = "BusMix") USoundControlBusMix* CreateBusMix(
 		UObject* WorldContextObject,
 		FName Name, 
 		TArray<FSoundControlBusMixStage> Stages,
-		bool Activate,
-		double Duration = -1.0,
-		bool bRetriggerOnActivation = false);
+		bool Activate);
 
 	/** Creates a modulation parameter of a given class.
 	 * @param Name - Name of parameter.
@@ -171,7 +164,7 @@ public:
 
 	/** Creates a modulation generator based on an Envelope Follower with the given parameters.
 	 * @param Name - Name of generator.
-	 * @param Params - The Envelope Follower settings, including what data to follow.
+	 * @param Settings - The Envelope Follower settings, including what data to follow.
 	 * @return Capture this in a Blueprint variable to prevent it from being garbage collected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Create Envelope Follower Generator", meta = (
@@ -185,7 +178,7 @@ public:
 
 	/** Creates a modulation generator based on an LFO with the given parameters.
 	 * @param Name - Name of generator.
-	 * @param Params - The LFO Settings.
+	 * @param Settings - The LFO Settings.
 	 * @return Capture this in a Blueprint variable to prevent it from being garbage collected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Create LFO Generator", meta = (
@@ -199,7 +192,7 @@ public:
 
 	/** Creates a modulation generator based on an Attack/Decay Envelope.
 	 * @param Name - Name of generator.
-	 * @param Params - The AD Envelope Settings.
+	 * @param Settings - The AD Envelope Settings.
 	 * @return Capture this in a Blueprint variable to prevent it from being garbage collected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Create AD Envelope Generator", meta = (
@@ -232,7 +225,7 @@ public:
 	static UE_API void DeactivateBus(const UObject* WorldContextObject, USoundControlBus* Bus);
 
 	/** Deactivates a modulation bus mix. Does nothing if an instance of the provided bus mix is already inactive.
-	 * @param Mix - Mix to deactivate
+	 * @param BusMix - Mix to deactivate
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Deactivate Control Bus Mix", meta = (
 		WorldContext = "WorldContextObject",
@@ -242,6 +235,7 @@ public:
 
 	/** Deactivates a modulation generator. Does nothing if an instance of the provided generator is already inactive.
 	 * @param Generator - Generator to activate
+	 * @param Scope - Scope of modulator
 	 */
 	UE_DEPRECATED(5.6, "To manually control the activation state of a modulator, use CreateModulationDestination.")
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Deactivate Modulation Generator (Deprecated - 5.4)", meta = (
@@ -262,7 +256,7 @@ public:
 
 	/** Saves control bus mix to a profile, serialized to an ini file.  If mix is loaded, uses current proxy's state.
 	 * If not, uses default UObject representation.
-	 * @param Mix - Mix object to serialize to profile .ini.
+	 * @param BusMix - Mix object to serialize to profile .ini.
 	 * @param ProfileIndex - Index of profile, allowing multiple profiles can be saved for single mix object. If 0, saves to default ini profile (no suffix).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Save Control Bus Mix to Profile", meta = (
@@ -273,7 +267,7 @@ public:
 	static UE_API void SaveMixToProfile(const UObject* WorldContextObject, USoundControlBusMix* Mix, int32 ProfileIndex = 0);
 
 	/** Loads control bus mix from a profile into UObject mix definition, deserialized from an ini file.
-	 * @param Mix - Mix object to deserialize profile .ini to.
+	 * @param BusMix - Mix object to deserialize profile .ini to.
 	 * @param bActivate - If true, activate mix upon loading from profile.
 	 * @param ProfileIndex - Index of profile, allowing multiple profiles to be loaded to single mix object. If <= 0, loads from default profile (no suffix).
 	 * @return Stages - Stage values loaded from profile (empty if profile did not exist or had no values serialized).
@@ -293,18 +287,12 @@ public:
 	 * @param FadeTime - Fade time to user when interpolating between current value and new values.
 	 *					 If negative, falls back to last fade time set on stage. If fade time never set on stage,
 	 *					 uses attack time set on stage in mix asset.
-	 * @param Duration - Amount of time the Mix is activated for. When the Mix has been active for the given time,
-	 *					 automatically deactivates itself. When less than 0, the duration is infinite
-	 *					 (i.e. mix will stay active until manually deactivated).
-	 * @param bRetriggerOnActivation - If true, if this mix is already active when Activate is called,
-	 *								  stages will return to their default values before activating.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Modulation", DisplayName = "Set Control Bus Mix", meta = (
 		WorldContext = "WorldContextObject",
-		AdvancedDisplay = "3",
 		Keywords = "modulation modulator stage")
 	)
-	static UE_API void UpdateMix(const UObject* WorldContextObject, USoundControlBusMix* Mix, TArray<FSoundControlBusMixStage> Stages, float FadeTime = -1.0f, double Duration = -1.0, bool bRetriggerOnActivation = false);
+	static UE_API void UpdateMix(const UObject* WorldContextObject, USoundControlBusMix* Mix, TArray<FSoundControlBusMixStage> Stages, float FadeTime = -1.0f);
 
 	/** Sets a Global Control Bus Mix with a single stage associated with the provided Bus to the given float value.  This call should
 	 * be reserved for buses that are to be always active. It is *NOT* recommended for transient buses, as not calling clear can keep

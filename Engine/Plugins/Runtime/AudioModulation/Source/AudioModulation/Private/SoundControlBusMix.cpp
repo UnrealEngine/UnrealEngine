@@ -33,6 +33,7 @@ FSoundControlBusMixStage::FSoundControlBusMixStage(USoundControlBus* InBus, cons
 
 USoundControlBusMix::USoundControlBusMix(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, ProfileIndex(0)
 {
 }
 

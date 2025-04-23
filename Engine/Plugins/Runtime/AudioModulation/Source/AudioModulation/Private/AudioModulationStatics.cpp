@@ -230,7 +230,7 @@ FSoundControlBusMixStage UAudioModulationStatics::CreateBusMixStage(const UObjec
 	return MixStage;
 }
 
-USoundControlBusMix* UAudioModulationStatics::CreateBusMix(UObject* WorldContextObject, FName Name, TArray<FSoundControlBusMixStage> Stages, bool Activate, double Duration, bool bRetriggerOnActivation)
+USoundControlBusMix* UAudioModulationStatics::CreateBusMix(UObject* WorldContextObject, FName Name, TArray<FSoundControlBusMixStage> Stages, bool Activate)
 {
 	UWorld* World = GetAudioWorld(WorldContextObject);
 	if (!World)
@@ -253,9 +253,6 @@ USoundControlBusMix* UAudioModulationStatics::CreateBusMix(UObject* WorldContext
 				*Name.ToString());
 		}
 	}
-	
-	NewBusMix->Duration = Duration;
-	NewBusMix->bRetriggerOnActivation = bRetriggerOnActivation;
 
 	if (Activate)
 	{
@@ -446,7 +443,7 @@ TArray<FSoundControlBusMixStage> UAudioModulationStatics::LoadMixFromProfile(con
 	return TArray<FSoundControlBusMixStage>();
 }
 
-void UAudioModulationStatics::UpdateMix(const UObject* WorldContextObject, USoundControlBusMix* Mix, TArray<FSoundControlBusMixStage> Stages, float InFadeTime, double Duration, bool bRetriggerOnActivation)
+void UAudioModulationStatics::UpdateMix(const UObject* WorldContextObject, USoundControlBusMix* Mix, TArray<FSoundControlBusMixStage> Stages, float InFadeTime)
 {
 	if (Mix)
 	{
@@ -455,7 +452,7 @@ void UAudioModulationStatics::UpdateMix(const UObject* WorldContextObject, USoun
 		{
 			// UObject representation is not updated in this form of the call as doing so from
 			// PIE can result in an unstable state where UObject is modified but not properly dirtied.
-			ModSystem->UpdateMix(Stages, *Mix, false /* bUpdateObject */, InFadeTime, Duration, bRetriggerOnActivation);
+			ModSystem->UpdateMix(Stages, *Mix, false /* bUpdateObject */, InFadeTime);
 		}
 	}
 }
