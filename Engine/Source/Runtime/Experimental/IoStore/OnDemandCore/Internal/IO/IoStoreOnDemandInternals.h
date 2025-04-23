@@ -15,6 +15,30 @@ namespace UE::IoStore
 {
 
 ///////////////////////////////////////////////////////////////////////////////
+struct FOnDemandWeakContentHandle
+{
+	inline bool operator==(const FOnDemandWeakContentHandle& Other) const
+	{
+		return HandleId == Other.HandleId;
+	}
+
+	inline bool operator!=(const FOnDemandWeakContentHandle& Other) const
+	{
+		return HandleId != Other.HandleId;
+	}
+
+	inline friend uint32 GetTypeHash(const FOnDemandWeakContentHandle& Handle)
+	{
+		return GetTypeHash(Handle.HandleId);
+	}
+
+	UE_API static FOnDemandWeakContentHandle FromUnsafeHandle(UPTRINT HandleId);
+
+	UPTRINT			HandleId = 0;
+	FSharedString	DebugName;
+};
+
+///////////////////////////////////////////////////////////////////////////////
 class FOnDemandInternalContentHandle
 {
 public:

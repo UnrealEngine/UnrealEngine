@@ -1902,6 +1902,36 @@ FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced()
 	FCasBlockInfoMap	BlockInfo;
 	const uint64		TotalCachedBytes = Cas.GetBlockInfo(BlockInfo);
 
+	{
+		TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>> RefsByHandle;
+		IoStore.GetReferencedContentByHandle(RefsByHandle);
+
+		for (const TPair<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& Kv : RefsByHandle)
+		{
+			const FOnDemandWeakContentHandle& WeakHandle = Kv.Key;
+			const TArray<FOnDemandContainerChunkEntryReferences>& ContainerReferences = Kv.Value;
+
+			uint64 ReferencedBytesByHandle = 0;
+			for (const FOnDemandContainerChunkEntryReferences& Refs : ContainerReferences)
+			{
+				for (int32 EntryIndex = 0; const FOnDemandChunkEntry& ChunkEntry : Refs.Container->ChunkEntries)
+				{
+					if (Refs.Indices[EntryIndex])
+					{
+						ReferencedBytesByHandle += ChunkEntry.EncodedSize;
+					}
+					EntryIndex++;
+				}
+			}
+
+			if (ReferencedBytesByHandle > 0)
+			{
+				UE_LOG(LogIoStoreOnDemand, Log, TEXT("HandleId=0x%llX, DebugName='%s', ReferencedBytes=%.2lf KiB"),
+					WeakHandle.HandleId, *WeakHandle.DebugName, ToKiB(ReferencedBytesByHandle));
+			}
+		}
+	}
+
 	TArray<FSharedOnDemandContainer>	Containers;
 	TArray<TBitArray<>>					ChunkEntryIndices;
 

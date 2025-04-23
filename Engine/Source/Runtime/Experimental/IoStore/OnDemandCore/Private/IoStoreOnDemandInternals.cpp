@@ -6,6 +6,17 @@ namespace UE::IoStore
 {
 
 ///////////////////////////////////////////////////////////////////////////////
+FOnDemandWeakContentHandle FOnDemandWeakContentHandle::FromUnsafeHandle(UPTRINT HandleId)
+{
+	FOnDemandInternalContentHandle& ContentHandle = *reinterpret_cast<FOnDemandInternalContentHandle*>(HandleId);
+	return FOnDemandWeakContentHandle
+	{
+		.HandleId	= HandleId,
+		.DebugName	= ContentHandle.DebugName
+	};
+}
+
+///////////////////////////////////////////////////////////////////////////////
 FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 {
 	if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())

@@ -2350,6 +2350,24 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 	}
 }
 
+void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle)
+{
+	UE::TUniqueLock Lock(ContainerMutex);
+	for (FSharedOnDemandContainer& Container : Containers)
+	{
+		for (const FOnDemandChunkEntryReferences& Refs : Container->ChunkEntryReferences)
+		{
+			FOnDemandWeakContentHandle WeakHandle = FOnDemandWeakContentHandle::FromUnsafeHandle(Refs.ContentHandleId);
+			TArray<FOnDemandContainerChunkEntryReferences>& Entries = OutReferencesByHandle.FindOrAdd(WeakHandle);
+			Entries.Add(FOnDemandContainerChunkEntryReferences
+			{
+				.Container	= Container,
+				.Indices	= Refs.Indices
+			});
+		}
+	}
+}
+
 void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
 {
 	check(InstallRequest.IsValid());

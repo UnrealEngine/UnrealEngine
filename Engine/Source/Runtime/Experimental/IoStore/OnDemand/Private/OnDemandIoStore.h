@@ -74,8 +74,17 @@ struct FOnDemandTagSet
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandChunkEntryReferences
 {
-	UPTRINT ContentHandleId = 0;	
+	UPTRINT		ContentHandleId = 0;	
 	TBitArray<>	Indices;
+};
+
+using FSharedOnDemandContainer = TSharedPtr<struct FOnDemandContainer, ESPMode::ThreadSafe>;
+
+///////////////////////////////////////////////////////////////////////////////
+struct FOnDemandContainerChunkEntryReferences
+{
+	FSharedOnDemandContainer	Container;
+	TBitArray<>					Indices;
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -110,8 +119,6 @@ struct FOnDemandContainer
 	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
 	EOnDemandContainerFlags 				Flags = EOnDemandContainerFlags::None;
 };
-
-using FSharedOnDemandContainer = TSharedPtr<FOnDemandContainer, ESPMode::ThreadSafe>;
 
 int32 FOnDemandContainer::FindChunkEntryIndex(const FIoChunkId& ChunkId) const
 {
@@ -313,6 +320,7 @@ public:
 	TArray<FIoChunkId>					DebugFindStreamingChunkIds(int32 NumToFind);
 #endif //!UE_BUILD_SHIPPING
 	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bPackageStore = false);
+	void								GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle);
 
 	// IOnDemandIoStore interface
 	virtual FIoStatus					Initialize() override;
