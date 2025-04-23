@@ -24,4 +24,7 @@ public:
 	FGizmosParameters GizmoParameters_DEPRECATED;
 
 	virtual void PostInitProperties() override;
+
+	/** We don't want to show this in the Editor Preferences list */
+	virtual bool SupportsAutoRegistration() const override { return false; }
 };
