@@ -137,7 +137,3 @@ protected:
 	TMap<UMeshComponent*, FInstanceProgressInfo> ProgressInfoMap;
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "Animation/AnimInstance.h"
-#include "CoreMinimal.h"
-#endif

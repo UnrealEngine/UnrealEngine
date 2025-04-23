@@ -17,9 +17,6 @@
 #include "VT/RuntimeVirtualTextureEnum.h"
 #include "RHIResources.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "InstanceUniformShaderParameters.h"
-#endif
 
 #define USE_MESH_BATCH_VALIDATION !UE_BUILD_SHIPPING
 

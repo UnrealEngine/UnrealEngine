@@ -9,11 +9,6 @@
 #include "RenderResource.h"
 #include "ShaderParameters.h"
 #include "UniformBuffer.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "InstanceUniformShaderParameters.h"
-#include "LightmapUniformShaderParameters.h"
-#include "UnifiedBuffer.h"
-#endif
 
 /** 
  * The uniform shader parameters associated with a primitive. 

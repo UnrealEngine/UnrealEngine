@@ -192,8 +192,3 @@ protected:
 #endif // WITH_EDITOR
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "GlobalShader.h"
-#endif

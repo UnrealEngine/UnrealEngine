@@ -1212,8 +1212,3 @@ class FShaderParametersMetadata;
 class IRHICommandContext;
 class IRHITransientResourceAllocator;
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "Async/TaskGraphInterfaces.h"
-#include "RHI.h"
-#include "RHICommandList.h"
-#endif

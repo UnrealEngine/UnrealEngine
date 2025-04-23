@@ -5,17 +5,6 @@
 #include "HAL/Platform.h"
 #include "Math/MathFwd.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "Engine/EngineTypes.h"
-#include "RHIDefinitions.h"
-#include "RenderGraph.h"
-#include "HairCardsDatas.h"
-#include "HairStrandsDatas.h"
-#include "GroomAssetCards.h"
-#include "GroomResources.h"
-#endif
 
 struct FHairCardsBulkData;
 struct FHairCardsDatas;

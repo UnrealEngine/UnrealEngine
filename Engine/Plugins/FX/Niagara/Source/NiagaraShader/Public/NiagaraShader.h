@@ -17,11 +17,6 @@
 #include "SceneTexturesConfig.h"
 #include "RendererUtils.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "GlobalShader.h"
-#include "RenderGraph.h"
-#include "SceneRenderTargetParameters.h"
-#endif
 
 class UClass;
 struct FAppendToClassSchemaContext;

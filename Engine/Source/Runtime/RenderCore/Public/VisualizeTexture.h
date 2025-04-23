@@ -15,11 +15,6 @@
 #include "RendererInterface.h"
 #include "Templates/RefCounting.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "RHIDefinitions.h"
-#include "RenderGraph.h"
-#include "RenderGraphResources.h"
-#endif
 
 class FOutputDevice;
 class FRDGBuilder;

@@ -16,25 +16,6 @@
 #include "Subsystems/AudioEngineSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "Audio.h"
-#include "AudioDeviceManager.h"
-#include "AudioMixer.h"
-#include "CoreMinimal.h"
-#include "DSP/MultithreadedPatching.h"
-#include "Engine/Engine.h"
-#include "EngineGlobals.h"
-#include "IAudioExtensionPlugin.h"
-#include "ISubmixBufferListener.h"
-#include "Sound/AudioSettings.h"
-#include "Sound/SoundAttenuation.h"
-#include "Sound/SoundConcurrency.h"
-#include "Sound/SoundModulationDestination.h"
-#include "Sound/SoundSourceBus.h"
-#include "Sound/SoundSubmix.h"
-#include "Sound/SoundSubmixSend.h"
-#include "Subsystems/SubsystemCollection.h"
-#endif
 
 /**
  * Forward declares

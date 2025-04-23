@@ -2386,6 +2386,3 @@ FORCEINLINE FArchive& operator<<(FArchive& Ar, EnumType& Value)
 	return Ar << (__underlying_type(EnumType)&)Value;
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "Templates/Function.h"
-#endif

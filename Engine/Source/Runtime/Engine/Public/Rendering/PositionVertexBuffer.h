@@ -146,7 +146,4 @@ private:
 	void AllocateData(bool bInNeedsCPUAccess = true);
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "RHI.h"
-#endif
 

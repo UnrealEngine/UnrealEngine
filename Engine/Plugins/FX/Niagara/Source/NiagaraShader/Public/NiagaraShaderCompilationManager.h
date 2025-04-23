@@ -58,8 +58,5 @@ private:
 
 extern NIAGARASHADER_API FNiagaraShaderCompilationManager GNiagaraShaderCompilationManager;
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "NiagaraShared.h"
-#endif
 
 #endif //WITH_EDITOR

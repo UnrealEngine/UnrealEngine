@@ -10,14 +10,6 @@
 #include "HairStrandsInterface.h"
 #include "GroomResources.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "Engine/EngineTypes.h"
-#include "RenderGraphResources.h"
-#include "Shader.h"
-#include "GroomDesc.h"
-#endif
 
 class FGlobalShaderMap;
 class FRDGBuilder;

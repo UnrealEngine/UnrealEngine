@@ -32,8 +32,3 @@ namespace NiagaraDebugShaders
 	);
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "CommonRenderResources.h"
-#include "RHI.h"
-#include "ScreenRendering.h"
-#endif

@@ -144,7 +144,3 @@ private:
 
 inline const FCompositeBuffer FCompositeBuffer::Null;
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "Containers/ContainerAllocationPolicies.h"
-#include "Templates/Function.h"
-#endif

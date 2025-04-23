@@ -19,9 +19,3 @@ namespace NiagaraClearCounts
 	NIAGARASHADER_API void ClearCountsUInt(FRHICommandList& RHICmdList, FRHIUnorderedAccessView* UAV, TConstArrayView<TPair<uint32, uint32>> IndexAndValueArray);
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "RHIFwd.h"
-#include "CommonRenderResources.h"
-#include "RHI.h"
-#include "RenderGraphResources.h"
-#endif
