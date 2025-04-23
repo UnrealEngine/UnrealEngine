@@ -128,8 +128,13 @@ TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(co
 	CameraAndLensData.MetaData.SceneTime = SampleTC;
 	CameraAndLensData.WorldTime = FPlatformTime::Seconds();
 
+	// Add any custom meta data.
+	for (const FLiveLinkOpenTrackIOCustomDataField& Field : Data.Custom.LiveLinkMetaData)
+	{
+		CameraAndLensData.MetaData.StringMetaData.Add(FName(Field.Key), Field.Value);
+	}
+	
 	FName SubjectName = GetSubjectNameFromData(Data);
-
 	// Note that although we are only adding frame data for a single subject. This function returns an array to
 	// support sending frame data for other parts of the OpenTrackIO spec.
 	// 

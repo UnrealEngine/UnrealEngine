@@ -69,20 +69,22 @@ namespace UE::OpenTrackIO
 template<CHasModelAndMake T>
 FName ConvertTypeToFName(const T& Type, const FString& Postfix)
 {
+	FNameBuilder Builder;	
 	if constexpr(CHasLabelMember<T>)
 	{
-		return FName(*Type.Label);
+		Builder.Append(*Type.Label);
 	}
 	else
 	{
-		FNameBuilder Builder;
 		Builder.Appendf(TEXT("%s_%s"), *Type.Make, *Type.Model);
-		if (!Postfix.IsEmpty())
-		{
-			Builder.Appendf(TEXT(":%s"), *Postfix);
-		}
-		return *Builder;
 	}
+	
+	if (!Postfix.IsEmpty())
+	{
+		Builder.Appendf(TEXT(":%s"), *Postfix);
+	}
+	
+	return *Builder;
 }
 
 }
