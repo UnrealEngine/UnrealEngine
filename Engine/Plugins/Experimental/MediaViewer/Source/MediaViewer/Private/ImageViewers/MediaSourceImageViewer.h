@@ -112,7 +112,7 @@ public:
 	FMediaSourceImageViewer(TNotNull<UMediaSource*> InMediaSource, const FText& InDisplayName);
 	FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMediaSource*> InMediaSource, const FText& InDisplayName);
 
-	virtual ~FMediaSourceImageViewer() override = default;
+	virtual ~FMediaSourceImageViewer() override;
 
 	UMediaStream* GetMediaStream() const;
 

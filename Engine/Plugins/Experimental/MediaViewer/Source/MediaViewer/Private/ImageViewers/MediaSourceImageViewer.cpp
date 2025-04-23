@@ -296,6 +296,14 @@ FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMe
 	}
 }
 
+FMediaSourceImageViewer::~FMediaSourceImageViewer()
+{
+	if (UObjectInitialized() && MediaStream)
+	{
+		MediaStream->Close();
+	}
+}
+
 UMediaStream* FMediaSourceImageViewer::GetMediaStream() const
 {
 	return MediaStream;

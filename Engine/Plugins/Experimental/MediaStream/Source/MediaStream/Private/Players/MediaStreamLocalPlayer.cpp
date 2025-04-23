@@ -517,6 +517,16 @@ void UMediaStreamLocalPlayer::InitTexture()
 
 void UMediaStreamLocalPlayer::DeinitTexture()
 {
+	if (IsValid(MediaTexture))
+	{
+		const bool bIsPlayerValid = IsValid(Player);
+
+		MediaTexture->SetMediaPlayer(bIsPlayerValid ? Player : nullptr);
+
+#if WITH_EDITOR
+		MediaTexture->SetDefaultMediaPlayer(bIsPlayerValid ? Player : nullptr);
+#endif
+	}
 }
 
 void UMediaStreamLocalPlayer::InitPlayer()

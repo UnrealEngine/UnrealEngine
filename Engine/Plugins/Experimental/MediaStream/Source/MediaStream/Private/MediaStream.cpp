@@ -92,6 +92,11 @@ UMediaStream::FOnSourceChanged& UMediaStream::GetOnSourceChanged()
 	return OnSourceChanged;
 }
 
+void UMediaStream::Close()
+{
+	SetSource(FMediaStreamSource());
+}
+
 #if WITH_EDITOR
 void UMediaStream::PreEditUndo()
 {
@@ -146,12 +151,13 @@ void UMediaStream::BeginDestroy()
 {
 	Super::BeginDestroy();
 
+	Source = FMediaStreamSource();
+
 	if (IsValid(PlayerObject))
 	{
 		if (IMediaStreamPlayer* Player = Cast<IMediaStreamPlayer>(PlayerObject))
 		{
 			Player->Deinitialize();
-			PlayerObject = nullptr;
 		}
 	}
 }

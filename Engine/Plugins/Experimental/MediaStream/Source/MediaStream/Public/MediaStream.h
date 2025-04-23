@@ -74,6 +74,11 @@ public:
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSourceChanged, UMediaStream*, InMediaStream);
 	MEDIASTREAM_API FOnSourceChanged& GetOnSourceChanged();
 
+	/**
+	 * Stops the media stream and unloads any resources.
+	 */
+	MEDIASTREAM_API void Close();
+
 	//~ Begin UObject
 #if WITH_EDITOR
 	virtual void PreEditUndo() override;
