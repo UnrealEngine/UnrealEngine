@@ -448,7 +448,7 @@ bool FLevelEditorActionCallbacks::ToggleFavorite_IsChecked()
 
 bool FLevelEditorActionCallbacks::CanSaveWorld()
 {
-	return FSlateApplication::Get().IsNormalExecution() && (!GUnrealEd || !GUnrealEd->GetPackageAutoSaver().IsAutoSaving());
+	return FSlateApplication::Get().IsNormalExecution() && (!GUnrealEd || !GUnrealEd->GetPackageAutoSaver().IsAutoSaving()) && GLevelEditorModeTools().IsOperationSupportedForCurrentAsset(EAssetOperation::Save);
 }
 
 bool FLevelEditorActionCallbacks::CanSaveUnpartitionedWorld()
