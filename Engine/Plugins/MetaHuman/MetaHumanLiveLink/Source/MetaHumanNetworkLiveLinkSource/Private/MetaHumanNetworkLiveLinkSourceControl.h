@@ -15,24 +15,37 @@ public:
 
 	struct FRemoteSubject
 	{
-		FLiveLinkSubjectKey LiveLinkSubjectKey;
+		enum class EAnimationType
+		{
+			ArKit,
+			Mha
+		};
+
+		FString Id;
+		FString Name;
+		EAnimationType AnimationType;
+		uint16 AnimationVersion;
 		TArray<FName> PropertyNames;
 
-		FRemoteSubject(const FLiveLinkSubjectKey& InLiveLinkSubjectKey, const TArray<FName>& InPropertyNames)
-			: LiveLinkSubjectKey(InLiveLinkSubjectKey)
+		FRemoteSubject(const FString& InId, const FString& InName, const EAnimationType InAnimationType, const uint16 InAnimationVersion, const TArray<FName>& InPropertyNames)
+			: Id(InId)
+			, Name(InName)
+			, AnimationType(InAnimationType)
+			, AnimationVersion(InAnimationVersion)
 			, PropertyNames(InPropertyNames)
 		{}
 	};
 
-	using FRemoteSubjects = TMap<FString, FRemoteSubject>;
+	using FRemoteSubjects = TArray<FRemoteSubject>;
 
-	DECLARE_DELEGATE_OneParam(FOnRemoteSubjectsReceived, const FRemoteSubjects&);
+	DECLARE_DELEGATE_RetVal_OneParam(const FRemoteSubject, FOnSelectRemoteSubject, const FRemoteSubjects&);
+	DECLARE_DELEGATE_OneParam(FOnStreamingStarted, const FRemoteSubject&);
 	
-	FMetaHumanNetworkLiveLinkSourceControl(FGuid InSourceGuid, FString InControlHost, uint16 InControlPort, uint16 InStreamPort, FOnRemoteSubjectsReceived InOnRemoteSubjectsReceived);
+	FMetaHumanNetworkLiveLinkSourceControl(FGuid InSourceGuid, FString InControlHost, uint16 InControlPort, uint16 InStreamPort, FOnSelectRemoteSubject InOnSelectRemoteSubject, FOnStreamingStarted InOnStreamingStarted);
 	~FMetaHumanNetworkLiveLinkSourceControl();
 
 	void Start();
-
+	
 	void RestartConnection();
 
 	const FText& GetServerName();
@@ -50,7 +63,7 @@ private:
 	
 	/** Flag indicating that the thread is stopping. */
 	bool bStopping;
-
+	
 	TUniquePtr<UE::CaptureManager::FControlMessenger> ControlMessenger;
 
 	FText ServerName;
@@ -62,19 +75,23 @@ private:
 	const FGuid SourceGuid;
 
 	const uint16 StreamPort;
+
+	FRemoteSubjects RemoteSubjects;
 	
-	const FOnRemoteSubjectsReceived RemoteSubjectsReceivedDelegate;
+	const FOnSelectRemoteSubject SelectRemoteSubjectDelegate;
+	const FOnStreamingStarted StreamingStartedDelegate;
 
 	TUniquePtr<FRunnableThread> Thread;
 
-	bool StartStreamingSession();
-	void StopStreamingSession();
+	bool StartSession();
+	void StopSession();
 	
 	bool Connect();
 	bool StartControlSession();
 	bool GetControlServerInformation();
-	bool RequestStreamingStart();
-	void RequestStreamingStop();
+	bool GetSubjects();
+	bool StartStreaming(const FRemoteSubject& InRemoteSubject);
+	void StopStreaming();
 	void StopControlSession();
 	void Disconnect();
 	

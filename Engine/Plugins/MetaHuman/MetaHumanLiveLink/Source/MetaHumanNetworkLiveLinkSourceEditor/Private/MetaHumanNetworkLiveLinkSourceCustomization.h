@@ -26,6 +26,7 @@ private:
 	
 	TSharedPtr<SEditableTextBox> AddressTextBox;
 	TSharedPtr<SNumericEntryBox<uint16>> PortEntryBox;
+	TSharedPtr<SEditableTextBox> SubjectNameTextBox;
 	
 	bool Validate(const UMetaHumanNetworkLiveLinkSourceSettings* InSettings);
 

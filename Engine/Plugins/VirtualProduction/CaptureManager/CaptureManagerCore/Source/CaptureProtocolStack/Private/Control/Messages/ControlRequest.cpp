@@ -135,10 +135,16 @@ TSharedPtr<FJsonObject> FGetTakeMetadataRequest::GetBody() const
 
 	return Body;
 }
+
+FGetStreamingSubjectsRequest::FGetStreamingSubjectsRequest()
+	: FControlRequest(CPS::AddressPaths::GGetStreamingSubjects)
+{
+}
 	
-FStartStreamingRequest::FStartStreamingRequest(uint16 InStreamPort)
-: FControlRequest(CPS::AddressPaths::GStartStreaming)
-, StreamPort(InStreamPort)
+FStartStreamingRequest::FStartStreamingRequest(uint16 InStreamPort, TArray<FSubject> InSubjects)
+	: FControlRequest(CPS::AddressPaths::GStartStreaming)
+	, StreamPort(InStreamPort)
+	, Subjects(MoveTemp(InSubjects))
 {
 }
 
@@ -146,12 +152,45 @@ TSharedPtr<FJsonObject> FStartStreamingRequest::GetBody() const
 {
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetNumberField(CPS::Properties::GStreamPort, StreamPort);
+
+	TArray<TSharedPtr<FJsonValue>> SubjectsJson;
+	for (const FSubject& Subject : Subjects)
+	{
+		TSharedPtr<FJsonObject> SubjectObject = MakeShared<FJsonObject>();
+		SubjectObject->SetField(CPS::Properties::GId, MakeShared<FJsonValueString>(Subject.Id));
+		if (Subject.Name.IsSet())
+		{
+			SubjectObject->SetField(CPS::Properties::GName, MakeShared<FJsonValueString>(Subject.Name.GetValue()));
+		}
+		SubjectsJson.Add(MakeShared<FJsonValueObject>(SubjectObject));
+	}
+	Body->SetArrayField(CPS::Properties::GSubjects, SubjectsJson);
+	
 	return Body;
 }
 	
-FStopStreamingRequest::FStopStreamingRequest()
+FStopStreamingRequest::FStopStreamingRequest(TOptional<TArray<FString>> InSubjectIds)
 	: FControlRequest(CPS::AddressPaths::GStopStreaming)
+	, SubjectIds(MoveTemp(InSubjectIds))
 {
+}
+
+TSharedPtr<FJsonObject> FStopStreamingRequest::GetBody() const
+{
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+
+	if (SubjectIds.IsSet())
+	{
+		TArray<TSharedPtr<FJsonValue>> SubjectIdsJson;
+		const TArray<FString>& SubjectIdsArray = SubjectIds.GetValue();
+		for (const FString& SubjectId : SubjectIdsArray)
+		{
+			SubjectIdsJson.Add(MakeShared<FJsonValueString>(SubjectId));
+		}
+		Body->SetArrayField(CPS::Properties::GSubjectIds, SubjectIdsJson);
+	}
+	
+	return Body;
 }
 
 }
