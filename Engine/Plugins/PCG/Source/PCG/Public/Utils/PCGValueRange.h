@@ -65,7 +65,7 @@ public:
 		
 	[[nodiscard]] FORCEINLINE TOptional<ElementType> GetSingleValue() const
 	{
-		return ViewNum() == 1 ? TOptional<ElementType>(GetElement(0)) : TOptional<ElementType>();
+		return ViewNum() == 1 && Num() > 0 ? TOptional<ElementType>(GetElement(0)) : TOptional<ElementType>();
 	}
 
 	[[nodiscard]] FORCEINLINE bool IsValidIndex(SizeType Index) const
