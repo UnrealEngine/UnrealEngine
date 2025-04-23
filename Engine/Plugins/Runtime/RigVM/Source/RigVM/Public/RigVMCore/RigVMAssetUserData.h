@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/AssetUserData.h"
 #include "Engine/DataAsset.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "RigVMAssetUserData.generated.h"
 
 /**
@@ -171,7 +172,7 @@ protected:
 
 	mutable TMap<FString, FUserData*> CachedUserData;
 	mutable TMap<FString, TArray<const FUserData*>> CachedUserDataArray;
-	mutable FCriticalSection CacheLock;
+	mutable FTransactionallySafeCriticalSection CacheLock;
 
 	static inline constexpr TCHAR PathNotFoundFormat[] = TEXT("UserData path '%s' could not be found.");
 	static inline constexpr TCHAR InvalidMemoryFormat[] = TEXT("UserData at path '%s' does not have any data backing it up.");

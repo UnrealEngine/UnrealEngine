@@ -79,7 +79,7 @@ void UNameSpacedUserData::Serialize(FArchive& Ar)
 
 const UNameSpacedUserData::FUserData* UNameSpacedUserData::GetUserData(const FString& InPath, FString* OutErrorMessage) const
 {
-	FScopeLock Lock(&CacheLock);
+	UE::TScopeLock Lock(CacheLock);
 	if(FUserData** UserDataInCache = CachedUserData.Find(InPath))
 	{
 		if(*UserDataInCache)
@@ -92,7 +92,7 @@ const UNameSpacedUserData::FUserData* UNameSpacedUserData::GetUserData(const FSt
 
 const TArray<const UNameSpacedUserData::FUserData*>& UNameSpacedUserData::GetUserDataArray(const FString& InParentPath, FString* OutErrorMessage) const
 {
-	FScopeLock Lock(&CacheLock);
+	UE::TScopeLock Lock(CacheLock);
 	if(const TArray<const FUserData*>* UserDataArrayInCache = CachedUserDataArray.Find(InParentPath))
 	{
 		return *UserDataArrayInCache;
@@ -193,7 +193,7 @@ const UNameSpacedUserData::FUserData* UNameSpacedUserData::GetUserDataWithinStru
 
 const TArray<const UNameSpacedUserData::FUserData*>& UNameSpacedUserData::GetUserDataArrayWithinStruct(UStruct* InStruct, const uint8* InMemory, const FString& InPath, FString* OutErrorMessage) const
 {
-	FScopeLock Lock(&CacheLock);
+	UE::TScopeLock Lock(CacheLock);
 
 	TArray<const FUserData*> UserDataArray;
 
@@ -241,7 +241,7 @@ const TArray<const UNameSpacedUserData::FUserData*>& UNameSpacedUserData::GetUse
 {
 	check(!InPath.IsEmpty());
 	
-	FScopeLock Lock(&CacheLock);
+	UE::TScopeLock Lock(CacheLock);
 
 	TArray<const FUserData*> UserDataArray;
 
@@ -294,7 +294,7 @@ const FProperty* UNameSpacedUserData::FindPropertyByName(const UStruct* InStruct
 
 void UNameSpacedUserData::InvalidateCache() const
 {
-	FScopeLock Lock(&CacheLock);
+	UE::TScopeLock Lock(CacheLock);
 	for(const TPair<FString, FUserData*>& Pair : CachedUserData)
 	{
 		delete(Pair.Value);
@@ -306,7 +306,7 @@ void UNameSpacedUserData::InvalidateCache() const
 const UNameSpacedUserData::FUserData* UNameSpacedUserData::StoreCacheForUserData(const FUserData& InUserData) const
 {
 	check(InUserData.IsValid());
-	FScopeLock Lock(&CacheLock);
+	UE::TScopeLock Lock(CacheLock);
 
 	if(const FUserData* const* UserDataInCache = CachedUserData.Find(InUserData.GetPath()))
 	{
@@ -329,7 +329,7 @@ const TArray<const UNameSpacedUserData::FUserData*>& UNameSpacedUserData::StoreC
 		return EmptyUserDatas;
 	}
 	
-	FScopeLock Lock(&CacheLock);
+	UE::TScopeLock Lock(CacheLock);
 
 	TArray<const FUserData*>& UserDataArrayInCache = CachedUserDataArray.FindOrAdd(InPath);
 	if(UserDataArrayInCache.IsEmpty())
