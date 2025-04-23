@@ -5378,6 +5378,12 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 
 		// Clear must be called after AddSoundToStop to ensure AudioComponent is properly removed from AudioComponentIDToActiveSoundMap
 		VirtualActiveSound.ClearAudioComponent();
+
+		// Attempt to seek the ActiveSound based on virtualization time
+		if (ActiveSound->GetVirtualizationMode() == EVirtualizationMode::SeekRestart)
+		{
+			ActiveSound->RequestedStartTime = ActiveSound->PlaybackTime;
+		}
 	}
 
 	InitSoundParams(*ActiveSound, MoveTemp(InDefaultParams), InVirtualLoopToRetrigger != nullptr /*bIsVirtualLoopRealzing*/);

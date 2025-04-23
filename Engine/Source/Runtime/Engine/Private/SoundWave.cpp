@@ -3512,7 +3512,17 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 	WaveInstance->AttenuationHighpassFilterFrequency = ParseParams.AttenuationHighpassFilterFrequency;
 	WaveInstance->AmbientZoneFilterFrequency = ParseParams.AmbientZoneFilterFrequency;
 	WaveInstance->bApplyRadioFilter = ActiveSound.bApplyRadioFilter;
-	WaveInstance->StartTime = ParseParams.StartTime;
+
+	// Procedural sounds do not have a duration that  makes sense to fmod with
+	if (!bProcedural && IsLooping())
+	{
+		WaveInstance->StartTime = FMath::Fmod(ParseParams.StartTime, Duration);
+	}
+	else
+	{
+		WaveInstance->StartTime = ParseParams.StartTime;
+	}
+
 	WaveInstance->UserIndex = ActiveSound.UserIndex;
 	WaveInstance->NonSpatializedRadiusStart = ParseParams.NonSpatializedRadiusStart;
 	WaveInstance->NonSpatializedRadiusEnd = ParseParams.NonSpatializedRadiusEnd;

@@ -68,7 +68,12 @@ enum class EVirtualizationMode : uint8
 	PlayWhenSilent,
 
 	/** If sound is looping, sound restarts from beginning upon realization from being virtual */
-	Restart
+	Restart,
+
+	/** Sound fully virtualizes, but attempts to seek to the proper part of its looping duration when realized.
+	 * The playback behavior is similar to PlayWhenSilent, but does not take up a voice slot.
+	 */
+	SeekRestart
 };
 
 /**

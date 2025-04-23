@@ -75,6 +75,14 @@ FAutoConsoleVariableRef CVarAudioLinkSpatializeAllSounds(
 	TEXT("0 (off), !=0 (on)"),
 	ECVF_Default);
 
+static int32 OverrideSeekStartTimeCVar = 0;
+FAutoConsoleVariableRef CVarOverrideSeekStartTime(
+	TEXT("au.Virtualization.OverrideSeekStartTimeMode"),
+	OverrideSeekStartTimeCVar,
+	TEXT("Optionally force all sounds with virtualization mode set to 'Seek Start Time' to another Virtualization Mode.\n")
+	TEXT("0: Leave as-is at 'Seek Start Time', 1: Set to 'Disabled', 2: Set to 'Play When Silent', 3: Set to 'Restart'"),
+	ECVF_Default);
+
 FTraceDelegate FActiveSound::ActiveSoundTraceDelegate;
 TMap<FTraceHandle, FActiveSound::FAsyncTraceDetails> FActiveSound::TraceToActiveSoundMap;
 
@@ -398,13 +406,8 @@ bool FActiveSound::IsPlayWhenSilent() const
 	{
 		return false;
 	}
-
-	if (bEnableVirtualizationModeOverride)
-	{
-		return VirtualizationModeOverride == EVirtualizationMode::PlayWhenSilent;
-	}
 	
-	return Sound && Sound->IsPlayWhenSilent();
+	return GetVirtualizationMode() == EVirtualizationMode::PlayWhenSilent;
 }
 
 float FActiveSound::GetConcurrencyPriority() const
@@ -421,17 +424,36 @@ float FActiveSound::GetConcurrencyPriority() const
 
 EVirtualizationMode FActiveSound::GetVirtualizationMode() const
 {
-	if (bEnableVirtualizationModeOverride)
-	{
-		return VirtualizationModeOverride;
-	}
+	EVirtualizationMode Mode = EVirtualizationMode::Disabled;
 
 	if (Sound)
 	{
-		return Sound->VirtualizationMode;
+		Mode = Sound->VirtualizationMode;
+	}
+	
+	if (bEnableVirtualizationModeOverride)
+	{
+		Mode = VirtualizationModeOverride;
 	}
 
-	return EVirtualizationMode::Disabled;
+	if (Mode == EVirtualizationMode::SeekRestart)
+	{
+		switch (OverrideSeekStartTimeCVar)
+		{
+		case 1:
+			Mode = EVirtualizationMode::Disabled;
+			break;
+		case 2:
+			Mode = EVirtualizationMode::PlayWhenSilent;
+			break;
+		case 3:
+			Mode = EVirtualizationMode::Restart;
+			break;
+		default:
+			break;
+		}
+	}
+	return Mode;
 }
 
 void FActiveSound::OverrideVirtualizationMode(EVirtualizationMode Mode)
