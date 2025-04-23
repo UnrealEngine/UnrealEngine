@@ -10,7 +10,7 @@
 UMetaHumanLiveLinkSourceActorFactory::UMetaHumanLiveLinkSourceActorFactory(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {
-	DisplayName = LOCTEXT("MetaHumanLiveLinkSourceActorDisplayName", "MetaHuman LiveLink Source");
+	DisplayName = LOCTEXT("MetaHumanLiveLinkSourceActorDisplayName", "MetaHuman Live Link Source");
 
 	NewActorClass = AMetaHumanLiveLinkSourceActor::StaticClass();
 }

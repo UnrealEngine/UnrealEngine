@@ -42,7 +42,7 @@ public:
 
 protected:
 
-	/** The live link client used to push live link data to the editor */
+	/** The Live Link client used to push Live Link data to the editor */
 	ILiveLinkClient* LiveLinkClient = nullptr;
 
 	/** The GUID of the Live Link Source */

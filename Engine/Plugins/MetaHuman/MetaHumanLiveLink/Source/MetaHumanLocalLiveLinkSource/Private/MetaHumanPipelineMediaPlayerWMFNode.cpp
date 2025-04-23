@@ -40,7 +40,7 @@ TAutoConsoleVariable<float> CVarFixedWebcamRate
 {
 	TEXT("mh.LiveLink.FixedWebcamRate"),
 	0,
-	TEXT("Run the webcam used in LiveLink realtime animation processing at a fixed frame rate."),
+	TEXT("Run the webcam used in Live Link realtime animation processing at a fixed frame rate."),
 	ECVF_Default
 };
 

@@ -75,9 +75,9 @@ void FMetaHumanLocalLiveLinkSourceEditorModule::PostEngineInit()
 		UMetaHumanVideoLiveLinkSettings* Settings = GetMutableDefault<UMetaHumanVideoLiveLinkSettings>();
 		check(Settings);
 
-		SettingsModule->RegisterSettings("Project", "Plugins", "MetaHuman LiveLink Video",
-			LOCTEXT("MetaHumanSettingsName", "MetaHuman LiveLink (Video)"),
-			LOCTEXT("MetaHumanDescription", "Configure MetaHuman Video LiveLink."),
+		SettingsModule->RegisterSettings("Project", "Plugins", "MetaHuman Live Link Video",
+			LOCTEXT("MetaHumanSettingsName", "MetaHuman Live Link (Video)"),
+			LOCTEXT("MetaHumanDescription", "Configure MetaHuman Video Live Link."),
 			Settings
 		);
 	}
@@ -87,7 +87,7 @@ void FMetaHumanLocalLiveLinkSourceEditorModule::EnginePreExit()
 {
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
-		SettingsModule->UnregisterSettings("Project", "Plugins", "MetaHuman LiveLink Video");
+		SettingsModule->UnregisterSettings("Project", "Plugins", "MetaHuman Live Link Video");
 	}
 }
 

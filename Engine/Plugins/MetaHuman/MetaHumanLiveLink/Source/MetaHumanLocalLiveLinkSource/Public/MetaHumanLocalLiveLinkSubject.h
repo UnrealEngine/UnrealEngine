@@ -62,7 +62,7 @@ protected:
 
 private:
 
-	/** The live link client used to push live link data to the editor */
+	/** The Live Link client used to push Live Link data to the editor */
 	ILiveLinkClient* LiveLinkClient = nullptr;
 
 	/** The GUID of the Live Link Source */
@@ -83,10 +83,10 @@ private:
 	void ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 	TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> ProcessCompletePipelineData;
 
-	/** Push new static data through live link */
+	/** Push new static data through Live Link */
 	FMetaHumanLiveLinkSourceStaticData StaticData;
 	bool PushStaticData();
 
-	/** Push a new frame through live link */
+	/** Push a new frame through Live Link */
 	bool PushFrameData();
 };
