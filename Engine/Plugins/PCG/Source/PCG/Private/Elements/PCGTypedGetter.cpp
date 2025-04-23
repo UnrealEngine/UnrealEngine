@@ -127,7 +127,7 @@ void FPCGGetLandscapeDataElement::ProcessActors(FPCGContext* Context, const UPCG
 		
 		// Prepare data for the PCG Bounds in Editor only as it can create cache entries which isn't thread safe
 #if WITH_EDITOR
-		const FBox PrepareBounds = Context->ExecutionSource.IsValid() ? Context->ExecutionSource->GetExecutionState().GetBounds() : LandscapeBounds;
+		const FBox PrepareBounds = Context->ExecutionSource.IsValid() && !Settings->bUnbounded ? Context->ExecutionSource->GetExecutionState().GetBounds() : LandscapeBounds;
 		OutDynamicDependencies.Append(LandscapeData->PrepareForSpatialQuery(Context, PrepareBounds));
 #endif
 

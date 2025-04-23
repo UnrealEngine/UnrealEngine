@@ -52,6 +52,10 @@ public:
 	FPCGLandscapeDataProps SamplingProperties;
 
 #if WITH_EDITORONLY_DATA
+	// Editor only: If true, the intersected landscape bounds are going to be used to prepare the landscape cache, otherwise the PCG Component's grid bounds will be used.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	bool bUnbounded = true;
+
 	UPROPERTY()
 	bool bGetHeightOnly_DEPRECATED = false;
 
