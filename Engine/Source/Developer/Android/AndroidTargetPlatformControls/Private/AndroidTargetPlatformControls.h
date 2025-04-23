@@ -248,17 +248,17 @@ public:
 };
 
 // XR using the ASTC TPC now
-class FAndroid_XRTargetPlatformControls : public FAndroid_ASTCTargetPlatformControls
+class FAndroid_OpenXRTargetPlatformControls : public FAndroid_ASTCTargetPlatformControls
 {
 public:
-	FAndroid_XRTargetPlatformControls(bool bIsClient, ITargetPlatformSettings* TargetPlatformSettings)
-		: FAndroid_ASTCTargetPlatformControls(bIsClient, TargetPlatformSettings, TEXT("XR"))
+	FAndroid_OpenXRTargetPlatformControls(bool bIsClient, ITargetPlatformSettings* TargetPlatformSettings)
+		: FAndroid_ASTCTargetPlatformControls(bIsClient, TargetPlatformSettings, TEXT("OpenXR"))
 	{
 	}
 
 	virtual FString CookingDeviceProfileName() const override
 	{
-		return TEXT("Android_XR");
+		return TEXT("Android_OpenXR");
 	}
 };
 

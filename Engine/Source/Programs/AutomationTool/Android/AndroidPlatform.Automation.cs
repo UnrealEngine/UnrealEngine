@@ -4427,14 +4427,14 @@ public class AndroidPlatformASTC : AndroidPlatform
     }
 }
 
-public class AndroidPlatformXR : AndroidPlatform
+public class AndroidPlatformOpenXR : AndroidPlatform
 {
 	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
 	{
-		return bIsClientOnly ? "Android_XRClient" : "Android_XR";
+		return bIsClientOnly ? "Android_OpenXRClient" : "Android_OpenXR";
 	}
 	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
 	{
-		return new TargetPlatformDescriptor(TargetPlatformType, "XR");
+		return new TargetPlatformDescriptor(TargetPlatformType, "OpenXR");
 	}
 }

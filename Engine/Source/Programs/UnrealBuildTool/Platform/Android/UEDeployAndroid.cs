@@ -485,7 +485,7 @@ namespace UnrealBuildTool
 
 			bool result = Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bPackageForMetaQuest", out bool bPackageForMetaQuest);
 
-			return (result && bPackageForMetaQuest) || bTargetOculusDevices || CookFlavor == "_XR";
+			return (result && bPackageForMetaQuest) || bTargetOculusDevices || CookFlavor == "_OpenXR";
 		}
 
 		public bool DisableVerifyOBBOnStartUp(ConfigHierarchy? Ini = null)
@@ -2803,7 +2803,7 @@ namespace UnrealBuildTool
 						bDXTEnabled = true;
 						break;
 					case "_ASTC":
-					case "_XR":
+					case "_OpenXR":
 						bASTCEnabled = true;
 						break;
 					default:

@@ -66,9 +66,9 @@ protected:
 		TargetPlatforms.Add(MultiTP);
 		MultiTargetPlatformSettings = MultiTP;
 
-		ITargetPlatformSettings* XRTP = new FAndroid_XRTargetPlatformSettings();
-		TargetPlatforms.Add(XRTP);
-		XRTargetPlatformSettings = XRTP;
+		ITargetPlatformSettings* OpenXRTP = new FAndroid_OpenXRTargetPlatformSettings();
+		TargetPlatforms.Add(OpenXRTP);
+		XRTargetPlatformSettings = OpenXRTP;
 	}
 private:
 	ITargetPlatformSettings* MultiTargetPlatformSettings;

@@ -216,11 +216,11 @@ public:
 	}
 };
 
-class FAndroid_XRTargetPlatformSettings : public FAndroid_ASTCTargetPlatformSettings
+class FAndroid_OpenXRTargetPlatformSettings : public FAndroid_ASTCTargetPlatformSettings
 {
 
 public:
-	FAndroid_XRTargetPlatformSettings() : FAndroid_ASTCTargetPlatformSettings(TEXT("XR"))
+	FAndroid_OpenXRTargetPlatformSettings() : FAndroid_ASTCTargetPlatformSettings(TEXT("OpenXR"))
 	{
 	}
 };
