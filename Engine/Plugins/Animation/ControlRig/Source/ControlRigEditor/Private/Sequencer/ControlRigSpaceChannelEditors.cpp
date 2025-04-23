@@ -671,8 +671,8 @@ static EControlRigContextChannelToKey GetCurrentTransformKeysAtThisTime(UControl
 void  FControlRigSpaceChannelHelpers::SequencerSpaceChannelKeyDeleted(UControlRig* ControlRig, ISequencer* Sequencer, FName ControlName, FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneControlRigParameterSection* SectionToKey,
 	FFrameNumber TimeOfDeletion)
 {
-	if (bDoNotCompensate == true)
-	{
+	if (bDoNotCompensate == true || IsInGameThread() == false) //this may happen in an non game thread via a parallel for when we are deleting many channels
+	{															//if that's the case we assume the user may not want to compensate
 		return;
 	}
 	FMovieSceneControlRigSpaceBaseKey ExistingValue, PreviousValue;
