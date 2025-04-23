@@ -137,6 +137,7 @@ UDynamicMaterialEditorSettings::UDynamicMaterialEditorSettings()
 	bAutomaticallyCopyParametersToSourceMaterial = true;
 	bAutomaticallyCompilePreviewMaterial = false;
 	bAutomaticallyApplyToSourceOnPreviewCompile = true;
+	LiveEditMode = EDMLiveEditMode::LiveEditOn;
 	bUseLinearColorForVectors = true;
 
 	ResetAllLayoutSettings();

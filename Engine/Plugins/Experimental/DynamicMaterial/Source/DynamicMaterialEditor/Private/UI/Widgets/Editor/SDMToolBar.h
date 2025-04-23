@@ -66,6 +66,8 @@ protected:
 
 	bool IsDynamicMaterialModel() const;
 
+	bool IsAutoCompileAndApplyOverridden() const;
+
 	UDynamicMaterialModelBase* GetOriginalMaterialModelBase() const;
 
 	TSharedRef<SWidget> CreateToolBarEntries();
@@ -109,11 +111,15 @@ protected:
 
 	TSharedRef<SWidget> GenerateSettingsMenu();
 
+	EVisibility GetAutoCompileVisibility() const;
 	FSlateColor GetAutoCompileColor() const;
-
 	FReply OnAutoCompileClicked();
 
+	EVisibility GetAutoApplyVisibility() const;
 	FSlateColor GetAutoApplyColor() const;
-
 	FReply OnAutoApplyClicked();
+
+	EVisibility GetLiveEditVisibility() const;
+	FSlateColor GetLiveEditColor() const;
+	FReply OnLiveEditClicked();
 };

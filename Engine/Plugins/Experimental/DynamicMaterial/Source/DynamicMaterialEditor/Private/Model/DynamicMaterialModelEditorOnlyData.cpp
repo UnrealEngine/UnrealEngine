@@ -629,7 +629,7 @@ void UDynamicMaterialModelEditorOnlyData::RequestMaterialBuild(EDMBuildRequestTy
 				break;
 
 			case EDMBuildRequestType::Preview:
-				if (Settings && !Settings->bAutomaticallyCompilePreviewMaterial)
+				if (Settings && !Settings->ShouldAutomaticallyCompilePreviewMaterial())
 				{
 					bBuildRequested = true;
 				}

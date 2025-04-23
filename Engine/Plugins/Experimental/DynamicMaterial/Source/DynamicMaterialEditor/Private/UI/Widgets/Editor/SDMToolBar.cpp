@@ -282,7 +282,7 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 		[
 			SNew(SButton)
 			.ContentPadding(LargeIconToolBarButtonContentPadding)
-			.Visibility(IsDynamicMaterialModel() ? EVisibility::Collapsed : EVisibility::Visible)
+			.Visibility(this, &SDMToolBar::GetAutoApplyVisibility)
 			.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
 			.ToolTipText(LOCTEXT("MaterialDesignerAutoApplyTooltip", "Auto Apply to Source\n\nWhen enabled, and when the preview material is recompiled, it will automatically apply the changes to the source asset.\n\nToggling on Auto Apply to Source will cause any compiled changes to apply to the source immediately."))
 			.OnClicked(this, &SDMToolBar::OnAutoApplyClicked)
@@ -302,7 +302,7 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 		[
 			SNew(SButton)
 			.ContentPadding(LargeIconToolBarButtonContentPadding)
-			.Visibility(IsDynamicMaterialModel() ? EVisibility::Collapsed : EVisibility::Visible)
+			.Visibility(this, &SDMToolBar::GetAutoCompileVisibility)
 			.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
 			.ToolTipText(LOCTEXT("MaterialDesignerAutoCompileTooltip", "Live Preview\n\nWhen enabled the preview material will be compiled for every structural change.\n\nToggling on Live Preview will cause any uncompiled changes to compile immediately."))
 			.OnClicked(this, &SDMToolBar::OnAutoCompileClicked)
@@ -310,6 +310,26 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 				SNew(SImage)
 				.Image(FAppStyle::GetBrush("MaterialEditor.LiveUpdate"))
 				.ColorAndOpacity(this, &SDMToolBar::GetAutoCompileColor)
+				.DesiredSizeOverride(LargeIconToolBarButtonSize)
+			]
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Top)
+		.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SButton)
+			.ContentPadding(LargeIconToolBarButtonContentPadding)
+			.Visibility(this, &SDMToolBar::GetLiveEditVisibility)
+			.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
+			.ToolTipText(LOCTEXT("MaterialDesignerCombinedAutoApplyTooltip", "Live Edit\n\nWhen enabled the preview and source material will recompile for every structural change made to the material (such as adding new layers or changing layer types).\n\nWhen disabled the material is freely editable and will not trigger any material compiles until this option is enabled."))
+			.OnClicked(this, &SDMToolBar::OnLiveEditClicked)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("MaterialEditor.Apply"))
+				.ColorAndOpacity(this, &SDMToolBar::GetLiveEditColor)
 				.DesiredSizeOverride(LargeIconToolBarButtonSize)
 			]
 		]
@@ -576,6 +596,16 @@ bool SDMToolBar::IsDynamicMaterialModel() const
 	}
 
 	return false;
+}
+
+bool SDMToolBar::IsAutoCompileAndApplyOverridden() const
+{
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		return Settings->LiveEditMode != EDMLiveEditMode::Disabled;
+	}
+
+	return true;
 }
 
 UDynamicMaterialModelBase* SDMToolBar::GetOriginalMaterialModelBase() const
@@ -1063,6 +1093,13 @@ TSharedRef<SWidget> SDMToolBar::GenerateSettingsMenu()
 	return FDMToolBarMenus::MakeEditorLayoutMenu(GetEditorWidget());
 }
 
+EVisibility SDMToolBar::GetAutoCompileVisibility() const
+{
+	return IsDynamicMaterialModel() || IsAutoCompileAndApplyOverridden()
+		? EVisibility::Collapsed
+		: EVisibility::Visible;
+}
+
 FSlateColor SDMToolBar::GetAutoCompileColor() const
 {
 	static FSlateColor EnabledColor = FSlateColor(EStyleColor::AccentBlue);
@@ -1109,6 +1146,13 @@ FReply SDMToolBar::OnAutoCompileClicked()
 	return FReply::Handled();
 }
 
+EVisibility SDMToolBar::GetAutoApplyVisibility() const
+{
+	return IsDynamicMaterialModel() || IsAutoCompileAndApplyOverridden()
+		? EVisibility::Collapsed
+		: EVisibility::Visible;
+}
+
 FSlateColor SDMToolBar::GetAutoApplyColor() const
 {
 	static FSlateColor EnabledColor = FSlateColor(EStyleColor::AccentBlue);
@@ -1135,6 +1179,61 @@ FReply SDMToolBar::OnAutoApplyClicked()
 		Settings->SaveConfig();
 
 		if (Settings->bAutomaticallyApplyToSourceOnPreviewCompile)
+		{
+			if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
+			{
+				EditorWidget->ApplyToOriginal();
+			}
+		}
+	}
+
+	return FReply::Handled();
+}
+
+EVisibility SDMToolBar::GetLiveEditVisibility() const
+{
+	return IsDynamicMaterialModel() || !IsAutoCompileAndApplyOverridden()
+		? EVisibility::Collapsed
+		: EVisibility::Visible;
+}
+
+FSlateColor SDMToolBar::GetLiveEditColor() const
+{
+	static FSlateColor EnabledColor = FSlateColor(EStyleColor::AccentBlue);
+	static FSlateColor DisabledColor = FSlateColor(EStyleColor::AccentGray);
+
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		if (Settings->LiveEditMode == EDMLiveEditMode::LiveEditOn)
+		{
+			return EnabledColor;
+		}
+	}
+
+	return DisabledColor;
+}
+
+FReply SDMToolBar::OnLiveEditClicked()
+{
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		FScopedTransaction Transaction(LOCTEXT("ToggleLiveEdit", "Toggle Live Edit"));
+		Settings->Modify();
+
+		switch (Settings->LiveEditMode)
+		{
+			case EDMLiveEditMode::LiveEditOn:
+				Settings->LiveEditMode = EDMLiveEditMode::LiveEditOff;
+				break;
+
+			case EDMLiveEditMode::LiveEditOff:
+				Settings->LiveEditMode = EDMLiveEditMode::LiveEditOn;
+				break;
+		}
+
+		Settings->SaveConfig();
+
+		if (Settings->ShouldAutomaticallyApplyToSourceOnPreviewCompile())
 		{
 			if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
 			{

@@ -126,7 +126,7 @@ SDMMaterialEditor::SDMMaterialEditor()
 {
 	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
 	{
-		if (Settings->bAutomaticallyApplyToSourceOnPreviewCompile)
+		if (Settings->ShouldAutomaticallyApplyToSourceOnPreviewCompile())
 		{
 			// If we are automatically applying, we need to skip the initial compile event.
 			bSkipApplyOnCompile = true;
@@ -1491,7 +1491,7 @@ void SDMMaterialEditor::OnMaterialBuilt(UDynamicMaterialModelBase* InMaterialMod
 
 	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
 	{
-		if (Settings->bAutomaticallyApplyToSourceOnPreviewCompile)
+		if (Settings->ShouldAutomaticallyApplyToSourceOnPreviewCompile())
 		{
 			ApplyToOriginal();
 		}
