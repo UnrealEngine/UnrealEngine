@@ -16,6 +16,7 @@ namespace UE::Audio::Insights
 		virtual void RegisterCommands() override;
 
 		TSharedPtr<const FUICommandInfo> GetPinCommand() const    { return Pin; }
+		TSharedPtr<const FUICommandInfo> GetUnpinCommand() const  { return Unpin; }
 		TSharedPtr<const FUICommandInfo> GetBrowseCommand() const { return Browse; }
 		TSharedPtr<const FUICommandInfo> GetEditCommand() const   { return Edit; }
 		// @TODO UE-250399: Hide category pending to implement
@@ -23,6 +24,7 @@ namespace UE::Audio::Insights
 		
 	private:
 		TSharedPtr<FUICommandInfo> Pin;
+		TSharedPtr<FUICommandInfo> Unpin;
 		TSharedPtr<FUICommandInfo> Browse;
 		TSharedPtr<FUICommandInfo> Edit;
 		// @TODO UE-250399: Hide category pending to implement

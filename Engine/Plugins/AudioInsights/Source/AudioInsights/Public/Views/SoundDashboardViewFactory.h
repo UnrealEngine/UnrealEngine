@@ -74,12 +74,14 @@ namespace UE::Audio::Insights
 		FPinnedSoundEntryWrapper(const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry, const bool bIsCategory);
 
 		TSharedPtr<IDashboardDataTreeViewEntry> GetPinnedSectionEntry() const { return PinnedSectionEntry; }
+		TSharedPtr<IDashboardDataTreeViewEntry> GetOriginalDataEntry() const { return OriginalDataEntry.IsValid() ? OriginalDataEntry.Pin() : nullptr; }
 
 		TSharedPtr<FPinnedSoundEntryWrapper> AddChildEntry(const TSharedPtr<IDashboardDataTreeViewEntry> Child, const bool bIsCategory);
 
 		void UpdateParams();
 
 		void CleanUp();
+		void MarkToDelete();
 
 		bool EntryIsValid() const;
 
@@ -145,8 +147,13 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		void PinSound();
+		void UnpinSound();
+		bool SelectionIncludesUnpinnedItem() const;
+
 		void PinSelectedItems(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedItems);
-		void MarkBranchAsPinned(const TSharedPtr<IDashboardDataTreeViewEntry> Entry);
+		void UnpinSelectedItems(const TSharedPtr<FPinnedSoundEntryWrapper>& PinnedWrapperEntry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedItems);
+
+		void MarkBranchAsPinned(const TSharedPtr<IDashboardDataTreeViewEntry> Entry, const bool bIsPinned);
 		void InitPinnedItemEntries();
 		void CreatePinnedEntry(TSharedPtr<IDashboardDataTreeViewEntry> Entry);
 		void UpdatePinnedSection();
