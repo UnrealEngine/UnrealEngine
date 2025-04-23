@@ -45,10 +45,15 @@ FMediaViewerLibrary::FMediaViewerLibrary(const FArgs& InArgs)
 		/* Dynamic */ false
 	));
 
+
+
 	Groups.Add(MakeShared<FMediaViewerLibraryGroup>(
 		GetHistoryGroupId(),
 		LOCTEXT("History", "History"),
-		LOCTEXT("HistoryTooltip", "Up to the last 25 viewed items."),
+		FText::Format(
+			LOCTEXT("HistoryTooltip", "Up to the last {0} viewed items."),
+			FText::AsNumber(UE::MediaViewer::Private::MaxHistoryEntries)
+		),
 		/* Dynamic */ false
 	));
 }
@@ -79,8 +84,7 @@ bool FMediaViewerLibrary::AddGroup(const TSharedRef<FMediaViewerLibraryGroup>& I
 		return false;
 	}
 
-	// Make sure history is always the last entry
-	Groups.Insert(InNewGroup, Groups.Num() - 1);
+	Groups.Add(InNewGroup);;
 
 	OnChanged(IMediaViewerLibrary::EChangeType::GroupAdded);
 

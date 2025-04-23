@@ -20,11 +20,6 @@
 
 namespace UE::MediaViewer::Private
 {
-	constexpr int32 MaxHistoryEntries = 25;
-}
-
-namespace UE::MediaViewer::Private
-{
 
 SMediaViewerLibraryPrivate::SMediaViewerLibraryPrivate()
 {
@@ -46,8 +41,8 @@ void SMediaViewerLibraryPrivate::Construct(const FArguments& InArgs, const TShar
 
 	TSharedRef<FMediaViewerLibrary> LibraryImpl = GetLibrary();
 
-	LibraryImpl->AddGroup(MakeShared<FMediaTextureGroup>(LibraryImpl));
 	LibraryImpl->AddGroup(MakeShared<FLevelEditorViewportGroup>(LibraryImpl));
+	LibraryImpl->AddGroup(MakeShared<FMediaTextureGroup>(LibraryImpl));
 }
 
 TSharedRef<FMediaViewerLibrary> SMediaViewerLibraryPrivate::GetLibrary() const
