@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AudioMotorModelComponent.h"
+
+#include "Features/IModularFeatures.h"
 #include "IAudioMotorSimOutput.h"
 #include "IAudioMotorSim.h"
 #include "HAL/IConsoleManager.h"
+#include "IAudioMotorModelDebugger.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Math/Color.h"
+#include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMotorModelComponent)
+
+class FAudioMotorSimModule;
 
 namespace AudioMotorModelComponentCVars
 {
@@ -101,6 +107,23 @@ namespace AudioMotorModelComponentPrivate
     		TimeToDisplay,
     		FName(StringToPrint));
     }
+}
+
+void UAudioMotorModelComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+#if !UE_BUILD_SHIPPING
+	TArray<IAudioMotorModelDebugger*> DebuggersToRegisterTo = IModularFeatures::Get().GetModularFeatureImplementations<IAudioMotorModelDebugger>(AudioMotorModelDebugger::DebuggerModularFeatureName);
+
+	for(IAudioMotorModelDebugger* Debugger : DebuggersToRegisterTo)
+	{
+		if(Debugger)
+		{
+			Debugger->RegisterComponentWithDebugger(this);
+		}
+	}
+#endif
 }
 
 void UAudioMotorModelComponent::Update(const FAudioMotorSimInputContext& Input)

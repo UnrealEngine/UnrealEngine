@@ -1,0 +1,22 @@
+﻿using UnrealBuildTool;
+
+public class AudioMotorSimDebug : ModuleRules
+{
+    public AudioMotorSimDebug(ReadOnlyTargetRules Target) : base(Target)
+    {
+        PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+        
+        PrivateDependencyModuleNames.AddRange(
+            new string[]
+            {
+	            "AudioMotorSim",
+	            "Core",
+                "CoreUObject",
+                "Engine",
+                "SlateCore",
+                "SlateIM"
+            }
+			
+        );
+    }
+}

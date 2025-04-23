@@ -30,6 +30,8 @@ class UAudioMotorModelComponent : public UActorComponent
 {
 	GENERATED_BODY()
 public:
+	virtual void BeginPlay() override;
+	
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "Model")
 	TArray<FMotorSimEntry> SimComponents;
 
@@ -87,6 +89,7 @@ private:
 	FAudioMotorSimRuntimeContext CachedRuntimeContext;
 	
 	FAudioMotorSimInputContext CachedInputContext;
+	
 };
 
 #undef UE_API

@@ -13,7 +13,7 @@
 	"CanContainContent": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
-	"EnabledByDefault" : false,
+	"EnabledByDefault": false,
 	"Modules": [
 		{
 			"Name": "AudioMotorSim",
@@ -24,6 +24,19 @@
 			"Name": "AudioMotorSimStandardComponents",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "AudioMotorSimDebug",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "SlateIM",
+			"Enabled": true,
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		}
 	]
 }
