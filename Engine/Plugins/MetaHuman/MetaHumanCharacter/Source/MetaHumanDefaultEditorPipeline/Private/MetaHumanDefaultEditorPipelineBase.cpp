@@ -768,14 +768,9 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 								&& FittedOutfitSourceBodyProperty
 								&& FittedOutfitSourceClothProperty)
 							{
-								// TODO: Waiting for a public API to set these
-								//FittedOutfitVariableOverrides.SetVariableOverridden(FittedOutfitTargetBodyProperty->ID, true);
-								//FittedOutfitVariableOverrides.SetVariableOverridden(FittedOutfitSourceBodyProperty->ID, true);
-								//FittedOutfitVariableOverrides.SetVariableOverridden(FittedOutfitSourceClothProperty->ID, true);
-
-								FittedOutfitVariables.SetValueObject(TargetBodyPropertyName, MergedHeadAndBody);
-								FittedOutfitVariables.SetValueObject(SourceBodyPropertyName, OutfitEditorPipeline->SourceBody);
-								FittedOutfitVariables.SetValueObject(CostumeProperties.OutfitClothParameterNames[0], ClothAsset);
+								FittedOutfitVariableOverrides.OverrideVariableObject(TargetBodyPropertyName, MergedHeadAndBody);
+								FittedOutfitVariableOverrides.OverrideVariableObject(SourceBodyPropertyName, OutfitEditorPipeline->SourceBody);
+								FittedOutfitVariableOverrides.OverrideVariableObject(CostumeProperties.OutfitClothParameterNames[0], ClothAsset);
 
 								FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
 
