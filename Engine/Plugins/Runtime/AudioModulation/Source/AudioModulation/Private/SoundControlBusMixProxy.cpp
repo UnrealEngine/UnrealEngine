@@ -50,7 +50,10 @@ namespace AudioModulation
 	}
 
 	FModulatorBusMixSettings::FModulatorBusMixSettings(const USoundControlBusMix& InBusMix)
-		: TModulatorBase<FBusMixId>(InBusMix.GetFName(), InBusMix.GetUniqueID())
+		: TModulatorBase<FBusMixId>(InBusMix.GetFName()
+		, InBusMix.GetUniqueID())
+		, Duration(InBusMix.Duration)
+		, bRetriggerOnActivation(InBusMix.bRetriggerOnActivation)
 	{
 		for (const FSoundControlBusMixStage& Stage : InBusMix.MixStages)
 		{
@@ -71,18 +74,23 @@ namespace AudioModulation
 	FModulatorBusMixSettings::FModulatorBusMixSettings(FModulatorBusMixSettings&& InBusMixSettings)
 		: TModulatorBase<FBusMixId>(InBusMixSettings.GetName(), InBusMixSettings.GetId())
 		, Stages(MoveTemp(InBusMixSettings.Stages))
+		, Duration(InBusMixSettings.Duration)
+		, bRetriggerOnActivation(InBusMixSettings.bRetriggerOnActivation)
 	{
 	}
 
 	FModulatorBusMixProxy::FModulatorBusMixProxy(FModulatorBusMixSettings&& InSettings, FAudioModulationSystem& OutModSystem)
 		: TModulatorProxyRefType(InSettings.GetName(), InSettings.GetId(), OutModSystem)
+		, Duration(InSettings.Duration)
+		, TimeRemaining(Duration)
+		, bRetriggerOnActivation(InSettings.bRetriggerOnActivation)
 	{
-		SetEnabled(MoveTemp(InSettings));
+		SetMixDataAndEnable(MoveTemp(InSettings));
 	}
 
 	FModulatorBusMixProxy& FModulatorBusMixProxy::operator=(FModulatorBusMixSettings&& InSettings)
 	{
-		SetEnabled(MoveTemp(InSettings));
+		SetMixDataAndEnable(MoveTemp(InSettings));
 
 		return *this;
 	}
@@ -97,30 +105,75 @@ namespace AudioModulation
 		Stages.Reset();
 	}
 
-	void FModulatorBusMixProxy::SetEnabled(FModulatorBusMixSettings&& InSettings)
+	void FModulatorBusMixProxy::SetMixDataAndEnable(FModulatorBusMixSettings&& InSettings)
+	{
+		SetMixData(MoveTemp(InSettings));
+		SetEnabled();
+	}
+
+	void FModulatorBusMixProxy::SetEnabled()
 	{
 		check(ModSystem);
 
+		Status = EStatus::Enabled;
+		
+		if (Duration >= 0.0f)
+		{
+			TimeRemaining = FMath::Max(Duration, 0);
+		}
+		
+		if (bRetriggerOnActivation)
+		{
+			int StageIndex = 0;
+			for (TPair<FBusId, FModulatorBusMixStageProxy>& IdProxyPair : Stages)
+			{
+				FModulatorBusMixStageProxy& Stage = IdProxyPair.Value;
+				const float DefaultValue = Stage.BusHandle.FindProxy().GetDefaultValue();
+				Stage.Value.SetCurrentValue(DefaultValue);
+				Stage.Value.SetActiveFade(FSoundModulationMixValue::EActiveFade::Attack);
+				Stage.Value.TargetValue = StageValues[StageIndex];
+				++StageIndex;
+			}
+		}
+	}
+
+	void FModulatorBusMixProxy::SetMixData(FModulatorBusMixSettings&& InSettings)
+	{
+		check(ModSystem);
+
+		Duration = InSettings.Duration;
+		bRetriggerOnActivation = InSettings.bRetriggerOnActivation;
+		
 		// Cache stages to avoid releasing stage state (and potentially referenced bus state) when re-enabling
 		FStageMap CachedStages = Stages;
-
-		Status = EStatus::Enabled;
 		Stages.Reset();
+		StageValues.Reset();
 		for (FModulatorBusMixStageSettings& StageSettings : InSettings.Stages)
 		{
 			const FBusId BusId = StageSettings.GetId();
 			FModulatorBusMixStageProxy StageProxy(MoveTemp(StageSettings), *ModSystem);
 			if (const FModulatorBusMixStageProxy* CachedStage = CachedStages.Find(BusId))
 			{
+				const float StageValue = CachedStage->Value.GetCurrentValue();
 				StageProxy.Value.SetCurrentValue(CachedStage->Value.GetCurrentValue());
 			}
 
+			StageValues.Add(StageSettings.Value.TargetValue);
 			Stages.Add(BusId, MoveTemp(StageProxy));
 		}
 	}
 
-	void FModulatorBusMixProxy::SetMix(const TArray<FModulatorBusMixStageSettings>& InStages, float InFadeTime, const FString& BusMixName)
+	void FModulatorBusMixProxy::SetMixData(const TArray<FModulatorBusMixStageSettings>& InStages, float InFadeTime, const FString& BusMixName, double InDuration, bool bInRetriggerOnActivation)
 	{
+		
+		if (InDuration >= 0.0f)
+		{
+			Duration = InDuration;
+			TimeRemaining = FMath::Max(Duration, 0);
+		}
+		
+		bRetriggerOnActivation = bInRetriggerOnActivation;
+		
 		for (const FModulatorBusMixStageSettings& NewStage : InStages)
 		{
 			const FBusId BusId = NewStage.GetId();
@@ -175,6 +228,16 @@ namespace AudioModulation
 
 	void FModulatorBusMixProxy::Update(const double InElapsed, FBusProxyMap& OutProxyMap)
 	{
+		if (Status == EStatus::Enabled && Duration >= 0)
+		{
+			TimeRemaining -= InElapsed;
+			if (TimeRemaining <= 0.0)
+			{
+				UE_LOG(LogAudioModulation, Display, TEXT("Automatically deactivating mix after %.3f seconds"), FMath::Max(Duration, 0));
+				SetStopping();
+			}
+		}
+		
 		bool bRequestStop = true;
 		for (TPair<FBusId, FModulatorBusMixStageProxy>& Stage : Stages)
 		{

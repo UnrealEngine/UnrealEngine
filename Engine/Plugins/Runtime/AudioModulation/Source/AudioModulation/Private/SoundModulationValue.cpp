@@ -17,13 +17,6 @@ FSoundModulationMixValue::FSoundModulationMixValue(float InValue, float InAttack
 
 void FSoundModulationMixValue::SetActiveFade(EActiveFade InActiveFade, float InFadeTime)
 {
-	// Release has already been issued, so fade cannot be overwritten (to avoid orphaned
-	// mix stages/values)
-	if (ActiveFade == EActiveFade::Release)
-	{
-		return;
-	}
-
 	// Only override fades can modify existing, active behavior
 	if (ActiveFade != EActiveFade::Override)
 	{

@@ -40,6 +40,9 @@ namespace AudioModulation
 		FModulatorBusMixSettings(FModulatorBusMixSettings&& InSettings);
 
 		TArray<FModulatorBusMixStageSettings> Stages;
+
+		double Duration = -1.0;
+		bool bRetriggerOnActivation = false;
 	};
 
 	class FModulatorBusMixStageProxy : public TModulatorBase<FBusId>
@@ -74,10 +77,12 @@ namespace AudioModulation
 		// Resets stage map
 		void Reset();
 
-		void SetEnabled(FModulatorBusMixSettings&& InSettings);
-		void SetMix(const TArray<FModulatorBusMixStageSettings>& InStages, float InFadeTime, const FString& BusMixName);
-		void SetMixByFilter(const FString& InAddressFilter, uint32 InParamClassId, uint32 InParamId, float InValue, float InFadeTime);
+		void SetEnabled();
 		void SetStopping();
+		// Set stage and Mix Config settings. This does not enable/activate the mix; for that, use SetEnabled
+		void SetMixData(const TArray<FModulatorBusMixStageSettings>& InStages, float InFadeTime, const FString& BusMixName, double InDuration, bool bInRetriggerOnActivation);
+		// Set the stage values of all buses which satisfy the input filter data. If any of the filters (Address, Parameter type, or specific parameter) are satisfied, that stage's value will be set 
+		void SetMixByFilter(const FString& InAddressFilter, uint32 InParamClassId, uint32 InParamId, float InValue, float InFadeTime);
 
 		void Update(const double Elapsed, FBusProxyMap& ProxyMap);
 
@@ -85,7 +90,15 @@ namespace AudioModulation
 		FStageMap Stages;
 
 	private:
-		EStatus Status;
+		EStatus Status = EStatus::Stopped;
+		double Duration = -1.0;
+		double TimeRemaining = 0.0;
+		bool bRetriggerOnActivation = false;
+
+		TArray<float> StageValues;
+
+		void SetMixDataAndEnable(FModulatorBusMixSettings&& InSettings);
+		void SetMixData(FModulatorBusMixSettings&& InSettings);
 	};
 
 	using FBusMixProxyMap = TMap<FBusMixId, FModulatorBusMixProxy>;
