@@ -709,7 +709,7 @@ FRay UEditorInteractiveToolsContext::GetRayFromMousePos(FEditorViewportClient* V
 	// ray origin "outside" the scene (which is a disaster for numerical precision !! ... )
 	if (ViewportClient->IsOrtho())
 	{
-		RayOrigin -= 0.1 * HALF_WORLD_MAX * RayDirection;
+		RayOrigin -= UE_FLOAT_HUGE_DISTANCE * RayDirection;
 	}
 
 	return FRay(RayOrigin, RayDirection, true);
