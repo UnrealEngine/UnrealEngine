@@ -306,6 +306,15 @@ public:
 		void**                  ppCommandList
 	);
 
+#if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
+	void CreateUnorderedAccessViewAlias(
+		ID3D12Resource* InResource,
+		ID3D12Resource* InCounterResource,
+		const D3D12_RESOURCE_DESC& InAliasResourceDesc,
+		const D3D12_UNORDERED_ACCESS_VIEW_DESC& InAliasViewDesc,
+		D3D12_CPU_DESCRIPTOR_HANDLE InOfflineCpuHandle);
+#endif
+
 	TRefCountPtr<ID3D12CommandQueue> TileMappingQueue;
 	FD3D12Fence TileMappingFence;
 
