@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 using System.IO;
+using UnrealBuildTool.Rules;
 
 public class CaptureManagerEditorSettings : ModuleRules
 {
@@ -23,11 +24,14 @@ public class CaptureManagerEditorSettings : ModuleRules
 			"ContentBrowserData",
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHubExportServer",
+			"LiveLinkHubMessaging",
+			"LiveLinkInterface",
 			"NamingTokens",
 			"PropertyEditor",
 			"Slate",
 			"SlateCore",
 			"Settings",
+			"ToolMenus",
 			"UnrealEd"
 		});
 	}

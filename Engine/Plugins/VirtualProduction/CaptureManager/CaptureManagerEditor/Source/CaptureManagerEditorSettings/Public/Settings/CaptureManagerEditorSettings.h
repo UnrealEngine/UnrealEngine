@@ -5,6 +5,7 @@
 #include "UObject/Object.h"
 
 #include "Engine/DeveloperSettings.h"
+#include "Engine/TimerHandle.h"
 
 #include "CaptureManagerEditorSettings.generated.h"
 
@@ -89,9 +90,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Import|Calibration")
 	FText LensFileTokens;
 
-	/** Option to enable/disable the Ingest Server. */
+	/** Option to launch the Ingest Server when a Live Link Hub connection is made. */
 	UPROPERTY(config, EditAnywhere, Category = "Ingest Server")
-	bool bEnableIngestServer = false;
+	bool bLaunchIngestServerOnLiveLinkHubConnection = true;
 
 	/** Option to choose a listening port for the Ingest Server. Leave 0 for automatic selection of the port. */
 	UPROPERTY(config, EditAnywhere, Category = "Ingest Server")
@@ -112,6 +113,18 @@ private:
 	void ResetImportDirectory();
 	void InitializeValuesIfNotSet();
 
+	/** Handler used to update the connection state and source id when a connection with a hub instance is established. */
+	void OnHubConnectionEstablished(FGuid SourceId);
+
+	/** Check whether the hub connection is still active. */
+	void CheckHubConnection();
+
+	/** Start the ingest server */
+	bool StartIngestServer();
+
+	/** Stop the ingest server */
+	bool StopIngestServer();
+
 	/**
 	* Naming tokens for Capture Manager Editor, instantiated each load based on the naming tokens class.
 	* This isn't serialized to the config file, and exists here for singleton-like access.
@@ -130,4 +143,18 @@ private:
 
 	UPROPERTY(Instanced, Transient)
 	TObjectPtr<UCaptureManagerLensFileNamingTokens> LensFileNamingTokens;
+
+	class ILiveLinkHubMessagingModule* HubMessagingModule;
+
+	/** LiveLink client used to retrieve the status of the hub connection. */
+	class ILiveLinkClient* LiveLinkClient = nullptr;
+
+	/** Cached list of detected LLH instance ids. */
+	TArray<FGuid> DetectedHubsArray;
+
+	/** Handle to the timer responsible for triggering CheckHubConnection. */
+	FTimerHandle TimerHandle;
+
+	/** Interval of the timer to check for connection validity. */
+	static constexpr float CheckConnectionIntervalSeconds = 1.0f;
 };
