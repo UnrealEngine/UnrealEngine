@@ -134,15 +134,17 @@ namespace UE::GizmoRenderingUtil
 		 * Static helper method to create and add this adjuster to a gizmo component for the common case of keeping a 
 		 *  constant size gizmo.
 		 * 
+		 * @param GizmoRootComponent The distance relative to this component is kept constant, and this is the component whose rotation
+		 *  is considered to be 0 when using global mode.
 		 * @param bMirrorBasedOnOctant If true, mirrors the component around the ComponentToKeepDistanceConstantTo
 		 *  depending on which octant of that component the view is located in.
 		 */
 		INTERACTIVETOOLSFRAMEWORK_API static TSharedPtr<FSubGizmoTransformAdjuster> AddTransformAdjuster(
-			UViewAdjustedStaticMeshGizmoComponent* ComponentIn, USceneComponent* ComponentToKeepDistanceConstantTo, 
+			UViewAdjustedStaticMeshGizmoComponent* ComponentIn, USceneComponent* GizmoRootComponent, 
 			bool bMirrorBasedOnOctant);
 
 		INTERACTIVETOOLSFRAMEWORK_API static TSharedPtr<FSubGizmoTransformAdjuster> AddTransformAdjuster(
-			UViewAdjustedStaticMeshGizmoComponent* ComponentIn, USceneComponent* ComponentToKeepDistanceConstantTo,
+			UViewAdjustedStaticMeshGizmoComponent* ComponentIn, USceneComponent* GizmoRootComponent,
 			TFunction<bool()> ShouldMirrorBasedOnOctant);
 
 

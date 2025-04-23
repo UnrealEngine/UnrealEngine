@@ -153,7 +153,7 @@ void UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster::SetGizmoOriginTransform
 }
 
 TSharedPtr<UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster> UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster::AddTransformAdjuster(
-	UViewAdjustedStaticMeshGizmoComponent* ComponentIn, USceneComponent* ComponentToKeepDistanceConstantTo, bool bMirrorBasedOnOctant)
+	UViewAdjustedStaticMeshGizmoComponent* ComponentIn, USceneComponent* GizmoRootComponent, bool bMirrorBasedOnOctant)
 {
 	if (!ComponentIn)
 	{
@@ -171,10 +171,10 @@ TSharedPtr<UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster> UE::GizmoRenderin
 	Settings.DistanceInFrontOfCameraInOrtho = 1000;
 	// bUseWorldAxes gets updated automatically as part of UViewAdjustedStaticMeshGizmoComponent::UpdateWorldLocalState
 	TransformAdjuster->SetSettings(Settings);
-	if (ComponentToKeepDistanceConstantTo)
+	if (GizmoRootComponent)
 	{
 		TransformAdjuster->SetGizmoOriginTransform(
-			ComponentToKeepDistanceConstantTo->GetComponentTransform().GetRelativeTransform(ComponentIn->GetComponentToWorld()));
+			GizmoRootComponent->GetComponentTransform().GetRelativeTransform(ComponentIn->GetComponentToWorld()));
 	}
 	ComponentIn->SetTransformAdjuster(TransformAdjuster);
 

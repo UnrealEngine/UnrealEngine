@@ -505,8 +505,7 @@ ACombinedTransformGizmoActor* ACombinedTransformGizmoActor::ConstructCustom3Axis
 
 						UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster::AddTransformAdjuster(
 							SubstituteComponent,
-							// Don't need to keep distance to gizmo because we should be at gizmo root
-							nullptr, 
+							NewActor->GetRootComponent(),
 							/*bMirror*/ false);
 					}
 				}
