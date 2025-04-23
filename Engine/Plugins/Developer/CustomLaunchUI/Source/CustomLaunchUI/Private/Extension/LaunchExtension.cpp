@@ -368,7 +368,7 @@ namespace CustomLaunchUI
 			}
 		}
 
-		CustomizeSubmenu(MenuBuilder);
+		CustomizeParametersSubmenu(MenuBuilder);
 	}
 
 	FString FLaunchExtensionInstance::GetCommandLine() const

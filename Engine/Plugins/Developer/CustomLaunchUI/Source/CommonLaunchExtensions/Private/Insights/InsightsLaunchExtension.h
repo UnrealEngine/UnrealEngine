@@ -15,7 +15,7 @@ public:
 	virtual bool GetExtensionParameters( TArray<FString>& OutParameters ) const override;
 	virtual FText GetExtensionParameterDisplayName( const FString& InParameter ) const override;
 	
-	virtual void CustomizeSubmenu( FMenuBuilder& MenuBuilder ) override;
+	virtual void CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder ) override;
 
 	void CacheTraceChannels();
 	void ToggleTraceChannel( const FString& InChannel );

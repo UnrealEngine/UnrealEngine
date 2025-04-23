@@ -57,9 +57,9 @@ namespace CustomLaunchUI
 		virtual bool GetExtensionVariableValue( const FString& InParameter, FString& OutValue ) const;
 
 		/**
-		 * Hook to allow the extension to extend its menu
+		 * Hook to allow the extension to extend the extension parameters menu
 		 */
-		virtual void CustomizeSubmenu( FMenuBuilder& MenuBuilder ) {};
+		virtual void CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder ) {};
 
 		/**
 		 * Hook to allow the extension to add extra fields to the property editing tree, if the marshall allows it
@@ -71,6 +71,19 @@ namespace CustomLaunchUI
 		 * Advanced hook to allow any advanced modification of the command line when our profile is launched
 		 */
 		virtual void CustomizeLaunchCommandLine( FString& InOutCommandLine ) {};
+
+
+		/**
+		 * Determine if this extension also provides items in the bespoke extensions menu
+		 */
+		virtual bool HasCustomExtensionMenu() const { return false; }
+
+		/*
+		 * Populate the custom extension menu for this extension. This menu would typically contain
+		 * items that might enable bespoke tree customization options for example.
+		 */
+		virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder) { checkNoEntry(); }
+
 
 	protected:
 

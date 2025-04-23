@@ -106,6 +106,7 @@ namespace CustomLaunchUI
 		TArray<FLaunchProfileTreeNodePtr> Nodes;
 		ILaunchProfileMarshaller* Marshaller;
 		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
+		bool bHasAnyMenuExtensions = false;
 	};
 
 

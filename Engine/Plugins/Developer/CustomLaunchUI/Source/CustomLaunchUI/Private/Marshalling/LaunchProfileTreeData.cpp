@@ -18,6 +18,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Commands/UIAction.h"
 #include "DesktopPlatformModule.h"
+#include "Misc/ConfigCacheIni.h"
 
 
 #define LOCTEXT_NAMESPACE "SCustomLaunchCustomProfileEditor"
@@ -34,6 +35,15 @@ namespace CustomLaunchUI
 		if (InProfile.IsValid())
 		{
 			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel, InMarshaller);
+
+			bHasAnyMenuExtensions = false;
+			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
+			{
+				if (ExtensionInstance->HasCustomExtensionMenu())
+				{
+					bHasAnyMenuExtensions = true;
+				}
+			}
 		}
 	}
 
@@ -270,6 +280,19 @@ namespace CustomLaunchUI
 
 	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks )
 	{
+		// make sure the extensions system is enabled
+		// ...unfortunately this setting is only available in the editor because the ini file is not loaded by UnrealFrontend because its per-project
+		bool bEnableProjectLauncherExtensions = false;
+		GConfig->GetBool(TEXT("/Script/UnrealEd.EditorExperimentalSettings"), TEXT("bEnableProjectLauncherExtensions"), bEnableProjectLauncherExtensions, GEditorPerProjectIni);
+
+		if (!bEnableProjectLauncherExtensions)
+		{
+			return AddString(InName, MoveTemp(StringCallbacks));
+		}
+
+
+
+
 		check(StringCallbacks.GetValue);
 		check(StringCallbacks.SetValue);
 
@@ -303,7 +326,7 @@ namespace CustomLaunchUI
 			return FText::FromString(StringCallbacks.GetValue());
 		};
 
-		auto OnGetMenuContent = [this,StringCallbacks]()
+		auto OnGetCmdlineParameterMenuContent = [this,StringCallbacks]()
 		{
 			const bool bShouldCloseWindowAfterMenuSelection = false;
 			const bool bCloseSelfOnly = false;
@@ -334,6 +357,44 @@ namespace CustomLaunchUI
 			return MenuBuilder.MakeWidget();
 		};
 
+		auto OnGetExtensionsMenuContent = [this,StringCallbacks]()
+		{
+			const bool bShouldCloseWindowAfterMenuSelection = false;
+			const bool bCloseSelfOnly = false;
+			const bool bSearchable = false;
+			FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
+
+			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
+			{
+				if (!ExtensionInstance->HasCustomExtensionMenu())
+				{
+					continue;
+				}
+
+#if 1
+				// flat list of extensions - easier to see but risks getting cluttered later on
+				MenuBuilder.BeginSection(NAME_None, ExtensionInstance->GetExtension()->GetDisplayName());
+				ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+				MenuBuilder.EndSection();
+#else 
+				// extensions in submenus - more scalable, but harder to see everything at a glance
+				const bool bInOpenSubMenuOnClick = false;
+				MenuBuilder.AddSubMenu(
+					ExtensionInstance->GetExtension()->GetDisplayName()),
+					FText::GetEmpty(),
+					FNewMenuDelegate::CreateSP( ExtensionInstance.ToSharedRef(), &FLaunchExtensionInstance::MakeExtensionSubmenu),
+					bInOpenSubMenuOnClick,
+					FSlateIcon(),
+					bShouldCloseWindowAfterMenuSelection
+				);
+#endif
+			}
+
+			return MenuBuilder.MakeWidget();
+		};
+
+
+
 
 		return AddWidget( InName,
 			MoveTemp(WidgetCallbacks),
@@ -352,24 +413,45 @@ namespace CustomLaunchUI
 				.OnTextCommitted_Lambda( SetString )
 			]
 
-			// command line extension button
+			// command line parameters button
 			+SHorizontalBox::Slot()
 			.AutoWidth()
-			.Padding(FMargin(0, 0, 4, 0))
+			.Padding(FMargin(4, 0, 0, 0))
 			.VAlign(VAlign_Center)
 			[
 				SNew(SComboButton)
 				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-				.ToolTipText(LOCTEXT("CmdLineOptionsLabel", "Add a special item to command line"))
-				.OnGetMenuContent_Lambda(OnGetMenuContent)
+				.ToolTipText(LOCTEXT("CmdLineOptionsLabel", "Add a special parameter to command line"))
+				.OnGetMenuContent_Lambda(OnGetCmdlineParameterMenuContent)
 				.Visibility_Lambda( [this]() { return TreeData->ExtensionInstances.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; } )
 				.MenuPlacement(MenuPlacement_BelowRightAnchor)
 				.HasDownArrow(false)
 				.ButtonContent()
 				[
 					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
-					.ColorAndOpacity(FStyleColors::AccentGreen)
+					.Image(FAppStyle::Get().GetBrush("Icons.AddCircle"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+
+			// command line extension button (@todo: temporary! this will be moved elsewhere)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(0, 0, 3, 0))
+			.VAlign(VAlign_Center)
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+				.ToolTipText(LOCTEXT("CmdLineExtensionsLabel", "Show additional command line extension options"))
+				.OnGetMenuContent_Lambda(OnGetExtensionsMenuContent)
+				.Visibility_Lambda( [this]() { return TreeData->bHasAnyMenuExtensions ? EVisibility::Visible : EVisibility::Collapsed; } )
+				.MenuPlacement(MenuPlacement_BelowRightAnchor)
+				.HasDownArrow(false)
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image(FCustomLaunchUIStyle::Get().GetBrush("Icons.EllipsisVerticalNarrow"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 			]
 		);

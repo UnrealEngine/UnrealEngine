@@ -80,13 +80,16 @@ bool FInsightsLaunchExtensionInstance::IsTraceChannelEnabled( const FString InCh
 }
 
 
-void FInsightsLaunchExtensionInstance::CustomizeSubmenu( FMenuBuilder& MenuBuilder )
+void FInsightsLaunchExtensionInstance::CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder )
 {
+#if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 	auto ChannelsMenuDelegate = [this]( FMenuBuilder& MenuBuilder )
 	{
 		CacheTraceChannels();
 
 		// collect all trace channels
+		// note that this will enumerate the channels that are available for the editor / UnrealFrontend, not the ones available to the game
+		// UnrealFrontend does not have all channels available
 		TArray<FString> AllTraceChannels;
 		UE::Trace::EnumerateChannels([](const UE::Trace::FChannelInfo& ChannelInfo, void* User)
 		{
@@ -141,6 +144,7 @@ void FInsightsLaunchExtensionInstance::CustomizeSubmenu( FMenuBuilder& MenuBuild
 		FSlateIcon(),
 		false // bInShouldCloseWindowAfterMenuSelection
 	);
+#endif
 }
 
 

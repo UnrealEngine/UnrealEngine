@@ -26,6 +26,8 @@ public class UnrealFrontendTarget : TargetRules
 
 		bHasExports = false;
 
+		bEnableTrace = true;
+
 		// Old Profiler (SessionFrontend/Profiler) is deprecated since UE 5.0. Use Trace/UnrealInsights instead.
 		//GlobalDefinitions.Add("UE_DEPRECATED_PROFILER_ENABLED=1");
 

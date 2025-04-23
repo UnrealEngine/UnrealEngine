@@ -120,9 +120,9 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Tools, meta = (DisplayName = "Enable tools in Packaging Settings -> Additional builds for this project"))
 	bool bProjectCustomBuildTools;
 
-	/** Shows an option to configure custom launch profiles for advanced packaging, deploying and launching of your projects */
+	/** Enables Extensions for the new Project Launcher */
 	UPROPERTY(EditAnywhere, config, Category = Tools)
-	bool bShowNewLaunchProfileTools;
+	bool bEnableProjectLauncherExtensions;
 
 	/** Enable experimental PIE preview device launch */
 	UPROPERTY(EditAnywhere, config, Category = PIE, meta = (DisplayName = "Enable mobile PIE with preview device launch options."))
