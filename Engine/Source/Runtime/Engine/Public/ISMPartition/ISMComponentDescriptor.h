@@ -119,21 +119,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bEmissiveLightSource : 1;
-		
-	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	uint8 bCastDynamicShadow : 1;
-
-	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	uint8 bCastStaticShadow : 1;
-
-	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	uint8 bCastContactShadow : 1;
-
-	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	uint8 bCastShadowAsTwoSided : 1;
-
-	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	uint8 bCastHiddenShadow : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bAffectDynamicIndirectLighting : 1;
@@ -143,6 +128,36 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bAffectDistanceFieldLighting : 1;
+		
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastDynamicShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastStaticShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastVolumetricTranslucentShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastContactShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bSelfShadowOnly : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastFarShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastInsetShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastCinematicShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastHiddenShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastShadowAsTwoSided : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bReceivesDecals : 1;
