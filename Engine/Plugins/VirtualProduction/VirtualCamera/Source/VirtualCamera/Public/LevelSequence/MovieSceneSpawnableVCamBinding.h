@@ -27,9 +27,6 @@ public:
 	//~ Begin UMovieSceneSpawnableActorBinding Interface
 	virtual bool SupportsBindingCreationFromObject(const UObject* SourceObject) const override;
 	virtual UMovieSceneCustomBinding* CreateNewCustomBinding(UObject* SourceObject, UMovieScene& OwnerMovieScene) override;
-#if WITH_EDITOR
-	virtual FText GetBindingTypePrettyName() const override;
-#endif
 	//~ End UMovieSceneSpawnableActorBinding Interface
 
 protected:
