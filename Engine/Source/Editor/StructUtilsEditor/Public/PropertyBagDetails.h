@@ -73,6 +73,8 @@ namespace UE::StructUtils
 class STRUCTUTILSEDITOR_API FPropertyBagDetails : public IPropertyTypeCustomization
 {
 public:
+	FPropertyBagDetails();
+
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 

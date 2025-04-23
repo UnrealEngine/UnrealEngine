@@ -1668,6 +1668,11 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 
 ////////////////////////////////////
 
+FPropertyBagDetails::FPropertyBagDetails()
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	: bFixedLayout(false) {} // Implicit construction was causing deprecation warnings
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 TSharedRef<IPropertyTypeCustomization> FPropertyBagDetails::MakeInstance()
 {
 	return MakeShared<FPropertyBagDetails>();
@@ -1813,4 +1818,4 @@ bool UPropertyBagSchema::SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaA
 	return ContainerType == EPinContainerType::None || ContainerType == EPinContainerType::Array || ContainerType == EPinContainerType::Set;
 }
 
-#undef LOCTEXT_NAMESPA
+#undef LOCTEXT_NAMESPACE
