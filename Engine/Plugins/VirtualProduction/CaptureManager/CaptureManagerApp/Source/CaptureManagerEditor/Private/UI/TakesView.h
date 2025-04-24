@@ -52,6 +52,8 @@ public:
 		TUniquePtr<FGetCurrentSelectionDelegate> GetCurrentSelectionDelegate
 	);
 	void SetAddToQueueButtonEnabled(bool bIsEnabled);
+	void UpdateTakeListStarted();
+	void UpdateTakeListFinished();
 
 private:
 	FReply OnRefreshButtonClicked();
@@ -65,6 +67,7 @@ private:
 	FOnRefreshTakes OnRefreshTakes;
 	TSharedPtr<SPositiveActionButton> AddToQueueButton;
 	FOnAddTakesToIngestQueue OnAddTakesToIngestQueue;
+	TSharedPtr<SHorizontalBox> LoadingBox;
 
 	TSharedPtr<UE::CaptureManager::FIngestPipelineManager> IngestPipelineManager;
 	TArray<TSharedRef<FText>> PipelineNames;
@@ -94,11 +97,13 @@ private:
 	FSyncToAssetsDelegate SyncToDevicesDelegate;
 
 	TArray<FAssetData> CreateTakeAssetsDataForCaptureDevice(TOptional<FString> InCaptureDeviceName = TOptional<FString>());
-	TArray<FAssetData> CreateTakeAssetsData(const TMap<FString, TArray<TStrongObjectPtr<UTakeVirtualAsset>>>& InSelectedCaptureDevicesTakesMap);
+	TArray<FAssetData> CreateTakeAssetsData(const TArray<TStrongObjectPtr<UTakeVirtualAsset>>& InSelectedCaptureDevicesTakesArray);
 
 	EImageRotation ConvertOrientation(TOptional<FTakeMetadata::FVideo::EOrientation> InOrientation) const;
 	void AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettingsBase& InJobPreset);
 	void RefreshTakes();
+	void UpdateTakeListCallback(TArray<UE::CaptureManager::FTakeId> InTakeIds, FGuid InCaptureDeviceId);
+	void ResetTakesCache(FGuid InCaptureDeviceId);
 
 	TArray<TStrongObjectPtr<UTakeVirtualAsset>> MakeTakeObjects(FGuid InCaptureDeviceId,
 																TOptional<TArray<UE::CaptureManager::FTakeId>> InTakeIds = TOptional<TArray<UE::CaptureManager::FTakeId>>());

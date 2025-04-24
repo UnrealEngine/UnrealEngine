@@ -144,41 +144,46 @@ int32 UStereoVideoLiveLinkDevice::FTakeWithComponents::CountComponents(UStereoVi
 
 void UStereoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
-	RemoveAllTakes();
-
-	FString StoragePath = GetSettings()->TakeDirectory.Path;
-
-	TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> TakesWithComponentsCandidates = DiscoverTakes(StoragePath);
-
-	TArray<FString> SlateNames;
-	TakesWithComponentsCandidates.GetKeys(SlateNames);
-
-	for (const FString& SlateName : SlateNames)
+	AsyncTask(ENamedThreads::AnyThread, [this, Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]()
 	{
-		FTakeWithComponents& TakeWithComponents = TakesWithComponentsCandidates[SlateName];
+		RemoveAllTakes();
 
-		bool TakeAsExpected = ((TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == 2 && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == 0) ||
-			(TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == 0 && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == 2)) &&
-			TakeWithComponents.CountComponents(ETakeComponentType::AUDIO) <= 1;
+		FString StoragePath = GetSettings()->TakeDirectory.Path;
 
-		if (!TakeAsExpected)
+		TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> TakesWithComponentsCandidates = DiscoverTakes(StoragePath);
+
+		TArray<FString> SlateNames;
+		TakesWithComponentsCandidates.GetKeys(SlateNames);
+
+		for (const FString& SlateName : SlateNames)
 		{
-			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Invalid take at '%s'. Take should have exactly two video files or two image sequences. Optionally, one audio file."), *TakeWithComponents.TakePath);
-			continue;
+			FTakeWithComponents& TakeWithComponents = TakesWithComponentsCandidates[SlateName];
+
+			bool TakeAsExpected = ((TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == 2 && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == 0) ||
+									(TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == 0 && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == 2)) &&
+				TakeWithComponents.CountComponents(ETakeComponentType::AUDIO) <= 1;
+
+			if (!TakeAsExpected)
+			{
+				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Invalid take at '%s'. Take should have exactly two video files or two image sequences. Optionally, one audio file."), *TakeWithComponents.TakePath);
+				continue;
+			}
+
+			TOptional<FTakeMetadata> TakeInfoResult = CreateTakeMetadata(TakeWithComponents);
+
+			if (TakeInfoResult.IsSet())
+			{
+				FTakeMetadata TakeMetadata = TakeInfoResult.GetValue();
+
+				int32 TakeId = AddTake(MoveTemp(TakeMetadata));
+				FullTakePaths.Add(TakeId, TakeWithComponents.TakePath);
+
+				PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
+			}
 		}
 
-		TOptional<FTakeMetadata> TakeInfoResult = CreateTakeMetadata(TakeWithComponents);
-
-		if (TakeInfoResult.IsSet())
-		{
-			FTakeMetadata TakeMetadata = TakeInfoResult.GetValue();
-
-			int32 TakeId = AddTake(MoveTemp(TakeMetadata));
-			FullTakePaths.Add(TakeId, TakeWithComponents.TakePath);
-		}
-	}
-
-	ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
+		ExecuteUpdateTakeListCallback(Callback.Get(), Execute_GetTakeIdentifiers(this));
+	});
 }
 
 TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkDevice::DiscoverTakes(FString StoragePath)

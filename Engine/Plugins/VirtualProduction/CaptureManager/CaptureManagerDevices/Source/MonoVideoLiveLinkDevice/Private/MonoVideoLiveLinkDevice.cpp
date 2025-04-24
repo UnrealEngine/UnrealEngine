@@ -118,48 +118,53 @@ void UMonoVideoLiveLinkDevice::RunIngestTake(int32 InTakeId, const UIngestCapabi
 
 void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
-	RemoveAllTakes();
+	AsyncTask(ENamedThreads::AnyThread, [this, Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]
+	{
+		RemoveAllTakes();
 
-	FString StoragePath = GetSettings()->TakeDirectory.Path;
-	int32 PathsInterrogatedCount = 0;
-	const int32 PathsToInterrogateInOneRun = 100000;
+		FString StoragePath = GetSettings()->TakeDirectory.Path;
+		int32 PathsInterrogatedCount = 0;
+		const int32 PathsToInterrogateInOneRun = 100000;
 	
-	TArray<FString> SupportedVideoFiles;
-	const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
-	{
-		if (++PathsInterrogatedCount > PathsToInterrogateInOneRun)
+		TArray<FString> SupportedVideoFiles;
+		const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
 		{
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, FText::Format(LOCTEXT("MonoVideoDevice_ProceedWithTakesDiscovery", "Analyzed {0} paths in search for takes. Do you want to analyze {1} more?"), PathsToInterrogateInOneRun, PathsToInterrogateInOneRun));
-			if (Result == EAppReturnType::Ok)
+			if (++PathsInterrogatedCount > PathsToInterrogateInOneRun)
 			{
-				PathsInterrogatedCount = 0;
+				EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, FText::Format(LOCTEXT("MonoVideoDevice_ProceedWithTakesDiscovery", "Analyzed {0} paths in search for takes. Do you want to analyze {1} more?"), PathsToInterrogateInOneRun, PathsToInterrogateInOneRun));
+				if (Result == EAppReturnType::Ok)
+				{
+					PathsInterrogatedCount = 0;
+				}
+				else 
+				{
+					return false;
+				}
 			}
-			else 
+
+			if (!bInIsDirectory && IsVideoFile(InFileNameOrDirectory))
+			{			
+				SupportedVideoFiles.Add(InFileNameOrDirectory);
+			}
+
+			return true;
+		});
+
+		for (const FString& SupportedVideoFile : SupportedVideoFiles)
+		{
+			TOptional<FTakeMetadata> TakeInfoResult = ReadTake(SupportedVideoFile);
+
+			if (TakeInfoResult.IsSet())
 			{
-				return false;
+				int32 TakeId = AddTake(TakeInfoResult.GetValue());
+				FullTakePaths.Add(TakeId, SupportedVideoFile);
+
+				PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
 			}
 		}
 
-		if (!bInIsDirectory && IsVideoFile(InFileNameOrDirectory))
-		{			
-			SupportedVideoFiles.Add(InFileNameOrDirectory);
-		}
-
-		return true;
+		ExecuteUpdateTakeListCallback(Callback.Get(), Execute_GetTakeIdentifiers(this));
 	});
-
-	for (const FString& SupportedVideoFile : SupportedVideoFiles)
-	{
-		TOptional<FTakeMetadata> TakeInfoResult = ReadTake(SupportedVideoFile);
-
-		if (TakeInfoResult.IsSet())
-		{
-			int32 TakeId = AddTake(TakeInfoResult.GetValue());
-			FullTakePaths.Add(TakeId, SupportedVideoFile);
-		}
-	}
-
-	ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
 }
 
 ELiveLinkDeviceConnectionStatus UMonoVideoLiveLinkDevice::GetConnectionStatus_Implementation() const

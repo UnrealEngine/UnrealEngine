@@ -15,6 +15,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "SPositiveActionButton.h"
+#include "Widgets/Images/SThrobber.h"
 
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "Ingest/IngestCapability_Events.h"
@@ -23,6 +24,38 @@
 #define LOCTEXT_NAMESPACE "CaptureManagerPanelViews"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTakesView, Log, All);
+
+namespace UE::CaptureManager
+{
+template<typename ElementType, typename OtherElementType, typename Predicate>
+bool EqualTo(const TArray<ElementType>& InFirstArray, const TArray<OtherElementType>& InSecondArray, Predicate InPredicate)
+{
+	if (InFirstArray.Num() != InSecondArray.Num())
+	{
+		return false;
+	}
+
+	for (int64 Index = 0; Index < InFirstArray.Num(); ++Index)
+	{
+		bool bMatchFound = false;
+		for (int64 OtherIndex = 0; OtherIndex < InSecondArray.Num(); ++OtherIndex)
+		{
+			if (InPredicate(InFirstArray[Index], InSecondArray[OtherIndex]))
+			{
+				bMatchFound = true;
+				break;
+			}
+		}
+
+		if (!bMatchFound)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+}
 
 static const FText JobPipelineText = LOCTEXT("JobPipelineText", "Pipeline");
 
@@ -62,15 +95,16 @@ void STakesView::Construct(
 	RefreshButton = SNew(SPositiveActionButton)
 		.Icon(FAppStyle::Get().GetBrush("Icons.Refresh"))
 		.ToolTipText(LOCTEXT("RefreshTakes_Tooltip", "Refresh takes for the selected device"))
-		.OnClicked_Raw(this, &STakesView::OnRefreshButtonClicked);
+		.OnClicked(this, &STakesView::OnRefreshButtonClicked);
 
 	AddToQueueButton = SNew(SPositiveActionButton)
 		.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 		.Text(LOCTEXT("AddToQueueText", "Add to Queue"))
 		.ToolTipText(LOCTEXT("AddToQueue_Tooltip", "Add selected takes to the ingest jobs list"))
-		.OnClicked_Raw(this, &STakesView::OnAddToQueueButtonClicked);
+		.OnClicked(this, &STakesView::OnAddToQueueButtonClicked);
 
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+	static const FSlateBrush* CachedImage = FAppStyle::Get().GetBrush("UnrealCircle.Thick");
 
 	FAssetPickerConfig TakesPickerConfig = InArgs._TakesPickerConfig;
 
@@ -83,59 +117,90 @@ void STakesView::Construct(
 				.Padding(2.0f)
 				[
 					SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.Padding(2.0f)
-						.AutoWidth()
-						.VAlign(EVerticalAlignment::VAlign_Center)
-						[
-							RefreshButton.ToSharedRef()
-						]
-						+ SHorizontalBox::Slot()
-						.Padding(2.0f)
-						.AutoWidth()
-						.VAlign(EVerticalAlignment::VAlign_Center)
+					+ SHorizontalBox::Slot()
+					.Padding(2.0f)
+					.AutoWidth()
+					.VAlign(EVerticalAlignment::VAlign_Center)
+					[
+						RefreshButton.ToSharedRef()
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(2.0f)
+					.AutoWidth()
+					.VAlign(EVerticalAlignment::VAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(JobPipelineText)
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(2.0f)
+					.HAlign(EHorizontalAlignment::HAlign_Fill)
+					.VAlign(EVerticalAlignment::VAlign_Center)
+					[
+						SNew(SComboBox<TSharedRef<FText>>)
+						.OptionsSource(&PipelineNames)
+						.OnGenerateWidget_Raw(this, &STakesView::OnGeneratePipelineNameWidget)
+						.OnSelectionChanged_Raw(this, &STakesView::OnPipelineSelectionChanged)
+						.Content()
 						[
 							SNew(STextBlock)
-								.Text(JobPipelineText)
+							.MinDesiredWidth(200)
+							.Text_Lambda(
+								[this]()
+								{
+									return CurrentPipeline.DisplayName;
+								}
+							)
+							.ToolTipText_Lambda(
+								[this]()
+								{
+									return CurrentPipeline.ToolTip;
+								}
+							)
 						]
-						+ SHorizontalBox::Slot()
-						.Padding(2.0f)
-						.HAlign(EHorizontalAlignment::HAlign_Fill)
-						.VAlign(EVerticalAlignment::VAlign_Center)
-						[
-							SNew(SComboBox<TSharedRef<FText>>)
-								.OptionsSource(&PipelineNames)
-								.OnGenerateWidget_Raw(this, &STakesView::OnGeneratePipelineNameWidget)
-								.OnSelectionChanged_Raw(this, &STakesView::OnPipelineSelectionChanged)
-								.Content()
-								[
-									SNew(STextBlock)
-										.MinDesiredWidth(200)
-										.Text_Lambda(
-											[this]()
-											{
-												return CurrentPipeline.DisplayName;
-											}
-										)
-										.ToolTipText_Lambda(
-											[this]()
-											{
-												return CurrentPipeline.ToolTip;
-											}
-										)
-								]
-						]
-						+ SHorizontalBox::Slot()
-						.Padding(2.0f)
-						.AutoWidth()
-						.VAlign(EVerticalAlignment::VAlign_Center)
-						[
-							AddToQueueButton.ToSharedRef()
-						]
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(2.0f)
+					.AutoWidth()
+					.VAlign(EVerticalAlignment::VAlign_Center)
+					[
+						AddToQueueButton.ToSharedRef()
+					]
 				]
 				+ SVerticalBox::Slot()
 				[
-					ContentBrowser.CreateAssetPicker(TakesPickerConfig)
+					SNew(SOverlay)
+					+SOverlay::Slot()
+					[
+						ContentBrowser.CreateAssetPicker(TakesPickerConfig)
+					]
+					+SOverlay::Slot()
+					.VAlign(EVerticalAlignment::VAlign_Bottom)
+					.HAlign(EHorizontalAlignment::HAlign_Right)
+					[
+						SAssignNew(LoadingBox, SHorizontalBox)
+						.Visibility(EVisibility::Hidden)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(EVerticalAlignment::VAlign_Center)
+						.HAlign(EHorizontalAlignment::HAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("LoadingTakesText", "Detecting takes..."))
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(4.0)
+						.AutoWidth()
+						.VAlign(EVerticalAlignment::VAlign_Center)
+						.HAlign(EHorizontalAlignment::HAlign_Center)
+						[
+							SNew(SCircularThrobber)
+							.Period(0.3f)
+							.Radius(10)
+							.PieceImage(FCoreStyle::Get().GetBrush("Throbber.CircleChunk.Small"))
+						]
+					]
 				]
 		];
 }
@@ -148,6 +213,18 @@ void STakesView::SetAddToQueueButtonEnabled(const bool bIsEnabled)
 	{
 		AddToQueueButton->SetEnabled(bIsEnabled);
 	}
+}
+
+void STakesView::UpdateTakeListStarted()
+{
+	LoadingBox->SetVisibility(EVisibility::Visible);
+	RefreshButton->SetEnabled(false);
+}
+
+void STakesView::UpdateTakeListFinished()
+{
+	LoadingBox->SetVisibility(EVisibility::Hidden);
+	RefreshButton->SetEnabled(true);
 }
 
 TArray<TStrongObjectPtr<UTakeVirtualAsset>> STakesView::GetSelectedTakeAssets() const
@@ -231,7 +308,7 @@ TArray<FAssetData> FTakesView::CreateTakeAssetsDataForCaptureDevice(TOptional<FS
 {
 	using namespace UE::CaptureManager;
 
-	TMap<FString, TArray<TStrongObjectPtr<UTakeVirtualAsset>>> SelectedDevicesTakesMap;
+	TArray<TStrongObjectPtr<UTakeVirtualAsset>> SelectedDevicesTakesArray;
 
 	TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();
 	if (Controller)
@@ -249,27 +326,26 @@ TArray<FAssetData> FTakesView::CreateTakeAssetsDataForCaptureDevice(TOptional<FS
 				{
 					Takes.Add(Take);
 				}
-				SelectedDevicesTakesMap.Add(Device.GetName(), MoveTemp(Takes));
+
+				SelectedDevicesTakesArray.Append(MoveTemp(Takes));
 			}
 		}
 	}
 
-	return CreateTakeAssetsData(SelectedDevicesTakesMap);
+	return CreateTakeAssetsData(SelectedDevicesTakesArray);
 }
 
-TArray<FAssetData> FTakesView::CreateTakeAssetsData(const TMap<FString, TArray<TStrongObjectPtr<UTakeVirtualAsset>>>& InSelectedCaptureDevicesTakesMap)
+TArray<FAssetData> FTakesView::CreateTakeAssetsData(const TArray<TStrongObjectPtr<UTakeVirtualAsset>>& InSelectedCaptureDevicesTakesArray)
 {
 	TArray<FAssetData> TakeAssetsData;
-	for (const TTuple<FString, TArray<TStrongObjectPtr<UTakeVirtualAsset>>>& CaptureDeviceTakesTuple : InSelectedCaptureDevicesTakesMap)
+	for (TStrongObjectPtr<UTakeVirtualAsset> TakeItem : InSelectedCaptureDevicesTakesArray)
 	{
-		for (TStrongObjectPtr<UTakeVirtualAsset> TakeItem : CaptureDeviceTakesTuple.Value)
-		{
-			FAssetData TakeAssetData(TakeItem.Get());
-			TakeAssetData.AssetClassPath = FTopLevelAssetPath(*(TakeItem->GetPackage()->GetName()), *TakeItem->GetName());
+		FAssetData TakeAssetData(TakeItem.Get());
+		TakeAssetData.AssetClassPath = FTopLevelAssetPath(*(TakeItem->GetPackage()->GetName()), *TakeItem->GetName());
 
-			TakeAssetsData.Add(TakeAssetData);
-		}
+		TakeAssetsData.Add(TakeAssetData);
 	}
+
 	return TakeAssetsData;
 }
 
@@ -358,23 +434,66 @@ void FTakesView::RefreshTakes()
 	{
 		if (SelectedItem->Implements<ULiveLinkDeviceCapability_Ingest>())
 		{
-			FIngestUpdateTakeListCallback Callback = FIngestUpdateTakeListCallback::Type::CreateLambda(
-				[this, InCaptureDeviceId = SelectedItem->GetDeviceId()](const TArray<FTakeId>& InTakeIds)
-				{
-					CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
+			FGuid DeviceId = SelectedItem->GetDeviceId();
 
-					TArray<TStrongObjectPtr<UTakeVirtualAsset>> TakeObjects = MakeTakeObjects(InCaptureDeviceId, InTakeIds);
+			ResetTakesCache(DeviceId);
 
-					CaptureDeviceTakesMap.Add(InCaptureDeviceId, MoveTemp(TakeObjects));
-
-					RefreshTakesViewDelegate.ExecuteIfBound(true);
-				}
-			);
+			FIngestUpdateTakeListCallback Callback =
+				FIngestUpdateTakeListCallback::Type::CreateRaw(this, &FTakesView::UpdateTakeListCallback, DeviceId);
 
 			UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback = NewObject<UIngestCapability_UpdateTakeListCallback>();
 			UpdateTakeListCallback->Callback = MoveTemp(Callback);
+
+			TakesTileView->UpdateTakeListStarted();
 			ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(SelectedItem.Get(), UpdateTakeListCallback);
 		}
+	}
+}
+
+void FTakesView::UpdateTakeListCallback(TArray<UE::CaptureManager::FTakeId> InTakeIds, FGuid InCaptureDeviceId)
+{
+	using namespace UE::CaptureManager;
+
+	check(IsInGameThread());
+
+	TakesTileView->UpdateTakeListFinished();
+
+	TArray<TStrongObjectPtr<UTakeVirtualAsset>>* Found = CaptureDeviceTakesMap.Find(InCaptureDeviceId);
+	if (!Found)
+	{
+		return;
+	}
+
+	const TArray<TStrongObjectPtr<UTakeVirtualAsset>>& TakeAssets = *Found;
+
+	if (TakeAssets.IsEmpty() && !InTakeIds.IsEmpty())
+	{
+		TArray<TStrongObjectPtr<UTakeVirtualAsset>> TakeObjects = MakeTakeObjects(InCaptureDeviceId, InTakeIds);
+
+		CaptureDeviceTakesMap.Add(InCaptureDeviceId, MoveTemp(TakeObjects));
+
+		RefreshTakesViewDelegate.ExecuteIfBound(true);
+		return;
+	}
+
+	bool bAreEqual = EqualTo(TakeAssets, InTakeIds, 
+							 [](const TStrongObjectPtr<UTakeVirtualAsset>& InLeft, FTakeId InTakeId)
+							 {
+								 return InLeft->TakeId == InTakeId;
+							 });
+
+	check(bAreEqual);
+}
+
+void FTakesView::ResetTakesCache(FGuid InCaptureDeviceId)
+{
+	if (CaptureDeviceTakesMap.Contains(InCaptureDeviceId))
+	{
+		CaptureDeviceTakesMap[InCaptureDeviceId].Empty();
+	}
+	else
+	{
+		CaptureDeviceTakesMap.Add(InCaptureDeviceId);
 	}
 }
 
@@ -468,19 +587,6 @@ void FTakesView::CaptureDeviceStarted(FGuid InCaptureDeviceId)
 			FString CaptureDeviceName = Device->GetName();
 			FName Name(CaptureDeviceName);
 
-			FIngestUpdateTakeListCallback Callback = FIngestUpdateTakeListCallback::Type::CreateLambda(
-				[this, InCaptureDeviceId](const TArray<FTakeId>& InTakeIds)
-				{
-					CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
-
-					TArray<TStrongObjectPtr<UTakeVirtualAsset>> TakeObjects = MakeTakeObjects(InCaptureDeviceId, InTakeIds);
-
-					CaptureDeviceTakesMap.Add(InCaptureDeviceId, MoveTemp(TakeObjects));
-
-					RefreshTakesViewDelegate.ExecuteIfBound(true);
-				}
-			);
-
 			TScriptInterface<ILiveLinkDeviceCapability_Ingest> CapabilityInterface(Device);
 
 			CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeAddedEvent::Name),
@@ -551,8 +657,16 @@ void FTakesView::CaptureDeviceStarted(FGuid InCaptureDeviceId)
 						}
 					}));
 
+			ResetTakesCache(InCaptureDeviceId);
+
+			FIngestUpdateTakeListCallback Callback = 
+				FIngestUpdateTakeListCallback::Type::CreateRaw(this, &FTakesView::UpdateTakeListCallback, InCaptureDeviceId);
+
 			UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback = NewObject<UIngestCapability_UpdateTakeListCallback>();
 			UpdateTakeListCallback->Callback = MoveTemp(Callback);
+
+			TakesTileView->UpdateTakeListStarted();
+
 			ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(Device, UpdateTakeListCallback);
 		});
 }
@@ -589,7 +703,8 @@ void FTakesView::CaptureDeviceToBeRemoved(FGuid InCaptureDeviceId)
 		});
 }
 
-TArray<TStrongObjectPtr<UTakeVirtualAsset>> FTakesView::MakeTakeObjects(FGuid InCaptureDeviceId, TOptional<TArray<UE::CaptureManager::FTakeId>> InTakeIds) {
+TArray<TStrongObjectPtr<UTakeVirtualAsset>> FTakesView::MakeTakeObjects(FGuid InCaptureDeviceId, TOptional<TArray<UE::CaptureManager::FTakeId>> InTakeIds) 
+{
 	TArray<TStrongObjectPtr<UTakeVirtualAsset>> TakeObjects;
 
 	TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();

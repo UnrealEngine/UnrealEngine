@@ -127,6 +127,8 @@ void UFilesystemLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_
 				FString TakePath = CurrentDirectory.Right(CurrentDirectory.Len() - StoragePath.Len());
 				FPaths::NormalizeDirectoryName(TakePath); // Removes trailing slash
 				RelativeTakePaths.Add(TakeId, MoveTemp(TakePath));
+
+				PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
 			}
 		}
 
