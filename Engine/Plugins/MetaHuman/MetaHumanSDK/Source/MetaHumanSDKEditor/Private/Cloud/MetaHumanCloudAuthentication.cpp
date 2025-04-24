@@ -27,7 +27,6 @@ namespace UE::MetaHuman::Authentication
 		FOnLoginFailedDelegate OnLoginFailedDelegate;
 		FOnLogoutCompleteDelegate OnLogoutCompleteDelegate;
 		TSharedPtr<FClient> OuterClient;
-		uint64_t LoginFlags = 0;
 
 		void Init(TSharedRef<FClient> Outer, EEosEnvironmentType EosEnvironmentType, void* InReserved);
 		void LoginUsingPersist();
@@ -35,7 +34,7 @@ namespace UE::MetaHuman::Authentication
 		void Login(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		void Logout(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate);
 		bool SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request);
-		void CheckIfLoggedIn(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate);
+		bool CheckIfLoggedIn();
 	};
 
 	void EOS_CALL LoginCompleteCallbackFn(const EOS_Auth_LoginCallbackInfo* Data)
@@ -101,9 +100,9 @@ namespace UE::MetaHuman::Authentication
 
 	void EOS_CALL LoginPersistCompleteCallbackFn(const EOS_Auth_LoginCallbackInfo* Data)
 	{
-		FClientState* ClientState = reinterpret_cast<FClientState*>(Data->ClientData);
-		if (Data->ResultCode != EOS_EResult::EOS_Success && (ClientState->LoginFlags & EOS_LF_NO_USER_INTERFACE)==0)
+		if (Data->ResultCode != EOS_EResult::EOS_Success)
 		{
+			FClientState* ClientState = reinterpret_cast<FClientState*>(Data->ClientData);
 			ClientState->LoginUsingAccountPortal();
 		}
 		else
@@ -112,9 +111,22 @@ namespace UE::MetaHuman::Authentication
 		}
 	}
 
-	void EOS_CALL DeletePeristentCompletedCallbackFn(const EOS_Auth_DeletePersistentAuthCallbackInfo*)
+	void EOS_CALL DeletePeristentCompletedCallbackFn(const EOS_Auth_DeletePersistentAuthCallbackInfo* Data)
 	{
-		/*NOP*/
+		FClientState* ClientState = reinterpret_cast<FClientState*>(Data->ClientData);
+		if (!ClientState->OuterClient.IsValid())
+		{
+			return;
+		}
+		if (Data->ResultCode == EOS_EResult::EOS_Success)
+		{
+			{
+				FScopeLock Lock(&ClientState->StateLock);
+				// use this to signal that we're no longer logged in
+				ClientState->EpicAccountId = nullptr;
+			}
+			ClientState->OnLogoutCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+		}
 	}
 
 	void EOS_CALL LogoutCompletedCallbackFn(const EOS_Auth_LogoutCallbackInfo* Data)
@@ -148,7 +160,6 @@ namespace UE::MetaHuman::Authentication
 		LoginOptions.ApiVersion = EOS_AUTH_LOGIN_API_LATEST;
 		LoginOptions.ScopeFlags = EOS_EAuthScopeFlags::EOS_AS_BasicProfile;
 		LoginOptions.Credentials = &Credentials;
-		LoginFlags = 0;
 
 		EOS_Auth_Login(AuthHandle, &LoginOptions, this, LoginPersistCompleteCallbackFn);
 	}
@@ -166,7 +177,6 @@ namespace UE::MetaHuman::Authentication
 		LoginOptions.ApiVersion = EOS_AUTH_LOGIN_API_LATEST;
 		LoginOptions.ScopeFlags = EOS_EAuthScopeFlags::EOS_AS_BasicProfile;
 		LoginOptions.Credentials = &Credentials;
-		LoginFlags = 0;
 
 		EOS_Auth_Login(AuthHandle, &LoginOptions, this, LoginCompleteCallbackFn);
 	}
@@ -290,40 +300,11 @@ namespace UE::MetaHuman::Authentication
 		return bWasSet;
 	}
 
-	void FClientState::CheckIfLoggedIn(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate)
+	bool FClientState::CheckIfLoggedIn()
 	{
 		EOS_HAuth ClientAuthHandle = EOS_Platform_GetAuthInterface(*PlatformHandle);
 		// do we need more details than this?
-		if (EOS_Auth_GetLoggedInAccountsCount(ClientAuthHandle) == 0)
-		{
-			AuthHandle = EOS_Platform_GetAuthInterface(*PlatformHandle);
-
-			EOS_Auth_Credentials Credentials = { 0 };
-			Credentials.ApiVersion = EOS_AUTH_CREDENTIALS_API_LATEST;
-
-			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_PersistentAuth;
-
-			EOS_Auth_LoginOptions LoginOptions = { 0 };
-			LoginOptions.ApiVersion = EOS_AUTH_LOGIN_API_LATEST;
-			LoginOptions.ScopeFlags = EOS_EAuthScopeFlags::EOS_AS_BasicProfile;
-			// don't trigger a UI flow if persistent log-in doesn't work
-			LoginOptions.LoginFlags = LoginFlags = EOS_LF_NO_USER_INTERFACE;
-			LoginOptions.Credentials = &Credentials;
-
-			OnLoginCompleteDelegate = FOnLoginCompleteDelegate::CreateLambda([OnCheckLoggedInCompletedDelegate](TSharedRef<FClient>)
-				{
-					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(true);
-				});
-			OnLoginFailedDelegate = FOnLoginFailedDelegate::CreateLambda([OnCheckLoggedInCompletedDelegate]()
-				{
-					OnCheckLoggedInCompletedDelegate.ExecuteIfBound(false);
-				});
-			EOS_Auth_Login(AuthHandle, &LoginOptions, this, LoginPersistCompleteCallbackFn);
-		}
-		else
-		{
-			OnLoginCompleteDelegate.ExecuteIfBound(OuterClient.ToSharedRef());
-		}
+		return EOS_Auth_GetLoggedInAccountsCount(ClientAuthHandle) > 0;
 	}
 
 	FClient::FClient(FPrivateToken)
@@ -333,14 +314,17 @@ namespace UE::MetaHuman::Authentication
 
 	TSharedRef<FClient> FClient::CreateClient(EEosEnvironmentType EnvironmentType, void* InReserved)
 	{
-		TSharedRef<FClient> Client = MakeShared<FClient>(FClient::FPrivateToken());
-		Client->ClientState->Init(Client, EnvironmentType, InReserved);
+		static TSharedRef<FClient> Client = MakeShared<FClient>(FClient::FPrivateToken());
+		if (Client->ClientState->PlatformHandle == nullptr)
+		{
+			Client->ClientState->Init(Client, EnvironmentType, InReserved);
+		}
 		return Client;
 	}
 
-	void FClient::HasLoggedInUser(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate)
+	bool FClient::HasLoggedInUser()
 	{
-		return ClientState->CheckIfLoggedIn(Forward<FOnCheckLoggedInCompletedDelegate>(OnCheckLoggedInCompletedDelegate));
+		return ClientState->CheckIfLoggedIn();
 	}
 
 	void FClient::LoginAsync(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate)

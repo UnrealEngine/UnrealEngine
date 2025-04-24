@@ -55,72 +55,32 @@ namespace UE::MetaHuman
 
 	namespace ServiceAuthentication
 	{
-		TAtomic<bool> bLoggedIn = false;
-		TAtomic<bool> bAuthBusy = false;
+		TAtomic<bool> bAuthenticationInProgress = false;
 		TSharedPtr<Authentication::FClient> AuthClient;
 		TSharedPtr<TArray<uint8>> InternalNonProdData;
 
-		void CompleteLogin(bool bLoginStatus)
-		{			
-			bLoggedIn = bLoginStatus;
-			bAuthBusy = false;
-		}
-
 		void InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> NonProdData)
 		{
-			if (AuthClient.IsValid() || bAuthBusy)
-			{
-				// ok to call multiple times
-				return;
-			}
-
 			InternalNonProdData = NonProdData;
-
-			const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
-			const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
-			AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
-
-			bAuthBusy = true;
-			AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([](bool bUserLoggedIn)
-				{
-					CompleteLogin(bUserLoggedIn);
-				}));
 		}
 
-		void CheckHasLoggedInUserAsync(FOnCheckHasLoggedInUserCompleteDelegate&& OnCheckHasLoggedInUserCompleteDelegate)
+		bool HasLoggedInUser()
 		{
-			// start a task for this in case some other auth job is in progress
-			AsyncTask(ENamedThreads::Type::GameThread, [OnCheckHasLoggedInUserCompleteDelegate]()
-				{
-					bool bNotBusy = false;
-					while(bAuthBusy.CompareExchange(bNotBusy, true)==false)
-					{
-						FPlatformProcess::Sleep(0.25f);
-					}
-					OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn.Load());
-					bAuthBusy = false;
-#if 0
-					// this is very defensive; it is *possible* that bLoggedIn could be set to a value that is no longer corresponding to the true log in state (if a token has expired, for example) so we 
-					// can't rely on that cached value
-					bAuthBusy = true;
-					AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([OnCheckHasLoggedInUserCompleteDelegate](bool bUserLoggedIn)
-						{
-							CompleteLogin(bUserLoggedIn);
-							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn.Load());
-						}));
-#endif
-				});
+			if (!AuthClient.IsValid())
+			{
+				const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
+				const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
+				AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
+			}
+			return AuthClient->HasLoggedInUser();
 		}
 
 		void LogoutFromAuthEnvironment(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate)
 		{
-			check(AuthClient.IsValid());
-			bool bNotBusy = false;
-			if (bAuthBusy.CompareExchange(bNotBusy, true))
+			if (AuthClient.IsValid())
 			{				
 				AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([LogoutCompleteDelegate = MoveTemp(OnLogoutCompleteDelegate)](TSharedRef<Authentication::FClient>)
 					{
-						CompleteLogin(false);
 						LogoutCompleteDelegate.ExecuteIfBound();
 					}));
 			}
@@ -128,19 +88,24 @@ namespace UE::MetaHuman
 
 		void LoginToAuthEnvironment(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate)
 		{
-			check(AuthClient.IsValid());
-			bool bNotBusy = false;
-			if (!bLoggedIn && bAuthBusy.CompareExchange(bNotBusy, true))
+			bool bNotAuthenticating = false;
+			if (bAuthenticationInProgress.CompareExchange(bNotAuthenticating, true))
 			{
 				// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
+				if (!AuthClient.IsValid())
+				{
+					const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
+					const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
+					AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
+				}
 				AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([LoginCompleteDelegate = MoveTemp(OnLoginCompleteDelegate)](TSharedRef<Authentication::FClient> EosAuthClient)
 					{
-						CompleteLogin(true);
+						bAuthenticationInProgress.Store(false);
 						LoginCompleteDelegate.ExecuteIfBound();
 					}),
 				Authentication::FOnLoginFailedDelegate::CreateLambda([LoginFailedDelegate = MoveTemp(OnLoginFailedDelegate)]()
 					{
-						CompleteLogin(false);
+						bAuthenticationInProgress.Store(false);
 						LoginFailedDelegate.ExecuteIfBound();
 					}));
 			}
@@ -358,14 +323,18 @@ namespace UE::MetaHuman
 					/////////////////////////////////////////////////////////////////////////////////////////////
 					// authenticate or wait for another task to do it
 
-					bool bNotBusy = false;
-					if (bAuthBusy.CompareExchange(bNotBusy, true))
+					bool bNotAuthenticating = false;
+					if (bAuthenticationInProgress.CompareExchange(bNotAuthenticating, true))
 					{
 						// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
-						check(AuthClient.IsValid());
+						if (!AuthClient.IsValid())
+						{
+							const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
+							AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
+						}
 						AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([Owner, Request](TSharedRef<Authentication::FClient> EosAuthClient)
 							{
-								CompleteLogin(true);
+								bAuthenticationInProgress.Store(false);
 								// re-issue the request with the auth token
 								SetAuthHeader(Request);
 								Request->ProcessRequest();
@@ -373,7 +342,7 @@ namespace UE::MetaHuman
 							Authentication::FOnLoginFailedDelegate::CreateLambda([Owner, Context]() {
 								AsyncTask(ENamedThreads::GameThread, [Owner, Context]()
 									{
-										CompleteLogin(false);
+										bAuthenticationInProgress.Store(false);
 										Owner->OnRequestFailed(EMetaHumanServiceRequestResult::LoginFailed, Context);
 									});
 							}));
@@ -384,12 +353,12 @@ namespace UE::MetaHuman
 						const auto StartWaitTime = FPlatformTime::Seconds();
 						AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Owner, Request, Context, EndWaitTime = StartWaitTime + Settings->AuthTimeout, AuthPollInterval = Settings->AuthPollInterval]()
 							{
-								while (bAuthBusy.Load() && FPlatformTime::Seconds() < EndWaitTime)
+								while (bAuthenticationInProgress.Load() && FPlatformTime::Seconds() < EndWaitTime)
 								{
 									// authentication is measured in seconds, so 1/2 second is a reasonable interval to wait between checks
 									FPlatformProcess::Sleep(AuthPollInterval);
 								}
-								if (!bAuthBusy.Load())
+								if (!bAuthenticationInProgress.Load())
 								{
 									// if we've not timed out we can try again and re-issue the request (the token is probably valid)
 									SetAuthHeader(Request);

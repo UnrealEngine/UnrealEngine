@@ -57,12 +57,11 @@ namespace UE::MetaHuman
 		DECLARE_DELEGATE(FOnLoginCompleteDelegate);
 		DECLARE_DELEGATE(FOnLoginFailedDelegate);
 		DECLARE_DELEGATE(FOnLogoutCompleteDelegate);
-		DECLARE_DELEGATE_OneParam(FOnCheckHasLoggedInUserCompleteDelegate, bool);
 
 		// initialise auth services environment and (if needed) extra data
 		void METAHUMANSDKEDITOR_API InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> EnvData);
 		// returns true if at least one user is logged in with our MH Cloud service client
-		void METAHUMANSDKEDITOR_API CheckHasLoggedInUserAsync(FOnCheckHasLoggedInUserCompleteDelegate&& OnCheckHasLoggedInUserCompleteDelegate);
+		bool METAHUMANSDKEDITOR_API HasLoggedInUser();
 		// log in to the active service auth environment - this function is intended for test purposes
 		void METAHUMANSDKEDITOR_API LoginToAuthEnvironment(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		// log out of the active service auth environment - this function is intended for test purposes
