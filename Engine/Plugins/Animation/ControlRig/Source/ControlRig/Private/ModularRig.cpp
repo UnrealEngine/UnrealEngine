@@ -267,6 +267,7 @@ void UModularRig::Serialize(FArchive& Ar)
 	{
 		ModularRigModel.UpdateCachedChildren();
 		ModularRigModel.Connections.UpdateFromConnectionList();
+		UpdateCachedChildren();
 	}
 }
 
