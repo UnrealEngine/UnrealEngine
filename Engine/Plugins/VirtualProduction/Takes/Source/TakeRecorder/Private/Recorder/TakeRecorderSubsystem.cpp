@@ -40,6 +40,9 @@ void UTakeRecorderSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	UTakeRecorderSources::OnSourceAdded().AddUObject(this, &UTakeRecorderSubsystem::OnSourceAdded);
 	UTakeRecorderSources::OnSourceRemoved().AddUObject(this, &UTakeRecorderSubsystem::OnSourceRemoved);
 
+	UTakeMetaData::OnTakeSlateChanged().AddUObject(this, &UTakeRecorderSubsystem::OnTakeSlateChanged);
+	UTakeMetaData::OnTakeNumberChanged().AddUObject(this, &UTakeRecorderSubsystem::OnTakeNumberChanged);
+
 	NamingTokensData = NewObject<UTakeRecorderNamingTokensData>();
 	NamingTokensData->SetFlags(RF_Transactional);
 
@@ -56,6 +59,9 @@ void UTakeRecorderSubsystem::Deinitialize()
 
 	UTakeRecorderSources::OnSourceAdded().RemoveAll(this);
 	UTakeRecorderSources::OnSourceRemoved().RemoveAll(this);
+
+	UTakeMetaData::OnTakeSlateChanged().RemoveAll(this);
+	UTakeMetaData::OnTakeNumberChanged().RemoveAll(this);
 	
 	if (const FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 	{
@@ -1019,6 +1025,16 @@ void UTakeRecorderSubsystem::OnRecordingCancelled(UTakeRecorder* Recorder)
 
 	GetOnRecordingCancelledEvent().Broadcast(Recorder);
 	TakeRecorderCancelled.Broadcast();
+}
+
+void UTakeRecorderSubsystem::OnTakeSlateChanged(const FString& InSlate, UTakeMetaData* InTakeMetaData)
+{
+	TakeRecorderSlateChanged.Broadcast(InSlate, InTakeMetaData);
+}
+
+void UTakeRecorderSubsystem::OnTakeNumberChanged(int32 InTakeNumber, UTakeMetaData* InTakeMetaData)
+{
+	TakeRecorderTakeNumberChanged.Broadcast(InTakeNumber, InTakeMetaData);
 }
 
 void UTakeRecorderSubsystem::SetLastLevelSequence(ULevelSequence* InSequence)

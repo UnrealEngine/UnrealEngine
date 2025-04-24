@@ -253,6 +253,7 @@ void UTakeMetaData::SetSlate(FString InSlate, bool bEmitChanged)
 		if (bEmitChanged)
 		{
 			UTakesCoreBlueprintLibrary::OnTakeRecorderSlateChanged(Slate);
+			OnTakeSlateChanged().Broadcast(Slate, this);
 		}
 	}
 }
@@ -266,6 +267,7 @@ void UTakeMetaData::SetTakeNumber(int32 InTakeNumber, bool bEmitChanged)
 		if (bEmitChanged)
 		{
 			UTakesCoreBlueprintLibrary::OnTakeRecorderTakeNumberChanged(TakeNumber);
+			OnTakeNumberChanged().Broadcast(TakeNumber, this);
 		}
 	}
 }
@@ -357,6 +359,17 @@ void UTakeMetaData::SetIsSubSequence(bool bNewValue)
 	}
 }
 
+UTakeMetaData::FOnTakeSlateChanged& UTakeMetaData::OnTakeSlateChanged()
+{
+	static FOnTakeSlateChanged OnSlateChanged;
+	return OnSlateChanged;
+}
+
+UTakeMetaData::FOnTakeNumberChanged& UTakeMetaData::OnTakeNumberChanged()
+{
+	static FOnTakeNumberChanged OnTakeNumberChanged;
+	return OnTakeNumberChanged;
+}
 
 void UTakeMetaData::ExtendAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {

@@ -21,6 +21,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTakeRecorderFinished, ULevelSequenc
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTakeRecorderCancelled);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTakeRecorderMarkedFrameAdded, const FMovieSceneMarkedFrame&, MarkedFrame);
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTakeRecorderSlateChanged, const FString&, Slate, UTakeMetaData*, TakeMetaData);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTakeRecorderTakeNumberChanged, int32, TakeNumber, UTakeMetaData*, TakeMetaData);
+
 /**
  * Dynamic delegates for source modification. These are reproductions of static ones declared under UTakeRecorderSource.
  * We do this so we can successfully leverage static delegates within the TakesCore module, firing when any change is made for
@@ -346,7 +349,9 @@ private:
 	void OnRecordingStopped(UTakeRecorder* Recorder);
 	void OnRecordingFinished(UTakeRecorder* Recorder);
 	void OnRecordingCancelled(UTakeRecorder* Recorder);
-
+	void OnTakeSlateChanged(const FString& InSlate, UTakeMetaData* InTakeMetaData);
+	void OnTakeNumberChanged(int32 InTakeNumber, UTakeMetaData* InTakeMetaData);
+	
 	/** Update the last level sequence. */
 	void SetLastLevelSequence(ULevelSequence *InSequence);
 
@@ -466,6 +471,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
 	FTakeRecorderMarkedFrameAdded TakeRecorderMarkedFrameAdded;
 
+	/** Called when a take recorder slate changes. */
+	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
+	FTakeRecorderSlateChanged TakeRecorderSlateChanged;
+
+	/** Called when a take recorder take number changes. */
+	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
+	FTakeRecorderTakeNumberChanged TakeRecorderTakeNumberChanged;
+	
 	/** Multicast delegate when any source has been added. */
 	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
 	FOnTakeRecorderSourceAddedDynamic TakeRecorderSourceAdded;

@@ -291,6 +291,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Take")
 	void SetIsSubSequence(bool bNewValue);
 
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTakeSlateChanged, const FString& SlateName, UTakeMetaData* TakeMetaData);
+	/** Multicast delegate emitted when the slate is changed. */
+	static FOnTakeSlateChanged& OnTakeSlateChanged();
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTakeNumberChanged, int32 TakeNumber, UTakeMetaData* TakeMetaData);
+	/** Multicast delegate emitted when take number is changed. */
+	static FOnTakeNumberChanged& OnTakeNumberChanged();
+	
 private:
 
 	/** Whether the take is locked */
