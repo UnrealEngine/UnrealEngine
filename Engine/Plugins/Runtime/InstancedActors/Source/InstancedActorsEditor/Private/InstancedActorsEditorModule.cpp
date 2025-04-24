@@ -5,6 +5,7 @@
 #include "InstancedActorsManager.h"
 #include "InstancedActorsData.h"
 #include "InstancedActorsIteration.h"
+#include "InstancedActorsSettings.h"
 #include "Modules/ModuleManager.h"
 #include "LevelEditor.h"
 #include "Engine/World.h"
@@ -125,7 +126,7 @@ TSharedRef<FExtender> FInstancedActorsEditorModule::CreateLevelViewportContextMe
 
 void FInstancedActorsEditorModule::ConvertActorsToIAsUIAction(TConstArrayView<AActor*> InActors) const
 {
-	CustomizedConvertActorsToIAsUIAction(InActors, UInstancedActorsSubsystem::StaticClass());
+	CustomizedConvertActorsToIAsUIAction(InActors, GET_INSTANCEDACTORS_CONFIG_VALUE(GetInstancedActorsSubsystemClass()));
 }
 
 void FInstancedActorsEditorModule::CustomizedConvertActorsToIAsUIAction(TConstArrayView<AActor*> InActors

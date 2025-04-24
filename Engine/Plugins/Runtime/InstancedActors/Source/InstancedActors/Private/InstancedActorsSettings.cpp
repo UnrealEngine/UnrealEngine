@@ -20,6 +20,28 @@ UInstancedActorsProjectSettings::UInstancedActorsProjectSettings()
 	CompiledActiveConfig = DefaultConfig;
 }
 
+void UInstancedActorsProjectSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+	CompiledActiveConfig = DefaultConfig;
+}
+
+#if WITH_EDITOR
+void UInstancedActorsProjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (ClassConfigOverrides.IsEmpty())
+	{
+		CompiledActiveConfig = DefaultConfig;
+	}
+	else
+	{
+		CompileSettings();
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
+
 TSubclassOf<UMassActorSpawnerSubsystem> UInstancedActorsProjectSettings::GetServerActorSpawnerSubsystemClass() const 
 { 
 	return CompiledActiveConfig.ServerActorSpawnerSubsystemClass;

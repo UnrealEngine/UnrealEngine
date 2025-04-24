@@ -47,7 +47,7 @@ struct FClassConfigOverrideEntry
  * @see FInstancedActorsClassSettingsBase and FInstancedActorsClassSettings for per-class specific runtime settings.
  * @see AInstancedActorsManager
  */
-UCLASS(Config=InstancedActors, defaultconfig, DisplayName = "Instanced Actors")
+UCLASS(Config=InstancedActors, defaultconfig, DisplayName = "Instanced Actors", MinimalAPI)
 class UInstancedActorsProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -57,10 +57,10 @@ public:
 
 	UInstancedActorsProjectSettings();
 
-	TSubclassOf<UMassActorSpawnerSubsystem> GetServerActorSpawnerSubsystemClass() const;
-	TSubclassOf<UMassActorSpawnerSubsystem> GetClientActorSpawnerSubsystemClass() const;
-	TSubclassOf<UInstancedActorsSubsystem> GetInstancedActorsSubsystemClass() const;
-	TSubclassOf<UMassStationaryDistanceVisualizationTrait> GetStationaryVisualizationTraitClass() const;
+	INSTANCEDACTORS_API TSubclassOf<UMassActorSpawnerSubsystem> GetServerActorSpawnerSubsystemClass() const;
+	INSTANCEDACTORS_API TSubclassOf<UMassActorSpawnerSubsystem> GetClientActorSpawnerSubsystemClass() const;
+	INSTANCEDACTORS_API TSubclassOf<UInstancedActorsSubsystem> GetInstancedActorsSubsystemClass() const;
+	INSTANCEDACTORS_API TSubclassOf<UMassStationaryDistanceVisualizationTrait> GetStationaryVisualizationTraitClass() const;
 
 	void RegisterConfigOverride(UObject& Owner, const FInstancedActorsConfig& Config);
 	void UnregisterConfigOverride(UObject& Owner);
@@ -68,6 +68,11 @@ public:
 	FOnSettingsChanged& GetOnSettingsUpdated() { return OnSettingsUpdated; }
 
 protected:
+	virtual void PostInitProperties() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 	void CompileSettings();
 
 public:
