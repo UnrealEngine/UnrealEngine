@@ -70551,18 +70551,6 @@
     <File Name="Engine/Plugins/Developer/Concert/ConcertUI/ConcertSharedSlate/Content/Icons/icon_SessionArchived_16.svg" Hash="bf2e30ca0e5fa72f0053fe0f4cae9ab19d7b2da1" />
     <File Name="Engine/Plugins/Developer/Concert/ConcertUI/ConcertSharedSlate/Content/Icons/icon_Settings_32x.png" Hash="63ddab06bb53ad5cb3e3fd8fdac84607588c0a84" />
     <File Name="Engine/Plugins/Developer/Concert/ConcertUI/ConcertSharedSlate/Content/Icons/icon_Settings_48x.png" Hash="893ded07e4146bd5f7413a53eeffb36af5237fb6" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/BadgeOutlinedError_15.svg" Hash="66e41181160af295d9d19802a572d2e4b991673c" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/BadgeOutlinedSuccess_15-1.svg" Hash="b0bd12be2b5ee4d800bdc03b8a3d7e7334be1673" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/BadgeOutlinedSuccess_15.svg" Hash="72c9fb64a5a5fbfde789ee0c83e557a332681baf" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/ClearLog.svg" Hash="69fef6132b3963320b62638e16b08c7bca544c73" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/Icon128.png" Hash="4bb1440ef61253b17041749adedead4107a2c206" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/SidePanelRightClose.svg" Hash="ddbdf8b66f040d5126d97f7f1f79912f426c6fc0" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/Zen_16.svg" Hash="569609dcb62cdf8a9dd787b39371e5d5b3b17481" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/full_circle_white.svg" Hash="d9cf9373d907570fb992a025b09d3582622e707a" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/inner_circle_white.svg" Hash="93bd5ea15ef6490657b669bb58a463264f4c6375" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/outer_circle_busy.png" Hash="77c0896907eb32264556c127b0bdc49480e50300" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/outer_circle_busy_512px.png" Hash="57929e3d62b020d6e592302c0b6cfcf7e096d80b" />
-    <File Name="Engine/Plugins/Developer/CustomLaunchUI/Resources/outer_circle_white.svg" Hash="92c7f3d91aabe0f70ef8c4891ffdfd0e5de23f74" />
     <File Name="Engine/Plugins/Developer/GitSourceControl/Resources/Icon128.png" Hash="dd41fabe13d13797386ab23a05053dfda569d60a" />
     <File Name="Engine/Plugins/Developer/KDevelopSourceCodeAccess/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Developer/N10XSourceCodeAccess/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
@@ -70573,6 +70561,18 @@
     <File Name="Engine/Plugins/Developer/PixWinPlugin/Resources/Icon40.png" Hash="16aed180460eb62136c99491fcce76a2c06ba49e" />
     <File Name="Engine/Plugins/Developer/PixWinPlugin/Resources/ViewportIcon16.png" Hash="3f3751cf24b1ad76ad5cd3720459558bbde4293c" />
     <File Name="Engine/Plugins/Developer/PluginUtils/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/BadgeOutlinedError_15.svg" Hash="66e41181160af295d9d19802a572d2e4b991673c" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/BadgeOutlinedSuccess_15-1.svg" Hash="b0bd12be2b5ee4d800bdc03b8a3d7e7334be1673" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/BadgeOutlinedSuccess_15.svg" Hash="72c9fb64a5a5fbfde789ee0c83e557a332681baf" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/ClearLog.svg" Hash="69fef6132b3963320b62638e16b08c7bca544c73" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/Icon128.png" Hash="4bb1440ef61253b17041749adedead4107a2c206" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/SidePanelRightClose.svg" Hash="ddbdf8b66f040d5126d97f7f1f79912f426c6fc0" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/Zen_16.svg" Hash="569609dcb62cdf8a9dd787b39371e5d5b3b17481" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/full_circle_white.svg" Hash="d9cf9373d907570fb992a025b09d3582622e707a" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/inner_circle_white.svg" Hash="93bd5ea15ef6490657b669bb58a463264f4c6375" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/outer_circle_busy.png" Hash="77c0896907eb32264556c127b0bdc49480e50300" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/outer_circle_busy_512px.png" Hash="57929e3d62b020d6e592302c0b6cfcf7e096d80b" />
+    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/outer_circle_white.svg" Hash="92c7f3d91aabe0f70ef8c4891ffdfd0e5de23f74" />
     <File Name="Engine/Plugins/Developer/RenderDocPlugin/Resources/Icon128.png" Hash="eb60928ed423fda8a022c77849220d5b0f1f3ae2" />
     <File Name="Engine/Plugins/Developer/RenderDocPlugin/Resources/Icon20.png" Hash="64f6f2968acf492c6a1f82b470ee8c0756b14eab" />
     <File Name="Engine/Plugins/Developer/RenderDocPlugin/Resources/Icon40.png" Hash="5641277814b9560ef1596dc9c712357722357084" />
