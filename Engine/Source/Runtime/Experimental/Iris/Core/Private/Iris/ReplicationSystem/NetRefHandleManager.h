@@ -243,7 +243,7 @@ public:
 	FNetRefHandle GetRootObjectOfSubObject(FNetRefHandle SubObjectHandle) const;
 	FInternalNetRefIndex GetRootObjectInternalIndexOfSubObject(FInternalNetRefIndex SubObjectIndex) const;
 
-	bool SetSubObjectNetCondition(FInternalNetRefIndex SubObjectInternalIndex, FLifeTimeConditionStorage SubObjectCondition);
+	bool SetSubObjectNetCondition(FInternalNetRefIndex SubObjectInternalIndex, FLifeTimeConditionStorage SubObjectCondition, bool& bOutWasModified);
 
 	bool IsSubObject(FInternalNetRefIndex InternalIndex) const
 	{
@@ -289,7 +289,7 @@ public:
 	// Get child subobjects for a object, used when we do hierarchical operations such as conditional serialization
 	inline TArrayView<const FInternalNetRefIndex> GetChildSubObjects(FInternalNetRefIndex ParentObjectIndex) const;
 
-	// Get child subobjects and condtionals array if one exists, if there are no child subobjects the method returns false
+	// Get child subobjects and conditionals array if one exists, if there are no child subobjects the method returns false
 	inline bool GetChildSubObjects(FInternalNetRefIndex OwnerIndex, FChildSubObjectsInfo& OutInfo) const;
 
 	/** Get the map that translates RefHandles into InternalIndexes */

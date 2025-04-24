@@ -319,6 +319,38 @@ void FReplicationSystemUtil::EndReplicationForActorSubObject(const AActor* Actor
 	});
 }
 
+void FReplicationSystemUtil::SetNetConditionForActorSubObject(const AActor* Actor, UObject* SubObject, ELifetimeCondition NetCondition)
+{
+	if (!IsValid(Actor) || !IsValid(SubObject))
+	{
+		return;
+	}
+
+	const FNetHandle ActorHandle = GetNetHandle(Actor);
+	if (!ActorHandle.IsValid())
+	{
+		return;
+	}
+
+	if (const UWorld* World = Actor->GetWorld())
+	{
+		ForEachReplicationSystem(GEngine, World, [SubObject, NetCondition](UReplicationSystem* ReplicationSystem)
+		{
+			if (ReplicationSystem->IsServer())
+			{
+				if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+				{
+					const FNetRefHandle SubObjectRefHandle = Bridge->GetReplicatedRefHandle(SubObject);
+					if (SubObjectRefHandle.IsValid())
+					{
+						Bridge->SetSubObjectNetCondition(SubObjectRefHandle, NetCondition);
+					}
+				}
+			}
+		});
+	}
+}
+
 void FReplicationSystemUtil::EndReplicationForActorComponentSubObject(UActorComponent* ActorComponent, UObject* SubObject)
 {
 	EndReplicationForActorSubObject(ActorComponent->GetOwner(), SubObject);
@@ -404,7 +436,7 @@ void FReplicationSystemUtil::RemoveDependentActor(const AActor* Parent, AActor* 
 	});
 }
 
-void FReplicationSystemUtil::SetActorComponentNetCondition(const UActorComponent* ActorComponent, ELifetimeCondition NetCondition)
+void FReplicationSystemUtil::SetNetConditionForActorComponent(const UActorComponent* ActorComponent, ELifetimeCondition NetCondition)
 {
 	if (!IsValid(ActorComponent))
 	{

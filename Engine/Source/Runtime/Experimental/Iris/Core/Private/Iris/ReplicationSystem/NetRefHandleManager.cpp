@@ -727,7 +727,7 @@ void FNetRefHandleManager::RemoveSubObject(FNetRefHandle Handle)
 	}
 }
 
-bool FNetRefHandleManager::SetSubObjectNetCondition(FInternalNetRefIndex SubObjectInternalIndex, FLifeTimeConditionStorage SubObjectCondition)
+bool FNetRefHandleManager::SetSubObjectNetCondition(FInternalNetRefIndex SubObjectInternalIndex, FLifeTimeConditionStorage SubObjectCondition, bool& bOutWasModified)
 {
 	if (ensure(SubObjectInternalIndex != InvalidInternalIndex))
 	{
@@ -742,14 +742,24 @@ bool FNetRefHandleManager::SetSubObjectNetCondition(FInternalNetRefIndex SubObje
 				const int32 SubObjectArrayIndex = SubObjectsArray->Find(SubObjectInternalIndex);
 				if (ensure(SubObjectArrayIndex != INDEX_NONE))
 				{
-					if (!SubObjectConditionals)
+					if (!SubObjectConditionals && SubObjectCondition != ELifetimeCondition::COND_None)
 					{
 						SubObjectConditionals = &SubObjects.GetOrCreateSubObjectConditionalsArray(SubObjectParentIndex);
 					}
+					else
+					{
+						// Valid but not modified.
+						bOutWasModified = false;
+						return true;
+					}					
 
 					check(SubObjectConditionals->Num() == SubObjectsArray->Num());
 
+					const FLifeTimeConditionStorage OldCondition = (*SubObjectConditionals)[SubObjectArrayIndex];
+					bOutWasModified = OldCondition != SubObjectCondition;
+
 					(*SubObjectConditionals)[SubObjectArrayIndex] = SubObjectCondition;
+					
 					return true;
 				}
 			}
@@ -757,6 +767,7 @@ bool FNetRefHandleManager::SetSubObjectNetCondition(FInternalNetRefIndex SubObje
 		}
 	}
 
+	bOutWasModified = false;
 	return false;
 }
 

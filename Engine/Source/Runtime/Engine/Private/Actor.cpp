@@ -101,6 +101,11 @@ DECLARE_CYCLE_STAT(TEXT("PostActorConstruction"), STAT_PostActorConstruction, ST
 
 FMakeNoiseDelegate AActor::MakeNoiseDelegate = FMakeNoiseDelegate::CreateStatic(&AActor::MakeNoiseImpl);
 
+#if UE_WITH_IRIS
+/** Controls if a replicated component should call EndReplication() immediately when removed from the registered subobjectlist. */
+extern bool GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList;
+#endif
+
 /** Selects if actor and actorcomponents will replicate subobjects using the registration list by default. */
 extern bool GDefaultUseSubObjectReplicationList;
 
@@ -3837,7 +3842,14 @@ void AActor::UpdateReplicatedComponent(UActorComponent* Component)
 		}
 		else if (bWasRemovedFromReplicatedComponents || NetCondition == COND_Never)
 		{
-			Component->EndReplication();
+			if (GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList)
+			{
+				Component->EndReplication();
+			}
+			else
+			{
+				UE::Net::FReplicationSystemUtil::SetNetConditionForActorComponent(Component, COND_Never);
+			}
 		}
 	}
 #endif // UE_WITH_IRIS
@@ -3859,7 +3871,14 @@ void AActor::UpdateAllReplicatedComponents()
 			// Need to end replication for all components that should no longer replicate
 			if (RepComponentInfo.Component && !RepComponentInfo.Component->GetIsReplicated())
 			{
-				RepComponentInfo.Component->EndReplication();
+				if (GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList)
+				{
+					RepComponentInfo.Component->EndReplication();
+				}
+				else
+				{
+					UE::Net::FReplicationSystemUtil::SetNetConditionForActorComponent(RepComponentInfo.Component, COND_Never);
+				}
 			}
 		}
 #endif
@@ -3893,7 +3912,14 @@ void AActor::UpdateAllReplicatedComponents()
 					}
 					else
 					{
-						Component->EndReplication();
+						if (GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList)
+						{
+							Component->EndReplication();
+						}
+						else
+						{
+							UE::Net::FReplicationSystemUtil::SetNetConditionForActorComponent(Component, COND_Never);
+						}
 					}
 				}
 #endif

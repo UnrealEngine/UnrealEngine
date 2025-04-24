@@ -373,7 +373,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 			if (IsValid(SubObjectToReplicate) && SubObjectInfo.NetCondition != ELifetimeCondition::COND_Never)
 			{
 				FNetRefHandle SubObjectRefHandle = Super::StartReplicatingSubObject(SubObjectToReplicate, SubObjectParams, SubObjectFactoryId);
-				if (SubObjectRefHandle.IsValid() && SubObjectInfo.NetCondition != ELifetimeCondition::COND_None)
+				if (SubObjectRefHandle.IsValid())
 				{
 					UObjectReplicationBridge::SetSubObjectNetCondition(SubObjectRefHandle, SubObjectInfo.NetCondition);
 				}
@@ -442,10 +442,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingComponent(FNetR
 	}
 
 	// Update or set any conditionals
-	if (RepComponentInfo->NetCondition != ELifetimeCondition::COND_None)
-	{
-		SetSubObjectNetCondition(ReplicatedComponentHandle, RepComponentInfo->NetCondition);
-	}
+	SetSubObjectNetCondition(ReplicatedComponentHandle, RepComponentInfo->NetCondition);
 
 	// Begin replication for any SubObjects registered by the component
 	{
@@ -459,10 +456,10 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingComponent(FNetR
 		for (const FSubObjectRegistry::FEntry& SubObjectInfo : RepComponentInfo->SubObjects.GetRegistryList())
 		{
 			UObject* SubObjectToReplicate = SubObjectInfo.GetSubObject();
-			if (IsValid(SubObjectToReplicate) && SubObjectInfo.NetCondition != ELifetimeCondition::COND_Never)
+			if (IsValid(SubObjectToReplicate))
 			{
 				FNetRefHandle SubObjectHandle = Super::StartReplicatingSubObject(SubObjectToReplicate, Params, SubObjectFactoryId);
-				if (SubObjectHandle.IsValid() && SubObjectInfo.NetCondition != ELifetimeCondition::COND_None)
+				if (SubObjectHandle.IsValid())
 				{
 					SetSubObjectNetCondition(SubObjectHandle, SubObjectInfo.NetCondition);
 				}

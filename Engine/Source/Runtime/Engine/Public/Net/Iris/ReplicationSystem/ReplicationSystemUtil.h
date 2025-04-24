@@ -90,13 +90,20 @@ struct FReplicationSystemUtil
 
 	/** Stop replicating an ActorComponent and its associated SubObjects. */
 	ENGINE_API static void EndReplicationForActorComponentSubObject(UActorComponent* ActorComponent, UObject* SubObject);
+
+	/** 
+	 * Set subobject NetCondition for a subobject, the conditions is used to determine if the SubObject should be replicated or not.
+	 * @note: As the filtering is done at the serialization level it is typically more efficient to use a separate object for connection 
+	 * specific data as filtering can be done at a higher level.
+	 */
+	ENGINE_API static void SetNetConditionForActorSubObject(const AActor* Actor, UObject* SubObject, ELifetimeCondition NetCondition);
 	
 	/** 
 	 * Set subobject NetCondition for a subobject, the conditions is used to determine if the SubObject should be replicated or not.
 	 * @note: As the filtering is done at the serialization level it is typically more efficient to use a separate object for connection 
 	 * specific data as filtering can be done at a higher level.
 	 */
-	ENGINE_API static void SetActorComponentNetCondition(const UActorComponent* SubObject, ELifetimeCondition Condition);
+	ENGINE_API static void SetNetConditionForActorComponent(const UActorComponent* SubObject, ELifetimeCondition Condition);
 
 	/** Update group memberships used by COND_Group sub object filtering for the specified SubObject */
 	ENGINE_API static void UpdateSubObjectGroupMemberships(const UObject* SubObject, const UWorld* World);

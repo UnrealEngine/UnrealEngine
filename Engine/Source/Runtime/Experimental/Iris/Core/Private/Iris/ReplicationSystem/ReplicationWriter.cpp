@@ -2724,8 +2724,18 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		bool bHasDirtySubObjects = false;
 		
 		FReplicationConditionals::FSubObjectsToReplicateArray SubObjectsToReplicate;
-		ReplicationConditionals->GetSubObjectsToReplicate(Parameters.ConnectionId, InternalIndex, SubObjectsToReplicate);		
+		ReplicationConditionals->GetSubObjectsToReplicate(Parameters.ConnectionId, InternalIndex, SubObjectsToReplicate);
 
+		// Patch up list with subobjects pending destroy.
+		for (uint32 SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+		{
+			const FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
+			if (SubObjectInfo.GetState() == EReplicatedObjectState::SubObjectPendingDestroy && !SubObjectsToReplicate.Contains(SubObjectIndex))
+			{
+				SubObjectsToReplicate.Add(SubObjectIndex);
+			}
+		}
+		
 		for (FInternalNetRefIndex SubObjectInternalIndex : SubObjectsToReplicate)
 		{
 			if (!ObjectsWithDirtyChanges.GetBit(SubObjectInternalIndex))
