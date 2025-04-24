@@ -183,7 +183,7 @@ bool AMetaHumanInvisibleDrivingActor::IsAnimationPlaying() const
 {
 	if (UMetaHumanCharacterAnimInstance* PreviewAnimInstance = GetPreviewAnimInstance())
 	{
-		return PreviewAnimInstance->bIsAnimationPlaying && PreviewAnimInstance->PlayRate != 0.0f;
+		return PreviewAnimInstance->bIsAnimationPlaying && !PreviewAnimInstance->bIsPaused;
 	}
 	return false;
 }

@@ -33,11 +33,7 @@ private:
 	void OnBeginSliderMovement();
 	void OnEndSliderMovement(float NewValue);
 
-	// notifiers 
-	FReply OnClick_Forward_Step();
-	FReply OnClick_Forward_End();
-	FReply OnClick_Backward_Step();
-	FReply OnClick_Backward_End();
+	// Notifiers 
 	FReply OnClick_Forward();
 	FReply OnClick_Backward();
 	FReply OnClick_PreviewPlaybackMode();

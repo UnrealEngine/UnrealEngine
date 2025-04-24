@@ -14,6 +14,9 @@ class UMetaHumanCharacterAnimInstance : public UAnimInstance
 public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHumanCharacter|Animation")
+	bool bIsPaused;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHumanCharacter|Animation")
 	bool bIsScrubbing;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHumanCharacter|Animation")
@@ -33,9 +36,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHumanCharacter|Animation")
 	int32 NumberOfKeys;
-
-	/*Temp value to determine animation state before beginning to scrub*/
-	bool bIsPlayingAnimationBeforeScrubbing = false;
 
 	void PlayAnimation();
 	void StopAnimation();

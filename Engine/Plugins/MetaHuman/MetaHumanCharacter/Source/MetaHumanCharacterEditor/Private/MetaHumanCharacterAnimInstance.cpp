@@ -9,12 +9,12 @@
 void UMetaHumanCharacterAnimInstance::PlayAnimation()
 {
 	bIsAnimationPlaying = true;
-	PlayRate = 1.0f;
+	bIsPaused = false;
 }
 
 void UMetaHumanCharacterAnimInstance::PauseAnimation()
 {
-	PlayRate = 0.0f;
+	bIsPaused = true;
 }
 
 void UMetaHumanCharacterAnimInstance::StopAnimation()
@@ -24,24 +24,18 @@ void UMetaHumanCharacterAnimInstance::StopAnimation()
 
 void UMetaHumanCharacterAnimInstance::BeginScrubbingAnimation()
 {
-	bIsPlayingAnimationBeforeScrubbing = bIsAnimationPlaying && PlayRate > 0.f;
-	PlayRate = 0.0f;
 	bIsAnimationPlaying = true;
 	bIsScrubbing = true;
 }
 
 void UMetaHumanCharacterAnimInstance::ScrubAnimation(float InScrubValue)
-{
+{	
 	CurrentPlayTime = InScrubValue;
 }
 
 void UMetaHumanCharacterAnimInstance::EndScrubbingAnimation()
 {
 	bIsScrubbing = false;
-	if (bIsPlayingAnimationBeforeScrubbing)
-	{
-		PlayRate = 1.0f; // Needs to change to previous value
-	}
 }
 
 void UMetaHumanCharacterAnimInstance::SetAnimationPlayRate(float InNewPlayRate)
@@ -95,8 +89,8 @@ void UMetaHumanCharacterAnimInstance::NativeInitializeAnimation()
 	// The settings were taken from the AnimBP before re-parenting so we have the same initialized state
 	// of the animation.
 	bIsScrubbing = false;
+	bIsPaused = true;
 	PlayRate = 1.0f;
-	//PrimaryAnimation = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Animations/AS_Body_fmn_ROM.AS_Body_fmn_ROM"));
 	PrimaryAnimation = nullptr;
 	SecondaryAnimation = nullptr;
 	bIsAnimationPlaying = false;

@@ -63,13 +63,9 @@ AMetaHumanInvisibleDrivingActor* SMetaHumanCharacterEditorViewportAnimationBar::
 TSharedRef<SWidget> SMetaHumanCharacterEditorViewportAnimationBar::MakeAnimationBarScrubber()
 {
 	TArray<FTransportControlWidget> TransportControlWidgets;
-	for (const ETransportControlWidgetType Type : TEnumRange<ETransportControlWidgetType>())
-	{
-		if ((Type != ETransportControlWidgetType::Record) && (Type != ETransportControlWidgetType::Loop))
-		{
-			TransportControlWidgets.Add(FTransportControlWidget(Type));
-		}
-	}
+
+	TransportControlWidgets.Add(FTransportControlWidget(ETransportControlWidgetType::BackwardPlay));
+	TransportControlWidgets.Add(FTransportControlWidget(ETransportControlWidgetType::ForwardPlay));
 
 	const FTransportControlWidget NewWidget(FOnMakeTransportWidget::CreateSP(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnCreateStopButtonWidget));
 	TransportControlWidgets.Add(NewWidget);
@@ -90,11 +86,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportAnimationBar::MakeAnimation
 				.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnBeginSliderMovement)
 				.OnEndSliderMovement(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnEndSliderMovement)
 				.OnClickedForwardPlay(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward)
-				.OnClickedForwardStep(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward_Step)
-				.OnClickedForwardEnd(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward_End)
 				.OnClickedBackwardPlay(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward)
-				.OnClickedBackwardStep(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward_Step)
-				.OnClickedBackwardEnd(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward_End)
 				.OnGetPlaybackMode(this, &SMetaHumanCharacterEditorViewportAnimationBar::GetPlaybackMode)
 				.ViewInputMin(0)
 				.ViewInputMax_Lambda([this]() -> float
@@ -215,26 +207,6 @@ void SMetaHumanCharacterEditorViewportAnimationBar::OnEndSliderMovement(float Ne
 	}
 }
 
-FReply SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward_Step()
-{
-	return FReply::Handled();
-}
-
-FReply SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward_End()
-{
-	return FReply::Handled();
-}
-
-FReply SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward_Step()
-{
-	return FReply::Handled();
-}
-
-FReply SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward_End()
-{
-	return FReply::Handled();
-}
-
 FReply SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward()
 {
 	if (AMetaHumanInvisibleDrivingActor* InvisibleDrivingActor = GetInvisibleDrivingActor())
@@ -281,7 +253,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportAnimationBar::OnCreateStopB
 
 			return FReply::Handled();
 		})
-		.ToolTipText(LOCTEXT("AnimationStopButtonTooltip", "Stop Animation"));
+		.ToolTipText(LOCTEXT("AnimationStopButtonTooltip", "Stop"));
 
 		StopButton->SetContent(SNew(SImage)
 			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
