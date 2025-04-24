@@ -161,6 +161,8 @@ bool FromBinaryFile(FILE* pFile, EyelashesGenerator<T>& eyelashesGenerator)
                 success &= FromBinaryFile(pFile, *eyelashesGenerator.m_eyelashesConnectedVertices[i]);
             }
         }
+
+        EyelashConnectedVertices<T>::Reduce(eyelashesGenerator.m_eyelashesConnectedVertices);
     }
     else
     {

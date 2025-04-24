@@ -62,12 +62,14 @@ bool EyelashConnectedVertices<T>::InitializeEyelashMapping(const Mesh<T>& headMe
                 else
                 {
                     eyelashConnectedVertices[othervID] = eyelashConnectedVertices[vID];
+                    eyelashConnectedVertices[vID]->indices.push_back(othervID);
                     toProcess.insert(othervID);
                 }
             }
             else if (eyelashConnectedVertices[othervID])
             {
                 eyelashConnectedVertices[vID] = eyelashConnectedVertices[othervID];
+                eyelashConnectedVertices[othervID]->indices.push_back(vID);
                 toProcess.insert(vID);
             }
         }
@@ -92,9 +94,13 @@ bool EyelashConnectedVertices<T>::InitializeEyelashMapping(const Mesh<T>& headMe
                 }
             }
             eyelashConnectedVertices[i]->headvIDs = std::vector<int>(headvIDs.begin(), headvIDs.end());
+            std::set<int> uniqueIndices(eyelashConnectedVertices[i]->indices.begin(), eyelashConnectedVertices[i]->indices.end());
+            eyelashConnectedVertices[i]->indices = std::vector(uniqueIndices.begin(), uniqueIndices.end());
             eyelashConnectedVertices[i]->valid = true;
         }
     }
+
+    Reduce(eyelashConnectedVertices);
 
     return true;
 }
@@ -107,43 +113,73 @@ void EyelashConnectedVertices<T>::ApplyEyelashMapping(const Mesh<T>& srcHeadMesh
     {
         CARBON_CRITICAL("src head mesh and target head mesh number of vertices do not match");
     }
-
-    if (srcEyelashesMesh.NumVertices() != static_cast<int>(eyelashConnectedVertices.size()))
-    {
-        CARBON_CRITICAL("src eyelashes mesh number of vertices does not match the number of eyelash connected vertices");
-    }
-
     updatedEyelashVertices = srcEyelashesMesh.Vertices();
 
-    // first set all the validity flags to false
-    for (int i = 0; i < srcEyelashesMesh.NumVertices(); ++i)
+    for (int i = 0; i < (int)eyelashConnectedVertices.size(); ++i)
     {
-        if (eyelashConnectedVertices[i]->valid)
+        // Eigen::Matrix<T, 3, -1> src = srcHeadMesh.Vertices()(Eigen::all, eyelashConnectedVertices[i]->headvIDs);
+        // Eigen::Matrix<T, 3, -1> target = targetHeadMeshVertices(Eigen::all, eyelashConnectedVertices[i]->headvIDs);
+        // align roots using affine transformation
+        // Eigen::Transform<T, 3, Eigen::Affine> affine(Procrustes<T, 3>::AlignRigid(src, target).Matrix());
+        // updatedEyelashVertices(Eigen::all, eyelashConnectedVertices[i]->indices).noalias() = affine * srcEyelashesMesh.Vertices()(Eigen::all, eyelashConnectedVertices[i]->indices);
+
+        // align roots using translation
+        Eigen::Vector3<T> src = Eigen::Vector3<T>::Zero();
+        Eigen::Vector3<T> target = Eigen::Vector3<T>::Zero();
+        for (int vID : eyelashConnectedVertices[i]->headvIDs)
         {
-            eyelashConnectedVertices[i]->valid = false;
+            src += srcHeadMesh.Vertices().col(vID);
+            target += targetHeadMeshVertices.col(vID);
+        }
+        Eigen::Vector3<T> offset = (target - src) / T(eyelashConnectedVertices[i]->headvIDs.size());
+        updatedEyelashVertices(Eigen::all, eyelashConnectedVertices[i]->indices).colwise() += offset;
+    }
+}
+
+template <class T>
+void EyelashConnectedVertices<T>::Reduce(std::vector<std::shared_ptr<EyelashConnectedVertices<T>>>& eyelashConnectedVertices)
+{
+    // remove duplicates
+    bool hasDuplicates = false;
+    std::vector<bool> duplicate(eyelashConnectedVertices.size(), false);
+    for (size_t i = 0; i < eyelashConnectedVertices.size(); ++i)
+    {
+        for (size_t j = 0; j < i; ++j)
+        {
+            if (eyelashConnectedVertices[i]->indices == eyelashConnectedVertices[j]->indices)
+            {
+                eyelashConnectedVertices[i] = eyelashConnectedVertices[j];
+                duplicate[i] = true;
+                hasDuplicates = true;
+                break;
+            }
         }
     }
 
-    for (int i = 0; i < srcEyelashesMesh.NumVertices(); ++i)
+    if (hasDuplicates)
     {
-        if (!eyelashConnectedVertices[i]->valid)
+        // old format with eyelashConnectedVertices per eyelash vertex
+        // add vertices that are missing
+        for (size_t i = 0; i < eyelashConnectedVertices.size(); ++i)
         {
-            for (const auto & headvID : eyelashConnectedVertices[i]->headvIDs)
-            {
-                if (headvID >= srcHeadMesh.NumVertices())
-                {
-                    CARBON_CRITICAL("head vertex ID is out of range");
-                }
-            }
-            const Eigen::Matrix<T, 3, -1> src = srcHeadMesh.Vertices()(Eigen::all, eyelashConnectedVertices[i]->headvIDs);
-            const Eigen::Matrix<T, 3, -1> target = targetHeadMeshVertices(Eigen::all, eyelashConnectedVertices[i]->headvIDs);
-            // align roots using affine transformation
-            //eyelashConnectedVertices[i]->affine = Procrustes<T, 3>::AlignRigid(src, target);
-            // align roots using translation only
-            eyelashConnectedVertices[i]->affine.SetTranslation(target.rowwise().mean() - src.rowwise().mean());
-            eyelashConnectedVertices[i]->valid = true;
+            eyelashConnectedVertices[i]->indices.push_back((int)i);
         }
-        updatedEyelashVertices.col(i) = eyelashConnectedVertices[i]->affine.Transform(updatedEyelashVertices.col(i));
+
+        for (size_t i = 0; i < eyelashConnectedVertices.size(); ++i)
+        {
+            std::set<int> indices(eyelashConnectedVertices[i]->indices.begin(), eyelashConnectedVertices[i]->indices.end());
+            eyelashConnectedVertices[i]->indices = std::vector<int>(indices.begin(), indices.end());
+        }
+
+        std::vector<std::shared_ptr<EyelashConnectedVertices<T>>> newEyelashConnectedVertices;
+        for (size_t i = 0; i < duplicate.size(); ++i)
+        {
+            if (!duplicate[i])
+            {
+                newEyelashConnectedVertices.push_back(eyelashConnectedVertices[i]);
+            }
+        }
+        eyelashConnectedVertices = newEyelashConnectedVertices;
     }
 }
 

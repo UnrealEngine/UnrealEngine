@@ -106,6 +106,12 @@ namespace detail {
     std::string zfill(const std::string& input, size_t width);
 
     bool AreFloatsEqual(const float a, const float b);
+
+    bool HasFourTextureColourRangesFormat(const JsonElement& texture_ranges_json);
+
+    bool HasTextureModelParamsFormat(const JsonElement& model_json);
+
+    bool HasCharacterParamsFormat(const JsonElement& chr_json);
 }
 
 //

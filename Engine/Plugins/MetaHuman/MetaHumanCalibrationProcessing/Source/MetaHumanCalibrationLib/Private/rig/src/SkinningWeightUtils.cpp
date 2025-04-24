@@ -24,7 +24,10 @@ void SnapNeckSeamSkinningWeightsToBodySkinningWeights(const SparseMatrix<T>& ski
 
         for (typename SparseMatrix<T>::InnerIterator it(skinningWeightsCombinedBody, snapConfig.sourceVertexIndices[v]); it; ++it)
         {
-            nonZeroBodyJoints.insert(int(it.col()));
+            if (std::fabs(it.value()) > 0)
+            {
+                nonZeroBodyJoints.insert(int(it.col()));
+            }
         }
 
         for (int j = 0; j < updatedHeadSkinningWeightsDense.cols(); ++j)
@@ -252,7 +255,7 @@ template std::vector<std::vector<int>> CalculateAncestorsForAllJoints(const Body
 
 template <class T, class R>
 void PropagateSkinningWeightsToHigherLOD(const std::vector<BarycentricCoordinates<T>>& higherLodBarycentricCoordinates, const Eigen::Matrix<T, 3, -1>& lowerLodVertices, const SparseMatrix<T>& lowerLodSkinningWeights,
-    const std::map<std::string, std::map<std::string, T>>& jointMappingFromLod0, const R& jointRig, int maxNumWeightsForLod, SparseMatrix<T>& outputHighLodSkinningWeights)
+    const std::map<std::string, std::map<std::string, T>>& jointMappingFromLod0, const SnapConfig<T> & lowerLodSnapConfig, const R& jointRig, int maxNumWeightsForLod, SparseMatrix<T>& outputHighLodSkinningWeights)
  {
     if (lowerLodSkinningWeights.rows() != lowerLodVertices.cols())
     {
@@ -307,22 +310,52 @@ void PropagateSkinningWeightsToHigherLOD(const std::vector<BarycentricCoordinate
         }
     }
 
+    // perform any 'snapping' for vertices which need to match skinning weights from lower Lod exactly
+    // we perform the snap and then remap
+    for (size_t vInd = 0; vInd < lowerLodSnapConfig.targetVertexIndices.size(); ++vInd)
+    {
+        int targetV = lowerLodSnapConfig.targetVertexIndices[vInd];
+        int srcLowerLodV = lowerLodSnapConfig.sourceVertexIndices[vInd];
+        // first set all weights to 0 for the target vertex as they will have been set already
+        for (typename SparseMatrix<T>::InnerIterator it(outputHighLodSkinningWeights, targetV); it; ++it)
+        {
+            it.valueRef() = 0;
+        }
+        for (typename SparseMatrix<T>::InnerIterator it(lowerLodSkinningWeights, srcLowerLodV); it; ++it)
+        {
+            T curWeight = it.value();
+            const std::string jointName = jointRig.GetJointNames()[size_t(it.col())];
+            if (jointMappingFromLod0.contains(jointName))
+            {
+                for (const auto& mapPair : jointMappingFromLod0.at(jointName))
+                {
+                    int newJointIndex = jointRig.GetJointIndex(mapPair.first);
+                    outputHighLodSkinningWeights.coeffRef(targetV, newJointIndex) = outputHighLodSkinningWeights.coeff(targetV, newJointIndex) + curWeight * mapPair.second;
+                }
+            }
+            else
+            {
+                LOG_ERROR("Joint {} was not expected to have an influence in LOD0 for vertex {}", jointName, srcLowerLodV);
+            }
+        }
+    }
+
     // finally, sort prune and renormalize the weights
     SortPruneAndRenormalizeSkinningWeights(outputHighLodSkinningWeights, maxNumWeightsForLod);
 }
 
 template void PropagateSkinningWeightsToHigherLOD(const std::vector<BarycentricCoordinates<float>>& higherLodBarycentricCoordinates, const Eigen::Matrix<float, 3, -1>& lowerLodVertices,
-    const SparseMatrix<float>& lowerLodSkinningWeights, const std::map<std::string, std::map<std::string, float>>& jointMappingFromLod0, const JointRig2<float>& jointRig, int maxNumWeightsForLod,
-    SparseMatrix<float>& outputHighLodSkinningWeights);
+    const SparseMatrix<float>& lowerLodSkinningWeights, const std::map<std::string, std::map<std::string, float>>& jointMappingFromLod0, const SnapConfig<float>& lowerLodSnapConfig,
+    const JointRig2<float>& jointRig, int maxNumWeightsForLod, SparseMatrix<float>& outputHighLodSkinningWeights);
 template void PropagateSkinningWeightsToHigherLOD(const std::vector<BarycentricCoordinates<double>>& higherLodBarycentricCoordinates, const Eigen::Matrix<double, 3, -1>& lowerLodVertices,
-    const SparseMatrix<double>& lowerLodSkinningWeights, const std::map<std::string, std::map<std::string, double>>& jointMappingFromLod0, const JointRig2<double>& jointRig, int maxNumWeightsForLod,
-    SparseMatrix<double>& outputHighLodSkinningWeights);
+    const SparseMatrix<double>& lowerLodSkinningWeights, const std::map<std::string, std::map<std::string, double>>& jointMappingFromLod0, const SnapConfig<double>& lowerLodSnapConfig,
+    const JointRig2<double>& jointRig, int maxNumWeightsForLod, SparseMatrix<double>& outputHighLodSkinningWeights);
 template void PropagateSkinningWeightsToHigherLOD(const std::vector<BarycentricCoordinates<float>>& higherLodBarycentricCoordinates, const Eigen::Matrix<float, 3, -1>& lowerLodVertices,
-    const SparseMatrix<float>& lowerLodSkinningWeights, const std::map<std::string, std::map<std::string, float>>& jointMappingFromLod0, const BodyGeometry<float>& bodyGeometry, int maxNumWeightsForLod,
-    SparseMatrix<float>& outputHighLodSkinningWeights);
+    const SparseMatrix<float>& lowerLodSkinningWeights, const std::map<std::string, std::map<std::string, float>>& jointMappingFromLod0, const SnapConfig<float>& lowerLodSnapConfig,
+    const BodyGeometry<float>& bodyGeometry, int maxNumWeightsForLod, SparseMatrix<float>& outputHighLodSkinningWeights);
 template void PropagateSkinningWeightsToHigherLOD(const std::vector<BarycentricCoordinates<double>>& higherLodBarycentricCoordinates, const Eigen::Matrix<double, 3, -1>& lowerLodVertices,
-    const SparseMatrix<double>& lowerLodSkinningWeights, const std::map<std::string, std::map<std::string, double>>& jointMappingFromLod0, const BodyGeometry<double>& bodyGeometry, int maxNumWeightsForLod,
-    SparseMatrix<double>& outputHighLodSkinningWeightsl);
+    const SparseMatrix<double>& lowerLodSkinningWeights, const std::map<std::string, std::map<std::string, double>>& jointMappingFromLod0, const SnapConfig<double>& lowerLodSnapConfig,
+    const BodyGeometry<double>& bodyGeometry, int maxNumWeightsForLod, SparseMatrix<double>& outputHighLodSkinningWeightsl);
 
 
 

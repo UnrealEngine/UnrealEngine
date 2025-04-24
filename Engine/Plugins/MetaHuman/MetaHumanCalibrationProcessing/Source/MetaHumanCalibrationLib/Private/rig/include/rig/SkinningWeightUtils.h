@@ -83,6 +83,7 @@ void CalculateSkinningWeightsForBarycentricCoordinates(const std::vector<Barycen
 * @param[in] lowerLodVertices: a 3 x n vertices matrix containing the coordinates of the vertices at the lower lod; this would typically be lod 0
 * @param[in] lowerLodSkinningWeights: a n vertices x n joints sparse matrix containing the skinning weights at the lower lod (typically lod 0)
 * @params[in] jointMappingFromLod0: a map which for each joint in the rig used in lod0 defines how joint influences should be redistributed to joints in the higher lod
+* @params[in] lowerLodSnapConfig: a snap config (which may be empty) which defines any vertices for which the skinning weights should be identical to those in the lower lod (for example the neck seam)
 * @params[in] jointRig: the jointRig2 or BodyGeometry for which we are propagating the skinning weights (both support the required functionality)
 * @params[in] maxNumWeightsForLod: the maximum number of joint influences per vertex in the output skinning weights
 * @params[out] outputHighLodSkinningWeights: on output will contain a matrix of higherLodBarycentricCoordinates.size() x jointRig.NumJoints() skinning weights which are the skinning weights for the higher lod, normalized and 
@@ -93,7 +94,7 @@ void CalculateSkinningWeightsForBarycentricCoordinates(const std::vector<Barycen
 */
 template <class T, class R>
 void PropagateSkinningWeightsToHigherLOD(const std::vector<BarycentricCoordinates<T>>& higherLodBarycentricCoordinates, const Eigen::Matrix<T, 3, -1>& lowerLodVertices, const SparseMatrix<T>& lowerLodSkinningWeights,
-    const std::map<std::string, std::map<std::string, T>>& jointMappingFromLod0, const R& jointRig, int maxNumWeightsForLod, SparseMatrix<T>& outputHighLodSkinningWeights);
+    const std::map<std::string, std::map<std::string, T>>& jointMappingFromLod0, const SnapConfig<T>& lowerLodSnapConfig, const R& jointRig, int maxNumWeightsForLod, SparseMatrix<T>& outputHighLodSkinningWeights);
 
 
 /*

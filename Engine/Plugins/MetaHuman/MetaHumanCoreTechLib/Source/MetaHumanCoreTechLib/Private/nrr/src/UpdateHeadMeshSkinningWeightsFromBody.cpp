@@ -29,56 +29,58 @@ void UpdateHeadMeshSkinningWeightsFromBody(const SparseMatrix<T>& skinningWeight
             // do each joint at a time
             for (typename SparseMatrix<T>::InnerIterator it(skinningWeightsCombinedBody, v); it; ++it)
             {
-                size_t j = size_t(it.col());
-                std::vector<int> jointsToRedistributeTo;
+                if (std::fabs(it.value()) > 0)
+                {
+                    size_t j = size_t(it.col());
+                    std::vector<int> jointsToRedistributeTo;
 
-                auto [faceJointIndex, isFaceJointIndex] = skinningWeightUpdateParams.bodyFaceJointMapping[j];
-                if (!isFaceJointIndex)
-                {
-                    LOG_WARNING("Combined body joint {} for vertex {} has no matching joint in the face", j, v);
-                    continue;
-                }
-
-                // if non zero in the head, no need to redistribute; just copy it
-                if (std::fabs(updatedHeadSkinningWeightsDense(v, faceJointIndex)) > std::numeric_limits<T>::epsilon())
-                {
-                    jointsToRedistributeTo.push_back(faceJointIndex);
-                }
-                else
-                {
-                    // go through the any descendant joint(s) already has a weight in the head, add to list of joints to redistribute to
-                    bool bSplitAmongstChildren = false;
-                    if (skinningWeightUpdateParams.faceRigChildrenMap.find(faceJointIndex) != skinningWeightUpdateParams.faceRigChildrenMap.end())
+                    auto [faceJointIndex, isFaceJointIndex] = skinningWeightUpdateParams.bodyFaceJointMapping[j];
+                    if (!isFaceJointIndex)
                     {
-                        const auto& children = skinningWeightUpdateParams.faceRigChildrenMap.at(faceJointIndex);
-                        for (const auto& childJoint : children)
+                        LOG_WARNING("Combined body joint {} for vertex {} has no matching joint in the face", j, v);
+                        continue;
+                    }
+
+                    // if non zero in the head, no need to redistribute; just copy it
+                    if (std::fabs(updatedHeadSkinningWeightsDense(v, faceJointIndex)) > std::numeric_limits<T>::epsilon())
+                    {
+                        jointsToRedistributeTo.push_back(faceJointIndex);
+                    }
+                    else
+                    {
+                        // go through the any descendant joint(s) already has a weight in the head, add to list of joints to redistribute to
+                        bool bSplitAmongstChildren = false;
+                        if (skinningWeightUpdateParams.faceRigChildrenMap.find(faceJointIndex) != skinningWeightUpdateParams.faceRigChildrenMap.end())
                         {
-                            if (std::fabs(updatedHeadSkinningWeightsDense(v, childJoint) > std::numeric_limits<T>::min()))
+                            const auto& children = skinningWeightUpdateParams.faceRigChildrenMap.at(faceJointIndex);
+                            for (const auto& childJoint : children)
                             {
-                                jointsToRedistributeTo.push_back(childJoint);
-                                bSplitAmongstChildren = true;
+                                if (std::fabs(updatedHeadSkinningWeightsDense(v, childJoint) > std::numeric_limits<T>::min()))
+                                {
+                                    jointsToRedistributeTo.push_back(childJoint);
+                                    bSplitAmongstChildren = true;
+                                }
+                            }
+                        }
+
+                        // if either we are at a leaf node or no descendants, just split amongst any non-zero joints in the head for this vertex
+                        if (!bSplitAmongstChildren)
+                        {
+                            for (typename SparseMatrix<T>::InnerIterator it2(skinningWeightsHead, v); it2; ++it2)
+                            {
+                                if (std::fabs(it2.value()) > std::numeric_limits<T>::epsilon())
+                                {
+                                    jointsToRedistributeTo.push_back(int(it2.col()));
+                                }
                             }
                         }
                     }
 
-                    // if either we are at a leaf node or no descendants, just split amongst any non-zero joints in the head for this vertex
-                    if (!bSplitAmongstChildren)
+                    T splitValue = it.value() / jointsToRedistributeTo.size();
+                    for (const auto& joint : jointsToRedistributeTo)
                     {
-
-                        for (typename SparseMatrix<T>::InnerIterator it2(skinningWeightsHead, v); it2; ++it2)
-                        {
-                            if (std::fabs(it2.value()) > std::numeric_limits<T>::epsilon())
-                            {
-                                jointsToRedistributeTo.push_back(int(it2.col()));
-                            }
-                        }
+                        curWeightsFromBody(joint) += splitValue;
                     }
-                }
-
-                T splitValue = it.value() / jointsToRedistributeTo.size();
-                for (const auto& joint : jointsToRedistributeTo)
-                {
-                    curWeightsFromBody(joint) += splitValue;
                 }
             }
 

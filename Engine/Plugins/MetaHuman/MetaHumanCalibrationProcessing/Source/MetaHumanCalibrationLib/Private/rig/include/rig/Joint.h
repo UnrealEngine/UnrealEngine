@@ -136,7 +136,7 @@ public:
     void SetBindMatrix(const Affine<T, 3, 3>& bindMatrix)
     {
         m_bindMatrix = bindMatrix;
-        m_bindMatrixInverse = bindMatrix.Matrix().inverse();
+        m_bindMatrixInverse = bindMatrix.Inverse();
         InvalidateWorldMatrix();
     }
 

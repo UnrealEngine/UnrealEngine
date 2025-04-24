@@ -586,21 +586,23 @@ bool AssetGeneration<T>::Apply(const std::map<std::string, Eigen::Matrix<T, 3, -
     TITAN_NAMESPACE::TaskFutures futures;
 
     futures.Add(m_taskThreadPool->AddTask([&]()
-        { m_salivaWrapDeformer.Deform(lod0HeadEyeTeethMeshVertices.at(m_config.m_salivaDriverMeshName), lod0AssetVertices.at(m_config.m_salivaMeshName)); }));
+        { 
+            m_salivaWrapDeformer.Deform(lod0HeadEyeTeethMeshVertices.at(m_config.m_salivaDriverMeshName), lod0AssetVertices.at(m_config.m_salivaMeshName)); 
+            m_cartilageWrapDeformer.Deform(lod0HeadEyeTeethMeshVertices.at(m_config.m_cartilageDriverMeshName), lod0AssetVertices.at(m_config.m_cartilageMeshName));
+            m_eyelashesGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_eyelashesDriverMeshName), lod0AssetVertices.at(m_config.m_eyelashesMeshName));
+        }));
 
     futures.Add(m_taskThreadPool->AddTask([&]()
-        { m_cartilageWrapDeformer.Deform(lod0HeadEyeTeethMeshVertices.at(m_config.m_cartilageDriverMeshName), lod0AssetVertices.at(m_config.m_cartilageMeshName)); }));
+        {
+            m_eyeEdgeGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_headMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeLeftMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeRightMeshName),
+              lod0AssetVertices.at(m_config.m_eyeEdgeMeshName));
+        }));
 
     futures.Add(m_taskThreadPool->AddTask([&]()
-        { m_eyelashesGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_eyelashesDriverMeshName), lod0AssetVertices.at(m_config.m_eyelashesMeshName)); }));
-
-    futures.Add(m_taskThreadPool->AddTask([&]()
-        { m_eyeEdgeGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_headMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeLeftMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeRightMeshName),
-              lod0AssetVertices.at(m_config.m_eyeEdgeMeshName)); }));
-
-    futures.Add(m_taskThreadPool->AddTask([&]()
-        { m_eyeshellGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_headMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeLeftMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeRightMeshName),
-              lod0AssetVertices.at(m_config.m_eyeshellMeshName)); }));
+        {
+            m_eyeshellGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_headMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeLeftMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeRightMeshName),
+              lod0AssetVertices.at(m_config.m_eyeshellMeshName));
+            }));
 
     futures.Wait();
 

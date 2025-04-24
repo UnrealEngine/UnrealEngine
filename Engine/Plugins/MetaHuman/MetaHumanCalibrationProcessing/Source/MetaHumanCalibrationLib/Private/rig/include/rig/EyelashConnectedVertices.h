@@ -25,6 +25,9 @@ struct EyelashConnectedVertices
     //! eyelash mesh and eyelashConnectedVertices are inconsistent with each other or with the head mesh
     static void ApplyEyelashMapping(const Mesh<T>& srcHeadMesh, const Eigen::Matrix<T, 3, -1>& targetHeadMeshVertices, const Mesh<T>& srcEyelashesMesh,
         const std::vector<std::shared_ptr<EyelashConnectedVertices<T>>>& eyelashConnectedVertices, Eigen::Matrix<T, 3, -1>& updatedEyelashVertices);
+
+    //! reduce the number of eyelashes to segments
+    static void Reduce(std::vector<std::shared_ptr<EyelashConnectedVertices<T>>>& eyelashConnectedVertices);
 };
 
 

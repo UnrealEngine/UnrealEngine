@@ -406,6 +406,10 @@ struct BodyShapeEditor::Private
     void CalculateCombinedLods(BodyShapeEditor::State& state) const;
     std::vector<int> maxSkinWeights = { 12, 8, 4, 4 };
     std::vector<std::map<std::string, std::map<std::string, float>>> jointSkinningWeightLodPropagationMap;
+    std::vector<SnapConfig<float>> skinningWeightSnapConfigs;
+
+    //! calculate the skinning weight snap config for the specified lod
+    SnapConfig<float> CalcNeckSeamSkinningWeightsSnapConfig(int lod)const;
 
     public:
         static constexpr int32_t MagicNumber = 0x8c3b5f5e;
@@ -1226,6 +1230,13 @@ void BodyShapeEditor::SetFittingVertexIDs(const std::vector<int>& vertexIds)
 void BodyShapeEditor::SetNeckSeamVertexIDs(const std::vector<std::vector<int>>& vertexIds)
 {
     m->neckSeamIndices = vertexIds;
+
+    // set up skinning weight snap configs from the neck seam indices
+    m->skinningWeightSnapConfigs.resize(m->combinedBodyArchetypeRigGeometry->GetNumLODs() - 1);
+    for (int lod = 1; lod < m->combinedBodyArchetypeRigGeometry->GetNumLODs(); ++lod)
+    {
+	    m->skinningWeightSnapConfigs[size_t(lod - 1)] = m->CalcNeckSeamSkinningWeightsSnapConfig(lod);
+    }
 }
 
 void BodyShapeEditor::SetBodyToCombinedMapping(int lod, const std::vector<int>& bodyToCombinedMapping)
@@ -2172,6 +2183,37 @@ bool BodyShapeEditor::GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -
     return GetMeasurements(combinedBodyAndFaceVertices, measurements, measurementNames);
 }
 
+SnapConfig<float> BodyShapeEditor::Private::CalcNeckSeamSkinningWeightsSnapConfig(int lod)const
+{
+    SnapConfig<float> curSnapConfig;
+    curSnapConfig.sourceVertexIndices = neckSeamIndices[size_t(lod - 1)];
+
+    const Eigen::Matrix<float, 3, -1>& curLodMeshVertices = combinedBodyArchetypeRigGeometry->GetMesh(lod).Vertices();
+    const Eigen::Matrix<float, 3, -1>& lod0MeshVertices = combinedBodyArchetypeRigGeometry->GetMesh(0).Vertices();
+
+    // find closest vertex in lod N for each sourceVertexIndex, and ensure the distance is close to zero
+    for (size_t sInd = 0; sInd < curSnapConfig.sourceVertexIndices.size(); ++sInd)
+    {
+        Eigen::Matrix<float, 3, 1> curSourceVert = lod0MeshVertices.col(curSnapConfig.sourceVertexIndices[sInd]);
+        float closestDist2 = std::numeric_limits<float>::max();
+        int closestVInd = 0;
+        for (int tInd = 0; tInd < curLodMeshVertices.cols(); ++tInd)
+        {
+            float curDist2 = (curSourceVert - curLodMeshVertices.col(tInd)).squaredNorm();
+            if (curDist2 < closestDist2)
+            {
+                closestDist2 = curDist2;
+                closestVInd = tInd;
+            }
+        }
+
+        curSnapConfig.targetVertexIndices.emplace_back(closestVInd);
+    }
+
+    return curSnapConfig;
+}
+
+
 void BodyShapeEditor::GetVertexInfluenceWeights(const State& state, std::vector<SparseMatrix<float>>& vertexInfluenceWeights) const
 {
     if (m->skinWeightsPCA.mean.size() > 0u)
@@ -2193,6 +2235,7 @@ void BodyShapeEditor::GetVertexInfluenceWeights(const State& state, std::vector<
                                                                             m->combinedBodyArchetypeRigGeometry->GetMesh(0).Vertices(),
                                                                             vertexInfluenceWeights[0],
                                                                             m->jointSkinningWeightLodPropagationMap[lod - 1],
+                                                                            m->skinningWeightSnapConfigs[size_t(lod - 1)],
                                                                             *m->combinedBodyArchetypeRigGeometry,
                                                                             GetMaxSkinWeights()[size_t(lod)],
                                                                             vertexInfluenceWeights[size_t(lod)]);
