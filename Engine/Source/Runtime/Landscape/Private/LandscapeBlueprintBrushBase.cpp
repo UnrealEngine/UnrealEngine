@@ -275,6 +275,21 @@ void ALandscapeBlueprintBrushBase::SetCanAffectVisibilityLayer(bool bInCanAffect
 #endif // WITH_EDITORONLY_DATA
 }
 
+void ALandscapeBlueprintBrushBase::SetUsePowerOfTwoRenderTarget(bool bInUsePowerOfTwoRenderTarget)
+{
+#if WITH_EDITORONLY_DATA
+	if (bInUsePowerOfTwoRenderTarget != bUsePowerOfTwoRenderTarget)
+	{
+		Modify();
+		bUsePowerOfTwoRenderTarget = bInUsePowerOfTwoRenderTarget;
+		if (OwningLandscape)
+		{
+			OwningLandscape->OnBlueprintBrushChanged();
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
 #if WITH_EDITOR
 
 void ALandscapeBlueprintBrushBase::GetRendererStateInfo(const UE::Landscape::EditLayers::FMergeContext* InMergeContext,
@@ -380,7 +395,14 @@ bool ALandscapeBlueprintBrushBase::RenderLayer(UE::Landscape::EditLayers::FRende
 	//  render target, so if, from one call to another, this size is changing because there happens to be a scratch render target big enough, we will have to call Initialize again 
 	//  on the brush, which might have performance implications. So using a size that matches what we've already used in the past here allows such brushes not to uselessly go 
 	//  through the initialization process again 
-	const FIntPoint RenderTargetIdealSize = RenderParams.RenderAreaSectionRect.Size().ComponentMax(CurrentRenderAreaSize);
+	FIntPoint RenderTargetIdealSize = RenderParams.RenderAreaSectionRect.Size().ComponentMax(CurrentRenderAreaSize);
+	if (bUsePowerOfTwoRenderTarget)
+	{
+		// For backwards-compatibility with how it used to be, round up the RT size to the next power of 2 : 
+		RenderTargetIdealSize.X = FMath::RoundUpToPowerOfTwo(RenderTargetIdealSize.X);
+		RenderTargetIdealSize.Y = FMath::RoundUpToPowerOfTwo(RenderTargetIdealSize.Y);
+	}
+
 	// Use exact dimensions for the scratch texture here for the reason explained above (see RenderTargetIdealSize) :
 	FScratchRenderTargetParams ScratchRenderTargetParams(TEXT("BPBrushScratchRT"), /*bInExactDimensions = */true, /*bInUseUAV = */false, /*bInTargetArraySlicesIndependently = */false,
 		RenderTargetIdealSize, /*InNumSlices = */0, CurrentLayerReadRT->GetFormat(), CurrentLayerReadRT->GetClearColor(), ERHIAccess::CopyDest);

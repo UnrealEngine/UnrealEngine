@@ -62,6 +62,13 @@ protected:
 	UPROPERTY(Category = "Settings", EditAnywhere, BlueprintReadWrite)
 	TArray<FName> AffectedWeightmapLayers;
 
+	/** 
+	 * It is possible to define whether this BP brush works exclusively with power-of-2 render targets. This used to be mandatory so for full backwards-compatibility, 
+	 * this is still the case by default but it can be turned off. 
+	 */
+	UPROPERTY(Category = "Settings", EditAnywhere, BlueprintReadWrite, Setter="SetCanAffectVisibilityLayer")
+	bool bUsePowerOfTwoRenderTarget = true;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
 	TObjectPtr<class ALandscape> OwningLandscape;
@@ -97,6 +104,7 @@ public:
 	LANDSCAPE_API void SetCanAffectHeightmap(bool bInCanAffectHeightmap);
 	LANDSCAPE_API void SetCanAffectWeightmap(bool bInCanAffectWeightmap);
 	LANDSCAPE_API void SetCanAffectVisibilityLayer(bool bInCanAffectVisibilityLayer);
+	LANDSCAPE_API void SetUsePowerOfTwoRenderTarget(bool bInUsePowerOfTwoRenderTarget);
 
 #if WITH_EDITOR
 	//~ Begin ILandscapeEditLayerRenderer implementation
