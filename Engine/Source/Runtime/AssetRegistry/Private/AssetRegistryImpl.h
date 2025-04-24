@@ -537,6 +537,10 @@ private:
 
 	/** If new gatherers were registered, this call will refresh the mapping */
 	void RebuildAssetDependencyGathererMapIfNeeded();
+
+	/** When the scan is completed, resolve the redirections in CachedBPInheritanceMap. */
+	void ResolveRedirectionsInCachedBPInheritanceMap();
+
 #endif // WITH_EDITOR
 	void GetSubClasses_Recursive(Impl::FClassInheritanceContext& InheritanceContext, FTopLevelAssetPath InClassName,
 		TSet<FTopLevelAssetPath>& SubClassNames, TSet<FTopLevelAssetPath>& ProcessedClassNames, const TSet<FTopLevelAssetPath>& ExcludedClassNames) const;

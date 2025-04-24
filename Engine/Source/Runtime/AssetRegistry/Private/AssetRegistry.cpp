@@ -1184,6 +1184,20 @@ void FAssetRegistryImpl::RebuildAssetDependencyGathererMapIfNeeded()
 	bRegisteredDependencyGathererClassesDirty = false;
 }
 
+void FAssetRegistryImpl::ResolveRedirectionsInCachedBPInheritanceMap()
+{
+	for (TPair<FTopLevelAssetPath, FTopLevelAssetPath>& Pair : CachedBPInheritanceMap)
+	{
+		FSoftObjectPath BaseClassPath(Pair.Value);
+		FSoftObjectPath TargetBaseClassPath = GRedirectCollector.GetAssetPathRedirection(BaseClassPath);
+		if (TargetBaseClassPath.IsAsset())
+		{
+			Pair.Value = TargetBaseClassPath.GetAssetPath();
+			TempCachedInheritanceBuffer.bDirty = true;
+		}
+	}
+}
+
 #endif
 
 }
@@ -5423,6 +5437,10 @@ void FAssetRegistryImpl::OnInitialSearchCompleted(Impl::FEventContext& EventCont
 
 	bInitialSearchCompleted.store(true, std::memory_order_relaxed);
 	UpdateMaxSecondsPerFrame();
+
+#if WITH_EDITOR
+	ResolveRedirectionsInCachedBPInheritanceMap();
+#endif
 }
 
 void FAssetRegistryImpl::OnAdditionalMountSearchCompleted(Impl::FEventContext& EventContext)
