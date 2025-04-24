@@ -563,22 +563,32 @@ namespace UE::Chaos::ClothAsset
 		return nullptr;
 	}
 
-	bool FClothDataflowTools::RemoveDegenerateTriangles(
-		const TArray<FIntVector3>& TriangleToVertexIndex,
-		const TArray<FVector2f>& RestPositions2D,
-		const TArray<FVector3f>& DrapedPositions3D,
-		TArray<FIntVector3>& OutTriangleToVertexIndex,
-		TArray<FVector2f>& OutRestPositions2D,
-		TArray<FVector3f>& OutDrapedPositions3D,
-		TArray<int32>& OutIndices)  // Old to new vertices lookup
+	FClothDataflowTools::FSimMeshCleanup::FSimMeshCleanup(const TArray<FIntVector3>& InTriangleToVertexIndex, const TArray<FVector2f>& InRestPositions2D, const TArray<FVector3f>& InDrapedPositions3D)
+		: TriangleToVertexIndex(InTriangleToVertexIndex)
+		, RestPositions2D(InRestPositions2D)
+		, DrapedPositions3D(InDrapedPositions3D)
 	{
+		check(RestPositions2D.Num() == DrapedPositions3D.Num());
+
+		OriginalTriangles.SetNum(TriangleToVertexIndex.Num());
+		for (int32 Index = 0; Index < OriginalTriangles.Num(); ++Index)
+		{
+			OriginalTriangles[Index].Add(Index);
+		}
+		OriginalVertices.SetNum(DrapedPositions3D.Num());
+		for (int32 Index = 0; Index < OriginalVertices.Num(); ++Index)
+		{
+			OriginalVertices[Index].Add(Index);
+		}
+	}
+
+	bool FClothDataflowTools::FSimMeshCleanup::RemoveDegenerateTriangles()
+	{
+		check(RestPositions2D.Num() == DrapedPositions3D.Num());
+
 		bool bHasDegenerateTriangles = false;
 
-		check(RestPositions2D.Num() == DrapedPositions3D.Num());
 		const int32 VertexCount = RestPositions2D.Num();
-		const int32 TriangleCount = TriangleToVertexIndex.Num();
-
-		OutTriangleToVertexIndex.Reset(TriangleCount);
 
 		// Remap[Index] is the index of the first vertex in a group of degenerated triangles to be callapsed.
 		// When two groups of collapsed vertices are merged, the group with the greatest Remap[index] value must adopt the one from the other group.
@@ -617,6 +627,12 @@ namespace UE::Chaos::ClothAsset
 				}
 			};
 
+		const int32 TriangleCount = TriangleToVertexIndex.Num();
+		TArray<FIntVector3> OutTriangleToVertexIndex;
+		OutTriangleToVertexIndex.Reserve(TriangleCount);
+		TArray<TSet<int32>> OutOriginalTriangles;
+		OutOriginalTriangles.Reserve(TriangleCount);
+
 		for (int32 TriangleIndex = 0; TriangleIndex < TriangleCount; ++TriangleIndex)
 		{
 			const int32 Index0 = TriangleToVertexIndex[TriangleIndex][0];
@@ -650,41 +666,58 @@ namespace UE::Chaos::ClothAsset
 			else
 			{
 				OutTriangleToVertexIndex.Emplace(TriangleToVertexIndex[TriangleIndex]);
+				OutOriginalTriangles.Emplace(OriginalTriangles[TriangleIndex]);
 			}
 		}
 
-		const int32 OutTriangleCount = OutTriangleToVertexIndex.Num();
+		TriangleToVertexIndex = MoveTemp(OutTriangleToVertexIndex);
+		OriginalTriangles = MoveTemp(OutOriginalTriangles);
+
+		const int32 OutTriangleCount = TriangleToVertexIndex.Num();
 		bHasDegenerateTriangles = (TriangleCount != OutTriangleCount);
 
 		UE_CLOG(bHasDegenerateTriangles, LogChaosClothAssetDataflowNodes, Display,
 			TEXT("USD import found and removed %d degenerated triangles out of %d source triangles."), TriangleCount - OutTriangleCount, TriangleCount);
 
-		OutRestPositions2D.Reset(OutVertexCount);
-		OutDrapedPositions3D.Reset(OutVertexCount);
-		OutIndices.Reset(VertexCount);
+		// Reconstruct vertices
+		TArray<FVector2f> OutRestPositions2D;
+		OutRestPositions2D.Reserve(OutVertexCount);
+		TArray<FVector3f> OutDrapedPositions3D;
+		OutDrapedPositions3D.Reserve(OutVertexCount);
+		TArray<TSet<int32>> OutOriginalVertices;
+		OutOriginalVertices.Reserve(OutVertexCount);
+		TArray<int32> OutIndices;
+		OutIndices.Reserve(VertexCount);
 		int32 OutIndex = -1;
 
 		for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
 		{
 			if (Remap[VertexIndex] == VertexIndex)
 			{
-				OutRestPositions2D.Add(RestPositions2D[Remap[VertexIndex]]);
-				OutDrapedPositions3D.Add(DrapedPositions3D[Remap[VertexIndex]]);
-				OutIndices.Add(++OutIndex);
+				OutRestPositions2D.Emplace(RestPositions2D[VertexIndex]);
+				OutDrapedPositions3D.Emplace(DrapedPositions3D[VertexIndex]);
+				OutOriginalVertices.Emplace(OriginalVertices[VertexIndex]);
+				OutIndices.Emplace(++OutIndex);
 			}
 			else
 			{
 				const int32 OutRemappedIndex = OutIndices[Remap[VertexIndex]];
-				OutIndices.Add(OutRemappedIndex);
+				OutOriginalVertices[OutRemappedIndex].Append(OriginalVertices[VertexIndex]);
+				OutIndices.Emplace(OutRemappedIndex);
 			}
 		}
 		ensure(OutIndex + 1 == OutVertexCount);
 
+		RestPositions2D = MoveTemp(OutRestPositions2D);
+		DrapedPositions3D = MoveTemp(OutDrapedPositions3D);
+		OriginalVertices = MoveTemp(OutOriginalVertices);
+
+		// Remap final triangles
 		for (int32 TriangleIndex = 0; TriangleIndex < OutTriangleCount; ++TriangleIndex)
 		{
-			int32& Index0 = OutTriangleToVertexIndex[TriangleIndex][0];
-			int32& Index1 = OutTriangleToVertexIndex[TriangleIndex][1];
-			int32& Index2 = OutTriangleToVertexIndex[TriangleIndex][2];
+			int32& Index0 = TriangleToVertexIndex[TriangleIndex][0];
+			int32& Index1 = TriangleToVertexIndex[TriangleIndex][1];
+			int32& Index2 = TriangleToVertexIndex[TriangleIndex][2];
 
 			Index0 = OutIndices[Index0];
 			Index1 = OutIndices[Index1];
@@ -701,17 +734,19 @@ namespace UE::Chaos::ClothAsset
 		return bHasDegenerateTriangles;
 	}
 
-	bool FClothDataflowTools::RemoveDuplicateTriangles(TArray<FIntVector3>& TriangleToVertexIndex)
+	bool FClothDataflowTools::FSimMeshCleanup::RemoveDuplicateTriangles()
 	{
 		bool bHasDuplicatedTriangles = false;
 
 		const int32 TriangleCount = TriangleToVertexIndex.Num();
 
-		TSet<FIntVector3> Triangles;
+		TMap<FIntVector3, int32> Triangles;
 		Triangles.Reserve(TriangleCount);
 
 		TArray<FIntVector3> OutTriangleToVertexIndex;
 		OutTriangleToVertexIndex.Reserve(TriangleCount);
+		TArray<TSet<int32>> OutOriginalTriangles;
+		OutOriginalTriangles.Reserve(TriangleCount);
 
 		auto GetSortedIndices = [](const FIntVector3& TriangleIndices)->FIntVector3
 			{
@@ -729,25 +764,64 @@ namespace UE::Chaos::ClothAsset
 			const FIntVector3& TriangleIndices = TriangleToVertexIndex[Index];
 			const FIntVector3 TriangleSortedIndices = GetSortedIndices(TriangleIndices);
 
-			bool bIsAlreadyInSet;
-			Triangles.FindOrAdd(TriangleSortedIndices, &bIsAlreadyInSet);
-
-			if (bIsAlreadyInSet)
+			if (int32* NewTriangle = Triangles.Find(TriangleSortedIndices))
 			{
 				bHasDuplicatedTriangles = true;
+				OutOriginalTriangles[*NewTriangle].Append(OriginalTriangles[Index]);
 			}
 			else
 			{
-				OutTriangleToVertexIndex.Emplace(TriangleIndices);
+				NewTriangle = &Triangles.Emplace(TriangleSortedIndices);
+				*NewTriangle = OutTriangleToVertexIndex.Emplace(TriangleIndices);
+				OutOriginalTriangles.Emplace(OriginalTriangles[Index]);
 			}
 		}
 
-		UE_CLOG(bHasDuplicatedTriangles, LogChaosClothAssetDataflowNodes, Display,
-			TEXT("USD import found and removed %d duplicated triangles out of %d source triangles."), TriangleCount - OutTriangleToVertexIndex.Num(), TriangleCount);
-
 		TriangleToVertexIndex = MoveTemp(OutTriangleToVertexIndex);
+		OriginalTriangles = MoveTemp(OutOriginalTriangles);
+
+		UE_CLOG(bHasDuplicatedTriangles, LogChaosClothAssetDataflowNodes, Display,
+			TEXT("USD import found and removed %d duplicated triangles out of %d source triangles."), TriangleCount - TriangleToVertexIndex.Num(), TriangleCount);
 
 		return bHasDuplicatedTriangles;
+	}
+
+	template<typename T UE_REQUIRES_DEFINITION(std::is_same_v<T, TArray<int32>> || std::is_same_v<T, TSet<int32>>)>
+	TArray<int32> FClothDataflowTools::GetOriginalToNewIndices(const TConstArrayView<T>& NewToOriginals, int32 NumOriginalIndices)
+	{
+		TArray<int32> OriginalToNewIndices;
+		OriginalToNewIndices.Init(INDEX_NONE, NumOriginalIndices);
+
+		for (int32 NewIndex = 0; NewIndex < NewToOriginals.Num(); ++NewIndex)
+		{
+			for (const int32 OriginalIndex : NewToOriginals[NewIndex])
+			{
+				check(OriginalToNewIndices.IsValidIndex(OriginalIndex));
+				check(OriginalToNewIndices[OriginalIndex] == INDEX_NONE);
+				OriginalToNewIndices[OriginalIndex] = NewIndex;
+			}
+		}
+		return OriginalToNewIndices;
+	}
+	template TArray<int32> FClothDataflowTools::GetOriginalToNewIndices<TArray<int32>>(const TConstArrayView<TArray<int32>>& NewToOriginals, int32 NumOriginalIndices);
+	template TArray<int32> FClothDataflowTools::GetOriginalToNewIndices<TSet<int32>>(const TConstArrayView<TSet<int32>>& NewToOriginals, int32 NumOriginalIndices);
+
+	bool FClothDataflowTools::RemoveDegenerateTriangles(
+		const TArray<FIntVector3>& TriangleToVertexIndex,
+		const TArray<FVector2f>& RestPositions2D,
+		const TArray<FVector3f>& DrapedPositions3D,
+		TArray<FIntVector3>& OutTriangleToVertexIndex,
+		TArray<FVector2f>& OutRestPositions2D,
+		TArray<FVector3f>& OutDrapedPositions3D,
+		TArray<int32>& OutIndices)
+	{
+		FSimMeshCleanup SimMeshCleanup(TriangleToVertexIndex, RestPositions2D, DrapedPositions3D);
+		const bool bHasDegenerateTriangles = SimMeshCleanup.RemoveDegenerateTriangles();
+		OutIndices = GetOriginalToNewIndices<TSet<int32>>(SimMeshCleanup.OriginalVertices, DrapedPositions3D.Num());
+		OutTriangleToVertexIndex = MoveTemp(SimMeshCleanup.TriangleToVertexIndex);
+		OutRestPositions2D = MoveTemp(SimMeshCleanup.RestPositions2D);
+		OutDrapedPositions3D = MoveTemp(SimMeshCleanup.DrapedPositions3D);
+		return bHasDegenerateTriangles;
 	}
 
 	bool FClothDataflowTools::RemoveDuplicateStitches(TArray<TArray<FIntVector2>>& SeamStitches)

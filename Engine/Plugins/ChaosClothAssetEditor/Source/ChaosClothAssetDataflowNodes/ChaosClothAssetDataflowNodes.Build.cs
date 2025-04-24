@@ -17,6 +17,7 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetTools",
 				"Chaos",
 				"ChaosCaching",
 				"ChaosCloth",

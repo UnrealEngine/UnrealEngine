@@ -19,6 +19,35 @@ namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 
 class UStaticMesh;
 
+/** Support struct for storage of the extra data that doesn't fit inside a static mesh. */
+USTRUCT()
+struct FChaosClothAssetUsdClothData final
+{
+	GENERATED_USTRUCT_BODY()
+
+	TMap<FName, TSet<int32>> SimPatterns;
+	TMap<FName, TSet<FIntVector2>> Sewings;
+	TMap<FName, TSet<int32>> RenderPatterns;
+	TMap<FName, TSet<FName>> RenderToSimPatterns;
+
+	bool Serialize(FArchive& Ar)
+	{
+		Ar << SimPatterns;
+		Ar << Sewings;
+		Ar << RenderPatterns;
+		Ar << RenderToSimPatterns;
+		return true;
+	}
+};
+
+template<> struct TStructOpsTypeTraits<FChaosClothAssetUsdClothData> : public TStructOpsTypeTraitsBase2<FChaosClothAssetUsdClothData>
+{
+	enum
+	{
+		WithSerializer = true,
+	};
+};
+
 /** Import a USD file from a third party garment construction software. */
 USTRUCT(meta = (DataflowCloth))
 struct FChaosClothAssetUSDImportNode_v2 : public FDataflowNode
@@ -38,6 +67,10 @@ public:
 	/** Only import the render mesh data from the USD file. */
 	UPROPERTY(EditAnywhere, Category = "USD Import")
 	bool bImportRenderMesh = true;
+
+	/** Importing the render mesh with opacity requires transluscency to be enable in the project settings. */
+	UPROPERTY(EditAnywhere, Category = "USD Import", Meta = (EditCondition = "bImportRenderMesh", EditConditionHides))
+	bool bImportWithOpacity = false;
 
 	/** Path of the USD file to import. */
 	UPROPERTY(EditAnywhere, Category = "USD Import", Meta = (DisplayName = "USD File"))
@@ -63,6 +96,8 @@ private:
 	virtual void Serialize(FArchive& Archive) override;
 	//~ End FDataflowNode interface
 
+	// Clear the imported data properties
+	void ResetImport();
 	// Import USD data if provided in the original legacy schemaless USD format
 	bool ImportUsdFile_Schemaless(const FString& UsdPath, const FString& AssetPath, class FText& OutErrorText);
 	// Import USD data if provided with a valid cloth schema
@@ -73,8 +108,10 @@ private:
 	// Import the given static mesh as a render mesh into the cloth collection
 	bool ImportRenderStaticMesh(const TSharedRef<FManagedArrayCollection> ClothCollection, class FText& OutErrorText);
 
-	// Rebuild the asset dependencies for the two specified static meshes
+	// Find the two imported static mesh and update the dependencies
 	void UpdateImportedAssets(const FString& SimMeshName, const FString& RenderMeshName);
+	// Find the asset dependencies for the specified static mesh
+	TArray<TObjectPtr<UObject>> GetImportedAssetDependencies(const UObject* StaticMesh);
 
 	/** Content folder where all the USD assets are imported. */
 	UPROPERTY(VisibleAnywhere, Category = "USD Import")
@@ -96,7 +133,18 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "USD Import")
 	TObjectPtr<UStaticMesh> ImportedRenderStaticMesh;
 
-	/** List of all the dependent assets created from the USD import process. */
+	/** List of all the simulation static mesh's dependent assets. This does not include any Engine, or Engine plugin content. */
 	UPROPERTY(VisibleAnywhere, Category = "USD Import")
-	TArray<TObjectPtr<UObject>> ImportedAssets;
+	TArray<TObjectPtr<UObject>> ImportedSimAssets;
+
+	/** List of all the render static mesh's dependent assets. This does not include any Engine, or Engine plugin content. */
+	UPROPERTY(VisibleAnywhere, Category = "USD Import")
+	TArray<TObjectPtr<UObject>> ImportedRenderAssets;
+
+	/** Support struct for storage of the extra data that doesn't fit inside a static mesh. */
+	UPROPERTY()
+	FChaosClothAssetUsdClothData UsdClothData;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> ImportedAssets_DEPRECATED;
 };
