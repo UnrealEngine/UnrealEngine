@@ -154,14 +154,40 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaSoundSource::GetAssetCa
 
 EAssetCommandResult UAssetDefinition_MetaSoundSource::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	Metasound::Editor::IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetaSoundEditor");
-	for (UMetaSoundSource* Metasound : OpenArgs.LoadObjects<UMetaSoundSource>())
+	using namespace Metasound;
+
+	for (const FAssetData& AssetData : OpenArgs.Assets)
 	{
-		// In restricted mode, we only want to open up the editor if we're preset otherwise, we don't want to open the editor
-		if (Metasound->bIsPreset || !MetaSoundEditorModule.IsRestrictedMode())
+		const UClass* AssetClass = AssetData.GetClass();
+		if (AssetClass && IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass))
 		{
-			TSharedRef<Metasound::Editor::FEditor> NewEditor = MakeShared<Metasound::Editor::FEditor>();
-			NewEditor->InitMetasoundEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, Metasound);
+			Engine::FMetaSoundAssetManager& AssetManager = Engine::FMetaSoundAssetManager::GetChecked();
+			TWeakPtr<IToolkitHost> ToolkitHost = OpenArgs.ToolkitHost;
+			const bool bHostNull = !OpenArgs.ToolkitHost.IsValid();
+			AssetManager.AddOrLoadAndUpdateFromObjectAsync(AssetData, [ToolkitMode = OpenArgs.GetToolkitMode(), bHostNull, ToolkitHost](FMetaSoundAssetKey, UObject& MetaSoundObject)
+			{
+				TSharedPtr<IToolkitHost> HostPtr = ToolkitHost.Pin();
+				if (bHostNull || HostPtr)
+				{
+					Editor::IMetasoundEditorModule* EditorModule = FModuleManager::GetModulePtr<Editor::IMetasoundEditorModule>("MetaSoundEditor");
+					if (EditorModule)
+					{
+						if (EditorModule->IsRestrictedMode())
+						{
+							TScriptInterface<const IMetaSoundDocumentInterface> DocInterface(&MetaSoundObject);
+							check(DocInterface.GetObject());
+							const Frontend::FMetaSoundAssetClassInfo ClassInfo(*DocInterface.GetInterface());
+							if (!ClassInfo.bIsValid || !ClassInfo.DocInfo.bIsPreset)
+							{
+								return;
+							}
+						}
+
+						TSharedRef<Editor::FEditor> NewEditor = MakeShared<Editor::FEditor>();
+						NewEditor->InitMetasoundEditor(ToolkitMode, HostPtr, &MetaSoundObject);
+					}
+				}
+			});
 		}
 	}
 

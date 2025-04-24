@@ -39,6 +39,7 @@ namespace Metasound::Engine
 		friend class UMetaSoundAssetSubsystem;
 
 		using FAssetClassInfoMap = TMap<FMetaSoundAssetKey, TArray<Frontend::FMetaSoundAssetClassInfo>>;
+		using FOnUpdatedAssetLoaded = Frontend::IMetaSoundAssetManager::FOnUpdatedAssetLoaded;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS 
 		using FAssetInfo UE_DEPRECATED(5.6, "Use FAssetRef instead which is more compact and usage clear in context of other Info tag/query types") = Frontend::IMetaSoundAssetManager::FAssetInfo;
@@ -108,7 +109,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API virtual bool AddAssetReferences(FMetasoundAssetBase& InAssetBase) override;
 #endif // WITH_EDITORONLY_DATA
 		UE_API virtual FMetaSoundAssetKey AddOrUpdateFromObject(const UObject& InObject) override;
-		UE_API virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FMetaSoundAssetKey, UObject&)>&& OnAssetRegistered) override;
+		UE_API virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, Frontend::IMetaSoundAssetManager::FOnUpdatedAssetLoaded&& OnUpdatedAssetLoaded) override;
 		UE_API virtual void AddOrUpdateFromAssetData(const FAssetData& InAssetData) override;
 		UE_API virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const override;
 		UE_API virtual bool ContainsKey(const FMetaSoundAssetKey& InKey) const override;
@@ -177,8 +178,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FName PackageName;
 			UPackage* Package = nullptr;
 			EAsyncLoadingResult::Type Result = EAsyncLoadingResult::Failed;
-			TUniqueFunction<void(FMetaSoundAssetKey, UObject&)> OnAssetRegistered;
-			bool bMarkAsVersioned = false;
+			FOnUpdatedAssetLoaded OnUpdatedAssetLoaded;
 		};
 
 		static UE_API void OnPackageLoaded(const FPackageLoadedArgs& PackageLoadedArgs);

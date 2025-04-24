@@ -182,6 +182,11 @@ namespace Metasound::Frontend
 		UE_DEPRECATED(5.5, "Use Initialize/Deinitialize instead")
 		static void Set(IMetaSoundAssetManager& InInterface) { checkNoEntry(); }
 
+		// Passed template function pointer to execute in certain contexts when a MetaSound object is either already
+		// loaded or has completed asynchronous load.  Due to some implementation restrictions when constructing
+		// FLoadPackageAsyncDelegate, this has to be a copyable function (vs. TUniqueFunction).
+		using FOnUpdatedAssetLoaded = TFunction<void(FMetaSoundAssetKey, UObject&)>;
+
 		struct FAssetRef
 		{
 			FMetaSoundAssetKey Key;
@@ -246,7 +251,7 @@ namespace Metasound::Frontend
 		// Add or Update a MetaSound Asset's entry data from an object, loading it if it isn't already.  On initial call, requests object load
 		// asynchronously and runs provided function on successful completion. If asset is already loaded, runs provided function immediately
 		// on entry update (synchronously).
-		virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FMetaSoundAssetKey, UObject&)>&& OnAssetRegistered) = 0;
+		virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, FOnUpdatedAssetLoaded&& OnUpdatedAssetLoaded) = 0;
 
 		// Add or Update a MetaSound Asset's entry data from AssetData. Potentially loads asset
 		// and adds asynchronously if asset or associated tag schema is out-of-date.

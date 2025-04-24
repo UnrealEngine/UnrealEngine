@@ -224,7 +224,7 @@ namespace Metasound::Engine
 		return AssetSubsystemPrivate::AddClassInfo(TagDataMapCriticalSection, ClassInfoMap, FMetaSoundAssetClassInfo (DocInterface));
 	}
 
-	void FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FMetaSoundAssetKey, UObject&)>&& OnAssetRegistered)
+	void FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, Frontend::IMetaSoundAssetManager::FOnUpdatedAssetLoaded&& OnUpdatedAssetLoaded)
 	{
 		using namespace Frontend;
 
@@ -233,7 +233,7 @@ namespace Metasound::Engine
 		// Don't add temporary assets used for diffing
 		if (InAssetData.HasAnyPackageFlags(PKG_ForDiffing))
 		{
-			OnAssetRegistered.Reset();
+			OnUpdatedAssetLoaded.Reset();
 			return;
 		}
 
@@ -242,8 +242,8 @@ namespace Metasound::Engine
 		{
 			UE_LOG(LogMetaSound, VeryVerbose, TEXT("FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync called, but object ''%s' already loaded. Updating entry using in-memory object definition."), *Path.ToString());
 			const FMetaSoundAssetKey AssetKey = AddOrUpdateFromObject(*Object);
-			OnAssetRegistered(AssetKey, *Object);
-			OnAssetRegistered.Reset();
+			OnUpdatedAssetLoaded(AssetKey, *Object);
+			OnUpdatedAssetLoaded.Reset();
 			return;
 		}
 
@@ -252,16 +252,17 @@ namespace Metasound::Engine
 #endif // WITH_EDITORONLY_DATA
 
 		UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSoundAssetManager requested aync loading asset '%s'..."), *InAssetData.GetSoftObjectPath().ToString());
-		LoadPackageAsync(Path.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateLambda([](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
+
+		LoadPackageAsync(Path.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateLambda([OnAssetLoaded = MoveTemp(OnUpdatedAssetLoaded)](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result) mutable
+		{
+			FMetaSoundAssetManager::OnPackageLoaded(FPackageLoadedArgs
 			{
-				FPackageLoadedArgs Args;
-				Args.bMarkAsVersioned = true;
-				Args.Package = Package;
-				Args.PackageName = PackageName;
-				Args.Result = Result;
-				FMetaSoundAssetManager::OnPackageLoaded(Args);
-			})
-		);
+				.PackageName = PackageName,
+				.Package = Package,
+				.Result = Result,
+				.OnUpdatedAssetLoaded = MoveTemp(OnAssetLoaded)
+			});
+		}));
 	}
 
 	void FMetaSoundAssetManager::AddOrUpdateFromAssetData(const FAssetData& InAssetData)
@@ -299,16 +300,11 @@ namespace Metasound::Engine
 #endif // WITH_EDITORONLY_DATA
 		
 				UE_LOG(LogMetaSound, Verbose, TEXT("MetaSound tags require updating: MetaSoundAssetManager aync loading asset '%s' to access tags/update entry..."), *InAssetData.GetSoftObjectPath().ToString());
+
 				LoadPackageAsync(Path.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateLambda([](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
-					{
-						FPackageLoadedArgs Args;
-						Args.bMarkAsVersioned = true;
-						Args.Package = Package;
-						Args.PackageName = PackageName;
-						Args.Result = Result;
-						FMetaSoundAssetManager::OnPackageLoaded(Args);
-					})
-				);
+				{
+					FMetaSoundAssetManager::OnPackageLoaded(FPackageLoadedArgs { .PackageName = PackageName, .Package = Package, .Result = Result });
+				}));
 			}
 		}
 	}
@@ -593,19 +589,16 @@ namespace Metasound::Engine
 					// This flags version scripts to properly resave even if the document version remained the same.
 					{
 #if WITH_EDITORONLY_DATA
-						if (PackageLoadedArgs.bMarkAsVersioned)
+						if (FMetasoundAssetBase* AssetBase = AssetManager->GetAsAsset(*MetaSoundObj))
 						{
-							if (FMetasoundAssetBase* AssetBase = AssetManager->GetAsAsset(*MetaSoundObj))
-							{
-								AssetBase->SetVersionedOnLoad();
-							}
+							AssetBase->SetVersionedOnLoad();
 						}
 #endif // WITH_EDITORONLY_DATA
 
 						const FMetaSoundAssetKey AssetKey = AssetManager->AddOrUpdateFromObject(*MetaSoundObj);
-						if (PackageLoadedArgs.OnAssetRegistered)
+						if (PackageLoadedArgs.OnUpdatedAssetLoaded)
 						{
-							PackageLoadedArgs.OnAssetRegistered(AssetKey, *MetaSoundObj);
+							PackageLoadedArgs.OnUpdatedAssetLoaded(AssetKey, *MetaSoundObj);
 						}
 					}
 				}
