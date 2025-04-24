@@ -550,6 +550,9 @@ protected:
 	// Map ofthe primary output variable description to the actual chunk id that wrote to it.
 	TMap<FNiagaraVariable, int32> UniqueVarToChunk;
 
+	// Map of the output variable to the found aliased variable, used to discover the default binding, etc
+	TMap<FNiagaraVariableBase, FNiagaraVariableBase> UniqueVarToAliasedVar;
+
 	TArray<int32> ParameterMapForIndexStack;
 
 	// Strings to be inserted within the main function

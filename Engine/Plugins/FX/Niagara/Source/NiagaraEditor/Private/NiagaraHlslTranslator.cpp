@@ -1020,7 +1020,8 @@ void TNiagaraHlslTranslator<GraphBridge>::BuildMissingDefaults()
 				DefaultPinNode = GraphBridge::GetOwningNode(DefaultPin);
 				if (const FGraph* DefaultPinGraph = GraphBridge::GetOwningGraph(DefaultPinNode))
 				{
-					DefaultMode = GraphBridge::GetGraphDefaultMode(DefaultPinGraph, Var, DefaultBinding);
+					const FNiagaraVariableBase* AliasedVar = UniqueVarToAliasedVar.Find(Var);
+					DefaultMode = GraphBridge::GetGraphDefaultMode(DefaultPinGraph, AliasedVar ? *AliasedVar : FNiagaraVariableBase(Var), DefaultBinding);
 				}
 			}
 
@@ -5668,6 +5669,7 @@ void TNiagaraHlslTranslator<GraphBridge>::InitializeParameterMapDefaults(int32 P
 	UniqueVarToDefaultPin.Empty();
 	UniqueVarToWriteToParamMap.Empty();
 	UniqueVarToChunk.Empty();
+	UniqueVarToAliasedVar.Empty();
 
 	FNiagaraHlslTranslationStage& ActiveStage = TranslationStages[ActiveStageIdx];
 	// First pass just use the current parameter map.
@@ -5684,6 +5686,7 @@ void TNiagaraHlslTranslator<GraphBridge>::InitializeParameterMapDefaults(int32 P
 					!UniqueVars.Contains(Var))
 				{
 					UniqueVars.Add(Var);
+					UniqueVarToAliasedVar.Add(Var, AliasedVar);
 					const FInputPin* DefaultPin = History.GetDefaultValuePin(i);
 					UniqueVarToDefaultPin.Add(Var, DefaultPin);
 					UniqueVarToWriteToParamMap.Add(Var, true);
@@ -5709,6 +5712,7 @@ void TNiagaraHlslTranslator<GraphBridge>::InitializeParameterMapDefaults(int32 P
 					!UniqueVars.Contains(Var))
 				{
 					UniqueVars.Add(Var);
+					UniqueVarToAliasedVar.Add(Var, AliasedVar);
 					const FInputPin* DefaultPin = History.GetDefaultValuePin(i);
 					UniqueVarToDefaultPin.Add(Var, DefaultPin);
 					UniqueVarToWriteToParamMap.Add(Var, false);
@@ -5733,7 +5737,8 @@ void TNiagaraHlslTranslator<GraphBridge>::InitializeParameterMapDefaults(int32 P
 				DefaultPinNode = GraphBridge::GetOwningNode(DefaultPin);
 				if (const FGraph* DefaultPinGraph = GraphBridge::GetOwningGraph(DefaultPinNode))
 				{
-					DefaultMode = GraphBridge::GetGraphDefaultMode(DefaultPinGraph, Var, DefaultBinding);
+					const FNiagaraVariableBase* AliasedVar = UniqueVarToAliasedVar.Find(Var);
+					DefaultMode = GraphBridge::GetGraphDefaultMode(DefaultPinGraph, AliasedVar ? *AliasedVar : FNiagaraVariableBase(Var), DefaultBinding);
 				}
 			}
 
