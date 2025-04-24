@@ -268,6 +268,9 @@ private:
 	ESkeletonModificationType PreCommitSkeleton(const ESkeletalMeshModificationType InSkeletalMeshModifications) const;
 	void PostCommitSkeleton(const ESkeletonModificationType InSkeletonModifications) const;
 
+	// does the skeleton have any references other than the skeletal mesh currently being edited
+	bool HasAnyOtherReferences(const bool bSkeletalMeshOnly) const;
+
 	// update mesh description on commit
 	void CommitChangesToMeshDescription(const ESkeletalMeshModificationType InSkeletalMeshModifications);
 	

@@ -560,7 +560,7 @@ ESkeletonModificationType USkeletonModifier::PreCommitSkeleton(const ESkeletalMe
 		});
 
 	const int32 Choice = OptionsDialog->ShowModal();
-	if (Choice == 1)
+	if (Choice == 1 || Choice == -1)
 	{
 		return ESkeletonModificationType::Cancel;
 	}
@@ -597,7 +597,7 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	}
 
 	// check modifications at the skeleton level
-	const ESkeletonModificationType SkeletonModifications = PreCommitSkeleton(Modifications);
+	ESkeletonModificationType SkeletonModifications = PreCommitSkeleton(Modifications);
 	if (SkeletonModifications == ESkeletonModificationType::Cancel)
 	{
 		UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier: Skeleton can't be modified."));
@@ -674,12 +674,17 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	{
 		NotifyFromSkeletonChanges();
 		
-		auto UpdateSkeleton = [this, SkeletonModifications, &RetargetingModes]()
+		auto UpdateSkeleton = [this, &SkeletonModifications, &RetargetingModes]()
 		{
 			USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 			if (SkeletonModifications == ESkeletonModificationType::SimpleMerge)
 			{
-				return Skeleton->MergeAllBonesToBoneTree(SkeletalMesh.Get());
+				constexpr bool bSkeletalMeshReferencesOnly = false;
+				if (!HasAnyOtherReferences(bSkeletalMeshReferencesOnly))
+				{
+					return Skeleton->MergeAllBonesToBoneTree(SkeletalMesh.Get());
+				}
+				SkeletonModifications = ESkeletonModificationType::FullMerge;
 			}
 		
 			bool bSkeletonModified = false;	
@@ -843,6 +848,47 @@ void USkeletonModifier::PostCommitSkeleton(const ESkeletonModificationType InSke
 				FText::Format(NSLOCTEXT("SkeletonModifier", "SkeletonModifier_RemergingBones", "Failed to merge SkeletalMesh '{0}'."), FText::FromString(ExtraSkeletalMesh->GetName())));
 		}
 	}
+}
+
+bool USkeletonModifier::HasAnyOtherReferences(const bool bSkeletalMeshOnly) const
+{
+	USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
+	UPackage* SkeletonPackage = Skeleton->GetPackage();
+	UPackage* SkeletalMeshPackage = SkeletalMesh->GetPackage();
+
+	if (SkeletonPackage && SkeletalMeshPackage)
+	{
+		TArray<FSoftObjectPath> Result;
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		IAssetRegistry& AssetRegistry = AssetRegistryModule.GetRegistry();
+
+		TArray<FName> References;
+		AssetRegistry.GetReferencers(SkeletonPackage->GetFName(), References);
+
+		const FName SkeletalMeshPackageName = SkeletalMeshPackage->GetFName();
+		
+		TArray<FName> Dependencies;
+		for (const FName& Reference : References)
+		{
+			if (SkeletalMeshPackageName != Reference)
+			{
+				const FString PackageString = Reference.ToString();
+				const FSoftObjectPath FullAssetPath(FTopLevelAssetPath(*PackageString, *FPackageName::GetLongPackageAssetName(PackageString)));
+				FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FullAssetPath);
+				if (UClass* Class = AssetData.GetClass())
+				{
+					if (!bSkeletalMeshOnly || Class == USkeletalMesh::StaticClass())
+					{
+						Dependencies.AddUnique(*AssetData.GetObjectPathString());
+					}
+				}
+			}
+		}
+		
+		return !Dependencies.IsEmpty();
+	}
+	
+	return false;
 }
 
 void USkeletonModifier::NotifyFromSkeletonChanges() const
