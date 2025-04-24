@@ -10,13 +10,18 @@
 #include "LocTextHelper.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Detail/Channel.h"
-#include "ProfilingDebugging/ScopedTimers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGenerateManifestCommandlet, Log, All);
+namespace GenerateGatherManifestCommandlet
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 namespace GenerateManifestHelper
 {
@@ -96,7 +101,9 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG( LogGenerateManifestCommandlet, Error, TEXT("No config specified.") );
+		UE_LOGFMT(LogGenerateManifestCommandlet, Error, "No config specified.",
+			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -110,7 +117,9 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG( LogGenerateManifestCommandlet, Error, TEXT("No config section specified.") );
+		UE_LOGFMT(LogGenerateManifestCommandlet, Error, "No config section specified.",
+			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -118,7 +127,9 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	FString DestinationPath;
 	if( !GetPathFromConfig( *SectionName, TEXT("DestinationPath"), DestinationPath, GatherTextConfigPath ) )
 	{
-		UE_LOG( LogGenerateManifestCommandlet, Error, TEXT("No destination path specified.") );
+		UE_LOGFMT(LogGenerateManifestCommandlet, Error, "No destination path specified.",
+			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -126,13 +137,19 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	FString ManifestName;
 	if( !GetStringFromConfig( *SectionName, TEXT("ManifestName"), ManifestName, GatherTextConfigPath ) )
 	{
-		UE_LOG( LogGenerateManifestCommandlet, Error, TEXT("No manifest name specified.") );
+		UE_LOGFMT(LogGenerateManifestCommandlet, Error, "No manifest name specified.",
+			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
 	if (!GenerateManifestHelper::IsManifestFileExtensionValid(ManifestName))
 	{
-		UE_LOG(LogGenerateManifestCommandlet, Error, TEXT("Found manifest file %s is malformed. All manifest files should have a %s extension."), *ManifestName, *GenerateManifestHelper::GetManifestFileExtension());
+		UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Found manifest file {file} is malformed. All manifest files should have a {extension} extension.",
+			("file", *ManifestName),
+			("extension", *GenerateManifestHelper::GetManifestFileExtension()),
+			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -151,7 +168,11 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	{
 		if (!GenerateManifestHelper::IsManifestFileExtensionValid(ManifestDependency))
 		{
-			UE_LOG(LogGenerateManifestCommandlet, Error, TEXT("Found manifest dependency %s is malformed. All manifest files should have a %s extension."), *ManifestDependency, *GenerateManifestHelper::GetManifestFileExtension());
+			UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Found manifest dependency {file} is malformed. All manifest files should have a {extension} extension.",
+				("file", *ManifestDependency),
+				("extension", *GenerateManifestHelper::GetManifestFileExtension()),
+				("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 	}
@@ -163,14 +184,21 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 			FString PreviewManifestDependency= GeneratePreviewManifestHelper::GetPreviewManifestFilename(ManifestDependency);
 			if (!FPaths::FileExists(PreviewManifestDependency))
 			{
-				UE_LOG(LogGenerateManifestCommandlet, Warning, TEXT("Preview manifest dependency %s does not exist. Make sure to generate all preview manifest dependencies of this localization target before trying again."), *PreviewManifestDependency);
+				UE_LOGFMT(LogGenerateManifestCommandlet, Warning, "Preview manifest dependency {dependencyManifest} does not exist. Make sure to generate all preview manifest dependencies of this localization target before trying again.",
+					("dependencyManifest", *PreviewManifestDependency),
+					("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+				);
 				continue;
 			}
 			// make sure the preview manifest file is newer than the regular manifest file
 			// we could be dealing with a scenario where the preview manifest file is from a previous run and isn't up to date or failed to be deleted
 			else if (IFileManager::Get().GetTimeStamp(*PreviewManifestDependency) < IFileManager::Get().GetTimeStamp(*ManifestDependency))
 			{
-				UE_LOG(LogGenerateManifestCommandlet, Warning, TEXT("Preview manifest dependency %s is older than the original manifest %s. Preview manifest is out of date and should be regenerated as a dependency."), *PreviewManifestDependency, *ManifestDependency);
+				UE_LOGFMT(LogGenerateManifestCommandlet, Warning, "Preview manifest dependency {previewDependencyManifest} is older than the original manifest {originalManifest}. Preview manifest is out of date and should be regenerated as a dependency.",
+					("previewDependencyManifest", *PreviewManifestDependency),
+					("originalManifest", *ManifestDependency),
+					("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+				);
 				continue;
 			}
 			ManifestDependency = MoveTemp(PreviewManifestDependency);
@@ -182,7 +210,11 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 		FText OutError;
 		if (!GatherManifestHelper->AddDependency(ManifestDependency, &OutError))
 		{
-			UE_LOG(LogGenerateManifestCommandlet, Error, TEXT("Failed to add manifest dependency %s. Failure reason : %s"), *ManifestDependency, *OutError.ToString());
+			UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Failed to add manifest dependency {dependencyManifest}. Error: {error}",
+				("dependencyManifest", *ManifestDependency),
+				("error", *OutError.ToString()),
+				("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 	}
@@ -194,7 +226,10 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	FText ManifestSaveError;
 	if (!GatherManifestHelper->SaveManifest(ManifestPath, &ManifestSaveError))
 	{
-		UE_LOG(LogGenerateManifestCommandlet, Error, TEXT("%s"), *ManifestSaveError.ToString());
+		UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Save error: {error}",
+			("error", *ManifestSaveError.ToString()),
+			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 

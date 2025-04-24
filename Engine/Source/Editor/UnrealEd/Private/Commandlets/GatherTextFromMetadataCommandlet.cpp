@@ -10,24 +10,29 @@
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Logging/LogVerbosity.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "SourceCodeNavigation.h"
 #include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Detail/Channel.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
-#include "UObject/UnrealType.h"
-#include "ProfilingDebugging/ScopedTimers.h"
 
 class UObject;
 
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextFromMetaDataCommandlet, Log, All);
+namespace GatherTextFromMetaDataCommandlet
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 //////////////////////////////////////////////////////////////////////////
 //GatherTextFromMetaDataCommandlet
@@ -63,7 +68,9 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG(LogGatherTextFromMetaDataCommandlet, Error, TEXT("No config specified."));
+		UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Error, "No config specified.",
+			("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -77,7 +84,9 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG(LogGatherTextFromMetaDataCommandlet, Error, TEXT("No config section specified."));
+		UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Error, "No config section specified.",
+			("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -101,13 +110,19 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 		if (IncludePaths.Num())
 		{
 			IncludePathFilters.Append(IncludePaths);
-			UE_LOG(LogGatherTextFromMetaDataCommandlet, Warning, TEXT("IncludePaths detected in section %s. IncludePaths is deprecated, please use IncludePathFilters."), *SectionName);
+			UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Warning, "IncludePaths detected in section {section}. IncludePaths is deprecated, please use IncludePathFilters.",
+				("section", *SectionName),
+				("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 
 	if (IncludePathFilters.Num() == 0)
 	{
-		UE_LOG(LogGatherTextFromMetaDataCommandlet, Error, TEXT("No include path filters in section %s."), *SectionName);
+		UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Error, "No include path filters in section {section}.",
+			("section", *SectionName),
+			("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -122,7 +137,10 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 		if (ExcludePaths.Num())
 		{
 			ExcludePathFilters.Append(ExcludePaths);
-			UE_LOG(LogGatherTextFromMetaDataCommandlet, Warning, TEXT("ExcludePaths detected in section %s. ExcludePaths is deprecated, please use ExcludePathFilters."), *SectionName);
+			UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Warning, "ExcludePaths detected in section {section}. ExcludePaths is deprecated, please use ExcludePathFilters.",
+				("section", *SectionName),
+				("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 
@@ -190,7 +208,12 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 					const UClass* UFieldClass = FindFirstObject<UClass>(*FieldTypeStr, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("Looking for field types to include or exclude in GatherTextFromMetadata commandlet"));
 					if (!FieldClass && !UFieldClass)
 					{
-						UE_LOG(LogGatherTextFromMetaDataCommandlet, Warning, TEXT("Field Type %s was not found (from %s in section %s). Did you forget a ModulesToPreload entry?"), *FieldTypeStr, InConfigKey, *SectionName);
+						UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Warning, "Field Type {fieldType} was not found (from {config} in section {section}). Did you forget a ModulesToPreload entry?",
+							("fieldType", *FieldTypeStr),
+							("config", InConfigKey),
+							("section", *SectionName),
+							("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+						);
 						continue;
 					}
 
@@ -247,7 +270,12 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 					const UStruct* FieldOwnerType = FindFirstObject<UStruct>(*FieldOwnerTypeStr, EFindFirstObjectOptions::EnsureIfAmbiguous);
 					if (!FieldOwnerType)
 					{
-						UE_LOG(LogGatherTextFromMetaDataCommandlet, Warning, TEXT("Field Owner Type %s was not found (from %s in section %s). Did you forget a ModulesToPreload entry?"), *FieldOwnerTypeStr, InConfigKey, *SectionName);
+						UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Warning, "Field Owner Type {fieldOwner} was not found (from {config} in section {section}). Did you forget a ModulesToPreload entry?",
+							("fieldOwner", *FieldOwnerTypeStr),
+							("config", InConfigKey),
+							("section", *SectionName),
+							("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+						);
 						continue;
 					}
 
@@ -286,7 +314,11 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 		FText OutError;
 		if (!GatherManifestHelper->AddDependency(ManifestDependency, &OutError))
 		{
-			UE_LOG(LogGatherTextFromMetaDataCommandlet, Error, TEXT("The GatherTextFromMetaData commandlet couldn't load the specified manifest dependency: '%s'. %s"), *ManifestDependency, *OutError.ToString());
+			UE_LOGFMT(LogGatherTextFromMetaDataCommandlet, Error, "The GatherTextFromMetaData commandlet couldn't load the specified manifest dependency: '{manifestDependency}'. {error}",
+				("manifestDependency", *ManifestDependency),
+				("error", *OutError.ToString()),
+				("id", GatherTextFromMetaDataCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 	}

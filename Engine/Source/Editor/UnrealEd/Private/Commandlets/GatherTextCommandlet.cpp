@@ -1,20 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commandlets/GatherTextCommandlet.h"
+
 #include "Commandlets/GatherTextFromSourceCommandlet.h"
-#include "Misc/App.h"
-#include "Misc/Paths.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/ScopedSlowTask.h"
-#include "HAL/FileManager.h"
-#include "UObject/Class.h"
-#include "UObject/Package.h"
-#include "UObject/GCObjectScopeGuard.h"
-#include "SourceControlHelpers.h"
 #include "GeneralProjectSettings.h"
+#include "HAL/FileManager.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
+#include "SourceControlHelpers.h"
+#include "UObject/Class.h"
+#include "UObject/GCObjectScopeGuard.h"
+#include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextCommandlet, Log, All);
+namespace GatherTextCommandlet
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 /**
  *	UGatherTextCommandlet
@@ -76,12 +82,18 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 			}
 			else
 			{
-				UE_LOG(LogGatherTextCommandlet, Warning, TEXT("There are no config file paths in specified config ,list '%s'. Please check to see the is correctly populated."), **ConfigListFileParamPtr);
+				UE_LOGFMT(LogGatherTextCommandlet, Warning, "There are no config file paths in specified config ,list '{configList}'. Please check to see the is correctly populated.",
+					("configList", **ConfigListFileParamPtr),
+					("id", GatherTextCommandlet::LocalizationLogIdentifier)
+				);
 			}
 		}
 		else
 		{
-			UE_LOG(LogGatherTextCommandlet, Warning, TEXT("Specified config list file '%s' does not exist. No additional config files from -ConfigList can be added."), **ConfigListFileParamPtr);
+			UE_LOGFMT(LogGatherTextCommandlet, Warning, "Specified config list file '{configList}' does not exist. No additional config files from -ConfigList can be added.",
+				("configList", **ConfigListFileParamPtr),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 
@@ -100,7 +112,10 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 
 	if (GatherTextConfigPaths.Num() == 0)
 	{
-		UE_LOG(LogGatherTextCommandlet, Error, TEXT("-config or -ConfigList not specified. If -ConfigList was specified, please check that the file path is valid.\n%s"), *UsageText);
+		UE_LOGFMT(LogGatherTextCommandlet, Error, "-config or -ConfigList not specified. If -ConfigList was specified, please check that the file path is valid.\n{usageText}",
+			("usageText", *UsageText),
+			("id", GatherTextCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -132,7 +147,10 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		FText SCCErrorStr;
 		if (!CommandletSourceControlInfo->IsReady(SCCErrorStr))
 		{
-			UE_LOG(LogGatherTextCommandlet, Error, TEXT("Revision Control error: %s"), *SCCErrorStr.ToString());
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision Control error: {error}",
+				("error", *SCCErrorStr.ToString()),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 	}
@@ -146,7 +164,9 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 
 		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
 		{
-			UE_LOG(LogGatherTextCommandlet, Error, TEXT("GatherText aborted!"));
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "GatherText aborted!",
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 
@@ -173,10 +193,16 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		}
 		else
 		{
-			UE_LOG(LogGatherTextCommandlet, Error, TEXT("%s"), *SCCErrorStr.ToString());
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision control error: {error}",
+				("error", *SCCErrorStr.ToString()),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
 			if (!CommandletSourceControlInfo->CleanUp(SCCErrorStr))
 			{
-				UE_LOG(LogGatherTextCommandlet, Error, TEXT("%s"), *SCCErrorStr.ToString());
+				UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision control error post-cleanup: {error}",
+					("error", *SCCErrorStr.ToString()),
+					("id", GatherTextCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			return -1;
 		}
@@ -194,7 +220,10 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 
 	if (!GConfig->FindConfigFile(*GatherTextConfigPath))
 	{
-		UE_LOG(LogGatherTextCommandlet, Error, TEXT("Loading Config File \"%s\" failed."), *GatherTextConfigPath);
+		UE_LOGFMT(LogGatherTextCommandlet, Error, "Loading Config File '{configFile}' failed.",
+			("configFile", *GatherTextConfigPath),
+			("id", GatherTextCommandlet::LocalizationLogIdentifier)
+		);
 		return -1; 
 	}
 
@@ -284,7 +313,9 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 
 		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
 		{
-			UE_LOG(LogGatherTextCommandlet, Error, TEXT("GatherText aborted!"));
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "GatherText aborted!",
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 
@@ -298,7 +329,11 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 		UClass* CommandletClass = FindFirstObject<UClass>(*CommandletClassName, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("UGatherTextCommandlet::ProcessGatherConfig"));
 		if (!CommandletClass)
 		{
-			UE_LOG(LogGatherTextCommandlet, Error, TEXT("The commandlet name %s in section %s is invalid."), *CommandletClassName, *StepName);
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "The commandlet name {commandletName} in section {section} is invalid.",
+				("commandletName", *CommandletClassName),
+				("section", *StepName),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
 			continue;
 		}
 
@@ -325,13 +360,20 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 
 		if( 0 != Commandlet->Main( GeneratedCmdLine ) )
 		{
-			UE_LOG(LogGatherTextCommandlet, Error, TEXT("%s-%s reported an error."), *StepName, *CommandletClassName);
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "{stepName}-{commandletName} reported an error.",
+				("stepName", *StepName),
+				("commandletName", *CommandletClassName),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
 			if( CommandletSourceControlInfo.IsValid() )
 			{
 				FText SCCErrorStr;
 				if( !CommandletSourceControlInfo->CleanUp( SCCErrorStr ) )
 				{
-					UE_LOG(LogGatherTextCommandlet, Error, TEXT("%s"), *SCCErrorStr.ToString());
+					UE_LOGFMT(LogGatherTextCommandlet, Error, "Revision Control error: {error}",
+						("error", *SCCErrorStr.ToString()),
+						("id", GatherTextCommandlet::LocalizationLogIdentifier)
+					);
 				}
 			}
 			return -1;
@@ -388,7 +430,9 @@ int32 UGatherTextCommandlet::ProcessGatherConfig(const FString& GatherTextConfig
 		}
 		else
 		{
-			UE_LOG(LogGatherTextCommandlet, Warning, TEXT("No destination path specified in the 'CommonSettings' section. Cannot check for stale per-platform data!"));
+			UE_LOGFMT(LogGatherTextCommandlet, Warning, "No destination path specified in the 'CommonSettings' section. Cannot check for stale per-platform data!",
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 

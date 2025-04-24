@@ -10,14 +10,19 @@
 #include "LocTextHelper.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "PortableObjectPipeline.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Detail/Channel.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
-#include "ProfilingDebugging/ScopedTimers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogInternationalizationExportCommandlet, Log, All);
+namespace InternationalizationExportCommandlet
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 /**
 *	UInternationalizationExportCommandlet
@@ -37,7 +42,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 	}
 	else
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("No config specified."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "No config specified.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -49,7 +56,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 	}
 	else
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("No config section specified."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "No config section specified.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -57,7 +66,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 	FString NativeCultureName;
 	if (!GetStringFromConfig(*SectionName, TEXT("NativeCulture"), NativeCultureName, ConfigPath))
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("No native culture specified."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "No native culture specified.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -65,7 +76,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 	FString ManifestName;
 	if (!GetStringFromConfig(*SectionName, TEXT("ManifestName"), ManifestName, ConfigPath))
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("No manifest name specified."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "No manifest name specified.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -73,7 +86,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 	FString ArchiveName;
 	if (!GetStringFromConfig(*SectionName, TEXT("ArchiveName"), ArchiveName, ConfigPath))
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("No archive name specified."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "No archive name specified.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -81,7 +96,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 	FString SourcePath;
 	if (!GetPathFromConfig(*SectionName, TEXT("SourcePath"), SourcePath, ConfigPath))
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("No source path specified."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "No source path specified.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -89,7 +106,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 	FString DestinationPath;
 	if (!GetPathFromConfig(*SectionName, TEXT("DestinationPath"), DestinationPath, ConfigPath))
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("No destination path specified."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "No destination path specified.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -97,7 +116,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 	FString Filename;
 	if (!GetStringFromConfig(*SectionName, TEXT("PortableObjectName"), Filename, ConfigPath))
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("No portable object name specified."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "No portable object name specified.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -105,7 +126,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 	TArray<FString> CulturesToGenerate;
 	if (GetStringArrayFromConfig(*SectionName, TEXT("CulturesToGenerate"), CulturesToGenerate, ConfigPath) == 0)
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("No cultures specified for generation."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "No cultures specified for generation.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -154,7 +177,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 
 	if (!bDoImport && !bDoExport)
 	{
-		UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("Import/Export operation not detected.  Use bExportLoc or bImportLoc in config section."));
+		UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "Import/Export operation not detected. Use bExportLoc or bImportLoc in config section.",
+			("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -168,7 +193,10 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 			FText LoadError;
 			if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
 			{
-				UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("%s"), *LoadError.ToString());
+				UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "Load error: {error}",
+					("error", *LoadError.ToString()),
+					("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+				);
 				return false;
 			}
 		}
@@ -176,7 +204,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 		// Import all PO files
 		if (!PortableObjectPipeline::ImportAll(LocTextHelper, SourcePath, Filename, TextCollapseMode, POFormat, bUseCultureDirectory))
 		{
-			UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("Failed to import localization files."));
+			UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "Failed to import localization files.",
+				("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 	}
@@ -194,7 +224,10 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 			FText LoadError;
 			if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
 			{
-				UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("%s"), *LoadError.ToString());
+				UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "Load error: {error}",
+					("error", *LoadError.ToString()),
+					("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+				);
 				return false;
 			}
 		}
@@ -202,7 +235,9 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 		// Export all PO files
 		if (!PortableObjectPipeline::ExportAll(LocTextHelper, DestinationPath, Filename, TextCollapseMode, POFormat, bShouldPersistComments, bUseCultureDirectory))
 		{
-			UE_LOG(LogInternationalizationExportCommandlet, Error, TEXT("Failed to export localization files."));
+			UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "Failed to export localization files.",
+				("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 	}

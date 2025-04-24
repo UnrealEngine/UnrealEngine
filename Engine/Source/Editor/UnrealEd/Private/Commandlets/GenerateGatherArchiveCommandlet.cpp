@@ -14,11 +14,16 @@
 #include "LocTextHelper.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Detail/Channel.h"
-#include "ProfilingDebugging/ScopedTimers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGenerateArchiveCommandlet, Log, All);
+namespace GenerateGatherArchiveCommandlet
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 void ConditionTranslationMetadata(TSharedRef<FLocMetadataValue> MetadataValue)
 {
@@ -158,7 +163,9 @@ int32 UGenerateGatherArchiveCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG(LogGenerateArchiveCommandlet, Error, TEXT("No config specified."));
+		UE_LOGFMT(LogGenerateArchiveCommandlet, Error, "No config specified.",
+			("id", GenerateGatherArchiveCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -172,7 +179,9 @@ int32 UGenerateGatherArchiveCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG(LogGenerateArchiveCommandlet, Error, TEXT("No config section specified."));
+		UE_LOGFMT(LogGenerateArchiveCommandlet, Error, "No config section specified.",
+			("id", GenerateGatherArchiveCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -180,7 +189,9 @@ int32 UGenerateGatherArchiveCommandlet::Main( const FString& Params )
 	FString ManifestName;
 	if( !GetStringFromConfig( *SectionName, TEXT("ManifestName"), ManifestName, GatherTextConfigPath ) )
 	{
-		UE_LOG( LogGenerateArchiveCommandlet, Error, TEXT("No manifest name specified.") );
+		UE_LOGFMT(LogGenerateArchiveCommandlet, Error, "No manifest name specified.",
+			("id", GenerateGatherArchiveCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -188,7 +199,9 @@ int32 UGenerateGatherArchiveCommandlet::Main( const FString& Params )
 	FString ArchiveName;
 	if (!(GetStringFromConfig(*SectionName, TEXT("ArchiveName"), ArchiveName, GatherTextConfigPath)))
 	{
-		UE_LOG(LogGenerateArchiveCommandlet, Error, TEXT("No archive name specified."));
+		UE_LOGFMT(LogGenerateArchiveCommandlet, Error, "No archive name specified.",
+			("id", GenerateGatherArchiveCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -196,7 +209,9 @@ int32 UGenerateGatherArchiveCommandlet::Main( const FString& Params )
 	FString NativeCulture;
 	if (!GetStringFromConfig(*SectionName, TEXT("NativeCulture"), NativeCulture, GatherTextConfigPath))
 	{
-		UE_LOG(LogGenerateArchiveCommandlet, Error, TEXT("No native culture specified."));
+		UE_LOGFMT(LogGenerateArchiveCommandlet, Error, "No native culture specified.",
+			("id", GenerateGatherArchiveCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -206,7 +221,9 @@ int32 UGenerateGatherArchiveCommandlet::Main( const FString& Params )
 	
 	if( CulturesToGenerate.Num() == 0 )
 	{
-		UE_LOG(LogGenerateArchiveCommandlet, Error, TEXT("No cultures specified for generation."));
+		UE_LOGFMT(LogGenerateArchiveCommandlet, Error, "No cultures specified for generation.",
+			("id", GenerateGatherArchiveCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -214,7 +231,9 @@ int32 UGenerateGatherArchiveCommandlet::Main( const FString& Params )
 	FString DestinationPath;
 	if( !GetPathFromConfig( *SectionName, TEXT("DestinationPath"), DestinationPath, GatherTextConfigPath ) )
 	{
-		UE_LOG( LogGenerateArchiveCommandlet, Error, TEXT("No destination path specified.") );
+		UE_LOGFMT(LogGenerateArchiveCommandlet, Error, "No destination path specified.",
+			("id", GenerateGatherArchiveCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -225,7 +244,10 @@ int32 UGenerateGatherArchiveCommandlet::Main( const FString& Params )
 		FText LoadError;
 		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
 		{
-			UE_LOG(LogGenerateArchiveCommandlet, Error, TEXT("%s"), *LoadError.ToString());
+			UE_LOGFMT(LogGenerateArchiveCommandlet, Error, "Load error: {error}",
+				("error", *LoadError.ToString()),
+				("id", GenerateGatherArchiveCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 	}
@@ -295,7 +317,10 @@ int32 UGenerateGatherArchiveCommandlet::Main( const FString& Params )
 			FText SaveError;
 			if (!LocTextHelper.SaveArchive(CultureName, &SaveError))
 			{
-				UE_LOG(LogGenerateArchiveCommandlet, Error, TEXT("%s"), *SaveError.ToString());
+				UE_LOGFMT(LogGenerateArchiveCommandlet, Error, "Save error: {error}",
+					("error", *SaveError.ToString()),
+					("id", GenerateGatherArchiveCommandlet::LocalizationLogIdentifier)
+				);
 				return -1;
 			}
 		}

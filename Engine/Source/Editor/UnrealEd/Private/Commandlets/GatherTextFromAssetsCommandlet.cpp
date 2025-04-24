@@ -307,7 +307,10 @@ void UGatherTextFromAssetsCommandlet::ProcessGatherableTextDataArray(const TArra
 			{
 				if (TextSourceSiteContext.KeyName.IsEmpty())
 				{
-					UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Detected missing key on asset \"%s\"."), *TextSourceSiteContext.SiteDescription);
+					UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Detected missing key on asset '{location}'.",
+						("location", *TextSourceSiteContext.SiteDescription),
+						("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+					);
 					continue;
 				}
 
@@ -578,7 +581,10 @@ bool UGatherTextFromAssetsCommandlet::BuildCollectionFilter(FARFilter& InOutFilt
 		if (!CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType) ||
 			!CollectionContainer->GetObjectsInCollection(CollectionName, ShareType, InOutFilter.SoftObjectPaths, ECollectionRecursionFlags::SelfAndChildren))
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("Failed get objects in specified collection: %s"), *Collection);
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "Failed get objects in specified collection: {collection}",
+				("collection", *Collection),
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
 			bHasFailedToGetACollection = true;
 		}
 	}
@@ -1026,7 +1032,9 @@ bool UGatherTextFromAssetsCommandlet::ParseCommandLineHelper(const FString& InCo
 	// Get destination path
 	if (!GetPathFromConfig(*SectionName, TEXT("DestinationPath"), DestinationPath, GatherTextConfigPath))
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("No destination path specified."));
+		UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "No destination path specified.",
+			("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -1038,7 +1046,11 @@ bool UGatherTextFromAssetsCommandlet::ParseCommandLineHelper(const FString& InCo
 			FText OutError;
 			if (!GatherManifestHelper->AddDependency(ManifestDependency, &OutError))
 			{
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("The GatherTextFromAssets commandlet couldn't load the specified manifest dependency: '%s'. %s"), *ManifestDependency, *OutError.ToString());
+				UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "The GatherTextFromAssets commandlet couldn't load the specified manifest dependency: '{manifestDependency}'. {error}",
+					("manifestDependency", *ManifestDependency),
+					("error", *OutError.ToString()),
+					("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+				);
 				bHasFailedToAddManifestDependency = true;
 			}
 		}
@@ -1058,7 +1070,10 @@ bool UGatherTextFromAssetsCommandlet::ParseCommandLineHelper(const FString& InCo
 
 			if (ModuleLoadResult != EModuleLoadResult::Success)
 			{
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Failed to preload dependent module %s. Please check if the modules have been renamed or moved to another folder."), *ModuleName);
+				UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to preload dependent module {module}. Please check if the modules have been renamed or moved to another folder.",
+					("module", *ModuleName),
+					("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+				);
 				bHasFailedToPreloadAnyModules = true;
 				continue;
 			}
@@ -1191,7 +1206,7 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 				// if this package's localization ID is a duplicate
 				if (const FName* ExistingLongPackageName = AssignedPackageLocalizationIds.Find(PackagePendingGather.PackageLocalizationId))
 				{
-					UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Package '{file}' and '{conflict}' have the same localization ID ({locID}). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.", ("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier), ("file", *PackageNameStr), ("conflict", *ExistingLongPackageName->ToString()), ("locID", *PackagePendingGather.PackageLocalizationId));
+					UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Package '{file}' and '{conflictFile}' have the same localization ID ({locKey}). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.", ("file", *PackageNameStr), ("conflictFile", *ExistingLongPackageName->ToString()), ("locKey", *PackagePendingGather.PackageLocalizationId), ("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier));
 					if (bFixPackageLocalizationIdConflict) 
 					{
 						bThisPackageHasLocIdConflictToFix = true;
@@ -1277,7 +1292,11 @@ void UGatherTextFromAssetsCommandlet::MergeInExternalActorsWithStaleOrMissingCac
 		}
 		else
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Failed to queue world package '%s' for %d external actor(s)."), *StaleExternalActorsPair.Key.ToString(), StaleExternalActorsPair.Value.Num());
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to queue world package '{package}' for {nbExternalActors} external actor(s).",
+				("package", *StaleExternalActorsPair.Key.ToString()),
+				("nbExternalActors", StaleExternalActorsPair.Value.Num()),
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 }
@@ -1320,7 +1339,9 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 
 		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("GatherText aborted!"));
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "GatherText aborted!",
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
 			return false;
 		}
 
@@ -1339,7 +1360,10 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 
 		if (!Package)
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Failed to load package: '%s'."), *PackageNameStr);
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to load package: '{package}'.",
+				("package", *PackageNameStr),
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
 			++NumPackagesFailedLoading;
 			continue;
 		}
@@ -1364,7 +1388,10 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Resaving package: '%s'..."), *PackageNameStr);
 				if (!ResavePackage(PackageNameStr, Package, PackagePendingGather.PackageFilename))
 				{
-					UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Failed to resave package: '%s'."), *PackageNameStr);
+					UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to resave package: '{package}'.",
+						("package", *PackageNameStr),
+						("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+					);
 				}
 			}
 		}
@@ -1423,7 +1450,10 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Resaving package: '%s'..."), *PackageNameStr);
 				if (!ResavePackage(PackageNameStr, Package, PackagePendingGather.PackageFilename))
 				{
-					UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Failed to resave package: '%s'."), *PackageNameStr);
+					UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to resave package: '{package}'.",
+						("package", *PackageNameStr),
+						("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+					);
 				}
 			}
 
@@ -1489,7 +1519,10 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Resaving package: '%s'..."), *PackageNameStr);
 			if (!ResavePackage(PackageNameStr, Package, PackagePendingGather.PackageFilename))
 			{
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Failed to resave package: '%s'."), *PackageNameStr);
+				UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to resave package: '{package}'.",
+					("package", *PackageNameStr),
+					("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+				);
 			}
 		}
 
@@ -1535,7 +1568,10 @@ void UGatherTextFromAssetsCommandlet::ReportStaleGatherCache(TArray<FName>& InPa
 
 	if (!bStaleGatherCacheReportSaved)
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("Failed to save report: '%s'."), *StaleGatherCacheReportFilename);
+		UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "Failed to save report: '{report}'.",
+			("report", *StaleGatherCacheReportFilename),
+			("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+		);
 	}
 }
 
@@ -1751,7 +1787,9 @@ bool UGatherTextFromAssetsCommandlet::GetConfigurationScript(const TMap<FString,
 	}
 	else
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("No config specified."));
+		UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "No config specified.",
+			("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -1763,7 +1801,9 @@ bool UGatherTextFromAssetsCommandlet::GetConfigurationScript(const TMap<FString,
 	}
 	else
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("No config section specified."));
+		UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "No config section specified.",
+			("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -1787,13 +1827,19 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 		if (IncludePaths.Num())
 		{
 			IncludePathFilters.Append(IncludePaths);
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("IncludePaths detected in section %s. IncludePaths is deprecated, please use IncludePathFilters."), *SectionName);
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "IncludePaths detected in section {section}. IncludePaths is deprecated, please use IncludePathFilters.",
+				("section", *SectionName),
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 
 	if (IncludePathFilters.Num() == 0)
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("No include path filters in section %s."), *SectionName);
+		UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "No include path filters in section {section}.",
+			("section", *SectionName),
+			("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+		);
 		bHasFatalError = true;
 	}
 
@@ -1815,7 +1861,10 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 						CollectionContainer->CollectionExists(CollectionName, ShareType);
 					if (!bDoesCollectionExist)
 					{
-						UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("Failed to find collection \"%s\", collection does not exist."), *Collection);
+						UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "Failed to find collection '{collection}', collection does not exist.",
+							("collection", *Collection),
+							("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+						);
 						bHasFatalError = true;
 					}
 				}
@@ -1836,7 +1885,10 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 		if (ExcludePaths.Num())
 		{
 			ExcludePathFilters.Append(ExcludePaths);
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("ExcludePaths detected in section %s. ExcludePaths is deprecated, please use ExcludePathFilters."), *SectionName);
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "ExcludePaths detected in section {section}. ExcludePaths is deprecated, please use ExcludePathFilters.",
+				("section", *SectionName),
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 
@@ -1850,13 +1902,19 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 		if (PackageExtensions.Num())
 		{
 			PackageFileNameFilters.Append(PackageExtensions);
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("PackageExtensions detected in section %s. PackageExtensions is deprecated, please use PackageFileNameFilters."), *SectionName);
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "PackageExtensions detected in section {section}. PackageExtensions is deprecated, please use PackageFileNameFilters.",
+				("section", *SectionName),
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 
 	if (PackageFileNameFilters.Num() == 0)
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Error, TEXT("No package file name filters in section %s."), *SectionName);
+		UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Error, "No package file name filters in section {section}.",
+			("section", *SectionName),
+			("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+		);
 		bHasFatalError = true;
 	}
 
@@ -1908,7 +1966,9 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 		int32 MaxUsedMemoryMB = 0;
 		if (GConfig->GetInt(TEXT("GatherTextFromAssets"), TEXT("MaxMemoryAllowance"), MaxUsedMemoryMB, GEditorIni))
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("The MaxMemoryAllowance config option is deprecated, please use MaxUsedMemory."), *SectionName);
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "The MaxMemoryAllowance config option is deprecated, please use MaxUsedMemory.",
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
 		}
 		else
 		{

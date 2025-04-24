@@ -1,18 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LocTextHelper.h"
-#include "PlatformInfo.h"
-#include "Misc/EnumClassFlags.h"
-#include "Misc/Paths.h"
-#include "Misc/FileHelper.h"
-#include "Misc/DataDrivenPlatformInfoRegistry.h"
-#include "Serialization/Csv/CsvParser.h"
-#include "Internationalization/IBreakIterator.h"
-#include "Internationalization/BreakIterator.h"
 
 #include "Dom/JsonObject.h"
-#include "Serialization/JsonInternationalizationManifestSerializer.h"
+#include "Internationalization/BreakIterator.h"
+#include "Internationalization/IBreakIterator.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "Misc/EnumClassFlags.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "PlatformInfo.h"
+#include "Serialization/Csv/CsvParser.h"
 #include "Serialization/JsonInternationalizationArchiveSerializer.h"
+#include "Serialization/JsonInternationalizationManifestSerializer.h"
 #include "Serialization/JsonInternationalizationMetadataSerializer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocTextHelper)
@@ -20,6 +21,10 @@
 #define LOCTEXT_NAMESPACE "LocTextHelper"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLocTextHelper, Log, All);
+namespace LocTextHelper
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 bool FLocTextPlatformSplitUtils::ShouldSplitPlatformData(const ELocTextPlatformSplitMode& InSplitMode)
 {
@@ -636,16 +641,17 @@ void FLocTextHelper::TrimManifest()
 						const FString DependencyEntryFullSrcLoc = (!DependencyFileName.IsEmpty()) ? DependencyFileName : ConflictingContext->SourceLocation;
 
 						// There is a dependency manifest entry that has the same namespace and keys as our main manifest entry but the source text differs.
-						UE_LOG(LogLocTextHelper, Warning, TEXT("Text conflict for namespace \"%s\" and key \"%s\"%s. The conflicting sources are \"%s\"%s and \"%s\"%s (from manifest dependency \"%s\")."),
-							*SanitizeLogOutput(ManifestEntry->Namespace.GetString()),
-							*SanitizeLogOutput(Context.Key.GetString()),
-							(Context.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(Context.KeyMetadataObj))) : TEXT("")),
-							*SanitizeLogOutput(ManifestEntry->Source.Text),
-							(ManifestEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(ManifestEntry->Source.MetadataObj))) : TEXT("")),
-							*SanitizeLogOutput(DependencyEntry->Source.Text),
-							(DependencyEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(DependencyEntry->Source.MetadataObj))) : TEXT("")),
-							*DependencyFileName
-							);
+						UE_LOGFMT(LogLocTextHelper, Warning, "Text conflict for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData}. Main manifest entry is '{text}'{textMetaData}. Conflict from manifest dependency is {conflictLocation}:'{conflictText}'{conflictTextMetaData}.",
+							("locNamespace", *SanitizeLogOutput(ManifestEntry->Namespace.GetString())),
+							("locKey", *SanitizeLogOutput(Context.Key.GetString())),
+							("locKeyMetaData", (Context.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(Context.KeyMetadataObj))) : TEXT(""))),
+							("text", *SanitizeLogOutput(ManifestEntry->Source.Text)),
+							("textMetaData", (ManifestEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(ManifestEntry->Source.MetadataObj))) : TEXT(""))),
+							("conflictLocation", *DependencyFileName),
+							("conflictText", *SanitizeLogOutput(DependencyEntry->Source.Text)),
+							("conflictTextMetaData", (DependencyEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(DependencyEntry->Source.MetadataObj))) : TEXT(""))),
+							("id", LocTextHelper::LocalizationLogIdentifier)
+						);
 						
 						ConflictTracker.AddConflict(ManifestEntry->Namespace, Context.Key, Context.KeyMetadataObj, ManifestEntry->Source, *Context.SourceLocation);
 						ConflictTracker.AddConflict(ManifestEntry->Namespace, Context.Key, Context.KeyMetadataObj, DependencyEntry->Source, DependencyEntryFullSrcLoc);
@@ -657,14 +663,15 @@ void FLocTextHelper::TrimManifest()
 					const bool bAddSuccessful = TrimmedManifest->AddSource(ManifestEntry->Namespace, ManifestEntry->Source, Context);
 					if (!bAddSuccessful)
 					{
-						UE_LOG(LogLocTextHelper, Error, TEXT("Failed to add text for namespace \"%s\" and key \"%s\"%s with source \"%s\"%s from manifest dependency \"%s\"."),
-							*ManifestEntry->Namespace.GetString(),
-							*Context.Key.GetString(),
-							(Context.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(Context.KeyMetadataObj)) : TEXT("")),
-							*ManifestEntry->Source.Text,
-							(ManifestEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(ManifestEntry->Source.MetadataObj)) : TEXT("")),
-							*DependencyFileName
-							);
+						UE_LOGFMT(LogLocTextHelper, Error, "Failed to add text for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData} with source '{text}'{textMetaData} from manifest dependency '{file}'.",
+							("file", *DependencyFileName),
+							("locNamespace", *ManifestEntry->Namespace.GetString()),
+							("locKey", *Context.Key.GetString()),
+							("locKeyMetaData", (Context.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(Context.KeyMetadataObj)) : TEXT(""))),
+							("text", *ManifestEntry->Source.Text),
+							("textMetaData", (ManifestEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(ManifestEntry->Source.MetadataObj)) : TEXT(""))),
+							("id", LocTextHelper::LocalizationLogIdentifier)
+						);
 					}
 				}
 			}
@@ -971,18 +978,19 @@ bool FLocTextHelper::AddSourceText(const FLocKey& InNamespace, const FLocItem& I
 			const FManifestContext* ConflictingContext = ExistingEntry->FindContext(InContext.Key, InContext.KeyMetadataObj);
 			const FString& ExistingEntrySourceLocation = (!ExistingEntryFileName.IsEmpty()) ? ExistingEntryFileName : ConflictingContext->SourceLocation;
 
-			UE_LOG(LogLocTextHelper, Warning, TEXT("%s: Text conflict%s for namespace \"%s\" and key \"%s\"%s. The conflicting sources are \"%s\"%s and \"%s\"%s."), 
-				*InContext.SourceLocation,
-				(InDescription ? *FString::Printf(TEXT(" from %s"), **InDescription) : TEXT("")),
-				*SanitizeLogOutput(InNamespace.GetString()),
-				*SanitizeLogOutput(InContext.Key.GetString()),
-				(InContext.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(InContext.KeyMetadataObj))) : TEXT("")),
-				*SanitizeLogOutput(InSource.Text),
-				(InSource.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(InSource.MetadataObj))) : TEXT("")),
-				*SanitizeLogOutput(ExistingEntry->Source.Text),
-				(ExistingEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(ExistingEntry->Source.MetadataObj))) : TEXT(""))
-				);
-			UE_LOG(LogLocTextHelper, Warning, TEXT("%s: See conflicting location."), *ExistingEntrySourceLocation);
+			UE_LOGFMT(LogLocTextHelper, Warning, "Text conflict{from} for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData}. First entry is {location}:'{text}'{textMetaData}. Conflicting entry is {conflictLocation}:'{conflictText}'{conflictTextMetaData}.", 
+				("from", (InDescription ? *FString::Printf(TEXT(" from %s"), **InDescription) : TEXT(""))),
+				("location", *InContext.SourceLocation),
+				("locNamespace", *SanitizeLogOutput(InNamespace.GetString())),
+				("locKey", *SanitizeLogOutput(InContext.Key.GetString())),
+				("locKeyMetaData", (InContext.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(InContext.KeyMetadataObj))) : TEXT(""))),
+				("text", *SanitizeLogOutput(InSource.Text)),
+				("textMetaData", (InSource.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(InSource.MetadataObj))) : TEXT(""))),
+				("conflictLocation", *ExistingEntrySourceLocation),
+				("conflictText", *SanitizeLogOutput(ExistingEntry->Source.Text)),
+				("conflictTextMetaData", (ExistingEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *SanitizeLogOutput(FJsonInternationalizationMetaDataSerializer::MetadataToString(ExistingEntry->Source.MetadataObj))) : TEXT(""))),
+				("id", LocTextHelper::LocalizationLogIdentifier)
+			);
 
 			ConflictTracker.AddConflict(InNamespace, InContext.Key, InContext.KeyMetadataObj, InSource, InContext.SourceLocation);
 			ConflictTracker.AddConflict(InNamespace, InContext.Key, InContext.KeyMetadataObj, ExistingEntry->Source, ExistingEntrySourceLocation);
@@ -993,15 +1001,16 @@ bool FLocTextHelper::AddSourceText(const FLocKey& InNamespace, const FLocItem& I
 		bAddSuccessful = Manifest->AddSource(InNamespace, InSource, InContext);
 		if (!bAddSuccessful)
 		{
-			UE_LOG(LogLocTextHelper, Error, TEXT("%s: Failed to add text%s for namespace \"%s\" and key \"%s\"%s with source \"%s\"%s."),
-				*InContext.SourceLocation,
-				(InDescription ? *FString::Printf(TEXT(" from %s"), **InDescription) : TEXT("")),
-				*InNamespace.GetString(),
-				*InContext.Key.GetString(),
-				(InContext.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(InContext.KeyMetadataObj)) : TEXT("")),
-				*InSource.Text,
-				(InSource.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(InSource.MetadataObj)) : TEXT(""))
-				);
+			UE_LOGFMT(LogLocTextHelper, Error, "{location}: Failed to add text{from} for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData} with source '{text}'{textMetaData}.",
+				("location", *InContext.SourceLocation),
+				("from", (InDescription ? *FString::Printf(TEXT(" from %s"), **InDescription) : TEXT(""))),
+				("locNamespace", *InNamespace.GetString()),
+				("locKey", *InContext.Key.GetString()),
+				("locKeyMetaData", (InContext.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(InContext.KeyMetadataObj)) : TEXT(""))),
+				("text", *InSource.Text),
+				("textMetaData", (InSource.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(InSource.MetadataObj)) : TEXT(""))),
+				("id", LocTextHelper::LocalizationLogIdentifier)
+			);
 		}
 	}
 
@@ -1291,12 +1300,19 @@ FLocTextWordCounts FLocTextHelper::GetWordCountReport(const FDateTime& InTimesta
 			FText BaseReportError;
 			if (!WordCounts.FromCSV(BaseReportCSV, &BaseReportError))
 			{
-				UE_LOG(LogLocTextHelper, Warning, TEXT("Failed to parse base word count report '%s': %s"), InBaseReportFilePath, *BaseReportError.ToString());
+				UE_LOGFMT(LogLocTextHelper, Warning, "Failed to parse base word count report '{report}': {reportError}",
+					("report", InBaseReportFilePath),
+					("reportError", *BaseReportError.ToString()),
+					("id", LocTextHelper::LocalizationLogIdentifier)
+				);
 			}
 		}
 		else
 		{
-			UE_LOG(LogLocTextHelper, Warning, TEXT("Failed to load base word count report '%s'."), InBaseReportFilePath);
+			UE_LOGFMT(LogLocTextHelper, Warning, "Failed to load base word count report '{report}'.", 
+				("report", InBaseReportFilePath),
+				("id", LocTextHelper::LocalizationLogIdentifier)
+			);
 		}
 	}
 
@@ -1725,14 +1741,15 @@ bool FLocTextHelper::SaveManifestImpl(const TSharedRef<const FInternationalizati
 
 					if (!ManifestToUpdate->AddSource(ManifestEntry->Namespace, ManifestEntry->Source, Context))
 					{
-						UE_LOG(LogLocTextHelper, Error, TEXT("Failed to add text for namespace \"%s\" and key \"%s\"%s with source \"%s\"%s%s."),
-							*ManifestEntry->Namespace.GetString(),
-							*Context.Key.GetString(),
-							(Context.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(Context.KeyMetadataObj)) : TEXT("")),
-							*ManifestEntry->Source.Text,
-							(ManifestEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(ManifestEntry->Source.MetadataObj)) : TEXT("")),
-							(Context.PlatformName.IsNone() ? TEXT("") : *FString::Printf(TEXT(" for platform \"%s\""), *Context.PlatformName.ToString()))
-							);
+						UE_LOGFMT(LogLocTextHelper, Error, "Failed to add text for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData} with source '{text}'{textMetaData}{forPlatform}.",
+							("locNamespace", *ManifestEntry->Namespace.GetString()),
+							("locKey", *Context.Key.GetString()),
+							("locKeyMetaData", (Context.KeyMetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(Context.KeyMetadataObj)) : TEXT(""))),
+							("text", *ManifestEntry->Source.Text),
+							("textMetaData", (ManifestEntry->Source.MetadataObj ? *FString::Printf(TEXT(" (meta-data \"%s\")"), *FJsonInternationalizationMetaDataSerializer::MetadataToString(ManifestEntry->Source.MetadataObj)) : TEXT(""))),
+							("forPlatform", (Context.PlatformName.IsNone() ? TEXT("") : *FString::Printf(TEXT(" for platform \"%s\""), *Context.PlatformName.ToString()))),
+							("id", LocTextHelper::LocalizationLogIdentifier)
+						);
 					}
 				}
 			}

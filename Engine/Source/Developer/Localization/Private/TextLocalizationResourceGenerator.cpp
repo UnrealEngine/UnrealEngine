@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TextLocalizationResourceGenerator.h"
-#include "Internationalization/TextLocalizationResource.h"
-#include "Misc/Paths.h"
+
 #include "Internationalization/Culture.h"
-#include "Misc/ConfigCacheIni.h"
+#include "Internationalization/TextLocalizationResource.h"
 #include "LocTextHelper.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Paths.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTextLocalizationResourceGenerator, Log, All);
+namespace TextLocalizationResourceGenerator
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 namespace UE::TextLocalizationResourceGenerator::Private
 {
@@ -154,12 +160,20 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 					TArray<FString> ValidationErrors;
 					if (!FmtPattern.ValidatePattern(Culture, ValidationErrors))
 					{
-						FString Message = FString::Printf(TEXT("Format pattern '%s' (%s,%s) generated the following validation errors for '%s':"), *TranslationText.Text, *InManifestEntry->Namespace.GetString(), *Context.Key.GetString(), *InCultureToGenerate);
+						FString ValidationErrorsText = TEXT("");
 						for (const FString& ValidationError : ValidationErrors)
 						{
-							Message += FString::Printf(TEXT("\n  - %s"), *ValidationError);
+							ValidationErrorsText += FString::Printf(TEXT("\n  - %s"), *ValidationError);
 						}
-						UE_LOG(LogTextLocalizationResourceGenerator, Warning, TEXT("%s"), *FLocTextHelper::SanitizeLogOutput(Message));
+						UE_LOGFMT(LogTextLocalizationResourceGenerator, Warning, "{location}: Format pattern '{text}' ({locNamespace},{locKey}) generated the following validation errors for '{cultureCode}': {error}",
+							("location", *InLocTextHelper.GetTargetPath() + FString("/") + InCultureToGenerate + FString("/") + *InLocTextHelper.GetTargetName() + FString(".archive")),
+							("cultureCode", *InCultureToGenerate),
+							("locNamespace", *InManifestEntry->Namespace.GetString()),
+							("locKey", *Context.Key.GetString()),
+							("text", *FLocTextHelper::SanitizeLogOutput(TranslationText.Text)),
+							("error", *FLocTextHelper::SanitizeLogOutput(ValidationErrorsText)),
+							("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+						);
 					}
 				}
 
@@ -167,37 +181,51 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 				if (EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::ValidateSafeWhitespace) && TranslationText.Text.Len() > 0)
 				{
 					auto IsUnsafeWhitespace = [](const TCHAR InChar)
-					{
-						// Unsafe whitespace is any whitespace character, except new-lines
-						return FText::IsWhitespace(InChar) && !(InChar == TEXT('\r') || InChar == TEXT('\n'));
-					};
+						{
+							// Unsafe whitespace is any whitespace character, except new-lines
+							return FText::IsWhitespace(InChar) && !(InChar == TEXT('\r') || InChar == TEXT('\n'));
+						};
 
 					if (IsUnsafeWhitespace(TranslationText.Text[0]) || IsUnsafeWhitespace(TranslationText.Text[TranslationText.Text.Len() - 1]))
 					{
-						UE_LOG(LogTextLocalizationResourceGenerator, Warning, TEXT("%s"), *FLocTextHelper::SanitizeLogOutput(FString::Printf(TEXT("Translation '%s' (%s,%s) has leading or trailing whitespace for '%s'"), *TranslationText.Text, *InManifestEntry->Namespace.GetString(), *Context.Key.GetString(), *InCultureToGenerate)));
+						UE_LOGFMT(LogTextLocalizationResourceGenerator, Warning, "{location}: Translation '{text}' ({locNamespace},{locKey}) has leading or trailing whitespace for '{cultureCode}'.",
+							("location", *InLocTextHelper.GetTargetPath() + FString("/") + InCultureToGenerate + FString("/") + *InLocTextHelper.GetTargetName() + FString(".archive")),
+							("cultureCode", *InCultureToGenerate),
+							("locNamespace", *InManifestEntry->Namespace.GetString()),
+							("locKey", *Context.Key.GetString()),
+							("text", *FLocTextHelper::SanitizeLogOutput(TranslationText.Text)),
+							("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+						);
 					}
 				}
-				
-				if (!bIsNativeCulture && EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::ValidateRichTextTags) && 
+
+				if (!bIsNativeCulture && EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::ValidateRichTextTags) &&
 					!UE::TextLocalizationResourceGenerator::Private::ValidateRichTextTags(InManifestEntry->Source.Text, TranslationText.Text))
 				{
-					UE_LOG(LogTextLocalizationResourceGenerator, Warning, TEXT("%s"), *FLocTextHelper::SanitizeLogOutput(FString::Printf(TEXT("Broken Rich Text Tag detected in a translation. An unbalanced tag (a complete/incomplet opening rich text tag (i.e. <TagName>) with an incomplet/complete closing tag(</>)) was detected in the translation but not in the source text. Find the problematic tag in the translation and fix it in the PO file to remove this warning. \tTarget: '%s'\tCulture: '%s'\tSource: '%s'\tTranslation: '%s' (%s,%s)"), *InLocTextHelper.GetTargetPath(), *InCultureToGenerate, *InManifestEntry->Source.Text, *TranslationText.Text, *InManifestEntry->Namespace.GetString(), *Context.Key.GetString())));
+					UE_LOGFMT(LogTextLocalizationResourceGenerator, Warning, "Broken Rich Text Tag detected in a translation. An unbalanced tag (a complete/incomplet opening rich text tag (i.e. <TagName>) with an incomplet/complete closing tag(</>)) was detected a the translation but not in its source text. Find the problematic tag in the translation and fix the translation to remove this warning. Translation File:'{translationFile}' Namespace And Key:'{locNamespace},{locKey}' Translation Text To Fix:'{text}'.",
+						("cultureCode", *InCultureToGenerate),
+						("locNamespace", *InManifestEntry->Namespace.GetString()),
+						("locKey", *Context.Key.GetString()),
+						("translationFile", *InLocTextHelper.GetTargetPath() + FString("/") + InCultureToGenerate + FString("/") + *InLocTextHelper.GetTargetName() + FString(".archive")),
+						("text", *FLocTextHelper::SanitizeLogOutput(TranslationText.Text)),
+						("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+					);
 				}
-
-				// Find the LocRes to update
-				FTextLocalizationResource* LocResToUpdate = &OutPlatformAgnosticLocRes;
-				if (!Context.PlatformName.IsNone())
-				{
-					if (TSharedRef<FTextLocalizationResource>* PerPlatformLocRes = OutPerPlatformLocRes.Find(Context.PlatformName))
-					{
-						LocResToUpdate = &PerPlatformLocRes->Get();
-					}
-				}
-				check(LocResToUpdate);
-
-				// Add this entry to the LocRes
-				LocResToUpdate->AddEntry(InManifestEntry->Namespace.GetString(), Context.Key.GetString(), InManifestEntry->Source.Text, TranslationText.Text, InPriority, InLocResID);
 			}
+
+			// Find the LocRes to update
+			FTextLocalizationResource* LocResToUpdate = &OutPlatformAgnosticLocRes;
+			if (!Context.PlatformName.IsNone())
+			{
+				if (TSharedRef<FTextLocalizationResource>* PerPlatformLocRes = OutPerPlatformLocRes.Find(Context.PlatformName))
+				{
+					LocResToUpdate = &PerPlatformLocRes->Get();
+				}
+			}
+			check(LocResToUpdate);
+
+			// Add this entry to the LocRes
+			LocResToUpdate->AddEntry(InManifestEntry->Namespace.GetString(), Context.Key.GetString(), InManifestEntry->Source.Text, TranslationText.Text, InPriority, InLocResID);
 		}
 
 		return true; // continue enumeration
@@ -216,7 +244,9 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 	FString NativeCulture;
 	if (!GConfig->GetString(*SectionName, TEXT("NativeCulture"), NativeCulture, InConfigFilePath))
 	{
-		UE_LOG(LogTextLocalizationResourceGenerator, Error, TEXT("No native culture specified."));
+		UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "No native culture specified.",
+			("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -224,7 +254,9 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 	FString SourcePath;
 	if (!GConfig->GetString(*SectionName, TEXT("SourcePath"), SourcePath, InConfigFilePath))
 	{
-		UE_LOG(LogTextLocalizationResourceGenerator, Error, TEXT("No source path specified."));
+		UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "No source path specified.",
+			("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -232,7 +264,9 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 	FString DestinationPath;
 	if (!GConfig->GetString(*SectionName, TEXT("DestinationPath"), DestinationPath, InConfigFilePath))
 	{
-		UE_LOG(LogTextLocalizationResourceGenerator, Error, TEXT("No destination path specified."));
+		UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "No destination path specified.",
+			("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -240,7 +274,9 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 	FString ManifestName;
 	if (!GConfig->GetString(*SectionName, TEXT("ManifestName"), ManifestName, InConfigFilePath))
 	{
-		UE_LOG(LogTextLocalizationResourceGenerator, Error, TEXT("No manifest name specified."));
+		UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "No manifest name specified.",
+			("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -248,7 +284,9 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 	FString ArchiveName;
 	if (!GConfig->GetString(*SectionName, TEXT("ArchiveName"), ArchiveName, InConfigFilePath))
 	{
-		UE_LOG(LogTextLocalizationResourceGenerator, Error, TEXT("No archive name specified."));
+		UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "No archive name specified.",
+			("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -256,7 +294,9 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 	FString ResourceName;
 	if (!GConfig->GetString(*SectionName, TEXT("ResourceName"), ResourceName, InConfigFilePath))
 	{
-		UE_LOG(LogTextLocalizationResourceGenerator, Error, TEXT("No resource name specified."));
+		UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "No resource name specified.",
+			("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -291,7 +331,9 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 
 	if (CulturesToGenerate.Num() == 0)
 	{
-		UE_LOG(LogTextLocalizationResourceGenerator, Error, TEXT("No cultures to generate were specified."));
+		UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "No cultures to generate were specified.",
+			("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -301,7 +343,10 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 		FText LoadError;
 		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
 		{
-			UE_LOG(LogTextLocalizationResourceGenerator, Error, TEXT("%s"), *LoadError.ToString());
+			UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "Load error: {error}",
+				("error", *LoadError.ToString()),
+				("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+			);
 			return false;
 		}
 	}
@@ -317,7 +362,10 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 
 		if (!GenerateLocRes(LocTextHelper, CultureName, InGenerateFlags, FTextKey(ResourceFilePath), TextLocalizationResource, Unused_PerPlatformLocRes, CultureIndex))
 		{
-			UE_LOG(LogTextLocalizationResourceGenerator, Error, TEXT("Failed to generate localization resource for culture '%s'."), *CultureName);
+			UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "Failed to generate localization resource for culture '{cultureName}'.",
+				("cultureName", *CultureName),
+				("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
+			);
 			return false;
 		}
 	}

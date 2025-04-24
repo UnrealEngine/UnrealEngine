@@ -113,7 +113,9 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG(LogGatherTextFromSourceCommandlet, Error, TEXT("No config specified."));
+		UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "No config specified.",
+			("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -127,7 +129,9 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG(LogGatherTextFromSourceCommandlet, Error, TEXT("No config section specified."));
+		UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "No config section specified.",
+			("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+		);
 		return -1;
 	}
 
@@ -150,13 +154,19 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		if (IncludePaths.Num())
 		{
 			SearchDirectoryPaths.Append(IncludePaths);
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("IncludePaths detected in section %s. IncludePaths is deprecated, please use SearchDirectoryPaths."), *SectionName);
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "IncludePaths detected in section {section}. IncludePaths is deprecated, please use SearchDirectoryPaths.",
+				("section", *SectionName),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 
 	if (SearchDirectoryPaths.Num() == 0)
 	{
-		UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("No search directory paths in section %s."), *SectionName);
+		UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "No search directory paths in section {section}.",
+			("section", *SectionName),
+			("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+		);
 		return 0;
 	}
 
@@ -171,7 +181,10 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		if (ExcludePaths.Num())
 		{
 			ExcludePathFilters.Append(ExcludePaths);
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("ExcludePaths detected in section %s. ExcludePaths is deprecated, please use ExcludePathFilters."), *SectionName);
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "ExcludePaths detected in section {section}. ExcludePaths is deprecated, please use ExcludePathFilters.",
+				("section", *SectionName),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 
@@ -186,13 +199,19 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		if (SourceFileSearchFilters.Num())
 		{
 			FileNameFilters.Append(SourceFileSearchFilters);
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("SourceFileSearchFilters detected in section %s. SourceFileSearchFilters is deprecated, please use FileNameFilters."), *SectionName);
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "SourceFileSearchFilters detected in section {section}. SourceFileSearchFilters is deprecated, please use FileNameFilters.",
+				("section", *SectionName),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 
 	if (FileNameFilters.Num() == 0)
 	{
-		UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("No source filters in section %s"), *SectionName);
+		UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "No source filters in section {section}",
+			("section", *SectionName),
+			("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+		);
 		return 0;
 	}
 
@@ -228,6 +247,7 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		}
 
 		UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("The GatherTextFromSource commandlet couldn't find any source files matching (%s) in the specified directories:\n%s"), *SourceFileSearchFiltersString, *SpecifiedDirectoriesString);
+		
 		return 0;
 	}
 
@@ -240,7 +260,11 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		FText OutError;
 		if (!GatherManifestHelper->AddDependency(ManifestDependency, &OutError))
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Error, TEXT("The GatherTextFromSource commandlet couldn't load the specified manifest dependency: '%s'. %s"), *ManifestDependency, *OutError.ToString());
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "The GatherTextFromSource commandlet couldn't load the specified manifest dependency: '{manifestDependency}'. {error}",
+				("manifestDependency", *ManifestDependency),
+				("error", *OutError.ToString()),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 			return -1;
 		}
 	}
@@ -579,17 +603,27 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 			FString SourceFileText;
 			if (!FFileHelper::LoadFileToString(SourceFileText, *SourceFile))
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Error, TEXT("%s: GatherTextSource failed to open file"), *ParseCtxt.Filename);
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "{failingFile}: GatherTextFromSource failed to open file",
+					("failingFile", *ParseCtxt.Filename),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			else
 			{
 				if (!ParseSourceText(SourceFileText, Parsables, ParseCtxt, PrepassResults))
 				{
-					UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: GatherTextSource error(s) parsing source file"), *ParseCtxt.Filename);
+					UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{failingFile}: GatherTextSource error(s) parsing source file",
+						("failingFile", *ParseCtxt.Filename),
+						("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+					);
 				}
 				else if (ParseCtxt.WithinNamespaceDefineLineNumber != INDEX_NONE)
 				{
-					UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Missing '#undef LOCTEXT_NAMESPACE' for '#define LOCTEXT_NAMESPACE'"), *ParseCtxt.Filename, ParseCtxt.WithinNamespaceDefineLineNumber);
+					UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Missing '#undef LOCTEXT_NAMESPACE' for '#define LOCTEXT_NAMESPACE'",
+						("file", *ParseCtxt.Filename),
+						("line", ParseCtxt.WithinNamespaceDefineLineNumber),
+						("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+					);
 				}
 			}
 		}
@@ -609,7 +643,11 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 			{
 				if (ParsedStringTablePair.Value.SourceLocation.Line == INDEX_NONE)
 				{
-					UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("String table with ID '%s' had %d entries parsed for it, but the table was never registered. Skipping for gather."), *ParsedStringTablePair.Key.ToString(), ParsedStringTablePair.Value.TableEntries.Num());
+					UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "String table with ID '{stringTableID}' had {nbEntries} entries parsed for it, but the table was never registered. Skipping for gather.",
+						("stringTableID", *ParsedStringTablePair.Key.ToString()),
+						("nbEntries", ParsedStringTablePair.Value.TableEntries.Num()),
+						("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+					);
 				}
 				else
 				{
@@ -884,14 +922,20 @@ FString UGatherTextFromSourceCommandlet::RemoveStringFromTextMacro(const FString
 		int32 OpenQuoteIdx = TextMacro.Find(TEXT("\""), ESearchCase::CaseSensitive);
 		if (0 > OpenQuoteIdx || TextMacro.Len() - 1 == OpenQuoteIdx)
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("Missing quotes in %s"), *FLocTextHelper::SanitizeLogOutput(IdentForLogging));
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "Missing quotes in {text}",
+				("text", *FLocTextHelper::SanitizeLogOutput(IdentForLogging)),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 		}
 		else
 		{
 			int32 CloseQuoteIdx = TextMacro.Find(TEXT("\""), ESearchCase::CaseSensitive, ESearchDir::FromStart, OpenQuoteIdx+1);
 			if (0 > CloseQuoteIdx)
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("Missing quotes in %s"), *FLocTextHelper::SanitizeLogOutput(IdentForLogging));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "Missing quotes in {text}",
+					("text", *FLocTextHelper::SanitizeLogOutput(IdentForLogging)),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			else
 			{
@@ -1363,7 +1407,11 @@ bool UGatherTextFromSourceCommandlet::ParseSourceText(const FString& Text, const
 	// Handle a string C++11 raw string literal that was never closed as this is likely a false positive that needs to be fixed in the parser
 	if (ParseCtxt.WithinStringLiteral && !ParseCtxt.RawStringLiteralClosingDelim.IsEmpty())
 	{
-		UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%s): A C++11 raw string literal was not correctly terminated."), *ParseCtxt.Filename, ParseCtxt.WithinStartingLine);
+		UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): A C++11 raw string literal was not correctly terminated.",
+			("file", *ParseCtxt.Filename),
+			("line", ParseCtxt.WithinStartingLine),
+			("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+		);
 	}
 
 	return true;
@@ -1451,7 +1499,14 @@ void UGatherTextFromSourceCommandlet::PrunePrepassResults(TArray<FParsedNestedMa
 				{
 					++NestedMacroStats.DuplicateExcluded;
 
-					UE_LOG(LogGatherTextFromSourceCommandlet, Error, TEXT("Excluding duplicate %s macro in header files: %s:%d %s:%d"), *Results[i].MacroName, *Results[i].Filename, Results[i].LineStart, *Results[j].Filename, Results[j].LineStart);
+					UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "Excluding duplicate {macroName} macros in header files: {file}({line}) and {conflictFile}({conflictLine}).",
+						("macroName", *Results[i].MacroName),
+						("file", *Results[i].Filename),
+						("line", Results[i].LineStart),
+						("conflictFile", *Results[j].Filename),
+						("conflictLine", Results[j].LineStart),
+						("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+					);
 
 					Results[i].bExclude = true;
 					Results[j].bExclude = true;
@@ -1669,7 +1724,11 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::SetDefine(const F
 		// #define LOC_DEFINE_REGION
 		if (ExcludedRegion)
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Found a '#define LOC_DEFINE_REGION' within another '#define LOC_DEFINE_REGION'"), *Filename, LineNumber);
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found a '#define LOC_DEFINE_REGION' within another '#define LOC_DEFINE_REGION'",
+				("file", *Filename),
+				("line", LineNumber),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 		}
 		else
 		{
@@ -1684,7 +1743,11 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::SetDefine(const F
 			// #define LOCTEXT_NAMESPACE <namespace>
 			if (WithinNamespaceDefineLineNumber != INDEX_NONE)
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Found a '#define LOCTEXT_NAMESPACE' within another '#define LOCTEXT_NAMESPACE'"), *Filename, LineNumber);
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found a '#define LOCTEXT_NAMESPACE' within another '#define LOCTEXT_NAMESPACE'",
+					("file", *Filename),
+					("line", LineNumber),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			else
 			{
@@ -1715,7 +1778,11 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::RemoveDefine(cons
 		// #undef LOC_DEFINE_REGION
 		if (!ExcludedRegion)
 		{
-			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found an '#undef LOC_DEFINE_REGION' without a corresponding '#define LOC_DEFINE_REGION'", ("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier), ("file", *Filename), ("line", LineNumber));
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found an '#undef LOC_DEFINE_REGION' without a corresponding '#define LOC_DEFINE_REGION'",
+				("file", *Filename), 
+				("line", LineNumber), 
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 		}
 		else
 		{
@@ -1730,7 +1797,11 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::RemoveDefine(cons
 			// #undef LOCTEXT_NAMESPACE
 			if (WithinNamespaceDefineLineNumber == INDEX_NONE)
 			{
-				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found an '#undef LOCTEXT_NAMESPACE' without a corresponding '#define LOCTEXT_NAMESPACE'", ("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier), ("file", *Filename), ("line", LineNumber));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found an '#undef LOCTEXT_NAMESPACE' without a corresponding '#define LOCTEXT_NAMESPACE'",
+					("file", *Filename), 
+					("line", LineNumber), 
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			else
 			{
@@ -1748,7 +1819,13 @@ bool UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableImp
 	FParsedStringTable& ParsedStringTable = ParsedStringTables.FindOrAdd(InTableId);
 	if (ParsedStringTable.SourceLocation.Line != INDEX_NONE)
 	{
-		UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: String table with ID \"%s\" was already parsed at \"%s\". Ignoring additional definition."), *FSourceLocation(Filename, LineNumber).ToString(), *InTableId.ToString(), *ParsedStringTable.SourceLocation.ToString());
+		UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): String table with ID '{stringTableID}' was already parsed at '{conflictLocation}'. Ignoring additional definition.",
+			("file", *Filename),
+			("line", LineNumber),
+			("stringTableID", *InTableId.ToString()),
+			("conflictLocation", *ParsedStringTable.SourceLocation.ToString()),
+			("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+		);
 		return false;
 	}
 
@@ -1774,7 +1851,14 @@ bool UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableEnt
 		}
 		else
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: String table entry with ID \"%s\" and key \"%s\" was already parsed at \"%s\". Ignoring additional definition."), *FSourceLocation(Filename, LineNumber).ToString(), *InTableId.ToString(), *InKey, *ExistingEntry->SourceLocation.ToString());
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): String table entry with ID '{stringTableID}' and key '{locKey}' was already parsed at '{conflictLocation}'. Ignoring additional definition.",
+				("file", *Filename),
+				("line", LineNumber),
+				("stringTableID", *InTableId.ToString()),
+				("locKey", *InKey),
+				("conflictLocation", *ExistingEntry->SourceLocation.ToString()),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 			return false;
 		}
 	}
@@ -1807,7 +1891,14 @@ bool UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableEnt
 		}
 		else
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: String table entry meta-data with ID \"%s\" and key \"%s\" was already parsed at \"%s\". Ignoring additional definition."), *FSourceLocation(Filename, LineNumber).ToString(), *InTableId.ToString(), *InKey, *ExistingMetaData->SourceLocation.ToString());
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): String table entry meta-data with ID '{stringTableID}' and key '{locKey}' was already parsed at '{conflictLocation}'. Ignoring additional definition.",
+				("file", *Filename),
+				("line", LineNumber),
+				("stringTableID", *InTableId.ToString()),
+				("locKey", *InKey),
+				("conflictLocation", *ExistingMetaData->SourceLocation.ToString()),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 			return false;
 		}
 	}
@@ -1853,7 +1944,13 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableFro
 		}
 		else
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: String table with ID \"%s\" failed to import strings from \"%s\"."), *FSourceLocation(Filename, LineNumber).ToString(), *InTableId.ToString(), *FullImportPath);
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): String table with ID '{stringTableID}' failed to import strings from '{importPath}'.",
+				("file", *Filename),
+				("line", LineNumber),
+				("stringTableID", *InTableId.ToString()),
+				("importPath", *FullImportPath),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 }
@@ -2001,7 +2098,13 @@ bool UGatherTextFromSourceCommandlet::FMacroDescriptor::ParseArgumentString(cons
 				// Here, we found the end of the line, but we don't know if it's the end of the argument.
 				if (!ArgsGatherer.Gather(ArgStart, UE_PTRDIFF_TO_INT32(Cursor - ArgStart)))
 				{
-					UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Parsing Arguments failed in %s macro. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+					UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Parsing Arguments failed in {macroName} macro. {context}",
+						("file", *Context.Filename),
+						("line", Context.LineNumber),
+						("macroName", *GetToken()),
+						("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+						("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+					);
 					return false;
 				}
 			}
@@ -2023,7 +2126,13 @@ bool UGatherTextFromSourceCommandlet::FMacroDescriptor::ParseArgumentString(cons
 				{
 					if (!ArgsGatherer.Gather(ArgStart, UE_PTRDIFF_TO_INT32(Cursor - ArgStart) - 1))
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Parsing Arguments failed in %s macro. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Parsing Arguments failed in {macroName} macro. {context}",
+							("file", *Context.Filename),
+							("line", Context.LineNumber),
+							("macroName", *GetToken()),
+							("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 						return false;
 					}
 				}
@@ -2068,7 +2177,13 @@ bool UGatherTextFromSourceCommandlet::FMacroDescriptor::ParseArgumentString(cons
 
 			if (0 > BracketStack)
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Unexpected bracket ')' in %s macro while parsing. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Unexpected bracket ')' in {macroName} macro while parsing. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *GetToken()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 				return false;
 			}
 		}		
@@ -2081,12 +2196,24 @@ bool UGatherTextFromSourceCommandlet::FMacroDescriptor::ParseArgumentString(cons
 					// We have a single bracket open and we found a ',' this is the end of the argument. If Bracket stack is > 1 it means that we are in a function call in one of the parameters.
 					if (!ArgsGatherer.Gather(ArgStart, UE_PTRDIFF_TO_INT32(Cursor - ArgStart)))
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Parsing Arguments failed in %s macro. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Parsing Arguments failed in {macroName} macro. {context}",
+							("file", *Context.Filename),
+							("line", Context.LineNumber),
+							("macroName", *GetToken()),
+							("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 						return false;
 					}
 					if (!ArgsGatherer.EndArgument())
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Parsing Arguments failed in %s macro. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Parsing Arguments failed in {macroName} macro. {context}",
+							("file", *Context.Filename),
+							("line", Context.LineNumber),
+							("macroName", *GetToken()),
+							("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 						return false;
 					}
 
@@ -2099,7 +2226,13 @@ bool UGatherTextFromSourceCommandlet::FMacroDescriptor::ParseArgumentString(cons
 					//	    , "Param3")
 					if (!ArgsGatherer.EndArgument())
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Parsing Arguments failed in %s macro. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Parsing Arguments failed in {macroName} macro. {context}",
+							("file", *Context.Filename),
+							("line", Context.LineNumber),
+							("macroName", *GetToken()),
+							("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 						return false;
 					}
 					ArgStart = Cursor + 1;
@@ -2116,7 +2249,13 @@ bool UGatherTextFromSourceCommandlet::FMacroDescriptor::ParseArgumentString(cons
 				{
 					if (!ArgsGatherer.Gather(ArgStart, UE_PTRDIFF_TO_INT32(Cursor - ArgStart) - 1))
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Parsing Arguments failed in %s macro. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Parsing Arguments failed in {macroName} macro. {context}",
+							("file", *Context.Filename),
+							("line", Context.LineNumber),
+							("macroName", *GetToken()),
+							("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 						return false;
 					}
 				}
@@ -2132,13 +2271,25 @@ bool UGatherTextFromSourceCommandlet::FMacroDescriptor::ParseArgumentString(cons
 			{
 				if (!ArgsGatherer.Gather(ArgStart, UE_PTRDIFF_TO_INT32(Cursor - ArgStart)))
 				{
-					UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Parsing Arguments failed in %s macro. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+					UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Parsing Arguments failed in {macroName} macro. {context}",
+						("file", *Context.Filename),
+						("line", Context.LineNumber),
+						("macroName", *GetToken()),
+						("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+						("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+					);
 					return false;
 				}
 			}
 			if (!ArgsGatherer.EndArgument())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Parsing Arguments failed in %s macro. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Parsing Arguments failed in {macroName} macro. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *GetToken()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 				return false;
 			}
 			break;
@@ -2204,7 +2355,13 @@ bool UGatherTextFromSourceCommandlet::FMacroDescriptor::ParseArgsFromNextLines(F
 	{
 		if(i >= Context.TextLines.Num())
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): We reached end of file while parsing specified %s macro for arguments. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): We reached end of file while parsing specified {macroName} macro for arguments. {context}",
+				("file", *Context.Filename),
+				("line", Context.LineNumber),
+				("macroName", *GetToken()),
+				("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 			return false;
 		}
 
@@ -2224,7 +2381,13 @@ bool UGatherTextFromSourceCommandlet::FMacroDescriptor::ParseArgsFromNextLines(F
 			// We did not find the opening bracket on the first line and on the second non empty line, we give up
 			if (OpenBracketIdx == INDEX_NONE)
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Opening bracket '(' not found while parsing specified %s macro for arguments. %s"), *Context.Filename, Context.LineNumber, *GetToken(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Opening bracket '(' not found while parsing specified {macroName} macro for arguments. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *GetToken()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 				return false;
 			}
 			BracketStack = 1;
@@ -2270,7 +2433,11 @@ void UGatherTextFromSourceCommandlet::FUICommandMacroDescriptor::TryParseArgs(co
 	if (Identifier.IsEmpty())
 	{
 		//The command doesn't have an identifier so we can't gather it
-		UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: %s macro has an empty identifier and cannot be gathered."), *SourceLocation , *GetToken());
+		UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{location}: {macroName} macro has an empty identifier and cannot be gathered.",
+			("location", *SourceLocation),
+			("macroName", *GetToken()),
+			("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+		);
 		return;
 	}
 
@@ -2328,7 +2495,15 @@ void UGatherTextFromSourceCommandlet::FUICommandMacroDescriptor::TryParse(const 
 			// Validate that we got the rightnumber of Arguments
 			if (Arguments.Num() < GetMinNumberOfArgument())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Expected at least %d arguments for %s macro, but got %d. %s"), *Context.Filename, Context.LineNumber, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Expected at least {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("expectedNbArguments", GetMinNumberOfArgument()),
+					("macroName", *GetToken()),
+					("nbArguments", Arguments.Num()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 				return;
 			}
 			
@@ -2351,7 +2526,15 @@ void UGatherTextFromSourceCommandlet::FUICommandExtMacroDescriptor::TryParse(con
 			// Need at least 5 arguments
 			if (Arguments.Num() < GetMinNumberOfArgument())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Expected at least %d arguments for %s macro, but got %d. %s"), *Context.Filename, Context.LineNumber, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Expected at least {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("expectedNbArguments", GetMinNumberOfArgument()),
+					("macroName", *GetToken()),
+					("nbArguments", Arguments.Num()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 				return;
 			}
 			TryParseArgs(Text, Context, Arguments, 2);
@@ -2522,7 +2705,12 @@ void UGatherTextFromSourceCommandlet::FNestedMacroDescriptor::TryParse(const FSt
 
 		if (Arg.Contains(TEXT("##")))
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Concatenation in %s macro with \"##\" not supported"), *Context.Filename, Context.LineNumber, *MacroName);
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Concatenation in {macroName} macro with '##' not supported",
+				("file", *Context.Filename),
+				("line", Context.LineNumber),
+				("macroName", *MacroName),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 			++NestedMacroStats.Concatenation;
 			return;
 		}
@@ -2533,7 +2721,12 @@ void UGatherTextFromSourceCommandlet::FNestedMacroDescriptor::TryParse(const FSt
 		
 			if (Pos != PosLast)
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Variadic in %s macro with \"...\" must be last param"), *Context.Filename, Context.LineNumber, *MacroName);
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Variadic in {macroName} macro with '...' must be last param.",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *MacroName),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 				return;
 			}
 			bVariadic = true;
@@ -2545,13 +2738,29 @@ void UGatherTextFromSourceCommandlet::FNestedMacroDescriptor::TryParse(const FSt
 	{
 		if ((ArgArray.Num() - 1) > ArgArrayValues.Num())
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Error, TEXT("%s(%d): Expected minimum of %d arguments for %s variadic macro, but got %d. %s"), *Context.Filename, Context.LineNumber, (ArgArray.Num() - 1), *GetToken(), ArgArrayValues.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "{file}({line}): Expected minimum of {minimumNbArguments} arguments for {macroName} variadic macro, but got {nbArguments}. {context}",
+				("file", *Context.Filename),
+				("line", Context.LineNumber),
+				("expectedNbArguments", (ArgArray.Num() - 1)),
+				("macroName", *GetToken()),
+				("nbArguments", ArgArrayValues.Num()),
+				("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 			return;
 		}
 	}
 	else if (ArgArray.Num() != ArgArrayValues.Num())
 	{
-		UE_LOG(LogGatherTextFromSourceCommandlet, Error, TEXT("%s(%d): Expected %d arguments for %s macro, but got %d. %s"), *Context.Filename, Context.LineNumber, ArgArray.Num(), *GetToken(), ArgArrayValues.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+		UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "{file}({line}): Expected {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+			("file", *Context.Filename),
+			("line", Context.LineNumber),
+			("expectedNbArguments", ArgArray.Num()),
+			("macroName", *GetToken()),
+			("nbArguments", ArgArrayValues.Num()),
+			("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+			("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+		);
 		return;
 	}
 
@@ -2619,7 +2828,12 @@ void UGatherTextFromSourceCommandlet::FNestedMacroDescriptor::TryParse(const FSt
 		int32 PosClose = FindMatching(MacroInner, TCHAR('('), TCHAR(')'), 1);
 		if (PosClose < 0)
 		{
-			UE_LOG(LogGatherTextFromSourceCommandlet, Error, TEXT("%s(%d): Missing matching closing bracket in %s macro"), *Context.Filename, Context.LineNumber, *MacroName);
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "{file}({line}): Missing matching closing bracket in {macroName} macro",
+				("file", *Context.Filename),
+				("line", Context.LineNumber),
+				("macroName", *MacroName),
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
 			delete InnerDescriptor;
 			return;
 		}
@@ -2773,7 +2987,15 @@ void UGatherTextFromSourceCommandlet::FStringMacroDescriptor::TryParse(const FSt
 
 			if (NumArgs != Arguments.Num())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Expected %d arguments for %s macro, but got %d. %s"), *Context.Filename, Context.LineNumber, Arguments.Num(), *GetToken(), NumArgs, *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Expected {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("expectedNbArguments", Arguments.Num()),
+					("macroName", *GetToken()),
+					("nbArguments", NumArgs),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			else
 			{
@@ -2825,14 +3047,22 @@ void UGatherTextFromSourceCommandlet::FStringMacroDescriptor::TryParse(const FSt
 				if (Identifier.IsEmpty())
 				{
 					// The command doesn't have an identifier so we can't gather it
-					UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: %s macro has an empty identifier and cannot be gathered."), *SourceLocation, *GetToken() );
+					UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{location}: {macroName} macro has an empty identifier and cannot be gathered.",
+						("location", *SourceLocation),
+						("macroName", *GetToken()),
+						("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+					);
 					return;
 				}
 
 				if (SourceText.IsEmpty())
 				{
 					// The command doesn't have a source text so we can't gather it
-					UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: %s macro has an empty source text and cannot be gathered."), *SourceLocation, *GetToken() );
+					UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{location}: {macroName} macro has an empty source text and cannot be gathered.",
+						("location", *SourceLocation),
+						("macroName", *GetToken()),
+						("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+					);
 					return;
 				}
 
@@ -2840,7 +3070,11 @@ void UGatherTextFromSourceCommandlet::FStringMacroDescriptor::TryParse(const FSt
 				{
 					if (!Namespace.IsSet())
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: %s macro doesn't define a namespace and no external namespace was set. An empty namspace will be used."), *SourceLocation, *GetToken() );
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{location}: {macroName} macro doesn't define a namespace and no external namespace was set. An empty namspace will be used.",
+							("location", *SourceLocation),
+							("macroName", *GetToken()),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 						Namespace = FString();
 					}
 
@@ -2874,7 +3108,15 @@ void UGatherTextFromSourceCommandlet::FStringTableMacroDescriptor::TryParse(cons
 		{
 			if (Arguments.Num() != GetMinNumberOfArgument())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Expected %d arguments for %s macro, but got %d. %s"), *Context.Filename, Context.LineNumber, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Expected {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("expectedNbArguments", GetMinNumberOfArgument()),
+					("macroName", *GetToken()),
+					("nbArguments", Arguments.Num()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			else
 			{
@@ -2893,7 +3135,12 @@ void UGatherTextFromSourceCommandlet::FStringTableMacroDescriptor::TryParse(cons
 
 					if (TableIdName.IsNone())
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): %s macro has an empty identifier and cannot be gathered."), *Context.Filename, Context.LineNumber, *GetToken());
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty identifier and cannot be gathered.",
+							("file", *Context.Filename),
+							("line", Context.LineNumber),
+							("macroName", *GetToken()),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 					}
 					else
 					{
@@ -2917,7 +3164,15 @@ void UGatherTextFromSourceCommandlet::FStringTableFromFileMacroDescriptor::TryPa
 		{
 			if (Arguments.Num() != GetMinNumberOfArgument())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Expected %d arguments for %s macro, but got %d. %s"), *Context.Filename, Context.LineNumber, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Expected {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("expectedNbArguments", GetMinNumberOfArgument()),
+					("macroName", *GetToken()),
+					("nbArguments", Arguments.Num()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			else
 			{
@@ -2939,7 +3194,12 @@ void UGatherTextFromSourceCommandlet::FStringTableFromFileMacroDescriptor::TryPa
 
 					if (TableIdName.IsNone())
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): %s macro has an empty identifier and cannot be gathered."), *Context.Filename, Context.LineNumber, *GetToken());
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty identifier and cannot be gathered.",
+							("file", *Context.Filename),
+							("line", Context.LineNumber),
+							("macroName", *GetToken()),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 					}
 					else
 					{
@@ -2963,7 +3223,15 @@ void UGatherTextFromSourceCommandlet::FStringTableEntryMacroDescriptor::TryParse
 		{
 			if (Arguments.Num() != GetMinNumberOfArgument())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Expected %d arguments for %s macro, but got %d. %s"), *Context.Filename, Context.LineNumber, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Expected {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("expectedNbArguments", GetMinNumberOfArgument()),
+					("macroName", *GetToken()),
+					("nbArguments", Arguments.Num()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			else
 			{
@@ -2985,7 +3253,12 @@ void UGatherTextFromSourceCommandlet::FStringTableEntryMacroDescriptor::TryParse
 
 					if (TableIdName.IsNone() || Key.IsEmpty())
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): %s macro has an empty identifier and cannot be gathered."), *Context.Filename, Context.LineNumber, *GetToken());
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty identifier and cannot be gathered.",
+							("file", *Context.Filename),
+							("line", Context.LineNumber),
+							("macroName", *GetToken()),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 					}
 					else if (!SourceString.IsEmpty())
 					{
@@ -3009,7 +3282,15 @@ void UGatherTextFromSourceCommandlet::FStringTableEntryMetaDataMacroDescriptor::
 		{
 			if (Arguments.Num() != GetMinNumberOfArgument())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Expected %d arguments for %s macro, but got %d. %s"), *Context.Filename, Context.LineNumber, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Expected {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("expectedNbArguments", GetMinNumberOfArgument()),
+					("macroName", *GetToken()),
+					("nbArguments", Arguments.Num()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 			else
 			{
@@ -3035,7 +3316,12 @@ void UGatherTextFromSourceCommandlet::FStringTableEntryMetaDataMacroDescriptor::
 
 					if (TableIdName.IsNone() || Key.IsEmpty() || MetaDataIdName.IsNone())
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): %s macro has an empty identifier and cannot be gathered."), *Context.Filename, Context.LineNumber, *GetToken());
+						UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty identifier and cannot be gathered.",
+							("file", *Context.Filename),
+							("line", Context.LineNumber),
+							("macroName", *GetToken()),
+							("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+						);
 					}
 					else if (!MetaData.IsEmpty())
 					{
@@ -3079,7 +3365,14 @@ void UGatherTextFromSourceCommandlet::FStructuredLogMacroDescriptor::TryParse(co
 
 			if (Arguments.Num() < GetMinNumberOfArgument())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: Expected at least %d arguments for %s macro, but got %d. %s"), *SourceLocation, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{location}: Expected at least {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("location", *SourceLocation),
+					("expectedNbArguments", GetMinNumberOfArgument()),
+					("macroName", *GetToken()),
+					("nbArguments", Arguments.Num()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 				return;
 			}
 
@@ -3106,7 +3399,11 @@ void UGatherTextFromSourceCommandlet::FStructuredLogMacroDescriptor::TryParse(co
 
 			if (Namespace.IsEmpty())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s: %s macro doesn't define a namespace and no external namespace was set. An empty namspace will be used."), *SourceLocation, *GetToken());
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{location}: {macroName} macro doesn't define a namespace and no external namespace was set. An empty namespace will be used.",
+					("location", *SourceLocation),
+					("macroName", *GetToken()),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
 			}
 
 			FString Key = ParseArg(MoveTemp(Arguments[NextArg++]), TEXT("Key"));
