@@ -1770,7 +1770,7 @@ void FMediaPlayerFacade::Flush(bool bExcludePlayer, bool bOnSeek)
 	LastAudioRenderedSampleTime.Invalidate();
 	if (bOnSeek)
 	{
-		BlockOnRange.OnSeek(NextSequenceIndex.GetValue());
+		BlockOnRange.OnSeek(NextSequenceIndex.Get(0));
 	}
 	else
 	{
