@@ -4409,15 +4409,20 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 					RDG_EVENT_NAME("InstanceCull - GroupWork"),
 					PassParameters,
 					ERDGPassFlags::Compute,
-					[this, PassParameters, PermutationVector, GeneralComputeShader, StaticComputeShader](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList) mutable
+					[DeferredSetupContext = InstanceHierarchyDriver.DeferredSetupContext, 
+					bAllowStaticGeometryPath = InstanceHierarchyDriver.bAllowStaticGeometryPath,
+					PassParameters, 
+					PermutationVector, 
+					GeneralComputeShader, 
+					StaticComputeShader](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList) mutable
 					{
-						PassParameters->MaxInstanceWorkGroups = InstanceHierarchyDriver.DeferredSetupContext->GetMaxInstanceWorkGroups();
+						PassParameters->MaxInstanceWorkGroups = DeferredSetupContext->GetMaxInstanceWorkGroups();
 
 						// always run the general path, everything gets funneled here if the static path is disabled
 						FComputeShaderUtils::DispatchIndirect(RHICmdList, GeneralComputeShader, *PassParameters, PassParameters->IndirectArgs->GetIndirectRHICallBuffer(), 4 * sizeof(uint32));
 
 						// Run the static dispatch after to bias the more expensive clusters to the start of the queue.
-						if (InstanceHierarchyDriver.bAllowStaticGeometryPath)
+						if (bAllowStaticGeometryPath)
 						{
 							FComputeShaderUtils::DispatchIndirect(RHICmdList, StaticComputeShader, *PassParameters, PassParameters->IndirectArgs->GetIndirectRHICallBuffer(), 0);
 						}
