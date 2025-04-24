@@ -1050,7 +1050,18 @@ void FSequencerTrailHierarchy::OnUnPinSelection()
 		if (VisibilityManager.IsTrailAlwaysVisible(GuidTrailPair.Key) == true 
 			&& (VisibilityManager.ControlSelected.Contains(GuidTrailPair.Key) || VisibilityManager.Selected.Contains(GuidTrailPair.Key)))
 		{
-			VisibilityManager.SetTrailAlwaysVisible(GuidTrailPair.Key, false);
+			if (UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions())
+			{
+				int32 Index = Settings->GetIndexFromGuid(GuidTrailPair.Key);
+				if (Index != INDEX_NONE)
+				{
+					Settings->DeletePinned(Index);
+				}
+			}
+			else
+			{
+				VisibilityManager.SetTrailAlwaysVisible(GuidTrailPair.Key, false);
+			}
 		}
 	}
 }
