@@ -203,6 +203,15 @@ FWaterViewExtension* UWaterSubsystem::GetWaterViewExtension(const UWorld* InWorl
 	return {};
 }
 
+TWeakPtr<FWaterViewExtension, ESPMode::ThreadSafe> UWaterSubsystem::GetWaterViewExtensionWeakPtr(const UWorld* InWorld)
+{
+	if (FWaterBodyManager* Manager = GetWaterBodyManager(InWorld))
+	{
+		return Manager->GetWaterViewExtensionWeakPtr();
+	}
+	return {};
+}
+
 void UWaterSubsystem::Tick(float DeltaTime)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWaterSubsystem::Tick);

@@ -106,6 +106,9 @@ public:
 	/** Static helper function to get a weak ptr to the water scene view extension for a given world. */
 	static UE_API FWaterViewExtension* GetWaterViewExtension(const UWorld* InWorld);
 
+	/** Static helper function to get a TWeakPtr to the water scene view extension for a given world. */
+	static TWeakPtr<FWaterViewExtension, ESPMode::ThreadSafe> GetWaterViewExtensionWeakPtr(const UWorld* InWorld);
+
 	ABuoyancyManager* GetBuoyancyManager() const { return BuoyancyManager; }
 
 	TWeakObjectPtr<UWaterBodyComponent> GetOceanBodyComponent() { return OceanBodyComponent; }

@@ -63,6 +63,8 @@ public:
 
 	FWaterViewExtension* GetWaterViewExtension() { return WaterViewExtension.Get(); }
 
+	TWeakPtr<FWaterViewExtension, ESPMode::ThreadSafe> GetWaterViewExtensionWeakPtr() { return WaterViewExtension; }
+
 	FWaterBodyEvent OnWaterBodyAdded;
 
 	FWaterBodyEvent OnWaterBodyRemoved;
