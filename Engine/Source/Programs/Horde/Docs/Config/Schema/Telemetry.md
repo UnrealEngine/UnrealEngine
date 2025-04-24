@@ -121,7 +121,7 @@ Telemetry chart configuraton
 Name | Description
 ---- | -----------
 `name` | `string`<br>The name of the chart, will be displayed on the dashboard
-`unit` | [TelemetryMetricUnitType](#telemetrymetricunittype-enum)<br>The unit of the data to display
+`display` | [TelemetryMetricUnitType](#telemetrymetricunittype-enum)<br>The unit to display
 `graph` | [TelemetryMetricGraphType](#telemetrymetricgraphtype-enum)<br>The graph type
 `metrics` | [TelemetryChartMetricConfig](#telemetrychartmetricconfig)`[]`<br>List of configured metrics
 `min` | `integer`<br>The min unit value for clamping chart
