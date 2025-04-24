@@ -15,8 +15,6 @@
 #include "GameplayCameras.h"
 #include "UObject/ObjectPtr.h"
 
-#define UE_API GAMEPLAYCAMERAS_API
-
 class FReferenceCollector;
 class UCameraNode;
 class UCameraRigAsset;
@@ -135,6 +133,8 @@ enum class ECameraNodeEvaluationType
 {
 	/** Normal evaluation. */
 	Standard,
+	/** View rotation evaluation. */
+	ViewRotationPreview,
 	/** Evaluation for IK aiming. */
 	IK,
 
@@ -159,12 +159,18 @@ struct FCameraNodeEvaluationParams
 	ECameraNodeEvaluationType EvaluationType = ECameraNodeEvaluationType::Standard;
 	/** Whether this is the first evaluation of this camera node hierarchy. */
 	bool bIsFirstFrame = false;
+
+	bool IsStatelessEvaluation() const
+	{
+		return EvaluationType == ECameraNodeEvaluationType::IK ||
+			EvaluationType == ECameraNodeEvaluationType::ViewRotationPreview;
+	}
 };
 
 /**
  * Input/output result structure for running a camera node evaluator.
  */
-struct FCameraNodeEvaluationResult
+struct GAMEPLAYCAMERAS_API FCameraNodeEvaluationResult
 {
 	/** The camera pose. */
 	FCameraPose CameraPose;
@@ -190,24 +196,24 @@ struct FCameraNodeEvaluationResult
 public:
 
 	/** Reset this result to its default (non-valid) state.  */
-	UE_API void Reset();
+	void Reset();
 
 	/** Reset all written-this-frame flags on the camera pose and tables. */
-	UE_API void ResetFrameFlags();
+	void ResetFrameFlags();
 
 	/** Override this result with the given other result. */
-	UE_API void OverrideAll(const FCameraNodeEvaluationResult& OtherResult, bool bIncludePrivateValues = false);
+	void OverrideAll(const FCameraNodeEvaluationResult& OtherResult, bool bIncludePrivateValues = false);
 
 	/** Interpolate this result towards the other given result. */
-	UE_API void LerpAll(const FCameraNodeEvaluationResult& ToResult, float BlendFactor, bool bIncludePrivateValues = false);
+	void LerpAll(const FCameraNodeEvaluationResult& ToResult, float BlendFactor, bool bIncludePrivateValues = false);
 
 	/** Serializes this result to the given archive. */
-	UE_API void Serialize(FArchive& Ar);
+	void Serialize(FArchive& Ar);
 
 public:
 
 	/** Collects objects from the context data table. */
-	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
+	void AddReferencedObjects(FReferenceCollector& Collector);
 
 #if WITH_EDITOR || UE_GAMEPLAY_CAMERAS_DEBUG
 
@@ -215,10 +221,10 @@ public:
 
 	// Internal API.
 
-	UE_API void AddCameraPoseTrailPointIfNeeded();
-	UE_API void AddCameraPoseTrailPointIfNeeded(const FVector3d& Point);
-	UE_API void AppendCameraPoseLocationTrail(const FCameraNodeEvaluationResult& InResult);
-	UE_API TConstArrayView<FVector3d> GetCameraPoseLocationTrail() const;
+	void AddCameraPoseTrailPointIfNeeded();
+	void AddCameraPoseTrailPointIfNeeded(const FVector3d& Point);
+	void AppendCameraPoseLocationTrail(const FCameraNodeEvaluationResult& InResult);
+	TConstArrayView<FVector3d> GetCameraPoseLocationTrail() const;
 
 private:
 
@@ -241,7 +247,7 @@ struct FCameraOperationParams
 /**
  * Parameter structure for serializing the state of a camera node evaluator.
  */
-struct FCameraNodeEvaluatorSerializeParams
+struct GAMEPLAYCAMERAS_API FCameraNodeEvaluatorSerializeParams
 {
 };
 
@@ -265,8 +271,8 @@ class FCameraNodeEvaluator
 
 public:
 
-	FCameraNodeEvaluator() = default;
-	virtual ~FCameraNodeEvaluator() = default;
+	GAMEPLAYCAMERAS_API FCameraNodeEvaluator() = default;
+	GAMEPLAYCAMERAS_API virtual ~FCameraNodeEvaluator() = default;
 
 	/** Called to build any children evaluators. */
 	void Build(const FCameraNodeEvaluatorBuildParams& Params);
@@ -330,42 +336,42 @@ protected:
 protected:
 
 	/** Called to build any children evaluators. */
-	virtual void OnBuild(const FCameraNodeEvaluatorBuildParams& Params) {}
+	GAMEPLAYCAMERAS_API virtual void OnBuild(const FCameraNodeEvaluatorBuildParams& Params) {}
 
 	/** Initialize this evaluator. Children and descendants will be automatically initialized too. */
-	virtual void OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult) {}
+	GAMEPLAYCAMERAS_API virtual void OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult) {}
 
 	/** Collect referenced UObjects for this node. */
-	virtual void OnAddReferencedObjects(FReferenceCollector& Collector) {}
+	GAMEPLAYCAMERAS_API virtual void OnAddReferencedObjects(FReferenceCollector& Collector) {}
 
 	/** Get the list of children under this evaluator. */
-	virtual FCameraNodeEvaluatorChildrenView OnGetChildren() { return FCameraNodeEvaluatorChildrenView(); }
+	GAMEPLAYCAMERAS_API virtual FCameraNodeEvaluatorChildrenView OnGetChildren() { return FCameraNodeEvaluatorChildrenView(); }
 
 	/**
 	 * Called to update and store the blended parameters for this node.
 	 * Requires setting the ECameraNodeEvaluatorFlags::NeedsParameterUpdate flag.
 	 */
-	virtual void OnUpdateParameters(const FCameraBlendedParameterUpdateParams& Params, FCameraBlendedParameterUpdateResult& OutResult) {}
+	GAMEPLAYCAMERAS_API virtual void OnUpdateParameters(const FCameraBlendedParameterUpdateParams& Params, FCameraBlendedParameterUpdateResult& OutResult) {}
 
 	/**
 	 * Run this evaluator. This node evaluator is responsible for calling Run() on its children as appropriate.
 	 */
-	virtual void OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult) {}
+	GAMEPLAYCAMERAS_API virtual void OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult) {}
 
 	/** 
 	 * Execute an IK operation.
 	 * Requires setting the ECameraNodeEvaluatorFlags::SupportsOperations flag.
 	 */
-	virtual void OnExecuteOperation(const FCameraOperationParams& Params, FCameraOperation& Operation) {}
+	GAMEPLAYCAMERAS_API virtual void OnExecuteOperation(const FCameraOperationParams& Params, FCameraOperation& Operation) {}
 
 	/**
 	 * Serializes the state of this evaluator.
 	 * Requires setting the ECameraNodeEvaluatorFlags::NeedsSerialize flag, which is set by default.
 	 */
-	virtual void OnSerialize(const FCameraNodeEvaluatorSerializeParams& Params, FArchive& Ar) {}
+	GAMEPLAYCAMERAS_API virtual void OnSerialize(const FCameraNodeEvaluatorSerializeParams& Params, FArchive& Ar) {}
 
 #if WITH_EDITOR
-	virtual void OnDrawEditorPreview(const FCameraEditorPreviewDrawParams& Params, FCameraDebugRenderer& Renderer) {}
+	GAMEPLAYCAMERAS_API virtual void OnDrawEditorPreview(const FCameraEditorPreviewDrawParams& Params, FCameraDebugRenderer& Renderer) {}
 #endif  // WITH_EDITOR
 
 #if UE_GAMEPLAY_CAMERAS_DEBUG
@@ -429,4 +435,3 @@ EvaluatorType* FCameraNodeEvaluatorBuildParams::BuildEvaluatorAs(const UCameraNo
 #define UE_DEFINE_CAMERA_NODE_EVALUATOR(ClassName)\
 	UE_GAMEPLAY_CAMERAS_DEFINE_RTTI(ClassName)
 
-#undef UE_API

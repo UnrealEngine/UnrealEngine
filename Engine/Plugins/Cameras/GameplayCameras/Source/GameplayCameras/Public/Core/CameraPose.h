@@ -11,8 +11,6 @@
 
 #include "CameraPose.generated.h"
 
-#define UE_API GAMEPLAYCAMERAS_API
-
 class FArchive;
 struct FPostProcessSettings;
 enum EAspectRatioAxisConstraint : int;
@@ -59,10 +57,10 @@ enum EAspectRatioAxisConstraint : int;
 /**
  * Boolean flags for each of the properties inside FCameraPose.
  */
-struct FCameraPoseFlags
+struct GAMEPLAYCAMERAS_API FCameraPoseFlags
 {
 #define UE_CAMERA_POSE_FOR_PROPERTY(PropType, PropName)\
-	bool PropName = false;
+	bool PropName:1 = false;
 
 UE_CAMERA_POSE_FOR_ALL_PROPERTIES()
 
@@ -71,22 +69,22 @@ UE_CAMERA_POSE_FOR_ALL_PROPERTIES()
 public:
 
 	/** Returns a structure where all flags are set. */
-	static UE_API const FCameraPoseFlags& All();
+	static const FCameraPoseFlags& All();
 
 	/** Creates a new flags structure. */
-	UE_API FCameraPoseFlags();
+	FCameraPoseFlags();
 	/** Creates a new flags structure with all flags set to the given value. */
-	UE_API FCameraPoseFlags(bool bInValue);
+	FCameraPoseFlags(bool bInValue);
 
 	/** Sets all flags to the given value. */
-	UE_API FCameraPoseFlags& SetAllFlags(bool bInValue);
+	FCameraPoseFlags& SetAllFlags(bool bInValue);
 	/** Sets the flags that are set in OtherFlags, but checks that no flag is set on both structures. */
-	UE_API FCameraPoseFlags& ExclusiveCombine(const FCameraPoseFlags& OtherFlags);
+	FCameraPoseFlags& ExclusiveCombine(const FCameraPoseFlags& OtherFlags);
 
 	/** Combines the flags with an AND logical operation. */
-	UE_API FCameraPoseFlags& AND(const FCameraPoseFlags& OtherFlags);
+	FCameraPoseFlags& AND(const FCameraPoseFlags& OtherFlags);
 	/** Combines the flags with an OR logical operation. */
-	UE_API FCameraPoseFlags& OR(const FCameraPoseFlags& OtherFlags);
+	FCameraPoseFlags& OR(const FCameraPoseFlags& OtherFlags);
 };
 
 /**
@@ -96,16 +94,16 @@ public:
  * The ChangedFlags structure keeps track of which fields were changed via the setters.
  */
 USTRUCT()
-struct FCameraPose
+struct GAMEPLAYCAMERAS_API FCameraPose
 {
 	GENERATED_BODY()
 
 public:
 
-	UE_API FCameraPose();
+	FCameraPose();
 
 	/** Resets this camera pose to its default values, with all changed flags off. */
-	UE_API void Reset();
+	void Reset();
 
 public:
 
@@ -141,58 +139,58 @@ public:
 	/** Set the changed flags. */
 	void SetChangedFlags(const FCameraPoseFlags& InChangedFlags) { ChangedFlags = InChangedFlags; }
 	/** Set all fields as changed. */
-	UE_API void SetAllChangedFlags();
+	void SetAllChangedFlags();
 	/** Set all fields as clean. */
-	UE_API void ClearAllChangedFlags();
+	void ClearAllChangedFlags();
 
 public:
 
 	// Utility
 
 	/** Gets the transform of the camera. */
-	UE_API FTransform3d GetTransform() const;
+	FTransform3d GetTransform() const;
 
 	/** Sets the transform of the camera. */
-	UE_API void SetTransform(FTransform3d Transform, bool bForceSet = false);
+	void SetTransform(FTransform3d Transform, bool bForceSet = false);
 
 	/**
 	 * Computes the horizontal field of view of the camera.
 	 * The effective field of view can be driven by the FieldOfView property, or
 	 * the FocalLength property in combination with the sensor size.
 	 */
-	UE_API double GetEffectiveFieldOfView(bool bIncludeOverscan = true) const;
+	double GetEffectiveFieldOfView(bool bIncludeOverscan = true) const;
 
 	/** Gets the aspect ratio of the camera sensor. */
-	UE_API double GetSensorAspectRatio() const;
+	double GetSensorAspectRatio() const;
 
 	/** Gets the horizontal projection offset. */
-	UE_API double GetHorizontalProjectionOffset() const;
+	double GetHorizontalProjectionOffset() const;
 
 	/** Gets the vertical projection offset. */
-	UE_API double GetVerticalProjectionOffset() const;
+	double GetVerticalProjectionOffset() const;
 
 	/** Gets the aiming ray of the camera. */
-	UE_API FRay3d GetAimRay() const;
+	FRay3d GetAimRay() const;
 
 	/** Gets the aiming direction of the camera. */
-	UE_API FVector3d GetAimDir() const;
+	FVector3d GetAimDir() const;
 
 	/** Gets the location of the camera's target. */
-	UE_API FVector3d GetTarget() const;
+	FVector3d GetTarget() const;
 
 	/** Gets the location of the camera's target given a specific distance. */
-	UE_API FVector3d GetTarget(double InTargetDistance) const;
+	FVector3d GetTarget(double InTargetDistance) const;
 
 public:
 
 	/** Computes the horizontal field of view of a camera. */
-	static UE_API double GetEffectiveFieldOfView(float FocalLength, float FieldOfView, float SensorWidth, float SensorHeight, float SqueezeFactor = 1.f, float Overscan = 1.f);
+	static double GetEffectiveFieldOfView(float FocalLength, float FieldOfView, float SensorWidth, float SensorHeight, float SqueezeFactor = 1.f, float Overscan = 1.f);
 	
 	/** Computes the aspect ratio of a camera sensor. */
-	static UE_API double GetSensorAspectRatio(float SensorWidth, float SensorHeight);
+	static double GetSensorAspectRatio(float SensorWidth, float SensorHeight);
 
 	/** Gets the default sensor size. */
-	static UE_API void GetDefaultSensorSize(float& OutSensorWidth, float& OutSensorHeight);
+	static void GetDefaultSensorSize(float& OutSensorWidth, float& OutSensorHeight);
 
 	/**
 	 * Applies the necessary post-process settings given the current values
@@ -205,35 +203,35 @@ public:
 	 * @param bOverwriteSettings   Whether to overwrite values found to already be set
 	 * @return  Whether post-process settings were created.
 	 */
-	UE_API bool ApplyPhysicalCameraSettings(FPostProcessSettings& PostProcessSettings, bool bOverwriteSettings = false) const;
+	bool ApplyPhysicalCameraSettings(FPostProcessSettings& PostProcessSettings, bool bOverwriteSettings = false) const;
 
 public:
 
 	// Interpolation
 	
 	/** Takes all properties from OtherPose and sets them on this camera pose. */
-	UE_API void OverrideAll(const FCameraPose& OtherPose);
+	void OverrideAll(const FCameraPose& OtherPose);
 	/** Takes all changed properties from OtherPose and sets them on this camera pose. */
-	UE_API void OverrideChanged(const FCameraPose& OtherPose);
+	void OverrideChanged(const FCameraPose& OtherPose);
 	/** Interpolates all properties from ToPose using the given factor. */
-	UE_API void LerpAll(const FCameraPose& ToPose, float Factor);
+	void LerpAll(const FCameraPose& ToPose, float Factor);
 	/** Interpolates all changed properties from ToPose using the given factor. */
-	UE_API void LerpChanged(const FCameraPose& ToPose, float Factor);
+	void LerpChanged(const FCameraPose& ToPose, float Factor);
 	/** Interpolates changed properties from ToPose using the given factor. Only properties defined by InMask are taken into account. */
-	UE_API void LerpChanged(const FCameraPose& ToPose, float Factor, const FCameraPoseFlags& InMask, bool bInvertMask, FCameraPoseFlags& OutMask);
+	void LerpChanged(const FCameraPose& ToPose, float Factor, const FCameraPoseFlags& InMask, bool bInvertMask, FCameraPoseFlags& OutMask);
 
 public:
 
 	/** Serializes the given camera pose including the written-property flags. */
-	static UE_API void SerializeWithFlags(FArchive& Ar, FCameraPose& CameraPose);
+	static void SerializeWithFlags(FArchive& Ar, FCameraPose& CameraPose);
 
 	/** Serializes this camera pose including the written-property flags. */
-	UE_API void SerializeWithFlags(FArchive& Ar);
+	void SerializeWithFlags(FArchive& Ar);
 
 private:
 
-	UE_API void InternalOverrideChanged(const FCameraPose& OtherPose, bool bChangedOnly);
-	UE_API void InternalLerpChanged(const FCameraPose& ToPose, float Factor, const FCameraPoseFlags& InMask, bool bInvertMask, FCameraPoseFlags& OutMask, bool bChangedOnly);
+	void InternalOverrideChanged(const FCameraPose& OtherPose, bool bChangedOnly);
+	void InternalLerpChanged(const FCameraPose& ToPose, float Factor, const FCameraPoseFlags& InMask, bool bInvertMask, FCameraPoseFlags& OutMask, bool bChangedOnly);
 
 private:
 
@@ -360,4 +358,3 @@ private:
 	FCameraPoseFlags ChangedFlags;
 };
 
-#undef UE_API
