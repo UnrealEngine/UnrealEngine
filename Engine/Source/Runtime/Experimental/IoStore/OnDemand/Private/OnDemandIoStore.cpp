@@ -1206,32 +1206,32 @@ bool FOnDemandIoStore::Tick()
 	}
 	
 	// Tick purge requests
-	if (LocalPurgeRequests.IsEmpty() == false)
+	for (FSharedPurgeRequest& Request : LocalPurgeRequests)
 	{
-		FOnDemandPurgeResult PurgeResult;
+		const bool bDefrag = EnumHasAnyFlags(Request->Args.Options, EOnDemandPurgeOptions::Defrag);
+		const uint64* BytesToPurge = Request->Args.BytesToPurge.GetPtrOrNull();
 
 		const double StartTime = FPlatformTime::Seconds();
-		PurgeResult.Status = InstallCache->PurgeAllUnreferenced();
+		FOnDemandPurgeResult PurgeResult;
+		PurgeResult.Status = InstallCache->PurgeAllUnreferenced(bDefrag, BytesToPurge);
 		PurgeResult.DurationInSeconds = FPlatformTime::Seconds() - StartTime;
 
-		for (FSharedPurgeRequest& Request : LocalPurgeRequests)
-		{
-			CompletePurgeRequest(*Request, FOnDemandPurgeResult(PurgeResult));
-		}
+		CompletePurgeRequest(*Request, MoveTemp(PurgeResult));
 	}
 
 	// Tick defrag requests
 	if (LocalDefragRequests.IsEmpty() == false)
 	{
-		FOnDemandDefragResult DefragResult;
-
-		const double StartTime = FPlatformTime::Seconds();
-		DefragResult.Status = InstallCache->DefragAll();
-		DefragResult.DurationInSeconds = FPlatformTime::Seconds() - StartTime;
-
 		for (FSharedDefragRequest& Request : LocalDefragRequests)
 		{
-			CompleteDefragRequest(*Request, FOnDemandDefragResult(DefragResult));
+			const uint64* BytesToFree = Request->Args.BytesToFree.GetPtrOrNull();
+			
+			const double StartTime = FPlatformTime::Seconds();
+			FOnDemandDefragResult DefragResult;
+			DefragResult.Status = InstallCache->DefragAll(BytesToFree);
+			DefragResult.DurationInSeconds = FPlatformTime::Seconds() - StartTime;
+
+			CompleteDefragRequest(*Request, MoveTemp(DefragResult));
 		}
 	}
 

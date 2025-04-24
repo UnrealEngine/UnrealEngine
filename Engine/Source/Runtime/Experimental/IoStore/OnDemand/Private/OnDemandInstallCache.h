@@ -30,8 +30,8 @@ public:
 	virtual bool								IsChunkCached(const FIoHash& ChunkHash) = 0;
 	virtual FIoStatus							PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) = 0;
 	virtual FIoStatus							Purge(TSet<FIoHash>&& ChunksToInstall) = 0;
-	virtual FIoStatus							PurgeAllUnreferenced() = 0;
-	virtual FIoStatus							DefragAll() = 0;
+	virtual FIoStatus							PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
+	virtual FIoStatus							DefragAll(const uint64* BytesToFree = nullptr) = 0;
 	virtual FIoStatus							Flush() = 0;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 };

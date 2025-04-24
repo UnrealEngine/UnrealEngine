@@ -313,7 +313,7 @@ enum class EOnDemandPurgeOptions
 	/** Trigger callback on game thread. */
 	CallbackOnGameThread = 1 << 0,
 	/** Defrag after purging */
-	Defrag = 1 << 1, // TODO:
+	Defrag = 1 << 1,
 };
 ENUM_CLASS_FLAGS(EOnDemandPurgeOptions)
 
@@ -322,7 +322,8 @@ struct FOnDemandPurgeArgs
 {
 	/** Purge options. */
 	EOnDemandPurgeOptions Options = EOnDemandPurgeOptions::None;
-	// TODO: allow passing in the amount to purge
+	/** Optional Size to purge. If not set will purge all unfreferenced blocks. */
+	TOptional<uint64> BytesToPurge;
 };
 
 /** Holds information about a purge request */
@@ -352,7 +353,8 @@ struct FOnDemandDefragArgs
 {
 	/** Defrag options. */
 	EOnDemandDefragOptions Options = EOnDemandDefragOptions::None;
-	// TODO: allow passing in the amount to defrag
+	/** Optional Size to free. If not set, will degrag all blocks and free all unreferenced chunks. */
+	TOptional<uint64> BytesToFree;
 };
 
 /** Holds information about a defrag request */

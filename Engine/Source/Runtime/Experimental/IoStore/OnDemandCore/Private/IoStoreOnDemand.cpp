@@ -7,12 +7,12 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IO/IoStatus.h"
-#include "IO/IoStoreOnDemand.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
-#include "IO/IoStoreOnDemand.h"
+#include "String/Numeric.h"
+
 #if !UE_BUILD_SHIPPING
 #include "Misc/PackageName.h"
 #endif //!UE_BUILD_SHIPPING
@@ -57,12 +57,29 @@ static TIoStatusOr<FOnDemandHostGroup> SplitHostAndTocUrl(FStringView Url, FStri
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void PurgeInstallCache()
+static void PurgeInstallCache(const TArray<FString>& Args)
 {
 	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
 	{
+		FOnDemandPurgeArgs PurgeArgs;
+		for (const FString& Arg : Args)
+		{
+			if (Arg == TEXTVIEW("defrag"))
+			{
+				PurgeArgs.Options |= EOnDemandPurgeOptions::Defrag;
+			}
+			else if (!PurgeArgs.BytesToPurge && UE::String::IsNumericOnlyDigits(Arg))
+			{
+				uint64 BytesToPurge = 0;
+				if (LexTryParseString(BytesToPurge, *Arg))
+				{
+					PurgeArgs.BytesToPurge = BytesToPurge;
+				}
+			}
+		}
+
 		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Purging on demand install cache"));
-		IoStore->Purge(FOnDemandPurgeArgs(), [](const FOnDemandPurgeResult& Result)
+		IoStore->Purge(MoveTemp(PurgeArgs), [](const FOnDemandPurgeResult& Result)
 		{
 			if (Result.Status.IsOk())
 			{
@@ -81,12 +98,26 @@ static void PurgeInstallCache()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void DefragInstallCache()
+static void DefragInstallCache(const TArray<FString>& Args)
 {
 	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
 	{
+		FOnDemandDefragArgs DefragArgs;
+		for (const FString& Arg : Args)
+		{
+			if (UE::String::IsNumericOnlyDigits(Arg))
+			{
+				uint64 BytesToFree = 0;
+				if (LexTryParseString(BytesToFree, *Arg))
+				{
+					DefragArgs.BytesToFree = BytesToFree;
+					break;
+				}
+			}
+		}
+
 		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defragging on demand install cache"));
-		IoStore->Defrag(FOnDemandDefragArgs(), [](const FOnDemandDefragResult& Result)
+		IoStore->Defrag(MoveTemp(DefragArgs), [](const FOnDemandDefragResult& Result)
 		{
 			if (Result.Status.IsOk())
 			{
@@ -331,13 +362,13 @@ static void InstallPackage(const TArray<FString>& Args)
 static FAutoConsoleCommand PurgeCacheCommand(
 	TEXT("iostore.PurgeInstallCache"),
 	TEXT("Purge On Demand Install Cache"),
-	FConsoleCommandDelegate::CreateStatic(PurgeInstallCache),
+	FConsoleCommandWithArgsDelegate::CreateStatic(PurgeInstallCache),
 	ECVF_Cheat);
 
 static FAutoConsoleCommand DefragCacheCommand(
 	TEXT("iostore.DefragInstallCache"),
 	TEXT("Defragment On Demand Install Cache"),
-	FConsoleCommandDelegate::CreateStatic(DefragInstallCache),
+	FConsoleCommandWithArgsDelegate::CreateStatic(DefragInstallCache),
 	ECVF_Cheat);
 
 static FAutoConsoleCommand PrintCacheUsageCommand(

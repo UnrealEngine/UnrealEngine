@@ -1326,8 +1326,8 @@ public:
 	virtual bool								IsChunkCached(const FIoHash& ChunkHash) override;
 	virtual FIoStatus							PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) override;
 	virtual FIoStatus							Purge(TSet<FIoHash>&& ChunksToInstall) override;
-	virtual FIoStatus							PurgeAllUnreferenced() override;
-	virtual FIoStatus							DefragAll() override;
+	virtual FIoStatus							PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) override;
+	virtual FIoStatus							DefragAll(const uint64* BytesToFree = nullptr) override;
 	virtual FIoStatus							Flush() override;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
 
@@ -1899,7 +1899,7 @@ FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 	return Status;
 }
 
-FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced()
+FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge /*= nullptr*/)
 {
 	FCasBlockInfoMap	BlockInfo;
 	const uint64		TotalCachedBytes = Cas.GetBlockInfo(BlockInfo);
@@ -1912,8 +1912,6 @@ FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced()
 
 	AddReferencesToBlocks(Containers, ChunkEntryIndices, {}, BlockInfo);
 
-	//TODO: Compute fragmentation metric and redownload chunks when this number gets too high
-
 	const uint64 TotalReferencedBytes = Algo::TransformAccumulate(BlockInfo,
 		[](const TPair<FCasBlockId, FCasBlockInfo>& Kv) { return (Kv.Value.RefSize > 0) ? Kv.Value.FileSize : uint64(0); },
 		uint64(0));
@@ -1921,10 +1919,9 @@ FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced()
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Purging install cache, MaxCacheSize=%.2lf MiB, CacheSize=%.2lf MiB, ReferencedBytes=%.2lf MiB"),
 		ToMiB(MaxCacheSize), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBytes));
 
-	uint64 TotalPurgedBytes = 0;
-	FIoStatus Status = Purge(BlockInfo, MaxCacheSize, TotalPurgedBytes);
-
-	// TODO: defrag as well?
+	const uint64	TotalBytesToPurge	= BytesToPurge ? *BytesToPurge : MaxCacheSize;
+	uint64			TotalPurgedBytes	= 0;
+	FIoStatus Status = Purge(BlockInfo, TotalBytesToPurge, TotalPurgedBytes);
 
 	if (TotalPurgedBytes > 0)
 	{
@@ -1937,10 +1934,38 @@ FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced()
 		LogIoStoreOnDemand, Warning, TEXT("Max install cache size exceeded by %.2lf MiB (%.2lf%%)"),
 			ToMiB(NewCachedBytes - MaxCacheSize), 100.0 * (double(NewCachedBytes - MaxCacheSize) / double(MaxCacheSize)));
 
+	if (BytesToPurge)
+	{
+		if (bDefrag)
+		{
+			// Attempt to defrag
+			const uint64 DefragBytesToPurge = TotalBytesToPurge - TotalPurgedBytes;
+			FIoStatus DefragStatus = Defrag(Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge);
+			if (DefragStatus.IsOk() == false)
+			{
+				return FIoStatusBuilder(EIoErrorCode::WriteError)
+					<< FString::Printf(TEXT("Failed to purge %" UINT64_FMT " from install cache after defrag (%s)"), TotalBytesToPurge, *DefragStatus.ToString());
+			}
+		}
+		else
+		{
+			return FIoStatusBuilder(EIoErrorCode::WriteError) << FString::Printf(TEXT("Failed to purge %" UINT64_FMT " from install cache"), TotalBytesToPurge);
+		}
+	}
+	else if (bDefrag)
+	{
+		// Just do Full Defrag
+		FIoStatus DefragStatus = Defrag(Containers, ChunkEntryIndices, BlockInfo);
+		if (DefragStatus.IsOk() == false)
+		{
+			return DefragStatus;
+		}
+	}
+
 	return Status;
 }
 
-FIoStatus FOnDemandInstallCache::DefragAll()
+FIoStatus FOnDemandInstallCache::DefragAll(const uint64* BytesToFree /*= nullptr*/)
 {
 	FCasBlockInfoMap	BlockInfo;
 	const uint64		TotalCachedBytes = Cas.GetBlockInfo(BlockInfo);
@@ -1960,7 +1985,7 @@ FIoStatus FOnDemandInstallCache::DefragAll()
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Defragmenting install cache, MaxCacheSize=%.2lf MiB, CacheSize=%.2lf MiB, ReferencedBytes=%.2lf MiB"),
 		ToMiB(MaxCacheSize), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBytes));
 
-	return Defrag(Containers, ChunkEntryIndices, BlockInfo);
+	return Defrag(Containers, ChunkEntryIndices, BlockInfo, BytesToFree);
 }
 
 uint64 FOnDemandInstallCache::AddReferencesToBlocks(
@@ -2259,6 +2284,8 @@ FIoStatus FOnDemandInstallCache::Defrag(
 			return Status;
 		}
 	}
+
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag removed %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks."), FragmentedBytes, TotalBlockSize, BlocksToDefrag.Num());
 
 	return FIoStatus::Ok;
 }
