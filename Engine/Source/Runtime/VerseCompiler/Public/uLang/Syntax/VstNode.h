@@ -696,7 +696,7 @@ namespace Vst
             child->_Parent = this;
             _Children.Push(child);
 
-            ULANG_VERIFYF(FindOrphanedNode(*this) == nullptr, "Found orphaned child!");
+            DebugOrphanCheck();
         }
 
         NodeArray _Children;
