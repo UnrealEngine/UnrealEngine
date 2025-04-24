@@ -9,6 +9,8 @@ class UAudioBus;
 
 namespace UE::Audio::Insights
 {
+	class FAudioBusProvider;
+
 	class FAudioBusesDashboardViewFactory : public FTraceObjectTableDashboardViewFactory
 	{
 	public:
@@ -50,6 +52,7 @@ namespace UE::Audio::Insights
 
 		void HandleOnAudioBusAssetListUpdated(const TWeakObjectPtr<UObject> InAsset);
 
+		TSharedPtr<FAudioBusProvider> AudioBusProvider;
 		TMap<const TWeakObjectPtr<UAudioBus>, bool> AudioBusCheckboxCheckedStates;
 
 		using FComboboxSelectionItem = TPair<EAudioBusTypeComboboxSelection, FText>;

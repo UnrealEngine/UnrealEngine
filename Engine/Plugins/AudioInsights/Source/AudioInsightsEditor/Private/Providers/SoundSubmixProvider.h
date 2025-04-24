@@ -18,6 +18,8 @@ namespace UE::Audio::Insights
 
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
 		
+		void RequestEntriesUpdate();
+
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmixAssetAdded, const TWeakObjectPtr<UObject> /*Asset*/);
 		inline static FOnSubmixAssetAdded OnSubmixAssetAdded;
 

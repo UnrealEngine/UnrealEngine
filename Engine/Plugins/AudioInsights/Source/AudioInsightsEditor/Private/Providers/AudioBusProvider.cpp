@@ -75,6 +75,11 @@ namespace UE::Audio::Insights
 		UpdateAudioBusAssetNames();
 	}
 
+	void FAudioBusProvider::RequestEntriesUpdate()
+	{
+		UpdateAudioBusAssetNames();
+	}
+
 	void FAudioBusProvider::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 	{
 #if UE_AUDIO_PROFILERTRACE_ENABLED

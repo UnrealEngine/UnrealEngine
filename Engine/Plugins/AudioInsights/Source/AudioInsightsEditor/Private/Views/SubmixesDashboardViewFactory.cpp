@@ -30,7 +30,7 @@ namespace UE::Audio::Insights
 
 		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsEditorModule::GetChecked().GetTraceModule();
 
-		const TSharedPtr<FSoundSubmixProvider> SoundSubmixProvider = MakeShared<FSoundSubmixProvider>();
+		SoundSubmixProvider = MakeShared<FSoundSubmixProvider>();
 
 		AudioInsightsTraceModule.AddTraceProvider(SoundSubmixProvider);
 
@@ -192,6 +192,13 @@ namespace UE::Audio::Insights
 			if (FilteredEntriesListView.IsValid())
 			{
 				FilteredEntriesListView->SetSelectionMode(ESelectionMode::Single);
+			}
+		}
+		else
+		{
+			if (SoundSubmixProvider.IsValid())
+			{
+				SoundSubmixProvider->RequestEntriesUpdate();
 			}
 		}
 

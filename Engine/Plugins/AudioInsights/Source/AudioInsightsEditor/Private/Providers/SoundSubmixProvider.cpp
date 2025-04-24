@@ -75,6 +75,11 @@ namespace UE::Audio::Insights
 		UpdateSubmixAssetNames();
 	}
 
+	void FSoundSubmixProvider::RequestEntriesUpdate()
+	{
+		UpdateSubmixAssetNames();
+	}
+
 	void FSoundSubmixProvider::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 	{
 #if UE_AUDIO_PROFILERTRACE_ENABLED

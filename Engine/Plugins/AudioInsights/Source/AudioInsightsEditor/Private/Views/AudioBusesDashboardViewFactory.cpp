@@ -32,7 +32,7 @@ namespace UE::Audio::Insights
 
 		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsEditorModule::GetChecked().GetTraceModule();
 
-		const TSharedPtr<FAudioBusProvider> AudioBusProvider = MakeShared<FAudioBusProvider>();
+		AudioBusProvider = MakeShared<FAudioBusProvider>();
 
 		AudioInsightsTraceModule.AddTraceProvider(AudioBusProvider);
 
@@ -284,6 +284,13 @@ namespace UE::Audio::Insights
 			if (FilteredEntriesListView.IsValid())
 			{
 				FilteredEntriesListView->SetSelectionMode(ESelectionMode::Single);
+			}
+		}
+		else
+		{
+			if (AudioBusProvider.IsValid())
+			{
+				AudioBusProvider->RequestEntriesUpdate();
 			}
 		}
 

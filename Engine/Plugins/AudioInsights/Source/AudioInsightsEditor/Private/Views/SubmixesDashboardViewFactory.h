@@ -10,6 +10,8 @@ class USoundSubmix;
 
 namespace UE::Audio::Insights
 {
+	class FSoundSubmixProvider;
+
 	class FSubmixesDashboardViewFactory : public FTraceObjectTableDashboardViewFactory
 	{
 	public:
@@ -44,6 +46,7 @@ namespace UE::Audio::Insights
 
 		void HandleOnSubmixAssetListUpdated(const TWeakObjectPtr<UObject> InAsset);
 
+		TSharedPtr<FSoundSubmixProvider> SoundSubmixProvider;
 		TMap<const TWeakObjectPtr<USoundSubmix>, bool> SubmixCheckboxCheckedStates;
 	};
 } // namespace UE::Audio::Insights
