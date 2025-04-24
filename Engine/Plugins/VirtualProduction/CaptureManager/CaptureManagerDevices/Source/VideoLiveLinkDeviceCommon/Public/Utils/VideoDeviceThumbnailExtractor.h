@@ -3,6 +3,7 @@
 #pragma once
 #include "Math/Color.h"
 
+
 namespace UE::CaptureManager 
 {
 struct FMediaTextureSample;
@@ -13,4 +14,5 @@ public:
 	FVideoDeviceThumbnailExtractor();
 	TArray<FColor> ExtractThumbnail(FMediaTextureSample* Sample);
 };
+
 }

@@ -28,6 +28,26 @@ FTakeThumbnailData::FTakeThumbnailData(TArray<uint8> InThumbnailData)
 {
 }
 
+FTakeThumbnailData::FTakeThumbnailData(TArray<FColor> InDecompressedImageData, uint32 InWidth, uint32 InHeight, ERawImageFormat::Type InFormat)
+	: Thumbnail(TInPlaceType<FRawImage>(), MoveTemp(InDecompressedImageData), InWidth, InHeight, InFormat)
+{
+}
+
+void FTakeThumbnailData::operator=(FString InImagePath)
+{
+	Thumbnail.Set<FString>(MoveTemp(InImagePath));
+}
+
+void FTakeThumbnailData::operator=(TArray<uint8> InCompressedImageData)
+{
+	Thumbnail.Set<TArray<uint8>>(MoveTemp(InCompressedImageData));
+}
+
+void FTakeThumbnailData::operator=(FRawImage InRawImage)
+{
+	Thumbnail.Set<FRawImage>(MoveTemp(InRawImage));
+}
+
 TOptional<TArray<uint8>> FTakeThumbnailData::GetThumbnailData() const
 {
 	if (Thumbnail.IsType<FString>())
@@ -53,6 +73,16 @@ TOptional<FString> FTakeThumbnailData::GetThumbnailPath() const
 	if (Thumbnail.IsType<FString>())
 	{
 		return Thumbnail.Get<FString>();
+	}
+
+	return {};
+}
+
+TOptional<FTakeThumbnailData::FRawImage> FTakeThumbnailData::GetRawImage() const
+{
+	if (Thumbnail.IsType<FRawImage>())
+	{
+		return Thumbnail.Get<FRawImage>();
 	}
 
 	return {};

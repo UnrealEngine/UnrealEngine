@@ -9,18 +9,42 @@
 #include "Templates/ValueOrError.h"
 #include "Internationalization/Text.h"
 
+#include "Math/MathFwd.h"
+#include "ImageCore.h"
+
 /** Class for constructing take thumbnails and accessing thumbnail data. */
 class CAPTUREMANAGERTAKEMETADATA_API FTakeThumbnailData
 {
 public:
+
+	struct FRawImage
+	{
+		TArray<FColor> DecompressedImageData;
+		uint32 Width;
+		uint32 Height;
+		ERawImageFormat::Type Format;
+	};
+
 	/** Default thumbnail constructor. */
 	FTakeThumbnailData();
 
 	/** Construct thumbnail from file path. */
-	FTakeThumbnailData(FString InThumbnailPath);
+	FTakeThumbnailData(FString InImagePath);
 
 	/** Construct thumbnail from file data array. */
-	FTakeThumbnailData(TArray<uint8> InThumbnailData);
+	FTakeThumbnailData(TArray<uint8> InCompressedImageData);
+
+	/** Construct thumbnail from raw data array. */
+	FTakeThumbnailData(TArray<FColor> InDecompressedImageData, uint32 InWidth, uint32 InHeight, ERawImageFormat::Type InFormat);
+
+	/** Construct thumbnail from file path. */
+	void operator=(FString InImagePath);
+
+	/** Construct thumbnail from file data array. */
+	void operator=(TArray<uint8> InCompressedImageData);
+
+	/** Assign thumbnail from raw data array. */
+	void operator=(FRawImage InRawImage);
 
 	/** Get thumbnail. */
 	TOptional<TArray<uint8>> GetThumbnailData() const;
@@ -28,8 +52,12 @@ public:
 	/** Get thumbnail file path. */
 	TOptional<FString> GetThumbnailPath() const;
 
+	/** Get decompressed image. */
+	TOptional<FRawImage> GetRawImage() const;
+
 private:
-	using FThumbnail = TVariant<FEmptyVariantState, FString, TArray<uint8>>;
+
+	using FThumbnail = TVariant<FEmptyVariantState, FString, TArray<uint8>, FRawImage>;
 	FThumbnail Thumbnail;
 };
 

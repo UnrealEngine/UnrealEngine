@@ -39,6 +39,7 @@ FMediaRWManager& GetMediaRWManager()
 {
 	return FModuleManager::LoadModuleChecked<FCaptureManagerMediaRWModule>("CaptureManagerMediaRW").Get();
 }
+
 }
 
 const UMonoVideoLiveLinkDeviceSettings* UMonoVideoLiveLinkDevice::GetSettings() const
@@ -123,20 +124,15 @@ void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_U
 		RemoveAllTakes();
 
 		FString StoragePath = GetSettings()->TakeDirectory.Path;
-		int32 PathsInterrogatedCount = 0;
-		const int32 PathsToInterrogateInOneRun = 100000;
+		int32 DirectoriesInterrogatedCount = 0;
+		const int32 DirectoriesToInterrogateInOneRun = 200;
 	
 		TArray<FString> SupportedVideoFiles;
 		const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
 		{
-			if (++PathsInterrogatedCount > PathsToInterrogateInOneRun)
+			if (bInIsDirectory)
 			{
-				EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, FText::Format(LOCTEXT("MonoVideoDevice_ProceedWithTakesDiscovery", "Analyzed {0} paths in search for takes. Do you want to analyze {1} more?"), PathsToInterrogateInOneRun, PathsToInterrogateInOneRun));
-				if (Result == EAppReturnType::Ok)
-				{
-					PathsInterrogatedCount = 0;
-				}
-				else 
+				if (++DirectoriesInterrogatedCount > DirectoriesToInterrogateInOneRun)
 				{
 					return false;
 				}
@@ -292,10 +288,13 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 
 			if (ThumbnailRawColorData.Num() > 0)
 			{
-				TArray<uint8> ThumbnailData;
-				FImageUtils::ThumbnailCompressImageArray(Sample->Dimensions.X, Sample->Dimensions.Y, ThumbnailRawColorData, ThumbnailData);
+				FTakeThumbnailData::FRawImage RawImage;
+				RawImage.DecompressedImageData = MoveTemp(ThumbnailRawColorData);
+				RawImage.Width = Sample->Dimensions.X;
+				RawImage.Height = Sample->Dimensions.Y;
+				RawImage.Format = ERawImageFormat::BGRA8;
 
-				TakeMetadata.Thumbnail = ThumbnailData;
+				TakeMetadata.Thumbnail = MoveTemp(RawImage);
 			}
 		}
 	}

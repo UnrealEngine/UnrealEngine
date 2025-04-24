@@ -777,19 +777,27 @@ TArray<TStrongObjectPtr<UTakeVirtualAsset>> FTakesView::MakeTakeObjects(FGuid In
 TOptional<FTakeThumbnail> FTakesView::CreateThumbnail(const FTakeThumbnailData& InThumbnailData)
 {
 	TOptional<TArray<uint8>> ThumbnailRawDataOpt = InThumbnailData.GetThumbnailData();
+	TOptional<FTakeThumbnailData::FRawImage> ThumbnailRawImageOpt = InThumbnailData.GetRawImage();
 
-	if (!ThumbnailRawDataOpt.IsSet())
+	UTexture2D* PreviewImageTexture = nullptr; 
+	if (ThumbnailRawDataOpt.IsSet())
 	{
-		return {};
+		FImage Image;
+		TArray<uint8> ThumbnailRawData = MoveTemp(ThumbnailRawDataOpt.GetValue());
+		FImageUtils::DecompressImage(ThumbnailRawData.GetData(), ThumbnailRawData.Num(), Image);
+		Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+
+		PreviewImageTexture = FImageUtils::CreateTexture2DFromImage(Image);
+	}
+	else if (ThumbnailRawImageOpt.IsSet())
+	{
+		FTakeThumbnailData::FRawImage RawImage = MoveTemp(ThumbnailRawImageOpt.GetValue());
+
+		FImageView ImageView(RawImage.DecompressedImageData.GetData(), RawImage.Width, RawImage.Height);
+
+		PreviewImageTexture = FImageUtils::CreateTexture2DFromImage(ImageView);
 	}
 
-	TArray<uint8> ThumbnailRawData = MoveTemp(ThumbnailRawDataOpt.GetValue());
-
-	FImage Image;
-	FImageUtils::DecompressImage(ThumbnailRawData.GetData(), ThumbnailRawData.Num(), Image);
-	Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
-
-	UTexture2D* PreviewImageTexture = FImageUtils::CreateTexture2DFromImage(Image);
 	if (!PreviewImageTexture)
 	{
 		return {};

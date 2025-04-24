@@ -12,6 +12,7 @@ public class VideoLiveLinkDeviceCommon : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
+			"ImageCore",
 			"Core"
 		});
 

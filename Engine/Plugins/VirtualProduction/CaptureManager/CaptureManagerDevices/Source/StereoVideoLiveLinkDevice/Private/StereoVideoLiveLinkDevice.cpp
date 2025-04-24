@@ -190,24 +190,18 @@ TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveL
 {
 	TMap<FString, FTakeWithComponents> TakesWithComponentsCandidates;
 
-	int32 PathsInterrogatedCount = 0;
-	const int32 PathsToInterrogateInOneRun = 100000;
+	int32 DirectoriesInterrogatedCount = 0;
+	const int32 DirectoriesToInterrogateInOneRun = 200;
 
 	const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InPath, bool bInIsDirectory)
 		{
-			if (++PathsInterrogatedCount > PathsToInterrogateInOneRun)
+			if (bInIsDirectory)
 			{
-				EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, FText::Format(LOCTEXT("StereoVideoDevice_ProceedWithTakesDiscovery", "Analyzed {0} paths in search for takes. Do you want to analyze {1} more?"), PathsToInterrogateInOneRun, PathsToInterrogateInOneRun));
-				if (Result == EAppReturnType::Ok)
-				{
-					PathsInterrogatedCount = 0;
-				}
-				else
+				if (++DirectoriesInterrogatedCount > DirectoriesToInterrogateInOneRun)
 				{
 					return false;
 				}
 			}
-
 
 			FString Extension = FPaths::GetExtension(InPath);
 			if (UE::StereoVideoLiveLinkDevice::Private::SupportedVideoExtensions.Contains(Extension))
@@ -508,11 +502,15 @@ TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FT
 
 						TArray<FColor> ThumbnailRawColorData = ThumbnailExtractor.ExtractThumbnail(Sample);
 
-						if (ThumbnailRawColorData.Num() > 0) {
-							TArray<uint8> ThumbnailData;
-							FImageUtils::ThumbnailCompressImageArray(Sample->Dimensions.X, Sample->Dimensions.Y, ThumbnailRawColorData, ThumbnailData);
+						if (ThumbnailRawColorData.Num() > 0) 
+						{
+							FTakeThumbnailData::FRawImage RawImage;
+							RawImage.DecompressedImageData = MoveTemp(ThumbnailRawColorData);
+							RawImage.Width = Sample->Dimensions.X;
+							RawImage.Height = Sample->Dimensions.Y;
+							RawImage.Format = ERawImageFormat::BGRA8;
 
-							TakeMetadata.Thumbnail = ThumbnailData;
+							TakeMetadata.Thumbnail = MoveTemp(RawImage);
 						}
 					}
 				}
@@ -552,11 +550,12 @@ TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FT
 
 							Video.Path = TakeComponent.Path;
 							{
-								TObjectPtr<class UTexture2D> Texture = FImageUtils::ImportFileAsTexture2D(InPath);
-								if (Texture)
+								FImage Image;
+								FImageUtils::LoadImage(InPath, Image);
+								if (Image.IsImageInfoValid())
 								{
-									Video.FrameWidth = Texture->GetSizeX();
-									Video.FrameHeight = Texture->GetSizeY();
+									Video.FrameWidth = Image.SizeX;
+									Video.FrameHeight = Image.SizeY;
 								}
 							}
 						}

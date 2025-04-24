@@ -47,13 +47,6 @@ public:
 private:
 
 	GUID GetEncoderGuidBasedOnFormat(const FString& InFormat);
-
-	// Scaling from 16-235 range to 0-255 range
-	TArray<uint8> ConvertYUVToMono(const UE::CaptureManager::FMediaTextureSample* InSample, bool InScaleRange = true); // Any YUV to Mono
-	TArray<uint8> ConvertYUY2ToMono(const UE::CaptureManager::FMediaTextureSample* InSample, bool InScaleRange = true);
-	TArray<uint8> ConvertI420ToBGRA(const UE::CaptureManager::FMediaTextureSample* InSample);
-	TArray<uint8> ConvertNV12ToBGRA(const UE::CaptureManager::FMediaTextureSample* InSample);
-	TArray<uint8> ConvertYUY2ToBGRA(const UE::CaptureManager::FMediaTextureSample* InSample);
 	FString CreateFrameFileName();
 
 	TComPtr<IWICImagingFactory> WindowsImagingFactory;
