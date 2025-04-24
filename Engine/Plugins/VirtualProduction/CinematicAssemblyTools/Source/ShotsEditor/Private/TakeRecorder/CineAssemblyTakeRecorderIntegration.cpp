@@ -35,6 +35,12 @@ void FCineAssemblyTakeRecorderIntegration::OnRecordingInitialized(UTakeRecorder*
 
 		if (UCineAssembly* Assembly = Cast<UCineAssembly>(TakeRecorder->GetSequence()))
 		{
+			FString AssemblyName;
+			Assembly->GetName(AssemblyName);
+
+			Assembly->AssemblyName.Template = AssemblyName;
+			Assembly->AssemblyName.Resolved = FText::FromString(AssemblyName);
+
 			Assembly->Level = FSoftObjectPath(TakesUtils::DiscoverSourceWorld());
 
 			// Reset the assembly's playback range, since it was initialized to some default value when it was created, but we do not know what its final range will be until we finish recording.

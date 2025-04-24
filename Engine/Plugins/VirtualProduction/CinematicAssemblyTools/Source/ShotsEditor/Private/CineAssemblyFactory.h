@@ -26,6 +26,10 @@ protected:
 	// End UFactory Interface
 
 private:
+	/** Utility function that evaluates the input string with the naming tokens subsystem and returns the resolved string */
+	FString ResolveTokenString(const FString& TemplateString);
+
+private:
 	/** Transient CineAssembly that will be configured by the user and used as a template for the actual asset created by this factory */
 	UCineAssembly* CineAssemblyToConfigure;
 };

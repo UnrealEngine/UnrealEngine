@@ -87,6 +87,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FString DefaultAssemblyName;
 
+	/** 
+	 * The default path to use when creating assemblies from this schema
+	 * When an assembly asset is created, this path will be appended to path where the asset would normally have been created.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FString DefaultAssemblyPath;
+
 	/** The thumbnail image to use for this schema and assemblies built from this schema */
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TObjectPtr<UTexture2D> ThumbnailImage;

@@ -4,8 +4,10 @@
 
 #include "AssetToolsModule.h"
 #include "CineAssemblyNamingTokens.h"
+#include "ContentBrowserModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneToolsProjectSettings.h"
@@ -32,15 +34,28 @@ bool UCineAssemblyFactory::CanCreateNew() const
 
 UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
 	if (CineAssemblyToConfigure)
 	{
+		if (const UCineAssemblySchema* Schema = CineAssemblyToConfigure->GetSchema())
+		{
+			if (!Schema->DefaultAssemblyPath.IsEmpty())
+			{
+				const FString ResolvedString = ResolveTokenString(Schema->DefaultAssemblyPath);
+
+				// Change the outer package to include the DefaultAssemblyPath
+				const FString PackageName = FPaths::GetPath(InParent->GetPathName()) / ResolvedString / Name.ToString();
+				InParent = CreatePackage(*PackageName);
+			}
+		}
+
 		// Update the name, outer package, and flags of the configuration asset to no longer be transient
 		CineAssemblyToConfigure->Rename(*Name.ToString(), InParent);
 		CineAssemblyToConfigure->SetFlags(Flags);
 		CineAssemblyToConfigure->ClearFlags(RF_Transient);
 
 		// Unregister the temporary default name that we registered earlier for this schema instance
-		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 		AssetTools.UnregisterDefaultAssetNameForClass(UCineAssembly::StaticClass());
 	}
 	else
@@ -58,6 +73,10 @@ UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 	CineAssemblyToConfigure->GetMovieScene()->SetPlaybackRange((MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
 
 	CineAssemblyToConfigure->CreateSubAssemblies();
+
+	// Refresh the content browser to make sure the original asset tile is not visible (since it may have been moved to the schema's DefaultAssemblyPath)
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+	ContentBrowser.SetSelectedPaths({ ContentBrowser.GetCurrentPath().GetInternalPathString() }, true);
 
 	return CineAssemblyToConfigure;
 }
@@ -86,6 +105,21 @@ bool UCineAssemblyFactory::ConfigureProperties()
 	// After FactoryCreateNew() is finished, we will unregister this default name override. 
 	if (!CineAssemblyToConfigure->AssemblyName.Template.IsEmpty())
 	{
+		const FString ResolvedString = ResolveTokenString(CineAssemblyToConfigure->AssemblyName.Template);
+		CineAssemblyToConfigure->AssemblyName.Resolved = FText::FromString(ResolvedString);
+
+		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		AssetTools.RegisterDefaultAssetNameForClass(UCineAssembly::StaticClass(), ResolvedString);
+	}
+
+	return true;
+}
+
+FString UCineAssemblyFactory::ResolveTokenString(const FString& TemplateString)
+{
+	FString ResolvedString;
+	if (CineAssemblyToConfigure)
+	{
 		// Add the cine assembly being created to the naming token context
 		UCineAssemblyNamingTokensContext* NamingTokenContext = NewObject<UCineAssemblyNamingTokensContext>();
 		NamingTokenContext->Assembly = CineAssemblyToConfigure;
@@ -94,15 +128,12 @@ bool UCineAssemblyFactory::ConfigureProperties()
 		FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
 
 		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(CineAssemblyToConfigure->AssemblyName.Template, FilterArgs, { NamingTokenContext });
+		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(TemplateString, FilterArgs, { NamingTokenContext });
 
-		CineAssemblyToConfigure->AssemblyName.Resolved = Result.EvaluatedText;
-
-		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterDefaultAssetNameForClass(UCineAssembly::StaticClass(), CineAssemblyToConfigure->AssemblyName.Resolved.ToString());
+		ResolvedString = Result.EvaluatedText.ToString();
 	}
 
-	return true;
+	return ResolvedString;
 }
 
 #undef LOCTEXT_NAMESPACE

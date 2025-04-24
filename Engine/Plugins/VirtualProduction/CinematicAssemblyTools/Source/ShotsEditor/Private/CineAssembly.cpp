@@ -117,7 +117,11 @@ void UCineAssembly::CreateSubAssemblies()
 
 	// Get the path where the top-level assembly will be created so we can create other assets relative to it
 	const FAssetData AssemblyAssetData = FAssetData(this);
-	const FString PackagePath = AssemblyAssetData.PackagePath.ToString();
+	FString PackagePath = AssemblyAssetData.PackagePath.ToString();
+
+	// Remove the default assembly path from the top-level assembly's package path to get back to the "root" path for the schema's folder hierarchy
+	FNamingTokenResultData DefaultAssemblyPathResult = NamingTokensSubsystem->EvaluateTokenString(BaseSchema->DefaultAssemblyPath, FilterArgs, { NamingTokenContext });
+	PackagePath = PackagePath.Replace(*DefaultAssemblyPathResult.EvaluatedText.ToString(), TEXT(""));
 
 	// Create the default folders for this assembly, based on the schema
 	for (FTemplateString& FolderPath : DefaultFolderNames)

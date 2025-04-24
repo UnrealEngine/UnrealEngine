@@ -196,11 +196,22 @@ void UProductionFunctionLibrary::RenameAssembly(UCineAssembly* Assembly)
 
 	Assembly->AssemblyName.Resolved = Result.EvaluatedText;
 
+	// Resolve the default assembly path from teh schema, which will be added to the new desired package path
+	FString DefaultAssemblyPath;
+	if (const UCineAssemblySchema* Schema = Assembly->GetSchema())
+	{
+		if (!Schema->DefaultAssemblyPath.IsEmpty())
+		{
+			Result = NamingTokensSubsystem->EvaluateTokenString(Schema->DefaultAssemblyPath, FilterArgs, { NamingTokenContext });
+			DefaultAssemblyPath = Result.EvaluatedText.ToString();
+		}
+	}
+
 	// We now need to rename the asset (which was originally created with a default name) to the resolved default assembly name
 	const FSoftObjectPath OldObjectPath = FSoftObjectPath(Assembly);
 
 	// Ensure that the resolved assembly name is actually unique
-	const FString DesiredPackageName = FPaths::GetPath(Assembly->GetPathName()) / Assembly->AssemblyName.Resolved.ToString();
+	const FString DesiredPackageName = FPaths::GetPath(Assembly->GetPathName()) / DefaultAssemblyPath / Assembly->AssemblyName.Resolved.ToString();
 
 	FString UniquePackageName;
 	FString UniqueAssetName;

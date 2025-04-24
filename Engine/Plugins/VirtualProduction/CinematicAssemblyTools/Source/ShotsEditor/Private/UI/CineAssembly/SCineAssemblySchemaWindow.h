@@ -248,6 +248,9 @@ private:
 	/** The root item in the tree view */
 	TSharedPtr<FSchemaTreeItem> RootItem;
 
+	/** An item representing where the top-level assembly should be created */
+	TSharedPtr<FSchemaTreeItem> TopLevelAssemblyItem;
+
 	/** The tree view of content folders and assets for this schema */
 	TSharedPtr<STreeView<TSharedPtr<FSchemaTreeItem>>> TreeView;
 

@@ -795,7 +795,7 @@ TSharedPtr<SWidget> SCineAssemblySchemaWindow::MakeContentTreeContextMenu()
 			);
 		}
 
-		if (SelectedTreeItem != RootItem)
+		if ((SelectedTreeItem != RootItem) && (SelectedTreeItem != TopLevelAssemblyItem))
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("RenameAction", "Rename"),
@@ -836,7 +836,7 @@ FReply SCineAssemblySchemaWindow::OnTreeViewKeyDown(const FGeometry& MyGeometry,
 		if (SelectedItems.Num() == 1)
 		{
 			const TSharedPtr<FSchemaTreeItem>& SelectedItem = SelectedItems[0];
-			if (SelectedItem != RootItem)
+			if ((SelectedItem != RootItem) && (SelectedItem != TopLevelAssemblyItem))
 			{
 				DeleteTreeItem(SelectedItem);
 			}
@@ -887,6 +887,18 @@ void SCineAssemblySchemaWindow::InitializeContentTree()
 
 	AddItemsToTree(SchemaToConfigure->FoldersToCreate, FSchemaTreeItem::EItemType::Folder);
 	AddItemsToTree(SchemaToConfigure->SubsequencesToCreate, FSchemaTreeItem::EItemType::Asset);
+
+	// Add the top-level assembly node
+	TSharedPtr<FSchemaTreeItem> ParentItem = FindItemAtPathRecursive(RootItem, SchemaToConfigure->DefaultAssemblyPath);
+	if (ParentItem)
+	{
+		TopLevelAssemblyItem = MakeShared<FSchemaTreeItem>();
+		TopLevelAssemblyItem->Type = FSchemaTreeItem::EItemType::Asset;
+		TopLevelAssemblyItem->Path = TEXT("{assembly}");
+		TopLevelAssemblyItem->Parent = ParentItem;
+
+		ParentItem->ChildAssets.Add(TopLevelAssemblyItem);
+	}
 }
 
 void SCineAssemblySchemaWindow::ExpandTreeRecursive(TSharedPtr<FSchemaTreeItem> TreeItem) const
@@ -912,7 +924,10 @@ void SCineAssemblySchemaWindow::GetAssetListRecursive(TSharedPtr<FSchemaTreeItem
 {
 	for (const TSharedPtr<FSchemaTreeItem>& Asset : TreeItem->ChildAssets)
 	{
-		AssetPathList.Add(Asset->Path);
+		if (Asset != TopLevelAssemblyItem)
+		{
+			AssetPathList.Add(Asset->Path);
+		}
 	}
 
 	for (const TSharedPtr<FSchemaTreeItem>& Child : TreeItem->ChildFolders)
@@ -1114,6 +1129,9 @@ void SCineAssemblySchemaWindow::OnSchemaWindowClosed(const TSharedRef<SWindow>& 
 	{
 		CineAssemblyNamingTokens->AddMetadataToken(MetadataDesc.Key);
 	}
+
+	// Set the path of the top-level assembly
+	SchemaToConfigure->DefaultAssemblyPath = TopLevelAssemblyItem->Parent->Path;
 
 	// Update the schema's folder list
 	const TArray<FString> CachedFolderList = SchemaToConfigure->FoldersToCreate;
