@@ -14,6 +14,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "DistanceFieldAtlas.h"
 #include "MeshCardBuild.h"
+#include "AI/Navigation/NavCollisionBase.h"
 #include "SceneInterface.h"
 
 #if WITH_EDITOR
@@ -418,6 +419,15 @@ void UStaticMesh::BeginBuildInternal(FStaticMeshBuildContext* Context)
 	// Ensure we have a bodysetup.
 	CreateBodySetup();
 	check(GetBodySetup() != nullptr);
+	
+	// Make sure the object is created on the game-thread before going async
+	if (bHasNavigationData && GetBodySetup() != nullptr)
+	{
+		if (GetNavCollision() == nullptr)
+		{
+			SetNavCollision(UNavCollisionBase::ConstructNew(*this));
+		}
+	}
 
 	// Release the static mesh's resources.
 	ReleaseResources();
@@ -520,6 +530,9 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 	// TODO_STATICMESH: Not necessary any longer?
 	GetBodySetup()->InvalidatePhysicsData();
 	GetBodySetup()->CreatePhysicsMeshes();
+
+	// Update nav collision 
+	CreateNavCollision(/*bIsUpdate=*/true);
 
 	// Compare the derived data keys to see if renderable mesh data has actually changed.
 	check(GetRenderData());
@@ -644,11 +657,10 @@ void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAff
 		InitResources();
 	}
 
-
 	for (IStaticMeshComponent* Component : InAffectedComponents)
 	{
-		Component->OnMeshRebuild(bHasRenderDataChanged);			
-	}	
+		Component->OnMeshRebuild(bHasRenderDataChanged);
+	}
 
 	// If extended bounds were already calculated in the PreBuild step and are unlocked, 
 	// we will only validate here to avoid modifying the value while another thread could read it.
@@ -671,9 +683,6 @@ void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAff
 			UE_LOG(LogStaticMesh, Warning, TEXT("The difference between RenderData Bounds (%s) and MeshDescription Bounds (%s) is significative for %s"), *RenderBounds.ToString(), *CachedBounds.ToString(), *GetFullName());
 		}
 	}
-
-	// Update nav collision 
-	CreateNavCollision(/*bIsUpdate=*/true);
 
 #if WITH_EDITORONLY_DATA
 	// We can ditch the assembly references now
