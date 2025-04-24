@@ -382,6 +382,16 @@ namespace EpicGames.Core
 		public static EventId Horde_BlobRead { get; } = new EventId(1002);
 
 		/// <summary>
+		/// Event used to supporess the logging from the Horde build health service, regardless of log level
+		/// </summary>
+		public static EventId Horde_BuildHealth_Ignore { get; } = new EventId(1003);
+
+		/// <summary>
+		/// Maximum code for Horde events. Add new events in the 1000-1099 range.
+		/// </summary>
+		public static EventId Horde_Max { get; } = new EventId(1099);
+
+		/// <summary>
 		/// An event while running zen cli
 		/// </summary>
 		public static EventId ZenCli { get; } = new EventId(1100);

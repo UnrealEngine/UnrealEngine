@@ -519,7 +519,7 @@ namespace JobDriver.Execution
 
 				if (stepCancellationToken.IsCancellationRequested && IsCancellationException(ex))
 				{
-					stepLogger.LogError("The step was intentionally cancelled");
+					stepLogger.LogError(KnownLogEvents.Horde_BuildHealth_Ignore, "The step was intentionally cancelled");
 					return (JobStepOutcome.Failure, JobStepState.Aborted);
 				}
 
