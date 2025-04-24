@@ -1066,7 +1066,7 @@ void FStreamingManager::FilterRequests()
 			// When the priority changes, we need to create tile ranges based on the currently set bets in RequestedTilesInCurrentPriority.
 			if (Priority != PrevPriority)
 			{
-				MakeTileRanges(Priority);
+				MakeTileRanges(PrevPriority);
 				RequestedTilesInCurrentPriority.SetRange(0, NumTiles, false);
 			}
 			PrevPriority = Priority;
