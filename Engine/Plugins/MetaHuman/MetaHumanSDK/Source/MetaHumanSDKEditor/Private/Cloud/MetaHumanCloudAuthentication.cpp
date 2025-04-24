@@ -112,7 +112,7 @@ namespace UE::MetaHuman::Authentication
 		}
 	}
 
-	void EOS_CALL DeletePeristentCompletedCallbackFn(const EOS_Auth_DeletePersistentAuthCallbackInfo*)
+	void EOS_CALL DeletePersistentCompletedCallbackFn(const EOS_Auth_DeletePersistentAuthCallbackInfo*)
 	{
 		/*NOP*/
 	}
@@ -259,7 +259,7 @@ namespace UE::MetaHuman::Authentication
 			// And if we've also logged in with account portal (we need both to properly clean things up)
 			EOS_Auth_DeletePersistentAuthOptions LogoutPersistentOptions = {};
 			LogoutPersistentOptions.ApiVersion = EOS_AUTH_DELETEPERSISTENTAUTH_API_LATEST;
-			EOS_Auth_DeletePersistentAuth(AuthHandle, &LogoutPersistentOptions, reinterpret_cast<void*>(this), DeletePeristentCompletedCallbackFn);
+			EOS_Auth_DeletePersistentAuth(AuthHandle, &LogoutPersistentOptions, reinterpret_cast<void*>(this), DeletePersistentCompletedCallbackFn);
 		}
 	}
 
@@ -322,7 +322,7 @@ namespace UE::MetaHuman::Authentication
 		}
 		else
 		{
-			OnLoginCompleteDelegate.ExecuteIfBound(OuterClient.ToSharedRef());
+			OnCheckLoggedInCompletedDelegate.ExecuteIfBound(true);
 		}
 	}
 

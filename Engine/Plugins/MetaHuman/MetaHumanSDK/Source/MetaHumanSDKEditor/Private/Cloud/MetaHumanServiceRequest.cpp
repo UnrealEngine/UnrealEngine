@@ -80,11 +80,14 @@ namespace UE::MetaHuman
 			const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
 			AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
 
+#if 0
+			// it's a minor speedup doing this on initialisation but it causes warnings which adds noise to automated tests so disable for now
 			bAuthBusy = true;
 			AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([](bool bUserLoggedIn)
 				{
 					CompleteLogin(bUserLoggedIn);
 				}));
+#endif
 		}
 
 		void CheckHasLoggedInUserAsync(FOnCheckHasLoggedInUserCompleteDelegate&& OnCheckHasLoggedInUserCompleteDelegate)
@@ -97,18 +100,13 @@ namespace UE::MetaHuman
 					{
 						FPlatformProcess::Sleep(0.25f);
 					}
-					OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn.Load());
-					bAuthBusy = false;
-#if 0
 					// this is very defensive; it is *possible* that bLoggedIn could be set to a value that is no longer corresponding to the true log in state (if a token has expired, for example) so we 
 					// can't rely on that cached value
-					bAuthBusy = true;
 					AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([OnCheckHasLoggedInUserCompleteDelegate](bool bUserLoggedIn)
 						{
 							CompleteLogin(bUserLoggedIn);
 							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn.Load());
 						}));
-#endif
 				});
 		}
 

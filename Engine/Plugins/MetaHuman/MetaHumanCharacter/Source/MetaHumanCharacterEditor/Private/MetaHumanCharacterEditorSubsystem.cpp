@@ -2325,6 +2325,11 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 	}
 }
 
+namespace
+{
+	const FText UserAuthorizationMessage = LOCTEXT("DownloadFailedMessage", "User needs to be logged in; please request an autorig before downloading textures");
+}
+
 void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey)
 {
 	check(CharacterCloudRequests.Contains(InCharacterKey));
@@ -2332,10 +2337,18 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed(E
 
 	FMetaHumanCharacterEditorCloudRequests& CloudRequests = CharacterCloudRequests[InCharacterKey];
 
-	FSlateNotificationManager::Get().CancelProgressNotification(CloudRequests.TextureSynthesisProgressHandle);
-
-	const FText Message = FText::Format(LOCTEXT("DownloadFailedMessage", "Download of high resolution face textures failed with code '{0}'"), UEnum::GetDisplayValueAsText(InResult));
+	FText Message;
+	if (InResult != EMetaHumanServiceRequestResult::Unauthorized)
+	{
+		Message = FText::Format(LOCTEXT("DownloadFailedMessage", "Download of high resolution face textures failed with code '{0}'"), UEnum::GetDisplayValueAsText(InResult));
+	}
+	else
+	{
+		Message = UserAuthorizationMessage;
+	}
 	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Fail);
+
+	FSlateNotificationManager::Get().CancelProgressNotification(CloudRequests.TextureSynthesisProgressHandle);
 
 	// always try to stop the "spinner"
 	if (TSharedPtr<SNotificationItem> TextureSynthesisNotificationItem = CloudRequests.TextureSynthesisNotificationItem.Pin())
@@ -2440,7 +2453,16 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestFail
 
 	FSlateNotificationManager::Get().CancelProgressNotification(CloudRequests.BodyTextureProgressHandle);
 
-	const FText Message = FText::Format(LOCTEXT("DownloadBodyFailedMessage", "Download of high resolution body textures failed with code '{0}'"), UEnum::GetDisplayValueAsText(InResult));
+	FText Message;
+	if (InResult != EMetaHumanServiceRequestResult::Unauthorized)
+	{
+		Message = FText::Format(LOCTEXT("DownloadBodyFailedMessage", "Download of high resolution body textures failed with code '{0}'"), UEnum::GetDisplayValueAsText(InResult));
+	}
+	else
+	{
+		Message = UserAuthorizationMessage;
+	}
+
 	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Fail);
 
 	// always try to stop the "spinner"
