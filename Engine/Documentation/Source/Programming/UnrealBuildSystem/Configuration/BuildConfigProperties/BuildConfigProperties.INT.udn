@@ -59,6 +59,8 @@ $ UndefinedIdentifierWarningLevel : Indicates what warning/error level to treat 
 
 $ SwitchUnhandledEnumeratorWarningLevel : Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values. MSVC - 4061 - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4061 44061 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wswitch-enum
 
+$ DeprecationWarningLevel : Indicates what warning/error level to treat usages of functions, methods, or variables, that are marked as deprecated. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-declarations
+
 $ PCHPerformanceIssueWarningLevel : Indicates what warning/error level to treat potential PCH performance issues.
 
 $ ModuleUnsupportedWarningLevel : How to treat module unsupported validation messages
@@ -72,8 +74,6 @@ $ ModuleIncludePrivateWarningLevel : How to treat private module include path va
 $ ModuleIncludeSubdirectoryWarningLevel : How to treat unnecessary module sub-directory include path validation messages
 
 $ DefaultWarningLevel : Default treatment of uncategorized warnings
-
-$ DeprecationWarningLevel : Level to report deprecation warnings as errors
 
 $ bShowIncludes : Print out files that are included by each source file
 
