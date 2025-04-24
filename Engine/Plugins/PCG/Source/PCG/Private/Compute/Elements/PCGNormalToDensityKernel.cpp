@@ -52,7 +52,7 @@ int UPCGNormalToDensityKernel::ComputeThreadCount(const UPCGDataBinding* InBindi
 }
 
 #if WITH_EDITOR
-FString UPCGNormalToDensityKernel::GetCookedSource(const UPCGComputeGraph* InComputeGraph) const
+FString UPCGNormalToDensityKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
 {
 	FString TemplateFile;
 	ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGNormalToDensity.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));

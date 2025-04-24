@@ -85,7 +85,7 @@ bool UPCGDataNumKernel::IsKernelDataValid(FPCGContext* InContext) const
 }
 
 #if WITH_EDITOR
-FString UPCGDataNumKernel::GetCookedSource(const UPCGComputeGraph* InComputeGraph) const
+FString UPCGDataNumKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
 {
 	FString DataNumFile;
 	ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/BuiltInKernels/PCGDataNum.usf"), EShaderPlatform::SP_PCD3D_SM5, &DataNumFile, nullptr));

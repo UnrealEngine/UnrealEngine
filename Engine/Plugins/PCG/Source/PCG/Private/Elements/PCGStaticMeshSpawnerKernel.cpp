@@ -116,7 +116,7 @@ int UPCGStaticMeshSpawnerKernel::ComputeThreadCount(const UPCGDataBinding* InBin
 }
 
 #if WITH_EDITOR
-FString UPCGStaticMeshSpawnerKernel::GetCookedSource(const UPCGComputeGraph* InComputeGraph) const
+FString UPCGStaticMeshSpawnerKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
 {
 	FString TemplateFile;
 	ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGStaticMeshSpawner.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));

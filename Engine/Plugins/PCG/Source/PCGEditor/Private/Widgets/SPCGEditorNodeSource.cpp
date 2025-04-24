@@ -21,7 +21,7 @@ SPCGEditorNodeSource::SPCGEditorNodeSource()
 {
 }
 
-void SPCGEditorNodeSource::Construct(const FArguments& InArgs, TSharedPtr<FPCGEditor> InPCGEditor)
+void SPCGEditorNodeSource::Construct(const FArguments& InArgs)
 {
 	SExpandableArea::FArguments ExpandableAreaArgs;
 	ExpandableAreaArgs.AreaTitleFont(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"));

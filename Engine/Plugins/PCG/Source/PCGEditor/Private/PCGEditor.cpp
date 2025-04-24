@@ -2931,7 +2931,7 @@ TSharedRef<SPCGEditorGraphLogView> FPCGEditor::CreateLogWidget()
 
 TSharedRef<SPCGEditorNodeSource> FPCGEditor::CreateNodeSourceWidget()
 {
-	return SNew(SPCGEditorNodeSource, SharedThis(this));
+	return SNew(SPCGEditorNodeSource);
 }
 
 TSharedRef<SPCGEditorGraphUserParametersView> FPCGEditor::CreateGraphParamsWidget()

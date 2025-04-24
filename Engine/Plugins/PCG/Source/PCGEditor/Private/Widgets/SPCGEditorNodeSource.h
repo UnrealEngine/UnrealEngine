@@ -24,7 +24,7 @@ public:
 
 	SPCGEditorNodeSource();
 
-	void Construct(const FArguments& InArgs, TSharedPtr<FPCGEditor> InPCGEditor);
+	void Construct(const FArguments& InArgs);
 
 	void SetTextProviderObject(UObject* InProviderObject);
 	const UObject* GetTextProviderObject() const { return ShaderTextProviderObject.IsValid() ? ShaderTextProviderObject.Get() : nullptr; }

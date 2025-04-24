@@ -8,6 +8,7 @@
 
 class FPCGGraphCompiler;
 class UPCGComputeGraph;
+struct FPCGKernelAttributeTable;
 
 /** Current context/state used during compilation of GPU graphs. */
 struct FPCGGPUCompilationContext
@@ -64,6 +65,9 @@ struct FPCGGPUCompilationContext
 	FPCGGraphCompiler& GetGraphCompiler() { return GraphCompiler; }
 	TArray<TObjectPtr<UPCGComputeGraph>>& GetCompiledComputeGraphs() { return CompiledComputeGraphs; }
 
+	const FPCGKernelAttributeTable* GetStaticAttributeTable() { return StaticAttributeTable; }
+	void SetStaticAttributeTable(const FPCGKernelAttributeTable* InStaticAttributeTable) { StaticAttributeTable = InStaticAttributeTable; }
+
 	/** Returns the index of the newly added compute graph. */
 	int32 AddCompiledComputeGraph(TObjectPtr<UPCGComputeGraph> NewComputeGraph) { return CompiledComputeGraphs.Add(NewComputeGraph); }
 
@@ -74,6 +78,9 @@ private:
 
 	FPCGGraphCompiler& GraphCompiler;
 	TArray<TObjectPtr<UPCGComputeGraph>> CompiledComputeGraphs;
+
+	/** Attribute table of the currently compiling compute graph. */
+	const FPCGKernelAttributeTable* StaticAttributeTable = nullptr;
 };
 
 #endif // WITH_EDITOR

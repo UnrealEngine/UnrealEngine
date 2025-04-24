@@ -5,7 +5,6 @@
 #include "ComputeFramework/ComputeKernel.h"
 #include "Compute/PCGComputeCommon.h"
 
-#include "ComputeFramework/ComputeGraph.h"
 #include "UObject/ObjectKey.h"
 
 #include "PCGComputeKernel.generated.h"
@@ -19,6 +18,8 @@ struct FPCGGPUCompilationContext;
 struct FPCGKernelAttributeKey;
 struct FPCGPinProperties;
 struct FPCGPinPropertiesGPU;
+
+class UComputeDataInterface;
 
 UENUM()
 enum class EPCGKernelLogVerbosity
@@ -81,7 +82,7 @@ public:
 
 #if WITH_EDITOR
 	/** Produces the node specific portion of kernel shader source text, including the main entry point. */
-	virtual FString GetCookedSource(const UPCGComputeGraph* InComputeGraph) const PURE_VIRTUAL(UPCGComputeKernel::GetCookedSource, return {};);
+	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const PURE_VIRTUAL(UPCGComputeKernel::GetCookedSource, return {};);
 
 	/** Get the name of the main kernel function in the source. This name is also displayed in GPU profile scopes. */
 	virtual FString GetEntryPoint() const PURE_VIRTUAL(UPCGComputeKernel::GetEntryPoint, return TEXT("Main"););
@@ -102,7 +103,7 @@ public:
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const PURE_VIRTUAL(UPCGComputeKernel::ComputeOutputBindingDataDesc, return {};);
 
 	/** Compute how many threads should be dispatched to execute this node on the GPU. */
-	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const PURE_VIRTUAL(UPCGComputeKernel::GetCookedSource, return 0;);
+	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const PURE_VIRTUAL(UPCGComputeKernel::ComputeThreadCount, return 0;);
 
 	/** Get any data labels that are used statically by this node. */
 	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const {}

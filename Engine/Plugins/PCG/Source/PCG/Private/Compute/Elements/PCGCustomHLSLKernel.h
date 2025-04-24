@@ -92,11 +92,20 @@ struct FPCGCustomHLSLAttributeInfos
 	TArray<FPCGCustomHLSLAttributeInfo> Infos;
 };
 
+// @todo_pcg: It would be ideal someday for parsed source to be editor only. Unfortunately not possible right now because we need to validate the parsed attribute functions during execution.
 /** Holds the results of parsing for some HLSL source. */
 USTRUCT()
 struct FPCGCustomHLSLParsedSource
 {
 	GENERATED_BODY()
+
+	FPCGCustomHLSLParsedSource() = default;
+
+#if WITH_EDITOR
+	FPCGCustomHLSLParsedSource(const FString& InSource)
+		: Source(InSource)
+	{}
+#endif
 
 	UPROPERTY()
 	TArray<FPCGParsedAttributeFunction> AttributeFunctions;
@@ -141,7 +150,7 @@ public:
 	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 #if WITH_EDITOR
-	virtual FString GetCookedSource(const UPCGComputeGraph* InComputeGraph) const override;
+	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
 	virtual FString GetEntryPoint() const override { return EntryPoint; }
 #endif
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
@@ -160,13 +169,14 @@ protected:
 
 	void InitEntryPoint();
 	void ParseShaderSource();
+	void CreateParsedSources();
 	void CollectDataLabels(const FPCGCustomHLSLParsedSource& InParsedSource);
-
 	bool ValidateShaderSource(TArray<FPCGKernelLogEntry>& OutLogEntries) const;
 	bool AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& OutLogEntries) const;
 
 	/** Apply any code gen/transformations/expansions to the shader source. */
-	virtual void ProcessShaderSource(const UPCGComputeGraph* InComputeGraph, FString& OutShaderSource, FString& OutShaderFunctions) const;
+	virtual FString ProcessShaderSource(FPCGGPUCompilationContext& InOutContext, const FPCGCustomHLSLParsedSource& InParsedSource) const;
+	virtual FString ProcessAdditionalShaderSources(FPCGGPUCompilationContext& InOutContext) const;
 #endif
 
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
@@ -186,12 +196,8 @@ public:
 #endif
 
 protected:
-	// @todo_pcg: To support additional external sources, we should probably have an array/map of parsed sources instead.
 	UPROPERTY()
-	FPCGCustomHLSLParsedSource ParsedSource;
-
-	UPROPERTY()
-	FPCGCustomHLSLParsedSource ParsedFunctions;
+	TArray<FPCGCustomHLSLParsedSource> ParsedSources;
 
 	UPROPERTY()
 	TArray<FPCGKernelAttributeKey> KernelAttributeKeys;

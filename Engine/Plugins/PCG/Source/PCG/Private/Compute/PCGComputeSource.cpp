@@ -27,3 +27,14 @@ FString UPCGComputeSource::GetVirtualPath() const
 	return "";
 #endif
 }
+
+#if WITH_EDITOR
+void UPCGComputeSource::SetSource(const FString& InSource)
+{
+	if (Source != InSource)
+	{
+		Modify();
+		Source = InSource;
+	}
+}
+#endif

@@ -109,7 +109,7 @@ int UPCGCopyPointsAnalysisKernel::ComputeThreadCount(const UPCGDataBinding* InBi
 }
 
 #if WITH_EDITOR
-FString UPCGCopyPointsAnalysisKernel::GetCookedSource(const UPCGComputeGraph* InComputeGraph) const
+FString UPCGCopyPointsAnalysisKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
 {
 	FString TemplateFile;
 	ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPointsAnalysis.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));

@@ -10,12 +10,13 @@
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 
+#include "ComputeFramework/ComputeSource.h"
 #include "Containers/StaticArray.h"
-#include "Internationalization/Regex.h"
 
 #if WITH_EDITOR
 #include "Editor/IPCGEditorModule.h"
 #include "Framework/Text/SyntaxTokenizer.h"
+#include "Internationalization/Regex.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCustomHLSLKernel)
@@ -409,21 +410,14 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 }
 
 #if WITH_EDITOR
-FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeGraph) const
+FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
 {
-	check(InComputeGraph);
-
-	// @todo_pcg: Allow overriding kernel source from an external kernel source
 	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
-	FString Source = ParsedSource.Source;
-	FString Functions = TEXT("\n\n// User kernel functions\n") + ParsedFunctions.Source;
-
-	// @todo_pcg: Include additional source files in custom HLSL parsing pass, so that they support attribute names, data labels, etc.
-	ProcessShaderSource(InComputeGraph, Source, Functions);
-
 	FString ShaderPathName = CustomHLSLSettings->GetPathName();
 	PCGComputeHelpers::ConvertObjectPathToShaderFilePath(ShaderPathName);
 
+	const FString Source = ProcessShaderSource(InOutContext, ParsedSources[0]);
+	const FString AdditionalSources = ProcessAdditionalShaderSources(InOutContext);
 	//const bool bHasKernelKeyword = Source.Contains(TEXT("KERNEL"), ESearchCase::CaseSensitive);
 
 	const FIntVector GroupSize(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
@@ -505,6 +499,9 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 
 	FString Result;
 
+	// Note, it would be preferable to have the AdditionalSources included via the kernel CreateAdditionalSources(), but when the HLSL is composed, those additional sources are
+	// placed above the data interfaces, so any additional sources would be unable to utilize functions provided by the data interfaces. Therefore we just inject them by hand here.
+
 	// TODO: Support KERNEL keyword in shader source. Could be handy for external source assets and breaking kernels into sections to
 	// support pin/attribute declarations, etc.
 	/*if (bHasKernelKeyword)
@@ -513,16 +510,15 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 
 		Result = FString::Printf(TEXT(
 			"#line 0 \"%s\"\n" // ShaderPathName
-			"%s\n" // Includes
-			"%s\n" // Functions
+			"%s\n" // AdditionalSources
 			"%s\n" // Source
 			"%s { __kernel_func(%s); }\n"), // KernelFunc, UnWrappedDispatchThreadId
-			*ShaderPathName, *Includes, *Functions, *Source, *KernelFunc, *UnWrappedDispatchThreadId);
+			*ShaderPathName, *AdditionalSources, *Source, *KernelFunc, *UnWrappedDispatchThreadId);
 	}
 	else*/
 	{
 		Result = FString::Printf(TEXT(
-			"%s\n\n" // Functions
+			"%s\n\n" // AdditionalSources
 			"%s\n" // KernelFunc
 			"{\n"
 			"%s\n" // SetAsExecuted
@@ -532,7 +528,7 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 			"#line 0 \"%s\"\n" // ShaderPathName
 			"%s\n" // Source
 			"}\n"),
-			*Functions, *KernelFunc, *SetAsExecuted, *UnWrappedDispatchThreadId, *KernelSpecificPreamble, *ShaderPathName, *Source);
+			*AdditionalSources, *KernelFunc, *SetAsExecuted, *UnWrappedDispatchThreadId, *KernelSpecificPreamble, *ShaderPathName, *Source);
 	}
 
 	return Result;
@@ -677,9 +673,7 @@ void UPCGCustomHLSLKernel::InitEntryPoint()
 
 void UPCGCustomHLSLKernel::ParseShaderSource()
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
-	ParsedSource.Source = CustomHLSLSettings->ShaderSource;
-	ParsedFunctions.Source = CustomHLSLSettings->ShaderFunctions;
+	CreateParsedSources();
 
 	static const TArray<FString> AttributeTypeStrings =
 	{
@@ -702,6 +696,8 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 	TArray<FString> AttributeKeywords;
 	TArray<FString> CopyElementKeywords;
 	TArray<FString> InitializeKeywords;
+
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
 
 	for (const FPCGPinProperties& PinProps : CustomHLSLSettings->InputPins)
 	{
@@ -934,8 +930,61 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 		}
 	};
 
-	ParseHelper(ParsedSource);
-	ParseHelper(ParsedFunctions);
+	for (FPCGCustomHLSLParsedSource& ParsedSource : ParsedSources)
+	{
+		ParseHelper(ParsedSource);
+	}
+}
+
+void UPCGCustomHLSLKernel::CreateParsedSources()
+{
+	TArray<TObjectPtr<UComputeSource>> AdditionalSources;
+	TSet<TObjectPtr<UComputeSource>> VisitedAdditionalSources;
+
+	auto TraverseAdditionalSources = [&AdditionalSources, &VisitedAdditionalSources](TObjectPtr<UComputeSource> AdditionalSource, auto&& RecursiveCall)
+	{
+		if (!AdditionalSource || VisitedAdditionalSources.Contains(AdditionalSource))
+		{
+			return;
+		}
+
+		VisitedAdditionalSources.Add(AdditionalSource);
+
+		// We do a postfix traversal of the nested additional sources because we need them to be pasted higher in the resulting HLSL, since presumably a source depends on its additional sources.
+		for (TObjectPtr<UComputeSource> NestedSource : AdditionalSource->AdditionalSources)
+		{
+			RecursiveCall(NestedSource, RecursiveCall);
+		}
+
+		AdditionalSources.Add(AdditionalSource);
+	};
+
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	TArray<TObjectPtr<UComputeSource>> AdditionalSourcesToProcess = CustomHLSLSettings->AdditionalSources;
+
+	if (TObjectPtr<UComputeSource> KernelSourceOverride = CustomHLSLSettings->KernelSourceOverride)
+	{
+		ParsedSources.Emplace(KernelSourceOverride->GetSource());
+		VisitedAdditionalSources.Add(KernelSourceOverride);
+		AdditionalSourcesToProcess.Append(KernelSourceOverride->AdditionalSources);
+	}
+	else
+	{
+		ParsedSources.Emplace(CustomHLSLSettings->ShaderSource);
+		ParsedSources.Emplace(CustomHLSLSettings->ShaderFunctions);
+	}
+ 
+	for (TObjectPtr<UComputeSource> RootAdditionalSource : AdditionalSourcesToProcess)
+	{
+		TraverseAdditionalSources(RootAdditionalSource, TraverseAdditionalSources);
+	}
+
+	// Now that the additional sources are in post-fix order, we can begin to parse them.
+	for (TObjectPtr<UComputeSource> AdditionalSource : AdditionalSources)
+	{
+		check(AdditionalSource);
+		ParsedSources.Emplace(AdditionalSource->GetSource());
+	}
 }
 
 void UPCGCustomHLSLKernel::CollectDataLabels(const FPCGCustomHLSLParsedSource& InParsedSource)
@@ -1290,73 +1339,70 @@ bool UPCGCustomHLSLKernel::ValidateShaderSource(TArray<FPCGKernelLogEntry>& OutL
 	return true;
 }
 
-void UPCGCustomHLSLKernel::ProcessShaderSource(const UPCGComputeGraph* InComputeGraph, FString& OutShaderSource, FString& OutShaderFunctions) const
+FString UPCGCustomHLSLKernel::ProcessShaderSource(FPCGGPUCompilationContext& InOutContext, const FPCGCustomHLSLParsedSource& InParsedSource) const
 {
+	FString OutShaderSource = InParsedSource.Source;
+
+	const FPCGKernelAttributeTable* StaticAttributeTable = InOutContext.GetStaticAttributeTable();
+
+	if (!ensure(StaticAttributeTable))
+	{
+		return OutShaderSource;
+	}
+
 	// We inject attribute IDs directly into the source. This is most efficient and saves us passing them into the kernel. However
 	// the trade off is that a shader with a shared source will generate multiple variants if used in different compute graphs with
 	// different attribute IDs.
-	auto ReplaceAttributeNamesWithIds = [InComputeGraph](FString& InOutSource, const TArray<FPCGParsedAttributeFunction>& ParsedAttributeFunctions)
-	{
-		TArray<TTuple<int32, int32, int32>> Replacements;
-
-		const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
-		check(AttributeTypeEnum);
-
-		for (const FPCGParsedAttributeFunction& ParsedFunction : ParsedAttributeFunctions)
-		{
-			const int64 AttrType = ParsedFunction.AttributeType;
-
-			if (!ensure(AttrType != INDEX_NONE))
-			{
-				break;
-			}
-
-			const FPCGKernelAttributeKey AttributeKey(FPCGAttributePropertySelector::CreateSelectorFromString(*ParsedFunction.AttributeName), static_cast<EPCGKernelAttributeType>(AttrType));
-			const FString SourceDefinition = FString::Format(TEXT("'{0}'"), { ParsedFunction.AttributeName });
-
-			const int32 AttributeIndex = InComputeGraph->GetStaticAttributeTable().GetAttributeId(AttributeKey);
-			const int32 ReplaceStartIndex = InOutSource.Find(SourceDefinition, ESearchCase::CaseSensitive, ESearchDir::FromStart, ParsedFunction.MatchBeginning);
-			const int32 ReplaceEndIndex = ReplaceStartIndex + SourceDefinition.Len();
-
-			Replacements.Emplace(AttributeIndex, ReplaceStartIndex, ReplaceEndIndex);
-		}
-
-		for (int I = Replacements.Num() - 1; I >= 0; --I)
-		{
-			const int32 AttributeIndex = Replacements[I].Get<0>();
-			const int32 ReplaceStartIndex = Replacements[I].Get<1>();
-			const int32 ReplaceEndIndex = Replacements[I].Get<2>();
-
-			InOutSource = InOutSource.Left(ReplaceStartIndex) + FString::FromInt(AttributeIndex) + InOutSource.RightChop(ReplaceEndIndex);
-		}
-	};
-
-	// Implementation note: Attribute name replacement relies on precomputed indices into the source strings, therefore the attribute name replacement must take place
+	//
+	// Attribute name replacement relies on precomputed indices into the source strings, therefore the attribute name replacement must take place
 	// before any other modifications. Otherwise, the indices will be incorrect and the source will become gibberish.
-	ReplaceAttributeNamesWithIds(OutShaderSource, ParsedSource.AttributeFunctions);
-	ReplaceAttributeNamesWithIds(OutShaderFunctions, ParsedFunctions.AttributeFunctions);
+	TArray<TTuple</*AttributeIndex=*/int32, /*ReplaceStartIndex=*/int32, /*ReplaceEndIndex=*/int32>> Replacements;
+
+	const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+	check(AttributeTypeEnum);
+
+	for (const FPCGParsedAttributeFunction& ParsedFunction : InParsedSource.AttributeFunctions)
+	{
+		const int64 AttrType = ParsedFunction.AttributeType;
+
+		if (!ensure(AttrType != INDEX_NONE))
+		{
+			break;
+		}
+
+		const FPCGKernelAttributeKey AttributeKey(FPCGAttributePropertySelector::CreateSelectorFromString(*ParsedFunction.AttributeName), static_cast<EPCGKernelAttributeType>(AttrType));
+		const FString SourceDefinition = FString::Format(TEXT("'{0}'"), { ParsedFunction.AttributeName });
+
+		const int32 AttributeIndex = StaticAttributeTable->GetAttributeId(AttributeKey);
+		const int32 ReplaceStartIndex = OutShaderSource.Find(SourceDefinition, ESearchCase::CaseSensitive, ESearchDir::FromStart, ParsedFunction.MatchBeginning);
+		const int32 ReplaceEndIndex = ReplaceStartIndex + SourceDefinition.Len();
+
+		Replacements.Emplace(AttributeIndex, ReplaceStartIndex, ReplaceEndIndex);
+	}
+
+	for (int I = Replacements.Num() - 1; I >= 0; --I)
+	{
+		const int32 AttributeIndex = Replacements[I].Get<0>();
+		const int32 ReplaceStartIndex = Replacements[I].Get<1>();
+		const int32 ReplaceEndIndex = Replacements[I].Get<2>();
+
+		OutShaderSource = OutShaderSource.Left(ReplaceStartIndex) + FString::FromInt(AttributeIndex) + OutShaderSource.RightChop(ReplaceEndIndex);
+	}
 
 #if PLATFORM_WINDOWS
 	// Remove old-school stuff.
 	OutShaderSource.ReplaceInline(TEXT("\r"), TEXT(""));
-	OutShaderFunctions.ReplaceInline(TEXT("\r"), TEXT(""));
 #endif
 
 	// @todo_pcg: Replace using token ranges instead of find/replace, similar to what we do with the parsed attribute functions.
-	auto ReplaceCopyElementFrom = [](FString& OutSource, const TArray<FPCGParsedCopyElementFunction>& ParsedFunctions)
+	// Replace function calls like Out_CopyElementFrom_In(...) with macro PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT(Out, In, ...).
+	for (const FPCGParsedCopyElementFunction& ParsedFunction : InParsedSource.CopyElementFunctions)
 	{
-		// Replace function calls like Out_CopyElementFrom_In(...) with macro PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT(Out, In, ...).
-		for (const FPCGParsedCopyElementFunction& ParsedFunction : ParsedFunctions)
-		{
-			OutSource.ReplaceInline(
-				*FString::Format(TEXT("{2}_{0}_{1}("), { PCGCustomHLSLKernel::CopyElementFunctionKeyword, ParsedFunction.SourcePin, ParsedFunction.TargetPin }),
-				*FString::Format(TEXT("PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, "), { ParsedFunction.SourcePin, ParsedFunction.TargetPin })
-			);
-		}
-	};
-
-	ReplaceCopyElementFrom(OutShaderSource, ParsedSource.CopyElementFunctions);
-	ReplaceCopyElementFrom(OutShaderSource, ParsedFunctions.CopyElementFunctions);
+		OutShaderSource.ReplaceInline(
+			*FString::Format(TEXT("{2}_{0}_{1}("), { PCGCustomHLSLKernel::CopyElementFunctionKeyword, ParsedFunction.SourcePin, ParsedFunction.TargetPin }),
+			*FString::Format(TEXT("PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, "), { ParsedFunction.SourcePin, ParsedFunction.TargetPin })
+		);
+	}
 
 	// We inject data IDs directly into the source. They will get remapped to data indices using a label resolver data interface.
 	for (const TPair<FName, FPCGDataLabels>& Pair : PinDataLabels.PinToDataLabels)
@@ -1376,23 +1422,33 @@ void UPCGCustomHLSLKernel::ProcessShaderSource(const UPCGComputeGraph* InCompute
 			// Matches against {PinName}_AnyFunction('{DataLabel}'...
 			// First capture group is the data label, so that we can find & replace it by index.
 			const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?('{1}')"), { *PinLabel.ToString(), DataLabel });
+			FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), OutShaderSource);
 
-			auto ReplaceDataLabels = [&Pattern, &ReplacementStr](FString& InOutSource)
+			while (ModuleMatcher.FindNext())
 			{
-				FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), InOutSource);
-				while (ModuleMatcher.FindNext())
-				{
-					const int32 DataLabelCharIndexStart = ModuleMatcher.GetCaptureGroupBeginning(1);
-					const int32 DataLabelCharIndexEnd = ModuleMatcher.GetCaptureGroupEnding(1);
+				const int32 DataLabelCharIndexStart = ModuleMatcher.GetCaptureGroupBeginning(1);
+				const int32 DataLabelCharIndexEnd = ModuleMatcher.GetCaptureGroupEnding(1);
 
-					InOutSource = InOutSource.Left(DataLabelCharIndexStart) + ReplacementStr + InOutSource.RightChop(DataLabelCharIndexEnd);
-				}
-			};
-
-			ReplaceDataLabels(OutShaderSource);
-			ReplaceDataLabels(OutShaderFunctions);
+				OutShaderSource = OutShaderSource.Left(DataLabelCharIndexStart) + ReplacementStr + OutShaderSource.RightChop(DataLabelCharIndexEnd);
+			}
 		}
 	}
+
+	return OutShaderSource;
+}
+
+FString UPCGCustomHLSLKernel::ProcessAdditionalShaderSources(FPCGGPUCompilationContext& InOutContext) const
+{
+	// @todo_pcg: We should pivot to a stringbuilder here for perf.
+	FString OutShaderSource;
+
+	// The first parsed source is reserved for the kernel source.
+	for (int SourceIndex = 1; SourceIndex < ParsedSources.Num(); ++SourceIndex)
+	{
+		OutShaderSource += ProcessShaderSource(InOutContext, ParsedSources[SourceIndex]) + "\n\n";
+	}
+
+	return OutShaderSource;
 }
 
 bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& OutLogEntries) const
@@ -1417,8 +1473,18 @@ bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& O
 		}
 		
 		const FString& PinStr = CustomHLSLSettings->OutputPins[I].Label.ToString();
+		bool bInitializedByAnySource = false;
 
-		if (!IsPinInitializedBySource(ParsedSource, PinStr) && !IsPinInitializedBySource(ParsedFunctions, PinStr))
+		for (const FPCGCustomHLSLParsedSource& ParsedSource : ParsedSources)
+		{
+			if (IsPinInitializedBySource(ParsedSource, PinStr))
+			{
+				bInitializedByAnySource = true;
+				break;
+			}
+		}
+
+		if (!bInitializedByAnySource)
 		{
 #if PCG_KERNEL_LOGGING_ENABLED
 			OutLogEntries.Emplace(FText::Format(
@@ -1618,14 +1684,12 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 			return true;
 		};
 
-		if (!ValidateParsedAttributeFunctions(ParsedSource.AttributeFunctions))
+		for (const FPCGCustomHLSLParsedSource& ParsedSource : ParsedSources)
 		{
-			return false;
-		}
-
-		if (!ValidateParsedAttributeFunctions(ParsedFunctions.AttributeFunctions))
-		{
-			return false;
+			if (!ValidateParsedAttributeFunctions(ParsedSource.AttributeFunctions))
+			{
+				return false;
+			}
 		}
 	}
 

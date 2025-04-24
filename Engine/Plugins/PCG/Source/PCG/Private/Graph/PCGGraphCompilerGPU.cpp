@@ -757,6 +757,7 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 		UObject* ComputeGraphOuter = InOutContext.GetGraphCompiler().IsCooking() ? InGraph : Cast<UObject>(GetTransientPackage());
 		const FName GraphName = MakeUniqueObjectName(InGraph, UPCGComputeGraph::StaticClass(), InGraph->GetFName());
 		ComputeGraph = InOutContext.NewObject_AnyThread<UPCGComputeGraph>(ComputeGraphOuter, GraphName);
+		InOutContext.SetStaticAttributeTable(&ComputeGraph->GetStaticAttributeTable());
 
 		// Not incredibly useful for us - DG adds GetComponentSource()->GetComponentClass() object which allows it to bind at execution time by class.
 		// But execution code requires it currently.
@@ -779,6 +780,9 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 			// Re-outer kernels to compute graph.
 			InTaskIdToKernel[TaskId]->Rename(nullptr, ComputeGraph);
 		}
+
+		// Clear out the current static attribute table.
+		InOutContext.SetStaticAttributeTable(nullptr);
 	}
 
 	const int32 ComputeGraphIndex = InOutContext.AddCompiledComputeGraph(ComputeGraph);
@@ -1432,8 +1436,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			KernelSource->EntryPoint = KernelWithBindings.Kernel->GetEntryPoint();
 			KernelSource->GroupSize = FIntVector(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 
-			// TODO: Instead of passing a half-baked compute graph into this virtual call, we should pass in a compilation context per compute graph.
-			FString Source = KernelWithBindings.Kernel->GetCookedSource(InOutComputeGraph);
+			FString Source = KernelWithBindings.Kernel->GetCookedSource(InOutContext);
 			KernelSource->SetSource(MoveTemp(Source));
 			KernelWithBindings.Kernel->CreateAdditionalSources(InOutContext, KernelWithBindings.Kernel, KernelSource->AdditionalSources);
 

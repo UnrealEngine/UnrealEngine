@@ -12,6 +12,8 @@
 class UPCGComputeKernel;
 class UPCGPin;
 
+class UComputeSource;
+
 /** Type of kernel allows us to make decisions about execution automatically, streamlining authoring. */
 UENUM()
 enum class EPCGKernelType : uint8
@@ -157,6 +159,16 @@ public:
 #endif
 
 protected:
+#if WITH_EDITORONLY_DATA
+	/** Override your kernel with a PCG compute source asset. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (AllowedClasses = "PCGComputeSource"))
+	TObjectPtr<UComputeSource> KernelSourceOverride;
+
+	/** Additional source files to use in your kernel. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (AllowedClasses = "PCGComputeSource"))
+	TArray<TObjectPtr<UComputeSource>> AdditionalSources;
+#endif
+
 	/** Mute uninitialized data warnings. */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bMuteUnwrittenPinDataErrors = false;
@@ -165,23 +177,23 @@ protected:
 	// Shader source and declarations are entirely editor-only, and should never be serialized outside of the editor.
 
 	/** Optional functions that can be called from the source. Intended to be edited using the Node Source Editor window. */
-	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay, meta = (MultiLine = true))
+	UPROPERTY()
 	FString ShaderFunctions = "/** CUSTOM SHADER FUNCTIONS **/\n";
 
 	/** Shader code that forms the body of the kernel. Intended to be edited using the Node Source Editor window. */
-	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay, meta = (MultiLine = true))
+	UPROPERTY()
 	FString ShaderSource;
 
 	/** Inputs data accessors that can be used from the shader code. Intended to be viewed using the Node Source Editor window. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Settings", AdvancedDisplay, meta = (MultiLine = true))
+	UPROPERTY(Transient)
 	FString InputDeclarations;
 
 	/** Output data accessors that can be used from the shader code. Intended to be viewed using the Node Source Editor window. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Settings", AdvancedDisplay, meta = (MultiLine = true))
+	UPROPERTY(Transient)
 	FString OutputDeclarations;
 
 	/** Helper data and functions that can be used from the shader code. Intended to be viewed using the Node Source Editor window. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Settings", AdvancedDisplay, meta = (MultiLine = true))
+	UPROPERTY(Transient)
 	FString HelperDeclarations;
 #endif
 
