@@ -31,16 +31,6 @@
 	AActor networking implementation.
 -----------------------------------------------------------------------------*/
 
-#if UE_WITH_IRIS
-
-bool GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList = false;
-static FAutoConsoleVariableRef CVarEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList(
-	TEXT("net.Iris.EndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList"),
-	GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList,
-	TEXT("If true, replicated ActorComponentrs will call endreplication immediately when being removed from replicated subobjects list."));
-
-#endif
-
 //
 // Static variables for networking.
 //
@@ -696,14 +686,7 @@ void AActor::RemoveReplicatedComponent(UActorComponent* Component)
 #if UE_WITH_IRIS
 		if (HasAuthority())
 		{
-			if (GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList)
-			{
-				Component->EndReplication();
-			}
-			else
-			{
-				UE::Net::FReplicationSystemUtil::SetNetConditionForActorComponent(Component, ELifetimeCondition::COND_Never);
-			}
+			Component->EndReplication();
 		}
 #endif
 	}

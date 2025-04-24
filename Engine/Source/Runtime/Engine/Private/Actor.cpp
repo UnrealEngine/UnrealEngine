@@ -102,8 +102,12 @@ DECLARE_CYCLE_STAT(TEXT("PostActorConstruction"), STAT_PostActorConstruction, ST
 FMakeNoiseDelegate AActor::MakeNoiseDelegate = FMakeNoiseDelegate::CreateStatic(&AActor::MakeNoiseImpl);
 
 #if UE_WITH_IRIS
-/** Controls if a replicated component should call EndReplication() immediately when removed from the registered subobjectlist. */
-extern bool GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList;
+/** Controls if a replicated component should call EndReplication() immediately when updating its replication status. */
+static bool GbCallEndReplicationForActorComponentWhenUpdatingReplicatedComponent = false;
+static FAutoConsoleVariableRef CVarEndReplicationForActorComponentWhenUpdatingReplicatedComponent(
+	TEXT("net.Iris.CallEndReplicationForActorComponentWhenUpdatingReplicatedComponent"),
+	GbCallEndReplicationForActorComponentWhenUpdatingReplicatedComponent,
+	TEXT("If true, replicated ActorComponentrs will call endreplication if they are no longer replicated after a call to UpdateReplicatedComponent."));
 #endif
 
 /** Selects if actor and actorcomponents will replicate subobjects using the registration list by default. */
@@ -3842,7 +3846,7 @@ void AActor::UpdateReplicatedComponent(UActorComponent* Component)
 		}
 		else if (bWasRemovedFromReplicatedComponents || NetCondition == COND_Never)
 		{
-			if (GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList)
+			if (GbCallEndReplicationForActorComponentWhenUpdatingReplicatedComponent)
 			{
 				Component->EndReplication();
 			}
@@ -3871,7 +3875,7 @@ void AActor::UpdateAllReplicatedComponents()
 			// Need to end replication for all components that should no longer replicate
 			if (RepComponentInfo.Component && !RepComponentInfo.Component->GetIsReplicated())
 			{
-				if (GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList)
+				if (GbCallEndReplicationForActorComponentWhenUpdatingReplicatedComponent)
 				{
 					RepComponentInfo.Component->EndReplication();
 				}
@@ -3912,7 +3916,7 @@ void AActor::UpdateAllReplicatedComponents()
 					}
 					else
 					{
-						if (GbEndReplicationForActorComponentWhenRemovedFromRegisteredSubObjectsList)
+						if (GbCallEndReplicationForActorComponentWhenUpdatingReplicatedComponent)
 						{
 							Component->EndReplication();
 						}
