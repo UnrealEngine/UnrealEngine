@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AudioDrivenAnimationConfig.h"
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "EditorAnimUtils.h"
@@ -47,6 +48,8 @@ public:
 	bool bGenerateBlinks = true;
 	bool bMixAudioChannels = true;
 	uint32 AudioChannelIndex = 0;
+	FAudioDrivenAnimationSolveOverrides AudioDrivenAnimationSolveOverrides;
+	EAudioDrivenAnimationOutputControls AudioDrivenAnimationOutputControls = EAudioDrivenAnimationOutputControls::FullFace;
 
 	// Export options
 	bool bEnableHeadMovement = false;

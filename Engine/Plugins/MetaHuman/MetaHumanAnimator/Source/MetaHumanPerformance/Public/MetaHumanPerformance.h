@@ -287,8 +287,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	bool bGenerateBlinks = true;
 
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (DisplayName = "Process Mask", EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
+	EAudioDrivenAnimationOutputControls AudioDrivenAnimationOutputControls = EAudioDrivenAnimationOutputControls::FullFace;
+
 	/* The models to be used by audio driven animation */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Processing Parameters", meta = (DisplayName = "Models", EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	FAudioDrivenAnimationModels AudioDrivenAnimationModels;
 
 	/* The estimated focal length of the footage */
@@ -306,6 +309,10 @@ public:
 	/* Flag indicating if editor updates current frame to show the results as frames are processed */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters")
 	bool bShowFramesAsTheyAreProcessed = true;
+
+	/* Settings to change the behavior of the audio driven animation solve */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (DisplayName = "Solve Overrides", ExpandByDefault, EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
+	FAudioDrivenAnimationSolveOverrides AudioDrivenAnimationSolveOverrides;
 
 	/* Flag indicating whether processing diagnostics should be calculated during processing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Processing Diagnostics", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
@@ -422,6 +429,13 @@ public:
 
 	/** Estimate the focal length of the footage */
 	bool EstimateFocalLength(FString &OutErrorMessage);
+
+	/** 
+	* @brief Shifts a transform to set its origin at the reference point for the visualization mesh.
+	*
+	* @returns true if a valid transform could be determined, false otherwise.
+	*/
+	UE_INTERNAL bool TransformToVisualizationMeshReferenceBone(const FTransform& InTranform, FTransform& OutTransform) const;
 
 private:
 #if WITH_EDITOR
