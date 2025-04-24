@@ -4,7 +4,7 @@ namespace UnrealBuildTool.Rules
 {
 	public class DataflowNodes : ModuleRules
 	{
-        public DataflowNodes(ReadOnlyTargetRules Target) : base(Target)
+		public DataflowNodes(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.AddRange(
 				new string[]
@@ -25,12 +25,15 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"SkeletalMeshUtilitiesCommon"
-				}
-			);
+			if (Target.Type == TargetType.Editor)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"SkeletalMeshUtilitiesCommon"
+					}
+				);
+			}
 		}
 	}
 }

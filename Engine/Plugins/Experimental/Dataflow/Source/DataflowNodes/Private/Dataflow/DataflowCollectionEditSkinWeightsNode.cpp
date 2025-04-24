@@ -9,13 +9,16 @@
 #include "DynamicMeshToMeshDescription.h"
 #include "MeshConversionOptions.h"
 #include "SkeletalMeshAttributes.h"
-#include "StaticToSkeletalMeshConverter.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
+
+#if WITH_EDITOR
+#include "StaticToSkeletalMeshConverter.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowCollectionEditSkinWeightsNode)
 
@@ -191,7 +194,7 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(const TShare
 			SkeletalMeshName = MakeUniqueObjectName(NodeOwner, USkeletalMesh::StaticClass(), *SkeletalMeshName, EUniqueObjectNameOptions::GloballyUnique).ToString();
 			SkeletalMesh = NewObject<USkeletalMesh>(NodeOwner, FName(*SkeletalMeshName), RF_Transient);
 		}
-		USkeletalMeshComponent* SkeletalMeshComponent = SkeletalMeshComponent = NewObject<USkeletalMeshComponent>(RootActor, FName("Dataflow_SkeletalMesh"));
+		USkeletalMeshComponent* SkeletalMeshComponent = NewObject<USkeletalMeshComponent>(RootActor, FName("Dataflow_SkeletalMesh"));
 		if(UE::Dataflow::Private::BuildSkeletalMesh(SkeletalMesh, RenderCollection, ObjectSkeleton))
 		{
 			SkeletalMeshComponent->SetSkeletalMesh(SkeletalMesh);
