@@ -76,7 +76,7 @@ static FAutoConsoleVariableRef CVarLandscapeSplineToSplineComponentMaxIterations
 #if WITH_EDITOR
 static FAutoConsoleVariable CVarLandscapeSplineEnableFixedSpriteIcons(
 	TEXT("landscape.Splines.EnableFixedSpriteIcons"),
-	true,
+	false,
 	TEXT("Enables fixed scaling and Z-offset for spline icons. If disabled, configure dynamic scale and offset in project settings."));
 #endif // WITH_EDITOR 
 
