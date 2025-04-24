@@ -102,6 +102,9 @@ bool URigHierarchy::bEnableValidityCheckbyDefault = true;
 bool URigHierarchy::bEnableValidityCheckbyDefault = false;
 #endif
 
+const FLazyName URigHierarchy::DefaultParentKeyLabel = TEXT("Parent");
+const FLazyName URigHierarchy::WorldSpaceKeyLabel = TEXT("World");
+
 URigHierarchy::URigHierarchy()
 : TopologyVersion(0)
 , MetadataVersion(0)

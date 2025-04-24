@@ -3761,8 +3761,8 @@ public:
 	
 	static CONTROLRIG_API FRigElementKey GetDefaultParentKey();
 	static CONTROLRIG_API FRigElementKey GetWorldSpaceReferenceKey();
-	static inline const FLazyName DefaultParentKeyLabel = TEXT("Parent");
-	static inline const FLazyName WorldSpaceKeyLabel = TEXT("World");
+	static CONTROLRIG_API const FLazyName DefaultParentKeyLabel;
+	static CONTROLRIG_API const FLazyName WorldSpaceKeyLabel;
 
 	/**
 	 * Returns true if an element is parented to another element
