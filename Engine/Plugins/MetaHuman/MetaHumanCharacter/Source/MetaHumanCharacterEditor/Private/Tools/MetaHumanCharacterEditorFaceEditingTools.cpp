@@ -29,7 +29,7 @@
 #include "BaseGizmos/CombinedTransformGizmo.h"
 #include "SceneView.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorFaceEditingTools"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -916,7 +916,7 @@ void UMetaHumanCharacterEditorFaceBlendTool::Setup()
 						});
 
 					TUniquePtr<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange>(Character, PreviousFaceEvaluationSettings, OnSettingsUpdateDelegate, GetToolManager());
-					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("FaceBlendToolVertexDeltaCommandChange", "Face Blend Tool Vertex Delta"));
+					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("FaceBlendToolCommandChange", "Face Blend Tool Vertex Delta"));
 					PreviousFaceEvaluationSettings = NewFaceEvaluationSettings;
 				}
 				else

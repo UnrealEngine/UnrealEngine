@@ -19,7 +19,7 @@
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "ToolMenus.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+#define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorViewportToolBar"
 
 TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport)
 {
