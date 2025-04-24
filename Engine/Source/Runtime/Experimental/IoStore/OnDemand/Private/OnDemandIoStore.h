@@ -304,6 +304,14 @@ class FOnDemandIoStore
 
 	using FSharedPurgeRequest = TSharedRef<FPurgeRequest>;
 
+	struct FDefragRequest
+	{
+		FOnDemandDefragArgs					Args;
+		FOnDemandDefragCompleted			OnCompleted;
+	};
+
+	using FSharedDefragRequest = TSharedRef<FDefragRequest>;
+
 public:
 	UE_NONCOPYABLE(FOnDemandIoStore);
 
@@ -320,7 +328,7 @@ public:
 	TArray<FIoChunkId>					DebugFindStreamingChunkIds(int32 NumToFind);
 #endif //!UE_BUILD_SHIPPING
 	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bPackageStore = false);
-	void								GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle);
+	void								GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle) const;
 
 	// IOnDemandIoStore interface
 	virtual FIoStatus					Initialize() override;
@@ -330,10 +338,11 @@ public:
 											FOnDemandInstallCompleted&& OnCompleted,
 											FOnDemandInstallProgressed&& OnProgress = nullptr) override;
 	virtual void						Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted) override;
+	virtual void						Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted) override;
 	virtual FIoStatus					Unmount(FStringView MountId) override;
 	virtual TIoStatusOr<uint64> 		GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const override;
 	virtual FIoStatus					GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const override;
-	virtual FOnDemandCacheUsage			GetCacheUsage() const override;
+	virtual FOnDemandCacheUsage			GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const override;
 	virtual bool						IsOnDemandStreamingEnabled() const override;
 	virtual void						SetStreamingOptions(EOnDemandStreamingOptions Options) override;
 	virtual void						ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
@@ -361,6 +370,7 @@ private:
 	void								CompleteInstallRequest(FSharedInternalInstallRequest InstallRequest, FOnDemandInstallResult&& InstallResult);
 	void								ProgressInstallRequest(const FOnDemandInternalInstallRequest& InstallRequest, const FOnDemandInstallProgress& Progress);
 	void								CompletePurgeRequest(FPurgeRequest& PurgeRequest, FOnDemandPurgeResult&& Result);
+	void								CompleteDefragRequest(FDefragRequest& DefragRequest, FOnDemandDefragResult&& Result);
 	void								OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey& Key);
 	static void							CreateContainersFromToc(
 											FStringView MountId,
@@ -384,6 +394,7 @@ private:
 	TArray<FSharedMountRequest>				MountRequests;
 	TArray<FSharedInternalInstallRequest>	InstallRequests;
 	TArray<FSharedPurgeRequest>				PurgeRequests;
+	TArray<FSharedDefragRequest>			DefragRequests;
 	UE::FMutex								RequestMutex;
 
 	EOnDemandStreamingOptions				StreamingOptions = EOnDemandStreamingOptions::Default;

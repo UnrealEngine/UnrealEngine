@@ -305,11 +305,24 @@ private:
 	FSharedInternalInstallRequest Request;
 };
 
+/** Options for controlling the behavior of the purge request. */
+enum class EOnDemandPurgeOptions
+{
+	/** No additional options. */
+	None = 0,
+	/** Trigger callback on game thread. */
+	CallbackOnGameThread = 1 << 0,
+	/** Defrag after purging */
+	Defrag = 1 << 1, // TODO:
+};
+ENUM_CLASS_FLAGS(EOnDemandPurgeOptions)
+
 /** Arguments for purging on-demand content. */
 struct FOnDemandPurgeArgs
 {
 	/** Purge options. */
-	EOnDemandInstallOptions Options = EOnDemandInstallOptions::None;
+	EOnDemandPurgeOptions Options = EOnDemandPurgeOptions::None;
+	// TODO: allow passing in the amount to purge
 };
 
 /** Holds information about a purge request */
@@ -323,6 +336,36 @@ struct FOnDemandPurgeResult
 
 /** Purge completion callback */
 using FOnDemandPurgeCompleted = TUniqueFunction<void(FOnDemandPurgeResult)>;
+
+/** Options for controlling the behavior of the defrag request. */
+enum class EOnDemandDefragOptions
+{
+	/** No additional options. */
+	None = 0,
+	/** Trigger callback on game thread. */
+	CallbackOnGameThread = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EOnDemandDefragOptions)
+
+/** Arguments for defragmenting on-demand content. */
+struct FOnDemandDefragArgs
+{
+	/** Defrag options. */
+	EOnDemandDefragOptions Options = EOnDemandDefragOptions::None;
+	// TODO: allow passing in the amount to defrag
+};
+
+/** Holds information about a defrag request */
+struct FOnDemandDefragResult
+{
+	/** The status of the defrag request. */
+	FIoStatus Status;
+	/** Duration in seconds. */
+	double DurationInSeconds = 0.0;
+};
+
+/** Purge completion callback */
+using FOnDemandDefragCompleted = TUniqueFunction<void(FOnDemandDefragResult)>;
 
 /** Options for controlling the behavior of the install size request. */
 enum class EOnDemandGetInstallSizeOptions
@@ -347,12 +390,29 @@ struct FOnDemandGetInstallSizeArgs
 	EOnDemandGetInstallSizeOptions Options = EOnDemandGetInstallSizeOptions::None;
 };
 
+/** Options for controlling the behavior of the install size request. */
+enum class EOnDemandGetCacheUsageOptions
+{
+	/** No additional options. */
+	None = 0,
+	/** Dump Handle information to log */
+	DumpHandlesToLog = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EOnDemandGetCacheUsageOptions);
+
+/** Arguments for getting the install cache usage. */
+struct FOnDemandGetCacheUsageArgs
+{
+	EOnDemandGetCacheUsageOptions Options = EOnDemandGetCacheUsageOptions::None;
+};
+
 /** Holds information about the install cache usage */
 struct FOnDemandInstallCacheUsage
 {
 	uint64 MaxSize = 0;
 	uint64 TotalSize = 0;
 	uint64 ReferencedBlockSize = 0;
+	uint64 FragmentedChunksSize = 0;
 
 	UE_API friend FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage);
 };
@@ -434,6 +494,12 @@ public:
 	 **/
 	virtual void Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted) = 0;
 	/**
+	 * Defrag the cache.
+	 * @param	Args		The defrag arguments.
+	 * @param	OnComplete	Completion callback.
+	 **/
+	virtual void Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted) = 0;
+	/**
 	 * Get the total space in bytes needed to install the specified content.
 	 * @param Args	Arguments for computing required install size.
 	 **/
@@ -445,7 +511,7 @@ public:
 	 **/
 	virtual FIoStatus GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const = 0;
 	/** Returns the total cache size in bytes. */
-	virtual FOnDemandCacheUsage GetCacheUsage() const = 0;
+	virtual FOnDemandCacheUsage GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const = 0;
 	/** Return if the OnDemand streaming system is enabled. */
 	virtual bool IsOnDemandStreamingEnabled() const = 0;
 	/** Set streaming options.*/

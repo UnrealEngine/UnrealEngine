@@ -81,11 +81,38 @@ static void PurgeInstallCache()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static void DefragInstallCache()
+{
+	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
+	{
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defragging on demand install cache"));
+		IoStore->Defrag(FOnDemandDefragArgs(), [](const FOnDemandDefragResult& Result)
+		{
+			if (Result.Status.IsOk())
+			{
+				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defragmented on demand install cache"));
+			}
+			else
+			{
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to defragment on demand install cache: %s"), *Result.Status.ToString());
+			}
+		});
+	}
+	else
+	{
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Defrag install cache failed, reason 'I/O store on-demand module not initialized'"));
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static void PrintCacheUsage()
 {
 	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
 	{
-		TIoStatusOr<FOnDemandCacheUsage> MaybeUsage = IoStore->GetCacheUsage();
+		FOnDemandGetCacheUsageArgs Args;
+		Args.Options = EOnDemandGetCacheUsageOptions::DumpHandlesToLog;
+
+		TIoStatusOr<FOnDemandCacheUsage> MaybeUsage = IoStore->GetCacheUsage(Args);
 		if (!MaybeUsage.IsOk())
 		{
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("iostore.CacheUsage failed: %s"), *MaybeUsage.Status().ToString());
@@ -307,6 +334,12 @@ static FAutoConsoleCommand PurgeCacheCommand(
 	FConsoleCommandDelegate::CreateStatic(PurgeInstallCache),
 	ECVF_Cheat);
 
+static FAutoConsoleCommand DefragCacheCommand(
+	TEXT("iostore.DefragInstallCache"),
+	TEXT("Defragment On Demand Install Cache"),
+	FConsoleCommandDelegate::CreateStatic(DefragInstallCache),
+	ECVF_Cheat);
+
 static FAutoConsoleCommand PrintCacheUsageCommand(
 	TEXT("iostore.CacheUsage"),
 	TEXT("print cache usage"),
@@ -336,10 +369,11 @@ static const TCHAR* NotInitializedError = TEXT("I/O store on-demand not initiali
 ////////////////////////////////////////////////////////////////////////////////
 FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage)
 {
-	Sb.Appendf(TEXT("MaxSize=%.2lf MiB, TotalSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB"),
+	Sb.Appendf(TEXT("MaxSize=%.2lf MiB, TotalSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, FragmentedChunksSize=%.2lf MiB"),
 		double(CacheUsage.MaxSize) / 1024.0 / 1024.0,
 		double(CacheUsage.TotalSize) / 1024.0 / 1024.0,
-		double(CacheUsage.ReferencedBlockSize) / 1024.0 / 1024.0);
+		double(CacheUsage.ReferencedBlockSize) / 1024.0 / 1024.0,
+		double(CacheUsage.FragmentedChunksSize) / 1024.0 / 1024.0);
 
 	return Sb;
 }

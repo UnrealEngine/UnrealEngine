@@ -1327,6 +1327,7 @@ public:
 	virtual FIoStatus							PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) override;
 	virtual FIoStatus							Purge(TSet<FIoHash>&& ChunksToInstall) override;
 	virtual FIoStatus							PurgeAllUnreferenced() override;
+	virtual FIoStatus							DefragAll() override;
 	virtual FIoStatus							Flush() override;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
 
@@ -1341,7 +1342,7 @@ private:
 													const TArray<FSharedOnDemandContainer>& Containers,
 													const TArray<TBitArray<>>& ChunkEntryIndices,
 													FCasBlockInfoMap& BlockInfo, 
-													uint64 TotalBytesToFree);
+													const uint64* TotalBytesToFree = nullptr);
 	bool										Resolve(FIoRequestImpl* Request);
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
 	FIoStatus									FlushPendingChunks(FPendingChunks& Chunks, int64 UtcAccessTicks = 0);
@@ -1881,7 +1882,8 @@ FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 		if (UE::IoStore::CVars::GIoStoreOnDemandEnableDefrag)
 		{
 			// Attempt to defrag
-			FIoStatus DefragStatus = Defrag(Containers, ChunkEntryIndices, BlockInfo, TotalBytesToPurge - TotalPurgedBytes);
+			const uint64 DefragBytesToPurge = TotalBytesToPurge - TotalPurgedBytes;
+			FIoStatus DefragStatus = Defrag(Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge);
 			if (DefragStatus.IsOk() == false)
 			{
 				return FIoStatusBuilder(EIoErrorCode::WriteError) 
@@ -1901,36 +1903,6 @@ FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced()
 {
 	FCasBlockInfoMap	BlockInfo;
 	const uint64		TotalCachedBytes = Cas.GetBlockInfo(BlockInfo);
-
-	{
-		TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>> RefsByHandle;
-		IoStore.GetReferencedContentByHandle(RefsByHandle);
-
-		for (const TPair<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& Kv : RefsByHandle)
-		{
-			const FOnDemandWeakContentHandle& WeakHandle = Kv.Key;
-			const TArray<FOnDemandContainerChunkEntryReferences>& ContainerReferences = Kv.Value;
-
-			uint64 ReferencedBytesByHandle = 0;
-			for (const FOnDemandContainerChunkEntryReferences& Refs : ContainerReferences)
-			{
-				for (int32 EntryIndex = 0; const FOnDemandChunkEntry& ChunkEntry : Refs.Container->ChunkEntries)
-				{
-					if (Refs.Indices[EntryIndex])
-					{
-						ReferencedBytesByHandle += ChunkEntry.EncodedSize;
-					}
-					EntryIndex++;
-				}
-			}
-
-			if (ReferencedBytesByHandle > 0)
-			{
-				UE_LOG(LogIoStoreOnDemand, Log, TEXT("HandleId=0x%llX, DebugName='%s', ReferencedBytes=%.2lf KiB"),
-					WeakHandle.HandleId, *WeakHandle.DebugName, ToKiB(ReferencedBytesByHandle));
-			}
-		}
-	}
 
 	TArray<FSharedOnDemandContainer>	Containers;
 	TArray<TBitArray<>>					ChunkEntryIndices;
@@ -1966,6 +1938,29 @@ FIoStatus FOnDemandInstallCache::PurgeAllUnreferenced()
 			ToMiB(NewCachedBytes - MaxCacheSize), 100.0 * (double(NewCachedBytes - MaxCacheSize) / double(MaxCacheSize)));
 
 	return Status;
+}
+
+FIoStatus FOnDemandInstallCache::DefragAll()
+{
+	FCasBlockInfoMap	BlockInfo;
+	const uint64		TotalCachedBytes = Cas.GetBlockInfo(BlockInfo);
+
+	TArray<FSharedOnDemandContainer>	Containers;
+	TArray<TBitArray<>>					ChunkEntryIndices;
+
+	IoStore.GetReferencedContent(Containers, ChunkEntryIndices);
+	check(Containers.Num() == ChunkEntryIndices.Num());
+
+	AddReferencesToBlocks(Containers, ChunkEntryIndices, {}, BlockInfo);
+
+	const uint64 TotalReferencedBytes = Algo::TransformAccumulate(BlockInfo,
+		[](const TPair<FCasBlockId, FCasBlockInfo>& Kv) { return (Kv.Value.RefSize > 0) ? Kv.Value.FileSize : uint64(0); },
+		uint64(0));
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Defragmenting install cache, MaxCacheSize=%.2lf MiB, CacheSize=%.2lf MiB, ReferencedBytes=%.2lf MiB"),
+		ToMiB(MaxCacheSize), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBytes));
+
+	return Defrag(Containers, ChunkEntryIndices, BlockInfo);
 }
 
 uint64 FOnDemandInstallCache::AddReferencesToBlocks(
@@ -2061,7 +2056,7 @@ FIoStatus FOnDemandInstallCache::Defrag(
 	const TArray<FSharedOnDemandContainer>& Containers,
 	const TArray<TBitArray<>>& ChunkEntryIndices,
 	FCasBlockInfoMap& BlockInfo, 
-	uint64 TotalBytesToFree)
+	const uint64* TotalBytesToFree /*= nullptr*/)
 {
 	struct FDefragBlockReferencedChunk
 	{
@@ -2079,13 +2074,20 @@ FIoStatus FOnDemandInstallCache::Defrag(
 
 	// Build the list of blocks to defrag and determine if its possible to free enough data through defragging
 	TArray<FDefragBlock> BlocksToDefrag;
-	bool bDefragPossible = false;
+	
+	// Start with the least referenced blocks
+	BlockInfo.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
 	{
-		// Start with the least referenced blocks
-		BlockInfo.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
-		{
-			return LHS.RefSize < RHS.RefSize;
-		});
+		return LHS.RefSize < RHS.RefSize;
+	});
+
+	uint64 FragmentedBytes = 0;
+	uint64 TotalBlockSize = 0;
+
+	if (TotalBytesToFree)
+	{
+		// Partial defrag
+		bool bPossibleToFreeBytes = false;
 
 		uint64 FreedBlockBytes = 0;
 		uint64 NewBlockBytes = 0;
@@ -2095,23 +2097,55 @@ FIoStatus FOnDemandInstallCache::Defrag(
 			const FCasBlockId BlockId = Kv.Key;
 			const FCasBlockInfo& Info = Kv.Value;
 
-			FreedBlockBytes += Info.FileSize;
-			NewBlockBytes += Info.RefSize; // For now, assume that nothing will be moved to the current block
-
-			BlocksToDefrag.Add(FDefragBlock{ .BlockId = BlockId, .LastAccess = Info.LastAccess });
-
-			if (FreedBlockBytes >= NewBlockBytes && FreedBlockBytes - NewBlockBytes > TotalBytesToFree)
+			if (Info.RefSize < Info.FileSize)
 			{
-				bDefragPossible = true;
-				break;
+				FragmentedBytes += (Info.FileSize - Info.RefSize);
+				TotalBlockSize += Info.FileSize;
+
+				FreedBlockBytes += Info.FileSize;
+				NewBlockBytes += Info.RefSize; // For now, assume that nothing will be moved to the current block
+
+				BlocksToDefrag.Add(FDefragBlock{ .BlockId = BlockId, .LastAccess = Info.LastAccess });
+
+				if (FreedBlockBytes >= NewBlockBytes && FreedBlockBytes - NewBlockBytes > *TotalBytesToFree)
+				{
+					bPossibleToFreeBytes = true;
+					break;
+				}
 			}
+		}
+
+		if (!bPossibleToFreeBytes)
+		{
+			return FIoStatusBuilder(EIoErrorCode::WriteError) << FString::Printf(TEXT("Defrag failed - cannot free %" UINT64_FMT), *TotalBytesToFree);
+		}
+	}
+	else
+	{
+		// Full defrag
+		for (const TPair<FCasBlockId, FCasBlockInfo>& Kv : BlockInfo)
+		{
+			const FCasBlockId BlockId = Kv.Key;
+			const FCasBlockInfo& Info = Kv.Value;
+
+			if (Info.RefSize < Info.FileSize)
+			{
+				FragmentedBytes += (Info.FileSize - Info.RefSize);
+				TotalBlockSize += Info.FileSize;
+
+				BlocksToDefrag.Add(FDefragBlock{ .BlockId = BlockId, .LastAccess = Info.LastAccess });
+			}
+		}
+
+		if (BlocksToDefrag.IsEmpty())
+		{
+			// Already defragged
+			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Cache not fragmented."));
+			return FIoStatus::Ok;
 		}
 	}
 
-	if (!bDefragPossible)
-	{
-		return FIoStatusBuilder(EIoErrorCode::WriteError) << FString::Printf(TEXT("Defrag failed - cannot free %" UINT64_FMT), TotalBytesToFree);
-	}
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag found %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks."), FragmentedBytes, TotalBlockSize, BlocksToDefrag.Num());
 
 	// Right now, don't allow moving chunks to the current block for defrag. Its somewhat dangerous and hard to reason about.
 	// - Currently, the slack in the current block cannot be determined without opening a write handle to the block.
@@ -2150,51 +2184,52 @@ FIoStatus FOnDemandInstallCache::Defrag(
 	FPendingChunks DefragPendingChunks;
 	for (const FDefragBlock& DefragBlock : BlocksToDefrag)
 	{
-		FSharedFileOpenResult FileOpenResult = Cas.OpenRead(DefragBlock.BlockId);
-		if (!FileOpenResult.IsValid())
+		if (DefragBlock.ReferencedChunks.IsEmpty() == false)
 		{
-			const FString Filename = Cas.GetBlockFilename(DefragBlock.BlockId);
-			const FString ErrorMsg = FileOpenResult.GetError().GetMessage();
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open CAS block '%s' for reading, reason '%s'"), *Filename, *ErrorMsg);
-			return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << ErrorMsg;
-		}
-
-		FSharedFileHandle FileHandle = FileOpenResult.StealValue();
-
-		Algo::SortBy(DefragBlock.ReferencedChunks, &FDefragBlockReferencedChunk::BlockOffset);
-
-		for (const FDefragBlockReferencedChunk& ReffedChunk : DefragBlock.ReferencedChunks)
-		{
-			FileHandle->Seek(ReffedChunk.BlockOffset);
-
-			FIoBuffer Buffer;
-			Buffer.SetSize(ReffedChunk.EncodedSize);
-
-			const bool bOk = FileHandle->Read(Buffer.GetData(), Buffer.GetSize()); // TODO: error handling
-			if (!bOk)
+			FSharedFileOpenResult FileOpenResult = Cas.OpenRead(DefragBlock.BlockId);
+			if (!FileOpenResult.IsValid())
 			{
-				return EIoErrorCode::ReadError;
+				const FString Filename = Cas.GetBlockFilename(DefragBlock.BlockId);
+				const FString ErrorMsg = FileOpenResult.GetError().GetMessage();
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open CAS block '%s' for reading, reason '%s'"), *Filename, *ErrorMsg);
+				return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << ErrorMsg;
 			}
 
-			if (DefragPendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
+			FSharedFileHandle FileHandle = FileOpenResult.StealValue();
+
+			Algo::SortBy(DefragBlock.ReferencedChunks, &FDefragBlockReferencedChunk::BlockOffset);
+
+			for (const FDefragBlockReferencedChunk& ReffedChunk : DefragBlock.ReferencedChunks)
 			{
-				if (FIoStatus Status = FlushPendingChunks(DefragPendingChunks, DefragBlock.LastAccess); Status.IsOk() == false)
+				FileHandle->Seek(ReffedChunk.BlockOffset);
+
+				FIoBuffer Buffer(ReffedChunk.EncodedSize);
+				const bool bOk = FileHandle->Read(Buffer.GetData(), Buffer.GetSize());
+				if (!bOk)
 				{
-					return Status;
+					return EIoErrorCode::ReadError;
 				}
-				check(DefragPendingChunks.IsEmpty());
+
+				if (DefragPendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
+				{
+					if (FIoStatus Status = FlushPendingChunks(DefragPendingChunks, DefragBlock.LastAccess); Status.IsOk() == false)
+					{
+						return Status;
+					}
+					check(DefragPendingChunks.IsEmpty());
+				}
+
+				DefragPendingChunks.Append(MoveTemp(Buffer), ReffedChunk.Hash);
 			}
 
-			DefragPendingChunks.Append(MoveTemp(Buffer), ReffedChunk.Hash);
-		}
-		
-		FileHandle.Reset();
+			FileHandle.Reset();
 
-		if (FIoStatus Status = FlushPendingChunks(DefragPendingChunks); Status.IsOk() == false)
-		{
-			return Status;
+			if (FIoStatus Status = FlushPendingChunks(DefragPendingChunks); Status.IsOk() == false)
+			{
+				return Status;
+			}
+			check(DefragPendingChunks.IsEmpty());
 		}
-		check(DefragPendingChunks.IsEmpty());
 
 		// TODO: At startup, as part of the Verify, the cache needs to be check if there is enough room for the defrag chunk, and
 		// purge down to the correct size if not. Its possible something went wrong before the old block could be deleted.
@@ -2257,13 +2292,30 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 
 	AddReferencesToBlocks(Containers, ChunkEntryIndices, {}, BlockInfo);
 
+	uint64 FragmentedBytes = 0;
+	uint64 ReferencedBlockBytes = 0;
+	for (const TPair<FCasBlockId, FCasBlockInfo>& Kv : BlockInfo)
+	{
+		const FCasBlockId BlockId = Kv.Key;
+		const FCasBlockInfo& Info = Kv.Value;
+
+		if (Info.RefSize < Info.FileSize)
+		{
+			FragmentedBytes += (Info.FileSize - Info.RefSize);
+		}
+
+		if (Info.RefSize > 0)
+		{
+			ReferencedBlockBytes += Info.FileSize;
+		}
+	}
+
 	return FOnDemandInstallCacheUsage
 	{
 		.MaxSize = MaxCacheSize,
 		.TotalSize = TotalCachedBytes,
-		.ReferencedBlockSize = Algo::TransformAccumulate(BlockInfo,
-			[](const TPair<FCasBlockId, FCasBlockInfo>& Kv) { return (Kv.Value.RefSize > 0) ? Kv.Value.FileSize : uint64(0); },
-			uint64(0))
+		.ReferencedBlockSize = ReferencedBlockBytes,
+		.FragmentedChunksSize = FragmentedBytes,
 	};
 }
 

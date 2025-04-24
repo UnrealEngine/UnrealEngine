@@ -784,14 +784,33 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 
 void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
 {
+	// TODO: redirect to installer?
+
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	FSharedPurgeRequest PurgeRequest = MakeShared<FPurgeRequest>();
-	PurgeRequest->Args			= MoveTemp(Args);
-	PurgeRequest->OnCompleted	= MoveTemp(OnCompleted);
+	FSharedPurgeRequest PurgeRequest	= MakeShared<FPurgeRequest>();
+	PurgeRequest->Args					= MoveTemp(Args);
+	PurgeRequest->OnCompleted			= MoveTemp(OnCompleted);
 
 	{
 		UE::TUniqueLock Lock(RequestMutex);
 		PurgeRequests.Add(MoveTemp(PurgeRequest));
+	}
+
+	TryEnterTickLoop();
+}
+
+void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted)
+{
+	// TODO: redirect to installer?
+
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	FSharedDefragRequest DefragRequest	= MakeShared<FDefragRequest>();
+	DefragRequest->Args					= MoveTemp(Args);
+	DefragRequest->OnCompleted			= MoveTemp(OnCompleted);
+
+	{
+		UE::TUniqueLock Lock(RequestMutex);
+		DefragRequests.Add(MoveTemp(DefragRequest));
 	}
 
 	TryEnterTickLoop();
@@ -1177,10 +1196,13 @@ bool FOnDemandIoStore::Tick()
 	}
 
 	TArray<FSharedPurgeRequest> LocalPurgeRequests;
+	TArray<FSharedDefragRequest> LocalDefragRequests;
 	{
 		UE::TUniqueLock Lock(RequestMutex);
 		LocalPurgeRequests = MoveTemp(PurgeRequests);
 		PurgeRequests.Empty();
+		LocalDefragRequests = MoveTemp(DefragRequests);
+		DefragRequests.Empty();
 	}
 	
 	// Tick purge requests
@@ -1195,6 +1217,21 @@ bool FOnDemandIoStore::Tick()
 		for (FSharedPurgeRequest& Request : LocalPurgeRequests)
 		{
 			CompletePurgeRequest(*Request, FOnDemandPurgeResult(PurgeResult));
+		}
+	}
+
+	// Tick defrag requests
+	if (LocalDefragRequests.IsEmpty() == false)
+	{
+		FOnDemandDefragResult DefragResult;
+
+		const double StartTime = FPlatformTime::Seconds();
+		DefragResult.Status = InstallCache->DefragAll();
+		DefragResult.DurationInSeconds = FPlatformTime::Seconds() - StartTime;
+
+		for (FSharedDefragRequest& Request : LocalDefragRequests)
+		{
+			CompleteDefragRequest(*Request, FOnDemandDefragResult(DefragResult));
 		}
 	}
 
@@ -1972,7 +2009,7 @@ void FOnDemandIoStore::CompletePurgeRequest(FPurgeRequest& Request, FOnDemandPur
 		return;
 	}
 
-	if (EnumHasAnyFlags(Request.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread))
+	if (EnumHasAnyFlags(Request.Args.Options, EOnDemandPurgeOptions::CallbackOnGameThread))
 	{
 		ExecuteOnGameThread(
 			UE_SOURCE_LOCATION,
@@ -1984,6 +2021,29 @@ void FOnDemandIoStore::CompletePurgeRequest(FPurgeRequest& Request, FOnDemandPur
 	else
 	{
 		FOnDemandPurgeCompleted OnCompleted = MoveTemp(Request.OnCompleted);
+		OnCompleted(MoveTemp(Result));
+	}
+}
+
+void FOnDemandIoStore::CompleteDefragRequest(FDefragRequest& Request, FOnDemandDefragResult&& Result)
+{
+	if (!Request.OnCompleted)
+	{
+		return;
+	}
+
+	if (EnumHasAnyFlags(Request.Args.Options, EOnDemandDefragOptions::CallbackOnGameThread))
+	{
+		ExecuteOnGameThread(
+			UE_SOURCE_LOCATION,
+			[OnCompleted = MoveTemp(Request.OnCompleted), Result = MoveTemp(Result)]() mutable
+			{
+				OnCompleted(MoveTemp(Result));
+			});
+	}
+	else
+	{
+		FOnDemandDefragCompleted OnCompleted = MoveTemp(Request.OnCompleted);
 		OnCompleted(MoveTemp(Result));
 	}
 }
@@ -2350,10 +2410,10 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 	}
 }
 
-void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle)
+void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle) const
 {
 	UE::TUniqueLock Lock(ContainerMutex);
-	for (FSharedOnDemandContainer& Container : Containers)
+	for (const FSharedOnDemandContainer& Container : Containers)
 	{
 		for (const FOnDemandChunkEntryReferences& Refs : Container->ChunkEntryReferences)
 		{
@@ -2402,8 +2462,39 @@ void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallReques
 #endif
 }
 
-FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage() const
+FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const
 {
+	if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog))
+	{
+		TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>> RefsByHandle;
+		GetReferencedContentByHandle(RefsByHandle);
+
+		for (const TPair<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& Kv : RefsByHandle)
+		{
+			const FOnDemandWeakContentHandle& WeakHandle = Kv.Key;
+			const TArray<FOnDemandContainerChunkEntryReferences>& ContainerReferences = Kv.Value;
+
+			uint64 ReferencedBytesByHandle = 0;
+			for (const FOnDemandContainerChunkEntryReferences& Refs : ContainerReferences)
+			{
+				for (int32 EntryIndex = 0; const FOnDemandChunkEntry & ChunkEntry : Refs.Container->ChunkEntries)
+				{
+					if (Refs.Indices[EntryIndex])
+					{
+						ReferencedBytesByHandle += ChunkEntry.EncodedSize;
+					}
+					EntryIndex++;
+				}
+			}
+
+			if (ReferencedBytesByHandle > 0)
+			{
+				UE_LOG(LogIoStoreOnDemand, Log, TEXT("HandleId=0x%llX, DebugName='%s', ReferencedBytes=%.2lf KiB"),
+					WeakHandle.HandleId, *WeakHandle.DebugName, double(ReferencedBytesByHandle) / 1024.0);
+			}
+		}
+	}
+
 	FOnDemandCacheUsage CacheUsage;
 	if (InstallCache.IsValid())
 	{
