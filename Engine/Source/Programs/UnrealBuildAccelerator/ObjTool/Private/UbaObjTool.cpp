@@ -43,7 +43,7 @@ namespace uba
 		logger.Info(TC("  UbaObjTool.exe @<rspfile>"));
 		logger.Info(TC(""));
 		logger.Info(TC("   Response file options:"));
-		logger.Info(TC("    /S:<objfile>             Obj file to strip. Will produce a .strip.obj file. Multiple allowed"));
+		logger.Info(TC("    /S:<objfile>             Obj file to export from. Multiple allowed"));
 		logger.Info(TC("    /D:<objfile>             Obj file depending on obj files to strip. Multiple allowed"));
 		logger.Info(TC("    /O:<objfile>             Obj file to output containing exports and loopbacks"));
 		logger.Info(TC("    /T:<platform>            Target platform"));
@@ -68,12 +68,11 @@ namespace uba
 
 		TString objFile;
 		bool printSymbols = false;
-		bool stripExports = false;
 		bool writeImpLib = false;
 		bool allowLibInputs = false;
 		bool isImpLibRsp = false;
 
-		Vector<TString> objFilesToStrip;
+		Vector<TString> objFilesToExport;
 		Vector<TString> objFilesDependencies;
 		TString extraObjFile;
 		Vector<TString> objFilesForImpLib;
@@ -168,7 +167,7 @@ namespace uba
 				}
 				else if (name.StartsWith(TC("/S")))
 				{
-					objFilesToStrip.push_back(value.data);
+					objFilesToExport.push_back(value.data);
 				}
 				else if (name.StartsWith(TC("/O")))
 				{
@@ -191,10 +190,6 @@ namespace uba
 					impLibFile = value.data;
 					writeImpLib = true;
 					allowLibInputs = true;
-				}
-				else if (name.Equals(TCV("-stripexports")))
-				{
-					stripExports = true;
 				}
 				else if (name.Equals(TCV("/LIB")))
 				{
@@ -252,7 +247,7 @@ namespace uba
 		FilteredLogWriter logWriter(g_consoleLogWriter, LogEntryType_Info);
 		LoggerWithWriter logger(logWriter, TC("UbaObjTool"));
 
-		if (!objFilesToStrip.empty())
+		if (!objFilesToExport.empty())
 		{
 			CriticalSection cs;
 			Atomic<bool> success = true;
@@ -285,7 +280,7 @@ namespace uba
 			Map<TString, ObjectFile*> objectFiles;
 			auto g = MakeGuard([&]() { for (auto& kv : objectFiles) delete kv.second; });
 
-			workManager.ParallelFor(workerCount, objFilesToStrip, [&](const WorkContext&, auto& it)
+			workManager.ParallelFor(workerCount, objFilesToExport, [&](const WorkContext&, auto& it)
 				{
 					const TString& exiFilename = *it;
 					SymbolFile symbolFile;
@@ -346,7 +341,7 @@ namespace uba
 				FixPath(o.c_str(), currentDir.data, currentDir.count, fixedPath);
 				if (fixedPath.EndsWith(TCV(".res")) || (fixedPath.EndsWith(TCV(".lib")) && !allowLibInputs))
 					return;
-				if (ObjectFile* objectFile = ObjectFile::OpenAndParse(logger, fixedPath.data))
+				if (ObjectFile* objectFile = ObjectFile::OpenAndParse(logger, ObjectFileParseMode_Exports, fixedPath.data))
 				{
 					//objectFile->RemoveExportedSymbol("DllMain"); // This is used to patch xinput.lib
 					objFiles[it - objFilesForImpLib.begin()] = objectFile;
@@ -367,7 +362,7 @@ namespace uba
 			if (objFile.empty())
 				return PrintHelp(TC("No obj, lib or rsp file provided"));
 
-			ObjectFile* objectFile = ObjectFile::OpenAndParse(logger, objFile.c_str());
+			ObjectFile* objectFile = ObjectFile::OpenAndParse(logger, ObjectFileParseMode_All, objFile.c_str());
 			if (!objectFile)
 				return -1;
 			auto g = MakeGuard([&](){ delete objectFile; });
@@ -378,33 +373,7 @@ namespace uba
 					logger.Info(TC("I %S"), symbol.c_str());
 
 				for (auto& kv : objectFile->GetExports())
-					logger.Info(TC("E %S%S"), kv.first.c_str(), kv.second.extra.c_str());
-			}
-
-			if (stripExports)
-			{
-				if (!objectFile->CopyMemoryAndClose())
-					return false;
-
-				const tchar* fileName = objFile.c_str();
-				const tchar* lastDot = TStrrchr(fileName, '.');
-				UBA_ASSERT(lastDot);
-				StringBuffer<> exportsFile;
-				exportsFile.Append(fileName, lastDot - fileName).Append(TCV(".exi"));
-
-				if (!objectFile->WriteImportsAndExports(logger, exportsFile.data))
-					return false;
-
-#if 0
-				objectFile->StripExports(logger);
-				StringBuffer<> newFilename;
-				newFilename.Append(fileName, lastDot - fileName).Append(TCV(".TEST")).Append(lastDot);
-				FileAccessor fa(logger, newFilename.data);
-				fa.CreateWrite();
-				fa.Write(objectFile->GetData(), objectFile->GetDataSize());
-				fa.Close();
-
-#endif
+					logger.Info(TC("E %S%S"), kv.second.symbol.c_str(), kv.second.extra.c_str());
 			}
 		}
 		return 0;

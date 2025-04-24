@@ -582,7 +582,7 @@ namespace uba
 
 			InitSymbolList(libName);
 
-			UnorderedSymbols handled;
+			UnorderedSet<StringKey> handled;
 			for (auto objFile : objFiles)
 			{
 				if (!objFile)
@@ -593,7 +593,7 @@ namespace uba
 					if (handled.insert(kv.first).second)
 						sortedSymbols.try_emplace(kv.second.index, &kv);
 				for (auto& outerKv : sortedSymbols)
-					AddSymbol(outerKv.second->first.c_str(), outerKv.second->second.extra.c_str(), 0);
+					AddSymbol(outerKv.second->second.symbol.c_str(), outerKv.second->second.extra.c_str(), 0);
 			}
 
 			m_moduleName = std::string(libName) + libExt;

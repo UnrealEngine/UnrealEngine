@@ -12,9 +12,9 @@
 
 namespace uba
 {
-	u8 SymbolFileVersion = 1;
+	u8 SymbolFileVersion = 2;
 
-	ObjectFile* ObjectFile::OpenAndParse(Logger& logger, const tchar* filename)
+	ObjectFile* ObjectFile::OpenAndParse(Logger& logger, ObjectFileParseMode parseMode, const tchar* filename)
 	{
 		auto file = new FileAccessor(logger, filename);
 		auto fileGuard = MakeGuard([&]() { delete file; });
@@ -22,7 +22,7 @@ namespace uba
 		if (!file->OpenMemoryRead())
 			return nullptr;
 
-		ObjectFile* objectFile = Parse(logger, file->GetData(), file->GetSize(), filename);
+		ObjectFile* objectFile = Parse(logger, parseMode, file->GetData(), file->GetSize(), filename);
 		if (!objectFile)
 			return nullptr;
 
@@ -31,7 +31,7 @@ namespace uba
 		return objectFile;
 	}
 
-	ObjectFile* ObjectFile::Parse(Logger& logger, u8* data, u64 dataSize, const tchar* hint)
+	ObjectFile* ObjectFile::Parse(Logger& logger, ObjectFileParseMode parseMode, u8* data, u64 dataSize, const tchar* hint)
 	{
 		ObjectFile* objectFile = nullptr;
 
@@ -94,7 +94,7 @@ namespace uba
 		objectFile->m_dataSize = dataSize;
 		objectFile->m_ownsData = ownsData;
 
-		if (objectFile->Parse(logger, hint))
+		if (objectFile->Parse(logger, parseMode, hint))
 			return objectFile;
 
 		if (ownsData)
@@ -119,38 +119,15 @@ namespace uba
 		return true;
 	}
 
-	bool ObjectFile::StripExports(Logger& logger)
-	{
-		return StripExports(logger, m_data, {});
-	}
-
-	bool ObjectFile::WriteImportsAndExports(Logger& logger, MemoryBlock& memoryBlock)
+	bool ObjectFile::WriteImportsAndExports(Logger& logger, MemoryBlock& memoryBlock, bool verbose)
 	{
 		auto write = [&](const void* data, u64 dataSize) { memcpy(memoryBlock.Allocate(dataSize, 1, TC("ObjectFile::WriteImportsAndExports")), data, dataSize); };
-
-		write(&SymbolFileVersion, 1);
-		write(&m_type, 1);
-
-		// Write all imports
-		for (auto& symbol : m_imports)
-		{
-			write(symbol.c_str(), symbol.size());
-			write("", 1);
-		}
-		write("", 1);
-
-		// Write all exports
-		for (auto& kv : m_exports)
-		{
-			write(kv.first.c_str(), kv.first.size());
-			write(kv.second.extra.c_str(), kv.second.extra.size());
-			write("", 1);
-		}
-		write("", 1);
+		if (!WriteImportsAndExports(logger, write, verbose))
+			return false;
 		return true;
 	}
 
-	bool ObjectFile::WriteImportsAndExports(Logger& logger, const tchar* exportsFilename)
+	bool ObjectFile::WriteImportsAndExports(Logger& logger, const tchar* exportsFilename, bool verbose)
 	{
 		FileAccessor exportsFile(logger, exportsFilename);
 		if (!exportsFile.CreateWrite())
@@ -161,26 +138,45 @@ namespace uba
 		auto flush = [&]() { exportsFile.Write(buffer, bufferPos); bufferPos = 0; };
 		auto write = [&](const void* data, u64 dataSize) { if (bufferPos + dataSize > sizeof(buffer)) flush(); memcpy(buffer + bufferPos, data, dataSize); bufferPos += dataSize; };
 
-		// Write all imports
-		for (auto& symbol : m_imports)
-		{
-			write(symbol.c_str(), symbol.size());
-			write("", 1);
-		}
-		write("", 1);
-
-		// Write all exports
-		for (auto& kv : m_exports)
-		{
-			write(kv.first.c_str(), kv.first.size());
-			write(kv.second.extra.c_str(), kv.second.extra.size());
-			write("", 1);
-		}
-		write("", 1);
+		if (!WriteImportsAndExports(logger, write, verbose))
+			return false;
 
 		flush();
 
 		return exportsFile.Close();
+	}
+
+	template<typename WriteFunc>
+	bool ObjectFile::WriteImportsAndExports(Logger& logger, const WriteFunc& write, bool verbose)
+	{
+		write(&SymbolFileVersion, 1);
+		write(&m_type, 1);
+		write(&verbose, 1);
+
+		// Write all imports
+		for (auto& symbol : m_imports)
+		{
+			write(symbol.c_str(), symbol.size());
+			write("\n", 1);
+		}
+		write("\n", 1);
+
+		if (verbose)
+		{
+			// Write all exports
+			for (auto& kv : m_exports)
+			{
+				write(kv.second.symbol.c_str(), kv.second.symbol.size());
+				write(kv.second.extra.c_str(), kv.second.extra.size());
+				write("\n", 1);
+			}
+			write("\n", 1);
+		}
+		else
+		{
+
+		}
+		return true;
 	}
 
 	const char* ObjectFile::GetLibName()
@@ -198,7 +194,7 @@ namespace uba
 
 	void ObjectFile::RemoveExportedSymbol(const char* symbol)
 	{
-		m_exports.erase(symbol);
+		m_exports.erase(ToStringKeyRaw(symbol, strlen(symbol)));
 	}
 
 	const tchar* ObjectFile::GetFileName() const
@@ -266,26 +262,46 @@ namespace uba
 			return logger.Error(TC("%s - Import/export file version mismatch (application version %u, file version %u)"), filename, SymbolFileVersion, version);
 
 		type = *(const ObjectFileType*)readPos++;
+		bool verbose = *(bool*)readPos++;
 
-		while (*readPos)
+		while (*readPos != '\n')
 		{
-			auto strEnd = strlen(readPos);
-			imports.insert(std::string(readPos, readPos + strEnd));
-			readPos = readPos + strEnd + 1;
+			auto start = readPos;
+			while (*readPos != '\n')
+				++readPos;
+			imports.insert(std::string(start, readPos - start));
+			++readPos;
 		}
 		++readPos;
 
-		while (*readPos)
+		if (verbose)
 		{
-			auto strEnd = strlen(readPos);
-			ExportInfo info;
-			if (const char* comma = strchr(readPos, ','))
+			while (*readPos != '\n')
 			{
-				strEnd = comma - readPos;
-				info.extra = comma;
+				auto start = readPos;(void)start;
+				const char* comma = nullptr;
+				while (*readPos != '\n')
+				{
+					if (*readPos == ',')
+						comma = readPos;
+					++readPos;
+				}
+
+				auto end = readPos;
+
+				ExportInfo info;
+				if (comma)
+				{
+					end = comma;
+					info.extra = std::string(comma, readPos - comma);
+				}
+				//info.symbol.assign(start, end - start);
+				exports.emplace(ToStringKeyRaw(start, end - start), std::move(info));
+				++readPos;
 			}
-			exports.emplace(std::string(readPos, readPos + strEnd), info);
-			readPos = readPos + strEnd + 1;
+		}
+		else
+		{
 		}
 		return true;
 	}
@@ -298,15 +314,16 @@ namespace uba
 		WriteString("{", 1);
 
 		bool isFirst = true;
-		for (auto& symbol : allExports)
+		for (auto& kv : allExports)
 		{
+			auto& symbol = kv.second.symbol;
 			//if (strncmp(symbol.first.c_str(), "_ZTV", 4) != 0)
 			//	continue;
-			if (allExternalImports.find(symbol.first) == allExternalImports.end())
+			if (allExternalImports.find(symbol) == allExternalImports.end())
 				continue;
 			if (isFirst)
 				WriteString("global: ", 8);
-			WriteString(symbol.first.c_str(), symbol.first.size());
+			WriteString(symbol.c_str(), symbol.size());
 			WriteString(";", 1);
 			isFirst = false;
 		}
@@ -328,13 +345,16 @@ namespace uba
 		WriteString(" { export: {\r\n", 14);
 
 		bool symbolAdded = false;
-		for (auto& symbol : allExports)
-			if (allExternalImports.find(symbol.first) != allExternalImports.end())
+		for (auto& kv : allExports)
+		{
+			auto& symbol = kv.second.symbol;
+			if (allExternalImports.find(symbol) != allExternalImports.end())
 			{
-				WriteString(symbol.first.c_str(), symbol.first.size());
+				WriteString(symbol.c_str(), symbol.size());
 				WriteString("\r\n", 2);
 				symbolAdded = true;
 			}
+		}
 
 		if (!symbolAdded)
 			WriteString("ThisIsAnUnrealEngineModule\r\n", 28); // Workaround for tool not liking empty lists

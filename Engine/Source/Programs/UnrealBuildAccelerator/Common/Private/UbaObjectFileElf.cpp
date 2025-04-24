@@ -126,7 +126,7 @@ namespace uba
 		return "";
 	}
 
-	bool ObjectFileElf::Parse(Logger& logger, const tchar* hint)
+	bool ObjectFileElf::Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint)
 	{
 		auto& header = *(Elf64Header*)m_data;
 		if (header.e_ident[4] != 2) // 64-bit  (1 is 32-bit)
@@ -202,10 +202,15 @@ namespace uba
 						{
 							// This is an ugly hack because some platforms are not exporting vtable even though they should
 							if (symbolVisibility == STV_HIDDEN && strncmp(symbolName, "_ZTV", 4) == 0)
-								m_exports.emplace(symbolName, ExportInfo{std::string(), 0});//index++});
-
+							{
+								std::string tmp = symbolName;
+								m_exports.emplace(ToStringKeyRaw(tmp.data(), tmp.size()), ExportInfo{std::move(tmp), std::string(), 0});//index++});
+							}
 							if (m_useVisibilityForExports && symbolVisibility != STV_HIDDEN)
-								m_exports.emplace(symbolName, ExportInfo{std::string(), 0});//index++});
+							{
+								std::string tmp = symbolName;
+								m_exports.emplace(ToStringKeyRaw(tmp.data(), tmp.size()), ExportInfo{std::move(tmp), std::string(), 0});//index++});
+							}
 						}
 						else
 							m_imports.emplace(symbolName);//index++});
@@ -220,10 +225,10 @@ namespace uba
 							}
 							else
 							{
-								if (strcmp(symbolName, "_ZNK5Chaos24TBoundingVolumeHierarchyI6TArrayIPNS_7TSphereIdLi3EEE22TSizedDefaultAllocatorILi32EEES1_IiS6_EdLi3EE26FindAllIntersectionsHelperERKNS_8TBVHNodeIdLi3EEERKNS_7TVectorIdLi3EEE") == 0)
-									m_exports.emplace(symbolName, ExportInfo{std::string(), 0});//index++});
-								if (strcmp(symbolName, "_ZN5Chaos24TBoundingVolumeHierarchyI6TArrayIPNS_7TSphereIdLi3EEE22TSizedDefaultAllocatorILi32EEES1_IiS6_EdLi3EEC1ERKS7_ibd") == 0)
-									m_exports.emplace(symbolName, ExportInfo{std::string(), 0});//index++});
+								//if (strcmp(symbolName, "_ZNK5Chaos24TBoundingVolumeHierarchyI6TArrayIPNS_7TSphereIdLi3EEE22TSizedDefaultAllocatorILi32EEES1_IiS6_EdLi3EE26FindAllIntersectionsHelperERKNS_8TBVHNodeIdLi3EEERKNS_7TVectorIdLi3EEE") == 0)
+								//	m_exports.emplace(symbolName, ExportInfo{std::string(), 0});//index++});
+								//if (strcmp(symbolName, "_ZN5Chaos24TBoundingVolumeHierarchyI6TArrayIPNS_7TSphereIdLi3EEE22TSizedDefaultAllocatorILi32EEES1_IiS6_EdLi3EEC1ERKS7_ibd") == 0)
+								//	m_exports.emplace(symbolName, ExportInfo{std::string(), 0});//index++});
 							}
 						}
 					}
@@ -239,102 +244,14 @@ namespace uba
 					{
 						it += 4;
 						char* symbolName = (char*)it;
-						m_exports.emplace(symbolName, ExportInfo{std::string(), 0});
+						UBA_ASSERT(false);
+						//m_exports.emplace(symbolName, ExportInfo{std::string(), 0});
 						it += strlen(symbolName) + 1;
 					}
 				}
 			}
 		}
 
-		return true;
-	}
-
-	bool ObjectFileElf::StripExports(Logger& logger, u8* newData, const UnorderedSymbols& allExternalImports)
-	{
-		auto& header = *(Elf64Header*)newData;
-		auto sections = (Elf64SectionHeader*)(newData + header.e_shoff);
-		char* sectionNamesTable = (char*)newData + sections[header.e_shstrndx].sh_offset;
-		u64 sectionCount = header.e_shnum ? header.e_shnum : sections[0].sh_size;
-
-		if (m_useVisibilityForExports)
-		{
-			char* symTableNames = (char*)newData + m_symTableNamesOffset;
-			char* dynTableNames = (char*)newData + m_dynTableNamesOffset;
-
-			for (u64 i=0; i!=sectionCount; ++i)
-			{
-				auto& section = sections[i];
-
-				if (section.sh_type != SHT_SYMTAB && section.sh_type != SHT_DYNSYM)
-					continue;
-
-				auto symbols = (Elf64Sym*)(newData + section.sh_offset);
-				u64 symbolCount = section.sh_size / sizeof(Elf64Sym);
-				for (u64 j=0; j!=symbolCount; ++j)
-				{
-					auto& symbol = symbols[j];
-					const char* symbolName = GetSymbolName(sections, symbol, symTableNames, dynTableNames, sectionNamesTable);
-					if (!*symbolName)
-						continue;
-
-					u8 symbolType = ELF64_ST_TYPE(symbol.st_info);
-					u32 symbolBinding = ELF64_ST_BIND(symbol.st_info);
-					u32 symbolVisibility = ELF64_ST_VISIBILITY(symbol.st_other);
-
-					if (symbolBinding == STB_GLOBAL)
-					{
-						if (symbolType != STT_NOTYPE)
-						{
-							if (symbolVisibility == STV_HIDDEN && strncmp(symbolName, "_ZTV", 4) == 0)
-								symbol.st_other = STV_PROTECTED;
-							//else if (symbolVisibility != STV_HIDDEN)
-							//	symbol.st_other = STV_HIDDEN;
-						}
-					}
-					else if (symbolBinding == STB_WEAK && symbolType != STT_NOTYPE)
-					{
-						if (symbolVisibility == STV_DEFAULT)
-						{
-						}
-						else if (symbolVisibility == STV_HIDDEN)
-						{
-							if (strcmp(symbolName, "_ZNK5Chaos24TBoundingVolumeHierarchyI6TArrayIPNS_7TSphereIdLi3EEE22TSizedDefaultAllocatorILi32EEES1_IiS6_EdLi3EE26FindAllIntersectionsHelperERKNS_8TBVHNodeIdLi3EEERKNS_7TVectorIdLi3EEE") == 0)
-								symbol.st_other = STV_PROTECTED;
-							if (strcmp(symbolName, "_ZN5Chaos24TBoundingVolumeHierarchyI6TArrayIPNS_7TSphereIdLi3EEE22TSizedDefaultAllocatorILi32EEES1_IiS6_EdLi3EEC1ERKS7_ibd") == 0)
-								symbol.st_other = STV_PROTECTED;
-						}
-
-					}
-				}
-			}
-		}
-		else
-		{
-			for (u64 i=0; i!=sectionCount; ++i)
-			{
-				auto& section = sections[i];
-				char* sectionName = sectionNamesTable + section.sh_name;
-
-				// Remove all but first symbol.. 
-				// TODO Ideally we want to remove all symbols but then it seems like no stub file is created, maybe we can put a dummy symbol in there?
-				if (section.sh_type != SHT_PROGBITS || strcmp(sectionName, ".linker_cmd") != 0)
-					continue;
-
-				u64 oldSize = section.sh_size;
-				if (!oldSize)
-					return true;
-				u8* begin = newData + section.sh_offset;
-				u8* it = begin;
-
-				it += 4;
-				it += strlen((char*)it) + 1;
-
-				section.sh_size = it - begin;
-				memset(it, 0, oldSize - section.sh_size);
-
-				break;
-			}
-		}
 		return true;
 	}
 

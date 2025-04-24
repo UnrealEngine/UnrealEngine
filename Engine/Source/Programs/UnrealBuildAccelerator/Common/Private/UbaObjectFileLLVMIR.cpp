@@ -836,7 +836,7 @@ namespace uba
 		return ~0u;
 	}
 
-	bool ObjectFileLLVMIR::Parse(Logger& logger, const tchar* hint)
+	bool ObjectFileLLVMIR::Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint)
 	{
 		BitStreamReader reader(*this, logger, m_data, m_dataSize);
 
@@ -912,7 +912,7 @@ namespace uba
 			{
 				UBA_ASSERT(!name.empty());
 				record.dllStorage = DllStorage_Export;
-				m_exports.emplace(name, ExportInfo{"", index++});
+				m_exports.emplace(ToStringKeyRaw(name.data(), name.size()), ExportInfo{name, "", index++});
 			}
 			else // Check visibility... might be a non-windows based llvm ir stream file
 			{
@@ -940,7 +940,8 @@ namespace uba
 					if (linkage == 5 || linkage == 6 || linkage == 15)
 					{
 						record.dllStorage = DllStorage_Export;
-						m_exports.emplace(name, ExportInfo{"", index++});
+						StringKey key = ToStringKeyRaw(name.data(), name.size());
+						m_exports.emplace(key, ExportInfo{name, "", index++});
 					}
 					else if (linkage == 1 || linkage == 16)
 					{
@@ -1030,112 +1031,6 @@ namespace uba
 			#if UBA_LOG_STREAM
 			//logger.Log(LogEntryType_Info, blob);
 			#endif
-		}
-
-		return true;
-	}
-
-	bool ObjectFileLLVMIR::StripExports(Logger& logger, u8* newData, const UnorderedSymbols& allNeededImports)
-	{ 
-		if (m_exports.empty())
-			return true;
-
-		for (auto& record : m_globalVarOrFunctionRecords)
-		{
-			if (record.dllStorage == DllStorage_None || record.keepAsIs)
-				continue;
-	
-			BitStreamReader reader(*this, logger, newData, m_dataSize);
-			reader.m_pos = newData + record.pos;
-			reader.m_word = record.word;
-			reader.m_wordBits = record.wordBits;
-
-			u32 dllStorageIndex = GetDllStorageIndex(record.code);
-
-			UBA_ASSERT(record.operands.empty());
-
-			reader.ReadVBR(6);
-			for (u32 i=0;i!=dllStorageIndex; ++i)
-				reader.ReadVBR64(6);
-
-			// Write 0 to dll entry (no import/export)
-			//u64 res = reader.ReadVBR64(6);
-			//UBA_ASSERT(res == 2);
-			reader.ClearVBR64(6);
-
-#if 0
-			BitStreamReader reader2(*this, logger, newData, m_dataSize);
-			reader2.m_pos = newData + record.pos;
-			reader2.m_word = record.word;
-			reader2.m_wordBits = record.wordBits;
-			reader2.ReadVBR(6);
-			for (u32 i=0;i!=dllStorageIndex; ++i)
-				reader2.ReadVBR64(6);
-			u64 res2 = reader2.ReadVBR64(6);
-			UBA_ASSERT(res2  == 0);
-#endif
-		}
-
-		std::string tmp;
-
-		char* readPos = (char*)newData + m_strTabPos;
-		auto readEnd = readPos + m_strTabSize;
-		auto readLastPossiblePos = readEnd - 9;
-
-		while (true)
-		{
-			char* exportStr = nullptr;
-			char* it = readPos;
-
-			while (it < readLastPossiblePos)
-			{
-				if (memcmp(it, "/EXPORT:", 8) != 0)
-				{
-					++it;
-					continue;
-				}
-
-				exportStr = it;
-				break;
-			}
-
-			if (!exportStr)
-			{
-				//readPos = readEnd;
-				break;
-			}
-
-			char* startPos = exportStr;
-			exportStr += 8;
-			char* exportEnd;
-			if (*exportStr == '\"')
-			{
-				++exportStr;
-				exportEnd = strchr(exportStr, '\"');
-				readPos = exportEnd + 1;
-				if (strncmp(readPos, ",DATA", 5) == 0)
-					readPos += 5;
-				readPos = Min(readPos, readEnd);
-			}
-			else
-			{
-				exportEnd = strchr(exportStr, ' ');
-				if (!exportEnd)
-					readPos = exportEnd = exportStr + strlen(exportStr);
-				else
-					readPos = exportEnd;
-				if (strncmp(exportEnd-5, ",DATA", 5) == 0)
-					exportEnd -= 5;
-			}
-
-			tmp.assign(exportStr, exportEnd - exportStr);
-			if (allNeededImports.find(tmp) != allNeededImports.end())
-				continue;
-			tmp.assign("__imp_").append(exportStr, exportEnd - exportStr);
-			if (allNeededImports.find(tmp) != allNeededImports.end())
-				continue;
-			
-			memset(startPos, ' ', readPos - startPos);
 		}
 
 		return true;

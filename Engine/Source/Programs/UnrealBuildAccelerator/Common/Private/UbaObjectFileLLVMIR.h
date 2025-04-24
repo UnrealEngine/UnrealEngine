@@ -13,11 +13,9 @@ namespace uba
 		ObjectFileLLVMIR();
 		~ObjectFileLLVMIR();
 
-		virtual bool Parse(Logger& logger, const tchar* hint) override;
+		virtual bool Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint) override;
 
 	private:
-		virtual bool StripExports(Logger& logger, u8* newData, const UnorderedSymbols& allNeededImports) override;
-
 		enum BlockInfoCodes : u8;
 		enum Encoding : u8;
 		enum EntryKind : u8;

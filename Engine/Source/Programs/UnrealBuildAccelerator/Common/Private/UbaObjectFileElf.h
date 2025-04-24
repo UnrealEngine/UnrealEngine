@@ -10,13 +10,11 @@ namespace uba
 	{
 	public:
 		ObjectFileElf();
-		virtual bool Parse(Logger& logger, const tchar* hint) override;
+		virtual bool Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint) override;
 
 		static bool CreateExtraFile(Logger& logger, const StringView& platform, MemoryBlock& memoryBlock, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allExports, bool includeExportsInFile);
 
 	private:
-		virtual bool StripExports(Logger& logger, u8* newData, const UnorderedSymbols& allExternalImports) override;
-
 		u64 m_symTableNamesOffset = 0;
 		u64 m_dynTableNamesOffset = 0;
 		bool m_useVisibilityForExports = true;

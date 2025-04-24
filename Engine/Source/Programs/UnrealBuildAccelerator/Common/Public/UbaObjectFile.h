@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaHash.h"
 #include "UbaLogger.h"
 #include "UbaStringBuffer.h"
 
@@ -11,8 +12,8 @@ namespace uba
 	
 	using UnorderedSymbols = UnorderedSet<std::string>;
 
-	struct ExportInfo { std::string extra; u32 index = 0; };
-	using UnorderedExports = UnorderedMap<std::string, ExportInfo>;
+	struct ExportInfo { std::string symbol; std::string extra; u32 index = 0; };
+	using UnorderedExports = UnorderedMap<StringKey, ExportInfo>;
 
 	enum ObjectFileType : u8
 	{
@@ -22,16 +23,23 @@ namespace uba
 		ObjectFileType_LLVMIR,
 	};
 
+	enum ObjectFileParseMode : u8
+	{
+		ObjectFileParseMode_Exports,
+		ObjectFileParseMode_All,
+	};
+
 	class ObjectFile
 	{
 	public:
-		static ObjectFile* OpenAndParse(Logger& logger, const tchar* hint);
-		static ObjectFile* Parse(Logger& logger, u8* data, u64 dataSize, const tchar* hint);
+		static ObjectFile* OpenAndParse(Logger& logger, ObjectFileParseMode parseMode, const tchar* fileName);
+		static ObjectFile* Parse(Logger& logger, ObjectFileParseMode parseMode, u8* data, u64 dataSize, const tchar* hint);
 
 		virtual bool CopyMemoryAndClose();
-		virtual bool StripExports(Logger& logger);
-		virtual bool WriteImportsAndExports(Logger& logger, MemoryBlock& memoryBlock);
-		virtual bool WriteImportsAndExports(Logger& logger, const tchar* exportsFilename);
+		bool WriteImportsAndExports(Logger& logger, MemoryBlock& memoryBlock, bool verbose);
+		bool WriteImportsAndExports(Logger& logger, const tchar* exportsFilename, bool verbose);
+		template<typename WriteFunc> bool WriteImportsAndExports(Logger& logger, const WriteFunc& write, bool verbose);
+
 		virtual const char* GetLibName();
 
 		const tchar* GetFileName() const;
@@ -48,8 +56,7 @@ namespace uba
 		u64 GetDataSize() { return m_dataSize; }
 
 	protected:
-		virtual bool Parse(Logger& logger, const tchar* hint) = 0;
-		virtual bool StripExports(Logger& logger, u8* newData, const UnorderedSymbols& allExternalImports) = 0;
+		virtual bool Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint) = 0;
 
 		static bool CreateDynamicListFile(Logger& logger, MemoryBlock& memoryBlock, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allExports, bool includeExportsInFile);
 		static bool CreateEmdFile(Logger& logger, MemoryBlock& memoryBlock, const StringView& moduleName, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allExports, bool includeExportsInFile);
@@ -69,6 +76,11 @@ namespace uba
 		{
 			const char* strBegin;
 			const char* strEnd;
+
+			char operator[](u64 pos) const
+			{
+				return strBegin[pos];
+			}
 
 			u32 Length() const
 			{
@@ -112,6 +124,11 @@ namespace uba
 				out.assign(strBegin, strEnd);
 				return out;
 			}
+
+			AnsiStringView Skip(u64 count) const { return { strBegin + count, strEnd }; }
+
+			AnsiStringView(const char* b, const char* e) : strBegin(b), strEnd(e) {}
+			AnsiStringView(const std::string& s) : strBegin(s.data()), strEnd(strBegin + s.size()) {}
 		};
 	};
 

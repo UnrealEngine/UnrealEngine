@@ -109,6 +109,7 @@ namespace uba
 	StringKey ToStringKey(const StringKeyHasher& hasher, const tchar* str, u64 strLen);
 	StringKey ToStringKey(const StringKeyHasher& hasher);
 	StringKey ToStringKeyNoCheck(const tchar* str, u64 strLen);
+	StringKey ToStringKeyRaw(const void* data, u64 dataLen);
 
 	constexpr inline u64 AlignUp(u64 v, u64 a) { return ((v + a - 1)/a) * a; }
 	constexpr u64 InvalidValue = 0x7ffffffff; // ~34gb - the largest number that can 7bit encode to 5 bytes

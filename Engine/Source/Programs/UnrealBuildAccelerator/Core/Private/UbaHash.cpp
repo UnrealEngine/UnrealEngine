@@ -84,6 +84,16 @@ namespace uba
 		return (StringKey&)output;
 	}
 
+	StringKey ToStringKeyRaw(const void* data, u64 dataLen)
+	{
+		blake3_hasher hasher;
+		blake3_hasher_init(&hasher);
+		blake3_hasher_update(&hasher, data, dataLen);
+		uint8_t output[BLAKE3_OUT_LEN];
+		blake3_hasher_finalize(&hasher, output, BLAKE3_OUT_LEN);
+		return (StringKey&)output;
+	}
+
 	CasKeyHasher::CasKeyHasher()
 	{
 		static_assert(sizeof(hasher) == sizeof(blake3_hasher));

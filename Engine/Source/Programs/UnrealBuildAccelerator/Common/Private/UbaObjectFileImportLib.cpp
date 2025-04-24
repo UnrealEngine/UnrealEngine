@@ -9,7 +9,7 @@ namespace uba
 		return dataSize > 5 && memcmp(data, "!<arch>", 5) == 0;
 	}
 
-	bool ObjectFileImportLib::Parse(Logger& logger, const tchar* hint)
+	bool ObjectFileImportLib::Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint)
 	{
 #if PLATFORM_WINDOWS
 
@@ -24,7 +24,7 @@ namespace uba
 		u32* symbolOffsets = (u32*)pos;
 		pos += sizeof(u32)*symbolCount;
 
-		Vector<char*> impSymbols;
+		Vector<StringKey> impSymbols;
 		for (u32 i=0; i!=symbolCount; ++i)
 		{
 			u32 symbolOffset = _byteswap_ulong(symbolOffsets[i]);(void)symbolOffset;
@@ -39,13 +39,16 @@ namespace uba
 				continue;
 			if (strncmp(symbol.data(), "__imp_", 6) == 0)
 			{
-				impSymbols.push_back(symbolStr + 6);
+				//impSymbols.push_back(symbolStr + 6);
+				impSymbols.push_back(ToStringKeyRaw(symbolStr + 6, symbol.size() - 6));
 				continue;
 			}
-			m_exports.try_emplace(std::move(symbol), ExportInfo{ ",DATA", i });
+
+			StringKey key = ToStringKeyRaw(symbol.data(), symbol.size());
+			m_exports.try_emplace(key, ExportInfo{ std::move(symbol),",DATA", i });
 		}
 
-		for (auto symbol : impSymbols)
+		for (auto& symbol : impSymbols)
 		{
 			auto findIt = m_exports.find(symbol);
 			if (findIt != m_exports.end())
@@ -61,10 +64,5 @@ namespace uba
 	const char* ObjectFileImportLib::GetLibName()
 	{
 		return m_libName.c_str();
-	}
-
-	bool ObjectFileImportLib::StripExports(Logger& logger, u8* newData, const UnorderedSymbols& allNeededImports)
-	{
-		return logger.Error(TC("Stripping exports from import lib file not supported"));
 	}
 }

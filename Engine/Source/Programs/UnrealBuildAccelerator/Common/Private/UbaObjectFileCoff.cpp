@@ -8,7 +8,8 @@ namespace uba
 	constexpr u16 ImageFileMachineUnknown = 0;
 	constexpr u8 ImageSizeofShortName = 8; // IMAGE_SIZEOF_SHORT_NAME
 	constexpr u16 ImageSymClassExternal = 0x0002; // IMAGE_SYM_CLASS_EXTERNAL
-	constexpr u16 ImageSymUndefined = 0; // IMAGE_SYM_UNDEFINED
+	constexpr u16 ImageSymClassStatic = 0x0003; // IMAGE_SYM_CLASS_STATIC
+	constexpr u32 ImageSymUndefined = 0; // IMAGE_SYM_UNDEFINED
 
 	constexpr u32 ImageScnCntCode = 0x00000020; // IMAGE_SCN_CNT_CODE
 	constexpr u32 ImageScnLnkInfo = 0x00000200; // IMAGE_SCN_LNK_INFO
@@ -125,55 +126,6 @@ namespace uba
 
 	#pragma pack(pop)
 
-	// These are symbols that are added to all dlls through some macros.
-	// When merging dlls we need to remove duplicates of these
-	UnorderedSymbols ObjectFileCoff::PotentiallyDuplicatedSymbols = 
-	{
-#if 0 // This is not needed anymore
-		// REPLACEMENT_OPERATOR_NEW_AND_DELETE
-		"??2@YAPEAX_K@Z",
-		"??2@YAPEAX_KAEBUnothrow_t@std@@@Z",
-		"??2@YAPEAX_KW4align_val_t@std@@@Z",
-		"??2@YAPEAX_KW4align_val_t@std@@AEBUnothrow_t@1@@Z",
-		"??3@YAXPEAX@Z",
-		"??3@YAXPEAXAEBUnothrow_t@std@@@Z",
-		"??3@YAXPEAXW4align_val_t@std@@@Z",
-		"??3@YAXPEAXW4align_val_t@std@@AEBUnothrow_t@1@@Z",
-		"??3@YAXPEAX_K@Z",
-		"??3@YAXPEAX_KAEBUnothrow_t@std@@@Z",
-		"??3@YAXPEAX_KW4align_val_t@std@@@Z",
-		"??3@YAXPEAX_KW4align_val_t@std@@AEBUnothrow_t@1@@Z",
-		"??_U@YAPEAX_K@Z",
-		"??_U@YAPEAX_KAEBUnothrow_t@std@@@Z",
-		"??_U@YAPEAX_KW4align_val_t@std@@@Z",
-		"??_U@YAPEAX_KW4align_val_t@std@@AEBUnothrow_t@1@@Z",
-		"??_V@YAXPEAX@Z",
-		"??_V@YAXPEAXAEBUnothrow_t@std@@@Z",
-		"??_V@YAXPEAXW4align_val_t@std@@@Z",
-		"??_V@YAXPEAXW4align_val_t@std@@AEBUnothrow_t@1@@Z",
-		"??_V@YAXPEAX_K@Z",
-		"??_V@YAXPEAX_KAEBUnothrow_t@std@@@Z",
-		"??_V@YAXPEAX_KW4align_val_t@std@@@Z",
-		"??_V@YAXPEAX_KW4align_val_t@std@@AEBUnothrow_t@1@@Z",
-
-		// UE_DEFINE_FMEMORY_WRAPPERS
-		"?FMemory_Free@@YAXPEAX@Z",
-		"?FMemory_Malloc@@YAPEAX_K0@Z",
-		"?FMemory_Realloc@@YAPEAXPEAX_K1@Z",
-
-		// UE4_VISUALIZERS_HELPERS
-		"?GNameBlocksDebug@@3PEAPEAEEA",
-		"?GObjectIndexToPackedObjectRefDebug@@3AEAPEB_KEA",
-		"?GObjectArrayForDebugVisualizers@@3AEAPEAVFChunkedFixedUObjectArray@@EA",
-		"?GComplexObjectPathDebug@@3AEAPEAUFStoredObjectPathDebug@Private@CoreUObject@UE@@EA",
-		"?GObjectHandlePackageDebug@@3AEAPEAUFObjectHandlePackageDebugData@Private@CoreUObject@UE@@EA",
-
-		// Have no idea why these are duplicated
-		"??_GIFunction_OwnedObject@Function@Private@Core@UE@@UEAAPEAXI@Z",
-		"??_GIDelegateInstance@@UEAAPEAXI@Z",
-#endif
-	};
-
 	bool IsBigObj(const u8* data, u64 size)
 	{
 		if (size < sizeof(AnonObjectHeaderBigobj))
@@ -228,7 +180,7 @@ namespace uba
 		m_type = ObjectFileType_Coff;
 	}
 
-	bool ObjectFileCoff::Parse(Logger& logger, const tchar* hint)
+	bool ObjectFileCoff::Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint)
 	{
 		m_isBigObj = IsBigObj(m_data, m_dataSize);
 		
@@ -251,14 +203,18 @@ namespace uba
 			m_info.sectionCount = header.NumberOfSections;
 		}
 
-		if (!ParseExports())
-			return false;
-
-		if (m_isBigObj)
-			ParseImports<ImageSymbolEx>();
+		if (parseMode == ObjectFileParseMode_Exports)
+		{
+			if (!ParseExports())
+				return false;
+		}
 		else
-			ParseImports<ImageSymbol>();
-
+		{
+			if (m_isBigObj)
+				ParseAllSymbols<ImageSymbolEx>();
+			else
+				ParseAllSymbols<ImageSymbol>();
+		}
 		return true;
 	}
 
@@ -319,136 +275,59 @@ namespace uba
 				extra = comma;
 				tmp = tmp.substr(0, comma - tmp.data());
 			}
-					
-			m_exports.emplace(tmp, ExportInfo{extra, index++});
+			StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
+			auto insres = m_exports.emplace(key, ExportInfo{tmp, extra, index++});
 		}
 		return true;
 	}
 
 	template<typename SymbolType>
-	void ObjectFileCoff::ParseImports()
+	void ObjectFileCoff::ParseAllSymbols()
 	{
+		u32 index = 0;
 		std::string symbolString;
+		std::string extra;
 		auto symbols = (SymbolType*)(m_data + m_info.symbolsMemPos);
+		auto sections = (ImageSectionHeader*)(m_data + m_info.sectionsMemOffset);
+
 		for (u32 i=0; i!=m_info.symbolCount; ++i)
 		{
 			auto& symbol = symbols[i];
 
-			if (symbol.StorageClass != ImageSymClassExternal)
+			if (symbol.StorageClass != ImageSymClassExternal && symbol.StorageClass != ImageSymClassStatic)
 				continue;
 
 			AnsiStringView symbolName = GetSymbolName(symbol, m_data, m_info.stringTableMemPos);
-			symbolName.ToString(symbolString);
+
+			if (symbolName[0] == '$') // exception handling etc
+				continue;
 
 			if (symbol.SectionNumber != ImageSymUndefined)
 			{
-				if (PotentiallyDuplicatedSymbols.find(symbolString) != PotentiallyDuplicatedSymbols.end())
+				if (symbolName.StartsWith("__", 2)) // compiler-generated internal symbols
+					continue;
+				if (symbolName[0] == '.') // sections
+					continue;
+
+				extra.clear();
+				if (symbol.SectionNumber != decltype(symbol.SectionNumber)(-1) && symbol.SectionNumber != decltype(symbol.SectionNumber)(-2))
 				{
-					m_potentialDuplicates.emplace(symbolString);
+					UBA_ASSERTF(symbol.SectionNumber <= m_info.sectionCount, TC("%i / %i"), symbol.SectionNumber, m_info.sectionCount);
+					auto& section = sections[symbol.SectionNumber-1];
+					if (memcmp(section.Name, ".data", 6) == 0 || memcmp(section.Name, ".rdata", 7) == 0 || memcmp(section.Name, ".bss", 5) == 0)
+						extra.assign(",DATA");
 				}
+				symbolName.ToString(symbolString);
+				StringKey symbolKey = ToStringKeyRaw(symbolString.data(), symbolString.size());
+				m_exports.emplace(symbolKey, ExportInfo{symbolString, extra, index++});
 			}
 			else
 			{
+				UBA_ASSERT(symbol.StorageClass == ImageSymClassExternal);
+				symbolName.ToString(symbolString);
 				m_imports.emplace(symbolString);
 			}
 		}
-	}
-
-	bool ObjectFileCoff::StripExports(Logger& logger, u8* newData, const UnorderedSymbols& allExternalImports)
-	{
-		if (!m_info.directiveSectionMemOffset)
-			return true;
-
-		auto directiveSection = (const ImageSectionHeader*)(m_data + m_info.directiveSectionMemOffset);
-		if (directiveSection->SizeOfRawData < 10)
-			return true;
-
-		const u8* directiveData = m_data + directiveSection->PointerToRawData;
-
-		auto newDirectiveSection = (ImageSectionHeader*)(newData + m_info.directiveSectionMemOffset);
-		u8* newDirectiveData = newData + newDirectiveSection->PointerToRawData;
-
-		std::string tmp;
-
-		char* writePos = (char*)newDirectiveData;
-		const char* lastCopyPos = (const char*)directiveData;
-
-		auto readPos = lastCopyPos;
-		auto readEnd = readPos + directiveSection->SizeOfRawData;
-		auto readLastPossiblePos = readEnd - 9;
-
-		while (true)
-		{
-			const char* exportStr = nullptr;
-			const char* it = readPos;
-
-			while (it < readLastPossiblePos)
-			{
-				if (memcmp(it, "/EXPORT:", 8) != 0)
-				{
-					++it;
-					continue;
-				}
-
-				exportStr = it;
-				break;
-			}
-
-			if (!exportStr)
-			{
-				readPos = readEnd;
-				break;
-			}
-
-			const char* startPos = exportStr;
-			exportStr += 8;
-			const char* exportEnd;
-			if (*exportStr == '\"')
-			{
-				++exportStr;
-				exportEnd = strchr(exportStr, '\"');
-				readPos = exportEnd + 1;
-				if (strncmp(readPos, ",DATA", 5) == 0)
-					readPos += 5;
-				readPos = Min(readPos, readEnd);
-			}
-			else
-			{
-				exportEnd = strchr(exportStr, ' ');
-				if (!exportEnd)
-					readPos = exportEnd = exportStr + strlen(exportStr);
-				else
-					readPos = exportEnd;
-				if (strncmp(exportEnd-5, ",DATA", 5) == 0)
-					exportEnd -= 5;
-			}
-
-			tmp.assign(exportStr, exportEnd - exportStr);
-			if (allExternalImports.find(tmp) != allExternalImports.end())
-				continue;
-			tmp.assign("__imp_").append(exportStr, exportEnd - exportStr);
-			if (allExternalImports.find(tmp) != allExternalImports.end())
-				continue;
-			
-			u64 toCopy = startPos - lastCopyPos - 1;
-			memcpy(writePos, lastCopyPos, toCopy);
-			writePos += toCopy;
-			lastCopyPos = readPos;
-			if (!*readPos)
-				break;
-		}
-
-		u64 toCopy = readPos - lastCopyPos;
-		memcpy(writePos, lastCopyPos, toCopy);
-		writePos += toCopy;
-
-		u32 sizeOfRawData = directiveSection->SizeOfRawData;
-		newDirectiveSection->SizeOfRawData = u32((u8*)writePos - newDirectiveData);
-		UBA_ASSERT(newDirectiveSection->SizeOfRawData <= sizeOfRawData);
-
-		memset(writePos, 0, sizeOfRawData - newDirectiveSection->SizeOfRawData);
-
-		return true;
 	}
 
 	bool ObjectFileCoff::CreateExtraFile(Logger& logger, const StringView& platform, MemoryBlock& memoryBlock, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allExports, bool includeExportsInFile)
@@ -462,7 +341,8 @@ namespace uba
 			if (strncmp(symbol.data(), "__imp_", 6) != 0)
 				continue;
 			tmp = symbol.substr(6);
-			if (allExports.find(tmp) == allExports.end())
+			StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
+			if (allExports.find(key) == allExports.end())
 				continue;
 			if (neededLoopbacks.insert(symbol).second)
 				totalStringSize += u32(symbol.size()) + 1;
@@ -494,10 +374,10 @@ namespace uba
 			directiveSection.Characteristics = ImageScnAlign1Bytes|ImageScnLnkInfo|ImageScnLnkRemove;
 			++header.NumberOfSections;
 
-			auto writeExport = [&](const std::string& symbol, const std::string& extra)
+			auto writeExport = [&](AnsiStringView symbol, const std::string& extra)
 				{
 					write("/EXPORT:", 8);
-					write(symbol.data(), symbol.size());
+					write(symbol.strBegin, symbol.Length());
 					write(extra.data(), extra.size());
 					write(" ", 1);
 				};
@@ -505,22 +385,41 @@ namespace uba
 			// Directive raw data
 			u32 directiveRawDataStart = u32(memoryBlock.writtenSize);
 			directiveSection.PointerToRawData = directiveRawDataStart;
+
+			for (auto& imp : allExternalImports)
+			{
+				AnsiStringView impSym(imp);
+				if (impSym.StartsWith("__imp_", 6))
+					impSym = impSym.Skip(6);
+				StringKey impKey = ToStringKeyRaw(impSym.strBegin, impSym.Length());
+				auto findIt = allExports.find(impKey);
+				if (findIt == allExports.end())
+					continue;
+				writeExport(impSym, findIt->second.extra);
+			}
+
+			/*
 			for (auto& kv : allExports)
 			{
-				auto& symbol = kv.first;
+				auto& symbol = kv.second.symbol;
+				UBA_ASSERT(!symbol.empty());
 
-				if (allExternalImports.find(symbol) == allExternalImports.end())
+				auto findIt = allExternalImports.find(symbol);
+				if (findIt == allExternalImports.end())
 				{
 					tmp.assign("__imp_").append(symbol);
-					if (allExternalImports.find(tmp) == allExternalImports.end())
+					findIt = allExternalImports.find(tmp);
+					if (findIt == allExternalImports.end())
 						continue;
 				}
 
 				writeExport(symbol, kv.second.extra);
 			}
+			*/
 
 			tmp = "ThisIsAnUnrealEngineModule";
-			if (allExports.find(tmp) != allExports.end())
+			StringKey isUnrealKey = ToStringKeyRaw(tmp.data(), tmp.size());
+			if (allExports.find(isUnrealKey) != allExports.end())
 				writeExport(tmp, ""); // Workaround for tool not liking empty lists
 
 			write("", 1);
@@ -579,31 +478,6 @@ namespace uba
 		}
 
 		return true;
-	}
-
-	template<typename SymbolType> void ObjectFileCoff::CalculateImports(Logger& logger, Vector<u32>& outImports)
-	{
-		// Calculate how much more memory we need by counting imports
-		auto symbols = (SymbolType*)(m_data + m_info.symbolsMemPos);
-		std::string tmp;
-
-		for (u32 i=0; i!=m_info.symbolCount; ++i)
-		{
-			auto& symbol = symbols[i];
-			if (symbol.StorageClass != ImageSymClassExternal)
-				continue;
-			if (symbol.SectionNumber != ImageSymUndefined)
-				continue;
-			AnsiStringView symbolName = GetSymbolName(symbol, m_data, m_info.stringTableMemPos);
-			if (!symbolName.StartsWith("__imp_", 6))
-				continue;
-			symbolName.strBegin += 6;
-			auto findIt = m_loopbacksToAdd.find(symbolName.ToString(tmp));
-			if (findIt == m_loopbacksToAdd.end())
-				continue;
-			m_loopbacksToAdd.erase(findIt);
-			outImports.push_back(symbol.N.Name.Long);
-		}
 	}
 
 	template<typename SymbolType>
@@ -722,37 +596,6 @@ namespace uba
 				UBA_ASSERT(section.PointerToLinenumbers < symbolTablePos);
 				section.PointerToLinenumbers += memoryOffset;
 			}
-		}
-	}
-
-	template<typename SymbolType> void ObjectFileCoff::RemoveSymbols(Logger& logger, u8* newData, Info& newInfo)
-	{
-		auto symbols = (SymbolType*)(newData + newInfo.symbolsMemPos);
-		auto sections = (ImageSectionHeader*)(newData + newInfo.sectionsMemOffset);
-
-		std::string tmp;
-
-		for (u32 i=0; i!=m_info.symbolCount; ++i)
-		{
-			auto& symbol = symbols[i];
-
-			if (symbol.StorageClass != ImageSymClassExternal)
-				continue;
-
-			if (!symbol.SectionNumber)
-				continue;
-
-			AnsiStringView symbolName = GetSymbolName(symbol, m_data, m_info.stringTableMemPos);
-			auto findIt = m_toRemove.find(symbolName.ToString(tmp));
-			if (findIt == m_toRemove.end())
-				continue;
-
-			auto& section = sections[symbol.SectionNumber-1];
-
-			symbol.SectionNumber = ImageSymUndefined;
-
-			if (section.Characteristics & ImageScnLnkComdat)
-				memset(&section, 0, sizeof(ImageSectionHeader));
 		}
 	}
 }

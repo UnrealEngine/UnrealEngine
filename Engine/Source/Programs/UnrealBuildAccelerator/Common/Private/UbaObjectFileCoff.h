@@ -11,7 +11,7 @@ namespace uba
 	{
 	public:
 		ObjectFileCoff();
-		virtual bool Parse(Logger& logger, const tchar* hint) override;
+		virtual bool Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint) override;
 
 		static bool CreateExtraFile(Logger& logger, const StringView& platform, MemoryBlock& memoryBlock, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allSharedExports, bool includeExportsInFile);
 
@@ -19,13 +19,8 @@ namespace uba
 		struct Info;
 
 		bool ParseExports();
-		template<typename SymbolType> void ParseImports();
-
-		virtual bool StripExports(Logger& logger, u8* newData, const UnorderedSymbols& allExternalImports) override;
-
-		template<typename SymbolType> void CalculateImports(Logger& logger, Vector<u32>& outImports);
+		template<typename SymbolType> void ParseAllSymbols();
 		template<typename SymbolType> void WriteImports(Logger& logger, u8* newData, Info& newInfo, const Vector<u32>& symbolsToAdd);
-		template<typename SymbolType> void RemoveSymbols(Logger& logger, u8* newData, Info& newInfo);
 
 		struct Info
 		{
@@ -42,9 +37,6 @@ namespace uba
 
 		UnorderedSymbols m_loopbacksToAdd;
 		UnorderedSymbols m_toRemove;
-
-		static UnorderedSymbols PotentiallyDuplicatedSymbols;
-		static UnorderedSymbols ExportsToKeep;
 	};
 
 	bool IsCoffFile(const u8* data, u64 dataSize);

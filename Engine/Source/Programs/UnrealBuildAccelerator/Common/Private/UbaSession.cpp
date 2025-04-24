@@ -1370,10 +1370,10 @@ namespace uba
 
 		if (attr == INVALID_FILE_ATTRIBUTES)
 		{
-			#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS
 			if (!SearchPathW(NULL, library, NULL, 512, temp, NULL))
 				return true; // TODO: We have to return true here because there are scenarios where failing is actually ok (it seems it can return false on crt shim libraries such as api-ms-win-crt*)
-			#elif PLATFORM_MAC
+#elif PLATFORM_MAC
 			if (!loaderPaths)
 				return m_logger.Error("CopyImports - Failed to find file %s (no loader paths)", applicationName);
 			u32 loaderPathCount = 0;
@@ -1393,8 +1393,13 @@ namespace uba
 				return m_logger.Error("CopyImports - Failed to find file %s (%u loader paths)", applicationName, loaderPathCount);
 			//UBA_ASSERTF(false, TC("DIR NOT FOUND: %s"), applicationName);
 			#else
-			return m_logger.Error("Code path not implemented for linux! (CopyImports %s)", library);
+			// SOOO, for linux it might be fine not finding these files.
+			// DT_NEEDED does not mean it is needed(!).. and no way of knowing which ones that are needed
+			#if UBA_DEBUG
+			m_logger.Error("Code path not implemented for linux! (CopyImports %s)", library);
 			#endif
+			return true;
+#endif
 
 			applicationName = temp;
 			attr = DefaultAttributes();
@@ -3822,21 +3827,19 @@ namespace uba
 			return m_logger.Error(TC("Failed to map view of filehandle for read %s (%s)"), fileName, LastErrorToText().data);
 		auto memClose = MakeGuard([&](){ UnmapViewOfFile(m_logger, mem, fileSize, fileName); });
 
-		ObjectFile* objectFile = ObjectFile::Parse(m_logger, mem, fileSize, fileName);
+		ObjectFile* objectFile = ObjectFile::Parse(m_logger, ObjectFileParseMode_All, mem, fileSize, fileName);
 		if (!objectFile)
 			return false;
 		auto ofg = MakeGuard([&]() { delete objectFile; });
-
-		if (!objectFile->StripExports(m_logger))
-			return false;
 
 		const tchar* lastDot = TStrrchr(fileName, '.');
 		UBA_ASSERT(lastDot);
 		StringBuffer<> exportsFile;
 		exportsFile.Append(fileName, lastDot - fileName).Append(TCV(".exi"));
 
-		MemoryBlock memoryBlock(8*1024*1024);
-		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock))
+		bool verbose = true;
+		MemoryBlock memoryBlock(32*1024*1024);
+		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock, verbose))
 			return false;
 
 		FileMappingHandle symHandle = CreateMemoryMappingW(m_logger, PAGE_READWRITE, memoryBlock.writtenSize, nullptr, TC("SymHandle"));
