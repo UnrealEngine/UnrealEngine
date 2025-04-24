@@ -119,7 +119,10 @@ public:
 	//~End UObject interface
 
 	UPROPERTY(EditAnywhere, Category = "Support")
-	FName MaterialSlot;
+	FName SlotName;
+
+	UPROPERTY(EditAnywhere, Category = "Support")
+	int32 SlotIndex = INDEX_NONE;
 
 	UPROPERTY(EditAnywhere, Category = "Support")
 	bool bSupportsOmbre = true;

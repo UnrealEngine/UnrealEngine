@@ -4,7 +4,7 @@
 
 #include "Engine/Texture.h"
 
-namespace UE::MetaHuman::Private
+namespace UE::MetaHuman::DefaultGroomPipeline::Private
 {
 	namespace CategoryName
 	{
@@ -17,68 +17,6 @@ namespace UE::MetaHuman::Private
 	{
 		static const FName GroomCategory = FName("GroomCategory");
 		static const FName MaterialParamName = FName("MaterialParamName");
-	}
-
-	EMetaHumanRuntimeMaterialParameterType PropertyToParameterType(TNotNull<FProperty*> InProperty)
-	{
-		if (InProperty->IsA(FBoolProperty::StaticClass()))
-		{
-			return EMetaHumanRuntimeMaterialParameterType::Toggle;
-		}
-		else if (InProperty->IsA(FFloatProperty::StaticClass()))
-		{
-			return EMetaHumanRuntimeMaterialParameterType::Scalar;
-		}
-		else if (InProperty->IsA(FStructProperty::StaticClass()))
-		{
-			if (FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
-			{
-				if (StructProperty->Struct == TBaseStructure<FLinearColor>::Get()
-					|| StructProperty->Struct == TBaseStructure<FColor>::Get())
-				{
-					return EMetaHumanRuntimeMaterialParameterType::Vector;
-				}
-			}
-		}
-		else if (InProperty->IsA(FSoftObjectProperty::StaticClass()))
-		{
-			if (FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(InProperty))
-			{
-				if (SoftObjectProperty->PropertyClass->IsChildOf<UTexture>())
-				{
-					return EMetaHumanRuntimeMaterialParameterType::Texture;
-				}
-			}
-		}
-		else if (InProperty->IsA(FObjectProperty::StaticClass()))
-		{
-			if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
-			{
-				if (ObjectProperty->PropertyClass->IsChildOf<UTexture>())
-				{
-					return EMetaHumanRuntimeMaterialParameterType::Texture;
-				}
-			}
-		}
-
-		// TODO: Unsupported type
-		checkNoEntry();
-		return EMetaHumanRuntimeMaterialParameterType::Scalar;
-	}
-
-	TMap<FName, FString> CopyMetadataFromProperty(FProperty* InProperty)
-	{
-		TMap<FName, FString> Result;
-
-#if WITH_EDITOR
-		if (const TMap<FName, FString>* FoundMetaDataMap = InProperty->GetMetaDataMap())
-		{
-			Result = *FoundMetaDataMap;
-			Result.Remove(FName("ModuleRelativePath"));
-		}
-#endif
-
-		return Result;
 	}
 }
 
@@ -98,7 +36,8 @@ void UMetaHumanDefaultGroomPipeline::PostEditChangeProperty(struct FPropertyChan
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, bSupportsRegions)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, bSupportsOmbre)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, bSupportsHightlights)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, MaterialSlot))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, SlotName)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, SlotIndex))
 	{
 		UpdateParameters();
 	}
@@ -108,7 +47,8 @@ void UMetaHumanDefaultGroomPipeline::PostEditChangeProperty(struct FPropertyChan
 void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 {
 #if WITH_EDITOR
-	using namespace UE::MetaHuman::Private;
+	using namespace UE::MetaHuman::DefaultGroomPipeline::Private;
+	using namespace UE::MetaHuman::MaterialUtils;
 
 	RuntimeMaterialParameters.Empty();
 
@@ -140,7 +80,8 @@ void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 
 		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
 		Param.InstanceParameterName = Property->GetFName();
-		Param.SlotName = MaterialSlot;
+		Param.SlotName = SlotName;
+		Param.SlotIndex = SlotIndex;
 		Param.MaterialParameter.Name = FName(MaterialParamName);
 		Param.ParameterType = PropertyToParameterType(Property);
 		Param.PropertyMetadata = CopyMetadataFromProperty(Property);
@@ -152,7 +93,8 @@ void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 		// TODO: Hide in UI
 		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
 		Param.InstanceParameterName = Property->GetFName();
-		Param.SlotName = MaterialSlot;
+		Param.SlotName = SlotName;
+		Param.SlotIndex = SlotIndex;
 		Param.MaterialParameter.Name = FName(Property->GetMetaData(MetaDataKey::MaterialParamName));
 		Param.ParameterType = PropertyToParameterType(Property);
 		Param.PropertyMetadata = CopyMetadataFromProperty(Property);
@@ -164,7 +106,8 @@ void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 		// TODO: Hide in UI
 		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
 		Param.InstanceParameterName = Property->GetFName();
-		Param.SlotName = MaterialSlot;
+		Param.SlotName = SlotName;
+		Param.SlotIndex = SlotIndex;
 		Param.MaterialParameter.Name = FName(Property->GetMetaData(MetaDataKey::MaterialParamName));
 		Param.ParameterType = PropertyToParameterType(Property);
 		Param.PropertyMetadata = CopyMetadataFromProperty(Property);

@@ -62,6 +62,9 @@ struct FMetaHumanOutfitPipelineParameterContext
 public:
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> MaterialSlotToMaterialInstance;
+
+	UPROPERTY()
+	TArray<FName> AvailableSlots;
 };
 
 UCLASS(Blueprintable, EditInlineNew)

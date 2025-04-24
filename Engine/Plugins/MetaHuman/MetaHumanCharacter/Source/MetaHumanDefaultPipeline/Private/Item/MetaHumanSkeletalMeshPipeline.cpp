@@ -103,6 +103,8 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 
 	for (const FSkeletalMaterial& Section : MaterialSections)
 	{
+		ParameterContext.AvailableSlots.Add(Section.MaterialSlotName);
+
 		if (SkeletalMeshAssemblyOutput.OverrideMaterials.Contains(Section.MaterialSlotName))
 		{
 			// A slot with the same name has already been processed.
@@ -135,16 +137,18 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 
 		UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
 
-		UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
-			AssemblyMaterialDynamic,
-			RuntimeMaterialParameters,
-			[MaterialSlotName = Section.MaterialSlotName](const FMetaHumanMaterialParameter& Parameter)
+		const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
+			[SlotName = Section.MaterialSlotName, MaterialSections](const FMetaHumanMaterialParameter& Parameter)
 			{
-				return Parameter.SlotName == MaterialSlotName;
-			},
+				return Parameter.SlotName == SlotName || MaterialSections.IsValidIndex(Parameter.SlotIndex);
+			});
+
+		const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
+			AssemblyMaterialDynamic,
+			MaterialParamsForThisSlot,
 			InstanceParameterOutput.Parameters);
 
-		if (InstanceParameterOutput.Parameters.GetNumPropertiesInBag() == 0)
+		if (!bSuccessful)
 		{
 			continue;
 		}
@@ -183,6 +187,7 @@ void UMetaHumanSkeletalMeshPipeline::SetInstanceParameters(const FInstancedStruc
 	UE::MetaHuman::MaterialUtils::SetInstanceParameters(
 		RuntimeMaterialParameters,
 		SkeletalMeshParameterContext.MaterialSlotToMaterialInstance,
+		SkeletalMeshParameterContext.AvailableSlots,
 		Parameters);
 }
 

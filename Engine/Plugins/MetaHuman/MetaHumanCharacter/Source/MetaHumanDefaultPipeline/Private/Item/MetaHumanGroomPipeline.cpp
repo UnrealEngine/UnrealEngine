@@ -120,8 +120,12 @@ void UMetaHumanGroomPipeline::AssembleItem(
 	{
 		if (const UGroomAsset* Groom = GroomAssemblyOutput.Binding->GetGroom())
 		{
-			for (const FHairGroupsMaterial& GroupMaterial : Groom->GetHairGroupsMaterials())
+			const TArray<FHairGroupsMaterial>& HairGroupMaterials = Groom->GetHairGroupsMaterials();
+
+			for (const FHairGroupsMaterial& GroupMaterial : HairGroupMaterials)
 			{
+				ParameterContext.AvailableSlots.Add(GroupMaterial.SlotName);
+
 				if (GroomAssemblyOutput.OverrideMaterials.Contains(GroupMaterial.SlotName))
 				{
 					// A slot with the same name has already been processed.
@@ -154,16 +158,19 @@ void UMetaHumanGroomPipeline::AssembleItem(
 
 				UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
 
-				UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
-					AssemblyMaterialDynamic,
-					RuntimeMaterialParameters,
-					[GroupSlotName = GroupMaterial.SlotName](const FMetaHumanMaterialParameter& Parameter)
+
+				const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
+					[SlotName = GroupMaterial.SlotName, HairGroupMaterials](const FMetaHumanMaterialParameter& Parameter)
 					{
-						return Parameter.SlotName == GroupSlotName;
-					},
+						return Parameter.SlotName == SlotName || HairGroupMaterials.IsValidIndex(Parameter.SlotIndex);
+					});
+
+				const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
+					AssemblyMaterialDynamic,
+					MaterialParamsForThisSlot,
 					InstanceParameterOutput.Parameters);
 
-				if (InstanceParameterOutput.Parameters.GetNumPropertiesInBag() == 0)
+				if (!bSuccessful)
 				{
 					continue;
 				}
@@ -204,6 +211,7 @@ void UMetaHumanGroomPipeline::SetInstanceParameters(const FInstancedStruct& Para
 	UE::MetaHuman::MaterialUtils::SetInstanceParameters(
 		RuntimeMaterialParameters,
 		GroomParameterContext.MaterialSlotToMaterialInstance,
+		GroomParameterContext.AvailableSlots,
 		Parameters);
 }
 

@@ -4,6 +4,7 @@
 
 #include "MaterialTypes.h"
 #include "Misc/TVariant.h"
+#include "Misc/NotNull.h"
 
 #include "MetaHumanMaterialPipelineCommon.generated.h"
 
@@ -24,6 +25,10 @@ enum class EMetaHumanRuntimeMaterialParameterType
 	SparseVolumeTexture
 };
 
+/**
+ * Used to describe material parameter that we can modify on the material
+ * obtained from the slot name or index.
+ */
 USTRUCT()
 struct FMetaHumanMaterialParameter
 {
@@ -36,6 +41,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Material")
 	FName SlotName;
 
+	UPROPERTY(EditAnywhere, Category = "Material")
+	int32 SlotIndex = INDEX_NONE;
+	
 	UPROPERTY(EditAnywhere, Category = "Material")
 	FMaterialParameterInfo MaterialParameter;
 
@@ -51,14 +59,41 @@ struct FInstancedPropertyBag;
 
 namespace UE::MetaHuman::MaterialUtils
 {
+	/**
+	 * Updates materials from the given material parameters.
+	 * 
+	 * @param InMaterialParameters Parameters that will be applied onto the material (doesn't contain the actual data)
+	 * @param InMaterialInstanceMapping Materials to updated
+	 * @param InAvailableSlots Necessary when parameter specifies the slot index instead of the slot name.
+	 * @param InPropertyBag Values for the material parameters.
+	 */
 	void SetInstanceParameters(
 		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
 		const TMap<FName, TObjectPtr<UMaterialInstanceDynamic>>& InMaterialInstanceMapping,
-		const struct FInstancedPropertyBag& InParameters);
+		const TArray<FName>& InAvailableSlots,
+		const struct FInstancedPropertyBag& InPropertyBag);
 
-	void ParametersToPropertyBag(
+	/**
+	 * Outputs the property bag with parameters that are present on the given material.
+	 * 
+	 * @param InMaterial Material to get values from
+	 * @param InMaterialParameters Parameters to look for
+	 * @param OutPropertyBag Output result containing property name and the material parameter value
+	 */
+	bool ParametersToPropertyBag(
 		TNotNull<const UMaterialInstanceDynamic*> InMaterial,
 		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
-		TFunction<bool(const FMetaHumanMaterialParameter&)> InFilterPred,
-		FInstancedPropertyBag& OutProperties);
+		FInstancedPropertyBag& OutPropertyBag);
+
+	/**
+	 * Converts the given property name to the parameter type.
+	 */
+	EMetaHumanRuntimeMaterialParameterType PropertyToParameterType(TNotNull<FProperty*> InProperty);
+
+#if WITH_EDITOR
+	/**
+	 * Reads metadata from the given property.
+	 */
+	TMap<FName, FString> CopyMetadataFromProperty(TNotNull<FProperty*> InProperty);
+#endif
 }
