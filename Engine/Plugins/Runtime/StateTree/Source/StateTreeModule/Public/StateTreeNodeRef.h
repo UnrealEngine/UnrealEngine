@@ -12,7 +12,7 @@ struct FStateTreeTaskBase;
 /**
  * A reference to a task that can utilized in a async callback. Use FStateTreeWeakTaskRef to store the reference and Pin it to get the strong version. Similar to StrongPtr and WeakPtr.
  */
-struct FStateTreeStrongTaskRef
+struct UE_DEPRECATED(5.6, "FStateTreeStrongTaskRef is deprecated. We now use TaskIndex in WeakExecutionContext.") FStateTreeStrongTaskRef
 {
 	explicit FStateTreeStrongTaskRef() = default;
 #if WITH_STATETREE_DEBUG
@@ -48,12 +48,15 @@ private:
 /**
  * A reference to a task that can be retreive. Similar to StrongPtr and WeakPtr.
  */
-struct FStateTreeWeakTaskRef
+struct UE_DEPRECATED(5.6, "FStateTreeWeakTaskRef is deprecated. We now use TaskIndex in WeakExecutionContext.") FStateTreeWeakTaskRef
 {
 	explicit FStateTreeWeakTaskRef() = default;
 	STATETREEMODULE_API explicit FStateTreeWeakTaskRef(TNotNull<const UStateTree*> StateTree, FStateTreeIndex16 TaskIndex);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	STATETREEMODULE_API FStateTreeStrongTaskRef Pin() const;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	void Release()
 	{
 		*this = FStateTreeWeakTaskRef();

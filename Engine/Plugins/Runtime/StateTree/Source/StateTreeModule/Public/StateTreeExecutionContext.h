@@ -333,29 +333,38 @@ public:
 	 * @return a weak reference for a task that can be stored for later uses.
 	 * @note similar to GetInstanceData, the node needs to be the current processing node.
 	 */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "FStateTreeWeakTaskRef is no longer used.")
 	UE_API FStateTreeWeakTaskRef MakeWeakTaskRef(const FStateTreeTaskBase& Node) const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * @return a weak reference for a task that can be stored for later uses.
 	 * @note similar to GetInstanceData, the instance data needs to be the current processing node.
 	 */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	template <typename T>
+	UE_DEPRECATED(5.6, "FStateTreeWeakTaskRef is no longer used.")
 	FStateTreeWeakTaskRef MakeWeakTaskRefFromInstanceData(const T& InInstanceData) const
 	{
 		check(&CurrentNodeInstanceData.template GetMutable<T>() == &InInstanceData);
 		return MakeWeakTaskRefInternal();
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * @return a weak reference for a task that can be stored for later uses.
 	 * @note similar to GetInstanceData, the instance data needs to be the current processing node.
 	 */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	template <typename T>
+	UE_DEPRECATED(5.6, "FStateTreeWeakTaskRef is no longer used.")
 	FStateTreeWeakTaskRef MakeWeakTaskRefFromInstanceDataPtr(const T* InInstanceData) const
 	{
 		check(CurrentNodeInstanceData.template GetMutablePtr<T>() == InInstanceData);
 		return MakeWeakTaskRefInternal();
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	struct FStartParameters
 	{
@@ -495,6 +504,17 @@ public:
 	UE_DEPRECATED(5.5, "Use GetEventsToProcessView() instead.")
 	TConstArrayView<FStateTreeEvent> GetEventsToProcess() const { return {}; }
 
+	FStateTreeIndex16 GetCurrentlyProcessedNodeIndex() const
+	{
+		return FStateTreeIndex16(CurrentNodeIndex);
+	}
+
+	FStateTreeDataHandle GetCurrentlyProcessedNodeInstanceData() const
+	{
+		return CurrentNodeDataHandle;
+	}
+
+	UE_DEPRECATED(5.6, "Use GetCurrentlyProcessedNodeInstanceData() instead.")
 	/** @return the currently processed node if applicable. */
 	FStateTreeDataHandle GetCurrentlyProcessedNode() const
 	{
@@ -1032,7 +1052,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API void CaptureNewStateEvents(TConstArrayView<FStateTreeExecutionFrame> PrevFrames, TConstArrayView<FStateTreeExecutionFrame> NewFrames, TArrayView<FStateTreeFrameStateSelectionEvents> FramesStateSelectionEvents);
 
 	/** @return a weak reference for a task that can be stored for later uses. */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "FStateTreeWeakTaskRef is no longer used.")
 	UE_API FStateTreeWeakTaskRef MakeWeakTaskRefInternal() const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Instance data used during current tick. */
 	FStateTreeInstanceData& InstanceData;
@@ -1294,8 +1317,8 @@ public:
 
 	/**
 	 * Requests transition to a state.
-	 * If called during during transition processing (e.g. from FStateTreeTaskBase::TriggerTransitions()) the transition
-	 * is attempted to be activate immediately (it can fail e.g. because of preconditions on a target state).
+	 * If called during transition processing (e.g. from FStateTreeTaskBase::TriggerTransitions()) the transition
+	 * is attempted to be activated immediately (it can fail e.g. because of preconditions on a target state).
 	 * If called outside the transition handling, the request is buffered and handled at the beginning of next transition processing.
 	 * @param TargetState The state to transition to.
 	 * @param Priority The priority of the transition.
@@ -1317,7 +1340,12 @@ public:
 	 * The listener is bound to a dispatcher in the editor.
 	 * @return false if the context is not valid and the bind failed.
 	 */
+	UE_API bool BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use the version without FStateTreeWeakTaskRef")
 	UE_API bool BindDelegate(const FStateTreeWeakTaskRef& Task, const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.6, "Use UnbindDelegate")
 	/** Removes Delegate Listener. */
@@ -1334,7 +1362,12 @@ public:
 	 * If called during tick processing, then the state completes immediately.
 	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
 	 */
+	UE_API bool FinishTask(EStateTreeFinishTaskType FinishType) const;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use the version without FStateTreeWeakTaskRef.")
 	UE_API bool FinishTask(const FStateTreeWeakTaskRef& Task, EStateTreeFinishTaskType FinishType) const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	/**
 	 * Updates the scheduled tick of a previous request.
@@ -1344,6 +1377,11 @@ public:
 
 private:
 	static UE_API void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
+
+	/**
+	 * check if the recorded Frame ID and/or State ID is still active
+	 * @return if the recorded Frame ID and/or(global or state) State ID is still active, or if the FrameID is invalid(created outside the ExecContext loop)
+	 */
 	UE_API bool IsFrameOrStateActive(const FStateTreeExecutionState& Exec) const;
 
 	TWeakObjectPtr<UObject> Owner;
@@ -1352,6 +1390,7 @@ private:
 
 	UE::StateTree::FActiveFrameID FrameID;
 	UE::StateTree::FActiveStateID StateID;
+	FStateTreeIndex16 NodeIndex;
 };
 
 #undef UE_API

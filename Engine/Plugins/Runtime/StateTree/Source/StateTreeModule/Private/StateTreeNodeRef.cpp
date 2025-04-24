@@ -6,7 +6,7 @@
 #include "StateTreeInstanceData.h"
 #include "StateTreeTaskBase.h"
 
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #if WITH_STATETREE_DEBUG
 FStateTreeStrongTaskRef::FStateTreeStrongTaskRef(TStrongObjectPtr<const UStateTree> InStateTree, const FStateTreeTaskBase* InTask, FStateTreeIndex16 InNodeIndex, FGuid InNodeId)
 	: StateTree(InStateTree)
@@ -74,3 +74,4 @@ FStateTreeStrongTaskRef FStateTreeWeakTaskRef::Pin() const
 	return Task ? FStateTreeStrongTaskRef(StateTreePinned, Task, NodeIndex) : FStateTreeStrongTaskRef();
 #endif
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -102,8 +102,13 @@ protected:
 	UFUNCTION(BlueprintCallable, Category = "StateTree")
 	UE_API void UnbindDelegate(const FStateTreeDelegateListener& Listener);
 
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "FStateTreeWeakTaskRef is deprecated.")
 	/** Cached task while the node is active for async execution. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	mutable FStateTreeWeakTaskRef WeakTaskRef;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 
 	/** Run status when using latent EnterState and Tick */
 	EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Running;

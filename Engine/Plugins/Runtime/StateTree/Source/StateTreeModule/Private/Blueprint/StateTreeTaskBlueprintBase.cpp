@@ -36,7 +36,6 @@ EStateTreeRunStatus UStateTreeTaskBlueprintBase::EnterState(FStateTreeExecutionC
 {
 	// Task became active, cache event queue and owner.
 	SetCachedInstanceDataFromContext(Context);
-	WeakTaskRef = Context.MakeWeakTaskRefFromInstanceDataPtr(this);
 
 	FGuardValue_Bitfield(bIsProcessingEnterStateOrTick, true);
 
@@ -72,7 +71,6 @@ void UStateTreeTaskBlueprintBase::ExitState(FStateTreeExecutionContext& Context,
 	}
 
 	// Task became inactive, clear cached event queue and owner.
-	WeakTaskRef.Release();
 	ClearCachedInstanceData();
 }
 
@@ -109,7 +107,7 @@ void UStateTreeTaskBlueprintBase::FinishTask(const bool bSucceeded)
 	if (!bIsProcessingEnterStateOrTick)
 	{
 		EStateTreeFinishTaskType CompletionType = bSucceeded ? EStateTreeFinishTaskType::Succeeded : EStateTreeFinishTaskType::Failed;
-		GetWeakExecutionContext().FinishTask(WeakTaskRef, CompletionType);
+		GetWeakExecutionContext().FinishTask(CompletionType);
 	}
 }
 
@@ -124,7 +122,7 @@ void UStateTreeTaskBlueprintBase::BroadcastDelegate(FStateTreeDelegateDispatcher
 void UStateTreeTaskBlueprintBase::BindDelegate(const FStateTreeDelegateListener& Listener, const FStateTreeDynamicDelegate& Delegate)
 {
 	FSimpleDelegate SimpleDelegate = FSimpleDelegate::CreateUFunction(const_cast<UObject*>(Delegate.GetUObject()), Delegate.GetFunctionName());
-	if (!GetWeakExecutionContext().BindDelegate(WeakTaskRef, Listener, MoveTemp(SimpleDelegate)))
+	if (!GetWeakExecutionContext().BindDelegate(Listener, MoveTemp(SimpleDelegate)))
 	{
 		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to bind the delegate. The instance probably stopped."));
 	}
