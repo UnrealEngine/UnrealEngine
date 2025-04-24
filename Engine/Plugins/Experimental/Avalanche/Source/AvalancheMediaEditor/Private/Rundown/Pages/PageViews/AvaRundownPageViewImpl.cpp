@@ -93,7 +93,7 @@ FText FAvaRundownPageViewImpl::GetPageTransitionLayerNameText() const
 				{
 					AppendWithSeparator(TransitionLayers, CommandLayersString);
 				}
-			}, Rundown, /*bDirectOnly*/ false);
+			}, Rundown, /*bInDirectOnly*/ false); // Traverse templates
 
 			return !TransitionLayers.IsEmpty() ? FText::FromString(TransitionLayers) : LOCTEXT("PageTransitionLayerText_NA", "N/A");
 		}

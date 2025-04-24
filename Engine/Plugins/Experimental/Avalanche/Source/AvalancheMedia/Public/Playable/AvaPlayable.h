@@ -58,17 +58,14 @@ enum class EAvaPlayableCommandResult : uint8
  * Design goal:
  *
  * The design goal is to abstract the implementation of a playable.
- * So far we have 1 implementation:
+ * So far we have one concrete implementation:
  * - Level Streaming that can be streamed with other levels in the same game instance.
  *
  * To support multiple playable in the same channel/output, there are 2 ways:
  * - rendering in the same world which can only be done with the level streaming playables.
  * - compositing different renders. This is not yet supported, but the playable abstraction should help.
  *
- * Future Work:
- * There is also another abstraction desired which is the "remote" playable. The AvaPlaybackGraph
- * has a lot of logic to manage remote replication of playable commands. It would probably
- * be cleaner and more reusable to have a RemotePlayable class that implements all those instead. 
+ * Distributed rendering is implemented using playable and playable group remote proxies.
  */
 UCLASS(Abstract, NotBlueprintable, BlueprintType, ClassGroup = "Motion Design Playable",
 	meta = (DisplayName = "Motion Design Playable"))	// Todo: review class specifier
@@ -108,8 +105,8 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPlayableStatusChanged, UAvaPlayable*);
 	FOnPlayableStatusChanged& OnPlayableStatusChanged() { return OnPlayableStatusChangedDelegate; }
-	
-	virtual bool LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible) { return false;}
+
+	virtual bool LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible, const FString& InLoadOptions = FString()) { return false;}
 	virtual bool UnloadAsset() {return false;}
 	virtual const FSoftObjectPath& GetSourceAssetPath() const;
 	virtual EAvaPlayableStatus GetPlayableStatus() const { return EAvaPlayableStatus::Unknown;}

@@ -7,6 +7,7 @@
 #include "Playback/AvaPlaybackManager.h"
 #include "Playback/AvaPlaybackUtils.h"
 #include "Rundown/AvaRundown.h"
+#include "Rundown/AvaRundownPageCommand.h"
 
 namespace UE::AvaMedia::Rundown::PagePlayer::Private
 {
@@ -25,9 +26,20 @@ bool UAvaRundownPlaybackInstancePlayer::Load(const UAvaRundownPagePlayer& InPage
 {
 	SourceAssetPath = InPage.GetAssetPath(InRundown, InSubPageIndex);
 	TransitionLayer = InPage.GetTransitionLayer(InRundown, InSubPageIndex);
+
+	// Get the Load Options from page command, if any.
+	FString LoadOptions;
+	FAvaRundownPageCommandContext PageCommandContext = {*InRundown, InPage, InPagePlayer.ChannelFName};
 	
+	InPage.ForEachInstancedCommands(
+		[&PageCommandContext, &LoadOptions](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
+		{
+			InCommand.ExecuteOnLoad(PageCommandContext, LoadOptions);
+		},
+		InRundown, /*bInDirectOnly*/ false); // Traverse templates.
+
 	FAvaPlaybackManager& Manager = InRundown->GetPlaybackManager();
-	PlaybackInstance = Manager.AcquireOrLoadPlaybackInstance(SourceAssetPath, InPagePlayer.ChannelName);
+	PlaybackInstance = Manager.AcquireOrLoadPlaybackInstance(SourceAssetPath, InPagePlayer.ChannelName, LoadOptions);
 	Playback = PlaybackInstance ? PlaybackInstance->GetPlayback() : nullptr;
 
 	// If restoring from a remote instance.

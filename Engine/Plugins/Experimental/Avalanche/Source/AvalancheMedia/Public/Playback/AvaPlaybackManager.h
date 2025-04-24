@@ -151,14 +151,31 @@ public:
 
 	UAvaPlayableGroupManager* GetPlayableGroupManager() const { return PlayableGroupManager.Get(); }
 
-	/** Acquire a cached playback instance. Will return null if none available in the cache. */
+	/**
+	 * Acquire (recycle) a cached playback instance. Will return null if none available in the cache.
+	 * @param InAssetPath Soft object path to the asset to load. This can either be a playback graph itself or a playable asset.
+	 * @param InChannelName For a playable asset, specifying the channel name will indicate where to connect the player node in the playback graph
+	 */
 	TSharedPtr<FAvaPlaybackInstance> AcquirePlaybackInstance(const FSoftObjectPath& InAssetPath, const FString& InChannelName) const;
-	
-	/** Load a new playback instance. */
-	TSharedPtr<FAvaPlaybackInstance> LoadPlaybackInstance(const FSoftObjectPath& InAssetPath, const FString& InChannelName);
 
-	/** Attempts to acquire existing instance. If none available, will load a new one. */  
-	TSharedPtr<FAvaPlaybackInstance> AcquireOrLoadPlaybackInstance(const FSoftObjectPath& InAssetPath, const FString& InChannelName);
+	/**
+	 * Load a new (recyclable) playback instance for the given asset in the given channel.
+	 * @remark This function only loads (or creates) the playback graph. The playable assets should be loaded only once the graph is playing.
+	 * @param InAssetPath Soft object path to the asset to load. This can either be a playback graph itself or a playable asset.
+	 * @param InChannelName For a playable asset, specifying the channel name will indicate where to connect the player node in the playback graph
+	 * @param InLoadOptions Optional parameters to be used when loading the playable. 
+	 */
+	TSharedPtr<FAvaPlaybackInstance> LoadPlaybackInstance(const FSoftObjectPath& InAssetPath, const FString& InChannelName, const FString& InLoadOptions = FString());
+
+	/**
+	 * Attempts to acquire (recycle) an existing playback instance. If none available, will load a new one.
+	 * @param InAssetPath Soft object path to the asset to load. This can either be a playback graph itself or a playable asset.
+	 * @param InChannelName For a playable asset, specifying the channel name will indicate where to connect the player node in the playback graph
+	 * @param InLoadOptions Optional parameters to be used when loading the playable.
+ 	 * @remark Load options will not be applied for recycled instances. (todo)
+	 * @see LoadPlaybackInstance, AcquirePlaybackInstance
+	 */  
+	TSharedPtr<FAvaPlaybackInstance> AcquireOrLoadPlaybackInstance(const FSoftObjectPath& InAssetPath, const FString& InChannelName, const FString& InLoadOptions = FString());
 
 	/**
 	 * Finds an existing (either available or used) playback instance.
@@ -213,9 +230,24 @@ public:
 	 *	Invalidate the asset entry. All cached instances will be invalidated along with it.
 	 */
 	void InvalidatePlaybackAssetEntry(const FSoftObjectPath& InAssetPath);
-	
-	UAvaPlaybackGraph* LoadPlaybackObject(const FSoftObjectPath& InAssetPath, const FString& InChannelName) const;
-	UAvaPlaybackGraph* BuildPlaybackFromWorld(const TSoftObjectPtr<UWorld>& InWorld, const FString& InChannelName) const;
+
+	/**
+	 * Loads a new playback graph for the given asset with the given channel as context.
+	 * @remark The playback graph is either loaded or created. The referenced assets (playables) are not loaded yet.
+	 * @param InAssetPath Soft object path to the asset to load. This can either be a playback graph itself or a playable asset.
+	 * @param InChannelName For a playable asset, specifying the channel name will indicate where to connect the player node in the playback graph
+	 * @param InLoadOptions Optional parameters to be used when loading the playable.
+	 * @remark Direct loading of playback graphs is not fully supported yet. Experimental use only.
+	 */
+	UAvaPlaybackGraph* LoadPlaybackObject(const FSoftObjectPath& InAssetPath, const FString& InChannelName, const FString& InLoadOptions = FString()) const;
+
+	/**
+	 * Utility function to create a new playback graph instance for the given world asset with the given channel as context.
+	 * @param InWorld Soft object path to the world asset to load.
+	 * @param InChannelName For a playable asset, specifying the channel name will indicate where to connect the player node in the playback graph
+	 * @param InLoadOptions Optional parameters to be used when loading the playable.
+	 */
+	UAvaPlaybackGraph* BuildPlaybackFromWorld(const TSoftObjectPtr<UWorld>& InWorld, const FString& InChannelName, const FString& InLoadOptions = FString()) const;
 	
 	/**
 	 * Stops all currently playing playback objects.

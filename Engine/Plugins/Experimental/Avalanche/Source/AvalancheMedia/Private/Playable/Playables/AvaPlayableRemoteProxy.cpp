@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "AvaPlayableRemoteProxy"
 
-bool UAvaPlayableRemoteProxy::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible)
+bool UAvaPlayableRemoteProxy::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible, const FString& InLoadOptions)
 {
 	if (!PlayableGroup)
 	{
@@ -57,7 +57,7 @@ bool UAvaPlayableRemoteProxy::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, b
 	{
 		// Todo(opt): Combine actions: LoadWithUserData
 		// Server-side requirement: a load request on an already loaded/playing asset will not do anything.
-		PlaybackClient.RequestPlayback(InstanceId, SourceAssetPath, PlayingChannelName, EAvaPlaybackAction::Load);
+		PlaybackClient.RequestPlayback(InstanceId, SourceAssetPath, PlayingChannelName, EAvaPlaybackAction::Load, InLoadOptions);
 		PlaybackClient.RequestPlayback(InstanceId, SourceAssetPath, PlayingChannelName, EAvaPlaybackAction::SetUserData, UserData);
 	}
 

@@ -4,11 +4,12 @@
 
 #include "AvaTagCollection.h"
 #include "Rundown/AvaRundown.h"
-#include "Rundown/AvaRundownPage.h"
 #include "Rundown/AvaRundownPagePlayer.h"
 #include "Rundown/AvaRundownPlaybackUtils.h"
 #include "Rundown/Transition/AvaRundownPageTransition.h"
 #include "Rundown/Transition/AvaRundownPageTransitionBuilder.h"
+
+#define LOCTEXT_NAMESPACE "AvaRundownPageCommandStopLayers"
 
 namespace UE::AvaMedia::RundownPageCommandStopLayers::Private
 {
@@ -47,10 +48,10 @@ namespace UE::AvaMedia::RundownPageCommandStopLayers::Private
 	}
 }
 
-FString FAvaRundownPageCommandStopLayers::GetDescription() const
+FText FAvaRundownPageCommandStopLayers::GetDescription() const
 {
 	using namespace UE::AvaMedia::RundownPageCommandStopLayers::Private;
-	return FString::Printf(TEXT("Stop Layers: %s"), *GetLayersString(Layers, TEXT(""), TEXT(", ")));
+	return FText::Format(LOCTEXT("Command_Description", "Stop Layers: {0}"), FText::FromString(GetLayersString(Layers, TEXT(""), TEXT(", "))));
 }
 
 bool FAvaRundownPageCommandStopLayers::HasTransitionLogic() const
@@ -66,7 +67,7 @@ FString FAvaRundownPageCommandStopLayers::GetTransitionLayerString(const FString
 	return GetLayersString(Layers, TEXT("-"), InSeparator);
 }
 
-bool FAvaRundownPageCommandStopLayers::CanExecute(const UAvaRundown& InRundown, const FAvaRundownPage& InPage, FName InChannelName, FString* OutFailureReason) const
+bool FAvaRundownPageCommandStopLayers::CanExecuteOnPlay(FAvaRundownPageCommandContext& InContext, FString* OutFailureReason) const
 {
 	using namespace UE::AvaMedia::RundownPageCommandStopLayers::Private;
 	if (IsEmpty(Layers))
@@ -79,9 +80,9 @@ bool FAvaRundownPageCommandStopLayers::CanExecute(const UAvaRundown& InRundown, 
 	}
 
 	// Check if there are currently playing pages that have layers than can be stopped.
-	for (const UAvaRundownPagePlayer* PagePlayer : InRundown.GetPagePlayers())
+	for (const UAvaRundownPagePlayer* PagePlayer : InContext.Rundown.GetPagePlayers())
 	{
-		if (!PagePlayer || PagePlayer->ChannelFName != InChannelName)	// Not this channel
+		if (!PagePlayer || PagePlayer->ChannelFName != InContext.ChannelName)	// Not this channel
 		{
 			continue;
 		}
@@ -107,7 +108,7 @@ bool FAvaRundownPageCommandStopLayers::CanExecute(const UAvaRundown& InRundown, 
 	return false;
 }
 
-bool FAvaRundownPageCommandStopLayers::Execute(FAvaRundownPageTransitionBuilder& InTransitionBuilder, const UAvaRundown& InRundown, const FAvaRundownPage& InPage, FName InChannelName) const
+bool FAvaRundownPageCommandStopLayers::ExecuteOnPlay(FAvaRundownPageTransitionBuilder& InTransitionBuilder, FAvaRundownPageCommandContext& InContext) const
 {
 	using namespace UE::AvaMedia::RundownPageCommandStopLayers::Private;
 	if (IsEmpty(Layers))
@@ -115,7 +116,7 @@ bool FAvaRundownPageCommandStopLayers::Execute(FAvaRundownPageTransitionBuilder&
 		return false;
 	}
 
-	if (UAvaRundownPageTransition* Transition = InTransitionBuilder.FindOrAddTransition(InChannelName))
+	if (UAvaRundownPageTransition* Transition = InTransitionBuilder.FindOrAddTransition(InContext.ChannelName))
 	{
 		for (const FAvaTagId& TagId : Layers.GetTagIds())
 		{
@@ -125,3 +126,5 @@ bool FAvaRundownPageCommandStopLayers::Execute(FAvaRundownPageTransitionBuilder&
 	}
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE

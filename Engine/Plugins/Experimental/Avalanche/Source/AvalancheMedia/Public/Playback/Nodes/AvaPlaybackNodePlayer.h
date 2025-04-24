@@ -46,10 +46,19 @@ public:
 
 	virtual FAvaSoftAssetPtr GetAssetPtr() const { return FAvaSoftAssetPtr(); }
 
+	virtual const FString& GetLoadOptions() const { return LoadOptions;}
+
 	/** Get the channel indices from the last time this node was traversed. */
 	const TArray<int32>& GetLastTickChannelIndices() const { return LastTickChannelIndices; }
 
+	/** Set current load options for the asset. */
+	virtual void SetLoadOptions(const FString& InLoadOptions);
+
 protected:
+	/** Additional information necessary to load an asset. */
+	UPROPERTY(EditAnywhere, Category = "Motion Design")
+	FString LoadOptions;
+	
 	FText DisplayNameText;
 
 	/**

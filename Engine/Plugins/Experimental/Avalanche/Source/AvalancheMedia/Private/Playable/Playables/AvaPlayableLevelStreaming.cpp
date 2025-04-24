@@ -5,13 +5,13 @@
 #include "AvaRemoteControlRebind.h"
 #include "AvaRemoteControlUtils.h"
 #include "AvaScene.h"
-#include "Camera/CameraActor.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/LocalPlayer.h"
-#include "Framework/AvaGameInstance.h"
+#include "EngineUtils.h"
 #include "Framework/AvaInstanceSettings.h"
+#include "Framework/AvaNullActor.h"
 #include "Framework/AvaSoftAssetPtr.h"
 #include "IAvaMediaModule.h"
 #include "IAvaRemoteControlInterface.h"
@@ -49,6 +49,121 @@ namespace UE::AvaMedia::LevelStreamingPlayable::Private
 		AAvaScene* AvaScene = nullptr;
 		InLevel->Actors.FindItemByClass(&AvaScene);
 		return AvaScene;
+	}
+
+	/**
+	 * Utility function to extract the level transform from load options.
+	 * returns true if the transform was specified, false otherwise.
+	 */
+	bool GetTransformFromOptions(FTransform& OutTransform, const FString& InOptions, const UAvaPlayableGroup* InPlayableGroup, const FAvaSoftAssetPtr& InSourceAsset)
+	{
+		// Read the transform from load options if available
+		FString TransformString;
+		if (FParse::Value(*InOptions,TEXT("Transform="), TransformString))
+		{
+			if (OutTransform.InitFromString(TransformString))
+			{
+				return true;
+			}
+		}
+
+		FString SpawnPointString;
+		if (FParse::Value(*InOptions,TEXT("SpawnPointTag="), SpawnPointString))
+		{
+			if (InPlayableGroup)
+			{
+				FName SpawnPointName = FName(*SpawnPointString);
+				if (UWorld* World = InPlayableGroup->GetPlayWorld())
+				{
+					for (AAvaNullActor* Actor : TActorRange<AAvaNullActor>(World))
+					{
+						if (Actor && Actor->ActorHasTag(SpawnPointName))
+						{
+							OutTransform = Actor->GetTransform();
+							return true;
+						}
+					}
+					// To help diagnose problems
+					UE_LOG(LogAvaPlayable, Verbose, TEXT("Loading Level [%s]: NullActor with tag \"%s\" was not found."),
+						*InSourceAsset.ToSoftObjectPath().ToString(), *SpawnPointString);
+				}
+			}
+			else
+			{
+				UE_LOG(LogAvaPlayable, Error,
+					TEXT("Loading Level [%s]: \"SpawnPoint\" option was specified but the playable doesn't have a valid playable group."),
+					*InSourceAsset.ToSoftObjectPath().ToString());
+			}
+		}
+
+		OutTransform = FTransform::Identity;
+		return false;
+	}
+
+	/**
+	 * Version of FLevelUtils::ApplyLevelTransform specialized to work with animated objects with sequencer.
+	 * All root actors get added to a root null and the root is moved.
+	 * Only actors that can't be attached get moved.
+	 * todo: We could try to exclude cameras from the transform.
+	 * In the standard setup, the camera under DefaultScene, along with other things we can to transform. 
+	 */
+	AActor* ApplyLevelTransform(ULevel* InLevel, const FTransform& InTransform, AActor* InExistingPivotActor)
+	{
+		// Create a root actor and put everything under it.
+		UWorld* const World = InLevel->GetWorld();
+		if (!IsValid(World))
+		{
+			return nullptr;
+		}
+
+		AActor* PivotActor = InExistingPivotActor;
+		if (!PivotActor)
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.OverrideLevel = InLevel;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			SpawnParams.bNoFail = true;
+			PivotActor = World->SpawnActor<AAvaNullActor>(SpawnParams);
+
+			if (!PivotActor)
+			{
+				UE_LOG(LogAvaPlayable, Error, TEXT("Failed to create a pivot actor to transform the level."));
+				return nullptr;
+			}
+		}
+
+		for (AActor* Actor : InLevel->Actors)
+		{
+			// Exclude the cameras from the transformation
+			if (Actor && Actor != PivotActor)
+			{
+				// Only attach root actors.
+				if (Actor->GetAttachParentActor())
+				{
+					continue;
+				}
+
+				// TODO: Have a generic way to tag actors we want to exclude from the level transform (like camera).
+
+				if (!Actor->AttachToActor(PivotActor, FAttachmentTransformRules::KeepRelativeTransform))
+				{
+					// In case we fail to attach, apply the transformation (as in FLevelUtils::ApplyLevelTransform)
+					if (USceneComponent* RootComponent = Actor->GetRootComponent())
+					{
+						RootComponent->SetRelativeLocation_Direct(InTransform.TransformPosition(RootComponent->GetRelativeLocation()));
+						RootComponent->SetRelativeRotation_Direct(InTransform.TransformRotation(RootComponent->GetRelativeRotation().Quaternion()).Rotator());
+						RootComponent->SetRelativeScale3D_Direct(InTransform.GetScale3D() * RootComponent->GetRelativeScale3D());
+
+						// Any components which have cached their bounds will not be accurate after a level transform is applied. Force them to recompute the bounds once more.
+						Actor->MarkNeedsRecomputeBoundsOnceForGame();
+					}
+				}
+			}
+		}
+
+		PivotActor->SetActorTransform(InTransform);
+
+		return PivotActor;
 	}
 
 	EAvaPlayableStatus GetPlayableStatusFromLevelStreamingState(ELevelStreamingState InState, bool bInShouldBeLoaded)
@@ -155,7 +270,7 @@ namespace UE::AvaMedia::LevelStreamingPlayable::Private
 	}
 }
 
-bool UAvaPlayableLevelStreaming::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible)
+bool UAvaPlayableLevelStreaming::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible, const FString& InLoadOptions)
 {
 	if (!PlayableGroup)
 	{
@@ -165,11 +280,15 @@ bool UAvaPlayableLevelStreaming::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset
 	// Ensure world is created. Does nothing if already created.
 	PlayableGroup->ConditionalCreateWorld();
 
+	// Setup the level transform from the load options.
+	bHasTransform = UE::AvaMedia::LevelStreamingPlayable::Private::GetTransformFromOptions(LevelTransform, InLoadOptions, PlayableGroup, InSourceAsset);
+
 	const FAvaInstanceSettings& PlaybackInstanceSettings = IAvaMediaModule::Get().GetAvaInstanceSettings();
 	bLoadSubPlayables = PlaybackInstanceSettings.bEnableLoadSubPlayables;
 	
 	check(InSourceAsset.GetAssetType() == EMotionDesignAssetType::World);
-	const bool bAssetLoading = LoadLevel(TSoftObjectPtr<UWorld>(InSourceAsset.ToSoftObjectPath()), bInInitiallyVisible); 
+	// Remark: We are not using the level streaming transform because it doesn't work with animated objects.
+	const bool bAssetLoading = LoadLevel(TSoftObjectPtr<UWorld>(InSourceAsset.ToSoftObjectPath()), FTransform::Identity, bInInitiallyVisible);
 	if (bAssetLoading)
 	{
 		// Refresh status immediately (assumes it won't be loaded nor visible immediately, so shouldn't affect TL)
@@ -317,7 +436,7 @@ void UAvaPlayableLevelStreaming::SetupView(FSceneViewFamily& InViewFamily, FScen
 	}
 }
 
-bool UAvaPlayableLevelStreaming::LoadLevel(const TSoftObjectPtr<UWorld>& InSourceLevel, bool bInInitiallyVisible)
+bool UAvaPlayableLevelStreaming::LoadLevel(const TSoftObjectPtr<UWorld>& InSourceLevel, const FTransform& InTransform, bool bInInitiallyVisible)
 {
 	if (SourceLevel == InSourceLevel)
 	{
@@ -331,11 +450,8 @@ bool UAvaPlayableLevelStreaming::LoadLevel(const TSoftObjectPtr<UWorld>& InSourc
 	}
 	
 	bool bSuccess = false;
-	const FVector Origin(0,0,0);
 
-	ULevelStreamingDynamic::FLoadLevelInstanceParams Params(PlayableGroup->GetPlayWorld()
-			, InSourceLevel.GetLongPackageName()
-			, FTransform(FRotator::ZeroRotator, Origin));
+	ULevelStreamingDynamic::FLoadLevelInstanceParams Params(PlayableGroup->GetPlayWorld(), InSourceLevel.GetLongPackageName(), InTransform);
 	Params.bLoadAsTempPackage = true;
 	Params.bInitiallyVisible  = bInInitiallyVisible;
 
@@ -423,7 +539,7 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 	}
 	else if (InNewState == ELevelStreamingState::LoadedNotVisible || InNewState == ELevelStreamingState::LoadedVisible)
 	{
-		const ULevel* const Level = LevelStreaming->GetLoadedLevel();
+		ULevel* Level = LevelStreaming->GetLoadedLevel();
 		if (!IsValid(Level))
 		{
 			return;
@@ -445,6 +561,12 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 		if (Level->GetPackage())
 		{
 			FAvaPlaybackUtils::FlushPackageLoading(Level->GetPackage());
+		}
+
+		if (bHasTransform && !bTransformApplied)
+		{
+			PivotActorForTransform = UE::AvaMedia::LevelStreamingPlayable::Private::ApplyLevelTransform(Level, LevelTransform, PivotActorForTransform.Get());						
+			bTransformApplied = true;
 		}
 		
 		// Resolve the ava scene for the other operations.
@@ -723,7 +845,7 @@ void UAvaPlayableLevelStreaming::GetOrLoadSubPlayable(const ULevelStreaming* InL
 	{
 		// TODO: Propagate more stuff from InLevelStreaming. Needs to reach LoadLevel.
 		const FAvaSoftAssetPtr AssetPtr = { UWorld::StaticClass(), TSoftObjectPtr<UObject>(SourceAssetPath)};
-		if (NewPlayable->LoadAsset(AssetPtr, GetShouldBeVisible()))
+		if (NewPlayable->LoadAsset(AssetPtr, GetShouldBeVisible(), FString()))
 		{
 			AddSubPlayable(NewPlayable);
 		}

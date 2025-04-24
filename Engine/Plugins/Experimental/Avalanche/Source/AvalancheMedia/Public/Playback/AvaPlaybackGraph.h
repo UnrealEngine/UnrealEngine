@@ -187,7 +187,7 @@ public:
 	bool HasPlayable(const UAvaPlayable* InPlayable) const;
 	
 	UAvaPlayable* FindPlayable(const FSoftObjectPath& InSourceAssetPath, const FName& InChannelName) const;
-	UAvaPlayable* FindOrLoadPlayable(const FAvaSoftAssetPtr& InSourceAsset, const FName& InChannelName);
+	UAvaPlayable* FindOrLoadPlayable(const FAvaSoftAssetPtr& InSourceAsset, const FName& InChannelName, const FString& InLoadOptions = FString());
 	void RemovePlayable(const FSoftObjectPath& InSourceAssetPath, const FName& InChannelName);
 	bool UnloadAndRemovePlayable(UAvaPlayable* InPlayable, const FSoftObjectPath& InSourceAssetPath, const FName& InChannelName, bool bInForceImmediate);
 	bool UnloadAndRemovePlayable(const FSoftObjectPath& InSourceAssetPath, const FName& InChannelName, bool bInForceImmediate);
@@ -267,7 +267,7 @@ public:
 	/**
 	 * Start streaming the asset in a game instance.
 	 */
-	void LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, const FName& InChannelName);
+	void LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, const FName& InChannelName, const FString& InLoadOptions);
 	
 	virtual void Tick(float DeltaTime);
 	
@@ -346,11 +346,11 @@ protected:
 	
 	bool CanRefreshPlayback(const FAvaSoftAssetPtr& InSourceAsset, const FAvaBroadcastOutputChannel& InChannel) const;
 
-	bool RefreshPlayback(const FAvaSoftAssetPtr& InSourceAsset, FAvaBroadcastOutputChannel& InChannel, const FName& InChannelName);
+	bool RefreshPlayback(const FAvaSoftAssetPtr& InSourceAsset, const FString& InLoadOptions, FAvaBroadcastOutputChannel& InChannel, const FName& InChannelName);
 	
 	bool CanRefreshPreview(const FAvaSoftAssetPtr& InSourceAsset) const;
 	
-	bool RefreshPreview(const FAvaSoftAssetPtr& InSourceAsset, FAvaBroadcastOutputChannel& InChannel, const FName& InChannelName);
+	bool RefreshPreview(const FAvaSoftAssetPtr& InSourceAsset, const FString& InLoadOptions, FAvaBroadcastOutputChannel& InChannel, const FName& InChannelName);
 
 	static UTextureRenderTarget2D* UpdatePlaybackRenderTarget(const UAvaPlayable* InPlayable, const FAvaBroadcastOutputChannel& InChannel);
 	

@@ -25,6 +25,19 @@
 
 DEFINE_LOG_CATEGORY(LogAvaPlayback);
 
+namespace UE::AvaPlaybackGraph::Private
+{
+	const FString& GetLoadOptions(UAvaPlaybackNode* InPlaybackNode)
+	{
+		if (UAvaPlaybackNodePlayer* PlayerNode = Cast<UAvaPlaybackNodePlayer>(InPlaybackNode))
+		{
+			return PlayerNode->GetLoadOptions();
+		}
+		static FString Empty;
+		return Empty;
+	}
+}
+
 UAvaPlaybackGraph::~UAvaPlaybackGraph()
 {
 	FAvaBroadcastOutputChannel::GetOnChannelChanged().RemoveAll(this);
@@ -51,9 +64,9 @@ void UAvaPlaybackGraph::LoadInstances()
 	for (TPair<FName, FAvaPlaybackChannelParameters>& Playback : PlaybackSettings)
 	{
 		// Load the assets
-		for (const FAvaSoftAssetPtr& Asset : Playback.Value.Assets)
+		for (const FAvaPlaybackPlayerParameters& Player : Playback.Value.Players)
 		{
-			FindOrLoadPlayable(Asset, ResolveChannelName(Playback.Key));
+			FindOrLoadPlayable(Player.Asset, ResolveChannelName(Playback.Key), UE::AvaPlaybackGraph::Private::GetLoadOptions(Player.Node.Get()));
 		}
 	}
 }
@@ -181,7 +194,7 @@ UAvaPlayable* UAvaPlaybackGraph::FindPlayable(const FSoftObjectPath& InSourceAss
 	return ChannelPlayableGroup ? ChannelPlayableGroup->FindPlayable(InSourceAssetPath) : nullptr;
 }
 
-UAvaPlayable* UAvaPlaybackGraph::FindOrLoadPlayable(const FAvaSoftAssetPtr& InSourceAsset, const FName& InChannelName)
+UAvaPlayable* UAvaPlaybackGraph::FindOrLoadPlayable(const FAvaSoftAssetPtr& InSourceAsset, const FName& InChannelName, const FString& InLoadOptions)
 {
 	FAvaPlaybackPlayableGroup* ChannelPlayableGroup = ChannelPlayableGroups.Find(InChannelName);
 	if (!ChannelPlayableGroup)
@@ -200,7 +213,7 @@ UAvaPlayable* UAvaPlaybackGraph::FindOrLoadPlayable(const FAvaSoftAssetPtr& InSo
 	{
 		ChannelPlayableGroup->Playables.Add(InSourceAsset.ToSoftObjectPath(), NewPlayable);
 		OnPlayableCreated.Broadcast(this, NewPlayable);
-		NewPlayable->LoadAsset(InSourceAsset, false);
+		NewPlayable->LoadAsset(InSourceAsset, false, InLoadOptions);
 	}
 	return NewPlayable;
 }
@@ -242,9 +255,9 @@ TArray<UAvaGameInstance*> UAvaPlaybackGraph::GetActiveGameInstances() const
 		for (const TPair<FName, FAvaPlaybackChannelParameters>& Playback : PlaybackSettings)
 		{
 			FName ChannelName = ResolveChannelName(Playback.Key);
-			for (const FAvaSoftAssetPtr& Asset : Playback.Value.Assets)
+			for (const FAvaPlaybackPlayerParameters& Player : Playback.Value.Players)
 			{
-				const UAvaPlayable* Playable = FindPlayable(Asset.ToSoftObjectPath(), ChannelName);
+				const UAvaPlayable* Playable = FindPlayable(Player.Asset.ToSoftObjectPath(), ChannelName);
 				if (Playable && Playable->GetPlayableGroup())
 				{
 					if (UAvaGameInstance* AvaGameInstance = Cast<UAvaGameInstance>(Playable->GetPlayableGroup()->GetGameInstance()))
@@ -447,9 +460,9 @@ void UAvaPlaybackGraph::StopPlayable(const FSoftObjectPath& InSourceAssetPath, c
 	}
 }
 
-void UAvaPlaybackGraph::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, const FName& InChannelName)
+void UAvaPlaybackGraph::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, const FName& InChannelName, const FString& InLoadOptions)
 {
-	FindOrLoadPlayable(InSourceAsset, InChannelName);
+	FindOrLoadPlayable(InSourceAsset, InChannelName, InLoadOptions);
 }
 
 void UAvaPlaybackGraph::Tick(float DeltaTime)
@@ -471,7 +484,7 @@ void UAvaPlaybackGraph::Tick(float DeltaTime)
 	//Pass 1: Tick from Root (Channels Node) up to the Player Nodes.
 	for (TPair<FName, FAvaPlaybackChannelParameters>& Playback : PlaybackSettings)
 	{
-		Playback.Value.Assets.Reset();
+		Playback.Value.Players.Reset();
 	}
 	RootNode->TickRoot(DeltaTime, PlaybackSettings);
 
@@ -481,26 +494,32 @@ void UAvaPlaybackGraph::Tick(float DeltaTime)
 		const FName ChannelName = ResolveChannelName(Playback.Key);
 		FAvaBroadcastOutputChannel& Channel = UAvaBroadcast::Get().GetCurrentProfile().GetChannelMutable(ChannelName);
 
-		for (const FAvaSoftAssetPtr& Asset : Playback.Value.Assets)
+		for (const FAvaPlaybackPlayerParameters& Player : Playback.Value.Players)
 		{
 			if (IsPreviewOnly())
 			{
-				RefreshPreview(Asset, Channel, ChannelName);
+				RefreshPreview(Player.Asset, UE::AvaPlaybackGraph::Private::GetLoadOptions(Player.Node.Get()), Channel, ChannelName);
 			}
 			else if (Channel.IsValidChannel())
 			{
-				RefreshPlayback(Asset, Channel, ChannelName);
+				RefreshPlayback(Player.Asset, UE::AvaPlaybackGraph::Private::GetLoadOptions(Player.Node.Get()), Channel, ChannelName);
 			}
 		}
 
 		// Check if the asset playing has changed (this may be the result of a switch/combiner node).
 		if (const FAvaPlaybackChannelParameters* PreviousParameters = PreviousPlaybackSettings.Find(Playback.Key))
 		{
-			for (const FAvaSoftAssetPtr& PreviousAsset : PreviousParameters->Assets)
+			for (const FAvaPlaybackPlayerParameters& PreviousPlayer : PreviousParameters->Players)
 			{
-				if (Playback.Value.Assets.Find(PreviousAsset) == INDEX_NONE)
+				// We still don't support multi-instance within a playback graph. The asset remains the key.
+				auto IsSameAsset = [&PreviousPlayer](const FAvaPlaybackPlayerParameters& InPlayer)
 				{
-					StopPlayable(PreviousAsset.ToSoftObjectPath(), ChannelName);
+					return PreviousPlayer.Asset == InPlayer.Asset;
+				};
+				
+				if (!Playback.Value.Players.FindByPredicate(IsSameAsset))
+				{
+					StopPlayable(PreviousPlayer.Asset.ToSoftObjectPath(), ChannelName);
 				}
 			}
 		}
@@ -773,9 +792,9 @@ void UAvaPlaybackGraph::OnChannelBroadcastStateChanged(const FAvaBroadcastOutput
 			if (ChannelName == ChangedChannelName)
 			{
 				FAvaBroadcastOutputChannel& Channel = Profile.GetChannelMutable(ChannelName);
-				for (const FAvaSoftAssetPtr& Asset : Playback.Value.Assets)
+				for (const FAvaPlaybackPlayerParameters& Player : Playback.Value.Players)
 				{
-					RefreshPlayback(Asset, Channel, ChannelName);
+					RefreshPlayback(Player.Asset, UE::AvaPlaybackGraph::Private::GetLoadOptions(Player.Node.Get()), Channel, ChannelName);
 				}
 			}
 		}
@@ -818,7 +837,7 @@ bool UAvaPlaybackGraph::CanRefreshPlayback(const FAvaSoftAssetPtr& InSourceAsset
 	return IsPlaying() && InChannel.IsValidChannel() && !InSourceAsset.IsNull();
 }
 
-bool UAvaPlaybackGraph::RefreshPlayback(const FAvaSoftAssetPtr& InSourceAsset, FAvaBroadcastOutputChannel& InChannel, const FName& InChannelName)
+bool UAvaPlaybackGraph::RefreshPlayback(const FAvaSoftAssetPtr& InSourceAsset, const FString& InLoadOptions, FAvaBroadcastOutputChannel& InChannel, const FName& InChannelName)
 {
 	if (!CanRefreshPlayback(InSourceAsset, InChannel))
 	{
@@ -827,7 +846,7 @@ bool UAvaPlaybackGraph::RefreshPlayback(const FAvaSoftAssetPtr& InSourceAsset, F
 		return false;
 	}
 	
-	if (UAvaPlayable* const Playable = FindOrLoadPlayable(InSourceAsset, InChannelName))
+	if (UAvaPlayable* const Playable = FindOrLoadPlayable(InSourceAsset, InChannelName, InLoadOptions))
 	{
 		UTextureRenderTarget2D* const RenderTarget = UpdatePlaybackRenderTarget(Playable, InChannel);
 
@@ -857,12 +876,12 @@ bool UAvaPlaybackGraph::CanRefreshPreview(const FAvaSoftAssetPtr& InSourceAsset)
 	return IsPlaying() && !InSourceAsset.IsNull();
 }
 
-bool UAvaPlaybackGraph::RefreshPreview(const FAvaSoftAssetPtr& InSourceAsset, FAvaBroadcastOutputChannel& InChannel, const FName& InChannelName)
+bool UAvaPlaybackGraph::RefreshPreview(const FAvaSoftAssetPtr& InSourceAsset, const FString& InLoadOptions, FAvaBroadcastOutputChannel& InChannel, const FName& InChannelName)
 {
 	// If the preview channel has been setup, go through the normal channel refresh.
 	if (InChannel.IsValidChannel())
 	{
-		return RefreshPlayback(InSourceAsset, InChannel, InChannelName);
+		return RefreshPlayback(InSourceAsset, InLoadOptions, InChannel, InChannelName);
 	}
 
 	if (!CanRefreshPreview(InSourceAsset))
@@ -870,7 +889,7 @@ bool UAvaPlaybackGraph::RefreshPreview(const FAvaSoftAssetPtr& InSourceAsset, FA
 		return false;
 	}
 
-	UAvaPlayable* const Playable = FindOrLoadPlayable(InSourceAsset, InChannelName);
+	UAvaPlayable* const Playable = FindOrLoadPlayable(InSourceAsset, InChannelName, InLoadOptions);
 
 	if (!Playable || !Playable->GetPlayableGroup())
 	{

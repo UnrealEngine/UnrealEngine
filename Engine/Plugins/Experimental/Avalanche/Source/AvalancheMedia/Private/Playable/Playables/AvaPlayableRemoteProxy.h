@@ -22,7 +22,7 @@ public:
 	FName GetPlayingChannelFName() const { return PlayingChannelFName; }
 	
 	//~ Begin UAvaPlayable
-	virtual bool LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible) override;
+	virtual bool LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible, const FString& InLoadOptions) override;
 	virtual bool UnloadAsset() override;
 	virtual const FSoftObjectPath& GetSourceAssetPath() const override { return SourceAssetPath; }
 	virtual EAvaPlayableStatus GetPlayableStatus() const override;

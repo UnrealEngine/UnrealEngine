@@ -307,9 +307,9 @@ public:
 	 * @brief Calls the given function for each commands in the page.
 	 * @param InFunction Function to call for each command. The Page parameter is the direct page the command is on, i.e. may be the template.
 	 * @param InRundown Owning rundown (used to resolve templates)
-	 * @param bDirectOnly If true, only the current page's command is traversed, otherwise, the templates commands are included as well.
+	 * @param bInDirectOnly If true, only the current page's command is traversed, otherwise, the templates commands are included as well.
 	 */
-	void ForEachInstancedCommands(TFunctionRef<void(const FAvaRundownPageCommand&, const FAvaRundownPage&)> InFunction, const UAvaRundown* InRundown, bool bDirectOnly) const;
+	void ForEachInstancedCommands(TFunctionRef<void(const FAvaRundownPageCommand&, const FAvaRundownPage&)> InFunction, const UAvaRundown* InRundown, bool bInDirectOnly) const;
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Motion Design")

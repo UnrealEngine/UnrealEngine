@@ -24,7 +24,19 @@ void UAvaPlaybackNodePlayer::PostAllocateNode()
 
 void UAvaPlaybackNodePlayer::Tick(float DeltaTime, FAvaPlaybackChannelParameters& ChannelParameters)
 {
-	ChannelParameters.Assets.AddUnique(GetAssetPtr());
+	FAvaSoftAssetPtr Asset = GetAssetPtr();
+	
+	// We still don't support multi-instance within a playback graph. The asset remains the unique key.
+	auto IsSameAsset = [&Asset](const FAvaPlaybackPlayerParameters& InPlayer)
+	{
+		return InPlayer.Asset == Asset;
+	};
+
+	if (!ChannelParameters.Players.FindByPredicate(IsSameAsset))
+	{
+		ChannelParameters.Players.Add({this, Asset});	
+	}
+	
 	ChannelIndices.Add(ChannelParameters.ChannelIndex);
 	//No Children Ticks. The Player Node is the Dead End for Ticking.
 	//Events are handled separately
@@ -124,6 +136,11 @@ const FSoftObjectPath& UAvaPlaybackNodePlayer::GetAssetPath() const
 {
 	static FSoftObjectPath EmptyPath;
 	return EmptyPath;
+}
+
+void UAvaPlaybackNodePlayer::SetLoadOptions(const FString& InLoadOptions)
+{
+	LoadOptions = InLoadOptions;
 }
 
 #undef LOCTEXT_NAMESPACE

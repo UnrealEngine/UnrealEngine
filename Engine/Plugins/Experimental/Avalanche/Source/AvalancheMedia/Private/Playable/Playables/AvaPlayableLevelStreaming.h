@@ -19,7 +19,7 @@ class UAvaPlayableLevelStreaming : public UAvaPlayable
 	GENERATED_BODY()
 public:
 	//~ Begin UAvaPlayable
-	virtual bool LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible) override;
+	virtual bool LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible, const FString& InLoadOptions) override;
 	virtual bool UnloadAsset() override;
 	virtual const FSoftObjectPath& GetSourceAssetPath() const override { return SourceLevel.ToSoftObjectPath(); }
 	virtual EAvaPlayableStatus GetPlayableStatus() const override { return PlayableStatus; }
@@ -46,7 +46,7 @@ public:
 	bool GetShouldBeHidden() const { return bShouldBeHidden; }
 
 protected:
-	bool LoadLevel(const TSoftObjectPtr<UWorld>& InSourceLevel, bool bInInitiallyVisible);
+	bool LoadLevel(const TSoftObjectPtr<UWorld>& InSourceLevel, const FTransform& InTransform, bool bInInitiallyVisible);
 
 	void HandleTransitionEvent(UAvaPlayable* InPlayable, UAvaPlayableTransition* InTransition, EAvaPlayableTransitionEventFlags InTransitionFlags);
 
@@ -123,4 +123,16 @@ protected:
 
 	/** If true, all primitives from the playable will hidden. */
 	bool bShouldBeHidden = false;
+
+	/** True if the load command specified a transform. */
+	bool bHasTransform = false;
+
+	/** Keep track if the transform was applied to avoid doing it multiple times during level streaming. */
+	bool bTransformApplied = false;
+
+	/** Keep a pointer to the pivot actor used for transform in case we want to change the transform later on (for reuse). */
+	TWeakObjectPtr<AActor> PivotActorForTransform;
+
+	/** Transform to apply to the actors at the end of level streaming. */
+	FTransform LevelTransform;
 };

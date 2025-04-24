@@ -1167,6 +1167,18 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 	}
 
 	const FName ChannelName = bInPreview ? (InPreviewChannelName.IsNone() ? GetDefaultPreviewChannelName() : InPreviewChannelName) : Page.GetChannelName();
+
+	// Get the Load Options from page command, if any.
+	FString LoadOptions;
+	FAvaRundownPageCommandContext PageCommandContext = {*this, Page, ChannelName};
+
+	Page.ForEachInstancedCommands(
+		[&PageCommandContext, &LoadOptions](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
+		{
+			InCommand.ExecuteOnLoad(PageCommandContext, LoadOptions);
+		},
+		this, /*bInDirectOnly*/ false); // Traverse templates.
+
 	const TArray<FSoftObjectPath> AssetPaths = Page.GetAssetPaths(this);
 
 	TArray<FLoadedInstanceInfo> LoadedInstances;
@@ -1174,7 +1186,7 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 
 	for (const FSoftObjectPath& AssetPath : AssetPaths)
 	{
-		const TSharedPtr<FAvaPlaybackInstance> PlaybackInstance = GetPlaybackManager().AcquireOrLoadPlaybackInstance(AssetPath, ChannelName.ToString());
+		const TSharedPtr<FAvaPlaybackInstance> PlaybackInstance = GetPlaybackManager().AcquireOrLoadPlaybackInstance(AssetPath, ChannelName.ToString(), LoadOptions);
 		if (!PlaybackInstance || !PlaybackInstance->GetPlayback())
 		{
 			continue;
@@ -1354,10 +1366,12 @@ bool UAvaRundown::CanPlayPage(int32 InPageId, bool bInPreview, const FName& InPr
 		// Verify if the commands can be executed.
 		bool bCanRunCommand = false;
 		FName ChannelName = bInPreview ? InPreviewChannelName : SelectedPage.GetChannelName();
-		SelectedPage.ForEachInstancedCommands([&bCanRunCommand, this, &SelectedPage, ChannelName, OutFailureReason](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
+		FAvaRundownPageCommandContext PageCommandContext = { *this, SelectedPage, ChannelName };
+
+		SelectedPage.ForEachInstancedCommands([&bCanRunCommand, &PageCommandContext, OutFailureReason](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
 		{
 			FString FailureReason;
-			const bool bCanExec = InCommand.CanExecute(*this, SelectedPage, ChannelName, OutFailureReason ? &FailureReason : nullptr);
+			const bool bCanExec = InCommand.CanExecuteOnPlay(PageCommandContext, OutFailureReason ? &FailureReason : nullptr);
 			bCanRunCommand |= bCanExec;
 			if (!bCanExec && OutFailureReason)
 			{
@@ -2265,15 +2279,14 @@ bool UAvaRundown::PlayPageWithTransition(FAvaRundownPageTransitionBuilder& InBui
 	if (InPage.HasCommands(this))
 	{
 		const FName ChannelName = bInIsPreview ? InPreviewChannelName : InPage.GetChannelName();
-
-		constexpr bool bDirectOnly = false;	// Traverse templates.
+		FAvaRundownPageCommandContext PageCommandContext = {*this, InPage, ChannelName};
 
 		InPage.ForEachInstancedCommands(
-			[&InBuilder, this, &ChannelName](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
+			[&InBuilder, &PageCommandContext](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
 			{
-				InCommand.Execute(InBuilder, *this, InPage, ChannelName);
+				InCommand.ExecuteOnPlay(InBuilder, PageCommandContext);
 			},
-			this, bDirectOnly);
+			this, /*bInDirectOnly*/ false); // Traverse templates
 
 		// If this is a page with no assets, stop here to avoid making a page player.
 		if (!InPage.HasAssets(*this))

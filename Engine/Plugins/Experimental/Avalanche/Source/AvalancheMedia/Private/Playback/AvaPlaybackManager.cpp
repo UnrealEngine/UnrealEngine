@@ -232,13 +232,11 @@ TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackManager::AcquirePlaybackInstance(co
 	return TSharedPtr<FAvaPlaybackInstance>();
 }
 
-// Package name "/Game/AvaPlayback"
-// Asset name "AvaPlayback"
-TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackManager::LoadPlaybackInstance(const FSoftObjectPath& InAssetPath, const FString& InChannelName)
+TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackManager::LoadPlaybackInstance(const FSoftObjectPath& InAssetPath, const FString& InChannelName, const FString& InLoadOptions)
 {
 	TSharedPtr<FAvaPlaybackInstance> PlaybackInstance;
 	
-	if (UAvaPlaybackGraph* Playback = LoadPlaybackObject(InAssetPath, InChannelName))
+	if (UAvaPlaybackGraph* Playback = LoadPlaybackObject(InAssetPath, InChannelName, InLoadOptions))
 	{
 		FGuid NewInstanceId = FGuid::NewGuid();
 		
@@ -253,12 +251,12 @@ TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackManager::LoadPlaybackInstance(const
 	return PlaybackInstance;
 }
 
-TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackManager::AcquireOrLoadPlaybackInstance(const FSoftObjectPath& InAssetPath, const FString& InChannelName)
+TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackManager::AcquireOrLoadPlaybackInstance(const FSoftObjectPath& InAssetPath, const FString& InChannelName, const FString& InLoadOptions)
 {
 	TSharedPtr<FAvaPlaybackInstance> PlaybackInstance = AcquirePlaybackInstance(InAssetPath, InChannelName);
 	if (!PlaybackInstance)
 	{
-		PlaybackInstance = LoadPlaybackInstance(InAssetPath, InChannelName);
+		PlaybackInstance = LoadPlaybackInstance(InAssetPath, InChannelName, InLoadOptions);
 	}
 	return PlaybackInstance;
 }
@@ -356,7 +354,7 @@ void FAvaPlaybackManager::InvalidatePlaybackAssetEntry(const FSoftObjectPath& In
 	PlaybackAssetEntries.Remove(InAssetPath);
 }
 
-UAvaPlaybackGraph* FAvaPlaybackManager::LoadPlaybackObject(const FSoftObjectPath& InAssetPath, const FString& InChannelName) const
+UAvaPlaybackGraph* FAvaPlaybackManager::LoadPlaybackObject(const FSoftObjectPath& InAssetPath, const FString& InChannelName, const FString& InLoadOptions) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAvaPlaybackManager::LoadPlaybackObject);
 	
@@ -366,7 +364,7 @@ UAvaPlaybackGraph* FAvaPlaybackManager::LoadPlaybackObject(const FSoftObjectPath
 	// The generated playback graph will load it async using a level streaming playable.
 	if (FAvaPlaybackUtils::IsMapAsset(PackageName))
 	{
-		UAvaPlaybackGraph* const AvaPlayback = BuildPlaybackFromWorld(TSoftObjectPtr<UWorld>(InAssetPath), InChannelName);
+		UAvaPlaybackGraph* const AvaPlayback = BuildPlaybackFromWorld(TSoftObjectPtr<UWorld>(InAssetPath), InChannelName, InLoadOptions);
 		check(AvaPlayback);
 		return AvaPlayback;
 	}
@@ -383,6 +381,7 @@ UAvaPlaybackGraph* FAvaPlaybackManager::LoadPlaybackObject(const FSoftObjectPath
 	}
 	
 	// When the asset is a Playback Graph, it is used directly.
+	// Warning: this is not an instance, but the asset itself. Will not work for multi-instancing (TL).
 	if (UAvaPlaybackGraph* const AvaPlayback = Cast<UAvaPlaybackGraph>(LoadedAsset))
 	{
 		return AvaPlayback;
@@ -390,7 +389,7 @@ UAvaPlaybackGraph* FAvaPlaybackManager::LoadPlaybackObject(const FSoftObjectPath
 
 	if (UWorld* const World = Cast<UWorld>(LoadedAsset))
 	{
-		UAvaPlaybackGraph* const AvaPlayback = BuildPlaybackFromWorld(World, InChannelName);
+		UAvaPlaybackGraph* const AvaPlayback = BuildPlaybackFromWorld(World, InChannelName, InLoadOptions);
 		check(AvaPlayback);
 		return AvaPlayback;
 	}
@@ -402,7 +401,7 @@ UAvaPlaybackGraph* FAvaPlaybackManager::LoadPlaybackObject(const FSoftObjectPath
 	return nullptr;
 }
 
-UAvaPlaybackGraph* FAvaPlaybackManager::BuildPlaybackFromWorld(const TSoftObjectPtr<UWorld>& InWorld, const FString& InChannelName) const
+UAvaPlaybackGraph* FAvaPlaybackManager::BuildPlaybackFromWorld(const TSoftObjectPtr<UWorld>& InWorld, const FString& InChannelName, const FString& InLoadOptions) const
 {
 	using namespace UE::AvaPlaybackManager::Private;
 	FAvaPlaybackGraphBuilder GraphBuilder(GetPlayableGroupManager());
@@ -410,6 +409,7 @@ UAvaPlaybackGraph* FAvaPlaybackManager::BuildPlaybackFromWorld(const TSoftObject
 	// Construct Player Node and assign the World that we passed in
 	UAvaPlaybackNodeLevelPlayer* const PlayerNode = GraphBuilder.ConstructPlaybackNode<UAvaPlaybackNodeLevelPlayer>();
 	PlayerNode->SetAsset(InWorld);
+	PlayerNode->SetLoadOptions(InLoadOptions);
 	
 	GraphBuilder.ConnectToRoot(InChannelName, PlayerNode);
 	return GraphBuilder.FinishBuilding();

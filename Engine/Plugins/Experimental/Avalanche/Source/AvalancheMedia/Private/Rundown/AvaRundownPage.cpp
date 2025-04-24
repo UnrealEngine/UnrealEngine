@@ -183,9 +183,9 @@ bool FAvaRundownPage::UpdatePageSummary(const UAvaRundown* InRundown, const TArr
 	{
 		ForEachInstancedCommands([&OrderedDescription, &DisplayIndexOffset](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage&)
 		{
-			OrderedDescription.FindOrAdd(DisplayIndexOffset) = FText::FromString(InCommand.GetDescription()); 
-			++DisplayIndexOffset;			
-		}, InRundown, /*bDirectOnly*/ false);
+			OrderedDescription.FindOrAdd(DisplayIndexOffset) = InCommand.GetDescription(); 
+			++DisplayIndexOffset;
+		}, InRundown, /*bInDirectOnly*/ false); // Traverse templates
 	}
 	
 	if (!OrderedDescription.IsEmpty())
@@ -998,7 +998,7 @@ void FAvaRundownPage::SetInstancedCommands(const TArray<FInstancedStruct>& InIns
 	InstancedCommands = InInstancedCommands;
 }
 
-void FAvaRundownPage::ForEachInstancedCommands(TFunctionRef<void(const FAvaRundownPageCommand&, const FAvaRundownPage&)> InFunction, const UAvaRundown* InRundown, bool bDirectOnly) const
+void FAvaRundownPage::ForEachInstancedCommands(TFunctionRef<void(const FAvaRundownPageCommand&, const FAvaRundownPage&)> InFunction, const UAvaRundown* InRundown, bool bInDirectOnly) const
 {
 	auto CallOnCommands = [&InFunction, this](const TArray<FInstancedStruct>& InCommands)
 	{
@@ -1015,7 +1015,7 @@ void FAvaRundownPage::ForEachInstancedCommands(TFunctionRef<void(const FAvaRundo
 	CallOnCommands(InstancedCommands);
 
 	// Note: if no rundown is provided to resolve templates, we have to stop here.
-	if (bDirectOnly || !InRundown)
+	if (bInDirectOnly || !InRundown)
 	{
 		return;
 	}

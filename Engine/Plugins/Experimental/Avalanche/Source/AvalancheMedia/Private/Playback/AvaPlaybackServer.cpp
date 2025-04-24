@@ -962,7 +962,7 @@ void FAvaPlaybackServer::StartPlaybackCommand(const TArray<FString>& InArgs)
 		const FSoftObjectPath AssetPath(InArgs[0]);
 
 		// Uncached load.
-		if (UAvaPlaybackGraph* PlaybackObject = Manager->LoadPlaybackObject(AssetPath, ChannelName))
+		if (UAvaPlaybackGraph* PlaybackObject = Manager->LoadPlaybackObject(AssetPath, ChannelName, FString()))
 		{
 			PlaybackObject->Play();
 			StartBroadcast();
@@ -1311,11 +1311,11 @@ void FAvaPlaybackServer::ExecutePendingPlaybackCommands(const FDateTime& InUtcNo
 			break;
 			
 		case EAvaPlaybackAction::Load:
-			LoadPlayback(ReplyTo, Command.InstanceId, Command.ChannelName, Command.AssetPath);
+			LoadPlayback(ReplyTo, Command.InstanceId, Command.ChannelName, Command.AssetPath, Command.Arguments);
 			break;
 			
 		case EAvaPlaybackAction::Start:
-			StartPlayback(ReplyTo, Command.InstanceId, Command.ChannelName, Command.AssetPath);
+			StartPlayback(ReplyTo, Command.InstanceId, Command.ChannelName, Command.AssetPath, Command.Arguments);
 			break;
 			
 		case EAvaPlaybackAction::Stop:
@@ -1367,7 +1367,7 @@ void FAvaPlaybackServer::ExecutePendingPlaybackCommands(const FDateTime& InUtcNo
 	}
 }
 
-TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackServer::GetOrLoadPlaybackInstance(const FGuid& InInstanceId, const FString& InChannelName, const FSoftObjectPath& InAssetPath)
+TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackServer::GetOrLoadPlaybackInstance(const FGuid& InInstanceId, const FString& InChannelName, const FSoftObjectPath& InAssetPath, const FString& InLoadOptions)
 {
 	// Check if loaded locally by the server under the same Id.
 	TSharedPtr<FAvaPlaybackInstance> PlaybackInstance = FindActivePlaybackInstance(InInstanceId);
@@ -1400,7 +1400,7 @@ TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackServer::GetOrLoadPlaybackInstance(c
 	}
 
 	// Load it or acquire a cached recycled asset.
-	PlaybackInstance = Manager->AcquireOrLoadPlaybackInstance(InAssetPath, InChannelName);
+	PlaybackInstance = Manager->AcquireOrLoadPlaybackInstance(InAssetPath, InChannelName, InLoadOptions);
 	
 	if (PlaybackInstance.IsValid())
 	{
@@ -1413,7 +1413,7 @@ TSharedPtr<FAvaPlaybackInstance> FAvaPlaybackServer::GetOrLoadPlaybackInstance(c
 	return PlaybackInstance;	
 }
 
-void FAvaPlaybackServer::LoadPlayback(const FMessageAddress& InReplyToAddress, const FGuid& InInstanceId, const FString& InChannelName, const FSoftObjectPath& InAssetPath)
+void FAvaPlaybackServer::LoadPlayback(const FMessageAddress& InReplyToAddress, const FGuid& InInstanceId, const FString& InChannelName, const FSoftObjectPath& InAssetPath, const FString& InLoadOptions)
 {
 	if (!InAssetPath.IsValid())
 	{
@@ -1422,7 +1422,7 @@ void FAvaPlaybackServer::LoadPlayback(const FMessageAddress& InReplyToAddress, c
 	}
 	else
 	{
-		if (const TSharedPtr<FAvaPlaybackInstance> PlaybackInstance = GetOrLoadPlaybackInstance(InInstanceId, InChannelName, InAssetPath))
+		if (const TSharedPtr<FAvaPlaybackInstance> PlaybackInstance = GetOrLoadPlaybackInstance(InInstanceId, InChannelName, InAssetPath, InLoadOptions))
 		{
 			if (PlaybackInstance->GetPlayback())
 			{
@@ -1439,7 +1439,7 @@ void FAvaPlaybackServer::LoadPlayback(const FMessageAddress& InReplyToAddress, c
 	}
 }
 
-void FAvaPlaybackServer::StartPlayback(const FMessageAddress& InReplyToAddress, const FGuid& InInstanceId, const FString& InChannelName, const FSoftObjectPath& InAssetPath)
+void FAvaPlaybackServer::StartPlayback(const FMessageAddress& InReplyToAddress, const FGuid& InInstanceId, const FString& InChannelName, const FSoftObjectPath& InAssetPath, const FString& InLoadOptions)
 {
 	if (!InAssetPath.IsValid())
 	{
@@ -1449,7 +1449,7 @@ void FAvaPlaybackServer::StartPlayback(const FMessageAddress& InReplyToAddress, 
 	}
 	else
 	{
-		if (const TSharedPtr<FAvaPlaybackInstance> PlaybackInstance = GetOrLoadPlaybackInstance(InInstanceId, InChannelName, InAssetPath))
+		if (const TSharedPtr<FAvaPlaybackInstance> PlaybackInstance = GetOrLoadPlaybackInstance(InInstanceId, InChannelName, InAssetPath, InLoadOptions))
 		{
 			PlaybackInstance->GetPlayback()->Play();
 			PlaybackInstance->SetStatus(EAvaPlaybackStatus::Starting);

@@ -28,7 +28,7 @@ void UAvaPlaybackNode_PreloadPlayer::OnEventTriggered(const FAvaPlaybackEventPar
 		TArray<FName> ChannelNames = Playback->GetChannelNamesForIndices(InEventParameters.ChannelIndices);
 		for (const FName& ChannelName : ChannelNames)
 		{
-			Playback->LoadAsset(InEventParameters.Asset, ChannelName);
+			Playback->LoadAsset(InEventParameters.Asset, ChannelName, FString());
 		}
 	}
 }

@@ -182,6 +182,15 @@ enum class EAvaPlayableRCUpdateFlags : uint8
 };
 ENUM_CLASS_FLAGS(EAvaPlayableRCUpdateFlags);
 
+/**
+ * Parameters of a player entry for active player nodes in playback graph. 
+ */
+struct FAvaPlaybackPlayerParameters
+{
+	TWeakObjectPtr<class UAvaPlaybackNode> Node;
+	FAvaSoftAssetPtr Asset;
+};
+
 /*
  * Parameters used to tell a Channel its Playback Settings
  */
@@ -192,13 +201,13 @@ struct FAvaPlaybackChannelParameters
 
 	/**
 	 * If a playback node is reached during tick traversal,
-	 * it is going to set this value.
+	 * it is going to add an entry.
 	 */
-	TArray<FAvaSoftAssetPtr> Assets;
+	TArray<FAvaPlaybackPlayerParameters> Players;
 
 	bool HasAssets() const
 	{
-		return !Assets.IsEmpty();
+		return !Players.IsEmpty();
 	}
 };
 
