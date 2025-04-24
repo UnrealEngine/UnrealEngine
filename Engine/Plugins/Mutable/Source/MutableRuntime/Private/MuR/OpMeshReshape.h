@@ -417,9 +417,17 @@ namespace mu
 				GetDeform(Shape, Binding, NewPosition, NewNormalPosition);
 
 				const FVector3f OldPosition = (PositionIter + VertexIndex).GetAsVec3f();
+  
+                FVector3f PositionDisplacement;
+                if ((OldPosition - Binding.AttachmentPoint).IsNearlyZero())
+                {
+				    PositionDisplacement = (NewPosition - OldPosition) * Binding.Weight;
+				}
+                else
+                {
+				    PositionDisplacement = (NewPosition - Binding.AttachmentPoint) * Binding.Weight;
+                }
 
-				FVector3f PositionDisplacement = (NewPosition - OldPosition) * Binding.Weight;
-				
 				// TODO: Separeat rigid from not rigid processing.
 				(PositionIter + VertexIndex).SetFromVec3f(OldPosition + PositionDisplacement);
 				
