@@ -83,6 +83,10 @@ public:
 	void OnCVarChanged();
 	void DumpObjects(const TCHAR* Params, FOutputDevice& InAr, bool bDisplayCommands) const;
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	void OnCreatedPlatformCVar(IConsoleVariable* MainVariable, TSharedPtr<IConsoleVariable> PlatformVariable, FName PlatformKey);
+#endif
+
 private:
 
 	/**
@@ -133,6 +137,7 @@ private:
 	IConsoleThreadPropagation* ThreadPropagationCallback;
 	FCriticalSection CachedPlatformsAndDeviceProfilesLock;
 	TSet<FName> CachedPlatformsAndDeviceProfiles;
+	TMultiMap<FString, TTuple<FString, EConsoleVariableFlags>> UnknownCVarCache;
 
 	/** If true the next call to CallAllConsoleVariableSinks() we will call all registered sinks */
 	bool bCallAllConsoleVariableSinks;
