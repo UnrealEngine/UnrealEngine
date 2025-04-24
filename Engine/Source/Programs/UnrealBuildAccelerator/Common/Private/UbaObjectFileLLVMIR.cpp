@@ -912,7 +912,7 @@ namespace uba
 			{
 				UBA_ASSERT(!name.empty());
 				record.dllStorage = DllStorage_Export;
-				m_exports.emplace(ToStringKeyRaw(name.data(), name.size()), ExportInfo{name, "", index++});
+				m_exports.emplace(ToStringKeyRaw(name.data(), name.size()), ExportInfo{name, false, index++});
 			}
 			else // Check visibility... might be a non-windows based llvm ir stream file
 			{
@@ -941,7 +941,7 @@ namespace uba
 					{
 						record.dllStorage = DllStorage_Export;
 						StringKey key = ToStringKeyRaw(name.data(), name.size());
-						m_exports.emplace(key, ExportInfo{name, "", index++});
+						m_exports.emplace(key, ExportInfo{name, false, index++});
 					}
 					else if (linkage == 1 || linkage == 16)
 					{

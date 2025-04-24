@@ -37,13 +37,13 @@ namespace uba
 		}
 		~Worker()
 		{
+			m_thread.Wait();
 		}
 
 		void Stop()
 		{
 			m_loop = false;
 			m_workAvailable.Set();
-			m_thread.Wait();
 		}
 
 		void ThreadWorker(WorkManagerImpl& manager)

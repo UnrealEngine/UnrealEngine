@@ -12,7 +12,7 @@ namespace uba
 		ObjectFileElf();
 		virtual bool Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint) override;
 
-		static bool CreateExtraFile(Logger& logger, const StringView& platform, MemoryBlock& memoryBlock, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allExports, bool includeExportsInFile);
+		static bool CreateExtraFile(Logger& logger, const StringView& platform, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, bool includeExportsInFile);
 
 	private:
 		u64 m_symTableNamesOffset = 0;

@@ -85,12 +85,12 @@ namespace uba
 				func(*s);
 		}
 
-		void AddSymbol(const char* name, const char* extra, u32 value)
+		void AddSymbol(const char* name, bool isData, u32 value)
 		{
 			u32 offsetIndex = u32(m_symbols.size()) - m_extraSymbolCount;
 			SymbolInfo& s0 = *m_symbols.emplace_back(new SymbolInfo());
 
-			s0.isData = strstr(extra, "DATA") != 0;
+			s0.isData = isData;
 			s0.tempOrder = u32(m_symbols.size()-1) - m_extraSymbolCount - 3;
 			s0.offsetIndex = offsetIndex;
 
@@ -593,7 +593,7 @@ namespace uba
 					if (handled.insert(kv.first).second)
 						sortedSymbols.try_emplace(kv.second.index, &kv);
 				for (auto& outerKv : sortedSymbols)
-					AddSymbol(outerKv.second->second.symbol.c_str(), outerKv.second->second.extra.c_str(), 0);
+					AddSymbol(outerKv.second->second.symbol.c_str(), outerKv.second->second.isData, 0);
 			}
 
 			m_moduleName = std::string(libName) + libExt;

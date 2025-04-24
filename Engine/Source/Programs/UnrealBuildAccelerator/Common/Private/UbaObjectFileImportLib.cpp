@@ -45,14 +45,14 @@ namespace uba
 			}
 
 			StringKey key = ToStringKeyRaw(symbol.data(), symbol.size());
-			m_exports.try_emplace(key, ExportInfo{ std::move(symbol),",DATA", i });
+			m_exports.try_emplace(key, ExportInfo{ std::move(symbol), true, i });
 		}
 
 		for (auto& symbol : impSymbols)
 		{
 			auto findIt = m_exports.find(symbol);
 			if (findIt != m_exports.end())
-				findIt->second.extra = std::string();
+				findIt->second.isData = false;
 		}
 
 		return true;

@@ -167,14 +167,21 @@ namespace uba
 			for (auto& kv : m_exports)
 			{
 				write(kv.second.symbol.c_str(), kv.second.symbol.size());
-				write(kv.second.extra.c_str(), kv.second.extra.size());
+				if (kv.second.isData)
+					write(",DATA", 5);
 				write("\n", 1);
 			}
 			write("\n", 1);
 		}
 		else
 		{
-
+			u32 count = u32(m_exports.size());
+			write(&count, sizeof(count));
+			for (auto& kv : m_exports)
+			{
+				write(&kv.first, sizeof(StringKey));
+				write(&kv.second.isData, 1);
+			}
 		}
 		return true;
 	}
@@ -217,7 +224,7 @@ namespace uba
 		return m_potentialDuplicates;
 	}
 
-	bool ObjectFile::CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allExports, bool includeExportsInFile)
+	bool ObjectFile::CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const AllExternalImports& allExternalImports, const UnorderedSymbols& allInternalImports, const AllExports& allExports, bool includeExportsInFile)
 	{
 		ObjectFileCoff objectFileCoff;
 		ObjectFileElf objectFileElf;
@@ -293,7 +300,7 @@ namespace uba
 				if (comma)
 				{
 					end = comma;
-					info.extra = std::string(comma, readPos - comma);
+					info.isData = true;
 				}
 				//info.symbol.assign(start, end - start);
 				exports.emplace(ToStringKeyRaw(start, end - start), std::move(info));
@@ -302,11 +309,23 @@ namespace uba
 		}
 		else
 		{
+			u32 count = *(u32*)readPos;
+			readPos += sizeof(u32);
+			while (count--)
+			{
+				StringKey key = *(StringKey*)readPos;
+				readPos += sizeof(StringKey);
+				u8 isData = *readPos != 0;
+				++readPos;
+				ExportInfo info;
+				info.isData = isData;
+				exports.emplace(key, info);
+			}
 		}
 		return true;
 	}
 
-	bool ObjectFile::CreateDynamicListFile(Logger& logger, MemoryBlock& memoryBlock, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allExports, bool includeExportsInFile)
+	bool ObjectFile::CreateDynamicListFile(Logger& logger, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const UnorderedSymbols& allInternalImports, const AllExports& allExports, bool includeExportsInFile)
 	{
 		auto WriteString = [&](const char* str, u64 strLen) { memcpy(memoryBlock.Allocate(strLen, 1, TC("")), str, strLen); };
 
@@ -333,7 +352,7 @@ namespace uba
 		return true;
 	}
 
-	bool ObjectFile::CreateEmdFile(Logger& logger, MemoryBlock& memoryBlock, const StringView& moduleName, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allExports, bool includeExportsInFile)
+	bool ObjectFile::CreateEmdFile(Logger& logger, MemoryBlock& memoryBlock, const StringView& moduleName, const AllExternalImports& allExternalImports, const UnorderedSymbols& allInternalImports, const AllExports& allExports, bool includeExportsInFile)
 	{
 		auto WriteString = [&](const char* str, u64 strLen) { memcpy(memoryBlock.Allocate(strLen, 1, TC("")), str, strLen); };
 

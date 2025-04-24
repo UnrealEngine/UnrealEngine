@@ -3837,7 +3837,7 @@ namespace uba
 		StringBuffer<> exportsFile;
 		exportsFile.Append(fileName, lastDot - fileName).Append(TCV(".exi"));
 
-		bool verbose = true;
+		bool verbose = false;
 		MemoryBlock memoryBlock(32*1024*1024);
 		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock, verbose))
 			return false;

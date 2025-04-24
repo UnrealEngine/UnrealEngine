@@ -239,7 +239,6 @@ namespace uba
 		UBA_ASSERT(memcmp(directiveData, utf8Bom, 3) != 0);
 
 		std::string tmp;
-		std::string extra;
 
 		u32 index = 0;
 
@@ -269,14 +268,14 @@ namespace uba
 			}
 
 			tmp.assign(exportStr, exportEnd);
-			extra.clear();
+			bool isData = false;
 			if (const char* comma = strchr(tmp.c_str(), ','))
 			{
-				extra = comma;
+				isData = true;
 				tmp = tmp.substr(0, comma - tmp.data());
 			}
 			StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
-			auto insres = m_exports.emplace(key, ExportInfo{tmp, extra, index++});
+			auto insres = m_exports.emplace(key, ExportInfo{tmp, isData, index++});
 		}
 		return true;
 	}
@@ -286,7 +285,7 @@ namespace uba
 	{
 		u32 index = 0;
 		std::string symbolString;
-		std::string extra;
+
 		auto symbols = (SymbolType*)(m_data + m_info.symbolsMemPos);
 		auto sections = (ImageSectionHeader*)(m_data + m_info.sectionsMemOffset);
 
@@ -309,17 +308,17 @@ namespace uba
 				if (symbolName[0] == '.') // sections
 					continue;
 
-				extra.clear();
+				bool isData = false;
 				if (symbol.SectionNumber != decltype(symbol.SectionNumber)(-1) && symbol.SectionNumber != decltype(symbol.SectionNumber)(-2))
 				{
 					UBA_ASSERTF(symbol.SectionNumber <= m_info.sectionCount, TC("%i / %i"), symbol.SectionNumber, m_info.sectionCount);
 					auto& section = sections[symbol.SectionNumber-1];
 					if (memcmp(section.Name, ".data", 6) == 0 || memcmp(section.Name, ".rdata", 7) == 0 || memcmp(section.Name, ".bss", 5) == 0)
-						extra.assign(",DATA");
+						isData = true;
 				}
 				symbolName.ToString(symbolString);
 				StringKey symbolKey = ToStringKeyRaw(symbolString.data(), symbolString.size());
-				m_exports.emplace(symbolKey, ExportInfo{symbolString, extra, index++});
+				m_exports.emplace(symbolKey, ExportInfo{symbolString, isData, index++});
 			}
 			else
 			{
@@ -330,7 +329,7 @@ namespace uba
 		}
 	}
 
-	bool ObjectFileCoff::CreateExtraFile(Logger& logger, const StringView& platform, MemoryBlock& memoryBlock, const UnorderedSymbols& allExternalImports, const UnorderedSymbols& allInternalImports, const UnorderedExports& allExports, bool includeExportsInFile)
+	bool ObjectFileCoff::CreateExtraFile(Logger& logger, const StringView& platform, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, bool includeExportsInFile)
 	{
 		std::string tmp;
 
@@ -374,11 +373,12 @@ namespace uba
 			directiveSection.Characteristics = ImageScnAlign1Bytes|ImageScnLnkInfo|ImageScnLnkRemove;
 			++header.NumberOfSections;
 
-			auto writeExport = [&](AnsiStringView symbol, const std::string& extra)
+			auto writeExport = [&](AnsiStringView symbol, bool isData)
 				{
 					write("/EXPORT:", 8);
 					write(symbol.strBegin, symbol.Length());
-					write(extra.data(), extra.size());
+					if (isData)
+						write(",DATA", 5);
 					write(" ", 1);
 				};
 
@@ -395,32 +395,13 @@ namespace uba
 				auto findIt = allExports.find(impKey);
 				if (findIt == allExports.end())
 					continue;
-				writeExport(impSym, findIt->second.extra);
+				writeExport(impSym, findIt->second.isData);
 			}
-
-			/*
-			for (auto& kv : allExports)
-			{
-				auto& symbol = kv.second.symbol;
-				UBA_ASSERT(!symbol.empty());
-
-				auto findIt = allExternalImports.find(symbol);
-				if (findIt == allExternalImports.end())
-				{
-					tmp.assign("__imp_").append(symbol);
-					findIt = allExternalImports.find(tmp);
-					if (findIt == allExternalImports.end())
-						continue;
-				}
-
-				writeExport(symbol, kv.second.extra);
-			}
-			*/
 
 			tmp = "ThisIsAnUnrealEngineModule";
 			StringKey isUnrealKey = ToStringKeyRaw(tmp.data(), tmp.size());
 			if (allExports.find(isUnrealKey) != allExports.end())
-				writeExport(tmp, ""); // Workaround for tool not liking empty lists
+				writeExport(tmp, false); // Workaround for tool not liking empty lists
 
 			write("", 1);
 			directiveSection.SizeOfRawData = u32(memoryBlock.writtenSize) - directiveRawDataStart;

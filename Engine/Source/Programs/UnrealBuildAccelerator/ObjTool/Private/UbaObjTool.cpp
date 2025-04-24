@@ -53,15 +53,6 @@ namespace uba
 		return -1;
 	}
 
-	// TODO: Add to rsp file instead
-	const char* NeededImports[] = 
-	{
-		"NvOptimusEnablement",
-		"AmdPowerXpressRequestHighPerformance",
-		"D3D12SDKVersion",
-		"D3D12SDKPath",
-	};
-
 	int WrappedMain(int argc, tchar* argv[])
 	{
 		using namespace uba;
@@ -251,10 +242,8 @@ namespace uba
 		{
 			CriticalSection cs;
 			Atomic<bool> success = true;
-			UnorderedSymbols allExternalImports; // Imports needed from the outside of the stripped obj files
 
-			for (auto imp : NeededImports)
-				allExternalImports.insert(imp);
+			AllExternalImports& allExternalImports = *new AllExternalImports(16*1024); // Imports needed from the outside of the stripped obj files. Let it leak to speedup shutdown
 
 			u32 workerCount = DefaultProcessorCount-1;
 			WorkManagerImpl workManager(workerCount, TC("UbaWrk/StrpObj"));
@@ -274,8 +263,8 @@ namespace uba
 			if (!success)
 				return -1;
 
-			UnorderedSymbols allInternalImports; // Imports that the obj files has. Note these could be existing in the obj files and then we might need to create loopbacks
-			UnorderedExports allExports; // Exports from all the obj files.
+			AllInternalImports& allInternalImports = *new AllInternalImports(512*1024); // Imports that the obj files has. Note these could be existing in the obj files and then we might need to create loopbacks
+			AllExports& allExports = *new AllExports(12*1024*1024); // Exports from all the obj files.
 
 			Map<TString, ObjectFile*> objectFiles;
 			auto g = MakeGuard([&]() { for (auto& kv : objectFiles) delete kv.second; });
@@ -297,27 +286,8 @@ namespace uba
 				return -1;
 
 			if (!extraObjFile.empty())
-			{
-				{
-					// Ugly hack. These symbols are exported from PosixShim and used by libcrypto.a but since we don't have an .exi file for libcrypto
-					// we do it this way for now
-					const char* symbolsToNeverStrip[] = 
-					{
-						"read_system_certificates_NP",
-						"inet_ntoa",
-						"gethostbyname",
-						"h_errno",
-						"getservbyname",
-						"ioctl",
-						"fcntl_shim",
-					};
-					for (auto symbol : symbolsToNeverStrip)
-						allExternalImports.insert(symbol);
-				}
-
 				if (!ObjectFile::CreateExtraFile(logger, extraObjFile, moduleName, platform, allExternalImports, allInternalImports, allExports, true))
 					return -1;
-			}
 			//logger.Info(TC("Reduced export count from %llu to %llu"), totalExportCount.load(), totalKeptExportCount.size());
 		}
 		else if (writeImpLib)
@@ -373,7 +343,7 @@ namespace uba
 					logger.Info(TC("I %S"), symbol.c_str());
 
 				for (auto& kv : objectFile->GetExports())
-					logger.Info(TC("E %S%S"), kv.second.symbol.c_str(), kv.second.extra.c_str());
+					logger.Info(TC("E %S%S"), kv.second.symbol.c_str(), kv.second.isData ? ",DATA" : "");
 			}
 		}
 		return 0;
