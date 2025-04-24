@@ -159,53 +159,11 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FFastGeoInstancedStati
 	return DataProxy;
 }
 
-FPrimitiveSceneProxy* FFastGeoInstancedStaticMeshComponent::CreateSceneProxy(ESceneProxyCreationError* OutError)
+FPrimitiveSceneProxy* FFastGeoInstancedStaticMeshComponent::CreateSceneProxyImpl()
 {
 	check(GetWorld());
-	FSceneInterface* Scene = GetScene();
-	UStaticMesh* StaticMesh = GetStaticMesh();
-	check(Scene);
-	check(StaticMesh);
-	check(StaticMesh->GetRenderData());
-	check(StaticMesh->GetRenderData()->IsInitialized());
-	check(!StaticMesh->IsCompiling());
-
-	if (OutError)
-	{
-		*OutError = ESceneProxyCreationError::None;
-	}
-
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	const EPSOPrecachePriority PSOPrecachePriority = GetStaticMeshComponentBoostPSOPrecachePriority();
-	if (CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && (GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached))
-	{
-		UE_LOG(LogFastGeoStreaming, Verbose, TEXT("Skipping CreateSceneProxy for FastGeoInstancedStaticMeshComponent of %s (component PSOs are still compiling)"), *GetOwnerComponentCluster()->GetName());
-		if (OutError)
-		{
-			*OutError = ESceneProxyCreationError::WaitingPSOs;
-		}
-		return nullptr;
-	}
-#endif
-
-	InitializeSceneProxyDescDynamicProperties();
-
-	check(SceneProxyDesc.GetScene());
-	check(SceneProxyDesc.GetScene() == Scene);
-	check(SceneProxyDesc.World == Scene->GetWorld());
-	check(SceneProxyDesc.FeatureLevel == Scene->GetFeatureLevel());
-	check(SceneProxyDesc.ComponentId == GetPrimitiveSceneId());
-
-	// Verify that the mesh is valid before using it.
-	const bool bMeshIsValid = PerInstanceSMData.Num() > 0 && StaticMesh && !StaticMesh->IsCompiling() && (StaticMesh->HasValidRenderData() || StaticMesh->HasValidNaniteData());
-	if (!bMeshIsValid)
-	{
-		if (OutError)
-		{
-			*OutError = ESceneProxyCreationError::InvalidMesh;
-		}
-		return nullptr;
-	}
+	check(SceneProxyDesc.Scene);
+	check(PerInstanceSMData.Num() > 0);
 
 	SceneProxyDesc.InstanceDataSceneProxy = BuildInstanceData();
 	Nanite::FMaterialAudit MaterialAudit;

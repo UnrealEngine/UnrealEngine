@@ -87,6 +87,7 @@ protected:
 
 	virtual FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() = 0;
 	virtual const FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() const = 0;
+	virtual FPrimitiveSceneProxy* CreateSceneProxyImpl();
 	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
 	bool ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING

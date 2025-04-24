@@ -46,12 +46,12 @@ protected:
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;
 #endif
 	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
-	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) override;
 	//~ End FFastGeoPrimitiveComponent interface
 
 	//~ Begin FFastGeoStaticMeshComponentBase interface
 	virtual FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() override { return SceneProxyDesc; }
 	virtual const FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() const override { return SceneProxyDesc; }
+	virtual FPrimitiveSceneProxy* CreateSceneProxyImpl() override;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 #endif

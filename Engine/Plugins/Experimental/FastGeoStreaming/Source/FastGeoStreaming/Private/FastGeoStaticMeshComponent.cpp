@@ -214,7 +214,7 @@ FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(EScenePr
 	check(StaticMesh);
 	check(StaticMesh->GetRenderData());
 	check(StaticMesh->GetRenderData()->IsInitialized());
-	check(!StaticMesh->IsCompiling()); // Todo: Wait with creation of proxy till stopped compiling.
+	check(!StaticMesh->IsCompiling());
 
 	if (OutError)
 	{
@@ -225,7 +225,7 @@ FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(EScenePr
 	const EPSOPrecachePriority PSOPrecachePriority = GetStaticMeshComponentBoostPSOPrecachePriority();
 	if (CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && (GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached))
 	{
-		UE_LOG(LogFastGeoStreaming, Verbose, TEXT("Skipping CreateSceneProxy for FastGeoStaticMeshComponent of %s (component PSOs are still compiling)"), *GetOwnerComponentCluster()->GetName());
+		UE_LOG(LogFastGeoStreaming, Verbose, TEXT("Skipping CreateSceneProxy for Component of %s (component PSOs are still compiling)"), *GetOwnerComponentCluster()->GetName());
 		if (OutError)
 		{
 			*OutError = ESceneProxyCreationError::WaitingPSOs;
@@ -242,6 +242,26 @@ FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(EScenePr
 	check(SceneProxyDesc.World == Scene->GetWorld());
 	check(SceneProxyDesc.FeatureLevel == Scene->GetFeatureLevel());
 	check(SceneProxyDesc.ComponentId == GetPrimitiveSceneId());
+
+	// Verify that the mesh is valid before using it.
+	const bool bIsMeshValid = StaticMesh->HasValidRenderData() || StaticMesh->HasValidNaniteData();
+	if (!bIsMeshValid)
+	{
+		if (OutError)
+		{
+			*OutError = ESceneProxyCreationError::InvalidMesh;
+		}
+		return nullptr;
+	}
+
+	return CreateSceneProxyImpl();
+}
+
+FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxyImpl()
+{
+	check(GetWorld());
+	const FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
+	check(SceneProxyDesc.Scene);
 
 	Nanite::FMaterialAudit MaterialAudit;
 	if (SceneProxyDesc.ShouldCreateNaniteProxy(&MaterialAudit))

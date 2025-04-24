@@ -129,7 +129,7 @@ FPrimitiveSceneProxy* FFastGeoSkinnedMeshComponentBase::CreateSceneProxy(ESceneP
 
 	USkinnedAsset* SkinnedAsset = GetSkinnedAsset();
 	check(SkinnedAsset);
-	check(!SkinnedAsset->IsCompiling()); // Todo: Wait with creation of proxy till stopped compiling.
+	check(!SkinnedAsset->IsCompiling());
 	
 	if (OutError)
 	{
