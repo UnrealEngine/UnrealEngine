@@ -96,6 +96,15 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorBodyToolBuilder::Get
 	return TypeRequirements;
 }
 
+bool UMetaHumanCharacterParametricBodyProperties::IsFixedBodyType() const
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	return MetaHumanCharacterSubsystem->IsFixedBodyType(MetaHumanCharacter);
+}
+
 static void UpdateConstraintItem(const FMetaHumanCharacterBodyConstraint& InBodyConstraint, FMetaHumanCharacterBodyConstraintItemPtr& OutConstraintItem)
 {
 	OutConstraintItem->Name = InBodyConstraint.Name;
@@ -184,6 +193,15 @@ void UMetaHumanCharacterParametricBodyProperties::ResetConstraints()
 
 		PreviousBodyState = BodyState;
 	}
+}
+
+void UMetaHumanCharacterParametricBodyProperties::PerformParametricFit()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	MetaHumanCharacterSubsystem->FitFromFixedBody(MetaHumanCharacter);
 }
 
 TArray<FMetaHumanCharacterBodyConstraintItemPtr> UMetaHumanCharacterParametricBodyProperties::GetConstraintItems(const TArray<FName>& ConstraintNames)
@@ -454,6 +472,24 @@ TSharedRef<FMetaHumanCharacterBodyIdentity::FState> UBodyStateChangeTransactor::
 // -----------------------------------------------------
 // BodyBlendTool implementation ------------------------
 // -----------------------------------------------------
+
+bool UMetaHumanCharacterEditorBodyBlendToolProperties::IsFixedBodyType() const
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorBodyBlendTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyBlendTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	return MetaHumanCharacterSubsystem->IsFixedBodyType(MetaHumanCharacter);
+}
+
+void UMetaHumanCharacterEditorBodyBlendToolProperties::PerformParametricFit() const
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorBodyBlendTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyBlendTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	MetaHumanCharacterSubsystem->FitFromFixedBody(MetaHumanCharacter);
+}
 
 void UMetaHumanCharacterEditorBodyBlendTool::InitStateChangeTransactor()
 {

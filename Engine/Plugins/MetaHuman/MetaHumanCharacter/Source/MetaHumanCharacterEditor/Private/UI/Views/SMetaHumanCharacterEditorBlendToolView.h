@@ -85,4 +85,14 @@ protected:
 
 	/** Called to override the item thumbnail brush. */
 	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const override;
+
+private:
+	/** Gets the visibility for the fixed body warning. */
+	EVisibility GetBodyBlendSubToolVisibility() const;
+
+	/** Gets the visibility for the fixed body warning. */
+	EVisibility GetFixedBodyWarningVisibility() const;
+
+	/* Perform parameteric fit for fixed body types */
+	FReply OnPerformParametricFitButtonClicked() const;
 };

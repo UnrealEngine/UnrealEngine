@@ -452,8 +452,9 @@ EMetaHumanBodyType FMetaHumanCharacterBodyIdentity::FState::GetMetaHumanBodyType
 	return Impl->MetaHumanBodyType;
 }
 
-void FMetaHumanCharacterBodyIdentity::FState::SetMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType)
+void FMetaHumanCharacterBodyIdentity::FState::SetMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType, bool bFitFromLegacy)
 {
+	EMetaHumanBodyType PreviousBodyType = Impl->MetaHumanBodyType;
 	Impl->MetaHumanBodyType = InMetaHumanBodyType;
 
 	if (InMetaHumanBodyType != EMetaHumanBodyType::BlendableBody)
@@ -469,6 +470,15 @@ void FMetaHumanCharacterBodyIdentity::FState::SetMetaHumanBodyType(EMetaHumanBod
 			FString BodyTypeName;
 			UEnum::GetValueAsString(InMetaHumanBodyType).Split("::", nullptr, &BodyTypeName);
 			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("failed to set legacy combined dna body type %s"), *BodyTypeName);
+		}
+	}
+	else if (InMetaHumanBodyType == EMetaHumanBodyType::BlendableBody && bFitFromLegacy)
+	{
+		if (const int32* LegacyBodyTypeIndex = Impl->BodyTypeLegacyIndexMap->Find(PreviousBodyType))
+		{
+			std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
+			Impl->MHCBodyAPI->SelectLegacyBody(*NewBodyShapeState, static_cast<int>(*LegacyBodyTypeIndex), true);
+			Impl->MHCBodyState = NewBodyShapeState;
 		}
 	}
 }

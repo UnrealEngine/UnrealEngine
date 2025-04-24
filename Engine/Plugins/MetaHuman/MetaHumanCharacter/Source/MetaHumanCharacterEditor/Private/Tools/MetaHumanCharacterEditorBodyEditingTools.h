@@ -73,8 +73,11 @@ class UMetaHumanCharacterParametricBodyProperties : public UMetaHumanCharacterBo
 	GENERATED_BODY()
 
 public:
+	bool IsFixedBodyType() const;
+
 	void OnConstraintItemsChanged(bool bInCommitChange);
 	void ResetConstraints();
+	void PerformParametricFit();
 
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> GetConstraintItems(const TArray<FName>& ConstraintNames);
 	void OnBodyStateChanged();
@@ -170,6 +173,10 @@ class UMetaHumanCharacterEditorBodyBlendToolProperties : public UMetaHumanCharac
 	GENERATED_BODY()
 
 public:
+	bool IsFixedBodyType() const;
+
+	void PerformParametricFit() const;
+
 	UPROPERTY(EditAnywhere, Category = "BlendTool")
 	EBodyBlendOptions BlendOptions = EBodyBlendOptions::Both;
 };

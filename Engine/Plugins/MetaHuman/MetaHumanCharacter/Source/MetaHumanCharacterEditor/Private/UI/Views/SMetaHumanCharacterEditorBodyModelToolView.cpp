@@ -9,6 +9,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBodyModelToolView"
 
@@ -56,12 +57,20 @@ void SMetaHumanCharacterEditorBodyModelToolView::MakeToolView()
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
+					SAssignNew(ParametricFixedWarningView, SVerticalBox)
+					.Visibility(this, &SMetaHumanCharacterEditorBodyModelToolView::GetParametricSubToolFixedWarningVisibility)
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
 					SAssignNew(FixedCompatibilitySubToolView, SVerticalBox)
 					.Visibility(this, &SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolViewVisibility)
 				]
 			];
 
 		MakeParametricSubToolView();
+		MakeParametricFixedWarningView();
 		MakeFixedCompatibilitySubToolView();
 
 		Tool.Pin()->OnPropertySetsModified.AddSP(this, &SMetaHumanCharacterEditorBodyModelToolView::OnPropertySetsModified);
@@ -120,6 +129,53 @@ void SMetaHumanCharacterEditorBodyModelToolView::MakeParametricSubToolView()
 					CreateParametricSubToolViewSection()
 				]
 			];
+	}
+}
+
+void SMetaHumanCharacterEditorBodyModelToolView::MakeParametricFixedWarningView()
+{
+	if (ParametricFixedWarningView.IsValid())
+	{
+		ParametricFixedWarningView->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				SNew(SWarningOrErrorBox)
+				.AutoWrapText(false)
+				.MessageStyle(EMessageStyle::Warning)
+				.Message(LOCTEXT("MetaHumanBodyParametricFixedWarning", "This Asset uses a Fixed Body type, Fixed Body types can't\n"
+															"be modified or used for modelling without fitting them first to\n"
+															"the Parametric Model. This is an approximation and can\n"
+															"result in some visual differences."))
+			]
+			+ SVerticalBox::Slot()
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				SNew(SMetaHumanCharacterEditorToolPanel)
+				.Label(LOCTEXT("FixedBodyTypeLabel", "Fixed Body Type"))
+				.Content()
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.Padding(4.f)
+					[
+						SNew(SButton)
+						.OnClicked(this, &SMetaHumanCharacterEditorBodyModelToolView::OnPerformParametricFitButtonClicked)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("PerformParametricFit", "Perform Parametric Fit"))
+						]
+					]
+				]
+			]
+		];
 	}
 }
 
@@ -293,9 +349,15 @@ void SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged(
 	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->OnConstraintItemsChanged(bInCommit);
 }
 
-FReply SMetaHumanCharacterEditorBodyModelToolView::OnResetButtonClicked()
+FReply SMetaHumanCharacterEditorBodyModelToolView::OnResetButtonClicked() const
 {
 	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->ResetConstraints();
+	return FReply::Handled();
+}
+
+FReply SMetaHumanCharacterEditorBodyModelToolView::OnPerformParametricFitButtonClicked() const
+{
+	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->PerformParametricFit();
 	return FReply::Handled();
 }
 
@@ -350,8 +412,30 @@ void SMetaHumanCharacterEditorBodyModelToolView::OnPropertySetsModified()
 
 EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetParametricSubToolViewVisibility() const
 {
-	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties()));
-	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties());
+	if (IsValid(ParametricBodyProperties))
+	{
+		if (!ParametricBodyProperties->IsFixedBodyType())
+		{
+			return EVisibility::Visible;
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
+EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetParametricSubToolFixedWarningVisibility() const
+{
+	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties());
+	if (IsValid(ParametricBodyProperties))
+	{
+		if (ParametricBodyProperties->IsFixedBodyType())
+		{
+			return EVisibility::Visible;
+		}
+	}
+
+	return EVisibility::Collapsed;
 }
 
 EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolViewVisibility() const

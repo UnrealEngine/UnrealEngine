@@ -44,6 +44,9 @@ private:
 	/** Makes the parametric subtool view. */
 	void MakeParametricSubToolView();
 
+	/** Makes the parametric subtool view. */
+	void MakeParametricFixedWarningView();
+
 	/** Makes the fixed compatibility subtool view. */
 	void MakeFixedCompatibilitySubToolView();
 
@@ -60,7 +63,10 @@ private:
 	void OnParametricConstraintsChanged(bool bInCommit);
 
 	/** On reset parametric clicked */
-	FReply OnResetButtonClicked();
+	FReply OnResetButtonClicked() const;
+
+	/** On perform parametric fit clicked */
+	FReply OnPerformParametricFitButtonClicked() const;
 
 	/** Creates the section widget for showing the fixed compatibility properties. */
 	TSharedRef<SWidget> CreateFixedCompatibilitySubToolViewSection();
@@ -68,11 +74,17 @@ private:
 	/** Gets the visibility for the parametric subtool view. */
 	EVisibility GetParametricSubToolViewVisibility() const;
 
+	/** Gets the visibility for the parametric fixed warning. */
+	EVisibility GetParametricSubToolFixedWarningVisibility() const;
+
 	/** Gets the visibility for the fixed compatibility subtool view. */
 	EVisibility GetFixedCompatibilitySubToolViewVisibility() const;
 
 	/** Reference to the parametric subtool view. */
 	TSharedPtr<SVerticalBox> ParametricSubToolView;
+
+	/** Reference to the parametric fixed warning view. */
+	TSharedPtr<SVerticalBox> ParametricFixedWarningView;
 
 	/** Reference to the fixed compatibility subtool view. */
 	TSharedPtr<SVerticalBox> FixedCompatibilitySubToolView;

@@ -15,9 +15,11 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorBlendToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
 
@@ -198,36 +200,78 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(BlendTool->GetTarget());
 
 	const TSharedRef<SWidget> BlendToolSectionWidget =
-		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("BlendSectionLabel", "Blend Preset Selection"))
-		.Content()
+		SNew(SVerticalBox)
+		+SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(SVerticalBox)
-
-			// Presets tile view section
-			+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			.Padding(4.f)
-			.AutoHeight()
+			SNew(SMetaHumanCharacterEditorToolPanel)
+			.Label(LOCTEXT("BlendSectionLabel", "Blend Preset Selection"))
+			.Visibility(this, &SMetaHumanCharacterEditorBodyBlendToolView::GetBodyBlendSubToolVisibility)
+			.Content()
 			[
-				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character)
-				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
-				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
-				.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
-				.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush, Character)
+				SNew(SVerticalBox)
+
+				// Presets tile view section
+				+ SVerticalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character)
+					.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
+					.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
+					.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
+					.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush, Character)
+				]
+
+				// Blend type
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertyComboBoxWidget<EBodyBlendOptions>(TEXT("Blend Type"), BodyBlendToolProperties->BlendOptions, BlendOptionsProperty, BodyBlendToolProperties)
+				]
 			]
-
-			// Blend type
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
+		]
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SWarningOrErrorBox)
+				.AutoWrapText(false)
+				.Visibility(this,  &SMetaHumanCharacterEditorBodyBlendToolView::GetFixedBodyWarningVisibility)
+				.MessageStyle(EMessageStyle::Warning)
+				.Message(LOCTEXT("MetaHumanBodyBlendFixedWarning", "This Asset uses a Fixed Body type, Fixed Body types can't\n"
+															"be modified or used for blending without fitting them first to\n"
+															"the Parametric Model. This is an approximation and can\n"
+															"result in some visual differences."))
+		]
+		+ SVerticalBox::Slot()
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			SNew(SMetaHumanCharacterEditorToolPanel)
+			.Label(LOCTEXT("BlendToolFixedBodyTypeLabel", "Fixed Body Type"))
+			.Visibility(this,  &SMetaHumanCharacterEditorBodyBlendToolView::GetFixedBodyWarningVisibility)
+			.Content()
 			[
-				CreatePropertyComboBoxWidget<EBodyBlendOptions>(TEXT("Blend Type"), BodyBlendToolProperties->BlendOptions, BlendOptionsProperty, BodyBlendToolProperties)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				[
+					SNew(SButton)
+					.OnClicked(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnPerformParametricFitButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("PerformParametricFit", "Perform Parametric Fit"))
+					]
+				]
 			]
 		];
-
+	
 	return BlendToolSectionWidget;
 }
 
@@ -254,6 +298,41 @@ void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TS
 			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
 		}
 	}
+}
+
+EVisibility SMetaHumanCharacterEditorBodyBlendToolView::GetBodyBlendSubToolVisibility() const
+{
+	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(GetToolProperties());
+	if (IsValid(BodyBlendToolProperties))
+	{
+		if (!BodyBlendToolProperties->IsFixedBodyType())
+		{
+			return EVisibility::Visible;
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
+EVisibility SMetaHumanCharacterEditorBodyBlendToolView::GetFixedBodyWarningVisibility() const
+{
+	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(GetToolProperties());
+	if (IsValid(BodyBlendToolProperties))
+	{
+		if (BodyBlendToolProperties->IsFixedBodyType())
+		{
+			return EVisibility::Visible;
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
+FReply SMetaHumanCharacterEditorBodyBlendToolView::OnPerformParametricFitButtonClicked() const
+{
+	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(GetToolProperties());
+	BodyBlendToolProperties->PerformParametricFit();
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

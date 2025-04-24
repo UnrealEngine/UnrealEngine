@@ -432,7 +432,13 @@ void MetaHumanCreatorBodyAPI::SelectLegacyBody(State& State, int LegacyBodyIndex
     {
         auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
         m->ptr.SetCustomGeometryToState(*newBodyShapeState, m->legacyBodies[LegacyBodyIndex], Fit);
-        State.m->ptr = newBodyShapeState;	
+
+        for (int constraintIndex = 0; constraintIndex < newBodyShapeState->GetConstraintNum(); constraintIndex++)
+        {
+            newBodyShapeState->RemoveConstraintTarget(constraintIndex);
+        }
+
+        State.m->ptr = newBodyShapeState;
     }
 }
 

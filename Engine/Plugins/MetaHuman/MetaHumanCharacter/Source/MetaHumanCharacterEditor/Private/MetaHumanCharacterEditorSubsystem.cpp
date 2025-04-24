@@ -3164,7 +3164,6 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	TSharedPtr<IDNAReader> Dna;
 	bool bDnaApplied = false;
 	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), InBodyDNAReader.ToSharedPtr().Get()))
 	{
@@ -3186,11 +3185,13 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 		 		Actor->UpdateBodyComponentMesh(CharacterData->BodyMesh);
 		 		Actor->OnBodyMeshUpdated();
 		 	});
+
+		bDnaApplied = true;
 	}
 
 	if (bDnaApplied)
 	{
-		return Dna;
+		return InBodyDNAReader;
 	}
 
 	return nullptr;
@@ -3204,6 +3205,28 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyDNA(TNotNull<UMetaHumanCharac
 	{
 		InCharacter->SetBodyDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
 		InCharacter->MarkPackageDirty();
+	}
+}
+
+void UMetaHumanCharacterEditorSubsystem::FitFromFixedBody(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	if (InCharacter->HasBodyDNA())
+	{
+		TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
+		TSharedPtr<IDNAReader> DnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
+
+		if (FitToBodyDna(InCharacter, DnaReader.ToSharedRef(), EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton))
+		{
+			CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
+			InCharacter->SetBodyDNABuffer({});
+		}
+	}
+	else if (CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody)
+	{
+		CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody, true);
+		CharacterData->OnBodyStateChangedDelegate.Broadcast();
 	}
 }
 
@@ -3340,6 +3363,12 @@ void UMetaHumanCharacterEditorSubsystem::SetMetaHumanBodyType(TNotNull<const UMe
 	
 
 	CharacterData->OnBodyStateChangedDelegate.Broadcast();
+}
+
+bool UMetaHumanCharacterEditorSubsystem::IsFixedBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return InCharacter->HasBodyDNA() || (CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody);
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(

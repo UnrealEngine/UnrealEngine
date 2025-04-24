@@ -118,7 +118,7 @@ public:
 	EMetaHumanBodyType GetMetaHumanBodyType() const;
 
 	/** Set MetaHuman body type */
-	void SetMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType);
+	void SetMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType, bool bFitFromLegacy = false);
 
 	/* Fit the Character to the supplied DNA */ 
 	bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);

@@ -1098,6 +1098,11 @@ public:
 	void CommitBodyDNA(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDNAReader);
 
 	/**
+	* Either fits the Character body state to the fixed body DNA, or fixed compatibility skel mesh
+	*/
+	void FitFromFixedBody(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
+	
+	/**
 	* Either fits the Character body state to the input body DNA, or imports the DNA as-is, depending on options
 	*/
 	EImportErrorCode ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions);
@@ -1131,6 +1136,11 @@ public:
 	 * Sets the MetaHuman body on the body editing state
 	 */
 	void SetMetaHumanBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter, EMetaHumanBodyType InBodyType, EBodyMeshUpdateMode InUpdateMode);
+
+	/**
+	* Is the body a fixed body type, either imported from dna as a whole rig, or a fixed compatibility body
+	*/
+	bool IsFixedBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/**
 	 * Returns the list of body region gizmo positions from the character's state
