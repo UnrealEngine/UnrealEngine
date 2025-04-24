@@ -23,8 +23,8 @@ public:
 	static constexpr uint32 ManageFlagSetWidth = TPropertyCombinationSet<ManageFlagWidth>::StorageBitCount;
 
 public:
-	FDependsNode() { Construct(); }
-	FDependsNode(const FAssetIdentifier& InIdentifier) : Identifier(InIdentifier) { Construct(); }
+	FDependsNode();
+	FDependsNode(const FAssetIdentifier& InIdentifier);
 
 	/** Prints the dependencies and referencers for this node to the log */
 	void PrintNode() const;
@@ -50,14 +50,13 @@ public:
 	void GetReferencers(TArray<FAssetDependency>& OutReferencers,
 		UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All,
 		const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const;
-	/** Gets the name of the package that this node represents */
-	FName GetPackageName() const { return Identifier.PackageName; }
-	/** Sets the name of the package that this node represents */
-	void SetPackageName(FName InName) { Identifier = FAssetIdentifier(InName); }
+	/** Helper function to return GetIdentifier.PackageName. */
+	FName GetPackageName() const;
 	/** Returns the entire identifier */
-	const FAssetIdentifier& GetIdentifier() const { return Identifier; }
+	const FAssetIdentifier& GetIdentifier() const;
+	bool IsScriptPath() const;
 	/** Sets the entire identifier */
-	void SetIdentifier(const FAssetIdentifier& InIdentifier) { Identifier = InIdentifier; }
+	void SetIdentifier(const FAssetIdentifier& InIdentifier);
 	/** Add a dependency to this node */
 	void AddDependency(FDependsNode* InDependency,
 		UE::AssetRegistry::EDependencyCategory InDependencyType, UE::AssetRegistry::EDependencyProperty InProperties);
@@ -187,7 +186,7 @@ private:
 	 */
 	void PrintReferencersRecursive(const FString& Indent, TSet<const FDependsNode*>& VisitedNodes) const;
 
-	void Construct();
+	void ConstructFlags();
 
 	/** The name of the package/object this node represents */
 	FAssetIdentifier Identifier;
@@ -197,11 +196,14 @@ private:
 	FDependsNodeList Referencers;
 	TBitArray<> PackageFlags;
 	TBitArray<> ManageFlags;
+
+	// Transient flags that are not serialized
 	uint32 PackageIsSorted : 1;
 	uint32 SearchableNameIsSorted : 1;
 	uint32 ManageIsSorted : 1;
 	uint32 ReferencersIsSorted : 1;
 	uint32 DependenciesInitialized : 1;
+	uint32 bScriptPath : 1;
 };
 
 
@@ -209,6 +211,31 @@ private:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
+inline FDependsNode::FDependsNode()
+{
+	ConstructFlags();
+}
+
+inline FDependsNode::FDependsNode(const FAssetIdentifier& InIdentifier)
+{
+	ConstructFlags();
+	SetIdentifier(InIdentifier);
+}
+
+inline FName FDependsNode::GetPackageName() const
+{
+	return Identifier.PackageName;
+}
+
+inline const FAssetIdentifier& FDependsNode::GetIdentifier() const
+{
+	return Identifier;
+}
+
+inline bool FDependsNode::IsScriptPath() const
+{
+	return bScriptPath != 0;
+}
 
 inline SIZE_T FDependsNode::GetAllocatedSize(void) const
 {
@@ -270,11 +297,12 @@ inline UE::AssetRegistry::EDependencyProperty FDependsNode::ByteToManageProperti
 		);
 }
 
-inline void FDependsNode::Construct()
+inline void FDependsNode::ConstructFlags()
 {
 	PackageIsSorted = 1;
 	SearchableNameIsSorted = 1;
 	ManageIsSorted = 1;
 	ReferencersIsSorted = 1;
 	DependenciesInitialized = 0;
+	bScriptPath = 0;
 }

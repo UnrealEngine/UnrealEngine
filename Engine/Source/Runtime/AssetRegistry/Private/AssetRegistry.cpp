@@ -8851,15 +8851,117 @@ static FAutoConsoleVariableRef CVarAssetRegistryManagementPathsPackageDebugName(
 	TEXT("AssetRegistry.ManagementPathsPackageDebugName"),
 	GAssetRegistryManagementPathsPackageDebugName,
 	TEXT("If set, when manage references are set, the chain of references that caused this package to become managed will be printed to the log"));
+#endif
 
-void PrintAssetRegistryManagementPathsPackageDebugInfo(FDependsNode* Node, const TMap<FDependsNode*, FDependsNode*>& EditorOnlyManagementPaths)
+namespace UE::AssetRegistry
+{
+
+/**
+ * Data held for each Asset (aka node in our graph search) across the multiple graph searches conducted within
+ * SetManageReferences, and across multiple calls to SetManageReferences
+ * 
+ * Each call to SetManageReferences is called a round. The rounds occur in descending priority order of managers;
+ * each round does a graph search for the nodes reported as managed by managers in that round. All the managers in
+ * a given round have the same priority.
+ *
+ */
+struct FSetManageReferencesNodeData
+{
+	// Values preserved across multiple rounds
+	/**
+	 * bManagedInEarlierRound is set for every asset found managed in a round, and later rounds can use that information
+	 * in ShouldSetManager calls to e.g. ignore the management of a node by a lower-priority manager.
+	 */
+	bool bManagedInEarlierRound = false;
+
+	// Values reset for each round.
+	/**
+	 * Whether the asset was modified by the round (and therefore needs to have transient properties restored at the
+	 * end of the round.
+	 */
+	bool bModifiedByRound = false;
+	/**
+	 * Whether the asset was found to be managed by the round (and therefore needs to be added to
+	 * bManagedInEarlierRound).
+	 */
+	bool bManagedInThisRound = false;
+	/**
+	 * The direct managers of the asset in the current round, as described by the caller of the round in
+	 * FSetManageReferencesContext.ManagerMap.
+	 */
+	TArray<FDependsNode*> DirectManagersThisRound;
+	/**
+	 * The source node (aka asset) that caused this node to be referenced in the current round, used to provide
+	 * instigator chains for what caused an asset to be added to the cook or to a chunk.
+	 */
+	FDependsNode* DebugInstigator = nullptr;
+
+	// Values reset for the graph search from each manager with a round.
+	/**
+	 * Whether the asset was modified by the manager's search (and therefore needs to have transient properties
+	 * restored at the end of the search).
+	 */
+	bool bModifiedByCurrentManager = false;
+	/** Whether the asset was found to be managed by the manager. */
+	bool bVisitedByCurrentManager = false;
+	/**
+	 * The AssetRegistry dependency properties that should be assigned to the targetnode for the Management edge we
+	 * create for the node from the current manager.
+	 */
+	EDependencyProperty CurrentManagerProperties = EDependencyProperty::None;
+};
+
+// TODO: Replace the three existing copies of TFastPointerMap/TFastPointerSet with a shared implementation,
+// or move the behavior into DefaultKeyFuncs.
+template<typename KeyType, typename ValueType, bool bInAllowDuplicateKeys>
+struct TFastPointerMapKeyFuncs : public TDefaultMapKeyFuncs<KeyType, ValueType, bInAllowDuplicateKeys>
+{
+	using typename TDefaultMapKeyFuncs<KeyType, ValueType, bInAllowDuplicateKeys>::KeyInitType;
+	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+	{
+#if PLATFORM_64BITS
+		static_assert(sizeof(UPTRINT) == sizeof(uint64), "Expected pointer size to be 64 bits");
+		// Ignoring the lower 4 bits since they are likely zero anyway.
+		const uint64 ImportantBits = reinterpret_cast<uint64>(Key) >> 4;
+		return GetTypeHash(ImportantBits);
+#else
+		static_assert(sizeof(UPTRINT) == sizeof(uint32), "Expected pointer size to be 32 bits");
+		return static_cast<uint32>(reinterpret_cast<uint32>(Key));
+#endif
+	}
+};
+
+template<typename KeyType, typename ValueType, typename SetAllocator = FDefaultSetAllocator>
+class TFastPointerMap : public TMap<KeyType, ValueType, SetAllocator,
+	TFastPointerMapKeyFuncs<KeyType, ValueType, false /* bInAllowDuplicateKeys */>>
+{};
+
+using FSetManageReferencesNodeDataMap = TFastPointerMap<FDependsNode*, TUniquePtr<FSetManageReferencesNodeData>>;
+struct FSetManageReferencesScratch
+{
+	FSetManageReferencesNodeDataMap NodeData;
+};
+
+#if WITH_EDITOR
+void PrintAssetRegistryManagementPathsPackageDebugInfo(FDependsNode* Node, UE::AssetRegistry::FSetManageReferencesNodeDataMap* NodeData)
 {
 	if (Node)
 	{
 		UE_LOG(LogAssetRegistry, Display, TEXT("SetManageReferences is printing out the reference chain that caused '%s' to be managed"), *GAssetRegistryManagementPathsPackageDebugName);
 		TSet<FDependsNode*> AllVisitedNodes;
-		while (FDependsNode* ReferencingNode = EditorOnlyManagementPaths.FindRef(Node))
+		for (;;)
 		{
+			TUniquePtr<FSetManageReferencesNodeData>* CurrentNodeData = NodeData->Find(Node);
+			if (!CurrentNodeData)
+			{
+				break;
+			}
+			FDependsNode* ReferencingNode = (*CurrentNodeData)->DebugInstigator;
+			if (!ReferencingNode)
+			{
+				break;
+			}
+
 			UE_LOG(LogAssetRegistry, Display, TEXT("  %s"), *ReferencingNode->GetIdentifier().ToString());
 			if (AllVisitedNodes.Contains(ReferencingNode))
 			{
@@ -8878,190 +8980,300 @@ void PrintAssetRegistryManagementPathsPackageDebugInfo(FDependsNode* Node, const
 }
 #endif // WITH_EDITOR
 
+} // namespace UE::AssetRegistry
+
 void UAssetRegistryImpl::SetManageReferences(const TMultiMap<FAssetIdentifier, FAssetIdentifier>& ManagerMap,
 	bool bClearExisting, UE::AssetRegistry::EDependencyCategory RecurseType, TSet<FDependsNode*>& ExistingManagedNodes,
 	ShouldSetManagerPredicate ShouldSetManager)
+{
+	if (!ShouldSetManager)
+	{
+		ShouldSetManager = [](const FAssetIdentifier& Manager, const FAssetIdentifier& Source, const FAssetIdentifier& Target,
+			UE::AssetRegistry::EDependencyCategory Category, UE::AssetRegistry::EDependencyProperty Properties,
+			EAssetSetManagerFlags::Type Flags)
+			{
+				return EAssetSetManagerResult::SetButDoNotRecurse;
+			};
+	}
+	auto ShouldSetManagerByContext = [&ShouldSetManager](UE::AssetRegistry::FShouldSetManagerContext& ShouldSetContext)
+		{
+			return ShouldSetManager(ShouldSetContext.Manager, ShouldSetContext.Source, ShouldSetContext.Target,
+				ShouldSetContext.EdgeARCategory, ShouldSetContext.EdgeARProperties, ShouldSetContext.EdgeFlags);
+		};
+
+	UE::AssetRegistry::FSetManageReferencesContext Context;
+	Context.ManagerMap = &ManagerMap;
+	Context.bClearExisting = bClearExisting;
+	Context.RecurseType = RecurseType;
+	Context.ShouldSetManager = ShouldSetManagerByContext;
+	SetManageReferences(Context);
+}
+
+void UAssetRegistryImpl::SetManageReferences(UE::AssetRegistry::FSetManageReferencesContext& Context)
 {
 	// For performance reasons we call the ShouldSetManager callback when inside the lock. Licensee UAssetManagers
 	// are responsible for not calling AssetRegistry functions from ShouldSetManager as that would create a deadlock
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 	UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-	GuardedData.SetManageReferences(ManagerMap, bClearExisting, RecurseType, ExistingManagedNodes, ShouldSetManager);
+	GuardedData.SetManageReferences(Context);
 }
 
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::SetManageReferences(const TMultiMap<FAssetIdentifier, FAssetIdentifier>& ManagerMap,
-	bool bClearExisting, UE::AssetRegistry::EDependencyCategory RecurseType, TSet<FDependsNode*>& ExistingManagedNodes,
-	IAssetRegistry::ShouldSetManagerPredicate ShouldSetManager)
+static EAssetSetManagerAssetFlags ConstructAssetManagerAssetFlags(const FDependsNode& DependsNode)
 {
-	// Set default predicate if needed
-	if (!ShouldSetManager)
+	return DependsNode.IsScriptPath() ? EAssetSetManagerAssetFlags::ScriptPackage
+		: EAssetSetManagerAssetFlags::None;
+};
+
+void FAssetRegistryImpl::SetManageReferences(FSetManageReferencesContext& Context)
+{
+	if (!Context.ManagerMap)
 	{
-		ShouldSetManager = [](const FAssetIdentifier& Manager, const FAssetIdentifier& Source, const FAssetIdentifier& Target, UE::AssetRegistry::EDependencyCategory Category, UE::AssetRegistry::EDependencyProperty Properties, EAssetSetManagerFlags::Type Flags)
-		{
-			return EAssetSetManagerResult::SetButDoNotRecurse;
-		};
+		UE_LOG(LogAssetRegistry, Error, TEXT("SetManageReferences: Context.ManagerMap must not be null."));
+		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
+		return;
+	}
+	if (!Context.ShouldSetManager.IsSet())
+	{
+		UE_LOG(LogAssetRegistry, Error, TEXT("SetManageReferences: Context.ShouldSetManager must be a bound pointer."));
+		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
+		return;
 	}
 
-	if (bClearExisting)
+	FSetManageReferencesScratch* Scratch = nullptr;
+	FSetManageReferencesNodeDataMap* NodeData = nullptr;
+	// TODO: Invalidate Scratch and give an error if dependsnodes are written in between calls; Scratch has pointers
+	// and cached data into the AssetRegistry's list of DependsNodes.
+
+	TArray<FDependsNode*> CurrentRoundModifiedNodes;
+
+	if (!Context.Scratch)
 	{
-		// Find all nodes with incoming manage dependencies
-		for (const TPair<FAssetIdentifier, FDependsNode*>& Pair : State.CachedDependsNodes)
+		Context.Scratch = MakePimpl<FSetManageReferencesScratch>();
+		Context.Scratch->NodeData.Reserve(State.CachedDependsNodes.Num());
+	}
+	Scratch = Context.Scratch.Get();
+	NodeData = &Scratch->NodeData;
+
+	// We use a TMap of TUniquePtr rather than direct c++ member data so that we can have persistent pointers to
+	// NodeDatas throughout the graph search, rather than possibly have our data pointers be invalidated by a
+	// reallocation when a new node is added. This has a cputime cost cost - an extra memory access per read.
+	// It also has a complexity cost, because instead of calling FindOrAdd to create if non-existing, we also have
+	// to check whether it was added and allocate the TUniquePtr if so. This FindOrAddNodeData handles that
+	// complexity of creation.
+	auto FindOrAddNodeData = [NodeData](FDependsNode* Node) -> FSetManageReferencesNodeData&
 		{
-			Pair.Value->IterateOverDependencies([&ExistingManagedNodes](FDependsNode* TestNode, EDependencyCategory Category, EDependencyProperty Property, bool bUnique)
-				{
-					ExistingManagedNodes.Add(TestNode);
-				}, EDependencyCategory::Manage);
+			TUniquePtr<FSetManageReferencesNodeData>& Existing = NodeData->FindOrAdd(Node);
+			if (!Existing)
+			{
+				Existing.Reset(new FSetManageReferencesNodeData());
+			}
+			return *Existing;
+		};
+
+	if (Context.bClearExisting)
+	{
+		// Clear information from Scratch about Earlier rounds
+		for (TPair<FDependsNode*, TUniquePtr<FSetManageReferencesNodeData>>& NodePair : *NodeData)
+		{
+			NodePair.Value->bManagedInEarlierRound = false;
 		}
 
-		// Clear them
+		// Clear all outgoing manage dependencies, and update the referencers of any nodes with incoming
+		// manage dependencies
+		TSet<FDependsNode*> NodesToRefreshReferencers;
 		for (const TPair<FAssetIdentifier, FDependsNode*>& Pair : State.CachedDependsNodes)
 		{
-			Pair.Value->ClearDependencies(EDependencyCategory::Manage);
+			FDependsNode* SourceNode = Pair.Value;
+			SourceNode->IterateOverDependencies([&NodesToRefreshReferencers]
+			(FDependsNode* TargetNode, EDependencyCategory Category, EDependencyProperty Property, bool bUnique)
+				{
+					NodesToRefreshReferencers.Add(TargetNode);
+				}, EDependencyCategory::Manage);
+			SourceNode->ClearDependencies(EDependencyCategory::Manage);
 		}
-		for (FDependsNode* NodeToClear : ExistingManagedNodes)
+
+		for (FDependsNode* NodeToClear : NodesToRefreshReferencers)
 		{
 			NodeToClear->SetIsReferencersSorted(false);
 			NodeToClear->RefreshReferencers();
+
+			CurrentRoundModifiedNodes.Add(NodeToClear);
+			FSetManageReferencesNodeData& ModifiedData = FindOrAddNodeData(NodeToClear);
+			ModifiedData.bModifiedByRound = true;
 		}
-		ExistingManagedNodes.Empty();
 	}
 
-	TMap<FDependsNode*, TArray<FDependsNode *>> ExplicitMap; // Reverse of ManagerMap, specifies what relationships to add to each node
-
-	for (const TPair<FAssetIdentifier, FAssetIdentifier>& Pair : ManagerMap)
+	TArray<FDependsNode*> CurrentRoundExplicitlyManagedNodes;
+	TArray<FDependsNode*> CurrentManagerModifiedNodes;
+	TArray<FDependsNode*> CurrentManagerVisitQueue;
+	for (const TPair<FAssetIdentifier, FAssetIdentifier>& Pair : *Context.ManagerMap)
 	{
 		FDependsNode* ManagedNode = State.FindDependsNode(Pair.Value);
-
 		if (!ManagedNode)
 		{
 			UE_LOG(LogAssetRegistry, Warning, TEXT("Cannot set %s to manage asset %s because %s does not exist!"), 
-				*Pair.Key.ToString(),
-				*Pair.Value.ToString(),
-				*Pair.Value.ToString());
+				*Pair.Key.ToString(), *Pair.Value.ToString(), *Pair.Value.ToString());
 			continue;
 		}
-
-		TArray<FDependsNode*>& ManagerList = ExplicitMap.FindOrAdd(ManagedNode);
-
 		FDependsNode* ManagerNode = State.CreateOrFindDependsNode(Pair.Key);
 
-		ManagerList.Add(ManagerNode);
+		CurrentRoundExplicitlyManagedNodes.Add(ManagedNode);
+		FindOrAddNodeData(ManagedNode).DirectManagersThisRound.Add(ManagerNode);
 	}
 
-	TSet<FDependsNode*> Visited;
-	TMap<FDependsNode*, EDependencyProperty> NodesToManage;
-	TArray<FDependsNode*> NodesToHardReference;
-	TArray<FDependsNode*> NodesToRecurse;
+	Algo::Sort(CurrentRoundExplicitlyManagedNodes);
+	CurrentRoundExplicitlyManagedNodes.SetNum(Algo::Unique(CurrentRoundExplicitlyManagedNodes));
 
-#if WITH_EDITOR
-	// Map of every depends node to the node whose reference caused it to become managed by an asset. Used to look up why an asset was chosen to be the manager.
-	TMap<FDependsNode*, FDependsNode*> EditorOnlyManagementPaths;
-#endif
-
-	TSet<FDependsNode*> NewManageNodes;
-	// For each explicitly set asset
-	for (const TPair<FDependsNode*, TArray<FDependsNode *>>& ExplicitPair : ExplicitMap)
+	// For each directly mangaged node, do a graph search for each of its managers.
+	for (FDependsNode* BaseManagedNode : CurrentRoundExplicitlyManagedNodes)
 	{
-		FDependsNode* BaseManagedNode = ExplicitPair.Key;
-		const TArray<FDependsNode*>& ManagerNodes = ExplicitPair.Value;
-
-		for (FDependsNode* ManagerNode : ManagerNodes)
+		FSetManageReferencesNodeData& BaseManagedNodeData = FindOrAddNodeData(BaseManagedNode);
+		for (FDependsNode* ManagerNode : BaseManagedNodeData.DirectManagersThisRound)
 		{
-			Visited.Reset();
-			NodesToManage.Reset();
-			NodesToRecurse.Reset();
+			check(CurrentManagerModifiedNodes.IsEmpty());
+			check(CurrentManagerVisitQueue.IsEmpty());
 
-			FDependsNode* SourceNode = ManagerNode;
-
-			auto IterateFunction = [&ManagerNode, &SourceNode, &ShouldSetManager, &NodesToManage, &NodesToHardReference, &NodesToRecurse, &Visited, &ExplicitMap, &ExistingManagedNodes
-#if WITH_EDITOR
-										, &EditorOnlyManagementPaths
-#endif
-										](FDependsNode* ReferencingNode, FDependsNode* TargetNode, EDependencyCategory DependencyType, EDependencyProperty DependencyProperties)
+			auto IterateFunction = [&ManagerNode, &Context, NodeData, &CurrentManagerModifiedNodes,
+				&CurrentManagerVisitQueue, &FindOrAddNodeData]
+			(FDependsNode* SourceNode, FDependsNode* TargetNode, EDependencyCategory DependencyType,
+				EDependencyProperty DependencyProperties)
 			{
 				// Only recurse if we haven't already visited, and this node passes recursion test
-				if (!Visited.Contains(TargetNode))
+				FSetManageReferencesNodeData& TargetNodeData = FindOrAddNodeData(TargetNode);
+				if (TargetNodeData.bVisitedByCurrentManager)
 				{
-					EAssetSetManagerFlags::Type Flags = (EAssetSetManagerFlags::Type)((SourceNode == ManagerNode ? EAssetSetManagerFlags::IsDirectSet : 0)
-						| (ExistingManagedNodes.Contains(TargetNode) ? EAssetSetManagerFlags::TargetHasExistingManager : 0)
-						| (ExplicitMap.Find(TargetNode) && SourceNode != ManagerNode ? EAssetSetManagerFlags::TargetHasDirectManager : 0));
+					return;
+				}
 
-					EAssetSetManagerResult::Type Result = ShouldSetManager(ManagerNode->GetIdentifier(), SourceNode->GetIdentifier(), TargetNode->GetIdentifier(), DependencyType, DependencyProperties, Flags);
+				EAssetSetManagerFlags::Type EdgeFlags = (EAssetSetManagerFlags::Type)(
+					(SourceNode == ManagerNode ? EAssetSetManagerFlags::IsDirectSet : 0)
+					| (TargetNodeData.bManagedInEarlierRound ? EAssetSetManagerFlags::TargetHasExistingManager : 0)
+					| (TargetNodeData.DirectManagersThisRound.Num() > 0 && SourceNode != ManagerNode
+						? EAssetSetManagerFlags::TargetHasDirectManager : 0));
+				FShouldSetManagerContext ShouldSetContext
+				{
+					.Manager = ManagerNode->GetIdentifier(),
+					.Source = SourceNode->GetIdentifier(),
+					.Target = TargetNode->GetIdentifier(),
+					.ManagerAssetFlags = ConstructAssetManagerAssetFlags(*ManagerNode),
+					.SourceAssetFlags = ConstructAssetManagerAssetFlags(*SourceNode),
+					.TargetAssetFlags = ConstructAssetManagerAssetFlags(*TargetNode),
+					.EdgeFlags = EdgeFlags,
+					.EdgeARCategory = DependencyType,
+					.EdgeARProperties = DependencyProperties
+				};
 
-					if (Result == EAssetSetManagerResult::DoNotSet)
-					{
-						return;
-					}
+				EAssetSetManagerResult::Type Result = (*Context.ShouldSetManager)(ShouldSetContext);
+				if (Result == EAssetSetManagerResult::DoNotSet)
+				{
+					return;
+				}
 
-					EDependencyProperty ManageProperties = (Flags & EAssetSetManagerFlags::IsDirectSet) ? EDependencyProperty::Direct : EDependencyProperty::None;
-					NodesToManage.Add(TargetNode, ManageProperties);
+				TargetNodeData.bVisitedByCurrentManager = true;
+				TargetNodeData.bModifiedByCurrentManager = true;
+				CurrentManagerModifiedNodes.Add(TargetNode);
 
-#if WITH_EDITOR
-					if (!GAssetRegistryManagementPathsPackageDebugName.IsEmpty())
-					{
-						EditorOnlyManagementPaths.Add(TargetNode, ReferencingNode ? ReferencingNode : ManagerNode);
-					}
-#endif
+				EDependencyProperty ManageProperties = 
+				TargetNodeData.CurrentManagerProperties = (EdgeFlags & EAssetSetManagerFlags::IsDirectSet)
+					? EDependencyProperty::Direct : EDependencyProperty::None;
+				TargetNodeData.DebugInstigator = SourceNode;
 
-					if (Result == EAssetSetManagerResult::SetAndRecurse)
-					{
-						NodesToRecurse.Push(TargetNode);
-					}
+				if (Result == EAssetSetManagerResult::SetAndRecurse)
+				{
+					CurrentManagerVisitQueue.Push(TargetNode);
 				}
 			};
 
 			// Check initial node
-			IterateFunction(nullptr, BaseManagedNode, EDependencyCategory::Manage, EDependencyProperty::Direct);
+			IterateFunction(ManagerNode, BaseManagedNode, EDependencyCategory::Manage, EDependencyProperty::Direct);
 
 			// Do all recursion first, but only if we have a recurse type
-			if (RecurseType != EDependencyCategory::None)
+			if (Context.RecurseType != EDependencyCategory::None)
 			{
-				while (NodesToRecurse.Num())
+				while (CurrentManagerVisitQueue.Num())
 				{
-					// Pull off end of array, order doesn't matter
-					SourceNode = NodesToRecurse.Pop();
-										
-					Visited.Add(SourceNode);
+					// Pull off end of array to avoid the cost of shifts; order of visitation doesn't matter
+					FDependsNode* SourceNode = CurrentManagerVisitQueue.Pop();
 
-					SourceNode->IterateOverDependencies([&IterateFunction, SourceNode](FDependsNode* TargetNode, EDependencyCategory DependencyCategory, EDependencyProperty DependencyProperties, bool bDuplicate)
+					SourceNode->IterateOverDependencies([&IterateFunction, SourceNode]
+					(FDependsNode* TargetNode, EDependencyCategory DependencyCategory,
+						EDependencyProperty DependencyProperties, bool bDuplicate)
 						{
-							// Skip editor-only, non-build dependencies. Propagate only through used-in-game or build dependencies.
+							// Skip dependencies that are EditorOnly and non-build.
+							// Propagate only through UsedInGame or build dependencies.
 							if (EnumHasAnyFlags(DependencyProperties, EDependencyProperty::Game | EDependencyProperty::Build))
 							{
 								IterateFunction(SourceNode, TargetNode, DependencyCategory, DependencyProperties);
 							}
-						}, RecurseType);
+						}, Context.RecurseType);
 				}
 			}
 
 			ManagerNode->SetIsDependencyListSorted(UE::AssetRegistry::EDependencyCategory::Manage, false);
-			for (TPair<FDependsNode*, EDependencyProperty>& ManagePair : NodesToManage)
+			FSetManageReferencesNodeData& ManagerData = FindOrAddNodeData(ManagerNode);
+			ManagerData.bModifiedByRound = true;
+			CurrentRoundModifiedNodes.Add(ManagerNode);
+
+			for (FDependsNode* ModifiedNode : CurrentManagerModifiedNodes)
 			{
-				ManagePair.Key->SetIsReferencersSorted(false);
-				ManagePair.Key->AddReferencer(ManagerNode);
-				ManagerNode->AddDependency(ManagePair.Key, EDependencyCategory::Manage, ManagePair.Value);
-				NewManageNodes.Add(ManagePair.Key);
+				FSetManageReferencesNodeData& ModifiedData = FindOrAddNodeData(ModifiedNode);
+				if (!ModifiedData.bModifiedByCurrentManager)
+				{
+					// A duplicate of a NodeData we already handled earlier in the list
+					continue;
+				}
+
+				ModifiedNode->SetIsReferencersSorted(false);
+				ModifiedNode->AddReferencer(ManagerNode);
+				ManagerNode->AddDependency(ModifiedNode, EDependencyCategory::Manage,
+					ModifiedData.CurrentManagerProperties);
+
+				ModifiedData.bManagedInThisRound = true;
+				ModifiedData.bModifiedByRound = true;
+				CurrentRoundModifiedNodes.Add(ModifiedNode);
+
+				ModifiedData.bModifiedByCurrentManager = false;
+				ModifiedData.bVisitedByCurrentManager = false;
+				ModifiedData.CurrentManagerProperties = EDependencyProperty::None;
 			}
+			CurrentManagerModifiedNodes.Reset();
+			CurrentManagerVisitQueue.Reset();
 		}
 	}
-
-	for (FDependsNode* ManageNode : NewManageNodes)
-	{
-		ExistingManagedNodes.Add(ManageNode);
-	}
-	// Restore all nodes to manage dependencies sorted and references sorted, so we can efficiently read them in future operations
-	State.SetDependencyNodeSorting(ShouldSortDependencies(), ShouldSortReferencers());
 
 #if WITH_EDITOR
 	if (!GAssetRegistryManagementPathsPackageDebugName.IsEmpty())
 	{
 		FDependsNode* PackageDebugInfoNode = State.FindDependsNode(FName(*GAssetRegistryManagementPathsPackageDebugName));
-		PrintAssetRegistryManagementPathsPackageDebugInfo(PackageDebugInfoNode, EditorOnlyManagementPaths);
+		PrintAssetRegistryManagementPathsPackageDebugInfo(PackageDebugInfoNode, NodeData);
 	}
 #endif
+
+	bool bShouldSortDependencies = ShouldSortDependencies();
+	bool bShouldSortReferencers = ShouldSortReferencers();
+	for (FDependsNode* ModifiedNode : CurrentRoundModifiedNodes)
+	{
+		FSetManageReferencesNodeData& ModifiedData = FindOrAddNodeData(ModifiedNode);
+		if (!ModifiedData.bModifiedByRound)
+		{
+			// A duplicate of a NodeData we already handled earlier in the list
+			continue;
+		}
+
+		// Restore all modified nodes to manage dependencies sorted and references sorted, so we can efficiently read
+		// them in future operations
+		ModifiedData.bManagedInEarlierRound |= ModifiedData.bManagedInThisRound;
+		ModifiedNode->SetIsDependencyListSorted(EDependencyCategory::Manage, bShouldSortDependencies);
+		ModifiedNode->SetIsReferencersSorted(bShouldSortReferencers);
+
+		ModifiedData.bModifiedByRound = false;
+		ModifiedData.bManagedInThisRound = false;
+		ModifiedData.DirectManagersThisRound.Empty();
+		ModifiedData.DebugInstigator = nullptr;
+	}
 }
 
 }

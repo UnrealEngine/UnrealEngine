@@ -225,7 +225,10 @@ public:
 	UE::AssetRegistry::Impl::EGatherStatus TickOnBackgroundThread();
 
 protected:
-	virtual void SetManageReferences(const TMultiMap<FAssetIdentifier, FAssetIdentifier>& ManagerMap, bool bClearExisting, UE::AssetRegistry::EDependencyCategory RecurseType, TSet<FDependsNode*>& ExistingManagedNodes, ShouldSetManagerPredicate ShouldSetManager = nullptr) override;
+	virtual void SetManageReferences(const TMultiMap<FAssetIdentifier, FAssetIdentifier>& ManagerMap,
+		bool bClearExisting, UE::AssetRegistry::EDependencyCategory RecurseType,
+		TSet<FDependsNode*>& ExistingManagedNode, ShouldSetManagerPredicate ShouldSetManager = nullptr) override;
+	virtual void SetManageReferences(UE::AssetRegistry::FSetManageReferencesContext& Context) override;
 	virtual bool SetPrimaryAssetIdForObjectPath(const FSoftObjectPath& ObjectPath, FPrimaryAssetId PrimaryAssetId) override;
 
 private:

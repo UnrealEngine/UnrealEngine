@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/AssetManagerSettings.h"
 #include "Engine/AssetManagerTypes.h"
 #include "Engine/BlueprintCore.h"
@@ -22,6 +23,7 @@
 #include "IPlatformFilePak.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/FileHelper.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/ScopedSlowTask.h"
@@ -3969,30 +3971,26 @@ void UAssetManager::RefreshPrimaryAssetDirectory(bool bForceRefresh)
 
 #if WITH_EDITOR
 
-EAssetSetManagerResult::Type UAssetManager::ShouldSetManager(const FAssetIdentifier& Manager, const FAssetIdentifier& Source, const FAssetIdentifier& Target,
-	UE::AssetRegistry::EDependencyCategory Category, UE::AssetRegistry::EDependencyProperty Properties, EAssetSetManagerFlags::Type Flags) const
+EAssetSetManagerResult::Type UAssetManager::ShouldSetManager(UE::AssetRegistry::FShouldSetManagerContext& Context) const
 {
-	FPrimaryAssetId ManagerPrimaryAssetId = Manager.GetPrimaryAssetId();
-	FPrimaryAssetId TargetPrimaryAssetId = Target.GetPrimaryAssetId();
+	FPrimaryAssetId ManagerPrimaryAssetId = Context.Manager.GetPrimaryAssetId();
+	FPrimaryAssetId TargetPrimaryAssetId = Context.Target.GetPrimaryAssetId();
 	if (TargetPrimaryAssetId.IsValid())
 	{
 		// Don't recurse Primary Asset Id references
 		return EAssetSetManagerResult::SetButDoNotRecurse;
 	}
 
-	TStringBuilder<256> TargetPackageString;
-	Target.PackageName.ToString(TargetPackageString);
-
 	// Ignore script references
-	if (FStringView(TargetPackageString).StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
+	if (EnumHasAnyFlags(Context.TargetAssetFlags, UE::AssetRegistry::EAssetSetManagerAssetFlags::ScriptPackage))
 	{
 		return EAssetSetManagerResult::DoNotSet;
 	}
 
-	if (Flags & EAssetSetManagerFlags::TargetHasExistingManager)
+	if (Context.EdgeFlags & EAssetSetManagerFlags::TargetHasExistingManager)
 	{
 		// If target has a higher priority manager, never recurse and only set manager if direct
-		if (Flags & EAssetSetManagerFlags::IsDirectSet)
+		if (Context.EdgeFlags & EAssetSetManagerFlags::IsDirectSet)
 		{
 			return EAssetSetManagerResult::SetButDoNotRecurse;
 		}
@@ -4001,11 +3999,11 @@ EAssetSetManagerResult::Type UAssetManager::ShouldSetManager(const FAssetIdentif
 			return EAssetSetManagerResult::DoNotSet;
 		}
 	}
-	else if (Flags & EAssetSetManagerFlags::TargetHasDirectManager)
+	else if (Context.EdgeFlags & EAssetSetManagerFlags::TargetHasDirectManager)
 	{
 		// If target has another direct manager being set in this run, never recurse and set manager if we think this is an "owner" reference and not a back reference
 
-		bool bIsOwnershipReference = Flags & EAssetSetManagerFlags::IsDirectSet;
+		bool bIsOwnershipReference = Context.EdgeFlags & EAssetSetManagerFlags::IsDirectSet;
 
 		if (ManagerPrimaryAssetId.PrimaryAssetType == MapType)
 		{
@@ -4162,31 +4160,42 @@ void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
 	const bool bAllowInPIE = true;
 	SlowTask.MakeDialog(bShowCancelButton, bAllowInPIE);
 
-	auto SetManagerPredicate = [this, &PackagesToUpdateChunksFor](const FAssetIdentifier& Manager, const FAssetIdentifier& Source, const FAssetIdentifier& Target,
-		UE::AssetRegistry::EDependencyCategory Category, UE::AssetRegistry::EDependencyProperty Properties, EAssetSetManagerFlags::Type Flags)
-	{
-		EAssetSetManagerResult::Type Result = this->ShouldSetManager(Manager, Source, Target, Category, Properties, Flags);
-		if (Result != EAssetSetManagerResult::DoNotSet && Target.IsPackage())
+	auto SetManagerPredicate = [this, &PackagesToUpdateChunksFor](UE::AssetRegistry::FShouldSetManagerContext& Context)
 		{
-			PackagesToUpdateChunksFor.Add(Target.PackageName);
-		}
-		return Result;
-	};
+			EAssetSetManagerResult::Type Result = this->ShouldSetManager(Context);
+			if (Result != EAssetSetManagerResult::DoNotSet && Context.Target.IsPackage())
+			{
+				PackagesToUpdateChunksFor.Add(Context.Target.PackageName);
+			}
+			return Result;
+		};
+	auto SetManagerPredicateDirectSet = [](UE::AssetRegistry::FShouldSetManagerContext& Context)
+		{
+			return EAssetSetManagerResult::SetButDoNotRecurse;
+		};
 
-	TSet<FDependsNode*> ExistingManagedNodes;
+	UE::AssetRegistry::FSetManageReferencesContext SetManageContext;
+	
 	for (int32 PriorityIndex = 0; PriorityIndex < PriorityArray.Num(); PriorityIndex++)
 	{
-		TMultiMap<FAssetIdentifier, FAssetIdentifier>* ManagerMap = PriorityManagementMap.Find(PriorityArray[PriorityIndex]);
-
+		SetManageContext.ManagerMap = PriorityManagementMap.Find(PriorityArray[PriorityIndex]);
+		SetManageContext.bClearExisting = PriorityIndex == 0;
+		SetManageContext.RecurseType = UE::AssetRegistry::EDependencyCategory::Package;
+		SetManageContext.ShouldSetManager = SetManagerPredicate;
 		SlowTask.EnterProgressFrame(1);
 
-		AssetRegistry.SetManageReferences(*ManagerMap, PriorityIndex == 0, UE::AssetRegistry::EDependencyCategory::Package, ExistingManagedNodes, SetManagerPredicate);
+		AssetRegistry.SetManageReferences(SetManageContext);
 	}
+
+	SetManageContext.bClearExisting = false;
+	SetManageContext.RecurseType = UE::AssetRegistry::EDependencyCategory::None;
+	SetManageContext.ShouldSetManager = SetManagerPredicateDirectSet;
 
 	// Do non recursive set last
 	if (NoReferenceManagementMap.Num() > 0)
 	{
-		AssetRegistry.SetManageReferences(NoReferenceManagementMap, false, UE::AssetRegistry::EDependencyCategory::None, ExistingManagedNodes);
+		SetManageContext.ManagerMap = &NoReferenceManagementMap;
+		AssetRegistry.SetManageReferences(SetManageContext);
 	}
 
 	TMultiMap<FAssetIdentifier, FAssetIdentifier> PrimaryAssetIdManagementMap;
@@ -4244,7 +4253,8 @@ void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
 
 	if (PrimaryAssetIdManagementMap.Num() > 0)
 	{
-		AssetRegistry.SetManageReferences(PrimaryAssetIdManagementMap, false, UE::AssetRegistry::EDependencyCategory::None, ExistingManagedNodes);
+		SetManageContext.ManagerMap = &PrimaryAssetIdManagementMap;
+		AssetRegistry.SetManageReferences(SetManageContext);
 	}
 
 	UProjectPackagingSettings* ProjectPackagingSettings = GetMutableDefault<UProjectPackagingSettings>();

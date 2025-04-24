@@ -9,6 +9,8 @@
 #include "Containers/StringFwd.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/Optional.h"
+#include "Templates/Function.h"
+#include "Templates/PimplPtr.h"
 #include "UObject/Interface.h"
 #include "IAssetRegistry.generated.h"
 
@@ -22,6 +24,7 @@ class FCbFieldView;
 class FCbWriter;
 class FDependsNode;
 enum class EAssetRegistryTagsCaller : uint8;
+namespace UE::AssetRegistry { struct FSetManageReferencesScratch; }
 struct FARFilter;
 struct FARCompiledFilter;
 struct FAssetData;
@@ -65,6 +68,63 @@ enum class EScanFlags : uint32
 ENUM_CLASS_FLAGS(EScanFlags);
 
 ASSETREGISTRY_API FString LexToString(EScanFlags Flags);
+
+/** Properties about each node in the graph search conducted from SetManageReferences. */
+enum class EAssetSetManagerAssetFlags : uint32
+{
+	None = 0x0,
+	ScriptPackage = 0x1,
+};
+ENUM_CLASS_FLAGS(EAssetSetManagerAssetFlags);
+
+/** Information passed into ShouldSetManager calls from the graph search performed in SetManageReferences. */
+struct FShouldSetManagerContext
+{
+	/** The top-level manager node for which the search is conducted. */
+	const FAssetIdentifier& Manager;
+	/** The source node of the edge in the graph search that is being asked about in the ShouldSetManager call. */
+	const FAssetIdentifier& Source;
+	/** The target node of the edge in the graph search that is being asked about in the ShouldSetManager call. */
+	const FAssetIdentifier& Target;
+	/** Properties of the manager node. */
+	EAssetSetManagerAssetFlags ManagerAssetFlags;
+	/** Properties of the source node. */
+	EAssetSetManagerAssetFlags SourceAssetFlags;
+	/** Properties of the source node. */
+	EAssetSetManagerAssetFlags TargetAssetFlags;
+	/* Properties of the edge, and of the target's status in the current phase of SetManageReferences. */
+	EAssetSetManagerFlags::Type EdgeFlags;
+	/** AssetRegistry category of the edge: which kind of AssetRegistry dependency the edge comes from. */
+	EDependencyCategory EdgeARCategory;
+	/** AssetRegistry Properties of the edge: which properties within its category the edge has. */
+	EDependencyProperty EdgeARProperties;
+};
+
+/**
+ * Information passed into SetManageReferences from ther caller. Includes arguments for the call as well as
+ * scratch space data that is shared across multiple SetManageReferences calls conducted by the caller for different
+ * priorities of managers.
+ */
+struct FSetManageReferencesContext
+{
+	/** Map from Managing asset to directly-managed assets for the current call to SetManageReferences.*/
+	const TMultiMap<FAssetIdentifier, FAssetIdentifier>* ManagerMap = nullptr;
+	/** If true, will clear any existing manage dependencies. Should be set only for the first call. */
+	bool bClearExisting = false;
+	/** Dependency types to follow during the graph search out from the starting nodes in ManagerMap. */
+	EDependencyCategory RecurseType = EDependencyCategory::None;
+	/**
+	 * Predicate that is called on recursive dependencies if bound, returns whether the graph search should visit a
+	 * target node from a source node and whether that visit should be recursive.
+	 */
+	TOptional<TFunctionRef<EAssetSetManagerResult::Type(FShouldSetManagerContext& Context)>> ShouldSetManager;
+
+	/**
+	 * Scratch variable that will be constructed during the call, and should not be modified by the caller but should
+	* be preserved across a series of calls to SetManageReferences for managers of different priorities
+	*/
+	TPimplPtr<FSetManageReferencesScratch> Scratch;
+};
 
 } // namespace UE::AssetRegistry
 
@@ -1087,19 +1147,18 @@ protected:
 	// Functions specifically for calling from the asset manager
 	friend class UAssetManager;
 
+	UE_DEPRECATED(5.6, "Use version that takes FSetManageReferencesContext.")
+	virtual void SetManageReferences(const TMultiMap<FAssetIdentifier, FAssetIdentifier>& ManagerMap,
+		bool bClearExisting, UE::AssetRegistry::EDependencyCategory RecurseType,
+		TSet<FDependsNode*>& ExistingManagedNodes, ShouldSetManagerPredicate ShouldSetManager = nullptr) = 0;
+
 	/**
 	 * Specifies a list of manager mappings, optionally recursing to dependencies. These mappings can then be queried
 	 * later to see which assets "manage" other assets. This function is only meant to be called by the AssetManager,
 	 * calls from anywhere else will conflict and lose data.
-	 *
-	 * @param ManagerMap Map of Managing asset to Managed asset. This will construct Manager references and clear existing
-	 * @param bClearExisting If true, will clear any existing manage dependencies
-	 * @param RecurseType Dependency types to recurse into, from the value of the manager map
-	 * @param RecursePredicate Predicate that is called on recursion if bound, return true if it should recurse into that node
+	 * @see UE::AssetRegistry::FSetManageReferencesContext for arguments.
 	 */
-	virtual void SetManageReferences(const TMultiMap<FAssetIdentifier, FAssetIdentifier>& ManagerMap,
-		bool bClearExisting, UE::AssetRegistry::EDependencyCategory RecurseType,
-		TSet<FDependsNode*>& ExistingManagedNodes, ShouldSetManagerPredicate ShouldSetManager = nullptr) = 0;
+	virtual void SetManageReferences(UE::AssetRegistry::FSetManageReferencesContext& Context) = 0;
 
 	/**
 	 * Sets the PrimaryAssetId for a specific asset. This should only be called by the AssetManager, and is needed

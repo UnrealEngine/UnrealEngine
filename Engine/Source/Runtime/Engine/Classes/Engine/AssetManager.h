@@ -16,17 +16,17 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAssetManager, Log, All);
 
-/** Defined in C++ file */
 class IAssetRegistry;
 class ITargetPlatform;
 class FAssetManagerEditorModule;
 class FTimerManager;
 class UAssetManagerSettings;
+namespace UE::AssetRegistry { struct FShouldSetManagerContext; }
+namespace UE::Cook { class ICookInfo; }
+struct FCompiledAssetManagerSearchRules;
 struct FPrimaryAssetTypeData;
 struct FPrimaryAssetData;
 struct FPrimaryAssetRulesCustomOverride;
-namespace UE::Cook { class ICookInfo; }
-struct FCompiledAssetManagerSearchRules;
 
 /** Delegate called when acquiring resources/chunks for assets, first parameter will be true if all resources were acquired, false if any failed.
 	Second parameter will contain a list of chunks not yet downloaded */
@@ -1013,8 +1013,13 @@ protected:
 
 #if WITH_EDITOR
 	/** Function used during creating Management references to decide when to recurse and set references */
+	ENGINE_API virtual EAssetSetManagerResult::Type ShouldSetManager(UE::AssetRegistry::FShouldSetManagerContext& Context) const;
+	UE_DEPRECATED(5.6, "Override the version that takes an FShouldSetManagerContext instead.")
 	ENGINE_API virtual EAssetSetManagerResult::Type ShouldSetManager(const FAssetIdentifier& Manager, const FAssetIdentifier& Source, const FAssetIdentifier& Target,
-		UE::AssetRegistry::EDependencyCategory Category, UE::AssetRegistry::EDependencyProperty Properties, EAssetSetManagerFlags::Type Flags) const;
+		UE::AssetRegistry::EDependencyCategory Category, UE::AssetRegistry::EDependencyProperty Properties, EAssetSetManagerFlags::Type Flags) const
+	{
+		return EAssetSetManagerResult::DoNotSet;
+	}
 
 	/** Called when asset registry is done loading off disk, will finish any deferred loads */
 	ENGINE_API virtual void OnAssetRegistryFilesLoaded();

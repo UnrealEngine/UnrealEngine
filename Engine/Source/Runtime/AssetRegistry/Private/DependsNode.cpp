@@ -4,10 +4,11 @@
 
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistryPrivate.h"
+#include "Misc/StringBuilder.h"
 
 void FDependsNode::PrintNode() const
 {
-	UE_LOG(LogAssetRegistry, Log, TEXT("*** Printing DependsNode: %s ***"), *Identifier.ToString());
+	UE_LOG(LogAssetRegistry, Log, TEXT("*** Printing DependsNode: %s ***"), *GetIdentifier().ToString());
 	UE_LOG(LogAssetRegistry, Log, TEXT("*** Dependencies:"));
 	PrintDependencies();
 	UE_LOG(LogAssetRegistry, Log, TEXT("*** Referencers:"));
@@ -26,6 +27,20 @@ void FDependsNode::PrintReferencers() const
 	TSet<const FDependsNode*> VisitedNodes;
 
 	PrintReferencersRecursive(TEXT(""), VisitedNodes);
+}
+
+void FDependsNode::SetIdentifier(const FAssetIdentifier& InIdentifier)
+{
+	Identifier = InIdentifier;
+	if (!InIdentifier.PackageName.IsNone())
+	{
+		TStringBuilder<FName::StringBufferSize> PackageNameStr(InPlace, InIdentifier.PackageName);
+		bScriptPath = PackageNameStr.ToView().StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive) ? 1 : 0;
+	}
+	else
+	{
+		bScriptPath = 0;
+	}
 }
 
 /**
@@ -713,11 +728,11 @@ void FDependsNode::PrintDependenciesRecursive(const FString& Indent, TSet<const 
 	}
 	else if ( VisitedNodes.Contains(this) )
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%s[CircularReferenceTo]%s"), *Indent, *Identifier.ToString());
+		UE_LOG(LogAssetRegistry, Log, TEXT("%s[CircularReferenceTo]%s"), *Indent, *GetIdentifier().ToString());
 	}
 	else
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%s%s"), *Indent, *Identifier.ToString());
+		UE_LOG(LogAssetRegistry, Log, TEXT("%s%s"), *Indent, *GetIdentifier().ToString());
 		VisitedNodes.Add(this);
 
 		IterateOverDependencies([&Indent, &VisitedNodes](FDependsNode* InDependency,
@@ -743,11 +758,11 @@ void FDependsNode::PrintReferencersRecursive(const FString& Indent, TSet<const F
 	}
 	else if ( VisitedNodes.Contains(this) )
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%s[CircularReferenceTo]%s"), *Indent, *Identifier.ToString());
+		UE_LOG(LogAssetRegistry, Log, TEXT("%s[CircularReferenceTo]%s"), *Indent, *GetIdentifier().ToString());
 	}
 	else
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%s%s"), *Indent, *Identifier.ToString());
+		UE_LOG(LogAssetRegistry, Log, TEXT("%s%s"), *Indent, *GetIdentifier().ToString());
 		VisitedNodes.Add(this);
 
 		for (FDependsNode* Node : Referencers)
@@ -832,6 +847,7 @@ void FDependsNode::SerializeLoad(FArchive& Ar,
 	FLoadScratch& Scratch)
 {
 	Ar << Identifier;
+	SetIdentifier(Identifier);
 
 	auto ReadDependencies = [&Ar, &GetNodeFromSerializeIndex, &Scratch](TArray<FDependsNode*>& OutDependencies,
 		TBitArray<>* OutFlagBits,
@@ -916,6 +932,7 @@ void FDependsNode::SerializeLoad_BeforeFlags(FArchive& Ar,
 	uint32 SoftManageBits)
 {
 	Ar << Identifier;
+	SetIdentifier(Identifier);
 
 	int32 NumHard, NumSoft, NumName, NumSoftManage, NumHardManage, NumReferencers;
 	Ar << NumHard;
