@@ -882,17 +882,12 @@ bool UE_COLD UE_DEBUG_SECTION EnsureFailedV(std::atomic<bool>& bExecuted, const 
 
 bool UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::EnsureFailed(std::atomic<bool>& bExecuted, const FStaticEnsureRecord* Ensure, ...)
 {
-	if ((Ensure->bAlways || !bExecuted.load(std::memory_order_relaxed)) && FPlatformMisc::IsEnsureAllowed())
-	{
-		va_list Args;
-		va_start(Args, Ensure);
-		const bool bResult = EnsureFailedV(bExecuted, Ensure, PLATFORM_RETURN_ADDRESS(), Args);
-		va_end(Args);
+	va_list Args;
+	va_start(Args, Ensure);
+	const bool bResult = EnsureFailedV(bExecuted, Ensure, PLATFORM_RETURN_ADDRESS(), Args);
+	va_end(Args);
 
-		return bResult;
-	}
-
-	return false;
+	return bResult;
 }
 #endif
 
