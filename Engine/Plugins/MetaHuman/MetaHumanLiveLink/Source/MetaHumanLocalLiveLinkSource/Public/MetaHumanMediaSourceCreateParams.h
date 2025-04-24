@@ -26,6 +26,9 @@ public:
 	int32 VideoTrackFormat = -1;
 
 	UPROPERTY(EditAnywhere, Category = "Params")
+	FString VideoTrackFormatName;
+
+	UPROPERTY(EditAnywhere, Category = "Params")
 	FString AudioName;
 
 	UPROPERTY(EditAnywhere, Category = "Params")
@@ -36,6 +39,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Params")
 	int32 AudioTrackFormat = -1;
+
+	UPROPERTY(EditAnywhere, Category = "Params")
+	FString AudioTrackFormatName;
 
 	UPROPERTY(EditAnywhere, Category = "Params")
 	double StartTimeout = 5;

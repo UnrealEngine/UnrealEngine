@@ -47,12 +47,18 @@ protected:
 
 	virtual void ExtractPipelineData(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData) override;
 
+	virtual void FinalizeAnalyticsItems() override;
+
 private:
 
 	UMetaHumanVideoBaseLiveLinkSubjectSettings* VideoBaseLiveLinkSubjectSettings = nullptr;
 
 	bool bHeadOrientation = true;
 	bool bHeadTranslation = true;
+
+	FString MonitorImageHistory;
+	TArray<int32> SolverStates;
+	int32 DroppedFrames = 0;
 
 	TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame;
 	TSharedPtr<UE::MetaHuman::Pipeline::FVideoSourceNode> VideoSource;

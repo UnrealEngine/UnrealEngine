@@ -297,7 +297,7 @@ public:
 
 	/* Reduces noise in head position and orientation. */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
-	bool bHeadStabalization = true;
+	bool bHeadStabilization = true;
 
 	/* Smoothing parameters to use for mono video processing */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", DisplayName = "Smoothing", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))

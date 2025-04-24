@@ -704,7 +704,7 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	{
 		RealtimeMonoSolver = MakeShared<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
 		RealtimeMonoSolver->LoadModels();
-		RealtimeMonoSolver->SetHeadStabilization(bHeadStabalization);
+		RealtimeMonoSolver->SetHeadStabilization(bHeadStabilization);
 		RealtimeMonoSolver->SetFocalLength(FocalLength);
 	}
 
@@ -1249,6 +1249,8 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 	  * @EventParam <MinimumDepthMapFaceWidth> <float>
 	  * @EventParam <MaximumStereoBaselineDifferenceFromIdentity> <float>
 	  * @EventParam <MaximumScaleDifferenceFromIdentity> <float>
+	  * @EventParam <HeadStabilization> <bool>
+	  * @EventParam <FocalLength> <float>
 	  * @EventParam <AudioSampleRate> <int32>
 	  * @EventParam <AudioNumChannels> <int32>
 	  * @EventParam <AudioDuration> <float>
@@ -1318,6 +1320,12 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("MinimumDepthMapFaceWidth"), MinimumDepthMapFaceWidth));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("MaximumStereoBaselineDifferenceFromIdentity"), MaximumStereoBaselineDifferenceFromIdentity));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("MaximumScaleDifferenceFromIdentity"), MaximumScaleDifferenceFromIdentity));
+	}
+
+	if (InputType == EDataInputType::MonoFootage)
+	{
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HeadStabilization"), bHeadStabilization));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FocalLength"), FocalLength));
 	}
 
 	if (TObjectPtr<class USoundWave> AudioForProcessing = GetAudioForProcessing())
@@ -2524,7 +2532,7 @@ bool UMetaHumanPerformance::EstimateFocalLength(FString &OutErrorMessage)
 
 		RealtimeMonoSolver = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
 		RealtimeMonoSolver->LoadModels();
-		RealtimeMonoSolver->SetHeadStabilization(bHeadStabalization);
+		RealtimeMonoSolver->SetHeadStabilization(bHeadStabilization);
 
 		Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
 

@@ -15,6 +15,8 @@ FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLink
 {
 	VideoBaseLiveLinkSubjectSettings = InSettings;
 
+	AnalyticsItems.Add(TEXT("DeviceType"), TEXT("Video"));
+
 	// Create pipeline
 
 	VideoSource = MakeShared<UE::MetaHuman::Pipeline::FVideoSourceNode>("MediaPlayer");
@@ -44,30 +46,48 @@ FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLink
 	SetMonitorImage(InSettings->MonitorImage);
 	SetRotation(InSettings->Rotation);
 	SetFocalLength(InSettings->FocalLength);
+
+	SolverStates.SetNumZeroed(StaticEnum<EHyprsenseRealtimeNodeState>()->NumEnums() - 1);
 }
 
-void FMetaHumanVideoBaseLiveLinkSubject::SetHeadOrientation(bool bInHeadPose)
+void FMetaHumanVideoBaseLiveLinkSubject::SetHeadOrientation(bool bInHeadOrientation)
 {
-	bHeadOrientation = bInHeadPose;
+	bHeadOrientation = bInHeadOrientation;
+
+	AnalyticsItems.Add(TEXT("HeadOrientation"), LexToString(bHeadOrientation));
 }
 
 void FMetaHumanVideoBaseLiveLinkSubject::SetHeadTranslation(bool bInHeadTranslation)
 {
 	bHeadTranslation = bInHeadTranslation;
+
+	AnalyticsItems.Add(TEXT("HeadTranslation"), LexToString(bHeadTranslation));
 }
 
 void FMetaHumanVideoBaseLiveLinkSubject::SetHeadStabilization(bool bInHeadStabilization)
 {
 	RealtimeMonoSolver->SetHeadStabilization(bInHeadStabilization);
+
+	AnalyticsItems.Add(TEXT("HeadStabilization"), LexToString(bInHeadStabilization));
 }
 
 void FMetaHumanVideoBaseLiveLinkSubject::SetMonitorImage(EHyprsenseRealtimeNodeDebugImage InMonitorImage)
 {
+	if (!MonitorImageHistory.IsEmpty())
+	{
+		MonitorImageHistory += ", ";
+	}
+	MonitorImageHistory += UEnum::GetDisplayValueAsText(InMonitorImage).ToString();
+
+	AnalyticsItems.Add(TEXT("MonitorImage"), MonitorImageHistory);
+
 	RealtimeMonoSolver->SetDebugImage(InMonitorImage);
 }
 
 void FMetaHumanVideoBaseLiveLinkSubject::SetRotation(EMetaHumanVideoRotation InRotation)
 {
+	AnalyticsItems.Add(TEXT("Rotation"), UEnum::GetDisplayValueAsText(InRotation).ToString());
+
 	float Angle = 0;
 
 	switch (InRotation)
@@ -108,6 +128,14 @@ void FMetaHumanVideoBaseLiveLinkSubject::MarkNeutralFrame()
 
 void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
+	int32 SolverState = InPipelineData->GetData<int32>(RealtimeMonoSolver->Name + TEXT(".State Out"));
+	SolverStates[SolverState]++;
+
+	if (InPipelineData->GetData<bool>(VideoSource->Name + TEXT(".Dropped Frame Out")))
+	{
+		DroppedFrames++;
+	}
+
 	Animation = InPipelineData->MoveData<FFrameAnimationData>(RealtimeMonoSolver->Name + TEXT(".Animation Out"));
 
 	if (!bHeadOrientation)
@@ -132,6 +160,29 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 	Timestamps.Add(TEXT("Sample Timestamp"), SceneTime.AsSeconds());
 	Timestamps.Add(TEXT("Processing Start"), InPipelineData->GetMarkerEndTime(VideoSource->Name));
 	Timestamps.Add(TEXT("Processing End"), FDateTime::Now().GetTimeOfDay().GetTotalSeconds());
+}
+
+void FMetaHumanVideoBaseLiveLinkSubject::FinalizeAnalyticsItems()
+{
+	FString SolverStateString;
+
+	for (int32 Index = 0; Index < SolverStates.Num(); ++Index)
+	{
+		if (Index != 0)
+		{
+			SolverStateString += TEXT(", ");
+		}
+
+		EHyprsenseRealtimeNodeState SolverState = static_cast<EHyprsenseRealtimeNodeState>(Index);
+		SolverStateString += FString::Printf(TEXT("%s = %i"), *UEnum::GetDisplayValueAsText(SolverState).ToString(), SolverStates[Index]);
+	}
+
+	AnalyticsItems.Add(TEXT("SolverStates"), SolverStateString);
+
+	AnalyticsItems.Add(TEXT("FocalLength"), LexToString(VideoBaseLiveLinkSubjectSettings->FocalLength));
+	AnalyticsItems.Add(TEXT("HasCalibrationNeutral"), LexToString(!VideoBaseLiveLinkSubjectSettings->NeutralFrame.IsEmpty()));
+	AnalyticsItems.Add(TEXT("HasHeadTranslationNeutral"), LexToString(VideoBaseLiveLinkSubjectSettings->NeutralHeadTranslation.Length() > 0));
+	// Cant add smoothing to analytics as that would be an asset name and potentially EPGI
 }
 
 void FMetaHumanVideoBaseLiveLinkSubject::AddVideoSample(FVideoSample&& InVideoSample)

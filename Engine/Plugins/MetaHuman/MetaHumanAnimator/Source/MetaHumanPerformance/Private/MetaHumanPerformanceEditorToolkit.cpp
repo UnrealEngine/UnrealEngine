@@ -2104,8 +2104,10 @@ void FMetaHumanPerformanceEditorToolkit::SendTelemetryForPerformanceExportReques
 	  * @EventParam <SequenceType> <"level","animation">
 	  * @EventParam <PerformanceID> <SHA1 hashed GUID of Performance asset formed as PrimaryAssetType/PrimaryAssetName>
 	  * @EventParam <ExportType> <"whole","range">
+	  * @EventParam <DataInputType> <"Depth Footage", "Speech Audio", "Monocular Footage">
+	  * @EventParam <NeutralPoseCalibrationEnabled> <bool>
 	  * @Comments <->
-	  * @Owner <First.Last>
+	  * @Owner <jon.cook>
 	  */
 
 	TArray< FAnalyticsEventAttribute > EventAttributes;
@@ -2120,6 +2122,8 @@ void FMetaHumanPerformanceEditorToolkit::SendTelemetryForPerformanceExportReques
 	FString WholeSequenceOrRange = InIsWholeSequence ? "whole" : "range";
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportType"), WholeSequenceOrRange));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("DataInputType"),  UEnum::GetDisplayValueAsText(Performance->InputType).ToString()));
+
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("NeutralPoseCalibrationEnabled"), Performance->bNeutralPoseCalibrationEnabled));
 
 	FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.MetaHumanPlugin.ExportAnimation"), EventAttributes);
 

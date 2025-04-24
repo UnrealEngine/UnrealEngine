@@ -47,6 +47,8 @@ protected:
 
 	virtual void ExtractPipelineData(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData) = 0;
 
+	virtual void FinalizeAnalyticsItems() { }
+
 	/** Processing pipeline */
 	UE::MetaHuman::Pipeline::FPipeline Pipeline;
 
@@ -59,6 +61,8 @@ protected:
 
 	bool IsRunning() const;
 	const bool* GetIsRunningPtr() const;
+
+	TMap<FString, FString> AnalyticsItems;
 
 private:
 
@@ -75,6 +79,10 @@ private:
 
 	bool bStopTask = false;
 	bool bPipelineCompleted = true;
+	double ProcessingStarted = 0;
+	int32 NumProcessedFrames = 0;
+	int32 NumAnimationFrames = 0;
+	double LatencyTotal = 0;
 
 	/** Processing pipeline support */
 	bool bIsFirstFrame = false;
@@ -89,4 +97,6 @@ private:
 
 	/** Push a new frame through Live Link */
 	bool PushFrameData();
+
+	void SendAnalytics();
 };

@@ -7,6 +7,8 @@
 
 #include "HAL/RunnableThread.h"
 #include "Async/Async.h"
+#include "EngineAnalytics.h"
+#include "Engine/Engine.h"
 
 DEFINE_LOG_CATEGORY(LogMetaHumanLocalLiveLinkSubject);
 
@@ -54,7 +56,21 @@ uint32 FMetaHumanLocalLiveLinkSubject::Run()
 
 	bIsFirstFrame = true;
 	bPipelineCompleted = false;
+	ProcessingStarted = FPlatformTime::Seconds();
+
+	// If analytics shutdowns while processing is running, because editor was closed, ensure analytics are still sent.
+	// It would be too late to try to send them after pipeline completes.
+#if WITH_EDITOR
+	FDelegateHandle AnalyticsShutdownHandler = FEngineAnalytics::OnShutdownEngineAnalytics.AddRaw(this, &FMetaHumanLocalLiveLinkSubject::SendAnalytics);
+#endif
+
 	Pipeline.Run(PipelineRunParameters);
+
+	SendAnalytics();
+
+#if WITH_EDITOR
+	FEngineAnalytics::OnShutdownEngineAnalytics.Remove(AnalyticsShutdownHandler);
+#endif
 
 	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Display, TEXT("Finished"));
 
@@ -96,6 +112,8 @@ void FMetaHumanLocalLiveLinkSubject::RemoveSubject()
 
 void FMetaHumanLocalLiveLinkSubject::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
+	NumProcessedFrames++;
+
 	AsyncTask(ENamedThreads::GameThread, [SettingsCopy = Settings, InPipelineData]() {
 		if (SettingsCopy.IsValid())
 		{
@@ -105,10 +123,22 @@ void FMetaHumanLocalLiveLinkSubject::FrameComplete(TSharedPtr<UE::MetaHuman::Pip
 
 	ExtractPipelineData(InPipelineData);
 
+	if (Timestamps.Num() > 1)
+	{
+		Timestamps.ValueSort(TLess<double>());
+
+		TArray<double> SortedValues;
+		Timestamps.GenerateValueArray(SortedValues);
+
+		LatencyTotal += SortedValues[SortedValues.Num() - 1] - SortedValues[0];
+	}
+
 	if (Animation.AnimationData.IsEmpty())
 	{
 		return;
 	}
+
+	NumAnimationFrames++;
 
 	if (bIsFirstFrame)
 	{
@@ -242,5 +272,37 @@ void FMetaHumanLocalLiveLinkSubject::GetSampleTime(const TOptional<FTimecode>& I
 	else
 	{
 		FMetaHumanLocalLiveLinkSubject::GetSampleTime(InFrameRate, OutSampleTime, OutSampleTimeSource);
+	}
+}
+
+void FMetaHumanLocalLiveLinkSubject::SendAnalytics()
+{
+	if (GEngine->AreEditorAnalyticsEnabled() && FEngineAnalytics::IsAvailable())
+	{
+		FinalizeAnalyticsItems();
+
+		AnalyticsItems.Add(TEXT("NumProcessedFrames"), LexToString(NumProcessedFrames));
+		AnalyticsItems.Add(TEXT("NumAnimationFrames"), LexToString(NumAnimationFrames));
+		AnalyticsItems.Add(TEXT("Duration"), LexToString(FPlatformTime::Seconds() - ProcessingStarted));
+		if (LatencyTotal > 0 && NumProcessedFrames > 0)
+		{
+			AnalyticsItems.Add(TEXT("Latency"), LexToString((LatencyTotal / NumProcessedFrames) * 1000)); // In milliseconds
+		}
+
+		TArray<FAnalyticsEventAttribute> AnalyticsEvents;
+
+		for (const TPair<FString, FString>& AnalyticsItem : AnalyticsItems)
+		{
+			AnalyticsEvents.Add(FAnalyticsEventAttribute(AnalyticsItem.Key, AnalyticsItem.Value));
+		}
+
+#if 0
+		for (const FAnalyticsEventAttribute& Attr : AnalyticsEvents)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[%s] [%s]"), *Attr.GetName(), *Attr.GetValue());
+		}
+#else
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.MetaHumanLiveLinkPlugin.ProcessInfo"), AnalyticsEvents);
+#endif
 	}
 }
