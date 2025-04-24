@@ -576,7 +576,7 @@ FScopedCVarOverrideInt::FScopedCVarOverrideInt(const TCHAR* VariableName, int32 
 	if (Variable)
 	{
 		SavedValue = Variable->GetInt();
-		Variable->Set(Value);
+		Variable->Set(Value, ECVF_SetByConsole /* Use highest priority so we override even console setters */);
 	}
 }
 
@@ -584,7 +584,7 @@ FScopedCVarOverrideInt::~FScopedCVarOverrideInt()
 {
 	if (Variable)
 	{
-		Variable->Set(SavedValue);
+		Variable->Set(SavedValue, ECVF_SetByConsole);
 	}
 }
 
