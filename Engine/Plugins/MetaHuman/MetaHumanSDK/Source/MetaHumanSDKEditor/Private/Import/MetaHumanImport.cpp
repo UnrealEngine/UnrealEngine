@@ -19,7 +19,7 @@
 #include "Engine/World.h"
 #include "FileUtilities/ZipArchiveReader.h"
 #include "FileUtilities/ZipArchiveWriter.h"
-#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
 #include "HAL/FileManager.h"
 #include "IContentBrowserSingleton.h"
 #include "Internationalization/Text.h"
@@ -829,7 +829,7 @@ TOptional<UObject*> FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDesc
 	return Context.Import();
 }
 
-TOptional<UGroomAsset*> FMetaHumanImport::ImportGroom(const FAssetGroupImportDescription ImportDescription) const
+TOptional<UGroomBindingAsset*> FMetaHumanImport::ImportGroom(const FAssetGroupImportDescription ImportDescription) const
 {
 	FAssetGroupImportContext Context(ImportDescription);
 	if (!Context.Import())
@@ -837,7 +837,7 @@ TOptional<UGroomAsset*> FMetaHumanImport::ImportGroom(const FAssetGroupImportDes
 		return {};
 	}
 	FString RootAsset = ImportDescription.TargetRootAssetPath / FImportPaths::FilenameToAssetName(ImportDescription.Name);
-	return LoadObject<UGroomAsset>(nullptr, *RootAsset);
+	return LoadObject<UGroomBindingAsset>(nullptr, *RootAsset);
 }
 
 TOptional<USkeletalMesh*> FMetaHumanImport::ImportLegacyClothing(const FAssetGroupImportDescription ImportDescription) const

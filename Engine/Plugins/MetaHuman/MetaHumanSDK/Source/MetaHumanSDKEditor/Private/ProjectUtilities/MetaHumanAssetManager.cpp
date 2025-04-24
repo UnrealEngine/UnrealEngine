@@ -214,51 +214,54 @@ void AddGroomDetails(FMetaHumanAssetDescription& Asset)
 		{
 			if (const UClass* AssetClass = AssetData.GetClass())
 			{
-				if (AssetClass->IsChildOf<UGroomAsset>())
+				if (AssetClass->IsChildOf<UGroomBindingAsset>())
 				{
-					if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(AssetData.GetSoftObjectPath().TryLoad()))
+					if (UGroomBindingAsset* GroomBindingAsset = Cast<UGroomBindingAsset>(AssetData.GetSoftObjectPath().TryLoad()))
 					{
-						Asset.Details.NumUniqueGrooms += 1;
-						Asset.Details.StrandsCount += GroomAsset->GetHairDescription().GetNumStrands();
-						Asset.Details.StrandsPointCount += GroomAsset->GetHairDescription().GetNumVertices();
-
-						Asset.Details.bPhysics = GroomAsset->GetHairGroupsPhysics().Num() != 0;
-						Asset.Details.bHasLods = GroomAsset->GetLODCount() != 1;
-
-						for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
+						if (UGroomAsset* GroomAsset = GroomBindingAsset->GetGroom())
 						{
-							if (Cards.ImportedMesh)
+							Asset.Details.NumUniqueGrooms += 1;
+							Asset.Details.StrandsCount += GroomAsset->GetHairDescription().GetNumStrands();
+							Asset.Details.StrandsPointCount += GroomAsset->GetHairDescription().GetNumVertices();
+
+							Asset.Details.bPhysics = GroomAsset->GetHairGroupsPhysics().Num() != 0;
+							Asset.Details.bHasLods = GroomAsset->GetLODCount() != 1;
+
+							for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
 							{
-								Asset.Details.CardMeshCount += 1;
-								for (int LodIndex = 0; LodIndex < Cards.ImportedMesh->GetNumLODs(); LodIndex++)
+								if (Cards.ImportedMesh)
 								{
-									Asset.Details.CardMeshVertices += Cards.ImportedMesh->GetNumVertices(LodIndex);
-								}
-								for (const TObjectPtr<UTexture2D>& Texture : Cards.Textures.Textures)
-								{
-									if (Texture)
+									Asset.Details.CardMeshCount += 1;
+									for (int LodIndex = 0; LodIndex < Cards.ImportedMesh->GetNumLODs(); LodIndex++)
 									{
-										Asset.Details.CardMeshTextureResolution.X = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.X, Texture->GetSizeX());
-										Asset.Details.CardMeshTextureResolution.Y = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.Y, Texture->GetSizeY());
+										Asset.Details.CardMeshVertices += Cards.ImportedMesh->GetNumVertices(LodIndex);
+									}
+									for (const TObjectPtr<UTexture2D>& Texture : Cards.Textures.Textures)
+									{
+										if (Texture)
+										{
+											Asset.Details.CardMeshTextureResolution.X = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.X, Texture->GetSizeX());
+											Asset.Details.CardMeshTextureResolution.Y = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.Y, Texture->GetSizeY());
+										}
 									}
 								}
 							}
-						}
-						for (const FHairGroupsMeshesSourceDescription& Meshes : GroomAsset->GetHairGroupsMeshes())
-						{
-							if (Meshes.ImportedMesh)
+							for (const FHairGroupsMeshesSourceDescription& Meshes : GroomAsset->GetHairGroupsMeshes())
 							{
-								Asset.Details.VolumeMeshCount += 1;
-								for (int LodIndex = 0; LodIndex < Meshes.ImportedMesh->GetNumLODs(); LodIndex++)
+								if (Meshes.ImportedMesh)
 								{
-									Asset.Details.VolumeMeshVertices += Meshes.ImportedMesh->GetNumVertices(LodIndex);
-								}
-								for (const TObjectPtr<UTexture2D>& Texture : Meshes.Textures.Textures)
-								{
-									if (Texture)
+									Asset.Details.VolumeMeshCount += 1;
+									for (int LodIndex = 0; LodIndex < Meshes.ImportedMesh->GetNumLODs(); LodIndex++)
 									{
-										Asset.Details.VolumeMeshTextureResolution.X = TMathUtil<int32>::Max(Asset.Details.VolumeMeshTextureResolution.X, Texture->GetSizeX());
-										Asset.Details.VolumeMeshTextureResolution.Y = TMathUtil<int32>::Max(Asset.Details.VolumeMeshTextureResolution.Y, Texture->GetSizeY());
+										Asset.Details.VolumeMeshVertices += Meshes.ImportedMesh->GetNumVertices(LodIndex);
+									}
+									for (const TObjectPtr<UTexture2D>& Texture : Meshes.Textures.Textures)
+									{
+										if (Texture)
+										{
+											Asset.Details.VolumeMeshTextureResolution.X = TMathUtil<int32>::Max(Asset.Details.VolumeMeshTextureResolution.X, Texture->GetSizeX());
+											Asset.Details.VolumeMeshTextureResolution.Y = TMathUtil<int32>::Max(Asset.Details.VolumeMeshTextureResolution.Y, Texture->GetSizeY());
+										}
 									}
 								}
 							}
@@ -315,7 +318,7 @@ void AddCharacterDetails(FMetaHumanAssetDescription& Asset)
 		{
 			if (const UClass* AssetClass = AssetData.GetClass())
 			{
-				if (AssetClass->IsChildOf<UGroomAsset>())
+				if (AssetClass->IsChildOf<UGroomBindingAsset>())
 				{
 					Asset.Details.bContainsGrooms = true;
 				}
@@ -432,7 +435,7 @@ TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackagin
 	else
 	{
 		TArray<FAssetData> PotentialAssets;
-		const UClass* TemplateClass = AssetType == EMetaHumanAssetType::Groom ? UGroomAsset::StaticClass() : USkeletalMesh::StaticClass();
+		const UClass* TemplateClass = AssetType == EMetaHumanAssetType::Groom ? UGroomBindingAsset::StaticClass() : USkeletalMesh::StaticClass();
 		IAssetRegistry::GetChecked().GetAssetsByClass(TemplateClass->GetClassPathName(), PotentialAssets);
 		for (const FAssetData& AssetData : PotentialAssets)
 		{
@@ -459,7 +462,7 @@ bool UMetaHumanAssetManager::IsAssetOfType(const FName& RootPackage, EMetaHumanA
 	{
 		TArray<FAssetData> PackageAssets;
 		IAssetRegistry::GetChecked().GetAssetsByPackageName(RootPackage, PackageAssets);
-		return PackageAssets.Num() && PackageAssets[0].AssetClassPath == UGroomAsset::StaticClass()->GetClassPathName();
+		return PackageAssets.Num() && PackageAssets[0].AssetClassPath == UGroomBindingAsset::StaticClass()->GetClassPathName();
 	}
 
 	if (AssetType == EMetaHumanAssetType::Clothing)

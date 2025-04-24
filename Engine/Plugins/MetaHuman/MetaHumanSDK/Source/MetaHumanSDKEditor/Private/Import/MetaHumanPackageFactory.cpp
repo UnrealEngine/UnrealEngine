@@ -9,7 +9,7 @@
 
 #include "FileUtilities/ZipArchiveReader.h"
 #include "GenericPlatform/GenericPlatformFile.h"
-#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
 #include "HAL/PlatformFileManager.h"
 #include "JsonObjectConverter.h"
 #include "Framework/Application/SlateApplication.h"
@@ -88,7 +88,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 
 		if (SourceDescription.AssetType == EMetaHumanAssetType::Groom)
 		{
-			if (TOptional<UGroomAsset*> Result = FMetaHumanImport::Get()->ImportGroom(ImportParams))
+			if (TOptional<UGroomBindingAsset*> Result = FMetaHumanImport::Get()->ImportGroom(ImportParams))
 			{
 				MainObject = Result.GetValue();
 			}

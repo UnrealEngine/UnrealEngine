@@ -12,7 +12,7 @@
 class FJsonObject;
 class FSourceMetaHuman;
 class FZipArchiveReader;
-class UGroomAsset;
+class UGroomBindingAsset;
 class UMetaHumanAssetReport;
 class USkeletalMesh;
 
@@ -173,7 +173,7 @@ public:
 	 * @param ImportDescription the parameters for the import
 	 * @return Whether the export succeeded
 	 */
-	TOptional<UGroomAsset*> ImportGroom(const FAssetGroupImportDescription ImportDescription) const;
+	TOptional<UGroomBindingAsset*> ImportGroom(const FAssetGroupImportDescription ImportDescription) const;
 
 	/**
 	 * This method imports a piece of leacy clothing (a skelmesh bound to a standard MetaHuman skeleton) into a project,

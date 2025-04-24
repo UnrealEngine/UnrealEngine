@@ -9,34 +9,21 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "GroomAsset.h"
+#include "GroomBindingAsset.h"
 #include "Misc/RuntimeErrors.h"
 
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanGroom"
 
-void VerifyGroomingMesh(const UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, FBox& OutMeshBounds)
+void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, FBox& OutMeshBounds)
 {
-	FString Root = GroomAsset->GetPackage()->GetName();
-	FString SourcesFolder = Root / TEXT("GroomMesh");
-	Args.Add(TEXT("SourceMeshesFolder"), FText::FromString(SourcesFolder));
-
-	TArray<FAssetData> PotentialAssets;
-	IAssetRegistry::GetChecked().GetAssetsByPaths({FName(SourcesFolder)}, PotentialAssets);
-
-	USkeletalMesh* SourceGroomingMesh = nullptr;
-	for (const FAssetData& AssetData : PotentialAssets)
-	{
-		if (AssetData.GetClass() == USkeletalMesh::StaticClass())
-		{
-			SourceGroomingMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
-		}
-	}
+	USkeletalMesh* SourceGroomingMesh = GroomBindingAsset->GetSourceSkeletalMesh();
 
 	if (!SourceGroomingMesh)
 	{
 		// 3003 Source grooming mesh missing - find mesh in Sources folder
 		Report->AddError({
 			FText::Format(LOCTEXT("MissingSourceMesh", "{AssetName} does not have an associated source mesh. Expected to find a SkelMesh in {SourceMeshesFolder}"), Args),
-			GroomAsset
+			GroomBindingAsset
 		});
 		return;
 	}
@@ -44,10 +31,12 @@ void VerifyGroomingMesh(const UGroomAsset* GroomAsset, FFormatNamedArguments Arg
 	Args.Add(TEXT("SourceSkelMesh"), FText::FromString(SourceGroomingMesh->GetName()));
 	Report->AddVerbose({
 		FText::Format(LOCTEXT("FoundSourceMesh", "Found {SourceSkelMesh}, using as source mesh for {AssetName}"), Args),
-		GroomAsset
+		GroomBindingAsset
 	});
 
 	const FBoxSphereBounds& SourceMeshBounds = SourceGroomingMesh->GetBounds();
+	UGroomAsset* GroomAsset = GroomBindingAsset->GetGroom();
+	check(GroomAsset); // This should have already been checked for in the calling function
 	// Temporarily cast away const as GetHairDescriptionGroups is not marked const
 	const FBoxSphereBounds& GroomBounds = FBoxSphereBounds(const_cast<UGroomAsset*>(GroomAsset)->GetHairDescriptionGroups().Bounds);
 
@@ -278,14 +267,25 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("AssetName"), FText::FromString(ToVerify->GetName()));
-	const UGroomAsset* GroomAsset = Cast<UGroomAsset>(ToVerify);
+	const UGroomBindingAsset* GroomBindingAsset = Cast<UGroomBindingAsset>(ToVerify);
+	if (!GroomBindingAsset)
+	{
+		Report->AddError({
+			FText::Format(LOCTEXT("ObjectNotAGroomBinding", "The UObject {AssetName} is not a GroomBinding"), Args),
+			GroomBindingAsset
+		});
+		return;
+	}
+
+
+	const UGroomAsset* GroomAsset = GroomBindingAsset->GetGroom();
 
 	// 3000 groom asset missing
 	if (!GroomAsset)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("ObjectNotAGroom", "The UObject {AssetName} is not a Groom"), Args),
-			GroomAsset
+			FText::Format(LOCTEXT("MissingGroom", "The GroomBinding {AssetName} does not have a valid Groom assigned"), Args),
+			GroomBindingAsset
 		});
 		return;
 	}
@@ -311,7 +311,7 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 
 	// Check that Grooming mesh is present and correct
 	FBox GroomMeshBounds;
-	VerifyGroomingMesh(GroomAsset, Args, Report, GroomMeshBounds);
+	VerifyGroomingMesh(GroomBindingAsset, Args, Report, GroomMeshBounds);
 
 	// Checks for global properties that affect strands
 	VerifyGlobalStrandsInfoValid(GroomAsset, Args, Report);
