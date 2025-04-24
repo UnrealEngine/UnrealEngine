@@ -245,6 +245,8 @@ FORCEINLINE uint32 GetDataSize(const FHairStrandsBulkData& BulkData)
 	Total += BulkData.Data.PointAttributes.IsBulkDataLoaded()	? BulkData.Data.PointAttributes.GetBulkDataSize() : 0;
 	Total += BulkData.Data.Curves.IsBulkDataLoaded() 			? BulkData.Data.Curves.GetBulkDataSize(): 0;
 	Total += BulkData.Data.PointToCurve.IsBulkDataLoaded()		? BulkData.Data.PointToCurve.GetBulkDataSize() : 0;
+	Total += BulkData.Data.CurveMapping.IsBulkDataLoaded()		? BulkData.Data.CurveMapping.GetBulkDataSize() : 0;
+	Total += BulkData.Data.PointMapping.IsBulkDataLoaded()		? BulkData.Data.PointMapping.GetBulkDataSize() : 0;
 	return Total;
 }
 

@@ -80,7 +80,7 @@ enum EEditableGroomOperations
 };
 
 // Convert a groom asset into an editable groom asset
-HAIRSTRANDSCORE_API void ConvertFromGroomAsset(UGroomAsset* In, FEditableGroom* Out, const bool bAllowCurveReordering = true, const bool bApplyDecimation = true);
+HAIRSTRANDSCORE_API void ConvertFromGroomAsset(UGroomAsset* In, FEditableGroom* Out, const bool bAllowCurveReordering = true, const bool bApplyDecimation = true, const bool bAllowAddEndControlPoint = true);
 
 // Convert an editable groom asset into a groom asset
 // The 'operations' flag indicates what type of modifications have been done onto the editable groom. 

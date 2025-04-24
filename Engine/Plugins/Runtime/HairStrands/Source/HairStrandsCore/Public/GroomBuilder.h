@@ -64,7 +64,7 @@ struct FGroomBuilder
 	static UE_API bool BuildHairDescriptionGroups(
 		const FHairDescription& HairDescription, 
 		FHairDescriptionGroups& Out,
-		bool bAllowAddEndControlPoint=true);
+		const bool bAllowAddEndControlPoint = true);
 
 	// 2.a Build FHairStrandsDatas from HairDescriptionGroups(HairStrandsRawData) and DecimationSettings (Strands / Guides)
 	static UE_API void BuildData(
@@ -74,7 +74,8 @@ struct FGroomBuilder
 		FHairStrandsDatas& OutStrands,
 		FHairStrandsDatas& OutGuides,
 		const bool bAllowCurveReordering = true,
-		const bool bApplyDecimation = true);
+		const bool bApplyDecimation = true,
+		const bool bBuildSourceMapping = false);
 
 	static UE_API void BuildData(
 		const FHairDescriptionGroup& InHairDescriptionGroup,
@@ -82,7 +83,8 @@ struct FGroomBuilder
 		FHairStrandsDatas& OutStrands,
 		FHairStrandsDatas& OutGuides,
 		const bool bAllowCurveReordering = true,
-		const bool bApplyDecimation = true);
+		const bool bApplyDecimation = true,
+		const bool bBuildSourceMapping = false);
 
 	// 2.b Build FHairStrandsDatas from a FHairStrandsRawDatas (Strands / Guides)
 	UE_DEPRECATED(5.6, "Please, no longer use this build function, as it does not contains certain build steps (decimation/shuffling)")

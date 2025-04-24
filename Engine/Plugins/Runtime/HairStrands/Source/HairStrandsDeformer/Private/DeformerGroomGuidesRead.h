@@ -97,6 +97,8 @@ private:
 		FRDGBufferSRVRef CurvePointOffsets = nullptr;
 		FRDGBufferSRVRef PointRestPositions = nullptr;
 		FRDGBufferSRVRef PointCurveIndices = nullptr;
+		FRDGBufferSRVRef CurveMapping = nullptr;
+		FRDGBufferSRVRef PointMapping = nullptr;
 	};
 	TArray<FInstanceResources> InstanceResources;
 };

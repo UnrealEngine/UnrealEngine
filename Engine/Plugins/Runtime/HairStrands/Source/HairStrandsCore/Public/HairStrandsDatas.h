@@ -498,7 +498,7 @@ struct FHairStrandsBulkCommon
 struct FHairStrandsPoints
 {
 	/** Set the number of points */
-	UE_API void SetNum(const uint32 NumPoints, uint32 InAttributes);
+	UE_API void SetNum(const uint32 NumPoints, uint32 InAttributes, bool bHasMapping = false);
 
 	/** Reset the points to 0 */
 	UE_API void Reset();
@@ -524,14 +524,17 @@ struct FHairStrandsPoints
 	TArray<float> PointsRoughness; // [0..1]
 
 	/** Material per-vertex 'baked' AO (optional) */
-	TArray<float> PointsAO; // [0..1]	
+	TArray<float> PointsAO; // [0..1]
+
+	/** Points source mapping */
+	TArray<uint32> PointsMapping;
 };
 
 /** Hair strands Curves attribute */
 struct FHairStrandsCurves
 {
 	/** Set the number of Curves */
-	UE_API void SetNum(const uint32 NumPoints, uint32 InAttributes);
+	UE_API void SetNum(const uint32 NumPoints, uint32 InAttributes, bool bHasMapping = false);
 
 	/** Reset the curves to 0 */
 	UE_API void Reset();
@@ -572,6 +575,9 @@ struct FHairStrandsCurves
 
 	/** Flags for attributes */
 	uint32 AttributeFlags = 0;
+	
+	/** Curves source mapping */
+	TArray<uint32> CurvesMapping;
 };
 
 /** Hair strands datas that are stored on CPU */
@@ -630,6 +636,8 @@ struct FHairStrandsBulkData : FHairStrandsBulkCommon
 		DataFlags_HasTranscodedPosition = 0x4u,	// Contains transcoded position
 		DataFlags_HasTrimmedCurve = 0x8u,		// Source data had more curves per group than the limit and some curves were trimmed
 		DataFlags_HasTrimmedPoint = 0x10u,		// Source data had more points per curve than the limit and some points were trimmed
+		DataFlags_HasPointMapping = 0x20u,		// Contains platform to source points mapping data
+		DataFlags_HasCurveMapping = 0x40u		// Contains platform to source curves mapping data
 	};
 
 	UE_API virtual void SerializeHeader(FArchive& Ar, UObject* Owner) override;
@@ -698,6 +706,8 @@ struct FHairStrandsBulkData : FHairStrandsBulkCommon
 			uint32 CurveAttributeChunkStride = 0;
 			uint32 PointAttributeChunkStride = 0;
 			uint32 TranscodedPositionChunkStride = 0;
+			uint32 CurveMappingStride = 0;
+			uint32 PointMappingStride = 0;
 
 			// Number of element per chunk block
 			uint32 PointToCurveChunkElementCount = 0;
@@ -715,6 +725,8 @@ struct FHairStrandsBulkData : FHairStrandsBulkCommon
 		FHairBulkContainer PointAttributes;		// Size = x*PointCount (depends on the per-point stored attributes)
 		FHairBulkContainer PointToCurve; 		// Size = PointCount
 		FHairBulkContainer Curves;				// Size = CurveCount
+		FHairBulkContainer CurveMapping;		// Size = CurveCount
+		FHairBulkContainer PointMapping;		// Size = PointCount
 	} Data;
 };
 

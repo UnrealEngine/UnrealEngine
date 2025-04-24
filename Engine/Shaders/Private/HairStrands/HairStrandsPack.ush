@@ -507,3 +507,27 @@ FHairTriangleIndex UnpackTriangleIndex(uint Encoded)
 	Out.TriangleIndex = Encoded & 0xFFFFFF;
 	return Out;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Source point/curve remapping
+// Translate a curve/point index into its source data index
+
+uint ReadHairSourceCurveIndex(ByteAddressBuffer InBuffer, uint InIndex, bool bIsBufferValid)
+{
+	uint Out = ~0;
+	if (bIsBufferValid)
+	{
+		Out = InBuffer.Load(InIndex * 4u);
+	}
+	return Out;
+}
+
+uint ReadHairSourcePointIndex(ByteAddressBuffer InBuffer, uint InIndex, bool bIsBufferValid)
+{
+	uint Out = ~0;
+	if (bIsBufferValid)
+	{
+		Out = InBuffer.Load(InIndex * 4u);
+	}
+	return Out;
+}

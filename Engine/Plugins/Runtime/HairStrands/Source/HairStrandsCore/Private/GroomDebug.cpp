@@ -885,6 +885,8 @@ static void AddHairDebugPrintInstancePass(
 				D.Data3.Z |= FFloat16(Instance->HairGroupPublicData->VFInput.Strands.Common.LengthScale).Encoded << 16u;
 				D.Data3.W |= FFloat16(Instance->HairGroupPublicData->GetActiveStrandsCoverageScale()).Encoded;
 				D.Data3.W |= (Instance->HairGroupPublicData->bAutoLOD || UseHairStrandsForceAutoLOD()) ? (1u << 16u) : 0;
+				D.Data3.W |= Instance->HairGroupPublicData->VFInput.Strands.Common.bCurveRemapping ? (1u << 17u) : 0;
+				D.Data3.W |= Instance->HairGroupPublicData->VFInput.Strands.Common.bPointRemapping ? (1u << 18u) : 0;
 
 				#if RHI_RAYTRACING
 				bHasRaytracing = Instance->Strands.RenRaytracingResource != nullptr;

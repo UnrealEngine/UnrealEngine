@@ -57,6 +57,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FHairStrandsInstanceCommonParameters, RENDERER_API
 	SHADER_PARAMETER(uint32, Flags)
 	SHADER_PARAMETER(uint32, bSimulation)
 	SHADER_PARAMETER(uint32, bSingleGuide)
+	SHADER_PARAMETER(uint32, bPointRemapping)
+	SHADER_PARAMETER(uint32, bCurveRemapping)
 	SHADER_PARAMETER(FVector3f, PositionOffset)
 	SHADER_PARAMETER(FVector3f, PrevPositionOffset)
 	SHADER_PARAMETER(FMatrix44f, LocalToWorldPrimitiveTransform)
@@ -72,6 +74,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FHairStrandsInstanceResourceParameters, RENDERER_A
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointToCurveBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, CurveAttributeBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointAttributeBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, CurveMappingBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointMappingBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 // Instance prev. resources (RDG)
@@ -306,6 +310,8 @@ public:
 			FRDGImportedBuffer PositionOffsetBuffer;
 			FRDGImportedBuffer PrevPositionOffsetBuffer;
 			FRDGImportedBuffer CurveBuffer;
+			FRDGImportedBuffer CurveMappingBuffer;
+			FRDGImportedBuffer PointMappingBuffer;
 
 			FRDGExternalBuffer PositionBufferExternal;
 			FRDGExternalBuffer PrevPositionBufferExternal;
@@ -316,6 +322,8 @@ public:
 			FRDGExternalBuffer PositionOffsetBufferExternal;
 			FRDGExternalBuffer PrevPositionOffsetBufferExternal;
 			FRDGExternalBuffer CurveBufferExternal;
+			FRDGExternalBuffer CurveMappingBufferExternal;
+			FRDGExternalBuffer PointMappingBufferExternal;
 
 			FShaderResourceViewRHIRef PositionBufferRHISRV				= nullptr;
 			FShaderResourceViewRHIRef PrevPositionBufferRHISRV			= nullptr;
@@ -326,6 +334,8 @@ public:
 			FShaderResourceViewRHIRef PositionOffsetBufferRHISRV		= nullptr;
 			FShaderResourceViewRHIRef PrevPositionOffsetBufferRHISRV	= nullptr;
 			FShaderResourceViewRHIRef CurveBufferRHISRV					= nullptr;
+			FShaderResourceViewRHIRef CurveMappingBufferRHISRV			= nullptr;
+			FShaderResourceViewRHIRef PointMappingBufferRHISRV			= nullptr;
 
 			FHairStrandsInstanceCommonParameters Common; 
 		} Strands;

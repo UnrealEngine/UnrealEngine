@@ -222,3 +222,15 @@ float3x4 ReadCurveDeformedTransform_{DataInterfaceName}(uint CurveIndex)
 		return float3x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0);
 #endif
 }
+
+uint ReadSourceCurveIndex_{DataInterfaceName}(uint CurveIndex)
+{
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
+	return ReadHairSourceCurveIndex({DataInterfaceName}_CurveRemappingBuffer, CurveIndex, {DataInterfaceName}_bCurveRemapping);
+}
+
+uint ReadSourcePointIndex_{DataInterfaceName}(uint PointIndex)
+{
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	return ReadHairSourcePointIndex({DataInterfaceName}_PointRemappingBuffer, PointIndex, {DataInterfaceName}_bPointRemapping);
+}

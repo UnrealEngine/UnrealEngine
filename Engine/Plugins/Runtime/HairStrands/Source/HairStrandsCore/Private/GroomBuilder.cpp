@@ -54,7 +54,7 @@ bool DoesHairStrandsSupportCompressedPosition();
 
 FString FGroomBuilder::GetVersion()
 {
-	FString Out = TEXT("v18b_Debug0");
+	FString Out = TEXT("v19_Debug4");
 	if (IsRenderCurveEnabled())
 	{
 		Out += TEXT("_Curve3e");
@@ -94,13 +94,15 @@ namespace FHairStrandsDecimation
 		float CurveDecimationPercentage,
 		float VertexDecimationPercentage,
 		bool bContinuousDecimationReordering,
-		FHairStrandsDatas& OutData);
+		FHairStrandsDatas& OutData,
+		const bool bBuildSourceMapping);
 
 	void Decimate(
 		const FHairStrandsDatas& InData, 
 		const uint32 NumCurves,
 		const int32 NumVertices,
-		FHairStrandsDatas& OutData);
+		FHairStrandsDatas& OutData,
+		const bool bBuildSourceMapping);
 }
 
 namespace HairStrandsBuilder
@@ -259,6 +261,18 @@ namespace HairStrandsBuilder
 		const FHairStrandsCurves& Curves = HairStrands.StrandsCurves;
 		const FHairStrandsPoints& Points = HairStrands.StrandsPoints;
 
+		// Allocate remapping data if needed
+		TArray<FHairStrandsIndexFormat::Type> OutPointsMapping;
+		if (Points.PointsMapping.Num() > 0)
+		{
+			OutPointsMapping.SetNum(NumPoints * FHairStrandsIndexFormat::ComponentCount);
+		}
+		TArray<FHairStrandsIndexFormat::Type> OutCurvesMapping;
+		if (Curves.CurvesMapping.Num() > 0)
+		{
+			OutCurvesMapping.SetNum(NumCurves * FHairStrandsIndexFormat::ComponentCount);
+		}
+
 		const float MaxLength = GetHairStrandsMaxLength(HairStrands);
 		const float MaxRadius = GetHairStrandsMaxRadius(HairStrands);
 
@@ -365,6 +379,14 @@ namespace HairStrandsBuilder
 					uint8* Data = (uint8*)AttributeAO.GetData();
 					Data[PointIndex + IndexOffset] = FMath::Clamp(uint32(Points.PointsAO[PointIndex + IndexOffset] * 0xFF), 0u, 0xFFu);
 				}
+
+				// Per-Vertex Source Mapping
+				{
+					if(!Points.PointsMapping.IsEmpty())
+					{
+						OutPointsMapping[PointIndex + IndexOffset] = Points.PointsMapping[PointIndex + IndexOffset];
+					}
+				}
 			}
 
 			// Per-Curve Length
@@ -377,6 +399,14 @@ namespace HairStrandsBuilder
 			{
 				uint8* Packed = (uint8*)AttributeSeed.GetData();
 				Packed[CurveIndex] = bSeedValid ? RandomSeeds[CurveIndex] : 0;
+			}
+
+			// Per-Curve Source Mapping
+			{
+				if(!Curves.CurvesMapping.IsEmpty())
+				{
+					OutCurvesMapping[CurveIndex] = Curves.CurvesMapping[CurveIndex];
+				}
 			}
 
 			// Per-Curve Root UVs
@@ -783,6 +813,19 @@ namespace HairStrandsBuilder
 		CopyToBulkData<FHairStrandsPointToCurveFormat>(OutBulkData.Data.PointToCurve, OutPointToCurve);
 		ReportSize(TEXT("PointToCurve"), OutPointToCurve);
 
+		if (!OutPointsMapping.IsEmpty())
+		{
+			OutBulkData.Header.Flags |= FHairStrandsBulkData::DataFlags_HasPointMapping;
+			CopyToBulkData<FHairStrandsIndexFormat>(OutBulkData.Data.PointMapping, OutPointsMapping);
+			ReportSize(TEXT("PointsMapping"), OutPointsMapping);
+		}
+		if (!OutCurvesMapping.IsEmpty())
+		{
+			OutBulkData.Header.Flags |= FHairStrandsBulkData::DataFlags_HasCurveMapping;
+			CopyToBulkData<FHairStrandsIndexFormat>(OutBulkData.Data.CurveMapping, OutCurvesMapping);
+			ReportSize(TEXT("CurvesMapping"), OutCurvesMapping);
+		}
+
 		// Build curve to point count mapping for runtime CLOD
 		OutBulkData.Header.CurveToPointCount.Reserve(OutPackedCurves.Num());
 		for (const FHairStrandsCurveFormat::Type& Curve : OutPackedCurves)
@@ -811,6 +854,9 @@ namespace HairStrandsBuilder
 
 		OutBulkData.Header.Strides.TranscodedPositionChunkElementCount = TranscodedPositionChunkElementCount;
 		OutBulkData.Header.Strides.TranscodedPositionChunkStride = sizeof(FTranscodedHairPositions);
+
+		OutBulkData.Header.Strides.CurveMappingStride = FHairStrandsIndexFormat::SizeInByte;
+		OutBulkData.Header.Strides.PointMappingStride = FHairStrandsIndexFormat::SizeInByte;
 	}
 } // namespace HairStrandsBuilder
 
@@ -1915,7 +1961,7 @@ bool NeedsToAddEndingControlPoint(uint32 CurveNumVertices)
 	return GetHairStrandsUsesTriangleStrips() && uint32(CurveNumVertices + 1) <= HAIR_MAX_NUM_POINT_PER_CURVE;
 }
 
-bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescription, FHairDescriptionGroups& Out, bool bAllowAddEndControlPoint)
+bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescription, FHairDescriptionGroups& Out, const bool bAllowAddEndControlPoint)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGroomBuilder::BuildHairDescriptionGroups);
 
@@ -1999,7 +2045,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 	const bool bCanUseClosestGuidesAndWeights = bImportGuides && StrandIDs.IsValid() && (bPrecomputedWeight1 || bPrecomputedWeight3);
 	check(bCanUseClosestGuidesAndWeights == HairDescription.HasAttribute(EHairAttribute::PrecomputedGuideWeights)); // Sanity check
 
-	auto FindOrAdd = [&Out, &GroupIDs, &GroupNames](FStrandID StrandID) -> FHairDescriptionGroup&
+	auto FindOrAdd = [&GroupIDs, &GroupNames](FStrandID StrandID, FHairDescriptionGroups& OutGroups) -> FHairDescriptionGroup&
 	{
 		const bool bValidGroupId = GroupIDs.IsValid();
 		const bool bValidGroupName = GroupNames.IsValid();
@@ -2008,14 +2054,14 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 		if (bValidGroupId)
 		{
 			const int32 GroupID = GroupIDs[StrandID];
-			for (FHairDescriptionGroup& Group : Out.HairGroups)
+			for (FHairDescriptionGroup& Group : OutGroups.HairGroups)
 			{
 				if (Group.Info.GroupID == GroupID)
 				{
 					return Group;
 				}
 			}
-			FHairDescriptionGroup& Group = Out.HairGroups.AddDefaulted_GetRef();
+			FHairDescriptionGroup& Group = OutGroups.HairGroups.AddDefaulted_GetRef();
 			Group.Info.GroupID = GroupID;
 			Group.Info.GroupName = ToGroupName(StrandID, GroupID, GroupNames);
 			return Group;
@@ -2023,16 +2069,16 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 		// 2. If no GroupID are valid, use unique GroupName to create GroupID
 		else if (bValidGroupName)
 		{
-			const uint32 GroupID = Out.HairGroups.Num();
+			const uint32 GroupID = OutGroups.HairGroups.Num();
 			const FName GroupName = ToGroupName(StrandID, GroupID, GroupNames);
-			for (FHairDescriptionGroup& Group : Out.HairGroups)
+			for (FHairDescriptionGroup& Group : OutGroups.HairGroups)
 			{
 				if (Group.Info.GroupName == GroupName)
 				{
 					return Group;
 				}
 			}
-			FHairDescriptionGroup& Group = Out.HairGroups.AddDefaulted_GetRef();
+			FHairDescriptionGroup& Group = OutGroups.HairGroups.AddDefaulted_GetRef();
 			Group.Info.GroupID = GroupID;
 			Group.Info.GroupName = GroupName;
 			return Group;
@@ -2040,14 +2086,14 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 		// 3. If there are no GroupID and no GroupName, add a default group are valid, use unique group name to create GroupID
 		else
 		{
-			if (Out.HairGroups.IsEmpty())
+			if (OutGroups.HairGroups.IsEmpty())
 			{
 				const uint32 GroupID = 0;
-				FHairDescriptionGroup& Group = Out.HairGroups.AddDefaulted_GetRef();
+				FHairDescriptionGroup& Group = OutGroups.HairGroups.AddDefaulted_GetRef();
 				Group.Info.GroupID = GroupID;
 				Group.Info.GroupName = ToGroupName(StrandID, GroupID, GroupNames);
 			}
-			return Out.HairGroups[0];
+			return OutGroups.HairGroups[0];
 		}
 	};
 
@@ -2056,6 +2102,36 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 
 	bool bCurveCountWarningIssued = false;
 	bool bPointCountWarningIssued = false;
+
+	// Initialize Curve/Point index remapping 
+	// * Per group source point offsets
+	// * Per group points source mapping
+	// * Per group curves source mapping
+	TArray<uint32> GroupSourceOffsets;
+	TArray<TArray<uint32>> GroupPointsMapping;
+	TArray<TArray<uint32>> GroupCurvesMapping;
+	{
+		FHairDescriptionGroups LocalGroups;
+		for (int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
+		{
+			FStrandID StrandID(CurveIndex);
+			if (StrandNumVertices[StrandID] > 0)
+			{
+				FindOrAdd(StrandID, LocalGroups);
+			}			
+		}
+
+		int32 MaxGroupID = 0;
+		for(int32 GroupIndex = 0, GroupCount=LocalGroups.HairGroups.Num(); GroupIndex < GroupCount; ++GroupIndex)
+		{
+			MaxGroupID = FMath::Max(LocalGroups.HairGroups[GroupIndex].Info.GroupID, MaxGroupID);
+		}
+		
+		const uint32 NumGroupID = MaxGroupID + 1;
+		GroupSourceOffsets.Init(0, NumGroupID);
+		GroupPointsMapping.Init(TArray<uint32>(), NumGroupID);	
+		GroupCurvesMapping.Init(TArray<uint32>(), NumGroupID);
+	}
 
 	int32 GlobalVertexIndex = 0;
 	for (int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
@@ -2092,7 +2168,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 		}
 
 		FHairStrandsRawDatas* CurrentHairStrandsDatas = nullptr;
-		FHairDescriptionGroup& Group = FindOrAdd(StrandID);
+		FHairDescriptionGroup& Group = FindOrAdd(StrandID, Out);
 		bool bNumCurveValid = false;
 		if (bHasInvalidPosition)
 		{
@@ -2223,9 +2299,18 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			StrandWidth = StrandWidths[StrandID];
 		}
 
+		if (!bIsGuide)
+		{
+			GroupCurvesMapping[Group.Info.GroupID].Add(CurveIndex);
+		}
+
 		for (int32 VertexIndex = 0; VertexIndex < CurveNumVertices; ++VertexIndex, ++GlobalVertexIndex)
 		{
 			FVertexID VertexID(GlobalVertexIndex);
+			if(!bIsGuide)
+			{
+				GroupPointsMapping[Group.Info.GroupID].Add(GroupSourceOffsets[Group.Info.GroupID]);
+			}
 
 			// Skip vertex beyond the supported limit. Continue to loop for incrementing GlobalVertexIndex
 			if (VertexIndex >= HAIR_MAX_NUM_POINT_PER_CURVE)
@@ -2279,6 +2364,11 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 				check(P0Index > 0);
 				check(P1Index >= 0);
 
+				if(!bIsGuide)
+				{
+					GroupPointsMapping[Group.Info.GroupID].Add(GroupSourceOffsets[Group.Info.GroupID]);
+				}
+
 				// Add a small position offset to avoid superposed positions of the extra position
 				const FVector3f P0 = CurrentHairStrandsDatas->StrandsPoints.PointsPosition[P0Index];
 				const FVector3f P1 = CurrentHairStrandsDatas->StrandsPoints.PointsPosition[P1Index];
@@ -2298,6 +2388,10 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 					CurrentHairStrandsDatas->StrandsPoints.PointsAO.Add(VertexAO[VertexID]);
 				}
 				CurrentHairStrandsDatas->StrandsPoints.PointsRadius.Add(VertexWidth * 0.5f);
+			}
+			if(!bIsGuide)
+			{
+				GroupSourceOffsets[Group.Info.GroupID]++;
 			}
 		}
 	}
@@ -2344,12 +2438,16 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 		Group.Info.NumGuideVertices = Group.Guides.GetNumPoints();
 
 		// Prepare/Resize all attributes based on position/curves counts
-		Group.Strands.StrandsPoints.SetNum(Group.Strands.GetNumPoints(), 0u);
-		Group.Strands.StrandsCurves.SetNum(Group.Strands.GetNumCurves(), 0u);
+		Group.Strands.StrandsPoints.SetNum(Group.Strands.GetNumPoints(), 0u, true /*bHasMapping*/);
+		Group.Strands.StrandsCurves.SetNum(Group.Strands.GetNumCurves(), 0u, true /*bHasMapping*/);
 
 		// Prepare/Resize all attributes based on position/curves counts
 		Group.Guides.StrandsPoints.SetNum(Group.Guides.GetNumPoints(), 0u);
 		Group.Guides.StrandsCurves.SetNum(Group.Guides.GetNumCurves(), 0u);
+
+		// Set the strands points mapping
+		Group.Strands.StrandsPoints.PointsMapping = GroupPointsMapping[Group.Info.GroupID];
+		Group.Strands.StrandsCurves.CurvesMapping = GroupCurvesMapping[Group.Info.GroupID];
 	}
 
 	return true;
@@ -2366,7 +2464,8 @@ void FGroomBuilder::BuildData(
 	FHairStrandsDatas& OutRen,
 	FHairStrandsDatas& OutSim,
 	const bool bAllowCurveReordering,
-	const bool bApplyDecimation)
+	const bool bApplyDecimation,
+	const bool bBuildSourceMapping)
 {
 	FHairGroupInfo DummyGroupInfo;
 	BuildData(
@@ -2376,7 +2475,8 @@ void FGroomBuilder::BuildData(
 		OutRen,
 		OutSim,
 		bAllowCurveReordering,
-		bApplyDecimation);
+		bApplyDecimation,
+		bBuildSourceMapping);
 }
 
 void FGroomBuilder::BuildData(
@@ -2386,7 +2486,8 @@ void FGroomBuilder::BuildData(
 	FHairStrandsDatas& OutRen,
 	FHairStrandsDatas& OutSim,
 	const bool bAllowCurveReordering,
-	const bool bApplyDecimation)
+	const bool bApplyDecimation,
+	const bool bBuildSourceMapping)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGroomBuilder::BuildData);
 
@@ -2413,7 +2514,7 @@ void FGroomBuilder::BuildData(
 			{
 				FHairStrandsDatas FullData = OutRen;
 				OutRen.Reset();
-				FHairStrandsDecimation::Decimate(FullData, CurveDecimation, VertexDecimation, bCurveReordering, OutRen);
+				FHairStrandsDecimation::Decimate(FullData, CurveDecimation, VertexDecimation, bCurveReordering, OutRen, bBuildSourceMapping);
 			}
 			
 			OutGroupInfo.NumCurves			= OutRen.GetNumCurves();
@@ -2441,19 +2542,19 @@ void FGroomBuilder::BuildData(
 					{
 						// Pick the new guides among the imported ones
 						FHairStrandsDatas TempSim = HairStrandsBuilder::BuildInternalData(InHairDescriptionGroup.Guides);
-						FHairStrandsDecimation::Decimate(TempSim, InSettings.InterpolationSettings.RiggedGuideNumCurves, InSettings.InterpolationSettings.RiggedGuideNumPoints, OutSim);
+						FHairStrandsDecimation::Decimate(TempSim, InSettings.InterpolationSettings.RiggedGuideNumCurves, InSettings.InterpolationSettings.RiggedGuideNumPoints, OutSim, bBuildSourceMapping);
 					}
 					else
 					{
 						// Otherwise let s pick the guides among the rendered strands
 						check(OutRen.GetNumPoints() > 0);
-						FHairStrandsDecimation::Decimate(OutRen, InSettings.InterpolationSettings.RiggedGuideNumCurves, InSettings.InterpolationSettings.RiggedGuideNumPoints, OutSim);
+						FHairStrandsDecimation::Decimate(OutRen, InSettings.InterpolationSettings.RiggedGuideNumCurves, InSettings.InterpolationSettings.RiggedGuideNumPoints, OutSim, bBuildSourceMapping);
 					}
 				}
 				else if (!bHasImportedGuides || InSettings.InterpolationSettings.GuideType == EGroomGuideType::Generated)
 				{
 					check(OutRen.GetNumPoints() > 0);
-					FHairStrandsDecimation::Decimate(OutRen, HairToGuideDensity, 1, false, OutSim);
+					FHairStrandsDecimation::Decimate(OutRen, HairToGuideDensity, 1, false, OutSim, bBuildSourceMapping);
 				}
 				else
 				{
@@ -2611,7 +2712,8 @@ void Decimate(
 		const FHairStrandsDatas& InData, 
 		const uint32 NumCurves,
 		const int32 NumVertices,
-		FHairStrandsDatas& OutData)
+		FHairStrandsDatas& OutData,
+		const bool bBuildSourceMapping)
 {
 	const uint32 InCurveCount = InData.StrandsCurves.Num();
 	const uint32 OutCurveCount = FMath::Clamp(NumCurves, 1u, InCurveCount);
@@ -2635,8 +2737,8 @@ void Decimate(
 	const uint32 CurveCount = PointsSampler.SampleIndices.Num();
 	uint32 PointCount = CurveCount * NumVertices;
 
-	OutData.StrandsCurves.SetNum(CurveCount, InAttributes);
-	OutData.StrandsPoints.SetNum(PointCount, InAttributes);
+	OutData.StrandsCurves.SetNum(CurveCount, InAttributes, bBuildSourceMapping);
+	OutData.StrandsPoints.SetNum(PointCount, InAttributes, bBuildSourceMapping);
 	OutData.HairDensity = InData.HairDensity;
 
 	PointCount = 0;
@@ -2692,7 +2794,8 @@ void Decimate(
 	float CurveDecimationPercentage, 
 	float VertexDecimationPercentage, 
 	bool bContinuousDecimationReordering,
-	FHairStrandsDatas& OutData)
+	FHairStrandsDatas& OutData,
+	const bool bBuildSourceMapping)
 {
 	CurveDecimationPercentage = FMath::Clamp(CurveDecimationPercentage, 0.f, 1.f);
 	VertexDecimationPercentage = FMath::Clamp(VertexDecimationPercentage, 0.f, 1.f);
@@ -2741,8 +2844,8 @@ void Decimate(
 		}
 	}
 
-	OutData.StrandsCurves.SetNum(OutCurveCount, InAttributes);
-	OutData.StrandsPoints.SetNum(OutTotalPointCount, InAttributes);
+	OutData.StrandsCurves.SetNum(OutCurveCount, InAttributes, bBuildSourceMapping);
+	OutData.StrandsPoints.SetNum(OutTotalPointCount, InAttributes, bBuildSourceMapping);
 	OutData.HairDensity = InData.HairDensity;
 
 	uint32 OutPointOffset = 0; 

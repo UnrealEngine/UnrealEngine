@@ -122,6 +122,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FOptimusGroomGuidesReadParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointRestPositions)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, CurvePointOffsets)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointCurveIndices)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, CurveMapping)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointMapping)
 	SHADER_PARAMETER(FMatrix44f, ObjectRestTransform)
 	SHADER_PARAMETER(FMatrix44f, ObjectDeformedTransform)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, TriangleRestPositions)
@@ -239,6 +241,8 @@ void FOptimusGroomGuidesReadDataProviderProxy::AllocateResources(FRDGBuilder& Gr
 				Resource.PointRestPositions	= RegisterAsSRV(GraphBuilder, GroupInstance->Guides.RestResource->PositionBuffer);
 				Resource.CurvePointOffsets = RegisterAsSRV(GraphBuilder, GroupInstance->Guides.RestResource->CurveBuffer);
 				Resource.PointCurveIndices = RegisterAsSRV(GraphBuilder, GroupInstance->Guides.RestResource->PointToCurveBuffer);
+				Resource.CurveMapping = RegisterAsSRV(GraphBuilder, GroupInstance->Guides.RestResource->CurveMappingBuffer);
+				Resource.PointMapping = RegisterAsSRV(GraphBuilder, GroupInstance->Guides.RestResource->PointMappingBuffer);
 			}
 			{
 				FBindingResources& Resource = BindingResources.AddDefaulted_GetRef();
@@ -292,6 +296,8 @@ void FOptimusGroomGuidesReadDataProviderProxy::GatherDispatchData(FDispatchData 
 				Parameters.PointRestPositions = Resource.PointRestPositions;
 				Parameters.CurvePointOffsets = Resource.CurvePointOffsets;
 				Parameters.PointCurveIndices = Resource.PointCurveIndices;
+				Parameters.CurveMapping = Resource.CurveMapping;
+				Parameters.PointMapping = Resource.PointMapping;
 			}
 
 			{

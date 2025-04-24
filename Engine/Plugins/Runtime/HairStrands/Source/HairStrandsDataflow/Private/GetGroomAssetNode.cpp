@@ -25,7 +25,7 @@ namespace UE::Groom::Private
 
 		if (GroomAsset)
 		{
-			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false, false);
+			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false, false, false);
 
 			TArray<FVector3f> PointRestPositions;
 			TArray<int32> ObjectCurveOffsets;

@@ -1474,6 +1474,8 @@ struct FInstanceInfo
 	bool CacheSim;
 	bool bHasLODSwitched;
 	bool bAutoLOD;
+	bool bCurveRemapping;
+	bool bPointRemapping;
 	uint Flags;
 
 	// Binding
@@ -1551,7 +1553,9 @@ FInstanceInfo ReadInstanceInfo(uint Index)
 	Out.ActivePointCount		= Data2.y;
 	Out.ActiveCurveCount		= Data2.z;
 	Out.Attributes				= Data2.w;
-	Out.bAutoLOD				= Data3.w >> 16u;
+	Out.bAutoLOD				= (Data3.w >> 16u) & 0x1;
+	Out.bCurveRemapping			= (Data3.w >> 17u) & 0x1;
+	Out.bPointRemapping			= (Data3.w >> 18u) & 0x1;
 
 	Out.Radius					= f16tof32(Data3.x & 0xFFFF);
 	Out.Density					= f16tof32(Data3.x >> 16u);
@@ -1756,6 +1760,7 @@ void MainCS(uint GroupIndex : SV_GroupIndex, uint3 DispatchThreadId : SV_Dispatc
 		Print(Context, TEXT("Radius "), FontWhite);
 		Print(Context, TEXT("Root  "), FontWhite);
 		Print(Context, TEXT("Tip   "), FontWhite);
+		Print(Context, TEXT("CvId PtId "), FontWhite);
 		const uint AttributeNameInfoCount = NumAttributeNames();
 		LOOP
 		for (uint AttributeIt=0; AttributeIt < AttributeNameInfoCount; ++AttributeIt)
@@ -1790,6 +1795,8 @@ void MainCS(uint GroupIndex : SV_GroupIndex, uint3 DispatchThreadId : SV_Dispatc
 			Print(Context, Info.Radius, FontYellow, 5, 3); Print(Context, TEXT("  "));
 			Print(Context, Info.RootScale, FontYellow, 5, 3); Print(Context, TEXT(" "));
 			Print(Context, Info.TipScale, FontYellow, 5, 3); Print(Context, TEXT(" "));
+			PrintBool(Context, Info.bCurveRemapping); Print(Context, TEXT(" "));
+			PrintBool(Context, Info.bPointRemapping); Print(Context, TEXT(" "));
 
 			for (uint AttributeIt = 0; AttributeIt < AttributeNameInfoCount; ++AttributeIt)
 			{

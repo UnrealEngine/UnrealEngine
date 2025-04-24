@@ -36,6 +36,8 @@ TArray<FOptimusCDIPinDefinition> UOptimusGroomStrandsReadDataInterface::GetPinDe
 	Defs.Add({ "PointCurveIndex", "ReadPointCurveIndex", StrandsPoints,          "ReadNumPoints", false, "PointCurveIndex"  });
 	Defs.Add({ "CurveRestTransform", "ReadCurveRestTransform", StrandsCurves,   "ReadNumCurves", false, "CurveRestTransform"  });
 	Defs.Add({ "CurveDeformedTransform", "ReadCurveDeformedTransform", StrandsCurves,          "ReadNumCurves", true, "CurveDeformedTransform"  });
+	Defs.Add({ "CurveSourceIndex", "ReadCurveSourceIndex", StrandsCurves,          "ReadNumCurves", true, "CurveSourceIndex"  });
+	Defs.Add({ "PointSourceIndex", "ReadPointSourceIndex", StrandsPoints,          "ReadNumPoints", true, "PointSourceIndex"  });
 
 	// Interpolation buffers
 	Defs.Add({ "GuideIndex", "ReadPointGuideIndices", StrandsPoints,   "ReadNumPoints", false, "PointGuideIndices"  });
@@ -155,6 +157,16 @@ void UOptimusGroomStrandsReadDataInterface::GetSupportedInputs(TArray<FShaderFun
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("ReadCurveDeformedTransform"))
 		.AddReturnType(EShaderFundamentalType::Float, 3, 4)
+		.AddParam(EShaderFundamentalType::Uint);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("ReadCurveSourceIndex"))
+		.AddReturnType(EShaderFundamentalType::Uint)
+		.AddParam(EShaderFundamentalType::Uint);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("ReadPointSourceIndex"))
+		.AddReturnType(EShaderFundamentalType::Uint)
 		.AddParam(EShaderFundamentalType::Uint);
 	
 }
@@ -292,6 +304,8 @@ void FOptimusGroomStrandsReadProviderProxy::AllocateResources(FRDGBuilder& Graph
 				Resource.PointToCurveBuffer	= RegisterAsSRV(GraphBuilder, GroupInstance->Strands.RestResource->PointToCurveBuffer);
 				Resource.CurveAttributeBuffer = RegisterAsSRV(GraphBuilder, GroupInstance->Strands.RestResource->CurveAttributeBuffer);
 				Resource.PointAttributeBuffer = RegisterAsSRV(GraphBuilder, GroupInstance->Strands.RestResource->PointAttributeBuffer);
+				Resource.CurveMappingBuffer = RegisterAsSRV(GraphBuilder, GroupInstance->Strands.RestResource->CurveMappingBuffer);
+				Resource.PointMappingBuffer = RegisterAsSRV(GraphBuilder, GroupInstance->Strands.RestResource->PointMappingBuffer);
 			}
 
 			{

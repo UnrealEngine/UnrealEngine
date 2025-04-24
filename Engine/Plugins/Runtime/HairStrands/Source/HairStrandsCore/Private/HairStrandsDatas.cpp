@@ -53,9 +53,10 @@ void FHairStrandsCurves::Reset()
 	ClumpIDs.Reset();
 	CurvesClosestGuideIDs.Reset();
 	CurvesClosestGuideWeights.Reset();
+	CurvesMapping.Reset();
 }
 
-void FHairStrandsCurves::SetNum(const uint32 NumCurves, uint32 InAttributes)
+void FHairStrandsCurves::SetNum(const uint32 NumCurves, uint32 InAttributes, bool bHasMapping)
 {
 	CurvesOffset.SetNum(NumCurves + 1);
 	CurvesCount.SetNum(NumCurves);
@@ -70,6 +71,11 @@ void FHairStrandsCurves::SetNum(const uint32 NumCurves, uint32 InAttributes)
 		CurvesClosestGuideIDs.SetNum(NumCurves);
 		CurvesClosestGuideWeights.SetNum(NumCurves);
 	}
+
+	if(bHasMapping)
+	{
+		CurvesMapping.SetNum(NumCurves);
+	}
 }
 
 void FHairStrandsPoints::Reset()
@@ -80,9 +86,10 @@ void FHairStrandsPoints::Reset()
 	PointsBaseColor.Reset();
 	PointsRoughness.Reset();
 	PointsAO.Reset();
+	PointsMapping.Reset();
 }
 
-void FHairStrandsPoints::SetNum(const uint32 NumPoints, uint32 InAttributes)
+void FHairStrandsPoints::SetNum(const uint32 NumPoints, uint32 InAttributes, bool bHasMapping)
 {
 	PointsPosition.SetNum(NumPoints);
 	PointsRadius.SetNum(NumPoints);
@@ -92,6 +99,11 @@ void FHairStrandsPoints::SetNum(const uint32 NumPoints, uint32 InAttributes)
 	if (HasHairAttribute(InAttributes, EHairAttribute::Color))		{ PointsBaseColor.SetNum(NumPoints); }
 	if (HasHairAttribute(InAttributes, EHairAttribute::Roughness))	{ PointsRoughness.SetNum(NumPoints); }
 	if (HasHairAttribute(InAttributes, EHairAttribute::AO))			{ PointsAO.SetNum(NumPoints); }
+
+	if(bHasMapping)
+	{
+		PointsMapping.SetNum(NumPoints);
+	}
 }
 
 void FHairStrandsRawDatas::Reset()
@@ -604,6 +616,8 @@ void FHairStrandsBulkData::SerializeHeader(FArchive& Ar, UObject* Owner)
 	Ar << Header.Strides.CurveAttributeChunkStride;
 	Ar << Header.Strides.PointAttributeChunkStride;
 	Ar << Header.Strides.TranscodedPositionChunkStride;
+	Ar << Header.Strides.CurveMappingStride;
+	Ar << Header.Strides.PointMappingStride;
 
 	Ar << Header.Strides.PointToCurveChunkElementCount;
 	Ar << Header.Strides.CurveAttributeChunkElementCount;
@@ -622,7 +636,7 @@ void FHairStrandsBulkData::GetResourceVersion(FArchive& Ar) const
 
 uint32 FHairStrandsBulkData::GetResourceCount() const
 {
-	return 5;
+	return 7;
 }
 
 void FHairStrandsBulkData::GetResources(FHairStrandsBulkCommon::FQuery& Out)
@@ -663,6 +677,15 @@ void FHairStrandsBulkData::GetResources(FHairStrandsBulkCommon::FQuery& Out)
 		}
 		Out.Add(Data.PointToCurve, 			TEXT("_PointToCurve"), 			Data.PointToCurve.LoadedSize,		PointToCurveIndexSize);
 		Out.Add(Data.Curves, 				TEXT("_Curves"), 				Data.Curves.LoadedSize, 			CurveCount * Header.Strides.CurveStride);
+
+		if(Header.Flags & DataFlags_HasPointMapping)
+		{
+			Out.Add(Data.PointMapping, TEXT("_PointMapping"), Data.PointMapping.LoadedSize, PointCount * Header.Strides.PointMappingStride);
+		}
+		if(Header.Flags & DataFlags_HasCurveMapping)
+		{
+			Out.Add(Data.CurveMapping, TEXT("_CurveMapping"), Data.CurveMapping.LoadedSize, CurveCount * Header.Strides.CurveMappingStride);
+		}
 	}
 }
 
@@ -675,6 +698,8 @@ uint32 FHairStrandsBulkData::GetSize() const
 	Out += Data.PointAttributes.GetBulkDataSize();
 	Out += Data.PointToCurve.GetBulkDataSize();
 	Out += Data.Curves.GetBulkDataSize();
+	Out += Data.CurveMapping.GetBulkDataSize();
+	Out += Data.PointMapping.GetBulkDataSize();
 	return Out;
 }
 
@@ -696,6 +721,8 @@ void FHairStrandsBulkData::Reset()
 	Data.PointAttributes.RemoveBulkData();
 	Data.PointToCurve.RemoveBulkData();
 	Data.Curves.RemoveBulkData();
+	Data.CurveMapping.RemoveBulkData();
+	Data.PointMapping.RemoveBulkData();
 
 	// Reset the bulk byte buffer to ensure the (serialize) data size is reset to 0
 	Data.Positions 		= FHairBulkContainer();
@@ -704,6 +731,8 @@ void FHairStrandsBulkData::Reset()
 	Data.PointAttributes= FHairBulkContainer();
 	Data.PointToCurve	= FHairBulkContainer();
 	Data.Curves			= FHairBulkContainer();
+	Data.CurveMapping	= FHairBulkContainer();
+	Data.PointMapping	= FHairBulkContainer();
 }
 
 void FHairStrandsBulkData::ResetLoadedSize()
@@ -714,6 +743,8 @@ void FHairStrandsBulkData::ResetLoadedSize()
 	Data.PointAttributes.LoadedSize	= 0;
 	Data.PointToCurve.LoadedSize	= 0;
 	Data.Curves.LoadedSize			= 0;
+	Data.CurveMapping.LoadedSize	= 0;
+	Data.PointMapping.LoadedSize	= 0;
 }
 
 float FHairStrandsBulkData::GetCoverageScale(float InCurvePercentage /*[0..1]*/) const
@@ -743,6 +774,8 @@ bool FHairStrandsBulkData::IsCookedBulkDataLoadedForCPUAccess() const
 	bIsAllBulkDataLoaded &= Data.PointAttributes.IsBulkDataEmptyOrLoaded();
 	bIsAllBulkDataLoaded &= Data.PointToCurve.IsBulkDataEmptyOrLoaded();
 	bIsAllBulkDataLoaded &= Data.Curves.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.CurveMapping.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.PointMapping.IsBulkDataEmptyOrLoaded();
 
 	return bIsAllBulkDataLoaded;
 }

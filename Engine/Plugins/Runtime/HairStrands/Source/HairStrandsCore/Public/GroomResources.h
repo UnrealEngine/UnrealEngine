@@ -164,6 +164,8 @@ struct FHairStrandsRestResource : public FHairCommonResource
 		Total += GetBufferTotalNumBytes(CurveAttributeBuffer);
 		Total += GetBufferTotalNumBytes(PointToCurveBuffer);
 		Total += GetBufferTotalNumBytes(CurveBuffer);
+		Total += GetBufferTotalNumBytes(CurveMappingBuffer);
+		Total += GetBufferTotalNumBytes(PointMappingBuffer);
 		return Total;
 	}
 
@@ -181,6 +183,12 @@ struct FHairStrandsRestResource : public FHairCommonResource
 
 	/* Strand hair per-curve attribute buffer */
 	FRDGExternalBuffer CurveAttributeBuffer;
+	
+	/* Strand hair per-curve source mapping buffer */
+	FRDGExternalBuffer CurveMappingBuffer;
+
+	/* Strand hair per-point source mapping buffer */
+	FRDGExternalBuffer PointMappingBuffer;
 
 	/* Strand hair vertex to curve index mapping */
 	FRDGExternalBuffer PointToCurveBuffer;

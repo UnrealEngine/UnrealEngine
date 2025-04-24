@@ -84,6 +84,8 @@ float3 ReadCardPositionOffset(StructuredBuffer<float4> In, uint InIndex, uint In
 	ByteAddressBuffer			Prefix##_PointToCurveBuffer; \
 	ByteAddressBuffer 			Prefix##_CurveAttributeBuffer; \
 	ByteAddressBuffer 			Prefix##_PointAttributeBuffer; \
+	ByteAddressBuffer 			Prefix##_CurveMappingBuffer; \
+	ByteAddressBuffer 			Prefix##_PointMappingBuffer; \
 	Buffer<uint>				Prefix##_CullingIndirectBuffer; \
 	Buffer<uint>				Prefix##_CullingIndexBuffer; \
 	Buffer<uint> 				Prefix##_CullingIndirectBufferArgs; \

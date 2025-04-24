@@ -287,6 +287,9 @@ struct FHairGroupsPhysics
 	FHairStrandsParameters StrandsParameters;
 
 	UE_API bool operator==(const FHairGroupsPhysics& A) const;
+
+	/** Build DDC key */
+	void BuildDDCKey(FArchive& Ar);
 };
 
 USTRUCT(BlueprintType)

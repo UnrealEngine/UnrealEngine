@@ -530,7 +530,8 @@ static bool BuildHairGroup_Strands(
 	const TArray<FHairGroupsInterpolation>& InHairGroupsInterpolation,
 	const TArray<FHairGroupsLOD>& InHairGroupsLOD,
 	TArray<FHairGroupInfoWithVisibility>& OutHairGroupsInfo,
-	TArray<FHairGroupPlatformData>& OutHairGroupsData)
+	TArray<FHairGroupPlatformData>& OutHairGroupsData, 
+	const bool bBuildSourceMapping)
 {
 	const bool bIsValid = HairDescriptionGroups.IsValid();
 	if (bIsValid)
@@ -541,7 +542,7 @@ static bool BuildHairGroup_Strands(
 
 		FHairStrandsDatas StrandsData;
 		FHairStrandsDatas GuidesData;
-		FGroomBuilder::BuildData(HairGroup, InHairGroupsInterpolation[GroupIndex], OutHairGroupsInfo[GroupIndex], StrandsData, GuidesData);
+		FGroomBuilder::BuildData(HairGroup, InHairGroupsInterpolation[GroupIndex], OutHairGroupsInfo[GroupIndex], StrandsData, GuidesData, true, true, bBuildSourceMapping);
 
 		FGroomBuilder::BuildBulkData(HairGroup.Info, GuidesData, OutHairGroupsData[GroupIndex].Guides.BulkData, false /*bAllowCompression*/);
 		FGroomBuilder::BuildBulkData(HairGroup.Info, StrandsData, OutHairGroupsData[GroupIndex].Strands.BulkData, true /*bAllowCompression*/);
@@ -1518,10 +1519,11 @@ static bool IsStrandsInterpolationAttributes(const FName PropertyName)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairDecimationSettings, VertexDecimation)
 
 
-		// Add dependency on simulation and per LOD-simulation/global-interpolation to strip-out interpolation data if there are not needed
+		// Add dependency on simulation, on deformer, and on per LOD-simulation/global-interpolation to strip-out interpolation data if there are not needed
 		|| PropertyName == UGroomAsset::GetEnableGlobalInterpolationMemberName()
 		|| PropertyName == UGroomAsset::GetEnableSimulationCacheMemberName()
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairSolverSettings, EnableSimulation)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairSolverSettings, bEnableDeformation)
 
 		// Decimation control needs to force a rebuild
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairLODSettings, CurveDecimation)
@@ -2181,7 +2183,7 @@ namespace GroomDerivedDataCacheUtils
 		return FDerivedDataCacheInterface::BuildCacheKey(*(TEXT("GROOM_V") + FGroomBuilder::GetVersion() + TEXT("_")), *GetGroomDerivedDataVersion(), *KeySuffix);
 	}
 
-	void SerializeHairInterpolationSettingsForDDC(FArchive& Ar, uint32 GroupIndex, FHairGroupsInterpolation& InterpolationSettings, FHairGroupsLOD& LODSettings, bool bRequireInterpolationData)
+	void SerializeHairSettingsForDDC(FArchive& Ar, uint32 GroupIndex, FHairGroupsInterpolation& InterpolationSettings, FHairGroupsLOD& LODSettings, FHairGroupsPhysics& PhysicsSettings, bool bRequireInterpolationData)
 	{
 		bool bSupportCompressedPosition = DoesHairStrandsSupportCompressedPosition();
 		bool bSupportTriangleStrip = GetHairStrandsUsesTriangleStrips();
@@ -2194,6 +2196,7 @@ namespace GroomDerivedDataCacheUtils
 
 		InterpolationSettings.BuildDDCKey(Ar);
 		LODSettings.BuildDDCKey(Ar);
+		PhysicsSettings.BuildDDCKey(Ar);
 	}
 
 	// Geneate DDC key for an entire hair group (i.e. with all its LODs) for cards data
@@ -2278,7 +2281,7 @@ namespace GroomDerivedDataCacheUtils
 		return MeshPrefixString + Hash.ToString();
 	}
 
-	FString BuildStrandsDerivedDataKeySuffix(uint32 GroupIndex, const FHairGroupsInterpolation& InterpolationSettings, const FHairGroupsLOD& LODSettings, bool bNeedInterpolationData, const FHairDescriptionBulkData* HairBulkDescription)
+	FString BuildStrandsDerivedDataKeySuffix(uint32 GroupIndex, const FHairGroupsInterpolation& InterpolationSettings, const FHairGroupsLOD& LODSettings, const FHairGroupsPhysics& PhysicsSettings, bool bNeedInterpolationData, const FHairDescriptionBulkData* HairBulkDescription)
 	{
 		// Serialize the build settings into a temporary array
 		// The archive is flagged as persistent so that machines of different endianness produce identical binary results.
@@ -2286,7 +2289,7 @@ namespace GroomDerivedDataCacheUtils
 		TempBytes.Reserve(64);
 		FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
 
-		GroomDerivedDataCacheUtils::SerializeHairInterpolationSettingsForDDC(Ar, GroupIndex, const_cast<FHairGroupsInterpolation&>(InterpolationSettings), const_cast<FHairGroupsLOD&>(LODSettings), bNeedInterpolationData);
+		GroomDerivedDataCacheUtils::SerializeHairSettingsForDDC(Ar, GroupIndex, const_cast<FHairGroupsInterpolation&>(InterpolationSettings), const_cast<FHairGroupsLOD&>(LODSettings), const_cast<FHairGroupsPhysics&>(PhysicsSettings), bNeedInterpolationData);
 
 		FString KeySuffix;
 		if (HairBulkDescription)
@@ -2396,10 +2399,11 @@ FString UGroomAsset::GetDerivedDataKeyForStrands(uint32 GroupIndex)
 {
 	const FHairGroupsInterpolation& InterpolationSettings = GetHairGroupsInterpolation()[GroupIndex];
 	const FHairGroupsLOD& LODSettings = GetHairGroupsLOD()[GroupIndex];
+	const FHairGroupsPhysics& PhysicsSettings = GetHairGroupsPhysics()[GroupIndex];
 
 	// If simulation or global interpolation is enabled, then interpolation data are required. Otherwise they can be skipped
 	const bool bNeedInterpolationData = NeedsInterpolationData(GroupIndex);
-	const FString KeySuffix = GroomDerivedDataCacheUtils::BuildStrandsDerivedDataKeySuffix(GroupIndex, InterpolationSettings, LODSettings, bNeedInterpolationData, HairDescriptionBulkData[HairDescriptionType].Get());
+	const FString KeySuffix = GroomDerivedDataCacheUtils::BuildStrandsDerivedDataKeySuffix(GroupIndex, InterpolationSettings, LODSettings, PhysicsSettings, bNeedInterpolationData, HairDescriptionBulkData[HairDescriptionType].Get());
 	const FString DerivedDataKey = GroomDerivedDataCacheUtils::BuildGroomDerivedDataKey(KeySuffix);
 
 	return DerivedDataKey;
@@ -2450,7 +2454,7 @@ const FHairDescriptionGroups& UGroomAsset::GetHairDescriptionGroups()
 		if (!CachedHairDescriptionGroups[HairDescriptionType])
 		{
 			TUniquePtr<FHairDescriptionGroups> HairDescriptionGroups = MakeUnique<FHairDescriptionGroups>();
-			FGroomBuilder::BuildHairDescriptionGroups(*CachedHairDescription[HairDescriptionType], *HairDescriptionGroups);
+			FGroomBuilder::BuildHairDescriptionGroups(*CachedHairDescription[HairDescriptionType], *HairDescriptionGroups, true /*bAllowAddEndControlPoint*/);
 			
 			// Since we don't take read-lock, we need to make sure all memory is visible inside newly created object before publishing it.
 			FPlatformMisc::MemoryBarrier();
@@ -2617,7 +2621,8 @@ bool UGroomAsset::CacheStrandsData(uint32 GroupIndex, FString& OutDerivedDataKey
 			GetHairGroupsInterpolation(),
 			GetHairGroupsLOD(),
 			GetHairGroupsInfo(),
-			GetHairGroupsPlatformData());
+			GetHairGroupsPlatformData(), 
+			IsDeformationEnable(GroupIndex));
 		
 		if (bSuccess)
 		{

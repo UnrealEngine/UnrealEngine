@@ -3209,6 +3209,8 @@ void GetHairStrandsInstanceResources(FRDGBuilder& GraphBuilder, const FViewInfo&
 		OutResources.PointToCurveBuffer		= Register(GraphBuilder, VFInput.Strands.PointToCurveBufferExternal, ERDGImportedBufferFlags::CreateSRV).SRV;
 		OutResources.CurveAttributeBuffer	= Register(GraphBuilder, VFInput.Strands.CurveAttributeBufferExternal, ERDGImportedBufferFlags::CreateSRV).SRV;
 		OutResources.PointAttributeBuffer	= Register(GraphBuilder, VFInput.Strands.PointAttributeBufferExternal, ERDGImportedBufferFlags::CreateSRV).SRV;
+		OutResources.CurveMappingBuffer		= Register(GraphBuilder, VFInput.Strands.CurveMappingBufferExternal, ERDGImportedBufferFlags::CreateSRV).SRV;
+		OutResources.PointMappingBuffer		= Register(GraphBuilder, VFInput.Strands.PointMappingBufferExternal, ERDGImportedBufferFlags::CreateSRV).SRV;
 	}
 	else
 	{
@@ -3218,6 +3220,8 @@ void GetHairStrandsInstanceResources(FRDGBuilder& GraphBuilder, const FViewInfo&
 		OutResources.PointToCurveBuffer		= VFInput.Strands.PointToCurveBuffer.SRV;
 		OutResources.CurveAttributeBuffer	= VFInput.Strands.CurveAttributeBuffer.SRV;
 		OutResources.PointAttributeBuffer	= VFInput.Strands.PointAttributeBuffer.SRV;
+		OutResources.CurveMappingBuffer 	= VFInput.Strands.CurveMappingBuffer.SRV;
+		OutResources.PointMappingBuffer 	= VFInput.Strands.PointMappingBuffer.SRV;
 	}
 }
 
