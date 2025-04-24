@@ -456,6 +456,42 @@ const TArray<FName>& UModularRig::GetSupportedEvents() const
 	return SupportedEvents;
 }
 
+void UModularRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const
+{
+	SortedControls.Reset();
+
+	if(DynamicHierarchy == nullptr)
+	{
+		return;
+	}
+
+	TMap<FName, TArray<FRigControlElement*>> ControlsByModule;
+
+	DynamicHierarchy->Traverse([&](FRigBaseElement* Element, bool& bContinue)
+	{
+		if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
+		{
+			const FName ModuleName = DynamicHierarchy->GetModuleFName(Control->GetKey());
+			ControlsByModule.FindOrAdd(ModuleName).Add(Control);
+		}
+		bContinue = true;
+	});
+
+	ForEachModule([ControlsByModule, &SortedControls](const FRigModuleInstance* Module) -> bool
+	{
+		if (const TArray<FRigControlElement*>* Controls = ControlsByModule.Find(Module->Name))
+		{
+			SortedControls.Append(*Controls);
+		}
+		return true;
+	});
+	
+	if (TArray<FRigControlElement*>* Controls = ControlsByModule.Find(NAME_None))
+	{
+		SortedControls.Append(*Controls);
+	}
+}
+
 const FModularRigSettings& UModularRig::GetModularRigSettings() const
 {
 	if(HasAnyFlags(RF_ClassDefaultObject))

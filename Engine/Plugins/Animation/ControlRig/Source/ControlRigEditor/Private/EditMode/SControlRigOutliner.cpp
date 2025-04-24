@@ -1315,6 +1315,42 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 						bContinue = true;
 					});
 				}
+
+				// remove empty modules
+				if (ControlRig->IsModularRig() && Settings.bArrangeByModules)
+				{
+					TArray<FMultiRigData> ToRemove;
+					for (const TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>> Pair : ElementMap)
+					{
+						if (Pair.Key.IsModule() && Pair.Value->Children.IsEmpty())
+						{
+							ToRemove.Add(Pair.Key);
+						}
+					}
+				
+					for (int32 i=0; i<ToRemove.Num(); i++)
+					{
+						FMultiRigData Parent;
+						if (FMultiRigData* ParentDataPtr = ParentMap.Find(ToRemove[i]))
+						{
+							Parent = *ParentDataPtr;
+						}
+					
+						RemoveElement(ToRemove[i]);
+
+						// If the parent has no children, remove it
+						if (Parent.IsModule())
+						{
+							if (TSharedPtr<FMultiRigTreeElement>* ParentElement = ElementMap.Find(Parent))
+							{
+								if ((*ParentElement)->Children.IsEmpty())
+								{
+									ToRemove.AddUnique(Parent);
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 	}

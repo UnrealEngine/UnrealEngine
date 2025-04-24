@@ -157,6 +157,7 @@ public:
 	virtual FRigElementKeyRedirector GetElementKeyRedirector() const override { return ElementKeyRedirector; }
 	UE_API virtual bool SupportsEvent(const FName& InEventName) const override;
 	UE_API virtual const TArray<FName>& GetSupportedEvents() const override;
+	virtual void GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const override;
 	// END ControlRig
 
 	UPROPERTY()
