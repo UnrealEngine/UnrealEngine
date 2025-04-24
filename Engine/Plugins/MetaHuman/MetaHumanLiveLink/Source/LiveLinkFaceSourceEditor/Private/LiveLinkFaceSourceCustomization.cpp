@@ -1,32 +1,32 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanNetworkLiveLinkSourceCustomization.h"
+#include "LiveLinkFaceSourceCustomization.h"
 
-#include "SMetaHumanNetworkLiveLinkSourceDiscoveryPanel.h"
+#include "SLiveLinkFaceDiscoveryPanel.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "MetaHumanNetworkLiveLinkSourceSettings.h"
+#include "LiveLinkFaceSourceSettings.h"
 #include "Widgets/Input/SButton.h"
 
 #include "Widgets/Text/STextBlock.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanNetworkLiveLinkSourceCustomization"
+#define LOCTEXT_NAMESPACE "LiveLinkFaceSourceCustomization"
 
-void FMetaHumanNetworkLiveLinkSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
+void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	InDetailBuilder.GetObjectsBeingCustomized(Objects);
 	check(Objects.Num() == 1);
-	UMetaHumanNetworkLiveLinkSourceSettings* Settings = Cast<UMetaHumanNetworkLiveLinkSourceSettings>(Objects[0]);
+	ULiveLinkFaceSourceSettings* Settings = Cast<ULiveLinkFaceSourceSettings>(Objects[0]);
 	
 	IDetailCategoryBuilder& CategoryBuilder = InDetailBuilder.EditCategory("Server", LOCTEXT("Server", "Server"), ECategoryPriority::Important);
 
 	CategoryBuilder.AddCustomRow(LOCTEXT("Discovery", "Discovery"))
 	               .WholeRowContent()
 	[
-		SNew(SMetaHumanNetworkLiveLinkSourceDiscoveryPanel)
+		SNew(SLiveLinkFaceDiscoveryPanel)
 		.OnServerSingleClicked_Lambda([this, Settings](const FString& InServerHost, const uint16 InServerPort)
 		{
 			Settings->SetAddress(InServerHost);
@@ -145,12 +145,12 @@ void FMetaHumanNetworkLiveLinkSourceCustomization::CustomizeDetails(IDetailLayou
 	];
 }
 
-TSharedRef<IDetailCustomization> FMetaHumanNetworkLiveLinkSourceCustomization::MakeInstance()
+TSharedRef<IDetailCustomization> FLiveLinkFaceSourceCustomization::MakeInstance()
 {
-	return MakeShared<FMetaHumanNetworkLiveLinkSourceCustomization>();
+	return MakeShared<FLiveLinkFaceSourceCustomization>();
 }
 
-bool FMetaHumanNetworkLiveLinkSourceCustomization::Validate(const UMetaHumanNetworkLiveLinkSourceSettings* InSettings)
+bool FLiveLinkFaceSourceCustomization::Validate(const ULiveLinkFaceSourceSettings* InSettings)
 {
 	if (ensure(IsValid(InSettings)))
 	{

@@ -3,9 +3,9 @@
 using UnrealBuildTool;
 using System.IO;
 
-public class MetaHumanNetworkLiveLinkSource : ModuleRules
+public class LiveLinkFaceSource : ModuleRules
 {
-	public MetaHumanNetworkLiveLinkSource(ReadOnlyTargetRules Target) : base(Target)
+	public LiveLinkFaceSource(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDependencyModuleNames.AddRange(
 			new string[]

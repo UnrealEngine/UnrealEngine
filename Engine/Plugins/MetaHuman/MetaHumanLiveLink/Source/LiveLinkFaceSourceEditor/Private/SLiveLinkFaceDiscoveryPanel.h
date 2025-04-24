@@ -4,7 +4,7 @@
 
 #include "Widgets/SCompoundWidget.h"
 #include "Misc/App.h"
-#include "MetaHumanNetworkDiscovery.h"
+#include "LiveLinkFaceDiscovery.h"
 #include "Brushes/SlateColorBrush.h"
 
 #include "Widgets/Input/SEditableTextBox.h"
@@ -15,18 +15,18 @@ template <typename ItemType> class SListView;
 class ITableRow;
 class STableViewBase;
 
-using FDiscoveryResultPtr = TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer, ESPMode::ThreadSafe>;
+using FDiscoveryResultPtr = TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer, ESPMode::ThreadSafe>;
 
-DECLARE_DELEGATE_TwoParams(FOnMetaHumanNetworkServerSelected, FString Address, uint16 Port);
+DECLARE_DELEGATE_TwoParams(FOnLiveLinkFaceServerSelected, FString Address, uint16 Port);
 
-class SMetaHumanNetworkLiveLinkSourceDiscoveryPanel : public SCompoundWidget
+class SLiveLinkFaceDiscoveryPanel : public SCompoundWidget
 {
-	SLATE_BEGIN_ARGS(SMetaHumanNetworkLiveLinkSourceDiscoveryPanel) {}
-		SLATE_EVENT(FOnMetaHumanNetworkServerSelected, OnServerSingleClicked)
-		SLATE_EVENT(FOnMetaHumanNetworkServerSelected, OnServerDoubleClicked)
+	SLATE_BEGIN_ARGS(SLiveLinkFaceDiscoveryPanel) {}
+		SLATE_EVENT(FOnLiveLinkFaceServerSelected, OnServerSingleClicked)
+		SLATE_EVENT(FOnLiveLinkFaceServerSelected, OnServerDoubleClicked)
 	SLATE_END_ARGS()
 
-	SMetaHumanNetworkLiveLinkSourceDiscoveryPanel();
+	SLiveLinkFaceDiscoveryPanel();
 
 	void Construct(const FArguments& Args);
 
@@ -45,16 +45,16 @@ private:
 	FSlateColorBrush DiscoveryListBorderBrush;
 	
 	/** The widgets displayed in the list. */
-	TSharedPtr<SListView<TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>>> ListView;
+	TSharedPtr<SListView<TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>>> ListView;
 
 	/** The servers displayed by the list. */
-	TArray<TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>> Servers;
+	TArray<TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>> Servers;
 
 	/** A server in the list was single-clicked. */
-	FOnMetaHumanNetworkServerSelected OnServerSingleClicked;
+	FOnLiveLinkFaceServerSelected OnServerSingleClicked;
 
 	/** A server in the list was double-clicked. */
-	FOnMetaHumanNetworkServerSelected OnServerDoubleClicked;
+	FOnLiveLinkFaceServerSelected OnServerDoubleClicked;
 	
-	TSharedPtr<FMetaHumanNetworkDiscovery> Discovery;
+	TSharedPtr<FLiveLinkFaceDiscovery> Discovery;
 };

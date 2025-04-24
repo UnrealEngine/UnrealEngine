@@ -1,20 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanNetworkDiscovery.h"
+#include "LiveLinkFaceDiscovery.h"
 
 #include "Control/ControlMessenger.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanNetworkDiscovery"
+#define LOCTEXT_NAMESPACE "LiveLinkFaceDiscovery"
 
 
-void FMetaHumanNetworkDiscovery::Start()
+void FLiveLinkFaceDiscovery::Start()
 {
 	using namespace UE::CaptureManager;
 
 	Discovery.SetResponseHandler(
 		FDiscoveryMessenger::FOnResponseArrived::CreateLambda([WeakDiscovery(AsWeak())](FString InServerIp, UE::CaptureManager::FDiscoveryResponse InResponse)
 			{
-				if (TSharedPtr<FMetaHumanNetworkDiscovery> SharedPtrDiscovery = WeakDiscovery.Pin())
+				if (TSharedPtr<FLiveLinkFaceDiscovery> SharedPtrDiscovery = WeakDiscovery.Pin())
 				{
 					SharedPtrDiscovery->OnResponse(SharedPtrDiscovery, InServerIp, InResponse);
 				}
@@ -22,7 +22,7 @@ void FMetaHumanNetworkDiscovery::Start()
 			}));
 	Discovery.SetNotifyHandler(FDiscoveryMessenger::FOnNotifyArrived::CreateLambda([WeakDiscovery(AsWeak())](FString InServerIp, UE::CaptureManager::FDiscoveryNotify InNotification)
 		{
-			if (TSharedPtr<FMetaHumanNetworkDiscovery> SharedPtrDiscovery = WeakDiscovery.Pin())
+			if (TSharedPtr<FLiveLinkFaceDiscovery> SharedPtrDiscovery = WeakDiscovery.Pin())
 			{
 				SharedPtrDiscovery->OnNotify(SharedPtrDiscovery, InServerIp, InNotification);
 			}
@@ -30,14 +30,14 @@ void FMetaHumanNetworkDiscovery::Start()
 	Discovery.Start();
 }
 
-void FMetaHumanNetworkDiscovery::Stop()
+void FLiveLinkFaceDiscovery::Stop()
 {
 	Discovery.SetResponseHandler(nullptr);
 	Discovery.SetNotifyHandler(nullptr);
 	Discovery.Stop();
 }
 
-void FMetaHumanNetworkDiscovery::SendDiscoveryRequest()
+void FLiveLinkFaceDiscovery::SendDiscoveryRequest()
 {
 	FScopeLock Lock(&Mutex);
 	DiscoveredServers.Empty();
@@ -45,12 +45,12 @@ void FMetaHumanNetworkDiscovery::SendDiscoveryRequest()
 	Discovery.SendMulticastRequest();
 }
 
-void FMetaHumanNetworkDiscovery::SetNotificationHandler(FOnMetaHumanNetworkDiscoveryEvent InOnDiscoveryEventHandler)
+void FLiveLinkFaceDiscovery::SetNotificationHandler(FOnLiveLinkFaceDiscoveryEvent InOnDiscoveryEventHandler)
 {
 	OnDiscoveryEventHandler = MoveTemp(InOnDiscoveryEventHandler);
 }
 
-TArray<FMetaHumanNetworkDiscovery::FDiscoveredServer> FMetaHumanNetworkDiscovery::GetDiscoveredServers() const
+TArray<FLiveLinkFaceDiscovery::FDiscoveredServer> FLiveLinkFaceDiscovery::GetDiscoveredServers() const
 {
 	TArray<FDiscoveredServer> Servers;
 	FScopeLock Lock(&Mutex);
@@ -58,7 +58,7 @@ TArray<FMetaHumanNetworkDiscovery::FDiscoveredServer> FMetaHumanNetworkDiscovery
 	return Servers;
 }
 
-void FMetaHumanNetworkDiscovery::OnNotify(TSharedPtr<FMetaHumanNetworkDiscovery> ThisDiscovery, FString InServerIp, UE::CaptureManager::FDiscoveryNotify InNotification)
+void FLiveLinkFaceDiscovery::OnNotify(TSharedPtr<FLiveLinkFaceDiscovery> ThisDiscovery, FString InServerIp, UE::CaptureManager::FDiscoveryNotify InNotification)
 {
 	using namespace UE::CaptureManager;
 
@@ -76,7 +76,7 @@ void FMetaHumanNetworkDiscovery::OnNotify(TSharedPtr<FMetaHumanNetworkDiscovery>
 	}
 }
 
-void FMetaHumanNetworkDiscovery::OnResponse(TSharedPtr<FMetaHumanNetworkDiscovery> ThisDiscovery, FString InServerIp, UE::CaptureManager::FDiscoveryResponse InResponse)
+void FLiveLinkFaceDiscovery::OnResponse(TSharedPtr<FLiveLinkFaceDiscovery> ThisDiscovery, FString InServerIp, UE::CaptureManager::FDiscoveryResponse InResponse)
 {
 	using namespace UE::CaptureManager;
 
@@ -87,7 +87,7 @@ void FMetaHumanNetworkDiscovery::OnResponse(TSharedPtr<FMetaHumanNetworkDiscover
 	AddDiscoveredServer(ServerId, InServerIp, ControlPort);
 }
 
-void FMetaHumanNetworkDiscovery::AddDiscoveredServer(FString InServerId, FString InServerIp, uint16 InControlPort)
+void FLiveLinkFaceDiscovery::AddDiscoveredServer(FString InServerId, FString InServerIp, uint16 InControlPort)
 {
 	GetServerName(InServerId, InServerIp, InControlPort);
 
@@ -100,7 +100,7 @@ void FMetaHumanNetworkDiscovery::AddDiscoveredServer(FString InServerId, FString
 	OnDiscoveryEventHandler.ExecuteIfBound(DiscoveryEventType::CameOnline, MoveTemp(DiscoveredServer));
 }
 
-void FMetaHumanNetworkDiscovery::RemoveServer(FString InServerId)
+void FLiveLinkFaceDiscovery::RemoveServer(FString InServerId)
 {
 	FDiscoveredServer Server;
 
@@ -114,7 +114,7 @@ void FMetaHumanNetworkDiscovery::RemoveServer(FString InServerId)
 	}
 }
 
-void FMetaHumanNetworkDiscovery::GetServerName(const FString& InServerId, const FString& InServerIp, uint16 InControlPort)
+void FLiveLinkFaceDiscovery::GetServerName(const FString& InServerId, const FString& InServerIp, uint16 InControlPort)
 {
 	using namespace UE::CaptureManager;
 
@@ -126,7 +126,7 @@ void FMetaHumanNetworkDiscovery::GetServerName(const FString& InServerId, const 
 			{
 				if (InResult.IsValid())
 				{
-					if (TSharedPtr<FMetaHumanNetworkDiscovery> SharedPtrDiscovery = WeakDiscovery.Pin())
+					if (TSharedPtr<FLiveLinkFaceDiscovery> SharedPtrDiscovery = WeakDiscovery.Pin())
 					{
 						FScopeLock Lock(&SharedPtrDiscovery->Mutex);
 						FDiscoveredServer& ServerRef = SharedPtrDiscovery->DiscoveredServers[InServerId];

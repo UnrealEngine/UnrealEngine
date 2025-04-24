@@ -9,7 +9,9 @@ namespace UE::CaptureManager
 	class FControlMessenger;
 }
 
-class FMetaHumanNetworkLiveLinkSourceControl : public FRunnable
+DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkFaceControl, Log, All)
+
+class FLiveLinkFaceControl : public FRunnable
 {
 public:
 
@@ -41,8 +43,8 @@ public:
 	DECLARE_DELEGATE_RetVal_OneParam(const FRemoteSubject, FOnSelectRemoteSubject, const FRemoteSubjects&);
 	DECLARE_DELEGATE_OneParam(FOnStreamingStarted, const FRemoteSubject&);
 	
-	FMetaHumanNetworkLiveLinkSourceControl(FGuid InSourceGuid, FString InControlHost, uint16 InControlPort, uint16 InStreamPort, FOnSelectRemoteSubject InOnSelectRemoteSubject, FOnStreamingStarted InOnStreamingStarted);
-	~FMetaHumanNetworkLiveLinkSourceControl();
+	FLiveLinkFaceControl(FGuid InSourceGuid, FString InControlHost, uint16 InControlPort, uint16 InStreamPort, FOnSelectRemoteSubject InOnSelectRemoteSubject, FOnStreamingStarted InOnStreamingStarted);
+	~FLiveLinkFaceControl();
 
 	void Start();
 	

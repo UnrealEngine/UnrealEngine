@@ -6,9 +6,9 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "IDetailCustomization.h"
 
-class UMetaHumanNetworkLiveLinkSourceSettings;
+class ULiveLinkFaceSourceSettings;
 
-class FMetaHumanNetworkLiveLinkSourceCustomization : public IDetailCustomization
+class FLiveLinkFaceSourceCustomization : public IDetailCustomization
 {
 public:
 
@@ -28,6 +28,6 @@ private:
 	TSharedPtr<SNumericEntryBox<uint16>> PortEntryBox;
 	TSharedPtr<SEditableTextBox> SubjectNameTextBox;
 	
-	bool Validate(const UMetaHumanNetworkLiveLinkSourceSettings* InSettings);
+	bool Validate(const ULiveLinkFaceSourceSettings* InSettings);
 
 };

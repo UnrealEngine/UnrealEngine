@@ -4,9 +4,9 @@
 
 #include "Modules/ModuleManager.h"
 
-class FMetaHumanNetworkDiscovery;
+class FLiveLinkFaceDiscovery;
 
-class FMetaHumanNetworkLiveLinkSourceEditorModule : public IModuleInterface
+class FLiveLinkFaceSourceEditorModule : public IModuleInterface
 {
 public:
 
@@ -17,10 +17,10 @@ public:
 	/** StaticClass is not safe on shutdown, so we cache the name, and use this to unregister on shut down */
 	TArray<FName> ClassesToUnregisterOnShutdown;
 
-	TSharedRef<FMetaHumanNetworkDiscovery> GetDiscovery();
+	TSharedRef<FLiveLinkFaceDiscovery> GetDiscovery();
 private:
 	
-	TSharedPtr<FMetaHumanNetworkDiscovery> Discovery;
+	TSharedPtr<FLiveLinkFaceDiscovery> Discovery;
 
 	void PostEngineInit();
 	void EnginePreExit();

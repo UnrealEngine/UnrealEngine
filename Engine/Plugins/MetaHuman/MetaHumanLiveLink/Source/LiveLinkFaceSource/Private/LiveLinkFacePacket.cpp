@@ -1,8 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanNetworkLiveLinkSourcePacket.h"
+#include "LiveLinkFacePacket.h"
 
-bool FMetaHumanNetworkLiveLinkSourcePacket::Read(const FArrayReaderPtr& InPayloadPtr)
+bool FLiveLinkFacePacket::Read(const FArrayReaderPtr& InPayloadPtr)
 {
 	FArrayReader& Payload = *InPayloadPtr;
 	
@@ -25,32 +25,32 @@ bool FMetaHumanNetworkLiveLinkSourcePacket::Read(const FArrayReaderPtr& InPayloa
 	return !Payload.IsError();
 }
 
-uint16 FMetaHumanNetworkLiveLinkSourcePacket::GetVersion() const
+uint16 FLiveLinkFacePacket::GetVersion() const
 {
 	return Version;
 }
 
-FString FMetaHumanNetworkLiveLinkSourcePacket::GetSubjectId() const
+FString FLiveLinkFacePacket::GetSubjectId() const
 {
 	return SubjectId;
 }
 
-FQualifiedFrameTime FMetaHumanNetworkLiveLinkSourcePacket::GetQualifiedFrameTime() const
+FQualifiedFrameTime FLiveLinkFacePacket::GetQualifiedFrameTime() const
 {
 	return QualifiedFrameTime;
 }
 
-const TArray<uint16>& FMetaHumanNetworkLiveLinkSourcePacket::GetControlValues() const
+const TArray<uint16>& FLiveLinkFacePacket::GetControlValues() const
 {
 	return ControlValues;
 }
 
-const TArray<float>& FMetaHumanNetworkLiveLinkSourcePacket::GetHeadPose() const
+const TArray<float>& FLiveLinkFacePacket::GetHeadPose() const
 {
 	return HeadPose;
 }
 
-TArray<uint8> FMetaHumanNetworkLiveLinkSourcePacket::ReadData(FArrayReader& InArrayReader, const uint32 InLen)
+TArray<uint8> FLiveLinkFacePacket::ReadData(FArrayReader& InArrayReader, const uint32 InLen)
 {
 	TArray<uint8> DataArray;
 	DataArray.SetNumUninitialized(InLen);
@@ -58,19 +58,19 @@ TArray<uint8> FMetaHumanNetworkLiveLinkSourcePacket::ReadData(FArrayReader& InAr
 	return DataArray;
 }
 
-FString FMetaHumanNetworkLiveLinkSourcePacket::ReadString(FArrayReader& InArrayReader, const uint32 InLen)
+FString FLiveLinkFacePacket::ReadString(FArrayReader& InArrayReader, const uint32 InLen)
 {
 	TArray<uint8> Data = ReadData(InArrayReader, InLen);
 	return FString(StringCast<TCHAR>((const UTF8CHAR*)Data.GetData(), Data.Num()));
 }
 
-FName FMetaHumanNetworkLiveLinkSourcePacket::ReadName(FArrayReader& InArrayReader, const uint32 InLen)
+FName FLiveLinkFacePacket::ReadName(FArrayReader& InArrayReader, const uint32 InLen)
 {
 	FString String = ReadString(InArrayReader, InLen);
 	return FName(String);
 }
 
-FQualifiedFrameTime FMetaHumanNetworkLiveLinkSourcePacket::ReadQualifiedFrameTime(FArrayReader& InArrayReader)
+FQualifiedFrameTime FLiveLinkFacePacket::ReadQualifiedFrameTime(FArrayReader& InArrayReader)
 {
 	int32 FrameNumber;
 	float SubFrame;
@@ -87,7 +87,7 @@ FQualifiedFrameTime FMetaHumanNetworkLiveLinkSourcePacket::ReadQualifiedFrameTim
 	return FQualifiedFrameTime(FrameTime, FrameRate);
 }
 
-void FMetaHumanNetworkLiveLinkSourcePacket::ReadControlValues(FArrayReader& InArrayReader, TArray<uint16>& OutControlValues)
+void FLiveLinkFacePacket::ReadControlValues(FArrayReader& InArrayReader, TArray<uint16>& OutControlValues)
 {
 	uint16 ControlValuesCount;
 	InArrayReader << ControlValuesCount;
@@ -99,7 +99,7 @@ void FMetaHumanNetworkLiveLinkSourcePacket::ReadControlValues(FArrayReader& InAr
 	}
 }
 
-void FMetaHumanNetworkLiveLinkSourcePacket::ReadHeadPose(FArrayReader& InArrayReader, TArray<float>& OutHeadPose)
+void FLiveLinkFacePacket::ReadHeadPose(FArrayReader& InArrayReader, TArray<float>& OutHeadPose)
 {
 	OutHeadPose.SetNumUninitialized(HeadPoseValueCount);
 	for (int32 Index = 0; Index < HeadPoseValueCount; ++Index)

@@ -5,24 +5,24 @@
 #include "ILiveLinkClient.h"
 #include "ILiveLinkSource.h"
 
-#include "MetaHumanNetworkLiveLinkSourceControl.h"
-#include "MetaHumanNetworkLiveLinkSourceSettings.h"
+#include "LiveLinkFaceControl.h"
+#include "LiveLinkFaceSourceSettings.h"
 #include "Common/UdpSocketReceiver.h"
 
-class FMetaHumanNetworkLiveLinkSourcePacket;
-class FMetaHumanNetworkLiveLinkSourceControl;
+class FLiveLinkFacePacket;
+class FLiveLinkFaceControl;
 class FSocketDeleter;
 class ILiveLinkClient;
 class FUdpSocketReceiver;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogMetaHumanNetworkLiveLinkSource, Log, All)
+DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkFaceSource, Log, All)
 
-class FMetaHumanNetworkLiveLinkSource : public ILiveLinkSource, public TSharedFromThis<FMetaHumanNetworkLiveLinkSource>
+class FLiveLinkFaceSource : public ILiveLinkSource, public TSharedFromThis<FLiveLinkFaceSource>
 {
 public:
 
-	FMetaHumanNetworkLiveLinkSource(const FString& InConnectionString);
-	virtual ~FMetaHumanNetworkLiveLinkSource() override;
+	FLiveLinkFaceSource(const FString& InConnectionString);
+	virtual ~FLiveLinkFaceSource() override;
 
 	// ~ILiveLinkSource Interface
 	
@@ -37,7 +37,7 @@ public:
 
 	// ~ILiveLinkSource Interface
 
-	void Connect(const UMetaHumanNetworkLiveLinkSourceSettings* Settings);
+	void Connect(const ULiveLinkFaceSourceSettings* InSettings);
 	
 	void Stop();
 
@@ -52,25 +52,25 @@ private:
 
 	FString CustomSubjectName;
 
-	/** The current status of the network live link source **/
+	/** The current status of the Live Link source **/
 	EStatus Status;
 
 	/** The connection string passed to the source on construction **/
 	const FString ConnectionString;
 
 	/** The Control instance used to interact with a remote streaming device */
-	TUniquePtr<FMetaHumanNetworkLiveLinkSourceControl> Control;
+	TUniquePtr<FLiveLinkFaceControl> Control;
 
 	/** The scaling factor to apply when converting uInt16 control values to float **/
 	const float ControlValueScalingFactor;
 	
-	/** The live link client used to push live link data to the editor */
+	/** The client used to push Live Link data to the editor */
 	ILiveLinkClient* LiveLinkClient = nullptr;
 
 	/** The GUID of the Live Link Source */
 	FGuid SourceGuid;
 
-	TSharedPtr<FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject> RemoteSubject;
+	TSharedPtr<FLiveLinkFaceControl::FRemoteSubject> RemoteSubject;
 	
 	/** The socket used for receiving multicast UDP packets **/
 	TUniquePtr<FSocket, FSocketDeleter> UdpSocket;
@@ -81,10 +81,10 @@ private:
 	bool InitUdpReceiver();
 	
 	void OnDataReceived(const FArrayReaderPtr& InPayload, const FIPv4Endpoint& InEndpoint);
-	const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject OnSelectRemoteSubject(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubjects& InRemoteSubjects);
-	void OnStreamingStarted(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject& InRemoteSubject);
+	const FLiveLinkFaceControl::FRemoteSubject OnSelectRemoteSubject(const FLiveLinkFaceControl::FRemoteSubjects& InRemoteSubjects);
+	void OnStreamingStarted(const FLiveLinkFaceControl::FRemoteSubject& InRemoteSubject);
 	
-	void ProcessPacket(const FMetaHumanNetworkLiveLinkSourcePacket &InPacket);
+	void ProcessPacket(const FLiveLinkFacePacket &InPacket);
 	void PopulatePropertyValues(const TArray<uint16>& InControlValues, TArray<float>& OutPropertyValues);
 
 	TArray<FLiveLinkSubjectKey> GetSubjects() const;

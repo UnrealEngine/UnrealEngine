@@ -4,10 +4,10 @@
 
 #include "MetaHumanLiveLinkSubjectSettings.h"
 
-#include "MetaHumanNetworkLiveLinkSubjectSettings.generated.h"
+#include "LiveLinkFaceSubjectSettings.generated.h"
 
 UCLASS()
-class UMetaHumanNetworkLiveLinkSubjectSettings : public UMetaHumanLiveLinkSubjectSettings
+class ULiveLinkFaceSubjectSettings : public UMetaHumanLiveLinkSubjectSettings
 {
 public:
 

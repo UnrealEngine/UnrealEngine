@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SMetaHumanNetworkLiveLinkSourceDiscoveryPanel.h"
+#include "SLiveLinkFaceDiscoveryPanel.h"
 
-#include "MetaHumanNetworkLiveLinkSourceEditorModule.h"
+#include "LiveLinkFaceSourceEditorModule.h"
 
 #include "DetailLayoutBuilder.h"
 
 #include "Widgets/Views/SListView.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanNetworkLiveLinkSourceDiscoveryPanel"
+#define LOCTEXT_NAMESPACE "LiveLinkFaceDiscoveryPanel"
 
 namespace ServerPollUI
 {
@@ -19,7 +19,7 @@ namespace ServerPollUI
 
 namespace
 {
-	bool operator==(const FMetaHumanNetworkDiscovery::FDiscoveredServer& InLHS, const FMetaHumanNetworkDiscovery::FDiscoveredServer& InRHS)
+	bool operator==(const FLiveLinkFaceDiscovery::FDiscoveredServer& InLHS, const FLiveLinkFaceDiscovery::FDiscoveredServer& InRHS)
 	{
 		return InLHS.Id == InRHS.Id;
 	}
@@ -75,20 +75,20 @@ private:
 	FDiscoveryResultPtr PollResultPtr;
 };
 
-SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::SMetaHumanNetworkLiveLinkSourceDiscoveryPanel()
+SLiveLinkFaceDiscoveryPanel::SLiveLinkFaceDiscoveryPanel()
 : DiscoveryListBorderBrush(FSlateColorBrush(FSlateColor::UseForeground()))
 {
-	FMetaHumanNetworkLiveLinkSourceEditorModule& Module = FModuleManager::LoadModuleChecked<FMetaHumanNetworkLiveLinkSourceEditorModule>(TEXT("MetaHumanNetworkLiveLinkSourceEditor"));
+	FLiveLinkFaceSourceEditorModule& Module = FModuleManager::LoadModuleChecked<FLiveLinkFaceSourceEditorModule>(TEXT("LiveLinkFaceSourceEditor"));
 	Discovery = Module.GetDiscovery();
 }
 
-void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Construct(const FArguments& Args)
+void SLiveLinkFaceDiscoveryPanel::Construct(const FArguments& Args)
 {
 	OnServerSingleClicked = Args._OnServerSingleClicked;
 	OnServerDoubleClicked = Args._OnServerDoubleClicked;
 
 	Discovery->SetNotificationHandler(
-		FMetaHumanNetworkDiscovery::FOnMetaHumanNetworkDiscoveryEvent::CreateLambda([this](FMetaHumanNetworkDiscovery::DiscoveryEventType EventType, FMetaHumanNetworkDiscovery::FDiscoveredServer Server)
+		FLiveLinkFaceDiscovery::FOnLiveLinkFaceDiscoveryEvent::CreateLambda([this](FLiveLinkFaceDiscovery::DiscoveryEventType EventType, FLiveLinkFaceDiscovery::FDiscoveredServer Server)
 		{
 			bShouldRefreshUI = true;
 		})
@@ -101,21 +101,21 @@ void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Construct(const FArguments& 
 		.MinDesiredHeight(58.0f)
 		.MaxDesiredHeight(140.0f)
 		[
-			SAssignNew(ListView, SListView<TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>>)
+			SAssignNew(ListView, SListView<TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>>)
 			.ListItemsSource(&Servers)
 			.SelectionMode(ESelectionMode::SingleToggle)
-			.OnGenerateRow_Lambda([](const TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>& Server, const TSharedRef<STableViewBase>& OwnerTable)
+			.OnGenerateRow_Lambda([](const TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>& Server, const TSharedRef<STableViewBase>& OwnerTable)
 			{
 				return SNew(SProviderPollRow, OwnerTable).PollResultPtr(Server);
 			})
-			.OnSelectionChanged_Lambda([this](TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer> Server, ESelectInfo::Type SelectionType)
+			.OnSelectionChanged_Lambda([this](TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer> Server, ESelectInfo::Type SelectionType)
 			{
 				if (Server)
 				{
 					OnServerSingleClicked.ExecuteIfBound(Server->Ip, Server->ControlPort);
 				}
 			})
-			.OnMouseButtonDoubleClick_Lambda([this](TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer> Server)
+			.OnMouseButtonDoubleClick_Lambda([this](TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer> Server)
 			{
 				if (Server)
 				{
@@ -154,7 +154,7 @@ void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Construct(const FArguments& 
 	];
 }
 
-void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+void SLiveLinkFaceDiscoveryPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	if (InCurrentTime - LastDiscoveryRequest > DiscoveryPeriod)
 	{
@@ -182,14 +182,14 @@ void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Tick(const FGeometry& Allott
 
 		Servers.Empty();
 
-		TArray<FMetaHumanNetworkDiscovery::FDiscoveredServer> DiscoveredServers = Discovery->GetDiscoveredServers();
-		for (const FMetaHumanNetworkDiscovery::FDiscoveredServer& Server : DiscoveredServers)
+		TArray<FLiveLinkFaceDiscovery::FDiscoveredServer> DiscoveredServers = Discovery->GetDiscoveredServers();
+		for (const FLiveLinkFaceDiscovery::FDiscoveredServer& Server : DiscoveredServers)
 		{
-			Servers.Add(MakeShared<FMetaHumanNetworkDiscovery::FDiscoveredServer>(Server));
+			Servers.Add(MakeShared<FLiveLinkFaceDiscovery::FDiscoveredServer>(Server));
 		}
 
 		// Sort the servers in the list by device name then id for consistent ordering
-		Servers.Sort([](const TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>& Server1, const TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>& Server2)
+		Servers.Sort([](const TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>& Server1, const TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>& Server2)
 		{
 			if (Server1->Name == Server2->Name)
 			{

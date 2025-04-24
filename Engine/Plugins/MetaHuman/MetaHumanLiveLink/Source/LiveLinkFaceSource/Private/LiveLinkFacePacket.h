@@ -5,7 +5,7 @@
 #include "Common/UdpSocketReceiver.h"
 #include "Misc/QualifiedFrameTime.h"
 
-class FMetaHumanNetworkLiveLinkSourcePacket
+class FLiveLinkFacePacket
 {
 public:
 	static constexpr int32 HeadPoseValueCount = 6;

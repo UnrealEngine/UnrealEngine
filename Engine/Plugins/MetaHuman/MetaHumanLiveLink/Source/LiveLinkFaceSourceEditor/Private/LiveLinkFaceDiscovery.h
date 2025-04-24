@@ -4,7 +4,7 @@
 
 #include "Discovery/DiscoveryMessenger.h"
 
-class FMetaHumanNetworkDiscovery: public TSharedFromThis<FMetaHumanNetworkDiscovery>
+class FLiveLinkFaceDiscovery: public TSharedFromThis<FLiveLinkFaceDiscovery>
 {
 public:
 	struct FDiscoveredServer
@@ -21,7 +21,7 @@ public:
 		GoingOffline
 	};
 	
-	DECLARE_DELEGATE_TwoParams(FOnMetaHumanNetworkDiscoveryEvent, DiscoveryEventType EventType, FDiscoveredServer DiscoveryResult);
+	DECLARE_DELEGATE_TwoParams(FOnLiveLinkFaceDiscoveryEvent, DiscoveryEventType EventType, FDiscoveredServer DiscoveryResult);
 
 public:
 	void Start();
@@ -29,14 +29,14 @@ public:
 
 	void SendDiscoveryRequest();
 
-	void SetNotificationHandler(FOnMetaHumanNetworkDiscoveryEvent InOnDiscoveryEventHandler);
+	void SetNotificationHandler(FOnLiveLinkFaceDiscoveryEvent InOnDiscoveryEventHandler);
 
 	TArray<FDiscoveredServer> GetDiscoveredServers() const;
 
 private:
-	void OnNotify(TSharedPtr<FMetaHumanNetworkDiscovery> Discovery, FString InServerIp, UE::CaptureManager::FDiscoveryNotify InNotification);
+	void OnNotify(TSharedPtr<FLiveLinkFaceDiscovery> Discovery, FString InServerIp, UE::CaptureManager::FDiscoveryNotify InNotification);
 	
-	void OnResponse(TSharedPtr<FMetaHumanNetworkDiscovery> Discovery, FString InServerIp, UE::CaptureManager::FDiscoveryResponse InResponse);
+	void OnResponse(TSharedPtr<FLiveLinkFaceDiscovery> Discovery, FString InServerIp, UE::CaptureManager::FDiscoveryResponse InResponse);
 
 	void AddDiscoveredServer(FString InServerId, FString InServerIp, uint16 InControlPort);
 	void RemoveServer(FString InServerId);
@@ -50,5 +50,5 @@ private:
 	
 	TMap<FString, FDiscoveredServer> DiscoveredServers;
 
-	FOnMetaHumanNetworkDiscoveryEvent OnDiscoveryEventHandler;
+	FOnLiveLinkFaceDiscoveryEvent OnDiscoveryEventHandler;
 };

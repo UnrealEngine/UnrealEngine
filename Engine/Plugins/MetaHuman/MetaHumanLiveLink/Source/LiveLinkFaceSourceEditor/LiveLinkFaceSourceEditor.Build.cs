@@ -3,9 +3,9 @@
 using UnrealBuildTool;
 using UnrealBuildTool.Rules;
 
-public class MetaHumanNetworkLiveLinkSourceEditor : ModuleRules
+public class LiveLinkFaceSourceEditor : ModuleRules
 {
-	public MetaHumanNetworkLiveLinkSourceEditor(ReadOnlyTargetRules Target) : base(Target)
+	public LiveLinkFaceSourceEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 	
@@ -21,7 +21,7 @@ public class MetaHumanNetworkLiveLinkSourceEditor : ModuleRules
 			"SlateCore",
 			"InputCore",
 			"Sockets",
-			"MetaHumanNetworkLiveLinkSource",
+			"LiveLinkFaceSource",
 			"CaptureProtocolStack",
 			"CaptureUtils"
 		});

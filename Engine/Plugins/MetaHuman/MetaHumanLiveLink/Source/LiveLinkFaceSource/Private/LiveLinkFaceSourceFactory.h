@@ -4,12 +4,12 @@
 
 #include "ILiveLinkSource.h"
 
-#include "MetaHumanNetworkLiveLinkSourceFactory.generated.h"
+#include "LiveLinkFaceSourceFactory.generated.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogMetaHumanNetworkLiveLinkSourceFactory, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkFaceSourceFactory, Log, All);
 
 UCLASS()
-class UMetaHumanNetworkLiveLinkSourceFactory : public ULiveLinkSourceFactory
+class ULiveLinkFaceSourceFactory : public ULiveLinkSourceFactory
 {
 public:
 	GENERATED_BODY()

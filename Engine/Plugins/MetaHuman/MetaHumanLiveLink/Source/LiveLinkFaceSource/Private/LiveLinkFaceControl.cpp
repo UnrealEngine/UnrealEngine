@@ -1,15 +1,17 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanNetworkLiveLinkSourceControl.h"
+#include "LiveLinkFaceControl.h"
 
-#include "MetaHumanNetworkLiveLinkSource.h"
+#include "LiveLinkFaceSource.h"
 #include "Control/ControlMessenger.h"
 
 using namespace UE::CaptureManager;
 
-#define LOCTEXT_NAMESPACE "MetaHumanNetworkLiveLinkSourceControl"
+DEFINE_LOG_CATEGORY(LogLiveLinkFaceControl);
 
-FMetaHumanNetworkLiveLinkSourceControl::FMetaHumanNetworkLiveLinkSourceControl(FGuid InSourceGuid, FString InControlHost, const uint16 InControlPort, const uint16 InStreamPort, FOnSelectRemoteSubject InOnSelectRemoteSubject, FOnStreamingStarted InOnStreamingStarted)
+#define LOCTEXT_NAMESPACE "LiveLinkFaceControl"
+
+FLiveLinkFaceControl::FLiveLinkFaceControl(FGuid InSourceGuid, FString InControlHost, const uint16 InControlPort, const uint16 InStreamPort, FOnSelectRemoteSubject InOnSelectRemoteSubject, FOnStreamingStarted InOnStreamingStarted)
 	: bIsConnected(false)
 	, bStopping(false)
 	, ControlMessenger(MakeUnique<FControlMessenger>())
@@ -21,10 +23,10 @@ FMetaHumanNetworkLiveLinkSourceControl::FMetaHumanNetworkLiveLinkSourceControl(F
 	, SelectRemoteSubjectDelegate(MoveTemp(InOnSelectRemoteSubject))
 	, StreamingStartedDelegate(MoveTemp(InOnStreamingStarted))
 {
-	ControlMessenger->RegisterDisconnectHandler(FControlMessenger::FOnDisconnect::CreateRaw(this, &FMetaHumanNetworkLiveLinkSourceControl::OnDisconnect));
+	ControlMessenger->RegisterDisconnectHandler(FControlMessenger::FOnDisconnect::CreateRaw(this, &FLiveLinkFaceControl::OnDisconnect));
 }
 
-FMetaHumanNetworkLiveLinkSourceControl::~FMetaHumanNetworkLiveLinkSourceControl()
+FLiveLinkFaceControl::~FLiveLinkFaceControl()
 {
 	if (Thread.IsValid())
 	{
@@ -33,35 +35,35 @@ FMetaHumanNetworkLiveLinkSourceControl::~FMetaHumanNetworkLiveLinkSourceControl(
 	}
 }
 
-void FMetaHumanNetworkLiveLinkSourceControl::Start()
+void FLiveLinkFaceControl::Start()
 {
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Starting control thread"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Starting control thread"))
 	bStopping = false;
-	Thread.Reset(FRunnableThread::Create(this, TEXT("MetaHumanNetworkLiveLinkSourceControl"), TPri_Normal));
+	Thread.Reset(FRunnableThread::Create(this, TEXT("LiveLinkFaceControl"), TPri_Normal));
 }
 
-void FMetaHumanNetworkLiveLinkSourceControl::RestartConnection()
+void FLiveLinkFaceControl::RestartConnection()
 {
 	if (bIsConnected)
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Restarting connection"))
+		UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Restarting connection"))
 		StopSession();
 	}
 }
 
-const FText& FMetaHumanNetworkLiveLinkSourceControl::GetServerName()
+const FText& FLiveLinkFaceControl::GetServerName()
 {
 	return ServerName;
 }
 
-void FMetaHumanNetworkLiveLinkSourceControl::Stop()
+void FLiveLinkFaceControl::Stop()
 {
 	bStopping = true;
 }
 
-bool FMetaHumanNetworkLiveLinkSourceControl::StartSession()
+bool FLiveLinkFaceControl::StartSession()
 {
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Connecting to control server"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Connecting to control server"))
 	
 	if (Connect() == false)
 	{
@@ -90,7 +92,7 @@ bool FMetaHumanNetworkLiveLinkSourceControl::StartSession()
 
 	if (!SelectRemoteSubjectDelegate.IsBound())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Select remote subject delegate not bound when starting session"))
+		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Select remote subject delegate not bound when starting session"))
 		return false;
 	}
 
@@ -107,47 +109,47 @@ bool FMetaHumanNetworkLiveLinkSourceControl::StartSession()
 	return true;
 }
 
-void FMetaHumanNetworkLiveLinkSourceControl::StopSession()
+void FLiveLinkFaceControl::StopSession()
 {
 	StopStreaming();
 	StopControlSession();
 	Disconnect();
 }
 
-bool FMetaHumanNetworkLiveLinkSourceControl::Connect()
+bool FLiveLinkFaceControl::Connect()
 {
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Starting Control Messenger"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Starting Control Messenger"))
 
 	TProtocolResult StartResult = ControlMessenger->Start(Host, Port);
 	
 	if (StartResult.HasError())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Error starting control messenger %s"), *StartResult.StealError().GetMessage())
+		UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Error starting control messenger %s"), *StartResult.StealError().GetMessage())
 		return false;
 	}
 
 	return true;
 }
 
-void FMetaHumanNetworkLiveLinkSourceControl::Disconnect()
+void FLiveLinkFaceControl::Disconnect()
 {
 	ControlMessenger->Stop();
 }
 
-uint32 FMetaHumanNetworkLiveLinkSourceControl::Run()
+uint32 FLiveLinkFaceControl::Run()
 {
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Control thread started running. bStopping is: %d"), bStopping)
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Control thread started running. bStopping is: %d"), bStopping)
 	while (!bStopping)
 	{
 		if (!bIsConnected)
 		{
-			UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Control is not connected. Establishing connection to CPS device"))
+			UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Control is not connected. Establishing connection to CPS device"))
 
 			bIsConnected = StartSession();
 
 			if (!bIsConnected)
 			{
-				UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Failed to start streaming session. Retrying in five seconds"))
+				UE_LOG(LogLiveLinkFaceControl, Warning, TEXT("Failed to start streaming session. Retrying in five seconds"))
 
 				double Start = FPlatformTime::Seconds();
 				while (FPlatformTime::Seconds() - Start < 5 && !bStopping)
@@ -165,50 +167,50 @@ uint32 FMetaHumanNetworkLiveLinkSourceControl::Run()
 		StopSession();
 	}
 
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Control thread returning"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Control thread returning"))
 	return 0;
 }
 
-bool FMetaHumanNetworkLiveLinkSourceControl::StartControlSession()
+bool FLiveLinkFaceControl::StartControlSession()
 {
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Starting control session"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Starting control session"))
 	TProtocolResult StartSessionResult = ControlMessenger->StartSession();
 	if (StartSessionResult.HasError())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Error starting control session %s"), *StartSessionResult.StealError().GetMessage());
+		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Error starting control session %s"), *StartSessionResult.StealError().GetMessage());
 		return false;
 	}
 
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Succesfully started control session"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Succesfully started control session"))
 	return true;
 }
 
-bool FMetaHumanNetworkLiveLinkSourceControl::GetControlServerInformation()
+bool FLiveLinkFaceControl::GetControlServerInformation()
 {
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Getting control server information"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Getting control server information"))
 	TProtocolResult GetServerInformationResult = ControlMessenger->GetServerInformation();
 	if (GetServerInformationResult.HasError())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Error getting control server information %s"), *GetServerInformationResult.StealError().GetMessage())
+		UE_LOG(LogLiveLinkFaceControl, Warning, TEXT("Error getting control server information %s"), *GetServerInformationResult.StealError().GetMessage())
 		return false;
 	}
 	FGetServerInformationResponse GetServerInformationResponse = GetServerInformationResult.StealValue();
 	
 	ServerName = FText::FromString(GetServerInformationResponse.GetName());
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Retrieved server name '%s'"), *ServerName.ToString())
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Retrieved server name '%s'"), *ServerName.ToString())
 	
 	return true;
 }
 
-bool FMetaHumanNetworkLiveLinkSourceControl::GetSubjects()
+bool FLiveLinkFaceControl::GetSubjects()
 {
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Getting available streaming subjects from server"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Getting available streaming subjects from server"))
 	const FGetStreamingSubjectsRequest GetStreamingSubjectsRequest;
 	TProtocolResult<FGetStreamingSubjectsResponse> GetSubjectsResult = ControlMessenger->SendRequest(GetStreamingSubjectsRequest);
 
 	if (GetSubjectsResult.HasError())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Error getting streaming subjects %s"), *GetSubjectsResult.StealError().GetMessage());
+		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Error getting streaming subjects %s"), *GetSubjectsResult.StealError().GetMessage());
 		return false;
 	}
 	
@@ -222,7 +224,7 @@ bool FMetaHumanNetworkLiveLinkSourceControl::GetSubjects()
 
 		if (RemoteSubjectId.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Subject.Id can not be an empty string"));
+			UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Subject.Id can not be an empty string"));
 			continue;
 		}
 
@@ -239,7 +241,7 @@ bool FMetaHumanNetworkLiveLinkSourceControl::GetSubjects()
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Animation metadata contains unknown animation type %s"), *AnimationMetadata.Type);
+			UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Animation metadata contains unknown animation type %s"), *AnimationMetadata.Type);
 			continue;
 		}
 		
@@ -255,7 +257,7 @@ bool FMetaHumanNetworkLiveLinkSourceControl::GetSubjects()
 
 	if (NewRemoteSubjects.IsEmpty())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Response to get subjects request contained no valid subjects"));
+		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Response to get subjects request contained no valid subjects"));
 		return false;
 	}
 
@@ -264,9 +266,9 @@ bool FMetaHumanNetworkLiveLinkSourceControl::GetSubjects()
 	return true;
 }
 
-bool FMetaHumanNetworkLiveLinkSourceControl::StartStreaming(const FRemoteSubject& InRemoteSubject)
+bool FLiveLinkFaceControl::StartStreaming(const FRemoteSubject& InRemoteSubject)
 {
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Sending start streaming request to control server"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Sending start streaming request to control server"))
 	TArray<FStartStreamingRequest::FSubject> Subjects;
 	Subjects.Add(FStartStreamingRequest::FSubject(InRemoteSubject.Id, InRemoteSubject.Name));
 	const FStartStreamingRequest StartStreamingRequest(StreamPort,Subjects);
@@ -274,39 +276,39 @@ bool FMetaHumanNetworkLiveLinkSourceControl::StartStreaming(const FRemoteSubject
 
 	if (StartStreamingResult.HasError())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Error starting streaming %s"), *StartStreamingResult.StealError().GetMessage());
+		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Error starting streaming %s"), *StartStreamingResult.StealError().GetMessage());
 		return false;
 	}
 
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Successfully requested streaming from control server"))
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Successfully requested streaming from control server"))
 	return true;
 }
 
-void FMetaHumanNetworkLiveLinkSourceControl::StopStreaming()
+void FLiveLinkFaceControl::StopStreaming()
 {
 	const FStopStreamingRequest StopStreamingRequest;
 	TProtocolResult<FStopStreamingResponse> StopStreamingResponse = ControlMessenger->SendRequest(StopStreamingRequest);
 
 	if (StopStreamingResponse.HasError())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Error sending stop streaming request %s"), *StopStreamingResponse.StealError().GetMessage());
+		UE_LOG(LogLiveLinkFaceControl, Warning, TEXT("Error sending stop streaming request %s"), *StopStreamingResponse.StealError().GetMessage());
 	}
 }
 
-void FMetaHumanNetworkLiveLinkSourceControl::StopControlSession()
+void FLiveLinkFaceControl::StopControlSession()
 {
 	const FStopSessionRequest StopSessionRequest;
 	TProtocolResult<FStopSessionResponse> StopSessionResponse = ControlMessenger->SendRequest(StopSessionRequest);
 
 	if (StopSessionResponse.HasError())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Error stopping control session %s"), *StopSessionResponse.StealError().GetMessage());
+		UE_LOG(LogLiveLinkFaceControl, Warning, TEXT("Error stopping control session %s"), *StopSessionResponse.StealError().GetMessage());
 	}
 }
 
-void FMetaHumanNetworkLiveLinkSourceControl::OnDisconnect(const FString& InCause)
+void FLiveLinkFaceControl::OnDisconnect(const FString& InCause)
 {
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Control messenger disconnected. Cause: %s"), *InCause);
+	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Control messenger disconnected. Cause: %s"), *InCause);
 	bIsConnected = false;
 }
 

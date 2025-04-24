@@ -25,12 +25,12 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "MetaHumanNetworkLiveLinkSource",
+			"Name": "LiveLinkFaceSource",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "MetaHumanNetworkLiveLinkSourceEditor",
+			"Name": "LiveLinkFaceSourceEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},

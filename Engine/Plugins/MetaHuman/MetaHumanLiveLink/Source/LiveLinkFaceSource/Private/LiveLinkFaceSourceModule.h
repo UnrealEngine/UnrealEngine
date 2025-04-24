@@ -4,7 +4,7 @@
 
 #include "Modules/ModuleManager.h"
 
-class FMetaHumanNetworkLiveLinkSourceModule : public IModuleInterface
+class FLiveLinkFaceSourceModule : public IModuleInterface
 {
 public:
 	

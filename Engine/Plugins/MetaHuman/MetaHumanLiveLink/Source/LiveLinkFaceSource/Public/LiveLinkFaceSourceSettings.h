@@ -4,20 +4,20 @@
 
 #include "LiveLinkSourceSettings.h"
 
-#include "MetaHumanNetworkLiveLinkSourceSettings.generated.h"
+#include "LiveLinkFaceSourceSettings.generated.h"
 
-class FMetaHumanNetworkLiveLinkSource;
+class FLiveLinkFaceSource;
 class FRegexPattern;
 
 UCLASS()
-class METAHUMANNETWORKLIVELINKSOURCE_API UMetaHumanNetworkLiveLinkSourceSettings : public ULiveLinkSourceSettings
+class LIVELINKFACESOURCE_API ULiveLinkFaceSourceSettings : public ULiveLinkSourceSettings
 {
 public:
 
 	GENERATED_BODY()
 
 	/** Initialize the source settings with the owning source and a connection string in the format 'ADDRESS:PORT' **/
-	void Init(FMetaHumanNetworkLiveLinkSource* InSource, const FString& InConnectionString);
+	void Init(FLiveLinkFaceSource* InSource, const FString& InConnectionString);
 
 	/** Update the stored address value **/
 	void SetAddress(const FString& InAddress);
@@ -28,7 +28,7 @@ public:
 	/** Update the stored subject name value **/
 	void SetSubjectName(const FString& InSubjectName);
 
-	/** Request the owning live link source to connect to the server **/
+	/** Request the owning Live Link source to connect to the server **/
 	bool RequestConnect();
 
 	/** Check whether the stored address is valid **/
@@ -47,7 +47,7 @@ private:
 
 	static const FRegexPattern IPAddressRegexPattern;
 
-	FMetaHumanNetworkLiveLinkSource* Source = nullptr;
+	FLiveLinkFaceSource* Source = nullptr;
 	FString Address;
 	uint16 Port = 14785;
 	FString SubjectName;

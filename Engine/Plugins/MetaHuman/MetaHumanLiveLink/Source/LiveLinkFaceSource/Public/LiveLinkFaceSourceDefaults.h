@@ -4,12 +4,12 @@
 
 #include "UObject/Object.h"
 
-#include "MetaHumanNetworkLiveLinkSettings.generated.h"
+#include "LiveLinkFaceSourceDefaults.generated.h"
 
 
 
 UCLASS(config = Editor, defaultconfig)
-class METAHUMANNETWORKLIVELINKSOURCE_API UMetaHumanNetworkLiveLinkSettings : public UObject
+class LIVELINKFACESOURCE_API ULiveLinkFaceSourceDefaults : public UObject
 {
 public:
 
