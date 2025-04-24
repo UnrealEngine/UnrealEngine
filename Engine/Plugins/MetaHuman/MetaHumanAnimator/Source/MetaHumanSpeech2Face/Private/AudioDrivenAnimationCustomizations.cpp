@@ -58,4 +58,4 @@ void FAudioSolveOverridesPropertyTypeCustomization::CustomizeChildren(TSharedRef
 }
 } // namespace UE::MetaHuman::Private
 
-#endif WITH_EDITOR
+#endif // WITH_EDITOR
