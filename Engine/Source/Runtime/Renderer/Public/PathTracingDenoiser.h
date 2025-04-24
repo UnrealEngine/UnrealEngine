@@ -97,6 +97,8 @@ public:
 
 	virtual bool NeedTextureCreateExtraFlags() const { return false; }
 
+	virtual bool NeedVarianceTexture() const { return false;}
+
 	/** Adds the necessary passes into RDG for denoising. */
 	virtual FOutputs AddPasses(FRDGBuilder& GraphBuilder, const FSceneView& View, const FInputs& Inputs) const = 0;
 

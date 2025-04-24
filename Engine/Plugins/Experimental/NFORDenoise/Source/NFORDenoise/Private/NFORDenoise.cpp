@@ -186,6 +186,8 @@ public:
 
 	const TCHAR* GetDebugName() const override { return *DebugName; }
 
+	virtual bool NeedVarianceTexture() const override { return true;}
+
 	FOutputs AddPasses(FRDGBuilder& GraphBuilder, const FSceneView& View, const FInputs& Inputs) const override
 	{
 		AddCopyTexturePass(GraphBuilder,Inputs.ColorTex, Inputs.OutputTex);
