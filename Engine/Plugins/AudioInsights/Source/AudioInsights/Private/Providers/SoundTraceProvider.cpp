@@ -154,7 +154,6 @@ namespace UE::Audio::Insights
 	FSoundTraceProvider::FSoundTraceProvider()
 		: TDeviceDataMapTraceProvider<ESoundDashboardEntryType, TSharedPtr<FSoundDashboardEntry>>(GetName_Static())
 	{
-		InitLambdas();
 	}
 
 	FName FSoundTraceProvider::GetName_Static()
@@ -295,10 +294,17 @@ namespace UE::Audio::Insights
 	{
 		// Helper lambdas
 		TSharedPtr<FSoundDashboardEntry> ActiveSoundEntryReturn = nullptr;
-		auto GetActiveSoundEntryFromStartMessage = [this, &ActiveSoundEntryReturn](const FSoundWaveStartMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
+		auto GetActiveSoundEntryFromActiveStartMessage = [this, &ActiveSoundEntryReturn](const FSoundStartMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
 		{
-			GetActiveSoundEntryFromIDs(Msg.ActiveSoundPlayOrder, Msg.DeviceId, ActiveSoundEntryReturn);
+			GetOrCreateActiveSoundEntry(Msg, ActiveSoundEntryReturn);
 			return &ActiveSoundEntryReturn;
+		};
+
+		TSharedPtr<FSoundDashboardEntry> SoundWaveActiveEntryReturn = nullptr;
+		auto GetActiveSoundEntryFromSoundWaveStartMessage = [this, &SoundWaveActiveEntryReturn](const FSoundWaveStartMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
+		{
+			GetActiveSoundEntryFromIDs(Msg.ActiveSoundPlayOrder, Msg.DeviceId, SoundWaveActiveEntryReturn);
+			return &SoundWaveActiveEntryReturn;
 		};
 
 		TSharedPtr<FSoundDashboardEntry> ParamReturn = nullptr;
@@ -316,7 +322,7 @@ namespace UE::Audio::Insights
 		};
 
 		// Process messages
-		ProcessMessageQueue<FSoundStartMessage>(TraceMessages.ActiveSoundStartMessages, GetOrCreateActiveSoundEntry,
+		ProcessMessageQueue<FSoundStartMessage>(TraceMessages.ActiveSoundStartMessages, GetActiveSoundEntryFromActiveStartMessage,
 		[this](const FSoundStartMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			if (OutActiveSoundEntry == nullptr || !OutActiveSoundEntry->IsValid())
@@ -336,7 +342,7 @@ namespace UE::Audio::Insights
 			ActiveSoundEntryRef.EntryType = Msg.EntryType;
 		});
 
-		ProcessMessageQueue<FSoundWaveStartMessage>(TraceMessages.SoundWaveStartMessages, GetActiveSoundEntryFromStartMessage,
+		ProcessMessageQueue<FSoundWaveStartMessage>(TraceMessages.SoundWaveStartMessages, GetActiveSoundEntryFromSoundWaveStartMessage,
 		[this](const FSoundWaveStartMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			if (OutActiveSoundEntry == nullptr || !OutActiveSoundEntry->IsValid())
@@ -533,72 +539,67 @@ namespace UE::Audio::Insights
 		return false;
 	}
 
-	void FSoundTraceProvider::InitLambdas()
+	void FSoundTraceProvider::GetOrCreateActiveSoundEntry(const FSoundStartMessage& Msg, TSharedPtr<FSoundDashboardEntry>& OutReturnedSoundEntry)
 	{
-		GetOrCreateActiveSoundEntry = [this](const FSoundStartMessage& Msg)
+		OutReturnedSoundEntry = nullptr;
+
+		UpdateDeviceEntry(Msg.DeviceId, Msg.EntryType, [this, &OutReturnedSoundEntry, &Msg](TSharedPtr<FSoundDashboardEntry>& CategoryEntry)
 		{
-			TSharedPtr<FSoundDashboardEntry>* ReturnedSoundEntry = nullptr;
-
-			UpdateDeviceEntry(Msg.DeviceId, Msg.EntryType, [this, &ReturnedSoundEntry, &Msg](TSharedPtr<FSoundDashboardEntry>& CategoryEntry)
+			if (!CategoryEntry.IsValid())
 			{
-				if (!CategoryEntry.IsValid())
-				{
-					CategoryEntry = MakeShared<FSoundDashboardEntry>();
-					CategoryEntry->DeviceId = Msg.DeviceId;
-					CategoryEntry->EntryType = Msg.EntryType;
-					CategoryEntry->Name = FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType);
-				}
+				CategoryEntry = MakeShared<FSoundDashboardEntry>();
+				CategoryEntry->DeviceId = Msg.DeviceId;
+				CategoryEntry->EntryType = Msg.EntryType;
+				CategoryEntry->Name = FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType);
+			}
 
-				TSharedPtr<IDashboardDataTreeViewEntry>* SoundEntry = CategoryEntry->Children.FindByPredicate([&Msg](TSharedPtr<IDashboardDataTreeViewEntry> ChildEntry)
+			TSharedPtr<IDashboardDataTreeViewEntry>* SoundEntry = CategoryEntry->Children.FindByPredicate([&Msg](TSharedPtr<IDashboardDataTreeViewEntry> ChildEntry)
 				{
 					FSoundDashboardEntry& NewEntry = FSoundTraceProviderPrivate::CastEntry(*ChildEntry.Get());
 					return NewEntry.PlayOrder == Msg.PlayOrder;
 				});
 
-				if (SoundEntry == nullptr || !SoundEntry->IsValid())
+			if (SoundEntry == nullptr || !SoundEntry->IsValid())
+			{
+				TSharedPtr<FSoundDashboardEntry> NewEntry = MakeShared<FSoundDashboardEntry>();
+				NewEntry->DeviceId = Msg.DeviceId;
+				NewEntry->PlayOrder = Msg.PlayOrder;
+
+				CategoryEntry->Children.Add(NewEntry);
+
+				ActiveSoundToEntryKeysMap.Add(Msg.PlayOrder, SoundEntryKeys{ Msg.EntryType });
+
+				OutReturnedSoundEntry = NewEntry;
+			}
+			else
+			{
+				TSharedPtr<FSoundDashboardEntry> NewEntry = StaticCastSharedPtr<FSoundDashboardEntry>(*SoundEntry);
+				if (NewEntry->TimeoutTimestamp != INVALID_TIMEOUT)
 				{
-					TSharedPtr<FSoundDashboardEntry> NewEntry = MakeShared<FSoundDashboardEntry>();
-					NewEntry->DeviceId = Msg.DeviceId;
-					NewEntry->PlayOrder = Msg.PlayOrder;
+					NewEntry->TimeoutTimestamp = INVALID_TIMEOUT;
 
-					CategoryEntry->Children.Add(NewEntry);
-
-					ActiveSoundToEntryKeysMap.Add(Msg.PlayOrder, SoundEntryKeys{ Msg.EntryType });
-
-					ReturnedSoundEntry = &NewEntry;
-				}
-				else
-				{
-					TSharedPtr<FSoundDashboardEntry> NewEntry = StaticCastSharedPtr<FSoundDashboardEntry>(*SoundEntry);
-					if (NewEntry->TimeoutTimestamp != INVALID_TIMEOUT)
+					EntriesTimingOut.RemoveAll([&Msg](const SoundMessageIDs& SoundMessageIDs)
 					{
-						NewEntry->TimeoutTimestamp = INVALID_TIMEOUT;
+						return Msg.DeviceId == SoundMessageIDs.DeviceId && Msg.PlayOrder == SoundMessageIDs.PlayOrder;
+					});
 
-						EntriesTimingOut.RemoveAll([&Msg](const SoundMessageIDs& SoundMessageIDs)
-						{
-							return Msg.DeviceId == SoundMessageIDs.DeviceId && Msg.PlayOrder == SoundMessageIDs.PlayOrder;
-						});
-
-						// If this entry has SoundWaves, they will replay with new play order IDs, so we need to clear the old ones out
-						NewEntry->Children.RemoveAll([](TSharedPtr<IDashboardDataTreeViewEntry> ChildEntry) 
-						{
-							FSoundDashboardEntry& SoundWaveEntry = FSoundTraceProviderPrivate::CastEntry(*ChildEntry.Get());
-							return SoundWaveEntry.TimeoutTimestamp != INVALID_TIMEOUT;
-						});
-					}
-					ReturnedSoundEntry = &NewEntry;
+					// If this entry has SoundWaves, they will replay with new play order IDs, so we need to clear the old ones out
+					NewEntry->Children.RemoveAll([](TSharedPtr<IDashboardDataTreeViewEntry> ChildEntry)
+					{
+						FSoundDashboardEntry& SoundWaveEntry = FSoundTraceProviderPrivate::CastEntry(*ChildEntry.Get());
+						return SoundWaveEntry.TimeoutTimestamp != INVALID_TIMEOUT;
+					});
 				}
+				OutReturnedSoundEntry = NewEntry;
+			}
 
-				if (ReturnedSoundEntry == nullptr)
-				{
-					return;
-				}
+			if (OutReturnedSoundEntry == nullptr)
+			{
+				return;
+			}
 
-				(*ReturnedSoundEntry)->Timestamp = Msg.Timestamp;
-			});
-
-			return ReturnedSoundEntry;
-		};
+			OutReturnedSoundEntry->Timestamp = Msg.Timestamp;
+		});
 	}
 
 	void FSoundTraceProvider::GetActiveSoundEntryFromIDs(const uint32 ActiveSoundPlayOrder, const ::Audio::FDeviceId DeviceId, TSharedPtr<FSoundDashboardEntry>& OutActiveSoundEntry)
@@ -657,6 +658,13 @@ namespace UE::Audio::Insights
 
 		DeviceDataMap.Empty();
 
+		TSharedPtr<FSoundDashboardEntry> ActiveSoundEntryReturn = nullptr;
+		auto GetActiveSoundEntryFromActiveStartMessage = [this, &ActiveSoundEntryReturn](const FSoundStartMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
+		{
+			GetOrCreateActiveSoundEntry(Msg, ActiveSoundEntryReturn);
+			return &ActiveSoundEntryReturn;
+		};
+
 		TSharedPtr<FSoundDashboardEntry> SoundEntryReturn = nullptr;
 		auto GetActiveSoundEntryFromStopMessage = [this, &SoundEntryReturn](const FSoundStopMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
 		{
@@ -680,7 +688,7 @@ namespace UE::Audio::Insights
 				break;
 			}
 
-			TSharedPtr<FSoundDashboardEntry>* ActiveSoundEntry = GetOrCreateActiveSoundEntry(StartCachedMessage);
+			TSharedPtr<FSoundDashboardEntry>* ActiveSoundEntry = GetActiveSoundEntryFromActiveStartMessage(StartCachedMessage);
 			if (ActiveSoundEntry == nullptr || !ActiveSoundEntry->IsValid())
 			{
 				continue;
