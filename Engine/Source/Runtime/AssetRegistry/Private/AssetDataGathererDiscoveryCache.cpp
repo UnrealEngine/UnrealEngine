@@ -164,7 +164,7 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 				break;
 			case EFileJournalResult::JournalWrapped:
 			{
-				UE_LOG(LogAssetRegistry, Warning,
+				UE_LOG(LogAssetRegistry, Display,
 					TEXT("PlatformFileJournal journal has wrapped for volume '%s'. AssetRegistry discovery of files on this volume will be uncached. Notes on wrapping:")
 					TEXT("\r\n%s"),
 					*VolumeName, *VolumeInfo.LastError);
