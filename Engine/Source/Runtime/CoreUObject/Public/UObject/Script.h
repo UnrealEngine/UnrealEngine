@@ -463,12 +463,7 @@ public:
  */
 struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintContextTracker>
 {
-	FBlueprintContextTracker()
-		: Runaway(0)
-		, Recurse(0)
-		, bRanaway(false)
-		, ScriptEntryTag(0)
-	{}
+	FBlueprintContextTracker() = default;
 
 	/** @return Reference to the FBlueprintContextTracker for the current thread, creating the FBlueprintContextTracker if none exists */
 	static FBlueprintContextTracker& Get();
@@ -479,17 +474,20 @@ struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintCon
 	/** Resets runaway tracking, will unset flag */
 	void ResetRunaway();
 
-	/** Increments Runaway counter */
-	FORCEINLINE void AddRunaway()
+	/** Increments and returns the Runaway counter */
+	FORCEINLINE int32 AddRunaway()
 	{
-		Runaway++;
+		return ++Runaway;
 	}
 
-	/** Called at start of a script function execution */
+	/** Called at the start of a script function execution */
 	void EnterScriptContext(const class UObject* ContextObject, const class UFunction* ContextFunction);
 
-	/** Called at start of a script function execution */
+	/** Called at the end of a script function execution */
 	void ExitScriptContext();
+
+	/** Called periodically when branching occurs. Sets bScriptTimedOut and maxes out Runaway if the script time limit is exceeded. */
+	void EnforceScriptTimeLimit();
 
 	/** Record an access violation warning for a specific object, returns true if warning should be logged */
 	bool RecordAccessViolation(const UObject* Object);
@@ -529,12 +527,13 @@ struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintCon
 private:
 
 	// Runaway tracking
-	int32 Runaway;
-	int32 Recurse;
-	bool bRanaway;
+	int32 Runaway = 0;
+	int32 Recurse = 0;
+	bool bRanaway = false;
+	bool bScriptTimedOut = false;
 
 	// Script entry point tracking, enter/exit context
-	int32 ScriptEntryTag;
+	int32 ScriptEntryTag = 0;
 
 	// Stack pointers from the VM to be unrolled when we assert
 	TArray<FFrame*> ScriptStack;

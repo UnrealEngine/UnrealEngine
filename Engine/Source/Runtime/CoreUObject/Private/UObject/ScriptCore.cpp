@@ -31,6 +31,7 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "UObject/ScriptMacros.h"
+#include "UObject/ScriptTimeLimiter.h"
 #include "UObject/UObjectThreadContext.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -100,7 +101,19 @@ thread_local static FFrame* GTopTrackingStackFrame = nullptr;
 
 #if DO_BLUEPRINT_GUARD
 
-#define CHECK_RUNAWAY { FBlueprintContextTracker::Get().AddRunaway(); }
+static FORCEINLINE void CheckRunaway()
+{
+	FBlueprintContextTracker& ContextTracker = FBlueprintContextTracker::Get();
+	int32 RunawayCount = ContextTracker.AddRunaway(); 
+
+	// We need to periodically check that we're still within the script time limit.
+	// For every 1 out of 256 runaway counter increments, we do a timeout check here.
+	if (UNLIKELY((RunawayCount & 0xFF) == 0))
+	{
+		ContextTracker.EnforceScriptTimeLimit();
+	}
+}
+
 COREUOBJECT_API void GInitRunaway() 
 {
 	FBlueprintContextTracker::Get().ResetRunaway();
@@ -108,7 +121,7 @@ COREUOBJECT_API void GInitRunaway()
 
 #else
 
-#define CHECK_RUNAWAY
+static FORCEINLINE void CheckRunaway() {}
 COREUOBJECT_API void GInitRunaway() {}
 
 #endif // DO_BLUEPRINT_GUARD
@@ -291,6 +304,7 @@ void FBlueprintContextTracker::ResetRunaway()
 	Runaway = 0;
 	Recurse = 0;
 	bRanaway = false;
+	bScriptTimedOut = false;
 }
 
 void FBlueprintContextTracker::EnterScriptContext(const UObject* ContextObject, const UFunction* ContextFunction)
@@ -314,6 +328,17 @@ void FBlueprintContextTracker::ExitScriptContext()
 	ScriptEntryTag--;
 
 	check(ScriptEntryTag >= 0);
+}
+
+void FBlueprintContextTracker::EnforceScriptTimeLimit()
+{
+	if (GMaximumScriptLoopIterations < INT32_MAX && UE::FScriptTimeLimiter::Get().HasExceededTimeLimit())
+	{
+		// Force the existing runaway checks to trigger.
+		Runaway = GMaximumScriptLoopIterations + 1;
+		bRanaway = true;
+		bScriptTimedOut = true;
+	}
 }
 
 bool FBlueprintContextTracker::RecordAccessViolation(const UObject* Object)
@@ -1182,7 +1207,7 @@ void ProcessLocalScriptFunction(UObject* Context, FFrame& Stack, RESULT_DECL)
 
 #if DO_BLUEPRINT_GUARD
 	FBlueprintContextTracker& BpET = FBlueprintContextTracker::Get();
-	if(BpET.bRanaway)
+	if (BpET.bRanaway)
 	{
 		// If we have a return property, return a zeroed value in it, to try and save execution as much as possible
 		FProperty* ReturnProp = (Function)->GetReturnProperty();
@@ -1216,25 +1241,31 @@ void ProcessLocalScriptFunction(UObject* Context, FFrame& Stack, RESULT_DECL)
 	while (*Stack.Code != EX_Return && !Stack.bAbortingExecution)
 	{
 #if DO_BLUEPRINT_GUARD
-		if(BpET.Runaway > GMaximumScriptLoopIterations )
+		if (BpET.Runaway > GMaximumScriptLoopIterations)
 		{
 			// If we have a return property, return a zeroed value in it, to try and save execution as much as possible
 			FProperty* ReturnProp = (Function)->GetReturnProperty();
 			ClearReturnValue(ReturnProp, RESULT_PARAM);
 
 			// Notify anyone who cares that we've had a fatal error, so we can shut down PIE, etc
-			FBlueprintExceptionInfo RunawayLoopExceptionInfo(
-				EBlueprintExceptionType::InfiniteLoop, 
-				FText::Format(
+			FText ExceptionMessage;
+			if (BpET.bScriptTimedOut)
+			{
+				ExceptionMessage = LOCTEXT("TimedOut", "Computation timed out - see log for stack trace");
+			}
+			else
+			{
+				ExceptionMessage = FText::Format(
 					LOCTEXT("RunawayLoop", "Runaway loop detected (over {0} iterations) - see log for stack trace"),
 					FText::AsNumber(GMaximumScriptLoopIterations)
-				)
-			);
+				);
+			}
 
 			// Need to reset Runaway counter BEFORE throwing script exception, because the exception causes a modal dialog,
 			// and other scripts running will then erroneously think they are also "runaway".
 			BpET.Runaway = 0;
 
+			FBlueprintExceptionInfo RunawayLoopExceptionInfo(EBlueprintExceptionType::InfiniteLoop, ExceptionMessage);
 			FBlueprintCoreDelegates::ThrowScriptException(Context, Stack, RunawayLoopExceptionInfo);
 			return;
 		}
@@ -2540,7 +2571,7 @@ IMPLEMENT_VM_FUNCTION( EX_EndFunctionParms, execEndFunctionParms );
 
 DEFINE_FUNCTION(UObject::execJump)
 {
-	CHECK_RUNAWAY;
+	CheckRunaway();
 
 	// Jump immediate.
 	CodeSkipSizeType Offset = Stack.ReadCodeSkipCount();
@@ -2550,7 +2581,7 @@ IMPLEMENT_VM_FUNCTION( EX_Jump, execJump );
 
 DEFINE_FUNCTION(UObject::execComputedJump)
 {
-	CHECK_RUNAWAY;
+	CheckRunaway();
 
 	// Get the jump offset expression
 	int32 ComputedOffset = 0;
@@ -2564,7 +2595,7 @@ IMPLEMENT_VM_FUNCTION( EX_ComputedJump, execComputedJump );
 	
 DEFINE_FUNCTION(UObject::execJumpIfNot)
 {
-	CHECK_RUNAWAY;
+	CheckRunaway();
 
 	// Get code offset.
 	CodeSkipSizeType Offset = Stack.ReadCodeSkipCount();
@@ -2620,7 +2651,7 @@ IMPLEMENT_VM_FUNCTION( EX_PushExecutionFlow, execPushExecutionFlow );
 DEFINE_FUNCTION(UObject::execPopExecutionFlow)
 {
 	// Since this is a branch function, check for runaway script execution
-	CHECK_RUNAWAY;
+	CheckRunaway();
 
 	// Try to pop an entry off the stack and go there
 	if (Stack.FlowStack.Num())
@@ -2639,7 +2670,7 @@ IMPLEMENT_VM_FUNCTION( EX_PopExecutionFlow, execPopExecutionFlow );
 DEFINE_FUNCTION(UObject::execPopExecutionFlowIfNot)
 {
 	// Since this is a branch function, check for runaway script execution
-	CHECK_RUNAWAY;
+	CheckRunaway();
 
 	// Get boolean test value.
 	bool Value=0;

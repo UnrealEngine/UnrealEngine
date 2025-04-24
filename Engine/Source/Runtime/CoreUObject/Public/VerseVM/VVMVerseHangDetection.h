@@ -6,7 +6,8 @@
 
 namespace VerseHangDetection
 {
+
 COREUOBJECT_API float VerseHangThreshold();
-COREUOBJECT_API bool IsComputationLimitExceeded(const double StartTime);
+COREUOBJECT_API bool IsComputationLimitExceeded(const double StartTime, double HangThreshold = VerseHangThreshold());
 
 } // namespace VerseHangDetection
