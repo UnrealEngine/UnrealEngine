@@ -689,7 +689,7 @@ namespace UnrealBuildTool
 				{
 					Definitions.Add(ModuleApiDefine + "=DLLIMPORT");
 				}
-				else if (!Binary.bAllowExports)
+				else if (!Binary.bAllowExports || Rules.Target.bMergeModules)
 				{
 					Definitions.Add(ModuleApiDefine + "=");
 				}
