@@ -26,27 +26,24 @@ public:
 
 	class FMetaHumanLocalLiveLinkSubject* Subject = nullptr;
 
-	UPROPERTY(Transient)
-	bool bHasSubject = false;
-
 	/* The state of the processing. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "10"))
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "10"))
 	FString State;
 
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "15"))
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "15"))
 	FColor StateLED;
 
 	/* Frame number being processed. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "100"))
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "100"))
 	FString Frame;
 
 	/* Processing frame rate. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "110"))
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "110"))
 	FString FPS;
 
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "120"))
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides, DisplayPriority = "120"))
 	FString Timecode;
 
-	UPROPERTY(Transient, VisibleAnywhere, Category = "nocategory", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
+	UPROPERTY(Transient, VisibleAnywhere, Category = "nocategory", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	FString Remove;
 };

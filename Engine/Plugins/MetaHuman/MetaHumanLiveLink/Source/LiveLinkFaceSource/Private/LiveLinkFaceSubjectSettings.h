@@ -13,10 +13,10 @@ public:
 
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Controls")
+	UPROPERTY(EditAnywhere, Category = "Controls", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	bool bHeadOrientation = true;
 
-	UPROPERTY(EditAnywhere, Category = "Controls")
+	UPROPERTY(EditAnywhere, Category = "Controls", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	bool bHeadTranslation = true;
 	
 };

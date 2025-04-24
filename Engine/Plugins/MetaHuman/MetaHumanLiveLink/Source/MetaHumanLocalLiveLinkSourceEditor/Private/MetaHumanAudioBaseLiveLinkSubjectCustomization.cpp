@@ -26,7 +26,7 @@ void FMetaHumanAudioBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 	check(Objects.Num() == 1);
 	UMetaHumanAudioBaseLiveLinkSubjectSettings* Settings = Cast<UMetaHumanAudioBaseLiveLinkSubjectSettings>(Objects[0]);
 
-	if (!Settings->bHasSubject)
+	if (!Settings->bIsLiveProcessing)
 	{
 		return;
 	}

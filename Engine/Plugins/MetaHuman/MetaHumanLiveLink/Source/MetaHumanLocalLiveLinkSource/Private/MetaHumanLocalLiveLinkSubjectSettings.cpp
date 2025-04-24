@@ -16,5 +16,5 @@ void UMetaHumanLocalLiveLinkSubjectSettings::Setup()
 void UMetaHumanLocalLiveLinkSubjectSettings::SetSubject(FMetaHumanLocalLiveLinkSubject* InSubject)
 {
 	Subject = InSubject;
-	bHasSubject = true;
+	bIsLiveProcessing = true;
 }

@@ -27,6 +27,11 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 	check(Objects.Num() == 1);
 	UMetaHumanLiveLinkSubjectSettings* Settings = Cast<UMetaHumanLiveLinkSubjectSettings>(Objects[0]);
 
+	if (!Settings->bIsLiveProcessing)
+	{
+		return;
+	}
+
 	ButtonTextStyle = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("ButtonText");
 	ButtonTextStyle.SetFont(IDetailLayoutBuilder::GetDetailFont());
 

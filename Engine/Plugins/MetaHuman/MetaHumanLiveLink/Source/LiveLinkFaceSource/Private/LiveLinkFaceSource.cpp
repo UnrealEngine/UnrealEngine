@@ -278,6 +278,9 @@ void FLiveLinkFaceSource::OnStreamingStarted(const FLiveLinkFaceControl::FRemote
 		}
 		else
 		{
+			ULiveLinkFaceSubjectSettings* SubjectSettings = Cast<ULiveLinkFaceSubjectSettings>(LiveLinkClient->GetSubjectSettings(LiveLinkSubjectKey));
+			SubjectSettings->bIsLiveProcessing = true;
+
 			// Push static data to existing subject
 			PushStaticData(LiveLinkSubjectKey, InRemoteSubject.PropertyNames);
 		}
@@ -425,6 +428,9 @@ void FLiveLinkFaceSource::SubjectAdded(FLiveLinkSubjectKey InSubjectKey)
 		UE_LOG(LogLiveLinkFaceSource, Warning, TEXT("Remote subject was invalid when handling subject added callback for subject %s"), *SubjectName)
 		return;
 	}
+
+	ULiveLinkFaceSubjectSettings* SubjectSettings = Cast<ULiveLinkFaceSubjectSettings>(LiveLinkClient->GetSubjectSettings(InSubjectKey));
+	SubjectSettings->bIsLiveProcessing = true;
 
 	PushStaticData(InSubjectKey, RemoteSubject->PropertyNames);
 }

@@ -28,7 +28,7 @@ void FMetaHumanVideoBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 	check(Objects.Num() == 1);
 	UMetaHumanVideoBaseLiveLinkSubjectSettings* Settings = Cast<UMetaHumanVideoBaseLiveLinkSubjectSettings>(Objects[0]);
 
-	if (!Settings->bHasSubject)
+	if (!Settings->bIsLiveProcessing)
 	{
 		return;
 	}

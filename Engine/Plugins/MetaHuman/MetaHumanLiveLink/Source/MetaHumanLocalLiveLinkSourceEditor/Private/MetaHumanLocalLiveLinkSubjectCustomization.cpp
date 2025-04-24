@@ -30,7 +30,7 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 	check(Objects.Num() == 1);
 	UMetaHumanLocalLiveLinkSubjectSettings* Settings = Cast<UMetaHumanLocalLiveLinkSubjectSettings>(Objects[0]);
 
-	if (!Settings->bHasSubject)
+	if (!Settings->bIsLiveProcessing)
 	{
 		return;
 	}
