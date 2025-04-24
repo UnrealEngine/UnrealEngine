@@ -4,6 +4,7 @@
 
 #include "Async/Async.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "BlueprintClassFlagUtils.h"
 #include "BlueprintCompilerExtension.h"
 #include "BlueprintEditorSettings.h"
 #include "Blueprint/BlueprintSupport.h"
@@ -1511,6 +1512,17 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 					BPGC->bLayoutChanging = false;
 					BPGC->Bind();
 					BPGC->StaticLink(true);
+
+					// When compiling skeleton only, it's possible that a non-skeleton BPGC
+					// has not been compiled yet and has uninitialized class flags. Some class
+					// flags must be set in order for the CDO construction to work correctly,
+					// like for instancing subobjects. Make sure that BPGC has at least its
+					// inherited and property based class flags.
+					FBlueprintClassFlagUtils::PropagateParentClassFlags_CompileClassLayout(BPGC);
+					FBlueprintClassFlagUtils::PropagateParentClassFlags_FinishCompilingClass(BPGC);
+					FBlueprintClassFlagUtils::AppendPropertyBasedClassFlags(BPGC);
+
+					// Force recreate the CDO
 					BPGC->SetDefaultObject(nullptr);
 					BPGC->GetDefaultObject(true);
 				}
