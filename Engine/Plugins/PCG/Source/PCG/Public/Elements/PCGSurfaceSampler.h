@@ -27,6 +27,7 @@ namespace PCGSurfaceSampler
 	{
 		void InitializeFromSettings(const UPCGSurfaceSamplerSettings* Settings);
 
+		bool bUseLegacyGridCreationMethod = false;
 		float PointsPerSquaredMeter = 1.0f;
 		FVector PointExtents = FVector::One() * 0.5f;
 		float Looseness = 0.0f;
@@ -52,6 +53,7 @@ namespace PCGSurfaceSampler
 		/** Computed values **/
 		FVector InterstitialDistance = FVector::ZeroVector;
 		FVector InnerCellSize = FVector::ZeroVector;
+		FVector InnerCellOffset = FVector::ZeroVector;
 		FVector CellSize = FVector::ZeroVector;
 
 		int32 CellMinX = 0;
@@ -105,6 +107,7 @@ public:
 	UPCGSurfaceSamplerSettings();
 
 	//~Begin UObject interface
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 	//~End UObject interface
 
@@ -127,12 +130,15 @@ protected:
 	// ~End UPCGSettings interface
 
 public:
+	/** Controls the grid cell size, down to a minimum size defined by the Point Extents. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin="0", PCG_Overridable))
 	float PointsPerSquaredMeter = 0.1f;
 
+	/** Extents of the points to create (e.g. half their total size) */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	FVector PointExtents = FVector(100.0f);
+	FVector PointExtents = FVector(50.0f);
 
+	/** Controls how points are placed in their cell with 0 being in the center and 1 being anywhere inside the full cell size. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin="0", PCG_Overridable))
 	float Looseness = 1.0f;
 
@@ -161,6 +167,10 @@ public:
 	UPROPERTY()
 	float PointRadius_DEPRECATED = 0.0f;
 #endif
+
+	/** Controls whether the prior grid creation mechanism (with cells being extents * (1 + steepness), then filtered by points by squared meters) is used. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
+	bool bUseLegacyGridCreationMethod = false;
 };
 
 class FPCGSurfaceSamplerElement : public TPCGTimeSlicedElementBase<PCGSurfaceSampler::FSurfaceSamplerExecutionState, PCGSurfaceSampler::FSurfaceSamplerIterationState>
