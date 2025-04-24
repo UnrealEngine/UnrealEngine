@@ -426,7 +426,7 @@ bool UMetaHumanDefaultEditorPipelineBase::CanBuild() const
 					{
 						if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
 						{
-							FMetaHumanAssetVersion AssetMetaHumanVersion = FMetaHumanAssetVersion::FromString(*AssetMetaHumanVersionStr);
+							FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
 							if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
 							{
 								OldMetaHumans.Add(InstalledMH);
@@ -1564,7 +1564,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 			if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
 			{
 				const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanBPVersion = GetActorBlueprintVersion();
-				UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion = UE::MetaHuman::FMetaHumanAssetVersion::FromString(*AssetMetaHumanVersionStr);
+				UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
 				if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
 				{
 					FFormatNamedArguments Args;
@@ -1678,14 +1678,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCommonDependenciesUnpacked(const TMa
 
 UE::MetaHuman::FMetaHumanAssetVersion UMetaHumanDefaultEditorPipelineBase::GetActorBlueprintVersion() const
 {
-	// TODO: get this from the referenced BP asset user data
-	const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanBPVersion
-	{
-		.Major = 2,
-		.Minor = 0 
-	};
-
-	return CurrentMetaHumanBPVersion;
+	return UE::MetaHuman::FMetaHumanAssetVersion(2, 0);
 }
 
 void UMetaHumanDefaultEditorPipelineBase::UnpackCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<const UMetaHumanCollection*> InCollection) const

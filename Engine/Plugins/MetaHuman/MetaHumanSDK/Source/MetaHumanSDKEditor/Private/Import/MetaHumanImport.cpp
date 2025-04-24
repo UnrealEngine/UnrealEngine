@@ -362,7 +362,7 @@ public:
 
 			for (const FMetaHumanArchiveEntry& Entry : FilesList.Files)
 			{
-				VersionInfo.Add(Entry.Path, FMetaHumanAssetVersion::FromString(Entry.Version));
+				VersionInfo.Add(Entry.Path, FMetaHumanAssetVersion(Entry.Version));
 			}
 		}
 		// Fall back to the old MHAssetVersions.txt
@@ -378,7 +378,7 @@ public:
 				{
 					AssetPath = AssetPath.RightChop(DefaultRoot.Len());
 				}
-				FMetaHumanAssetVersion AssetVersion = FMetaHumanAssetVersion::FromString(AssetVersionInfoObject->AsObject()->GetStringField(TEXT("version")));
+				FMetaHumanAssetVersion AssetVersion(AssetVersionInfoObject->AsObject()->GetStringField(TEXT("version")));
 				VersionInfo.Add(AssetPath, AssetVersion);
 			}
 		}
@@ -509,7 +509,7 @@ class FMetaHumanImportContext
 				}
 			}
 
-			const FMetaHumanAssetVersion OldVersion = FMetaHumanAssetVersion::FromString(TargetVersion);
+			const FMetaHumanAssetVersion OldVersion(TargetVersion);
 			const FMetaHumanAssetVersion NewVersion = SourceAssetInfo.Value;
 			if (NewVersion > OldVersion)
 			{

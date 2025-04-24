@@ -84,7 +84,7 @@ struct METAHUMANSDKEDITOR_API FMetaHumanVersion
 
 	// Construction
 	explicit FMetaHumanVersion(const FString& VersionString);
-	explicit FMetaHumanVersion(const int Major, const int Minor, const int Revision);
+	explicit FMetaHumanVersion(const int InMajor, const int InMinor, const int InRevision);
 
 	// Comparison operators
 	friend METAHUMANSDKEDITOR_API bool operator <(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
@@ -95,7 +95,7 @@ struct METAHUMANSDKEDITOR_API FMetaHumanVersion
 	friend METAHUMANSDKEDITOR_API bool operator !=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
 
 	// Hash function
-	friend uint32 GetTypeHash(FMetaHumanVersion Version);
+	friend METAHUMANSDKEDITOR_API uint32 GetTypeHash(FMetaHumanVersion Version);
 
 	/**
 	 * Check for asset compatibility (major version matches) between two MetaHumans
@@ -104,7 +104,7 @@ struct METAHUMANSDKEDITOR_API FMetaHumanVersion
 	bool IsCompatible(const FMetaHumanVersion& Other) const;
 
 	/**
-	 * COnverts the Version to a string.
+	 * Converts the Version to a string.
 	 * @return The canonical string representation of the MetaHuman version.
 	 */
 	FString AsString() const;
@@ -126,6 +126,36 @@ struct METAHUMANSDKEDITOR_API FMetaHumanVersion
 	int32 Major = 0;
 	int32 Minor = 0;
 	int32 Revision = 0;
+};
+
+/*
+ * Represents the Asset Version stored in MetaData on MetaHuman assets. Major version changes imply breaking changes.
+ */
+struct METAHUMANSDKEDITOR_API FMetaHumanAssetVersion
+{
+	// Construction
+	explicit FMetaHumanAssetVersion(const FString& VersionString);
+	explicit FMetaHumanAssetVersion(const int InMajor, const int InMinor);
+
+	// Comparison operators
+	friend METAHUMANSDKEDITOR_API bool operator <(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator>(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator<=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator>=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator ==(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator!=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right);
+
+	// Hash function
+	friend METAHUMANSDKEDITOR_API uint32 GetTypeHash(FMetaHumanAssetVersion Version);
+
+	/**
+	 * Converts the Version to a string.
+	 * @return The canonical string representation of the MetaHuman Asset version.
+	 */
+	FString AsString() const;
+
+	int32 Major = 0;
+	int32 Minor = 0;
 };
 
 // Class that handles the layout on-disk of a MetaHuman being used as the source of an Import operation
@@ -166,42 +196,5 @@ private:
 	FString CommonPath;
 	FString Name;
 	FMetaHumanVersion Version;
-};
-
-/*
- * Represents the Asset Version stored in MetaData on MetaHuman assets. Major version changes imply breaking changes.
- */
-struct METAHUMANSDKEDITOR_API FMetaHumanAssetVersion
-{
-	int32 Major;
-	int32 Minor;
-
-	friend bool operator <(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
-	{
-		return Left.Major < Right.Major || (Left.Major == Right.Major && Left.Minor < Right.Minor);
-	}
-	friend bool operator>(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return Right < Left; }
-	friend bool operator<=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left > Right); }
-	friend bool operator>=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left < Right); }
-
-	friend bool operator ==(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
-	{
-		return Right.Major == Left.Major && Right.Minor == Left.Minor;
-	}
-
-	friend bool operator!=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left == Right); }
-
-	static FMetaHumanAssetVersion FromString(const FString& String)
-	{
-		FString MajorPart;
-		FString MinorPart;
-		String.Split(TEXT("."), &MajorPart, &MinorPart);
-		return FMetaHumanAssetVersion{ FCString::Atoi(*MajorPart), FCString::Atoi(*MinorPart) };
-	}
-
-	FString AsString() const
-	{
-		return FString::Format(TEXT("{0}.{1}"), { Major, Minor });
-	}
 };
 }

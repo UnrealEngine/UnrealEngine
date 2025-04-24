@@ -53,17 +53,20 @@ class FMetaHumanProjectUtilities
 public:
 	// Disable UI and enable automation of user input for headless testing
 	static void METAHUMANSDKEDITOR_API EnableAutomation(IMetaHumanImportAutomationHandler* Handler);
+
 	// Disable UI and enable automation of user input for headless testing
 	static void METAHUMANSDKEDITOR_API SetBulkImportHandler(IMetaHumanBulkImportHandler* Handler);
+
 	// Main entry-point used by Quixel Bridge
 	static void METAHUMANSDKEDITOR_API ImportMetaHuman(const FMetaHumanImportDescription& AssetImportDescription);
+
 	// Provide the Url for the versioning service to use
 	static void METAHUMANSDKEDITOR_API OverrideVersionServiceUrl(const FString& BaseUrl);
+
 	// Returns a list of all MetaHumans in the project
 	static TArray<FInstalledMetaHuman> METAHUMANSDKEDITOR_API GetInstalledMetaHumans();
 
 	// Copy the MetaHuman version metadata from the Source Object to the Destination Object
 	static void METAHUMANSDKEDITOR_API CopyVersionMetadata(TNotNull<class UObject*> InSourceObject, TNotNull<class UObject*> InDestObject);
 };
-
 } // namespace UE::MetaHuman

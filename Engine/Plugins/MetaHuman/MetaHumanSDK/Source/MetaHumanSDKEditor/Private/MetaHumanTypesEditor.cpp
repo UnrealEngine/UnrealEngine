@@ -84,10 +84,10 @@ FString FImportPaths::GetSourcePackage(const FString& RelativeFilePath) const
 }
 
 
-FMetaHumanVersion::FMetaHumanVersion(const int Major, const int Minor, const int Revision)
-	: Major(Major)
-	, Minor(Minor)
-	, Revision(Revision)
+FMetaHumanVersion::FMetaHumanVersion(const int InMajor, const int InMinor, const int InRevision)
+	: Major(InMajor)
+	, Minor(InMinor)
+	, Revision(InRevision)
 {
 }
 
@@ -178,6 +178,61 @@ FMetaHumanVersion FMetaHumanVersion::ReadFromArchive(const FString& VersionFileP
 	// Invalid file
 	return {};
 }
+
+FMetaHumanAssetVersion::FMetaHumanAssetVersion(const FString& VersionString)
+{
+	FString MajorPart;
+	FString MinorPart;
+	VersionString.Split(TEXT("."), &MajorPart, &MinorPart);
+	FMetaHumanAssetVersion(FCString::Atoi(*MajorPart), FCString::Atoi(*MinorPart));
+}
+
+FMetaHumanAssetVersion::FMetaHumanAssetVersion(const int InMajor, const int InMinor) :
+	Major(InMajor),
+	Minor(InMinor)
+{
+}
+
+bool operator <(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
+{
+	return Left.Major < Right.Major || (Left.Major == Right.Major && Left.Minor < Right.Minor);
+}
+
+bool operator>(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
+{
+	return Right < Left;
+}
+
+bool operator<=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
+{
+	return !(Left > Right);
+}
+
+bool operator>=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
+{
+	return !(Left < Right);
+}
+
+bool operator ==(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
+{
+	return Right.Major == Left.Major && Right.Minor == Left.Minor;
+}
+
+bool operator!=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
+{
+	return !(Left == Right);
+}
+
+uint32 GetTypeHash(FMetaHumanAssetVersion Version)
+{
+	return (Version.Major << 16) + Version.Minor;
+}
+
+FString FMetaHumanAssetVersion::AsString() const
+{
+	return FString::Format(TEXT("{0}.{1}"), {Major, Minor});
+}
+
 
 FSourceMetaHuman::FSourceMetaHuman(const FString& InCharacterPath, const FString& InCommonPath, const FString& InName)
 	: CharacterPath(FPaths::ConvertRelativePathToFull(InCharacterPath))

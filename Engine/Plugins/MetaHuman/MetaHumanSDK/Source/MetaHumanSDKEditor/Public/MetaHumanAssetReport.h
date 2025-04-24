@@ -13,11 +13,10 @@ enum class EMetaHumanOperationResult : uint8
 	Failure
 };
 
+/** A line in a report representing some Info, a Warning or an Error. Can optionally reference a specific item or file. **/
 USTRUCT(BlueprintType)
 struct FMetaHumanAssetReportItem
 {
-	//TODO: TOptionals for the optional values? does that help with scripting interfaces or maybe some meta-data on the UPROPERTYs?
-	//TODO: Is one UObject enough or do we need a TArray (which might help with TOptionals, but also might confuse the UI to display)?
 	GENERATED_BODY()
 
 	/* The message to display to the user */

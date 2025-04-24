@@ -27,6 +27,7 @@
 #include "Misc/FileHelper.h"
 
 // Skeleton definitions extracted to avoid clutter
+#include "MetaHumanSDKSettings.h"
 #include "MetaHumanSkeletonDefinitions.inl"
 
 using namespace UE::MetaHuman;
@@ -394,15 +395,16 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 
 FString GetFolderForAssetType(const EMetaHumanAssetType AssetType)
 {
+	const UMetaHumanSDKSettings* ProjectSettings = GetDefault<UMetaHumanSDKSettings>();
 	if (AssetType == EMetaHumanAssetType::Groom)
 	{
-		return "/Game/Grooms";
+		return ProjectSettings->GroomPackagingPath.Path;
 	}
 	if (AssetType == EMetaHumanAssetType::Clothing)
 	{
-		return "/Game/Clothing/Legacy";
+		return ProjectSettings->ClothingPackagingPath.Path;
 	}
-	return "/Game/Characters";
+	return ProjectSettings->CharacterPackagingPath.Path;
 }
 
 TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackaging(EMetaHumanAssetType AssetType)
