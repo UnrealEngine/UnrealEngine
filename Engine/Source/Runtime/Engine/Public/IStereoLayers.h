@@ -317,6 +317,7 @@ public:
 	}
 
 protected:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
 	bool			bSplashIsShown = false;
 	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
@@ -331,4 +332,5 @@ protected:
 	FVector2D		SplashScale = FVector2D(1.0f, 1.0f);
 	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
 	uint32			SplashLayerHandle = 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

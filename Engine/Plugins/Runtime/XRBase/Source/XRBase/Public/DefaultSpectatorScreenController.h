@@ -101,14 +101,15 @@ protected:
 	FTextureResource* SpectatorScreenTexture_RenderThread;
 	ERHIFeatureLevel::Type FeatureLevel_RenderThread;
 	EShaderPlatform ShaderPlatform_RenderThread;
-	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
 	FSpectatorScreenRenderDelegate SpectatorScreenDelegate_RenderThread;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "This API will be removed. Override AddSpectatorModePass if you need to change this behavior.")
 	ESpectatorScreenMode DelegateSpectatorScreenMode_RenderThread = ESpectatorScreenMode::Disabled;
 	UE_DEPRECATED(5.6, "This field will be removed. Check for IStereoLayers::LAYER_FLAG_DEBUG instead.")
 	TArray<int32> DebugCanvasLayerIDs;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	class XRBASE_API Helpers
 	{
@@ -126,7 +127,9 @@ private:
 
 	FHeadMountedDisplayBase* HMDDevice;
 	// Face locked stereo layers are composited to a single texture which has to be copied over to the spectator screen.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use StereoLayersTextureRDG instead")
 	FTextureRHIRef StereoLayersTexture;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FRDGTextureRef StereoLayersTextureRDG;
 };
