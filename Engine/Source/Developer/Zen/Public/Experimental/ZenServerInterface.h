@@ -36,11 +36,23 @@ struct FServiceConnectSettings
 	uint16 Port = 8558;
 };
 
+struct FServicePluginSettings
+{
+	FString Name;
+	FString AbsPath;
+	TMap<FName, FString> Options;
+
+	UE_API bool ReadFromConfig(const FString& InPluginName);
+	UE_API bool ReadFromCompactBinary(FCbFieldView Field);
+	UE_API void WriteToCompactBinary(FCbWriter& Writer) const;
+};
+
 struct FServiceAutoLaunchSettings
 {
 	FString DataPath;
 	FString ExtraArgs;
 	uint16 DesiredPort = 8558;
+	TArray<FServicePluginSettings> Plugins;
 	bool bShowConsole = false;
 	bool bIsDefaultDataPath = false;
 	bool bLimitProcessLifetime = false;
@@ -60,6 +72,7 @@ struct FServiceSettings
 
 	inline bool IsAutoLaunch() const { return SettingsVariant.IsType<FServiceAutoLaunchSettings>(); }
 	inline bool IsConnectExisting() const { return SettingsVariant.IsType<FServiceConnectSettings>(); }
+	inline bool IsRequirePlugins() const { return IsAutoLaunch() && !SettingsVariant.Get<FServiceAutoLaunchSettings>().Plugins.IsEmpty(); }
 
 	UE_API bool ReadFromConfig();
 	UE_API bool ReadFromCompactBinary(FCbFieldView Field);
@@ -279,6 +292,7 @@ private:
 
 	void Initialize();
 	bool ConditionalUpdateLocalInstall(FServiceAutoLaunchSettings::EInstallMode InstallMode);
+	bool WriteLocalPluginsConfig();
 	static bool AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FString& OutHostName, uint16& OutPort);
 	bool PingService(uint32_t AttemptCount);
 
