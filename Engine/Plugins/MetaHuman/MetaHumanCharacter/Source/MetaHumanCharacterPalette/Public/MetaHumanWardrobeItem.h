@@ -48,16 +48,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Character", meta=(Untracked))
 	TSoftObjectPtr<UObject> PrincipalAsset;
-	
-	/** 
-	 * A hint for which slot this item should go into if there are multiple compatible slots.
-	 * 
-	 * For example, if this item is a beard groom and there are multiple groom slots, setting this
-	 * to "Beard" gives it a chance of going into the correct slot, even though there's no 
-	 * guarantee a slot with that name will exist on the target pipeline.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Character")
-	FName DefaultTargetSlotName;
 
 private:
 	/** 
