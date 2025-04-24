@@ -165,7 +165,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorCostumeToolView::CreateCostumeToolV
 
 	const TSharedRef<SWidget> SkeletalMeshSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("CostumeOutfitClothingSectionLabel", "Skeletal Mesh"))
+		.Label(LOCTEXT("CostumeSkelMeshClothingSectionLabel", "Skeletal Mesh"))
 		.Visibility(this, &SMetaHumanCharacterEditorCostumeToolView::GetSkeletalMeshBoxVisibility)
 		.Content()
 		[

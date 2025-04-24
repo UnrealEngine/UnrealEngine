@@ -208,7 +208,7 @@ namespace UE::Dataflow
 
 			TSharedRef<SWidget> FaceNormalThicknessNumericEntryWidget =
 				SNew(SNumericEntryBox<float>)
-				.ToolTipText(LOCTEXT("FaceNormalLength", "Adjust the thickness of the per-Face normals"))
+				.ToolTipText(LOCTEXT("FaceNormalThickness", "Adjust the thickness of the per-Face normals"))
 				.MinValue(0.2f)
 				.MaxValue(1.f)
 				.MaxSliderValue(1.f)
