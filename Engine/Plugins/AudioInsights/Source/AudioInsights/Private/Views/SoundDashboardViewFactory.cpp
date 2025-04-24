@@ -464,7 +464,7 @@ namespace UE::Audio::Insights
 
 		if (bRecreateAfterClean)
 		{
-			for (const TSharedPtr<IDashboardDataTreeViewEntry> Child : OriginalDataEntry.Pin()->Children)
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : OriginalDataEntry.Pin()->Children)
 			{
 				AddChildEntry(Child, false);
 			}
