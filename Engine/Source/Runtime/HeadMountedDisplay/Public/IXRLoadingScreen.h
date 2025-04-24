@@ -4,7 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "HeadMountedDisplayTypes.h"
-
+#include "UObject/WeakObjectPtrTemplates.h"
+#include "Engine/Texture.h"
 
 
 /**
@@ -27,6 +28,15 @@ public:
 	 */
 	struct FSplashDesc
 	{
+		// silence deprecation warnings for generated uses of Texture and LeftTexture
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FSplashDesc() = default;
+		FSplashDesc(const FSplashDesc&) = default;
+		FSplashDesc(FSplashDesc&&) = default;
+		FSplashDesc& operator=(const FSplashDesc&) = default;
+		FSplashDesc& operator=(FSplashDesc&&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		// Transform of the splash relative to the HMD orientation and location at the time of showing the loading screen.
 		FTransform	Transform = FTransform::Identity;
 		// Size of rendered quad in UE units
@@ -46,12 +56,18 @@ public:
 		// Set this to true if the assigned texture is an external texture, for instance if using the media framework.
 		bool		bIsExternal	 = false;
 
-		// The texture shown. Can be set to a 2D or a Cube texture. (Cube textures may not be supported by all platforms.) 
-		FTextureRHIRef	Texture = nullptr;
+		// The texture shown. Can be set to a 2D or a Cube texture. (Cube textures may not be supported by all platforms.)
+		// Implementations of IXRLoadingScreen will prevent GC of these pointers for any stored splashes.
+		TWeakObjectPtr<UTexture>	TextureObj = nullptr;
+		UE_DEPRECATED(5.6, "Use TextureObj instead")
+		FTextureRHIRef				Texture = nullptr;
 
 		// If set, overrides the texture shown for the left eye. If null, both eyes will show the same texture.
 		// Useful for stereo texture cubes.
-		FTextureRHIRef	LeftTexture = nullptr;
+		// Implementations of IXRLoadingScreen will prevent GC of these pointers for any stored splashes.
+		TWeakObjectPtr<UTexture>	LeftTextureObj = nullptr;
+		UE_DEPRECATED(5.6, "Use LeftTextureObj instead")
+		FTextureRHIRef				LeftTexture = nullptr;
 	};
 
 	/**
@@ -91,5 +107,6 @@ public:
 	 * Internal utility method for implementing backwards compatibility with IStereoLayers::Show/HideSplashScreen.
 	 * Should be called from implementations overriding IStereoLayer::UpdateSplashScreen()
 	 */
+	UE_DEPRECATED(5.6, "This unused function will be removed. Use IXRLoadingScreen::AddSplash instead")
 	static HEADMOUNTEDDISPLAY_API void ShowLoadingScreen_Compat(bool bShow, FTextureRHIRef Texture, const FVector& Offset, const FVector2D& Scale);
 };

@@ -902,10 +902,9 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 	
 		if (bCompositeStereoToSwapChain)
 		{
-			AddPass(GraphBuilder, RDG_EVENT_NAME("CompositeStereoToSwapChain"), [this, WindowSize = WindowElementList.GetWindowSize(), SwapChainTextureRHI, ViewportTextureRHI] (FRHICommandListImmediate& RHICmdList)
-			{
-				GEngine->StereoRenderingDevice->RenderTexture_RenderThread(RHICmdList, SwapChainTextureRHI, ViewportTextureRHI, WindowSize);
-			});
+			FRDGTexture* SwapChainTexture = RegisterExternalTexture(GraphBuilder, SwapChainTextureRHI, TEXT("StereoSpectatorSwapChainTexture"));
+			GraphBuilder.SetTextureAccessFinal(SwapChainTexture, ERHIAccess::Present);
+			GEngine->StereoRenderingDevice->RenderTexture_RenderThread(GraphBuilder, SwapChainTexture, OutputTexture, WindowElementList.GetWindowSize());
 		}
 
 		if (bRequiresVirtualTextureFeedback)

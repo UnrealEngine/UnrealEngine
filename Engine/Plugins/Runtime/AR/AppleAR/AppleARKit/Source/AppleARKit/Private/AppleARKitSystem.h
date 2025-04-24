@@ -46,7 +46,7 @@ public:
 	bool IsHeadTrackingAllowed() const override;
 	TSharedPtr<class IXRCamera, ESPMode::ThreadSafe> GetXRCamera(int32 DeviceId) override;
 	float GetWorldToMetersScale() const override;
-	void OnBeginRendering_GameThread() override;
+	void OnBeginRendering_GameThread(FSceneViewFamily& InViewFamily) override;
 	bool OnStartGameFrame(FWorldContext& WorldContext) override;
 	//~ IXRTrackingSystem
 

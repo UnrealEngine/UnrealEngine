@@ -17,8 +17,11 @@
 #include "IOpenXRExtensionPluginDelegates.h"
 #include "IOpenXRHMD.h"
 #include "Misc/EnumClassFlags.h"
+#include "XRCopyTexture.h"
 
 #include <openxr/openxr.h>
+
+#include "DefaultStereoLayers.h"
 
 class APlayerController;
 class FSceneView;
@@ -39,7 +42,7 @@ class FOpenXRHMD
 	, public FXRRenderTargetManager
 	, public FHMDSceneViewExtension
 	, public FOpenXRAssetManager
-	, public TStereoLayerManager<FOpenXRLayer>
+	, public FSimpleLayerManager
 	, public IOpenXRExtensionPluginDelegates
 	, public IOpenXRHMD
 {
@@ -318,8 +321,6 @@ public:
 	virtual bool HDRGetMetaDataForStereo(EDisplayOutputFormat& OutDisplayOutputFormat, EDisplayColorGamut& OutDisplayColorGamut, bool& OutbHDRSupported) override;
 
 protected:
-	enum ETextureCopyBlendModifier : uint8;
-
 	bool StartSession();
 	bool StopSession();
 	bool OnStereoStartup();
@@ -339,20 +340,16 @@ protected:
 	void EnumerateViews(FPipelinedFrameState& PipelineState);
 	void LocateViews(FPipelinedFrameState& PipelinedState, bool ResizeViewsArray = false);
 
-	void CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture, FIntRect DstRect, 
-								  bool bClearBlack, ERenderTargetActions RTAction, ERHIAccess FinalDstAccess, ETextureCopyBlendModifier SrcTextureCopyModifier) const;
-	
-	void CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, const FXRSwapChainPtr& DstSwapChain, FIntRect DstRect, bool bClearBlack, ETextureCopyBlendModifier SrcTextureCopyModifier) const;
-
 	void AllocateDepthTextureInternal(uint32 SizeX, uint32 SizeY, uint32 NumSamples, uint32 ArraySize);
 
-	void SetupFrameLayers_RenderThread(FRHICommandListImmediate& RHICmdList);
+	void SetupFrameLayers_GameThread();
+	void SetupFrameLayers_RenderThread(FRDGBuilder& GraphBuilder);
 	void DrawEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
 	void DrawBackgroundCompositedEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
 	void DrawEmulatedFaceLockedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
 
-	/** TStereoLayerManager<FOpenXRLayer> */
-	void UpdateLayer(FOpenXRLayer& ManagerLayer, uint32 LayerId, bool bIsValid) override;
+	/** TStereoLayerManager<FLayerDesc> */
+	virtual void MarkTextureForUpdate(uint32 LayerId) override;
 	virtual uint32 CreateLayer(const FLayerDesc& InLayerDesc) override;
 	virtual void DestroyLayer(uint32 LayerId) override;
 	virtual void SetLayerDesc(uint32 LayerId, const FLayerDesc& InLayerDesc) override;
@@ -382,17 +379,16 @@ public:
 	virtual void SetPixelDensity(const float NewDensity) override;
 	virtual FIntPoint GetIdealRenderTargetSize() const override;
 	virtual bool GetHMDDistortionEnabled(EShadingPath ShadingPath) const override { return false; }
-	virtual FIntRect GetFullFlatEyeRect_RenderThread(FTextureRHIRef EyeTexture) const override;
-	virtual void CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture, FIntRect DstRect, bool bClearBlack, bool bNoAlpha) const override;
+	virtual FIntRect GetFullFlatEyeRect_RenderThread(const FRHITextureDesc& EyeTexture) const override;
 	virtual bool HasHiddenAreaMesh() const override final;
 	virtual bool HasVisibleAreaMesh() const override final;
 	virtual void DrawHiddenAreaMesh(class FRHICommandList& RHICmdList, int32 ViewIndex) const override final;
 	virtual void DrawVisibleAreaMesh(class FRHICommandList& RHICmdList, int32 ViewIndex) const override final;
 	virtual void DrawHiddenAreaMesh(class FRHICommandList& RHICmdList, int32 ViewIndex, int32 InstanceCount) const override final;
 	virtual void DrawVisibleAreaMesh(class FRHICommandList& RHICmdList, int32 ViewIndex, int32 InstanceCount) const override final;
-	virtual void OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& ViewFamily) override;
-	virtual void OnBeginRendering_GameThread() override;
-	virtual void OnLateUpdateApplied_RenderThread(FRHICommandListImmediate& RHICmdList, const FTransform& NewRelativeTransform) override;
+	virtual void OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily) override;
+	virtual void OnBeginRendering_GameThread(FSceneViewFamily& SceneViewFamily) override;
+	virtual void OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform) override;
 	virtual bool OnStartGameFrame(FWorldContext& WorldContext) override;
 	virtual EHMDWornState::Type GetHMDWornState() override { return bIsReady ? EHMDWornState::Worn : EHMDWornState::NotWorn; }
 	virtual bool SetColorScaleAndBias(FLinearColor ColorScale, FLinearColor ColorBias);
@@ -410,7 +406,8 @@ public:
 	virtual FMatrix GetStereoProjectionMatrix(const int32 StereoViewIndex) const override;
 	virtual void GetEyeRenderParams_RenderThread(const struct FHeadMountedDisplayPassContext& Context, FVector2D& EyeToSrcUVScaleValue, FVector2D& EyeToSrcUVOffsetValue) const override;
 	virtual IStereoRenderTargetManager* GetRenderTargetManager() override;
-	virtual void RenderTexture_RenderThread(class FRHICommandListImmediate& RHICmdList, class FRHITexture* BackBuffer, class FRHITexture* SrcTexture, FVector2D WindowSize) const override;
+
+	virtual void RenderTexture_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const override;
 
 	/** ISceneViewExtension interface */
 	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
@@ -441,7 +438,8 @@ public:
 	virtual void OnBeginPlay(FWorldContext& InWorldContext) override;
 
 	/** IStereoLayers */
-	virtual bool ShouldCopyDebugLayersToSpectatorScreen() const override { return true; }
+	virtual TArray<FTextureRHIRef, TInlineAllocator<2>> GetDebugLayerTextures_RenderThread() override;
+	virtual void GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture) override final;
 
 	/** IOpenXRExtensionPluginDelegates */
 public:
@@ -497,11 +495,13 @@ private:
 
 	TArray<XrEnvironmentBlendMode> RetrieveEnvironmentBlendModes() const;
 	FDefaultStereoLayers_LayerRenderParams CalculateEmulatedLayerRenderParams(const FSceneView& InView);
-	FRHIRenderPassInfo SetupEmulatedLayersRenderPass(FRHICommandListImmediate& RHICmdList, const FSceneView& InView, TArray<IStereoLayers::FLayerDesc>& Layers, FTextureRHIRef RenderTarget, FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
+	class FEmulatedLayersPass* SetupEmulatedLayersRenderPass(FRDGBuilder& GraphBuilder, const FSceneView& InView, TArray<FDefaultStereoLayers::FStereoLayerToRender>& Layers, FRDGTextureRef RenderTarget, FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
 	bool IsEmulatingStereoLayers();
-	
-	void UpdateLayerSwapchainTexture(const FOpenXRLayer& Layer, FRHICommandListImmediate& RHICmdList);
-	void ConfigureLayerSwapchain(FOpenXRLayer& Layer, TArray<FOpenXRLayer>& BackupLayers);
+	void CopySwapchainTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef SrcTexture, FIntRect SrcRect, const FXRSwapChainPtr& DstSwapChain, FIntRect DstRect,
+								  bool bClearBlack, EXRCopyTextureBlendModifier SrcTextureCopyModifier, FStaticFeatureLevel FeatureLevel, FStaticShaderPlatform ShaderPlatform) const;
+
+	void UpdateLayerSwapchainTexture(FOpenXRLayer& Layer, FRDGBuilder& GraphBuilder);
+	void ConfigureLayerSwapchains(const struct FLayerToUpdateSwapchain& Update, FOpenXRLayer& Layer);
 	void AddLayersToHeaders(TArray<XrCompositionLayerBaseHeader*>& Headers);
 
 	bool					bStereoEnabled;
@@ -524,6 +524,8 @@ private:
 	bool					bIsTrackingOnlySession;
 	bool					bIsAcquireOnAnyThreadSupported;
 	bool					bUseWaitCountToAvoidExtraXrBeginFrameCalls;
+	bool					bEquirectLayersSupported;
+	bool					bCylinderLayersSupported;
 	float					WorldToMetersScale = 100.0f;
 	float					RuntimePixelDensityMax = FHeadMountedDisplayBase::PixelDensityMax;
 	EShaderPlatform			ConfiguredShaderPlatform = EShaderPlatform::SP_NumPlatforms;
@@ -582,9 +584,12 @@ private:
 	bool					bLayerSupportOpenXRCompliant;
 	bool					bOpenXRInvertAlphaCvarCachedValue;
 	bool					bOpenXRForceStereoLayersEmulationCVarCachedValue;
-	TArray<IStereoLayers::FLayerDesc> BackgroundCompositedEmulatedLayers;
-	TArray<IStereoLayers::FLayerDesc> EmulatedFaceLockedLayers;
-	TArray<FOpenXRLayer>			  NativeLayers;
+	TArray<uint32>			VisibleLayerIds;
+	UE_DEPRECATED(5.6, "This will no longer be needed once OnSetupLayers_RenderThread is removed")
+	TArray<uint32>			VisibleLayerIds_RenderThread;
+	TArray<FDefaultStereoLayers::FStereoLayerToRender> BackgroundCompositedEmulatedLayers;
+	TArray<FDefaultStereoLayers::FStereoLayerToRender> EmulatedFaceLockedLayers;
+	TArray<FOpenXRLayer>	NativeLayers;
 
 	TUniquePtr<FFBFoveationImageGenerator> FBFoveationImageGenerator;
 	bool					bFoveationExtensionSupported;

@@ -6,20 +6,22 @@
 #include "TickableObjectRenderThread.h"
 #include "XRThreadUtils.h"
 #include "IXRTrackingSystem.h"
+#include "Tickable.h"
 
 /**
 * Base utility class for implementations of the IXRLoadingScreen interface
 */
 template<typename SplashType>
-class XRBASE_API TXRLoadingScreenBase : public IXRLoadingScreen, protected FTickableObjectRenderThread
+class XRBASE_API TXRLoadingScreenBase : public IXRLoadingScreen, protected FTickableGameObject
 {
 public: 
 
 	TXRLoadingScreenBase(class IXRTrackingSystem* InTrackingSystem)
-		: FTickableObjectRenderThread(false, false)
-		, TrackingSystem(InTrackingSystem)
+		: TrackingSystem(InTrackingSystem)
+		, HMDOrientation(FQuat::Identity)
 		, bShowing(false)
 		, SystemDisplayInterval(1 / 90.0f)
+		, LastTimeInSeconds(FPlatformTime::Seconds())
 	{
 		check(TrackingSystem);
 	}
@@ -67,10 +69,8 @@ public:
 		if (!bShowing)
 		{
 			bShowing = true;
-			ExecuteOnRenderThread_DoNotWait([this]()
-			{
-				Register();
-			});
+			SetTickableTickType(ETickableTickType::Always);
+			LastTimeInSeconds = FPlatformTime::Seconds();
 		}
 	}
 
@@ -86,11 +86,7 @@ public:
 			DoHideSplash(Splash);
 		}
 
-
-		ExecuteOnRenderThread([this]()
-			{
-				Unregister();
-			});
+		SetTickableTickType(ETickableTickType::Never);
 
 		bShowing = false;
 	}
@@ -101,7 +97,7 @@ public:
 
 protected:
 
-	/* FTickableObjectRenderThread interface */
+	/* FTickableGameObject interface */
 	virtual void Tick(float DeltaTime) override
 	{
 		const double TimeInSeconds = FPlatformTime::Seconds();
@@ -115,11 +111,12 @@ protected:
 			}
 			LastTimeInSeconds = TimeInSeconds;
 		}
-
 	}
 
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FDefaultXRLoadingScreen, STATGROUP_Tickables); }
-	virtual bool IsTickable() const override { return true; }
+	virtual ETickableTickType GetTickableTickType() const override { return bShowing ? ETickableTickType::Always : ETickableTickType::Never; }
+	virtual bool IsTickableWhenPaused() const override { return true; }
+	virtual bool IsTickableInEditor() const override { return true; }
 
 	virtual void DoShowSplash(SplashType& Splash) = 0;
 	virtual void DoHideSplash(SplashType& Splash) = 0;

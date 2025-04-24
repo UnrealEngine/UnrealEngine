@@ -395,47 +395,45 @@ DECLARE_GPU_STAT_NAMED(nDisplay_Device_RenderTexture, TEXT("nDisplay RenderDevic
 #include "RenderGraphUtils.h"
 #include "RenderGraphBuilder.h"
 
-void FDisplayClusterDeviceBase::RenderTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* BackBuffer, FRHITexture* SrcTexture, FVector2D WindowSize) const
+BEGIN_SHADER_PARAMETER_STRUCT(FResolveFrameTargetToBackBufferPass, )
+	RDG_TEXTURE_ACCESS(DstTexture, ERHIAccess::CopyDest)
+END_SHADER_PARAMETER_STRUCT()
+
+void FDisplayClusterDeviceBase::RenderTexture_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const
 {
-	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_Device_RenderTexture, "nDisplay_Device_RenderTexture");
-	SCOPED_GPU_STAT(RHICmdList, nDisplay_Device_RenderTexture);
+	const FIntPoint SrcSize = SrcTexture->GetRHI()->GetSizeXY();
+	const FIntPoint DstSize = BackBuffer->GetRHI()->GetSizeXY();
 
-	if (SrcTexture && BackBuffer)
-	{
-		// SrcTexture contain MONO/LEFT eye with debug canvas
-		// copy the render target texture to the MONO/LEFT_EYE back buffer  (MONO = mono, side_by_side, top_bottom)
+	FRHICopyTextureInfo CopyInfo;
+	CopyInfo.Size.X = FMath::Min(SrcSize.X, DstSize.X);
+	CopyInfo.Size.Y = FMath::Min(SrcSize.Y, DstSize.Y);
+
+	AddCopyTexturePass(GraphBuilder, SrcTexture, BackBuffer, CopyInfo);
+
+	// TODO - Perform this with "add pass" type functions or otherwise make GraphBuilder of aware of transitions
+	FResolveFrameTargetToBackBufferPass* Params = GraphBuilder.AllocParameters<FResolveFrameTargetToBackBufferPass>();
+	Params->DstTexture = BackBuffer;
+
+	GraphBuilder.AddPass(RDG_EVENT_NAME("nDisplay_Device_RenderTexture"), Params, ERDGPassFlags::Copy,
+		[Params, WindowSize, this](FRHICommandListImmediate& RHICmdList)
 		{
-			const FIntPoint SrcSize = SrcTexture->GetSizeXY();
-			const FIntPoint DstSize = BackBuffer->GetSizeXY();
-
-			FRHICopyTextureInfo CopyInfo;
-			CopyInfo.Size.X = FMath::Min(SrcSize.X, DstSize.X);
-			CopyInfo.Size.Y = FMath::Min(SrcSize.Y, DstSize.Y);
-
-			TransitionAndCopyTexture(RHICmdList, SrcTexture, BackBuffer, CopyInfo);
-		}
-
-		if (RenderFrameMode == EDisplayClusterRenderFrameMode::Stereo)
-		{
-			if (FDisplayClusterViewportManagerProxy* ViewportManagerProxy = GetViewportManagerProxy_RenderThread())
+			if (RenderFrameMode == EDisplayClusterRenderFrameMode::Stereo)
 			{
-				// QuadBufStereo: Copy RIGHT_EYE to backbuffer
-				ViewportManagerProxy->ResolveFrameTargetToBackBuffer_RenderThread(RHICmdList, 1, 1, BackBuffer, WindowSize);
+				if (FDisplayClusterViewportManagerProxy* ViewportManagerProxy = GetViewportManagerProxy_RenderThread())
+				{
+					// QuadBufStereo: Copy RIGHT_EYE to backbuffer
+					ViewportManagerProxy->ResolveFrameTargetToBackBuffer_RenderThread(RHICmdList, 1, 1, Params->DstTexture->GetRHI(), FVector2D(WindowSize));
+				}
 			}
-		}
+		});
 
-		const bool bClearTextureEnabled = CVarClearTextureEnabled.GetValueOnRenderThread() != 0;
-		if (bClearTextureEnabled)
-		{
-			// Clear render target before out frame resolving, help to make things look better visually for console/resize, etc.
-			RHICmdList.Transition(FRHITransitionInfo(SrcTexture, ERHIAccess::Unknown, ERHIAccess::RTV));
-			ClearRenderTarget(RHICmdList, SrcTexture);
-		}
+	const bool bClearTextureEnabled = CVarClearTextureEnabled.GetValueOnRenderThread() != 0;
+	if (bClearTextureEnabled)
+	{
+		// Clear render target before out frame resolving, help to make things look better visually for console/resize, etc.
+		AddClearRenderTargetPass(GraphBuilder, SrcTexture);
 	}
-
-	// Reset viewport manager proxy on render thread
-	ViewportManagerProxyWeakPtr.Reset();
-}
+};
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IStereoRenderTargetManager

@@ -371,13 +371,29 @@ public:
 	}
 
 	// OpenXRHMD::OnBeginRendering_GameThread
-	virtual void OnBeginRendering_GameThread(XrSession InSession)
+	UE_DEPRECATED(5.6, "Use the FSceneViewFamily overload instead")
+	virtual void OnBeginRendering_GameThread(XrSession InSession) final
 	{
 	}
 
-	// OpenXRHMD::OnBeginRendering_RenderThread
-	virtual void OnBeginRendering_RenderThread(XrSession InSession)
+	virtual void OnBeginRendering_GameThread(XrSession InSession, FSceneViewFamily& InViewFamily, TArrayView<const uint32> VisibleLayers)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OnBeginRendering_GameThread(InSession);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	// OpenXRHMD::OnBeginRendering_RenderThread
+	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")
+	virtual void OnBeginRendering_RenderThread(XrSession InSession) final
+	{
+	}
+
+	virtual void OnBeginRendering_RenderThread(XrSession InSession, FRDGBuilder& GraphBuilder)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OnBeginRendering_RenderThread(InSession);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// OpenXRHMD::OnBeginRendering_RHIThread
@@ -389,7 +405,7 @@ public:
 	}
 
 	UE_DEPRECATED(5.5, "Please replace with OnBeginFrame_RHIThread.")
-	virtual const void* OnBeginFrame(XrSession InSession, XrTime DisplayTime, const void* InNext)
+	virtual const void* OnBeginFrame(XrSession InSession, XrTime DisplayTime, const void* InNext) final
 	{
 		return InNext;
 	}
@@ -420,26 +436,43 @@ public:
 	}
 
 	// FOpenXRHMD::OnBeginRendering_RenderThread
-	virtual void OnSetupLayers_RenderThread(XrSession InSession, const TArray<uint32>& LayerIds)
+	UE_DEPRECATED(5.6, "Use the layer IDs passed into OnBeginRendering_GameThread instead, or use OnBeginRendering_RenderThread for a callback at this time.")
+	virtual void OnSetupLayers_RenderThread(XrSession InSession, const TArray<uint32>& LayerIds) final
 	{
 	}
 
 	UE_DEPRECATED(5.5, "Please replace with the version that takes an array of non-const XrCompositionLayerBaseHeader*, which allows chain structs to be added via the next pointer.")
-	virtual void UpdateCompositionLayers(XrSession InSession, TArray<const XrCompositionLayerBaseHeader*>& Headers)
+	virtual void UpdateCompositionLayers(XrSession InSession, TArray<const XrCompositionLayerBaseHeader*>& Headers) final
 	{
 	}
 	
 	// FOpenXRHMD::OnFinishRendering_RHIThread
-	virtual void UpdateCompositionLayers(XrSession InSession, TArray<XrCompositionLayerBaseHeader*>& Headers)
+	UE_DEPRECATED(5.6, "Please replace with UpdateCompositionLayers_RHIThread.")
+	virtual void UpdateCompositionLayers(XrSession InSession, TArray<XrCompositionLayerBaseHeader*>& Headers) final
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UpdateCompositionLayers(InSession, reinterpret_cast<TArray<const XrCompositionLayerBaseHeader*>&>(Headers));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+	virtual void UpdateCompositionLayers_RHIThread(XrSession InSession, TArray<XrCompositionLayerBaseHeader*>& Headers)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UpdateCompositionLayers(InSession, Headers);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
-	virtual const void* OnEndProjectionLayer(XrSession InSession, int32 InLayerIndex, const void* InNext, XrCompositionLayerFlags& OutFlags)
+	UE_DEPRECATED(5.6, "Please replace with OnEndProjectionLayer_RHIThread.")
+	virtual const void* OnEndProjectionLayer(XrSession InSession, int32 InLayerIndex, const void* InNext, XrCompositionLayerFlags& OutFlags) final
 	{
 		return InNext;
+	}
+
+	// FOpenXRHMD::OnFinishRendering_RHIThread
+	virtual const void* OnEndProjectionLayer_RHIThread(XrSession InSession, int32 InLayerIndex, const void* InNext, XrCompositionLayerFlags& OutFlags)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return OnEndProjectionLayer(InSession, InLayerIndex, InNext, OutFlags);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// FOpenXRInputPlugin::FOpenXRInput::BuildActions

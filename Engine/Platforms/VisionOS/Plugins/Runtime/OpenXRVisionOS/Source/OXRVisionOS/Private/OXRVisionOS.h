@@ -60,8 +60,8 @@ public:
 	virtual bool IsStandaloneStereoOnlyDevice() override { return true; }
 	virtual class FOpenXRRenderBridge* GetCustomRenderBridge(XrInstance InInstance) override;
 	virtual bool RequiresRHIContext() const override { return true; }
-    virtual void OnBeginRendering_GameThread(XrSession InSession) override;
-	virtual void OnBeginRendering_RenderThread(XrSession InSession) override;
+    virtual void OnBeginRendering_GameThread(XrSession InSession, FSceneViewFamily& InViewFamily, TArrayView<const uint32> VisibleLayers) override;
+	virtual void OnBeginRendering_RenderThread(XrSession InSession, FRDGBuilder& GraphBuilder) override;
 
 	/************************************************************************/
 	/* FOXRVisionOS                                                             */

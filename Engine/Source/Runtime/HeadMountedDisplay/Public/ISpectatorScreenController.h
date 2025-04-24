@@ -57,5 +57,6 @@ public:
 	*/
 	virtual void SetSpectatorScreenModeTexturePlusEyeLayout(const FSpectatorScreenModeTexturePlusEyeLayout& Layout) = 0;
 
-	virtual void QueueDebugCanvasLayerID(int32 LayerID) = 0;
+	UE_DEPRECATED(5.6, "Create layers with IStereoLayers::LAYER_FLAG_DEBUG instead")
+	virtual void QueueDebugCanvasLayerID(int32 LayerID) final {}
 };

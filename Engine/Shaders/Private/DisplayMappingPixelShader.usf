@@ -17,10 +17,10 @@ DisplayMapping.usf: map input texture to output texture color space.
 #endif // DISPLAY_MAPPING_PS_FROM_ARRAY
 
 #if DISPLAY_MAPPING_PS_FROM_ARRAY
-	// if source is an array, we only need the first slice
+	uint ArraySlice;
 	#define TextureOrArray2D						Texture2DArray
-	#define TexOrArr2DSample(Tex, S, UV)			Tex.Sample(S, float3(UV.x, UV.y, 0))
-	#define TexOrArr2DSampleLevel(Tex, S, UV, L)	Tex.SampleLevel(S, float3(UV.x, UV.y, 0), L)
+	#define TexOrArr2DSample(Tex, S, UV)			Tex.Sample(S, float3(UV.x, UV.y, ArraySlice))
+	#define TexOrArr2DSampleLevel(Tex, S, UV, L)	Tex.SampleLevel(S, float3(UV.x, UV.y, ArraySlice), L)
 #else
 	#define TextureOrArray2D						Texture2D
 	#define TexOrArr2DSample(Tex, S, UV)			Texture2DSample(Tex, S, UV)

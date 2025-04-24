@@ -5,6 +5,7 @@
 #include "IHeadMountedDisplay.h"
 #include "XRTrackingSystemBase.h"
 #include "DefaultSpectatorScreenController.h"
+#include "RenderGraphFwd.h"
 
 /**
  * Default implementation for various IHeadMountedDisplay methods.
@@ -44,7 +45,8 @@ public:
 	virtual IStereoLayers* GetStereoLayers() override;
 
 	virtual bool GetHMDDistortionEnabled(EShadingPath ShadingPath) const override;
-	virtual void OnLateUpdateApplied_RenderThread(FRHICommandListImmediate& RHICmdList, const FTransform& NewRelativeTransform) override;
+
+	virtual void OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform) override;
 
 	virtual void CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation) override;
 	virtual void InitCanvasFromView(FSceneView* InView, UCanvas* Canvas) override;
@@ -58,9 +60,12 @@ public:
 	// Get the point on the left eye render target which the viewers eye is aimed directly at when looking straight forward. 0,0 is top left.
 	virtual FVector2D GetEyeCenterPoint_RenderThread(const int32 ViewIndex) const;
 	// Get the rectangle of the HMD rendertarget for the left eye which seems undistorted enough to be cropped and displayed on the spectator screen.
-	virtual FIntRect GetFullFlatEyeRect_RenderThread(FTextureRHIRef EyeTexture) const { return FIntRect(0, 0, 1, 1); }
+	virtual FIntRect GetFullFlatEyeRect_RenderThread(const FRHITextureDesc& EyeTexture) const { return FIntRect(0, 0, 1, 1); }
+	UE_DEPRECATED(5.6, "Use the FRHITextureDesc overload instead")
+	virtual FIntRect GetFullFlatEyeRect_RenderThread(FTextureRHIRef EyeTexture) const final { return FIntRect(0, 0, 1, 1); }
 	// Helper to copy one render target into another for spectator screen display
-	virtual void CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture, FIntRect DstRect, bool bClearBlack, bool bNoAlpha) const {}
+	UE_DEPRECATED(5.6, "Call ::AddXRCopyTexturePass instead")
+	virtual void CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture, FIntRect DstRect, bool bClearBlack, bool bNoAlpha) const;
 
 protected:
 	/**

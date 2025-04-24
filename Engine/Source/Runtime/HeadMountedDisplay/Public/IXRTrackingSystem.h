@@ -404,17 +404,28 @@ public:
 	 * Called just before rendering the current frame on the render thread. Invoked before applying late update, so plugins that want to refresh poses on the
 	 * render thread prior to late update. Use this to perform any initializations prior to rendering.
 	 */
-	virtual void OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& ViewFamily) {}
+	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")
+	virtual void OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& ViewFamily) final {}
+	HEADMOUNTEDDISPLAY_API virtual void OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily);
 
 	/**
 	 * Called just before rendering the current frame on the game frame.
 	 */
-	virtual void OnBeginRendering_GameThread() {}
+	UE_DEPRECATED(5.6, "Use the FSceneViewFamily overload instead")
+	virtual void OnBeginRendering_GameThread() final {}
+	virtual void OnBeginRendering_GameThread(FSceneViewFamily& InViewFamily)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OnBeginRendering_GameThread();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Called just after the late update on the render thread passing back the current relative transform.
 	 */
-	virtual void OnLateUpdateApplied_RenderThread(FRHICommandListImmediate& RHICmdList, const FTransform& NewRelativeTransform) {}
+	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")
+	virtual void OnLateUpdateApplied_RenderThread(FRHICommandListImmediate& RHICmdList, const FTransform& NewRelativeTransform) final {}
+	HEADMOUNTEDDISPLAY_API virtual void OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform);
 
 	/**
 	 * Platform Agnostic Query about HMD details

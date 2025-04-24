@@ -211,7 +211,7 @@ void FDefaultXRCamera::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSc
 void FDefaultXRCamera::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 {
 	check(IsInGameThread());
-	TrackingSystem->OnBeginRendering_GameThread();
+	TrackingSystem->OnBeginRendering_GameThread(InViewFamily);
 }
 
 void FDefaultXRCamera::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily)
@@ -225,7 +225,7 @@ void FDefaultXRCamera::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilde
 		return;
 	}
 
-	TrackingSystem->OnBeginRendering_RenderThread(GraphBuilder.RHICmdList, ViewFamily);
+	TrackingSystem->OnBeginRendering_RenderThread(GraphBuilder, ViewFamily);
 
 	{
 		FQuat CurrentOrientation;
@@ -242,7 +242,7 @@ void FDefaultXRCamera::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilde
 			const FTransform CurrentRelativeTransform(CurrentOrientation, CurrentPosition);
 
 			LateUpdate.Apply_RenderThread(ViewFamily.Scene, OldRelativeTransform, CurrentRelativeTransform);
-			TrackingSystem->OnLateUpdateApplied_RenderThread(GraphBuilder.RHICmdList, CurrentRelativeTransform);
+			TrackingSystem->OnLateUpdateApplied_RenderThread(GraphBuilder, CurrentRelativeTransform);
 		}
 	}
 }

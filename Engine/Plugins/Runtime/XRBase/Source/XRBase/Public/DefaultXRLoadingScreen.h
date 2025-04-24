@@ -23,7 +23,7 @@ struct FSplashData {
 	FSplashData(const IXRLoadingScreen::FSplashDesc& InDesc);
 };
 
-class XRBASE_API FDefaultXRLoadingScreen : public TXRLoadingScreenBase<FSplashData>
+class XRBASE_API FDefaultXRLoadingScreen : public TXRLoadingScreenBase<FSplashData>, public FGCObject
 {
 public:
 	FDefaultXRLoadingScreen(class IXRTrackingSystem* InTrackingSystem);
@@ -32,6 +32,10 @@ public:
 	virtual void ShowLoadingScreen() override;
 	virtual void HideLoadingScreen() override;
 	virtual bool IsPlayingLoadingMovie() const override;
+
+	/* FGCObject interface */
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override { return TEXT("FDefaultXRLoadingScreen"); }
 
 private:
 

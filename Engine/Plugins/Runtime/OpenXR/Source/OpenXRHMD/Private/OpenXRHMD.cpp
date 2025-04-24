@@ -197,13 +197,6 @@ namespace {
 // OpenXRHMD IHeadMountedDisplay Implementation
 //---------------------------------------------------
 
-enum FOpenXRHMD::ETextureCopyBlendModifier : uint8
-{
-	Opaque,
-	TransparentAlphaPassthrough,
-	PremultipliedAlphaBlend,
-};
-
 bool FOpenXRHMD::FVulkanExtensions::GetVulkanInstanceExtensionsRequired(TArray<const ANSICHAR*>& Out)
 {
 #ifdef XR_USE_GRAPHICS_API_VULKAN
@@ -1492,7 +1485,7 @@ void FOpenXRHMD::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 
 	if (SpectatorScreenController)
 	{
-		SpectatorScreenController->BeginRenderViewFamily();
+		SpectatorScreenController->BeginRenderViewFamily(InViewFamily);
 	}
 }
 
@@ -1512,7 +1505,9 @@ void FOpenXRHMD::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSc
 
 	if (SpectatorScreenController)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SpectatorScreenController->UpdateSpectatorScreenMode_RenderThread();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -1692,6 +1687,9 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 		IsExtensionEnabled(XR_FB_FOVEATION_EXTENSION_NAME) &&
 		IsExtensionEnabled(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME);
 
+	bEquirectLayersSupported = IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_EQUIRECT_EXTENSION_NAME) || IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
+	bCylinderLayersSupported = IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
+
 #ifdef XR_USE_GRAPHICS_API_VULKAN
 	bFoveationExtensionSupported &= IsExtensionEnabled(XR_FB_FOVEATION_VULKAN_EXTENSION_NAME) && GRHISupportsAttachmentVariableRateShading && GRHIVariableRateShadingImageDataType == VRSImage_Fractional;
 #endif
@@ -1724,6 +1722,7 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FOpenXRHMD::~FOpenXRHMD()
 {
 	if (bRuntimeFoveationSupported)
@@ -1733,6 +1732,7 @@ FOpenXRHMD::~FOpenXRHMD()
 	}
 	DestroySession();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FOpenXRHMD::ReconfigureForShaderPlatform(EShaderPlatform NewShaderPlatform)
 {
@@ -2387,14 +2387,13 @@ void FOpenXRHMD::DestroySession()
 
 		// We need to reset all swapchain references to ensure there are no attempts
 		// to destroy swapchain handles after the session is already destroyed.
-		ForEachLayer([&](uint32 /* unused */, FOpenXRLayer& Layer)
-		{
-			Layer.RightEye.Swapchain.Reset();
-			Layer.LeftEye.Swapchain.Reset();
-		});
-
 		NativeLayers.Reset();
+		BackgroundCompositedEmulatedLayers.Reset();
 		EmulatedFaceLockedLayers.Reset();
+		VisibleLayerIds.Reset();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		VisibleLayerIds_RenderThread.Reset();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		PipelinedLayerStateRendering.ColorSwapchain.Reset();
 		PipelinedLayerStateRendering.DepthSwapchain.Reset();
@@ -2858,36 +2857,37 @@ bool FOpenXRHMD::AllocateDepthTexture(uint32 Index, uint32 SizeX, uint32 SizeY, 
 	return true;
 }
 
-void CreateNativeLayerSwapchain(FOpenXRLayer& Layer, TRefCountPtr<FOpenXRRenderBridge>& RenderBridge, XrSession Session)
+void FOpenXRLayer::FPerEyeTextureData::ConfigureSwapchain(XrSession Session, FOpenXRRenderBridge* RenderBridge, FTextureRHIRef InTexture, bool bInStaticSwapchain)
 {
-	auto CreateSwapchain = [&](FRHITexture* Texture, ETextureCreateFlags Flags)
+	const bool bNewTexture = Texture != InTexture;
+	Texture = InTexture;
+	if (Texture.IsValid())
 	{
-		uint8 UnusedActualFormat = 0;
-		return RenderBridge->CreateSwapchain(Session,
-			IStereoRenderTargetManager::GetStereoLayerPixelFormat(),
-			UnusedActualFormat,
-			Texture->GetSizeX(),
-			Texture->GetSizeY(),
-			1,
-			Texture->GetNumMips(),
-			Texture->GetNumSamples(),
-			Texture->GetFlags() | Flags | TexCreate_RenderTargetable,
-			Texture->GetClearBinding());
-	};
-
-	const ETextureCreateFlags Flags = Layer.Desc.Flags & IStereoLayers::LAYER_FLAG_TEX_CONTINUOUS_UPDATE ?
-		TexCreate_Dynamic | TexCreate_SRGB : TexCreate_SRGB;
-
-	if (Layer.NeedReallocateRightTexture())
-	{
-		FRHITexture* Texture = Layer.Desc.Texture->GetTexture2D();
-		Layer.RightEye.SetSwapchain(CreateSwapchain(Texture, Flags), Texture->GetSizeXY());
+		if (!Swapchain.IsValid() ||
+			Texture->GetSizeXY() != FIntPoint(SwapchainSize.X, SwapchainSize.Y) ||
+			bInStaticSwapchain != bStaticSwapchain ||
+			(bStaticSwapchain && bNewTexture))
+		{
+			ETextureCreateFlags DynamicFlag = bInStaticSwapchain ? TexCreate_None : TexCreate_Dynamic;
+			uint8 UnusedActualFormat = 0;
+			Swapchain = RenderBridge->CreateSwapchain(Session,
+				IStereoRenderTargetManager::GetStereoLayerPixelFormat(),
+				UnusedActualFormat,
+				Texture->GetSizeX(),
+				Texture->GetSizeY(),
+				1,
+				Texture->GetNumMips(),
+				Texture->GetNumSamples(),
+				Texture->GetFlags() | DynamicFlag | TexCreate_SRGB | TexCreate_RenderTargetable,
+				Texture->GetClearBinding());
+			SwapchainSize = FVector2D(Texture->GetSizeXY());
+			bStaticSwapchain = bInStaticSwapchain;
+			bUpdateTexture = true;
+		}
 	}
-
-	if (Layer.NeedReallocateLeftTexture())
+	else
 	{
-		FRHITexture* Texture = Layer.Desc.LeftTexture->GetTexture2D();
-		Layer.LeftEye.SetSwapchain(CreateSwapchain(Texture, Flags), Texture->GetSizeXY());
+		Swapchain.Reset();
 	}
 }
 
@@ -2896,100 +2896,205 @@ bool FOpenXRHMD::IsEmulatingStereoLayers()
 	return !bLayerSupportOpenXRCompliant || bOpenXRForceStereoLayersEmulationCVarCachedValue;
 }
 
-void FOpenXRHMD::SetupFrameLayers_RenderThread(FRHICommandListImmediate& RHICmdList)
+struct FLayerToUpdateSwapchain
 {
-	ensure(IsInRenderingThread());
+	IStereoLayers::FLayerDesc Desc;
+	FTextureResource* TextureResource;
+	FTextureResource* LeftTextureResource;
 
-	TArray<uint32> LayerIds;
+	FLayerToUpdateSwapchain(const IStereoLayers::FLayerDesc& InDesc)
+		: Desc(InDesc)
+		, TextureResource(InDesc.TextureObj.IsValid() ? InDesc.TextureObj->GetResource() : nullptr)
+		, LeftTextureResource(InDesc.LeftTextureObj.IsValid() ? InDesc.LeftTextureObj->GetResource() : nullptr)
+	{
+	}
+};
+
+void FOpenXRHMD::SetupFrameLayers_GameThread()
+{
 	if (GetStereoLayersDirty())
 	{
-		// When SetupFrameLayers_RenderThread is called more than once with GetStereoLayersDirty = true,
-		// NativeLayers is rebuilt from the internal array of stereo layers. However, the internal array is
-		// not updated after a static swapchain is created for a layer and it always retains bUpdateTexture = true
-		// which leads to the swapchain trying to acquire a second image and resulting in a crash.
-		// This serves as a workaround that updates the internal state of the layers mirroring the most recent state
-		// of the NativeQuadLayers.
-		TArray<FOpenXRLayer> NativeLayersBackup = NativeLayers;
-		
-		BackgroundCompositedEmulatedLayers.Reset();
-		EmulatedFaceLockedLayers.Reset();
-		NativeLayers.Reset();
+		VisibleLayerIds.Reset();
+		TArray<FLayerToUpdateSwapchain> SwapchainUpdates;
+		TArray<FDefaultStereoLayers::FStereoLayerToRenderTransfer> LayersToRender;
 
 		// Go over the dirtied layers to bin them into either native or emulated
-		ForEachLayer([&](uint32 LayerId, FOpenXRLayer& Layer)
+		ForEachLayer([&](uint32 LayerId, FLayerDesc& Desc)
 		{
-			LayerIds.Add(LayerId);
-
-			if (IsEmulatingStereoLayers())
+			if (!(Desc.Flags & LAYER_FLAG_HIDDEN))
 			{
-				// Only quad layers are supported by emulation.
-				if (!Layer.Desc.HasShape<FQuadLayer>() || !Layer.Desc.IsVisible())
+				VisibleLayerIds.Add(LayerId);
+
+				if (Desc.HasValidTexture())
 				{
-					return;
+					if (IsEmulatingStereoLayers())
+					{
+						// Only quad layers are supported by emulation.
+						if (Desc.HasShape<FQuadLayer>())
+						{
+							LayersToRender.Add(Desc);
+						}
+					} // OpenXR compliant layer support (16 layers).
+					else
+					{
+						// OpenXR currently supports only Quad layers unless the cylinder and equirect extensions are enabled.
+						if (Desc.HasShape<FQuadLayer>() || 
+							(Desc.HasShape<FCylinderLayer>() && bCylinderLayersSupported) ||
+							(Desc.HasShape<FEquirectLayer>() && bEquirectLayersSupported))
+						{
+							SwapchainUpdates.Emplace(Desc);
+						}
+					}
 				}
-				if(Layer.Desc.PositionType == ELayerType::FaceLocked)
+			}
+		});
+
+		auto LayerCompare = [](const auto& DescA, const auto& DescB) -> bool
+		{
+			if ((DescA.PositionType == IStereoLayers::FaceLocked) != (DescB.PositionType == IStereoLayers::FaceLocked))
+			{
+				return DescB.PositionType == IStereoLayers::FaceLocked;
+			}
+			if (DescA.Priority != DescB.Priority)
+			{
+				return DescA.Priority < DescB.Priority;
+			}
+			return DescA.Id < DescB.Id;
+		};
+
+		LayersToRender.Sort(LayerCompare);
+
+		VisibleLayerIds.Sort([this, LayerCompare](const uint32& A, const uint32& B)
+		{
+			return LayerCompare(*FindLayerDesc(A), *FindLayerDesc(B));
+		});
+
+		SwapchainUpdates.Sort([LayerCompare](const FLayerToUpdateSwapchain& A, const FLayerToUpdateSwapchain& B)
+		{
+			return LayerCompare(A.Desc, B.Desc);
+		});
+
+		ENQUEUE_RENDER_COMMAND(OpenXRHMD_SetupFrameLayers)([this, SwapchainUpdates = MoveTemp(SwapchainUpdates),
+			LayersToRender = MoveTemp(LayersToRender), XVisibleLayerIds=this->VisibleLayerIds](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			VisibleLayerIds_RenderThread = MoveTemp(XVisibleLayerIds);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			TArray<FOpenXRLayer> NativeLayersBackup = MoveTemp(NativeLayers);
+			NativeLayers.Reset(SwapchainUpdates.Num());
+
+			for (const FLayerToUpdateSwapchain& Update : SwapchainUpdates)
+			{
+				FOpenXRLayer& Layer = NativeLayers.Emplace_GetRef(Update.Desc);
+				int32 OldLayerIndex = NativeLayersBackup.IndexOfByPredicate([LayerId = Layer.Desc.Id](const FOpenXRLayer& Layer)
+				{
+					if (Layer.Desc.Id == LayerId)
+					{
+						return true;
+					}
+					return false;
+				});
+				if (OldLayerIndex != INDEX_NONE)
+				{
+					Layer.RightEye = MoveTemp(NativeLayersBackup[OldLayerIndex].RightEye);
+					Layer.LeftEye = MoveTemp(NativeLayersBackup[OldLayerIndex].LeftEye);
+					NativeLayersBackup.RemoveAtSwap(OldLayerIndex);
+				}
+
+				ConfigureLayerSwapchains(Update, Layer);
+			}
+
+			BackgroundCompositedEmulatedLayers.Reset();
+			EmulatedFaceLockedLayers.Reset();
+
+			for (FDefaultStereoLayers::FStereoLayerToRenderTransfer& Layer : LayersToRender)
+			{
+				if(Layer.PositionType == ELayerType::FaceLocked)
 				{
 					// If we have at least one native layer, use it to render the 
 					// composited image of all the emulated face locked layers.
 					if (PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain.IsValid())
 					{
-						EmulatedFaceLockedLayers.Add(Layer.Desc);
+						EmulatedFaceLockedLayers.Emplace(MoveTemp(Layer));
 					}
 					else
 					{
-						BackgroundCompositedEmulatedLayers.Add(Layer.Desc);
+						BackgroundCompositedEmulatedLayers.Emplace(MoveTemp(Layer));
 					}
-				}else // Layer is not face locked
-				{
-					BackgroundCompositedEmulatedLayers.Add(Layer.Desc);
 				}
-			} // OpenXR compliant layer support (16 layers).
-			else 
-			{
-				ConfigureLayerSwapchain(Layer, NativeLayersBackup);
+				else // Layer is not face locked
+				{
+					BackgroundCompositedEmulatedLayers.Emplace(MoveTemp(Layer));
+				}
 			}
 		});
-
-		auto LayerCompare = [](const auto& A, const auto& B)
-		{
-			FLayerDesc DescA, DescB;
-			if (GetLayerDescMember(A, DescA) && GetLayerDescMember(B, DescB))
-			{
-				bool bOneIsFaceLocked = (DescA.PositionType == IStereoLayers::FaceLocked) || (DescB.PositionType == IStereoLayers::FaceLocked);
-				bool bBothFaceLocked = DescA.PositionType == IStereoLayers::FaceLocked && DescB.PositionType == IStereoLayers::FaceLocked;
-				if (bOneIsFaceLocked && !bBothFaceLocked)
-				{
-					return DescB.PositionType == IStereoLayers::FaceLocked;
-				}
-				if (DescA.Priority < DescB.Priority)
-				{
-					return true;
-				}
-				if (DescA.Priority > DescB.Priority)
-				{
-					return false;
-				}
-				return DescA.Id < DescB.Id;
-			}
-			return false;
-		};
-
-		BackgroundCompositedEmulatedLayers.Sort(LayerCompare);
-		EmulatedFaceLockedLayers.Sort(LayerCompare);
-		NativeLayers.Sort(LayerCompare);
 	} //GetStereoLayersDirty()
-	else
+}
+
+void FOpenXRHMD::MarkTextureForUpdate(uint32 LayerId)
+{
+	const FLayerDesc* Desc = FindLayerDesc(LayerId);
+	if (!Desc)
 	{
-		// If GetStereoLayersDirty() is false, we still need to recover
-		// all the layer ids to allow plugins to access them in OnSetupLayers_RenderThread.
-		ForEachLayer([&LayerIds](uint32 LayerId, FOpenXRLayer& Layer)
-		{
-			LayerIds.Add(LayerId);
-		});
+		return; // Layer has been deleted
 	}
 
+	FLayerToUpdateSwapchain Update(*Desc);
+	ENQUEUE_RENDER_COMMAND(UpdateLayerTexture)(
+		[
+			this,
+			Update=MoveTemp(Update)
+		](FRHICommandList&)
+	{
+		for (FOpenXRLayer& NativeLayer : NativeLayers)
+		{
+			if (NativeLayer.Desc.Id == Update.Desc.Id)
+			{
+				NativeLayer.Desc = Update.Desc;
+				NativeLayer.RightEye.bUpdateTexture = true;
+				NativeLayer.LeftEye.bUpdateTexture = true;
+				ConfigureLayerSwapchains(Update, NativeLayer);
+
+				break;
+			}
+		}
+		// If we don't find the layer, that's fine. It will be added and updated next frame if needed.
+	});
+}
+
+void FOpenXRHMD::ConfigureLayerSwapchains(const FLayerToUpdateSwapchain& Update, FOpenXRLayer& Layer)
+{
+	auto GetTexture = [](FTextureResource* Resource, ETextureDimension Dimension, const FTextureRHIRef& DeprecatedRef) -> FTextureRHIRef
+	{
+		if (Resource)
+		{
+			FTextureRHIRef Tex = Resource->GetTextureRHI();
+			if (Tex && Tex->GetDesc().Dimension == Dimension)
+			{
+				return Tex;
+			}
+			return nullptr;
+		}
+		return DeprecatedRef;
+	};
+
+	ETextureDimension TargetDimension = ETextureDimension::Texture2D;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FTextureRHIRef Texture = GetTexture(Update.TextureResource, TargetDimension, Update.Desc.Texture);
+	FTextureRHIRef LeftTexture = GetTexture(Update.LeftTextureResource, TargetDimension, Update.Desc.LeftTexture);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	bool bStaticSwapchain = !(Layer.Desc.Flags & LAYER_FLAG_TEX_CONTINUOUS_UPDATE);
+	Layer.RightEye.ConfigureSwapchain(Session, RenderBridge, Texture, bStaticSwapchain);
+	Layer.LeftEye.ConfigureSwapchain(Session, RenderBridge, LeftTexture, bStaticSwapchain);
+}
+
+void FOpenXRHMD::SetupFrameLayers_RenderThread(FRDGBuilder& GraphBuilder)
+{
+	ensure(IsInRenderingThread());
+
 	PipelinedLayerStateRendering.LayerStateFlags |= !EmulatedFaceLockedLayers.IsEmpty() ? EOpenXRLayerStateFlags::SubmitEmulatedFaceLockedLayer : EOpenXRLayerStateFlags::None;
-	
+
 	if (bIsAcquireOnAnyThreadSupported && PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain)
 	{
 		PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain->IncrementSwapChainIndex_RHIThread();
@@ -3003,7 +3108,7 @@ void FOpenXRHMD::SetupFrameLayers_RenderThread(FRHICommandListImmediate& RHICmdL
 	PipelinedLayerStateRendering.CompositionDepthTestLayers.Reset(NativeLayers.Num());
 
 	// Set up our OpenXR info per native layer. Emulated layers have everything in FLayerDesc.
-	for (const FOpenXRLayer& Layer : NativeLayers)
+	for (FOpenXRLayer& Layer : NativeLayers)
 	{
 		FReadScopeLock DeviceLock(DeviceMutex);
 
@@ -3018,72 +3123,47 @@ void FOpenXRHMD::SetupFrameLayers_RenderThread(FRHICommandListImmediate& RHICmdL
 		Layer.ApplyCompositionDepthTestLayer(Headers, LayerCreationFlags, PipelinedLayerStateRendering.CompositionDepthTestLayers);
 
 		PipelinedLayerStateRendering.NativeOverlays.Append(Headers);
-		UpdateLayerSwapchainTexture(Layer, RHICmdList);
+		UpdateLayerSwapchainTexture(Layer, GraphBuilder);
 	}
 
 	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 	{
-		Module->OnSetupLayers_RenderThread(Session, LayerIds);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Module->OnSetupLayers_RenderThread(Session, VisibleLayerIds_RenderThread);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void FOpenXRHMD::ConfigureLayerSwapchain(FOpenXRLayer& Layer, TArray<FOpenXRLayer>& BackupLayers)
-{
-	const bool bIsEquirectLayerSupported = IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_EQUIRECT_EXTENSION_NAME) || IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
-	// OpenXR currently supports only Quad layers unless the cylinder and equirect extensions are enabled.
-	if ((Layer.Desc.HasShape<FCylinderLayer>() && IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME)) ||
-		(Layer.Desc.HasShape<FEquirectLayer>() && bIsEquirectLayerSupported) || Layer.Desc.HasShape<FQuadLayer>())
-	{
-		if (Layer.Desc.IsVisible())
-		{
-			CreateNativeLayerSwapchain(Layer, RenderBridge, Session);
-			FOpenXRLayer& LastLayer = NativeLayers.Add_GetRef(Layer);
-			FOpenXRLayer* FoundLayer = BackupLayers.FindByPredicate([LayerId = LastLayer.GetLayerId()](const FOpenXRLayer& Layer)
-			{
-				if (Layer.GetLayerId() == LayerId)
-				{
-					return true;
-				}
-				return false;
-			});
-			if (FoundLayer != nullptr)
-			{
-				LastLayer.RightEye.bUpdateTexture = FoundLayer->RightEye.bUpdateTexture;
-				LastLayer.LeftEye.bUpdateTexture = FoundLayer->LeftEye.bUpdateTexture;
-			}
-		}
-		else
-		{
-			// We retain references in FPipelinedLayerState to avoid premature destruction
-			Layer.RightEye.Swapchain.Reset();
-			Layer.LeftEye.Swapchain.Reset();
-		}
-	}
-}
-
-void FOpenXRHMD::UpdateLayerSwapchainTexture(const FOpenXRLayer& Layer, FRHICommandListImmediate& RHICmdList)
+void FOpenXRHMD::UpdateLayerSwapchainTexture(FOpenXRLayer& Layer, FRDGBuilder& GraphBuilder)
 {
 	const bool bNoAlpha = Layer.Desc.Flags & IStereoLayers::LAYER_FLAG_TEX_NO_ALPHA_CHANNEL;
-	const ETextureCopyBlendModifier SrcTextureCopyModifier = bNoAlpha ? ETextureCopyBlendModifier::Opaque : ETextureCopyBlendModifier::TransparentAlphaPassthrough;
+	const EXRCopyTextureBlendModifier SrcTextureCopyModifier = bNoAlpha ? EXRCopyTextureBlendModifier::Opaque : EXRCopyTextureBlendModifier::TransparentAlphaPassthrough;
+
+	FStaticFeatureLevel FeatureLevel = GMaxRHIFeatureLevel; // TODO get configured preview shader platform
+	FStaticShaderPlatform ShaderPlatform = GetConfiguredShaderPlatform();
 
 	// We need to copy each layer into an OpenXR swapchain so they can be displayed by the compositor.
-	if (Layer.RightEye.Swapchain.IsValid() && Layer.Desc.Texture.IsValid())
+	if (Layer.RightEye.Swapchain.IsValid() && Layer.RightEye.Texture.IsValid())
 	{
 		if (Layer.RightEye.bUpdateTexture && bIsRunning)
 		{
-			FRHITexture* SrcTexture = Layer.Desc.Texture->GetTexture2D();
+			FRHITexture* SrcTexture = Layer.RightEye.Texture->GetTexture2D();
 			FIntRect DstRect(FIntPoint(0, 0), Layer.RightEye.SwapchainSize.IntPoint());
-			CopyTexture_RenderThread(RHICmdList, SrcTexture, FIntRect(), Layer.RightEye.Swapchain, DstRect, false, SrcTextureCopyModifier);
+			FRDGTextureRef SrcTextureRDG = RegisterExternalTexture(GraphBuilder, SrcTexture, TEXT("OpenXR_Layer_Texture"));
+			CopySwapchainTexture_RenderThread(GraphBuilder, SrcTextureRDG, FIntRect(), Layer.RightEye.Swapchain, DstRect, false, SrcTextureCopyModifier, FeatureLevel, ShaderPlatform);
+			Layer.RightEye.bUpdateTexture = !Layer.RightEye.bStaticSwapchain;
 		}
 		PipelinedLayerStateRendering.NativeOverlaySwapchains.Add(Layer.RightEye.Swapchain);
 	}
-	if (Layer.LeftEye.Swapchain.IsValid() && Layer.Desc.LeftTexture.IsValid())
+	if (Layer.LeftEye.Swapchain.IsValid() && Layer.LeftEye.Texture.IsValid())
 	{
 		if (Layer.LeftEye.bUpdateTexture && bIsRunning)
 		{
-			FRHITexture* SrcTexture = Layer.Desc.LeftTexture->GetTexture2D();
+			FRHITexture* SrcTexture = Layer.LeftEye.Texture->GetTexture2D();
 			FIntRect DstRect(FIntPoint(0, 0), Layer.LeftEye.SwapchainSize.IntPoint());
-			CopyTexture_RenderThread(RHICmdList, SrcTexture, FIntRect(), Layer.LeftEye.Swapchain, DstRect, false, SrcTextureCopyModifier);
+			FRDGTextureRef SrcTextureRDG = RegisterExternalTexture(GraphBuilder, SrcTexture, TEXT("OpenXR_Layer_LeftTexture"));
+			CopySwapchainTexture_RenderThread(GraphBuilder, SrcTextureRDG, FIntRect(), Layer.LeftEye.Swapchain, DstRect, false, SrcTextureCopyModifier, FeatureLevel, ShaderPlatform);
+			Layer.LeftEye.bUpdateTexture = !Layer.LeftEye.bStaticSwapchain;
 		}
 		PipelinedLayerStateRendering.NativeOverlaySwapchains.Add(Layer.LeftEye.Swapchain);
 	}
@@ -3101,6 +3181,12 @@ void FOpenXRHMD::DrawEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, cons
 	DrawBackgroundCompositedEmulatedLayers_RenderThread(GraphBuilder, InView);
 	DrawEmulatedFaceLockedLayers_RenderThread(GraphBuilder, InView);
 }
+
+BEGIN_SHADER_PARAMETER_STRUCT(FEmulatedLayersPass, )
+	RDG_TEXTURE_ACCESS_ARRAY(LayerTextures)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
 void FOpenXRHMD::DrawEmulatedFaceLockedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView)
 {
 	if (!EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitEmulatedFaceLockedLayer))
@@ -3108,65 +3194,60 @@ void FOpenXRHMD::DrawEmulatedFaceLockedLayers_RenderThread(FRDGBuilder& GraphBui
 		return;
 	}
 
-	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXREmulatedFaceLockedLayerRender"), [this, &InView](FRHICommandListImmediate& RHICmdList)
-	{
-		FXRSwapChainPtr EmulationSwapchain = PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain;
-		FTextureRHIRef RenderTarget = EmulationSwapchain->GetTextureRef();
+	FXRSwapChainPtr EmulationSwapchain = PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain;
+	FTextureRHIRef RenderTarget = EmulationSwapchain->GetTextureRef();
+	FRDGTextureRef RDGRenderTarget = RegisterExternalTexture(GraphBuilder, RenderTarget, TEXT("OpenXR_EmulationSwapchain"));
 
-		FDefaultStereoLayers_LayerRenderParams RenderParams;
-		FRHIRenderPassInfo RPInfo = SetupEmulatedLayersRenderPass(RHICmdList, InView, EmulatedFaceLockedLayers, RenderTarget, RenderParams);
+	FDefaultStereoLayers_LayerRenderParams RenderParams;
+	FEmulatedLayersPass* PassInfo = SetupEmulatedLayersRenderPass(GraphBuilder, InView, EmulatedFaceLockedLayers, RDGRenderTarget, RenderParams);
+	GraphBuilder.AddPass(RDG_EVENT_NAME("OpenXREmulatedFaceLockedLayerRender"), PassInfo, ERDGPassFlags::Raster,
+		[this, RenderParams](FRHICommandListImmediate& RHICmdList)
+		{
+			RHICmdList.SetViewport((float)RenderParams.Viewport.Min.X, (float)RenderParams.Viewport.Min.Y, 0.0f, (float)RenderParams.Viewport.Max.X, (float)RenderParams.Viewport.Max.Y, 1.0f);
 
-		RHICmdList.BeginRenderPass(RPInfo, TEXT("EmulatedFaceLockedStereoLayerRender"));
-		RHICmdList.SetViewport((float)RenderParams.Viewport.Min.X, (float)RenderParams.Viewport.Min.Y, 0.0f, (float)RenderParams.Viewport.Max.X, (float)RenderParams.Viewport.Max.Y, 1.0f);
+			// We need to clear to black + 0 alpha in order to composite opaque + transparent layers correctly
+			DrawClearQuad(RHICmdList, FLinearColor::Transparent);
 
-		// We need to clear to black + 0 alpha in order to composite opaque + transparent layers correctly
-		DrawClearQuad(RHICmdList, FLinearColor::Transparent);
-
-		FDefaultStereoLayers::StereoLayerRender(RHICmdList, EmulatedFaceLockedLayers, RenderParams);
-
-		RHICmdList.EndRenderPass();
-	});
+			FDefaultStereoLayers::StereoLayerRender(RHICmdList, EmulatedFaceLockedLayers, RenderParams);
+		});
 }
 
 void FOpenXRHMD::DrawBackgroundCompositedEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView)
 {
+	FTextureRHIRef RenderTarget = InView.Family->RenderTarget->GetRenderTargetTexture();
+	FRDGTextureRef RDGRenderTarget = RegisterExternalTexture(GraphBuilder, RenderTarget, TEXT("ViewFamilyTexture"));
+
+	FDefaultStereoLayers_LayerRenderParams RenderParams;
+	FEmulatedLayersPass* PassInfo = SetupEmulatedLayersRenderPass(GraphBuilder, InView, BackgroundCompositedEmulatedLayers, RDGRenderTarget, RenderParams);
 	// Partially borrowed from FDefaultStereoLayers
-	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXREmulatedLayerRender"), [this, &InView](FRHICommandListImmediate& RHICmdList)
-	{
-		FTextureRHIRef RenderTarget = InView.Family->RenderTarget->GetRenderTargetTexture();
-
-		FDefaultStereoLayers_LayerRenderParams RenderParams;
-		FRHIRenderPassInfo RPInfo = SetupEmulatedLayersRenderPass(RHICmdList, InView, BackgroundCompositedEmulatedLayers, RenderTarget, RenderParams);
-
-		RHICmdList.BeginRenderPass(RPInfo, TEXT("EmulatedStereoLayerRender"));
-		RHICmdList.SetViewport((float)RenderParams.Viewport.Min.X, (float)RenderParams.Viewport.Min.Y, 0.0f, (float)RenderParams.Viewport.Max.X, (float)RenderParams.Viewport.Max.Y, 1.0f);
-
-		if (bSplashIsShown || !EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::BackgroundLayerVisible))
+	GraphBuilder.AddPass(RDG_EVENT_NAME("OpenXREmulatedLayerRender"), PassInfo, ERDGPassFlags::Raster,
+		[this, RenderParams](FRHICommandListImmediate& RHICmdList)
 		{
-			DrawClearQuad(RHICmdList, FLinearColor::Black);
-		}
+			RHICmdList.SetViewport((float)RenderParams.Viewport.Min.X, (float)RenderParams.Viewport.Min.Y, 0.0f, (float)RenderParams.Viewport.Max.X, (float)RenderParams.Viewport.Max.Y, 1.0f);
 
-		FDefaultStereoLayers::StereoLayerRender(RHICmdList, BackgroundCompositedEmulatedLayers, RenderParams);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (bSplashIsShown || !EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::BackgroundLayerVisible))
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			{
+				DrawClearQuad(RHICmdList, FLinearColor::Black);
+			}
 
-		RHICmdList.EndRenderPass();
-	});
+			FDefaultStereoLayers::StereoLayerRender(RHICmdList, BackgroundCompositedEmulatedLayers, RenderParams);
+		});
 }
 
-FRHIRenderPassInfo FOpenXRHMD::SetupEmulatedLayersRenderPass(FRHICommandListImmediate& RHICmdList, const FSceneView& InView, TArray<IStereoLayers::FLayerDesc>& Layers, FTextureRHIRef RenderTarget, FDefaultStereoLayers_LayerRenderParams& OutRenderParams)
+FEmulatedLayersPass* FOpenXRHMD::SetupEmulatedLayersRenderPass(FRDGBuilder& GraphBuilder, const FSceneView& InView, TArray<FDefaultStereoLayers::FStereoLayerToRender>& Layers, FRDGTextureRef RenderTarget, FDefaultStereoLayers_LayerRenderParams& OutRenderParams)
 {
 	OutRenderParams = CalculateEmulatedLayerRenderParams(InView);
-	TArray<FRHITransitionInfo, TInlineAllocator<16>> Infos;
-	for (const FLayerDesc& Layer : Layers)
+	FEmulatedLayersPass* Pass = GraphBuilder.AllocParameters<FEmulatedLayersPass>();
+	for (const FDefaultStereoLayers::FStereoLayerToRender& Layer : Layers)
 	{
-		Infos.Add(FRHITransitionInfo(Layer.Texture, ERHIAccess::Unknown, ERHIAccess::SRVGraphics));
-	}
-	if (Infos.Num())
-	{
-		RHICmdList.Transition(Infos);
+		FRDGTextureRef RDGTexture = RegisterExternalTexture(GraphBuilder, Layer.Texture, TEXT("OpenXR_Layer"));
+		Pass->LayerTextures.Add(FRDGTextureAccess(RDGTexture, ERHIAccess::SRVGraphics));
 	}
 
-	FRHIRenderPassInfo RPInfo(RenderTarget, ERenderTargetActions::Load_Store);
-	return RPInfo;
+	Pass->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad);
+	return Pass;
 }
 
 FDefaultStereoLayers_LayerRenderParams FOpenXRHMD::CalculateEmulatedLayerRenderParams(const FSceneView& InView)
@@ -3204,7 +3285,7 @@ FDefaultStereoLayers_LayerRenderParams FOpenXRHMD::CalculateEmulatedLayerRenderP
 	return RenderParams;
 }
 
-void FOpenXRHMD::OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& ViewFamily)
+void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily)
 {
 	ensure(IsInRenderingThread());
 	if (!RenderBridge)
@@ -3213,11 +3294,6 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdL
 		return;
 	}
 
-	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
-	{
-		Module->OnBeginRendering_RenderThread(Session);
-	}
-	
 	// Snapshot new poses for late update. We either do this here, or queue it from OnBeginRendering_GameThread().
 	// If we do it here, it's guaranteed that all platforms will have late update poses available,
 	// but planar reflections will be rendered with pre-late update poses, causing them to visually lag behind the rest of the scene.
@@ -3226,7 +3302,12 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdL
 		UpdateDeviceLocations(false);
 	}
 	
-	SetupFrameLayers_RenderThread(RHICmdList);
+	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+	{
+		Module->OnBeginRendering_RenderThread(Session, GraphBuilder);
+	}
+
+	SetupFrameLayers_RenderThread(GraphBuilder);
 
 	const float WorldToMeters = GetWorldToMetersScale();
 
@@ -3275,14 +3356,6 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdL
 
 		SCOPED_NAMED_EVENT(EnqueueFrame, FColor::Red);
 
-		// Reset the update flag on native quad layers
-		for (FOpenXRLayer& Layer : NativeLayers)
-		{
-			const bool bUpdateTexture = Layer.Desc.Flags & IStereoLayers::LAYER_FLAG_TEX_CONTINUOUS_UPDATE;
-			Layer.RightEye.bUpdateTexture = bUpdateTexture;
-			Layer.LeftEye.bUpdateTexture = bUpdateTexture;
-		}
-
 		FXRSwapChainPtr ColorSwapchain = PipelinedLayerStateRendering.ColorSwapchain;
 		FXRSwapChainPtr DepthSwapchain = PipelinedLayerStateRendering.DepthSwapchain;
 		// This swapchain might not be present depending on the platform support for stereo layers.
@@ -3296,7 +3369,8 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdL
 		}
 
 		UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i EnqueueLambda OnBeginRendering_RHIThread"), HMDThreadString(), PipelinedFrameStateRendering.WaitCount);
-		RHICmdList.EnqueueLambda([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, EmulationSwapchain](FRHICommandListImmediate& InRHICmdList)
+		// For now, leaving swapchain acquisition outside of an RDG pass to make sure the swapchain is acquired early enough.
+		GraphBuilder.RHICmdList.EnqueueLambda([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, EmulationSwapchain](FRHICommandListImmediate& InRHICmdList)
 		{
 			OnBeginRendering_RHIThread(InRHICmdList.GetContext(), FrameState, ColorSwapchain, DepthSwapchain, EmulationSwapchain);
 		});
@@ -3335,9 +3409,9 @@ void FOpenXRHMD::LocateViews(FPipelinedFrameState& PipelineState, bool ResizeVie
 	XR_ENSURE(xrLocateViews(Session, &ViewInfo, &PipelineState.ViewState, PipelineState.Views.Num(), &ViewCount, PipelineState.Views.GetData()));
 }
 
-void FOpenXRHMD::OnLateUpdateApplied_RenderThread(FRHICommandListImmediate& RHICmdList, const FTransform& NewRelativeTransform)
+void FOpenXRHMD::OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform)
 {
-	FHeadMountedDisplayBase::OnLateUpdateApplied_RenderThread(RHICmdList, NewRelativeTransform);
+	FHeadMountedDisplayBase::OnLateUpdateApplied_RenderThread(GraphBuilder, NewRelativeTransform);
 
 	ensure(IsInRenderingThread());
 
@@ -3366,25 +3440,27 @@ void FOpenXRHMD::OnLateUpdateApplied_RenderThread(FRHICommandListImmediate& RHIC
 		}
 	}
 	
-	RHICmdList.EnqueueLambda([this, ProjectionLayers = PipelinedLayerStateRendering.ProjectionLayers, CompositedProjectionLayers = PipelinedLayerStateRendering.EmulatedLayerState.CompositedProjectionLayers](FRHICommandListImmediate& InRHICmdList)
+	GraphBuilder.RHICmdList.EnqueueLambda([this, ProjectionLayers = PipelinedLayerStateRendering.ProjectionLayers, CompositedProjectionLayers = PipelinedLayerStateRendering.EmulatedLayerState.CompositedProjectionLayers](FRHICommandListImmediate& InRHICmdList)
 	{
 		PipelinedLayerStateRHI.ProjectionLayers = ProjectionLayers;
 		PipelinedLayerStateRHI.EmulatedLayerState.CompositedProjectionLayers = CompositedProjectionLayers;
 	});
 }
 
-void FOpenXRHMD::OnBeginRendering_GameThread()
+void FOpenXRHMD::OnBeginRendering_GameThread(FSceneViewFamily& InViewFamily)
 {
 	// We need to make sure we keep the Wait/Begin/End triplet in sync, so here we signal that we
 	// can wait for the next frame in the next tick. Without this signal it's possible that two ticks
 	// happen before the next frame is actually rendered.
 	bShouldWait = true;
-    
+
+	SetupFrameLayers_GameThread();
+
     if (bIsReady && bIsRunning)
     {
         for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
         {
-            Module->OnBeginRendering_GameThread(Session);
+            Module->OnBeginRendering_GameThread(Session, InViewFamily, VisibleLayerIds);
         }
     }
 
@@ -3395,7 +3471,7 @@ void FOpenXRHMD::OnBeginRendering_GameThread()
 				LogHMD, VeryVerbose, TEXT("Predicted display time went backwards from %lld to %lld"), PipelinedFrameStateRendering.FrameState.predictedDisplayTime, GameFrameState.FrameState.predictedDisplayTime);
 
 			UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i FOpenXRHMD TransferFrameStateToRenderingThread"), HMDThreadString(), GameFrameState.WaitCount);
-			PipelinedFrameStateRendering = GameFrameState;
+			PipelinedFrameStateRendering = MoveTemp(GameFrameState);
 
 			// Snapshot new poses for late update. We either do this here, or in OnBeginRendering_RenderThread().
 			// If we do it here, we'll have the correct late update poses for reflection rendering, but may end up getting the same
@@ -3686,6 +3762,39 @@ bool FOpenXRHMD::SetColorScaleAndBias(FLinearColor ColorScale, FLinearColor Colo
 	return true;
 }
 
+TArray<FTextureRHIRef, TInlineAllocator<2>> FOpenXRHMD::GetDebugLayerTextures_RenderThread()
+{
+	TArray<FTextureRHIRef, TInlineAllocator<2>> DebugLayers;
+	for (const FOpenXRLayer& Layer : NativeLayers)
+	{
+		if (Layer.Desc.Flags & LAYER_FLAG_DEBUG &&
+			Layer.RightEye.Texture.IsValid() &&
+			Layer.RightEye.Texture->GetTexture2D() != nullptr)
+		{
+			DebugLayers.Add(Layer.RightEye.Texture);
+		}
+	}
+	return DebugLayers;
+}
+
+void FOpenXRHMD::GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture)
+{
+	check(IsInRenderingThread());
+
+	Texture = nullptr;
+	LeftTexture = nullptr;
+
+	for (FOpenXRLayer& Layer : NativeLayers)
+	{
+		if (Layer.Desc.Id == LayerId)
+		{
+			Texture = Layer.RightEye.Texture;
+			LeftTexture = Layer.LeftEye.Texture;
+			return;
+		}
+	}
+}
+
 void FOpenXRHMD::RequestExitApp()
 {
 	UE_LOG(LogHMD, Log, TEXT("FOpenXRHMD is requesting app exit.  CurrentSessionState: %s"), OpenXRSessionStateToString(CurrentSessionState));
@@ -3898,7 +4007,7 @@ void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 
 			for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 			{
-				Layer.next = Module->OnEndProjectionLayer(Session, 0, Layer.next, Layer.layerFlags);
+				Layer.next = Module->OnEndProjectionLayer_RHIThread(Session, 0, Layer.next, Layer.layerFlags);
 			}
 		}
 		
@@ -3970,7 +4079,7 @@ void FOpenXRHMD::AddLayersToHeaders(TArray<XrCompositionLayerBaseHeader*>& Heade
 
 	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 	{
-		Module->UpdateCompositionLayers(Session, Headers);
+		Module->UpdateCompositionLayers_RHIThread(Session, Headers);
 	}
 }
 
@@ -4032,7 +4141,7 @@ FIntPoint FOpenXRHMD::GetIdealRenderTargetSize() const
 	return Size;
 }
 
-FIntRect FOpenXRHMD::GetFullFlatEyeRect_RenderThread(FTextureRHIRef EyeTexture) const
+FIntRect FOpenXRHMD::GetFullFlatEyeRect_RenderThread(const FRHITextureDesc& EyeTexture) const
 {
 	FVector2D SrcNormRectMin(0.05f, 0.2f);
 	// with MMV, each eye occupies the whole RT layer, so we don't need to limit the source rect to the left half of the RT.
@@ -4043,380 +4152,52 @@ FIntRect FOpenXRHMD::GetFullFlatEyeRect_RenderThread(FTextureRHIRef EyeTexture) 
 		SrcNormRectMax.X /= 2;
 	}
 
-	return FIntRect(EyeTexture->GetSizeX() * SrcNormRectMin.X, EyeTexture->GetSizeY() * SrcNormRectMin.Y, EyeTexture->GetSizeX() * SrcNormRectMax.X, EyeTexture->GetSizeY() * SrcNormRectMax.Y);
+	return FIntRect(EyeTexture.GetSize().X * SrcNormRectMin.X, EyeTexture.GetSize().Y * SrcNormRectMin.Y, EyeTexture.GetSize().X * SrcNormRectMax.X, EyeTexture.GetSize().Y * SrcNormRectMax.Y);
 }
 
-class FDisplayMappingPS : public FGlobalShader
+void FOpenXRHMD::CopySwapchainTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef SrcTexture, FIntRect SrcRect, const FXRSwapChainPtr& DstSwapChain,
+	FIntRect DstRect, bool bClearBlack, EXRCopyTextureBlendModifier SrcTextureCopyModifier, FStaticFeatureLevel FeatureLevel, FStaticShaderPlatform ShaderPlatform) const
 {
-	DECLARE_SHADER_TYPE(FDisplayMappingPS, Global);
-public:
-
-	class FArraySource : SHADER_PERMUTATION_BOOL("DISPLAY_MAPPING_PS_FROM_ARRAY");
-	class FLinearInput : SHADER_PERMUTATION_BOOL("DISPLAY_MAPPING_INPUT_IS_LINEAR");
-	using FPermutationDomain = TShaderPermutationDomain<FArraySource, FLinearInput>;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXRHMD_AcquireLayerSwapchain"), [DstSwapChain](FRHICommandListImmediate& RHICmdList)
 	{
-		return true;
-	}
-
-	FDisplayMappingPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer) :
-		FGlobalShader(Initializer)
-	{
-		OutputDevice.Bind(Initializer.ParameterMap, TEXT("OutputDevice"));
-		OutputGamut.Bind(Initializer.ParameterMap, TEXT("OutputGamut"));
-		SceneTexture.Bind(Initializer.ParameterMap, TEXT("SceneTexture"));
-		SceneSampler.Bind(Initializer.ParameterMap, TEXT("SceneSampler"));
-		TextureToOutputGamutMatrix.Bind(Initializer.ParameterMap, TEXT("TextureToOutputGamutMatrix"));
-	}
-	FDisplayMappingPS() = default;
-
-	static FMatrix44f GamutToXYZMatrix(EDisplayColorGamut ColorGamut)
-	{
-		static const FMatrix44f sRGB_2_XYZ_MAT(
-			FVector3f(	0.4124564, 0.3575761, 0.1804375),
-			FVector3f(	0.2126729, 0.7151522, 0.0721750),
-			FVector3f(	0.0193339, 0.1191920, 0.9503041),
-			FVector3f(	0        ,         0,         0)
-		);
-
-		static const FMatrix44f Rec2020_2_XYZ_MAT(
-			FVector3f(	0.6369736, 0.1446172, 0.1688585),
-			FVector3f(	0.2627066, 0.6779996, 0.0592938),
-			FVector3f(	0.0000000, 0.0280728, 1.0608437),
-			FVector3f(	0        ,         0,         0)
-		);
-
-		static const FMatrix44f P3D65_2_XYZ_MAT(
-			FVector3f(	0.4865906, 0.2656683, 0.1981905),
-			FVector3f(	0.2289838, 0.6917402, 0.0792762),
-			FVector3f(	0.0000000, 0.0451135, 1.0438031),
-			FVector3f(	0        ,         0,         0)
-		);
-		switch (ColorGamut)
+		RHICmdList.EnqueueLambda([DstSwapChain](FRHICommandListImmediate& InRHICmdList)
 		{
-		case EDisplayColorGamut::sRGB_D65: return sRGB_2_XYZ_MAT;
-		case EDisplayColorGamut::Rec2020_D65: return Rec2020_2_XYZ_MAT;
-		case EDisplayColorGamut::DCIP3_D65: return P3D65_2_XYZ_MAT;
-		default:
-			checkNoEntry();
-			return FMatrix44f::Identity;
-		}
-
-	}
-
-	static FMatrix44f XYZToGamutMatrix(EDisplayColorGamut ColorGamut)
-	{
-		static const FMatrix44f XYZ_2_sRGB_MAT(
-			FVector3f(	 3.2409699419, -1.5373831776, -0.4986107603),
-			FVector3f(	-0.9692436363,  1.8759675015,  0.0415550574),
-			FVector3f(	 0.0556300797, -0.2039769589,  1.0569715142),
-			FVector3f(	 0           ,             0,             0)
-		);
-
-		static const FMatrix44f XYZ_2_Rec2020_MAT(
-			FVector3f(1.7166084, -0.3556621, -0.2533601),
-			FVector3f(-0.6666829, 1.6164776, 0.0157685),
-			FVector3f(0.0176422, -0.0427763, 0.94222867),
-			FVector3f(0, 0, 0)
-		);
-
-		static const FMatrix44f XYZ_2_P3D65_MAT(
-			FVector3f(	 2.4933963, -0.9313459, -0.4026945),
-			FVector3f(	-0.8294868,  1.7626597,  0.0236246),
-			FVector3f(	 0.0358507, -0.0761827,  0.9570140),
-			FVector3f(	 0        ,         0,         0 )
-		);
-
-		switch (ColorGamut)
-		{
-		case EDisplayColorGamut::sRGB_D65: return XYZ_2_sRGB_MAT;
-		case EDisplayColorGamut::Rec2020_D65: return XYZ_2_Rec2020_MAT;
-		case EDisplayColorGamut::DCIP3_D65: return XYZ_2_P3D65_MAT;
-		default:
-			checkNoEntry();
-			return FMatrix44f::Identity;
-		}
-
-	}
-
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, EDisplayOutputFormat DisplayOutputFormat, EDisplayColorGamut DisplayColorGamut, EDisplayColorGamut TextureColorGamut, FRHITexture* SceneTextureRHI, bool bSameSize)
-	{
-		int32 OutputDeviceValue = (int32)DisplayOutputFormat;
-		int32 OutputGamutValue = (int32)DisplayColorGamut;
-
-		SetShaderValue(BatchedParameters, OutputDevice, OutputDeviceValue);
-		SetShaderValue(BatchedParameters, OutputGamut, OutputGamutValue);
-
-		const FMatrix44f TextureGamutMatrixToXYZ = GamutToXYZMatrix(TextureColorGamut);
-		const FMatrix44f XYZToDisplayMatrix = XYZToGamutMatrix(DisplayColorGamut);
-		// note: we use mul(m,v) instead of mul(v,m) in the shaders for color conversions which is why matrix multiplication is reversed compared to what we usually do
-		const FMatrix44f CombinedMatrix = XYZToDisplayMatrix * TextureGamutMatrixToXYZ;
-
-		SetShaderValue(BatchedParameters, TextureToOutputGamutMatrix, CombinedMatrix);
-
-		if (bSameSize)
-		{
-			SetTextureParameter(BatchedParameters, SceneTexture, SceneSampler, TStaticSamplerState<SF_Point>::GetRHI(), SceneTextureRHI);
-		}
-		else
-		{
-			SetTextureParameter(BatchedParameters, SceneTexture, SceneSampler, TStaticSamplerState<SF_Bilinear>::GetRHI(), SceneTextureRHI);
-		}
-	}
-
-	static const TCHAR* GetSourceFilename()
-	{
-		return TEXT("/Engine/Private/DisplayMappingPixelShader.usf");
-	}
-
-	static const TCHAR* GetFunctionName()
-	{
-		return TEXT("DisplayMappingPS");
-	}
-
-private:
-	LAYOUT_FIELD(FShaderParameter, OutputDevice);
-	LAYOUT_FIELD(FShaderParameter, OutputGamut);
-	LAYOUT_FIELD(FShaderParameter, TextureToOutputGamutMatrix);
-	LAYOUT_FIELD(FShaderResourceParameter, SceneTexture);
-	LAYOUT_FIELD(FShaderResourceParameter, SceneSampler);
-};
-
-IMPLEMENT_SHADER_TYPE(, FDisplayMappingPS, TEXT("/Engine/Private/DisplayMappingPixelShader.usf"), TEXT("DisplayMappingPS"), SF_Pixel);
-
-// We use CopyTexture for a number of subtley different use cases.
-// * SpectatorScreen, background layer - optional clear to black, opaque
-// * SpectatorScreen, emulated facelocked layer - no clears, blend premultiplied alpha onto background layer
-// * Native layer texture init, ignore alpha component - no color clear, opaque
-// * Native layer texture init, export alpha component - no color clear, export source texture alpha
-//
-// With this information, we can extract some common usages
-// * opaque copies should clear alpha to 1.0f, and write RGB
-//	* background layer can optionally clear to black
-// * transparent export just writes thru RGBA, no clears needed
-// * premultiplied alpha blend needs custom blend, no clears needed
-
-void FOpenXRHMD::CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture, FIntRect DstRect, 
-											bool bClearBlack, ERenderTargetActions RTAction, ERHIAccess FinalDstAccess, ETextureCopyBlendModifier SrcTextureCopyModifier) const
-{
-	check(IsInRenderingThread());
-
-	const uint32 ViewportWidth = DstRect.Width();
-	const uint32 ViewportHeight = DstRect.Height();
-	const FIntPoint TargetSize(ViewportWidth, ViewportHeight);
-
-	const float SrcTextureWidth = SrcTexture->GetSizeX();
-	const float SrcTextureHeight = SrcTexture->GetSizeY();
-	float U = 0.f, V = 0.f, USize = 1.f, VSize = 1.f;
-	if (SrcRect.IsEmpty())
-	{
-		SrcRect.Min.X = 0;
-		SrcRect.Min.Y = 0;
-		SrcRect.Max.X = SrcTextureWidth;
-		SrcRect.Max.Y = SrcTextureHeight;
-	}
-	else
-	{
-		U = SrcRect.Min.X / SrcTextureWidth;
-		V = SrcRect.Min.Y / SrcTextureHeight;
-		USize = SrcRect.Width() / SrcTextureWidth;
-		VSize = SrcRect.Height() / SrcTextureHeight;
-	}
-
-	RHICmdList.Transition(FRHITransitionInfo(DstTexture, ERHIAccess::Unknown, ERHIAccess::RTV));
-
-	FRHITexture * ColorRT = DstTexture->GetTexture2DArray() ? DstTexture->GetTexture2DArray() : DstTexture->GetTexture2D();
-	FRHIRenderPassInfo RenderPassInfo(ColorRT, RTAction);
-	RHICmdList.BeginRenderPass(RenderPassInfo, TEXT("OpenXRHMD_CopyTexture"));
-	{
-		if (bClearBlack || SrcTextureCopyModifier == ETextureCopyBlendModifier::Opaque)
-		{
-			const FIntRect ClearRect(0, 0, DstTexture->GetSizeX(), DstTexture->GetSizeY());
-			RHICmdList.SetViewport(ClearRect.Min.X, ClearRect.Min.Y, 0, ClearRect.Max.X, ClearRect.Max.Y, 1.0f);
-
-			if (bClearBlack)
-			{
-				DrawClearQuad(RHICmdList, FLinearColor::Black);
-			}
-			else
-			{
-				// For opaque texture copies, we want to make sure alpha is initialized to 1.0f
-				DrawClearQuadAlpha(RHICmdList, 1.0f);
-			}
-		}
-
-		RHICmdList.SetViewport(DstRect.Min.X, DstRect.Min.Y, 0, DstRect.Max.X, DstRect.Max.Y, 1.0f);
-
-		FGraphicsPipelineStateInitializer GraphicsPSOInit;
-		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-
-		// We need to differentiate between types of layers: opaque, unpremultiplied alpha (regular texture copy) and premultiplied alpha (emulation texture)
-		switch (SrcTextureCopyModifier)
-		{
-			case ETextureCopyBlendModifier::Opaque:
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB>::GetRHI();
-				break;
-			case ETextureCopyBlendModifier::TransparentAlphaPassthrough:
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA>::GetRHI();
-				break;
-			case ETextureCopyBlendModifier::PremultipliedAlphaBlend:
-				// Because StereoLayerRender actually enables alpha blending as it composites the layers into the emulation texture
-				// the color values for the emulation swapchain are PREMULTIPLIED ALPHA. That means we don't want to multiply alpha again!
-				// So we can just do SourceColor * 1.0f + DestColor (1 - SourceAlpha)
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
-				break;
-			default:
-				check(!"Unsupported copy modifier");
-				GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
-				break;
-		}
-		
-		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-		GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetConfiguredShaderPlatform());
-
-		TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
-
-		TShaderRef<FGlobalShader> PixelShader;
-		TShaderRef<FDisplayMappingPS> DisplayMappingPS;
-		TShaderRef<FScreenPS> ScreenPS;
-
-		bool bNeedsDisplayMapping = false;
-		bool bIsInputLinear = false;
-		EDisplayOutputFormat TVDisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
-		EDisplayColorGamut HMDColorGamut = EDisplayColorGamut::sRGB_D65;
-		EDisplayColorGamut TVColorGamut = EDisplayColorGamut::sRGB_D65;
-		if (FinalDstAccess == ERHIAccess::Present && RenderBridge.IsValid())
-		{
-			EDisplayOutputFormat HMDDisplayFormat;
-			bool bHMDSupportHDR;
-			if (RenderBridge->HDRGetMetaDataForStereo(HMDDisplayFormat, HMDColorGamut, bHMDSupportHDR))
-			{
-				bool bTVSupportHDR;
-				HDRGetMetaData(TVDisplayOutputFormat, TVColorGamut, bTVSupportHDR, FVector2D(0, 0), FVector2D(0, 0), nullptr);
-				if (TVDisplayOutputFormat != HMDDisplayFormat || HMDColorGamut != TVColorGamut || bTVSupportHDR != bHMDSupportHDR)
-				{
-					// shader assumes G 2.2 for input / ST2084/sRGB for output right now
-					ensure(HMDDisplayFormat == EDisplayOutputFormat::SDR_ExplicitGammaMapping);
-					ensure(TVDisplayOutputFormat == EDisplayOutputFormat::SDR_sRGB || TVDisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 || TVDisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084);
-					bNeedsDisplayMapping = true;
-				}
-			}
-
-			// In Android Vulkan preview, when the sRGB swapchain texture is sampled, the data is converted to linear and written to the RGBA10A2_UNORM texture.
-			// However, D3D interprets integer-valued display formats as containing sRGB data, so we need to convert the linear data back to sRGB.
-			if (!IsMobileHDR() && IsMobilePlatform(GetConfiguredShaderPlatform()) && IsSimulatedPlatform(GetConfiguredShaderPlatform()))
-			{
-				bNeedsDisplayMapping = true;
-				TVDisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
-				bIsInputLinear = true;
-			}
-		}
-
-		bNeedsDisplayMapping &= IsFeatureLevelSupported(GetConfiguredShaderPlatform(), ERHIFeatureLevel::ES3_1);
-
-		bool bIsArraySource = SrcTexture->GetDesc().IsTextureArray();
-
-		if (bNeedsDisplayMapping)
-		{
-			FDisplayMappingPS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FDisplayMappingPS::FArraySource>(bIsArraySource);
-			PermutationVector.Set<FDisplayMappingPS::FLinearInput>(bIsInputLinear);
-
-			TShaderMapRef<FDisplayMappingPS> DisplayMappingPSRef(ShaderMap, PermutationVector);
-
-			DisplayMappingPS = DisplayMappingPSRef;
-			PixelShader = DisplayMappingPSRef;
-		}
-		else
-		{
-			if (LIKELY(!bIsArraySource))
-			{
-				TShaderMapRef<FScreenPS> ScreenPSRef(ShaderMap);
-				ScreenPS = ScreenPSRef;
-				PixelShader = ScreenPSRef;
-			}
-			else
-			{
-				TShaderMapRef<FScreenFromSlice0PS> ScreenPSRef(ShaderMap);
-				ScreenPS = ScreenPSRef;
-				PixelShader = ScreenPSRef;
-			}
-		}
-
-		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-
-		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-		RHICmdList.Transition(FRHITransitionInfo(SrcTexture, ERHIAccess::Unknown, ERHIAccess::SRVMask));
-
-		const bool bSameSize = DstRect.Size() == SrcRect.Size();
-		if (ScreenPS.IsValid())
-		{
-			FRHISamplerState* PixelSampler = bSameSize ? TStaticSamplerState<SF_Point>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI();
-			SetShaderParametersLegacyPS(RHICmdList, ScreenPS, PixelSampler, SrcTexture);
-		}
-		else if (DisplayMappingPS.IsValid())
-		{
-			SetShaderParametersLegacyPS(RHICmdList, DisplayMappingPS, TVDisplayOutputFormat, TVColorGamut, HMDColorGamut, SrcTexture, bSameSize);
-		}
-
-		RendererModule->DrawRectangle(
-			RHICmdList,
-			0, 0,
-			ViewportWidth, ViewportHeight,
-			U, V,
-			USize, VSize,
-			TargetSize,
-			FIntPoint(1, 1),
-			VertexShader,
-			EDRF_Default);
-
-	}
-	RHICmdList.EndRenderPass();
-	
-	RHICmdList.Transition(FRHITransitionInfo(DstTexture, ERHIAccess::RTV, FinalDstAccess));
-}
-
-void FOpenXRHMD::CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, const FXRSwapChainPtr& DstSwapChain, FIntRect DstRect, bool bClearBlack, ETextureCopyBlendModifier SrcTextureCopyModifier) const
-{
-	RHICmdList.EnqueueLambda([DstSwapChain](FRHICommandListImmediate& InRHICmdList)
-	{
-		DstSwapChain->IncrementSwapChainIndex_RHIThread();
-		DstSwapChain->WaitCurrentImage_RHIThread(OPENXR_SWAPCHAIN_WAIT_TIMEOUT);
+			DstSwapChain->IncrementSwapChainIndex_RHIThread();
+			DstSwapChain->WaitCurrentImage_RHIThread(OPENXR_SWAPCHAIN_WAIT_TIMEOUT);
+		});
 	});
 
 	// Now that we've enqueued the swapchain wait we can add the commands to do the actual texture copy
-	FRHITexture* const DstTexture = DstSwapChain->GetTexture2DArray() ? DstSwapChain->GetTexture2DArray() : DstSwapChain->GetTexture2D();
-	CopyTexture_RenderThread(RHICmdList, SrcTexture, SrcRect, DstTexture, DstRect, bClearBlack, ERenderTargetActions::Clear_Store, ERHIAccess::SRVMask, SrcTextureCopyModifier);
+	FRHITexture* const DstTexture = DstSwapChain->GetTexture();
+	FRDGTextureRef DstTextureRDG = RegisterExternalTexture(GraphBuilder, DstTexture, TEXT("OpenXR_Layer_Swapchain"));
+
+	FXRCopyTextureOptions Options(FeatureLevel, ShaderPlatform);
+	Options.bClearBlack = bClearBlack;
+	Options.BlendMod = SrcTextureCopyModifier;
+	Options.LoadAction = ERenderTargetLoadAction::EClear;
+	Options.bOutputMipChain = true;
+	// N.B. Don't configure display mapping here, we don't want it.
+	AddXRCopyTexturePass(GraphBuilder, RDG_EVENT_NAME("OpenXRHMD_UpdateLayerSwapchain"), SrcTexture, SrcRect, DstTextureRDG, DstRect, Options);
 
 	// Enqueue a command to release the image after the copy is done
 	bool bCapturableRequiresRHIContext = RuntimeRequiresRHIContext();
-	RHICmdList.EnqueueLambda([DstSwapChain, bCapturableRequiresRHIContext](FRHICommandListImmediate& InRHICmdList)
+	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXRHMD_ReleaseLayerSwapchain"), [DstSwapChain, bCapturableRequiresRHIContext](FRHICommandListImmediate& RHICmdList)
 	{
-		DstSwapChain->ReleaseCurrentImage_RHIThread(bCapturableRequiresRHIContext ? &InRHICmdList.GetContext() : nullptr);
+		RHICmdList.EnqueueLambda([DstSwapChain, bCapturableRequiresRHIContext](FRHICommandListImmediate& InRHICmdList)
+		{
+			DstSwapChain->ReleaseCurrentImage_RHIThread(bCapturableRequiresRHIContext ? &InRHICmdList.GetContext() : nullptr);
+		});
 	});
 }
 
-void FOpenXRHMD::CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture, FIntRect DstRect, bool bClearBlack, bool bNoAlpha) const
-{
-	// This call only comes from the spectator screen so we expect alpha to be premultiplied.
-	const ETextureCopyBlendModifier SrcTextureCopyModifier = bNoAlpha ? ETextureCopyBlendModifier::Opaque : ETextureCopyBlendModifier::PremultipliedAlphaBlend;
-	CopyTexture_RenderThread(RHICmdList, SrcTexture, SrcRect, DstTexture, DstRect, bClearBlack, ERenderTargetActions::Load_Store, ERHIAccess::Present, SrcTextureCopyModifier);
-}
-
-void FOpenXRHMD::RenderTexture_RenderThread(class FRHICommandListImmediate& RHICmdList, class FRHITexture* BackBuffer, class FRHITexture* SrcTexture, FVector2D WindowSize) const
+void FOpenXRHMD::RenderTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const
 {
 	if (SpectatorScreenController)
 	{
 		const bool bShouldPassLayersTexture = EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitEmulatedFaceLockedLayer) && !CVarOpenXRDoNotCopyEmulatedLayersToSpectatorScreen.GetValueOnRenderThread();
-		const FTextureRHIRef LayersTexture = bShouldPassLayersTexture ? PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain->GetTextureRef() : nullptr;
-		SpectatorScreenController->RenderSpectatorScreen_RenderThread(RHICmdList, BackBuffer, SrcTexture, LayersTexture, WindowSize);
+		const FRDGTextureRef LayersTexture = bShouldPassLayersTexture ?
+			RegisterExternalTexture(GraphBuilder, PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain->GetTextureRef(), TEXT("OpenXRLayersTexture")) : nullptr;
+		SpectatorScreenController->RenderSpectatorScreen_RenderThread(GraphBuilder, BackBuffer, SrcTexture, LayersTexture, WindowSize);
 	}
 }
 
@@ -4475,49 +4256,9 @@ void FOpenXRHMD::DrawVisibleAreaMesh(class FRHICommandList& RHICmdList, int32 Vi
 	DrawVisibleAreaMesh(RHICmdList, ViewIndex, 1);
 }
 
-void FOpenXRHMD::UpdateLayer(FOpenXRLayer& ManagerLayer, uint32 LayerId, bool bIsValid)
-{
-	const bool bStaticSwapchain = !(ManagerLayer.Desc.Flags & IStereoLayers::LAYER_FLAG_TEX_CONTINUOUS_UPDATE);
-	if (bStaticSwapchain)
-	{
-		ManagerLayer.RightEye.Swapchain.Reset();
-		ManagerLayer.LeftEye.Swapchain.Reset();
-	}
-
-	ENQUEUE_RENDER_COMMAND(UpdateLayer)(
-		[
-			this,
-			bUpdateRightEyeTexture = ManagerLayer.RightEye.bUpdateTexture,
-			bUpdateLeftEyeTexture = ManagerLayer.LeftEye.bUpdateTexture,
-			LayerId,
-			bStaticSwapchain
-		](FRHICommandList&)
-	{
-	for (FOpenXRLayer& NativeLayer : NativeLayers)
-		{
-			if (NativeLayer.GetLayerId() == LayerId)
-			{
-				NativeLayer.RightEye.bUpdateTexture = bUpdateRightEyeTexture;
-				NativeLayer.LeftEye.bUpdateTexture = bUpdateLeftEyeTexture;
-				if (bStaticSwapchain)
-				{
-					if (NativeLayer.RightEye.bUpdateTexture)
-					{
-						NativeLayer.RightEye.Swapchain.Reset();
-					}
-					if (NativeLayer.LeftEye.bUpdateTexture)
-					{
-						NativeLayer.LeftEye.Swapchain.Reset();
-					}
-				}
-			}
-		}
-	});
-}
-
 uint32 FOpenXRHMD::CreateLayer(const FLayerDesc& InLayerDesc)
 {
-	const uint32_t LayerId = TStereoLayerManager::CreateLayer(InLayerDesc);
+	const uint32_t LayerId = FSimpleLayerManager::CreateLayer(InLayerDesc);
 
 	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 	{
@@ -4534,12 +4275,12 @@ void FOpenXRHMD::DestroyLayer(uint32 LayerId)
 		Module->OnDestroyLayer(LayerId);
 	}
 
-	TStereoLayerManager::DestroyLayer(LayerId);
+	FSimpleLayerManager::DestroyLayer(LayerId);
 }
 
 void FOpenXRHMD::SetLayerDesc(uint32 LayerId, const FLayerDesc& InLayerDesc)
 {
-	TStereoLayerManager::SetLayerDesc(LayerId, InLayerDesc);
+	FSimpleLayerManager::SetLayerDesc(LayerId, InLayerDesc);
 
 	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 	{

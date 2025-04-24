@@ -12,7 +12,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/ScopeLock.h"
 #include "RHI.h"
-#include "StereoLayerShapes.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
@@ -27,8 +26,8 @@
 	... and implement the following function overloads:
 		void SetLayerId(uint32 InId),
 		uint32 GetLayerId() const,
-		bool GetLayerDescMember(LayerType& Layer, FLayerDesc& OutLayerDesc),
-		void SetLayerDescMember(LayerType& Layer, const FLayerDesc& Desc), and
+		bool GetLayerDescMember(LayerType& Layer, LayerType& OutLayerDesc),
+		void SetLayerDescMember(LayerType& Layer, const LayerType& Desc), and
 		void MarkLayerTextureForUpdate(LayerType& Layer)
 	
 	To perform additional bookkeeping each time individual layers are changed, you can override the following protected method:
@@ -47,18 +46,14 @@
 	The last two methods will clear the layer dirty flag unless you pass in false as the optional final argument.
 	
 	Thread safety:
-	Updates and the two protected access methods use a critical section to ensure atomic access to the layer structures.
-	Therefore, it is probably better to copy layers before performing time consuming operations using CopyLayers and reserve
-	ForEachLayer for simple processing or operations where you need to know the user-facing layer id. The WithLayer method
-	is useful if you already know the id of a layer you need to access in a thread safe manner.
+	All functions and state in this class should only be accessed from the game thread.
 
 */
 
 template<typename LayerType>
-class TStereoLayerManager : public IStereoLayers
+class UE_DEPRECATED(5.6, "Use FSimpleLayerManager directly.") TStereoLayerManager : public IStereoLayers
 {
 private:
-	mutable FCriticalSection LayerCritSect;
 	bool bStereoLayersDirty;
 
 	struct FLayerComparePriority
@@ -66,7 +61,9 @@ private:
 		bool operator()(const LayerType& A, const LayerType& B) const
 		{
 			FLayerDesc DescA, DescB;
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (GetLayerDescMember(A, DescA) && GetLayerDescMember(B, DescB))
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if (DescA.Priority < DescB.Priority)
 				{
@@ -124,13 +121,16 @@ protected:
 
 	bool GetStereoLayersDirty()
 	{
+		check(IsInGameThread());
+
 		return bStereoLayersDirty;
 	}
 
 
 	void ForEachLayer(TFunction<void(uint32, LayerType&)> Func, bool bMarkClean = true)
 	{
-		FScopeLock LockLayers(&LayerCritSect);
+		check(IsInGameThread());
+
 		for (auto& Pair : StereoLayers())
 		{
 			Func(Pair.Key, Pair.Value);
@@ -142,9 +142,11 @@ protected:
 		}
 	}
 
+	UE_DEPRECATED(5.6, "Use ForEachLayer instead if needed")
 	void CopyLayers(TArray<LayerType>& OutArray, bool bMarkClean = true)
 	{
-		FScopeLock LockLayers(&LayerCritSect);
+		check(IsInGameThread());
+
 		StereoLayers().GenerateValueArray(OutArray);
 
 		if (bMarkClean)
@@ -153,15 +155,20 @@ protected:
 		}
 	}
 
+	UE_DEPRECATED(5.6, "Use ForEachLayer instead if needed")
 	void CopySortedLayers(TArray<LayerType>& OutArray, bool bMarkClean = true)
 	{
+		check(IsInGameThread());
+
 		CopyLayers(OutArray, bMarkClean);
 		OutArray.Sort(FLayerComparePriority());
 	}
 
+	UE_DEPRECATED(5.6, "Use FindLayerDesc instead if needed")
 	void WithLayer(uint32 LayerId, TFunction<void(LayerType*)> Func)
 	{
-		FScopeLock LockLayers(&LayerCritSect);
+		check(IsInGameThread());
+
 		int32 FoundLevel;
 		Func(FindLayerById(LayerId, FoundLevel));
 	}
@@ -177,14 +184,17 @@ public:
 	virtual ~TStereoLayerManager()
 	{}
 
+	// IStereoLayers interface
 	virtual uint32 CreateLayer(const FLayerDesc& InLayerDesc) override
 	{
-		FScopeLock LockLayers(&LayerCritSect);
+		check(IsInGameThread());
 
 		uint32 LayerId = MakeLayerId();
 		check(LayerId != FLayerDesc::INVALID_LAYER_ID);
 		LayerType& NewLayer = StereoLayers().Emplace(LayerId, InLayerDesc);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NewLayer.SetLayerId(LayerId);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UpdateLayer(NewLayer, LayerId, InLayerDesc.IsVisible());
 		bStereoLayersDirty = true;
 		return LayerId;
@@ -192,7 +202,8 @@ public:
 
 	virtual void DestroyLayer(uint32 LayerId) override
 	{
-		FScopeLock LockLayers(&LayerCritSect);
+		check(IsInGameThread());
+
 		if (LayerId == FLayerDesc::INVALID_LAYER_ID || LayerId >= LayerState().NextLayerId)
 		{
 			return;
@@ -216,19 +227,22 @@ public:
 
 	virtual void SetLayerDesc(uint32 LayerId, const FLayerDesc& InLayerDesc) override
 	{
+		check(IsInGameThread());
+
 		if (LayerId == FLayerDesc::INVALID_LAYER_ID)
 		{
 			return;
 		}
-		FScopeLock LockLayers(&LayerCritSect);
 
 		// SetLayerDesc layer will update the last active copy of the layer.
 		int32 FoundLevel;
 		LayerType* Found = FindLayerById(LayerId, FoundLevel);
 		if (Found)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			SetLayerDescMember(*Found, InLayerDesc);
 			Found->SetLayerId(LayerId);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// If the layer is currently active, update layer state
 			if (FoundLevel == 0)
@@ -241,17 +255,20 @@ public:
 
 	virtual bool GetLayerDesc(uint32 LayerId, FLayerDesc& OutLayerDesc) override
 	{
+		check(IsInGameThread());
+
 		if (LayerId == FLayerDesc::INVALID_LAYER_ID)
 		{
 			return false;
 		}
-		FScopeLock LockLayers(&LayerCritSect);
 
 		int32 FoundLevel;
 		LayerType* Found = FindLayerById(LayerId, FoundLevel);
 		if (Found)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return GetLayerDescMember(*Found, OutLayerDesc);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
@@ -261,26 +278,28 @@ public:
 
 	virtual void MarkTextureForUpdate(uint32 LayerId) override 
 	{
+		check(IsInGameThread());
+
 		if (LayerId == FLayerDesc::INVALID_LAYER_ID)
 		{
 			return;
 		}
-		FScopeLock LockLayers(&LayerCritSect);
 		// If the layer id does not exist in the current state, we'll search up the stack for the last version of the layer.
 		int32 FoundLevel;
 		LayerType* Found = FindLayerById(LayerId, FoundLevel);
 		if (Found)
 		{
-			FLayerDesc LayerDesc;
-			GetLayerDescMember(*Found, LayerDesc);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			MarkLayerTextureForUpdate(*Found);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UpdateLayer(*Found, LayerId, true);
 		}
 	}
 
 	virtual void PushLayerState(bool bPreserve = false) override
 	{
-		FScopeLock LockLayers(&LayerCritSect);
+		check(IsInGameThread());
+
 		const FLayerData CurrentState = LayerState(); // Copy because we modify the Stack that LayerState returns an element of.
 
 		if (bPreserve)
@@ -306,7 +325,7 @@ public:
 
 	virtual void PopLayerState() override
 	{
-		FScopeLock LockLayers(&LayerCritSect);
+		check(IsInGameThread());
 
 		// Ignore if there is only one element on the stack
 		if (LayerStack.Num() <= 1)
@@ -330,42 +349,13 @@ public:
 		for (auto& Pair : StereoLayers(0))
 		{
 			FLayerDesc LayerDesc;
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			GetLayerDescMember(Pair.Value, LayerDesc);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UpdateLayer(Pair.Value, Pair.Key, LayerDesc.IsVisible());
 		}
 
 		bStereoLayersDirty = true;
-	}
-
-	virtual void GetAllocatedTexture(uint32 LayerId, FTextureRHIRef &Texture, FTextureRHIRef &LeftTexture) override
-	{
-		Texture = LeftTexture = nullptr;
-		if (LayerId == FLayerDesc::INVALID_LAYER_ID)
-		{
-			return;
-		}
-		FScopeLock LockLayers(&LayerCritSect);
-
-		int32 FoundLevel;
-		LayerType* Found = FindLayerById(LayerId, FoundLevel);
-		if (Found)
-		{
-			FLayerDesc LayerDesc;
-			GetLayerDescMember(*Found, LayerDesc);
-			if (LayerDesc.Texture)
-			{
-				if (LayerDesc.HasShape<FCubemapLayer>())
-				{
-					Texture = LayerDesc.Texture->GetTextureCube();
-					LeftTexture = LayerDesc.LeftTexture ? LayerDesc.LeftTexture->GetTextureCube() : nullptr;
-				}
-				else
-				{
-					Texture = LayerDesc.Texture->GetTexture2D();
-					LeftTexture = LayerDesc.LeftTexture ? LayerDesc.LeftTexture->GetTexture2D() : nullptr;
-				}
-			}
-		}
 	}
 
 	virtual bool SupportsLayerState() override { return true; }
@@ -374,17 +364,79 @@ public:
 	virtual void ShowBackgroundLayer() { LayerState().bShowBackground = true; }
 	virtual bool IsBackgroundLayerVisible() const { return LayerStack.Last().bShowBackground; }
 
-	virtual void UpdateSplashScreen() override { IXRLoadingScreen::ShowLoadingScreen_Compat(bSplashIsShown, (bSplashShowMovie && SplashMovie.IsValid()) ? SplashMovie : SplashTexture, SplashOffset, SplashScale); }
-
+	friend class FSimpleLayerManager;
 };
 
-class XRBASE_API FSimpleLayerManager : public TStereoLayerManager<IStereoLayers::FLayerDesc>
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class XRBASE_API FSimpleLayerManager : public TStereoLayerManager<IStereoLayers::FLayerDesc>, public FGCObject
 {
 protected:
 	virtual void MarkTextureForUpdate(uint32 LayerId) override
 	{}
-};
 
+public:
+	// IStereoLayers interface
+	virtual const FLayerDesc* FindLayerDesc(uint32 LayerId) const override
+	{
+		return const_cast<FSimpleLayerManager*>(this)->StereoLayers().Find(LayerId);
+	}
+
+	// Shadowed to silence deprecation warnings
+	bool GetStereoLayersDirty()
+	{
+		return TStereoLayerManager::GetStereoLayersDirty();
+	}
+
+	// Shadowed to silence deprecation warnings
+	template<typename F>
+	void ForEachLayer(F&& Func, bool bMarkClean = true)
+	{
+		TStereoLayerManager::ForEachLayer(Forward<F&&>(Func), bMarkClean);
+	}
+
+	// Shadowed to silence deprecation warnings
+	bool IsBackgroundLayerVisible() const
+	{
+		return TStereoLayerManager::IsBackgroundLayerVisible();
+	}
+
+	// Shadowed to silence deprecation warnings
+	virtual uint32 CreateLayer(const FLayerDesc& InLayerDesc) override
+	{
+		return TStereoLayerManager::CreateLayer(InLayerDesc);
+	}
+
+	// Shadowed to silence deprecation warnings
+	virtual void DestroyLayer(uint32 LayerId) override
+	{
+		TStereoLayerManager::DestroyLayer(LayerId);
+	}
+
+	// Shadowed to silence deprecation warnings
+	virtual void SetLayerDesc(uint32 LayerId, const FLayerDesc& InLayerDesc) override
+	{
+		TStereoLayerManager::SetLayerDesc(LayerId, InLayerDesc);
+	}
+
+	// FGCObject interface
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		for (FLayerData& Snapshot : LayerStack)
+		{
+			for (auto& Pair : Snapshot.Layers)
+			{
+				Collector.AddReferencedObject(Pair.Value.TextureObj);
+				Collector.AddReferencedObject(Pair.Value.LeftTextureObj);
+			}
+		}
+	}
+	virtual FString GetReferencerName() const override { return TEXT("FSimpleLayerManager"); }
+};
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+UE_DEPRECATED(5.6, "Use FSimpleLayerManager directly.")
 XRBASE_API bool GetLayerDescMember(const IStereoLayers::FLayerDesc& Layer, IStereoLayers::FLayerDesc& OutLayerDesc);
+UE_DEPRECATED(5.6, "Use FSimpleLayerManager directly.")
 XRBASE_API void SetLayerDescMember(IStereoLayers::FLayerDesc& OutLayer, const IStereoLayers::FLayerDesc& InLayerDesc);
+UE_DEPRECATED(5.6, "Use FSimpleLayerManager directly.")
 XRBASE_API void MarkLayerTextureForUpdate(IStereoLayers::FLayerDesc& Layer);

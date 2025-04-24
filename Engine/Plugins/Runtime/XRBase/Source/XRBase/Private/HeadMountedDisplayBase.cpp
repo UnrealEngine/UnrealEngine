@@ -13,6 +13,7 @@
 #include "DefaultXRCamera.h"
 #include "Engine/Engine.h"
 #include "HeadMountedDisplayFunctionLibrary.h"
+#include "XRCopyTexture.h"
 #if WITH_EDITOR
 #include "Editor/EditorEngine.h" // for UEditorEngine::IsHMDTrackingAllowed()
 #endif
@@ -132,7 +133,7 @@ FVector2D FHeadMountedDisplayBase::GetEyeCenterPoint_RenderThread(const int32 Vi
 	return CenterPoint;
 }
 
-void FHeadMountedDisplayBase::OnLateUpdateApplied_RenderThread(FRHICommandListImmediate& RHICmdList, const FTransform& NewRelativeTransform)
+void FHeadMountedDisplayBase::OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform)
 {
 	if (DefaultStereoLayers.IsValid())
 	{
@@ -198,3 +199,30 @@ void FHeadMountedDisplayBase::CVarSinkHandler()
 }
 
 FAutoConsoleVariableSink FHeadMountedDisplayBase::CVarSink(FConsoleCommandDelegate::CreateStatic(&FHeadMountedDisplayBase::CVarSinkHandler));
+
+void FHeadMountedDisplayBase::CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect,
+	FRHITexture* DstTexture, FIntRect DstRect, bool bClearBlack, bool bNoAlpha) const
+{
+	check(IsInRenderingThread());
+
+	RHICmdList.Transition(FRHITransitionInfo(DstTexture, ERHIAccess::Unknown, ERHIAccess::RTV));
+	RHICmdList.Transition(FRHITransitionInfo(SrcTexture, ERHIAccess::Unknown, ERHIAccess::SRVMask));
+
+	FXRCopyTextureOptions Options(GMaxRHIFeatureLevel);
+	Options.LoadAction = ERenderTargetLoadAction::ELoad;
+	Options.bClearBlack = bClearBlack;
+	// This call only comes from the spectator screen so we expect alpha to be premultiplied.
+	Options.BlendMod = bNoAlpha ?
+		EXRCopyTextureBlendModifier::Opaque :
+		EXRCopyTextureBlendModifier::PremultipliedAlphaBlend;
+	Options.SetDisplayMappingOptions(const_cast<FHeadMountedDisplayBase*>(this)->GetRenderTargetManager());
+
+	FRHIRenderPassInfo RenderPassInfo(DstTexture, ERenderTargetActions::Load_Store);
+	RHICmdList.BeginRenderPass(RenderPassInfo, TEXT("OpenXRHMD_CopyTexture"));
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	XRCopyTexture_InRenderPass(RHICmdList, SrcTexture, SrcRect, DstTexture, DstRect, Options);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	RHICmdList.EndRenderPass();
+
+	RHICmdList.Transition(FRHITransitionInfo(DstTexture, ERHIAccess::RTV, ERHIAccess::Present));
+}

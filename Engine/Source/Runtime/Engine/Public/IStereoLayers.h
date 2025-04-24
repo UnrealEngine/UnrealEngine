@@ -10,6 +10,9 @@
 #include "CoreMinimal.h"
 #include "StereoLayerShapes.h"
 #include "RHI.h"
+#include "HAL/Platform.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+#include "Engine/Texture.h"
 
 class IStereoLayers
 {
@@ -75,8 +78,10 @@ public:
 		LAYER_FLAG_TEX_EXTERNAL = 0x00000010,
 		// When set, this layer will not be rendered.
 		LAYER_FLAG_HIDDEN = 0x00000020,
+		// When this is set and the HMD implementation is compatible, the layer will be copied to the spectator screen.
+		LAYER_FLAG_DEBUG = 0x00000040,
 		// Max flag value, update this when new flags are added!
-		LAYER_FLAG_MAX_VALUE = LAYER_FLAG_HIDDEN << 1,
+		LAYER_FLAG_MAX_VALUE = LAYER_FLAG_DEBUG << 1,
 	};
 
 
@@ -96,9 +101,22 @@ public:
 		{
 		}
 
+		// silence warnings from uses of Texture and LeftTexture in generated constructors in Android builds
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FLayerDesc(const FLayerDesc&) = default;
+		FLayerDesc(FLayerDesc&&) = default;
+		FLayerDesc& operator=(const FLayerDesc&) = default;
+		FLayerDesc& operator=(FLayerDesc&&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		UE_DEPRECATED(5.6, "Reference the Id field directly")
 		void SetLayerId(uint32 InId) { Id = InId; }
+		UE_DEPRECATED(5.6, "Reference the Id field directly")
 		uint32 GetLayerId() const { return Id; }
-		bool IsVisible() const { return Texture != nullptr && !(Flags & LAYER_FLAG_HIDDEN); }
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bool HasValidTexture() const { return (TextureObj.IsValid() && TextureObj->GetResource() != nullptr) || Texture.IsValid(); }
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		bool IsVisible() const { return !(Flags & LAYER_FLAG_HIDDEN) && HasValidTexture(); }
 
 		// Layer IDs must be larger than 0
 		const static uint32	INVALID_LAYER_ID = 0; 
@@ -127,16 +145,24 @@ public:
 
 
 		// Texture mapped for right eye (if one texture provided, mono assumed)
-		FTextureRHIRef		Texture		 = nullptr;	
+		// Layers known to the IStereoLayers will pin this texture in memory, preventing GC
+		TWeakObjectPtr<class UTexture>		TextureObj	 = nullptr;
+		UE_DEPRECATED(5.6, "Use TextureObj instead")
+		FTextureRHIRef						Texture		 = nullptr;
 		// Texture mapped for left eye (if one texture provided, mono assumed)
-		FTextureRHIRef		LeftTexture  = nullptr;
+		// Layers known to the IStereoLayers will pin this texture in memory, preventing GC
+		TWeakObjectPtr<class UTexture>		LeftTextureObj = nullptr;
+		UE_DEPRECATED(5.6, "Use LeftTextureObj instead")
+		FTextureRHIRef						LeftTexture	 = nullptr;
 		// Uses LAYER_FLAG_... -- See: ELayerFlags
 		uint32				Flags		 = 0;
 	private: 
 		FShapeWrapper		Shape;
 	};
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // for deprecated fields
 	virtual ~IStereoLayers() { }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Creates a new layer from a given texture resource, which is projected on top of the world as a quad.
@@ -178,7 +204,7 @@ public:
 	 * 
 	 * Currently active layers will be destroyed and replaced with the previous state.
 	 */
-	virtual void PopLayerState() {};
+	virtual void PopLayerState() {}
 
 	/**
 	 * Returns true if the StereoLayers implementation supports saving and restoring state using Push/PopLayerState()
@@ -224,6 +250,19 @@ public:
 	virtual bool GetLayerDesc(uint32 LayerId, FLayerDesc& OutLayerDesc) = 0;
 
 	/**
+	 * Get a reference to the internal FLayerDesc structure for a given layer ID
+	 * Only finds layers from the top of the Push/PopLayerState stack
+	 * * Deprecated 5.6 Behavior: Implementations may choose not to implement this.
+	 * * Callers supporting pre-5.6 plugins should fallback to GetLayerDesc if this returns nullptr.
+	 * @param	LayerId		The ID of the layer to find
+	 * @return	Pointer to the layer desc, or null if no layer was found
+	 */
+	virtual const FLayerDesc* FindLayerDesc(uint32 LayerId) const
+	{
+		return nullptr;
+	};
+
+	/**
 	 * Marks this layers texture for update
 	 *
 	 * @param	LayerId			The ID of layer to be set the description
@@ -233,30 +272,44 @@ public:
 	/**
 	 * Update splash screens from current state
 	 */
-	virtual void UpdateSplashScreen() {};
+	UE_DEPRECATED(5.6, "This unused function will be removed. Use IXRLoadingScreen::AddSplash instead")
+	virtual void UpdateSplashScreen() final {}
 
 	/**
 	* If true the debug layers are copied to the spectator screen, because they do not naturally end up on the spectator screen as part of the 3d view.
 	*/
-	virtual bool ShouldCopyDebugLayersToSpectatorScreen() const = 0;
+	UE_DEPRECATED(5.6, "Implement GetDebugLayerTextures_RenderThread instead.")
+	virtual bool ShouldCopyDebugLayersToSpectatorScreen() const final { return false; }
+
+	/**
+	 * Returns a list of debug textures to be rendered onto the default spectator screen.
+	 * This is intended to be the textures for layers which have LAYER_FLAG_DEBUG set.
+	 * All textures in this array should be nonnull and 2D in dimension.
+	 */
+	virtual TArray<FTextureRHIRef, TInlineAllocator<2>> GetDebugLayerTextures_RenderThread() { return {}; }
 
 public:
-	virtual FLayerDesc GetDebugCanvasLayerDesc(FTextureRHIRef Texture)
+	UE_DEPRECATED(5.6, "Use the UTextureRenderTarget2D overload instead.")
+	virtual FLayerDesc GetDebugCanvasLayerDesc(FTextureRHIRef Texture) final
 	{
 		// Default debug layer desc
 		IStereoLayers::FLayerDesc StereoLayerDesc;
 		StereoLayerDesc.Transform = FTransform(FVector(100.f, 0, 0));
 		StereoLayerDesc.QuadSize = FVector2D(120.f, 120.f);
 		StereoLayerDesc.PositionType = IStereoLayers::ELayerType::FaceLocked;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		StereoLayerDesc.Texture = Texture;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		StereoLayerDesc.Flags = IStereoLayers::ELayerFlags::LAYER_FLAG_TEX_CONTINUOUS_UPDATE;
 		StereoLayerDesc.Flags |= IStereoLayers::ELayerFlags::LAYER_FLAG_QUAD_PRESERVE_TEX_RATIO;
 		return StereoLayerDesc;
 	}
+	virtual ENGINE_API FLayerDesc GetDebugCanvasLayerDesc(class UTextureRenderTarget2D* Texture);
 
 	/**
 	* Get texture reference to HMD swapchain to avoid the copy path, useful for continuous update layers
 	*/
+	UE_DEPRECATED(5.6, "Implement GetDebugLayerTextures_RenderThread instead.")
 	virtual void GetAllocatedTexture(uint32 LayerId, FTextureRHIRef &Texture, FTextureRHIRef &LeftTexture)
 	{
 		Texture = nullptr;
@@ -264,11 +317,18 @@ public:
 	}
 
 protected:
+	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
 	bool			bSplashIsShown = false;
+	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
 	bool			bSplashShowMovie = false;
+	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
 	FTextureRHIRef	SplashTexture;
+	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
 	FTextureRHIRef	SplashMovie;
+	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
 	FVector			SplashOffset = FVector::ZeroVector;
+	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
 	FVector2D		SplashScale = FVector2D(1.0f, 1.0f);
+	UE_DEPRECATED(5.6, "Use IXRLoadingScreen::AddSplash instead")
 	uint32			SplashLayerHandle = 0;
 };

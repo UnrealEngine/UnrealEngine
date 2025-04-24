@@ -8,6 +8,7 @@
 #include "Rendering/RenderingCommon.h"
 #include "CanvasTypes.h"
 #include "Widgets/SLeafWidget.h"
+#include "Engine/TextureRenderTarget2D.h"
 
 class FRHICommandListImmediate;
 class FSceneViewport;
@@ -46,7 +47,7 @@ private:
 /**
  * Custom Slate drawer to render a debug canvas on top of a Slate window
  */
-class FDebugCanvasDrawer : public ICustomSlateElement
+class FDebugCanvasDrawer : public ICustomSlateElement, public FGCObject
 {
 public:
 	FDebugCanvasDrawer();
@@ -68,7 +69,17 @@ public:
 	/** 
 	* Releases rendering resources
 	*/
-	void ReleaseResources();
+	UE_DEPRECATED(5.6, "There are no longer any render thread resources to release. Call ReleaseInternalTexture() on the game thread instead.")
+	void ReleaseResources() {}
+
+	/**
+	 * Release the internal layer texture (game thread)
+	 */
+	void ReleaseInternalTexture();
+
+	// FGCObject interface
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override { return TEXT("FDebugCanvasDrawer"); }
 
 private:
 	/**
@@ -89,12 +100,7 @@ private:
 	/**
 	 * Set the canvas that can be used by the render thread
 	 */
-	void SetRenderThreadCanvas(const FIntRect& InCanvasRect, FCanvasPtr& Canvas);
-
-	/**
-	* Release the internal layer texture
-	*/
-	void ReleaseTexture();
+	void SetRenderThreadCanvas(const FIntRect& InCanvasRect, FCanvasPtr& Canvas, class FTextureRenderTargetResource* LayerResource);
 
 	/**
 	 * Called after a font cache has released its rendering resources
@@ -109,7 +115,9 @@ private:
 	/** Render target that the canvas renders to */
 	class FSlateCanvasRenderTarget* RenderTarget;
 	/** Rendertarget used in case of self textured canvas */
-	TRefCountPtr<IPooledRenderTarget> LayerTexture;
+	TObjectPtr<UTextureRenderTarget2D> LayerTexture;
+	/** LayerTexture's resource, for use on the render thread */
+	class FTextureRenderTargetResource* LayerResource = nullptr;
 	/** HMD layer ID */
 	uint32 LayerID;
 	/** true if the RenderThreadCanvas rendered elements last frame */

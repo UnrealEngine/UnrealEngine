@@ -58,7 +58,7 @@ FDefaultStereoLayers::FDefaultStereoLayers(const FAutoRegister& AutoRegister, FH
 //=============================================================================
 
 // static
-void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdList, const TArray<FLayerDesc>& LayersToRender, const FDefaultStereoLayers_LayerRenderParams& RenderParams)
+void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdList, TArrayView<const FStereoLayerToRender> LayersToRender, const FDefaultStereoLayers_LayerRenderParams& RenderParams)
 {
 	check(IsInRenderingThread());
 	if (!LayersToRender.Num())
@@ -95,9 +95,9 @@ void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdLis
 	bool bLastWasExternal = (LayersToRender[0].Flags & LAYER_FLAG_TEX_EXTERNAL) == 0;
 
 	// For each layer
-	for (const FLayerDesc& Layer : LayersToRender)
+	for (const FStereoLayerToRender& Layer : LayersToRender)
 	{
-		check(Layer.IsVisible());
+		check(Layer.Texture != nullptr && !(Layer.Flags & LAYER_FLAG_HIDDEN));
 		const bool bIsOpaque = (Layer.Flags & LAYER_FLAG_TEX_NO_ALPHA_CHANNEL) != 0;
 		const bool bIsExternal = (Layer.Flags & LAYER_FLAG_TEX_EXTERNAL) != 0;
 		bool bPipelineStateNeedsUpdate = false;
@@ -124,14 +124,14 @@ void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdLis
 
 		FMatrix LayerMatrix = ConvertTransform(Layer.Transform);
 
+		const FTextureRHIRef Tex = Layer.Texture;
 		FVector2D QuadSize = Layer.QuadSize * 0.5f;
 		if (Layer.Flags & LAYER_FLAG_QUAD_PRESERVE_TEX_RATIO)
 		{
-			const FRHITexture* Tex2D = Layer.Texture->GetTexture2D();
-			if (Tex2D)
+			if (Tex && Tex->GetDesc().Dimension == ETextureDimension::Texture2D)
 			{
-				const float SizeX = (float)Tex2D->GetSizeX();
-				const float SizeY = (float)Tex2D->GetSizeY();
+				const float SizeX = (float)Tex->GetSizeX();
+				const float SizeY = (float)Tex->GetSizeY();
 				if (SizeX != 0)
 				{
 					const float AspectRatio = SizeY / SizeX;
@@ -153,7 +153,7 @@ void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdLis
 			RHICmdList,
 			PixelShader,
 			TStaticSamplerState<SF_Trilinear>::GetRHI(),
-			Layer.Texture,
+			Tex,
 			bIsOpaque);
 
 		const FIntPoint TargetSize = RenderParams.Viewport.Size();
@@ -171,18 +171,43 @@ void FDefaultStereoLayers::StereoLayerRender(FRHICommandListImmediate& RHICmdLis
 	}
 }
 
-void FDefaultStereoLayers::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
+FDefaultStereoLayers::FStereoLayerToRenderTransfer::FStereoLayerToRenderTransfer(const FLayerDesc& Desc)
+	: Id(Desc.Id)
+	, Priority(Desc.Priority)
+	, Flags(Desc.Flags)
+	, PositionType(Desc.PositionType)
+	, QuadSize(Desc.QuadSize)
+	, UVRect(Desc.UVRect)
+	, Transform(Desc.Transform)
+	, Texture(Desc.TextureObj.IsValid() ? Desc.TextureObj->GetResource() : nullptr)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	, Texture_Deprecated(Desc.Texture)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
-	check(IsInRenderingThread());
+}
 
+FDefaultStereoLayers::FStereoLayerToRender::FStereoLayerToRender(const FStereoLayerToRenderTransfer& Transfer)
+	: Id(Transfer.Id)
+	, Priority(Transfer.Priority)
+	, Flags(Transfer.Flags)
+	, PositionType(Transfer.PositionType)
+	, QuadSize(Transfer.QuadSize)
+	, UVRect(Transfer.UVRect)
+	, Transform(Transfer.Transform)
+	, Texture(Transfer.Texture ? Transfer.Texture->GetTextureRHI() : Transfer.Texture_Deprecated)
+{
+}
+
+void FDefaultStereoLayers::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
+{
 	if (!GetStereoLayersDirty())
 	{
 		return;
 	}
 	
 	// Sort layers
-	SortedSceneLayers.Reset();
-	SortedOverlayLayers.Reset();
+	TArray<FStereoLayerToRenderTransfer> SceneLayers;
+	TArray<FStereoLayerToRenderTransfer> OverlayLayers;
 
 	ForEachLayer([&](uint32 /* unused */, const FLayerDesc& Layer)
 	{
@@ -192,22 +217,41 @@ void FDefaultStereoLayers::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBu
 		}
 		if (Layer.PositionType == ELayerType::FaceLocked)
 		{
-			SortedOverlayLayers.Add(Layer);
+			OverlayLayers.Add(Layer);
 		}
 		else
 		{
-			SortedSceneLayers.Add(Layer);
+			SceneLayers.Add(Layer);
 		}
 	});
 
-	auto SortLayersPredicate = [&](const FLayerDesc& A, const FLayerDesc& B)
+	auto SortLayersPredicate = [&](const FStereoLayerToRenderTransfer& A, const FStereoLayerToRenderTransfer& B)
 	{
 		return A.Priority < B.Priority;
 	};
-	SortedSceneLayers.Sort(SortLayersPredicate);
-	SortedOverlayLayers.Sort(SortLayersPredicate);
+	SceneLayers.Sort(SortLayersPredicate);
+	OverlayLayers.Sort(SortLayersPredicate);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bool bClearLayerBackgroundThisFrame = bSplashIsShown || !IsBackgroundLayerVisible();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	ENQUEUE_RENDER_COMMAND(FDefaultStereoLayers_CommitLayersToRender)(
+		[this, SceneLayers = MoveTemp(SceneLayers), OverlayLayers = MoveTemp(OverlayLayers), bClearLayerBackgroundThisFrame](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			SortedSceneLayers.Reset(SceneLayers.Num());
+			SortedSceneLayers.Append(SceneLayers);
+			SortedOverlayLayers.Reset(OverlayLayers.Num());
+			SortedOverlayLayers.Append(OverlayLayers);
+			bClearLayerBackground = bClearLayerBackgroundThisFrame;
+		});
 }
 
+
+BEGIN_SHADER_PARAMETER_STRUCT(FRenderLayersPass,)
+	RDG_TEXTURE_ACCESS_ARRAY(LayerTextures)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
 
 void FDefaultStereoLayers::PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 {
@@ -216,85 +260,156 @@ void FDefaultStereoLayers::PostRenderView_RenderThread(FRDGBuilder& GraphBuilder
 		return;
 	}
 
-	AddPass(GraphBuilder, RDG_EVENT_NAME("StereoLayerRender"), [this, &InView](FRHICommandListImmediate& RHICmdList)
+	FIntRect RenderRect = InView.UnscaledViewRect;
+	FTextureRHIRef RenderTarget = HMDDevice->GetSceneLayerTarget_RenderThread(InView.StereoViewIndex, RenderRect);
+	if (!RenderTarget.IsValid())
 	{
-		FViewMatrices ModifiedViewMatrices = InView.ViewMatrices;
-		ModifiedViewMatrices.HackRemoveTemporalAAProjectionJitter();
-		const FMatrix& ProjectionMatrix = ModifiedViewMatrices.GetProjectionMatrix();
-		const FMatrix& ViewProjectionMatrix = ModifiedViewMatrices.GetViewProjectionMatrix();
+		RenderTarget = InView.Family->RenderTarget->GetRenderTargetTexture();
+	}
 
-		// Calculate a view matrix that only adjusts for eye position, ignoring head position, orientation and world position.
-		FVector EyeShift;
-		FQuat EyeOrientation;
-		HMDDevice->GetRelativeEyePose(IXRTrackingSystem::HMDDeviceId, InView.StereoViewIndex, EyeOrientation, EyeShift);
+	FIntRect OverlayRenderRect = RenderRect;
+	FTextureRHIRef OverlayRenderTarget = HMDDevice->GetOverlayLayerTarget_RenderThread(InView.StereoViewIndex, OverlayRenderRect);
 
-		FMatrix EyeMatrix = FTranslationMatrix(-EyeShift) * FInverseRotationMatrix(EyeOrientation.Rotator()) * FMatrix(
-			FPlane(0, 0, 1, 0),
-			FPlane(1, 0, 0, 0),
-			FPlane(0, 1, 0, 0),
-			FPlane(0, 0, 0, 1));
+	// Optionally render face-locked layers into a non-reprojected target if supported by the HMD platform
+	bool bSeparateOverlayPass = OverlayRenderTarget.IsValid();
 
-		FQuat HmdOrientation = HmdTransform.GetRotation();
-		FVector HmdLocation = HmdTransform.GetTranslation();
-		FMatrix TrackerMatrix = FTranslationMatrix(-HmdLocation) * FInverseRotationMatrix(HmdOrientation.Rotator()) * EyeMatrix;
+	FRenderLayersPass* MainPass = GraphBuilder.AllocParameters<FRenderLayersPass>();
+	FRenderLayersPass* OverlayPass = bSeparateOverlayPass ? GraphBuilder.AllocParameters<FRenderLayersPass>() : nullptr;
+	for (const FStereoLayerToRender& SceneLayer : SortedSceneLayers)
+	{
+		FRDGTextureRef RDGTexture = RegisterExternalTexture(GraphBuilder, SceneLayer.Texture, TEXT("StereoLayerTexture"));
+		MainPass->LayerTextures.Add(FRDGTextureAccess(RDGTexture, ERHIAccess::SRVGraphics));
+	}
+	for (const FStereoLayerToRender& OverlayLayer : SortedOverlayLayers)
+	{
+		FRDGTextureRef RDGTexture = RegisterExternalTexture(GraphBuilder, OverlayLayer.Texture, TEXT("StereoLayerTexture"));
+		(OverlayPass ? OverlayPass : MainPass)
+			->LayerTextures.Add(FRDGTextureAccess(RDGTexture, ERHIAccess::SRVGraphics));
+	}
 
-		FDefaultStereoLayers_LayerRenderParams RenderParams{
-			InView.UnscaledViewRect, // Viewport
-			{
-				ViewProjectionMatrix,				// WorldLocked,
-				TrackerMatrix * ProjectionMatrix,	// TrackerLocked,
-				EyeMatrix * ProjectionMatrix		// FaceLocked
-			}
-		};
+	FViewMatrices ModifiedViewMatrices = InView.ViewMatrices;
+	ModifiedViewMatrices.HackRemoveTemporalAAProjectionJitter();
+	const FMatrix& ProjectionMatrix = ModifiedViewMatrices.GetProjectionMatrix();
+	const FMatrix& ViewProjectionMatrix = ModifiedViewMatrices.GetViewProjectionMatrix();
 
-		TArray<FRHITransitionInfo, TInlineAllocator<16>> Infos;
-		for (const FLayerDesc& SceneLayer : SortedSceneLayers)
+	// Calculate a view matrix that only adjusts for eye position, ignoring head position, orientation and world position.
+	FVector EyeShift;
+	FQuat EyeOrientation;
+	HMDDevice->GetRelativeEyePose(IXRTrackingSystem::HMDDeviceId, InView.StereoViewIndex, EyeOrientation, EyeShift);
+
+	FMatrix EyeMatrix = FTranslationMatrix(-EyeShift) * FInverseRotationMatrix(EyeOrientation.Rotator()) * FMatrix(
+		FPlane(0, 0, 1, 0),
+		FPlane(1, 0, 0, 0),
+		FPlane(0, 1, 0, 0),
+		FPlane(0, 0, 0, 1));
+
+	FQuat HmdOrientation = HmdTransform.GetRotation();
+	FVector HmdLocation = HmdTransform.GetTranslation();
+	FMatrix TrackerMatrix = FTranslationMatrix(-HmdLocation) * FInverseRotationMatrix(HmdOrientation.Rotator()) * EyeMatrix;
+
+	FDefaultStereoLayers_LayerRenderParams* RenderParams = GraphBuilder.AllocObject<FDefaultStereoLayers_LayerRenderParams>();
+	*RenderParams = {
+		RenderRect, // Viewport
 		{
-			Infos.Add(FRHITransitionInfo(SceneLayer.Texture, ERHIAccess::Unknown, ERHIAccess::SRVGraphics));
+			ViewProjectionMatrix,				// WorldLocked,
+			TrackerMatrix * ProjectionMatrix,	// TrackerLocked,
+			EyeMatrix * ProjectionMatrix		// FaceLocked
 		}
-		for (const FLayerDesc& OverlayLayer : SortedOverlayLayers)
-		{
-			Infos.Add(FRHITransitionInfo(OverlayLayer.Texture, ERHIAccess::Unknown, ERHIAccess::SRVGraphics));
-		}
-		if (Infos.Num())
-		{
-			RHICmdList.Transition(Infos);
-		}
+	};
 
-		FTextureRHIRef RenderTarget = HMDDevice->GetSceneLayerTarget_RenderThread(InView.StereoViewIndex, RenderParams.Viewport);
-		if (!RenderTarget.IsValid())
-		{
-			RenderTarget = InView.Family->RenderTarget->GetRenderTargetTexture();
-		}
+	FRDGTextureRef MainTarget = RegisterExternalTexture(GraphBuilder, RenderTarget, TEXT("StereoLayerRenderTarget"));
+	MainPass->RenderTargets[0] = FRenderTargetBinding(MainTarget, ERenderTargetLoadAction::ELoad);
+	GraphBuilder.AddPass(RDG_EVENT_NAME("StereoLayerRender"), MainPass, ERDGPassFlags::Raster,
+		[this, RenderParams, OverlayRenderRect, bSeparateOverlayPass](FRHICommandListImmediate& RHICmdList) {
 
-		FRHIRenderPassInfo RPInfo(RenderTarget, ERenderTargetActions::Load_Store);
-		RHICmdList.BeginRenderPass(RPInfo, TEXT("StereoLayerRender"));
-		RHICmdList.SetViewport((float)RenderParams.Viewport.Min.X, (float)RenderParams.Viewport.Min.Y, 0.0f, (float)RenderParams.Viewport.Max.X, (float)RenderParams.Viewport.Max.Y, 1.0f);
+		RHICmdList.SetViewport((float)RenderParams->Viewport.Min.X, (float)RenderParams->Viewport.Min.Y, 0.0f, (float)RenderParams->Viewport.Max.X, (float)RenderParams->Viewport.Max.Y, 1.0f);
 
-		if (bSplashIsShown || !IsBackgroundLayerVisible())
+		if (bClearLayerBackground)
 		{
 			DrawClearQuad(RHICmdList, FLinearColor::Black);
 		}
 
-		StereoLayerRender(RHICmdList, SortedSceneLayers, RenderParams);
+		StereoLayerRender(RHICmdList, SortedSceneLayers, *RenderParams);
 
-		// Optionally render face-locked layers into a non-reprojected target if supported by the HMD platform
-		FTextureRHIRef OverlayRenderTarget = HMDDevice->GetOverlayLayerTarget_RenderThread(InView.StereoViewIndex, RenderParams.Viewport);
-		if (OverlayRenderTarget.IsValid())
+		if (!bSeparateOverlayPass)
 		{
-			RHICmdList.EndRenderPass();
+			RenderParams->Viewport = OverlayRenderRect;
+			StereoLayerRender(RHICmdList, SortedOverlayLayers, *RenderParams);
+		}
+	});
+	
+	if (bSeparateOverlayPass && OverlayPass)
+	{
+		FRDGTextureRef OverlayTarget = RegisterExternalTexture(GraphBuilder, OverlayRenderTarget, TEXT("StereoLayerOverlayRenderTarget"));
+		OverlayPass->RenderTargets[0] = FRenderTargetBinding(OverlayTarget, ERenderTargetLoadAction::ELoad);
+		GraphBuilder.AddPass(RDG_EVENT_NAME("StereoLayerRenderIntoOverlay"), OverlayPass, ERDGPassFlags::Raster,
+			[this, RenderParams, OverlayRenderRect, bSeparateOverlayPass](FRHICommandListImmediate& RHICmdList) {
 
-			FRHIRenderPassInfo RPInfoOverlayRenderTarget(OverlayRenderTarget, ERenderTargetActions::Load_Store);
-			RHICmdList.BeginRenderPass(RPInfoOverlayRenderTarget, TEXT("StereoLayerRenderIntoOverlay"));
+			RenderParams->Viewport = OverlayRenderRect;
 
 			DrawClearQuad(RHICmdList, FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
-			RHICmdList.SetViewport((float)RenderParams.Viewport.Min.X, (float)RenderParams.Viewport.Min.Y, 0.0f, (float)RenderParams.Viewport.Max.X, (float)RenderParams.Viewport.Max.Y, 1.0f);
+			RHICmdList.SetViewport((float)RenderParams->Viewport.Min.X, (float)RenderParams->Viewport.Min.Y, 0.0f, (float)RenderParams->Viewport.Max.X, (float)RenderParams->Viewport.Max.Y, 1.0f);
+
+			StereoLayerRender(RHICmdList, SortedOverlayLayers, *RenderParams);
+		});
+	}
+}
+
+TArray<FTextureRHIRef, TInlineAllocator<2>> FDefaultStereoLayers::GetDebugLayerTexturesImpl_RenderThread()
+{
+	TArray<FTextureRHIRef, TInlineAllocator<2>> DebugLayers;
+	auto CheckAddLayer = [&](const FStereoLayerToRender& Layer)
+	{
+		if (Layer.Flags & LAYER_FLAG_DEBUG &&
+			Layer.Texture.IsValid() &&
+			Layer.Texture->GetDesc().Dimension == ETextureDimension::Texture2D)
+		{
+			DebugLayers.Add(Layer.Texture);
 		}
+	};
 
-		StereoLayerRender(RHICmdList, SortedOverlayLayers, RenderParams);
+	for (const FStereoLayerToRender& Layer : SortedSceneLayers)
+	{
+		CheckAddLayer(Layer);
+	}
+	for (const FStereoLayerToRender& Layer : SortedOverlayLayers)
+	{
+		CheckAddLayer(Layer);
+	}
 
-		RHICmdList.EndRenderPass();
-	});
+	return DebugLayers;
+}
+
+void FDefaultStereoLayers::GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture)
+{
+	check(IsInRenderingThread());
+
+	Texture = nullptr;
+	LeftTexture = nullptr;
+
+	for (const FStereoLayerToRender& Layer : SortedSceneLayers)
+	{
+		if (Layer.Id == LayerId)
+		{
+			Texture = Layer.Texture;
+			return;
+		}
+	}
+	for (const FStereoLayerToRender& Layer : SortedOverlayLayers)
+	{
+		if (Layer.Id == LayerId)
+		{
+			Texture = Layer.Texture;
+			return;
+		}
+	}
+}
+
+TArray<FTextureRHIRef, TInlineAllocator<2>> FDefaultStereoLayers::GetDebugLayerTextures_RenderThread()
+{
+	// Emulated layer support means that the debug layer will be in the 3d scene render that the spectator screen displays.
+	//return GetDebugLayerTexturesImpl_RenderThread();
+	return {};
 }
 
 

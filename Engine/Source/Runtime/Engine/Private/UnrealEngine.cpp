@@ -4057,62 +4057,63 @@ public:
 	{
 	}
 
-	virtual void RenderTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* BackBuffer, FRHITexture* SrcTexture, FVector2D WindowSize) const override
+	BEGIN_SHADER_PARAMETER_STRUCT(FScreenUnwrapSlicesPass, )
+		RDG_TEXTURE_ACCESS(SrcTexture, ERHIAccess::SRVGraphics)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	virtual void RenderTexture_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const
 	{
 		check(IsInRenderingThread());
 		checkf(bLayeredRTs, TEXT("Non-layered stereo can use the backbuffer directly"));
 
-		FRHIRenderPassInfo RPInfo(BackBuffer, ERenderTargetActions::Clear_Store);
-		RHICmdList.BeginRenderPass(RPInfo, TEXT("RenderTexture_RenderThread"));
+		FScreenUnwrapSlicesPass* Params = GraphBuilder.AllocParameters<FScreenUnwrapSlicesPass>();
+		Params->SrcTexture = SrcTexture;
+		Params->RenderTargets[0] = FRenderTargetBinding(BackBuffer, ERenderTargetLoadAction::EClear);
+		GraphBuilder.AddPass(RDG_EVENT_NAME("RenderTexture_RenderThread"), Params, ERDGPassFlags::Raster,
+			[Params, this](FRHICommandListImmediate& RHICmdList)
+			{
+				FGraphicsPipelineStateInitializer GraphicsPSOInit;
+				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+				GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
-			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
-			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+				TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
+				TShaderMapRef<FScreenUnwrapSlicesPS> PixelShader(ShaderMap);
 
-			TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
-			TShaderMapRef<FScreenUnwrapSlicesPS> PixelShader(ShaderMap);
+				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
+				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+				GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 
-			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+				SetShaderParametersLegacyPS(RHICmdList, PixelShader, TStaticSamplerState<SF_Point>::GetRHI(), Params->SrcTexture->GetRHI());
 
-			RHICmdList.Transition(FRHITransitionInfo(SrcTexture, ERHIAccess::Unknown, ERHIAccess::SRVMask));
+				const int SourceWidth = Width;
+				const int SourceHeight = Height;
+				const int TargetWidth = Width;
+				const int TargetHeight = Height;
 
-			SetShaderParametersLegacyPS(RHICmdList, PixelShader, TStaticSamplerState<SF_Point>::GetRHI(), SrcTexture);
+				const int TargetX = 0;
+				const int TargetY = 0;
 
-			const int SourceWidth = Width;
-			const int SourceHeight = Height;
-			const int TargetWidth = Width;
-			const int TargetHeight = Height;
-
-			const int TargetX = 0;
-			const int TargetY = 0;
-
-			IRendererModule& RendererModule = FModuleManager::GetModuleChecked<IRendererModule>(FName("Renderer"));
-			RendererModule.DrawRectangle(
-				RHICmdList,
-				(float)TargetX, (float)TargetY,
-				(float)SourceWidth, (float)SourceHeight,
-				0.f, 0.f,
-				(float)SourceWidth, (float)SourceHeight,
-				FIntPoint(TargetWidth, TargetHeight),
-				FIntPoint(TargetWidth, TargetHeight),
-				VertexShader,
-				EDRF_UseTriangleOptimization);
-
-		RHICmdList.EndRenderPass();
-
-		const uint32 ViewportWidth = BackBuffer->GetSizeX();
-		const uint32 ViewportHeight = BackBuffer->GetSizeY();
-		RHICmdList.SetViewport( 0,0,0,ViewportWidth, ViewportHeight, 1.0f );
-	}
+				IRendererModule& RendererModule = FModuleManager::GetModuleChecked<IRendererModule>(FName("Renderer"));
+				RendererModule.DrawRectangle(
+					RHICmdList,
+					(float)TargetX, (float)TargetY,
+					(float)SourceWidth, (float)SourceHeight,
+					0.f, 0.f,
+					(float)SourceWidth, (float)SourceHeight,
+					FIntPoint(TargetWidth, TargetHeight),
+					FIntPoint(TargetWidth, TargetHeight),
+					VertexShader,
+					EDRF_UseTriangleOptimization);
+			});
+	};
 
 	virtual IStereoRenderTargetManager* GetRenderTargetManager() override { return this; }
 

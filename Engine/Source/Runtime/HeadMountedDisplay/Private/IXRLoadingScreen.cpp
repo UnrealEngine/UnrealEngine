@@ -14,22 +14,6 @@ void IXRLoadingScreen::ShowLoadingScreen_Compat(bool bShow, FTextureRHIRef Textu
 	{
 		if (bShow)
 		{
-			// Any texture passed in will override all splashes set through the IXRLoadingScreen interface,
-			// otherwise this function only calls Show/HideLoadingScreen.
-			if (Texture.IsValid())
-			{
-				IXRLoadingScreen::FSplashDesc Splash;
-				const FIntPoint TextureSize = Texture->GetSizeXY();
-				const float	InvAspectRatio = (TextureSize.X > 0) ? float(TextureSize.Y) / float(TextureSize.X) : 1.0f;
-
-				Splash.Texture = Texture;
-				Splash.bIgnoreAlpha = true;
-				Splash.Transform = FTransform(FVector(5.0f, 0.0f, 1.0f) + Offset * 0.01f);
-				Splash.QuadSize = FVector2D(8.0f, 8.0f*InvAspectRatio) * Scale;
-
-				LoadingScreen->ClearSplashes();
-				LoadingScreen->AddSplash(Splash);
-			}
 			LoadingScreen->ShowLoadingScreen();
 		}
 		else

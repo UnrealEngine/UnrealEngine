@@ -17,6 +17,8 @@
 #include "RenderTargetPool.h"
 #include "ViewportClient.h"
 #include "RenderGraphUtils.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "TextureResource.h"
 
 /**
  * Simple representation of the backbuffer that the debug canvas renders to
@@ -85,9 +87,23 @@ FDebugCanvasDrawer::FDebugCanvasDrawer()
 	}
 }
 
-void FDebugCanvasDrawer::ReleaseTexture()
+void FDebugCanvasDrawer::ReleaseInternalTexture()
 {
-	LayerTexture.SafeRelease();
+	check(IsInGameThread());
+
+	if (IsValid(LayerTexture))
+	{
+		LayerTexture->ReleaseResource();
+		LayerTexture = nullptr;
+	}
+
+	if (LayerID != INVALID_LAYER_ID && 
+    	GEngine->StereoRenderingDevice.IsValid() && 
+    	GEngine->StereoRenderingDevice->GetStereoLayers())
+    {
+    	GEngine->StereoRenderingDevice->GetStereoLayers()->DestroyLayer(LayerID);
+    	LayerID = INVALID_LAYER_ID;
+    }
 }
 
 void FDebugCanvasDrawer::HandleReleaseFontResources(const class FSlateFontCache& InFontCache)
@@ -115,15 +131,9 @@ void FDebugCanvasDrawer::HandleReleaseFontResources(const class FSlateFontCache&
 	}
 }
 
-void FDebugCanvasDrawer::ReleaseResources()
+void FDebugCanvasDrawer::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	FDebugCanvasDrawer* const ReleaseMe = this;
-
-	ENQUEUE_RENDER_COMMAND(ReleaseCommand)(
-		[ReleaseMe](FRHICommandList& RHICmdList)
-		{
-			ReleaseMe->ReleaseTexture();
-		});
+	Collector.AddReferencedObject(LayerTexture);
 }
 
 FDebugCanvasDrawer::~FDebugCanvasDrawer()
@@ -135,6 +145,8 @@ FDebugCanvasDrawer::~FDebugCanvasDrawer()
 	}
 
 	delete RenderTarget;
+
+	ReleaseInternalTexture();
 
 	// We assume that the render thread is no longer utilizing any canvases
 	if( GameThreadCanvas.IsValid() && RenderThreadCanvas != GameThreadCanvas )
@@ -153,14 +165,6 @@ FDebugCanvasDrawer::~FDebugCanvasDrawer()
 
 		RenderThreadCanvas = nullptr;
 	}
-
-	if (LayerID != INVALID_LAYER_ID && 
-		GEngine->StereoRenderingDevice.IsValid() && 
-		GEngine->StereoRenderingDevice->GetStereoLayers())
-	{
-		GEngine->StereoRenderingDevice->GetStereoLayers()->DestroyLayer(LayerID);
-		LayerID = INVALID_LAYER_ID;
-	}
 }
 
 FCanvas* FDebugCanvasDrawer::GetGameThreadDebugCanvas()
@@ -176,8 +180,14 @@ void FDebugCanvasDrawer::BeginRenderingCanvas( const FIntRect& CanvasRect )
 		bCanvasRenderedLastFrame = true;
 		FDebugCanvasDrawer* CanvasDrawer = this;
 		FCanvasPtr CanvasToRender = GameThreadCanvas;
+		FTextureRenderTargetResource* XLayerResource = nullptr;
+		if (LayerTexture)
+		{
+			LayerTexture->ResizeTarget(CanvasRect.Width(), CanvasRect.Height());
+			XLayerResource = LayerTexture->GameThread_GetRenderTargetResource();
+		}
 		ENQUEUE_RENDER_COMMAND(BeginRenderingDebugCanvas)(
-			[CanvasDrawer, CanvasToRender, CanvasRect = CanvasRect](FRHICommandListImmediate& RHICmdList)
+			[CanvasDrawer, CanvasToRender, XLayerResource, CanvasRect = CanvasRect](FRHICommandListImmediate& RHICmdList)
 			{
 				FCanvasPtr LocalCanvasToRender = CanvasToRender;
 			
@@ -192,7 +202,7 @@ void FDebugCanvasDrawer::BeginRenderingCanvas( const FIntRect& CanvasRect )
 					LocalCanvasToRender = CanvasDrawer->GetRenderThreadCanvas();
 				}
 
-				CanvasDrawer->SetRenderThreadCanvas( CanvasRect, LocalCanvasToRender);
+				CanvasDrawer->SetRenderThreadCanvas( CanvasRect, LocalCanvasToRender, XLayerResource );
 			}
 		);
 		
@@ -225,22 +235,33 @@ void FDebugCanvasDrawer::InitDebugCanvas(FViewportClient* ViewportClient, UWorld
 	{
 		GameThreadCanvas->SetUseInternalTexture(bUseInternalTexture);
 
-		if (bUseInternalTexture && LayerTexture)
+		if (bUseInternalTexture)
 		{
-			if (StereoLayers)
+			if (!IsValid(LayerTexture) && bCanvasRenderedLastFrame)
 			{
-				IStereoLayers::FLayerDesc StereoLayerDesc = StereoLayers->GetDebugCanvasLayerDesc(LayerTexture->GetRHI());
+				LayerTexture = NewObject<UTextureRenderTarget2D>();
+				LayerTexture->ClearColor = FLinearColor::Transparent;
+			}
+
+			if (StereoLayers && (bCanvasRenderedLastFrame || LayerID != INVALID_LAYER_ID))
+			{
+				IStereoLayers::FLayerDesc StereoLayerDesc = StereoLayers->GetDebugCanvasLayerDesc(LayerTexture);
 				StereoLayerDesc.Flags |= !bCanvasRenderedLastFrame ? IStereoLayers::LAYER_FLAG_HIDDEN : 0;
+				StereoLayerDesc.Flags |= IStereoLayers::LAYER_FLAG_DEBUG;
 
 				if (LayerID == INVALID_LAYER_ID && bCanvasRenderedLastFrame)
 				{
 					LayerID = StereoLayers->CreateLayer(StereoLayerDesc);
 				}
-				else
+				else if (LayerID != INVALID_LAYER_ID)
 				{
 					StereoLayers->SetLayerDesc(LayerID, StereoLayerDesc);
 				}
 			}
+		}
+		else
+		{
+			ReleaseInternalTexture();
 		}
 
 		bCanvasRenderedLastFrame = false;
@@ -258,51 +279,14 @@ void FDebugCanvasDrawer::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 
 		if (RenderThreadCanvas->IsUsingInternalTexture())
 		{
-			FTextureRHIRef HMDSwapChain;
-
-			IStereoLayers* const StereoLayers = (GEngine && GEngine->IsStereoscopic3D() && GEngine->StereoRenderingDevice.IsValid()) ? GEngine->StereoRenderingDevice->GetStereoLayers() : nullptr;
-			if (StereoLayers)
+			if (LayerResource && LayerResource->GetRenderTargetTexture())
 			{
-				FTextureRHIRef HMDNull;
-				StereoLayers->GetAllocatedTexture(LayerID, HMDSwapChain, HMDNull);
-
-				// If drawing to a layer tell the spectator screen controller to copy that layer to the spectator screen.
-				if (StereoLayers->ShouldCopyDebugLayersToSpectatorScreen() && LayerID != INVALID_LAYER_ID && GEngine && GEngine->XRSystem)
-				{
-					IHeadMountedDisplay* HMD = GEngine->XRSystem->GetHMDDevice();
-					if (HMD)
-					{
-						ISpectatorScreenController* SpectatorScreenController = HMD->GetSpectatorScreenController();
-						if (SpectatorScreenController)
-						{
-							SpectatorScreenController->QueueDebugCanvasLayerID(LayerID);
-						}
-					}
-				}
-			}
-
-			if (LayerTexture && RenderThreadCanvas->GetParentCanvasSize() != LayerTexture->GetDesc().Extent)
-			{
-				LayerTexture.SafeRelease();
-			}
-
-			if (HMDSwapChain)
-			{
-				OutputTexture = RegisterExternalTexture(GraphBuilder, HMDSwapChain, TEXT("HMDSwapChainTexture"));
-			}
-			else if (LayerTexture)
-			{
-				OutputTexture = GraphBuilder.RegisterExternalTexture(LayerTexture);
+				OutputTexture = RegisterExternalTexture(GraphBuilder, LayerResource->GetRenderTargetTexture(), TEXT("HMDDebugLayerTexture"));
+				AddClearRenderTargetPass(GraphBuilder, OutputTexture);
 			}
 			else
 			{
-				OutputTexture = GraphBuilder.CreateTexture(
-					FRDGTextureDesc::Create2D(RenderThreadCanvas->GetParentCanvasSize(), PF_B8G8R8A8, FClearValueBinding(), ETextureCreateFlags::RenderTargetable),
-					TEXT("DebugCanvasLayerTexture"));
-
-				LayerTexture = GraphBuilder.ConvertToExternalTexture(OutputTexture);
-
-				UE_LOG(LogProfilingDebugging, Log, TEXT("Allocated a %d x %d texture for HMD canvas layer"), RenderThreadCanvas->GetParentCanvasSize().X, RenderThreadCanvas->GetParentCanvasSize().Y);
+				UE_LOG(LogProfilingDebugging, Warning, TEXT("No layer resource or HMD swapchain available for stereo debug layer"));
 			}
 		}
 
@@ -335,7 +319,7 @@ void FDebugCanvasDrawer::DeleteRenderThreadCanvas()
 	RenderThreadCanvas.Reset();
 }
 
-void FDebugCanvasDrawer::SetRenderThreadCanvas( const FIntRect& InCanvasRect, FCanvasPtr& Canvas )
+void FDebugCanvasDrawer::SetRenderThreadCanvas( const FIntRect& InCanvasRect, FCanvasPtr& Canvas, FTextureRenderTargetResource* InLayerResource )
 {
 	check( IsInRenderingThread() );
 	if (Canvas->IsUsingInternalTexture())
@@ -347,6 +331,7 @@ void FDebugCanvasDrawer::SetRenderThreadCanvas( const FIntRect& InCanvasRect, FC
 		RenderTarget->SetViewRect(InCanvasRect);
 	}
 	RenderThreadCanvas = Canvas;
+	LayerResource = InLayerResource;
 }
 
 SDebugCanvas::SDebugCanvas()

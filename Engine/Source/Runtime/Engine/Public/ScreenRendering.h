@@ -223,6 +223,47 @@ private:
 };
 
 /**
+ * A pixel shader for rendering a textured screen element from an array slice.
+ */
+class FScreenPSArraySlice : public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FScreenPSArraySlice, Global, ENGINE_API);
+public:
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return true; }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		OutEnvironment.SetDefine(TEXT("SCREEN_PS_SINGLE_SLICE"), 1);
+	}
+
+	FScreenPSArraySlice(const ShaderMetaType::CompiledShaderInitializerType& Initializer) :
+		FGlobalShader(Initializer)
+	{
+		InTexture.Bind(Initializer.ParameterMap, TEXT("InTexture"), SPF_Mandatory);
+		InTextureSampler.Bind(Initializer.ParameterMap, TEXT("InTextureSampler"));
+		InArraySliceParameter.Bind(Initializer.ParameterMap, TEXT("ArraySlice"));
+	}
+	FScreenPSArraySlice() {}
+
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture, uint32 ArraySlice = 0)
+	{
+		SetTextureParameter(BatchedParameters, InTexture, InTextureSampler, Texture);
+		SetShaderValue(BatchedParameters, InArraySliceParameter, ArraySlice);
+	}
+
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FRHISamplerState* SamplerStateRHI, FRHITexture* TextureRHI, uint32 ArraySlice = 0)
+	{
+		SetTextureParameter(BatchedParameters, InTexture, InTextureSampler, SamplerStateRHI, TextureRHI);
+		SetShaderValue(BatchedParameters, InArraySliceParameter, ArraySlice);
+	}
+
+private:
+	LAYOUT_FIELD(FShaderResourceParameter, InTexture);
+	LAYOUT_FIELD(FShaderResourceParameter, InTextureSampler);
+	LAYOUT_FIELD(FShaderParameter, InArraySliceParameter);
+};
+
+/**
  * A pixel shader for rendering a textured screen element with mip maps.
  */
 class FScreenPSMipLevel : public FGlobalShader

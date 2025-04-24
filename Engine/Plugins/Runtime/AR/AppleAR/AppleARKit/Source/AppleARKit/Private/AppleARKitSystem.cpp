@@ -558,7 +558,7 @@ float FAppleARKitSystem::GetWorldToMetersScale() const
 	return 100.0f;
 }
 
-void FAppleARKitSystem::OnBeginRendering_GameThread()
+void FAppleARKitSystem::OnBeginRendering_GameThread(FSceneViewFamily& InViewFamily)
 {
 	UpdateFrame();
 }

@@ -110,13 +110,13 @@ void UStereoLayerComponent::TickComponent(float DeltaTime, enum ELevelTick TickT
 		if (Texture)
 		{
 			Texture->SetForceMipLevelsToBeResident(30.0f);
-			LayerDesc.Texture = Texture->GetResource()->TextureRHI;
+			LayerDesc.TextureObj = Texture;
 			LayerDesc.Flags |= (Texture->GetMaterialType() == MCT_TextureExternal) ? IStereoLayers::LAYER_FLAG_TEX_EXTERNAL : 0;
 		}
 		if (LeftTexture)
 		{
 			LeftTexture->SetForceMipLevelsToBeResident(30.0f);
-			LayerDesc.LeftTexture = LeftTexture->GetResource()->TextureRHI;
+			LayerDesc.LeftTextureObj = LeftTexture;
 		}
 				
 		LayerDesc.Flags |= (bLiveTexture) ? IStereoLayers::LAYER_FLAG_TEX_CONTINUOUS_UPDATE : 0;

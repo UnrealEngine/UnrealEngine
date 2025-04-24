@@ -2,6 +2,7 @@
 
 #include "DefaultXRLoadingScreen.h"
 #include "IXRTrackingSystem.h"
+#include "Engine/TextureCube.h"
 
 using FLayerDesc = IStereoLayers::FLayerDesc;
 using FSplashDesc = IXRLoadingScreen::FSplashDesc;
@@ -78,6 +79,15 @@ bool FDefaultXRLoadingScreen::IsPlayingLoadingMovie() const
 	return false;
 }
 
+void FDefaultXRLoadingScreen::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (FSplashData& Data : Splashes)
+	{
+		Collector.AddReferencedObject(Data.Desc.TextureObj);
+		Collector.AddReferencedObject(Data.Desc.LeftTextureObj);
+	}
+}
+
 void FDefaultXRLoadingScreen::DoHideSplash(FSplashData& Splash)
 {
 	// Pop layer state will destroy all created layers, so we clear the layer id stored locally
@@ -105,7 +115,7 @@ void FDefaultXRLoadingScreen::DoShowSplash(FSplashData& Splash)
 	LayerDesc.Priority = INT32_MAX - static_cast<int32>(Splash.Desc.Transform.GetTranslation().X * 1000.f);
 	LayerDesc.PositionType = IStereoLayers::TrackerLocked;
 	
-	if (Splash.Desc.Texture->GetTextureCube() != nullptr)
+	if (Cast<UTextureCube>(Splash.Desc.TextureObj) != nullptr)
 	{
 		if (!LayerDesc.HasShape<FCubemapLayer>())
 		{
@@ -120,8 +130,12 @@ void FDefaultXRLoadingScreen::DoShowSplash(FSplashData& Splash)
 		}
 	}
 
+	LayerDesc.TextureObj = Splash.Desc.TextureObj;
+	LayerDesc.LeftTextureObj = Splash.Desc.LeftTextureObj;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	LayerDesc.Texture = Splash.Desc.Texture;
 	LayerDesc.LeftTexture = Splash.Desc.LeftTexture;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LayerDesc.Flags = IStereoLayers::LAYER_FLAG_QUAD_PRESERVE_TEX_RATIO
 		| (Splash.Desc.bIgnoreAlpha ? IStereoLayers::LAYER_FLAG_TEX_NO_ALPHA_CHANNEL  : 0)
 		| (Splash.Desc.bIsDynamic   ? IStereoLayers::LAYER_FLAG_TEX_CONTINUOUS_UPDATE : 0)

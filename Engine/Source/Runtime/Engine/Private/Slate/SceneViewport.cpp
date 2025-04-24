@@ -1748,6 +1748,10 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 		WindowMode = NewWindowMode;
 
 		// Release the viewport's resources.
+		if (DebugCanvasDrawer)
+		{
+			DebugCanvasDrawer->ReleaseInternalTexture();
+		}
 		BeginReleaseResource(this);
 		FlushRenderingCommands();
 
@@ -2188,8 +2192,6 @@ void FSceneViewport::ReleaseRHI()
 	FViewport::ReleaseRHI();
 
 	ViewportRHI.SafeRelease();
-
-	DebugCanvasDrawer->ReleaseResources();
 
 	for (int32 i = 0; i < BufferedSlateHandles.Num(); ++i)
 	{

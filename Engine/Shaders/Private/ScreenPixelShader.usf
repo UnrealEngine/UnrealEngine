@@ -14,12 +14,23 @@
 	#define SCREEN_PS_UNWRAP_SLICES 0
 #endif
 
-#if (SCREEN_PS_FROM_SLICE0 || SCREEN_PS_UNWRAP_SLICES)
+#ifndef SCREEN_PS_SINGLE_SLICE
+	#define SCREEN_PS_SINGLE_SLICE 0
+#endif
+
+#if SCREEN_PS_SINGLE_SLICE
+	uint ArraySlice;
+	#define ARRAY_SLICE ArraySlice
+#else
+	// if source is an array, we only need the first slice
+	#define ARRAY_SLICE 0
+#endif
+
+#if (SCREEN_PS_FROM_SLICE0 || SCREEN_PS_UNWRAP_SLICES || SCREEN_PS_SINGLE_SLICE)
 	Texture2DArray InTexture;
 
-	// if source is an array, we only need the first slice
-	#define TexOrArr2DSample(Tex, S, UV)			Tex.Sample(S, float3(UV.x, UV.y, 0))
-	#define TexOrArr2DSampleLevel(Tex, S, UV, L)	Tex.SampleLevel(S, float3(UV.x, UV.y, 0), L)
+	#define TexOrArr2DSample(Tex, S, UV)			Tex.Sample(S, float3(UV.x, UV.y, ARRAY_SLICE))
+	#define TexOrArr2DSampleLevel(Tex, S, UV, L)	Tex.SampleLevel(S, float3(UV.x, UV.y, ARRAY_SLICE), L)
 #else
 	Texture2D InTexture;
 

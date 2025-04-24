@@ -26,70 +26,70 @@ UXRLoadingScreenFunctionLibrary::UXRLoadingScreenFunctionLibrary(const FObjectIn
 
 void UXRLoadingScreenFunctionLibrary::SetLoadingScreen(class UTexture* Texture, FVector2D Scale, FVector Offset, bool bShowLoadingMovie, bool bShowOnSet)
 {
-	IXRLoadingScreen* LoadingSrcreen = GetLoadingScreen();
-	if (LoadingSrcreen && Texture && Texture->GetResource())
+	IXRLoadingScreen* LoadingScreen = GetLoadingScreen();
+	if (LoadingScreen && Texture)
 	{
-		LoadingSrcreen->ClearSplashes();
+		LoadingScreen->ClearSplashes();
 		const bool bIsExternal = Texture->GetMaterialType() == MCT_TextureExternal;
 		IXRLoadingScreen::FSplashDesc Splash;
 		Splash.Transform = FTransform(Offset);
 		Splash.QuadSize = Scale;
 		Splash.bIsDynamic = bShowLoadingMovie || bIsExternal;
 		Splash.bIsExternal = bIsExternal;
-		Splash.Texture = Texture->GetResource()->TextureRHI;
-		LoadingSrcreen->AddSplash(Splash);
+		Splash.TextureObj = Texture;
+		LoadingScreen->AddSplash(Splash);
 
 		if (bShowOnSet)
 		{
-			LoadingSrcreen->ShowLoadingScreen();
+			LoadingScreen->ShowLoadingScreen();
 		}
 	}
 }
 
 void UXRLoadingScreenFunctionLibrary::ClearLoadingScreenSplashes()
 {
-	IXRLoadingScreen* LoadingSrcreen = GetLoadingScreen();
-	if (LoadingSrcreen)
+	IXRLoadingScreen* LoadingScreen = GetLoadingScreen();
+	if (LoadingScreen)
 	{
-		LoadingSrcreen->ClearSplashes();
+		LoadingScreen->ClearSplashes();
 	}
 
 }
 
 void UXRLoadingScreenFunctionLibrary::AddLoadingScreenSplash(class UTexture* Texture, FVector Translation, FRotator Rotation, FVector2D Size, FRotator DeltaRotation, bool bClearBeforeAdd)
 {
-	IXRLoadingScreen* LoadingSrcreen = GetLoadingScreen();
-	if (LoadingSrcreen && Texture && Texture->GetResource())
+	IXRLoadingScreen* LoadingScreen = GetLoadingScreen();
+	if (LoadingScreen && Texture)
 	{
 		if (bClearBeforeAdd)
 		{
-			LoadingSrcreen->ClearSplashes();
+			LoadingScreen->ClearSplashes();
 		}
 
 		IXRLoadingScreen::FSplashDesc Splash;
-		Splash.Texture = Texture->GetResource()->TextureRHI;
+		Splash.TextureObj = Texture;
 		Splash.QuadSize = Size;
 		Splash.Transform = FTransform(Rotation, Translation);
 		Splash.DeltaRotation = FQuat(DeltaRotation);
-		LoadingSrcreen->AddSplash(Splash);
+		LoadingScreen->AddSplash(Splash);
 	}
 }
 
 void UXRLoadingScreenFunctionLibrary::ShowLoadingScreen()
 {
-	IXRLoadingScreen* LoadingSrcreen = GetLoadingScreen();
-	if (LoadingSrcreen)
+	IXRLoadingScreen* LoadingScreen = GetLoadingScreen();
+	if (LoadingScreen)
 	{
-		LoadingSrcreen->ShowLoadingScreen();
+		LoadingScreen->ShowLoadingScreen();
 	}
 }
 
 void UXRLoadingScreenFunctionLibrary::HideLoadingScreen()
 {
-	IXRLoadingScreen* LoadingSrcreen = GetLoadingScreen();
-	if (LoadingSrcreen)
+	IXRLoadingScreen* LoadingScreen = GetLoadingScreen();
+	if (LoadingScreen)
 	{
-		LoadingSrcreen->HideLoadingScreen();
+		LoadingScreen->HideLoadingScreen();
 	}
 }
 
