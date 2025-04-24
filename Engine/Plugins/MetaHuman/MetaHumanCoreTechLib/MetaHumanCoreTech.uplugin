@@ -1,9 +1,9 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "0",
+	"VersionName": "1.0.0",
 	"FriendlyName": "MetaHuman Core Tech",
-	"Description": "The core technology behind the MetaHuman and MetaHumanCharacter plugins",
+	"Description": "The core technology behind the MetaHuman Creator and MetaHuman Animator plugins.",
 	"Category": "MetaHuman",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "http://epicgames.com",
