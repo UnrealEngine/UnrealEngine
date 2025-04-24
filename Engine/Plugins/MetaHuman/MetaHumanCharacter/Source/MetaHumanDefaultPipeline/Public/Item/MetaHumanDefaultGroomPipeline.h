@@ -36,7 +36,7 @@ public:
 	UPROPERTY(meta = (MaterialParamName = "HairDye", GroomCategory = "Default"))
 	FLinearColor DyeColor;
 
-	UPROPERTY(meta = (MaterialParamName = "Ombre", GroomCategory = "Regions"))
+	UPROPERTY(meta = (MaterialParamName = "Ombre", GroomCategory = "Ombre"))
 	bool bUseOmbre = false;
 
 	UPROPERTY(meta = (MaterialParamName = "OmbreMelanin", GroomCategory = "Ombre", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
@@ -140,5 +140,9 @@ public:
 	TSoftObjectPtr<UTexture> HighlightsMask;
 
 private:
+#if WITH_EDITOR
+	void AddRuntimeParameter(TNotNull<FProperty*> InProperty, const FName& InMaterialParameterName);
+#endif
+
 	void UpdateParameters();
 };

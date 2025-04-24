@@ -42,13 +42,25 @@ void UMetaHumanDefaultGroomPipeline::PostEditChangeProperty(struct FPropertyChan
 		UpdateParameters();
 	}
 }
+
+void UMetaHumanDefaultGroomPipeline::AddRuntimeParameter(TNotNull<FProperty*> InProperty, const FName& InMaterialParameterName)
+{
+	using namespace UE::MetaHuman::MaterialUtils;
+
+	FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
+	Param.InstanceParameterName = InProperty->GetFName();
+	Param.SlotName = SlotName;
+	Param.SlotIndex = SlotIndex;
+	Param.MaterialParameter.Name = InMaterialParameterName;
+	Param.ParameterType = PropertyToParameterType(InProperty);
+	Param.PropertyMetadata = CopyMetadataFromProperty(InProperty);
+}
 #endif
 
 void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 {
 #if WITH_EDITOR
 	using namespace UE::MetaHuman::DefaultGroomPipeline::Private;
-	using namespace UE::MetaHuman::MaterialUtils;
 
 	RuntimeMaterialParameters.Empty();
 
@@ -78,39 +90,21 @@ void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 			continue;
 		}
 
-		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
-		Param.InstanceParameterName = Property->GetFName();
-		Param.SlotName = SlotName;
-		Param.SlotIndex = SlotIndex;
-		Param.MaterialParameter.Name = FName(MaterialParamName);
-		Param.ParameterType = PropertyToParameterType(Property);
-		Param.PropertyMetadata = CopyMetadataFromProperty(Property);
+		AddRuntimeParameter(Property, FName(MaterialParamName));
 	}
 
 	// Highlights root distance 
 	if (FProperty* Property = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ThisClass, HighlightsRootDistance)))
 	{
 		// TODO: Hide in UI
-		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
-		Param.InstanceParameterName = Property->GetFName();
-		Param.SlotName = SlotName;
-		Param.SlotIndex = SlotIndex;
-		Param.MaterialParameter.Name = FName(Property->GetMetaData(MetaDataKey::MaterialParamName));
-		Param.ParameterType = PropertyToParameterType(Property);
-		Param.PropertyMetadata = CopyMetadataFromProperty(Property);
+		AddRuntimeParameter(Property, FName(Property->GetMetaData(MetaDataKey::MaterialParamName)));
 	}
 
 	// Highlights Mask
 	if (FProperty* Property = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ThisClass, HighlightsMask)))
 	{
 		// TODO: Hide in UI
-		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
-		Param.InstanceParameterName = Property->GetFName();
-		Param.SlotName = SlotName;
-		Param.SlotIndex = SlotIndex;
-		Param.MaterialParameter.Name = FName(Property->GetMetaData(MetaDataKey::MaterialParamName));
-		Param.ParameterType = PropertyToParameterType(Property);
-		Param.PropertyMetadata = CopyMetadataFromProperty(Property);
+		AddRuntimeParameter(Property, FName(Property->GetMetaData(MetaDataKey::MaterialParamName)));
 	}
 #endif
 }

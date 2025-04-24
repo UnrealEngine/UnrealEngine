@@ -31,6 +31,19 @@ void UMetaHumanDefaultSkeletalMeshPipeline::PostEditChangeProperty(struct FPrope
 		UpdateParameters();
 	}
 }
+
+void UMetaHumanDefaultSkeletalMeshPipeline::AddRuntimeParameter(TNotNull<FProperty*> InProperty, const FName& InMaterialParameterName)
+{
+	using namespace UE::MetaHuman::MaterialUtils;
+
+	FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
+	Param.InstanceParameterName = InProperty->GetFName();
+	Param.SlotName = SlotName;
+	Param.SlotIndex = SlotIndex;
+	Param.MaterialParameter.Name = InMaterialParameterName;
+	Param.ParameterType = PropertyToParameterType(InProperty);
+	Param.PropertyMetadata = CopyMetadataFromProperty(InProperty);
+}
 #endif
 
 void UMetaHumanDefaultSkeletalMeshPipeline::UpdateParameters()
@@ -57,13 +70,7 @@ void UMetaHumanDefaultSkeletalMeshPipeline::UpdateParameters()
 			continue;
 		}
 
-		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
-		Param.InstanceParameterName = Property->GetFName();
-		Param.SlotName = SlotName;
-		Param.SlotIndex = SlotIndex;
-		Param.MaterialParameter.Name = FName(MaterialParamName);
-		Param.ParameterType = PropertyToParameterType(Property);
-		Param.PropertyMetadata = CopyMetadataFromProperty(Property);
+		AddRuntimeParameter(Property, FName(MaterialParamName));
 	}
 #endif
 }

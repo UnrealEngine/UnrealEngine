@@ -50,5 +50,9 @@ public:
 	int32 SlotIndex = INDEX_NONE;
 
 private:
+#if WITH_EDITOR
+	void AddRuntimeParameter(TNotNull<FProperty*> InProperty, const FName& InMaterialParameterName);
+#endif
+
 	void UpdateParameters();
 };
