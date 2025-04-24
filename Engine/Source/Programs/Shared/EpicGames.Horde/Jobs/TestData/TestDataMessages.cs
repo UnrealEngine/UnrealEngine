@@ -711,7 +711,12 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The commit id associated with the test session
 		/// </summary>
-		public CommitId BuildCommitId { get; set; } = CommitId.Empty;
+		public string CommitId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The commit order associated with the test session
+		/// </summary>
+		public int CommitOrder { get; set; } = -1;
 
 		/// <summary>
 		/// The duration of the test session
@@ -792,7 +797,12 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The commit id associated with the phase session
 		/// </summary>
-		public CommitId BuildCommitId { get; set; } = CommitId.Empty;
+		public string CommitId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The commit order associated with the phase session
+		/// </summary>
+		public int CommitOrder { get; set; } = -1;
 
 		/// <summary>
 		/// The duration of the phase session
