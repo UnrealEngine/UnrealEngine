@@ -39,9 +39,11 @@ static FDeclarations			GTypes(GDebug);
 static FSchemaBindings			GSchemas(GDebug);
 static FCustomBindingsBottom	GCustoms(GDebug);
 static FCustomBindingsOverlay	GDeltaCustoms(GCustoms);
+static FNumeralGenerator		GNumeralGenerator(GNames);
 
 struct FRuntimeIds
 {
+	static FMemberId			IndexNumeral(uint16 Numeral)		{ return GNumeralGenerator.Make(Numeral); }
 	static FNameId				IndexName(FAnsiStringView Name)		{ return GNames.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)	{ return GNames.NameMember(FName(Name)); }
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)	{ return GNames.NameType(FName(Name)); }
@@ -747,6 +749,17 @@ PP_REFLECT_STRUCT(PlainProps::UE::Test, FIntAlias, void, X);
 PP_REFLECT_STRUCT(PlainProps::UE::Test, FSame1, void, X);
 PP_REFLECT_STRUCT(PlainProps::UE::Test, FSame2, void, X);
 
+struct FVariants
+{
+	TVariant<bool, float> BoolFloat;
+	TVariant<float, FInt> FloatInt;
+	TVariant<FEmptyVariantState, FNDC> NDC;
+	TVariant<float, TArray<FInt>> FloatIntArray;
+	TVariant<int32, TVariant<int32, FNDC>> IntVariantNDC;
+};
+
+PP_REFLECT_STRUCT(PlainProps::UE::Test, FVariants, void, BoolFloat, FloatInt, NDC, FloatIntArray, IntVariantNDC);
+
 } namespace PlainProps {
 
 template <> struct TTypename<PlainProps::UE::Test::FIntAlias>
@@ -1272,6 +1285,67 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 				FTransform TranslateY(				FQuat(1, 2, 3, 4), FVector(5, 5, 5), FVector(6, 7, 8));
 				Batch.LoadInto(TranslateY);
 				CHECK(TranslateY.Equals(FTransform(	FQuat(1, 2, 3, 4), FVector::UnitY(), FVector(6, 7, 8)), 0.0));
+			});
+	}
+
+	SECTION("TVariant")
+	{
+		TScopedDefaultStructBinding<FInt> Int;
+		TScopedDefaultStructBinding<FNDC> NDC;
+		TScopedDefaultStructBinding<FEmptyVariantState> EmptyVariantState;
+		TScopedDefaultStructBinding<TVariant<int32, FNDC>> InnerVariant;
+		TScopedDefaultStructBinding<FVariants> Variants;
+		Run([](FBatchSaver& Batch)
+			{
+				FVariants Var1 {
+					TVariant<bool, float>{TInPlaceType<bool>(), true},
+					TVariant<float, FInt>{TInPlaceType<float>(), 2.2f},
+					TVariant<FEmptyVariantState, FNDC>{},
+					TVariant<float, TArray<FInt>>{TInPlaceType<float>(), 4.4f},
+					TVariant<int32, TVariant<int32, FNDC>>{TInPlaceType<int32>(), 5}
+				};
+				FVariants Var2 {
+					TVariant<bool, float>{TInPlaceType<float>(), 1.1f},
+					TVariant<float, FInt>{TInPlaceType<FInt>(), 2},
+					TVariant<FEmptyVariantState, FNDC>{TInPlaceType<FNDC>(), 3},
+					TVariant<float, TArray<FInt>>{TInPlaceType<TArray<FInt>>(), MakeArrayView({FInt{4}, FInt{5}})},
+					TVariant<int32, TVariant<int32, FNDC>>{TInPlaceType<TVariant<int32, FNDC>>(), TVariant<int32, FNDC>{TInPlaceType<FNDC>(), 6}}
+				};
+				Batch.Save(Var1);
+				Batch.Save(Var2);
+			}, 
+			[](FBatchLoader& Batch)
+			{
+				FVariants Var1 {
+					TVariant<bool, float>{TInPlaceType<bool>(), true},
+					TVariant<float, FInt>{TInPlaceType<float>(), 2.2f},
+					TVariant<FEmptyVariantState, FNDC>{},
+					TVariant<float, TArray<FInt>>{TInPlaceType<float>(), 4.4f},
+					TVariant<int32, TVariant<int32, FNDC>>{TInPlaceType<int32>(), 5}
+				};
+				FVariants Var2 {
+					TVariant<bool, float>{TInPlaceType<float>(), 1.1f},
+					TVariant<float, FInt>{TInPlaceType<FInt>(), 2},
+					TVariant<FEmptyVariantState, FNDC>{TInPlaceType<FNDC>(), 3},
+					TVariant<float, TArray<FInt>>{TInPlaceType<TArray<FInt>>(), MakeArrayView({FInt{4}, FInt{5}})},
+					TVariant<int32, TVariant<int32, FNDC>>{TInPlaceType<TVariant<int32, FNDC>>(), TVariant<int32, FNDC>{TInPlaceType<FNDC>(), 6}}
+				};
+
+				FVariants LoadedVar1 = Batch.Load<FVariants>();
+				FVariants LoadedVar2 = Batch.Load<FVariants>();
+
+				CHECK(LoadedVar1.BoolFloat.Get<bool>()				== Var1.BoolFloat.Get<bool>());
+				CHECK(LoadedVar1.FloatInt.Get<float>()				== Var1.FloatInt.Get<float>());
+				CHECK(LoadedVar1.NDC.IsType<FEmptyVariantState>());
+				CHECK(LoadedVar1.FloatIntArray.Get<float>()			== Var1.FloatIntArray.Get<float>());
+				CHECK(LoadedVar1.IntVariantNDC.Get<int32>()			== Var1.IntVariantNDC.Get<int32>());
+
+				CHECK(LoadedVar2.BoolFloat.Get<float>()				== Var2.BoolFloat.Get<float>());
+				CHECK(LoadedVar2.FloatInt.Get<FInt>()				== Var2.FloatInt.Get<FInt>());
+				CHECK(LoadedVar2.NDC.Get<FNDC>()					== Var2.NDC.Get<FNDC>());
+				CHECK(LoadedVar2.FloatIntArray.Get<TArray<FInt>>()	== Var2.FloatIntArray.Get<TArray<FInt>>());
+				CHECK(LoadedVar2.IntVariantNDC.Get<TVariant<int32,FNDC>>().Get<FNDC>() ==
+						    Var2.IntVariantNDC.Get<TVariant<int32,FNDC>>().Get<FNDC>());
 			});
 	}
 

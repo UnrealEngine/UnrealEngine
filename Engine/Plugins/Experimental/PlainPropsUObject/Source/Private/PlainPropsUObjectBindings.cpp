@@ -256,24 +256,6 @@ const void* FDefaultStructs::Get(FBindId Id)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FMemberId FNumeralGenerator::Grow(int32 Max)
-{
-	check(Max > Cache.Num());
-	int32 OldNum = Cache.Num();
-	Cache.SetNumUninitialized(Max + 1);
-
-	FName Numeral("_");
-	for (int32 Idx = OldNum; Idx <= Max; ++Idx)
-	{
-		Numeral.SetNumber(NAME_EXTERNAL_TO_INTERNAL(Idx));
-		Cache[Idx] = GUE.Names.NameMember(Numeral);
-	}
-
-	return Cache[Max];
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
 FCommonScopeIds::FCommonScopeIds(TIdIndexer<FName>& Names)
 : Core(						Names.MakeScope("/Script/Core"))
 , CoreUObject(				Names.MakeScope("/Script/CoreUObject"))
@@ -342,6 +324,7 @@ FGlobals::FGlobals()
 , Structs(Scopes, Names)
 , Typenames(Names)
 , Members(Names)
+, Numerals(Names)
 , Debug(Names)
 {}
 

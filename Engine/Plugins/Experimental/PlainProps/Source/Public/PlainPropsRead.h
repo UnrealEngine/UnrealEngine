@@ -206,7 +206,7 @@ struct FLeafView
 	FOptionalEnumSchemaId	Enum;
 	FMemberValue			Value;
 
-	FORCEINLINE bool		AsBool() const		{ return Value.bValue; }
+	FORCEINLINE bool		AsBool() const		{ return As<bool>(); }
 	FORCEINLINE int8		AsS8() const		{ return As<int8>(); }
 	FORCEINLINE uint8		AsU8() const		{ return As<uint8>(); }
 	FORCEINLINE int16		AsS16() const		{ return As<int16>(); }
@@ -233,6 +233,14 @@ struct FLeafView
 		check(Leaf == ExpectedLeaf);
 		return *reinterpret_cast<const T*>(Value.Ptr);
 	}
+
+	template<>
+	FORCEINLINE bool		As() const
+	{
+		check(Leaf == ReflectLeaf<bool>);
+		return Value.bValue;
+	}
+
 };
 
 //////////////////////////////////////////////////////////////////////////

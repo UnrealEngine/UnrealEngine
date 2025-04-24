@@ -203,9 +203,9 @@ struct TRangeSerializer
 	template<typename ContextType>
 	bool DiffMember(const T& A, const T& B, FMemberId Name, ContextType& Ctx) const
 	{
-		bool bDiff = bLeafRange ? Bindings[0].AsLeafBinding().DiffLeaves(A, B)
+		bool bDiff = bLeafRange ? Bindings[0].AsLeafBinding().DiffLeaves(&A, &B)
 			: DiffItems(&A, &B, Bindings[0].AsItemBinding(), Ctx);
-		return Track(bDiff, Ctx, Types[0], Name, MakeDiffMetadata(), &A, &B);
+		return Track(bDiff, Ctx, BindTypes[0].Value, Name, MakeDiffMetadata(), &A, &B);
 	}
 		
 	FMemberSchema MakeMemberSchema() const

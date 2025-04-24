@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "Algo/Find.h"
 #include "Containers/Set.h"
 #include "Math/Quat.h"
 #include "Math/Vector.h"
 #include "Math/Transform.h"
 #include "Misc/Optional.h"
+#include "Misc/TVariant.h"
 #include "PlainPropsBind.h"
 #include "PlainPropsIndex.h"
 #include "PlainPropsLoadMember.h"
@@ -18,6 +20,7 @@ namespace Verse { class FNativeString; }
 using FVerseString = Verse::FNativeString;
 
 PP_REFLECT_STRUCT_TEMPLATE(, TTuple, void, Key, Value); // Todo handle TTuple and higher arities
+PP_REFLECT_STRUCT_ONLY(0,, FEmptyVariantState, void);
 
 namespace UE::Math
 {
@@ -34,6 +37,29 @@ struct TIsContiguousContainer<PlainProps::TRangeView<T>>
 
 namespace PlainProps::UE
 {
+
+// Temporary implementation for numeral structs
+class FNumeralGenerator
+{
+	TIdIndexer<FName>&			Indexer;
+	TArray<FMemberId>			Cache; // 0, 1, 2, ..
+
+	PLAINPROPS_API FMemberId	Grow(int32 Max);
+
+public:
+	FNumeralGenerator(TIdIndexer<FName>& InIndexer) : Indexer(InIndexer) { }
+
+	inline FMemberId			Make(uint16 Numeral)
+	{
+		return int32(Numeral) < Cache.Num() ? Cache[Numeral] : Grow(Numeral);
+	}
+	
+	TConstArrayView<FMemberId>	MakeRange(uint16 Numerals)
+	{
+		Make(Numerals - 1);
+		return MakeArrayView(Cache.GetData(), Numerals);
+	}
+};
 
 //class FReflection
 //{
@@ -899,69 +925,118 @@ struct TMapDeltaBinding : TBaseDeltaBinding<TMap<K, V, SetAllocator, KeyFuncs>, 
 	}
 };
 
+struct FEmptyVariantStateBinding : ICustomBinding
+{
+	using Type = FEmptyVariantState;
+	static constexpr std::initializer_list<FMemberId> MemberIds = {};
 
-//	template <typename T, typename VariantType>
-//	struct TVariantConstructFromMember
-//	{
-//		/** Default construct the type and load it from the FArchive */
-//		static void Construct(VariantType& Dst, FMemberReader Src)
-//		{
-//			if constexpr (std::is_arithmetic_v<T>)
-//			{
-//				Dst.template Emplace<T>(Src.GrabLeaf().As<T>());
-//			}
-//			else constexpr 
-//
-//		}
-//	};
-//
-//template <typename... Ts>
-//struct TVariantBinding : ICustomBinding
-//{
-//	using VariantType = TVariant<Ts...>;
-//
-//	const FStructDeclaration& Declaration;
-//
-//	static constexpr void(*Loaders[])(FMemberReader&, VariantType&) = { &TLoader<Ts, VariantType>::Load... };
-//
-//	virtual void LoadStruct(void* Dst, FStructView Src, ECustomLoadMethod Method, const FLoadBatch& Batch) const override
-//	{
-//		VariantType& Variant = *reinterpret_cast<VariantType*>(Dst);
-//
-//		if (Method == ECustomLoadMethod::Assign)
-//		{
-//			Variant.~VariantType();
-//		}
-//
-//		FMemberReader Members(Src);
-//		const FMemberId* DeclaredName = Algo::Find(Declaration.Names, Members.PeekName());
-//		check(DeclaredName);
-//		int64 Idx = DeclaredName - &Declaration.Names[0];
-//
-//		check(TypeIndex < UE_ARRAY_COUNT(Loaders));
-//		Loaders[TypeIndex](Ar, OutVariant);		
-//		
-//	}
-//
-//	template<typename T>
-//	void Load(TVariant<Ts...>& Dst, FCustomMemberLoader& Src, ECustomLoadMethod Method)
-//	{
-//
-//		
-//		{
-//			Dst.Emplace(MoveTemp(*reinterpret_cast<T*>(Temp)));
-//		}
-//		else
-//		{
-//			new (Dst) TVariant<Ts...>(MoveTemp(*reinterpret_cast<T*>(Temp)));
-//		}
-//	}
-//
-//	virtual FBuiltStruct*	SaveStruct(const void* Src, FDebugIds Debug) const override
-//	{
-//		...
-//	}
-//};
+	template<class Ids> FEmptyVariantStateBinding(TCustomInit<Ids>) {}
+	void Save(FMemberBuilder& Dst, const FEmptyVariantState& Src, const FEmptyVariantState*, const FSaveContext&) const { }
+	void Load(FEmptyVariantState& Dst, FStructLoadView Src, ECustomLoadMethod Method) const { }
+	static bool Diff(const FEmptyVariantState& A, const FEmptyVariantState& B, const FBindContext&) { return false; }
+};
+
+template <typename T, typename... Ts>
+struct TVariantMemberSerializer
+{
+	using Type = TVariant<Ts...>;
+	using TSerializers = std::tuple<TMemberSerializer<Ts>...>;
+
+	static FTypedValue SaveMember(const Type& Src, const TSerializers& Serializers, const FSaveContext& Ctx)
+	{
+		return std::get<TMemberSerializer<T>>(Serializers).SaveMember(Src.template Get<T>(), Ctx);
+	}
+
+	static void LoadMember(Type& Dst, const TSerializers& Serializers, FMemberLoader& Members)
+	{
+		new (&Dst) Type(::UE::Core::Private::TUninitializedType<T>());
+		std::get<TMemberSerializer<T>>(Serializers).ConstructAndLoadMember(&Dst.template Get<T>(), Members);
+	}
+
+	template<typename ContextType>
+	static bool DiffMember(const Type& A, const Type& B, const TSerializers& Serializers, FMemberId MemberId, ContextType& Ctx)
+	{
+		check(A.GetIndex() == B.GetIndex());
+		return std::get<TMemberSerializer<T>>(Serializers).DiffMember(A.template Get<T>(), B.template Get<T>(), MemberId, Ctx);
+	}
+};
+
+template <typename... Ts>
+struct TVariantMemberFunctions
+{
+	using Type = TVariant<Ts...>;
+	using TSerializers = std::tuple<TMemberSerializer<Ts>...>;
+
+	FTypedValue(*SaveMember)(const Type&, const TSerializers&, const FSaveContext&);
+	void(*LoadMember)(Type&, const TSerializers&, FMemberLoader&);
+	bool(*DiffMember)(const Type&, const Type&, const TSerializers&, FMemberId, const FBindContext&);
+	bool(*DiffAndTrackMember)(const Type&, const Type&, const TSerializers&, FMemberId, FDiffContext&);
+};
+
+template <typename... Ts>
+struct TVariantBinding : ICustomBinding
+{
+	using Type = TVariant<Ts...>;
+	using TSerializers = std::tuple<TMemberSerializer<Ts>...>;
+
+	const FMemberId MemberIds[sizeof...(Ts)];
+	const TSerializers Serializers;
+	static constexpr TVariantMemberFunctions<Ts...> Functions[sizeof...(Ts)] = {{
+		&TVariantMemberSerializer<Ts,Ts...>::SaveMember,
+		&TVariantMemberSerializer<Ts,Ts...>::LoadMember,
+		&TVariantMemberSerializer<Ts,Ts...>::DiffMember,
+		&TVariantMemberSerializer<Ts,Ts...>::DiffMember}...};
+
+	template<class Ids>
+	TVariantBinding(TCustomInit<Ids> Init)
+	: MemberIds{Ids::IndexNumeral(::UE::Core::Private::TParameterPackTypeIndex<Ts, Ts...>::Value)...}
+	, Serializers{{Init, MakeArrayView({MemberIds[::UE::Core::Private::TParameterPackTypeIndex<Ts, Ts...>::Value]})}...}
+	{ }
+
+	void Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const
+	{
+		uint8 MemberIdx = IntCastChecked<uint8>(Src.GetIndex());
+		check(MemberIdx < UE_ARRAY_COUNT(Functions));
+		FTypedValue Value = Functions[MemberIdx].SaveMember(Src, Serializers, Ctx);
+		Dst.Add(MemberIds[MemberIdx], Value);
+	}
+
+	void Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	{
+		FMemberLoader Members(Src);
+		const FMemberId* DeclaredName = Algo::Find(MemberIds, Members.PeekName());
+		check(DeclaredName);
+		uint8 MemberIdx = IntCastChecked<uint8>(DeclaredName - &MemberIds[0]);
+		check(MemberIdx < UE_ARRAY_COUNT(Functions));
+		if (Method == ECustomLoadMethod::Assign)
+		{
+			Dst.~Type();
+		}
+		Functions[MemberIdx].LoadMember(Dst, Serializers, Members);
+	}
+
+	bool Diff(const Type& A, const Type& B, const FBindContext& Ctx) const
+	{
+		uint8 MemberIdx = IntCastChecked<uint8>(A.GetIndex());
+		check(MemberIdx < UE_ARRAY_COUNT(Functions));
+		if (MemberIdx != B.GetIndex())
+		{
+			return true;
+		}
+		return Functions[MemberIdx].DiffMember(A, B, Serializers, MemberIds[MemberIdx], Ctx);
+	}
+
+	bool Diff(const Type& A, const Type& B, FDiffContext& Ctx) const
+	{
+		uint8 MemberIdx = IntCastChecked<uint8>(A.GetIndex());
+		check(MemberIdx < UE_ARRAY_COUNT(Functions));
+		if (MemberIdx != B.GetIndex())
+		{
+			return true;
+		}
+		return Functions[MemberIdx].DiffAndTrackMember(A, B, Serializers, MemberIds[MemberIdx], Ctx);
+	}
+};
 
 } // namespace PlainProps::UE
 
@@ -982,6 +1057,13 @@ struct TTypename<TPair<K,V>>
 {
 	inline static constexpr std::string_view DeclName = "Pair";
 	using Parameters = std::tuple<K, V>;
+};
+
+template <typename... Ts>
+struct TTypename<TVariant<Ts...>>
+{
+	inline static constexpr std::string_view DeclName = "Variant";
+	using Parameters = std::tuple<Ts...>;
 };
 
 inline static constexpr std::string_view UeArrayName = "Array";
@@ -1094,6 +1176,14 @@ template<typename K, typename V> requires (!std::is_default_constructible_v<TPai
 struct TCustomBind<TPair<K, V>>
 {
 	using Type = UE::TPairBinding<K, V>;
+};
+
+template<> struct TCustomBind<FEmptyVariantState> { using Type = UE::FEmptyVariantStateBinding; };
+
+template<typename... Ts>
+struct TCustomBind<TVariant<Ts...>>
+{
+	using Type = UE::TVariantBinding<Ts...>;
 };
 
 } // namespace PlainProps

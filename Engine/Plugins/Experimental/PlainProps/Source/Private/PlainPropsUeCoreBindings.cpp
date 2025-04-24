@@ -9,6 +9,22 @@
 namespace PlainProps::UE
 {
 
+FMemberId FNumeralGenerator::Grow(int32 Max)
+{
+	check(Max >= Cache.Num());
+	int32 OldNum = Cache.Num();
+	Cache.SetNumUninitialized(Max + 1);
+
+	FName Numeral("_");
+	for (int32 Idx = OldNum; Idx <= Max; ++Idx)
+	{
+		Numeral.SetNumber(NAME_EXTERNAL_TO_INTERNAL(Idx));
+		Cache[Idx] = Indexer.NameMember(Numeral);
+	}
+
+	return Cache[Max];
+}
+
 void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const FTransform* Default, const FSaveContext& Ctx) const
 {
 	static_assert(std::is_same_v<decltype(FTransform().GetTranslation().X), double>);
