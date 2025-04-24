@@ -153,6 +153,13 @@ public:
 	bool CanMaximize() const;
 
 	/**
+	 * Attempt to switch this viewport into a maximized or normal mode
+	 * @param bWantMaximized Whether to witch to maximized or normal
+	 * @param bAllowAnimation True to allow animation when transitioning, otherwise false
+	 */
+	void MakeMaximized(bool bWantMaximized, bool bAllowAnimation = true);
+
+	/**
 	 * Attempts to switch this viewport into immersive mode
 	 *
 	 * @param	bWantImmersive Whether to switch to immersive mode, or switch back to normal mode

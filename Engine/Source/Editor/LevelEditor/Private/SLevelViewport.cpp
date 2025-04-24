@@ -1775,6 +1775,14 @@ void SLevelViewport::BindViewCommands( FUICommandList& OutCommandList )
 		if (TSharedPtr<FEditorViewportTabContent> ParentTabContentPinned = LayoutPinned->GetParentTabContent().Pin())
 		{
 			ParentTabContentPinned->BindViewportLayoutCommands(OutCommandList, ConfigKey);
+			
+			// Override single panel configuration so that it acts like a one-way "maximize" button
+			OutCommandList.MapAction(
+				ViewportActions.ViewportConfig_OnePane,
+				FExecuteAction::CreateSP(this, &SLevelViewport::MakeMaximized, true, true),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &SLevelViewport::IsMaximized)
+				);
 		}
 	}
 
@@ -3559,6 +3567,18 @@ FReply SLevelViewport::OnToggleMaximize()
 	return FReply::Handled();
 }
 
+void SLevelViewport::MakeMaximized(bool bWantMaximized, bool bAllowAnimation)
+{
+	if (TSharedPtr<FLevelViewportLayout> Layout = ParentLayout.Pin())
+	{
+		const FName ViewportName = ConfigKey;
+		if (!ViewportName.IsNone())
+		{
+			const bool bWantImmersive = IsImmersive();
+			Layout->RequestMaximizeViewport( ViewportName, bWantMaximized, bWantImmersive, bAllowAnimation );
+		}
+	}
+}
 
 void SLevelViewport::MakeImmersive( const bool bWantImmersive, const bool bAllowAnimation )
 {

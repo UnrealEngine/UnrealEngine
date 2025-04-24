@@ -36,4 +36,5 @@ private:
 	void OnUIActionSetViewportTypeWithinLayout(FName InConfigKey, FName InLayoutType);
 	bool IsViewportTypeWithinLayoutEqual(FName InConfigName, FName InLayoutType) const;
 	bool IsViewportConfigurationChecked(FName InLayoutType) const;
+	bool IsLayoutMaximized() const;
 };

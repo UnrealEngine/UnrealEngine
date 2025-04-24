@@ -2831,13 +2831,13 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 
 			// A raised button keeps the gray background here, with rounded corners on the right.
 			{
-				FButtonStyle ButtonStyleRaised = FButtonStyle(ButtonStyleEnd)
+				FCheckBoxStyle ToggleButtonStyleRaised = FCheckBoxStyle(ToggleButtonStyleEnd)
 					// The icon cannot be perfectly centered, so it needs a 1px shove to the right
 					// to match the design spec.
-					.SetNormalPadding(FMargin(7.0f, 4.0f, 6.0f, 4.0f))
-					.SetPressedPadding(FMargin(7.0f, 4.0f, 6.0f, 4.0f));
+					.SetPadding(FMargin(7.0f, 4.0f, 6.0f, 4.0f));
+					
 				const FToolBarStyle ViewportSizingRaisedStyle = FToolBarStyle(ViewportToolbarStyle)
-					.SetButtonStyle(ButtonStyleRaised)
+					.SetToggleButtonStyle(ToggleButtonStyleRaised)
 					.SetButtonPadding(FMargin(0.f, 0.f, 4.f, 0.f))
 					.SetComboButtonPadding(FMargin(2.0f, 0.f));
 

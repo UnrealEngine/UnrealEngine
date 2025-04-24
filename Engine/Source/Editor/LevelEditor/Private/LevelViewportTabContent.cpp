@@ -175,5 +175,16 @@ bool FLevelViewportTabContent::IsViewportTypeWithinLayoutEqual(FName InConfigKey
 
 bool FLevelViewportTabContent::IsViewportConfigurationChecked(FName InLayoutType) const
 {
-	return IsViewportConfigurationSet(InLayoutType);
+	// Only visually indicate that a configuration is set if the viewport is not currently maximized 
+	return IsViewportConfigurationSet(InLayoutType) && !IsLayoutMaximized();
 }
+
+bool FLevelViewportTabContent::IsLayoutMaximized() const
+{
+	if (TSharedPtr<FLevelViewportLayout> Layout = StaticCastSharedPtr<FLevelViewportLayout>(ActiveViewportLayout))
+	{
+		return Layout->IsMaximized();
+	}
+	return false;
+}
+

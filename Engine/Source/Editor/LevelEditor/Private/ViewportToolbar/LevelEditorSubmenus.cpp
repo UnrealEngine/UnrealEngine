@@ -2750,41 +2750,8 @@ FToolMenuEntry CreateViewportSizingSubmenu()
 										);
 									}
 								);
-
-								FToolUIAction Action;
-								Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
-									[](const FToolMenuContext& Context) -> void
-									{
-										if (ULevelViewportContext* const LevelViewportContext =
-												Context.FindContext<ULevelViewportContext>())
-										{
-											if (const TSharedPtr<::SLevelViewport> LevelViewport =
-													LevelViewportContext->LevelViewport.Pin())
-											{
-												LevelViewport->OnToggleMaximize();
-											}
-										}
-									}
-								);
-								Action.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda(
-									[](const FToolMenuContext& Context) -> bool
-									{
-										if (ULevelViewportContext* const LevelViewportContext =
-												Context.FindContext<ULevelViewportContext>())
-										{
-											if (const TSharedPtr<::SLevelViewport> LevelViewport =
-													LevelViewportContext->LevelViewport.Pin())
-											{
-												return LevelViewport->CanMaximize();
-											}
-										}
-
-										return false;
-									}
-								);
-
-								FToolMenuEntry& MaximizeRestoreEntry =
-									InnerSection.AddMenuEntry("MaximizeRestore", Label, Tooltip, Icon, Action);
+								
+								FToolMenuEntry& MaximizeRestoreEntry = InnerSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleMaximize, Label, Tooltip, Icon);
 								MaximizeRestoreEntry.SetShowInToolbarTopLevel(true);
 								MaximizeRestoreEntry.ToolBarData.ResizeParams.AllowClipping = false;
 								MaximizeRestoreEntry.StyleNameOverride = FName("ViewportToolbarViewportSizingSubmenu");

@@ -102,6 +102,11 @@ public:
 	*/
 	bool IsMaximizeSupported() const { return bIsMaximizeSupported; }
 
+	/**
+	 * @return true if any viewport is maximized. 
+	 */
+	bool IsMaximized() const { return bIsMaximized;}
+
 	/** 
 	 * Checks to see if the specified level viewport is maximized
 	 *
