@@ -41,7 +41,7 @@ private:
 };
 
 UCLASS()
-class UFastGeoWorldPartitionRuntimeCellTransformer : public UWorldPartitionRuntimeCellTransformer
+class FASTGEOSTREAMING_API UFastGeoWorldPartitionRuntimeCellTransformer : public UWorldPartitionRuntimeCellTransformer
 {
 	GENERATED_UCLASS_BODY()
 
@@ -53,7 +53,7 @@ public:
 #if WITH_EDITOR
 public:
 	//~ Begin UWorldPartitionRuntimeCellTransformer Interface.
-	virtual void Transform(ULevel* InLevel) override;
+	virtual void Transform(ULevel* InLevel) override final;
 	//~ End UWorldPartitionRuntimeCellTransformer Interface.
 
 	//~ Begin UObject Interface.
@@ -62,7 +62,14 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End UObject Interface.
 
-private:
+protected:
+	/** Whether the actor can be processed by the transformer. */
+	virtual bool IsActorTransformable(AActor* InActor, FString& OutReason) const { return true; }
+	/** Whether the component can be processed by the transformer. */
+	virtual bool IsComponentTransformable(UPrimitiveComponent* InComponent, FString& OutReason) const { return true; }
+	/** Whether the fully transformed actor can be deleted by the transformer. */
+	virtual bool IsFullyTransformedActorDeletable(AActor* InActor, FString& OutReason) const { return true; }
+
 	bool IsBlueprintActorWithLogic(AActor* InActor) const;
 	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TArray<UActorComponent*>& OutTransformableComponents) const;
 	FFastGeoTransformResult IsAllowedActorClass(AActor* InActor) const;
@@ -75,6 +82,7 @@ private:
 #endif
 
 #if WITH_EDITORONLY_DATA
+protected:
 	/** When enabled, PIE will log the reason why actors/components are not transformable */
 	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = FastGeo)
 	bool bDebugMode;

@@ -534,6 +534,12 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		return AllowedActorClassResult;
 	}
 
+	FString Reason;
+	if (!IsActorTransformable(InActor, Reason))
+	{
+		return { EFastGeoTransform::Reject, [InActor, &Reason] { return FString::Printf(TEXT("Actor %s [%s]"), *InActor->GetName(), *Reason); } };
+	}
+
 	if (!InActor->GetIsSpatiallyLoaded())
 	{
 		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s is non-spatially loaded"), *InActor->GetName()); } };
@@ -589,6 +595,13 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 
 	// If actor contains only discardable or transformable components, we can actually get rid of it
 	bOutIsActorFullyTransformable = TransformResults[EnumToIndex(EFastGeoTransform::Reject)].IsEmpty();
+
+	Reason.Reset();
+	if (!IsFullyTransformedActorDeletable(InActor, Reason))
+	{
+		bOutIsActorFullyTransformable = false;
+		UE_CLOG(FFastGeoTransformResult::ShouldReport, LogFastGeoStreaming, Log, TEXT("  * Can't delete fully transformed actor %s [%s]"), *InActor->GetName(), *Reason);
+	}
 
 	// Can't convert partially a BP actors
 	// Rerun CS will be called in PIE when registering the component and
@@ -646,6 +659,12 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 	if (AllowedComponentClassResult.GetResult() != EFastGeoTransform::Allow)
 	{
 		return AllowedComponentClassResult;
+	}
+
+	FString Reason;
+	if (!IsComponentTransformable(InComponent, Reason))
+	{
+		return { EFastGeoTransform::Reject, [InComponent, &Reason] { return FString::Printf(TEXT("Component %s [%s]"), *FastGeo::GetComponentShortName(InComponent), *Reason); } };
 	}
 
 	if (InComponent->IsEditorOnly())
