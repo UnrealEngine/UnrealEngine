@@ -166,7 +166,7 @@ namespace AudioModulation
 			FBusMixHandle BusMixHandle = FBusMixHandle::Get(Settings.GetId(), RefProxies.BusMixes);
 			if (BusMixHandle.IsValid())
 			{
-				BusMixHandle.FindProxy().SetEnabled(MoveTemp(Settings));
+				BusMixHandle.FindProxy().SetEnabled();
 			}
 			else
 			{
@@ -1000,7 +1000,7 @@ namespace AudioModulation
 		});
 	}
 
-	void FAudioModulationSystem::UpdateMix(const TArray<FSoundControlBusMixStage>& InStages, USoundControlBusMix& InOutMix, bool bInUpdateObject, float InFadeTime)
+	void FAudioModulationSystem::UpdateMix(const TArray<FSoundControlBusMixStage>& InStages, USoundControlBusMix& InOutMix, bool bInUpdateObject, float InFadeTime, double Duration, bool bRetriggerOnActivation)
 	{
 		if (bInUpdateObject)
 		{
@@ -1042,11 +1042,15 @@ namespace AudioModulation
 		}
 	
 		const FString BusMixName = InOutMix.GetName();
-		RunCommandOnProcessingThread([this, MixId, StageSettings, InFadeTime, BusMixName]()
+		RunCommandOnProcessingThread([this, MixId, StageSettings, InFadeTime, BusMixName, Duration, bRetriggerOnActivation]()
 		{
 			if (FModulatorBusMixProxy* BusMixes = RefProxies.BusMixes.Find(MixId))
 			{
-				BusMixes->SetMix(StageSettings, InFadeTime, BusMixName);
+				BusMixes->SetMixData(StageSettings, InFadeTime, BusMixName, Duration, bRetriggerOnActivation);
+			}
+			else
+			{
+				UE_LOG(LogAudioModulation, Display, TEXT("Could not update mix '%s' because the mix is not currently active."), *BusMixName);
 			}
 		});
 	}

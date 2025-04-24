@@ -160,9 +160,9 @@ namespace AudioModulation
 		return ModSystem->LoadMixFromProfile(InProfileIndex, OutBusMix);
 	}
 
-	void FAudioModulationManager::UpdateMix(const TArray<FSoundControlBusMixStage>& InStages, USoundControlBusMix& InOutMix, bool bInUpdateObject, float InFadeTime)
+	void FAudioModulationManager::UpdateMix(const TArray<FSoundControlBusMixStage>& InStages, USoundControlBusMix& InOutMix, bool bInUpdateObject, float InFadeTime, double Duration, bool bRetriggerOnActivation)
 	{
-		ModSystem->UpdateMix(InStages, InOutMix, bInUpdateObject, InFadeTime);
+		ModSystem->UpdateMix(InStages, InOutMix, bInUpdateObject, InFadeTime, Duration, bRetriggerOnActivation);
 	}
 
 	void FAudioModulationManager::UpdateMix(const USoundControlBusMix& InMix, float InFadeTime)
