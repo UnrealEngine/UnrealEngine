@@ -131,8 +131,16 @@ public:
 
     int32 NumKeys() const { return Values.Num(); }
     const ValueType& GetValue(int32 Idx) const { return Values[Idx]; }
-    void SetValue(int32 Idx, const ValueType& NewValue) { Values[Idx] = NewValue; }
     int32 AddValue(const ValueType& NewValue)  { return Values.Add(NewValue); }
+	bool SetValue(int32 Idx, const ValueType& NewValue)
+    {
+        if (!Values.IsValidIndex(Idx))
+    	{
+    		return false;
+    	}
+        Values[Idx] = NewValue;
+        return true;
+    }
 	int32 InsertValue(int32 Idx, const ValueType& NewValue)
     {
     	if (Idx < 0 || Idx > Values.Num())

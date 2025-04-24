@@ -1017,8 +1017,7 @@ public:
 
         // Convert segment+point index to global index in spline values
         const int32 GlobalIndex = SegmentIndex * 4 + PointIndex;
-        Base::SetValue(GlobalIndex, NewValue);
-		return true;
+        return Base::SetValue(GlobalIndex, NewValue);
     }
 
     /**
