@@ -28,6 +28,27 @@ CUSTOM_ASSERT_TEST_CLASS(CustomAsserts, "TestFramework.CQTest.Core")
 	}
 };
 
+TEST_CLASS_WITH_ASSERTS_AND_TAGS(CustomAssertsTags, "TestFramework.CQTest.Core.Tags", FCustomAsserter, "[CQAssertTest][AssertExtraTag][CQTaggedTests]")
+{
+	TEST_METHOD(CustomTestClass_WithCustomAsserter_UsesCustomAsserter_HasExpectedTags)
+	{
+		ASSERT_THAT(Custom(true));
+		
+		const FString TestTags = TestRunner->GetTestTags();
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[CQAssertTest]"))));
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[AssertExtraTag]"))));
+	}
+
+	TEST_METHOD_WITH_TAGS(CustomTestClass_HasExpectedMethodTags, "[CQClassWithAssertsAndTagsMethod]")
+	{
+		const FString ThisMethodName = TEXT("CustomTestClass_HasExpectedMethodTags");
+		const FString TestTags = TestRunner->GetTestMethodTags(ThisMethodName);
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[CQAssertTest]"))));
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[AssertExtraTag]"))));
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[CQClassWithAssertsAndTagsMethod]"))));
+	}
+};
+
 template<typename Derived, typename AsserterType>
 struct TCustomBaseClass : public TTest<Derived, AsserterType>
 {
@@ -72,6 +93,60 @@ CUSTOM_BASE_TEST_CLASS(DerivedTest, "TestFramework.CQTest.Core")
 	{
 		ASSERT_THAT(AreEqual(42, BaseValue));
 		ASSERT_THAT(AreEqual(BaseValue, DerivedValue));
+	}
+};
+
+TEST_CLASS_WITH_BASE_AND_FLAGS(DerivedWithFlagsTest, "TestFramework.CQTest.Core", TCustomBaseClass, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+{
+	TEST_METHOD(DerivedTestClass_WithCustomBase_InheritsFromBaseClass_HasExpectedFlags)
+	{
+		ASSERT_THAT(AreEqual(42, SpecialValue));
+
+		ASSERT_THAT(AreEqual(EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter, TestRunner->GetTestFlags()));
+	}
+};
+
+TEST_CLASS_WITH_BASE_AND_TAGS(DerivedWithTagsTest, "TestFramework.CQTest.Core.Tags", TCustomBaseClass, "[CQBaseTest][BaseExtraTag][CQTaggedTests]")
+{
+	TEST_METHOD(DerivedTestClass_WithCustomBase_InheritsFromBaseClass_HasExpectedTags)
+	{
+		ASSERT_THAT(AreEqual(42, SpecialValue));
+
+		const FString TestTags = TestRunner->GetTestTags();
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[CQBaseTest]"))));
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[BaseExtraTag]"))));
+	}
+
+	TEST_METHOD_WITH_TAGS(DerivedTestClass_HasExpectedMethodTags, "[CQTestClassWithBaseAndTagsMethod]")
+	{
+		const FString ThisMethodName = TEXT("DerivedTestClass_HasExpectedMethodTags");
+		const FString TestTags = TestRunner->GetTestMethodTags(ThisMethodName);
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[CQBaseTest]"))));
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[BaseExtraTag]"))));
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[CQTestClassWithBaseAndTagsMethod]"))));
+	}
+};
+
+TEST_CLASS_WITH_BASE_AND_FLAGS_AND_TAGS(DerivedWithFlagsAndTagsTest, "TestFramework.CQTest.Core.Tags", TCustomBaseClass, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter, "[CQBaseFlagsTest][BaseFlagsExtraTag][CQTaggedTests]")
+{
+	TEST_METHOD(DerivedTestClass_WithCustomBase_InheritsFromBaseClass_HasExpectedFlags_HasExpectedTags)
+	{
+		ASSERT_THAT(AreEqual(42, SpecialValue));
+
+		ASSERT_THAT(AreEqual(EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter, TestRunner->GetTestFlags()));
+
+		const FString TestTags = TestRunner->GetTestTags();
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[CQBaseFlagsTest]"))));
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[BaseFlagsExtraTag]"))));
+	}
+
+	TEST_METHOD_WITH_TAGS(DerivedTestClass_HasExpectedMethodTags, "[CQTestClassWithBaseAndFlagsAndTagsMethod]")
+	{
+		const FString ThisMethodName = TEXT("DerivedTestClass_HasExpectedMethodTags");
+		const FString TestTags = TestRunner->GetTestMethodTags(ThisMethodName);
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[CQBaseFlagsTest]"))));
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[BaseFlagsExtraTag]"))));
+		ASSERT_THAT(IsTrue(TestTags.Contains(TEXT("[CQTestClassWithBaseAndFlagsAndTagsMethod]"))));
 	}
 };
 

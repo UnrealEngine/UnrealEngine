@@ -105,9 +105,10 @@ CQTest comes with an additonal CQTestEnhancedInput plugin that provides addition
 
 To run tests provided by the plugins within the Unreal Editor
 - Launch the editor
+- Make sure the plugin "Code Quality Tests Unreal Test Plugin" is enabled
 - Find the Tools drop down and select Session Frontend
 - Navigate to the Automation tab
-- By default, the tests should be listed first under "Product.Plugins.CQTest"
+- By default, the tests should be listed first under "TestFramework.CQTest"
 - Select the tests you would like to run and press 'Start Tests'
 
 # Examples
@@ -180,12 +181,33 @@ For setup and teardown, or common state between multiple tests, or to group rela
 	};
 ```
 
-In addition to `TEST` and `TEST_CLASS` are 5 additional macros:
+Tests can be tagged using reserved tag macro definitions and they are specified in the format `[TagA][TagB][TagC]`.
+Test classes specify common tags that apply to all enclosed methods. In addition, each test method can specify their own tags.
+```cpp
+    #include "CQTest.h"
+	TEST_CLASS_WITH_TAGS(MyTaggedTest, "Game.MyGame.WithTags", "[FeatureA][SpecialTagA]") 
+	{
+		TEST_METHOD_WITH_TAGS(MyTestMethod, "[MethodSpecificTag]")
+		{
+			// This method can be filtered by tags FeatureA, SpecialTagA (common as defined by test class) and MethodSpecificTag (method specific tag).
+		}
+	}
+```
+
+In addition to `TEST` and `TEST_CLASS` are 13 additional macros:
+ - `TEST_METHOD_WITH_TAGS` - Extends `TEST_METHOD` with an additional argument for test tags.
+ - `TEST_WITH_TAGS` - Extends `TEST` with an additional argument for test tags.
+ - `TEST_CLASS_WITH_TAGS` - Extends `TEST_CLASS` with an additional argument for test tags.
  - `TEST_CLASS_WITH_ASSERTS` - Macro which allows this test object to use a custom asserter.  More information about how to use this macro can be found [in the section below regarding assertions](#assertions)
+ - `TEST_CLASS_WITH_ASSERTS_AND_TAGS` - Extends `TEST_CLASS_WITH_ASSERTS` with an additional argument for test tags.
  - `TEST_CLASS_WITH_BASE` - Macro which allows this test object to inherit from a different test object.  More information about how to use this macro can be found [in the section below regarding custom test classes](#base-test-class)
+ - `TEST_CLASS_WITH_BASE_AND_TAGS` - Extends `TEST_CLASS_WITH_BASE` with an additional argument for test tags.
  - `TEST_CLASS_WITH_FLAGS` - Macro which allows the use of different automation test flags to be specified.  Useful for when tests can only run under a certain context or grouped under a specific filter.  The default flags for `TEST` and `TEST_CLASS` are `EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter`.  Additional information regarding the available flags can be found [in the online documentation](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Core/Misc/EAutomationTestFlags/Type)
+ - `TEST_CLASS_WITH_FLAGS_AND_TAGS` - Extends - `TEST_CLASS_WITH_FLAGS` with an additional argument for test tags.
  - `TEST_CLASS_WITH_BASE_AND_FLAGS` - Macro which allows for this test object to inherit from a different test object and allows for custom automation test flags to be specified.
- - `_TEST_CLASS_IMPL` - Base macro which is used by the above macros to specify a custom asserter, a test object to inherit from a different test object, and allows for custom automation test flags to be specified.
+ - `TEST_CLASS_WITH_BASE_AND_FLAGS_AND_TAGS` - Extends - `TEST_CLASS_WITH_BASE_AND_FLAGS` with an additional argument for test tags.
+ - `_TEST_CLASS_IMPL_EXT` - Base macro which is used by the above macros to specify a custom asserter, a test object to inherit from a different test object, and allows for custom automation test flags to be specified as well as test tags.
+ - `_TEST_CLASS_IMPL` - Expands `_TEST_CLASS_IMPL_EXT` with default tags.
 
 Test Directory determines where in the Automation tab the tests appear.  In the example above, we specify "Game.MyGame", but you may also have an auto-generated test directory based on the folder structure.
 ```cpp

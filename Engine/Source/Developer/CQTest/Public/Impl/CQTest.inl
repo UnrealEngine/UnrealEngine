@@ -127,15 +127,15 @@ namespace
 	};
 } // namespace
 
-
 template <typename AsserterType>
-inline TTestRunner<AsserterType>::TTestRunner(FString InName, int32 InLineNumber, const char* InFileName, FString InTestDir, EAutomationTestFlags InTestFlags, TTestInstanceGenerator<AsserterType> InFactory)
+inline TTestRunner<AsserterType>::TTestRunner(FString InName, int32 InLineNumber, const char* InFileName, FString InTestDir, EAutomationTestFlags InTestFlags, TTestInstanceGenerator<AsserterType> InFactory, FString InTestTags)
 	: FAutomationTestBase(InName, true)
 	, LineNumber(InLineNumber)
 	, FileName(FString(InFileName))
 	, TestDir(InTestDir)
 	, TestFlags(InTestFlags)
 	, TestInstanceFactory(InFactory)
+	, TestTags(InTestTags)
 {
 	bInitializing = true;
 	if (TestDir.Equals(GenerateTestDirectory))
