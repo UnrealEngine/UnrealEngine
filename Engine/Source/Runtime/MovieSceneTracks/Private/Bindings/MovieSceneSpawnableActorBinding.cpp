@@ -378,7 +378,9 @@ void UMovieSceneSpawnableActorBinding::CopyObjectTemplate(UObject* InSourceObjec
 
 		if (ActorTemplate)
 		{
-			ActorTemplate->Rename(*MakeUniqueObjectName(MovieSceneSequence.GetMovieScene(), GetActorClass(), "ExpiredSpawnable").ToString());
+			const FString NewName = MakeUniqueObjectName(MovieSceneSequence.GetMovieScene(), GetActorClass(), "ExpiredSpawnable").ToString();
+			// Without REN_DontCreateRedirectors, we'd create a redirector causing a name collision when we call MakeSpawnableTemplateFromInstance.
+			ActorTemplate->Rename(*NewName, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 			ActorTemplate->MarkAsGarbage();
 			ActorTemplate = nullptr;
 		}
