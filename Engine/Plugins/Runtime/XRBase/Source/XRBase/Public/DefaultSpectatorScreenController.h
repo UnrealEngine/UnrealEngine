@@ -21,8 +21,13 @@ class XRBASE_API FDefaultSpectatorScreenController : public ISpectatorScreenCont
 {
 public:
 	FDefaultSpectatorScreenController(FHeadMountedDisplayBase* InHMDDevice);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // for deprecated fields
 	virtual ~FDefaultSpectatorScreenController() {}
+	FDefaultSpectatorScreenController(const FDefaultSpectatorScreenController&) = default;
+	FDefaultSpectatorScreenController(FDefaultSpectatorScreenController&&) = default;
+	FDefaultSpectatorScreenController& operator=(const FDefaultSpectatorScreenController&) = default;
+	FDefaultSpectatorScreenController& operator=(FDefaultSpectatorScreenController&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// ISpectatorScreenController
