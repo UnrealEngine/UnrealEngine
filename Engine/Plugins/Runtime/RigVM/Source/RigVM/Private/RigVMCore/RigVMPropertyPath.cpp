@@ -80,7 +80,8 @@ FRigVMPropertyPath::FRigVMPropertyPath(const FProperty* InProperty, const FStrin
 		}
 		else if(CastField<FSetProperty>(Property))
 		{
-			checkNoEntry();
+			Segments.Empty();
+			return;
 		}
 		else
 		{
