@@ -316,6 +316,8 @@ namespace AutomationTool
 			this.DLCPakPluginFile = InParams.DLCPakPluginFile;
 			this.DLCOverrideCookedSubDir = InParams.DLCOverrideCookedSubDir;
 			this.DLCOverrideStagedSubDir = InParams.DLCOverrideStagedSubDir;
+			this.DLCOverrideCryptoSettings = InParams.DLCOverrideCryptoSettings;
+			this.DLCOverrideEncryptionKeyGuid = InParams.DLCOverrideEncryptionKeyGuid;
 			this.DiffCookedContentPath = InParams.DiffCookedContentPath;
             this.AdditionalBuildOptions = InParams.AdditionalBuildOptions;
             this.AdditionalCookerOptions = InParams.AdditionalCookerOptions;
@@ -538,6 +540,8 @@ namespace AutomationTool
             string DLCName = null,
 			string DLCOverrideCookedSubDir = null,
 			string DLCOverrideStagedSubDir = null,
+			FileReference DLCOverrideCryptoSettings = null,
+			string DLCOverrideEncryptionKeyGuid = null,
 			string DiffCookedContentPath = null,
             bool? DLCIncludeEngineContent = null,
 			bool? DLCPakPluginFile = null,
@@ -1899,7 +1903,7 @@ namespace AutomationTool
 		public string ReferenceContainerChangesCSVFileName;
 
 		/// <summary>
-		/// Stage: Path to the crypto.json file to use for decrypting ReferenceContainerFlobalFileName, if needed.
+		/// Stage: Path to the crypto.json file to use for decrypting ReferenceContainerGlobalFileName, if needed.
 		/// </summary>
 		public string ReferenceContainerCryptoKeys;
 
@@ -1953,6 +1957,16 @@ namespace AutomationTool
 		/// Controls where under the staged directory to output to (in case the plugin subdirectory is not desired under the StagingDirectory location)
 		/// </summary>
 		public string DLCOverrideStagedSubDir;
+
+		/// <summary>
+		/// Specifies keys to use rather than those generated from ini files when using a staging manifest (ignored when using chunk manifests)
+		/// </summary>
+		public EncryptionAndSigning.CryptoSettings DLCOverrideCryptoSettings;
+
+		/// <summary>
+		/// Specifies an encryption key for UnrealPak to use when using a staging manifest (not a chunk manifest)
+		/// </summary>
+		public string DLCOverrideEncryptionKeyGuid;
 
 		/// <summary>
 		/// After cook completes diff the cooked content against another cooked content directory.
