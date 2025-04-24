@@ -151,30 +151,30 @@ void UProductionFunctionLibrary::AddMetadataToAssembly(UCineAssembly* Assembly, 
 		{
 			if (MetadataDesc->Type == ECineAssemblyMetadataType::String)
 			{
-				Assembly->AddMetadataAsString(Pair.Key, Pair.Value);
+				Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
 			}
 			else if (MetadataDesc->Type == ECineAssemblyMetadataType::Bool)
 			{
-				Assembly->AddMetadataAsBool(Pair.Key, Pair.Value.ToBool());
+				Assembly->SetMetadataAsBool(Pair.Key, Pair.Value.ToBool());
 			}
 			else if (MetadataDesc->Type == ECineAssemblyMetadataType::Number)
 			{
-				Assembly->AddMetadataAsNumber(Pair.Key, FCString::Atof(*Pair.Value));
+				Assembly->SetMetadataAsNumber(Pair.Key, FCString::Atof(*Pair.Value));
 			}
 			else if (MetadataDesc->Type == ECineAssemblyMetadataType::AssetPath)
 			{
-				Assembly->AddMetadataAsString(Pair.Key, Pair.Value);
+				Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
 			}
 			else if (MetadataDesc->Type == ECineAssemblyMetadataType::CineAssembly)
 			{
-				Assembly->AddMetadataAsString(Pair.Key, Pair.Value);
+				Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
 			}
 		}
 		else
 		{
 			// If the metadata string does not match anything specified by the schema, simply add the metadata as a string.
 			Assembly->InstanceMetadata.Add(*Pair.Key, Pair.Value);
-			Assembly->AddMetadataAsString(Pair.Key, Pair.Value);
+			Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
 		}
 	}
 }

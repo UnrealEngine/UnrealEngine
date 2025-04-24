@@ -260,6 +260,36 @@ void UCineAssembly::Serialize(FArchive& Ar)
 	}
 }
 
+TSoftObjectPtr<UWorld> UCineAssembly::GetLevel()
+{
+	if (Level.IsValid())
+	{
+		return TSoftObjectPtr<UWorld>(Level);
+	}
+	return nullptr;
+}
+
+void UCineAssembly::SetLevel(TSoftObjectPtr<UWorld> InLevel)
+{
+	Level = InLevel.ToSoftObjectPath();
+}
+
+FString UCineAssembly::GetNoteText()
+{
+	return AssemblyNote;
+}
+
+void UCineAssembly::SetNoteText(FString InNote)
+{
+	AssemblyNote = InNote;
+}
+
+void UCineAssembly::AppendToNoteText(FString InNote)
+{
+	AssemblyNote.Append(TEXT("\n"));
+	AssemblyNote.Append(InNote);
+}
+
 FString UCineAssembly::GetFullMetadataString() const
 {
 	FString JsonString;
@@ -270,21 +300,21 @@ FString UCineAssembly::GetFullMetadataString() const
 	return JsonString;
 }
 
-void UCineAssembly::AddMetadataAsString(FString InKey, FString InValue)
+void UCineAssembly::SetMetadataAsString(FString InKey, FString InValue)
 {
 	Modify();
 	MetadataJsonObject->SetStringField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
 }
 
-void UCineAssembly::AddMetadataAsBool(FString InKey, bool InValue)
+void UCineAssembly::SetMetadataAsBool(FString InKey, bool InValue)
 {
 	Modify();
 	MetadataJsonObject->SetBoolField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
 }
 
-void UCineAssembly::AddMetadataAsNumber(FString InKey, double InValue)
+void UCineAssembly::SetMetadataAsNumber(FString InKey, double InValue)
 {
 	Modify();
 	MetadataJsonObject->SetNumberField(InKey, InValue);
@@ -340,7 +370,7 @@ void UCineAssembly::UpdateInstanceMetadata()
 				InstanceMetadataKeys.Add(Pair.Key);
 			}
 
-			AddMetadataAsString(Pair.Key.ToString(), Pair.Value);
+			SetMetadataAsString(Pair.Key.ToString(), Pair.Value);
 		}
 	}
 

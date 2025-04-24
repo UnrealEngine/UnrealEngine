@@ -79,7 +79,7 @@ void FCineAssemblyCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 								})
 							.OnTextCommitted_Lambda([CustomizedCineAssembly, MetadataDesc](const FText& InText, ETextCommit::Type InCommitType)
 								{
-									CustomizedCineAssembly->AddMetadataAsString(MetadataDesc.Key, InText.ToString());
+									CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InText.ToString());
 								})
 					];
 			}
@@ -98,7 +98,7 @@ void FCineAssemblyCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 					.OnCheckStateChanged_Lambda([CustomizedCineAssembly, MetadataDesc](ECheckBoxState CheckBoxState)
 						{
 							const bool Value = (CheckBoxState == ECheckBoxState::Checked);
-							CustomizedCineAssembly->AddMetadataAsBool(MetadataDesc.Key, Value);
+							CustomizedCineAssembly->SetMetadataAsBool(MetadataDesc.Key, Value);
 						});
 			}
 			else if (MetadataDesc.Type == ECineAssemblyMetadataType::Number)
@@ -116,7 +116,7 @@ void FCineAssemblyCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 						})
 					.OnValueChanged_Lambda([CustomizedCineAssembly, MetadataDesc](double InValue)
 						{
-							CustomizedCineAssembly->AddMetadataAsNumber(MetadataDesc.Key, InValue);
+							CustomizedCineAssembly->SetMetadataAsNumber(MetadataDesc.Key, InValue);
 						});
 			}
 			else if (MetadataDesc.Type == ECineAssemblyMetadataType::AssetPath)
@@ -137,7 +137,7 @@ void FCineAssemblyCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 					.OnObjectChanged_Lambda([CustomizedCineAssembly, MetadataDesc](const FAssetData& InAssetData)
 						{
 							// Store the path of the selected object as a string
-							CustomizedCineAssembly->AddMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
+							CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
 						});
 			}
 			else if (MetadataDesc.Type == ECineAssemblyMetadataType::CineAssembly)
@@ -167,7 +167,7 @@ void FCineAssemblyCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 					.OnObjectChanged_Lambda([CustomizedCineAssembly, MetadataDesc](const FAssetData& InAssetData)
 						{
 							// Store the path of the selected object as a string
-							CustomizedCineAssembly->AddMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
+							CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
 						});
 			}
 			else

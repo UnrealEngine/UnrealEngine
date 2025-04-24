@@ -41,21 +41,41 @@ public:
 	/** Creates one or more subsequence assets, parented to this assembly, based on the schema */
 	void CreateSubAssemblies();
 
+	/** Get the target level associated with this assembly */
+	UFUNCTION(BlueprintPure, Category = "Shot Management")
+	TSoftObjectPtr<UWorld> GetLevel();
+
+	/** Set the target level associated with this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Shot Management")
+	void SetLevel(TSoftObjectPtr<UWorld> InLevel);
+
+	/** Get the note text associated with this assembly */
+	UFUNCTION(BlueprintPure, Category = "Shot Management")
+	FString GetNoteText();
+
+	/** Set the note text associated with this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Shot Management")
+	void SetNoteText(FString InNote);
+
+	/** Append to the note text associated with this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Shot Management")
+	void AppendToNoteText(FString InNote);
+
 	/** Get all of the metadata for this assembly as a formatted JSON string */
 	UFUNCTION(BlueprintPure, Category = "Shot Management")
 	FString GetFullMetadataString() const;
 
 	/** Add a string as metadata to this assembly */
 	UFUNCTION(BlueprintCallable, Category = "Shot Management")
-	void AddMetadataAsString(FString InKey, FString InValue);
+	void SetMetadataAsString(FString InKey, FString InValue);
 
 	/** Add a boolean as metadata to this assembly */
 	UFUNCTION(BlueprintCallable, Category = "Shot Management")
-	void AddMetadataAsBool(FString InKey, bool InValue);
+	void SetMetadataAsBool(FString InKey, bool InValue);
 
 	/** Add a double-precision floating point number as metadata to this assembly */
 	UFUNCTION(BlueprintCallable, Category = "Shot Management")
-	void AddMetadataAsNumber(FString InKey, double InValue);
+	void SetMetadataAsNumber(FString InKey, double InValue);
 
 	/** Get the metadata value for the input key as a string (if it exists) */
 	UFUNCTION(BlueprintPure, Category = "Shot Management", meta = (ReturnDisplayName = "FoundKey"))
