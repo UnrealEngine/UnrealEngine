@@ -112,7 +112,7 @@ bool UMovieSceneCinematicShotTrack::PopulateEvaluationTree(TMovieSceneEvaluation
 	{
 		UMovieSceneSection* Section = Sections[SectionIndex];
 
-		if (Section && Section->IsActive())
+		if (Section && Section->IsActive() && !IsRowEvalDisabled(Section->GetRowIndex()))
 		{
 			const TRange<FFrameNumber> SectionRange = Section->GetRange();
 			if (!SectionRange.IsEmpty())
