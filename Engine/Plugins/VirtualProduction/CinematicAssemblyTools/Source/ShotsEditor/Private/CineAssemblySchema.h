@@ -94,6 +94,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FString DefaultAssemblyPath;
 
+	/** Restricts assemblies made from this schema to using this Schema when picking a Parent Assembly */
+	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/ShotsEditor.CineAssemblySchema"))
+	FSoftObjectPath ParentSchema;
+
 	/** The thumbnail image to use for this schema and assemblies built from this schema */
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TObjectPtr<UTexture2D> ThumbnailImage;

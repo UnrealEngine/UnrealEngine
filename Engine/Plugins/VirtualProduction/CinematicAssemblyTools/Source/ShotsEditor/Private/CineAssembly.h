@@ -105,7 +105,7 @@ public:
 	FTemplateString AssemblyName;
 
 	/** The level to open before opening this asset in Sequencer */
-	UPROPERTY(EditAnywhere, Category = "TargetLevel", meta = (AllowedClasses = "/Script/Engine.World"))
+	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/Engine.World"))
 	FSoftObjectPath Level;
 
 	/** User added metadata key/value pairs, which will be added as additional asset registry tags */
@@ -115,6 +115,14 @@ public:
 	/** User-facing notes about this assembly asset */
 	UPROPERTY()
 	FString AssemblyNote;
+
+	/** Reference to another assembly asset that is the parent of this assembly */
+	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/ShotsEditor.CineAssembly"))
+	FSoftObjectPath ParentAssembly;
+
+	/** The ID of the Cinematic Production that this assembly is associated with */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FGuid Production;
 
 	/** Array of template names (possibly containing tokens), based on the schema, used to create the SubAssemblies */
 	UPROPERTY()

@@ -23,6 +23,11 @@ public:
 	//~ End IDetailCustomization interface */
 
 private:
+	/** Utility functions to customize each of the categories */
+	void CustomizeDefaultCategory(IDetailLayoutBuilder& DetailBuilder);
+	void CustomizeMetadataCategory(IDetailLayoutBuilder& DetailBuilder);
+	void CustomizeSubsequenceCategory(IDetailLayoutBuilder& DetailBuilder);
+
 	/**
 	 * Evaluates all of the customization's template strings with the naming tokens subsystem.
 	 * This function is throttled to only run at a set frequency, to avoid the potential to constantly query the naming tokens subsystem.
@@ -36,10 +41,10 @@ private:
 	void EvaluateTokenString(FTemplateString& TokenString);
 
 	/** Checks if the customized CineAssembly contains a SubAssembly name in its list of assets to create */
-	ECheckBoxState IsSubAssemblyChecked(UCineAssembly* Assembly, int32 Index) const;
+	ECheckBoxState IsSubAssemblyChecked(int32 Index) const;
 
 	/** Adds/Removes a SubAssembly name from the custmoized CineAssembly's list of SubAssemblies */
-	void SubAssemblyCheckStateChanged(ECheckBoxState CheckBoxState, UCineAssembly* Assembly, int32 Index);
+	void SubAssemblyCheckStateChanged(ECheckBoxState CheckBoxState, int32 Index);
 
 	/** Returns the template text for a SubAssembly template name */
 	FText GetTemplateText(int32 Index) const;
@@ -48,9 +53,18 @@ private:
 	FText GetResolvedText(int32 Index);
 
 	/** Modifies the template text of the SubAssembly template name and re-evaluates the token string to update the resolved text */
-	void OnTemplateTextCommitted(const FText& InText, ETextCommit::Type InCommitType, UCineAssembly* Assembly, int32 Index);
+	void OnTemplateTextCommitted(const FText& InText, ETextCommit::Type InCommitType, int32 Index);
+
+	/** Builds the drop-down menu list of productions */
+	TSharedRef<SWidget> BuildProductionNameMenu();
+
+	/** Determines whether the input asset should be filtered out of an object picker widget, based on whether it is of the input schema type */
+	bool ShouldFilterAssetBySchema(const FAssetData& InAssetData, FSoftObjectPath Schema);
 
 private:
+	/** The assembly being customized */
+	UCineAssembly* CustomizedCineAssembly;
+
 	/** Array of template names from the customized CineAssembly's schema */
 	TArray<FTemplateString> SubAssemblyNames;
 
