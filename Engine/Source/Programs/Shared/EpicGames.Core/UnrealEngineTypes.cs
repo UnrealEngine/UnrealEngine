@@ -684,16 +684,6 @@ namespace EpicGames.Core
 		ReachabilityFlag2 = 1 << 16,
 
 		/// <summary>
-		/// Object is no longer owned by this process
-		/// </summary>
-		Remote = 1 << 17,
-
-		/// <summary>
-		/// Object referenced by remote process
-		/// </summary>
-		RemoteReference = 1 << 18,
-
-		/// <summary>
 		/// Object is ready to be imported by another package during loading
 		/// </summary>
 		LoaderImport = 1 << 19,

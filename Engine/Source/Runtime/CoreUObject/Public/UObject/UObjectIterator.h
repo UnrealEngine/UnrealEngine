@@ -58,7 +58,11 @@ enum class EObjectIteratorThreadSafetyOptions : uint8
 
 inline EInternalObjectFlags GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags InternalExclusionFlags)
 {
-	return InternalExclusionFlags | EInternalObjectFlags::Unreachable | EInternalObjectFlags::AutoRTFMConstructionAborted | EInternalObjectFlags::PendingConstruction | EInternalObjectFlags::Remote | UE::GetAsyncLoadingInternalFlagsExclusion();
+	return InternalExclusionFlags | EInternalObjectFlags::Unreachable | EInternalObjectFlags::AutoRTFMConstructionAborted | EInternalObjectFlags::PendingConstruction | UE::GetAsyncLoadingInternalFlagsExclusion()
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		| EInternalObjectFlags::Remote
+#endif
+		;
 }
 
 /**

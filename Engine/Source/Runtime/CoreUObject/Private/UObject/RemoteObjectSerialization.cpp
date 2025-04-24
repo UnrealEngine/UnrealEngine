@@ -450,6 +450,7 @@ protected:
 	void WriteObjectPtr(const FObjectPtr& ObjPtr)
 	{
 		using namespace UE::CoreUObject::Private;
+		using namespace UE::RemoteObject::Private;
 
 		FRemoteObjectReferenceInfo Info = GetReferenceInfo(ObjPtr);
 		WriteObjectReference(Info);
@@ -460,7 +461,7 @@ protected:
 
 			// Anything can be marked as a remote reference, even assets in which case we rely on this flag to be set so that GC calls
 			// StoreObjectToDatabase for any remotely referenced asset (and only for remotely referenced assets) that's about to be GC'd
-			if (!Object->HasAnyInternalFlags(EInternalObjectFlags::RemoteReference))
+			if (!IsRemoteReference(Object))
 			{
 				if (ReferencedObjectsSet)
 				{
@@ -733,6 +734,8 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 
 	ERemoteReferenceType ReadObjectReference(FObjectPtr& Value)
 	{
+		using namespace UE::RemoteObject::Private;
+
 		ERemoteReferenceType Type;		
 		*this << Type;
 
@@ -764,7 +767,7 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 					UObject* Obj = ResolvedPathNameObjects[PathNameIndex];
 					if (Obj)
 					{
-						Obj->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+						MarkAsRemoteReference(Obj);
 						Value = FObjectPtr(Obj);
 						bNeedsResolvingWithId = false;
 					}

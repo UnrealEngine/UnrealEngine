@@ -9405,6 +9405,9 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			const bool bOnlyListDefaultObjects = FParse::Param(Cmd, TEXT("DEFAULTSONLY"));
 			const bool bShowDetailedObjectInfo = FParse::Param(Cmd, TEXT("NODETAILEDINFO")) == false && bTrackDetailedObjectInfo;
 			const bool bOnlyShowDisregardGC = FParse::Param(Cmd, TEXT("GCDISREGARDONLY"));
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			const bool bOnlyListBorrowedObjects = FParse::Param(Cmd, TEXT("BORROWED"));
+#endif
 
 			for( FThreadSafeObjectIterator It; It; ++It )
 			{
@@ -9456,6 +9459,14 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 				{
 					continue;
 				}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				if (bOnlyListBorrowedObjects && !UE::RemoteObject::Handle::IsOwned(*It))
+				{
+					ensureAlwaysMsgf(It->HasAnyInternalFlags(EInternalObjectFlags::Borrowed), TEXT("Object %s is not owned by this server but it's not borrowed either"), *It->GetPathName());
+					continue;
+				}
+#endif
 
 				if ( CheckType && !It->IsA(CheckType) )
 				{

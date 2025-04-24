@@ -659,12 +659,27 @@ FORCEINLINE void CallSlowARO(DispatcherType&, uint32 SlowAROIdx, uint8* Instance
 	LogIllegalTypeFatal(EMemberType::SlowARO, MemberIdx, Instance);
 }
 
+template <typename ObjectType>
+FORCEINLINE EOrigin GetSchemaOrigin(FSchemaView Schema, ObjectType* Instance)
+{
+	return Schema.GetOrigin();
+}
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+template <>
+FORCEINLINE EOrigin GetSchemaOrigin(FSchemaView Schema, UObject* Instance)
+{
+	FUObjectItem* Item = GUObjectArray.ObjectToObjectItem(Instance);
+	// Consider borrowed objects to always be non-BP to prevent garbage elimination from mutating these objects
+	return !Item->HasAnyFlags(EInternalObjectFlags::Borrowed) ? Schema.GetOrigin() : EOrigin::Other;
+}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 template<class DispatcherType, typename ObjectType>
 FORCEINLINE_DEBUGGABLE void VisitMembers(DispatcherType& Dispatcher, FSchemaView Schema, ObjectType* Instance)
 {
 	check(!Schema.IsEmpty());
 
-	const EOrigin Origin = Schema.GetOrigin();
+	const EOrigin Origin = GetSchemaOrigin(Schema, Instance);
 	uint64* InstanceCursor = (uint64*)Instance;	// Advanced via Jump to reach far members
 	uint32 DebugIdx = 0;
 	for (const FMemberWord* WordIt = Schema.GetWords(); true; ++WordIt)

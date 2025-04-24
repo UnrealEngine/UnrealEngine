@@ -197,6 +197,11 @@ void InitRemoteObjects()
 	{
 		UE::RemoteExecutor::FetchNextDeferredRPCDelegate.BindStatic([]() { return TOptional<TTuple<FName, FRemoteWorkPriority, bool, TFunction<void(void)>>>(); });
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// We rely on garbage elimination begin disabled because we don't allow it inside of borrowed objects
+	checkf(UObjectBaseUtility::IsGarbageEliminationEnabled() == false, TEXT("Remote object support requires garbage elimination to be disabled"));
+#endif
 }
 
 void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId)
@@ -207,7 +212,9 @@ void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentSe
 void RegisterSharedObject(UObject* Object)
 {
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
+#endif
 }
 
 void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
@@ -216,18 +223,56 @@ void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
 	checkf(!Object->IsTemplate(), TEXT("Attempted to Migrate Template Object '%s' which is considered an asset and never allowed to migrate"), *GetNameSafe(Object));
 
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	ObjectItem->SetFlags(EInternalObjectFlags::Remote);
-	ObjectItem->ClearFlags(EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference);
+	ObjectItem->ClearFlags(EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference | EInternalObjectFlags::Borrowed);
+#endif
 	ObjectMaps->FindOrAddRemoteObjectStub(Object, DestinationServerId);
+}
+
+void MarkAsRemoteReference(UObject* Object)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
+	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
+#endif
+}
+
+bool IsRemoteReference(const UObject* Object)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return Object->HasAnyInternalFlags(EInternalObjectFlags::RemoteReference);
+#else
+	return false;
+#endif
+}
+
+void MarkAsBorrowed(UObject* Object)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
+	ObjectItem->SetFlags(EInternalObjectFlags::Borrowed);
+#endif
+}
+
+bool IsBorrowed(const UObject* Object)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return Object->HasAnyInternalFlags(EInternalObjectFlags::Borrowed);
+#else
+	return false;
+#endif
 }
 
 void MarkAsLocal(UObject* Object)
 {
 	ensureMsgf(!Object->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_ArchetypeObject), TEXT("We're about to set an ArchetypeObject %s as remote reference"), *GetNameSafe(Object));
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 	ObjectItem->ClearFlags(EInternalObjectFlags::Remote);
 	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
+#endif
 	ObjectMaps->FindOrAddRemoteObjectStub(Object, GetGlobalServerId());
 }
 
@@ -328,9 +373,13 @@ bool IsRemote(FRemoteObjectId ObjectId)
 
 bool IsRemote(const UObject* Object)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	const int32 InternalIndex = GUObjectArray.ObjectToIndex(Object);
 	const bool bIsRemote = InternalIndex >= 0 && GUObjectArray.IndexToObject(InternalIndex)->HasAnyFlags(EInternalObjectFlags::Remote);
 	return bIsRemote;
+#else
+	return false;
+#endif
 }
 
 bool IsOwned(const UObject* Object)

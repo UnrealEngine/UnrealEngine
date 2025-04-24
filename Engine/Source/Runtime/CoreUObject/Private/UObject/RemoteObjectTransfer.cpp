@@ -217,7 +217,7 @@ public:
 
 					for (UObject* RO : ReferencedObjects)
 					{
-						RO->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+						MarkAsRemoteReference(RO);
 					}
 
 					for (UObject* SO : SentObjects)
@@ -584,7 +584,7 @@ public:
 			FRemoteObjectId ReferencedObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReferencedObject);
 			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: CommitMultiServerCommit setting RemoteReference %s"), *ReferencedObjectId.ToString());
 
-			ReferencedObject->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+			MarkAsRemoteReference(ReferencedObject);
 		}
 
 		UE_AUTORTFM_OPEN
@@ -800,11 +800,14 @@ FRemoteObjectTransferQueue GTransferQueue;
 UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObjectMigrationContext& MigrationContext)
 {
 	using namespace UE::RemoteObject::Serialization;
+	using namespace UE::RemoteObject::Private;
+
 	check(!AutoRTFM::IsClosed());
 
 	// Notify that object data has been migrated from a remote server
 	OnObjectDataReceivedDelegate.Broadcast(ObjectData, MigrationContext);
 
+	FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
 	TArray<FRemoteObjectId> ReceivedObjectRemoteIds;
 	TArray<UObject*> ReceivedObjects;
 	int32 RequestedObjectIndex = DeserializeObjectData(ObjectData, &MigrationContext, ReceivedObjectRemoteIds, ReceivedObjects);
@@ -838,8 +841,6 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 		const bool bSameNumberOfObjects = (1 + AllSubObjects.Num() == ReceivedObjects.Num());
 		if (!bSameNumberOfObjects)
 		{
-			FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
-
 			UE_LOG(LogRemoteObject, Warning, TEXT("While migrating '%s' [%s -> %s] we received %d Objects whereas %d Objects got instantiated after deserialization.  Differences:"), *GetNameSafe(RootObject), *MigrationContext.RemoteServerId.ToString(), *LocalServerId.ToString(), ReceivedObjects.Num(), 1 + AllSubObjects.Num());
 			TArray<UObject*> ReceivedButNotInstanced;
 			for (UObject* Obj : ReceivedObjects)
@@ -869,6 +870,13 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (LocalServerId != MigrationContext.OwnerServerId)
+	{
+		for (UObject* ReceivedObject : ReceivedObjects)
+		{
+			MarkAsBorrowed(ReceivedObject);
+		}
+	}
 	for (UObject* ReceivedObject : ReceivedObjects)
 	{
 		ReceivedObject->PostMigrate(MigrationContext);
@@ -880,6 +888,15 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	{
 		UE::RemoteObject::Handle::ChangeOwnerServerId(ReceivedObject, MigrationContext.OwnerServerId);
 		UE::RemoteObject::Handle::ChangePhysicsServerId(ReceivedObject, MigrationContext.PhysicsServerId);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		ensureAlwaysMsgf(ReceivedObject->HasAnyInternalFlags(EInternalObjectFlags::Borrowed) == !UE::RemoteObject::Handle::IsOwned(ReceivedObject),
+			TEXT("Object %s (%s) is %s owned but is %s borrowed"),
+			*ReceivedObject->GetPathName(),
+			*FRemoteObjectId(ReceivedObject).ToString(),
+			UE::RemoteObject::Handle::IsOwned(ReceivedObject) ? TEXT("") : TEXT("not"),
+			IsBorrowed(ReceivedObject) ? TEXT("") : TEXT("not"));
+#endif
 	}
 
 	// Notify that objects have been migrated from a remote server
@@ -1055,7 +1072,7 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 
 	for (UObject* RO : ReferencedObjects)
 	{
-		RO->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+		MarkAsRemoteReference(RO);
 	}
 
 	for (UObject* SO : SentObjects)
@@ -1197,6 +1214,7 @@ namespace UE::RemoteObject::Transfer::Private
 UObject* GetOutermostUnreachableRemoteReference(UObject* Object)
 {
 	UObject* OutermostUnreachableRemoteReference = Object;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	for (UObject* Outer = Object->GetOuter(); Outer; Outer = Outer->GetOuter())
 	{
 		FUObjectItem* OuterItem = GUObjectArray.ObjectToObjectItem(Outer);
@@ -1209,6 +1227,7 @@ UObject* GetOutermostUnreachableRemoteReference(UObject* Object)
 			break;
 		}
 	}
+#endif
 	return OutermostUnreachableRemoteReference;
 }
 
@@ -1280,7 +1299,7 @@ void StoreObjectToDatabase(UObject* Object)
 
 		for (UObject* ReferencedObject : ReferencedObjects)
 		{
-			ReferencedObject->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+			MarkAsRemoteReference(ReferencedObject);
 		}
 
 		// MarkAsRemote clears EInternalObjectFlags::RemoteReference flag which will prevent re-enetring this loop with the same outermost object but 
@@ -1291,10 +1310,10 @@ void StoreObjectToDatabase(UObject* Object)
 		// in which case we need to repeat this loop until Object is marked as remote (and is no longer marked as RemoteReference).
 		
 		// Assert if we're about to enter an infinite loop.
-		checkf(!Object->HasAnyInternalFlags(EInternalObjectFlags::RemoteReference) || OutermostUnreachableRemoteReference != Object,
+		checkf(!IsRemoteReference(Object) || OutermostUnreachableRemoteReference != Object,
 			TEXT("PeerId:%s failed to store %s to database"), *GetGlobalServerId().ToString(), *Object->GetPathName());
 
-	} while (Object->HasAnyInternalFlags(EInternalObjectFlags::RemoteReference));
+	} while (IsRemoteReference(Object));
 }
 
 } // namespace UE::RemoteObject::Transfer::Private
