@@ -28,6 +28,12 @@ private:
 	
 	/** Ensures that attachment dependencies are reflected at the constraints level. */
 	static void BuildAttachmentsDependencies(UWorld* InWorld, const UTickableTransformConstraint* InConstraint);
+
+	/** Ensures that internal dependencies (control rig only at this point) are addressed at the constraints level. */
+	static void BuildSelfDependencies(UWorld* InWorld, UTickableTransformConstraint* InConstraint);
+
+	/** Ensures that external dependencies are addressed at the constraints level. */
+	static void BuildExternalDependencies(UWorld* InWorld, UTickableTransformConstraint* InConstraint);
 };
 
 /**
