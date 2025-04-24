@@ -27,7 +27,7 @@ UMLDeformerComponent::UMLDeformerComponent(const FObjectInitializer& ObjectIniti
 {
 	bTickInEditor = true;
 	bAutoActivate = true;
-	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+	PrimaryComponentTick.TickGroup = TG_PostPhysics;
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
