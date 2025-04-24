@@ -458,6 +458,8 @@ const TArray<FName>& UModularRig::GetSupportedEvents() const
 
 void UModularRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const
 {
+	UControlRig::GetControlsInOrder(SortedControls);
+	/* not working for MR_BIPED 
 	SortedControls.Reset();
 
 	if(DynamicHierarchy == nullptr)
@@ -490,6 +492,7 @@ void UModularRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls
 	{
 		SortedControls.Append(*Controls);
 	}
+	*/
 }
 
 const FModularRigSettings& UModularRig::GetModularRigSettings() const
