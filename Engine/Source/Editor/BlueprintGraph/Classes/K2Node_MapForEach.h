@@ -17,12 +17,12 @@ public:
 	UK2Node_MapForEach();
 
 	/** Pin Accessors */
-	[[nodiscard]] UEdGraphPin* GetMapPin() const;
-	[[nodiscard]] UEdGraphPin* GetBreakPin() const;
-	[[nodiscard]] UEdGraphPin* GetForEachPin() const;
-	[[nodiscard]] UEdGraphPin* GetKeyPin() const;
-	[[nodiscard]] UEdGraphPin* GetValuePin() const;
-	[[nodiscard]] UEdGraphPin* GetCompletedPin() const;
+	[[nodiscard]] BLUEPRINTGRAPH_API UEdGraphPin* GetMapPin() const;
+	[[nodiscard]] BLUEPRINTGRAPH_API UEdGraphPin* GetBreakPin() const;
+	[[nodiscard]] BLUEPRINTGRAPH_API UEdGraphPin* GetForEachPin() const;
+	[[nodiscard]] BLUEPRINTGRAPH_API UEdGraphPin* GetKeyPin() const;
+	[[nodiscard]] BLUEPRINTGRAPH_API UEdGraphPin* GetValuePin() const;
+	[[nodiscard]] BLUEPRINTGRAPH_API UEdGraphPin* GetCompletedPin() const;
 
 	/** UK2Node interface */
 	[[nodiscard]] virtual bool IsNodeSafeToIgnore() const override { return true; }
@@ -42,7 +42,7 @@ public:
 	/** End of UEdGraphNode interface */
 
 	/** UObject interface */
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	/** End of UObject interface */
 
 private:
