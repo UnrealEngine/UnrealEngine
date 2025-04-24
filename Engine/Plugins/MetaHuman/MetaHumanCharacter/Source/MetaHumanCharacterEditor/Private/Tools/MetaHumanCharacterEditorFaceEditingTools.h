@@ -82,6 +82,8 @@ public:
 	virtual void CommitEndDragState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, const FText& InCommandChangeDescription) override;
 
 	TSharedRef<FMetaHumanCharacterIdentity::FState> GetBeginDragState() const;
+
+	bool IsDragStateValid() const;
 	
 protected:
 	// Hold the original state of the character, used to undo changes on cancel
@@ -166,6 +168,9 @@ private:
 	
 	UPROPERTY()
 	TObjectPtr<class UCombinedTransformGizmo> TransformGizmo;
+
+	// Index of the manipulator that the gizmo is assigned to
+	int32 SelectedGizmoManipulator = INDEX_NONE;
 
 	// Holds the rotation to be applied in the next tick
 	FVector3f PendingRotationDelta = FVector3f::ZeroVector;
