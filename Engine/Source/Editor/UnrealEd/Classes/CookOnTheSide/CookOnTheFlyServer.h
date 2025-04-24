@@ -1657,6 +1657,12 @@ private:
 
 	TRefCountPtr<UE::Cook::IMPCollector> ConfigCollector;
 
+	/** Override for the platform-dependent base device profile used for cooking, parsed from the commandline (-DeviceProfile=) */
+	FName OverrideDeviceProfileName;
+
+	/** Override for Cook.CVarControl, parsed from the commandline (-CookCVarControl=) */
+	int32 OverrideCookCVarControl = -1;
+
 	/**
 	 * Heap of Pollables to tick, ordered by NextTimeSeconds.
 	 * Only accessible by PumpPollables when bPollablesInTick==true, can be accessed outside of PollablesLock.

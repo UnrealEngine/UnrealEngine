@@ -506,8 +506,6 @@ namespace UE::Cook
 		bool bHybridIterativeEnabled = true;
 		bool bHybridIterativeAllowAllClasses = false;
 		TArray<FName> NeverCookPackageList;
-		int32 OverrideCookCVarControl = -1;
-		FName OverrideDeviceProfileName;
 		TFastPointerMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;
 
 		friend FCbWriter& ::operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSettings& Value);

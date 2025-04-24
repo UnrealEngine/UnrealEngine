@@ -6099,17 +6099,15 @@ static EMPCookGeneratorSplit ParseMPCookGeneratorSplitFromString(const FString& 
 
 namespace UE::Cook::CVarControl
 {
-	void UpdateCVars(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings& Settings)
+	void UpdateCVars(FBeginCookContext& BeginContext, FName OverrideDeviceProfileName, int32 OverrideCookCVarControl)
 	{
 		static FName CookTimeCVarTag("CookTimeCVars");
 
-		const int32 CookTimeCVarControl = (Settings.OverrideCookCVarControl >= 0 && Settings.OverrideCookCVarControl <= 3) ? Settings.OverrideCookCVarControl : GCookTimeCVarControl;
-
-		if (CookTimeCVarControl == 2 || CookTimeCVarControl == 3 || !Settings.OverrideDeviceProfileName.IsNone())
+		const int32 CookTimeCVarControl = (OverrideCookCVarControl >= 0 && OverrideCookCVarControl <= 3) ? OverrideCookCVarControl : GCookTimeCVarControl;
+		if (CookTimeCVarControl == 2 || CookTimeCVarControl == 3 || !OverrideDeviceProfileName.IsNone())
 		{
-			checkf(BeginContext.TargetPlatforms.Num() == 1, TEXT("When using cook.CVarControl in mode 2 or 3, or specifying a device profile override, only a single TargetPlatform may be cooked at once."));
+			checkf(BeginContext.TargetPlatforms.Num() == 1, TEXT("When using Cook.CVarControl in mode 2 or 3, or specifying a device profile override, only a single TargetPlatform may be cooked at once."));
 		}
-
 
 		// in case we had cooked before on this run, reset everything
 		IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(CookTimeCVarTag);
@@ -6121,7 +6119,7 @@ namespace UE::Cook::CVarControl
 		for (const ITargetPlatform* Platform : BeginContext.TargetPlatforms)
 		{
 			FName PlatformName = *Platform->IniPlatformName();
-			FName DPName = Settings.OverrideDeviceProfileName.IsNone() ? *Platform->CookingDeviceProfileName() : Settings.OverrideDeviceProfileName;
+			FName DPName = OverrideDeviceProfileName.IsNone() ? *Platform->CookingDeviceProfileName() : OverrideDeviceProfileName;
 
 			if (CookTimeCVarControl != 0)
 			{
@@ -6346,6 +6344,9 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 
 	bDeterminismDebug = FParse::Param(FCommandLine::Get(), TEXT("cookdeterminism")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("diffonlybase"));
+
+	FParse::Value(FCommandLine::Get(), TEXT("-CookCVarControl="), OverrideCookCVarControl);
+	FParse::Value(FCommandLine::Get(), TEXT("-DeviceProfile="), OverrideDeviceProfileName);
 }
 
 void UCookOnTheFlyServer::ParseCookFilters()
@@ -10367,9 +10368,6 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 	FParse::Value(FCommandLine::Get(), TEXT("-CookShowInstigator="), CookShowInstigator);
 	LoadNeverCookLocal(BeginContext);
 
-	FParse::Value(FCommandLine::Get(), TEXT("-CookCVarControl="), OverrideCookCVarControl);
-	FParse::Value(FCommandLine::Get(), TEXT("-DeviceProfile="), OverrideDeviceProfileName);
-
 	for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
 	{
 		FConfigFile PlatformEngineIni;
@@ -10393,7 +10391,7 @@ void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginCon
 	PackageDatas->SetBeginCookConfigSettings(Settings.CookShowInstigator);
 	UE::Cook::FGenerationHelper::SetBeginCookConfigSettings();
 	SetNeverCookPackageConfigSettings(BeginContext, Settings);
-	UE::Cook::CVarControl::UpdateCVars(BeginContext, Settings);
+	UE::Cook::CVarControl::UpdateCVars(BeginContext, OverrideDeviceProfileName, OverrideCookCVarControl);
 }
 
 namespace UE::Cook
