@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraDataInterfaceDynamicMesh.h"
+#include "DataInterface/NiagaraDataInterfaceDynamicMesh.h"
+#include "DataInterface/NiagaraDataInterfaceDynamicMeshSimCacheData.h"
+
 #include "NiagaraCompileHashVisitor.h"
+#include "NiagaraGpuComputeDispatchInterface.h"
+#include "NiagaraGpuReadbackManager.h"
 #include "NiagaraMeshVertexFactory.h"
 #include "NiagaraParameterStore.h"
 #include "NiagaraSimStageData.h"
@@ -244,7 +248,7 @@ namespace NDIDynamicMeshLocal
 			OutTangentX = FVector3f(float((TangentData[0] >> 0) & 0xff), float((TangentData[0] >> 8) & 0xff), float((TangentData[0] >> 16) & 0xff));
 			OutTangentZ = FVector3f(float((TangentData[1] >> 0) & 0xff), float((TangentData[1] >> 8) & 0xff), float((TangentData[1] >> 16) & 0xff));
 			OutTangentX = (OutTangentX / 127.5f) - 1.0f;
-			OutTangentZ = (OutTangentX / 127.5f) - 1.0f;
+			OutTangentZ = (OutTangentZ / 127.5f) - 1.0f;
 
 			const float TangentSign = (((TangentData[1] >> 24) & 0xff) / 127.5f) - 1.0f;
 
@@ -345,7 +349,6 @@ namespace NDIDynamicMeshLocal
 		uint32			TangentBasisOffset = INDEX_NONE;
 		uint32			TexCoordOffset = INDEX_NONE;
 		uint32			ColorOffset = INDEX_NONE;
-		uint32			VertexStride = INDEX_NONE;
 
 		TResourceArray<uint8>	IndexData;
 		TResourceArray<uint8>	VertexData;
@@ -366,7 +369,6 @@ namespace NDIDynamicMeshLocal
 		uint32			TangentBasisOffset = INDEX_NONE;
 		uint32			TexCoordOffset = INDEX_NONE;
 		uint32			ColorOffset = INDEX_NONE;
-		uint32			VertexStride = INDEX_NONE;
 
 		TRefCountPtr<FRDGPooledBuffer>	SectionDefaultPooledBuffer;
 		TRefCountPtr<FRDGPooledBuffer>	SectionPooledBuffer;
@@ -409,11 +411,11 @@ namespace NDIDynamicMeshLocal
 			NumTexCoords				= GameToRenderData.NumTexCoords;
 			LocalBounds					= GameToRenderData.LocalBounds;
 
+			VertexBufferSize			= GameToRenderData.VertexBufferSize;
 			PositionOffset				= GameToRenderData.PositionOffset;
 			TangentBasisOffset			= GameToRenderData.TangentBasisOffset;
 			TexCoordOffset				= GameToRenderData.TexCoordOffset;
 			ColorOffset					= GameToRenderData.ColorOffset;
-			VertexStride				= GameToRenderData.VertexStride;
 
 			{
 				FRDGBuilder GraphBuilder(RHICmdList);
@@ -510,10 +512,17 @@ namespace NDIDynamicMeshLocal
 					VertexBufferColorSRV = RHICmdList.CreateShaderResourceView(FShaderResourceViewInitializer(VertexBuffer.VertexBufferRHI, PixelFormatColor, ColorOffset, NumVertices));
 				}
 			}
+		#if STATS
+			UpdateMemoryStats();
+		#endif
 		}
 
 		void ReleaseData()
 		{
+		#if STATS
+			ResetMemoryStats();
+		#endif
+
 			IndexBuffer.ReleaseResource();
 			IndexBufferSRV.SafeRelease();
 			VertexBuffer.ReleaseResource();
@@ -1131,13 +1140,6 @@ void UNiagaraDataInterfaceDynamicMesh::DestroyPerInstanceData(void* PerInstanceD
 	(
 		[RT_Proxy=GetProxyAs<FNDIProxy>(), InstanceID=SystemInstance->GetId()](FRHICommandListImmediate& CmdList)
 		{
-#if STATS
-			if (FNDIInstanceData_RenderThread* InstanceData = RT_Proxy->InstanceData_RT.Find(InstanceID))
-			{
-				InstanceData->ResetMemoryStats();
-			}
-#endif
-			
 			RT_Proxy->InstanceData_RT.Remove(InstanceID);
 		}
 	);
@@ -1190,10 +1192,6 @@ bool UNiagaraDataInterfaceDynamicMesh::PerInstanceTickPostSimulate(void* PerInst
 			{
 				FNDIInstanceData_RenderThread& InstanceData_RT = RT_Proxy->InstanceData_RT.FindOrAdd(RT_SystemInstanceID);
 				InstanceData_RT.UpdateData(RHICmdList, RT_GameToRenderData);
-
-#if STATS
-				InstanceData_RT.UpdateMemoryStats();
-#endif
 			}
 		);
 	}
@@ -1339,6 +1337,257 @@ void UNiagaraDataInterfaceDynamicMesh::GetUsedMaterials(FNiagaraSystemInstanceID
 			OutMaterials.Add(InstanceMaterial.Material);
 		}
 	}
+}
+
+UObject* UNiagaraDataInterfaceDynamicMesh::SimCacheBeginWrite(UObject* SimCache, FNiagaraSystemInstance* NiagaraSystemInstance, const void* OptionalPerInstanceData, FNiagaraSimCacheFeedbackContext& FeedbackContext) const
+{
+	return OptionalPerInstanceData ? NewObject<UNiagaraDataInterfaceDynamicMeshSimCacheData>(SimCache) : nullptr;
+}
+
+bool UNiagaraDataInterfaceDynamicMesh::SimCacheWriteFrame(UObject* StorageObject, int FrameIndex, FNiagaraSystemInstance* SystemInstance, const void* OptionalPerInstanceData, FNiagaraSimCacheFeedbackContext& FeedbackContext) const
+{
+	using namespace NDIDynamicMeshLocal;
+
+	check(OptionalPerInstanceData && StorageObject);
+	UNiagaraDataInterfaceDynamicMeshSimCacheData* CacheData = CastChecked<UNiagaraDataInterfaceDynamicMeshSimCacheData>(StorageObject);
+	CacheData->ResizeFrames(FrameIndex);
+
+	// Build MeshDesc (shared between RT / GT)
+	const FNDIInstanceData_GameThread* InstanceData_GT = reinterpret_cast<const FNDIInstanceData_GameThread*>(OptionalPerInstanceData);
+
+	FNDIDynamicMeshSimCacheFrame MeshDesc;
+	MeshDesc.NumTriangles		= InstanceData_GT->NumTriangles;
+	MeshDesc.NumVertices		= InstanceData_GT->NumVertices;
+	MeshDesc.NumTexCoords		= InstanceData_GT->NumTexCoords;
+	MeshDesc.LocalBounds		= InstanceData_GT->LocalBounds;
+	MeshDesc.VertexBufferSize	= InstanceData_GT->VertexBufferSize;
+	MeshDesc.PositionOffset		= InstanceData_GT->PositionOffset;
+	MeshDesc.TangentBasisOffset	= InstanceData_GT->TangentBasisOffset;
+	MeshDesc.TexCoordOffset		= InstanceData_GT->TexCoordOffset;
+	MeshDesc.ColorOffset		= InstanceData_GT->ColorOffset;
+	MeshDesc.Sections.Reserve(InstanceData_GT->Sections.Num());
+	for (const FNDIInstanceSection& Section : InstanceData_GT->Sections)
+	{
+		FNDIDynamicMeshSimCacheSection& CacheSection = MeshDesc.Sections.AddDefaulted_GetRef();
+		CacheSection.TriangleOffset		= Section.TriangleOffset;
+		CacheSection.MaxTriangles		= Section.MaxTriangles;
+		CacheSection.AllocatedTriangles	= Section.AllocatedTriangles;
+		CacheSection.Material			= InstanceData_GT->Materials.IsValidIndex(Section.MaterialIndex) ? InstanceData_GT->Materials[Section.MaterialIndex].Material : nullptr;
+	}
+
+	// Add to CPU meshes
+	CacheData->CpuFrameIndices[FrameIndex] = CacheData->FindOrCreateMesh(MeshDesc, InstanceData_GT->IndexData, InstanceData_GT->VertexData);
+
+	// Gather from the GPU
+	if (IsUsedWithGPUScript())
+	{
+		FNiagaraGpuComputeDispatchInterface* ComputeInterface = FNiagaraGpuComputeDispatchInterface::Get(SystemInstance->GetWorld());
+		ENQUEUE_RENDER_COMMAND(NDIDynamicMesh_SimCacheWrite)(
+			[Proxy_RT=GetProxyAs<FNDIProxy>(), InstanceID=SystemInstance->GetId(), CacheData, MeshDesc, FrameIndex, ComputeInterface](FRHICommandListImmediate& RHICmdList) mutable
+			{
+				const FNDIInstanceData_RenderThread* InstanceData_RT = Proxy_RT->InstanceData_RT.Find(InstanceID);
+				if (InstanceData_RT == nullptr)
+				{
+					return;
+				}
+
+				// Right now we are assuming that the GT data must match if it doesn't don't attempt to record the frame
+				if ( (MeshDesc.NumTriangles != InstanceData_RT->NumTriangles) ||
+					 (MeshDesc.NumVertices != InstanceData_RT->NumVertices) ||
+					 (MeshDesc.NumTexCoords != InstanceData_RT->NumTexCoords) ||
+					 //(MeshDesc.LocalBounds != InstanceData_RT->LocalBounds) ||
+					 (MeshDesc.VertexBufferSize != InstanceData_RT->VertexBufferSize) ||
+					 (MeshDesc.PositionOffset != InstanceData_RT->PositionOffset) ||
+					 (MeshDesc.TangentBasisOffset != InstanceData_RT->TangentBasisOffset) ||
+					 (MeshDesc.TexCoordOffset != InstanceData_RT->TexCoordOffset) ||
+					 (MeshDesc.ColorOffset != InstanceData_RT->ColorOffset) ||
+					 (MeshDesc.Sections.Num() != InstanceData_RT->NumSections) )
+				{
+					return;
+				}
+
+				if (InstanceData_RT->SectionPooledBuffer == nullptr || InstanceData_RT->IndexPooledBuffer == nullptr || InstanceData_RT->VertexPooledBuffer == nullptr)
+				{
+					return;
+				}
+
+				FRDGBuilder GraphBuilder(RHICmdList);
+
+				FRDGBufferRef BuffersToReadback[3];
+				BuffersToReadback[0] = GraphBuilder.RegisterExternalBuffer(InstanceData_RT->SectionPooledBuffer);
+				BuffersToReadback[1] = GraphBuilder.RegisterExternalBuffer(InstanceData_RT->IndexPooledBuffer);
+				BuffersToReadback[2] = GraphBuilder.RegisterExternalBuffer(InstanceData_RT->VertexPooledBuffer);
+
+				TArray<uint32> GpuSectionData;
+				TArray<uint8> GpuIndexData;
+				TArray<uint8> GpuVertexData;
+
+				FNiagaraGpuReadbackManager* ReadbackManager = ComputeInterface->GetGpuReadbackManager();
+				ReadbackManager->EnqueueReadbacks(
+					GraphBuilder,
+					BuffersToReadback,
+					[&](TConstArrayView<TPair<void*, uint32>> ReadbackData)
+					{
+						GpuSectionData.AddUninitialized(ReadbackData[0].Value / sizeof(uint32));
+						FMemory::Memcpy(GpuSectionData.GetData(), ReadbackData[0].Key, GpuSectionData.NumBytes());
+			
+						GpuIndexData.AddUninitialized(ReadbackData[1].Value);
+						FMemory::Memcpy(GpuIndexData.GetData(), ReadbackData[1].Key, ReadbackData[1].Value);
+
+						GpuVertexData.AddUninitialized(ReadbackData[2].Value);
+						FMemory::Memcpy(GpuVertexData.GetData(), ReadbackData[2].Key, ReadbackData[2].Value);
+					}
+				);
+
+				GraphBuilder.Execute();
+				ReadbackManager->WaitCompletion(RHICmdList);
+
+				for (int iSection = 0; iSection < MeshDesc.Sections.Num(); ++iSection)
+				{
+					FNDIDynamicMeshSimCacheSection& Section = MeshDesc.Sections[iSection];
+					Section.AllocatedTriangles = GpuSectionData[iSection * 2 + 1];
+				}
+
+				CacheData->GpuFrameIndices[FrameIndex] = CacheData->FindOrCreateMesh(MeshDesc, GpuIndexData, GpuVertexData);
+			}
+		);
+
+		FlushRenderingCommands();
+	}
+
+	return true;
+}
+
+bool UNiagaraDataInterfaceDynamicMesh::SimCacheReadFrame(const FNiagaraSimCacheDataInterfaceReadContext& ReadContext)
+{
+	using namespace NDIDynamicMeshLocal;
+
+	const UNiagaraDataInterfaceDynamicMeshSimCacheData* CacheData = ReadContext.GetOptionalStorageObject<UNiagaraDataInterfaceDynamicMeshSimCacheData>();
+	const int32 FrameIndex = ReadContext.GetFrameIndexA();
+
+	// Copy data from cache if we have GPU data we take that as the authoritative version
+	ENiagaraSimTarget SimTarget = ENiagaraSimTarget::GPUComputeSim;
+	const FNDIDynamicMeshSimCacheFrame* CacheFrame = CacheData->GetFrameData(FrameIndex, SimTarget);
+	if (CacheFrame == nullptr)
+	{
+		SimTarget = ENiagaraSimTarget::CPUSim;
+		CacheFrame = CacheData->GetFrameData(FrameIndex, SimTarget);
+	}
+
+	FNDIInstanceData_GameThread* InstanceData_GT = ReadContext.GetPerInstanceData<FNDIInstanceData_GameThread>();
+	if (CacheFrame)
+	{
+		InstanceData_GT->bHasChanged		= false;
+		InstanceData_GT->NumTriangles		= CacheFrame->NumTriangles;
+		InstanceData_GT->NumVertices		= CacheFrame->NumVertices;
+		InstanceData_GT->NumTexCoords		= CacheFrame->NumTexCoords;
+		InstanceData_GT->VertexBufferSize	= CacheFrame->VertexBufferSize;
+		InstanceData_GT->PositionOffset		= CacheFrame->PositionOffset;
+		InstanceData_GT->TangentBasisOffset	= CacheFrame->TangentBasisOffset;
+		InstanceData_GT->TexCoordOffset		= CacheFrame->TexCoordOffset;
+		InstanceData_GT->ColorOffset		= CacheFrame->ColorOffset;
+		InstanceData_GT->IndexData			= CacheFrame->IndexData;
+		InstanceData_GT->VertexData			= CacheFrame->VertexData;
+		InstanceData_GT->Sections.SetNum(CacheFrame->Sections.Num());
+		InstanceData_GT->Materials.Empty();
+
+		for (int iSection = 0; iSection < CacheFrame->Sections.Num(); ++iSection)
+		{
+			const FNDIDynamicMeshSimCacheSection& CacheMeshSection = CacheFrame->Sections[iSection];
+			FNDIInstanceSection& MeshSection = InstanceData_GT->Sections[iSection];
+			UMaterialInterface* SectionMaterial = CacheMeshSection.Material ? CacheMeshSection.Material : UMaterial::GetDefaultMaterial(MD_Surface);
+
+			MeshSection.TriangleOffset		= CacheMeshSection.TriangleOffset;
+			MeshSection.MaxTriangles		= CacheMeshSection.MaxTriangles;
+			MeshSection.AllocatedTriangles	= CacheMeshSection.AllocatedTriangles;
+			MeshSection.MaterialIndex		= InstanceData_GT->Materials.IndexOfByPredicate([SectionMaterial](const FNDIInstanceMaterial& ExistingMaterial) { return ExistingMaterial.Material == SectionMaterial; });
+			if (MeshSection.MaterialIndex == INDEX_NONE)
+			{
+				MeshSection.MaterialIndex = InstanceData_GT->Materials.AddDefaulted();
+				InstanceData_GT->Materials[MeshSection.MaterialIndex].Material = SectionMaterial;
+			}
+		}
+
+		TUniquePtr<FGameToRenderData> GameToRenderData;
+		GameToRenderData.Reset(new FGameToRenderData(*InstanceData_GT));
+		if (SimTarget == ENiagaraSimTarget::GPUComputeSim)
+		{
+			// Clear out the index / vertex data if it came from a GPU simulation
+			// Note: We could do something more optimal here and avoid the copy
+			InstanceData_GT->IndexData.Empty();
+			InstanceData_GT->VertexData.Empty();
+		}
+
+		ENQUEUE_RENDER_COMMAND(NDIDynamicMesh_SimCacheRead)(
+			[Proxy_RT=GetProxyAs<FNDIProxy>(), InstanceID=ReadContext.GetSystemInstance()->GetId(), GameToRenderData_RT=MoveTemp(GameToRenderData)](FRHICommandListImmediate& RHICmdList)
+			{
+				FNDIInstanceData_RenderThread& InstanceData_RT = Proxy_RT->InstanceData_RT.FindOrAdd(InstanceID);
+				InstanceData_RT.UpdateData(RHICmdList, *GameToRenderData_RT.Get());
+			}
+		);
+	}
+	else
+	{
+		InstanceData_GT->bHasChanged		= false;
+		InstanceData_GT->NumTriangles		= 0;
+		InstanceData_GT->NumVertices		= 0;
+		InstanceData_GT->NumTexCoords		= 0;
+		InstanceData_GT->VertexBufferSize	= 0;
+		InstanceData_GT->PositionOffset		= INDEX_NONE;
+		InstanceData_GT->TangentBasisOffset	= INDEX_NONE;
+		InstanceData_GT->TexCoordOffset		= INDEX_NONE;
+		InstanceData_GT->ColorOffset		= INDEX_NONE;
+		InstanceData_GT->Sections.Empty();
+		InstanceData_GT->Materials.Empty();
+		InstanceData_GT->IndexData.Empty();
+		InstanceData_GT->VertexData.Empty();
+	}
+
+	return true;
+}
+
+bool UNiagaraDataInterfaceDynamicMesh::SimCacheCompareFrame(const UObject* LhsStorageObject, const UObject* RhsStorageObject, int FrameIndex, TOptional<float> Tolerance, FString& OutErrors) const
+{
+	const UNiagaraDataInterfaceDynamicMeshSimCacheData* LhsCacheData = CastChecked<UNiagaraDataInterfaceDynamicMeshSimCacheData>(LhsStorageObject);
+	const UNiagaraDataInterfaceDynamicMeshSimCacheData* RhsCacheData = CastChecked<UNiagaraDataInterfaceDynamicMeshSimCacheData>(RhsStorageObject);
+
+	const bool LhsValid = LhsCacheData->CpuFrameIndices.IsValidIndex(FrameIndex) && LhsCacheData->GpuFrameIndices.IsValidIndex(FrameIndex);
+	const bool RhsValid = RhsCacheData->CpuFrameIndices.IsValidIndex(FrameIndex) && RhsCacheData->GpuFrameIndices.IsValidIndex(FrameIndex);
+	if (LhsValid != RhsValid)
+	{
+		OutErrors = FString::Format(TEXT("Frame Validity different LhsValid = {0} RhsValid = {1}"), { LhsValid, RhsValid });
+		return false;
+	}
+
+	if (!LhsValid)
+	{
+		return true;
+	}
+
+	for (ENiagaraSimTarget SimTarget : {ENiagaraSimTarget::CPUSim, ENiagaraSimTarget::GPUComputeSim})
+	{
+		const FNDIDynamicMeshSimCacheFrame* LhsMeshData = LhsCacheData->GetFrameData(FrameIndex, SimTarget);
+		const FNDIDynamicMeshSimCacheFrame* RhsMeshData = LhsCacheData->GetFrameData(FrameIndex, SimTarget);
+
+		const bool LhsMeshDataValid = LhsMeshData != nullptr;
+		const bool RhsMeshDataValid = RhsMeshData != nullptr;
+		if (LhsMeshDataValid != RhsMeshDataValid)
+		{
+			OutErrors = FString::Format(TEXT("Mesh Data Validity different LhsMeshData = {0} RhsMeshData = {1}"), { LhsMeshDataValid, RhsMeshDataValid });
+			return false;
+		}
+
+		if (LhsMeshDataValid)
+		{
+			if (!LhsMeshData->Equals(*RhsMeshData))
+			{
+				OutErrors = TEXT("Mesh Data Different");
+				return false;
+			}
+		}
+	}
+
+	return true;
 }
 
 void UNiagaraDataInterfaceDynamicMesh::VMGetMeshProperties(FVectorVMExternalFunctionContext& Context)
