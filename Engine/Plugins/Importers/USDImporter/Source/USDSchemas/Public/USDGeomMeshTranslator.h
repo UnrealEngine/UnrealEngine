@@ -20,7 +20,36 @@ namespace UsdUtils
 	struct FUsdPrimMaterialAssignmentInfo;
 }
 
-class FBuildStaticMeshTaskChain : public FUsdSchemaTranslatorTaskChain
+class FBaseBuildStaticMeshTaskChain : public FUsdSchemaTranslatorTaskChain
+{
+public:
+	explicit FBaseBuildStaticMeshTaskChain(
+		const TSharedRef<FUsdSchemaTranslationContext>& InContext,
+		const UE::FSdfPath& InPrimPath
+	);
+
+protected:
+	// Inputs
+	UE::FSdfPath PrimPath;
+	TSharedRef<FUsdSchemaTranslationContext> Context;
+	TArray<FMeshDescription> LODIndexToMeshDescription;
+
+	// Outputs
+	UStaticMesh* StaticMesh = nullptr;
+
+	// Required to prevent StaticMesh from being used for drawing while it is being rebuilt
+	TSharedPtr<FStaticMeshComponentRecreateRenderStateContext> RecreateRenderStateContextPtr;
+
+protected:
+	UE::FUsdPrim GetPrim() const
+	{
+		return Context->Stage.GetPrimAtPath(PrimPath);
+	}
+
+	virtual void SetupTasks();
+};
+
+class FBuildStaticMeshTaskChain : public FBaseBuildStaticMeshTaskChain
 {
 public:
 	explicit FBuildStaticMeshTaskChain(
@@ -31,10 +60,6 @@ public:
 
 protected:
 	// Inputs
-	// When multiple meshes are collapsed together, this Schema might not be the same as the Context schema, which is the root schema
-	UE::FSdfPath PrimPath;
-	TSharedRef<FUsdSchemaTranslationContext> Context;
-	TArray<FMeshDescription> LODIndexToMeshDescription;
 	TArray<UsdUtils::FUsdPrimMaterialAssignmentInfo> LODIndexToMaterialInfo;
 	// We collect metadata early (during LOD parsing) so that we don't have to flip through
 	// LODs multiple times
@@ -42,19 +67,10 @@ protected:
 
 	// Outputs
 	TOptional<UE::FSdfPath> AlternativePrimToLinkAssetsTo;
-	UStaticMesh* StaticMesh = nullptr;
-
-	// Required to prevent StaticMesh from being used for drawing while it is being rebuilt
-	TSharedPtr<FStaticMeshComponentRecreateRenderStateContext> RecreateRenderStateContextPtr;
 	bool bCollectedMetadata = false;
 
 protected:
-	UE::FUsdPrim GetPrim() const
-	{
-		return Context->Stage.GetPrimAtPath(PrimPath);
-	}
-
-	virtual void SetupTasks();
+	virtual void SetupTasks() override;
 };
 
 class FGeomMeshCreateAssetsTaskChain : public FBuildStaticMeshTaskChain
