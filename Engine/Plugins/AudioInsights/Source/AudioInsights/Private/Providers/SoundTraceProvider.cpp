@@ -368,7 +368,8 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->Timestamp = Msg.Timestamp;
 			SoundWaveEntry->Name = *Msg.Name;
 			SoundWaveEntry->EntryType = Msg.EntryType;
-			
+			SoundWaveEntry->PinnedEntryType = (*OutActiveSoundEntry)->PinnedEntryType;
+
 			(*OutActiveSoundEntry)->Children.Add(SoundWaveEntry);
 		});
 
