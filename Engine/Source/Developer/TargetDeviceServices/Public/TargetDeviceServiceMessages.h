@@ -292,6 +292,10 @@ struct FTargetDeviceServicePong
 	UPROPERTY(EditAnywhere, Category="Message")
 	FString OSVersion;
 
+	/** Holds the device architecture. */
+	UPROPERTY(EditAnywhere, Category="Message")
+	FString Architecture;
+
 	/** Holds the connection type. */
 	UPROPERTY(EditAnywhere, Category="Message")
 	FString ConnectionType;

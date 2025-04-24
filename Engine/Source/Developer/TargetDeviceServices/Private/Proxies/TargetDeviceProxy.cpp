@@ -65,6 +65,7 @@ void FTargetDeviceProxy::UpdateFromMessage( const FTargetDeviceServicePong& Mess
 	DeviceUser = Message.DeviceUser;
 	DeviceUserPassword = Message.DeviceUserPassword;
 	OSVersion = Message.OSVersion;
+	Architecture = Message.Architecture;
 	ConnectionType = Message.ConnectionType;
 	Shared = Message.Shared;
 	SupportsMultiLaunch = Message.SupportsMultiLaunch;

@@ -446,6 +446,7 @@ bool FAndroidTargetPlatformControls::HandleTicker( float DeltaTime )
 			Device->SetDeviceName(DeviceInfo.DeviceName);
 			Device->SetAuthorized(DeviceInfo.bAuthorizedDevice);
 			Device->SetVersions(DeviceInfo.SDKVersion, DeviceInfo.HumanAndroidVersion);
+			Device->SetArchitecture(DeviceInfo.Architecture);
 			Device->SetSerialNumber(DeviceInfo.SerialNumber);
 
 			ITargetPlatformControls::OnDeviceDiscovered().Broadcast(Device.ToSharedRef());

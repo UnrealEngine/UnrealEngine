@@ -145,6 +145,8 @@ public:
 		bool bUpdateDeviceFlash = false;
 		/** If True, the launch device is a Simulator */
 		bool bIsSimulator = false;
+		/** If set, the architecture used for building and deploying to the device */
+		FString Architecture;
 	};
 
 	/** Where should the session be launched? May be local or remote. */

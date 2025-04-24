@@ -304,6 +304,16 @@ public:
 	virtual FString GetOSVersion() const {return FString();};
 
 	/**
+	 * Gets the device architecture.
+	 *
+	 * @return Device Architecture.
+	 */
+	virtual FStringView GetArchitecture() const
+	{
+		return {};
+	}
+	
+	/**
 	 * Gets the device connection type.
 	 * 
 	 * @return Device connection type.

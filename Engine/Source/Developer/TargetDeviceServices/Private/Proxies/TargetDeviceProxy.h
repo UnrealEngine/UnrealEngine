@@ -161,6 +161,11 @@ public:
 		return OSVersion;
 	}
 
+	virtual FStringView GetArchitecture() const override
+	{
+		return Architecture;
+	}
+	
 	virtual const FString& GetConnectionType() const override
 	{
 		return ConnectionType;
@@ -266,6 +271,9 @@ private:
 	/** Holds the device type. */
 	FString Type;
 
+	/** Holds the remote device's architecture. */
+	FString Architecture;
+	
 	/** Holds the remote device's OS version. */
 	FString OSVersion;
 

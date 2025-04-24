@@ -97,6 +97,16 @@ public:
 	}
 
 	/**
+	 * Sets the architecture.
+	 *
+	 * @param InArchitecture - The architecture to set.
+	 */
+	void SetArchitecture(FString InArchitecture)
+	{
+		Architecture = MoveTemp(InArchitecture);
+	}
+
+	/**
 	 * Sets the name.
 	 *
 	 * @param InName - The name to set.
@@ -178,6 +188,11 @@ public:
 	virtual FString GetOSVersion() const override
 	{
 		return AndroidVersionString;
+	}
+
+	virtual FStringView GetArchitecture() const override
+	{
+		return Architecture;
 	}
 
 	virtual const class ITargetPlatformSettings& GetPlatformSettings() const override
@@ -273,6 +288,8 @@ protected:
 	// Holds the Android Release version string (e.g., "2.3" or "4.2.2")
 	FString AndroidVersionString;
 
+	FString Architecture;
+	
 	// Holds the name.
 	FString Name;
 	

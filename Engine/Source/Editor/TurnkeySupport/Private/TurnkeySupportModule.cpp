@@ -1737,30 +1737,30 @@ bool CanLaunchOnDevice(const FString& DeviceName)
 	return false;
 }
 
-static void LaunchOnDevice(const FString& DeviceId, const FString& DeviceName, bool bUseTurnkey)
+static void LaunchOnDevice(const FString& DeviceId, const FString& DeviceName, bool bUseTurnkey, FStringView Architecture)
 {
-	FTurnkeyEditorSupport::LaunchRunningMap(DeviceId, DeviceName, GetProjectPathForTurnkey(), bUseTurnkey);
+	FTurnkeyEditorSupport::LaunchRunningMap(DeviceId, DeviceName, GetProjectPathForTurnkey(), bUseTurnkey, false, Architecture);
 }
 
-static void LaunchOnSimulator(const FString& DeviceId, const FString& DeviceName, bool bUseTurnkey)
+static void LaunchOnSimulator(const FString& DeviceId, const FString& DeviceName, bool bUseTurnkey, FStringView Architecture)
 {								
-	FTurnkeyEditorSupport::LaunchRunningMap(DeviceId, DeviceName, GetProjectPathForTurnkey(), false, true);
+	FTurnkeyEditorSupport::LaunchRunningMap(DeviceId, DeviceName, GetProjectPathForTurnkey(), false, true, Architecture);
 }
 
-static void PrepareLaunchOn(FString DeviceId, FString DeviceName)
+static void PrepareLaunchOn(const FString& DeviceId, const FString& DeviceName)
 {
 	FTurnkeyEditorSupport::PrepareToLaunchRunningMap(DeviceId, DeviceName);
 }
 
-static void HandleLaunchOnDeviceActionExecute(FString DeviceId, FString DeviceName, bool bUseTurnkey)
+static void HandleLaunchOnDeviceActionExecute(const FString& DeviceId, const FString& DeviceName, bool bUseTurnkey, FStringView Architecture)
 {
 	PrepareLaunchOn(DeviceId, DeviceName);
-	LaunchOnDevice(DeviceId, DeviceName, bUseTurnkey);
+	LaunchOnDevice(DeviceId, DeviceName, bUseTurnkey, Architecture);
 }
 
-static void HandleLaunchOnSimulatorActionExecute(FString DeviceId, FString DeviceName, bool bUseTurnkey)
+static void HandleLaunchOnSimulatorActionExecute(const FString& DeviceId, const FString& DeviceName, bool bUseTurnkey, FStringView Architecture)
 {
-	LaunchOnSimulator(DeviceId, DeviceName, bUseTurnkey);
+	LaunchOnSimulator(DeviceId, DeviceName, bUseTurnkey, Architecture);
 }
 
 static bool HandleLaunchOnDeviceActionCanExecute(FString DeviceName)
@@ -1844,12 +1844,12 @@ static void GenerateDeviceProxyMenuParams(TSharedPtr<ITargetDeviceProxy> DeviceP
 				if (DeviceProxy->IsSimulated())
 				{
 					PerPlatformLastSimChosen[*DeviceProxy->GetType()] = DeviceProxy->GetName();
-					HandleLaunchOnSimulatorActionExecute(DeviceId, DeviceProxy->GetName(), true);
+					HandleLaunchOnSimulatorActionExecute(DeviceId, DeviceProxy->GetName(), true, DeviceProxy->GetArchitecture());
 				}
 				else
 				{
 					PerPlatformLastChosen[PlatformName] = DeviceProxy->GetName();
-					HandleLaunchOnDeviceActionExecute(DeviceId, DeviceProxy->GetName(), true);
+					HandleLaunchOnDeviceActionExecute(DeviceId, DeviceProxy->GetName(), true, DeviceProxy->GetArchitecture());
 				}
 				ExternalOnClickDelegate.ExecuteIfBound(DeviceId);
 			}
@@ -2955,11 +2955,11 @@ void FTurnkeySupportModule::RepeatQuickLaunch(FString DeviceId)
 	{				
 		if (Proxy->IsSimulated())
 		{
-			HandleLaunchOnSimulatorActionExecute(DeviceId, Proxy->GetName(), true);
+			HandleLaunchOnSimulatorActionExecute(DeviceId, Proxy->GetName(), true, Proxy->GetArchitecture());
 		}
 		else
 		{
-			HandleLaunchOnDeviceActionExecute(DeviceId, Proxy->GetName(), true);
+			HandleLaunchOnDeviceActionExecute(DeviceId, Proxy->GetName(), true, Proxy->GetArchitecture());
 		}
 	}
 	else

@@ -261,6 +261,30 @@ private:
 			return;
 		}
 
+		auto AbiToArchitecture = [](FStringView Abi) -> FStringView
+		{
+			if (Abi == TEXTVIEW("arm64-v8a"))
+			{
+				return TEXTVIEW("arm64");
+			}
+			else if (Abi == TEXTVIEW("armeabi-v7a"))
+			{
+				return TEXTVIEW("arm32");
+			}
+			else if (Abi == TEXTVIEW("x86_64"))
+			{
+				return TEXTVIEW("x64");
+			}
+			else if (Abi == TEXTVIEW("x86"))
+			{
+				return TEXTVIEW("x86");
+			}
+			else
+			{
+				return {};
+			}
+		};
+
 		// separate out each line
 		TArray<FString> DeviceStrings;
 		StdOut = StdOut.Replace(TEXT("\r"), TEXT("\n"));
@@ -382,6 +406,15 @@ private:
 				if (NewDeviceInfo.SDKVersion <= 0)
 				{
 					NewDeviceInfo.SDKVersion = INDEX_NONE;
+				}
+
+				if (FString AbiOutput; !ExecuteAdbCommand(*FString::Printf(TEXT("-s %s shell getprop ro.product.cpu.abi"), *SerialNumber), &AbiOutput, nullptr))
+				{
+					continue;
+				}
+				else
+				{
+					NewDeviceInfo.Architecture = AbiToArchitecture(FStringView{AbiOutput}.TrimStartAndEnd());
 				}
 
 				if (bGetExtensionsViaSurfaceFlinger)
@@ -723,10 +756,27 @@ private:
 			
 			if (!Device || !Device->SerialNumber.IsEmpty())
 			{
+				FString Architecture;
+				
+				if (!FFileHelper::LoadFileToStringWithLineVisitor(*FPaths::Combine(AvdHomePath, AvdName + TEXT(".avd"), TEXT("config.ini")), [&](FStringView Line)
+				{
+					if (int32 Separator; Line.FindChar('=', Separator))
+					{
+						if (FStringView Key = Line.Left(Separator).TrimStartAndEnd(); Key == TEXT("hw.cpu.arch"))
+						{
+							Architecture = AbiToArchitecture(Line.RightChop(Separator + 1).TrimStartAndEnd());
+						}
+					}
+				}))
+				{
+					continue;
+				}
+
 				FAndroidDeviceInfo NewDeviceInfo
 				{
 					.DeviceId = MoveTemp(DeviceId),
 					.AvdName = MoveTemp(AvdName),
+					.Architecture = MoveTemp(Architecture),
 					.GLESExtensions = TEXT("GL_KHR_texture_compression_astc_ldr"),
 					.GLESVersion = 0x30001,
 					.bAuthorizedDevice = true,

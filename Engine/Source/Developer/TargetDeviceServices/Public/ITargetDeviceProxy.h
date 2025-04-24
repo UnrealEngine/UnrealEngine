@@ -209,9 +209,19 @@ public:
 	/**
 	 * Gets the OS Version of the device
 	 *
-	 * @return Device OS VErsion.
+	 * @return Device OS Version.
 	 */
 	virtual const FString& GetOSVersion() const = 0;
+
+	/**
+	 * Gets the architecture of the device
+	 *
+	 * @return Device Architecture.
+	 */
+	virtual FStringView GetArchitecture() const
+	{
+		return {};
+	}
 
 	/**
 	 * Gets the type of connection for this device.

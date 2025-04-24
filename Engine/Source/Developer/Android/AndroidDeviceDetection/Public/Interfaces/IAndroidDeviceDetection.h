@@ -32,6 +32,8 @@ struct FAndroidDeviceInfo
 	// Android SDK version supported by the device (ro.build.version.sdk - note: deprecated in 4 according to docs, but version 4 devices return an empty string when querying the 'replacement' SDK_INT)
 	int32 SDKVersion = INDEX_NONE;
 
+	FString Architecture;
+
 	// List of supported OpenGL extensions (retrieved via SurfaceFlinger)
 	FString GLESExtensions;
 

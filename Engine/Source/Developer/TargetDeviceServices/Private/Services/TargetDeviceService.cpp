@@ -431,6 +431,7 @@ void FTargetDeviceService::HandlePingMessage(const FTargetDeviceServicePing& InM
 		Message->Make = TEXT("@todo");
 		Message->Model = DefaultDevice->GetModelId();
 		Message->OSVersion = DefaultDevice->GetOSVersion();
+		Message->Architecture = DefaultDevice->GetArchitecture();
 		DefaultDevice->GetUserCredentials(Message->DeviceUser, Message->DeviceUserPassword);
 		Message->Shared = Shared;
 		Message->SupportsMultiLaunch = DefaultDevice->SupportsFeature(ETargetDeviceFeatures::MultiLaunch);
