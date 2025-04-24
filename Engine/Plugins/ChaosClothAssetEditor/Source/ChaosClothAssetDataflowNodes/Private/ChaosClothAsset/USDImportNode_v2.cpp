@@ -435,7 +435,7 @@ namespace UE::Chaos::ClothAsset::Private
 			{
 				const FUsdGeomSubset GeomSubset(SimMeshChildPrim);
 
-				// Read FamillyName
+				// Read FamilyName
 				const FUsdAttribute FamilyNameAttr = GeomSubset.GetFamilyNameAttr();
 				if (GetStringValue(FamilyNameAttr) != TEXT("sewing"))
 				{

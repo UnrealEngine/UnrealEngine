@@ -136,7 +136,7 @@ namespace UE::Chaos::OutfitAsset::Private
 		else  // Doesn't already exists, add the bone
 		{
 			// Find its parent in the new skeleton
-			const FName ParentBoneName = InSkeleton.GetBoneName(ParentBoneIndex);
+			const FName ParentBoneName = (ParentBoneIndex == INDEX_NONE) ? NAME_None : InSkeleton.GetBoneName(ParentBoneIndex);
 			const int32 ExistingParentBoneIndex = InOutSkeleton.FindBoneIndex(ParentBoneName);
 			checkf(ParentBoneIndex == INDEX_NONE || ExistingParentBoneIndex != INDEX_NONE, TEXT("Either root or a valid parent should exist at this point."));
 			FReferenceSkeletonModifier ReferenceSkeletonModifier(InOutSkeleton, nullptr);
