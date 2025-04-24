@@ -92,15 +92,11 @@ namespace UE::Audio::Insights
 				return SNullWidget::NullWidget;
 			}
 
-			const TWeakObjectPtr<USoundSubmix> SoundSubmix = SubmixesPrivate::CastEntry(InRowData.Get()).SoundSubmix;
+			const FSoundSubmixAssetDashboardEntry& SoundSubmixAssetDashboardEntry = SubmixesPrivate::CastEntry(*InRowData);
+			const uint32 SubmixId = SoundSubmixAssetDashboardEntry.SubmixId;
 
-			if (!SoundSubmix.IsValid())
-			{
-				return SNullWidget::NullWidget;
-			}
-
-			const bool bInitValue = SubmixCheckboxCheckedStates.FindOrAdd(SoundSubmix, false);
-			OnSubmixAssetInit.Broadcast(bInitValue, SoundSubmix);
+			const bool bInitValue = SubmixCheckboxCheckedStates.FindOrAdd(SubmixId);
+			OnSubmixAssetInit.Broadcast(bInitValue, SubmixId, SoundSubmixAssetDashboardEntry.Name);
 
 			return SNew(SHorizontalBox)
 				.Clipping(EWidgetClipping::ClipToBounds)
@@ -108,21 +104,25 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(SCheckBox)
-					.IsChecked_Lambda([this, SoundSubmix]()
+					.IsChecked_Lambda([this, SubmixId]()
 					{
-						const bool* FoundSubmixCheckedState = SubmixCheckboxCheckedStates.Find(SoundSubmix);
+						const bool* FoundSubmixCheckedState = SubmixCheckboxCheckedStates.Find(SubmixId);
 						const bool bIsSubmixChecked = FoundSubmixCheckedState && *FoundSubmixCheckedState == true;
 
 						return bIsSubmixChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
-					.OnCheckStateChanged_Lambda([this, SoundSubmix](ECheckBoxState NewState)
+					.OnCheckStateChanged_Lambda([this, InRowData](ECheckBoxState NewState)
 					{
-						if (bool* FoundSubmixCheckedState = SubmixCheckboxCheckedStates.Find(SoundSubmix))
+						const bool bIsChecked = NewState == ECheckBoxState::Checked;
+
+						const FSoundSubmixAssetDashboardEntry& SoundSubmixAssetDashboardEntry = SubmixesPrivate::CastEntry(*InRowData);
+
+						if (bool* FoundSubmixCheckedState = SubmixCheckboxCheckedStates.Find(SoundSubmixAssetDashboardEntry.SubmixId))
 						{
-							*FoundSubmixCheckedState = NewState == ECheckBoxState::Checked;
+							*FoundSubmixCheckedState = bIsChecked;
 						}
 
-						OnSubmixAssetChecked.Broadcast(NewState == ECheckBoxState::Checked, SoundSubmix);
+						OnSubmixAssetChecked.Broadcast(bIsChecked, SoundSubmixAssetDashboardEntry.SubmixId, SoundSubmixAssetDashboardEntry.Name);
 					})
 				]
 				+ SHorizontalBox::Slot()
@@ -202,9 +202,14 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		for (const auto& [AudioBus, bIsCheckedState] : SubmixCheckboxCheckedStates)
+		for (const TSharedPtr<IDashboardDataViewEntry>& Entry : DataViewEntries)
 		{
-			OnSubmixAssetInit.Broadcast(bIsCheckedState, AudioBus);
+			const FSoundSubmixAssetDashboardEntry& SoundSubmixAssetDashboardEntry = SubmixesPrivate::CastEntry(*Entry);
+
+			if (const bool* bFoundSubmixCheckboxCheckedState = SubmixCheckboxCheckedStates.Find(SoundSubmixAssetDashboardEntry.SubmixId))
+			{
+				OnSubmixAssetInit.Broadcast(*bFoundSubmixCheckboxCheckedState, SoundSubmixAssetDashboardEntry.SubmixId, SoundSubmixAssetDashboardEntry.Name);
+			}
 		}
 
 		return DashboardWidget->AsShared();
@@ -298,9 +303,12 @@ namespace UE::Audio::Insights
 	{
 		if (SelectedItem.IsValid())
 		{
-			const FSoundSubmixAssetDashboardEntry& SoundSubmixAssetDashboardEntry = SubmixesPrivate::CastEntry(*SelectedItem.Get());
+			const FSoundSubmixAssetDashboardEntry& SoundSubmixAssetDashboardEntry = SubmixesPrivate::CastEntry(*SelectedItem);
 
-			OnSubmixSelectionChanged.Broadcast(SoundSubmixAssetDashboardEntry.SoundSubmix);
+			if (const TObjectPtr<UObject> LoadedSubmix = FSoftObjectPath(SoundSubmixAssetDashboardEntry.Name).TryLoad())
+			{
+				OnSubmixSelectionChanged.Broadcast(Cast<USoundSubmix>(LoadedSubmix));
+			}
 		}
 	}
 
@@ -312,7 +320,7 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FSubmixesDashboardViewFactory::HandleOnSubmixAssetListUpdated(const TWeakObjectPtr<UObject> InAsset)
+	void FSubmixesDashboardViewFactory::HandleOnSubmixAssetListUpdated(const uint32 InSubmixId)
 	{
 		RequestListRefresh();
 	}

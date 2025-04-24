@@ -20,10 +20,10 @@ namespace UE::Audio::Insights
 		
 		void RequestEntriesUpdate();
 
-		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmixAssetAdded, const TWeakObjectPtr<UObject> /*Asset*/);
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmixAssetAdded, const uint32 /*SubmixId*/);
 		inline static FOnSubmixAssetAdded OnSubmixAssetAdded;
 
-		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmixAssetRemoved, const TWeakObjectPtr<UObject> /*Asset*/);
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmixAssetRemoved, const uint32 /*SubmixId*/);
 		inline static FOnSubmixAssetRemoved OnSubmixAssetRemoved;
 
 		DECLARE_MULTICAST_DELEGATE(FOnSubmixAssetListUpdated);

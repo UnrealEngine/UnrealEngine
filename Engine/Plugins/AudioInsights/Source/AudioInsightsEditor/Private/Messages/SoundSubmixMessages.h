@@ -56,7 +56,6 @@ namespace UE::Audio::Insights
 		FSoundSubmixAssetDashboardEntry() = default;
 		virtual ~FSoundSubmixAssetDashboardEntry() = default;
 
-		TWeakObjectPtr<USoundSubmix> SoundSubmix;
 		uint32 SubmixId = INDEX_NONE;
 		bool bHasActivity = false;
 	};

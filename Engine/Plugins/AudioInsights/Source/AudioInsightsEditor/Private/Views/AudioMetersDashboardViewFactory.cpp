@@ -58,12 +58,12 @@ namespace UE::Audio::Insights
 
 		if (!OnSubmixAssetRemovedHandle.IsValid())
 		{
-			OnSubmixAssetRemovedHandle = FSoundSubmixProvider::OnSubmixAssetRemoved.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAssetRemoved);
+			OnSubmixAssetRemovedHandle = FSoundSubmixProvider::OnSubmixAssetRemoved.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnSubmixAssetRemoved);
 		}
 
 		if (!OnAudioBusAssetRemovedHandle.IsValid())
 		{
-			OnAudioBusAssetRemovedHandle = FAudioBusProvider::OnAudioBusAssetRemoved.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAssetRemoved);
+			OnAudioBusAssetRemovedHandle = FAudioBusProvider::OnAudioBusAssetRemoved.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAudioBusAssetRemoved);
 		}
 		
 		if (!MeterViewsScrollBox.IsValid())
@@ -79,31 +79,36 @@ namespace UE::Audio::Insights
 		return MeterViewsScrollBox.ToSharedRef();
 	}
 
-	void FAudioMetersDashboardViewFactory::HandleOnSubmixAssetInit(const bool bInIsChecked, const TWeakObjectPtr<USoundSubmix> InSoundSubmix)
+	void FAudioMetersDashboardViewFactory::HandleOnSubmixAssetInit(const bool bInIsChecked, const uint32 InSubmixId, const FString& InSubmixName)
 	{
-		if (!bInIsChecked || !InSoundSubmix.IsValid())
+		if (!bInIsChecked)
 		{
 			return;
 		}
 
-		const uint32 SubmixUniqueId = InSoundSubmix->GetUniqueID();
+		if (!AudioMeterViews.Contains(InSubmixId))
+		{
+			return;
+		}
 
-		if (!AudioMeterViews.Contains(SubmixUniqueId))
+		const TObjectPtr<UObject> LoadedSubmix = FSoftObjectPath(InSubmixName).TryLoad();
+		if (LoadedSubmix == nullptr)
 		{
 			return;
 		}
 
 		// Tear down and re-create meter analyzers on initialization to ensure we receive the correct volume data
-		const int32 SlotIndex = AudioMeterViewsContainer->RemoveSlot(AudioMeterViews[SubmixUniqueId]->GetWidget());
+		const int32 SlotIndex = AudioMeterViewsContainer->RemoveSlot(AudioMeterViews[InSubmixId]->GetWidget());
 
-		AudioMeterViews.Remove(SubmixUniqueId);
-		AudioMeterViews.Add(SubmixUniqueId, MakeShared<FAudioMeterView>(FAudioMeterView::FAudioAssetVariant(TInPlaceType<TWeakObjectPtr<USoundSubmix>>(), InSoundSubmix)));
+		AudioMeterViews.Remove(InSubmixId);
+
+		AudioMeterViews.Add(InSubmixId, MakeShared<FAudioMeterView>(FAudioMeterView::FAudioAssetVariant(TInPlaceType<TWeakObjectPtr<USoundSubmix>>(), Cast<USoundSubmix>(LoadedSubmix))));
 
 		AudioMeterViewsContainer->InsertSlot(SlotIndex)
 		.AutoWidth()
 		.Padding(10.0f, 0.0f, 10.0f, 0.0f)
 		[
-			AudioMeterViews[SubmixUniqueId]->GetWidget()
+			AudioMeterViews[InSubmixId]->GetWidget()
 		];
 
 		if (MeterViewsScrollBox.IsValid())
@@ -144,32 +149,31 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioMetersDashboardViewFactory::HandleOnSubmixAssetChecked(const bool bInIsChecked, const TWeakObjectPtr<USoundSubmix> InSoundSubmix)
+	void FAudioMetersDashboardViewFactory::HandleOnSubmixAssetChecked(const bool bInIsChecked, const uint32 InSubmixId, const FString& InSoundSubmixName)
 	{
-		if (!InSoundSubmix.IsValid())
-		{
-			return;
-		}
-
-		const uint32 SubmixUniqueId = InSoundSubmix->GetUniqueID();
-
 		if (bInIsChecked)
 		{
-			AudioMeterViews.Add(SubmixUniqueId, MakeShared<FAudioMeterView>(FAudioMeterView::FAudioAssetVariant(TInPlaceType<TWeakObjectPtr<USoundSubmix>>(), InSoundSubmix)));
+			const TObjectPtr<UObject> LoadedSubmix = FSoftObjectPath(InSoundSubmixName).TryLoad();
+			if (LoadedSubmix == nullptr)
+			{
+				return;
+			}
+
+			AudioMeterViews.Add(InSubmixId, MakeShared<FAudioMeterView>(FAudioMeterView::FAudioAssetVariant(TInPlaceType<TWeakObjectPtr<USoundSubmix>>(), Cast<USoundSubmix>(LoadedSubmix))));
 
 			AudioMeterViewsContainer->AddSlot()
 			.AutoWidth()
 			.Padding(10.0f, 0.0f, 10.0f, 0.0f)
 			[
-				AudioMeterViews[SubmixUniqueId]->GetWidget()
+				AudioMeterViews[InSubmixId]->GetWidget()
 			];
 		}
 		else
 		{
-			if (AudioMeterViews.Contains(SubmixUniqueId))
+			if (AudioMeterViews.Contains(InSubmixId))
 			{
-				AudioMeterViewsContainer->RemoveSlot(AudioMeterViews[SubmixUniqueId]->GetWidget());
-				AudioMeterViews.Remove(SubmixUniqueId);
+				AudioMeterViewsContainer->RemoveSlot(AudioMeterViews[InSubmixId]->GetWidget());
+				AudioMeterViews.Remove(InSubmixId);
 			}
 		}
 
@@ -214,14 +218,28 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioMetersDashboardViewFactory::HandleOnAssetRemoved(const TWeakObjectPtr<UObject> InAsset)
+	void FAudioMetersDashboardViewFactory::HandleOnSubmixAssetRemoved(const uint32 InSubmixId)
 	{
-		if (!InAsset.IsValid())
+		if (AudioMeterViews.Contains(InSubmixId))
+		{
+			AudioMeterViewsContainer->RemoveSlot(AudioMeterViews[InSubmixId]->GetWidget());
+			AudioMeterViews.Remove(InSubmixId);
+		}
+
+		if (MeterViewsScrollBox.IsValid())
+		{
+			MeterViewsScrollBox->Invalidate(EInvalidateWidget::Layout);
+		}
+	}
+
+	void FAudioMetersDashboardViewFactory::HandleOnAudioBusAssetRemoved(const TWeakObjectPtr<UObject> InAudioBusAsset)
+	{
+		if (!InAudioBusAsset.IsValid())
 		{
 			return;
 		}
 
-		if (const uint32 AssetUniqueId = InAsset->GetUniqueID();
+		if (const uint32 AssetUniqueId = InAudioBusAsset->GetUniqueID();
 			AudioMeterViews.Contains(AssetUniqueId))
 		{
 			AudioMeterViewsContainer->RemoveSlot(AudioMeterViews[AssetUniqueId]->GetWidget());

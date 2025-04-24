@@ -100,15 +100,12 @@ namespace UE::Audio::Insights
 			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
 			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
 
-			TSharedPtr<FSoundSubmixAssetDashboardEntry> SoundSubmixAssetDashboardEntry = MakeShared<FSoundSubmixAssetDashboardEntry>();
+			TSharedPtr<FSoundSubmixAssetDashboardEntry>& SoundSubmixAssetDashboardEntry = SubmixDataViewEntries.Add_GetRef(MakeShared<FSoundSubmixAssetDashboardEntry>());
 			SoundSubmixAssetDashboardEntry->DeviceId    = AudioDeviceId;
 			SoundSubmixAssetDashboardEntry->Name        = InAssetData.GetObjectPathString();
-			SoundSubmixAssetDashboardEntry->SoundSubmix = Cast<USoundSubmix>(InAssetData.GetAsset());
-			SoundSubmixAssetDashboardEntry->SubmixId    = SoundSubmixAssetDashboardEntry->SoundSubmix->GetUniqueID();
+			SoundSubmixAssetDashboardEntry->SubmixId    = GetTypeHash(SoundSubmixAssetDashboardEntry->Name);
 
-			SubmixDataViewEntries.Add(MoveTemp(SoundSubmixAssetDashboardEntry));
-
-			OnSubmixAssetAdded.Broadcast(InAssetData.GetAsset());
+			OnSubmixAssetAdded.Broadcast(SoundSubmixAssetDashboardEntry->SubmixId);
 
 			bAssetEntriesNeedRefreshing = true;
 			++LastUpdateId;
@@ -128,11 +125,13 @@ namespace UE::Audio::Insights
 			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
 			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
 
-			RemoveDeviceEntry(AudioDeviceId, SubmixDataViewEntries[FoundSubmixAssetNameIndex]->SubmixId);
+			const uint32 SubmixId = SubmixDataViewEntries[FoundSubmixAssetNameIndex]->SubmixId;
+
+			RemoveDeviceEntry(AudioDeviceId, SubmixId);
 
 			SubmixDataViewEntries.RemoveAt(FoundSubmixAssetNameIndex);
 
-			OnSubmixAssetRemoved.Broadcast(InAssetData.GetAsset());
+			OnSubmixAssetRemoved.Broadcast(SubmixId);
 
 			bAssetEntriesNeedRefreshing = true;
 			++LastUpdateId;
@@ -181,7 +180,7 @@ namespace UE::Audio::Insights
 
 			for (const TSharedPtr<FSoundSubmixAssetDashboardEntry>& SubmixDataViewEntry : SubmixDataViewEntries)
 			{
-				if (SubmixDataViewEntry.IsValid() && SubmixDataViewEntry->SoundSubmix.IsValid())
+				if (SubmixDataViewEntry.IsValid())
 				{
 					UpdateDeviceEntry(AudioDeviceId, SubmixDataViewEntry->SubmixId, [&SubmixDataViewEntry](TSharedPtr<FSoundSubmixAssetDashboardEntry>& Entry)
 					{

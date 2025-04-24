@@ -1614,7 +1614,7 @@ namespace Audio
 			{
 				UE_TRACE_LOG(Audio, SoundSubmixHasActivity, AudioChannel)
 					<< SoundSubmixHasActivity.DeviceId(MixerDevice->DeviceID)
-					<< SoundSubmixHasActivity.SubmixId(OwningSubmixObject->GetUniqueID())
+					<< SoundSubmixHasActivity.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
 					<< SoundSubmixHasActivity.Timestamp(FPlatformTime::Cycles64())
 					<< SoundSubmixHasActivity.HasActivity(!bIsNowSilent);
 			}
