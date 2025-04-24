@@ -132,6 +132,7 @@ private:
 	bool CanSaveFaceDNA() const;				// Returns true if the character has face DNA
 	bool CanSaveBodyDNA() const;				// Returns true if the character has body DNA
 	bool CanSaveTextures() const;				// Returns true if the character has synthesized textures
+	bool CanSaveEyePreset() const;
 
 	void ExportFaceSkelMesh();		// Exports a skeletal mesh of the edited face in the user project
 	void ExportBodySkelMesh();		// Exports a skeletal mesh of the edited body in the user project
@@ -142,6 +143,7 @@ private:
 	void SaveFaceDNA();				// Save the DNA for the face to a file
 	void SaveBodyDNA();				// Save the DNA for the body to a file
 	void SaveFaceTextures();		// Save all synthesized textures of the edited character as images files
+	void SaveEyePreset();			// Save the current eye as a preset
 
 private:
 

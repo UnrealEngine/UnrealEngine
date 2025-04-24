@@ -3,6 +3,7 @@
 #include "SMetaHumanCharacterEditorEyesToolView.h"
 
 #include "MetaHumanCharacterEditorStyle.h"
+#include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTileView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
@@ -11,6 +12,24 @@
 #include "Engine/Texture2D.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorEyesToolView"
+
+struct FEyePresetItem
+{
+	FMetaHumanCharacterEyePreset Preset;
+
+	FSlateBrush Brush;
+
+	FEyePresetItem() = default;
+
+	FEyePresetItem(const FMetaHumanCharacterEyePreset& InPreset)
+		: Preset(InPreset)
+	{
+		if (!Preset.Thumbnail.IsNull())
+		{
+			Brush.SetResourceObject(Preset.Thumbnail.LoadSynchronous());
+		}
+	}
+};
 
 void SMetaHumanCharacterEditorEyesToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorEyesTool* InTool)
 {
@@ -31,6 +50,13 @@ void SMetaHumanCharacterEditorEyesToolView::MakeToolView()
 			.VAlign(VAlign_Top)
 			[
 				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateEyesToolViewPresetsSection()
+				]
 
 				+ SVerticalBox::Slot()
 				.Padding(4.f)
@@ -72,38 +98,56 @@ void SMetaHumanCharacterEditorEyesToolView::MakeToolView()
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewPresetsSection()
 {
+	TNotNull<UMetaHumanCharacterEyePresets*> EyePresets = UMetaHumanCharacterEyePresets::Get();
+
 	UMetaHumanCharacterEditorEyesToolProperties* EyesToolProperties = Cast<UMetaHumanCharacterEditorEyesToolProperties>(GetToolProperties());
-	void* PresetsProperties = IsValid(EyesToolProperties) ? &EyesToolProperties->Presets : nullptr;
-	if (!PresetsProperties)
-	{
-		return SNullWidget::NullWidget;
-	}
 
-	FProperty* TypeProperty = FMetaHumanCharacterPresetsEyesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterPresetsEyesProperties, Type));
+	Algo::Transform(EyePresets->Presets, PresetItems, [](const FMetaHumanCharacterEyePreset& Preset)
+					{
+						return MakeShared<FEyePresetItem>(Preset);
+					});
 
-	const TSharedRef<SWidget> PresetsSectionWidget =
-		SNew(SMetaHumanCharacterEditorToolPanel)
+	return SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("PresetsSectionLabel", "Presets"))
 		.Content()
 		[
 			SNew(SVerticalBox)
 
 			// Presets tile view section
-			+SVerticalBox::Slot()
+			+ SVerticalBox::Slot()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			.Padding(4.f)
 			.AutoHeight()
 			[
-				SNew(SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEyesPresetType>)
-				.OnGetSlateBrush(this, &SMetaHumanCharacterEditorEyesToolView::GetPresetsSectionBrush)
-				.OnSelectionChanged(this, &SMetaHumanCharacterEditorEyesToolView::OnEnumPropertyValueChanged, TypeProperty, PresetsProperties)
-				.InitiallySelectedItem(EyesToolProperties->Presets.Type)
-				.ExcludedItems({ EMetaHumanCharacterEyesPresetType::None })
+				SNew(STileView<FEyePresetItemPtr>)
+				.ListItemsSource(&PresetItems)
+				.SelectionMode(ESelectionMode::None)
+				.ItemAlignment(EListItemAlignment::EvenlyDistributed)
+				.OnGenerateTile_Lambda([](FEyePresetItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
+				{
+					return SNew(STableRow<FEyePresetItemPtr>, OwnerTable)
+						.Padding(4.0f)
+						.ToolTipText_Lambda([Item]
+						{
+							return FText::FromName(Item->Preset.PresetName);
+						})
+						.Style(FMetaHumanCharacterEditorStyle::Get(), "MetaHumanCharacterEditorTools.TableViewRow")
+						[
+							SNew(SImage)
+								.Image(&Item->Brush)
+						];
+				})
+				.OnMouseButtonDoubleClick_Lambda([this](FEyePresetItemPtr Item)
+				{
+					if (Item.IsValid())
+					{
+						UMetaHumanCharacterEditorEyesTool* EyeTool = CastChecked<UMetaHumanCharacterEditorEyesTool>(Tool);
+						EyeTool->SetEyesFromPreset(Item->Preset.EyesSettings);
+					}
+				})
 			]
 		];
-
-	return PresetsSectionWidget;
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeSelectionSection()

@@ -5,8 +5,47 @@
 #include "InteractiveToolBuilder.h"
 #include "SingleSelectionTool.h"
 #include "MetaHumanCharacter.h"
+#include "Engine/DataAsset.h"
 
 #include "MetaHumanCharacterEditorEyesTool.generated.h"
+
+/**
+ * Data that represents an eye preset that can be displayed in the eye tool
+ */
+USTRUCT()
+struct FMetaHumanCharacterEyePreset
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Preset")
+	FName PresetName;
+
+	UPROPERTY(EditAnywhere, Category = "Eye Settings")
+	FMetaHumanCharacterEyesSettings EyesSettings;
+
+	UPROPERTY(EditAnywhere, Category = "Thumbnail")
+	TSoftObjectPtr<UTexture> Thumbnail;
+};
+
+/**
+ * Data Asset definition for eye presets
+ */
+UCLASS()
+class UMetaHumanCharacterEyePresets : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Returns the default data asset used for eye presets */
+	static TNotNull<UMetaHumanCharacterEyePresets*> Get();
+
+public:
+
+	// The list of eye presets the user can select
+	UPROPERTY(EditAnywhere, Category = "Presets")
+	TArray<FMetaHumanCharacterEyePreset> Presets;
+};
 
 UENUM()
 enum class EMetaHumanCharacterEyeEditSelection : uint8
@@ -53,9 +92,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Selection")
 	EMetaHumanCharacterEyeEditSelection EyeSelection = EMetaHumanCharacterEyeEditSelection::Both;
 
-	UPROPERTY(EditAnywhere, Category = "Presets", meta = (ShowOnlyInnerProperties))
-	FMetaHumanCharacterPresetsEyesProperties Presets;
-
 	UPROPERTY(EditAnywhere, Category = "Eye", meta = (ShowOnlyInnerProperties), Transient)
 	FMetaHumanCharacterEyeProperties Eye;
 };
@@ -81,6 +117,8 @@ public:
 	UMetaHumanCharacterEditorEyesToolProperties* GetEyesToolProperties() const;
 
 	void SetEyeSelection(EMetaHumanCharacterEyeEditSelection InSelection);
+
+	void SetEyesFromPreset(const FMetaHumanCharacterEyesSettings& InPreset);
 
 private:
 

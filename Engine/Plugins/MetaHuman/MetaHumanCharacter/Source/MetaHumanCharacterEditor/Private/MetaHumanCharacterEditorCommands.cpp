@@ -62,6 +62,7 @@ void FMetaHumanCharacterEditorDebugCommands::RegisterCommands()
 	UI_COMMAND(DebugSaveFaceDNA, "Save Face DNA", "Saves the DNA of the edited face (if any) to a file", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(DebugSaveBodyDNA, "Save Body DNA", "Saves the DNA of the edited body to a file", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(DebugSaveFaceTextures, "Save Face Textures", "Saves all the synthesized textures of the face (if any) to a target folder", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DebugSaveEyePreset, "Save Eye Preset", "Saves the current eye settings as a preset", EUserInterfaceActionType::Button, FInputChord{});
 }
 
 FMetaHumanCharacterEditorToolCommands::FMetaHumanCharacterEditorToolCommands()

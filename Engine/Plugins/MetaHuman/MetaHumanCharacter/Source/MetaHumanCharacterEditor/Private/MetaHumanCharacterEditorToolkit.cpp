@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
+#include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
 #include "MetaHumanCharacterAssetEditor.h"
 #include "MetaHumanCharacterEditorModule.h"
@@ -42,13 +43,10 @@
 #include "Engine/SkeletalMesh.h"
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "PackageTools.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "EngineUtils.h"
 #include "Misc/FileHelper.h"
-#include "DNAUtils.h"
-#include "ToolMenus.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 #include "MetaHumanIdentity.h"
@@ -565,6 +563,9 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceTextures,
 				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceTextures),
 				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveTextures));
+			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveEyePreset,
+				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveEyePreset),
+				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveEyePreset));
 
 			// Meshes
 			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportFaceSkelMesh);
@@ -582,6 +583,9 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 
 			// Textures
 			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceTextures);
+
+			// Presets
+			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveEyePreset);
 		}
 	}
 
@@ -1049,6 +1053,11 @@ bool FMetaHumanCharacterEditorToolkit::CanSaveTextures() const
 	return false;
 }
 
+bool FMetaHumanCharacterEditorToolkit::CanSaveEyePreset() const
+{
+	return !HasActiveTool();
+}
+
 void FMetaHumanCharacterEditorToolkit::SaveFaceTextures()
 {
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
@@ -1093,6 +1102,18 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceTextures()
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to retrieve Desktop Platform module");
 	}
+}
+
+void FMetaHumanCharacterEditorToolkit::SaveEyePreset()
+{
+	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	UMetaHumanCharacterEyePresets* EyePresets = UMetaHumanCharacterEyePresets::Get();
+	EyePresets->Modify();
+
+	EyePresets->Presets.Emplace(FMetaHumanCharacterEyePreset
+								{
+									.EyesSettings = Character->EyesSettings
+								});
 }
 
 TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_AnimationBar(const FSpawnTabArgs& Args)

@@ -4,6 +4,8 @@
 
 #include "SMetaHumanCharacterEditorToolView.h"
 
+using FEyePresetItemPtr = TSharedPtr<struct FEyePresetItem>;
+
 struct FSlateBrush;
 class UMetaHumanCharacterEditorEyesTool;
 
@@ -53,4 +55,10 @@ private:
 
 	/** Gets the Iris section brush according to the given item value. */
 	const FSlateBrush* GetIrisSectionBrush(uint8 InItem);
+
+private:
+
+	// List of preset items to display in the Preset Tile View
+	TArray<FEyePresetItemPtr> PresetItems;
+
 };

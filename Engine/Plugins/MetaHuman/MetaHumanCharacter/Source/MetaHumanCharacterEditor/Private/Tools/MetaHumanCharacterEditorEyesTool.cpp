@@ -80,6 +80,11 @@ private:
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 };
 
+TNotNull<UMetaHumanCharacterEyePresets*> UMetaHumanCharacterEyePresets::Get()
+{
+	return LoadObject<UMetaHumanCharacterEyePresets>(nullptr, TEXT("/Script/MetaHumanCharacterEditor.MetaHumanCharacterEyePresets'/" UE_PLUGIN_NAME "/Tools/EyePresets/EyePresets.EyePresets'"));
+}
+
 bool UMetaHumanCharacterEditorEyesToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
 {
 	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
@@ -152,6 +157,20 @@ void UMetaHumanCharacterEditorEyesTool::SetEyeSelection(EMetaHumanCharacterEyeEd
 	check(Character);
 
 	EyesProperties->CopyFrom(Character->EyesSettings);
+}
+
+void UMetaHumanCharacterEditorEyesTool::SetEyesFromPreset(const FMetaHumanCharacterEyesSettings& InPreset)
+{
+	if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
+	{
+		// Update the eye properties with the values from the preset
+		EyesProperties->CopyFrom(InPreset);
+
+		TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(Character->EyesSettings, InPreset, GetToolManager());
+		GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("EyeToolSetPresetCommandChange", "Set Eyes Preset"));
+
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(Character, InPreset);
+	}
 }
 
 void UMetaHumanCharacterEditorEyesTool::Setup()

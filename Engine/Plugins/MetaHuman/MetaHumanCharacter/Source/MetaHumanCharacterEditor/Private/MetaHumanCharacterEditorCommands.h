@@ -45,6 +45,7 @@ public:
 	TSharedPtr<FUICommandInfo> DebugSaveFaceDNA;
 	TSharedPtr<FUICommandInfo> DebugSaveBodyDNA;
 	TSharedPtr<FUICommandInfo> DebugSaveFaceTextures;
+	TSharedPtr<FUICommandInfo> DebugSaveEyePreset;
 };
 
 class FMetaHumanCharacterEditorToolCommands : public TInteractiveToolCommands<FMetaHumanCharacterEditorToolCommands>
