@@ -36,6 +36,12 @@
 
 ////////////////////////////////////////////////////////////////////////// Cloud rendering and tracing
 
+// The project ON/OFF toggle to prevent compiling materials and shaders when not needed.
+static TAutoConsoleVariable<int32> CVarVolumetricCloudSupport(
+	TEXT("r.VolumetricCloud.Support"), 1,
+	TEXT("Whether Volumetric Clouds are supported at all for the project, can be setup differently per platform. This can be used to avoid compiling shaders and other load time overhead. Note: this is automatically 0 for shader platforms < SM5."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 // The runtime ON/OFF toggle
 static TAutoConsoleVariable<int32> CVarVolumetricCloud(
 	TEXT("r.VolumetricCloud"), 1,
@@ -260,6 +266,12 @@ static TAutoConsoleVariable<int32> CVarVolumetricCloudAllowAnalyticDerivatives(
 
 ////////////////////////////////////////////////////////////////////////// 
 
+static bool ProjectSupportVolumetricCloud(const EShaderPlatform ShaderPlatform)
+{
+	static FShaderPlatformCachedIniValue<int32> CVarSubstrateBlendableGBufferPlatform(TEXT("r.VolumetricCloud.Support"));
+	return CVarSubstrateBlendableGBufferPlatform.Get(ShaderPlatform) > 0;
+}
+
 static bool ShouldUseComputeForCloudTracing(const FStaticFeatureLevel InFeatureLevel)
 {
 	// When capturing a non-real-time sky light, the reflection cube face is first rendered in the scene texture 
@@ -281,7 +293,8 @@ static bool ShouldUseComputeCloudEmptySpaceSkipping()
 
 bool ShouldRenderVolumetricCloud(const FScene* Scene, const FEngineShowFlags& EngineShowFlags)
 {
-	if (Scene && Scene->HasVolumetricCloud() && EngineShowFlags.Atmosphere && EngineShowFlags.Cloud)
+	if (Scene && Scene->HasVolumetricCloud() && EngineShowFlags.Atmosphere && EngineShowFlags.Cloud &&
+		ProjectSupportVolumetricCloud(Scene->GetShaderPlatform()) && CVarVolumetricCloud.GetValueOnRenderThread() > 0)
 	{
 		const FVolumetricCloudRenderSceneInfo* VolumetricCloud = Scene->GetVolumetricCloudSceneInfo();
 		check(VolumetricCloud);
@@ -295,7 +308,7 @@ bool ShouldRenderVolumetricCloud(const FScene* Scene, const FEngineShowFlags& En
 			bCloudMaterialValid = MaterialTest.GetMaterialDomain() == MD_Volume;
 		}
 
-		return CVarVolumetricCloud.GetValueOnRenderThread() > 0 && bCloudMaterialValid;
+		return bCloudMaterialValid;
 	}
 	return false;
 }
@@ -350,7 +363,7 @@ bool ShouldVolumetricCloudTraceWithMinMaxDepth(const TArray<FViewInfo>& Views)
 bool VolumetricCloudWantsSeparatedAtmosphereMieRayLeigh(const FScene* Scene)
 {
 	const FVolumetricCloudRenderSceneInfo* VCloud = Scene->GetVolumetricCloudSceneInfo();
-	if (VCloud && CVarVolumetricCloud.GetValueOnRenderThread() > 0)
+	if (VCloud && CVarVolumetricCloud.GetValueOnRenderThread() > 0 && ProjectSupportVolumetricCloud(Scene->GetShaderPlatform()))
 	{
 		const FVolumetricCloudSceneProxy& VCloudProxy = VCloud->GetVolumetricCloudSceneProxy();
 		return VCloudProxy.AerialPespectiveMieScatteringStartDistance > 0.0f || VCloudProxy.AerialPespectiveRayleighScatteringStartDistance > 0.0f;
@@ -604,9 +617,9 @@ DECLARE_GPU_STAT(VolumetricCloudShadow);
 
 
 
-FORCEINLINE bool IsVolumetricCloudMaterialSupported(const EShaderPlatform Platform)
+FORCEINLINE bool IsVolumetricCloudMaterialSupported(const EShaderPlatform ShaderPlatform)
 {
-	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5);
+	return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5) && ProjectSupportVolumetricCloud(ShaderPlatform);
 }
 
 

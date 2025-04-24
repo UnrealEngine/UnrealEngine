@@ -2364,6 +2364,15 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 
 	{
+		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VolumetricCloud.Support"));
+		if (CVar && CVar->GetValueOnAnyThread() > 0)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("VCLOUD"));
+		}
+	}
+
+	{
 		if (DoesProjectSupportExpFogMatchesVolumetricFog())
 		{
 			KeyGen.AppendSeparator();
