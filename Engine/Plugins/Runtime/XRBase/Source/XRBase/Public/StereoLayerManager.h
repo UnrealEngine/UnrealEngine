@@ -189,7 +189,7 @@ public:
 	TStereoLayerManager(TStereoLayerManager&&) = default;
 	TStereoLayerManager& operator=(const TStereoLayerManager&) = default;
 	TStereoLayerManager& operator=(TStereoLayerManager&&) = default;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// IStereoLayers interface
 	virtual uint32 CreateLayer(const FLayerDesc& InLayerDesc) override
