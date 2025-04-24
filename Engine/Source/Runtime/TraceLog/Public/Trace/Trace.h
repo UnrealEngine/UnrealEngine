@@ -115,6 +115,7 @@ enum class EMessageType : uint8
 	EstablishError,
 	FileOpenError,
 	WriterError,
+	CompressionError,
 	// Fatal errors should cause application to stop
 	FatalStart			= 0x40,
 	OOMFatal,
