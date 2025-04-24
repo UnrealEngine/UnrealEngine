@@ -237,11 +237,11 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UObject::Rename);
 
-#if WITH_EDITOR
+#if WITH_METADATA
 	// This guarantees that if this UObject is actually renamed and changes packages
 	// the metadata will be moved with it.
 	FMetaDataUtilities::FMoveMetadataHelperContext MoveMetaData(this, true);
-#endif //WITH_EDITOR
+#endif // WITH_METADATA
 
 	if (NewOuter && NewOuter != GetOuter())
 	{

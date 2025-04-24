@@ -18,7 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMetaData, Log, All);
 //////////////////////////////////////////////////////////////////////////
 // FMetaDataUtilities
 
-#if WITH_EDITOR
+#if WITH_METADATA
 
 FAutoConsoleCommand FMetaDataUtilities::DumpAllConsoleCommand = FAutoConsoleCommand(
 	TEXT( "Metadata.Dump" ),
@@ -67,7 +67,7 @@ FMetaDataUtilities::FMoveMetadataHelperContext::FMoveMetadataHelperContext(UObje
 	if (GIsEditor)
 	{
 		check(SourceObject);
-		UPackage* Package = SourceObject->GetOutermost();
+		UPackage* Package = SourceObject->GetPackage();
 		check(Package);
 		OldPackage = Package;
 		OldObjectPath = FSoftObjectPath::ConstructFromObject(SourceObject);
@@ -79,37 +79,43 @@ FMetaDataUtilities::FMoveMetadataHelperContext::FMoveMetadataHelperContext(UObje
 FMetaDataUtilities::FMoveMetadataHelperContext::~FMoveMetadataHelperContext()
 {
 	// We only want to actually move things if we're in the editor
-	if (GIsEditor && (OldObject->GetOutermost() != OldPackage))
+	if (GIsEditor)
 	{
-		FMetaData& NewMetaData = OldObject->GetPackage()->GetMetaData();
-		FMetaData& OldMetaData = OldPackage->GetMetaData();
-		TMap< FName, FString>* OldObjectMetaData = OldMetaData.ObjectMetaDataMap.Find(OldObjectPath);
-		if (OldObjectMetaData != NULL)
+		FSoftObjectPath NewObjectPath = FSoftObjectPath::ConstructFromObject(OldObject);
+		if (NewObjectPath != OldObjectPath)
 		{
-			NewMetaData.SetObjectValues(OldObject, *OldObjectMetaData);
-		}
-
-		if (bShouldSearchChildren)
-		{
-			TArray<UObject*> Children;
-			GetObjectsWithOuter(OldObject, Children, true);
-
-			for ( auto ChildIt = Children.CreateConstIterator(); ChildIt; ++ChildIt )
+			FMetaData& NewMetaData = OldObject->GetPackage()->GetMetaData();
+			FMetaData& OldMetaData = OldPackage->GetMetaData();
+			
+			TMap<FName, FString> OldObjectMetaData;
+			if (OldMetaData.ObjectMetaDataMap.RemoveAndCopyValue(OldObjectPath, OldObjectMetaData))
 			{
-				UObject* Child = *ChildIt;
-				FSoftObjectPath ChildPath = FSoftObjectPath::ConstructFromObject(Child);
-				ChildPath.SetPath(OldObjectPath.GetAssetPath(), ChildPath.GetSubPathUtf8String());
-				TMap<FName, FString>* OldObjectMetaDataPtr = OldMetaData.ObjectMetaDataMap.Find(ChildPath);
-				if ( OldObjectMetaDataPtr )
+				NewMetaData.SetObjectValues(OldObject, OldObjectMetaData);
+			}
+
+			if (bShouldSearchChildren)
+			{
+				TArray<UObject*> Children;
+				GetObjectsWithOuter(OldObject, Children, true);
+
+				for ( auto ChildIt = Children.CreateConstIterator(); ChildIt; ++ChildIt )
 				{
-					NewMetaData.SetObjectValues(Child, *OldObjectMetaDataPtr);
+					UObject* Child = *ChildIt;
+					FSoftObjectPath ChildPath = FSoftObjectPath::ConstructFromObject(Child);
+					ChildPath.SetPath(OldObjectPath.GetAssetPath(), ChildPath.GetSubPathUtf8String());
+
+					TMap<FName, FString> ChildMetaData;
+					if (OldMetaData.ObjectMetaDataMap.RemoveAndCopyValue(ChildPath, ChildMetaData))
+					{
+						NewMetaData.SetObjectValues(Child, ChildMetaData);
+					}
 				}
 			}
 		}
 	}
 }
 
-#endif //WITH_EDITOR
+#endif //WITH_METADATA
 
 //////////////////////////////////////////////////////////////////////////
 // UDEPRECATED_MetaData implementation.
@@ -460,7 +466,7 @@ void FMetaData::RemoveValue(const UObject* Object, FName Key)
 TMap<FName, FString>* FMetaData::GetMapForObject(const UObject* Object)
 {
 	check(Object);
-	UPackage* Package = Object->GetOutermost();
+	UPackage* Package = Object->GetPackage();
 	check(Package);
 	FMetaData& Metadata = Package->GetMetaData();
 
@@ -481,7 +487,7 @@ void FMetaData::CopyMetadata(UObject* SourceObject, UObject* DestObject)
 	}
 
 	// Then get the metadata for the destination
-	UPackage* DestPackage = DestObject->GetOutermost();
+	UPackage* DestPackage = DestObject->GetPackage();
 	check(DestPackage);
 	FMetaData& DestMetadata = DestPackage->GetMetaData();
 
@@ -519,7 +525,7 @@ void FMetaData::RemoveMetaDataOutsidePackage(UPackage* MetaDataPackage)
 		FWeakObjectPtr ObjPtr = ObjPath.ResolveObject();
 
 		UObject* ObjectToRemove = ObjPtr.Get();
-		if ((ObjectToRemove != NULL) && (ObjectToRemove->GetOutermost() != GetTransientPackage()))
+		if ((ObjectToRemove != NULL) && (ObjectToRemove->GetPackage() != GetTransientPackage()))
 		{
 			UE_LOG(LogMetaData, Log, TEXT("Removing '%s' ref from Metadata '%s'"), *ObjectToRemove->GetPathName(), *MetaDataPackage->GetPathName());
 		}

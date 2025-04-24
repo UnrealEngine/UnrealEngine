@@ -210,9 +210,7 @@ private:
 	// Redirect map from deprecated keys to current key names
 	static COREUOBJECT_API TMap<FName, FName> KeyRedirectMap;
 };
-#endif
 
-#if WITH_EDITOR
 struct FMetaDataUtilities
 {
 private:
@@ -264,4 +262,4 @@ private:
 	FMetaDataUtilities() {}
 };
 
-#endif //WITH_EDITOR
+#endif //WITH_METADATA
