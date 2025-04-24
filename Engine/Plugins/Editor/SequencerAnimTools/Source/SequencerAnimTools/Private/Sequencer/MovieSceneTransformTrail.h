@@ -67,6 +67,7 @@ class FMovieSceneTransformTrail : public FTrail
 public:
 
 	FMovieSceneTransformTrail(const FGuid& InBindingID, USceneComponent* SceneComponent, const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack, TSharedPtr<ISequencer> InSequencer);
+	~FMovieSceneTransformTrail();
 
 
 	// Begin FTrail interface
@@ -143,6 +144,8 @@ protected:
 	bool bIsOffsetMode;
 	FVector SelectedPos;
 	bool bIsTracking; 
+	TOptional<bool> bSetShowWidget;
+
 	//main tool for adjusting keys
 	TUniquePtr<FMotionTraiMovieScenelKeyTool> KeyTool;
 
@@ -152,7 +155,8 @@ protected:
 	FGuid CachedHierarchyGuid;
 protected:
 
-	bool TrailOrSpaceHasChanged() ;
+	bool TrailOrSpaceHasChanged();
+	void ExitOffsetMode();
 	bool BindingHasChanged(const FGuid& InBinding, const USceneComponent* InComponent, UE::AIE::FSequencerTransformDependencies& InDependencies);
 
 protected: 
