@@ -17,6 +17,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogDataflowSkeletalMeshNodes, Log, All);
 
 class USkeletalMesh;
 
+// A delegate for monitoring dataflow skeleton selection changes.
+DECLARE_MULTICAST_DELEGATE_OneParam(FDataflowBoneSelectionChangedNotifyDelegate, const TArray<FName>& /*InBoneNames*/);
+
 /** Debug draw skeleton object to debug skeletal meshes */
 struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 {
@@ -28,14 +31,20 @@ struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 	UE_API virtual void PopulateDataflowElements() override;
 
 	/** Debug draw dataflow element */
-	UE_API virtual void DrawDataflowElements(FPrimitiveDrawInterface* PDI) const override;
+	UE_API virtual void DrawDataflowElements(FPrimitiveDrawInterface* PDI) override;
 
 	/** Compute the dataflow elements bounding box */
 	UE_API virtual FBox ComputeBoundingBox() const override;
 
+	/** Delegate to broadcast bones selection changes */
+	FDataflowBoneSelectionChangedNotifyDelegate OnBoneSelectionChanged;
+
 private :
 	/** Skeletal mesh to use to populate/draw scene elements */
 	const FReferenceSkeleton& ReferenceSkeleton;
+	
+	/** Previous element selection */
+	TArray<bool> PreviousSelection;
 };
 
 USTRUCT()

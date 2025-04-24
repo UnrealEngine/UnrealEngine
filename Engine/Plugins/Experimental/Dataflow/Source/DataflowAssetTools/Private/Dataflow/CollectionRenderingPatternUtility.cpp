@@ -1,9 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 
 #include "Dataflow/CollectionRenderingPatternUtility.h"
-
-#include "Dataflow/DataflowEdNode.h"
-#include "Dataflow/DataflowObject.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/NonManifoldMappingSupport.h"
 #include "Engine/SkeletalMesh.h"

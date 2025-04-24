@@ -28,7 +28,7 @@ struct FDataflowDebugDrawBaseObject : public IDataflowDebugDrawObject
 	virtual void PopulateDataflowElements() = 0;
 
 	/** Debug draw dataflow element */
-	virtual void DrawDataflowElements(FPrimitiveDrawInterface* PDI) const = 0;
+	virtual void DrawDataflowElements(FPrimitiveDrawInterface* PDI) = 0;
 
 	/** Compute teh dataflow elements bounding box */
 	virtual FBox ComputeBoundingBox() const = 0;

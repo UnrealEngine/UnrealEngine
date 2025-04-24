@@ -812,7 +812,7 @@ public:
 	UWeightToolTransferManager* GetWeightTransferManager() const { return TransferManager; };
 
 	// get the viewport this tool is operating in
-	FEditorViewportClient* GetViewportClient() const;
+	virtual FEditorViewportClient* GetViewportClient() const;
 	
 	// get access to the selection isolation system
 	UWeightToolSelectionIsolator* GetSelectionIsolator() const { return SelectionIsolator; };

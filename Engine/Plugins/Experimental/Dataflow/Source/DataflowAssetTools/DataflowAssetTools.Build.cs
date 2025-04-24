@@ -26,7 +26,6 @@ public class DataflowAssetTools : ModuleRules
 				"DataflowEnginePlugin",
 				"SlateCore",
 				"Projects",
-				"UnrealEd",
 				"GeometryCore",					// For DynamicMesh conversion
 				"SkeletalMeshDescription"		// For FSkeletalMeshAttributes::DefaultSkinWeightProfileName
 			}

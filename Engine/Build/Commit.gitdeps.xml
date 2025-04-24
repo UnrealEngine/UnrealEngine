@@ -72788,6 +72788,8 @@
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Dataflow_SelectObject_40x.png" Hash="a69d744f5fc51bdb052e8559597d76faaffc5563" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Dataflow_SelectVertex_20x.png" Hash="01fe0998c5bee9a1fa7f595c093597555f9a711d" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Dataflow_SelectVertex_40x.png" Hash="55328632d7b7cbac0061f14afcdb5cd3c1f4d674" />
+    <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Dataflow_SkinWeight.svg" Hash="d9895e395497966e14e0938d5f70db4acbf2b617" />
+    <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Dataflow_WeightMap.svg" Hash="9c77b416581c80063da232540e15b2bcaae0259f" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Switch_OFF_56x_28x.png" Hash="d544ab5d4cdec9eee472a1940ade1d3362be9d00" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Switch_ON_56x_28x.png" Hash="f5fe4d4d4e5080e2d8088090e87a0790e659be85" />
     <File Name="Engine/Plugins/Experimental/Dataflow/Resources/Slate/Switch_Undetermined_56x_28x.png" Hash="5c450da7b443a2c49812d1f2049edf0c40cba4b1" />

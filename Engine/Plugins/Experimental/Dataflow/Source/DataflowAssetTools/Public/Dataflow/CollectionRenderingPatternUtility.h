@@ -2,8 +2,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Dataflow/DataflowObjectInterface.h"
-
 
 namespace UE::Geometry { class FDynamicMesh3; }
 namespace GeometryCollection::Facades { class FRenderingFacade; }

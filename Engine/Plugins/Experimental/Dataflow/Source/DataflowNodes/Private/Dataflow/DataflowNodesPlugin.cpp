@@ -10,6 +10,7 @@
 #include "Dataflow/DataflowSelectionNodes.h"
 #include "Dataflow/DataflowContextOverridesNodes.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
+#include "Dataflow/DataflowCollectionEditSkinWeightsNode.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -47,6 +48,7 @@ void IDataflowNodesPlugin::StartupModule()
 	UE::Dataflow::RegisterContextOverridesNodes();
 	UE::Dataflow::DataflowCollectionAttributeKeyNodes();
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkinWeightsNode);
 
 	UE::Dataflow::RegisterNodeFilter(FDataflowTerminalNode::StaticType());
 

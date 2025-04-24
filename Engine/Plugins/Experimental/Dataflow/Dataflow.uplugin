@@ -22,7 +22,7 @@
 		},
 		{
 			"Name": "DataflowAssetTools",
-			"Type": "Editor",
+			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
 		{

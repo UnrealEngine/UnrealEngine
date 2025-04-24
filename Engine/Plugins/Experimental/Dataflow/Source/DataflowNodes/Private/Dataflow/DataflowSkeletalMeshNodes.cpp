@@ -42,7 +42,7 @@ void FDataflowDebugDrawSkeletonObject::PopulateDataflowElements()
 	ElementsSize = ReferenceSkeleton.GetNum();
 	
 	DataflowElements.Reserve(ElementsOffset + ElementsSize);
-	
+	PreviousSelection.Init(false, ElementsSize);
 	for(int32 BoneIndex = 0; BoneIndex < ElementsSize; ++BoneIndex)
 	{
 		int32 ParentIndex = ReferenceSkeleton.GetParentIndex(BoneIndex);
@@ -83,7 +83,7 @@ FBox FDataflowDebugDrawSkeletonObject::ComputeBoundingBox() const
 	return BoundingBox;
 }
 
-void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterface* PDI) const
+void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterface* PDI) 
 {
 	const uint32 NumBones = ReferenceSkeleton.GetNum();
 
@@ -92,10 +92,12 @@ void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterf
 	TArray<FLinearColor> BoneColors;
 	TArray<FTransform> WorldTransforms;
 	TArray<int32> SelectedBones;
+	TArray<FName> BoneNames;
 	
 	ReferenceSkeleton.GetBoneAbsoluteTransforms(WorldTransforms);
 	RequiredBones.Reserve(NumBones);
 
+	bool bSelectionChanged = false;
 	if(NumBones == ElementsSize)
 	{
 		for(int32 BoneIndex = 0; BoneIndex < ElementsSize; ++BoneIndex)
@@ -107,9 +109,15 @@ void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterf
 				{
 					RequiredBones.Add(BoneIndex);
 				}
+				if(DataflowElement->bIsSelected != PreviousSelection[BoneIndex])
+				{
+					PreviousSelection[BoneIndex] = DataflowElement->bIsSelected;
+					bSelectionChanged = true;
+				}
 				if(DataflowElement->bIsSelected)
 				{
 					SelectedBones.Add(BoneIndex);
+					BoneNames.Add(FName(DataflowElement->ElementName));
 				}
 				// Populate the proxies with the ones stored on the elements. 
 				if(DataflowElement->IsA(FDataflowProxyElement::StaticType()))
@@ -121,6 +129,11 @@ void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterf
 				}
 			}
 		}
+	}
+
+	if(bSelectionChanged)
+	{
+		OnBoneSelectionChanged.Broadcast(BoneNames);
 	}
 	
 	FSkelDebugDrawConfig DrawConfig;

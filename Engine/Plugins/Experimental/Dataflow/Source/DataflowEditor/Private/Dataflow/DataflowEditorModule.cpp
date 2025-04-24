@@ -22,6 +22,8 @@
 
 #include "PropertyEditorModule.h"
 #include "EditorModeRegistry.h"
+#include "Dataflow/DataflowCollectionEditSkinWeightsNode.h"
+#include "DataflowEditorTools/DataflowEditorSkinWeightsPaintTool.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditor"
 
@@ -49,6 +51,22 @@ namespace UE::Dataflow::Private
 		}
 	};
 
+	class FDataflowEditorSkinWeightPaintToolActionCommands : public TInteractiveToolCommands<FDataflowEditorSkinWeightPaintToolActionCommands>
+	{
+	public:
+		FDataflowEditorSkinWeightPaintToolActionCommands() : 
+			TInteractiveToolCommands<FDataflowEditorSkinWeightPaintToolActionCommands>(
+				TEXT("DataflowEditorSkinWeightPaintToolContext"),
+				LOCTEXT("DataflowEditorSkinWeightPaintToolContext", "Dataflow Skin weight Paint Tool Context"),
+				NAME_None,
+				FAppStyle::GetAppStyleSetName())
+		{}
+
+		virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override
+		{
+			ToolCDOs.Add(GetMutableDefault<UDataflowEditorSkinWeightsPaintTool>());
+		}
+	};
 
 	class FDataflowToolActionCommandBindings : public UE::Dataflow::FDataflowToolRegistry::IDataflowToolActionCommands
 	{
@@ -56,12 +74,16 @@ namespace UE::Dataflow::Private
 		FDataflowToolActionCommandBindings()
 		{
 			FDataflowEditorWeightMapPaintToolActionCommands::Register();
+			FDataflowEditorSkinWeightPaintToolActionCommands::Register();
 		}
 
 		virtual void UnbindActiveCommands(const TSharedPtr<FUICommandList>& UICommandList) const override
 		{
 			checkf(FDataflowEditorWeightMapPaintToolActionCommands::IsRegistered(), TEXT("Expected WeightMapPaintTool actions to have been registered"));
 			FDataflowEditorWeightMapPaintToolActionCommands::Get().UnbindActiveCommands(UICommandList);
+
+			checkf(FDataflowEditorSkinWeightPaintToolActionCommands::IsRegistered(), TEXT("Expected SkinWeightPaintTool actions to have been registered"));
+			FDataflowEditorSkinWeightPaintToolActionCommands::Get().UnbindActiveCommands(UICommandList);
 		}
 
 		virtual void BindCommandsForCurrentTool(const TSharedPtr<FUICommandList>& UICommandList, UInteractiveTool* Tool) const override
@@ -70,6 +92,11 @@ namespace UE::Dataflow::Private
 			{
 				checkf(FDataflowEditorWeightMapPaintToolActionCommands::IsRegistered(), TEXT("Expected WeightMapPaintTool actions to have been registered"));
 				FDataflowEditorWeightMapPaintToolActionCommands::Get().BindCommandsForCurrentTool(UICommandList, Tool);
+			}
+			if (ExactCast<UDataflowEditorSkinWeightsPaintTool>(Tool))
+			{
+				checkf(FDataflowEditorSkinWeightPaintToolActionCommands::IsRegistered(), TEXT("Expected SkinWeightPaintTool actions to have been registered"));
+				FDataflowEditorSkinWeightPaintToolActionCommands::Get().BindCommandsForCurrentTool(UICommandList, Tool);
 			}
 		}
 	};
@@ -95,11 +122,16 @@ void FDataflowEditorModule::StartupModule()
 	UE::Dataflow::RenderingCallbacks();
 
 	UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
-
-	UDataflowEditorWeightMapPaintToolBuilder* const ToolBuilder = NewObject<UDataflowEditorWeightMapPaintToolBuilder>();
 	TSharedRef<const FDataflowToolActionCommandBindings> Actions = MakeShared<FDataflowToolActionCommandBindings>();
-	ToolRegistry.AddNodeToToolMapping(FDataflowCollectionAddScalarVertexPropertyNode::StaticType(), ToolBuilder, Actions, FSlateIcon(), LOCTEXT("AddWeightMapNodeButtonText", "Scalar Vertex Property"));
+	
+	ToolRegistry.AddNodeToToolMapping(FDataflowCollectionAddScalarVertexPropertyNode::StaticType(),
+		NewObject<UDataflowEditorWeightMapPaintToolBuilder>(), Actions,
+		FSlateIcon(FName("DataflowEditorStyle"), FName("Dataflow.PaintWeightMap")), LOCTEXT("AddWeightMapNodeButtonText", "Paint Weight Map"));
 
+	ToolRegistry.AddNodeToToolMapping(FDataflowCollectionEditSkinWeightsNode::StaticType(), 
+		NewObject<UDataflowEditorSkinWeightsPaintToolBuilder>(), Actions,
+		FSlateIcon(FName("DataflowEditorStyle"), FName("Dataflow.EditSkinWeights")), LOCTEXT("AddSkinWeightNodeButtonText", "Edit Skin Weights"));
+	
 	UE::Dataflow::FDataflowConstructionVisualizationRegistry& ConstructionVisualizationRegistry = UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance();
 	ConstructionVisualizationRegistry.RegisterVisualization(MakeUnique<UE::Dataflow::FMeshStatsConstructionVisualization>());
 	ConstructionVisualizationRegistry.RegisterVisualization(MakeUnique<UE::Dataflow::FMeshConstructionVisualization>());
@@ -126,6 +158,7 @@ void FDataflowEditorModule::ShutdownModule()
 
 	UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
 	ToolRegistry.RemoveNodeToToolMapping(FDataflowCollectionAddScalarVertexPropertyNode::StaticType());
+	ToolRegistry.RemoveNodeToToolMapping(FDataflowCollectionEditSkinWeightsNode::StaticType());
 
 	UE::Dataflow::FDataflowConstructionVisualizationRegistry& ConstructionVisualizationRegistry = UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance();
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FMeshStatsConstructionVisualization::Name);

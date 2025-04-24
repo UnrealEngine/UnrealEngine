@@ -16,7 +16,19 @@ namespace UnrealBuildTool.Rules
 					"DataflowCore",
 					"DataflowEngine",
 					"DataflowEnginePlugin",
-					"Engine"
+					"DataflowAssetTools",
+					"Engine",
+					"MeshConversion",
+					"MeshDescription",
+					"SkeletalMeshDescription",
+					"GeometryCore"
+				}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"SkeletalMeshUtilitiesCommon"
 				}
 			);
 		}

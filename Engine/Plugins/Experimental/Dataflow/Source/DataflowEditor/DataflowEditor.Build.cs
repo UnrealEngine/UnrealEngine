@@ -86,7 +86,8 @@ namespace UnrealBuildTool.Rules
 					"ChaosCaching", // UAnimSingleNodeInstance
 					"StructUtilsEditor",
 					"MessageLog",
-					"AppFramework"
+					"AppFramework",
+					"SkeletalMeshDescription"
 				}
 			);
 		}
