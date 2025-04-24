@@ -1282,6 +1282,11 @@ void SWindow::SetContent( TSharedRef<SWidget> InContent )
 		ChildSlot.operator[](InContent);
 	}
 	
+	if (Advanced_IsInvalidationRoot())
+	{
+		InvalidateRootChildOrder();
+	}
+
 	Invalidate(EInvalidateWidgetReason::ChildOrder);
 }
 
