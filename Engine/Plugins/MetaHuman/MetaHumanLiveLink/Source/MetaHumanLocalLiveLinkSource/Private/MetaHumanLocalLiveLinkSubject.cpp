@@ -133,18 +133,18 @@ void FMetaHumanLocalLiveLinkSubject::FrameComplete(TSharedPtr<UE::MetaHuman::Pip
 		LatencyTotal += SortedValues[SortedValues.Num() - 1] - SortedValues[0];
 	}
 
+	if (bIsFirstFrame)
+	{
+		bIsFirstFrame = false;
+		PushStaticData();
+	}
+
 	if (Animation.AnimationData.IsEmpty())
 	{
 		return;
 	}
 
 	NumAnimationFrames++;
-
-	if (bIsFirstFrame)
-	{
-		bIsFirstFrame = false;
-		PushStaticData();
-	}
 
 	PushFrameData();
 }
