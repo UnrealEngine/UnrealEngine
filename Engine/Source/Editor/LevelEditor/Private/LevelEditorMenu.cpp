@@ -26,6 +26,7 @@
 #include "AssetSelection.h"
 #include "EditorBuildUtils.h"
 #include "EditorViewportCommands.h"
+#include "LevelViewportActions.h"
 #include "Styling/SlateIconFinder.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 
@@ -254,7 +255,10 @@ void FLevelEditorMenu::RegisterLevelEditorMenus()
 				// See FMainMenu::RegisterWindowMenu().
 				LayoutSection.AddSeparator("FullscreenSeparator");
 
-				// Hide Viewport UI should appear before the ToggleFullscreen entry
+				FToolMenuEntry& ToggleViewportToolbar = LayoutSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleViewportToolbar);
+				ToggleViewportToolbar.InsertPosition.Position = EToolMenuInsertType::Before;
+				ToggleViewportToolbar.InsertPosition.Name = "ToggleFullscreen";
+				
 				FToolMenuEntry& ToggleUIEntry = LayoutSection.AddMenuEntry(FLevelEditorCommands::Get().ToggleHideViewportUI);
 				ToggleUIEntry.InsertPosition.Position = EToolMenuInsertType::Before;
 				ToggleUIEntry.InsertPosition.Name = "ToggleFullscreen";

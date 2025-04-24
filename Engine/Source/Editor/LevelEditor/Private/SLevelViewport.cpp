@@ -408,7 +408,7 @@ void SLevelViewport::ConstructViewportOverlayContent()
 				.Visibility_Lambda(
 					[this]()
 					{
-						if (!ShouldShowFullToolbar())
+						if (!IsViewportToolbarVisible())
 						{
 							return EVisibility::Collapsed;
 						}
@@ -679,7 +679,7 @@ void SLevelViewport::ConstructLevelEditorViewportClient(FLevelEditorViewportInst
 
 	LevelViewportClient->InitializeViewportInteraction();
 
-	bShowFullToolbar = ViewportInstanceSettings.bShowFullToolbar;
+	bShowEditorToolbar = ViewportInstanceSettings.bShowFullToolbar;
 
 	// Always set to true initially
 	bShowToolbarAndControls = true; 
@@ -721,6 +721,38 @@ void SLevelViewport::OnPerformanceSettingsChanged(UObject* Obj, FPropertyChanged
 FSceneViewport* SLevelViewport::GetGameSceneViewport() const
 {
 	return ActiveViewport.Get();
+}
+
+void SLevelViewport::ToggleViewportToolbarVisibility()
+{
+	if (IsPlayInEditorViewportActive())
+	{
+		if (IsImmersive())
+		{
+			bShowImmersivePIEToolbar = !bShowImmersivePIEToolbar;
+		}
+		else
+		{
+			bShowPIEToolbar = !bShowPIEToolbar;
+			if (!bShowPIEToolbar)
+			{
+				bShowImmersivePIEToolbar = false;
+			}
+		}
+	}
+	else
+	{
+		bShowEditorToolbar = !bShowEditorToolbar;
+	}
+}
+
+bool SLevelViewport::IsViewportToolbarVisible() const
+{
+	if (IsPlayInEditorViewportActive())
+	{
+		return IsImmersive() ? bShowImmersivePIEToolbar : bShowPIEToolbar;
+	}
+	return bShowEditorToolbar;
 }
 
 void SLevelViewport::TransitionToPIE(bool bIsSimulating)
@@ -776,7 +808,10 @@ FReply SLevelViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& 
 		// Only process commands for pie when a play world is active
 		bool bHandled = FPlayWorldCommands::GlobalPlayWorldActions->ProcessCommandBindings( InKeyEvent );
 		
-		bHandled = bHandled || PIECommands->ProcessCommandBindings(InKeyEvent);
+		if (HasPlayInEditorViewport())
+		{
+			bHandled = bHandled || PIECommands->ProcessCommandBindings(InKeyEvent);
+		}
 
 		// Always handle commands in pie so they arent bubbled to editor only widgets
 		Reply = FReply::Handled();
@@ -1701,9 +1736,9 @@ void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 
 	OutCommandList.MapAction(
 		ViewportActions.ToggleViewportToolbar,
-		FExecuteAction::CreateSP( this, &SLevelViewport::OnToggleShowFullToolbar ),
+		FExecuteAction::CreateSP( this, &SLevelViewport::ToggleViewportToolbarVisibility ),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP( this, &SLevelViewport::ShouldShowFullToolbar )
+		FIsActionChecked::CreateSP( this, &SLevelViewport::IsViewportToolbarVisible )
 		);
 }
 
@@ -1878,6 +1913,13 @@ void SLevelViewport::BindStatCommand(const TSharedPtr<FUICommandInfo> InMenuItem
 
 void SLevelViewport::BindPIECommands(FUICommandList& OutCommandList)
 {
+	OutCommandList.MapAction(
+		FLevelViewportCommands::Get().ToggleViewportToolbar,
+		FExecuteAction::CreateSP( this, &SLevelViewport::ToggleViewportToolbarVisibility ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( this, &SLevelViewport::IsViewportToolbarVisible )
+		);
+
 	OutCommandList.MapAction(FLevelViewportCommands::Get().UseDefaultShowFlags,
 		FExecuteAction::CreateSP(this, &SLevelViewport::ResetPIEShowFlags)
 	);
@@ -2007,6 +2049,46 @@ void SLevelViewport::RefreshPIEViewport()
 			FSlateThrottleManager::Get().DisableThrottle(false);
 		}, 0.1f, false);
 	}
+}
+
+TAutoConsoleVariable<int32> CVarLevelEditorPIEInputOverride(
+	TEXT("LevelEditorPIEInputOverride"),
+	1,
+	TEXT("Enable/disable overriding PIE gampeplay input with level editor PIE shorctuts.")
+);
+
+bool SLevelViewport::OnPIEViewportInputOverride(FInputKeyEventArgs& Input)
+{
+	if (CVarLevelEditorPIEInputOverride.GetValueOnGameThread() == 0)
+	{
+		return false;
+	}
+
+	if (Input.Event != IE_Pressed)
+	{
+		return false;
+	}
+	
+	FModifierKeysState Modifiers = FSlateApplication::Get().GetModifierKeys();
+	FInputChord CheckChord(Input.Key, EModifierKey::FromBools(
+		Modifiers.IsControlDown(),
+		Modifiers.IsAltDown(),
+		Modifiers.IsShiftDown(),
+		Modifiers.IsCommandDown()
+	));
+	
+	// This function will completely bypass any game input.
+	// The commands that can do this should be limited and carefully considered.
+	const TSharedPtr<FUICommandInfo>& Command = FLevelViewportCommands::Get().ToggleViewportToolbar;	
+	if (Command->HasActiveChord(CheckChord))
+	{
+		if (const FUIAction* Action = PIECommands->GetActionForCommand(Command))
+		{
+			return Action->Execute();
+		}
+	}
+	
+	return false;
 }
 
 const FSlateBrush* SLevelViewport::OnGetViewportBorderBrush() const
@@ -2444,11 +2526,11 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 	.Visibility_Lambda([this]
 	{
 		// TODO: Move this to GetToolBarVisibility() once the old toolbar is deprecated
-		if ((IsPlayInEditorViewportActive() && IsImmersive()) || GEngine->IsStereoscopic3D(ActiveViewport.Get()))
+		if (GEngine->IsStereoscopic3D(ActiveViewport.Get()))
 		{
 			return EVisibility::Collapsed;
 		}
-		return EVisibility::Visible;
+		return IsViewportToolbarVisible() ? EVisibility::Visible : EVisibility::Collapsed;
 	})
 	+ SWidgetSwitcher::Slot()
 	[
@@ -2614,29 +2696,11 @@ void SLevelViewport::OnPlaySettings()
 
 void SLevelViewport::OnToggleImmersive()
 {
-	if( ParentLayout.IsValid() ) 
-	{
-		bool bWantImmersive = !IsImmersive();
-		bool bWantMaximize = IsMaximized();
+	const bool bWantImmersive = !IsImmersive();
+	// We always want to animate in response to user-interactive toggling of maximized state
+	constexpr bool bAllowAnimation = true;
 
-		// We always want to animate in response to user-interactive toggling of maximized state
-		const bool bAllowAnimation = true;
-
-		FName ViewportName = ConfigKey;
-		if (!ViewportName.IsNone())
-		{
-			ParentLayout.Pin()->RequestMaximizeViewport( ViewportName, bWantMaximize, bWantImmersive, bAllowAnimation );
-		}
-
-		if (bWantImmersive && LevelViewportClient->IsVisualizeCalibrationMaterialEnabled()) 
-		{
-			bShowToolbarAndControls = false;
-		}
-		else
-		{
-			bShowToolbarAndControls = true;
-		}
-	}
+	MakeImmersive(bWantImmersive, bAllowAnimation);
 }
 
 void SLevelViewport::OnToggleSidebarTabs()
@@ -3018,7 +3082,7 @@ void SLevelViewport::SaveConfig(const FString& ConfigName) const
 	
 		ViewportInstanceSettings.bShowOnScreenStats = LevelViewportClient->ShouldShowStats();
 		ViewportInstanceSettings.FarViewPlane = LevelViewportClient->GetFarClipPlaneOverride();
-		ViewportInstanceSettings.bShowFullToolbar = bShowFullToolbar;
+		ViewportInstanceSettings.bShowFullToolbar = bShowEditorToolbar;
 
 		if(GetDefault<ULevelEditorViewportSettings>()->bSaveEngineStats)
 		{
@@ -3506,6 +3570,15 @@ void SLevelViewport::MakeImmersive( const bool bWantImmersive, const bool bAllow
 		if (!ViewportName.IsNone())
 		{
 			ParentLayout.Pin()->RequestMaximizeViewport( ViewportName, bWantMaximize, bWantImmersive, bAllowAnimation );
+		}
+		
+		if (bWantImmersive && LevelViewportClient->IsVisualizeCalibrationMaterialEnabled()) 
+		{
+			bShowToolbarAndControls = false;
+		}
+		else
+		{
+			bShowToolbarAndControls = true;
 		}
 	}
 }
@@ -4797,7 +4870,31 @@ void SLevelViewport::StartPlayInEditorSession(UGameViewportClient* InPlayClient,
 	LevelViewportClient->PrepareCameraForPIE();
 
 	PlayClient = InPlayClient;
-
+	
+	// Set up binding overrides that can handle input before any player input
+	FOverrideInputKeyHandler& PlayInputKeyOverride = PlayClient->OnOverrideInputKey();
+	if (PlayInputKeyOverride.IsBound())
+	{
+		// Carry forward the previous binding and allow it to take precedence
+		FOverrideInputKeyHandler OldHandler = PlayInputKeyOverride;
+		PlayInputKeyOverride.BindLambda([WeakThis = SharedThis(this).ToWeakPtr(), OldHandler](FInputKeyEventArgs& Args)
+		{
+			if (OldHandler.IsBound() && OldHandler.Execute(Args))
+			{
+				return true;
+			}
+			if (TSharedPtr<SLevelViewport> Viewport = WeakThis.Pin())
+			{
+				return Viewport->OnPIEViewportInputOverride(Args);
+			}
+			return false;
+		});
+	}
+	else
+	{
+		PlayInputKeyOverride.BindSP(this, &SLevelViewport::OnPIEViewportInputOverride);
+	}
+	
 	// Here we will swap the editor viewport client out for the client for the play in editor session
 	InactiveViewport = ActiveViewport;
 	// Store the content in the viewport widget (editor tool bar etc) so we can show the game UI content if it has any

@@ -416,7 +416,7 @@ public:
 	EVisibility GetOptionsMenuVisibility() const;
 
 	/** Get the visibility for items considered to be part of the 'full' viewport toolbar */
-	EVisibility GetFullToolbarVisibility() const { return (bShowToolbarAndControls && bShowFullToolbar) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }
+	EVisibility GetFullToolbarVisibility() const { return (bShowToolbarAndControls && bShowEditorToolbar) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }
 
 	/** Unpin and close all actor preview windows */
 	void RemoveAllPreviews(const bool bRemoveFromDesktopViewport = true);
@@ -465,6 +465,16 @@ public:
 	 * If a plugin extends a LevelViewport menu, they'll be able to identify it and match their settings accordingly
 	 */
 	FName GetConfigKey() const { return ConfigKey; }
+
+	/**
+	 * Toggles the current viewport toolbar visibility. 
+	 */
+	void ToggleViewportToolbarVisibility();
+
+	/**
+	 * Whether the viewport toolbar is currently visible.
+	 */
+	bool IsViewportToolbarVisible() const; 
 
 protected:
 	/** SEditorViewport interface */
@@ -759,6 +769,11 @@ private:
 	 * Refreshes the PIE viewport.
 	 */
 	void RefreshPIEViewport();
+
+	/**
+	 * A handler for processing input events before gameplay does.
+	 */
+	bool OnPIEViewportInputOverride(FInputKeyEventArgs& Input);
 	
 	/**
 	 * Called to build the viewport context menu when the user is Drag Dropping from the Content Browser
@@ -836,13 +851,7 @@ private:
 
 	/** Gets the active scene viewport for the game */
 	FSceneViewport* GetGameSceneViewport() const;
-
-	/** Called when the user toggles the full toolbar */
-	void OnToggleShowFullToolbar() { bShowFullToolbar = !bShowFullToolbar; }
-
-	/** Check whether we should display the full toolbar or not */
-	bool ShouldShowFullToolbar() const { return bShowFullToolbar; }
-
+	
 	/** Handle any level viewport changes on entering PIE or simulate */
 	void TransitionToPIE(bool bIsSimulating);
 
@@ -1031,8 +1040,15 @@ private:
 	/** Whether to show toolbar or buttons */
 	bool bShowToolbarAndControls;
 
-	/** Whether to show a full toolbar, or a compact one */
-	bool bShowFullToolbar;
+	/** Whether to show the editor toolbar */
+	bool bShowEditorToolbar = true;
+	
+	/** Whether to show the in-PIE toolbar */
+	bool bShowPIEToolbar = true;
+	
+	/** Whether to show the in-PIE toolbar in immersive mode */
+	bool bShowImmersivePIEToolbar = false;
+	
 	TSharedPtr<class SWidget> InViewportMenuWrapper;
 	bool bIsInViewportMenuShowing;
 	bool bIsInViewportMenuInitialized;

@@ -1352,8 +1352,11 @@ public:
 	static void OnEnableVertexSnap();
 	static bool OnIsVertexSnapEnabled();
 
-	static void OnToggleHideViewportUI();
-	static bool IsViewportUIHidden();
+	static void OnToggleShowViewportToolbar();
+	static bool IsViewportToolbarVisible();
+
+	static void OnToggleShowViewportUI();
+	static bool IsViewportUIVisible();
 
 	static bool IsEditorModeActive( FEditorModeID EditorMode );
 

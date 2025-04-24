@@ -3318,14 +3318,33 @@ void FLevelEditorActionCallbacks::SetActorSnapSetting(float Distance)
 	FSnappingUtils::EnableActorSnap( ( Distance > 0.0f ? true : false ) );
 }
 
-void FLevelEditorActionCallbacks::OnToggleHideViewportUI()
+void FLevelEditorActionCallbacks::OnToggleShowViewportToolbar()
+{
+	FLevelEditorModule& Module = FModuleManager::Get().GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	if (TSharedPtr<SLevelViewport> Viewport = Module.GetFirstActiveLevelViewport())
+	{
+		Viewport->ToggleViewportToolbarVisibility();
+	}
+}
+
+bool FLevelEditorActionCallbacks::IsViewportToolbarVisible()
+{
+	FLevelEditorModule& Module = FModuleManager::Get().GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	if (TSharedPtr<SLevelViewport> Viewport = Module.GetFirstActiveLevelViewport())
+	{
+		return Viewport->IsViewportToolbarVisible();
+	}
+	return false;
+}
+
+void FLevelEditorActionCallbacks::OnToggleShowViewportUI()
 {
 	GLevelEditorModeTools().SetHideViewportUI( !GLevelEditorModeTools().IsViewportUIHidden() );
 }
 
-bool FLevelEditorActionCallbacks::IsViewportUIHidden()
+bool FLevelEditorActionCallbacks::IsViewportUIVisible()
 {
-	return GLevelEditorModeTools().IsViewportUIHidden();
+	return !GLevelEditorModeTools().IsViewportUIHidden();
 }
 
 bool FLevelEditorActionCallbacks::IsEditorModeActive( FEditorModeID EditorMode )
@@ -4361,7 +4380,7 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( LevelStreamingVolumePrevis, "Enable Automatic Level Streaming", "If enabled, the viewport will stream in levels automatically when the camera is moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( EnableActorSnap, "Actor", "If enabled, actors will snap to the location of other actors when they are within distance", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::K) );
 	UI_COMMAND( EnableVertexSnap, "Vertex", "If enabled, actors will snap to the location of the nearest vertex on another actor in the direction of " "movement", EUserInterfaceActionType::ToggleButton, FInputChord() );
-	UI_COMMAND( ToggleHideViewportUI, "Hide Viewport UI", "Toggles hidden viewport UI mode. Hides all overlaid viewport UI widgets", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( ToggleHideViewportUI, "Show Viewport UI", "Sets the visibility of all overlaid viewport UI widgets.", EUserInterfaceActionType::ToggleButton, FInputChord() );
 
 	//if (FParse::Param( FCommandLine::Get(), TEXT( "editortoolbox" ) ))
 	//{
