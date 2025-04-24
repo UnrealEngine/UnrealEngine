@@ -13,6 +13,7 @@
 #include "Workflows/PackImportWorkflow.h"
 #include "Workflows/QuixelImportWorkflow.h"
 #include "Workflows/GenericDragDropWorkflow.h"
+#include "Workflows/MetaHumanImportWorkflow.h"
 #include "Workflows/QuixelDragDropWorkflow.h"
 
 void UFabBrowserApi::CompleteWorkflow(const FString& Id)
@@ -105,6 +106,26 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 		);
 		InterchangeImportWorkflow->Execute();
 		this->ActiveWorkflows.Add(InterchangeImportWorkflow);
+		return;
+	}
+
+	if (AssetMetadata.AssetType == "metahuman")
+	{
+		const TSharedPtr<FMetaHumanImportWorkflow> MetaHumanImportWorkflow = MakeShared<FMetaHumanImportWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
+		MetaHumanImportWorkflow->OnFabWorkflowComplete().BindLambda(
+			[this, AssetId = AssetMetadata.AssetId]()
+			{
+				CompleteWorkflow(AssetId);
+			}
+		);
+		MetaHumanImportWorkflow->OnFabWorkflowCancel().BindLambda(
+			[this, AssetId = AssetMetadata.AssetId]()
+			{
+				CompleteWorkflow(AssetId);
+			}
+		);
+		MetaHumanImportWorkflow->Execute();
+		this->ActiveWorkflows.Add(MetaHumanImportWorkflow);
 		return;
 	}
 
