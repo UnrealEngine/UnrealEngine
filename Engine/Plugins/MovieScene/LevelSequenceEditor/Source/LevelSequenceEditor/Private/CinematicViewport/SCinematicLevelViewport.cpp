@@ -65,7 +65,7 @@ void AddOverlayOptionsEntry(UToolMenu* InMenu)
 					if (!CurrentPrimaryOverlay.IsNone())
 					{
 						// Combine strings to find the proper Icon
-						FName BrushName = FName("FilmOverlay." + CurrentPrimaryOverlay.ToString());
+						FName BrushName = FName("FilmOverlay." + CurrentPrimaryOverlay.ToString() + ".Small");
 						FSlateIcon Icon = FSlateIcon(FLevelSequenceEditorStyle::Get()->GetStyleSetName(), BrushName);
 						if (Icon.IsSet())
 						{
@@ -75,7 +75,7 @@ void AddOverlayOptionsEntry(UToolMenu* InMenu)
 				}
 			}
 
-			return FSlateIcon(FLevelSequenceEditorStyle::Get()->GetStyleSetName(), "FilmOverlay.Disabled");
+			return FSlateIcon(FLevelSequenceEditorStyle::Get()->GetStyleSetName(), "FilmOverlay.Disabled.Small");
 		}
 	);
 

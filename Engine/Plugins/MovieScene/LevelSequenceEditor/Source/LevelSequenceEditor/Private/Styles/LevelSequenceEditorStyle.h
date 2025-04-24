@@ -61,6 +61,12 @@ public:
 		Set("FilmOverlay.Grid3x3", new IMAGE_BRUSH("FilmOverlay.3x3Grid", FVector2D(36, 24)));
 		Set("FilmOverlay.Crosshair", new IMAGE_BRUSH("FilmOverlay.Crosshair", FVector2D(36, 24)));
 		Set("FilmOverlay.Rabatment", new IMAGE_BRUSH("FilmOverlay.Rabatment", FVector2D(36, 24)));
+		
+	 	Set("FilmOverlay.Disabled.Small", new IMAGE_BRUSH_SVG("FilmOverlay.Disabled_16", Icon16x16));
+	 	Set("FilmOverlay.Grid2x2.Small", new IMAGE_BRUSH_SVG("FilmOverlay.2x2Grid_16", Icon16x16));
+	 	Set("FilmOverlay.Grid3x3.Small", new IMAGE_BRUSH_SVG("FilmOverlay.3x3Grid_16", Icon16x16));
+	 	Set("FilmOverlay.Crosshair.Small", new IMAGE_BRUSH_SVG("FilmOverlay.Crosshair_16", Icon16x16));
+	 	Set("FilmOverlay.Rabatment.Small", new IMAGE_BRUSH_SVG("FilmOverlay.Rabatment_16", Icon16x16));
 
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	 }
