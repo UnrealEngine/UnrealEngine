@@ -69,10 +69,16 @@ UObject* UUsdStageAssetImportFactory::FactoryCreateFile(
 	// When importing from file we don't want to use any opened stage
 	ImportContext.bReadFromStageCache = false;
 
+	// We shouldn't be able to import actors when doing a manual asset import (from the content browser)
+	TOptional<UsdUtils::FScopedSuppressActorImport> SuppressActorImport;
+	if (!IsAutomatedImport())
+	{
+		SuppressActorImport.Emplace(ImportContext.ImportOptions);
+	}
+
 	const FString InitialPackagePath = InParent ? InParent->GetName() : TEXT("/Game/");
 	const bool bIsReimport = false;
-	const bool bAllowActorImport = false;
-	if (ImportContext.Init(InName.ToString(), Filename, InitialPackagePath, Flags, IsAutomatedImport(), bIsReimport, bAllowActorImport))
+	if (ImportContext.Init(InName.ToString(), Filename, InitialPackagePath, Flags, IsAutomatedImport(), bIsReimport))
 	{
 		GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, InClass, InParent, InName, Parms);
 
@@ -247,9 +253,15 @@ EReimportResult::Type UUsdStageAssetImportFactory::Reimport(UObject* Obj)
 
 	ImportContext.bReadFromStageCache = false;
 
+	// We shouldn't be able to import actors when doing a manual asset reimport (from the content browser)
+	TOptional<UsdUtils::FScopedSuppressActorImport> SuppressActorImport;
+	if (!IsAutomatedImport())
+	{
+		SuppressActorImport.Emplace(ImportContext.ImportOptions);
+	}
+
 	const bool bIsReimport = true;
-	const bool bAllowActorImport = false;
-	if (!ImportContext.Init(Obj->GetName(), ReimportFilePath, Obj->GetName(), Obj->GetFlags(), IsAutomatedImport(), bIsReimport, bAllowActorImport))
+	if (!ImportContext.Init(Obj->GetName(), ReimportFilePath, Obj->GetName(), Obj->GetFlags(), IsAutomatedImport(), bIsReimport))
 	{
 		USD_LOG_USERERROR(FText::Format(
 			LOCTEXT("ReimportErrorNoContext", "Failed to initialize re-import context for asset '{0}'!"),

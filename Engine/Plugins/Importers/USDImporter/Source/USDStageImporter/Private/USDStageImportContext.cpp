@@ -67,8 +67,6 @@ bool FUsdStageImportContext::Init(
 			PackagePath = FString::Printf(TEXT("%s/%s/"), *PickContentPathDlg->GetPath().ToString(), *InName);
 		}
 
-		ImportOptions->EnableActorImport(bAllowActorImport);
-
 		// Show dialog for import options
 		bool bProceedWithImport = SUsdOptionsWindow::ShowImportOptions(*ImportOptions, &Stage);
 		if (!bProceedWithImport)

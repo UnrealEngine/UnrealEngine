@@ -248,11 +248,28 @@ public:
 	bool bInterpretLODs;
 
 public:
+	UE_DEPRECATED(5.6, "Use FScopedSuppressActorImport instead.")
 	void EnableActorImport(bool bEnable);
+
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 };
 
 namespace UsdUtils
 {
+	struct FScopedSuppressActorImport
+	{
+		FScopedSuppressActorImport(UUsdStageImportOptions* InOptions);
+		~FScopedSuppressActorImport();
+
+		FScopedSuppressActorImport(const FScopedSuppressActorImport& Other) = delete;
+		FScopedSuppressActorImport(FScopedSuppressActorImport&& Other) = delete;
+		FScopedSuppressActorImport& operator=(const FScopedSuppressActorImport& Other) = delete;
+		FScopedSuppressActorImport& operator=(FScopedSuppressActorImport&& Other) = delete;
+
+	private:
+		bool bOldImportActorsValue = true;
+		TWeakObjectPtr<UUsdStageImportOptions> Options;
+	};
+
 	USDSTAGEIMPORTER_API void AddAnalyticsAttributes(const UUsdStageImportOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes);
 }
