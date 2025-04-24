@@ -259,8 +259,8 @@ namespace AudioWidgets
 			Analyzer->StartAnalyzing(InAudioDeviceId, AudioBus.Get());
 		}
 
-		constexpr float DefaultMeterValue = -60.0f;
-		constexpr float DefaultPeakValue = -60.0f;
+		constexpr float DefaultMeterValue = -160.0f;
+		constexpr float DefaultPeakValue = -160.0f;
 		ChannelInfo.Init(FMeterChannelInfo{ DefaultMeterValue, DefaultPeakValue }, InNumChannels);
 
 		if (Widget.IsValid())
