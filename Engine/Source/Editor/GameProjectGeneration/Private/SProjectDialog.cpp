@@ -594,37 +594,6 @@ TSharedRef<SWidget> SProjectDialog::MakeOpenProjectDialogButtons()
 	return
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
-		.Padding(8.0f, 0.0f, 16.0f, 0.0f)
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.ToolTipText(LOCTEXT("MarketplaceToolTip", "Check out the Marketplace to find new projects!"))
-			.Visibility(FLauncherPlatformModule::Get()->CanOpenLauncher(true) ? EVisibility::Visible : EVisibility::Collapsed)
-			.OnClicked(ProjectBrowserRef, &SProjectBrowser::OnOpenMarketplace)
-			[	
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.Padding(4.0f,0.0f)
-				.AutoWidth()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("LevelEditor.OpenMarketplace"))
-					.DesiredSizeOverride(FVector2D(16,16))
-					.ColorAndOpacity(FSlateColor::UseForeground())
-				]
-				+ SHorizontalBox::Slot()
-				.Padding(4.0f, 0.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("OpenMarketplace", "Marketplace..."))
-				]
-			]
-		]
-		+ SHorizontalBox::Slot()
 		.Padding(8.0f, 0.0f)
 		.VAlign(VAlign_Center)
 		.AutoWidth()
@@ -633,6 +602,7 @@ TSharedRef<SWidget> SProjectDialog::MakeOpenProjectDialogButtons()
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.Text(LOCTEXT("BrowseForProjects", "Browse..."))
+			.ToolTipText(LOCTEXT("BrowseForProjects_Tooltip", "Browse to and open a project on your computer."))
 			.OnClicked(ProjectBrowserRef, &SProjectBrowser::OnBrowseToProject)
 		]
 		+SHorizontalBox::Slot()
@@ -643,6 +613,7 @@ TSharedRef<SWidget> SProjectDialog::MakeOpenProjectDialogButtons()
 			SNew(SPrimaryButton)
 			.Visibility(this, &SProjectDialog::GetCreateButtonVisibility)
 			.Text(LOCTEXT("OpenProject", "Open"))
+			.ToolTipText(LOCTEXT("OpenProject_Tooltip", "Open the selected project."))
 			.IsEnabled(ProjectBrowserRef, &SProjectBrowser::HasSelectedProjectFile)
 			.OnClicked(ProjectBrowserRef, &SProjectBrowser::OnOpenProject)
 		]

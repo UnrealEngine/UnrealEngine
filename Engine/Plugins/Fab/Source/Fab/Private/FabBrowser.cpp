@@ -110,40 +110,47 @@ void FFabBrowser::SetupEntryPoints()
 		FCanExecuteAction()
 	);
 
-	FToolMenuSection& SaveSection = UToolMenus::Get()->ExtendMenu("ContentBrowser.Toolbar")->FindOrAddSection("Save");
-	FToolMenuEntry& ToolMenuEntry = SaveSection.AddEntry(
-		FToolMenuEntry::InitToolBarButton(
-			"OpenFabWindow",
-			InvokeTabAction,
-			FabLabel,
-			FabTooltip,
-			FSlateIcon(SlateStyleSet->GetStyleSetName(), FabToolbarIconName),
-			EUserInterfaceActionType::Button
-		)
-	);
-	ToolMenuEntry.InsertPosition.Position = EToolMenuInsertType::Last;
-	ToolMenuEntry.StyleNameOverride = "ContentBrowser.ToolBar.Buttons";
-
-	UToolMenu* WindowMenu = UToolMenus::Get()->ExtendMenu("MainFrame.MainMenu.Window");
-
-	FToolMenuSection* ContentSectionPtr = WindowMenu->FindSection("GetContent");
-	if (!ContentSectionPtr)
 	{
-		ContentSectionPtr = &WindowMenu->AddSection("GetContent", NSLOCTEXT("MainAppMenu", "GetContentHeader", "Get Content"));
+		FToolMenuSection& SaveSection = UToolMenus::Get()->ExtendMenu("ContentBrowser.Toolbar")->FindOrAddSection("Save");
+		FToolMenuEntry& ToolMenuEntry = SaveSection.AddEntry(
+			FToolMenuEntry::InitToolBarButton(
+				"OpenFabWindow",
+				InvokeTabAction,
+				FabLabel,
+				FabTooltip,
+				FSlateIcon(SlateStyleSet->GetStyleSetName(), FabToolbarIconName),
+				EUserInterfaceActionType::Button
+			)
+		);
+		ToolMenuEntry.InsertPosition.Position = EToolMenuInsertType::Last;
+		ToolMenuEntry.StyleNameOverride = "ContentBrowser.ToolBar.Buttons";
 	}
 
-	ContentSectionPtr->AddMenuEntry(
-		TEXT("OpenFabTab"),
-		LOCTEXT("OpenFabTab_Label", "Fab"),
-		LOCTEXT("OpenFabTab_Desc", "Opens the Fab Plugin."),
+	FToolMenuEntry FabMenuEntry = FToolMenuEntry::InitMenuEntry(
+		"OpenFabTab",
+		FabLabel,
+		FabTooltip,
 		FSlateIcon(SlateStyleSet->GetStyleSetName(), FabMenuIconName),
 		InvokeTabAction
 	);
 
+	{
+		UToolMenu* WindowMenu = UToolMenus::Get()->ExtendMenu("MainFrame.MainMenu.Window");
+		FToolMenuSection& ContentSection = WindowMenu->FindOrAddSection("GetContent", NSLOCTEXT("MainAppMenu", "GetContentHeader", "Get Content"));
+		FToolMenuEntry& FabEntry = ContentSection.AddEntry(FabMenuEntry);
+		FabEntry.InsertPosition.Position = EToolMenuInsertType::First;
+	}
+	
 	// Add a Fab entry to the Content Browser's Add popup menu
 	UToolMenus::Get()->ExtendMenu(TEXT("ContentBrowser.AddNewContextMenu"))->AddSection(TEXT("ContentBrowserGetContent"), LOCTEXT("GetContentText", "Get Content")).AddEntry(
 		FToolMenuEntry::InitMenuEntry(TEXT("OpenFabWindow"), FabLabel, FabTooltip, FSlateIcon(SlateStyleSet->GetStyleSetName(), FabMenuIconName), InvokeTabAction)
 	);
+	
+	{
+		FToolMenuEntry& FabEntry = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.AddQuickMenu")->FindOrAddSection("Content").AddEntry(FabMenuEntry);
+		FabEntry.InsertPosition.Name = "ImportContent";
+		FabEntry.InsertPosition.Position = EToolMenuInsertType::After;
+	}
 }
 
 // Extend the context menu to view listings in Fab

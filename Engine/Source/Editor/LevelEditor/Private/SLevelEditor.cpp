@@ -160,10 +160,6 @@ void SLevelEditor::BindCommands()
 		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::OpenContentBrowser ) );
 	
 	LevelEditorCommands->MapAction(
-		Actions.OpenMarketplace,
-		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::OpenMarketplace ) );
-
-	LevelEditorCommands->MapAction(
 		Actions.ImportContent,
 		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ImportContent));
 

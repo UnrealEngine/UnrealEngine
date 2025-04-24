@@ -91,9 +91,6 @@ public:
 
 	FReply OnBrowseToProject();
 
-	/** Callback for clicking the 'Marketplace' button. */
-	FReply OnOpenMarketplace();
-
 	/** Handler for when the Open button is clicked */
 	FReply OnOpenProject();
 

@@ -566,7 +566,6 @@ public:
 	TSharedPtr< FUICommandInfo > WorldProperties;
 	TSharedPtr< FUICommandInfo > OpenPlaceActors;
 	TSharedPtr< FUICommandInfo > OpenContentBrowser;
-	TSharedPtr< FUICommandInfo > OpenMarketplace;
 	TSharedPtr< FUICommandInfo > ToggleVR;
 	TSharedPtr< FUICommandInfo > ImportContent;
 
@@ -1278,9 +1277,6 @@ public:
 
 	/** Open the Content Browser */
 	static void OpenContentBrowser();
-
-	/** Open the Marketplace */
-	static void OpenMarketplace();
 
 	/** Import content into a chosen location*/
 	static void ImportContent();

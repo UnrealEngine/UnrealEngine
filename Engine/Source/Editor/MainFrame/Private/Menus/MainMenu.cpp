@@ -319,15 +319,7 @@ void FMainMenu::RegisterWindowMenu()
 	}));
 
 	// Get content section
-	{
-		if (FLauncherPlatformModule::Get()->CanOpenLauncher(true))
-		{
-			FToolMenuSection& Section = Menu->AddSection("GetContent", NSLOCTEXT("MainAppMenu", "GetContentHeader", "Get Content"));
-			Section.AddMenuEntry(FMainFrameCommands::Get().OpenMarketplace);
-		}
-		
-	}
-
+	Menu->AddSection("GetContent", NSLOCTEXT("MainAppMenu", "GetContentHeader", "Get Content"));
 
 	// Layout section
 	{
