@@ -101,7 +101,7 @@ void FPropertyValueImpl::EnumerateObjectsToModify( FPropertyNode* InPropertyNode
 
 			uint8* BaseAddress = InPropertyNode->GetValueBaseAddress(StructAddress, InPropertyNode->HasNodeFlags(EPropertyNodeFlags::IsSparseClassData), bIsStruct);
 
-			if (!InObjectsToModifyCallback(FObjectBaseAddress(Object, StructAddress, BaseAddress), Index, NumInstances))
+			if (!InObjectsToModifyCallback(FObjectBaseAddress(Object, StructAddress, BaseAddress, bIsStruct), Index, NumInstances))
 			{
 				break;
 			}
@@ -404,7 +404,7 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 			FProperty* Property = ParentNode ? ParentNode->GetProperty() : nullptr;
 
 			const bool bIsSparseClassData = InPropertyNode->HasNodeFlags(EPropertyNodeFlags::IsSparseClassData) != 0;
-			const bool bIsStruct = !Cur.Object;
+			const bool bIsStruct = Cur.bIsStruct;
 
 			bool bIsInContainer = false;
 
@@ -5928,7 +5928,7 @@ bool FPropertyHandleSet::HasDefaultElement()
 		if (Addresses.Num() > 0)
 		{
 			const bool bIsSparseClassData = PropNode->HasNodeFlags(EPropertyNodeFlags::IsSparseClassData) != 0;
-			const bool bIsStruct = !Addresses[0].Object;
+			const bool bIsStruct = Addresses[0].bIsStruct;
 			FSetProperty* SetProperty = CastFieldChecked<FSetProperty>(PropNode->GetProperty());
 			FScriptSetHelper SetHelper(SetProperty, PropNode->GetValueBaseAddress(Addresses[0].StructAddress, bIsSparseClassData, bIsStruct));
 
@@ -5990,7 +5990,7 @@ FPropertyHandleItemAddResult FPropertyHandleSet::AddItem()
 			if (Addresses.Num() > 0)
 			{
 				const bool bIsSparseClassData = PropNode->HasNodeFlags(EPropertyNodeFlags::IsSparseClassData) != 0;
-				const bool bIsStruct = !Addresses[0].Object;
+				const bool bIsStruct = Addresses[0].bIsStruct;
 				uint8* ValueBaseAddress = PropNode->GetValueBaseAddress(Addresses[0].StructAddress, bIsSparseClassData, bIsStruct);
 
 				FSetProperty* SetProperty = CastFieldChecked<FSetProperty>(PropNode->GetProperty());
@@ -6189,7 +6189,7 @@ bool FPropertyHandleMap::HasDefaultKey()
 		if (Addresses.Num() > 0)
 		{
 			const bool bIsSparseClassData = PropNode->HasNodeFlags(EPropertyNodeFlags::IsSparseClassData) != 0;
-			const bool bIsStruct = !Addresses[0].Object;
+			const bool bIsStruct = Addresses[0].bIsStruct;
 			FMapProperty* MapProperty = CastFieldChecked<FMapProperty>(PropNode->GetProperty());
 			FScriptMapHelper MapHelper(MapProperty, PropNode->GetValueBaseAddress(Addresses[0].StructAddress, bIsSparseClassData, bIsStruct));
 
@@ -6252,7 +6252,7 @@ FPropertyHandleItemAddResult FPropertyHandleMap::AddItem()
 			if (Addresses.Num() > 0)
 			{
 				const bool bIsSparseClassData = PropNode->HasNodeFlags(EPropertyNodeFlags::IsSparseClassData) != 0;
-				const bool bIsStruct = !Addresses[0].Object;
+				const bool bIsStruct = Addresses[0].bIsStruct;
 				uint8* ValueBaseAddress = PropNode->GetValueBaseAddress(Addresses[0].StructAddress, bIsSparseClassData, bIsStruct);
 			
 				FMapProperty* MapProperty = CastFieldChecked<FMapProperty>(PropNode->GetProperty());

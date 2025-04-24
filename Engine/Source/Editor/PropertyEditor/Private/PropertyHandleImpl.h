@@ -11,23 +11,26 @@
 
 class FNotifyHook;
 class FPropertyRestriction;
-
+	
 class FObjectBaseAddress
 {
 public:
 	FObjectBaseAddress() = default;
-	FObjectBaseAddress(UObject* InObject, uint8* InStructAddress, uint8* InBaseAddress)
+	FObjectBaseAddress(UObject* InObject, uint8* InStructAddress, uint8* InBaseAddress, bool bInIsStruct)
 		: Object(InObject)
 		, StructAddress(InStructAddress)
 		, BaseAddress(InBaseAddress)
+		, bIsStruct(bInIsStruct)
 	{}
 
-	/** Object associated with the value, or null when editing a struct. */
+	/** Object associated with the value, or owner object when editing a struct. */
 	UObject* Object = nullptr;
 	/** Pointer to the object/struct instance that actually owns the value (may be pointing to sidecar data). */
 	uint8* StructAddress = nullptr;
 	/** Pointer to the base address of the value within StructAddress. */
 	uint8* BaseAddress = nullptr;
+	/** Editing a struct */
+	bool bIsStruct = false;
 };
 
 /**
