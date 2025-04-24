@@ -78647,7 +78647,6 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Speech2Face/NNE_AudioDrivenAnimation_AudioEncoder.uasset" Hash="f0a301fa8ac1b9a3dbf04329fb85591224b053e4" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Speech2Face/VERSIONS.txt" Hash="72066673876b916b68a0415c647b8f2d8a526098" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Speech2Face/Whisper AI_v20230314.tps" Hash="63791c7dfd8862be05a92337df11e7fb41124d93" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Speech2Face/gru-7sp-nb-wt-as_512_81p_ep-30_blink_ep36.uasset" Hash="0d2f2c85229b3ac3b422765df15f9be1be0e4e77" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Speech2Face/whisper_encoder.uasset" Hash="2d45e11c2e8e55904aac3c2c9d0fe3440b3ac578" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/StereoCaptureTools/ReadMe.txt" Hash="c3480c6f11e21b912d1dd781d8e3271165cb5496" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/StereoCaptureTools/stereo-calib-grid-16v11h-7p5mm.png" Hash="0bff7c1526fdf7fe38f78599e7eabba9d605dfce" />
@@ -113570,7 +113569,6 @@
     <Blob Hash="0d2cee52154af25c80b63be539a431d25fed0b42" Size="6981" PackHash="1c58934f95dfb213492aba414ea42d36182cec3d" PackOffset="62875" />
     <Blob Hash="0d2d20b583bfe94f32826e74915ea4f0ad26b294" Size="2517456" PackHash="f05a07f59d14d8a06aacfb17c6bc887638a8f8c8" PackOffset="8" />
     <Blob Hash="0d2d4bba6fca0513b29dc09f2d0e5b9a698ec00d" Size="423" PackHash="7cb23efae159f6bbbee8c33c8900388f9da6948d" PackOffset="680144" />
-    <Blob Hash="0d2f2c85229b3ac3b422765df15f9be1be0e4e77" Size="1819" PackHash="eeaec6ca71f3714c096d2028e8675ee3f29fbaf8" PackOffset="2049775" />
     <Blob Hash="0d30b29c5839ebc3b9958d3c8a8f883a49fd85af" Size="4303" PackHash="320c337fca2202b33d589de8cc832ad77bf826eb" PackOffset="2052302" />
     <Blob Hash="0d3124b5167a2be18afd95e220069779b8c1734d" Size="89048372" PackHash="07b7bd0dc56f3d34801affec1bb6c1ff777a1da3" PackOffset="8" />
     <Blob Hash="0d3141154411131dcdfc00aa122070ff5e3252c5" Size="11825" PackHash="ae6117e8bc9b08f72c1e1bc6962dd7f7e902fe7a" PackOffset="2051098" />
