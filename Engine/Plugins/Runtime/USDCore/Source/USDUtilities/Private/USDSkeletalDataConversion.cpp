@@ -1947,9 +1947,8 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 					}
 					else
 					{
-						Triangle.TangentZ[FinalCornerIndex] = Normals[SkelMeshWedge.VertexIndex];
+						Triangle.TangentZ[FinalCornerIndex] = Normals[OriginalVertexIndex];
 					}
-					
 				}
 			}
 		}
