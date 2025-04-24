@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Templates/Function.h"
-#include "AttributeChannel.h"
+#include "ParameterizedTypes.h"
+#include "Spline.h"
+#include "SplineTypeId.h"
 
 namespace UE
 {
@@ -13,84 +15,90 @@ namespace Geometry
 namespace Spline
 {
 
-// Specialize TAttributeTypeTraits for all built-in types
+
+// Specialize TSplineValueTypeTraits for all built-in types
 //-------------------------------------------------------
 
 // Basic types
-template<> struct TAttributeTypeTraits<float> 
+template<> struct TSplineValueTypeTraits<float> 
 { 
 	static inline const FName Name = TEXT("Float");
 };
 
-template<> struct TAttributeTypeTraits<double> 
+template<> struct TSplineValueTypeTraits<double> 
 { 
 	static inline const FName Name = TEXT("Double");
 };
 
-template<> struct TAttributeTypeTraits<int32> 
+template<> struct TSplineValueTypeTraits<int32> 
 { 
 	static inline const FName Name = TEXT("Int32");
 };
 
-template<> struct TAttributeTypeTraits<bool> 
+template<> struct TSplineValueTypeTraits<bool> 
 { 
 	static inline const FName Name = TEXT("Bool");
 };
 
 // Math types
-template<> struct TAttributeTypeTraits<FVector> 
+template<> struct TSplineValueTypeTraits<FVector3d> 
 { 
 	static inline const FName Name = TEXT("Vector");
 };
 
-template<> struct TAttributeTypeTraits<FVector2D> 
+template<> struct TSplineValueTypeTraits<FVector2D> 
 { 
 	static inline const FName Name = TEXT("Vector2D");
 };
 
-template<> struct TAttributeTypeTraits<FVector4> 
+template<> struct TSplineValueTypeTraits<FVector3f> 
+{ 
+	static inline const FName Name = TEXT("Vector3f");
+};
+	
+template<> struct TSplineValueTypeTraits<FVector4> 
 { 
 	static inline const FName Name = TEXT("Vector4");
 };
 
-template<> struct TAttributeTypeTraits<FQuat> 
+template<> struct TSplineValueTypeTraits<FQuat> 
 { 
 	static inline const FName Name = TEXT("Quat");
 };
 
-template<> struct TAttributeTypeTraits<FRotator> 
+template<> struct TSplineValueTypeTraits<FRotator> 
 { 
 	static inline const FName Name = TEXT("Rotator");
 };
 
-template<> struct TAttributeTypeTraits<FTransform> 
+template<> struct TSplineValueTypeTraits<FTransform> 
 { 
 	static inline const FName Name = TEXT("Transform");
 };
 
 // Color types
-template<> struct TAttributeTypeTraits<FLinearColor> 
+template<> struct TSplineValueTypeTraits<FLinearColor> 
 { 
 	static inline const FName Name = TEXT("LinearColor");
 };
 
-template<> struct TAttributeTypeTraits<FColor> 
+template<> struct TSplineValueTypeTraits<FColor> 
 { 
 	static inline const FName Name = TEXT("Color");
 };
 
 // String types
-template<> struct TAttributeTypeTraits<FName> 
+template<> struct TSplineValueTypeTraits<FName> 
 { 
 	static inline const FName Name = TEXT("Name");
 };
 
-template<> struct TAttributeTypeTraits<FString> 
+template<> struct TSplineValueTypeTraits<FString> 
 { 
 	static inline const FName Name = TEXT("String");
 };
 
-template<> struct TAttributeTypeTraits<FText> 
+template<> struct TSplineValueTypeTraits<FText> 
 { 
 	static inline const FName Name = TEXT("Text");
 };

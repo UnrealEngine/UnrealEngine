@@ -76,61 +76,26 @@ struct THasEqualToMethod : std::false_type {};
 template<typename T>
 struct THasEqualToMethod<T, std::void_t<decltype(T::EqualTo(std::declval<T>(), std::declval<T>()))>>
 	: std::true_type {};
-	
-// Forward declarations
-template<typename ValueType>
-class TAttributeChannel;
 
-template<typename ValueType>
-struct TStorageEntry
-{
-	float Parameter;
-	ValueType Value;
+/** Compile-time check for Serialize() method */
+template<typename T, typename = void>
+struct THasSerializeMethod : std::false_type {};
 
-	friend FArchive& operator<<(FArchive& Ar, TStorageEntry& Entry)
-	{
-		Ar << Entry.Parameter;
-		Ar << Entry.Value;
-		return Ar;
-	}
+template<typename T>
+struct THasSerializeMethod<T, 
+	std::void_t<decltype(std::declval<T>().Serialize(std::declval<FArchive&>()))>
+> : std::true_type {};
 
-	/**
-     * Equality comparison operator for storage entries
-     * @param Other - Entry to compare against
-     * @return true if parameter and value match
-     */
-    bool operator==(const TStorageEntry<ValueType>& Other) const
-    {
-        // Compare parameters using safe floating-point comparison
-	    if (!FMath::IsNearlyEqual(Parameter, Other.Parameter))
-	    {
-	        return false;
-	    }
-		
-		if constexpr (std::is_floating_point_v<ValueType>)
-	    {
-	        return FMath::IsNearlyEqual(Value, Other.Value);
-	    }
-	    // Compare values - try to use Equals() method if available,
-	    else if constexpr (THasEqualsMethod<ValueType>::value)
-	    {
-	        return Value.Equals(Other.Value);
-	    }	    
-		// otherwise use ==
-	    else
-	    {
-	        return Value == Other.Value;
-	    }
-    }
-    
-    /**
-     * Inequality comparison operator for storage entries
-     */
-    bool operator!=(const TStorageEntry<ValueType>& Other) const
-    {
-        return !(*this == Other);
-    }
-};
+/** Compile-time check for FArchive << operator */
+template<typename T, typename = void>
+struct THasArchiveOperator : std::false_type {};
+
+template<typename T>
+struct THasArchiveOperator<T, 
+	std::void_t<decltype(std::declval<FArchive&>() << std::declval<T&>())>
+> : std::true_type {};
+
+
 
 } // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry

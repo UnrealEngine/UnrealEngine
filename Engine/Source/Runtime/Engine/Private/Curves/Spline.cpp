@@ -115,7 +115,7 @@ inline EInterpCurveMode ConvertTangentModeToInterpCurveMode(ETangentMode Mode)
  * tangent control and automatic tangent computation.
  */
 
-class FNewSpline: public FTangentBezierSpline
+class FNewSpline: public FTangentBezierSpline3d
 {
 	
 public:
@@ -173,12 +173,12 @@ public:
 	float GetParameterAtIndex(int32 Index) const;
 	float GetParameterAtDistance(float Distance) const;
 	float GetDistanceAtParameter(float Parameter) const;
-	
-	float FindNearest(const FVector& InLocation) const;
-	float FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex) const;
+
+    virtual float FindNearest(const FVector& InLocation, float& OutSquaredDistance) const override;
+    virtual float FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex, float& OutSquaredDistance) const override;
 
 	/** Parameter based evaluation API. */
-    FVector Evaluate(float Parameter) const;
+    virtual FVector EvaluateImpl(float Parameter) const override;
     FVector EvaluateDerivative(float Parameter) const;
 	FQuat EvaluateRotation(float Parameter) const;
 	FVector EvaluateScale(float Parameter) const;
@@ -265,11 +265,11 @@ private:
 template <typename AttrType>
 TArray<FName> FNewSpline::GetAttributeChannelNames() const
 {
-	TArray<FName> ChannelNames = InternalSpline.GetAttributeChannelNames<AttrType>();
+	TArray<FName> ChannelNames; /*= InternalSpline.GetAttributeChannelNames<AttrType>();
 	ChannelNames.Remove(RotationAttrName);
 	ChannelNames.Remove(ScaleAttrName);
 	ChannelNames.Remove(ParamToLengthAttrName);
-	ChannelNames.Remove(LengthToParamAttrName);
+	ChannelNames.Remove(LengthToParamAttrName);*/
 	return ChannelNames;
 }
 
@@ -277,24 +277,24 @@ template <typename AttrType>
 AttrType FNewSpline::EvaluateAttribute(FName Name, float Parameter) const
 {
 	Parameter = ToInternalSplineSpace(Parameter);
-	return InternalSpline.EvaluateAttribute<AttrType>(Name, Parameter);
+	return AttrType();//InternalSpline.EvaluateAttribute<AttrType>(Name, Parameter);
 }
 
 template <typename AttrType>
 int32 FNewSpline::AddAttributeValue(FName Name, const AttrType& Value, float Parameter)
 {
 	Parameter = ToInternalSplineSpace(Parameter);
-	return InternalSpline.AddAttributeValue<AttrType>(Name, Value, Parameter);
+	return -1;//InternalSpline.AddAttributeValue<AttrType>(Name, Value, Parameter);
 }
 
 int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Parameter)
 {
-	return InternalSpline.SetAttributeParameter(Name, Index, ToInternalSplineSpace(Parameter));
+	return -1;//InternalSpline.SetAttributeParameter(Name, Index, ToInternalSplineSpace(Parameter));
 }
 
 float FNewSpline::GetAttributeParameter(const FName& Name, int32 Index) const
 {
-	return FromInternalSplineSpace(InternalSpline.GetAttributeParameter(Name, Index));
+	return -1;//FromInternalSplineSpace(InternalSpline.GetAttributeParameter(Name, Index));
 }
 
 /** FLegacySpline Definition */
@@ -347,8 +347,8 @@ public:
 	FVector EvaluateDerivative(float Param) const;
 	FQuat EvaluateRotation(float Param) const;
 	FVector EvaluateScale(float Param) const;
-	float FindNearest(const FVector& InLocation) const;
-	float FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex) const;
+	float FindNearest(const FVector& InLocation, float& OutSquaredDist) const;
+	float FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex, float& OutSquaredDist) const;
 	
 	/* Misc Interface */
 	
@@ -741,50 +741,50 @@ FVector FSpline::EvaluateScale(float Param) const
 
 bool FSpline::HasAttributeChannel(FName AttributeName) const
 {
-	if (NewData)
-	{
-		return NewData->HasAttributeChannel(AttributeName);
-	}
+	// if (NewData)
+	// {
+	// 	return NewData->HasAttributeChannel(AttributeName);
+	// }
 
 	return false;
 }
 
 int32 FSpline::NumAttributeValues(FName AttributeName) const
 {
-	if (NewData)
-	{
-		return NewData->NumAttributeValues(AttributeName);
-	}
+	// if (NewData)
+	// {
+	// 	return NewData->NumAttributeValues(AttributeName);
+	// }
 
 	return 0;
 }
 
 float FSpline::GetAttributeParameter(int32 Index, const FName& Name) const
 {
-	if (NewData)
-	{
-		return NewData->GetAttributeParameter(Name, Index);
-	}
+	// if (NewData)
+	// {
+	// 	return NewData->GetAttributeParameter(Name, Index);
+	// }
 
 	return 0.f;
 }
 
 int32 FSpline::SetAttributeParameter(int32 Index, float Parameter, const FName& Name)
 {
-	if (NewData)
-	{
-		return NewData->SetAttributeParameter(Name, Index, Parameter);
-	}
+	// if (NewData)
+	// {
+	// 	return NewData->SetAttributeParameter(Name, Index, Parameter);
+	// }
 	return Index;
 }
 
 template<typename T>
 T FSpline::GetAttributeValue(int32 Index, const FName& Name) const
 {
-	if (NewData)
-	{
-		return NewData->GetAttributeValue<T>(Name, Index);
-	}
+	// if (NewData)
+	// {
+	// 	return NewData->GetAttributeValue<T>(Name, Index);
+	// }
 	
 	return T();
 }
@@ -794,10 +794,10 @@ template ENGINE_API FVector FSpline::GetAttributeValue<FVector>(int32 Index, con
 template<typename T>
 void FSpline::SetAttributeValue(int32 Index, const T& Value, const FName& Name)
 {
-	if (NewData)
-	{
-		NewData->SetAttributeValue<T>(Name, Index, Value);
-	}
+	// if (NewData)
+	// {
+	// 	NewData->SetAttributeValue<T>(Name, Index, Value);
+	// }
 }
 template ENGINE_API void FSpline::SetAttributeValue<float>(int32 Index, const float& Value, const FName& Name);
 template ENGINE_API void FSpline::SetAttributeValue<FVector>(int32 Index, const FVector& Value, const FName& Name);
@@ -806,10 +806,10 @@ template ENGINE_API void FSpline::SetAttributeValue<FVector>(int32 Index, const 
 template<typename T>
 bool FSpline::CreateAttributeChannel(FName AttributeName) const
 {
-	if (NewData)
-	{
-		return NewData->CreateAttributeChannel<T>(AttributeName);
-	}
+	// if (NewData)
+	// {
+	// 	return NewData->CreateAttributeChannel<T>(AttributeName);
+	// }
 	return false;
 }
 template ENGINE_API bool FSpline::CreateAttributeChannel<float>(FName AttributeName) const;
@@ -818,10 +818,10 @@ template ENGINE_API bool FSpline::CreateAttributeChannel<FVector>(FName Attribut
 template<typename T>
 int32 FSpline::AddAttributeValue(float Param, const T& Value, FName AttributeName) const
 {
-	if (NewData)
-	{
-		return NewData->AddAttributeValue(AttributeName, Value, Param);
-	}
+	// if (NewData)
+	// {
+	// 	return NewData->AddAttributeValue(AttributeName, Value, Param);
+	// }
 	
 	return INDEX_NONE;
 }
@@ -830,10 +830,10 @@ template ENGINE_API int32 FSpline::AddAttributeValue<FVector>(float Param, const
 
 void FSpline::RemoveAttributeValue(int32 Index, FName AttributeName)
 {
-	if (NewData)
-	{
-		NewData->RemoveAttributeValue(AttributeName, Index);
-	}
+	// if (NewData)
+	// {
+	// 	NewData->RemoveAttributeValue(AttributeName, Index);
+	// }
 }
 
 TArray<FName> FSpline::GetFloatPropertyChannels() const
@@ -868,23 +868,23 @@ T FSpline::EvaluateAttribute(float Param, FName AttributeName) const
 
 template ENGINE_API float FSpline::EvaluateAttribute<float>(float Param, FName AttributeName) const;
 template ENGINE_API FVector FSpline::EvaluateAttribute<FVector>(float Param, FName AttributeName) const;
-float FSpline::FindNearest(const FVector& InLocation) const
+float FSpline::FindNearest(const FVector& InLocation, float& OutSquaredDist) const
 {
 	switch (CurrentImplementation)
 	{
 	default: return 0.f;
-	case 1: return LegacyData->FindNearest(InLocation);
-	case 2: return NewData->FindNearest(InLocation);
+	case 1: return LegacyData->FindNearest(InLocation, OutSquaredDist);
+	case 2: return NewData->FindNearest(InLocation, OutSquaredDist);
 	}
 }
 
-float FSpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex) const
+float FSpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex, float& OutSquaredDist) const
 {
 	switch (CurrentImplementation)
 	{
 	default: return 0.f;
-	case 1: return LegacyData->FindNearestOnSegment(InLocation, SegmentIndex);
-	case 2: return NewData->FindNearestOnSegment(InLocation, SegmentIndex);
+	case 1: return LegacyData->FindNearestOnSegment(InLocation, SegmentIndex, OutSquaredDist);
+	case 2: return NewData->FindNearestOnSegment(InLocation, SegmentIndex, OutSquaredDist);
 	}
 }
 
@@ -1335,7 +1335,7 @@ bool FNewSpline::operator!=(const FNewSpline& Other) const
 
 bool FNewSpline::Serialize(FArchive& Ar)
 {
-    FTangentBezierSpline::Serialize(Ar);
+    FTangentBezierSpline3d::Serialize(Ar);
 	
     Ar << ReparamStepsPerSegment;
 	
@@ -1415,7 +1415,7 @@ float FNewSpline::GetSplineLength() const
 
 void FNewSpline::SetClosedLoop(bool bInClosedLoop)
 {
-    FTangentBezierSpline::SetClosedLoop(bInClosedLoop);
+    FTangentBezierSpline3d::SetClosedLoop(bInClosedLoop);
     UpdateSpline();
 }
 
@@ -1474,10 +1474,9 @@ void FNewSpline::AddPoint(const FSplinePoint& Point)
 	// Convert InputKey to parameter value
 	int32 BaseIndex = FMath::FloorToInt(Point.InputKey);
 	float Fraction = Point.InputKey - BaseIndex;
-	float Parameter = ConvertIndexToParameter(BaseIndex, Fraction);
-    
+	    
 	// Insert at calculated parameter
-	int32 InsertedIndex = FTangentBezierSpline::InsertPoint(Parameter, ControlPoint);
+	int32 InsertedIndex = FTangentBezierSpline3d::InsertPointAtSegmentParam(BaseIndex, Fraction, ControlPoint);
 	
 	UpdatePointAttributes(Point, InsertedIndex);
 }
@@ -1488,7 +1487,7 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 	const int32 NumPoints = GetNumPoints();
     
 	// Special case for empty spline
-	if (NumPoints == 0 || Index >= NumPoints)
+	if (NumPoints == 0 || (Index >= NumPoints && !IsClosedLoop()))
 	{
 		AppendPoint(ControlPoint);
 		UpdatePointAttributes(Point, NumPoints);
@@ -1502,10 +1501,8 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 	}
 	
 	Index = FMath::Clamp(Index, 0, GetNumPoints());
-	float SqDistance;
-	float SplineParam = FTangentBezierSpline::FindNearestOnSegment(Point.Position, Index - 1, SqDistance);
-		
-	int32 InsertedSegmentIndex = FTangentBezierSpline::InsertPoint(SplineParam, ControlPoint);
+	
+	int32 InsertedSegmentIndex = FTangentBezierSpline3d::InsertPointAtPosition(Index, ControlPoint);
 	
 	UpdatePointAttributes(Point, InsertedSegmentIndex);
 }
@@ -1538,7 +1535,7 @@ void FNewSpline::RemovePoint(int32 Index)
 		return;
 	}
 
-	FTangentBezierSpline::RemovePoint(Index);
+	FTangentBezierSpline3d::RemovePoint(Index);
     RebuildLegacyCurves();
 }
 
@@ -1702,7 +1699,7 @@ float FNewSpline::GetParameterAtIndex(int32 Index) const
 float FNewSpline::GetParameterAtDistance(float Distance) const
 {
 	const float NormalizedDistance = FMath::Clamp(Distance / FMath::Max(GetSplineLength(), UE_SMALL_NUMBER), 0.f, 1.f);
-	return FTangentBezierSpline::EvaluateAttribute<float>(LengthToParamAttrName, NormalizedDistance);
+	return FTangentBezierSpline3d::EvaluateAttribute<float>(LengthToParamAttrName, NormalizedDistance);
 }
 
 float FNewSpline::GetDistanceAtParameter(float Parameter) const
@@ -1711,27 +1708,23 @@ float FNewSpline::GetDistanceAtParameter(float Parameter) const
 	// the resulting value as if it were in internal parent space.
 	// see the todo in UpdateReparamTable
 	Parameter = ToNormalizedSpace(Parameter);
-	return FTangentBezierSpline::EvaluateAttribute<float>(ParamToLengthAttrName, Parameter);
+	return FTangentBezierSpline3d::EvaluateAttribute<float>(ParamToLengthAttrName, Parameter);
 }
 
-float FNewSpline::FindNearest(const FVector& InLocation) const
+float FNewSpline::FindNearest(const FVector& InLocation, float& OutSquaredDistance) const
 {
-	float Dummy;
-
     if (UE::Spline::GFallbackFindNearest)
     {
-    	return PositionCurve.FindNearest(InLocation, Dummy);
+    	return PositionCurve.FindNearest(InLocation, OutSquaredDistance);
     }
     else
     {
-	    return FromInternalSplineSpace(FTangentBezierSpline::FindNearest(InLocation, Dummy));
+	    return FromInternalSplineSpace(FTangentBezierSpline3d::FindNearest(InLocation, OutSquaredDistance));
     }
 }
 
-float FNewSpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex) const
+float FNewSpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex, float& OutSquaredDistance) const
 {
-	float Dummy;
-	
     if (UE::Spline::GFallbackFindNearest)
     {
         if (!PositionCurve.Points.IsValidIndex(SegmentIndex))
@@ -1739,15 +1732,15 @@ float FNewSpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentI
             return 0.f;
         }
     
-        return PositionCurve.FindNearestOnSegment(InLocation, SegmentIndex, Dummy);
+        return PositionCurve.FindNearestOnSegment(InLocation, SegmentIndex, OutSquaredDistance);
     }
     else
     {
-	   return FromInternalSplineSpace(FTangentBezierSpline::FindNearestOnSegment(InLocation, SegmentIndex, Dummy));
+	   return FromInternalSplineSpace(FTangentBezierSpline3d::FindNearestOnSegment(InLocation, SegmentIndex, OutSquaredDistance));
     }
 }
 
-FVector FNewSpline::Evaluate(float Parameter) const
+FVector FNewSpline::EvaluateImpl(float Parameter) const
 {
 	Parameter = ToInternalSplineSpace(Parameter);
     return FVector(GetPosition(Parameter));
@@ -1799,16 +1792,17 @@ float FNewSpline::ToNormalizedSpace(float Parameter) const
 
 float FNewSpline::FromInternalSplineSpace(float Parameter) const
 {
-	const float NormalizedParam = this->GetParameterRange().GetT(Parameter);
-	const float SegmentSpaceParam = NormalizedParam * GetNumSegments();
-	return SegmentSpaceParam;
+	float OutLocalParam;
+	const int32 SegmentIndex = this->FindSegmentIndex(Parameter, OutLocalParam);
+	return static_cast<float>(SegmentIndex) + OutLocalParam;
 }
-
 float FNewSpline::ToInternalSplineSpace(float Parameter) const
 {
-	const float NormalizedParam = Parameter / GetNumSegments();
-	const float InternalSpaceParam = GetParameterRange().Interpolate(NormalizedParam);
-	return InternalSpaceParam;
+	const int32 NumSegments = GetNumSegments();
+	float ClampedParam = FMath::Clamp(Parameter, 0.0f, static_cast<float>(NumSegments));
+	const int32 SegmentIndex = FMath::Min(FMath::FloorToInt(ClampedParam), NumSegments - 1);
+	const float LocalT = ClampedParam - static_cast<float>(SegmentIndex); // Parameter [0,1] within segment
+	return GetSegmentParameterRange(SegmentIndex).Interpolate(LocalT);
 }
 
 void FNewSpline::UpdateReparamTable()
@@ -1838,20 +1832,20 @@ void FNewSpline::UpdateReparamTable()
     		const float SplineParam = (static_cast<float>(SegmentIndex * ReparamStepsPerSegment + Step) / TotalSteps);
     		const float CurrentLength = OffsetLength + AccumulatedLength;
 
-    		FTangentBezierSpline::AddAttributeValue(ParamToLengthAttrName, CurrentLength, SplineParam);
+    		FTangentBezierSpline3d::AddAttributeValue(ParamToLengthAttrName, CurrentLength, SplineParam);
     	}
 
     	AccumulatedLength += GetSegmentLength(SegmentIndex, 1.0f);
     }
-    FTangentBezierSpline::AddAttributeValue(ParamToLengthAttrName, AccumulatedLength, 1.0f);
+    FTangentBezierSpline3d::AddAttributeValue(ParamToLengthAttrName, AccumulatedLength, 1.0f);
 
     // Here we get Length -> Param mapping
     for (int32 Step = 0; Step <= NumSegments * ReparamStepsPerSegment + 1; ++Step)
     {
     	const float SplineParam = FMath::Clamp(static_cast<float>(Step) / TotalSteps, 0.0f, 1.0f);
-    	const float CurrentLength = FTangentBezierSpline::EvaluateAttribute<float>(ParamToLengthAttrName, SplineParam);
+    	const float CurrentLength = FTangentBezierSpline3d::EvaluateAttribute<float>(ParamToLengthAttrName, SplineParam);
     	
-    	FTangentBezierSpline::AddAttributeValue(LengthToParamAttrName, FromNormalizedSpace(SplineParam), CurrentLength / AccumulatedLength);
+    	FTangentBezierSpline3d::AddAttributeValue(LengthToParamAttrName, FromNormalizedSpace(SplineParam), CurrentLength / AccumulatedLength);
     }
 }
 
@@ -2246,21 +2240,19 @@ FVector FLegacySpline::EvaluateScale(float Param) const
 	return ScaleCurve.Eval(Param);
 }
 
-float FLegacySpline::FindNearest(const FVector& InLocation) const
+float FLegacySpline::FindNearest(const FVector& InLocation, float& OutSquaredDist) const
 {
-	float Dummy;
-	return PositionCurve.FindNearest(InLocation, Dummy);
+	return PositionCurve.FindNearest(InLocation, OutSquaredDist);
 }
 
-float FLegacySpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex) const
+float FLegacySpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex, float& OutSquaredDist) const
 {
 	if (!PositionCurve.Points.IsValidIndex(SegmentIndex))
 	{
 		return 0.f;
 	}
 	
-	float Dummy;
-	return PositionCurve.FindNearestOnSegment(InLocation, SegmentIndex, Dummy);
+	return PositionCurve.FindNearestOnSegment(InLocation, SegmentIndex, OutSquaredDist);
 }
 
 bool FLegacySpline::Serialize(FArchive& Ar)

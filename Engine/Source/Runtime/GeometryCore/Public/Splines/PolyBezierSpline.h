@@ -9,533 +9,40 @@ namespace Geometry
 {
 namespace Spline
 {
-/**
- * Custom evaluator for PolyBezier splines.
- * Handles parameter mapping and control point selection for proper Bezier evaluation.
- */
-	
-template<typename T, int32 D>
-class TPolyBezierEvaluator : public TBSplineEvaluator<T, D, 3>
-{	
-	using ValueType = typename TChooseVectorType<T, D>::Type;
-	using Base = TBSplineEvaluator<T, D, 3>;
 
-	template<typename ScalarType, int32 Dimensions>
-	friend class TPolyBezierSpline;
-    
-public:
-    TPolyBezierEvaluator():
-        Base()
-    {
-        this->SetClampedEnds(true);
-    }
-
-	/**
-	 * Reparameterizes the spline based on the provided points and mode
-	 * @param Mode - New parameterization mode
-	 * @param Points - Array of control points to use for reparameterization
-	 * @return 
-	 */
-	bool Reparameterize(EParameterizationPolicy Mode, TArrayView<const TStorageEntry<ValueType>> Points)
-    {
-        const int32 NumValues = Points.Num();
-
-        const int32 NumKnots = this->GetExpectedNumKnots(NumValues);
-                
-        switch (Mode)
-        {
-            case EParameterizationPolicy::ChordLength:
-            case EParameterizationPolicy::Centripetal:
-        	    GenerateDistanceKnotsForBezier(Mode, Points, NumKnots);
-                break;
-            
-            case EParameterizationPolicy::Uniform:
-			default:
-                GenerateBezierKnots(NumValues);
-                break;
-                
-        }
-    	
-    	// Update parameter range
-    	this->SetParentSpaceRange(this->GetKnotRange());
-    	
-    	UE_LOG(LogSpline, Verbose, TEXT("Set Custom knot vector - Points: %d, Knots: %d, Mode: %d"),
-					   NumValues,  this->KnotVector.Num(), static_cast<int32>(Mode));
-    	for (int32 i = 0; i < this->KnotVector.Num(); ++i)
-    	{
-    		UE_LOG(LogSpline, Verbose, TEXT("  Knot[%d] = %f"), i, this->KnotVector[i]);
-    	}
-        return true;
-    }
-    
-    /**
-     * Serializes evaluator data to/from an archive
-     * @param Ar - Archive to serialize to/from
-     */
-    virtual void Serialize(FArchive& Ar) override
-    {
-        // Serialize base evaluator first
-        Base::Serialize(Ar);
-    }
-    
-    virtual TUniquePtr<TBaseEvaluator<ValueType>> Clone() const override
-    {
-        return MakeUnique<TPolyBezierEvaluator<T, D>>(*this);
-    }
-    
-    virtual int32 GetDegree() const override { return 3; }
-
-    virtual TArray<const ValueType*> FindWindow(TArrayView<const TStorageEntry<ValueType>> Entries, float Parameter) const override
-    {
-        TArray<const ValueType*> Window;
-        if (Entries.Num() < 4)  // Need at least one complete Bezier segment
-        {
-            return Window;
-        }
-       
-        // Find which segment we're in
-    	const int32 NumSegments = Entries.Num() / 4;
-
-    	// Map parameter to parent space
-        const float ParentParam = this->MapToParentSpace(Parameter);
-        const float NormalizedParam = this->GetKnotRange().GetT(ParentParam);
-        const float SegmentSpaceParam = NormalizedParam * static_cast<float>(NumSegments);
-    	const float ClampedParam = FMath::Clamp(SegmentSpaceParam, 0.0f, NumSegments);
-        int32 SegmentIndex = FMath::Min(FMath::FloorToInt(ClampedParam), static_cast<int32>(NumSegments) - 1);
-
-        if (this->IsClosedLoop())
-        {
-            // For closed loop, wrap the segment index
-            SegmentIndex = SegmentIndex % NumSegments;
-            if (SegmentIndex < 0) SegmentIndex += NumSegments;
-        }
-        
-        // Each Bezier segment has exactly 4 control points
-        const int32 BaseIndex = SegmentIndex * 4;
-        Window.Reserve(4);
-
-        if (this->IsClosedLoop())
-        {
-            // Handle wrapping for closed loop
-            const int32 NumPoints = Entries.Num();
-            auto WrapIndex = [NumPoints](int32 Index) -> int32
-            {
-                return ((Index % NumPoints) + NumPoints) % NumPoints;
-            };
-
-            Window.Add(&Entries[WrapIndex(BaseIndex)].Value);     // P0 
-            Window.Add(&Entries[WrapIndex(BaseIndex + 1)].Value); // P1
-            Window.Add(&Entries[WrapIndex(BaseIndex + 2)].Value); // P2
-            Window.Add(&Entries[WrapIndex(BaseIndex + 3)].Value); // P3
-        }
-        else
-        {
-            // Standard case - no wrapping
-            if (BaseIndex + 3 >= Entries.Num())
-            {
-                return Window;
-            }
-            Window.Add(&Entries[BaseIndex].Value);     // P0 
-            Window.Add(&Entries[BaseIndex + 1].Value); // P1
-            Window.Add(&Entries[BaseIndex + 2].Value); // P2
-            Window.Add(&Entries[BaseIndex + 3].Value); // P3
-        }
-
-        return Window;
-    }
-
-    virtual ValueType InterpolateWindow(TArrayView<const ValueType* const> Window, float Parameter) const override
-    {
-        if (Window.Num() < 4)
-        {
-            return ValueType();
-        }
-
-       	const int32 NumValues = this->GetNumValuesFromKnots();
-    	int32 NumSegments = NumValues / 4;
-
-    	// Map to parent space
-        const float ParentParam = this->MapToParentSpace(Parameter);
-        const float NormalizedParam = this->GetKnotRange().GetT(ParentParam);
-        const float SegmentSpaceParam = NormalizedParam * static_cast<float>(NumSegments);
-        // If we're at the last point exactly, just return it
-        if (SegmentSpaceParam >= static_cast<float>(NumSegments))
-        {
-            return *Window[3];  // Last control point (P3) of final Bezier segment
-        }
-    	const float ClampedParam = FMath::Clamp(SegmentSpaceParam, 0.0f, NumSegments);
-    	int32 SegmentIndex = FMath::FloorToInt(ClampedParam); 
-    	const float LocalT = ClampedParam - static_cast<float>(SegmentIndex);
-
-        // Calculate Bernstein basis functions
-        const float t = LocalT;
-        const float OneMinusT = 1.0f - t;
-        const float t2 = t * t;
-        const float OneMinusT2 = OneMinusT * OneMinusT;
-
-        // Cubic Bernstein polynomials
-        const float Basis[4] =
-        {
-            OneMinusT * OneMinusT2,     // (1-t)³
-            3.0f * t * OneMinusT2,      // 3t(1-t)²
-            3.0f * t2 * OneMinusT,      // 3t²(1-t)
-            t * t2                      // t³
-        };
-
-        return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, Basis);
-    }
-
-    /** 
-     * Evaluate nth derivative at parameter
-     * @tparam Order - The derivative order (0 = position, 1 = first derivative, etc.)
-     * @param Entries - Spline control points
-     * @param Parameter - Parameter in spline space
-     * @return nth derivative vector
-     */
-    template<int32 Order>
-    ValueType EvaluateDerivative(
-        TArrayView<const TStorageEntry<ValueType>> Entries,
-        float Parameter) const
-    {
-        // Order 0 is just regular evaluation
-	    if constexpr (Order == 0)
-	    {
-	        return InterpolateWindow(FindWindow(Entries, Parameter), Parameter);
-	    }
-	    
-		// Get window for the current parameter
-	    TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
-	    if (Window.Num() < 4)  // Need all 4 control points for a cubic Bezier
-	    {
-	        return ValueType();
-	    }
-
-    	int32 NumSegments = Entries.Num() / 4;
-    	// Map parameter to parent space
-    	const float ParentParam = this->MapToParentSpace(Parameter);
-    	const float NormalizedParam = this->GetKnotRange().GetT(ParentParam);
-    	const float SegmentSpaceParam = NormalizedParam * static_cast<float>(NumSegments);
-	    // Find segment index and local parameter
-	    const float ClampedParam = FMath::Clamp(SegmentSpaceParam, 0.0f, static_cast<float>(NumSegments));
-	    int32 SegmentIndex;
-		float LocalT;
-    	
-    	// Correctly handle exact segment boundary cases
-    	if (ClampedParam == static_cast<float>(NumSegments)) 
-    	{
-    		// If exactly at the end of the last segment
-    		LocalT = 1.0f;
-    		SegmentIndex = NumSegments - 1;
-    	}
-    	else
-    	{
-    		SegmentIndex = FMath::FloorToInt(ClampedParam);
-    		LocalT = ClampedParam - static_cast<float>(SegmentIndex);
-    	}
-		        
-	    // For PolyBezier, each segment is normalized to unit parameter space
-	    const float SegmentScale = 1.0f;
-	    
-	    // Compute the derivative with proper scaling
-	    return Math::TBezierDerivativeCalculator<ValueType, Order>::Compute(
-	        Window, LocalT, SegmentScale);
-    }
-
-	/**
-	 * Alternative implementation that leverages B-spline properties for cubic Bezier curves
-	 * A cubic Bezier curve is a B-spline of degree 3 with a specific knot vector
-	 */
-	template<int32 Order>
-	ValueType EvaluateDerivativeAsBSpline(
-		TArrayView<const TStorageEntry<ValueType>> Entries,
-		float Parameter) const
-    {
-    	// Order 0 is just regular evaluation
-    	if constexpr (Order == 0)
-    	{
-    		return InterpolateWindow(FindWindow(Entries, Parameter), Parameter);
-    	}
-
-    	// Find segment index and local parameter
-    	int32 NumSegments = Entries.Num() / 4;
-
-    	// Map parameter to parent space
-    	const float ParentParam = this->MapToParentSpace(Parameter);
-    	const float NormalizedParam = this->GetKnotRange().GetT(ParentParam);
-    	const float SegmentSpaceParam = NormalizedParam * static_cast<float>(NumSegments);
-    	
-    	const float ClampedParam = FMath::Clamp(SegmentSpaceParam, 0.0f, static_cast<float>(NumSegments));
-    	const int32 SegmentIndex = FMath::Min(FMath::FloorToInt(ClampedParam), NumSegments - 1);
-    	const float LocalT = ClampedParam - static_cast<float>(SegmentIndex); // Parameter [0,1] within segment
-    
-    	// For a cubic Bezier segment, construct the appropriate knot vector
-    	TArray<float> KnotVector;
-    	KnotVector.SetNum(8); // For a cubic B-spline with one segment
-    
-    	// Knot vector for this segment (clamped at both ends)
-    	for (int32 i = 0; i < 4; ++i)
-    		KnotVector[i] = 0.0f;  // [0,0,0,0]
-    
-    	for (int32 i = 4; i < 8; ++i)
-    		KnotVector[i] = 1.0f;  // [1,1,1,1]
-    
-    	// Get control points for this segment
-    	TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
-    
-    	// For a cubic Bezier curve represented as a B-spline, the span is always 3
-    	const int32 Span = 3;
-    
-    	// Compute the derivative using B-spline methods
-    	return Math::TBSplineDerivativeCalculator<ValueType, Order>::Compute(
-			Window, KnotVector, Span, LocalT, 3);
-    }
-	
-	/**
-	 * Helper to insert local knots for a segment boundary.
-	 * For clamped splines, internal boundaries typically should have a multiplicity equal
-	 * to the degree rather than the clamped endpoint multiplicity.
-	 * @param StartParam - Start parameter of the segment
-	 * @param EndParam - End parameter of the segment
-	 * @param NumKeys - Total number of keys in the spline
-	 */
-	void InsertLocalKnots(float StartParam, float EndParam, int32 NumKeys)
-	{
-		if (this->bClampEnds)
-		{
-			// Get parameter range to determine if these are endpoints
-			FInterval1f KnotRange = this->GetKnotRange();
-			float CachedEndKnot = KnotRange.Max;
-			// Check if StartParam is at the beginning of the knot range
-			bool bIsStartParamEndKnot = StartParam <= KnotRange.Min || StartParam >= KnotRange.Max;
-        
-			// Check if EndParam is at the end of the knot range
-			bool bIsEndParamEndKnot = EndParam <= KnotRange.Min || EndParam >= KnotRange.Max;
-        
-			// For endpoints, we want multiplicity of degree+1 for clamped splines
-			const int32 EndpointMultiplicity = this->GetDegree() + 1;
-        
-			// For internal knots, we typically want multiplicity of degree
-			const int32 InternalMultiplicity = this->GetDegree();
-
-			int32 StartMult = this->GetKnotMultiplicity(StartParam);
-			int32 DesiredStartMult = bIsStartParamEndKnot ? EndpointMultiplicity : InternalMultiplicity;
-
-			
-			if (StartMult < DesiredStartMult)
-			{
-				this->InsertKnot(StartParam, DesiredStartMult - StartMult);
-			}
-			else if (StartMult > DesiredStartMult)
-			{
-				this->RemoveKnot(StartParam, false, StartMult - DesiredStartMult);
-			}
-
-			int32 EndMult = this->GetKnotMultiplicity(EndParam);
-			int32 DesiredEndMult = bIsEndParamEndKnot ? EndpointMultiplicity : InternalMultiplicity;
-        
-			if (EndMult < DesiredEndMult)
-			{
-				this->InsertKnot(EndParam, DesiredEndMult - EndMult);
-			}
-			else if (EndMult > DesiredEndMult)
-			{
-				this->RemoveKnot(EndParam, false, EndMult - DesiredEndMult);
-			}
-		}
-		else
-		{
-			// For unclamped splines, simply insert one knot at each boundary.
-			this->InsertKnot(StartParam, 1);
-			this->InsertKnot(EndParam, 1);
-		}
-    	
-    	this->FixEndKnots(NumKeys);
-    	
-    	// Update parent space range
-    	this->SetParentSpaceRange(this->GetKnotRange());
-	}
-private:
-	
-    /**
-     * Computes chord or centripetal distances between segment endpoints (P0 to P3).
-     * Uses those distances to build a proportional knot vector with the proper multiplicities for each Bézier segment.
-     * @param Mode - Knot generation mode to use
-     * @param Points - Control points for distance-based generation
-     * @param NumKnots - Total number of knots needed
-     */
-    void GenerateDistanceKnotsForBezier(EParameterizationPolicy Mode, TArrayView<const TStorageEntry<ValueType>> Points, int32 NumKnots)
-    {
-        // For a Bezier spline, the control points don't all lie on the curve
-        // So we need to compute chord lengths between segment endpoints only
-    	int NumSegments = Points.Num() / 4;
-    	
-        TArray<float> SegmentLengths;
-        SegmentLengths.Reserve(NumSegments);
-        float TotalLength = 0.0f;
-        
-        for (int32 i = 0; i < NumSegments; ++i)
-        {
-            const int32 StartIndex = i * 4;
-            const int32 EndIndex = StartIndex + 3;
-            
-            if (EndIndex < Points.Num())
-            {
-                float Length;
-                
-                // Use appropriate distance calculation based on knot mode
-                if (Mode == EParameterizationPolicy::Centripetal)
-                {
-                    // Square root of distance for centripetal mode
-                    Length = FMath::Sqrt(static_cast<float>((Points[EndIndex].Value - Points[StartIndex].Value).Size()));
-                }
-                else // Chord length mode
-                {
-                    // Actual distance for chord length mode
-                    Length = static_cast<float>((Points[EndIndex].Value - Points[StartIndex].Value).Size());
-                }
-                
-                SegmentLengths.Add(Length);
-                TotalLength += Length;
-            }
-        }
-        
-        // Now create a knot vector that respects:
-        // 1. Bezier segment structure (knot multiplicity)
-        // 2. Proportional chord/centripetal lengths
-        
-        TArray<float> DistanceKnots;
-        DistanceKnots.SetNum(NumKnots);
-        
-        int32 CurrentKnot = 0;
-
-        // Start knots with multiplicity 4
-        for (int32 i = 0; i < 4; ++i)
-        {
-            DistanceKnots[CurrentKnot++] = 0.0f;
-        }
-        
-        // Calculate accumulated distances for internal knots
-        float AccumLength = 0.0f;
-        for (int32 i = 0; i < NumSegments - 1; ++i) // -1 because we don't need knots at the very end
-        {
-            if (i < SegmentLengths.Num())
-            {
-                AccumLength += SegmentLengths[i];
-                
-                // Use normalized accumulated length as the knot value
-                const float t = AccumLength;/*TotalLength > UE_SMALL_NUMBER ? 
-                    (AccumLength / TotalLength) * static_cast<float>(NumSegments) : // Scale to match segment count
-                    static_cast<float>(i + 1);										// Fallback to uniform if total length ~ 0*/
-                
-                // Interior knots at segment boundaries with multiplicity 3
-                for (int32 j = 0; j < 3; ++j)
-                {
-                    DistanceKnots[CurrentKnot++] = t;
-                }
-            }
-        }
-
-        // End knots with multiplicity 4
-        // const float EndKnot = static_cast<float>(NumSegments);
-    	const float EndKnot = AccumLength + (SegmentLengths.Num() > 0 ? SegmentLengths.Last() : 0.0f);
-        while (CurrentKnot < NumKnots)
-        {
-            DistanceKnots[CurrentKnot++] = EndKnot;
-        }
-
-        // Set the knot vector
-        this->KnotVector = DistanceKnots;
-    }
-
-    /**
-     * Generates a standard Bezier-compatible knot vector
-     */
-    void GenerateBezierKnots(int32 NumValues)
-    {
-    	int32 NumSegments = NumValues / 4;
-        // For Bezier curves:
-        // - Each segment has degree 3
-        // - For closed loop, we need n + 2*p + 1 knots where:
-        //   n = number of control points
-        //   p = degree (3 for cubic Bezier)
-        const int32 NumKnots = this->GetExpectedNumKnots(NumValues);             // normal case: n + p + 1 where p = 3
-        
-        // Set up knot vector with multiple knots at segment boundaries
-        TArray<float> BezierKnots;
-        BezierKnots.SetNum(NumKnots);
-        
-        int32 CurrentKnot = 0;
-
-        // Start knots with multiplicity 4
-        for (int32 i = 0; i < 4; ++i)
-        {
-            BezierKnots[CurrentKnot++] = 0.0f;
-        }
-
-        // For closed loop, add an extra segment to connect back to start
-        const int32 NumSegmentsToProcess = this->IsClosedLoop() ? (NumSegments + 1) : NumSegments;
-
-        // Interior knots at segment boundaries with multiplicity 3
-        for (int32 i = 1; i < NumSegmentsToProcess; ++i)
-        {
-            const float t = static_cast<float>(i);
-            for (int32 j = 0; j < 3; ++j)
-            {
-                BezierKnots[CurrentKnot++] = t;
-            }
-        }
-
-        // End knots with multiplicity 4
-        const float EndKnot = static_cast<float>(NumSegmentsToProcess);
-        while (CurrentKnot < NumKnots)
-        {
-            BezierKnots[CurrentKnot++] = EndKnot;
-        }
-
-        // Set the knot vector
-        this->KnotVector = BezierKnots;
-    }
-};
-
-/**
- * A PolyBezier spline that represents a sequence of connected cubic Bezier curves.
- * Uses composition with BSpline and custom evaluator for implementation.
- */
-template<typename ScalarType, int32 Dimensions>
-class TPolyBezierSpline: public TSplineBase<ScalarType, Dimensions, TPolyBezierEvaluator<ScalarType, Dimensions>>
+/* Augments B-Spline interface */
+template<typename VALUETYPE>
+class TPolyBezierSpline :
+	public TBSpline<VALUETYPE, 3>,
+	private TSelfRegisteringSpline<TPolyBezierSpline<VALUETYPE>, VALUETYPE>
 {
 public:
-    using ValueType = typename TChooseVectorType<ScalarType, Dimensions>::Type;
-    using FEvaluator = TPolyBezierEvaluator<ScalarType, Dimensions>;
-    using Base = TSplineBase<ScalarType, Dimensions, TPolyBezierEvaluator<ScalarType, Dimensions>>;
+	typedef typename TBSpline<VALUETYPE, 3>::ValueType ValueType;
+	using Base = TBSpline<VALUETYPE, 3>;
 
-	/**
-	 * Primary constructor that requires a cubic Bezier segment 
-	 */
+	// Generate compile-time type ID for PolyBezier
+	DECLARE_SPLINE_TYPE_ID(
+		TEXT("PolyBezier"),
+		*TSplineValueTypeTraits<VALUETYPE>::Name.ToString()
+	);
+	
+    TPolyBezierSpline() = default;
+    virtual ~TPolyBezierSpline() override = default;
+	
 	TPolyBezierSpline(
 		const ValueType& P0, 
 		const ValueType& P1, 
 		const ValueType& P2, 
 		const ValueType& P3,
 		EParameterizationPolicy Parameterization = EParameterizationPolicy::Uniform)
-	: Base(MakeUnique<TPolyBezierEvaluator<ScalarType, Dimensions>>())
+	: Base()
 	{
 		// Add the initial segment
-		AddBezierSegmentInternal(P0, P1, P2, P3, 0, Parameterization);
-		Reparameterize(Parameterization);
+		AddBezierSegmentInternal( 0, P0, P1, P2, P3, Parameterization);
+		TPolyBezierSpline<VALUETYPE>::Reparameterize(Parameterization);
 	}
 
-	// Default constructor used for serialization
-    TPolyBezierSpline()
-    	: Base(MakeUnique<TPolyBezierEvaluator<ScalarType, Dimensions>>())
-    {
-        
-    }
-    
-    // Virtual destructor
-    virtual ~TPolyBezierSpline() = default;
-
-	/**
+    /**
 	 * Factory method to create an empty spline with a default segment 
 	 */
 	static TPolyBezierSpline CreateDefault()
@@ -551,7 +58,7 @@ public:
 
 	// Static factory methods for common shapes    
     // Create a straight line between two points
-    static TPolyBezierSpline<ScalarType, Dimensions> CreateLine(
+    static TPolyBezierSpline<ValueType> CreateLine(
         const ValueType& Start, 
         const ValueType& End)
     {
@@ -563,13 +70,13 @@ public:
         ValueType P1 = Start + Direction * 0.33f;
         ValueType P2 = Start + Direction * 0.66f;
         
-        TPolyBezierSpline<ScalarType, Dimensions> Result(P0, P1, P2, P3);
+        TPolyBezierSpline<ValueType> Result(P0, P1, P2, P3);
         Result.Reparameterize(EParameterizationPolicy::Uniform);
         return Result;
     }
     
     // Create a circular arc with given center, radius, and angle range
-    static TPolyBezierSpline<ScalarType, Dimensions> CreateCircleArc(
+    static TPolyBezierSpline<ValueType> CreateCircleArc(
         const ValueType& Center,
         float Radius,
         float StartAngle,
@@ -604,7 +111,7 @@ public:
            
            for (int32 i = 0; i <= NumSegments; i++)
            {
-               ScalarType Angle = StartAngle + (static_cast<float>(i) * AnglePerSegment);
+               float Angle = StartAngle + (static_cast<float>(i) * AnglePerSegment);
                Points[i] = Center + ValueType(
                    Radius * FMath::Cos(Angle),
                    Radius * FMath::Sin(Angle),
@@ -624,15 +131,15 @@ public:
            ValueType Perp3 = ValueType(-Dir3.Y, Dir3.X, 0);
            
            // Calculate precise tangent scale
-           ScalarType TangentScale = Radius * (ScalarType(4.0)/ScalarType(3.0)) * 
-                                    FMath::Tan(AnglePerSegment / ScalarType(4.0));
+           float TangentScale = Radius * (4.0f / 3.0f) * 
+                                    FMath::Tan(AnglePerSegment / 4.0f);
            
            // Create control points with exact perpendicular tangents
            ValueType P1 = P0 + Perp0 * TangentScale;
            ValueType P2 = P3 - Perp3 * TangentScale;
            
            // Create spline with first segment
-           TPolyBezierSpline<ScalarType, Dimensions> Result(P0, P1, P2, P3);
+           TPolyBezierSpline<ValueType> Result(P0, P1, P2, P3);
            
            // Add remaining segments with carefully calculated control points
            for (int32 i = 1; i < NumSegments; i++)
@@ -657,7 +164,7 @@ public:
     }
     
     // Create a complete circle
-    static TPolyBezierSpline<ScalarType, Dimensions> CreateCircle(
+    static TPolyBezierSpline<ValueType> CreateCircle(
         const ValueType& Center,
         float Radius,
         int32 NumSegments = 4)
@@ -666,7 +173,7 @@ public:
 		NumSegments = FMath::Max(4, NumSegments);
     
 		// Create a full circle arc (0 to 2π)
-		TPolyBezierSpline<ScalarType, Dimensions> Result = 
+		TPolyBezierSpline<ValueType> Result = 
 			CreateCircleArc(Center, Radius, 0.0f, 2.0f * UE_PI, NumSegments);
     
 		// Set as closed loop
@@ -677,7 +184,7 @@ public:
     }
     
     // Create an ellipse with X and Y radii
-    static TPolyBezierSpline<ScalarType, Dimensions> CreateEllipse(
+    static TPolyBezierSpline<ValueType> CreateEllipse(
         const ValueType& Center,
         float RadiusX,
         float RadiusY,
@@ -712,7 +219,7 @@ public:
 	    ValueType P2 = P3 - Tangent3;
 	    
 	    // Create the spline with the first segment
-	    TPolyBezierSpline<ScalarType, Dimensions> Result(P0, P1, P2, P3);
+	    TPolyBezierSpline<ValueType> Result(P0, P1, P2, P3);
 	    
 	    // Add remaining segments
 	    for (int32 i = 1; i < NumSegments; ++i)
@@ -746,15 +253,138 @@ public:
         return Result;
     }
 
+	// ISplineInterface Implementation
+	virtual void Clear() override { Base::Clear(); }
+	virtual TUniquePtr<ISplineInterface> Clone() const override
+    {
+        TUniquePtr<TPolyBezierSpline<VALUETYPE>> Clone = MakeUnique<TPolyBezierSpline<VALUETYPE>>();
+        
+        // Copy base class members
+        Clone->Values = this->Values;
+        Clone->Knots = this->Knots;
+        Clone->bIsClosedLoop = this->bIsClosedLoop;
+        Clone->bClampEnds = this->bClampEnds;
+        Clone->bEnableKnotUpdates = this->bEnableKnotUpdates;
+        
+        // Copy infinity modes
+        Clone->PreInfinityMode = this->PreInfinityMode;
+        Clone->PostInfinityMode = this->PostInfinityMode;
+        
+        return Clone;
+    }
+	
+    float FindNearestOnSegment(const ValueType& Point, int32 SegmentIndex, float& OutSquaredDistance) const
+    {
+    	if (!IsValidSegmentIndex(SegmentIndex))
+    	{
+    		OutSquaredDistance = TNumericLimits<float>::Max();
+    		return 0.0f;
+    	}
+
+    	// Get Bezier control points for this segment
+    	TArray<ValueType> Coeffs;
+    	Coeffs.SetNum(4);
+    	const int32 BaseIndex = SegmentIndex * 4;
+        
+    	// Get the control points
+    	const ValueType& P0 = Base::GetValue(BaseIndex);
+    	const ValueType& P1 = Base::GetValue(BaseIndex + 1);
+    	const ValueType& P2 = Base::GetValue(BaseIndex + 2);
+    	const ValueType& P3 = Base::GetValue(BaseIndex + 3);
+
+    	// Setup coefficients in standard Bezier polynomial form relative to test point
+    	Coeffs[0] = P0 - Point;                    // constant term
+    	Coeffs[1] = 3 * (P1 - P0);                 // linear coefficient
+    	Coeffs[2] = 3 * (P2 - 2*P1 + P0);          // quadratic coefficient  
+    	Coeffs[3] = P3 - 3*P2 + 3*P1 - P0;         // cubic coefficient
+
+    	float LocalT = Math::FindNearestPoint_Cubic(Coeffs, 0.0f, 1.0f, OutSquaredDistance);
+    	// Get the actual parameter bounds for this segment from the knot vector
+		
+    	float SplineParam = MapLocalSegmentParameterToGlobal(SegmentIndex, LocalT);
+    
+    	return SplineParam;
+	}
+	virtual float FindNearest(const ValueType& Point, float& OutSquaredDistance) const override
+	{
+    	float BestDistSq = TNumericLimits<float>::Max();
+    	float BestParam = 0.0f;
+
+    	const int32 NumSegments = Base::NumKeys() / 4;
+    	for (int32 i = 0; i < NumSegments; ++i)
+    	{
+    		float SegmentDistSq;
+    		const float SplineParam = FindNearestOnSegment(Point, i, SegmentDistSq);
+    		
+    		if (SegmentDistSq < BestDistSq)
+    		{
+    			BestDistSq = SegmentDistSq;
+    			BestParam = SplineParam;
+    		}
+    	}
+
+    	OutSquaredDistance = BestDistSq;
+    	
+    	return BestParam;
+	}
+
+	// Evaluator methods
+	static int32 GetDegree() { return 3; }
+
+    /** 
+     * Evaluate nth derivative at parameter
+     * @tparam Order - The derivative order (0 = position, 1 = first derivative, etc.)
+     * @param Parameter - Parameter in spline space
+     * @return nth derivative vector
+     */
+    template<int32 Order>
+    ValueType EvaluateDerivative(float Parameter) const
+    {
+        // Order 0 is just regular evaluation
+	    if constexpr (Order == 0)
+	    {
+	        return InterpolateWindow(FindWindow(Parameter), Parameter);
+	    }
+    
+    	// Convert global parameter to segment information
+    	int32 SegmentIndex;
+    	float LocalT;
+    	bool bValidSegment = MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
+    
+		
+		// Get window for the current parameter
+	    TArray<const ValueType*> Window = FindWindow(Parameter);
+	    if (Window.Num() < 4)  // Need all 4 control points for a cubic Bezier
+	    {
+	        return ValueType();
+	    }
+
+    	int32 NumSegments = GetNumSegments();
+    	// Map parameter to parent space
+    	
+	    // For PolyBezier, each segment is normalized to unit parameter space
+        constexpr float SegmentScale = 1.0f;
+	    
+	    // Compute the derivative with proper scaling
+	    return Math::TBezierDerivativeCalculator<ValueType, Order>::Compute(
+	        Window, LocalT, SegmentScale);
+    }
+
+	/**
+	 * MANIPULATION METHODS
+	 */
+
 	/**
 	 * Replaces all control points in the spline with the provided points.
 	 * For a cubic Bezier spline, the number of points must be a multiple of 4 (or 4N-1 for open splines).
 	 * 
 	 * @param Points - Array of new control points
-	 * @param ParameterizationPolicy - How to distribute parameters for the new segments
+	 * @param ParameterizationPolicy - How to distribute Knots for the new segments
 	 * @return True if the points were successfully set
 	 */
-	bool SetControlPoints(const TArray<ValueType>& Points, EParameterizationPolicy ParameterizationPolicy)
+	bool SetControlPoints(
+		const TArray<ValueType>& Points,
+		EParameterizationPolicy ParameterizationPolicy)
 	{
 	    const int32 NumPoints = Points.Num();
     
@@ -766,9 +396,8 @@ public:
 	    }
 	    
 	    // Clear existing points
-	    this->Clear();
-	    
-	    const bool bIsClosedLoop = this->IsClosedLoop();
+	    Clear();
+	    const bool bIsClosedLoop = Base::IsClosedLoop();
 	    
 	    // For cubic Bezier curves, points come in groups of 4:
 	    // P0 (start), P1 (control), P2 (control), P3 (end)
@@ -805,12 +434,12 @@ public:
 	        if (SegmentIndex == 0)
 	        {
 	            // For the first segment, use AddBezierSegmentInternal
-	            this->AddBezierSegmentInternal(P0, P1, P2, P3, 0.0f, ParameterizationPolicy);
+	            this->AddBezierSegmentInternal(0, P0, P1, P2, P3, ParameterizationPolicy);
 	        }
 	        else
 	        {
 	            // For subsequent segments, check if P0 matches the last point of the previous segment
-	            ValueType LastPoint = this->GetValueAt(this->GetNumKeys() - 1);
+	            ValueType LastPoint = Base::GetValue(Base::NumKeys() - 1);
 	            
 	            if ((P0 - LastPoint).SizeSquared() < UE_KINDA_SMALL_NUMBER)
 	            {
@@ -819,9 +448,10 @@ public:
 	            }
 	            else
 	            {
+	            	
 	                // Points don't match, use AddBezierSegmentInternal with appropriately computed parameter
-	                float StartParam = this->GetParameterAt(this->GetNumKeys() - 1);
-	                this->AddBezierSegmentInternal(P0, P1, P2, P3, StartParam, ParameterizationPolicy);
+	                float StartParam = GetParameterAtIndex(NumPoints - 1);
+	            	this->AddBezierSegmentInternal(NumSegments, P0, P1, P2, P3, ParameterizationPolicy, StartParam);
 	            }
 	        }
 	    }
@@ -830,8 +460,8 @@ public:
 	    if (bIsClosedLoop)
 	    {
 	        // If we're supposed to be a closed loop, make sure the last point connects to the first
-	        ValueType FirstPoint = this->GetValueAt(0);
-	        ValueType LastPoint = this->GetValueAt(this->GetNumKeys() - 1);
+	        ValueType FirstPoint = Base::GetValue(0);
+	        ValueType LastPoint = Base::GetValue(Base::NumKeys() - 1);
 	        
 	        // If not already a closed loop, add a segment to close it
 	        if ((LastPoint - FirstPoint).SizeSquared() > UE_KINDA_SMALL_NUMBER && NumSegments > 0)
@@ -857,15 +487,15 @@ public:
 	            this->AppendBezierSegment(P1, P2, FirstPoint, ParameterizationPolicy);
 	        }
 	        
-	        this->SetClosedLoop(true);
+	        Base::SetClosedLoop(true);
 	    }
 	    else
 	    {
-	        this->SetClosedLoop(false);
+	        Base::SetClosedLoop(false);
 	    }
 	    
 	    // Reparameterize for consistent parameter distribution
-	    this->Reparameterize(ParameterizationPolicy);
+	    Reparameterize(ParameterizationPolicy);
 	    
 	    return true;
 	}
@@ -873,12 +503,16 @@ public:
 	/**
 	 * Adds multiple Bezier segments to the spline.
 	 * 
+	 * @param Storage - Storage to add the segments to
 	 * @param Points - Array of control points defining the new segments
 	 * @param bAppend - If true, append to the end of spline; if false, prepend to the beginning
-	 * @param ParameterizationPolicy - How to distribute parameters for the new segments
+	 * @param ParameterizationPolicy - How to distribute Knots for the new segments
 	 * @return True if the segments were successfully added
 	 */
-	bool AddBezierSegments(const TArray<ValueType>& Points, bool bAppend, EParameterizationPolicy ParameterizationPolicy)
+	bool AddBezierSegments(
+		const TArray<ValueType>& Points,
+		bool bAppend,
+		EParameterizationPolicy ParameterizationPolicy)
 	{
 	    const int32 NumPoints = Points.Num();
 	    
@@ -890,7 +524,7 @@ public:
 		}
 	    
 	    // If the spline is currently empty (even though it shouldn't be according to design), this is equivalent to SetControlPoints
-	    if (this->GetNumKeys() == 0)
+	    if (this->Base::NumKeys() == 0)
 	    {
 	        return SetControlPoints(Points, ParameterizationPolicy);
 	    }
@@ -920,7 +554,7 @@ public:
 	    {
 	        // First point of new segments should match the last point of existing spline
 	        const ValueType& FirstNewPoint = Points[0];
-	        const ValueType& LastExistingPoint = this->GetValueAt(this->GetNumKeys() - 1);
+	        const ValueType& LastExistingPoint = this->Base::GetValue(this->Base::NumKeys() - 1);
 	        
 	        // Check if the connection point is reasonably close
 	        constexpr double ConnectionTolerance = 1e-4;
@@ -936,7 +570,7 @@ public:
 	    {
 	        // Last point of new segments should match the first point of existing spline
 	        const ValueType& LastNewPoint = Points.Last();
-	        const ValueType& FirstExistingPoint = this->GetValueAt(0);
+	        const ValueType& FirstExistingPoint = this->Base::GetValue(0);
 	        
 	        // Check if the connection point is reasonably close
 	        constexpr double ConnectionTolerance = 1e-4;
@@ -991,7 +625,7 @@ public:
 	    }
 	    
 	    // Reparameterize the spline to ensure consistent parameterization
-	    this->Reparameterize(ParameterizationPolicy);
+    	Reparameterize(ParameterizationPolicy);
 	    
 	    return true;
 	}
@@ -1002,7 +636,7 @@ public:
      * @param P1 First control point
      * @param P2 Second control point
      * @param P3 End point
-     * @param ParameterizationPolicy How to distribute parameters
+     * @param ParameterizationPolicy How to distribute Knots
      * @return Index of the new segment
      */
     int32 AppendBezierSegment(
@@ -1012,11 +646,11 @@ public:
         EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
     {
 		// Get P0 from the last point of the previous segment
-		ValueType P0 = Base::GetValueAt(Base::GetNumKeys() - 1);
-		float StartParam = Base::GetParameterAt(Base::GetNumKeys() - 1);
-		
+		ValueType P0 = Base::GetValue(Base::NumKeys() - 1);
+		FInterval1f ParameterRange = GetParameterSpace();
+		int32 NumSegments = Base::NumKeys() / 4;
 		// Add segment with append behavior
-		return AddBezierSegmentInternal(P0, P1, P2, P3, StartParam, ParameterizationPolicy);
+		return AddBezierSegmentInternal(NumSegments, P0, P1, P2, P3, ParameterizationPolicy, ParameterRange.Max);
     }
 
     /**
@@ -1026,7 +660,7 @@ public:
      * @param P0 First control point
      * @param P1 Second control point
      * @param P2 Third control point
-     * @param ParameterizationPolicy How to distribute parameters
+     * @param ParameterizationPolicy How to distribute Knots
      * @return Index of the new segment
      */
     int32 PrependBezierSegment(
@@ -1036,26 +670,84 @@ public:
 		EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
 	{
 		// Get P3 from the first point of the existing spline
-		ValueType P3 = Base::GetValueAt(0);
+		ValueType P3 = Base::GetValue(0);
 		// Get current parameter range start
 		
-		FInterval1f ParameterRange = this->GetParameterRange();
-    
-		// Use a parameter just before the current start to trigger prepend behavior
-		float PrependParam = ParameterRange.Min - 0.1f;
-    
+		FInterval1f ParameterRange = GetParameterSpace();
+  //   
 		// Add segment with prepend behavior
-		return AddBezierSegmentInternal(P0, P1, P2, P3, PrependParam, ParameterizationPolicy, ParameterRange.Min);
+		return AddBezierSegmentInternal(0, P0, P1, P2, P3, ParameterizationPolicy, TOptional<float>(),ParameterRange.Min);
 	}
 
+	/**
+	 * Inserts a point at the closest location on a segment to the given position.
+	 * 
+	 * @param SegmentIndex Index of the segment to split
+	 * @param Position Position for the new point
+	 * @param ParameterizationPolicy How to distribute Knots
+	 * @return The index of the newly created point
+	 */
+	int32 InsertPointAtPosition(
+		int32 SegmentIndex,
+		const ValueType& Position,
+		EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
+	{
+		// Find the closest point on the segment to the given position
+		float SquaredDistance;
+		float LocalT = FindLocalParameterNearestToPosition(SegmentIndex, Position, SquaredDistance);
+            
+		// Insert at that local parameter
+		return this->InsertPointAtSegmentParam(SegmentIndex, LocalT, Position, ParameterizationPolicy);
+	}
+
+	/**
+	 * Inserts a point at a specific segment with local parameter.
+	 * This splits the segment at the specified location and places the new point
+	 * at the provided position, which may change the spline shape.
+	 * 
+	 * @param SegmentIndex Index of the segment to split
+	 * @param LocalT Local parameter [0,1] within the segment
+	 * @param Position Position for the new point
+	 * @param ParameterizationPolicy How to distribute Knots
+	 * @return The index of the newly created point
+	 */
+	int32 InsertPointAtSegmentParam(
+	    int32 SegmentIndex,
+	    float LocalT,
+	    const ValueType& Position,
+	    EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
+	{
+    	int32 NumSegments = Base::NumKeys() / 4;
+	    // Validate inputs
+	    if (NumSegments == 0)
+	    {
+	        // Special case for empty spline
+	        int32 NewPointIndex;
+	        if (InitializeFirstSegment(0.0f, Position, NewPointIndex))
+	            return NewPointIndex;
+	    }
+	    
+	    SegmentIndex = FMath::Clamp(SegmentIndex, 0, NumSegments - 1);
+	    LocalT = FMath::Clamp(LocalT, 0.0f, 1.0f);
+	    
+	    // Get the segment's parameter range
+	    FInterval1f SegmentRange = GetSegmentParameterRange(SegmentIndex);
+	    
+	    // Convert local parameter to global parameter
+	    float Parameter = SegmentRange.Min + LocalT * (SegmentRange.Max - SegmentRange.Min);
+	    
+	    return InsertPoint(Parameter, Position, ParameterizationPolicy);
+	}
+		
 	/**
 	 * Inserts a point at the specified parameter along the spline.
 	 * This splits the segment at the parameter value and places the new point
 	 * at the specified position, which may change the spline shape.
 	 * 
+	 * @param Storage - Storage to add the point to
 	 * @param Parameter Parameter value where to split the spline
 	 * @param Position Position for the new point (doesn't need to be on the original curve)
-	 * @param ParameterizationPolicy How to distribute parameters
+	 * @param ParameterizationPolicy How to distribute Knots
 	 * @return The index of the newly created point
 	 */
     int32 InsertPoint(
@@ -1065,13 +757,26 @@ public:
     {
 		int32 NewPointIndex;
 		if (InitializeFirstSegment(Parameter, Position, NewPointIndex)) return NewPointIndex;
-		
+ 
         // Find segment to split
-        const int32 NumSegments = GetNumSegments();
-        
-        FInterval1f ParameterRange = this->GetParameterRange();
+        const int32 NumSegments = Base::NumKeys() / 4;
+		// Cast to proper parameterization type
 		
-		// Handle out-of-range parameters
+        FInterval1f ParameterRange = GetParameterSpace();
+		int32 SegmentIndex;
+		float LocalT;
+		MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
+		const int32 BaseIndex = SegmentIndex * 4;
+		ValueType P0 = Base::GetValue(BaseIndex);
+		
+		if (P0 == Position)
+		{
+			UE_LOG(LogSpline, Warning, TEXT("Trying to insert duplicate control point."));
+			// No need to split, just return the index of the existing point
+			return BaseIndex;
+		}
+		
+		// Handle out-of-range Knots
 		if (Parameter <= ParameterRange.Min)
 		{
 			// Prepend
@@ -1082,20 +787,11 @@ public:
 		{
 			return AppendPoint(Position, ParameterizationPolicy);
 		}
-
-		const float NormalizedParam = ParameterRange.GetT(Parameter);
-		const float SegmentSpaceParam = NormalizedParam * static_cast<float>(NumSegments);
-    	const float ClampedParam = FMath::Clamp(SegmentSpaceParam, 0.0f, static_cast<float>(NumSegments));
-    	const int32 SegmentIndex = FMath::Min(FMath::FloorToInt(ClampedParam), NumSegments - 1);
-    	const float LocalT = ClampedParam - static_cast<float>(SegmentIndex); // Parameter [0,1] within segment
-    	
-        // Get the control points of the segment to split
-        const int32 BaseIndex = SegmentIndex * 4;
-        ValueType P0 = Base::GetValueAt(BaseIndex);
-        ValueType P1 = Base::GetValueAt(BaseIndex + 1);
-        ValueType P2 = Base::GetValueAt(BaseIndex + 2);
-        ValueType P3 = Base::GetValueAt(BaseIndex + 3);
-
+ 
+        ValueType P1 = Base::GetValue(BaseIndex + 1);
+        ValueType P2 = Base::GetValue(BaseIndex + 2);
+        ValueType P3 = Base::GetValue(BaseIndex + 3);
+ 
         // Use De Casteljau algorithm to split the curve
         const float t = LocalT;
         const float mt = 1.0f - t;
@@ -1111,34 +807,41 @@ public:
         ValueType R2 = P2 * mt + P3 * t;
         ValueType R3 = P3;
         
-        float OriginalStartParam = Base::GetParameterAt(BaseIndex);
-        float OriginalEndParam = Base::GetParameterAt(BaseIndex+3);
-		float TargetSplitParam = OriginalStartParam + LocalT * (OriginalEndParam - OriginalStartParam);
+        FInterval1f SegmentRange = GetSegmentParameterRange(SegmentIndex);
+		float OriginalStartParam = SegmentRange.Min;
+		float OriginalEndParam = SegmentRange.Max;
+		float TargetSplitParam = SegmentRange.Interpolate(LocalT);//OriginalStartParam + LocalT * (OriginalEndParam - OriginalStartParam);
     
 		// Instead of removing the original segment, let's directly insert a knot with multiplicity 3
 		// at the split point, which is the proper structure for an internal Bezier junction
-		this->GetEvaluator().InsertKnot(TargetSplitParam, 3);
-    
+		//this->InsertKnot(TargetSplitParam, 3);
+		Base::SetEnableKnotUpdates(false);
 		// Now we can safely remove the control points
 		// We're not touching the knot structure anymore - just the control points
 		for (int32 i = 0; i < 4; ++i)
 		{
 			Base::RemoveValue(BaseIndex);
 		}
+		Base::RemoveKnotsCompletely(OriginalEndParam, GetExpectedNumKnots());
 		
         // Add the two new segments using the policy
-        AddBezierSegmentInternal(Q0, Q1, Q2, Q3, OriginalStartParam, ParameterizationPolicy, TargetSplitParam);
-		return AddBezierSegmentInternal(R0, R1, R2, R3, TargetSplitParam, ParameterizationPolicy, OriginalEndParam);
+        AddBezierSegmentInternal(SegmentIndex, Q0, Q1, Q2, Q3, ParameterizationPolicy, OriginalStartParam, TargetSplitParam);
+		int32 IndexToReturn = AddBezierSegmentInternal(SegmentIndex + 1, R0, R1, R2, R3, ParameterizationPolicy, TargetSplitParam, OriginalEndParam);
+
+		Base::SetEnableKnotUpdates(true);
+		return IndexToReturn;
     }
 
+	
     /**
      * Inserts a Bezier segment at the specified parameter
      * 
+     * @param ValuesChannel - Channel to add the segment to
      * @param Parameter Parameter value where to insert the segment (Spline Space)
      * @param P1 First control point
      * @param P2 Second control point
      * @param P3 End point
-     * @param ParameterizationPolicy How to distribute parameters
+     * @param ParameterizationPolicy How to distribute Knots
      * @return Index of the new segment
      */
     int32 InsertBezierSegment(
@@ -1148,7 +851,7 @@ public:
         const ValueType& P3, 
         EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
     {
-		FInterval1f ParameterRange = this->GetParameterRange();
+		FInterval1f ParameterRange = GetParameterSpace();
         // Handle edge cases
         if (Parameter >= ParameterRange.Max)
         {
@@ -1163,530 +866,64 @@ public:
         }
         
         // Normal case - insert at parameter
-        const int32 NumSegments = GetNumSegments();
+        const int32 NumSegments = Base::NumKeys() / 4;
         
         // Find which segment contains this parameter
-        const float SegmentLength = 1.0f / NumSegments;
-        const int32 SegmentIndex = FMath::Min(FMath::FloorToInt(Parameter / SegmentLength), NumSegments - 1);
-        const float LocalParam = (Parameter - SegmentIndex * SegmentLength) / SegmentLength;
+		int32 SegmentIndex;
+		float LocalParam;
+		MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalParam);
         
         // Evaluate position at the parameter
-        ValueType PositionAtParam = this->Evaluate(Parameter);
+        ValueType PositionAtParam = Base::Evaluate(Parameter);
         
         // Use the InsertPoint method to split the curve at the parameter
-        int32 PointIndex = InsertPoint(Parameter, PositionAtParam, ParameterizationPolicy);
+        int32 PointIndex = InsertPointAtSegmentParam(SegmentIndex, LocalParam, PositionAtParam, ParameterizationPolicy);
         
         // Add the new segment from the inserted point
-        int32 Result = AddBezierSegmentInternal(PositionAtParam, P1, P2, P3, Parameter, ParameterizationPolicy);
+        int32 Result = AddBezierSegmentInternal(SegmentIndex+1, PositionAtParam, P1, P2, P3, ParameterizationPolicy, Parameter);
 
     	// Update the knot vector by inserting the new boundary.
-    	this->GetEvaluator().InsertLocalKnots(Parameter, Parameter, Base::GetNumKeys());
+    	//this->InsertLocalKnots(Parameter, Parameter, Base::NumKeys());
     	
         return Result;
     }
 
-    
-
-    /**
-     * Removes a Bezier segment from the spline
-     * Prevents removing the last segment
-     * @param SegmentIndex - Segment index to remove
-     * @return true if successfully removed
-     */
+	/**
+	* Removes a Bezier segment from the spline
+	*
+	* @param Storage - Storage to remove the segment from
+	* @param SegmentIndex - Segment index to remove
+	* @return true if successfully removed
+	*/
     bool RemoveSegment(const int32 SegmentIndex)
     {
-		// Prevent removing the last segment
-		if (GetNumSegments() <= 1)
-		{
-			UE_LOG(LogSpline, Warning, TEXT("Cannot remove the last segment from a spline"));
-			return false;
-		}
-		
-    	return RemoveSegmentInternal(SegmentIndex);
-    }
-
-    /**
-	 * Updates a single control point within a Bezier segment
-	 * @param SegmentIndex - Which cubic Bezier segment (each has 4 points)
-	 * @param PointIndex - Which point in the segment (0=P0, 1=P1, 2=P2, 3=P3)
-	 * @param NewValue - New position for the control point
-	 * @return true if successfully updated
-	 */
-    bool UpdateSegmentPoint(const int32 SegmentIndex, const int32 PointIndex, const ValueType& NewValue)
-    {
-        const int32 NumSegments = GetNumSegments();
-        if (SegmentIndex < 0 || SegmentIndex >= NumSegments ||
-            PointIndex < 0 || PointIndex > 3)
-        {
-            return false;
-        }
-
-        // Convert segment+point index to global index in spline values
-        const int32 GlobalIndex = SegmentIndex * 4 + PointIndex;
-        return Base::UpdateValue(GlobalIndex, NewValue);
-    }
-
-    /**
-     * Updates all control points of a Bezier segment at once
-     * @param SegmentIndex - Which cubic Bezier segment to update
-     * @param P0 - Start point of segment
-     * @param P1 - First control point
-     * @param P2 - Second control point
-     * @param P3 - End point of segment
-     * @return true if successfully updated
-     */
-    bool UpdateSegment(int32 SegmentIndex, const ValueType& P0, const ValueType& P1, 
-        const ValueType& P2, const ValueType& P3)
-    {
-        const int32 NumSegments = GetNumSegments();
-        if (SegmentIndex < 0 || SegmentIndex >= NumSegments)
-        {
-            return false;
-        }
-
-        const int32 BaseIndex = SegmentIndex * 4;
-        bool bSuccess = true;
-        bSuccess &= Base::UpdateValue(BaseIndex, P0);
-        bSuccess &= Base::UpdateValue(BaseIndex + 1, P1);
-        bSuccess &= Base::UpdateValue(BaseIndex + 2, P2);
-        bSuccess &= Base::UpdateValue(BaseIndex + 3, P3);
-    
-        return bSuccess;
-    }
-	
-	virtual FInterval1f GetParameterRange() const override
-	{
-		return Base::GetEvaluator().GetKnotRange();
-	}
-
-    /** Returns the number of Bezier segments in the spline */
-    virtual int32 GetNumSegments() const override
-    {
-        const int32 NumPoints = this->GetNumKeys();
-        return NumPoints/4;
-    }
-
-    /**
-     * Finds the closest point on the spline to the given point
-     * @param Point - Target point to find nearest point for
-     * @param OutSquaredDistance - Output squared distance to the nearest point
-     * @return Parameter value of the nearest point in parent space
-     */
-	virtual float FindNearest(const ValueType& Point, float& OutSquaredDistance) const override
-    {
-    	float BestDistSq = TNumericLimits<float>::Max();
-    	float BestParam = 0.0f;
-
-    	const int32 NumSegments = GetNumSegments();
-    	for (int32 i = 0; i < NumSegments; ++i)
-    	{
-    		float SegmentDistSq;
-    		const float SplineParam = FindNearestOnSegment(Point, i, SegmentDistSq);
-    		
-    		if (SegmentDistSq < BestDistSq)
-    		{
-    			BestDistSq = SegmentDistSq;
-    			BestParam = SplineParam;
-    		}
-    	}
-
-    	OutSquaredDistance = BestDistSq;
-    	
-    	return BestParam;
-    }
-	
-    /**
-     * Finds the closest point on a specific segment to the given point
-     * @param Point - Target point to find nearest point for
-     * @param SegmentIndex - Index of the segment to search
-     * @param OutSquaredDistance - Output squared distance to the nearest point
-     * @return Parameter value within spline space
-     */
-	virtual float FindNearestOnSegment(const ValueType& Point, int32 SegmentIndex, float& OutSquaredDistance) const override
-    {
-    	if (!IsValidSegmentIndex(SegmentIndex))
-    	{
-    		OutSquaredDistance = TNumericLimits<float>::Max();
-    		return 0.0f;
-    	}
-
-    	// Get Bezier control points for this segment
-    	TArray<ValueType> Coeffs;
-    	Coeffs.SetNum(4);
-    	const int32 BaseIndex = SegmentIndex * 4;
-        
-    	// Get the control points
-    	const ValueType& P0 = this->GetValueAt(BaseIndex);
-    	const ValueType& P1 = this->GetValueAt(BaseIndex + 1);
-    	const ValueType& P2 = this->GetValueAt(BaseIndex + 2);
-    	const ValueType& P3 = this->GetValueAt(BaseIndex + 3);
-
-    	// Setup coefficients in standard Bezier polynomial form relative to test point
-    	Coeffs[0] = P0 - Point;                    // constant term
-    	Coeffs[1] = 3 * (P1 - P0);                 // linear coefficient
-    	Coeffs[2] = 3 * (P2 - 2*P1 + P0);          // quadratic coefficient  
-    	Coeffs[3] = P3 - 3*P2 + 3*P1 - P0;         // cubic coefficient
-
-    	float LocalT = Math::FindNearestPoint_Cubic(Coeffs, 0.0f, 1.0f, OutSquaredDistance);
-		// Convert local [0,1] parameter to normalized spline parameter
-		const float SplineParamNormalized = (static_cast<float>(SegmentIndex) + LocalT) / static_cast<float>(GetNumSegments());
-		const float SplineParam = this->GetParameterRange().Interpolate(SplineParamNormalized);
-		return SplineParam;
-    }
-
-    /**
-     * Gets the endpoint of a segment
-     * @param SegmentIndex - Index of the segment
-     * @return The end point position
-     */
-    ValueType GetSegmentEndPoint(int32 SegmentIndex) const
-    {
-        if (!IsValidSegmentIndex(SegmentIndex))
-        {
-            return ValueType();
-        }
-        return Base::GetValueAt(SegmentIndex * 4 + 3);
-    }
-    
-    /**
-     * Checks if a segment index is valid
-     * @param Index - Index to check
-     * @return true if the index is valid
-     */
-    bool IsValidSegmentIndex(int32 Index) const
-    {
-        return Index >= 0 && Index < GetNumSegments();
-    }
-
-	/**
-	 * Reparameterizes the spline based on a new policy
-	 */
-	void Reparameterize(EParameterizationPolicy Mode = EParameterizationPolicy::Centripetal)
-    {
-		// Store current parameter range
-		FInterval1f OldRange = this->GetParameterRange();
-    
-		// Reparameterize the curve
-		this->GetEvaluator().Reparameterize(Mode, Base::Values.GetStorage().GetEntries());
-    
-		// Get new parameter range
-		FInterval1f NewRange = this->GetParameterRange();
-    
-		// Update parameter values in storage
-		this->ReparameterizeStorage(OldRange, NewRange);
-    }
-	/**
-	 * Clears all values from the spline including custom attribute channels and knot vector
-	 */
-	virtual void Clear()
-	{
-		Base::Clear();
-		this->GetEvaluator().KnotVector.Reset();
-	}
-protected:
-    virtual TSharedPtr<Base> CreateNewInstance() const override
-    {
-    	return MakeShared<TPolyBezierSpline>(CreateDefault());
-    }
-	
-	/**
-	 * Helper method to add the first segment to the spline
-	 * @param Parameter - Parameter value where to insert the point (Spline Space)
-	 * @param ControlPoint - Bezier control point to insert
-	 * @param PointIndex - Index of the newly created bezier control point
-	 * @return true if the points were added, false otherwise
-	 */
-	bool InitializeFirstSegment(float Parameter, const ValueType& ControlPoint, int32& PointIndex)
-    {
-    	if (Base::GetNumKeys() < 3)
-    	{
-    		// First point - just store it directly
-    		PointIndex = Base::AddValue(ControlPoint, Parameter);
-    		return true;
-    	}
-
-    	// Adding the fourth control point would create a segment
-    	if (Base::GetNumKeys() == 3)
-    	{
-    		const ValueType& P0 = Base::GetValueAt(0);
-    		const ValueType& P1 = Base::GetValueAt(1);
-    		const ValueType& P2 = Base::GetValueAt(2);
-    		const ValueType& P3 = ControlPoint;
-	        
-    		// Add the first segment
-    		SetControlPoints( {P0, P1, P2, P3}, EParameterizationPolicy::Centripetal);
-    		PointIndex = 3;
-    		return true;
-    	}
-    	return false;
-    }
-
-	/**
-     * Prepends a point to the spline at the beginning.
-     * The new point will be connected to the first segment.
-     * @param Position The position of the new point
-     * @param ParameterizationPolicy How to distribute parameters
-     * @return Index of the new segment
-     */
-    int32 PrependPoint(
-		const ValueType& Position,
-		EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
-	{    	
-		// Get current parameter range start
-		FInterval1f ParameterRange = this->GetParameterRange();
-    
-		// Use a parameter just before the current start
-		float PrependParam = ParameterRange.Min - 0.1f;
-    
-		// Create a control point at the beginning
-		ValueType P3 = Base::GetValueAt(0); // First point of the spline
-    
-		// Calculate reasonable auto-tangents
-		ValueType Dir = P3 - Position;
-		ValueType P1 = Position + Dir * 0.33f;
-		ValueType P2 = Position + Dir * 0.66f;
-    
-		// Add the segment by reusing existing code
-		int32 NewIndex = AddBezierSegmentInternal(Position, P1, P2, P3, PrependParam, ParameterizationPolicy, ParameterRange.Min);
-		check (NewIndex == 0);
-		return NewIndex;
-	}
-
-	/**
-	 * Appends a point to the end of the spline.
-	 * Creates a new cubic Bezier segment connecting the last point to the new point.
-	 * 
-	 * @param Position The position of the new point
-	 * @param ParameterizationPolicy How to distribute parameters
-	 * @return Index of the new segment
-	 */
-	int32 AppendPoint(const ValueType& Position, EParameterizationPolicy ParameterizationPolicy)
-	{
-		// Append - create a point at the end
-		float StartParam = Base::GetParameterAt(Base::GetNumKeys() - 1);
-		ValueType P0 = Base::GetValueAt(Base::GetNumKeys() - 1);
-        
-		// Calculate reasonable auto-tangents
-		ValueType Dir = Position - P0;
-		ValueType P1 = P0 + Dir * 0.33f;
-		ValueType P2 = P0 + Dir * 0.66f;
-        
-		// Add the segment
-		int32 NewIndex = AddBezierSegmentInternal(P0, P1, P2, Position, StartParam, ParameterizationPolicy);
-		check (NewIndex == GetNumSegments() - 1)
-		return NewIndex;
-	}
-	
-	/**
-	 * Computes an appropriate parameter for a new segment based on insertion position and parameterization policy
-	 * @param P0 Start point of the segment
-	 * @param P1 First control point
-	 * @param P2 Second control point
-	 * @param P3 End point of the segment
-	 * @param RequestedParam The requested parameter (used to determine prepend vs append)
-	 * @param ParameterizationPolicy The parameterization policy to use
-	 * @return A properly computed parameter value for the segment
-	 */
-	float ComputeNewSegmentParameter(
-	    const ValueType& P0,
-	    const ValueType& P1, 
-	    const ValueType& P2, 
-	    const ValueType& P3,
-	    float RequestedParam,
-	    EParameterizationPolicy ParameterizationPolicy)
-	{
-	    // Get current parameter range
-	    FInterval1f CurrentParameterRange = this->GetParameterRange();
-	    
-	    // Handle special case for empty splines
-	    bool bIsEmpty = (this->GetNumSegments() == 0);
-	    
-	    // If the spline is empty, just use the requested parameter (or 0 if near zero)
-	    if (bIsEmpty)
-	    {
-	        return FMath::IsNearlyZero(RequestedParam) ? 0.0f : RequestedParam;
-	    }
-	    
-	    // Check if parameter is within current range
-	    if (CurrentParameterRange.Contains(RequestedParam))
-	    {
-	        // For insertion within the curve, use the requested parameter directly
-	        return RequestedParam;
-	    }
-	    
-	    // Handle out-of-bounds cases
-	    float NewParam;
-	    float SegmentLength;
-	    
-	    // Calculate segment length based on parameterization policy
-	    switch (ParameterizationPolicy)
-	    {
-	    case EParameterizationPolicy::ChordLength:
-	        SegmentLength = static_cast<float>((P3 - P0).Size());
-	        break;
-	    case EParameterizationPolicy::Centripetal:
-	        SegmentLength = FMath::Sqrt(static_cast<float>((P3 - P0).Size()));
-	        break;
-	    case EParameterizationPolicy::Uniform:
-	    default:
-	        SegmentLength = 1.0f;
-	        break;
-	    }
-	    
-	    // Determine prepend or append
-	    if (RequestedParam < CurrentParameterRange.Min)
-	    {
-	        // Prepend case - parameter before current start
-	        NewParam = CurrentParameterRange.Min - SegmentLength;
-	    }
-	    else
-	    {
-	        // Append case - parameter after current end
-	        NewParam = CurrentParameterRange.Max + SegmentLength;
-	        
-	        // For uniform parameterization, use integer values for append
-	        if (ParameterizationPolicy == EParameterizationPolicy::Uniform)
-	        {
-	            const int32 NumSegments = GetNumSegments();
-	            NewParam = static_cast<float>(NumSegments + 1);
-	        }
-	    }
-	    
-	    return NewParam;
-	}
-
-	/**
-	 * Computes the end parameter for a segment given the start parameter and policy
-	 * @param StartParam - Start parameter for the segment
-	 * @param StartPoint - Start point of the segment
-	 * @param EndPoint - End point of the segment
-	 * @param ParameterizationPolicy - Policy to use for parameterization
-	 * @return End parameter for the segment
-	 */
-	float ComputeEndParameter(
-		float StartParam,
-		const ValueType& StartPoint,
-		const ValueType& EndPoint,
-		EParameterizationPolicy ParameterizationPolicy)
-    {
-    	float EndParam;
-    
-    	switch (ParameterizationPolicy)
-    	{
-    	case EParameterizationPolicy::ChordLength:
-    		{
-    			// Use actual distance between endpoints
-    			const float Distance = static_cast<float>((EndPoint - StartPoint).Size());
-    			EndParam = StartParam + Distance;
-    		}
-    		break;
-        
-    	case EParameterizationPolicy::Centripetal:
-    		{
-    			// Use square root of distance for better curvature distribution
-    			const float Distance = FMath::Sqrt(static_cast<float>((EndPoint - StartPoint).Size()));
-    			EndParam = StartParam + Distance;
-    		}
-    		break;
-        
-    	case EParameterizationPolicy::Uniform:
-    	default:
-    		EndParam = StartParam + 1.0f;  // Default for uniform
-			break;
-    	}
-    
-    	return EndParam;
-    }
-	
-    /**
-     * Internal implementation to add a Bezier segment with all 4 control points
-     * @param P0 Start point
-     * @param P1 First control point
-     * @param P2 Second control point
-     * @param P3 End point
-     * @param StartParam Start parameter for the segment
-     * @param EndParam Optional End parameter for the segment
-     * @param ParameterizationPolicy How to distribute parameters
-     * @return Index of the new segment
-     */
-	int32 AddBezierSegmentInternal(
-		const ValueType& P0,
-		const ValueType& P1, 
-		const ValueType& P2, 
-		const ValueType& P3,
-		float StartParam,
-		EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal,
-		TOptional<float> EndParam = TOptional<float>())
-    {
-    	// Compute the appropriate start parameter based on requested value and policy
-    	StartParam = ComputeNewSegmentParameter(P0, P1, P2, P3, StartParam, ParameterizationPolicy);
-		float EndParamValue;
-    	// If EndParam is provided, use it; otherwise, calculate it
-    	if (!EndParam.IsSet() || EndParam.GetValue() < StartParam)
-    	{
-    		EndParamValue = ComputeEndParameter(StartParam, P0, P3, ParameterizationPolicy);
-    	}
-	    else
-	    {
-		    EndParamValue = EndParam.GetValue();
-	    }
-
-    	// Calculate intermediate control point parameters
-    	float IntermediateParams[2] = {
-    		StartParam + (EndParamValue - StartParam) * 0.33f,
-			StartParam + (EndParamValue - StartParam) * 0.67f
-		};
-
-    	// Add the control points
-    	int32 P0Index = Base::AddValue(P0, StartParam);
-    	Base::AddValue(P1, IntermediateParams[0]);
-    	Base::AddValue(P2, IntermediateParams[1]);
-    	Base::AddValue(P3, EndParamValue);
-
-    	this->GetEvaluator().InsertLocalKnots(StartParam, EndParamValue, Base::GetNumKeys());
-    
-    	return P0Index / 4;
-    }
-
-    /**
-     * Internal implementation to remove a Bezier segment
-     * @param SegmentIndex - Index of the segment to remove
-     * @return true if successfully removed
-     */
-    bool RemoveSegmentInternal(const int32 SegmentIndex)
-    {
-    	const int32 NumSegments = GetNumSegments();
+    	const int32 NumSegments = Base::NumKeys() / 4;
 	    if (SegmentIndex < 0 || SegmentIndex >= NumSegments)
 	    {
-	        return false;
-	    }
-
-	    // Handle special case - can't remove the only segment
-	    if (NumSegments == 1)
-	    {
-	        UE_LOG(LogSpline, Warning, TEXT("Cannot remove the only segment from a spline"));
 	        return false;
 	    }
 
     	// Calculate storage indices
     	const int32 BaseIndex = SegmentIndex * 4;
     	const bool bIsFirstSegment = (SegmentIndex == 0);
-    	const bool bIsLastSegment = (SegmentIndex == NumSegments - 1);
-    
-    	// Get the parameters at segment boundaries
-    	auto& Storage = Base::Values.GetStorage().GetEntries();
-    	float StartParam = Storage[BaseIndex].Parameter;
-    	float EndParam = Storage[BaseIndex + 3].Parameter;
+    	const bool bIsLastSegment = /*!this->IsClosedLoop() && */(SegmentIndex == NumSegments - 1);
+
+		// Disable automatic knot updates during removal, we manage the knots together ourselves
+		Base::SetEnableKnotUpdates(false);
+		
+    	// Get the Knots at segment boundaries
+    	FInterval1f SegmentRange = GetSegmentParameterRange(SegmentIndex);
+    	float StartParam = SegmentRange.Min;
+    	float EndParam = SegmentRange.Max;
     
     	UE_LOG(LogSpline, Log, TEXT("Removing segment %d: Start=%f, End=%f"), 
 			   SegmentIndex, StartParam, EndParam);
     
     	// Get references to the evaluator and knot vector
-    	auto& Evaluator = this->GetEvaluator();
-    	const TArray<float>& KnotVector = Evaluator.GetKnotVector();
-    	const int32 Degree = Evaluator.GetDegree(); // Typically 3 for cubic
+    	const TArray<float>& KnotVector = Base::GetKnotVector();
+    	const int32 Degree = GetDegree(); // Typically 3 for cubic
     
-    	// Store new boundary parameters before removing anything
+    	// Store new boundary Knots before removing anything
     	float NewStartParam = 0.0f;
     	float NewEndParam = 0.0f;
     
@@ -1703,7 +940,7 @@ protected:
     
     	// Now remove points from storage
     	bool bSuccess = true;
-	    
+		const int32 ExpectedKnots = GetExpectedNumKnots();
 	    if (bIsFirstSegment)
 	    {
 	        for (int32 i = 3; i >= 0; --i)
@@ -1711,12 +948,12 @@ protected:
 	            bSuccess &= Base::RemoveValue(BaseIndex + i);
 	        }
 	    	// Remove all knots at original start parameter
-	    	Evaluator.RemoveKnot(StartParam, true);
+	    	Base::RemoveKnotsCompletely(StartParam, ExpectedKnots);
 	    	        
 	    	// The new start parameter becomes the end parameter of the removed segment
         
 	    	// First count existing multiplicity
-	    	int32 NewStartMultiplicity = Evaluator.GetKnotMultiplicity(NewStartParam);
+	    	int32 NewStartMultiplicity = Base::GetKnotMultiplicity(NewStartParam);
         
 	    	// Calculate how many knots to add to reach desired multiplicity
 	    	int32 DesiredMultiplicity = Degree + 1; // Typically 4 for cubic
@@ -1728,7 +965,7 @@ protected:
 	    	// Insert knots to reach desired multiplicity
 	    	for (int32 i = 0; i < KnotsToAdd; ++i)
 	    	{
-	    		Evaluator.InsertKnot(NewStartParam);
+	    		Base::InsertKnot(NewStartParam);
 	    	}
 	    }
 	    else if (bIsLastSegment)
@@ -1739,8 +976,8 @@ protected:
 	    	}
 	        
 	    	// Remove all knots at original end parameter
-	    	Evaluator.RemoveKnot(EndParam, true);
-	    	Evaluator.FillEndKnots(NewEndParam, Base::GetNumKeys());
+	    	Base::RemoveKnotsCompletely(EndParam, ExpectedKnots);
+	    	Base::FillEndKnots(NewEndParam, Base::NumKeys());
 	    	
 	    }
 	    else
@@ -1751,22 +988,927 @@ protected:
 	            bSuccess &= Base::RemoveValue(BaseIndex + i - 1);
 	        }
 	    	// For internal segments, just remove all knots at the start parameter
-	    	Evaluator.RemoveKnot(StartParam, true);
+	    	Base::RemoveKnotsCompletely(StartParam, ExpectedKnots);
 	    	
 	    }
-    	Evaluator.FixEndKnots(Base::GetNumKeys());
-	    // Update parent space range to reflect the new knot vector
-	    this->GetEvaluator().SetParentSpaceRange(this->GetEvaluator().GetKnotRange());
-	    
+		Base::SetEnableKnotUpdates(true);
 	    return bSuccess;
     }
+
+    /**
+	 * Updates a single control point within a Bezier segment
+	 * @param Storage - Storage to update the point in
+	 * @param SegmentIndex - Which cubic Bezier segment (each has 4 points)
+	 * @param PointIndex - Which point in the segment (0=P0, 1=P1, 2=P2, 3=P3)
+	 * @param NewValue - New position for the control point
+	 * @return true if successfully updated
+	 */
+    bool UpdateSegmentPoint(
+    	const int32 SegmentIndex,
+    	const int32 PointIndex,
+    	const ValueType& NewValue)
+    {
+        const int32 NumSegments = Base::NumKeys() / 4;
+        if (SegmentIndex < 0 || SegmentIndex >= NumSegments ||
+            PointIndex < 0 || PointIndex > 3)
+        {
+            return false;
+        }
+
+        // Convert segment+point index to global index in spline values
+        const int32 GlobalIndex = SegmentIndex * 4 + PointIndex;
+        Base::SetValue(GlobalIndex, NewValue);
+		return true;
+    }
+
+    /**
+     * Updates all control points of a Bezier segment at once
+     * @param SegmentIndex - Which cubic Bezier segment to update
+     * @param P0 - Start point of segment
+     * @param P1 - First control point
+     * @param P2 - Second control point
+     * @param P3 - End point of segment
+     * @return true if successfully updated
+     */
+    bool UpdateSegment(
+    	int32 SegmentIndex,
+    	const ValueType& P0,
+    	const ValueType& P1, 
+        const ValueType& P2,
+        const ValueType& P3)
+    {
+        const int32 NumSegments = Base::NumKeys() / 4;
+        if (SegmentIndex < 0 || SegmentIndex >= NumSegments)
+        {
+            return false;
+        }
+
+        const int32 BaseIndex = SegmentIndex * 4;
+        bool bSuccess = true;
+        bSuccess &= Base::SetValue(BaseIndex, P0);
+        bSuccess &= Base::SetValue(BaseIndex + 1, P1);
+        bSuccess &= Base::SetValue(BaseIndex + 2, P2);
+        bSuccess &= Base::SetValue(BaseIndex + 3, P3);
+    
+        return bSuccess;
+    }
+	/** Returns the number of Bezier segments in the spline */
+	int32 GetNumSegments() const
+	{
+		const int32 NumPoints = this->Base::NumKeys();
+		return NumPoints/4;
+	}
+private:
+	/**
+	 * Helper method to add the first segment to the spline
+	 * @param Parameter - Parameter value where to insert the point (Spline Space)
+	 * @param ControlPoint - Bezier control point to insert
+	 * @param PointIndex - Index of the newly created bezier control point
+	 * @return true if the points were added, false otherwise
+	 */
+	bool InitializeFirstSegment(
+		float Parameter,
+		const ValueType& ControlPoint,
+		int32& PointIndex)
+    {
+    	if (Base::NumKeys() < 3)
+    	{
+    		// First point - just store it directly
+    		PointIndex = Base::AddValue(ControlPoint);
+    		return true;
+    	}
+
+    	// Adding the fourth control point would create a segment
+    	if (Base::NumKeys() == 3)
+    	{
+    		const ValueType& P0 = Base::GetValue(0);
+    		const ValueType& P1 = Base::GetValue(1);
+    		const ValueType& P2 = Base::GetValue(2);
+    		const ValueType& P3 = ControlPoint;
+	        
+    		// Add the first segment
+    		SetControlPoints({P0, P1, P2, P3}, EParameterizationPolicy::Centripetal);
+    		PointIndex = 3;
+    		return true;
+    	}
+    	return false;
+    }
+
+	/**
+     * Prepends a point to the spline at the beginning.
+     * The new point will be connected to the first segment.
+     * @param Position The position of the new point
+     * @param ParameterizationPolicy How to distribute Knots
+     * @return Index of the new segment
+     */
+    int32 PrependPoint(
+		const ValueType& Position,
+		EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
+	{
+		// Get current parameter range start
+		FInterval1f ParameterRange = GetParameterSpace();
+    
+		// Create a control point at the beginning
+		ValueType P3 = Base::GetValue(0); // First point of the spline
+    
+		// Calculate reasonable auto-tangents
+		ValueType Dir = P3 - Position;
+		ValueType P1 = Position + Dir * 0.33f;
+		ValueType P2 = Position + Dir * 0.66f;
+    
+		// Add the segment by reusing existing code
+		int32 NewIndex = AddBezierSegmentInternal(0, Position, P1, P2, P3, ParameterizationPolicy, TOptional<float>(), ParameterRange.Min);
+		check (NewIndex == 0);
+		return NewIndex;
+	}
+
+	/**
+	 * Appends a point to the end of the spline.
+	 * Creates a new cubic Bezier segment connecting the last point to the new point.
+	 * 
+	 * @param Position The position of the new point
+	 * @param ParameterizationPolicy How to distribute Knots
+	 * @return Index of the new segment
+	 */
+	int32 AppendPoint(
+		const ValueType& Position,
+		EParameterizationPolicy ParameterizationPolicy)
+	{
+		// Append - create a point at the end
+		int32 LastIndex = Base::NumKeys() - 1;
+		float StartParam = Base::GetParameterAtIndex(LastIndex);
+		ValueType P0 = Base::GetValue(LastIndex);
+        
+		// Calculate reasonable auto-tangents
+		ValueType Dir = Position - P0;
+		ValueType P1 = P0 + Dir * 0.33f;
+		ValueType P2 = P0 + Dir * 0.66f;
+
+		int32 NumSegments = Base::NumKeys() / 4;
+		// Add the segment
+		int32 NewIndex = AddBezierSegmentInternal(NumSegments, P0, P1, P2, Position, ParameterizationPolicy, StartParam);
+		check (NewIndex == NumSegments - 1)
+		return NewIndex;
+	}
+	
+	/**
+	 * Helper to compute segment length based on parameterization policy
+	 */
+	float ComputeSegmentLength(
+		const ValueType& P0,
+		const ValueType& P3,
+		EParameterizationPolicy ParameterizationPolicy)
+    {
+    	switch (ParameterizationPolicy)
+    	{
+    	case EParameterizationPolicy::ChordLength:
+    		return static_cast<float>((P3 - P0).Size());
+    	case EParameterizationPolicy::Centripetal:
+    		return FMath::Sqrt(static_cast<float>((P3 - P0).Size()));
+    	case EParameterizationPolicy::Uniform:
+    	default:
+			return 1.0f;
+    	}
+    }
+    
+	/**
+     * Internal implementation to add a Bezier segment at the specified index with optional fixed parameter
+	 * 
+	 * @param Storage Storage to add the segment to
+	 * @param SegmentIndex Index at which to add the segment
+	 * @param P0 Start point
+	 * @param P1 First control point
+	 * @param P2 Second control point
+	 * @param P3 End point
+	 * @param ParameterizationPolicy How to distribute Knots
+	 * @param FixedParameter Optional fixed parameter for a specific point
+	 * @param FixedPointIndex Which point the fixed parameter applies to (0-3)
+	 * @return Index of the new segment
+     */
+	int32 AddBezierSegmentInternal(
+		int32 SegmentIndex,
+		const ValueType& P0,
+		const ValueType& P1, 
+		const ValueType& P2, 
+		const ValueType& P3,
+		EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal,
+		TOptional<float> StartParam = TOptional<float>(),
+		TOptional<float> EndParam = TOptional<float>())
+    {
+		
+    	// Validate segment index
+    	const int32 NumPoints = Base::NumKeys();
+    	const int32 NumSegments = NumPoints/4;
+    	
+	    SegmentIndex = FMath::Clamp(SegmentIndex, 0, NumSegments);
+	    
+	    // Calculate the insertion index for the control points
+	    int32 ControlPointIndex = SegmentIndex * 4;
+	    
+	    // Calculate Knots based on endpoints and policy
+	    FInterval1f SegmentParams;
+	    float SegmentLength = ComputeSegmentLength(P0, P3, ParameterizationPolicy);
+
+    	// Handle all possible parameter combinations
+	    if (StartParam.IsSet() && EndParam.IsSet())
+	    {
+	        // Both Knots provided - use them directly
+	        SegmentParams.Min = StartParam.GetValue();
+	        SegmentParams.Max = EndParam.GetValue();
+	    }
+	    else if (StartParam.IsSet())
+	    {
+	        // Only start parameter provided - calculate end
+	        SegmentParams.Min = StartParam.GetValue();
+	        SegmentParams.Max = SegmentParams.Min + SegmentLength;
+	    }
+	    else if (EndParam.IsSet())
+	    {
+	        // Only end parameter provided - calculate start
+	        SegmentParams.Max = EndParam.GetValue();
+	        SegmentParams.Min = SegmentParams.Max - SegmentLength;
+	    }
+	    else
+	    {
+	        // Neither parameter provided - calculate based on context
+	        TOptional<float> ExistingParam;
+	        bool bConnectAtStart = true;
+
+	        if (NumSegments > 0)
+	        {
+	            if (SegmentIndex == 0)
+	            {
+	                // Prepending - connect to first point of existing spline
+	                ExistingParam = GetSegmentParameterRange(0).Min;
+	                bConnectAtStart = false;  // Connect at end of new segment
+	            }
+	            else if (SegmentIndex == NumSegments)
+	            {
+	                // Appending - connect to last point of existing spline
+	                ExistingParam = GetSegmentParameterRange(NumSegments - 1).Max;
+	                bConnectAtStart = true;  // Connect at start of new segment
+	            }
+	            else
+	            {
+	                // Inserting at segment boundary
+	                ExistingParam = GetSegmentParameterRange(SegmentIndex).Min;
+	                bConnectAtStart = true;  // Connect at start of new segment
+	            }
+	        }
+
+	        // Calculate Knots using existing context
+	        if (ExistingParam.IsSet())
+	        {
+	            float AnchorParam = ExistingParam.GetValue();
+	            if (bConnectAtStart)
+	            {
+	                SegmentParams.Min = AnchorParam;
+	                SegmentParams.Max = SegmentParams.Min + SegmentLength;
+	            }
+	            else
+	            {
+	                SegmentParams.Max = AnchorParam;
+	                SegmentParams.Min = SegmentParams.Max - SegmentLength;
+	            }
+	        }
+	        else
+	        {
+	            // No existing context - start at zero
+	            SegmentParams.Min = 0.0f;
+	            SegmentParams.Max = SegmentLength;
+	        }
+	    }
+	    
+	    // Add the control points
+	    int32 P0Index = Base::InsertValue(ControlPointIndex, P0);
+	    Base::InsertValue(ControlPointIndex + 1, P1);
+	    Base::InsertValue(ControlPointIndex + 2, P2);
+	    Base::InsertValue(ControlPointIndex + 3, P3);
+	    
+	    // Update the knot vector
+	    InsertLocalKnots(SegmentParams.Min, SegmentParams.Max);
+
+    	//Reparameterize(ParameterizationPolicy);
+	    
+	    return SegmentIndex;
+	}
+
+	
+	// Parameterization methods
+public:
+	/**
+	 * Reparameterizes the spline based on the provided points and mode
+	 * @param Mode - New parameterization mode
+	 * @param Points - Array of control points to use for reparameterization
+	 * @return 
+	 */
+	virtual void Reparameterize(EParameterizationPolicy Mode = EParameterizationPolicy::Centripetal) override
+	{
+		TArray<ValueType> Points = this->Values;
+		const int32 NumValues = Points.Num();
+
+		// const int32 NumKnots = this->GetExpectedNumKnots();
+                
+		switch (Mode)
+		{
+		case EParameterizationPolicy::ChordLength:
+		case EParameterizationPolicy::Centripetal:
+			GenerateDistanceKnotsForBezier(Mode);
+			break;
+            
+		case EParameterizationPolicy::Uniform:
+		default:
+			GenerateBezierKnots();
+			break;
+                
+		}
+    	
+    	
+		UE_LOG(LogSpline, Verbose, TEXT("Set Custom knot vector - Points: %d, Knots: %d, Mode: %d"),
+					   NumValues,  this->Knots.Num(), static_cast<int32>(Mode));
+		for (int32 i = 0; i < this->Knots.Num(); ++i)
+		{
+			UE_LOG(LogSpline, Verbose, TEXT("  Knot[%d] = %f"), i, this->Knots[i]);
+		}
+	}
+	virtual FInterval1f GetParameterSpace() const override
+	{
+		const TArray<float> Knots = Base::GetDistinctKnotValues();
+		return FInterval1f(Knots[0], Knots.Last());
+	}
+
+	virtual float GetParameterAtIndex(int32 Index) const override
+	{
+		const TArray<float> Knots = Base::GetDistinctKnotValues();
+		if (Knots.IsEmpty())
+			return 0;
+        int32 NumSegments = Knots.Num() - 1;
+        int32 SegmentIndex = Index / 4;
+        int32 LocalPointIndex = Index % 4;
+    
+        if (SegmentIndex >= NumSegments)
+            return Knots.Last();
+    
+        FInterval1f Range(Knots[SegmentIndex], Knots[SegmentIndex + 1]);
+        const float T = static_cast<float>(LocalPointIndex) / 3.0f;
+        return Range.Interpolate(T);
+	}
+
+	virtual int32 FindIndexForParameter(float Parameter, float& OutLocalParam) const override
+	{
+		TArray<float> Knots = Base::GetDistinctKnotValues();
+		int32 NumSegments = Knots.Num() - 1;
+
+		for (int32 i = 0; i < NumSegments; ++i)
+		{
+			float Start = Knots[i];
+			float End = Knots[i + 1];
+			if ((Parameter >= Start && Parameter < End) || (i == NumSegments - 1 && FMath::IsNearlyEqual(Parameter, End)))
+			{
+				float SpanLength = End - Start;
+				OutLocalParam = (SpanLength > UE_KINDA_SMALL_NUMBER) ? (Parameter - Start) / SpanLength : 0.0f;
+				return i * 4;
+			}
+		}
+		OutLocalParam = 0.0f;
+		return 0; // Fallback to first segment
+	}
+	/**
+	 * Sets the closed loop flag without modifying segments
+	 * @param bClosed Whether the spline should be a closed loop
+	 */
+	void SetClosedLoopFlag(bool bClosed)
+	{
+		Base::bIsClosedLoop = bClosed;
+	}
+	
+	virtual void SetClosedLoop(bool bClosed) override
+	{
+		// Skip if state isn't changing
+		if (bClosed == this->IsClosedLoop())
+			return;
+        
+		if (bClosed)
+		{
+			// When closing a loop, add a segment to connect the last point back to the first
+			const int32 NumSegments = GetNumSegments();
+        
+			if (NumSegments >= 1) // Need at least one segment to close
+			{
+				// Get first and last points
+				ValueType FirstPoint = this->GetValue(0);
+				ValueType LastPoint = this->GetValue((NumSegments - 1) * 4 + 3);
+            
+				// If the last point isn't already equal to the first point
+				if (!FirstPoint.Equals(LastPoint, UE_SMALL_NUMBER))
+				{
+					// Calculate control points for a smooth transition
+					ValueType Direction = FirstPoint - LastPoint;
+					ValueType P1 = LastPoint + Direction * 0.33f;
+					ValueType P2 = FirstPoint - Direction * 0.33f;
+					
+					// Add the closing segment
+					AppendBezierSegment(P1, P2, FirstPoint);
+				}
+			}
+		}
+		else
+		{
+			// For an open spline, remove the closing segment
+			const int32 NumSegments = GetNumSegments();
+			if (NumSegments > 0)
+			{
+				// Remove the last segment
+				this->RemoveSegment(NumSegments - 1);
+			}
+		}
+    
+		// Set the flag
+		SetClosedLoopFlag(bClosed);
+	}
+
+	
+	/**
+	 * Helper to insert local knots for a segment boundary.
+	 * For clamped splines, internal boundaries typically should have a multiplicity equal
+	 * to the degree rather than the clamped endpoint multiplicity.
+	 * @param StartParam - Start parameter of the segment
+	 * @param EndParam - End parameter of the segment
+	 */
+	void InsertLocalKnots(float StartParam, float EndParam)
+	{
+		const int32 NumKeys = Base::NumKeys();
+		if (this->bClampEnds)
+		{
+			// Get parameter range to determine if these are endpoints
+			FInterval1f KnotRange = this->GetKnotRange();
+			float CachedEndKnot = KnotRange.Max;
+			// Check if StartParam is at the beginning of the knot range
+			bool bIsStartParamEndKnot = StartParam <= KnotRange.Min;
+        
+			// Check if EndParam is at the end of the knot range
+			bool bIsEndParamEndKnot = EndParam >= KnotRange.Max;
+        
+			// For endpoints, we want multiplicity of degree+1 for clamped splines
+			const int32 EndpointMultiplicity = this->GetDegree() + 1;
+        
+			// For internal knots, we typically want multiplicity of degree
+			const int32 InternalMultiplicity = this->GetDegree();
+
+			int32 StartMult = this->GetKnotMultiplicity(StartParam);
+			int32 DesiredStartMult = bIsStartParamEndKnot ? EndpointMultiplicity : InternalMultiplicity;
+
+			int32 EndMult = this->GetKnotMultiplicity(EndParam);
+			int32 DesiredEndMult = bIsEndParamEndKnot ? EndpointMultiplicity : InternalMultiplicity;
+        
+			// First insert required knots
+			if (StartMult < DesiredStartMult)
+			{
+				this->InsertKnot(StartParam, DesiredStartMult - StartMult);
+			}
+			if (EndMult < DesiredEndMult)
+			{
+				this->InsertKnot(EndParam, DesiredEndMult - EndMult);
+			}
+
+			// Now check if we need to remove excessive knots
+			// we do this later to avoid validation checks inside RemoveKnot()
+			if (StartMult > DesiredStartMult)
+			{
+				this->RemoveKnot(StartParam, StartMult - DesiredStartMult);
+			}
+			if (EndMult > DesiredEndMult)
+			{
+				this->RemoveKnot(EndParam, EndMult - DesiredEndMult);
+			}
+		}
+		else
+		{
+			// For unclamped splines, simply insert one knot at each boundary.
+			this->InsertKnot(StartParam, 1);
+			this->InsertKnot(EndParam, 1);
+		}
+		
+		const int32 ExpectedKnots = GetExpectedNumKnots();
+		this->FixEndKnots(ExpectedKnots);
+	}
+
+	/**
+	 * Maps a segment index to its parameter range
+	 * @param SegmentIndex - Index of the segment (0-based)
+	 * @param OutStartParam - Output parameter for segment start value
+	 * @param OutEndParam - Output parameter for segment end value
+	 * @return True if the segment index is valid and mapping succeeded
+	 */
+	FInterval1f GetSegmentParameterRange(int32 SegmentIndex) const
+	{
+		TArray<float> DistinctKnots = Base::GetDistinctKnotValues();
+		FInterval1f SegmentRange;
+		if (SegmentIndex >= 0 && SegmentIndex < DistinctKnots.Num() - 1)
+		{
+			SegmentRange.Min = DistinctKnots[SegmentIndex];
+			SegmentRange.Max = DistinctKnots[SegmentIndex + 1];
+		}
+        
+		return SegmentRange;
+	}
+
+	/**
+	 * Maps a local segment parameter [0,1] to global parameter space
+	 * @param SegmentIndex - Index of the segment
+	 * @param LocalParam - Local parameter within segment [0,1]
+	 * @return Parameter value in global space, or 0 if segment is invalid
+	 */
+	float MapLocalSegmentParameterToGlobal(int32 SegmentIndex, float LocalParam) const
+	{
+		FInterval1f SegmentRange = GetSegmentParameterRange(SegmentIndex);
+		return SegmentRange.Interpolate(LocalParam);
+	}
+
+	/**
+	 * Maps a global parameter to a segment index and local parameter
+	 * @param GlobalParam - Parameter in global space
+	 * @param OutSegmentIndex - Output segment index
+	 * @param OutLocalParam - Output local parameter [0,1]
+	 * @return True if mapping succeeded
+	 */
+	bool MapGlobalParameterToLocalSegment(float GlobalParam, int32& OutSegmentIndex, float& OutLocalParam) const
+	{
+		TArray<float> DistinctKnots = Base::GetDistinctKnotValues();
+        
+		// Handle parameter outside range
+		if (DistinctKnots.Num() < 2)
+		{
+			OutSegmentIndex = 0;
+			OutLocalParam = 0.0f;
+			return false;
+		}
+        
+		if (GlobalParam <= DistinctKnots[0])
+		{
+			OutSegmentIndex = 0;
+			OutLocalParam = 0.0f;
+			return true;
+		}
+        
+		if (GlobalParam >= DistinctKnots.Last())
+		{
+			OutSegmentIndex = DistinctKnots.Num() - 2;
+			OutLocalParam = 1.0f;
+			return true;
+		}
+        
+		// Find segment containing parameter
+		for (int32 i = 0; i < DistinctKnots.Num() - 1; ++i)
+		{
+			if (GlobalParam >= DistinctKnots[i] && GlobalParam < DistinctKnots[i + 1])
+			{
+				OutSegmentIndex = i;
+                
+				// Calculate local parameter
+				float SegmentLength = DistinctKnots[i + 1] - DistinctKnots[i];
+				if (SegmentLength > UE_SMALL_NUMBER)
+				{
+					OutLocalParam = (GlobalParam - DistinctKnots[i]) / SegmentLength;
+				}
+				else
+				{
+					OutLocalParam = 0.0f;
+				}
+                
+				return true;
+			}
+		}
+        
+		// Should never reach here
+		OutSegmentIndex = 0;
+		OutLocalParam = 0.0f;
+		return false;
+	}
+
+	/**
+	 * Gets the number of segments defined by distinct knots
+	 */
+	int32 GetNumDistinctSegments() const
+	{
+		return FMath::Max(0, Base::GetDistinctKnotValues().Num() - 1);
+	}
+
+	int32 FindSegmentIndex(float Parameter, float &OutLocalParam) const
+	{
+		int32 ControlPointIdx = FindIndexForParameter(Parameter, OutLocalParam);
+		return ControlPointIdx / 4; // Each segment has 4 control points
+	}
+
+	virtual int32 GetExpectedNumKnots() const override
+	{
+		const int32 NumValues = Base::NumKeys();
+		// Each segment has 4 control points. For 1 segment, we need 8 knots (4 start, 4 end).
+		int32 NumSegments = NumValues / 4;
+    
+		// Special handling for incomplete first segment
+		if (NumSegments == 0)
+		{
+			if (NumValues == 0)
+				return 0;  // No points at all
+            
+			// For 1-3 points (building toward first segment), return a progressive number
+			// This ensures we maintain sufficient knots during initialization
+			return NumValues * 2;  // Simple progression: 1→2, 2→4, 3→6 knots
+		}
+		return 4 + (NumSegments - 1) * 3 + 4;
+	}
+private:
+	
+	/**
+	 * Computes chord or centripetal distances between segment endpoints (P0 to P3).
+	 * Uses those distances to build a proportional knot vector with the proper multiplicities for each Bézier segment.
+	 * @param Mode - Knot generation mode to use
+	 */
+	
+	void GenerateDistanceKnotsForBezier(EParameterizationPolicy Mode)
+	{
+		const int32 NumKnots = this->GetExpectedNumKnots();
+		TArray<ValueType> Points = this->Values;
+
+		// For a Bezier spline, the control points don't all lie on the curve
+		// So we need to compute chord lengths between segment endpoints only
+		int NumSegments = Points.Num() / 4;
+    	
+		TArray<float> SegmentLengths;
+		SegmentLengths.Reserve(NumSegments);
+		float TotalLength = 0.0f;
+        
+		for (int32 i = 0; i < NumSegments; ++i)
+		{
+			const int32 StartIndex = i * 4;
+			const int32 EndIndex = StartIndex + 3;
+            
+			if (EndIndex < Points.Num())
+			{
+				float Length;
+                
+				// Use appropriate distance calculation based on knot mode
+				if (Mode == EParameterizationPolicy::Centripetal)
+				{
+					// Square root of distance for centripetal mode
+					Length = FMath::Sqrt(static_cast<float>((Points[EndIndex] - Points[StartIndex]).Size()));
+				}
+				else // Chord length mode
+				{
+					// Actual distance for chord length mode
+					Length = static_cast<float>((Points[EndIndex] - Points[StartIndex]).Size());
+				}
+                
+				SegmentLengths.Add(Length);
+				TotalLength += Length;
+			}
+		}
+        
+		// Now create a knot vector that respects:
+		// 1. Bezier segment structure (knot multiplicity)
+		// 2. Proportional chord/centripetal lengths
+        
+		TArray<float> DistanceKnots;
+		DistanceKnots.SetNum(NumKnots);
+        
+		int32 CurrentKnot = 0;
+
+		// Start knots with multiplicity 4
+		for (int32 i = 0; i < 4; ++i)
+		{
+			DistanceKnots[CurrentKnot++] = 0.0f;
+		}
+        
+		// Calculate accumulated distances for internal knots
+		float AccumLength = 0.0f;
+		for (int32 i = 0; i < NumSegments - 1; ++i) // -1 because we don't need knots at the very end
+		{
+			if (i < SegmentLengths.Num())
+			{
+				AccumLength += SegmentLengths[i];
+                
+				// Use normalized accumulated length as the knot value
+				const float t = AccumLength;/*TotalLength > UE_SMALL_NUMBER ? 
+					(AccumLength / TotalLength) * static_cast<float>(NumSegments) : // Scale to match segment count
+					static_cast<float>(i + 1);										// Fallback to uniform if total length ~ 0*/
+                
+				// Interior knots at segment boundaries with multiplicity 3
+				for (int32 j = 0; j < 3; ++j)
+				{
+					DistanceKnots[CurrentKnot++] = t;
+				}
+			}
+		}
+
+		// End knots with multiplicity 4
+		// const float EndKnot = static_cast<float>(NumSegments);
+		const float EndKnot = AccumLength + (SegmentLengths.Num() > 0 ? SegmentLengths.Last() : 0.0f);
+		while (CurrentKnot < NumKnots)
+		{
+			DistanceKnots[CurrentKnot++] = EndKnot;
+		}
+
+		// Set the knot vector
+		this->Knots = DistanceKnots;
+	}
+
+	/**
+	 * Generates a standard Bezier-compatible knot vector
+	 */
+	void GenerateBezierKnots()
+	{
+		int32 NumSegments = GetNumSegments();
+		// For Bezier curves:
+		// - Each segment has degree 3
+		// - For closed loop, we need n + 2*p + 1 knots where:
+		//   n = number of control points
+		//   p = degree (3 for cubic Bezier)
+		const int32 NumKnots = this->GetExpectedNumKnots();             // normal case: n + p + 1 where p = 3
+        
+		// Set up knot vector with multiple knots at segment boundaries
+		TArray<float> BezierKnots;
+		BezierKnots.SetNum(NumKnots);
+        
+		int32 CurrentKnot = 0;
+
+		// Start knots with multiplicity 4
+		for (int32 i = 0; i < 4; ++i)
+		{
+			BezierKnots[CurrentKnot++] = 0.0f;
+		}
+
+		// For closed loop, add an extra segment to connect back to start
+		const int32 NumSegmentsToProcess = this->IsClosedLoop() ? (NumSegments + 1) : NumSegments;
+
+		// Interior knots at segment boundaries with multiplicity 3
+		for (int32 i = 1; i < NumSegmentsToProcess; ++i)
+		{
+			const float t = static_cast<float>(i);
+			for (int32 j = 0; j < 3; ++j)
+			{
+				BezierKnots[CurrentKnot++] = t;
+			}
+		}
+
+		// End knots with multiplicity 4
+		const float EndKnot = static_cast<float>(NumSegmentsToProcess);
+		while (CurrentKnot < NumKnots)
+		{
+			BezierKnots[CurrentKnot++] = EndKnot;
+		}
+
+		// Set the knot vector
+		this->Knots = BezierKnots;
+	}
+
+    virtual TArray<const ValueType*> FindWindow(float Parameter) const override
+    {
+        TArray<const ValueType*> Window;
+        if (Base::NumKeys() < 4)  // Need at least one complete Bezier segment
+        {
+            return Window;
+        }
+		const TArray<ValueType>& Entries = this->Values;
+        // Find which segment we're in
+    	const int32 NumSegments = Base::NumKeys() / 4;
+
+       	int32 SegmentIndex;
+    	float LocalT;
+    	MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
+    	// Handle end of spline case
+    	//int32 NumSegmentsDistinct = GetNumDistinctSegments();
+    	//check (NumSegmentsDistinct == NumSegments)
+
+        if (Base::IsClosedLoop())
+        {
+            // For closed loop, wrap the segment index
+            SegmentIndex = SegmentIndex % NumSegments;
+            if (SegmentIndex < 0) SegmentIndex += NumSegments;
+        }
+        
+        // Each Bezier segment has exactly 4 control points
+        const int32 BaseIndex = SegmentIndex * 4;
+        Window.Reserve(4);
+
+        if (Base::IsClosedLoop())
+        {
+            // Handle wrapping for closed loop
+            const int32 NumPoints = Entries.Num();
+            auto WrapIndex = [NumPoints](int32 Index) -> int32
+            {
+                return ((Index % NumPoints) + NumPoints) % NumPoints;
+            };
+
+            Window.Add(&Entries[WrapIndex(BaseIndex)]);     // P0 
+            Window.Add(&Entries[WrapIndex(BaseIndex + 1)]); // P1
+            Window.Add(&Entries[WrapIndex(BaseIndex + 2)]); // P2
+            Window.Add(&Entries[WrapIndex(BaseIndex + 3)]); // P3
+        }
+        else
+        {
+            // Standard case - no wrapping
+            if (BaseIndex + 3 >= Entries.Num())
+            {
+                return Window;
+            }
+            Window.Add(&Entries[BaseIndex]);     // P0 
+            Window.Add(&Entries[BaseIndex + 1]); // P1
+            Window.Add(&Entries[BaseIndex + 2]); // P2
+            Window.Add(&Entries[BaseIndex + 3]); // P3
+        }
+
+        return Window;
+    }
+
+    virtual ValueType InterpolateWindow(TArrayView<const ValueType* const> Window, float Parameter) const override 
+    {
+        if (Window.Num() < 4)
+        {
+            return ValueType();
+        }
+  		int32 NumSegments = GetNumSegments();
+    	int32 SegmentIndex;
+    	float LocalT;
+    	MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
+    	
+    	if (SegmentIndex == NumSegments - 1 && FMath::IsNearlyEqual(LocalT, 1.0f))
+    	{
+    		return *Window[3];  // Last control point of final segment
+    	}
+
+        // Calculate Bernstein basis functions
+        const float t = LocalT;
+        const float OneMinusT = 1.0f - t;
+        const float t2 = t * t;
+        const float OneMinusT2 = OneMinusT * OneMinusT;
+
+        // Cubic Bernstein polynomials
+        const float Basis[4] =
+        {
+            OneMinusT * OneMinusT2,     // (1-t)³
+            3.0f * t * OneMinusT2,      // 3t(1-t)²
+            3.0f * t2 * OneMinusT,      // 3t²(1-t)
+            t * t2                      // t³
+        };
+
+        return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, Basis);
+    }
+
+	/**
+	 * Finds the local parameter on a segment closest to the given position
+	 * 
+	 * @param Storage - Storage to search in
+	 * @param SegmentIndex Index of the segment
+	 * @param Position Position to find closest point to
+	 * @param OutSquaredDistance Output parameter for squared distance
+	 * @return Local parameter [0,1] within the segment
+	 */
+	float FindLocalParameterNearestToPosition(
+		int32 SegmentIndex,
+		const ValueType& Position, 
+		float& OutSquaredDistance) const
+    {
+    	int32 NumSegments = Base::NumKeys() / 4;
+    	// Validate segment index
+    	if (SegmentIndex < 0 || SegmentIndex >= NumSegments)
+    	{
+    		OutSquaredDistance = TNumericLimits<float>::Max();
+    		return 0.0f;
+    	}
+    
+    	// Get global parameter nearest to position
+    	float GlobalParam = FindNearestOnSegment(Position, SegmentIndex, OutSquaredDistance);
+		
+    	// Convert to local parameter
+    	FInterval1f SegmentRange = GetSegmentParameterRange(SegmentIndex);
+    	float SegmentLength = SegmentRange.Max - SegmentRange.Min;
+    
+    	if (SegmentLength < UE_KINDA_SMALL_NUMBER)
+    		return 0.0f;
+        
+    	return (GlobalParam - SegmentRange.Min) / SegmentLength;
+    }
+	/**
+	 * Checks if a segment index is valid
+	 * @param Storage - Storage to check against
+	 * @param Index - Index to check
+	 * @return true if the index is valid
+	 */
+	bool IsValidSegmentIndex(int32 Index) const
+    {
+    	int32 NumSegments = Base::NumKeys() / 4;
+    	return Index >= 0 && Index < NumSegments;
+    }
 };
+
+
 	
 // Common type definitions
-using FPolyBezierSpline2f = TPolyBezierSpline<float, 2>;
-using FPolyBezierSpline3f = TPolyBezierSpline<float, 3>;
-using FPolyBezierSpline2d = TPolyBezierSpline<double, 2>;
-using FPolyBezierSpline3d = TPolyBezierSpline<double, 3>;
+using FPolyBezierSpline2f = TPolyBezierSpline<FVector2f>;
+using FPolyBezierSpline3f = TPolyBezierSpline<FVector3f>;
+using FPolyBezierSpline2d = TPolyBezierSpline<FVector2d>;
+using FPolyBezierSpline3d = TPolyBezierSpline<FVector3d>;
 } // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry
 } // end namespace UE

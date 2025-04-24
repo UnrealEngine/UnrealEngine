@@ -642,7 +642,7 @@ float USplineComponent::GetDistanceAlongSplineAtLocation(const FVector& InLocati
 	
 	const float Key = UE::SplineComponent::GUseSplineCurves
 		? WarninglessSplineCurves().Position.FindNearest(LocalLocation, Dummy)
-		: Spline.FindNearest(LocalLocation);
+		: Spline.FindNearest(LocalLocation, Dummy);
 	
 	return GetDistanceAlongSplineAtSplineInputKey(Key);
 }
@@ -1859,7 +1859,7 @@ float USplineComponent::FindInputKeyClosestToWorldLocation(const FVector& WorldL
 	float Dummy;
 	return UE::SplineComponent::GUseSplineCurves
 		? WarninglessSplineCurves().Position.FindNearest(LocalLocation, Dummy)
-		: Spline.FindNearest(LocalLocation);
+		: Spline.FindNearest(LocalLocation, Dummy);
 }
 
 float USplineComponent::FindInputKeyOnSegmentClosestToWorldLocation(const FVector& WorldLocation, int32 Index) const
@@ -1868,7 +1868,7 @@ float USplineComponent::FindInputKeyOnSegmentClosestToWorldLocation(const FVecto
 	float Dummy;
 	return UE::SplineComponent::GUseSplineCurves
 		? WarninglessSplineCurves().Position.FindNearestOnSegment(LocalLocation, Index, Dummy)
-		: Spline.FindNearestOnSegment(LocalLocation, Index);
+		: Spline.FindNearestOnSegment(LocalLocation, Index, Dummy);
 }
 
 FVector USplineComponent::FindLocationClosestToWorldLocation(const FVector& WorldLocation, ESplineCoordinateSpace::Type CoordinateSpace) const

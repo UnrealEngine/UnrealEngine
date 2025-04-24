@@ -4,10 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "Splines/InterpolationPolicies.h"
-#include "Splines/ChannelTypeRegistry.h"
 #include "Splines/BuiltInAttributeTypes.h"
 #include "Splines/PolyBezierSpline.h"
-
+#include "Splines/MultiSpline.h"
+ 
 namespace UE
 {
 namespace Geometry
@@ -47,12 +47,55 @@ struct FFoo
     {
     	return Value == Other.Value;
     }
-    
+
+	// Add operator- for parameterization
+	FFoo operator-(const FFoo& Other) const
+    {
+    	return FFoo(Value - Other.Value);
+    }
+
+	// Add operator+ for parameterization
+	FFoo operator+(const FFoo& Other) const
+    {
+    	return FFoo(Value + Other.Value);
+    }
+
+	FFoo operator*(float Scale) const
+    {
+    	return FFoo(Value * Scale);
+    }
+
+	// Size method that returns the "magnitude" of this type
+	// For a float-based type, we'll use absolute value
+	float Size() const
+    {
+    	return FMath::Abs(Value);
+    }
+
+	// Square size (optimization to avoid square root)
+	float SizeSquared() const
+    {
+    	return Value * Value;
+    }
+
+	// Dot product with another FFoo (required for some operations)
+	float Dot(const FFoo& Other) const
+    {
+    	return Value * Other.Value;
+    }
+
+	// Get a normalized version (for when direction matters)
+	FFoo GetSafeNormal() const
+    {
+    	if (FMath::IsNearlyZero(Value))
+    		return FFoo(0.0f);
+    	return FFoo(Value > 0.0f ? 1.0f : -1.0f);
+    }
 };
 
 // Register the type with the attribute system by defining a specialization
-// of TAttributeTypeTraits with a Name field
-template<> struct TAttributeTypeTraits<FFoo> 
+// of TSplineValueTypeTraits with a Name field
+template<> struct TSplineValueTypeTraits<FFoo> 
 { 
     static inline const FName Name = TEXT("Foo");
 };
@@ -115,39 +158,55 @@ public:
     }
 };
 
-// Example function demonstrating the FFoo type with a PolyBezier spline (this would typically go in a .cpp file)
+// Example function demonstrating the FFoo type with the MultiSpline
 void CreatePolyBezierWithFooAttributes()
 {
-	// This is optional though, as the type will be registered when it is first used via Spline.CreateAttributeChannel<FFoo>()
-	FChannelTypeRegistry::RegisterType<FFoo>();
-
 	// Create a PolyBezier spline with a single segment
-	FPolyBezierSpline3d Spline = FPolyBezierSpline3d::CreateLine(
+    FPolyBezierSpline3d BaseSpline = FPolyBezierSpline3d::CreateLine(
 		FVector(0, 0, 0),
 		FVector(100, 100, 0)
 	);
 
-	// Create an attribute channel of our custom FFoo type
-	Spline.CreateAttributeChannel<FFoo>("FooValues");
+    // Create a MultiSpline that will host both the main spline and attribute channels
+    TMultiSpline<FPolyBezierSpline3d> Spline;
+    Spline.Spline = BaseSpline; // Set the main spline
+    
+    // Create attribute channel using type registry by name
+    Spline.CreateAttributeChannel<FFoo>("FooValues", TEXT("BSpline3"));
 
-	// Add some FFoo values at specific parameters
-	Spline.AddAttributeValue<FFoo>("FooValues", FFoo(0.0f), 0.0f);   // Start point
-	Spline.AddAttributeValue<FFoo>("FooValues", FFoo(1.0f), 1.0f);   // End point
+	// Get direct access to the BSpline implementation
+    TBSpline<FFoo, 3>* FooSpline = Spline.GetAttributeChannelImpl<TBSpline<FFoo, 3>>("FooValues");
+    if (FooSpline)
+    {
+        // Now we can directly add values using the BSpline API
+        FooSpline->AddValue(FFoo(0.0f));   // Start point
+        FooSpline->AddValue(FFoo(1.0f));   // End point
+    }
 
-	// Add another segment
-	Spline.AppendBezierSegment(
+    // Add another segment to the main spline
+    Spline.Spline.AppendBezierSegment(
 		FVector(150, 50, 0),   // First control point
 		FVector(150, -50, 0),  // Second control point 
 		FVector(200, 0, 0)     // End point
 	);
 
-	// Add FFoo value for the end of the second segment
-	Spline.AddAttributeValue<FFoo>("FooValues", FFoo(0.5f), 2.0f);
+    // Add another value directly to the BSpline
+    if (FooSpline)
+    {
+        FooSpline->AddValue(FFoo(0.5f));   // Another point
+        
+        // We can use any BSpline-specific methods
+        int32 NumFooValues = FooSpline->NumKeys();
+        UE_LOG(LogTemp, Display, TEXT("Attribute channel has %d values"), NumFooValues);
+        
+        // Or access internal methods like reparameterization
+        FooSpline->Reparameterize(EParameterizationPolicy::Uniform);
+    }
 
 	// Evaluate at various points
-	for (float t = 0.0f; t <= 1.0f; t += 0.1f)
+    for (float t = 0.0f; t <= 2.0f; t += 0.1f)
 	{
-		FVector Position = Spline.Evaluate(t);
+        FVector Position = Spline.Spline.Evaluate(t);
 		FFoo Foo = Spline.EvaluateAttribute<FFoo>("FooValues", t);
     
 		UE_LOG(LogTemp, Display, TEXT("At t=%.1f: Position=(%.1f, %.1f, %.1f), Foo=%.2f"),
