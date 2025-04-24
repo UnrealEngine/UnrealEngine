@@ -1045,7 +1045,7 @@ class FUpdatePhysicalPageAddresses : public FVirtualShadowMapPageManagementShade
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNextVirtualShadowMapData>,	NextVirtualShadowMapData )
 		SHADER_PARAMETER(uint32,														NextVirtualShadowMapDataCount )		
 		// Required if using FHasCacheDataDim
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, 									PrevPageFlags)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, 									PrevPageRequestFlags)
 		// Required if using FGenerateStatsDim
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutStatsBuffer )
 	END_SHADER_PARAMETER_STRUCT()
@@ -1760,12 +1760,12 @@ void FVirtualShadowMapArray::UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuild
 
 	FUpdatePhysicalPageAddresses::FPermutationDomain PermutationVector;
 
-	TRefCountPtr<IPooledRenderTarget> PrevPageFlags = CacheManager->GetPrevBuffers().PageFlags;
-	if (PrevPageFlags != nullptr)
+	TRefCountPtr<IPooledRenderTarget> PrevPageRequestFlags = CacheManager->GetPrevBuffers().PageRequestFlags;
+	if (PrevPageRequestFlags != nullptr)
 	{
-		PassParameters->PrevPageFlags = GraphBuilder.RegisterExternalTexture(PrevPageFlags, TEXT("Shadow.Virtual.PrevPageFlags"));
+		PassParameters->PrevPageRequestFlags = GraphBuilder.RegisterExternalTexture(PrevPageRequestFlags, TEXT("Shadow.Virtual.PrevPageRequestFlags"));
 	}
-	PermutationVector.Set<FUpdatePhysicalPageAddresses::FHasCacheDataDim>(PrevPageFlags != nullptr);
+	PermutationVector.Set<FUpdatePhysicalPageAddresses::FHasCacheDataDim>(PrevPageRequestFlags != nullptr);
 
 	SetStatsArgsAndPermutation<FUpdatePhysicalPageAddresses>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
 
@@ -1934,14 +1934,14 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 
 	UniformParameters.PageTableTextureSizeInvSize = FVector4f(FVector2f(PageTableTextureSize), FVector2f(1.0f, 1.0f) / FVector2f(PageTableTextureSize));
 
-	auto AllocatePageTable = [&](bool bAllocateMipLevels, EPixelFormat PixelFormat, ETextureCreateFlags ExtraFlags, const TCHAR* DebugName, uint32 SampleStride = 1u)
+	auto AllocatePageTable = [&](bool bAllocateMipLevels, EPixelFormat PixelFormat, const TCHAR* DebugName, uint32 SampleStride = 1u)
 	{
 		return GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(
 				PageTableTextureSize * SampleStride, 
 				PixelFormat, 
 				FClearValueBinding(0), 
-				TexCreate_ShaderResource | TexCreate_UAV | ExtraFlags,
+				TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible,
 				// Technically one Hmip too little but the 1x1 level is meaningless as it mixes the info from all the various mip levels. 
 				bAllocateMipLevels ? (VSM_LOG2_PAGE_SIZE + SampleStride / 2u): 1u), 
 			DebugName);
@@ -2000,12 +2000,15 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		return PageTableDummyRDG;
 	};
 
-	PageRequestFlagsRDG = AllocatePageTable(false, PF_R8_UINT, ETextureCreateFlags::None, TEXT("Shadow.Virtual.PageRequestFlags"));
+
+
+	// TODO: should be uint8 - but atomics prevent this
+	PageRequestFlagsRDG = AllocatePageTable(false, PF_R32_UINT, TEXT("Shadow.Virtual.PageRequestFlags"));
 	AddClearPageTableUAVPass(GraphBuilder, PageRequestFlagsRDG, 0u);
 	if (UniformParameters.bEnableReceiverMasks)
 	{
 		// TODO: should be uint16 - but atomics prevent this
-		PageReceiverMasksRDG = AllocatePageTable(true, PF_R32_UINT, ETextureCreateFlags::AtomicCompatible, TEXT("Shadow.Virtual.PageReceiverMasks"), 2u);
+		PageReceiverMasksRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageReceiverMasks"), 2u);
 		AddClearPageTableUAVPass(GraphBuilder, PageReceiverMasksRDG, 0u, 2u);
 	}
 	else
@@ -2314,9 +2317,9 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		}
 	}
 
-	PageTableRDG = AllocatePageTable(false, PF_R32_UINT, ETextureCreateFlags::AtomicCompatible, TEXT("Shadow.Virtual.PageTable"));		
+	PageTableRDG = AllocatePageTable(false, PF_R32_UINT, TEXT("Shadow.Virtual.PageTable"));		
 	// TODO: should be uint8 - but atomics prevent this
-	PageFlagsRDG = AllocatePageTable(true, PF_R32_UINT, ETextureCreateFlags::AtomicCompatible, TEXT("Shadow.Virtual.PageFlags"));
+	PageFlagsRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageFlags"));
 
 	AddClearPageTableUAVPass(GraphBuilder, PageTableRDG, 0u);
 	AddClearPageTableUAVPass(GraphBuilder, PageFlagsRDG, 0u);

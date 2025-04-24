@@ -149,7 +149,7 @@ StructuredBuffer<FNextVirtualShadowMapData> NextVirtualShadowMapData;
 uint NextVirtualShadowMapDataCount;
 
 // To propogate any invalidation flags to the physical page flags
-Texture2D<uint> PrevPageFlags;
+Texture2D<uint> PrevPageRequestFlags;
 
 [numthreads(VSM_DEFAULT_CS_GROUP_X, 1, 1)]
 void UpdatePhysicalPageAddresses(uint3 Index : SV_DispatchThreadID)
@@ -203,7 +203,7 @@ void UpdatePhysicalPageAddresses(uint3 Index : SV_DispatchThreadID)
 	{
 #if HAS_CACHE_DATA
 		// Propogate any invalidation flags from the previous page requests to the physical page
-		const uint PrevFlags = PrevPageFlags[PrevGlobalPageOffset.GetResourceAddress()];
+		const uint PrevFlags = PrevPageRequestFlags[PrevGlobalPageOffset.GetResourceAddress()];
 		const uint InvalidationFlags = PrevFlags & VSM_EXTENDED_FLAG_ANY_INVALIDATED;
 		if (InvalidationFlags != 0)
 		{
