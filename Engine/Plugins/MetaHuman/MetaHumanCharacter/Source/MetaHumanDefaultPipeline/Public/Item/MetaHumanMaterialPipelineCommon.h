@@ -40,7 +40,7 @@ public:
 	FMaterialParameterInfo MaterialParameter;
 
 	UPROPERTY(EditAnywhere, Category = "Material")
-	EMetaHumanRuntimeMaterialParameterType ParameterType;
+	EMetaHumanRuntimeMaterialParameterType ParameterType = EMetaHumanRuntimeMaterialParameterType::Scalar;
 
 	UPROPERTY(EditAnywhere, Category = "Material")
 	TMap<FName, FString> PropertyMetadata;
