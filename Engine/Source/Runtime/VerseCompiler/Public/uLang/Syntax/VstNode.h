@@ -901,7 +901,8 @@ namespace Vst
     {
         static const Vst::NodeType StaticType = NodeType::Package;
 
-        Package(const CUTF8StringView& Name) : Node(StaticType), _Name(Name) {} //-V730
+        Package(const CUTF8StringView& Name) : Node(StaticType), _Name(Name), _DependencyPackages() //-V730
+        {} //-V730
 
         // The name of this package
         CUTF8String _Name;
