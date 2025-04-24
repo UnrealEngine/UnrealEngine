@@ -285,7 +285,7 @@ void UPCGComponent::AddToManagedResources(UPCGManagedResource* InResource)
 			UPCGBlueprintHelpers::ThrowBlueprintException(LOCTEXT("ResourceNotOutered", "Managed resources need to be outered to their PCG component."));
 		}
 
-		FScopeLock ResourcesLock(&GeneratedResourcesLock);
+		UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 		check(!GeneratedResourcesInaccessible);
 		GeneratedResources.Add(InResource);
 	}
@@ -307,7 +307,7 @@ void UPCGComponent::AddComponentsToManagedResources(const TArray<UActorComponent
 		}
 	}
 
-	FScopeLock ResourcesLock(&GeneratedResourcesLock);
+	UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 	check(!GeneratedResourcesInaccessible);
 
 	UPCGManagedComponentDefaultList* DefaultList = nullptr;
@@ -368,7 +368,7 @@ void UPCGComponent::AddActorsToManagedResources(const TArray<AActor*>& InActors)
 
 void UPCGComponent::ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction)
 {
-	FScopeLock ResourcesLock(&GeneratedResourcesLock);
+	UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 	check(!GeneratedResourcesInaccessible);
 	for (const TObjectPtr<UPCGManagedResource>& ManagedResource : GeneratedResources)
 	{
@@ -381,7 +381,7 @@ void UPCGComponent::ForEachManagedResource(TFunctionRef<void(UPCGManagedResource
 
 void UPCGComponent::ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const
 {
-	FScopeLock ResourcesLock(&GeneratedResourcesLock);
+	UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 	check(!GeneratedResourcesInaccessible);
 	for (const TObjectPtr<UPCGManagedResource>& ManagedResource : GeneratedResources)
 	{
@@ -1236,7 +1236,7 @@ EPCGHiGenGrid UPCGComponent::GetGenerationGrid() const
 
 void UPCGComponent::StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData)
 {
-	FWriteScopeLock ScopedWriteLock(PerPinGeneratedOutputLock);
+	UE::TWriteScopeLock ScopedWriteLock(PerPinGeneratedOutputLock);
 
 	InData.MarkUsage(EPCGDataUsage::ComponentPerPinOutputData);
 
@@ -1254,13 +1254,13 @@ void UPCGComponent::StoreOutputDataForPin(const FString& InResourceKey, const FP
 
 const FPCGDataCollection* UPCGComponent::RetrieveOutputDataForPin(const FString& InResourceKey)
 {
-	FReadScopeLock ScopedReadLock(PerPinGeneratedOutputLock);
+	UE::TReadScopeLock ScopedReadLock(PerPinGeneratedOutputLock);
 	return PerPinGeneratedOutput.Find(InResourceKey);
 }
 
 void UPCGComponent::ClearPerPinGeneratedOutput()
 {
-	FWriteScopeLock ScopedWriteLock(PerPinGeneratedOutputLock);
+	UE::TWriteScopeLock ScopedWriteLock(PerPinGeneratedOutputLock);
 
 	for (TPair<FString, FPCGDataCollection>& Entry : PerPinGeneratedOutput)
 	{
@@ -1373,7 +1373,7 @@ bool UPCGComponent::MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChil
 	PCGComponent::FPCGManagedActorLoadingScope Scope(/*bInShouldLoadActors=*/true);
 #endif
 	{
-		FScopeLock ResourcesLock(&GeneratedResourcesLock);
+		UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 		check(!GeneratedResourcesInaccessible);
 #if WITH_EDITOR
 		Scope.AddResources(this, GeneratedResources);
@@ -1485,7 +1485,7 @@ void UPCGComponent::CleanupLocalImmediate(bool bRemoveComponents, bool bCleanupL
 		}
 
 		{
-			FScopeLock ResourcesLock(&GeneratedResourcesLock);
+			UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 			check(!GeneratedResourcesInaccessible);
 			Scope.AddResources(this, GeneratedResources);
 			for (int32 ResourceIndex = GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
@@ -1570,7 +1570,7 @@ FPCGTaskId UPCGComponent::CreateCleanupTask(bool bRemoveComponents, const TArray
 			return true;
 		}
 
-		FScopeLock ResourcesLock(&ThisComponent->GeneratedResourcesLock);
+		UE::TScopeLock ResourcesLock(ThisComponent->GeneratedResourcesLock);
 		ThisComponent->GeneratedResourcesInaccessible = false;
 		return true;
 	};
@@ -1585,7 +1585,7 @@ FPCGTaskId UPCGComponent::CreateCleanupTask(bool bRemoveComponents, const TArray
 				return true;
 			}
 
-			FScopeLock ResourcesLock(&ThisComponent->GeneratedResourcesLock);
+			UE::TScopeLock ResourcesLock(ThisComponent->GeneratedResourcesLock);
 
 			// Safeguard to track illegal modifications of the generated resources array while doing cleanup
 			if (Context->bIsFirstIteration)
@@ -1725,7 +1725,7 @@ void UPCGComponent::CleanupUnusedManagedResources()
 	TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
 
 	{
-		FScopeLock ResourcesLock(&GeneratedResourcesLock);
+		UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 		check(!GeneratedResourcesInaccessible);
 		for (int32 ResourceIndex = GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
 		{
@@ -3432,7 +3432,7 @@ void UPCGComponent::RegisterDynamicTracking(const UPCGSettings* InSettings, cons
 		return;
 	}
 
-	FScopeLock Lock(&CurrentExecutionDynamicTrackingLock);
+	UE::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
 	CurrentExecutionDynamicTrackingSettings.Add(InSettings);
 
 	for (const TPair<FPCGSelectionKey, bool>& It : InDynamicKeysAndCulling)
@@ -3489,7 +3489,7 @@ void UPCGComponent::UpdateDynamicTracking()
 	if (bIsLocal && !bIsRuntime)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComponent::UpdateDynamicTracking::LocalComponent);
-		FScopeLock Lock(&OriginalComponent->CurrentExecutionDynamicTrackingLock);
+		UE::TScopeLock Lock(OriginalComponent->CurrentExecutionDynamicTrackingLock);
 
 		PushToOriginal(CurrentExecutionDynamicTracking, OriginalComponent->CurrentExecutionDynamicTracking);
 		OriginalComponent->CurrentExecutionDynamicTrackingSettings.Append(CurrentExecutionDynamicTrackingSettings);
@@ -3504,7 +3504,7 @@ void UPCGComponent::UpdateDynamicTracking()
 
 	// Locking to make sure we never hit this multiple times.
 	{
-		FScopeLock Lock(&CurrentExecutionDynamicTrackingLock);
+		UE::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
 
 		// Go over all dynamic keys gathered during this execution.
 		// If they are not already tracked, we need to register this key.
@@ -3589,7 +3589,7 @@ void UPCGComponent::StartIgnoringChangeOriginDuringGeneration(const UObject* InC
 
 void UPCGComponent::StartIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore)
 {
-	FWriteScopeLock Lock(IgnoredChangeOriginsLock);
+	UE::TWriteScopeLock Lock(IgnoredChangeOriginsLock);
 	for (const UObject* InChangeOriginToIgnore : InChangeOriginsToIgnore)
 	{
 		if (int32* FoundCounter = IgnoredChangeOriginsToCounters.Find(InChangeOriginToIgnore))
@@ -3613,7 +3613,7 @@ void UPCGComponent::StopIgnoringChangeOriginDuringGeneration(const UObject* InCh
 
 void UPCGComponent::StopIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore)
 {
-	FWriteScopeLock Lock(IgnoredChangeOriginsLock);
+	UE::TWriteScopeLock Lock(IgnoredChangeOriginsLock);
 
 	for (const UObject* InChangeOriginToIgnore : InChangeOriginsToIgnore)
 	{
@@ -3649,7 +3649,7 @@ bool UPCGComponent::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> 
 		}
 	}
 
-	FReadScopeLock Lock(IgnoredChangeOriginsLock);
+	UE::TReadScopeLock Lock(IgnoredChangeOriginsLock);
 	for (const UObject* ChangeOrigin : InChangeOrigins)
 	{
 		const int32* Counter = IgnoredChangeOriginsToCounters.Find(ChangeOrigin);
@@ -3665,7 +3665,7 @@ bool UPCGComponent::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> 
 
 void UPCGComponent::ResetIgnoredChangeOrigins(bool bLogIfAnyPresent)
 {
-	FWriteScopeLock Lock(IgnoredChangeOriginsLock);
+	UE::TWriteScopeLock Lock(IgnoredChangeOriginsLock);
 
 	if (bLogIfAnyPresent && !IgnoredChangeOriginsToCounters.IsEmpty())
 	{
@@ -3681,7 +3681,7 @@ void UPCGComponent::ResetIgnoredChangeOrigins(bool bLogIfAnyPresent)
 
 void UPCGComponent::SetManagedResources(const TArray<TObjectPtr<UPCGManagedResource>>& Resources)
 {
-	FScopeLock ResourcesLock(&GeneratedResourcesLock);
+	UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 
 	// We expect the GeneratedResources to be empty here, as otherwise they might not be taken care of properly - they
 	// will be lost down below, but this should not happen. However, if the GeneratedResources are marked as Visible,
@@ -3702,7 +3702,7 @@ void UPCGComponent::SetManagedResources(const TArray<TObjectPtr<UPCGManagedResou
 
 void UPCGComponent::GetManagedResources(TArray<TObjectPtr<UPCGManagedResource>>& Resources) const
 {
-	FScopeLock ResourcesLock(&GeneratedResourcesLock);
+	UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 	Resources = GeneratedResources;
 }
 
@@ -3762,7 +3762,7 @@ void UPCGComponent::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 
 	// Affect all resources
 	{
-		FScopeLock ResourcesLock(&GeneratedResourcesLock);
+		UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
 		check(!GeneratedResourcesInaccessible);
 
 		for (TObjectPtr<UPCGManagedResource>& GeneratedResource : GeneratedResources)

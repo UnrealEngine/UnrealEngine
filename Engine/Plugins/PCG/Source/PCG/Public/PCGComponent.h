@@ -16,6 +16,8 @@
 #include "Containers/Map.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/ObjectKey.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 #include "PCGComponent.generated.h"
 
@@ -736,7 +738,7 @@ private:
 	UPROPERTY(Transient, NonTransactional, VisibleAnywhere, Category = Debug)
 	TMap<FString, FPCGDataCollection> PerPinGeneratedOutput;
 
-	mutable FRWLock PerPinGeneratedOutputLock;
+	mutable FTransactionallySafeRWLock PerPinGeneratedOutputLock;
 
 	FPCGTaskId CurrentGenerationTask = InvalidPCGTaskId;
 	FPCGTaskId CurrentCleanupTask = InvalidPCGTaskId;
@@ -764,7 +766,7 @@ private:
 	FPCGSelectionKeyToSettingsMap CurrentExecutionDynamicTracking;
 	// Temporary storage for dynamic tracking that will keep all settings that could have dynamic tracking, in order to detect changes.
 	TSet<const UPCGSettings*> CurrentExecutionDynamicTrackingSettings;
-	mutable FCriticalSection CurrentExecutionDynamicTrackingLock;
+	mutable FTransactionallySafeCriticalSection CurrentExecutionDynamicTrackingLock;
 
 	// Need to keep a reference to all tracked settings to still react to changes after a map load (since the component won't have been executed).
 	// Serialization will be done in the Serialize function
@@ -778,10 +780,10 @@ private:
 	* of an element. Entries removed when counter is decremented to 0, so empty map means no active ignores.
 	*/
 	TMap<TObjectKey<UObject>, int32> IgnoredChangeOriginsToCounters;
-	mutable FRWLock IgnoredChangeOriginsLock;
+	mutable FTransactionallySafeRWLock IgnoredChangeOriginsLock;
 #endif
 
-	mutable FCriticalSection GeneratedResourcesLock;
+	mutable FTransactionallySafeCriticalSection GeneratedResourcesLock;
 
 	// Graph instance
 private:
