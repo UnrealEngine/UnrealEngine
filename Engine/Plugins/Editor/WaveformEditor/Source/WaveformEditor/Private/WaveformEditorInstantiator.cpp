@@ -51,7 +51,12 @@ void FWaveformEditorInstantiator::ExtendContentBrowserSelectionMenu()
 void FWaveformEditorInstantiator::RegisterAsSoundwaveEditor()
 {
 	IAudioEditorModule& AudioEditorModule = FModuleManager::LoadModuleChecked<IAudioEditorModule>( "AudioEditor" );
-	AudioEditorModule.SoundWaveEditorOpen.BindSP(this, &FWaveformEditorInstantiator::CreateWaveformEditor);
+
+	// Only register as default Sound Wave editor if not running in restricted mode
+	if (!AudioEditorModule.IsRestrictedMode())
+	{
+		AudioEditorModule.SoundWaveEditorOpen.BindSP(this, &FWaveformEditorInstantiator::CreateWaveformEditor);
+	}
 }
 
 void FWaveformEditorInstantiator::ExecuteReImportAndOverwriteTransformations(const FToolMenuContext& MenuContext)
