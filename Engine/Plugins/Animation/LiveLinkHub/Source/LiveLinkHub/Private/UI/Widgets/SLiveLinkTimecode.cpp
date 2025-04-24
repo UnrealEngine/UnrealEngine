@@ -6,6 +6,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ILiveLinkModule.h"
 #include "Internationalization/Text.h"
+#include "ILiveLinkModule.h"
 #include "ISettingsModule.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
@@ -25,6 +26,8 @@ FSlateColor SLiveLinkTimecode::GetIconColor() const
 {
 	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettinsgs = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
 	const bool bCustomTimeStepEnabled = TimeAndSyncSettinsgs->bUseLiveLinkHubAsCustomTimeStepSource;
+	static const FSlateColor ValidColor = ILiveLinkModule::Get().GetStyle()->GetSlateColor("LiveLink.Color.Valid");
+	static FSlateColor ErrorColor = ILiveLinkModule::Get().GetStyle()->GetSlateColor("LiveLink.Color.Error");
 
 	TSharedPtr<FSlateStyleSet> Style = ILiveLinkModule::Get().GetStyle();
 	if (bCustomTimeStepEnabled)

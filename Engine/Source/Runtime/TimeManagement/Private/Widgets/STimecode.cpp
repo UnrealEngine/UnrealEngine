@@ -4,6 +4,8 @@
 
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Text/PlainTextLayoutMarshaller.h"
+#include "Internationalization/IBreakIterator.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 
@@ -37,6 +39,8 @@ void STimecode::Construct(const FArguments& InArgs)
 	bDisplayLabel = InArgs._DisplayLabel;
 	LabelFont = InArgs._LabelFont;
 	LabelColor = InArgs._LabelColor;
+
+	TextLayoutCache = MakeUnique<FSlateTextBlockLayout>(this, FTextBlockStyle::GetDefault(), ETextShapingMethod::Auto, ETextFlowDirection::LeftToRight, FCreateSlateTextLayout(), FPlainTextLayoutMarshaller::Create(), nullptr);
 }
 
 int32 STimecode::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -111,18 +115,39 @@ int32 STimecode::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 	return NewLayerId;
 }
 
-FVector2D STimecode::ComputeDesiredSize(float) const
+FVector2D STimecode::ComputeDesiredSize(float LayoutScale) const
 {
 	FString TimecodeString = Timecode.Get().ToString();
-	const TSharedRef< FSlateFontMeasure >& FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FVector2D TimecodeSize = FontMeasureService->Measure(TimecodeString, TimecodeFont.Get());
 
 	if (bDisplayLabel.Get())
 	{
+		const TSharedRef< FSlateFontMeasure >& FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const FVector2D TimecodeSize = FontMeasureService->Measure(TimecodeString, TimecodeFont.Get());
 		const FVector2D LabelSize = bDisplayLabel.Get() ? FontMeasureService->Measure(TEXT("HR"), LabelFont.Get()) : FVector2D::ZeroVector;
 		return FVector2D(TimecodeSize.X, TimecodeSize.Y + LabelSize.Y + TimecodeImpl::LabelOffsetY);
 	}
-	return TimecodeSize;
+	else
+	{
+		// If the label is not displayed, then compute the size correctly with the layout scale.
+		FTextBlockStyle Style;
+		Style.SetFont(TimecodeFont.Get());
+
+		const FVector2D DesiredHorizontalTextSize = TextLayoutCache->ComputeDesiredSize(
+			FSlateTextBlockLayout::FWidgetDesiredSizeArgs(
+				FText::FromString(TimecodeString),
+				FText(),
+				0.f,
+				false,
+				ETextWrappingPolicy::DefaultWrapping,
+				ETextTransformPolicy::None,
+				FMargin(),
+				1.f,
+				true,
+				ETextJustify::Left),
+			LayoutScale, Style);
+
+		return DesiredHorizontalTextSize;
+	}
 }
 
 bool STimecode::ComputeVolatility() const

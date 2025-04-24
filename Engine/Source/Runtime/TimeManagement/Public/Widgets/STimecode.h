@@ -11,6 +11,7 @@
 #include "Misc/Timecode.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
+#include "Widgets/Text/SlateTextBlockLayout.h"
 
 class STimecode : public SLeafWidget
 {
@@ -52,7 +53,7 @@ public:
 protected:
 	// SWidget overrides
 	TIMEMANAGEMENT_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	TIMEMANAGEMENT_API virtual FVector2D ComputeDesiredSize(float) const override;
+	TIMEMANAGEMENT_API virtual FVector2D ComputeDesiredSize(float LayoutScale) const override;
 	TIMEMANAGEMENT_API virtual bool ComputeVolatility() const override;
 
 private:
@@ -63,4 +64,7 @@ private:
 	TAttribute<bool> bDisplayLabel;
 	TAttribute<FSlateFontInfo> LabelFont;
 	TAttribute<FSlateColor> LabelColor;
+
+	/** Test layout cache used to correctly compute the text size for the timecode text. */
+	TUniquePtr<FSlateTextBlockLayout> TextLayoutCache;
 };
