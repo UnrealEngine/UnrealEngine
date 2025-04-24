@@ -2176,13 +2176,13 @@ namespace uba
 		m_deferredCasCreationLookup.erase(findIt);
 
 		if (casEntry.beingWritten)
-			m_logger.Warning(TC("Deferred cas %s is being written from network. This should never happen (%s)"), CasKeyString(casKey), deferredCreation.data);
+			m_logger.Warning(TC("Deferred cas %s is being written from network. This should never happen (%s)"), CasKeyString(casKey).str, deferredCreation.data);
 
 		casEntry.verified = true;
 		deferredLock.Leave();
 		WriteResult res;
 		if (!WriteCasFile(res, deferredCreation.data, casKey))
-			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey), deferredCreation.data);
+			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
 
 		casEntry.exists = true;
 		entryLock.Leave();

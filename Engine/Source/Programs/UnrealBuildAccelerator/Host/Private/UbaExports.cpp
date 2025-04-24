@@ -731,7 +731,7 @@ extern "C"
 		}
 
 		NetworkClientCreateInfo ncci(writer);
-		ncci.receiveTimeoutSeconds = 60;
+		ncci.receiveTimeoutSeconds = DefaultNetworkReceiveTimeoutSeconds;
 		ncci.cryptoKey128 = crypto128;
 		ncci.workerCount = 0;
 		ncci.Apply(GetConfig(), TC("CacheNetworkClient"));

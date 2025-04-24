@@ -18,7 +18,7 @@ namespace uba
 		NetworkClient& client;
 		StringBuffer<128> name;
 		u32 maxProcessCount = 1;
-		u32 defaultPriorityClass = 0x00004000; // BELOW_NORMAL_PRIORITY_CLASS;
+		u32 defaultPriorityClass = ProcessPriority_BelowNormal;
 		u32 maxIdleSeconds = ~0u;
 		u32 pingTimeoutSecondsPrintCallstacks = 0;
 		u32 osVersion = 0;
