@@ -11,7 +11,7 @@
 class USceneStateGeneratedClass;
 class USceneStateMachineStateNode;
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, DisplayName="Motion Design Scene State Blueprint")
 class USceneStateBlueprint : public UBlueprint, public IPropertyBindingBindingCollectionOwner
 {
 	GENERATED_BODY()

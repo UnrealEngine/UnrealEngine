@@ -5,7 +5,7 @@
 #include "DataLinkOAuthSettings.h"
 #include "DataLinkOAuthDefaultSettings.generated.h"
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, DisplayName="OAuth Default Settings")
 class UDataLinkOAuthDefaultSettings : public UDataLinkOAuthSettings
 {
 	GENERATED_BODY()

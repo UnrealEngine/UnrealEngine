@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataLinkGraphFactory.h"
+#include "AssetToolsModule.h"
 #include "AssetTypeCategories.h"
 #include "DataLinkEdGraph.h"
 #include "DataLinkEdGraphSchema.h"
@@ -15,9 +16,21 @@ UDataLinkGraphFactory::UDataLinkGraphFactory()
 	bEditAfterNew = true;
 }
 
+FText UDataLinkGraphFactory::GetDisplayName() const
+{
+	return SupportedClass ? SupportedClass->GetDisplayNameText() : Super::GetDisplayName();
+}
+
+FString UDataLinkGraphFactory::GetDefaultNewAssetName() const
+{
+	// Short name removing "Motion Design" and "DataLink" prefix for new assets
+	return TEXT("NewDataGraph");
+}
+
 uint32 UDataLinkGraphFactory::GetMenuCategories() const
 {
-	return EAssetTypeCategories::Misc;
+	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+	return AssetTools.FindAdvancedAssetCategory("MotionDesignCategory");
 }
 
 UObject* UDataLinkGraphFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InWarn)

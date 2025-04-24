@@ -30,8 +30,6 @@ protected:
 	virtual void UnregisterContextEditor(const TSharedPtr<IContextEditor>& InContextEditor) override;
 	//~ End IBlueprintEditorModule
 
-	void RegisterAssetTools();
-
 	void RegisterCompiler();
 
 	void RegisterDefaultEvents();

@@ -13,10 +13,21 @@ USceneStateEventSchemaCollectionFactory::USceneStateEventSchemaCollectionFactory
 	bEditAfterNew = true;
 }
 
+FText USceneStateEventSchemaCollectionFactory::GetDisplayName() const
+{
+	return SupportedClass ? SupportedClass->GetDisplayNameText() : Super::GetDisplayName();
+}
+
+FString USceneStateEventSchemaCollectionFactory::GetDefaultNewAssetName() const
+{
+	// Short name removing "Motion Design" and "Scene State" prefix for new assets
+	return TEXT("NewEventSchemaCollection");
+}
+
 uint32 USceneStateEventSchemaCollectionFactory::GetMenuCategories() const
 {
 	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-	return AssetTools.FindAdvancedAssetCategory(TEXT("SceneStateCategory"));
+	return AssetTools.FindAdvancedAssetCategory("MotionDesignCategory");
 }
 
 UObject* USceneStateEventSchemaCollectionFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InWarn)

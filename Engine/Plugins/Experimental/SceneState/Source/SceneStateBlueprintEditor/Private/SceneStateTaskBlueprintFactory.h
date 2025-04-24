@@ -17,6 +17,8 @@ public:
 	USceneStateTaskBlueprintFactory();
 
 	//~ Begin UFactory
+	virtual FText GetDisplayName() const override;
+	virtual FString GetDefaultNewAssetName() const override;
 	virtual uint32 GetMenuCategories() const override;
 	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InWarn, FName InCallingContext) override;
 	//~ End UFactory

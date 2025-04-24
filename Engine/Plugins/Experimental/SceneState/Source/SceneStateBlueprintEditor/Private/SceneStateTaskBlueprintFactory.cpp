@@ -19,10 +19,21 @@ USceneStateTaskBlueprintFactory::USceneStateTaskBlueprintFactory()
 	bEditAfterNew = true;
 }
 
+FText USceneStateTaskBlueprintFactory::GetDisplayName() const
+{
+	return SupportedClass ? SupportedClass->GetDisplayNameText() : Super::GetDisplayName();
+}
+
+FString USceneStateTaskBlueprintFactory::GetDefaultNewAssetName() const
+{
+	// Short name removing "Motion Design" and "SceneState" prefix for new assets
+	return TEXT("NewTaskBlueprint");
+}
+
 uint32 USceneStateTaskBlueprintFactory::GetMenuCategories() const
 {
 	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-	return AssetTools.FindAdvancedAssetCategory(TEXT("SceneStateCategory"));
+	return AssetTools.FindAdvancedAssetCategory("MotionDesignCategory");
 }
 
 UObject* USceneStateTaskBlueprintFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InWarn, FName InCallingContext)

@@ -14,7 +14,7 @@ struct FDataLinkPinReference;
 class UEdGraph;
 #endif
 
-UCLASS(MinimalAPI, BlueprintType)
+UCLASS(MinimalAPI, BlueprintType, DisplayName="Motion Design Data Graph")
 class UDataLinkGraph : public UObject
 {
 	GENERATED_BODY()

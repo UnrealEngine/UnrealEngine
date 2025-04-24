@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataLinkOAuthSettingsFactory.h"
+#include "AssetToolsModule.h"
 #include "AssetTypeCategories.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
@@ -44,9 +45,21 @@ UDataLinkOAuthSettingsFactory::UDataLinkOAuthSettingsFactory()
 	bEditAfterNew = true;
 }
 
+FText UDataLinkOAuthSettingsFactory::GetDisplayName() const
+{
+	return SupportedClass ? SupportedClass->GetDisplayNameText() : Super::GetDisplayName();
+}
+
+FString UDataLinkOAuthSettingsFactory::GetDefaultNewAssetName() const
+{
+	// Short name removing "Motion Design" and "DataLink" prefix for new assets
+	return TEXT("NewOAuthSettings");
+}
+
 uint32 UDataLinkOAuthSettingsFactory::GetMenuCategories() const
 {
-	return EAssetTypeCategories::Misc;
+	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+	return AssetTools.FindAdvancedAssetCategory("MotionDesignCategory");
 }
 
 bool UDataLinkOAuthSettingsFactory::ConfigureProperties()

@@ -5,7 +5,7 @@
 #include "Engine/Blueprint.h"
 #include "SceneStateTaskBlueprint.generated.h"
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, DisplayName="Motion Design Scene State Task Blueprint")
 class USceneStateTaskBlueprint : public UBlueprint
 {
 	GENERATED_BODY()

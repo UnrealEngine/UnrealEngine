@@ -8,7 +8,7 @@
 class USceneStateEventSchemaObject;
 
 /** Holds a collection of Event Schemas to group common event types in one place */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, DisplayName="Motion Design Scene State Event Schema Collection")
 class USceneStateEventSchemaCollection : public UObject
 {
 	GENERATED_BODY()

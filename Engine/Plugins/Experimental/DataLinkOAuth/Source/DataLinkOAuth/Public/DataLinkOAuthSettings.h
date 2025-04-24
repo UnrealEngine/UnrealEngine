@@ -12,7 +12,7 @@ struct FDataLinkOAuthToken;
 struct FHttpServerRequest;
 struct FInstancedStruct;
 
-UCLASS(MinimalAPI, Abstract)
+UCLASS(MinimalAPI, Abstract, DisplayName="Motion Design Data OAuth Settings")
 class UDataLinkOAuthSettings : public UObject
 {
 	GENERATED_BODY()

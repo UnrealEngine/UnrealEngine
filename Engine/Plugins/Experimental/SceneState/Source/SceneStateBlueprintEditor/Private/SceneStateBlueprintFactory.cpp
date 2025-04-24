@@ -46,10 +46,21 @@ UEdGraph* USceneStateBlueprintFactory::AddStateMachine(USceneStateBlueprint* InB
 	return NewStateMachineGraph;
 }
 
+FText USceneStateBlueprintFactory::GetDisplayName() const
+{
+	return SupportedClass ? SupportedClass->GetDisplayNameText() : Super::GetDisplayName();
+}
+
+FString USceneStateBlueprintFactory::GetDefaultNewAssetName() const
+{
+	// Short name removing "Motion Design" and "SceneState" prefix for new assets
+	return TEXT("NewBlueprint");
+}
+
 uint32 USceneStateBlueprintFactory::GetMenuCategories() const
 {
 	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-	return AssetTools.FindAdvancedAssetCategory(TEXT("SceneStateCategory"));
+	return AssetTools.FindAdvancedAssetCategory("MotionDesignCategory");
 }
 
 UObject* USceneStateBlueprintFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InWarn)

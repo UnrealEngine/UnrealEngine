@@ -83,7 +83,7 @@ const FBlueprintEditorModule& FBlueprintEditorModule::GetInternal()
 void FBlueprintEditorModule::StartupModule()
 {
 	FBlueprintEditorCommands::Register();
-	RegisterAssetTools();
+
 	RegisterCompiler();
 	RegisterDefaultEvents();
 	RegisterDetailCustomizations();
@@ -119,12 +119,6 @@ void FBlueprintEditorModule::RegisterContextEditor(const TSharedPtr<IContextEdit
 void FBlueprintEditorModule::UnregisterContextEditor(const TSharedPtr<IContextEditor>& InContextEditor)
 {
 	ContextEditorRegistry.UnregisterContextEditor(InContextEditor);
-}
-
-void FBlueprintEditorModule::RegisterAssetTools()
-{
-	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-	AssetTools.RegisterAdvancedAssetCategory(TEXT("SceneStateCategory"), LOCTEXT("AssetCategoryName", "Scene State"));
 }
 
 void FBlueprintEditorModule::RegisterCompiler()
