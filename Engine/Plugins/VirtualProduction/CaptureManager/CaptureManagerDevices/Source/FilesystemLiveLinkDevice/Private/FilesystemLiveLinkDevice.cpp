@@ -69,22 +69,22 @@ FString UFilesystemLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId I
 	return FString();
 }
 
-void UFilesystemLiveLinkDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
+void UFilesystemLiveLinkDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
 {
 	AsyncTask(ENamedThreads::AnyThread, [this,
-			  TakeId = InTakeId,
-			  IngestOptions = InIngestOptions]()
+			  ProcessHandle = TStrongObjectPtr<const UIngestCapability_ProcessHandle>(InProcessHandle),
+			  IngestOptions = TStrongObjectPtr<const UIngestCapability_Options>(InIngestOptions)]()
 	{
 		static constexpr uint32 NumberOfTasks = 2; // Convert, Upload
 
 		using namespace UE::CaptureManager;
 		TSharedPtr<FTaskProgress> TaskProgress
-			= MakeShared<FTaskProgress>(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, TakeId](double InProgress)
+			= MakeShared<FTaskProgress>(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, ProcessHandle](double InProgress)
 		{
-			ExecuteProcessProgressReporter(TakeId, InProgress);
+			ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
 		}));
 
-		Super::IngestTake(TakeId, IngestOptions, MoveTemp(TaskProgress));
+		Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), MoveTemp(TaskProgress));
 	});
 }
 

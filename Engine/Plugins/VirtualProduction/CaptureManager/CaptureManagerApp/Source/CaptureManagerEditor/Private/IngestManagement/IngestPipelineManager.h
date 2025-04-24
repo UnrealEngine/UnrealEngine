@@ -5,6 +5,8 @@
 #include "Containers/Array.h"
 #include "Internationalization/Text.h"
 
+#include "Ingest/IngestCapability_ProcessHandle.h"
+
 namespace UE::CaptureManager
 {
 
@@ -12,6 +14,7 @@ struct FPipelineDetails
 {
 	FText DisplayName;
 	FText ToolTip;
+	EIngestCapability_ProcessConfig PipelineConfig;
 };
 
 class FIngestPipelineManager

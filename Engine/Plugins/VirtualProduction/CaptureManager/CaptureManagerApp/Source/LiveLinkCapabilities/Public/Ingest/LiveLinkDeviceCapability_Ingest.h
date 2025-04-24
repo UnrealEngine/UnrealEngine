@@ -46,7 +46,13 @@ public:
 	ILiveLinkDeviceCapability_Ingest();
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
-	UIngestCapability_ProcessHandle* PrepareIngestProcess(int32 InTakeId);
+	UIngestCapability_ProcessHandle* CreateIngestProcess(int32 InTakeId, EIngestCapability_ProcessConfig InProcessConfig);
+
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
+	void RunIngestProcess(UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InOptions);
+
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
+	void CancelIngestProcess(const UIngestCapability_ProcessHandle* InProcessHandle);
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
 	void UpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback);
@@ -57,7 +63,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
 	TArray<int32> GetTakeIdentifiers() const;
 
-	UIngestCapability_ProcessHandle* PrepareIngestProcess_Implementation(int32 InTakeId);
+	UIngestCapability_ProcessHandle* CreateIngestProcess_Implementation(int32 InTakeId, EIngestCapability_ProcessConfig InProcessConfig);
+	void RunIngestProcess_Implementation(UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InOptions);
+	virtual void CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle) PURE_VIRTUAL(ILiveLinkDeviceCapability_Ingest::CancelIngestProcess_Implementation);
+
 	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) PURE_VIRTUAL(ILiveLinkDeviceCapability_Ingest::UpdateTakeList_Implementation);
 	UIngestCapability_TakeInformation* GetTakeInformation_Implementation(int32 InTakeId) const;
 	TArray<int32> GetTakeIdentifiers_Implementation() const;
@@ -66,8 +75,8 @@ public:
 
 protected:
 
-	void ExecuteProcessFinishedReporter(int32 InTakeIdentifier, TValueOrError<void, FIngestCapability_Error> InMaybeError);
-	void ExecuteProcessProgressReporter(int32 InTakeIdentifier, double InProgress);
+	void ExecuteProcessFinishedReporter(const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> InMaybeError);
+	void ExecuteProcessProgressReporter(const UIngestCapability_ProcessHandle* InProcessHandle, double InProgress);
 	void ExecuteUpdateTakeListCallback(UIngestCapability_UpdateTakeListCallback* InCallback, const TArray<int32>& InTakeIdentifiers);
 	
 	int32 AddTake(FTakeMetadata InTakeMetadata);
@@ -77,17 +86,15 @@ protected:
 
 private:
 
-	static TStrongObjectPtr<UIngestCapability_ProcessHandle>
-		CreateIngestProcessHandle(int32 InTakeId, ILiveLinkDeviceCapability_Ingest* InOwner);
+	void ExecuteProcessTotalProgressReporter(const UIngestCapability_ProcessHandle* InProcessHandle, double InProgress);
 
-	virtual void CancelIngest(int32 InTakeId) = 0;
-	virtual void RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions) = 0;
+	void RunIngestProcess(const UIngestCapability_ProcessHandle* InProcessHandle);
+
+	virtual void RunDownloadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) = 0;
+	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) = 0;
 
 	mutable FCriticalSection TakeMetadataMutex;
 	TMap<int32, FTakeMetadata> TakeMetadataMap;
-
-	mutable FCriticalSection IngestProcessMutex;
-	TMap<int32, TStrongObjectPtr<UIngestCapability_ProcessHandle>> IngestProcessHandles;
 
 	std::atomic_int32_t CurrentTakeId = 0;
 

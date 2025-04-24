@@ -25,12 +25,18 @@ public:
 	virtual void Exit() override;
 
 private:
-	UIngestCapability_ProcessHandle* RunIngest(FIngestJob& InJob, TPromise<void>& InPromise);
+	struct FRunIngestContext
+	{
+		TStrongObjectPtr<ULiveLinkDevice> Device;
+		TStrongObjectPtr<UIngestCapability_ProcessHandle> ProcessHandle;
+	};
+
+	TUniquePtr<FIngestJobExecutor::FRunIngestContext> RunIngest(FIngestJob& InJob, TPromise<void>& InPromise);
 
 	FCriticalSection CriticalSection;
 	FString ExecutorName;
 	TSharedRef<FIngestJobQueue> ProcessingQueue;
-	UIngestCapability_ProcessHandle* IngestProcessHandle = nullptr;
+	TUniquePtr<FIngestJobExecutor::FRunIngestContext> RunIngestProcessContext;
 	FOnComplete Complete;
 	FJobProcessingStateChanged JobProcessingStateChanged;
 

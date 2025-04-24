@@ -38,6 +38,7 @@ void ResetJob(TSharedPtr<FIngestJob> InIngestJob, TSharedPtr<FIngestJobProcessor
 			InIngestJob->GetCaptureDeviceId(),
 			InIngestJob->GetTakeId(),
 			InIngestJob->GetTakeMetadata(),
+			InIngestJob->GetPipelineConfig(),
 			InIngestJob->GetSettings()
 		);
 

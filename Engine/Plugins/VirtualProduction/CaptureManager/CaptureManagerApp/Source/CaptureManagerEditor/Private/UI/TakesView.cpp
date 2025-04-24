@@ -386,6 +386,7 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtua
 	TArray<TSharedRef<FIngestJob>> IngestJobs;
 	IngestJobs.Reserve(InTakeAssets.Num());
 
+	const FPipelineDetails Pipeline = Controller->GetIngestPipelineManager()->GetSelectedPipeline();
 	for (const TStrongObjectPtr<UTakeVirtualAsset>& TakeAsset : InTakeAssets)
 	{
 
@@ -412,7 +413,7 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtua
 			.UploadHostName = InJobPreset.UploadHostName
 		};
 
-		IngestJobs.Emplace(MakeShared<FIngestJob>(TakeAsset->CaptureDeviceId, TakeAsset->TakeId, TakeAsset->Metadata, MoveTemp(IngestJobSettings)));
+		IngestJobs.Emplace(MakeShared<FIngestJob>(TakeAsset->CaptureDeviceId, TakeAsset->TakeId, TakeAsset->Metadata, Pipeline.PipelineConfig, MoveTemp(IngestJobSettings)));
 	}
 
 	const int32 ExpectedNumAdded = IngestJobs.Num();

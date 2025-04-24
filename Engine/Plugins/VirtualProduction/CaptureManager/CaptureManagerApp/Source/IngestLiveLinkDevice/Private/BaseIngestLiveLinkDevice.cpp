@@ -11,6 +11,8 @@
 
 #include "CaptureDataConverter.h"
 
+#include "Async/TaskWaiter.h"
+
 DEFINE_LOG_CATEGORY(LogIngestLiveLinkDevice);
 
 namespace UE::CaptureManager::Private
@@ -30,58 +32,15 @@ static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 
 } // namespace UE::CaptureManager::Private
 
-class FTaskWaiter {
-public:
-	FTaskWaiter() : TaskCounter(0)
-	{
-
-	}
-
-	~FTaskWaiter()
-	{
-		check(TaskCounter.Load() <= CanCreateTaskFlag);
-	}
-
-	bool CreateTask()
-	{
-		uint32 OldCounter = TaskCounter.IncrementExchange();
-		
-		if ((OldCounter & CanCreateTaskFlag) > 0)
-		{
-			TaskCounter.DecrementExchange();
-			return false;
-		}
-		return true;
-	}
-
-	void FinishTask()
-	{
-		TaskCounter.DecrementExchange();
-	}
-	
-	void WaitForAll()
-	{
-		TaskCounter.AddExchange(CanCreateTaskFlag);
-
-		while (TaskCounter > CanCreateTaskFlag)
-		{
-			FPlatformProcess::Sleep(0.1f);
-		}
-	}
-
-
-private: 
-	TAtomic<uint32> TaskCounter;
-	const uint32 CanCreateTaskFlag = 0x80000000;
-};
-
 class UBaseIngestLiveLinkDevice::FImpl : public TSharedFromThis<UBaseIngestLiveLinkDevice::FImpl>
 {
 public:
 
 	explicit FImpl(UBaseIngestLiveLinkDevice* InOwner);
 
-	void IngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress);
+	void IngestTake(const UIngestCapability_ProcessHandle* InProcessHandle, 
+					const UIngestCapability_Options* InIngestOptions, 
+					TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress);
 	void CancelIngest(int32 InTakeId);
 	void OnDeviceRemoved(TArray<int32> TakeIdentifiers);
 
@@ -109,7 +68,7 @@ private:
 	// Once function finishes it's work, counter is decremented.
 	// And if it happens that device is being removed before counter is equal to zero, TaskWaiter will busy wait for it to reach zero.
 	// Ensures that 'IngestTake' does not access potentially destroyed device.
-	FTaskWaiter TaskWaiter;
+	UE::CaptureManager::FTaskWaiter TaskWaiter;
 };
 
 UBaseIngestLiveLinkDevice::FImpl::FImpl(UBaseIngestLiveLinkDevice* InOwner) :
@@ -140,7 +99,7 @@ void UBaseIngestLiveLinkDevice::FImpl::OnDeviceRemoved(TArray<int32> TakeIdentif
 	TaskWaiter.WaitForAll();
 }
 
-void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress)
+void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress)
 {
 	if (!TaskWaiter.CreateTask())
 	{
@@ -157,22 +116,23 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 	using namespace UE::CaptureManager;
 	using namespace UE::CaptureManager::Private;
 
-	FString TakeFullPath = Owner->GetFullTakePath(InTakeId);
+	int32 TakeId = InProcessHandle->GetTakeId();
+	FString TakeFullPath = Owner->GetFullTakePath(TakeId);
 
 	if (TakeFullPath.IsEmpty())
 	{
 		check(false);
-		FString Message = FString::Printf(TEXT("Failed to lookup take directory for take id %d"), InTakeId);
-		Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::InvalidArgument, MoveTemp(Message)));
+		FString Message = FString::Printf(TEXT("Failed to lookup take directory for take id %d"), TakeId);
+		Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::InvalidArgument, MoveTemp(Message)));
 		return;
 	}
 
-	TOptional<FTakeMetadata> MaybeTakeMetadata = Owner->GetTakeMetadata(InTakeId);
+	TOptional<FTakeMetadata> MaybeTakeMetadata = Owner->GetTakeMetadata(TakeId);
 	if (!MaybeTakeMetadata.IsSet())
 	{
 		check(false);
-		FString Message = FString::Printf(TEXT("Failed to lookup take metadata for take id %d (TakePath=%s)"), InTakeId, *TakeFullPath);
-		Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::InvalidArgument, MoveTemp(Message)));
+		FString Message = FString::Printf(TEXT("Failed to lookup take metadata for take id %d (TakePath=%s)"), TakeId, *TakeFullPath);
+		Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::InvalidArgument, MoveTemp(Message)));
 		return;
 	}
 
@@ -190,11 +150,11 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 	Params.TakeOriginDirectory = MoveTemp(TakeFullPath);
 	Params.TakeOutputDirectory = FPaths::Combine(TakeConversionDirectory, TakeName + TEXT("_") + TakeUploadId.ToString());
 
-	FCaptureDataConverterResult<void> Result = RunConversion(InTakeId, IngestOptions, InTaskProgress, Params);
+	FCaptureDataConverterResult<void> Result = RunConversion(TakeId, IngestOptions, InTaskProgress, Params);
 
 	{
 		FScopeLock ConvertersRemoveLock(&Mutex);
-		Converters.Remove(InTakeId);
+		Converters.Remove(TakeId);
 	}
 
 	if (Result.HasValue())
@@ -204,7 +164,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
 
 			FString Message = TEXT("The upload endpoint was not specified (it was an empty string), try setting a default in the hub settings");
-			Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
+			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
 			return;
 		}
 
@@ -223,7 +183,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
 
 			FString Message = FString::Printf(TEXT("Upload failed because the requested endpoint was not found: %s"), *IngestOptions->UploadHostName);
-			Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
+			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
 			return;
 		}
 
@@ -243,7 +203,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 
 			FString EndpointInfoString = UnrealEndpointInfoToString(UnrealEndpoint->GetInfo());
 			FString Message = FString::Printf(TEXT("Upload failed because we timed out connecting to the endpoint: %s"), *EndpointInfoString);
-			Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::UnrealEndpointConnectionTimedOut, MoveTemp(Message)));
+			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::UnrealEndpointConnectionTimedOut, MoveTemp(Message)));
 			return;
 		}
 
@@ -265,22 +225,22 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 
 		TakeUploadTask->Complete().BindLambda(
 			// We need to keep the Impl alive until the task is complete, as we need to use it
-			[Impl = SharedThis(this), TakeId = InTakeId, TakeOutputDirectory = Params.TakeOutputDirectory](const FString& InMessage, const int32 InStatusCode)
+			[Impl = SharedThis(this), ProcessHandle = InProcessHandle, TakeOutputDirectory = Params.TakeOutputDirectory](const FString& InMessage, const int32 InStatusCode)
 			{
 				TryCleanUpWorkingDirectory(TakeOutputDirectory);
 
 				FScopeLock TakeUploadsRemoveLock(&Impl->Mutex);
-				Impl->TakeUploads.Remove(TakeId);
+				Impl->TakeUploads.Remove(ProcessHandle->GetTakeId());
 				TakeUploadsRemoveLock.Unlock();
 
 				if (InStatusCode == 0)
 				{
-					Impl->Owner->ExecuteProcessFinishedReporter(TakeId, MakeValue<>());
+					Impl->Owner->ExecuteProcessFinishedReporter(ProcessHandle, MakeValue<>());
 				}
 				else
 				{
 					TValueOrError<void, FIngestCapability_Error> Err = MakeError(FIngestCapability_Error::UnrealEndpointUploadError, InMessage);
-					Impl->Owner->ExecuteProcessFinishedReporter(TakeId, MoveTemp(Err));
+					Impl->Owner->ExecuteProcessFinishedReporter(ProcessHandle, MoveTemp(Err));
 				}
 			}
 		);
@@ -296,7 +256,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 			TakeUploadInfo.EndpointID = UnrealEndpoint->GetInfo().EndpointID;
 
 			FScopeLock TakeUploadsEmplaceLock(&Mutex);
-			TakeUploads.Emplace(InTakeId, MoveTemp(TakeUploadInfo));
+			TakeUploads.Emplace(InProcessHandle->GetTakeId(), MoveTemp(TakeUploadInfo));
 		}
 		else
 		{
@@ -311,7 +271,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 		FCaptureDataConverterError Error = Result.StealError();
 
 		FText Message = FText::Join(FText::FromString(TEXT("\n\r")), Error.GetErrors());
-		Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::ConversionError, Message.ToString()));
+		Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::ConversionError, Message.ToString()));
 	}
 }
 
@@ -410,12 +370,26 @@ void UBaseIngestLiveLinkDevice::OnDeviceRemoved()
 	Super::OnDeviceRemoved();
 }
 
-void UBaseIngestLiveLinkDevice::IngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress)
+void UBaseIngestLiveLinkDevice::IngestTake(const UIngestCapability_ProcessHandle* InProcessHandle, 
+										   const UIngestCapability_Options* InIngestOptions, 
+										   TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress)
 {
-	Impl->IngestTake(InTakeId, InIngestOptions, MoveTemp(InTaskProgress));
+	Impl->IngestTake(InProcessHandle, InIngestOptions, MoveTemp(InTaskProgress));
+}
+
+void UBaseIngestLiveLinkDevice::RunDownloadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
+{
+	// No download needed so this step is always a success
+	ExecuteProcessProgressReporter(InProcessHandle, 1.f);
+	ExecuteProcessFinishedReporter(InProcessHandle, MakeValue());
 }
 
 void UBaseIngestLiveLinkDevice::CancelIngest(int32 InTakeId)
 {
 	Impl->CancelIngest(InTakeId);
+}
+
+void UBaseIngestLiveLinkDevice::CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle)
+{
+	Impl->CancelIngest(InProcessHandle->GetTakeId());
 }

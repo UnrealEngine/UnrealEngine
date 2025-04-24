@@ -45,16 +45,41 @@ ILiveLinkDeviceCapability_Ingest::ILiveLinkDeviceCapability_Ingest()
 	RegisterEvent(FString(FIngestCapability_TakeRemovedEvent::Name));
 }
 
-UIngestCapability_ProcessHandle* ILiveLinkDeviceCapability_Ingest::PrepareIngestProcess_Implementation(int32 InTakeId)
+UIngestCapability_ProcessHandle* ILiveLinkDeviceCapability_Ingest::CreateIngestProcess_Implementation(int32 InTakeId, EIngestCapability_ProcessConfig InProcessConfig)
 {
-	TStrongObjectPtr<UIngestCapability_ProcessHandle> IngestProcess = CreateIngestProcessHandle(InTakeId, this);
+	TUniquePtr<FIngestCapability_ProcessContext> Context = 
+		MakeUnique<FIngestCapability_ProcessContext>(InTakeId, InProcessConfig, this, FIngestCapability_ProcessContext::FPrivateToken());
 
-	UIngestCapability_ProcessHandle* ReturnValue = IngestProcess.Get();
+	TStrongObjectPtr<UIngestCapability_ProcessHandle> IngestProcessHandle(NewObject<UIngestCapability_ProcessHandle>());
+	IngestProcessHandle->Initialize(MoveTemp(Context));
 
-	FScopeLock Lock(&IngestProcessMutex);
-	IngestProcessHandles.Add(InTakeId, MoveTemp(IngestProcess));
+	return IngestProcessHandle.Get();
+}
 
-	return ReturnValue;
+void ILiveLinkDeviceCapability_Ingest::RunIngestProcess_Implementation(UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InOptions)
+{
+	using namespace UE::CaptureManager;
+
+	check(InProcessHandle->Context);
+
+	FIngestCapability_ProcessContext* Context = InProcessHandle->Context.Get();
+
+	if (!Context->IngestOptions)
+	{
+		Context->IngestOptions = TStrongObjectPtr<const UIngestCapability_Options>(InOptions);
+	}
+
+	if (!Context->TaskProgress)
+	{
+		Context->TaskProgress =
+			MakeShared<FTaskProgress>(Context->NumberOfSteps,
+									  FTaskProgress::FProgressReporter::CreateLambda([this, InProcessHandle](double InProgress)
+									  {
+										  ExecuteProcessTotalProgressReporter(InProcessHandle, InProgress);
+									  }));
+	}
+
+	RunIngestProcess(InProcessHandle);
 }
 
 UIngestCapability_TakeInformation* ILiveLinkDeviceCapability_Ingest::GetTakeInformation_Implementation(int32 InTakeId) const
@@ -92,50 +117,56 @@ TArray<int32> ILiveLinkDeviceCapability_Ingest::GetTakeIdentifiers_Implementatio
 	return TakeIdentifiers;
 }
 
-void ILiveLinkDeviceCapability_Ingest::ExecuteProcessFinishedReporter(int32 InTakeIdentifier,
-																	  TValueOrError<void, FIngestCapability_Error> InMaybeError)
+void ILiveLinkDeviceCapability_Ingest::ExecuteProcessFinishedReporter(const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> InMaybeError)
 {
-	using namespace UE::CaptureManager;
-
-	FScopeLock Lock(&IngestProcessMutex);
-	TStrongObjectPtr<UIngestCapability_ProcessHandle>* IngestProcessHandlePtr = IngestProcessHandles.Find(InTakeIdentifier);
-	if (!IngestProcessHandlePtr)
-	{
-		return;
-	}
-
-	TStrongObjectPtr<UIngestCapability_ProcessHandle> IngestProcessHandle = *IngestProcessHandlePtr;
-	IngestProcessHandles.Remove(InTakeIdentifier);
-	Lock.Unlock();
-
 	UIngestCapability_ProcessResult* Result =
 		UIngestCapability_ProcessResult::Success();
 
+	check(InProcessHandle->Context);
+
+	FIngestCapability_ProcessContext* Context = InProcessHandle->Context.Get();
+
+	bool bShouldContinue = true;
 	if (InMaybeError.HasError())
 	{
 		FIngestCapability_Error Error = InMaybeError.GetError();
 		Result->Code = static_cast<int32>(Error.GetCode());
 		Result->Message = FText::FromString(Error.GetMessage());
+
+		bShouldContinue = false;
+	}
+	else
+	{
+		Context->ProcessConfig = static_cast<EIngestCapability_ProcessConfig>(Context->ProcessConfig & ~Context->CurrentStep);
+		bShouldContinue = !Context->IsDone();
 	}
 
-	IngestProcessHandle->ProcessFinishedReporterDynamic.ExecuteIfBound(InTakeIdentifier, Result);
-	IngestProcessHandle->ProcessFinishedReporter(InTakeIdentifier, MoveTemp(InMaybeError));	
+	Context->ProcessFinishedReporterDynamic.ExecuteIfBound(InProcessHandle, Result);
+	Context->ProcessFinishedReporter(InProcessHandle, MoveTemp(InMaybeError));
+
+	if (bShouldContinue)
+	{
+		RunIngestProcess(InProcessHandle);
+	}
 }
 
-void ILiveLinkDeviceCapability_Ingest::ExecuteProcessProgressReporter(int32 InTakeIdentifier, double InProgress)
+void ILiveLinkDeviceCapability_Ingest::ExecuteProcessProgressReporter(const UIngestCapability_ProcessHandle* InProcessHandle, double InProgress)
 {
-	FScopeLock Lock(&IngestProcessMutex);
-	TStrongObjectPtr<UIngestCapability_ProcessHandle>* IngestProcessHandlePtr = IngestProcessHandles.Find(InTakeIdentifier);
-	if (!IngestProcessHandlePtr)
-	{
-		return;
-	}
+	check(InProcessHandle->Context);
 
-	TStrongObjectPtr<UIngestCapability_ProcessHandle> IngestProcessHandle = *IngestProcessHandlePtr;
-	Lock.Unlock();
+	FIngestCapability_ProcessContext* Context = InProcessHandle->Context.Get();
 
-	IngestProcessHandle->ProcessProgressReporterDynamic.ExecuteIfBound(InTakeIdentifier, InProgress);
-	IngestProcessHandle->ProcessProgressReporter(InTakeIdentifier, InProgress);
+	Context->CurrentTask.Update(InProgress);
+}
+
+void ILiveLinkDeviceCapability_Ingest::ExecuteProcessTotalProgressReporter(const UIngestCapability_ProcessHandle* InProcessHandle, double InProgress)
+{
+	check(InProcessHandle->Context);
+
+	FIngestCapability_ProcessContext* Context = InProcessHandle->Context.Get();
+
+	Context->ProcessProgressReporter(InProcessHandle, InProgress);
+	Context->ProcessProgressReporterDynamic.ExecuteIfBound(InProcessHandle, InProgress);
 }
 
 void ILiveLinkDeviceCapability_Ingest::ExecuteUpdateTakeListCallback(UIngestCapability_UpdateTakeListCallback* InCallback, const TArray<int32>& InTakeIdentifiers)
@@ -192,11 +223,22 @@ TOptional<FTakeMetadata> ILiveLinkDeviceCapability_Ingest::GetTakeMetadata(int32
 	return {};
 }
 
-TStrongObjectPtr<UIngestCapability_ProcessHandle> 
-ILiveLinkDeviceCapability_Ingest::CreateIngestProcessHandle(int32 InTakeId, ILiveLinkDeviceCapability_Ingest* InOwner)
+void ILiveLinkDeviceCapability_Ingest::RunIngestProcess(const UIngestCapability_ProcessHandle* InProcessHandle)
 {
-	TStrongObjectPtr<UIngestCapability_ProcessHandle> IngestProcessHandle(NewObject<UIngestCapability_ProcessHandle>());
-	IngestProcessHandle->Initialize(InTakeId, InOwner);
+	check(InProcessHandle->Context);
 
-	return IngestProcessHandle;
+	FIngestCapability_ProcessContext* Context = InProcessHandle->Context.Get();
+
+	Context->CurrentTask = Context->TaskProgress->StartTask();
+
+	if (Context->ProcessConfig & EIngestCapability_ProcessStep::DownloadStep)
+	{
+		Context->CurrentStep = EIngestCapability_ProcessStep::DownloadStep;
+		RunDownloadTake(InProcessHandle, Context->IngestOptions.Get());
+	}
+	else if (Context->ProcessConfig & EIngestCapability_ProcessStep::ConvertAndUploadStep)
+	{
+		Context->CurrentStep = EIngestCapability_ProcessStep::ConvertAndUploadStep;
+		RunConvertAndUploadTake(InProcessHandle, Context->IngestOptions.Get());
+	}
 }

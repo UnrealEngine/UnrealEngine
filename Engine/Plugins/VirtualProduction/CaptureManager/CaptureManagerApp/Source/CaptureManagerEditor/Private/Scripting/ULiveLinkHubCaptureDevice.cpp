@@ -39,6 +39,9 @@ struct ULiveLinkHubCaptureDevice::FImpl
 
 	TObjectPtr<UIngestCapability_ProcessResult> ImportTake(const FLiveLinkHubTakeMetadata& InTake, 
 														   const TObjectPtr<const UIngestCapability_Options> InConversionSettings) const;
+	TObjectPtr<UIngestCapability_ProcessResult> DownloadTake(const FLiveLinkHubTakeMetadata& InTake,
+															 const TObjectPtr<const UIngestCapability_Options> InConversionSettings) const;
+
 	TObjectPtr<UIngestCapability_ProcessResult> FetchTakes(TArray<FLiveLinkHubTakeMetadata>& OutTakes) const;
 
 	TObjectPtr<UIngestCapability_ProcessResult> Start(const int32 InTimeoutSeconds);
@@ -51,6 +54,12 @@ struct ULiveLinkHubCaptureDevice::FImpl
 	TOptional<FSession> Session;
 
 	TObjectPtr<ULiveLinkDevice> BackgroundDevice;
+
+private:
+
+	TObjectPtr<UIngestCapability_ProcessResult> RunProcessTake(const FLiveLinkHubTakeMetadata& InTake,
+															   const TObjectPtr<const UIngestCapability_Options> InConversionSettings, 
+															   EIngestCapability_ProcessConfig InProcessConfig) const;
 };
 
 ULiveLinkHubCaptureDevice::FImpl::FSession::FSession(const TObjectPtr<ULiveLinkDevice> InDevice) :
@@ -173,7 +182,20 @@ void ULiveLinkHubCaptureDevice::FImpl::RemoveDevice()
 }
 
 TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::ImportTake(const FLiveLinkHubTakeMetadata& InTake, 
-																						 const TObjectPtr<const UIngestCapability_Options> InConversionSettings) const
+																						 TObjectPtr<const UIngestCapability_Options> InConversionSettings) const
+{
+	return RunProcessTake(InTake, MoveTemp(InConversionSettings), EIngestCapability_ProcessConfig::Ingest);
+}
+
+TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::DownloadTake(const FLiveLinkHubTakeMetadata& InTake,
+																						   TObjectPtr<const UIngestCapability_Options> InConversionSettings) const
+{
+	return RunProcessTake(InTake, MoveTemp(InConversionSettings), EIngestCapability_ProcessConfig::Download);
+}
+
+TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::RunProcessTake(const FLiveLinkHubTakeMetadata& InTake,
+																							 const TObjectPtr<const UIngestCapability_Options> InConversionSettings,
+																							 EIngestCapability_ProcessConfig InProcessConfig) const
 {
 	using namespace UE::CaptureManager;
 
@@ -196,29 +218,36 @@ TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::Im
 	bool bImportSuccess = false;
 	FText ErrorMessage;
 
-	TManagedDelegate<FTakeId, TValueOrError<void, FIngestCapability_Error>> OnIngestFinished(
-		[&ImportCompleteEvent, &bImportSuccess, &ErrorMessage](FTakeId InTakeId, TValueOrError<void, FIngestCapability_Error> InImportResult)
+	TManagedDelegate<const UIngestCapability_ProcessHandle*, TValueOrError<void, FIngestCapability_Error>> OnIngestFinished(
+		[&ImportCompleteEvent, &bImportSuccess, &ErrorMessage](const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> InImportResult)
 		{
-			if (InImportResult.HasValue())
+			bool bIsDone = InProcessHandle->IsDone();
+
+			if (InImportResult.HasError())
+			{
+				ErrorMessage = FText::Format(ImportFailedFormatText, FText::FromString(InImportResult.GetError().GetMessage()));
+				bIsDone = true;
+			}
+			else if (bIsDone)
 			{
 				bImportSuccess = true;
 			}
-			else
-			{
-				ErrorMessage = FText::Format(ImportFailedFormatText, FText::FromString(InImportResult.GetError().GetMessage()));
-			}
 
-			ImportCompleteEvent->Trigger();
+			if (bIsDone)
+			{
+				ImportCompleteEvent->Trigger();
+			}
 		},
 		EDelegateExecutionThread::InternalThread
 	);
 
-	UIngestCapability_ProcessHandle* ProcessHandle =
-		ILiveLinkDeviceCapability_Ingest::Execute_PrepareIngestProcess(BackgroundDevice, InTake.TakeId);
+	TStrongObjectPtr<UIngestCapability_ProcessHandle> ProcessHandle(
+		ILiveLinkDeviceCapability_Ingest::Execute_CreateIngestProcess(BackgroundDevice, InTake.TakeId, InProcessConfig));
 	check(ProcessHandle);
 
-	ProcessHandle->ProcessFinishedReporter = MoveTemp(OnIngestFinished);
-	ProcessHandle->Run(InConversionSettings);
+	ProcessHandle->OnProcessFinishReporter() = MoveTemp(OnIngestFinished);
+
+	ILiveLinkDeviceCapability_Ingest::Execute_RunIngestProcess(BackgroundDevice, ProcessHandle.Get(), InConversionSettings);
 
 	ImportCompleteEvent->Wait();
 
@@ -326,6 +355,13 @@ UIngestCapability_ProcessResult* ULiveLinkHubCaptureDevice::ImportTake(const FLi
 {
 	TObjectPtr<const UIngestCapability_Options> ConversionSettings = InConversionSettings;
 	return ImplPtr->ImportTake(InTake, MoveTemp(ConversionSettings));
+}
+
+UIngestCapability_ProcessResult* ULiveLinkHubCaptureDevice::DownloadTake(const FLiveLinkHubTakeMetadata& InTake, const FString& InDownloadDirectory) const
+{
+	TObjectPtr<UIngestCapability_Options> ConversionSettings = NewObject<UIngestCapability_Options>();
+	ConversionSettings->DownloadDirectory = InDownloadDirectory;
+	return ImplPtr->DownloadTake(InTake, MoveTemp(ConversionSettings));
 }
 
 FLiveLinkHubFetchTakesResult ULiveLinkHubCaptureDevice::FetchTakes() const

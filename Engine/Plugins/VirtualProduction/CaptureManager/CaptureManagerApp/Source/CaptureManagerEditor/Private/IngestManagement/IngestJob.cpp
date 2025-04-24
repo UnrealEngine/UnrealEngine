@@ -9,12 +9,14 @@ FIngestJob::FIngestJob(
 	FGuid InCaptureDeviceId,
 	FTakeId InTakeId,
 	FTakeMetadata InTakeMetadata,
+	EIngestCapability_ProcessConfig InPipelineConfig,
 	FSettings InSettings
 ) :
 	JobGuid(FGuid::NewGuid()),
 	CaptureDeviceId(InCaptureDeviceId),
 	TakeId(InTakeId),
 	TakeMetadata(MoveTemp(InTakeMetadata)),
+	PipelineConfig(InPipelineConfig),
 	Settings(MoveTemp(InSettings))
 {
 }
@@ -53,6 +55,11 @@ const FIngestJob::FSettings& FIngestJob::GetSettings() const
 {
 	FScopeLock ScopeLock(&CriticalSection);
 	return Settings;
+}
+
+EIngestCapability_ProcessConfig FIngestJob::GetPipelineConfig() const
+{
+	return PipelineConfig;
 }
 
 void FIngestJob::SetProcessingState(const FIngestJob::EProcessingState InProcessingState)

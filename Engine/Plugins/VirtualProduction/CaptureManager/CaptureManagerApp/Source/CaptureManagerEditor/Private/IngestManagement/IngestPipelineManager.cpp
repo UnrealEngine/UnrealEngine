@@ -11,12 +11,34 @@ namespace UE::CaptureManager
 
 FIngestPipelineManager::FIngestPipelineManager()
 {
-	Pipelines.Emplace(
-		LOCTEXT("DefaultPipelineDisplayName","Ingest"),
-		LOCTEXT("DefaultPipelineToolTip", "Download, Convert, Create Assets")
-	);
+	UEnum* ProcessConfig = StaticEnum<EIngestCapability_ProcessConfig>();
 
-	SelectedPipeline = *Pipelines.CreateIterator();
+	for (int32 EnumIndex = 0; EnumIndex < ProcessConfig->NumEnums() - 1; ++EnumIndex) // -1 to skip the implicit "MAX"
+	{
+		if (ProcessConfig->HasMetaData(TEXT("Hidden"), EnumIndex))
+		{
+			continue;
+		}
+
+		FText DisplayName = ProcessConfig->GetDisplayNameTextByIndex(EnumIndex);
+		FText Tooltip = ProcessConfig->GetToolTipTextByIndex(EnumIndex);
+		EIngestCapability_ProcessConfig PipelineConfig = 
+			static_cast<EIngestCapability_ProcessConfig>(ProcessConfig->GetValueByIndex(EnumIndex));
+
+		FPipelineDetails PipelineDetails =
+		{
+			.DisplayName = MoveTemp(DisplayName),
+			.ToolTip = MoveTemp(Tooltip),
+			.PipelineConfig = PipelineConfig
+		};
+
+		if (PipelineConfig == EIngestCapability_ProcessConfig::Ingest)
+		{
+			SelectedPipeline = PipelineDetails;
+		}
+
+		Pipelines.Emplace(MoveTemp(PipelineDetails));
+	}
 }
 
 const TArray<FPipelineDetails>& FIngestPipelineManager::GetPipelines() const

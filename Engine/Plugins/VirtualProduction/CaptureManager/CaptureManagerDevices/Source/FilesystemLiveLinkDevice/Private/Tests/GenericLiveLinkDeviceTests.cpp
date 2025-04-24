@@ -28,11 +28,11 @@ bool FGenericLiveLinkArchiveDeviceIngestTakeAsyncTest::RunTest(const FString& Pa
 	TestTrue(TEXT("Device Implements Ingest Capability"), Device->Implements<ULiveLinkDeviceCapability_Ingest>());
 
 	UIngestCapability_ProcessHandle* IngestProcessHandle =
-		ILiveLinkDeviceCapability_Ingest::Execute_PrepareIngestProcess(Device, 0);
+		ILiveLinkDeviceCapability_Ingest::Execute_CreateIngestProcess(Device, 0, EIngestCapability_ProcessConfig::Ingest);
 	TestNotNull(TEXT("Ingest Process Handle Not Null"), IngestProcessHandle);
 
 	static constexpr UIngestCapability_Options* Options = nullptr;
-	IngestProcessHandle->Run(Options);
+	ILiveLinkDeviceCapability_Ingest::Execute_RunIngestProcess(Device, IngestProcessHandle, Options);
 
 	return true;
 }

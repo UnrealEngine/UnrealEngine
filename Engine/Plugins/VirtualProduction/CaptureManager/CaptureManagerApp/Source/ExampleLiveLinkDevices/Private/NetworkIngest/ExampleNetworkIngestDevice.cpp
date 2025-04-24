@@ -80,7 +80,7 @@ void UExampleNetworkIngestDevice::UpdateTakeList_Implementation(UIngestCapabilit
 	// See ULiveLinkFaceDevice::UpdateTakeList_Implementation
 }
 
-void UExampleNetworkIngestDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
+void UExampleNetworkIngestDevice::RunIngestTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
 {
 	// Get the take corresponding to the InTakeId from your device (i.e. Download the take from the device)
 	//     See ULiveLinkFaceDevice::RunIngestTake
@@ -91,21 +91,21 @@ void UExampleNetworkIngestDevice::RunIngestTake(int32 InTakeId, const UIngestCap
 
 	using namespace UE::CaptureManager;
 	TSharedPtr<FTaskProgress> TaskProgress = MakeShared<FTaskProgress>
-		(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, TakeId = InTakeId](double InProgress)
+		(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, TakeId = InProcessHandle->TakeId](double InProgress)
 			{
 				ExecuteProcessProgressReporter(TakeId, InProgress);
 			}));
 
 	// Note: IngestTake uses GetFullTakePath() so make sure you have implemented it
 
-	Super::IngestTake(InTakeId, InIngestOptions, MoveTemp(TaskProgress));
+	Super::IngestTake(InProcessHandle, InIngestOptions, MoveTemp(TaskProgress));
 }
 
-void UExampleNetworkIngestDevice::CancelIngest(int32 InTakeId)
+void UExampleNetworkIngestDevice::CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle)
 {
 	// Stop your device from sending data here
 
-	Super::CancelIngest(InTakeId);
+	Super::CancelIngest(InProcessHandle->TakeId);
 }
 
 ELiveLinkDeviceConnectionStatus UExampleNetworkIngestDevice::GetConnectionStatus_Implementation() const

@@ -11,7 +11,7 @@
 namespace UE::CaptureManager
 {
 
-class CAPTUREUTILS_API FTaskProgress
+class CAPTUREUTILS_API FTaskProgress : public TSharedFromThis<FTaskProgress>
 {
 public:
 
@@ -21,13 +21,21 @@ public:
 	{
 	public:
 
+		FTask();
+
+		FTask(const FTask& InTask);
+		FTask& operator=(const FTask& InTask);
+
+		FTask(FTask&& InTask);
+		FTask& operator=(FTask&& InTask);
+
 		void Update(double InProgress);
 
 	private:
 
-		FTask(FTaskProgress& InTaskProgress, int32 InId);
+		FTask(TWeakPtr<FTaskProgress> InTaskProgress, int32 InId);
 
-		FTaskProgress& TaskProgress;
+		TWeakPtr<FTaskProgress> TaskProgress;
 		int32 Id;
 
 		friend FTaskProgress;

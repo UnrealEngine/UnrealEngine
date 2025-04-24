@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
+#include "Ingest/IngestCapability_ProcessHandle.h"
 
 #include "UIngestJobSettings.h"
 
@@ -47,6 +48,7 @@ public:
 		FGuid InCaptureDeviceId,
 		FTakeId InTakeId,
 		FTakeMetadata InTakeMetadata,
+		EIngestCapability_ProcessConfig InPipelineConfig,
 		FSettings InSettings
 	);
 
@@ -54,6 +56,7 @@ public:
 	FGuid GetCaptureDeviceId() const;
 	FTakeId GetTakeId() const;
 	const FTakeMetadata& GetTakeMetadata() const;
+	EIngestCapability_ProcessConfig GetPipelineConfig() const;
 	const FSettings& GetSettings() const;
 	EProcessingState GetProcessingState() const;
 	double GetProgress() const;
@@ -67,6 +70,7 @@ private:
 	const FGuid CaptureDeviceId;
 	const FTakeId TakeId;
 	const FTakeMetadata TakeMetadata;
+	const EIngestCapability_ProcessConfig PipelineConfig;
 
 	mutable FCriticalSection CriticalSection;
 	FSettings Settings;

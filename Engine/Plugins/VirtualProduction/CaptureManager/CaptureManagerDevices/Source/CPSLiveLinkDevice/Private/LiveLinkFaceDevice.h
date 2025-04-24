@@ -66,8 +66,9 @@ private:
 
 	//~ Begin ULiveLinkDeviceCapability_Ingest interface
 	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) override;
-	virtual void RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions) override;
-	virtual void CancelIngest(int32 InTakeId) override;
+	virtual void RunDownloadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) override;
+	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) override;
+	virtual void CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle) override;
 	//~ End ULiveLinkDeviceCapability_Ingest interface
 
 	//~ Begin ILiveLinkDeviceCapability_Connection interface
@@ -88,12 +89,10 @@ private:
 	void HandleCPSStateUpdate(TSharedPtr<const UE::CaptureManager::FCaptureEvent> InEvent);
 	void HandleCPSEvent(TSharedPtr<const UE::CaptureManager::FCaptureEvent> InEvent);
 
-	void OnExportProgressReport(float InProgress,
-								UE::CaptureManager::FTaskProgress::FTask InTask);
+	void OnExportProgressReport(float InProgress, TStrongObjectPtr<const UIngestCapability_ProcessHandle> InProcessHandle);
 	void OnExportFinished(UE::CaptureManager::TProtocolResult<void> InResult,
 						  FString InTakeName,
-						  UE::CaptureManager::FTakeId InTakeId,
-						  TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
+						  TStrongObjectPtr<const UIngestCapability_ProcessHandle> InProcessHandle,
 						  TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions);
 
 	TOptional<FTakeMetadata> ParseTake(const FString& InTakeDirectory, const FString& InTakeName);

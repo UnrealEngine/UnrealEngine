@@ -24,7 +24,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerIngestJobExecutor, Log, All);
 namespace UE::CaptureManager
 {
 
-EIngestCapability_ImagePixelFormat ConvertImagePixelFormat(::EImagePixelFormat InImagePixelFormat)
+static EIngestCapability_ImagePixelFormat ConvertImagePixelFormat(::EImagePixelFormat InImagePixelFormat)
 {
 	switch (InImagePixelFormat)
 	{
@@ -36,7 +36,7 @@ EIngestCapability_ImagePixelFormat ConvertImagePixelFormat(::EImagePixelFormat I
 	}
 }
 
-EIngestCapability_ImageRotation ConvertImageRotation(::EImageRotation InImageRotation)
+static EIngestCapability_ImageRotation ConvertImageRotation(::EImageRotation InImageRotation)
 {
 	switch (InImageRotation)
 	{
@@ -93,18 +93,18 @@ uint32 FIngestJobExecutor::Run()
 
 			// Note: This may be a blocking call depending on how the capture device has been implemented. If so, this 
 			// may take a while to stop (no way to cancel in that case).
-			UIngestCapability_ProcessHandle* TakeProcessHandle = RunIngest(*Job, Promise);
+			TUniquePtr<FIngestJobExecutor::FRunIngestContext> RunIngestContext = RunIngest(*Job, Promise);
 
 			FScopeLock Lock(&CriticalSection);
-			check(!IngestProcessHandle);
+			check(RunIngestContext);
 
-			IngestProcessHandle = MoveTemp(TakeProcessHandle);
+			RunIngestProcessContext = MoveTemp(RunIngestContext);
 
-			// There's a period between RunIngest and the assignment of the member handle, during which Stop() may have
+			// There's a period between RunIngest and the assignment of the member context, during which Stop() may have
 			// been called. If so, immediately terminate (as Cancel() will not be called otherwise).
-			if (bStopRequested && !Future.IsReady() && IngestProcessHandle)
+			if (bStopRequested && !Future.IsReady() && RunIngestProcessContext)
 			{
-				IngestProcessHandle->Cancel();
+				ILiveLinkDeviceCapability_Ingest::Execute_CancelIngestProcess(RunIngestProcessContext->Device.Get(), RunIngestProcessContext->ProcessHandle.Get());
 			}
 		}
 		else
@@ -119,9 +119,9 @@ uint32 FIngestJobExecutor::Run()
 		{
 			FScopeLock Lock(&CriticalSection);
 
-			if (IngestProcessHandle)
+			if (RunIngestProcessContext)
 			{
-				IngestProcessHandle = nullptr;
+				RunIngestProcessContext = nullptr;
 			}
 		}
 
@@ -140,9 +140,9 @@ void FIngestJobExecutor::Stop()
 
 	FScopeLock Lock(&CriticalSection);
 
-	if (IsValid(IngestProcessHandle))
+	if (RunIngestProcessContext.IsValid())
 	{
-		IngestProcessHandle->Cancel();
+		ILiveLinkDeviceCapability_Ingest::Execute_CancelIngestProcess(RunIngestProcessContext->Device.Get(), RunIngestProcessContext->ProcessHandle.Get());
 	}
 }
 
@@ -152,7 +152,7 @@ void FIngestJobExecutor::Exit()
 	Complete.ExecuteIfBound();
 }
 
-UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob, TPromise<void>& InPromise)
+TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(FIngestJob& InJob, TPromise<void>& InPromise)
 {
 	if (!GEditor)
 	{
@@ -252,7 +252,7 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 		UE_LOG(
 			LogCaptureManagerIngestJobExecutor,
 			Error,
-			TEXT("[%s] Ingest failed, Capture Device does not support the ingest capability: %s"), *ExecutorName, *Device.GetName()
+			TEXT("[%s] Ingest failed, Capture Device does not support the ingest capability: %s"), *ExecutorName, *(Device->GetName())
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
@@ -262,29 +262,40 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 	}
 
 	FIngestProcessFinishReporter ProcessFinished = FIngestProcessFinishReporter::Type::CreateLambda(
-		[this, &InPromise, &InJob](FTakeId TakeId, TValueOrError<void, FIngestCapability_Error> IngestError)
+		[this, &InPromise, &InJob](const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> IngestError)
 		{
 			FIngestJob::EProcessingState ProcessingState;
 
-			if (IngestError.HasValue())
+			bool bIsDone = InProcessHandle->IsDone();
+
+			if (IngestError.HasError())
+			{
+				ProcessingState = FIngestJob::EProcessingState::Aborted;
+				UE_LOG(LogCaptureManagerIngestJobExecutor, Error, TEXT("[%s] Ingest failed: %s (Error code: %d)"), *ExecutorName, *IngestError.GetError().GetMessage(), IngestError.GetError().GetCode());
+				bIsDone = true;
+			}
+			else if (bIsDone)
 			{
 				ProcessingState = FIngestJob::EProcessingState::Complete;
 				InJob.SetProgress(1.0);
 			}
 			else
 			{
-				ProcessingState = FIngestJob::EProcessingState::Aborted;
-				UE_LOG(LogCaptureManagerIngestJobExecutor, Error, TEXT("[%s] Ingest failed: %s (Error code: %d)"), *ExecutorName, *IngestError.GetError().GetMessage(), IngestError.GetError().GetCode())
+				ProcessingState = FIngestJob::EProcessingState::Running;
 			}
 
 			InJob.SetProcessingState(ProcessingState);
 			JobProcessingStateChanged.ExecuteIfBound(InJob.GetGuid(), ProcessingState);
-			InPromise.SetValue();
+			
+			if (bIsDone)
+			{
+				InPromise.SetValue();
+			}
 		}
 	);
 
 	FIngestProcessProgressReporter ProgressReporter = FIngestProcessProgressReporter::Type::CreateLambda(
-		[&InJob, LastProgress = 0.0](FTakeId TakeId, const double Progress) mutable
+		[&InJob, LastProgress = 0.0](const UIngestCapability_ProcessHandle* InProcessHandle, const double Progress) mutable
 		{
 			// A little sanity check that we're receiving updates in the expected order.
 			check(Progress >= LastProgress);
@@ -294,14 +305,18 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 		}
 	);
 
-	UIngestCapability_ProcessHandle* ProcessHandle =
-		ILiveLinkDeviceCapability_Ingest::Execute_PrepareIngestProcess(Device, InJob.GetTakeId());
+	TStrongObjectPtr<UIngestCapability_ProcessHandle> ProcessHandle(
+		ILiveLinkDeviceCapability_Ingest::Execute_CreateIngestProcess(Device, InJob.GetTakeId(), InJob.GetPipelineConfig()));
 
-	ProcessHandle->ProcessFinishedReporter = MoveTemp(ProcessFinished);
-	ProcessHandle->ProcessProgressReporter = MoveTemp(ProgressReporter);
+	ProcessHandle->OnProcessFinishReporter() = MoveTemp(ProcessFinished);
+	ProcessHandle->OnProcessProgressReporter() = MoveTemp(ProgressReporter);
 
-	ProcessHandle->Run(IngestOptions);
-	return ProcessHandle;
+	ILiveLinkDeviceCapability_Ingest::Execute_RunIngestProcess(Device, ProcessHandle.Get(), IngestOptions);
+
+	TUniquePtr<FRunIngestContext> Context = MakeUnique<FRunIngestContext>();
+	Context->Device = TStrongObjectPtr<ULiveLinkDevice>(Device);
+	Context->ProcessHandle = MoveTemp(ProcessHandle);
+	return Context;
 }
 
 } // namespace UE::CaptureManager

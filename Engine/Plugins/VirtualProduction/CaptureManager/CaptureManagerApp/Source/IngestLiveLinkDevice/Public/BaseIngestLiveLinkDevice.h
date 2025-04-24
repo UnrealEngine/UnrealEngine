@@ -42,11 +42,11 @@ protected:
 
 	/**
 	 * Function implements the default behaviour for conversion and upload to the UE of the take data
-	 * @params TakeId Take identifier
+	 * @params ProcessHandle Pointer to the process handle created for this process
 	 * @params IngestOptions Ingest options used for conversion process
 	 * @params TaskProgress Helper class that accumulates progress and reports the progress to the user
 	 */
-	void IngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress);
+	void IngestTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress);
 
 	/**
 	 * Pure virtual function that returns the full path to the take data. Full path to the take data is required for the conversion step.
@@ -59,21 +59,33 @@ protected:
 
 	/**
 	 * Inherited function from the ILiveLinkDeviceCapability_Ingest. The function is required to be implemented.
-	 * @note In it's implementation, user may choose to call IngestTake function or to implement custom conversion and upload step
-	 * @params TakeId Take identifier
+	 * @note In it's implementation, user may choose to call IngestTake function or to implement custom download step
+	 * @params ProcessHandle Pointer to the process handle created for this process
 	 * @params IngestOptions Ingest options used for conversion process
 	 */
-	virtual void RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions) override PURE_VIRTUAL(UBaseIngestLiveLinkDevice::RunIngestTake);
+	virtual void RunDownloadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) override;
+
+	/**
+	 * Inherited function from the ILiveLinkDeviceCapability_Ingest. The function is required to be implemented.
+	 * @note In it's implementation, user may choose to call IngestTake function or to implement custom conversion and upload step
+	 * @params ProcessHandle Pointer to the process handle created for this process
+	 * @params IngestOptions Ingest options used for conversion process
+	 */
+	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) override PURE_VIRTUAL(UBaseIngestLiveLinkDevice::RunConvertAndUploadTake);
+
+	//~ End ULiveLinkDeviceCapability_Ingest interface
 
 	/**
 	 * Inherited function from the ILiveLinkDeviceCapability_Ingest. The function is required to be implemented.
 	 * @note In it's default implementation, it will abort the default ingest process.
 	 * @params TakeId Take identifier
 	 */
-	virtual void CancelIngest(int32 InTakeId) override;
-	//~ End ULiveLinkDeviceCapability_Ingest interface
+	void CancelIngest(int32 InTakeId);
+
 
 private:
+
+	virtual void CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle) override;
 
 	class FImpl;
 	TSharedPtr<FImpl> Impl;

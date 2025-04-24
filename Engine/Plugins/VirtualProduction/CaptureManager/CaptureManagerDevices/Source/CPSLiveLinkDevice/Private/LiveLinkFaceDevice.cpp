@@ -94,19 +94,13 @@ void ULiveLinkFaceDevice::UpdateTakeList_Implementation(UIngestCapability_Update
 	ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
 }
 
-void ULiveLinkFaceDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
+void ULiveLinkFaceDevice::RunDownloadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
 {
 	using namespace UE::CaptureManager;
 
-	const FGetTakeMetadataResponse::FTakeObject& Take = Device->GetTake(InTakeId);
+	FTakeId TakeId = InProcessHandle->GetTakeId();
 
-	static constexpr uint32 NumberOfTasks = 3; // Download, Convert, Upload
-
-	TSharedPtr<FTaskProgress> TaskProgress = MakeShared<FTaskProgress>
-		(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, TakeId = InTakeId](double InProgress)
-	{
-		ExecuteProcessProgressReporter(TakeId, InProgress);
-	}));
+	const FGetTakeMetadataResponse::FTakeObject& Take = Device->GetTake(TakeId);
 
 	uint64 TotalSize = 0;
 	for (const FGetTakeMetadataResponse::FFileObject& File : Take.Files)
@@ -116,22 +110,54 @@ void ULiveLinkFaceDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_
 
 	FString DownloadedStorage = InIngestOptions->DownloadDirectory;
 
-	FTaskProgress::FTask Task = TaskProgress->StartTask();
-
 	TStrongObjectPtr<const UIngestCapability_Options> IngestOptions(InIngestOptions);
+	TStrongObjectPtr<const UIngestCapability_ProcessHandle> ProcessHandle(InProcessHandle);
 
 	TUniquePtr<FCPSFileStream> CPSStream = MakeUnique<FCPSFileStream>(MoveTemp(DownloadedStorage), TotalSize);
-	CPSStream->SetExportFinished(FCPSFileStream::FExportFinished::CreateUObject(this, &ULiveLinkFaceDevice::OnExportFinished, Take.Name, InTakeId, TaskProgress, IngestOptions));
-	CPSStream->SetProgressHandler(FCPSFileStream::FReportProgress::CreateUObject(this, &ULiveLinkFaceDevice::OnExportProgressReport, Task));
+	CPSStream->SetExportFinished(FCPSFileStream::FExportFinished::CreateUObject(this, &ULiveLinkFaceDevice::OnExportFinished, Take.Name, ProcessHandle, IngestOptions));
+	CPSStream->SetProgressHandler(FCPSFileStream::FReportProgress::CreateUObject(this, &ULiveLinkFaceDevice::OnExportProgressReport, ProcessHandle));
 
-	Device->StartExport(InTakeId, MoveTemp(CPSStream));
+	Device->StartExport(TakeId, MoveTemp(CPSStream));
 }
 
-void ULiveLinkFaceDevice::CancelIngest(int32 InTakeId)
+void ULiveLinkFaceDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
 {
-	Device->CancelExport(InTakeId);
+	using namespace UE::CaptureManager;
 
-	Super::CancelIngest(InTakeId);
+	static constexpr uint32 NumberOfTasks = 2; // Convert, Upload
+
+	TStrongObjectPtr<const UIngestCapability_ProcessHandle> ProcessHandle(InProcessHandle);
+	TStrongObjectPtr<const UIngestCapability_Options> IngestOptions(InIngestOptions);
+
+	TSharedPtr<FTaskProgress> TaskProgress = MakeShared<FTaskProgress>
+		(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, ProcessHandle](double InProgress)
+		 {
+			 ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
+		 }));
+
+	// Free the current thread that is waiting on next download
+	TWeakObjectPtr<ULiveLinkFaceDevice> WeakThis(this);
+	AsyncTask(ENamedThreads::Type::AnyThread, [WeakThis = MoveTemp(WeakThis), ProcessHandle, IngestOptions, TaskProgress = MoveTemp(TaskProgress)]()
+	{
+		TStrongObjectPtr<ULiveLinkFaceDevice> StrongThis = WeakThis.Pin();
+
+		if (!StrongThis.IsValid())
+		{
+			return;
+		}
+
+		StrongThis->Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), TaskProgress);
+		StrongThis->RemoveDownloadedTakeData(ProcessHandle->GetTakeId());
+	});
+}
+
+void ULiveLinkFaceDevice::CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle)
+{
+	UE::CaptureManager::FTakeId TakeId = InProcessHandle->GetTakeId();
+
+	Device->CancelExport(TakeId);
+
+	Super::CancelIngest(TakeId);
 }
 
 ELiveLinkDeviceConnectionStatus ULiveLinkFaceDevice::GetConnectionStatus_Implementation() const
@@ -362,16 +388,14 @@ FTakeMetadata ULiveLinkFaceDevice::ParseTakeMetadata(const UE::CaptureManager::F
 	return TakeMetadata;
 }
 
-void ULiveLinkFaceDevice::OnExportProgressReport(float InProgress,
-													   UE::CaptureManager::FTaskProgress::FTask InTask)
+void ULiveLinkFaceDevice::OnExportProgressReport(float InProgress, TStrongObjectPtr<const UIngestCapability_ProcessHandle> InProcessHandle)
 {
-	InTask.Update(static_cast<double>(InProgress));
+	ExecuteProcessProgressReporter(InProcessHandle.Get(), InProgress);
 }
 
 void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<void> InResult,
 										   FString InTakeName,
-										   UE::CaptureManager::FTakeId InTakeId,
-										   TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
+										   TStrongObjectPtr<const UIngestCapability_ProcessHandle> InProcessHandle,
 										   TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions)
 {
 	using namespace UE::CaptureManager;
@@ -385,38 +409,27 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 		TOptional<FTakeMetadata> TakeMetadata = ParseTake(DownloadedStorage, InTakeName);
 		if (TakeMetadata.IsSet())
 		{
+			FTakeId TakeId = InProcessHandle->GetTakeId();
+
 			FScopeLock Lock(&DownloadedTakesMutex);
-			DownloadedTakes.Add(InTakeId, DownloadedTake);
+			DownloadedTakes.Add(TakeId, DownloadedTake);
 			Lock.Unlock();
 
-			UpdateTake(InTakeId, MoveTemp(TakeMetadata.GetValue()));
+			UpdateTake(TakeId, MoveTemp(TakeMetadata.GetValue()));
 
-			// Free the current thread that is waiting on next download
-			TWeakObjectPtr<ULiveLinkFaceDevice> WeakThis(this);
-			AsyncTask(ENamedThreads::Type::AnyThread, [WeakThis = MoveTemp(WeakThis), TakeId = InTakeId, IngestOptions = MoveTemp(InIngestOptions), TaskProgress = MoveTemp(InTaskProgress)]()
-			{
-				TStrongObjectPtr<ULiveLinkFaceDevice> StrongThis = WeakThis.Pin();
-
-				if (!StrongThis.IsValid())
-				{
-					return;
-				}
-
-				StrongThis->Super::IngestTake(TakeId, IngestOptions.Get(), TaskProgress);
-				StrongThis->RemoveDownloadedTakeData(TakeId);
-			});	
+			ExecuteProcessFinishedReporter(InProcessHandle.Get(), MakeValue());
 		}
 		else
 		{
 			TValueOrError<void, FIngestCapability_Error> Result = MakeError(FIngestCapability_Error::DownloaderError, TEXT("Failed to parse the take metadata"));
-			ExecuteProcessFinishedReporter(InTakeId, MoveTemp(Result));
+			ExecuteProcessFinishedReporter(InProcessHandle.Get(), MoveTemp(Result));
 			IFileManager::Get().DeleteDirectory(*DownloadedTake, false, true);
 		}
 	}
 	else
 	{
 		TValueOrError<void, FIngestCapability_Error> Result = MakeError(FIngestCapability_Error::DownloaderError, InResult.GetError().GetMessage());
-		ExecuteProcessFinishedReporter(InTakeId, MoveTemp(Result));
+		ExecuteProcessFinishedReporter(InProcessHandle.Get(), MoveTemp(Result));
 		IFileManager::Get().DeleteDirectory(*DownloadedTake, false, true);
 	}
 }

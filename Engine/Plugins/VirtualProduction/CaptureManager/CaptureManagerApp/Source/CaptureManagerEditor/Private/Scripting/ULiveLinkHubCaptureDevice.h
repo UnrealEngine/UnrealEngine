@@ -68,6 +68,9 @@ public:
 	UIngestCapability_ProcessResult* ImportTake(const FLiveLinkHubTakeMetadata& InTake, const UIngestCapability_Options* InConversionSettings) const;
 
 	UFUNCTION(BlueprintCallable, Category = Ingest)
+	UIngestCapability_ProcessResult* DownloadTake(const FLiveLinkHubTakeMetadata& InTake, const FString& InDownloadDirectory) const;
+
+	UFUNCTION(BlueprintCallable, Category = Ingest)
 	FLiveLinkHubFetchTakesResult FetchTakes() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Info)
