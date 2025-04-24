@@ -51,6 +51,11 @@ namespace EpicGames.Core
 		public static EventId Validation { get; } = new EventId(103);
 
 		/// <summary>
+		/// Circular dependency messages
+		/// </summary>
+		public static EventId CircularDependency { get; } = new EventId(104);
+
+		/// <summary>
 		/// UHT compiler message
 		/// </summary>
 		public static EventId UHT { get; } = new EventId(110);
