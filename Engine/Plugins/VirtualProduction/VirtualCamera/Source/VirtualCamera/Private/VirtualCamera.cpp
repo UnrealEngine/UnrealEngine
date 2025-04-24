@@ -3,7 +3,6 @@
 #include "VirtualCamera.h"
 
 #include "AdvancedWidgetsModule.h"
-#include "LevelSequence/MovieSceneSpawnableVCamBinding.h"
 #include "Misc/CoreDelegates.h"
 
 #if WITH_EDITOR
@@ -28,29 +27,11 @@ namespace UE::VirtualCamera
 	void FVirtualCameraModuleImpl::ShutdownModule()
 	{
 		UnregisterSettings();
-
-#if WITH_EDITOR
-		using namespace TakeRecorderSources;
-		if (ITakeRecorderSourcesModule::IsAvailable())
-		{
-			ITakeRecorderSourcesModule::Get().UnregisterCanRecordDelegate(TEXT("VirtualCamera_CanRecordDelegate"));
-		}
-#endif
 	}
 
 	void FVirtualCameraModuleImpl::OnPostInitEngine()
 	{
 		RegisterSettings();
-
-#if WITH_EDITOR
-		using namespace TakeRecorderSources;
-		if (ITakeRecorderSourcesModule::IsAvailable())
-		{
-			ITakeRecorderSourcesModule::Get().RegisterCanRecordDelegate(
-				TEXT("VirtualCamera_CanRecordDelegate"), FCanRecordDelegate::CreateStatic(&UMovieSceneSpawnableVCamBinding::CanRecordComponent)
-				);
-		}
-#endif
 	}
 
 	void FVirtualCameraModuleImpl::RegisterSettings()

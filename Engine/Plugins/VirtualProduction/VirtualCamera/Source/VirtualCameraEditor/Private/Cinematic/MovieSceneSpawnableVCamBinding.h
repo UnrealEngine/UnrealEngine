@@ -12,17 +12,16 @@ namespace UE::TakeRecorderSources{ struct FCanRecordArgs; }
  *
  * This allows users to record a VCam actor using Take Recorder and disable the VCam plugin afterwards while still being able to use the recorded
  * sequences without missing classes.
+ *
+ * This class is never actually instantiated. It simply creates a UMovieSceneSpawnableActorBinding that contains a ACineCameraActor instead of a VCam.
+ * Not instantiating this class is important: otherwise the sequence referencing the binding would lose the reference when VCam plugin is disabled as
+ * the class would be missing.
  */
 UCLASS()
-class VIRTUALCAMERA_API UMovieSceneSpawnableVCamBinding : public UMovieSceneSpawnableActorBinding
+class UMovieSceneSpawnableVCamBinding : public UMovieSceneSpawnableActorBinding
 {
 	GENERATED_BODY()
 public:
-
-#if WITH_EDITOR
-	/** Used by ITakeRecorderSourcesModule::RegisterCanRecordDelegate. If a VCam is set to record as ACineCameraActor, this will skip any additional components, such as VCam and the input component. */
-	static bool CanRecordComponent(const UE::TakeRecorderSources::FCanRecordArgs&);
-#endif
 
 	//~ Begin UMovieSceneSpawnableActorBinding Interface
 	virtual bool SupportsBindingCreationFromObject(const UObject* SourceObject) const override;

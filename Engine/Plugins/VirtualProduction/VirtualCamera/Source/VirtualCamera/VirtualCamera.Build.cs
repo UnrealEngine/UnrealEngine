@@ -20,7 +20,6 @@ public class VirtualCamera : ModuleRules
 				"LevelSequence",
 				"LiveLinkInterface",
 				"MovieScene",
-				"MovieSceneTracks",
 				"RemoteSession",
 				"TimeManagement",
 				"UMG",

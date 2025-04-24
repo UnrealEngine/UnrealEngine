@@ -9,11 +9,15 @@
 #include "IVPUtilitiesEditorModule.h"
 #include "LevelEditor.h"
 #include "LevelEditorOutlinerSettings.h"
+#include "Cinematic/VCamSupportForCinematicTooling.h"
 #include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "FVirtualCameraEditorModule"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVirtualCameraEditor, Log, All);
+
+namespace UE::VirtualCamera
+{
 
 class FVirtualCameraEditorModule : public IModuleInterface
 {
@@ -22,12 +26,19 @@ public:
 	{
 		RegisterPlacementModeItems();
 		RegisterOutlinerFilters();
+
+		CinematicToolingSupport = MakeUnique<FVCamSupportForCinematicTooling>();
 	}
 
 	virtual void ShutdownModule() override
-	{}
+	{
+		CinematicToolingSupport.Reset();
+	}
 
 private:
+	
+	/** Manages setting up global delegates, etc. so VCam operates correctly with Take Recorder & Sequencer. */
+	TUniquePtr<FVCamSupportForCinematicTooling> CinematicToolingSupport;
 	
 	void RegisterPlacementModeItems()
 	{
@@ -79,8 +90,8 @@ private:
 		}
 	}
 };
-#undef LOCTEXT_NAMESPACE
 
 IMPLEMENT_MODULE(FVirtualCameraEditorModule, VirtualCameraEditor)
+}
 
-
+#undef LOCTEXT_NAMESPACE
