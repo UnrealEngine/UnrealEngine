@@ -11,7 +11,7 @@
 class FPCGInstanceDataInterfaceParameters;
 class FPrimitiveSceneProxy;
 class UPCGSettings;
-class UPCGStaticMeshSpawnerKernel;
+class UComputeKernel;
 
 using FPCGPrimitiveComponentAndNumInstances = TPair<TWeakObjectPtr<UPrimitiveComponent>, int>;
 
@@ -57,7 +57,7 @@ public:
 	//~ End UComputeDataProvider Interface
 
 	UPROPERTY()
-	TObjectPtr<const UPCGStaticMeshSpawnerKernel> ProducerKernel;
+	TObjectPtr<const UComputeKernel> ProducerKernel;
 
 	TArray<FPCGPrimitiveComponentAndNumInstances> Primitives;
 

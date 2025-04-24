@@ -66,6 +66,8 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 	{
 		UPCGCountUniqueAttributeValuesKernel* CountKernel = InOutContext.NewObject_AnyThread<UPCGCountUniqueAttributeValuesKernel>(InObjectOuter);
 		CountKernel->Initialize(KernelParams);
+		CountKernel->SetAttributeName(Selector->AttributeName);
+
 		OutKernels.Add(CountKernel);
 
 		OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(CountKernel, PCGPinConstants::DefaultInputLabel));

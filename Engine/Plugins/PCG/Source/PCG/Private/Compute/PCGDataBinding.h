@@ -7,11 +7,11 @@
 
 #include "PCGDataBinding.generated.h"
 
+class UComputeKernel;
 class UPCGComponent;
 class UPCGComputeGraph;
 class UPCGComputeKernel;
 class UPCGProxyForGPUData;
-class UPCGStaticMeshSpawnerKernel;
 struct FPCGComputeGraphContext;
 struct FPCGContextHandle;
 struct FPCGKernelPin;
@@ -144,10 +144,10 @@ public:
 	FPCGDataCollection InputDataCollection;
 
 	UPROPERTY()
-	TMap<TObjectPtr<const UPCGStaticMeshSpawnerKernel>, FPCGSpawnerPrimitives> MeshSpawnersToPrimitives;
+	TMap<TObjectPtr<const UComputeKernel>, FPCGSpawnerPrimitives> MeshSpawnersToPrimitives;
 
 	UPROPERTY()	
-	TArray<TObjectPtr<const UPCGStaticMeshSpawnerKernel>> CompletedMeshSpawners;
+	TArray<TObjectPtr<const UComputeKernel>> CompletedMeshSpawners;
 
 	UPROPERTY()
 	TArray<FPCGDataToDebug> DataToDebug;

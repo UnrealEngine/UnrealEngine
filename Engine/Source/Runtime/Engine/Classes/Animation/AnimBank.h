@@ -386,6 +386,27 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bCastShadow : 1;
 
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	bool bVisibleInRayTracing = true;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	bool bAffectDynamicIndirectLighting = true;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	bool bAffectDistanceFieldLighting = true;
+
+	UPROPERTY()
+	FBox PrimitiveLocalBoundsOverride;
+
+	UPROPERTY()
+	bool bIsInstanceDataGPUOnly = false;
+
+	UPROPERTY()
+	int32 NumInstancesGPUOnly = 0;
+
+	UPROPERTY()
+	int32 NumCustomDataFloatsGPUOnly = 0;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bIncludeInHLOD : 1;

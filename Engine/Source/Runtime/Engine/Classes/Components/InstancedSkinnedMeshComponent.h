@@ -17,6 +17,7 @@ class UMaterialInterface;
 class UTexture;
 class UAnimBank;
 struct FAnimBankRecordHandle;
+struct FPrimitiveSceneDesc;
 
 USTRUCT()
 struct FSkinnedMeshInstanceData
@@ -95,6 +96,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Animation, meta = (ShowOnlyInnerProperties))
 	TArray<struct FAnimBankItem> AnimBankItems;
 
+	UPROPERTY()
+	FBox PrimitiveLocalBoundsOverride;
+
+	UPROPERTY()
+	bool bIsInstanceDataGPUOnly = false;
+
+	UPROPERTY()
+	int32 NumInstancesGPUOnly = 0;
+
 public:
 
 	ENGINE_API UInstancedSkinnedMeshComponent(FVTableHelper& Helper);
@@ -144,7 +154,16 @@ public:
 #endif
 	//~ End USkinnedMeshComponent Interface
 
+	ENGINE_API void BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc);
+
 public:
+	void SetNumGPUInstances(int32 InCount);
+
+	bool UsesGPUOnlyInstances() const { return bIsInstanceDataGPUOnly; }
+
+	FBox GetPrimitiveLocalBoundsOverride() const { return PrimitiveLocalBoundsOverride; }
+	void SetPrimitiveLocalBoundsOverride(const FBox& InBounds) { PrimitiveLocalBoundsOverride = InBounds; }
+
 	/** Add an instance to this component. Transform is given in local space of this component unless bWorldSpace is set. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API FPrimitiveInstanceId AddInstance(const FTransform& InstanceTransform, int32 BankIndex, bool bWorldSpace = false);
@@ -208,6 +227,8 @@ public:
 	const TArray<float>& GetInstanceCustomData() const { return InstanceCustomData; }
 	const TArray<FSkinnedMeshInstanceData>& GetInstanceData() const { return InstanceData; }
 
+	int32 GetInstanceCountGPUOnly() const { return NumInstancesGPUOnly; }
+
 	int32 GetMinDrawDistance() const { return InstanceMinDrawDistance; }
 	void GetCullDistances(int32& OutStartCullDistance, int32& OutEndCullDistance) const { OutStartCullDistance = InstanceStartCullDistance; OutEndCullDistance = InstanceEndCullDistance; }
 	ENGINE_API void SetCullDistances(int32 StartCullDistance, int32 EndCullDistance);
@@ -243,6 +264,8 @@ private:
 	bool ShouldInheritPerInstanceData(const UInstancedSkinnedMeshComponent* InArchetype) const;
 	bool ShouldInheritPerInstanceData() const;
 
+	void SetInstanceDataGPUOnly(bool bInInstancesGPUOnly);
+
 	/** Sets up new instance data to sensible defaults, creates physics counterparts if possible. */
 	void SetupNewInstanceData(FSkinnedMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 BankIndex);
 
@@ -252,15 +275,11 @@ private:
 	static ENGINE_API FSkeletalMeshObject* CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, TConstArrayView<FAnimBankItem> InAnimBankItems, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
 	static ENGINE_API FPrimitiveSceneProxy* CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled, int32 MinLODIndex);
 
-	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> GetOrCreateInstanceDataSceneProxy()
-	{
-		return InstanceDataManager.GetOrCreateProxy();
-	}
+	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> GetOrCreateInstanceDataSceneProxy();
 
-	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> GetInstanceDataSceneProxy() const
-	{
-		return const_cast<UInstancedSkinnedMeshComponent*>(this)->InstanceDataManager.GetProxy();
-	}
+	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> GetInstanceDataSceneProxy() const;
+
+	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> CreateInstanceDataProxyGPUOnly() const;
 
 	FInstanceDataManager InstanceDataManager;
 
@@ -269,6 +288,7 @@ private:
 	friend class FInstancedSkinnedMeshComponentHelper;
 	friend struct FInstancedSkinnedMeshComponentInstanceData;
 	friend struct FInstancedSkinnedMeshSceneProxyDesc;
+	friend struct FSkinnedMeshComponentDescriptorBase;
 
 private:
 	void SetSkinnedAssetCallback();
@@ -284,8 +304,11 @@ public:
 	FInstancedSkinnedMeshComponentInstanceData() = default;
 	
 	FInstancedSkinnedMeshComponentInstanceData(const UInstancedSkinnedMeshComponent* InComponent)
-	: FSceneComponentInstanceData(InComponent)
-	, SkinnedAsset(InComponent->GetSkinnedAsset())
+		: FSceneComponentInstanceData(InComponent)
+		, SkinnedAsset(InComponent->GetSkinnedAsset())
+		, PrimitiveLocalBoundsOverride(InComponent->GetPrimitiveLocalBoundsOverride())
+		, bIsInstanceDataGPUOnly(InComponent->UsesGPUOnlyInstances())
+		, NumInstancesGPUOnly(InComponent->GetInstanceCountGPUOnly())
 	{
 	}
 
@@ -321,4 +344,13 @@ public:
 
 	UPROPERTY()
 	bool bHasPerInstanceHitProxies = false;
+
+	UPROPERTY()
+	FBox PrimitiveLocalBoundsOverride;
+
+	UPROPERTY()
+	bool bIsInstanceDataGPUOnly = false;
+
+	UPROPERTY()
+	int32 NumInstancesGPUOnly = 0;
 };

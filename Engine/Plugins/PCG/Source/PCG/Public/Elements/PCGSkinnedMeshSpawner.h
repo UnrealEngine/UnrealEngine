@@ -29,6 +29,8 @@ public:
 
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
+	//virtual bool DisplayExecuteOnGPUSetting() const override { return true; } // Disabled pending testing.
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SkinnedMeshSpawner")); }
 	UE_API virtual FText GetDefaultNodeTitle() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
@@ -98,10 +100,7 @@ public:
 	bool bWarnOnIdenticalSpawn = true;
 
 protected:
-	UE_API void RefreshInstancePacker();
-
-private:
-	static UE_API TCHAR const* TemplateFilePath;
+	void RefreshInstancePacker();
 };
 
 class FPCGSkinnedMeshSpawnerElement : public IPCGElement

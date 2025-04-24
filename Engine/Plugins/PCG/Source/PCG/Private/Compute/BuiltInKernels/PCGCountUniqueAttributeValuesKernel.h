@@ -18,6 +18,8 @@ class UPCGCountUniqueAttributeValuesKernel : public UPCGComputeKernel
 	GENERATED_BODY()
 
 public:
+	void SetAttributeName(FName InAttributeName) { AttributeName = InAttributeName; }
+
 	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
@@ -33,11 +35,6 @@ public:
 
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
-
-#if WITH_EDITOR
-protected:
-	virtual void InitializeInternal() override;
-#endif
 
 public:
 	UPROPERTY()

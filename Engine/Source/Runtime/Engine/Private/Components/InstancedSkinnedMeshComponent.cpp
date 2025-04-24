@@ -22,6 +22,7 @@
 #include "InstanceData/InstanceUpdateChangeSet.h"
 #include "InstanceData/InstanceDataUpdateUtils.h"
 #include "InstancedSkinnedMeshComponentHelper.h"
+#include "PrimitiveSceneDesc.h"
 
 #if WITH_EDITOR
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
@@ -849,6 +850,8 @@ void UInstancedSkinnedMeshComponent::BeginDestroy()
 void UInstancedSkinnedMeshComponent::OnRegister()
 {
 	Super::OnRegister();
+
+	ensure(!PrimitiveLocalBoundsOverride.IsValid);
 }
 
 void UInstancedSkinnedMeshComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -863,7 +866,7 @@ bool UInstancedSkinnedMeshComponent::IsEnabled() const
 
 int32 UInstancedSkinnedMeshComponent::GetInstanceCount() const
 {
-	return InstanceData.Num();
+	return bIsInstanceDataGPUOnly ? NumInstancesGPUOnly : InstanceData.Num();
 }
 
 TArrayView<const struct FAnimBankItem> UInstancedSkinnedMeshComponent::GetAnimBankItems() const
@@ -930,6 +933,19 @@ bool UInstancedSkinnedMeshComponent::ShouldInheritPerInstanceData(const UInstanc
 	return (bInheritPerInstanceData || !bEditableWhenInherited) && InArchetype && InArchetype->IsInBlueprint() && !IsTemplate();
 }
 
+void UInstancedSkinnedMeshComponent::SetInstanceDataGPUOnly(bool bInInstancesGPUOnly)
+{
+	if (bIsInstanceDataGPUOnly != bInInstancesGPUOnly)
+	{
+		bIsInstanceDataGPUOnly = bInInstancesGPUOnly;
+
+		if (bIsInstanceDataGPUOnly)
+		{
+			ClearInstances();
+		}
+	}
+}
+
 void UInstancedSkinnedMeshComponent::SetupNewInstanceData(FSkinnedMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 InBankIndex)
 {
 	InOutNewInstanceData.Transform = InInstanceTransform;
@@ -955,6 +971,20 @@ void UInstancedSkinnedMeshComponent::PostAssetCompilation()
 }
 
 #endif 
+
+void UInstancedSkinnedMeshComponent::BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc) // TODO try add FPrimitiveSceneDesc::InitFromPrimitiveComponent
+{
+	check(InSceneProxyDesc);
+
+	OutPrimitiveSceneDesc.SceneProxy = GetSceneProxy();
+	OutPrimitiveSceneDesc.ProxyDesc = InSceneProxyDesc;
+	OutPrimitiveSceneDesc.PrimitiveSceneData = &GetSceneData();
+	OutPrimitiveSceneDesc.RenderMatrix = GetRenderMatrix();
+	OutPrimitiveSceneDesc.AttachmentRootPosition = GetComponentLocation();
+	OutPrimitiveSceneDesc.LocalBounds = CalcBounds(FTransform::Identity);
+	OutPrimitiveSceneDesc.Bounds = CalcBounds(GetComponentToWorld());
+	OutPrimitiveSceneDesc.Mobility = InSceneProxyDesc->Mobility;
+}
 
 FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentDesc(ERHIFeatureLevel::Type FeatureLevel)
 {
@@ -1045,6 +1075,12 @@ FInstanceDataManagerSourceDataDesc UInstancedSkinnedMeshComponent::GetComponentD
 void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 {
 	Super::SendRenderInstanceData_Concurrent();
+
+	// If instance data is entirely GPU driven, don't upload from CPU.
+	if (bIsInstanceDataGPUOnly)
+	{
+		return;
+	}
 
 	// If the primitive isn't hidden update its instances.
 	const bool bDetailModeAllowsRendering = true;//DetailMode <= GetCachedScalabilityCVars().DetailMode;
@@ -1157,7 +1193,7 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 #endif
 
 	const USkinnedAsset* SkinnedAssetPtr = GetSkinnedAsset();
-	if (InstanceData.Num() == 0 || SkinnedAssetPtr == nullptr || SkinnedAssetPtr->IsCompiling())
+	if (GetInstanceCount() == 0 || SkinnedAssetPtr == nullptr || SkinnedAssetPtr->IsCompiling())
 	{
 		return nullptr;
 	}
@@ -1181,7 +1217,8 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 	Result = CreateSceneProxy(FInstancedSkinnedMeshSceneProxyDesc(this), bHideSkin, ShouldNaniteSkin(), IsEnabled(), ComputeMinLOD());
 
 	// Unclear exactly how this is supposed to work with a non-instanced proxy - will be interesting...
-	if (Result)
+	// If GPU-only flag set, instance data is entirely GPU driven, don't upload from CPU.
+	if (Result && !bIsInstanceDataGPUOnly)
 	{
 		InstanceDataManager.FlushChanges(GetComponentDesc(Result->GetScene().GetFeatureLevel()));
 	}
@@ -1395,13 +1432,23 @@ void UInstancedSkinnedMeshComponent::ApplyComponentInstanceData(struct FInstance
 
 	SelectedInstances = InstancedMeshData->SelectedInstances;
 	bHasPerInstanceHitProxies = InstancedMeshData->bHasPerInstanceHitProxies;
+	PrimitiveLocalBoundsOverride = InstancedMeshData->PrimitiveLocalBoundsOverride;
+	bIsInstanceDataGPUOnly = InstancedMeshData->bIsInstanceDataGPUOnly;
+	NumInstancesGPUOnly = InstancedMeshData->NumInstancesGPUOnly;
 #endif
 }
 
 FBoxSphereBounds UInstancedSkinnedMeshComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
 	//SCOPE_CYCLE_COUNTER(STAT_CalcSkelMeshBounds);
-	return FInstancedSkinnedMeshComponentHelper::CalcBounds(*this, LocalToWorld);
+	if (PrimitiveLocalBoundsOverride.IsValid)
+	{
+		return PrimitiveLocalBoundsOverride.TransformBy(LocalToWorld);
+	}
+	else
+	{
+		return FInstancedSkinnedMeshComponentHelper::CalcBounds(*this, LocalToWorld);
+	}
 }
 
 void UInstancedSkinnedMeshComponent::SetSkinnedAssetCallback()
@@ -1435,6 +1482,11 @@ void UInstancedSkinnedMeshComponent::RefreshBoneTransforms(FActorComponentTickFu
 	MarkRenderDynamicDataDirty();
 
 	//bNeedsRefreshTransform = false;
+}
+
+void UInstancedSkinnedMeshComponent::SetNumGPUInstances(int32 InCount)
+{
+	NumInstancesGPUOnly = InCount;
 }
 
 FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstance(const FTransform& InstanceTransform, int32 BankIndex, bool bWorldSpace)
@@ -1786,4 +1838,51 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy(const FIn
 	}
 
 	return Result;
+}
+
+TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> UInstancedSkinnedMeshComponent::GetOrCreateInstanceDataSceneProxy()
+{
+	if (bIsInstanceDataGPUOnly)
+	{
+		return CreateInstanceDataProxyGPUOnly();
+	}
+	else
+	{
+		return InstanceDataManager.GetOrCreateProxy();
+	}
+}
+
+TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> UInstancedSkinnedMeshComponent::GetInstanceDataSceneProxy() const
+{
+	if (bIsInstanceDataGPUOnly)
+	{
+		return CreateInstanceDataProxyGPUOnly();
+	}
+	else
+	{
+		return const_cast<UInstancedSkinnedMeshComponent*>(this)->InstanceDataManager.GetProxy();
+	}
+}
+
+TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> UInstancedSkinnedMeshComponent::CreateInstanceDataProxyGPUOnly() const
+{
+	FInstanceSceneDataBuffers InstanceSceneDataBuffers(/*InbInstanceDataIsGPUOnly=*/true);
+	{
+		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
+		FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
+
+		InstanceSceneDataBuffers.SetPrimitiveLocalToWorld(GetRenderMatrix(), AccessTag);
+
+		ProxyData.NumInstancesGPUOnly = GetInstanceCountGPUOnly();
+		ProxyData.NumCustomDataFloats = NumCustomDataFloats;
+		ProxyData.InstanceLocalBounds.SetNum(1);
+		ProxyData.InstanceLocalBounds[0] = ensure(GetSkinnedAsset()) ? GetSkinnedAsset()->GetBounds() : FBox();
+
+		ProxyData.Flags.bHasPerInstanceCustomData = ProxyData.NumCustomDataFloats > 0;
+
+		InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
+		InstanceSceneDataBuffers.ValidateData();
+	}
+
+	return MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
 }

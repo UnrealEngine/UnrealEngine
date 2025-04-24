@@ -20,17 +20,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGCountUniqueAttributeValuesKernel"
 
-#if WITH_EDITOR
-void UPCGCountUniqueAttributeValuesKernel::InitializeInternal()
-{
-	Super::InitializeInternal();
-
-	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(Settings);
-	const UPCGMeshSelectorByAttribute* Selector = CastChecked<UPCGMeshSelectorByAttribute>(SMSettings->MeshSelectorParameters);
-	AttributeName = Selector->AttributeName;
-}
-#endif
-
 bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid);

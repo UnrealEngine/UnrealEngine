@@ -6,13 +6,14 @@
 #include "PCGSettings.h"
 #include "PCGSceneWriterCS.h"
 #include "Components/PCGProceduralISMComponent.h"
+#include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
-#include "Elements/PCGStaticMeshSpawnerKernel.h"
 
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
 #include "GPUSceneWriter.h"
 #include "InstanceDataSceneProxy.h"
+#include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneInfo.h"
@@ -29,6 +30,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "ShaderParameterStruct.h"
 #include "Algo/AnyOf.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "Engine/Texture.h"
@@ -139,7 +141,7 @@ void UPCGInstanceDataProvider::Initialize(const UComputeDataInterface* InDataInt
 	const UPCGInstanceDataInterface* DataInterface = CastChecked<UPCGInstanceDataInterface>(InDataInterface);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 
-	ProducerKernel = CastChecked<UPCGStaticMeshSpawnerKernel>(DataInterface->ProducerKernel);
+	ProducerKernel = CastChecked<UComputeKernel>(DataInterface->ProducerKernel);
 	check(ProducerKernel);
 }
 
@@ -154,7 +156,7 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 		return false;
 	}
 
-	FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(Cast<UPCGStaticMeshSpawnerKernel>(ProducerKernel));
+	FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(ProducerKernel);
 
 	if (!FoundPrimitives)
 	{
@@ -324,6 +326,13 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) cons
 		{
 			FPCGPrimitiveComponentAndNumInstances& PrimitiveAndInstanceCount = DataProviderInner->Primitives[PrimitiveIndex];
 
+			UPrimitiveComponent* PrimitiveComponent = PrimitiveAndInstanceCount.Get<0>().Get();
+			if (!PrimitiveComponent)
+			{
+				UE_LOG(LogPCG, Warning, TEXT("Null primitive component encountered during instancing, should not happen."));
+				continue;
+			}
+
 			const int32 PrimitiveNumInstances = PrimitiveAndInstanceCount.Get<1>();
 			if (PrimitiveNumInstances <= 0)
 			{
@@ -331,10 +340,43 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) cons
 				continue;
 			}
 
-			UPCGProceduralISMComponent* Primitive = Cast<UPCGProceduralISMComponent>(PrimitiveAndInstanceCount.Get<0>().Get());
-			UWorld* World = Primitive ? Primitive->GetWorld() : nullptr;
+			FPrimitiveSceneProxyDesc* SceneProxyDesc = nullptr;
 
-			if (FSceneInterface* Scene = World ? World->Scene : nullptr)
+			// TODO: Slight mess, could add a GetSceneProxyDesc function to the base descriptor class. However we plan
+			// to move away from components and this code is temporary.
+			FInstancedStaticMeshSceneProxyDesc PISMCSceneProxyDesc;
+			FInstancedSkinnedMeshSceneProxyDesc ISKMSceneProxyDesc;
+
+			if (UPCGProceduralISMComponent* PISM = Cast<UPCGProceduralISMComponent>(PrimitiveComponent))
+			{
+				PISM->GetSceneProxyDesc(PISMCSceneProxyDesc);
+				SceneProxyDesc = &PISMCSceneProxyDesc;
+			}
+			else if (UInstancedSkinnedMeshComponent* ISKM = Cast<UInstancedSkinnedMeshComponent>(PrimitiveComponent))
+			{
+				ISKMSceneProxyDesc = FInstancedSkinnedMeshSceneProxyDesc(ISKM);
+				SceneProxyDesc = &ISKMSceneProxyDesc;
+			}
+
+			if (!SceneProxyDesc)
+			{
+				UE_LOG(LogPCG, Warning, TEXT("Primitive '%s' of unsupported type, instancing aborted."), *PrimitiveComponent->GetName());
+				continue;
+			}
+
+			FPrimitiveSceneDesc PrimitiveSceneDesc;
+
+			// TODO try add FPrimitiveSceneDesc::InitFromPrimitiveComponent
+			if (UPCGProceduralISMComponent* PISM = Cast<UPCGProceduralISMComponent>(PrimitiveComponent))
+			{
+				PISM->BuildSceneDesc(SceneProxyDesc, PrimitiveSceneDesc);
+			}
+			else if (UInstancedSkinnedMeshComponent* ISKM = Cast<UInstancedSkinnedMeshComponent>(PrimitiveComponent))
+			{
+				ISKM->BuildSceneDesc(SceneProxyDesc, PrimitiveSceneDesc);
+			}
+
+			if (FSceneInterface* Scene = PrimitiveComponent->GetWorld() ? PrimitiveComponent->GetWorld()->Scene : nullptr)
 			{
 #if UE_BUILD_SHIPPING
 				const bool bTriggerCapture = false;
@@ -342,13 +384,6 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) cons
 				const bool bTriggerCapture = (PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex == 1);
 				PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex - 1, 0);
 #endif // UE_BUILD_SHIPPING
-
-				// todo_pcg: Can produce these upstream and move away from requiring PISMC components.
-				FInstancedStaticMeshSceneProxyDesc SceneProxyDesc;
-				Primitive->GetSceneProxyDesc(SceneProxyDesc);
-
-				FPrimitiveSceneDesc PrimitiveSceneDesc;
-				Primitive->BuildSceneDesc(&SceneProxyDesc, PrimitiveSceneDesc);
 
 				Scene->UpdatePrimitiveInstancesFromCompute(&PrimitiveSceneDesc, FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, PrimitiveNumInstances, CumulativeInstanceCount, bTriggerCapture, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported](FRDGBuilder& InGraphBuilder, const FGPUSceneWriteDelegateParams& Params)
 				{

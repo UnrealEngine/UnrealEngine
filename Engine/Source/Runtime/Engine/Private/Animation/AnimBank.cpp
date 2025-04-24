@@ -1404,10 +1404,21 @@ void FSkinnedMeshComponentDescriptorBase::InitFrom(const UInstancedSkinnedMeshCo
 	Template->GetCullDistances(InstanceStartCullDistance, InstanceEndCullDistance);
 	ComponentClass = Template->GetClass();
 	bCastShadow = Template->CastShadow;
+	bVisibleInRayTracing = Template->bVisibleInRayTracing;
+	bAffectDynamicIndirectLighting = Template->bAffectDynamicIndirectLighting;
+	bAffectDistanceFieldLighting = Template->bAffectDistanceFieldLighting;
+	PrimitiveLocalBoundsOverride = Template->GetPrimitiveLocalBoundsOverride();
 #if WITH_EDITOR
 	HLODBatchingPolicy = Template->HLODBatchingPolicy;
 	bIncludeInHLOD = Template->bEnableAutoLODGeneration;
-#endif	
+#endif
+
+	bIsInstanceDataGPUOnly = Template->UsesGPUOnlyInstances();
+	if (bIsInstanceDataGPUOnly)
+	{
+		NumInstancesGPUOnly = Template->GetInstanceCountGPUOnly();
+		NumCustomDataFloatsGPUOnly = Template->GetNumCustomDataFloats();
+	}
 }
 
 void FSkinnedMeshComponentDescriptorBase::InitComponent(UInstancedSkinnedMeshComponent* Component) const
@@ -1416,10 +1427,21 @@ void FSkinnedMeshComponentDescriptorBase::InitComponent(UInstancedSkinnedMeshCom
 	Component->MinDrawDistance = InstanceMinDrawDistance;
 	Component->SetCullDistances(InstanceStartCullDistance, InstanceEndCullDistance);
 	Component->CastShadow = bCastShadow;
+	Component->bVisibleInRayTracing = bVisibleInRayTracing;
+	Component->bAffectDynamicIndirectLighting = bAffectDynamicIndirectLighting;
+	Component->bAffectDistanceFieldLighting = bAffectDistanceFieldLighting;
+	Component->SetPrimitiveLocalBoundsOverride(PrimitiveLocalBoundsOverride);
 #if WITH_EDITOR
 	Component->HLODBatchingPolicy = HLODBatchingPolicy;
 	Component->bEnableAutoLODGeneration = bIncludeInHLOD;
 #endif
+
+	Component->SetInstanceDataGPUOnly(bIsInstanceDataGPUOnly);
+	if (bIsInstanceDataGPUOnly)
+	{
+		Component->SetNumGPUInstances(NumInstancesGPUOnly);
+		Component->SetNumCustomDataFloats(NumCustomDataFloatsGPUOnly);
+	}
 }
 
 bool FSkinnedMeshComponentDescriptorBase::operator!=(const FSkinnedMeshComponentDescriptorBase& Other) const
@@ -1439,7 +1461,14 @@ bool FSkinnedMeshComponentDescriptorBase::operator==(const FSkinnedMeshComponent
 		HLODBatchingPolicy == Other.HLODBatchingPolicy &&
 		bIncludeInHLOD == Other.bIncludeInHLOD &&
 #endif 
-		bCastShadow == Other.bCastShadow;
+		bCastShadow == Other.bCastShadow &&
+		bIsInstanceDataGPUOnly == Other.bIsInstanceDataGPUOnly &&
+		PrimitiveLocalBoundsOverride == Other.PrimitiveLocalBoundsOverride &&
+		NumInstancesGPUOnly == Other.NumInstancesGPUOnly &&
+		NumCustomDataFloatsGPUOnly == Other.NumCustomDataFloatsGPUOnly &&
+		bVisibleInRayTracing == Other.bVisibleInRayTracing &&
+		bAffectDynamicIndirectLighting == Other.bAffectDynamicIndirectLighting &&
+		bAffectDistanceFieldLighting == Other.bAffectDistanceFieldLighting;
 }
 
 FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor()

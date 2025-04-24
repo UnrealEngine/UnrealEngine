@@ -327,12 +327,16 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			return true;
 		}
 
+		bool bAnyPointsPresent = false;
+
 		for (const FPCGDataDesc& Desc : InputDataDesc->DataDescs)
 		{
 			if (Desc.ElementCount <= 0)
 			{
 				continue;
 			}
+
+			bAnyPointsPresent = true;
 
 			for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.AttributeDescs)
 			{
@@ -351,7 +355,8 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 		if (SelectorAttributeId == INDEX_NONE)
 		{
-			if (!InputDataDesc->DataDescs.IsEmpty())
+			// Mute this error if the point data is empty.
+			if (!InputDataDesc->DataDescs.IsEmpty() && bAnyPointsPresent)
 			{
 				PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
 					LOCTEXT("MeshSelectorAttributeNotFound", "Mesh selector attribute '{0}' not found."),
@@ -497,7 +502,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		return;
 	}
 
-	const FBox LocalBounds = SourceComponent->GetGridBounds().ShiftBy(-SourceComponent->GetOwner()->GetActorLocation());
+	const FBox LocalBounds = SourceComponent->GetGridBounds().InverseTransformBy(SourceComponent->GetOwner()->GetActorTransform());
 
 	if (Settings->InstanceDataPackerParameters && Settings->InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
 	{
