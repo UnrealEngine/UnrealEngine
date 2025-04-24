@@ -826,22 +826,27 @@ void FDistanceFieldAsyncQueue::Build(FAsyncDistanceFieldTask* Task, FQueuedThrea
 			Task->bGenerateDistanceFieldAsIfTwoSided,
 			*Task->GeneratedVolumeData);
 
-		// If cooking, build the dependent mesh card representation data immediately in the existing worker task
-		if (IsRunningCookCommandlet())
-		{
-			FAsyncCardRepresentationTask* CardTask = BeginCacheMeshCardRepresentationInternal(
-				Task->StaticMesh,
-				*Task->StaticMesh->GetRenderData(),
-				Task->DDCKey,
-				MoveTemp(Task->SourceMeshData));
+		// Begin mesh card representation while we're async
+		FAsyncCardRepresentationTask* CardTask = BeginCacheMeshCardRepresentationInternal(
+			Task->StaticMesh,
+			*Task->StaticMesh->GetRenderData(),
+			Task->DDCKey,
+			MoveTemp(Task->SourceMeshData));
 
-			if (CardTask)
+		if (CardTask)
+		{
+			// If cooking, build the dependent mesh card representation data immediately in the existing worker task
+			if (IsRunningCookCommandlet())
 			{
 				GCardRepresentationAsyncQueue->RunImmediateTask(CardTask);
 			}
-
-			Task->bGeneratedCardRepresentation = true;
+			else
+			{
+				GCardRepresentationAsyncQueue->AddTask(CardTask);
+			}
 		}
+
+		Task->bGeneratedCardRepresentation = true;
 	}
 
 	{
