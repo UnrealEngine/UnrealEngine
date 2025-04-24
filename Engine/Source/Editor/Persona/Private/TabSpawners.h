@@ -123,7 +123,7 @@ protected:
 struct FMorphTargetTabSummoner : public FWorkflowTabFactory
 {
 public:
-	FMorphTargetTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const TSharedRef<IPersonaPreviewScene>& InPreviewScene, FSimpleMulticastDelegate& InOnPostUndo);
+	FMorphTargetTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, TSharedRef<IMorphTargetViewer> InViewerWidget);
 
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 
@@ -134,8 +134,7 @@ public:
 	}
 
 private:
-	TWeakPtr<class IPersonaPreviewScene> PreviewScene;
-	FSimpleMulticastDelegate& OnPostUndo;
+	TSharedRef<IMorphTargetViewer> ViewerWidget;
 };
 
 /////////////////////////////////////////////////////

@@ -42,6 +42,7 @@ public:
 	bool NeedsNotification() const;
 
 	virtual TArray<FName> GetSelectedBones() const;
+	virtual TArray<FName> GetSelectedMorphTargets() const;
 	
 	void BindTo(TSharedPtr<ISkeletalMeshEditorBinding> InBinding);
 	void Unbind();

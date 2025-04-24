@@ -105,7 +105,26 @@ public:
 		const TMap<FName, float>& InMorphTargetWeights = {}
 		);
 
-
+	/** Returns a Morph Target deltas extracted from the deformed mesh
+	 *  
+	 *  @param InPoseMesh Deformed mesh
+	 *  @param InRefMesh Ref pose mesh
+	 *  @param RefBoneTransforms Ref component space bone transforms
+	 *  @param OutTargetMesh Extracted morph target deltas 
+	 *  @param InComponentSpaceTransforms Current component space bone transforms
+	 *  @param InSkinWeightProfile The skin weight profile to use as the source of skin weights for the deformation.
+	 *  @param InMorphTargetWeights Active morph target weights producing the fully deformed mesh. Don't include the weight of the morph target you want to extract
+	 *  @return \c true if the operation succeeded.
+	 */
+	static SKELETALMESHDESCRIPTION_API bool GetMorphTargetDeltasFromPosedMesh(
+		const FMeshDescription& InPoseMesh,
+		const FMeshDescription& InRefMesh,
+		TArray<FTransform>& RefBoneTransforms,
+		FMeshDescription& OutTargetMesh,
+		TConstArrayView<FTransform> InComponentSpaceTransforms,
+		const FName InSkinWeightProfile,
+		const TMap<FName, float>& InMorphTargetWeights
+		);
 
 	/**
 	 * A simpler variant of FStaticMeshOperations::ConvertHardEdgesToSmoothGroup that assumes that hard edges always form closed regions. 

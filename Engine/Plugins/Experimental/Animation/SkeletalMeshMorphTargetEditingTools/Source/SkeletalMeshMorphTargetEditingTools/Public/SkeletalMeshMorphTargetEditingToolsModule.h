@@ -15,12 +15,14 @@ public:
 	virtual void ShutdownModule() override;
 	
 	// ISkeletalMeshModelingModeToolExtension
-	FText GetExtensionName() override { return FText::FromString(TEXT("SkeletalMeshMorphTargetEditingTools"));}
+	virtual FText GetExtensionName() override { return FText::FromString(TEXT("SkeletalMeshMorphTargetEditingTools"));}
 
-	FText GetToolSectionName() override { return FText::FromString(TEXT("Morph"));};
+	virtual FText GetToolSectionName() override { return FText::FromString(TEXT("Morph"));};
 
-	void GetExtensionTools(const FExtensionToolQueryInfo& QueryInfo, TArray<FExtensionToolDescription>& OutTools) override;
+	virtual void GetExtensionTools(const FExtensionToolQueryInfo& QueryInfo, TArray<FExtensionToolDescription>& OutTools) override;
 	
-	bool GetExtensionExtendedInfo(FModelingModeExtensionExtendedInfo& InfoOut) override;
+	virtual bool GetExtensionExtendedInfo(FModelingModeExtensionExtendedInfo& InfoOut) override;
+
+	virtual bool GetExtensionToolTargets(TArray<TSubclassOf<UToolTargetFactory>>& ToolTargetFactoriesOut) override;
 
 };

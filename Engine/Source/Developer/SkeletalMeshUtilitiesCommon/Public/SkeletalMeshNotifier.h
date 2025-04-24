@@ -53,4 +53,7 @@ public:
 	virtual NameFunction GetNameFunction() = 0;
 
 	virtual TArray<FName> GetSelectedBones() const = 0;
+	virtual TArray<FName> GetSelectedMorphTargets() const = 0;
+	
+
 };

@@ -35,7 +35,14 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"ApplicationCore",
 				"WidgetRegistration",
 				"SkeletalMeshModifiers",
-				"Persona"
+				"Persona",
+				"MeshDescription",
+				"StaticMeshDescription",
+				"SkeletalMeshDescription",
+				"GeometryCore",
+				"ModelingComponents",
+				"MeshConversion",
+				"InterchangeEngine"
 			}
 		);
 

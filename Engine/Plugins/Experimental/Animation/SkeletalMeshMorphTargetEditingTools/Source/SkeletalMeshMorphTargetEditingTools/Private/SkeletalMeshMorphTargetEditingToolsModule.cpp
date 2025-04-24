@@ -2,9 +2,10 @@
 
 #include "SkeletalMeshMorphTargetEditingToolsModule.h"
 
-#include "MorphTargetEditorTool.h"
+#include "MorphTargetVertexSculptTool.h"
 #include "SkeletalMeshMorphTargetEditingToolsCommands.h"
 #include "SkeletalMeshMorphTargetEditingToolsStyle.h"
+#include "SkeletalMeshMorphTargetToolTarget.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Commands/Commands.h"
 
@@ -33,19 +34,11 @@ void FSkeletalMeshMorphTargetEditingToolsModule::GetExtensionTools(const FExtens
 	const FSkeletalMeshMorphTargetEditingToolsCommands& Commands = FSkeletalMeshMorphTargetEditingToolsCommands::Get();
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("SkeletalMeshMorphTargetEditorTool", "Add/Edit Morph Target");
+		ToolDesc.ToolName = LOCTEXT("SkeletalMeshMorphTargetEditorTool", "Sculpt Morph Target");
 		ToolDesc.ToolCommand = Commands.BeginMorphTargetEditorTool;
-		ToolDesc.ToolBuilder = NewObject<UMorphTargetEditorToolBuilder>();
+		ToolDesc.ToolBuilder = NewObject<UMorphTargetVertexSculptToolBuilder>();
 		OutTools.Add(ToolDesc);
 	}
-
-	{
-		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("SkeletalMeshMorphTargetManagerTool", "Manange Morph Targets");
-		ToolDesc.ToolCommand = Commands.BeginMorphTargetManagerTool;
-		ToolDesc.ToolBuilder = NewObject<UMorphTargetManagerToolBuilder>();
-		OutTools.Add(ToolDesc);
-	}	
 }
 
 bool FSkeletalMeshMorphTargetEditingToolsModule::GetExtensionExtendedInfo(FModelingModeExtensionExtendedInfo& InfoOut)
@@ -54,6 +47,14 @@ bool FSkeletalMeshMorphTargetEditingToolsModule::GetExtensionExtendedInfo(FModel
 	
 	return true;
 }
+
+bool FSkeletalMeshMorphTargetEditingToolsModule::GetExtensionToolTargets(TArray<TSubclassOf<UToolTargetFactory>>& ToolTargetFactoriesOut)
+{
+	ToolTargetFactoriesOut.Add(USkeletalMeshMorphTargetToolTargetFactory::StaticClass());
+	
+	return true;
+}
+
 
 #undef LOCTEXT_NAMESPACE
 	

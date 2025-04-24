@@ -50,6 +50,11 @@ public class SkeletalMeshMorphTargetEditingTools : ModuleRules
 				"SkeletalMeshModifiers",
 				"MeshDescription",
 				"StaticMeshDescription",
+				"SkeletalMeshDescription",
+				"ModelingComponentsEditorOnly",
+				"UnrealEd",
+				"Persona",
+				"GeometryFramework"
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

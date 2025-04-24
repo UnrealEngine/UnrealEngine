@@ -62,6 +62,7 @@
 #include "AssetToolsModule.h"
 #include "DetailLayoutBuilder.h"
 #include "IAssetTools.h"
+#include "IMorphTargetViewer.h"
 #include "SkeletalMeshEditorContextMenuContext.h"
 #include "Styling/AppStyle.h"
 #include "InterchangeAssetImportData.h"
@@ -248,6 +249,8 @@ void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, 
 	ISkeletonEditorModule& SkeletonEditorModule = FModuleManager::GetModuleChecked<ISkeletonEditorModule>("SkeletonEditor");
 	SkeletonTree = SkeletonEditorModule.CreateSkeletonTree(PersonaToolkit->GetSkeleton(), SkeletonTreeArgs);
 
+	MorphTargetViewer = PersonaModule.CreateDefaultMorphTargetViewerWidget(PreviewScene.ToSharedRef(), OnPostUndo);
+	
 	const bool bCreateDefaultStandaloneMenu = true;
 	const bool bCreateDefaultToolbar = true;
 	FAssetEditorToolkit::InitAssetEditor(Mode, InitToolkitHost, SkeletalMeshEditorAppIdentifier, FTabManager::FLayout::NullLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, InSkeletalMesh);
@@ -256,7 +259,7 @@ void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, 
 
 	AddApplicationMode(
 		SkeletalMeshEditorModes::SkeletalMeshEditorMode,
-		MakeShareable(new FSkeletalMeshEditorMode(SharedThis(this), SkeletonTree.ToSharedRef())));
+		MakeShareable(new FSkeletalMeshEditorMode(SharedThis(this), SkeletonTree.ToSharedRef(), MorphTargetViewer.ToSharedRef())));
 
 	SetCurrentMode(SkeletalMeshEditorModes::SkeletalMeshEditorMode);
 
@@ -1574,6 +1577,18 @@ TArray<FName> FSkeletalMeshEditorBinding::GetSelectedBones() const
 	[](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetRowItemName(); });
 	
 	return Selection;
+}
+
+TArray<FName> FSkeletalMeshEditorBinding::GetSelectedMorphTargets() const
+{
+	TArray<FName> Selection;
+
+	if (!Editor.IsValid())
+	{
+		return Selection;
+	}
+
+	return Editor.Pin()->GetMorphTargetViewer()->GetSelectedMorphTargetNames();
 }
 
 FSkeletalMeshEditorNotifier::FSkeletalMeshEditorNotifier(TSharedRef<FSkeletalMeshEditor> InEditor)

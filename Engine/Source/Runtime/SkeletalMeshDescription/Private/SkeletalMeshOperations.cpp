@@ -485,6 +485,162 @@ static void PoseMesh(
 		});
 }
 
+static void GetMorphTargetDeltasFromPosedMesh(
+	FMeshDescription& InOutTargetMesh,
+	const FMeshDescription& InRefMesh,
+	TConstArrayView<FMatrix44f> InRefToUserTransforms,
+	const FName InSkinWeightProfile,
+	const TMap<FName, float>& InMorphTargetWeights
+)
+{
+	struct FMorphInfo
+	{
+		TVertexAttributesConstRef<FVector3f> PositionDelta;
+		TVertexInstanceAttributesConstRef<FVector3f> NormalDelta;
+		float Weight = 0.0f;
+	};
+
+	FSkeletalMeshAttributes Attributes(InOutTargetMesh);
+	FSkeletalMeshConstAttributes RefAttributes(InRefMesh);
+
+	// We need the mesh to be compact for the parallel for to work.
+	FElementIDRemappings Remappings;
+	InOutTargetMesh.Compact(Remappings);
+
+	TVertexAttributesRef<FVector3f> PositionAttribute = Attributes.GetVertexPositions();
+	TVertexInstanceAttributesRef<FVector3f> NormalAttribute = Attributes.GetVertexInstanceNormals();
+	TVertexInstanceAttributesRef<FVector3f> TangentAttribute = Attributes.GetVertexInstanceTangents();
+	TVertexInstanceAttributesRef<float> BinormalSignsAttribute = Attributes.GetVertexInstanceBinormalSigns();
+
+
+	// Invert skinning first
+
+	using namespace UE::AnimationCore;
+
+	// The normal needs to be transformed using the inverse transpose of the transform matrices to ensure that
+	// scaling works correctly. 
+	TArray<FMatrix44f> RefToUserTransformsNormal;
+	RefToUserTransformsNormal.Reserve(InRefToUserTransforms.Num());
+	for (const FMatrix44f& Mat : InRefToUserTransforms)
+	{
+		RefToUserTransformsNormal.Add(Mat.Inverse().GetTransposed());
+	}
+
+	FSkinWeightsVertexAttributesRef SkinWeightAttribute = Attributes.GetVertexSkinWeights(InSkinWeightProfile);
+	ParallelFor(InOutTargetMesh.Vertices().Num(),
+		[&Mesh = InOutTargetMesh, &PositionAttribute, &NormalAttribute, &TangentAttribute, &SkinWeightAttribute, &RefToUserTransforms = InRefToUserTransforms, &RefToUserTransformsNormal](int32 Index)
+		{
+			const FVertexID VertexID(Index);
+			const FVertexBoneWeights BoneWeights = SkinWeightAttribute.Get(VertexID);
+			const FVector3f Position = PositionAttribute.Get(VertexID);
+			FVector3f SkinnedPosition = FVector3f::ZeroVector;
+
+			FMatrix44f SkinMatrix = FMatrix44f(FVector3f::ZeroVector, FVector3f::ZeroVector, FVector3f::ZeroVector, FVector3f::ZeroVector);
+			SkinMatrix.M[3][3] = 0.0f;
+
+			for (const FBoneWeight BW : BoneWeights)
+			{
+				SkinMatrix += RefToUserTransforms[BW.GetBoneIndex()] * BW.GetWeight();
+			}
+			SkinnedPosition = SkinMatrix.Inverse().TransformPosition(Position);
+			PositionAttribute.Set(VertexID, SkinnedPosition);
+
+			for (const FVertexInstanceID VertexInstanceID : Mesh.GetVertexVertexInstanceIDs(VertexID))
+			{
+				const FVector3f Normal = NormalAttribute.Get(VertexInstanceID);
+				const FVector3f Tangent = TangentAttribute.Get(VertexInstanceID);
+				FVector3f SkinnedNormal = FVector3f::ZeroVector;
+				FVector3f SkinnedTangent = FVector3f::ZeroVector;
+
+				for (const FBoneWeight BW : BoneWeights)
+				{
+					SkinnedNormal += RefToUserTransformsNormal[BW.GetBoneIndex()].TransformVector(Normal) * BW.GetWeight();
+					SkinnedTangent += RefToUserTransforms[BW.GetBoneIndex()].TransformVector(Tangent) * BW.GetWeight();
+				}
+
+				SkinnedNormal.Normalize();
+				SkinnedTangent.Normalize();
+
+				NormalAttribute.Set(VertexInstanceID, SkinnedNormal);
+				TangentAttribute.Set(VertexInstanceID, SkinnedTangent);
+			}
+		});
+
+
+	// See which morph target attributes we can peel out. If the normal attributes are not all valid, then
+	// we have to automatically compute the normal from the positions. Otherwise, we only use the normal deltas. 
+	TArray<FMorphInfo> MorphInfos;
+	bool bAllMorphNormalsValid = true;
+	for (const TPair<FName, float>& Item : InMorphTargetWeights)
+	{
+		const FName MorphName{ Item.Key };
+		const float MorphWeight{ Item.Value };
+		TVertexAttributesConstRef<FVector3f> PositionDelta = RefAttributes.GetVertexMorphPositionDelta(MorphName);
+		// Q: Should we use the value of `r.MorphTarget.WeightThreshold` instead? The following condition is
+		// identical to the default setting of that value.
+		if (PositionDelta.IsValid() && !FMath::IsNearlyZero(MorphWeight))
+		{
+			TVertexInstanceAttributesConstRef<FVector3f> NormalDelta = RefAttributes.GetVertexInstanceMorphNormalDelta(MorphName);
+			if (!NormalDelta.IsValid())
+			{
+				bAllMorphNormalsValid = false;
+			}
+			FMorphInfo MorphInfo;
+			MorphInfo.PositionDelta = PositionDelta;
+			MorphInfo.NormalDelta = NormalDelta;
+			MorphInfo.Weight = MorphWeight;
+			MorphInfos.Add(MorphInfo);
+		}
+	}
+
+	// Inverse morph deltas
+
+	if (!MorphInfos.IsEmpty())
+	{
+		struct FMorphProcessContext
+		{
+			TSet<FVertexInstanceID> DirtyVertexInstances;
+			TArray<FVertexID> Neighbors;
+		};
+		TArray<FMorphProcessContext> Contexts;
+		ParallelForWithTaskContext(Contexts, InOutTargetMesh.Vertices().Num(),
+			[&Mesh = InOutTargetMesh, &PositionAttribute, &MorphInfos, bAllMorphNormalsValid](FMorphProcessContext& Context, int32 Index)
+			{
+				const FVertexID VertexID{ Index };
+
+				FVector3f Position = PositionAttribute.Get(VertexID);
+				bool bMoved = false;
+				for (const FMorphInfo& MorphInfo : MorphInfos)
+				{
+					const FVector3f PositionDelta = MorphInfo.PositionDelta.Get(VertexID) * MorphInfo.Weight * -1.0;
+					if (!PositionDelta.IsNearlyZero())
+					{
+						Position += PositionDelta;
+						bMoved = true;
+					}
+				}
+
+				// If we need to re-generate the normals, store which vertices got moved _and_ their neighbors, since the whole
+				// triangle moved, which affects neighboring vertices of the moved vertex.
+				if (bMoved)
+				{
+					PositionAttribute.Set(VertexID, Position);
+
+					if (!bAllMorphNormalsValid)
+					{
+						Context.DirtyVertexInstances.Append(Mesh.GetVertexVertexInstanceIDs(VertexID));
+
+						Mesh.GetVertexAdjacentVertices(VertexID, Context.Neighbors);
+						for (const FVertexID NeighborVertexID : Context.Neighbors)
+						{
+							Context.DirtyVertexInstances.Append(Mesh.GetVertexVertexInstanceIDs(NeighborVertexID));
+						}
+					}
+				}
+			});
+	}
+}
+	
 } // namespace Impl
 
 bool FSkeletalMeshOperations::GetPosedMesh(
@@ -635,6 +791,75 @@ bool FSkeletalMeshOperations::GetPosedMesh(
 	return true;
 }
 
+bool FSkeletalMeshOperations::GetMorphTargetDeltasFromPosedMesh(
+	const FMeshDescription& InPoseMesh,
+	const FMeshDescription& InRefMesh,
+	TArray<FTransform>& RefBoneTransforms,
+	FMeshDescription& OutTargetMesh,
+	TConstArrayView<FTransform> InComponentSpaceTransforms,
+	const FName InSkinWeightProfile,
+	const TMap<FName, float>& InMorphTargetWeights
+)
+{
+	// Verify that the mesh is valid.
+	FSkeletalMeshConstAttributes Attributes(InPoseMesh);
+	if (!Attributes.HasBonePoseAttribute() || !Attributes.HasBoneParentIndexAttribute())
+	{
+		return false;
+	}
+
+	if (!Attributes.GetVertexSkinWeights(InSkinWeightProfile).IsValid())
+	{
+		return false;
+	}
+
+	if (Attributes.GetNumBones() != InComponentSpaceTransforms.Num())
+	{
+		return false;
+	}
+
+	// Convert the component-space transforms into a set of matrices that transform from the reference pose to
+	// the user pose. These are then used to nudge the vertices from the reference pose to the wanted
+	// user pose by weighing the influence of each bone on a given vertex. If the user pose and the reference pose
+	// are identical, these are all identity matrices.
+	TArray<FMatrix44f> RefToUserTransforms;
+	TArray<FMatrix44f> RefPoseTransforms;
+
+	FSkeletalMeshAttributes::FBonePoseAttributesConstRef BonePoseAttribute = Attributes.GetBonePoses();
+	FSkeletalMeshAttributes::FBoneParentIndexAttributesConstRef ParentBoneIndexAttribute = Attributes.GetBoneParentIndices();
+	RefToUserTransforms.SetNumUninitialized(Attributes.GetNumBones());
+	RefPoseTransforms.SetNumUninitialized(Attributes.GetNumBones());
+
+	for (int32 BoneIndex = 0; BoneIndex < Attributes.GetNumBones(); BoneIndex++)
+	{
+		const int32 ParentBoneIndex = ParentBoneIndexAttribute.Get(BoneIndex);
+		
+		FTransform ReferenceBoneTransform = RefBoneTransforms[BoneIndex];
+		RefPoseTransforms[BoneIndex] = FMatrix44f{ ReferenceBoneTransform.ToMatrixWithScale() };
+		RefToUserTransforms[BoneIndex] = RefPoseTransforms[BoneIndex].Inverse() * FMatrix44f { InComponentSpaceTransforms[BoneIndex].ToMatrixWithScale() };
+	}
+
+	// Start with a fresh duplicate and then pose the target mesh in-place.
+	OutTargetMesh = InPoseMesh;
+	UE::Impl::GetMorphTargetDeltasFromPosedMesh(OutTargetMesh, InRefMesh, RefToUserTransforms, InSkinWeightProfile, InMorphTargetWeights);
+
+	// Write out the current ref pose (in bone-space) to the mesh. 
+	FSkeletalMeshAttributes WriteAttributes(OutTargetMesh);
+	FSkeletalMeshAttributes::FBonePoseAttributesRef WriteBonePoseAttribute = WriteAttributes.GetBonePoses();
+	for (int32 BoneIndex = 0; BoneIndex < Attributes.GetNumBones(); BoneIndex++)
+	{
+		const int32 ParentBoneIndex = ParentBoneIndexAttribute.Get(BoneIndex);
+		FTransform RefPoseTransform = InComponentSpaceTransforms[BoneIndex];
+
+		if (ParentBoneIndex != INDEX_NONE)
+		{
+			RefPoseTransform = RefPoseTransform.GetRelativeTransform(InComponentSpaceTransforms[ParentBoneIndex]);
+		}
+		WriteBonePoseAttribute.Set(BoneIndex, RefPoseTransform);
+	}
+
+	return true;
+}
 
 void FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(
 	const FMeshDescription& InMeshDescription,

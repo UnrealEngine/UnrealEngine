@@ -1645,6 +1645,7 @@ private:
 	 * Morph Target Curves. This will override AnimInstance MorphTargetCurves
 	 * if same curve is found
 	 **/
+	UPROPERTY(Transient)
 	TMap<FName, float>	MorphTargetCurves;
 
 public:

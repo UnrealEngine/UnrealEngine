@@ -150,10 +150,9 @@ void FPersonaModeSharedData::Restore(const TSharedRef<FAnimationViewportClient>&
 /////////////////////////////////////////////////////
 // FMorphTargetTabSummoner
 
-FMorphTargetTabSummoner::FMorphTargetTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const TSharedRef<IPersonaPreviewScene>& InPreviewScene, FSimpleMulticastDelegate& InOnPostUndo)
+FMorphTargetTabSummoner::FMorphTargetTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, TSharedRef<IMorphTargetViewer> InViewerWidget)
 	: FWorkflowTabFactory(FPersonaTabs::MorphTargetsID, InHostingApp)
-	, PreviewScene(InPreviewScene)
-	, OnPostUndo(InOnPostUndo)
+	, ViewerWidget(InViewerWidget)
 {
 	TabLabel = LOCTEXT("MorphTargetTabTitle", "Morph Target Previewer");
 	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Persona.Tabs.MorphTargetPreviewer");
@@ -167,7 +166,7 @@ FMorphTargetTabSummoner::FMorphTargetTabSummoner(TSharedPtr<class FAssetEditorTo
 
 TSharedRef<SWidget> FMorphTargetTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
-	return SNew(SMorphTargetViewer, PreviewScene.Pin().ToSharedRef(), OnPostUndo);
+	return ViewerWidget->AsWidget();
 }
 /////////////////////////////////////////////////////
 // FAnimCurveViewerTabSummoner

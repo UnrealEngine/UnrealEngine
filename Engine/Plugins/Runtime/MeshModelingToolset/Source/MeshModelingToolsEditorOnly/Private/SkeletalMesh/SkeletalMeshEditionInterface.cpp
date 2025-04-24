@@ -50,6 +50,12 @@ TArray<FName> ISkeletalMeshEditingInterface::GetSelectedBones() const
 	return Binding.IsValid() ? Binding.Pin()->GetSelectedBones() : Dummy;
 }
 
+TArray<FName> ISkeletalMeshEditingInterface::GetSelectedMorphTargets() const
+{
+	static const TArray<FName> Dummy;
+	return Binding.IsValid() ? Binding.Pin()->GetSelectedMorphTargets() : Dummy;
+}
+
 FSkeletalMeshToolNotifier::FSkeletalMeshToolNotifier(TWeakInterfacePtr<ISkeletalMeshEditingInterface> InInterface)
 	: ISkeletalMeshNotifier()
 	, Interface(InInterface)

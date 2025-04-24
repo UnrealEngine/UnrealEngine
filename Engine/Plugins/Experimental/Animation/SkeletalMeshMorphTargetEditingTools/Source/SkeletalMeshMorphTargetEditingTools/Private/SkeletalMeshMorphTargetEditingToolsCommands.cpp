@@ -21,8 +21,7 @@ void FSkeletalMeshMorphTargetEditingToolsCommands::RegisterCommands()
 {
 	UI_COMMAND(BeginMorphTargetTool, "Morph", "Edit Morph Targets", EUserInterfaceActionType::ToggleButton, FInputChord());
 	
-	UI_COMMAND(BeginMorphTargetEditorTool, "Add/Edit Morph Target", "MorphTarget Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord());
-	UI_COMMAND(BeginMorphTargetManagerTool, "Manange Morph Targets ", "MorphTarget Manager Tool", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(BeginMorphTargetEditorTool, "Sculpt Morph Target", "MorphTarget Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

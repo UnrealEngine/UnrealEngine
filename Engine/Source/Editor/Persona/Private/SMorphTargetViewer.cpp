@@ -25,6 +25,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSpinBox.h"
+#include "Editor.h"
 
 #define LOCTEXT_NAMESPACE "SMorphTargetViewer"
 
@@ -64,6 +65,12 @@ public:
 
 private:
 
+	/**
+	* Called when the user begins/ends dragging the slider on the SSpinBox
+	*/
+	void OnBeginSlideMorphTargetWeight();
+	void OnEndSlideMorphTargetWeight(float Value);
+	
 	/**
 	* Called when the user changes the value of the SSpinBox
 	*
@@ -220,6 +227,8 @@ TSharedRef< SWidget > SMorphTargetListRow::GenerateWidgetForColumn( const FName&
 				.MinSliderValue(-1.f)
 				.MaxSliderValue(1.f)
 				.Value( this, &SMorphTargetListRow::GetWeight )
+				.OnBeginSliderMovement(this, &SMorphTargetListRow::OnBeginSlideMorphTargetWeight)
+				.OnEndSliderMovement(this, &SMorphTargetListRow::OnEndSlideMorphTargetWeight)
 				.OnValueChanged( this, &SMorphTargetListRow::OnMorphTargetWeightChanged )
 				.OnValueCommitted( this, &SMorphTargetListRow::OnMorphTargetWeightValueCommitted )
 				.IsEnabled(this, &SMorphTargetListRow::IsMorphTargetWeightSliderEnabled)
@@ -264,6 +273,16 @@ TSharedRef< SWidget > SMorphTargetListRow::GenerateWidgetForColumn( const FName&
 					]
 				];
 	}
+}
+
+void SMorphTargetListRow::OnBeginSlideMorphTargetWeight()
+{
+	GEditor->BeginTransaction(LOCTEXT("OverrideMorphTargetWeight", "Override Morph Target Weight"));
+}
+
+void SMorphTargetListRow::OnEndSlideMorphTargetWeight(float Value)
+{
+	GEditor->EndTransaction();
 }
 
 void SMorphTargetListRow::OnMorphTargetAutoFillChecked(ECheckBoxState InState)
@@ -392,7 +411,8 @@ float SMorphTargetListRow::GetWeight() const
 	}
 	else
 	{
-		return Item->Weight;
+		USkeletalMeshComponent* SkelComp = PreviewScenePtr.Pin()->GetPreviewMeshComponent();
+		return SkelComp->GetMorphTargetCurves()[Item->Name];
 	}
 }
 //////////////////////////////////////////////////////////////////////////
@@ -482,6 +502,25 @@ void SMorphTargetViewer::Construct(const FArguments& InArgs, const TSharedRef<IP
 	];
 
 	CreateMorphTargetList();
+}
+
+TArray<FName> SMorphTargetViewer::GetSelectedMorphTargetNames() const
+{
+	TArray< TSharedPtr< FDisplayedMorphTargetInfo > > SelectedRows = MorphTargetListView->GetSelectedItems();
+
+	TArray<FName> SelectedMorphTargetNames;
+	for (auto ItemIt = SelectedRows.CreateIterator(); ItemIt; ++ItemIt)
+	{
+		TSharedPtr< FDisplayedMorphTargetInfo > RowItem = (*ItemIt);
+		SelectedMorphTargetNames.AddUnique(RowItem->Name);
+	}
+
+	return SelectedMorphTargetNames;
+}
+
+TSharedRef<SWidget> SMorphTargetViewer::AsWidget()
+{
+	return this->AsShared();
 }
 
 void SMorphTargetViewer::OnPreviewMeshChanged(class USkeletalMesh* OldPreviewMesh, class USkeletalMesh* NewPreviewMesh)
@@ -674,6 +713,8 @@ TSharedPtr<SWidget> SMorphTargetViewer::OnGetContextMenuContent() const
 
 void SMorphTargetViewer::CreateMorphTargetList( const FString& SearchText )
 {
+	TArray<FName> SelectedMorphTargets = GetSelectedMorphTargetNames();
+	
 	MorphTargetList.Empty();
 
 	if ( SkeletalMesh )
@@ -721,6 +762,7 @@ void SMorphTargetViewer::CreateMorphTargetList( const FString& SearchText )
 				if(CurveValPtr)
 				{
 					Info.Get().Weight = (*CurveValPtr);
+					Info.Get().bAutoFillData = false;
 				}
 			}
 
@@ -728,6 +770,15 @@ void SMorphTargetViewer::CreateMorphTargetList( const FString& SearchText )
 		}
 	}
 
+	for (const FDisplayedMorphTargetInfoPtr& Item : MorphTargetList)
+	{
+		if (SelectedMorphTargets.Contains(Item->Name))
+		{
+			MorphTargetListView->SetItemSelection(Item, true);
+		}
+	}
+	
+	
 	NotifySelectionChange();
 	MorphTargetListView->RequestListRefresh();
 }
@@ -738,7 +789,11 @@ void SMorphTargetViewer::AddMorphTargetOverride( FName& Name, float Weight, bool
 
 	if ( Mesh )
 	{
+		GEditor->BeginTransaction(LOCTEXT("MorphTargetOverrideChanged", "Changed Morph Target Override"));
+		Mesh->SetFlags(RF_Transactional);
+		Mesh->Modify();
 		Mesh->SetMorphTarget( Name, Weight, bRemoveZeroWeight );
+		GEditor->EndTransaction();
 	}
 }
 
@@ -941,17 +996,10 @@ void SMorphTargetViewer::OnMeshChanged()
 
 void SMorphTargetViewer::NotifySelectionChange() const
 {
-	TArray< TSharedPtr< FDisplayedMorphTargetInfo > > SelectedRows = MorphTargetListView->GetSelectedItems();
-
-	TArray<FName> SelectedMorphtargetNames;
-	for (auto ItemIt = SelectedRows.CreateIterator(); ItemIt; ++ItemIt)
-	{
-		TSharedPtr< FDisplayedMorphTargetInfo > RowItem = (*ItemIt);
-		SelectedMorphtargetNames.AddUnique(RowItem->Name);
-	}
+	TArray<FName> SelectedMorphTargetNames = GetSelectedMorphTargetNames();
 
 	// stil have to call this even if empty, otherwise it won't clear it
-	SetSelectedMorphTargets(SelectedMorphtargetNames);
+	PreviewMorphTargets(SelectedMorphTargetNames);
 }
 
 void SMorphTargetViewer::OnRowsSelectedChanged(TSharedPtr<FDisplayedMorphTargetInfo> Item, ESelectInfo::Type SelectInfo)
@@ -959,7 +1007,7 @@ void SMorphTargetViewer::OnRowsSelectedChanged(TSharedPtr<FDisplayedMorphTargetI
 	NotifySelectionChange();
 }
 
-void SMorphTargetViewer::SetSelectedMorphTargets(const TArray<FName>& SelectedMorphTargetNames) const
+void SMorphTargetViewer::PreviewMorphTargets(const TArray<FName>& SelectedMorphTargetNames) const
 {
 	UDebugSkelMeshComponent* PreviewComponent = PreviewScenePtr.Pin()->GetPreviewMeshComponent();
 	if (PreviewComponent)

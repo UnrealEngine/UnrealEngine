@@ -17,7 +17,11 @@ class SToolTip;
 class FSkeletalMeshEditorMode : public FApplicationMode
 {
 public:
-	FSkeletalMeshEditorMode(TSharedRef<class FWorkflowCentricApplication> InHostingApp, TSharedRef<class ISkeletonTree> InSkeletonTree);
+	FSkeletalMeshEditorMode(
+		TSharedRef<FWorkflowCentricApplication> InHostingApp,
+		TSharedRef<class ISkeletonTree> InSkeletonTree,
+		TSharedRef<class IMorphTargetViewer> InMorphTargetViewer
+		);
 
 	/** FApplicationMode interface */
 	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;

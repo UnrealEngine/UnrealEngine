@@ -107,6 +107,9 @@ public:
 	/** Get the skeleton tree widget */
 	TSharedRef<class ISkeletonTree> GetSkeletonTree() const { return SkeletonTree.ToSharedRef(); }
 
+	/** Get the MorphTargetViewer widget */
+	TSharedRef<class IMorphTargetViewer> GetMorphTargetViewer() const {return MorphTargetViewer.ToSharedRef(); }
+
 	void HandleDetailsCreated(const TSharedRef<class IDetailsView>& InDetailsView);
 
 	void HandleMeshDetailsCreated(const TSharedRef<class IDetailsView>& InDetailsView);
@@ -209,6 +212,9 @@ private:
 	/** Skeleton tree */
 	TSharedPtr<class ISkeletonTree> SkeletonTree;
 
+	/** Morph target viewer */
+	TSharedPtr<class IMorphTargetViewer> MorphTargetViewer;
+
 	/** Viewport */
 	TSharedPtr<class IPersonaViewport> Viewport;
 
@@ -251,7 +257,9 @@ public:
 	virtual ISkeletalMeshNotifier& GetNotifier() override;
 	virtual NameFunction GetNameFunction() override;
 	virtual TArray<FName> GetSelectedBones() const override;
-	
+	virtual TArray<FName> GetSelectedMorphTargets() const override;
+
+
 private:
 	TWeakPtr<FSkeletalMeshEditor> Editor;
 	FSkeletalMeshEditorNotifier Notifier;

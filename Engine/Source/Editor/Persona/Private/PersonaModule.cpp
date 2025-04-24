@@ -104,6 +104,7 @@
 #include "SAssetView.h"
 #include "ToolMenus.h"
 #include "SAnimAssetFindReplace.h"
+#include "SMorphTargetViewer.h"
 
 IMPLEMENT_MODULE( FPersonaModule, Persona );
 
@@ -319,7 +320,21 @@ TSharedRef<class FWorkflowTabFactory> FPersonaModule::CreateAssetDetailsTabFacto
 
 TSharedRef<class FWorkflowTabFactory> FPersonaModule::CreateMorphTargetTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<IPersonaPreviewScene>& InPreviewScene, FSimpleMulticastDelegate& OnPostUndo) const
 {
-	return MakeShareable(new FMorphTargetTabSummoner(InHostingApp, InPreviewScene, OnPostUndo));
+	TSharedRef<IMorphTargetViewer> ViewerWidget = CreateDefaultMorphTargetViewerWidget(InPreviewScene, OnPostUndo);
+	return MakeShareable(new FMorphTargetTabSummoner(InHostingApp, ViewerWidget));
+}
+
+TSharedRef<FWorkflowTabFactory> FPersonaModule::CreateMorphTargetTabFactory(
+	const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, TSharedRef<IMorphTargetViewer> InViewerWidget) const
+{
+	return MakeShareable(new FMorphTargetTabSummoner(InHostingApp, InViewerWidget));
+}
+
+TSharedRef<IMorphTargetViewer> FPersonaModule::CreateDefaultMorphTargetViewerWidget(
+	const TSharedRef<IPersonaPreviewScene>& InPreviewScene,
+	FSimpleMulticastDelegate& OnPostUndo) const
+{
+	return SNew(SMorphTargetViewer, InPreviewScene, OnPostUndo);	
 }
 
 TSharedRef<class FWorkflowTabFactory> FPersonaModule::CreateAnimBlueprintPreviewTabFactory(const TSharedRef<class FBlueprintEditor>& InBlueprintEditor, const TSharedRef<IPersonaPreviewScene>& InPreviewScene) const

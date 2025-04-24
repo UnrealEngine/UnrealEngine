@@ -5,6 +5,7 @@
 #include "PersonaModule.h"
 #include "SkeletalMeshEditor.h"
 #include "ISkeletonTree.h"
+#include "IMorphTargetViewer.h"
 #include "ISkeletonEditorModule.h"
 #include "IPersonaToolkit.h"
 #include "SControlRigMappingWindow.h"
@@ -15,7 +16,11 @@
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshEditorMode"
 
-FSkeletalMeshEditorMode::FSkeletalMeshEditorMode(TSharedRef<FWorkflowCentricApplication> InHostingApp, TSharedRef<ISkeletonTree> InSkeletonTree)
+FSkeletalMeshEditorMode::FSkeletalMeshEditorMode(
+	TSharedRef<FWorkflowCentricApplication> InHostingApp,
+	TSharedRef<ISkeletonTree> InSkeletonTree,
+	TSharedRef<IMorphTargetViewer> InMorphTargetViewer
+	)
 	: FApplicationMode(SkeletalMeshEditorModes::SkeletalMeshEditorMode)
 {
 	HostingAppPtr = InHostingApp;
@@ -38,7 +43,7 @@ FSkeletalMeshEditorMode::FSkeletalMeshEditorMode(TSharedRef<FWorkflowCentricAppl
 
 	TabFactories.RegisterFactory(PersonaModule.CreateAdvancedPreviewSceneTabFactory(InHostingApp, SkeletalMeshEditor->GetPersonaToolkit()->GetPreviewScene()));
 	TabFactories.RegisterFactory(PersonaModule.CreateAssetDetailsTabFactory(InHostingApp, FOnGetAsset::CreateSP(&SkeletalMeshEditor.Get(), &FSkeletalMeshEditor::HandleGetAsset), FOnDetailsCreated::CreateSP(&SkeletalMeshEditor.Get(), &FSkeletalMeshEditor::HandleMeshDetailsCreated)));
-	TabFactories.RegisterFactory(PersonaModule.CreateMorphTargetTabFactory(InHostingApp, SkeletalMeshEditor->GetPersonaToolkit()->GetPreviewScene(), SkeletalMeshEditor->OnPostUndo));
+	TabFactories.RegisterFactory(PersonaModule.CreateMorphTargetTabFactory(InHostingApp, InMorphTargetViewer));
 	TabFactories.RegisterFactory(PersonaModule.CreateCurveMetadataEditorTabFactory(InHostingApp, SkeletalMeshEditor->HandleGetAsset(), SkeletalMeshEditor->GetPersonaToolkit()->GetPreviewScene(), OnObjectsSelected));
 	TabFactories.RegisterFactory(CreateMeshControllerMappingTabFactory(InHostingApp, Cast<USkeletalMesh> (SkeletalMeshEditor->HandleGetAsset()), SkeletalMeshEditor->OnPostUndo));
 	TabFactories.RegisterFactory(PersonaModule.CreateAnimAssetFindReplaceTabFactory(InHostingApp, FAnimAssetFindReplaceConfig()));
