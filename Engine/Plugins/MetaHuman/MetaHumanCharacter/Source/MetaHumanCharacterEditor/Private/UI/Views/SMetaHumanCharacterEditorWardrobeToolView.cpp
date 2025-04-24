@@ -5,7 +5,6 @@
 #include "Algo/Find.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ClassIconFinder.h"
 #include "Engine/Texture2D.h"
@@ -402,7 +401,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush(TSh
 		{
 			AssetData = FAssetData(GroomAsset->GetGroom());
 		}
-		else if (UChaosClothAssetBase* ClothAsset = Cast<UChaosClothAssetBase>(AssetData.GetAsset()))
+		else if (UChaosOutfitAsset* ClothAsset = Cast<UChaosOutfitAsset>(AssetData.GetAsset()))
 		{
 			AssetData = FAssetData(ClothAsset);
 		}
@@ -441,7 +440,7 @@ UObject* SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedItem(const F
 		NewWardrobeItem = NewObject<UMetaHumanWardrobeItem>(GetTransientPackage(), *ObjectName);
 		NewWardrobeItem->PrincipalAsset = GroomAsset;
 	}
-	else if (UChaosClothAssetBase* ClothAsset = Cast<UChaosClothAssetBase>(AssetObject))
+	else if (UChaosOutfitAsset* ClothAsset = Cast<UChaosOutfitAsset>(AssetObject))
 	{
 		const FString ObjectName = TEXT("WI_") + ClothAsset->GetName();
 		NewWardrobeItem = NewObject<UMetaHumanWardrobeItem>(GetTransientPackage(), *ObjectName);

@@ -6,13 +6,14 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 
-#include "ChaosOutfitAsset/OutfitAsset.h"
+#include "Dataflow/DataflowObject.h"
 #include "Misc/NotNull.h"
 #include "Templates/SubclassOf.h"
 #include "TextureGraph.h"
 #include "UObject/ScriptInterface.h"
 #include "UObject/WeakObjectPtrFwd.h"
 #include "Engine/DataAsset.h"
+#include "Engine/SkinnedAssetCommon.h"
 #include "EditorUtilityObject.h"
 
 #include "MetaHumanDefaultEditorPipelineBase.generated.h"
@@ -138,10 +139,7 @@ struct FMetaHumanCostumeProperties
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Costume")
-	TObjectPtr<UChaosOutfitAsset> TemplateOutfit;
-
-	UPROPERTY(EditAnywhere, Category = "Costume")
-	TArray<FName> OutfitClothParameterNames;
+	TObjectPtr<UDataflow> OutfitResizeDataflowAsset;
 };
 
 USTRUCT()

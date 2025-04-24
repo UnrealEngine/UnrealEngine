@@ -16,7 +16,7 @@
 #include "SWarningOrErrorBox.h"
 #include "GroomBindingAsset.h"
 #include "Engine/SkeletalMesh.h"
-#include "ChaosClothAsset/ClothAssetBase.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorCostumeToolView"
 
@@ -307,7 +307,7 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 					ItemsSlotBox.ToSharedRef()
 				];
 		}
-		else if (UE::MetaHuman::Private::SlotSupportsType<UChaosClothAssetBase>(CostumeToolProperties->Collection, SlotName))
+		else if (UE::MetaHuman::Private::SlotSupportsType<UChaosOutfitAsset>(CostumeToolProperties->Collection, SlotName))
 		{
 			OutfitClothingBox->AddSlot()
 				.AutoHeight()

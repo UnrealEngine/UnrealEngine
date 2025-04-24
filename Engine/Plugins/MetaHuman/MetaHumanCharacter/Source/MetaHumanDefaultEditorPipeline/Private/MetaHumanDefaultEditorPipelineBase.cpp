@@ -20,6 +20,7 @@
 
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
+#include "Dataflow/DataflowObject.h"
 #include "Engine/SkeletalMesh.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
@@ -723,7 +724,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
 			}
 		}
-		else if (UChaosClothAssetBase* ClothAsset = Cast<UChaosClothAssetBase>(PrincipalAsset))
+		else if (UChaosOutfitAsset* ClothAsset = Cast<UChaosOutfitAsset>(PrincipalAsset))
 		{
 			FInstancedStruct PartOutput;
 			FMetaHumanOutfitPipelineBuildOutput& OutfitOutputStruct = PartOutput.InitializeAs<FMetaHumanOutfitPipelineBuildOutput>();
@@ -756,26 +757,24 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				const UMetaHumanOutfitEditorPipeline* OutfitEditorPipeline = Cast<UMetaHumanOutfitEditorPipeline>(ItemEditorPipeline);
 
 				// Try to fit this cloth to the Character's body
-				UChaosClothAssetBase* ClothForCharacter = nullptr;
+				UChaosOutfitAsset* ClothForCharacter = nullptr;
 				if (CharacterOutputStruct.GeneratedAssets.FaceMesh
 					&& CharacterOutputStruct.GeneratedAssets.BodyMesh
-					&& CostumeProperties.TemplateOutfit
-					&& CostumeProperties.OutfitClothParameterNames.Num() > 0
-					// Required until all this code is moved into the Outfit Pipeline itself
-					&& OutfitEditorPipeline
-					&& OutfitEditorPipeline->SourceBody)
+					&& CostumeProperties.OutfitResizeDataflowAsset)
 				{
-					const FInstancedPropertyBag& SourceVariables = CostumeProperties.TemplateOutfit->GetDataflowInstance().GetVariables();
+					const FInstancedPropertyBag& SourceVariables = CostumeProperties.OutfitResizeDataflowAsset->Variables;
 
 					static const FName TargetBodyPropertyName("TargetBody");
 					const FPropertyBagPropertyDesc* TargetBodyProperty = SourceVariables.FindPropertyDescByName(TargetBodyPropertyName);
-					static const FName SourceBodyPropertyName("SourceBody");
-					const FPropertyBagPropertyDesc* SourceBodyProperty = SourceVariables.FindPropertyDescByName(SourceBodyPropertyName);
-					const FPropertyBagPropertyDesc* SourceClothProperty = SourceVariables.FindPropertyDescByName(CostumeProperties.OutfitClothParameterNames[0]);
+					static const FName ResizableOutfitPropertyName("ResizableOutfit");
+					const FPropertyBagPropertyDesc* ResizableOutfitProperty = SourceVariables.FindPropertyDescByName(ResizableOutfitPropertyName);
 
 					if (TargetBodyProperty
-						&& SourceBodyProperty
-						&& SourceClothProperty)
+						&& TargetBodyProperty->IsObjectType()
+						&& USkeletalMesh::StaticClass()->IsChildOf(Cast<UClass>(TargetBodyProperty->ValueTypeObject))
+						&& ResizableOutfitProperty
+						&& ResizableOutfitProperty->IsObjectType()
+						&& UChaosOutfitAsset::StaticClass()->IsChildOf(Cast<UClass>(ResizableOutfitProperty->ValueTypeObject)))
 					{
 						USkeletalMesh* MergedHeadAndBody = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
 							CharacterOutputStruct.GeneratedAssets.FaceMesh,
@@ -799,27 +798,27 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 								BodyUserData->Measurements = CharacterOutputStruct.GeneratedAssets.BodyMeasurements;
 							}
-
-							UChaosOutfitAsset* FittedOutfit = DuplicateObject<UChaosOutfitAsset>(CostumeProperties.TemplateOutfit, OuterForGeneratedAssets);
+									
+							UChaosOutfitAsset* FittedOutfit = NewObject<UChaosOutfitAsset>(OuterForGeneratedAssets);
+							FittedOutfit->SetDataflow(CostumeProperties.OutfitResizeDataflowAsset);
 
 							FDataflowVariableOverrides& FittedOutfitVariableOverrides = FittedOutfit->GetDataflowInstance().GetVariableOverrides();
-							FInstancedPropertyBag& FittedOutfitVariables = FittedOutfitVariableOverrides.GetVariables();
-							const FPropertyBagPropertyDesc* FittedOutfitTargetBodyProperty = FittedOutfitVariables.FindPropertyDescByName(TargetBodyPropertyName);
-							const FPropertyBagPropertyDesc* FittedOutfitSourceBodyProperty = FittedOutfitVariables.FindPropertyDescByName(SourceBodyPropertyName);
-							const FPropertyBagPropertyDesc* FittedOutfitSourceClothProperty = FittedOutfitVariables.FindPropertyDescByName(CostumeProperties.OutfitClothParameterNames[0]);
-							
-							if (FittedOutfitTargetBodyProperty
-								&& FittedOutfitSourceBodyProperty
-								&& FittedOutfitSourceClothProperty)
+
+							FittedOutfitVariableOverrides.OverrideVariableObject(TargetBodyPropertyName, MergedHeadAndBody);
+							FittedOutfitVariableOverrides.OverrideVariableObject(ResizableOutfitPropertyName, ClothAsset);
+
+							// Some settings we could use in future
 							{
-								FittedOutfitVariableOverrides.OverrideVariableObject(TargetBodyPropertyName, MergedHeadAndBody);
-								FittedOutfitVariableOverrides.OverrideVariableObject(SourceBodyPropertyName, OutfitEditorPipeline->SourceBody);
-								FittedOutfitVariableOverrides.OverrideVariableObject(CostumeProperties.OutfitClothParameterNames[0], ClothAsset);
+								const bool bSkipTransferSkinWeights = false;
+								FittedOutfitVariableOverrides.OverrideVariableBool("SkipTransferSkinWeights", bSkipTransferSkinWeights);
 
-								FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
-
-								ClothForCharacter = FittedOutfit;
+								const bool bStripSimMesh = false;
+								FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", bStripSimMesh);
 							}
+
+							FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
+
+							ClothForCharacter = FittedOutfit;
 						}
 					}
 				}
@@ -961,7 +960,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 			FScopedSlowTask UnpackSlowTask(OutfitPart->CharacterFittedCloth.Num(), LOCTEXT("UnpackingClothAssets", "Unpacking Cloth Assets"));
 			UnpackSlowTask.MakeDialog();
 
-			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UChaosClothAssetBase>>& FittedCloth : OutfitPart->CharacterFittedCloth)
+			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UChaosOutfitAsset>>& FittedCloth : OutfitPart->CharacterFittedCloth)
 			{
 				const FString ClothAssetName = FString::Format(TEXT("{0}_{1}"), { FittedCloth.Key.ToAssetNameString(), Item.Value.SlotName.ToString() }).Replace(TEXT(" "), TEXT(""));
 				FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / ClothAssetName;

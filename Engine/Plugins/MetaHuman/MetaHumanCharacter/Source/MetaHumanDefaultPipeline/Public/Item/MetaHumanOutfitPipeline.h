@@ -9,7 +9,7 @@
 #include "MetaHumanOutfitPipeline.generated.h"
 
 class UChaosClothComponent;
-class UChaosClothAssetBase;
+class UChaosOutfitAsset;
 class USkeletalMesh;
 
 USTRUCT(BlueprintType)
@@ -24,7 +24,7 @@ public:
 	 * If the cloth can't be fitted, this will just be a reference to the original cloth asset.
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TMap<FMetaHumanPaletteItemKey, TObjectPtr<UChaosClothAssetBase>> CharacterFittedCloth;
+	TMap<FMetaHumanPaletteItemKey, TObjectPtr<UChaosOutfitAsset>> CharacterFittedCloth;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TArray<TObjectPtr<USkeletalMesh>> MergedMeshes;
@@ -38,7 +38,7 @@ struct FMetaHumanOutfitPipelineAssemblyInput
 public:
 	
 	UPROPERTY()
-	TObjectPtr<UChaosClothAssetBase> ClothAsset;
+	TObjectPtr<UChaosOutfitAsset> ClothAsset;
 };
 
 USTRUCT(BlueprintType)
@@ -48,7 +48,7 @@ struct METAHUMANDEFAULTPIPELINE_API FMetaHumanOutfitPipelineAssemblyOutput
 
 public:
 	UPROPERTY()
-	TObjectPtr<UChaosClothAssetBase> ClothAsset;
+	TObjectPtr<UChaosOutfitAsset> ClothAsset;
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;

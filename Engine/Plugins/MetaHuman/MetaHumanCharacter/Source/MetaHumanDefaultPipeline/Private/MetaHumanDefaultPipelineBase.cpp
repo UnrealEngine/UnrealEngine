@@ -66,7 +66,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 		{
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Outfits");
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosClothAssetBase::StaticClass());
+				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				// This is hidden for now, since the UI doesn't support multi-select. We may expose it later.
 				Slot.bVisibleToUser = false;
 				Slot.bAllowsMultipleSelection = true;
@@ -74,13 +74,13 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Top Garment");
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosClothAssetBase::StaticClass());
+				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				Slot.TargetSlot = "Outfits";
 			}
 
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Bottom Garment");
-				Slot.SupportedPrincipalAssetTypes.Add(UChaosClothAssetBase::StaticClass());
+				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				Slot.TargetSlot = "Outfits";
 			}
 		}
@@ -286,7 +286,7 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 				&& BuildOutputForSlot->BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
 			{
 				const FMetaHumanOutfitPipelineBuildOutput& OutfitBuildOutput = BuildOutputForSlot->BuildOutput.Get<FMetaHumanOutfitPipelineBuildOutput>();
-				const TObjectPtr<UChaosClothAssetBase>* FittedClothPtr = OutfitBuildOutput.CharacterFittedCloth.Find(SelectedCharacterItem);
+				const TObjectPtr<UChaosOutfitAsset>* FittedClothPtr = OutfitBuildOutput.CharacterFittedCloth.Find(SelectedCharacterItem);
 
 				// The fitted cloth for this character should have been created when the palette was built
 				if (ensure(FittedClothPtr))

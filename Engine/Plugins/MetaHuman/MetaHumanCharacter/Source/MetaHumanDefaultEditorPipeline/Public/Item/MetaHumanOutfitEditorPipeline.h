@@ -38,9 +38,6 @@ public:
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
-	UPROPERTY(EditAnywhere, Category = "Pipeline")
-	TObjectPtr<USkeletalMesh> SourceBody;
-
 private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
