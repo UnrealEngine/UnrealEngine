@@ -89,7 +89,7 @@ namespace ICVFXTest
 	/// </summary>
 	public class PerformanceReport : AutoTest
 	{
-		private DirectoryInfo TempPerfCSVDir => new DirectoryInfo(Path.Combine(Unreal.RootDirectory.FullName, "GauntletTemp", "PerfReportCSVs"));
+		private DirectoryInfo TempPerfCSVDir => new DirectoryInfo(Path.Combine(Unreal.RootDirectory.FullName, "GauntletTemp", "PerfReportCSVs_" + GetConfiguration().DisplayClusterNodeName));
 		private static ILogger Logger => Log.Logger;
 		private string OriginalBuildName;
 		private string OverrideDisplayConfigPath;

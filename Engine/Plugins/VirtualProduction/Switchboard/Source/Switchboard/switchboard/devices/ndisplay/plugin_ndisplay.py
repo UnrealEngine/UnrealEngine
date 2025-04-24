@@ -140,7 +140,7 @@ class AddnDisplayDialog(AddDeviceDialog):
         self.existing_ndisplay_devices = []
 
         for device in existing_devices:
-            if device.device_type == "nDisplay":
+            if device.device_type == "nDisplay" or str(device.device_type).startswith("nDisplay"):
                 self.existing_ndisplay_devices.append(device)
 
         if self.existing_ndisplay_devices:
@@ -802,10 +802,10 @@ class DevicenDisplay(DeviceUnreal):
     def create_monitor_if_necessary(cls):
         ''' Creates the nDisplay Monitor if it doesn't exist yet.
         '''
-        if not cls.ndisplay_monitor:
-            cls.ndisplay_monitor = nDisplayMonitor(None)
+        if not DevicenDisplay.ndisplay_monitor:
+            DevicenDisplay.ndisplay_monitor = nDisplayMonitor(None)
 
-        return cls.ndisplay_monitor
+        return DevicenDisplay.ndisplay_monitor
 
     def on_change_setting_affecting_command_line(self, oldval, newval):
         self.generate_unreal_command_line()
@@ -1556,7 +1556,7 @@ class DevicenDisplay(DeviceUnreal):
 
         devices = [
             dev for dev in cls.active_unreal_devices
-            if dev.device_type == 'nDisplay']
+            if dev.device_type == 'nDisplay' or str(dev.device_type).startswith('nDisplay')]
 
         shown_unknown_node_warning = False
 

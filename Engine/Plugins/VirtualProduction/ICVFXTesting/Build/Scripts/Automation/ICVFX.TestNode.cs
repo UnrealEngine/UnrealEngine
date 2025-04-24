@@ -81,6 +81,42 @@ namespace ICVFXTest
 		public float ViewportScreenPercentage;
 
 		/// <summary>
+		/// Should run fullscreen
+		/// </summary>
+		[AutoParamWithNames(false, "ICVFXTest.Fullscreen")]
+		public bool Fullscreen;
+
+		/// <summary>
+		/// Should run offscreen
+		/// </summary>
+		[AutoParamWithNames(false, "ICVFXTest.Offscreen")]
+		public bool Offscreen;
+
+		/// <summary>
+		/// Window X location
+		/// </summary>
+		[AutoParamWithNames(0, "ICVFXTest.WndLocX")]
+		public int WndLocX;
+
+		/// <summary>
+		/// Window Y location
+		/// </summary>
+		[AutoParamWithNames(0, "ICVFXTest.WndLocY")]
+		public int WndLocY;
+
+		/// <summary>
+		/// Window X size (width)
+		/// </summary>
+		[AutoParamWithNames(1920, "ICVFXTest.WndResX")]
+		public int WndResX;
+
+		/// <summary>
+		/// Window Y size (height)
+		/// </summary>
+		[AutoParamWithNames(1080, "ICVFXTest.WndResY")]
+		public int WndResY;
+
+		/// <summary>
 		/// Whether to use Lumen or not.
 		/// </summary>
 		[AutoParamWithNames(false, "ICVFXTest.Lumen")]

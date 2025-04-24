@@ -5,6 +5,7 @@ using Gauntlet;
 using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using UnrealBuildTool;
 
 using Log = EpicGames.Core.Log;
@@ -72,15 +73,22 @@ namespace ICVFXTest
 			Config.MaxDuration = Context.TestParams.ParseValue("MaxDuration", 60 * 60);  // 1 hour max
 			
 			UnrealTestRole ClientRole = Config.RequireRole(UnrealTargetRole.Client);
-            ClientRole.Controllers.Add("ICVFXTestControllerAutoTest");
+			ClientRole.Controllers.Add("ICVFXTestControllerAutoTest");
+
+			ClientRole.CommandLineParams.AddOrAppendParamValue("DPCVars", "Slate.bAllowNotifications=0");
+			ClientRole.CommandLineParams.AddOrAppendParamValue("DPCVars", "p.Chaos.Solver.Deterministic=1");
 
 			ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "ICVFXTest.MaxRunCount " + Config.MaxRunCount);
-
 			ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "ICVFXTest.SoakTime " + Config.SoakTime);
 
 			if (Config.EnableTrace && Config.TraceRootFolder.Length != 0)
 			{
-				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "ICVFXTest.TraceFileName " + $"{Config.TraceRootFolder}/{GetTestSuffix()}.utrace");
+				string ClusterNode = Config.DisplayClusterNodeName;
+				string TraceFile = string.IsNullOrEmpty(ClusterNode) ?
+					$"{Config.TraceRootFolder}/{GetTestSuffix()}.utrace" :
+					$"{Config.TraceRootFolder}/{ClusterNode}_{GetTestSuffix()}.utrace";
+
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "ICVFXTest.TraceFileName " + $"{TraceFile}");
 			}
 
 			ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.nanite " + (UseNanite() ? 1 : 0));
@@ -97,10 +105,10 @@ namespace ICVFXTest
 
 			// Temporary until we figure out why we hang
 			ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "FX.AllowGPUParticles 0");
-
 			ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.Shadow.Virtual.Enable " + (Config.DisableVirtualShadowMaps ? 0 : 1));
-			
-			ClientRole.CommandLineParams.Add("-MaxGPUCount=" + GetMaxGPUCount());
+			ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "DisableAllScreenMessages");
+
+			ClientRole.CommandLineParams.Add("MaxGPUCount=" + GetMaxGPUCount());
 
 			if (Config.SkipTestSequence)
 			{
@@ -109,7 +117,8 @@ namespace ICVFXTest
 
 			if (Config.StatCommands)
 			{
-				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "stat fps, stat unitgraph");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "stat fps");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "stat unitgraph");
 			}
 			
 			if (Config.FPSChart)
@@ -135,13 +144,13 @@ namespace ICVFXTest
 
 			if (Config.D3DDebug)
 			{
-				ClientRole.CommandLineParams.Add("-d3ddebug");
+				ClientRole.CommandLineParams.Add("d3ddebug");
 				Gauntlet.Log.Info("Running with D3DDebug");
 			}
 
 			if (Config.GPUCrashDebugging)
 			{
-				ClientRole.CommandLineParams.Add("-gpucrashdebugging");
+				ClientRole.CommandLineParams.Add("gpucrashdebugging");
 				Gauntlet.Log.Info("Running with GPUCrashDebugging");
 			}
 
@@ -178,34 +187,69 @@ namespace ICVFXTest
 
 			if (UseVulkan())
 			{
-				ClientRole.CommandLineParams.Add("-vulkan");
+				ClientRole.CommandLineParams.Add("vulkan");
 			}
 			else
 			{
-				ClientRole.CommandLineParams.Add("-dx12");
+				ClientRole.CommandLineParams.Add("dx12");
 			}
 
 			if (Config.RDGImmediate)
 			{
-				ClientRole.CommandLineParams.Add("-rdgimmediate");
+				ClientRole.CommandLineParams.Add("rdgimmediate");
 			}
 			
 			if (Config.NoRHIThread)
 			{
-				ClientRole.CommandLineParams.Add("-norhithread");
+				ClientRole.CommandLineParams.Add("norhithread");
 			}
 
 			if (Config.EnableTrace)
 			{
 				// Start as late as possible to reduce trace file size.s
-				ClientRole.CommandLineParams.Add("-traceautostart=0");
-				ClientRole.CommandLineParams.Add("-trace=cpu,counters,gpu,bookmark");
+				ClientRole.CommandLineParams.Add("traceautostart=0");
+				ClientRole.CommandLineParams.Add("trace=cpu,counters,gpu,bookmark");
 			}
 
+			ClientRole.CommandLineParams.Add("unattended");
+			ClientRole.CommandLineParams.Add("NoScreenMessages");
+			ClientRole.CommandLineParams.Add("handleensurepercent=0");
+			ClientRole.CommandLineParams.Add("messaging");
+			ClientRole.CommandLineParams.Add("dc_cluster");
+			ClientRole.CommandLineParams.Add("nosplash");
+			ClientRole.CommandLineParams.Add("NoLoadingScreen");
+			ClientRole.CommandLineParams.Add("fixedseed");
+			ClientRole.CommandLineParams.Add("NoVerifyGC");
+			ClientRole.CommandLineParams.Add("noxrstereo");
+			ClientRole.CommandLineParams.Add("xrtrackingonly");
+			ClientRole.CommandLineParams.Add("RemoteControlIsHeadless");
+			ClientRole.CommandLineParams.Add("UDPMESSAGING_TRANSPORT_MULTICAST=\"230.0.0.1:6666\"");
+			ClientRole.CommandLineParams.Add("UDPMESSAGING_TRANSPORT_UNICAST=\"127.0.0.1:0\"");
+			ClientRole.CommandLineParams.Add("UDPMESSAGING_TRANSPORT_STATIC=\"127.0.0.1:9030\"");
+			ClientRole.CommandLineParams.Add("ini:Engine:[/Script/Engine.Engine]:GameEngine=/Script/DisplayCluster.DisplayClusterGameEngine,[/Script/Engine.Engine]:GameViewportClientClassName=/Script/DisplayCluster.DisplayClusterViewportClient,[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True");
+			ClientRole.CommandLineParams.Add("ini:Game:[/Script/EngineSettings.GeneralProjectSettings]:bUseBorderlessWindow=True");
+			ClientRole.CommandLineParams.Add("DisablePlugins=\"RenderDocPlugin\"");
+			ClientRole.CommandLineParams.Add("dc_dev_mono");
 
-			ClientRole.CommandLineParams.Add("-messaging -dc_cluster -nosplash -fixedseed -NoVerifyGC -noxrstereo -xrtrackingonly -RemoteControlIsHeadless -dc_dev_mono -ini:Engine:[/Script/Engine.Engine]:GameEngine=/Script/DisplayCluster.DisplayClusterGameEngine,[/Script/Engine.Engine]:GameViewportClientClassName=/Script/DisplayCluster.DisplayClusterViewportClient,[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True -ini:Game:[/Script/EngineSettings.GeneralProjectSettings]:bUseBorderlessWindow=True -unattended -NoScreenMessages -handleensurepercent=0 -UDPMESSAGING_TRANSPORT_MULTICAST=\"230.0.0.1:6666\" -UDPMESSAGING_TRANSPORT_UNICAST=\"127.0.0.1:0\" -UDPMESSAGING_TRANSPORT_STATIC=\"127.0.0.1:9030\" -ExecCmds=\"DisableAllScreenMessages\" -windowed -DPCVars=\"Slate.bAllowNotifications=0,p.Chaos.Solver.Deterministic=1\"");
-			// Todo: Is there a way to not specify this resolution? At the moment this matches what's in the display config file.
-			ClientRole.CommandLineParams.Add("-forceres WinX=0 WinY=0 -ResX=1920 -ResY=1080 -DisablePlugins=\"RenderDocPlugin\"");
+			if (Config.Fullscreen)
+			{
+				ClientRole.CommandLineParams.Add("fullscreen");
+			}
+			else
+			{
+				ClientRole.CommandLineParams.Add("forceres");
+				ClientRole.CommandLineParams.Add("windowed");
+				ClientRole.CommandLineParams.Add($"WinX={Config.WndLocX}");
+				ClientRole.CommandLineParams.Add($"WinY={Config.WndLocY}");
+				ClientRole.CommandLineParams.Add($"ResX={Config.WndResX}");
+				ClientRole.CommandLineParams.Add($"ResY={Config.WndResY}");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", $"r.setres {Config.WndResX}x{Config.WndResY}");
+
+				if (Config.Offscreen)
+				{
+					ClientRole.CommandLineParams.Add("RenderOffscreen");
+				}
+			}
 
 			Gauntlet.Log.Info(ClientRole.CommandLineParams.ToString());
 
@@ -213,7 +257,7 @@ namespace ICVFXTest
 		}
 
 		protected override void InitHandledErrors()
-        {
+		{
 			base.InitHandledErrors();
 			HandledErrors.Add(new HandledError("AutoTest", "AutoTest failure:", "LogICVFXTest", true));
 		}

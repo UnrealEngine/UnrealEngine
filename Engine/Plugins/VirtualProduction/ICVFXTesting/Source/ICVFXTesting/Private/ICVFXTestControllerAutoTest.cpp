@@ -18,6 +18,8 @@
 #include "PlatformFeatures.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "VideoRecordingSystem.h"
+#include "HAL/PlatformFilemanager.h"
+#include "Misc/Paths.h"
 #include "Roles/LiveLinkTransformRole.h"
 #include "UObject/SoftObjectPtr.h"
 
@@ -176,9 +178,18 @@ public:
 	{
 		Super::Start(PrevState);
 
-		if (!ICVFXTest::CVarTraceFileName.GetValueOnAnyThread().IsEmpty())
+		const FString TraceFile = ICVFXTest::CVarTraceFileName.GetValueOnAnyThread();
+		if (!TraceFile.IsEmpty())
 		{
-			Controller->ConsoleCommand(*(FString(TEXT("trace.file ")) + ICVFXTest::CVarTraceFileName.GetValueOnAnyThread()));
+			// Delete trace file if already exists, otherwise new traces won't be stored
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (PlatformFile.FileExists(*TraceFile))
+			{
+				UE_LOG(LogICVFXTest, Log, TEXT("Trace file '%s' already exists. Removing it..."), *TraceFile);
+				PlatformFile.DeleteFile(*TraceFile);
+			}
+
+			Controller->ConsoleCommand(*(FString(TEXT("trace.file ")) + TraceFile));
 		}
 
 		Controller->GoToTestLocation(0);

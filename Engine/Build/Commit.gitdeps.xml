@@ -87101,6 +87101,9 @@
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/ndisplay/icons/disabled.png" Hash="39765f8e542dae934a38cd6d1aed1e08cfe913ad" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/ndisplay/icons/enabled.png" Hash="9bfc66ddba4067dee34c21159a5ddcfd5c5d9ead" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/ndisplay/icons/hover.png" Hash="2c860cf6e4c1993f19f1cb1481c234ff8444cd02" />
+    <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/ndisplayTest/icons/disabled.png" Hash="39765f8e542dae934a38cd6d1aed1e08cfe913ad" />
+    <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/ndisplayTest/icons/enabled.png" Hash="9bfc66ddba4067dee34c21159a5ddcfd5c5d9ead" />
+    <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/ndisplayTest/icons/hover.png" Hash="2c860cf6e4c1993f19f1cb1481c234ff8444cd02" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/shogun/icons/disabled.png" Hash="30365b1837d15963c4f9b195421fb9a8ce1649f2" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/shogun/icons/enabled.png" Hash="176e852b6976ba84a141515dafb2eaf8a17c8e19" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/shogun/icons/hover.png" Hash="d9c22e301812d8149b41451d10a515050dc4ef69" />

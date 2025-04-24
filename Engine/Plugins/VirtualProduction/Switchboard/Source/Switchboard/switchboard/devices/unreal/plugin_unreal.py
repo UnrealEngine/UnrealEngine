@@ -3087,7 +3087,12 @@ class DeviceUnreal(Device):
         else:
             return 'rsync'
 
-    def fetch_file(self, remote_path):
+    def fetch_file(self, remote_path, dest_filename = ""):
+        """
+        Copies a remote file to the local machine. Optionally renames
+        the file if a new name is provided.
+        """
+
         program_name = UnrealJobs.Retrieve.value
 
         rsync_path = self.get_rsync_path()
@@ -3098,7 +3103,7 @@ class DeviceUnreal(Device):
         dest_endpoint = \
             f'{SETTINGS.ADDRESS.get_value()}:{DeviceUnreal.rsync_server.port}'
         dest_module = DeviceUnreal.rsync_server.INCOMING_LOGS_MODULE
-        dest_path = f'rsync://{dest_endpoint}/{dest_module}/'
+        dest_path = f'rsync://{dest_endpoint}/{dest_module}/{dest_filename}'
 
         rsync_args = f'"{remote_cygpath}" "{dest_path}"'
 
