@@ -79,9 +79,9 @@ private:
 	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = FastGeo)
 	bool bDebugMode;
 
-	/** When enabled, Editor will log the reason why selected actors/components are not transformable */
+	/** When enabled, will log the reason why selected actors/components are not transformable. Works in both PIE and Editor. */
 	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = FastGeo)
-	bool bDebugModeOnEditorSelection;
+	bool bDebugModeOnSelection;
 
 	/** Allowed actor classes (recursive) to convert to FastGeo */
 	UPROPERTY(EditAnywhere, Category = FastGeo)
