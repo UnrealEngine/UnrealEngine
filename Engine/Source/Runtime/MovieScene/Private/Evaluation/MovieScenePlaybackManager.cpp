@@ -206,6 +206,10 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 				}
 			}
 		}
+		else if (bPingPongPlayback)
+		{
+			ReversePlayDirection();
+		}
 
 		// Complete the loops we said we completed.
 		NumLoopsCompleted += NumLoopsNewlyCompleted;
