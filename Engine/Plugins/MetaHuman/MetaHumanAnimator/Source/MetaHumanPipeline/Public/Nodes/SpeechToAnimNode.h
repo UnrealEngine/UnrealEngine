@@ -21,10 +21,7 @@ public:
 	virtual ~FSpeechToAnimNode() override;
 
 	virtual bool LoadModels();
-	bool LoadModels(const FAudioDrivenAnimationModels& InModels);
-	void SetMood(const EAudioDrivenAnimationMood& InMood);
-	void SetMoodIntensity(float InMoodIntensity);
-	void SetOutputControls(const EAudioDrivenAnimationOutputControls& InOutputControls);
+	bool LoadModels(const FAudioDrivenAnimationModels& InAudioDrivenAnimationModels);
 
 	virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
 	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
@@ -56,17 +53,11 @@ protected:
 	TUniquePtr<FSpeech2Face> Speech2Face = nullptr;
 
 	TArray<TMap<FString, float>> Animation;
-	TArray<TMap<FString, float>> HeadAnimation;
 	bool bCancelStart = false;
 
 private:
 	virtual bool PreConversionModifyUiControls(TMap<FString, float>& InOutAnimationFrame, FString& OutErrorMsg);
-	virtual bool PostConversionModifyRawControls(TMap<FString, float>& InOutAnimationFrame, FString& OutErrorMsg);
-	void PrepareFromOutputControls();
-
-	EAudioDrivenAnimationOutputControls OutputControls = EAudioDrivenAnimationOutputControls::FullFace;
-	EAudioProcessingMode ProcessingMode = EAudioProcessingMode::Undefined;
-	TSet<FString> ActiveRawControls;
+	virtual bool PostConversionModifyRawControls(TMap<FString, float>& InOutAnimationFrame, FString& OutErrorMsg) { return true; };
 };
 
 }

@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "AudioDrivenAnimationConfig.h"
-
 #include "Curves/RealCurve.h"
 #include "GameFramework/Actor.h"
 #include "MetaHumanSpeechProcessingSettings.generated.h"
@@ -26,17 +24,6 @@ public:
 	/** Audio channel used for processing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Processing Settings", meta = (EditCondition = "bMixAudioChannels == false", ClampMin = 0, ClampMax = 64));
 	int32 AudioChannelIndex = 0;
-
-	/** Process the full face or a particular subset of controls. */
-	UPROPERTY(EditAnywhere, Category = "Processing Settings", meta = (DisplayName = "Process Mask"))
-	EAudioDrivenAnimationOutputControls OutputControls = EAudioDrivenAnimationOutputControls::FullFace;
-
-	/** Overrides for the solve. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Processing Settings", meta = (DisplayName = "Solve Overrides"))
-	FAudioDrivenAnimationSolveOverrides SolveOverrides;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings");
-	bool bEnableHeadMovement = true;
 };
 
 USTRUCT(BlueprintType)

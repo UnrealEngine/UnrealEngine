@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AudioDrivenAnimationConfig.h"
+#include "AudioDrivenAnimationModels.h"
 
 FAudioDrivenAnimationModels::FAudioDrivenAnimationModels()
 {

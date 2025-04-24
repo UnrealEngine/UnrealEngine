@@ -120,11 +120,7 @@ void UMetaHumanFootageComponent::ConfigurePlane(EABImageViewMode InView)
 	Transform *= FTransform(FVector(FootageResolution.X / 2.0 - Calibrations[CalibrationIndex].PrincipalPoint.X,
 		FootageResolution.Y / 2.0 - Calibrations[CalibrationIndex].PrincipalPoint.Y, 0)); // account for principle point
 	const float DesiredDistance = (DepthDataFar + 10.0f); // scale so that when object is placed at the desired distance from camera it fills the FoV
-
-	check(DesiredDistance > 0.0f);
 	const float DistanceScale = Calibrations[CalibrationIndex].FocalLength.X / DesiredDistance;
-
-	check(DistanceScale > 0.0f);
 	Transform *= FTransform(FRotator(0), FVector(0), FVector(1.0 / DistanceScale, 1.0 / DistanceScale, 1));
 	Transform *= FTransform(FRotator(0, 90, 0)); // rotate 90 about Z axis
 	Transform *= FTransform(FRotator(90, 0, 0)); // rotate 90 about Y axis

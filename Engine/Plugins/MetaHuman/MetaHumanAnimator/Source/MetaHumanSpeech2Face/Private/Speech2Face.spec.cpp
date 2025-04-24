@@ -35,8 +35,7 @@ bool ProcessAudioInternal(const FString& InAssetName,
 						  bool bInMixChannels,
 						  uint32 InAudioChannelIndex,
 						  float InOutputAnimationFps,
-						  TArray<FSpeech2Face::FAnimationFrame>& OutAnimation,
-						  TArray<FSpeech2Face::FAnimationFrame>& OutHeadAnimation);
+						  TArray<FSpeech2Face::FAnimationFrame>& OutAnimation);
 void GenerateValidationData(const FString& InPathToJson, const TArray<FSpeech2Face::FAnimationFrame>& InValidationData);
 bool LoadValidationDataFromJsonFile(const FString& InPathToJson, TArray<FSpeech2Face::FAnimationFrame>& OutValidationData);
 bool IsAnimationDataEqualIsh(const TArray<FSpeech2Face::FAnimationFrame>& InLeft, const TArray<FSpeech2Face::FAnimationFrame>& InRight, float InTolerance);
@@ -47,23 +46,20 @@ END_DEFINE_SPEC(TSpeech2FaceTest)
 bool TSpeech2FaceTest::ProcessAudio(const FString& InAssetName, uint32 InExpectedFrameCount,  bool bGenerateBlinks, bool bInMixChannels, uint32 InAudioChannelIndex, float InOutputAnimationFps)
 {
 	TArray<FSpeech2Face::FAnimationFrame> Animation;
-	TArray<FSpeech2Face::FAnimationFrame> HeadAnimation;
-	bool bIsSuccess = ProcessAudioInternal(InAssetName, bGenerateBlinks, bInMixChannels, InAudioChannelIndex, InOutputAnimationFps, Animation, HeadAnimation);
+	bool bIsSuccess = ProcessAudioInternal(InAssetName, bGenerateBlinks, bInMixChannels, InAudioChannelIndex, InOutputAnimationFps, Animation);
 	if(!bIsSuccess)
 	{
 		return false;
 	}
 
-	UTEST_EQUAL(TEXT("Correct number of frames was generated for the face"), Animation.Num(), InExpectedFrameCount);
-	UTEST_EQUAL(TEXT("Correct number of frames was generated for the head"), HeadAnimation.Num(), InExpectedFrameCount);
+	UTEST_EQUAL(TEXT("Correct number of frames was generated"), Animation.Num(), InExpectedFrameCount);
 	return true;
 }
 
 bool TSpeech2FaceTest::ProcessAudioAndCompareOutput(const FString& InAssetName, const FString& InValidationDataJson, bool bGenerateBlinks, bool bInMixChannels, uint32 InAudioChannelIndex, float InOutputAnimationFps, float InTolerance)
 {
 	TArray<FSpeech2Face::FAnimationFrame> Animation;
-	TArray<FSpeech2Face::FAnimationFrame> UnusedHeadAnimation;
-	bool bIsSuccess = ProcessAudioInternal(InAssetName, bGenerateBlinks, bInMixChannels, InAudioChannelIndex, InOutputAnimationFps, Animation, UnusedHeadAnimation);
+	bool bIsSuccess = ProcessAudioInternal(InAssetName, bGenerateBlinks, bInMixChannels, InAudioChannelIndex, InOutputAnimationFps, Animation);
 	if (!bIsSuccess)
 	{
 		return false;
@@ -84,8 +80,7 @@ bool TSpeech2FaceTest::ProcessAudioInternal(const FString& InAssetName,
 	bool bInMixChannels,
 	uint32 InAudioChannelIndex,
 	float InOutputAnimationFps,
-	TArray<FSpeech2Face::FAnimationFrame>& OutAnimation,
-	TArray<FSpeech2Face::FAnimationFrame>& OutHeadAnimation)
+	TArray<FSpeech2Face::FAnimationFrame>& OutAnimation)
 {
 	TUniquePtr<FSpeech2Face> Speech2Face = FSpeech2Face::Create();
 	UTEST_TRUE(TEXT("FSpeech2Face::Create succeeded"), Speech2Face != nullptr);
@@ -95,8 +90,7 @@ bool TSpeech2FaceTest::ProcessAudioInternal(const FString& InAssetName,
 	UTEST_TRUE(TEXT("Test audio asset loaded successfully"), SoundSample != nullptr);
 
 	FSpeech2Face::FAudioParams AudioParams(SoundSample, FSpeech2Face::AudioEncoderWarmUpSec, bInMixChannels, InAudioChannelIndex);
-
-	bool bIsSuccess = Speech2Face->GenerateFaceAnimation(AudioParams, InOutputAnimationFps, bGenerateBlinks, [](){return false;}, OutAnimation, OutHeadAnimation);
+	bool bIsSuccess = Speech2Face->GenerateFaceAnimation(AudioParams, InOutputAnimationFps, bGenerateBlinks, [](){return false;}, OutAnimation);
 	UTEST_TRUE(TEXT("FSpeech2Face::GenerateFaceAnimation succeeded"), bIsSuccess);
 	return true;
 }

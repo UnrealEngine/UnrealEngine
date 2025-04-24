@@ -691,10 +691,6 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 		{
 			SpeechToAnimSolver = MakeShared<UE::MetaHuman::Pipeline::FSpeechToAnimNode>("SpeechToAnimSolver");
 			SpeechToAnimSolver->LoadModels(AudioDrivenAnimationModels);
-
-			SpeechToAnimSolver->SetMood(AudioDrivenAnimationSolveOverrides.Mood);
-			SpeechToAnimSolver->SetMoodIntensity(AudioDrivenAnimationSolveOverrides.MoodIntensity);
-			SpeechToAnimSolver->SetOutputControls(AudioDrivenAnimationOutputControls);
 		}
 	}
 	else if (InputType == EDataInputType::DepthFootage && !bSkipTongueSolve && GetAudioForProcessing() != nullptr)
@@ -1542,12 +1538,6 @@ bool UMetaHumanPerformance::CanProcess() const
 		{
 			return false;
 		}
-
-		// Needed for head pose transform
-		if (!VisualizationMesh)
-		{
-			return false;
-		}
 	}
 	else
 	{
@@ -1651,11 +1641,6 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 		if (GetAudioForProcessing() == nullptr)
 		{
 			return FText::Format(LOCTEXT("CannotProcessAudioNotSetTooltipText", "{0} set the Audio property of this Performance in the Details panel."), ToEnableThisOption);
-		}
-
-		if (!VisualizationMesh)
-		{
-			return FText::Format(LOCTEXT("CannotProcessAudioVisualizationMeshNotSetTooltipText", "{0} set the Visualization Mesh property of this Performance in the Details panel."), ToEnableThisOption);
 		}
 	}
 	else
@@ -1965,17 +1950,6 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 			Pose.SetTranslation(Trans);
 
 			AnimationFrame.Pose = FMetaHumanHeadTransform::HeadToRoot(Pose);
-		}
-		else if (InputType == EDataInputType::Audio)
-		{
-			FTransform NewPose;
-			const bool bNewPoseIsOK = TransformToVisualizationMeshReferenceBone(AnimationFrame.Pose, NewPose);
-			check(bNewPoseIsOK);
-
-			if (bNewPoseIsOK)
-			{
-				AnimationFrame.Pose = NewPose;
-			}
 		}
 
 		// if first valid frame, get the estimated scale from the estimated scale pin
@@ -2628,37 +2602,6 @@ void UMetaHumanPerformance::EstimateFocalLengthProcessComplete(TSharedPtr<UE::Me
 			EstimateFocalLengthErrorMessage = "Failed to run";
 		}
 	}
-}
-
-bool UMetaHumanPerformance::TransformToVisualizationMeshReferenceBone(const FTransform& InTransform, FTransform& OutTransform) const
-{
-	if (!IsValid(VisualizationMesh))
-	{
-		checkf(false, TEXT("No visualization mesh, can't compute transform"));
-		return false;
-	}
-
-	const FName BoneName = TEXT("head");
-	const FReferenceSkeleton& RefSkel = VisualizationMesh->GetRefSkeleton();
-	const int32 BoneIndex = RefSkel.FindBoneIndex(BoneName);
-
-	if (BoneIndex == INDEX_NONE)
-	{
-		checkf(false, TEXT("Failed to find bone '%s' in the visualization skeleton, can't compute transform"), *BoneName.ToString());
-		return false;
-	}
-
-	const FVector Origin = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkel, BoneIndex).GetLocation();
-
-	OutTransform = InTransform;
-
-	// Shift to reference bone origin
-	OutTransform.SetLocation(-OutTransform.TransformPosition(Origin));
-
-	// Push back for the viewport
-	OutTransform *= FTransform(FVector(40.0, 0.0, 0.0));
-
-	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -982,33 +982,26 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 	const FString NewLevelSequencerAssetsPackagePath = NewLevelSequence->GetOuter()->GetName() + TEXT("_Assets");
 
 	// Temporary object used to calculate the transform to be applied to the FootagePlaneActor and the FieldOfView to set in the Camera Actor
-	UMetaHumanFootageComponent* TempFootageComponent = nullptr;
-
-	// We can only create the temp footage component if we have valid camera information - so we avoid constructing it if that is not the case
-	if (InExportSettings->bExportVideoTrack || InExportSettings->bExportImagePlane)
+	UMetaHumanFootageComponent* TempFootageComponent = NewObject<UMetaHumanFootageComponent>(GetTransientPackage());
+	check(TempFootageComponent);
+	if (FootageCaptureData)
 	{
-		TempFootageComponent = NewObject<UMetaHumanFootageComponent>(GetTransientPackage());
-		check(TempFootageComponent);
-
-		if (FootageCaptureData)
+		if (FootageCaptureData->CameraCalibrations.IsEmpty())
 		{
-			if (FootageCaptureData->CameraCalibrations.IsEmpty())
+			int32 NumImageFrames = 0;
+			FIntVector2 ImDims;
+			if (FImageSequenceUtils::GetImageSequenceInfoFromAsset(ImageSequence, ImDims, NumImageFrames))
 			{
-				int32 NumImageFrames = 0;
-				FIntVector2 ImDims;
-				if (FImageSequenceUtils::GetImageSequenceInfoFromAsset(ImageSequence, ImDims, NumImageFrames))
-				{
-					TempFootageComponent->SetFootageResolution(FVector2D(ImDims[0], ImDims[1]));
-				}
-			}
-			else
-			{
-				TempFootageComponent->SetCameraCalibration(FootageCaptureData->CameraCalibrations[0]);
+				TempFootageComponent->SetFootageResolution(FVector2D(ImDims[0], ImDims[1]));
 			}
 		}
-		TempFootageComponent->SetCamera(InPerformance->Camera);
-		TempFootageComponent->ShowColorChannel(EABImageViewMode::A);
-	}
+		else
+		{
+			TempFootageComponent->SetCameraCalibration(FootageCaptureData->CameraCalibrations[0]);
+		}
+	}		
+	TempFootageComponent->SetCamera(InPerformance->Camera);
+	TempFootageComponent->ShowColorChannel(EABImageViewMode::A);
 
 	// Start frame for processing that takes into account timecode alignment between tracks
 	const int32 ProcessingLimitStartFrame = InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
@@ -1275,7 +1268,6 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					FootagePlaneActor->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 					FootagePlaneActor->GetStaticMeshComponent()->UpdateBounds();
 
-					check(TempFootageComponent);
 					const FTransform FootagePlaneTransform = TempFootageComponent->GetFootagePlaneComponent(EABImageViewMode::A)->GetComponentTransform();
 					Add3DTransformTrackToBinding(NewMovieScene, FootageActorBinding, FootagePlaneTransform * OffsetTransform);
 
@@ -1491,7 +1483,6 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 			float FieldOfView = 0.0f;
 			FBox2D ScreenRect;
 			FTransform Transform;
-			check(TempFootageComponent);
 			TempFootageComponent->GetFootageScreenRect(ViewportSize, FieldOfView, ScreenRect, Transform);
 			CameraComponent->SetFieldOfView(FieldOfView);
 		}

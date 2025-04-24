@@ -21,8 +21,7 @@ enum class EAudioProcessingMode : uint8
 {
 	Undefined,
 	FullFace,
-	TongueTracking,
-	MouthOnly
+	TongueTracking
 };
 
 USTRUCT(BlueprintType)
