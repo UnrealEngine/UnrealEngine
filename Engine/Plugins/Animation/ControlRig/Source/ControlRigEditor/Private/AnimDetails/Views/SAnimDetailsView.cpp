@@ -6,7 +6,17 @@
 #include "AnimDetails/AnimDetailsSelection.h"
 #include "AnimDetails/Customizations/AnimDetailsProxyDetails.h"
 #include "AnimDetails/Customizations/AnimDetailsProxyManagerDetails.h"
+#include "AnimDetails/Customizations/AnimDetailsValueCustomization.h"
+#include "AnimDetails/Customizations/AnimDetailsValueEnumCustomization.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyBase.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyBool.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyEnum.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyFloat.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyInteger.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyLocation.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyRotation.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyScale.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyVector2D.h"
 #include "AnimDetails/Widgets/SAnimDetailsOptions.h"
 #include "AnimDetails/Widgets/SAnimDetailsSearchBox.h"
 #include "CurveEditor.h"
@@ -54,6 +64,14 @@ namespace UE::ControlRigEditor
 		DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SAnimDetailsView::ShouldDisplayProperty));
 		DetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SAnimDetailsView::IsReadOnlyProperty));
 		DetailsView->RegisterInstancedCustomPropertyLayout(UAnimDetailsProxyBase::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FAnimDetailsProxyDetails::MakeInstance));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout(FAnimDetailsFloat::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimDetailsValueCustomization::MakeInstance));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout(FAnimDetailsInteger::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimDetailsValueCustomization::MakeInstance));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout(FAnimDetailsBool::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimDetailsValueCustomization::MakeInstance));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout(FAnimDetailsVector2D::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimDetailsValueCustomization::MakeInstance));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout(FAnimDetailsLocation::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimDetailsValueCustomization::MakeInstance));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout(FAnimDetailsRotation::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimDetailsValueCustomization::MakeInstance));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout(FAnimDetailsScale::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimDetailsValueCustomization::MakeInstance));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout(FAnimDetailsEnum::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAnimDetailsValueEnumCustomization::MakeInstance));
 
 		DetailsView->SetObjects({ TWeakObjectPtr<UObject>(ProxyManager) });
 		
