@@ -184,7 +184,8 @@ FMetaHumanAssetVersion::FMetaHumanAssetVersion(const FString& VersionString)
 	FString MajorPart;
 	FString MinorPart;
 	VersionString.Split(TEXT("."), &MajorPart, &MinorPart);
-	FMetaHumanAssetVersion(FCString::Atoi(*MajorPart), FCString::Atoi(*MinorPart));
+	Major = FCString::Atoi(*MajorPart);
+	Minor = FCString::Atoi(*MinorPart);
 }
 
 FMetaHumanAssetVersion::FMetaHumanAssetVersion(const int InMajor, const int InMinor) :
