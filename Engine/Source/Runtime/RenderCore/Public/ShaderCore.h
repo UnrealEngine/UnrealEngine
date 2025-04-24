@@ -57,7 +57,8 @@ class ITargetPlatform;
 
 using FShaderStatVariant = TVariant<bool, float, int32, uint32, FString>;
 
-bool operator==(const FShaderStatVariant LHS, const FShaderStatVariant RHS);
+bool operator==(const FShaderStatVariant& LHS, const FShaderStatVariant& RHS);
+bool operator<(const FShaderStatVariant& LHS, const FShaderStatVariant& RHS);
 
 namespace FShaderStatTagNames
 {
@@ -82,6 +83,8 @@ public:
 
 	friend FArchive& operator<<(FArchive& Ar, FGenericShaderStat& Stat) { Stat.StreamArchive(Ar); return Ar; }
 	bool operator==(const FGenericShaderStat& RHS) const;
+	bool operator<(const FGenericShaderStat& RHS) const;
+	friend FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const FGenericShaderStat& Stat);
 
 	RENDERCORE_API void StreamArchive(FArchive& Ar);
 };

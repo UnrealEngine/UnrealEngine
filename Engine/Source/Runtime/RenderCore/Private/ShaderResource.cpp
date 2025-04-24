@@ -280,13 +280,19 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 	uint64 ShaderTypeHash = Key.ShaderType->GetHashedName().GetHash();
 	const int32 Index = Algo::LowerBound(ShaderHashes, InHash);
 	const FShaderCodeResource& CodeResource = Output.GetFinalizedCodeResource();
+
+#if WITH_EDITORONLY_DATA
+	TArray<FGenericShaderStat> ShaderStatsSorted(Output.ShaderStatistics);
+	ShaderStatsSorted.StableSort();
+#endif
+
 	if (Index >= ShaderHashes.Num() || ShaderHashes[Index] != InHash)
 	{
 		ShaderHashes.Insert(InHash, Index);
 
 #if WITH_EDITORONLY_DATA
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
-		AddEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), Output.Errors, Output.ShaderStatistics, DebugInfo);
+		AddEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), Output.Errors, MoveTemp(ShaderStatsSorted), DebugInfo);
 #endif
 
 		ShaderCodeResources.Insert(CodeResource, Index);
@@ -298,19 +304,19 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 		// We append the warnings and deduplicate other data like DebugInfo for any additional jobs which resulted in the
 		// same bytecode for the sake of determinism in the results saved to DDC.
 		UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolsBuffer(), Output.Errors, DebugInfo);
-		ValidateShaderStatisticsEditorOnlyData(Index, Output.ShaderStatistics);
+		ValidateShaderStatisticsEditorOnlyData(Index, ShaderStatsSorted);
 	}
 #endif
 }
 
 #if WITH_EDITORONLY_DATA
-void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const TArray<FGenericShaderStat>& ShaderStatistics, const FString& DebugInfo)
+void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.InsertDefaulted_GetRef(Index);
 
 	// This should be a newly created shader entry.
 	check(Entry.ShaderStatistics.Num() == 0);
-	Entry.ShaderStatistics = ShaderStatistics;
+	Entry.ShaderStatistics = MoveTemp(ShaderStatistics);
 
 	UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, InSymbols, InCompilerWarnings, DebugInfo);
 }
@@ -350,9 +356,20 @@ void FShaderMapResourceCode::ValidateShaderStatisticsEditorOnlyData(int32 Index,
 	check(ShaderEditorOnlyDataEntries.IsValidIndex(Index));
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries[Index];
 
+	auto PrintMismatchWarning = [](FShaderEditorOnlyDataEntry& Entry, const TArray<FGenericShaderStat>& ShaderStatistics)
+		{
+			TStringBuilder<512> WarningMessage;
+			WarningMessage << TEXT("Non-determinism detected in shader statistics; existing entry contains:\n");
+			WarningMessage.Join(Entry.ShaderStatistics, TEXT(", "));
+			WarningMessage << TEXT("\nNew entry contains:\n");
+			WarningMessage.Join(ShaderStatistics, TEXT(", "));
+			WarningMessage << TEXT("\nShader statistics are assumed to be a property of the bytecode and so must match when bytecode matches.");
+			UE_LOG(LogShaders, Warning, TEXT("%s"), WarningMessage.ToString());
+		};
+
 	if (Entry.ShaderStatistics.Num() != ShaderStatistics.Num())
 	{
-		UE_LOG(LogShaders, Warning, TEXT("Non-determinism detected in shader statistics.  Multiple duplicate shaders have the same shader statistics."));
+		PrintMismatchWarning(Entry, ShaderStatistics);
 		return;
 	}
 
@@ -362,7 +379,7 @@ void FShaderMapResourceCode::ValidateShaderStatisticsEditorOnlyData(int32 Index,
 		const FGenericShaderStat& StatB = ShaderStatistics[i];
 		if (!(StatA == StatB))
 		{
-			UE_LOG(LogShaders, Warning, TEXT("Non-determinism detected in shader statistics.  Multiple duplicate shaders have the same shader statistics."));
+			PrintMismatchWarning(Entry, ShaderStatistics);
 			return;
 		}
 	}

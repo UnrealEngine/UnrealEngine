@@ -563,11 +563,29 @@ struct FShaderCompilerOutput
 	template<typename TValue>
 	void AddStatistic(const TCHAR* Name, TValue Value, FGenericShaderStat::EFlags Flags = FGenericShaderStat::EFlags::None, FName TagName = NAME_None)
 	{
-		FGenericShaderStat& Stat = ShaderStatistics.AddZeroed_GetRef();
-		Stat.StatName = FName(Name);
-		Stat.Value = FShaderStatVariant(TInPlaceType<TValue>(), Value);
-		Stat.Flags = Flags;
-		Stat.TagName = TagName;
+		// handle the case where a stat with the given name already exists; some backends compile iteratively and this is a simpler way to handle that
+		// than requiring each backend to manually avoid setting until the "final" compilation. linear search is in practice fine here; there are low 
+		// single digit numbers of stats for all existing shader formats at the time of writing.
+		FName StatName(Name);
+		FGenericShaderStat* Stat = nullptr;
+		for (FGenericShaderStat& ExistingStat : ShaderStatistics)
+		{
+			if (ExistingStat.StatName == StatName)
+			{
+				Stat = &ExistingStat;
+				break;
+			}
+		}
+
+		if (!Stat)
+		{
+			Stat = &ShaderStatistics.AddZeroed_GetRef();
+			Stat->StatName = StatName;
+		}
+
+		Stat->Value = FShaderStatVariant(TInPlaceType<TValue>(), Value);
+		Stat->Flags = Flags;
+		Stat->TagName = TagName;
 	}
 
 	const FShaderCodeResource& GetFinalizedCodeResource() const

@@ -59,7 +59,7 @@ namespace FShaderStatTagNames
 	extern RENDERCORE_API const FName AnalysisArtifactsName = TEXT("ShaderStatTags.AnalysisArtifacts");
 }
 
-bool operator==(const FShaderStatVariant LHS, const FShaderStatVariant RHS)
+bool operator==(const FShaderStatVariant& LHS, const FShaderStatVariant& RHS)
 {
 	if (LHS.IsType<bool>() && RHS.IsType<bool>())
 	{
@@ -83,6 +83,57 @@ bool operator==(const FShaderStatVariant LHS, const FShaderStatVariant RHS)
 	}
 
 	return false;
+}
+
+bool operator<(const FShaderStatVariant& LHS, const FShaderStatVariant& RHS)
+{
+	if (LHS.IsType<bool>() && RHS.IsType<bool>())
+	{
+		return LHS.Get<bool>() < RHS.Get<bool>();
+	}
+	else if (LHS.IsType<float>() && RHS.IsType<float>()) 
+	{
+		return LHS.Get<float>() < RHS.Get<float>();
+	}
+	else if (LHS.IsType<int32>() && RHS.IsType<int32>())
+	{
+		return LHS.Get<int32>() < RHS.Get<int32>();
+	}
+	else if (LHS.IsType<uint32>() && RHS.IsType<uint32>())
+	{
+		return LHS.Get<uint32>() < RHS.Get<uint32>();
+	}
+	else if (LHS.IsType<FString>() && RHS.IsType<FString>())
+	{
+		return LHS.Get<FString>() < RHS.Get<FString>();
+	}
+
+	return false;
+}
+
+FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const FShaderStatVariant& Variant)
+{
+	if (Variant.IsType<bool>())
+	{
+		Builder << Variant.Get<bool>();
+	}
+	else if (Variant.IsType<float>())
+	{
+		Builder << Variant.Get<float>();
+	}
+	else if (Variant.IsType<int32>())
+	{
+		Builder << Variant.Get<int32>();
+	}
+	else if (Variant.IsType<uint32>())
+	{
+		Builder << Variant.Get<uint32>();
+	}
+	else if (Variant.IsType<FString>())
+	{
+		Builder << Variant.Get<FString>();
+	}
+	return Builder;
 }
 
 void FGenericShaderStat::StreamArchive(FArchive& Ar)
@@ -119,6 +170,41 @@ void FGenericShaderStat::StreamArchive(FArchive& Ar)
 bool FGenericShaderStat::operator==(const FGenericShaderStat& RHS) const
 {
 	return (StatName == RHS.StatName) && (Value == RHS.Value) && (Flags == RHS.Flags) && (TagName == RHS.TagName);
+}
+
+bool FGenericShaderStat::operator<(const FGenericShaderStat& RHS) const
+{
+	int32 NameComp = StatName.Compare(RHS.StatName);
+	if (NameComp != 0)
+	{
+		return NameComp < 0;
+	}
+	
+	if (!(Value == RHS.Value))
+	{
+		return Value < RHS.Value;
+	}
+	
+	if (Flags != RHS.Flags)
+	{
+		return Flags < RHS.Flags;
+	}
+
+	return TagName.Compare(RHS.TagName) < 0;
+}
+
+FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const FGenericShaderStat& Stat)
+{
+	Builder << Stat.StatName << TEXT("=") << Stat.Value;
+	if (!Stat.TagName.IsNone())
+	{
+		Builder.Appendf(TEXT(" (Tag=%s)"), *Stat.TagName.ToString());
+	}
+	if (Stat.Flags == FGenericShaderStat::EFlags::Hidden)
+	{
+		Builder << TEXT(" (hidden)");
+	}
+	return Builder;
 }
 
 static TAutoConsoleVariable<bool> CVarDumpDebugInfoForCacheHits(
