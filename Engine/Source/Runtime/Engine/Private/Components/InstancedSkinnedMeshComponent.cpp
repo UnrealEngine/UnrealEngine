@@ -850,8 +850,6 @@ void UInstancedSkinnedMeshComponent::BeginDestroy()
 void UInstancedSkinnedMeshComponent::OnRegister()
 {
 	Super::OnRegister();
-
-	ensure(!PrimitiveLocalBoundsOverride.IsValid);
 }
 
 void UInstancedSkinnedMeshComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
