@@ -239,7 +239,7 @@ void UMidiFile::SaveStdMidiFile(TSharedPtr<FArchive> Archive, const FString& Fil
 
 void UMidiFile::CreateFrameBasedMusicMap(UFrameBasedMusicMap* Map) const
 {
-	return TheMidiData.SongMaps.FillInFrameBasedMusicMap(Map);
+	TheMidiData.SongMaps.FillInFrameBasedMusicMap(Map);
 }
 
 FMarkerProviderResults UMidiFile::GatherMarkers(const UFrameBasedMusicMap* Map) const
