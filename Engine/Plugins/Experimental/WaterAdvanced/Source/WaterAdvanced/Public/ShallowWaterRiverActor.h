@@ -59,10 +59,10 @@ public:
 	bool bMatchSpline = true;
 
 	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Match Spline Height Amount", EditCondition = "bMatchSpline"))
-	float MatchSplineHeightAmount = 5.;
+	float MatchSplineHeightAmount = 2.;
 
 	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Remove Outside Spline Amount", EditCondition = "bMatchSpline"))
-	float RemoveOutsideSplineAmount = 1000.;
+	float RemoveOutsideSplineAmount = 50.;
 
 	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Source River Water Bodies"))
 	TArray<TSoftObjectPtr<AWaterBody>> SourceRiverWaterBodies;

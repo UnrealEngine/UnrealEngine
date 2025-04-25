@@ -52,21 +52,6 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 
 	ResolutionMaxAxis = 512;
 	SourceSize = 1000;
-
-#if WITH_EDITOR	
-	// start with one empty element
-	if (BottomContourActors.IsEmpty())
-	{
-		BottomContourActors.AddDefaulted();
-	}
-
-	// start with one empty element
-	if (DilatedBottomContourActors.IsEmpty())
-	{
-		DilatedBottomContourActors.AddDefaulted();
-	}
-#endif
-
 }
 
 TObjectPtr<UTextureRenderTarget2D> UShallowWaterRiverComponent::GetSharedFFTOceanPatchNormalRTFromSubsystem(UWorld* World)
