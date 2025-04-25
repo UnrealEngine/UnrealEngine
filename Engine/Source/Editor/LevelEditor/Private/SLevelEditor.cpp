@@ -79,6 +79,7 @@
 #include "SLevelViewport.h"
 #include "LevelEditorOutlinerSettings.h"
 #include "IWorldHierarchy.h"
+#include "LevelViewportActions.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
 #define LOCTEXT_NAMESPACE "SLevelEditor"
@@ -192,6 +193,13 @@ void SLevelEditor::BindCommands()
 	LevelEditorCommands->MapAction(
 		FEditorViewportCommands::Get().FocusOutlinerToContextFolder,
 		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::OnFocusOutlinerToContextFolder, TWeakPtr< SLevelEditor >( SharedThis( this ) ) )
+		);
+		
+	LevelEditorCommands->MapAction(
+		FLevelViewportCommands::Get().ToggleViewportToolbar,
+		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::OnToggleShowViewportToolbar ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic( &FLevelEditorActionCallbacks::IsViewportToolbarVisible )
 		);
 
 	if (FPlayWorldCommands::GlobalPlayWorldActions.IsValid())
