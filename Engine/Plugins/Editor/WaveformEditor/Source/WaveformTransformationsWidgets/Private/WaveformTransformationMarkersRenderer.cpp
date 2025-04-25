@@ -22,6 +22,12 @@ FWaveformTransformationMarkerRenderer::FWaveformTransformationMarkerRenderer()
 	ApplyWidgetSettings(Settings);
 }
 
+FWaveformTransformationMarkerRenderer::~FWaveformTransformationMarkerRenderer()
+{
+	FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
+	FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+}
+
 int32 FWaveformTransformationMarkerRenderer::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	LayerId = DrawMarkerHandles(AllottedGeometry, OutDrawElements, LayerId);
@@ -498,12 +504,6 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidg
 	else
 	{
 		PreviewSelectedLoop();
-	}
-
-
-	if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = CreateLoopMenuWindow.Pin())
-	{
-		FSlateApplication::Get().RequestDestroyWindow(LockedFadeModeMenuWindow.ToSharedRef());
 	}
 
 	if (MarkersArray == nullptr)
@@ -1014,6 +1014,38 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 	CreateLoopMenuWindow = MenuWindow;
 
 	FSlateApplication::Get().AddWindow(MenuWindow);
+
+	FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
+	FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+
+	ApplicationActivationStateHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddLambda([this](bool isActive)
+		{
+			if (!isActive)
+			{
+				if (TSharedPtr<SWindow> LockedLoopMenuWindow = CreateLoopMenuWindow.Pin())
+				{
+					FSlateApplication::Get().RequestDestroyWindow(LockedLoopMenuWindow.ToSharedRef());
+					FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+				}
+			}
+		});
+
+	// If focus is lost on the popup, destroy it to prevent popups hanging around
+	PopupHandle = FSlateApplication::Get().OnFocusChanging().AddLambda([this](const FFocusEvent& FocusEvent, const FWeakWidgetPath& WeakWidgetPath
+		, const TSharedPtr<SWidget>& OldWidget, const FWidgetPath& WidgetPath, const TSharedPtr<SWidget>& NewWidget)
+		{
+			if (CreateLoopMenuWindow != nullptr && CreateLoopMenuWindow.IsValid())
+			{
+				if (TSharedPtr<SWindow> LockedLoopMenuWindow = CreateLoopMenuWindow.Pin())
+				{
+					if (OldWidget && !OldWidget->IsHovered() && LockedLoopMenuWindow == OldWidget)
+					{
+						FSlateApplication::Get().RequestDestroyWindow(LockedLoopMenuWindow.ToSharedRef());
+						FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
+					}
+				}
+			}
+		});
 }
 
 void FWaveformTransformationMarkerRenderer::FMarkerInInteractionRange::SetMarkerInInteractionRange(FSoundWaveCuePoint* InMarkerPtr, const bool InIsLoopRegionEndMarker, int32 GrabXOffset)

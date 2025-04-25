@@ -11,6 +11,12 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SWidget.h"
 
+FWaveformTransformationTrimFadeRenderer::~FWaveformTransformationTrimFadeRenderer()
+{
+	FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
+	FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+}
+
 int32 FWaveformTransformationTrimFadeRenderer::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	LayerId = DrawTrimHandles(AllottedGeometry, OutDrawElements, LayerId);
@@ -395,6 +401,38 @@ void FWaveformTransformationTrimFadeRenderer::ShowSelectFadeModeMenuAtCursor(con
 	FadeModeMenuWindow = MenuWindow;
 
 	FSlateApplication::Get().AddWindow(MenuWindow);
+
+	FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
+	FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+
+	ApplicationActivationStateHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddLambda([this](bool isActive)
+		{
+			if (!isActive)
+			{
+				if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = FadeModeMenuWindow.Pin())
+				{
+					FSlateApplication::Get().RequestDestroyWindow(LockedFadeModeMenuWindow.ToSharedRef());
+					FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+				}
+			}
+		});
+
+	// If focus is lost on the popup, destroy it to prevent popups hanging around
+	PopupHandle = FSlateApplication::Get().OnFocusChanging().AddLambda([this](const FFocusEvent& FocusEvent, const FWeakWidgetPath& WeakWidgetPath
+		, const TSharedPtr<SWidget>& OldWidget, const FWidgetPath& WidgetPath, const TSharedPtr<SWidget>& NewWidget)
+		{
+			if (FadeModeMenuWindow != nullptr && FadeModeMenuWindow.IsValid())
+			{
+				if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = FadeModeMenuWindow.Pin())
+				{
+					if (OldWidget && !OldWidget->IsHovered() && LockedFadeModeMenuWindow == OldWidget)
+					{
+						FSlateApplication::Get().RequestDestroyWindow(LockedFadeModeMenuWindow.ToSharedRef());
+						FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
+					}
+				}
+			}
+		});
 }
 
 FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType FWaveformTransformationTrimFadeRenderer::GetInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FKey MouseButton, const FGeometry& WidgetGeometry) const
