@@ -377,8 +377,8 @@ FAutoConsoleCommand CmdResetAchievements(
 bool IOnlineSubsystem::IsEnabled(const FName& SubsystemName, const FName& InstanceName)
 {
 	bool bIsDisabledByCommandLine = false;
-#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
-	// In non-shipping builds, check for a command line override to disable the OSS
+#if (!UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR) || ENABLE_PGO_PROFILE
+	// In non-shipping builds, or PGO_PROFILE enabled Shipping builds, check for a command line override to disable the OSS
 	bIsDisabledByCommandLine = FParse::Param(FCommandLine::Get(), *FString::Printf(TEXT("no%s"), *SubsystemName.ToString()));
 #endif
 	
