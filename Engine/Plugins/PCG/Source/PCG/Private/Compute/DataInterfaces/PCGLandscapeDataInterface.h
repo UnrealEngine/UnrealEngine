@@ -136,6 +136,13 @@ protected:
 protected:
 	TSharedPtr<const FPCGLandscapeResource> Resource;
 
+	TWeakObjectPtr<const URuntimeVirtualTexture> BaseColorVirtualTexture;
+	TWeakObjectPtr<const URuntimeVirtualTexture> HeightVirtualTexture;
+	TWeakObjectPtr<const URuntimeVirtualTexture> NormalVirtualTexture;
+
+	bool bBaseColorSRGB = false;
+	ERuntimeVirtualTextureMaterialType NormalVirtualTextureMode = ERuntimeVirtualTextureMaterialType::Count;
+
 	PCGVirtualTextureCommon::FVirtualTexturePageTable BaseColorVirtualPage;
 	PCGVirtualTextureCommon::FVirtualTextureLayer BaseColorVirtualLayer;
 	PCGVirtualTextureCommon::EBaseColorUnpackType BaseColorVirtualTextureUnpackType = PCGVirtualTextureCommon::EBaseColorUnpackType::None;
