@@ -110,6 +110,7 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 				if (PluginSkeleton)
 				{
 					PipeAsset->CommonSkeletalMeshesAndAnimationsProperties->Skeleton = PluginSkeleton;
+					PipeAsset->CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton = false;
 				}
 
 				FSoftObjectPath AssetPipeline = FSoftObjectPath(PipeAsset);
