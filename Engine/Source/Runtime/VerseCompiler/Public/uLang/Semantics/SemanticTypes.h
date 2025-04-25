@@ -1295,9 +1295,6 @@ namespace SemanticTypeUtils
             && NormalType.AsChecked<CArrayType>().IsStringType();
     }
 
-    // Returns whether the type is a localizable message type
-    bool IsMessageType(const CNormalType& NormalType);
-
     // Returns whether a type can be used with @editable.
     // An enum is used instead of a bool to make it possible to produce a more informative error message.
     enum class EIsEditable

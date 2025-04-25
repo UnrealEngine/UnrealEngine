@@ -409,15 +409,13 @@ public:
         mutable TOptional<DefinitionType*> _CachedValue;
     };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _editable{ *this,"/Verse.org/Simulation/editable" };
-    TCachedIntrinsicDefinition<CClassDefinition> _editable_non_concrete{ *this,"/Verse.org/Simulation/editable_non_concrete" };
+    TCachedIntrinsicDefinition<CClassDefinition> _editable{*this,"/Verse.org/Simulation/editable"};
+    TCachedIntrinsicDefinition<CClassDefinition> _editable_non_concrete{*this,"/Verse.org/Simulation/editable_non_concrete"};
 
-    TCachedIntrinsicDefinition<CClassDefinition> _import_as_attribute{ *this,"/Verse.org/Native/import_as_attribute" };
-    TCachedIntrinsicDefinition<CFunction> _import_as{ *this,"/Verse.org/Native/import_as" };
+    TCachedIntrinsicDefinition<CClassDefinition> _import_as_attribute{*this,"/Verse.org/Native/import_as_attribute"};
+    TCachedIntrinsicDefinition<CFunction> _import_as{*this,"/Verse.org/Native/import_as"};
 
-    TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{ *this,"/Verse.org/Native/doc_attribute" };
-
-    TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this,"/Verse.org/Verse/message" };
+    TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{*this,"/Verse.org/Native/doc_attribute"};
 
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};
