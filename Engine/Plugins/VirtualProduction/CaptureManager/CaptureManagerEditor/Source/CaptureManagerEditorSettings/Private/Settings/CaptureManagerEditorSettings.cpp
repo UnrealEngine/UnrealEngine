@@ -97,32 +97,6 @@ bool UCaptureManagerEditorSettings::StartIngestServer()
 	return bResult;
 }
 
-bool UCaptureManagerEditorSettings::StopIngestServer()
-{
-	FLiveLinkHubExportServerModule& LiveLinkHubExportServerModule =
-		FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
-
-	FText IngestServerStoppingMessage = LOCTEXT("IngestServerStopping", "Stopping the Ingest Server ...");
-	UE_LOG(LogCaptureManagerEditorSettings, Display, TEXT("%s"), *IngestServerStoppingMessage.ToString());
-
-	bool bResult = LiveLinkHubExportServerModule.StopExportServer();
-	if (bResult)
-	{
-		FText Message = LOCTEXT("IngestServerStopped_NoSourcesConnected", "No Live Link Hub instances connected. Ingest Server stopped.");
-		UE_LOG(LogCaptureManagerEditorSettings, Display, TEXT("%s"), *Message.ToString());
-
-		FNotificationInfo Info(Message);
-		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
-
-		if (Notification)
-		{
-			Notification->SetCompletionState(SNotificationItem::CS_None);
-		}
-	}
-
-	return bResult;
-}
-
 void UCaptureManagerEditorSettings::Initialize()
 {
 	using namespace UE::CaptureManager::Private;
@@ -340,14 +314,6 @@ void UCaptureManagerEditorSettings::CheckHubConnection()
 			{
 				return InvalidSources.Contains(Item);
 			});
-
-		if (DetectedHubsArray.IsEmpty())
-		{
-			if (LiveLinkHubExportServerModule.IsExportServerRunning())
-			{
-				StopIngestServer();
-			}
-		}
 	}
 }
 

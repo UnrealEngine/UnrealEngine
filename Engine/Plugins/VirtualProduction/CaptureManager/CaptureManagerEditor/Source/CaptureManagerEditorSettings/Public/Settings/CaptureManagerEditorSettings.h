@@ -122,9 +122,6 @@ private:
 	/** Start the ingest server */
 	bool StartIngestServer();
 
-	/** Stop the ingest server */
-	bool StopIngestServer();
-
 	/**
 	* Naming tokens for Capture Manager Editor, instantiated each load based on the naming tokens class.
 	* This isn't serialized to the config file, and exists here for singleton-like access.
