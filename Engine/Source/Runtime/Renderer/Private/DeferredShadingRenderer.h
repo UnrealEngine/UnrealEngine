@@ -611,6 +611,14 @@ private:
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		const FGlobalShaderMap* GlobalShaderMap);
 
+	void DilateCardPageOneTexel(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		int32 NumPagesNeedDilation,
+		FRDGBufferSRVRef CardCaptureRectBufferSRV,
+		TConstArrayView<FCardPageRenderData> CardPagesToRender,
+		struct FCardCaptureAtlas& CardCaptureAtlas);
+
 	void UpdateLumenSurfaceCacheAtlas(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,

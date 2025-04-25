@@ -1194,6 +1194,7 @@ void FLumenCard::Initialize(
 	ResolutionScale = InResolutionScale;
 	AxisAlignedDirectionIndex = CardBuildData.AxisAlignedDirectionIndex;
 	bHeightfield = InMeshCardsInstance.bHeightfield;
+	DilationMode = CardBuildData.DilationMode;
 
 	SetTransform(LocalToWorld, InMeshCardsInstance);
 

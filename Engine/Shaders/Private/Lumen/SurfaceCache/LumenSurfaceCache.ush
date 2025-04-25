@@ -23,12 +23,18 @@ bool IsSurfaceCacheDepthValid(float Depth)
 	return Depth < 1.0f;
 }
 
-#ifdef LUMEN_CARD_DATA_STRIDE
-float3 DecodeSurfaceCacheNormal(FLumenCardData Card, float2 EncodedNormal)
+float3 DecodeSurfaceCacheCardSpaceNormal(float2 EncodedNormal)
 {
 	float3 CardSpaceNormal;
 	CardSpaceNormal.xy = EncodedNormal.xy * 2.0f - 1.0f;
 	CardSpaceNormal.z = sqrt(max(1.0f - length2(CardSpaceNormal.xy), 0.0001f));
+	return CardSpaceNormal;
+}
+
+#ifdef LUMEN_CARD_DATA_STRIDE
+float3 DecodeSurfaceCacheNormal(FLumenCardData Card, float2 EncodedNormal)
+{
+	float3 CardSpaceNormal = DecodeSurfaceCacheCardSpaceNormal(EncodedNormal);
 	return normalize(mul(Card.WorldToLocalRotation, CardSpaceNormal));
 }
 #endif

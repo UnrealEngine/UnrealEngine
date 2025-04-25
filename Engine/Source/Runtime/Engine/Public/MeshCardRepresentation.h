@@ -13,6 +13,12 @@
 
 class FMeshCardsBuildData;
 
+enum class ELumenCardDilationMode : uint8
+{
+	Disabled,
+	DilateOneTexel
+};
+
 namespace MeshCardRepresentation
 {
 	// Generation config
@@ -25,7 +31,7 @@ namespace MeshCardRepresentation
 
 	// Util
 	ENGINE_API FVector3f GetAxisAlignedDirection(uint32 AxisAlignedDirectionIndex);
-	ENGINE_API void SetCardsFromBounds(FMeshCardsBuildData& CardData, bool bCardCoversHalfBounds = false);
+	ENGINE_API void SetCardsFromBounds(FMeshCardsBuildData& CardData, ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled, bool bCardCoversHalfBounds = false);
 };
 
 template<typename T>

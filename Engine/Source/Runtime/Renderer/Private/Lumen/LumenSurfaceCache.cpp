@@ -9,6 +9,20 @@
 #include "LumenSceneLighting.h"
 #include "LumenSceneCardCapture.h"
 #include "LumenRadiosity.h"
+#include "ComponentRecreateRenderStateContext.h"
+
+static TAutoConsoleVariable<int32> CVarLumenSurfaceCacheDilationMode(
+	TEXT("r.LumenScene.SurfaceCache.DilationMode"),
+	0,
+	TEXT("Whether to allow dilating card page data by one texel.\n")
+	TEXT("Better coverage for meshes even if they don't match their surface cache very well but data from dilation may not be accurate.\n")
+	TEXT("It is a choice between getting possibly incorrect lighting or no lighting.\n")
+	TEXT("0 - Disabled\n")
+	TEXT("1 - Only two-sided (foliage but currently only wired up for mostly two-sided Nanite skinned meshes)\n")
+	TEXT("2 - All"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { FGlobalComponentRecreateRenderStateContext Context; }),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 int32 GLumenSurfaceCacheCompress = 1;
 FAutoConsoleVariableRef CVarLumenSurfaceCacheCompress(
@@ -246,6 +260,221 @@ void FLumenSceneData::AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenScene
 				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
 		), TEXT("Lumen.SceneDirectLighting.NumFramesAccumulatedHistory"));
 	}
+}
+
+class FGenerateDilationTileDataCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FGenerateDilationTileDataCS)
+	SHADER_USE_PARAMETER_STRUCT(FGenerateDilationTileDataCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumCardPages)
+		SHADER_PARAMETER(uint32, DilationTileDataOffset)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint4>, CardPageRectBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, DilationPageMaskBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWTileAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDilationTileAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWPackedCardTileDataBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+
+	static int32 GetGroupSize()
+	{
+		return 64;
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FGenerateDilationTileDataCS, "/Engine/Private/Lumen/SurfaceCache/LumenSurfaceCache.usf", "GenerateDilationTileDataCS", SF_Compute);
+
+class FCopyCapturedCardPageCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FCopyCapturedCardPageCS)
+	SHADER_USE_PARAMETER_STRUCT(FCopyCapturedCardPageCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, DilationTileDataOffset)
+		SHADER_PARAMETER(FVector2f, OneOverSourceAtlasSize)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceAlbedoAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceNormalAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceDepthAtlas)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint4>, CardPageRectBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, PackedCardTileDataBuffer)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float4>, RWAlbedoAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float4>, RWNormalAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepthAtlas)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FDilateOneTexel : SHADER_PERMUTATION_BOOL("DILATE_ONE_TEXEL");
+	using FPermutationDomain = TShaderPermutationDomain<FDilateOneTexel>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+
+	static int32 GetGroupSize()
+	{
+		return 8;
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FCopyCapturedCardPageCS, "/Engine/Private/Lumen/SurfaceCache/LumenSurfaceCache.usf", "CopyCapturedCardPageCS", SF_Compute);
+
+void FDeferredShadingSceneRenderer::DilateCardPageOneTexel(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	int32 NumPagesNeedDilation,
+	FRDGBufferSRVRef CardCaptureRectBufferSRV,
+	TConstArrayView<FCardPageRenderData> CardPagesToRender,
+	FCardCaptureAtlas& CardCaptureAtlas)
+{
+	const int32 DilationMode = CVarLumenSurfaceCacheDilationMode.GetValueOnRenderThread();
+
+	if ((NumPagesNeedDilation == 0 && DilationMode != 2) || DilationMode == 0)
+	{
+		return;
+	}
+
+	LLM_SCOPE_BYTAG(Lumen);
+	RDG_EVENT_SCOPE(GraphBuilder, "DilateCardPageOneTexel");
+
+	FRDGUploadData<uint32> DilationPageMaskData(GraphBuilder, FMath::DivideAndRoundUp(CardPagesToRender.Num(), 32));
+	FMemory::Memzero(DilationPageMaskData.GetData(), DilationPageMaskData.Num() * sizeof(uint32));
+	int32 CopyTileCount = 0;
+	int32 DilationTileCount = 0;
+	int32 LocalNumPagesNeedDilation = 0;
+
+	for (int32 PageIndex = 0; PageIndex < CardPagesToRender.Num(); ++PageIndex)
+	{
+		const FCardPageRenderData& CardPageRenderData = CardPagesToRender[PageIndex];
+
+		const FIntPoint PageSize = CardPageRenderData.CardCaptureAtlasRect.Size();
+		check(PageSize.X % Lumen::CardTileSize == 0 && PageSize.Y % Lumen::CardTileSize == 0);
+		const int32 TileCount = (PageSize.X / Lumen::CardTileSize) * (PageSize.Y / Lumen::CardTileSize);
+
+		if (CardPageRenderData.NeedsRender() && (CardPageRenderData.DilationMode == ELumenCardDilationMode::DilateOneTexel || DilationMode == 2))
+		{
+			DilationPageMaskData[PageIndex / 32] |= (1u << (PageIndex % 32u));
+			DilationTileCount += TileCount;
+			++LocalNumPagesNeedDilation;
+		}
+		else
+		{
+			CopyTileCount += TileCount;
+		}
+	}
+
+	check(LocalNumPagesNeedDilation == NumPagesNeedDilation || DilationMode == 2);
+
+	const int32 PageTileCount = CopyTileCount + DilationTileCount;
+	FRDGBufferRef DilationPageMaskBuffer = CreateUploadBuffer(GraphBuilder, TEXT("Lumen.DilateOneTexel.DilationPageMask"), DilationPageMaskData);
+	FRDGBufferRef TileDataBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), PageTileCount), TEXT("Lumen.DilateOneTexel.PackedTileData"));
+
+	{
+		FRDGBufferRef TileAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("Lumen.DilateOneTexel.TileAllocator"));
+		FRDGBufferRef DilationTileAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("Lumen.DilateOneTexel.DilationTileAllocator"));
+
+		FRDGUploadData<uint32> TileAllocatorInitData(GraphBuilder, 1);
+		TileAllocatorInitData[0] = 0;
+		GraphBuilder.QueueBufferUpload(TileAllocatorBuffer, TileAllocatorInitData.GetData(), TileAllocatorInitData.GetTotalSize(), ERDGInitialDataFlags::NoCopy);
+		GraphBuilder.QueueBufferUpload(DilationTileAllocatorBuffer, TileAllocatorInitData.GetData(), TileAllocatorInitData.GetTotalSize(), ERDGInitialDataFlags::NoCopy);
+
+		FRDGBufferUAVRef TileAllocatorUAV = GraphBuilder.CreateUAV(TileAllocatorBuffer, PF_R32_UINT);
+		FRDGBufferUAVRef DilationTileAllocatorUAV = GraphBuilder.CreateUAV(DilationTileAllocatorBuffer, PF_R32_UINT);
+
+		FGenerateDilationTileDataCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGenerateDilationTileDataCS::FParameters>();
+		Parameters->NumCardPages = CardPagesToRender.Num();
+		Parameters->DilationTileDataOffset = CopyTileCount;
+		Parameters->CardPageRectBuffer = CardCaptureRectBufferSRV;
+		Parameters->DilationPageMaskBuffer = GraphBuilder.CreateSRV(DilationPageMaskBuffer, PF_R32_UINT);
+		Parameters->RWTileAllocator = TileAllocatorUAV;
+		Parameters->RWDilationTileAllocator = DilationTileAllocatorUAV;
+		Parameters->RWPackedCardTileDataBuffer = GraphBuilder.CreateUAV(TileDataBuffer, PF_R32_UINT);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FGenerateDilationTileDataCS>();
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(CardPagesToRender.Num(), FGenerateDilationTileDataCS::GetGroupSize());
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("GenerateDilationTileData"),
+			ComputeShader,
+			Parameters,
+			GroupCount);
+	}
+
+	FRDGTextureDesc NewAtlasDesc = CardCaptureAtlas.Albedo->Desc;
+	NewAtlasDesc.Flags |= TexCreate_UAV;
+	FRDGTextureRef DilatedAlbedo = GraphBuilder.CreateTexture(NewAtlasDesc, CardCaptureAtlas.Albedo->Name);
+	FRDGTextureUAVRef DilatedAlbedoUAV = GraphBuilder.CreateUAV(DilatedAlbedo, ERDGUnorderedAccessViewFlags::SkipBarrier);
+
+	NewAtlasDesc = CardCaptureAtlas.Normal->Desc;
+	NewAtlasDesc.Flags |= TexCreate_UAV;
+	FRDGTextureRef DilatedNormal = GraphBuilder.CreateTexture(NewAtlasDesc, CardCaptureAtlas.Normal->Name);
+	FRDGTextureUAVRef DilatedNormalUAV = GraphBuilder.CreateUAV(DilatedNormal, ERDGUnorderedAccessViewFlags::SkipBarrier);
+
+	// Cannot create UAVs on PF_DepthStencil so use PF_R32_FLOAT instead. As of now, the stencil plane is not used later down the pipeline
+	NewAtlasDesc = FRDGTextureDesc::Create2D(CardCaptureAtlas.Size, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable | TexCreate_NoFastClear);
+	FRDGTextureRef DilatedDepth = GraphBuilder.CreateTexture(NewAtlasDesc, CardCaptureAtlas.DepthStencil->Name);
+	FRDGTextureUAVRef DilatedDepthUAV = GraphBuilder.CreateUAV(DilatedDepth, ERDGUnorderedAccessViewFlags::SkipBarrier);
+
+	auto CopyCapturedCardPages = [&](bool bDilateOneTexel)
+	{
+		const int32 GroupCount = bDilateOneTexel ? DilationTileCount : CopyTileCount;
+		
+		if (GroupCount == 0)
+		{
+			return;
+		}
+
+		FCopyCapturedCardPageCS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyCapturedCardPageCS::FParameters>();
+		Parameters->DilationTileDataOffset = CopyTileCount;
+		Parameters->OneOverSourceAtlasSize = FVector2f(1.f / CardCaptureAtlas.Size.X, 1.f / CardCaptureAtlas.Size.Y);
+		Parameters->SourceAlbedoAtlas = CardCaptureAtlas.Albedo;
+		Parameters->SourceNormalAtlas = CardCaptureAtlas.Normal;
+		Parameters->SourceDepthAtlas = CardCaptureAtlas.DepthStencil;
+		Parameters->CardPageRectBuffer = CardCaptureRectBufferSRV;
+		Parameters->PackedCardTileDataBuffer = GraphBuilder.CreateSRV(TileDataBuffer, PF_R32_UINT);
+		Parameters->RWAlbedoAtlas = DilatedAlbedoUAV;
+		Parameters->RWNormalAtlas = DilatedNormalUAV;
+		Parameters->RWDepthAtlas = DilatedDepthUAV;
+
+		FCopyCapturedCardPageCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FCopyCapturedCardPageCS::FDilateOneTexel>(bDilateOneTexel);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FCopyCapturedCardPageCS>(PermutationVector);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("CopyCapturedCardPages%s", bDilateOneTexel ? TEXT(" DilateOneTexel") : TEXT("")),
+			ComputeShader,
+			Parameters,
+			FIntVector(GroupCount, 1, 1));
+	};
+
+	CopyCapturedCardPages(false);
+	CopyCapturedCardPages(true);
+
+	CardCaptureAtlas.Albedo = DilatedAlbedo;
+	CardCaptureAtlas.Normal = DilatedNormal;
+	CardCaptureAtlas.DepthStencil = DilatedDepth;
 }
 
 // Copy captured cards into surface cache. Possibly with compression. Has three paths:

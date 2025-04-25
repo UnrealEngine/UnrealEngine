@@ -114,7 +114,7 @@ FVector3f MeshCardRepresentation::GetAxisAlignedDirection(uint32 AxisAlignedDire
 	return Direction;
 }
 
-void MeshCardRepresentation::SetCardsFromBounds(FMeshCardsBuildData& CardData, bool bCardCoversHalfBounds)
+void MeshCardRepresentation::SetCardsFromBounds(FMeshCardsBuildData& CardData, ELumenCardDilationMode DilationMode, bool bCardCoversHalfBounds)
 {
 	CardData.CardBuildData.SetNum(6);
 
@@ -150,6 +150,7 @@ void MeshCardRepresentation::SetCardsFromBounds(FMeshCardsBuildData& CardData, b
 
 		CardData.CardBuildData[DirectionIndex].OBB = OBB;
 		CardData.CardBuildData[DirectionIndex].AxisAlignedDirectionIndex = DirectionIndex;
+		CardData.CardBuildData[DirectionIndex].DilationMode = DilationMode;
 	}
 }
 

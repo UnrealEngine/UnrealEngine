@@ -20,6 +20,7 @@ class FLumenCardBuildData
 public:
 	FLumenCardOBBf OBB;
 	uint8 AxisAlignedDirectionIndex;
+	ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled;
 
 	bool ContainsNaN() const
 	{

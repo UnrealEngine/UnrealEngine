@@ -2443,6 +2443,8 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	const FSkeletalMeshLODInfo& MeshInfo = *(SkinnedAsset->GetLODInfo(FirstLODIndex));
 
 	const TArray<FSkelMeshRenderSection>& MeshSections = MeshResources.RenderSections;
+	uint32 SectionNumTwoSidedTriangles = 0;
+	uint32 SectionNumTriangles = 0;
 
 	MaterialSections.SetNum(MeshSections.Num());
 
@@ -2489,8 +2491,13 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 		MaterialSection.ShadingMaterialProxy = ShadingMaterial->GetRenderProxy();
 
+		SectionNumTwoSidedTriangles += ShadingMaterial->IsTwoSided() ? MeshSection.NumTriangles : 0;
+		SectionNumTriangles += MeshSection.NumTriangles;
+
 		//MaterialsInUse_GameThread.Add(ShadingMaterial);
 	}
+
+	const bool bMostlyTwoSided = SectionNumTwoSidedTriangles * 4 >= SectionNumTriangles;
 
 	// Now that the material sections are initialized, we can make material-dependent calculations
 	OnMaterialsUpdated();
@@ -2509,7 +2516,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 	bOpaqueOrMasked = true; // Nanite only supports opaque
 	UpdateVisibleInLumenScene();
-	UpdateLumenCardsFromBounds();
+	UpdateLumenCardsFromBounds(bMostlyTwoSided);
 }
 
 FSkinnedSceneProxy::~FSkinnedSceneProxy()
@@ -3063,7 +3070,7 @@ uint8 FSkinnedSceneProxy::GetCurrentFirstLODIdx_RenderThread() const
 	return RenderData->CurrentFirstLODIdx;
 }
 
-void FSkinnedSceneProxy::UpdateLumenCardsFromBounds()
+void FSkinnedSceneProxy::UpdateLumenCardsFromBounds(bool bMostlyTwoSided)
 {
 	if (CardRepresentationData)
 	{
@@ -3084,7 +3091,7 @@ void FSkinnedSceneProxy::UpdateLumenCardsFromBounds()
 	// Mark as two-sided so a high sampling bias is used and hits are accepted even if they don't match well
 	CardData.bMostlyTwoSided = true;
 
-	MeshCardRepresentation::SetCardsFromBounds(CardData);
+	MeshCardRepresentation::SetCardsFromBounds(CardData, bMostlyTwoSided ? ELumenCardDilationMode::DilateOneTexel : ELumenCardDilationMode::Disabled);
 }
 
 const FCardRepresentationData* FSkinnedSceneProxy::GetMeshCardRepresentation() const

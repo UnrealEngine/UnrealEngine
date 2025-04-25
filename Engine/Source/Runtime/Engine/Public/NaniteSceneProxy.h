@@ -802,7 +802,7 @@ public:
 
 protected:
 
-	ENGINE_API void UpdateLumenCardsFromBounds();
+	ENGINE_API void UpdateLumenCardsFromBounds(bool bMostlyTwoSided);
 
 	const USkinnedAsset* SkinnedAsset = nullptr;
 	const FResources* Resources = nullptr;

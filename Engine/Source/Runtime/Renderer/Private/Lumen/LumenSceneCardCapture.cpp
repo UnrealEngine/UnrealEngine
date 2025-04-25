@@ -643,6 +643,7 @@ FCardPageRenderData::FCardPageRenderData(
 	, SurfaceCacheAtlasRect(InSurfaceCacheAtlasRect)
 	, CardWorldOBB(InLumenCard.WorldOBB)
 	, bResampleLastLighting(bInResampleLastLighting)
+	, DilationMode(InLumenCard.DilationMode)
 	, bAxisXFlipped(bInAxisXFlipped)
 	, CopyCardIndex(InCopyCardIndex)
 {

@@ -268,6 +268,8 @@ public:
 	bool bHeightfield = false;
 	bool bAxisXFlipped = false;
 
+	ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled;
+
 	// First and last allocated mip map
 	uint8 MinAllocatedResLevel = UINT8_MAX;
 	uint8 MaxAllocatedResLevel = 0;

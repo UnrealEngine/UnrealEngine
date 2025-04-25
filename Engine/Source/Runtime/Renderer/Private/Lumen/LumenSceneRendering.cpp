@@ -1713,7 +1713,8 @@ void ResampleLumenCards(
 	bool bHasAnyCardCopy,
 	FCardCaptureAtlas& OutCardCaptureAtlas,
 	FResampledCardCaptureAtlas& OutCardCaptureLightingAtlas,
-	FRDGBufferSRVRef& OutCardCaptureRectBufferSRV)
+	FRDGBufferSRVRef& OutCardCaptureRectBufferSRV,
+	int32& OutNumPagesNeedDilation)
 {
 	if (!FrameTemporaries.PageTableBufferSRV || !FrameTemporaries.CardBufferSRV)
 	{
@@ -1726,6 +1727,7 @@ void ResampleLumenCards(
 	FRDGUploadData<FUintVector4> CardCaptureRectArray(GraphBuilder, NumRects);
 	FRDGUploadData<FUintVector4> CardPageResampleDataArray(GraphBuilder, bNeedsResample ? NumRects * 2 : 1);
 	uint32 NumCaptureTiles = 0;
+	OutNumPagesNeedDilation = 0;
 
 	for (uint32 Index = 0; Index < NumRects; ++Index)
 	{
@@ -1739,6 +1741,11 @@ void ResampleLumenCards(
 		Rect.Y = CardPageRenderData.CardCaptureAtlasRect.Min.Y;
 		Rect.Z = CardPageRenderData.CardCaptureAtlasRect.Max.X;
 		Rect.W = CardPageRenderData.CardCaptureAtlasRect.Max.Y;
+
+		if (CardPageRenderData.NeedsRender() && CardPageRenderData.DilationMode == ELumenCardDilationMode::DilateOneTexel)
+		{
+			++OutNumPagesNeedDilation;
+		}
 
 		if (bNeedsResample)
 		{
@@ -2482,6 +2489,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 		FCardCaptureAtlas CardCaptureAtlas;
 		FRDGBufferSRVRef CardCaptureRectBufferSRV = nullptr;
 		bool bNeedsClearCaptureAtlas = false;
+		int32 NumPagesNeedDilation = 0;
 
 		if (CardPagesToRender.Num())
 		{
@@ -2497,7 +2505,8 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				LumenCardRenderer.bHasAnyCardCopy,
 				CardCaptureAtlas,
 				LumenCardRenderer.ResampledCardCaptureAtlas,
-				CardCaptureRectBufferSRV);
+				CardCaptureRectBufferSRV,
+				NumPagesNeedDilation);
 		}
 
 		FRDGScatterUploadBuilder& UploadBuilder = *FRDGScatterUploadBuilder::Create(GraphBuilder);
@@ -2575,6 +2584,11 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 					Rect.Y = FMath::Max(CardPageRenderData.CardCaptureAtlasRect.Min.Y, 0);
 					Rect.Z = FMath::Max(CardPageRenderData.CardCaptureAtlasRect.Max.X, 0);
 					Rect.W = FMath::Max(CardPageRenderData.CardCaptureAtlasRect.Max.Y, 0);
+
+					if (CardPageRenderData.NeedsRender() && CardPageRenderData.DilationMode == ELumenCardDilationMode::DilateOneTexel)
+					{
+						++NumPagesNeedDilation;
+					}
 				}
 
 				CardCaptureRectBuffer =
@@ -2946,6 +2960,14 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 					}
 				}
 			}
+
+			DilateCardPageOneTexel(
+				GraphBuilder,
+				Views[0],
+				NumPagesNeedDilation,
+				CardCaptureRectBufferSRV,
+				CardPagesToRender,
+				CardCaptureAtlas);
 
 			UpdateLumenSurfaceCacheAtlas(
 				GraphBuilder,

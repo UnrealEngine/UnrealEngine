@@ -56,6 +56,7 @@ public:
 	float NaniteLODScaleFactor = 1.0f;
 
 	bool bResampleLastLighting = false;
+	ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled;
 
 	bool bAxisXFlipped;
 	int32 CopyCardIndex;
