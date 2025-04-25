@@ -5,6 +5,7 @@
 #if WITH_TESTS
 
 #include "Containers/UnrealString.h"
+#include "Internationalization/Internationalization.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/Timespan.h"
@@ -116,6 +117,11 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		CHECK(Message.ToView().Equals(Expected));
 	};
 
+	// Invalid
+	//Test(TEXT("Text } Text"), UTF8TEXTVIEW(""));
+	//Test(TEXT("Text { Text"), UTF8TEXTVIEW(""));
+	//Test(TEXT("{Missing}"), UTF8TEXTVIEW(""));
+
 	// Test each of the types that can be represented by compact binary.
 	Test(TEXT("{Object}"), UTF8TEXTVIEW(R"({"X": 1, "Y": 2, "Z": 3})"));
 	Test(TEXT("{Array}"), UTF8TEXTVIEW(R"([1, 2, 3])"));
@@ -149,6 +155,67 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	Test(TEXT("{{{Object/X}, {Object/Y}, {Object/Z}}}"), UTF8TEXTVIEW("{1, 2, 3}"), {.bAllowSubObjectReferences = true});
 	Test(TEXT("{ObjectText/X}"), UTF8TEXTVIEW("1"), {.bAllowSubObjectReferences = true});
 	Test(TEXT("{ObjectWithNestedText/X}"), UTF8TEXTVIEW("0001"), {.bAllowSubObjectReferences = true});
+
+	const auto TestLoc = [&Fields](const FText& FormatText, FUtf8StringView Expected, const FLogTemplateOptions& Options = {})
+	{
+		const TOptional<FString> Namespace = FTextInspector::GetNamespace(FormatText);
+		const TOptional<FString> Key = FTextInspector::GetKey(FormatText);
+		const FString* Format = FTextInspector::GetSourceString(FormatText);
+		FLogTemplate* Template = CreateLogTemplate(**Namespace, **Key, **Format, Options);
+		TUtf8StringBuilder<1024> Message;
+		FormatLogTo(Message, Template, Fields);
+		DestroyLogTemplate(Template);
+		// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
+		//CAPTURE(Format, Expected, Message);
+		CHECK(Message.ToView().Equals(Expected));
+	};
+
+#define LOCTEXT_NAMESPACE "StructuredLogFormatTest"
+
+	// Invalid
+	//TestLoc(LOCTEXT("Invalid1", "Text ` Text"), UTF8TEXTVIEW(""));
+	//TestLoc(LOCTEXT("Invalid2", "Text } Text"), UTF8TEXTVIEW(""));
+	//TestLoc(LOCTEXT("Invalid3", "Text { Text"), UTF8TEXTVIEW(""));
+	//TestLoc(LOCTEXT("Invalid4", "{Missing}"), UTF8TEXTVIEW(""));
+
+	// Test with an argument modifier.
+	TestLoc(LOCTEXT("EmitterSubheaderText", "Found {IntegerPositive} {IntegerPositive}|plural(one=error,other=errors)!"), UTF8TEXTVIEW("Found 63 errors!"));
+
+	// Test each of the types that can be represented by compact binary.
+	TestLoc(LOCTEXT("Object", "{Object}"), UTF8TEXTVIEW(R"({"X": 1, "Y": 2, "Z": 3})"));
+	TestLoc(LOCTEXT("Array", "{Array}"), UTF8TEXTVIEW(R"([1, 2, 3])"));
+	TestLoc(LOCTEXT("Null", "{Null}"), UTF8TEXTVIEW(R"(null)"));
+	TestLoc(LOCTEXT("Binary", "{Binary}"), UTF8TEXTVIEW(R"("AQIDBAUGBwgJCgsMDQ4PEA==")"));
+	TestLoc(LOCTEXT("String", "{String}"), UTF8TEXTVIEW(R"("Quote" with 4 words.)"));
+	TestLoc(LOCTEXT("IntegerNegative", "{IntegerNegative}"), UTF8TEXTVIEW(R"(-64)"));
+	TestLoc(LOCTEXT("IntegerPositive", "{IntegerPositive}"), UTF8TEXTVIEW(R"(63)"));
+	TestLoc(LOCTEXT("Float", "{Float}"), UTF8TEXTVIEW(R"(128.25)"));
+	TestLoc(LOCTEXT("Double", "{Double}"), UTF8TEXTVIEW(R"(123.456)"));
+	TestLoc(LOCTEXT("False", "{False}"), UTF8TEXTVIEW(R"(false)"));
+	TestLoc(LOCTEXT("True", "{True}"), UTF8TEXTVIEW(R"(true)"));
+	TestLoc(LOCTEXT("ObjectAttachment", "{ObjectAttachment}"), UTF8TEXTVIEW(R"(cb42395cfe025324d80c31c88746d3392f330e58)"));
+	TestLoc(LOCTEXT("BinaryAttachment", "{BinaryAttachment}"), UTF8TEXTVIEW(R"(0ba7b01905a760046bacb86f092f291924c1f24a)"));
+	TestLoc(LOCTEXT("Hash", "{Hash}"), UTF8TEXTVIEW(R"(700b0783bebf169c6d473141e82dd88c67f31ce2)"));
+	TestLoc(LOCTEXT("Uuid", "{Uuid}"), UTF8TEXTVIEW(R"(b1718295-2b3d-3379-9948-ef46ee9de6c3)"));
+	TestLoc(LOCTEXT("DateTime", "{DateTime}"), UTF8TEXTVIEW(R"(2025-04-10T11:15:30.123Z)"));
+	TestLoc(LOCTEXT("TimeSpan", "{TimeSpan}"), UTF8TEXTVIEW(R"(+10.11:15:30.123456700)"));
+	TestLoc(LOCTEXT("ObjectId", "{ObjectId}"), UTF8TEXTVIEW(R"(354fa969c46eb24d1ea03026)"));
+	TestLoc(LOCTEXT("CustomById", "{CustomById}"), UTF8TEXTVIEW(R"({"Id":128,"Data":"ERITFBUWFxg="})"));
+	TestLoc(LOCTEXT("CustomByName", "{CustomByName}"), UTF8TEXTVIEW(R"({"Name":"Custom","Data":"GRobHA=="})"));
+
+	// Test an object with a $text field.
+	TestLoc(LOCTEXT("ObjectText", "{ObjectText}"), UTF8TEXTVIEW(R"(X=1;Y=2;Z=3)"));
+
+	// Test an object and an array with nested $text fields.
+	TestLoc(LOCTEXT("ObjectWithNestedText", "{ObjectWithNestedText}"), UTF8TEXTVIEW(R"({"X": 0001, "Y": 0002, "Z": 0003})"));
+	TestLoc(LOCTEXT("ArrayWithNestedText", "{ArrayWithNestedText}"), UTF8TEXTVIEW(R"([0001, 0002, 0003])"));
+
+	// Test accessing sub-object fields.
+	TestLoc(LOCTEXT("ObjectX", "`{{Object/X}, {Object/Y}, {Object/Z}`}"), UTF8TEXTVIEW("{1, 2, 3}"), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ObjectTextX", "{ObjectText/X}"), UTF8TEXTVIEW("1"), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ObjectWithNestedTextX", "{ObjectWithNestedText/X}"), UTF8TEXTVIEW("0001"), {.bAllowSubObjectReferences = true});
+
+#undef LOCTEXT_NAMESPACE
 }
 
 } // UE
