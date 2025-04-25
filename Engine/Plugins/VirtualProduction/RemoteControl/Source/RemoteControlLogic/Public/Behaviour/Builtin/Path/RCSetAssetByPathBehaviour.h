@@ -17,8 +17,8 @@ namespace SetAssetByPathBehaviourHelpers
 {
 	const FString ContentFolder = FString(TEXT("/Game/"));
 	const FString InputToken = FString(TEXT("{INPUT}"));
-	const FName TargetProperty = FName(TEXT("Target Property"));
-	const FName DefaultInput = FName(TEXT("Default Input"));
+	const FName TargetProperty = FName(TEXT("TargetProperty"));
+	const FName DefaultInput = FName(TEXT("DefaultInput"));
 	const FName SetAssetByPathBehaviour = FName(TEXT("Set Asset By Path"));
 }
 
