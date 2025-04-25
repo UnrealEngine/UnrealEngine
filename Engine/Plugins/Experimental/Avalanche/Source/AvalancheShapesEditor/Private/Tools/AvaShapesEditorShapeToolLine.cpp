@@ -63,6 +63,15 @@ void UAvaShapesEditorShapeToolLine::OnRegisterTool(IAvalancheInteractiveToolsMod
 {
 	Super::OnRegisterTool(InAITModule);
 
+	const FShapeFactoryParameters LineFactoryParameters =
+	{
+		.Functor = [](UAvaShapeDynamicMeshBase* InMesh)
+		{
+			UAvaShapeLineDynamicMesh* Line = Cast<UAvaShapeLineDynamicMesh>(InMesh);
+			Line->SetLineWidth(3.f);
+		}
+	};
+
 	FAvaInteractiveToolsToolParameters ToolParameters =
 	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Line,
@@ -74,14 +83,7 @@ void UAvaShapesEditorShapeToolLine::OnRegisterTool(IAvalancheInteractiveToolsMod
 				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolLine>(InEdMode);
 			}),
 		nullptr,
-		CreateFactory<UAvaShapeLineDynamicMesh>(
-			DefaultDim,
-			[](UAvaShapeDynamicMeshBase* InMesh)
-			{
-				UAvaShapeLineDynamicMesh* Line = Cast<UAvaShapeLineDynamicMesh>(InMesh);
-				Line->SetLineWidth(3.f);
-			}
-		)
+		CreateFactory<UAvaShapeLineDynamicMesh>(LineFactoryParameters)
 	};
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));

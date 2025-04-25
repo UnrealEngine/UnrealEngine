@@ -351,7 +351,8 @@ AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClas
 	{
 		FActorLabelUtilities::SetActorLabelUnique(NewActor, *InActorLabelOverride);
 	}
-	else
+	// Actor factory handles actor label
+	else if (!ActorFactory)
 	{
 		FActorLabelUtilities::SetActorLabelUnique(NewActor, NewActor->GetDefaultActorLabel());
 	}

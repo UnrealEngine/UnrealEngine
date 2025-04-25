@@ -14,7 +14,7 @@
 UAvaShapeFactory::UAvaShapeFactory()
 {
 	NewActorClass = AAvaShapeActor::StaticClass();
-	MeshSize = FVector(UAvaShapesEditorShapeToolBase::DefaultDim);
+	MeshSize = UAvaShapesEditorShapeToolBase::DefaultParameters.Size;
 }
 
 void UAvaShapeFactory::SetMeshClass(TSubclassOf<UAvaShapeDynamicMeshBase> InMeshClass)
@@ -30,6 +30,11 @@ void UAvaShapeFactory::SetMeshSize(const FVector& InMeshSize)
 void UAvaShapeFactory::SetMeshFunction(TFunction<void(UAvaShapeDynamicMeshBase*)> InFunction)
 {
 	MeshFunction = InFunction;
+}
+
+void UAvaShapeFactory::SetMeshNameOverride(const TOptional<FString>& InMeshNameOverride)
+{
+	MeshNameOverride = InMeshNameOverride;
 }
 
 bool UAvaShapeFactory::CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg)
@@ -91,7 +96,7 @@ void UAvaShapeFactory::PostSpawnActor(UObject* InAsset, AActor* InNewActor)
 
 	if (AAvaShapeActor* NewShapeActor = Cast<AAvaShapeActor>(InNewActor))
 	{
-		FActorLabelUtilities::RenameExistingActor(NewShapeActor, NewShapeActor->GetDefaultActorLabel(), /** Unique*/true);
+		FActorLabelUtilities::RenameExistingActor(NewShapeActor, MeshNameOverride.Get(NewShapeActor->GetDefaultActorLabel()), /** Unique*/true);
 	}
 }
 
@@ -108,4 +113,17 @@ void UAvaShapeFactory::PostPlaceAsset(TArrayView<const FTypedElementHandle> InHa
 		Attributes.Emplace(TEXT("SubobjectClass"), GetNameSafe(MeshClass));
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MotionDesign.PlaceActor"), Attributes);
 	}
+}
+
+FString UAvaShapeFactory::GetDefaultActorLabel(UObject* InAsset) const
+{
+	if (const UClass* AssetClass = Cast<UClass>(InAsset))
+	{
+		if (const AAvaShapeActor* CDO = AssetClass->GetDefaultObject<AAvaShapeActor>())
+		{
+			return MeshNameOverride.Get(CDO->GetDefaultActorLabel());
+		}
+	}
+
+	return Super::GetDefaultActorLabel(InAsset);
 }

@@ -18,20 +18,27 @@ class UAvaShapesEditorShapeToolBase : public UAvaInteractiveToolsActorToolBase
 public:
 	using UAvaInteractiveToolsActorToolBase::SpawnActor;
 
-	static const FVector DefaultDim;
-	static TFunction<void(UAvaShapeDynamicMeshBase*)> DefaultFunction;
+	struct FShapeFactoryParameters
+	{
+		FVector Size = FVector(100);
+		TFunction<void(UAvaShapeDynamicMeshBase*)> Functor = [](UAvaShapeDynamicMeshBase*){};
+		TOptional<FString> NameOverride;
+	};
+
+	static const FShapeFactoryParameters DefaultParameters;
 
 	UAvaShapesEditorShapeToolBase();
 
 protected:
 	template<typename InMeshClass
 		UE_REQUIRES(std::derived_from<InMeshClass, UAvaShapeDynamicMeshBase>)>
-	static UAvaShapeFactory* CreateFactory(const FVector& InMeshSize = DefaultDim, TFunction<void(UAvaShapeDynamicMeshBase*)> InFunction = DefaultFunction)
+	static UAvaShapeFactory* CreateFactory(const FShapeFactoryParameters& InParameters = DefaultParameters)
 	{
 		UAvaShapeFactory* Factory = CreateActorFactory<UAvaShapeFactory>();
 		Factory->SetMeshClass(InMeshClass::StaticClass());
-		Factory->SetMeshSize(InMeshSize);
-		Factory->SetMeshFunction(InFunction);
+		Factory->SetMeshSize(InParameters.Size);
+		Factory->SetMeshFunction(InParameters.Functor);
+		Factory->SetMeshNameOverride(InParameters.NameOverride);
 		return Factory;
 	}
 
@@ -45,7 +52,6 @@ protected:
 	//~ End UAvaInteractiveToolsToolBase
 
 	virtual void SetShapeSize(AAvaShapeActor* InShapeActor, const FVector2D& InShapeSize) const;
-	virtual FString GetActorNameOverride() const;
 
 	UPROPERTY()
 	TSubclassOf<UAvaShapeDynamicMeshBase> ShapeClass = nullptr;

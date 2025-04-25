@@ -30,7 +30,17 @@ void UAvaShapesEditorShapeToolCone::OnRegisterTool(IAvalancheInteractiveToolsMod
 	};
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(ConeToolParameters));
-	
+
+	const FShapeFactoryParameters CylinderFactoryParameters =
+	{
+		.Functor = [](UAvaShapeDynamicMeshBase* InMesh)
+		{
+			UAvaShapeConeDynamicMesh* Cone = Cast<UAvaShapeConeDynamicMesh>(InMesh);
+			Cone->SetTopRadius(1.f);
+		},
+		.NameOverride = FString("Cylinder"),
+	};
+
 	FAvaInteractiveToolsToolParameters CylinderToolParameters = 
 	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Cylinder,
@@ -42,14 +52,7 @@ void UAvaShapesEditorShapeToolCone::OnRegisterTool(IAvalancheInteractiveToolsMod
 				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolCone>(InEdMode);
 			}),
 		nullptr,
-		CreateFactory<UAvaShapeConeDynamicMesh>(
-		DefaultDim,
-			[](UAvaShapeDynamicMeshBase* InMesh)
-			{
-				UAvaShapeConeDynamicMesh* Cone = Cast<UAvaShapeConeDynamicMesh>(InMesh);
-				Cone->SetTopRadius(1.f);
-			}
-		)
+		CreateFactory<UAvaShapeConeDynamicMesh>(CylinderFactoryParameters)
 	};
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(CylinderToolParameters));

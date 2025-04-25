@@ -11,8 +11,7 @@
 #include "InteractiveToolManager.h"
 #include "ToolContextInterfaces.h"
 
-const FVector UAvaShapesEditorShapeToolBase::DefaultDim = FVector(100);
-TFunction<void(UAvaShapeDynamicMeshBase*)> UAvaShapesEditorShapeToolBase::DefaultFunction = [](UAvaShapeDynamicMeshBase*){};
+const UAvaShapesEditorShapeToolBase::FShapeFactoryParameters UAvaShapesEditorShapeToolBase::DefaultParameters = FShapeFactoryParameters();
 
 UAvaShapesEditorShapeToolBase::UAvaShapesEditorShapeToolBase()
 {
@@ -37,16 +36,6 @@ void UAvaShapesEditorShapeToolBase::OnActorSpawned(AActor* InActor)
 	{
 		SetToolkitSettingsObject(ShapeActor->GetDynamicMesh());
 	}
-}
-
-FString UAvaShapesEditorShapeToolBase::GetActorNameOverride() const
-{
-	if (const UAvaShapeDynamicMeshBase* DefaultObject = ShapeClass.GetDefaultObject())
-	{
-		return DefaultObject->GetMeshName();
-	}
-
-	return "";
 }
 
 void UAvaShapesEditorShapeToolBase::SetShapeSize(AAvaShapeActor* InShapeActor, const FVector2D& InShapeSize) const

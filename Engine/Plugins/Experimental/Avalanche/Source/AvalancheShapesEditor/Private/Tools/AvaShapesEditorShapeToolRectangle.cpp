@@ -17,6 +17,15 @@ void UAvaShapesEditorShapeToolRectangle::OnRegisterTool(IAvalancheInteractiveToo
 {
 	Super::OnRegisterTool(InAITModule);
 
+	FShapeFactoryParameters RectangleFactoryParameters =
+	{
+		.Size = FVector(0, 160, 90),
+		.Functor = [](UAvaShapeDynamicMeshBase* InMesh)
+		{
+			InMesh->SetMaterialUVMode(UAvaShapeDynamicMeshBase::MESH_INDEX_PRIMARY, EAvaShapeUVMode::Stretch);
+		}
+	};
+
 	FAvaInteractiveToolsToolParameters RectangleToolParameters = 
 	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Rectangle,
@@ -28,16 +37,15 @@ void UAvaShapesEditorShapeToolRectangle::OnRegisterTool(IAvalancheInteractiveToo
 				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolRectangle>(InEdMode);
 			}),
 		nullptr,
-		CreateFactory<UAvaShapeRectangleDynamicMesh>(
-			FVector(0, 160, 90),
-			[](UAvaShapeDynamicMeshBase* InMesh)
-			{
-				InMesh->SetMaterialUVMode(UAvaShapeDynamicMeshBase::MESH_INDEX_PRIMARY, EAvaShapeUVMode::Stretch);
-			}
-		)
+		CreateFactory<UAvaShapeRectangleDynamicMesh>(RectangleFactoryParameters)
 	};
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(RectangleToolParameters));
+
+	FShapeFactoryParameters SquareFactoryParameters =
+	{
+		.NameOverride = FString("Square")
+	};
 
 	FAvaInteractiveToolsToolParameters SquareToolParameters = 
 	{
@@ -50,7 +58,7 @@ void UAvaShapesEditorShapeToolRectangle::OnRegisterTool(IAvalancheInteractiveToo
 				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolRectangle>(InEdMode);
 			}),
 		nullptr,
-		CreateFactory<UAvaShapeRectangleDynamicMesh>()
+		CreateFactory<UAvaShapeRectangleDynamicMesh>(SquareFactoryParameters)
 	};
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(SquareToolParameters));
