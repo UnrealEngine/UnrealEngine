@@ -242,12 +242,21 @@ namespace Private
 	};
 }
 
+void UAssetThumbnailWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	DataStorageUi.RegisterWidgetPurpose(
+	UE::Editor::DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "Thumbnail", NAME_None,
+		UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
+		LOCTEXT("CBThumbnailPurpose", "Specific purpose display thumbnails in the CB.")));
+}
+
+
 void UAssetThumbnailWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
-	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+                                                              UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetThumbnailWidgetConstructor>(
-		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "Thumbnail", NAME_None).GeneratePurposeID()),
 		TColumn<FAssetTag>() || TColumn<FFolderTag>());
 }
 

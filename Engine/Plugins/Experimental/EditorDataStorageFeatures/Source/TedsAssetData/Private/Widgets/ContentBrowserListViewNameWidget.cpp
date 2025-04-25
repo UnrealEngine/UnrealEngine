@@ -83,14 +83,23 @@ TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(U
 		};
 
 		// TODO: Arguments need to be developed further to customize the Thumbnail Config if needed
-		TArray<TWeakObjectPtr<const UScriptStruct>> ThumbnailColumns = GetThumbnailColumns();
 		UE::Editor::DataStorage::FMetaData ThumbnailMeta;
 		ThumbnailMeta.AddOrSetMutableData(TedsAssetDataHelper::MetaDataNames::GetThumbnailStatusMetaDataName(), true);
 		ThumbnailMeta.AddOrSetMutableData(TedsAssetDataHelper::MetaDataNames::GetThumbnailFadeInMetaDataName(), true);
 		ThumbnailMeta.AddOrSetMutableData(TedsAssetDataHelper::MetaDataNames::GetThumbnailHintTextMetaDataName(), false);
 		// TODO: use our own OnMouseEnter/Leave for setting the realtime flag, also check CB Setting
 		ThumbnailMeta.AddOrSetMutableData(TedsAssetDataHelper::MetaDataNames::GetThumbnailRealTimeOnHoveredMetaDataName(), false);
-		DataStorageUi->CreateWidgetConstructors(DataStorageUi->FindPurpose(DataStorageUi->GetGeneralWidgetPurposeID()), IUiProvider::EMatchApproach::ExactMatch, ThumbnailColumns, Arguments, AssignThumbnailWidgetToColumn);
+		
+		// List all columns on the row so the thumbnail widget can be override based on longest match on the current row
+		TArray<TWeakObjectPtr<const UScriptStruct>> ThumbnailColumns;
+		DataStorage->ListColumns(TargetRow, [&ThumbnailColumns](const UScriptStruct& ColumnType)
+			{
+				ThumbnailColumns.Emplace(&ColumnType);
+				return true;
+			});
+
+		const IUiProvider::FPurposeID ThumbnailPurposeID = IUiProvider::FPurposeInfo("ContentBrowser", "Thumbnail", NAME_None).GeneratePurposeID();
+		DataStorageUi->CreateWidgetConstructors(DataStorageUi->FindPurpose(ThumbnailPurposeID), IUiProvider::EMatchApproach::LongestMatch, ThumbnailColumns, Arguments, AssignThumbnailWidgetToColumn);
 
 		TArray<TWeakObjectPtr<const UScriptStruct>> LabelColumns = GetLabelColumns();
 
@@ -167,12 +176,6 @@ TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(U
 	}
 
 	return SNullWidget::NullWidget;
-}
-
-TArray<TWeakObjectPtr<const UScriptStruct>> FContentBrowserListViewNameWidgetConstructor::GetThumbnailColumns()
-{
-	static TArray<TWeakObjectPtr<const UScriptStruct>> ThumbnailColumns({ TWeakObjectPtr(FAssetTag::StaticStruct()), TWeakObjectPtr(FFolderTag::StaticStruct()) });
-	return ThumbnailColumns;
 }
 
 TArray<TWeakObjectPtr<const UScriptStruct>> FContentBrowserListViewNameWidgetConstructor::GetLabelColumns()

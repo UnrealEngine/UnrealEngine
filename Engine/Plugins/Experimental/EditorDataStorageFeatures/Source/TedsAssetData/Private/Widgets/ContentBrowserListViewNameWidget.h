@@ -50,6 +50,5 @@ public:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
 private:
-	TArray<TWeakObjectPtr<const UScriptStruct>> GetThumbnailColumns();
 	TArray<TWeakObjectPtr<const UScriptStruct>> GetLabelColumns();
 };

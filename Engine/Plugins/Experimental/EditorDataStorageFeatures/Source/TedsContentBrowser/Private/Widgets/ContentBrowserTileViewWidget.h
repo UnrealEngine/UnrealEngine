@@ -106,9 +106,6 @@ private:
 	/** Create the item type widget through TEDS */
 	TSharedPtr<SWidget> CreateItemTypeWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutItemTypeWidgetRowHandle) const;
 
-	/** Get the Thumbnail columns */
-	TArray<TWeakObjectPtr<const UScriptStruct>> GetThumbnailColumns() const;
-	
 	/** Get the ItemType columns */
 	TArray<TWeakObjectPtr<const UScriptStruct>> GetItemTypeColumns() const;
 };

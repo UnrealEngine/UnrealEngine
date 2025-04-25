@@ -19,6 +19,7 @@ class UAssetThumbnailWidgetFactory : public UEditorDataStorageFactory
 public:
 	virtual ~UAssetThumbnailWidgetFactory() override = default;
 
+	TEDSASSETDATA_API virtual void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 	TEDSASSETDATA_API virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
