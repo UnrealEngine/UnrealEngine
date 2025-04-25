@@ -11,6 +11,7 @@
 #include "MetaHumanBatchOperation.h"
 #include "Sound/SoundWave.h"
 #include "MetaHumanPerformance.h"
+#include "Engine/Blueprint.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanBatchMenuExtensions"
 
@@ -140,7 +141,15 @@ namespace MetaHumanBatchMenuExtension
 		// Create dialog to select processing settings
 		UMetaHumanSpeechToPerformance* SpeechProcessingSettings = GetMutableDefault<UMetaHumanSpeechToPerformance>();
 		SpeechProcessingSettings->VisualizationMesh = GetFaceArchetypeSkeleton();
-		TSharedRef<SMetaHumanSpeechToAnimProcessingSettings> SpeechToAnimSettingsDialog = SNew(SMetaHumanSpeechToAnimProcessingSettings).Settings(SpeechProcessingSettings);
+
+		TAttribute<bool> CanExportConditional = TAttribute<bool>::CreateLambda(
+			[SpeechProcessingSettings]()
+			{
+				bool bCanExport = !SpeechProcessingSettings->VisualizationMesh.IsNull();
+				return bCanExport;
+			}
+		);
+		TSharedRef<SMetaHumanSpeechToAnimProcessingSettings> SpeechToAnimSettingsDialog = SNew(SMetaHumanSpeechToAnimProcessingSettings).Settings(SpeechProcessingSettings).CanProcessConditional(CanExportConditional);;
 		if (SpeechToAnimSettingsDialog->ShowModel() == EAppReturnType::Cancel)
 		{
 			return;
@@ -151,6 +160,9 @@ namespace MetaHumanBatchMenuExtension
 		BatchContext.AudioChannelIndex = SpeechProcessingSettings->ProcessingSettings.AudioChannelIndex;
 		BatchContext.TargetSkeletonOrSkeletalMesh = SpeechProcessingSettings->VisualizationMesh;
 		BatchContext.bOverrideAssets = SpeechProcessingSettings->bOverwriteAssets;
+		BatchContext.AudioDrivenAnimationOutputControls = SpeechProcessingSettings->ProcessingSettings.OutputControls;
+		BatchContext.AudioDrivenAnimationSolveOverrides = SpeechProcessingSettings->ProcessingSettings.SolveOverrides;
+		BatchContext.bEnableHeadMovement = SpeechProcessingSettings->ProcessingSettings.bEnableHeadMovement;
 
 		// Run batch operation
 		const TStrongObjectPtr<UMetaHumanBatchOperation> BatchOperation(NewObject<UMetaHumanBatchOperation>());
@@ -173,7 +185,13 @@ namespace MetaHumanBatchMenuExtension
 		// Create dialog to select processing settings
 		UMetaHumanExportAnimSequenceSettings* ExportAnimSequenceSettings = GetMutableDefault<UMetaHumanExportAnimSequenceSettings>();
 		ExportAnimSequenceSettings->ExportSettings.TargetSkeletonOrSkeletalMesh = GetFaceArchetypeSkeleton();
-		TAttribute<bool> CanExportConditional = TAttribute<bool>::CreateLambda([ExportAnimSequenceSettings]{ return ExportAnimSequenceSettings->ExportSettings.TargetSkeletonOrSkeletalMesh != nullptr; });
+		TAttribute<bool> CanExportConditional = TAttribute<bool>::CreateLambda(
+			[ExportAnimSequenceSettings]()
+			{
+				bool bCanExport = !ExportAnimSequenceSettings->ExportSettings.TargetSkeletonOrSkeletalMesh.IsNull();
+				return bCanExport;
+			}
+		);
 		TSharedRef<SMetaHumanSpeechToAnimProcessingSettings> SpeechToAnimSettingsDialog = SNew(SMetaHumanSpeechToAnimProcessingSettings).Settings(ExportAnimSequenceSettings).CanProcessConditional(CanExportConditional);
 		if (SpeechToAnimSettingsDialog->ShowModel() == EAppReturnType::Cancel)
 		{
@@ -203,7 +221,15 @@ namespace MetaHumanBatchMenuExtension
 
 		// Create dialog to select processing settings
 		UMetaHumanExportLevelSequenceSettings* ExportLevelSequenceSettings = GetMutableDefault<UMetaHumanExportLevelSequenceSettings>();
-		TAttribute<bool> CanExportConditional = TAttribute<bool>::CreateLambda([ExportLevelSequenceSettings]{ return ExportLevelSequenceSettings->ExportSettings.bExportAudioTrack || ExportLevelSequenceSettings->ExportSettings.bExportCamera || ExportLevelSequenceSettings->ExportSettings.TargetMetaHumanClass != nullptr; });
+		TAttribute<bool> CanExportConditional = TAttribute<bool>::CreateLambda(
+			[ExportLevelSequenceSettings]()
+			{
+				const bool bTargetMetaHumanIsSet = !ExportLevelSequenceSettings->ExportSettings.TargetMetaHumanClass.IsNull();
+				const bool bWillExportAudioTrackOrCamera = ExportLevelSequenceSettings->ExportSettings.bExportAudioTrack || ExportLevelSequenceSettings->ExportSettings.bExportCamera;
+				const bool bCanProcess = bTargetMetaHumanIsSet && bWillExportAudioTrackOrCamera;
+				return bCanProcess;
+			}
+		);
 		TSharedRef<SMetaHumanSpeechToAnimProcessingSettings> SpeechToAnimSettingsDialog = SNew(SMetaHumanSpeechToAnimProcessingSettings).Settings(ExportLevelSequenceSettings).CanProcessConditional(CanExportConditional);
 		if (SpeechToAnimSettingsDialog->ShowModel() == EAppReturnType::Cancel)
 		{
@@ -250,6 +276,9 @@ namespace MetaHumanBatchMenuExtension
 		BatchContext.TargetSkeletonOrSkeletalMesh = SpeechToAnimSequenceProcessingSettings->ExportSettings.TargetSkeletonOrSkeletalMesh;
 		BatchContext.CurveInterpolation = SpeechToAnimSequenceProcessingSettings->ExportSettings.CurveInterpolation;
 		BatchContext.bOverrideAssets = SpeechToAnimSequenceProcessingSettings->ExportSettings.bOverwriteAssets;
+		BatchContext.AudioDrivenAnimationSolveOverrides = SpeechToAnimSequenceProcessingSettings->ProcessingSettings.SolveOverrides;
+		BatchContext.AudioDrivenAnimationOutputControls = SpeechToAnimSequenceProcessingSettings->ProcessingSettings.OutputControls;
+		BatchContext.bEnableHeadMovement = SpeechToAnimSequenceProcessingSettings->ProcessingSettings.bEnableHeadMovement;
 
 		// Run batch operation
 		const TStrongObjectPtr<UMetaHumanBatchOperation> BatchOperation(NewObject<UMetaHumanBatchOperation>());
@@ -271,7 +300,15 @@ namespace MetaHumanBatchMenuExtension
 
 		// Create dialog to select processing settings
 		UMetaHumanSpeechToLevelSequenceSettings* SpeechToLevelSequenceSettings = GetMutableDefault<UMetaHumanSpeechToLevelSequenceSettings>();
-		TAttribute<bool> CanExportConditional = TAttribute<bool>::CreateLambda([SpeechToLevelSequenceSettings]{ return SpeechToLevelSequenceSettings->ExportSettings.bExportAudioTrack || SpeechToLevelSequenceSettings->ExportSettings.bExportCamera || SpeechToLevelSequenceSettings->ExportSettings.TargetMetaHumanClass != nullptr; });
+		TAttribute<bool> CanExportConditional = TAttribute<bool>::CreateLambda(
+			[SpeechToLevelSequenceSettings]()
+			{
+				const bool bTargetMetaHumanIsSet = !SpeechToLevelSequenceSettings->ExportSettings.TargetMetaHumanClass.IsNull();
+				const bool bWillExportAudioTrackOrCamera = SpeechToLevelSequenceSettings->ExportSettings.bExportAudioTrack || SpeechToLevelSequenceSettings->ExportSettings.bExportCamera;
+				const bool bCanProcess = bTargetMetaHumanIsSet && bWillExportAudioTrackOrCamera;
+				return bCanProcess;
+			}
+		);
 		TSharedRef<SMetaHumanSpeechToAnimProcessingSettings> SpeechToAnimSettingsDialog = SNew(SMetaHumanSpeechToAnimProcessingSettings).Settings(SpeechToLevelSequenceSettings).CanProcessConditional(CanExportConditional);
 		if (SpeechToAnimSettingsDialog->ShowModel() == EAppReturnType::Cancel)
 		{
@@ -286,6 +323,9 @@ namespace MetaHumanBatchMenuExtension
 		BatchContext.bExportCamera  = SpeechToLevelSequenceSettings->ExportSettings.bExportCamera;
 		BatchContext.bExportAudioTrack = SpeechToLevelSequenceSettings->ExportSettings.bExportAudioTrack;
 		BatchContext.bOverrideAssets = SpeechToLevelSequenceSettings->ExportSettings.bOverwriteAssets;
+		BatchContext.AudioDrivenAnimationSolveOverrides = SpeechToLevelSequenceSettings->ProcessingSettings.SolveOverrides;
+		BatchContext.AudioDrivenAnimationOutputControls = SpeechToLevelSequenceSettings->ProcessingSettings.OutputControls;
+		BatchContext.bEnableHeadMovement = SpeechToLevelSequenceSettings->ProcessingSettings.bEnableHeadMovement;
 
 		// Run batch operation
 		const TStrongObjectPtr<UMetaHumanBatchOperation> BatchOperation(NewObject<UMetaHumanBatchOperation>());

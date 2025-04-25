@@ -46,7 +46,8 @@ public class MetaHumanBatchProcessor : ModuleRules
 			"MetaHumanPipelineCore",
 			"MetaHumanPipeline",
 			"MetaHumanCoreTech",
-			"MetaHumanCoreTechLib"
+			"MetaHumanCoreTechLib",
+			"MetaHumanSpeech2Face"
 		});
 
 		if (Target.bBuildEditor == true)
