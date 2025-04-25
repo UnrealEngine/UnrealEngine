@@ -105,25 +105,64 @@ public:
 		const TMap<FName, float>& InMorphTargetWeights = {}
 		);
 
-	/** Returns a Morph Target deltas extracted from the deformed mesh
+	/** Returns a mesh in the pose given by the component-space transforms passed in. The list of transforms should match exactly
+	 *  the list of bones stored on the mesh. If not, the function fails and returns \c false.
+	 *  If there are no skin weights on the mesh, or the named skin weight profile doesn't exist, the function also returns \c false.
+	 *  if bInWriteBonePose is true, the resulting bones on the mesh will have their bone-space transforms updated so that the same mesh can be re-posed as needed.
+	 *  @param InOutTargetMesh rest pose mesh to be deformed in place
+	 *  @param InComponentSpaceTransforms The component space transforms used to move the mesh joints for deforming, using linear-blend skinning.
+	 *  @param InSkinWeightProfile The skin weight profile to use as the source of skin weights for the deformation.
+	 *  @param InMorphTargetWeights Optional morph target weights to apply. Any morph target that doesn't exist is ignored.
+	 *  @param bInWriteBonePose whether to write the current bone pose into the mesh description.
+	 *  @return \c true if the operation succeeded.
+	 */
+	static SKELETALMESHDESCRIPTION_API bool GetPosedMeshInPlace(
+		FMeshDescription& InOutTargetMesh,
+		TConstArrayView<FTransform> InComponentSpaceTransforms,
+		const FName InSkinWeightProfile = NAME_None,
+		const TMap<FName, float>& InMorphTargetWeights = {},
+		bool bInWriteBonePose = false
+		);
+
+	/** Returns the unposed version of the provided posed mesh
 	 *  
-	 *  @param InPoseMesh Deformed mesh
-	 *  @param InRefMesh Ref pose mesh
+	 *  @param InPosedMesh The posed mesh,
+	 *  @param InRefMesh Ref mesh containing morph target deltas of existing morphs
 	 *  @param RefBoneTransforms Ref component space bone transforms
-	 *  @param OutTargetMesh Extracted morph target deltas 
+	 *  @param OutUnposedMesh The mesh with pose reset to reference
 	 *  @param InComponentSpaceTransforms Current component space bone transforms
 	 *  @param InSkinWeightProfile The skin weight profile to use as the source of skin weights for the deformation.
 	 *  @param InMorphTargetWeights Active morph target weights producing the fully deformed mesh. Don't include the weight of the morph target you want to extract
 	 *  @return \c true if the operation succeeded.
 	 */
-	static SKELETALMESHDESCRIPTION_API bool GetMorphTargetDeltasFromPosedMesh(
-		const FMeshDescription& InPoseMesh,
+	static SKELETALMESHDESCRIPTION_API bool GetUnposedMesh(
+		const FMeshDescription& InPosedMesh,
 		const FMeshDescription& InRefMesh,
 		TArray<FTransform>& RefBoneTransforms,
-		FMeshDescription& OutTargetMesh,
+		FMeshDescription& OutUnposedMesh,
 		TConstArrayView<FTransform> InComponentSpaceTransforms,
 		const FName InSkinWeightProfile,
 		const TMap<FName, float>& InMorphTargetWeights
+		);
+
+	/** Returns the unposed version of the provided posed mesh
+	 *  
+	 *  @param InOutTargetMesh input is the posed mesh, output is the mesh reset to ref pose
+	 *  @param InRefMesh Ref mesh containing morph target deltas of existing morphs
+	 *  @param RefBoneTransforms Ref component space bone transforms
+	 *  @param InComponentSpaceTransforms Current component space bone transforms
+	 *  @param InSkinWeightProfile The skin weight profile to use as the source of skin weights for the deformation.
+	 *  @param InMorphTargetWeights Active morph target weights producing the fully deformed mesh. Don't include the weight of the morph target you want to extract
+	 *  @return \c true if the operation succeeded.
+	 */
+	static SKELETALMESHDESCRIPTION_API bool GetUnposedMeshInPlace(
+		FMeshDescription& InOutTargetMesh,
+		const FMeshDescription& InRefMesh,
+		TArray<FTransform>& RefBoneTransforms,
+		TConstArrayView<FTransform> InComponentSpaceTransforms,
+		const FName InSkinWeightProfile,
+		const TMap<FName, float>& InMorphTargetWeights,
+		bool bInWriteBonePose = false
 		);
 
 	/**
