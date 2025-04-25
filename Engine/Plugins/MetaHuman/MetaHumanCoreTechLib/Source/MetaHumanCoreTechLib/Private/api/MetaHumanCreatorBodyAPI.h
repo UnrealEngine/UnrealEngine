@@ -134,6 +134,8 @@ public:
         bool fitSkeleton{false};
         //! whether to fit the scale
         bool fitRigidAndScale{false};
+        //! option to snap result to floor plane
+        bool snapToFloor{false};
     };
 
     TITAN_API bool FitToTarget(State& state,
@@ -190,7 +192,6 @@ public:
 
     bool ShowLegacy() const;
     void SetShowLegacy(bool bInShowLegacy);
-
 
 private:
     State();

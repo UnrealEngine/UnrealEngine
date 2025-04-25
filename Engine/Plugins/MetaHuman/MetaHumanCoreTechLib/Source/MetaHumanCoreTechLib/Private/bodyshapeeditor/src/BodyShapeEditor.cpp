@@ -24,10 +24,12 @@
 #include <carbon/common/Defs.h>
 #include <nls/Context.h>
 #include <nls/Cost.h>
+#include <nrr/deformation_models/DeformationModelVertex.h>
 #include <nls/geometry/EulerAngles.h>
 #include <nls/geometry/Procrustes.h>
 #include <nls/geometry/Quaternion.h>
 #include <nls/BoundedVectorVariable.h>
+#include <nls/solver/GaussNewtonSolver.h>
 #include <nls/DiffData.h>
 #include <nls/math/Math.h>
 #include <nls/math/ParallelBLAS.h>
@@ -201,6 +203,7 @@ struct BodyShapeEditor::State::Private
     std::vector<std::pair<int, float>> TargetMeasurements;
     bool UseSymmetry = true;
     float SemanticWeight = 10.0f;
+    bool FloorOffsetApplied = true;
 
     // tmp
     //! gui controls prior (e.g. from blending or from template2MH)
@@ -221,6 +224,8 @@ void BodyShapeEditor::State::SetSymmetry(const bool sym) { m->UseSymmetry = sym;
 bool BodyShapeEditor::State::GetSymmetric() const { return m->UseSymmetry; }
 float BodyShapeEditor::State::GetSemanticWeight() { return m->SemanticWeight; }
 void BodyShapeEditor::State::SetSemanticWeight(float weight) { m->SemanticWeight = weight; }
+
+bool BodyShapeEditor::State::GetApplyFloorOffset() const { return m->FloorOffsetApplied; }
 
 float BodyShapeEditor::State::VertexDeltaScale() const { return m->VertexDeltaScale; }
 void BodyShapeEditor::State::SetVertexDeltaScale(float VertexDeltaScale) { m->VertexDeltaScale = VertexDeltaScale; }
@@ -484,10 +489,10 @@ void BodyShapeEditor::UpdateState(State& State, const Eigen::VectorXf& Pose) con
 void BodyShapeEditor::UpdateState(State& State) const
 {
     State.m->RawControls = m->rigLogic->EvaluateRawControls(State.m->GuiControls).Value();
-    EvaluateState(State);
+    EvaluateState(State, /*applyFloorOffset=*/ true);
 }
 
-void BodyShapeEditor::EvaluateState(State& State) const
+void BodyShapeEditor::EvaluateState(State& State, bool applyFloorOffset) const
 {
     Eigen::Matrix3Xf vertices;
     if (State.m->RawControls(m->rawPoseIndices).squaredNorm() > 0)
@@ -550,22 +555,26 @@ void BodyShapeEditor::EvaluateState(State& State) const
         }
     }
 
-    // get floor position (using index or lowest vertex in the mesh) and move vertices and joints
-    float floorOffset = 0;
-    if (m->floorIndex >= 0)
+    State.m->FloorOffsetApplied = applyFloorOffset;
+    if (applyFloorOffset)
     {
-        floorOffset = vertices.row(1)[m->floorIndex];
-    }
-    else
-    {
-        floorOffset = vertices.row(1).minCoeff();
-    }
-    vertices.row(1).array() -= floorOffset;
+        // get floor position (using index or lowest vertex in the mesh) and move vertices and joints
+        float floorOffset = 0;
+        if (m->floorIndex >= 0)
+        {
+            floorOffset = vertices.row(1)[m->floorIndex];
+        }
+        else
+        {
+            floorOffset = vertices.row(1).minCoeff();
+        }
+        vertices.row(1).array() -= floorOffset;
 
-    Eigen::Vector3f offsetTranslation(0.0f, floorOffset, 0.0f);
-    for (int i = 0; i < (int)State.m->JointBindMatrices.size(); i++)
-    {
-        State.m->JointBindMatrices[i].translation() -= offsetTranslation;
+        Eigen::Vector3f offsetTranslation(0.0f, floorOffset, 0.0f);
+        for (int i = 0; i < (int)State.m->JointBindMatrices.size(); i++)
+        {
+            State.m->JointBindMatrices[i].translation() -= offsetTranslation;
+        }
     }
 
     // make sure the rig meshes have the right triangulation
@@ -705,7 +714,12 @@ void BodyShapeEditor::SolveForTemplateMesh(Eigen::VectorXf& InOutResult,
         }
     }
 
-    controlsToFit = FindMissing(static_cast<int>(m->rawLocalIndices.size()), fixedControls);
+    controlsToFit = FindMissing(static_cast<int>(InOutResult.size()), fixedControls);
+    if (controlsToFit.empty())
+    {
+        LOG_WARNING("No parameters to fit. Skipping FitToTarget.");
+        return;
+    }
 
     const Eigen::VectorXf fixedResult = InOutResult(fixedControls);
 
@@ -733,14 +747,12 @@ void BodyShapeEditor::SolveForTemplateMesh(Eigen::VectorXf& InOutResult,
 
     for (int i = 0; i < (int)InJoints.cols(); ++i)
     {
-        evaluationIndices[3 * (int)InVertices.cols() + 3 * i + 0] = 3 * ((InVertices.cols() > 0 ? (int)m->identityVertexEvaluationMatrix.rows() : 0) + i) + 0;
-        evaluationIndices[3 * (int)InVertices.cols() + 3 * i + 1] = 3 * ((InVertices.cols() > 0 ? (int)m->identityVertexEvaluationMatrix.rows() : 0) + i) + 1;
-        evaluationIndices[3 * (int)InVertices.cols() + 3 * i + 2] = 3 * ((InVertices.cols() > 0 ? (int)m->identityVertexEvaluationMatrix.rows() : 0) + i) + 2;
+        evaluationIndices[3 * (int)InVertices.cols() + 3 * i + 0] = ((InVertices.cols() > 0 ? (int)m->identityVertexEvaluationMatrix.rows() : 0) + i) + 0;
+        evaluationIndices[3 * (int)InVertices.cols() + 3 * i + 1] = ((InVertices.cols() > 0 ? (int)m->identityVertexEvaluationMatrix.rows() : 0) + i) + 1;
+        evaluationIndices[3 * (int)InVertices.cols() + 3 * i + 2] = ((InVertices.cols() > 0 ? (int)m->identityVertexEvaluationMatrix.rows() : 0) + i) + 2;
     }
 
-    const auto& evaluationMatrix = identityEvaluationMatrix(evaluationIndices, controlsToFit);
-    const auto& fixedControlsMatrix = identityEvaluationMatrix(evaluationIndices, fixedControls);
-
+    const Eigen::MatrixXf& A = identityEvaluationMatrix(evaluationIndices, controlsToFit);
     Eigen::Matrix3Xf target = Eigen::Matrix3Xf::Zero(3, InJoints.cols() + InVertices.cols());
     Eigen::Matrix3Xf meanVertices = Eigen::Matrix3Xf::Zero(3, InJoints.cols() + InVertices.cols());
     if (InVertices.cols() > 0)
@@ -794,9 +806,12 @@ void BodyShapeEditor::SolveForTemplateMesh(Eigen::VectorXf& InOutResult,
     //    const Eigen::VectorXf x = (A.transpose() * A + fitToTargetOptions.regularization * I).llt().solve(A.transpose() * B);
     //    InOutResult(controlsToFit) = x.head(controlsToFit.size());
     //}
-
-    const Eigen::VectorXf B = (target.reshaped() - meanVertices.reshaped()) - fixedControlsMatrix * fixedResult;
-    const Eigen::MatrixXf& A = evaluationMatrix;
+    Eigen::VectorXf B = (target.reshaped() - meanVertices.reshaped());
+    if (!fixedControls.empty())
+    {
+        const Eigen::MatrixXf& fixedControlsMatrix = identityEvaluationMatrix(evaluationIndices, fixedControls);
+        B -= fixedControlsMatrix * fixedResult.transpose();
+    }
 
     Eigen::MatrixXf I = Eigen::MatrixXf::Zero(A.cols(), A.cols());
     I.topLeftCorner(controlsToFit.size(), controlsToFit.size()) = Eigen::MatrixXf::Identity(controlsToFit.size(), controlsToFit.size());
@@ -1925,16 +1940,43 @@ void BodyShapeEditor::FitToTarget(State& State,
 
     Eigen::VectorXf resultVerticesVector = m->rigGeometry->GetMesh(0).Vertices().reshaped() + m->identityVertexEvaluationMatrix * State.m->RawControls;
     Eigen::Matrix3Xf resultVertices = Eigen::Map<Eigen::Matrix3Xf>(resultVerticesVector.data(), 3, m->rigGeometry->GetMesh(0).NumVertices());
+    const Eigen::Matrix3Xf transformedTargets = transform.Transform(scale * InVertices);
 
-    State.m->VertexDeltas = Eigen::Matrix3Xf::Zero(3, resultVertices.cols());
-    State.m->VertexDeltas(Eigen::all, mapping) = transform.Transform(scale * InVertices) - resultVertices(Eigen::all, mapping);
-    for (int l = 1; l < (int)m->neckSeamIndices.size(); ++l)
+    if ((int)InVertices.cols() != (int)(m->rigGeometry->GetMesh(0).NumVertices()))
     {
-        for (int v = 0; v < (int)m->neckSeamIndices[l].size(); ++v)
+        Eigen::Matrix<float, 3, -1> transformedScatteredTargets = ScatterCol(transformedTargets, mapping, m->rigGeometry->GetMesh(0).NumVertices());
+        DeformationModelVertex<float> defModelVertex;
+        defModelVertex.SetMeshTopology(m->rigGeometry->GetMesh(0));
+        defModelVertex.SetRestVertices(resultVertices);
+        defModelVertex.MakeVerticesConstant(mapping);
+
+        Eigen::Matrix3Xf offsets = Eigen::Matrix3Xf::Zero(3, m->rigGeometry->GetMesh(0).NumVertices());
+        offsets(Eigen::all, mapping) = transformedScatteredTargets(Eigen::all, mapping) - resultVertices(Eigen::all, mapping);
+        defModelVertex.SetVertexOffsets(offsets);
+
+        std::function<DiffData<float>(Context<float>*)> evaluationFunction = [&](Context<float>* context)
+            {
+                Cost<float> cost;
+                cost.Add(defModelVertex.EvaluateModelConstraints(context));
+                return cost.CostToDiffData();
+            };
+
+        GaussNewtonSolver<float> solver;
+        const float startEnergy = evaluationFunction(nullptr).Value().squaredNorm();
+        if (solver.Solve(evaluationFunction, 3))
         {
-            int resId = ClosestIndex(m->neckSeamIndices[l][v], m->neckSeamIndices[l - 1], m->rigGeometry->GetMesh(0).Vertices());
-            State.m->VertexDeltas.col(m->neckSeamIndices[l][v]) = 0.5 * State.m->VertexDeltas.col(resId);
+            const float finalEnergy = evaluationFunction(nullptr).Value().squaredNorm();
+            LOG_INFO("energy changed from {} to {}", startEnergy, finalEnergy);
         }
+        else
+        {
+            LOG_ERROR("could not solve optimization problem");
+        }
+        State.m->VertexDeltas = defModelVertex.DeformedVertices() - resultVertices;
+    }
+    else
+    {
+        State.m->VertexDeltas = transformedTargets - resultVertices;
     }
 
     if (InJoints.cols() > 0)
@@ -1952,7 +1994,7 @@ void BodyShapeEditor::FitToTarget(State& State,
 
     UpdateGuiFromRawControls(State);
     State.m->GuiControlsPrior = State.m->GuiControls;
-    EvaluateState(State);
+    EvaluateState(State, options.snapToFloor);
 }
 
 void BodyShapeEditor::SetCustomGeometryToState(State& State, std::shared_ptr<const BodyGeometry<float>> Geometry, bool Fit)
@@ -1999,7 +2041,7 @@ void BodyShapeEditor::SetCustomGeometryToState(State& State, std::shared_ptr<con
 
         UpdateGuiFromRawControls(State);
         State.m->GuiControlsPrior = State.m->GuiControls;
-        EvaluateState(State);
+        EvaluateState(State, /*applyFloorOffset=*/true);
     }
     else
     {
@@ -2110,7 +2152,7 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
     }
 
     UpdateGuiFromRawControls(state);
-    EvaluateState(state);
+    EvaluateState(state, /*applyFloorOffset=*/ true);
     state.m->GuiControlsPrior = state.m->GuiControls;
     state.m->TargetMeasurements.clear();
     for (size_t i = 0; i < state.m->Constraints.size(); ++i)

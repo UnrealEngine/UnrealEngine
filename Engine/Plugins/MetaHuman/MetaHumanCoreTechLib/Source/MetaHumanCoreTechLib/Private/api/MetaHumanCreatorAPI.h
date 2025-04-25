@@ -209,15 +209,46 @@ public:
 
     bool HasGizmo(int GizmoIndex) const;
 
+    struct TranslateGizmoOptions {
+        bool bSymmetric{true};
+        bool bEnforceBounds{true};
+        float BBoxSoftBound{0.2f};
+        float BBoxReduction{0.2f};
+    };
     bool TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3], bool bInSymmetric);
+    bool TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3], const TranslateGizmoOptions& InTranslateGizmoOptions);
 
+    struct GizmoPositionOptions {
+        bool bSymmetric{true};
+        bool bEnforceBounds{true};
+        float BBoxReduction{0.2f};
+    };
+    bool SetGizmoPosition(int InGizmoIndex, const float InPosition[3], const GizmoPositionOptions& InGizmoPositionOptions);
+    bool GetGizmoPosition(int InGizmoIndex, float OutPosition[3]) const;
+    /**
+     * Get the bounds of the gizmo
+     * @param [in] InBBoxReduction      How much to reduce the bounding box ratio.
+     * @param [in] bInExpandToCurrent   Whether to expand the bounds to include the current gizmo position
+     */
+    bool GetGizmoPositionBounds(int InGizmoIndex, float OutMinPosition[3], float OutMaxPosition[3], float InBBoxReduction, bool bInExpandToCurrent) const;
+
+    struct GizmoRotationOptions {
+        bool bSymmetric{true};
+        bool bEnforceBounds{true};
+    };
     bool SetGizmoRotation(int GizmoIndex, const float Eulers[3], bool bInSymmetric);
-
+    bool SetGizmoRotation(int GizmoIndex, const float Eulers[3], const GizmoRotationOptions& InGizmoRotationOptions);
     bool GetGizmoRotation(int GizmoIndex, float Euler[3]) const;
+    bool GetGizmoRotationBounds(int InGizmoIndex, float OutMinEuler[3], float OutMaxEuler[3], bool bInExpandToCurrent) const;
 
+    struct GizmoScalingOptions {
+        bool bSymmetric{true};
+        bool bEnforceBounds{true};
+    };
     bool SetGizmoScale(int GizmoIndex, float scale, bool bInSymmetric);
-
+    bool SetGizmoScale(int GizmoIndex, float scale, const GizmoScalingOptions& InGizmoScalingOptions);
     bool GetGizmoScale(int GizmoIndex, float& scale) const;
+    bool GetGizmoScaleBounds(int GizmoIndex, float& OutMinScale, float& OutMaxScale, bool bInExpandToCurrent) const;
 
     bool SetGlobalScale(float scale);
 

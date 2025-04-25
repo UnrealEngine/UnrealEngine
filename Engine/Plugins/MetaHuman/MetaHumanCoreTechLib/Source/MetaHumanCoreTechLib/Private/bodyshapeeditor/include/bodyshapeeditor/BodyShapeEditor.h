@@ -74,7 +74,7 @@ public:
     void UpdateState(State& State) const;
 
     //! Evaluate the state and update the meshes
-    void EvaluateState(State& State) const;
+    void EvaluateState(State& State, bool applyFloorOffset) const;
 
     //! Estimate Gui from Raw controls
     void UpdateGuiFromRawControls(State& state) const;
@@ -90,6 +90,7 @@ public:
         bool fitRigidAndScale{false};
         bool fitSkeleton{true};
         bool fitShape{true};
+        bool snapToFloor{false};
     };
 
     //! Template2MH - @returns raw controls
@@ -178,6 +179,8 @@ public:
     bool GetSymmetric() const;
     void SetSemanticWeight(float weight);
     float GetSemanticWeight();
+
+    bool GetApplyFloorOffset() const;
 
 public:
     State(State&&) = delete;

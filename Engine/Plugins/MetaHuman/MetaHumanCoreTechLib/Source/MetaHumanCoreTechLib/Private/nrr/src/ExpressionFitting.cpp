@@ -603,8 +603,12 @@ std::vector<SculptFittingState<T>> SculptFittingOptimization<T>::RegisterMultipl
             auto indexIt = std::find(blendshapeMeshIndices.begin(), blendshapeMeshIndices.end(), index);
             if (indexIt == blendshapeMeshIndices.end())
             {
-                LOG_WARNING("Target {} has no blendshapes.");
-                continue;
+                LOG_WARNING("Target {} has no blendshapes.", name);
+
+                if (params.fitBlendshapes)
+                {
+                    continue;
+                } 
             }
 
             auto targetIt = targetVertices[tgt].find(name);

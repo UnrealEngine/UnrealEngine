@@ -487,7 +487,6 @@ bool MetaHumanCreatorBodyAPI::EvaluateGizmos(const State& State, float* OutGizmo
     {
         TITAN_HANDLE_EXCEPTION("failure to evaluate gizmos: {}", e.what());
     }
-    return true;
 }
 
 const std::vector<std::string>& MetaHumanCreatorBodyAPI::GetRegionNames() const
@@ -564,7 +563,7 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
         TITAN_RESET_ERROR;
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
         newState->SetVertexDeltaScale(VertexDeltaScale);
-        m->ptr.EvaluateState(*newState);
+        m->ptr.EvaluateState(*newState, state.m->ptr->GetApplyFloorOffset());
         state.m->ptr = newState;
         return true;
     }
@@ -585,6 +584,7 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         bseOptions.fitSkeleton = options.fitSkeleton;
         bseOptions.fitRigidAndScale = options.fitRigidAndScale;
         bseOptions.optimizeEdges = false;
+        bseOptions.snapToFloor = options.snapToFloor;
 
         m->ptr.FitToTarget(*newState, bseOptions, InVertices, InJoints);
 

@@ -468,6 +468,7 @@ struct MetaHumanCreatorAPI::Private
     std::shared_ptr<RigGeometry<float>> archetypeBodyGeometry;
     std::shared_ptr<PatchBlendModel<float>> patchBlendModel;
     std::shared_ptr<PatchBlendModel<float>> facePatchBlendModel;
+    std::shared_ptr<PatchBlendModel<float>> faceTeethEyesPatchBlendModel;
     std::shared_ptr<PatchBlendModelDataManipulator<float>> patchBlendModelDataManipulator;
     std::shared_ptr<FastPatchModelFitting<float>> fastPatchModelFitting;
     std::shared_ptr<MeshSmoothing<float>> meshSmoothing;
@@ -515,6 +516,8 @@ struct MetaHumanCreatorAPI::Private
 
     //! ranges for the regions
     std::vector<std::pair<Eigen::Vector3f, Eigen::Vector3f>> regionTranslationRanges;
+    std::vector<std::pair<Eigen::Vector3f, Eigen::Vector3f>> regionRotationRanges;
+    std::vector<std::pair<float, float>> regionScaleRanges;
 
 	//! mesh search struct
 	mutable struct MeshQuery {
@@ -780,10 +783,21 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
 
         auto baseVert = mhcApi->m->patchBlendModel->BaseVertices();
 
+        const auto& meshIds = mhcApi->m->modelMeshIds;
+        int numFaceTeethEyeVerts = 0;
+        for (size_t meshIdx = 0; meshIdx < meshIds.size(); ++meshIdx)
+        {
+            const auto& curMeshRange = mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIds[meshIdx]);
+            numFaceTeethEyeVerts += curMeshRange.second - curMeshRange.first;
+        }
         auto faceMeshRange = mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
-        std::vector<int> faceIndices(faceMeshRange.second - faceMeshRange.first);
+        const size_t numFaceVert = faceMeshRange.second - faceMeshRange.first;
+        std::vector<int> faceIndices(numFaceVert);
         std::iota(faceIndices.begin(), faceIndices.end(), faceMeshRange.first);
+        std::vector<int> faceTeethEyeIndices(numFaceTeethEyeVerts);
+        std::iota(faceTeethEyeIndices.begin(), faceTeethEyeIndices.end(), faceMeshRange.first);
         mhcApi->m->facePatchBlendModel = mhcApi->m->patchBlendModel->Reduce(faceIndices);
+        mhcApi->m->faceTeethEyesPatchBlendModel = mhcApi->m->patchBlendModel->Reduce(faceTeethEyeIndices);
 
         const Eigen::Matrix<float, 3, -1> baseVertices = mhcApi->m->patchBlendModel->BaseVertices();
 
@@ -1098,11 +1112,17 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         }
 
         mhcApi->m->regionTranslationRanges.clear();
+        mhcApi->m->regionRotationRanges.clear();
+        mhcApi->m->regionScaleRanges.clear();
         for (int i = 0; i < mhcApi->m->defaultState->m->faceState->NumPatches(); ++i)
         {
             Eigen::Vector3f pos = mhcApi->m->defaultState->m->faceState->PatchTranslation(i);
-            const float defaultRange = 0.1f;
-            mhcApi->m->regionTranslationRanges.push_back({pos - Eigen::Vector3f::Constant(defaultRange), pos + Eigen::Vector3f::Constant(defaultRange)});
+            Eigen::Vector3f euler = mhcApi->m->defaultState->m->faceState->PatchRotationEulerDegrees(i);
+            const float defaultTranslationRange = 0.1f;
+            const float defaultRotationRange = 1.0f;            
+            mhcApi->m->regionTranslationRanges.push_back({pos - Eigen::Vector3f::Constant(defaultTranslationRange), pos + Eigen::Vector3f::Constant(defaultTranslationRange)});
+            mhcApi->m->regionRotationRanges.push_back({euler - Eigen::Vector3f::Constant(defaultRotationRange), euler + Eigen::Vector3f::Constant(defaultRotationRange)});
+            mhcApi->m->regionScaleRanges.push_back({0.85f, 1.3f});
         }
         if (std::filesystem::exists(boundsConfigFilename))
         {
@@ -1116,6 +1136,15 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
                     io::FromJson(json[i][1], maxRange);
                     mhcApi->m->regionTranslationRanges[i].first = minRange;
                     mhcApi->m->regionTranslationRanges[i].second = maxRange;
+                    if (json[i].Size() > 2)
+                    {
+                        io::FromJson(json[i][2], minRange);
+                        io::FromJson(json[i][3], maxRange);
+                        mhcApi->m->regionRotationRanges[i].first = minRange;
+                        mhcApi->m->regionRotationRanges[i].second = maxRange;
+                        mhcApi->m->regionScaleRanges[i].first = json[i][4].Get<float>();
+                        mhcApi->m->regionScaleRanges[i].second = json[i][5].Get<float>();
+                    }
                 }
             }
         }
@@ -1126,23 +1155,65 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
                 for (int i = 0; i < mhcApi->m->defaultState->m->faceState->NumPatches(); ++i)
                 {
                     Eigen::Vector3f pos = state->m->faceState->PatchTranslation(i);
+                    float scale = state->m->faceState->PatchScale(i);
+                    Eigen::Vector3f euler = state->m->faceState->PatchRotationEulerDegrees(i);
+
                     mhcApi->m->regionTranslationRanges[i].first = mhcApi->m->regionTranslationRanges[i].first.array().min(pos.array());
                     mhcApi->m->regionTranslationRanges[i].second = mhcApi->m->regionTranslationRanges[i].second.array().max(pos.array());
+                    mhcApi->m->regionRotationRanges[i].first = mhcApi->m->regionRotationRanges[i].first.array().min(euler.array());
+                    mhcApi->m->regionRotationRanges[i].second = mhcApi->m->regionRotationRanges[i].second.array().max(euler.array());
+                    mhcApi->m->regionScaleRanges[i].first = std::min(mhcApi->m->regionScaleRanges[i].first, scale);
+                    mhcApi->m->regionScaleRanges[i].second = std::max(mhcApi->m->regionScaleRanges[i].second, scale);
                 }
             }
-            // if (!std::filesystem::exists(boundsConfigFilename))
-            // {
-            //     // save bound configs
-            //     JsonElement json(JsonElement::JsonType::Array);
-            //     for (int i = 0; i < mhcApi->m->patchBlendModel->NumPatches(); ++i)
-            //     {
-            //         JsonElement jsonElement(JsonElement::JsonType::Array);
-            //         jsonElement.Append(io::ToJson(mhcApi->m->regionTranslationRanges[i].first));
-            //         jsonElement.Append(io::ToJson(mhcApi->m->regionTranslationRanges[i].second));
-            //         json.Append(std::move(jsonElement));
-            //     }
-            //     WriteFile(boundsConfigFilename, WriteJson(json));
-            // }
+            /*
+            if (!std::filesystem::exists(boundsConfigFilename))
+            {
+                // save bound configs
+                JsonElement json(JsonElement::JsonType::Array);
+                for (int i = 0; i < mhcApi->m->patchBlendModel->NumPatches(); ++i)
+                {
+                    JsonElement jsonElement(JsonElement::JsonType::Array);
+                    jsonElement.Append(io::ToJson(mhcApi->m->regionTranslationRanges[i].first));
+                    jsonElement.Append(io::ToJson(mhcApi->m->regionTranslationRanges[i].second));
+                    jsonElement.Append(io::ToJson(mhcApi->m->regionRotationRanges[i].first));
+                    jsonElement.Append(io::ToJson(mhcApi->m->regionRotationRanges[i].second));
+                    jsonElement.Append(JsonElement(mhcApi->m->regionScaleRanges[i].first));
+                    jsonElement.Append(JsonElement(mhcApi->m->regionScaleRanges[i].second));
+                    json.Append(std::move(jsonElement));
+                }
+                WriteFile(boundsConfigFilename, WriteJson(json));
+            }*/
+        }
+        // symmetrize bounds
+        if (defaultDmtGizmoData->HasSymmetry())
+        {
+            std::vector<std::pair<Eigen::Vector3f, Eigen::Vector3f>> newRegionTranslationRanges = mhcApi->m->regionTranslationRanges;
+            std::vector<std::pair<Eigen::Vector3f, Eigen::Vector3f>> newRegionRotationRanges = mhcApi->m->regionRotationRanges;
+            std::vector<std::pair<float, float>> newRegionScaleRanges = mhcApi->m->regionScaleRanges;
+            for (int i = 0; i < mhcApi->m->defaultState->m->faceState->NumPatches(); ++i)
+            {
+                const int symmetricIndex = defaultDmtGizmoData->GetSymmetricIndex(i);
+                
+                auto symmetricSwap = [](const Eigen::Vector3f& p) -> Eigen::Vector3f {
+                    return Eigen::Vector3f(-p[0], p[1], p[2]);
+                };
+
+                const Eigen::Vector3f symmetricMinTranslation = symmetricSwap(mhcApi->m->regionTranslationRanges[symmetricIndex].first);
+                const Eigen::Vector3f symmetricMaxTranslation = symmetricSwap(mhcApi->m->regionTranslationRanges[symmetricIndex].second);
+                const Eigen::Vector3f symmetricMinRotation = -symmetricSwap(mhcApi->m->regionRotationRanges[symmetricIndex].first);
+                const Eigen::Vector3f symmetricMaxRotation = -symmetricSwap(mhcApi->m->regionRotationRanges[symmetricIndex].second);
+
+                newRegionTranslationRanges[i].first = 0.5f * (mhcApi->m->regionTranslationRanges[i].first.array() + symmetricMinTranslation.array().min(symmetricMaxTranslation.array()));
+                newRegionTranslationRanges[i].second = 0.5f * (mhcApi->m->regionTranslationRanges[i].second.array() + symmetricMinTranslation.array().max(symmetricMaxTranslation.array()));
+                newRegionRotationRanges[i].first = 0.5f * (mhcApi->m->regionRotationRanges[i].first.array() + symmetricMinRotation.array().min(symmetricMaxRotation.array()));
+                newRegionRotationRanges[i].second = 0.5f * (mhcApi->m->regionRotationRanges[i].second.array() + symmetricMinRotation.array().max(symmetricMaxRotation.array()));
+                newRegionScaleRanges[i].first = 0.5f * (mhcApi->m->regionScaleRanges[i].first + mhcApi->m->regionScaleRanges[symmetricIndex].first);
+                newRegionScaleRanges[i].second = 0.5f * (mhcApi->m->regionScaleRanges[i].second + mhcApi->m->regionScaleRanges[symmetricIndex].second);
+            }
+            mhcApi->m->regionTranslationRanges = newRegionTranslationRanges;
+            mhcApi->m->regionRotationRanges = newRegionRotationRanges;
+            mhcApi->m->regionScaleRanges = newRegionScaleRanges;
         }
 
         return mhcApi;
@@ -2051,6 +2122,7 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
 
         // only use vertices that are part of the model
         std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> ValidTargetVertices;
+        int totalNumVertices = 0;
         for (int meshIndex : m->mhcApi->m->modelMeshIds)
         {
             auto it = InVertices.find(meshIndex);
@@ -2064,15 +2136,13 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
                     return false;
                 }
                 ValidTargetVertices.insert({meshIndex, it->second});
+                totalNumVertices += numVerticesInModel;
             }
         }
 
         const int headLod0MeshIndex = 0;
         Eigen::Ref<const Eigen::Matrix<float, 3, -1>> headLod0Vertices = ValidTargetVertices.find(headLod0MeshIndex)->second;
         const int numFaceJoints = m->mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-
-        // TODO: this is now limited to only use head mesh but we can definitely use all of the target assets we have.
-        // to be revisited
 
         std::map<int, Eigen::Matrix<float, 3, -1>> canonicalMeshVertices;
         for (const auto& [meshIndex, vertices] : ValidTargetVertices)
@@ -2181,8 +2251,48 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
             }
         }
 
-        std::vector<int> vtxIds(numHeadLod0Vertices);
-        std::iota(vtxIds.begin(), vtxIds.end(), 0);
+        const auto& meshIds = m->mhcApi->m->modelMeshIds;
+        std::vector<int> numVerticesPerMesh(meshIds.size());
+        for (size_t meshIdx = 0; meshIdx < meshIds.size(); ++meshIdx)
+        {
+            const auto curMeshRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIds[meshIdx]);
+            numVerticesPerMesh[meshIdx] = curMeshRange.second - curMeshRange.first;
+        }
+        
+        Eigen::VectorXf targetMaskWeights = Eigen::VectorXf::Ones(m->mhcApi->m->faceTeethEyesPatchBlendModel->NumVertices());
+        // always add the face mask if it exists
+        auto faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
+        const int numFaceVertices = faceRange.second - faceRange.first;
+
+        it = m->mhcApi->m->masks.find(FaceFitMaskName);
+        Eigen::VectorXf weights;
+        if (it != m->mhcApi->m->masks.end())
+        {
+            weights = it->second.Weights();
+        }
+        else
+        {
+            weights = Eigen::VectorXf::Ones(numFaceVertices);
+        }
+        targetMaskWeights.block(0, 0, 1, weights.cols()) = weights.block(0, 0, 1, weights.cols());
+        VertexWeights<float> targetMaskFaceTeethEyes(targetMaskWeights);
+
+        std::vector<int> vtxIds(totalNumVertices);
+        Eigen::Matrix<float, 3, -1> allVertices(3, totalNumVertices);
+        int totalUsed = 0;
+        int totalAll = 0;
+        for (size_t meshIdx = 0; meshIdx < meshIds.size(); ++meshIdx)
+        {
+            auto meshVertIt = canonicalMeshVertices.find(meshIds[meshIdx]);
+            if (meshVertIt != canonicalMeshVertices.end())
+            {
+                std::iota(vtxIds.begin() + totalUsed, vtxIds.end(), totalAll);
+                allVertices.block(0, totalUsed, 3, numVerticesPerMesh[meshIdx]) = meshVertIt->second.block(0, 0, 3, numVerticesPerMesh[meshIdx]);
+                totalUsed += numVerticesPerMesh[meshIdx];
+            }
+            totalAll += numVerticesPerMesh[meshIdx];
+        }
+
         Eigen::VectorXi targetVtxIds = Eigen::Map<Eigen::VectorXi>(vtxIds.data(), vtxIds.size());
 
         NeutralPoseFittingParams<float> params;
@@ -2190,16 +2300,16 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         params.fixedRegion = m->settings->m->fittingSettings.fixedRegion;
         params.modelFitOptimizeRigid = false;
 
-        auto patchBlendModelOptimizationState = m->mhcApi->m->facePatchBlendModel->CreateOptimizationState();
+        auto patchBlendModelOptimizationState = m->mhcApi->m->faceTeethEyesPatchBlendModel->CreateOptimizationState();
 
         Affine<float, 3, 3> modelToTargetRigid;
-        modelToTargetRigid = NeutralPoseFittingOptimization<float>::RegisterPose(canonicalMeshVertices.find(headLod0MeshIndex)->second,
+        modelToTargetRigid = NeutralPoseFittingOptimization<float>::RegisterPose(allVertices,
                                                                                  targetVtxIds,
                                                                                  modelToTargetRigid,
-                                                                                 m->mhcApi->m->facePatchBlendModel,
+                                                                                 m->mhcApi->m->faceTeethEyesPatchBlendModel,
                                                                                  patchBlendModelOptimizationState,
                                                                                  params,
-                                                                                 targetMask.Weights());
+                                                                                 targetMaskFaceTeethEyes.Weights()); 
 
 
         auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
@@ -3015,32 +3125,38 @@ bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pa
 
 bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3], bool bInSymmetric)
 {
+    TranslateGizmoOptions translateGizmoOptions;
+    translateGizmoOptions.bSymmetric = bInSymmetric;
+    return TranslateGizmo(GizmoIndex, DeltaXYZ, translateGizmoOptions);
+}
+
+bool MetaHumanCreatorAPI::State::TranslateGizmo(int InGizmoIndex, const float InDeltaXYZ[3], const TranslateGizmoOptions& InTranslateGizmoOptions)
+{
     try
     {
         TITAN_RESET_ERROR;
-        if (!HasGizmo(GizmoIndex)) { return false; }
+        if (!HasGizmo(InGizmoIndex)) { return false; }
 
         auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
 
-        Eigen::Vector3f minTranslation = m->mhcApi->m->regionTranslationRanges[GizmoIndex].first;
-        Eigen::Vector3f maxTranslation = m->mhcApi->m->regionTranslationRanges[GizmoIndex].second;
-        const float bboxExtension = 0.2f;
-
-        const Eigen::Vector3f prevPos = newFaceState->PatchTranslation(GizmoIndex);
-        Eigen::Vector3f pos = prevPos;
-        pos[0] += DeltaXYZ[0];
-        pos[1] += DeltaXYZ[1];
-        pos[2] += DeltaXYZ[2];
-        Eigen::Vector3f updatedPos = pos;
-        pos = pos.array().max(minTranslation.array().min(prevPos.array()));
-        pos = pos.array().min(maxTranslation.array().max(prevPos.array()));
-        Eigen::Vector3f delta = updatedPos - pos;
-        pos.array() += 2.0f / (1.0f + (- 2.0f * delta.array() * bboxExtension).exp()) - 1.0f;
-
-        newFaceState->SetPatchTranslation(GizmoIndex, pos);
-        if (bInSymmetric && m->dmtGizmoData->HasSymmetry())
+        Eigen::Vector3f CurrentPosition = newFaceState->PatchTranslation(InGizmoIndex);
+        Eigen::Vector3f DeltaXYZ = Eigen::Map<const Eigen::Vector3f>(InDeltaXYZ);
+        Eigen::Vector3f NewPosition = CurrentPosition + DeltaXYZ;
+        
+        if (InTranslateGizmoOptions.bEnforceBounds)
         {
-            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
+            Eigen::Vector3f MinPosition;
+            Eigen::Vector3f MaxPosition;
+            GetGizmoPositionBounds(InGizmoIndex, MinPosition.data(), MaxPosition.data(), InTranslateGizmoOptions.BBoxReduction, /*bInExpandToCurrent*/ true);
+            Eigen::Vector3f NewBoundedPosition = NewPosition.array().max(MinPosition.array()).min(MaxPosition.array());
+            Eigen::Vector3f BoundDelta = NewPosition - NewBoundedPosition;
+            NewPosition = NewBoundedPosition.array() += 2.0f / (1.0f + (- 2.0f * BoundDelta.array() * InTranslateGizmoOptions.BBoxSoftBound).exp()) - 1.0f;
+        }
+
+        newFaceState->SetPatchTranslation(InGizmoIndex, NewPosition);
+        if (InTranslateGizmoOptions.bSymmetric && m->dmtGizmoData->HasSymmetry())
+        {
+            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, InGizmoIndex, /*includingPcaWeights=*/false);
         }
 
         m->faceState = newFaceState;
@@ -3053,18 +3169,27 @@ bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float Delt
     }
 }
 
-bool MetaHumanCreatorAPI::State::SetGizmoRotation(int GizmoIndex, const float Eulers[3], bool bInSymmetric)
+bool MetaHumanCreatorAPI::State::SetGizmoPosition(int InGizmoIndex, const float InPosition[3], const GizmoPositionOptions& InGizmoPositionOptions)
 {
     try
     {
         TITAN_RESET_ERROR;
-        if (!HasGizmo(GizmoIndex)) { return false; }
+        if (!HasGizmo(InGizmoIndex)) { return false; }
+
+        Eigen::Vector3f Position = Eigen::Map<const Eigen::Vector3f>(InPosition);
+        if (InGizmoPositionOptions.bEnforceBounds)
+        {
+            Eigen::Vector3f minPosition;
+            Eigen::Vector3f maxPosition;
+            GetGizmoPositionBounds(InGizmoIndex, minPosition.data(), maxPosition.data(), InGizmoPositionOptions.BBoxReduction, /*bInExpandToCurrent*/ true);
+            Position.array() = Position.array().max(minPosition.array()).min(maxPosition.array());
+        }
 
         auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-        newFaceState->SetPatchRotationEulerDegrees(GizmoIndex, Eigen::Map<const Eigen::Vector3f>(Eulers));
-        if (bInSymmetric && m->dmtGizmoData->HasSymmetry())
+        newFaceState->SetPatchTranslation(InGizmoIndex, Position);
+        if (InGizmoPositionOptions.bSymmetric && m->dmtGizmoData->HasSymmetry())
         {
-            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
+            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, InGizmoIndex, /*includingPcaWeights=*/false);
         }
 
         m->faceState = newFaceState;
@@ -3077,14 +3202,88 @@ bool MetaHumanCreatorAPI::State::SetGizmoRotation(int GizmoIndex, const float Eu
     }
 }
 
-bool MetaHumanCreatorAPI::State::GetGizmoRotation(int GizmoIndex, float Euler[3]) const
+bool MetaHumanCreatorAPI::State::GetGizmoPosition(int InGizmoIndex, float OutPosition[3]) const
 {
     try
     {
         TITAN_RESET_ERROR;
-        if (!HasGizmo(GizmoIndex)) { return false; }
-        Eigen::Map<Eigen::Vector3f> eul(Euler);
-        eul = m->faceState->PatchRotationEulerDegrees(GizmoIndex);
+        if (!HasGizmo(InGizmoIndex)) { return false; }
+        Eigen::Map<Eigen::Vector3f> Position(OutPosition);
+        Position = m->faceState->PatchTranslation(InGizmoIndex);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to get gizmo translation: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::State::GetGizmoPositionBounds(int InGizmoIndex, float OutMinPosition[3], float OutMaxPosition[3], float InBBoxReduction, bool bInExpandToCurrent) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        if (!HasGizmo(InGizmoIndex)) { return false; }
+        Eigen::Vector3f MinPosition = m->mhcApi->m->regionTranslationRanges[InGizmoIndex].first;
+        Eigen::Vector3f MaxPosition = m->mhcApi->m->regionTranslationRanges[InGizmoIndex].second;
+        Eigen::Vector3f Delta = MaxPosition - MinPosition;
+        float BBoxReduction = std::min(InBBoxReduction, 0.5f);
+        MinPosition += Delta * BBoxReduction;
+        MaxPosition -= Delta * BBoxReduction;
+
+        Eigen::Map<Eigen::Vector3f> MapMinPosition(OutMinPosition);
+        Eigen::Map<Eigen::Vector3f> MapMaxPosition(OutMaxPosition);
+        if (bInExpandToCurrent)
+        {
+            Eigen::Vector3f CurrentPosition = m->faceState->PatchTranslation(InGizmoIndex);
+            MapMinPosition = CurrentPosition.array().min(MinPosition.array());
+            MapMaxPosition = CurrentPosition.array().max(MaxPosition.array());
+        }
+        else
+        {
+            MapMinPosition = MinPosition;
+            MapMaxPosition = MaxPosition;
+        }
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to get translate gizmo bounds: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::State::SetGizmoRotation(int InGizmoIndex, const float InEulers[3], bool bInSymmetric)
+{
+    GizmoRotationOptions Options;
+    Options.bSymmetric = bInSymmetric;
+    return SetGizmoRotation(InGizmoIndex, InEulers, Options);
+}
+
+bool MetaHumanCreatorAPI::State::SetGizmoRotation(int InGizmoIndex, const float InEulers[3], const GizmoRotationOptions& InGizmoRotationOptions)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        if (!HasGizmo(InGizmoIndex)) { return false; }
+
+        Eigen::Vector3f Eulers = Eigen::Map<const Eigen::Vector3f>(InEulers);
+        if (InGizmoRotationOptions.bEnforceBounds)
+        {
+            Eigen::Vector3f minEulers;
+            Eigen::Vector3f maxEulers;
+            GetGizmoRotationBounds(InGizmoIndex, minEulers.data(), maxEulers.data(), /*bInExpandToCurrent*/ true);
+            Eulers.array() = Eulers.array().max(minEulers.array()).min(maxEulers.array());
+        }
+
+        auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
+        newFaceState->SetPatchRotationEulerDegrees(InGizmoIndex, Eulers);
+        if (InGizmoRotationOptions.bSymmetric && m->dmtGizmoData->HasSymmetry())
+        {
+            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, InGizmoIndex, /*includingPcaWeights=*/false);
+        }
+
+        m->faceState = newFaceState;
+        m->UpdateCombinedState();
         return true;
     }
     catch (const std::exception& e)
@@ -3093,18 +3292,80 @@ bool MetaHumanCreatorAPI::State::GetGizmoRotation(int GizmoIndex, float Euler[3]
     }
 }
 
-bool MetaHumanCreatorAPI::State::SetGizmoScale(int GizmoIndex, float scale, bool bInSymmetric)
+bool MetaHumanCreatorAPI::State::GetGizmoRotationBounds(int InGizmoIndex, float OutMinEuler[3], float OutMaxEuler[3], bool bInExpandToCurrent) const
 {
     try
     {
         TITAN_RESET_ERROR;
-        if (!HasGizmo(GizmoIndex)) { return false; }
+        if (!HasGizmo(InGizmoIndex)) { return false; }
+        Eigen::Vector3f MinEuler = m->mhcApi->m->regionRotationRanges[InGizmoIndex].first;
+        Eigen::Vector3f MaxEuler = m->mhcApi->m->regionRotationRanges[InGizmoIndex].second;
 
-        auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-        newFaceState->SetPatchScale(GizmoIndex, scale);
-        if (bInSymmetric && m->dmtGizmoData->HasSymmetry())
+        Eigen::Map<Eigen::Vector3f> MapMinEuler(OutMinEuler);
+        Eigen::Map<Eigen::Vector3f> MapMaxEuler(OutMaxEuler);
+        if (bInExpandToCurrent)
         {
-            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
+            Eigen::Vector3f CurrentEuler = m->faceState->PatchRotationEulerDegrees(InGizmoIndex);
+            MapMinEuler = CurrentEuler.array().min(MinEuler.array());
+            MapMaxEuler = CurrentEuler.array().max(MaxEuler.array());
+        }
+        else
+        {
+            MapMinEuler = MinEuler;
+            MapMaxEuler = MaxEuler;
+        }
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to get gizmo scale bounds: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::State::GetGizmoRotation(int InGizmoIndex, float OutEuler[3]) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        if (!HasGizmo(InGizmoIndex)) { return false; }
+        Eigen::Map<Eigen::Vector3f> eul(OutEuler);
+        eul = m->faceState->PatchRotationEulerDegrees(InGizmoIndex);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to set gizmo rotation: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::State::SetGizmoScale(int InGizmoIndex, float InScale, bool bInSymmetric)
+{
+    GizmoScalingOptions Options;
+    Options.bSymmetric = bInSymmetric;
+    return SetGizmoScale(InGizmoIndex, InScale, Options);
+}
+
+bool MetaHumanCreatorAPI::State::SetGizmoScale(int InGizmoIndex, float InScale, const GizmoScalingOptions& InGizmoScalingOptions)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        if (!HasGizmo(InGizmoIndex)) { return false; }
+
+        float scale = InScale;
+        if (InGizmoScalingOptions.bEnforceBounds)
+        {
+            float minScale{scale};
+            float maxScale{scale};
+            GetGizmoScaleBounds(InGizmoIndex, minScale, maxScale, /*bInExpandToCurrent*/ true);
+            scale = std::clamp(scale, minScale, maxScale);
+        }
+        
+        auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
+        newFaceState->SetPatchScale(InGizmoIndex, scale);
+        if (InGizmoScalingOptions.bSymmetric && m->dmtGizmoData->HasSymmetry())
+        {
+            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, InGizmoIndex, /*includingPcaWeights=*/false);
         }
         m->faceState = newFaceState;
         m->UpdateCombinedState();
@@ -3113,6 +3374,31 @@ bool MetaHumanCreatorAPI::State::SetGizmoScale(int GizmoIndex, float scale, bool
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to set gizmo scale: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::State::GetGizmoScaleBounds(int InGizmoIndex, float& OutMinScale, float& OutMaxScale, bool bInExpandToCurrent) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        if (!HasGizmo(InGizmoIndex)) { return false; }
+        if (bInExpandToCurrent)
+        {
+            const float currentScale = m->faceState->PatchScale(InGizmoIndex);
+            OutMinScale = std::min(currentScale, m->mhcApi->m->regionScaleRanges[InGizmoIndex].first);
+            OutMaxScale = std::max(currentScale, m->mhcApi->m->regionScaleRanges[InGizmoIndex].second);    
+        }
+        else
+        {
+            OutMinScale = m->mhcApi->m->regionScaleRanges[InGizmoIndex].first;
+            OutMaxScale = m->mhcApi->m->regionScaleRanges[InGizmoIndex].second;    
+        }
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to get gizmo scale bounds: {}", e.what());
     }
 }
 
