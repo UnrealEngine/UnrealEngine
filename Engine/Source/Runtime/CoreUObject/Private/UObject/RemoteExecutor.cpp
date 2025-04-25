@@ -104,11 +104,6 @@ public:
 	{
 		check(ExecutingWork == nullptr);
 
-		if (PendingWorks.Num() > 0)
-		{
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ExecutePendingWork BEGIN with %d enqueued work"), PendingWorks.Num());
-		}
-
 		double LastStallPrintTime = FPlatformTime::Seconds();
 
 		for (int32 LocalIterationNumber = 0; ; LocalIterationNumber++)
@@ -300,7 +295,7 @@ public:
 								const uint32 ExecutionAttempts = ExecutingWork->ExecutionAttempts;
 								UE_AUTORTFM_ONABORT(ExecutionAttempts)
 								{
-									constexpr uint32 MaxExecutionAttemptsBeforeLivelockWarning = 500;
+									constexpr uint32 MaxExecutionAttemptsBeforeLivelockWarning = 200;
 									if ((ExecutionAttempts >= MaxExecutionAttemptsBeforeLivelockWarning) && (ExecutionAttempts % MaxExecutionAttemptsBeforeLivelockWarning) == 0)
 									{
 										UE_LOG(LogRemoteExec, Display, TEXT("vvv Transaction Aborted %u Times. Dumping Callstack. vvv"), ExecutionAttempts);
@@ -892,17 +887,6 @@ void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work)
 {
 	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(UE::RemoteObject::GetGlobalServerId(), GRemoteExecutor.GenerateNextTransactionId());
 	ExecuteTransactionalWithExplicitPriority(WorkName, RootWorkPriority, Work);
-}
-
-void EnqueueTransactional(FName WorkName, const TFunctionRef<void(void)>& InWork)
-{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	check(!AutoRTFM::IsClosed());
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(UE::RemoteObject::GetGlobalServerId(), GRemoteExecutor.GenerateNextTransactionId());
-	GRemoteExecutor.EnqueueWork(WorkName, RootWorkPriority, true, [&InWork]() { InWork(); });
-#else
-	InWork();
-#endif
 }
 
 } // namespace UE::RemoteExecutor
