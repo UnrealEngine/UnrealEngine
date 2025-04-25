@@ -53,8 +53,8 @@ UENUM(BlueprintType)
 enum EIngestCapability_ProcessConfig : uint32
 {
 	Empty = EIngestCapability_ProcessStep::EmptyStep UMETA(Hidden),
-	Download = EIngestCapability_ProcessStep::DownloadStep  UMETA(DisplayName = "Download", ToolTip = "Downloads takes from a device. Produces archives which can be ingested using the Take Archive Ingest device"),
-	Ingest = EIngestCapability_ProcessStep::DownloadStep | EIngestCapability_ProcessStep::ConvertAndUploadStep UMETA(DisplayName = "Ingest", ToolTip = "Downloads, converts and uploads takes to the specified client Editor")
+	Download = EIngestCapability_ProcessStep::DownloadStep  UMETA(DisplayName = "Download", ToolTip = "Download only. Copies data to specified download directory\n\nA Take Archive device can be used to ingest the downloaded take at another time"),
+	Ingest = EIngestCapability_ProcessStep::DownloadStep | EIngestCapability_ProcessStep::ConvertAndUploadStep UMETA(DisplayName = "Ingest", ToolTip = "Ingest data to specified UE/UEFN client")
 };
 
 UDELEGATE()

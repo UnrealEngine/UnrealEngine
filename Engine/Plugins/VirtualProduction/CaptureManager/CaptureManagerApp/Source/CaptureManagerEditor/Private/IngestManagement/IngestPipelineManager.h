@@ -24,6 +24,7 @@ public:
 
 	const TArray<FPipelineDetails>& GetPipelines() const;
 	TOptional<FPipelineDetails> SelectPipelineByDisplayName(const FText& DisplayName);
+	TOptional<FPipelineDetails> GetPipelineByDisplayName(const FText& DisplayName);
 	const FPipelineDetails& GetSelectedPipeline() const;
 
 private:

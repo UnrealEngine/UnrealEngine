@@ -48,6 +48,19 @@ const TArray<FPipelineDetails>& FIngestPipelineManager::GetPipelines() const
 
 TOptional<FPipelineDetails> FIngestPipelineManager::SelectPipelineByDisplayName(const FText& DisplayName)
 {
+	TOptional<FPipelineDetails> MaybePipeline = GetPipelineByDisplayName(DisplayName);
+
+	if (MaybePipeline.IsSet())
+	{
+		SelectedPipeline = MoveTemp(MaybePipeline.GetValue());
+		return SelectedPipeline;
+	}
+
+	return TOptional<FPipelineDetails>();
+}
+
+TOptional<FPipelineDetails> FIngestPipelineManager::GetPipelineByDisplayName(const FText& DisplayName)
+{
 	const FPipelineDetails* Pipeline = Pipelines.FindByPredicate(
 		[&DisplayName](const FPipelineDetails& InPipelineDetails)
 		{
@@ -57,8 +70,7 @@ TOptional<FPipelineDetails> FIngestPipelineManager::SelectPipelineByDisplayName(
 
 	if (Pipeline)
 	{
-		SelectedPipeline = *Pipeline;
-		return SelectedPipeline;
+		return *Pipeline;
 	}
 
 	return TOptional<FPipelineDetails>();

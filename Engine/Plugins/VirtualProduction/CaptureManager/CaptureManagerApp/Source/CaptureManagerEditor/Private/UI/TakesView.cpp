@@ -86,7 +86,7 @@ void STakesView::Construct(
 		CurrentPresetName = SelectedPreset->DisplayName;
 	}
 
-	TArray<UE::CaptureManager::FPipelineDetails> Pipelines = IngestPipelineManager->GetPipelines();
+	const TArray<UE::CaptureManager::FPipelineDetails>& Pipelines = IngestPipelineManager->GetPipelines();
 	for (const UE::CaptureManager::FPipelineDetails& Pipeline : Pipelines)
 	{
 		PipelineNames.Emplace(MakeShared<FText>(Pipeline.DisplayName));
@@ -139,8 +139,8 @@ void STakesView::Construct(
 					[
 						SNew(SComboBox<TSharedRef<FText>>)
 						.OptionsSource(&PipelineNames)
-						.OnGenerateWidget_Raw(this, &STakesView::OnGeneratePipelineNameWidget)
-						.OnSelectionChanged_Raw(this, &STakesView::OnPipelineSelectionChanged)
+						.OnGenerateWidget(this, &STakesView::OnGeneratePipelineNameWidget)
+						.OnSelectionChanged(this, &STakesView::OnPipelineSelectionChanged)
 						.Content()
 						[
 							SNew(STextBlock)
@@ -291,7 +291,21 @@ FReply STakesView::OnAddToQueueButtonClicked()
 
 TSharedRef<SWidget> STakesView::OnGeneratePipelineNameWidget(TSharedRef<FText> InText)
 {
-	return SNew(STextBlock).Text(*InText);
+	check(IngestPipelineManager);
+
+	if (TOptional<UE::CaptureManager::FPipelineDetails> MaybePipeline = IngestPipelineManager->GetPipelineByDisplayName(*InText))
+	{
+		UE::CaptureManager::FPipelineDetails Pipeline = MoveTemp(MaybePipeline.GetValue());
+		FText Tooltip = Pipeline.ToolTip;
+		FText DisplayName = Pipeline.DisplayName;
+
+		return SNew(STextBlock)
+			.Text(DisplayName)
+			.ToolTipText(Tooltip);
+	}
+
+	check(false);
+	return SNullWidget::NullWidget;
 }
 
 void STakesView::OnPipelineSelectionChanged(TSharedPtr<FText> InText, ESelectInfo::Type InSelectType)
