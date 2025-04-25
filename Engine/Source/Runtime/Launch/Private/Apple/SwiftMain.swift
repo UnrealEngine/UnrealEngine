@@ -8,42 +8,51 @@ struct SwiftUIView: View {
 	var onClick: () -> Void = {}
 
 	@Environment(\.openImmersiveSpace) var openImmersiveSpace
+	@Environment(\.dismissWindow) private var dismissWindow
 
 	@State private var buttonDisabled = false
-
+	@State private var timerCounter = 3
+	@State private var timerText = "3"
+	let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+	
 	func Open()
 	{
+		print("SwiftUIView Open()")
+
+		buttonDisabled = true
+		timer.upstream.connect().cancel()
+
 		Task
 		{
-			buttonDisabled = true
 			await openImmersiveSpace(id: "ImmersiveSpace")
+			
+			dismissWindow(id: "SwiftUIView")
 		}
 	}
 	
-	let timer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
-	
 	var body: some View {
-		
-	VStack(spacing: 8) {
-	  Text("SwiftUI in Unreal!")
-		.font(.title)
-		.bold()
-	  Button(action: {
-		Open()
-//		onClick()
-	  }
-	  , label: {
-		  Text("Test Button")
-		})
-		.disabled(buttonDisabled)
-
+		VStack(spacing: 8) {
+			Text("Unreal SwiftMain Splash Screen!")
+				.font(.title)
+				.bold()
+			Button(action: {
+				Open()
+			}
+				   , label: {
+				Text("Go Immersive!")
+			})
+			.disabled(buttonDisabled)
+			Text("Automatically go in \(timerText)")
+				.id("Countdown")
+		}
+		.onReceive(timer) { t2 in
+			timerCounter -= 1	
+			timerText = "\(timerCounter)"
+			if timerCounter == 0 {
+				Open()
+			}
+		}
 	}
-	.onReceive(timer) { t2 in
-		print("timer!")
-		timer.upstream.connect().cancel()
-		Open()
-	}
-  }
 }
 
 struct UEContentConfiguration: CompositorLayerConfiguration {
@@ -112,7 +121,7 @@ struct UESwiftApp: App {
 	
 	var body: some Scene
 	{
-		WindowGroup
+		WindowGroup(id: "SwiftUIView")
 		{
 			SwiftUIView()
 		}
