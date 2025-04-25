@@ -702,6 +702,14 @@ bool SModularRigTreeView::AddElement(FString InKey, FString InParentKey, bool bA
 
 						if(bShouldFilterByConnectorType)
 						{
+							if(Delegates.ShouldAlwaysShowConnector(Key.GetPathFName()))
+							{
+								bShouldFilterByConnectorType = false;
+							}
+						}
+
+						if(bShouldFilterByConnectorType)
+						{
 							const bool bIsConnected = Model.Connections.HasConnection(FRigElementKey(Key.GetPathFName(), ERigElementType::Connector));
 							if(bIsConnected || !ShowUnresolvedConnectors.Get())
 							{

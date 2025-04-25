@@ -48,6 +48,7 @@ void SRigConnectorTargetComboButton::Construct(const FArguments& InArgs)
 		// Wrap in configurable box to restrain height/width of menu
 		SNew(SBox)
 		.MinDesiredWidth(InArgs._ButtonMinDesiredWith)
+		.Padding(FMargin(0, 2, 0, 2))
 		[
 			SAssignNew(VerticalButtonBox, SVerticalBox)
 		]
@@ -107,64 +108,46 @@ void SRigConnectorTargetComboButton::PopulateButtonBox()
 	.AutoHeight()
 	.VAlign(VAlign_Top)
 	.HAlign(HAlign_Fill)
-	.Padding(4.0, 0.0, 4.0, 0.0)
+	.Padding(0.0, 0.0, 4.0, 0.0)
 	[
-		SNew( SButton )
-		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-		.ContentPadding(FMargin(0.0))
+		SNew(SBorder)
+		.Padding(FMargin(2.0, 2.0, 5.0, 2.0))
+		.BorderImage(RoundedBoxBrush)
+		.BorderBackgroundColor(FSlateColor(FLinearColor::Transparent))
+		.Content()
 		[
-			SAssignNew(RowBox, SHorizontalBox)
+			SAssignNew(ButtonBox, SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Fill)
+			.HAlign(HAlign_Left)
+			.Padding(FMargin(0.f, 0.f, 3.f, 0.f))
+			[
+				SNew(SImage)
+				.Image_Lambda([GetIconAndColor]()
+				{
+					return GetIconAndColor().Key;
+				})
+				.ColorAndOpacity_Lambda([GetIconAndColor]()
+				{
+					return GetIconAndColor().Value;
+				})
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
 			.Padding(0)
 			[
-				SNew(SBorder)
-				.Padding(FMargin(5.0, 2.0, 5.0, 2.0))
-				.BorderImage(RoundedBoxBrush)
-				.BorderBackgroundColor(FSlateColor(FLinearColor::Transparent))
-				.Content()
-				[
-					SAssignNew(ButtonBox, SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Left)
-					.Padding(FMargin(0.f, 0.f, 3.f, 0.f))
-					[
-						SNew(SImage)
-						.Image_Lambda([GetIconAndColor]()
-						{
-							return GetIconAndColor().Key;
-						})
-						.ColorAndOpacity_Lambda([GetIconAndColor]()
-						{
-							return GetIconAndColor().Value;
-						})
-					]
-
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Left)
-					.Padding(0)
-					[
-						SNew( STextBlock )
-						.Text_Lambda([this, Hierarchy]()
-						{
-							const EElementNameDisplayMode NameDisplayMode = RigTreeDelegates.GetDisplaySettings().NameDisplayMode;
-							return Hierarchy->GetDisplayNameForUI(TargetKey.Get(), NameDisplayMode);
-						})
-						.Font( IDetailLayoutBuilder::GetDetailFont() )
-					]
-
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.f)
-					[
-						SNew(SSpacer)
-					]
-				]
+				SNew( STextBlock )
+				.OverflowPolicy(ETextOverflowPolicy::Clip)
+				.Text_Lambda([this, Hierarchy]()
+				{
+					const EElementNameDisplayMode NameDisplayMode = RigTreeDelegates.GetDisplaySettings().NameDisplayMode;
+					return Hierarchy->GetDisplayNameForUI(TargetKey.Get(), NameDisplayMode);
+				})
+				.Font( IDetailLayoutBuilder::GetDetailFont() )
 			]
 		]
 	];
@@ -255,6 +238,7 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 		DetailsViewArgs.bAllowFavoriteSystem = false;
 		DetailsViewArgs.bLockable = false;
 		DetailsViewArgs.bUpdatesFromSelection = false;
+		DetailsViewArgs.ColumnWidth = 1.f;
 
 		const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
@@ -302,6 +286,7 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 					SNew(SRigConnectorTargetComboButton)
 					.ConnectorKey(Connector)
 					.TargetKey(this, &SRigConnectorTargetWidget::GetSingleTargetKey)
+					.ContentPadding(FMargin(0, 3, 3, 0))
 					.OnSetTarget_Lambda([this](FRigElementKey InTarget) -> bool
 					{
 						SingleTarget = InTarget;
@@ -381,7 +366,7 @@ void FRigConnectorTargetWidgetCustomization::CustomizeHeader(TSharedRef<IPropert
 	HeaderRow.NameContent()
 	.MaxDesiredWidth(30)
 	[
-		StructPropertyHandle->CreatePropertyNameWidget()
+		SNullWidget::NullWidget
 	];
 
 	if(TargetsDetailWrapper.IsValid())
@@ -391,10 +376,13 @@ void FRigConnectorTargetWidgetCustomization::CustomizeHeader(TSharedRef<IPropert
 		if(TargetsDetailWrapper->TargetArray.IsValidIndex(ArrayIndex))
 		{
 			HeaderRow.ValueContent()
+			.HAlign(HAlign_Fill)
 			[
 				SAssignNew(ComboButton, SRigConnectorTargetComboButton)
+				.Clipping(EWidgetClipping::ClipToBounds)
 				.ConnectorKey(TargetsDetailWrapper->Connector)
 				.TargetKey(this, &FRigConnectorTargetWidgetCustomization::GetElementKey)
+				.ContentPadding(FMargin(0, 3, 3, 0))
 				.OnSetTarget_Lambda([this, ArrayIndex](FRigElementKey InTarget) -> bool
 				{
 					TargetsDetailWrapper->TargetArray[ArrayIndex] = InTarget;

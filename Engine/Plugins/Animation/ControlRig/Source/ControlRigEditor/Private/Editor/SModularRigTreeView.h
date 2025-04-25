@@ -19,6 +19,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(FName, FOnModularRigTreeRenameElement, const F
 DECLARE_DELEGATE_TwoParams(FOnModularRigTreeResolveConnector, const FRigElementKey& /*Connector*/, const TArray<FRigElementKey>& /*Targets*/);
 DECLARE_DELEGATE_OneParam(FOnModularRigTreeDisconnectConnector, const FRigElementKey& /*Connector*/);
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnModularRigTreeVerifyElementNameChanged, const FName& /*OldModuleName*/, const FName& /*NewName*/, FText& /*OutErrorMessage*/);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FOnModularRigTreeAlwaysShowConnector, const FName& /*ConnectorName*/);
 
 typedef STreeView<TSharedPtr<FModularRigTreeElement>>::FOnMouseButtonClick FOnModularRigTreeMouseButtonClick;
 typedef STreeView<TSharedPtr<FModularRigTreeElement>>::FOnMouseButtonDoubleClick FOnModularRigTreeMouseButtonDoubleClick;
@@ -43,6 +44,7 @@ public:
 	FOnModularRigTreeResolveConnector OnResolveConnector;
 	FOnModularRigTreeDisconnectConnector OnDisconnectConnector;
 	FOnModularRigTreeSelectionChanged OnSelectionChanged;
+	FOnModularRigTreeAlwaysShowConnector OnAlwaysShowConnector;
 	
 	FModularRigTreeDelegates()
 	{
@@ -103,6 +105,15 @@ public:
 		}
 		TGuardValue<bool> Guard(bSuspendSelectionDelegate, true);
 		(void)OnSelectionChanged.ExecuteIfBound(Selection, SelectInfo);
+	}
+
+	bool ShouldAlwaysShowConnector(const FName& InConnectorName) const
+	{
+		if(OnAlwaysShowConnector.IsBound())
+		{
+			return OnAlwaysShowConnector.Execute(InConnectorName);
+		}
+		return false;
 	}
 
 private:

@@ -106,6 +106,7 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRi
 	bShowOptionalConnectors = false;
 	bShowUnresolvedConnectors = true;
 	bIsPerformingSelection = false;
+	bKeepCurrentEditedConnectors = false;
 
 	// setup all delegates for the modular rig model widget
 	FModularRigTreeDelegates Delegates;
@@ -122,6 +123,7 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRi
 	Delegates.OnResolveConnector = FOnModularRigTreeResolveConnector::CreateSP(this, &SModularRigModel::HandleConnectorResolved);
 	Delegates.OnDisconnectConnector = FOnModularRigTreeDisconnectConnector::CreateSP(this, &SModularRigModel::HandleConnectorDisconnect);
 	Delegates.OnSelectionChanged = FOnModularRigTreeSelectionChanged::CreateSP(this, &SModularRigModel::HandleSelectionChanged);
+	Delegates.OnAlwaysShowConnector = FOnModularRigTreeAlwaysShowConnector::CreateSP(this, &SModularRigModel::ShouldAlwaysShowConnector);
 
 	HeaderRowWidget = SNew(SHeaderRow)
 		.Visibility(EVisibility::Visible);
@@ -403,6 +405,11 @@ void SModularRigModel::HandlePreCompileModularRigs(URigVMBlueprint* InBlueprint)
 
 void SModularRigModel::HandlePostCompileModularRigs(URigVMBlueprint* InBlueprint)
 {
+	if(!bKeepCurrentEditedConnectors)
+	{
+		CurrentlyEditedConnectors.Reset();
+	}
+	
 	RefreshTreeView();
 	if (ControlRigEditor.IsValid())
 	{
@@ -1198,6 +1205,12 @@ void SModularRigModel::HandleConnectorResolved(const FRigElementKey& InConnector
 
 		if (const UModularRig* ModularRig = GetModularRig())
 		{
+			if(!bKeepCurrentEditedConnectors)
+			{
+				CurrentlyEditedConnectors.Reset();
+			}
+			const TGuardValue<bool> KeepCurrentEditedConnectorsGuard(bKeepCurrentEditedConnectors, true); 
+			CurrentlyEditedConnectors.Add(InConnector.Name);
 			Controller->ConnectConnectorToElements(InConnector, InTargets, true, ModularRig->GetModularRigSettings().bAutoResolve);
 		}
 	}
@@ -1212,6 +1225,12 @@ void SModularRigModel::HandleConnectorDisconnect(const FRigElementKey& InConnect
 		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
 		check(Controller);
 
+		if(!bKeepCurrentEditedConnectors)
+		{
+			CurrentlyEditedConnectors.Reset();
+		}
+		const TGuardValue<bool> KeepCurrentEditedConnectorsGuard(bKeepCurrentEditedConnectors, true); 
+		CurrentlyEditedConnectors.Add(InConnector.Name);
 		Controller->DisconnectConnector(InConnector, false, true);
 	}
 }
@@ -1234,6 +1253,11 @@ void SModularRigModel::HandleSelectionChanged(TSharedPtr<FModularRigTreeElement>
 		const TArray<FName> NewSelection = TreeView->GetSelectedModuleNames();
 		Controller->SetModuleSelection(NewSelection);
 	}
+}
+
+bool SModularRigModel::ShouldAlwaysShowConnector(const FName& InConnectorName) const
+{
+	return CurrentlyEditedConnectors.Contains(InConnectorName);
 }
 
 void SModularRigModel::OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule)

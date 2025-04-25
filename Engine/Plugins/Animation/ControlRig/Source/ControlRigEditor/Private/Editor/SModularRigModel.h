@@ -100,6 +100,9 @@ private:
 	/** Set Selection Changed */
 	void HandleSelectionChanged(TSharedPtr<FModularRigTreeElement> Selection, ESelectInfo::Type SelectInfo);
 
+	/** Returns true if a given connector should always be shown */
+	bool ShouldAlwaysShowConnector(const FName& InConnectorName) const;
+
 	TSharedPtr< SWidget > CreateContextMenuWidget();
 	void OnItemClicked(TSharedPtr<FModularRigTreeElement> InItem);
 	void OnItemDoubleClicked(TSharedPtr<FModularRigTreeElement> InItem);
@@ -160,6 +163,8 @@ private:
 
 	TSharedPtr<SSearchBox> FilterBox;
 	bool bIsPerformingSelection;
+	bool bKeepCurrentEditedConnectors;
+	TSet<FName> CurrentlyEditedConnectors;
 
 public:
 
