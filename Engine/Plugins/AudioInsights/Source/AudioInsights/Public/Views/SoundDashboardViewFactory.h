@@ -19,8 +19,9 @@ namespace UE::Audio::Insights
 		ProceduralSource = 1 << 2,
 		SoundWave = 1 << 3,
 		SoundCueTemplate = 1 << 4,
-		Pinned = 1 << 5,
-		Hidden = 1 << 6
+		Pinned = 1 << 5
+		// @TODO UE-250399: Hide category pending to implement
+		//, Hidden = 1 << 6
 	};
 
 	ENUM_CLASS_FLAGS(ESoundDashboardFilterFlags);
@@ -166,6 +167,16 @@ namespace UE::Audio::Insights
 		// @TODO UE-250399: Hide category pending to implement
 		//void HideSound();
 
+		static constexpr ESoundDashboardFilterFlags AllFilterFlags = 
+			ESoundDashboardFilterFlags::MetaSound        |
+			ESoundDashboardFilterFlags::SoundCue         |
+			ESoundDashboardFilterFlags::ProceduralSource |
+			ESoundDashboardFilterFlags::SoundWave        |
+			ESoundDashboardFilterFlags::SoundCueTemplate |
+			ESoundDashboardFilterFlags::Pinned;
+			// @TODO UE-250399: Hide category pending to implement
+			//| ESoundDashboardFilterFlags::Hidden;
+
 		TSharedPtr<FPinnedSoundEntryWrapper> PinnedItemEntries;
 		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> FullTree;
 
@@ -173,6 +184,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<SWidget> SoundsFilterBar;
 		TSharedPtr<SWidget> SoundsFilterBarButton;
 
-		ESoundDashboardFilterFlags SelectedFilterFlags = ESoundDashboardFilterFlags::None;
+		ESoundDashboardFilterFlags SelectedFilterFlags = AllFilterFlags;
+		bool bIsPinnedCategoryFilterEnabled = true;
 	};
 } // namespace UE::Audio::Insights
