@@ -67,3 +67,9 @@ IMPLEMENT_SHADER_TYPE(template<>, FLandscapeCircleHeightPatchPS</*bPerformBlendi
 IMPLEMENT_SHADER_TYPE(template<>, FLandscapeCircleHeightPatchPS</*bPerformBlending = */true>, TEXT("/Plugin/LandscapePatch/Private/LandscapeCircleHeightPatchPS.usf"), TEXT("ApplyLandscapeCircleHeightPatch"), SF_Pixel);
 IMPLEMENT_SHADER_TYPE(template<>, FLandscapeCircleVisibilityPatchPS</*bPerformBlending = */false>, TEXT("/Plugin/LandscapePatch/Private/LandscapeCircleHeightPatchPS.usf"), TEXT("ApplyLandscapeCircleVisibilityPatch"), SF_Pixel);
 IMPLEMENT_SHADER_TYPE(template<>, FLandscapeCircleVisibilityPatchPS</*bPerformBlending = */true>, TEXT("/Plugin/LandscapePatch/Private/LandscapeCircleHeightPatchPS.usf"), TEXT("ApplyLandscapeCircleVisibilityPatch"), SF_Pixel);
+
+// Explicit instantiation otherwise non-unity builds cannot link
+template class FLandscapeCircleHeightPatchPS</*bPerformBlending = */false>;
+template class FLandscapeCircleHeightPatchPS</*bPerformBlending = */true>;
+template class FLandscapeCircleVisibilityPatchPS</*bPerformBlending = */false>;
+template class FLandscapeCircleVisibilityPatchPS</*bPerformBlending = */true>;
