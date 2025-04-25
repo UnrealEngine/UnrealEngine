@@ -4468,6 +4468,14 @@ const char* SemanticTypeUtils::IsEditableToCMessage(EIsEditable IsEditable)
     }
 }
 
+bool SemanticTypeUtils::IsMessageType(const CNormalType& NormalType)
+{
+    const CClassDefinition* _messageClass = NormalType.GetProgram()._message_class.Get();
+    ULANG_ASSERTF(_messageClass, "Verse message type is missing!");
+
+    return &NormalType == &_messageClass->GetNormalType();
+}
+
 SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CTypeBase* Type, const CAstPackage* ContextPackage)
 {
     using namespace uLang;
@@ -4534,6 +4542,10 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
             }
         }
 
+        return EIsEditable::Yes;
+    }
+    else if (IsMessageType(NormalType))
+    {
         return EIsEditable::Yes;
     }
     else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
