@@ -538,13 +538,13 @@ ETakeRecorderState UTakeRecorderSubsystem::GetState() const
 	return ETakeRecorderState::PreInitialization;
 }
 
-void UTakeRecorderSubsystem::SetTakeNumber(int32 InNewTakeNumber)
+void UTakeRecorderSubsystem::SetTakeNumber(int32 InNewTakeNumber, bool bEmitChanged)
 {
 	if (TakeMetaData)
 	{
 		FScopedTransaction Transaction(LOCTEXT("SetTake_Transaction", "Set Take Number"));
 		TakeMetaData->Modify();
-		TakeMetaData->SetTakeNumber(InNewTakeNumber, false);
+		TakeMetaData->SetTakeNumber(InNewTakeNumber, bEmitChanged);
 		bAutoApplyTakeNumber = false;
 	}
 }
@@ -594,20 +594,20 @@ TArray<FAssetData> UTakeRecorderSubsystem::GetSlates(FName InPackagePath) const
 	return AllAssets;
 }
 
-void UTakeRecorderSubsystem::SetSlateName(const FString& InSlateName)
+void UTakeRecorderSubsystem::SetSlateName(const FString& InSlateName, bool bEmitChanged)
 {
 	if (TakeMetaData && TakeMetaData->GetSlate() != InSlateName)
 	{
 		FScopedTransaction Transaction(LOCTEXT("SetSlate_Transaction", "Set Take Slate"));
 		TakeMetaData->Modify();
 
-		TakeMetaData->SetSlate(InSlateName);
+		TakeMetaData->SetSlate(InSlateName, bEmitChanged);
 
 		// Compute the correct starting take number
 		const int32 NextTakeNumber = GetNextTakeNumber(TakeMetaData->GetSlate());
 		if (NextTakeNumber != TakeMetaData->GetTakeNumber())
 		{
-			TakeMetaData->SetTakeNumber(NextTakeNumber);
+			TakeMetaData->SetTakeNumber(NextTakeNumber, bEmitChanged);
 		}
 	}
 }

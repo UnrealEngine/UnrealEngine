@@ -897,7 +897,9 @@ void STakeRecorderCockpit::SetTakeNumber(int32 InNewTakeNumber)
 
 	if (TransactionIndex != INDEX_NONE || bIsInPIEOrSimulate)
 	{
-		TakeRecorderSubsystem->SetTakeNumber(InNewTakeNumber);
+		// Don't emit here, will be done later.
+		constexpr bool bEmitChanged = false;
+		TakeRecorderSubsystem->SetTakeNumber(InNewTakeNumber, bEmitChanged);
 	}
 	
 	OnTokenValueUpdated();
@@ -918,7 +920,7 @@ void STakeRecorderCockpit::SetTakeNumber_FromCommit(int32 InNewTakeNumber, EText
 	}
 	else if (TakeMetaData->GetTakeNumber() != InNewTakeNumber)
 	{
-		TakeMetaData->SetTakeNumber(InNewTakeNumber);
+		TakeRecorderSubsystem->SetTakeNumber(InNewTakeNumber, /* bEmitChanged */ true);
 	}
 
 	OnTokenValueUpdated();
@@ -932,8 +934,7 @@ void STakeRecorderCockpit::OnEndSetTakeNumber(int32 InFinalValue)
 	{
 		check(TransactionIndex != INDEX_NONE);
 	}
-	UTakeMetaData* TakeMetaData = GetMetaDataChecked();
-	TakeMetaData->SetTakeNumber(InFinalValue);
+	TakeRecorderSubsystem->SetTakeNumber(InFinalValue, /* bEmitChanged */ true);
 
 	GEditor->EndTransaction();
 	TransactionIndex = INDEX_NONE;

@@ -178,9 +178,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	ETakeRecorderState GetState() const;
 
-	/** Directly set the take number. */
+	/**
+	 * Directly set the take number.
+	 * @param InNewTakeNumber The new take number to set.
+	 * @param bEmitChanged Whether to broadcast events signaling the take number has changed.
+	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void SetTakeNumber(int32 InNewTakeNumber);
+	void SetTakeNumber(int32 InNewTakeNumber, bool bEmitChanged = true);
 
 	/** Compute the next take number given a slate. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
@@ -197,9 +201,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	TArray<FAssetData> GetSlates(FName InPackagePath = NAME_None) const;
 	
-	/** Directly set the slate name. */
+	/**
+	 * Directly set the slate name.
+	 * @param InSlateName The new slate name to set.
+	 * @param bEmitChanged Whether to broadcast events signaling the slate name has changed.
+	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void SetSlateName(const FString& InSlateName);
+	void SetSlateName(const FString& InSlateName, bool bEmitChanged = true);
 
 	/** Mark the current frame. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
