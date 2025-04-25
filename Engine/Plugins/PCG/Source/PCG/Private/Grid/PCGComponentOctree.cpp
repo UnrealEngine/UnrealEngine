@@ -23,19 +23,18 @@ void FPCGComponentRef::UpdateBounds()
 FPCGComponentOctreeAndMap::FPCGComponentOctreeAndMap(const FVector& InOrigin, FVector::FReal InExtent)
 	: Octree(InOrigin, InExtent)
 {
-
 }
 
 void FPCGComponentOctreeAndMap::Reset(const FVector& InOrigin, FVector::FReal InExtent)
 {
-	FWriteScopeLock WriteLock(Lock);
+	UE::TWriteScopeLock WriteLock(Lock);
 	Octree = FPCGComponentOctree(InOrigin, InExtent);
 	ComponentToIdMap.Empty();
 }
 
 bool FPCGComponentOctreeAndMap::Contains(const UPCGComponent* InComponent) const
 {
-	FReadScopeLock ReadLock(Lock);
+	UE::TReadScopeLock ReadLock(Lock);
 
 	return ComponentToIdMap.Find(InComponent) != nullptr;
 }
@@ -44,7 +43,7 @@ FBox FPCGComponentOctreeAndMap::GetBounds(const UPCGComponent* InComponent) cons
 {
 	FBox Bounds(EForceInit::ForceInit);
 
-	FReadScopeLock ReadLock(Lock);
+	UE::TReadScopeLock ReadLock(Lock);
 	if (const FPCGComponentOctreeIDSharedRef* ElementIdPtr = ComponentToIdMap.Find(InComponent))
 	{
 		const FPCGComponentRef& ComponentRef = Octree.GetElementById((*ElementIdPtr)->Id);
@@ -56,7 +55,7 @@ FBox FPCGComponentOctreeAndMap::GetBounds(const UPCGComponent* InComponent) cons
 
 void FPCGComponentOctreeAndMap::AddOrUpdateComponent(UPCGComponent* InComponent, FBox& OutBounds, bool& bOutComponentHasChanged, bool& bOutComponentWasAdded)
 {
-	FWriteScopeLock WriteLock(Lock);
+	UE::TWriteScopeLock WriteLock(Lock);
 
 	FPCGComponentOctreeIDSharedRef* ElementIdPtr = ComponentToIdMap.Find(InComponent);
 
@@ -119,7 +118,7 @@ bool FPCGComponentOctreeAndMap::RemapComponent(const UPCGComponent* InOldCompone
 
 	// If so, lock again in write and recheck if it has not been remapped already.
 	{
-		FWriteScopeLock WriteLock(Lock);
+		UE::TWriteScopeLock WriteLock(Lock);
 
 		FPCGComponentOctreeIDSharedRef* ElementIdPtr = ComponentToIdMap.Find(InOldComponent);
 
@@ -152,7 +151,7 @@ bool FPCGComponentOctreeAndMap::RemapComponent(const UPCGComponent* InOldCompone
 
 bool FPCGComponentOctreeAndMap::RemoveComponent(UPCGComponent* InComponent)
 {
-	FWriteScopeLock WriteLock(Lock);
+	UE::TWriteScopeLock WriteLock(Lock);
 
 	FPCGComponentOctreeIDSharedRef* ElementIdPtr = ComponentToIdMap.Find(InComponent);
 
@@ -169,7 +168,7 @@ bool FPCGComponentOctreeAndMap::RemoveComponent(UPCGComponent* InComponent)
 
 TSet<UPCGComponent*> FPCGComponentOctreeAndMap::GetAllComponents() const
 {
-	FReadScopeLock ReadLock(Lock);
+	UE::TReadScopeLock ReadLock(Lock);
 
 	TSet<UPCGComponent*> Components;
 	ComponentToIdMap.GetKeys(Components);

@@ -5,6 +5,7 @@
 #include "Math/BoxSphereBounds.h"
 #include "Math/GenericOctree.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/ObjectPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SharedPointerFwd.h"
@@ -76,7 +77,7 @@ public:
 	template<typename IterateBoundsFunc>
 	inline void FindElementsWithBoundsTest(const FBoxCenterAndExtent& BoxBounds, const IterateBoundsFunc& Func) const
 	{
-		FReadScopeLock ReadLock(Lock);
+		UE::TReadScopeLock ReadLock(Lock);
 		return Octree.FindElementsWithBoundsTest(BoxBounds, Func);
 	}
 
@@ -90,5 +91,5 @@ public:
 private:
 	FPCGComponentOctree Octree;
 	FPCGComponentToIdMap ComponentToIdMap;
-	mutable FRWLock Lock;
+	mutable FTransactionallySafeRWLock Lock;
 };
