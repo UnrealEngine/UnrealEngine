@@ -112,6 +112,42 @@ void UMoverComponent::InitializeComponent()
 		{
 			UE_LOG(LogMover, Error, TEXT("No backend class set on %s. Mover actor will not function."), *GetNameSafe(GetOwner()));
 		}
+
+		// Set up FSM and initial movement states
+		ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("MoverStateMachine"), RF_Transient);
+		ModeFSM->ClearAllMovementModes();
+		ModeFSM->ClearAllGlobalTransitions();
+
+		bool bHasMatchingStartingState = false;
+
+		for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MovementModes)
+		{
+			if (Element.Value.Get() == nullptr)
+			{
+				UE_LOG(LogMover, Warning, TEXT("Invalid Movement Mode type '%s' detected on %s. Mover actor will not function correctly."),
+					*Element.Key.ToString(), *GetNameSafe(GetOwner()));
+				continue;
+			}
+
+			ModeFSM->RegisterMovementMode(Element.Key, Element.Value);
+
+			bHasMatchingStartingState |= (StartingMovementMode == Element.Key);
+		}
+
+		for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
+		{
+			ModeFSM->RegisterGlobalTransition(Transition);
+		}
+
+		UE_CLOG(!bHasMatchingStartingState, LogMover, Warning, TEXT("Invalid StartingMovementMode '%s' specified on %s. Mover actor will not function."),
+			*StartingMovementMode.ToString(), *GetNameSafe(GetOwner()));
+
+		if (bHasMatchingStartingState && StartingMovementMode != NAME_None)
+		{
+			ModeFSM->SetDefaultMode(StartingMovementMode);
+			ModeFSM->QueueNextMode(StartingMovementMode);
+		}
+
 	}
 
 	// Gather initial state to fulfill queries
@@ -126,12 +162,18 @@ void UMoverComponent::UninitializeComponent()
 	if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(BackendLiaisonComp.GetObject()))
 	{
 		LiaisonAsComp->DestroyComponent();
-		BackendLiaisonComp = nullptr;
 	}
+	BackendLiaisonComp = nullptr;
 
 	if (SimBlackboard)
 	{
 		SimBlackboard->InvalidateAll();
+	}
+
+	if (ModeFSM)
+	{
+		ModeFSM->ClearAllMovementModes();
+		ModeFSM->ClearAllGlobalTransitions();
 	}
 
 	Super::UninitializeComponent();
@@ -253,13 +295,6 @@ void UMoverComponent::BeginPlay()
 	{
 		MovementMixer = NewObject<UMovementMixer>(this, TEXT("Default Movement Mixer"));
 	}
-}
-
-void UMoverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
-{
-	ModeFSM->ClearAllMovementModes();
-	
-	Super::EndPlay(EndPlayReason);
 }
 
 void UMoverComponent::BindProcessGeneratedMovement(FMover_ProcessGeneratedMovement ProcessGeneratedMovementEvent)
@@ -809,51 +844,6 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 	}
 }
 
-
-bool UMoverComponent::InitMoverSimulation()
-{
-	check(UpdatedComponent);
-
-	// Set up FSM and initial movement states
-	ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("MoverStateMachine"), RF_Transient);
-	ModeFSM->ClearAllMovementModes();
-	ModeFSM->ClearAllGlobalTransitions();
-
-	bool bHasMatchingStartingState = false;
-
-	for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MovementModes)
-	{
-		if (Element.Value.Get() == nullptr)
-		{
-			UE_LOG(LogMover, Warning, TEXT("Invalid Movement Mode type '%s' detected on %s. Mover actor will not function correctly."),
-				*Element.Key.ToString(), *GetNameSafe(GetOwner()));
-			continue;
-		}
-
-		ModeFSM->RegisterMovementMode(Element.Key, Element.Value);
-
-		bHasMatchingStartingState |= (StartingMovementMode == Element.Key);
-	}
-
-	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
-	{
-		ModeFSM->RegisterGlobalTransition(Transition);
-	}
-
-	if (!bHasMatchingStartingState)
-	{
-		UE_LOG(LogMover, Warning, TEXT("Invalid StartingMovementMode '%s' specified on %s. Mover actor will not function."),
-			*StartingMovementMode.ToString(), *GetNameSafe(GetOwner()));
-	}
-
-	if (bHasMatchingStartingState && StartingMovementMode != NAME_None)
-	{
-		ModeFSM->SetDefaultMode(StartingMovementMode);
-		ModeFSM->QueueNextMode(StartingMovementMode);
-	}
-
-	return bHasMatchingStartingState;
-}
 
 void UMoverComponent::CreateDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const
 {

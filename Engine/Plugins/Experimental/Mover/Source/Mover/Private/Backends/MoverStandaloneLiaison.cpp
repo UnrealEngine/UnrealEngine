@@ -137,8 +137,6 @@ void UMoverStandaloneLiaisonComponent::BeginPlay()
 		{
 			MoverComp = FoundMoverComp;
 
-			MoverComp->InitMoverSimulation();
-
 			FRWScopeLock Lock(StateDataLock, SLT_Write);
 			MoverComp->InitializeSimulationState(OUT &CachedLastSyncState, OUT &CachedLastAuxState);
 		}

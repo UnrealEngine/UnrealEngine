@@ -73,7 +73,6 @@ public:
 	MOVER_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	MOVER_API virtual void PostLoad() override;
 	MOVER_API virtual void BeginPlay() override;
-	MOVER_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
 	// Broadcast before each simulation tick.
 	// Note - Guaranteed to run on the game thread (even in async simulation).
@@ -520,8 +519,6 @@ protected:
 	MOVER_API void UpdateCachedFrameState(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
 
 public:
-	MOVER_API bool InitMoverSimulation();	// Intended to be called by the backend only
-
 	MOVER_API virtual void CreateDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const;
 
 	/** Handle a blocking impact.*/

@@ -246,9 +246,6 @@ void UChaosMoverBackendComponent::BeginPlay()
 
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
-		// This is needed for now to create the mover component blackboard
-		GetMoverComponent().InitMoverSimulation();
-
 		CreatePhysics();
 		InitSimulation();
 
