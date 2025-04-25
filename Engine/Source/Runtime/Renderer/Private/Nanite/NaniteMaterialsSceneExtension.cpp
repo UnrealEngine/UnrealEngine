@@ -211,6 +211,8 @@ void FMaterialsSceneExtension::FinishMaterialBufferUpload(
 	const uint32 MinPrimitiveDataSize = PrimitiveData.GetMaxIndex() + 1;
 	const uint32 MinMaterialDataSize = MaterialBufferAllocator.GetMaxSize();
 
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+
 	if (MaterialUploader.IsValid())
 	{
 		PrimitiveBuffer = MaterialUploader->PrimitiveDataUploader.ResizeAndUploadTo(

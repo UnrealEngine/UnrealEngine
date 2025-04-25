@@ -172,6 +172,8 @@ void FRenderCurveSceneExtension::FinishBufferUpload(FRDGBuilder& GraphBuilder,	F
 
 	const uint32 MinDataSize = Datas.GetMaxIndex() + 1;
 
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+
 	if (Uploader.IsValid())
 	{
 		RenderCurveInstanceDataBuffer = Uploader->InstanceDataUploader.ResizeAndUploadTo(

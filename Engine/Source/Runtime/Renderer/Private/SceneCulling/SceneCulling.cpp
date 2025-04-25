@@ -2215,6 +2215,8 @@ public:
 		INC_DWORD_STAT_BY(STAT_SceneCulling_UploadedItems, ItemChunkDataUploader.GetNumScatters());
 		INC_DWORD_STAT_BY(STAT_SceneCulling_UploadedBlocks, BlockDataUploader.GetNumScatters());
 
+		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+
 		//TODO: capture and return the (returned) registered buffers, probably need to do that elsewhere anyway?
 		FRDGBuffer* CellBlockDataRDG = BlockDataUploader.ResizeAndUploadTo(GraphBuilder, SceneCulling.CellBlockDataBuffer, SceneCulling.CellBlockData.Num());
 		FBufferScatterUploader::FScatterInfo UpdatedCellScatterInfo;

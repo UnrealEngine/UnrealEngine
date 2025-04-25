@@ -261,6 +261,8 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(
 	const uint32 MinHierarchyDataSize = HierarchyAllocator.GetMaxSize();
 	const uint32 MinObjectSpaceDataSize = ObjectSpaceAllocator.GetMaxSize();
 
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+
 	if (Uploader.IsValid())
 	{
 		HeaderBuffer = Uploader->HeaderDataUploader.ResizeAndUploadTo(

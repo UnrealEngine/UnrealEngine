@@ -207,12 +207,12 @@ static TAutoConsoleVariable<int32> CVarRayTracingAsyncBuild(
 	ECVF_RenderThreadSafe
 );
 
-static int32 GRayTracingMultiGpuTLASMask = 1;
+static int32 GRayTracingMultiGpuTLASMask = 0;
 static FAutoConsoleVariableRef CVarRayTracingMultiGpuTLASMask(
 	TEXT("r.RayTracing.MultiGpuMaskTLAS"),
 	GRayTracingMultiGpuTLASMask,
-	TEXT("For Multi-GPU, controls which GPUs TLAS and material pipeline updates run on.  (default = 1)\n")
-	TEXT(" 0: Run TLAS and material pipeline updates on all GPUs.  Original behavior, which may be useful for debugging.\n")
+	TEXT("For Multi-GPU, controls which GPUs TLAS and material pipeline updates run on.  (default = 0)\n")
+	TEXT(" 0: Run TLAS and material pipeline updates on all GPUs.  Original behavior -- the optimized version is disabled for now due to a bug.\n")
 	TEXT(" 1: Run TLAS and material pipeline updates masked to the active view's GPUs to improve performance.  BLAS updates still run on all GPUs.")
 );
 
