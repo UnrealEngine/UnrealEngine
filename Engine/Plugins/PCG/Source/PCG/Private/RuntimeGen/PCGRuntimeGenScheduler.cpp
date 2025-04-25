@@ -325,14 +325,25 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		QuerySource.bDataLayersOnly = false;
 	}
 
-	auto IsWorldStreamingComplete = [WorldPartitionSubsystem, &StreamingQuerySources](const FVector& InLocation, float InGridSize)
+	CachedStreamingQueryResults.Empty(CachedStreamingQueryResults.Num());
+
+	auto IsWorldStreamingComplete = [WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(IsWorldStreamingComplete);
+
+		FStreamingCompleteQueryKey Key{ InLocation, InGridSize };
+		if (bool* FoundResult = CachedStreamingQueryResults.Find(Key))
+		{
+			return *FoundResult;
+		}
 
 		StreamingQuerySources[0].Radius = InGridSize / 2.0f;
 		StreamingQuerySources[0].Location = InLocation;
 
 		const bool bIsLoaded = WorldPartitionSubsystem->IsStreamingCompleted(EWorldPartitionRuntimeCellState::Activated, StreamingQuerySources, /*bExactState*/ false);
+
+		CachedStreamingQueryResults.Add(Key, bIsLoaded);
+
 		if (!bIsLoaded)
 		{
 			UE_LOG(LogPCG, Verbose, TEXT("Holding back generation of cell at (%.2f, %.2f, %.2f), grid size %f, due to world not loaded."), InLocation.X, InLocation.Y, InLocation.Z, InGridSize);

@@ -14,8 +14,6 @@
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "WorldPartition/WorldPartition.h"
-#include "WorldPartition/WorldPartitionRuntimeCell.h"
-#include "WorldPartition/WorldPartitionSubsystem.h"
 
 #if WITH_EDITOR
 #include "EditorViewportClient.h"
@@ -51,56 +49,17 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 		bDirty = false;
 	}
 
-	UWorldPartitionSubsystem* WorldPartitionSubsystem = InPCGWorldActor ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(InPCGWorldActor->GetWorld()) : nullptr;
-	
-	// Prepare query upfront.
-	TArray<FWorldPartitionStreamingQuerySource> QuerySources;
-	FWorldPartitionStreamingQuerySource& QuerySource = QuerySources.Emplace_GetRef();
-	QuerySource.bSpatialQuery = true;
-	QuerySource.bUseGridLoadingRange = false;
-	// Providing 1cm is standard when checking loading state.
-	QuerySource.Radius = 1.0f;
-	QuerySource.bDataLayersOnly = false;
-
-	auto IsWorldLoaded = [WorldPartitionSubsystem, &QuerySources](IPCGGenSourceBase* InGenSource)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(QueryIsWorldLoaded);
-
-		if (TOptional<FVector> Position = InGenSource->GetPosition())
-		{
-			QuerySources[0].Location = *Position;
-
-			const bool bIsLoaded = WorldPartitionSubsystem->IsStreamingCompleted(EWorldPartitionRuntimeCellState::Activated, QuerySources, /*bExactState*/ false);
-			if (!bIsLoaded)
-			{
-				UE_LOG(LogPCG, Verbose, TEXT("Discarded gen source due to world not loaded."));
-			}
-
-			return bIsLoaded;
-		}
-		else
-		{
-			return false;
-		}
-	};
-
 	TSet<IPCGGenSourceBase*> AllGenSources;
 	AllGenSources.Reserve(RegisteredGenSources.Num() + RegisteredNamedGenSources.Num());
 
 	for (TScriptInterface<IPCGGenSourceBase> GenSource : RegisteredGenSources)
 	{
-		if (IsWorldLoaded(GenSource.GetInterface()))
-		{
-			AllGenSources.Add(GenSource.GetInterface());
-		}
+		AllGenSources.Add(GenSource.GetInterface());
 	}
 
 	for (const TPair<FName, TScriptInterface<IPCGGenSourceBase>>& NamedGenSource : RegisteredNamedGenSources)
 	{
-		if (IsWorldLoaded(NamedGenSource.Value.GetInterface()))
-		{
-			AllGenSources.Add(NamedGenSource.Value.GetInterface());
-		}
+		AllGenSources.Add(NamedGenSource.Value.GetInterface());
 	}
 
 	// Acquire a generation source for each active streaming source that doesn't have a generation source already (based on name collision test).
@@ -119,7 +78,7 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 			}
 		}
 
-		if (!bAlreadyTracked && IsWorldLoaded(WPGenSource))
+		if (!bAlreadyTracked)
 		{
 			AllGenSources.Add(WPGenSource);
 		}
@@ -127,7 +86,7 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 
 #if WITH_EDITOR
 	// Acquire a generation source for the active editor viewport if one exists.
-	if (EditorCameraGenSource && EditorCameraGenSource->EditorViewportClient && IsWorldLoaded(EditorCameraGenSource))
+	if (EditorCameraGenSource && EditorCameraGenSource->EditorViewportClient)
 	{
 		AllGenSources.Add(EditorCameraGenSource);
 	}

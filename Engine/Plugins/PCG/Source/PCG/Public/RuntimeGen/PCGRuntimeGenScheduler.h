@@ -178,4 +178,8 @@ private:
 	const UPCGComponent* OriginalComponentBeingGenerated = nullptr;
 
 	int32 FramesUntilGeneration = 0;
+
+	// Local to TickQueueComponentsForGeneration, cached here for efficiency.
+	using FStreamingCompleteQueryKey = TPair<FVector, float>;
+	TMap<FStreamingCompleteQueryKey, bool> CachedStreamingQueryResults;
 };
