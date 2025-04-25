@@ -317,13 +317,13 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TS
 						// Texture was replaced so we need to update the body material with the new ones
 						bNeedToUpdateBodyMaterial = true;
 					}
-				}	
+				}
 			}
-		}
-		else
-		{
-			const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to decompress body textures {TextureTypeName} from service", *TextureTypeName);
+			else
+			{
+				const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to decompress body textures {TextureTypeName} from service", *TextureTypeName);
+			}
 		}
 	}
 	return bNeedToUpdateBodyMaterial;
