@@ -207,7 +207,7 @@ void FDataflowPreviewSceneBase::AddSceneObject(UObject* SceneObject, const bool 
 	}
 }
 
-void FDataflowPreviewSceneBase::AddSceneStruct(void* SceneStruct, const TWeakObjectPtr<UScriptStruct> TypeInfo,  bool bIsConstruction) const
+void FDataflowPreviewSceneBase::AddSceneStruct(void* SceneStruct, const TWeakObjectPtr<const UScriptStruct> TypeInfo,  bool bIsConstruction) const
 {
 	using namespace UE::Editor::DataStorage;
 	if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))

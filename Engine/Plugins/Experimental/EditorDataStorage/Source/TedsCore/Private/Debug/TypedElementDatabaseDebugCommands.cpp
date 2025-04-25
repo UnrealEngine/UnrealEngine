@@ -21,6 +21,8 @@ namespace UE::Editor::DataStorage::Private
 	static const UStruct* GetTypeInfo(const TWeakObjectPtr<const UScriptStruct>& TypeInfo) { return TypeInfo.Get(); }
 	static const UStruct* GetTypeInfo(const TObjectPtr<const UClass>& TypeInfo) { return TypeInfo; }
 	static const UStruct* GetTypeInfo(const TObjectPtr<const UScriptStruct>& TypeInfo) { return TypeInfo; }
+	static const UStruct* GetTypeInfo(const UClass* TypeInfo) { return TypeInfo; }
+	static const UStruct* GetTypeInfo(const UScriptStruct* TypeInfo) { return TypeInfo; }
 
 	template<typename TypeInfoType>
 	void PrintObjectTypeInformation(ICoreProvider* DataStorage, FString Message, FOutputDevice& Output)

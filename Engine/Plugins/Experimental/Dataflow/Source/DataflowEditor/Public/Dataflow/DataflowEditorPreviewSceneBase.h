@@ -157,7 +157,7 @@ protected:
 	void AddSceneObject(UObject* SceneObject, const bool bIsConstruction) const;
 
 	/** Store Scene struct into the TEDS database */
-	void AddSceneStruct(void* SceneStruct, TWeakObjectPtr<UScriptStruct> TypeInfo, const bool bIsConstruction) const;
+	void AddSceneStruct(void* SceneStruct, const TWeakObjectPtr<const UScriptStruct> TypeInfo, const bool bIsConstruction) const;
 
 	/** Remove Scene object from the TEDS database */
 	void RemoveSceneObject(UObject* SceneObject) const;

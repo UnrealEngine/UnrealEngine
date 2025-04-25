@@ -15,25 +15,25 @@
 
 namespace UE::Editor::DataStorage
 {
-	UScriptStruct* FAddSyncFromWorldTag::GetType()
+	const UScriptStruct* FAddSyncFromWorldTag::GetType()
 	{
 		return *GetTypeAddress();
 	}
 
-	UScriptStruct** FAddSyncFromWorldTag::GetTypeAddress()
+	const UScriptStruct** FAddSyncFromWorldTag::GetTypeAddress()
 	{
-		static UScriptStruct* Type = FTypedElementSyncFromWorldTag::StaticStruct();
+		static const UScriptStruct* Type = FTypedElementSyncFromWorldTag::StaticStruct();
 		return &Type;
 	}
 
-	UScriptStruct* FAddInteractiveSyncFromWorldTag::GetType()
+	const UScriptStruct* FAddInteractiveSyncFromWorldTag::GetType()
 	{
 		return *GetTypeAddress();
 	}
 
-	UScriptStruct** FAddInteractiveSyncFromWorldTag::GetTypeAddress()
+	const UScriptStruct** FAddInteractiveSyncFromWorldTag::GetTypeAddress()
 	{
-		static UScriptStruct* Type = FTypedElementSyncFromWorldInteractiveTag::StaticStruct();
+		static const UScriptStruct* Type = FTypedElementSyncFromWorldInteractiveTag::StaticStruct();
 		return &Type;
 	}
 
@@ -200,16 +200,16 @@ namespace UE::Editor::DataStorage
 		}
 
 		// Patch locally cached type information
-		UScriptStruct** LocalTypeInfoStorage[] =
+		const UScriptStruct** LocalTypeInfoStorage[] =
 		{ 
 			FAddSyncFromWorldTag::GetTypeAddress(),
 			FAddInteractiveSyncFromWorldTag::GetTypeAddress()
 		};
-		TArrayView<UScriptStruct**> LocalTypeInfo(LocalTypeInfoStorage, sizeof(LocalTypeInfoStorage) / sizeof(UScriptStruct**));
-		for (UScriptStruct** TypeInfo : LocalTypeInfo)
+		TArrayView<const UScriptStruct**> LocalTypeInfo(LocalTypeInfoStorage, sizeof(LocalTypeInfoStorage) / sizeof(UScriptStruct**));
+		for (const UScriptStruct** TypeInfo : LocalTypeInfo)
 		{
-			*TypeInfo = Cast<UScriptStruct>(
-				FTypeBatchInfoReinstanced::FindObjectRecursively(ReinstanceArray, TWeakObjectPtr<UStruct>(*TypeInfo)));
+			*TypeInfo = Cast<const UScriptStruct>(
+				FTypeBatchInfoReinstanced::FindObjectRecursively(ReinstanceArray, TWeakObjectPtr<const UStruct>(*TypeInfo)));
 		}
 
 		// Patch existing commands with the new type information.

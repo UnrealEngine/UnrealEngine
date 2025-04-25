@@ -156,8 +156,8 @@ namespace UE::Editor::DataStorage
 		TObjectKey<const UObject> Target;
 		RowHandle Row;
 
-		static UScriptStruct* GetType();
-		static UScriptStruct** GetTypeAddress();
+		static const UScriptStruct* GetType();
+		static const UScriptStruct** GetTypeAddress();
 	};
 
 	struct FAddInteractiveSyncFromWorldTag final
@@ -165,8 +165,8 @@ namespace UE::Editor::DataStorage
 		TObjectKey<const UObject> Target;
 		RowHandle Row;
 
-		static UScriptStruct* GetType();
-		static UScriptStruct** GetTypeAddress();
+		static const UScriptStruct* GetType();
+		static const UScriptStruct** GetTypeAddress();
 	};
 
 	struct FRemoveInteractiveSyncFromWorldTag final

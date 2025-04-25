@@ -681,7 +681,7 @@ const DynamicColumnTemplate* ICoreProvider::GetColumn(RowHandle Row, const FName
 	const UScriptStruct* StructInfo = FindDynamicColumn(Description);
 	if (StructInfo)
 	{
-		return static_cast<DynamicColumnTemplate*>(GetColumnData(Row, StructInfo));
+		return static_cast<const DynamicColumnTemplate*>(GetColumnData(Row, StructInfo));
 	}
 	return nullptr;
 }

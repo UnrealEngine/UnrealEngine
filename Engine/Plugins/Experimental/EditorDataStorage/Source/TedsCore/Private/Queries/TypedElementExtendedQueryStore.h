@@ -6,7 +6,6 @@
 #include "MassEntityQuery.h"
 #include "MassRequirements.h"
 #include "TypedElementHandleStore.h"
-#include "UObject/StrongObjectPtr.h"
 
 struct FMassEntityManager;
 struct FMassProcessingPhaseManager;
