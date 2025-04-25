@@ -68,13 +68,18 @@ FReply SUVColorSwatch::OnMouseButtonUp(const FGeometry& InGeometry, const FPoint
 		bIsDragging = false;
 
 		const FVector2f MousePos = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
-		const FVector2f NewUV = MousePos / InGeometry.GetLocalSize();
+		FVector2f NewUV = MousePos / InGeometry.GetLocalSize();
+
+		// Before showing the mouse position again, set the cursor position to be where the UV cursor is
+		NewUV.X = FMath::Clamp(NewUV.X, 0.0f, 1.0f);
+		NewUV.Y = FMath::Clamp(NewUV.Y, 0.0f, 1.0f);
 
 		OnUVChangedDelegate.ExecuteIfBound(NewUV, bIsDragging);
 
 		//  See SColorWheel::OnMouseButtonUp for how to position the cursor in a sensible location
 		return FReply::Handled()
-			.ReleaseMouseCapture();
+			.ReleaseMouseCapture()
+			.SetMousePos(InGeometry.LocalToAbsolute(NewUV * InGeometry.GetLocalSize()).IntPoint());
 	}
 
 	return FReply::Unhandled();
