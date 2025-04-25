@@ -2,6 +2,8 @@
 
 #include "DefaultMovementSet/Modes/FlyingMode.h"
 #include "MoveLibrary/AirMovementUtils.h"
+#include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/GroundMovementUtils.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoverComponent.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
@@ -68,7 +70,7 @@ void UFlyingMode::GenerateMove_Implementation(const FMoverTickStartData& StartSt
 
 void UFlyingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
-	const UMoverComponent* MoverComp = GetMoverComponent();
+	UMoverComponent* MoverComp = GetMoverComponent();
 	const FMoverTickStartData& StartState = Params.StartState;
 	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
 	FProposedMove ProposedMove = Params.ProposedMove;
@@ -115,11 +117,23 @@ void UFlyingMode::SimulationTick_Implementation(const FSimulationTickParams& Par
 
 	if (Hit.IsValidBlockingHit())
 	{
-		UMoverComponent* MoverComponent = GetMoverComponent();
 		FMoverOnImpactParams ImpactParams(DefaultModeNames::Flying, Hit, MoveDelta);
-		MoverComponent->HandleImpact(ImpactParams);
+		MoverComp->HandleImpact(ImpactParams);
+
 		// Try to slide the remaining distance along the surface.
-		UMovementUtils::TryMoveToSlideAlongSurface(FMovingComponentSet(MoverComponent), MoveDelta, 1.f - Hit.Time, OrientQuat, Hit.Normal, Hit, true, MoveRecord);
+		UMovementUtils::TryMoveToSlideAlongSurface(FMovingComponentSet(MoverComp), MoveDelta, 1.f - Hit.Time, OrientQuat, Hit.Normal, Hit, true, MoveRecord);
+	}
+
+	if (bRespectDistanceOverWalkableSurfaces)
+	{
+		// If we are very close to a walkable surface, make sure we maintain a small gap over it
+		FFloorCheckResult FloorUnderActor;
+		UFloorQueryUtils::FindFloor(Params.MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, UpdatedComponent->GetComponentLocation(), OUT FloorUnderActor);
+
+		if (FloorUnderActor.IsWalkableFloor())
+		{
+			UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(MoverComp, FloorUnderActor, CommonLegacySettings->MaxWalkSlopeCosine, MoveRecord);
+		}
 	}
 
 	CaptureFinalState(UpdatedComponent, MoveRecord, *StartingSyncState, OutputSyncState, DeltaSeconds);

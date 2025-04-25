@@ -6,6 +6,7 @@
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/BasedMovementUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/GroundMovementUtils.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "MoveLibrary/AirMovementUtils.h"
 
@@ -176,6 +177,24 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 	
 	const FVector StartingFallingVelocity = StartingSyncState->GetVelocity_WorldSpace();
 
+	const FVector UpDirection = MoverComponent->GetUpDirection();
+
+	// If we're just starting to fall downwards, check for a floor first
+	if (FMath::IsNearlyZero(StartingFallingVelocity.Dot(UpDirection)) && !ProposedMove.LinearVelocity.IsNearlyZero() &&
+		ProposedMove.LinearVelocity.Dot(MoverComponent->GetUpDirection()) < 0.0)
+	{
+		// If we are very close to a walkable floor, make sure we're maintaining the correct distance from it
+		FFloorCheckResult FloorUnderActor;
+		UFloorQueryUtils::FindFloor(Params.MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, UpdatedComponent->GetComponentLocation(), OUT FloorUnderActor);
+
+		if (FloorUnderActor.IsWalkableFloor())
+		{
+			UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(MoverComponent, FloorUnderActor, CommonLegacySettings->MaxWalkSlopeCosine, MoveRecord);
+			CaptureFinalState(UpdatedComponent, *StartingSyncState, FloorUnderActor, DeltaSeconds, DeltaSeconds * PctTimeApplied, OutputSyncState, OutputState, MoveRecord);
+			return;
+		}
+	}
+
 	//FVector MoveDelta = 0.5f * (PriorFallingVelocity + ProposedMove.LinearVelocity) * DeltaSeconds; 	// TODO: revive midpoint integration
 	FVector MoveDelta = ProposedMove.LinearVelocity * DeltaSeconds;
 
@@ -198,6 +217,7 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 		if (UAirMovementUtils::IsValidLandingSpot(Params.MovingComps, UpdatedComponent->GetComponentLocation(),
 			Hit, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, OUT LandingFloor))
 		{
+			UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(MoverComponent, LandingFloor, CommonLegacySettings->MaxWalkSlopeCosine, MoveRecord); // make sure we maintain a small gap over walking surfaces
 			CaptureFinalState(UpdatedComponent, *StartingSyncState, LandingFloor, DeltaSeconds, DeltaSeconds * PctTimeApplied, OutputSyncState, OutputState, MoveRecord);
 			return;
 		}
@@ -217,6 +237,7 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 
 		if (LandingFloor.IsWalkableFloor())
 		{
+			UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(MoverComponent, LandingFloor, CommonLegacySettings->MaxWalkSlopeCosine, MoveRecord); // make sure we maintain a small gap over walking surfaces
 			CaptureFinalState(UpdatedComponent, *StartingSyncState, LandingFloor, DeltaSeconds, DeltaSeconds * PctTimeApplied, OutputSyncState, OutputState, MoveRecord);
 			return;
 		}

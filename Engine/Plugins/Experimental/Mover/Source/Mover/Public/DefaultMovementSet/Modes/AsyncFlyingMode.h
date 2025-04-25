@@ -23,6 +23,13 @@ class UAsyncFlyingMode : public UBaseMovementMode
 
 
 public:
+	/**
+	 * If true, the actor will 'float' above any walkable surfaces to maintain the same height as ground-based modes.
+	 * This can prevent pops when transitioning to ground-based movement, at the cost of performing floor checks while flying.
+	 */
+	UPROPERTY(Category = Mover, EditAnywhere, BlueprintReadWrite)
+	bool bRespectDistanceOverWalkableSurfaces = false;
+
 	UE_API virtual void OnRegistered(const FName ModeName) override;
 	UE_API virtual void OnUnregistered() override;
 	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;

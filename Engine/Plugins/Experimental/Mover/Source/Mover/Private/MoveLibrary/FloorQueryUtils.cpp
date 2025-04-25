@@ -9,8 +9,10 @@
 
 namespace UE::FloorQueryUtility
 {
-	const float MIN_FLOOR_DIST = 1.9f;
-	const float MAX_FLOOR_DIST = 2.4f;
+
+	const float MIN_FLOOR_DIST = 1.9f;	// Smallest distance we want our primitive floating above walkable floors while in ground-based movement.
+	const float MAX_FLOOR_DIST = 2.4f;	// Largest distance we want our primitive floating above walkable floors while in ground-based movement.
+
 	const float SWEEP_EDGE_REJECT_DISTANCE = 0.15f;
 }
 

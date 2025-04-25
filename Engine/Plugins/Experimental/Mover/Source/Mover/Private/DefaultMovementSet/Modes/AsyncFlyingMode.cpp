@@ -2,6 +2,8 @@
 
 #include "DefaultMovementSet/Modes/AsyncFlyingMode.h"
 #include "MoveLibrary/AirMovementUtils.h"
+#include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/GroundMovementUtils.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/AsyncMovementUtils.h"
 #include "MoverComponent.h"
@@ -130,6 +132,18 @@ void UAsyncFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 		{
 			LocationInProgress = SweepHit.TraceStart + ((SweepHit.TraceEnd - SweepHit.TraceStart) * PctOfTimeUsedForSliding);
 			RotationInProgress = FQuat::Slerp(RotationInProgress, TargetRotation, PctOfTimeUsedForSliding);
+		}
+	}
+
+	if (bRespectDistanceOverWalkableSurfaces)
+	{
+		// If we are very close to a walkable surface, make sure we maintain a small gap over it
+		FFloorCheckResult FloorUnderActor;
+		UFloorQueryUtils::FindFloor(Params.MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, LocationInProgress, FloorUnderActor);
+
+		if (FloorUnderActor.IsWalkableFloor())
+		{
+			LocationInProgress = UGroundMovementUtils::TestMoveToAdjustToFloor(Params.MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT FloorUnderActor, MoveRecord);
 		}
 	}
 

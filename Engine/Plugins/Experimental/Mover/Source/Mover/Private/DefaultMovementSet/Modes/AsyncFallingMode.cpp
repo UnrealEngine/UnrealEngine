@@ -6,6 +6,7 @@
 #include "MoveLibrary/AirMovementUtils.h"
 #include "MoveLibrary/AsyncMovementUtils.h"
 #include "MoveLibrary/BasedMovementUtils.h"
+#include "MoveLibrary/GroundMovementUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
@@ -226,6 +227,8 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 		if (UAirMovementUtils::IsValidLandingSpot(Params.MovingComps, LocationInProgress,
 				SweepHit, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, OUT LandingFloor))
 		{
+			// Adjust height to float slightly above walkable floor
+			LocationInProgress = UGroundMovementUtils::TestMoveToAdjustToFloor(Params.MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT LandingFloor, IN OUT MoveRecord);
 			CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), LandingFloor, DeltaSeconds, DeltaSeconds * PctTimeApplied, OutputSyncState, OutputState, IN OUT MoveRecord);
 			return;
 		}
@@ -253,8 +256,8 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 		if (LandingFloor.IsWalkableFloor())
 		{
-			CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), LandingFloor, DeltaSeconds, DeltaSeconds * PctTimeApplied, OutputSyncState, OutputState, MoveRecord);
-			return;
+			// Adjust height to float slightly above walkable floor
+			LocationInProgress = UGroundMovementUtils::TestMoveToAdjustToFloor(Params.MovingComps, LocationInProgress, RotationInProgress, CommonLegacySettings->MaxWalkSlopeCosine, IN OUT LandingFloor, IN OUT MoveRecord);
 		}
 	}
 	else
