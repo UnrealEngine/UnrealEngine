@@ -138,6 +138,18 @@ if(AttributesAppliedThroughDelegatesKeySet.Contains(Macro_Custom##AttributeName#
 	}																																			\
 }																																				\
 
+#define REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE_EXPLICIT(AttributeKey, Getter, Setter, AttributeType)																	\
+if(AttributesAppliedThroughDelegatesKeySet.Contains(AttributeKey))																				\
+{																																				\
+	AttributeType ValueData;																													\
+	if(Getter(ValueData))																														\
+	{																																			\
+		constexpr const bool bAddApplyDelegate = true;																							\
+		Setter(ValueData, bAddApplyDelegate);																									\
+	}																																			\
+}
+
+
 namespace UE::Interchange
 {
 

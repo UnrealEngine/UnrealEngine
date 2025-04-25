@@ -42,6 +42,7 @@ public:
 
 	UE_API virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
 
+	virtual void OnRestoreAllCustomAttributeDelegates() override;
 private:
 
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(LightColor)
@@ -101,6 +102,7 @@ public:
 
 	UE_API virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
 
+	virtual void OnRestoreAllCustomAttributeDelegates() override;
 private:
 
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(IntensityUnits)
@@ -132,6 +134,7 @@ public:
 
 	UE_API virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
 
+	virtual void OnRestoreAllCustomAttributeDelegates() override;
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceWidth)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceHeight)

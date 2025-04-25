@@ -58,6 +58,15 @@ void UInterchangeBaseLightFactoryNode::CopyWithObject(const UInterchangeFactoryB
 	}
 }
 
+void UInterchangeBaseLightFactoryNode::OnRestoreAllCustomAttributeDelegates()
+{
+	Super::OnRestoreAllCustomAttributeDelegates();
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(LightColor, FColor);
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(Intensity, float);
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(Temperature, float);
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE_EXPLICIT(Macro_CustombUseTemperatureKey.Key, GetCustomUseTemperature, SetCustomUseTemperature, bool);
+}
+
 bool UInterchangeLightFactoryNode::GetCustomIntensityUnits(ELightUnits& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(IntensityUnits, ELightUnits)
@@ -127,6 +136,14 @@ void UInterchangeLightFactoryNode::CopyWithObject(const UInterchangeFactoryBaseN
 		COPY_NODE_DELEGATES(LightFactoryNode, IntensityUnits, ELightUnits, ULocalLightComponent)
 		COPY_NODE_DELEGATES(LightFactoryNode, AttenuationRadius, float, ULocalLightComponent)
 	}
+}
+
+void UInterchangeLightFactoryNode::OnRestoreAllCustomAttributeDelegates()
+{
+	Super::OnRestoreAllCustomAttributeDelegates();
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(IntensityUnits, ELightUnits)
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(AttenuationRadius, float)
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(UseIESBrightness, bool)
 }
 
 bool UInterchangePointLightFactoryNode::GetCustomUseInverseSquaredFalloff(bool& AttributeValue) const
@@ -220,4 +237,12 @@ void UInterchangeRectLightFactoryNode::CopyWithObject(const UInterchangeFactoryB
 		COPY_NODE_DELEGATES(LightFactoryNode, SourceWidth, float, URectLightComponent)
 		COPY_NODE_DELEGATES(LightFactoryNode, SourceHeight, float, URectLightComponent)
 	}
+}
+
+void UInterchangeRectLightFactoryNode::OnRestoreAllCustomAttributeDelegates()
+{
+	Super::OnRestoreAllCustomAttributeDelegates();
+
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(SourceWidth, float)
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(SourceHeight, float)
 }
