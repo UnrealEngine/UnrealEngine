@@ -2948,10 +2948,15 @@ TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, 
 		Source.Mesh = SkeletalMesh;
 		TSharedPtr<mu::FMesh> BaseSourceMesh = GenerateMutableSkeletalMesh(Source, LODIndexConnected, SectionIndexConnected,
 			LODIndex, SectionIndex, FString(), GenerationContext, Node);
-		check(BaseSourceMesh->IsReference());
-		// The mesh will be modified and it may come from a cache, so we need to clone it.
-		MorphedSourceMesh = BaseSourceMesh->Clone(); 
-		MorphedSourceMesh->SetReferencedMorph(MorphTargetName);
+
+		if (BaseSourceMesh)
+		{
+			check(BaseSourceMesh->IsReference());
+		
+			// The mesh will be modified and it may come from a cache, so we need to clone it.
+			MorphedSourceMesh = BaseSourceMesh->Clone(); 
+			MorphedSourceMesh->SetReferencedMorph(MorphTargetName);
+		}
 	}
 
 	return MorphedSourceMesh;
