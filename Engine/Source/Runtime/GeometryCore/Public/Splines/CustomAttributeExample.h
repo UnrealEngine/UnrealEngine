@@ -17,7 +17,14 @@ namespace Spline
 
 /**
  * Simple custom attribute type for splines
- * Demonstrates the minimum requirements for a custom attribute type
+ * Demonstrates the requirements for a custom attribute type
+ * 
+ * Custom types need to provide certain operations for use with splines:
+ * 1. Basic arithmetic: operator-(const T&), operator+(const T&), operator*(float)
+ * 2. Optional helper methods that improve performance: Size(), SizeSquared(), Dot(), etc.
+ * 
+ * If your type doesn't provide some of these methods, spline operations will still work
+ * using fallback implementations, but may be less efficient.
  */
 struct FFoo
 {
@@ -158,7 +165,18 @@ public:
     }
 };
 
-// Example function demonstrating the FFoo type with the MultiSpline
+/**
+ * Example function demonstrating the FFoo type with the MultiSpline
+ * 
+ * FFoo implements all the necessary methods for use with splines:
+ * - Basic arithmetic operators
+ * - Size() and SizeSquared() for distance calculations
+ * - Dot() for dot product calculations
+ * - GetSafeNormal() for normalization
+ * 
+ * These methods are automatically detected by the UE::Geometry::Spline::Math
+ * functions, allowing FFoo to work seamlessly with all spline operations.
+ */
 void CreatePolyBezierWithFooAttributes()
 {
 	// Create a PolyBezier spline with a single segment
@@ -169,7 +187,7 @@ void CreatePolyBezierWithFooAttributes()
 
     // Create a MultiSpline that will host both the main spline and attribute channels
     TMultiSpline<FPolyBezierSpline3d> Spline;
-    Spline.Spline = BaseSpline; // Set the main spline
+    Spline.GetSpline() = BaseSpline; // Set the main spline
     
     // Create attribute channel using type registry by name
     Spline.CreateAttributeChannel<FFoo>("FooValues", TEXT("BSpline3"));
@@ -184,7 +202,7 @@ void CreatePolyBezierWithFooAttributes()
     }
 
     // Add another segment to the main spline
-    Spline.Spline.AppendBezierSegment(
+    Spline.GetSpline().AppendBezierSegment(
 		FVector(150, 50, 0),   // First control point
 		FVector(150, -50, 0),  // Second control point 
 		FVector(200, 0, 0)     // End point
@@ -206,7 +224,7 @@ void CreatePolyBezierWithFooAttributes()
 	// Evaluate at various points
     for (float t = 0.0f; t <= 2.0f; t += 0.1f)
 	{
-        FVector Position = Spline.Spline.Evaluate(t);
+        FVector Position = Spline.GetSpline().Evaluate(t);
 		FFoo Foo = Spline.EvaluateAttribute<FFoo>("FooValues", t);
     
 		UE_LOG(LogTemp, Display, TEXT("At t=%.1f: Position=(%.1f, %.1f, %.1f), Foo=%.2f"),

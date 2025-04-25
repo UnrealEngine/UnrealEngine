@@ -70,20 +70,18 @@ struct FSpline
 	
 	bool SupportsAttributes() const { return false;/*IsNew();*/ }
 	ENGINE_API bool HasAttributeChannel(FName AttributeName) const;
-	ENGINE_API int32 NumAttributeValues(FName AttributeName) const;
-	ENGINE_API float GetAttributeParameter(int32 Index, const FName& Name) const;
-	ENGINE_API int32 SetAttributeParameter(int32 Index, float Parameter, const FName& Name);
-	ENGINE_API void RemoveAttributeValue(int32 Index, FName AttributeName);
 	ENGINE_API TArray<FName> GetFloatPropertyChannels() const;
 	ENGINE_API TArray<FName> GetVectorPropertyChannels() const;
-	
-	template<typename T> ENGINE_API T GetAttributeValue(int32 Index, const FName& Name) const;
-	template<typename T> ENGINE_API void SetAttributeValue(int32 Index, const T& Value, const FName& Name);
-	template<typename T> ENGINE_API bool CreateAttributeChannel(FName AttributeName) const;
-	template<typename T> ENGINE_API int32 AddAttributeValue(float Param, const T& Value, FName AttributeName) const;
-	
-	
-	template<typename T> ENGINE_API T EvaluateAttribute(float Param, FName AttributeName) const;
+
+	template <typename AttrType> ENGINE_API float GetAttributeParameter(int32 Index, const FName& Name) const;
+	template <typename AttrType> ENGINE_API int32 SetAttributeParameter(int32 Index, float Parameter, const FName& Name);
+	template <typename AttrType> ENGINE_API int32 NumAttributeValues(FName AttributeName) const;
+	template <typename AttrType> ENGINE_API AttrType GetAttributeValue(int32 Index, const FName& Name) const;
+	template <typename AttrType> ENGINE_API void SetAttributeValue(int32 Index, const AttrType& Value, const FName& Name);
+	template <typename AttrType> ENGINE_API bool CreateAttributeChannel(FName AttributeName) const;
+	template <typename AttrType> ENGINE_API int32 AddAttributeValue(float Param, const AttrType& Value, FName AttributeName) const;
+	template <typename AttrType> ENGINE_API void RemoveAttributeValue(int32 Index, FName AttributeName);
+	template <typename AttrType> ENGINE_API AttrType EvaluateAttribute(float Param, FName AttributeName) const;
 
 	ENGINE_API float FindNearest(const FVector& InLocation, float& OutSquaredDist) const;
 	ENGINE_API float FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex, float& OutSquaredDist) const;

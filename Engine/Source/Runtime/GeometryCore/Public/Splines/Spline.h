@@ -22,7 +22,7 @@ class TSplineWrapper : public TSplineInterface<typename SPLINETYPE::ValueType>
 {
 public:
     typedef SPLINETYPE SplineType;
-	typedef typename SPLINETYPE::ValueType ValueType;  // Explicitly define ValueType
+	typedef typename SplineType::ValueType ValueType;  // Explicitly define ValueType
 
     virtual ~TSplineWrapper() override = default;
 
@@ -51,9 +51,9 @@ public:
         { return InternalSpline.FindNearest(Point, OutSquaredDistance); }
     virtual TUniquePtr<ISplineInterface> Clone() const override
     {
-    	TUniquePtr<TSplineWrapper<SPLINETYPE>> ClonedWrapper = MakeUnique<TSplineWrapper<SPLINETYPE>>();
+    	TUniquePtr<TSplineWrapper<SplineType>> ClonedWrapper = MakeUnique<TSplineWrapper<SplineType>>();
     
-    	// Clone the internal spline (assuming SPLINETYPE has proper copy semantics)
+    	// Clone the internal spline (assuming SplineType has proper copy semantics)
     	ClonedWrapper->InternalSpline = InternalSpline;
     
     	// Copy infinity modes and any other wrapper-specific properties
@@ -68,7 +68,7 @@ public:
     	return Ar;	
     }
 protected:
-    SPLINETYPE InternalSpline;
+    SplineType InternalSpline;
 };
 
 /**

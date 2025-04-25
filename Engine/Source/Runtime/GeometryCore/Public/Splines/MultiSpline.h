@@ -6,6 +6,7 @@
 #include "SplineInterfaces.h"
 #include "BoxTypes.h"
 #include "SplineTypeRegistry.h"
+#include "Spline.h"
 
 namespace UE
 {
@@ -19,7 +20,7 @@ namespace Spline
  * Provides attribute functionality while allowing direct access to implementation-specific methods
  */
 template <typename SPLINETYPE>
-class TMultiSpline
+class TMultiSpline : public TSplineWrapper<SPLINETYPE>
 {
 public:
     enum class EMappingRangeSpace: uint8
@@ -110,10 +111,10 @@ private:
     };
 
 public:
-    typedef SPLINETYPE SplineType;
-    typedef typename SplineType::ValueType ValueType;
-
-    SplineType Spline;
+    using SplineType = typename TSplineWrapper<SPLINETYPE>::SplineType;
+	
+    SplineType& GetSpline() { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
+    const SplineType& GetSpline() const { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
     
     /**
      * Gets an attribute channel of the specified type and tries to cast it to the expected implementation type
@@ -174,7 +175,7 @@ public:
     {
         if (const FChildSpline* Child = Children.Find(Name))
         {
-            return Child->MapParameterToChildSpace(Parameter, Spline.GetParameterSpace());
+            return Child->MapParameterToChildSpace(Parameter, GetSpline().GetParameterSpace());
         }
 
         return 0.f;
@@ -190,7 +191,7 @@ public:
     {
         if (const FChildSpline* Child = Children.Find(Name))
         {
-            return Child->MapParameterFromChildSpace(Parameter, Spline.GetParameterSpace());
+            return Child->MapParameterFromChildSpace(Parameter, GetSpline().GetParameterSpace());
         }
         
         return 0.f;
@@ -203,7 +204,7 @@ public:
      * @return True if channel was created successfully
      */
     template <typename AttrType>
-    bool CreateAttributeChannel(const FName& Name, const FName& ImplName = FName(TEXT("BSpline3")))
+    bool CreateAttributeChannel(const FName& Name, const FName& ImplName)
     {
         // Check if channel already exists
         if (Children.Contains(Name))
@@ -247,6 +248,35 @@ public:
         return true;
     }
 
+    /**
+     * Clears all values from a specific attribute channel
+     * @param Name - Name of the attribute channel to clear
+     * @return true if the channel was found and cleared, false otherwise
+     */
+    bool ClearAttributeChannel(const FName& Name)
+    {
+        if (const FChildSpline* Channel = Children.Find(Name))
+        {
+            Channel->Spline->Clear();
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Checks for an attribute channel called Name
+     * @param Name - Name of the attribute channel to find
+     * @return true if an attribute channel called Name exists.
+     */
+    bool HasAttributeChannel(const FName& Name) const
+    {
+        if (const FChildSpline* Channel = Children.Find(Name))
+        {
+            return true;
+        }
+        return false;
+    }
+    
     /**
      * Gets a value from an attribute channel at the specified parameter
      * @param Name Name of the attribute channel

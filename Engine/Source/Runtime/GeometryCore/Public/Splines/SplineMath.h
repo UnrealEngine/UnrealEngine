@@ -2,6 +2,7 @@
 
 #pragma once
 #include "CoreMinimal.h"
+#include "ParameterizedTypes.h"
 namespace UE
 {
 namespace Geometry
@@ -11,6 +12,104 @@ namespace Spline
 namespace Math
 {
 
+
+/**
+ * Size/magnitude of a value
+ */
+template<typename T>
+double Size(const T& Value)
+{
+    if constexpr (THasSizeMethod<T>::value)
+        return static_cast<double>(Value.Size());
+    else if constexpr (std::is_arithmetic_v<T>)
+        return FMath::Abs(static_cast<double>(Value));
+    else
+        return 1.0; // Default for other types
+}
+
+/**
+ * Squared size (optimization to avoid sqrt)
+ */
+template<typename T>
+double SizeSquared(const T& Value)
+{
+    if constexpr (THasSizeSquaredMethod<T>::value)
+        return static_cast<double>(Value.SizeSquared());
+    else if constexpr (std::is_arithmetic_v<T>)
+        return static_cast<double>(Value * Value);
+    else
+        return Size(Value) * Size(Value);
+}
+
+/**
+ * Distance between values
+ */
+template<typename T>
+double Distance(const T& A, const T& B)
+{
+    if constexpr (THasSubtractionOperator<T>::value)
+        return Size(B - A);
+    else
+        return 1.0; // Default fallback
+}
+	
+/**
+ * Centripetal distance calculation (for parameterization)
+ */
+template<typename T>
+double CentripetalDistance(const T& A, const T& B)
+{
+	return FMath::Sqrt(Distance(A, B));
+}
+	
+/**
+ * Dot product between values
+ */
+template<typename T>
+double Dot(const T& A, const T& B)
+{
+    if constexpr (THasDotMethod<T>::value)
+        return static_cast<double>(A.Dot(B));
+    else if constexpr (std::is_arithmetic_v<T>)
+        return static_cast<double>(A * B);
+    else
+        return 0.0; // Fallback
+}
+
+/**
+ * Get normalized version of a value
+ */
+template<typename T>
+T GetSafeNormal(const T& Value)
+{
+    if constexpr (THasGetSafeNormalMethod<T>::value)
+        return Value.GetSafeNormal();
+    else if constexpr (std::is_arithmetic_v<T>)
+    {
+        const double AbsValue = FMath::Abs(static_cast<double>(Value));
+        return AbsValue < UE_KINDA_SMALL_NUMBER ? T(0) : (Value > 0 ? T(1) : T(-1));
+    }
+    else
+        return Value; // Fallback
+}
+
+/**
+ * Check if two values are equal within tolerance
+ */
+template<typename T>
+bool Equals(const T& A, const T& B, float Tolerance = UE_KINDA_SMALL_NUMBER)
+{
+    if constexpr (THasEqualsMethod<T>::value)
+        return A.Equals(B, Tolerance);
+    else if constexpr (std::is_arithmetic_v<T>)
+        return FMath::Abs(static_cast<float>(A - B)) <= Tolerance;
+    else if constexpr (THasSubtractionOperator<T>::value)
+        return Distance(A, B) <= Tolerance;
+    else
+        return false; // Fallback
+}
+
+	
 /** Helper for validating types and inputs */
 struct FSplineValidation
 {
@@ -82,7 +181,7 @@ struct FSplineValidation
 		// Check for degenerate/repeated points
 		for (int32 i = 1; i < Window.Num(); ++i)
 		{
-			if ((*Window[i] - *Window[i-1]).SizeSquared() < Tolerance)
+			if (DistanceSquared(*Window[i], *Window[i-1]) < Tolerance)
 			{
 				return false;
 			}
@@ -540,10 +639,10 @@ float FindNearestPoint_Cubic(
 	const ValueType& P0 = Coeffs[0]; // Already relative to target
 	const ValueType At1 = P0 + Coeffs[1] + Coeffs[2] + Coeffs[3]; // Curve at t=1
 
-	float BestDistSq = static_cast<float>(P0.SizeSquared());
+	float BestDistSq = static_cast<float>(Math::SizeSquared(P0));
 	float BestParam = StartParam;
 
-	const float EndDistSq = static_cast<float>(At1.SizeSquared());
+	const float EndDistSq = static_cast<float>(Math::SizeSquared(At1));
 	if (EndDistSq < BestDistSq)
 	{
 		BestDistSq = EndDistSq;
@@ -556,12 +655,12 @@ float FindNearestPoint_Cubic(
 	const ValueType& P3 = Coeffs[3];
 
 	TStaticArray<double, 6> RootCoeffs;
-	RootCoeffs[5] = 3.0 * P3.Dot(P3);
-	RootCoeffs[4] = 5.0 * P3.Dot(P2);
-	RootCoeffs[3] = 4.0 * P3.Dot(P1) + 2.0 * P2.Dot(P2);
-	RootCoeffs[2] = 3.0 * P2.Dot(P1) + 3.0 * P3.Dot(P0);
-	RootCoeffs[1] = P1.Dot(P1) + 2.0 * P2.Dot(P0);
-	RootCoeffs[0] = P1.Dot(P0);
+	RootCoeffs[5] = 3.0 * Dot(P3, P3);
+	RootCoeffs[4] = 5.0 * Dot(P3, P2);
+	RootCoeffs[3] = 4.0 * Dot(P3, P1) + 2.0 * Dot(P2, P2);
+	RootCoeffs[2] = 3.0 * Dot(P2, P1) + 3.0 * Dot(P3, P0);
+	RootCoeffs[1] = Dot(P1, P1) + 2.0 * Dot(P2, P0);
+	RootCoeffs[0] = Dot(P1, P0);
 
 	// Find roots in [0,1]  
 	UE::Math::TPolynomialRootSolver<double, 5> RootSolver(RootCoeffs, 0, 1);
@@ -577,7 +676,7 @@ float FindNearestPoint_Cubic(
 								P2 * (t * t) +
 								P3 * (t * t * t);
 
-		const float DistSq = static_cast<float>(Point.SizeSquared());
+		const float DistSq = static_cast<float>(Math::SizeSquared(Point));
 		if (DistSq < BestDistSq)
 		{
 			BestDistSq = DistSq;

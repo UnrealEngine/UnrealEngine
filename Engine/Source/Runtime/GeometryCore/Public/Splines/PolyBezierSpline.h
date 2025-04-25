@@ -123,8 +123,8 @@ public:
            ValueType P3 = Points[1];
            
            // Get normalized direction vectors from center to points
-           ValueType Dir0 = (P0 - Center).GetSafeNormal();
-           ValueType Dir3 = (P3 - Center).GetSafeNormal();
+           ValueType Dir0 = Math::GetSafeNormal(P0 - Center);
+           ValueType Dir3 = Math::GetSafeNormal(P3 - Center);
            
            // Calculate perpendicular vectors (normalized)
            ValueType Perp0 = ValueType(-Dir0.Y, Dir0.X, 0);
@@ -148,8 +148,8 @@ public:
                P3 = Points[i+1];
                
                // Calculate exact perpendicular vectors for this segment
-               Dir0 = (P0 - Center).GetSafeNormal();
-               Dir3 = (P3 - Center).GetSafeNormal();
+               Dir0 = Math::GetSafeNormal(P0 - Center);
+               Dir3 = Math::GetSafeNormal(P3 - Center);
                Perp0 = ValueType(-Dir0.Y, Dir0.X, 0);
                Perp3 = ValueType(-Dir3.Y, Dir3.X, 0);
                
@@ -294,9 +294,9 @@ public:
 
     	// Setup coefficients in standard Bezier polynomial form relative to test point
     	Coeffs[0] = P0 - Point;                    // constant term
-    	Coeffs[1] = 3 * (P1 - P0);                 // linear coefficient
-    	Coeffs[2] = 3 * (P2 - 2*P1 + P0);          // quadratic coefficient  
-    	Coeffs[3] = P3 - 3*P2 + 3*P1 - P0;         // cubic coefficient
+    	Coeffs[1] = (P1 - P0) * 3;                 // linear coefficient
+    	Coeffs[2] = (P2 - P1*2 + P0) * 3;          // quadratic coefficient  
+    	Coeffs[3] = P3 - P2*3 + P1*3 - P0;         // cubic coefficient
 
     	float LocalT = Math::FindNearestPoint_Cubic(Coeffs, 0.0f, 1.0f, OutSquaredDistance);
     	// Get the actual parameter bounds for this segment from the knot vector
@@ -441,7 +441,7 @@ public:
 	            // For subsequent segments, check if P0 matches the last point of the previous segment
 	            ValueType LastPoint = Base::GetValue(Base::NumKeys() - 1);
 	            
-	            if ((P0 - LastPoint).SizeSquared() < UE_KINDA_SMALL_NUMBER)
+	            if (Math::SizeSquared(P0 - LastPoint) < UE_KINDA_SMALL_NUMBER)
 	            {
 	                // Points are the same, use AppendBezierSegment which only needs P1, P2, P3
 	                this->AppendBezierSegment(P1, P2, P3, ParameterizationPolicy);
@@ -464,7 +464,7 @@ public:
 	        ValueType LastPoint = Base::GetValue(Base::NumKeys() - 1);
 	        
 	        // If not already a closed loop, add a segment to close it
-	        if ((LastPoint - FirstPoint).SizeSquared() > UE_KINDA_SMALL_NUMBER && NumSegments > 0)
+	        if (Math::SizeSquared(LastPoint - FirstPoint) > UE_KINDA_SMALL_NUMBER && NumSegments > 0)
 	        {
 	            // Add a segment that connects back to the start
 	            // We need to compute appropriate control points
@@ -475,9 +475,9 @@ public:
 	            ValueType InTangent = (Points[1] - Points[0]);
 	            
 	            // Scale tangents to match segment length
-	            float SegmentLength = static_cast<float>((FirstPoint - LastPoint).Size());
-	            OutTangent = OutTangent.GetSafeNormal() * (SegmentLength * 0.33f);
-	            InTangent = InTangent.GetSafeNormal() * (SegmentLength * 0.33f);
+	            float SegmentLength = static_cast<float>(Math::Distance(FirstPoint, LastPoint));
+	            OutTangent = Math::GetSafeNormal(OutTangent) * (SegmentLength * 0.33f);
+	            InTangent = Math::GetSafeNormal(InTangent) * (SegmentLength * 0.33f);
 	            
 	            // Create control points
 	            ValueType P1 = LastPoint + OutTangent;
@@ -557,9 +557,8 @@ public:
 	        const ValueType& LastExistingPoint = this->Base::GetValue(this->Base::NumKeys() - 1);
 	        
 	        // Check if the connection point is reasonably close
-	        constexpr double ConnectionTolerance = 1e-4;
-	        const double DistanceSquared = (LastExistingPoint - FirstNewPoint).SizeSquared();
-	        if (DistanceSquared > ConnectionTolerance)
+	        const double DistanceSquared = Math::SizeSquared(LastExistingPoint, FirstNewPoint);
+	        if (DistanceSquared > UE_KINDA_SMALL_NUMBER)
 	        {
 	            UE_LOG(LogSpline, Warning, TEXT("Connection point mismatch when appending segments. Distance: %f"),
 	                FMath::Sqrt(static_cast<float>(DistanceSquared)));
@@ -573,9 +572,8 @@ public:
 	        const ValueType& FirstExistingPoint = this->Base::GetValue(0);
 	        
 	        // Check if the connection point is reasonably close
-	        constexpr double ConnectionTolerance = 1e-4;
-	        const double DistanceSquared = (LastNewPoint - FirstExistingPoint).SizeSquared();
-	        if (DistanceSquared > ConnectionTolerance)
+	        const double DistanceSquared = Math::SizeSquared(LastNewPoint, FirstExistingPoint);
+	        if (DistanceSquared > UE_KINDA_SMALL_NUMBER)
 	        {
 	            UE_LOG(LogSpline, Warning, TEXT("Connection point mismatch when prepending segments. Distance: %f"),
 	                FMath::Sqrt(static_cast<float>(DistanceSquared)));
@@ -1161,9 +1159,9 @@ private:
     	switch (ParameterizationPolicy)
     	{
     	case EParameterizationPolicy::ChordLength:
-    		return static_cast<float>((P3 - P0).Size());
+    		return static_cast<float>(Math::Distance(P0, P3));
     	case EParameterizationPolicy::Centripetal:
-    		return FMath::Sqrt(static_cast<float>((P3 - P0).Size()));
+    		return static_cast<float>(Math::CentripetalDistance(P0, P3));
     	case EParameterizationPolicy::Uniform:
     	default:
 			return 1.0f;
@@ -1399,7 +1397,7 @@ public:
 				ValueType LastPoint = this->GetValue((NumSegments - 1) * 4 + 3);
             
 				// If the last point isn't already equal to the first point
-				if (!FirstPoint.Equals(LastPoint, UE_SMALL_NUMBER))
+				if (!Math::Equals(FirstPoint, LastPoint, UE_SMALL_NUMBER))	
 				{
 					// Calculate control points for a smooth transition
 					ValueType Direction = FirstPoint - LastPoint;
@@ -1645,22 +1643,22 @@ private:
             
 			if (EndIndex < Points.Num())
 			{
-				float Length;
+				double Length;
                 
 				// Use appropriate distance calculation based on knot mode
 				if (Mode == EParameterizationPolicy::Centripetal)
 				{
 					// Square root of distance for centripetal mode
-					Length = FMath::Sqrt(static_cast<float>((Points[EndIndex] - Points[StartIndex]).Size()));
+					Length = Math::CentripetalDistance(Points[StartIndex], Points[EndIndex]);
 				}
 				else // Chord length mode
 				{
 					// Actual distance for chord length mode
-					Length = static_cast<float>((Points[EndIndex] - Points[StartIndex]).Size());
+					Length = Math::Distance(Points[EndIndex], Points[StartIndex]);
 				}
                 
-				SegmentLengths.Add(Length);
-				TotalLength += Length;
+				SegmentLengths.Add(static_cast<float>(Length));
+				TotalLength += static_cast<float>(Length);
 			}
 		}
         
@@ -1688,10 +1686,8 @@ private:
 				AccumLength += SegmentLengths[i];
                 
 				// Use normalized accumulated length as the knot value
-				const float t = AccumLength;/*TotalLength > UE_SMALL_NUMBER ? 
-					(AccumLength / TotalLength) * static_cast<float>(NumSegments) : // Scale to match segment count
-					static_cast<float>(i + 1);										// Fallback to uniform if total length ~ 0*/
-                
+				const float t = AccumLength;
+				
 				// Interior knots at segment boundaries with multiplicity 3
 				for (int32 j = 0; j < 3; ++j)
 				{
@@ -1701,7 +1697,6 @@ private:
 		}
 
 		// End knots with multiplicity 4
-		// const float EndKnot = static_cast<float>(NumSegments);
 		const float EndKnot = AccumLength + (SegmentLengths.Num() > 0 ? SegmentLengths.Last() : 0.0f);
 		while (CurrentKnot < NumKnots)
 		{

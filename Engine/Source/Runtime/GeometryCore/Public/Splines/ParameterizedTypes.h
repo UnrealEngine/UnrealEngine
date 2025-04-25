@@ -95,7 +95,75 @@ struct THasArchiveOperator<T,
 	std::void_t<decltype(std::declval<FArchive&>() << std::declval<T&>())>
 > : std::true_type {};
 
+/**
+ * Trait detectors for various value type operations
+ * These traits are used to determine if a type supports certain operations
+ */
 
+// Detector for Size() method
+template<typename T, typename = void>
+struct THasSizeMethod : std::false_type {};
+
+template<typename T>
+struct THasSizeMethod<T, std::void_t<decltype(std::declval<T>().Size())>>
+    : std::true_type {};
+
+// Detector for SizeSquared() method
+template<typename T, typename = void>
+struct THasSizeSquaredMethod : std::false_type {};
+
+template<typename T>
+struct THasSizeSquaredMethod<T, std::void_t<decltype(std::declval<T>().SizeSquared())>>
+    : std::true_type {};
+
+// Detector for Dot() method
+template<typename T, typename = void>
+struct THasDotMethod : std::false_type {};
+
+template<typename T>
+struct THasDotMethod<T, std::void_t<decltype(std::declval<T>().Dot(std::declval<T>()))>>
+    : std::true_type {};
+
+// Detector for GetSafeNormal() method
+template<typename T, typename = void>
+struct THasGetSafeNormalMethod : std::false_type {};
+
+template<typename T>
+struct THasGetSafeNormalMethod<T, std::void_t<decltype(std::declval<T>().GetSafeNormal())>>
+    : std::true_type {};
+
+// Detector for operator- (subtraction)
+template<typename T, typename = void>
+struct THasSubtractionOperator : std::false_type {};
+
+template<typename T>
+struct THasSubtractionOperator<T, std::void_t<decltype(std::declval<T>() - std::declval<T>())>>
+    : std::true_type {};
+
+// Detector for operator+ (addition)
+template<typename T, typename = void>
+struct THasAdditionOperator : std::false_type {};
+
+template<typename T>
+struct THasAdditionOperator<T, std::void_t<decltype(std::declval<T>() + std::declval<T>())>>
+    : std::true_type {};
+
+// Detector for operator* (scalar multiplication)
+template<typename T, typename = void>
+struct THasScalarMultiplicationOperator : std::false_type {};
+
+template<typename T>
+struct THasScalarMultiplicationOperator<T, std::void_t<decltype(std::declval<T>() * std::declval<float>())>>
+    : std::true_type {};
+
+// Detector for ZeroVector static member (for proper Zero value)
+template<typename T, typename = void>
+struct THasZeroVectorMember : std::false_type {};
+
+template<typename T>
+struct THasZeroVectorMember<T, std::void_t<decltype(T::ZeroVector)>>
+    : std::true_type {};
+	
 
 } // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry

@@ -386,7 +386,7 @@ public:
 	    
 	    for (int32 i = 1; i < Points.Num(); ++i)
 	    {
-	        const float Length = static_cast<float>((Points[i] - Points[i-1]).Size());
+	        const float Length = static_cast<float>(Math::Distance(Points[i], Points[i-1]));
 	        Chords.Add(Length);
 	        TotalLength += Length;
 	    }
@@ -394,7 +394,7 @@ public:
 	    // For closed loop, add the closing segment length
 	    if (this->IsClosedLoop() && Points.Num() > 0)
 	    {
-	        const float ClosureLength = static_cast<float>((Points[0] - Points.Last()).Size());
+	        const float ClosureLength = static_cast<float>(Math::Distance(Points[0], Points.Last()));
 	        Chords.Add(ClosureLength);
 	        TotalLength += ClosureLength;
 	    }
@@ -498,7 +498,7 @@ public:
 	    for (int32 i = 1; i < Points.Num(); ++i)
 	    {
 	        // Square root of distance for centripetal parameterization
-	        const float Length = FMath::Sqrt(static_cast<float>((Points[i] - Points[i-1]).Size()));
+	    	const float Length = static_cast<float>(Math::CentripetalDistance(Points[i], Points[i-1]));
 	        Lengths.Add(Length);
 	        TotalLength += Length;
 	    }
@@ -506,7 +506,7 @@ public:
 	    // For closed loop, add the closing segment
 	    if (this->IsClosedLoop() && Points.Num() > 0)
 	    {
-	        const float ClosureLength = FMath::Sqrt(static_cast<float>((Points[0] - Points.Last()).Size()));
+	        const float ClosureLength = static_cast<float>(Math::CentripetalDistance(Points[0], Points.Last()));
 	        Lengths.Add(ClosureLength);
 	        TotalLength += ClosureLength;
 	    }
