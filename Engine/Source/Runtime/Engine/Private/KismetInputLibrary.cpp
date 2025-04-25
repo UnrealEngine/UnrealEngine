@@ -61,7 +61,7 @@ bool UKismetInputLibrary::Key_IsMouseButton(const FKey& Key)
 
 bool UKismetInputLibrary::Key_IsKeyboardKey(const FKey& Key)
 {
-	return Key.IsBindableInBlueprints() && (Key.IsGamepadKey() == false && Key.IsMouseButton() == false);
+	return Key.IsBindableInBlueprints() && (Key.IsGamepadKey() == false && Key.IsMouseButton() == false && Key.IsTouch() == false);
 }
 
 bool UKismetInputLibrary::Key_IsAxis1D(const FKey& Key)
