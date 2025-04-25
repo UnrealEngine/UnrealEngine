@@ -12,6 +12,7 @@
 #include "Clipboard/AvaSequenceImporter.h"
 #include "Commands/AvaSequencerAction.h"
 #include "Commands/AvaSequencerCommands.h"
+#include "Compilation/MovieSceneCompiledDataManager.h"
 #include "ContentBrowserModule.h"
 #include "CoreGlobals.h"
 #include "DetailsView/SAvaMarkDetails.h"
@@ -46,14 +47,14 @@
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Selection/AvaEditorSelection.h"
+#include "SequenceTree/AvaSequenceItem.h"
+#include "SequenceTree/Columns/AvaSequenceNameColumn.h"
+#include "SequenceTree/Columns/AvaSequenceStatusColumn.h"
+#include "SequenceTree/IAvaSequenceItem.h"
+#include "SequenceTree/Widgets/SAvaSequenceTree.h"
 #include "SequencerCommands.h"
 #include "SequencerSettings.h"
 #include "SequencerUtilities.h"
-#include "SequenceTree/AvaSequenceItem.h"
-#include "SequenceTree/IAvaSequenceItem.h"
-#include "SequenceTree/Columns/AvaSequenceNameColumn.h"
-#include "SequenceTree/Columns/AvaSequenceStatusColumn.h"
-#include "SequenceTree/Widgets/SAvaSequenceTree.h"
 #include "Settings/AvaSequencerSettings.h"
 #include "Sidebar/SidebarDrawerConfig.h"
 #include "StaggerTool/AvaStaggerTool.h"
@@ -118,7 +119,75 @@ namespace UE::AvaSequencer::Private
 		/** Cached selected objects of Target */
 		TArray<UObject*> OriginalTargetSelectedObjects;
 	};
-}
+
+	struct FRenameBindingParams
+	{
+		/** The shared playback state */
+		TSharedRef<MovieScene::FSharedPlaybackState> PlaybackState;
+		/** The state to assign sequences and find object ids */
+		FMovieSceneEvaluationState* EvaluationState;
+		/** Describes the hierarchy of the sequence (how sub-sequences are within a root sequence) */
+		const FMovieSceneSequenceHierarchy* SequenceHierarchy;
+	};
+	struct FRenameBindingSequenceParams
+	{
+		/** currently processed sequence. Starts with root */
+		UMovieSceneSequence* Sequence;
+		/** id of the currently processed sequence. Starts with root id */
+		FMovieSceneSequenceIDRef SequenceId;
+	};
+	/** Renames all bindings of the given actor to its updated actor label */
+	void RenameBindingRecursive(AActor* InActor, const FRenameBindingParams& InParams, const FRenameBindingSequenceParams& InSequenceParams)
+	{
+		// check parameters that should be guaranteed valid by caller
+		check(InActor && InParams.SequenceHierarchy && InParams.EvaluationState);
+
+		if (!InSequenceParams.Sequence)
+		{
+			return;
+		}
+
+		UMovieScene* const MovieScene = InSequenceParams.Sequence->GetMovieScene();
+		if (!MovieScene)
+		{
+			return;
+		}
+
+		InParams.EvaluationState->AssignSequence(InSequenceParams.SequenceId, *InSequenceParams.Sequence, InParams.PlaybackState);
+
+		const FGuid ObjectId = InParams.EvaluationState->FindObjectId(*InActor, InSequenceParams.SequenceId, InParams.PlaybackState);
+		if (ObjectId.IsValid())
+		{
+			if (FMovieScenePossessable* Possessable = MovieScene->FindPossessable(ObjectId))
+			{
+				InSequenceParams.Sequence->Modify();
+				Possessable->SetName(InActor->GetActorLabel());
+			}
+			else if (FMovieSceneSpawnable* Spawnable = MovieScene->FindSpawnable(ObjectId))
+			{
+				InSequenceParams.Sequence->Modify();
+				Spawnable->SetName(InActor->GetActorLabel());
+			}
+		}
+
+		// Recurse into child nodes
+		if (const FMovieSceneSequenceHierarchyNode* Node = InParams.SequenceHierarchy->FindNode(InSequenceParams.SequenceId))
+		{
+			for (FMovieSceneSequenceIDRef ChildId : Node->Children)
+			{
+				if (const FMovieSceneSubSequenceData* SubData = InParams.SequenceHierarchy->FindSubData(ChildId))
+				{
+					const FRenameBindingSequenceParams ChildSequenceParams
+						{
+							.Sequence = SubData->GetSequence(),
+							.SequenceId = ChildId
+						};
+					RenameBindingRecursive(InActor, InParams, ChildSequenceParams);
+				}
+			}
+		}
+	}
+} // UE::AvaSequencer::Private
 
 const FName FAvaSequencer::SidebarDrawerId = TEXT("MotionDesign");
 
@@ -143,6 +212,8 @@ FAvaSequencer::FAvaSequencer(IAvaSequencerProvider& InProvider, FAvaSequencerArg
 
 	OnSequenceFinishedHandle = UAvaSequencePlayer::OnSequenceFinished().AddLambda(
 		[this](UAvaSequencePlayer*, UAvaSequence*){ return NotifyOnSequenceStopped(); });
+
+	OnActorLabelChangedHandle = FCoreDelegates::OnActorLabelChanged.AddRaw(this, &FAvaSequencer::OnActorLabelChanged);
 
 	// Register sequencer menu extenders.
 	ISequencerModule& SequencerModule = FAvaSequencerUtils::GetSequencerModule();
@@ -182,6 +253,9 @@ FAvaSequencer::~FAvaSequencer()
 	UAvaSequencePlayer::OnSequenceFinished().Remove(OnSequenceFinishedHandle);
 	OnSequenceStartedHandle.Reset();
 	OnSequenceFinishedHandle.Reset();
+
+	FCoreDelegates::OnActorLabelChanged.Remove(OnActorLabelChangedHandle);
+	OnActorLabelChangedHandle.Reset();
 
 	if (GEditor)
 	{
@@ -731,6 +805,61 @@ void FAvaSequencer::NotifyOnSequenceStopped()
 	}
 
 	CleanView->Restore();
+}
+
+void FAvaSequencer::OnActorLabelChanged(AActor* InActor)
+{
+	using namespace UE::AvaSequencer;
+
+	// Skip actors that are invalid or preview actors
+	if (!InActor || InActor->bIsEditorPreviewActor)
+	{
+		return;
+	}
+
+	// Ignore processing label changed for PIE
+	const UWorld* const World = InActor->GetWorld();
+	if (World && World->IsPlayInEditor())
+	{
+		return;
+	}
+
+	IAvaSequenceProvider* const SequenceProvider = Provider.GetSequenceProvider();
+	if (!SequenceProvider)
+	{
+		return;
+	}
+
+	UE::MovieScene::FSharedPlaybackStateCreateParams CreateParams;
+
+	for (UAvaSequence* Sequence : SequenceProvider->GetSequences())
+	{
+		if (!Sequence || !Sequence->GetMovieScene())
+		{
+			continue;
+		}
+
+		FMovieSceneSequenceHierarchy SequenceHierarchy;
+		UMovieSceneCompiledDataManager::CompileHierarchy(Sequence, &SequenceHierarchy, EMovieSceneServerClientMask::All);
+
+		const TSharedRef<UE::MovieScene::FSharedPlaybackState> PlaybackState = MakeShared<UE::MovieScene::FSharedPlaybackState>(*Sequence, CreateParams);
+		FMovieSceneEvaluationState EvaluationState;
+		PlaybackState->AddCapabilityRaw(&EvaluationState);
+
+		const Private::FRenameBindingParams RenameParams
+			{
+				.PlaybackState = PlaybackState,
+				.EvaluationState = &EvaluationState,
+				.SequenceHierarchy = &SequenceHierarchy,
+			};
+
+		const Private::FRenameBindingSequenceParams SequenceParams
+			{
+				.Sequence = Sequence,
+				.SequenceId = MovieSceneSequenceID::Root,
+			};
+		Private::RenameBindingRecursive(InActor, RenameParams, SequenceParams);
+	}
 }
 
 void FAvaSequencer::OnMovieSceneBindingsPasted(const TArray<FMovieSceneBinding>& InBindings)

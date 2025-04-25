@@ -115,6 +115,9 @@ public:
 	/** Called when an Sequence has Stopped Playing in either Sequencer or the Sequence Panel */
 	void NotifyOnSequenceStopped();
 
+	/** Called when an actor's label has changed */
+	void OnActorLabelChanged(AActor* InActor);
+
 	void OnMovieSceneBindingsPasted(const TArray<FMovieSceneBinding>& InBindings);
 
 	const TArray<FAvaSequenceItemPtr>& GetRootSequenceItems() const { return RootSequenceItems; }
@@ -318,6 +321,9 @@ private:
 	FDelegateHandle OnSequenceStartedHandle;
 
 	FDelegateHandle OnSequenceFinishedHandle;
+
+	/** Handle to when the actor label has changed */
+	FDelegateHandle OnActorLabelChangedHandle;
 
 	TArray<TSharedRef<FAvaSequencerAction>> SequencerActions;
 
