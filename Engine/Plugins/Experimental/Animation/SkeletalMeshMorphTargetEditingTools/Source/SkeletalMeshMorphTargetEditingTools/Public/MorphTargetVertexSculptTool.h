@@ -63,7 +63,6 @@ public:
 	TWeakInterfacePtr<ISkeletalMeshMorphTargetBackedTarget> MorphTargetBackedTarget; 
 	
 	bool bCached = false;
-	TArray<FVector3f> CachedDelta;
 
 	bool bPoseOpInitialized = false;
 	TArray<FTransform> PreviousPoseComponentSpace;
@@ -77,6 +76,7 @@ public:
 	static constexpr int32 LodIndex0 = 0;
 
 	FMeshDescription ToolMeshDescription;
+	FName ToolMorphTargetName;
 };
 
 

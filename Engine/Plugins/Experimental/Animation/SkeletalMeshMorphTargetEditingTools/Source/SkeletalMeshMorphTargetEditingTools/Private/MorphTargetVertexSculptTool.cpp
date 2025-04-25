@@ -60,22 +60,7 @@ void UMorphTargetVertexSculptTool::Setup()
 
 	OnToolMeshChangedDelegate = DynamicMeshComponent->OnMeshRegionChanged.AddUObject(this, &UMorphTargetVertexSculptTool::OnToolMeshChanged);
 
-	UPrimitiveComponent* Component = Cast<IPrimitiveComponentBackedTarget>(GetTarget())->GetOwnerComponent();
-	USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component);
-	
-	ToolMeshDescription = *SkeletalMeshComponent->GetSkeletalMeshAsset()->GetMeshDescription(LodIndex0);
 
-	// Pre compact the mesh description to avoid compacting one every frame
-	if (ToolMeshDescription.NeedsCompact())
-	{
-		FElementIDRemappings Remappings;
-		ToolMeshDescription.Compact(Remappings);
-	}
-	else
-	{
-		// Make sure indexers are built before entering parallel work
-		ToolMeshDescription.BuildVertexIndexers();
-	}
 	
 	InitializeCache();
 }
@@ -90,7 +75,7 @@ void UMorphTargetVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
 	UpdateCacheIfNeeded();
 	
 	MorphTargetBackedTarget->SetEditingMorphTargetName(EditorToolProperties->GetEditingMorphTargetName());
-	MorphTargetBackedTarget->SetDataToCommit(&CachedDelta);
+	MorphTargetBackedTarget->SetDataToCommit(MoveTemp(ToolMeshDescription), ToolMorphTargetName);
 	
 	Super::Shutdown(ShutdownType);
 
@@ -167,28 +152,32 @@ void UMorphTargetVertexSculptTool::InitializeCache()
 {
 	UPrimitiveComponent* Component = Cast<IPrimitiveComponentBackedTarget>(GetTarget())->GetOwnerComponent();
 	USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component);
-	
-	FMeshDescription* MeshDescription = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetMeshDescription(LodIndex0);
-	int32 NumVerts = MeshDescription->Vertices().Num();
-	
-	CachedDelta.Init(FVector3f::Zero(), NumVerts);
 
-	if (EditorToolProperties->Operation == EMorphTargetEditorOperation::Edit)
+	ToolMeshDescription = *SkeletalMeshComponent->GetSkeletalMeshAsset()->GetMeshDescription(LodIndex0);
+
+	// Pre compact the mesh description to avoid compacting one every frame
+	if (ToolMeshDescription.NeedsCompact())
 	{
-		FSkeletalMeshAttributes Attributes(*MeshDescription);
-		FName CurrentMorphTarget = EditorToolProperties->GetEditingMorphTargetName();
-		check(Attributes.GetMorphTargetNames().Contains(CurrentMorphTarget));
-
-		TVertexAttributesRef<FVector3f> MorphTargetPosDeltaAttribute = Attributes.GetVertexMorphPositionDelta(CurrentMorphTarget);
-
-		for (FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
-		{
-			CachedDelta[VertexID] = MorphTargetPosDeltaAttribute[VertexID];
-		}	
+		FElementIDRemappings Remappings;
+		ToolMeshDescription.Compact(Remappings);
+	}
+	else
+	{
+		// Make sure indexers are built before entering parallel work
+		ToolMeshDescription.BuildVertexIndexers();
+	}
+	
+	FSkeletalMeshAttributes Attributes(ToolMeshDescription);
+	
+	ToolMorphTargetName = EditorToolProperties->GetEditingMorphTargetName();
+	
+	if (EditorToolProperties->Operation == EMorphTargetEditorOperation::New)
+	{
+		check(!Attributes.GetMorphTargetNames().Contains(ToolMorphTargetName))
+		Attributes.RegisterMorphTargetAttribute(ToolMorphTargetName, false);
 	}
 
 	bCached = true;
-	
 }
 
 void UMorphTargetVertexSculptTool::UpdateCacheIfNeeded()
@@ -205,8 +194,6 @@ void UMorphTargetVertexSculptTool::UpdateCacheIfNeeded()
 		return;
 	}
 	
-	TArray<FVector3f> Results;
-	
 	UPrimitiveComponent* Component = Cast<IPrimitiveComponentBackedTarget>(GetTarget())->GetOwnerComponent();
 	USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component);
 	const FReferenceSkeleton& RefSkeleton = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton();
@@ -218,10 +205,9 @@ void UMorphTargetVertexSculptTool::UpdateCacheIfNeeded()
 		RefComponentSpaceTransforms.Add(FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, BoneIndex));
 	}
 
-	FName CurrentMorphTarget = EditorToolProperties->GetEditingMorphTargetName();
 
 	TMap<FName, float> MorphTargetWeights = PreviousMorphWeights;
-	MorphTargetWeights.Remove(CurrentMorphTarget);
+	MorphTargetWeights.Remove(ToolMorphTargetName);
 
 	// In the case that source mesh contains non-manifold verts, extra duplicated verts will be added to end of the dynamic mesh verts array
 	// see FMeshDescriptionToDynamicMesh::Convert
@@ -231,9 +217,12 @@ void UMorphTargetVertexSculptTool::UpdateCacheIfNeeded()
 		ToolMeshDescription.GetVertexPositions()[VertexID] = FVector3f(GetSculptMesh()->GetVertex(VertexID));
 	}
 	
-	const FMeshDescription* RefMeshDescription = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetMeshDescription(LodIndex0);
+	FMeshDescription* RefMeshDescription = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetMeshDescription(LodIndex0);
 
 	const TArray<FTransform>& ComponentSpaceTransforms = PreviousPoseComponentSpace;
+
+	FSkeletalMeshAttributes Attributes(ToolMeshDescription);
+	TVertexAttributesRef<FVector3f> MorphTargetPosDeltaAttribute = Attributes.GetVertexMorphPositionDelta(ToolMorphTargetName);
 	
 	if (FSkeletalMeshOperations::GetUnposedMeshInPlace(ToolMeshDescription, *RefMeshDescription, RefComponentSpaceTransforms, ComponentSpaceTransforms, NAME_None, MorphTargetWeights))
 	{
@@ -242,11 +231,9 @@ void UMorphTargetVertexSculptTool::UpdateCacheIfNeeded()
 			FVector3f Delta = ToolMeshDescription.GetVertexPosition(VertexID) - RefMeshDescription->GetVertexPosition(VertexID);
 			Delta /= EditorToolProperties->MorphTargetWeight;
 			
-			Results.Add(Delta);
+			MorphTargetPosDeltaAttribute[VertexID] = Delta;
 		}
 	}
-
-	CachedDelta = MoveTemp(Results);
 
 	bCached = true;
 }
@@ -278,8 +265,6 @@ void UMorphTargetVertexSculptTool::PoseToolMesh()
 	UPrimitiveComponent* Component = Cast<IPrimitiveComponentBackedTarget>(GetTarget())->GetOwnerComponent();
 	USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component);
 	
-	FName CurrentMorphTarget = EditorToolProperties->GetEditingMorphTargetName();
-		
 	TMap<FName, float> MorphTargetWeights;
 
 	for (const TPair<const UMorphTarget*, int32>& MorphTarget: SkeletalMeshComponent->ActiveMorphTargets)
@@ -290,7 +275,7 @@ void UMorphTargetVertexSculptTool::PoseToolMesh()
 		MorphTargetWeights.Add(MorphName, MorphWeight);
 	}
 	
-	MorphTargetWeights.FindOrAdd(CurrentMorphTarget) = EditorToolProperties->MorphTargetWeight;
+	MorphTargetWeights.FindOrAdd(ToolMorphTargetName) = EditorToolProperties->MorphTargetWeight;
 
 	const TArray<FTransform>& ComponentSpaceTransforms = SkeletalMeshComponent->GetComponentSpaceTransforms();
 	
@@ -380,30 +365,16 @@ void UMorphTargetVertexSculptTool::PoseToolMesh()
 		RefComponentSpaceTransforms.Add(FAnimationRuntime::GetComponentSpaceTransformRefPose(SkeletalMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton(), BoneIndex));
 	}
 			
+	FMeshDescription* RefMeshDescription = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetMeshDescription(LodIndex0);
+	// Reset verts to ref pose for posing
+	for (FVertexID VertexID : ToolMeshDescription.Vertices().GetElementIDs())
 	{
-		FSkeletalMeshAttributes Attributes(ToolMeshDescription);
-
-		if (!Attributes.GetMorphTargetNames().Contains(CurrentMorphTarget))
-		{
-			Attributes.RegisterMorphTargetAttribute(CurrentMorphTarget, false);
-		}
-
-		TVertexAttributesRef<FVector3f> MorphTargetPosDeltaAttribute = Attributes.GetVertexMorphPositionDelta(CurrentMorphTarget);
-
-		for (FVertexID VertexID : ToolMeshDescription.Vertices().GetElementIDs())
-		{
-			MorphTargetPosDeltaAttribute[VertexID] = CachedDelta[VertexID];
-		}
-
-		FMeshDescription* RefMeshDescription = SkeletalMeshComponent->GetSkeletalMeshAsset()->GetMeshDescription(LodIndex0);
-		// Reset verts to ref pose for posing
-		for (FVertexID VertexID : ToolMeshDescription.Vertices().GetElementIDs())
-		{
-			ToolMeshDescription.GetVertexPositions()[VertexID] = RefMeshDescription->GetVertexPositions()[VertexID];
-		}
-
-		FSkeletalMeshOperations::GetPosedMeshInPlace(ToolMeshDescription, ComponentSpaceTransforms, NAME_None, MorphTargetWeights);
+		ToolMeshDescription.GetVertexPositions()[VertexID] = RefMeshDescription->GetVertexPositions()[VertexID];
 	}
+
+	// No need to compute normals for the mesh description, the sculpt dynamic mesh recomputes its own normals during OnDynamicMeshComponentChanged()
+	constexpr bool bSkipRecomputeNormalsTangents = true;
+	FSkeletalMeshOperations::GetPosedMeshInPlace(ToolMeshDescription, ComponentSpaceTransforms, NAME_None, MorphTargetWeights, bSkipRecomputeNormalsTangents);
 
 	FDynamicMesh3& Mesh = *GetSculptMesh();
 	

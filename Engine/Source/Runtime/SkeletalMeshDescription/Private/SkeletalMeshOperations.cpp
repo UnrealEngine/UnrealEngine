@@ -275,7 +275,8 @@ static void PoseMesh(
 	FMeshDescription& InOutTargetMesh,
 	TConstArrayView<FMatrix44f> InRefToUserTransforms, 
 	const FName InSkinWeightProfile, 
-	const TMap<FName, float>& InMorphTargetWeights
+	const TMap<FName, float>& InMorphTargetWeights,
+	bool bInSkipRecomputeNormalsTangents = false
 	)
 {
 	struct FMorphInfo
@@ -340,7 +341,7 @@ static void PoseMesh(
 		};
 		TArray<FMorphProcessContext> Contexts;
 		ParallelForWithTaskContext(Contexts, InOutTargetMesh.Vertices().Num(),
-			[&Mesh=InOutTargetMesh, &PositionAttribute, &MorphInfos, bAllMorphNormalsValid](FMorphProcessContext& Context, int32 Index)
+			[&Mesh=InOutTargetMesh, &PositionAttribute, &MorphInfos, bAllMorphNormalsValid, bInSkipRecomputeNormalsTangents](FMorphProcessContext& Context, int32 Index)
 			{
 				const FVertexID VertexID{Index};
 
@@ -362,7 +363,7 @@ static void PoseMesh(
 				{
 					PositionAttribute.Set(VertexID, Position);
 					
-					if (!bAllMorphNormalsValid)
+					if (!bAllMorphNormalsValid && !bInSkipRecomputeNormalsTangents)
 					{
 						Context.DirtyVertexInstances.Append(Mesh.GetVertexVertexInstanceIDs(VertexID));
 
@@ -378,7 +379,7 @@ static void PoseMesh(
 		if (bAllMorphNormalsValid)
 		{
 			ParallelForWithTaskContext(Contexts, InOutTargetMesh.VertexInstances().Num(),
-				[&MorphInfos, &NormalAttribute, &TangentAttribute, &BinormalSignsAttribute](FMorphProcessContext& Context, int32 Index)
+				[&MorphInfos, &NormalAttribute, &TangentAttribute, &BinormalSignsAttribute, bInSkipRecomputeNormalsTangents](FMorphProcessContext& Context, int32 Index)
 				{
 					FVertexInstanceID VertexInstanceID{Index};
 
@@ -411,37 +412,43 @@ static void PoseMesh(
 						}
 						else
 						{
-							// Something went wrong. Reconstruct the normal from the tangent and binormal.
-							Context.DirtyVertexInstances.Add(VertexInstanceID);
+							if (!bInSkipRecomputeNormalsTangents)
+							{
+								// Something went wrong. Reconstruct the normal from the tangent and binormal.
+								Context.DirtyVertexInstances.Add(VertexInstanceID);
+							}
 						}
 					}
 				});
 		}
-		
-		// Clear out any normals that were affected by the point move, or ended up being degenerate during normal offsetting.
-		TSet<FVertexInstanceID> DirtyVertexInstances;
-		for (const FMorphProcessContext& ProcessContext: Contexts)
+
+		if (!bInSkipRecomputeNormalsTangents)
 		{
-			DirtyVertexInstances.Append(ProcessContext.DirtyVertexInstances);
-		}
-		
-		if (!DirtyVertexInstances.IsEmpty())
-		{
-			// Mark any vector as zero that we want to regenerate from triangle + neighbors + tangents.
-			for (const FVertexInstanceID VertexInstanceID: DirtyVertexInstances)
+			// Clear out any normals that were affected by the point move, or ended up being degenerate during normal offsetting.
+			TSet<FVertexInstanceID> DirtyVertexInstances;
+			for (const FMorphProcessContext& ProcessContext: Contexts)
 			{
-				NormalAttribute.Set(VertexInstanceID, FVector3f::ZeroVector);
+				DirtyVertexInstances.Append(ProcessContext.DirtyVertexInstances);
 			}
+		
+			if (!DirtyVertexInstances.IsEmpty())
+			{
+				// Mark any vector as zero that we want to regenerate from triangle + neighbors + tangents.
+				for (const FVertexInstanceID VertexInstanceID: DirtyVertexInstances)
+				{
+					NormalAttribute.Set(VertexInstanceID, FVector3f::ZeroVector);
+				}
 
-			FSkeletalMeshOperations::ComputeTriangleTangentsAndNormals(InOutTargetMesh, UE_SMALL_NUMBER, nullptr);
+				FSkeletalMeshOperations::ComputeTriangleTangentsAndNormals(InOutTargetMesh, UE_SMALL_NUMBER, nullptr);
 
-			// Compute the normals on the dirty vertices, and adjust the tangents to match.
-			FSkeletalMeshOperations::ComputeTangentsAndNormals(InOutTargetMesh, EComputeNTBsFlags::WeightedNTBs);
+				// Compute the normals on the dirty vertices, and adjust the tangents to match.
+				FSkeletalMeshOperations::ComputeTangentsAndNormals(InOutTargetMesh, EComputeNTBsFlags::WeightedNTBs);
 			
-			// We don't need the triangle tangents and normals anymore.
-			InOutTargetMesh.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Normal);
-			InOutTargetMesh.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Tangent);
-			InOutTargetMesh.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Binormal);
+				// We don't need the triangle tangents and normals anymore.
+				InOutTargetMesh.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Normal);
+				InOutTargetMesh.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Tangent);
+				InOutTargetMesh.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Binormal);
+			}	
 		}
 	}
 
@@ -654,6 +661,75 @@ static void UnposeMesh(
 					}
 				}
 			});
+
+		if (bAllMorphNormalsValid)
+		{
+			ParallelForWithTaskContext(Contexts, InOutTargetMesh.VertexInstances().Num(),
+				[&MorphInfos, &NormalAttribute, &TangentAttribute, &BinormalSignsAttribute](FMorphProcessContext& Context, int32 Index)
+				{
+					FVertexInstanceID VertexInstanceID{Index};
+
+					FVector3f Normal = NormalAttribute.Get(VertexInstanceID);
+					FVector3f Tangent = TangentAttribute.Get(VertexInstanceID);
+					FVector3f Binormal = FVector3f::CrossProduct(Normal, Tangent) * BinormalSignsAttribute.Get(VertexInstanceID);
+					
+					bool bMoved = false;
+					for (const FMorphInfo& MorphInfo: MorphInfos)
+					{
+						const FVector3f NormalDelta = MorphInfo.NormalDelta.Get(VertexInstanceID) * MorphInfo.Weight * -1.0f;
+						if (!NormalDelta.IsNearlyZero())
+						{
+							Normal += NormalDelta;
+							bMoved = true;
+						}
+					}
+
+					if (bMoved)
+					{
+						if (Normal.Normalize())
+						{
+							// Badly named function. This orthonormalizes X & Y using Z as the control. 
+							FVector3f::CreateOrthonormalBasis(Tangent, Binormal, Normal);
+							
+							NormalAttribute.Set(VertexInstanceID, Normal);
+							TangentAttribute.Set(VertexInstanceID, Tangent);
+							const float BinormalSign = FMatrix44f(Tangent, Binormal, Normal, FVector3f::ZeroVector).Determinant() < 0 ? -1.0f : +1.0f;
+							BinormalSignsAttribute.Set(VertexInstanceID, BinormalSign);
+						}
+						else
+						{
+							// Something went wrong. Reconstruct the normal from the tangent and binormal.
+							Context.DirtyVertexInstances.Add(VertexInstanceID);
+						}
+					}
+				});
+		}
+
+		// Clear out any normals that were affected by the point move, or ended up being degenerate during normal offsetting.
+		TSet<FVertexInstanceID> DirtyVertexInstances;
+		for (const FMorphProcessContext& ProcessContext: Contexts)
+		{
+			DirtyVertexInstances.Append(ProcessContext.DirtyVertexInstances);
+		}
+		
+		if (!DirtyVertexInstances.IsEmpty())
+		{
+			// Mark any vector as zero that we want to regenerate from triangle + neighbors + tangents.
+			for (const FVertexInstanceID VertexInstanceID: DirtyVertexInstances)
+			{
+				NormalAttribute.Set(VertexInstanceID, FVector3f::ZeroVector);
+			}
+
+			FSkeletalMeshOperations::ComputeTriangleTangentsAndNormals(InOutTargetMesh, UE_SMALL_NUMBER, nullptr);
+
+			// Compute the normals on the dirty vertices, and adjust the tangents to match.
+			FSkeletalMeshOperations::ComputeTangentsAndNormals(InOutTargetMesh, EComputeNTBsFlags::WeightedNTBs);
+			
+			// We don't need the triangle tangents and normals anymore.
+			InOutTargetMesh.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Normal);
+			InOutTargetMesh.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Tangent);
+			InOutTargetMesh.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Binormal);
+		}	
 	}
 }
 	
@@ -732,7 +808,7 @@ bool FSkeletalMeshOperations::GetPosedMesh(
 }
 
 bool FSkeletalMeshOperations::GetPosedMeshInPlace(FMeshDescription& InOutTargetMesh, TConstArrayView<FTransform> InComponentSpaceTransforms,
-	const FName InSkinWeightProfile, const TMap<FName, float>& InMorphTargetWeights, bool bInWriteBonePose)
+	const FName InSkinWeightProfile, const TMap<FName, float>& InMorphTargetWeights, bool bInSkipRecomputeNormalsTangents, bool bInWriteBonePose)
 {
 	// Verify that the mesh is valid.
 	FSkeletalMeshConstAttributes Attributes(InOutTargetMesh);
@@ -777,7 +853,7 @@ bool FSkeletalMeshOperations::GetPosedMeshInPlace(FMeshDescription& InOutTargetM
 	}
 	
 	// Pose the target mesh in-place.
-	UE::Impl::PoseMesh(InOutTargetMesh, RefToUserTransforms, InSkinWeightProfile, InMorphTargetWeights);
+	UE::Impl::PoseMesh(InOutTargetMesh, RefToUserTransforms, InSkinWeightProfile, InMorphTargetWeights, bInSkipRecomputeNormalsTangents);
 
 	if (bInWriteBonePose)
 	{
