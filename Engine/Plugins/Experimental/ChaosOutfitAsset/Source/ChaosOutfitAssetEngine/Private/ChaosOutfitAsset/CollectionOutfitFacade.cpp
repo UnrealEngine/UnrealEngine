@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosOutfitAsset/CollectionOutfitFacade.h"
+#include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
 #include "ChaosOutfitAsset/OutfitAssetPrivate.h"
@@ -380,6 +384,54 @@ namespace UE::Chaos::OutfitAsset
 			OutfitGuids.AddUnique(Guid);
 		}
 		return OutfitGuids;
+	}
+
+	bool FCollectionOutfitConstFacade::HasValidBodySize(bool bBodyPartMustExist, bool bBodyMeasurementsMustExist, bool bInterpolationDataMustExist) const
+	{
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+
+		for (int32 BodySize = 0; BodySize < GetNumBodySizes(); ++BodySize)
+		{
+			const TConstArrayView<FString> BodyPartsSkeletalMeshes = GetBodySizeBodyPartsSkeletalMeshes(BodySize);
+			if (!Algo::AnyOf(BodyPartsSkeletalMeshes, [&AssetRegistryModule, bBodyPartMustExist](const FString& BodyPartsSkeletalMesh)
+				{
+					if (bBodyPartMustExist)
+					{
+						const FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(BodyPartsSkeletalMesh);
+						return AssetData.IsValid();  //  Body part exists
+					}
+					return !BodyPartsSkeletalMesh.IsEmpty();  // Body part is not empty
+				}))
+			{
+				continue;  // Invalid body parts, try another size
+			}
+
+			if (bBodyMeasurementsMustExist)
+			{
+				const TMap<FString, float> BodySizeMeasurements = GetBodySizeMeasurements(BodySize);
+				if (BodySizeMeasurements.IsEmpty() || Algo::AllOf(BodySizeMeasurements, [](const TPair<FString, float>& Measurement)
+					{
+						return Measurement.Value == UChaosOutfitAssetBodyUserData::InvalidMeasurement;
+					}))
+				{
+					continue;  // No measurement, or all measurement values are 0, try another size
+				}
+			}
+
+			if (bInterpolationDataMustExist)
+			{
+				const FRBFInterpolationDataWrapper RBFInterpolationDataWrapper = GetBodySizeInterpolationData(BodySize);
+				if (!RBFInterpolationDataWrapper.SampleIndices.Num() ||
+					!RBFInterpolationDataWrapper.SampleRestPositions.Num() ||
+					!RBFInterpolationDataWrapper.InterpolationWeights.Num())
+				{
+					continue;  // Needs RBF data, try another size
+				}
+			}
+
+			return true;  // Found at least one good size
+		}
+		return false;
 	}
 
 	TArray<FString> FCollectionOutfitConstFacade::GetOutfitBodyPartsSkeletalMeshes() const

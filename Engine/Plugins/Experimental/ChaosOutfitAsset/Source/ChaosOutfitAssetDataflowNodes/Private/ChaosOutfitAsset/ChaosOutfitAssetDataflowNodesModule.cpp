@@ -11,6 +11,7 @@
 #include "ChaosOutfitAsset/MakeSizedOutfitNode.h"
 #include "ChaosOutfitAsset/MergeOutfitsNode.h"
 #include "ChaosOutfitAsset/OutfitAssetTerminalNode.h"
+#include "ChaosOutfitAsset/OutfitQueryNode.h"
 #include "ChaosOutfitAsset/SetOutfitClothCollectionNode.h"
 #include "ChaosOutfitAsset/SizedOutfitSourceAnyType.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
@@ -44,6 +45,7 @@ namespace UE::Chaos::OutfitAsset
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetMergeOutfitsNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosSetOutfitClothCollectionNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetTerminalNode);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetOutfitQueryNode);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			// Move any deprecated node registrations under here
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

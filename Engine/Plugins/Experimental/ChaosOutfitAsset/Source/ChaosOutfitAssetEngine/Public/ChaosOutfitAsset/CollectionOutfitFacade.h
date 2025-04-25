@@ -49,6 +49,9 @@ namespace UE::Chaos::OutfitAsset
 		/** Return the sized outfits GUID, one per sized outfit which can contain different sized outfits. */
 		CHAOSOUTFITASSETENGINE_API TArray<FGuid> GetOutfitGuids() const;
 
+		/** Return whether this outfit has at least one valid body size. Definition of valid depends on the passed arguments. */
+		CHAOSOUTFITASSETENGINE_API bool HasValidBodySize(bool bBodyPartMustExist = false, bool bMeasurementsMustExist = false, bool bInterpolationDataMustExist = false) const;
+
 		/** Return all unique body part skeletal meshes used by this outfit. */
 		CHAOSOUTFITASSETENGINE_API TArray<FString> GetOutfitBodyPartsSkeletalMeshes() const;
 
