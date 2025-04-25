@@ -495,7 +495,6 @@ void FLogTemplate::Destroy(FLogTemplate* Template)
 	}
 }
 
-
 template <typename CharType>
 void FLogTemplate::FormatTo(TStringBuilderBase<CharType>& Out, const FCbFieldViewIterator& Fields) const
 {
@@ -589,7 +588,6 @@ void FLogTemplate::FormatTo(TStringBuilderBase<CharType>& Out, const FCbFieldVie
 		NextFormat += Op.GetSkipSize();
 	}
 }
-
 
 FText FLogTemplate::FormatToText(const FCbFieldViewIterator& Fields) const
 {
