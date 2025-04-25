@@ -1954,22 +1954,42 @@ bool FPendingCookedPlatformData::PollIsComplete()
 		Release();
 		return true;
 	}
-	else
+
+	// If something (another object's BeginCacheForCookedPlatformData, maybe) has marked the object as
+	// garbage, or renamed it out of the package, then we no longer need to wait on it.
+	// We might have removed the packagedata from the save state and no longer have a cached UPackage* on it,
+	// so compare current package vs original package by name instead of pointer.
+	FName CurrentPackageName = LocalObject->GetPackage()->GetFName();
+	if (CurrentPackageName != PackageData.GetPackageName())
 	{
-#if DEBUG_COOKONTHEFLY
-		UE_LOG(LogCook, Display, TEXT("Object %s isn't cached yet"), *LocalObject->GetFullName());
-#endif
-		/*if ( LocalObject->IsA(UMaterial::StaticClass()) )
-		{
-			if (GShaderCompilingManager->HasShaderJobs() == false)
-			{
-				UE_LOG(LogCook, Warning,
-				TEXT("Shader compiler is in a bad state!  Shader %s is finished compile but shader compiling manager did not notify shader.  "),
-					*LocalObject->GetPathName());
-			}
-		}*/
-		return false;
+		UE_LOG(LogCook, Warning,
+			TEXT("We were waiting for IsCachedCookedPlatformData to return true for %s in package %s, but that object has been moved out of the package. We will stop waiting on it."),
+			*LocalObject->GetFullName(), *PackageData.GetPackageName().ToString());
+		Release();
+		return true;
 	}
+	if (LocalObject->HasAnyFlags(EObjectFlags::RF_MirroredGarbage))
+	{
+		UE_LOG(LogCook, Warning,
+			TEXT("We were waiting for IsCachedCookedPlatformData to return true for %s, but that object is now marked for garbage. We will stop waiting on it."),
+			*LocalObject->GetFullName());
+		Release();
+		return true;
+	}
+
+#if DEBUG_COOKONTHEFLY
+	UE_LOG(LogCook, Display, TEXT("%s isn't cached yet"), *LocalObject->GetFullName());
+#endif
+	/*if ( LocalObject->IsA(UMaterial::StaticClass()) )
+	{
+		if (GShaderCompilingManager->HasShaderJobs() == false)
+		{
+			UE_LOG(LogCook, Warning,
+			TEXT("Shader compiler is in a bad state!  Shader %s is finished compile but shader compiling manager did not notify shader.  "),
+				*LocalObject->GetPathName());
+		}
+	}*/
+	return false;
 }
 
 void FPendingCookedPlatformData::Release()
@@ -2009,10 +2029,9 @@ void FPendingCookedPlatformData::ClearCachedCookedPlatformData(UObject* Object, 
 {
 	FPackageDatas& PackageDatas = PackageData.GetPackageDatas();
 	UCookOnTheFlyServer& COTFS = PackageDatas.GetCookOnTheFlyServer();
-	using FCCPDMapType = TMap<UObject*, FCachedCookedPlatformDataState>;
-	FCCPDMapType& CCPDs = PackageDatas.GetCachedCookedPlatformDataObjects();
+	FMapOfCachedCookedPlatformDataState& CCPDs = PackageDatas.GetCachedCookedPlatformDataObjects();
 
-	uint32 ObjectKeyHash = FCCPDMapType::KeyFuncsType::GetKeyHash(Object);
+	uint32 ObjectKeyHash = FMapOfCachedCookedPlatformDataState::KeyFuncsType::GetKeyHash(Object);
 	FCachedCookedPlatformDataState* CCPDState = CCPDs.FindByHash(ObjectKeyHash, Object);
 	if (!CCPDState)
 	{
@@ -3225,6 +3244,84 @@ void FCachedCookedPlatformDataState::ReleaseFrom(FPackageData* PackageData)
 bool FCachedCookedPlatformDataState::IsReferenced() const
 {
 	return !PackageDatas.IsEmpty();
+}
+
+void FCachedCookedPlatformDataState::Construct(UObject* Object)
+{
+	WeakPtr = Object;
+	bInitialized = true;
+}
+
+FCachedCookedPlatformDataState& FMapOfCachedCookedPlatformDataState::Add(
+	UObject* Object, const FCachedCookedPlatformDataState& Value)
+{
+	FCachedCookedPlatformDataState* Existing = &Super::FindOrAdd(Object);
+	*Existing = Value;
+	if (!Existing->bInitialized)
+	{
+		Existing->Construct(Object);
+	}
+	return *Existing;
+}
+
+FCachedCookedPlatformDataState& FMapOfCachedCookedPlatformDataState::FindOrAdd(UObject* Object)
+{
+	FCachedCookedPlatformDataState* Existing = &Super::FindOrAdd(Object);
+	if (!Existing->bInitialized)
+	{
+		Existing->Construct(Object);
+	}
+	if (!Existing->WeakPtr.Get())
+	{
+		Remove(Object);
+		Existing = &Super::FindOrAdd(Object);
+	}
+	return *Existing;
+}
+
+FCachedCookedPlatformDataState* FMapOfCachedCookedPlatformDataState::Find(UObject* Object)
+{
+	FCachedCookedPlatformDataState* Existing = Super::Find(Object);
+	if (!Existing)
+	{
+		return nullptr;
+	}
+	if (!Existing->WeakPtr.Get())
+	{
+		Remove(Object);
+		return nullptr;
+	}
+	return Existing;
+}
+
+FCachedCookedPlatformDataState& FMapOfCachedCookedPlatformDataState::FindOrAddByHash(uint32 KeyHash, UObject* Object)
+{
+	FCachedCookedPlatformDataState* Existing = &Super::FindOrAddByHash(KeyHash, Object);
+	if (!Existing->bInitialized)
+	{
+		Existing->Construct(Object);
+	}
+	if (!Existing->WeakPtr.Get())
+	{
+		Remove(Object);
+		Existing = &Super::FindOrAddByHash(KeyHash, Object);
+	}
+	return *Existing;
+}
+
+FCachedCookedPlatformDataState* FMapOfCachedCookedPlatformDataState::FindByHash(uint32 KeyHash, UObject* Object)
+{
+	FCachedCookedPlatformDataState* Existing = Super::FindByHash(KeyHash, Object);
+	if (!Existing)
+	{
+		return nullptr;
+	}
+	if (!Existing->WeakPtr.Get())
+	{
+		Remove(Object);
+		return nullptr;
+	}
+	return Existing;
 }
 
 } // namespace UE::Cook

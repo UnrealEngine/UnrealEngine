@@ -76,10 +76,18 @@ const TCHAR* LexToString(ECachedCookedPlatformDataEvent);
  */
 struct FCachedCookedPlatformDataState
 {
+	void Construct(UObject* Object);
 	void AddRefFrom(FPackageData* PackageData);
 	void ReleaseFrom(FPackageData* PackageData);
 	bool IsReferenced() const;
 
+	/**
+	* The weakpointer that was constructed from the UObject* key when we added the data to the cache.
+	* If this pointer no longer equals the key, then the UObject* at the memory position given by the key
+	* has been destroyed (and possibly a new object allocated into its same memory) and we should clear the
+	* the cache state.
+	*/
+	FWeakObjectPtr WeakPtr;
 	/**
 	 * The packages that have called any of the BeginCacheForCookedPlatformData family of function
 	 * on this object. Usually only a single 1, sometimes 2, see comment in AddPackageData.
@@ -87,6 +95,20 @@ struct FCachedCookedPlatformDataState
 	TArray<FPackageData*, TInlineAllocator<2>> PackageDatas;
 	/** The per-platform state of which BeginCacheForCookedPlatformData events have been passed. */
 	TMap<const ITargetPlatform*, ECachedCookedPlatformDataEvent> PlatformStates;
+	bool bInitialized = false;
+};
+
+class FMapOfCachedCookedPlatformDataState : public TMap<UObject*, FCachedCookedPlatformDataState>
+{
+public:
+	using Super = TMap<UObject*, FCachedCookedPlatformDataState>;
+	using Super::TMap;
+
+	FCachedCookedPlatformDataState& Add(UObject* Object, const FCachedCookedPlatformDataState& Value);
+	FCachedCookedPlatformDataState& FindOrAdd(UObject* Object);
+	FCachedCookedPlatformDataState* Find(UObject* Object);
+	FCachedCookedPlatformDataState& FindOrAddByHash(uint32 TypeHash, UObject* Object);
+	FCachedCookedPlatformDataState* FindByHash(uint32 TypeHash, UObject* Object);
 };
 
 /**
@@ -1408,7 +1430,7 @@ public:
 	template <typename CallbackType>
 	void LockAndEnumeratePackageDatas(CallbackType&& Callback);
 
-	TMap<UObject*, FCachedCookedPlatformDataState>& GetCachedCookedPlatformDataObjects();
+	FMapOfCachedCookedPlatformDataState& GetCachedCookedPlatformDataObjects();
 	void CachedCookedPlatformDataObjectsPostGarbageCollect(const TSet<UObject*>& SaveQueueObjectsThatStillExist);
 
 private:
@@ -1435,7 +1457,7 @@ private:
 	/* Guarded by ExistenceLock. Duplicates information on FPackageData, but can be read/write from any thread. */
 	TMap<FName, FThreadsafePackageData> ThreadsafePackageDatas;
 	TRingBuffer<FPendingCookedPlatformDataContainer> PendingCookedPlatformDataLists;
-	TMap<UObject*, FCachedCookedPlatformDataState> CachedCookedPlatformDataObjects;
+	FMapOfCachedCookedPlatformDataState CachedCookedPlatformDataObjects;
 	uint32 NextLeafToRootRank = 0;
 	int32 PendingCookedPlatformDataNum = 0;
 	FRequestQueue RequestQueue;
@@ -2063,7 +2085,7 @@ inline void FPackageDatas::LockAndEnumeratePackageDatas(CallbackType&& Callback)
 	EnumeratePackageDatasWithinLock(Forward<CallbackType>(Callback));
 }
 
-inline TMap<UObject*, FCachedCookedPlatformDataState>& FPackageDatas::GetCachedCookedPlatformDataObjects()
+inline FMapOfCachedCookedPlatformDataState& FPackageDatas::GetCachedCookedPlatformDataObjects()
 {
 	return CachedCookedPlatformDataObjects;
 }
