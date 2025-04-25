@@ -11,8 +11,7 @@ public class ChaosOutfitAssetEngine : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"DataflowCore",
-				"DataflowEngine",
+				"ChaosClothAssetEngine",
 			}
 		);
 
@@ -23,8 +22,7 @@ public class ChaosOutfitAssetEngine : ModuleRules
 				"CoreUObject",
 				"Chaos",
 				"ChaosClothAsset",
-				"ChaosClothAssetEngine",
-				"ClothingSystemRuntimeCommon",
+				"DataflowEngine",
 				"Engine",
 				"MeshResizingCore",
 				"RenderCore",

@@ -13,7 +13,8 @@ public class ChaosClothAssetEngine : ModuleRules
 			{
 				"DataflowCore",
 				"DataflowEngine",
-				"DataflowSimulation"
+				"DataflowSimulation",
+				"ClothingSystemRuntimeCommon"
 			}
 		);
 
@@ -29,7 +30,6 @@ public class ChaosClothAssetEngine : ModuleRules
 				"ChaosClothAsset",
 				"ChaosCloth",
 				"ChaosCaching",
-				"ClothingSystemRuntimeCommon",
 				"ClothingSystemRuntimeInterface"
 			}
 		);
