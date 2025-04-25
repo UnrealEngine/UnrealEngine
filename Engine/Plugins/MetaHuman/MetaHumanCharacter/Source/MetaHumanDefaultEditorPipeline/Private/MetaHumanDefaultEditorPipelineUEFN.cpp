@@ -32,6 +32,7 @@
 #include "PluginUtils.h"
 #include "Misc/FileHelper.h"
 #include "JsonObjectConverter.h"
+#include "Components/SkeletalMeshComponent.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -548,14 +549,72 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FStri
 
 bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
 {
-	const bool bUpdated = Super::UpdateActorBlueprint(InCharacterInstance, InBlueprint);
-
-	if (bUpdated)
+	if (!Super::UpdateActorBlueprint(InCharacterInstance, InBlueprint))
 	{
-		UE::MetaHuman::Private::SavePackageDirect(InBlueprint);
+		return false;
 	}
 
-	return bUpdated;
+	USubobjectDataSubsystem* SubobjectDataSubsystem = USubobjectDataSubsystem::Get();
+
+	TArray<FSubobjectDataHandle> SubobjectDataHandles;
+	SubobjectDataSubsystem->GatherSubobjectData(InBlueprint->GeneratedClass->GetDefaultObject(), SubobjectDataHandles);
+	FSubobjectDataHandle RootHandle = SubobjectDataHandles[0];
+
+	// Get rid of duplicate data handle objects
+	SubobjectDataHandles = TSet(SubobjectDataHandles).Array();
+
+	TArray<TPair<FSubobjectDataHandle, USkeletalMeshComponent*>> SkelMeshClothingHandles;
+	TArray<TPair<FSubobjectDataHandle, USkeletalMeshComponent*>> LegacySkelMeshComponentHandles;
+	FSubobjectDataHandle BodyHandle = FSubobjectDataHandle::InvalidHandle;
+
+	const TSet<FString> LegacySkelMeshComponentNames = 
+	{
+		TEXT("Torso"),
+		TEXT("Legs"),
+		TEXT("Feet")
+	};
+
+	for (const FSubobjectDataHandle& Handle : SubobjectDataHandles)
+	{
+		if (USkeletalMeshComponent* SkelMeshComponent = const_cast<USkeletalMeshComponent*>(Handle.GetData()->GetObjectForBlueprint<USkeletalMeshComponent>(InBlueprint)))
+		{
+			FString ComponentName = SkelMeshComponent->GetName();
+			ComponentName.RemoveFromEnd(UActorComponent::ComponentTemplateNameSuffix);
+
+			if (ComponentName == TEXT("Face") || ComponentName == TEXT("Body"))
+			{
+				continue;
+			}
+			else if (LegacySkelMeshComponentNames.Contains(ComponentName))
+			{
+				LegacySkelMeshComponentHandles.Add({ Handle, SkelMeshComponent });
+			}
+			else
+			{
+				SkelMeshClothingHandles.Add({ Handle, SkelMeshComponent });
+			}
+		}
+	}
+
+	if (LegacySkelMeshComponentHandles.Num() == LegacySkelMeshComponentNames.Num()
+		&& !SkelMeshClothingHandles.IsEmpty())
+	{
+		const int32 ComponentCount = FMath::Min(SkelMeshClothingHandles.Num(), LegacySkelMeshComponentHandles.Num());
+
+		// Reassign skeletal meshes for first N components to legacy components and drop the old components afterwards
+		for (int32 i = 0; i < ComponentCount; ++i)
+		{
+			LegacySkelMeshComponentHandles[i].Value->SetSkeletalMesh(SkelMeshClothingHandles[i].Value->GetSkeletalMeshAsset());
+			SubobjectDataSubsystem->DeleteSubobject(RootHandle, SkelMeshClothingHandles[i].Key, InBlueprint);
+		}
+
+		FKismetEditorUtilities::CompileBlueprint(InBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+		InBlueprint->MarkPackageDirty();
+	}
+
+	UE::MetaHuman::Private::SavePackageDirect(InBlueprint);
+
+	return true;
 }
 
 bool UMetaHumanDefaultEditorPipelineUEFN::IsAssetSupported(UObject* InObject) const

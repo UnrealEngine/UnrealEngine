@@ -37,20 +37,6 @@ namespace UE::MetaHuman::Private
 		return false;
 	}
 
-	void AssignSkeletalMesh(
-		UActorComponent* InComponent,
-		USkeletalMeshComponent* InLeaderComponent,
-		const FMetaHumanSkeletalMeshPipelineAssemblyOutput& InSkelMeshAssemblyOutput)
-	{
-		if (USkeletalMeshComponent* SkelMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
-		{
-			UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(
-				InSkelMeshAssemblyOutput,
-				SkelMeshComponent,
-				InLeaderComponent);
-		}
-	}
-
 	void AssignGroom(
 		UActorComponent* InComponent,
 		FMetaHumanGroomPipelineAssemblyOutput FMetaHumanDefaultAssemblyOutput::* InAssemblyStructMember,
@@ -60,6 +46,58 @@ namespace UE::MetaHuman::Private
 		{
 			UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(InAssemblyOutput->*InAssemblyStructMember, GroomComponent);
 		}
+	}
+
+	template<typename TComponent, typename TAssemblyData>
+	TArray<FSubobjectDataHandle> AssignComponents(
+		UBlueprint* InBlueprint,
+		const TArray<TAssemblyData>& InAssemblyData,
+		const FSubobjectDataHandle& InParentComponentHandle,
+		TFunction<void(const TAssemblyData&, TObjectPtr<TComponent>)> InUpdateFun)
+	{
+		TArray<FSubobjectDataHandle> Result;
+		USubobjectDataSubsystem* SubobjectDataSubsystem = USubobjectDataSubsystem::Get();
+
+		for (const TAssemblyData& CurrentAssemblyData : InAssemblyData)
+		{
+			FAddNewSubobjectParams Params;
+			Params.ParentHandle = InParentComponentHandle;
+			Params.NewClass = TComponent::StaticClass();
+			Params.bConformTransformToParent = true;
+			Params.BlueprintContext = InBlueprint;
+
+			FText OutFailText;
+			FSubobjectDataHandle NewComponentHandle = SubobjectDataSubsystem->AddNewSubobject(Params, OutFailText);
+
+			bool bAddOk = false;
+
+			if (NewComponentHandle.IsValid())
+			{
+				// Update components with assembly data
+				if (TComponent* Component = const_cast<TComponent*>(NewComponentHandle.GetData()->GetObjectForBlueprint<TComponent>(InBlueprint)))
+				{
+					bAddOk = true;
+					InUpdateFun(CurrentAssemblyData, Component);
+					Result.Add(NewComponentHandle);
+				}
+			}
+
+			if (!bAddOk)
+			{
+				FFormatNamedArguments FormatArguments;
+				FormatArguments.Add(TEXT("ComponentType"), FText::FromString(TComponent::StaticClass()->GetName()));
+				FormatArguments.Add(TEXT("ErrorMessage"), OutFailText);
+
+				FText Message = FText::Format(
+					LOCTEXT("AddBPComponentFail", "Unable to add {ComponentType} component, error: {ErrorMessage}"),
+					FormatArguments);
+
+				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message)
+					->AddToken(FUObjectToken::Create(InBlueprint));
+			}
+		}
+
+		return Result;
 	}
 }
 
@@ -124,17 +162,8 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 		return false;
 	}
 
-	// Root subobject handle is always the first one
-	FSubobjectDataHandle RootHandle = SubobjectDataHandles[0];
-
 	// Get rid of the duplicate subobject handles (for some reason they're not filtered by default)
 	SubobjectDataHandles = TSet(SubobjectDataHandles).Array();
-
-	// Clothing components found on the actor CDO
-	TArray<FSubobjectDataHandle> ClothingComponentHandles;
-
-	// Skeletal mesh clothings to update
-	TMap<UActorComponent*, const FMetaHumanSkeletalMeshPipelineAssemblyOutput*> SkelMeshClothingComponentToAssemblyOutput;
 
 	FSubobjectDataHandle BodyHandle = FSubobjectDataHandle::InvalidHandle;
 
@@ -153,18 +182,6 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			{
 				BodyHandle = Handle;
 				SetSkeletalMesh(ActorComponent, AssemblyStruct->BodyMesh);
-			}
-			else if (ComponentName == TEXT("Torso"))
-			{
-				SkelMeshClothingComponentToAssemblyOutput.Add(ActorComponent, &AssemblyStruct->Top);
-			}
-			else if (ComponentName == TEXT("Legs"))
-			{
-				SkelMeshClothingComponentToAssemblyOutput.Add(ActorComponent, &AssemblyStruct->Bottom);
-			}
-			else if (ComponentName == TEXT("Feet"))
-			{
-				SkelMeshClothingComponentToAssemblyOutput.Add(ActorComponent, &AssemblyStruct->Shoes);
 			}
 			else if (ComponentName == TEXT("Hair"))
 			{
@@ -190,68 +207,43 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			{
 				AssignGroom(ActorComponent, &FMetaHumanDefaultAssemblyOutput::Peachfuzz, AssemblyStruct);
 			}
-			else if (UChaosClothComponent* ChaosComponent = Cast<UChaosClothComponent>(ActorComponent))
-			{
-				ClothingComponentHandles.Add(Handle);
-			}
 		}
 	}
 
-	// Set up cloth components
+	// Assign body components
 	if (BodyHandle.IsValid())
 	{
-		if (USkeletalMeshComponent* BodyComponent = const_cast<USkeletalMeshComponent*>(static_cast<const USkeletalMeshComponent*>(BodyHandle.GetData()->GetObjectForBlueprint<UActorComponent>(InBlueprint))))
+		USkeletalMeshComponent* BodyComponent = const_cast<USkeletalMeshComponent*>(static_cast<const USkeletalMeshComponent*>(BodyHandle.GetData()->GetObjectForBlueprint<UActorComponent>(InBlueprint)));
+
+		if (!BodyComponent)
 		{
-			for (const TPair<UActorComponent*, const FMetaHumanSkeletalMeshPipelineAssemblyOutput*>& SkelMeshIt : SkelMeshClothingComponentToAssemblyOutput)
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("BodyComponentInvalid", "Body component is expected to be skeletal mesh."))
+				->AddToken(FUObjectToken::Create(InBlueprint));
+			return false;
+		}
+
+		// Set up cloth components
+		AssignComponents<UChaosClothComponent, FMetaHumanOutfitPipelineAssemblyOutput>(
+			InBlueprint,
+			AssemblyStruct->ClothData,
+			BodyHandle,
+			[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<UChaosClothComponent> Component)
 			{
-				AssignSkeletalMesh(SkelMeshIt.Key, BodyComponent, *SkelMeshIt.Value);
-			}
-		}
+				UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyData, Component);
+			});
 
-		// While we have too many components, remove one
-		while (AssemblyStruct->ClothData.Num() < ClothingComponentHandles.Num())
-		{
-			SubobjectDataSubsystem->DeleteSubobject(RootHandle, ClothingComponentHandles.Pop(), InBlueprint);
-		}
-
-		// While we have too few components, add one
-		while (AssemblyStruct->ClothData.Num() > ClothingComponentHandles.Num())
-		{
-			FAddNewSubobjectParams Params;
-			Params.ParentHandle = BodyHandle;
-			Params.NewClass = UChaosClothComponent::StaticClass();
-			Params.bConformTransformToParent = true;
-			Params.BlueprintContext = InBlueprint;
-
-			FText OutFailText;
-			FSubobjectDataHandle NewClothComponentHandle = SubobjectDataSubsystem->AddNewSubobject(Params, OutFailText);
-
-			if (!NewClothComponentHandle.IsValid())
+		// Set up skeletal mesh components
+		AssignComponents<USkeletalMeshComponent, FMetaHumanSkeletalMeshPipelineAssemblyOutput>(
+			InBlueprint,
+			AssemblyStruct->SkeletalMeshData,
+			BodyHandle,
+			[BodyComponent](const FMetaHumanSkeletalMeshPipelineAssemblyOutput& AssemblyData, TObjectPtr<USkeletalMeshComponent> Component)
 			{
-				FFormatNamedArguments FormatArguments;
-				FormatArguments.Add(TEXT("ErrorMessage"), OutFailText);
-
-				FText Message = FText::Format(
-					LOCTEXT("AddBPClothComponentFail", "Unable to add cloth component, error: {ErrorMessage}"),
-					FormatArguments);
-
-				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message)
-					->AddToken(FUObjectToken::Create(InBlueprint));
-
-				return false;
-			}
-
-			ClothingComponentHandles.Add(NewClothComponentHandle);
-		}
-
-		// Assign cloth assets to components
-		for (int32 ClothingCompIndex = 0; ClothingCompIndex < ClothingComponentHandles.Num(); ++ClothingCompIndex)
-		{
-			if (UChaosClothComponent* ClothingComponent = const_cast<UChaosClothComponent*>(ClothingComponentHandles[ClothingCompIndex].GetData()->GetObjectForBlueprint<UChaosClothComponent>(InBlueprint)))
-			{
-				UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyStruct->ClothData[ClothingCompIndex], ClothingComponent);
-			}
-		}
+				UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(
+					AssemblyData,
+					Component,
+					BodyComponent);
+			});
 	}
 
 	const FBPCompileRequest Request(InBlueprint, EBlueprintCompileOptions::None, nullptr);

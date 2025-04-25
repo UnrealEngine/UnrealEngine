@@ -11,6 +11,42 @@
 #include "GroomComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 
+namespace UE::MetaHuman::Private
+{
+	template<typename TComponent, typename TAssemblyData>
+	void AssignComponents(
+		AMetaHumanDefaultEditorPipelineActor* InActor,
+		TArray<TObjectPtr<TComponent>>& InOutComponents,
+		const TArray<TAssemblyData>& InAssemblyData,
+		USceneComponent* InParentComponent,
+		TFunction<void(const TAssemblyData&, TObjectPtr<TComponent>)> InUpdateFun)
+	{
+		// Remove unneeded components
+		for (int32 Index = InAssemblyData.Num(); Index < InOutComponents.Num(); Index++)
+		{
+			InOutComponents[Index]->DestroyComponent();
+		}
+
+		// Remove unneeded entries and create new ones if needed
+		InOutComponents.SetNum(InAssemblyData.Num());
+
+		for (int32 Index = 0; Index < InOutComponents.Num(); Index++)
+		{
+			if (InOutComponents[Index] == nullptr)
+			{
+				TComponent* NewComponent = NewObject<TComponent>(InActor);
+				InActor->AddInstanceComponent(NewComponent);
+				NewComponent->AttachToComponent(InParentComponent, FAttachmentTransformRules::KeepRelativeTransform);
+				NewComponent->RegisterComponent();
+
+				InOutComponents[Index] = NewComponent;
+			}
+
+			InUpdateFun(InAssemblyData[Index], InOutComponents[Index]);
+		}
+	}
+}
+
 AMetaHumanDefaultEditorPipelineActor::AMetaHumanDefaultEditorPipelineActor()
 {
 	HairComponent = CreateDefaultSubobject<UGroomComponent>(TEXT("Hair"));
@@ -19,19 +55,13 @@ AMetaHumanDefaultEditorPipelineActor::AMetaHumanDefaultEditorPipelineActor()
 	MustacheComponent = CreateDefaultSubobject<UGroomComponent>(TEXT("Mustache"));
 	EyelashesComponent = CreateDefaultSubobject<UGroomComponent>(TEXT("Eyelashes"));
 	PeachfuzzComponent = CreateDefaultSubobject<UGroomComponent>(TEXT("Peachfuzz"));
-	TopComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Top"));
-	BottomComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Bottom"));
-	ShoesComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Shoes"));
-
+	
 	HairComponent->SetupAttachment(FaceComponent);
 	EyebrowsComponent->SetupAttachment(FaceComponent);
 	BeardComponent->SetupAttachment(FaceComponent);
 	MustacheComponent->SetupAttachment(FaceComponent);
 	EyelashesComponent->SetupAttachment(FaceComponent);
 	PeachfuzzComponent->SetupAttachment(FaceComponent);
-	TopComponent->SetupAttachment(BodyComponent);
-	BottomComponent->SetupAttachment(BodyComponent);
-	ShoesComponent->SetupAttachment(BodyComponent);
 }
 
 void AMetaHumanDefaultEditorPipelineActor::InitializeMetaHumanCharacterEditorActor(
@@ -67,34 +97,25 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Eyelashes, EyelashesComponent);
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Peachfuzz, PeachfuzzComponent);
 
-	UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyOutput.Top, TopComponent, BodyComponent);
-	UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyOutput.Bottom, BottomComponent, BodyComponent);
-	UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyOutput.Shoes, ShoesComponent, BodyComponent);
-
 	// Set up cloth components
-	{
-		// Remove unneeded components
-		for (int32 Index = AssemblyOutput.ClothData.Num(); Index < ClothComponents.Num(); Index++)
+	UE::MetaHuman::Private::AssignComponents<UChaosClothComponent, FMetaHumanOutfitPipelineAssemblyOutput>(
+		this,
+		ClothComponents,
+		AssemblyOutput.ClothData,
+		BodyComponent,
+		[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<UChaosClothComponent> Component)
 		{
-			ClothComponents[Index]->DestroyComponent();
-		}
+			UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyData, Component);
+		});
 
-		// Remove unneeded entries and create new ones if needed
-		ClothComponents.SetNum(AssemblyOutput.ClothData.Num());
-
-		for (int32 Index = 0; Index < ClothComponents.Num(); Index++)
+	// Set up skeletal mesh components
+	UE::MetaHuman::Private::AssignComponents<USkeletalMeshComponent, FMetaHumanSkeletalMeshPipelineAssemblyOutput>(
+		this,
+		SkeletalMeshComponents,
+		AssemblyOutput.SkeletalMeshData,
+		BodyComponent,
+		[this](const FMetaHumanSkeletalMeshPipelineAssemblyOutput& AssemblyData, TObjectPtr<USkeletalMeshComponent> Component)
 		{
-			if (ClothComponents[Index] == nullptr)
-			{
-				UChaosClothComponent* ClothComponent = NewObject<UChaosClothComponent>(this);
-				AddInstanceComponent(ClothComponent);
-				ClothComponent->AttachToComponent(BodyComponent, FAttachmentTransformRules::KeepRelativeTransform);
-				ClothComponent->RegisterComponent();
-
-				ClothComponents[Index] = ClothComponent;
-			}
-
-			UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyOutput.ClothData[Index], ClothComponents[Index]);
-		}
-	}
+			UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyData, Component, BodyComponent);
+		});
 }

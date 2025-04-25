@@ -80,6 +80,9 @@ public:
 	FMetaHumanGroomPipelineAssemblyOutput Peachfuzz;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<FMetaHumanSkeletalMeshPipelineAssemblyOutput> SkeletalMeshData;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	FMetaHumanSkeletalMeshPipelineAssemblyOutput Top;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
