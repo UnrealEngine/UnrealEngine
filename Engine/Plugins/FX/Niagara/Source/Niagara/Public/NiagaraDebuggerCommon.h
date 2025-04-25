@@ -475,7 +475,7 @@ struct FNiagaraDebugHUDSettingsData
 
 	/** When enabled the overview display will be enabled. */
 	UPROPERTY()
-	bool bOverviewEnabled = false;
+	bool bOverviewEnabled = true;
 
 	UPROPERTY(EditAnywhere, Category = "Debug Overview", meta = (DisplayName = "Debug Overview Mode"))
 	ENiagaraDebugHUDOverviewMode OverviewMode = ENiagaraDebugHUDOverviewMode::Overview;
