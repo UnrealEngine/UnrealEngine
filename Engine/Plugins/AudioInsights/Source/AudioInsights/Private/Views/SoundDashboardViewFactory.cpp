@@ -1087,21 +1087,26 @@ namespace UE::Audio::Insights
 		MenuBuilder.BeginSection("SoundDashboardActions", LOCTEXT("SoundDashboard_Actions_HeaderText", "Sound Options"));
 
 		{
-			MenuBuilder.AddMenuEntry(Commands.GetPinCommand()
-									, NAME_None
-									, TAttribute<FText>()
-									, TAttribute<FText>()
-									, FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Pin")
-									, NAME_None
-									, TAttribute<EVisibility>::CreateLambda([this]() { return SelectionIncludesUnpinnedItem() ? EVisibility::Visible : EVisibility::Collapsed; }));
+			MenuBuilder.AddMenuEntry(
+				Commands.GetPinCommand(),
+				NAME_None,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Pin"),
+				NAME_None,
+				TAttribute<EVisibility>::CreateLambda([this]() { return SelectionIncludesUnpinnedItem() ? EVisibility::Visible : EVisibility::Collapsed; })
+			);
 			
-			MenuBuilder.AddMenuEntry(Commands.GetUnpinCommand()
-									, NAME_None
-									, TAttribute<FText>()
-									, TAttribute<FText>()
-									, FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Pin")
-									, NAME_None
-									, TAttribute<EVisibility>::CreateLambda([this]() { return SelectionIncludesUnpinnedItem() ? EVisibility::Collapsed : EVisibility::Visible; }));
+			MenuBuilder.AddMenuEntry(
+				Commands.GetUnpinCommand(),
+				NAME_None,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Pin"),
+				NAME_None,
+				TAttribute<EVisibility>::CreateLambda([this]() { return SelectionIncludesUnpinnedItem() ? EVisibility::Collapsed : EVisibility::Visible; })
+			);
+
 #if WITH_EDITOR
 			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Browse"));
 			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(),   NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Edit"));
@@ -1114,6 +1119,11 @@ namespace UE::Audio::Insights
 		MenuBuilder.EndSection();
 
 		return MenuBuilder.MakeWidget();
+	}
+
+	FReply FSoundDashboardViewFactory::OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const
+	{
+		return (CommandList && CommandList->ProcessCommandBindings(InKeyEvent)) ? FReply::Handled() : FReply::Unhandled();
 	}
 
 	const TMap<FName, FTraceTreeDashboardViewFactory::FHeaderRowColumnData>& FSoundDashboardViewFactory::GetHeaderRowColumns() const
