@@ -246,6 +246,7 @@ bool URCBehaviourBind::CanHaveActionForField(URCController* Controller, TSharedR
 
 	// Indirect Binding (for Structs)
 	//
+	// todo: unify with supported controller structs in RC Config
 	const static TMap<UScriptStruct*, TArray<UScriptStruct*>> SupportedStructConversions =
 	{
 		/* Struct Type */                                 /* Supported Struct Types */
@@ -398,6 +399,12 @@ bool URCBehaviourBind::GetPropertyBagTypeFromFieldProperty(const FProperty* InPr
 	if (OutStructObject == UTexture::StaticClass())
 	{
 		OutPropertyBagType = EPropertyBagPropertyType::String;
+	}
+	// When creating from linear color properties, create FColor controller instead
+	// todo: unify with supported controller structs in RC Config
+	else if (OutStructObject == TBaseStructure<FLinearColor>::Get())
+	{
+		OutStructObject = TBaseStructure<FColor>::Get();
 	}
 
 	return OutPropertyBagType != EPropertyBagPropertyType::None;

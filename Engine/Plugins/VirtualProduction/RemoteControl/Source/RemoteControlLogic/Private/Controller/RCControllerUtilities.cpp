@@ -21,7 +21,8 @@ namespace UE::RCControllers
 			return InStruct == TBaseStructure<FVector>::Get()
 				|| InStruct == TBaseStructure<FVector2D>::Get()
 				|| InStruct == TBaseStructure<FRotator>::Get()
-				|| InStruct == TBaseStructure<FColor>::Get();
+				|| InStruct == TBaseStructure<FColor>::Get()
+				|| InStruct == TBaseStructure<FLinearColor>::Get(); // todo: unify with supported controller structs in RC Config
 		}
 
 		/**
