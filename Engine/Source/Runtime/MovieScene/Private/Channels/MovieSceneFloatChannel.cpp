@@ -109,14 +109,27 @@ UE::MovieScene::FPiecewiseCurve FMovieSceneFloatChannel::AsPiecewiseCurve(bool b
 		}
 	}
 
-	if (Times.Num() > 1)
+	Curve.Values.Reserve(Times.Num());
+	for (int32 Index = 0; Index < Times.Num() - 1; ++Index)
 	{
-		for (int32 Index = 0; Index < Times.Num() - 1; ++Index)
+		using namespace UE::MovieScene::Interpolation;
+
+		// Add a constant interp if this is the index of the last key, or if the next key sits on the same frame
+		const bool bNoRange =
+			Index == Times.Num() - 1 ||
+			Times[Index] == Times[Index + 1];
+
+		if (bNoRange)
+		{
+			FCachedInterpolationRange Range = FCachedInterpolationRange::Only(Times[Index]);
+			Curve.Values.Emplace(Range, FConstantValue(Range.Start, Values[Index].Value));
+		}
+		else
 		{
 			Interpolation::FCachedInterpolation Interp = FMovieSceneFloatChannelImpl::GetInterpolationForKey(this, Index);
 			if (ensure(Interp.IsValid()))
 			{
-				Curve.Values.Emplace(Interp);
+				Curve.Values.Add(MoveTemp(Interp));
 			}
 		}
 	}
