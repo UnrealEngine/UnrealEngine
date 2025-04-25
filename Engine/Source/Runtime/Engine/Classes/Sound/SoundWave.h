@@ -1211,15 +1211,17 @@ public:
 	/**
 	* Overwrite sample rate. Used for procedural soundwaves, as well as sound waves that are resampled on compress/decompress.
 	*/
-	void SetSampleRate(uint32 InSampleRate)
-	{
-		SampleRate = InSampleRate;
-#if !WITH_EDITOR
-		// Ensure that we invalidate our cached sample rate if the FProperty sample rate is changed.
-		bCachedSampleRateFromPlatformSettings = false;
-		bSampleRateManuallyReset = true;
-#endif //WITH_EDITOR
-	}
+	ENGINE_API void SetSampleRate(uint32 InSampleRate, const bool bFromDecoders=false);
+
+	/**
+	* Overwrite number of frames. Used for procedural soundwaves, as well as sound waves that are resampled on compress/decompress.
+	*/
+	ENGINE_API void SetNumFrames(uint32 InNumFrames);
+
+	/**
+	 * Return the number of frames. (can change after decoders read the headers).
+	 */
+	ENGINE_API uint32 GetNumFrames() const;
 
 	/**
 	 *	@param		Format		Format to check
@@ -1634,6 +1636,8 @@ public:
 	const uint8* GetResourceData() const { return ResourceData.GetView().GetData(); }
 	uint32 GetNumChannels() { return NumChannels; }
 
+	ENGINE_API void SetSampleRate(const int32 InSampleRate) { SampleRate = InSampleRate; }
+	ENGINE_API void SetNumFrames(const int32 InNumFrames) { NumFrames = InNumFrames; }
 
 private:
 	ENGINE_API void DiscardZerothChunkData();

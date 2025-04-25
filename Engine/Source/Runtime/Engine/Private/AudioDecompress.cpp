@@ -830,7 +830,7 @@ void FAsyncAudioDecompressWorker::DoWork()
 			}
 #endif
 
-			Wave->SetSampleRate(QualityInfo.SampleRate);
+			Wave->SetSampleRate(QualityInfo.SampleRate, /* bFromDecoders*/ true);
 			Wave->NumChannels = QualityInfo.NumChannels;
 			if (QualityInfo.Duration > 0.0f)
 			{ 

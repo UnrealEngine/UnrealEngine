@@ -292,7 +292,11 @@ namespace Audio
 		if (Buffer->DecompressionState && Buffer->DecompressionState->StreamCompressedInfo(InWave, &QualityInfo))
 		{
 			// Refresh the wave data
-			InWave->SetSampleRate(QualityInfo.SampleRate);
+			const int64 NumFrames = QualityInfo.NumChannels && QualityInfo.SampleDataSize > 0 ?
+				QualityInfo.SampleDataSize / sizeof(int16) / QualityInfo.NumChannels : 0;
+			
+			InWave->SetNumFrames(IntCastChecked<uint32>(NumFrames));
+			InWave->SetSampleRate(QualityInfo.SampleRate, /* bFromDecoders */ true);
 			InWave->NumChannels = QualityInfo.NumChannels;
 			if (QualityInfo.SampleDataSize != 0)
 			{

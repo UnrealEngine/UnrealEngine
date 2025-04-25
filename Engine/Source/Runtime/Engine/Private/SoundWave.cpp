@@ -37,7 +37,9 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectSaveContext.h"
 #include "ISoundWaveCloudStreaming.h"
+#include "SoundWaveCompiler.h"
 #include "SoundFileIO/SoundFileIO.h"
+#include "Serialization/MemoryReader.h"
 
 #if WITH_EDITORONLY_DATA
 #include "uewav.h"
@@ -1147,6 +1149,40 @@ void USoundWave::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #endif
 }
 
+
+void USoundWave::SetSampleRate(uint32 InSampleRate, const bool bFromDecoders)
+{
+	if (SoundWaveDataPtr)
+	{
+		SoundWaveDataPtr->SetSampleRate(IntCastChecked<int32>(InSampleRate));
+	}
+	SampleRate = InSampleRate;;
+
+	if (bFromDecoders)
+	{
+		// Ensure that we invalidate our cached sample rate if the FProperty sample rate is changed.
+		bSampleRateManuallyReset = true;
+		bCachedSampleRateFromPlatformSettings = false;
+	}
+}
+
+void USoundWave::SetNumFrames(uint32 InNumFrames)
+{
+	if (SoundWaveDataPtr)
+	{
+		SoundWaveDataPtr->SetNumFrames(InNumFrames);	
+	}
+}
+
+uint32 USoundWave::GetNumFrames() const
+{
+	if (SoundWaveDataPtr)
+	{
+		return SoundWaveDataPtr->GetNumFrames();
+	}
+	return 0;
+}
+
 void USoundWave::Serialize( FArchive& Ar )
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaves);
@@ -1926,8 +1962,13 @@ FByteBulkData* USoundWave::GetCompressedData(FName Format, const FPlatformAudioC
 			if (bGetSuccessful)
 			{
 				COOK_STAT(Timer.AddHitOrMiss(bDataWasBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, OutData.Num()));
+
+				FAudioCookOutputs CookOutput;
+				FMemoryReader Reader(OutData);
+				ensure(CookOutput.Serialize(Reader));
+				
 				Result->Lock(LOCK_READ_WRITE);
-				FMemory::Memcpy(Result->Realloc(OutData.Num()), OutData.GetData(), OutData.Num());
+				FMemory::Memcpy(Result->Realloc(CookOutput.EncodedData.Num()), CookOutput.EncodedData.GetData(), CookOutput.EncodedData.Num());
 				Result->Unlock();
 			}
 		}
@@ -4121,6 +4162,11 @@ float USoundWave::GetSampleRateForCurrentPlatform() const
 	// GIsEditor is false in standalone but WITH_EDITORONLY_DATA is true
 	if (GIsEditor)
 	{
+		if (bSampleRateManuallyReset)
+		{
+			return SampleRate;
+		}
+		
 		float SampleRateOverride = FPlatformCompressionUtilities::GetTargetSampleRateForPlatform(SampleRateQuality);
 		if (SampleRateOverride > 0)
 		{

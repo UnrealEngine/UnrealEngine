@@ -533,8 +533,9 @@ namespace Audio
 			// Grab the source's source data override plugin settings
 			InitParams.SourceDataOverridePluginSettings = UseSourceDataOverridePlugin() ? WaveInstance->SourceDataOverridePluginSettings : nullptr;
 
-			// Update the buffer sample rate to the wave instance sample rate in case it was serialized incorrectly
+			// Update the buffer sample rate to the wave instance sample rate, as it could have changed during decoder parse.
 			MixerBuffer->InitSampleRate(WaveData->GetSampleRateForCurrentPlatform());
+			MixerBuffer->InitNumFrames(WaveData->GetNumFrames());
 
 			// Retrieve the raw pcm buffer data and the precached buffers before initializing so we can avoid having USoundWave ptrs in audio renderer thread
 			EBufferType::Type BufferType = MixerBuffer->GetType();

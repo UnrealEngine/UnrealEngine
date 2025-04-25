@@ -130,14 +130,7 @@ namespace Audio
 				return false;		
 			}
 			
-			// Sample rate ok? 
-			if (!Format->IsSampleRateSupported(InWave.SampleRate))
-			{
-				UE_LOG(LogAudio, Verbose, TEXT("Wave '%s', format '%s' doesn't support sample-rate: '%d'"),
-					*InWave.Name.ToString(), *InWave.FormatName.ToString(), InWave.SampleRate);
-				return false;	
-			}
-
+		
 			// Channel count ok?
 			if (!Format->IsChannelCountSupported(InWave.NumChannels))
 			{

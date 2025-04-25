@@ -62,6 +62,7 @@ namespace Audio
 		int32 GetNumChannels() const { return NumChannels; }
 		uint32 GetNumFrames() const { return NumFrames; }
 		void InitSampleRate(const float InSampleRate) { SampleRate = InSampleRate; }
+		void InitNumFrames(const uint32 InNumFrames) { NumFrames = InNumFrames; }
 
 	private:
 
