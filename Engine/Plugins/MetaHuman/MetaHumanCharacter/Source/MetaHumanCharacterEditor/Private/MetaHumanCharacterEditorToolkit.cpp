@@ -405,19 +405,16 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 		FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/TextureBooth.TextureBooth"))
 	};
 
+	FSoftObjectPath BaseEnvironment = FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_BaseEnvironment.L_BaseEnvironment"));
+	FSoftObjectPath TonemapperEnvironement = FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_PostProcessing.L_PostProcessing"));
 	TArray<FSoftObjectPath> PostProcessLevelsPaths = 
 	{
 		FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_BaseEnvironment.L_BaseEnvironment")),
 		FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_PostProcessing.L_PostProcessing"))
 	};
 
-	LoadPostProcessScenariosInWorld(PostProcessLevelsPaths);
+	LoadPostProcessScenariosInWorld(BaseEnvironment, TonemapperEnvironement);
 	LoadLightingScenariosInWorld(LightingScenarioPaths);
-
-
-	// Restore the light rotation and tonemapper option stored in the character
-	OnLightRotationChanged(MetaHumanCharacter->ViewportSettings.LightRotation);
-	OnTonemapperEnvironmentChanged(MetaHumanCharacter->ViewportSettings.bTonemapperEnabled);
 }
 
 void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
@@ -683,6 +680,12 @@ void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const 
 	
 	for (ULevelStreaming* LevelStreaming : PreviewScene->GetWorld()->GetStreamingLevels())
 	{
+		// Skip post process levels
+		if(PostProcessLevels.Contains(LevelStreaming))
+		{
+			continue;
+		}
+
 		const FSoftObjectPath StreamingLevelPath = LevelStreaming->GetWorldAsset().ToSoftObjectPath();
 		FString LightingScenarioName = StreamingLevelPath.GetAssetName();
 
@@ -695,11 +698,11 @@ void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const 
 			LevelStreaming->SetShouldBeVisibleInEditor(false);
 		}
 	}
+
 	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
 	
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	OnLightRotationChanged(MetaHumanCharacter->ViewportSettings.LightRotation);
-	OnTonemapperEnvironmentChanged(MetaHumanCharacter->ViewportSettings.bTonemapperEnabled);
 }
 
 void FMetaHumanCharacterEditorToolkit::OnLightRotationChanged(float InRotation)
@@ -722,9 +725,9 @@ void FMetaHumanCharacterEditorToolkit::OnTonemapperEnvironmentChanged(const bool
 
 	if(InTonemapperEnabled)
 	{
-		for (ULevelStreaming* LevelStreaming : PostProcessLevels)
+		for(ULevelStreaming* Level : PostProcessLevels)
 		{
-			LevelStreaming->SetShouldBeVisibleInEditor(true);
+			Level->SetShouldBeVisibleInEditor(true);
 		}
 	}
 	else
@@ -1326,12 +1329,18 @@ void FMetaHumanCharacterEditorToolkit::LoadLightingScenariosInWorld(const TArray
 	OnLightingStudioEnvironmentChanged(PreviewActor->GetCharacter()->ViewportSettings.CharacterEnvironment);
 }
 
-void FMetaHumanCharacterEditorToolkit::LoadPostProcessScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths)
+void FMetaHumanCharacterEditorToolkit::LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath, const FSoftObjectPath& TonemapperLevelPath)
 {
-	for (const FSoftObjectPath& PostProcessScenarioPath : LevelPaths)
-	{
-		PostProcessLevels.Add(LoadLevelInWorld(PostProcessScenarioPath));
-	}
+	bool bIsTonemapperEnabled = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit()->ViewportSettings.bTonemapperEnabled;
+
+	// Order of adding here is important!
+	ULevelStreaming* BaseLevel = LoadLevelInWorld(BaseLevelPath);
+	BaseLevel->SetShouldBeVisibleInEditor(true);
+	PostProcessLevels.Add(BaseLevel);
+	
+	ULevelStreaming* TonemapperLevel = LoadLevelInWorld(TonemapperLevelPath);
+	TonemapperLevel->SetShouldBeVisibleInEditor(bIsTonemapperEnabled);
+	PostProcessLevels.Add(TonemapperLevel);
 }
 
 void FMetaHumanCharacterEditorToolkit::RefreshPreview()

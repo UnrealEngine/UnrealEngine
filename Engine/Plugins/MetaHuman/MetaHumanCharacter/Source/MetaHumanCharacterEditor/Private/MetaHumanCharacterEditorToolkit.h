@@ -108,7 +108,7 @@ private:
 	void LoadLightingScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths);
 
 	/**This function is called on PostInitEditor when we need to load all of the PostProcess scenarios that we use in viewport*/
-	void LoadPostProcessScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths);
+	void LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath, const FSoftObjectPath& TonemapperLevelPath);
 	
 	/**Changes lighting environment by streaming lighting scenario in the world*/
 	void OnLightingStudioEnvironmentChanged(const EMetaHumanCharacterEnvironment NewStudioEnvironment);
