@@ -366,11 +366,13 @@ namespace UE::MetaHuman
 					/////////////////////////////////////////////////////////////////////////////////////////////
 					// authenticate or wait for another task to do it
 
+					CheckCreateClient();
+
 					bool bNotBusy = false;
 					if (bAuthBusy.CompareExchange(bNotBusy, true))
 					{
 						// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
-						check(AuthClient.IsValid());
+						
 						AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([Owner, Request](TSharedRef<Authentication::FClient> EosAuthClient)
 							{
 								CompleteLogin(true);
