@@ -25,6 +25,7 @@
 #define UE_JSON_OBJECT_SERIAL_DATA_KEY_TCHAR TEXT("__SerialData")
 #define UE_JSON_OBJECT_SPARSE_CLASS_DATA_KEY_TCHAR TEXT("__SparseClassData")
 #define UE_JSON_OBJECT_INDIRECTLY_REFERENCED_KEY_TCHAR TEXT("__IndirectlyReferenced")
+#define UE_JSON_SCRIPTSTRUCT_TCHAR TEXT("__UScriptStruct")
 
 // Reference encoding related conventions:
 #define UE_JSON_OBJECT_REF_PREFIX "uobject:"
