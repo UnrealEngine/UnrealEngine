@@ -4393,48 +4393,51 @@ void UAssetRegistryImpl::AssetCreated(UObject* NewAsset)
 void UAssetRegistryImpl::AssetDeleted(UObject* DeletedAsset)
 {
 	checkf(GIsEditor, TEXT("Updating the AssetRegistry is only available in editor"));
-	if (ensure(DeletedAsset) && DeletedAsset->IsAsset())
+	if (!ensure(DeletedAsset) || !DeletedAsset->IsAsset())
 	{
-		UPackage* DeletedObjectPackage = DeletedAsset->GetOutermost();
-		bool bIsEmptyPackage = DeletedObjectPackage != nullptr && UPackage::IsEmptyPackage(DeletedObjectPackage, DeletedAsset);
+		return;
+	}
 
-		bool bShouldSkipAsset;
+	UPackage* DeletedObjectPackage = DeletedAsset->GetOutermost();
+	bool bIsEmptyPackage = DeletedObjectPackage != nullptr && UPackage::IsEmptyPackage(DeletedObjectPackage, DeletedAsset);
+
+	bool bShouldSkipAsset;
+	{
+		LLM_SCOPE(ELLMTag::AssetRegistry);
+		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
+
+		// Deleting the last asset in a package causes the package to be garbage collected.
+		// If the UPackage object is GCed, it will be considered 'Unloaded' which will cause it to
+		// be fully loaded from disk when save is invoked.
+		// We want to keep the package around so we can save it empty or delete the file.
+		if (bIsEmptyPackage)
 		{
-			LLM_SCOPE(ELLMTag::AssetRegistry);
-			UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-
-			// Deleting the last asset in a package causes the package to be garbage collected.
-			// If the UPackage object is GCed, it will be considered 'Unloaded' which will cause it to
-			// be fully loaded from disk when save is invoked.
-			// We want to keep the package around so we can save it empty or delete the file.
-			if (bIsEmptyPackage)
-			{
-				GuardedData.AddEmptyPackage(DeletedObjectPackage->GetFName());
-			}
-			bShouldSkipAsset = GuardedData.ShouldSkipAsset(DeletedAsset);
+			GuardedData.AddEmptyPackage(DeletedObjectPackage->GetFName());
 		}
+		bShouldSkipAsset = GuardedData.ShouldSkipAsset(DeletedAsset);
+	}
 
 #if WITH_EDITOR
-		if (!IsGathering() && FAssetData::IsRedirector(DeletedAsset))
-		{
-			// Need to remove from GRedirectCollector
-			GRedirectCollector.RemoveAssetPathRedirection(FSoftObjectPath::ConstructFromObject(DeletedAsset));
-		}
+	// Update Redirectors
+	if (FAssetData::IsRedirector(DeletedAsset))
+	{
+		// Need to remove from GRedirectCollector
+		GRedirectCollector.RemoveAssetPathRedirection(FSoftObjectPath::ConstructFromObject(DeletedAsset));
+	}
 #endif
 
-		if (!bShouldSkipAsset)
-		{
-			FAssetData AssetDataDeleted = FAssetData(DeletedAsset, FAssetData::ECreationFlags::AllowBlueprintClass,
-				EAssetRegistryTagsCaller::AssetRegistryQuery);
+	if (!bShouldSkipAsset)
+	{
+		FAssetData AssetDataDeleted = FAssetData(DeletedAsset, FAssetData::ECreationFlags::AllowBlueprintClass,
+			EAssetRegistryTagsCaller::AssetRegistryQuery);
 
-			checkf(IsInGameThread(), TEXT("AssetDeleted is not yet implemented as callable from other threads"));
-			// Let subscribers know that the asset was removed from the registry
-			AssetRemovedEvent.Broadcast(AssetDataDeleted);
-			OnAssetsRemoved().Broadcast({AssetDataDeleted});
+		checkf(IsInGameThread(), TEXT("AssetDeleted is not yet implemented as callable from other threads"));
+		// Let subscribers know that the asset was removed from the registry
+		AssetRemovedEvent.Broadcast(AssetDataDeleted);
+		OnAssetsRemoved().Broadcast({AssetDataDeleted});
 
-			// Notify listeners that an in-memory asset was just deleted
-			InMemoryAssetDeletedEvent.Broadcast(DeletedAsset);
-		}
+		// Notify listeners that an in-memory asset was just deleted
+		InMemoryAssetDeletedEvent.Broadcast(DeletedAsset);
 	}
 }
 
@@ -5419,11 +5422,6 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 
 void FAssetRegistryImpl::OnInitialSearchCompleted(Impl::FEventContext& EventContext)
 {
-#if WITH_EDITOR
-	// update redirectors
-	UpdateRedirectCollector();
-#endif
-
 	// Handle any deferred loading operations
 	SetPerformanceMode(Impl::EPerformanceMode::MostlyStatic);
 
@@ -5445,11 +5443,6 @@ void FAssetRegistryImpl::OnInitialSearchCompleted(Impl::FEventContext& EventCont
 
 void FAssetRegistryImpl::OnAdditionalMountSearchCompleted(Impl::FEventContext& EventContext)
 {
-#if WITH_EDITOR
-	// update redirectors
-	UpdateRedirectCollector();
-#endif
-
 	// Handle any deferred loading operations
 	SetPerformanceMode(Impl::EPerformanceMode::MostlyStatic);
 
@@ -7236,19 +7229,16 @@ bool FAssetRegistryImpl::RemoveAssetPath(Impl::FEventContext& EventContext, FNam
 
 void FAssetRegistryImpl::AddAssetData(Impl::FEventContext& EventContext, FAssetData* AssetData)
 {
-	// Make sure to consider redirections!
 #if WITH_EDITOR
+	// Update Redirectors
+	if (AssetData->IsRedirector())
 	{
-		if (AssetData->IsRedirector())
+		FString RedirectDestinationString;
+		AssetData->GetTagValue(UE::AssetRegistry::Impl::DestinationObjectFName, RedirectDestinationString);
+		FSoftObjectPath RedirectDestination = RedirectDestinationString;
+		if (!RedirectDestination.IsNull())
 		{
-			const FName DestinationObjectFName(TEXT("DestinationObject"));
-			FString RedirectDestinationString;
-			AssetData->GetTagValue(DestinationObjectFName, RedirectDestinationString);
-			FSoftObjectPath RedirectDestination = RedirectDestinationString;
-			if (!RedirectDestination.IsNull())
-			{
-				GRedirectCollector.AddAssetPathRedirection(AssetData->GetSoftObjectPath(), RedirectDestination);
-			}
+			GRedirectCollector.AddAssetPathRedirection(AssetData->GetSoftObjectPath(), RedirectDestination);
 		}
 	}
 #endif
@@ -7353,6 +7343,37 @@ void FAssetRegistryImpl::UpdateAssetData(Impl::FEventContext& EventContext, FAss
 		}
 	}
 
+#if WITH_EDITOR
+	// Update Redirectors
+	if (AssetData->IsRedirector() || NewAssetData.IsRedirector())
+	{
+		FSoftObjectPath OldSource = AssetData->GetSoftObjectPath();
+		FSoftObjectPath NewSource = NewAssetData.GetSoftObjectPath();
+		FSoftObjectPath OldTarget;
+		FSoftObjectPath NewTarget;
+		if (AssetData->IsRedirector())
+		{
+			FString TargetString;
+			AssetData->GetTagValue(UE::AssetRegistry::Impl::DestinationObjectFName, TargetString);
+			OldTarget = TargetString;
+		}
+		if (NewAssetData.IsRedirector())
+		{
+			FString TargetString;
+			NewAssetData.GetTagValue(UE::AssetRegistry::Impl::DestinationObjectFName, TargetString);
+			NewTarget = TargetString;
+		}
+		if (OldSource != NewSource && OldTarget.IsValid())
+		{
+			GRedirectCollector.RemoveAssetPathRedirection(OldSource);
+		}
+		if (NewTarget.IsValid())
+		{
+			GRedirectCollector.AddAssetPathRedirection(NewSource, NewTarget);
+		}
+	}
+#endif
+
 	bool bModified;
 	State.UpdateAssetData(AssetData, MoveTemp(NewAssetData), &bModified);
 	
@@ -7378,45 +7399,56 @@ void FAssetRegistryImpl::AddNonOverlappingTags(Impl::FEventContext& EventContext
 
 bool FAssetRegistryImpl::RemoveAssetData(Impl::FEventContext& EventContext, FAssetData* AssetData)
 {
+	if (!ensure(AssetData))
+	{
+		return false;
+	}
 	bool bRemoved = false;
 
-	if (ensure(AssetData))
+
+	if (!ShouldSkipAsset(AssetData->AssetClassPath, AssetData->PackageFlags))
 	{
-		if (!ShouldSkipAsset(AssetData->AssetClassPath, AssetData->PackageFlags))
-		{
-			EventContext.AssetEvents.Emplace(*AssetData, Impl::FEventContext::EEvent::Removed);
-		}
-
-		// Make sure to consider redirections!
-#if WITH_EDITOR
-		if (AssetData->IsRedirector())
-		{
-			GRedirectCollector.RemoveAssetPathRedirection(AssetData->GetSoftObjectPath());
-		}
-#endif
-
-		// Remove from the class map if removing a blueprint
-		if (ClassGeneratorNames.Contains(AssetData->AssetClassPath))
-		{
-			const FString OldGeneratedClass = AssetData->GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
-			if (!OldGeneratedClass.IsEmpty() && OldGeneratedClass != TEXTVIEW("None"))
-			{
-				const FTopLevelAssetPath OldGeneratedClassPathName(FPackageName::ExportTextPathToObjectPath(OldGeneratedClass));
-				if (ensureAlwaysMsgf(!OldGeneratedClassPathName.IsNull(),
-					TEXT("Short class name used: OldGeneratedClass=%s"), *OldGeneratedClass))
-				{
-					CachedBPInheritanceMap.Remove(OldGeneratedClassPathName);
-
-					// Invalidate caching because CachedBPInheritanceMap got modified
-					TempCachedInheritanceBuffer.bDirty = true;
-				}
-			}
-		}
-
-		bool bRemovedDependencyData;
-		State.RemoveAssetData(AssetData, true /* bRemoveDependencyData */, bRemoved, bRemovedDependencyData);
+		EventContext.AssetEvents.Emplace(*AssetData, Impl::FEventContext::EEvent::Removed);
 	}
 
+#if WITH_EDITOR
+	// Save a copy of the AssetData's SoftObjectPath if we need to remove it; we don't want to remove the
+	// redirection unless the AssetRegistryState confirms the AssetData existed and was removed, but after
+	// it is removed our AssetData pointer might become a dangling pointer.
+	FSoftObjectPath RedirectSource = AssetData->IsRedirector() ? AssetData->GetSoftObjectPath() : FSoftObjectPath();
+#endif
+
+	// Remove from the class map if removing a blueprint
+	if (ClassGeneratorNames.Contains(AssetData->AssetClassPath))
+	{
+		const FString OldGeneratedClass = AssetData->GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
+		if (!OldGeneratedClass.IsEmpty() && OldGeneratedClass != TEXTVIEW("None"))
+		{
+			const FTopLevelAssetPath OldGeneratedClassPathName(FPackageName::ExportTextPathToObjectPath(OldGeneratedClass));
+			if (ensureAlwaysMsgf(!OldGeneratedClassPathName.IsNull(),
+				TEXT("Short class name used: OldGeneratedClass=%s"), *OldGeneratedClass))
+			{
+				CachedBPInheritanceMap.Remove(OldGeneratedClassPathName);
+
+				// Invalidate caching because CachedBPInheritanceMap got modified
+				TempCachedInheritanceBuffer.bDirty = true;
+			}
+		}
+	}
+
+	bool bRemovedDependencyData;
+	State.RemoveAssetData(AssetData, true /* bRemoveDependencyData */, bRemoved, bRemovedDependencyData);
+
+#if WITH_EDITOR
+	if (bRemoved)
+	{
+		// Update Redirectors
+		if (RedirectSource.IsValid())
+		{
+			GRedirectCollector.RemoveAssetPathRedirection(RedirectSource);
+		}
+	}
+#endif
 	return bRemoved;
 }
 
@@ -8088,41 +8120,6 @@ void FAssetRegistryImpl::PushProcessLoadedAssetsBatch(Impl::FEventContext& Event
 	for (const UObject* Obj : ReverseIterate(UnprocessedFromBatch))
 	{
 		LoadedAssetsToProcess.EmplaceFront(Obj);
-	}
-}
-
-
-void FAssetRegistryImpl::UpdateRedirectCollector()
-{
-	// Look for all redirectors in the AssetRegistry
-	TArray<FSoftObjectPath> Paths;
-	State.EnumerateAssetsByClassPathName(UE::AssetRegistry::GetClassPathObjectRedirector(),
-		[this, &Paths](const FAssetData* AssetData)
-		{
-			Paths.Add(AssetData->GetSoftObjectPath());
-			return true; // Keep iterating
-		});
-
-	TArray<FSoftObjectPath> RedirectedPaths;
-	RedirectedPaths.SetNumZeroed(Paths.Num());
-	ParallelFor(Paths.Num(), [&RedirectedPaths, &Paths, this](int32 Index)
-	{
-		const FSoftObjectPath& Source = Paths[Index];
-		FSoftObjectPath Destination = GetRedirectedObjectPath(Source, nullptr, nullptr, /*bNeedsScanning*/ false);
-		if (Destination != Source)
-		{
-			RedirectedPaths[Index] = Destination;
-		}
-	});
-
-	for (int32_t AssetIndex = 0; AssetIndex < Paths.Num(); AssetIndex++)
-	{
-		FSoftObjectPath& Destination = RedirectedPaths[AssetIndex];
-		if (RedirectedPaths[AssetIndex].IsNull())
-		{
-			continue;
-		}
-		GRedirectCollector.AddAssetPathRedirection(Paths[AssetIndex], Destination);
 	}
 }
 

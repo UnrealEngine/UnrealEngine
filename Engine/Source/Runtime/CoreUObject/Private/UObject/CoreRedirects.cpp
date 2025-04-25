@@ -369,13 +369,13 @@ namespace UE::CoreRedirects::Private
 #if WITH_EDITOR
 		// ensure that it's safe to add any redirector in GRedirectCollector
 		{
-			TDynamicUniqueLock<FCriticalSection> ScopeLock(GRedirectCollector.AcquireLock());
-			const TMap<FSoftObjectPath, FSoftObjectPath>& RedirectMap = GRedirectCollector.GetObjectPathRedirectionMapUnderLock(ScopeLock);
 			TArray<const FCoreRedirect> RedirectList;
-			for (const TPair<FSoftObjectPath, FSoftObjectPath>& Redirect : RedirectMap)
-			{
-				RedirectList.Emplace(ECoreRedirectFlags::Type_Asset, Redirect.Key.ToString(), Redirect.Value.ToString());
-			}
+			GRedirectCollector.EnumerateRedirectsUnderLock([&RedirectList](FRedirectCollector::FRedirectionData& Data)
+				{
+					RedirectList.Emplace(ECoreRedirectFlags::Type_Asset,
+						Data.GetSource().ToString(),
+						Data.GetFirstTarget().ToString());
+				});
 
 			FCoreRedirects::AddRedirectList(RedirectList, TEXT("GRedirectCollector"));
 			if (!FCoreRedirects::ValidateAssetRedirects())

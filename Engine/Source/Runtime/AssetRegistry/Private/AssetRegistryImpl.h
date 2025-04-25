@@ -532,9 +532,6 @@ private:
 	 */
 	bool TryPostLoadAssetRegistryTags(FAssetData* AssetData);
 
-	/** Update Redirect collector with redirects loaded from asset registry */
-	void UpdateRedirectCollector();
-
 	/** If new gatherers were registered, this call will refresh the mapping */
 	void RebuildAssetDependencyGathererMapIfNeeded();
 

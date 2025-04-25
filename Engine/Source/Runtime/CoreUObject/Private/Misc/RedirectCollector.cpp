@@ -42,21 +42,19 @@ FAutoConsoleCommand CVarRedirectCollectorDumpAllAssetRedirects(
 
 void RedirectCollectorDumpAllAssetRedirects()
 {
-	UE::TDynamicUniqueLock<FCriticalSection> ScopeLock(GRedirectCollector.AcquireLock());
-	const TMap<FSoftObjectPath, FSoftObjectPath>& Redirects = GRedirectCollector.GetObjectPathRedirectionMapUnderLock(ScopeLock);
 	FString FullyQualifiedFileName = FPaths::ProfilingDir() + FString::Printf(TEXT("AllRedirects (%s).csv"), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
 	TUniquePtr<FArchive> OutputFile(IFileManager::Get().CreateFileWriter(*FullyQualifiedFileName));
 	if (OutputFile.IsValid())
 	{
 		TAnsiStringBuilder<4096> StringBuilder;
 
-		for (const TPair<FSoftObjectPath, FSoftObjectPath>& Pair : Redirects)
-		{
-			StringBuilder	<< WriteToAnsiString<256>(Pair.Key.ToString()).ToString() 
-							<< TEXT(",") 
-							<< WriteToAnsiString<256>(Pair.Value.ToString()).ToString()
-							<< LINE_TERMINATOR;
-		}
+		GRedirectCollector.EnumerateRedirectsUnderLock([&StringBuilder](FRedirectCollector::FRedirectionData& Data)
+			{
+				StringBuilder << WriteToAnsiString<256>(Data.GetSource().ToString()).ToString()
+					<< TEXT(",")
+					<< WriteToAnsiString<256>(Data.GetFirstTarget().ToString()).ToString()
+					<< LINE_TERMINATOR;
+			});
 		OutputFile->Serialize(StringBuilder.GetData(), StringBuilder.Len());
 	}
 }
@@ -267,24 +265,125 @@ void FRedirectCollector::GetAllSourcePathsForTargetPath(const FSoftObjectPath& T
 
 void FRedirectCollector::AddObjectPathRedirectionInternal(const FSoftObjectPath& Source, const FSoftObjectPath& Destination)
 {
-	if (FSoftObjectPath* ExistingDestination = ObjectPathRedirectionMap.Find(Source))
+	FSimpleOrChainedRedirect& ExistingRedirect = ObjectPathRedirectionMap.FindOrAdd(Source);
+	if (!ExistingRedirect.GetFirstTarget().IsNull())
 	{
-		// We are replacing a redirect not adding one. 
-		// That means we need to remove an old reverse lookup and add a new one
-		if (ObjectPathSourcesArray* ReverseLookupArray = ObjectPathRedirectionReverseMap.Find(*ExistingDestination))
+		if (ExistingRedirect.GetFirstTarget() == Destination)
 		{
-			ReverseLookupArray->Remove(Source);
+			return;
 		}
 
-		*ExistingDestination = Destination;
+		// We are replacing a redirect not adding one. 
+		// That means we need to remove all old sources that had us in their chain to their final destination and
+		// then add them to their new final destination.
+
+		// Bootstrap the replacement destination in as a SimpleRedirect with First == Final. We will replace it if
+		// necessary with a ChainedRedirect in the loop below, because it will be one of the
+		// SourcesThatWentToOldDestination.
+		// We need its GetFirstTarget == Destination present in the ObjectPathRedirectionMap for the calls to
+		// TraverseToFinalTarget to work for all of the redirectors that chain into it.
+		FSoftObjectPath OldFinalTarget = ExistingRedirect.GetFinalTarget();
+		ExistingRedirect = FSimpleOrChainedRedirect(Destination);
+
+		// Get all redirects that that had OldFinalTarget as their FinalTarget, and clear OldFinalTarget from
+		// the reverse map; we will reconstruct it if necessary.
+		ObjectPathSourcesArray SourcesThatWentToOldTarget;
+		ObjectPathRedirectionReverseMap.RemoveAndCopyValue(OldFinalTarget, SourcesThatWentToOldTarget);
+
+		// For all redirects (including the one from our Source argument) that had OldFinalTarget as their
+		// FinalTarget, calculate their new FinalTarget using the graph of FirstTargets, and set the data
+		// for their FinalTarget and for their entry in the reverse map.
+		for (const FSoftObjectPath& SourceThatWentToOldTarget : SourcesThatWentToOldTarget)
+		{
+			if (FSimpleOrChainedRedirect* OldRedirectionTarget
+				= ObjectPathRedirectionMap.Find(SourceThatWentToOldTarget))
+			{
+				FSoftObjectPath FirstTarget = OldRedirectionTarget->GetFirstTarget();
+				const FSoftObjectPath& FinalTarget = TraverseToFinalTarget(&FirstTarget);
+
+				ObjectPathRedirectionReverseMap.FindOrAdd(FinalTarget).AddUnique(SourceThatWentToOldTarget);
+
+				*OldRedirectionTarget = FSimpleOrChainedRedirect::ConstructSimpleOrChained(
+					FirstTarget, FinalTarget);
+			}
+		}
 	}
 	else
 	{
-		ObjectPathRedirectionMap.Add(Source, Destination);
+		// Add FirstTarget data for the new redirect before calling TraverseToFinalTarget. An empty FirstTarget value
+		// is invalid, and we might encounter it during TraverseToFinalTarget if there is a cycle.
+		ExistingRedirect = FSimpleOrChainedRedirect(Destination);
+		const FSoftObjectPath& FinalTarget = TraverseToFinalTarget(&Destination);
+		if (FinalTarget != Destination)
+		{
+			ExistingRedirect = FSimpleOrChainedRedirect(Destination, FinalTarget);
+		}
+
+		// Add the redirect's source to the reverse map for its FinalTarget, and if it was chained into by any
+		// existing redirects, remove them from the reverse lookup for Source, change their FinalTarget to FinalTarget,
+		// and add them to the reverse lookup for FinalTarget.
+		ObjectPathSourcesArray OldReverseLookupArray;
+		ObjectPathRedirectionReverseMap.RemoveAndCopyValue(Source, OldReverseLookupArray);
+		for (const FSoftObjectPath& ChainedPath : OldReverseLookupArray)
+		{
+			FSimpleOrChainedRedirect* ChainedRedirect = ObjectPathRedirectionMap.Find(ChainedPath);
+			check(ChainedRedirect); // It should be in ObjectPathRedirectionMap because it was in the reverse map
+			*ChainedRedirect = FSimpleOrChainedRedirect(ChainedRedirect->GetFirstTarget(), FinalTarget);
+		}
+
+		ObjectPathSourcesArray& FinalTargetArray = ObjectPathRedirectionReverseMap.FindOrAdd(FinalTarget);
+		FinalTargetArray.Add(Source);
+		FinalTargetArray.Append(MoveTemp(OldReverseLookupArray));
+	}
+}
+
+const FSoftObjectPath& FRedirectCollector::TraverseToFinalTarget(const FSoftObjectPath* FirstTarget) const
+{
+	// Called within the CriticalSection
+
+	// Our input argument FirstTarget needs to be a pointer so that we are guaranteed it points to an LValue
+	// and we can return a reference to it. We need to support being called with a const FSoftObjectPath, but
+	// if we accepted const FSoftObjectPath& then we might get passed an X value and would not be allowed to
+	// return a pointer to it.
+	const FSimpleOrChainedRedirect* NextRedirect = ObjectPathRedirectionMap.Find(*FirstTarget);
+	if (!NextRedirect)
+	{
+		// This is the most common case; handle it as cheaply as possible
+		return *FirstTarget;
 	}
 
-	ObjectPathSourcesArray& ReverseLookupArray = ObjectPathRedirectionReverseMap.FindOrAdd(Destination);
-	ReverseLookupArray.AddUnique(Source);
+	// Handle cycles in the graph of redirections
+	TSet<FSoftObjectPath> SeenPaths;
+	SeenPaths.Add(*FirstTarget);
+
+	const FSimpleOrChainedRedirect* CurrentRedirect;
+	do
+	{
+		CurrentRedirect = NextRedirect;
+		const FSoftObjectPath& CurrentTarget = CurrentRedirect->GetFirstTarget();
+		bool bAlreadySeen = false;
+		SeenPaths.Add(CurrentTarget, &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			// A cycle; return the first path we encountered in the cycle, which is CurrentTarget
+
+			ensureMsgf(!SeenPaths.Contains(CurrentTarget),
+				TEXT("Found circular redirect from %s to itself! Setting FinalDestination of %s to %s."),
+				*CurrentTarget.ToString(), *FirstTarget->ToString(), *CurrentTarget.ToString());
+			UE_LOG(LogRedirectors, Error, TEXT("Logging redirection chain: "));
+			for (const FSoftObjectPath& Entry : SeenPaths)
+			{
+				UE_LOG(LogRedirectors, Error, TEXT(" %s"), *Entry.ToString());
+			}
+			UE_LOG(LogRedirectors, Error, TEXT(" %s"), *CurrentTarget.ToString());
+
+			return CurrentTarget;
+		}
+
+		NextRedirect = ObjectPathRedirectionMap.Find(CurrentTarget);
+	} while (NextRedirect);
+
+	return CurrentRedirect->GetFirstTarget();
 }
 
 bool FRedirectCollector::ShouldTrackPackageReferenceTypes()
@@ -323,21 +422,41 @@ void FRedirectCollector::AddAssetPathRedirection(const FSoftObjectPath& Original
 
 bool FRedirectCollector::TryRemoveObjectPathRedirectionInternal(const FSoftObjectPath& Source)
 {
-	FSoftObjectPath Destination;
-	bool bRemoved = ObjectPathRedirectionMap.RemoveAndCopyValue(Source, Destination);
-	if (bRemoved)
+	FSimpleOrChainedRedirect OldRedirect;
+	if (!ObjectPathRedirectionMap.RemoveAndCopyValue(Source, OldRedirect))
 	{
-		FCoreRedirects::RecordRemovedObjectRedirector(Source, Destination);
-		if (ObjectPathSourcesArray* ReverseArray = ObjectPathRedirectionReverseMap.Find(Destination))
+		return false;
+	}
+
+	FCoreRedirects::RecordRemovedObjectRedirector(Source, OldRedirect.GetFirstTarget());
+
+	// Get all redirects that that had OldFinalTarget as their FinalTarget, and clear OldFinalTarget from
+	// the reverse map; we will reconstruct it if necessary.
+	ObjectPathSourcesArray SourcesThatWentToOldTarget;
+	ObjectPathRedirectionReverseMap.RemoveAndCopyValue(OldRedirect.GetFinalTarget(), SourcesThatWentToOldTarget);
+
+	// For all redirects (except the one from our Source argument) that had OldFinalTarget as their
+	// FinalTarget, calculate their new FinalTarget using the graph of FirstTargets, and set the data
+	// for their FinalTarget and for their entry in the reverse map.
+	for (const FSoftObjectPath& SourceThatWentToOldTarget : SourcesThatWentToOldTarget)
+	{
+		if (SourceThatWentToOldTarget == Source)
 		{
-			ReverseArray->RemoveSingleSwap(Source);
-			if (ReverseArray->Num() == 0)
-			{
-				ObjectPathRedirectionReverseMap.Remove(Destination);
-			}
+			continue;
+		}
+
+		if (FSimpleOrChainedRedirect* OldRedirectionTarget
+			= ObjectPathRedirectionMap.Find(SourceThatWentToOldTarget))
+		{
+			FSoftObjectPath FirstTarget = OldRedirectionTarget->GetFirstTarget();
+			const FSoftObjectPath& FinalTarget = TraverseToFinalTarget(&FirstTarget);
+
+			ObjectPathRedirectionReverseMap.FindOrAdd(FinalTarget).AddUnique(SourceThatWentToOldTarget);
+
+			*OldRedirectionTarget = FSimpleOrChainedRedirect::ConstructSimpleOrChained(FirstTarget, FinalTarget);
 		}
 	}
-	return bRemoved;
+	return true;
 }
 
 void FRedirectCollector::RemoveAssetPathRedirection(const FSoftObjectPath& OriginalPath)
@@ -347,63 +466,64 @@ void FRedirectCollector::RemoveAssetPathRedirection(const FSoftObjectPath& Origi
 	TryRemoveObjectPathRedirectionInternal(OriginalPath);
 }
 
-FSoftObjectPath FRedirectCollector::GetAssetPathRedirection(const FSoftObjectPath& OriginalPath)
+FSoftObjectPath FRedirectCollector::GetAssetPathRedirection(const FSoftObjectPath& OriginalPath) const
 {
 	FScopeLock ScopeLock(&CriticalSection);
-	TArray<FSoftObjectPath, TInlineAllocator<2>> SeenPaths;
 
-	// We need to follow the redirect chain recursively
-	FSoftObjectPath CurrentPath = OriginalPath;
-
-	while (!CurrentPath.IsNull())
+	const FSimpleOrChainedRedirect* Redirection;
+	if (Redirection = ObjectPathRedirectionMap.Find(OriginalPath); Redirection)
 	{
-		if (!ensureMsgf(!SeenPaths.Contains(CurrentPath), TEXT("Found circular redirect from %s to %s! Returning None instead"), *OriginalPath.ToString(), *CurrentPath.ToString()))
-		{
-			UE_LOG(LogRedirectors, Error, TEXT("Logging redirection chain: "));
-			for (const FSoftObjectPath& Entry : SeenPaths)
-			{
-				UE_LOG(LogRedirectors, Error, TEXT(" %s"), *Entry.ToString());
-			}
-			return FSoftObjectPath();
-		}
-		SeenPaths.Add(CurrentPath);
-
-		if (FSoftObjectPath* NewPath = ObjectPathRedirectionMap.Find(CurrentPath))
-		{
-			CurrentPath = *NewPath;
-		}
-		else if ((NewPath = ObjectPathRedirectionMap.Find(CurrentPath.GetWithoutSubPath())))
-		{
-			CurrentPath = FSoftObjectPath(NewPath->GetAssetPath(), CurrentPath.GetSubPathString());
-		}
-		else
-		{
-			break;
-		}
+		return Redirection->GetFinalTarget();
 	}
-
-	if (CurrentPath != OriginalPath)
+	if (Redirection = ObjectPathRedirectionMap.Find(OriginalPath.GetWithoutSubPath()); Redirection)
 	{
-		return CurrentPath;
+		return FSoftObjectPath(Redirection->GetFinalTarget().GetAssetPath(), OriginalPath.GetSubPathString());
 	}
 	return FSoftObjectPath();
+}
+
+void FRedirectCollector::EnumerateRedirectsUnderLock(TFunctionRef<void(FRedirectionData&)> Callback) const
+{
+	FScopeLock ScopeLock(&CriticalSection);
+	
+	for (const TPair<FSoftObjectPath, FSimpleOrChainedRedirect>& Pair : ObjectPathRedirectionMap)
+	{
+		FRedirectionData RedirectionData{ Pair.Key, Pair.Value.GetFirstTarget(), Pair.Value.GetFinalTarget() };
+		Callback(RedirectionData);
+	}
+}
+
+const TMap<FSoftObjectPath, FSoftObjectPath>& FRedirectCollector::GetObjectPathRedirectionMapUnderLock(
+	const UE::TDynamicUniqueLock<FCriticalSection>& Lock) const
+{
+	ensure(Lock.OwnsLock());
+	static TMap<FSoftObjectPath, FSoftObjectPath> Result;
+	Result.Empty();
+	for (const TPair<FSoftObjectPath, FSimpleOrChainedRedirect>& Pair : ObjectPathRedirectionMap)
+	{
+		Result.Add(Pair.Key, Pair.Value.GetFirstTarget());
+	}
+	return Result;
 }
 
 FRedirectCollector GRedirectCollector;
 #if WITH_AUTOMATION_WORKER
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRedirectCollectorReverseLookupTest, "System.Core.Misc.RedirectCollector.ReverseLookup", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRedirectCollectorReverseLookupTest,
+	"System.Core.Misc.RedirectCollector.ReverseLookup",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRedirectCollectorReverseLookupTest::RunTest(const FString& Parameters)
 {
 	FScopeLock ScopeLock(&GRedirectCollector.CriticalSection);
 	bool bSuccess = true;
 
 	// Validate that every forward redirect has a corresponding reverse redirect
-	for (const TPair<FSoftObjectPath, FSoftObjectPath>& ForwardRedirect : GRedirectCollector.ObjectPathRedirectionMap)
+	for (const TPair<FSoftObjectPath, FRedirectCollector::FSimpleOrChainedRedirect>& ForwardRedirect
+		: GRedirectCollector.ObjectPathRedirectionMap)
 	{
 		bool bFoundReverseEntry = false;
 		if (const FRedirectCollector::ObjectPathSourcesArray* Sources =
-			GRedirectCollector.ObjectPathRedirectionReverseMap.Find(ForwardRedirect.Value))
+			GRedirectCollector.ObjectPathRedirectionReverseMap.Find(ForwardRedirect.Value.GetFinalTarget()))
 		{
 			if (Sources->Contains(ForwardRedirect.Key))
 			{
@@ -414,20 +534,23 @@ bool FRedirectCollectorReverseLookupTest::RunTest(const FString& Parameters)
 		if (!bFoundReverseEntry)
 		{
 			bSuccess = false;
-			AddError(FString::Printf(TEXT("Failed to find matching reverse lookup for redirect %s --> %s"),
-				*ForwardRedirect.Key.ToString(), *ForwardRedirect.Value.ToString()));
+			AddError(FString::Printf(TEXT("Failed to find matching reverse lookup for redirect %s --> (%s, %s)"),
+				*ForwardRedirect.Key.ToString(), *ForwardRedirect.Value.GetFirstTarget().ToString(),
+				*ForwardRedirect.Value.GetFinalTarget().ToString()));
 		}
 	}
 
 	// Validate that every reverse redirect has a corresponding forward redirect
-	for (const TPair<FSoftObjectPath, FRedirectCollector::ObjectPathSourcesArray>& ReverseRedirectList : GRedirectCollector.ObjectPathRedirectionReverseMap)
+	for (const TPair<FSoftObjectPath, FRedirectCollector::ObjectPathSourcesArray>& ReverseRedirectList
+		: GRedirectCollector.ObjectPathRedirectionReverseMap)
 	{
 		for (const FSoftObjectPath& Source : ReverseRedirectList.Value)
 		{
 			bool bFoundForwardEntry = false;
-			if (const FSoftObjectPath* Target = GRedirectCollector.ObjectPathRedirectionMap.Find(Source))
+			if (const FRedirectCollector::FSimpleOrChainedRedirect* Target
+				= GRedirectCollector.ObjectPathRedirectionMap.Find(Source))
 			{
-				if (*Target == ReverseRedirectList.Key)
+				if (Target->GetFinalTarget() == ReverseRedirectList.Key)
 				{
 					bFoundForwardEntry = true;
 				}
@@ -436,8 +559,8 @@ bool FRedirectCollectorReverseLookupTest::RunTest(const FString& Parameters)
 			if (!bFoundForwardEntry)
 			{
 				bSuccess = false;
-				AddError(FString::Printf(TEXT("Failed to find matching reverse lookup for redirect %s --> %s"),
-					*Source.ToString(), *ReverseRedirectList.Key.ToString()));
+				AddError(FString::Printf(TEXT("Failed to find matching forward lookup for reverse redirect %s <-- %s"),
+					*ReverseRedirectList.Key.ToString(), *Source.ToString()));
 			}
 		}
 	}
