@@ -39,6 +39,7 @@
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionCloudLayer.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionColorRamp.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
@@ -1014,12 +1015,143 @@ void UMaterialExpressionClamp::Build(MIR::FEmitter& Em)
 	Em.Output(0, OutputValue);
 }
 
+
 void BuildTernaryArithmeticOperator(MIR::FEmitter& Em, MIR::EOperator Op, FExpressionInput* A, float ConstA, FExpressionInput* B, float ConstB, FExpressionInput* C, float ConstC)
 {
 	FValueRef ValueA = Em.InputDefaultFloat(A, ConstA);
 	FValueRef ValueB = Em.InputDefaultFloat(B, ConstB);
 	FValueRef ValueC = Em.InputDefaultFloat(C, ConstC);
 	Em.Output(0, Em.Operator(Op, ValueA, ValueB, ValueC));
+}
+
+void UMaterialExpressionColorRamp::Build(MIR::FEmitter& Em)
+{	
+	// Check that the ColorCurve is set
+	if (!ColorCurve)
+	{
+		Em.Errorf(TEXT("Missing ColorCurve"));
+		return;
+	}
+
+	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&Input, ConstInput), 1);
+
+	// If the input is constant, evaluate at compile time.
+	if (const MIR::FConstant* Constant = MIR::As<MIR::FConstant>(InputValue))
+	{
+		FLinearColor ColorValue = ColorCurve->GetLinearColorValue(Constant->Float);
+		Em.Output(0, Em.ConstantFloat4(ColorValue));
+		return;
+	}
+
+	// Helper lambda to evaluate a curve
+	auto EvaluateCurve = [&Em, InputValue](const FRichCurve& Curve) -> FValueRef
+		{
+			const int32 NumKeys = Curve.Keys.Num();
+
+			switch (NumKeys)
+			{
+				case 0:
+					return Em.ConstantFloat(0.0f);
+
+				case 1:
+					return Em.ConstantFloat(Curve.Keys[0].Value);
+
+				case 2:
+				{
+					float StartTime = Curve.Keys[0].Time;
+					float EndTime = Curve.Keys[1].Time;
+					float StartValue = Curve.Keys[0].Value;
+					float EndValue = Curve.Keys[1].Value;
+
+					FValueRef TimeDelta = Em.ConstantFloat(EndTime - StartTime);
+					FValueRef TimeDiff = Em.Subtract(InputValue, Em.ConstantFloat(StartTime));
+					FValueRef Fraction = Em.Divide(TimeDiff, TimeDelta);
+
+					return Em.Lerp(Em.ConstantFloat(StartValue), Em.ConstantFloat(EndValue), Fraction);
+				}
+			}
+
+			FValueRef InValueVec = Em.Vector4(InputValue, InputValue, InputValue, InputValue);
+
+			FValueRef Result = Em.ConstantFloat(Curve.Keys[0].Value);
+			int32 i = 0;
+
+			// Use vector operations for segments of 4
+			for (; i < NumKeys - 4; i += 4)
+			{
+				FVector4f StartTimeVector(
+					Curve.Keys[i].Time,
+					Curve.Keys[i + 1].Time,
+					Curve.Keys[i + 2].Time,
+					Curve.Keys[i + 3].Time
+				);
+				FValueRef StartTimeVec = Em.ConstantFloat4(StartTimeVector);
+
+				FVector4f EndTimeVector(
+					Curve.Keys[i + 1].Time,
+					Curve.Keys[i + 2].Time,
+					Curve.Keys[i + 3].Time,
+					Curve.Keys[i + 4].Time
+				);
+				FValueRef EndTimeVec = Em.ConstantFloat4(EndTimeVector);
+
+				FVector4f StartValueVector(
+					Curve.Keys[i].Value,
+					Curve.Keys[i + 1].Value,
+					Curve.Keys[i + 2].Value,
+					Curve.Keys[i + 3].Value
+				);
+				FValueRef StartValueVec = Em.ConstantFloat4(StartValueVector);
+
+				FVector4f EndValueVector(
+					Curve.Keys[i + 1].Value,
+					Curve.Keys[i + 2].Value,
+					Curve.Keys[i + 3].Value,
+					Curve.Keys[i + 4].Value
+				);
+				FValueRef EndValueVec = Em.ConstantFloat4(EndValueVector);
+
+				FValueRef TimeDeltaVec = Em.Subtract(EndTimeVec, StartTimeVec);
+				FValueRef ValueDeltaVec = Em.Subtract(EndValueVec, StartValueVec);
+
+				FValueRef TimeDiffVec = Em.Subtract(InValueVec, StartTimeVec);
+				FValueRef FractionVec = Em.Divide(TimeDiffVec, TimeDeltaVec);
+				FValueRef SatFractionVec = Em.Saturate(FractionVec);
+				FValueRef ContributionVec = Em.Multiply(ValueDeltaVec, SatFractionVec);
+
+				FVector4f Ones(1.0f, 1.0f, 1.0f, 1.0f);
+				FValueRef OnesVec = Em.ConstantFloat4(Ones);
+				FValueRef ContributionSum = Em.Dot(ContributionVec, OnesVec);
+
+				Result = Em.Add(Result, ContributionSum);
+			}
+			
+			// Use scalar operations for the remaining keys
+			for (; i < NumKeys - 1; i++)
+			{
+				float StartTime = Curve.Keys[i].Time;
+				float EndTime = Curve.Keys[i + 1].Time;
+				float StartValue = Curve.Keys[i].Value;
+				float EndValue = Curve.Keys[i + 1].Value;
+
+				FValueRef TimeDelta = Em.ConstantFloat(EndTime - StartTime);
+				FValueRef ValueDelta = Em.ConstantFloat(EndValue - StartValue);
+				FValueRef TimeDiff = Em.Subtract(InputValue, Em.ConstantFloat(StartTime));
+				FValueRef Fraction = Em.Divide(TimeDiff, TimeDelta);
+				FValueRef SatFraction = Em.Saturate(Fraction);
+				FValueRef Contribution = Em.Multiply(ValueDelta, SatFraction);
+				Result = Em.Add(Result, Contribution);
+			}
+			return Result;
+		};
+
+	FValueRef Red = EvaluateCurve(ColorCurve->FloatCurves[0]);
+	FValueRef Green = EvaluateCurve(ColorCurve->FloatCurves[1]);
+	FValueRef Blue = EvaluateCurve(ColorCurve->FloatCurves[2]);
+	FValueRef Alpha = EvaluateCurve(ColorCurve->FloatCurves[3]);
+
+	FValueRef FinalVector = Em.Vector4(Red, Green, Blue, Alpha);
+	Em.Output(0, FinalVector);
 }
 
 void UMaterialExpressionLinearInterpolate::Build(MIR::FEmitter& Em)

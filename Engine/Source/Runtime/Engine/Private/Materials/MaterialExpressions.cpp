@@ -4743,8 +4743,10 @@ void UMaterialExpressionLinearInterpolate::GetCaption(TArray<FString>& OutCaptio
 UMaterialExpressionColorRamp::UMaterialExpressionColorRamp(const FObjectInitializer& ObjectInitializer) 
 	: Super(ObjectInitializer)
 {
-	// Initialize ColorCurve RGB value showing a white->black gradient
+#if WITH_EDITOR
 	ColorCurve = ObjectInitializer.CreateDefaultSubobject<UCurveLinearColor>(this, TEXT("ColorCurve"));
+
+	// Initialize ColorCurve RGB value showing a white->black gradient
 	for (int i = 0; i < 3; i++)
 	{
 		if (FRichCurve* Curve = &ColorCurve->FloatCurves[i])
@@ -4754,6 +4756,7 @@ UMaterialExpressionColorRamp::UMaterialExpressionColorRamp(const FObjectInitiali
 			Curve->AddKey(1.f, 0.f);
 		}
 	}
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR
@@ -4783,29 +4786,34 @@ int32 UMaterialExpressionColorRamp::Compile(FMaterialCompiler* Compiler, int32 O
 	int32 InputCode = Compiler->ComponentMask(Input.Compile(Compiler), true, false, false, false);
 
 	// Helper lambda to evaluate a curve using vectorized multiply–add operations
-	auto EvaluateCurve = [Compiler](const FRichCurve& Curve, int32 InValue) -> int32
+	auto EvaluateCurve = [Compiler, InputCode](const FRichCurve& Curve) -> int32
 		{
 			const int32 NumKeys = Curve.Keys.Num();
-			if (NumKeys == 0) { return Compiler->Constant(0.0f); }
-
-			if (NumKeys == 1) { return Compiler->Constant(Curve.Keys[0].Value); }
-
-			if (NumKeys == 2)
+			switch (NumKeys)
 			{
-				const float StartTime = Curve.Keys[0].Time;
-				const float EndTime = Curve.Keys[1].Time;
-				const float StartValue = Curve.Keys[0].Value;
-				const float EndValue = Curve.Keys[1].Value;
+				case 0:
+					return Compiler->Constant(0.0f);
 
-				int32 TimeDelta = Compiler->Constant(EndTime - StartTime);
-				int32 TimeDiff = Compiler->Sub(InValue, Compiler->Constant(StartTime));
-				int32 Fraction = Compiler->Div(TimeDiff, TimeDelta);
+				case 1:
+					return Compiler->Constant(Curve.Keys[0].Value);
 
-				return Compiler->Lerp(Compiler->Constant(StartValue), Compiler->Constant(EndValue), Fraction);
+				case 2:
+				{
+					const float StartTime = Curve.Keys[0].Time;
+					const float EndTime = Curve.Keys[1].Time;
+					const float StartValue = Curve.Keys[0].Value;
+					const float EndValue = Curve.Keys[1].Value;
+
+					int32 TimeDelta = Compiler->Constant(EndTime - StartTime);
+					int32 TimeDiff = Compiler->Sub(InputCode, Compiler->Constant(StartTime));
+					int32 Fraction = Compiler->Div(TimeDiff, TimeDelta);
+
+					return Compiler->Lerp(Compiler->Constant(StartValue), Compiler->Constant(EndValue), Fraction);
+				}
 			}
 
 			// Turn input into a vector4
-			int32 InValueVec = Compiler->AppendVector(Compiler->AppendVector(InValue, InValue), Compiler->AppendVector(InValue, InValue));
+			int32 InValueVec = Compiler->AppendVector(Compiler->AppendVector(InputCode, InputCode), Compiler->AppendVector(InputCode, InputCode));
 
 			int32 Result = Compiler->Constant(Curve.Keys[0].Value);
 			int32 i = 0;
@@ -4861,7 +4869,7 @@ int32 UMaterialExpressionColorRamp::Compile(FMaterialCompiler* Compiler, int32 O
 				int32 TimeDelta = Compiler->Constant(EndTime - StartTime);
 				int32 ValueDelta = Compiler->Constant(EndValue - StartValue);
 
-				int32 TimeDiff = Compiler->Sub(InValue, Compiler->Constant(StartTime));
+				int32 TimeDiff = Compiler->Sub(InputCode, Compiler->Constant(StartTime));
 				int32 Fraction = Compiler->Div(TimeDiff, TimeDelta);
 				int32 SatFraction = Compiler->Saturate(Fraction);
 
@@ -4871,10 +4879,10 @@ int32 UMaterialExpressionColorRamp::Compile(FMaterialCompiler* Compiler, int32 O
 			return Result;
 		};
 
-	int32 Red = EvaluateCurve(ColorCurve->FloatCurves[0], InputCode);
-	int32 Green = EvaluateCurve(ColorCurve->FloatCurves[1], InputCode);
-	int32 Blue = EvaluateCurve(ColorCurve->FloatCurves[2], InputCode);
-	int32 Alpha = EvaluateCurve(ColorCurve->FloatCurves[3], InputCode);
+	int32 Red = EvaluateCurve(ColorCurve->FloatCurves[0]);
+	int32 Green = EvaluateCurve(ColorCurve->FloatCurves[1]);
+	int32 Blue = EvaluateCurve(ColorCurve->FloatCurves[2]);
+	int32 Alpha = EvaluateCurve(ColorCurve->FloatCurves[3]);
 	int32 FinalVector = Compiler->AppendVector(Compiler->AppendVector(Red, Green), Compiler->AppendVector(Blue, Alpha));
 	return FinalVector;
 }
