@@ -25,6 +25,7 @@
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterAssetEditorContext.h"
 
 #include "AssetEditorModeManager.h"
 #include "PreviewScene.h"
@@ -268,6 +269,15 @@ void FMetaHumanCharacterEditorToolkit::SaveAsset_Execute()
 	FBaseAssetToolkit::SaveAsset_Execute();
 }
 
+void FMetaHumanCharacterEditorToolkit::InitToolMenuContext(FToolMenuContext& InMenuContext)
+{
+	FAssetEditorToolkit::InitToolMenuContext(InMenuContext);
+
+	UMetaHumanCharacterAssetEditorContext* Context = NewObject<UMetaHumanCharacterAssetEditorContext>();
+	Context->MetaHumanCharacterAssetEditor = SharedThis(this);
+	InMenuContext.AddObject(Context);
+}
+
 void FMetaHumanCharacterEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	FBaseAssetToolkit::RegisterTabSpawners(InTabManager);
@@ -341,6 +351,7 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 
 	ExtendToolbar();
 	ExtendMenu();
+	BindCommands();
 
 	USelection* SelectedActors = EditorModeManager->GetSelectedActors();
 	USelection* SelectedComponents = EditorModeManager->GetSelectedComponents();
@@ -411,96 +422,125 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 
 void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 {
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures2k,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures, ERequestTextureResolution::Res2k),
-		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures4k,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures, ERequestTextureResolution::Res4k),
-		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures, ERequestTextureResolution::Res8k),
-		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
+	const FName MainToolbarMenuName = GetToolMenuToolbarName();
+	const FName SectionName = UToolMenus::JoinMenuPaths(MainToolbarMenuName, TEXT("DynamicToolbarSection"));
 
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, UE::MetaHuman::ERigType::JointsOnly),
-		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace));
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceBlendShapes,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, UE::MetaHuman::ERigType::JointsAndBlendshapes),
-		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace));
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RemoveFaceRig),
-		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRemoveFaceRig));
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA),
-		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateMeshFromDNA));
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateCombinedSkelMesh),
-		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateCombinedSkelMesh));
-	
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RefreshPreview,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RefreshPreview));
-
-	FName ParentToolbarName;
-	const FName ToolbarName = GetToolMenuToolbarName(ParentToolbarName);
-	UToolMenu* AssetToolbar = UToolMenus::Get()->ExtendMenu(ToolbarName);
-	FToolMenuSection& Section = AssetToolbar->FindOrAddSection(TEXT("Asset"));
-
-	Section.AddEntry(FToolMenuEntry::InitComboButton(
-		TEXT("DownloadHighResTexturesButton"),
-		FToolUIActionChoice(FUIAction(FExecuteAction(),
-			FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures))),
-		FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InToolMenu)
+	if (UToolMenu* ToolBarMenu = UToolMenus::Get()->ExtendMenu(MainToolbarMenuName))
+	{
+		// Define the dynamic section only once and use the UMetaHumanCharacterAssetEditorContext
+		// to get the state of the open asset
+		if (!ToolBarMenu->FindSection(SectionName))
+		{
+			ToolBarMenu->AddDynamicSection(SectionName, FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
 			{
-				const FMetaHumanCharacterEditorCommands& Commands = FMetaHumanCharacterEditorCommands::Get();
-				FToolMenuSection& DownloadHighResTexturesSection = InToolMenu->AddSection(TEXT("DownloadHighResTexturesSubmenu"), LOCTEXT("DownloadHighResTexturesSectionLabel", "Download High Resolution Textures"));
+				UMetaHumanCharacterAssetEditorContext* Context = InMenu->FindContext<UMetaHumanCharacterAssetEditorContext>();
+				if (Context && Context->MetaHumanCharacterAssetEditor.IsValid())
 				{
-					DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures2k);
-					DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures4k);
-					DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures8k);
+					FMetaHumanCharacterEditorToolkit* AssetEditor = Context->MetaHumanCharacterAssetEditor.Pin().Get();
+					FToolMenuSection& CharacterToolsSection = InMenu->AddSection(TEXT("MetaHumanCharacterTools"));
+
+					CharacterToolsSection.AddEntry(FToolMenuEntry::InitComboButton(
+						TEXT("DownloadHighResTexturesButton"),
+						FToolUIActionChoice(FUIAction(FExecuteAction(),
+						FCanExecuteAction::CreateSP(AssetEditor, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures))),
+						FNewToolMenuDelegate::CreateLambda([](UToolMenu* InToolMenu)
+						{
+							const FMetaHumanCharacterEditorCommands& Commands = FMetaHumanCharacterEditorCommands::Get();
+							FToolMenuSection& DownloadHighResTexturesSection = InToolMenu->AddSection(TEXT("DownloadHighResTexturesSubmenu"));
+								{
+									DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures2k);
+									DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures4k);
+									DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures8k);
+								}
+						}),
+						LOCTEXT("DownloadHighResTexturesButtonLabel", "Download Texture Source")));
+
+					CharacterToolsSection.AddEntry(FToolMenuEntry::InitComboButton(
+						TEXT("AutoRigButton"),
+						FToolUIActionChoice(FUIAction(FExecuteAction(),
+						FCanExecuteAction::CreateSP(AssetEditor, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace))),
+						FNewToolMenuDelegate::CreateLambda([](UToolMenu* InToolMenu)
+						{
+							const FMetaHumanCharacterEditorCommands& Commands = FMetaHumanCharacterEditorCommands::Get();
+							FToolMenuSection& BuildSection = InToolMenu->AddSection(TEXT("AutoRigSubmenu"));
+							{
+								BuildSection.AddMenuEntry(Commands.AutoRigFaceJointsOnly);
+								BuildSection.AddMenuEntry(Commands.AutoRigFaceBlendShapes);
+							}
+						}),
+						LOCTEXT("AutoRigButtonLabel", "Auto-Rig Face")));
+
+					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig));
+					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RefreshPreview));
+					
+					CharacterToolsSection.AddSeparator(TEXT("MetaHumanCharacterToolbarSeparator"));
+					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA));
+					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh));
 				}
-			}),
-		LOCTEXT("DownloadHighResTexturesButtonLabel", "Download High Resolution Textures")));
-
-	Section.AddEntry(FToolMenuEntry::InitComboButton(
-		TEXT("AutoRigButton"),
-		FToolUIActionChoice(FUIAction(
-			FExecuteAction(),
-			FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace))),
-		FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InToolMenu)
-			{
-				const FMetaHumanCharacterEditorCommands& Commands = FMetaHumanCharacterEditorCommands::Get();
-
-				FToolMenuSection& BuildSection = InToolMenu->AddSection(TEXT("AutoRigSubmenu"));
-				{
-					BuildSection.AddMenuEntry(Commands.AutoRigFaceJointsOnly);
-					BuildSection.AddMenuEntry(Commands.AutoRigFaceBlendShapes);
-				}
-			}),
-		LOCTEXT("AutoRigButtonLabel", "Auto-Rig Face")));
-
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig));
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RefreshPreview));
-
-	Section.AddSeparator(TEXT("MetaHumanCharacterToolbarSeparator"));
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA));
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh));
+			}));
+		}
+	}
 }
 
 void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
-
-	const FName MHCMainMenuName = UToolMenus::JoinMenuPaths(GetToolMenuName(), TEXT("MetaHumanCharacter"));
-	const FName MHCMenuName = UToolMenus::JoinMenuPaths(GetToolMenuAppName(), TEXT("MetaHumanCharacter"));
+	const FMetaHumanCharacterEditorCommands& Commands = FMetaHumanCharacterEditorCommands::Get();
+	const FName MHCMenuName = UToolMenus::JoinMenuPaths(GetToolMenuName(), TEXT("MetaHumanCharacter"));
+	const FName MHCSectionName = UToolMenus::JoinMenuPaths(MHCMenuName, TEXT("MetaHumanCharacterSectionName"));
 
 	if (!ToolMenus->IsMenuRegistered(MHCMenuName))
 	{
-		ToolMenus->RegisterMenu(MHCMenuName);
+		UToolMenu* MHCMainMenu = ToolMenus->RegisterMenu(MHCMenuName);
+		MHCMainMenu->AddDynamicSection(MHCSectionName, FNewToolMenuDelegate::CreateLambda([Commands](UToolMenu* InMenu)
+		{
+			UMetaHumanCharacterAssetEditorContext* Context = InMenu->FindContext<UMetaHumanCharacterAssetEditorContext>();
+			if (Context && Context->MetaHumanCharacterAssetEditor.IsValid())
+			{				
+				FToolMenuSection& Section = InMenu->AddSection(TEXT("MetaHumanCharacterAssetActions"), LOCTEXT("MetaHumanCharacterAssetActionsSection", "MetaHuman Character Actions"));
+
+				Section.AddMenuEntry(Commands.DownloadHighResTextures2k);
+				Section.AddMenuEntry(Commands.DownloadHighResTextures4k);
+				Section.AddMenuEntry(Commands.DownloadHighResTextures8k);
+				Section.AddMenuEntry(Commands.AutoRigFaceJointsOnly);
+				Section.AddMenuEntry(Commands.CreateMeshFromDNA);
+				Section.AddMenuEntry(Commands.CreateCombinedSkelMesh);
+				
+				// Add the debug menu if enabled
+				if (UE::MetaHuman::CVarMHCEnableEditorDebugMenu.GetValueOnAnyThread())
+				{
+					FMetaHumanCharacterEditorDebugCommands DebugCommands = FMetaHumanCharacterEditorDebugCommands::Get();
+					FToolMenuSection& DebugSection = InMenu->AddSection(TEXT("MetaHumanCharacterDebugActions"), LOCTEXT("MetaHumanCharacterDebugActionsSection", "MetaHuman Debug"));
+
+					// Meshes
+					DebugSection.AddMenuEntry(DebugCommands.DebugExportFaceSkelMesh);
+					DebugSection.AddMenuEntry(DebugCommands.DebugExportBodySkelMesh);
+
+					// Identity state
+					DebugSection.AddMenuEntry(DebugCommands.DebugSaveFaceState);
+					DebugSection.AddMenuEntry(DebugCommands.DebugSaveFaceStateToDNA);
+					DebugSection.AddMenuEntry(DebugCommands.DebugDumpFaceStateDataForAR);
+					DebugSection.AddMenuEntry(DebugCommands.DebugSaveBodyState);
+
+					// DNA
+					DebugSection.AddMenuEntry(DebugCommands.DebugSaveFaceDNA);
+					DebugSection.AddMenuEntry(DebugCommands.DebugSaveBodyDNA);
+
+					// Textures
+					DebugSection.AddMenuEntry(DebugCommands.DebugSaveFaceTextures);
+
+					// Presets
+					DebugSection.AddMenuEntry(DebugCommands.DebugSaveEyePreset);
+				}
+			}
+		}));
 	}
 
-	if (!ToolMenus->IsMenuRegistered(MHCMainMenuName))
+	const FName CharacterMainMenuName = UToolMenus::JoinMenuPaths(GetToolMenuName(), TEXT("MetaHumanCharacter"));
+
+	if (!ToolMenus->IsMenuRegistered(CharacterMainMenuName))
 	{
-		ToolMenus->RegisterMenu(MHCMainMenuName, MHCMenuName);
+		ToolMenus->RegisterMenu(CharacterMainMenuName, MHCMenuName);
 	}
 
 	if (UToolMenu* MainMenu = ToolMenus->ExtendMenu(GetToolMenuName()))
@@ -511,84 +551,93 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 
 		FToolMenuEntry& MetaHumanCharacterEntry = Section.AddSubMenu(TEXT("MetaHumanCharacter"),
 			LOCTEXT("MetaHumanCharacterEditorMenuLabel", "MetaHuman Character"),
-			LOCTEXT("MetaHumanCharacterEditorMenuTooltip", "Commands used in MetaHuman Character workflow"),
+			LOCTEXT("MetaHumanCharacterEditorMenuTooltip", "Commands used for MetaHuman Character"),
 			FNewToolMenuChoice{});
 
 		MetaHumanCharacterEntry.InsertPosition = MenuInsert;
 	}
+}
 
-	if (UToolMenu* AssetMenu = ToolMenus->ExtendMenu(MHCMenuName))
+void FMetaHumanCharacterEditorToolkit::BindCommands()
+{
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures2k,
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures, ERequestTextureResolution::Res2k),
+	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
+	
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures4k,
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures, ERequestTextureResolution::Res4k),
+	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
+	
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k,
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures, ERequestTextureResolution::Res8k),
+	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
+	
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly,
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, UE::MetaHuman::ERigType::JointsOnly),
+	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace));
+	
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceBlendShapes,
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, UE::MetaHuman::ERigType::JointsAndBlendshapes),
+	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace));
+	
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig,
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RemoveFaceRig),
+	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRemoveFaceRig));
+	
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA,
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA),
+	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateMeshFromDNA));
+	
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh,
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateCombinedSkelMesh),
+	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateCombinedSkelMesh));
+
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RefreshPreview,
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RefreshPreview));
+
+	// Add the debug menu if enabled
+	if (UE::MetaHuman::CVarMHCEnableEditorDebugMenu.GetValueOnAnyThread())
 	{
-		// Add the toolbar actions
-		{
-			FToolMenuSection& Section = AssetMenu->AddSection(TEXT("MetaHumanCharacterAssetActions"), LOCTEXT("MetaHumanCharacterAssetActionsSection", "MetaHuman Character Actions"));
-
-			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures2k);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures4k);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh);
-		}
-
-		// Add the debug menu if enabled
-		if (UE::MetaHuman::CVarMHCEnableEditorDebugMenu.GetValueOnAnyThread())
-		{
-			FToolMenuSection& Section = AssetMenu->AddSection(TEXT("MetaHumanCharacterDebugActions"), LOCTEXT("MetaHumanCharacterDebugActionsSection", "MetaHuman Debug"));
-			
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportFaceSkelMesh,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportFaceSkelMesh),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes));
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportBodySkelMesh,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportBodySkelMesh),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes));
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceDNA,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceDNA),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveFaceDNA));
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveBodyDNA,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveBodyDNA),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveBodyDNA));
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceState,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceState),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceStateToDNA,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceStateToDNA),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugDumpFaceStateDataForAR,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::DumpFaceStateDataForAR),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveBodyState,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveBodyState),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceTextures,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceTextures),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveTextures));
-			ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveEyePreset,
-				FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveEyePreset),
-				FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveEyePreset));
-
-			// Meshes
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportFaceSkelMesh);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportBodySkelMesh);
-
-			// Identity state
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceState);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceStateToDNA);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugDumpFaceStateDataForAR);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveBodyState);
-
-			// DNA
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceDNA);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveBodyDNA);
-
-			// Textures
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceTextures);
-
-			// Presets
-			Section.AddMenuEntry(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveEyePreset);
-		}
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportFaceSkelMesh,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportFaceSkelMesh),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes));
+		
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportBodySkelMesh,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportBodySkelMesh),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes));
+		
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceDNA,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceDNA),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveFaceDNA));
+		
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveBodyDNA,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveBodyDNA),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveBodyDNA));
+		
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceState,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceState),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
+		
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceStateToDNA,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceStateToDNA),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
+		
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugDumpFaceStateDataForAR,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::DumpFaceStateDataForAR),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
+		
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveBodyState,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveBodyState),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
+		
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceTextures,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceTextures),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveTextures));
+		
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveEyePreset,
+		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveEyePreset),
+		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveEyePreset));
 	}
-
 }
 
 void FMetaHumanCharacterEditorToolkit::OnToolkitHostingStarted(const TSharedRef<IToolkit>& InToolkit)

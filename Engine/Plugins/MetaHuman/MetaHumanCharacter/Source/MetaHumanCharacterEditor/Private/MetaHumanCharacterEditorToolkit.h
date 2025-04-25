@@ -45,6 +45,7 @@ public:
 	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 InZOrder = INDEX_NONE) override;
 	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
 	virtual void SaveAsset_Execute() override;
+	virtual void InitToolMenuContext(struct FToolMenuContext& InMenuContext) override;
 	//~End FBaseAssetToolkit interface
 
 protected:
@@ -121,8 +122,13 @@ private:
 	/** Re-runs the preview build pipeline to regenerate the content used by the preview actor */
 	void RefreshPreview();
 
+	/** Extend the editor's toolbar with custom entries */
 	void ExtendToolbar();
+
+	/** Extend the editor's main menu with custom entries */
 	void ExtendMenu();
+
+	void BindCommands();
 
 private:
 	// Functions to assist debugging
