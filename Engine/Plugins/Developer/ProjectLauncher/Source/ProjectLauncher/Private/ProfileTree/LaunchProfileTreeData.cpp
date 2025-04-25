@@ -280,18 +280,10 @@ namespace ProjectLauncher
 
 	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks )
 	{
-		// make sure the extensions system is enabled
-		// ...unfortunately this setting is only available in the editor because the ini file is not loaded by UnrealFrontend because its per-project
-		bool bEnableProjectLauncherExtensions = false;
-		GConfig->GetBool(TEXT("/Script/UnrealEd.EditorExperimentalSettings"), TEXT("bEnableProjectLauncherExtensions"), bEnableProjectLauncherExtensions, GEditorPerProjectIni);
-
-		if (!bEnableProjectLauncherExtensions)
+		if (!TreeData->Model->AreExtensionsEnabled())
 		{
 			return AddString(InName, MoveTemp(StringCallbacks));
 		}
-
-
-
 
 		check(StringCallbacks.GetValue);
 		check(StringCallbacks.SetValue);
@@ -357,45 +349,6 @@ namespace ProjectLauncher
 			return MenuBuilder.MakeWidget();
 		};
 
-		auto OnGetExtensionsMenuContent = [this,StringCallbacks]()
-		{
-			const bool bShouldCloseWindowAfterMenuSelection = false;
-			const bool bCloseSelfOnly = false;
-			const bool bSearchable = false;
-			FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
-
-			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
-			{
-				if (!ExtensionInstance->HasCustomExtensionMenu())
-				{
-					continue;
-				}
-
-#if 1
-				// flat list of extensions - easier to see but risks getting cluttered later on
-				MenuBuilder.BeginSection(NAME_None, ExtensionInstance->GetExtension()->GetDisplayName());
-				ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
-				MenuBuilder.EndSection();
-#else 
-				// extensions in submenus - more scalable, but harder to see everything at a glance
-				const bool bInOpenSubMenuOnClick = false;
-				MenuBuilder.AddSubMenu(
-					ExtensionInstance->GetExtension()->GetDisplayName()),
-					FText::GetEmpty(),
-					FNewMenuDelegate::CreateSP( ExtensionInstance.ToSharedRef(), &FLaunchExtensionInstance::MakeExtensionSubmenu),
-					bInOpenSubMenuOnClick,
-					FSlateIcon(),
-					bShouldCloseWindowAfterMenuSelection
-				);
-#endif
-			}
-
-			return MenuBuilder.MakeWidget();
-		};
-
-
-
-
 		return AddWidget( InName,
 			MoveTemp(WidgetCallbacks),
 			SNew(SHorizontalBox)
@@ -430,27 +383,6 @@ namespace ProjectLauncher
 				[
 					SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.AddCircle"))
-					.ColorAndOpacity(FSlateColor::UseForeground())
-				]
-			]
-
-			// command line extension button (@todo: temporary! this will be moved elsewhere)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(FMargin(0, 0, 3, 0))
-			.VAlign(VAlign_Center)
-			[
-				SNew(SComboButton)
-				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-				.ToolTipText(LOCTEXT("CmdLineExtensionsLabel", "Show additional command line extension options"))
-				.OnGetMenuContent_Lambda(OnGetExtensionsMenuContent)
-				.Visibility_Lambda( [this]() { return TreeData->bHasAnyMenuExtensions ? EVisibility::Visible : EVisibility::Collapsed; } )
-				.MenuPlacement(MenuPlacement_BelowRightAnchor)
-				.HasDownArrow(false)
-				.ButtonContent()
-				[
-					SNew(SImage)
-					.Image(FProjectLauncherStyle::Get().GetBrush("Icons.EllipsisVerticalNarrow"))
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 			]

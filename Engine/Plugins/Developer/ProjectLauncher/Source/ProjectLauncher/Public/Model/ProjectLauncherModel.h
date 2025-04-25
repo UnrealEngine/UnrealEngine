@@ -171,6 +171,8 @@ namespace ProjectLauncher
 		const TCHAR* GetConfigSection() const;
 		const FString& GetConfigIni() const;
 
+		bool AreExtensionsEnabled() const;
+
 	private:
 		FString ConfigFileName;
 

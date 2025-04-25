@@ -25,6 +25,7 @@
 #include "ITargetDeviceProxy.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Docking/TabManager.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PlatformInfo.h"
 
 
@@ -332,32 +333,53 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorWidget()
 		]
 	]
 
-	// hide properties buttom button
+	// extensions button bar
 	+SVerticalBox::Slot()
 	.AutoHeight()
 	[
 		SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush("Brushes.Header"))
-		.Visibility_Lambda( [this]() { return IsProfileEditorVisible() ? EVisibility::Visible : EVisibility::Collapsed; } )
+		.Visibility(this, &SCustomLaunchProfilesPanel::GetExtensionsBarVisibility)
 		[
 			SNew(SHorizontalBox)
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
+			.Padding(4,4)
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+				.ToolTipText(LOCTEXT("ExtensionsToolTip", "Select launcher extensions."))
+				.OnGetMenuContent(PropertyEditor.ToSharedRef(), &SCustomLaunchCustomProfileEditor::MakeExtensionsMenu)
+				.MenuPlacement(MenuPlacement_ComboBoxRight)
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(2, 0)
+					[
+						SNew(SImage)
+						.Image(FProjectLauncherStyle::Get().GetBrush("Icons.Plugins"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(2, 0)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ExtensionsLabel", "Extensions"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+			]
 
 			+SHorizontalBox::Slot()
 			.FillWidth(1)
 			[
 				SNew(SSpacer)
-			]
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Right)
-			.Padding(4,4)
-			[
-				SNew(SButton)
-				.OnClicked_Lambda( [this]() { SetProfileEditorVisible(false); return FReply::Handled();} )
-				.ButtonStyle(FAppStyle::Get(), "Button")
-				.Text(LOCTEXT("HidePropertiesLabel", "Hide Properties"))
 			]
 		]
 	]
@@ -519,6 +541,18 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateAdvancedProfileWarningWidg
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
+
+EVisibility SCustomLaunchProfilesPanel::GetExtensionsBarVisibility() const
+{
+	if (IsProfileEditorVisible() && Model->AreExtensionsEnabled() && PropertyEditor->HasAnyMenuExtensions())
+	{
+		return EVisibility::Visible;
+	}
+	else
+	{
+		return EVisibility::Collapsed; 
+	}
+}
 
 
 void SCustomLaunchProfilesPanel::OnProfileEdit(const ILauncherProfilePtr& Profile)

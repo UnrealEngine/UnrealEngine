@@ -5,6 +5,7 @@
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Styling/ProjectLauncherStyle.h"
+#include "Extension/LaunchExtension.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SlateOptMacros.h"
@@ -363,6 +364,56 @@ void SCustomLaunchCustomProfileEditor::SetProfile( const ILauncherProfilePtr& Pr
 
 	TreeView->RequestTreeRefresh();
 }
+
+bool SCustomLaunchCustomProfileEditor::HasAnyMenuExtensions() const
+{
+	if (TreeBuilder && TreeBuilder->GetProfileTree()->bHasAnyMenuExtensions)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
+{
+	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
+
+	const bool bShouldCloseWindowAfterMenuSelection = false;
+	const bool bCloseSelfOnly = false;
+	const bool bSearchable = false;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
+
+	for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
+	{
+		if (!ExtensionInstance->HasCustomExtensionMenu())
+		{
+			continue;
+		}
+
+#if 1
+		// flat list of extensions - easier to see but risks getting cluttered later on
+		MenuBuilder.BeginSection(NAME_None, ExtensionInstance->GetExtension()->GetDisplayName());
+		ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+		MenuBuilder.EndSection();
+#else 
+		// extensions in submenus - more scalable, but harder to see everything at a glance
+		const bool bInOpenSubMenuOnClick = false;
+		MenuBuilder.AddSubMenu(
+			ExtensionInstance->GetExtension()->GetDisplayName()),
+			FText::GetEmpty(),
+			FNewMenuDelegate::CreateSP( ExtensionInstance.ToSharedRef(), &FLaunchExtensionInstance::MakeExtensionSubmenu),
+			bInOpenSubMenuOnClick,
+			FSlateIcon(),
+			bShouldCloseWindowAfterMenuSelection
+		);
+#endif
+	}
+
+	return MenuBuilder.MakeWidget();
+}
+
+
 
 
 #undef LOCTEXT_NAMESPACE

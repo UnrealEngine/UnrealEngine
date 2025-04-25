@@ -36,6 +36,7 @@ private:
 	TSharedRef<SWidget> CreateAdvancedProfileWarningWidget();
 	TSharedRef<SWidget> CreateProfileEditorToolbarWidget();
 
+	EVisibility GetExtensionsBarVisibility() const;
 
 	void OnProfileEdit(const ILauncherProfilePtr& Profile);
 	void OnProfileDelete(const ILauncherProfilePtr& Profile);
@@ -74,7 +75,6 @@ private:
 
 	void SetDefaultBuildTarget(FString BuildTarget);
 	FString GetDefaultBuildTarget() const;
-
 
 	ProjectLauncher::FOnProfileClicked OnProfileLaunchClicked;
 	TSharedPtr<ProjectLauncher::FModel> Model;

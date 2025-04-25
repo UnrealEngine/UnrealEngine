@@ -84,6 +84,10 @@ namespace ProjectLauncher
 		 */
 		virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder) { checkNoEntry(); }
 
+		/** 
+		 * Get the extension that instantiated us
+		 */
+		inline TSharedRef<FLaunchExtension> GetExtension() const { return Extension; }
 
 	protected:
 
@@ -167,11 +171,6 @@ namespace ProjectLauncher
 		 * Get the model, for general purpose helper functions
 		 */
 		inline TSharedRef<FModel> GetModel() const { return Model; }
-
-		/** 
-		 * Get the extension that instantiated us
-		 */
-		inline TSharedRef<FLaunchExtension> GetExtension() const { return Extension; }
 
 
 		/** 

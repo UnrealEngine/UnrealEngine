@@ -675,7 +675,20 @@ namespace ProjectLauncher
 		ApplyExtensionVariables(InProfile, InOutCommandLine, AsShared() );
 	}
 
+	bool FModel::AreExtensionsEnabled() const
+	{
+#if WITH_EDITOR
+		// make sure the extensions system is enabled
+		bool bEnableProjectLauncherExtensions = false;
+		GConfig->GetBool(TEXT("/Script/UnrealEd.EditorExperimentalSettings"), TEXT("bEnableProjectLauncherExtensions"), bEnableProjectLauncherExtensions, GEditorPerProjectIni);
 
+		return bEnableProjectLauncherExtensions;
+#else
+
+		// The ini file is not loaded by UnrealFrontend because its per-project, so allow extensions by default outside of the editor.
+		return true;
+#endif
+	}
 
 
 
