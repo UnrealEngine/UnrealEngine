@@ -750,6 +750,8 @@ public:
 		FComponentTypeID AdditiveFromBaseBlend;
 		FComponentTypeID OverrideBlend;
 
+		FComponentTypeID AdditiveAnimation;
+
 		FComponentTypeID NeedsLink;
 		FComponentTypeID NeedsUnlink;
 

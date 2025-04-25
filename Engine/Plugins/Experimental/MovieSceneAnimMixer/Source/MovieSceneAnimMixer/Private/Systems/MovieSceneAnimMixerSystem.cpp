@@ -708,7 +708,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				}
 
 				const FComponentMask& Type = Linker->EntityManager.GetEntityType(EntityID);
-				Entry->bAdditive = Type.ContainsAny({BuiltInComponents->Tags.AdditiveBlend, BuiltInComponents->Tags.AdditiveFromBaseBlend});
+				Entry->bAdditive = Type.Contains(BuiltInComponents->Tags.AdditiveAnimation);
 				Entry->bRequiresBlend = Type.Contains(AnimMixerComponents->Tags.RequiresBlending);
 
 				TSharedPtr<FMovieSceneAnimMixer> ExistingMixer = Entry->WeakMixer.Pin();

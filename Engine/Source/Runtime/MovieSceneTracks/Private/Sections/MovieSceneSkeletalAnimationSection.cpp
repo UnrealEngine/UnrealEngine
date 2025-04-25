@@ -530,6 +530,7 @@ void UMovieSceneSkeletalAnimationSection::ImportEntityImpl(UMovieSceneEntitySyst
 	const FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
 
 	const FGuid ObjectBindingID = InParams.GetObjectBindingID();
+	const bool bIsAdditive = Params.Animation->IsValidAdditive();
 
 	if (!ObjectBindingID.IsValid())
 	{
@@ -544,6 +545,7 @@ void UMovieSceneSkeletalAnimationSection::ImportEntityImpl(UMovieSceneEntitySyst
 		.Add(BuiltInComponents->GenericObjectBinding, ObjectBindingID)
 		.Add(BuiltInComponents->BoundObjectResolver, UMovieSceneSkeletalAnimationSystem::ResolveSkeletalMeshComponentBinding)
 		.AddConditional(BuiltInComponents->WeightChannel, &Params.Weight, Params.Weight.HasAnyData())
+		.AddTagConditional(BuiltInComponents->Tags.AdditiveAnimation, bIsAdditive)
 	);
 }
 
