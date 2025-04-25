@@ -13,7 +13,8 @@ public class IngestLiveLinkDevice : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"CaptureUtils",
-			"Core"
+			"Core",
+			"MediaAssets"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

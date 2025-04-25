@@ -13,6 +13,7 @@
 #include "Misc/MessageDialog.h"
 #include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
+#include "Utils/CaptureExtractTimecode.h"
 
 #include "VideoLiveLinkDeviceLog.h"
 
@@ -520,7 +521,18 @@ TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FT
 				}
 
 				Video.Path = TakeComponent.Path;
-
+				
+				FString MediaFilePath = FPaths::ConvertRelativePathToFull(InTakeWithComponents.TakePath, Video.Path);
+				TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(MediaFilePath));
+				FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+				if (TimecodeAndRateResult.IsValid())
+				{
+					FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+					if (TimecodeAndRate.MaybeTimecode.IsSet())
+					{
+						Video.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
+					}
+				}
 			}
 			else
 			{
@@ -581,6 +593,22 @@ TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FT
 			Audio.Name = Name;
 			Audio.Path = TakeComponent.Path;
 			Audio.Duration = 0;
+
+			FString MediaFilePath = FPaths::ConvertRelativePathToFull(InTakeWithComponents.TakePath, Audio.Path);
+			TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(MediaFilePath));
+			FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+			if (TimecodeAndRateResult.IsValid())
+			{
+				FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+				if (TimecodeAndRate.MaybeTimecode.IsSet())
+				{
+					Audio.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
+				}
+				if (TimecodeAndRate.MaybeTimecodeRate.IsSet())
+				{
+					Audio.TimecodeRate = static_cast<float>(TimecodeAndRate.MaybeTimecodeRate.GetValue().AsDecimal());
+				}
+			}
 
 			TakeMetadata.Audio.Add(MoveTemp(Audio));
 		}

@@ -14,6 +14,7 @@
 
 #include "LiveLinkFaceMetadata.h"
 #include "StereoCameraMetadataParseUtils.h"
+#include "Utils/CaptureExtractTimecode.h"
 
 #include "HAL/FileManager.h"
 
@@ -406,8 +407,8 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 	if (InResult.HasValue())
 	{
 		// Blocking function
-		TOptional<FTakeMetadata> TakeMetadata = ParseTake(DownloadedStorage, InTakeName);
-		if (TakeMetadata.IsSet())
+		TOptional<FTakeMetadata> MaybeTakeMetadata = ParseTake(DownloadedStorage, InTakeName);
+		if (MaybeTakeMetadata.IsSet())
 		{
 			FTakeId TakeId = InProcessHandle->GetTakeId();
 
@@ -415,7 +416,11 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 			DownloadedTakes.Add(TakeId, DownloadedTake);
 			Lock.Unlock();
 
-			UpdateTake(TakeId, MoveTemp(TakeMetadata.GetValue()));
+			FTakeMetadata TakeMetadata = MaybeTakeMetadata.GetValue();
+			
+			ExtractTimecodeIfNotSet(TakeMetadata);
+			
+			UpdateTake(TakeId, MoveTemp(TakeMetadata));
 
 			ExecuteProcessFinishedReporter(InProcessHandle.Get(), MakeValue());
 		}
@@ -544,4 +549,62 @@ void ULiveLinkFaceDevice::RemoveDownloadedTakeData(const UE::CaptureManager::FTa
 	}
 
 	IFileManager::Get().DeleteDirectory(**DownloadedTake, false, true);
+}
+
+void ULiveLinkFaceDevice::ExtractTimecodeIfNotSet(FTakeMetadata& InOutTakeMetadata)
+{
+	for (auto& Video : InOutTakeMetadata.Video)
+	{
+		if (!Video.TimecodeStart.IsSet())
+		{
+			TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Video.Path));
+			FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+			if (TimecodeAndRateResult.IsValid())
+			{
+				FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+				if (TimecodeAndRate.MaybeTimecode.IsSet())
+				{
+					Video.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
+				}
+			}
+		}
+	}
+
+	for (auto& Depth : InOutTakeMetadata.Depth)
+	{
+		if (!Depth.TimecodeStart.IsSet())
+		{
+			TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Depth.Path));
+			FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+			if (TimecodeAndRateResult.IsValid())
+			{
+				FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+				if (TimecodeAndRate.MaybeTimecode.IsSet())
+				{
+					Depth.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
+				}
+			}
+		}
+	}
+
+	for (auto& Audio : InOutTakeMetadata.Audio)
+	{
+		if (!Audio.TimecodeStart.IsSet() && !Audio.TimecodeRate.IsSet())
+		{
+			TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Audio.Path));
+			FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+			if (TimecodeAndRateResult.IsValid())
+			{
+				FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+				if (TimecodeAndRate.MaybeTimecode.IsSet())
+				{
+					Audio.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
+				}
+				if (TimecodeAndRate.MaybeTimecodeRate.IsSet())
+				{
+					Audio.TimecodeRate = static_cast<float>(TimecodeAndRate.MaybeTimecodeRate.GetValue().AsDecimal());
+				}
+			}
+		}
+	}
 }

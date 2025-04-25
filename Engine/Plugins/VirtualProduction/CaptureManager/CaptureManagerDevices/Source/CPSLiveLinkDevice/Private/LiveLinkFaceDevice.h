@@ -102,6 +102,8 @@ private:
 
 	void RemoveDownloadedTakeData(const UE::CaptureManager::FTakeId InTakeId);
 
+	void ExtractTimecodeIfNotSet(FTakeMetadata& InOutTakeMetadata);
+
 	TSharedPtr<UE::CaptureManager::FCPSDevice> Device;
 
 	mutable FCriticalSection DownloadedTakesMutex;

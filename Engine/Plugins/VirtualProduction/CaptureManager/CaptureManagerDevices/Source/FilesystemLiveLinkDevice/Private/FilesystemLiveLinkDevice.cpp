@@ -11,6 +11,7 @@
 #include "StereoCameraMetadataParseUtils.h"
 
 #include "Utils/IngestLiveLinkDeviceUtils.h"
+#include "Utils/CaptureExtractTimecode.h"
 
 DEFINE_LOG_CATEGORY(LogGenericLiveLinkArchiveDevice);
 
@@ -237,48 +238,72 @@ TOptional<FTakeMetadata> UFilesystemLiveLinkDevice::ReadTake(const FString& InCu
 			TakeMetadata.Thumbnail = FTakeThumbnailData(FPaths::ConvertRelativePathToFull(CurrentDirectory, *ThumbnailPath));
 		}
 	}
-
-	if (!TakeMetadata.Video.IsEmpty())
+	
+	for (FTakeMetadata::FVideo& Video : TakeMetadata.Video)
 	{
-		for (FTakeMetadata::FVideo& Video : TakeMetadata.Video)
+		if (FPaths::IsRelative(*Video.Path))
 		{
-			if (FPaths::IsRelative(*Video.Path))
+			Video.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Video.Path);
+		}
+
+		TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Video.Path));
+		FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+		if (TimecodeAndRateResult.IsValid())
+		{
+			FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+			if (!Video.TimecodeStart.IsSet() && TimecodeAndRate.MaybeTimecode.IsSet())
 			{
-				Video.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Video.Path);
+				Video.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
+			}
+		}
+	}
+	for (FTakeMetadata::FVideo& Depth : TakeMetadata.Depth)
+	{
+		if (FPaths::IsRelative(*Depth.Path))
+		{
+			Depth.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Depth.Path);
+		}
+
+		TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Depth.Path));
+		FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+		if (TimecodeAndRateResult.IsValid())
+		{
+			FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+			if (!Depth.TimecodeStart.IsSet() && TimecodeAndRate.MaybeTimecode.IsSet())
+			{
+				Depth.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
 			}
 		}
 	}
 
-	if (!TakeMetadata.Depth.IsEmpty())
+	for (FTakeMetadata::FAudio& Audio : TakeMetadata.Audio)
 	{
-		for (FTakeMetadata::FVideo& Depth : TakeMetadata.Depth)
+		if (FPaths::IsRelative(*Audio.Path))
 		{
-			if (FPaths::IsRelative(*Depth.Path))
+			Audio.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Audio.Path);
+		}
+
+		TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Audio.Path));
+		FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+		if (TimecodeAndRateResult.IsValid())
+		{
+			FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+			if (TimecodeAndRate.MaybeTimecode.IsSet())
 			{
-				Depth.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Depth.Path);
+				Audio.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
+			}
+			if (TimecodeAndRate.MaybeTimecodeRate.IsSet())
+			{
+				Audio.TimecodeRate = static_cast<float>(TimecodeAndRate.MaybeTimecodeRate.GetValue().AsDecimal());
 			}
 		}
 	}
-
-	if (!TakeMetadata.Audio.IsEmpty())
+	
+	for (FTakeMetadata::FCalibration& Calib : TakeMetadata.Calibration)
 	{
-		for (FTakeMetadata::FAudio& Audio : TakeMetadata.Audio)
+		if (FPaths::IsRelative(*Calib.Path))
 		{
-			if (FPaths::IsRelative(*Audio.Path))
-			{
-				Audio.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Audio.Path);
-			}
-		}
-	}
-
-	if (!TakeMetadata.Calibration.IsEmpty())
-	{
-		for (FTakeMetadata::FCalibration& Calib : TakeMetadata.Calibration)
-		{
-			if (FPaths::IsRelative(*Calib.Path))
-			{
-				Calib.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Calib.Path);
-			}
+			Calib.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Calib.Path);
 		}
 	}
 

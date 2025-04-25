@@ -11,6 +11,7 @@
 #include "Misc/MessageDialog.h"
 #include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
+#include "Utils/CaptureExtractTimecode.h"
 
 #include "VideoLiveLinkDeviceLog.h"
 
@@ -307,6 +308,21 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 	Video.Format = FPaths::GetExtension(InCurrentTakeFile);
 	Video.Path = InCurrentTakeFile;
 	Video.PathType = FTakeMetadata::FVideo::EPathType::File;
+
+	TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Video.Path));
+	FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+	if (TimecodeAndRateResult.IsValid())
+	{
+		FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+		if (TimecodeAndRate.MaybeTimecode.IsSet())
+		{
+			Video.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
+		}
+		if (TimecodeAndRate.MaybeTimecodeRate.IsSet())
+		{
+			Video.FrameRate = static_cast<float>(TimecodeAndRate.MaybeTimecodeRate.GetValue().AsDecimal());
+		}
+	}
 
 	TakeMetadata.Video.Add(MoveTemp(Video));
 
