@@ -29,4 +29,8 @@
 	    <RuntimeRequirements OS="Win64" Platform="NAVMAN|NAVSIM" SeriesMin="Nw22" SeriesMax="Nw22" />
         <ComponentEntry AppName="Datasmith Exporter for Autodesk® Navisworks® 2025" AppType="ManagedPlugin" ModuleName="./DatasmithNavisworksPlugin2025.dll" />
     </Components>
+	<Components Description="2026">
+		<RuntimeRequirements OS="Win64" Platform="NAVMAN|NAVSIM" SeriesMin="Nw23" SeriesMax="Nw23" />
+		<ComponentEntry AppName="Datasmith Exporter for Autodesk® Navisworks® 2026" AppType="ManagedPlugin" ModuleName="./DatasmithNavisworksPlugin2026.dll" />
+	</Components>
 </ApplicationPackage>
