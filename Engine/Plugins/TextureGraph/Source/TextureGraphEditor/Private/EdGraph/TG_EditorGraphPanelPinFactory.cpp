@@ -20,7 +20,6 @@
 #include "KismetPins/SGraphPinVector4Slider.h"
 #include "KismetPins/SGraphPinObject.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
-#include "MaterialPins/SGraphPinMaterialInput.h"
 #include "Misc/Optional.h"
 #include "SGraphPin.h"
 #include "TG_EdGraphSchema.h"

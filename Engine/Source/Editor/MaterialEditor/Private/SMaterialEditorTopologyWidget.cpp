@@ -19,7 +19,7 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Notifications/SErrorText.h"
 #include "AssetThumbnail.h"
-#include "SGraphSubstrateMaterial.h"
+#include "MaterialEditor/SGraphSubstrateMaterial.h"
 #include "RHIShaderPlatform.h"
 
 #define LOCTEXT_NAMESPACE "SMaterialEditorTopologyWidget"

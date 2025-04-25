@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Internationalization/Text.h"
-#include "MaterialNodes/SGraphNodeMaterialBase.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
 #include "Math/Vector2D.h"
 #include "SNodePanel.h"
 #include "Templates/SharedPointer.h"

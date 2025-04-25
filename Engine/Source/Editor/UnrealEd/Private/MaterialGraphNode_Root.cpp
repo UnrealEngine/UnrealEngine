@@ -12,7 +12,7 @@
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "GraphEditorSettings.h"
 
-#include "MaterialNodes/SGraphNodeMaterialResult.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialResult.h"
 
 #define LOCTEXT_NAMESPACE "MaterialGraphNode_Root"
 

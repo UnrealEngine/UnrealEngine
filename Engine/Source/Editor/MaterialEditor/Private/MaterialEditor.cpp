@@ -166,7 +166,7 @@
 #include "MaterialEditorModes.h"
 #include "Materials/MaterialExpression.h"
 #include "SMaterialEditorSubstrateWidget.h"
-#include "SGraphSubstrateMaterial.h"
+#include "MaterialEditor/SGraphSubstrateMaterial.h"
 
 #include "SMaterialParametersOverviewWidget.h"
 #include "SMaterialEditorCustomPrimitiveDataWidget.h"

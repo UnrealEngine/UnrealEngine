@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialGraph/MaterialGraphNode_Custom.h"
-#include "MaterialNodes/SGraphNodeMaterialCustom.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialCustom.h"
 
 #include "Materials/MaterialExpressionCustom.h"
 

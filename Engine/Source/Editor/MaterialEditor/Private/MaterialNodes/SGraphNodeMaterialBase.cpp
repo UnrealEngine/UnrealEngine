@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialNodes/SGraphNodeMaterialBase.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
 
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
@@ -64,7 +64,7 @@
 #include "Widgets/SViewport.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Rendering/SubstrateMaterialShared.h"
-#include "SGraphSubstrateMaterial.h"
+#include "MaterialEditor/SGraphSubstrateMaterial.h"
 #include "MaterialShared.h"
 #include "RenderGraphBuilder.h"
 

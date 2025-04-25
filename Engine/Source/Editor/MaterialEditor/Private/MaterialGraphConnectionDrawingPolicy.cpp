@@ -17,7 +17,7 @@
 #include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
-#include "SGraphSubstrateMaterial.h"
+#include "MaterialEditor/SGraphSubstrateMaterial.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"

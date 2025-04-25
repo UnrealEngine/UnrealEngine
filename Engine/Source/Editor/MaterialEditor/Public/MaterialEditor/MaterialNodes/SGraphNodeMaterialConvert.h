@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Input/DragAndDrop.h"
-#include "MaterialNodes/SGraphNodeMaterialBase.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
 #include "SGraphPin.h"
 #include "Types/SlateVector2.h"
 #include "Widgets/SCompoundWidget.h"

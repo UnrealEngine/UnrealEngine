@@ -10,7 +10,7 @@
 #include "KismetPins/SGraphPinColor.h"
 #include "KismetPins/SGraphPinExec.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
-#include "MaterialPins/SGraphPinMaterialInput.h"
+#include "MaterialEditor/MaterialPins/SGraphPinMaterialInput.h"
 #include "Misc/Optional.h"
 #include "SGraphPin.h"
 #include "Templates/Casts.h"

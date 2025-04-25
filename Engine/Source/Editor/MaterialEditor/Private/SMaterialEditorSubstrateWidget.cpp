@@ -15,7 +15,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Notifications/SErrorText.h"
-#include "SGraphSubstrateMaterial.h"
+#include "MaterialEditor/SGraphSubstrateMaterial.h"
 #include "RHIShaderPlatform.h"
 
 #define LOCTEXT_NAMESPACE "SMaterialEditorSubstrateWidget"

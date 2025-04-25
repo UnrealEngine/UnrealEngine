@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "MaterialPins/SGraphPinMaterialInput.h"
+#include "MaterialEditor/MaterialPins/SGraphPinMaterialInput.h"
 
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -9,7 +9,7 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Casts.h"
-#include "SGraphSubstrateMaterial.h"
+#include "MaterialEditor/SGraphSubstrateMaterial.h"
 #include "MaterialValueType.h"
 
 void SGraphPinMaterialInput::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)

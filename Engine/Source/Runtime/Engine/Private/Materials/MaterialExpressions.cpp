@@ -306,8 +306,8 @@
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
-#include "MaterialNodes/SGraphNodeMaterialBase.h"
-#include "MaterialNodes/SGraphNodeMaterialConvert.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialConvert.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "MaterialGraph/MaterialGraphSchema.h"

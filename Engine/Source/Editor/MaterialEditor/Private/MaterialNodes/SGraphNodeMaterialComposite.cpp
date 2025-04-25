@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialNodes/SGraphNodeMaterialComposite.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialComposite.h"
 
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"

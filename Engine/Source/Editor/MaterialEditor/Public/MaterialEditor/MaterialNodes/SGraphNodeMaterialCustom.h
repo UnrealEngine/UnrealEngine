@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MaterialNodes/SGraphNodeMaterialBase.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
 #include "Text/HLSLSyntaxHighlighterMarshaller.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 

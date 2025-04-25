@@ -54,7 +54,7 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
-#include "MaterialNodes/SGraphNodeMaterialBase.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
 #include "SourceCodeNavigation.h"
 
 #define LOCTEXT_NAMESPACE "MaterialGraphNode"

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialNodes/SGraphNodeMaterialCustom.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialCustom.h"
 
 #include "Templates/Casts.h"
 #include "Widgets/Input/SCheckBox.h"

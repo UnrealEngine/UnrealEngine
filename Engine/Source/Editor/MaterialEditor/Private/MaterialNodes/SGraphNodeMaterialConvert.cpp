@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialNodes/SGraphNodeMaterialConvert.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialConvert.h"
 
 #include "ConnectionDrawingPolicy.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"

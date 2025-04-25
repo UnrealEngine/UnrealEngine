@@ -16,7 +16,7 @@
 #include "EdGraphUtilities.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Framework/Commands/GenericCommands.h"
-#include "MaterialNodes/SGraphNodeMaterialComposite.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialComposite.h"
 
 #define LOCTEXT_NAMESPACE "MaterialGraphNode_Composite"
 

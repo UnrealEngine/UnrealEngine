@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialNodes/SGraphNodeMaterialResult.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialResult.h"
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
