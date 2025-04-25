@@ -12,7 +12,7 @@
 #include "GetGroomAssetNode.generated.h"
 
 /** Get the groom asset guides */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FGetGroomAssetDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()

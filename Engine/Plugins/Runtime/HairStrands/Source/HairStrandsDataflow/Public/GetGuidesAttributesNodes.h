@@ -10,7 +10,7 @@
 #include "GetGuidesAttributesNodes.generated.h"
 
 /** Get the guides attributes names */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FGetGuidesKinematicWeightsDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()

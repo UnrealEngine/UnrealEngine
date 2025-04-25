@@ -34,7 +34,7 @@ struct FGroomCardsSettings
 };
 
 /** Build the cards generation settings */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FBuildCardsSettingsNode : public FDataflowNode
 {
 	GENERATED_BODY()

@@ -12,7 +12,7 @@
 
 
 /** Builds the guides LODs */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FBuildGuidesLODsDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()

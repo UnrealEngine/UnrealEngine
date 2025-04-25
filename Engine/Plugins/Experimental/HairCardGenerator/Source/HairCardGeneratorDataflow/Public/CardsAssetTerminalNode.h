@@ -11,7 +11,7 @@
 
 #include "CardsAssetTerminalNode.generated.h"
 
-USTRUCT(meta = (DataflowGroom, DataflowTerminal))
+USTRUCT(meta = (Experimental, DataflowGroom, DataflowTerminal))
 struct FCardsAssetTerminalNode : public FDataflowTerminalNode
 {
 	GENERATED_USTRUCT_BODY()

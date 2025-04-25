@@ -30,7 +30,7 @@ struct FCardsTextureSettings
 };
 
 /** Generate the clumps used to build the cards from the strands */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FGenerateCardsTexturesNode : public FDataflowNode
 {
 	GENERATED_BODY()

@@ -34,7 +34,7 @@ enum class EGroomNumPoints : uint8
 };
 
 /** Resample the groom guides with a fixed number of points (in physics strands size) */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FResampleGuidesPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()

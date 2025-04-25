@@ -10,7 +10,7 @@
 #include "AttachGuidesRootsNode.generated.h"
 
 /** Attach the guides roots by setting their kinematic weights to 1.0f */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FAttachGuidesRootsDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()

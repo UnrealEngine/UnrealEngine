@@ -30,7 +30,7 @@ struct FCardsGeometrySettings
 };
 
 /** Generate the geometry used to build the cards from the strands */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FGenerateCardsGeometryNode : public FDataflowNode
 {
 	GENERATED_BODY()

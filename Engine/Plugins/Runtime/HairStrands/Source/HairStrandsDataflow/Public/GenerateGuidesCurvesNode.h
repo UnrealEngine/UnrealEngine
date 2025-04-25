@@ -10,7 +10,7 @@
 #include "GenerateGuidesCurvesNode.generated.h"
 
 /** Build the guides curves from the strands */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FGenerateGuidesCurvesDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()

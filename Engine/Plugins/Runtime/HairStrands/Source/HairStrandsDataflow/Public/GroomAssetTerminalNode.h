@@ -10,7 +10,7 @@
 
 #include "GroomAssetTerminalNode.generated.h"
 
-USTRUCT(meta = (DataflowGroom, DataflowTerminal))
+USTRUCT(meta = (Experimental, DataflowGroom, DataflowTerminal))
 struct FGroomAssetTerminalDataflowNode : public FDataflowTerminalNode
 {
 	GENERATED_USTRUCT_BODY()

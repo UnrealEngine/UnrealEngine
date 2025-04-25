@@ -12,7 +12,7 @@
 
 
 /** Smooth the guides for more stable simulation */
-USTRUCT(meta = (DataflowGroom))
+USTRUCT(meta = (Experimental, DataflowGroom))
 struct FSmoothGuidesCurvesDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()
