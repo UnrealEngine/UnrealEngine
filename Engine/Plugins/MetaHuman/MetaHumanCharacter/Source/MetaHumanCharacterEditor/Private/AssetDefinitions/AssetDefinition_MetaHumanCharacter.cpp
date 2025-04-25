@@ -6,7 +6,9 @@
 #include "MetaHumanCharacterAssetEditor.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterAnalytics.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
+
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacter"
 
@@ -57,6 +59,8 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 		UMetaHumanCharacterAssetEditor* MetaHumanCharacterEditor = NewObject<UMetaHumanCharacterAssetEditor>(GetTransientPackage(), NAME_None, RF_Transient);
 		MetaHumanCharacterEditor->SetObjectToEdit(MetaHumanCharacter);
 		MetaHumanCharacterEditor->Initialize();
+
+		UE::MetaHuman::Analytics::RecordOpenCharacterEditorEvent(MetaHumanCharacter);
 
 		return EAssetCommandResult::Handled;
 	}

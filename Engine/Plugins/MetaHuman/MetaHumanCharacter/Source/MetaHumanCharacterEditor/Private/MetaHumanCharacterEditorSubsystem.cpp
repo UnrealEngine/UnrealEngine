@@ -467,7 +467,6 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 	if (CharacterData.IsValid())
 	{
 		CharacterDataMap.Add(InCharacter, CharacterData.ToSharedRef());
-		UE::MetaHuman::Analytics::RecordOpenCharacterEditorEvent(InCharacter);
 	}
 	else
 	{
