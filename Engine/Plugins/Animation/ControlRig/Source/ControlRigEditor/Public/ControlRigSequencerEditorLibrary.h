@@ -372,6 +372,13 @@ public:
 		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate,FName ReferenceName = NAME_None);
 
 	/**
+	* Sets the interaction state of the following SetLocalControlRig* functions (default is False).
+	* @param bIsInteracting If True the SetLocalControlRig* functions will be treated as if the ControlRig was interacting to react to interaction events.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static void SetInteraction(bool bIsInteracting);
+	
+	/**
 	* Get ControlRig Control's World Transform at a specific time
 	* @param LevelSequence Active Sequence to get transform for
 	* @param ControlRig The ControlRig
