@@ -27,6 +27,10 @@ public:
 	// overlapping volumes.
 	SPATIALREADINESS_API bool QueryReadiness(const FBox& Bounds, TArray<FString>& OutDescriptions, bool bAllDescriptions = false) const;
 
+#if !UE_BUILD_SHIPPING
+	SPATIALREADINESS_API FSpatialReadinessSimCallback* GetSimCallback() { return SimCallback; }
+#endif
+
 	/* begin: UWorldSubsystem */
 protected:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;

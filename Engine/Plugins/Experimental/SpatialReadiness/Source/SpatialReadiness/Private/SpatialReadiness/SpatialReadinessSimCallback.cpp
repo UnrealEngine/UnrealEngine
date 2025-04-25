@@ -21,6 +21,7 @@
 #include "DrawDebugHelpers.h"
 #include "Chaos/ChaosDebugDraw.h"
 #include "Chaos/DebugDrawQueue.h"
+#include "SpatialReadinessLog.h"
 #include "SpatialReadinessDebug.h"
 
 using namespace Chaos;
@@ -112,7 +113,7 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 	ParticleHandle.ShapesArray()[0]->SetIsProbe(true);
 	ParticleHandle.ShapesArray()[0]->SetQueryData(QueryFilterData);
 #if CHAOS_DEBUG_NAME
-	ParticleHandle.SetDebugName(MakeShared<FString>(TEXT("Unready Volume")));
+	ParticleHandle.SetDebugName(MakeShared<FString>(FString::Printf(TEXT("UnreadyVolume: %s"), *Description)));
 #endif
 
 	// Add the new particle to the scene
@@ -137,6 +138,9 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 	SimInput.UnreadyVolumesToAdd.Add(ParticleProxy);
 	SimInput.UnreadyVolumesToRemove.Remove(ParticleProxy);
 
+	// Log the event
+	UE_LOG(LogSpatialReadiness, Log, TEXT("Unready volume created.with index [%d]: %s"), VolumeIndex, *Description);
+
 	return VolumeIndex;
 }
 
@@ -156,9 +160,16 @@ void FSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeInd
 	{
 		return;
 	}
-	
-	// Free the index in our GT tracker
-	UnreadyVolumeData_GT.Remove(UnreadyVolumeIndex);
+
+	if (ensureMsgf(UnreadyVolumeData_GT.Find(UnreadyVolumeIndex), TEXT("No volume data associated with unready volume index")))
+	{
+		// Free the index in our GT tracker
+		UnreadyVolumeData_GT.Remove(UnreadyVolumeIndex);
+	}
+	else
+	{
+		UE_LOG(LogSpatialReadiness, Warning, TEXT("Attempted to remove unready volume with index %d, but it wasn't found!"), UnreadyVolumeIndex);
+	}
 
 	// Tell the PT to remove it's tracking of this proxy as well
 	FSpatialReadinessSimCallbackInput* SimInput = GetProducerInputData_External();
@@ -170,6 +181,9 @@ void FSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeInd
 
 	// Delete the particle
 	FChaosEngineInterface::ReleaseActor(ParticleProxy, &PhysicsScene);
+
+	// Log the event
+	UE_LOG(LogSpatialReadiness, Log, TEXT("Unready volume removed with index [%d]"), UnreadyVolumeIndex);
 }
 
 bool FSpatialReadinessSimCallback::QueryReadiness_GT(const FBox& Bounds, TArray<int32>& OutVolumeIndices, bool bAllUnreadyVolumes) const
@@ -252,6 +266,11 @@ void FSpatialReadinessSimCallback::ForEachVolumeData_GT(const TFunction<void(con
 	{
 		Func(UnreadyVolumeData_GT.At(Index));
 	}
+}
+
+int32 FSpatialReadinessSimCallback::NumUnreadyVolumes_GT() const
+{
+	return UnreadyVolumeData_GT.Num();
 }
 
 bool FSpatialReadinessSimCallback::QueryReadiness_PT(const FAABB3& Bounds, TArray<const FSingleParticlePhysicsProxy*>& OutVolumeProxies)
@@ -470,6 +489,16 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 		{
 			const FAABB3 Bounds = UnreadyVolume->WorldSpaceInflatedBounds();
 			Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Bounds.Center(), Bounds.Extents() * .5f, FQuat::Identity, FColor::Red, false, -1.f, -1, 0.f);
+		}
+#endif
+
+#if !UE_BUILD_SHIPPING
+		{
+			// Draw a box in CVD representing the unready volume
+			const FName Tag = *UnreadyVolume->GetDebugName();
+			const FLinearColor Color = FLinearColor::Red;
+			const FAABB3 Bounds = UnreadyVolume->WorldSpaceInflatedBounds();
+			CVD_TRACE_DEBUG_DRAW_BOX(FBox(Bounds.Min(), Bounds.Max()), Tag, Color.ToFColorSRGB(), FChaosVisualDebuggerTrace::GetSolverID(*GetSolver()));
 		}
 #endif
 

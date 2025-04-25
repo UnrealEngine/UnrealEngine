@@ -77,6 +77,9 @@ public:
 	// Iterate over each unready volume and get 
 	void ForEachVolumeData_GT(const TFunction<void(const FUnreadyVolumeData_GT&)>& Func);
 
+	// Get the number of unready volumes
+	int32 NumUnreadyVolumes_GT() const;
+
 	/* begin: TSimCallbackObject */
 protected:
 	virtual void OnPreSimulate_Internal() override;
