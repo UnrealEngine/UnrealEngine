@@ -14,6 +14,7 @@
 class IDNAReader;
 class USkeletalMesh;
 enum class EMetaHumanImportDNAType : uint8;
+enum class EMetaHumanCharacterTemplateType : uint8;
 
 enum class EVertexPositionsAndNormals : uint8
 {
@@ -123,6 +124,14 @@ struct FMetaHumanCharacterSkelMeshUtils
 	static FString GetTransientArchetypeMeshAssetName(const EMetaHumanImportDNAType InImportDNAType);
 
 	static FString GetArchetypeDNAPath(const EMetaHumanImportDNAType InImportDNAType);
+
+	static class UPhysicsAsset* GetFaceArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType);
+	static class USkeletalMeshLODSettings* GetFaceArchetypeLODSettings(EMetaHumanCharacterTemplateType InTemplateType);
+	static class UControlRigBlueprint* GetFaceArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType);
+
+	static class UPhysicsAsset* GetBodyArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType);
+	static class USkeletalMeshLODSettings* GetBodyArchetypeLODSettings(EMetaHumanCharacterTemplateType InTemplateType);
+	static class UControlRigBlueprint* GetBodyArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType);
 };
 
 ENUM_CLASS_FLAGS(FMetaHumanCharacterSkelMeshUtils::EUpdateFlags);

@@ -24,6 +24,9 @@
 #include "Interfaces/IPluginManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
+#include "Engine/SkeletalMeshLODSettings.h"
+#include "ControlRigBlueprint.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
@@ -685,10 +688,19 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 	const TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(InSkelMesh));
 	FaceDnaToSkelMeshMap->MapJoints(InDNAReader.Get());
 	UE::MetaHuman::UpdateJoints(InSkelMesh, InDNAReader.Get(), &FaceDnaToSkelMeshMap.Get(), EMetaHumanCharacterOrientation::Y_UP);
+	constexpr EMetaHumanCharacterTemplateType TemplateType = EMetaHumanCharacterTemplateType::MetaHuman;
 
 	if (bIsFaceMesh)
 	{
 		SetPostProcessAnimBP(InSkelMesh, TEXT("/" UE_PLUGIN_NAME "/Face/ABP_Face_PostProcess"));
+		// Assign the physics asset to the newly create skeletal mesh
+		InSkelMesh->SetPhysicsAsset(GetFaceArchetypePhysicsAsset(TemplateType));
+
+		// Assign the LOD Settings to the face mesh
+		InSkelMesh->SetLODSettings(GetFaceArchetypeLODSettings(TemplateType));
+
+		// Assign the Face Board Control Rig
+		InSkelMesh->SetDefaultAnimatingRig(GetFaceArchetypeDefaultAnimatingRig(TemplateType));
 
 		TArray<FSkeletalMaterial>& MeshMaterials = InSkelMesh->GetMaterials();
 		for (FSkeletalMaterial& Material : MeshMaterials)
@@ -712,6 +724,8 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 	else
 	{
 		SetPostProcessAnimBP(InSkelMesh, TEXT("/" UE_PLUGIN_NAME "/Body/ABP_Body_PostProcess"));
+		InSkelMesh->SetLODSettings(GetBodyArchetypeLODSettings(TemplateType));
+		InSkelMesh->SetDefaultAnimatingRig(GetBodyArchetypeDefaultAnimatingRig(TemplateType));
 	}
 }
 
@@ -817,4 +831,76 @@ FString FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAPath(const EMetaHumanIm
 	}
 
 	return DNAPath;
+}
+
+UPhysicsAsset* FMetaHumanCharacterSkelMeshUtils::GetFaceArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	UPhysicsAsset* FaceArchetypePhysics = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		FaceArchetypePhysics = LoadObject<UPhysicsAsset>(nullptr, TEXT("/Script/Engine.PhysicsAsset'/" UE_PLUGIN_NAME "/Face/PHYS_Face.PHYS_Face'"));
+	}
+
+	return FaceArchetypePhysics;
+}
+
+USkeletalMeshLODSettings* FMetaHumanCharacterSkelMeshUtils::GetFaceArchetypeLODSettings(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	USkeletalMeshLODSettings* FaceArchetypeLODSettings = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		FaceArchetypeLODSettings = LoadObject<USkeletalMeshLODSettings>(nullptr, TEXT("/Script/Engine.SkeletalMeshLODSettings'/" UE_PLUGIN_NAME "/Face/Face_LODSettings.Face_LODSettings'"));
+	}
+
+	return FaceArchetypeLODSettings;
+}
+
+UControlRigBlueprint* FMetaHumanCharacterSkelMeshUtils::GetFaceArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	UControlRigBlueprint* FaceArchetypeDefaultAnimatingRig = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		FaceArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Face/Face_ControlBoard_CtrlRig.Face_ControlBoard_CtrlRig'"));
+	}
+
+	return FaceArchetypeDefaultAnimatingRig;
+}
+
+UPhysicsAsset* FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	UPhysicsAsset* BodyArchetypePhysics = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		BodyArchetypePhysics = LoadObject<UPhysicsAsset>(nullptr, TEXT("/Script/Engine.PhysicsAsset'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/PHYS_Body.PHYS_Body'"));
+	}
+
+	return BodyArchetypePhysics;
+}
+
+USkeletalMeshLODSettings* FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypeLODSettings(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	USkeletalMeshLODSettings* BodyArchetypeLODSettings = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		BodyArchetypeLODSettings = LoadObject<USkeletalMeshLODSettings>(nullptr, TEXT("/Script/Engine.SkeletalMeshLODSettings'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/Body_LODSettings.Body_LODSettings'"));
+	}
+
+	return BodyArchetypeLODSettings;
+}
+
+UControlRigBlueprint* FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	UControlRigBlueprint* BodyArchetypeDefaultAnimatingRig = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		BodyArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Body/MetaHuman_ControlRig.MetaHuman_ControlRig'"));
+	}
+
+	return BodyArchetypeDefaultAnimatingRig;
 }
