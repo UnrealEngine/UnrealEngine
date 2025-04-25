@@ -945,11 +945,14 @@ void UTakeRecorderSubsystem::IncrementTakeNumber()
 	}
 	
 	// Update the preset take number at the end of recording
-	const ULevelSequence* LevelSequence = TransientPreset->GetLevelSequence();
-	if (UTakeMetaData* MetaData = LevelSequence ? LevelSequence->FindMetaData<UTakeMetaData>() : nullptr)
+	
+	if (const ULevelSequence* LevelSequence = TransientPreset ? TransientPreset->GetLevelSequence() : nullptr)
 	{
-		const int32 NextTakeNumber = GetNextTakeNumber(MetaData->GetSlate());
-		MetaData->SetTakeNumber(NextTakeNumber);
+		if (UTakeMetaData* MetaData = LevelSequence->FindMetaData<UTakeMetaData>())
+		{
+			const int32 NextTakeNumber = GetNextTakeNumber(MetaData->GetSlate());
+			MetaData->SetTakeNumber(NextTakeNumber);
+		}
 	}
 
 	bAutoApplyTakeNumber = true;
