@@ -422,6 +422,7 @@ void FMetasoundMusicClockDriver::DetachAllCallbacks()
 void FMetasoundMusicClockDriver::OnGeneratorAttached()
 {
 	WasEverConnected = true;
+	UnderlyingGenerator = CurrentGeneratorHandle->GetGenerator();
 	SetClockHistory(UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress));
 	SmoothedAudioRenderClockHistoryCursor = ClockHistory->CreateReadCursor();
 	SmoothedPlayerExperienceClockHistoryCursor = ClockHistory->CreateReadCursor();
@@ -455,6 +456,13 @@ void FMetasoundMusicClockDriver::OnGeneratorIOUpdatedWithChanges(const TArray<Me
 
 void FMetasoundMusicClockDriver::OnGeneratorDetached()
 {
+	TWeakPtr<Metasound::FMetasoundGenerator> DetachingGenerator = CurrentGeneratorHandle->GetGenerator();
+	if (DetachingGenerator != UnderlyingGenerator)
+	{
+		// yes... it is possible we will get a detach callback for a generator that is not ours! yikes.
+		return;
+	}
+
 	using namespace HarmonixMetasound::Analysis;
 	if (GetState() != EMusicClockState::Stopped)
 	{

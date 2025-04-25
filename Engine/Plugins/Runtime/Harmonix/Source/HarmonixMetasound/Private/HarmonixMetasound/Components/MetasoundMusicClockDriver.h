@@ -51,6 +51,7 @@ private:
 	TWeakObjectPtr<UAudioComponent> AudioComponentToWatch;
 	// We need a strong object ptr to this next thing since we will be the only one holding a reference to it...
 	TStrongObjectPtr<UMetasoundGeneratorHandle> CurrentGeneratorHandle;
+	TWeakPtr<Metasound::FMetasoundGenerator> UnderlyingGenerator;
 
 	Metasound::Frontend::FAnalyzerAddress MidiSongPosAnalyzerAddress;
 
