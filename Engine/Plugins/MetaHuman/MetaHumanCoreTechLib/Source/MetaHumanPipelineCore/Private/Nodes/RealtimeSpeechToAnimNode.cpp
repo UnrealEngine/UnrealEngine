@@ -184,7 +184,7 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 
 			AnimOut.AnimationData = GuiToRawControlsUtils::ConvertGuiToRawControls(SolverControlMap);
 			AnimOut.AnimationQuality = EFrameAnimationQuality::PostFiltered;
-			check(AnimOut.AnimationData.Num() == 269);
+			check(AnimOut.AnimationData.Num() == 263);
 		}
 		else
 		{

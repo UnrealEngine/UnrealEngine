@@ -1915,7 +1915,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					for (int32 Frame = 0; Frame < TestHelper->FrameCompleteCount; ++Frame)
 					{
 						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FFrameAnimationData>("Realtime.Animation Out"));
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Realtime.Animation Out").AnimationData.Num(), 269));
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Realtime.Animation Out").AnimationData.Num(), 263));
 
 						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FUEImageDataType>("Realtime.Debug UE Image Out"));
 						if (bIsOK)
@@ -2071,7 +2071,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					for (int32 Frame = 0; Frame < TestHelper->FrameCompleteCount; ++Frame)
 					{
 						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FFrameAnimationData>("Realtime.Animation Out"));
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Realtime.Animation Out").AnimationData.Num(), Frame >= 30 ? 269 : 0)); // No anim will be produced in first 1.0s (30 frames)
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Realtime.Animation Out").AnimationData.Num(), Frame >= 30 ? 263 : 0)); // No anim will be produced in first 1.0s (30 frames)
 					}
 				}
 				else if (Test == "HyprsenseCompareColor")
@@ -2410,7 +2410,7 @@ bool FPipelineTestBenchmarks::RunTest(const FString& InTestCommand)
 					for (int32 Frame = 0; Frame < TestHelper->FrameCompleteCount; ++Frame)
 					{
 						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FFrameAnimationData>("Realtime.Animation Out"));
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Realtime.Animation Out").AnimationData.Num(), 269));
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("Realtime.Animation Out").AnimationData.Num(), 263));
 
 						double Time = (TestHelper->PipelineData[Frame]->GetMarkerEndTime("Realtime") - TestHelper->PipelineData[Frame]->GetMarkerStartTime("Realtime")) * 1000; // in ms
 						TotalTime += Time;
