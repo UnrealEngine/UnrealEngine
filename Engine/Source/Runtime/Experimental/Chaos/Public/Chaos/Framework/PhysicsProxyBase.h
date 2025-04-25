@@ -36,6 +36,7 @@ namespace RenderInterpolationCVars
 	extern float RenderInterpErrorDirectionalDecayMultiplier;
 	extern bool bRenderInterpErrorVelocityCorrection;
 	extern bool bRenderInterpDebugDraw;
+	extern bool bRenderInterpDebugDrawGC;
 	extern float RenderInterpDebugDrawZOffset;
 }
 

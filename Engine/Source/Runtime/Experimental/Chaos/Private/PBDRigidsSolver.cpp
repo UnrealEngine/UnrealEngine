@@ -2297,12 +2297,6 @@ namespace Chaos
 			}
 		}
 
-		// Move post-resim error correction data from RewindData to FPullPhysicsData for marshaling
-		if (FRewindData* RewindData = GetRewindData())
-		{
-			RewindData->BufferPhysicsResults(PullData->DirtyRigidErrors);
-		}
-
 		{
 			ensure(PullData->DirtyGeometryCollections.Num() == 0);	//we only fill this once per frame
 			PullData->DirtyGeometryCollections.Reserve(ActiveGC.Num());
@@ -2347,12 +2341,16 @@ namespace Chaos
 			}
 		}
 
+		// Calculate and move post-resim error correction data from RewindData to FPullPhysicsData for marshaling
+		if (FRewindData* RewindData = GetRewindData())
+		{
+			RewindData->BufferPhysicsResults(PullData->DirtyRigidErrors);
+		}
+
 		// Now that results have been buffered we have completed a solve step so we can broadcast that event
 		EventPostSolve.Broadcast(MLastDt);
 
-
 		Particles.ClearTransientDirty();
-
 	}
 
 	void FPBDRigidsSolver::BeginDestroy()

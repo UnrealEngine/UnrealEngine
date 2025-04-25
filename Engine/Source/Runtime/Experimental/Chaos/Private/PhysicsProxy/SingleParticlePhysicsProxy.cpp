@@ -424,7 +424,7 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 					FQuat Target = FMath::Lerp(*Prev, NextPullData->R, *Alpha);
 					if (bIsReplicationErrorSmoothing)
 					{
-						Target = InterpData->GetErrorR(*Alpha) * Target;
+						Target = Target * InterpData->GetErrorR(*Alpha); // Add rotational error offset in local space
 					}
 					Rigid->SetR(Target, false);
 					bNeedUpdateShapeBounds = true;
@@ -443,7 +443,7 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 						if (Error)
 						{
 							Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(ZOffset + PullData.X, FVector(4, 2, 2), PullData.R, FColor::Red, false, 5.f, 0, 0.5f);
-							Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + PullData.X, ZOffset + (PullData.X + InterpData->GetErrorX(0)), 1, FColor::Red, false, 5.0f, 0, 0.5f);
+							Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (PullData.X + Error->ErrorX), ZOffset + PullData.X, 1, FColor::Red, false, 5.0f, 0, 0.5f);
 						}
 
 						if (InterpData->IsErrorVelocitySmoothing())

@@ -1047,6 +1047,7 @@ inline int32 ComputeCircularSize(int32 NumFrames) { return NumFrames * FFrameAnd
 
 struct FGeometryParticleStateBase
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use the constructor that takes a @param bCacheOnePhase")
 	explicit FGeometryParticleStateBase(int32 NumFrames)
 	: ParticlePositionRotation(ComputeCircularSize(NumFrames))
@@ -1079,6 +1080,14 @@ struct FGeometryParticleStateBase
 	FGeometryParticleStateBase(const FGeometryParticleStateBase& Other) = delete;
 	FGeometryParticleStateBase(FGeometryParticleStateBase&& Other) = default;
 	~FGeometryParticleStateBase() = default;
+
+	// Can be removed when Deprecations are removed
+	FGeometryParticleStateBase() = delete;
+	// Can be removed when Deprecations are removed
+	FGeometryParticleStateBase& operator=(const FGeometryParticleStateBase&) = delete;
+	// Can be removed when Deprecations are removed
+	FGeometryParticleStateBase& operator=(FGeometryParticleStateBase&&) = delete;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void Release(FDirtyPropertiesPool& Manager)
 	{
@@ -1159,6 +1168,7 @@ struct FGeometryParticleStateBase
 	void SyncDirtyDynamics(FDirtyPropData& DestManager,const FDirtyChaosProperties& Dirty,const FConstDirtyPropData& SrcManager);
 	
 	template<typename TParticle>
+	UE_DEPRECATED(5.6, "Deprecated, use FRewindData::CachePreResimState instead. Not all moving particles are marked as dirty, for example GeometryCollection children of a ClusterUnion.")
 	void CachePreCorrectionState(const TParticle& Particle)
 	{
 		PreCorrectionXR.SetX(Particle.GetX());
@@ -1179,6 +1189,7 @@ struct FGeometryParticleStateBase
 
 	FShapesArrayStateBase ShapesArrayState;
 
+	UE_DEPRECATED(5.6, "Deprecated, use FRewindData::DirtyParticlePreResimState")
 	FParticlePositionRotation PreCorrectionXR;
 };
 
@@ -1979,6 +1990,7 @@ private:
 
 	TDirtyObjects<FDirtyParticleInfo> DirtyParticles;
 	TDirtyObjects<FDirtyJointInfo> DirtyJoints;
+	TDirtyObjects<FDirtyParticleErrorInfo> DirtyParticlePreResimState;
 	TDirtyObjects<FDirtyParticleErrorInfo> DirtyParticleErrors;
 
 	TArray<TWeakPtr<FBaseRewindHistory>> InputHistories; // Todo, deprecate in favor of Particle->Input map?
@@ -2009,6 +2021,8 @@ private:
 
 	template <bool bSkipDynamics, typename TDirtyInfo>
 	void DesyncIfNecessary(TDirtyInfo& Info, const FFrameAndPhase FrameAndPhase);
+
+	void CachePreResimState(FGeometryParticleHandle& Handle);
 
 	template<typename TObj>
 	void AccumulateErrorIfNecessary(TObj& Handle, const FFrameAndPhase FrameAndPhase) { }

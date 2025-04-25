@@ -4,6 +4,7 @@
 #include "PBDRigidsSolver.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
+#include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "HAL/IConsoleManager.h"
 #include "Chaos/PBDJointConstraints.h"
 #include "Misc/Paths.h"
@@ -460,7 +461,11 @@ bool FRewindData::RewindToFrame(int32 Frame)
 		
 		FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory(); //non-const in case we need to record what's at head for a rewind (CurFrame has already been increased to the next frame)
 
-		History.CachePreCorrectionState(*PTParticle);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		History.CachePreCorrectionState(*PTParticle); // Deprecated UE 5.6
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		CachePreResimState(*PTParticle);
 
 		// Todo: This should be set by bubble resimulation so that Dynamic and Sleeping particles outside of relevancy of resim doesn't actually resimulate as dynamic particles.
 		DirtyParticleInfo.bResimAsFollower = PTParticle->ObjectState() != EObjectStateType::Dynamic && PTParticle->ObjectState() != EObjectStateType::Sleeping;
@@ -1027,18 +1032,90 @@ void FRewindData::SpawnProxyIfNeeded(FSingleParticlePhysicsProxy& Proxy)
 	}
 }
 
+void FRewindData::CachePreResimState(FGeometryParticleHandle& Handle)
+{
+	const IPhysicsProxyBase* PhysicsProxy = static_cast<const IPhysicsProxyBase*>(Handle.PhysicsProxy());
+	if (!PhysicsProxy)
+	{
+		return;
+	}
+
+	// Find or add pre-resim error for the particle that has an error
+	auto PreErrorInfo = [this](FGeometryParticleHandle* ParticleHandle) -> FDirtyParticleErrorInfo&
+		{
+			if (FDirtyParticleErrorInfo* Found = DirtyParticlePreResimState.Find(ParticleHandle))
+			{
+				return *Found;
+			}
+
+			return DirtyParticlePreResimState.Add(ParticleHandle, FDirtyParticleErrorInfo(*ParticleHandle));
+		};
+
+	// Cache dirty particle XR before a resimulation
+	PreErrorInfo(&Handle).AccumulateError(Handle.GetX(), Handle.GetR());
+
+	// If particle is a Cluster Union, also cache child particles
+	if (PhysicsProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
+	{
+		const FClusterUnionPhysicsProxy* ClusterProxy = static_cast<const FClusterUnionPhysicsProxy*>(PhysicsProxy);
+		if (ClusterProxy)
+		{
+			for (IPhysicsProxyBase* ChildProxyBase : ClusterProxy->GetParticle_Internal()->PhysicsProxies())
+			{
+				switch (ChildProxyBase->GetType())
+				{
+					case EPhysicsProxyType::SingleParticleProxy:
+					{
+						if (FSingleParticlePhysicsProxy* ChildProxy = static_cast<FSingleParticlePhysicsProxy*>(ChildProxyBase))
+						{
+							if (FGeometryParticleHandle* ChildHandle = ChildProxy->GetHandle_LowLevel())
+							{
+								PreErrorInfo(ChildHandle).AccumulateError(ChildHandle->GetX(), ChildHandle->GetR());
+							}
+						}
+						break;
+					}
+					case EPhysicsProxyType::ClusterUnionProxy:
+					{
+						if (FClusterUnionPhysicsProxy* ChildProxy = static_cast<FClusterUnionPhysicsProxy*>(ChildProxyBase))
+						{
+							if (FGeometryParticleHandle* ChildHandle = ChildProxy->GetParticle_Internal())
+							{
+								PreErrorInfo(ChildHandle).AccumulateError(ChildHandle->GetX(), ChildHandle->GetR());
+							}
+						}
+						break;
+					}
+					case EPhysicsProxyType::GeometryCollectionType:
+					{
+						if (FGeometryCollectionPhysicsProxy* ChildProxy = static_cast<FGeometryCollectionPhysicsProxy*>(ChildProxyBase))
+						{
+							if (FGeometryParticleHandle* ChildHandle = ChildProxy->GetInitialRootParticle_Internal())
+							{
+								PreErrorInfo(ChildHandle).AccumulateError(ChildHandle->GetX(), ChildHandle->GetR());
+							}
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+
+}
+
 template<>
 void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const FFrameAndPhase FrameAndPhase)
 {
-	const FDirtyParticleInfo* DirtyInfo = DirtyParticles.Find(&Obj);
-	if (!DirtyInfo)
+	FDirtyParticleErrorInfo* PreErrorInfo = DirtyParticlePreResimState.Find(&Obj);
+	if (!PreErrorInfo)
 	{
 		return;
 	}
 
 	// Get the error offset after a correction
-	const FVec3 ErrorX = DirtyInfo->GetHistory().PreCorrectionXR.X() - Obj.GetX();
-	FQuat ErrorR = DirtyInfo->GetHistory().PreCorrectionXR.R() * Obj.GetR().Inverse();
+	const FVec3 ErrorX = PreErrorInfo->GetErrorX() - Obj.GetX();
+	FQuat ErrorR = Obj.GetR().Inverse() * PreErrorInfo->GetErrorR(); // ErrorR in local space 
 	ErrorR.EnforceShortestArcWith(FQuat::Identity);
 	ErrorR.Normalize();
 
@@ -1072,21 +1149,18 @@ void FRewindData::BufferPhysicsResults(TMap<const IPhysicsProxyBase*, struct FDi
 			{
 				for (auto& Info : DirtyObjs)
 				{
-					if (Info.bResimAsFollower)
+					if (!Info.GetObjectPtr() || Info.GetObjectPtr()->ResimType() == EResimType::ResimAsFollower)
 					{
 						continue;
 					}
 
-					if (Info.GetObjectPtr())
-					{
-						// Cache the correction offset after a resimulation
-						AccumulateErrorIfNecessary(*Info.GetObjectPtr(), FutureFrame);
-					}
+					// Cache the correction offset after a resimulation
+					AccumulateErrorIfNecessary(*Info.GetObjectPtr(), FutureFrame);
 				}
 			};
 
-		ErrorDataHelper(DirtyParticles);
-		ErrorDataHelper(DirtyJoints);
+		ErrorDataHelper(DirtyParticlePreResimState);
+		DirtyParticlePreResimState.Reset();
 	}
 
 	DirtyRigidErrors.Reserve(DirtyParticleErrors.Num());
@@ -1097,24 +1171,9 @@ void FRewindData::BufferPhysicsResults(TMap<const IPhysicsProxyBase*, struct FDi
 		ErrorData.ErrorX = ErrorInfo.GetErrorX();
 		ErrorData.ErrorR = ErrorInfo.GetErrorR();
 
-		const IPhysicsProxyBase* PhysicsProxy = static_cast<const IPhysicsProxyBase*>(ErrorInfo.GetObjectPtr()->PhysicsProxy());
-		DirtyRigidErrors.Add(PhysicsProxy, ErrorData);
-
-		// todo, move out of RewindData.cpp, possibly to ChaosResultManager.cpp
-		// If ClusterUnion, hand over error to child GeometryCollections which do their own render interpolation and need the error offset individually
-		if (PhysicsProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
+		if (const IPhysicsProxyBase* PhysicsProxy = static_cast<const IPhysicsProxyBase*>(ErrorInfo.GetObjectPtr()->PhysicsProxy()))
 		{
-			const FClusterUnionPhysicsProxy* ClusterProxy = static_cast<const FClusterUnionPhysicsProxy*>(PhysicsProxy);
-			if (ClusterProxy)
-			{
-				for (IPhysicsProxyBase* ChildProxy : ClusterProxy->GetParticle_Internal()->PhysicsProxies())
-				{
-					if (ChildProxy->GetType() == EPhysicsProxyType::GeometryCollectionType)
-					{
-						DirtyRigidErrors.Add(ChildProxy, ErrorData);
-					}
-				}
-			}
+			DirtyRigidErrors.Add(PhysicsProxy, ErrorData);
 		}
 	}
 
