@@ -125,11 +125,10 @@ void UMetaSoundViewModel::CreateMemberViewModels()
 
 void UMetaSoundViewModel::CreateInputViewModel(const FMetasoundFrontendClassInput& InInput)
 {
-	UMetaSoundInputViewModel* InputViewModel = NewObject<UMetaSoundInputViewModel>(this);
+	UMetaSoundInputViewModel* InputViewModel = CreateInputViewModelInstance();
 	check(InputViewModel);
 
-	UMetaSoundBuilderBase* BuilderPtr = Builder.Get();
-	InputViewModel->InitializeInput(BuilderPtr, InInput);
+	InputViewModel->InitializeInput(Builder.Get(), InInput);
 	InputViewModels.Emplace(InInput.Name, InputViewModel);
 
 	// Prevent spamming field notify broadcasts while we're still initializing.
@@ -139,19 +138,28 @@ void UMetaSoundViewModel::CreateInputViewModel(const FMetasoundFrontendClassInpu
 	}
 }
 
+UMetaSoundInputViewModel* UMetaSoundViewModel::CreateInputViewModelInstance()
+{
+	return NewObject<UMetaSoundInputViewModel>(this, UMetaSoundInputViewModel::StaticClass());
+}
+
 void UMetaSoundViewModel::CreateOutputViewModel(const FMetasoundFrontendClassOutput& InOutput)
 {
-	UMetaSoundOutputViewModel* OutputViewModel = NewObject<UMetaSoundOutputViewModel>(this);
+	UMetaSoundOutputViewModel* OutputViewModel = CreateOutputViewModelInstance();
 	check(OutputViewModel);
 
-	UMetaSoundBuilderBase* BuilderPtr = Builder.Get();
-	OutputViewModel->InitializeOutput(BuilderPtr, InOutput);
+	OutputViewModel->InitializeOutput(Builder.Get(), InOutput);
 	OutputViewModels.Emplace(InOutput.Name, OutputViewModel);
 
 	if (bIsInitialized)
 	{
 		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetOutputViewModels);
 	}
+}
+
+UMetaSoundOutputViewModel* UMetaSoundViewModel::CreateOutputViewModelInstance()
+{
+	return NewObject<UMetaSoundOutputViewModel>(this, UMetaSoundOutputViewModel::StaticClass());
 }
 
 void UMetaSoundInputViewModel::InitializeInput(UMetaSoundBuilderBase* InBuilder, const FMetasoundFrontendClassInput& InInput)

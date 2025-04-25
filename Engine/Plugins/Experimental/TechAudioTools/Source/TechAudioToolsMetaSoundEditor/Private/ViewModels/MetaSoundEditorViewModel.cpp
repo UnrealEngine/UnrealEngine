@@ -146,6 +146,16 @@ void UMetaSoundEditorViewModel::CreateInputViewModel(const FMetasoundFrontendCla
 	}
 }
 
+UMetaSoundInputViewModel* UMetaSoundEditorViewModel::CreateInputViewModelInstance()
+{
+    return NewObject<UMetaSoundInputEditorViewModel>(this, UMetaSoundInputEditorViewModel::StaticClass());
+}
+
+UMetaSoundOutputViewModel* UMetaSoundEditorViewModel::CreateOutputViewModelInstance()
+{
+    return NewObject<UMetaSoundOutputEditorViewModel>(this, UMetaSoundOutputEditorViewModel::StaticClass());
+}
+
 void UMetaSoundEditorViewModel::BindDelegates()
 {
 	if (!Builder)
@@ -184,6 +194,14 @@ void UMetaSoundEditorViewModel::BindDelegates()
 		BuilderListener->OnRemovingGraphOutputDelegate.AddDynamic(this, &ThisClass::OnOutputRemoved);
 		BuilderListener->OnGraphOutputNameChangedDelegate.AddDynamic(this, &ThisClass::OnOutputNameChanged);
 		BuilderListener->OnGraphOutputDataTypeChangedDelegate.AddDynamic(this, &ThisClass::OnOutputDataTypeChanged);
+
+		for (const TPair<FName, UMetaSoundInputViewModel*> InputViewModel : InputViewModels)
+		{
+			if (UMetaSoundInputEditorViewModel* InputEditorViewModel = Cast<UMetaSoundInputEditorViewModel>(InputViewModel.Value))
+			{
+				BuilderListener->OnGraphInputDefaultChangedDelegate.AddDynamic(InputEditorViewModel, &UMetaSoundInputEditorViewModel::OnInputDefaultChanged);
+			}
+		}
 	}
 }
 

@@ -74,9 +74,11 @@ protected:
 
 	// Creates a single MetaSoundInputViewModel instance for the given input.
 	virtual void CreateInputViewModel(const FMetasoundFrontendClassInput& InInput);
+    virtual UMetaSoundInputViewModel* CreateInputViewModelInstance();
 
 	// Creates a single MetaSoundOutputViewModel instance for the given output.
 	void CreateOutputViewModel(const FMetasoundFrontendClassOutput& InOutput);
+	virtual UMetaSoundOutputViewModel* CreateOutputViewModelInstance();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMetaSoundBuilderBase> Builder;

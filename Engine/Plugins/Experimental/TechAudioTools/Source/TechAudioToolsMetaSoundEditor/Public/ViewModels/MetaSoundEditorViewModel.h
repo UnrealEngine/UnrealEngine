@@ -67,6 +67,8 @@ protected:
 	TObjectPtr<UMetaSoundEditorBuilderListener> BuilderListener;
 
 	virtual void CreateInputViewModel(const FMetasoundFrontendClassInput& InInput) override;
+    virtual UMetaSoundInputViewModel* CreateInputViewModelInstance() override;
+    virtual UMetaSoundOutputViewModel* CreateOutputViewModelInstance() override;
 
 	void BindDelegates();
 	void UnbindDelegates();
