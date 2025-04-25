@@ -784,6 +784,11 @@ void FD3D12DynamicRHI::RHIVerifyResult(ID3D12Device* Device, HRESULT Result, con
 	D3D12RHI::VerifyD3D12Result(Result, Code, Filename, Line, Device, Message);
 }
 
+void FD3D12DynamicRHI::RHIFlushResourceBarriers(FRHICommandListBase& RHICmdList, uint32 InGPUIndex)
+{
+	FD3D12CommandContext::Get(RHICmdList, InGPUIndex).FlushResourceBarriers();
+}
+
 void* FD3D12DynamicRHI::RHIGetNativeDevice()
 {
 	return (void*)GetAdapter().GetD3DDevice();
