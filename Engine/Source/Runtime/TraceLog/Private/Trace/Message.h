@@ -4,7 +4,6 @@
 
 #include "Trace/Config.h"
 #include "Trace/Trace.h"
-#include <stdio.h>
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 

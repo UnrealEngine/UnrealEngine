@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Platform.h"
 #include "Trace/Config.h"
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
-#include "Platform.h"
 #include "Trace/Detail/Atomic.h"
 #include "Trace/Detail/Protocol.h"
 #include "Trace/Detail/Transport.h"
@@ -56,8 +56,6 @@ public:
 	void			IterateRanges(CallbackType&& Callback);
 	template <typename PacketType>
 	PacketType*		Append(uint32 InSize);
-	template <typename PacketType>
-	void			BackUp(uint32 InSize);
 	void			BackUp(uint32 InSize);
 
 private:
@@ -152,13 +150,6 @@ PacketType* FPacketRing::Append(uint32 InSize)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-template <typename PacketType>
-void FPacketRing::BackUp(uint32 InSize)
-{
-	Cursor -= (InSize + sizeof(PacketType));
-}
-
-////////////////////////////////////////////////////////////////////////////////
 void FPacketRing::BackUp(uint32 InSize)
 {
 	Cursor -= InSize;
@@ -244,45 +235,36 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 
 	// Smaller buffers usually aren't redundant enough to benefit from being
 	// compressed. They often end up being larger.
-	if (Size > 384)
+	if (Size <= 384)
 	{
-		uint32 EncodeMaxSize = GetEncodeMaxSize(Size);
-		auto* Packet = GPacketRing.Append<FTidPacketEncoded>(EncodeMaxSize);
+		auto* Packet = GPacketRing.Append<FTidPacket>(Size);
 		Packet->ThreadId = uint16(ThreadId);
-		Packet->ThreadId |= FTidPacketBase::EncodedMarker;
 #if UE_TRACE_PACKET_VERIFICATION
 		Packet->ThreadId |= FTidPacketBase::Verification;
 #endif
-		Packet->DecodedSize = uint16(Size);
+		::memcpy(Packet->Data, Data, Size);
 
-		int32 EncodedSize = Encode(Data, Size, Packet->Data, EncodeMaxSize);
-		if (EncodedSize > 0)
-		{
-			// Reclaim buffer space (worst case size - actual size)
-			uint32 BackUp = EncodeMaxSize - EncodedSize;
-			GPacketRing.BackUp(BackUp);
-			Packet->PacketSize -= uint16(BackUp);
-
-			Writer_SendDataRaw(Packet, Packet->PacketSize);
+		Writer_SendDataRaw(Packet, Packet->PacketSize);
 #if UE_TRACE_PACKET_VERIFICATION
-			const uint64 Serial = GPacketSerial++;
-			Writer_SendDataRaw(&Serial, sizeof(uint64));
+		const uint64 Serial = GPacketSerial++;
+		Writer_SendDataRaw(&Serial, sizeof(uint64));
 #endif
-			return;
-		}
-		else
-		{
-			// Compression failed, back out of entire packet
-			GPacketRing.BackUp<FTidPacketEncoded>(EncodeMaxSize);
-		}
+		return;
 	}
 
-	auto* Packet = GPacketRing.Append<FTidPacket>(Size);
+	uint32 EncodeMaxSize = GetEncodeMaxSize(Size);
+	auto* Packet = GPacketRing.Append<FTidPacketEncoded>(EncodeMaxSize);
 	Packet->ThreadId = uint16(ThreadId);
+	Packet->ThreadId |= FTidPacketBase::EncodedMarker;
 #if UE_TRACE_PACKET_VERIFICATION
 	Packet->ThreadId |= FTidPacketBase::Verification;
 #endif
-	::memcpy(Packet->Data, Data, Size);
+	Packet->DecodedSize = uint16(Size);
+
+	uint32 EncodeSize = Encode(Data, Size, Packet->Data, EncodeMaxSize);
+	uint32 BackUp = EncodeMaxSize - EncodeSize;
+	GPacketRing.BackUp(BackUp);
+	Packet->PacketSize -= uint16(BackUp);
 
 	Writer_SendDataRaw(Packet, Packet->PacketSize);
 #if UE_TRACE_PACKET_VERIFICATION

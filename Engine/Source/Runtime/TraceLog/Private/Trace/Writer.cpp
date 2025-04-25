@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Message.h"
 #include "Trace/Config.h"
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
-#include "Message.h"
 #include "Platform.h"
 #include "Trace/Detail/Atomic.h"
 #include "Trace/Detail/Channel.h"
@@ -423,49 +423,7 @@ void Writer_SendDataNoInstr(uint32 ThreadId, uint8* __restrict Data, uint32 Size
 
 	// Smaller buffers usually aren't redundant enough to benefit from being
 	// compressed. They often end up being larger.
-	if (Size > 384)
-	{
-		constexpr uint32 MaxEncodedBuffer = 8192;
-
-		// Buffer size is expressed as "A + B" where A is a maximum expected
-		// input size (i.e. at least GPoolBlockSize) and B is LZ4 overhead as
-		// per LZ4_COMPRESSBOUND.
-		TTidPacketEncoded<MaxEncodedBuffer + 64> Packet;
-
-		if (Size > MaxEncodedBuffer)
-		{
-			PLATFORM_BREAK();
-		}
-
-		Packet.DecodedSize = uint16(Size);
-		Packet.PacketSize = uint16(EncodeNoInstr(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
-
-		if (Packet.PacketSize > 0 &&
-			Packet.PacketSize < Packet.DecodedSize)
-		{
-			Packet.ThreadId = FTidPacketBase::EncodedMarker;
-			Packet.ThreadId |= uint16(ThreadId & FTidPacketBase::ThreadIdMask);
-#if UE_TRACE_PACKET_VERIFICATION
-			Packet.ThreadId |= FTidPacketBase::Verification;
-#endif
-			Packet.PacketSize += sizeof(FTidPacketEncoded);
-
-			Writer_SendDataImplNoInstr(&Packet, Packet.PacketSize);
-
-#if UE_TRACE_PACKET_VERIFICATION
-			const uint64 Serial = GPacketSerial++;
-			Writer_SendDataImplNoInstr(&Serial, sizeof(uint64));
-#endif
-			return;
-		}
-		else
-		{
-			PLATFORM_BREAK();
-			// Intentional fall through to write uncompressed data...
-		}
-	}
-
-	// Write uncompressed data.
+	if (Size <= 384)
 	{
 		Data -= sizeof(FTidPacket);
 		Size += sizeof(FTidPacket);
@@ -482,7 +440,29 @@ void Writer_SendDataNoInstr(uint32 ThreadId, uint8* __restrict Data, uint32 Size
 		const uint64 Serial = GPacketSerial++;
 		Writer_SendDataImplNoInstr(&Serial, sizeof(uint64));
 #endif
+		return;
 	}
+
+	// Buffer size is expressed as "A + B" where A is a maximum expected
+	// input size (i.e. at least GPoolBlockSize) and B is LZ4 overhead as
+	// per LZ4_COMPRESSBOUND.
+	TTidPacketEncoded<8192 + 64> Packet;
+
+	Packet.ThreadId = FTidPacketBase::EncodedMarker;
+	Packet.ThreadId |= uint16(ThreadId & FTidPacketBase::ThreadIdMask);
+#if UE_TRACE_PACKET_VERIFICATION
+	Packet.ThreadId |= FTidPacketBase::Verification;
+#endif
+	Packet.DecodedSize = uint16(Size);
+	Packet.PacketSize = uint16(EncodeNoInstr(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
+	Packet.PacketSize += sizeof(FTidPacketEncoded);
+
+	Writer_SendDataImplNoInstr(&Packet, Packet.PacketSize);
+
+#if UE_TRACE_PACKET_VERIFICATION
+	const uint64 Serial = GPacketSerial++;
+	Writer_SendDataImplNoInstr(&Serial, sizeof(uint64));
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -497,51 +477,8 @@ void Writer_SendData(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 
 	// Smaller buffers usually aren't redundant enough to benefit from being
 	// compressed. They often end up being larger.
-	if (Size > 384)
+	if (Size <= 384)
 	{
-		constexpr uint32 MaxEncodedBuffer = 8192;
-
-		// Buffer size is expressed as "A + B" where A is a maximum expected
-		// input size (i.e. at least GPoolBlockSize) and B is LZ4 overhead as
-		// per LZ4_COMPRESSBOUND.
-		TTidPacketEncoded<MaxEncodedBuffer + 64> Packet;
-
-		if (Size > MaxEncodedBuffer)
-		{
-			PLATFORM_BREAK();
-		}
-
-		Packet.DecodedSize = uint16(Size);
-		Packet.PacketSize = uint16(Encode(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
-
-		if (Packet.PacketSize > 0 &&
-			Packet.PacketSize < Packet.DecodedSize)
-		{
-			Packet.ThreadId = uint16(ThreadId & FTidPacketBase::ThreadIdMask);
-			Packet.ThreadId |= FTidPacketBase::EncodedMarker;
-#if UE_TRACE_PACKET_VERIFICATION
-			Packet.ThreadId |= FTidPacketBase::Verification;
-#endif
-			Packet.PacketSize += sizeof(FTidPacketEncoded);
-
-			Writer_SendDataImpl(&Packet, Packet.PacketSize);
-#if UE_TRACE_PACKET_VERIFICATION
-			const uint64 Serial = GPacketSerial++;
-			Writer_SendDataImpl(&Serial, sizeof(uint64));
-#endif
-			return;
-		}
-		else
-		{
-			PLATFORM_BREAK();
-			// Intentional fall through to write uncompressed data...
-		}
-	}
-
-	// Write uncompressed data.
-	{
-		// When setting up the buffer we have left space for
-		// a uncompressed packet header ahead of the data.
 		Data -= sizeof(FTidPacket);
 		Size += sizeof(FTidPacket);
 		auto* Packet = (FTidPacket*)Data;
@@ -557,7 +494,29 @@ void Writer_SendData(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 		const uint64 Serial = GPacketSerial++;
 		Writer_SendDataImpl(&Serial, sizeof(uint64));
 #endif
+		return;
 	}
+
+	// Buffer size is expressed as "A + B" where A is a maximum expected
+	// input size (i.e. at least GPoolBlockSize) and B is LZ4 overhead as
+	// per LZ4_COMPRESSBOUND.
+	TTidPacketEncoded<8192 + 64> Packet;
+
+	Packet.ThreadId = FTidPacketBase::EncodedMarker;
+	Packet.ThreadId |= uint16(ThreadId & FTidPacketBase::ThreadIdMask);
+#if UE_TRACE_PACKET_VERIFICATION
+	Packet.ThreadId |= FTidPacketBase::Verification;
+#endif
+	Packet.DecodedSize = uint16(Size);
+	Packet.PacketSize = uint16(Encode(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
+	Packet.PacketSize += sizeof(FTidPacketEncoded);
+
+	Writer_SendDataImpl(&Packet, Packet.PacketSize);
+
+#if UE_TRACE_PACKET_VERIFICATION
+	const uint64 Serial = GPacketSerial++;
+	Writer_SendDataImpl(&Serial, sizeof(uint64));
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
