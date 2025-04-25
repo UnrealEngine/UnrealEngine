@@ -165,19 +165,6 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("Skin.SkinTone.Crosshair"), new IMAGE_BRUSH(TEXT("UI/SkinToneCrosshair"), Icon16));
 
 	// Eyes
-	Set(TEXT("Eyes.Presets.Preset001"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_001"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset002"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_002"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset003"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_003"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset004"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_004"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset005"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_005"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset006"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_006"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset007"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_007"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset008"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_008"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset009"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_009"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset010"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_010"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset011"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_011"), Icon512));
-	Set(TEXT("Eyes.Presets.Preset012"), new IMAGE_BRUSH(TEXT("UI/EyesPresets/EyePreset_012"), Icon512));
-
 	Set(TEXT("Eyes.Iris.Iris001"), new IMAGE_BRUSH(TEXT("UI/EyesIris/Iris_thumbnail_001"), Icon512));
 	Set(TEXT("Eyes.Iris.Iris002"), new IMAGE_BRUSH(TEXT("UI/EyesIris/Iris_thumbnail_002"), Icon512));
 	Set(TEXT("Eyes.Iris.Iris003"), new IMAGE_BRUSH(TEXT("UI/EyesIris/Iris_thumbnail_003"), Icon512));
