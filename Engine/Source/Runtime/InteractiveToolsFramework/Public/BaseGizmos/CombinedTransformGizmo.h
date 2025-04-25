@@ -374,6 +374,25 @@ public:
 		);
 
 	/**
+	 * These allow for the deltas of gizmo manipulations to be constrained or clamped in custom ways, for instance
+	 *  to slow or stop the gizmo as the drag gets longer. The deltas constrained here are relative to drag start,
+	 *  and note that a custom constraint stops default world grid delta snapping from being applied on that axis.
+	 * Providing nullptr to any of these removes the custom constraint.
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API void SetCustomTranslationDeltaFunctions(
+		TFunction<bool(double AxisDelta, double& SnappedDelta)> XAxis,
+		TFunction<bool(double AxisDelta, double& SnappedDelta)> YAxis,
+		TFunction<bool(double AxisDelta, double& SnappedDelta)> ZAxis);
+	INTERACTIVETOOLSFRAMEWORK_API void SetCustomRotationDeltaFunctions(
+		TFunction<bool(double AxisDelta, double& SnappedDelta)> XAxis,
+		TFunction<bool(double AxisDelta, double& SnappedDelta)> YAxis,
+		TFunction<bool(double AxisDelta, double& SnappedDelta)> ZAxis);
+	INTERACTIVETOOLSFRAMEWORK_API void SetCustomScaleDeltaFunctions(
+		TFunction<bool(double AxisDelta, double& SnappedDelta)> XAxis,
+		TFunction<bool(double AxisDelta, double& SnappedDelta)> YAxis,
+		TFunction<bool(double AxisDelta, double& SnappedDelta)> ZAxis);
+
+	/**
 	 * By default, non-uniform scaling handles appear (assuming they exist in the gizmo to begin with), 
 	 * when CurrentCoordinateSystem == EToolContextCoordinateSystem::Local, since components can only be
 	 * locally scaled. However, this can be changed to a custom check here, perhaps to hide them in extra
@@ -637,6 +656,10 @@ private:
 	TWeakObjectPtr<UInteractiveGizmo> AxisScaleYGizmo;
 	TWeakObjectPtr<UInteractiveGizmo> AxisScaleZGizmo;
 
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> CustomTranslationDeltaConstraintFunctions[3];
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> CustomRotationDeltaConstraintFunctions[3];
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> CustomScaleDeltaConstraintFunctions[3];
+
 protected:
 	/** GizmoActors will be spawned in this World */
 	UWorld* World;
@@ -755,11 +778,14 @@ protected:
 	INTERACTIVETOOLSFRAMEWORK_API FQuat RotationSnapFunction(const FQuat& DeltaRotation) const;
 	INTERACTIVETOOLSFRAMEWORK_API bool RotationAxisAngleSnapFunction(double AxisAngleDelta, double& SnappedAxisAngleDeltaOut, int AxisIndex) const;
 	
+private:
+	// Used for scale delta snapping. Calls out to the non-axis endpoint by default
+	bool ScaleAxisDeltaSnapFunction(double ScaleAxisDelta, double& SnappedAxisScaleDeltaOut, int AxisIndex) const;
+protected:
 	// currently not implemented because WorldGridSnapping currently has no affect on scale/scale-snapping
 	INTERACTIVETOOLSFRAMEWORK_API bool ScaleSnapFunction(double DeltaScale) const;
-	// used to execute Plane, Axis, & Uniform scale snapping
+	// Used for uniform scale delta snapping
 	INTERACTIVETOOLSFRAMEWORK_API bool ScaleAxisDeltaSnapFunction(double ScaleAxisDelta, double & SnappedAxisScaleDeltaOut) const;
-
 
 	UE_DEPRECATED(5.5, "Use FTransformSubGizmoCommonParams overload instead.")
 	/** @return a new instance of the standard axis-translation Gizmo */

@@ -1040,6 +1040,36 @@ void UCombinedTransformGizmo::SetWorldAlignmentFunctions(
 	}
 }
 
+void UCombinedTransformGizmo::SetCustomTranslationDeltaFunctions(
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> XAxis, 
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> YAxis, 
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> ZAxis)
+{
+	CustomTranslationDeltaConstraintFunctions[0] = XAxis;
+	CustomTranslationDeltaConstraintFunctions[1] = YAxis;
+	CustomTranslationDeltaConstraintFunctions[2] = ZAxis;
+}
+
+void UCombinedTransformGizmo::SetCustomRotationDeltaFunctions(
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> XAxis,
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> YAxis, 
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> ZAxis)
+{
+	CustomRotationDeltaConstraintFunctions[0] = XAxis;
+	CustomRotationDeltaConstraintFunctions[1] = YAxis;
+	CustomRotationDeltaConstraintFunctions[2] = ZAxis;
+}
+
+void UCombinedTransformGizmo::SetCustomScaleDeltaFunctions(
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> XAxis, 
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> YAxis, 
+	TFunction<bool(double AxisDelta, double& SnappedDelta)> ZAxis)
+{
+	CustomScaleDeltaConstraintFunctions[0] = XAxis;
+	CustomScaleDeltaConstraintFunctions[1] = YAxis;
+	CustomScaleDeltaConstraintFunctions[2] = ZAxis;
+}
+
 void UCombinedTransformGizmo::SetDisallowNegativeScaling(bool bDisallow)
 {
 	if (bDisallowNegativeScaling != bDisallow)
@@ -1590,7 +1620,8 @@ UInteractiveGizmo* UCombinedTransformGizmo::AddAxisRotationGizmo(
 
 	if (UGizmoAxisRotationParameterSource* AngleSource = Cast<UGizmoAxisRotationParameterSource>(Gizmo->AngleSource.GetObject()))
 	{
-		AngleSource->AngleDeltaConstraintFunction = [this](double AngleDelta, double& SnappedDelta) { return RotationAxisAngleSnapFunction(AngleDelta, SnappedDelta, 0); };
+		int AxisIndex = Params.GetClampedAxisIndex();
+		AngleSource->AngleDeltaConstraintFunction = [this, AxisIndex](double AngleDelta, double& SnappedDelta) { return RotationAxisAngleSnapFunction(AngleDelta, SnappedDelta, AxisIndex); };
 	}
 	else
 	{
@@ -1616,7 +1647,8 @@ UInteractiveGizmo* UCombinedTransformGizmo::AddAxisScaleGizmo(
 
 	if (UGizmoAxisScaleParameterSource* ParameterSource = Cast<UGizmoAxisScaleParameterSource>(Gizmo->ParameterSource.GetObject()))
 	{
-		ParameterSource->ScaleAxisDeltaConstraintFunction = [this](const double ScaleAxisDelta, double& SnappedScaleAxisDelta) { return ScaleAxisDeltaSnapFunction(ScaleAxisDelta, SnappedScaleAxisDelta); };
+		int AxisIndex = Params.GetClampedAxisIndex();
+		ParameterSource->ScaleAxisDeltaConstraintFunction = [this, AxisIndex](const double ScaleAxisDelta, double& SnappedScaleAxisDelta) { return ScaleAxisDeltaSnapFunction(ScaleAxisDelta, SnappedScaleAxisDelta, AxisIndex); };
 	}
 	else
 	{
@@ -1642,8 +1674,11 @@ UInteractiveGizmo* UCombinedTransformGizmo::AddPlaneScaleGizmo(
 
 	if (UGizmoPlaneScaleParameterSource* ParameterSource = Cast<UGizmoPlaneScaleParameterSource>(Gizmo->ParameterSource.GetObject()))
 	{
-		ParameterSource->ScaleAxisXDeltaConstraintFunction = [this](double ScaleAxisDelta, double& SnappedScaleAxisDelta) { return ScaleAxisDeltaSnapFunction(ScaleAxisDelta, SnappedScaleAxisDelta); };
-		ParameterSource->ScaleAxisYDeltaConstraintFunction = [this](double ScaleAxisDelta, double& SnappedScaleAxisDelta) { return ScaleAxisDeltaSnapFunction(ScaleAxisDelta, SnappedScaleAxisDelta); };
+		int AxisIndex = Params.GetClampedAxisIndex();
+		int XAxes[3] = { 1, 2, 0 };
+		int YAxes[3] = { 2, 0, 1 };
+		ParameterSource->ScaleAxisXDeltaConstraintFunction = [this, XAxisIndex = XAxes[AxisIndex]](double ScaleAxisDelta, double& SnappedScaleAxisDelta) { return ScaleAxisDeltaSnapFunction(ScaleAxisDelta, SnappedScaleAxisDelta, XAxisIndex); };
+		ParameterSource->ScaleAxisYDeltaConstraintFunction = [this, YAxisIndex = YAxes[AxisIndex]](double ScaleAxisDelta, double& SnappedScaleAxisDelta) { return ScaleAxisDeltaSnapFunction(ScaleAxisDelta, SnappedScaleAxisDelta, YAxisIndex); };
 	}
 	else
 	{
@@ -2018,6 +2053,11 @@ bool UCombinedTransformGizmo::PositionSnapFunction(const FVector& WorldPosition,
 
 bool UCombinedTransformGizmo::PositionAxisDeltaSnapFunction(double AxisDelta, double& SnappedDeltaOut, int AxisIndex) const
 {
+	if (CustomTranslationDeltaConstraintFunctions[AxisIndex])
+	{
+		return CustomTranslationDeltaConstraintFunctions[AxisIndex](AxisDelta, SnappedDeltaOut);
+	}
+
 	if (!bSnapToWorldGrid) return false;
 
 	EToolContextCoordinateSystem CoordSystem = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentCoordinateSystem();
@@ -2104,6 +2144,11 @@ FQuat UCombinedTransformGizmo::RotationSnapFunction(const FQuat& DeltaRotation) 
 
 bool UCombinedTransformGizmo::RotationAxisAngleSnapFunction(double AxisAngleDelta, double& SnappedAxisAngleDeltaOut, int AxisIndex) const
 {
+	if (CustomRotationDeltaConstraintFunctions[AxisIndex])
+	{
+		return CustomRotationDeltaConstraintFunctions[AxisIndex](AxisAngleDelta, SnappedAxisAngleDeltaOut);
+	}
+
 	if (!bSnapToWorldRotGrid) return false;
 
 	FToolContextSnappingConfiguration SnappingConfig = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
@@ -2121,6 +2166,16 @@ bool UCombinedTransformGizmo::RotationAxisAngleSnapFunction(double AxisAngleDelt
 	}
 
 	return false;
+}
+
+bool UCombinedTransformGizmo::ScaleAxisDeltaSnapFunction(const double ScaleAxisDelta, double& SnappedAxisScaleDeltaOut, int AxisIndex) const
+{
+	if (CustomScaleDeltaConstraintFunctions[AxisIndex])
+	{
+		return CustomScaleDeltaConstraintFunctions[AxisIndex](ScaleAxisDelta, SnappedAxisScaleDeltaOut);
+	}
+
+	return ScaleAxisDeltaSnapFunction(ScaleAxisDelta, SnappedAxisScaleDeltaOut);
 }
 
 bool UCombinedTransformGizmo::ScaleAxisDeltaSnapFunction(const double ScaleAxisDelta, double & SnappedAxisScaleDeltaOut) const
