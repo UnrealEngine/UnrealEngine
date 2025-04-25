@@ -2516,6 +2516,12 @@ bool UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GFP_GetPluginDetails);
 
+	check(GameSpecificPolicies);
+	if (!GameSpecificPolicies->ShouldReadPluginDetails(PluginDescriptorFilename))
+	{
+		return false;
+	}
+
 	// GFPs are implemented with a plugin so FPluginReferenceDescriptor doesn't know anything about them.
 	// Need a better way of storing GFP specific plugin data...
 
