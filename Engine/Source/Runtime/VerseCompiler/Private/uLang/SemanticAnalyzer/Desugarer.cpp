@@ -1634,20 +1634,23 @@ private:
             }
         }
 
-        const CSymbol ConcatenateSymbol = _Symbols.AddChecked("Concatenate");
-
         if (DesugaredChildren.Num() == 1)
         {
             return DesugaredChildren[0];
         }
         else if (DesugaredChildren.Num())
         {
-            TSRef<CExpressionBase> ConcatenateArgs = TSRef<CExprMakeTuple>::New(Move(DesugaredChildren));
-            TSRef<CExprInvocation> ConcatenateInvocation = TSRef<CExprInvocation>::New(
+            // We are using "Join" instead of "Concatenation" because it is over 40 times faster at this time.
+            const CSymbol JoinSymbol = _Symbols.AddChecked("Join");
+            TSRef<CExpressionBase> DesugaredChildrenTuple = WrapExpressionListInTuple(Move(DesugaredChildren), InterpolatedStringNode, false);
+            TSRef<CExprString> BlankStringLiteral = TSRef<CExprString>::New("");
+            TSRef<CExpressionBase> JoinArgs = TSRef<CExprMakeTuple>::New(DesugaredChildrenTuple, BlankStringLiteral);
+
+            TSRef<CExprInvocation> JoinInvocation = TSRef<CExprInvocation>::New(
                 CExprInvocation::EBracketingStyle::Parentheses,
-                TSRef<CExprIdentifierUnresolved>::New(ConcatenateSymbol),
-                ConcatenateArgs);
-            return AddMapping(InterpolatedStringNode, Move(ConcatenateInvocation));
+                TSRef<CExprIdentifierUnresolved>::New(JoinSymbol),
+                JoinArgs);
+            return AddMapping(InterpolatedStringNode, Move(JoinInvocation));
         }
         else
         {
