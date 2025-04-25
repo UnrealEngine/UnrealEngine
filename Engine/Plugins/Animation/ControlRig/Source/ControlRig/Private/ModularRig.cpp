@@ -474,7 +474,7 @@ void UModularRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls
 		if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
 		{
 			const FName ModuleName = DynamicHierarchy->GetModuleFName(Control->GetKey());
-			ControlsByModule.FindOrAdd(ModuleName).Add(Control);
+			ControlsByModule.FindOrAdd(ModuleName).AddUnique(Control);
 		}
 		bContinue = true;
 	});
