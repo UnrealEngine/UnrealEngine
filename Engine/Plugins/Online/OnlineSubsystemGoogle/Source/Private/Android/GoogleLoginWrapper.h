@@ -15,7 +15,7 @@
 class FGoogleLoginWrapper
 {
 public:
-	bool Init(const FString& ServerClientId, bool bRequestIdToken, bool bRequestServerAuthCode);
+	bool Init(const FString& ServerClientId, bool bRequestServerAuthCode);
 	void Shutdown();
 
 	bool Login(const TArray<FString>& ScopeFields);

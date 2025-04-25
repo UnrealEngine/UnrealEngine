@@ -7,7 +7,7 @@
 #include "OnlineSubsystemGoogle.h"
 #include "OnlineIdentityGoogle.h"
 
-bool FGoogleLoginWrapper::Init(const FString& ServerClientId, bool bRequestIdToken, bool bRequestServerAuthCode)
+bool FGoogleLoginWrapper::Init(const FString& ServerClientId, bool bRequestServerAuthCode)
 {
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
@@ -32,7 +32,7 @@ bool FGoogleLoginWrapper::Init(const FString& ServerClientId, bool bRequestIdTok
 			GoogleLoginInstance = Env->NewGlobalRef(*Instance);
 
 			auto GoogleLoginClass = NewScopedJavaObject(Env, Env->GetObjectClass(GoogleLoginInstance));
-			InitMethod = FJavaWrapper::FindMethod(Env, *GoogleLoginClass, "Init", "(Ljava/lang/String;ZZ)Z", false);
+			InitMethod = FJavaWrapper::FindMethod(Env, *GoogleLoginClass, "Init", "(Ljava/lang/String;Z)Z", false);
 			UE_CLOG_ONLINE_IDENTITY(InitMethod == nullptr, Error, TEXT("Failed to find Init in GoogleLogin class"));
 			LoginMethod = FJavaWrapper::FindMethod(Env, *GoogleLoginClass, "Login", "([Ljava/lang/String;)V", false);
 			UE_CLOG_ONLINE_IDENTITY(LoginMethod == nullptr, Error, TEXT("Failed to find Login in GoogleLogin class"));
@@ -41,10 +41,9 @@ bool FGoogleLoginWrapper::Init(const FString& ServerClientId, bool bRequestIdTok
 		}
 
 		auto jServerClientId = FJavaHelper::ToJavaString(Env, ServerClientId);
-		jboolean jbRequestIdToken = bRequestIdToken ? JNI_TRUE : JNI_FALSE;
 		jboolean jbRequestServerAuthCode = bRequestServerAuthCode ? JNI_TRUE : JNI_FALSE;
 
-		bool Ret = FJavaWrapper::CallBooleanMethod(Env, GoogleLoginInstance, InitMethod, *jServerClientId, jbRequestIdToken, jbRequestServerAuthCode);
+		bool Ret = FJavaWrapper::CallBooleanMethod(Env, GoogleLoginInstance, InitMethod, *jServerClientId, jbRequestServerAuthCode);
 		if (Env->ExceptionCheck())
 		{
 			UE_LOG_ONLINE_IDENTITY(Error, TEXT("Failed to call Init method"));

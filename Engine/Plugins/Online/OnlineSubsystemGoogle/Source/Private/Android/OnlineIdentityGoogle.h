@@ -115,9 +115,6 @@ public:
 
 PACKAGE_SCOPE:
 
-	/** Checks config to know if we should request an id token*/
-	static bool ShouldRequestIdToken();
-
 	/** Last function called for any single login attempt */
 	void OnLoginAttemptComplete(int32 LocalUserNum, const FString& ErrorStr);
 

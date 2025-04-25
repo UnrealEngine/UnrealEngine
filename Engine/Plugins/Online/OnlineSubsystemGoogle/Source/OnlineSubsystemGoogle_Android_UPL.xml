@@ -6,14 +6,13 @@
 		<log text="Google SDK Android init"/>
         
 		<setBoolFromProperty result="bEnabled" ini="Engine" section="OnlineSubsystemGoogle" property="bEnabled" default="false"/>
-		<setBoolFromProperty result="bUseCredentialManager" ini="Engine" section="OnlineSubsystemGoogle.OnlineIdentityGoogle" property="bUseCredentialManager" default="true"/>
 		<setIntFromProperty result="RequestCodeForGoogleLogin" ini="Engine" section="OnlineSubsystemGoogle.OnlineIdentityGoogle" property="RequestCodeForGoogleLogin" default="9001"/>
 		<dumpvars/>
 	</init>
 
 	<registerBuildSettings>
 	<insertValue value="OnlineSubsystemGoogle[bEnabled]"/>
-	<insertValue value="OnlineSubsystemGoogle.OnlineIdentityGoogle[bUseCredentialManager,RequestCodeForGoogleLogin]"/>
+	<insertValue value="OnlineSubsystemGoogle.OnlineIdentityGoogle[RequestCodeForGoogleLogin]"/>
 	<insertNewline/>
 	</registerBuildSettings>
 
@@ -25,18 +24,9 @@
 	<prebuildCopies>
 		<if condition="bEnabled">
 			<true>
-				<if condition="bUseCredentialManager">
-					<true>
-						<log text="Copying Google buildtime files to staging (CredentialManager mode)"/>
-						<copyDir src="$S(PluginDir)/ThirdParty/Android/Java/CredentialManager"
-							dst = "$S(BuildDir)/src/com/epicgames/unreal" /> 	
-					</true>
-					<false>
-						<log text="Copying Google buildtime files to staging (GoogleSignIn mode)"/>
-						<copyDir src="$S(PluginDir)/ThirdParty/Android/Java/GoogleSignIn"
-							dst = "$S(BuildDir)/src/com/epicgames/unreal" /> 	
-					</false>
-				</if>
+				<log text="Copying Google buildtime files to staging"/>
+				<copyDir src="$S(PluginDir)/ThirdParty/Android/Java"
+					dst = "$S(BuildDir)/src/com/epicgames/unreal" /> 	
 			</true>
 		</if>
 	</prebuildCopies>
@@ -44,24 +34,13 @@
     <buildGradleAdditions>
 		<if condition="bEnabled">
 			<true>
-				<if condition="bUseCredentialManager">
-					<true>
-						<insert>
+				<insert>
 	dependencies {
 		implementation('androidx.credentials:credentials:1.2.2')
 		implementation('androidx.credentials:credentials-play-services-auth:1.2.2')
 		implementation('com.google.android.libraries.identity.googleid:googleid:1.1.0')
 	}
-						</insert>
-					</true>
-					<false>
-						<insert>
-	dependencies {
-		implementation('com.google.android.gms:play-services-auth:20.7.0')
-	}
-						</insert>
-					</false>
-				</if>
+				</insert>
 			</true>
 		</if>
     </buildGradleAdditions>
@@ -78,17 +57,11 @@
  -keep class com.epicgames.unreal.GoogleLogin {
 	public *;
 }                   
-				</insert>
-				<if condition="bUseCredentialManager">
-					<true>
-						<insert>
 -if class androidx.credentials.CredentialManager
 -keep class androidx.credentials.playservices.** {
   *;
 }
-						</insert>
-					</true>
-				</if>
+				</insert>
 			</true>
 		</if>
 	</proguardAdditions>

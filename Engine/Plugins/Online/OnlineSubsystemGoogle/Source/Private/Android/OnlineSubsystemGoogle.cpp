@@ -12,7 +12,7 @@ FOnlineSubsystemGoogle::FOnlineSubsystemGoogle(FName InInstanceName)
 {
 	bPlatformRequiresClientId = false;
 	bPlatformAllowsClientIdOverride = false;	
-	bPlatformRequiresServerClientId = FOnlineIdentityGoogle::ShouldRequestIdToken() || FOnlineIdentityGoogle::ShouldRequestOfflineAccess();
+	bPlatformRequiresServerClientId = true;
 }
 
 FOnlineSubsystemGoogle::~FOnlineSubsystemGoogle()

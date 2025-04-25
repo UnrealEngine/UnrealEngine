@@ -74,9 +74,9 @@ public class GoogleLogin
 	}
 
 	@SuppressWarnings("unused")
-	public boolean Init(String InServerClientId, boolean bInRequestIdToken, boolean bInRequestServerAuthCode)
+	public boolean Init(String InServerClientId, boolean bInRequestServerAuthCode)
 	{
-		if (InServerClientId == null)
+		if (InServerClientId == null || InServerClientId.isEmpty())
 		{
 			GoogleLog.warn("Expected non empty ServerClientId to request id token. Id token to use serverside won't be available");
 			return false;
@@ -159,6 +159,7 @@ public class GoogleLogin
 				@Override
 				public void onError(@NonNull ClearCredentialException Error) 
 				{
+					GoogleLog.error("Could not clear credentials: " + Error.getMessage());
 					nativeLogoutComplete(GOOGLE_RESPONSE_ERROR);
 				}
 			}

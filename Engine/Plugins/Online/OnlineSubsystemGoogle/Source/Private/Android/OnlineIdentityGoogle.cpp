@@ -10,17 +10,6 @@
 #define GOOGLE_JNI_JAVA_ERROR -1
 #define GOOGLE_JNI_OK 0
 
-bool FOnlineIdentityGoogle::ShouldRequestIdToken()
-{
-	bool bRequestIdToken = true;
-	bool bUseCredentialManager = false;
-	
-	GConfig->GetBool(TEXT("OnlineSubsystemGoogle.OnlineIdentityGoogle"), TEXT("bRequestIdToken"), bRequestIdToken, GEngineIni);
-	GConfig->GetBool(TEXT("OnlineSubsystemGoogle.OnlineIdentityGoogle"), TEXT("bUseCredentialManager"), bUseCredentialManager, GEngineIni);
-	
-	return bRequestIdToken || bUseCredentialManager;
-}
-
 FOnlineIdentityGoogle::FOnlineIdentityGoogle(FOnlineSubsystemGoogle* InSubsystem)
 	: FOnlineIdentityGoogleCommon(InSubsystem)
 {
@@ -38,15 +27,17 @@ bool FOnlineIdentityGoogle::Init()
 {
 	if (ensure(GoogleSubsystem))
 	{
-		bool bRequestIdToken = ShouldRequestIdToken();
 		bool bRequestServerAuthCode = ShouldRequestOfflineAccess();
 
 		FString ServerClientId = GoogleSubsystem->GetServerClientId();
 
-		UE_CLOG_ONLINE_IDENTITY( bRequestIdToken && ServerClientId.IsEmpty(), Warning, TEXT("ServerClientId not found in config. Id Token won't be requested"));
-		UE_CLOG_ONLINE_IDENTITY( bRequestServerAuthCode && ServerClientId.IsEmpty(), Warning, TEXT("ServerClientId not found in config. Server Auth Code won't be requested")); 
+		if (ServerClientId.IsEmpty())
+		{
+			UE_LOG_ONLINE_IDENTITY(Error, TEXT("Init failed: ServerClientId not found in config"));
+			return false;
+		}
 
-		return GoogleLoginWrapper.Init(ServerClientId, bRequestIdToken, bRequestServerAuthCode);
+		return GoogleLoginWrapper.Init(ServerClientId, bRequestServerAuthCode);
 	}
 
 	return false;
