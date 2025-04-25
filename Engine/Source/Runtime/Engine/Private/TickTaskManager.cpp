@@ -61,6 +61,11 @@ static TAutoConsoleVariable<int32> CVarAllowBatchedTicks(
 	0,
 	TEXT("If true, tick functions with bAllowTickBatching will be automatically combined into a single tick task."));
 
+static TAutoConsoleVariable<int32> CVarAllowBatchedTicksUnordered(
+	TEXT("tick.AllowBatchedTicksUnordered"),
+	0,
+	TEXT("If true, tick functions within a batch can be run out of order."));
+
 static TAutoConsoleVariable<int32> CVarAllowOptimizedPrerequisites(
 	TEXT("tick.AllowOptimizedPrerequisites"),
 	1,
@@ -407,6 +412,10 @@ public:
 			}
 			if (Target->IsTickFunctionEnabled())
 			{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				auto ExecuteTickWork = [this, Target, CurrentThread, &MyCompletionGraphEvent]()
+				{
+#endif
 #if DO_TIMEGUARD
 				FTimerNameDelegate NameFunction = FTimerNameDelegate::CreateLambda( [&]{ return FString::Printf(TEXT("Slowtick %s "), *Target->DiagnosticMessage()); } );
 				SCOPE_TIME_GUARD_DELEGATE_MS(NameFunction, 4);
@@ -414,9 +423,31 @@ public:
 				LIGHTWEIGHT_TIME_GUARD_BEGIN(FBatchTickFunctionTask, GTimeguardThresholdMS);
 				Target->ExecuteTick(Target->CalculateDeltaTime(Context.DeltaSeconds, Context.World), Context.TickType, CurrentThread, MyCompletionGraphEvent);
 				LIGHTWEIGHT_TIME_GUARD_END(FBatchTickFunctionTask, Target->DiagnosticMessage());
+
+				Target->ClearTaskInformation();  // This is stale and a good time to clear it for safety
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				};
+
+				if (Target->bRunTransactionally)
+				{
+					static FName TransactionalWorkName(TEXT("FTickFunction"));
+					UE::RemoteExecutor::EnqueueTransactional(TransactionalWorkName, ExecuteTickWork);
+				}
+				else
+				{
+					ExecuteTickWork();
+				}
+#endif
 			}
-			Target->ClearTaskInformation();  // This is stale and a good time to clear it for safety
+			else
+			{
+				Target->ClearTaskInformation();  // This is stale and a good time to clear it for safety
+			}
 		}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		UE::RemoteExecutor::ExecutePendingWork();
+#endif
 	}
 };
 
@@ -525,6 +556,8 @@ class FTickTaskSequencer
 	bool				bAllowConcurrentTicks;
 	/** If true, multiple ticks can be combined into a single task */
 	bool				bAllowBatchedTicksForFrame;
+	/** If true, ticks within a batch can run out of order */
+	bool				bAllowBatchedTicksUnorderedForFrame;
 	/** If true, some prerequisites will be ignored */
 	bool				bAllowOptimizedPrerequisites;
 
@@ -730,11 +763,29 @@ public:
 
 						for (FTickFunction* Prereq : Prerequisites)
 						{
-							// Ignore prerequisites that are already in this batch
-							if (Prereq->GetTaskPointer(FTickFunction::ETickTaskState::HasTask) != PossibleBatch->TickTask && !PossibleBatch->TickPrerequisites.Contains(Prereq))
+							const bool bBatchRequiresPrerequisite = PossibleBatch->TickPrerequisites.Contains(Prereq);
+							const bool bBatchExecutesPrerequisite = Prereq->GetTaskPointer(FTickFunction::ETickTaskState::HasTask) == PossibleBatch->TickTask;
+
+							if (!bAllowBatchedTicksUnorderedForFrame)
 							{
-								bPrerequisitesMatch = false;
-								break;
+								// if batches must execute in-order (default), then we can accept this batch if either the batch
+								// requires the same prerequisite, or if the prerequisite is already in this batch
+								if (!bBatchRequiresPrerequisite && !bBatchExecutesPrerequisite)
+								{
+									bPrerequisitesMatch = false;
+									break;
+								}
+							}
+							else
+							{
+								// if batches may execute their functions out of order, then we can't accept a batch
+								// that itself executes the prerequisite, we can only accept batches that have the prerequisite
+								// as a prerequisite of the batch itself
+								if (!bBatchRequiresPrerequisite)
+								{
+									bPrerequisitesMatch = false;
+									break;
+								}
 							}
 						}
 						if (bPrerequisitesMatch)
@@ -1038,6 +1089,7 @@ public:
 		}
 
 		bAllowBatchedTicksForFrame = !!CVarAllowBatchedTicks.GetValueOnGameThread();
+		bAllowBatchedTicksUnorderedForFrame = !!CVarAllowBatchedTicksUnordered.GetValueOnGameThread();
 		bAllowOptimizedPrerequisites = !!CVarAllowOptimizedPrerequisites.GetValueOnGameThread();
 
 		WaitForCleanup();
