@@ -1435,7 +1435,7 @@ void SGraphPin::GetInteractiveTooltipLocation(FVector2D& InOutDesiredLocation) c
 			OutDesiredLocation *= GraphPanel->GetZoomAmount();
 
 			// Finally, convert the modified location from panel space into screen space.
-			OutDesiredLocation = GraphPanel->GetTickSpaceGeometry().LocalToAbsolute(InOutDesiredLocation);
+			OutDesiredLocation = GraphPanel->GetTickSpaceGeometry().LocalToAbsolute(OutDesiredLocation);
 		}
 	}
 
