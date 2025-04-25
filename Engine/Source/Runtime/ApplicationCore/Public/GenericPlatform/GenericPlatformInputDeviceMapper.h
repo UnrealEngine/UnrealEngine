@@ -254,6 +254,7 @@ public:
 	/** Returns the next available input device id. This ID should be globally unique! */
 	virtual FInputDeviceId AllocateNewInputDeviceId() = 0;
 	
+	APPLICATIONCORE_API virtual const EInputDeviceMappingPolicy GetCurrentDeviceMappingPolicy() const;
 protected:
 
 	/**

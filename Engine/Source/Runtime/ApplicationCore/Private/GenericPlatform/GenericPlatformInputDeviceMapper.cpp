@@ -553,6 +553,11 @@ bool IPlatformInputDeviceMapper::ShouldCreateUniqueUserForEachDevice() const
 		Policy == EInputDeviceMappingPolicy::UseManagedPlatformLogin;
 }
 
+const EInputDeviceMappingPolicy IPlatformInputDeviceMapper::GetCurrentDeviceMappingPolicy() const
+{
+	return UE::Input::GetDeviceMappingPolicyFromConfig();
+}
+
 ///////////////////////////////////////////////////////////////////////////
 // FGenericPlatformInputDeviceMapper
 
