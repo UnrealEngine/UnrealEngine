@@ -582,6 +582,11 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 	ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedAssets) const
 {
+	// Maps from a Character's item key to its merged head and body mesh.
+	//
+	// The meshes are cached here so that they can be shared between outfits.
+	TMap<FMetaHumanPaletteItemKey, USkeletalMesh*> CharacterMergedMeshes;
+
 	for (const FMetaHumanCharacterPaletteItem& Item : CharacterCollection->GetItems())
 	{
 		const FMetaHumanPaletteItemPath ItemPath(Item.GetItemKey());
@@ -752,12 +757,13 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					continue;
 				}
 
+				const FMetaHumanPaletteItemKey CharacterKey = Pair.Key.GetPathEntry(0);
 				const FMetaHumanCharacterPartOutput& CharacterOutputStruct = Pair.Value.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
-
 				const UMetaHumanOutfitEditorPipeline* OutfitEditorPipeline = Cast<UMetaHumanOutfitEditorPipeline>(ItemEditorPipeline);
 
 				// Try to fit this cloth to the Character's body
 				UChaosOutfitAsset* ClothForCharacter = nullptr;
+				USkeletalMesh*& MergedHeadAndBody = CharacterMergedMeshes.FindOrAdd(CharacterKey);
 				if (CharacterOutputStruct.GeneratedAssets.FaceMesh
 					&& CharacterOutputStruct.GeneratedAssets.BodyMesh
 					&& CostumeProperties.OutfitResizeDataflowAsset)
@@ -776,16 +782,17 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 						&& ResizableOutfitProperty->IsObjectType()
 						&& UChaosOutfitAsset::StaticClass()->IsChildOf(Cast<UClass>(ResizableOutfitProperty->ValueTypeObject)))
 					{
-						USkeletalMesh* MergedHeadAndBody = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
-							CharacterOutputStruct.GeneratedAssets.FaceMesh,
-							CharacterOutputStruct.GeneratedAssets.BodyMesh,
-							OuterForGeneratedAssets
-						);
+						if (!MergedHeadAndBody)
+						{
+							MergedHeadAndBody = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
+								CharacterOutputStruct.GeneratedAssets.FaceMesh,
+								CharacterOutputStruct.GeneratedAssets.BodyMesh,
+								OuterForGeneratedAssets
+							);
+						}
 
 						if (MergedHeadAndBody)
 						{
-							OutfitOutputStruct.MergedMeshes.Add(MergedHeadAndBody);
-
 							// Add body user data for measurements
 							{
 								UChaosOutfitAssetBodyUserData* BodyUserData = MergedHeadAndBody->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
@@ -829,7 +836,23 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					ClothForCharacter = ClothAsset;
 				}
 
-				OutfitOutputStruct.CharacterFittedCloth.Add(Pair.Key.GetPathEntry(0), ClothForCharacter);
+				if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production)
+				{
+					USkeletalMesh* SkeletalMesh = NewObject<USkeletalMesh>(OuterForGeneratedAssets);
+
+					// For Production quality, we bake to meshes, because Outfits can't yet be cooked
+					if (ClothForCharacter->ExportToSkeletalMesh(*SkeletalMesh))
+					{
+						FMetaHumanOutfitGeneratedAssets& OutfitGeneratedAssets = OutfitOutputStruct.CharacterAssets.Add(CharacterKey);
+						OutfitGeneratedAssets.OutfitMesh = SkeletalMesh;
+					}
+				}
+				else
+				{
+					FMetaHumanOutfitGeneratedAssets& OutfitGeneratedAssets = OutfitOutputStruct.CharacterAssets.Add(CharacterKey);
+					OutfitGeneratedAssets.Outfit = ClothForCharacter;
+					OutfitGeneratedAssets.CombinedBodyMesh = MergedHeadAndBody;
+				}
 			}
 
 			FMetaHumanPipelineBuiltData& ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()));
@@ -957,32 +980,43 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 		}
 		else if (const FMetaHumanOutfitPipelineBuildOutput* OutfitPart = Item.Value.BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
 		{
-			FScopedSlowTask UnpackSlowTask(OutfitPart->CharacterFittedCloth.Num(), LOCTEXT("UnpackingClothAssets", "Unpacking Cloth Assets"));
+			FScopedSlowTask UnpackSlowTask(OutfitPart->CharacterAssets.Num(), LOCTEXT("UnpackingClothAssets", "Unpacking Clothing Assets"));
 			UnpackSlowTask.MakeDialog();
 
-			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UChaosOutfitAsset>>& FittedCloth : OutfitPart->CharacterFittedCloth)
+			for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanOutfitGeneratedAssets>& Pair : OutfitPart->CharacterAssets)
 			{
-				const FString ClothAssetName = FString::Format(TEXT("{0}_{1}"), { FittedCloth.Key.ToAssetNameString(), Item.Value.SlotName.ToString() }).Replace(TEXT(" "), TEXT(""));
-				FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / ClothAssetName;
-
-				UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingCloshAsset", "Unpacking Cloth Asset '{0}'"), FText::FromString(ClothAssetName)));
-
-				if (!TryUnpackObject(FittedCloth.Value, Collection, AssetPackagePath, UnpackedAssetPaths))
 				{
-					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-					return;
+					const FString AssetName = FString::Format(TEXT("{0}_{1}"), { Pair.Key.ToAssetNameString(), Item.Value.SlotName.ToString() }).Replace(TEXT(" "), TEXT(""));
+					FString AssetPackagePath = UnpackFolder / TEXT("Clothing") / AssetName;
+
+					UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingCloshAsset", "Unpacking Clothing Asset '{0}'"), FText::FromString(AssetName)));
+
+					// There will either be an Outfit or a mesh baked from an Outfit, but not both
+					UObject* AssetToUnpack = Pair.Value.Outfit ? static_cast<UObject*>(Pair.Value.Outfit) : static_cast<UObject*>(Pair.Value.OutfitMesh);
+					if (AssetToUnpack)
+					{
+						if (!TryUnpackObject(AssetToUnpack, Collection, AssetPackagePath, UnpackedAssetPaths))
+						{
+							OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+							return;
+						}
+					}
 				}
-			}
 
-			for (const TObjectPtr<USkeletalMesh>& MergedMesh : OutfitPart->MergedMeshes)
-			{
-				const FString MeshName = FString::Format(TEXT("{0}_Mesh"), { Item.Value.SlotName.ToString() }).Replace(TEXT(" "), TEXT(""));
-				FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / MeshName;
-
-				if (!TryUnpackObject(MergedMesh, Collection, AssetPackagePath, UnpackedAssetPaths))
+				if (Pair.Value.CombinedBodyMesh)
 				{
-					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-					return;
+					// There should only be one combined head/body mesh per Character, so the name 
+					// only needs to reference the Character name in order to be unique.
+					const FString AssetName = FString::Format(TEXT("{0}_CombinedBody"), { Pair.Key.ToAssetNameString() });
+					FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / AssetName;
+
+					// If the mesh has already been unpacked for another outfit, this will silently
+					// succeed, so there's no need to check this before calling.
+					if (!TryUnpackObject(Pair.Value.CombinedBodyMesh, Collection, AssetPackagePath, UnpackedAssetPaths))
+					{
+						OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+						return;
+					}
 				}
 			}
 		}

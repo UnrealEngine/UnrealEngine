@@ -8,6 +8,7 @@
 
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosClothAsset/ClothComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -91,18 +92,29 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 	}
 
 	const FMetaHumanOutfitPipelineAssemblyInput& OutfitAssemblyInput = AssemblyInput.Get<FMetaHumanOutfitPipelineAssemblyInput>();
+	const FMetaHumanOutfitGeneratedAssets* SelectedCharacterOutfit = BuildOutput.Get<FMetaHumanOutfitPipelineBuildOutput>().CharacterAssets.Find(OutfitAssemblyInput.SelectedCharacter);
+
+	if (!SelectedCharacterOutfit)
+	{
+		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Selected character {Character} not found in Outfit pipeline build output", OutfitAssemblyInput.SelectedCharacter.ToDebugString());
+		
+		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
+		return;
+	}
 
 	FMetaHumanAssemblyOutput AssemblyOutput;
 	FMetaHumanOutfitPipelineAssemblyOutput& OutfitAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanOutfitPipelineAssemblyOutput>();
-	OutfitAssemblyOutput.ClothAsset = OutfitAssemblyInput.ClothAsset;
+	OutfitAssemblyOutput.Outfit = SelectedCharacterOutfit->Outfit;
+	OutfitAssemblyOutput.OutfitMesh = SelectedCharacterOutfit->OutfitMesh;
 
 	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
 	// TODO: Could initialise this only if there are parameters
 	FMetaHumanOutfitPipelineParameterContext& ParameterContext = InstanceParameterOutput.ParameterContext.InitializeAs<FMetaHumanOutfitPipelineParameterContext>();
 
-	if (OutfitAssemblyInput.ClothAsset)
+	const USkinnedAsset* MaterialSource = OutfitAssemblyOutput.Outfit ? static_cast<USkinnedAsset*>(OutfitAssemblyOutput.Outfit) : static_cast<USkinnedAsset*>(OutfitAssemblyOutput.OutfitMesh);
+	if (MaterialSource)
 	{
-		const TArray<FSkeletalMaterial>& MaterialSections = OutfitAssemblyInput.ClothAsset->GetMaterials();
+		const TArray<FSkeletalMaterial>& MaterialSections = MaterialSource->GetMaterials();
 
 		for (const FSkeletalMaterial& Section : MaterialSections)
 		{
@@ -202,7 +214,7 @@ TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanOutfitPipeli
 
 void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, UChaosClothComponent* InClothComponent)
 {
-	InClothComponent->SetAsset(InOutfitAssemblyOutput.ClothAsset);
+	InClothComponent->SetAsset(InOutfitAssemblyOutput.Outfit);
 	InClothComponent->EmptyOverrideMaterials();
 
 	for (const TPair<FName, TObjectPtr<UMaterialInterface>>& OverrideMaterial : InOutfitAssemblyOutput.OverrideMaterials)
@@ -211,6 +223,21 @@ void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(const F
 		if (MaterialIndex != INDEX_NONE)
 		{
 			InClothComponent->SetMaterial(MaterialIndex, OverrideMaterial.Value);
+		}
+	}
+}
+
+void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToMeshComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, USkeletalMeshComponent* InMeshComponent)
+{
+	InMeshComponent->SetSkeletalMesh(InOutfitAssemblyOutput.OutfitMesh);
+	InMeshComponent->EmptyOverrideMaterials();
+
+	for (const TPair<FName, TObjectPtr<UMaterialInterface>>& OverrideMaterial : InOutfitAssemblyOutput.OverrideMaterials)
+	{
+		const int32 MaterialIndex = InMeshComponent->GetMaterialIndex(OverrideMaterial.Key);
+		if (MaterialIndex != INDEX_NONE)
+		{
+			InMeshComponent->SetMaterial(MaterialIndex, OverrideMaterial.Value);
 		}
 	}
 }

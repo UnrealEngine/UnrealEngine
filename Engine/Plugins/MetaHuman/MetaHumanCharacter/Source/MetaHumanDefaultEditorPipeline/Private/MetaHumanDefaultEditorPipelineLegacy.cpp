@@ -223,14 +223,42 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 		}
 
 		// Set up cloth components
-		AssignComponents<UChaosClothComponent, FMetaHumanOutfitPipelineAssemblyOutput>(
-			InBlueprint,
-			AssemblyStruct->ClothData,
-			BodyHandle,
-			[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<UChaosClothComponent> Component)
+		{
+			TArray<FMetaHumanOutfitPipelineAssemblyOutput> OutfitAssetClothData;
+			TArray<FMetaHumanOutfitPipelineAssemblyOutput> SkeletalMeshClothData;
+			OutfitAssetClothData.Reserve(AssemblyStruct->ClothData.Num());
+			SkeletalMeshClothData.Reserve(AssemblyStruct->ClothData.Num());
+	
+			for (const FMetaHumanOutfitPipelineAssemblyOutput& ClothData : AssemblyStruct->ClothData)
 			{
-				UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyData, Component);
-			});
+				if (ClothData.Outfit)
+				{
+					OutfitAssetClothData.Add(ClothData);
+				}
+				else if (ClothData.OutfitMesh)
+				{
+					SkeletalMeshClothData.Add(ClothData);
+				}
+			}
+
+			AssignComponents<UChaosClothComponent, FMetaHumanOutfitPipelineAssemblyOutput>(
+				InBlueprint,
+				OutfitAssetClothData,
+				BodyHandle,
+				[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<UChaosClothComponent> Component)
+				{
+					UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyData, Component);
+				});
+
+			AssignComponents<USkeletalMeshComponent, FMetaHumanOutfitPipelineAssemblyOutput>(
+				InBlueprint,
+				SkeletalMeshClothData,
+				BodyHandle,
+				[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<USkeletalMeshComponent> Component)
+				{
+					UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToMeshComponent(AssemblyData, Component);
+				});
+		}
 
 		// Set up skeletal mesh components
 		AssignComponents<USkeletalMeshComponent, FMetaHumanSkeletalMeshPipelineAssemblyOutput>(

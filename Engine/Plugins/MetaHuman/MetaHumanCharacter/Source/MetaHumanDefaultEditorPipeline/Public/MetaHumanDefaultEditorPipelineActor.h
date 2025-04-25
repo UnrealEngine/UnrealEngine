@@ -54,5 +54,8 @@ protected:
 	TArray<TObjectPtr<class UChaosClothComponent>> ClothComponents;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
+	TArray<TObjectPtr<class USkeletalMeshComponent>> OutfitMeshComponents;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
 	TArray<TObjectPtr<class USkeletalMeshComponent>> SkeletalMeshComponents;
 };

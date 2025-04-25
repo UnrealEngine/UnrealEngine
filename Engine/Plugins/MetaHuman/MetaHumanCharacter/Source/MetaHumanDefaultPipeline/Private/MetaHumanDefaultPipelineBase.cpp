@@ -246,41 +246,34 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 			if (BuildOutputForSlot
 				&& BuildOutputForSlot->BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
 			{
-				const FMetaHumanOutfitPipelineBuildOutput& OutfitBuildOutput = BuildOutputForSlot->BuildOutput.Get<FMetaHumanOutfitPipelineBuildOutput>();
-				const TObjectPtr<UChaosOutfitAsset>* FittedClothPtr = OutfitBuildOutput.CharacterFittedCloth.Find(SelectedCharacterItem);
-
-				// The fitted cloth for this character should have been created when the palette was built
-				if (ensure(FittedClothPtr))
+				const UMetaHumanItemPipeline* ItemPipeline = nullptr;
+				if (!Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
 				{
-					const UMetaHumanItemPipeline* ItemPipeline = nullptr;
-					if (!Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
-					{
-						ItemPipeline = GetDefault<UMetaHumanOutfitPipeline>();
-					}
+					ItemPipeline = GetDefault<UMetaHumanOutfitPipeline>();
+				}
 
-					FInstancedStruct ItemAssemblyInput;
-					FMetaHumanOutfitPipelineAssemblyInput& OutfitAssemblyInput = ItemAssemblyInput.InitializeAs<FMetaHumanOutfitPipelineAssemblyInput>();
-					OutfitAssemblyInput.ClothAsset = *FittedClothPtr;
+				FInstancedStruct ItemAssemblyInput;
+				FMetaHumanOutfitPipelineAssemblyInput& OutfitAssemblyInput = ItemAssemblyInput.InitializeAs<FMetaHumanOutfitPipelineAssemblyInput>();
+				OutfitAssemblyInput.SelectedCharacter = SelectedCharacterItem;
 
-					// TODO: Check that slot and item struct types match
+				// TODO: Check that slot and item struct types match
 
-					FMetaHumanAssemblyOutput ItemAssemblyOutput;
-					ItemPipeline->AssembleItemSynchronous(
-						ItemPath,
-						// Sub-item selections not supported yet
-						TArray<FMetaHumanPipelineSlotSelectionData>(),
-						BuildOutput.PaletteBuiltData,
-						ItemAssemblyInput,
-						OuterForGeneratedObjects,
-						ItemAssemblyOutput);
+				FMetaHumanAssemblyOutput ItemAssemblyOutput;
+				ItemPipeline->AssembleItemSynchronous(
+					ItemPath,
+					// Sub-item selections not supported yet
+					TArray<FMetaHumanPipelineSlotSelectionData>(),
+					BuildOutput.PaletteBuiltData,
+					ItemAssemblyInput,
+					OuterForGeneratedObjects,
+					ItemAssemblyOutput);
 
-					if (const FMetaHumanOutfitPipelineAssemblyOutput* OutfitAssemblyOutput = ItemAssemblyOutput.PipelineAssemblyOutput.GetPtr<FMetaHumanOutfitPipelineAssemblyOutput>())
-					{
-						AssemblyStruct.ClothData.Add(*OutfitAssemblyOutput);
+				if (const FMetaHumanOutfitPipelineAssemblyOutput* OutfitAssemblyOutput = ItemAssemblyOutput.PipelineAssemblyOutput.GetPtr<FMetaHumanOutfitPipelineAssemblyOutput>())
+				{
+					AssemblyStruct.ClothData.Add(*OutfitAssemblyOutput);
 
-						AssemblyOutput.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
-						AssemblyOutput.InstanceParameters.Append(MoveTemp(ItemAssemblyOutput.InstanceParameters));
-					}
+					AssemblyOutput.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
+					AssemblyOutput.InstanceParameters.Append(MoveTemp(ItemAssemblyOutput.InstanceParameters));
 				}
 			}
 		}

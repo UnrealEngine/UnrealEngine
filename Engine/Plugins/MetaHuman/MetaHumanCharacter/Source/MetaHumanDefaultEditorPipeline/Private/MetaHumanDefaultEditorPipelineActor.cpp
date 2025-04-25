@@ -97,16 +97,45 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Eyelashes, EyelashesComponent);
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Peachfuzz, PeachfuzzComponent);
 
-	// Set up cloth components
-	UE::MetaHuman::Private::AssignComponents<UChaosClothComponent, FMetaHumanOutfitPipelineAssemblyOutput>(
-		this,
-		ClothComponents,
-		AssemblyOutput.ClothData,
-		BodyComponent,
-		[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<UChaosClothComponent> Component)
+	// Set up cloth and skeletal mesh components for outfits
+	{
+		TArray<FMetaHumanOutfitPipelineAssemblyOutput> OutfitAssetClothData;
+		TArray<FMetaHumanOutfitPipelineAssemblyOutput> SkeletalMeshClothData;
+		OutfitAssetClothData.Reserve(AssemblyOutput.ClothData.Num());
+		SkeletalMeshClothData.Reserve(AssemblyOutput.ClothData.Num());
+	
+		for (const FMetaHumanOutfitPipelineAssemblyOutput& ClothData : AssemblyOutput.ClothData)
 		{
-			UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyData, Component);
-		});
+			if (ClothData.Outfit)
+			{
+				OutfitAssetClothData.Add(ClothData);
+			}
+			else if (ClothData.OutfitMesh)
+			{
+				SkeletalMeshClothData.Add(ClothData);
+			}
+		}
+
+		UE::MetaHuman::Private::AssignComponents<UChaosClothComponent, FMetaHumanOutfitPipelineAssemblyOutput>(
+			this,
+			ClothComponents,
+			OutfitAssetClothData,
+			BodyComponent,
+			[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<UChaosClothComponent> Component)
+			{
+				UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyData, Component);
+			});
+
+		UE::MetaHuman::Private::AssignComponents<USkeletalMeshComponent, FMetaHumanOutfitPipelineAssemblyOutput>(
+			this,
+			OutfitMeshComponents,
+			SkeletalMeshClothData,
+			BodyComponent,
+			[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<USkeletalMeshComponent> Component)
+			{
+				UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToMeshComponent(AssemblyData, Component);
+			});
+	}
 
 	// Set up skeletal mesh components
 	UE::MetaHuman::Private::AssignComponents<USkeletalMeshComponent, FMetaHumanSkeletalMeshPipelineAssemblyOutput>(

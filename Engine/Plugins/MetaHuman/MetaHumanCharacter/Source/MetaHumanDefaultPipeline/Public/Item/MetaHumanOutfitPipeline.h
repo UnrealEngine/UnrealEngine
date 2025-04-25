@@ -12,22 +12,35 @@ class UChaosClothComponent;
 class UChaosOutfitAsset;
 class USkeletalMesh;
 
-USTRUCT(BlueprintType)
+USTRUCT()
+struct FMetaHumanOutfitGeneratedAssets
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<UChaosOutfitAsset> Outfit;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> OutfitMesh;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> CombinedBodyMesh;
+};
+
+USTRUCT()
 struct FMetaHumanOutfitPipelineBuildOutput
 {
 	GENERATED_BODY()
 
 public:
 	/** 
-	 * Map from Character item key to the fitted cloth for that Character.
+	 * Map from Character item key to the fitted outfit for that Character.
 	 * 
-	 * If the cloth can't be fitted, this will just be a reference to the original cloth asset.
+	 * If the outfit can't be fitted, this will just be a reference to the original outfit asset.
 	 */
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TMap<FMetaHumanPaletteItemKey, TObjectPtr<UChaosOutfitAsset>> CharacterFittedCloth;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TArray<TObjectPtr<USkeletalMesh>> MergedMeshes;
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanOutfitGeneratedAssets> CharacterAssets;
 };
 
 USTRUCT()
@@ -38,7 +51,7 @@ struct FMetaHumanOutfitPipelineAssemblyInput
 public:
 	
 	UPROPERTY()
-	TObjectPtr<UChaosOutfitAsset> ClothAsset;
+	FMetaHumanPaletteItemKey SelectedCharacter;
 };
 
 USTRUCT(BlueprintType)
@@ -48,7 +61,10 @@ struct METAHUMANDEFAULTPIPELINE_API FMetaHumanOutfitPipelineAssemblyOutput
 
 public:
 	UPROPERTY()
-	TObjectPtr<UChaosOutfitAsset> ClothAsset;
+	TObjectPtr<UChaosOutfitAsset> Outfit;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> OutfitMesh;
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
@@ -95,6 +111,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Character Pipeline")
 	static void ApplyOutfitAssemblyOutputToClothComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, UChaosClothComponent* InClothComponent);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Character Pipeline")
+	static void ApplyOutfitAssemblyOutputToMeshComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, USkeletalMeshComponent* InMeshComponent);
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
