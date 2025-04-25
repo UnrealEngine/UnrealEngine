@@ -20,7 +20,8 @@
 #include "DerivedDataValueId.h"
 #include "Settings/EditorProjectSettings.h"
 
-#define CLOUD_USE_VERSIONED 1
+#define METAHUMAN_CLOUD_USE_VERSIONED 1
+#define METAHUMAN_CLOUD_ENABLE_AUTHORIZATION 0
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanTextureSynthesisRequest, Log, All)
 
@@ -161,6 +162,8 @@ namespace UE::MetaHuman
 						Request->TotalTextureCount = UncachedTexturesToRequest.Num();
 						TextureRequests.Add(Request);
 					}
+
+#if METAHUMAN_CLOUD_ENABLE_AUTHORIZATION
 					// we can't requrest TS until we've authenticated (which currently happens for autorigging)
 					// so we need to issue a check to see if the user is logged in before kicking off TS requests
 					ServiceAuthentication::CheckHasLoggedInUserAsync(ServiceAuthentication::FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda(
@@ -185,6 +188,12 @@ namespace UE::MetaHuman
 								OnUnauthorizedDelegate.ExecuteIfBound();
 							}
 					}));
+#else
+					for (TSharedPtr<TRequestContext> Request : TextureRequests)
+					{
+						ExecuteRequestAsyncFunc.Execute(Request);
+					}
+#endif
 				}
 				return {};
 			}
@@ -227,7 +236,7 @@ namespace UE::MetaHuman
 	{
 		check(Context.IsValid());
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();		
-#if CLOUD_USE_VERSIONED
+#if METAHUMAN_CLOUD_USE_VERSIONED
 		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/" + MH_CLOUD_TEXTURE_SERVICE_API_VERSION + "/versions/" + FString::FromInt(FEngineVersion::Current().GetMajor()) + "." + FString::FromInt(FEngineVersion::Current().GetMinor()) + "/areas";
 #else
 		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/v1";
@@ -293,7 +302,7 @@ namespace UE::MetaHuman
 	{
 		check(Context.IsValid());
 		FFaceRequestContext* RequestDetails = reinterpret_cast<FFaceRequestContext*>(Context.Get());
-#if CLOUD_USE_VERSIONED
+#if METAHUMAN_CLOUD_USE_VERSIONED
 		/*
 		/v1/versions/5.6/areas/face/textureTypes/cavity/highFrequencyIds/61/animatedMaps/0/resolutions/2k
 		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/0/resolutions/2k
