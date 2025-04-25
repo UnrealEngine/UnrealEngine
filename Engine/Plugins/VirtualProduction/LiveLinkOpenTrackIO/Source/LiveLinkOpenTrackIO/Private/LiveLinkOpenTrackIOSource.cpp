@@ -313,6 +313,7 @@ bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 			bProcessedData = true;
 			OpenTrackIOPacketCount++;
 
+			
 			PushDataToLiveLink_AnyThread(ParsedData->Get<0>() /** Header */, ParsedData->Get<1>() /** Body */);
 		}
 		else
@@ -335,6 +336,12 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 		Cache = OpenTrackIOCacheMap.Add(InData.SourceId, MakePimpl<FLiveLinkOpenTrackIOCache>()).Get();
 	}
 
+	if (!Cache->IsPacketInSequence(Header.SequenceNumber, InData.Timing.SampleRate.GetFrameRate()))
+	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Received packet for %s is out of sequence. Discarding %d."), *InData.SourceId, Header.SequenceNumber);
+		return;
+	}
+	
 	/** Check the static data camera fields on the inbound struct and see if we have new data to store / update. */
 	if (TOptional<FLiveLinkStaticDataStruct> StaticData = Cache->TryAddCamera(InData))
 	{
@@ -376,6 +383,8 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 	{
 		Client->PushSubjectFrameData_AnyThread({ SourceGuid, Item.SubjectName }, MoveTemp(Item.FrameData));
 	}
+
+	Cache->UpdateLastKnownSequenceNumber(Header.SequenceNumber);
 }
 
 void FLiveLinkOpenTrackIOSource::CloseSockets()

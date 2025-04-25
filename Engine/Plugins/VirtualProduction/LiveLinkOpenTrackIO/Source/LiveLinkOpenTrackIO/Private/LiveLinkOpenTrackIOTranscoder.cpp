@@ -27,6 +27,24 @@ bool AddStaticData(FName SourceId, const T& Item, TMap<FName, T>& Container)
 	return false;
 }
 
+bool FLiveLinkOpenTrackIOCache::IsPacketInSequence(uint16 SequenceNumber, const FFrameRate& InRate) const
+{
+	// Initially the expected sequence number is -1, which indicates we have not received our first packet yet. 
+	if (ExpectedSequenceNumber > 0 && SequenceNumber < ExpectedSequenceNumber)
+	{
+		double RateAsDecimal = InRate.AsDecimal();
+		check(RateAsDecimal>0);
+		const double SampleRateExpiry = 3 * 1.0 / InRate.AsDecimal();
+		// We we have exceeded a timeout period then consider the sequence stream as being reset.  In other words,
+		// sequence numbers are sequential only 
+		if ((FPlatformTime::Seconds() - LastDataReceiveTimeInSeconds) < SampleRateExpiry)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
 
 FName FLiveLinkOpenTrackIOCache::GetSubjectNameFromData(const FLiveLinkOpenTrackIOData& InData)
 {	

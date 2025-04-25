@@ -20,6 +20,29 @@ struct FLiveLinkOpenTrackIOCache
 	TMap<FName, FLiveLinkOpenTrackIOStaticCamera> StaticCameras;
 	TMap<FName, FLiveLinkOpenTrackIOStaticLens>   StaticLenses;
 
+	/**
+	 * Check the given sequence number and return true if it is the expected number. Sequence numbers should be incrementing
+	 * modulo UINT16_MAX.  This also accounts for delays in transmission based on sample rate provided by the first inbound packets.
+	 */
+	bool IsPacketInSequence(uint16 SequenceNumber, const FFrameRate& InRate) const;
+
+	/**
+	 * Caches the processed sequence number so that it can be compared when the next packet is received.
+	 */
+	void UpdateLastKnownSequenceNumber(uint16 SequenceNumber)
+	{
+		ExpectedSequenceNumber = SequenceNumber + 1;
+		if (ExpectedSequenceNumber > UINT16_MAX)
+		{
+			ExpectedSequenceNumber = 1;
+		}
+		LastDataReceiveTimeInSeconds = FPlatformTime::Seconds();
+	}
+	
+	/**
+	 * Set sequence number 
+	 */
+
 	/** Subject name to use if it fails to make one from the data. */
 	FName DefaultSubjectName;
 
@@ -40,5 +63,11 @@ struct FLiveLinkOpenTrackIOCache
 	 * for each subject in the cache.
 	 */
 	TArray<FSubjectAndFrameDataTuple> TryReadFrameData(const FLiveLinkOpenTrackIOData& Data);
-	
+
+private:
+	/** Tracks the current sequence number for the source. */
+	int32 ExpectedSequenceNumber = -1;
+
+	/** Store the last time in FPlatformTime::Seconds() we received data from this source. */
+	double LastDataReceiveTimeInSeconds = 0;
 };
