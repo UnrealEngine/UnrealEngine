@@ -1608,6 +1608,8 @@ enum class ECustomizableObjectVersions : int32
 
 	FixMeshReusalDueToLayouts,
 
+	IncorrectBonePoseMerging,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

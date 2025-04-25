@@ -480,7 +480,9 @@ namespace mu
 
 			inline bool operator==(const FBonePose& Other) const
 			{
-				return BoneUsageFlags == Other.BoneUsageFlags && BoneId == Other.BoneId;
+				return BoneUsageFlags == Other.BoneUsageFlags &&
+				BoneId == Other.BoneId &&
+				BoneTransform.Equals(Other.BoneTransform);
 			}
 		};
 
