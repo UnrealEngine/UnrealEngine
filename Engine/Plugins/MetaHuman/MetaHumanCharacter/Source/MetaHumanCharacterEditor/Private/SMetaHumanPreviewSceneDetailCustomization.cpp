@@ -29,7 +29,7 @@ void FMetaHumanPreviewSceneCustomization::CustomizeDetails(IDetailLayoutBuilder&
 				return false;
 			});
 
-		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("Animation");
+		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("Animation", FText::GetEmpty(), ECategoryPriority::Default);
 		TSharedPtr<IPropertyHandle> AnimationControllerHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, AnimationController));
 		Category.AddProperty(AnimationControllerHandle).IsEnabled(IsEnabled);
 	}

@@ -1163,7 +1163,7 @@ bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaH
 	// This is a restriction at the moment since the assembly expects the animated maps which become available once high rez textures are downloaded
 	if (!InCharacter->HasHighResolutionTextures())
 	{
-		OutErrorMessage = LOCTEXT("BuildDisabled_NoHighResolutionTextures", "Character has not valid textures for assembly.");
+		OutErrorMessage = LOCTEXT("BuildDisabled_NoHighResolutionTextures", "The Character is missing textures, use Download Texture Sources to create them before assembling");
 		return false;
 	}
 
