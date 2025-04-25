@@ -30,7 +30,7 @@ struct FPhysicsAssetEditorDrawState
 	TObjectPtr<UMaterialInstanceDynamic> Material;
 
 	UPROPERTY(transient)
-	FColor Color;
+	FColor Color = FColor::Black;
 };
 
 
