@@ -2344,7 +2344,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				for (UMetasoundEditorGraphNode* EditorNode : IdNodePair.Value.EditorNodes)
 				{
-					SynchronizeNodePins(*EditorNode, IdNodePair.Value.Node);
+					const bool bNodeDirtied = SynchronizeNodePins(*EditorNode, IdNodePair.Value.Node);
+					if (bNodeDirtied)
+					{
+						if (TSharedPtr<FEditor> MetaSoundEditor = FGraphBuilder::GetEditorForMetasound(MetaSoundObject))
+						{
+							if (TSharedPtr<SGraphEditor> GraphEditor = MetaSoundEditor->GetGraphEditor())
+							{
+								GraphEditor->RefreshNode(*EditorNode);
+							}
+						}
+					}
 				}
 			}
 		}

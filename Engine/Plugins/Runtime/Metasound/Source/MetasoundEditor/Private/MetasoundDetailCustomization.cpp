@@ -404,6 +404,13 @@ namespace Metasound::Editor
 
 					EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 					Builder->AddGraphPage(FName(*NameToAdd.Get()), bDuplicateLastGraph, bSetAsBuildGraph, Result);
+
+					IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSound(), /*bFocusIfOpen=*/false);
+					FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor);
+					if (MetaSoundEditor)
+					{
+						MetaSoundEditor->RefreshDetails();
+					}
 				}
 			})
 			.Content()
@@ -498,6 +505,12 @@ namespace Metasound::Editor
 					{
 						constexpr bool bOpenEditor = false; // Already focused by user action
 						UMetaSoundEditorSubsystem::GetConstChecked().SetFocusedPage(*Builder.Get(), PageID, bOpenEditor);
+						IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSound(), /*bFocusIfOpen=*/false);
+						FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor);
+						if (MetaSoundEditor)
+						{
+							MetaSoundEditor->RefreshDetails();
+						}
 						BuildPageName = InName;
 					}),
 					TAttribute<FText>::Create([this, InName]()
