@@ -352,7 +352,7 @@ protected:
 	ACTORMODIFIERCORE_API bool RemoveExtension(const FName& InExtensionType);
 
 	/** Logs modifier message if in profiling mode or forced */
-	void LogModifier(const FString& InLog, bool bInForce = false) const;
+	void LogModifier(const FString& InLog, bool bInForce = false, EActorModifierCoreStatus InType = EActorModifierCoreStatus::Success) const;
 
 	void DeferInitializeModifier();
 

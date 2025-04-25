@@ -563,23 +563,24 @@ void UAvaBooleanModifier::UpdateMaskVisibility()
 {
 	if (AActor* ActorModified = GetModifiedActor())
 	{
-		UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(true);
-
-		if (Mode != EAvaBooleanMode::None)
+		if (UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(true))
 		{
-			// Save state
-			if (IsModifierEnabled())
+			if (Mode != EAvaBooleanMode::None)
 			{
-				VisibilityShared->SaveActorState(this, ActorModified);
-				VisibilityShared->SetActorVisibility(this, ActorModified, true, false, EActorModifierVisibilityActor::Game);
-				return;
+				// Save state
+				if (IsModifierEnabled())
+				{
+					VisibilityShared->SaveActorState(this, ActorModified);
+					VisibilityShared->SetActorVisibility(this, ActorModified, true, false, EActorModifierVisibilityActor::Game);
+					return;
+				}
 			}
-		}
 
-		// Restore state
-		if (VisibilityShared->IsActorStateSaved(this, ActorModified))
-		{
-			VisibilityShared->RestoreActorState(this, ActorModified);
+			// Restore state
+			if (VisibilityShared->IsActorStateSaved(this, ActorModified))
+			{
+				VisibilityShared->RestoreActorState(this, ActorModified);
+			}
 		}
 	}
 }

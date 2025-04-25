@@ -458,7 +458,7 @@ struct FActorModifierCoreExecutionTask
 	void Restore();
 	
 	/** Build the execution chain of dirty modifiers and execute, first -> last */
-	void Apply(TConstArrayView<TObjectPtr<UActorModifierCoreBase>> InModifiers, UActorModifierCoreStack* InStack);
+	void Apply(TConstArrayView<UActorModifierCoreBase*> InModifiers, UActorModifierCoreStack* InStack);
 
 	void Next();
 	void Fail();
@@ -470,7 +470,7 @@ struct FActorModifierCoreExecutionTask
 	void RemoveModifier(UActorModifierCoreBase& InModifier);
 
 private:
-	void BuildExecutionChain(TConstArrayView<TObjectPtr<UActorModifierCoreBase>> InModifiers, UActorModifierCoreStack* InStack);
+	void BuildExecutionChain(TConstArrayView<UActorModifierCoreBase*> InModifiers, UActorModifierCoreStack* InStack);
 	void ExecuteCurrentModifier();
 
 	UPROPERTY()

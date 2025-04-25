@@ -72,6 +72,11 @@ void UAvaHideEmptyModifier::Apply()
 	}
 
 	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(true);
+	if (!VisibilityShared)
+	{
+		Fail(LOCTEXT("InvalidSharedObject", "Invalid modifier shared object retrieved"));
+		return;
+	}
 
 	if (Text3DComponent->GetText().IsEmpty())
 	{

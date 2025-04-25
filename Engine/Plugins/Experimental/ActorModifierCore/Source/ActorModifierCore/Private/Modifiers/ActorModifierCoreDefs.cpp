@@ -364,7 +364,7 @@ void FActorModifierCoreExecutionTask::Restore()
 	Modifiers.Empty();
 }
 
-void FActorModifierCoreExecutionTask::Apply(TConstArrayView<TObjectPtr<UActorModifierCoreBase>> InModifiers, UActorModifierCoreStack* InStack)
+void FActorModifierCoreExecutionTask::Apply(TConstArrayView<UActorModifierCoreBase*> InModifiers, UActorModifierCoreStack* InStack)
 {
 	check(Modifiers.IsEmpty() && CurrentIndex == INDEX_NONE)
 
@@ -454,7 +454,7 @@ void FActorModifierCoreExecutionTask::RemoveModifier(UActorModifierCoreBase& InM
 	Modifiers.Remove(&InModifier);
 }
 
-void FActorModifierCoreExecutionTask::BuildExecutionChain(TConstArrayView<TObjectPtr<UActorModifierCoreBase>> InModifiers, UActorModifierCoreStack* InStack)
+void FActorModifierCoreExecutionTask::BuildExecutionChain(TConstArrayView<UActorModifierCoreBase*> InModifiers, UActorModifierCoreStack* InStack)
 {
 	ModifierStack = InStack;
 	Modifiers = InModifiers;

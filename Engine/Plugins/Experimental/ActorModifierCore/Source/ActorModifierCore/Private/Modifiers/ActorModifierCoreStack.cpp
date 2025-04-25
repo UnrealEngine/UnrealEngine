@@ -1622,7 +1622,7 @@ void UActorModifierCoreStack::Apply()
 	// restore original state before dirty modifiers
 	RestorePreState();
 
-	ExecutionTask.Apply(Modifiers, this);
+	ExecutionTask.Apply(GetModifiers(), this);
 }
 
 void UActorModifierCoreStack::OnModifierRemoved(EActorModifierCoreDisableReason InReason)

@@ -27,8 +27,15 @@ void UAvaVisibilityModifier::Apply()
 		return;
 	}
 
+	constexpr bool bCreate = true;
+	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(bCreate);
+	if (!VisibilityShared)
+	{
+		Fail(LOCTEXT("InvalidSharedObject", "Invalid modifier shared object retrieved"));
+		return;
+	}
+
 	const TArray<TWeakObjectPtr<AActor>> AttachedActors = SceneExtension->GetDirectChildrenActor(ModifyActor);
-	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(true);
 
 #if WITH_EDITOR
 	const bool bHiddenInEditor = ModifyActor->IsTemporarilyHiddenInEditor(/** IncludeParent */false);

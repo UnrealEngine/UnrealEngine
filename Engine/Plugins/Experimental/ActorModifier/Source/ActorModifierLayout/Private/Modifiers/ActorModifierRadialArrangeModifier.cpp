@@ -247,8 +247,15 @@ void UActorModifierRadialArrangeModifier::Apply()
 		return FVector(ChildRadius * SlotCos, ChildRadius * SlotSin, 0);
 	};
 
-	UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(true);
-	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(true);
+	constexpr bool bCreate = true;
+	UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(bCreate);
+	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(bCreate);
+
+	if (!LayoutShared || !VisibilityShared)
+	{
+		Fail(LOCTEXT("InvalidSharedObject", "Invalid modifier shared object retrieved"));
+		return;
+	}
 
 	TSet<TWeakObjectPtr<AActor>> NewChildrenActorsWeak;
 	for (int32 ChildIndex = 0; ChildIndex < AttachedActorCount; ++ChildIndex)

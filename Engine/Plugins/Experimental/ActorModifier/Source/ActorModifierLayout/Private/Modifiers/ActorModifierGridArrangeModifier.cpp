@@ -124,8 +124,15 @@ void UActorModifierGridArrangeModifier::Apply()
 	auto GetReversedGridX = [this, GetGridX](const int32 ChildIndex) { return (Count.X - 1) - GetGridX(ChildIndex); };
 	auto GetReversedGridY = [this, GetGridY](const int32 ChildIndex) { return (Count.Y - 1) - GetGridY(ChildIndex); };
 
-	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(true);
-	UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(true);
+	constexpr bool bCreate = true;
+	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(bCreate);
+	UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(bCreate);
+
+	if (!VisibilityShared || !LayoutShared)
+	{
+		Fail(LOCTEXT("InvalidSharedObject", "Invalid modifier shared object retrieved"));
+		return;
+	}
 
 	TSet<TWeakObjectPtr<AActor>> NewChildrenActorsWeak;
 	for (int32 ChildIndex = 0; ChildIndex < AttachedActorCount; ++ChildIndex)

@@ -13,24 +13,31 @@ DEFINE_LOG_CATEGORY_STATIC(LogActorModifierCoreBase, Log, All);
 
 UActorModifierCoreSharedObject* UActorModifierCoreBase::GetShared(TSubclassOf<UActorModifierCoreSharedObject> InClass, bool bInCreateIfNone) const
 {
+	UActorModifierCoreSharedObject* SharedObject = nullptr;
+
 	if (!InClass.Get())
 	{
-		return nullptr;
+		return SharedObject;
 	}
 
 	const AActor* ActorModified = GetModifiedActor();
 	if (!ActorModified)
 	{
-		return nullptr;
+		return SharedObject;
 	}
 
 	if (const UActorModifierCoreSubsystem* Subsystem = UActorModifierCoreSubsystem::Get())
 	{
 		ULevel* Level = ActorModified->GetLevel();
-		return Subsystem->GetModifierSharedObject(Level, InClass, bInCreateIfNone);
+		SharedObject = Subsystem->GetModifierSharedObject(Level, InClass, bInCreateIfNone);
 	}
 
-	return nullptr;
+	if (bInCreateIfNone && !SharedObject)
+	{
+		LogModifier(FString::Printf(TEXT("Failed to create and retrieve the specific shared object : %s"), *InClass.Get()->GetName()), /** Force */true, EActorModifierCoreStatus::Error);
+	}
+
+	return SharedObject;
 }
 
 void UActorModifierCoreBase::Apply()
@@ -605,7 +612,7 @@ bool UActorModifierCoreBase::RemoveExtension(const FName& InExtensionType)
 	return false;
 }
 
-void UActorModifierCoreBase::LogModifier(const FString& InLog, bool bInForce) const
+void UActorModifierCoreBase::LogModifier(const FString& InLog, bool bInForce, EActorModifierCoreStatus InType) const
 {
 	if (IsModifierProfiling() || bInForce)
 	{
@@ -613,7 +620,18 @@ void UActorModifierCoreBase::LogModifier(const FString& InLog, bool bInForce) co
 		const FString ModifierLabel = GetModifierName().ToString();
 		const FString ClassLabel = GetClass()->GetName();
 
-		UE_LOG(LogActorModifierCoreBase, Log, TEXT("[%s][%s][%s] %s"), *ActorLabel, *ClassLabel, *ModifierLabel, *InLog);
+		switch (InType)
+		{
+		case EActorModifierCoreStatus::Success:
+			UE_LOG(LogActorModifierCoreBase, Log, TEXT("[%s][%s][%s] %s"), *ActorLabel, *ClassLabel, *ModifierLabel, *InLog);
+			break;
+		case EActorModifierCoreStatus::Warning:
+			UE_LOG(LogActorModifierCoreBase, Warning, TEXT("[%s][%s][%s] %s"), *ActorLabel, *ClassLabel, *ModifierLabel, *InLog);
+			break;
+		case EActorModifierCoreStatus::Error:
+			UE_LOG(LogActorModifierCoreBase, Error, TEXT("[%s][%s][%s] %s"), *ActorLabel, *ClassLabel, *ModifierLabel, *InLog);
+			break;
+		}
 	}
 }
 

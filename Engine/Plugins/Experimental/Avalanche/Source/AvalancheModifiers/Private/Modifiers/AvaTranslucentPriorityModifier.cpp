@@ -88,38 +88,40 @@ void UAvaTranslucentPriorityModifier::SavePreState()
 {
 	Super::SavePreState();
 
-	UAvaTranslucentPriorityModifierShared* SharedObject = GetShared<UAvaTranslucentPriorityModifierShared>(true);
+	constexpr bool bCreate = true;
+	if (UAvaTranslucentPriorityModifierShared* SharedObject = GetShared<UAvaTranslucentPriorityModifierShared>(bCreate))
+	{
+		AActor* ActorModified = GetModifiedActor();
 
-	AActor* ActorModified = GetModifiedActor();
-
-	ChildrenActorsWeak.Reset();
-	PrimitiveComponentsWeak.Reset();
-	ForEachComponent<UPrimitiveComponent>([this, &SharedObject, &ActorModified](UPrimitiveComponent* InComponent)->bool
-		{
-			// Component is already linked to a modifier
-			if (const UAvaTranslucentPriorityModifier* ModifierContext = SharedObject->FindModifierContext(InComponent))
+		ChildrenActorsWeak.Reset();
+		PrimitiveComponentsWeak.Reset();
+		ForEachComponent<UPrimitiveComponent>([this, &SharedObject, &ActorModified](UPrimitiveComponent* InComponent)->bool
 			{
-				const AActor* ModifierActor = ModifierContext->GetModifiedActor();
-
-				// Skip if a translucent priority modifier is attached on the component owner since it has priority over us
-				// or if the modifier handles children and is attached to the current owning actor
-				if (ModifierContext != this
-					&& (ModifierActor == InComponent->GetOwner()
-					|| (ModifierContext->bIncludeChildren && ModifierActor->IsAttachedTo(ActorModified))))
+				// Component is already linked to a modifier
+				if (const UAvaTranslucentPriorityModifier* ModifierContext = SharedObject->FindModifierContext(InComponent))
 				{
-					return true;
+					const AActor* ModifierActor = ModifierContext->GetModifiedActor();
+
+					// Skip if a translucent priority modifier is attached on the component owner since it has priority over us
+					// or if the modifier handles children and is attached to the current owning actor
+					if (ModifierContext != this
+						&& (ModifierActor == InComponent->GetOwner()
+						|| (ModifierContext->bIncludeChildren && ModifierActor->IsAttachedTo(ActorModified))))
+					{
+						return true;
+					}
 				}
+
+				PrimitiveComponentsWeak.Add(InComponent);
+				ChildrenActorsWeak.Add(InComponent->GetOwner());
+
+				return true;
 			}
+			, EActorModifierCoreComponentType::All
+			, bIncludeChildren ? EActorModifierCoreLookup::SelfAndAllChildren : EActorModifierCoreLookup::Self);
 
-			PrimitiveComponentsWeak.Add(InComponent);
-			ChildrenActorsWeak.Add(InComponent->GetOwner());
-
-			return true;
-		}
-		, EActorModifierCoreComponentType::All
-		, bIncludeChildren ? EActorModifierCoreLookup::SelfAndAllChildren : EActorModifierCoreLookup::Self);
-
-	SharedObject->SetComponentsState(this, PrimitiveComponentsWeak);
+		SharedObject->SetComponentsState(this, PrimitiveComponentsWeak);
+	}
 
 	if (FActorModifierTransformUpdateExtension* TransformExtension = GetExtension<FActorModifierTransformUpdateExtension>())
 	{

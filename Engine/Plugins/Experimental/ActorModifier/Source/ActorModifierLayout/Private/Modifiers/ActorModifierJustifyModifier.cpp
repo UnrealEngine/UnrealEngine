@@ -68,7 +68,14 @@ void UActorModifierJustifyModifier::Apply()
 	const FVector ConstraintVector = GetConstraintVector(BoundsCenter, ActorModified->GetActorLocation());
 	const FVector ChildLocationOffset = ConstraintVector + AlignmentOffset - AnchorOffsetVector;
 
-	UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(true);
+	constexpr bool bCreate = true;
+	UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(bCreate);
+
+	if (!LayoutShared)
+	{
+		Fail(LOCTEXT("InvalidSharedObject", "Invalid modifier shared object retrieved"));
+		return;
+	}
 
 	// unregister children transform update callbacks, we don't want them firing while the modifier is updating
 	if (FActorModifierTransformUpdateExtension* TransformExtension = GetExtension<FActorModifierTransformUpdateExtension>())
