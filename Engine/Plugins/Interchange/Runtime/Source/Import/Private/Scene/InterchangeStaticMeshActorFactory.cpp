@@ -160,16 +160,36 @@ void UInterchangeStaticMeshActorFactory::SetupObject_GameThread(const FSetupObje
 void UInterchangeStaticMeshActorFactory::ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
 {
 	Super::ExecuteResetObjectProperties(BaseNodeContainer, FactoryNode, ImportedObject);
-	if (AActor* SpawnedActor = Cast<AActor>(ImportedObject))
+	if (AStaticMeshActor* StaticMeshActor = Cast<AStaticMeshActor>(ImportedObject))
 	{
 		if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(FactoryNode))
 		{
-			if (UMeshComponent* MeshComponent = Cast<UMeshComponent>(SpawnedActor->GetRootComponent()))
+			if (UStaticMeshComponent* StaticMeshComponent = StaticMeshActor->GetStaticMeshComponent())
 			{
 				using namespace UE::Interchange;
-				
-				MeshComponent->EmptyOverrideMaterials();
-				ActorHelper::ApplySlotMaterialDependencies(*BaseNodeContainer, *MeshActorFactoryNode, *MeshComponent);
+				FString InstancedAssetFactoryNodeUid;
+				if (MeshActorFactoryNode->GetCustomInstancedAssetFactoryNodeUid(InstancedAssetFactoryNodeUid))
+				{
+					if (const UInterchangeFactoryBaseNode* MeshNode = Cast<UInterchangeFactoryBaseNode>(BaseNodeContainer->GetNode(InstancedAssetFactoryNodeUid)))
+					{
+						FSoftObjectPath ReferenceObject;
+						MeshNode->GetCustomReferenceObject(ReferenceObject);
+						if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(ReferenceObject.TryLoad()))
+						{
+							if (StaticMesh != StaticMeshComponent->GetStaticMesh())
+							{
+								StaticMeshComponent->SetStaticMesh(StaticMesh);
+							}
+						}
+					}
+					else
+					{
+						// TODO: Warn that new mesh has not been applied
+					}
+				}
+
+				StaticMeshComponent->EmptyOverrideMaterials();
+				ActorHelper::ApplySlotMaterialDependencies(*BaseNodeContainer, *MeshActorFactoryNode, *StaticMeshComponent);
 			}
 		}
 	}

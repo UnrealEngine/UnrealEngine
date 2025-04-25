@@ -336,6 +336,8 @@ void UInterchangeFactoryBaseNode::RestoreAllCustomAttributeDelegates()
 		AttributesAppliedThroughDelegatesKeySet.Add(Key);
 	}
 
+	// The same attributes would be set again when the actual reset happens.
+	AttributesAppliedThroughDelegates.RemoveAllItems();
 	OnRestoreAllCustomAttributeDelegates();
 }
 

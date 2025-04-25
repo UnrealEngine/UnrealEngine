@@ -13,6 +13,16 @@ UInterchangeMeshActorFactoryNode::UInterchangeMeshActorFactoryNode()
 	SlotMaterialDependencies.Initialize(Attributes.ToSharedRef(), TEXT("__SlotMaterialDependencies__"));
 }
 
+bool UInterchangeMeshActorFactoryNode::SetCustomInstancedAssetFactoryNodeUid(const FString& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(InstancedAssetFactoryNodeUid, FString);
+}
+
+bool UInterchangeMeshActorFactoryNode::GetCustomInstancedAssetFactoryNodeUid(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(InstancedAssetFactoryNodeUid, FString);
+}
+
 void UInterchangeMeshActorFactoryNode::GetSlotMaterialDependencies(TMap<FString, FString>& OutMaterialDependencies) const
 {
 	OutMaterialDependencies = SlotMaterialDependencies.ToMap();

@@ -25,8 +25,6 @@ class UInterchangeLevelAssetUserData : public UAssetUserData
 	GENERATED_BODY()
 
 public:
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Interchange User Data", meta = (ScriptName = "SceneImportPaths", DisplayName = "Scene Import Paths"))
 	TArray<FSoftObjectPath> SceneImportPaths;
-#endif
 };

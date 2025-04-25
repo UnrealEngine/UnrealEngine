@@ -29,6 +29,14 @@ public:
 		}
 	}
 
+	/** Set the resolved asset factory node. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API bool SetCustomInstancedAssetFactoryNodeUid(const FString& AttributeValue);
+
+	/** Get the resolved asset factory node. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API bool GetCustomInstancedAssetFactoryNodeUid(FString& AttributeValue) const;
+
 	/**
 	 * Retrieve the correspondence table between slot names and assigned materials for this object.
 	 */
@@ -77,6 +85,9 @@ public:
 
 private:
 	UE::Interchange::TMapAttributeHelper<FString, FString> SlotMaterialDependencies;
+
+	//A factory node can reference an asset on top of base asset:
+	const UE::Interchange::FAttributeKey Macro_CustomInstancedAssetFactoryNodeUidKey = UE::Interchange::FAttributeKey(TEXT("InstancedAssetFactoryNodeUid"));
 
 	//A scene node can reference an animation asset on top of base asset:
 	const UE::Interchange::FAttributeKey Macro_CustomAnimationAssetUidToPlayKey = UE::Interchange::FAttributeKey(TEXT("AnimationAssetUidToPlay"));

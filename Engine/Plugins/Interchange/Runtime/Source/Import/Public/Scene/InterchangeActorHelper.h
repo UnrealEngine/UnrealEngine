@@ -4,11 +4,17 @@
 
 #include "InterchangeFactoryBase.h"
 
-class UInterchangeFactoryBaseNode;
-class UInterchangeBaseNodeContainer;
+class AActor;
+
 class UInterchangeActorFactoryNode;
+class UInterchangeAssetUserData;
+class UInterchangeBaseNodeContainer;
+class UInterchangeFactoryBaseNode;
 class UInterchangeMeshActorFactoryNode;
+class UInterchangeSceneImportAsset;
+
 class UMeshComponent;
+class UWorld;
 
 namespace UE::Interchange::ActorHelper
 {
@@ -38,4 +44,14 @@ namespace UE::Interchange::ActorHelper
 	 * Reimport policies will be applied if applicable
 	 */
 	INTERCHANGEIMPORT_API void ApplyAllCustomAttributes(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams, UObject& ObjectToUpdate);
+
+	/**
+	 * Adds metadata to Actor via UInterchangeAssetUserData
+	 */
+	INTERCHANGEIMPORT_API void AddInterchangeAssetUserDataToActor(AActor* Actor, const UInterchangeSceneImportAsset* SceneImportAsset, const UInterchangeFactoryBaseNode* FactoryNode);
+
+	/**
+	 * Adds metadata to Actor via UInterchangeAssetUserData
+	 */
+	INTERCHANGEIMPORT_API void AddInterchangeLevelAssetUserDataToWorld(UWorld* World, const UInterchangeSceneImportAsset* SceneImportAsset);
 }

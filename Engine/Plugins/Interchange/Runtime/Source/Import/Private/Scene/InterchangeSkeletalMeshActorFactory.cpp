@@ -46,7 +46,45 @@ UObject* UInterchangeSkeletalMeshActorFactory::ProcessActor(AActor& SpawnedActor
 	}
 
 	return nullptr;
-};
+}
+
+void UInterchangeSkeletalMeshActorFactory::ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
+{
+	Super::ExecuteResetObjectProperties(BaseNodeContainer, FactoryNode, ImportedObject);
+	if (ASkeletalMeshActor* SkeletalMeshActor = Cast<ASkeletalMeshActor>(ImportedObject))
+	{
+		if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(FactoryNode))
+		{
+			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(SkeletalMeshActor->GetSkeletalMeshComponent()))
+			{
+				using namespace UE::Interchange;
+				FString InstancedAssetFactoryNodeUid;
+				if (MeshActorFactoryNode->GetCustomInstancedAssetFactoryNodeUid(InstancedAssetFactoryNodeUid))
+				{
+					if (const UInterchangeFactoryBaseNode* MeshNode = Cast<UInterchangeFactoryBaseNode>(BaseNodeContainer->GetNode(InstancedAssetFactoryNodeUid)))
+					{
+						FSoftObjectPath ReferenceObject;
+						MeshNode->GetCustomReferenceObject(ReferenceObject);
+						if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ReferenceObject.TryLoad()))
+						{
+							if (SkeletalMesh != SkeletalMeshComponent->GetSkeletalMeshAsset())
+							{
+								SkeletalMeshComponent->SetSkeletalMeshAsset(SkeletalMesh);
+							}
+						}
+					}
+					else
+					{
+						// TODO: Warn that new mesh has not been applied
+					}
+				}
+
+				SkeletalMeshComponent->EmptyOverrideMaterials();
+				ActorHelper::ApplySlotMaterialDependencies(*BaseNodeContainer, *MeshActorFactoryNode, *SkeletalMeshComponent);
+			}
+		}
+	}
+}
 
 UClass* UInterchangeSkeletalMeshActorFactory::GetFactoryClass() const
 {
@@ -68,7 +106,7 @@ void UInterchangeSkeletalMeshActorFactory::SetupObject_GameThread(const FSetupOb
 				SkeletalMeshFactoryNode->GetCustomReferenceObject(ReferenceObject);
 				if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ReferenceObject.TryLoad()))
 				{
-					SkeletalMeshComponent->SetSkeletalMesh(SkeletalMesh);
+					SkeletalMeshComponent->SetSkeletalMeshAsset(SkeletalMesh);
 
 					if (const UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(Arguments.FactoryNode))
 					{

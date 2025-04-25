@@ -36,6 +36,7 @@
 #include "InterchangeVolumeNode.h"
 #include "Nodes/InterchangeSourceNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
+#include "Scene/InterchangeActorHelper.h"
 #include "Volume/InterchangeVolumeDefinitions.h"
 
 #include "Animation/SkeletalMeshActor.h"
@@ -848,6 +849,15 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 			}
 
 			MeshActorFactoryNode->AddFactoryDependencyUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshNode->GetUniqueID()));
+			if (!bSkeletal)
+			{
+				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshNode->GetUniqueID()));
+			}
+			else
+			{
+				// Directly points to the SkeletalMeshActorFactory that holds reference to SkeletalMesh Asset in the CustomReferencedObject.
+				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(TargetNodeUids[0]);
+			}
 
 			FTransform GeometricTransform;
 			if (SceneNode->GetCustomGeometricTransform(GeometricTransform))
@@ -1123,11 +1133,10 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 			if (FString* FoundUid = SlotNameToMaterialPath.Find(UE::Interchange::Volume::VolumetricMaterial))
 			{
 				MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(*FoundUid);
-			}
-
-			if (!MaterialFactoryNodeUid.IsEmpty())
-			{
-				FactoryNode->SetCustomVolumetricMaterialUid(MaterialFactoryNodeUid);
+				if (!MaterialFactoryNodeUid.IsEmpty())
+				{
+					FactoryNode->SetCustomVolumetricMaterialUid(MaterialFactoryNodeUid);
+				}
 			}
 		}
 	}
@@ -1220,7 +1229,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostImportPipeline(const UIntercha
 			if (SceneHierarchyType == EInterchangeSceneHierarchyType::CreateLevelActors)
 			{
 				InBaseNodeContainer->IterateNodesOfType<UInterchangeActorFactoryNode>(
-					[&SceneImportAssetPath](const FString& NodeUid, UInterchangeActorFactoryNode* FactoryNode)
+					[&SceneImportAssetPath, &SceneImportAsset](const FString& NodeUid, UInterchangeActorFactoryNode* FactoryNode)
 					{
 						FSoftObjectPath ObjectPath;
 						if (FactoryNode->GetCustomReferenceObject(ObjectPath))
@@ -1229,12 +1238,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostImportPipeline(const UIntercha
 							{
 								if (UWorld* World = ReferencedObject->GetWorld())
 								{
-									if (USceneComponent* RootComponent = ReferencedObject->GetRootComponent())
-									{
-										UInterchangeAssetUserData* AssetUserData = NewObject<UInterchangeAssetUserData>(ReferencedObject);
-										AssetUserData->MetaData.Add(UE::Interchange::InterchangeReset::Constants::SceneImportAssetPathKey, SceneImportAssetPath.ToString());
-										RootComponent->AddAssetUserData(AssetUserData);
-									}
+									UE::Interchange::ActorHelper::AddInterchangeAssetUserDataToActor(ReferencedObject, SceneImportAsset, FactoryNode);
 								}
 							}
 						}
@@ -1244,7 +1248,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostImportPipeline(const UIntercha
 			else
 			{
 				InBaseNodeContainer->IterateNodesOfType<UInterchangeLevelFactoryNode>(
-					[&SceneImportAssetPath](const FString& NodeUid, UInterchangeLevelFactoryNode* FactoryNode)
+					[&SceneImportAssetPath, &SceneImportAsset](const FString& NodeUid, UInterchangeLevelFactoryNode* FactoryNode)
 					{
 						bool bWasLevelCreatedForImport = false;
 						if (FactoryNode->GetCustomShouldCreateLevel(bWasLevelCreatedForImport) && bWasLevelCreatedForImport)
@@ -1254,12 +1258,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostImportPipeline(const UIntercha
 							{
 								if (UWorld* World = Cast<UWorld>(ObjectPath.TryLoad()))
 								{
-									if (AWorldSettings* WorldSettings = World->GetWorldSettings())
-									{
-										UInterchangeLevelAssetUserData* AssetUserData = NewObject<UInterchangeLevelAssetUserData>(World);
-										AssetUserData->SceneImportPaths.Add(SceneImportAssetPath);
-										WorldSettings->AddAssetUserData(AssetUserData);
-									}
+									UE::Interchange::ActorHelper::AddInterchangeLevelAssetUserDataToWorld(World, SceneImportAsset);
 								}
 							}
 						}
@@ -1411,14 +1410,9 @@ void UInterchangeGenericLevelPipeline::ExecutePostBroadcastPipeline(const UInter
 				{
 					if (CurrentLevelInstanceActor->GetWorldAsset().Get() == WorldAsset)
 					{
-						if (APackedLevelActor* PackedLevelActor = Cast<APackedLevelActor>(CurrentLevelInstanceActor))
+						CurrentLevelInstanceActor->UpdateLevelInstanceFromWorldAsset();
+						if (!CurrentLevelInstanceActor->IsA<APackedLevelActor>())
 						{
-
-							PackedLevelActor->UpdateLevelInstanceFromWorldAsset();
-						}
-						else
-						{
-							CurrentLevelInstanceActor->UpdateLevelInstanceFromWorldAsset();
 							CurrentLevelInstanceActor->LoadLevelInstance();
 						}
 					}
