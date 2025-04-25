@@ -15,11 +15,24 @@ struct FMassLookAtRequestHandle
 {
 	GENERATED_BODY()
 
+	FMassLookAtRequestHandle() = default;
+
+	FMassLookAtRequestHandle(const FMassEntityHandle& Request, const FMassEntityHandle& Target, const bool bTargetEntityOwnedByRequest)
+		: Request(Request)
+		, Target(Target)
+		, bTargetEntityOwnedByRequest(bTargetEntityOwnedByRequest)
+	{
+	}
+
 	UPROPERTY()
 	FMassEntityHandle Request;
 
 	UPROPERTY()
 	FMassEntityHandle Target;
+
+	/** Indicates if the target entity was created for the request and must be destroyed when deleting the request (e.g. CreateLookAtPositionRequest) */
+	UPROPERTY()
+	bool bTargetEntityOwnedByRequest = false;
 };
 
 /**

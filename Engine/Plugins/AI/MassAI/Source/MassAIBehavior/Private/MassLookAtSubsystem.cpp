@@ -289,7 +289,7 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtPositionRequest(
 
 	UE::Mass::LookAt::Private::FlushCommands(EntityManager, CommandBuffer);
 
-	return FMassLookAtRequestHandle{RequestEntity, TargetEntity};
+	return FMassLookAtRequestHandle{RequestEntity, TargetEntity, /*bTargetEntityOwnedByRequest*/true};
 }
 
 FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtActorRequest(
@@ -366,7 +366,7 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtActorRequest(
 
 	UE::Mass::LookAt::Private::FlushCommands(EntityManager, CommandBuffer);
 
-	return FMassLookAtRequestHandle{RequestEntity, TargetEntity};
+	return FMassLookAtRequestHandle{RequestEntity, TargetEntity, /*bTargetEntityOwnedByRequest*/false};
 }
 
 void UMassLookAtSubsystem::DeleteRequest(const FMassLookAtRequestHandle RequestHandle) const
@@ -397,7 +397,14 @@ void UMassLookAtSubsystem::DeleteRequest(const FMassLookAtRequestHandle RequestH
 	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
 	CommandBuffer->PushCommand<FMassDeferredDestroyCommand>([RequestHandle](FMassEntityManager& InEntityManager)
 		{
-			InEntityManager.BatchDestroyEntities({ RequestHandle.Request, RequestHandle.Target });
+			if (RequestHandle.bTargetEntityOwnedByRequest)
+			{
+				InEntityManager.BatchDestroyEntities({ RequestHandle.Request, RequestHandle.Target });
+			}
+			else
+			{
+				InEntityManager.DestroyEntity(RequestHandle.Request);
+			}
 		});
 
 	UE::Mass::LookAt::Private::FlushCommands(EntitySubsystem->GetMutableEntityManager(), CommandBuffer);
