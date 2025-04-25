@@ -221,7 +221,9 @@ void UMorphTargetVertexSculptTool::UpdateCacheIfNeeded()
 	
 	if (FSkeletalMeshOperations::GetMorphTargetDeltasFromPosedMesh(SculptMeshDescription, *RefMeshDescription, RefComponentSpaceTransforms, NonDeformedMesh, ComponentSpaceTransforms, NAME_None, MorphTargetWeights))
 	{
-		for (FVertexID VertexID : NonDeformedMesh.Vertices().GetElementIDs())
+		// Worth noting that the sculpt mesh description can have more verts due to the initial construction of the dynamic mesh by the tool target when
+		// the mesh has non-manifold structure, which is why we want to iterate over the RefMeshDescription
+		for (FVertexID VertexID : RefMeshDescription->Vertices().GetElementIDs())
 		{
 			FVector3f Delta = NonDeformedMesh.GetVertexPosition(VertexID) - RefMeshDescription->GetVertexPosition(VertexID);
 			Delta /= EditorToolProperties->MorphTargetWeight;
