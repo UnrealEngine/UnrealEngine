@@ -117,7 +117,7 @@ static void Writer_RetireSharedBufferImpl()
 	if (auto SendSize = UPTRINT(GTailBuffer) - UPTRINT(Data) - GTailBuffer->Final)
 	{
 #if TRACE_PRIVATE_STATISTICS
-		GTraceStatistics.BytesTraced += SendSize;
+		AtomicAddRelaxed(&GTraceStatistics.BytesTraced, (uint64)SendSize);
 #endif
 
 		Writer_CacheData(Data, uint32(SendSize));
