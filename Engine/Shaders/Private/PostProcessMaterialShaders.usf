@@ -90,6 +90,16 @@ SamplerState PathTracingPostProcessInput_3_Sampler;
 SamplerState PathTracingPostProcessInput_4_Sampler;
 #endif
 
+#if PATH_TRACING_POST_PROCESS_MATERIAL
+// Allow users to customize the behavior of the material for the path tracing with PathTraicngQualitySwitch node
+bool GetPathTracingQualitySwitch() { return true;  }
+bool GetPathTracingIsShadow() { return false; }
+bool GetPathTracingIsIndirectDiffuse() { return false; }
+bool GetPathTracingIsIndirectSpecular() { return false; }
+bool GetPathTracingIsIndirectVolume() { return false; }
+#endif
+
+
 #include "NeuralPostProcessCommon.usf"
 
 #define EYE_ADAPTATION_LOOSE_PARAMETERS 1

@@ -810,6 +810,13 @@ int GetPathTracingVisualizationMode()
 
 namespace PathTracing
 {
+	bool ShouldCompilePathTracingShadersForProject(EShaderPlatform ShaderPlatform)
+	{
+		return ShouldCompileRayTracingShadersForProject(ShaderPlatform) &&
+			FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(ShaderPlatform) &&
+			CVarPathTracing.GetValueOnAnyThread() != 0;
+	}
+
 	bool UsesDecals(const FSceneViewFamily& ViewFamily)
 	{
 		return ViewFamily.EngineShowFlags.Decals;
@@ -967,13 +974,6 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	}
 }
 
-static bool ShouldCompilePathTracingShadersForProject(EShaderPlatform ShaderPlatform)
-{
-	return ShouldCompileRayTracingShadersForProject(ShaderPlatform) &&
-			FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(ShaderPlatform) &&
-			CVarPathTracing.GetValueOnAnyThread() != 0;
-}
-
 static bool ShouldCompileGPULightmassShadersForProject(EShaderPlatform ShaderPlatform)
 {
 #if WITH_EDITOR
@@ -1076,7 +1076,7 @@ class FPathTracingBuildLightGridCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform) ||
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform) ||
 			   ShouldCompileGPULightmassShadersForProject(Parameters.Platform);
 	}
 
@@ -1276,7 +1276,7 @@ class FPathTracingRG : public FGlobalShader
 				return false;
 			}
 		}
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1379,7 +1379,7 @@ class FPathTracingDebugRG : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1462,7 +1462,7 @@ class FPathTracingInitExtinctionCoefficientRG : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -1493,7 +1493,7 @@ class FPathTracingSwizzleScanlinesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1521,7 +1521,7 @@ class FPathTracingBuildAtmosphereOpticalDepthLUTCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1614,7 +1614,7 @@ class FPathTracingBuildCloudAccelerationMapCS : public FMeshMaterialShader
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
 			Parameters.MaterialParameters.bIsUsedWithVolumetricCloud &&
 			Parameters.MaterialParameters.MaterialDomain == MD_Volume;
 	}
@@ -1653,7 +1653,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
 			ShouldCompileRayTracingCallableShadersForProject(Parameters.Platform) &&
 			Parameters.MaterialParameters.bIsUsedWithVolumetricCloud &&
 			Parameters.MaterialParameters.MaterialDomain == MD_Volume;
@@ -1737,7 +1737,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
 			   ShouldCompileRayTracingCallableShadersForProject(Parameters.Platform);
 	}
 
@@ -1946,7 +1946,7 @@ class FPathTracingBuildAdaptiveErrorTextureCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1974,7 +1974,7 @@ class FPathTracingAdaptiveStartCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -2020,7 +2020,7 @@ public:
 		}
 		else
 		{
-			return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+			return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 		}
 	}
 
@@ -2129,7 +2129,7 @@ class FPathTracingLightingMS : public FMaterialShader
 public:
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
-		return Parameters.MaterialParameters.MaterialDomain == MD_LightFunction && ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+		return Parameters.MaterialParameters.MaterialDomain == MD_LightFunction && PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
 	FPathTracingLightingMS() {}
@@ -2335,7 +2335,7 @@ public:
 				// or the user did not request the extra permutations to be compiled (default)
 				return false;
 			}
-			return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+			return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 		}
 	}
 
@@ -2437,7 +2437,7 @@ class TPathTracingDefaultHitGroup : public FGlobalShader
 		}
 		else
 		{
-			return ShouldCompilePathTracingShadersForProject(Parameters.Platform);
+			return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 		}
 	}
 
@@ -3211,7 +3211,7 @@ void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, co
 
 	const FSceneViewFamily& ViewFamily = *View.Family;
 	if (ViewFamily.EngineShowFlags.PathTracing
-		&& ShouldCompilePathTracingShadersForProject(ViewFamily.GetShaderPlatform()))
+		&& PathTracing::ShouldCompilePathTracingShadersForProject(ViewFamily.GetShaderPlatform()))
 	{
 		if (GetPathTracingVisualizationMode() >= 0)
 		{

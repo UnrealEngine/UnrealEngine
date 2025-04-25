@@ -2135,7 +2135,7 @@ bool GetRayTracingQualitySwitch()
 #endif
 }
 
-#if !PATH_TRACING
+#if !PATH_TRACING && !PATH_TRACING_POST_PROCESS_MATERIAL
 // Default implementations for non-path traced shaders
 // The actual implementations used for the path tracer exist in PathTracingShaderUtils.h to minimize cruft in Common.ush
 bool GetPathTracingQualitySwitch() { return false;  }
