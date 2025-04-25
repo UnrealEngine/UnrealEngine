@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanLocalLiveLinkSource.h"
-#include "MetaHumanLiveLinkSourceTypes.h"
 
 #include "UObject/Package.h"
 

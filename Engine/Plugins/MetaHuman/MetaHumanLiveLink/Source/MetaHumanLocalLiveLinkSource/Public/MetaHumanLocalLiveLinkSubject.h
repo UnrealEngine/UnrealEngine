@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MetaHumanLocalLiveLinkSubjectSettings.h"
-#include "MetaHumanLiveLinkSourceTypes.h"
 
 #include "HAL/Runnable.h"
 #include "ILiveLinkClient.h"
@@ -92,7 +91,7 @@ private:
 	TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> ProcessCompletePipelineData;
 
 	/** Push new static data through Live Link */
-	FMetaHumanLiveLinkSourceStaticData StaticData;
+	FLiveLinkBaseStaticData StaticData;
 	bool PushStaticData();
 
 	/** Push a new frame through Live Link */

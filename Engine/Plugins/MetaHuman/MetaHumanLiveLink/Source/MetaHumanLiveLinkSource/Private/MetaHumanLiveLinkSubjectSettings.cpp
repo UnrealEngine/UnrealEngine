@@ -51,7 +51,7 @@ void UMetaHumanLiveLinkSubjectSettings::PostEditChangeChainProperty(struct FProp
 }
 #endif
 
-bool UMetaHumanLiveLinkSubjectSettings::PreProcess(const FMetaHumanLiveLinkSourceStaticData& InStaticData, FMetaHumanLiveLinkSourceFrameData& InOutFrameData)
+bool UMetaHumanLiveLinkSubjectSettings::PreProcess(const FLiveLinkBaseStaticData& InStaticData, FLiveLinkBaseFrameData& InOutFrameData)
 {
 	bool bOK = true;
 

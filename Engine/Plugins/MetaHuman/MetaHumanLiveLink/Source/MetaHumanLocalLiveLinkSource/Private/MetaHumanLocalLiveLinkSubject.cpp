@@ -9,6 +9,7 @@
 #include "Async/Async.h"
 #include "EngineAnalytics.h"
 #include "Engine/Engine.h"
+#include "Roles/LiveLinkBasicRole.h"
 
 DEFINE_LOG_CATEGORY(LogMetaHumanLocalLiveLinkSubject);
 
@@ -165,7 +166,7 @@ void FMetaHumanLocalLiveLinkSubject::ProcessComplete(TSharedPtr<UE::MetaHuman::P
 
 bool FMetaHumanLocalLiveLinkSubject::PushStaticData()
 {
-	StaticData = FMetaHumanLiveLinkSourceStaticData();
+	StaticData = FLiveLinkBaseStaticData();
 
 	const TMap<FString, float> RawControls = GuiToRawControlsUtils::ConvertGuiToRawControls(TMap<FString, float> {});
 	for (const TPair<FString, float>& RawControl : RawControls)
@@ -184,12 +185,12 @@ bool FMetaHumanLocalLiveLinkSubject::PushStaticData()
 	StaticData.PropertyNames.Add("MHFDSVersion");
 	StaticData.PropertyNames.Add("DisableFaceOverride");
 
-	FLiveLinkStaticDataStruct StaticDataStruct = FLiveLinkStaticDataStruct(FMetaHumanLiveLinkSourceStaticData::StaticStruct());
-	*StaticDataStruct.Cast<FMetaHumanLiveLinkSourceStaticData>() = StaticData;
+	FLiveLinkStaticDataStruct StaticDataStruct = FLiveLinkStaticDataStruct(FLiveLinkBaseStaticData::StaticStruct());
+	*StaticDataStruct.Cast<FLiveLinkBaseStaticData>() = StaticData;
 
 	if (!bStopTask)
 	{
-		LiveLinkClient->PushSubjectStaticData_AnyThread({ SourceGuid, SubjectName }, UMetaHumanLiveLinkSourceRole::StaticClass(), MoveTemp(StaticDataStruct));
+		LiveLinkClient->PushSubjectStaticData_AnyThread({ SourceGuid, SubjectName }, ULiveLinkBasicRole::StaticClass(), MoveTemp(StaticDataStruct));
 	}
 
 	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Display, TEXT("New static data for subject \"%s\""), *SubjectName.ToString());
@@ -199,8 +200,8 @@ bool FMetaHumanLocalLiveLinkSubject::PushStaticData()
 
 bool FMetaHumanLocalLiveLinkSubject::PushFrameData()
 {
-	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FMetaHumanLiveLinkSourceFrameData::StaticStruct());
-	FMetaHumanLiveLinkSourceFrameData& FrameData = *FrameDataStruct.Cast<FMetaHumanLiveLinkSourceFrameData>();
+	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FLiveLinkBaseFrameData::StaticStruct());
+	FLiveLinkBaseFrameData& FrameData = *FrameDataStruct.Cast<FLiveLinkBaseFrameData>();
 
 	for (const TPair<FString, float>& AnimationData : Animation.AnimationData)
 	{

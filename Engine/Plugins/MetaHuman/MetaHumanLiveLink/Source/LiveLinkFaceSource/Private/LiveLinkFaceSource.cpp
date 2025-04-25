@@ -8,8 +8,7 @@
 #include "InterpolationProcessor/LiveLinkBasicFrameInterpolateProcessor.h"
 #include "Sockets.h"
 #include "UObject/Package.h"
-
-#include "MetaHumanLiveLinkSourceTypes.h"
+#include "Roles/LiveLinkBasicRole.h"
 
 #include "LiveLinkFaceSourceSettings.h"
 
@@ -254,7 +253,7 @@ void FLiveLinkFaceSource::OnStreamingStarted(const FLiveLinkFaceControl::FRemote
 		if (!bLiveLinkSubjectExists)
 		{
 			// Create Live Link Subject
-			const TSubclassOf<ULiveLinkRole> Role = UMetaHumanLiveLinkSourceRole::StaticClass();
+			const TSubclassOf<ULiveLinkRole> Role = ULiveLinkBasicRole::StaticClass();
 
 			ULiveLinkFaceSubjectSettings* SubjectSettings = NewObject<ULiveLinkFaceSubjectSettings>(GetTransientPackage(), ULiveLinkFaceSubjectSettings::StaticClass());
 			SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkBasicFrameInterpolationProcessor>(SubjectSettings);
@@ -328,8 +327,8 @@ void FLiveLinkFaceSource::ProcessPacket(const FLiveLinkFacePacket& InPacket)
 	}
 	
 	// Push frame data
-	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FMetaHumanLiveLinkSourceFrameData::StaticStruct());
-	FMetaHumanLiveLinkSourceFrameData& FrameData = *FrameDataStruct.Cast<FMetaHumanLiveLinkSourceFrameData>();
+	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FLiveLinkBaseFrameData::StaticStruct());
+	FLiveLinkBaseFrameData& FrameData = *FrameDataStruct.Cast<FLiveLinkBaseFrameData>();
 	FrameData.MetaData.SceneTime = InPacket.GetQualifiedFrameTime();
 	PopulatePropertyValues(InPacket.GetControlValues(), FrameData.PropertyValues);
 
@@ -391,7 +390,7 @@ void FLiveLinkFaceSource::ProcessPacket(const FLiveLinkFacePacket& InPacket)
 	// Provide the head pose mode value as expected by the head translation preprocessor.
 	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), HeadPoseMode));
 
-	SubjectSettings->PreProcess(*(*SubjectStaticData).Cast<FMetaHumanLiveLinkSourceStaticData>(), FrameData);
+	SubjectSettings->PreProcess(*(*SubjectStaticData).Cast<FLiveLinkBaseStaticData>(), FrameData);
 
 	LiveLinkClient->PushSubjectFrameData_AnyThread(LiveLinkSubjectKey, MoveTemp(FrameDataStruct));
 }
@@ -437,8 +436,8 @@ void FLiveLinkFaceSource::SubjectAdded(FLiveLinkSubjectKey InSubjectKey)
 
 void FLiveLinkFaceSource::PushStaticData(const FLiveLinkSubjectKey& InSubjectKey, const TArray<FName> InPropertyNames)
 {
-	FLiveLinkStaticDataStruct StaticDataStruct(FMetaHumanLiveLinkSourceStaticData::StaticStruct());
-	FMetaHumanLiveLinkSourceStaticData& StaticData = *StaticDataStruct.Cast<FMetaHumanLiveLinkSourceStaticData>();
+	FLiveLinkStaticDataStruct StaticDataStruct(FLiveLinkBaseStaticData::StaticStruct());
+	FLiveLinkBaseStaticData& StaticData = *StaticDataStruct.Cast<FLiveLinkBaseStaticData>();
 	StaticData.PropertyNames = InPropertyNames;
 
 	// TODO: Only add these property names for 'MHA' format data.
@@ -454,7 +453,7 @@ void FLiveLinkFaceSource::PushStaticData(const FLiveLinkSubjectKey& InSubjectKey
 	StaticData.PropertyNames.Add("MHFDSVersion");
 	StaticData.PropertyNames.Add("DisableFaceOverride");
 		
-	LiveLinkClient->PushSubjectStaticData_AnyThread(InSubjectKey, UMetaHumanLiveLinkSourceRole::StaticClass(), MoveTemp(StaticDataStruct));
+	LiveLinkClient->PushSubjectStaticData_AnyThread(InSubjectKey, ULiveLinkBasicRole::StaticClass(), MoveTemp(StaticDataStruct));
 }
 
 #undef LOCTEXT_NAMESPACE

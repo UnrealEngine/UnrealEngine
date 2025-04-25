@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanLocalLiveLinkSubjectSettings.h"
-#include "MetaHumanLiveLinkSourceTypes.h"
 
+#include "Roles/LiveLinkBasicRole.h"
 #include "InterpolationProcessor/LiveLinkBasicFrameInterpolateProcessor.h"
 
 
 
 void UMetaHumanLocalLiveLinkSubjectSettings::Setup()
 {
-	Role = UMetaHumanLiveLinkSourceRole::StaticClass();
+	Role = ULiveLinkBasicRole::StaticClass();
 	InterpolationProcessor = NewObject<ULiveLinkBasicFrameInterpolationProcessor>(this);
 }
 

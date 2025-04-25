@@ -4,7 +4,6 @@
 
 #include "LiveLinkSubjectSettings.h"
 
-#include "MetaHumanLiveLinkSourceTypes.h"
 #include "MetaHumanRealtimeCalibration.h"
 #include "MetaHumanRealtimeSmoothing.h"
 
@@ -67,7 +66,7 @@ public:
 	virtual void CaptureNeutralFrame();
 	virtual void CaptureNeutralHeadTranslation();
 
-	bool PreProcess(const FMetaHumanLiveLinkSourceStaticData& InStaticData, FMetaHumanLiveLinkSourceFrameData& InOutFrameData);
+	bool PreProcess(const FLiveLinkBaseStaticData& InStaticData, FLiveLinkBaseFrameData& InOutFrameData);
 
 private:
 

@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "MetaHumanLiveLinkSourceTypes.h"
-
 #include "Engine/StaticMeshActor.h"
 
 #include "ILiveLinkClient.h"

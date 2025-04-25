@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanLiveLinkSourceActor.h"
-#include "MetaHumanLiveLinkSourceTypes.h"
 
+#include "Roles/LiveLinkBasicRole.h"
 #include "Features/IModularFeatures.h"
 #include "RenderingThread.h"
 
@@ -68,7 +68,7 @@ void AMetaHumanLiveLinkSourceActor::HandleSubjectsChanged(FLiveLinkSubjectKey, E
 
 		SubjectKey = FLiveLinkSubjectKey();
 
-		for (const FLiveLinkSubjectKey& SubjectKeyInRole : LiveLinkClient->GetSubjectsSupportingRole(UMetaHumanLiveLinkSourceRole::StaticClass(), true, true))
+		for (const FLiveLinkSubjectKey& SubjectKeyInRole : LiveLinkClient->GetSubjectsSupportingRole(ULiveLinkBasicRole::StaticClass(), true, true))
 		{
 			if (SubjectKeyInRole.SubjectName == SubjectName)
 			{
@@ -120,7 +120,7 @@ void AMetaHumanLiveLinkSourceActor::HandleFrameDataAdded(FLiveLinkSubjectKey InS
 {
 	if (InFrameData.IsValid())
 	{
-		if (const FMetaHumanLiveLinkSourceFrameData* FrameDataPtr = InFrameData.Cast<FMetaHumanLiveLinkSourceFrameData>())
+		if (const FLiveLinkBaseFrameData* FrameDataPtr = InFrameData.Cast<FLiveLinkBaseFrameData>())
 		{
 #if WITH_EDITORONLY_DATA
 			TMap<FName, double> Timestamps = FrameDataPtr->Timestamps;
