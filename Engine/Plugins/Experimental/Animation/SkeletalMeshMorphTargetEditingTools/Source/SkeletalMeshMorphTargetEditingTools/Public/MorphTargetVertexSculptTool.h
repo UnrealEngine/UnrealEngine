@@ -8,6 +8,7 @@
 #include "BaseTools/MultiSelectionMeshEditingTool.h"
 #include "MorphTargetEditingToolProperties.h"
 #include "SkeletalMeshMorphTargetBackedTarget.h"
+#include "MeshDescription.h"
 
 #include "MorphTargetVertexSculptTool.generated.h"
 
@@ -73,7 +74,9 @@ public:
 
 	FDelegateHandle OnToolMeshChangedDelegate;
 
-	static constexpr int32 LodIndex0 = 0;	
+	static constexpr int32 LodIndex0 = 0;
+
+	FMeshDescription ToolMeshDescription;
 };
 
 
