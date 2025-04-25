@@ -1,0 +1,108 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Map.h"
+#include "Containers/StringFwd.h"
+#include "Containers/StringView.h"
+#include "Containers/Ticker.h"
+#include "Containers/UnrealString.h"
+#include "HAL/CriticalSection.h"
+#include "Serialization/CompactBinary.h"
+#include "Templates/Function.h"
+#include <atomic>
+
+#define UE_API ZEN_API
+
+namespace UE { class IHttpClient; }
+namespace UE::Zen::Build::Private { class FAccessToken; }
+
+namespace UE::Zen::Build
+{
+
+struct FServiceSettings
+{
+public:
+	UE_API bool ReadFromConfig();
+	UE_API bool ReadFromURL(FStringView InstanceURL);
+
+	inline const FString& GetHost() const { return Host; }
+	inline const FString& GetAuthScheme() const { return AuthScheme; }
+	inline const FString& GetOAuthProviderIdentifier() const { return OAuthProviderIdentifier; }
+private:
+	FString Host;
+	FString AuthScheme;
+	FString OAuthProviderIdentifier;
+};
+
+class FBuildServiceInstance
+{
+public:
+	enum class EConnectionState
+	{
+		NotStarted,
+		ConnectionInProgress,
+		ConnectionSucceeded,
+		ConnectionFailed
+	};
+
+	struct FBuildRecord
+	{
+		FCbObjectId BuildId;
+		FCbObject Metadata;
+	};
+
+	typedef TUniqueFunction<void(EConnectionState)> FOnConnectionComplete;
+	typedef TUniqueFunction<void()> FOnRefreshNamespacesAndBucketsComplete;
+	typedef TUniqueFunction<void(TArray<FBuildRecord>&& ListBuildRecords)> FOnListBuildsComplete;
+
+
+	UE_API FBuildServiceInstance();
+	UE_API FBuildServiceInstance(FStringView InstanceURL);
+
+	UE_API virtual ~FBuildServiceInstance();
+
+	UE_API void Connect(FOnConnectionComplete&& OnConnectionComplete = {});
+	UE_API void RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete = {});
+	[[nodiscard]] UE_API EConnectionState GetConnectionState() const;
+	[[nodiscard]] UE_API FAnsiStringView GetEffectiveDomain() const;
+
+	[[nodiscard]] UE_API TMulticastDelegateRegistration<void()>& OnRefreshNamespacesAndBucketsComplete() { return RefreshNamespacesAndBucketsComplete; }
+
+	inline const TMultiMap<FString, FString>& GetNamespacesAndBuckets() const { return NamespacesAndBuckets; }
+
+	UE_API void ListBuilds(FStringView Namespace, FStringView Bucket, FOnListBuildsComplete&& InOnListBuildsComplete);
+private:
+	typedef TUniqueFunction<void(FString& CommandLineArgs)> FPreZenUtilityInvocation;
+	typedef TUniqueFunction<void(bool)> FOnZenUtilityInvocationComplete;
+
+	void Initialize();
+	bool AcquireAccessToken();
+	void SetAccessTokenAndUnlock(FScopeLock &Lock, FStringView Token, double RefreshDelay = 0.0);
+	[[nodiscard]] FString GetAccessToken() const;
+	void InvokeZenUtility(FStringView CommandlineArgs, FPreZenUtilityInvocation&& PreInvocation, FOnZenUtilityInvocationComplete&& OnComplete);
+	void CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete);
+
+	TMulticastDelegate<void()> RefreshNamespacesAndBucketsComplete;
+	std::atomic<EConnectionState> ConnectionState = EConnectionState::NotStarted;
+
+	FCriticalSection AccessCs;
+	TUniquePtr<Private::FAccessToken> Access;
+	FTSTicker::FDelegateHandle RefreshAccessTokenHandle;
+	double RefreshAccessTokenTime = 0.0;
+	uint32 LoginAttempts = 0;
+	uint32 FailedLoginAttempts = 0;
+	uint32 InteractiveLoginAttempts = 0;
+
+	FRWLock NamespacesAndBucketsLock;
+	TMultiMap<FString, FString> NamespacesAndBuckets;
+
+	FServiceSettings Settings;
+	FAnsiStringBuilderBase EffectiveDomain;
+};
+
+bool LoadFromCompactBinary(FCbFieldView Field, FBuildServiceInstance::FBuildRecord& OutBuildRecord);
+
+} // namespace UE::StorageService::Build
+
+#undef UE_API
