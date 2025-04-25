@@ -46,6 +46,8 @@ public:
 	 * @param InTraceFilename File Name including (Path Included) of the Trace file to load
 	 */
 	FString LoadTraceFile(const FString& InTraceFilename, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
+
+	FString LoadTraceFile(TUniquePtr<IFileHandle>&& InFileHandle, const FString& InTraceSessionName, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr);
 	
 	/**
 	 * Connects to a live Trace Session and starts analyzing it.
@@ -72,6 +74,8 @@ public:
 	static const UE::Trace::FStoreClient::FSessionInfo* GetTraceSessionInfo(FStringView InSessionHost, FGuid TraceGuid);
 
 private:
+
+	TUniquePtr<UE::Trace::IInDataStream> CreateFileDataStream(TUniquePtr<IFileHandle>&& InFileHandle);
 
 	/** Temporary workaround method to set an existing recording structure in CVD's trace provider before the trace analysis starts
 	 * in the Trace analysis thread.*/

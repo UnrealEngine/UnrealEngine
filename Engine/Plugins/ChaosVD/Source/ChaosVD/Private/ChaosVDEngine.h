@@ -71,9 +71,15 @@ public:
 	bool HasAnyLiveSessionActive() const;
 
 	void LoadRecording(const FString& FilePath, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
+	void LoadCombinedMultiRecording(const FString& FilePath);
+
 	bool ConnectToLiveSession(uint32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
 
 	void OpenSession(const FChaosVDTraceSessionDescriptor& SessionDescriptor, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
+
+	bool SaveOpenSessionToCombinedFile(const FString& InTargetFilePath = FString());
+
+	bool CanCombineOpenSessions() const;
 	
 	FSessionStateChangedDelegate& OnSessionOpened()
 	{
@@ -86,6 +92,9 @@ public:
 	}
 
 private:
+
+	void LoadRecording_Internal(const TFunction<FString(const TSharedPtr<FChaosVDRecording>&)>&, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
+
 	void RestoreDataChannelsEnabledStateFromSave();
 	void UpdateSavedDataChannelsEnabledState(TWeakPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> DataChannelChanged);
 

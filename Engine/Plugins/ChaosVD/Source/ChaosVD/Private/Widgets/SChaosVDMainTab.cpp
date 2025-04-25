@@ -410,6 +410,39 @@ void SChaosVDMainTab::ResetLayout()
 	FChaosVDModule::Get().ReloadInstanceUI(GetChaosVDEngineInstance()->GetInstanceGuid());
 }
 
+void SChaosVDMainTab::CombineOpenSessions()
+{
+	TArray<FString> OutSelectedFilenames;
+	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+	{
+		FString ExtensionStr;
+		ExtensionStr += TEXT("CVD Multi Session|*.cvdmulti");
+	
+		DesktopPlatform->SaveFileDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
+			LOCTEXT("SaveDialogTitle", "Save Combined Chaos Visual Debug File").ToString(),
+			*FPaths::ProfilingDir(),
+			TEXT(""),
+			*ExtensionStr,
+			EFileDialogFlags::None,
+			OutSelectedFilenames
+		);
+	}
+
+	if (!OutSelectedFilenames.IsEmpty())
+	{
+		const FString& TargetFilePath = OutSelectedFilenames[0];
+		if (GetChaosVDEngineInstance()->SaveOpenSessionToCombinedFile(TargetFilePath))
+		{
+			FPlatformProcess::ExploreFolder(*TargetFilePath);
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, LOCTEXT("FailedCombineFilesMessageTitle", "Failed to combine open recordings into a single file.\n\n See Logs for mor info."), LOCTEXT("FailedCombineFilesMessageTitle", "Failed combine files"));
+		}
+	}
+}
+
 void SChaosVDMainTab::GenerateMainWindowMenu()
 {
 	FMenuBarBuilder MenuBarBuilder = FMenuBarBuilder(TSharedPtr<FUICommandList >());
@@ -422,6 +455,7 @@ void SChaosVDMainTab::GenerateMainWindowMenu()
 		}),
 		"File"
 	);
+
 	MenuBarBuilder.AddPullDownMenu(
 		LOCTEXT("WindowMenuLabel", "Window"),
 		FText::GetEmpty(),
@@ -558,7 +592,7 @@ TSharedRef<SWidget> SChaosVDMainTab::GenerateSettingsMenuWidget()
 
 void SChaosVDMainTab::LoadCVDFile(const FString& InFilename, EChaosVDLoadRecordedDataMode LoadingMode)
 {
-	if (ensure(InFilename.EndsWith(TEXT("utrace"))))
+	if (ensure(InFilename.EndsWith(TEXT("utrace")) || InFilename.EndsWith("cvdmulti")))
 	{
 		GetChaosVDEngineInstance()->LoadRecording(InFilename, LoadingMode);
 	}
@@ -691,6 +725,7 @@ void SChaosVDMainTab::BrowseChaosVDRecordingFromFolder(FStringView FolderPath, E
 	{
 		FString ExtensionStr;
 		ExtensionStr += TEXT("Unreal Trace|*.utrace|");
+		ExtensionStr += TEXT("CVD Multi Session|*.cvdmulti");
 		//TODO: Re-enable this when we add "Clips" support as these will use our own format
 		//ExtensionStr += TEXT("Chaos Visual Debugger|*.cvd");
 	
@@ -706,7 +741,9 @@ void SChaosVDMainTab::BrowseChaosVDRecordingFromFolder(FStringView FolderPath, E
 	}
 
 	// Ideally, we should not need to do this, but the UI to support multi source is not robust yet, The UI improvement task to avoid this scenario is planned as UE-197418
-	if (const bool bShouldOverrideMode = OutOpenFilenames.Num() > 1 && LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
+	const bool bHasMultiFileData = OutOpenFilenames.Num() > 1 || (OutOpenFilenames.IsValidIndex(0) && OutOpenFilenames[0].EndsWith(TEXT("cvdmulti")));
+
+	if (const bool bShouldOverrideMode = bHasMultiFileData && LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
 	{
 		GetChaosVDEngineInstance()->CloseActiveTraceSessions();
 		LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource;
@@ -882,6 +919,51 @@ void SChaosVDMainTab::RegisterMainTabMenu()
 			FToolMenuEntry::InitWidget(
 				"DisconnectFromSessionButton",
 				DisconnectFromSessionButton,
+				FText::GetEmpty(),
+				true,
+				false
+			));
+	}));
+
+	Section.AddDynamicEntry("CombineFiles", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	{
+		const UChaosVDMainToolbarMenuContext* Context = InSection.FindContext<UChaosVDMainToolbarMenuContext>();
+		TSharedPtr<SChaosVDMainTab> MainTabPtr = Context->MainTab.Pin();
+		if (!MainTabPtr)
+		{
+			return;
+		}
+
+		TSharedRef<SButton> CombineFilesButton = MainTabPtr->CreateSimpleButton(
+			[](){ return LOCTEXT("CombineFilesLabel", "Combine"); },
+			[](){ return LOCTEXT("CombineFilesLabelDesc", "Click here to combine multiple open recordings into a single file to make sharing easier."); },
+			FAppStyle::Get().GetBrush("MainFrame.ZipUpProject"),
+			Context, FOnClicked::CreateLambda([WeakTab = MainTabPtr.ToWeakPtr()]()
+			{
+				if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
+				{
+					TabPtr->CombineOpenSessions();
+				}
+
+				return FReply::Handled();
+			}));
+
+		TAttribute<bool> IsCombineButtonEnabled;
+		IsCombineButtonEnabled.BindSPLambda(MainTabPtr.ToSharedRef(), [WeakTab = MainTabPtr.ToWeakPtr()]()
+		{
+			if (TSharedPtr<SChaosVDMainTab> TabPtr = WeakTab.Pin())
+			{
+				return TabPtr->GetChaosVDEngineInstance()->CanCombineOpenSessions();
+			}
+			return false;
+		});
+
+		CombineFilesButton->SetEnabled(IsCombineButtonEnabled);
+
+		InSection.AddEntry(
+			FToolMenuEntry::InitWidget(
+				"CombineFilesLabelButton",
+				CombineFilesButton,
 				FText::GetEmpty(),
 				true,
 				false

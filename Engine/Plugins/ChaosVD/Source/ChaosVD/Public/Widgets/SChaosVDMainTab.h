@@ -156,6 +156,8 @@ private:
 
 	void ResetLayout();
 
+	void CombineOpenSessions();
+
 	void GenerateMainWindowMenu();
 	void GenerateRecentFilesMenu(FMenuBuilder& MenuBuilder);
 

@@ -855,6 +855,8 @@ bool SChaosVDRecordingControls::IsRecordingToggleButtonEnabled(EChaosVDRecording
 
 				return CanSelectMultiSessionTarget(SessionInfo.ToSharedRef());
 			}
+
+			return true;
 		}
 
 		return false;

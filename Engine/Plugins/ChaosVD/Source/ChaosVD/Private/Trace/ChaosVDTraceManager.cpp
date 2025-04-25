@@ -5,6 +5,7 @@
 #include "ChaosVDEngine.h"
 #include "ChaosVDModule.h"
 #include "Features/IModularFeatures.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
@@ -48,6 +49,24 @@ FString FChaosVDTraceManager::LoadTraceFile(const FString& InTraceFilename, cons
 	return FString();
 }
 
+FString FChaosVDTraceManager::LoadTraceFile(TUniquePtr<IFileHandle>&& InFileHandle, const FString& InTraceSessionName, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
+{
+	ITraceServicesModule& TraceServicesModule = FModuleManager::LoadModuleChecked<ITraceServicesModule>("TraceServices");
+	if (const TSharedPtr<TraceServices::IAnalysisService> TraceAnalysisService = TraceServicesModule.GetAnalysisService())
+	{
+		SetPendingExternalRecordingToProcess(ExistingRecordingPtr);
+
+		if (const TSharedPtr<const TraceServices::IAnalysisSession> NewSession = TraceAnalysisService->StartAnalysis(~0, *InTraceSessionName, CreateFileDataStream(MoveTemp(InFileHandle))))
+		{
+			AnalysisSessionByName.Add(InTraceSessionName, NewSession.ToSharedRef());
+
+			return NewSession->GetName();
+		}
+	}
+
+	return FString();
+}
+
 const UE::Trace::FStoreClient::FSessionInfo* FChaosVDTraceManager::GetTraceSessionInfo(FStringView InSessionHost, FGuid TraceGuid)
 {
 	if (InSessionHost.IsEmpty())
@@ -66,6 +85,43 @@ const UE::Trace::FStoreClient::FSessionInfo* FChaosVDTraceManager::GetTraceSessi
 	}
 
 	return StoreClient->GetSessionInfoByGuid(TraceGuid);
+}
+
+TUniquePtr<UE::Trace::IInDataStream> FChaosVDTraceManager::CreateFileDataStream(TUniquePtr<IFileHandle>&& InFileHandle)
+{
+	check(InFileHandle);
+
+	struct FFileDataStream : public UE::Trace::FFileDataStream
+	{
+		virtual int32 Read(void* Data, uint32 Size) override
+		{
+			if (Remaining <= 0)
+			{
+				return 0;
+			}
+			if (Size > Remaining)
+			{
+				Size = static_cast<uint32>(Remaining);
+			}
+			Remaining -= Size;
+			if (!Handle->Read(static_cast<uint8*>(Data), Size))
+			{
+				return 0;
+			}
+			return Size;
+		}
+
+		TUniquePtr<IFileHandle> Handle;
+		uint64 Remaining;
+	};
+
+	FFileDataStream* FileStream = new FFileDataStream();
+	FileStream->Handle = MoveTemp(InFileHandle);
+	FileStream->Remaining = FileStream->Handle->Size();
+
+	TUniquePtr<UE::Trace::IInDataStream> DataStream(FileStream);
+
+	return DataStream;
 }
 
 void FChaosVDTraceManager::SetPendingExternalRecordingToProcess(const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
