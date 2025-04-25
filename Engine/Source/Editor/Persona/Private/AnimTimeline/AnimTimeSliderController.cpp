@@ -633,7 +633,8 @@ FReply FAnimTimeSliderController::OnMouseButtonUp( SWidget& WidgetOwner, const F
 				if(!MouseEvent.IsControlDown())
 				{
 					const double SnapMargin = (ScrubConstants::SnapMarginInPixels / static_cast<double>(RangeToScreen.PixelsPerInput));
-					WeakModel.Pin()->Snap(Time, SnapMargin, { FName("MontageSection") });
+					FName SnapTypeUnused;
+					WeakModel.Pin()->Snap(Time, SnapMargin, { FName("MontageSection") }, SnapTypeUnused);
 				}
 
 				SetEditableTime(DraggedTimeIndex, static_cast<float>(Time), false);
@@ -826,7 +827,8 @@ FReply FAnimTimeSliderController::OnMouseMove( SWidget& WidgetOwner, const FGeom
 				if(!MouseEvent.IsControlDown())
 				{
 					const double SnapMargin = (ScrubConstants::SnapMarginInPixels / static_cast<double>(RangeToScreen.PixelsPerInput));
-					WeakModel.Pin()->Snap(Time, SnapMargin, { FName("MontageSection") });
+					FName SnapTypeUnused;
+					WeakModel.Pin()->Snap(Time, SnapMargin, { FName("MontageSection") }, SnapTypeUnused);
 				}
 
 				SetEditableTime(DraggedTimeIndex, static_cast<float>(Time), true);

@@ -177,12 +177,14 @@ public:
 
 	/** 
 	 * Snaps a time to the currently set snap times
-	 * @param	InOutTime		The time to snap
-	 * @param	InSnapMargin	The margin (in seconds) to limit the snap to
+	 * @param	InOutTime				The time to snap
+	 * @param	InSnapMargin			The margin (in seconds) to limit the snap to
+	 * @param	InSkippedSnapTypes		Array of snap types that should be ignored when checking for snap
+	 * @param	OutSnapType				The type of snap that was snapped to
 	 * @return true if a snap occurred
 	 */
-	bool Snap(float& InOutTime, float InSnapMargin, TArrayView<const FName> InSkippedSnapTypes) const;
-	bool Snap(double& InOutTime, double InSnapMargin, TArrayView<const FName> InSkippedSnapTypes) const;
+	bool Snap(float& InOutTime, float InSnapMargin, TArrayView<const FName> InSkippedSnapTypes, FName& OutSnapType) const;
+	bool Snap(double& InOutTime, double InSnapMargin, TArrayView<const FName> InSkippedSnapTypes, FName& OutSnapType) const;
 
 	/** Toggle the specified snap type */
 	void ToggleSnap(FName InSnapName);

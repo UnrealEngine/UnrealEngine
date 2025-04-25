@@ -584,7 +584,7 @@ private:
 	float HandleOverflowPan( const FVector2D& ScreenCursorPos, float TrackScreenSpaceXPosition, float TrackScreenSpaceMin, float TrackScreenSpaceMax);
 
 	/** Finds a snap position if possible for the provided scrub handle, if it is not possible, returns -1.0f */
-	float GetScrubHandleSnapPosition(float NotifyInputX, ENotifyStateHandleHit::Type HandleToCheck);
+	float GetScrubHandleSnapPosition(float NotifyInputX, ENotifyStateHandleHit::Type HandleToCheck, TOptional<EAnimEventTriggerOffsets::Type>& OffsetForSnap);
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 
@@ -1358,7 +1358,8 @@ public:
 
 		float CurrentMinSnapDest = MaxSnapDist;
 		float SnapPosition = ScaleInfo.LocalXToInput(WidgetSpaceNotifyPosition);
-		bOutSnapped = OnSnapPosition.IsBound() && !FSlateApplication::Get().GetModifierKeys().IsControlDown() && OnSnapPosition.Execute(SnapPosition, MaxSnapDist / ScaleInfo.PixelsPerInput, TArrayView<const FName>());
+		FName SnapTypeUnused;
+		bOutSnapped = OnSnapPosition.IsBound() && !FSlateApplication::Get().GetModifierKeys().IsControlDown() && OnSnapPosition.Execute(SnapPosition, MaxSnapDist / ScaleInfo.PixelsPerInput, TArrayView<const FName>(), SnapTypeUnused);
 		SnapPosition = ScaleInfo.InputToLocalX(SnapPosition);
 
 		float WidgetSpaceStartPosition = ScaleInfo.InputToLocalX(0.0f);
@@ -1951,11 +1952,21 @@ FReply SAnimNotifyNode::OnMouseMove( const FGeometry& MyGeometry, const FPointer
 		if (FAnimNotifyEvent* AnimNotifyEvent = NodeObjectInterface->GetNotifyEvent())
 		{
 			float InputStartTime = AnimNotifyEvent->GetTime();
-			float MarkerSnap = GetScrubHandleSnapPosition(InputStartTime, ENotifyStateHandleHit::Start);
+			TOptional<EAnimEventTriggerOffsets::Type> OffsetForSnap;
+			float MarkerSnap = GetScrubHandleSnapPosition(InputStartTime, ENotifyStateHandleHit::Start, OffsetForSnap);
 			if (MarkerSnap != -1.0f)
 			{
 				// We're near to a snap bar
-				EAnimEventTriggerOffsets::Type Offset = (MarkerSnap < InputStartTime) ? EAnimEventTriggerOffsets::OffsetAfter : EAnimEventTriggerOffsets::OffsetBefore;
+				EAnimEventTriggerOffsets::Type Offset = EAnimEventTriggerOffsets::NoOffset;
+				if (OffsetForSnap.IsSet())
+				{				
+					Offset = OffsetForSnap.GetValue();
+				}
+				else
+				{
+					Offset = (MarkerSnap < InputStartTime) ? EAnimEventTriggerOffsets::OffsetAfter : EAnimEventTriggerOffsets::OffsetBefore;
+				}
+
 				AnimNotifyEvent->TriggerTimeOffset = GetTriggerTimeOffsetForType(Offset);
 
 				// Adjust our start marker
@@ -2000,11 +2011,20 @@ FReply SAnimNotifyNode::OnMouseMove( const FGeometry& MyGeometry, const FPointer
 		if (FAnimNotifyEvent* AnimNotifyEvent = NodeObjectInterface->GetNotifyEvent())
 		{
 			float InputEndTime = AnimNotifyEvent->GetTime() + AnimNotifyEvent->GetDuration();
-			float MarkerSnap = GetScrubHandleSnapPosition(InputEndTime, ENotifyStateHandleHit::End);
+			TOptional<EAnimEventTriggerOffsets::Type> OffsetForSnap;
+			float MarkerSnap = GetScrubHandleSnapPosition(InputEndTime, ENotifyStateHandleHit::End, OffsetForSnap);
 			if (MarkerSnap != -1.0f)
 			{
 				// We're near to a snap bar
-				EAnimEventTriggerOffsets::Type Offset = (MarkerSnap < InputEndTime) ? EAnimEventTriggerOffsets::OffsetAfter : EAnimEventTriggerOffsets::OffsetBefore;
+				EAnimEventTriggerOffsets::Type Offset = EAnimEventTriggerOffsets::NoOffset;
+				if (OffsetForSnap.IsSet())
+				{
+					Offset = OffsetForSnap.GetValue();
+				}
+				else
+				{
+					Offset = (MarkerSnap < InputEndTime) ? EAnimEventTriggerOffsets::OffsetAfter : EAnimEventTriggerOffsets::OffsetBefore;
+				}
 				AnimNotifyEvent->EndTriggerTimeOffset = GetTriggerTimeOffsetForType(Offset);
 
 				// Adjust our end marker
@@ -2050,7 +2070,7 @@ FReply SAnimNotifyNode::OnMouseButtonUp( const FGeometry& MyGeometry, const FPoi
 	return FReply::Unhandled();
 }
 
-float SAnimNotifyNode::GetScrubHandleSnapPosition( float NotifyInputX, ENotifyStateHandleHit::Type HandleToCheck )
+float SAnimNotifyNode::GetScrubHandleSnapPosition( float NotifyInputX, ENotifyStateHandleHit::Type HandleToCheck, TOptional<EAnimEventTriggerOffsets::Type>& OffsetForSnap)
 {
 	FTrackScaleInfo ScaleInfo(ViewInputMin.Get(), ViewInputMax.Get(), 0, 0, CachedAllotedGeometrySize);
 
@@ -2058,8 +2078,22 @@ float SAnimNotifyNode::GetScrubHandleSnapPosition( float NotifyInputX, ENotifySt
 
 	if(OnSnapPosition.IsBound() && !FSlateApplication::Get().GetModifierKeys().IsControlDown())
 	{
-		if(OnSnapPosition.Execute(NotifyInputX, MaxSnapDist / ScaleInfo.PixelsPerInput, TArrayView<const FName>()))
+		FName SnapType = NAME_None;
+		if(OnSnapPosition.Execute(NotifyInputX, MaxSnapDist / ScaleInfo.PixelsPerInput, TArrayView<const FName>(), SnapType))
 		{
+			static const FName MontageSectionSnapTypeName("MontageSection");
+			if (SnapType == MontageSectionSnapTypeName)
+			{
+				if (HandleToCheck == ENotifyStateHandleHit::Start)
+				{
+					OffsetForSnap = EAnimEventTriggerOffsets::OffsetAfter;
+				}
+				else if (HandleToCheck == ENotifyStateHandleHit::End)
+				{
+					OffsetForSnap = EAnimEventTriggerOffsets::OffsetBefore;
+				}
+			}
+
 			return NotifyInputX;
 		}
 	}	

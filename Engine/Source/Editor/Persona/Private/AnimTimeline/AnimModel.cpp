@@ -239,20 +239,21 @@ void FAnimModel::SetEditableTime(int32 TimeIndex, double Time, bool bIsDragging)
 	OnSetEditableTime(TimeIndex, EditableTimes[TimeIndex], bIsDragging);
 }
 
-bool FAnimModel::Snap(float& InOutTime, float InSnapMargin, TArrayView<const FName> InSkippedSnapTypes) const
+bool FAnimModel::Snap(float& InOutTime, float InSnapMargin, TArrayView<const FName> InSkippedSnapTypes, FName& OutSnapType) const
 {
 	double DoubleTime = InOutTime;
-	bool bResult = Snap(DoubleTime, (double)InSnapMargin, InSkippedSnapTypes);
+	bool bResult = Snap(DoubleTime, (double)InSnapMargin, InSkippedSnapTypes, OutSnapType);
 	InOutTime = static_cast<float>(DoubleTime);
 	return bResult;
 }
 
-bool FAnimModel::Snap(double& InOutTime, double InSnapMargin, TArrayView<const FName> InSkippedSnapTypes) const
+bool FAnimModel::Snap(double& InOutTime, double InSnapMargin, TArrayView<const FName> InSkippedSnapTypes, FName& OutSnapType) const
 {
 	InSnapMargin = FMath::Max(InSnapMargin, (double)KINDA_SMALL_NUMBER);
 
 	double ClosestDelta = DBL_MAX;
 	double ClosestSnapTime = DBL_MAX;
+	FName ClosestSnapType = NAME_None;
 
 	// Check for enabled snap functions first
 	for(const TPair<FName, FSnapType>& SnapTypePair : SnapTypes)
@@ -269,6 +270,7 @@ bool FAnimModel::Snap(double& InOutTime, double InSnapMargin, TArrayView<const F
 						double Delta = FMath::Abs(SnappedTime - InOutTime);
 						if(Delta < InSnapMargin && Delta < ClosestDelta)
 						{
+							ClosestSnapType = SnapTypePair.Value.Type;
 							ClosestDelta = Delta;
 							ClosestSnapTime = SnappedTime;
 						}
@@ -290,6 +292,7 @@ bool FAnimModel::Snap(double& InOutTime, double InSnapMargin, TArrayView<const F
 				{
 					if(IsSnapChecked(SnapTime.Type))
 					{
+						ClosestSnapType = SnapTime.Type;
 						ClosestDelta = Delta;
 						ClosestSnapTime = SnapTime.Time;
 					}
@@ -300,6 +303,7 @@ bool FAnimModel::Snap(double& InOutTime, double InSnapMargin, TArrayView<const F
 
 	if(ClosestDelta != DBL_MAX)
 	{
+		OutSnapType = ClosestSnapType;
 		InOutTime = ClosestSnapTime;
 		return true;
 	}
