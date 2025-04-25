@@ -738,6 +738,14 @@ namespace UnrealBuildTool
 									}
 									else
 									{
+										if (BuildPlatform.ArchitectureConfig.Mode == UnrealArchitectureMode.SingleTargetLinkSeparately)
+										{
+											if (BuildPlatform.Platform == UnrealTargetPlatform.Android)
+											{
+												Architectures = BuildPlatform.ArchitectureConfig.AllSupportedArchitectures;
+											}
+										}
+
 										foreach (UnrealArch Arch in Architectures.Architectures)
 										{
 											AddProjectAndTargetCombination(Arch);
