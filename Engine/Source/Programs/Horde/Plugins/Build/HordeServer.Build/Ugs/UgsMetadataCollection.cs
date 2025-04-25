@@ -175,7 +175,7 @@ namespace HordeServer.Ugs
 
 					long? newSyncTime = synced.HasValue ? (synced.Value ? (long?)DateTime.UtcNow.Ticks : null) : userData.SyncTime;
 					UgsUserVote? newVote = vote.HasValue ? ((vote.Value != UgsUserVote.None) ? vote : null) : userData.Vote;
-					bool? newInvestigating = investigating.HasValue ? (investigating.Value ? investigating : null) : userData.Investigating;
+					bool? newInvestigating = investigating ?? userData.Investigating;
 					bool? newStarred = starred.HasValue ? (starred.Value ? starred : null) : userData.Starred;
 
 					List<UpdateDefinition<UgsMetadataDocument>> updates = new List<UpdateDefinition<UgsMetadataDocument>>();
