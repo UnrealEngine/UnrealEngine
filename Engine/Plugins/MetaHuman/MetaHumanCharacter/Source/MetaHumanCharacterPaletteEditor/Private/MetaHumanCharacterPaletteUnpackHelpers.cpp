@@ -12,17 +12,24 @@ UMaterialInstanceConstant* CreateMaterialInstanceCopy(TNotNull<const UMaterialIn
 {
 	check(InMaterialInstance->Parent);
 
+	const FString MaterialName = InMaterialInstance->GetName();
+
 	constexpr FStringView PrefixMID = TEXTVIEW("MID_");
 	constexpr FStringView PrefixMIC = TEXTVIEW("MIC_");
 
-	// TODO: Generate a unique name if this check fails
-	check(InMaterialInstance->GetName().StartsWith(PrefixMID, ESearchCase::CaseSensitive));
+	FName MaterialConstantName;
 
-	const FString MaterialConstantName = PrefixMIC + InMaterialInstance->GetName().RightChop(PrefixMID.Len());
+	if (MaterialName.StartsWith(PrefixMID, ESearchCase::CaseSensitive))
+	{
+		MaterialConstantName = FName{ PrefixMIC + InMaterialInstance->GetName().RightChop(PrefixMID.Len()) };
+	}
+	else
+	{
+		MaterialConstantName = MakeUniqueObjectName(InOuter, InMaterialInstance->GetClass(), InMaterialInstance->GetFName());
+	}
+
 	UMaterialInstanceConstant* MaterialInstanceConstant = NewObject<UMaterialInstanceConstant>(InOuter, FName{ MaterialConstantName });
 	MaterialInstanceConstant->SetParentEditorOnly(InMaterialInstance->Parent);
-
-	// MaterialInstanceConstant->CopyMaterialUniformParametersEditorOnly(InMaterialInstance);
 
 	// Ideally we would use CopyMaterialUniformParametersEditorOnly, however, that function will override the parameters even if they are are the same.
 	// This breaks the chain of material parameters for the LOD materials so we use a custom function to only copy parameters when they are actually different

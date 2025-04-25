@@ -1254,10 +1254,17 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 	// Create a new Material Instance for each of the specified materials
 	for (const FMetaHumanBakedMaterialProperties& BakedMaterial : BakingSettings->BakedMaterials)
 	{
-		const FName NewMaterialName = MakeUniqueObjectName(GeneratedAssetOuter, BakedMaterial.Material->GetClass(), BakedMaterial.Material->GetFName());
+		UMaterialInstance* BakedMaterialInstance = Cast<UMaterialInstance>(BakedMaterial.Material);
+		if (BakedMaterialInstance == nullptr)
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error()
+				->AddToken(FTextToken::Create(LOCTEXT("CreateBakedMaterial_Failed1", "Material baking: ")))
+				->AddToken(FUObjectToken::Create(BakedMaterial.Material))
+				->AddToken(FTextToken::Create(LOCTEXT("CreateBakedMaterial_Failed2", " must be a Material Instance")));
+			return false;
+		}
 
-		UMaterialInstanceConstant* NewInstance = NewObject<UMaterialInstanceConstant>(GeneratedAssetOuter, NewMaterialName);
-		NewInstance->SetParentEditorOnly(BakedMaterial.Material);
+		UMaterialInstanceConstant* NewInstance = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BakedMaterialInstance, GeneratedAssetOuter);
 
 		FGeneratedMaterialInstance NewEntry;
 		NewEntry.MaterialInstance = NewInstance;
