@@ -126,17 +126,19 @@ int32 FChaosVDSceneParticle::GetStreamingID() const
 
 void FChaosVDSceneParticle::UpdateParent(const TSharedPtr<FChaosVDParticleDataWrapper>& InRecordedData)
 {
-	TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin();
-
-	if (ScenePtr && InRecordedData->ParticleCluster.HasValidData())
+	if (TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin())
 	{
-		if (TSharedPtr<FChaosVDSceneParticle> ParentParticle = ScenePtr->GetParticleInstance(InRecordedData->SolverID, InRecordedData->ParticleCluster.ParentParticleID))
+		TSharedPtr<FChaosVDSceneParticle> ParentClusterParticle = InRecordedData->ParticleCluster.HasValidData() ?
+																	ScenePtr->GetParticleInstance(InRecordedData->SolverID, InRecordedData->ParticleCluster.ParentParticleID)
+																	: nullptr;
+		if (ParentClusterParticle)
 		{
-			SetParent(ParentParticle);
+			SetParent(ParentClusterParticle);
 		}
-		else if (AChaosVDSolverInfoActor* SolverData = ScenePtr->GetSolverInfoActor(InRecordedData->SolverID))
+		else
 		{
-			if (UChaosVDParticleDataComponent* ParticleDataComponent = SolverData->GetParticleDataComponent())
+			AChaosVDSolverInfoActor* SolverData = ScenePtr->GetSolverInfoActor(InRecordedData->SolverID);
+			if (UChaosVDParticleDataComponent* ParticleDataComponent = SolverData ? SolverData->GetParticleDataComponent() : nullptr)
 			{
 				SetParent(ParticleDataComponent->GetParticleContainerByType(InRecordedData->Type));
 			}
@@ -144,10 +146,6 @@ void FChaosVDSceneParticle::UpdateParent(const TSharedPtr<FChaosVDParticleDataWr
 			{
 				SetParent(nullptr);
 			}
-		}
-		else
-		{
-			SetParent(nullptr);
 		}
 	}
 
@@ -162,10 +160,11 @@ void FChaosVDSceneParticle::PreUpdateFromRecordedParticleData(const TSharedPtr<F
 	{
 		return;	
 	}
-	
+
 	if (!ParticleDataPtr
 		|| ParticleDataPtr->ParticleCluster.HasValidData() != InRecordedData->ParticleCluster.HasValidData()
-		|| ParticleDataPtr->ParticleCluster.ParentParticleID != InRecordedData->ParticleCluster.ParentParticleID)
+		|| ParticleDataPtr->ParticleCluster.ParentParticleID != InRecordedData->ParticleCluster.ParentParticleID
+		|| ParticleDataPtr->Type != InRecordedData->Type)
 	{
 		EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Parent);
 	}
