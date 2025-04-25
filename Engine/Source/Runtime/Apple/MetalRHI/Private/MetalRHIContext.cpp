@@ -255,6 +255,8 @@ void FMetalRHICommandContext::RHIEndParallelRenderPass()
 	
 	CurrentEncoder.EndEncoding();
 	
+	bWithinRenderPass = false;
+	
 	// Uses a Blit encoder so need to run after end encoding 
 	UE::RHICore::ResolveRenderPassTargets(RenderPassInfo, [this](UE::RHICore::FResolveTextureInfo Info)
 	{
@@ -263,7 +265,6 @@ void FMetalRHICommandContext::RHIEndParallelRenderPass()
 	
 	StateCache.SetRenderTargetsActive(false);
 	RenderPassDesc = nullptr;
-	bWithinRenderPass = false;
 	
 	delete ParallelRenderPassInfo;
 }
@@ -344,14 +345,14 @@ void FMetalRHICommandContext::RHIEndRenderPass()
 	
 	CurrentEncoderFence = CurrentEncoder.EndEncoding();
 	
+	bWithinRenderPass = false;
+	
 	// Uses a Blit encoder so need to run after end encoding 
 	UE::RHICore::ResolveRenderPassTargets(RenderPassInfo, [this](UE::RHICore::FResolveTextureInfo Info)
 	{
 		ResolveTexture(Info);
 	});
 	
-	bWithinRenderPass = false;
-
 	StateCache.EndRenderPass();
 	StateCache.SetRenderTargetsActive(false);
 	RenderPassDesc = nullptr;
