@@ -225,7 +225,7 @@ namespace Metasound
 			static UEdGraphPin* AddPinToNode(UMetasoundEditorGraphNode& InEditorNode, Frontend::FConstOutputHandle InOutputHandle);
 
 			// Refreshes pin state from class FrontendClassVertexMetadata
-			static void RefreshPinMetadata(UEdGraphPin& InPin, const FMetasoundFrontendVertexMetadata& InMetadata);
+			static void RefreshPinMetadata(UEdGraphPin& InPin, bool bAdvancedView = false);
 
 			// Adds and removes nodes, pins and connections so that the UEdGraph of the MetaSound matches the
 			// FMetasoundFrontendDocument model. Validates the graph (and those referenced recursively).

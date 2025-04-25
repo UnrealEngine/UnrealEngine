@@ -196,6 +196,12 @@ public:
 	UE_API const FMetasoundFrontendGraph& AddGraphPage(const FGuid& InPageID, bool bDuplicateLastGraph, bool bSetAsBuildGraph = true);
 #endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITOR
+	// Caches transient dependency metadata & style (class & vertex) found in the
+	// registry that is not necessary for serialization or core graph generation.
+	UE_API void CacheRegistryMetadata();
+#endif // WITH_EDITOR
+
 	// Returns whether or not the given edge can be added, which requires that its input
 	// is not already connected and the edge is valid (see function 'IsValidEdge').
 	UE_API bool CanAddEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
@@ -218,6 +224,13 @@ public:
 
 	UE_API bool ConvertFromPreset();
 	UE_API bool ConvertToPreset(const FMetasoundFrontendDocument& InReferencedDocument, TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> ModifyDelegates = { });
+
+#if WITH_EDITORONLY_DATA
+	// Fills out the provided ClassInterfaceUpdate struct with the differences between
+	// the registry's version of the class interface and that of the node.
+	// Returns whether or not the interface was found in the registry.
+	UE_API bool DiffAgainstRegistryInterface(const FGuid& InNodeID, const FGuid& InPageID, bool bInUseHighestMinorVersion, Metasound::Frontend::FClassInterfaceUpdates& OutInterfaceUpdates) const;
+#endif // WITH_EDITORONLY_DATA
 
 	UE_API const FMetasoundFrontendClassInput* DuplicateGraphInput(FName ExistingName, FName NewName);
 	UE_API const FMetasoundFrontendClassOutput* DuplicateGraphOutput(FName ExistingName, FName NewName);
@@ -267,6 +280,12 @@ public:
 	// Return the node's index in the document's specified paged graph's node array 
 	UE_API const int32* FindNodeIndex(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 
+	// Returns all inputs on a given node that are user modifiable
+	UE_API TArray<const FMetasoundFrontendVertex*> FindUserModifiableNodeInputs(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
+
+	// Returns all outputs on a given node that are user modifiable
+	UE_API TArray<const FMetasoundFrontendVertex*> FindUserModifiableNodeOutputs(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
+
 	UE_API const FMetasoundFrontendVertex* FindNodeInput(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 	UE_API const FMetasoundFrontendVertex* FindNodeInput(const FGuid& InNodeID, FName InVertexName, const FGuid* InPageID = nullptr) const;
 
@@ -302,7 +321,15 @@ public:
 
 #if WITH_EDITOR
 	// Gets the editor-only style of a node with the given ID.
-	UE_API const FMetasoundFrontendNodeStyle* GetNodeStyle(const FGuid& InNodeID, const FGuid* InPageID = nullptr);
+	UE_API const FMetasoundFrontendNodeStyle* GetNodeStyle(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
+
+	// Title used when displaying the given node. Returned text falls back in the following order:
+	// 1. If input, output, or variable (member), returns member type name.
+	// 2. If external or template node, uses:
+		// a. Node's class display name if set
+		// b. Asset name (if class is defined as an asset)
+		// c. Class name (if class is defined in code)
+	UE_API FText GetNodeTitle(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 #endif // WITH_EDITOR
 
 	template<typename TObjectType>
@@ -340,6 +367,18 @@ public:
 	UE_DEPRECATED(5.5, "Use FindNodeInputClass overloads instead and use GetDefaults() on result (now supports page values)")
 	UE_API const FMetasoundFrontendLiteral* GetNodeInputClassDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 
+#if WITH_EDITORONLY_DATA
+	// Returns friendly name of the given node input vertex. Unlike a straight look-up of the vertex metadata value, this
+	// tries and determines the best display name based on the parent node's class, if no display name is given
+	// converts the base FName to FText, etc.
+	UE_API FText GetNodeInputDisplayName(const FGuid& InNodeID, const FName VertexName, const FGuid* InPageID = nullptr) const;
+
+	// Returns friendly name of the given node output vertex. Unlike a straight look-up of the vertex metadata value, this
+	// tries and determines the best display name based on the parent node's class, if no display name is given
+	// converts the base FName to FText, etc.
+	UE_API FText GetNodeOutputDisplayName(const FGuid& InNodeID, const FName VertexName, const FGuid* InPageID = nullptr) const;
+#endif // WITH_EDITORONLY_DATA
+
 	UE_DEPRECATED(5.5, "Use FindNodeInputDefault and returned struct Value member instead")
 	UE_API const FMetasoundFrontendLiteral* GetNodeInputDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 
@@ -369,7 +408,9 @@ public:
 
 	UE_API bool IsDependencyReferenced(const FGuid& InClassID) const;
 	UE_API bool IsNodeInputConnected(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
+	UE_API bool IsNodeInputConnectionUserModifiable(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 	UE_API bool IsNodeOutputConnected(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
+	UE_API bool IsNodeOutputConnectionUserModifiable(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 
 	UE_API bool IsInterfaceDeclared(FName InInterfaceName) const;
 	UE_API bool IsInterfaceDeclared(const FMetasoundFrontendVersion& InInterfaceVersion) const;
@@ -381,6 +422,9 @@ public:
 	// Returns whether or not the given edge is valid (i.e. represents an input and output that equate in data and access types) or malformed.
 	// Note that this does not return whether or not the given edge exists, but rather if it could be legally applied to the given edge vertices.
 	UE_API Metasound::Frontend::EInvalidEdgeReason IsValidEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
+
+	// Iterates all nodes for the given page (uses build page ID if not provided).
+	UE_API void IterateNodes(Metasound::Frontend::FConstClassAndNodeFunctionRef Func, const FGuid* InPageID = nullptr) const;
 
 	// Iterates nodes that are filtered by only subscribing to a class with the given type (asserts if provided invalid class type).
 	UE_API void IterateNodesByClassType(Metasound::Frontend::FConstClassAndNodeFunctionRef Func, EMetasoundFrontendClassType ClassType, const FGuid* InPageID = nullptr) const;
@@ -614,42 +658,45 @@ public:
 private:
 	using FFinalizeNodeFunctionRef = TFunctionRef<void(FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&)>;
 
-	UE_API FMetasoundFrontendNode* AddNodeInternal(const FMetasoundFrontendClassMetadata& InClassMetadata, Metasound::Frontend::FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
-	UE_API FMetasoundFrontendNode* AddNodeInternal(const Metasound::Frontend::FNodeRegistryKey& InClassKey, FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
-	UE_API void BeginBuilding(TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> Delegates = {}, bool bPrimeCache = false);
-
-	// Conforms GraphOutput node's ClassID, Access & Data Type with the GraphOutput.
-	// creating and removing dependencies as necessary within the document dependency array. Does *NOT*
-	// modify edge data (i.e. if the DataType is changed on the given node and it has corresponding
-	// edges, edges may then be invalid due to access type/DataType incompatibility).
-	UE_API bool ConformGraphInputNodeToClass(const FMetasoundFrontendClassInput& GraphInput);
+	FMetasoundFrontendNode* AddNodeInternal(const FMetasoundFrontendClassMetadata& InClassMetadata, Metasound::Frontend::FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
+	FMetasoundFrontendNode* AddNodeInternal(const Metasound::Frontend::FNodeRegistryKey& InClassKey, FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
+	void BeginBuilding(TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> Delegates = {}, bool bPrimeCache = false);
 
 	// Conforms GraphOutput node's ClassID, Access & Data Type with the GraphOutput.
 	// Creates and removes dependencies as necessary within the document dependency array. Does *NOT*
 	// modify edge data (i.e. if the DataType is changed on the given node and it has corresponding
 	// edges, edges may then be invalid due to access type/DataType incompatibility).
-	UE_API bool ConformGraphOutputNodeToClass(const FMetasoundFrontendClassOutput& GraphOutput);
+	bool ConformGraphInputNodeToClass(const FMetasoundFrontendClassInput& GraphInput);
 
-	UE_API FMetasoundFrontendGraph& FindBuildGraphChecked() const;
+	// Conforms GraphOutput node's ClassID, Access & Data Type with the GraphOutput.
+	// Creates and removes dependencies as necessary within the document dependency array. Does *NOT*
+	// modify edge data (i.e. if the DataType is changed on the given node and it has corresponding
+	// edges, edges may then be invalid due to access type/DataType incompatibility).
+	bool ConformGraphOutputNodeToClass(const FMetasoundFrontendClassOutput& GraphOutput);
 
-	UE_API FMetasoundFrontendVariable* FindGraphVariableInternal(FName InVariableName, const FGuid* InPageID = nullptr);
+	FMetasoundFrontendGraph& FindBuildGraphChecked() const;
 
-	UE_API bool FindNodeClassInterfaces(const FGuid& InNodeID, TSet<FMetasoundFrontendVersion>& OutInterfaces, const FGuid& InPageID) const;
-	UE_API FMetasoundFrontendNode* FindNodeInternal(const FGuid& InNodeID, const FGuid* InPageID = nullptr);
+	FMetasoundFrontendVariable* FindGraphVariableInternal(FName InVariableName, const FGuid* InPageID = nullptr);
 
-	UE_API const FMetasoundFrontendNode* FindHeadNodeInVariableStack(FName VariableName, const FGuid* InPageID = nullptr) const;
-	UE_API const FMetasoundFrontendNode* FindTailNodeInVariableStack(FName VariableName, const FGuid* InPageID = nullptr) const;
+	bool FindNodeClassInterfaces(const FGuid& InNodeID, TSet<FMetasoundFrontendVersion>& OutInterfaces, const FGuid& InPageID) const;
 
-	UE_API void IterateNodesConnectedWithVertex(const FMetasoundFrontendVertexHandle& Vertex, TFunctionRef<void(const FMetasoundFrontendEdge&, FMetasoundFrontendNode&)> NodeIndexIterFunc, const FGuid& InPageID);
+	// Returns pointer to editable node.  Modifying data on the node directly can be inherently dangerous if associated node cache
+	// data is not updated to reflect any changes to the given node (ex. changing NodeID, interface, etc.)
+	FMetasoundFrontendNode* FindNodeInternal(const FGuid& InNodeID, const FGuid* InPageID = nullptr);
 
-	UE_API const FTopLevelAssetPath GetBuilderClassPath() const;
-	UE_API FMetasoundFrontendDocument& GetDocumentChecked() const;
-	UE_API IMetaSoundDocumentInterface& GetDocumentInterfaceChecked() const;
+	const FMetasoundFrontendNode* FindHeadNodeInVariableStack(FName VariableName, const FGuid* InPageID = nullptr) const;
+	const FMetasoundFrontendNode* FindTailNodeInVariableStack(FName VariableName, const FGuid* InPageID = nullptr) const;
 
-	UE_API void RemoveSwapDependencyInternal(int32 Index);
+	void IterateNodesConnectedWithVertex(const FMetasoundFrontendVertexHandle& Vertex, TFunctionRef<void(const FMetasoundFrontendEdge&, FMetasoundFrontendNode&)> NodeIndexIterFunc, const FGuid& InPageID);
 
-	UE_API bool SpliceVariableNodeFromStack(const FGuid& InNodeID, const FGuid& InPageID);
-	UE_API bool UnlinkVariableNode(const FGuid& InNodeID, const FGuid& InPageID);
+	const FTopLevelAssetPath GetBuilderClassPath() const;
+	FMetasoundFrontendDocument& GetDocumentChecked() const;
+	IMetaSoundDocumentInterface& GetDocumentInterfaceChecked() const;
+
+	void RemoveSwapDependencyInternal(int32 Index);
+
+	bool SpliceVariableNodeFromStack(const FGuid& InNodeID, const FGuid& InPageID);
+	bool UnlinkVariableNode(const FGuid& InNodeID, const FGuid& InPageID);
 
 	UPROPERTY(Transient)
 	TScriptInterface<IMetaSoundDocumentInterface> DocumentInterface;

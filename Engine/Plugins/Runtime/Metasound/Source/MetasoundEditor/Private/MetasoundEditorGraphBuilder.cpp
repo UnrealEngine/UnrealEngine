@@ -1608,21 +1608,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		void FGraphBuilder::RefreshPinMetadata(UEdGraphPin& InPin, const FMetasoundFrontendVertexMetadata& InMetadata)
+		void FGraphBuilder::RefreshPinMetadata(UEdGraphPin& InPin, bool bAdvancedView)
 		{
+			UMetasoundEditorGraphNode* MetasoundGraphNode = Cast<UMetasoundEditorGraphNode>(InPin.GetOwningNode());
+			check(MetasoundGraphNode);
+
 			// Pin ToolTips are no longer cached on pins, and are instead dynamically generated via UMetasoundEditorGraphNode::GetPinHoverText
 			InPin.PinToolTip = { };
-			InPin.bAdvancedView = InMetadata.bIsAdvancedDisplay;
+			InPin.bAdvancedView = bAdvancedView;
 
-			//Are the Unconnected hidden for the node
-			bool bUnconnectedHidden = false;
-			UMetasoundEditorGraphNode* MetasoundGraphNode = Cast<UMetasoundEditorGraphNode>(InPin.GetOwningNode());
-			{
-				FMetasoundFrontendNode FrontendNode = MetasoundGraphNode->GetFrontendNodeChecked();
-				bUnconnectedHidden = FrontendNode.Style.bUnconnectedPinsHidden;
-			}
-
-			if (InPin.bAdvancedView || bUnconnectedHidden)
+			const FMetasoundFrontendNode& FrontendNode = MetasoundGraphNode->GetFrontendNodeChecked();
+			if (InPin.bAdvancedView || FrontendNode.Style.bUnconnectedPinsHidden)
 			{
 				UEdGraphNode* OwningNode = InPin.GetOwningNode();
 				check(OwningNode);
@@ -1755,7 +1751,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UEdGraphPin* NewPin = InEditorNode.CreatePin(EGPD_Input, PinType, PinName);
 			if (ensure(NewPin))
 			{
-				RefreshPinMetadata(*NewPin, InInputHandle->GetMetadata());
+				RefreshPinMetadata(*NewPin, InInputHandle->GetMetadata().bIsAdvancedDisplay);
 				const FMetaSoundFrontendDocumentBuilder& Builder = InEditorNode.GetBuilderChecked().GetConstBuilder();
 				SynchronizePinLiteral(Builder, *NewPin);
 			}
@@ -1778,7 +1774,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UEdGraphPin* NewPin = InEditorNode.CreatePin(EGPD_Output, PinType, PinName);
 			if (ensure(NewPin))
 			{
-				RefreshPinMetadata(*NewPin, InOutputHandle->GetMetadata());
+				RefreshPinMetadata(*NewPin, InOutputHandle->GetMetadata().bIsAdvancedDisplay);
 			}
 
 			return NewPin;

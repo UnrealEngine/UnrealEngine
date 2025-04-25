@@ -520,7 +520,6 @@ namespace Metasound
 				SortAndPlaceMemberNodes(EMetasoundFrontendClassType::Output, AddedNames, GetOutputSortOrder);
 			}
 		}
-#endif // WITH_EDITOR
 
 		bool FAutoUpdateRootGraph::Transform(FDocumentHandle InDocument)
 		{
@@ -585,28 +584,22 @@ namespace Metasound
 					NodesToUpdate.Add(TPair<FNodeHandle, FMetasoundFrontendVersionNumber>(NodeHandle, UpdateVersion));
 				}
 
-				// Only update the node at this point if editor data is loaded. If it isn't and their are no interface
-				// changes but auto-update returned it was eligible, then the auto-update only contains cosmetic changes.
-#if WITH_EDITORONLY_DATA
 				else
 				{
 					NodesToUpdate.Add(TPair<FNodeHandle, FMetasoundFrontendVersionNumber>(NodeHandle, ClassMetadata.GetVersion()));
 				}
-#endif // WITH_EDITORONLY_DATA
 			}, EMetasoundFrontendClassType::External);
 
 			if (PresetReferencedMetaSoundAsset)
 			{
 				if (bIsPreset)
 				{
-#if WITH_EDITORONLY_DATA
 					// This call to FindOrBeginBuilding is a bit of a hack to guarantee instantiation of the referenced graph's builder while
 					// using the deprecated controllers to rebuild the preset root graph.  This is needed in case the referenced graph implements
 					// page data as the builder is required to resolve the correct graph data used to rebuild the preset.  Once the rebuild transform
 					// is migrated to the Builder API, this will no longer be necessary.
 					TScriptInterface<IMetaSoundDocumentInterface> RefDocInterface = PresetReferencedMetaSoundAsset->GetOwningAsset();
 					FMetaSoundFrontendDocumentBuilder& ReferenceBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(RefDocInterface);
-#endif // WITH_EDITORONLY_DATA
 
 					bDidEdit |= FRebuildPresetRootGraph(PresetReferencedMetaSoundAsset->GetDocumentHandle()).Transform(InDocument);
 					if (bDidEdit)
@@ -668,6 +661,7 @@ namespace Metasound
 
 			return bDidEdit;
 		}
+#endif // WITH_EDITORONLY_DATA
 
 		bool FRebuildPresetRootGraph::Transform(FDocumentHandle InDocument) const
 		{

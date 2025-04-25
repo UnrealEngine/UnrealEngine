@@ -1123,6 +1123,7 @@ namespace Metasound
 			return InRegisteredClass.GetDefaultInterface();
 		}
 
+#if WITH_EDITORONLY_DATA
 		void FBaseNodeController::DiffClassInterfaces(const FMetasoundFrontendClassInterface& InOriginalInterface, const FMetasoundFrontendClassInterface& InNewInterface, FClassInterfaceUpdates& OutClassInterfaceUpdates) const
 		{
 			Algo::Transform(InNewInterface.Inputs, OutClassInterfaceUpdates.AddedInputs, [](const FMetasoundFrontendClassInput& Input) { return &Input; });
@@ -1277,7 +1278,10 @@ namespace Metasound
 
 				constexpr bool bUseHighestMinorVersion = true;
 				constexpr bool bForceRegenerateClassInterfaceOverride = true;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				DiffAgainstRegistryInterface(OutInterfaceUpdates, bUseHighestMinorVersion, bForceRegenerateClassInterfaceOverride);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				return OutInterfaceUpdates.ContainsChanges();
 			}
@@ -1287,9 +1291,12 @@ namespace Metasound
 			// contains no changes).
 			constexpr bool bUseHighestMinorVersion = true;
 			constexpr bool bForceRegenerateClassInterfaceOverride = true;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			DiffAgainstRegistryInterface(OutInterfaceUpdates, bUseHighestMinorVersion, bForceRegenerateClassInterfaceOverride);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return true;
 		}
+#endif // WITH_EDITORONLY_DATA
 
 		FDocumentAccess FBaseNodeController::ShareAccess()
 		{

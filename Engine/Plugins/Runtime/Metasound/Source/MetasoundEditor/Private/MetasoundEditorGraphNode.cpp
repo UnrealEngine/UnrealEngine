@@ -1277,10 +1277,12 @@ void UMetasoundEditorGraphExternalNode::Validate(Metasound::Editor::FGraphNodeVa
 		break;
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// 2. Check if node is invalid, version is missing and cache if interface changes exist between the document's records and the registry
 	FClassInterfaceUpdates InterfaceUpdates;
 	if (!NodeHandle->DiffAgainstRegistryInterface(InterfaceUpdates, false /* bUseHighestMinorVersion */))
 	{
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (NodeHandle->IsValid())
 		{
 			const FText* PromptIfMissing = nullptr;

@@ -365,54 +365,69 @@ namespace Metasound
 
 		void SMetaSoundGraphNode::CreateStandardPinWidget(UEdGraphPin* InPin)
 		{
-			//Set pin hidden if the node has unconnected pins hidden
-			const FMetasoundFrontendNode* FrontendNode = GetMetaSoundNode().GetFrontendNode();
+			check(InPin);
+
+			// Set pin hidden if the node has unconnected pins hidden
+			const FGuid NodeID = GetMetaSoundNode().GetNodeID();
+			const FMetaSoundFrontendDocumentBuilder& Builder = GetMetaSoundNode().GetBuilderChecked().GetConstBuilder();
+			const FMetasoundFrontendNode* FrontendNode = Builder.FindNode(NodeID);
+
 			if (FrontendNode)
 			{
-				FMetasoundFrontendNodeStyle Style = FrontendNode->Style;
+				const FMetasoundFrontendNodeStyle& Style = FrontendNode->Style;
 				InPin->SafeSetHidden(Style.bUnconnectedPinsHidden);
 			}
 			
-			if (InPin->Direction == EGPD_Input)
+			if (const FMetasoundFrontendClass* FrontendClass = Builder.FindDependency(FrontendNode->ClassID))
 			{
-				const Frontend::FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(InPin);
-				if (InputHandle->GetMetadata().bIsAdvancedDisplay != InPin->bAdvancedView)
-				{
-					FGraphBuilder::RefreshPinMetadata(*InPin, InputHandle->GetMetadata());
-				}
-			}
-			else if (InPin->Direction == EGPD_Output)
-			{
-				Frontend::FConstOutputHandle OutputHandle = FGraphBuilder::GetConstOutputHandleFromPin(InPin);
-				if (OutputHandle->GetMetadata().bIsAdvancedDisplay != InPin->bAdvancedView)
-				{				
-					FGraphBuilder::RefreshPinMetadata(*InPin, OutputHandle->GetMetadata());
-				}
-			}
-
-			const bool bShowPin = ShouldPinBeHidden(InPin);
-			if (bShowPin)
-			{
-				TSharedPtr<SGraphPin> NewPin = CreatePinWidget(InPin);
-				check(NewPin.IsValid());
-
-				Frontend::FConstNodeHandle NodeHandle = GetMetaSoundNode().GetConstNodeHandle();
 				if (InPin->Direction == EGPD_Input)
 				{
-					if (!NodeHandle->GetClassStyle().Display.bShowInputNames)
+					const FMetasoundFrontendVertex* InputVertex = FGraphBuilder::GetPinVertex(Builder, InPin);
+					auto IsPinMetadata = [&InputVertex](const FMetasoundFrontendClassVertex& Vertex) { return Vertex.Name == InputVertex->Name; };
+					if (const FMetasoundFrontendClassVertex* ClassVertex = FrontendClass->GetInterfaceForNode(*FrontendNode).Inputs.FindByPredicate(IsPinMetadata))
 					{
-						NewPin->SetShowLabel(false);
+						if (ClassVertex->Metadata.bIsAdvancedDisplay != InPin->bAdvancedView)
+						{
+							FGraphBuilder::RefreshPinMetadata(*InPin, ClassVertex->Metadata.bIsAdvancedDisplay);
+						}
 					}
 				}
 				else if (InPin->Direction == EGPD_Output)
 				{
-					if (!NodeHandle->GetClassStyle().Display.bShowOutputNames)
+					const FMetasoundFrontendVertex* OutputVertex = FGraphBuilder::GetPinVertex(Builder, InPin);
+					auto IsPinMetadata = [&OutputVertex](const FMetasoundFrontendClassVertex& Vertex) { return Vertex.Name == OutputVertex->Name; };
+					if (const FMetasoundFrontendClassVertex* ClassVertex = FrontendClass->GetInterfaceForNode(*FrontendNode).Outputs.FindByPredicate(IsPinMetadata))
 					{
-						NewPin->SetShowLabel(false);
+						if (ClassVertex->Metadata.bIsAdvancedDisplay != InPin->bAdvancedView)
+						{
+							FGraphBuilder::RefreshPinMetadata(*InPin, ClassVertex->Metadata.bIsAdvancedDisplay);
+						}
 					}
 				}
 
-				AddPin(NewPin.ToSharedRef());
+				const bool bShowPin = ShouldPinBeHidden(InPin);
+				if (bShowPin)
+				{
+					TSharedPtr<SGraphPin> NewPin = CreatePinWidget(InPin);
+					check(NewPin.IsValid());
+
+					if (InPin->Direction == EGPD_Input)
+					{
+						if (!FrontendClass->Style.Display.bShowInputNames)
+						{
+							NewPin->SetShowLabel(false);
+						}
+					}
+					else if (InPin->Direction == EGPD_Output)
+					{
+						if (!FrontendClass->Style.Display.bShowOutputNames)
+						{
+							NewPin->SetShowLabel(false);
+						}
+					}
+
+					AddPin(NewPin.ToSharedRef());
+				}
 			}
 		}
 

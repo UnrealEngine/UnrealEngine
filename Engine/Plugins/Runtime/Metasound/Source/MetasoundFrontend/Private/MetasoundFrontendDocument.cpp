@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/ForEach.h"
+#include "Algo/Sort.h"
 #include "Algo/Transform.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Logging/LogMacros.h"
@@ -1278,6 +1279,44 @@ FMetasoundFrontendClassEnvironmentVariable::FMetasoundFrontendClassEnvironmentVa
 	// , TypeName(Metasound::Frontend::DocumentPrivate::ResolveMemberDataType(Environment.DataType, Environment.ParamType))
 {
 }
+
+#if WITH_EDITORONLY_DATA
+void FMetasoundFrontendInterfaceStyle::SortVertices(TArray<const FMetasoundFrontendVertex*>& OutVertices, TFunctionRef<FText(const FMetasoundFrontendVertex&)> InGetDisplayNamePredicate) const
+{
+	TMap<FGuid, int32> NodeIDToSortIndex;
+	int32 HighestSortOrder = TNumericLimits<int32>::Min();
+	for (int32 i = 0; i < OutVertices.Num(); ++i)
+	{
+		const FGuid& VertexID = OutVertices[i]->VertexID;
+		int32 SortIndex = 0;
+		if (DefaultSortOrder.IsValidIndex(i))
+		{
+			SortIndex = DefaultSortOrder[i];
+			HighestSortOrder = FMath::Max(SortIndex, HighestSortOrder);
+		}
+		else
+		{
+			SortIndex = ++HighestSortOrder;
+		}
+		NodeIDToSortIndex.Add(VertexID, SortIndex);
+	}
+
+	Algo::Sort(OutVertices, [&](const FMetasoundFrontendVertex* VertexA, const FMetasoundFrontendVertex* VertexB)
+	{
+		const FGuid VertexAID = VertexA->VertexID;
+		const FGuid VertexBID = VertexB->VertexID;
+		const int32 AID = NodeIDToSortIndex[VertexAID];
+		const int32 BID = NodeIDToSortIndex[VertexBID];
+
+		// If IDs are equal, sort alphabetically using provided name predicate
+		if (AID == BID)
+		{
+			return InGetDisplayNamePredicate(*VertexA).CompareTo(InGetDisplayNamePredicate(*VertexB)) < 0;
+		}
+		return AID < BID;
+	});
+}
+#endif // WITH_EDITORONLY_DATA
 
 FMetasoundFrontendGraphClass::FMetasoundFrontendGraphClass()
 {

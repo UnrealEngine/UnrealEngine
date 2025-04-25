@@ -189,6 +189,7 @@ namespace Metasound::Frontend
 		FConstDocumentHandle ReferencedDocument = IDocumentController::GetInvalidHandle();
 	};
 
+#if WITH_EDITORONLY_DATA
 	/** Automatically updates all nodes and respective dependencies in graph where
 		* newer versions exist in the loaded MetaSound Class Node Registry.
 		*/
@@ -217,6 +218,7 @@ namespace Metasound::Frontend
 		const FString DebugAssetPath;
 		bool bLogWarningOnDroppedConnection;
 	};
+#endif // WITH_EDITORONLY_DATA
 
 	/** Sets the document's graph class, optionally updating the namespace and variant. */
 	class FRenameRootGraphClass : public IDocumentTransform

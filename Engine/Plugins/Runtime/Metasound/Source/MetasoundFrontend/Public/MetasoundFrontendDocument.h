@@ -14,6 +14,7 @@
 #include "Misc/Guid.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/SharedStruct.h"
+#include "StructUtils/StructView.h"
 #include "Templates/Function.h"
 #include "Templates/Invoke.h"
 #include "Templates/TypeHash.h"
@@ -1002,6 +1003,8 @@ struct FMetasoundFrontendInterfaceStyle
 	// Map of member names with FText to be used as warnings if not hooked up
 	UPROPERTY()
 	TMap<FName, FText> RequiredMembers;
+
+	UE_API void SortVertices(TArray<const FMetasoundFrontendVertex*>& OutVertices, TFunctionRef<FText(const FMetasoundFrontendVertex&)> InGetDisplayNamePredicate) const;
 
 	template <typename HandleType, typename NamePredicateType>
 	void SortDefaults(TArray<HandleType>& OutHandles, NamePredicateType InGetDisplayNamePredicate) const
@@ -2021,6 +2024,52 @@ namespace Metasound::Frontend
 
 	/** Execute the provided function for each literal on a FMetasoundFrontendNode.*/
 	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendNode& InNode, FForEachLiteralFunctionRef OnLiteral);
+
+#if WITH_EDITORONLY_DATA
+	// Provides list of interface members that have been added or removed
+	// when querying if a node's class has been updated. Editor only as 
+	// interface can only be updated from editor builds.
+	struct METASOUNDFRONTEND_API FClassInterfaceUpdates
+	{
+		FClassInterfaceUpdates() = default;
+		TArray<const FMetasoundFrontendClassInput*> AddedInputs;
+		TArray<const FMetasoundFrontendClassOutput*> AddedOutputs;
+		TArray<const FMetasoundFrontendClassInput*> RemovedInputs;
+		TArray<const FMetasoundFrontendClassOutput*> RemovedOutputs;
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> AddedConfiguration;
+		TConstStructView<FMetaSoundFrontendNodeConfiguration> RemovedConfiguration;
+		TInstancedStruct<FMetasoundFrontendClassInterface> AddedClassInterfaceOverride;
+		TConstStructView<FMetasoundFrontendClassInterface> RemovedClassInterfaceOverride;
+
+		bool ContainsRemovedMembers() const
+		{
+			return !RemovedInputs.IsEmpty() || !RemovedOutputs.IsEmpty();
+		}
+
+		bool ContainsAddedMembers() const
+		{
+			return !AddedInputs.IsEmpty() || !AddedOutputs.IsEmpty();
+		}
+
+		bool ContainsUpdatedNodeConfig() const
+		{
+			return AddedConfiguration.IsValid() || RemovedConfiguration.IsValid();
+		}
+
+		bool ContainsUpdatedNodeClassInterfaceOverride() const
+		{
+			return AddedClassInterfaceOverride.IsValid() || RemovedClassInterfaceOverride.IsValid();
+		}
+
+		bool ContainsChanges() const
+		{
+			return ContainsRemovedMembers() || ContainsAddedMembers() || ContainsUpdatedNodeConfig() || ContainsUpdatedNodeClassInterfaceOverride();
+		}
+
+		// Cached copy of registry class potentially referenced by added members
+		FMetasoundFrontendClass RegistryClass;
+	};
+#endif // WITH_EDITORONLY_DATA
 } // namespace Metasound::Frontend
 
 #undef UE_API
