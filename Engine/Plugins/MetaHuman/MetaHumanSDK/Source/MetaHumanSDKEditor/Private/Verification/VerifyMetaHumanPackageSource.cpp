@@ -62,7 +62,13 @@ bool IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
 		"/ControlRig",
 		"/Script/ControlRig",
 		"/Script/ControlRigDeveloper",
-		"/Script/ControlRigSpline"
+		"/Script/ControlRigSpline",
+
+		// UEMHC assembly dependencies
+		"/Script/BlueprintGraph",
+		"/Script/MetaHumanSDKRuntime",
+		"/Script/MovieSceneTracks",
+		"/Script/AnimationModifiers"
 	};
 
 	for (const FString& RootPath : ContentPaths)
