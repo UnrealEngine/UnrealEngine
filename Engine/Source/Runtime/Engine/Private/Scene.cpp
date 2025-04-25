@@ -622,6 +622,9 @@ FPostProcessSettings::FPostProcessSettings()
 	RayTracingTranslucencySamplesPerPixel = 1;
 	RayTracingTranslucencyShadows = EReflectedAndRefractedRayTracedShadows::Hard_shadows;
 	RayTracingTranslucencyRefraction = 1;
+	RayTracingTranslucencyMaxPrimaryHitEvents = 4;
+	RayTracingTranslucencyMaxSecondaryHitEvents = 2;
+	RayTracingTranslucencyUseRayTracedRefraction = 0;
 
 	PathTracingMaxBounces = 32;
 	PathTracingSamplesPerPixel = 2048;

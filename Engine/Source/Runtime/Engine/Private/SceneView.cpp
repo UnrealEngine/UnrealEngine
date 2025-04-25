@@ -1763,6 +1763,9 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		SET_PP(RayTracingTranslucencySamplesPerPixel);
 		SET_PP(RayTracingTranslucencyShadows);
 		SET_PP(RayTracingTranslucencyRefraction);
+		SET_PP(RayTracingTranslucencyMaxPrimaryHitEvents);
+		SET_PP(RayTracingTranslucencyMaxSecondaryHitEvents);
+		SET_PP(RayTracingTranslucencyUseRayTracedRefraction);
 
 		SET_PP(DynamicGlobalIlluminationMethod);
 		SET_PP(LumenSurfaceCacheResolution);

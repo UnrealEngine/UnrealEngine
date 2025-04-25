@@ -20,17 +20,23 @@
 #include "HAL/PlatformMath.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
+#include "IPropertyUtilities.h"
+#include "ISettingsEditorModule.h"
 #include "Internationalization/Internationalization.h"
 #include "Layout/Margin.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
+#include "Modules/ModuleManager.h"
 #include "ObjectEditorUtils.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
 #include "SlotBase.h"
+#include "Engine/RendererSettings.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/Tuple.h"
 #include "Textures/SlateIcon.h"
@@ -49,6 +55,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
 
 class IDetailPropertyRow;
@@ -129,6 +136,122 @@ struct FPostProcessGroup
 	{}
 };
 
+class FPostProcessRayTracingDisabledWarning
+{
+	static inline TWeakPtr<SNotificationItem> NotificationPtr = nullptr;
+
+public:
+	static void DisplayRayTracingDisabledWarning()
+	{
+		bool bSuppressNotification = false;
+		GConfig->GetBool(TEXT("PostProcess"), TEXT("SuppressEnableRayTracingNotification"), bSuppressNotification, GEditorPerProjectIni);
+
+		if (bSuppressNotification)
+		{
+			return;
+		}
+		
+		static IConsoleVariable* RayTracingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing"));
+		static const auto LumenUseHardwareRayTracingCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Lumen.HardwareRayTracing"));
+		const bool bRayTracingEnabled = RayTracingCVar->GetInt() != 0;
+		const bool bLumenRayTracingEnabled = LumenUseHardwareRayTracingCVar->GetValueOnAnyThread() != 0;
+									
+		if (bRayTracingEnabled && bLumenRayTracingEnabled)
+		{
+			return;
+		}
+
+		if (NotificationPtr.IsValid())
+		{
+			return;
+		}
+		
+		const FText WarningText =LOCTEXT("RayTracedTranslucencyWarning",
+			"The following Project Settings must be enabled for Ray Traced Translucency:\n"
+			"- Hardware Ray Tracing: Support HWRT\n"
+			"- Lumen: Use HWRT When Available");
+										
+		FNotificationInfo Warning(WarningText);
+		Warning.bFireAndForget = false;
+		Warning.bUseLargeFont = false;
+		Warning.bUseThrobber = false;
+		Warning.bUseSuccessFailIcons = false;
+		Warning.WidthOverride = 400.0f;
+		
+		Warning.ButtonDetails.Add(FNotificationButtonInfo(
+			LOCTEXT("RawTracedTranslucencyWarning_Enable", "Enable"),
+			LOCTEXT("RawTracedTranslucencyWarning_EnableToolTip", "Enable Support Hardware Ray Tracing and Use Hardware Ray Tracing When Available in your project settings"),
+			FSimpleDelegate::CreateStatic(&EnableRayTracingSettings)));
+
+		Warning.ButtonDetails.Add(FNotificationButtonInfo(
+			LOCTEXT("RawTracedTranslucencyWarning_NotNow", "Not Now"),
+			LOCTEXT("RawTracedTranslucencyWarning_NotNowToolTip", "Don't enable Support Hardware Ray Tracing and Use Hardware Ray Tracing When Available"),
+			FSimpleDelegate::CreateStatic(&CloseNotification)));
+
+		Warning.CheckBoxState = TAttribute<ECheckBoxState>::Create(&GetSuppressNotificationCheckboxState);
+		Warning.CheckBoxStateChanged = FOnCheckStateChanged::CreateStatic(&SetSuppressNotification);
+		Warning.CheckBoxText = LOCTEXT("RayTracedTranslucencyWarning_SuppressCheckBox", "Don't show this again");
+										
+		NotificationPtr = FSlateNotificationManager::Get().AddNotification(Warning);
+		NotificationPtr.Pin()->SetCompletionState(SNotificationItem::CS_Pending);
+	}
+
+private:
+	static ECheckBoxState GetSuppressNotificationCheckboxState()
+	{
+		bool bSuppressNotification = false;
+		GConfig->GetBool(TEXT("PostProcess"), TEXT("SuppressEnableRayTracingNotification"), bSuppressNotification, GEditorPerProjectIni);
+		return bSuppressNotification ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	static void SetSuppressNotification(ECheckBoxState NewState)
+	{
+		// If the user selects to not show this again, set that in the config so we know about it in between sessions
+		const bool bSuppressNotification = (NewState == ECheckBoxState::Checked);
+		GConfig->SetBool(TEXT("PostProcess"), TEXT("SuppressEnableRayTracingNotification"), bSuppressNotification, GEditorPerProjectIni);
+	}
+
+	static void EnableRayTracingSettings()
+	{
+		static IConsoleVariable* RayTracingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing"));
+		RayTracingCVar->Set(true);
+		
+		static IConsoleVariable* LumenUseHardwareRayTracingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.HardwareRayTracing"));
+		LumenUseHardwareRayTracingCVar->Set(true);
+		
+		URendererSettings* const RendererSettings = GetMutableDefault<URendererSettings>();
+		RendererSettings->bEnableRayTracing = true;
+		RendererSettings->bUseHardwareRayTracingForLumen = true;
+
+		auto UpdatePropertyValue = [RendererSettings](const FName& PropertyName)
+		{
+			FProperty* Property = RendererSettings->GetClass()->FindPropertyByName(PropertyName);
+
+			FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet, {RendererSettings});
+			RendererSettings->PostEditChangeProperty(PropertyChangedEvent);
+			RendererSettings->UpdateSinglePropertyInConfigFile(Property, RendererSettings->GetDefaultConfigFilename());
+		};
+
+		UpdatePropertyValue(GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableRayTracing));
+		UpdatePropertyValue(GET_MEMBER_NAME_CHECKED(URendererSettings, bUseHardwareRayTracingForLumen));
+		
+		FModuleManager::GetModuleChecked<ISettingsEditorModule>("SettingsEditor").OnApplicationRestartRequired();
+		
+		CloseNotification();
+	}
+	
+	static void CloseNotification()
+	{
+		if (NotificationPtr.IsValid())
+		{
+			NotificationPtr.Pin()->SetCompletionState(SNotificationItem::CS_Success);
+			NotificationPtr.Pin()->ExpireAndFadeout();
+		}
+
+		NotificationPtr.Reset();
+	}
+};
+
 void FPostProcessSettingsCustomization::CustomizeChildren( TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils )
 {
 	uint32 NumChildren = 0;
@@ -149,8 +272,7 @@ void FPostProcessSettingsCustomization::CustomizeChildren( TSharedRef<IPropertyH
 	static const auto VarDefaultAutoExposureExtendDefaultLuminanceRange = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"));
 	const bool bExtendedLuminanceRange = VarDefaultAutoExposureExtendDefaultLuminanceRange->GetValueOnGameThread() == 1;
 	static const FName ExposureCategory("Lens|Exposure");
-
-
+	static const FName TranslucencyCategory("Rendering Features|Translucency");
 
 	bool bShowPostProcessCategories = StructPropertyHandle->HasMetaData(ShowPostProcessCategoriesName);
 
@@ -224,6 +346,46 @@ void FPostProcessSettingsCustomization::CustomizeChildren( TSharedRef<IPropertyH
 						PPGroup.DisplayName = CategoryAndGroups[1].TrimStartAndEnd();
 					}
 	
+					// Special handling for the ray tracing translucency section, which needs to show or hide specific properties based on the translucy type
+					if (RawCategoryName == TranslucencyCategory)
+					{
+						TSharedPtr<IPropertyHandle> TranslucencyTypeHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPostProcessSettings, TranslucencyType));
+						if (ChildHandle->GetProperty()->GetFName() != TranslucencyTypeHandle->GetProperty()->GetName())
+						{
+							// Based on the translucency type property value, hide any properties that don't match the current translucency type
+							uint8 TranslucencyType = 0;
+							TranslucencyTypeHandle->GetValue(TranslucencyType);
+
+							const FString& TranslucencyTypeMetaData = ChildHandle->GetMetaData(TEXT("TranslucencyType"));
+							const FString& TranslucencyTypeName = StaticEnum<ETranslucencyType>()->GetNameStringByValue(TranslucencyType);
+							if (!TranslucencyTypeMetaData.Equals(TranslucencyTypeName, ESearchCase::IgnoreCase))
+							{
+								ChildHandle->MarkHiddenByCustomization();
+								continue;
+							}
+						}
+						else
+						{
+							// Add a property changed event on the translucency type property to refresh the details panel so that the necessary properties
+							// are made visible or hidden, as well as notifying the user if the project settings don't have hardware ray tracing enabled,
+							// which is required for ray traced translucency
+							ChildHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([StructPropertyHandle, &StructCustomizationUtils]()
+							{
+								TSharedPtr<IPropertyHandle> TranslucencyTypeHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FPostProcessSettings, TranslucencyType));
+								
+								uint8 TranslucencyType = 0;
+								TranslucencyTypeHandle->GetValue(TranslucencyType);
+
+								if (static_cast<ETranslucencyType>(TranslucencyType) == ETranslucencyType::RayTraced)
+								{
+									FPostProcessRayTracingDisabledWarning::DisplayRayTracingDisabledWarning();
+								}
+								
+								StructCustomizationUtils.GetPropertyUtilities()->ForceRefresh();
+							}));
+						}
+					}
+					
 					bool bIsSimple = !ChildHandle->GetProperty()->HasAnyPropertyFlags(CPF_AdvancedDisplay);
 					if(bIsSimple)
 					{

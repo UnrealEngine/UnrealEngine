@@ -153,8 +153,10 @@ FRayTracingPrimaryRaysOptions GetRayTracingTranslucencyOptions(const FViewInfo& 
 
 bool ShouldRenderRayTracingTranslucency(const FViewInfo& View)
 {
-	const bool bViewWithRaytracingTranslucency = View.FinalPostProcessSettings.TranslucencyType == ETranslucencyType::RayTracing;
-
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bViewWithRaytracingTranslucency = View.FinalPostProcessSettings.TranslucencyType == ETranslucencyType::RayTraced_Deprecated;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	const int32 RayTracingTranslucencyMode = CVarRayTracingTranslucency.GetValueOnRenderThread();
 	
 	const bool bTranslucencyEnabled = RayTracingTranslucencyMode < 0

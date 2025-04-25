@@ -70,6 +70,7 @@ public class DetailCustomizations : ModuleRules
 				"VirtualTexturingEditor",
 				"Json",
 				"JsonUtilities",
+				"SettingsEditor",
 			}
 		);
 

@@ -196,9 +196,10 @@ static TAutoConsoleVariable<float> CVarLumenReflectionsHardwareRayTracingFirstPe
 
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyAllowed(
 	TEXT("r.RayTracedTranslucency.Allowed"),
-	0,
+	-1,
 	TEXT("Runtime switch for ray traced translucency. Requires Hardware Ray Tracing with Hit Lighting.\n")
-	TEXT("Enabling this will disable r.RayTracing.Translucency and translucency front layer reflection."),
+	TEXT("Enabling this will disable r.RayTracing.Translucency and translucency front layer reflection.\n")
+	TEXT("Set to -1 to use post process volume Translucency Type"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<bool> CVarRayTracedTranslucencyForceOpaque(
@@ -211,8 +212,9 @@ static TAutoConsoleVariable<bool> CVarRayTracedTranslucencyForceOpaque(
 
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyUseRayTracedRefraction(
 	TEXT("r.RayTracedTranslucency.UseRayTracedRefraction"),
-	0,
-	TEXT("Whether to use ray traced refraction which currently doesn't work well with rough refraction or simulate it using a screen space effect."),
+	-1,
+	TEXT("Whether to use ray traced refraction which currently doesn't work well with rough refraction or simulate it using a screen space effect.\n")
+	TEXT("Set to -1 to use post process volume setting"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencySampleTranslucentReflectionInReflections(
@@ -236,14 +238,14 @@ static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyDownsampleFactor(
 
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyMaxPrimaryHitEvents(
 	TEXT("r.RayTracedTranslucency.MaxPrimaryHitEvents"),
-	4,
-	TEXT("Maximum number of hit events allowed on primary ray paths."),
+	-1,
+	TEXT("Maximum number of hit events allowed on primary ray paths. Set to -1 to use post process volume settings"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyMaxSecondaryHitEvents(
 	TEXT("r.RayTracedTranslucency.MaxSecondaryHitEvents"),
-	2,
-	TEXT("Maximum number of hit events allowed on secondary ray paths."),
+	-1,
+	TEXT("Maximum number of hit events allowed on secondary ray paths. Set to -1 to use post process volume settings."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 bool LumenReflections::UseScreenTraces(const FViewInfo& View)
@@ -305,7 +307,12 @@ uint32 LumenReflections::GetMaxRefractionBounces(const FViewInfo& View)
 
 bool RayTracedTranslucency::IsEnabled(const FViewInfo& View)
 {
-	return CVarRayTracedTranslucencyAllowed.GetValueOnRenderThread() != 0
+	const int32 RayTracedTranslucencyAllowed = CVarRayTracedTranslucencyAllowed.GetValueOnRenderThread();
+	const bool bTranslucencyEnabled = RayTracedTranslucencyAllowed < 0
+		? View.FinalPostProcessSettings.TranslucencyType == ETranslucencyType::RayTraced
+		: RayTracedTranslucencyAllowed != 0;
+	
+	return bTranslucencyEnabled
 		&& View.Family->EngineShowFlags.Translucency
 		&& View.AntiAliasingMethod != AAM_MSAA
 		&& LumenHardwareRayTracing::IsRayGenSupported()
@@ -317,8 +324,23 @@ bool RayTracedTranslucency::UseForceOpaque()
 	return CVarRayTracedTranslucencyForceOpaque.GetValueOnRenderThread();
 }
 
-bool RayTracedTranslucency::UseRayTracedRefraction()
+bool RayTracedTranslucency::UseRayTracedRefraction(const TArray<FViewInfo>& Views)
 {
+	const int32 RayTracedRefractionCVarValue = CVarRayTracedTranslucencyUseRayTracedRefraction.GetValueOnRenderThread();
+	if (RayTracedRefractionCVarValue < 0)
+	{
+		// If any view has ray traced refraction turned on, render all views with ray traced refraction
+		for (int32 Index = 0; Index < Views.Num(); ++Index)
+		{
+			if (Views[Index].FinalPostProcessSettings.RayTracingTranslucencyUseRayTracedRefraction)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+	
 	return CVarRayTracedTranslucencyUseRayTracedRefraction.GetValueOnRenderThread() != 0;
 }
 
@@ -332,9 +354,9 @@ float RayTracedTranslucency::GetPathThroughputThreshold()
 	return CVarRayTracedTranslucencyPathThroughputThreshold.GetValueOnRenderThread();
 }
 
-uint32 RayTracedTranslucency::GetDownsampleFactor()
+uint32 RayTracedTranslucency::GetDownsampleFactor(const TArray<FViewInfo>& Views)
 {
-	if (RayTracedTranslucency::UseRayTracedRefraction())
+	if (RayTracedTranslucency::UseRayTracedRefraction(Views))
 	{
 		return 1;
 	}
@@ -344,23 +366,21 @@ uint32 RayTracedTranslucency::GetDownsampleFactor()
 
 uint32 RayTracedTranslucency::GetMaxPrimaryHitEvents(const FViewInfo& View)
 {
-	const int32 MaxBounces = CVarRayTracedTranslucencyMaxPrimaryHitEvents.GetValueOnRenderThread();
-	// TODO: PPV
-	//if (MaxBounces <= 0)
-	//{
-	//	MaxBounces = View.FinalPostProcessSettings.LumenMaxReflectionBounces;
-	//}
+	int32 MaxBounces = CVarRayTracedTranslucencyMaxPrimaryHitEvents.GetValueOnRenderThread();
+	if (MaxBounces < 0)
+	{
+		MaxBounces = View.FinalPostProcessSettings.RayTracingTranslucencyMaxPrimaryHitEvents;
+	}
 	return FMath::Clamp(MaxBounces, 1, 64);
 }
 
 uint32 RayTracedTranslucency::GetMaxSecondaryHitEvents(const FViewInfo& View)
 {
-	const int32 MaxBounces = CVarRayTracedTranslucencyMaxSecondaryHitEvents.GetValueOnRenderThread();
-	// TODO: PPV
-	//if (MaxBounces <= 0)
-	//{
-	//	MaxBounces = View.FinalPostProcessSettings.LumenMaxRefractionBounces;
-	//}
+	int32 MaxBounces = CVarRayTracedTranslucencyMaxSecondaryHitEvents.GetValueOnRenderThread();
+	if (MaxBounces < 0)
+	{
+		MaxBounces = View.FinalPostProcessSettings.RayTracingTranslucencyMaxSecondaryHitEvents;
+	}
 	return FMath::Clamp(MaxBounces, 0, 64);
 }
 
@@ -1369,7 +1389,8 @@ void TraceTranslucency(
 	const FLumenReflectionTracingParameters& ReflectionTracingParameters,
 	const FLumenReflectionTileParameters& ReflectionTileParameters,
 	EDiffuseIndirectMethod DiffuseIndirectMethod,
-	ERDGPassFlags ComputePassFlags)
+	ERDGPassFlags ComputePassFlags,
+	bool bUseRayTracedRefraction)
 {
 	{
 		FReflectionClearTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionClearTracesCS::FParameters>();
@@ -1411,7 +1432,8 @@ void TraceTranslucency(
 		ReflectionTileParameters,
 		IndirectTracingParameters.MaxTraceDistance,
 		DiffuseIndirectMethod,
-		ComputePassFlags);
+		ComputePassFlags,
+		bUseRayTracedRefraction);
 
 	// TODO: Visualizing traces
 }

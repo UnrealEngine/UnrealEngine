@@ -187,6 +187,9 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(RayTracingTranslucencySamplesPerPixel);
 		UE_SET_PP(RayTracingTranslucencyShadows);
 		UE_SET_PP(RayTracingTranslucencyRefraction);
+		UE_SET_PP(RayTracingTranslucencyMaxPrimaryHitEvents);
+		UE_SET_PP(RayTracingTranslucencyMaxSecondaryHitEvents);
+		UE_SET_PP(RayTracingTranslucencyUseRayTracedRefraction);
 
 		UE_SET_PP(DynamicGlobalIlluminationMethod);
 		UE_SET_PP(LumenSurfaceCacheResolution);
@@ -496,6 +499,9 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_SET_PP(RayTracingTranslucencySamplesPerPixel);
 		UE_SET_PP(RayTracingTranslucencyShadows);
 		UE_SET_PP(RayTracingTranslucencyRefraction);
+		UE_SET_PP(RayTracingTranslucencyMaxPrimaryHitEvents);
+		UE_SET_PP(RayTracingTranslucencyMaxSecondaryHitEvents);
+		UE_SET_PP(RayTracingTranslucencyUseRayTracedRefraction);
 
 		UE_SET_PP(DynamicGlobalIlluminationMethod);
 		UE_SET_PP(LumenSurfaceCacheResolution);

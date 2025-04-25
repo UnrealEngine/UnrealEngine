@@ -1705,9 +1705,10 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 
 	check(FrontLayerTranslucencyData.IsValid() && FrontLayerTranslucencyData.SceneDepth->Desc.Extent == SceneTextures.Config.Extent);
 
+	const bool bUseRayTracedRefractions = RayTracedTranslucency::UseRayTracedRefraction(Views);
 	const ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
 	const bool bDenoise = true;
-	const bool bCompositeBackToSceneColor = RayTracedTranslucency::UseRayTracedRefraction()
+	const bool bCompositeBackToSceneColor = bUseRayTracedRefractions
 		|| !ViewFamily.AllowStandardTranslucencySeparated()
 		|| !ShouldRenderDistortion();
 
@@ -1735,7 +1736,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	// TODO: Look into possibility of downsampling
 	// Compute effective downsampling factor. 
 	const int32 UserDownsampleFactor = View.FinalPostProcessSettings.LumenReflectionQuality <= .25f ? 2 : 1;
-	const uint32 DownsampleFactor = bDenoise ? RayTracedTranslucency::GetDownsampleFactor() : 1u;
+	const uint32 DownsampleFactor = bDenoise ? RayTracedTranslucency::GetDownsampleFactor(Views) : 1u;
 	ReflectionTracingParameters.ReflectionDownsampleFactorXY = DownsampleFactor;
 	const FIntPoint ViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), ReflectionTracingParameters.ReflectionDownsampleFactorXY);
 	FIntPoint BufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, ReflectionTracingParameters.ReflectionDownsampleFactorXY);
@@ -1835,7 +1836,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		ReflectionTracingParameters,
 		ReflectionTileParameters,
 		GetViewPipelineState(View).DiffuseIndirectMethod,
-		ComputePassFlags);
+		ComputePassFlags,
+		bUseRayTracedRefractions);
 
 	if (VisualizeTracesData)
 	{
@@ -2141,7 +2143,7 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 	LLM_SCOPE_BYTAG(Lumen);
 	RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracedTranslucency);
 
-	const bool bUseRayTracedRefraction = RayTracedTranslucency::UseRayTracedRefraction();
+	const bool bUseRayTracedRefraction = RayTracedTranslucency::UseRayTracedRefraction(Views);
 	const bool bRenderDistortion = !bUseRayTracedRefraction && ShouldRenderDistortion();
 	const bool bSceneColorChanged = !bRenderDistortion || !ViewFamily.AllowStandardTranslucencySeparated();
 

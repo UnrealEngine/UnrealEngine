@@ -8,10 +8,10 @@ namespace RayTracedTranslucency
 {
 	bool IsEnabled(const FViewInfo& View);
 	bool UseForceOpaque();
-	bool UseRayTracedRefraction();
+	bool UseRayTracedRefraction(const TArray<FViewInfo>& Views);
 	bool AllowTranslucentReflectionInReflections();
 	float GetPathThroughputThreshold();
-	uint32 GetDownsampleFactor();
+	uint32 GetDownsampleFactor(const TArray<FViewInfo>& Views);
 	uint32 GetMaxPrimaryHitEvents(const FViewInfo& View);
 	uint32 GetMaxSecondaryHitEvents(const FViewInfo& View);
 }
@@ -25,7 +25,8 @@ extern void TraceTranslucency(
 	const FLumenReflectionTracingParameters& ReflectionTracingParameters,
 	const FLumenReflectionTileParameters& ReflectionTileParameters,
 	EDiffuseIndirectMethod DiffuseIndirectMethod,
-	ERDGPassFlags ComputePassFlags);
+	ERDGPassFlags ComputePassFlags,
+	bool bUseRayTracedRefraction = false);
 
 extern void RenderHardwareRayTracingTranslucency(
 	FRDGBuilder& GraphBuilder,
@@ -38,4 +39,5 @@ extern void RenderHardwareRayTracingTranslucency(
 	const FLumenReflectionTileParameters& ReflectionTileParameters,
 	float MaxTraceDistance,
 	EDiffuseIndirectMethod DiffuseIndirectMethod,
-	ERDGPassFlags ComputePassFlags);
+	ERDGPassFlags ComputePassFlags,
+	bool bUseRayTracedRefraction = false);
