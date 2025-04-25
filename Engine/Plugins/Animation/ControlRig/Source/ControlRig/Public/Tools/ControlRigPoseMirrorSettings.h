@@ -12,7 +12,8 @@
 
 
 UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
-class UControlRigPoseMirrorSettings : public UObject
+class 
+UControlRigPoseMirrorSettings : public UObject
 {
 
 public:
@@ -20,12 +21,12 @@ public:
 
 	UE_API UControlRigPoseMirrorSettings();
 
-	/** The String to denote Controls on the Right Side */
-	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Mirror Settings", meta = (ToolTip = "String To Denote Right Side"))
+	UE_DEPRECATED(5.7, "This property is no longer used, instead we use the MirrorFindExpressions defined in UAnimationSettings")
+	UPROPERTY()
 	FString RightSide;
 
-	/** The String to denote Controls on the Left Side */
-	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Mirror Settings", meta = (ToolTip = "String To Denote Left Side"))
+	UE_DEPRECATED(5.7, "This property is no longer used, instead we use the MirrorFindExpressions defined in UAnimationSettings")
+	UPROPERTY()
 	FString LeftSide;
 
 	// the axis to mirror translations against

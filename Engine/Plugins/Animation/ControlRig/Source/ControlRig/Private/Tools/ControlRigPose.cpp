@@ -455,11 +455,14 @@ void UControlRigPoseAsset::ReplaceControlName(const FName& CurrentName, const FN
 	Pose.ReplaceControlName(CurrentName, NewName);
 }
 
+void UControlRigPoseAsset::SetUpMirrorMatchTable(UControlRig* InControlRig)
+{
+	MirrorMatchTable.SetUpMirrorTable(InControlRig);
+}
+
 bool UControlRigPoseAsset::DoesMirrorMatch(UControlRig* ControlRig, const FName& ControlName) const
 {
-	FControlRigPoseMirrorTable MirrorTable;
-	MirrorTable.SetUpMirrorTable(ControlRig);
-	return (MirrorTable.IsMatched(ControlName));
+	return (MirrorMatchTable.IsMatched(ControlName));
 }
 
 

@@ -535,7 +535,7 @@ SControlRigPoseView::~SControlRigPoseView()
 
 void SControlRigPoseView::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 {
-	UpdateStatusBlocks();
+	bUpdateStatusBlocks = true;
 }
 
 ECheckBoxState SControlRigPoseView::IsKeyPoseChecked() const
@@ -578,7 +578,7 @@ void SControlRigPoseView::OnMirrorPoseChecked(ECheckBoxState NewState)
 	{
 		bIsMirror = false;
 	}
-	UpdateStatusBlocks();
+	bUpdateStatusBlocks = true;
 }
 
 bool SControlRigPoseView::IsMirrorEnabled() const
@@ -605,7 +605,7 @@ void SControlRigPoseView::OnAdditivePoseChecked(ECheckBoxState NewState)
 	{
 		bIsAdditive = false;
 	}
-	UpdateStatusBlocks();
+	bUpdateStatusBlocks = true;
 }
 
 FReply SControlRigPoseView::OnPastePose()
@@ -805,12 +805,23 @@ void SControlRigPoseView::HandleControlAdded(UControlRig* ControlRig, bool bIsAd
 			(ControlRig)->ControlSelected().RemoveAll(this);
 		}
 	}
-	UpdateStatusBlocks();
+	bUpdateStatusBlocks = true;
 }
 
 void SControlRigPoseView::HandleControlSelected(UControlRig* Subject, FRigControlElement* InControl, bool bSelected)
 {
-	UpdateStatusBlocks();
+	bUpdateStatusBlocks = true;
+}
+
+void SControlRigPoseView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (bUpdateStatusBlocks)
+	{
+		UpdateStatusBlocks();
+		bUpdateStatusBlocks = false;
+	}
 }
 
 void SControlRigPoseView::UpdateStatusBlocks()
@@ -829,7 +840,7 @@ void SControlRigPoseView::UpdateStatusBlocks()
 		uint32 MirrorMatching = 0;
 		for (UControlRig* ControlRig : ControlRigs)
 		{
-
+			PoseAsset->SetUpMirrorMatchTable(ControlRig);
 			TArray<FName> SelectedNames = ControlRig->CurrentControlSelection();
 			TotalSelected += SelectedNames.Num();
 			for (const FName& ControlName : ControlNames)

@@ -147,6 +147,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void ReplaceControlName(const FName& CurrentName, const FName& NewName);
 
+	/* Set up an internal mirror table to be used by subsequent calls to DoesMirrorMatch,  need to call for each Control Rig*/
+	UFUNCTION(BlueprintCallable, Category = "Pose")
+	UE_API void SetUpMirrorMatchTable(UControlRig* InControlRig);
+
 	UFUNCTION(BlueprintPure, Category = "Pose")
 	UE_API bool DoesMirrorMatch(UControlRig* ControlRig, const FName& ControlName) const;
 
@@ -155,6 +159,8 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Pose")
 	FControlRigControlPose Pose;
 
+private:
+	FControlRigPoseMirrorTable MirrorMatchTable;
 };
 
 #undef UE_API

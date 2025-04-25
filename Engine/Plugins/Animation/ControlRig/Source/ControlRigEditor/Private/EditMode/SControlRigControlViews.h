@@ -42,8 +42,9 @@ class SControlRigPoseView : public SCompoundWidget, public FNotifyHook
 
 	//FNotifyHook
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
-
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 private:
+	bool bUpdateStatusBlocks = false;
 	void UpdateStatusBlocks();
 
 	/*
