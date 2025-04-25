@@ -100,7 +100,6 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"FileUtilities",
 			"JsonUtilities",
 			"RigLogicLib",
-			"MaterialEditor",
 		});
 	}
 }

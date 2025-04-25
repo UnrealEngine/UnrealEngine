@@ -66,7 +66,6 @@
 #include "ImageUtils.h"
 #include "Animation/MorphTarget.h"
 #include "DNAReaderAdapter.h"
-#include "MaterialEditingLibrary.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -477,16 +476,6 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 	if (!InCharacter->HasSynthesizedTextures())
 	{
 		StoreSynthesizedTextures(InCharacter);
-	}
-	else
-	{
-		if (const TObjectPtr<UMaterialInstance>* FoundMaterialInstance = CharacterData->HeadMaterials.Skin.Find(EMetaHumanCharacterSkinMaterialSlot::LOD0))
-		{
-			// When reloading a character asset the LOD material material instance will not load correctly leading to
-			// face not being rendered correctly. By simply loading the base material instancing in editor causes a refresh
-			// of its instances, so force a recompile of the base material to update all instances of the skin material.
-			UMaterialEditingLibrary::RecompileMaterial((*FoundMaterialInstance)->GetMaterial());
-		}
 	}
 
 	return CharacterData.IsValid();
