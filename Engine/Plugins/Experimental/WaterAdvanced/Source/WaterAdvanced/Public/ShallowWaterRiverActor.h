@@ -20,6 +20,7 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class AWaterBody;
 class AWaterZone;
+class ALandscape;
 
 UENUM(BlueprintType)
 enum EShallowWaterRenderState : int
@@ -108,6 +109,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	bool bUseCapture = true;
+
+	UPROPERTY(EditAnywhere, Category = "Collisions")
+	TArray<TSoftObjectPtr<ALandscape>> BottomContourLandscapeActors;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	TArray<TSoftObjectPtr<AActor>> BottomContourActors;
