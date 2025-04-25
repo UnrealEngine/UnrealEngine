@@ -232,7 +232,8 @@ private:
 	bool UsePhysicsReplicationLOD();
 	void CheckTargetResimValidity(FReplicatedPhysicsTargetAsync& Target);
 	void ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, FReplicatedPhysicsTargetAsync& Target, const uint32 LODFlags);
-	
+	void DebugDrawReplicationMode(const FPhysicsRepAsyncInputData& Input);
+
 	/** Static function to extrapolate a target for N ticks using X DeltaSeconds */
 	static void ExtrapolateTarget(FReplicatedPhysicsTargetAsync& Target, const int32 ExtrapolateFrames, const float DeltaSeconds);
 	/** Static function to extrapolate a target for N Seconds */

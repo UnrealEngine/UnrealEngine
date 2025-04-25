@@ -1353,7 +1353,10 @@ namespace Chaos
 		const FReal StartSimTime = GetSolverTime();
 
 #if CHAOS_DEBUG_DRAW
-		ChaosDD::Private::FChaosDDScopeTimelineContext DDContext(CDDFrameTimeline, StartSimTime, GetLastDt());
+		if (!GetEvolution()->IsResimming())
+		{
+			ChaosDD::Private::FChaosDDScopeTimelineContext DDContext(CDDFrameTimeline, StartSimTime, GetLastDt());
+		}
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
