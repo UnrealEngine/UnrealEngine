@@ -8,6 +8,7 @@
 #include "Internationalization/Text.h"
 #include "Logging/StructuredLog.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Misc/TVariant.h"
 #include "Templates/RefCounting.h"
 
 
@@ -21,6 +22,11 @@ template<typename T>
 class TErrorStructFeatures
 {
 public:
+	static const FAnsiStringView GetErrorDetailsLogEntryNameAsString()
+	{
+		static_assert(deferred_false<T>::value, "All types are required to define DECLARE_ERRORSTRUCT_FEATURES to be used as a error context type");
+		return ANSITEXTVIEW("");
+	}
 	static const FAnsiStringView GetErrorDetailsTypeNameAsString()
 	{
 		static_assert(deferred_false<T>::value, "All types are required to define DECLARE_ERRORSTRUCT_FEATURES to be used as a error context type");
@@ -36,18 +42,22 @@ public:
 
 
 
-#define DECLARE_ERRORSTRUCT_FEATURES(DetailsTypeName)\
+#define DECLARE_ERRORSTRUCT_FEATURES(DetailsNameSpace, DetailsStructName)\
 	template<>\
-	class TErrorStructFeatures<UE::UnifiedError::DetailsTypeName>\
+	class TErrorStructFeatures<UE::UnifiedError::DetailsNameSpace::DetailsStructName>\
 	{\
 	public:\
+		static const FAnsiStringView GetErrorDetailsLogEntryNameAsString() \
+		{\
+			return ANSITEXTVIEW(#DetailsNameSpace"_"#DetailsStructName);\
+		}\
 		static const FAnsiStringView GetErrorDetailsTypeNameAsString() \
 		{\
-			return ANSITEXTVIEW("TErrorDetails<"#DetailsTypeName">");\
+			return ANSITEXTVIEW("TErrorDetails<"#DetailsNameSpace"::"#DetailsStructName">");\
 		}\
 		static const FAnsiStringView GetErrorContextTypeNameAsString() \
 		{\
-			return ANSITEXTVIEW(#DetailsTypeName);\
+			return ANSITEXTVIEW(#DetailsNameSpace"::"#DetailsStructName);\
 		}\
 	};
 
@@ -61,27 +71,41 @@ public:
 	{ \
 		return StaticGetErrorDetailsTypeId(); \
 	}\
-	virtual const FAnsiStringView GetErrorDetailsTypeName() const override \
+	static const FAnsiStringView StaticGetErrorDetailsTypeName() \
 	{\
 		return #DetailsNamespace"::"#TypeName;\
+	}\
+	virtual const FAnsiStringView GetErrorDetailsTypeName() const override \
+	{\
+		return StaticGetErrorDetailsTypeName();\
+	}\
+	static const FAnsiStringView StaticGetErrorDetailsTypeNameForLog() \
+	{\
+		return #DetailsNamespace"_"#TypeName;\
+	}\
+	virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const override\
+	{\
+		return StaticGetErrorDetailsTypeNameForLog(); \
 	}
 
 
 #define DECLARE_FERROR_DETAILS_ABSTRACT(DetailsNamespace, TypeName)\
 	public:\
-	inline static const uint32 StaticDetailsTypeId = UE::UnifiedError::FErrorDetailsRegistry::Get().RegisterDetails(ANSITEXTVIEW(#DetailsNamespace "::" #TypeName), nullptr);\
-	DECLARE_ERROR_DETAILS_INTERNAL(DetailsNamespace, TypeName);
+	DECLARE_ERROR_DETAILS_INTERNAL(DetailsNamespace, TypeName);\
+	inline static const uint32 StaticDetailsTypeId = UE::UnifiedError::FErrorDetailsRegistry::Get().RegisterDetails(StaticGetErrorDetailsTypeName(), nullptr);\
+	
 	
 
 #define DECLARE_FERROR_DETAILS(DetailsNamespace, TypeName)\
 	public:\
+	DECLARE_ERROR_DETAILS_INTERNAL(DetailsNamespace, TypeName);\
 	friend IErrorDetails* Create();\
 	inline static IErrorDetails* Create()\
 	{\
 		return new TypeName();\
 	}\
-	inline static const uint32 StaticDetailsTypeId = UE::UnifiedError::FErrorDetailsRegistry::Get().RegisterDetails(ANSITEXTVIEW(#DetailsNamespace "::" #TypeName), TFunction<IErrorDetails* ()>([]() -> IErrorDetails* { return DetailsNamespace::TypeName::Create(); }));\
-	DECLARE_ERROR_DETAILS_INTERNAL(DetailsNamespace, TypeName);
+	inline static const uint32 StaticDetailsTypeId = UE::UnifiedError::FErrorDetailsRegistry::Get().RegisterDetails(StaticGetErrorDetailsTypeName(), TFunction<IErrorDetails* ()>([]() -> IErrorDetails* { return DetailsNamespace::TypeName::Create(); }));\
+	
 
 
 
@@ -113,6 +137,36 @@ namespace UE::UnifiedError
 	};
 
 	class FError;
+
+	// helper class to make pass by string view effiecent while also allowing pass by other strings
+	/*class FAnyString
+	{
+	private:
+		TVariant<FUtf8String, FUtf8StringView> VariantString;
+	public:
+		
+		void ReferenceString(FUtf8StringView InStringView)
+		{
+			VariantString.Set<FUtf8StringView>(InStringView);
+		}
+		void CopyString(FUtf8StringView InString)
+		{
+			VariantString.Set<FUtf8String>(FUtf8String(InString));
+		}
+
+		FUtf8StringView GetUtf8StringView() const
+		{
+			if (VariantString.IsType<FUtf8StringView>())
+			{
+				return VariantString.Get<FUtf8StringView>();
+			}
+			else if (VariantString.IsType<FUtf8String>())
+			{
+				return VariantString.Get<FUtf8String>();
+			}
+			return FUtf8StringView();
+		}
+	};*/
 
 	class IErrorDetails : public IRefCountedObject
 	{
@@ -155,9 +209,15 @@ namespace UE::UnifiedError
 		/// <returns></returns>
 		virtual uint32 GetErrorDetailsTypeId() const = 0;
 
+		/*
 
-		virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
-		virtual void SerializeForLog(FCbWriter& Writer) const {}
+		virtual FAnyString GetErrorCodeString(const FError& Error) const = 0;
+		virtual FAnyString GetModuleIdString(const FError& Error) const = 0;
+*/
+
+		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
+		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const = 0;
+		CORE_API virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const =0;
 
 	};
 
@@ -216,6 +276,12 @@ namespace UE::UnifiedError
 		CORE_API virtual void SetInnerErrorDetails(TRefCountPtr<const IErrorDetails> InInnerErrorDetails);
 		virtual TRefCountPtr<const IErrorDetails> GetInnerErrorDetails() const { return InnerErrorDetails; }
 
+/*
+		virtual FAnyString GetErrorCodeString(const FError& Error) const override;
+		virtual FAnyString GetModuleIdString(const FError& Error) const override;
+*/
+
+
 		/// <summary>
 		/// GetErrorFormatString; Pass through to the InnerErrorDetails.
 		/// </summary>
@@ -258,14 +324,14 @@ namespace UE::UnifiedError
 		///  See also: FError::GetErrorDetails
 		/// </summary>
 		/// <returns></returns>
-		CORE_API const FAnsiStringView& GetErrorCodeString() const;
+		//virtual UE::UnifiedError::FAnyString GetErrorCodeString(const FError& Error) const override;
 
 		/// <summary>
 		/// GetModuleIdString; accessor for ModuleName.
 		///  Can be called directly on FStaticErrorDetails object
 		///  See also: FError::GetErrorDetails
 		/// </summary>
-		CORE_API const FAnsiStringView& GetModuleIdString() const;
+		///virtual UE::UnifiedError::FAnyString GetModuleIdString(const FError& Error) const override;
 
 		// IErrorDetails implementation
 
@@ -285,6 +351,7 @@ namespace UE::UnifiedError
 		/// <returns></returns>
 		CORE_API virtual const FText GetErrorFormatString(const FError& Error) const final;
 
+		virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const final;
 
 		// IRefCountedObject implementation
 		//  FStaticErrorDetails is statically allocated, make sure it is never released.
@@ -311,9 +378,10 @@ namespace UE::UnifiedError
 	{
 	public:
 		TErrorDetails() {}
-		TErrorDetails(T&& InErrorDetail)
+		TErrorDetails(T&& InErrorDetail, bool bInAppendContextToMessage)
 		{
 			ErrorDetail = MoveTemp(InErrorDetail);
+			bAppendContextToMessage = bInAppendContextToMessage;
 		}
 		TErrorDetails(T&& InErrorDetail, TRefCountPtr<const IErrorDetails> InInnerErrorDetails) : FDynamicErrorDetails(InInnerErrorDetails)
 		{
@@ -325,7 +393,7 @@ namespace UE::UnifiedError
 		{
 			return new TErrorDetails<T>();
 		}
-		inline static const uint32 StaticDetailsTypeId = UE::UnifiedError::FErrorDetailsRegistry::Get().RegisterDetails(TErrorStructFeatures<T>::GetNameAsString(), TFunction<IErrorDetails * ()>([]() -> IErrorDetails* { return Create(); }));
+		inline static const uint32 StaticDetailsTypeId = UE::UnifiedError::FErrorDetailsRegistry::Get().RegisterDetails(TErrorStructFeatures<T>::GetErrorDetailsTypeNameAsString(), TFunction<IErrorDetails * ()>([]() -> IErrorDetails* { return Create(); }));
 		static uint32 StaticGetErrorDetailsTypeId()
 		{
 			return StaticDetailsTypeId;
@@ -334,17 +402,29 @@ namespace UE::UnifiedError
 		{
 			return StaticGetErrorDetailsTypeId();
 		}
-	private:
-		T ErrorDetail;
 
-		FAnsiStringView GetTypeNameAsString() const
+		static FAnsiStringView StaticGetErrorDetailsTypeName()
 		{
 			return TErrorStructFeatures<T>::GetErrorDetailsTypeNameAsString();
 		}
+		const FAnsiStringView GetErrorDetailsTypeName() const override
+		{
+			return TErrorStructFeatures<T>::GetErrorDetailsTypeNameAsString();
+		}
+
+		const FAnsiStringView GetErrorDetailsTypeNameForLog() const override
+		{
+			return TErrorStructFeatures<T>::GetErrorDetailsLogEntryNameAsString();
+		}
+
+	private:
+		T ErrorDetail;
+		bool bAppendContextToMessage = false;
+		
 	public:
 		const T& GetErrorContext() const
 		{
-			return &ErrorDetail;
+			return ErrorDetail;
 		}
 
 		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override
@@ -353,9 +433,18 @@ namespace UE::UnifiedError
 			
 			FDynamicErrorDetails::GetErrorProperties(Error, OutProperties);
 		}
-		virtual void SerializeForLog(FCbWriter& Writer) const override
+		virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const override
 		{
-			::SerializeForLog(Writer, ErrorDetail);
+			SerializeForLog(Writer, ErrorDetail);
+		}
+
+		virtual const FText GetErrorFormatString(const FError& Error) const override
+		{
+			if (bAppendContextToMessage)
+			{
+				return FText::Join(FText::FromString(" "), FDynamicErrorDetails::GetErrorFormatString(Error), FText::FromString(FUtf8String::Printf("{%s}", GetErrorDetailsTypeNameForLog().GetData())));
+			}
+			return FDynamicErrorDetails::GetErrorFormatString(Error);
 		}
 
 		const T& GetValue() const
@@ -364,7 +453,6 @@ namespace UE::UnifiedError
 		}
 
 	};
-
 
 	class FError
 	{
@@ -410,48 +498,40 @@ namespace UE::UnifiedError
 		CORE_API int32 GetErrorCode() const;
 		CORE_API int32 GetModuleId() const;
 
-		CORE_API const FUtf8String GetErrorCodeString() const;
-		CORE_API const FUtf8String GetModuleIdString() const;
-
-		CORE_API void PushErrorDetails(TRefCountPtr<IErrorDetails> InErrorDetails);
-		template<typename DetailType>
-		TRefCountPtr<const DetailType> GetErrorDetails() const
-		{
-			TRefCountPtr<const IErrorDetails> CurrentIt = ErrorDetails;
-			while (CurrentIt != nullptr)
-			{
-				if (CurrentIt->GetErrorDetailsTypeId() == DetailType::StaticGetErrorDetailsTypeId())
-				{
-					return TRefCountPtr<const DetailType>((const DetailType*)CurrentIt.GetReference());
-				}
-				CurrentIt = CurrentIt->GetInnerErrorDetails();
-			}
-			return nullptr;
-		}
-
 		CORE_API FText GetErrorMessage(bool bAppendContext = false) const;
 		CORE_API FText GetFormatErrorText() const;
+
 		template<typename T>
-		void PushErrorContext(T&& InErrorStruct)
+		void PushErrorContext(T&& InErrorStruct, bool bShouldAppendToErrorMessage = false)
 		{
-			PushErrorDetails(TRefCountPtr<IErrorDetails>(new TErrorDetails<T>(MoveTemp(InErrorStruct))));
+			PushErrorDetails(TRefCountPtr<IErrorDetails>(new TErrorDetails<T>(MoveTemp(InErrorStruct), bShouldAppendToErrorMessage)));
 		}
 
 		template<typename T>
 		const T* GetErrorContext() const
 		{
-			TRefCountPtr<const IErrorDetails> CurrentIt = ErrorDetails;
+
+			TRefCountPtr<const TErrorDetails<T>> CurrentDetails = GetErrorDetails<const TErrorDetails<T>>();
+			if (const TErrorDetails<T>* Details = CurrentDetails.GetReference())
+			{
+				return &Details->GetErrorContext();
+			}
+			return nullptr;
+
+			/*TRefCountPtr<const IErrorDetails> CurrentIt = ErrorDetails;
 			while (CurrentIt != nullptr)
 			{
-				if (CurrentIt->GetErrorDetailsTypeName() == TErrorStructFeatures<T>::GetErrorDetailsTypeNameAsString())
+				if (CurrentIt->GetErrorDetailsTypeId() == GetErrorDetails<>)
 				{
 					const TErrorDetails<const T>* Details = (const TErrorDetails<const T>*)(CurrentIt.GetReference());
 					return &Details->GetErrorContext();
 				}
 				CurrentIt = CurrentIt->GetInnerErrorDetails();
 			}
-			return nullptr;
+			return nullptr;*/
 		}
+
+		CORE_API void AppendFormatString(FText&& InFormatString);
 
 		CORE_API void SerializeDetailsForLog(FCbWriter& Writer) const;
 
@@ -475,6 +555,24 @@ namespace UE::UnifiedError
 			ErrorDetails = nullptr;
 		}
 	private:
+
+
+		CORE_API void PushErrorDetails(TRefCountPtr<IErrorDetails> InErrorDetails);
+		template<typename DetailType>
+		TRefCountPtr<const DetailType> GetErrorDetails() const
+		{
+			TRefCountPtr<const IErrorDetails> CurrentIt = ErrorDetails;
+			while (CurrentIt != nullptr)
+			{
+				if (CurrentIt->GetErrorDetailsTypeId() == DetailType::StaticGetErrorDetailsTypeId())
+				{
+					return TRefCountPtr<const DetailType>((const DetailType*)CurrentIt.GetReference());
+				}
+				CurrentIt = CurrentIt->GetInnerErrorDetails();
+			}
+			return nullptr;
+		}
+
 		friend bool operator==(const FError& Error, const FError& OtherError)
 		{
 			if ((Error.ModuleId == OtherError.ModuleId) &&
@@ -572,7 +670,36 @@ namespace UE::UnifiedError
 		}
 	};
 
-	CORE_API void SerializeForLog(FCbWriter& Writer, const FError& OnlineError);
+	inline void SerializeBasicToCb(FCbWriter& Writer, const FUtf8StringView& PropertyName, const FStringView& Value)
+	{
+		Writer.AddString(PropertyName, Value);
+	}
+	inline void SerializeBasicToCb(FCbWriter& Writer, const FUtf8StringView& PropertyName, const FUtf8StringView& Value)
+	{
+		Writer.AddString(PropertyName, Value);
+	}
+	inline void SerializeBasicToCb(FCbWriter& Writer, const FUtf8StringView& PropertyName, const int32& Value)
+	{
+		Writer.AddInteger(PropertyName, Value);
+	}
+	inline void SerializeBasicToCb(FCbWriter& Writer, const FUtf8StringView& PropertyName, const uint32& Value)
+	{
+		Writer.AddInteger(PropertyName, Value);
+	}
+	inline void SerializeBasicToCb(FCbWriter& Writer, const FUtf8StringView& PropertyName, const int64& Value)
+	{
+		Writer.AddInteger(PropertyName, Value);
+	}
+	inline void SerializeBasicToCb(FCbWriter& Writer, const FUtf8StringView& PropertyName, const uint64& Value)
+	{
+		Writer.AddInteger(PropertyName, Value);
+	}
+	inline void SerializeBasicToCb(FCbWriter& Writer, const FUtf8StringView& PropertyName, const FText& Value)
+	{
+		Writer.AddString(PropertyName, Value.ToString());
+	}
+
+	CORE_API void SerializeForLog(FCbWriter& Writer, const FError& Error);
 
 } // namespace UnifiedError
 
@@ -647,6 +774,12 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 					OutProperties.AddProperty(UTF8TEXTVIEW(#ParamOneName), ParamOneName); \
 					FDynamicErrorDetails::GetErrorProperties(Error, OutProperties); \
 				} \
+				virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const override \
+				{\
+					Writer.BeginObject();\
+					SerializeBasicToCb(Writer, UTF8TEXTVIEW(#ParamOneName), ParamOneName); \
+					Writer.EndObject();\
+				}\
 				const ParamOneType& Get##ParamOneName() const \
 				{ \
 					return ParamOneName; \
