@@ -163,13 +163,7 @@ void UAnimDetailsProxyManager::OnControlRigSelectionChanged(UControlRig* Control
 
 void UAnimDetailsProxyManager::OnSequencerSelectionChanged(TArray<FGuid> ObjectGuids)
 {
-	// Only update when the sequencer selection actually changed
-	if (CachedSequencerSelection != ObjectGuids)
-	{
-		CachedSequencerSelection = ObjectGuids;
-
-		RequestUpdateProxies();
-	}
+	RequestUpdateProxies();
 }
 
 void UAnimDetailsProxyManager::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)

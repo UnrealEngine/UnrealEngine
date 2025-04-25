@@ -137,9 +137,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UAnimDetailsSelection> AnimDetailsSelection;
 
-	/** Cached sequencer selection, useful to detect changes */
-	TArray<FGuid> CachedSequencerSelection;
-
 	/** The filter used for anim details */
 	UE::ControlRigEditor::FAnimDetailsFilter AnimDetailsFilter;
 
