@@ -113,7 +113,7 @@ namespace UE::AnimNext
 			return FTimelineState(
 				InstanceData->InternalTimeAccumulator,
 				AnimSeq->GetPlayLength(),
-				SharedData->GetPlayRate(Binding),
+				SharedData->GetPlayRate(Binding) * AnimSeq->RateScale,
 				SharedData->GetbLoop(Binding)).WithDebugName(AnimSeq->GetFName());
 		}
 
