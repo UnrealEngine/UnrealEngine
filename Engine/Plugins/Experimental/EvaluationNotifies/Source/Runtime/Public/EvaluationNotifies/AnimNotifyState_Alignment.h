@@ -84,6 +84,16 @@ class UNotifyState_AlignmentBase : public UAnimNotifyState
 
 	UPROPERTY(EditAnywhere, Category = Blending)
 	FAlignmentWarpCurve TranslationWarpingCurve;
+
+	
+	UPROPERTY(EditAnywhere, Category = Blending, Meta = (EditCondition="!bUseSeparateTranslationCurves"))
+	bool bSeparateTranslationCurves;
+
+	// curve for warping translation in direction of movement
+	UPROPERTY(EditAnywhere, Category = Blending, Meta = (EditCondition="bUseSeparateTranslationCurves"))
+	FAlignmentWarpCurve TranslationWarpingCurve_InMovementDirection;
+	UPROPERTY(EditAnywhere, Category = Blending, Meta = (EditCondition="bUseSeparateTranslationCurves"))
+	FAlignmentWarpCurve TranslationWarpingCurve_OutOfMovementDirection;
 	
 	UPROPERTY(EditAnywhere, Category = Blending)
 	FAlignmentWarpCurve RotationWarpingCurve = { };
