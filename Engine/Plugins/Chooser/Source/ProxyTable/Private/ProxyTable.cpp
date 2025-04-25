@@ -4,6 +4,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Logging/LogMacros.h"
 #include "Misc/StringBuilder.h"
+#include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogProxyTable,Log,All);
 
@@ -162,7 +163,10 @@ void UProxyTable::PostLoad()
 {
 	Super::PostLoad();
 #if WITH_EDITORONLY_DATA
-	BuildRuntimeData();
+	if (!GetPackage()->HasAnyPackageFlags(PKG_Cooked))
+	{
+		BuildRuntimeData();
+	}
 #endif
 
 	// compilation for property accesses

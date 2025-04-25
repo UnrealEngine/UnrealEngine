@@ -2693,7 +2693,7 @@ EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildInd
 		return EAsyncBuildIndexResult::Failed;
 	}
 
-	if (Database->GetPackage()->bIsCookedForEditor)
+	if (Database->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 	{
 		// Don't cache for cooked packages
 		return EAsyncBuildIndexResult::Success;

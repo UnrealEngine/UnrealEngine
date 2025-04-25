@@ -108,15 +108,6 @@ namespace UE::Anim::Private
 	{
 		return GStripAdditiveRefPose != 0;
 	}
-
-	bool IsAdditiveRefPoseStripped()
-	{
-#if WITH_EDITOR
-		return false;
-#else
-		return ShouldStripAdditiveRefPose();
-#endif
-	}
 } // namespace UE::Anim::Private
 
 #if WITH_EDITOR
@@ -2571,14 +2562,22 @@ bool UAnimSequence::IsValidAdditive() const
 { 
 	if (AdditiveAnimType != AAT_None)
 	{
+		bool bIsAdditiveRefPoseStripped = UE::Anim::Private::ShouldStripAdditiveRefPose();
+#if WITH_EDITOR
+		const bool bIsCookedData = GetPackage()->HasAnyPackageFlags(PKG_Cooked);
+		if (!bIsCookedData)
+		{
+			bIsAdditiveRefPoseStripped = false;
+		}
+#endif
 		switch (RefPoseType)
 		{
 		case ABPT_RefPose:
 			return true;
 		case ABPT_AnimScaled:
-			return UE::Anim::Private::IsAdditiveRefPoseStripped() || (RefPoseSeq != nullptr);
+			return bIsAdditiveRefPoseStripped || (RefPoseSeq != nullptr);
 		case ABPT_AnimFrame:
-			return (UE::Anim::Private::IsAdditiveRefPoseStripped() || RefPoseSeq != nullptr) && (RefFrameIndex >= 0);
+			return (bIsAdditiveRefPoseStripped || RefPoseSeq != nullptr) && (RefFrameIndex >= 0);
 		case ABPT_LocalAnimFrame:
 			return (RefFrameIndex >= 0);
 		default:
