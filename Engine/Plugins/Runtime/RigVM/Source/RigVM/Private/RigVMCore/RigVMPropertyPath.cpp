@@ -69,8 +69,6 @@ FRigVMPropertyPath::FRigVMPropertyPath(const FProperty* InProperty, const FStrin
 		}
 		else if(const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 		{
-			check(MapProperty->KeyProp->IsA<FNameProperty>());
-			
 			Segment.Type = ERigVMPropertyPathSegmentType::MapValue;
 			const FProperty* ValueProperty = MapProperty->ValueProp;
 			Segment.Name = *PathSegment;
