@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanSDKEditor.h"
 
 #include "Import/MetaHumanAssetUpdateHandler.h"
 #include "MetaHumanSDKSettings.h"
+
+#include "Cloud/MetaHumanServiceRequest.h"
 
 #include "ISettingsModule.h"
 #include "Modules/ModuleManager.h"
@@ -31,6 +33,8 @@ public:
 											GetMutableDefault<UMetaHumanSDKSettings>()
 			);
 		}
+		// ensure we have a valid environment
+		ServiceAuthentication::InitialiseAuthEnvironment({});
 		FMetaHumanManager::Initialize();
 	}
 
