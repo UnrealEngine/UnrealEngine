@@ -1149,10 +1149,10 @@ namespace mu
 		const uint32 TempBytes = GetTempBytes();
 
 		// Get allocator counters.
-		const SSIZE_T ImageAllocBytes	 = MemoryCounters::FImageMemoryCounter::Counter.load(std::memory_order_relaxed);
-		const SSIZE_T MeshAllocBytes     = MemoryCounters::FMeshMemoryCounter::Counter.load(std::memory_order_relaxed);
-		const SSIZE_T StreamAllocBytes   = MemoryCounters::FStreamingMemoryCounter::Counter.load(std::memory_order_relaxed);
-		const SSIZE_T InternalAllocBytes = MemoryCounters::FInternalMemoryCounter::Counter.load(std::memory_order_relaxed);
+		const SSIZE_T ImageAllocBytes	 = MemoryCounters::FImageMemoryCounter::Get().load(std::memory_order_relaxed);
+		const SSIZE_T MeshAllocBytes     = MemoryCounters::FMeshMemoryCounter::Get().load(std::memory_order_relaxed);
+		const SSIZE_T StreamAllocBytes   = MemoryCounters::FStreamingMemoryCounter::Get().load(std::memory_order_relaxed);
+		const SSIZE_T InternalAllocBytes = MemoryCounters::FInternalMemoryCounter::Get().load(std::memory_order_relaxed);
 
 		SSIZE_T TotalBytes = ImageAllocBytes + MeshAllocBytes + StreamAllocBytes + InternalAllocBytes;
 
@@ -1237,10 +1237,10 @@ namespace mu
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetCurrentMemoryBytes);
 
-		SSIZE_T TotalBytes = MemoryCounters::FImageMemoryCounter::Counter.load(std::memory_order_relaxed) + 
-						     MemoryCounters::FMeshMemoryCounter::Counter.load(std::memory_order_relaxed) +
-							 MemoryCounters::FStreamingMemoryCounter::Counter.load(std::memory_order_relaxed) +
-							 MemoryCounters::FInternalMemoryCounter::Counter.load(std::memory_order_relaxed);
+		SSIZE_T TotalBytes = MemoryCounters::FImageMemoryCounter::Get().load(std::memory_order_relaxed) + 
+						     MemoryCounters::FMeshMemoryCounter::Get().load(std::memory_order_relaxed) +
+							 MemoryCounters::FStreamingMemoryCounter::Get().load(std::memory_order_relaxed) +
+							 MemoryCounters::FInternalMemoryCounter::Get().load(std::memory_order_relaxed);
 
 		return TotalBytes;
 	}

@@ -29,7 +29,11 @@ namespace mu::MemoryCounters
 {
 	struct FInternalMemoryCounter
 	{
-		alignas(8) static inline std::atomic<SSIZE_T> Counter {0};
+		MUTABLERUNTIME_API static std::atomic<SSIZE_T>& Get()
+		{
+			static std::atomic<SSIZE_T> Counter{0};
+			return Counter;
+		}
 	};
 }
 

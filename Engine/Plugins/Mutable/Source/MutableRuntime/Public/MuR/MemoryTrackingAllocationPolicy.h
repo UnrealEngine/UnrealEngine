@@ -12,19 +12,22 @@
 namespace mu
 {
 	
-	/**
-	 * CounterType is expected to be of the following form, the alingas is needed to prevent 
-     * type clashes between modules. 
-	 * struct FCounterTypeName
-	 * {
-	 *     alignas(8) static inline std::atomic<SSIZE_T> Counter {0}; 		
-	 * };
-	 */
+	
+	// CounterType is expected to be of the following form. 
+	//struct FCounterTypeName
+	//{
+	//	static std::atomic<SSIZE_T>& Get()
+	//	{
+	//		static std::atomic<SSIZE_T> Counter{0};
+	//		return Counter;
+	//	}
+	//};
+
 
 	template<typename BaseAlloc, typename CounterType>
 	class TMemoryTrackingAllocatorWrapper
 	{
-		static_assert(std::is_same_v<decltype(CounterType::Counter.load()), SSIZE_T>, "CounterType::Counter must be signed.");
+		static_assert(std::is_same_v<decltype(CounterType::Get().load()), SSIZE_T>, "CounterType must be signed.");
 
 	public:
 		using SizeType = typename BaseAlloc::SizeType;
@@ -49,7 +52,7 @@ namespace mu
 			/** Destructor. */
 			FORCEINLINE ~ForAnyElementType()
 			{
-				CounterType::Counter.fetch_sub(AllocSize, std::memory_order_relaxed);
+				CounterType::Get().fetch_sub(AllocSize, std::memory_order_relaxed);
 
 #if UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK
 				FGlobalMemoryCounter::Update(-AllocSize);
@@ -65,7 +68,7 @@ namespace mu
 			{
 				BaseAlloc::ForAnyElementType::MoveToEmpty(Other);
 
-				CounterType::Counter.fetch_sub(AllocSize, std::memory_order_relaxed);
+				CounterType::Get().fetch_sub(AllocSize, std::memory_order_relaxed);
 
 #if UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK
 				FGlobalMemoryCounter::Update(-AllocSize);
@@ -85,7 +88,7 @@ namespace mu
 
 				const SSIZE_T AllocatedSize = (SSIZE_T)BaseAlloc::ForAnyElementType::GetAllocatedSize(NewMax, NumBytesPerElement); 
 				const SSIZE_T Differential = AllocatedSize - AllocSize;
-				const SSIZE_T PrevCounterValue = CounterType::Counter.fetch_add(Differential, std::memory_order_relaxed);
+				const SSIZE_T PrevCounterValue = CounterType::Get().fetch_add(Differential, std::memory_order_relaxed);
 				check(PrevCounterValue >= AllocSize);
 
 #if UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK
@@ -95,8 +98,11 @@ namespace mu
 				AllocSize = AllocatedSize;
 			}
 
-			template<class T = BaseAlloc>
-			FORCEINLINE typename TEnableIf<TAllocatorTraits<T>::SupportsElementAlignment, void>::Type ResizeAllocation(
+			template <
+				class T = BaseAlloc
+				UE_REQUIRES(TAllocatorTraits<T>::SupportsElementAlignment)
+			>
+			FORCEINLINE void ResizeAllocation(
 				SizeType CurrentNum,
 				SizeType NewMax,
 				SIZE_T NumBytesPerElement,
@@ -107,7 +113,7 @@ namespace mu
 
 				const SSIZE_T AllocatedSize = (SSIZE_T)BaseAlloc::ForAnyElementType::GetAllocatedSize(NewMax, NumBytesPerElement); 
 				const SSIZE_T Differential = AllocatedSize - AllocSize;
-				const SSIZE_T PrevCounterValue = CounterType::Counter.fetch_add(Differential, std::memory_order_relaxed);
+				const SSIZE_T PrevCounterValue = CounterType::Get().fetch_add(Differential, std::memory_order_relaxed);
 				check(PrevCounterValue >= AllocSize);
 
 #if UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK

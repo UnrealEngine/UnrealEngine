@@ -88,6 +88,17 @@ struct FMutableMipUpdateLevel
 	EPixelFormat Format;
 };
 
+namespace mu::MemoryCounters
+{
+	struct FPrefetchMemoryCounter
+	{
+		CUSTOMIZABLEOBJECT_API static std::atomic<SSIZE_T>& Get()
+		{
+			static std::atomic<SSIZE_T> Counter{0};
+			return Counter;
+		}
+	};
+}
 
 /** Runtime data used during a mutable image mipmap update */
 struct FMutableImageOperationData
@@ -104,12 +115,8 @@ struct FMutableImageOperationData
 
 	uint32 MutableTaskId = FMutableTaskGraph::INVALID_ID;
 
-	struct FPrefetchMemoryCounter
-	{
-		alignas(8) static inline std::atomic<SSIZE_T> Counter{ 0 };
-	};
-	using ArrayDataContainerType = TArray<uint8, mu::FDefaultMemoryTrackingAllocator<FPrefetchMemoryCounter>>;
-	ArrayDataContainerType AllocatedMemory;
+	using FPrefetchArray = TArray<uint8, mu::FDefaultMemoryTrackingAllocator<mu::MemoryCounters::FPrefetchMemoryCounter>>;
+	FPrefetchArray AllocatedMemory;
 
 	// Used to sync with the FMutableTextureMipDataProvider and FRenderAssetUpdate::Tick
 	FThreadSafeCounter* Counter;
