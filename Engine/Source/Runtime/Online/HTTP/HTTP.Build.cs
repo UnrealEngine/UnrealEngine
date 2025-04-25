@@ -45,7 +45,7 @@ public class HTTP : ModuleRules
 		} 
 	}
 
-	protected virtual int DefaultMaxConcurrentRequests { get { return int.MaxValue; } }
+	protected virtual int DefaultMaxConcurrentRequests { get { return 256; } }
 
 	private bool bPlatformSupportsCurl { get { return bPlatformSupportsLibCurl || bPlatformSupportsXCurl; } }
 
