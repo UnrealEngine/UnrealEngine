@@ -80,6 +80,7 @@ struct FRigVMTrait_OptimusVariableBase: public FRigVMTrait
 	GENERATED_BODY()
 
 	virtual void SetValue(UOptimusDeformerInstance* InInstance) const {};
+	static const TCHAR* GetValuePinName();
 };
 
 USTRUCT(BlueprintType)

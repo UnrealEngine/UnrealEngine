@@ -208,6 +208,8 @@ TArray<FRigVMUserWorkflow> FRigUnit_AddOptimusDeformer::GetSupportedWorkflows(co
 						}
 						
 						Controller->SetPinExpansion(Node->FindTrait(TraitName)->GetPinPath(), true, true);
+						const FString& DefaultValueString = Variable->DefaultValueStruct.GetValueAsString();
+						Controller->SetPinDefaultValue(Node->FindTrait(TraitName, FRigVMTrait_OptimusVariableBase::GetValuePinName())->GetPinPath(), DefaultValueString);
 					}
 				}
 
@@ -379,6 +381,10 @@ FRigUnit_AddOptimusDeformer_Execute()
 	}
 }
 
+const TCHAR* FRigVMTrait_OptimusVariableBase::GetValuePinName()
+{
+	return TEXT("Value");
+}
 
 void FRigVMTrait_SetDeformerIntVariable::SetValue(UOptimusDeformerInstance* InInstance) const
 {
