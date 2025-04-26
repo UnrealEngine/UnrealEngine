@@ -191,46 +191,35 @@ namespace uba
 
 					u8 symbolType = ELF64_ST_TYPE(symbol.st_info);
 					u32 symbolBinding = ELF64_ST_BIND(symbol.st_info);
-					u32 symbolVisibility = ELF64_ST_VISIBILITY(symbol.st_other);
-
-					//if (strstr(symbolName, "_ZN11TSubclassOfI13UAnimInstance"))
-					//	printf("");
+					//u32 symbolVisibility = ELF64_ST_VISIBILITY(symbol.st_other);
 
 					if (symbolBinding == STB_GLOBAL)
 					{
 						if (symbolType != STT_NOTYPE)
 						{
-							// This is an ugly hack because some platforms are not exporting vtable even though they should
-							if (symbolVisibility == STV_HIDDEN && strncmp(symbolName, "_ZTV", 4) == 0)
-							{
-								std::string tmp = symbolName;
-								m_exports.emplace(ToStringKeyRaw(tmp.data(), tmp.size()), ExportInfo{std::move(tmp), false, 0});//index++});
-							}
-							if (m_useVisibilityForExports && symbolVisibility != STV_HIDDEN)
-							{
-								std::string tmp = symbolName;
-								m_exports.emplace(ToStringKeyRaw(tmp.data(), tmp.size()), ExportInfo{std::move(tmp), false, 0});//index++});
-							}
+							std::string tmp = symbolName;
+							StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
+							m_exports.emplace(key, ExportInfo{std::move(tmp), false, 0});
 						}
 						else
-							m_imports.emplace(symbolName);//index++});
+							m_imports.emplace(symbolName);
 					}
 					else if (symbolBinding == STB_WEAK)
 					{
 						if (symbolType != STT_NOTYPE)
 						{
-							if (symbolVisibility == STV_DEFAULT || symbolVisibility == STV_PROTECTED)
-							{
-								// Another ugly hack because of dll exported template specialization
-							}
-							else
-							{
-								//if (strcmp(symbolName, "_ZNK5Chaos24TBoundingVolumeHierarchyI6TArrayIPNS_7TSphereIdLi3EEE22TSizedDefaultAllocatorILi32EEES1_IiS6_EdLi3EE26FindAllIntersectionsHelperERKNS_8TBVHNodeIdLi3EEERKNS_7TVectorIdLi3EEE") == 0)
-								//	m_exports.emplace(symbolName, ExportInfo{std::string(), 0});//index++});
-								//if (strcmp(symbolName, "_ZN5Chaos24TBoundingVolumeHierarchyI6TArrayIPNS_7TSphereIdLi3EEE22TSizedDefaultAllocatorILi32EEES1_IiS6_EdLi3EEC1ERKS7_ibd") == 0)
-								//	m_exports.emplace(symbolName, ExportInfo{std::string(), 0});//index++});
-							}
+							std::string tmp = symbolName;
+							StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
+							m_exports.emplace(key, ExportInfo{std::move(tmp), false, 0});
 						}
+					}
+					else if (symbolBinding == STB_LOCAL)
+					{
+						if (symbolName[0] == '.')
+							continue;
+						std::string tmp = symbolName;
+						StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
+						m_exports.emplace(key, ExportInfo{std::move(tmp), false, 0});
 					}
 				}
 			}
@@ -243,10 +232,11 @@ namespace uba
 					while (it < end)
 					{
 						it += 4;
-						char* symbolName = (char*)it;
-						UBA_ASSERT(false);
-						//m_exports.emplace(symbolName, ExportInfo{std::string(), 0});
-						it += strlen(symbolName) + 1;
+						std::string symbolName((char*)it);
+						u64 symbolLen = symbolName.size();
+						StringKey key = ToStringKeyRaw(symbolName.data(), symbolLen);
+						m_exports.emplace(key, ExportInfo{std::move(symbolName), 0});
+						it += symbolLen + 1;
 					}
 				}
 			}

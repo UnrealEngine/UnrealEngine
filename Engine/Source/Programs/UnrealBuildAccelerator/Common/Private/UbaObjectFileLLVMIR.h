@@ -31,9 +31,9 @@ namespace uba
 
 		enum DllStorage : u8
 		{
+			DllStorage_None,
 			DllStorage_Export,
 			DllStorage_Import,
-			DllStorage_None,
 		};
 
 		struct BitStreamEntry
@@ -42,8 +42,6 @@ namespace uba
 			u32 word;
 			u32 wordBits;
 			u32 code;
-			DllStorage dllStorage;
-			u8 keepAsIs;
 			Vector<AbbrevOp> operands;
 		};
 
@@ -51,7 +49,6 @@ namespace uba
 
 		u64 m_strTabPos;
 		u64 m_strTabSize;
-		//std::string m_strTab;
 	};
 
 

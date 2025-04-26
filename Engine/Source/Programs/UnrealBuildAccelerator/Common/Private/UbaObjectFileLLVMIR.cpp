@@ -314,28 +314,6 @@ namespace uba
 			}
 		}
 
-		void ClearVBR64(u32 bits)
-		{
-			if (m_wordBits)
-			{
-				u8* oldPos = m_pos - 4;
-				u32 mask = ((1u << (32u - m_wordBits)) - 1u);
-				if (bits < m_wordBits)
-				{
-					mask |= ~((1u << (32u - (m_wordBits - bits))) - 1u);
-					bits = 0;
-				}
-				else
-					bits -= m_wordBits;
-				*(u32*)oldPos &= mask;
-			}
-			if (bits)
-			{
-				u32 mask = ~((1u << (bits)) - 1u);
-				*(u32*)m_pos &= mask;
-			}
-		}
-
 		u32 ReadCode()
 		{
 			return Read(m_currentCodeSize);
@@ -668,7 +646,7 @@ namespace uba
 				u32 code = ReadVBR(6);
 
 				if (CanBeExported(blockId, code))
-					m_owner.m_globalVarOrFunctionRecords.push_back(BitStreamEntry{u64(m_pos - m_begin), m_word, m_wordBits, code, DllStorage_None, false});
+					m_owner.m_globalVarOrFunctionRecords.push_back(BitStreamEntry{u64(m_pos - m_begin), m_word, m_wordBits, code});
 
 				u32 numElts = ReadVBR(6);
 
@@ -704,7 +682,7 @@ namespace uba
 			if (CanBeExported(blockId, code))
 			{
 				UBA_ASSERT(!abbv.operands.empty());
-				m_owner.m_globalVarOrFunctionRecords.push_back(BitStreamEntry{u64(m_pos - m_begin), m_word, m_wordBits, code, DllStorage_None, false, abbv.operands });
+				m_owner.m_globalVarOrFunctionRecords.push_back(BitStreamEntry{u64(m_pos - m_begin), m_word, m_wordBits, code, abbv.operands });
 			}
 
 #if UBA_LOG_STREAM
@@ -822,20 +800,6 @@ namespace uba
 		return ~0u;
 	}
 
-	u32 GetVisibilityIndex(u32 code)
-	{
-		if (code == MODULE_CODE_FUNCTION)
-			return 9;
-		if (code == MODULE_CODE_GLOBALVAR)
-			return 10;
-		if (code == MODULE_CODE_ALIAS)
-			return 8;
-		if (code == MODULE_CODE_ALIAS_OLD)
-			return 7;
-		UBA_ASSERTF(false, TC("module code %s not supported"), ModuleCodeToString(code));
-		return ~0u;
-	}
-
 	bool ObjectFileLLVMIR::Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint)
 	{
 		BitStreamReader reader(*this, logger, m_data, m_dataSize);
@@ -867,6 +831,11 @@ namespace uba
 			ParseBlock(logger, reader, blockInfo, blockId, 0);
 		}
 
+		Vector<u64> recordData;
+		std::string name;
+
+		Set<std::string> recordsWithOds;
+
 		u32 index = 0;
 		for (auto& record : m_globalVarOrFunctionRecords)
 		{
@@ -874,7 +843,7 @@ namespace uba
 			reader.m_word = record.word;
 			reader.m_wordBits = record.wordBits;
 
-			Vector<u64> recordData;
+			recordData.clear();
 			if (record.operands.empty())
 			{
 				u32 numElts = reader.ReadVBR(6);
@@ -887,13 +856,12 @@ namespace uba
 				reader.ReadRecordOperands(recordData, record.operands);
 			}
 
-			std::string name;
 			u64* recIt = recordData.data();
 			u64 recSize = recordData.size();
 
 			if (recIt[0] + recIt[1] >= m_strTabSize)
 				continue;
-			name = std::string((char*)(m_data + m_strTabPos) + recIt[0], recIt[1]);
+			name.assign((char*)(m_data + m_strTabPos) + recIt[0], recIt[1]);
 
 			u32 dllStorageIndex = GetDllStorageIndex(record.code);
 
@@ -901,69 +869,72 @@ namespace uba
 			if (recSize > dllStorageIndex)
 				dllStorage = recIt[dllStorageIndex];
 
-			UBA_ASSERT(record.dllStorage != DllStorage_Export);
+			// Left here for debugging purposes :)
+			//if (name.find("RemoveHighlight") != -1)
+			//	printf("");
 
-			if (dllStorage == 1)
+			bool isExported = false;
+			u32 linkageIndex = GetLinkageIndex(record.code);
+			u64 linkage = 0;
+			if (recSize > linkageIndex)
 			{
-				m_imports.emplace(name);
-				record.dllStorage = DllStorage_Import;
-			}
-			else if (dllStorage == 2)
-			{
-				UBA_ASSERT(!name.empty());
-				record.dllStorage = DllStorage_Export;
-				m_exports.emplace(ToStringKeyRaw(name.data(), name.size()), ExportInfo{name, false, index++});
-			}
-			else // Check visibility... might be a non-windows based llvm ir stream file
-			{
-				/*
-				u64 visibility = ~0ull;
-				u32 visibilityIndex = GetVisibilityIndex(record.code);
-				bool hidden = false;
-				if (recSize > visibilityIndex)
+				linkage = recIt[linkageIndex];
+				if (linkage == 9) // PrivateLinkage
+					continue;
+				if (linkage == 19) // LinkOnceODRLinkage
 				{
-					visibility = recIt[visibilityIndex];
-					if (visibility != 0)
-						hidden = true;
+					recordsWithOds.insert(name);
+					continue;
 				}
-				*/
 
-				u64 linkage = ~0ull;
-				u32 linkageIndex = GetLinkageIndex(record.code);
-				if (recSize > linkageIndex)
+				// ExternalLinkage || DLLImportLinkage || DLLExportLinkage || LinkOnceODRAutoHideLinkage || WeakODRLinkage
+				isExported = linkage == 0 || linkage == 5 || linkage == 6 || linkage == 15 || linkage == 17;
+
+				if (dllStorage == DllStorage_Import)
+					isExported = false;
+			}
+
+			if (record.code == MODULE_CODE_GLOBALVAR)
+			{
+				bool hasInitializer = recordData[4] != 0;
+				if (!hasInitializer)
+					isExported = false;
+
+				if (isExported)
 				{
-					linkage = recIt[linkageIndex];
-
-					//if (strncmp(name.data(), "_Init_thread_footer", 18) == 0)
-					//	printf("");
-
-					if (linkage == 5 || linkage == 6 || linkage == 15)
-					{
-						record.dllStorage = DllStorage_Export;
-						StringKey key = ToStringKeyRaw(name.data(), name.size());
-						m_exports.emplace(key, ExportInfo{name, false, index++});
-					}
-					else if (linkage == 1 || linkage == 16)
-					{
-						record.dllStorage = DllStorage_Import;
-						m_imports.emplace(name);
-					}
+					m_exports.emplace(ToStringKeyRaw(name.data(), name.size()), ExportInfo{name, false, index++});
+				}
+				else if (name.find(".str") == -1)
+				{
+					if (recordsWithOds.find(name) != recordsWithOds.end())
+						continue;
+					m_imports.emplace(name);
 				}
 			}
-
-			if (record.dllStorage == DllStorage_Import)
+			else if (record.code == MODULE_CODE_FUNCTION)
 			{
-				// microsoft console
-				if (name == "?id@?$codecvt@DDU_Mbstatet@@@std@@2V0locale@2@A"
-				 || name == "?_Id_cnt@id@locale@std@@0HA"
-				 || name == "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A"
-					)
-					record.keepAsIs = true;
+				bool isProto = recordData[4] != 0;
 
-				// win64
-				if (name == "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA")
-					record.keepAsIs = true;
+				if (linkage == 12) // thunk import?!? (like _ZThn840_N21UFortHUDElementWidget15RemoveHighlightEv)
+					isProto = true;
+
+				if (isProto)
+				{
+					if (recordsWithOds.find(name) != recordsWithOds.end())
+						continue;
+					m_imports.emplace(name);
+				}
+				else if (isExported)
+				{
+					m_exports.emplace(ToStringKeyRaw(name.data(), name.size()), ExportInfo{name, false, index++});
+				}
 			}
+			else if (record.code == MODULE_CODE_ALIAS)
+			{
+				if (isExported)
+					m_exports.emplace(ToStringKeyRaw(name.data(), name.size()), ExportInfo{name, false, index++});
+			}
+			(void)index;
 		}
 		return true;
 	}
@@ -987,11 +958,6 @@ namespace uba
 
 		Vector<u64> record;
 		std::string blob;
-
-		if (blockId == GLOBALVAL_SUMMARY_BLOCK_ID)
-		{
-			// TODO: /EXPORT:xyz is probably in here somehow.. this format is sooo hard to parse... for now we just write directly into the strtab blob
-		}
 
 		while (true)
 		{

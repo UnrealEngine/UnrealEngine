@@ -143,7 +143,7 @@ namespace uba
 		{
 			u32 newOffset = m_memoryOffset + u32(bytes);
 			if (m_memory.writtenSize < newOffset)
-				m_memory.AllocateNoLock(newOffset - m_memory.writtenSize, 1, TC(""));
+				m_memory.AllocateNoLock(newOffset - m_memory.writtenSize, 1, TC("ImportLibWriter"));
 			memcpy(m_memory.memory + m_memoryOffset, data, bytes);
 			m_memoryOffset = newOffset;
 		}
@@ -556,7 +556,7 @@ namespace uba
 
 	public:
 
-		ImportLib() : m_memory(128*1024*1024) // 128mb should be more than enough reserved memory for the biggest import libs
+		ImportLib() : m_memory(512*1024*1024) // 512mb should be more than enough reserved memory for the biggest import libs
 		{
 		}
 

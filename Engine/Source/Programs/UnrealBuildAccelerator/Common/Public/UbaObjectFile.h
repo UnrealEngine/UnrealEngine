@@ -13,6 +13,7 @@ namespace uba
 	using UnorderedSymbols = UnorderedSet<std::string>;
 	using AllExternalImports = UnorderedSymbols;
 	using AllInternalImports = UnorderedSymbols;
+	using ExtraExports = Vector<std::string>;
 
 	struct ExportInfo { std::string symbol; u8 isData = 0; u32 index = 0; };
 	using UnorderedExports = UnorderedMap<StringKey, ExportInfo>;
@@ -51,7 +52,7 @@ namespace uba
 		const UnorderedExports& GetExports() const;
 		const UnorderedSymbols& GetPotentialDuplicates() const;
 
-		static bool CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, bool includeExportsInFile);
+		static bool CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, const ExtraExports& extraExports, bool includeExportsInFile);
 
 		virtual ~ObjectFile();
 
@@ -62,7 +63,7 @@ namespace uba
 	protected:
 		virtual bool Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint) = 0;
 
-		static bool CreateDynamicListFile(Logger& logger, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, bool includeExportsInFile);
+		static bool CreateVersionScript(Logger& logger, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, const ExtraExports& extraExports, bool includeExportsInFile, bool isDynList);
 		static bool CreateEmdFile(Logger& logger, MemoryBlock& memoryBlock, const StringView& moduleName, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, bool includeExportsInFile);
 
 		FileAccessor* m_file = nullptr;

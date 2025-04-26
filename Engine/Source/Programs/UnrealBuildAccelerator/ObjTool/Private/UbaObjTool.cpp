@@ -48,6 +48,7 @@ namespace uba
 		logger.Info(TC("    /O:<objfile>             Obj file to output containing exports and loopbacks"));
 		logger.Info(TC("    /T:<platform>            Target platform"));
 		logger.Info(TC("    /M:<module>              Name of module. Needed in emd files"));
+		logger.Info(TC("    /E:<symbol>              Additional symbol to be exported. To solve combination of dynlist files"));
 		logger.Info(TC("    /COMPRESS                Write '/O' file compressed"));
 		logger.Info(TC(""));
 		return -1;
@@ -67,6 +68,7 @@ namespace uba
 		Vector<TString> objFilesDependencies;
 		TString extraObjFile;
 		Vector<TString> objFilesForImpLib;
+		ExtraExports extraExports;
 		std::string impLibName;
 		TString impLibFile;
 		TString platform;
@@ -171,6 +173,13 @@ namespace uba
 				else if (name.StartsWith(TC("/M")))
 				{
 					moduleName = value.data;
+				}
+				else if (name.StartsWith(TC("/E")))
+				{
+					char buffer[512];
+					if (!value.Parse(buffer, sizeof(buffer)))
+						return PrintHelp(TC("Bad symbol name"));
+					extraExports.push_back(buffer);
 				}
 				else if (name.Equals(TCV("-printsymbols")))
 				{
@@ -286,7 +295,7 @@ namespace uba
 				return -1;
 
 			if (!extraObjFile.empty())
-				if (!ObjectFile::CreateExtraFile(logger, extraObjFile, moduleName, platform, allExternalImports, allInternalImports, allExports, true))
+				if (!ObjectFile::CreateExtraFile(logger, extraObjFile, moduleName, platform, allExternalImports, allInternalImports, allExports, extraExports, true))
 					return -1;
 			//logger.Info(TC("Reduced export count from %llu to %llu"), totalExportCount.load(), totalKeptExportCount.size());
 		}

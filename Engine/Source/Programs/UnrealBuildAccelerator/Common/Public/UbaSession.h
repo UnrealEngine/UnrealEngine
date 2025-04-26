@@ -233,6 +233,7 @@ namespace uba
 		bool m_storeIntermediateFilesCompressed;
 		bool m_readIntermediateFilesCompressed;
 		bool m_allowLocalDetour;
+		bool m_extractObjFilesSymbols;
 
 		u64 m_keepOutputFileMemoryMapsThreshold;
 

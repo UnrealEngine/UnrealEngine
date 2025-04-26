@@ -1493,6 +1493,7 @@ namespace uba
 		m_storeIntermediateFilesCompressed = info.storeIntermediateFilesCompressed && IsWindows; // Non-windows not implemented (yet)
 		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || (info.readIntermediateFilesCompressed && IsWindows)) && !runningRemote; // with remote we decompress the files into memory
 		m_allowLocalDetour = info.allowLocalDetour;
+		m_extractObjFilesSymbols = info.extractObjFilesSymbols;
 
 		m_detailedTrace = info.detailedTrace;
 		m_traceChildProcesses = info.traceChildProcesses;
@@ -2920,7 +2921,7 @@ namespace uba
 				lastWriteTime = writtenFile.lastWriteTime;
 			}
 
-			if (msg.process.m_extractExports && startInfo.rules->ShouldExtractSymbols(activeFile.name))
+			if ((msg.process.m_extractExports || m_extractObjFilesSymbols) && startInfo.rules->ShouldExtractSymbols(activeFile.name))
 				if (!ExtractSymbolsFromObjectFile(msg, name.data, fileSize))
 					return false;
 		}
@@ -3838,6 +3839,9 @@ namespace uba
 		exportsFile.Append(fileName, lastDot - fileName).Append(TCV(".exi"));
 
 		bool verbose = false;
+		#if UBA_DEBUG
+		verbose = true;
+		#endif
 		MemoryBlock memoryBlock(32*1024*1024);
 		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock, verbose))
 			return false;

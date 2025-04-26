@@ -224,7 +224,7 @@ namespace uba
 		return m_potentialDuplicates;
 	}
 
-	bool ObjectFile::CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const AllExternalImports& allExternalImports, const UnorderedSymbols& allInternalImports, const AllExports& allExports, bool includeExportsInFile)
+	bool ObjectFile::CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const AllExternalImports& allExternalImports, const UnorderedSymbols& allInternalImports, const AllExports& allExports, const ExtraExports& extraExports, bool includeExportsInFile)
 	{
 		ObjectFileCoff objectFileCoff;
 		ObjectFileElf objectFileElf;
@@ -232,11 +232,13 @@ namespace uba
 		MemoryBlock memoryBlock(16*1024*1024);
 
 		bool res;
-		if (platform.Equals(TCV("win64")) || platform.Equals(TCV("wingdk")) || platform.Equals(TCV("xb1")) || platform.Equals(TCV("xsx"))) 
+		if (extraObjFilename.EndsWith(TCV(".obj")))
 			res = ObjectFileCoff::CreateExtraFile(logger, platform, memoryBlock, allExternalImports, allInternalImports, allExports, includeExportsInFile);
-		else if (extraObjFilename.EndsWith(TCV("dynlist")))
-			res = CreateDynamicListFile(logger, memoryBlock, allExternalImports, allInternalImports, allExports, includeExportsInFile);
-		else if (extraObjFilename.EndsWith(TCV("emd")))
+		else if (extraObjFilename.EndsWith(TCV(".dynlist")))
+			res = CreateVersionScript(logger, memoryBlock, allExternalImports, allInternalImports, allExports, extraExports, includeExportsInFile, true);
+		else if (extraObjFilename.EndsWith(TCV(".ldscript")))
+			res = CreateVersionScript(logger, memoryBlock, allExternalImports, allInternalImports, allExports, extraExports, includeExportsInFile, false);
+		else if (extraObjFilename.EndsWith(TCV(".emd")))
 			res = CreateEmdFile(logger, memoryBlock, moduleName, allExternalImports, allInternalImports, allExports, includeExportsInFile);
 		else
 			res = ObjectFileElf::CreateExtraFile(logger, platform, memoryBlock, allExternalImports, allInternalImports, allExports, includeExportsInFile);
@@ -325,28 +327,39 @@ namespace uba
 		return true;
 	}
 
-	bool ObjectFile::CreateDynamicListFile(Logger& logger, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const UnorderedSymbols& allInternalImports, const AllExports& allExports, bool includeExportsInFile)
+	bool ObjectFile::CreateVersionScript(Logger& logger, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const UnorderedSymbols& allInternalImports, const AllExports& allExports, const ExtraExports& extraExports, bool includeExportsInFile, bool isDynList)
 	{
 		auto WriteString = [&](const char* str, u64 strLen) { memcpy(memoryBlock.Allocate(strLen, 1, TC("")), str, strLen); };
 
-		//WriteString("VERSION ", 8);
-		WriteString("{", 1);
-
 		bool isFirst = true;
-		for (auto& kv : allExports)
+		auto WriteSymbol = [&](const char* str, u64 strLen)
+			{
+				if (isFirst)
+					WriteString("global:\n", 8);
+				WriteString(str, strLen);
+				WriteString(";\n", 2);
+				isFirst = false;
+			};
+
+		//WriteString("VERSION ", 8);
+		WriteString("{\n", 2);
+
+		for (auto& imp : allExternalImports)
 		{
-			auto& symbol = kv.second.symbol;
-			//if (strncmp(symbol.first.c_str(), "_ZTV", 4) != 0)
-			//	continue;
-			if (allExternalImports.find(symbol) == allExternalImports.end())
-				continue;
-			if (isFirst)
-				WriteString("global: ", 8);
-			WriteString(symbol.c_str(), symbol.size());
-			WriteString(";", 1);
-			isFirst = false;
+			StringKey impKey = ToStringKeyRaw(imp.c_str(), imp.size());
+			auto findIt = allExports.find(impKey);
+			if (findIt != allExports.end())
+				WriteSymbol(imp.c_str(), imp.size());
 		}
-		//WriteString("local: *;", 9);
+
+		for (auto& symbol : extraExports)
+			WriteSymbol(symbol.c_str(), symbol.size());
+
+		if (!isDynList)
+			WriteString("local: *;\n", 10);
+		else if (isFirst)
+			WriteSymbol("ThisIsAnUnrealEngineModule", 26); // Workaround for tool not liking empty lists
+
 		WriteString("};", 2);
 
 		return true;
@@ -361,22 +374,23 @@ namespace uba
 
 		WriteString("Library: ", 9);
 		WriteString(moduleName2, moduleNameLen);
-		WriteString(" { export: {\r\n", 14);
+		WriteString(" { export: {\n", 13);
 
 		bool symbolAdded = false;
-		for (auto& kv : allExports)
+
+		for (auto& imp : allExternalImports)
 		{
-			auto& symbol = kv.second.symbol;
-			if (allExternalImports.find(symbol) != allExternalImports.end())
-			{
-				WriteString(symbol.c_str(), symbol.size());
-				WriteString("\r\n", 2);
-				symbolAdded = true;
-			}
+			StringKey impKey = ToStringKeyRaw(imp.c_str(), imp.size());
+			auto findIt = allExports.find(impKey);
+			if (findIt == allExports.end())
+				continue;
+			WriteString(imp.c_str(), imp.size());
+			WriteString("\n", 1);
+			symbolAdded = true;
 		}
 
 		if (!symbolAdded)
-			WriteString("ThisIsAnUnrealEngineModule\r\n", 28); // Workaround for tool not liking empty lists
+			WriteString("ThisIsAnUnrealEngineModule\n", 27); // Workaround for tool not liking empty lists
 
 		WriteString("}}", 2);
 
