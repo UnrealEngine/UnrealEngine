@@ -2536,6 +2536,7 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 			
 			// Reset DDC query request owner
 			CurrentJob->RequestOwner.Reset();
+			CurrentJob->JobStatusPtr->Reset();
 			CurrentJob->bInputHashSet = false;
 			CurrentJob->bFinalized = false;
 			// Need to force reissued jobs to skip the cache queries otherwise jobs with warnings will just be cache hits and not actually recompile
