@@ -40,6 +40,7 @@
 namespace UE { namespace LLMPrivate { class FTagData; } }
 
 extern CORE_API int32 GParallelForBackgroundYieldingTimeoutMs;
+extern CORE_API bool GParallelForDisableOversubscription;
 
 // Flags controlling the ParallelFor's behavior.
 enum class EParallelForFlags
@@ -453,7 +454,17 @@ namespace ParallelForImpl
 				// FinishedSignal waits here if some other thread finishes the last item
 				// Data must live on until all of the tasks are cleared which might be long after this function exits
 				TRACE_CPUPROFILER_EVENT_SCOPE(ParallelFor.Wait);
-				FinishedSignal->Wait();
+
+				if (GParallelForDisableOversubscription)
+				{
+					LowLevelTasks::Private::FOversubscriptionAllowedScope Scope(false);
+					FinishedSignal->Wait();
+				}
+				else
+				{
+					// This can spawn new threads to handle tasks
+					FinishedSignal->Wait();
+				}
 			}
 		}
 		checkSlow(LocalExecutor.GetData()->BatchItem.load(std::memory_order_relaxed) * LocalExecutor.GetData()->BatchSize >= LocalExecutor.GetData()->Num);

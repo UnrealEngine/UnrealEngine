@@ -290,7 +290,7 @@ namespace LowLevelTasks
 
 			friend class FOversubscriptionAllowedScope;
 
-			static bool& GetIsOversubscriptionAllowedRef();
+			CORE_API static bool& GetIsOversubscriptionAllowedRef();
 
 		public:
 			static bool IsOversubscriptionAllowed() { return bIsOversubscriptionAllowed; }
