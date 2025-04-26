@@ -22,6 +22,7 @@ public class LiveLinkOpenTrackIO : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
+				"Cbor",
 				"CoreUObject",
 				"Engine",
 				"Json",
