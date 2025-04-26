@@ -5,13 +5,10 @@
 #include "Algo/Find.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ClassIconFinder.h"
 #include "Engine/Texture2D.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
-#include "GroomAsset.h"
-#include "GroomBindingAsset.h"
 #include "IDetailsView.h"
 #include "ImageCoreUtils.h"
 #include "ImageUtils.h"
@@ -395,17 +392,6 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush(TSh
 		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(*ClassThumbBrush);
 		return;
 	}
-	else
-	{
-		if (UGroomBindingAsset* GroomAsset = Cast<UGroomBindingAsset>(AssetData.GetAsset()))
-		{
-			AssetData = FAssetData(GroomAsset->GetGroom());
-		}
-		else if (UChaosOutfitAsset* ClothAsset = Cast<UChaosOutfitAsset>(AssetData.GetAsset()))
-		{
-			AssetData = FAssetData(ClothAsset);
-		}
-	}
 
 	const FObjectThumbnail* AssetThumbnail = ThumbnailTools::GenerateThumbnailForObjectToSaveToDisk(AssetData.GetAsset());
 	if (AssetThumbnail)
@@ -433,21 +419,21 @@ UObject* SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedItem(const F
 		return AssetObject;
 	}
 
-	UMetaHumanWardrobeItem* NewWardrobeItem = nullptr;
-	if (UGroomBindingAsset* GroomAsset = Cast<UGroomBindingAsset>(AssetObject))
+	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
+	
+	for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotIt : WardrobeToolProperties->Collection->GetPipeline()->GetSpecification()->Slots)
 	{
-		const FString ObjectName = TEXT("WI_") + GroomAsset->GetName();
-		NewWardrobeItem = NewObject<UMetaHumanWardrobeItem>(GetTransientPackage(), *ObjectName);
-		NewWardrobeItem->PrincipalAsset = GroomAsset;
-	}
-	else if (UChaosOutfitAsset* ClothAsset = Cast<UChaosOutfitAsset>(AssetObject))
-	{
-		const FString ObjectName = TEXT("WI_") + ClothAsset->GetName();
-		NewWardrobeItem = NewObject<UMetaHumanWardrobeItem>(GetTransientPackage(), *ObjectName);
-		NewWardrobeItem->PrincipalAsset = ClothAsset;
+		if (SlotIt.Value.SupportsAssetType(AssetObject->GetClass()))
+		{
+			const FString ObjectName = TEXT("WI_") + AssetObject->GetName();
+			UMetaHumanWardrobeItem* NewWardrobeItem = NewObject<UMetaHumanWardrobeItem>(GetTransientPackage(), *ObjectName);
+			NewWardrobeItem->PrincipalAsset = AssetObject;
+
+			return NewWardrobeItem;
+		}
 	}
 
-	return NewWardrobeItem;
+	return nullptr;
 }
 
 TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolView::OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges)
