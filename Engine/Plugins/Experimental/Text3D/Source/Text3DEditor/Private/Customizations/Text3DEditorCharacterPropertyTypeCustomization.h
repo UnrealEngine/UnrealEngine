@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IPropertyTypeCustomization.h"
+#include "Misc/Optional.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
 #include "Templates/SharedPointer.h"
@@ -45,8 +46,10 @@ namespace UE::Text3DEditor::Customization
 
 	private:
 		FText GetCharacterText() const;
+		TOptional<uint16> GetCharacterLastIndex() const;
+		void OnTextCharacterChanged();
 
-		int32 ActiveIndex = 0;
+		uint16 ActiveIndex = 0;
 		TWeakPtr<IPropertyHandle> CharacterPropertyHandleWeak;
 		TWeakObjectPtr<UText3DCharacterExtensionBase> CharacterExtensionWeak;
 		TWeakPtr<IPropertyUtilities> PropertyUtilitiesWeak;
