@@ -2228,7 +2228,7 @@ bool BodyShapeEditor::GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -
 SnapConfig<float> BodyShapeEditor::Private::CalcNeckSeamSkinningWeightsSnapConfig(int lod)const
 {
     SnapConfig<float> curSnapConfig;
-    curSnapConfig.sourceVertexIndices = neckSeamIndices[size_t(lod - 1)];
+    curSnapConfig.sourceVertexIndices = neckSeamIndices[0];
 
     const Eigen::Matrix<float, 3, -1>& curLodMeshVertices = combinedBodyArchetypeRigGeometry->GetMesh(lod).Vertices();
     const Eigen::Matrix<float, 3, -1>& lod0MeshVertices = combinedBodyArchetypeRigGeometry->GetMesh(0).Vertices();
