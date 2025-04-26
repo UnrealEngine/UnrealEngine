@@ -44,9 +44,12 @@ public class AVEncoder : ModuleRules
 			});
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12");
-			
-			PublicDelayLoadDLLs.Add("mfplat.dll");
-			PublicDelayLoadDLLs.Add("mfuuid.dll");
+
+			PublicSystemLibraries.AddRange(new string[] {
+				"mfplat.lib",
+				"mfuuid.lib",
+			});
+
 			PublicDelayLoadDLLs.Add("Mfreadwrite.dll");
 		}
 	}
