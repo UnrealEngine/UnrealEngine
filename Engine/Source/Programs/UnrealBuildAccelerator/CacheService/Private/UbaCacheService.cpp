@@ -443,6 +443,7 @@ namespace uba
 		storageInfo.storeCompressed = storeCompressed;
 		storageInfo.allowHintAsFallback = false;
 		storageInfo.writeReceivedCasFilesToDisk = true;
+		storageInfo.allowDeleteVerified = true;
 		StorageServer storageServer(storageInfo);
 
 		if (!storageServer.LoadCasTable(true, true))

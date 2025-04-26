@@ -154,6 +154,9 @@ namespace uba
 			server.m_bufferSlots.Push(memoryBegin);
 			memoryBegin = nullptr;
 		}
+
+		SCOPED_WRITE_LOCK(casEntry->lock, entryLock);
+		--casEntry->readCount;
 	}
 
 	void StorageServer::OnDisconnected(u32 clientId)
@@ -216,7 +219,7 @@ namespace uba
 				fetch.Release(*this, TC("OnDisconnected"));
 
 				if (m_traceFetch)
-					m_trace->FileFetchEnd(clientId, AsCompressed(fetch.casKey, m_storeCompressed));
+					m_trace->FileFetchEnd(clientId, AsCompressed(fetch.casEntry->key, m_storeCompressed));
 
 				it = m_activeFetches.erase(it);
 			}
@@ -502,6 +505,17 @@ namespace uba
 					casEntry = &findIt->second;
 				}
 
+				SCOPED_WRITE_LOCK(casEntry->lock, entryLock);
+				if (!casEntry->exists)
+				{
+					m_logger.Info(TC("FetchBegin failed for cas file %s (%s). Cas was deleted"), CasKeyString(casKey).str, hint.data);
+					writer.WriteU16(0);
+					return true;
+				}
+				++casEntry->readCount;
+				entryLock.Leave();
+				auto rlg = MakeGuard([&]() { entryLock.Enter(); --casEntry->readCount; });
+
 				todoRemoveMe = 4;
 
 				if (casEntry->disallowed)
@@ -657,6 +671,7 @@ namespace uba
 
 				todoRemoveMe = 9;
 
+				rlg.Cancel();
 				mvg.Cancel();
 				rfg.Cancel();
 
@@ -679,7 +694,7 @@ namespace uba
 				fetch.memoryBegin = memoryBegin;
 				fetch.memoryPos = memoryPos;
 				fetch.left = left;
-				fetch.casKey = casKey;
+				fetch.casEntry = casEntry;
 				fetch.sendCasTime = GetTime() - start;
 
 				return true;
@@ -830,7 +845,7 @@ namespace uba
 						CasEntryAccessed(casEntry);
 						writer.WriteU16(u16(~0));
 						writer.WriteBool(m_traceStore);
-						m_logger.Detail(TC("Client %u Store request of %s which was just added to casdb (%s)"), connectionInfo.GetId(), CasKeyString(casKey).str, hint.data);
+						//m_logger.Detail(TC("Client %u Store request of %s which was just added to casdb (%s)"), connectionInfo.GetId(), CasKeyString(casKey).str, hint.data);
 						return true;
 					}
 				}

@@ -90,7 +90,7 @@ namespace uba
 		{
 			u32 clientId = ~0u;
 			Atomic<u64> left;
-			CasKey casKey;
+			CasEntry* casEntry;
 			Atomic<u64> sendCasTime;
 
 			FileHandle readFileHandle = InvalidFileHandle;

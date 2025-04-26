@@ -202,11 +202,22 @@ namespace uba
 		{
 			CasEntry& ce = *it;
 			ce.lock.Enter();
-			if (ce.verified) // Can't remove these since they might be in mapping tables and actively being used. It is tempting to delete dropped cas files but we can't
+
+			if (ce.verified && !m_allowDeleteVerified) // Can't remove these since they might be in mapping tables and actively being used. It is tempting to delete dropped cas files but we can't
 			{
 				ce.lock.Leave();
 				break;
 			}
+
+			if (ce.beingWritten || ce.readCount)
+			{
+				if (ce.beingWritten)
+					m_logger.Info(TC("Want to delete file that is begin written. We should never end up here"));
+				ce.lock.Leave();
+				it = ce.prevAccessed;
+				continue;
+			}
+
 			UBA_ASSERT(ce.key != CasKeyZero);
 			toDelete.push_back({*it, ce.size});
 
@@ -1256,6 +1267,7 @@ namespace uba
 		m_storeCompressed = info.storeCompressed;
 		m_manuallyHandleOverflow = info.manuallyHandleOverflow;
 		m_asyncUnmapViewOfFile = info.asyncUnmapViewOfFile && m_workManager;
+		m_allowDeleteVerified = info.allowDeleteVerified;
 		m_writeToDisk = info.writeToDisk;
 		if (!m_writeToDisk)
 			m_casCapacityBytes = 0;
