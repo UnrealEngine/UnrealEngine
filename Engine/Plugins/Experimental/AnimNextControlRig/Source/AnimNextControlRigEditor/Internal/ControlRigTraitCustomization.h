@@ -10,6 +10,7 @@
 class URigVMPin;
 class IDetailCategoryBuilder;
 class UEdGraphNode;
+class URigVMNode;
 struct FRigVMVariableMappingInfo;
 struct FControlRigTraitSharedData;
 
@@ -44,6 +45,8 @@ private:
 	static bool IsVariableProperty(FControlRigTraitSharedData* ControlRigTraitSharedData, const FName& PropertyName);
 
 	void OnObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
+
+	FString FindControlRigTraitPinName(URigVMNode* ModelNode);
 
 	TSharedPtr<IPropertyHandle> StructPropertyHandle;
 	TSharedPtr<FStructOnScope> ScopedControlRigTraitSharedData;
