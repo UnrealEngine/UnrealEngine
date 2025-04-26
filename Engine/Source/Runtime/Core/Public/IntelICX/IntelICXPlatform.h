@@ -6,8 +6,6 @@
 
 #pragma once
 
-#if defined(__INTEL_LLVM_COMPILER)
-
 #if !defined(__cpp_if_constexpr)
 	#error "Compiler is expected to support if constexpr"
 #endif
@@ -16,16 +14,10 @@
 	#error "Compiler is expected to support fold expressions"
 #endif
 
-#if !__has_feature(cxx_decltype_auto)
-	#error "Compiler is expected to support decltype(auto)"
-#endif
-
 #define PLATFORM_RETURN_ADDRESS()			__builtin_return_address(0)
 #define PLATFORM_RETURN_ADDRESS_POINTER()	__builtin_frame_address(0)
 
 #define UE_LIFETIMEBOUND [[clang::lifetimebound]]
-
-#define UE_NODEBUG [[gnu::nodebug]]
 
 // Intel ICX supports the following GNU attributes to let us describe allocation functions.
 // `gnu::malloc` maps to the `noalias` function return on the caller in the LLVM IR.
@@ -42,18 +34,8 @@
 #define UE_ALLOCATION_FUNCTION_X(x, SIZE, ALIGN, FUNC, ...) FUNC
 #define UE_ALLOCATION_FUNCTION(...) UE_ALLOCATION_FUNCTION_X(,##__VA_ARGS__, UE_ALLOCATION_FUNCTION_2(__VA_ARGS__), UE_ALLOCATION_FUNCTION_1(__VA_ARGS__), UE_ALLOCATION_FUNCTION_0(__VA_ARGS__)) 
 
-#define PLATFORM_COMPILER_SUPPORTS_BUILTIN_BITCAST 1
+// Intel ICX does not support constexpr for __builtin_FILE and __builtin_LINE
+// Check with (__has_constexpr_builtin(__builtin_FILE) && __has_constexpr_builtin(__builtin_LINE)
+#define PLATFORM_COMPILER_SUPPORTS_CONSTEXPR_BUILTIN_FILE_AND_LINE 0
 
-#define FUNCTION_NON_NULL_RETURN_START [[gnu::returns_nonnull]]
-
-#if defined(__has_attribute)
-#	if __has_attribute(no_profile_instrument_function)
-#		define UE_NO_PROFILE_ATTRIBUTE __attribute__((no_profile_instrument_function))
-#	endif
-#endif
-
-#ifndef UE_NO_PROFILE_ATTRIBUTE
-#	define UE_NO_PROFILE_ATTRIBUTE
-#endif
-
-#endif // defined(__INTEL_LLVM_COMPILER)
+#define PLATFORM_COMPILER_SUPPORTS_BUILTIN_BITCAST 0

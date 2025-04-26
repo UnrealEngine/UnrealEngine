@@ -38,9 +38,9 @@
 	"MinimumVisualCppVersion": "14.38.33130",
 
 	"PreferredIntelOneApiVersions": [
-		"2025.1.0-2025.9999"
+		"2025.0.0-2025.9999"
 	],
-	"MinimumIntelOneApiVersion": "2025.1.0",
+	"MinimumIntelOneApiVersion": "2025.0.0",
 
 	"//04.1": "Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64 -- Only LTSC versions of MSVC should be suggested",
 	"//04.2": "Microsoft.VisualStudio.Component.VC.14.38.17.8.ATL -- Match version of MSVC",

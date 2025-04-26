@@ -116,6 +116,20 @@ public:
 	}
 
 	/**
+	 * Creates an attribute by binding an arbitrary function that will be called to generate this attribute's value on demand. 
+	 * After binding, the attribute will no longer have a value that can be accessed directly, and instead the bound
+	 * function will always be called to generate the value.
+	 *
+	 * @param  InFuncPtr Member function to bind.  The function's structure (return value, arguments, etc) must match IBoundAttributeDelegate's definition.
+	 */
+	template <typename... VarTypes >
+	[[nodiscard]] static TAttribute CreateStatic( TIdentity_T< typename FGetter::template TFuncPtr< VarTypes... > > InFuncPtr, VarTypes... Vars )
+	{
+		const bool bExplicitConstructor = true;
+		return TAttribute( FGetter::CreateStatic( InFuncPtr, Vars... ), bExplicitConstructor );
+	}
+
+	/**
 	 * Creates an attribute by binding an arbitrary function that will be called to generate this attribute's value on demand.
 	 * After binding, the attribute will no longer have a value that can be accessed directly, and instead the bound
 	 * function will always be called to generate the value.

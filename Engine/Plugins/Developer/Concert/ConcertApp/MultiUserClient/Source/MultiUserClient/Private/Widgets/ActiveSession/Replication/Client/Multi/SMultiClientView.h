@@ -42,9 +42,9 @@ namespace UE::MultiUserClient::Replication
 
 		void Construct(
 			const FArguments& InArgs, const TSharedRef<IConcertClient>& InConcertClient,
-			FMultiUserReplicationManager& InMultiUserReplicationManager,
-			IOnlineClientSelectionModel& InOnlineClientSelectionModel,
-			IOfflineClientSelectionModel& InOfflineClientSelectionModel
+			FMultiUserReplicationManager& InMultiUserReplicationManager UE_LIFETIMEBOUND,
+			IOnlineClientSelectionModel& InOnlineClientSelectionModel UE_LIFETIMEBOUND,
+			IOfflineClientSelectionModel& InOfflineClientSelectionModel UE_LIFETIMEBOUND
 			);
 		virtual ~SMultiClientView() override;
 

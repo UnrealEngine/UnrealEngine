@@ -33,6 +33,7 @@ namespace UnrealBuildTool
 		{
 			Arguments.Add("-Wno-deprecated-copy");
 			Arguments.Add("-Wno-deprecated-copy-with-user-provided-copy");
+			Arguments.Add("-Wno-enum-constexpr-conversion");
 			Arguments.Add("-Wno-format");
 			Arguments.Add("-Wno-implicit-float-size-conversion");
 			Arguments.Add("-Wno-null-pointer-subtraction");

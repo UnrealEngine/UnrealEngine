@@ -6,10 +6,10 @@
 
 #include <sal.h>
 
-#if defined(__INTEL_LLVM_COMPILER)
-	#include "IntelICX/IntelICXPlatform.h"
-#elif defined(__clang__)
+#if defined(__clang__)
 	#include "Clang/ClangPlatform.h"
+#elif defined(__INTEL_LLVM_COMPILER)
+	#include "IntelICX/IntelICXPlatform.h"
 #else
 	#include "MSVC/MSVCPlatform.h"
 #endif
