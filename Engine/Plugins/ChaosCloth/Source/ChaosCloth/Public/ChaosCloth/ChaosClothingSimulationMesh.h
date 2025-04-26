@@ -143,6 +143,27 @@ namespace Chaos
 			return TSharedPtr<const FManagedArrayCollection>();
 		}
 
+		/** Return the MorphTargetIndex for a given Morph Target Name, if it exists. */
+		virtual int32 FindMorphTargetByName(int32 LODIndex, const FString& Name) const
+		{
+			return INDEX_NONE;
+		}
+
+		virtual TConstArrayView<FVector3f> GetMorphTargetPositionDeltas(int32 LODIndex, int32 MorphTargetIndex) const
+		{
+			return TConstArrayView<FVector3f>();
+		}
+
+		virtual TConstArrayView<FVector3f> GetMorphTargetTangentZDeltas(int32 LODIndex, int32 MorphTargetIndex) const
+		{
+			return TConstArrayView<FVector3f>();
+		}
+
+		virtual TConstArrayView<int32> GetMorphTargetIndices(int32 LODIndex, int32 MorphTargetIndex) const
+		{
+			return TConstArrayView<int32>();
+		}
+
 		/** Deform the specified positions to match the shape of the previous LOD. */
 		UE_API bool WrapDeformLOD(
 			int32 PrevLODIndex,
@@ -168,12 +189,16 @@ namespace Chaos
 			int32 PrevLODIndex,
 			int32 LODIndex,
 			int32 PrevOffset,
-			int32 Offset);
+			int32 Offset,
+			int32 ActiveMorphTargetIndex = INDEX_NONE,
+			float ActiveMorphTargetWeight = 0.f);
 		// ---- End of the Cloth interface ----
 
 	private:
 		UE_API void SkinPhysicsMesh(
 			int32 LODIndex,
+			int32 ActiveMorphTargetIndex,
+			float ActiveMorphTargetWeight,
 			const FReal LocalSpaceScale,
 			const FVec3& LocalSpaceLocation,
 			TArrayView<Softs::FSolverVec3>& OutPositions,

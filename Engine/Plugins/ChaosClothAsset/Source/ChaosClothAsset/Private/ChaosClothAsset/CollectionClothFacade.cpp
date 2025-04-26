@@ -108,6 +108,16 @@ namespace UE::Chaos::ClothAsset
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetTetherReferenceLength()));
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimVertex2DLookup()));
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSeamStitchLookup()));
+
+		//~ Sim Morph Targets Group
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimMorphTargetName()));
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimMorphTargetVerticesStart()));
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimMorphTargetVerticesEnd()));
+
+		//~ Sim Morph Target Vertices Group
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimMorphTargetPositionDelta()));
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimMorphTargetTangentZDelta()));
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimMorphTargetSimVertex3DIndex()));
 		
 		//~ Fabrics Group
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetFabricBendingStiffness()));
@@ -306,6 +316,54 @@ namespace UE::Chaos::ClothAsset
 	int32 FCollectionClothConstFacade::FindSimPatternByFaceIndex(int32 FaceIndex) const
 	{
 		return ClothCollection->GetArrayIndexForContainedElement(ClothCollection->GetSimFacesStart(), ClothCollection->GetSimFacesEnd(), FaceIndex);
+	}
+
+	int32 FCollectionClothConstFacade::GetNumSimMorphTargets() const
+	{
+		return ClothCollection->GetNumElements(ClothCollectionGroup::SimMorphTargets);
+	}
+
+	int32 FCollectionClothConstFacade::FindSimMorphTargetIndexByName(const FString& MorphTargetName) const
+	{
+		TConstArrayView<FString> SimMorphTargetNames = GetSimMorphTargetName();
+		for(int32 Index = 0; Index < SimMorphTargetNames.Num(); ++Index)
+		{
+			if (SimMorphTargetNames[Index].Equals(MorphTargetName))
+			{
+				return Index;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	FCollectionClothSimMorphTargetConstFacade FCollectionClothConstFacade::GetSimMorphTarget(int32 MorphTargetIndex) const
+	{
+		return FCollectionClothSimMorphTargetConstFacade(ClothCollection, MorphTargetIndex);
+	}
+
+	TConstArrayView<FString> FCollectionClothConstFacade::GetSimMorphTargetName() const
+	{
+		return ClothCollection->GetElements(ClothCollection->GetSimMorphTargetName());
+	}
+
+	int32 FCollectionClothConstFacade::GetNumSimMorphTargetVertices() const
+	{
+		return ClothCollection->GetNumElements(ClothCollectionGroup::SimMorphTargetVertices);
+	}
+
+	TConstArrayView<FVector3f> FCollectionClothConstFacade::GetSimMorphTargetPositionDelta() const
+	{
+		return ClothCollection->GetElements(ClothCollection->GetSimMorphTargetPositionDelta());
+	}
+
+	TConstArrayView<FVector3f> FCollectionClothConstFacade::GetSimMorphTargetTangentZDelta() const
+	{
+		return ClothCollection->GetElements(ClothCollection->GetSimMorphTargetTangentZDelta());
+	}
+
+	TConstArrayView<int32> FCollectionClothConstFacade::GetSimMorphTargetSimVertex3DIndex() const
+	{
+		return ClothCollection->GetElements(ClothCollection->GetSimMorphTargetSimVertex3DIndex());
 	}
 
 	int32 FCollectionClothConstFacade::GetNumRenderPatterns() const
@@ -569,6 +627,7 @@ namespace UE::Chaos::ClothAsset
 			GetClothCollection()->SetNumElements(0, ClothCollectionGroup::Solvers);  // Reset all Solvers data
 			GetClothCollection()->SetNumElements(1, ClothCollectionGroup::Solvers);  //
 		}
+		SetNumSimMorphTargets(0);
 	}
 
 	void FCollectionClothFacade::Initialize(const FCollectionClothConstFacade& Other)
@@ -669,6 +728,15 @@ namespace UE::Chaos::ClothAsset
 		}
 #endif
 
+		// Sim Morph Targets Group
+		const int32 StartNumSimMorphTargets = GetNumSimMorphTargets();
+		const int32 OtherNumSimMorphTargets = Other.GetNumSimMorphTargets();
+		SetNumSimMorphTargets(StartNumSimMorphTargets + OtherNumSimMorphTargets);
+		for (int32 TargetIndex = 0; TargetIndex < OtherNumSimMorphTargets; ++TargetIndex)
+		{
+			GetSimMorphTarget(TargetIndex + StartNumSimMorphTargets).Initialize(Other.GetSimMorphTarget(TargetIndex), StartNumSimVertices3D);
+		}
+
 		// Render Patterns Group
 		const int32 StartNumRenderPatterns = GetNumRenderPatterns();
 		const int32 OtherNumRenderPatterns = Other.GetNumRenderPatterns();
@@ -715,6 +783,20 @@ namespace UE::Chaos::ClothAsset
 				AddUserDefinedAttribute<FVector3f>(AttributeName, Group);
 				FClothCollection::CopyArrayViewData(GetUserDefinedAttribute<FVector3f>(AttributeName, Group).Right(OtherNumElements), Other.GetUserDefinedAttribute<FVector3f>(AttributeName, Group));
 			}
+		}
+	}
+
+	void FCollectionClothFacade::InitializeCookedOnly(const FCollectionClothConstFacade& Other)
+	{
+		Reset();
+
+		// Sim Morph Targets Group
+		const int32 StartNumSimMorphTargets = GetNumSimMorphTargets();
+		const int32 OtherNumSimMorphTargets = Other.GetNumSimMorphTargets();
+		SetNumSimMorphTargets(StartNumSimMorphTargets + OtherNumSimMorphTargets);
+		for (int32 TargetIndex = 0; TargetIndex < OtherNumSimMorphTargets; ++TargetIndex)
+		{
+			GetSimMorphTarget(TargetIndex + StartNumSimMorphTargets).Initialize(Other.GetSimMorphTarget(TargetIndex), 0);
 		}
 	}
 
@@ -913,6 +995,84 @@ namespace UE::Chaos::ClothAsset
 		}
 
 		GetClothCollection()->RemoveElements(ClothCollectionGroup::SimPatterns, SortedDeletionList);
+	}
+
+	void FCollectionClothFacade::SetNumSimMorphTargets(int32 InNumMorphTargets)
+	{
+		if (!IsValid(EClothCollectionOptionalSchemas::SimMorphTargets))
+		{
+			DefineSchema(EClothCollectionOptionalSchemas::SimMorphTargets);
+		}
+
+		const int32 NumMorphTargets = GetNumSimMorphTargets();
+
+		for (int32 TargetIndex = InNumMorphTargets; TargetIndex < NumMorphTargets; ++TargetIndex)
+		{
+			GetSimMorphTarget(TargetIndex).Reset();
+		}
+
+		GetClothCollection()->SetNumElements(InNumMorphTargets, ClothCollectionGroup::SimMorphTargets);
+
+		for (int32 TargetIndex = NumMorphTargets; TargetIndex < InNumMorphTargets; ++TargetIndex)
+		{
+			GetSimMorphTarget(TargetIndex).SetDefaults();
+		}
+	}
+
+	int32 FCollectionClothFacade::AddSimMorphTarget()
+	{
+		const int32 TargetIndex = GetNumSimMorphTargets();
+		SetNumSimMorphTargets(TargetIndex + 1);
+		return TargetIndex;
+	}
+
+	FCollectionClothSimMorphTargetFacade FCollectionClothFacade::GetSimMorphTarget(int32 MorphTargetIndex)
+	{
+		return FCollectionClothSimMorphTargetFacade(GetClothCollection(), MorphTargetIndex);
+	}
+
+	void FCollectionClothFacade::RemoveSimMorphTargets(const TArray<int32>& SortedDeletionList)
+	{
+		for (const int32 TargetToRemove : SortedDeletionList)
+		{
+			GetSimMorphTarget(TargetToRemove).Reset();
+		}
+		GetClothCollection()->RemoveElements(ClothCollectionGroup::SimMorphTargets, SortedDeletionList);
+	}
+
+	void FCollectionClothFacade::CompactSimMorphTargets()
+	{
+		TArray<int32> SortedDeletionList;
+		for (int32 TargetIndex = 0; TargetIndex < GetNumSimMorphTargets(); ++TargetIndex)
+		{
+			FCollectionClothSimMorphTargetFacade MorphTarget = GetSimMorphTarget(TargetIndex);
+			MorphTarget.Compact();
+			if (MorphTarget.IsEmpty())
+			{
+				SortedDeletionList.Add(TargetIndex);
+			}
+		}
+		RemoveSimMorphTargets(SortedDeletionList);
+	}
+
+	TArrayView<FVector3f> FCollectionClothFacade::GetSimMorphTargetPositionDelta()
+	{
+		return GetClothCollection()->GetElements(GetClothCollection()->GetSimMorphTargetPositionDelta());
+	}
+
+	TArrayView<FVector3f> FCollectionClothFacade::GetSimMorphTargetTangentZDelta()
+	{
+		return GetClothCollection()->GetElements(GetClothCollection()->GetSimMorphTargetTangentZDelta());
+	}
+
+	TArrayView<int32> FCollectionClothFacade::GetSimMorphTargetSimVertex3DIndex()
+	{
+		return GetClothCollection()->GetElements(GetClothCollection()->GetSimMorphTargetSimVertex3DIndex());
+	}
+
+	void FCollectionClothFacade::RemoveSimMorphTargetVertices3D(const TArray<int32>& SortedDeletionList)
+	{
+		GetClothCollection()->RemoveElements(ClothCollectionGroup::SimMorphTargetVertices, SortedDeletionList);
 	}
 
 	void FCollectionClothFacade::SetNumRenderPatterns(int32 InNumPatterns)

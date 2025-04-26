@@ -89,7 +89,7 @@ namespace UE::Chaos::ClothAsset
 		*/
 		static UE_API void BuildSimMeshFromDynamicMesh(
 			const TSharedRef<FManagedArrayCollection>& ClothCollection,
-			const UE::Geometry::FDynamicMesh3& DynamicMesh, int32 UVChannelIndex, const FVector2f& UVScale, bool bAppend, bool bImportNormals = false);
+			const UE::Geometry::FDynamicMesh3& DynamicMesh, int32 UVChannelIndex, const FVector2f& UVScale, bool bAppend, bool bImportNormals = false, TArray<int32>* OutSim2DToSourceIndex = nullptr);
 
 		/**
 		* Remove (topologically) degenerate triangles. Remove any vertices that aren't in a triangle. Compact any lookup arrays that contain INDEX_NONEs.

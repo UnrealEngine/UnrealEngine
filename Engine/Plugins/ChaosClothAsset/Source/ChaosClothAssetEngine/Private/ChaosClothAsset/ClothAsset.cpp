@@ -151,6 +151,15 @@ namespace UE::Chaos::ClothAsset::Private
 					EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
 				}
 
+				// Morph targets
+				const UE::Chaos::ClothAsset::FCollectionClothConstFacade InClothFacade(ClothCollection);
+				if (InClothFacade.IsValid(UE::Chaos::ClothAsset::EClothCollectionOptionalSchemas::CookedOnly))
+				{
+					UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(PropertyCollection);
+					ClothFacade.DefineSchema(UE::Chaos::ClothAsset::EClothCollectionOptionalSchemas::CookedOnly);
+					ClothFacade.InitializeCookedOnly(InClothFacade);
+				}
+
 				OutputCollections.Emplace(MoveTemp(PropertyCollection));
 
 				UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook[ON] %s:[%d] [size:%d]"), 

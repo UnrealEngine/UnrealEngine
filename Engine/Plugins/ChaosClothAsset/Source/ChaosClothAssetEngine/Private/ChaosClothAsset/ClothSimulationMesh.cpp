@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationContext.h"
+#include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ClothSimulationMesh.h"
 #include "ReferenceSkeleton.h"
 
@@ -27,6 +28,11 @@ namespace UE::Chaos::ClothAsset
 			ReferenceBoneName = ClothSimulationModel.UsedBoneNames[UsedBoneNameIndex];
 		}
 #endif
+		ClothFacades.Reserve(ManagedArrayCollections.Num());
+		for (const TSharedRef<const FManagedArrayCollection>& Collection : ManagedArrayCollections)
+		{
+			ClothFacades.Emplace(Collection);
+		}
 	}
 
 	int32 FClothSimulationMesh::GetNumLODs() const
@@ -238,5 +244,40 @@ namespace UE::Chaos::ClothAsset
 	TSharedPtr<const FManagedArrayCollection> FClothSimulationMesh::GetManagedArrayCollection(int32 LODIndex) const
 	{
 		return ManagedArrayCollections.IsValidIndex(LODIndex) ? ManagedArrayCollections[LODIndex] : TSharedPtr<const FManagedArrayCollection>();
+	}
+
+	int32 FClothSimulationMesh::FindMorphTargetByName(int32 LODIndex, const FString& Name) const
+	{
+		return ClothFacades.IsValidIndex(LODIndex) ? ClothFacades[LODIndex].FindSimMorphTargetIndexByName(Name) : INDEX_NONE;
+	}
+
+	TConstArrayView<FVector3f> FClothSimulationMesh::GetMorphTargetPositionDeltas(int32 LODIndex, int32 MorphTargetIndex) const
+	{
+		if (ClothFacades.IsValidIndex(LODIndex) && (MorphTargetIndex >= 0 && MorphTargetIndex < ClothFacades[LODIndex].GetNumSimMorphTargets()))
+		{
+			FCollectionClothSimMorphTargetConstFacade MorphTargetFacade = ClothFacades[LODIndex].GetSimMorphTarget(MorphTargetIndex);
+			return MorphTargetFacade.GetSimMorphTargetPositionDelta();
+		}
+		return TConstArrayView<FVector3f>();
+	}
+
+	TConstArrayView<FVector3f> FClothSimulationMesh::GetMorphTargetTangentZDeltas(int32 LODIndex, int32 MorphTargetIndex) const
+	{
+		if (ClothFacades.IsValidIndex(LODIndex) && (MorphTargetIndex >= 0 && MorphTargetIndex < ClothFacades[LODIndex].GetNumSimMorphTargets()))
+		{
+			FCollectionClothSimMorphTargetConstFacade MorphTargetFacade = ClothFacades[LODIndex].GetSimMorphTarget(MorphTargetIndex);
+			return MorphTargetFacade.GetSimMorphTargetTangentZDelta();
+		}
+		return TConstArrayView<FVector3f>();
+	}
+
+	TConstArrayView<int32> FClothSimulationMesh::GetMorphTargetIndices(int32 LODIndex, int32 MorphTargetIndex) const
+	{
+		if (ClothFacades.IsValidIndex(LODIndex) && (MorphTargetIndex >= 0 && MorphTargetIndex < ClothFacades[LODIndex].GetNumSimMorphTargets()))
+		{
+			FCollectionClothSimMorphTargetConstFacade MorphTargetFacade = ClothFacades[LODIndex].GetSimMorphTarget(MorphTargetIndex);
+			return MorphTargetFacade.GetSimMorphTargetSimVertex3DIndex();
+		}
+		return TConstArrayView<int32>();
 	}
 }

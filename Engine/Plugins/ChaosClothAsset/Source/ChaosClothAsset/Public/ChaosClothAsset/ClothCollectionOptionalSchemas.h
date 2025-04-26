@@ -13,7 +13,9 @@ namespace UE::Chaos::ClothAsset
 		None = 0,
 		RenderDeformer = 1 << 1,
 		Solvers = 1 << 2,
-		Fabrics = 1 << 3
+		Fabrics = 1 << 3,
+		SimMorphTargets = 1 << 4,
+		CookedOnly = 1 << 5, // If this flag is found, only cooked schemas will be considered.
 	};
 	ENUM_CLASS_FLAGS(EClothCollectionOptionalSchemas)
 }  // End namespace UE::Chaos::ClothAsset

@@ -218,6 +218,16 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<TArray<int32>>* GetSimVertex2DLookup() const { return SimVertex2DLookup; }
 		const TManagedArray<TArray<int32>>* GetSeamStitchLookup() const { return SeamStitchLookup; }
 
+		//~ Sim Morph Targets Group
+		const TManagedArray<FString>* GetSimMorphTargetName() const { return SimMorphTargetName; }
+		const TManagedArray<int32>* GetSimMorphTargetVerticesStart() const { return SimMorphTargetVerticesStart; }
+		const TManagedArray<int32>* GetSimMorphTargetVerticesEnd() const { return SimMorphTargetVerticesEnd; }
+
+		//~ Sim Morph Targets Vertices Group
+		const TManagedArray<FVector3f>* GetSimMorphTargetPositionDelta() const { return SimMorphTargetPositionDelta; }
+		const TManagedArray<FVector3f>* GetSimMorphTargetTangentZDelta() const { return SimMorphTargetTangentZDelta; }
+		const TManagedArray<int32>* GetSimMorphTargetSimVertex3DIndex() const { return SimMorphTargetSimVertex3DIndex; }
+
 		//~ Render Faces Group
 		const TManagedArray<FIntVector3>* GetRenderIndices() const { return RenderIndices; }
 
@@ -299,6 +309,16 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<TArray<float>>* GetTetherReferenceLength() { return TetherReferenceLength; }
 		TManagedArray<TArray<int32>>* GetSimVertex2DLookup() { return SimVertex2DLookup; }
 		TManagedArray<TArray<int32>>* GetSeamStitchLookup() { return SeamStitchLookup; }
+
+		//~ Sim Morph Targets Group
+		TManagedArray<FString>* GetSimMorphTargetName() { return SimMorphTargetName; }
+		TManagedArray<int32>* GetSimMorphTargetVerticesStart() { return SimMorphTargetVerticesStart; }
+		TManagedArray<int32>* GetSimMorphTargetVerticesEnd() { return SimMorphTargetVerticesEnd; }
+
+		//~ Sim Morph Targets Vertices Group
+		TManagedArray<FVector3f>* GetSimMorphTargetPositionDelta() { return SimMorphTargetPositionDelta; }
+		TManagedArray<FVector3f>* GetSimMorphTargetTangentZDelta() { return SimMorphTargetTangentZDelta; }
+		TManagedArray<int32>* GetSimMorphTargetSimVertex3DIndex() { return SimMorphTargetSimVertex3DIndex; }
 
 		//~ Render Faces Group
 		TManagedArray<FIntVector3>* GetRenderIndices() { return RenderIndices; }
@@ -385,6 +405,16 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<TArray<float>>* TetherReferenceLength;
 		TManagedArray<TArray<int32>>* SimVertex2DLookup; // Lookup into corresponding 2D vertices
 		TManagedArray<TArray<int32>>* SeamStitchLookup; // Lookup into any seam stitches which weld this vertex
+
+		//~ Sim Morph Targets Group
+		TManagedArray<FString>* SimMorphTargetName;
+		TManagedArray<int32>* SimMorphTargetVerticesStart;
+		TManagedArray<int32>* SimMorphTargetVerticesEnd;
+
+		//~ Sim Morph Target Vertices Group
+		TManagedArray<FVector3f>* SimMorphTargetPositionDelta;
+		TManagedArray<FVector3f>* SimMorphTargetTangentZDelta;
+		TManagedArray<int32>* SimMorphTargetSimVertex3DIndex;
 
 		//~ Render Faces Group
 		TManagedArray<FIntVector3>* RenderIndices;

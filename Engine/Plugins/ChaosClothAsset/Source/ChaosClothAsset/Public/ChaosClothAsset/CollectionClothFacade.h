@@ -7,6 +7,7 @@
 #include "ChaosClothAsset/CollectionClothFabricFacade.h"
 #include "ChaosClothAsset/CollectionClothRenderPatternFacade.h"
 #include "ChaosClothAsset/CollectionClothSeamFacade.h"
+#include "ChaosClothAsset/CollectionClothSimMorphTargetFacade.h"
 #include "ChaosClothAsset/CollectionClothSimPatternFacade.h"
 #include "ChaosClothAsset/IsUserAttributeType.h"
 
@@ -115,6 +116,26 @@ namespace UE::Chaos::ClothAsset
 		UE_API int32 FindSimPatternByVertex2D(int32 Vertex2DIndex) const;
 		/** Convenience to find which sim pattern a sim face belongs to */
 		UE_API int32 FindSimPatternByFaceIndex(int32 FaceIndex) const;
+
+		//~ Sim Morph Targets Group
+		/** Return the number of sim morph targets in this collection. */
+		UE_API int32 GetNumSimMorphTargets() const;
+		/** Lookup sim morph target by name. Returns INDEX_NONE if not found. */
+		UE_API int32 FindSimMorphTargetIndexByName(const FString& MorphTargetName) const;
+		/** Return a sim morph target facade for the specified morph target index. */
+		UE_API FCollectionClothSimMorphTargetConstFacade GetSimMorphTarget(int32 MorphTargetIndex) const;
+		/** Return a view of all sim morph target names */
+		UE_API TConstArrayView<FString> GetSimMorphTargetName() const;
+
+		//~ Sim Morph Target Vertices Group
+		/** Return the total number of sim morph target vertices in this collection. */
+		UE_API int32 GetNumSimMorphTargetVertices() const;
+		/** Return a view of all sim morph target position deltas */
+		UE_API TConstArrayView<FVector3f> GetSimMorphTargetPositionDelta() const;
+		/** Return a view of all sim morph target tangent z deltas */
+		UE_API TConstArrayView<FVector3f> GetSimMorphTargetTangentZDelta() const;
+		/** Return a view of all sim morph target sim vertex 3d indices */
+		UE_API TConstArrayView<int32> GetSimMorphTargetSimVertex3DIndex() const;
 
 		//~ Render Patterns Group
 		/** Return the number of patterns in this collection. */
@@ -227,8 +248,8 @@ namespace UE::Chaos::ClothAsset
 		/** Append data from another cloth collection. */
 		UE_API void Append(const FCollectionClothConstFacade& Other);
 
-		/** Append to this cloth another cloth. */
-		//void Append(const FCollectionClothConstFacade& Other);
+		/** Copy only data that is not stripped on cook */
+		UE_API void InitializeCookedOnly(const FCollectionClothConstFacade& Other);
 
 		//~ LOD (single per collection) Group
 		/** Set the physics asset path name. */
@@ -283,6 +304,30 @@ namespace UE::Chaos::ClothAsset
 		FCollectionClothSimPatternFacade AddGetSimPattern() { return GetSimPattern(AddSimPattern()); }
 		/** Remove a sorted list of sim patterns. */
 		UE_API void RemoveSimPatterns(const TArray<int32>& SortedDeletionList);
+
+		//~ Sim Morph Targets Group
+		/** Set the new number of sim morph targets to this cloth. */
+		UE_API void SetNumSimMorphTargets(int32 NumMorphTargets);
+		/** Add a sim morph target to this cloth and return its index in the sim morph target pattern list */
+		UE_API int32 AddSimMorphTarget();
+		/** Return a sim morph target facade for the specified morph target index. */
+		UE_API FCollectionClothSimMorphTargetFacade GetSimMorphTarget(int32 MorphTargetIndex);
+		/** Add a new sim morph target to this cloth, and return the morph target facade set to its index. */
+		FCollectionClothSimMorphTargetFacade AddGetSimMorphTarget() { return GetSimMorphTarget(AddSimMorphTarget()); }
+		/** Remove a sorted list of sim morph targets. */
+		UE_API void RemoveSimMorphTargets(const TArray<int32>& SortedDeletionList);
+		/** Remove all morph target vertices with invalid indices. This will also remove any morph targets that are empty. */
+		UE_API void CompactSimMorphTargets();
+
+		//~ Sim Morph Target Vertices Group
+		/** Return a view of all sim morph target position deltas */
+		UE_API TArrayView<FVector3f> GetSimMorphTargetPositionDelta();
+		/** Return a view of all sim morph target tangent z deltas */
+		UE_API TArrayView<FVector3f> GetSimMorphTargetTangentZDelta();
+		/** Return a view of all sim morph target sim vertex 3d indices */
+		UE_API TArrayView<int32> GetSimMorphTargetSimVertex3DIndex();
+		/** Remove a sorted list of sim morph target vertices. */
+		UE_API void RemoveSimMorphTargetVertices3D(const TArray<int32>& SortedDeletionList);
 
 		//~ Render Patterns Group
 		/** Set the new number of patterns to this cloth LOD. */

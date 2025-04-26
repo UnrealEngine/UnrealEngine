@@ -74,6 +74,16 @@ namespace UE::Chaos::ClothAsset
 		inline const FName SimVertex2DLookup(TEXT("SimVertex2DLookup"));
 		inline const FName SeamStitchLookup(TEXT("SeamStitchLookup"));
 
+		// Sim Morph Targets Group
+		inline const FName SimMorphTargetName(TEXT("SimMorphTargetName"));
+		inline const FName SimMorphTargetVerticesStart(TEXT("SimMorphTargetVerticesStart"));
+		inline const FName SimMorphTargetVerticesEnd(TEXT("SimMorphTargetVerticesEnd"));
+
+		// Sim Morph Target Vertices Group
+		inline const FName SimMorphTargetPositionDelta(TEXT("SimMorphTargetPositionDelta"));
+		inline const FName SimMorphTargetTangentZDelta(TEXT("SimMorphTargetTangentZDelta"));
+		inline const FName SimMorphTargetSimVertex3DIndex(TEXT("SimMorphTargetSimVertex3DIndex"));
+
 		// Render Faces Group
 		inline const FName RenderIndices(TEXT("RenderIndices"));
 

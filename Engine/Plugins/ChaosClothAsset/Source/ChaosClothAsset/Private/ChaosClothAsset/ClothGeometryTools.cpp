@@ -907,18 +907,25 @@ namespace UE::Chaos::ClothAsset
 
 	void FClothGeometryTools::BuildSimMeshFromDynamicMesh(
 		const TSharedRef<FManagedArrayCollection>& ClothCollection,
-		const UE::Geometry::FDynamicMesh3& DynamicMesh, int32 UVChannelIndex, const FVector2f& UVScale, bool bAppend, bool bImportNormals)
+		const UE::Geometry::FDynamicMesh3& DynamicMesh, int32 UVChannelIndex, const FVector2f& UVScale, bool bAppend, bool bImportNormals,
+		TArray<int32>* OutSim2DToSourceIndex)
 	{
 		using namespace Private::SimMeshBuilder;
 
 		if (!bAppend)
 		{
 			DeleteSimMesh(ClothCollection);
+
+			if (OutSim2DToSourceIndex)
+			{
+				OutSim2DToSourceIndex->Reset();
+			}
 		}
 
 		const UE::Geometry::FDynamicMeshAttributeSet* const AttributeSet = DynamicMesh.Attributes();
 		const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = AttributeSet ? AttributeSet->GetUVLayer(UVChannelIndex) : nullptr;
-		const UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute* SkinWeights = AttributeSet ? AttributeSet->GetSkinWeightsAttribute(FName("Default")) : nullptr; 
+		const UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute* SkinWeights = AttributeSet ? AttributeSet->GetSkinWeightsAttribute(FName("Default")) : nullptr;
+		const UE::Geometry::FNonManifoldMappingSupport NonManifoldMapping(DynamicMesh);
 
 		TArray<FIsland> Islands;
 		if (UVOverlay)
@@ -973,6 +980,15 @@ namespace UE::Chaos::ClothAsset
 					}
 				}
 
+				// Update OutSim2DToSourceIndex
+				if (OutSim2DToSourceIndex)
+				{
+					OutSim2DToSourceIndex->Reserve(OutSim2DToSourceIndex->Num() + Island.PositionToSourceIndex.Num());
+					for (int32 VertexIndex = 0; VertexIndex < Island.PositionToSourceIndex.Num(); ++VertexIndex)
+					{
+						OutSim2DToSourceIndex->Add(NonManifoldMapping.GetOriginalNonManifoldVertexID(Island.PositionToSourceIndex[VertexIndex]));
+					}
+				}
 			}
 		}
 
@@ -1193,6 +1209,8 @@ namespace UE::Chaos::ClothAsset
 #endif
 		::Chaos::Softs::FEmbeddedSpringFacade SpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
 		SpringFacade.CleanupAndCompactInvalidSprings();
+
+		Cloth.CompactSimMorphTargets();
 	}
 
 

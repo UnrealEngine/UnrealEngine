@@ -187,7 +187,7 @@ FORCEINLINE static void AddInfluence(FVector3f& OutPosition, FVector3f& OutNorma
 	OutNormal += BoneMatrix.TransformVector(RefNormal) * Weight;
 }
 
-void FClothingSimulationMesh::SkinPhysicsMesh(int32 LODIndex, const FReal LocalSpaceScale, const FVec3& LocalSpaceLocation, TArrayView<Softs::FSolverVec3>& OutPositions, TArrayView<Softs::FSolverVec3>& OutNormals) const
+void FClothingSimulationMesh::SkinPhysicsMesh(int32 LODIndex, int32 ActiveMorphTargetIndex, float ActiveMorphTargetWeight, const FReal LocalSpaceScale, const FVec3& LocalSpaceLocation, TArrayView<Softs::FSolverVec3>& OutPositions, TArrayView<Softs::FSolverVec3>& OutNormals) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulationMesh_SkinPhysicsMesh);
 	SCOPE_CYCLE_COUNTER(STAT_ChaosClothSkinPhysicsMesh);
@@ -209,8 +209,34 @@ void FClothingSimulationMesh::SkinPhysicsMesh(int32 LODIndex, const FReal LocalS
 	check(NumPoints == OutPositions.Num());
 	check(NumPoints == OutNormals.Num());
 	const TConstArrayView<FClothVertBoneData> BoneData = GetBoneData(LODIndex);
-	const TConstArrayView<FVector3f> Positions = GetPositions(LODIndex);
-	const TConstArrayView<FVector3f> Normals = GetNormals(LODIndex);
+	TConstArrayView<FVector3f> Positions = GetPositions(LODIndex);
+	TConstArrayView<FVector3f> Normals = GetNormals(LODIndex);
+	TArray<FVector3f> WritablePositions;
+	TArray<FVector3f> WritableNormals;
+
+	const TConstArrayView<FVector3f> MorphTargetPositionDeltas = GetMorphTargetPositionDeltas(LODIndex, ActiveMorphTargetIndex);
+	const TConstArrayView<FVector3f> MorphTargetTangentZDeltas = GetMorphTargetTangentZDeltas(LODIndex, ActiveMorphTargetIndex);
+	const TConstArrayView<int32> MorphTargetIndices = GetMorphTargetIndices(LODIndex, ActiveMorphTargetIndex);
+
+	if (!FMath::IsNearlyZero(ActiveMorphTargetWeight) && !MorphTargetPositionDeltas.IsEmpty() &&
+		MorphTargetPositionDeltas.Num() == MorphTargetTangentZDeltas.Num() &&
+		MorphTargetPositionDeltas.Num() == MorphTargetIndices.Num())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulationMesh_SkinPhysicsMesh_MorphTargets);
+		// TODO optimize this
+		WritablePositions = Positions;
+		WritableNormals = Normals;
+
+		for (int32 Index = 0; Index < MorphTargetIndices.Num(); ++Index)
+		{
+			const int32 VertexIndex = MorphTargetIndices[Index];
+			WritablePositions[VertexIndex] += ActiveMorphTargetWeight * MorphTargetPositionDeltas[Index];
+			WritableNormals[VertexIndex] = (WritableNormals[VertexIndex] + ActiveMorphTargetWeight * MorphTargetTangentZDeltas[Index]).GetSafeNormal();
+		}
+
+		Positions = WritablePositions;
+		Normals = WritableNormals;
+	}
 
 #if INTEL_ISPC
 	if (bChaos_SkinPhysicsMesh_ISPC_Enabled)
@@ -275,7 +301,9 @@ void FClothingSimulationMesh::Update(
 	int32 PrevLODIndex,
 	int32 LODIndex,
 	int32 PrevParticleRangeId,
-	int32 ParticleRangeId)
+	int32 ParticleRangeId,
+	int32 ActiveMorphTargetIndex,
+	float ActiveMorphTargetWeight)
 {
 	check(Solver);
 
@@ -291,7 +319,7 @@ void FClothingSimulationMesh::Update(
 	TArrayView<FSolverVec3> OutPositions = Solver->GetAnimationPositionsView(ParticleRangeId);
 	TArrayView<FSolverVec3> OutNormals = Solver->GetAnimationNormalsView(ParticleRangeId);
 	
-	SkinPhysicsMesh(LODIndex, LocalSpaceScale, LocalSpaceLocation, OutPositions, OutNormals);
+	SkinPhysicsMesh(LODIndex, ActiveMorphTargetIndex, ActiveMorphTargetWeight, LocalSpaceScale, LocalSpaceLocation, OutPositions, OutNormals);
 
 	// Update old positions after LOD Switching
 	if (LODIndex != PrevLODIndex)

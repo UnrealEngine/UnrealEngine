@@ -35,5 +35,9 @@ namespace UE::Chaos::ClothAsset
 		inline const FName RenderVertices = FName(TEXT("RenderVertices"));
 		/** Contains all the fabrics simulation parameters used by the sim patterns . */
 		inline const FName Fabrics = FName(TEXT("Fabrics"));
+		/** Contains sim morph target relationships to other groups. */
+		inline const FName SimMorphTargets = FName(TEXT("SimMorphTargets"));
+		/** Contains morph target vertices */
+		inline const FName SimMorphTargetVertices = FName(TEXT("SimMorphTargetVertices"));
 	}
 }  // End namespace UE::Chaos::ClothAsset

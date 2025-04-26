@@ -102,6 +102,22 @@ namespace UE::Chaos::ClothAsset::Private
 		ClothCollectionAttribute::SeamStitchLookup
 	};
 
+	//~ Sim Morph Targets Group
+	static const TArray<FName> SimMorphTargetsGroupAttributes =
+	{
+		ClothCollectionAttribute::SimMorphTargetName,
+		ClothCollectionAttribute::SimMorphTargetVerticesStart,
+		ClothCollectionAttribute::SimMorphTargetVerticesEnd,
+	};
+
+	//~ Sim Morph Targets Vertices Group
+	static const TArray<FName> SimMorphTargetVerticesGroupAttributes =
+	{
+		ClothCollectionAttribute::SimMorphTargetPositionDelta,
+		ClothCollectionAttribute::SimMorphTargetTangentZDelta,
+		ClothCollectionAttribute::SimMorphTargetSimVertex3DIndex,
+	};
+
 	// Render Faces Group
 	static const TArray<FName> RenderFacesGroupAttributes =
 	{
@@ -138,6 +154,8 @@ namespace UE::Chaos::ClothAsset::Private
 		{ ClothCollectionGroup::SimFaces, SimFacesGroupAttributes },
 		{ ClothCollectionGroup::SimVertices2D, SimVertices2DGroupAttributes },
 		{ ClothCollectionGroup::SimVertices3D, SimVertices3DGroupAttributes },
+		{ ClothCollectionGroup::SimMorphTargets, SimMorphTargetsGroupAttributes },
+		{ ClothCollectionGroup::SimMorphTargetVertices, SimMorphTargetVerticesGroupAttributes },
 		{ ClothCollectionGroup::RenderFaces, RenderFacesGroupAttributes },
 		{ ClothCollectionGroup::RenderVertices, RenderVerticesGroupAttributes },
 		{ ClothCollectionGroup::Fabrics, SimFabricGroupAttributes },
@@ -221,6 +239,16 @@ namespace UE::Chaos::ClothAsset
 		SimVertex2DLookup = ManagedArrayCollection->FindAttribute<TArray<int32>>(ClothCollectionAttribute::SimVertex2DLookup, ClothCollectionGroup::SimVertices3D);
 		SeamStitchLookup = ManagedArrayCollection->FindAttribute<TArray<int32>>(ClothCollectionAttribute::SeamStitchLookup, ClothCollectionGroup::SimVertices3D);
 
+		// Sim Morph Targets Group
+		SimMorphTargetName = ManagedArrayCollection->FindAttribute<FString>(ClothCollectionAttribute::SimMorphTargetName, ClothCollectionGroup::SimMorphTargets);
+		SimMorphTargetVerticesStart = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::SimMorphTargetVerticesStart, ClothCollectionGroup::SimMorphTargets);
+		SimMorphTargetVerticesEnd = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::SimMorphTargetVerticesEnd, ClothCollectionGroup::SimMorphTargets);
+
+		// Sim Morph Targets Vertices Group
+		SimMorphTargetPositionDelta = ManagedArrayCollection->FindAttribute<FVector3f>(ClothCollectionAttribute::SimMorphTargetPositionDelta, ClothCollectionGroup::SimMorphTargetVertices);
+		SimMorphTargetTangentZDelta = ManagedArrayCollection->FindAttribute<FVector3f>(ClothCollectionAttribute::SimMorphTargetTangentZDelta, ClothCollectionGroup::SimMorphTargetVertices);
+		SimMorphTargetSimVertex3DIndex = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::SimMorphTargetSimVertex3DIndex, ClothCollectionGroup::SimMorphTargetVertices);
+
 		// Render Faces Group
 		RenderIndices = ManagedArrayCollection->FindAttribute<FIntVector3>(ClothCollectionAttribute::RenderIndices, ClothCollectionGroup::RenderFaces);
 
@@ -243,6 +271,20 @@ namespace UE::Chaos::ClothAsset
 
 	bool FClothCollection::IsValid(EClothCollectionOptionalSchemas OptionalSchemas) const
 	{
+		if (OptionalSchemas == EClothCollectionOptionalSchemas::CookedOnly)
+		{
+			// Sim Morph Targets Group
+			return
+				SimMorphTargetName &&
+				SimMorphTargetVerticesStart &&
+				SimMorphTargetVerticesEnd &&
+
+				// Sim Morph Target Vertices Group
+				SimMorphTargetPositionDelta &&
+				SimMorphTargetTangentZDelta &&
+				SimMorphTargetSimVertex3DIndex;
+		}
+
 		return
 			// LODs Group
 			PhysicsAssetPathName &&
@@ -311,6 +353,18 @@ namespace UE::Chaos::ClothAsset
 			SimVertex2DLookup &&
 			SeamStitchLookup &&
 
+			// Sim Morph Targets Group
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::SimMorphTargets) ||
+				(SimMorphTargetName &&
+				SimMorphTargetVerticesStart &&
+				SimMorphTargetVerticesEnd)) &&
+
+			// Sim Morph Target Vertices Group
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::SimMorphTargets) ||
+				(SimMorphTargetPositionDelta &&
+				SimMorphTargetTangentZDelta &&
+				SimMorphTargetSimVertex3DIndex)) &&
+
 			// Render Faces Group
 			RenderIndices &&
 
@@ -346,6 +400,24 @@ namespace UE::Chaos::ClothAsset
 		FManagedArrayCollection::FConstructionParameters SimFabricsDependency(ClothCollectionGroup::Fabrics, bSaved, bAllowCircularDependency);
 		FManagedArrayCollection::FConstructionParameters SimVertices2DDependency(ClothCollectionGroup::SimVertices2D, bSaved, bAllowCircularDependency);
 		FManagedArrayCollection::FConstructionParameters SimVertices3DDependency(ClothCollectionGroup::SimVertices3D, bSaved, bAllowCircularDependency);  // Any attribute with this dependency must handle welding and splitting in FCollectionClothSeamFacade
+		FManagedArrayCollection::FConstructionParameters SimMorphTargetVerticesDependency(ClothCollectionGroup::SimMorphTargetVertices, bSaved, bAllowCircularDependency);
+
+		if (OptionalSchemas == EClothCollectionOptionalSchemas::CookedOnly)
+		{
+			// Special case: only define cooked schema.
+
+			// Sim Morph Targets Group
+			SimMorphTargetName = &ManagedArrayCollection->AddAttribute<FString>(ClothCollectionAttribute::SimMorphTargetName, ClothCollectionGroup::SimMorphTargets);
+			SimMorphTargetVerticesStart = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SimMorphTargetVerticesStart, ClothCollectionGroup::SimMorphTargets);
+			SimMorphTargetVerticesEnd = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SimMorphTargetVerticesEnd, ClothCollectionGroup::SimMorphTargets);
+
+			// Sim Morph Target Vertices Group
+			SimMorphTargetPositionDelta = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::SimMorphTargetPositionDelta, ClothCollectionGroup::SimMorphTargetVertices);
+			SimMorphTargetTangentZDelta = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::SimMorphTargetTangentZDelta, ClothCollectionGroup::SimMorphTargetVertices);
+			SimMorphTargetSimVertex3DIndex = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SimMorphTargetSimVertex3DIndex, ClothCollectionGroup::SimMorphTargetVertices);
+
+			return;
+		}
 
 		// LODs Group
 		PhysicsAssetPathName = &ManagedArrayCollection->AddAttribute<FString>(ClothCollectionAttribute::PhysicsAssetPathName, ClothCollectionGroup::Lods);
@@ -414,6 +486,19 @@ namespace UE::Chaos::ClothAsset
 		TetherReferenceLength = &ManagedArrayCollection->AddAttribute<TArray<float>>(ClothCollectionAttribute::TetherReferenceLength, ClothCollectionGroup::SimVertices3D);
 		SimVertex2DLookup = &ManagedArrayCollection->AddAttribute<TArray<int32>>(ClothCollectionAttribute::SimVertex2DLookup, ClothCollectionGroup::SimVertices3D, SimVertices2DDependency);
 		SeamStitchLookup = &ManagedArrayCollection->AddAttribute<TArray<int32>>(ClothCollectionAttribute::SeamStitchLookup, ClothCollectionGroup::SimVertices3D, SeamStitchesDependency);
+
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::SimMorphTargets))
+		{
+			// Sim Morph Targets Group
+			SimMorphTargetName = &ManagedArrayCollection->AddAttribute<FString>(ClothCollectionAttribute::SimMorphTargetName, ClothCollectionGroup::SimMorphTargets);
+			SimMorphTargetVerticesStart = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SimMorphTargetVerticesStart, ClothCollectionGroup::SimMorphTargets, SimMorphTargetVerticesDependency);
+			SimMorphTargetVerticesEnd = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SimMorphTargetVerticesEnd, ClothCollectionGroup::SimMorphTargets, SimMorphTargetVerticesDependency);
+
+			// Sim Morph Target Vertices Group
+			SimMorphTargetPositionDelta = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::SimMorphTargetPositionDelta, ClothCollectionGroup::SimMorphTargetVertices);
+			SimMorphTargetTangentZDelta = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::SimMorphTargetTangentZDelta, ClothCollectionGroup::SimMorphTargetVertices);
+			SimMorphTargetSimVertex3DIndex = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SimMorphTargetSimVertex3DIndex, ClothCollectionGroup::SimMorphTargetVertices, SimVertices3DDependency);
+		}
 
 		// Render Faces Group
 		RenderIndices = &ManagedArrayCollection->AddAttribute<FIntVector3>(ClothCollectionAttribute::RenderIndices, ClothCollectionGroup::RenderFaces, RenderVerticesDependency);
