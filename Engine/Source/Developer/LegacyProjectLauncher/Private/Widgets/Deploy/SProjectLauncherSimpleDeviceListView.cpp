@@ -12,7 +12,7 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
-#include "Models/ProjectLauncherModel.h"
+#include "Models/LegacyProjectLauncherModel.h"
 #include "Widgets/Deploy/SProjectLauncherSimpleDeviceListRow.h"
 
 

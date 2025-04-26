@@ -9,7 +9,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 
-#include "Models/ProjectLauncherModel.h"
+#include "Models/LegacyProjectLauncherModel.h"
 #include "Widgets/Deploy/SProjectLauncherDeployTargets.h"
 #include "Widgets/Layout/SExpandableArea.h"
 

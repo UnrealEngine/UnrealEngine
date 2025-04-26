@@ -9,7 +9,7 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SComboBox.h"
-#include "Models/ProjectLauncherModel.h"
+#include "Models/LegacyProjectLauncherModel.h"
 
 class Error;
 

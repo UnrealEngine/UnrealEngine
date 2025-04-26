@@ -7,8 +7,8 @@
 
 
 /**
- * Delegate type for SProjectLauncher Profile running.
+ * Delegate type for SLegacyProjectLauncher Profile running.
  *
- * The first parameter is the SProjectLauncher Profile that you want to run.
+ * The first parameter is the SLegacyProjectLauncher Profile that you want to run.
  */
 DECLARE_DELEGATE_OneParam(FOnProfileRun, const ILauncherProfileRef&)

@@ -15,7 +15,7 @@
 
 
 class FProjectLauncherModel;
-class SProjectLauncher;
+class SLegacyProjectLauncher;
 
 
 namespace ELauncherPanels
@@ -59,7 +59,7 @@ public:
 	 */
 	FProjectLauncherModel(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const TSharedRef<ILauncher>& InLauncher, const TSharedRef<ILauncherProfileManager>& InProfileManager)
 		: DeviceProxyManager(InDeviceProxyManager)
-		, SProjectLauncher(InLauncher)
+		, SLegacyProjectLauncher(InLauncher)
 		, ProfileManager(InProfileManager)
 	{
 		ProfileManager->OnProfileAdded().AddRaw(this, &FProjectLauncherModel::HandleProfileManagerProfileAdded);
@@ -92,11 +92,11 @@ public:
 	/**
 	 * Gets the model's launcher.
 	 *
-	 * @return SProjectLauncher.
+	 * @return SLegacyProjectLauncher.
 	 */
 	const TSharedRef<ILauncher>& GetSProjectLauncher() const
 	{
-		return SProjectLauncher;
+		return SLegacyProjectLauncher;
 	}
 
 	/**
@@ -243,7 +243,7 @@ private:
 	TSharedRef<ITargetDeviceProxyManager> DeviceProxyManager;
 
 	/** Pointer to the launcher. */
-	TSharedRef<ILauncher> SProjectLauncher;
+	TSharedRef<ILauncher> SLegacyProjectLauncher;
 
 	/** Pointer to the profile manager. */
 	TSharedRef<ILauncherProfileManager> ProfileManager;

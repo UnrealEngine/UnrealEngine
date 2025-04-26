@@ -17,7 +17,7 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #include "Models/ProjectLauncherCommands.h"
-#include "Models/ProjectLauncherModel.h"
+#include "Models/LegacyProjectLauncherModel.h"
 #include "Widgets/Archive/SProjectLauncherArchivePage.h"
 #include "Widgets/Build/SProjectLauncherBuildPage.h"
 #include "Widgets/Cook/SProjectLauncherCookPage.h"

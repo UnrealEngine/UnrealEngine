@@ -14,7 +14,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Views/STableRow.h"
-#include "Models/ProjectLauncherModel.h"
+#include "Models/LegacyProjectLauncherModel.h"
 #include "Widgets/Shared/ProjectLauncherDelegates.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"

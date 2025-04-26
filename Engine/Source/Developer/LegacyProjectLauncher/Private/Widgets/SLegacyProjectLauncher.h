@@ -11,7 +11,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-#include "Models/ProjectLauncherModel.h"
+#include "Models/LegacyProjectLauncherModel.h"
 
 class FMenuBuilder;
 class SBorder;
@@ -28,12 +28,12 @@ enum class ECheckBoxState : uint8;
 /**
  * Implements a Slate widget for the launcher user interface.
  */
-class SProjectLauncher
+class SLegacyProjectLauncher
 	: public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SProjectLauncher) { }
+	SLATE_BEGIN_ARGS(SLegacyProjectLauncher) { }
 
 		/** Exposes a delegate to be invoked when the launcher has closed. */
 		SLATE_EVENT(FSimpleDelegate, OnClosed)
@@ -43,10 +43,10 @@ public:
 public:
 
 	/** Constructor. */
-	SProjectLauncher();
+	SLegacyProjectLauncher();
 
 	/** Destructor. */
-	~SProjectLauncher();
+	~SLegacyProjectLauncher();
 
 public:
 

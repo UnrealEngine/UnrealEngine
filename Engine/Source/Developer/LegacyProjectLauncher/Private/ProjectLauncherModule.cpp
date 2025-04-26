@@ -13,8 +13,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Docking/SDockTab.h"
 
-#include "Models/ProjectLauncherModel.h"
-#include "Widgets/SProjectLauncher.h"
+#include "Models/LegacyProjectLauncherModel.h"
+#include "Widgets/SLegacyProjectLauncher.h"
 
 
 static const FName ProjectLauncherTabName("LegacyProjectLauncher");
@@ -66,7 +66,7 @@ private:
 			ProjectLauncherServicesModule.GetProfileManager()
 		));
 
-		DockTab->SetContent(SNew(SProjectLauncher, DockTab, SpawnTabArgs.GetOwnerWindow(), Model));
+		DockTab->SetContent(SNew(SLegacyProjectLauncher, DockTab, SpawnTabArgs.GetOwnerWindow(), Model));
 
 		return DockTab;
 	}

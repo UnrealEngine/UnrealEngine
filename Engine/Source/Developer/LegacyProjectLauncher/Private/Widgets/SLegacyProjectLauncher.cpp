@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/SProjectLauncher.h"
+#include "Widgets/SLegacyProjectLauncher.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -27,13 +27,13 @@
 #include "Styling/StyleColors.h"
 #include "SPositiveActionButton.h"
 
-#define LOCTEXT_NAMESPACE "SProjectLauncher"
+#define LOCTEXT_NAMESPACE "SLegacyProjectLauncher"
 
 
-/* SProjectLauncher structors
+/* SLegacyProjectLauncher structors
  *****************************************************************************/
 
-SProjectLauncher::SProjectLauncher()
+SLegacyProjectLauncher::SLegacyProjectLauncher()
 	:bAdvanced(false)
 {
 	if (GConfig != NULL)
@@ -43,7 +43,7 @@ SProjectLauncher::SProjectLauncher()
 }
 
 
-SProjectLauncher::~SProjectLauncher()
+SLegacyProjectLauncher::~SLegacyProjectLauncher()
 {
 	if (GConfig != NULL)
 	{
@@ -58,11 +58,11 @@ SProjectLauncher::~SProjectLauncher()
 }
 
 
-/* SProjectLauncher interface
+/* SLegacyProjectLauncher interface
  *****************************************************************************/
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void SProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow, const TSharedRef<FProjectLauncherModel>& InModel)
+void SLegacyProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow, const TSharedRef<FProjectLauncherModel>& InModel)
 {
 	FProjectLauncherCommands::Register();
 
@@ -75,7 +75,7 @@ void SProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDoc
 	MenuBarBuilder.AddPullDownMenu(
 		LOCTEXT("WindowMenuLabel", "Window"),
 		FText::GetEmpty(),
-		FNewMenuDelegate::CreateStatic(&SProjectLauncher::FillWindowMenu, RootMenuGroup),
+		FNewMenuDelegate::CreateStatic(&SLegacyProjectLauncher::FillWindowMenu, RootMenuGroup),
 		"Window"
 	);
 
@@ -90,13 +90,13 @@ void SProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDoc
 			SNew(SBorder)
 		]
 
-		// SProjectLauncher Panel
+		// SLegacyProjectLauncher Panel
 		+ SWidgetSwitcher::Slot()
 		[
 			SNew(SSplitter)
 			.Orientation(Orient_Vertical)
 
-			// Simple SProjectLauncher
+			// Simple SLegacyProjectLauncher
 			+ SSplitter::Slot()
 			.Value(0.55f)
 			[
@@ -138,8 +138,8 @@ void SProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDoc
 							.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
 							.IsFocusable(true)
 							.ToolTipText(LOCTEXT("ToggleAdvancedOptionsToolTipText", "Toggles Advanced Options"))
-							.OnCheckStateChanged(this, &SProjectLauncher::OnAdvancedChanged)
-							.IsChecked(this, &SProjectLauncher::OnIsAdvanced)
+							.OnCheckStateChanged(this, &SLegacyProjectLauncher::OnAdvancedChanged)
+							.IsChecked(this, &SLegacyProjectLauncher::OnIsAdvanced)
 							[
 								SNew(SHorizontalBox)
 								// Icon
@@ -148,7 +148,7 @@ void SProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDoc
 								.AutoWidth()
 								[
 									SNew(SImage)
-									.Image(this, &SProjectLauncher::GetAdvancedToggleBrush)
+									.Image(this, &SLegacyProjectLauncher::GetAdvancedToggleBrush)
 									.DesiredSizeOverride(FVector2D(16, 16))
 									.ColorAndOpacity(FSlateColor::UseForeground())
 								]
@@ -175,8 +175,8 @@ void SProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDoc
 					.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
 					[
 						SAssignNew(LaunchList, SProjectLauncherSimpleDeviceListView, InModel)
-						.OnProfileRun(this, &SProjectLauncher::OnProfileRun)
-						.IsAdvanced(this, &SProjectLauncher::GetIsAdvanced)
+						.OnProfileRun(this, &SLegacyProjectLauncher::OnProfileRun)
+						.IsAdvanced(this, &SLegacyProjectLauncher::GetIsAdvanced)
 					]
 				]
 			]
@@ -219,7 +219,7 @@ void SProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDoc
 								SNew(SPositiveActionButton)
 								.Text(LOCTEXT("AddButtonLabel", "Add"))
 								.ToolTipText(LOCTEXT("AddFilterToolTip", "Add a new custom launch profile using wizard"))
-								.OnGetMenuContent(this, &SProjectLauncher::MakeProfileWizardsMenu)
+								.OnGetMenuContent(this, &SLegacyProjectLauncher::MakeProfileWizardsMenu)
 							]
 						]
 					]
@@ -233,9 +233,9 @@ void SProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDoc
 						[
 							// Simple Launch List
 							SNew(SProjectLauncherProfileListView, InModel)
-							.OnProfileEdit(this, &SProjectLauncher::OnProfileEdit)
-							.OnProfileRun(this, &SProjectLauncher::OnProfileRun)
-							.OnProfileDelete(this, &SProjectLauncher::OnProfileDelete)
+							.OnProfileEdit(this, &SLegacyProjectLauncher::OnProfileEdit)
+							.OnProfileRun(this, &SLegacyProjectLauncher::OnProfileRun)
+							.OnProfileDelete(this, &SLegacyProjectLauncher::OnProfileDelete)
 						]
 					]
 				]
@@ -246,26 +246,26 @@ void SProjectLauncher::Construct(const FArguments& InArgs, const TSharedRef<SDoc
 		+ SWidgetSwitcher::Slot()
 		[
 			SAssignNew(ProfileSettingsPanel, SProjectLauncherSettings, InModel)
-			.OnCloseClicked(this, &SProjectLauncher::OnProfileSettingsClose)
-			.OnDeleteClicked(this, &SProjectLauncher::OnProfileDelete)
+			.OnCloseClicked(this, &SLegacyProjectLauncher::OnProfileSettingsClose)
+			.OnDeleteClicked(this, &SLegacyProjectLauncher::OnProfileDelete)
 		]
 
 		// Progress Panel
 		+ SWidgetSwitcher::Slot()
 		[
 			SAssignNew(ProgressPanel, SProjectLauncherProgress)
-			.OnCloseClicked(this, &SProjectLauncher::OnProgressClose)
-			.OnRerunClicked(this, &SProjectLauncher::OnRerunClicked)
+			.OnCloseClicked(this, &SLegacyProjectLauncher::OnProgressClose)
+			.OnRerunClicked(this, &SLegacyProjectLauncher::OnRerunClicked)
 		]
 	];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
-/* SProjectLauncher implementation
+/* SLegacyProjectLauncher implementation
 *****************************************************************************/
 
-void SProjectLauncher::FillWindowMenu(FMenuBuilder& MenuBuilder, TSharedRef<FWorkspaceItem> RootMenuGroup)
+void SLegacyProjectLauncher::FillWindowMenu(FMenuBuilder& MenuBuilder, TSharedRef<FWorkspaceItem> RootMenuGroup)
 {
 #if !WITH_EDITOR
 	MenuBuilder.BeginSection("WindowGlobalTabSpawners", LOCTEXT("UfeMenuGroup", "Unreal Frontend"));
@@ -277,41 +277,41 @@ void SProjectLauncher::FillWindowMenu(FMenuBuilder& MenuBuilder, TSharedRef<FWor
 }
 
 
-/* SProjectLauncher callbacks
+/* SLegacyProjectLauncher callbacks
 *****************************************************************************/
 
-void SProjectLauncher::OnAdvancedChanged(const ECheckBoxState NewCheckedState)
+void SLegacyProjectLauncher::OnAdvancedChanged(const ECheckBoxState NewCheckedState)
 {
 	bAdvanced = (NewCheckedState == ECheckBoxState::Checked);
 }
 
 
-ECheckBoxState SProjectLauncher::OnIsAdvanced() const
+ECheckBoxState SLegacyProjectLauncher::OnIsAdvanced() const
 {
 	return (bAdvanced) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 
-const FSlateBrush* SProjectLauncher::GetAdvancedToggleBrush() const
+const FSlateBrush* SLegacyProjectLauncher::GetAdvancedToggleBrush() const
 {
 	return FAppStyle::Get().GetBrush("Icons.Advanced");
 }
 
 
-bool SProjectLauncher::GetIsAdvanced() const
+bool SLegacyProjectLauncher::GetIsAdvanced() const
 {
 	return bAdvanced;
 }
 
 
-void SProjectLauncher::OnProfileEdit(const ILauncherProfileRef& Profile)
+void SLegacyProjectLauncher::OnProfileEdit(const ILauncherProfileRef& Profile)
 {
 	Model->SelectProfile(Profile);
 	WidgetSwitcher->SetActiveWidgetIndex(ELauncherPanels::ProfileEditor);
 }
 
 
-void SProjectLauncher::OnProfileRun(const ILauncherProfileRef& Profile)
+void SLegacyProjectLauncher::OnProfileRun(const ILauncherProfileRef& Profile)
 {
 	LauncherProfile = Profile;
 	LauncherWorker = Model->GetSProjectLauncher()->Launch(Model->GetDeviceProxyManager(), Profile);
@@ -324,13 +324,13 @@ void SProjectLauncher::OnProfileRun(const ILauncherProfileRef& Profile)
 }
 
 
-void SProjectLauncher::OnProfileDelete(const ILauncherProfileRef& Profile)
+void SLegacyProjectLauncher::OnProfileDelete(const ILauncherProfileRef& Profile)
 {
 	Model->GetProfileManager()->RemoveProfile(Profile);
 }
 
 
-void SProjectLauncher::OnAddCustomLaunchProfileClicked()
+void SLegacyProjectLauncher::OnAddCustomLaunchProfileClicked()
 {
 	ILauncherProfileRef Profile = Model->GetProfileManager()->AddNewProfile();
 	
@@ -340,7 +340,7 @@ void SProjectLauncher::OnAddCustomLaunchProfileClicked()
 }
 
 
-TSharedRef<SWidget> SProjectLauncher::MakeProfileWizardsMenu()
+TSharedRef<SWidget> SLegacyProjectLauncher::MakeProfileWizardsMenu()
 {
 	FMenuBuilder MenuBuilder(true, NULL);
 
@@ -351,7 +351,7 @@ TSharedRef<SWidget> SProjectLauncher::MakeProfileWizardsMenu()
 		LOCTEXT("CustomProfileDescription", "Add a new custom launch profile."),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateSP(this, &SProjectLauncher::OnAddCustomLaunchProfileClicked),
+			FExecuteAction::CreateSP(this, &SLegacyProjectLauncher::OnAddCustomLaunchProfileClicked),
 			FCanExecuteAction()
 		)
 	);
@@ -371,7 +371,7 @@ TSharedRef<SWidget> SProjectLauncher::MakeProfileWizardsMenu()
 			WizardDescription,
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateSP(this, &SProjectLauncher::ExecProfileWizard, Wizard),
+				FExecuteAction::CreateSP(this, &SLegacyProjectLauncher::ExecProfileWizard, Wizard),
 				FCanExecuteAction()
 				)
 			);
@@ -383,13 +383,13 @@ TSharedRef<SWidget> SProjectLauncher::MakeProfileWizardsMenu()
 }
 
 
-void SProjectLauncher::ExecProfileWizard(ILauncherProfileWizardPtr InWizard)
+void SLegacyProjectLauncher::ExecProfileWizard(ILauncherProfileWizardPtr InWizard)
 {
 	InWizard->HandleCreateLauncherProfile(Model->GetProfileManager());
 }
 
 
-FReply SProjectLauncher::OnProfileSettingsClose()
+FReply SLegacyProjectLauncher::OnProfileSettingsClose()
 {
 	if (LauncherWorker.IsValid())
 	{
@@ -403,7 +403,7 @@ FReply SProjectLauncher::OnProfileSettingsClose()
 }
 
 
-FReply SProjectLauncher::OnProgressClose()
+FReply SLegacyProjectLauncher::OnProgressClose()
 {
 	if (LauncherWorker.IsValid())
 	{
@@ -417,7 +417,7 @@ FReply SProjectLauncher::OnProgressClose()
 }
 
 
-FReply SProjectLauncher::OnRerunClicked()
+FReply SLegacyProjectLauncher::OnRerunClicked()
 {
 	if (LauncherWorker.IsValid())
 	{

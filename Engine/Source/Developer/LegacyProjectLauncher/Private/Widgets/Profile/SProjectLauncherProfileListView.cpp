@@ -9,7 +9,7 @@
 #include "Widgets/Layout/SScrollBorder.h"
 
 #include "Models/ProjectLauncherCommands.h"
-#include "Models/ProjectLauncherModel.h"
+#include "Models/LegacyProjectLauncherModel.h"
 #include "Widgets/Profile/SProjectLauncherProfileListRow.h"
 
 
