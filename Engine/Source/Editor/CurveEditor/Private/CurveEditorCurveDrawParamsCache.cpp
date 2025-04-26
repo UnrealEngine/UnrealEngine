@@ -12,7 +12,7 @@
 
 namespace UE::CurveEditor
 {
-	int32 GCurveEditorUseCurveCachePool = 1;
+	int32 GCurveEditorUseCurveCachePool = 0;
 
 	static FAutoConsoleVariableRef CCurveEditorUseCurveCachePool(
 		TEXT("CurveEditor.UseCurveCachePool"),
