@@ -473,7 +473,7 @@ namespace UE::RivermaxCore::Private
 		* Frames reserved when Media Capture texture is about to be converted into Buffer to be sent.
 		* Key is frame counter
 		*/
-		mutable TQueue<TSharedPtr<FRivermaxOutputFrame>> ReservedFrames;
+		mutable TMap<uint64, TSharedPtr<FRivermaxOutputFrame>> ReservedFrames;
 
 		/** Thread scheduling frame output */
 		TUniquePtr<FRunnableThread> RivermaxThread;

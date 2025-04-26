@@ -125,6 +125,27 @@ void URivermaxMediaCapture::GetLastPresentedFrameInformation(UE::RivermaxCore::F
 	}
 }
 
+void URivermaxMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(URivermaxMediaCapture::GPUDirect_WaitForGPU);
+
+	// Since render fence requires us to provide RHICmdList handle we need ot wait on rendering thread. We then add a sync event that we wait for on any thread.
+	FEvent* WaitForRenderCompleteEvent = FPlatformProcess::GetSynchEventFromPool(true /*bIsManualReset*/);
+
+	ENQUEUE_RENDER_COMMAND(WaitForFenceCommand)(
+		[CompleteFence = ShaderCompletedRenderingFence, WaitForRenderCompleteEvent](FRHICommandListImmediate& RHICmdList)
+		{
+			CompleteFence->Wait(RHICmdList, FRHIGPUMask::All());
+			CompleteFence->Clear();
+			WaitForRenderCompleteEvent->Trigger();
+		}
+		);
+
+	WaitForRenderCompleteEvent->Wait();
+
+	FPlatformProcess::ReturnSynchEventToPool(WaitForRenderCompleteEvent);
+}
+
 bool URivermaxMediaCapture::ValidateMediaOutput() const
 {
 	URivermaxMediaOutput* RivermaxMediaOutput = Cast<URivermaxMediaOutput>(MediaOutput);
@@ -222,6 +243,8 @@ bool URivermaxMediaCapture::Initialize(const UE::RivermaxCore::FRivermaxOutputOp
 			}
 		}
 	}
+
+	ShaderCompletedRenderingFence = RHICreateGPUFence(TEXT("RmaxRenderingCompleteFence"));
 
 	return bIsActive;
 }
@@ -333,7 +356,6 @@ void URivermaxMediaCapture::OnRHIResourceCapturedInternal_AnyThread(const FCaptu
 {
 	using namespace UE::RivermaxCore;
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[InBaseData.SourceFrameNumberRenderThread % 10]);
-
 	TSharedPtr<FRivermaxOutputVideoFrameInfo> NewFrame = MakeShared<FRivermaxOutputVideoFrameInfo>();
 	NewFrame->FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
 	NewFrame->GPUBuffer = InBuffer;
@@ -438,7 +460,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 	constexpr bool bDoLinearToSRGB = false;
 	const FIntPoint AlignedBufferSize = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::VIDEO_2110_20_STREAM)->AlignedResolution;
 	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DesiredOutputSize.X, 64);
-	
+
 	switch (RivermaxOutput->VideoStream.PixelFormat)
 	{
 	case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
@@ -526,7 +548,20 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 		break;
 	}
 	}
-	
+
+	//It is only in case of GPU Direct that we need to manually wait for the work to be completed.
+	if (ShouldCaptureRHIResource())
+	{
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("RivermaxCaptureGPUFence"),
+			ERDGPassFlags::None,
+			[CompleteFence = ShaderCompletedRenderingFence](FRHICommandList& RHICmdList)
+			{
+				RHICmdList.WriteGPUFence(CompleteFence);
+			}
+		);
+	}
+
 	AddFrameReservationPass(GraphBuilder);
 }
 

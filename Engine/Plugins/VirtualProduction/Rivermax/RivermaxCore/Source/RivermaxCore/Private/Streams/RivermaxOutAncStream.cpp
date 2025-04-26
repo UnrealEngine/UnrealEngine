@@ -78,15 +78,9 @@ namespace UE::RivermaxCore::Private
 		// Clear reserved frame if there is one. If not, try to get free frame.
 		// ReservedFrame should always be valid when block on reservation mode is used.
 		TSharedPtr<FRivermaxOutputFrame> ReservedFrame;
-		if (ReservedFrames.Dequeue(ReservedFrame))
-		{
-			// Sanity check.
-			//check(FrameInfo->FrameIdentifier == ReservedFrame->GetFrameCounter());
-		}
-		else
-		{
-			check(Options.FrameLockingMode != EFrameLockingMode::BlockOnReservation);
-		}
+
+		// At the moment we always have reserved frame for ANC
+		check(ReservedFrames.RemoveAndCopyValue(FrameInfo->FrameIdentifier, ReservedFrame))
 
 		// If this is invalid it means that frame locking mode is BlockOnReservation and the render ran faster than media output fps.
 		FrameInfoToSend->FrameIdentifier = FrameInfo->FrameIdentifier;
@@ -186,7 +180,7 @@ namespace UE::RivermaxCore::Private
 		if (ReservedFrame.IsValid())
 		{
 			ReservedFrame->SetFrameCounter(FrameCounter);
-			ReservedFrames.Enqueue(ReservedFrame);
+			ReservedFrames.Add(FrameCounter, ReservedFrame);
 		}
 
 		return ReservedFrame.IsValid();

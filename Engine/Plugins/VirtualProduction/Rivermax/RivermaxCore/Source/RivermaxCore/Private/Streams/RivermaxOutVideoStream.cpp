@@ -426,12 +426,7 @@ namespace UE::RivermaxCore::Private
 		// Clear reserved frame if there is one. If not, try to get free frame.
 		// ReservedFrame should always be valid when block on reservation mode is used.
 		TSharedPtr<FRivermaxOutputFrame> ReservedFrame;
-		if (ReservedFrames.Dequeue(ReservedFrame))
-		{
-			// Sanity check.
-			//check(FrameInfo->FrameIdentifier == ReservedFrame->GetFrameCounter());
-		}
-		else
+		if (!ReservedFrames.RemoveAndCopyValue(FrameInfo->FrameIdentifier, ReservedFrame))
 		{
 			check(Options.FrameLockingMode != EFrameLockingMode::BlockOnReservation);
 			ReservedFrame = FrameManager->GetFreeFrame();
@@ -442,6 +437,7 @@ namespace UE::RivermaxCore::Private
 		{
 			return FrameManager->SetFrameData(NewFrameInfo, ReservedFrame);
 		}
+		
 		return false;
 	}
 
@@ -916,7 +912,11 @@ namespace UE::RivermaxCore::Private
 		if (ReservedFrame.IsValid())
 		{
 			ReservedFrame->SetFrameCounter(FrameCounter);
-			ReservedFrames.Enqueue(ReservedFrame);
+			ReservedFrames.Add(FrameCounter, ReservedFrame);
+		}
+		else
+		{
+			check(Options.FrameLockingMode != EFrameLockingMode::BlockOnReservation);
 		}
 
 		return ReservedFrame.IsValid();

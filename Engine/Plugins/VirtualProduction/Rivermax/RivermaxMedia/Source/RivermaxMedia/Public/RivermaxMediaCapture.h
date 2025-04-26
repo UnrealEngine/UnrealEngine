@@ -29,6 +29,9 @@ public:
 	/** Returns information about last presented frame on the output stream */
 	void GetLastPresentedFrameInformation(UE::RivermaxCore::FPresentedFrameInfo& OutFrameInfo) const;
 
+	/** In cases of GPUDirect we should manually wait for work to be done. */
+	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
+
 public:
 
 	//~ Begin UMediaCapture interface
@@ -103,6 +106,9 @@ private:
 
 	/** Set of options used to configure output stream */
 	UE::RivermaxCore::FRivermaxOutputOptions Options;
+
+	/** When using GPUDirect we have to rely on our own fence to wait for output to be converted into buffer. This will be waited for in WaitForGPU function. */
+	TRefCountPtr<FRHIGPUFence> ShaderCompletedRenderingFence;
 
 	/** Whether capture is active. Used to be queried by sync task */
 	std::atomic<bool> bIsActive;
