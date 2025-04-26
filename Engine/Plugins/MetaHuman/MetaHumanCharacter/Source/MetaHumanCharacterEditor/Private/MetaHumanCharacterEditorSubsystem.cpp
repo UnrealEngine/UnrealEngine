@@ -1254,12 +1254,9 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 
 	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(FaceSkeletalMesh).Get(), InFaceDNAReader.Get()))
 	{
-		TSharedPtr<IDNAReader> BodyDna;
-		USkeletalMesh* BodySkeletalMesh = CharacterData->BodyMesh;
-		if (UDNAAsset* BodyDNA = BodySkeletalMesh->GetAssetUserData<UDNAAsset>())
+		if (UDNAAsset* BodyDNAAsset = CharacterData->BodyMesh->GetAssetUserData<UDNAAsset>())
 		{
-			BodyDna = BodyDNA->GetGeometryReader();
-
+			TSharedPtr<IDNAReader> BodyDna = CharacterData->BodyState->StateToDna(BodyDNAAsset); // ensure body DNA is updated from body state
 			TSharedPtr<FMetaHumanCharacterIdentity> FaceCharacterIdentity = GetOrCreateCharacterIdentity(InCharacter->TemplateType).Face;
 			Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), InFaceDNAReader->Unwrap());
 			// copy the vertex influence weights from the combined model
@@ -1282,9 +1279,6 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 			UAssetUserData* UserData = FaceSkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
 			check(UserData);
 
-			// this is needed to update the normals
-			UpdateFaceMeshInternal(CharacterData, VerticesAndNormals, InLodUpdateOption); 
-
 			// TODO: verify whether we should actually update everything in the Skel Mesh, if not we need to combine the local archetype with the AR one
 			// For now test updating only the new data since the base mesh should match and the skinning may not be correct
 			const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags SkelMeshUpdateFlags =
@@ -1294,6 +1288,11 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights;
 
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(Dna.ToSharedRef(), SkelMeshUpdateFlags, CharacterData->FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceSkeletalMesh);
+		
+
+			// this is needed to update the normals
+			UpdateFaceMeshInternal(CharacterData, VerticesAndNormals, InLodUpdateOption);
+
 		}
 		else
 		{
@@ -1761,7 +1760,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CopyFaceState(Character);
 
 
-		TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(Character, InResponse.Dna, ELodUpdateOption::LOD1AndHigher);
+		TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(Character, InResponse.Dna, ELodUpdateOption::All);
 
 		if (OutDna.IsValid())
 		{

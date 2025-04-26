@@ -89,6 +89,7 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 				PipeAsset->CommonMeshesProperties->bKeepSectionsSeparate = true;
 				PipeAsset->CommonMeshesProperties->bImportLods = true;
 				PipeAsset->CommonMeshesProperties->bUseFullPrecisionUVs = true;
+				PipeAsset->CommonMeshesProperties->bRecomputeNormals = false;
 
 				PipeAsset->MeshPipeline->bCreatePhysicsAsset = false;
 
