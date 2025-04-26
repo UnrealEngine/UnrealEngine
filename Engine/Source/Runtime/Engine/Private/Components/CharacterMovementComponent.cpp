@@ -383,6 +383,13 @@ namespace CharacterMovementCVars
 		TEXT("If true, we'll reset jump state during a correction & resimulation if not falling (e.g. walking). This fixes a bug that locks jump input, which could occur under poor net conditions."),
 		ECVF_Default);
 
+	static bool bRestoreFloorWhenMissingBaseComponent = true;
+	FAutoConsoleVariableRef CVarRestoreFloorWhenMissingBaseComponent(
+		TEXT("p.RestoreFloorWhenMissingBaseComponent"),
+		bRestoreFloorWhenMissingBaseComponent,
+		TEXT("If true, when we have a valid floor result, but no PrimitiveComponent, try to keep the CurrentFloorValid if possible."),
+		ECVF_Default);
+
 #if CSV_PROFILER_STATS
 	bool bClientRecordMovePackedRpcStatsToCsv = false;
 	FAutoConsoleVariableRef CVarClientRecordMovePackedRpcStatsToCsv(
@@ -2279,7 +2286,7 @@ void UCharacterMovementComponent::SimulateMovement(float DeltaSeconds)
 					if (IsMovingOnGround())
 					{
 						AdjustFloorHeight();
-						SetBase(CurrentFloor.HitResult.Component.Get(), CurrentFloor.HitResult.BoneName);
+						SetBaseFromFloor(CurrentFloor);
 					}
 					else if (MovementMode == MOVE_Falling)
 					{
@@ -2362,7 +2369,19 @@ void UCharacterMovementComponent::SetBaseFromFloor(const FFindFloorResult& Floor
 {
 	if (FloorResult.IsWalkableFloor())
 	{
+		const FFindFloorResult InitialFloor = FloorResult;
 		SetBase(FloorResult.HitResult.GetComponent(), FloorResult.HitResult.BoneName);
+
+		// Support valid hit results that don't return a PrimitiveComponent.
+		// SetBase will clear the floor in those cases, but we should keep the valid floor.
+		// SetBase also never keeps the base when bIsNavWalkingOnServer, so don't bother keeping the floor there.
+		if (CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent)
+		{
+			if (GetMovementBase() == nullptr && !bIsNavWalkingOnServer)
+			{
+				CurrentFloor = InitialFloor;
+			}
+		}
 	}
 	else
 	{
@@ -5327,8 +5346,8 @@ void UCharacterMovementComponent::RevertMove(const FVector& OldLocation, UPrimit
 		)
 	   )
 	{
-		CurrentFloor = OldFloor;
 		SetBase(OldBase, OldFloor.HitResult.BoneName);
+		CurrentFloor = OldFloor;
 	}
 	else
 	{
@@ -5677,7 +5696,7 @@ void UCharacterMovementComponent::PhysWalking(float deltaTime, int32 Iterations)
 				}
 
 				AdjustFloorHeight();
-				SetBase(CurrentFloor.HitResult.Component.Get(), CurrentFloor.HitResult.BoneName);
+				SetBaseFromFloor(CurrentFloor);
 			}
 			else if (CurrentFloor.HitResult.bStartPenetrating && remainingTime <= 0.f)
 			{
@@ -6353,11 +6372,13 @@ void UCharacterMovementComponent::OnTeleported()
 	// Validate it. We don't want to pop down to walking mode from very high off the ground, but we'd like to keep walking if possible.
 	UPrimitiveComponent* OldBase = CharacterOwner->GetMovementBase();
 	UPrimitiveComponent* NewBase = NULL;
+	bool bUseNewBase = false;
 	
-	if (OldBase && CurrentFloor.IsWalkableFloor() && CurrentFloor.FloorDist <= MAX_FLOOR_DIST && GetGravitySpaceZ(Velocity) <= 0.f)
+	if ((OldBase || CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent) && CurrentFloor.IsWalkableFloor() && CurrentFloor.FloorDist <= MAX_FLOOR_DIST && GetGravitySpaceZ(Velocity) <= 0.f)
 	{
 		// Close enough to land or just keep walking.
 		NewBase = CurrentFloor.HitResult.Component.Get();
+		bUseNewBase = (NewBase != nullptr) || CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent;
 	}
 	else
 	{
@@ -6374,14 +6395,14 @@ void UCharacterMovementComponent::OnTeleported()
 			SetMovementMode(DefaultWaterMovementMode);
 		}
 	}
-	else if (!CurrentFloor.IsWalkableFloor() || (OldBase && !NewBase))
+	else if (!CurrentFloor.IsWalkableFloor() || (OldBase && !bUseNewBase))
 	{
 		if (!bWasFalling && MovementMode != MOVE_Flying && MovementMode != MOVE_Custom)
 		{
 			SetMovementMode(MOVE_Falling);
 		}
 	}
-	else if (NewBase)
+	else if (bUseNewBase)
 	{
 		if (bWasSwimming)
 		{
@@ -10497,7 +10518,9 @@ void UCharacterMovementComponent::UpdateFloorFromAdjustment()
 
 	// If walking, try to update the cached floor so it is current. This is necessary for UpdateBasedMovement() and MoveAlongFloor() to work properly.
 	// If base is now NULL, presumably we are no longer walking. If we had a valid floor but don't find one now, we'll likely start falling.
-	if (CharacterOwner->GetMovementBase())
+	// Try to keep the floor valid if we are walking without a movement base (but not NavWalking, see SetBase).
+	const bool bFindFloorIfOnGround = (CharacterMovementCVars::bRestoreFloorWhenMissingBaseComponent && IsMovingOnGround() && !bIsNavWalkingOnServer);
+	if (CharacterOwner->GetMovementBase() || bFindFloorIfOnGround)
 	{
 		FindFloor(UpdatedComponent->GetComponentLocation(), CurrentFloor, false);
 	}
