@@ -47,6 +47,7 @@ public:
 
 	
 protected:
+	friend class FMorphTargetVertexSculptNonSymmetricChange;
 	virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
 	
 
