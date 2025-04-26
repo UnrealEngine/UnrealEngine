@@ -2,6 +2,8 @@
 
 #include "RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 
+#include "AnimationRuntime.h"
+#include "Animation/NamedValueArray.h"
 #include "AnimNextStats.h"
 #include "GenerationTools.h"
 #include "Component/SkinnedMeshComponentExtensions.h"
@@ -76,6 +78,8 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	const int32 SkeletalMeshComponentLODLevel = OutputComponent->GetPredictedLODLevel();
 	const int32 PoseLODLevel = Pose.LODPose.LODLevel;
 
+	const TArrayView<const FBoneIndexType> PoseBoneToMeshBoneIndexMap = RefPose.GetLODBoneIndexToMeshBoneIndexMap(SkeletalMeshComponentLODLevel);
+
 	TArray<FTransform, TMemStackAllocator<>> LocalSpaceTransforms;
 
 	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
@@ -89,24 +93,27 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	if (SkeletalMeshComponentLODLevel < PoseLODLevel)
 	{
 		// The given pose is missing transforms that the visual representation needs, initialize these with the reference pose.
-
-		const TArrayView<const FBoneIndexType> PoseBoneToMeshBoneIndexMap = RefPose.GetLODBoneIndexToMeshBoneIndexMap(SkeletalMeshComponentLODLevel);
 		const int32 NumPoseBones = Pose.LODPose.LocalTransforms.Num();
 		const int32 NumSkeletalMeshBones = PoseBoneToMeshBoneIndexMap.Num();
+
+		const TArray<FTransform>& MeshBindPose = RefSkeleton.GetRefBonePose();
 
 		for (int32 PoseBoneIndex = NumPoseBones; PoseBoneIndex < NumSkeletalMeshBones; ++PoseBoneIndex)
 		{
 			const int32 MeshBoneIndex = PoseBoneToMeshBoneIndexMap[PoseBoneIndex];
-			LocalSpaceTransforms[MeshBoneIndex] = RefSkeleton.GetRefBonePose()[MeshBoneIndex];
+
+			// We write to the mesh bone index (remapped index) directly since it won't be written below
+			LocalSpaceTransforms[MeshBoneIndex] = MeshBindPose[MeshBoneIndex];
 		}
 	}
 
+	FBlendedHeapCurve PrevCurves;
+
 	// Clear our curves and attributes or we'll have leftovers from our last write.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OutputComponent->AnimCurves.Empty();
+	Swap(PrevCurves, OutputComponent->AnimCurves);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	OutputComponent->GetEditableCustomAttributes().Empty();
-
 
 	// Map LOD pose into local-space scratch buffer
 	FGenerationTools::RemapPose(Pose.LODPose, LocalSpaceTransforms);
@@ -115,6 +122,111 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	OutputComponent->AnimCurves.CopyFrom(Pose.Curves);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+#if WITH_EDITOR
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OutputComponent->GetEditableAnimationCurves().CopyFrom(Pose.Curves);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
+	TUniqueFunction<void(USkinnedMeshComponent*)> GameThreadCallback;
+
+	// Extract our material parameters and morph target curves
+	if (Pose.Curves.Num() != 0 && RefPose.CurveFlags.Num() != 0)
+	{
+		FBlendedCurve ExpiredCurves;
+		ExpiredCurves.Reserve(64);			// Expired curves are uncommon
+
+		// Reset any material curves we produced in the last update but not in this update
+		UE::Anim::FNamedValueArrayUtils::Subtraction(PrevCurves, Pose.Curves,
+			[&ExpiredCurves](const UE::Anim::FCurveElement& InCurveElement)
+			{
+				ExpiredCurves.Add(InCurveElement);
+			});
+
+		FBlendedHeapCurve ExpiredMaterialCurves;
+		ExpiredMaterialCurves.Reserve(ExpiredCurves.Num());
+
+		FBlendedHeapCurve MaterialCurves;
+		MaterialCurves.Reserve(RefPose.CurveFlags.Num());
+
+		TMap<FName, float> MorphTargetCurves;
+		MorphTargetCurves.Reserve(RefPose.CurveFlags.Num());
+
+		UE::Anim::FNamedValueArrayUtils::Intersection(ExpiredCurves, RefPose.CurveFlags,
+			[&ExpiredMaterialCurves](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementFlags& InCurveFlagsElement)
+			{
+				if (EnumHasAnyFlags(InCurveFlagsElement.Flags | InCurveElement.Flags, UE::Anim::ECurveElementFlags::Material))
+				{
+					ExpiredMaterialCurves.Add(InCurveElement);
+				}
+			});
+
+		UE::Anim::FNamedValueArrayUtils::Intersection(Pose.Curves, RefPose.CurveFlags,
+			[&MaterialCurves, &MorphTargetCurves](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementFlags& InCurveFlagsElement)
+			{
+				if (EnumHasAnyFlags(InCurveFlagsElement.Flags | InCurveElement.Flags, UE::Anim::ECurveElementFlags::MorphTarget))
+				{
+					MorphTargetCurves.Add(InCurveElement.Name, InCurveElement.Value);
+				}
+
+				if (EnumHasAnyFlags(InCurveFlagsElement.Flags | InCurveElement.Flags, UE::Anim::ECurveElementFlags::Material))
+				{
+					MaterialCurves.Add(InCurveElement);
+				}
+			});
+
+		if (ExpiredMaterialCurves.Num() != 0 || MaterialCurves.Num() != 0 || !MorphTargetCurves.IsEmpty())
+		{
+			GameThreadCallback = [
+				ExpiredMaterialCurves = MoveTemp(ExpiredMaterialCurves),
+				MaterialCurves = MoveTemp(MaterialCurves),
+				MorphTargetCurves = MoveTemp(MorphTargetCurves)
+				](USkinnedMeshComponent* InComponent)
+				{
+					USkeletalMeshComponent* SMComponent = CastChecked<USkeletalMeshComponent>(InComponent);
+
+					SMComponent->ResetMorphTargetCurves();
+
+					if (!MorphTargetCurves.IsEmpty())
+					{
+						// TODO: We should avoid using a TMap for this, a named value array would be a better fit
+						USkeletalMesh* SkeletalMesh = SMComponent->GetSkeletalMeshAsset();
+						FAnimationRuntime::AppendActiveMorphTargets(SkeletalMesh, MorphTargetCurves, SMComponent->ActiveMorphTargets, SMComponent->MorphTargetWeights);
+					}
+
+					// now update morph target curves that are added via SetMorphTarget
+					SMComponent->UpdateMorphTargetOverrideCurves();
+
+					// Reset material curves that are no longer animated to their default value
+					ExpiredMaterialCurves.ForEachElement([SMComponent](const UE::Anim::FCurveElement& MaterialCurve)
+						{
+							float DefaultValue = SMComponent->GetScalarParameterDefaultValue(MaterialCurve.Name);
+							SMComponent->SetScalarParameterValueOnMaterials(MaterialCurve.Name, DefaultValue);
+						});
+
+					// Update material curves that were animated
+					MaterialCurves.ForEachElement([SMComponent](const UE::Anim::FCurveElement& MaterialCurve)
+						{
+							SMComponent->SetScalarParameterValueOnMaterials(MaterialCurve.Name, MaterialCurve.Value);
+						});
+				};
+		}
+	}
+
+	// If we don't have any animated curves, make sure we reset the morph targets and update the ones from gameplay
+	if (!GameThreadCallback)
+	{
+		GameThreadCallback = [](USkinnedMeshComponent* InComponent)
+			{
+				USkeletalMeshComponent* SMComponent = CastChecked<USkeletalMeshComponent>(InComponent);
+
+				SMComponent->ResetMorphTargetCurves();
+
+				// now update morph target curves that are added via SetMorphTarget
+				SMComponent->UpdateMorphTargetOverrideCurves();
+			};
+	}
+
 	// Attributes require remapping since the indices are LOD indices and we want mesh indices
 	FGenerationTools::RemapAttributes(Pose.LODPose, Pose.Attributes, OutputComponent->GetEditableCustomAttributes());
 
@@ -122,6 +234,7 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	UE::Anim::FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 		OutputComponent,
 		RefPose.GetMeshBoneIndexToParentMeshBoneIndexMap(),
-		RefPose.GetLODBoneIndexToMeshBoneIndexMap(SkeletalMeshComponentLODLevel), // Based on the LOD level of the skeletal mesh component
-		LocalSpaceTransforms);
+		PoseBoneToMeshBoneIndexMap, // Based on the LOD level of the skeletal mesh component
+		LocalSpaceTransforms,
+		MoveTemp(GameThreadCallback));
 }

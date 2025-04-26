@@ -71,6 +71,9 @@ struct TReferencePose
 	// Mapping of bone names to LOD Bone Indices
 	TMap<FName, FBoneIndexType, SetAllocator> BoneNameToLODBoneIndexMap;
 
+	// Curves of interest (material/morph target)
+	UE::Anim::FBulkCurveFlags CurveFlags;
+
 	TWeakObjectPtr<const USkeletalMeshComponent> SkeletalMeshComponent = nullptr;
 	TWeakObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr;
 	TWeakObjectPtr<const USkeleton> Skeleton = nullptr;
@@ -110,6 +113,7 @@ struct TReferencePose
 		, const TArray<FBoneIndexType>& InMeshBoneIndexToLODBoneIndexMap
 		, const TArray<int32, AllocatorType>& InLODNumBones
 		, const TMap<FName, FBoneIndexType>& InNameToLODBoneIndexMap
+		, const UE::Anim::FBulkCurveFlags& InCurveFlags
 		, bool bFastPath)
 	{
 		const int32 NumBonesLOD0 = !InLODNumBones.IsEmpty() ? InLODNumBones[0] : 0;
@@ -123,6 +127,7 @@ struct TReferencePose
 		SkeletonBoneIndexToLODBoneIndexMap = InSkeletonBoneIndexToLODBoneIndexMap;
 		MeshBoneIndexToLODBoneIndexMap = InMeshBoneIndexToLODBoneIndexMap;
 		BoneNameToLODBoneIndexMap = InNameToLODBoneIndexMap;
+		CurveFlags = InCurveFlags;
 		LODNumBones = InLODNumBones;
 
 		const TArray<FTransform>& RefBonePose = RefSkeleton.GetRefBonePose();

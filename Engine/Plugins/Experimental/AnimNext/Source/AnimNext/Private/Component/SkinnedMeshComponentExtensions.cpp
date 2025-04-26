@@ -13,8 +13,11 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 	USkinnedMeshComponent* InComponent,
 	TConstArrayView<FBoneIndexType> InParentIndices,
 	TConstArrayView<FBoneIndexType> InRequiredBoneIndices,
-	TConstArrayView<FTransform> InLocalSpaceTransforms)
+	TConstArrayView<FTransform> InLocalSpaceTransforms,
+	TUniqueFunction<void(USkinnedMeshComponent*)>&& InGameThreadCallback)
 {
+	bool bNeedsChildTransformUpdate = false;
+
 	// Fill the component space transform buffer
 	TArrayView<FTransform> ComponentSpaceTransforms = InComponent->GetEditableComponentSpaceTransforms();
 	if (ComponentSpaceTransforms.Num() > 0)
@@ -34,25 +37,40 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 		InComponent->SendRenderDynamicData_Concurrent();
 		InComponent->SendRenderTransform_Concurrent();
 
-		if (InComponent->bHasSocketAttachments)
+		bNeedsChildTransformUpdate = InComponent->bHasSocketAttachments;
+
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
 		{
-			FAnimNextModuleInstance::RunTaskOnGameThread([WeakComponent = TWeakObjectPtr<USkinnedMeshComponent>(InComponent)]()
+			TRACE_SKELETAL_MESH_COMPONENT(SkeletalMeshComponent);
+		}
+	}
+
+	if (bNeedsChildTransformUpdate || InGameThreadCallback)
+	{
+		FAnimNextModuleInstance::RunTaskOnGameThread(
+			[
+				WeakComponent = TWeakObjectPtr<USkinnedMeshComponent>(InComponent),
+				bNeedsChildTransformUpdate,
+				GameThreadCallback = MoveTemp(InGameThreadCallback)
+			]()
 			{
-				SCOPED_NAMED_EVENT(AnimNext_SkinnedMesh_CompleteAndDispatch_GameThread, FColor::Orange);
 				USkinnedMeshComponent* Component = WeakComponent.Get();
 				if (Component == nullptr)
 				{
 					return;
 				}
 
-				Component->UpdateChildTransforms(EUpdateTransformFlags::OnlyUpdateIfUsingSocket);
+				if (bNeedsChildTransformUpdate)
+				{
+					SCOPED_NAMED_EVENT(AnimNext_SkinnedMesh_CompleteAndDispatch_GameThread, FColor::Orange);
+					Component->UpdateChildTransforms(EUpdateTransformFlags::OnlyUpdateIfUsingSocket);
+				}
+
+				if (GameThreadCallback)
+				{
+					GameThreadCallback(Component);
+				}
 			});
-		}
-		
-		if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
-		{
-			TRACE_SKELETAL_MESH_COMPONENT(SkeletalMeshComponent);
-		}
 	}
 }
 

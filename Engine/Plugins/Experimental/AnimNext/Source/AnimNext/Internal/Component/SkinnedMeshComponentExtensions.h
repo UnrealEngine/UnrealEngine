@@ -19,7 +19,8 @@ struct FSkinnedMeshComponentExtensions
 		USkinnedMeshComponent* InComponent,
 		TConstArrayView<FBoneIndexType> InParentIndices,
 		TConstArrayView<FBoneIndexType> InRequiredBoneIndices,
-		TConstArrayView<FTransform> InLocalSpaceTransforms);
+		TConstArrayView<FTransform> InLocalSpaceTransforms,
+		TUniqueFunction<void(USkinnedMeshComponent*)>&& InGameThreadCallback);
 };
 
 }

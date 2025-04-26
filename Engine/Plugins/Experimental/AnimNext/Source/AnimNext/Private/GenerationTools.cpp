@@ -42,7 +42,7 @@ struct FCompareBoneIndexType
 
 
 /*static*/ bool FGenerationTools::GenerateReferencePose(const USkeletalMeshComponent* SkeletalMeshComponent
-	, const USkeletalMesh* SkeletalMesh
+	, USkeletalMesh* SkeletalMesh
 	, FReferencePose& OutAnimationReferencePose)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_GenerateReferencePose);
@@ -194,6 +194,57 @@ struct FCompareBoneIndexType
 					LODBoneIndexToParentLODBoneIndexMap[LODBoneIndex] = ParentLODBoneIndex;
 				}
 
+				UE::Anim::FBulkCurveFlags CurveFlags;
+				Skeleton->ForEachCurveMetaData([&CurveFlags](const FName& InCurveName, const FCurveMetaData& InMetaData)
+					{
+						UE::Anim::ECurveElementFlags Flags = UE::Anim::ECurveElementFlags::None;
+
+						if (InMetaData.Type.bMaterial)
+						{
+							Flags |= UE::Anim::ECurveElementFlags::Material;
+						}
+
+						if (InMetaData.Type.bMorphtarget)
+						{
+							Flags |= UE::Anim::ECurveElementFlags::MorphTarget;
+						}
+
+						if (Flags != UE::Anim::ECurveElementFlags::None)
+						{
+							// Add curve with any relevant flags to bulk flags
+							CurveFlags.Add(InCurveName, Flags);
+						}
+					});
+
+				// Override any metadata with the skeletal mesh
+				if (const UAnimCurveMetaData* MetaDataUserData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>())
+				{
+					UE::Anim::FBulkCurveFlags MeshCurveFlags;
+
+					// Apply morph target flags to any morph curves
+					MetaDataUserData->ForEachCurveMetaData([&MeshCurveFlags](FName InCurveName, const FCurveMetaData& InCurveMetaData)
+						{
+							UE::Anim::ECurveElementFlags Flags = UE::Anim::ECurveElementFlags::None;
+
+							if (InCurveMetaData.Type.bMaterial)
+							{
+								Flags |= UE::Anim::ECurveElementFlags::Material;
+							}
+
+							if (InCurveMetaData.Type.bMorphtarget)
+							{
+								Flags |= UE::Anim::ECurveElementFlags::MorphTarget;
+							}
+
+							if (Flags != UE::Anim::ECurveElementFlags::None)
+							{
+								MeshCurveFlags.Add(InCurveName, Flags);
+							}
+						});
+
+					UE::Anim::FNamedValueArrayUtils::Union(CurveFlags, MeshCurveFlags);
+				}
+
 				OutAnimationReferencePose.Initialize(
 					RefSkeleton,
 					{ LODBoneIndexToParentLODBoneIndexMap },
@@ -203,6 +254,7 @@ struct FCompareBoneIndexType
 					{ MeshBoneIndexToLODBoneIndexMap },
 					LODNumBones,
 					BoneNameToLODIndexMap,
+					CurveFlags,
 					bCanGenerateSingleBonesList);
 
 				ReferencePoseGenerated = true;
@@ -879,7 +931,7 @@ namespace AnimNext::Tools::ConsoleCommands
 			const int32 NumAssets = Assets.Num();
 			for (int32 Idx = 0; Idx < NumAssets; Idx++)
 			{
-				const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Assets[Idx].GetAsset());
+				USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Assets[Idx].GetAsset());
 				if (SkeletalMesh != nullptr)
 				{
 					UE::AnimNext::FReferencePose OutAnimationReferencePose;

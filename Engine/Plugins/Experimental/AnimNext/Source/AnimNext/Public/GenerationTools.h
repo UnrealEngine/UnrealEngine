@@ -34,7 +34,7 @@ public:
 	// If no SkeletalMeshComponent is passed, the reference pose will not exclude invisible bones and will not include shadow shapes required bones
 	// If no SkeletalMesh asset is passed, there will be no generation
 	static UE_API bool GenerateReferencePose(const USkeletalMeshComponent* SkeletalMeshComponent
-		, const USkeletalMesh* SkeletalMesh
+		, USkeletalMesh* SkeletalMesh
 		, UE::AnimNext::FReferencePose& OutAnimationReferencePose);
 
 	// Generates the full list of bones required by a LOD, based on the SkeletalRetrieve RequiredBones
