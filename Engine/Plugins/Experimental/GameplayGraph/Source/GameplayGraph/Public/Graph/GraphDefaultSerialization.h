@@ -24,7 +24,7 @@ struct FSerializedEdgeData
 	friend GAMEPLAYGRAPH_API bool operator==(const FSerializedEdgeData& Lhs, const FSerializedEdgeData& Rhs);
 	friend GAMEPLAYGRAPH_API bool operator!=(const FSerializedEdgeData& Lhs, const FSerializedEdgeData& Rhs);
 
-	friend uint32 GAMEPLAYGRAPH_API GetTypeHash(const FSerializedEdgeData& EdgeData)
+	friend uint32 GetTypeHash(const FSerializedEdgeData& EdgeData)
 	{
 		return HashCombine(GetTypeHash(EdgeData.Node1), GetTypeHash(EdgeData.Node2));
 	}

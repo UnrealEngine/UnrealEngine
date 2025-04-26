@@ -38,16 +38,16 @@ public:
 	}
 
 	/** Get number of keys in curve. */
-	ENGINE_API virtual int32 GetNumKeys() const PURE_VIRTUAL(FIndexedCurve::GetNumKeys, return 0;);
+	virtual int32 GetNumKeys() const PURE_VIRTUAL(FIndexedCurve::GetNumKeys, return 0;);
 
 	/** Move a key to a new time. This may change the index of the key, so the new key index is returned. */
-	ENGINE_API virtual void SetKeyTime(FKeyHandle KeyHandle, float NewTime) PURE_VIRTUAL(FIndexedCurve::SetKeyTime, );
+	virtual void SetKeyTime(FKeyHandle KeyHandle, float NewTime) PURE_VIRTUAL(FIndexedCurve::SetKeyTime, );
 
 	/** Get the time for the Key with the specified index. */
-	ENGINE_API virtual float GetKeyTime(FKeyHandle KeyHandle) const PURE_VIRTUAL(FIndexedCurve::GetKeyTime, return 0.f;);
+	virtual float GetKeyTime(FKeyHandle KeyHandle) const PURE_VIRTUAL(FIndexedCurve::GetKeyTime, return 0.f;);
 	
 	/** Allocates a duplicate of the curve */
-	ENGINE_API virtual FIndexedCurve* Duplicate() const PURE_VIRTUAL(FIndexedCurve::Duplicate, return nullptr;);
+	virtual FIndexedCurve* Duplicate() const PURE_VIRTUAL(FIndexedCurve::Duplicate, return nullptr;);
 
 	/** Checks to see if the key handle is valid for this curve. */
 	ENGINE_API bool IsKeyHandleValid(FKeyHandle KeyHandle) const;
