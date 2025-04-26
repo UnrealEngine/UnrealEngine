@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 					"UdpMessaging", // required for DirectLink networking
 					"UEOpenExr",
 
+					"IntelTBB",
 					"Slate",
 					"SlateCore",
 				}

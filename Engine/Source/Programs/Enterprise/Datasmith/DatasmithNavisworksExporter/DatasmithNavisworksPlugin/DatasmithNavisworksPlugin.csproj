@@ -39,7 +39,7 @@
     <DebugType>full</DebugType>
     <Optimize>false</Optimize>
     <OutputPath>bin\Debug2026\</OutputPath>
-    <DefineConstants>DEBUG;TRACE;DATASMITH_NAVISWORKS_2026_OR_GREATER</DefineConstants>
+    <DefineConstants>DEBUG;TRACE;DATASMITH_NAVISWORKS_2025_OR_GREATER</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <StartAction>Program</StartAction>
@@ -51,7 +51,7 @@
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
     <OutputPath>bin\Release2026\</OutputPath>
-    <DefineConstants>TRACE;DATASMITH_NAVISWORKS_2026_OR_GREATER</DefineConstants>
+    <DefineConstants>TRACE;DATASMITH_NAVISWORKS_2025_OR_GREATER</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <StartAction>Program</StartAction>
