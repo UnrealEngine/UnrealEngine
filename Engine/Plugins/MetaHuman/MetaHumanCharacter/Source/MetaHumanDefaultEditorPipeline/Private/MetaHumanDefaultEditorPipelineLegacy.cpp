@@ -156,6 +156,9 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 
 	TArray<FSubobjectDataHandle> SubobjectDataHandles;
 	SubobjectDataSubsystem->GatherSubobjectData(ActorCDO, SubobjectDataHandles);
+	
+	// Root subobject handle is always the first one
+	FSubobjectDataHandle RootHandle = SubobjectDataHandles[0];
 
 	if (SubobjectDataHandles.IsEmpty())
 	{
@@ -167,10 +170,14 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 
 	FSubobjectDataHandle BodyHandle = FSubobjectDataHandle::InvalidHandle;
 
+	// Components to be removed
+	TArray<FSubobjectDataHandle> OldComponentHandles;
+
 	for (const FSubobjectDataHandle& Handle : SubobjectDataHandles)
 	{
 		if (UActorComponent* ActorComponent = const_cast<UActorComponent*>(Handle.GetData()->GetObjectForBlueprint<UActorComponent>(InBlueprint)))
 		{
+			UClass* ComponentClass = ActorComponent->GetClass();
 			FString ComponentName = ActorComponent->GetName();
 			ComponentName.RemoveFromEnd(UActorComponent::ComponentTemplateNameSuffix);
 
@@ -207,7 +214,22 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			{
 				AssignGroom(ActorComponent, &FMetaHumanDefaultAssemblyOutput::Peachfuzz, AssemblyStruct);
 			}
+			else if (ComponentClass->IsChildOf<UChaosClothComponent>()
+				|| ComponentClass->IsChildOf<USkeletalMeshComponent>())
+			{
+				// All components that are not part of the blueprint template
+				// will be deleted. As the pipeline reuses existing blueprint
+				// if available, we want to prevent the code from accumulating
+				// new components on each build run.
+				OldComponentHandles.Add(Handle);
+			}
 		}
+	}
+
+	// Remove old components
+	while (!OldComponentHandles.IsEmpty())
+	{
+		SubobjectDataSubsystem->DeleteSubobject(RootHandle, OldComponentHandles.Pop(), InBlueprint);
 	}
 
 	// Assign body components
