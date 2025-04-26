@@ -277,6 +277,12 @@ void SSkeletalMeshDebugSelectionWidget::Refresh()
 			ItemToActivate = Instance;
 			break;
 		}
+
+		if (PreviewComponent->PreviewInstance && PreviewComponent->PreviewInstance->GetDebugSkeletalMeshComponent() == Instance->SkeletalMeshComponent)
+		{
+			ItemToActivate = Instance;
+			break;
+		}
 	}
 
 	// assign selection to combobox
