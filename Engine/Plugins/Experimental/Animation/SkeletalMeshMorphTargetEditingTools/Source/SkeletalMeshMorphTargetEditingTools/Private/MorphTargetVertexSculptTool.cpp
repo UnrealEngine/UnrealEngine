@@ -72,9 +72,16 @@ void UMorphTargetVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 	
 	UpdateCacheIfNeeded();
-	
-	MorphTargetBackedTarget->SetEditingMorphTargetName(EditorToolProperties->GetEditingMorphTargetName());
-	MorphTargetBackedTarget->SetDataToCommit(MoveTemp(ToolMeshDescription), ToolMorphTargetName);
+
+	if (bHasValidData)
+	{
+		MorphTargetBackedTarget->SetEditingMorphTargetName(EditorToolProperties->GetEditingMorphTargetName());
+		MorphTargetBackedTarget->SetDataToCommit(MoveTemp(ToolMeshDescription), ToolMorphTargetName);
+	}
+	else
+	{
+		GetToolManager()->DisplayMessage(LOCTEXT("MorphTargetInvalidData", "Morph Target is empty, no change was made") , EToolMessageLevel::UserNotification);
+	}
 	
 	Super::Shutdown(ShutdownType);
 
@@ -294,11 +301,16 @@ void UMorphTargetVertexSculptTool::UpdateCacheIfNeeded()
 	
 	if (FSkeletalMeshOperations::GetUnposedMeshInPlace(ToolMeshDescription, *RefMeshDescription, RefComponentSpaceTransforms, ComponentSpaceTransforms, NAME_None, MorphTargetWeights))
 	{
+		bHasValidData = false;
 		for (FVertexID VertexID : ToolMeshDescription.Vertices().GetElementIDs())
 		{
 			FVector3f Delta = ToolMeshDescription.GetVertexPosition(VertexID) - RefMeshDescription->GetVertexPosition(VertexID);
 			Delta /= EditorToolProperties->MorphTargetWeight;
-			
+
+			if (!bHasValidData && Delta.SizeSquared() > FMath::Square(UE_THRESH_POINTS_ARE_NEAR))
+			{
+				bHasValidData = true;
+			}
 			MorphTargetPosDeltaAttribute[VertexID] = Delta;
 		}
 	}

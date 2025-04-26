@@ -70,6 +70,7 @@ protected:
 	TWeakInterfacePtr<ISkeletalMeshMorphTargetBackedTarget> MorphTargetBackedTarget; 
 	
 	bool bCached = false;
+	bool bHasValidData = false;
 
 	bool bPoseOpInitialized = false;
 	TArray<FTransform> PreviousPoseComponentSpace;

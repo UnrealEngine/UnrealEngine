@@ -32,6 +32,11 @@ UE::Geometry::FDynamicMesh3 USkeletalMeshMorphTargetToolTarget::GetDynamicMesh(c
 
 void USkeletalMeshMorphTargetToolTarget::CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo& CommitInfo)
 {
+	if (ToolMeshDescription.IsEmpty() || ToolMorphTargetName.IsNone() || EditingMorphTargetName.IsNone())
+	{
+		return;
+	}
+	
 	FMeshDescription* TargetMeshDescription = GetEditingMeshDescription();
 	FSkeletalMeshAttributes TargetAttributes(*TargetMeshDescription);
 
