@@ -124,6 +124,33 @@ void UMorphTargetVertexSculptTool::OnPropertyModified(UObject* PropertySet, FPro
 	}
 }
 
+void UMorphTargetVertexSculptTool::OnEndStroke()
+{
+	// update spatial
+	bTargetDirty = true;
+
+	GetActiveBrushOp()->EndStroke(GetSculptMesh(), LastStamp, VertexROI);
+
+	check(ActiveVertexChange);
+
+	TUniquePtr<TWrappedToolCommandChange<FMeshVertexChange>> NewChange = MakeUnique<TWrappedToolCommandChange<FMeshVertexChange>>();
+	NewChange->WrappedChange = MoveTemp(ActiveVertexChange->Change);
+	NewChange->BeforeModify = [this](bool bRevert)
+	{
+		this->WaitForPendingUndoRedo();
+		// Any sculpt change needs to be applied to the latest posed mesh during undo / redo, so pose the mesh immediately instead of waiting
+		// for the next tick
+		this->PoseToolMesh();
+	};
+
+	GetToolManager()->EmitObjectChange(DynamicMeshComponent, MoveTemp(NewChange), LOCTEXT("VertexSculptChange", "Brush Stroke"));
+
+	LongTransactions.Close(GetToolManager());
+
+	delete ActiveVertexChange;
+	ActiveVertexChange = nullptr;
+}
+
 int32 UMorphTargetVertexSculptTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
 {
 	WaitForPendingUndoRedo();
@@ -134,8 +161,8 @@ void UMorphTargetVertexSculptTool::OnToolMeshChanged(UDynamicMeshComponent* Comp
 {
 	if (!bPosingSculptMesh)
 	{
+		// If not posing, it must have been a sculpt change that was reverted/applied, should update the cache
 		bCached = false;
-		UpdateCacheIfNeeded();
 	}
 }
 
@@ -188,6 +215,9 @@ void UMorphTargetVertexSculptTool::InitializeCache()
 
 void UMorphTargetVertexSculptTool::UpdateCacheIfNeeded()
 {
+	WaitForPendingStampUpdate();
+	WaitForPendingUndoRedo();
+	
 	if (bCached)
 	{
 		return;

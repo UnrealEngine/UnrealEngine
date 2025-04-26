@@ -43,6 +43,9 @@ public:
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	virtual void OnTick(float DeltaTime) override;
 	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
+	virtual void OnEndStroke() override;
+
+	
 protected:
 	virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
 	
