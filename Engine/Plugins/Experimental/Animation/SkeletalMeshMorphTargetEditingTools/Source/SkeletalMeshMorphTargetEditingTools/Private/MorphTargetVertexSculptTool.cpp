@@ -124,9 +124,15 @@ void UMorphTargetVertexSculptTool::OnPropertyModified(UObject* PropertySet, FPro
 	}
 }
 
+int32 UMorphTargetVertexSculptTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
+{
+	WaitForPendingUndoRedo();
+	return Super::FindHitSculptMeshTriangle(LocalRay);
+}
+
 void UMorphTargetVertexSculptTool::OnToolMeshChanged(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert)
 {
-	if (bRevert)
+	if (!bPosingSculptMesh)
 	{
 		bCached = false;
 		UpdateCacheIfNeeded();
@@ -334,7 +340,8 @@ void UMorphTargetVertexSculptTool::PoseToolMesh()
 		if (bPoseChangedLastTick)
 		{
 			FMeshReplacementChange Change(MeshBeforePosing, MakeShared<FDynamicMesh3>(*GetSculptMesh()));
-			
+
+			TGuardValue<bool> PosingSculptMeshScope(bPosingSculptMesh, true);
 			OnDynamicMeshComponentChanged(DynamicMeshComponent, &Change, false);
 		}
 
