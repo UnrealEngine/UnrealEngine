@@ -107,10 +107,10 @@ struct FLiveLinkOpenTrackIOSensorDimensions
 	bool operator!=(const FLiveLinkOpenTrackIOSensorDimensions&) const = default;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double Height = 43.0f;
+	TOptional<double> Height;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double Width = 24.0f;
+	TOptional<double> Width;
 };
 
 /**
@@ -694,8 +694,8 @@ struct FLiveLinkOpenTrackIOTimecode
 
 	FTimecode GetTimecode() const
 	{
-		double FPS = FrameRate.GetFrameRate().AsDecimal();
-		float SubFrameAsFloat = static_cast<float>(static_cast<double>(SubFrame) / FPS);
+		const double FPS = FrameRate.GetFrameRate().AsDecimal();
+		const float SubFrameAsFloat = static_cast<float>(static_cast<double>(SubFrame) / FPS);
 		return FTimecode(Hours, Minutes, Seconds, Frames, SubFrameAsFloat, false);
 	}
 	
@@ -976,7 +976,7 @@ struct FLiveLinkOpenTrackIOLens
 	 * virtual camera’s transform chain.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double  EntrancePupilOffset = 0;
+	TOptional<double> EntrancePupilOffset;
 
 	/**
 	 * Coefficients for calculating the exposure fall-off (vignetting) of a lens
@@ -986,15 +986,15 @@ struct FLiveLinkOpenTrackIOLens
 
 	/** The linear f-number of the lens, equal to the focal length divided by the diameter of the entrance pupil. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double FStop = 2.8f;
+	TOptional<double> FStop;
 
 	/** Distance between the pinhole and the image plane in the simple CGI pinhole camera model. (millimeters) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double PinholeFocalLength = 35.0f;
+	TOptional<double> PinholeFocalLength;
 
 	/** Focus distance/position of the lens in meters. */ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double FocusDistance = 10.0f;
+	TOptional<double> FocusDistance;
 
 	/**  Offset in x and y of the centre of perspective projection of the virtual camera */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")

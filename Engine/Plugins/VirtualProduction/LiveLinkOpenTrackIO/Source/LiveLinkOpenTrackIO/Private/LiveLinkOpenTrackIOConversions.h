@@ -33,7 +33,7 @@ namespace LiveLinkOpenTrackIOConversions
 
 
 	/** Populate Live Link Lens Frame Data from relevant OpenTrackIO structures */
-	inline void ConvertLens(
+	inline void ToUnrealLens(
 		FLiveLinkLensFrameData& OutUnrealLensData, 
 		const FLiveLinkOpenTrackIOLens* InLensData,
 		const FLiveLinkOpenTrackIOStaticCamera* InCamera
@@ -41,15 +41,33 @@ namespace LiveLinkOpenTrackIOConversions
 	{
 		if (InLensData)
 		{
-			OutUnrealLensData.FocusDistance = InLensData->FocusDistance * MetersToCentimeters;
-			OutUnrealLensData.Aperture = InLensData->FStop;
-			OutUnrealLensData.FocalLength = InLensData->PinholeFocalLength;  // Both are in mm
+			if (InLensData->FocusDistance.IsSet())
+			{
+				OutUnrealLensData.FocusDistance = InLensData->FocusDistance.GetValue() * MetersToCentimeters;
+			}
+
+			if (InLensData->FStop.IsSet())
+			{
+				OutUnrealLensData.Aperture = InLensData->FStop.GetValue();
+			}
+
+			if (InLensData->PinholeFocalLength.IsSet())
+			{
+				OutUnrealLensData.FocalLength = InLensData->PinholeFocalLength.GetValue();  // Both are in mm
+			}
 		}
 
 		if (InCamera)
 		{
-			OutUnrealLensData.FilmBackHeight = InCamera->ActiveSensorPhysicalDimensions.Height; // Both are in mm
-			OutUnrealLensData.FilmBackWidth = InCamera->ActiveSensorPhysicalDimensions.Width;   // Both are in mm
+			if (InCamera->ActiveSensorPhysicalDimensions.Height.IsSet())
+			{
+				OutUnrealLensData.FilmBackHeight = InCamera->ActiveSensorPhysicalDimensions.Height.GetValue(); // Both are in mm
+			}
+
+			if (InCamera->ActiveSensorPhysicalDimensions.Width.IsSet())
+			{
+				OutUnrealLensData.FilmBackWidth = InCamera->ActiveSensorPhysicalDimensions.Width.GetValue();   // Both are in mm
+			}
 
 			if (InLensData)
 			{
@@ -63,30 +81,30 @@ namespace LiveLinkOpenTrackIOConversions
 	}
 
 	/** From OpenTrackIO to Unreal Translation: Swap X <-> Y and convert meters to cm */
-	FVector ConvertTranslation(const FLiveLinkOpenTrackIO_XYZ& InXYZ)
+	FVector ToUnrealTranslation(const FLiveLinkOpenTrackIO_XYZ& InXYZ)
 	{
 		return FVector(InXYZ.Y, InXYZ.X, InXYZ.Z) * MetersToCentimeters;
 	}
 
 	/** From OpenTrackIO to Unreal Scale: Swap X <-> Y (unitless) */
-	FVector ConvertScale(const FLiveLinkOpenTrackIO_XYZ& InXYZ)
+	FVector ToUnrealScale(const FLiveLinkOpenTrackIO_XYZ& InXYZ)
 	{
 		return FVector(InXYZ.Y, InXYZ.X, InXYZ.Z);
 	}
 
 	/** From OpenTrackIO to Unreal Translation: Invert sign of Yaw */
-	FRotator ConvertRotation(const FLiveLinkOpenTrackIO_Rotator& InRotator)
+	FRotator ToUnrealRotation(const FLiveLinkOpenTrackIO_Rotator& InRotator)
 	{
 		return FRotator(InRotator.Tilt, -InRotator.Pan, InRotator.Roll);
 	}
 
 	/** From OpenTrackIO to Unreal FTransform */
-	FTransform ConvertTransform(const FLiveLinkOpenTrackIOTransform& InTransform)
+	FTransform ToUnrealTransform(const FLiveLinkOpenTrackIOTransform& InTransform)
 	{
 		return FTransform(
-			ConvertRotation(InTransform.Rotation),
-			ConvertTranslation(InTransform.Translation),
-			ConvertScale(InTransform.Scale)
+			ToUnrealRotation(InTransform.Rotation),
+			ToUnrealTranslation(InTransform.Translation),
+			ToUnrealScale(InTransform.Scale)
 		);
 	}
 }

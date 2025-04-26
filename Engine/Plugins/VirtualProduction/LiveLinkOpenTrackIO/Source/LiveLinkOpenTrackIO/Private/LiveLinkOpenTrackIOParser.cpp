@@ -23,7 +23,82 @@
 
 namespace UE::OpenTrackIO::Private
 {
-	
+
+/**
+* Callback for importing JSON values into TOptional (currently numeric) properties.
+* If the property is not an FOptionalProperty or does not wrap a numeric type, 
+* the callback returns false to let the default parser take over.
+*
+* @param JsonValue   The JSON value to import.
+* @param Property    The TOptional property to write into.
+* @param Value       Pointer to memory holding the optional property value.
+* 
+* @return            True if this callback handled the import (optional set successfully).
+*/
+bool JsonOptionalImporterCallback(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+{
+	// Only handle optionals
+
+	FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property);
+
+	if (!OptionalProperty)
+	{
+		return false;
+	}
+
+	// Handle numeric optional
+
+	FNumericProperty* NumericProperty = CastField<FNumericProperty>(OptionalProperty->GetValueProperty());
+
+	if (!NumericProperty)
+	{
+		return false;
+	}
+
+	// Handle floats and double property types.
+
+	if (NumericProperty->IsFloatingPoint())
+	{
+		void* OptionalValue = OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Value);
+
+		if (!OptionalValue)
+		{
+			return false;
+		}
+
+		NumericProperty->SetFloatingPointPropertyValue(OptionalValue, JsonValue->AsNumber());
+
+		return true;
+	}
+		
+	// Handle integer property types.
+
+	if (NumericProperty->IsInteger())
+	{
+		void* OptionalValue = OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Value);
+
+		if (!OptionalValue)
+		{
+			return false;
+		}
+
+		if (JsonValue->Type == EJson::String)
+		{
+			// parse string -> int64 ourselves so we don't lose any precision going through AsNumber (aka double)
+			NumericProperty->SetIntPropertyValue(OptionalValue, FCString::Atoi64(*JsonValue->AsString()));
+		}
+		else
+		{
+			NumericProperty->SetIntPropertyValue(OptionalValue, (int64)JsonValue->AsNumber());
+		}
+
+		return true;
+	}
+
+	// We did not write into this type, so we return false for the default parser to handle it.
+	return false;
+}
+
 TOptional<FLiveLinkOpenTrackIOData> ParseJsonBlob(const FString& JsonBlob)
 {
 	TSharedPtr<FJsonObject> JsonObject;
@@ -47,7 +122,12 @@ TOptional<FLiveLinkOpenTrackIOData> ParseJsonBlob(const FString& JsonBlob)
 	}
 	
 	FLiveLinkOpenTrackIOData Data;
-	if (FJsonObjectConverter::JsonObjectStringToUStruct(JsonBlob, &Data))
+
+	// We use the json importer callback to add support of optional properties.
+	FJsonObjectConverter::CustomImportCallback OptionalNumericImporter;
+	OptionalNumericImporter.BindStatic(JsonOptionalImporterCallback);
+
+	if (FJsonObjectConverter::JsonObjectStringToUStruct(JsonBlob, &Data, 0, 0, false, nullptr, &OptionalNumericImporter))
 	{
 		OutData.Emplace(MoveTemp(Data));
 	}
@@ -212,7 +292,7 @@ TOptional<FOpenTrackIOHeaderWithData> ParseOpenTrackIOPacket(TArrayView<uint8> B
 	uint16_t Checksum = CalculateChecksum(HeaderMinusChecksum, Payload);
 	if (Checksum != Header.Checksum)
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Failed to verify packet cheksum."));
+		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Failed to verify packet checksum."));
 		return OutData;
 	}
 

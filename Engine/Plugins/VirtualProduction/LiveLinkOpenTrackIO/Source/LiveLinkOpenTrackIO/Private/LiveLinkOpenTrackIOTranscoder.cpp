@@ -75,16 +75,40 @@ TOptional<FLiveLinkStaticDataStruct> FLiveLinkOpenTrackIOCache::TryAddCamera(con
 FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveLinkOpenTrackIOData& Data)
 {
 	/** Lens class inherits from the camera data so we use that as our base for the static struct. */
+
 	FLiveLinkStaticDataStruct StaticDataStruct(FLiveLinkLensStaticData::StaticStruct());
 	FLiveLinkLensStaticData& LensData = *StaticDataStruct.Cast<FLiveLinkLensStaticData>();
 
-	LensData.bIsFocalLengthSupported = true;
-	LensData.bIsApertureSupported = true;
-	LensData.bIsFocusDistanceSupported = true;
-	LensData.bIsDynamicFilmbackSupported = true;
+	if (Data.Lens.PinholeFocalLength.IsSet())
+	{
+		LensData.bIsFocalLengthSupported = true;
+	}
 
-	LensData.FilmBackHeight = Data.Static.Camera.ActiveSensorPhysicalDimensions.Height;
-	LensData.FilmBackWidth = Data.Static.Camera.ActiveSensorPhysicalDimensions.Width;
+	if (Data.Lens.FStop.IsSet())
+	{
+		LensData.bIsApertureSupported = true;
+	}
+
+	if (Data.Lens.FocusDistance.IsSet())
+	{
+		LensData.bIsFocusDistanceSupported = true;
+	}
+
+	if (Data.Static.Camera.ActiveSensorPhysicalDimensions.Height.IsSet()
+		&& Data.Static.Camera.ActiveSensorPhysicalDimensions.Width.IsSet())
+	{
+		LensData.bIsDynamicFilmbackSupported = true;
+
+		LensData.FilmBackHeight = Data.Static.Camera.ActiveSensorPhysicalDimensions.Height.GetValue();
+		LensData.FilmBackWidth = Data.Static.Camera.ActiveSensorPhysicalDimensions.Width.GetValue();
+	}
+
+	if (Data.Transforms.Num() > 0 || Data.Lens.EntrancePupilOffset.IsSet())
+	{
+		LensData.bIsLocationSupported = true;
+		LensData.bIsRotationSupported = true;
+		LensData.bIsScaleSupported = true;
+	}
 
 	/** OpenTrackIO only allows for spherical models right now. */
 	LensData.LensModel = FName(TEXT("Spherical"));
@@ -103,16 +127,17 @@ TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(co
 	FTransform FinalTransform; 
 	for (const FLiveLinkOpenTrackIOTransform& Transform : Data.Transforms)
 	{
-		FinalTransform *= ConvertTransform(Transform);
+		FinalTransform *= ToUnrealTransform(Transform);
 	}
 
 	// Apply entrance pupil offset as a final transform in the forward direction.
+	if (Data.Lens.EntrancePupilOffset.IsSet())
 	{
-		const FLiveLinkOpenTrackIO_XYZ EntrancePupilAsXYZ(0, Data.Lens.EntrancePupilOffset, 0);
+		const FLiveLinkOpenTrackIO_XYZ EntrancePupilAsXYZ(0, Data.Lens.EntrancePupilOffset.GetValue(), 0);
 
 		const FTransform PupilOffset(
 			FQuat::Identity,
-			ConvertTranslation(EntrancePupilAsXYZ),
+			ToUnrealTranslation(EntrancePupilAsXYZ),
 			FVector(1, 1, 1)
 		);
 
@@ -140,7 +165,7 @@ TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(co
 	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FLiveLinkLensFrameData::StaticStruct());
 	FLiveLinkLensFrameData& CameraAndLensData = *FrameDataStruct.Cast<FLiveLinkLensFrameData>();
 
-	ConvertLens(CameraAndLensData, &Data.Lens, Camera);
+	ToUnrealLens(CameraAndLensData, &Data.Lens, Camera);
 
 	CameraAndLensData.Transform = FinalTransform;
 	CameraAndLensData.MetaData.SceneTime = SampleTC;

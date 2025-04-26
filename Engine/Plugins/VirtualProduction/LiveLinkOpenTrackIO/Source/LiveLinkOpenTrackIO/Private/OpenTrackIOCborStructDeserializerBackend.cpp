@@ -7,6 +7,7 @@
 #include "UObject/Class.h"
 #include "UObject/AnsiStrProperty.h"
 #include "UObject/EnumProperty.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Utf8StrProperty.h"
@@ -262,6 +263,45 @@ bool FOpenTrackIOCborStructDeserializerBackend::GetNextToken(EStructDeserializer
 
 bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property, FProperty* Outer, void* Data, int32 ArrayIndex)
 {
+	// Unwrap TOptional and recurse back into this function
+	if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+	{
+		void* ValuePtr = UE::OpenTrackIOCbor::Private::GetPropertyValuePtr(OptionalProperty, Outer, Data, ArrayIndex);
+
+		if (!ValuePtr)
+		{
+			return false;
+		}
+
+		// "Set" the optional and get a pointer to its value
+
+		void* InnerData = OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(ValuePtr);
+
+		if (!InnerData)
+		{
+			return false;
+		}
+
+		// Get the property inside the optional
+		FProperty* ValueProp = OptionalProperty->GetValueProperty();
+
+		if (!ValueProp)
+		{
+			return false;
+		}
+
+		// Recurse back into this function to handle the inner property
+		const bool bInnerPropertyWasSet = ReadProperty(ValueProp, Property, InnerData, ArrayIndex);
+
+		// But if the inner property wasn't read into, then reset the optional
+		if (!bInnerPropertyWasSet)
+		{
+			OptionalProperty->MarkUnset(ValuePtr);
+		}
+
+		return bInnerPropertyWasSet;
+	}
+
 	switch (LastContext.MajorType())
 	{
 	// Unsigned Integers
