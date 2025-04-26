@@ -4559,6 +4559,11 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 namespace PathTracing
 {
+	bool ShouldCompilePathTracingShadersForProject(EShaderPlatform ShaderPlatform)
+	{
+		return false;
+	}
+
 	bool UsesDecals(const FSceneViewFamily& ViewFamily)
 	{
 		return false;
