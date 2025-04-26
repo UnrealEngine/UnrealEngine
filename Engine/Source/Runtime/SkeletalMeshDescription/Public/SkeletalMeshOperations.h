@@ -113,6 +113,7 @@ public:
 	 *  @param InComponentSpaceTransforms The component space transforms used to move the mesh joints for deforming, using linear-blend skinning.
 	 *  @param InSkinWeightProfile The skin weight profile to use as the source of skin weights for the deformation.
 	 *  @param InMorphTargetWeights Optional morph target weights to apply. Any morph target that doesn't exist is ignored.
+	 *  @param bInSkipRecomputeNormalsTangents skip recompute normals and tangents to improve performance
 	 *  @param bInWriteBonePose whether to write the current bone pose into the mesh description.
 	 *  @return \c true if the operation succeeded.
 	 */
@@ -121,6 +122,7 @@ public:
 		TConstArrayView<FTransform> InComponentSpaceTransforms,
 		const FName InSkinWeightProfile = NAME_None,
 		const TMap<FName, float>& InMorphTargetWeights = {},
+		bool bInSkipRecomputeNormalsTangents = false,
 		bool bInWriteBonePose = false
 		);
 

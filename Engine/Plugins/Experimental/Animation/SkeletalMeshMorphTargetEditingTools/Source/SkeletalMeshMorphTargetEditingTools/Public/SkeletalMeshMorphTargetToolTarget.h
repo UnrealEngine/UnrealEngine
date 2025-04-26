@@ -7,6 +7,7 @@
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
 #include "SkeletalMeshMorphTargetBackedTarget.h"
 #include "ToolTargets/ToolTarget.h"
+#include "MeshDescription.h"
 
 #include "SkeletalMeshMorphTargetToolTarget.generated.h"
 
@@ -31,7 +32,7 @@ public:
 	using IDynamicMeshCommitter::CommitDynamicMesh; // unhide the other overload
 
 
-	virtual void SetDataToCommit(TArray<FVector3f>* InDataPtr) override;
+	virtual void SetDataToCommit(FMeshDescription&& InMeshDescription, const FName& InToolMorphTargetName) override;
 	virtual void SetEditingMorphTargetName(const FName& InName) override;
 	virtual TArray<FName> GetEditableMorphTargetNames() override;
 	virtual FName GetValidNameForNewMorphTarget(const FName& InName) override;
@@ -47,7 +48,8 @@ protected:
 
 	static constexpr int32 LodIndex0 = 0;
 
-	TArray<FVector3f>* DataPtr = nullptr;
+	FMeshDescription ToolMeshDescription;
+	FName ToolMorphTargetName;
 };
 
 

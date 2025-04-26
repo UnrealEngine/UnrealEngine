@@ -32,46 +32,49 @@ UE::Geometry::FDynamicMesh3 USkeletalMeshMorphTargetToolTarget::GetDynamicMesh(c
 
 void USkeletalMeshMorphTargetToolTarget::CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo& CommitInfo)
 {
-	if (!DataPtr->IsEmpty())
+	FMeshDescription* TargetMeshDescription = GetEditingMeshDescription();
+	FSkeletalMeshAttributes TargetAttributes(*TargetMeshDescription);
+
+	if (!TargetAttributes.GetMorphTargetNames().Contains(EditingMorphTargetName))
 	{
-		FMeshDescription* TargetMeshDescription = GetEditingMeshDescription();
-		FSkeletalMeshAttributes TargetAttributes(*TargetMeshDescription);
-
-		if (!TargetAttributes.GetMorphTargetNames().Contains(EditingMorphTargetName))
-		{
-			TargetAttributes.RegisterMorphTargetAttribute(EditingMorphTargetName, false);
-		}
-		
-		TVertexAttributesRef<FVector3f> TargetMorphTargetPosDeltaAttribute = TargetAttributes.GetVertexMorphPositionDelta(EditingMorphTargetName);
-
-		for (FVertexID VertexID : TargetMeshDescription->Vertices().GetElementIDs())
-		{
-			TargetMorphTargetPosDeltaAttribute[VertexID] = (*DataPtr)[VertexID.GetValue()];
-		}		
+		TargetAttributes.RegisterMorphTargetAttribute(EditingMorphTargetName, false);
+	}
 	
-		CommitEditedMeshDescription();
+	TVertexAttributesRef<FVector3f> TargetMorphTargetPosDeltaAttribute = TargetAttributes.GetVertexMorphPositionDelta(EditingMorphTargetName);
 
-		USkeletalMesh* SkeletalMesh = GetSkeletalMesh();
-		UAnimCurveMetaData* AnimCurveMetaData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
-		if (AnimCurveMetaData == nullptr)
-		{
-			AnimCurveMetaData = NewObject<UAnimCurveMetaData>(SkeletalMesh, NAME_None, RF_Transactional);
-			SkeletalMesh->AddAssetUserData(AnimCurveMetaData);
-		}
+	
+	FSkeletalMeshAttributes ToolAttributes(ToolMeshDescription);
+	TVertexAttributesRef<FVector3f> ToolMorphTargetPosDeltaAttribute = ToolAttributes.GetVertexMorphPositionDelta(ToolMorphTargetName);
+	
+	
+	for (FVertexID VertexID : TargetMeshDescription->Vertices().GetElementIDs())
+	{
+		TargetMorphTargetPosDeltaAttribute[VertexID] = ToolMorphTargetPosDeltaAttribute[VertexID.GetValue()];
+	}		
 
-		AnimCurveMetaData->AddCurveMetaData(EditingMorphTargetName);
+	CommitEditedMeshDescription();
 
-		// Ensure we have a morph flag set
-		if (FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(EditingMorphTargetName))
-		{
-			CurveMetaData->Type.bMorphtarget = true;
-		}
+	USkeletalMesh* SkeletalMesh = GetSkeletalMesh();
+	UAnimCurveMetaData* AnimCurveMetaData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
+	if (AnimCurveMetaData == nullptr)
+	{
+		AnimCurveMetaData = NewObject<UAnimCurveMetaData>(SkeletalMesh, NAME_None, RF_Transactional);
+		SkeletalMesh->AddAssetUserData(AnimCurveMetaData);
+	}
+
+	AnimCurveMetaData->AddCurveMetaData(EditingMorphTargetName);
+
+	// Ensure we have a morph flag set
+	if (FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(EditingMorphTargetName))
+	{
+		CurveMetaData->Type.bMorphtarget = true;
 	}
 }
 
-void USkeletalMeshMorphTargetToolTarget::SetDataToCommit(TArray<FVector3f>* InDataPtr)
+void USkeletalMeshMorphTargetToolTarget::SetDataToCommit(FMeshDescription&& InMeshDescription, const FName& InToolMorphTargetName)
 {
-	DataPtr = InDataPtr;
+	ToolMeshDescription = MoveTemp(InMeshDescription);
+	ToolMorphTargetName = InToolMorphTargetName;
 }
 
 void USkeletalMeshMorphTargetToolTarget::SetEditingMorphTargetName(const FName& InName)
