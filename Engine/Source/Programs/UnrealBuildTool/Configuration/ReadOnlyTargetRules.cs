@@ -361,7 +361,8 @@ namespace UnrealBuildTool
 
 		public WarningLevel DefaultWarningLevel => Inner.DefaultWarningLevel;
 
-		public WarningLevel DeprecationWarningLevel => Inner.DeprecationWarningLevel;
+		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.DeprecationWarningLevel")]
+		public WarningLevel DeprecationWarningLevel => Inner.CppCompileWarningSettings.DeprecationWarningLevel;
 
 		public ReadOnlyCppCompileWarnings CppCompileWarningSettings { get; init; }
 

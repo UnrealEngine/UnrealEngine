@@ -1839,6 +1839,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Level to report deprecation warnings as errors
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with TargetRules.CppCompileWarningSettings.DeprecationWarningLevel")]
 		public WarningLevel DeprecationWarningLevel
 		{
 			get => CppCompileWarningSettings.DeprecationWarningLevel;

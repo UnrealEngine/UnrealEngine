@@ -969,6 +969,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat deterministic warnings (experimental).
 		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - Replace with ModuleRules.CppCompileWarningSettings.DeterministicWarningLevel")]
 		public WarningLevel DeterministicWarningLevel
 		{
 			get => CppCompileWarningSettings.DeterministicWarningLevel;
