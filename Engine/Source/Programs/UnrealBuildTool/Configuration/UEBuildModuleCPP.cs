@@ -102,6 +102,11 @@ namespace UnrealBuildTool
 		DirectoryReference? AssociatedVerseDirectory;
 
 		/// <summary>
+		/// Create PerModuleInline source file. Defaults to PrimaryModule in a binary but could be another one if primary module does not depend on core
+		/// </summary>
+		public bool bCreatePerModuleFile;
+
+		/// <summary>
 		/// The Verse source code directory associated with this module if any
 		/// </summary>
 		public override DirectoryReference? VerseDirectory => AssociatedVerseDirectory;
@@ -722,7 +727,7 @@ namespace UnrealBuildTool
 
 			// The operator new/delete overrides need to exist in all modules.
 			// We put these overrides in a separate file in order to be able to ensure only one file is added per binary for the primary module
-			if (Target.LinkType == TargetLinkType.Modular && Binary.PrimaryModule == this)
+			if (Target.LinkType == TargetLinkType.Modular && bCreatePerModuleFile)
 			{
 				FileReference NewDeleteOverrides = FileReference.Combine(IntermediateDirectory, "PerModuleInline.gen.cpp");
 				List<string> Content =

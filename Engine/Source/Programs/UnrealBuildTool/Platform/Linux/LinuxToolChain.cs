@@ -1111,9 +1111,9 @@ namespace UnrealBuildTool
 			List<string> ResponseLines = new List<string>();
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
-				if (InputFile.HasExtension(".dynlist"))
+				if (InputFile.HasExtension(".ldscript"))
 				{
-					ResponseLines.Add($"--dynamic-list=\"{NormalizeCommandLinePath(InputFile)}\"");
+					ResponseLines.Add($"--version-script=\"{NormalizeCommandLinePath(InputFile)}\"");
 				}
 				else
 				{
@@ -1576,7 +1576,7 @@ namespace UnrealBuildTool
 
 		public override string GetExtraLinkFileExtension()
 		{
-			return "dynlist";
+			return "ldscript";
 		}
 	}
 }

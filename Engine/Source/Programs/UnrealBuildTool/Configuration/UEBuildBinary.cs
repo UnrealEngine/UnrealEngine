@@ -170,6 +170,8 @@ namespace UnrealBuildTool
 			this.PrimaryModule = PrimaryModule;
 			this.bUsePrecompiled = bUsePrecompiled;
 
+			PrimaryModule.bCreatePerModuleFile = true;
+
 			Modules.Add(PrimaryModule);
 		}
 
@@ -861,7 +863,7 @@ namespace UnrealBuildTool
 
 				string Name = OutputFilePaths.First().GetFileNameWithoutExtension();
 				string Ext = ToolChain.GetExtraLinkFileExtension();
-				FileReference extraObj = FileReference.Combine(IntermediateDirectory!, $"{Name}.extra.{Ext}");
+				FileReference extraObj = FileReference.Combine(IntermediateDirectory!, $"{Name}.exports.{Ext}");
 				BinaryLinkEnvironment.InputFiles.Add(FileItem.GetItemByFileReference(extraObj));
 			}
 

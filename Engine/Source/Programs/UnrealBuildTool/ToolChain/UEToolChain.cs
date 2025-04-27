@@ -376,6 +376,11 @@ namespace UnrealBuildTool
 			throw new NotSupportedException("This platform does not support merged modules.");
 		}
 
+		public virtual IEnumerable<string> GetExtraLinkFileAdditionalSymbols(UEBuildBinaryType binaryType)
+		{
+			return Enumerable.Empty<string>();
+		}
+
 		/// <summary>
 		/// Runs the provided tool and argument. Returns the output, using a rexex capture if one is provided
 		/// </summary>

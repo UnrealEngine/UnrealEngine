@@ -3559,7 +3559,7 @@ namespace UnrealBuildTool
 
 		public override string GetExtraLinkFileExtension()
 		{
-			return Target.WindowsPlatform.Compiler.IsClang() ? "dynlist" : "obj";
+			return "obj";
 		}
 
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
