@@ -19,6 +19,7 @@
 #include "Readers/GenericImgMediaReader.h"
 #include "IImageWrapperModule.h"
 #include "IImgMediaModule.h"
+#include "ImgMediaLoaderUtils.h"
 #include "Readers/IImgMediaReader.h"
 #include "Readers/DdsImgMediaReader.h"
 #include "ImgMediaLoaderWork.h"
@@ -346,7 +347,7 @@ void FImgMediaLoader::Flush()
 void FImgMediaLoader::Seek(const FMediaTimeStamp& SeekTarget, bool bReverse)
 {
 	ResetFetchLogic();
-	QueuedSampleFetch.LastTimeStamp.SetTimeAndIndexValue(FrameNumberToTime(TimeToFrameNumber(SeekTarget.Time)), SeekTarget.GetIndexValue());
+	QueuedSampleFetch.LastTimeStamp.SetTimeAndIndexValue(SeekTarget.Time, SeekTarget.GetIndexValue());
 	QueuedSampleFetch.LastDuration = FTimespan::Zero();
 }
 
@@ -377,7 +378,6 @@ bool FImgMediaLoader::DiscardVideoSamples(const TRange<FMediaTimeStamp>& TimeRan
 	if (bOk)
 	{
 		ResetFetchLogic();
-		QueuedSampleFetch.LastTimeStamp.Time = FrameNumberToTime(TimeToFrameNumber(QueuedSampleFetch.LastTimeStamp.Time));
 		QueuedSampleFetch.LastDuration = FTimespan::Zero();
 	}
 
@@ -628,8 +628,6 @@ bool FImgMediaLoader::PeekVideoSampleTime(FMediaTimeStamp &TimeStamp, bool bIsLo
 			}
 		}
 
-		TimeStamp.Time = FrameNumberToTime(TimeToFrameNumber(TimeStamp.Time));
-
 		// If waiting for a seek and there is no other playback blocking,
 		// properly indicate if the sample has arrived to allow for seek throttling.
 		if (QueuedSampleFetch.LastDuration.IsZero() && !bIsPlaybackBlocking)
@@ -761,8 +759,6 @@ void FImgMediaLoader::Initialize(const FString& SequencePath, const FFrameRate& 
 
 bool FImgMediaLoader::RequestFrame(FTimespan Time, float PlayRate, bool Loop)
 {
-	// Match the frame rounding done in FImgMediaLoader::Seek to ensure requested frame is the same as in PeekVideoSampleTime.
-	Time = FrameNumberToTime(TimeToFrameNumber(Time));
 	return RequestFrame(TimeToFrameNumber(Time), PlayRate, Loop);
 }
 
@@ -1166,22 +1162,18 @@ uint32 FImgMediaLoader::TimeToFrameNumber(FTimespan Time) const
 	* cases covered by the older code.
 	*/
 
-	// note: do NOT assume 100% reversability between TimeToFrameNumber() and FrameNumberToTime()! The FTimespan "only" has 100ns resolution and does some rounding when converting from seconds -> this migth shift things around!
-	return static_cast<uint32>(FMath::FloorToInt32(Time.GetTotalSeconds() * (static_cast<double>(SequenceFrameRate.Numerator) / SequenceFrameRate.Denominator)));
+	return UE::ImgMediaLoaderUtils::TimeToFrameNumber(Time, SequenceFrameRate);
 }
-
 
 FTimespan FImgMediaLoader::FrameNumberToTime(uint32 FrameNumber) const
 {
-	// note: do NOT assume 100% reversability between TimeToFrameNumber() and FrameNumberToTime()! The FTimespan "only" has 100ns resolution and does some rounding when converting from seconds -> this migth shift things around!
-	return FTimespan::FromSeconds(FrameNumber * (static_cast<double>(SequenceFrameRate.Denominator) / SequenceFrameRate.Numerator));
+	// Note: this version is reversible with TimeToFrameNumber.
+	return UE::ImgMediaLoaderUtils::GetFrameStartTime(FrameNumber, SequenceFrameRate);
 }
-
 
 int64 FImgMediaLoader::TimeToFrameNumberUnbound(FTimespan Time) const
 {
-	// note: do NOT assume 100% reversability between TimeToFrameNumber() and FrameNumberToTime()! The FTimespan "only" has 100ns resolution and does some rounding when converting from seconds -> this migth shift things around!
-	return static_cast<int64>(FMath::FloorToInt(Time.GetTotalSeconds() * (static_cast<double>(SequenceFrameRate.Numerator) / SequenceFrameRate.Denominator)));
+	return UE::ImgMediaLoaderUtils::TimeToFrameNumberUnbound(Time, SequenceFrameRate);
 }
 
 

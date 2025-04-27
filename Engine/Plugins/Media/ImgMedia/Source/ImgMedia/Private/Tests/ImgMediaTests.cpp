@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Assets/ImgMediaMipMapInfo.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/FileManager.h"
+#include "ImgMediaSource.h"
+#include "Loader/ImgMediaLoaderUtils.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AutomationTest.h"
-
-#include "Assets/ImgMediaMipMapInfo.h"
-#include "ImgMediaSource.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -88,6 +88,50 @@ bool FImgMediaTests::RunTest(const FString& Parameters)
 		AddErrorIfFalse(Result.Num() == 8, TEXT("FImgMediaTests: Expected 8 regions."));
 	}
 
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FImgMediaLoaderUtilsTests, "System.Plugins.ImgMedia.LoaderUtils", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FImgMediaLoaderUtilsTests::RunTest(const FString& Parameters)
+{
+	TArray<FFrameRate> FrameRates =
+	{
+	{60000, 1001},	// 59.95
+	{30000, 1001},	// 29.97
+	{24000, 1001},	// 23.976
+	{60, 1},			// 60
+	{30, 1},			// 30
+	{50, 1},			// 50
+	{25, 1},			// 25
+	{24, 1}			// 24
+	};
+
+
+	// Test to ensure reversibility of Frame to Time conversion functions
+	// This is necessary for frame accuracy and consistency with the sequencer.
+	for (FFrameRate FrameRate : FrameRates)
+	{
+		for (uint32 FrameNumber = 0; FrameNumber < 100; FrameNumber++)
+		{
+			{
+				FTimespan StartTime = UE::ImgMediaLoaderUtils::GetFrameStartTime(FrameNumber, FrameRate);
+				uint32 ConvertedFrameNumber = UE::ImgMediaLoaderUtils::TimeToFrameNumber(StartTime, FrameRate);			
+				AddErrorIfFalse(ConvertedFrameNumber == FrameNumber, FString::Printf(TEXT("FImgMediaLoaderUtilsTests: Frame Start Time %lld conversion at %f not reversible: Frame %i != %i"), StartTime.GetTicks(), FrameRate.AsDecimal(), FrameNumber, ConvertedFrameNumber));
+				int64 ConvertedFrameNumber64 = UE::ImgMediaLoaderUtils::TimeToFrameNumberUnbound(StartTime, FrameRate);
+				AddErrorIfFalse(ConvertedFrameNumber64 == static_cast<int64>(FrameNumber), FString::Printf(TEXT("FImgMediaLoaderUtilsTests: Unbound Frame Start Time %lld conversion at %f not reversible: Frame %i != %lld"), StartTime.GetTicks(), FrameRate.AsDecimal(), FrameNumber, ConvertedFrameNumber64));
+			}
+			{
+				// Testing that GetFrameStartTime is indeed the first tick of the frame.
+				// One tick before the start of next frame should be the previous frame.
+				FTimespan EndTime = UE::ImgMediaLoaderUtils::GetFrameStartTime(FrameNumber + 1, FrameRate) - FTimespan(1);
+				uint32 ConvertedFrameNumber = UE::ImgMediaLoaderUtils::TimeToFrameNumber(EndTime, FrameRate);
+				AddErrorIfFalse(ConvertedFrameNumber == FrameNumber, FString::Printf(TEXT("FImgMediaLoaderUtilsTests: Frame End Time %lld conversion at %f not reversible: Frame %i != %i"), EndTime.GetTicks(), FrameRate.AsDecimal(), FrameNumber, ConvertedFrameNumber));
+				int64 ConvertedFrameNumber64 = UE::ImgMediaLoaderUtils::TimeToFrameNumberUnbound(EndTime, FrameRate);
+				AddErrorIfFalse(ConvertedFrameNumber64 == static_cast<int64>(FrameNumber), FString::Printf(TEXT("FImgMediaLoaderUtilsTests: Unbound Frame End Time %lld conversion at %f not reversible: Frame %i != %lld"), EndTime.GetTicks(), FrameRate.AsDecimal(), FrameNumber, ConvertedFrameNumber64));
+			}
+		}
+	}
+	
 	return !HasAnyErrors();
 }
 
