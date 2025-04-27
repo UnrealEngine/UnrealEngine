@@ -473,22 +473,35 @@ FDataflowInstance::FDataflowInstance(UObject* InOwner, UDataflow* InDataflowAsse
 					VariableOverrides.OnDataflowVariablesChanged(InDataflowAsset, InVariableName);
 				}
 			});
+		OnOwnerPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FDataflowInstance::OnOwnerPostEditChangeProperty);
 	}
 #endif
 }
 
 FDataflowInstance::~FDataflowInstance()
 {
+#if WITH_EDITOR
 	if (Owner)
 	{
 		FDataflowAssetDelegates::OnVariablesChanged.RemoveAll(Owner.Get());
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnOwnerPropertyChangedHandle);
 	}
+#endif
 }
 
 #if WITH_EDITOR
-void FDataflowInstance::OnOwnerPostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+void FDataflowInstance::OnOwnerPostEditChangeProperty(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	VariableOverrides.OnOwnerPostEditChangeProperty(PropertyChangedEvent);
+	if (InObject == Owner)
+	{
+		VariableOverrides.OnOwnerPostEditChangeProperty(InPropertyChangedEvent);
+
+		// if the Dataflow asset has changed we need to resync the variables
+		if (InPropertyChangedEvent.GetPropertyName() == GetDataflowAssetPropertyName())
+		{
+			SyncVariables();
+		}
+	}
 	// should check for terminal node / dataflow asset changes ?
 }
 

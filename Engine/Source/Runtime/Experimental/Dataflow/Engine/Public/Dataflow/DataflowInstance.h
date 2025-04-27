@@ -247,7 +247,9 @@ private:
 	friend class UE::Dataflow::Private::FVariablesOverridesDetails;
 
 #if WITH_EDITOR
-	void OnOwnerPostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	void OnOwnerPostEditChangeProperty(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent);
+
+	FDelegateHandle OnOwnerPropertyChangedHandle;
 #endif
 
 	// Owning Object

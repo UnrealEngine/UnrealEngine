@@ -1920,6 +1920,8 @@ void UGeometryCollection::PostEditChangeProperty(struct FPropertyChangedEvent& P
 		RebuildRenderData();
 	}
 	InvalidateDataflowContents();
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
 bool UGeometryCollection::Modify(bool bAlwaysMarkDirty /*= true*/)
