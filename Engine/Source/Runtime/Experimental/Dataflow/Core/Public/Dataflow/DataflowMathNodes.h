@@ -496,6 +496,24 @@ private:
 	double GetConstant() const;
 };
 
+/** Clamp(A, Min, Max) clamp a value to specific range (inclusive) */
+USTRUCT()
+struct FDataflowMathClampNode : public FDataflowMathOneInputOperatorNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMathClampNode, "Clamp", DATAFLOW_MATH_NODES_CATEGORY, "")
+
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowNumericTypes Min;
+
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowNumericTypes Max;
+
+public:
+	FDataflowMathClampNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	virtual double ComputeResult(UE::Dataflow::FContext& Context, double InA) const override;
+};
+
 //--------------------------------------------------------------------------
 //
 // Trigonometric nodes
@@ -615,41 +633,23 @@ public:
 
 //--------------------------------------------------------------------------
 //
-// Trigonometric nodes
+// Other
 //
 //--------------------------------------------------------------------------
-
-
 /*
-Nodes Left to be converted :
+Nodes Left to be converted from the Geometry collection math nodes:
 	FFloatMathExpressionDataflowNode);
 	FMathExpressionDataflowNode);
-	
-	FClampDataflowNode);
 	FFitDataflowNode);
 	FEFitDataflowNode);
-	
 	FLerpDataflowNode);
 	FWrapDataflowNode);
-
-
-
-	// vectors - requires Vector any type ? 
-	FNormalizeToRangeDataflowNode);
-	FScaleVectorDataflowNode);
-	FDotProductDataflowNode);
-	FCrossProductDataflowNode);
-	FNormalizeDataflowNode);
-	FLengthDataflowNode);
-	FDistanceDataflowNode);
-	FIsNearlyZeroDataflowNode);
 
 	// random 
 	FRandomFloatDataflowNode);
 	FRandomFloatInRangeDataflowNode);
 	FRandomUnitVectorDataflowNode);
 	FRandomUnitVectorInConeDataflowNode);
-
 */
 
 namespace UE::Dataflow

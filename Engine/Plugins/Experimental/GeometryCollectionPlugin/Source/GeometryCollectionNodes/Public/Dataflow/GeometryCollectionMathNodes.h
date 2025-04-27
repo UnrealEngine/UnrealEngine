@@ -692,9 +692,10 @@ public:
 /**
 *
 * Clamps X to be between Min and Max, inclusive
+* DEPRECATED 5.6: Use the Clamp node that support all numerics types
 *
 */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FClampDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()

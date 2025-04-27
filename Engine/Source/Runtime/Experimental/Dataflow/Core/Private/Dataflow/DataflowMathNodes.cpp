@@ -15,6 +15,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathAbsNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathAddNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathCeilNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathClampNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathConstantNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathCubeNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathDivideNode);
@@ -714,6 +715,23 @@ void FDataflowMathConstantNode::Evaluate(UE::Dataflow::FContext& Context, const 
 	{
 		SetValue(Context, GetConstant(), &Result);
 	}
+}
+
+//-----------------------------------------------------------------------------------------------
+
+FDataflowMathClampNode::FDataflowMathClampNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowMathOneInputOperatorNode(InParam, InGuid)
+{
+	RegisterInputsAndOutputs();
+	Min.Value = 0.0;
+	Max.Value = 1.0;
+}
+
+double FDataflowMathClampNode::ComputeResult(UE::Dataflow::FContext& Context, double InA) const
+{
+	const double InMin = GetValue(Context, &Min);
+	const double InMax = GetValue(Context, &Max);
+	return FMath::Clamp(InA, InMin, InMax);
 }
 
 //--------------------------------------------------------------------------
