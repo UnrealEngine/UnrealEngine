@@ -3780,6 +3780,7 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 		bPerformedLastStep = true;
 	}
 
+	if (IsLevelMakingVisible(Level))
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_Extension);
 		bool bWaitForCompletion = !bConsiderTimeLimit;
@@ -4028,6 +4029,7 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 			check(bFinishRemovingLevel);
 		}
 
+		if (Level->bIsBeingRemoved)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld_Extension);
 			check(bWaitForCompletion == !bAllowIncrementalRemoval);
