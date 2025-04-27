@@ -1122,7 +1122,7 @@ struct FSetAnchorStateDataflowNode : public FDataflowNode
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FSetAnchorStateDataflowNode, "SetAnchorState", "GeometryCollection|Utilities", "")
 
-public:
+private:
 	/** What anchor state to set on selected bones */
 	UPROPERTY(EditAnywhere, Category = "Anchoring");
 	EAnchorStateEnum AnchorState = EAnchorStateEnum::Dataflow_AnchorState_Anchored;
@@ -1132,22 +1132,56 @@ public:
 	bool bSetNotSelectedBonesToOppositeState = false;
 
 	/** GeometryCollection to set anchor state on */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic, DataflowCollectionGroups="CustomOne,CustomTwo"))
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
 	FManagedArrayCollection Collection;
 
 	/** Bone selection for setting the state on */
 	UPROPERTY(meta = (DataflowInput, DisplayName = "TransformSelection", DataflowIntrinsic))
 	FDataflowTransformSelection TransformSelection;
 
-	FSetAnchorStateDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterInputConnection(&TransformSelection);
-		RegisterOutputConnection(&Collection, &Collection);
-	}
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FSetAnchorStateDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+UENUM(BlueprintType)
+enum class EDataflowGeometryCollectionDynamicState : uint8
+{
+	None = 0		UMETA(DisplayName = "None"),
+	Dynamic  = 1	UMETA(DisplayName = "Dynamic"),
+	Kinematic =  2	UMETA(DisplayName = "Kinematic"),
+	Static = 3		UMETA(DisplayName = "Static")
+};
+
+/**
+ *
+ * Sets the dynamic state on the selected bones in a Collection
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSetDynamicStateDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSetDynamicStateDataflowNode, "SetDynamicState", "GeometryCollection|Utilities", "")
+
+private:
+	/** Dynamic state to set on selected bones */
+	UPROPERTY(EditAnywhere, Category = "State");
+	EDataflowGeometryCollectionDynamicState DynamicState = EDataflowGeometryCollectionDynamicState::Kinematic;
+
+	/** GeometryCollection to set anchor state on */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Bone selection for setting the state on */
+	UPROPERTY(meta = (DataflowInput, DisplayName = "TransformSelection", DataflowIntrinsic))
+	FDataflowTransformSelection TransformSelection;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FSetDynamicStateDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 };
 

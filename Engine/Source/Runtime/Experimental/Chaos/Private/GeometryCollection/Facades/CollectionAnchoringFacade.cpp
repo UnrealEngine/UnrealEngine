@@ -70,7 +70,10 @@ namespace Chaos::Facades
 			TManagedArray<int32>& InitialDynamicState = InitialDynamicStateAttribute.Modify();
 			for (const int32 TransformIndex: TransformIndices)
 			{
-				InitialDynamicState[TransformIndex] = static_cast<int32>(State);
+				if (InitialDynamicState.IsValidIndex(TransformIndex))
+				{
+					InitialDynamicState[TransformIndex] = static_cast<int32>(State);
+				}
 			}
 		}
 	}

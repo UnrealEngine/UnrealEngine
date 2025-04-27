@@ -69,6 +69,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetSchemaDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRemoveOnBreakDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetAnchorStateDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetDynamicStateDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FProximityDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSetPivotDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAddCustomCollectionAttributeDataflowNode);
@@ -768,45 +769,92 @@ void FRemoveOnBreakDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 	}
 }
 
+//////////////////////////////////////////////////////////////////////////////////////
+
+FSetAnchorStateDataflowNode::FSetAnchorStateDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid )
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&TransformSelection);
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
 void FSetAnchorStateDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	if (Out->IsA(&Collection))
 	{
-		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		FManagedArrayCollection OutCollection = GetValue(Context, &Collection);
 		if (IsConnected(&Collection))
 		{
-			FDataflowTransformSelection InTransformSelection = GetValue<FDataflowTransformSelection>(Context, &TransformSelection);
+			FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
 
-			if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>()))
+			Chaos::Facades::FCollectionAnchoringFacade AnchoringFacade(OutCollection);
+			if (!AnchoringFacade.HasAnchoredAttribute())
 			{
-				Chaos::Facades::FCollectionAnchoringFacade AnchoringFacade(*GeomCollection);
-				if (!AnchoringFacade.HasAnchoredAttribute())
-				{
-					AnchoringFacade.AddAnchoredAttribute();
-				}
+				AnchoringFacade.AddAnchoredAttribute();
+			}
 
-				bool bAnchored = (AnchorState == EAnchorStateEnum::Dataflow_AnchorState_Anchored) ? true : false;
-				TArray<int32> BoneIndices;
+			const bool bAnchored = (AnchorState == EAnchorStateEnum::Dataflow_AnchorState_Anchored) ? true : false;
+			TArray<int32> BoneIndices;
+			InTransformSelection.AsArray(BoneIndices);
+			AnchoringFacade.SetAnchored(BoneIndices, bAnchored);
+
+			if (bSetNotSelectedBonesToOppositeState)
+			{
+				InTransformSelection.Invert();
 				InTransformSelection.AsArray(BoneIndices);
-				AnchoringFacade.SetAnchored(BoneIndices, bAnchored);
-
-				if (bSetNotSelectedBonesToOppositeState)
-				{
-					InTransformSelection.Invert();
-					InTransformSelection.AsArray(BoneIndices);
-					AnchoringFacade.SetAnchored(BoneIndices, !bAnchored);
-				}
-
-				SetValue(Context, static_cast<const FManagedArrayCollection&>(*GeomCollection), &Collection);
+				AnchoringFacade.SetAnchored(BoneIndices, !bAnchored);
 			}
 		}
-		else
-		{
-			SetValue(Context, InCollection, &Collection);
-		}
+		SetValue(Context, OutCollection, &Collection);
 	}
 }
 
+//////////////////////////////////////////////////////////////////////////////////////
+
+FSetDynamicStateDataflowNode::FSetDynamicStateDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&TransformSelection);
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
+void FSetDynamicStateDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		FManagedArrayCollection OutCollection = GetValue(Context, &Collection);
+		if (IsConnected(&Collection))
+		{
+			const FDataflowTransformSelection& InTransformSelection = GetValue(Context, &TransformSelection);
+
+			const TArray<int32> BoneIndices = InTransformSelection.AsArray();
+
+			Chaos::Facades::FCollectionAnchoringFacade AnchoringFacade(OutCollection);
+			if (AnchoringFacade.HasInitialDynamicStateAttribute())
+			{
+				const Chaos::EObjectStateType ObjectState = [this]()
+					{
+						switch (DynamicState)
+						{
+						case EDataflowGeometryCollectionDynamicState::None:		return Chaos::EObjectStateType::Uninitialized;
+						case EDataflowGeometryCollectionDynamicState::Dynamic:	return Chaos::EObjectStateType::Dynamic;
+						case EDataflowGeometryCollectionDynamicState::Kinematic:return Chaos::EObjectStateType::Kinematic;
+						case EDataflowGeometryCollectionDynamicState::Static:	return Chaos::EObjectStateType::Static;
+						}
+						return Chaos::EObjectStateType::Dynamic;
+					}();
+					
+
+				AnchoringFacade.SetInitialDynamicState(BoneIndices, ObjectState);
+			}
+		}
+		SetValue(Context, OutCollection, &Collection);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////////////////
 
 void FProximityDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
