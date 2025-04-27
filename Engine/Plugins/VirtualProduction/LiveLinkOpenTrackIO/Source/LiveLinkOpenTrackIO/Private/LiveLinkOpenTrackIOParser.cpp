@@ -248,10 +248,13 @@ inline FArchive& operator<<(FArchive& Ar, FLiveLinkOpenTrackIODatagramHeader& He
 
 TOptional<FOpenTrackIOHeaderWithData> ParseOpenTrackIOPacket(TArrayView<uint8> Bytes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::ParseOpenTrackIOPacket);
+
 	const uint32 HeaderSize = sizeof(FLiveLinkOpenTrackIODatagramHeader);
 
 	TOptional<FOpenTrackIOHeaderWithData> OutData;
-	/** No way this ia a valid datagram if we can't fit it in our header. */
+
+	/** No way this is a valid datagram if we can't fit it in our header. */
 	if (Bytes.Num() < HeaderSize)
 	{
 		return OutData;
@@ -266,7 +269,10 @@ TOptional<FOpenTrackIOHeaderWithData> ParseOpenTrackIOPacket(TArrayView<uint8> B
 		Identifier = ByteSwap(Identifier);
 		if (Identifier != OpenTrackIOHeaderId)
 		{
-			UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Invalid OpenTrackIO header."));
+			UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Invalid OpenTrackIO header. It was %08X instead of %08X"),
+				Identifier, OpenTrackIOHeaderId
+			);
+
 			return OutData;
 		}
 	}
@@ -318,6 +324,16 @@ TOptional<FOpenTrackIOHeaderWithData> ParseOpenTrackIOPacket(TArrayView<uint8> B
 	{
 		if (Data->Protocol.IsSupported())
 		{
+			// Manually compensate for OpenTrackIO not explicitly stating the number of frames per frame.
+			{
+				// Calculate from sampleRate / timecodeRate, because it tells us how many samples there are per timecode frame.
+				const int32 RatioNum = Data->Timing.SampleRate.Num * Data->Timing.Timecode.FrameRate.Denom;
+				const int32 RatioDen = FMath::Max(1, Data->Timing.SampleRate.Denom * Data->Timing.Timecode.FrameRate.Num);
+
+				// Enforce a minium of 1 SubframesPerFrame, which is equivalent to no frame subdivision.
+				Data->Timing.Timecode.SubframesPerFrame = FMath::Max(1, FMath::DivideAndRoundNearest(RatioNum, RatioDen));
+			}
+
 			OutData.Emplace(FOpenTrackIOHeaderWithData{Header, *Data});
 		}
 		else

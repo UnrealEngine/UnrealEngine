@@ -30,7 +30,7 @@ struct FQualifiedFrameTime
 	 * User construction from a timecode and its frame rate
 	 */
 	FQualifiedFrameTime(const FTimecode& InTimecode, const FFrameRate& InRate)
-		: Time(InTimecode.ToFrameNumber(InRate))
+		: Time(InTimecode.ToFrameNumber(InRate), InTimecode.Subframe)
 		, Rate(InRate)
 	{
 	}

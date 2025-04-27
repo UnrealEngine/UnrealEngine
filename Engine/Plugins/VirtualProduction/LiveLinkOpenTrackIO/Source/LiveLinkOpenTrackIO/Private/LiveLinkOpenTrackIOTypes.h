@@ -34,7 +34,6 @@ struct FLiveLinkOpenTrackIOFrameRate
 
 	FFrameRate GetFrameRate() const
 	{
-		check(Num > 0);
 		return FFrameRate(static_cast<uint32>(Num), static_cast<uint32>(Denom));
 	}
 
@@ -691,17 +690,21 @@ struct FLiveLinkOpenTrackIOTimecode
 	
 	bool operator==(const FLiveLinkOpenTrackIOTimecode&) const = default;
 	bool operator!=(const FLiveLinkOpenTrackIOTimecode&) const = default;
-
-	FTimecode GetTimecode() const
-	{
-		const double FPS = FrameRate.GetFrameRate().AsDecimal();
-		const float SubFrameAsFloat = static_cast<float>(static_cast<double>(SubFrame) / FPS);
-		return FTimecode(Hours, Minutes, Seconds, Frames, SubFrameAsFloat, false);
-	}
 	
 	FQualifiedFrameTime GetQualifiedFrameTime() const
 	{
-		return FQualifiedFrameTime(GetTimecode(), FrameRate.GetFrameRate());
+		const double SubFrameFraction = FMath::Clamp<double>(
+			static_cast<double>(SubFrame) / FMath::Max(1, SubframesPerFrame), 
+			0.0, 
+			1.0
+		);
+
+		const bool bDropFrameFlag = FTimecode::UseDropFormatTimecode(FrameRate.GetFrameRate());
+
+		return FQualifiedFrameTime(
+			FTimecode(Hours, Minutes, Seconds, Frames, static_cast<float>(SubFrameFraction), bDropFrameFlag),
+			FrameRate.GetFrameRate()
+		);
 	}
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")	
@@ -721,6 +724,10 @@ struct FLiveLinkOpenTrackIOTimecode
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
 	int32 SubFrame = 0;
+
+	/** Number of subframes per frame. 1 is the minimum */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
+	int32 SubframesPerFrame = 1;
 };
 
 USTRUCT(BlueprintType)

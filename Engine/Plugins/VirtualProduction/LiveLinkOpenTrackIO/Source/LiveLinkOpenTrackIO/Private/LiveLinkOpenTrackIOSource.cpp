@@ -297,6 +297,8 @@ void FLiveLinkOpenTrackIOSource::HandleInboundData(const TSharedPtr<FArrayReader
 
 bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::ConsumeInboundData);
+
 	bool bProcessedData = false;
 	FInboundMessage Message;
 	while (Inbound.Dequeue(Message))
@@ -313,8 +315,10 @@ bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 			bProcessedData = true;
 			OpenTrackIOPacketCount++;
 
-			
-			PushDataToLiveLink_AnyThread(ParsedData->Get<0>() /** Header */, ParsedData->Get<1>() /** Body */);
+			const FLiveLinkOpenTrackIODatagramHeader& Header = ParsedData->Get<0>();
+			FLiveLinkOpenTrackIOData& Data = ParsedData->Get<1>();
+
+			PushDataToLiveLink_AnyThread(Header, Data);
 		}
 		else
 		{
@@ -326,6 +330,8 @@ bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 
 void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpenTrackIODatagramHeader& Header, const FLiveLinkOpenTrackIOData& InData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::PushDataToLiveLink_AnyThread);
+
 	FLiveLinkOpenTrackIOCache* Cache;
 	if (OpenTrackIOCacheMap.Contains(InData.SourceId))
 	{
@@ -348,7 +354,7 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 		const FName SubjectName = Cache->GetSubjectNameFromData(InData);
 
 		Client->PushSubjectStaticData_AnyThread({ SourceGuid, SubjectName }, ULiveLinkLensRole::StaticClass(), MoveTemp(*StaticData));
-
+			  
 		// Remove the interim live link subject, if any.
 		if (!Cache->DefaultSubjectName.IsNone())
 		{
