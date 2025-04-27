@@ -28,6 +28,7 @@
 #include "FractureEngineClustering.h"
 #include "FractureEngineSelection.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
+#include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "Internationalization/Regex.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionSelectionNodes)
@@ -657,46 +658,55 @@ void FCollectionTransformSelectionSiblingsDataflowNode::Evaluate(UE::Dataflow::F
 
 void FCollectionTransformSelectionLevelDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA<FDataflowTransformSelection>(&TransformSelection))
+	if (Out->IsA(&TransformSelection) || Out->IsA(&Collection))
 	{
-		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		FDataflowTransformSelection InTransformSelection = GetValue<FDataflowTransformSelection>(Context, &TransformSelection);
+		FManagedArrayCollection OutCollection = GetValue(Context, &Collection);
+		FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
 
-		GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
+		// make sure there's a level attribute
+		Chaos::Facades::FCollectionHierarchyFacade HierarchyFacade(OutCollection);
+		if (!HierarchyFacade.HasLevelAttribute())
+		{
+			HierarchyFacade.GenerateLevelAttribute();
+		}
+
+		GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(OutCollection);
 		TArray<int32> SelectionArr = InTransformSelection.AsArray();
 
 		TransformSelectionFacade.SelectLevel(SelectionArr);
 		InTransformSelection.SetFromArray(SelectionArr);
 
 		SetValue(Context, MoveTemp(InTransformSelection), &TransformSelection);
-	}
-	else if (Out->IsA<FManagedArrayCollection>(&Collection))
-	{
-		SafeForwardInput(Context, &Collection, &Collection);
+		SetValue(Context, MoveTemp(OutCollection), &Collection);
 	}
 }
 
 
 void FCollectionTransformSelectionTargetLevelDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&TransformSelection))
+	if (Out->IsA(&TransformSelection) || Out->IsA(&Collection))
 	{
-		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
-		GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
+		FManagedArrayCollection OutCollection = GetValue(Context, &Collection);
 
-		int InTargetLevel = GetValue(Context, &TargetLevel);
+		// make sure there's a level attribute
+		Chaos::Facades::FCollectionHierarchyFacade HierarchyFacade(OutCollection);
+		if (!HierarchyFacade.HasLevelAttribute())
+		{
+			HierarchyFacade.GenerateLevelAttribute();
+		}
 
-		TArray<int32> AllAtLevel = TransformSelectionFacade.GetBonesExactlyAtLevel(InTargetLevel, bSkipEmbedded);
+		GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(OutCollection);
+
+		const int32 InTargetLevel = GetValue(Context, &TargetLevel);
+
+		const TArray<int32> AllAtLevel = TransformSelectionFacade.GetBonesExactlyAtLevel(InTargetLevel, bSkipEmbedded);
 
 		FDataflowTransformSelection NewTransformSelection;
-		NewTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), false);
+		NewTransformSelection.Initialize(OutCollection.NumElements(FGeometryCollection::TransformGroup), false);
 		NewTransformSelection.SetFromArray(AllAtLevel);
 
 		SetValue(Context, MoveTemp(NewTransformSelection), &TransformSelection);
-	}
-	else if (Out->IsA(&Collection))
-	{
-		SafeForwardInput(Context, &Collection, &Collection);
+		SetValue(Context, MoveTemp(OutCollection), &Collection);
 	}
 }
 
