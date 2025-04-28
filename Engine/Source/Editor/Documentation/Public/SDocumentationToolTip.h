@@ -42,6 +42,7 @@ public:
 		, _DocumentationMargin(0)
 		, _OverrideExtendedToolTipContent(nullptr)
 		, _OverridePromptContent(nullptr)
+		, _AlwaysExpandTooltip(false)
 		, _Content()
 		{}
 
@@ -82,6 +83,9 @@ public:
 
 		/** Custom widget to prompt users to hit Ctrl + Alt, if needed to fit with the design of custom content overrides */
 		SLATE_ARGUMENT(TSharedPtr<SWidget>, OverridePromptContent)
+
+		/** If true it will keep the tooltip expanded without the need of the Ctrl + Alt to expand it */
+		SLATE_ATTRIBUTE(bool, AlwaysExpandTooltip)
 
 		/** Arbitrary content to be displayed in the tool tip; overrides any text that may be set. */
 		SLATE_DEFAULT_SLOT( FArguments, Content )
@@ -132,6 +136,7 @@ private:
 	UE_API EVisibility GetControlVisibility() const;
 	UE_API EVisibility GetShortcutVisibility() const;
 
+	UE_API bool ShouldAlwaysExpand() const;
 private:
 
 	/** Text block widget */
@@ -173,6 +178,7 @@ private:
 
 	bool bFullTipContentIsReady;
 	bool bIsPromptVisible;
+	TAttribute< bool > AlwaysExpandTooltip;
 };
 
 #undef UE_API

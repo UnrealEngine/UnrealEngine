@@ -5666,6 +5666,19 @@ EVisibility SAssetView::GetColumnViewVisibility() const
 	return GetCurrentViewType() == EAssetViewType::Column ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
+void SAssetView::ToggleTooltipExpandedState()
+{
+	bool bNewState = !GetDefault<UContentBrowserSettings>()->GetAlwaysExpandTooltips();
+
+	GetMutableDefault<UContentBrowserSettings>()->SetAlwaysExpandTooltips(bNewState);
+	GetMutableDefault<UContentBrowserSettings>()->PostEditChange();
+}
+
+bool SAssetView::IsTooltipExpandedByDefault()
+{
+	return GetDefault<UContentBrowserSettings>()->GetAlwaysExpandTooltips();
+}
+
 void SAssetView::ToggleThumbnailEditMode()
 {
 	bThumbnailEditMode = !bThumbnailEditMode;

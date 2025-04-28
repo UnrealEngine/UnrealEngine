@@ -74,6 +74,7 @@ struct FAssetThumbnailConfig
 		, AssetChipBorderImageOverride()
 		, bCanDisplayEditModePrimitiveTools(false)
 		, IsEditModeVisible()
+		, AlwaysExpandTooltip(false)
 	{
 	}
 
@@ -100,6 +101,7 @@ struct FAssetThumbnailConfig
 	TAttribute<const FSlateBrush*> AssetChipBorderImageOverride;
 	bool bCanDisplayEditModePrimitiveTools;
 	TAttribute<EVisibility> IsEditModeVisible;
+	TAttribute<bool> AlwaysExpandTooltip;
 };
 
 

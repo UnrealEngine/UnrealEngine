@@ -96,6 +96,7 @@ public:
 		, _AllowAssetStatusThumbnailOverlay(false)
 		, _ShowAssetChip(false)
 		, _AssetChipBorderImageOverride()
+		, _AlwaysExpandTooltip(false)
 		, _ColorStripOrientation(EThumbnailColorStripOrientation::HorizontalBottomEdge)
 		{}
 
@@ -123,6 +124,7 @@ public:
 		SLATE_ATTRIBUTE(const FSlateBrush*, AssetChipBorderImageOverride)
 		SLATE_ARGUMENT(bool, CanDisplayEditModePrimitiveTools)
 		SLATE_ATTRIBUTE(EVisibility, IsEditModeVisible)
+		SLATE_ATTRIBUTE(bool, AlwaysExpandTooltip)
 		SLATE_ARGUMENT(EThumbnailColorStripOrientation, ColorStripOrientation)
 
 	SLATE_END_ARGS()
@@ -148,6 +150,7 @@ public:
 		bShowAssetChip = InArgs._ShowAssetChip;
 		AssetChipBorderImageOverride = InArgs._AssetChipBorderImageOverride;
 		EditModeVisibility = InArgs._IsEditModeVisible;
+		AlwaysExpandTooltip = InArgs._AlwaysExpandTooltip;
 		AssetThumbnail->OnAssetDataChanged().AddSP(this, &SAssetThumbnail::OnAssetDataChanged);
 
 		const FAssetData& AssetData = AssetThumbnail->GetAssetData();
@@ -182,7 +185,9 @@ public:
 			else
 			{
 				// Set our tooltip - this will refresh each time it's opened to make sure it's up-to-date
-				SetToolTip(SNew(SAssetThumbnailToolTip).AssetThumbnail(SharedThis(this)));
+				SetToolTip(SNew(SAssetThumbnailToolTip)
+					.AssetThumbnail(SharedThis(this))
+					.AlwaysExpandTooltip(AlwaysExpandTooltip));
 			}
 		}
 
@@ -861,6 +866,7 @@ public:
 		return SNew(SDocumentationToolTip)
 				.OverrideExtendedToolTipContent(ExtendedToolTip)
 				.OverridePromptContent(PromptBox)
+				.AlwaysExpandTooltip(AlwaysExpandTooltip)
 				[
 					OverallTooltipVBox
 				];
@@ -928,6 +934,7 @@ private:
 				SNew(STextBlock)
 				.ColorAndOpacity(FStyleColors::White)
 				.Text(Value)
+				.WrapTextAt(700.0f)
 			]
 		];
 	}
@@ -1485,6 +1492,7 @@ private:
 	bool bShowAssetChip;
 	TAttribute<const FSlateBrush*> AssetChipBorderImageOverride;
 	TAttribute<EVisibility> EditModeVisibility;
+	TAttribute<bool> AlwaysExpandTooltip;
 
 	bool bAllowHintText;
 	bool bAllowRealTimeOnHovered;
@@ -1545,7 +1553,11 @@ bool SAssetThumbnailToolTip::IsInteractive() const
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		TSharedPtr<SAssetThumbnail> AssetViewItemPin = AssetThumbnail.Pin();
-		if (!IsEmpty() && AssetViewItemPin.IsValid() && AssetToolTip.IsValid())
+
+		// Use the SDocumentationTooltip IsInteractive only if we have something to show and if it should not be expanded by default.
+		// This way we can avoid our tooltip to be kept in place when hovering.
+		const bool bShouldAlwaysBeExpanded = AlwaysExpandTooltip.IsSet() && AlwaysExpandTooltip.Get();
+		if (!IsEmpty() && AssetViewItemPin.IsValid() && AssetToolTip.IsValid() && !bShouldAlwaysBeExpanded)
 		{
 			return AssetToolTip->IsInteractive();
 		}
@@ -1681,6 +1693,7 @@ TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailC
 			.IsEditModeVisible(InConfig.IsEditModeVisible)
 			.SmallAssetChipBorder(InConfig.bSmallAssetChipBorder)
 			.AssetChipBorderImageOverride(InConfig.AssetChipBorderImageOverride)
+			.AlwaysExpandTooltip(InConfig.AlwaysExpandTooltip)
 			.ColorStripOrientation(InConfig.ColorStripOrientation);
 	}
 	else

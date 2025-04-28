@@ -834,6 +834,12 @@ private:
 	/** Gets the visibility of the column view */
 	EVisibility GetColumnViewVisibility() const;
 
+	/** Toggles tooltip expanded default state */
+	void ToggleTooltipExpandedState();
+
+	/** True if the default state of tooltip is expanded */
+	bool IsTooltipExpandedByDefault();
+
 	/** Toggles thumbnail editing mode */
 	void ToggleThumbnailEditMode();
 

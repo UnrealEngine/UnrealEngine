@@ -192,6 +192,18 @@ public:
 		return IncludeCollectionNames;
 	}
 
+	/** Sets whether the tooltip should be expanded by default */
+	void SetAlwaysExpandTooltips(bool bIsExpanded)
+	{
+		AlwaysExpandTooltips = bIsExpanded;
+	}
+
+	/** Gets whether the tooltip should be expanded by default */
+	bool GetAlwaysExpandTooltips() const
+	{
+		return AlwaysExpandTooltips;
+	}
+
 	/**
 	 * Returns an event delegate that is executed when a setting has changed.
 	 *
@@ -237,6 +249,10 @@ private:
 
 	UPROPERTY(config)
 	bool IncludeCollectionNames;
+
+	/** Whether to display the full tooltip on Asset and Folder or the small version with the Ctrl + Alt */
+	UPROPERTY(config)
+	bool AlwaysExpandTooltips;
 
 	// Holds an event delegate that is executed when a setting has changed.
 	static UNREALED_API FSettingChangedEvent SettingChangedEvent;

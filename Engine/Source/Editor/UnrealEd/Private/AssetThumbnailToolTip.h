@@ -12,9 +12,11 @@ class SAssetThumbnailToolTip : public SToolTip
 public:
 	SLATE_BEGIN_ARGS(SAssetThumbnailToolTip)
 		: _AssetThumbnail()
+		, _AlwaysExpandTooltip(false)
 	{ }
 
-	SLATE_ARGUMENT(TSharedPtr<SAssetThumbnail>, AssetThumbnail)
+		SLATE_ARGUMENT(TSharedPtr<SAssetThumbnail>, AssetThumbnail)
+		SLATE_ATTRIBUTE(bool, AlwaysExpandTooltip)
 
 	SLATE_END_ARGS()
 
@@ -30,5 +32,6 @@ public:
 	virtual bool IsInteractive() const override;
 private:
 	TWeakPtr<SAssetThumbnail> AssetThumbnail;
+	TAttribute<bool> AlwaysExpandTooltip;
 	TSharedPtr<SDocumentationToolTip> AssetToolTip;
 };

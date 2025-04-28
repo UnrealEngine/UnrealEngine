@@ -308,6 +308,28 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						);
 					}
 
+					// AssetDetails Section
+					if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+					{
+						const FToolMenuInsert AssetDetailsSectionInsert("Search", EToolMenuInsertType::After);
+						FToolMenuSection& AssetDetailsSection = InMenu->FindOrAddSection(
+							"AssetDetails",
+							LOCTEXT("AssetDetailsName", "Asset Details"),
+							AssetDetailsSectionInsert);
+
+						AssetDetailsSection.AddMenuEntry(
+							"ThumbnailTooltip",
+							LOCTEXT("ThumbnailTooltipExpanded", "Always Expand Tooltips"),
+							LOCTEXT("ThumbnailTooltipExpandedTooltip", "Toggle Asset and Folder tooltip expansion default state"),
+							FSlateIcon(),
+							FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::ToggleTooltipExpandedState),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsTooltipExpandedByDefault)
+								),
+							EUserInterfaceActionType::ToggleButton);
+					}
+
 					// Show/View Section
 					{
 						FToolMenuSection& ShowSection = InMenu->FindOrAddSection(

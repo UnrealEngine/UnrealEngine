@@ -65,6 +65,7 @@
 #include "SlotBase.h"
 #include "SourceControlHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateTypes.h"
@@ -698,6 +699,11 @@ void SAssetViewItem::CacheDirtyExternalPackageInfo()
 			}
 		}
 	}
+}
+
+bool SAssetViewItem::ShouldExpandTooltip() const
+{
+	return GetDefault<UContentBrowserSettings>()->GetAlwaysExpandTooltips();
 }
 
 const FSlateBrush* SAssetViewItem::GetDirtyImage() const
@@ -1872,6 +1878,7 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 			ThumbnailConfig.GenericThumbnailSize = MakeAttributeSP(this, &SAssetListItem::GetGenericThumbnailSize);
 			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
 			ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = true;
+			ThumbnailConfig.AlwaysExpandTooltip = MakeAttributeSP(this, &SAssetListItem::ShouldExpandTooltip);
 			ThumbnailConfig.bShowAssetChip = true;
 		}
 
@@ -2351,6 +2358,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 			ThumbnailConfig.bShowAssetChip = true;
 			ThumbnailConfig.AssetChipBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SAssetTileItem::GetAssetAreaOverlayBackgroundImage);
 			ThumbnailConfig.bCanDisplayEditModePrimitiveTools = CanDisplayPrimitiveTools();
+			ThumbnailConfig.AlwaysExpandTooltip = MakeAttributeSP(this, &SAssetTileItem::ShouldExpandTooltip);
 			ThumbnailConfig.IsEditModeVisible = MakeAttributeSP(this, &SAssetTileItem::GetThumbnailEditModeUIVisibility);
 		}
 

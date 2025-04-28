@@ -265,6 +265,9 @@ protected:
 	/** Caches the ExternalPackagesText */
 	void CacheDirtyExternalPackageInfo();
 
+	/** If true it will expand the tooltip by default */
+	bool ShouldExpandTooltip() const;
+
 protected:
 	/** Data for a cached display tag for this item (used in the tooltip, and also as the display string in column views) */
 	struct FTagDisplayItem

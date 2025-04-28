@@ -59,6 +59,7 @@ void SDocumentationToolTip::Construct( const FArguments& InArgs )
 	Shortcut = InArgs._Shortcut;
 	OverrideFullTooltipContent = InArgs._OverrideExtendedToolTipContent;
 	OverridePromptContent = InArgs._OverridePromptContent;
+	AlwaysExpandTooltip = InArgs._AlwaysExpandTooltip;
 
 	ExcerptName = InArgs._ExcerptName;
 	IsShowingFullTip = false;
@@ -610,7 +611,7 @@ void SDocumentationToolTip::Tick( const FGeometry& AllottedGeometry, const doubl
 		}
 	}
 
-	if ( !IsShowingFullTip && ModifierKeys.IsAltDown() && ModifierKeys.IsControlDown() )
+	if ( !IsShowingFullTip && ((ModifierKeys.IsAltDown() && ModifierKeys.IsControlDown()) || ShouldAlwaysExpand()) )
 	{
 		if (!OverrideFullTooltipContent.IsValid())
 		{
@@ -644,7 +645,7 @@ void SDocumentationToolTip::Tick( const FGeometry& AllottedGeometry, const doubl
 		}
 		IsShowingFullTip = true;
 	}
-	else if ( ( IsShowingFullTip || NeedsUpdate )  && ( !ModifierKeys.IsAltDown() || !ModifierKeys.IsControlDown() ) )
+	else if ( ( IsShowingFullTip || NeedsUpdate )  && (( !ModifierKeys.IsAltDown() || !ModifierKeys.IsControlDown() ) && !ShouldAlwaysExpand() ))
 	{
 		if ( NeedsUpdate )
 		{
@@ -716,6 +717,11 @@ EVisibility SDocumentationToolTip::GetShortcutVisibility() const
 		return EVisibility::Visible;
 	}
 	return EVisibility::Collapsed;
+}
+
+bool SDocumentationToolTip::ShouldAlwaysExpand() const
+{
+	return AlwaysExpandTooltip.IsSet() && AlwaysExpandTooltip.Get();
 }
 
 FOptionalSize SDocumentationToolTip::GetPromptHeight() const
