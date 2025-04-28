@@ -145,6 +145,17 @@ namespace UE::Dataflow::CollectionSpreadSheetHelpers
 		return Value.ToString();
 	}
 
+	FString AttributeValueToString(Chaos::FConvexPtr Value)
+	{
+		if (Value)
+		{
+			const int32 NumVertices= Value->NumVertices();
+			const int32 NumPlanes = Value->NumPlanes();
+			return FString::Printf(TEXT("Vertices:(%d), Planes:(%d)"), NumVertices, NumPlanes);
+		}
+		return FString(TEXT("(null)"));
+	}
+
 	FString AttributeValueToString(const FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InGroupName, int32 InIdxColumn)
 	{
 		const FManagedArrayCollection::EArrayType ArrayType = InCollection.GetAttributeType(InAttributeName, InGroupName);
@@ -223,6 +234,10 @@ namespace UE::Dataflow::CollectionSpreadSheetHelpers
 
 		case FManagedArrayCollection::EArrayType::FGuidType:
 			ValueAsString = AttributeValueToString<FGuid>(InCollection, InAttributeName, InGroupName, InIdxColumn);
+			break;
+
+		case FManagedArrayCollection::EArrayType::FFConvexRefCountedPtrType:
+			ValueAsString = AttributeValueToString<Chaos::FConvexPtr>(InCollection, InAttributeName, InGroupName, InIdxColumn);
 			break;
 
 		default:

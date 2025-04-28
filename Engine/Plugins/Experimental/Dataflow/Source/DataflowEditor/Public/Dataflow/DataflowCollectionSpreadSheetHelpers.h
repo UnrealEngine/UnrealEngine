@@ -62,6 +62,8 @@ namespace UE::Dataflow::CollectionSpreadSheetHelpers
 
 	FString AttributeValueToString(FGuid Value);
 
+	FString AttributeValueToString(Chaos::FConvexPtr Value);
+
 	FString AttributeValueToString(const FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InGroupName, int32 InIdxColumn);
 
 	inline FName GetArrayTypeString(FManagedArrayCollection::EArrayType ArrayType)
