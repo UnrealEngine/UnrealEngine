@@ -711,7 +711,6 @@ void FMetaHumanCharacterMigrationEditorModule::SetGrooms(
 			return;
 		}
 
-		const UMetaHumanMigrationAssetCollection* DataAsset = MigrationDatabase->Assets[AssetType];
 		const FName SlotName = FName(StaticEnum<EMetaHumanMigrationDataAssetType>()->GetDisplayNameTextByValue(static_cast<int32>(AssetType)).ToString());
 
 		bool bAddOk = false;
@@ -756,7 +755,15 @@ void FMetaHumanCharacterMigrationEditorModule::UpdateWardrobe(
 {
 	using namespace UE::MetaHuman::Private;
 
-	TNotNull<const UMetaHumanMigrationDatabase*> MigrationDatabase = GetMigrationDatabase();
+	const TMap<EMetaHumanMigrationDataAssetType, EMetaHumanMigrationDataAssetType> SlotDependency =
+	{
+		{ EMetaHumanMigrationDataAssetType::Eyebrows, EMetaHumanMigrationDataAssetType::Hair },
+		{ EMetaHumanMigrationDataAssetType::Eyelashes, EMetaHumanMigrationDataAssetType::Hair },
+		{ EMetaHumanMigrationDataAssetType::Mustache, EMetaHumanMigrationDataAssetType::Hair },
+		{ EMetaHumanMigrationDataAssetType::Beard, EMetaHumanMigrationDataAssetType::Hair },
+		{ EMetaHumanMigrationDataAssetType::Peachfuzz, EMetaHumanMigrationDataAssetType::Hair },
+	};
+
 	UMetaHumanCollection* Collection = InCharacter->GetMutableInternalCollection();
 
 	for (const TPair<EMetaHumanMigrationDataAssetType, FMetaHumanPipelineSlotSelection>& SelectionIt : InSlotSelections)
@@ -768,37 +775,74 @@ void FMetaHumanCharacterMigrationEditorModule::UpdateWardrobe(
 			continue;
 		}
 
-		FMetaHumanGroomMigrationInfo GroomInfo;
+		// Groom info for this particular slot
+		FMetaHumanGroomMigrationInfo CurrentGroomInfo;
 
-		if (TryGetGroomMigrationInfo(InMigrationInfo, SelectionIt.Key, GroomInfo))
+		if (TryGetGroomMigrationInfo(InMigrationInfo, SelectionIt.Key, CurrentGroomInfo))
 		{
+			FMetaHumanGroomMigrationInfo InheritedGroomInfo = CurrentGroomInfo;
+
+			// If there is a parent slot, check if we want to inherit these values
+			if (!CurrentGroomInfo.bUseCustomProperties)
+			{
+				if (const EMetaHumanMigrationDataAssetType* DependencyType = SlotDependency.Find(SelectionIt.Key))
+				{
+					TryGetGroomMigrationInfo(InMigrationInfo, *DependencyType, InheritedGroomInfo);
+				}
+			}
+
 			// Copy over parameters from the migration info and override default values
 			FInstancedPropertyBag OverrideParams;
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Melanin), GroomInfo.MelaninAndRedness.X);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Redness), GroomInfo.MelaninAndRedness.Y);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Roughness), GroomInfo.Roughness);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Whiteness), GroomInfo.Whiteness);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Lightness), GroomInfo.Lightness);
-			SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, DyeColor), FConstStructView::Make(GroomInfo.DyeColor));
-			SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseOmbre), GroomInfo.bUseOmbre);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreU), GroomInfo.OmbreUV.X);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreV), GroomInfo.OmbreUV.Y);
-			SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreColor), FConstStructView::Make(GroomInfo.OmbreColor));
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreShift), GroomInfo.OmbreShift);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreContrast), GroomInfo.OmbreContrast);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreIntensity), GroomInfo.OmbreIntensity);
-			SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseRegions), GroomInfo.bUseRegions);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsU), GroomInfo.RegionsUV.X);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsV), GroomInfo.RegionsUV.Y);
-			SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsColor), FConstStructView::Make(GroomInfo.RegionsColor));
-			SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseHighlights), GroomInfo.bUseHighlights);
-			SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsColor), FConstStructView::Make(GroomInfo.HighlightsColor));
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsU), GroomInfo.HighlightsUV.X);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsV), GroomInfo.HighlightsUV.Y);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsBlending), GroomInfo.HighlightsBlending);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsIntensity), GroomInfo.HighlightsIntensity);
-			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsVariation), static_cast<float>(GroomInfo.HighlightsVariation));
-			
+
+			// Primary colors
+			{
+				// Potentially inherited values
+				const FMetaHumanGroomMigrationInfo& GroomInfo = InheritedGroomInfo;
+
+				SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Melanin), GroomInfo.MelaninAndRedness.X);
+				SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Redness), GroomInfo.MelaninAndRedness.Y);
+				SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Roughness), GroomInfo.Roughness);
+				SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Whiteness), GroomInfo.Whiteness);
+				SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Lightness), GroomInfo.Lightness);
+				SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, DyeColor), FConstStructView::Make(GroomInfo.DyeColor));
+			}
+
+			// Secondary colors
+			{
+				// Secondary colors don't inherit data from its parent
+				const FMetaHumanGroomMigrationInfo& GroomInfo = CurrentGroomInfo;
+
+				// Ombre
+				{
+					SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseOmbre), GroomInfo.bUseOmbre);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreU), GroomInfo.OmbreUV.X);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreV), GroomInfo.OmbreUV.Y);
+					SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreColor), FConstStructView::Make(GroomInfo.OmbreColor));
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreShift), GroomInfo.OmbreShift);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreContrast), GroomInfo.OmbreContrast);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreIntensity), GroomInfo.OmbreIntensity);
+				}
+
+				// Regions
+				{
+					SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseRegions), GroomInfo.bUseRegions);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsU), GroomInfo.RegionsUV.X);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsV), GroomInfo.RegionsUV.Y);
+					SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsColor), FConstStructView::Make(GroomInfo.RegionsColor));
+				}
+
+				// Highlights
+				{
+					SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseHighlights), GroomInfo.bUseHighlights);
+					SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsColor), FConstStructView::Make(GroomInfo.HighlightsColor));
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsU), GroomInfo.HighlightsUV.X);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsV), GroomInfo.HighlightsUV.Y);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsBlending), GroomInfo.HighlightsBlending);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsIntensity), GroomInfo.HighlightsIntensity);
+					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsVariation), static_cast<float>(GroomInfo.HighlightsVariation));
+				}
+			}
+
 			Collection->GetMutableDefaultInstance()->OverrideInstanceParameters(
 				SelectionIt.Value.GetSelectedItemPath(),
 				OverrideParams);
