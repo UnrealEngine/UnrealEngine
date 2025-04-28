@@ -657,7 +657,13 @@ namespace uba
 		{
 			SetLastError(ERROR_FILE_NOT_FOUND);
 			return false;
-	}
+		}
+		if (errno == EPERM)
+		{
+			SetLastError(ERROR_ACCESS_DENIED);
+			return false;
+		}
+
 		UBA_ASSERTF(false, TC("DeleteFileW failed on %s - Error handling not implemented (%s)"), fileName, strerror(errno));
 		return false;
 #endif
