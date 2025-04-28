@@ -1852,6 +1852,7 @@ void FMaterialInstanceEditor::PostRedo( bool bSuccess )
 void FMaterialInstanceEditor::NotifyExternalMaterialChange()
 {
 	MaterialStatsManager->SignalMaterialChanged();
+	Refresh();
 }
 
 void FMaterialInstanceEditor::NotifyUserSceneTextureLoadOrUnload()

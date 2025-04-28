@@ -1146,6 +1146,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(UMaterialI
 	if (Instance)
 	{
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	}
 	return bResult;
 }
@@ -1167,6 +1168,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceTextureParameterValue(UMaterial
 	if (Instance)
 	{
 		Instance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	}
 	return bResult;
 }
@@ -1188,6 +1190,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceRuntimeVirtualTextureParameterV
 	if (Instance)
 	{
 		Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	}
 	return bResult;
 }
@@ -1209,6 +1212,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceSparseVolumeTextureParameterVal
 	if (Instance)
 	{
 		Instance->SetSparseVolumeTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	}
 	return bResult;
 }
@@ -1230,6 +1234,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceVectorParameterValue(UMaterialI
 	if (Instance)
 	{
 		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	}
 	return bResult;
 }
@@ -1276,6 +1281,12 @@ void UMaterialEditingLibrary::UpdateMaterialInstance(UMaterialInstanceConstant* 
 
 		Instance->UpdateStaticPermutation();
 		Instance->UpdateParameterNames();
+
+		// Refresh the material instance editor to reflect parameter value changes in the property window.
+		if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(Instance))
+		{
+			MaterialEditor->NotifyExternalMaterialChange();
+		}
 
 		// update the world's viewports
 		FEditorDelegates::RefreshEditor.Broadcast();
