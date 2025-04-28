@@ -136,6 +136,9 @@ private:
 
 	/** Handles adding application modes that are registered after LLH has finished initialization. */
 	void OnModularFeatureRegistered(const FName& Type, class IModularFeature* ModularFeature);
+
+	/** Delegate called when a LiveLinkHubSubjectSettings modifies an outbound name. We need to notify connected clients of this change. */
+	void OnSubjectOutboundNameModified(const FLiveLinkSubjectKey& SubjectKey, const FString& PreviousOutboundName, const FString& NewOutboundName) const;
 	
 private:
 	/** Implements the logic to manage the clients tabs. */

@@ -2,12 +2,33 @@
 
 #include "LiveLinkHubSubjectSettings.h"
 
-#include "Clients/LiveLinkHubProvider.h"
-#include "LiveLinkHubClient.h"
-#include "LiveLinkHubModule.h"
-#include "LiveLinkHubSubjectSettingsUtils.h"
 #include "Features/IModularFeatures.h"
+#include "LiveLinkClient.h"
+#include "LiveLinkModule.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Modules/ModuleManager.h"
+
+namespace UE::Private::Utils
+{
+	/** Notify connected clients that this subject's name has changed. */
+	static bool ValidateOutboundName(const FString& SubjectName, FName PreviousOutboundName, const FString& InOutboundNameCandidate)
+	{
+		if (InOutboundNameCandidate.IsEmpty() || FName(InOutboundNameCandidate) == NAME_None)
+		{
+			return false;
+		}
+
+		if (InOutboundNameCandidate == SubjectName)
+		{
+			return true;
+		}
+
+		ILiveLinkClient* LiveLinkClient = &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+
+		// Can't rename to an existing subject, so check if it exists by querying for its role.
+		return LiveLinkClient->GetSubjectRole_AnyThread(FLiveLinkSubjectName(*InOutboundNameCandidate)).Get() == nullptr;
+	}
+}
 
 void ULiveLinkHubSubjectSettings::Initialize(FLiveLinkSubjectKey InSubjectKey)
 {
@@ -23,6 +44,7 @@ void ULiveLinkHubSubjectSettings::Initialize(FLiveLinkSubjectKey InSubjectKey)
 	}
 }
 
+#if WITH_EDITOR
 void ULiveLinkHubSubjectSettings::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	Super::PreEditChange(PropertyAboutToChange);
@@ -49,15 +71,11 @@ void ULiveLinkHubSubjectSettings::PostEditChangeProperty(FPropertyChangedEvent& 
 	{
 		if (PreviousOutboundName != *OutboundName)
 		{
-			if (FLiveLinkHubSubjectSettingsUtils::ValidateOutboundName(SubjectName, PreviousOutboundName, OutboundName))
+			if (UE::Private::Utils::ValidateOutboundName(SubjectName, PreviousOutboundName, OutboundName))
 			{
-				FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
-				if (TSharedPtr<FLiveLinkHubProvider> Provider = LiveLinkHubModule.GetLiveLinkProvider())
-				{
-					Provider->SendClearSubjectToConnections(PreviousOutboundName);
-				}
-
-				FLiveLinkHubSubjectSettingsUtils::NotifyRename(PreviousOutboundName, OutboundName, Key);
+				// LiveLinkModule->NotifyRename
+				FLiveLinkModule& LiveLinkModule = FModuleManager::Get().GetModuleChecked<FLiveLinkModule>("LiveLink");
+				LiveLinkModule.OnSubjectOutboundNameModified().Broadcast(Key, PreviousOutboundName.ToString(), OutboundName);
 			}
 			else
 			{
@@ -69,7 +87,7 @@ void ULiveLinkHubSubjectSettings::PostEditChangeProperty(FPropertyChangedEvent& 
 		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, PreProcessors)
 		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, Remapper))
 	{
-		FLiveLinkHubClient* LiveLinkClient = static_cast<FLiveLinkHubClient*>(&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
+		FLiveLinkClient* LiveLinkClient = static_cast<FLiveLinkClient*>(&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
 		LiveLinkClient->CacheSubjectSettings(Key, this);
 	}
 	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, TranslatorsProxy))
@@ -92,7 +110,9 @@ void ULiveLinkHubSubjectSettings::PostEditChangeProperty(FPropertyChangedEvent& 
 			TranslatorsProxy = nullptr;
 		}
 
-		FLiveLinkHubClient* LiveLinkClient = static_cast<FLiveLinkHubClient*>(&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
+
+		FLiveLinkClient* LiveLinkClient = static_cast<FLiveLinkClient*>(&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
 		LiveLinkClient->CacheSubjectSettings(Key, this);
 	}
 }
+#endif

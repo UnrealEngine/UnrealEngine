@@ -17,7 +17,6 @@
 #include "Settings/LiveLinkHubSettings.h"
 #include "Settings/LiveLinkHubSettingsCustomization.h"
 #include "Settings/LiveLinkSettingsCustomization.h"
-#include "Subjects/LiveLinkHubSubjectSettingsDetailsCustomization.h"
 #include "Textures/SlateIcon.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -57,9 +56,7 @@ void FLiveLinkHubModule::StartupModule()
 	if (bUseSettingsDetailCustomization)
 	{
 		PropertyModule.RegisterCustomClassLayout(ULiveLinkSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FLiveLinkSettingsCustomization::MakeInstance));
-	}
-	
-	PropertyModule.RegisterCustomClassLayout(ULiveLinkHubSubjectSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FLiveLinkHubSubjectSettingsDetailsCustomization::MakeInstance));
+	}	
 }
 
 void FLiveLinkHubModule::ShutdownModule()
@@ -70,11 +67,6 @@ void FLiveLinkHubModule::ShutdownModule()
 		if (bUseSettingsDetailCustomization)
 		{
 			PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkSettings::StaticClass()->GetFName());
-		}
-		
-		if (bUseSubjectSettingsDetailsCustomization)
-		{
-			PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkHubSubjectSettings::StaticClass()->GetFName());
 		}
 	}
 

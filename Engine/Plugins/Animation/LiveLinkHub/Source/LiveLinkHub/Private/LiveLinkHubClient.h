@@ -66,7 +66,7 @@ public:
 	}
 
 	/** Cache subject settings for the subject specified by the subject key. */
-	void CacheSubjectSettings(const FLiveLinkSubjectKey& SubjectKey, ULiveLinkSubjectSettings* Settings) const;
+	virtual void CacheSubjectSettings(const FLiveLinkSubjectKey& SubjectKey, ULiveLinkSubjectSettings* Settings) const override;
 
 public:
 	//~ Begin ILiveLinkClient interface

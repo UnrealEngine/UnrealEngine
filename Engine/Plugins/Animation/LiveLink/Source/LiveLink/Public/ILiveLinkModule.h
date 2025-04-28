@@ -12,6 +12,7 @@
 class FDelegateHandle;
 class FLiveLinkHeartbeatEmitter;
 class FLiveLinkMessageBusDiscoveryManager;
+struct FLiveLinkSubjectKey;
 struct FProviderPollResult;
 class FSlateStyleSet;
 
@@ -68,6 +69,9 @@ public:
 	 */
 	virtual const TMap<FDelegateHandle, FOnLiveLinkShouldDisplaySource>& GetSourceFilters() const = 0;
 
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnSubjectOutboundNameModified, const FLiveLinkSubjectKey& /*Key*/, const FString& /*PreviousOutboundName*/, const FString& /*OutboundName*/);
+	/** (Internal use) Delegate called by LiveLinkHubSubjectSettings to notify. */
+	virtual FOnSubjectOutboundNameModified& OnSubjectOutboundNameModified() = 0;
 public:
 
 	/** Virtual destructor. */

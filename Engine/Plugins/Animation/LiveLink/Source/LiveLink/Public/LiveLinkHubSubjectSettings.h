@@ -6,30 +6,36 @@
 
 #include "LiveLinkHubSubjectSettings.generated.h"
 
+#define UE_API LIVELINK_API
+
 class FLiveLinkHubClient;
 class ULiveLinkRole;
 
 /** Settings object for a livelinkhub subject. */
-UCLASS()
-class LIVELINKHUB_API ULiveLinkHubSubjectSettings : public ULiveLinkSubjectSettings
+UCLASS(MinimalAPI)
+class ULiveLinkHubSubjectSettings : public ULiveLinkSubjectSettings
 {
 	GENERATED_BODY()
 public:
 
 	//~ Begin ULiveLinkSubjectSettings interface
-	virtual void Initialize(FLiveLinkSubjectKey InSubjectKey) override;
+	UE_API virtual void Initialize(FLiveLinkSubjectKey InSubjectKey) override;
 
 	virtual FName GetRebroadcastName() const override
 	{
 		return *OutboundName;
 	}
-
 	//~ End ULiveLinkSubjectSettings interface
 
+#if WITH_EDITOR
 	//~ Begin UObject interface
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPropertyModified, const FName& /*PropertyName*/);
+	FOnPropertyModified OnPropertyModified() { return OnPropertyModifiedDelegate; }
+#endif
 
 	static FName GetOutboundNamePropertyName()
 	{
@@ -59,6 +65,13 @@ private:
 	TObjectPtr<ULiveLinkFrameTranslator> TranslatorsProxy;
 
 private:
-	/* Previous outbound name to be used for noticing clients to remove this entry from their subject list. */
+	/** Previous outbound name to be used for noticing clients to remove this entry from their subject list. */
 	FName PreviousOutboundName;
+
+#if WITH_EDITOR
+	/** Triggered when a property is modified. */
+	FOnPropertyModified OnPropertyModifiedDelegate;
+#endif
 };
+
+#undef UE_API

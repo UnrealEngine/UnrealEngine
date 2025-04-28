@@ -42,6 +42,11 @@ public:
 		return RegisteredSourceFilters;
 	}
 
+	virtual FOnSubjectOutboundNameModified& OnSubjectOutboundNameModified() override
+	{
+		return OutboundNameModifiedDelegate;
+	}
+
 	//~ End ILiveLinkModule interface
 
 private:
@@ -63,4 +68,7 @@ private:
 
 	// Filters registered externally used to filter what message bus sources should be displayed in the UI.
 	TMap<FDelegateHandle, FOnLiveLinkShouldDisplaySource> RegisteredSourceFilters;
+
+	// Delegate called by LiveLinkHubSubjectSettings to notify the hub of an outbound name change.
+	FOnSubjectOutboundNameModified OutboundNameModifiedDelegate;
 };

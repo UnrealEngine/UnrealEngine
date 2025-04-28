@@ -13,6 +13,7 @@
 #include "HAL/PlatformProcess.h"
 #include "ISettingsModule.h"
 #include "ILiveLinkHubMessagingModule.h"
+#include "ILiveLinkModule.h"
 #include "LiveLinkEditorSettings.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubCommands.h"
@@ -201,6 +202,9 @@ void FLiveLinkHub::InitializePostEngineInit()
 	{
 		TimeAndSyncSettings->ApplyCustomTimeStep();
 	}
+
+	ILiveLinkModule& LiveLinkModule = FModuleManager::Get().GetModuleChecked<ILiveLinkModule>("LiveLink");
+	LiveLinkModule.OnSubjectOutboundNameModified().AddSP(this, &FLiveLinkHub::OnSubjectOutboundNameModified);
 
 	GIsRunning = true;
 
@@ -453,6 +457,30 @@ void FLiveLinkHub::OnModularFeatureRegistered(const FName& Type, IModularFeature
 		TSharedRef<FLiveLinkHubApplicationMode> AppMode = Factory->CreateLiveLinkHubAppMode(SharedThis<FLiveLinkHubApplicationBase>(this));
 		AddLiveLinkHubApplicationMode(AppMode->GetModeName(), MoveTemp(AppMode));
 	}
+}
+
+void FLiveLinkHub::OnSubjectOutboundNameModified(const FLiveLinkSubjectKey& SubjectKey, const FString& PreviousOutboundName, const FString& NewOutboundName) const
+{
+	LiveLinkProvider->SendClearSubjectToConnections(*PreviousOutboundName);
+
+	FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+
+	// Re-send the last static data with the new name.
+	TPair<UClass*, FLiveLinkStaticDataStruct*> StaticData = LiveLinkProvider->GetLastSubjectStaticDataStruct(*PreviousOutboundName);
+	if (StaticData.Key && StaticData.Value)
+	{
+		FLiveLinkStaticDataStruct StaticDataCopy;
+		StaticDataCopy.InitializeWith(*StaticData.Value);
+
+		TMap<FName, FString> ExtraAnnotations;
+
+		const FText OriginalSourceType = LiveLinkHubClient->GetSourceType(SubjectKey.Source);
+		ExtraAnnotations.Add(FLiveLinkMessageAnnotation::OriginalSourceAnnotation, OriginalSourceType.ToString());
+		LiveLinkProvider->UpdateSubjectStaticData(*NewOutboundName, StaticData.Key, MoveTemp(StaticDataCopy), ExtraAnnotations);
+	}
+
+	// Then clear the old static data entry in the provider.
+	LiveLinkProvider->RemoveSubject(*PreviousOutboundName);
 }
 
 void FLiveLinkHub::RegisterLiveLinkHubSettings()

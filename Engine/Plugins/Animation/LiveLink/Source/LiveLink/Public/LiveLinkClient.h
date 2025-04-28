@@ -177,6 +177,9 @@ public:
 	/** Push subject static data with additional metadata. */
 	UE_API void PushPendingSubject_AnyThread(FPendingSubjectStatic&& PendingSubject);
 
+	/** (Internal use only) Cache subject settings for a given subject. Currently no-op outside of LiveLinkHub. */
+	virtual void CacheSubjectSettings(const FLiveLinkSubjectKey& SubjectKey, ULiveLinkSubjectSettings* Settings) const {}
+
 protected:
 	/**
 	 * Add delegates that will be triggered for all subjects.
