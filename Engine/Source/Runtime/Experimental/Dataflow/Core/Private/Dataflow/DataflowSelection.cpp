@@ -21,6 +21,34 @@ void FDataflowSelection::Clear()
 	SelectionArray.Init(false, SelectionArray.Num());
 }
 
+void FDataflowSelection::AsArrayValidated(TArray<int32>& OutSelectionArr, const FManagedArrayCollection& InCollection) const
+{
+	if (IsValidForCollection(InCollection))
+	{
+		AsArray(OutSelectionArr);
+	}
+	else
+	{
+		int32 NumEl = InCollection.NumElements(GroupName);
+		UE_LOG(LogChaosDataflow, Warning, TEXT("Selection had mismatched element count vs array: %d vs %d"), Num(), NumEl);
+		int32 ValidNum = FMath::Min(NumEl, Num());
+		for (int32 Idx = 0; Idx < ValidNum; ++Idx)
+		{
+			if (SelectionArray[Idx])
+			{
+				OutSelectionArr.Add(Idx);
+			}
+		}
+	}
+}
+
+TArray<int32> FDataflowSelection::AsArrayValidated(const FManagedArrayCollection& InCollection) const
+{
+	TArray<int32> SelectionArr;
+	AsArrayValidated(SelectionArr, InCollection);
+	return SelectionArr;
+}
+
 void FDataflowSelection::AsArray(TArray<int32>& SelectionArr) const
 {
 	SelectionArr.Reset(SelectionArray.Num());
@@ -148,6 +176,11 @@ void FDataflowSelection::SetSelected(TArray<int32> Indices)
 			SetSelected(Indices[Idx]);
 		}
 	}
+}
+
+bool FDataflowSelection::IsValidForCollection(const FManagedArrayCollection& InCollection) const
+{
+	return Num() == InCollection.NumElements(GroupName);
 }
 
 void FDataflowSelection::InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr)

@@ -163,6 +163,10 @@ namespace UE::Private::FractureHelpers
 
 	static void SelectLeavesHelper(const FGeometryCollection& GeometryCollection, FDataflowTransformSelection& InOutTransformSelection, int32 BoneIdx)
 	{
+		if (!ensure(BoneIdx < InOutTransformSelection.Num() && GeometryCollection.SimulationType.IsValidIndex(BoneIdx)))
+		{
+			return;
+		}
 		if (GeometryCollection.SimulationType[BoneIdx] != FGeometryCollection::ESimulationTypes::FST_Rigid)
 		{
 			InOutTransformSelection.SetNotSelected(BoneIdx);
@@ -179,6 +183,11 @@ namespace UE::Private::FractureHelpers
 	
 	static void ConvertToLeafSelection(const FGeometryCollection& GeometryCollection, FDataflowTransformSelection& InOutTransformSelection)
 	{
+		if (!InOutTransformSelection.IsValidForCollection(GeometryCollection))
+		{
+			TArray<int32> ValidSelection = InOutTransformSelection.AsArrayValidated(GeometryCollection);
+			InOutTransformSelection.InitFromArray(GeometryCollection, ValidSelection);
+		}
 		for (int32 BoneIdx = 0; BoneIdx < InOutTransformSelection.Num(); ++BoneIdx)
 		{
 			if (InOutTransformSelection.IsSelected(BoneIdx))
@@ -448,8 +457,9 @@ int32 FFractureEngineFracturing::VoronoiFracture(FManagedArrayCollection& InOutC
 				VoronoiPlanarCells.InternalSurfaceMaterials.NoiseSettings = NoiseSettings;
 
 				RandomReduceSelection(InTransformSelection, InRandomSeed, InChanceToFracture);
+				
 				UE::Private::FractureHelpers::ConvertToLeafSelection(*GeomCollection, InTransformSelection);
-				TArray<int32> TransformSelectionArr = InTransformSelection.AsArray();
+				TArray<int32> TransformSelectionArr = InTransformSelection.AsArrayValidated(*GeomCollection);
 
 				if (!FFractureEngineSelection::IsBoneSelectionValid(InOutCollection, TransformSelectionArr))
 				{
@@ -540,7 +550,7 @@ int32 FFractureEngineFracturing::PlaneCutter(FManagedArrayCollection& InOutColle
 
 		RandomReduceSelection(InTransformSelection, InRandomSeed, InChanceToFracture);
 		UE::Private::FractureHelpers::ConvertToLeafSelection(*GeomCollection, InTransformSelection);
-		TArray<int32> TransformSelectionArr = InTransformSelection.AsArray();
+		TArray<int32> TransformSelectionArr = InTransformSelection.AsArrayValidated(*GeomCollection);
 
 		if (!FFractureEngineSelection::IsBoneSelectionValid(InOutCollection, TransformSelectionArr))
 		{
@@ -692,7 +702,7 @@ int32 FFractureEngineFracturing::SliceCutter(FManagedArrayCollection& InOutColle
 
 		RandomReduceSelection(InTransformSelection, InRandomSeed, InChanceToFracture);
 		UE::Private::FractureHelpers::ConvertToLeafSelection(*GeomCollection, InTransformSelection);
-		TArray<int32> TransformSelectionArr = InTransformSelection.AsArray();
+		TArray<int32> TransformSelectionArr = InTransformSelection.AsArrayValidated(*GeomCollection);
 
 		if (!FFractureEngineSelection::IsBoneSelectionValid(InOutCollection, TransformSelectionArr))
 		{
@@ -1069,7 +1079,7 @@ int32 FFractureEngineFracturing::BrickCutter(FManagedArrayCollection& InOutColle
 
 		RandomReduceSelection(InTransformSelection, InRandomSeed, InChanceToFracture);
 		UE::Private::FractureHelpers::ConvertToLeafSelection(*GeomCollection, InTransformSelection);
-		TArray<int32> TransformSelectionArr = InTransformSelection.AsArray();
+		TArray<int32> TransformSelectionArr = InTransformSelection.AsArrayValidated(*GeomCollection);
 
 		if (!FFractureEngineSelection::IsBoneSelectionValid(InOutCollection, TransformSelectionArr))
 		{
@@ -1197,7 +1207,7 @@ int32 FFractureEngineFracturing::MeshArrayCutter(TArray<FTransform>& MeshTransfo
 		FDataflowTransformSelection InTransformSelection = InTransformSelectionConst;
 		RandomReduceSelection(InTransformSelection, InRandomSeed, InChanceToFracture);
 		UE::Private::FractureHelpers::ConvertToLeafSelection(*GeomCollection, InTransformSelection);
-		TArray<int32> TransformSelectionArr = InTransformSelection.AsArray();
+		TArray<int32> TransformSelectionArr = InTransformSelection.AsArrayValidated(*GeomCollection);
 
 		int32 SequentialMeshIndex = 0;
 		for (const FTransform& ScatterTransform : MeshTransforms)
@@ -1310,7 +1320,7 @@ int32 FFractureEngineFracturing::UniformFracture(
 	{
 		RandomReduceSelection(InTransformSelection, InUniformFractureSettings.RandomSeed, InUniformFractureSettings.ChanceToFracture);
 		UE::Private::FractureHelpers::ConvertToLeafSelection(*GeomCollection, InTransformSelection);
-		TArray<int32> TransformSelectionArr = InTransformSelection.AsArray();
+		TArray<int32> TransformSelectionArr = InTransformSelection.AsArrayValidated(*GeomCollection);
 
 		if (!FFractureEngineSelection::IsBoneSelectionValid(InOutCollection, TransformSelectionArr))
 		{

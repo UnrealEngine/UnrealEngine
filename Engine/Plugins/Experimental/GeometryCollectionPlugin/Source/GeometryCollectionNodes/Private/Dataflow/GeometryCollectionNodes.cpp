@@ -756,7 +756,7 @@ void FRemoveOnBreakDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 		{
 			const FDataflowTransformSelection& InTransformSelection = GetValue(Context, &TransformSelection);
 			TArray<int32> TransformIndices;
-			InTransformSelection.AsArray(TransformIndices);
+			InTransformSelection.AsArrayValidated(TransformIndices, InCollection);
 			RemoveOnBreakFacade.SetFromIndexArray(TransformIndices, Data);
 		}
 		else
@@ -796,13 +796,13 @@ void FSetAnchorStateDataflowNode::Evaluate(UE::Dataflow::FContext& Context, cons
 
 			const bool bAnchored = (AnchorState == EAnchorStateEnum::Dataflow_AnchorState_Anchored) ? true : false;
 			TArray<int32> BoneIndices;
-			InTransformSelection.AsArray(BoneIndices);
+			InTransformSelection.AsArrayValidated(BoneIndices, OutCollection);
 			AnchoringFacade.SetAnchored(BoneIndices, bAnchored);
 
 			if (bSetNotSelectedBonesToOppositeState)
 			{
 				InTransformSelection.Invert();
-				InTransformSelection.AsArray(BoneIndices);
+				InTransformSelection.AsArrayValidated(BoneIndices, OutCollection);
 				AnchoringFacade.SetAnchored(BoneIndices, !bAnchored);
 			}
 		}
@@ -829,7 +829,7 @@ void FSetDynamicStateDataflowNode::Evaluate(UE::Dataflow::FContext& Context, con
 		{
 			const FDataflowTransformSelection& InTransformSelection = GetValue(Context, &TransformSelection);
 
-			const TArray<int32> BoneIndices = InTransformSelection.AsArray();
+			const TArray<int32> BoneIndices = InTransformSelection.AsArrayValidated(OutCollection);
 
 			Chaos::Facades::FCollectionAnchoringFacade AnchoringFacade(OutCollection);
 			if (AnchoringFacade.HasInitialDynamicStateAttribute())
