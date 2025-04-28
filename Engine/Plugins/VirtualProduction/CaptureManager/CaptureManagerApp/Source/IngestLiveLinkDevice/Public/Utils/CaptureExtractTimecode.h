@@ -87,7 +87,9 @@ private:
 	FTimecodeAndRateResult ExtractTimecodeUsingElectraPlayer();
 	
 	bool bGetTimecodeDelay;
-	
+	const int32 TimeoutPeriod = 3;
+	FDateTime MediaPlayerWaitStart;
+
 	/**
 	 * Called from the media clock.
 	 */

@@ -318,10 +318,6 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 		{
 			Video.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
 		}
-		if (TimecodeAndRate.MaybeTimecodeRate.IsSet())
-		{
-			Video.FrameRate = static_cast<float>(TimecodeAndRate.MaybeTimecodeRate.GetValue().AsDecimal());
-		}
 	}
 
 	TakeMetadata.Video.Add(MoveTemp(Video));
