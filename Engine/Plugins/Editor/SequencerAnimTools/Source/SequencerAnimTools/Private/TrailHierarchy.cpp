@@ -68,14 +68,8 @@ void FTrail::GetColor(const FFrameNumber& CurrentTime, FColorState& State)
 	}
 	else
 	{
-		if (State.bIsPinned && DrawInfo.IsValid())
-		{
-			State.CalculatedColor = DrawInfo->GetColor();
-		}
-		else
-		{
-			State.CalculatedColor = State.Options->DefaultColor;
-		}
+		State.CalculatedColor = State.Options->DefaultColor;
+		
 	}
 }
 
