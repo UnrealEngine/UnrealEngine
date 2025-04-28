@@ -6,15 +6,9 @@
 #include "CineAssemblyNamingTokens.h"
 #include "ContentBrowserModule.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "IContentBrowserSingleton.h"
 #include "Modules/ModuleManager.h"
-#include "MovieScene.h"
-#include "MovieSceneToolsProjectSettings.h"
-#include "NamingTokensEngineSubsystem.h"
-#include "Tracks/MovieSceneSubTrack.h"
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
-#include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblyFactory"
 
@@ -23,8 +17,6 @@ UCineAssemblyFactory::UCineAssemblyFactory()
 	SupportedClass = UCineAssembly::StaticClass();
 	bCreateNew = true;
 	bEditAfterNew = true;
-
-	CineAssemblyToConfigure = nullptr;
 }
 
 bool UCineAssemblyFactory::CanCreateNew() const
@@ -32,108 +24,98 @@ bool UCineAssemblyFactory::CanCreateNew() const
 	return true;
 }
 
-UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
-{
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	if (CineAssemblyToConfigure)
-	{
-		if (const UCineAssemblySchema* Schema = CineAssemblyToConfigure->GetSchema())
-		{
-			if (!Schema->DefaultAssemblyPath.IsEmpty())
-			{
-				const FString ResolvedString = ResolveTokenString(Schema->DefaultAssemblyPath);
-
-				// Change the outer package to include the DefaultAssemblyPath
-				const FString PackageName = FPaths::GetPath(InParent->GetPathName()) / ResolvedString / Name.ToString();
-				InParent = CreatePackage(*PackageName);
-			}
-		}
-
-		// Update the name, outer package, and flags of the configuration asset to no longer be transient
-		CineAssemblyToConfigure->Rename(*Name.ToString(), InParent);
-		CineAssemblyToConfigure->SetFlags(Flags);
-		CineAssemblyToConfigure->ClearFlags(RF_Transient);
-
-		// Unregister the temporary default name that we registered earlier for this schema instance
-		AssetTools.UnregisterDefaultAssetNameForClass(UCineAssembly::StaticClass());
-	}
-	else
-	{
-		// Procedural assembly creation that does not use the configuration window will hit this path
-		CineAssemblyToConfigure = NewObject<UCineAssembly>(InParent, Name, Flags);
-	}
-
-	// Do the same setup that ULevelSequence assets do when they are created
-	CineAssemblyToConfigure->Initialize();
-
-	const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-
-	FFrameRate TickResolution = CineAssemblyToConfigure->GetMovieScene()->GetTickResolution();
-	CineAssemblyToConfigure->GetMovieScene()->SetPlaybackRange((MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
-
-	CineAssemblyToConfigure->CreateSubAssemblies();
-
-	// Refresh the content browser to make sure the original asset tile is not visible (since it may have been moved to the schema's DefaultAssemblyPath)
-	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
-	ContentBrowser.SetSelectedPaths({ ContentBrowser.GetCurrentPath().GetInternalPathString() }, true);
-
-	return CineAssemblyToConfigure;
-}
-
 bool UCineAssemblyFactory::ConfigureProperties()
 {
-	// Spawn a new window to configure the properties of the asset being created
-	IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-	TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+	const FString CurrentPath = ContentBrowser.GetCurrentPath().GetInternalPathString();
 
-	// Create a new transient CineAssembly to configure in the UI.
-	// If the configuration is successful, this will turn into the persistent object created by this factory.
-	CineAssemblyToConfigure = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient);
+	TSharedRef<SCineAssemblyConfigWindow> CineAssemblyConfigWindow = SNew(SCineAssemblyConfigWindow, CurrentPath);
+	FSlateApplication::Get().AddWindow(CineAssemblyConfigWindow);
 
-	TSharedRef<SCineAssemblyConfigWindow> CineAssemblyConfigWindow = SNew(SCineAssemblyConfigWindow, CineAssemblyToConfigure, ECineAssemblyConfigMode::CreateNew);
-	FSlateApplication::Get().AddModalWindow(CineAssemblyConfigWindow, ParentWindow);
-
-	if (CineAssemblyConfigWindow->ShouldCreateNewAsset() == false)
-	{
-		return false;
-	}
-
-	// One of the properties configured by the user in the config window is the assembly name.
-	// We want the actual asset name to match the value of this property, and we don't want the user to have to retype it.
-	// This workaround allows us to temporarily set a default name for the assembly asset. 
-	// After FactoryCreateNew() is finished, we will unregister this default name override. 
-	if (!CineAssemblyToConfigure->AssemblyName.Template.IsEmpty())
-	{
-		const FString ResolvedString = ResolveTokenString(CineAssemblyToConfigure->AssemblyName.Template);
-		CineAssemblyToConfigure->AssemblyName.Resolved = FText::FromString(ResolvedString);
-
-		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterDefaultAssetNameForClass(UCineAssembly::StaticClass(), ResolvedString);
-	}
-
-	return true;
+	return false;
 }
 
-FString UCineAssemblyFactory::ResolveTokenString(const FString& TemplateString)
+UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
-	FString ResolvedString;
-	if (CineAssemblyToConfigure)
+	// Procedural assembly creation that does not use the configuration window will hit this path
+	UCineAssembly* NewAssembly = NewObject<UCineAssembly>(InParent, Name, Flags);
+	NewAssembly->Initialize();
+
+	return NewAssembly;
+}
+
+void UCineAssemblyFactory::MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath, FString& UniquePackageName, FString& UniqueAssetName)
+{
+	// Resolve the default assembly path
+	FString DefaultAssemblyPath;
+	if (const UCineAssemblySchema* Schema = ConfiguredAssembly->GetSchema())
 	{
-		// Add the cine assembly being created to the naming token context
-		UCineAssemblyNamingTokensContext* NamingTokenContext = NewObject<UCineAssemblyNamingTokensContext>();
-		NamingTokenContext->Assembly = CineAssemblyToConfigure;
-
-		FNamingTokenFilterArgs FilterArgs;
-		FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
-
-		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(TemplateString, FilterArgs, { NamingTokenContext });
-
-		ResolvedString = Result.EvaluatedText.ToString();
+		if (!Schema->DefaultAssemblyPath.IsEmpty())
+		{
+			DefaultAssemblyPath = UCineAssemblyNamingTokens::GetResolvedText(Schema->DefaultAssemblyPath, ConfiguredAssembly).ToString();
+		}
 	}
 
-	return ResolvedString;
+	// Ensure that the resolved assembly name is actually unique
+	const FString AssemblyName = ConfiguredAssembly->AssemblyName.Resolved.ToString();
+	const FString DesiredPackageName = CreateAssetPath / DefaultAssemblyPath / AssemblyName;
+	const FString DesiredSuffix = TEXT("");
+
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	AssetTools.CreateUniqueAssetName(DesiredPackageName, DesiredSuffix, UniquePackageName, UniqueAssetName);
+
+	// If the assembly name was not unique, update the assembly template string
+	if (UniqueAssetName != AssemblyName)
+	{
+		ConfiguredAssembly->AssemblyName.Template = UniqueAssetName;
+		ConfiguredAssembly->AssemblyName.Resolved = FText::FromString(UniqueAssetName);
+
+		// It is possible that the default assembly path was dependent on the assembly name (through tokens).
+		// By updating the assembly name, we may also need to reevaluate the assembly path.
+		// However, once we change the assembly path, we need to verify uniqueness again (in the new path).
+		// Therefore, we recursively call this function until we end up with a combination of a unique assembly path and name.
+		MakeUniqueNameAndPath(ConfiguredAssembly, CreateAssetPath, UniquePackageName, UniqueAssetName);
+	}
+}
+
+void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath)
+{
+	// The intended use of this function is to take a pre-configured, transient assembly, create a valid package for it, and initialize it.
+	if (ConfiguredAssembly->GetPackage() != GetTransientPackage())
+	{
+		return;
+	}
+
+	// Evaluate the name of the assembly
+	ConfiguredAssembly->AssemblyName.Resolved = UCineAssemblyNamingTokens::GetResolvedText(ConfiguredAssembly->AssemblyName.Template, ConfiguredAssembly);
+
+	// If the assembly name is empty, assign it a valid default name
+	if (ConfiguredAssembly->AssemblyName.Resolved.IsEmpty())
+	{
+		ConfiguredAssembly->AssemblyName.Resolved = LOCTEXT("NewCineAssemblyName", "NewCineAssembly");
+		ConfiguredAssembly->AssemblyName.Template = ConfiguredAssembly->AssemblyName.Resolved.ToString();
+	}
+
+	FString UniquePackageName;
+	FString UniqueAssetName;
+	MakeUniqueNameAndPath(ConfiguredAssembly, CreateAssetPath, UniquePackageName, UniqueAssetName);
+
+	// The input assembly object was created in the transient package while its properties were configured.
+	// Now, we can create a real package for it, rename it, and update its object flags.
+	UPackage* Package = CreatePackage(*UniquePackageName);
+	ConfiguredAssembly->Rename(*UniqueAssetName, Package);
+
+	const EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional;
+	ConfiguredAssembly->SetFlags(Flags);
+	ConfiguredAssembly->ClearFlags(RF_Transient);
+
+	// Do the same setup that ULevelSequence assets do when they are created
+	ConfiguredAssembly->Initialize();
+	ConfiguredAssembly->CreateSubAssemblies();
+
+	// Refresh the content browser to make any new assets and folders are immediately visible
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+	ContentBrowser.SetSelectedPaths({ CreateAssetPath }, true);
 }
 
 #undef LOCTEXT_NAMESPACE

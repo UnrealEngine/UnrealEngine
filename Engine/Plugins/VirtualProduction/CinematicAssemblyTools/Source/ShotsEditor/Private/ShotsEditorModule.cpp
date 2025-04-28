@@ -48,6 +48,9 @@ private:
 	/** Called whenever a job has its sequence set. */
 	void OnSequenceSet(UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence);
 
+	/** Opens a window to edit the properties of the input assembly */
+	void OpenAssemblyForEdit(UCineAssembly* Assembly);
+
 private:
 	FDelegateHandle OnSequenceSetHandle;
 };
@@ -123,24 +126,25 @@ void FShotsEditorModule::RegisterMenus()
 		const FName AssetActionSectionName = TEXT("GetAssetActions");
 		FToolMenuSection& Section = Menu->FindOrAddSection(AssetActionSectionName);
 
-		Section.AddDynamicEntry("CineAssemblyActions", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		Section.AddDynamicEntry("CineAssemblyActions", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
 		{
 			if (UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
 			{
 				if ((Context->SelectedAssets.Num() == 1) && Context->SelectedAssets[0].IsInstanceOf(UCineAssembly::StaticClass()))
 				{
-					const FAssetData CineAssemblyData = Context->SelectedAssets[0];
+					const FAssetData& CineAssemblyData = Context->SelectedAssets[0];
+					UCineAssembly* CineAssembly = Cast<UCineAssembly>(CineAssemblyData.GetAsset());
 
 					InSection.AddMenuEntry(
 						"OpenInCurrentMapEntry",
 						LOCTEXT("OpenInCurrentMap", "Open in Current Map"),
 						LOCTEXT("OpenInCurrentMapTooltip", "Opens the level sequence in Sequencer but does not automatically load the associated map"),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.OpenCinematic"),
-						FUIAction(FExecuteAction::CreateLambda([CineAssemblyData]()
+						FUIAction(FExecuteAction::CreateLambda([CineAssembly]()
 						{
 							// Note: Normally, when a cine assembly is opened in the editor, its associated map is loaded during the PrepareToActiveAssets step.
 							// By directly opening the asset editor (Sequencer) for this asset, we can skip that map loading step. 
-							GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAssets({ CineAssemblyData.GetAsset() });
+							GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAssets({ CineAssembly });
 						})),
 						EUserInterfaceActionType::None
 					);
@@ -150,21 +154,29 @@ void FShotsEditorModule::RegisterMenus()
 						LOCTEXT("OpenInAssetEditor", "Edit Properties"),
 						LOCTEXT("OpenInAssetEditorTooltip", "Edit Properties"),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
-						FUIAction(FExecuteAction::CreateLambda([CineAssemblyData]()
-						{
-							// Spawn a new window to configure the properties of the asset being created
-							IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-							TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
-
-							TSharedRef<SCineAssemblyConfigWindow> CineAssemblyConfigWindow = SNew(SCineAssemblyConfigWindow, Cast<UCineAssembly>(CineAssemblyData.GetAsset()), ECineAssemblyConfigMode::Edit);
-							FSlateApplication::Get().AddModalWindow(CineAssemblyConfigWindow, ParentWindow);
-						})),
+						FUIAction(FExecuteAction::CreateRaw(this, &FShotsEditorModule::OpenAssemblyForEdit, CineAssembly)),
 						EUserInterfaceActionType::None
 					);
 				}
 			}
 		}));
 	}
+}
+
+void FShotsEditorModule::OpenAssemblyForEdit(UCineAssembly* Assembly)
+{
+	TSharedRef<SCineAssemblyEditWidget> CineAssemblyWidget = SNew(SCineAssemblyEditWidget, Assembly);
+
+	const FVector2D DefaultWindowSize = FVector2D(600, 800);
+	TSharedRef<SWindow> EditWindow = SNew(SWindow)
+		.Title(LOCTEXT("EditCineAssemblyTitle", "Edit Cine Assembly"))
+		.SizingRule(ESizingRule::UserSized)
+		.ClientSize(DefaultWindowSize)
+		.SupportsMaximize(false)
+		.SupportsMinimize(false);
+
+	EditWindow->SetContent(CineAssemblyWidget);
+	FSlateApplication::Get().AddWindow(EditWindow);
 }
 
 void FShotsEditorModule::OnSequenceSet(UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence)

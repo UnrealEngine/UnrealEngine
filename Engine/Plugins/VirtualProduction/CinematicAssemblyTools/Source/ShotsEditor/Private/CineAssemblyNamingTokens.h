@@ -14,7 +14,7 @@ class UCineAssemblyNamingTokensContext : public UObject
 	GENERATED_BODY()
 
 public:
-	/** The sssembly asset to use when evaluating tokens */
+	/** The assembly asset to use when evaluating tokens */
 	TWeakObjectPtr<UCineAssembly> Assembly;
 };
 
@@ -37,20 +37,17 @@ public:
 
 	static FString TokenNamespace;
 
+	/** Utility function that will evaluate the input string with the naming tokens subsystem and return the result evaluated text using the input assembly */
+	static FText GetResolvedText(const FString& InStringToEvaluate, UCineAssembly* InAssembly);
+
 	/** Adds a metadata token with the same name as the input key which will return the result of value of that metadata if found in the Cine Assembly */
 	void AddMetadataToken(const FString& InTokenKey);
-
-	/** Sets a default assembly asset to use (useful when there is only ever one assembly needed in a given context to skip passing a context) */
-	void SetDefaultCineAssembly(UCineAssembly* InAssembly);
 
 private:
 	/** Runs the input Token evaluation function, which takes a Cine Assembly as input and outputs FText */
 	FText ExecuteTokenFunc(TFunction<FText(TWeakObjectPtr<UCineAssembly>)> TokenFunc);
 
 private:
-	/** The assembly asset to use when evaluating tokens if no context is provided */
-	TWeakObjectPtr<UCineAssembly> DefaultAssembly;
-
 	/** The current context to use when evaluating tokens */
 	TObjectPtr<UCineAssemblyNamingTokensContext> Context;
 };

@@ -2,11 +2,27 @@
 
 #include "CineAssemblyNamingTokens.h"
 
+#include "NamingTokensEngineSubsystem.h"
+
 #include "Algo/IndexOf.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblyNamingTokens"
 
 FString UCineAssemblyNamingTokens::TokenNamespace = TEXT("cat");
+
+FText UCineAssemblyNamingTokens::GetResolvedText(const FString& InStringToEvaluate, UCineAssembly* InAssembly)
+{
+	UCineAssemblyNamingTokensContext* NamingTokenContext = NewObject<UCineAssemblyNamingTokensContext>();
+	NamingTokenContext->Assembly = InAssembly;
+
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(TokenNamespace);
+
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(InStringToEvaluate, FilterArgs, { NamingTokenContext });
+
+	return Result.EvaluatedText;
+}
 
 UCineAssemblyNamingTokens::UCineAssemblyNamingTokens()
 {
@@ -82,11 +98,6 @@ void UCineAssemblyNamingTokens::OnPostEvaluate_Implementation()
 	Context = nullptr;
 }
 
-void UCineAssemblyNamingTokens::SetDefaultCineAssembly(UCineAssembly* InAssembly)
-{
-	DefaultAssembly = InAssembly;
-}
-
 void UCineAssemblyNamingTokens::AddMetadataToken(const FString& InTokenKey)
 {
 	// If the token already exists, remove it, and replace it with the new one
@@ -120,14 +131,10 @@ void UCineAssemblyNamingTokens::AddMetadataToken(const FString& InTokenKey)
 
 FText UCineAssemblyNamingTokens::ExecuteTokenFunc(TFunction<FText(TWeakObjectPtr<UCineAssembly>)> TokenFunc)
 {
-	// Try evaluating the token function using the assembly from the context. If there was no context, try using the default assembly. 
+	// Try evaluating the token function using the assembly from the context.
 	if (Context)
 	{
 		return TokenFunc(Context->Assembly);
-	}
-	else if (DefaultAssembly.IsValid())
-	{
-		return TokenFunc(DefaultAssembly);
 	}
 
 	// Cannot evaluate token function without a valid assembly

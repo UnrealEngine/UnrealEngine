@@ -2,6 +2,7 @@
 
 #include "SCineAssemblyConfigWindow.h"
 
+#include "CineAssemblyFactory.h"
 #include "CineAssemblyNamingTokens.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
@@ -9,8 +10,8 @@
 #include "Interfaces/IPluginManager.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
-#include "NamingTokensEngineSubsystem.h"
 #include "PropertyEditorModule.h"
+#include "UObject/Package.h"
 #include "ShotsEditorStyle.h"
 #include "STemplateStringEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -24,39 +25,37 @@
 
 #define LOCTEXT_NAMESPACE "SCineAssemblyConfigWindow"
 
-void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, UCineAssembly* InCineAssembly, ECineAssemblyConfigMode InConfigMode)
+namespace UE::CineAssemblyWidgets::Private
 {
-	CineAssemblyToConfigure = InCineAssembly;
-	Mode = InConfigMode;
-
-	// When creating a new CineAssembly, initialize its Level to the currently open level
-	if (Mode == ECineAssemblyConfigMode::CreateNew)
+	TSharedRef<IDetailsView> MakeDetailsWidget(UCineAssembly* Assembly)
 	{
-		UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
-		CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
+		FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+
+		FDetailsViewArgs DetailsViewArgs;
+		DetailsViewArgs.bAllowSearch = false;
+		DetailsViewArgs.bHideSelectionTip = true;
+
+		TSharedRef<IDetailsView> DetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
+		DetailsView->SetObject(Assembly, true);
+
+		return DetailsView;
 	}
+}
+
+void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FString& InCreateAssetPath)
+{
+	CreateAssetPath = InCreateAssetPath;
+
+	// Create a new transient CineAssembly to configure in the UI.
+	CineAssemblyToConfigure = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
+	CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
 
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
 
-	GetOnWindowClosedEvent().AddSP(this, &SCineAssemblyConfigWindow::OnWindowClosed);
-
-	// Set the assembly being configured as the default assembly to use when evaluating naming tokens to avoid passing a context object every time we evaluate
-	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-	UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
-	CineAssemblyNamingTokens->SetDefaultCineAssembly(CineAssemblyToConfigure);
-
-	FText WindowTitle;
-	if (Mode == ECineAssemblyConfigMode::CreateNew)
-	{
-		WindowTitle = LOCTEXT("WindowTitleCreateNew", "Create Cine Assembly");
-	}
-	else if (Mode == ECineAssemblyConfigMode::Edit)
-	{
-		WindowTitle = LOCTEXT("WindowTitleEdit", "Edit Cine Assembly");
-	}
-
 	SWindow::Construct(SWindow::FArguments()
-		.Title(WindowTitle)
+		.Title(LOCTEXT("WindowTitleCreateNew", "Create Cine Assembly"))
 		.SizingRule(ESizingRule::UserSized)
 		.ClientSize(DefaultWindowSize)
 		.SupportsMaximize(false)
@@ -101,14 +100,6 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, UCineAssembl
 						]
 				]
 		]);
-}
-
-void SCineAssemblyConfigWindow::OnWindowClosed(const TSharedRef<SWindow>& InWindow)
-{
-	// Set the assembly being configured as the default assembly to use when evaluating naming tokens to avoid passing a context object every time we evaluate
-	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-	UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
-	CineAssemblyNamingTokens->SetDefaultCineAssembly(nullptr);
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()
@@ -170,12 +161,10 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 	if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(AssetData.GetAsset()))
 	{
 		SelectedSchema = CineAssemblySchema;
-		CineAssemblyToConfigure->AssemblyName.Template = SelectedSchema->DefaultAssemblyName;
 	}
 	else
 	{
 		SelectedSchema = nullptr;
-		CineAssemblyToConfigure->AssemblyName.Template = TEXT("");
 	}
 
 	CineAssemblyToConfigure->ChangeSchema(SelectedSchema);
@@ -189,12 +178,14 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 {
+	DetailsView = UE::CineAssemblyWidgets::Private::MakeDetailsWidget(CineAssemblyToConfigure);
+
 	TabSwitcher = SNew(SWidgetSwitcher)
 		+ SWidgetSwitcher::Slot()
 			[ MakeOverviewWidget() ]
 
 		+ SWidgetSwitcher::Slot()
-			[ MakeDetailsWidget() ]
+			[ DetailsView.ToSharedRef() ]
 
 		+ SWidgetSwitcher::Slot()
 			[ MakeHierarchyWidget() ]
@@ -284,10 +275,7 @@ void SCineAssemblyConfigWindow::EvaluateTokenString(FTemplateString& StringToEva
 	FDateTime CurrentTime = FDateTime::Now();
 	if ((CurrentTime - LastTokenUpdateTime).GetSeconds() >= 1.0f)
 	{
-		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(StringToEvaluate.Template, FNamingTokenFilterArgs({ UCineAssemblyNamingTokens::TokenNamespace }));
-
-		StringToEvaluate.Resolved = Result.EvaluatedText;
+		StringToEvaluate.Resolved = UCineAssemblyNamingTokens::GetResolvedText(StringToEvaluate.Template, CineAssemblyToConfigure);
 		LastTokenUpdateTime = CurrentTime;
 	}
 }
@@ -360,20 +348,6 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeOverviewWidget()
 
 				]
 		];
-}
-
-TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeDetailsWidget()
-{
-	FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.bAllowSearch = false;
-	DetailsViewArgs.bHideSelectionTip = true;
-
-	DetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
-	DetailsView->SetObject(CineAssemblyToConfigure, true);
-
-	return DetailsView.ToSharedRef();
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeHierarchyWidget()
@@ -484,11 +458,8 @@ void SCineAssemblyConfigWindow::PopulateHierarchyTree()
 
 void SCineAssemblyConfigWindow::EvaluateHierarchyTokensRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem)
 {
-	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-
-	// Evalaute the token template string for this tree item
-	FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(TreeItem->Path.Template, FNamingTokenFilterArgs({ UCineAssemblyNamingTokens::TokenNamespace }));
-	TreeItem->Path.Resolved = Result.EvaluatedText;
+	// Evaluate the token template string for this tree item
+	TreeItem->Path.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TreeItem->Path.Template, CineAssemblyToConfigure);
 
 	// Evaluate the tokens for all of the child assets, then resort them alphabetically based on the resolved paths
 	for (const TSharedPtr<FHierarchyTreeItem>& Asset : TreeItem->ChildAssets)
@@ -622,57 +593,190 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeNotesWidget()
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeButtonsPanel()
 {
-	if (Mode == ECineAssemblyConfigMode::CreateNew)
-	{
-		return SNew(SBorder)
-			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
-			.Padding(16.0f)
-			.HAlign(HAlign_Right)
-			[
-				SNew(SHorizontalBox)
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+		.Padding(16.0f)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SHorizontalBox)
 
-				+ SHorizontalBox::Slot()
-					.MinWidth(118.0f)
-					.MaxWidth(118.0f)
-					.VAlign(VAlign_Center)
-					.Padding(0.0f, 0.0f, 8.0f, 0.0f)
-					[
-						SNew(SButton)
-							.Text(LOCTEXT("CreateAssetButton", "Create Asset"))
-							.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
-							.HAlign(HAlign_Center)
-							.OnClicked(this, &SCineAssemblyConfigWindow::OnCreateAssetClicked)
-					]
+			+ SHorizontalBox::Slot()
+				.MinWidth(118.0f)
+				.MaxWidth(118.0f)
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("CreateAssetButton", "Create Asset"))
+						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+						.HAlign(HAlign_Center)
+						.OnClicked(this, &SCineAssemblyConfigWindow::OnCreateAssetClicked)
+				]
 
-				+ SHorizontalBox::Slot()
-					.MinWidth(118.0f)
-					.MaxWidth(118.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SButton)
-							.Text(LOCTEXT("CancelButton", "Cancel"))
-							.HAlign(HAlign_Center)
-							.OnClicked(this, &SCineAssemblyConfigWindow::OnCancelClicked)
-					]
-			];
-	}
-
-	return SNullWidget::NullWidget;
+			+ SHorizontalBox::Slot()
+				.MinWidth(118.0f)
+				.MaxWidth(118.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("CancelButton", "Cancel"))
+						.HAlign(HAlign_Center)
+						.OnClicked(this, &SCineAssemblyConfigWindow::OnCancelClicked)
+				]
+		];
 }
 
 FReply SCineAssemblyConfigWindow::OnCreateAssetClicked()
 {
-	bShouldCreateNewAsset = true;
+	UCineAssemblyFactory::CreateConfiguredAssembly(CineAssemblyToConfigure, CreateAssetPath);
+
 	RequestDestroyWindow();
 	return FReply::Handled();
 }
 
 FReply SCineAssemblyConfigWindow::OnCancelClicked()
 {
-	bShouldCreateNewAsset = false;
 	RequestDestroyWindow();
 	return FReply::Handled();
 }
 
+void SCineAssemblyEditWidget::Construct(const FArguments& InArgs, UCineAssembly* InAssembly)
+{
+	CineAssembly = InAssembly;
+
+	TabSwitcher = SNew(SWidgetSwitcher)
+		+ SWidgetSwitcher::Slot()
+		[MakeOverviewWidget()]
+
+		+ SWidgetSwitcher::Slot()
+		[ UE::CineAssemblyWidgets::Private::MakeDetailsWidget(InAssembly) ];
+
+	ChildSlot
+		[
+			SNew(SBorder)
+				.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.PanelNoBorder"))
+				.Padding(8.0f)
+				[
+					SNew(SScrollBox)
+					.Orientation(Orient_Vertical)
+
+					+SScrollBox::Slot()
+						.AutoSize()
+						.HAlign(HAlign_Center)
+						.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						[
+							SNew(SSegmentedControl<int32>)
+								.Value(0)
+								.OnValueChanged_Lambda([Switcher = TabSwitcher](int32 NewValue)
+									{
+										Switcher->SetActiveWidgetIndex(NewValue);
+									})
+
+								+ SSegmentedControl<int32>::Slot(0)
+								.Text(LOCTEXT("OverviewTab", "Overview"))
+								.Icon(FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Animation").GetIcon())
+
+								+ SSegmentedControl<int32>::Slot(1)
+								.Text(LOCTEXT("DetailsTab", "Details"))
+								.Icon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Details").GetIcon())
+						]
+
+					+ SScrollBox::Slot()
+						.FillSize(1.0f)
+						.HAlign(HAlign_Fill)
+						[
+							TabSwitcher.ToSharedRef()
+						]
+				]
+		];
+}
+
+TSharedRef<SWidget> SCineAssemblyEditWidget::MakeOverviewWidget()
+{
+	const UCineAssemblySchema* Schema = CineAssembly->GetSchema();
+
+	auto GetVisbility = [Schema]() -> EVisibility
+		{
+			return Schema ? EVisibility::Visible : EVisibility::Collapsed;
+		};
+
+	return SNew(SVerticalBox)
+
+		// TODO: Populate this with an actual preview image sourced from the schema
+		+ SVerticalBox::Slot()
+		.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+		.MinHeight(300.0f)
+		.MaxHeight(300.0f)
+		[
+			SNew(SBorder)
+				.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.Background"))
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(LOCTEXT("PreviewImageText", "PREVIEW IMAGE"))
+				]
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+		[
+			SNew(STextBlock)
+				.AutoWrapText(true)
+				.Text_Lambda([Schema]() -> FText
+					{
+						return Schema ? FText::FromString(Schema->SchemaName) : FText::GetEmpty();
+					})
+				.Visibility_Lambda(GetVisbility)
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("SchemClassName", "Cine Assembly Schema"))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Visibility_Lambda(GetVisbility)
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+		[
+			SNew(STextBlock)
+				.Text_Lambda([Schema]() -> FText
+					{
+						if (Schema)
+						{
+							return !Schema->Description.IsEmpty() ? FText::FromString(Schema->Description) : LOCTEXT("EmptyDescription", "No description");
+						}
+						return FText::GetEmpty();
+					})
+				.Visibility_Lambda(GetVisbility)
+		]
+
+		+ SVerticalBox::Slot()
+		.MinHeight(300.0f)
+		.FillContentHeight(1.0f)
+		[
+			SNew(SBorder)
+				.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.Background"))
+				.Padding(16.0f)
+				[
+					SNew(SMultiLineEditableText)
+						.HintText(LOCTEXT("NoteHintText", "What initial notes do you have about this shot?\nYou can always add more later."))
+						.Text_Lambda([this]()
+							{
+								return FText::FromString(CineAssembly->AssemblyNote);
+							})
+						.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
+							{
+								CineAssembly->Modify();
+								CineAssembly->AssemblyNote = InText.ToString();
+							})
+				]
+		];
+}
 
 #undef LOCTEXT_NAMESPACE

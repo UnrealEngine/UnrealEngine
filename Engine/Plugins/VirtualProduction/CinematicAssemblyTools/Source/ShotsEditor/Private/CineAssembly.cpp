@@ -8,6 +8,7 @@
 #include "CineAssemblyNamingTokens.h"
 #include "HAL/FileManager.h"
 #include "MovieScene.h"
+#include "MovieSceneToolsProjectSettings.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Serialization/JsonReader.h"
@@ -23,6 +24,18 @@ const FName UCineAssembly::AssetRegistryTag_AssemblyType = "AssemblyType";
 UCineAssembly::UCineAssembly()
 {
 	MetadataJsonObject = MakeShared<FJsonObject>();
+}
+
+void UCineAssembly::Initialize()
+{
+	Super::Initialize();
+
+	const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+	const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
+	const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
+	MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
 }
 
 const UCineAssemblySchema* UCineAssembly::GetSchema() const
@@ -51,6 +64,16 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 	}
 
 	BaseSchema = InSchema;
+
+	// Reset the assembly's name based on the schema template
+	if (BaseSchema)
+	{
+		AssemblyName.Template = BaseSchema->DefaultAssemblyName;
+	}
+	else
+	{
+		AssemblyName.Template = TEXT("");
+	}
 
 	// Add all metadata associated with the new schema (initialized to the default values for each field)
 	if (BaseSchema)
@@ -107,28 +130,19 @@ void UCineAssembly::CreateSubAssemblies()
 		return;
 	}
 
-	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-
-	UCineAssemblyNamingTokensContext* NamingTokenContext = NewObject<UCineAssemblyNamingTokensContext>();
-	NamingTokenContext->Assembly = this;
-
-	FNamingTokenFilterArgs FilterArgs;
-	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
-
 	// Get the path where the top-level assembly will be created so we can create other assets relative to it
 	const FAssetData AssemblyAssetData = FAssetData(this);
 	FString PackagePath = AssemblyAssetData.PackagePath.ToString();
 
 	// Remove the default assembly path from the top-level assembly's package path to get back to the "root" path for the schema's folder hierarchy
-	FNamingTokenResultData DefaultAssemblyPathResult = NamingTokensSubsystem->EvaluateTokenString(BaseSchema->DefaultAssemblyPath, FilterArgs, { NamingTokenContext });
-	PackagePath = PackagePath.Replace(*DefaultAssemblyPathResult.EvaluatedText.ToString(), TEXT(""));
+	FString ResolvedDefaultAssemblyPath = UCineAssemblyNamingTokens::GetResolvedText(BaseSchema->DefaultAssemblyPath, this).ToString();
+	PackagePath = PackagePath.Replace(*ResolvedDefaultAssemblyPath, TEXT(""));
 
 	// Create the default folders for this assembly, based on the schema
 	for (FTemplateString& FolderPath : DefaultFolderNames)
 	{
 		// Resolve any tokens found in the name of the SubAssembly before attempting to create it 
-		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(FolderPath.Template, FilterArgs, { NamingTokenContext });
-		FolderPath.Resolved = Result.EvaluatedText;
+		FolderPath.Resolved = UCineAssemblyNamingTokens::GetResolvedText(FolderPath.Template, this);
 
 		if (FolderPath.Resolved.IsEmpty())
 		{
@@ -157,8 +171,7 @@ void UCineAssembly::CreateSubAssemblies()
 	for (FTemplateString& SubAssemblyName : SubAssemblyNames)
 	{
 		// Resolve any tokens found in the name of the SubAssembly before attempting to create it 
-		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(SubAssemblyName.Template, FilterArgs, { NamingTokenContext });
-		SubAssemblyName.Resolved = Result.EvaluatedText;
+		SubAssemblyName.Resolved = UCineAssemblyNamingTokens::GetResolvedText(SubAssemblyName.Template, this);
 
 		const FString SubAssemblyFilename = FPaths::GetBaseFilename(SubAssemblyName.Resolved.ToString());
 
@@ -182,6 +195,8 @@ void UCineAssembly::CreateSubAssemblies()
 		if (SubAssembly)
 		{
 			SubAssembly->Level = Level;
+			SubAssembly->ParentAssembly = this;
+			SubAssembly->Production = Production;
 
 			const TRange<FFrameNumber> PlaybackRange = SubAssembly->GetMovieScene()->GetPlaybackRange();
 			const FFrameNumber StartFrame = PlaybackRange.GetLowerBoundValue();

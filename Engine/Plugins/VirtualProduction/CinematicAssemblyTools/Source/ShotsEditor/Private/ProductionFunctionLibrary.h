@@ -72,7 +72,6 @@ public:
 	static UCineAssembly* CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TMap<FString, FString> Metadata, const FString& Path, const FString& Name, bool bUseDefaultNameFromSchema = true);
 
 private:
-
+	/** Adds the input map of metadata to the input assembly */
 	static void AddMetadataToAssembly(UCineAssembly* Assembly, TMap<FString, FString> Metadata);
-	static void RenameAssembly(UCineAssembly* Assembly);
 };

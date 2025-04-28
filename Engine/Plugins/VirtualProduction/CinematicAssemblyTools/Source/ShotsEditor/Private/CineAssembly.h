@@ -25,6 +25,10 @@ public:
 
 	friend class SCineAssemblyConfigWindow;
 
+	//~ Begin ULevelSquence Interface
+	virtual void Initialize() override;
+	//~ End ULevelSquence Interface
+
 	//~ Begin UObject Interface
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;

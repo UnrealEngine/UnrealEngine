@@ -10,7 +10,6 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "NamingTokensEngineSubsystem.h"
 #include "ProductionSettings.h"
 #include "PropertyCustomizationHelpers.h"
 #include "STemplateStringEditableTextBox.h"
@@ -395,9 +394,7 @@ void FCineAssemblyCustomization::EvaluateTokenStrings()
 
 void FCineAssemblyCustomization::EvaluateTokenString(FTemplateString& TokenString)
 {
-	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-	FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(TokenString.Template, FNamingTokenFilterArgs({ UCineAssemblyNamingTokens::TokenNamespace }));
-	TokenString.Resolved = Result.EvaluatedText;
+	TokenString.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TokenString.Template, CustomizedCineAssembly);
 }
 
 TSharedRef<SWidget> FCineAssemblyCustomization::BuildProductionNameMenu()

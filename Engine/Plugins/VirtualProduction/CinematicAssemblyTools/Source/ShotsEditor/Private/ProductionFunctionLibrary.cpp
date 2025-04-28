@@ -3,13 +3,10 @@
 #include "ProductionFunctionLibrary.h"
 
 #include "Algo/Find.h"
-#include "AssetToolsModule.h"
 #include "CineAssembly.h"
-#include "CineAssemblyNamingTokens.h"
+#include "CineAssemblyFactory.h"
 #include "CineAssemblySchema.h"
-#include "MovieScene.h"
-#include "MovieSceneToolsProjectSettings.h"
-#include "NamingTokensEngineSubsystem.h"
+#include "UObject/Package.h"
 
 const TArray<FCinematicProduction> UProductionFunctionLibrary::GetAllProductions()
 {
@@ -89,52 +86,19 @@ void UProductionFunctionLibrary::RenameProduction(FGuid ProductionID, FString Ne
 
 UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TMap<FString, FString> Metadata, const FString& Path, const FString& Name, bool bUseDefaultNameFromSchema)
 {
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	// We need a valid name for the initial asset creation, even if we are going to rename it later.
-	FString InitialName = Name;
-	if (InitialName.IsEmpty())
-	{
-		InitialName = TEXT("NewCineAssembly");
-	}
-
-	FString UniquePackageName;
-	FString UniqueAssetName;
-	AssetTools.CreateUniqueAssetName(Path / InitialName, TEXT(""), UniquePackageName, UniqueAssetName);
-
-	// Create the new assembly with a unique name. 
-	// No factory is provided, because we need to set the schema and metadata on the Assembly asset first, before we can create any SubAssemblies.
-	UCineAssembly* NewAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), UCineAssembly::StaticClass(), nullptr));
-
-	NewAssembly->Level = Level.ToSoftObjectPath();
+	UCineAssembly* NewAssembly = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient);
 	NewAssembly->SetSchema(Schema);
-
-	// Do the same setup that ULevelSequence assets do when they are created
-	NewAssembly->Initialize();
-
-	const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-
-	FFrameRate TickResolution = NewAssembly->GetMovieScene()->GetTickResolution();
-	NewAssembly->GetMovieScene()->SetPlaybackRange((MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
-
+	NewAssembly->SetLevel(Level);
+	
 	AddMetadataToAssembly(NewAssembly, Metadata);
 
-	if (Schema && bUseDefaultNameFromSchema)
+	if (!Schema || !bUseDefaultNameFromSchema)
 	{
-		NewAssembly->AssemblyName.Template = Schema->DefaultAssemblyName;
-
-		if (!NewAssembly->AssemblyName.Template.IsEmpty())
-		{
-			RenameAssembly(NewAssembly);
-		}
-	}
-	else
-	{
-		NewAssembly->AssemblyName.Template = UniqueAssetName;
-		NewAssembly->AssemblyName.Resolved = FText::FromString(UniqueAssetName);
+		NewAssembly->AssemblyName.Template = Name;
+		NewAssembly->AssemblyName.Resolved = FText::FromString(Name);
 	}
 
-	NewAssembly->CreateSubAssemblies();
+	UCineAssemblyFactory::CreateConfiguredAssembly(NewAssembly, Path);
 
 	return NewAssembly;
 }
@@ -178,59 +142,3 @@ void UProductionFunctionLibrary::AddMetadataToAssembly(UCineAssembly* Assembly, 
 		}
 	}
 }
-
-void UProductionFunctionLibrary::RenameAssembly(UCineAssembly* Assembly)
-{
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	// Add the cine assembly being created to the naming token context
-	UCineAssemblyNamingTokensContext* NamingTokenContext = NewObject<UCineAssemblyNamingTokensContext>();
-	NamingTokenContext->Assembly = Assembly;
-
-	FNamingTokenFilterArgs FilterArgs;
-	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
-
-	// Evaluate the default assembly name to resolve any tokens 
-	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-	FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(Assembly->AssemblyName.Template, FilterArgs, { NamingTokenContext });
-
-	Assembly->AssemblyName.Resolved = Result.EvaluatedText;
-
-	// Resolve the default assembly path from teh schema, which will be added to the new desired package path
-	FString DefaultAssemblyPath;
-	if (const UCineAssemblySchema* Schema = Assembly->GetSchema())
-	{
-		if (!Schema->DefaultAssemblyPath.IsEmpty())
-		{
-			Result = NamingTokensSubsystem->EvaluateTokenString(Schema->DefaultAssemblyPath, FilterArgs, { NamingTokenContext });
-			DefaultAssemblyPath = Result.EvaluatedText.ToString();
-		}
-	}
-
-	// We now need to rename the asset (which was originally created with a default name) to the resolved default assembly name
-	const FSoftObjectPath OldObjectPath = FSoftObjectPath(Assembly);
-
-	// Ensure that the resolved assembly name is actually unique
-	const FString DesiredPackageName = FPaths::GetPath(Assembly->GetPathName()) / DefaultAssemblyPath / Assembly->AssemblyName.Resolved.ToString();
-
-	FString UniquePackageName;
-	FString UniqueAssetName;
-	AssetTools.CreateUniqueAssetName(DesiredPackageName, TEXT(""), UniquePackageName, UniqueAssetName);
-
-	// If we had to add anything to the assembly name to make it unique, update the assembly name template to match
-	if (UniqueAssetName != Assembly->AssemblyName.Resolved.ToString())
-	{
-		Assembly->AssemblyName.Template = UniqueAssetName;
-		Assembly->AssemblyName.Resolved = FText::FromString(UniqueAssetName);
-	}
-
-	const FTopLevelAssetPath NewAssetPath(*UniquePackageName, *UniqueAssetName);
-	const FSoftObjectPath NewObjectPath(NewAssetPath);
-
-	if (OldObjectPath != NewObjectPath)
-	{
-		FAssetRenameData RenameData = FAssetRenameData(OldObjectPath, NewObjectPath);
-		AssetTools.RenameAssets({ RenameData });
-	}
-}
-

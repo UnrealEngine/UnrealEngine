@@ -11,13 +11,6 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Views/STreeView.h"
 
-/** Mode that configures the UI based on the intended user interactions with the Cine Assembly asset */
-enum class ECineAssemblyConfigMode : uint8
-{
-	CreateNew,
-	Edit
-};
-
 /** An entry in the hierarchy tree view */
 struct FHierarchyTreeItem
 {
@@ -52,10 +45,7 @@ public:
 	SLATE_BEGIN_ARGS(SCineAssemblyConfigWindow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UCineAssembly* InCineAssembly, ECineAssemblyConfigMode InConfigMode);
-
-	/** Whether a new asset should be created after closing this window */
-	bool ShouldCreateNewAsset() { return bShouldCreateNewAsset; }
+	void Construct(const FArguments& InArgs, const FString& InCreateAssetPath);
 
 private:
 	/** Creates the panel that displays the available Cine Assembly templates */
@@ -69,9 +59,6 @@ private:
 
 	/** Creates the widget to display for the Overview tab */
 	TSharedRef<SWidget> MakeOverviewWidget();
-
-	/** Creates the widget to display for the Details tab */
-	TSharedRef<SWidget> MakeDetailsWidget();
 
 	/** Creates the widget to display for the Hierarchy tab */
 	TSharedRef<SWidget> MakeHierarchyWidget();
@@ -112,9 +99,6 @@ private:
 	/** Recursively evaluates the tokens in the path of each item in the tree view */
 	void EvaluateHierarchyTokensRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem);
 
-	/** Callback when this window is about to be closed */
-	void OnWindowClosed(const TSharedRef<SWindow>& InWindow);
-
 private:
 	/** Switcher that controls which tab widget is currently visible */
 	TSharedPtr<SWidgetSwitcher> TabSwitcher;
@@ -122,17 +106,14 @@ private:
 	/** Details View displaying the reflected properties of the Cine Assembly being configured */ 
 	TSharedPtr<IDetailsView> DetailsView;
 
-	/** Whether a new asset should be created after closing this window */
-	bool bShouldCreateNewAsset = false;
-
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the Factory */
 	UCineAssembly* CineAssemblyToConfigure = nullptr;
 
 	/** The currently selected schema to use as a base for configuring the new cine assembly */
 	UCineAssemblySchema* SelectedSchema = nullptr;
 
-	/** Mode that configures the UI based on the intended user interactions with the Cine Assembly asset */
-	ECineAssemblyConfigMode Mode = ECineAssemblyConfigMode::CreateNew;
+	/** The root path where the configured assembly will be created */
+	FString CreateAssetPath;
 
 	/** The last time the naming tokens were updated */
 	FDateTime LastTokenUpdateTime;
@@ -145,4 +126,27 @@ private:
 
 	/** A read-only tree view of folders and assets that will be created based on the selected schema */
 	TSharedPtr<STreeView<TSharedPtr<FHierarchyTreeItem>>> HierarchyTreeView;
+};
+
+/** A panel that displays properties of a Cine Assembly asset */
+class SCineAssemblyEditWidget : public SCompoundWidget
+{
+public:
+	SCineAssemblyEditWidget() = default;
+
+	SLATE_BEGIN_ARGS(SCineAssemblyEditWidget) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, UCineAssembly* InAssembly);
+
+private:
+	/** Creates the widget to display for the Overview tab */
+	TSharedRef<SWidget> MakeOverviewWidget();
+
+private:
+	/** Switcher that controls which tab widget is currently visible */
+	TSharedPtr<SWidgetSwitcher> TabSwitcher;
+
+	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the Factory */
+	UCineAssembly* CineAssembly = nullptr;
 };
