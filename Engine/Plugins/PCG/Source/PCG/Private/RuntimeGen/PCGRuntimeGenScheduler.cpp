@@ -20,7 +20,9 @@
 
 #include "DrawDebugHelpers.h"
 #include "Async/ParallelFor.h"
+#include "Engine/LevelStreaming.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
+#include "Streaming/LevelStreamingDelegates.h"
 #include "UObject/UObjectGlobals.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "WorldPartition/WorldPartition.h"
@@ -124,12 +126,16 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGActorAndCo
 	bPoolingWasEnabledLastFrame = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnablePooling.GetValueOnAnyThread();
 	BasePoolSizeLastFrame = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationBasePoolSize.GetValueOnAnyThread();
 	FramesUntilGeneration = PCGRuntimeGenSchedulerHelpers::CVarFramesBeforeFirstGenerate.GetValueOnGameThread();
+
+	FLevelStreamingDelegates::OnLevelStreamingStateChanged.AddRaw(this, &FPCGRuntimeGenScheduler::OnLevelStreamingStateChanged);
 }
 
 FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 {
 	delete GenSourceManager;
 	GenSourceManager = nullptr;
+
+	FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
 }
 
 void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor)
@@ -314,18 +320,22 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 
 	// Prepare streaming queries up front.
 	TArray<FWorldPartitionStreamingQuerySource> StreamingQuerySources;
-	UWorldPartitionSubsystem* WorldPartitionSubsystem = InPCGWorldActor ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(InPCGWorldActor->GetWorld()) : nullptr;
+	StreamingQuerySources.Reserve(1);
+	
+	bool bCheckStreaming = PCGRuntimeGenSchedulerHelpers::CVarCheckWorldStreamedIn.GetValueOnGameThread();
+	const UWorldPartitionSubsystem* WorldPartitionSubsystem = (bCheckStreaming && InPCGWorldActor) ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(InPCGWorldActor->GetWorld()) : nullptr;
 
-	const bool bCheckStreaming = PCGRuntimeGenSchedulerHelpers::CVarCheckWorldStreamedIn.GetValueOnGameThread();
-	if (bCheckStreaming)
+	if (WorldPartitionSubsystem)
 	{
 		FWorldPartitionStreamingQuerySource& QuerySource = StreamingQuerySources.Emplace_GetRef();
 		QuerySource.bSpatialQuery = true;
 		QuerySource.bUseGridLoadingRange = false;
 		QuerySource.bDataLayersOnly = false;
 	}
-
-	CachedStreamingQueryResults.Empty(CachedStreamingQueryResults.Num());
+	else
+	{
+		bCheckStreaming = false;
+	}
 
 	auto IsWorldStreamingComplete = [WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize)
 	{
@@ -1239,6 +1249,15 @@ void FPCGRuntimeGenScheduler::CleanupLocalComponents(const APCGWorldActor* InPCG
 	for (UPCGComponent* OriginalComponent : OriginalComponents)
 	{
 		CleanupRemainingComponents(OriginalComponent);
+	}
+}
+
+void FPCGRuntimeGenScheduler::OnLevelStreamingStateChanged(UWorld* InWorld, const ULevelStreaming* InLevelStreaming, ULevel* InLevelIfLoaded, ELevelStreamingState InPreviousState, ELevelStreamingState InNewState)
+{
+	if (World == InWorld && (InPreviousState == ELevelStreamingState::LoadedVisible || InNewState == ELevelStreamingState::LoadedVisible))
+	{
+		// todo_pcg: Fine-grained invalidation based on bounds overlap tests did not trivially work on first attempt, improve debug tools/vis and retry.
+		CachedStreamingQueryResults.Empty(CachedStreamingQueryResults.Num());
 	}
 }
 

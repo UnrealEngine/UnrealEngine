@@ -14,9 +14,13 @@ class APCGWorldActor;
 class FPCGActorAndComponentMapping;
 class FPCGGenSourceManager;
 class IPCGGenSourceBase;
+class ULevel;
+class ULevelStreaming;
 class UPCGComponent;
 class UPCGSubsystem;
 class UWorld;
+enum class ELevelStreamingState : uint8;
+enum class ELevelStreamingTargetState : uint8;
 
 /** Used to inform what virtual textures to prime and on what grids they need to be present. */
 USTRUCT(BlueprintType)
@@ -133,6 +137,9 @@ protected:
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 private:
+	/** Called on world streaming events. */
+	void OnLevelStreamingStateChanged(UWorld* InWorld, const ULevelStreaming* InLevelStreaming, ULevel* InLevelIfLoaded, ELevelStreamingState InPreviousState, ELevelStreamingState InNewState);
+
 	/** Cleanup a local compnent from the Partition actor. */
 	void CleanupLocalComponent(APCGPartitionActor* PartitionActor, UPCGComponent* LocalComponent);
 
