@@ -991,9 +991,9 @@ void FOXRVisionOSSession::OnBeginRendering_GameThread()
 }
 
 // FOpenXRHMD::OnBeginRendering_RenderThread
-void FOXRVisionOSSession::OnBeginRendering_RenderThread()
+void FOXRVisionOSSession::OnBeginRendering_RenderThread_PreDeviceLocationUpdate()
 {
-	UE_LOG(LogOXRVisionOS, VeryVerbose, TEXT("%s FC_%i SLF_0x%x FOXRVisionOSSession::OnBeginRendering_RenderThread"), VOSThreadString(), PipelinedFrameStateRendering.FrameCounter, PipelinedFrameStateRendering.SwiftFrame);
+	UE_LOG(LogOXRVisionOS, VeryVerbose, TEXT("%s FC_%i SLF_0x%x FOXRVisionOSSession::OnBeginRendering_RenderThread_PreDeviceLocationUpdate"), VOSThreadString(), PipelinedFrameStateRendering.FrameCounter, PipelinedFrameStateRendering.SwiftFrame);
 	
 	WaitUntil();
     StartSubmission();

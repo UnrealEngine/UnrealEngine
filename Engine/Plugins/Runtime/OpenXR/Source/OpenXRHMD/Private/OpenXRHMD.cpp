@@ -3293,7 +3293,12 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FScene
 		// Frame submission is not necessary in a headless session.
 		return;
 	}
-
+	
+	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+	{
+		Module->OnBeginRendering_RenderThread_PreDeviceLocationUpdate(Session, GraphBuilder);
+	}
+	
 	// Snapshot new poses for late update. We either do this here, or queue it from OnBeginRendering_GameThread().
 	// If we do it here, it's guaranteed that all platforms will have late update poses available,
 	// but planar reflections will be rendered with pre-late update poses, causing them to visually lag behind the rest of the scene.

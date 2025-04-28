@@ -382,6 +382,10 @@ public:
 		OnBeginRendering_GameThread(InSession);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+	
+	virtual void OnBeginRendering_RenderThread_PreDeviceLocationUpdate(XrSession InSession, FRDGBuilder& GraphBuilder)
+	{
+	}
 
 	// OpenXRHMD::OnBeginRendering_RenderThread
 	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")

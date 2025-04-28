@@ -122,7 +122,7 @@ public:
 
 	void OnBeginRendering_GameThread();
 
-	void OnBeginRendering_RenderThread();
+	void OnBeginRendering_RenderThread_PreDeviceLocationUpdate();
 
 	void OnBeginFrame_RHIThread(FRHICommandListImmediate* InRHICommandList);
 

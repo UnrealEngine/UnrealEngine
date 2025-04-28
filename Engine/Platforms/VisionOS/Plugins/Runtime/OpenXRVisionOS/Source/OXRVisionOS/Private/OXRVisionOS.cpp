@@ -852,14 +852,14 @@ void FOXRVisionOS::OnBeginRendering_GameThread(XrSession InSession, FSceneViewFa
     Session->OnBeginRendering_GameThread();
 }
 
-void FOXRVisionOS::OnBeginRendering_RenderThread(XrSession InSession, FRDGBuilder& GraphBuilder)
+void FOXRVisionOS::OnBeginRendering_RenderThread_PreDeviceLocationUpdate(XrSession InSession, FRDGBuilder& GraphBuilder)
 {
 	if (!FOXRVisionOSInstance::CheckSession(InSession))
 	{
 		return;
 	}
 	FOXRVisionOSSession* Session = (FOXRVisionOSSession*)InSession;
-	Session->OnBeginRendering_RenderThread();
+	Session->OnBeginRendering_RenderThread_PreDeviceLocationUpdate();
 }
 
 FOXRVisionOS* FOXRVisionOS::Get()

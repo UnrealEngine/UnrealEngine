@@ -61,7 +61,7 @@ public:
 	virtual class FOpenXRRenderBridge* GetCustomRenderBridge(XrInstance InInstance) override;
 	virtual bool RequiresRHIContext() const override { return true; }
     virtual void OnBeginRendering_GameThread(XrSession InSession, FSceneViewFamily& InViewFamily, TArrayView<const uint32> VisibleLayers) override;
-	virtual void OnBeginRendering_RenderThread(XrSession InSession, FRDGBuilder& GraphBuilder) override;
+	virtual void OnBeginRendering_RenderThread_PreDeviceLocationUpdate(XrSession InSession, FRDGBuilder& GraphBuilder) override;
 
 	/************************************************************************/
 	/* FOXRVisionOS                                                             */
