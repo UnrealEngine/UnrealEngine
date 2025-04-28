@@ -972,12 +972,15 @@ namespace Metasound::Editor
 					case ERegistrationAssetContext::Removing:
 					case ERegistrationAssetContext::Renaming:
 					{
-						UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-						if (AssetEditorSubsystem)
+						if (GIsEditor)
 						{
-							// Close the editors so the internal reference to the builder doesn't suddenly 
-							// upon GC enter an invalid state (pointing to a null MetaSound asset)
-							AssetEditorSubsystem->CloseAllEditorsForAsset(&InMetaSound);
+							UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+							if (AssetEditorSubsystem)
+							{
+								// Close the editors so the internal reference to the builder doesn't suddenly 
+								// upon GC enter an invalid state (pointing to a null MetaSound asset)
+								AssetEditorSubsystem->CloseAllEditorsForAsset(&InMetaSound);
+							}
 						}
 						break;
 					}
