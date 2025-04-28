@@ -723,6 +723,8 @@ FDataflowMathClampNode::FDataflowMathClampNode(const UE::Dataflow::FNodeParamete
 	: FDataflowMathOneInputOperatorNode(InParam, InGuid)
 {
 	RegisterInputsAndOutputs();
+	RegisterInputConnection(&Min);
+	RegisterInputConnection(&Max);
 	Min.Value = 0.0;
 	Max.Value = 1.0;
 }

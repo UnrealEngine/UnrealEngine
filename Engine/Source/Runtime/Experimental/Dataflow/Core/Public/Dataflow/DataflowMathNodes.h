@@ -503,10 +503,10 @@ struct FDataflowMathClampNode : public FDataflowMathOneInputOperatorNode
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMathClampNode, "Clamp", DATAFLOW_MATH_NODES_CATEGORY, "")
 
-	UPROPERTY(meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = "Clamp", meta = (DataflowInput))
 	FDataflowNumericTypes Min;
 
-	UPROPERTY(meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = "Clamp", meta = (DataflowInput))
 	FDataflowNumericTypes Max;
 
 public:
