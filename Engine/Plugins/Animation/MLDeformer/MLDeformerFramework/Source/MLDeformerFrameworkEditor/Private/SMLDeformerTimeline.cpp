@@ -2005,7 +2005,7 @@ namespace UE::MLDeformer
 				{
 					EditorModel->GetEditor()->UpdateTimeSliderRange();					
 				}
-				EditorModel->TriggerInputAssetChanged();
+				EditorModel->RequestTriggerInputAssetsChangedNextTick();
 			}
 		}
 	}

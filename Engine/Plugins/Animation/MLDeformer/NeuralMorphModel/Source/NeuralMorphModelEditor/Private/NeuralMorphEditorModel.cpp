@@ -22,7 +22,6 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "ReferenceSkeleton.h"
-#include "Widgets/SBoxPanel.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "SNeuralMorphBoneGroupsWidget.h"
 #include "SNeuralMorphCurveGroupsWidget.h"
@@ -44,6 +43,8 @@ namespace UE::NeuralMorphModel
 		UNeuralMorphInputInfo* NeuralInputInfo = Cast<UNeuralMorphInputInfo>(GetEditorInputInfo());
 		if (NeuralInputInfo)
 		{
+			RemoveNonExistingMaskInfos();
+			UpdateEditorInputInfo();
 			BuildMaskBuffer(NeuralInputInfo->GetInputItemMaskBuffer());
 		}
 	}
@@ -132,16 +133,7 @@ namespace UE::NeuralMorphModel
 	void FNeuralMorphEditorModel::Init(const InitSettings& Settings)
 	{
 		FMLDeformerMorphModelEditorModel::Init(Settings);
-
-		UNeuralMorphModel* NeuralModel = GetNeuralMorphModel();
-
-		check(NeuralModel->SupportsGlobalModeOnly() ? NeuralModel->Mode == ENeuralMorphMode::Global : true);
-
 		RemoveNonExistingMaskInfos();
-		if (NeuralModel->GetModelMode() == ENeuralMorphMode::Local)
-		{
-			RebuildEditorMaskInfo();
-		}
 	}
 
 	ETrainingResult FNeuralMorphEditorModel::Train()
@@ -197,7 +189,6 @@ namespace UE::NeuralMorphModel
 			return;
 		}
 
-		const USkeleton* Skeleton = Model->GetSkeletalMesh() ? Model->GetSkeletalMesh()->GetSkeleton() : nullptr;
 		const USkeletalMesh* SkeletalMesh = Model->GetSkeletalMesh();
 
 		// Handle bones.
@@ -245,7 +236,6 @@ namespace UE::NeuralMorphModel
 		if (SkeletalMesh)
 		{
 			const TArray<FNeuralMorphCurveGroup>& ModelCurveGroups = NeuralMorphModel->GetCurveGroups();
-			const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
 			for (int32 CurveGroupIndex = 0; CurveGroupIndex < ModelCurveGroups.Num(); ++CurveGroupIndex)
 			{				
 				const FNeuralMorphCurveGroup& CurveGroup = ModelCurveGroups[CurveGroupIndex];
@@ -281,7 +271,7 @@ namespace UE::NeuralMorphModel
 		}
 
 		RemoveNonExistingMaskInfos();
-		BuildMaskBuffer(NeuralInputInfo->GetInputItemMaskBuffer());
+		//BuildMaskBuffer(NeuralInputInfo->GetInputItemMaskBuffer());
 	}
 
 	void FNeuralMorphEditorModel::UpdateIsReadyForTrainingState()
@@ -342,12 +332,11 @@ namespace UE::NeuralMorphModel
 		{
 			return;
 		}
-
+		
 		const int32 NumBaseMeshVerts = Model->GetNumBaseMeshVerts();
 
 		USkeletalMesh* SkeletalMesh = Model->GetSkeletalMesh();	
 		UNeuralMorphInputInfo* NeuralMorphInputInfo = Cast<UNeuralMorphInputInfo>(GetEditorInputInfo());
-		const FReferenceSkeleton& RefSkel = SkeletalMesh->GetRefSkeleton();
 		const TArray<FName>& BoneNames = NeuralMorphInputInfo->GetBoneNames();
 
 		// Calculate the number of flo =ats we need to store all the masks.
@@ -356,7 +345,7 @@ namespace UE::NeuralMorphModel
 		const int32 NumBoneGroups = NeuralMorphInputInfo->GetBoneGroups().Num();
 		const int32 NumCurveGroups = NeuralMorphInputInfo->GetCurveGroups().Num();
 		const int32 NumFloats = (NumBones + NumCurves + NumBoneGroups + NumCurveGroups) * NumBaseMeshVerts;
-		const int32 HierarchyDepth = 1;	// Default hierarchy depth in case we have no mask for specific bones yet.
+		constexpr int32 HierarchyDepth = 1;	// Default hierarchy depth in case we have no mask for specific bones yet.
 
 		// Init the mask to all zeros.
 		OutMaskBuffer.SetNumZeroed(NumFloats);
@@ -484,7 +473,7 @@ namespace UE::NeuralMorphModel
 	{
 		check(UNeuralMorphEditorProjectSettings::Get());
 
-		// Get the twist substring from the per project configuration.
+		// Get the twist substring from the per-project configuration.
 		// If we have an empty string, just skip the whole twist bone handling.
 		const FString& TwistSubString = UNeuralMorphEditorProjectSettings::Get()->TwistBoneFilter;
 		if (TwistSubString.IsEmpty())
@@ -518,7 +507,6 @@ namespace UE::NeuralMorphModel
 		UNeuralMorphInputInfo* NeuralMorphInputInfo = Cast<UNeuralMorphInputInfo>(GetEditorInputInfo());
 		const FReferenceSkeleton& RefSkel = SkeletalMesh->GetRefSkeleton();
 		const TArray<FName>& BoneNames = NeuralMorphInputInfo->GetBoneNames();
-		const int32 NumBones = NeuralMorphInputInfo->GetNumBones();
 
 		// Make sure we have a valid bone name.
 		const FName BoneName = BoneNames[InputInfoBoneIndex];
@@ -559,9 +547,7 @@ namespace UE::NeuralMorphModel
 	{
 		UNeuralMorphModel* NeuralMorphModel = GetNeuralMorphModel();
 		USkeletalMesh* SkeletalMesh = Model->GetSkeletalMesh();	
-		UNeuralMorphInputInfo* NeuralMorphInputInfo = Cast<UNeuralMorphInputInfo>(GetEditorInputInfo());
 		const FReferenceSkeleton& RefSkel = SkeletalMesh->GetRefSkeleton();
-		const TArray<FName>& BoneNames = NeuralMorphInputInfo->GetBoneNames();
 
 		// For all bones.
 		TArray<int32> BonesAdded;
@@ -610,7 +596,6 @@ namespace UE::NeuralMorphModel
 		ResetBoneMaskInfos();
 
 		// Generate a bone mask info for each bone.
-		UNeuralMorphModel* NeuralMorphModel = GetNeuralMorphModel();
 		UNeuralMorphInputInfo* NeuralMorphInputInfo = Cast<UNeuralMorphInputInfo>(GetEditorInputInfo());
 		const int32 NumBones = NeuralMorphInputInfo->GetNumBones();
 		for (int32 Index = 0; Index < NumBones; ++Index)
@@ -626,7 +611,6 @@ namespace UE::NeuralMorphModel
 		ResetBoneGroupMaskInfos();
 
 		// Generate a mask info for each group.
-		UNeuralMorphModel* NeuralMorphModel = GetNeuralMorphModel();
 		UNeuralMorphInputInfo* NeuralMorphInputInfo = Cast<UNeuralMorphInputInfo>(GetEditorInputInfo());
 		const int32 NumBoneGroups = NeuralMorphInputInfo->GetBoneGroups().Num();	
 		for (int32 Index = 0; Index < NumBoneGroups; ++Index)
@@ -703,7 +687,6 @@ namespace UE::NeuralMorphModel
 			return;
 		}
 
-		UMLDeformerMorphModelVizSettings* VizSettings = Cast<UMLDeformerMorphModelVizSettings>(Model->GetVizSettings());
 		const int32 NumVerts = Model->GetNumBaseMeshVerts();
 		const TArray<FVector3f>& UnskinnedPositions = Sampler->GetUnskinnedVertexPositions();
 		if (MaskVizItemIndex == INDEX_NONE ||
@@ -713,7 +696,6 @@ namespace UE::NeuralMorphModel
 			return;
 		}
 
-		UMLDeformerMorphModel* MorphModel = GetMorphModel();
 		UNeuralMorphInputInfo* InputInfo = Cast<UNeuralMorphInputInfo>(GetEditorInputInfo());
 		const int32 NumMaskItems = InputInfo->GetBoneNames().Num() + InputInfo->GetCurveNames().Num() + InputInfo->GetBoneGroups().Num() + InputInfo->GetCurveGroups().Num();
 		const int32 FinalMaskItemIndex = FMath::Clamp<int32>(MaskItemIndex, 0, NumMaskItems - 1);

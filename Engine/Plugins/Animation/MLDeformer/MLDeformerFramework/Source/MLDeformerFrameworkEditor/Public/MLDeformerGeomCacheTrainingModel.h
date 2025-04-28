@@ -23,6 +23,12 @@ public:
 	virtual bool SampleNextFrame() override;
 	// ~END UMLDeformerTrainingModel overrides;
 
+	/**
+	 * Sample all input frames.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ML Deformer Training")
+	bool GenerateBasicInputsAndOutputBuffers(const FString& InputsFilePath, const FString& OutputsFilePath);
+
 protected:
 	/**
 	 * Find the next input animation to sample from.

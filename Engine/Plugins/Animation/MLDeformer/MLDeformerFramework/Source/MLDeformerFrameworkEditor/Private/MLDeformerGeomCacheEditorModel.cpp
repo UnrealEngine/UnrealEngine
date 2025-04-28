@@ -113,13 +113,13 @@ namespace UE::MLDeformer
 	void FMLDeformerGeomCacheEditorModel::UpdateIsReadyForTrainingState()
 	{
 		bIsReadyForTraining = false;
-
+		
 		// Do some basic checks first, like if there is a skeletal mesh, ground truth, anim sequence, and if there are frames.
 		if (!IsEditorReadyForTrainingBasicChecks())
 		{
 			return;
 		}
-
+	
 		// Now make sure the geom caches have no errors.
 		UMLDeformerGeomCacheModel* GeomCacheModel = GetGeomCacheModel();
 		USkeletalMesh* SkeletalMesh = GeomCacheModel->GetSkeletalMesh();

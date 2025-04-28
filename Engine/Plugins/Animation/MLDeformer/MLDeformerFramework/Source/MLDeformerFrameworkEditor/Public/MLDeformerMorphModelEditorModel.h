@@ -334,6 +334,11 @@ namespace UE::MLDeformer
 		 */
 		TArray<float> CalcGlobalMaskWeights(const TArray<int32>& VertexMap, const FColorVertexBuffer& ColorBuffer, EMLDeformerMaskChannel MaskChannel, bool bInvertMaskChannel) const;
 
+		/**
+		 * Tell the editor model that we should update the mask buffer on the next Tick call.
+		 */
+		void SetNeedsRebuildMaskBuffer() { bNeedsRebuildMaskInfo = true; }
+
 	protected:
 		/**
 		 * The entire set of morph target deltas, 3 per vertex, for each morph target, as one flattened buffer.
@@ -346,5 +351,8 @@ namespace UE::MLDeformer
 
 		/** The backup of the input item mask buffer. This contains all the bone and bone group masks. */
 		TArray<float> InputItemMaskBufferBackup;
+
+		/** Indicates whether we need to rebuild the mask buffer next Tick or not. */
+		bool bNeedsRebuildMaskInfo = false;
 	};
 }	// namespace UE::MLDeformer

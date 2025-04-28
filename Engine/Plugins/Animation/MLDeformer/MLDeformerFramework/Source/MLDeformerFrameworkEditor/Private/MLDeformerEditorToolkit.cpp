@@ -886,7 +886,6 @@ namespace UE::MLDeformer
 			{
 				GetVizSettingsDetailsView()->SetObject(nullptr, true);
 			}
-			ActiveModel->TriggerInputAssetChanged(false);
 			ActiveModel->CreateHeatMapAssets();
 			ActiveModel->SetHeatMapMaterialEnabled(ActiveModel->GetModel()->GetVizSettings()->GetShowHeatMap());
 			ActiveModel->SetResamplingInputOutputsNeeded(true);
@@ -1234,7 +1233,7 @@ namespace UE::MLDeformer
 		if (ActiveModel.IsValid())
 		{
 			ActiveModel->UpdateLabels();
-			ActiveModel->TriggerInputAssetChanged(false);
+			ActiveModel->RequestTriggerInputAssetsChangedNextTick();
 		}
 	}
 

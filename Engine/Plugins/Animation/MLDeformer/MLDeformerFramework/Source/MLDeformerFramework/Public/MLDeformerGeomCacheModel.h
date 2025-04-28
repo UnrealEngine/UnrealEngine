@@ -19,7 +19,7 @@ class UMLDeformerAsset;
 class UMLDeformerGeomCacheVizSettings;
 
 /**
- * A ML Deformer model that has a geometry cache as target mesh.
+ * An ML Deformer model that has a geometry cache as target mesh.
  * Use this in combination with UMLDeformerGeomCacheVizSettings, FMLDeformerGeomCacheEditorModel, FMLDeformerGeomCacheVizSettingsDetails and FMLDeformerGeomCacheModelDetails.
  */
 UCLASS(MinimalAPI)

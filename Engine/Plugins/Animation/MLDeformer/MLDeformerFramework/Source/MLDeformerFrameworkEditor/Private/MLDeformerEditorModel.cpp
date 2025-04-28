@@ -145,6 +145,7 @@ namespace UE::MLDeformer
 
 		UpdateLODMappings();
 		UpdateTrainingDeviceList();
+		UpdateEditorInputInfo();
 	}
 
 	void FMLDeformerEditorModel::UpdateVertexAttributeNames()
@@ -988,13 +989,17 @@ namespace UE::MLDeformer
 	{
 		CurrentTrainingFrame = -1;
 		UpdateTimelineTrainingAnimList();
+
 		Editor->UpdateTimeSliderRange();
 		Model->UpdateCachedNumVertices();
+
 		UpdateActorVisibility();
 		UpdateNumTrainingFrames();
 		UpdateDeformerGraph();
 		RefreshMLDeformerComponents();
+		
 		CreateSamplers();
+		UpdateEditorInputInfo();
 		UpdateIsReadyForTrainingState();
 
 		const int32 TrainingFrame = Model->GetVizSettings()->GetTrainingFrameNumber();
@@ -1003,7 +1008,6 @@ namespace UE::MLDeformer
 		const int32 TestFrame = Model->GetVizSettings()->GetTestingFrameNumber();
 		SetTestFrame(TestFrame, false);
 
-		UpdateEditorInputInfo();
 		CheckTrainingDataFrameChanged();
 	}
 
@@ -1191,7 +1195,7 @@ namespace UE::MLDeformer
 			SetResamplingInputOutputsNeeded(true);
 			Model->InitVertexMap();
 			Model->InitGPUData();
-			UpdateDeformerGraph();
+			SampleDeltas();
 			if (GetEditor())
 			{
 				GetEditor()->ZoomOnActors();
@@ -1265,7 +1269,6 @@ namespace UE::MLDeformer
 		}
 		else if (Property->GetFName() == UMLDeformerModel::GetMaxTrainingFramesPropertyName())
 		{
-			TriggerInputAssetChanged();
 			SetResamplingInputOutputsNeeded(true);
 		}
 		else
@@ -2374,12 +2377,10 @@ namespace UE::MLDeformer
 			Model->GetSkeletalMesh() == nullptr ||
 			GetNumTrainingFrames() == 0)
 		{
-			UpdateEditorInputInfo();
 			return false;
 		}
 
 		// Make sure we have inputs.
-		UpdateEditorInputInfo();
 		if (GetEditorInputInfo()->IsEmpty())
 		{
 			return false;
@@ -2412,7 +2413,7 @@ namespace UE::MLDeformer
 		OnInputAssetsChanged();
 		OnPostInputAssetChanged();
 		UpdateMemoryUsage();
-
+		
 		if (Editor->GetModelDetailsView())
 		{
 			Editor->GetModelDetailsView()->ForceRefresh();
@@ -2542,7 +2543,7 @@ namespace UE::MLDeformer
 		check(!Model->GetVertexMap().IsEmpty());
 
 		FScopedSlowTask Task(NumMorphTargets, LOCTEXT("CreateEngineMorphTargetProgress", "Creating morph targets"));
-		Task.MakeDialog(false);	
+		Task.MakeDialogDelayed(2.0f, false);	
 
 		USkeletalMesh* SkelMesh = Model->GetSkeletalMesh();
 		FSkeletalMeshRenderData* RenderData = SkelMesh->GetResourceForRendering();
@@ -2656,7 +2657,7 @@ namespace UE::MLDeformer
 	void FMLDeformerEditorModel::CompressEngineMorphTargets(FMorphTargetVertexInfoBuffers& OutMorphBuffers, const TArray<UMorphTarget*>& MorphTargets, int32 LOD, float MorphErrorTolerance)
 	{
 		FScopedSlowTask Task(2, LOCTEXT("CompressEngineMorphTargetProgress", "Compressing morph targets"));
-		Task.MakeDialog(false);	
+		Task.MakeDialogDelayed(2.0f, false);	
 
 		USkeletalMesh* SkelMesh = Model->GetSkeletalMesh();
 		FSkeletalMeshRenderData* RenderData = SkelMesh->GetResourceForRendering();

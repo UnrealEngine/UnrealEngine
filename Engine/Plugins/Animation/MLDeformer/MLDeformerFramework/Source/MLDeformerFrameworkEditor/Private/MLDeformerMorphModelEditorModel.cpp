@@ -2,18 +2,14 @@
 
 #include "MLDeformerMorphModelEditorModel.h"
 #include "MLDeformerMorphModel.h"
-#include "MLDeformerMorphModelInputInfo.h"
 #include "MLDeformerMorphModelVizSettings.h"
 #include "MLDeformerMorphModelInstance.h"
-#include "MLDeformerGeomCacheActor.h"
 #include "MLDeformerEditorToolkit.h"
 #include "MLDeformerEditorStyle.h"
 #include "MLDeformerInputInfo.h"
 #include "MLDeformerComponent.h"
 #include "MLDeformerGeomCacheHelpers.h"
 #include "Components/ExternalMorphSet.h"
-#include "GeometryCache.h"
-#include "GeometryCacheComponent.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Animation/MorphTarget.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -23,6 +19,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "BoneWeights.h"
 #include "MeshAttributeArray.h"
+#include "MeshAttributes.h"
 #include "Async/ParallelFor.h"
 
 #define LOCTEXT_NAMESPACE "MLDeformerMorphModelEditorModel"
@@ -172,7 +169,7 @@ namespace UE::MLDeformer
 
 			// First calculate the mean.
 			float Mean = 0.0f;
-			for (float Value : Values)
+			for (const float Value : Values)
 			{
 				Mean += Value;
 			}
@@ -180,7 +177,7 @@ namespace UE::MLDeformer
 
 			// Now calculate the standard deviation.
 			float Sum = 0.0f;
-			for (float Value : Values)
+			for (const float Value : Values)
 			{
 				Sum += FMath::Square(Value - Mean);
 			}
@@ -323,11 +320,9 @@ namespace UE::MLDeformer
 		FSkeletalMeshRenderData* RenderData = SkelMesh->GetResourceForRendering();
 		check(RenderData);
 		check(!RenderData->LODRenderData.IsEmpty());
-		const int32 NumRenderVertices = RenderData->LODRenderData[LOD].GetNumVertices();
 		const FColorVertexBuffer& ColorBuffer = RenderData->LODRenderData[LOD].StaticVertexBuffers.ColorVertexBuffer;
-
 		const TArray<int32>& VertexMap = Model->GetVertexMap();
-		TArray<float> GlobalMaskWeights = CalcGlobalMaskWeights(VertexMap, ColorBuffer, EMLDeformerMaskChannel::Disabled, false);
+		const TArray<float> GlobalMaskWeights = CalcGlobalMaskWeights(VertexMap, ColorBuffer, EMLDeformerMaskChannel::Disabled, false);
 
 		CalcMorphTargetNormals(
 			LOD,
@@ -552,8 +547,8 @@ namespace UE::MLDeformer
 		EMLDeformerMaskChannel MaskChannel,
 		bool bInvertMaskChannel)
 	{
-		FMLDeformerSampler* Sampler = GetSamplerForActiveAnim();
 		// In case when ActiveTrainingInputAnimIndex == INDEX_NONE but we have a sampler (e.g. testing), use that.
+		FMLDeformerSampler* Sampler = GetSamplerForActiveAnim();
 		if (Sampler == nullptr)
 		{
 			Sampler = GetSamplerForTrainingAnim(0);
@@ -580,8 +575,8 @@ namespace UE::MLDeformer
 		check((Deltas.Num() / NumMorphTargets) == NumBaseMeshVerts);
 		check(!Model->GetVertexMap().IsEmpty());
 
-		FScopedSlowTask Task(NumMorphTargets, LOCTEXT("CreateMorphTargetProgress", "Creating morph targets"));
-		Task.MakeDialog(false);
+		FScopedSlowTask Task(1.0f, LOCTEXT("CreateMorphTargetProgress", "Creating morph targets"));
+		Task.MakeDialogDelayed(2.0f, false);
 
 		USkeletalMesh* SkelMesh = Model->GetSkeletalMesh();
 		FSkeletalMeshRenderData* RenderData = SkelMesh->GetResourceForRendering();
@@ -599,21 +594,9 @@ namespace UE::MLDeformer
 		// Precalc an array that maps imported vertices to a render vertex.
 		TArray<int32> ImportedVertexToRenderVertexMapping;
 		ImportedVertexToRenderVertexMapping.SetNumUninitialized(NumBaseMeshVerts);
-		const int32 BatchSize = 500;
-		const int32 NumBatches = (NumBaseMeshVerts / BatchSize) + 1;
-		ParallelFor(NumBatches, [&](int32 BatchIndex)
+		ParallelFor(TEXT("CreateMorphTargets_BuildMapping"), NumBaseMeshVerts, 5, [&](int32 VertexIndex)
 		{
-			const int32 StartVertex = BatchIndex * BatchSize;
-			if (StartVertex >= NumBaseMeshVerts)
-			{
-				return;
-			}
-
-			const int32 NumVertsInBatch = (StartVertex + BatchSize) < NumBaseMeshVerts ? BatchSize : FMath::Max(NumBaseMeshVerts - StartVertex, 0);
-			for (int32 VertexIndex = StartVertex; VertexIndex < StartVertex + NumVertsInBatch; ++VertexIndex)
-			{
-				ImportedVertexToRenderVertexMapping[VertexIndex] = VertexMap.Find(VertexIndex);
-			}
+			ImportedVertexToRenderVertexMapping[VertexIndex] = VertexMap.Find(VertexIndex);
 		});
 
 		TArray<FVector3f> BaseNormals;
@@ -626,21 +609,26 @@ namespace UE::MLDeformer
 		const TArray<float> GlobalMaskWeights = CalcGlobalMaskWeights(VertexMap, ColorBuffer, MaskChannel, bInvertMaskChannel);
 
 		// Initialize an engine morph target for each model morph target.
-		bool bHasOnlyEmptyMorphs = true;
 		UE_LOG(LogMLDeformer, Display, TEXT("Initializing %d engine morph targets of %d vertices each"), NumMorphTargets, Deltas.Num() / NumMorphTargets);
-		TArray<FVector3f> DeltaNormals;
+
 		for (int32 MorphTargetIndex = 0; MorphTargetIndex < NumMorphTargets; ++MorphTargetIndex)
 		{
+			const FName MorphName = *FString::Printf(TEXT("%s%.3d"), *NamePrefix, MorphTargetIndex);
+			UMorphTarget* MorphTarget = NewObject<UMorphTarget>(SkelMesh, MorphName);
+			MorphTarget->BaseSkelMesh = SkelMesh;
+			OutMorphTargets.Add(MorphTarget);
+		}
+		
+		ParallelFor(NumMorphTargets, [&](int32 MorphTargetIndex)
+		{
+			TArray<FVector3f> DeltaNormals;
 			if (bIncludeNormals)
 			{
 				CalcMorphTargetNormals(LOD, SkelMesh, MorphTargetIndex, Deltas, BaseVertexPositions, BaseNormals, ImportedVertexToRenderVertexMapping, 
 					ColorBuffer, MaskChannel, bInvertMaskChannel, GlobalMaskWeights, DeltaNormals);
 			}
 
-			const FName MorphName = *FString::Printf(TEXT("%s%.3d"), *NamePrefix, MorphTargetIndex);
-			UMorphTarget* MorphTarget = NewObject<UMorphTarget>(SkelMesh, MorphName);
-			MorphTarget->BaseSkelMesh = SkelMesh;
-			OutMorphTargets.Add(MorphTarget);
+			UMorphTarget* MorphTarget = OutMorphTargets[MorphTargetIndex];
 
 			// Create a new LOD model for this morph.
 			TArray<FMorphTargetLODModel>& MorphLODs = MorphTarget->GetMorphLODModels();
@@ -658,6 +646,7 @@ namespace UE::MLDeformer
 
 			// Init deltas for this morph target.
 			MorphLODModel.Vertices.Reserve(NumRenderVertices);
+			TSet<int32> SectionIndices;
 			for (int32 VertexIndex = 0; VertexIndex < NumRenderVertices; ++VertexIndex)
 			{
 				const int32 ImportedVertexNumber = VertexMap[VertexIndex];
@@ -683,24 +672,39 @@ namespace UE::MLDeformer
 						RenderData->LODRenderData[0].GetSectionFromVertexIndex(VertexIndex, RenderSection, TempVertexIndex);
 						if (RenderSection != INDEX_NONE)
 						{
-							MorphLODModel.SectionIndices.AddUnique(RenderSection);
+							SectionIndices.Add(RenderSection);
 						}
 					}
 				}
-			}	// for all morph targets
+			}	// for all render vertices
+			
+			// Add all unique section indices.
+			for (int32 SectionIndex : SectionIndices)
+			{
+				MorphLODModel.SectionIndices.Add(SectionIndex);
+			}
 
 			MorphLODModel.Vertices.Shrink();
-			bHasOnlyEmptyMorphs &= MorphLODModel.Vertices.IsEmpty();
-			Task.EnterProgressFrame();
-		} // For all morph targets.
+		}); // For all morph targets.
+
+		bool bHasOnlyEmptyMorphs = true;
+		for (int32 MorphTargetIndex = 0; MorphTargetIndex < NumMorphTargets; ++MorphTargetIndex)
+		{
+			if (!OutMorphTargets[MorphTargetIndex]->GetMorphLODModels()[0].Vertices.IsEmpty())
+			{
+				bHasOnlyEmptyMorphs = false;
+				break;
+			}
+		}
 
 		GetMorphModel()->SetHasOnlyEmptyMorphs(bHasOnlyEmptyMorphs);
+		Task.TickProgress();
 	}
 
 	void FMLDeformerMorphModelEditorModel::CompressMorphTargets(FMorphTargetVertexInfoBuffers& OutMorphBuffers, const TArray<UMorphTarget*>& MorphTargets, int32 LOD, float MorphErrorTolerance)
 	{
 		FScopedSlowTask Task(1, LOCTEXT("CompressMorphTargetsProgress", "Compressing morph targets"));
-		Task.MakeDialog(false);	
+		Task.MakeDialogDelayed(2.0f, false);	
 
 		USkeletalMesh* SkelMesh = Model->GetSkeletalMesh();
 		FSkeletalMeshRenderData* RenderData = SkelMesh->GetResourceForRendering();
@@ -714,7 +718,7 @@ namespace UE::MLDeformer
 			ReleaseResourceAndFlush(&OutMorphBuffers);
 		}
 
-		// Don't empty the array of morph target data when we init the RHI buffers, as we need them to serialize later on.
+		// Don't empty the array of morph target data when we initialize the RHI buffers, as we need them to serialize later on.
 		OutMorphBuffers = FMorphTargetVertexInfoBuffers();
 		OutMorphBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
 
@@ -767,10 +771,9 @@ namespace UE::MLDeformer
 				const int32 DeltaArrayOffset = NumVerts * FinalMorphTargetIndex + VertexIndex;
 				const FVector3f RawDelta(MorphDeltas[DeltaArrayOffset]);
 				const float MorphMaskValue = MorphMask.IsEmpty() ? 1.0f : MorphMask[VertexIndex];
-				const float VertexWeight = 1.0f;
 				FVector3f ScaledDelta;
 				FVector3f ScaledDeltaNormal;
-				if (ProcessVertexDelta(ScaledDelta, ScaledDeltaNormal, RawDelta, FVector3f::ZeroVector, DeltaThreshold, MorphMaskValue, VertexWeight))
+				if (ProcessVertexDelta(ScaledDelta, ScaledDeltaNormal, RawDelta, FVector3f::ZeroVector, DeltaThreshold, MorphMaskValue, 1.0f))
 				{
 					PDI->DrawPoint(StartPoint, IncludedColor, 1.0f, 0);
 					PDI->DrawLine(StartPoint, StartPoint + FVector(ScaledDelta), IncludedColor, 0);
@@ -791,16 +794,15 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		// Zero out small deltas.
 		TArray<FVector3f> MorphTargetDeltas = Deltas;
 		ZeroDeltasByLengthThreshold(MorphTargetDeltas, MorphModel->GetMorphDeltaZeroThreshold());
 
 		// Turn the delta buffer into a set of engine morph targets.
-		const int32 LODZero = 0;
+		constexpr int32 LODZero = 0;
 		const bool bIncludeNormals = MorphModel->GetIncludeMorphTargetNormals();
 		const EMLDeformerMaskChannel MaskChannel = MorphModel->GetMaskChannel();
 		const bool bInvertMaskChannel = MorphModel->GetInvertMaskChannel();
-
+	
 		// Create the engine morph targets.
 		TArray<UMorphTarget*> MorphTargets;
 		CreateMorphTargets(
@@ -818,7 +820,7 @@ namespace UE::MLDeformer
 
 		// Transfer morphs to the LOD levels.
 		TransferMorphTargets(MorphTargets);
-
+	
 		// Resize to the new desired size.
 		MorphModel->ClearMorphTargetSets();
 		const int32 NumLODs = !MorphTargets.IsEmpty() ? MorphTargets[0]->GetMorphLODModels().Num() : 0;
@@ -871,7 +873,7 @@ namespace UE::MLDeformer
 		const int32 NumLODs = FMath::Min(SkelMesh->GetLODNum(), MaxLodWithMorphs);
 		const int32 NumTaskItems = 1 + (NumLODs - 1) * MorphTargetsLODZero.Num();	// +1 because we see preparing the lookup tables as one task item as well.
 		FScopedSlowTask Task(NumTaskItems, LOCTEXT("TransferMorphTargetProgress", "Generating morph target LODs"));
-		Task.MakeDialog(false);	
+		Task.MakeDialogDelayed(2.0f, false);	
 
 		const double StartTime = FPlatformTime::Seconds();
 
@@ -880,8 +882,6 @@ namespace UE::MLDeformer
 
 		// Build a mapping table to eliminate linear searches.
 		// For every morph target build a map that maps a render vertex to a morph target vertex.
-		const FSkeletalMeshLODModel& LODModelZero = SkelMesh->GetImportedModel()->LODModels[0];
-		const int32 NumRenderVerticesLODZero = LODModelZero.NumVertices;
 		TArray<TMap<int32, int32>> RenderVertexToMorphVertexLodZero;
 		RenderVertexToMorphVertexLodZero.SetNum(MorphTargetsLODZero.Num());
 		for (int32 MorphIndex = 0; MorphIndex < MorphTargetsLODZero.Num(); ++MorphIndex)
@@ -1095,12 +1095,12 @@ namespace UE::MLDeformer
 		FSkinWeightVertexBuffer& SkinWeightBuffer = *SkeletalMeshComponent->GetSkinWeightBuffer(LOD);
 		const FSkeletalMeshLODRenderData& LODData = SkeletalMesh->GetResourceForRendering()->LODRenderData[LOD];
 		const int32 NumRenderVerts = LODData.GetNumVertices();
-		for (int32 VertexIndex = 0; VertexIndex < NumRenderVerts; ++VertexIndex)
+		ParallelFor(TEXT("ApplyBoneToMask"), NumRenderVerts, 5, [&](int32 VertexIndex)
 		{
 			const int32 ImportedVertexNumber = ImportedVertexNumbers[VertexIndex];
 			if (ImportedVertexNumber == INDEX_NONE)
 			{
-				continue;
+				return;
 			}
 
 			// Find the render section, which we need to find the right bone index.
@@ -1124,7 +1124,7 @@ namespace UE::MLDeformer
 					}
 				}
 			}
-		}		
+		});		
 	}
 
 	void FMLDeformerMorphModelEditorModel::AddRequiredBones(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded)

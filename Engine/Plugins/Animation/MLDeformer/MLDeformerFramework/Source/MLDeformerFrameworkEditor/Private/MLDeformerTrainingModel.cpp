@@ -8,6 +8,7 @@
 #include "MLDeformerTrainingInputAnim.h"
 #include "SkeletalMeshAttributes.h"
 #include "Engine/SkeletalMesh.h"
+#include "Misc/FileHelper.h"
 
 FName UMLDeformerTrainingModel::DefaultMaskName = FName("MLD_DefaultMask");
 
@@ -106,10 +107,10 @@ TArray<float> UMLDeformerTrainingModel::GetTrainingInputAnimMaskData(FName MaskN
 	TArray<float> PerVertexValues;
 
 	// Get the imported vertex numbers.
-	const int32 LodIndex = 0;
-	USkeletalMesh* SkeletalMesh = EditorModel->GetModel()->GetSkeletalMesh();
+	constexpr int32 LodIndex = 0;
+	const USkeletalMesh* SkeletalMesh = EditorModel->GetModel()->GetSkeletalMesh();
 	FMeshDescription* MeshDescription = SkeletalMesh->GetMeshDescription(LodIndex);
-	TVertexAttributesConstRef<int32> ImportPointIndex = MeshDescription ? MeshDescription->VertexAttributes().GetAttributesRef<int32>(MeshAttribute::Vertex::ImportPointIndex) : TVertexAttributesConstRef<int32>(); 
+	const TVertexAttributesConstRef<int32> ImportPointIndex = MeshDescription ? MeshDescription->VertexAttributes().GetAttributesRef<int32>(MeshAttribute::Vertex::ImportPointIndex) : TVertexAttributesConstRef<int32>(); 
 
 	TVertexAttributesConstRef<float> MaskData = EditorModel->FindVertexAttributes(MaskName);
 	if (ImportPointIndex.IsValid() && MaskData.IsValid())

@@ -1067,6 +1067,11 @@ namespace UE::MLDeformer
 		/** Update the vertex attribute names array as returned by GetVertexAttributeNames(). This is some array that can be used for UI elements like combo boxes. */
 		void UpdateVertexAttributeNames();
 
+		/**
+		 * Request a call to TriggerInputAssetsChanged on the next tick, so not directly.
+		 * This can be useful to prevent multiple nested calls to TriggerInputAssetsChanged.
+		 */
+		void RequestTriggerInputAssetsChangedNextTick()						{ bNeedsAssetReinit = true; }
 
 	protected:
 		virtual void CreateSamplers();

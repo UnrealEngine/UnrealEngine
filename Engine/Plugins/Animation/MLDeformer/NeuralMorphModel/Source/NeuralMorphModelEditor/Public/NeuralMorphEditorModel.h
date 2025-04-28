@@ -21,7 +21,7 @@ namespace UE::NeuralMorphModel
 	 * The editor model related to the neural morph model's runtime class (UNeuralMorphModel).
 	 */
 	class NEURALMORPHMODELEDITOR_API FNeuralMorphEditorModel
-		: public UE::MLDeformer::FMLDeformerMorphModelEditorModel
+		: public FMLDeformerMorphModelEditorModel
 	{
 	public:
 		// We need to implement this static MakeInstance method.

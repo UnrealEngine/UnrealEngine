@@ -88,7 +88,7 @@ namespace UE::MLDeformer
 
 	void FMLDeformerSampler::UpdateSkinnedPositions()
 	{
-		const int32 LODIndex = 0;
+		constexpr int32 LODIndex = 0;
 		ExtractSkinnedPositions(LODIndex, BoneMatrices, TempVertexPositions, SkinnedVertexPositions);
 	}
 
@@ -142,9 +142,9 @@ namespace UE::MLDeformer
 	// Calculate the inverse skinning transform. This is basically inv(sum(BoneTransform_i * inv(BoneRestTransform_i) * Weight_i)), where i is for each skinning influence for the given vertex.
 	FMatrix44f FMLDeformerSampler::CalcInverseSkinningTransform(int32 VertexIndex, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const
 	{
-		check(SkeletalMeshComponent);
+		checkSlow(SkeletalMeshComponent);
 		const USkeletalMesh* Mesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
-		check(Mesh);
+		checkSlow(Mesh);
 
 		// Find the render section, which we need to find the right bone index.
 		int32 SectionIndex = INDEX_NONE;
