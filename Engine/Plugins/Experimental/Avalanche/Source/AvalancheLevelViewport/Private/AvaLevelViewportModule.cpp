@@ -5,6 +5,7 @@
 #include "AvaLevelViewportStyle.h"
 #include "AvaViewportCameraHistory.h"
 #include "AvaViewportUtils.h"
+#include "Customizations/AvaLevelViewportCameraCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "ToolMenus.h"
 #include "ViewportClient/AvaLevelViewportClient.h"
@@ -46,6 +47,8 @@ void FAvaLevelViewportModule::ShutdownModule()
 
 	FAvaLevelViewportCommands::Unregister();
 
+	FAvaLevelViewportCameraCustomization::Get()->Unregister();
+
 	if (AvaLevelViewportClientCasterDelegateHandle.IsValid())
 	{
 		FAvaViewportUtils::UnregisterViewportClientCaster(AvaLevelViewportClientCasterDelegateHandle);
@@ -65,6 +68,8 @@ void FAvaLevelViewportModule::RegisterMenus()
 		Menu->SetStyleSet(&FAvaLevelViewportStyle::Get());
 		Menu->StyleName = "StatusBar";
 	}
+
+	FAvaLevelViewportCameraCustomization::Get()->Register();
 }
 
 IMPLEMENT_MODULE(FAvaLevelViewportModule, AvalancheLevelViewport)

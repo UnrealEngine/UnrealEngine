@@ -143,7 +143,7 @@ TSharedRef<SWidget> SAvaLevelViewport::GenerateCameraMenu()
 				{
 					if (TSharedPtr<SAvaLevelViewport> Viewport = Context->GetViewport())
 					{
-						Viewport->FillCameraMenu(InMenu);
+						Viewport->FillCameraMenu(InMenu, /* Include cameras */ true);
 					}
 				}
 			})
@@ -159,7 +159,7 @@ TSharedRef<SWidget> SAvaLevelViewport::GenerateCameraMenu()
 	return ToolMenus->GenerateWidget(MenuName, MenuContext);
 }
 
-void SAvaLevelViewport::FillCameraMenu(UToolMenu* InMenu)
+void SAvaLevelViewport::FillCameraMenu(UToolMenu* InMenu, bool bInIncludeCamerasAndViewports)
 {
 	UWorld* const World = GetWorld();
 	if (!World)
@@ -169,26 +169,29 @@ void SAvaLevelViewport::FillCameraMenu(UToolMenu* InMenu)
 
 	const FAvaLevelViewportCommands& LevelViewportCommands = FAvaLevelViewportCommands::GetInternal();
 
-	TArray<TWeakObjectPtr<ACameraActor>> CameraActors;
-	for (ACameraActor* const CameraActor : TActorRange<ACameraActor>(World))
+	if (bInIncludeCamerasAndViewports)
 	{
-		CameraActors.Add(CameraActor);
-	}
+		TArray<TWeakObjectPtr<ACameraActor>> CameraActors;
+		for (ACameraActor* const CameraActor : TActorRange<ACameraActor>(World))
+		{
+			CameraActors.Add(CameraActor);
+		}
 
-	static const FText CamerasLabel = LOCTEXT("CameraActors", "Placed Cameras");
+		static const FText CamerasLabel = LOCTEXT("CameraActors", "Placed Cameras");
 
-	if (CameraActors.Num() > UE::AvaLevelViewport::Private::MaxCameraEntries)
-	{
-		FToolMenuSection& Section = InMenu->AddSection("CameraActors");
-		Section.AddSubMenu("CameraActors"
-			, CamerasLabel
-			, LOCTEXT("CameraActorsToolTip", "Scene Cameras")
-			, FNewToolMenuDelegate::CreateSP(this, &SAvaLevelViewport::AddCameraEntries, CameraActors));
-	}
-	else
-	{
-		FToolMenuSection& Section = InMenu->AddSection("CameraActors", CamerasLabel);
-		AddCameraEntries(Section, CameraActors);
+		if (CameraActors.Num() > UE::AvaLevelViewport::Private::MaxCameraEntries)
+		{
+			FToolMenuSection& Section = InMenu->AddSection("CameraActors");
+			Section.AddSubMenu("CameraActors"
+				, CamerasLabel
+				, LOCTEXT("CameraActorsToolTip", "Scene Cameras")
+				, FNewToolMenuDelegate::CreateSP(this, &SAvaLevelViewport::AddCameraEntries, CameraActors));
+		}
+		else
+		{
+			FToolMenuSection& Section = InMenu->AddSection("CameraActors", CamerasLabel);
+			AddCameraEntries(Section, CameraActors);
+		}
 	}
 
 	FToolMenuSection& VirtualSection = InMenu->AddSection("VirtualViewport", LOCTEXT("VirtualViewport", "Virtual Viewport"));
@@ -227,6 +230,11 @@ void SAvaLevelViewport::FillCameraMenu(UToolMenu* InMenu)
 		LevelViewportCommands.CameraTransformReset, 
 		LOCTEXT("CameraResetTransform", "Reset Transform")
 	);
+
+	if (!bInIncludeCamerasAndViewports)
+	{
+		return;
+	}
 
 	int32 ViewportTypeCount = 0;
 

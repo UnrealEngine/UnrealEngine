@@ -153,6 +153,8 @@ public:
 	bool CanResetPilotedCameraTransform() const;
 	void ResetPilotedCameraTransform();
 
+	void FillCameraMenu(UToolMenu* InMenu, bool bInIncludeCamerasAndViewports);
+
 	//~ Begin FSelfRegisteringEditorUndoClient
 	virtual void PostUndo(bool bInSuccess);
 	virtual void PostRedo(bool bInSuccess);
@@ -180,7 +182,6 @@ private:
 	FSlateIcon GetCameraIcon() const;
 
 	TSharedRef<SWidget> GenerateCameraMenu();
-	void FillCameraMenu(UToolMenu* InMenu);
 	bool CanChangeCameraInCameraMenu() const;
 
 	void AddCameraEntries(UToolMenu* InMenu, TArray<TWeakObjectPtr<ACameraActor>> InCameraActors);
