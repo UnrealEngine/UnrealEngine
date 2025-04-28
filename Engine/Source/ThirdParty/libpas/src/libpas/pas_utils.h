@@ -157,7 +157,7 @@ PAS_API void pas_set_reallocation_did_fail_callback(
 #endif
 
 #define PAS_ROUND_UP_TO_POWER_OF_2(size, alignment) \
-    (((size) + (alignment) - 1) & ~(alignment - 1))
+    (((size) + (alignment) - 1) & ~((alignment) - 1))
 
 static PAS_ALWAYS_INLINE void pas_compiler_fence(void)
 {

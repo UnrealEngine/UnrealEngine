@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2018-2022 Apple Inc. All rights reserved.
- * Copyright (c) 2023 Epic Games, Inc. All Rights Reserved.
+ * Copyright (c) 2023-2025 Epic Games, Inc. All Rights Reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
@@ -90,6 +90,7 @@ void pas_local_allocator_construct(pas_local_allocator* allocator,
     }
     
     allocator->current_word_is_valid = false;
+	allocator->is_stashing_alloc_bits = false;
 }
 
 void pas_local_allocator_construct_unselected(pas_local_allocator* allocator)
@@ -122,7 +123,7 @@ void pas_local_allocator_move(pas_local_allocator* dst,
     pas_heap_lock_assert_held(); /* Needed to modify a lenient_compact_ptr. */
 
     PAS_ASSERT(!dst->scavenger_data.is_in_use);
-    PAS_ASSERT(!src->scavenger_data.is_in_use);
+    PAS_ASSERT(!src->scavenger_data.is_in_use || src->is_stashing_alloc_bits);
 
     directory = pas_segregated_view_get_size_directory(src->view);
     
@@ -215,6 +216,9 @@ bool pas_local_allocator_stop(
 {
     static const bool verbose = false;
     
+    if (verbose)
+        pas_log("[%d] stopping allocator %p\n", pas_getpid(), allocator);
+	
     bool result;
     bool is_in_use;
 
@@ -228,6 +232,7 @@ bool pas_local_allocator_stop(
                     pas_local_allocator_scavenger_data_location(&allocator->scavenger_data)));
         pas_log("allocator->scavenger_data.is_in_use = %s\n",
                 allocator->scavenger_data.is_in_use ? "yes" : "no");
+        pas_log("allocator->is_stashing_alloc_bits = %s\n", allocator->is_stashing_alloc_bits ? "yes" : "no");
         pas_log("at time of assert: allocator->scavenger_data.is_in_use = %s\n",
                 is_in_use ? "yes" : "no");
         PAS_ASSERT(!"Should not be reached");
@@ -282,7 +287,7 @@ bool pas_local_allocator_stop(
 
     if (result) {
         if (verbose)
-            pas_log("Did stop allocator %p\n", allocator);
+            pas_log("[%d] Did stop allocator %p\n", pas_getpid(), allocator);
         allocator->scavenger_data.should_stop_count = 0;
         pas_local_allocator_scavenger_data_set_kind(
             &allocator->scavenger_data, pas_local_allocator_stopped_allocator_kind);

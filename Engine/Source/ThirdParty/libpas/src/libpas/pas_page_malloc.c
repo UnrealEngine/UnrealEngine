@@ -257,29 +257,29 @@ static void perform_virtual_operation_spanning_reservations(
         operation_result = virtual_operation(ptr, remaining_size_in_region);
         if (!operation_result) {
             pas_panic(
-                "perform_virtual_operation_spanning_reservations(0x%p, %zu, %s) failed. GetLastError()=%u\n"
+                "perform_virtual_operation_spanning_reservations(0x%p, %zu, %s) failed. GetLastError()=%lu\n"
                 "mem_info.BaseAddress=0x%p\n"
                 "mem_info.AllocationBase=0x%p\n"
-                "mem_info.AllocationProtect=0x%x\n"
+                "mem_info.AllocationProtect=0x%lx\n"
                 "mem_info.PartitionId=%u\n"
                 "mem_info.RegionSize=%zu\n"
-                "mem_info.State=0x%x\n"
-                "mem_info.Protect=0x%x\n"
-                "mem_info.Type=%x\n"
+                "mem_info.State=0x%lx\n"
+                "mem_info.Protect=0x%lx\n"
+                "mem_info.Type=%lx\n"
                 "ptr=0x%p\n"
                 "remaining_size_in_region=%zu\n",
                 ptr,
                 size,
                 operation_name,
-                GetLastError(),
+                (unsigned long)GetLastError(),
                 mem_info.BaseAddress,
                 mem_info.AllocationBase,
-                mem_info.AllocationProtect,
+                (unsigned long)mem_info.AllocationProtect,
                 mem_info.PartitionId,
                 mem_info.RegionSize,
-                mem_info.State,
-                mem_info.Protect,
-                mem_info.Type,
+                (unsigned long)mem_info.State,
+                (unsigned long)mem_info.Protect,
+                (unsigned long)mem_info.Type,
                 ptr,
                 remaining_size_in_region);
         }

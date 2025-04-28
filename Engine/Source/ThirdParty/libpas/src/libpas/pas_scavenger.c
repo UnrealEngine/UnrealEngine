@@ -52,7 +52,6 @@
 #endif
 
 static const bool pas_scavenger_verbose = false;
-static bool is_shut_down_enabled = true;
 
 bool pas_scavenger_is_enabled = true;
 bool pas_scavenger_eligibility_notification_has_been_deferred = false;
@@ -181,7 +180,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
         should_go_again = false;
         
         if (pas_scavenger_verbose)
-            printf("Scavenger is running.\n");
+            pas_log("Scavenger is running.\n");
 
 #if PAS_LOCAL_ALLOCATOR_MEASURE_REFILL_EFFICIENCY
         pas_local_allocator_refill_efficiency_lock_lock();
@@ -271,7 +270,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
         time_in_milliseconds = pas_get_time_in_milliseconds_for_system_condition();
         
         if (pas_scavenger_verbose)
-            printf("Finished a round of scavenging at %.2lf.\n", time_in_milliseconds);
+            pas_log("Finished a round of scavenging at %.2lf.\n", time_in_milliseconds);
         
         /* By default we need to sleep for a short while and then try again. */
         absolute_timeout_in_milliseconds_for_period_sleep =
@@ -279,25 +278,25 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
 
         if (should_go_again) {
             if (pas_scavenger_verbose)
-                printf("Waiting for a period.\n");
+                pas_log("Waiting for a period.\n");
 
             /* This field is accessed a lot by other threads, so don't write to it if we don't
                have to. */
             if (pas_scavenger_current_state != pas_scavenger_state_polling)
                 pas_scavenger_current_state = pas_scavenger_state_polling;
-        } else if (PAS_LIKELY(is_shut_down_enabled)) {
+        } else {
             double absolute_timeout_in_milliseconds_for_deep_pre_sleep;
             
             if (pas_scavenger_current_state == pas_scavenger_state_polling) {
                 if (pas_scavenger_verbose)
-                    printf("Will consider deep sleep.\n");
+                    pas_log("Will consider deep sleep.\n");
                 
                 /* do one more round of polling but this time indicating that it's the last
                    chance. */
                 pas_scavenger_current_state = pas_scavenger_state_deep_sleep;
             } else {
                 if (pas_scavenger_verbose)
-                    printf("Considering deep sleep.\n");
+                    pas_log("Considering deep sleep.\n");
                 
                 PAS_ASSERT(pas_scavenger_current_state == pas_scavenger_state_deep_sleep);
                 
@@ -318,21 +317,19 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
             }
         }
         
-        if (PAS_LIKELY(is_shut_down_enabled)) {
-            while (pas_get_time_in_milliseconds_for_system_condition() < absolute_timeout_in_milliseconds_for_period_sleep
-                   && !pas_scavenger_should_suspend_count) {
-                pas_system_condition_timed_wait(
-                    &data->cond, &data->lock,
-                    absolute_timeout_in_milliseconds_for_period_sleep);
-            }
-
-            should_shut_down |= !!pas_scavenger_should_suspend_count;
-
-            if (should_shut_down) {
-                pas_scavenger_current_state = pas_scavenger_state_no_thread;
-                pas_system_condition_broadcast(&data->cond);
-            }
-        }
+		while (pas_get_time_in_milliseconds_for_system_condition() < absolute_timeout_in_milliseconds_for_period_sleep
+			   && !pas_scavenger_should_suspend_count) {
+			pas_system_condition_timed_wait(
+				&data->cond, &data->lock,
+				absolute_timeout_in_milliseconds_for_period_sleep);
+		}
+		
+		should_shut_down |= !!pas_scavenger_should_suspend_count;
+		
+		if (should_shut_down) {
+			pas_scavenger_current_state = pas_scavenger_state_no_thread;
+			pas_system_condition_broadcast(&data->cond);
+		}
 
         pas_system_mutex_unlock(&data->lock);
         
@@ -344,7 +341,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
                 shut_down_callback();
             
             if (pas_scavenger_verbose)
-                printf("Killing the scavenger.\n");
+                pas_log("Killing the scavenger.\n");
             return PAS_THREAD_RETURN_VALUE;
         }
     }
@@ -396,7 +393,7 @@ void pas_scavenger_notify_eligibility_if_needed(void)
         return;
     
     if (pas_scavenger_verbose)
-        printf("It's not polling so need to do something.\n");
+        pas_log("It's not polling so need to do something.\n");
     
     data = ensure_data_instance(pas_lock_is_not_held);
     pas_system_mutex_lock(&data->lock);
@@ -594,13 +591,6 @@ void pas_scavenger_perform_synchronous_operation(
         return;
     }
     PAS_ASSERT(!"Should not be reached");
-}
-
-void pas_scavenger_disable_shut_down(void)
-{
-    pas_scavenger_suspend();
-    is_shut_down_enabled = false;
-    pas_scavenger_resume();
 }
 
 #endif /* LIBPAS_ENABLED */

@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2018-2022 Apple Inc. All rights reserved.
- * Copyright (c) 2023-2024 Epic Games, Inc. All Rights Reserved.
+ * Copyright (c) 2023-2025 Epic Games, Inc. All Rights Reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
@@ -438,7 +438,7 @@ static PAS_ALWAYS_INLINE void pas_local_allocator_scan_bits_to_set_up_free_bits(
 }
 
 static PAS_ALWAYS_INLINE void
-pas_local_allocator_set_up_free_bits(pas_local_allocator* allocator,
+pas_local_allocator_set_up_free_bits(pas_local_allocator** allocator_ptr,
                                      pas_segregated_view_kind view_kind,
                                      void* view,
                                      pas_segregated_size_directory* directory,
@@ -450,6 +450,9 @@ pas_local_allocator_set_up_free_bits(pas_local_allocator* allocator,
     
     pas_full_alloc_bits full_alloc_bits;
     pas_segregated_view partial_view_as_view;
+    pas_local_allocator* allocator;
+
+    allocator = *allocator_ptr;
 
     PAS_ASSERT(page_config.base.is_enabled);
     PAS_ASSERT(view_kind == pas_segregated_exclusive_view_kind
@@ -498,7 +501,10 @@ pas_local_allocator_set_up_free_bits(pas_local_allocator* allocator,
 			cache = pas_thread_local_cache_try_get();
 			
 			PAS_TESTING_ASSERT(cache);
-			pas_thread_local_cache_testing_assert_owns_allocator(cache, allocator);
+            pas_local_allocator_location allocator_location =
+                pas_local_allocator_scavenger_data_location(&allocator->scavenger_data);
+            if (allocator_location == pas_local_allocator_in_thread_local_cache)
+                pas_thread_local_cache_testing_assert_owns_allocator(cache, allocator);
 			PAS_TESTING_ASSERT(page->lock_ptr == &exclusive_view->ownership_lock);
 			PAS_TESTING_ASSERT(page->is_in_use_for_allocation);
 
@@ -515,6 +521,7 @@ pas_local_allocator_set_up_free_bits(pas_local_allocator* allocator,
 			   Sweeping cannot happen because heap state says we're iterating, and we never sweep and iterate at the same time. Allocator stop
 			   cannot happen because this allocator is still in use. Allocation cannot happen because this page is ineligible. */
 
+            allocator->is_stashing_alloc_bits = true;
 			verse_heap_page_header_for_segregated_page(page)->is_stashing_alloc_bits = true;
 			
 			pas_lock_unlock(&exclusive_view->ownership_lock);
@@ -543,7 +550,11 @@ pas_local_allocator_set_up_free_bits(pas_local_allocator* allocator,
 				PAS_TESTING_ASSERT(page->is_in_use_for_allocation);
 			}
 
-			pas_thread_local_cache_update_after_possible_realloc(&cache, (void**)&allocator);
+            if (allocator_location == pas_local_allocator_in_thread_local_cache) {
+                pas_thread_local_cache_update_after_possible_realloc(&cache, (void**)allocator_ptr);
+                allocator = *allocator_ptr;
+            }
+            allocator->is_stashing_alloc_bits = false;
         }
     }
     
@@ -634,7 +645,7 @@ static PAS_ALWAYS_INLINE bool pas_local_allocator_set_full_mark_bits_callback(pa
 
 static PAS_ALWAYS_INLINE void
 pas_local_allocator_prepare_to_allocate(
-    pas_local_allocator* allocator,
+    pas_local_allocator** allocator_ptr,
     pas_segregated_view_kind view_kind,
     void* view,
     pas_segregated_page* page,
@@ -644,6 +655,9 @@ pas_local_allocator_prepare_to_allocate(
     static const bool verbose = false;
     
     uintptr_t page_boundary;
+    pas_local_allocator* allocator;
+
+    allocator = *allocator_ptr;
 
     PAS_ASSERT(page_config.base.is_enabled);
     PAS_ASSERT(view_kind == pas_segregated_exclusive_view_kind
@@ -652,8 +666,10 @@ pas_local_allocator_prepare_to_allocate(
     if (!pas_segregated_page_config_is_utility(page_config))
         pas_lock_testing_assert_held(page->lock_ptr);
 
-    if (verbose)
-        pas_log("Preparing to allocate in view %p, page %p\n", view, page);
+    if (verbose) {
+        pas_log("[%d] Preparing to allocate in view %p, page %p, allocator %p\n",
+                pas_getpid(), view, page, allocator);
+    }
 
     page_boundary = (uintptr_t)pas_segregated_page_boundary(page, page_config);
 
@@ -666,7 +682,7 @@ pas_local_allocator_prepare_to_allocate(
         unsigned* full_alloc_bits;
 
         if (verbose)
-            pas_log("Refilling with bump.\n");
+            pas_log("[%d] Refilling with bump.\n", pas_getpid());
 
         if (pas_segregated_page_config_is_verse(page_config)) {
             uint64_t iteration_version;
@@ -803,9 +819,9 @@ pas_local_allocator_prepare_to_allocate(
     }
     
     if (verbose)
-        pas_log("Refilling with %p using free_bits\n", page);
+        pas_log("[%d] Refilling with %p using free_bits\n", pas_getpid(), page);
     pas_local_allocator_set_up_free_bits(
-        allocator,
+        allocator_ptr,
         view_kind,
         view,
         directory,
@@ -1498,13 +1514,13 @@ pas_local_allocator_refill_with_known_config(
     
 prepare_exclusive:
     pas_local_allocator_prepare_to_allocate(
-        allocator, pas_segregated_exclusive_view_kind, exclusive, new_page, size_directory,
+        &allocator, pas_segregated_exclusive_view_kind, exclusive, new_page, size_directory,
         page_config);
     goto done;
 
 prepare_partial:
     pas_local_allocator_prepare_to_allocate(
-        allocator, pas_segregated_partial_view_kind, partial, new_page, size_directory,
+        &allocator, pas_segregated_partial_view_kind, partial, new_page, size_directory,
         page_config);
 
 done:
@@ -1656,6 +1672,10 @@ pas_local_allocator_return_memory_to_page_for_role(
 
         num_live_bytes_after = page->emptiness.num_non_empty_words_or_live_bytes;
 
+        /* We're strongly assuming that if we stop the allocator, we will never give back the whole
+           page. */
+        PAS_ASSERT(num_live_bytes_after);
+        
         PAS_ASSERT(num_live_bytes_before >= num_live_bytes_after);
         verse_heap_notify_deallocation(num_live_bytes_before - num_live_bytes_after);
 
