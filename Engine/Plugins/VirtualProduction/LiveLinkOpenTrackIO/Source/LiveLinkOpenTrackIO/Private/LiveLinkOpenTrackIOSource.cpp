@@ -333,13 +333,19 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::PushDataToLiveLink_AnyThread);
 
 	FLiveLinkOpenTrackIOCache* Cache;
-	if (OpenTrackIOCacheMap.Contains(InData.SourceId))
+
+	// Find the right cache for this OpenTrackIO source id and number
 	{
-		Cache = OpenTrackIOCacheMap.FindChecked(InData.SourceId).Get();
-	}
-	else
-	{
-		Cache = OpenTrackIOCacheMap.Add(InData.SourceId, MakePimpl<FLiveLinkOpenTrackIOCache>()).Get();
+		const FString OpenTrackIOStreamKey = FString::Printf(TEXT("%s:%d"), *InData.SourceId, InData.SourceNumber);
+
+		if (OpenTrackIOCacheMap.Contains(OpenTrackIOStreamKey))
+		{
+			Cache = OpenTrackIOCacheMap.FindChecked(OpenTrackIOStreamKey).Get();
+		}
+		else
+		{
+			Cache = OpenTrackIOCacheMap.Add(OpenTrackIOStreamKey, MakePimpl<FLiveLinkOpenTrackIOCache>()).Get();
+		}
 	}
 
 	if (!Cache->IsPacketInSequence(Header.SequenceNumber, InData.Timing.SampleRate.GetFrameRate()))
@@ -348,47 +354,52 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 		return;
 	}
 	
-	/** Check the static data camera fields on the inbound struct and see if we have new data to store / update. */
-	if (TOptional<FLiveLinkStaticDataStruct> StaticData = Cache->TryAddCamera(InData))
+	// Update the OpenTrackIO static camera data (make, model, etc.)
+	if (InData.Static.Camera.IsValid())
+	{
+		Cache->StaticCamera = InData.Static.Camera;
+	}
+
+	// Update the OpenTrackIO static lens data
+	if (InData.Static.Lens.IsValid())
+	{
+		Cache->StaticLens = InData.Static.Lens;
+	}
+
+	// Detect if the new OpenTrackIO data changes the Subject Name
+	bool bSubjectNameChanged = false;
 	{
 		const FName SubjectName = Cache->GetSubjectNameFromData(InData);
 
-		Client->PushSubjectStaticData_AnyThread({ SourceGuid, SubjectName }, ULiveLinkLensRole::StaticClass(), MoveTemp(*StaticData));
-			  
-		// Remove the interim live link subject, if any.
-		if (!Cache->DefaultSubjectName.IsNone())
+		if (Cache->SubjectName != SubjectName)
 		{
-			Client->RemoveSubject_AnyThread({ SourceGuid, Cache->DefaultSubjectName });
-			Cache->DefaultSubjectName = NAME_None;
-		}
-	}
-	else
-	{
-		// If no static camera data has arrived, we add an interim live link subject named after the OpenTrackIO Source Number
-		// to support producers that do not send this information. If valid static camera data arrives later, it will be removed
-		// and replaced with the new one.
-		if (!Cache->StaticCameras.Num() && Cache->DefaultSubjectName.IsNone())
-		{
-			StaticData = Cache->MakeStaticData(InData);
-			check(StaticData.IsSet());
+			// Flag this because we'll need to push static data to add the new subject name.
+			bSubjectNameChanged = true;
 
-			// This is where the interim subject name is created and stored in the Cache's DefaultSubjectName.
-			Cache->DefaultSubjectName = FName(FString::Printf(TEXT("OpenTrackIO_%03u"), ConnectionSettings.SourceNumber));
+			// Remove the previous Live Link subject, since the name is different.
+			if (!Cache->SubjectName.IsNone())
+			{
+				Client->RemoveSubject_AnyThread({ SourceGuid, Cache->SubjectName });				
+			}
 
-			Client->PushSubjectStaticData_AnyThread({ SourceGuid, Cache->DefaultSubjectName }, ULiveLinkLensRole::StaticClass(), MoveTemp(*StaticData));
+			Cache->SubjectName = SubjectName;
 		}
 	}
 
-	TArray<FSubjectAndFrameDataTuple> FrameData = Cache->TryReadFrameData(InData);
-
-	/**
-	 * This loop will consume the data in FrameData and move it into the Live Link thread. You should consider the data invalid
-	 * after this loop completes.
-	 */
-	for (FSubjectAndFrameDataTuple& Item : FrameData)
+	// Update the static data if it has changed or if the subject name was updated.
 	{
-		Client->PushSubjectFrameData_AnyThread({ SourceGuid, Item.SubjectName }, MoveTemp(Item.FrameData));
+		FLiveLinkStaticDataStruct StaticData = Cache->MakeStaticData(InData);
+		const bool bStaticDataChanged = Cache->StaticData != StaticData;
+
+		if (bSubjectNameChanged || bStaticDataChanged)
+		{
+			Cache->StaticData.InitializeWith(StaticData);
+			Client->PushSubjectStaticData_AnyThread({ SourceGuid, Cache->SubjectName }, ULiveLinkLensRole::StaticClass(), MoveTemp(StaticData));
+		}
 	}
+
+	// Push the per-frame data
+	Client->PushSubjectFrameData_AnyThread({ SourceGuid, Cache->SubjectName }, Cache->MakeFrameData(InData));
 
 	Cache->UpdateLastKnownSequenceNumber(Header.SequenceNumber);
 }
