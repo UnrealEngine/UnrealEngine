@@ -152,7 +152,7 @@ IVirtualTextureFinalizer* FVirtualTextureChunkStreamingManager::ProduceTile(FRHI
 		if (LayerMask & (1u << LayerIndex))
 		{
 			const FVTProduceTargetLayer& Target = TargetLayers[LayerIndex];
-			UploadCache.SubmitTile(RHICmdList, StageTileHandles[LayerIndex], Target.TextureRHI->GetTexture2D(), Target.pPageLocation.X, Target.pPageLocation.Y, SkipBorderSize);
+			UploadCache.SubmitTile(RHICmdList, StageTileHandles[LayerIndex], Target, SkipBorderSize);
 		}
 	}
 

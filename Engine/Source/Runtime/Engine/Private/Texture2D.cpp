@@ -1634,162 +1634,109 @@ void FVirtualTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 #if WITH_EDITOR
 void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVirtualTexture)
 {
-	// Create a texture resource from the lowest resolution VT page data
-	// this will then be used during asset tumbnails/hitproxies/...
+	// Create a texture resource for use when we try to access the VT as a regular texture.
+	// This may happen for debugging or when we are in a preview mode that doesn't support VT.
 	if (GIsEditor && !IsRunningCommandlet())
 	{
-		struct FPageToProduce
-		{
-			uint64 Handle;
-			uint32 TileX;
-			uint32 TileY;
-		};
-
 		// Choose a mip level for the thumbnail texture to ensure proper size
+		const uint32 TargetSize = FMath::Clamp(128u, GetTileSize(), 1024u);
 		const uint32 MaxMipLevel = VTData->GetNumMips() - 1u;
-		const uint32 MaxTextureSize = FMath::Min<uint32>(GetMax2DTextureDimension(), 1024u);
+		
 		uint32 MipLevel = 0;
 		uint32 MipWidth = GetSizeX();
 		uint32 MipHeight = GetSizeY();
-		while (((MipWidth > 128u && MipHeight > 128u) || MipWidth > MaxTextureSize || MipHeight > MaxTextureSize) && MipLevel < MaxMipLevel)
+		while (MipWidth > TargetSize && MipHeight > TargetSize && MipLevel < MaxMipLevel)
 		{
 			++MipLevel;
 			MipWidth = FMath::DivideAndRoundUp(MipWidth, 2u);
 			MipHeight = FMath::DivideAndRoundUp(MipHeight, 2u);
 		}
 
-		FRHICommandListImmediate& RHICommandList = FRHICommandListExecutor::GetImmediateCommandList();
-
+		FString Name = TextureName.ToString();
 		EPixelFormat PixelFormat = VTData->LayerTypes[0];
 
-		FString Name = TextureName.ToString();
+		FTextureRHIRef Texture2DRHI = nullptr;
 
-		FTextureRHIRef Texture2DRHI;
+		// We only handle the single layer case.
+		bool bUseFallbackTexture = GetNumLayers() != 1;
+		// If the VT texture is very skewed on one dimension so that other dimension is very small then we may have less than VT block size.
+		bUseFallbackTexture |= IsBlockCompressedFormat(PixelFormat) && ((MipWidth % 4 != 0) || (MipHeight % 4 != 0));
 
-		if (IsBlockCompressedFormat(PixelFormat) && ((MipWidth % 4 != 0) || (MipHeight % 4 != 0)))
+		if (bUseFallbackTexture)
 		{
-			// This means that VT texture is very skewed on one dimension, thus making other dimension
-			// very small - sometimes less than VT block size (128) so potentially it can be non-multiple of
-			// compressed texture block size. In such case create 1x1 texture thumbnail from fallback color
+			// Fallback to simple 1x1 texture of the fallback color.
+			FRHITextureCreateDesc TextureDesc = FRHITextureCreateDesc::Create2D(*Name, 1, 1, EPixelFormat::PF_B8G8R8A8);
+			TextureDesc.SetFlags(TexCreateFlags);
+			
+			const FColor Color = VTData->LayerFallbackColors[0].ToFColor(true);
+			FResourceBulkDataArrayView BulkDataInterface(&Color, sizeof(FColor));
+			TextureDesc.SetBulkData(&BulkDataInterface);
 
-			uint32 TexWidth = 1;
-			uint32 TexHeight = 1;
-			PixelFormat = EPixelFormat::PF_B8G8R8A8;
-
-			// create thumbnail from fallback color
-
-			FRHITextureCreateDesc StagingDesc = FRHITextureCreateDesc::Create2D(*Name, TexWidth, TexHeight, PixelFormat);
-			StagingDesc.SetFlags(TexCreateFlags);
-			if (!IsRunningRHIInSeparateThread())
-			{
-				StagingDesc.AddFlags(ETextureCreateFlags::CPUWritable);
-			}
-
-			FTextureRHIRef StagingTexture2DRHI = RHICreateTexture(StagingDesc);
-
-			uint32 Stride;
-			void* TexMemory = RHICommandList.LockTexture2D(StagingTexture2DRHI, 0, RLM_WriteOnly, Stride, false, false);
-			*static_cast<FColor*>(TexMemory) = VTData->LayerFallbackColors[0].ToFColor(true);
-			RHICommandList.UnlockTexture2D(StagingTexture2DRHI, 0u, false, false);
-
-			Texture2DRHI = MoveTemp(StagingTexture2DRHI);
+			Texture2DRHI = RHICreateTexture(TextureDesc);
 		}
 		else
 		{
+			FRHICommandListImmediate& RHICommandList = FRHICommandListExecutor::GetImmediateCommandList();
+			FRDGBuilder GraphBuilder(RHICommandList);
+
+			// We want to strip borders when compositing tiles since we're just laying out tiles in a regular texture.
+			// But if we have block compressed formats with border not divisible by 4 then doing this will lead to an unaligned copy. We keep the small unwanted borders in that case.
 			const bool bCopyUnwantedBordersForAlignment = (VTData->TileBorderSize % 4 != 0) && IsBlockCompressedFormat(PixelFormat);
 			const uint32 MipScaleFactor = (1u << MipLevel);
 			const uint32 MipWidthInTiles = FMath::DivideAndRoundUp(GetNumTilesX(), MipScaleFactor);
 			const uint32 MipHeightInTiles = FMath::DivideAndRoundUp(GetNumTilesY(), MipScaleFactor);
 			const uint32 TileSizeInPixels = bCopyUnwantedBordersForAlignment ? GetTileSize() + 2 * GetBorderSize() : GetTileSize();
+			const uint32 LayerMask = 1u;
 
-			const uint32 LayerMask = 1u; // FVirtualTexture2DResource should only have a single layer
+			// Create the target texture to composite tiles to.
+			FRDGTextureRef Texture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(
+				FIntPoint(MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels),
+				PixelFormat, FClearValueBinding::Black,	TexCreateFlags), *Name);
 
-			TArray<FPageToProduce> PagesToProduce;
-			PagesToProduce.Reserve(MipWidthInTiles * MipHeightInTiles);
+			TRefCountPtr<IPooledRenderTarget> PooledRenderTarget = GraphBuilder.ConvertToExternalTexture(Texture);
+			Texture2DRHI = PooledRenderTarget->GetRHI();
+
+			// Produce all the tiles.
+			TArray<IVirtualTextureFinalizer*> Finalizers;
+
 			for (uint32 TileY = 0u; TileY < MipHeightInTiles; ++TileY)
 			{
 				for (uint32 TileX = 0u; TileX < MipWidthInTiles; ++TileX)
 				{
 					const uint32 vAddress = FMath::MortonCode2(TileX) | (FMath::MortonCode2(TileY) << 1);
-					const FVTRequestPageResult RequestResult = InVirtualTexture->RequestPageData(FRHICommandListExecutor::GetImmediateCommandList(), ProducerHandle, LayerMask, MipLevel, vAddress, EVTRequestPagePriority::High);
+					const FVTRequestPageResult RequestResult = InVirtualTexture->RequestPageData(RHICommandList, ProducerHandle, LayerMask, MipLevel, vAddress, EVTRequestPagePriority::High);
 
-					// High priority request should never be Saturated
-					// It's possible for status to be Invalid, if requesting data from a mip level that doesn't exist for the given producer (when using sparse UDIMs)
-					// Technically could try to handle this, by check LocalMipBias, grabbing lower resolution tile, and resizing...but that would make this code much more complex for very little gain
-					ensure(RequestResult.Status != EVTRequestPageStatus::Saturated);
-
+					// High priority request should never be Saturated.
+					// It's possible for status to be Invalid, if requesting data from a mip level that doesn't exist for the given producer (when using sparse UDIMs).
+					// Technically we could try to handle this, by checking LocalMipBias, grabbing lower resolution tile, and resizing...but that would make this code much more complex for very little gain.
 					if (VTRequestPageStatus_HasData(RequestResult.Status))
 					{
-						PagesToProduce.Add({ RequestResult.Handle, TileX, TileY });
+						FVTProduceTargetLayer TargetLayer;
+						TargetLayer.PooledRenderTarget = PooledRenderTarget;
+						TargetLayer.pPageLocation = FIntVector(TileX, TileY, 0);
+
+						IVirtualTextureFinalizer* Finalizer = InVirtualTexture->ProducePageData(
+							RHICommandList,
+							GMaxRHIFeatureLevel,
+							bCopyUnwantedBordersForAlignment ? EVTProducePageFlags::None : EVTProducePageFlags::SkipPageBorders,
+							ProducerHandle, LayerMask, MipLevel, vAddress,
+							RequestResult.Handle,
+							&TargetLayer);
+
+						Finalizers.AddUnique(Finalizer);
 					}
 				}
 			}
 
-			FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(*Name, MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels, PixelFormat);
-			Desc.AddFlags(TexCreateFlags);
-
-			Texture2DRHI = RHICreateTexture(Desc);
-
-			// We want to strip borders when compositing tiles since we're just laying out tiles in a regular texture.
-			// But if we have block compressed formats with border not divisible by 4 then doing this will lead to an unaligned copy. We keep the small unwanted borders in that case.
-			const EVTProducePageFlags ProducePageFlags = bCopyUnwantedBordersForAlignment ? EVTProducePageFlags::None : EVTProducePageFlags::SkipPageBorders;
-
-			TArray<IVirtualTextureFinalizer*> Finalizers;
-			for (const FPageToProduce& Page : PagesToProduce)
+			for (IVirtualTextureFinalizer* Finalizer : Finalizers)
 			{
-				const uint32 vAddress = FMath::MortonCode2(Page.TileX) | (FMath::MortonCode2(Page.TileY) << 1);
-
-				FVTProduceTargetLayer TargetLayer;
-				TargetLayer.TextureRHI = Texture2DRHI;
-				TargetLayer.pPageLocation = FIntVector(Page.TileX, Page.TileY, 0);
-
-				IVirtualTextureFinalizer* Finalizer = InVirtualTexture->ProducePageData(RHICommandList,
-					GMaxRHIFeatureLevel,
-					ProducePageFlags,
-					ProducerHandle, LayerMask, MipLevel, vAddress,
-					Page.Handle,
-					&TargetLayer);
 				if (Finalizer)
-				{
-					Finalizers.AddUnique(Finalizer);
-				}
-			}
-
-			{
-				FRDGBuilder GraphBuilder(RHICommandList);
-				for (IVirtualTextureFinalizer* Finalizer : Finalizers)
 				{
 					Finalizer->Finalize(GraphBuilder);
 				}
-				GraphBuilder.Execute();
 			}
 
-			if (MipWidthInTiles * TileSizeInPixels != MipWidth || MipHeightInTiles * TileSizeInPixels != MipHeight)
-			{
-				// Logical dimensions of mip image may be smaller than tile size (in this case tile will contain mirrored/wrapped padding)
-				// In this case, copy the proper sub-image from the tiled texture we produced into a new texture of the correct size
-				check(MipWidth <= MipWidthInTiles * TileSizeInPixels);
-				check(MipHeight <= MipHeightInTiles * TileSizeInPixels);
-
-				const FRHITextureCreateDesc ResizedDesc =
-					FRHITextureCreateDesc::Create2D(*Name, MipWidth, MipHeight, PixelFormat)
-					.SetFlags(Desc.Flags)
-					.SetInitialState(ERHIAccess::CopyDest);
-
-				FTextureRHIRef ResizedTexture2DRHI = RHICreateTexture(ResizedDesc);
-
-				FRHICopyTextureInfo CopyInfo;
-				CopyInfo.Size = FIntVector(MipWidth, MipHeight, 1);
-
-				// Put the source texture in CopySrc mode. The destination texture is already in CopyDest mode because we created it that way.
-				RHICommandList.Transition({FRHITransitionInfo(Texture2DRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc)}, ERHIPipeline::All, ERHIPipeline::Graphics);
-
-				RHICommandList.CopyTexture(Texture2DRHI, ResizedTexture2DRHI, CopyInfo);
-				// Make the destination texture SRVMask again. We don't care about the source texture after this, so we won't bother transitioning it.
-				RHICommandList.Transition(FRHITransitionInfo(ResizedTexture2DRHI, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
-
-				Texture2DRHI = MoveTemp(ResizedTexture2DRHI);
-			}
+			GraphBuilder.Execute();
 		}
 
 		TextureRHI = Texture2DRHI;

@@ -3,12 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PixelFormat.h"
 #include "RendererInterface.h"
 #include "RenderResource.h"
-#include "PixelFormat.h"
 
+class FRDGTexture;
 class FRHITexture;
 class FRHIBuffer;
+struct FVTProduceTargetLayer;
 
 /** Opaque handle for referencing an upload tile returned by FVirtualTextureUploadCache::PrepareTileForUpload(). */
 struct FVTUploadTileHandle
@@ -39,10 +41,21 @@ struct FVTUploadTileBuffer
  */
 struct FVTUploadTileBufferExt
 {
-	TRefCountPtr<FRHIBuffer> RHIBuffer;
+	FRHIBuffer* RHIBuffer;
 	void* BufferMemory = nullptr;
 	uint32 BufferOffset = 0u;
 	uint32 Stride = 0u;
+};
+
+/** Enumeration of staging buffer types used for upload to the VT physical texture. */
+enum class EVTUploadType
+{
+	/** Copy image data to a (batched) staging texture for upload. Requires immediate context Lock() but was the best path for D3D11 at some point. */
+	StagingTexture,
+	/** "Directly" upload image data. Internally the RHI will copy to staging memory. */
+	StagingCopy,
+	/** Stream image data directly into a persistent staging buffer for upload. This is the optimal path but is only available on some platforms. */
+	PersistentBuffer
 };
 
 /** 
@@ -52,7 +65,7 @@ class FVTUploadTileAllocator
 {
 public:
 	/** Allocate a tile. Sometimes does an allocation of the backing CPU/GPU block of memory. */
-	uint32 Allocate(FRHICommandList& RHICmdList, EPixelFormat InFormat, uint32 InTileSize);
+	uint32 Allocate(FRHICommandList& RHICmdList, EVTUploadType InUploadType, EPixelFormat InFormat, uint32 InTileSize);
 	/** Free a tile. Sometimes does a free of the backing CPU/GPU block of memory. */
 	void Free(FRHICommandList& RHICmdList, uint32 InHandle);
 
@@ -86,7 +99,7 @@ private:
 	{
 		~FStagingBuffer();
 
-		void Init(FRHICommandList& RHICmdList, uint32 InBufferStrideBytes, uint32 InTileSizeBytes);
+		void Init(FRHICommandList& RHICmdList, EVTUploadType InUploadType, uint32 InBufferStrideBytes, uint32 InTileSizeBytes);
 		void Release(FRHICommandList* RHICmdList);
 
 		/** GPU buffer if used on platform. */
@@ -132,6 +145,8 @@ private:
 class FVirtualTextureUploadCache : public IVirtualTextureFinalizer, public FRenderResource
 {
 public:
+	FVirtualTextureUploadCache();
+
 	//~ Begin FRenderResource Interface.
 	virtual void ReleaseRHI() override;
 	//~ End FRenderResource Interface.
@@ -142,7 +157,7 @@ public:
 	 * Mark streamed upload data ready for upload to to the physical virtual texture.
 	 * Depending on the platform the upload might happen here, or be deferred to the Finalize() call.
 	 */
-	void SubmitTile(FRHICommandList& RHICmdList, const FVTUploadTileHandle& InHandle, FRHITexture* InDestTexture, int InDestX, int InDestY, int InSkipBorderSize);
+	void SubmitTile(FRHICommandList& RHICmdList, const FVTUploadTileHandle& InHandle, const FVTProduceTargetLayer& Target, int InSkipBorderSize);
 	/** Cancel a tile that was already in flight. */
 	void CancelTile(FRHICommandList& RHICmdList, const FVTUploadTileHandle& InHandle);
 
@@ -157,18 +172,25 @@ public:
 	uint32 IsInMemoryBudget() const;
 
 private:
+	/** Get a pool for a format and tile size. */
 	int32 GetOrCreatePoolIndex(EPixelFormat InFormat, uint32 InTileSize);
+
+	/** Legacy Finalize path that creates and locks as staging texture. */
+	void FinalizeWithLegacyCopyTexture(FRDGBuilder& GraphBuilder);
+	/** Finalize path that uses UpdateTexture2D. */
+	void FinalizeWithUpdateTexture(FRDGBuilder& GraphBuilder);
 
 	/** Description of a single allocated tile. Carries mutable state as tile moves from uploading to submitting to pending delete. */
 	struct FTileEntry
 	{
 		uint32 PoolIndex = 0;
-		uint32 TileHandle = 0u;
-		uint32 FrameSubmitted = 0u;
-		FRHITexture* RHISubmitTexture = nullptr;
+		uint32 TileHandle = 0;
+		IPooledRenderTarget* PooledRenderTarget = nullptr;
+		FRDGTexture* Texture = nullptr;
 		int32 SubmitDestX = 0;
 		int32 SubmitDestY = 0;
 		int32 SubmitSkipBorderSize = 0;
+		uint32 FrameSubmitted = 0;
 	};
 
 	/** Staging texture used for tile upload. Only used on platforms that don't have faster upload methods. */
@@ -193,9 +215,9 @@ private:
 		TArray<FTileEntry> PendingSubmit;
 	};
 
+	EVTUploadType UploadType;
 	TArray<FPoolEntry> Pools;
 	FVTUploadTileAllocator TileAllocator;
 	TSparseArray<FTileEntry> PendingUpload;
 	TSparseArray<FTileEntry> PendingRelease;
-	TArray<FRHITexture*> UpdatedTextures;
 };

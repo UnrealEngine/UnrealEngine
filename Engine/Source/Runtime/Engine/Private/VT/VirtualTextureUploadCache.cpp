@@ -4,19 +4,18 @@
 
 #include "RenderGraphBuilder.h"
 #include "RenderUtils.h"
-#include "VirtualTextureChunkManager.h"
 #include "Stats/StatsTrace.h"
-
-// Allow uploading CPU buffer directly to GPU texture
-// This is slow under D3D11
-// Should be pretty decent on D3D12X...UpdateTexture does make an extra copy of the data, but Lock/Unlock texture also buffers an extra copy of texture on this platform
-// Might also be worth enabling this path on PC D3D12, need to measure
-#if !defined(ALLOW_UPDATE_TEXTURE)
-	#define ALLOW_UPDATE_TEXTURE 0
-#endif
+#include "VirtualTextureChunkManager.h"
 
 DECLARE_MEMORY_STAT_POOL(TEXT("Total GPU Upload Memory"), STAT_TotalGPUUploadSize, STATGROUP_VirtualTextureMemory, FPlatformMemory::MCR_GPU);
 DECLARE_MEMORY_STAT(TEXT("Total CPU Upload Memory"), STAT_TotalCPUUploadSize, STATGROUP_VirtualTextureMemory);
+
+static TAutoConsoleVariable<int32> CVarVTUploadUseLegacyPath(
+	TEXT("r.VT.UploadUseLegacyPath"),
+	0,
+	TEXT("Use the legacy virtual texture upload path which locks staging textures."),
+	ECVF_ReadOnly
+);
 
 static TAutoConsoleVariable<int32> CVarVTUploadMemoryPageSize(
 	TEXT("r.VT.UploadMemoryPageSize"),
@@ -40,7 +39,7 @@ static TAutoConsoleVariable<int32> CVarMaxUploadRequests(
 	ECVF_RenderThreadSafe);
 
 
-uint32 FVTUploadTileAllocator::Allocate(FRHICommandList& RHICmdList, EPixelFormat InFormat, uint32 InTileSize)
+uint32 FVTUploadTileAllocator::Allocate(FRHICommandList& RHICmdList, EVTUploadType InUploadType, EPixelFormat InFormat, uint32 InTileSize)
 {
 	// Find matching FormatBuffer.
 	const FPixelFormatInfo& FormatInfo = GPixelFormats[InFormat];
@@ -97,7 +96,7 @@ uint32 FVTUploadTileAllocator::Allocate(FRHICommandList& RHICmdList, EPixelForma
 	if (StagingBuffer.Memory == nullptr)
 	{
 		// Staging buffer needs underlying buffer allocating.
-		StagingBuffer.Init(RHICmdList, Desc.BlockBytes, Desc.MemorySize);
+		StagingBuffer.Init(RHICmdList, InUploadType, Desc.BlockBytes, Desc.MemorySize);
 		NumAllocatedBytes += StagingBuffer.TileSizeAligned * StagingBuffer.NumTiles;
 	}
 
@@ -166,7 +165,7 @@ FVTUploadTileAllocator::FStagingBuffer::~FStagingBuffer()
 	Release(nullptr);
 }
 
-void FVTUploadTileAllocator::FStagingBuffer::Init(FRHICommandList& RHICmdList, uint32 InBufferStrideBytes, uint32 InTileSizeBytes)
+void FVTUploadTileAllocator::FStagingBuffer::Init(FRHICommandList& RHICmdList, EVTUploadType InUploadType, uint32 InBufferStrideBytes, uint32 InTileSizeBytes)
 {
 	TileSize = InTileSizeBytes;
 	TileSizeAligned = Align(InTileSizeBytes, 128u);
@@ -182,7 +181,7 @@ void FVTUploadTileAllocator::FStagingBuffer::Init(FRHICommandList& RHICmdList, u
 		TileFreeList[Index] = NumTiles - Index - 1;
 	}
 
-	if (GRHISupportsDirectGPUMemoryLock && GRHISupportsUpdateFromBufferTexture)
+	if (InUploadType == EVTUploadType::PersistentBuffer)
 	{
 		// Allocate staging buffer directly in GPU memory.
 		const FRHIBufferCreateDesc CreateDesc =
@@ -192,8 +191,8 @@ void FVTUploadTileAllocator::FStagingBuffer::Init(FRHICommandList& RHICmdList, u
 
 		RHIBuffer = RHICmdList.CreateBuffer(CreateDesc);
 
-		// Here we bypass 'normal' RHI operations in order to get a persistent pointer to GPU memory, on supported platforms
-		// This should be encapsulated into a proper RHI method at some point
+		// Here we bypass 'normal' RHI operations in order to get a persistent pointer to GPU memory, on supported platforms.
+		// This should be encapsulated into a proper RHI method at some point.
 		Memory = RHICmdList.LockBuffer(RHIBuffer, 0u, BufferSize, RLM_WriteOnly_NoOverwrite);
 
 		INC_MEMORY_STAT_BY(STAT_TotalGPUUploadSize, BufferSize);
@@ -238,6 +237,22 @@ void FVTUploadTileAllocator::FStagingBuffer::Release(FRHICommandList* RHICmdList
 	TileFreeList.Reset();
 }
 
+FVirtualTextureUploadCache::FVirtualTextureUploadCache()
+{
+	if (CVarVTUploadUseLegacyPath.GetValueOnGameThread())
+	{
+		UploadType = EVTUploadType::StagingTexture;
+	}
+	else if (GRHISupportsDirectGPUMemoryLock && GRHISupportsUpdateFromBufferTexture)
+	{
+		UploadType = EVTUploadType::PersistentBuffer;
+	}
+	else
+	{
+		UploadType = EVTUploadType::StagingCopy;
+	}
+}
+
 int32 FVirtualTextureUploadCache::GetOrCreatePoolIndex(EPixelFormat InFormat, uint32 InTileSize)
 {
 	for (int32 i = 0; i < Pools.Num(); ++i)
@@ -259,13 +274,25 @@ int32 FVirtualTextureUploadCache::GetOrCreatePoolIndex(EPixelFormat InFormat, ui
 
 void FVirtualTextureUploadCache::Finalize(FRDGBuilder& GraphBuilder)
 {
-	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
-	SCOPED_DRAW_EVENT(RHICmdList, FVirtualTextureUploadCache_Finalize);
-	SCOPE_CYCLE_COUNTER(STAT_VTP_FlushUpload)
+	switch (UploadType)
+	{
+	case EVTUploadType::StagingTexture:
+		FinalizeWithLegacyCopyTexture(GraphBuilder);
+		break;
+	case EVTUploadType::StagingCopy:
+	case EVTUploadType::PersistentBuffer:
+		FinalizeWithUpdateTexture(GraphBuilder);
+		break;
+	}
+}
 
-	// Multi-GPU support:
-	SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
+/** Parameter struct for tracking target texture resource states. */
+BEGIN_SHADER_PARAMETER_STRUCT(FVirtualTextureUploadCacheParameters, )
+	RDG_TEXTURE_ACCESS_ARRAY(TextureArray)
+END_SHADER_PARAMETER_STRUCT()
 
+void FVirtualTextureUploadCache::FinalizeWithLegacyCopyTexture(FRDGBuilder& GraphBuilder)
+{
 	for (int PoolIndex = 0; PoolIndex < Pools.Num(); ++PoolIndex)
 	{
 		FPoolEntry& PoolEntry = Pools[PoolIndex];
@@ -275,12 +302,9 @@ void FVirtualTextureUploadCache::Finalize(FRDGBuilder& GraphBuilder)
 			continue;
 		}
 
-		const FPixelFormatInfo& FormatInfo = GPixelFormats[PoolEntry.Format];
+		// Create/Resize the pool staging buffer texture.
+		const EPixelFormat Format = PoolEntry.Format;
 		const uint32 TileSize = PoolEntry.TileSize;
-		const uint32 BlockBytes = FormatInfo.BlockBytes;
-		const uint32 TileWidthInBlocks = FMath::DivideAndRoundUp(TileSize, (uint32)FormatInfo.BlockSizeX);
-		const uint32 TileHeightInBlocks = FMath::DivideAndRoundUp(TileSize, (uint32)FormatInfo.BlockSizeY);
-
 		const uint32 TextureIndex = PoolEntry.BatchTextureIndex;
 		PoolEntry.BatchTextureIndex = (PoolEntry.BatchTextureIndex + 1u) % FPoolEntry::NUM_STAGING_TEXTURES;
 		FStagingTexture& StagingTexture = PoolEntry.StagingTexture[TextureIndex];
@@ -323,73 +347,175 @@ void FVirtualTextureUploadCache::Finalize(FRDGBuilder& GraphBuilder)
 			INC_MEMORY_STAT_BY(STAT_TotalGPUUploadSize, CalcTextureSize(TileSize * WidthInTiles, TileSize * HeightInTiles, PoolEntry.Format, 1u));
 		}
 
-		uint32 BatchStride = 0u;
-		void* BatchMemory = RHICmdList.LockTexture2D(StagingTexture.RHITexture, 0, RLM_WriteOnly, BatchStride, false, false);
+		// Make a copy of required data for RDG pass.
+		FTileEntry* TileEntries = GraphBuilder.AllocPODArray<FTileEntry>(BatchCount);
+		FVTUploadTileBufferExt* UploadBuffers = GraphBuilder.AllocPODArray<FVTUploadTileBufferExt>(BatchCount);
 
-		// Copy all tiles to the staging texture
+		FVirtualTextureUploadCacheParameters* UploadParameters = GraphBuilder.AllocParameters<FVirtualTextureUploadCacheParameters>();
+
 		for (uint32 Index = 0u; Index < BatchCount; ++Index)
 		{
-			const FTileEntry& Entry = PoolEntry.PendingSubmit[Index];
-			const uint32_t SrcTileX = Index % StagingTexture.WidthInTiles;
-			const uint32_t SrcTileY = Index / StagingTexture.WidthInTiles;
+			FTileEntry& TileEntry = PoolEntry.PendingSubmit[Index];
 
-			const FVTUploadTileBufferExt UploadBuffer = TileAllocator.GetBufferFromHandleExt(Entry.TileHandle);
-
-			uint8* BatchDst = (uint8*)BatchMemory + TileHeightInBlocks * SrcTileY * BatchStride + TileWidthInBlocks * SrcTileX * BlockBytes;
-			for (uint32 y = 0u; y < TileHeightInBlocks; ++y)
+			// Common case is that all target textures are the same.
+			// So compare with the previous entry as a quick test for a faster path.
+			if (Index > 1 && TileEntry.PooledRenderTarget == TileEntries[Index - 1].PooledRenderTarget)
 			{
-				FMemory::Memcpy(
-					BatchDst + y * BatchStride,
-					(uint8*)UploadBuffer.BufferMemory + UploadBuffer.BufferOffset + y * UploadBuffer.Stride,
-					TileWidthInBlocks * BlockBytes);
+				TileEntry.Texture = TileEntries[Index - 1].Texture;
+			}
+			else
+			{
+				TileEntry.Texture = GraphBuilder.RegisterExternalTexture(TileEntry.PooledRenderTarget, ERDGTextureFlags::None);
+				UploadParameters->TextureArray.AddUnique(FRDGTextureAccess(TileEntry.Texture, ERHIAccess::CopyDest));
 			}
 
-			// Can release upload buffer.
-			TileAllocator.Free(RHICmdList, Entry.TileHandle);
+			TileEntries[Index] = TileEntry;
+			UploadBuffers[Index] = TileAllocator.GetBufferFromHandleExt(TileEntry.TileHandle);
 		}
 
-		RHICmdList.UnlockTexture2D(StagingTexture.RHITexture, 0u, false, false);
-		RHICmdList.Transition(FRHITransitionInfo(StagingTexture.RHITexture, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
-
-		// Upload each tile from staging texture to physical texture
-		for (uint32 Index = 0u; Index < BatchCount; ++Index)
-		{
-			const FTileEntry& Entry = PoolEntry.PendingSubmit[Index];
-			const uint32_t SrcTileX = Index % StagingTexture.WidthInTiles;
-			const uint32_t SrcTileY = Index / StagingTexture.WidthInTiles;
-
-			const uint32 SkipBorderSize = Entry.SubmitSkipBorderSize;
-			const uint32 SubmitTileSize = TileSize - SkipBorderSize * 2;
-			const FIntVector SourceBoxStart(SrcTileX * TileSize + SkipBorderSize, SrcTileY * TileSize + SkipBorderSize, 0);
-			const FIntVector DestinationBoxStart(Entry.SubmitDestX * SubmitTileSize, Entry.SubmitDestY * SubmitTileSize, 0);
-
-			if (!UpdatedTextures.Contains(Entry.RHISubmitTexture))
-			{
-				RHICmdList.Transition(FRHITransitionInfo(Entry.RHISubmitTexture, ERHIAccess::Unknown, ERHIAccess::CopyDest), ERHITransitionCreateFlags::NoFence);
-				UpdatedTextures.Add(Entry.RHISubmitTexture);
-			}
-
-			FRHICopyTextureInfo CopyInfo;
-			CopyInfo.Size = FIntVector(SubmitTileSize, SubmitTileSize, 1);
-			CopyInfo.SourcePosition = SourceBoxStart;
-			CopyInfo.DestPosition = DestinationBoxStart;
-			RHICmdList.CopyTexture(StagingTexture.RHITexture, Entry.RHISubmitTexture, CopyInfo);
-		}
-
-		RHICmdList.Transition(FRHITransitionInfo(StagingTexture.RHITexture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
-
+		// Can clear the pending queue now.
 		PoolEntry.PendingSubmit.Reset();
-	}
 
-	// Transition all updates textures back to SRV
-	TArray<FRHITransitionInfo, SceneRenderingAllocator> SRVTransitions;
-	SRVTransitions.Reserve(UpdatedTextures.Num());
-	for (int32 Index = 0; Index < UpdatedTextures.Num(); ++Index)
-	{
-		SRVTransitions.Add(FRHITransitionInfo(UpdatedTextures[Index], ERHIAccess::CopyDest, ERHIAccess::SRVMask));
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("VirtualTextureUploadLegacy"),
+			UploadParameters,
+			ERDGPassFlags::Copy,
+			[this, TileSize, BatchCount, TileEntries, UploadBuffers, StagingTexture, Format](FRHICommandListImmediate& RHICmdList)
+		{
+			const FPixelFormatInfo& FormatInfo = GPixelFormats[Format];
+			const uint32 BlockBytes = FormatInfo.BlockBytes;
+			const uint32 TileWidthInBlocks = FMath::DivideAndRoundUp(TileSize, (uint32)FormatInfo.BlockSizeX);
+			const uint32 TileHeightInBlocks = FMath::DivideAndRoundUp(TileSize, (uint32)FormatInfo.BlockSizeY);
+
+			FRHILockTextureArgs LockArgs = FRHILockTextureArgs::Lock2D(StagingTexture.RHITexture, 0, EResourceLockMode::RLM_WriteOnly, false, false);
+			FRHILockTextureResult LockResult = RHICmdList.LockTexture(LockArgs);
+			void* BatchMemory = LockResult.Data;
+
+			// Copy all tiles to the staging texture
+			for (uint32 Index = 0u; Index < BatchCount; ++Index)
+			{
+				const FTileEntry& Entry = TileEntries[Index];
+				const FVTUploadTileBufferExt& UploadBuffer = UploadBuffers[Index];
+
+				const uint32_t SrcTileX = Index % StagingTexture.WidthInTiles;
+				const uint32_t SrcTileY = Index / StagingTexture.WidthInTiles;
+		
+				uint8* BatchDst = (uint8*)BatchMemory + TileHeightInBlocks * SrcTileY * LockResult.Stride + TileWidthInBlocks * SrcTileX * BlockBytes;
+				for (uint32 y = 0u; y < TileHeightInBlocks; ++y)
+				{
+					FMemory::Memcpy(
+						BatchDst + y * LockResult.Stride,
+						(uint8*)UploadBuffer.BufferMemory + UploadBuffer.BufferOffset + y * UploadBuffer.Stride,
+						TileWidthInBlocks * BlockBytes);
+				}
+			}
+		
+			RHICmdList.UnlockTexture(LockArgs);
+			RHICmdList.Transition(FRHITransitionInfo(StagingTexture.RHITexture, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
+		
+			// Upload each tile from staging texture to physical texture
+			for (uint32 Index = 0u; Index < BatchCount; ++Index)
+			{
+				const FTileEntry& Entry = TileEntries[Index];
+				
+				const uint32_t SrcTileX = Index % StagingTexture.WidthInTiles;
+				const uint32_t SrcTileY = Index / StagingTexture.WidthInTiles;
+		
+				const uint32 SkipBorderSize = Entry.SubmitSkipBorderSize;
+				const uint32 SubmitTileSize = TileSize - SkipBorderSize * 2;
+				const FIntVector SourceBoxStart(SrcTileX * TileSize + SkipBorderSize, SrcTileY * TileSize + SkipBorderSize, 0);
+				const FIntVector DestinationBoxStart(Entry.SubmitDestX * SubmitTileSize, Entry.SubmitDestY * SubmitTileSize, 0);
+		
+				FRHICopyTextureInfo CopyInfo;
+				CopyInfo.Size = FIntVector(SubmitTileSize, SubmitTileSize, 1);
+				CopyInfo.SourcePosition = SourceBoxStart;
+				CopyInfo.DestPosition = DestinationBoxStart;
+				RHICmdList.CopyTexture(StagingTexture.RHITexture, Entry.Texture->GetRHI(), CopyInfo);
+			}
+		
+			RHICmdList.Transition(FRHITransitionInfo(StagingTexture.RHITexture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+		});
 	}
-	RHICmdList.Transition(SRVTransitions, ERHIPipeline::Graphics, ERHIPipeline::All);
-	UpdatedTextures.Reset();
+}
+
+void FVirtualTextureUploadCache::FinalizeWithUpdateTexture(FRDGBuilder& GraphBuilder)
+{
+	check (UploadType == EVTUploadType::StagingCopy || UploadType == EVTUploadType::PersistentBuffer);
+
+	for (int PoolIndex = 0; PoolIndex < Pools.Num(); ++PoolIndex)
+	{
+		FPoolEntry& PoolEntry = Pools[PoolIndex];
+		const uint32 BatchCount = PoolEntry.PendingSubmit.Num();
+		if (BatchCount == 0)
+		{
+			continue;
+		}
+
+		// Make a copy of required data for RDG pass.
+		const int32 PoolTileSize = PoolEntry.TileSize;
+		FTileEntry* TileEntries = GraphBuilder.AllocPODArray<FTileEntry>(BatchCount);
+		FVTUploadTileBufferExt* UploadBuffers = GraphBuilder.AllocPODArray<FVTUploadTileBufferExt>(BatchCount);
+		
+		FVirtualTextureUploadCacheParameters* UploadParameters = GraphBuilder.AllocParameters<FVirtualTextureUploadCacheParameters>();
+
+		for (uint32 Index = 0u; Index < BatchCount; ++Index)
+		{
+			FTileEntry& TileEntry = PoolEntry.PendingSubmit[Index];
+
+			// Common case is that all target textures are the same.
+			// So compare with the previous entry as a quick test for a faster path.
+			if (Index > 1 && TileEntry.PooledRenderTarget == TileEntries[Index - 1].PooledRenderTarget)
+			{
+				TileEntry.Texture = TileEntries[Index - 1].Texture;
+			}
+			else
+			{
+				TileEntry.Texture = GraphBuilder.RegisterExternalTexture(TileEntry.PooledRenderTarget, ERDGTextureFlags::None);
+				UploadParameters->TextureArray.AddUnique(FRDGTextureAccess(TileEntry.Texture, ERHIAccess::CopyDest));
+			}
+			
+			TileEntries[Index] = TileEntry;
+			UploadBuffers[Index] = TileAllocator.GetBufferFromHandleExt(TileEntry.TileHandle);
+		}
+
+		// Can clear the pending queue now.
+		PoolEntry.PendingSubmit.Reset();
+
+		// Submit to RDG.
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("VirtualTextureUpload"),
+			UploadParameters,
+			ERDGPassFlags::Copy,
+			[PoolTileSize, BatchCount, TileEntries, UploadBuffers](FRDGAsyncTask,  FRHICommandList& RHICmdList)
+		{
+			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
+
+			SCOPED_DRAW_EVENT(RHICmdList, FVirtualTextureUploadCache_Finalize);
+			SCOPE_CYCLE_COUNTER(STAT_VTP_FlushUpload)
+
+			for (uint32 Index = 0u; Index < BatchCount; ++Index)
+			{
+				const FTileEntry& Entry = TileEntries[Index];
+				const uint32 SubmitTileSize = PoolTileSize - Entry.SubmitSkipBorderSize * 2;
+				const FUpdateTextureRegion2D UpdateRegion(
+					Entry.SubmitDestX * SubmitTileSize, Entry.SubmitDestY * SubmitTileSize, 
+					Entry.SubmitSkipBorderSize, Entry.SubmitSkipBorderSize, 
+					SubmitTileSize, SubmitTileSize);
+				const FVTUploadTileBufferExt& UploadBuffer = UploadBuffers[Index];
+
+				if (UploadBuffer.RHIBuffer != nullptr)
+				{
+					// This is the EVTUploadType::PersistentBuffer upload path.
+					RHICmdList.UpdateFromBufferTexture2D(Entry.Texture->GetRHI(), 0u, UpdateRegion, UploadBuffer.Stride, UploadBuffer.RHIBuffer, UploadBuffer.BufferOffset);
+				}
+				else
+				{
+					// This is the EVTUploadType::StagingCopy upload path.
+					RHICmdList.UpdateTexture2D(Entry.Texture->GetRHI(), 0u, UpdateRegion, UploadBuffer.Stride, (uint8*)UploadBuffer.BufferMemory + UploadBuffer.BufferOffset);
+				}
+			}
+		});
+	}
 }
 
 void FVirtualTextureUploadCache::ReleaseRHI()
@@ -402,6 +528,7 @@ void FVirtualTextureUploadCache::ReleaseRHI()
 	{
 		CancelTile(RHICmdList, FVTUploadTileHandle(It.GetIndex()));
 	}
+	
 	// Release staging textures.
 	Pools.Empty();
 }
@@ -410,7 +537,7 @@ FVTUploadTileHandle FVirtualTextureUploadCache::PrepareTileForUpload(FRHICommand
 {
 	SCOPE_CYCLE_COUNTER(STAT_VTP_StageTile)
 
-	uint32 TileHandle = TileAllocator.Allocate(RHICmdList, InFormat, InTileSize);
+	uint32 TileHandle = TileAllocator.Allocate(RHICmdList, UploadType, InFormat, InTileSize);
 	OutBuffer = TileAllocator.GetBufferFromHandle(TileHandle);
 
 	const int32 PoolIndex = GetOrCreatePoolIndex(InFormat, InTileSize);
@@ -424,60 +551,25 @@ FVTUploadTileHandle FVirtualTextureUploadCache::PrepareTileForUpload(FRHICommand
 	return FVTUploadTileHandle(Index);
 }
 
-void FVirtualTextureUploadCache::SubmitTile(FRHICommandList& RHICmdList, const FVTUploadTileHandle& InHandle, FRHITexture* InDestTexture, int InDestX, int InDestY, int InSkipBorderSize)
+void FVirtualTextureUploadCache::SubmitTile(FRHICommandList& RHICmdList, const FVTUploadTileHandle& InHandle, const FVTProduceTargetLayer& Target, int InSkipBorderSize)
 {
-	checkSlow(IsInParallelRenderingThread());
-
+	// Get entry and remove from pending uploads.
 	check(PendingUpload.IsValidIndex(InHandle.Index));
-	FTileEntry& Entry = PendingUpload[InHandle.Index];
+	FTileEntry Entry = PendingUpload[InHandle.Index];
+	PendingUpload.RemoveAt(InHandle.Index);
+
+	// Place on deferred release queue.
 	Entry.FrameSubmitted = GFrameNumberRenderThread;
+	PendingRelease.Emplace(Entry);
+
+	// Move to list of batched updates for the current pool
+	Entry.PooledRenderTarget = Target.PooledRenderTarget;
+	Entry.SubmitDestX = Target.pPageLocation.X;
+	Entry.SubmitDestY = Target.pPageLocation.Y;
+	Entry.SubmitSkipBorderSize = InSkipBorderSize;
 
 	FPoolEntry& PoolEntry = Pools[Entry.PoolIndex];
-	const uint32 TileSize = PoolEntry.TileSize - InSkipBorderSize * 2;
-
-	const FVTUploadTileBufferExt UploadBuffer = TileAllocator.GetBufferFromHandleExt(Entry.TileHandle);
-	if (UploadBuffer.RHIBuffer != nullptr)
-	{
-		if (!UpdatedTextures.Contains(InDestTexture))
-		{
-			RHICmdList.Transition(FRHITransitionInfo(InDestTexture, ERHIAccess::Unknown, ERHIAccess::CopyDest), ERHITransitionCreateFlags::NoFence);
-			UpdatedTextures.Add(InDestTexture);
-		}
-
-		check(GRHISupportsUpdateFromBufferTexture);
-		const FUpdateTextureRegion2D UpdateRegion(InDestX * TileSize, InDestY * TileSize, InSkipBorderSize, InSkipBorderSize, TileSize, TileSize);
-		RHICmdList.UpdateFromBufferTexture2D(InDestTexture, 0u, UpdateRegion, UploadBuffer.Stride, UploadBuffer.RHIBuffer, UploadBuffer.BufferOffset);
-
-		// Move to pending list, so we won't re-use this buffer until the GPU has finished the copy.
-		// We're using persist mapped buffer here, so this is the only synchronization method in place...without this delay we'd get corrupt textures.
-		PendingRelease.Emplace(Entry);
-	}
-	else if(ALLOW_UPDATE_TEXTURE)
-	{
-		if (!UpdatedTextures.Contains(InDestTexture))
-		{
-			RHICmdList.Transition(FRHITransitionInfo(InDestTexture, ERHIAccess::Unknown, ERHIAccess::CopyDest), ERHITransitionCreateFlags::NoFence);
-			UpdatedTextures.Add(InDestTexture);
-		}
-
-		const FUpdateTextureRegion2D UpdateRegion(InDestX * TileSize, InDestY * TileSize, InSkipBorderSize, InSkipBorderSize, TileSize, TileSize);
-		RHICmdList.UpdateTexture2D(InDestTexture, 0u, UpdateRegion, UploadBuffer.Stride, (uint8*)UploadBuffer.BufferMemory + UploadBuffer.BufferOffset);
-
-		// UpdateTexture2D makes internal copy of data, no need to wait before re-using tile
-		TileAllocator.Free(RHICmdList, Entry.TileHandle);
-	}
-	else
-	{
-		// Move to list of batched updates for the current pool
-		Entry.RHISubmitTexture = InDestTexture;
-		Entry.SubmitDestX = InDestX;
-		Entry.SubmitDestY = InDestY;
-		Entry.SubmitSkipBorderSize = InSkipBorderSize;
-		PoolEntry.PendingSubmit.Emplace(Entry);
-	}
-
-	// Remove from pending uploads.
-	PendingUpload.RemoveAt(InHandle.Index);
+	PoolEntry.PendingSubmit.Emplace(Entry);
 }
 
 void FVirtualTextureUploadCache::CancelTile(FRHICommandList& RHICmdList, const FVTUploadTileHandle& InHandle)
@@ -492,12 +584,14 @@ void FVirtualTextureUploadCache::UpdateFreeList(FRHICommandList& RHICmdList, boo
 {
 	const uint32 CurrentFrame = GFrameNumberRenderThread;
 
-	// Iterate tiles pending release and free them if they are old enough.
+	// Iterate tiles pending release and free them.
+	// We need to defer release of persistent mapped buffers here because there is no other synchronization method for the memory in these.
+	// Without deferring release we would get corrupt textures.
 	for (TSparseArray<FTileEntry>::TIterator It(PendingRelease); It; ++It)
 	{
 		check(CurrentFrame >= It->FrameSubmitted);
 		const uint32 FramesSinceSubmitted = CurrentFrame - It->FrameSubmitted;
-		if (FramesSinceSubmitted < 2u)
+		if (UploadType == EVTUploadType::PersistentBuffer && FramesSinceSubmitted < 2u)
 		{
 			break;
 		}
