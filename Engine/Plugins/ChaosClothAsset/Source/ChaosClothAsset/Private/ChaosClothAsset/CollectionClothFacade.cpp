@@ -21,7 +21,7 @@ namespace UE::Chaos::ClothAsset
 
 	bool FCollectionClothConstFacade::IsValid(EClothCollectionOptionalSchemas OptionalSchemas) const
 	{
-		return ClothCollection->IsValid(OptionalSchemas) && ClothCollection->GetNumElements(ClothCollectionGroup::Lods) == 1;
+		return ClothCollection->IsValid(OptionalSchemas) && (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::CookedOnly) || ClothCollection->GetNumElements(ClothCollectionGroup::Lods) == 1);
 	}
 
 	bool FCollectionClothConstFacade::HasValidSimulationData() const
@@ -788,15 +788,15 @@ namespace UE::Chaos::ClothAsset
 
 	void FCollectionClothFacade::InitializeCookedOnly(const FCollectionClothConstFacade& Other)
 	{
-		Reset();
+		constexpr bool bCookedOnly = true;
+		SetNumSimMorphTargets(0, bCookedOnly);
 
 		// Sim Morph Targets Group
-		const int32 StartNumSimMorphTargets = GetNumSimMorphTargets();
 		const int32 OtherNumSimMorphTargets = Other.GetNumSimMorphTargets();
-		SetNumSimMorphTargets(StartNumSimMorphTargets + OtherNumSimMorphTargets);
+		SetNumSimMorphTargets(OtherNumSimMorphTargets, bCookedOnly);
 		for (int32 TargetIndex = 0; TargetIndex < OtherNumSimMorphTargets; ++TargetIndex)
 		{
-			GetSimMorphTarget(TargetIndex + StartNumSimMorphTargets).Initialize(Other.GetSimMorphTarget(TargetIndex), 0);
+			GetSimMorphTarget(TargetIndex).Initialize(Other.GetSimMorphTarget(TargetIndex), 0);
 		}
 	}
 
@@ -997,11 +997,12 @@ namespace UE::Chaos::ClothAsset
 		GetClothCollection()->RemoveElements(ClothCollectionGroup::SimPatterns, SortedDeletionList);
 	}
 
-	void FCollectionClothFacade::SetNumSimMorphTargets(int32 InNumMorphTargets)
+	void FCollectionClothFacade::SetNumSimMorphTargets(int32 InNumMorphTargets, bool bCookedOnly)
 	{
-		if (!IsValid(EClothCollectionOptionalSchemas::SimMorphTargets))
+		const EClothCollectionOptionalSchemas OptionalSchemas = bCookedOnly ? EClothCollectionOptionalSchemas::CookedOnly : EClothCollectionOptionalSchemas::SimMorphTargets;
+		if (!IsValid(OptionalSchemas))
 		{
-			DefineSchema(EClothCollectionOptionalSchemas::SimMorphTargets);
+			DefineSchema(OptionalSchemas);
 		}
 
 		const int32 NumMorphTargets = GetNumSimMorphTargets();

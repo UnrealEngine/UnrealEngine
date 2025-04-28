@@ -220,7 +220,7 @@ namespace UE::Chaos::ClothAsset
 		FabricPressure = ManagedArrayCollection->FindAttribute<float>(ClothCollectionAttribute::FabricPressure, ClothCollectionGroup::Fabrics);
 		FabricLayer = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::FabricLayer, ClothCollectionGroup::Fabrics);
 		FabricCollisionThickness = ManagedArrayCollection->FindAttribute<float>(ClothCollectionAttribute::FabricCollisionThickness, ClothCollectionGroup::Fabrics);
-		
+
 		// Sim Faces Group
 		SimIndices2D = ManagedArrayCollection->FindAttribute<FIntVector3>(ClothCollectionAttribute::SimIndices2D, ClothCollectionGroup::SimFaces);
 		SimIndices3D = ManagedArrayCollection->FindAttribute<FIntVector3>(ClothCollectionAttribute::SimIndices3D, ClothCollectionGroup::SimFaces);
@@ -271,7 +271,7 @@ namespace UE::Chaos::ClothAsset
 
 	bool FClothCollection::IsValid(EClothCollectionOptionalSchemas OptionalSchemas) const
 	{
-		if (OptionalSchemas == EClothCollectionOptionalSchemas::CookedOnly)
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::CookedOnly))
 		{
 			// Sim Morph Targets Group
 			return
@@ -293,9 +293,9 @@ namespace UE::Chaos::ClothAsset
 			// Solvers Group
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Solvers) ||
 				(SolverGravity &&
-				 SolverAirDamping &&
-				 SolverSubSteps &&
-				 SolverTimeStep )) &&
+					SolverAirDamping &&
+					SolverSubSteps &&
+					SolverTimeStep)) &&
 
 			// Seam Group
 			SeamStitchStart &&
@@ -311,7 +311,7 @@ namespace UE::Chaos::ClothAsset
 			SimFacesStart &&
 			SimFacesEnd &&
 			SimPatternFabric &&
-		
+
 
 			// Render Patterns Group
 			RenderVerticesStart &&
@@ -329,15 +329,15 @@ namespace UE::Chaos::ClothAsset
 			// Fabrics Group
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Fabrics) ||
 				(FabricBendingStiffness &&
-				FabricBucklingStiffness &&
-				FabricStretchStiffness &&
-				FabricBucklingRatio &&
-				FabricDensity &&
-				FabricFriction &&
-				FabricDamping &&
-				FabricPressure &&
-				FabricLayer &&
-				FabricCollisionThickness )) &&
+					FabricBucklingStiffness &&
+					FabricStretchStiffness &&
+					FabricBucklingRatio &&
+					FabricDensity &&
+					FabricFriction &&
+					FabricDamping &&
+					FabricPressure &&
+					FabricLayer &&
+					FabricCollisionThickness)) &&
 
 			// Sim Vertices 2D Group
 			SimPosition2D &&
@@ -356,14 +356,14 @@ namespace UE::Chaos::ClothAsset
 			// Sim Morph Targets Group
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::SimMorphTargets) ||
 				(SimMorphTargetName &&
-				SimMorphTargetVerticesStart &&
-				SimMorphTargetVerticesEnd)) &&
+					SimMorphTargetVerticesStart &&
+					SimMorphTargetVerticesEnd)) &&
 
 			// Sim Morph Target Vertices Group
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::SimMorphTargets) ||
 				(SimMorphTargetPositionDelta &&
-				SimMorphTargetTangentZDelta &&
-				SimMorphTargetSimVertex3DIndex)) &&
+					SimMorphTargetTangentZDelta &&
+					SimMorphTargetSimVertex3DIndex)) &&
 
 			// Render Faces Group
 			RenderIndices &&
@@ -379,11 +379,11 @@ namespace UE::Chaos::ClothAsset
 			RenderBoneWeights &&
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::RenderDeformer) ||
 				(RenderDeformerPositionBaryCoordsAndDist &&
-				RenderDeformerNormalBaryCoordsAndDist &&
-				RenderDeformerTangentBaryCoordsAndDist &&
-				RenderDeformerSimIndices3D &&
-				RenderDeformerWeight &&
-				RenderDeformerSkinningBlend));
+					RenderDeformerNormalBaryCoordsAndDist &&
+					RenderDeformerTangentBaryCoordsAndDist &&
+					RenderDeformerSimIndices3D &&
+					RenderDeformerWeight &&
+					RenderDeformerSkinningBlend));
 	}
 
 	void FClothCollection::DefineSchema(EClothCollectionOptionalSchemas OptionalSchemas)
@@ -402,7 +402,7 @@ namespace UE::Chaos::ClothAsset
 		FManagedArrayCollection::FConstructionParameters SimVertices3DDependency(ClothCollectionGroup::SimVertices3D, bSaved, bAllowCircularDependency);  // Any attribute with this dependency must handle welding and splitting in FCollectionClothSeamFacade
 		FManagedArrayCollection::FConstructionParameters SimMorphTargetVerticesDependency(ClothCollectionGroup::SimMorphTargetVertices, bSaved, bAllowCircularDependency);
 
-		if (OptionalSchemas == EClothCollectionOptionalSchemas::CookedOnly)
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::CookedOnly))
 		{
 			// Special case: only define cooked schema.
 
@@ -431,7 +431,7 @@ namespace UE::Chaos::ClothAsset
 			SolverSubSteps = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SolverSubSteps, ClothCollectionGroup::Solvers);
 			SolverTimeStep = &ManagedArrayCollection->AddAttribute<float>(ClothCollectionAttribute::SolverTimeStep, ClothCollectionGroup::Solvers);
 		}
-		
+
 		// Seams Group
 		SeamStitchStart = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SeamStitchStart, ClothCollectionGroup::Seams, SeamStitchesDependency);
 		SeamStitchEnd = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SeamStitchEnd, ClothCollectionGroup::Seams, SeamStitchesDependency);
@@ -468,7 +468,7 @@ namespace UE::Chaos::ClothAsset
 			FabricLayer = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::FabricLayer, ClothCollectionGroup::Fabrics);
 			FabricCollisionThickness = &ManagedArrayCollection->AddAttribute<float>(ClothCollectionAttribute::FabricCollisionThickness, ClothCollectionGroup::Fabrics);
 		}
-		
+
 		// Sim Faces Group
 		SimIndices2D = &ManagedArrayCollection->AddAttribute<FIntVector3>(ClothCollectionAttribute::SimIndices2D, ClothCollectionGroup::SimFaces, SimVertices2DDependency);
 		SimIndices3D = &ManagedArrayCollection->AddAttribute<FIntVector3>(ClothCollectionAttribute::SimIndices3D, ClothCollectionGroup::SimFaces, SimVertices3DDependency);

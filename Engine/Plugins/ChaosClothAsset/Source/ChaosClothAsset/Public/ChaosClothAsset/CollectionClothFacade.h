@@ -307,7 +307,7 @@ namespace UE::Chaos::ClothAsset
 
 		//~ Sim Morph Targets Group
 		/** Set the new number of sim morph targets to this cloth. */
-		UE_API void SetNumSimMorphTargets(int32 NumMorphTargets);
+		UE_API void SetNumSimMorphTargets(int32 NumMorphTargets, bool bCookedOnly = false);
 		/** Add a sim morph target to this cloth and return its index in the sim morph target pattern list */
 		UE_API int32 AddSimMorphTarget();
 		/** Return a sim morph target facade for the specified morph target index. */
