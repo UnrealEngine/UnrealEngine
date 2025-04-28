@@ -219,24 +219,6 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	UNREALED_API static const FLinearColor AlphaPinColor;
 
 	/**
-	 *  Add all linked to nodes to this pin to selection
-	 *  
-	 *	@param	Graph			CurrentGraph
-	 *	@param	InGraphPin		Pin clicked on
-	 */
-	UE_DEPRECATED(4.26, "Selecting all connected nodes is now handled through common pin actions on graph schemas. See SGraphEditorImpl::SelectAllNodesInDirection.")
-	void SelectAllInputNodes(UEdGraph* Graph, UEdGraphPin* InGraphPin);
-
-	/**
-	 * Get menu for breaking links to specific nodes
-	 *
-	 * @param	Menu		Menu we are populating
-	 * @param	InGraphPin	Pin with links to break
-	 */
-	UE_DEPRECATED(4.26, "Populating the break link to menu is handled through common pin actions on graph schemas. This function is no longer necessary.")
-	void GetBreakLinkToSubMenuActions(class UToolMenu* Menu, class UEdGraphPin* InGraphPin) const;
-
-	/**
 	 * Connect a pin to one of the Material Function's outputs
 	 *
 	 * @param	InGraphPin	Pin we are connecting

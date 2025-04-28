@@ -2325,11 +2325,6 @@ public:
 
 	virtual bool IsPreview() const { return false; }
 
-#if WITH_EDITOR
-	UE_DEPRECATED(5.1, "Should instead check individual properties")
-	virtual bool HasMaterialAttributesConnected() const { return false; }
-#endif
-
 	ENGINE_API const FMaterialCachedExpressionData& GetCachedExpressionData() const;
 
 	/** Is the material required to be complete? Default materials, special engine materials, etc */
@@ -2442,21 +2437,9 @@ public:
 	ENGINE_API bool MaterialUsesDisplacement_RenderThread() const;
 	ENGINE_API bool MaterialUsesDisplacement_GameThread() const;
 
-	UE_DEPRECATED(5.0, "This function is deprecated. Use MaterialUsesWorldPositionOffset_GameThread() instead.")
-	inline bool UsesWorldPositionOffset_GameThread() const
-	{
-		return MaterialUsesWorldPositionOffset_GameThread();
-	}
-
 	/** Does the material use a pixel depth offset. */
 	ENGINE_API bool MaterialUsesPixelDepthOffset_RenderThread() const;
 	ENGINE_API bool MaterialUsesPixelDepthOffset_GameThread() const;
-
-	UE_DEPRECATED(5.0, "This function is deprecated. Use MaterialUsesPixelDepthOffset_RenderThread() instead.")
-	inline bool MaterialUsesPixelDepthOffset() const
-	{
-		return MaterialUsesPixelDepthOffset_RenderThread();
-	}
 
 	/** Does the material modify the mesh position. */
 	ENGINE_API bool MaterialModifiesMeshPosition_RenderThread() const;
@@ -2692,13 +2675,6 @@ protected:
 	virtual FString GetBaseMaterialPathName() const { return TEXT(""); }
 	virtual FString GetDebugName() const { return GetBaseMaterialPathName(); }
 
-	UE_DEPRECATED(4.26, "Parameter bInHasQualityLevelUsage is deprecated")
-	void SetQualityLevelProperties(EMaterialQualityLevel::Type InQualityLevel, bool bInHasQualityLevelUsage, ERHIFeatureLevel::Type InFeatureLevel)
-	{
-		QualityLevel = InQualityLevel;
-		FeatureLevel = InFeatureLevel;
-	}
-
 	void SetQualityLevelProperties(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQualityLevel = EMaterialQualityLevel::Num)
 	{
 		QualityLevel = InQualityLevel;
@@ -2923,12 +2899,6 @@ public:
 		SetQualityLevelProperties(InFeatureLevel, InQualityLevel);
 	}
 
-	UE_DEPRECATED(4.26, "Parameter bInHasQualityLevelUsage is deprecated")
-	void SetMaterial(UMaterial* InMaterial, EMaterialQualityLevel::Type InQualityLevel, bool bInHasQualityLevelUsage, ERHIFeatureLevel::Type InFeatureLevel, UMaterialInstance* InInstance = nullptr)
-	{
-		SetMaterial(InMaterial, InInstance, InFeatureLevel, InQualityLevel);
-	}
-
 #if WITH_EDITOR
 	/** Returns the number of samplers used in this material, or -1 if the material does not have a valid shader map (compile error or still compiling). */
 	ENGINE_API int32 GetSamplerUsage() const;
@@ -3146,9 +3116,7 @@ protected:
 
 	ENGINE_API virtual bool HasVertexPositionOffsetConnected() const override;
 	ENGINE_API virtual bool HasPixelDepthOffsetConnected() const override;
-#if WITH_EDITOR
-	ENGINE_API virtual bool HasMaterialAttributesConnected() const override;
-#endif
+
 	/** Useful for debugging. */
 	ENGINE_API virtual FString GetBaseMaterialPathName() const override;
 	ENGINE_API virtual FString GetDebugName() const override;
