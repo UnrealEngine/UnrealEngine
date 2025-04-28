@@ -498,7 +498,8 @@ namespace UnrealBuildTool.Tests
 					deterministicCompileEnvironment.bDeterministic = true;
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsFalse(args.Any());
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-date-time"));
 
 					deterministicCompileEnvironment.bDeterministic = false;
 					baseWarnings.DeterministicWarningLevel = WarningLevel.Warning;
