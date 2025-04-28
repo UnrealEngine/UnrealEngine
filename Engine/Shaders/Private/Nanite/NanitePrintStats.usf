@@ -34,6 +34,8 @@ StructuredBuffer<FNaniteStats>				InStatsBuffer;
 RWStructuredBuffer<FNaniteStats>			OutStatsBuffer;
 
 RWBuffer<uint>								OutClusterStatsArgs;
+RWStructuredBuffer<uint>					OutClusterStats;
+StructuredBuffer<uint>						InClusterStats;
 
 #if SHADER_PRINT_STATS
 
@@ -390,21 +392,38 @@ void PrintStats()
 
 #endif // SHADER_PRINT_STATS
 
-#if SHADER_CALCULATE_STATS
+#ifdef CalculateClusterIndirectArgs
 
 [numthreads(1, 1, 1)]
-void CalculateRasterStats()
+void CalculateClusterIndirectArgs()
 {
 	const uint HWClusterCounterIndex = GetHWClusterCounterIndex(RenderFlags);
-	uint NumClusters = MainPassRasterizeArgsSWHW[0] + MainPassRasterizeArgsSWHW[HWClusterCounterIndex];
+
+	uint NumClustersSW = MainPassRasterizeArgsSWHW[0];
+	uint NumClustersHW = MainPassRasterizeArgsSWHW[HWClusterCounterIndex];
+
 #if TWO_PASS_CULLING
-	NumClusters += PostPassRasterizeArgsSWHW[0] + PostPassRasterizeArgsSWHW[HWClusterCounterIndex];
+	NumClustersSW += PostPassRasterizeArgsSWHW[0];
+	NumClustersHW += PostPassRasterizeArgsSWHW[HWClusterCounterIndex];
 #endif
+
+	uint NumClusters = NumClustersSW + NumClustersHW;
 	
 	OutClusterStatsArgs[0] = (NumClusters + 63) / 64;
 	OutClusterStatsArgs[1] = 1;
 	OutClusterStatsArgs[2] = 1;
 
+	OutClusterStats[0] = NumClustersHW;
+	OutClusterStats[1] = NumClustersSW;
+}
+
+#endif // CalculateClusterIndirectArgs
+
+#if SHADER_CALCULATE_STATS
+
+[numthreads(1, 1, 1)]
+void CalculateRasterStats()
+{
 	// Other stuff that needs to happen only once
 	OutStatsBuffer[0].NumMainVisitedNodes		= QueueState[0].PassState[0].NodeWriteOffset;
 	OutStatsBuffer[0].NumMainCandidateClusters	= QueueState[0].PassState[0].ClusterWriteOffset;
@@ -505,6 +524,107 @@ void CalculateShadingStats()
 }
 
 #endif // SHADER_CALCULATE_STATS
+
+#ifdef ExtractVSMPerformanceFeedback
+
+#include "/Engine/Shared/VirtualShadowMapDefinitions.h"
+
+RWStructuredBuffer<uint> OutPerformanceFeedbackBuffer;
+
+#define THREADGROUP_SIZE 64 // Could be larger if we modified the indirect args
+#define GROUP_COUNTER_ENTRIES_SINGLE_PAGE 64
+#define GROUP_COUNTER_ENTRIES_MULTI_PAGE 128
+#define GROUP_COUNTER_ENTRIES (GROUP_COUNTER_ENTRIES_SINGLE_PAGE + GROUP_COUNTER_ENTRIES_MULTI_PAGE)
+#define GROUP_COUNTER_SIZE (GROUP_COUNTER_ENTRIES * VSM_NPF_SIZEOF_ENTRY)
+groupshared uint LDS[GROUP_COUNTER_SIZE];
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void ExtractVSMPerformanceFeedback(
+	uint DispatchThreadIndex : SV_DispatchThreadID,
+	uint GroupIndex : SV_GroupIndex,
+	uint GroupThreadIndex : SV_GroupThreadID
+)
+{
+	uint NumClustersHW = InClusterStats[0];
+	uint NumClustersSW = InClusterStats[1];
+
+	if (DispatchThreadIndex == 0)
+	{
+		OutPerformanceFeedbackBuffer[VSM_NPF_HEADER_TOTAL_HW_CLUSTERS] = NumClustersHW;
+		OutPerformanceFeedbackBuffer[VSM_NPF_HEADER_TOTAL_SW_CLUSTERS] = NumClustersSW;
+	}
+
+	// Clear LDS
+	for (int Index = GroupThreadIndex; Index < GROUP_COUNTER_ENTRIES; Index += THREADGROUP_SIZE)
+	{
+		uint LDSEntryOffset = VSM_NPF_SIZEOF_ENTRY * Index;
+
+		UNROLL
+		for (int Field = 0; Field < VSM_NPF_SIZEOF_ENTRY; ++Field)
+		{
+			LDS[LDSEntryOffset + Field] = 0;
+		}
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	// Accumulate cluster data
+	if (DispatchThreadIndex < NumClustersSW + NumClustersHW)
+	{
+		FVisibleCluster VisCluster = GetVisibleCluster((DispatchThreadIndex < NumClustersSW) ? DispatchThreadIndex : ((MaxVisibleClusters - 1) - (DispatchThreadIndex - NumClustersSW)), VIRTUAL_TEXTURE_TARGET != 0);
+
+		FNaniteView NaniteView = GetNaniteView(VisCluster.ViewId);
+		int VirtualShadowMapId = NaniteView.TargetLayerIndex;
+		bool bIsHWCluster = DispatchThreadIndex >= NumClustersSW;
+
+		// Cluster data is accumulated first in LDS, and then in global memory for reduced global atomics
+		// Due to limited LDS size, counters that do not fit in LDS are flushed to global memory directly.
+
+		bool bIsSinglePageVSM = VirtualShadowMapId < VSM_MAX_SINGLE_PAGE_SHADOW_MAPS;
+		bool bUseGroupCounterSinglePage = bIsSinglePageVSM && VirtualShadowMapId < GROUP_COUNTER_ENTRIES_SINGLE_PAGE;
+		bool bUseGroupCounterMultiPage = !bIsSinglePageVSM && (VirtualShadowMapId - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS) < GROUP_COUNTER_ENTRIES_MULTI_PAGE;
+		if (bUseGroupCounterSinglePage || bUseGroupCounterMultiPage)
+		{
+			uint EntryIndex = bIsSinglePageVSM ? VirtualShadowMapId : (VirtualShadowMapId - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS);
+			uint EntryOffset = VSM_NPF_SIZEOF_ENTRY * EntryIndex;
+
+			uint ClusterCounterOffset = bIsHWCluster ? VSM_NPF_ENTRY_HW_CLUSTERS : VSM_NPF_ENTRY_SW_CLUSTERS;
+			InterlockedAdd(LDS[EntryOffset + ClusterCounterOffset], 1);
+		}
+		else
+		{
+			uint EntryOffset = VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * VirtualShadowMapId;
+
+			uint ClusterCounterOffset = bIsHWCluster ? VSM_NPF_ENTRY_HW_CLUSTERS : VSM_NPF_ENTRY_SW_CLUSTERS;
+			InterlockedAdd(OutPerformanceFeedbackBuffer[EntryOffset + ClusterCounterOffset], 1);
+		}
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	// Flush from LDS to global memory
+	for (int Index = GroupThreadIndex; Index < GROUP_COUNTER_ENTRIES; Index += THREADGROUP_SIZE)
+	{
+		bool bIsSinglePageVSM = Index < GROUP_COUNTER_ENTRIES_SINGLE_PAGE;
+		uint VirtualShadowMapId = bIsSinglePageVSM ? Index : (VSM_MAX_SINGLE_PAGE_SHADOW_MAPS + Index);
+		
+		uint LDSEntryOffset = VSM_NPF_SIZEOF_ENTRY * Index;
+		uint BufEntryOffset = VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * VirtualShadowMapId;
+
+		uint ClustersHW = LDS[LDSEntryOffset + VSM_NPF_ENTRY_HW_CLUSTERS];
+		uint ClustersSW = LDS[LDSEntryOffset + VSM_NPF_ENTRY_SW_CLUSTERS];
+		if (ClustersHW)
+		{
+			InterlockedAdd(OutPerformanceFeedbackBuffer[BufEntryOffset + VSM_NPF_ENTRY_HW_CLUSTERS], ClustersHW);
+		}
+		if (ClustersSW)
+		{
+			InterlockedAdd(OutPerformanceFeedbackBuffer[BufEntryOffset + VSM_NPF_ENTRY_SW_CLUSTERS], ClustersSW);
+		}
+	}
+}
+
+#endif // ExtractVSMPerformanceFeedback
 
 #if SHADER_CALCULATE_CLUSTER_STATS
 

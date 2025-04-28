@@ -459,6 +459,9 @@ public:
 	// Per-page receiver mask 8x8 bits (stored as 2x2 x 4x4 bits - in 32-bits for now because of atomics, later in true 16-bit words hopefully)
 	FRDGTextureRef PageReceiverMasksRDG = nullptr;
 
+	// Buffer that receives stats from Nanite about the geometry that was rendered into each VSM
+	FRDGBufferRef NanitePerformanceFeedbackRDG = nullptr;
+
 	// List(s) of physical pages used during allocation/updates
 	// These can be saved frame to frame to allow keeping an LRU-sorted order for cached pages
 	FRDGBufferRef PhysicalPageListsRDG = nullptr;

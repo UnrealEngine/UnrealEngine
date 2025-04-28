@@ -2323,6 +2323,10 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 
 	AddClearPageTableUAVPass(GraphBuilder, PageTableRDG, 0u);
 	AddClearPageTableUAVPass(GraphBuilder, PageFlagsRDG, 0u);
+	
+	int NanitePerformanceFeedbackSize = VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * GetNumShadowMapSlots();
+	NanitePerformanceFeedbackRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NanitePerformanceFeedbackSize), TEXT("NanitePerformanceFeedback"));
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NanitePerformanceFeedbackRDG), 0);
 
 	// Update cached or newly invalidated pages with respect to the new requests
 	{	
@@ -2654,6 +2658,8 @@ class FVirtualSmLogStatsCS : public FVirtualShadowMapPageManagementShader
 		SHADER_PARAMETER_STRUCT_INCLUDE( ShaderPrint::FShaderParameters, ShaderPrintStruct )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InStatsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteStats>, NaniteStats)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NanitePerformanceFeedback)
+		SHADER_PARAMETER(uint32, NanitePerformanceFeedbackNumEntries)
 		SHADER_PARAMETER(int, ShowStatsValue)
 		SHADER_PARAMETER(uint32, StatusMessageId)
 		SHADER_PARAMETER(uint32, StatsMessageId)
@@ -2717,6 +2723,9 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 		{
 			PassParameters->NaniteStats = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FNaniteStats)));
 		}
+		
+		PassParameters->NanitePerformanceFeedback = GraphBuilder.CreateSRV(NanitePerformanceFeedbackRDG);
+		PassParameters->NanitePerformanceFeedbackNumEntries = GetNumShadowMapSlots();
 	}
 	
 	auto ComputeShader = View.ShaderMap->GetShader<FVirtualSmLogStatsCS>(PermutationVector);
@@ -3313,6 +3322,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 		CullingConfig.bUpdateStreaming = bUpdateNaniteStreaming;
 		CullingConfig.bTwoPassOcclusion = UseHzbOcclusion();
 		CullingConfig.bExtractStats = Nanite::IsStatFilterActive(VirtualFilterName);
+		CullingConfig.bExtractVSMPerformanceFeedback = true;
 		CullingConfig.SetViewFlags(SceneView);
 
 		auto NaniteRenderer = Nanite::IRenderer::Create(

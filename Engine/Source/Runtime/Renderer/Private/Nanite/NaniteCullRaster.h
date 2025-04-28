@@ -154,6 +154,7 @@ struct FConfiguration
 	uint32 bEditorShowFlag : 1;
 	uint32 bGameShowFlag : 1;
 	uint32 bDisableProgrammable : 1;
+	uint32 bExtractVSMPerformanceFeedback : 1;
 	uint32 bExtractStats : 1;
 	EFilterFlags HiddenFilterFlags;
 

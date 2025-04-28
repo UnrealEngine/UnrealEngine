@@ -164,6 +164,8 @@ static const char *VirtualShadowMap_StatNames[] =
 	"NUM_PAGES_TO_CLEAR",
 	"NUM_HZB_PAGES_BUILT",
 	"ALLOCATED_NEW",
+	"NANITE_CLUSTERS_HW",
+	"NANITE_CLUSTERS_SW",
 	"NANITE_TRIANGLES",
 	"NANITE_INSTANCES_MAIN",
 	"NANITE_INSTANCES_POST",
@@ -825,6 +827,8 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			TRACE_INT_VALUE(TEXT("Shadow.Virtual.PagesToClear"), Stats[VSM_STAT_NUM_PAGES_TO_CLEAR]);
 			TRACE_INT_VALUE(TEXT("Shadow.Virtual.HZBPagesBuilt"), Stats[VSM_STAT_NUM_HZB_PAGES_BUILT]);
 			TRACE_INT_VALUE(TEXT("Shadow.Virtual.PagesAllocatedNew"), Stats[VSM_STAT_ALLOCATED_NEW]);
+			TRACE_INT_VALUE(TEXT("Shadow.Virtual.Nanite.ClustersHW"), Stats[VSM_STAT_NANITE_CLUSTERS_HW]);
+			TRACE_INT_VALUE(TEXT("Shadow.Virtual.Nanite.ClustersSW"), Stats[VSM_STAT_NANITE_CLUSTERS_SW]);
 			TRACE_INT_VALUE(TEXT("Shadow.Virtual.Nanite.Triangles"), Stats[VSM_STAT_NANITE_TRIANGLES]);
 			TRACE_INT_VALUE(TEXT("Shadow.Virtual.Nanite.InstancesMain"), Stats[VSM_STAT_NANITE_INSTANCES_MAIN]);
 			TRACE_INT_VALUE(TEXT("Shadow.Virtual.Nanite.InstancesPost"), Stats[VSM_STAT_NANITE_INSTANCES_POST]);

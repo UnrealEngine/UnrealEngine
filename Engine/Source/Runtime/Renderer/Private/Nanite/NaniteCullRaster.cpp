@@ -3664,6 +3664,9 @@ private:
 	FRDGBufferRef	MainAndPostNodesAndClusterBatchesBuffer	= nullptr;
 	FRDGBufferRef	MainAndPostCandidateClustersBuffer	= nullptr;
 
+	FRDGBufferRef	ClusterIndirectArgsBuffer	= nullptr;
+	FRDGBufferRef	ClusterStatsBuffer			= nullptr;
+
 	FRDGBufferRef	 StatsBuffer				= nullptr;
 	FRDGBufferUAVRef StatsBufferSkipBarrierUAV	= nullptr;
 
@@ -3739,6 +3742,10 @@ private:
 		const FPackedViewArray& ViewArray,
 		FSceneInstanceCullingQuery* OptionalSceneInstanceCullingQuery,
 		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws );
+
+	void CalculateClusterIndirectArgsBuffer();
+
+	void ExtractVSMPerformanceFeedback();
 
 	void			ExtractStats( const FBinningData& MainPassBinning, const FBinningData& PostPassBinning );
 	void			FeedbackStatus();
@@ -6518,6 +6525,11 @@ void FRenderer::DrawGeometry(
 		RenderFlags |= NANITE_RENDER_FLAG_HAS_PREV_DRAW_DATA;
 	}
 
+	if (VirtualShadowMapArray != nullptr && Configuration.bExtractVSMPerformanceFeedback)
+	{
+		ExtractVSMPerformanceFeedback();
+	}
+
 	if( Configuration.bExtractStats )
 	{
 		ExtractStats( MainPassBinning, PostPassBinning );
@@ -6556,7 +6568,153 @@ void FRenderer::ExtractResults( FRasterResults& RasterResults )
 	}
 }
 
-// Gather raster stats and build dispatch indirect buffer for per-cluster stats
+class FExtractVSMPerformanceFeedbackCS : public FNaniteGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FExtractVSMPerformanceFeedbackCS);
+	SHADER_USE_PARAMETER_STRUCT(FExtractVSMPerformanceFeedbackCS, FNaniteGlobalShader);
+
+	class FTwoPassCullingDim : SHADER_PERMUTATION_BOOL("TWO_PASS_CULLING");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
+	using FPermutationDomain = TShaderPermutationDomain<FTwoPassCullingDim, FMaterialCacheDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportNanite(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_TARGET"), 1); // Always true, because this only runs for VSMs
+		OutEnvironment.SetDefine(TEXT("NANITE_MULTI_VIEW"), 1);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
+		SHADER_PARAMETER(FIntVector4, PageConstants)
+		SHADER_PARAMETER(uint32, MaxVisibleClusters)
+		SHADER_PARAMETER(uint32, RenderFlags)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedView>, InViews)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,	ClusterPageData)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, VisibleClustersSWHW)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InClusterStats)
+		RDG_BUFFER_ACCESS(ClusterIndirectArgs, ERHIAccess::IndirectArgs)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutPerformanceFeedbackBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FExtractVSMPerformanceFeedbackCS, "/Engine/Private/Nanite/NanitePrintStats.usf", "ExtractVSMPerformanceFeedback", SF_Compute);
+
+void FRenderer::ExtractVSMPerformanceFeedback()
+{
+	if (!ClusterIndirectArgsBuffer)
+	{
+		CalculateClusterIndirectArgsBuffer();
+		check(ClusterIndirectArgsBuffer);
+		check(ClusterStatsBuffer);
+	}
+
+	FExtractVSMPerformanceFeedbackCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FExtractVSMPerformanceFeedbackCS::FParameters>();
+
+	PassParameters->InViews					= GraphBuilder.CreateSRV(ViewsBuffer);
+	PassParameters->PageConstants			= PageConstants;
+	PassParameters->MaxVisibleClusters		= Nanite::FGlobalResources::GetMaxVisibleClusters();
+	PassParameters->RenderFlags				= RenderFlags;
+
+	PassParameters->ClusterPageData			= GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+	PassParameters->VisibleClustersSWHW		= GraphBuilder.CreateSRV(VisibleClustersSWHW);
+
+	PassParameters->ClusterIndirectArgs = ClusterIndirectArgsBuffer;
+	PassParameters->InClusterStats = GraphBuilder.CreateSRV(ClusterStatsBuffer);
+
+	check(VirtualShadowMapArray);
+	check(VirtualShadowMapArray->NanitePerformanceFeedbackRDG);
+	PassParameters->OutPerformanceFeedbackBuffer = GraphBuilder.CreateUAV(VirtualShadowMapArray->NanitePerformanceFeedbackRDG);
+
+	FExtractVSMPerformanceFeedbackCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FExtractVSMPerformanceFeedbackCS::FTwoPassCullingDim>(Configuration.bTwoPassOcclusion);
+	auto ComputeShader = SharedContext.ShaderMap->GetShader<FExtractVSMPerformanceFeedbackCS>(PermutationVector);
+
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("ExtractVSMPerformanceFeedback"),
+		ComputeShader,
+		PassParameters,
+		ClusterIndirectArgsBuffer,
+		0
+	);
+}
+
+// Build dispatch indirect buffer for per-cluster stats
+class FCalculateClusterIndirectArgsCS : public FNaniteGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FCalculateClusterIndirectArgsCS);
+	SHADER_USE_PARAMETER_STRUCT(FCalculateClusterIndirectArgsCS, FNaniteGlobalShader);
+
+	class FTwoPassCullingDim : SHADER_PERMUTATION_BOOL( "TWO_PASS_CULLING" );
+	using FPermutationDomain = TShaderPermutationDomain<FTwoPassCullingDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportNanite(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
+		SHADER_PARAMETER(uint32, RenderFlags)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutClusterStatsArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutClusterStats)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, MainPassRasterizeArgsSWHW)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, PostPassRasterizeArgsSWHW)
+		END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FCalculateClusterIndirectArgsCS, "/Engine/Private/Nanite/NanitePrintStats.usf", "CalculateClusterIndirectArgs", SF_Compute);
+
+void FRenderer::CalculateClusterIndirectArgsBuffer()
+{
+	FRDGBufferRef OutputIndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("Nanite.ClusterIndirectArgs"));
+	FRDGBufferRef OutputClusterStatsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 2), TEXT("Nanite.ClusterStats"));
+
+	FCalculateClusterIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCalculateClusterIndirectArgsCS::FParameters>();
+
+	PassParameters->RenderFlags = RenderFlags;
+
+	PassParameters->OutClusterStatsArgs			= GraphBuilder.CreateUAV(OutputIndirectArgsBuffer);
+	PassParameters->OutClusterStats				= GraphBuilder.CreateUAV(OutputClusterStatsBuffer);
+
+	PassParameters->MainPassRasterizeArgsSWHW	= GraphBuilder.CreateSRV(MainRasterizeArgsSWHW);
+
+	if (Configuration.bTwoPassOcclusion)
+	{
+		check(PostRasterizeArgsSWHW);
+		PassParameters->PostPassRasterizeArgsSWHW = GraphBuilder.CreateSRV(PostRasterizeArgsSWHW);
+	}
+
+	FCalculateClusterIndirectArgsCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FCalculateClusterIndirectArgsCS::FTwoPassCullingDim>(Configuration.bTwoPassOcclusion);
+	auto ComputeShader = SharedContext.ShaderMap->GetShader<FCalculateClusterIndirectArgsCS>( PermutationVector );
+
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("CalculateClusterIndirectArgs"),
+		ComputeShader,
+		PassParameters,
+		FIntVector(1, 1, 1)
+	);
+
+	ClusterIndirectArgsBuffer = OutputIndirectArgsBuffer;
+	ClusterStatsBuffer = OutputClusterStatsBuffer;
+}
+
+// Gather raster stats
 class FCalculateRasterStatsCS : public FNaniteGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FCalculateRasterStatsCS);
@@ -6638,24 +6796,14 @@ void FRenderer::ExtractStats( const FBinningData& MainPassBinning, const FBinnin
 
 	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u && StatsBuffer != nullptr)
 	{
-		FRDGBufferRef ClusterStatsArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("Nanite.ClusterStatsArgs"));
-
 		{
 			FCalculateRasterStatsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCalculateRasterStatsCS::FParameters>();
 
 			PassParameters->RenderFlags = RenderFlags;
 
 			PassParameters->OutStatsBuffer				= GraphBuilder.CreateUAV(StatsBuffer);
-			PassParameters->OutClusterStatsArgs			= GraphBuilder.CreateUAV(ClusterStatsArgs);
 
 			PassParameters->QueueState					= GraphBuilder.CreateSRV(QueueState);
-			PassParameters->MainPassRasterizeArgsSWHW	= GraphBuilder.CreateSRV(MainRasterizeArgsSWHW);
-
-			if (Configuration.bTwoPassOcclusion)
-			{
-				check(PostRasterizeArgsSWHW);
-				PassParameters->PostPassRasterizeArgsSWHW = GraphBuilder.CreateSRV(PostRasterizeArgsSWHW);
-			}
 
 			PassParameters->NumMainPassRasterBins = MainPassBinning.BinCount;
 			PassParameters->MainPassRasterBinMeta = GraphBuilder.CreateSRV(MainPassBinning.MetaBuffer);
@@ -6685,6 +6833,12 @@ void FRenderer::ExtractStats( const FBinningData& MainPassBinning, const FBinnin
 			);
 		}
 
+		if (!ClusterIndirectArgsBuffer)
+		{
+			CalculateClusterIndirectArgsBuffer();
+			check(ClusterIndirectArgsBuffer);
+		}
+
 		{
 			FCalculateClusterStatsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCalculateClusterStatsCS::FParameters>();
 
@@ -6702,7 +6856,7 @@ void FRenderer::ExtractStats( const FBinningData& MainPassBinning, const FBinnin
 				check(PostRasterizeArgsSWHW != nullptr);
 				PassParameters->PostPassRasterizeArgsSWHW = GraphBuilder.CreateSRV( PostRasterizeArgsSWHW );
 			}
-			PassParameters->StatsArgs = ClusterStatsArgs;
+			PassParameters->StatsArgs = ClusterIndirectArgsBuffer;
 
 			FCalculateClusterStatsCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FCalculateClusterStatsCS::FTwoPassCullingDim>(Configuration.bTwoPassOcclusion);
@@ -6714,7 +6868,7 @@ void FRenderer::ExtractStats( const FBinningData& MainPassBinning, const FBinnin
 				RDG_EVENT_NAME("CalculateStats"),
 				ComputeShader,
 				PassParameters,
-				ClusterStatsArgs,
+				ClusterIndirectArgsBuffer,
 				0
 			);
 		}

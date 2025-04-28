@@ -6,6 +6,9 @@
 #include "VirtualShadowMapStats.ush"
 #include "../Nanite/NaniteDataDecode.ush"
 #include "../GPUMessaging.ush"
+#include "../Visualization.ush"
+
+#define VSM_GENERATE_STATS_GROUPSIZE 128
 
 StructuredBuffer<uint>	InStatsBuffer;
 // Rectangles bounding (allocated) pages for each mip level
@@ -62,6 +65,9 @@ uint StatsMessageId;
 uint StatsMessageTimestampHigh;
 uint StatsMessageTimestampLow;
 
+StructuredBuffer<uint> NanitePerformanceFeedback;
+uint NanitePerformanceFeedbackNumEntries;
+
 StructuredBuffer<FNaniteStats> NaniteStats;
 
 void SendStatusMessage()
@@ -73,13 +79,23 @@ void SendStatusMessage()
 
 void SendStatsMessage()
 {
-	FGPUMessageWriter Mw = GPUMessageBegin(StatsMessageId, 2U  + VSM_STAT_NUM + (MAX_PAGE_AREA_DIAGNOSTIC_SLOTS * 2U));
+	FGPUMessageWriter Mw = GPUMessageBegin(StatsMessageId, 2U + VSM_STAT_NUM + (MAX_PAGE_AREA_DIAGNOSTIC_SLOTS * 2U));
+
+	uint ClustersHW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_HW_CLUSTERS];
+	uint ClustersSW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_SW_CLUSTERS];
 
 	// Culling stats
 	GPUMessageWriteItem(Mw, NaniteStats[0].NumTris);
 	GPUMessageWriteItem(Mw, NaniteStats[0].NumMainInstancesPostCull);
 
-	for (int Stat = 0; Stat < VSM_STAT_NUM; ++Stat)
+	int Stat = 0;
+	for (; Stat < VSM_STAT_NANITE_CLUSTERS_HW; ++Stat)
+	{
+		GPUMessageWriteItem(Mw, InStatsBuffer[Stat]);
+	}
+	GPUMessageWriteItem(Mw, ClustersHW);
+	GPUMessageWriteItem(Mw, ClustersSW);
+	for (; Stat < VSM_STAT_NUM; ++Stat)
 	{
 		GPUMessageWriteItem(Mw, InStatsBuffer[Stat]);
 	}
@@ -89,6 +105,63 @@ void SendStatsMessage()
 	{
 		GPUMessageWriteItem(Mw, InStatsBuffer[VSM_STAT_NUM + Index]);
 	}
+}
+
+#define NANITE_GEO_HISTOGRAM_NUM_BINS (VSM_GENERATE_STATS_GROUPSIZE*2)
+
+groupshared uint NaniteGeoHistogramHWClusters[NANITE_GEO_HISTOGRAM_NUM_BINS];
+groupshared uint NaniteGeoHistogramSWClusters[NANITE_GEO_HISTOGRAM_NUM_BINS];
+groupshared uint NaniteGeoHistogramMax;
+groupshared uint NaniteGeoHistogramNonZeroBins;
+
+void BuildNaniteGeoHistogram(uint ThreadId)
+{
+	if (ThreadId == 0)
+	{
+		NaniteGeoHistogramMax = 0;
+		NaniteGeoHistogramNonZeroBins = 0;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	// Histogram with N bins with rollover: if #VSMs > N, the stats for VSM i are accumulated in bin (i % N).
+	// Single page SMs are treated seperately.
+
+	NaniteGeoHistogramHWClusters[ThreadId] = 0;
+	NaniteGeoHistogramSWClusters[ThreadId] = 0;
+	for (int Index = ThreadId; Index < VSM_MAX_SINGLE_PAGE_SHADOW_MAPS; Index += VSM_GENERATE_STATS_GROUPSIZE)
+	{
+		uint CurClustersHW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * Index + VSM_NPF_ENTRY_HW_CLUSTERS];
+		uint CurClustersSW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * Index + VSM_NPF_ENTRY_SW_CLUSTERS];
+		uint CurClustersTotal = CurClustersHW + CurClustersSW;
+		
+		NaniteGeoHistogramHWClusters[ThreadId] += CurClustersHW;
+		NaniteGeoHistogramSWClusters[ThreadId] += CurClustersSW;
+		InterlockedMax(NaniteGeoHistogramMax, CurClustersTotal);
+	}
+
+	NaniteGeoHistogramHWClusters[VSM_GENERATE_STATS_GROUPSIZE+ThreadId] = 0;
+	NaniteGeoHistogramSWClusters[VSM_GENERATE_STATS_GROUPSIZE+ThreadId] = 0;
+	for (int Index = VSM_MAX_SINGLE_PAGE_SHADOW_MAPS + ThreadId; Index < NanitePerformanceFeedbackNumEntries; Index += VSM_GENERATE_STATS_GROUPSIZE)
+	{
+		uint CurClustersHW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * Index + VSM_NPF_ENTRY_HW_CLUSTERS];
+		uint CurClustersSW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * Index + VSM_NPF_ENTRY_SW_CLUSTERS];
+		uint CurClustersTotal = CurClustersHW + CurClustersSW;
+		
+		NaniteGeoHistogramHWClusters[VSM_GENERATE_STATS_GROUPSIZE+ThreadId] += CurClustersHW;
+		NaniteGeoHistogramSWClusters[VSM_GENERATE_STATS_GROUPSIZE+ThreadId] += CurClustersSW;
+		InterlockedMax(NaniteGeoHistogramMax, CurClustersTotal);
+	}
+
+	for (int Index = ThreadId; Index < NANITE_GEO_HISTOGRAM_NUM_BINS; Index += VSM_GENERATE_STATS_GROUPSIZE)
+	{
+		if (NaniteGeoHistogramHWClusters[Index] + NaniteGeoHistogramSWClusters[Index] > 0)
+		{
+			InterlockedAdd(NaniteGeoHistogramNonZeroBins, 1);
+		}
+	}
+
+	GroupMemoryBarrierWithGroupSync();
 }
 
 void PrintStats()
@@ -228,25 +301,83 @@ void PrintStats()
 		PrintLeftAlign(Context, InStatsBuffer[VSM_STAT_NON_NANITE_INSTANCES_FRUSTUM_CULLED]);
 		Newline(Context);
 	}
+
+	uint ClustersHW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_HW_CLUSTERS];
+	uint ClustersSW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_SW_CLUSTERS];
+	Context.Pos.x = HeadlineX;
+	Print(Context, TEXT("Nanite Clusters HW"), FontWhite);
+	Context.Pos.x = ValueX;
+	PrintLeftAlign(Context, ClustersHW);
+	Newline(Context);
+
+	Context.Pos.x = HeadlineX;
+	Print(Context, TEXT("Nanite Clusters SW"), FontWhite);
+	Context.Pos.x = ValueX;
+	PrintLeftAlign(Context, ClustersSW);
+	Newline(Context);
+
+	Context.Pos.x = HeadlineX;
+	Print(Context, TEXT("Nanite Clusters Per VSM"), FontWhite);
+	Newline(Context);
+	
+	float2 HistogramScale = float2(4, 200);
+	uint HistogramMax = max(4096U, 2U << firstbithigh(NaniteGeoHistogramMax));
+	float4 HistogramMaxIndicatorColor = float4(GreenToRedTurbo((firstbithigh(HistogramMax) - 12) / 4.0f), 1.0); // green to red, 4096 to 32768
+	if (NaniteGeoHistogramNonZeroBins < 64)
+	{
+		HistogramScale.x = 8;
+	}
+
+	Print(Context, HistogramMax, FontGrey);
+	Context.Pos.x = HeadlineX;
+	Context.Pos.y += HistogramScale.y / Context.Config.Resolution.y;
+	Print(Context, 0U, FontGrey);
+	Context.Pos.x = HeadlineX;
+	Context.Pos.y -= HistogramScale.y / Context.Config.Resolution.y;
+
+	Context.Pos *= float2(Context.Config.Resolution);
+	AddFilledQuadSS(Context, Context.Pos, Context.Pos + float2(HistogramScale.x * max(64, NaniteGeoHistogramNonZeroBins), HistogramScale.y), float4(HistogramMaxIndicatorColor.rgb * 0.25,0.4));
+	Context.Pos.y += HistogramScale.y;
+	for (int Index = 0; Index < NANITE_GEO_HISTOGRAM_NUM_BINS; Index++)
+	{
+		float HWClusters = (NaniteGeoHistogramHWClusters[Index] / float(HistogramMax)) * HistogramScale.y;
+		float SWClusters = (NaniteGeoHistogramSWClusters[Index] / float(HistogramMax)) * HistogramScale.y;
+		if (HWClusters > 0) { AddFilledQuadSS(Context, Context.Pos, Context.Pos + float2(HistogramScale.x, -HWClusters), float4(0,0,1,1.0)); }
+		if (SWClusters > 0) { AddFilledQuadSS(Context, Context.Pos + float2(0, -HWClusters), Context.Pos + float2(0, -HWClusters) + float2(HistogramScale.x, -SWClusters), float4(0,1,1,1.0)); }
+		if (SWClusters + HWClusters > 0) { Context.Pos.x += HistogramScale.x; }
+	}
+	Context.Pos /= float2(Context.Config.Resolution);
+	Newline(Context);
 }
 
+
+
+#if VSM_GENERATE_STATS
+[numthreads(VSM_GENERATE_STATS_GROUPSIZE, 1, 1)]
+#else
 [numthreads(1, 1, 1)]
-void LogVirtualSmStatsCS()
+#endif
+void LogVirtualSmStatsCS(uint ThreadId : SV_DispatchThreadID)
 {
-	if (StatusMessageId != INDEX_NONE)
+	if (ThreadId == 0 && StatusMessageId != INDEX_NONE)
 	{
 		SendStatusMessage();
 	}
 	
 #if VSM_GENERATE_STATS
-	if (StatsMessageId != INDEX_NONE)
+	if (ThreadId == 0 && StatsMessageId != INDEX_NONE)
 	{
 		SendStatsMessage();
 	}
 
 	if (ShowStatsValue > 0U)
 	{
-		PrintStats();
+		BuildNaniteGeoHistogram(ThreadId);
+
+		if (ThreadId == 0)
+		{
+			PrintStats();
+		}
 	}
 #endif
 }
