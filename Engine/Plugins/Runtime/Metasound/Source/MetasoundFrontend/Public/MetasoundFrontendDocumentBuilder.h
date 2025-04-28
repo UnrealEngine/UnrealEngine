@@ -456,7 +456,7 @@ public:
 	UE_API bool RemoveGraphComment(const FGuid& InCommentID, const FGuid* InPageID = nullptr);
 #endif // WITH_EDITORONLY_DATA
 
-	UE_API bool RemoveGraphInput(FName InputName);
+	UE_API bool RemoveGraphInput(FName InputName, bool bRemoveTemplateInputNodes = true);
 	UE_API bool RemoveGraphOutput(FName OutputName);
 
 #if WITH_EDITORONLY_DATA
