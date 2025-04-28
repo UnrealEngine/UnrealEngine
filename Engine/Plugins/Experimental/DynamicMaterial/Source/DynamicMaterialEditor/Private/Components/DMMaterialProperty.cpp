@@ -487,40 +487,25 @@ void UDMMaterialProperty::GenerateOpacityExpressions(const TSharedRef<FDMMateria
 			continue;
 		}
 
-		UMaterialExpressionMax* Max = InBuildState->GetBuildUtils().CreateExpression<UMaterialExpressionMax>(UE_DM_NodeComment_Default);
-		check(Max);
+		TArray<UMaterialExpression*> BaseExpressions;
+		int32 BlendedOutputIndex;
+		int32 BlendedOutputChannel;
 
-		Max->A.Expression = OutExpression;
-		Max->A.OutputIndex = OutOutputIndex;
-		Max->A.Mask = 0;
-
-		if (OutOutputChannel != FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
+		if (UDMMaterialStageBlend* BaseBlend = Cast<UDMMaterialStageBlend>(BaseStage->GetSource()))
 		{
-			Max->A.Mask = 1;
-			Max->A.MaskR = !!(OutOutputChannel & FDMMaterialStageConnectorChannel::FIRST_CHANNEL);
-			Max->A.MaskG = !!(OutOutputChannel & FDMMaterialStageConnectorChannel::SECOND_CHANNEL);
-			Max->A.MaskB = !!(OutOutputChannel & FDMMaterialStageConnectorChannel::THIRD_CHANNEL);
-			Max->A.MaskA = !!(OutOutputChannel & FDMMaterialStageConnectorChannel::FOURTH_CHANNEL);
+			BaseBlend->BlendOpacityLayer(InBuildState, OutExpression, OutOutputIndex, OutOutputChannel, MaskOutputExpression,
+				MaskOutputIndex, MaskOutputChannel, BaseExpressions, BlendedOutputIndex, BlendedOutputChannel);
+		}
+		else
+		{
+			UDMMaterialStageBlend::CreateBlendOpacityLayer<UMaterialExpressionMax>(InBuildState, OutExpression, OutOutputIndex, 
+				OutOutputChannel, MaskOutputExpression, MaskOutputIndex, MaskOutputChannel, BaseExpressions, BlendedOutputIndex,
+				BlendedOutputChannel);
 		}
 
-		Max->B.Expression = MaskOutputExpression;
-		Max->B.OutputIndex = MaskOutputIndex;
-		Max->B.Mask = 0;
-
-		if (MaskOutputChannel != FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
-		{
-			Max->B.Mask = 1;
-			Max->B.MaskR = !!(MaskOutputChannel & FDMMaterialStageConnectorChannel::FIRST_CHANNEL);
-			Max->B.MaskG = !!(MaskOutputChannel & FDMMaterialStageConnectorChannel::SECOND_CHANNEL);
-			Max->B.MaskB = !!(MaskOutputChannel & FDMMaterialStageConnectorChannel::THIRD_CHANNEL);
-			Max->B.MaskA = !!(MaskOutputChannel & FDMMaterialStageConnectorChannel::FOURTH_CHANNEL);
-		}
-
-		OutExpression = Max;
-
-		// If we have to combine, it will use the Max node's output info
-		OutOutputIndex = 0;
-		OutOutputChannel = FDMMaterialStageConnectorChannel::WHOLE_CHANNEL;
+		OutExpression = BaseExpressions.Last();
+		OutOutputIndex = BlendedOutputIndex;
+		OutOutputChannel = BlendedOutputChannel;
 	}
 }
 

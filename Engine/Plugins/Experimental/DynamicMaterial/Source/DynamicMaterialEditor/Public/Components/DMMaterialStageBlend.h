@@ -3,7 +3,10 @@
 #pragma once
 
 #include "DMMaterialStageThroughput.h"
+#include "Model/DMMaterialBuildState.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Utils/DMUtils.h"
 #include "DMMaterialStageBlend.generated.h"
 
 class FMenuBuilder;
@@ -44,6 +47,20 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	const FText& GetBlendDescription() const;
+
+	template<class InNodeType>
+	static void CreateBlendOpacityLayer(const TSharedRef<FDMMaterialBuildState>& InBuildState,
+		UMaterialExpression* InBaseLayerOpacityExpression, int32 InBaseOutputIndex, int32 InBaseOutputChannel,
+		UMaterialExpression* InMyLayerOpacityExpression, int32 InMyOutputIndex, int32 InMyOutputChannel,
+		TArray<UMaterialExpression*>& OutAddedExpressions, int32& OutOutputIndex, int32& OutOutputChannel);
+
+	/**
+	 * When building the opacity (mask) base input, combines the previous layer's alpha output with this ones.
+	 */
+	virtual void BlendOpacityLayer(const TSharedRef<FDMMaterialBuildState>& InBuildState, 
+		UMaterialExpression* InBaseLayerOpacityExpression, int32 InBaseOutputIndex, int32 InBaseOutputChannel,
+		UMaterialExpression* InMyLayerOpacityExpression, int32 InMyOutputIndex, int32 InMyOutputChannel,
+		TArray<UMaterialExpression*>& OutAddedExpressions, int32& OutOutputIndex, int32& OutOutputChannel) const;
 
 	//~ Begin UDMMaterialStageThroughput
 	DYNAMICMATERIALEDITOR_API virtual bool CanInputAcceptType(int32 InputIndex, EDMValueType ValueType) const override;
@@ -114,3 +131,45 @@ protected:
 	DYNAMICMATERIALEDITOR_API virtual void GeneratePreviewMaterial(UMaterial* InPreviewMaterial) override;
 	//~ End UDMMaterialStageThroughput
 };
+
+template<class InNodeType>
+void UDMMaterialStageBlend::CreateBlendOpacityLayer(const TSharedRef<FDMMaterialBuildState>& InBuildState,
+	UMaterialExpression* InBaseLayerOpacityExpression, int32 InBaseOutputIndex, int32 InBaseOutputChannel,
+	UMaterialExpression* InMyLayerOpacityExpression, int32 InMyOutputIndex, int32 InMyOutputChannel,
+	TArray<UMaterialExpression*>& OutAddedExpressions, int32& OutOutputIndex, int32& OutOutputChannel)
+{
+	InNodeType* Operator = InBuildState->GetBuildUtils().CreateExpression<InNodeType>(UE_DM_NodeComment_Default);
+	check(Operator);
+
+	Operator->A.Expression = InBaseLayerOpacityExpression;
+	Operator->A.OutputIndex = InBaseOutputIndex;
+	Operator->A.Mask = 0;
+
+	if (InBaseOutputChannel != FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
+	{
+		Operator->A.Mask = 1;
+		Operator->A.MaskR = !!(InBaseOutputChannel & FDMMaterialStageConnectorChannel::FIRST_CHANNEL);
+		Operator->A.MaskG = !!(InBaseOutputChannel & FDMMaterialStageConnectorChannel::SECOND_CHANNEL);
+		Operator->A.MaskB = !!(InBaseOutputChannel & FDMMaterialStageConnectorChannel::THIRD_CHANNEL);
+		Operator->A.MaskA = !!(InBaseOutputChannel & FDMMaterialStageConnectorChannel::FOURTH_CHANNEL);
+	}
+
+	Operator->B.Expression = InMyLayerOpacityExpression;
+	Operator->B.OutputIndex = InMyOutputIndex;
+	Operator->B.Mask = 0;
+
+	if (InMyOutputChannel != FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
+	{
+		Operator->B.Mask = 1;
+		Operator->B.MaskR = !!(InMyOutputChannel & FDMMaterialStageConnectorChannel::FIRST_CHANNEL);
+		Operator->B.MaskG = !!(InMyOutputChannel & FDMMaterialStageConnectorChannel::SECOND_CHANNEL);
+		Operator->B.MaskB = !!(InMyOutputChannel & FDMMaterialStageConnectorChannel::THIRD_CHANNEL);
+		Operator->B.MaskA = !!(InMyOutputChannel & FDMMaterialStageConnectorChannel::FOURTH_CHANNEL);
+	}
+
+	OutAddedExpressions.Add(Operator);
+
+	// If we have to combine, it will use the Max node's output info
+	OutOutputIndex = 0;
+	OutOutputChannel = FDMMaterialStageConnectorChannel::WHOLE_CHANNEL;
+}

@@ -12,6 +12,7 @@
 #include "Components/MaterialValues/DMMaterialValueFloat1.h"
 #include "DMEDefs.h"
 #include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionMax.h"
 #include "Model/DMMaterialBuildState.h"
 #include "Model/DMMaterialBuildUtils.h"
 #include "Model/DynamicMaterialModel.h"
@@ -83,6 +84,15 @@ void UDMMaterialStageBlend::SetBaseChannelOverride(EAvaColorChannel InMaskChanne
 const FText& UDMMaterialStageBlend::GetBlendDescription() const
 {
 	return BlendDescription;
+}
+
+void UDMMaterialStageBlend::BlendOpacityLayer(const TSharedRef<FDMMaterialBuildState>& InBuildState,
+	UMaterialExpression* InBaseLayerOpacityExpression, int32 InBaseOutputIndex, int32 InBaseOutputChannel,
+	UMaterialExpression* InMyLayerOpacityExpression, int32 InMyOutputIndex, int32 InMyOutputChannel,
+	TArray<UMaterialExpression*>& OutAddedExpressions, int32& OutOutputIndex, int32& OutOutputChannel) const
+{
+	CreateBlendOpacityLayer<UMaterialExpressionMax>(InBuildState, InBaseLayerOpacityExpression, InBaseOutputIndex, InBaseOutputChannel,
+		InMyLayerOpacityExpression, InMyOutputIndex, InMyOutputChannel, OutAddedExpressions, OutOutputIndex, OutOutputChannel);
 }
 
 int32 UDMMaterialStageBlend::GetDefaultBaseChannelOverrideOutputIndex() const
@@ -294,7 +304,7 @@ void UDMMaterialStageBlend::GenerateBlendList()
 		Blends.Add(SourceClass);
 	}
 }
- 
+
 bool UDMMaterialStageBlend::CanInputAcceptType(int32 InputIndex, EDMValueType ValueType) const
 {
 	check(InputConnectors.IsValidIndex(InputIndex));

@@ -48,7 +48,7 @@ public:
 
 protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter = SetClampTextureEnabled, BlueprintSetter = SetClampTextureEnabled, Category = "Material Designer",
-		meta=(ToolTip="Forces a material rebuild.", LowPriority, NotKeyframeable, AllowPrivateAccess = "true"))
+		DisplayName = "Clamp Texture UV", meta = (ToolTip = "Forces a material rebuild.", LowPriority, NotKeyframeable, AllowPrivateAccess = "true"))
 	bool bClampTexture;
 
 	DYNAMICMATERIALEDITOR_API UDMMaterialStageExpressionTextureSampleBase(const FText& InName, TSubclassOf<UMaterialExpression> InClass);
