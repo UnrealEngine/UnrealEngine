@@ -689,7 +689,7 @@ bool UISMPoolComponent::BatchUpdateInstancesTransforms(FMeshGroupId MeshGroupId,
 	{
 		return MeshGroup->BatchUpdateInstancesTransforms(Pool, MeshId, StartInstanceIndex, NewInstancesTransforms, bWorldSpace, bMarkRenderStateDirty, bTeleport);
 	}
-	UE_LOG(LogChaos, Warning, TEXT("UISMPoolComponent : Trying to update instance with mesh group (%d) that not exists"), MeshGroupId);
+	UE_LOG(LogChaos, Warning, TEXT("%s's ISMPoolComponent is trying to update instance with mesh group (%d) that not exists"), GetOwner() ? *GetOwner()->GetName() : TEXT(""), MeshGroupId) ;
 	return false;
 }
 
@@ -700,7 +700,7 @@ bool UISMPoolComponent::BatchUpdateInstanceCustomData(FMeshGroupId MeshGroupId, 
 		MeshGroup->BatchUpdateInstanceCustomData(Pool, CustomFloatIndex, CustomFloatValue);
 		return true;
 	}
-	UE_LOG(LogChaos, Warning, TEXT("UISMPoolComponent : Trying to update instance with mesh group (%d) that not exists"), MeshGroupId);
+	UE_LOG(LogChaos, Warning, TEXT("%s's ISMPoolComponent is trying to update instance with mesh group (%d) that not exists"), GetOwner() ? *GetOwner()->GetName() : TEXT(""), MeshGroupId) ;
 	return false;
 }
 
