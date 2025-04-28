@@ -39,11 +39,11 @@ namespace AudioMotorModelDebug
 		
 		virtual void SetNumFrames(const uint32 InNumFrames) override
 		{
-			int32 ClampedInNumFrames = FMath::Clamp(InNumFrames, 0, NumFramesMax);
+			int32 ClampedInNumFrames = FMath::Clamp(InNumFrames, 1, NumFramesMax);
 			
-			if(ClampedInNumFrames < NumFrames)
+			if(ClampedInNumFrames < GraphValues.Num())
 			{
-				int32 FramesToPop = FMath::Abs(NumFrames - ClampedInNumFrames);
+				int32 FramesToPop = FMath::Abs(GraphValues.Num() - ClampedInNumFrames);
 				GraphValues.Pop(FramesToPop);	
 			}
 

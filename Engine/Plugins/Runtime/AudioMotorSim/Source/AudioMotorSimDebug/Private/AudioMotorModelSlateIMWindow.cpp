@@ -320,7 +320,7 @@ void FAudioMotorModelDebugWidget::DrawParameterGraphs()
 		SlateIM::Slider(ParamGraphScale, 0, ParamGraphScaleMax, 1);
 		
 		SlateIM::Text(FString::Printf(TEXT("NumFrames: %0.f"), ParamGraphNumFrames));
-		SlateIM::Slider(ParamGraphNumFrames, 0, ParamGraphNumFramesMax, 1);
+		SlateIM::Slider(ParamGraphNumFrames, 1, ParamGraphNumFramesMax, 1);
 	}
 	SlateIM::EndVerticalStack();
 
@@ -393,33 +393,34 @@ void FAudioMotorModelDebugWidget::PollParameterGraphs()
 	}
 
 	//Remove properties that no longer need to be graphed
-	for(AudioMotorModelDebug::FDebugContext& FDebugContext : MotorSimDebugContexts)
+	for(AudioMotorModelDebug::FDebugContext& DebugContext : MotorSimDebugContexts)
 	{
 		if(PropertiesToGraph.IsEmpty())
 		{
-			FDebugContext.ParamGraphs.Empty();
+			DebugContext.ParamGraphs.Empty();
 		}
 		else
 		{
-			for(const TPair<FName, TSharedPtr<AudioMotorModelDebug::IParamGraph>>& PropertyGraphPair : FDebugContext.ParamGraphs)
+			TArray<FName> PropertiesToRemove;
+			
+			for(const TPair<FName, TSharedPtr<AudioMotorModelDebug::IParamGraph>>& PropertyGraphPair : DebugContext.ParamGraphs)
 			{
 				auto FindMatchingParamGraph = [GraphedPropertyName = PropertyGraphPair.Key](const FProperty* ArrayProperty)
 				{
 					return ArrayProperty && GraphedPropertyName == ArrayProperty->GetFName();
 				};
-			
-				TArray<FName> PropertiesToRemove;
-
+				
 				if(PropertiesToGraph.FindByPredicate(FindMatchingParamGraph) == nullptr)
 				{
-					PropertiesToRemove.Add(PropertyGraphPair.Key);
-				}
-			
-				for(const FName& PropertyToRemove : PropertiesToRemove)
-				{
-					FDebugContext.ParamGraphs.Remove(PropertyToRemove);
+					PropertiesToRemove.AddUnique(PropertyGraphPair.Key);
 				}
 			}
+			
+			for(const FName& PropertyToRemove : PropertiesToRemove)
+			{
+				DebugContext.ParamGraphs.Remove(PropertyToRemove);
+			}
+			
 		}
 	}
 }
