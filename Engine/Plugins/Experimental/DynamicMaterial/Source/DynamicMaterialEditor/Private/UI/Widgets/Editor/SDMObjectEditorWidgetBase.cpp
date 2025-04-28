@@ -267,7 +267,7 @@ void SDMObjectEditorWidgetBase::AddCustomRow(const TSharedRef<ICustomDetailsView
 	const FDMPropertyHandle& InPropertyRow)
 {
 	const FText RowDisplayName = InPropertyRow.NameOverride.Get(FText::GetEmpty());
-	const bool bIsWholeRow = !RowDisplayName.IsEmpty();
+	const bool bIsWholeRow = RowDisplayName.IsEmpty();
 
 	TSharedPtr<ICustomDetailsViewCustomItem> Item = InDetailsView->CreateCustomItem(
 		InParent,

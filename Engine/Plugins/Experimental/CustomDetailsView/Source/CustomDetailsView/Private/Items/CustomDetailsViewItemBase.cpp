@@ -578,6 +578,7 @@ void FCustomDetailsViewItemBase::AddValueWidget(const TSharedRef<SSplitter>& InS
 	if (TSharedPtr<SWidget> OverrideWidget = GetOverrideWidget(ECustomDetailsViewWidgetType::Value))
 	{
 		ValueWidgetInner = OverrideWidget;
+		DetailWidgetRow.ValueWidget.HorizontalAlignment = EHorizontalAlignment::HAlign_Fill;
 	}
 
 	if (!ValueWidgetInner.IsValid())
