@@ -201,6 +201,32 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadMate
 	return FaceMaterialSet;
 }
 
+void FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings)
+{
+	bool bEnableOverrides = false;
+
+	if (InSkinSettings.bEnableTextureOverrides)
+	{
+		if (const TSoftObjectPtr<UTexture2D>* FoundBodyBaseColorOverride = InSkinSettings.TextureOverrides.Body.Find(EBodyTextureType::Body_Basecolor))
+		{
+			// Only enable overrides if overriding the Body Base color
+			TSoftObjectPtr<UTexture2D> BodyBaseColorOverride = *FoundBodyBaseColorOverride;
+			bEnableOverrides = !BodyBaseColorOverride.IsNull();
+		}	
+	}
+
+	const float EnableTextureOverridesParam = bEnableOverrides ? 1.0f : 0.0f;
+
+	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[EnableTextureOverridesParam](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetScalarParameterValue(TEXT("Use Texture Override"), EnableTextureOverridesParam);
+		}
+	);
+	
+	InBodyMaterial->SetScalarParameterValue(TEXT("Use Texture Override"), EnableTextureOverridesParam);
+}
+
 void FMetaHumanCharacterSkinMaterials::ApplySkinAccentParameterToMaterial(
 	const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
 	EMetaHumanCharacterAccentRegion InRegion,
