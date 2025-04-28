@@ -70,7 +70,7 @@ public:
 public:
 
 	/** Selected type of pipeline to run the assembly */
-	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly"))
+	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly", InvalidEnumValues = "UEFN"))	// Disable UEFN assembly for preview
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
 
 	/** Quality setting for the pipeline */
@@ -78,7 +78,15 @@ public:
 		EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::Optimized || PipelineType == EMetaHumanDefaultPipelineType::UEFN"))
 	EMetaHumanQualityLevel PipelineQuality = EMetaHumanQualityLevel::High;
 
-	/** Optional name to use instead of the Character Asset name */
+	/** Path to the Root directory where the assembled assets will be placed so that the final structure is <RootDirectory>/<Name> */
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (ContentDir, PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))
+	FDirectoryPath RootDirectory;
+
+	/** Path to a project directory where assets shared by assembled MetaHumans are place. If referenced assets are missing, they will be populated as needed. */
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (ContentDir, PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))
+	FDirectoryPath CommonDirectory = TEXT("/Game/MetaHumans/Common");
+
+	/** Name to use instead of the Character Asset name */
 	UPROPERTY(EditAnywhere, Category = "Targets", meta = (DisplayName = "Name", EditConditionHides,
 		EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))
 	FString NameOverride;

@@ -134,18 +134,27 @@ FMetaHumanCharacterEditorBuildParameters UMetaHumanCharacterEditorPipelineToolPr
 
 	if (PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)
 	{
-		// Make the full output path to be used based on the MH SDK settings
-		if (const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>())
+		if (RootDirectory.Path.IsEmpty())
 		{
-			if (PipelineQuality == EMetaHumanQualityLevel::Cinematic)
+			// Make the full output path to be used based on the MH SDK settings
+			if (const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>())
 			{
-				BuildParams.AbsoluteBuildPath = Settings->CinematicImportPath.Path;
-			}
-			else
-			{
-				BuildParams.AbsoluteBuildPath = Settings->OptimizedImportPath.Path;
+				if (PipelineQuality == EMetaHumanQualityLevel::Cinematic)
+				{
+					BuildParams.AbsoluteBuildPath = Settings->CinematicImportPath.Path;
+				}
+				else
+				{
+					BuildParams.AbsoluteBuildPath = Settings->OptimizedImportPath.Path;
+				}
 			}
 		}
+		else
+		{
+			BuildParams.AbsoluteBuildPath = RootDirectory.Path;
+		}
+
+		BuildParams.CommonFolderPath = CommonDirectory.Path;
 	}
 
 	return BuildParams;
@@ -203,6 +212,14 @@ void UMetaHumanCharacterEditorPipelineTool::Setup()
 	// We are not storing the previous selection, so start for the first
 	PropertyObject->PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
 	PropertyObject->UpdateSelectedPipeline();
+
+	// Set the MH SDK settings path as the default
+	if (const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>())
+	{
+		// TODO: store these with the character asset?
+		PropertyObject->RootDirectory.Path = Settings->CinematicImportPath.Path;
+		PropertyObject->NameOverride = Character->GetName();
+	}
 
 	AddToolPropertySource(PropertyObject);
 }

@@ -635,7 +635,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		}
 	}
 
-	const FString CharacterName = InMetaHumanCharacter->GetName();
+	const FString CharacterName = InParams.NameOverride.IsEmpty() ? InMetaHumanCharacter->GetName() : InParams.NameOverride;
 	const FString CharacterPath = InMetaHumanCharacter->GetPathName();
 
 	FString TargetBuildPath = InParams.AbsoluteBuildPath.IsEmpty()
@@ -643,9 +643,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		: InParams.AbsoluteBuildPath;
 
 	// Path to location the MetaHuman assets will be stored
-	const FString AbsBuildPath = InParams.NameOverride.IsEmpty() ? 
-		TargetBuildPath / CharacterName : 
-		TargetBuildPath / InParams.NameOverride;
+	const FString AbsBuildPath = TargetBuildPath / CharacterName;
 
 	bool bGenerateCollectionAndInstanceAssets = true;
 
