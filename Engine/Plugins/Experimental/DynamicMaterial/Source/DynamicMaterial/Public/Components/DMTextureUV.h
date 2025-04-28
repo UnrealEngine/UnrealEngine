@@ -236,13 +236,13 @@ protected:
 	bool bMirrorOnY_PreUndo = bMirrorOnY;
 #endif
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, TextExportTransient, Category = "Material Designer")
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, DuplicateTransient, TextExportTransient, Category = "Material Designer")
 	TMap<int32, TObjectPtr<UDMMaterialParameter>> MaterialParameters;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, TextExportTransient, Category = "Material Designer")
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, DuplicateTransient, TextExportTransient, Category = "Material Designer")
 	TMap<int32, FName> CachedParameterNames;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, TextExportTransient, Category = "Material Designer")
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Material Designer")
 	TSet<int32> ExposedParameters;
 
 #if WITH_EDITOR

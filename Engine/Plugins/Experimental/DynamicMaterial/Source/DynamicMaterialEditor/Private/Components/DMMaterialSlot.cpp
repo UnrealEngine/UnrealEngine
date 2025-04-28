@@ -597,10 +597,10 @@ bool UDMMaterialSlot::PasteLayer(UDMMaterialLayerObject* InLayer)
 			MaterialModel = EditorOnlyData->GetMaterialModel();
 		}
 
+		LayerObjects.Add(InLayer);
+
 		InLayer->PostEditorDuplicate(MaterialModel, this);
 	}
-
-	LayerObjects.Add(InLayer);
 
 	if (IsComponentAdded())
 	{

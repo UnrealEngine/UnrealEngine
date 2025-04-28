@@ -667,7 +667,7 @@ bool UDMMaterialLayerObject::CanMoveLayerBelow(UDMMaterialLayerObject* InLayer) 
 FString UDMMaterialLayerObject::SerializeToString() const
 {
 	TSharedPtr<FJsonObject> LayerJson = MakeShared<FJsonObject>();
-	FJsonObjectConverter::UStructToJsonObject(UDMMaterialLayerObject::StaticClass(), this, LayerJson.ToSharedRef());
+	FJsonObjectConverter::UStructToJsonObject(UDMMaterialLayerObject::StaticClass(), this, LayerJson.ToSharedRef(), 0, CPF_Deprecated | CPF_Transient | CPF_TextExportTransient);
 
 	FString SerializedString;
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&SerializedString);
@@ -961,24 +961,6 @@ UDMMaterialLayerObject* UDMMaterialLayerObject::DeserializeFromString(UDMMateria
 	}
 
 	FJsonObjectConverter::JsonObjectToUStruct(LayerJson.ToSharedRef(), StaticClass(), PastedLayer);
-
-	PastedLayer->ForEachValidStage(
-		EDMMaterialLayerStage::All,
-		[PastedLayer, MaterialModel](UDMMaterialStage* InStage)
-		{
-			if (GUndo)
-			{
-				InStage->Modify();
-			}
-
-			InStage->PostEditorDuplicate(MaterialModel, PastedLayer);
-		}
-	);
-
-	if (UDMMaterialEffectStack* EffectStack = PastedLayer->GetEffectStack())
-	{
-		EffectStack->PostEditorDuplicate(MaterialModel, PastedLayer);
-	}
 
 	return PastedLayer;
 }
