@@ -55,7 +55,7 @@ namespace RuntimeVirtualTexture
 
 	static TAutoConsoleVariable<bool> CVarVTApplyPageCorruptionFix(
 		TEXT("r.VT.RVT.PageCorruptionFix"),
-		true,
+		false,
 		TEXT("Apply change that has been found to fix some rare page corruption on PC."),
 		ECVF_RenderThreadSafe);
 
