@@ -107,7 +107,7 @@ extern "C" DLL_TRANSPORT_API void GetTransportPluginVersion(uint32_t* OutApiVers
 
 	if (OutPluginVersion != nullptr)
 	{
-		*OutPluginVersion = 1;
+		*OutPluginVersion = 2;
 	}
 }
 

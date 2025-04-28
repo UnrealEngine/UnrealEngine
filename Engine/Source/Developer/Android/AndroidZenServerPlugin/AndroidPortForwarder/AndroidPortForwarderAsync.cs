@@ -50,28 +50,52 @@ public sealed class AndroidPortForwarderAsync : IDisposable
 		{
 			Console.WriteLine($"Forwarder failed to connect to adb due to '{e}'");
 		}
+		catch (FileNotFoundException e)
+		{
+			Console.WriteLine($"Forwarder failed to connect to adb due to '{e}'");
+		}
+		catch (Exception e)
+		{
+			Console.Error.WriteLine($"Forwarder failed to start due to '{e}'");
+		}
 	}
 
 	public void Dispose()
 	{
-		DeviceMonitor?.Dispose();
-
-		DeviceMonitor = null;
-		Client = null;
+		try
+		{
+			DeviceMonitor?.Dispose();
+		}
+		catch (Exception e)
+		{
+			Console.Error.WriteLine($"Forwarder failed to dispose due to '{e}'");
+		}
+		finally
+		{
+			DeviceMonitor = null;
+			Client = null;
+		}
 	}
 
 	private static async Task ForwardPortsToDeviceAsync(IAdbClient Client, DeviceData Device, uint Port, CancellationToken CancellationToken)
 	{
-		if (await DoesDeviceNeedsZenStreamingAsync(Client, Device, CancellationToken))
+		try
 		{
-			string Forward = $"tcp:{Port}";
-			await Client.CreateReverseForwardAsync(Device, Forward, Forward, true, CancellationToken);
+			if (await DoesDeviceNeedsZenStreamingAsync(Client, Device, CancellationToken))
+			{
+				string Forward = $"tcp:{Port}";
+				await Client.CreateReverseForwardAsync(Device, Forward, Forward, true, CancellationToken);
 
-			Console.WriteLine($"Android device '{Device.Serial}' '{Forward}' reverse forwarded.");
+				Console.WriteLine($"Android device '{Device.Serial}' '{Forward}' reverse forwarded.");
+			}
+			else
+			{
+				Console.WriteLine($"Android device '{Device.Serial}' has no zen enabled apps installed, skipping.");
+			}
 		}
-		else
+		catch (Exception e)
 		{
-			Console.WriteLine($"Android device '{Device.Serial}' has no zen enabled apps installed, skipping.");
+			Console.Error.WriteLine($"Forwarder failed to forward ports due to '{e}'");
 		}
 	}
 
