@@ -136,8 +136,6 @@ namespace UnattendedLoadTestImpl
 										// callback even if it comes from the ALT thread.
 										case EAsyncLoadingProgress::Failed:
 											[[fallthrough]];
-										case EAsyncLoadingProgress::Canceled:
-											[[fallthrough]];
 										case EAsyncLoadingProgress::FullyLoaded:
 											[[fallthrough]];
 										case EAsyncLoadingProgress::Serialized:

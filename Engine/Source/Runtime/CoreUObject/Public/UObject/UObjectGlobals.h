@@ -686,9 +686,7 @@ enum class EAsyncLoadingProgress : uint32
 	/** Package has finished its serialization phase. */
 	Serialized,
 	/** Package has finished all loading phase successfully */
-	FullyLoaded,
-	/** Async loading was canceled */
-	Canceled
+	FullyLoaded
 };
 
 /** The type that represents an async loading priority */
