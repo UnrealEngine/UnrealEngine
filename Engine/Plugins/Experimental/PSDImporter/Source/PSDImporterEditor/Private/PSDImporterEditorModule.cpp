@@ -2,6 +2,7 @@
 
 #include "Modules/ModuleInterface.h"
 
+#include "Customizations/PSDActorCustomization.h"
 #include "Customizations/PSDLayerCustomization.h"
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/IConsoleManager.h"
@@ -29,13 +30,14 @@ public:
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout(FPSDFileLayer::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::PSDImporterEditor::FPSDLayerCustomization::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout(APSDQuadActor::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&UE::PSDImporterEditor::FPSDActorCustomization::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout(APSDQuadMeshActor::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&UE::PSDImporterEditor::FPSDActorCustomization::MakeInstance));
 
-		TSharedRef<FPropertySection> RootLayersSection = PropertyModule.FindOrCreateSection(APSDQuadActor::StaticClass()->GetFName(), TEXT("Layers"), LOCTEXT("Layers", "Layers"));
-		RootLayersSection->AddCategory(TEXT("Layer Root"));
+		TSharedRef<FPropertySection> RootLayersSection = PropertyModule.FindOrCreateSection(APSDQuadActor::StaticClass()->GetFName(), TEXT("PSD"), LOCTEXT("PSD", "PSD"));
+		RootLayersSection->AddCategory(TEXT("PSD"));
 
-		TSharedRef<FPropertySection> MeshLayersSection = PropertyModule.FindOrCreateSection(APSDQuadMeshActor::StaticClass()->GetFName(), TEXT("Layer"), LOCTEXT("Layer", "Layer"));
-		MeshLayersSection->AddCategory(TEXT("Layer"));
-		MeshLayersSection->AddCategory(TEXT("Materials"));
+		TSharedRef<FPropertySection> MeshLayersSection = PropertyModule.FindOrCreateSection(APSDQuadMeshActor::StaticClass()->GetFName(), TEXT("PSD"), LOCTEXT("PSD", "PSD"));
+		MeshLayersSection->AddCategory(TEXT("PSD"));
 
 		FPSDImporterContentBrowserIntegration::Get().Integrate();
 

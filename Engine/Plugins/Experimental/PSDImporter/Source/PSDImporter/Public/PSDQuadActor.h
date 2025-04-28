@@ -13,7 +13,7 @@ class UPSDDocument;
 class USceneComponent;
 class APSDQuadMeshActor;
 
-UCLASS(MinimalAPI, DisplayName = "Layer Root Actor")
+UCLASS(MinimalAPI, DisplayName = "PSD Layer Root Actor")
 class APSDQuadActor : public AActor
 {
 	GENERATED_BODY()
@@ -70,19 +70,19 @@ private:
 	UPROPERTY()
 	TArray<TWeakObjectPtr<APSDQuadMeshActor>> MeshListWeak;
 
-	UPROPERTY(VisibleAnywhere, Category = "Layer Root")
+	UPROPERTY(VisibleAnywhere, Category = "PSD")
 	TObjectPtr<USceneComponent> LayerRoot;
 
 	/** WIll separate each layer by this amount. */
-	UPROPERTY(EditInstanceOnly, Setter, Category = "Layer Root")
+	UPROPERTY(EditInstanceOnly, Setter, Category = "PSD")
 	float LayerDepthOffset = 1.f;
 
 	/** Will reduce the size of nearer quads to account for view distance with respect to the layer separation distance. 0 to disable. */
-	UPROPERTY(EditInstanceOnly, Setter, Category = "Layer Root")
+	UPROPERTY(EditInstanceOnly, Setter, Category = "PSD")
 	float AdjustForViewDistance = 0.f;
 
 	/** When assigning sort priority, use this as the first layer's priority. 0 to disable setting sort priority. */
-	UPROPERTY(EditInstanceOnly, Category = "Layer Root")
+	UPROPERTY(EditInstanceOnly, Category = "PSD")
 	int32 BaseTranslucentSortPriority = 1;
 
 	void OnLayerDepthOffsetChanged();

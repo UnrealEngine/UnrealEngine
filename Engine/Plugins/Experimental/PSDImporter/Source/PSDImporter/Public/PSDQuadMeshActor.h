@@ -45,7 +45,7 @@ ENUM_CLASS_FLAGS(EPSDImporterLayerMaterialType)
  */
 DECLARE_MULTICAST_DELEGATE_OneParam(FPSDImporterTextureResetDelegate, APSDQuadMeshActor& /* Actor on which to reset the reset */)
 
-UCLASS(MinimalAPI, DisplayName = "Layer Actor")
+UCLASS(MinimalAPI, DisplayName = "PSD Layer Actor")
 class APSDQuadMeshActor : public AActor
 {
 	GENERATED_BODY()
@@ -71,22 +71,22 @@ public:
 	PSDIMPORTER_API void InitLayer(APSDQuadActor& InQuadActor, int32 InLayerIndex, UMaterialInterface* InLayerMaterial);
 #endif
 
-	UFUNCTION(CallInEditor, Category = "Layer", DisplayName = "Reset All")
+	UFUNCTION(CallInEditor, Category = "PSD", DisplayName = "Reset All")
 	PSDIMPORTER_API void ResetQuad();
 
-	UFUNCTION(CallInEditor, Category = "Layer", DisplayName = "Reset Depth")
+	UFUNCTION(CallInEditor, Category = "PSD", DisplayName = "Reset Depth")
 	PSDIMPORTER_API void ResetQuadDepth();
 
-	UFUNCTION(CallInEditor, Category = "Layer", DisplayName = "Reset Position")
+	UFUNCTION(CallInEditor, Category = "PSD", DisplayName = "Reset Position")
 	PSDIMPORTER_API void ResetQuadPosition();
 
-	UFUNCTION(CallInEditor, Category = "Layer", DisplayName = "Reset Size")
+	UFUNCTION(CallInEditor, Category = "PSD", DisplayName = "Reset Size")
 	PSDIMPORTER_API void ResetQuadSize();
 
-	UFUNCTION(CallInEditor, Category = "Layer", DisplayName = "Reset Texture")
+	UFUNCTION(CallInEditor, Category = "PSD", DisplayName = "Reset Texture")
 	PSDIMPORTER_API void ResetQuadTexture();
 
-	UFUNCTION(CallInEditor, Category = "Layer", DisplayName = "Reset Translucent Sort Priority")
+	UFUNCTION(CallInEditor, Category = "PSD", DisplayName = "Reset Translucent Sort Priority")
 	PSDIMPORTER_API void ResetQuadTranslucentSortPriority();
 
 #if WITH_EDITOR
@@ -98,12 +98,12 @@ public:
 private:
 	PSDIMPORTER_API static FPSDImporterTextureResetDelegate TextureResetDelegate;
 
-	UPROPERTY(VisibleAnywhere, DisplayName = "Layer Root Actor", Category = "Layer")
+	UPROPERTY(VisibleAnywhere, DisplayName = "Layer Root Actor", Category = "PSD")
 	TWeakObjectPtr<APSDQuadActor> QuadActorWeak;
 
-	UPROPERTY(VisibleAnywhere, Category = "Layer")
+	UPROPERTY(VisibleAnywhere, Category = "PSD")
 	int32 LayerIndex = INDEX_NONE;
 
-	UPROPERTY(VisibleAnywhere, Category = "Layer")
+	UPROPERTY(VisibleAnywhere, Category = "PSD")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 };

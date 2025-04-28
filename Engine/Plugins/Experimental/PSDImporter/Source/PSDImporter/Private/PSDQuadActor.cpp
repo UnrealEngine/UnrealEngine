@@ -134,7 +134,7 @@ void APSDQuadActor::InitComplete()
 
 FString APSDQuadActor::GetDefaultActorLabel() const
 {
-	return TEXT("Layer Root Actor");
+	return TEXT("PSD Layer Root Actor");
 }
 #endif
 
