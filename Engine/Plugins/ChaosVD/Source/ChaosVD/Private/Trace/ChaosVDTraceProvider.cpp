@@ -4,12 +4,14 @@
 
 #include "ChaosVDModule.h"
 #include "ChaosVDRecording.h"
+#include "ChaosVDSettingsManager.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "Compression/OodleDataCompressionUtil.h"
 #include "Containers/Ticker.h"
 #include "DataProcessors/ChaosVDCollisionChannelsInfoDataProcessor.h"
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 #include "Misc/MessageDialog.h"
+#include "Settings/ChaosVDGeneralSettings.h"
 #include "Trace/DataProcessors/ChaosVDCharacterGroundConstraintDataProcessor.h"
 #include "Trace/DataProcessors/ChaosVDConstraintDataProcessor.h"
 #include "Trace/DataProcessors/ChaosVDJointConstraintDataProcessor.h"
@@ -22,15 +24,6 @@
 #include "Trace/DataProcessors/ChaosVDArchiveHeaderProcessor.h"
 #include "Trace/DataProcessors/ChaosVDDataProcessorBase.h"
 
-namespace Chaos::VisualDebugger::Cvars
-{
-	static int32 MaxFramesToQueue = 2;
-	static FAutoConsoleVariableRef CVarChaosVDMaxFramesToQueue(
-		TEXT("p.Chaos.VD.Tool.MaxFramesToQueue"),
-		MaxFramesToQueue,
-		TEXT("The max number of game frames we will queue before processing them while the trace files is being loaded."));
-}
-
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 FName FChaosVDTraceProvider::ProviderName("ChaosVDProvider");
@@ -42,6 +35,12 @@ FChaosVDTraceProvider::FChaosVDTraceProvider(TraceServices::IAnalysisSession& In
 
 	// Start with a default header data as a fallback
 	HeaderData = FChaosVDArchiveHeader::Current();
+	
+	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	{
+		bShouldTrimOutStartEmptyFrames = Settings->bTrimEmptyFrames;
+		MaxGameFramesToQueueNum = Settings->MaxGameThreadFramesToQueueNum;
+	}
 }
 
 void FChaosVDTraceProvider::CreateRecordingInstanceForSession(const FString& InSessionName)
@@ -172,9 +171,7 @@ void FChaosVDTraceProvider::CommitProcessedGameFramesToRecording()
 	// These are generated even when no solvers are available (specially in PIE), so we need to discard any game frame that will not resolve to a solver frame
 	// Physics Frames and GT frames lifetimes might not align with async physics enabled, so to make sure we have all the solver data for that time range, we queue a handful of game frames before processing them.
 
-	// TODO: This empty frame logic trimming is no longer 100% correct since we added support for async physics and support for recording GT specific data.
-	// We need to find a better way to trim out empty data. Jira for Tracking UE-227365
-	if (CurrentGameFrameQueueSize > Chaos::VisualDebugger::Cvars::MaxFramesToQueue)
+	if (CurrentGameFrameQueueSize > MaxGameFramesToQueueNum)
 	{
 		TSharedPtr<FChaosVDGameFrameData> ProcessedGameFrameData;
 		DeQueueGameFrameForProcessing(ProcessedGameFrameData);
@@ -194,10 +191,16 @@ void FChaosVDTraceProvider::CommitProcessedGameFramesToRecording()
 			{
 				GetAvailablePendingSolverIDsAtGameFrame(ProcessedGameFrameData.ToSharedRef(), SolverIDs);
 			}
+	
+			const bool bHasAnySolverData = !SolverIDs.IsEmpty();
+			const bool bHasAnyGameFrame = InternalRecording->GetAvailableGameFramesNumber() > 0;
+			
+			bool bHasRelevantCVDData = true;
+			if (bShouldTrimOutStartEmptyFrames)
+			{
+				bHasRelevantCVDData = bHasAnyGameFrame ? true : bHasAnySolverData;
+			}
 
-			// Any frame that is marked as dirty, or has any kind of solver data is considered relevant. Otherwise, we can trim it from the recording
-			// by just ignoring it
-			const bool bHasRelevantCVDData = !SolverIDs.IsEmpty() || ProcessedGameFrameData->IsDirty();
 			if (bHasRelevantCVDData)
 			{
 				InternalRecording->AddGameFrameData(*ProcessedGameFrameData);	

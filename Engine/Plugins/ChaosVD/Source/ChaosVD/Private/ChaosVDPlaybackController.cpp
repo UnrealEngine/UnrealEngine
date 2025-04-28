@@ -230,7 +230,7 @@ void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int
 				// TODO: Implement a less expensive way of handle these cases.
 				// We should keep the previous state of each loaded particle so if when going back they are not in the new delta we are evaluating, (and were not destroyed)
 				// we can just re-apply that last known state.
-				const bool bNeedsToPlayFromKeyframe = FrameDiff < 0 || FMath::Abs(FrameDiff) > FrameDriftTolerance;
+				const bool bNeedsToPlayFromKeyframe = !bPlayedFirstFrame || FrameDiff < 0 || FMath::Abs(FrameDiff) > FrameDriftTolerance;
 
 				if (bNeedsToPlayFromKeyframe || CurrentTrackInfo->CurrentFrame == 0)
 				{

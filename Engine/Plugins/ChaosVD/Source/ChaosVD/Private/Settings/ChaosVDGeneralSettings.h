@@ -14,6 +14,14 @@ class CHAOSVD_API UChaosVDGeneralSettings : public UChaosVDSettingsObjectBase
 	GENERATED_BODY()
 
 public:
+	/** If true, CVD will only load frames that have solver data in them - Only takes effect before loading a file */
+	UPROPERTY(Config, EditAnywhere, Category = "Session Data Loading")
+	bool bTrimEmptyFrames = true;
+
+	/** How many Game thread frames CVD should queue internally before making them available in the visualization and timeline controls - Only takes effect before loading a file */
+	UPROPERTY(Config, EditAnywhere, Category = "Session Data Loading")
+	int32 MaxGameThreadFramesToQueueNum = 10;
+
 	/** If true, CVD will only load collision geometry that is visible */
 	UPROPERTY(Config, EditAnywhere, Category = "Performance | Streaming")
 	bool bStreamingSystemEnabled = true;

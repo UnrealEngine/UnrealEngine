@@ -212,7 +212,10 @@ private:
 	TSet<FString> MissingDataProcessors;
 	TSet<FString> TypesFailedToSerialize;
 
-	int64 DataProcessedSoFarCounter = 0; 
+	int64 DataProcessedSoFarCounter = 0;
+
+	bool bShouldTrimOutStartEmptyFrames = false;
+	int32 MaxGameFramesToQueueNum = 10;
 
 	friend class FChaosVDTraceAnalyzer;
 
