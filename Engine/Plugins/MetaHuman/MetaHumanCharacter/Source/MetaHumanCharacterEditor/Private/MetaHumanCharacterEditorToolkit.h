@@ -90,11 +90,6 @@ private:
 	/** Function which triggers removal of the face rig */
 	void RemoveFaceRig();
 
-	bool CanCreateMeshFromDNA() const;
-
-	/** Function that handle creation of skeletal mesh from DNA */
-	void CreateMeshFromDNA();
-
 	/** Check if editor can create combined skel mesh for the given character */
 	bool CanCreateCombinedSkelMesh() const;
 	

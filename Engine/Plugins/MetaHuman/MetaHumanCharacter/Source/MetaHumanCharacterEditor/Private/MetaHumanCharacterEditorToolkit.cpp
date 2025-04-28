@@ -471,7 +471,6 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RefreshPreview));
 					
 					CharacterToolsSection.AddSeparator(TEXT("MetaHumanCharacterToolbarSeparator"));
-					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA));
 					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh));
 				}
 			}));
@@ -500,7 +499,6 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 				Section.AddMenuEntry(Commands.DownloadHighResTextures4k);
 				Section.AddMenuEntry(Commands.DownloadHighResTextures8k);
 				Section.AddMenuEntry(Commands.AutoRigFaceJointsOnly);
-				Section.AddMenuEntry(Commands.CreateMeshFromDNA);
 				Section.AddMenuEntry(Commands.CreateCombinedSkelMesh);
 				
 				// Add the debug menu if enabled
@@ -580,11 +578,7 @@ void FMetaHumanCharacterEditorToolkit::BindCommands()
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig,
 	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RemoveFaceRig),
 	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRemoveFaceRig));
-	
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA,
-	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA),
-	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateMeshFromDNA));
-	
+		
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh,
 	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateCombinedSkelMesh),
 	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateCombinedSkelMesh));
@@ -812,42 +806,6 @@ void FMetaHumanCharacterEditorToolkit::AutoRigFace(const UE::MetaHuman::ERigType
 	check(MetaHumanCharacterSubsystem);
 
 	MetaHumanCharacterSubsystem->AutoRigFace(MetaHumanCharacter, InRigType);
-}
-
-bool FMetaHumanCharacterEditorToolkit::CanCreateMeshFromDNA() const
-{
-	return !HasActiveTool();
-}
-
-void FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA()
-{
-	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
-	TArray<FString> DNAFilenames;
-
-	const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
-	const FString DialogTitle = LOCTEXT("ImportDNADialogTitle", "Select DNA file").ToString();
-	const FString DefaultPath = TEXT("");
-	const FString DefaultFile = TEXT("");
-	const FString FileTypes = TEXT("*.dna");
-	if (DesktopPlatform->OpenFileDialog(ParentWindowHandle, DialogTitle, DefaultFile, DefaultPath, FileTypes, EFileDialogFlags::None, DNAFilenames))
-	{
-		if (DNAFilenames.Num() == 1)
-		{
-			if (TSharedPtr<IDNAReader> DNAReader = ReadDNAFromFile(*(DNAFilenames[0]), EDNADataLayer::All))
-			{
-				UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-				check(MetaHumanCharacter);
-				check(MetaHumanCharacter->IsCharacterValid());
-
-				UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-				check(MetaHumanCharacterSubsystem);
-
-				MetaHumanCharacterSubsystem->ImportFaceDNA(MetaHumanCharacter, DNAReader);
-
-				UE::MetaHuman::Analytics::RecordCreateMeshFromDnaEvent(MetaHumanCharacter);
-			}
-		}
-	}
 }
 
 bool FMetaHumanCharacterEditorToolkit::CanCreateCombinedSkelMesh() const

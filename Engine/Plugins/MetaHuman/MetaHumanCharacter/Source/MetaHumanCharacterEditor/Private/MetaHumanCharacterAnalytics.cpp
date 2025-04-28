@@ -112,15 +112,6 @@ if (!FEngineAnalytics::IsAvailable()) return
 		FinishRecordEvent(TEXT("HighResolutionTextures"), EventAttributes);
 	}
 
-	void RecordCreateMeshFromDnaEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
-	{
-		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
-
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
-		FinishRecordEvent(TEXT("CrateMeshFromDNA"), EventAttributes);
-	}
-
 	void RecordSaveFaceDNAEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
 		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
