@@ -107,6 +107,8 @@ void URuntimeVirtualTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int
 	{
 		FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
 
+		TRefCountPtr<IPooledRenderTarget> PooledRenderTarget = CreateRenderTarget(RenderTarget->GetRenderTargetTexture(), TEXT("RenderTarget"));
+
 		FRDGBuilder GraphBuilder(RHICmdList);
 		FScenePrimitiveRenderingContextScopeHelper RenderingScope(GetRendererModule().BeginScenePrimitiveRendering(GraphBuilder, *Scene));
 
@@ -122,10 +124,7 @@ void URuntimeVirtualTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int
 		Desc.FixedColor = FLinearColor::Transparent;
 		Desc.CustomMaterialData = CustomMaterialData;
 		Desc.NumPageDescs = 1;
-		Desc.Targets[0].Texture = RenderTarget->GetRenderTargetTexture();
-		// The target is in RTV state and should be left in RTV state (RenderPage needs the input/output state) : 
-		Desc.Targets[0].TextureAccessBefore = ERHIAccess::RTV;
-		Desc.Targets[0].TextureAccessAfter = ERHIAccess::RTV;
+		Desc.Targets[0].PooledRenderTarget = PooledRenderTarget;
 		Desc.PageDescs[0].DestRect[0] = DestRect;
 		Desc.PageDescs[0].UVRange = FBox2D(FVector2D(0, 0), FVector2D(1, 1));
 		Desc.PageDescs[0].vLevel = IntCastChecked<uint8>(MaxLevel);

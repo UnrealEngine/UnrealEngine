@@ -207,9 +207,9 @@ namespace VirtualHeightfieldMesh
 					Desc.bIsThumbnails = false;
 					Desc.FixedColor = FLinearColor::Transparent;
 					Desc.NumPageDescs = 1;
-					Desc.Targets[0].Texture = RenderTileResources.GetTileRenderTarget()->GetRHI();
-					Desc.Targets[1].Texture = nullptr;
-					Desc.Targets[2].Texture = nullptr;
+					Desc.Targets[0].PooledRenderTarget = RenderTileResources.GetTileRenderTarget();
+					Desc.Targets[1].PooledRenderTarget = nullptr;
+					Desc.Targets[2].PooledRenderTarget = nullptr;
 					Desc.PageDescs[0].DestRect[0] = FIntRect(0, 0, TileSize, TileSize);
 					Desc.PageDescs[0].DestRect[1] = FIntRect();
 					Desc.PageDescs[0].DestRect[2] = FIntRect();

@@ -2,9 +2,10 @@
 
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
 
-#include "ComponentRecreateRenderStateContext.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
 #include "RendererOnScreenNotification.h"
+#include "SceneInterface.h"
+#include "SceneUtils.h"
 #include "VirtualTextureSystem.h"
 #include "VT/RuntimeVirtualTextureEnum.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -12,7 +13,6 @@
 #include "VT/VirtualTexture.h"
 #include "VT/VirtualTextureBuilder.h"
 #include "VT/VirtualTextureScalability.h"
-#include "SceneUtils.h"
 
 #define LOCTEXT_NAMESPACE "VirtualTexture"
 
@@ -126,11 +126,11 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 			// Store the ProducerHandle, SpaceID and AllocatedVirtualTexture immediately after virtual texture is initialized.
 			ENQUEUE_RENDER_COMMAND(GetProducerHandle)(
 				[this, VirtualTexturePtr = VirtualTexture](FRHICommandList& RHICmdList)
-				{
-					ProducerHandle = VirtualTexturePtr->GetProducerHandle();
-					AllocatedVirtualTexture = VirtualTexturePtr->GetAllocatedVirtualTexture();
-					SpaceID = AllocatedVirtualTexture->GetSpaceID();
-				});
+			{
+				ProducerHandle = VirtualTexturePtr->GetProducerHandle();
+				AllocatedVirtualTexture = VirtualTexturePtr->GetAllocatedVirtualTexture();
+				SpaceID = AllocatedVirtualTexture->GetSpaceID();
+			});
 		}
 		else
 		{

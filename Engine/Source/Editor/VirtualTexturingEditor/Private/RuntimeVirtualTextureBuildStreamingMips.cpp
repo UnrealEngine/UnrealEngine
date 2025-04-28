@@ -14,6 +14,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/ScopedSlowTask.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "RendererInterface.h"
 #include "RenderTargetPool.h"
 #include "SceneInterface.h"
@@ -58,16 +59,13 @@ namespace
 
 			for (int32 Layer = 0; Layer < NumLayers; ++Layer)
 			{
-				FRHITextureCreateDesc Desc =
-					FRHITextureCreateDesc::Create2D(TEXT("FTileRenderResources"), TileSize, TileSize, LayerFormats[Layer]);
+				FPooledRenderTargetDesc RenderTargetDesc = FPooledRenderTargetDesc::Create2DDesc(
+					FIntPoint(TileSize, TileSize), LayerFormats[Layer], FClearValueBinding::None, TexCreate_None, TexCreate_ShaderResource, false);
+				GRenderTargetPool.FindFreeElement(RHICmdList, RenderTargetDesc, RenderTargets[Layer], TEXT("FTileRenderResources"));
 
-				Desc.SetFlags(ETextureCreateFlags::RenderTargetable);
-				RenderTargets[Layer] = RHICreateTexture(Desc);
-
-				Desc.SetFlags(ETextureCreateFlags::CPUReadback);
-				// The staging texture will only ever be in CopyDest state so set it right away : 
-				Desc.SetInitialState(ERHIAccess::CopyDest); 
-				StagingTextures[Layer] = RHICreateTexture(Desc);
+				FRHITextureCreateDesc StagingTextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FTileRenderResources"), TileSize, TileSize, LayerFormats[Layer]);
+				StagingTextureDesc.SetFlags(ETextureCreateFlags::CPUReadback);
+				StagingTextures[Layer] = RHICreateTexture(StagingTextureDesc);
 			}
 
 			Fence = RHICreateGPUFence(TEXT("Runtime Virtual Texture Build"));
@@ -87,8 +85,8 @@ namespace
 		EPixelFormat GetLayerFormat(int32 Index) const { return LayerFormats[Index]; }
 		int64 GetLayerOffset(int32 Index) const { return LayerOffsets[Index]; }
 
-		FRHITexture* GetRenderTarget(int32 Index) const { return Index < NumLayers ? RenderTargets[Index] : nullptr; }
-		FRHITexture* GetStagingTexture(int32 Index) const { return Index < NumLayers ? StagingTextures[Index] : nullptr; }
+		TRefCountPtr<IPooledRenderTarget> GetRenderTarget(int32 Index) const { return RenderTargets[Index]; }
+		FRHITexture* GetStagingTexture(int32 Index) const { return StagingTextures[Index]; }
 		FRHIGPUFence* GetFence() const { return Fence; }
 
 	private:
@@ -99,7 +97,7 @@ namespace
 		TArray<EPixelFormat> LayerFormats;
 		TArray<int64> LayerOffsets;
 
-		TArray<FTextureRHIRef> RenderTargets;
+		TArray<TRefCountPtr<IPooledRenderTarget>> RenderTargets;
 		TArray<FTextureRHIRef> StagingTextures;
 		FGPUFenceRHIRef Fence;
 	};
@@ -227,7 +225,6 @@ namespace RuntimeVirtualTexture
 		FinalPixels.SetNumUninitialized(RenderTileResourcesBytes);
 
 		UE::RenderCommandPipe::FSyncScope SyncScope;
-		ERHIAccess RenderTargetsCurrentState = ERHIAccess::RTV;
 
 		// Iterate over all tiles and render/store each one to the final image
 		for (int32 TileY = 0; TileY < NumTilesY && !Task.ShouldCancel(); TileY++)
@@ -257,8 +254,7 @@ namespace RuntimeVirtualTexture
 					TileX, TileY,
 					TileSize, ImageSizeX, ImageSizeY, 
 					&FinalPixels,
-					CustomMaterialData, FixedColor,
-					&RenderTargetsCurrentState](FRHICommandListImmediate& RHICmdList)
+					CustomMaterialData, FixedColor] (FRHICommandListImmediate& RHICmdList)
 				{
 					const FIntRect TileRect(0, 0, TileSize, TileSize);
 
@@ -280,10 +276,7 @@ namespace RuntimeVirtualTexture
 						Desc.NumPageDescs = 1;
 						for (int32 Layer = 0; Layer < NumLayers; Layer++)
 						{
-							Desc.Targets[Layer].Texture = RenderTileResources.GetRenderTarget(Layer);
-							Desc.Targets[Layer].TextureAccessBefore = RenderTargetsCurrentState;
-							// Leave the render targets in CopySrc state since we'll read from them right after, to avoid a useless transition :
-							Desc.Targets[Layer].TextureAccessAfter = ERHIAccess::CopySrc;
+							Desc.Targets[Layer].PooledRenderTarget = RenderTileResources.GetRenderTarget(Layer);
 							Desc.PageDescs[0].DestRect[Layer] = TileRect;
 						}
 						Desc.PageDescs[0].UVRange = UVRange;
@@ -291,15 +284,16 @@ namespace RuntimeVirtualTexture
 
 						RuntimeVirtualTexture::RenderPages(GraphBuilder, Desc);
 
+						// Copy to staging
+						for (int32 Layer = 0; Layer < NumLayers; Layer++)
+						{
+							FRDGTextureRef RenderTarget = GraphBuilder.RegisterExternalTexture(RenderTileResources.GetRenderTarget(Layer), ERDGTextureFlags::None);
+							FRDGTextureRef StagingTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(RenderTileResources.GetStagingTexture(Layer), TEXT("StagingTexture")));
+							AddCopyTexturePass(GraphBuilder, RenderTarget, StagingTexture, FRHICopyTextureInfo());
+						}
+
 						GraphBuilder.Execute();
 					}
-
-					// Copy to staging
-					for (int32 Layer = 0; Layer < NumLayers; Layer++)
-					{
-						RHICmdList.CopyTexture(RenderTileResources.GetRenderTarget(Layer), RenderTileResources.GetStagingTexture(Layer), FRHICopyTextureInfo());
-					}
-					RenderTargetsCurrentState = ERHIAccess::CopySrc;
 
 					RenderTileResources.GetFence()->Clear();
 					RHICmdList.WriteGPUFence(RenderTileResources.GetFence());

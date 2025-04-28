@@ -970,7 +970,6 @@ namespace RuntimeVirtualTexture
 			ERuntimeVirtualTextureMaterialType MaterialType;
 			FIntPoint TextureSize;
 			int32 PageCount = 1;
-			EPixelFormat OutputFormat0 = PF_Unknown;
 			TArray<TRefCountPtr<IPooledRenderTarget>> OutputTargets;
 			bool bClearTextures = false;
 			bool bIsThumbnails = false;
@@ -983,7 +982,6 @@ namespace RuntimeVirtualTexture
 				MaterialType = InDesc.MaterialType;
 				PageCount = InDesc.NumPageDescs;
 				TextureSize = InDesc.PageDescs[0].DestRect[0].Size();
-				OutputFormat0 = InDesc.Targets[0].Texture != nullptr ? InDesc.Targets[0].Texture->GetFormat() : PF_Unknown;
 				OutputTargets.Add(InDesc.Targets[0].PooledRenderTarget);
 				OutputTargets.Add(InDesc.Targets[1].PooledRenderTarget);
 				OutputTargets.Add(InDesc.Targets[2].PooledRenderTarget);
@@ -1022,16 +1020,22 @@ namespace RuntimeVirtualTexture
 		/** Initialize the graph setup. */
 		void Init(FRDGBuilder& GraphBuilder, FInitDesc const& Desc)
 		{
-			bRenderPass = Desc.OutputFormat0 != PF_Unknown;
+			const EPixelFormat OutputFormat0 = Desc.OutputTargets[0].IsValid() ? Desc.OutputTargets[0]->GetRHI()->GetFormat() : PF_Unknown;
+
+			bRenderPass = OutputFormat0 != PF_Unknown;
 			bCopyThumbnailPass = bRenderPass && Desc.bIsThumbnails;
-			const bool bCompressedFormat = GPixelFormats[Desc.OutputFormat0].BlockSizeX == 4 && GPixelFormats[Desc.OutputFormat0].BlockSizeY == 4;
-			const bool bLQFormat = Desc.OutputFormat0 == PF_R5G6B5_UNORM;
+			const bool bCompressedFormat = GPixelFormats[OutputFormat0].BlockSizeX == 4 && GPixelFormats[OutputFormat0].BlockSizeY == 4;
+			const bool bLQFormat = OutputFormat0 == PF_R5G6B5_UNORM;
 			bCompressPass = bRenderPass && !bCopyThumbnailPass && bCompressedFormat;
 			bCopyPass = bRenderPass && !bCopyThumbnailPass && !bCompressPass && 
 				(Desc.MaterialType == ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular || Desc.MaterialType == ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg || Desc.MaterialType == ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg || Desc.MaterialType == ERuntimeVirtualTextureMaterialType::Mask4);
 			
 			// Use direct aliasing for compression pass on platforms that support it.
 			bDirectAliasing = bCompressedFormat && GRHISupportsUAVFormatAliasing && CVarVTDirectCompress.GetValueOnRenderThread() != 0;
+
+			// ForceImmediateFirstBarrier so that UAV transitions for the output targets aren't hoisted above
+			// Finalize() and into RenderFinalize() or earlier where they will be incorrect for virtual texture sampling.
+			const ERDGTextureFlags ExternalTextureFlags = ERDGTextureFlags::ForceImmediateFirstBarrier;
 
 			// Some problems happen when we don't use ERenderTargetLoadAction::EClear:
 			// * Some RHI need explicit flag to avoid a fast clear (TexCreate_NoFastClear).
@@ -1058,7 +1062,7 @@ namespace RuntimeVirtualTexture
 				{
 					if (bDirectAliasing)
 					{
-						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ERDGTextureFlags::None);
+						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ExternalTextureFlags);
 						CompressTextureUAV0_64bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0, 0, Compressed64BitFormat));
 						OutputAlias0 = nullptr;
 					}
@@ -1083,9 +1087,9 @@ namespace RuntimeVirtualTexture
 				{
 					if (bDirectAliasing)
 					{
-						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ERDGTextureFlags::None);
+						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ExternalTextureFlags);
 						CompressTextureUAV0_64bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0, 0, Compressed64BitFormat));
-						CompressTexture1 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[1], ERDGTextureFlags::None);
+						CompressTexture1 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[1], ExternalTextureFlags);
 						CompressTextureUAV1_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture1, 0, Compressed128BitFormat));
 						OutputAlias0 = OutputAlias1 = nullptr;
 					}
@@ -1114,9 +1118,9 @@ namespace RuntimeVirtualTexture
 				{
 					if (bDirectAliasing)
 					{
-						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ERDGTextureFlags::None);
+						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ExternalTextureFlags);
 						CompressTextureUAV0_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0, 0, Compressed128BitFormat));
-						CompressTexture1 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[1], ERDGTextureFlags::None);
+						CompressTexture1 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[1], ExternalTextureFlags);
 						CompressTextureUAV1_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture1, 0, Compressed128BitFormat));
 						OutputAlias0 = OutputAlias1 = nullptr;
 					}
@@ -1149,11 +1153,11 @@ namespace RuntimeVirtualTexture
 				{
 					if (bDirectAliasing)
 					{
-						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ERDGTextureFlags::None);
+						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ExternalTextureFlags);
 						CompressTextureUAV0_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0, 0, Compressed128BitFormat));
-						CompressTexture1 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[1], ERDGTextureFlags::None);
+						CompressTexture1 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[1], ExternalTextureFlags);
 						CompressTextureUAV1_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture1, 0, Compressed128BitFormat));
-						CompressTexture2 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[2], ERDGTextureFlags::None);
+						CompressTexture2 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[2], ExternalTextureFlags);
 						CompressTextureUAV2_64bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture2, 0, Compressed64BitFormat));
 
 						OutputAlias0 = OutputAlias1 = OutputAlias2 = nullptr;
@@ -1190,11 +1194,11 @@ namespace RuntimeVirtualTexture
 				{
 					if (bDirectAliasing)
 					{
-						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ERDGTextureFlags::None);
+						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ExternalTextureFlags);
 						CompressTextureUAV0_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0, 0, Compressed128BitFormat));
-						CompressTexture1 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[1], ERDGTextureFlags::None);
+						CompressTexture1 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[1], ExternalTextureFlags);
 						CompressTextureUAV1_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture1, 0, Compressed128BitFormat));
-						CompressTexture2 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[2], ERDGTextureFlags::None);
+						CompressTexture2 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[2], ExternalTextureFlags);
 						CompressTextureUAV2_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture2, 0, Compressed128BitFormat));
 
 						OutputAlias0 = OutputAlias1 = OutputAlias2 = nullptr;
@@ -1230,7 +1234,7 @@ namespace RuntimeVirtualTexture
 				{
 					if (bDirectAliasing)
 					{
-						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ERDGTextureFlags::None);
+						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ExternalTextureFlags);
 						CompressTextureUAV0_128bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0, 0, Compressed128BitFormat));
 						OutputAlias0 = nullptr;
 					}
@@ -1264,7 +1268,7 @@ namespace RuntimeVirtualTexture
 				{
 					if (bDirectAliasing)
 					{
-						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ERDGTextureFlags::None);
+						CompressTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ExternalTextureFlags);
 						CompressTextureUAV0_64bit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(CompressTexture0, 0, Compressed64BitFormat));
 						OutputAlias0 = nullptr;
 					}
@@ -1279,6 +1283,19 @@ namespace RuntimeVirtualTexture
 					OutputAlias0 = CopyTexture0 = GraphBuilder.CreateTexture(CreateTextureDesc(Desc.TextureSize, PF_B8G8R8A8, FClearValueBinding::Black, RTCreateFlags, PageCount), TEXT("CopyTexture0"));
 				}
 				break;
+			}
+
+			if (OutputAlias0)
+			{
+				TargetTexture0 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[0], ExternalTextureFlags);
+			}
+			if (OutputAlias1)
+			{
+				TargetTexture1 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[1], ExternalTextureFlags);
+			}
+			if (OutputAlias2)
+			{
+				TargetTexture2 = GraphBuilder.RegisterExternalTexture(Desc.OutputTargets[2], ExternalTextureFlags);
 			}
 		}
 
@@ -1310,6 +1327,10 @@ namespace RuntimeVirtualTexture
 		FRDGTextureRef OutputAlias0 = nullptr;
 		FRDGTextureRef OutputAlias1 = nullptr;
 		FRDGTextureRef OutputAlias2 = nullptr;
+		/** If we have output aliases, then these will containg the final physical texture targets. */
+		FRDGTextureRef TargetTexture0 = nullptr;
+		FRDGTextureRef TargetTexture1 = nullptr;
+		FRDGTextureRef TargetTexture2 = nullptr;
 	};
 
 	/** 
@@ -1949,48 +1970,6 @@ namespace RuntimeVirtualTexture
 		}
 	}
 
-	BEGIN_SHADER_PARAMETER_STRUCT(FCopyToOutputParameters, )
-		RDG_TEXTURE_ACCESS(Input, ERHIAccess::CopySrc)
-	END_SHADER_PARAMETER_STRUCT()
-
-	/** Set up the copy to final output physical texture. */
-	void AddCopyToOutputPass(
-		FRDGBuilder& GraphBuilder, 
-		FRDGTextureRef InputTexture, 
-		FRHITexture* OutputTexture, 
-		ERHIAccess OutputTextureAccessBefore, 
-		ERHIAccess OutputTextureAccessAfter, 
-		int32 SourceSliceIndex, 
-		FIntPoint const& DestPosition)
-	{
-		FRHICopyTextureInfo CopyInfo;
-		CopyInfo.Size = InputTexture->Desc.GetSize();
-		CopyInfo.SourceSliceIndex = SourceSliceIndex;
-		CopyInfo.DestPosition = FIntVector(DestPosition.X, DestPosition.Y, 0);
-
-		FCopyToOutputParameters* Parameters = GraphBuilder.AllocParameters<FCopyToOutputParameters>();
-		Parameters->Input = InputTexture;
-
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("VirtualTextureCopyToOutput"),
-			Parameters,
-			ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-			[InputTexture, OutputTexture, OutputTextureAccessBefore, OutputTextureAccessAfter, CopyInfo](FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			if (OutputTextureAccessBefore != ERHIAccess::Unknown)
-			{
-				RHICmdList.Transition(FRHITransitionInfo(OutputTexture, OutputTextureAccessBefore, ERHIAccess::CopyDest));
-			}
-
-			RHICmdList.CopyTexture(InputTexture->GetRHI(), OutputTexture, CopyInfo);
-
-			if (OutputTextureAccessAfter != ERHIAccess::Unknown)
-			{
-				RHICmdList.Transition(FRHITransitionInfo(OutputTexture, ERHIAccess::CopyDest, OutputTextureAccessAfter));
-			}
-		});
-	}
-
 	/** Get the debug color to use for a given mip level. Returns InDefaultColor if mip debugging is disabled. */
 	FLinearColor GetDebugMipLevelColor(uint32 InLevel, FLinearColor InDefaultColor)
 	{
@@ -2199,12 +2178,15 @@ namespace RuntimeVirtualTexture
 	void CopyPagesToOutput(FRDGBuilder& GraphBuilder, FBatchRenderContext const& BatchRenderContext)
 	{
 		FRenderGraphSetup const& GraphSetup = BatchRenderContext.GraphSetup;
-		FRenderPageBatchDesc const& BatchDesc = BatchRenderContext.BatchDesc;
+		if (GraphSetup.OutputAlias0 == nullptr && GraphSetup.OutputAlias1 == nullptr && GraphSetup.OutputAlias2 == nullptr)
+		{
+			return;
+		}
 
-		FRDGTextureRef OutputAlias[MaxTextureLayers] = { GraphSetup.OutputAlias0, GraphSetup.OutputAlias1, GraphSetup.OutputAlias2 };
-		FRHITexture* OutputTexture[MaxTextureLayers] = { BatchDesc.Targets[0].Texture, BatchDesc.Targets[1].Texture, BatchDesc.Targets[2].Texture };
-		ERHIAccess OutputTextureAccessBefore[MaxTextureLayers] = { BatchDesc.Targets[0].TextureAccessBefore, BatchDesc.Targets[1].TextureAccessBefore, BatchDesc.Targets[2].TextureAccessBefore };
-		ERHIAccess OutputTextureAccessAfter[MaxTextureLayers] = { BatchDesc.Targets[0].TextureAccessAfter, BatchDesc.Targets[1].TextureAccessAfter, BatchDesc.Targets[2].TextureAccessAfter };
+		FRenderPageBatchDesc const& BatchDesc = BatchRenderContext.BatchDesc;
+		const FRDGTextureRef SourceTexture[MaxTextureLayers] = { GraphSetup.OutputAlias0, GraphSetup.OutputAlias1, GraphSetup.OutputAlias2 };
+		const FRDGTextureRef DestTexture[MaxTextureLayers] = { GraphSetup.TargetTexture0, GraphSetup.TargetTexture1, GraphSetup.TargetTexture2 };
+		const FIntVector CopySize = SourceTexture[0] ? SourceTexture[0]->Desc.GetSize() : FIntVector(0, 0, 0);
 
 		for (int32 PageIndex = 0; PageIndex < BatchDesc.NumPageDescs; ++PageIndex)
 		{
@@ -2212,12 +2194,14 @@ namespace RuntimeVirtualTexture
 
 			for (int32 LayerIndex = 0; LayerIndex < MaxTextureLayers; ++LayerIndex)
 			{
-				if (OutputAlias[LayerIndex] != nullptr && OutputTexture[LayerIndex] != nullptr)
+				if (SourceTexture[LayerIndex] != nullptr && DestTexture[LayerIndex] != nullptr)
 				{
-					const ERHIAccess TransitionBefore = PageIndex == 0 ? OutputTextureAccessBefore[LayerIndex] : ERHIAccess::Unknown;
-					const ERHIAccess TransitionAfter = PageIndex == BatchDesc.NumPageDescs - 1 ? OutputTextureAccessAfter[LayerIndex] : ERHIAccess::Unknown;
-					
-					AddCopyToOutputPass(GraphBuilder, OutputAlias[LayerIndex], OutputTexture[LayerIndex], TransitionBefore, TransitionAfter, PageIndex, PageDesc.DestRect[LayerIndex].Min);
+					FRHICopyTextureInfo CopyInfo;
+					CopyInfo.Size = CopySize;
+					CopyInfo.SourceSliceIndex = PageIndex;
+					CopyInfo.DestPosition = FIntVector(PageDesc.DestRect[LayerIndex].Min.X, PageDesc.DestRect[LayerIndex].Min.Y, 0);
+
+					AddCopyTexturePass(GraphBuilder, SourceTexture[LayerIndex], DestTexture[LayerIndex], CopyInfo);
 				}
 			}
 		}

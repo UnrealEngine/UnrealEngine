@@ -22,16 +22,20 @@ namespace RuntimeVirtualTexture
 	/** Structure containing a texture layer target description for a call for RenderPages(). */
 	struct FRenderPageTarget
 	{
-		/** Physical texture to render to. */
+		/** Physical target to render to. */
+		IPooledRenderTarget* PooledRenderTarget = nullptr;
+
+		UE_DEPRECATED(5.6, "Use PooledRenderTarget instead.")
 		FRHITexture* Texture = nullptr;
-
-		/** State of the physical texture to render to when it's being rendered */
+		UE_DEPRECATED(5.6, "PooledRenderTarget tracks its own state.")
 		ERHIAccess TextureAccessBefore = ERHIAccess::SRVMask;
-
-		/** State the physical texture to render should be left in after it's being rendered */
+		UE_DEPRECATED(5.6, "PooledRenderTarget tracks its own state.")
 		ERHIAccess TextureAccessAfter = ERHIAccess::SRVMask;
 
-		IPooledRenderTarget* PooledRenderTarget = nullptr;
+		// Disable deprecation warnings for implicit copying of deprecated members.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FRenderPageTarget& operator=(FRenderPageTarget const& RHS) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** A single page description. Multiple of these can be placed in a single FRenderPageBatchDesc batch description. */
