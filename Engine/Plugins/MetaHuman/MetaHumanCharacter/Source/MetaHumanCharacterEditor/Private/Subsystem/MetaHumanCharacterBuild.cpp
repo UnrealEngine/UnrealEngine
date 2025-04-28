@@ -15,6 +15,7 @@
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "DNACalibDNAReader.h"
 #include "Commands/DNACalibSetLODsCommand.h"
@@ -43,7 +44,9 @@
 #include "GeometryScript/MeshBoneWeightFunctions.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "TextureCompiler.h"
-
+#include "AssetToolsModule.h"
+#include "ObjectTools.h"
+#include "Misc/MessageDialog.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
@@ -331,6 +334,253 @@ namespace UE::MetaHuman::Build
 
 		return MergedSkelMesh;
 	}
+
+	// Check if the pipeline is about to overwrite pre 5.6 MH Common assets in the given 
+	static bool CanWriteInCommonFolder(const FString& InCommonAssetsPath)
+	{
+		// Get all MetaHumans installed in the pre 5.6 default folders
+		const TArray<FInstalledMetaHuman> DefaultInstalledMetaHumans = FMetaHumanProjectUtilities::GetInstalledMetaHumans();
+		if (!DefaultInstalledMetaHumans.IsEmpty())
+		{
+			const FName VersionTag("MHAssetVersion");
+			const FMetaHumanAssetVersion CurrentMetaHumanBPVersion = FMetaHumanCharacterEditorBuild::GetActorBlueprintVersion();
+
+			// Find any pre 5.6 MHs
+			TArray<FInstalledMetaHuman> OldMetaHumans;
+			for (const FInstalledMetaHuman& InstalledMH : DefaultInstalledMetaHumans)
+			{
+				if (const UObject* Asset = LoadObject<UObject>(nullptr, *InstalledMH.GetRootAsset()))
+				{
+					if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
+					{
+						if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
+						{
+							FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
+							if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
+							{
+								OldMetaHumans.Add(InstalledMH);
+							}
+
+						}
+					}
+				}
+			}
+
+			if (!OldMetaHumans.IsEmpty())
+			{
+				FString OldMetaHumansList;
+				for (const FInstalledMetaHuman& OldMetaHuman : OldMetaHumans)
+				{
+					if (OldMetaHuman.GetCommonAssetPath() == InCommonAssetsPath)
+					{
+						OldMetaHumansList += OldMetaHuman.GetRootPackage().ToString() + TEXT("\n");
+					}
+				}
+
+				if (!OldMetaHumansList.IsEmpty())
+				{
+					FFormatNamedArguments Args;
+					Args.Add(TEXT("OldMetaHumansList"), FText::FromString(OldMetaHumansList));
+					const FText Message = FText::Format(
+						LOCTEXT("OldMetaHumanCommonAssetsWarning", "The assembly is about to write over MetaHuman Common assets which have been imported to the project using Quixel Bridge. "
+							"Continuing may break functionality on these existing MetaHumans. Do you wish to continue?\n\n{OldMetaHumansList}"),
+						Args
+					);
+
+					const EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
+					return Result == EAppReturnType::Ok;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	static void CollectDependencies(TNotNull<UObject*> InRootObject, TSet<UObject*>& OutDependencies)
+	{
+		// Helper archive to walk through all object dependencies
+		// Based on the implementation FPackageReferenceFinder & FImportExportCollector
+		struct FObjectDependencyFinder : public FArchiveUObject
+		{
+			FObjectDependencyFinder(const TSet<FString>& InAllowedMountPoints)
+				: AllowedMountPoints(InAllowedMountPoints)
+			{
+				// TODO: check the archive properties, the values below are from FPackageReferenceFinder and they seem to work in our case
+				SetIsPersistent(true);
+				SetIsSaving(true);
+				ArNoDelta = true;
+				ArIsObjectReferenceCollector = true;
+				ArShouldSkipBulkData = true;
+			}
+
+			virtual FArchive& operator<<(UObject*& ObjRef) override
+			{
+				if (IsValidObject(ObjRef))
+				{
+					References.Add(ObjRef);
+				}
+
+				return *this;
+			}
+
+			virtual FArchive& operator<<(FSoftObjectPath& Value) override
+			{
+				if (AllowedMountPoints.Contains(FPackageName::GetPackageMountPoint(Value.GetLongPackageName()).ToString()))
+				{
+					if (UObject* Obj = Value.TryLoad())
+					{
+						if (IsValidObject(Obj))
+						{
+							References.Add(Obj);
+						}
+					}
+				}
+
+				return *this;
+			}
+
+			bool IsValidObject(const UObject* InObject)
+			{
+				return	InObject != nullptr 
+					&& InObject->GetPackage() != nullptr
+					&& AllowedMountPoints.Contains(FPackageName::GetPackageMountPoint(InObject->GetPackage()->GetName()).ToString())
+					//&& !InObject->HasAnyFlags(RF_Transient | RF_ClassDefaultObject)
+						;
+			}
+
+			TArray<UObject*> References;
+			const TSet<FString>& AllowedMountPoints;
+		};
+
+		// Do not follow references outside the following packages
+		// The intention here is to identify newly assembled and plugin assets that potentially need to be duplicated
+		TSet<FString> AllowedMountPoints;
+		AllowedMountPoints.Add(UE_PLUGIN_NAME);
+		AllowedMountPoints.Add(TEXT("Game"));
+
+		// Initialize with the root object
+		TArray<UObject*> PendingRefs;
+		PendingRefs.Add(InRootObject);
+
+		// Keep track of all visited objects
+		TSet<UObject*> RefsProcessed;
+
+		// Iterate on all referenced objects recursively
+		while (PendingRefs.Num())
+		{
+			UObject* Iter = PendingRefs.Pop();
+			RefsProcessed.Add(Iter);
+
+			FObjectDependencyFinder DependencyFinder(AllowedMountPoints);
+			Iter->Serialize(DependencyFinder);
+			for (UObject* Obj : DependencyFinder.References)
+			{
+				if (!RefsProcessed.Contains(Obj))
+				{
+					PendingRefs.Add(Obj);
+
+					// Track only the outers
+					if (Obj->GetOutermostObject())
+					{
+						OutDependencies.Add(Obj->GetOutermostObject());
+					}
+				}
+			}
+		}
+	}
+}
+
+// TODO: Re write to read from BP asset
+UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetActorBlueprintVersion()
+{
+	return UE::MetaHuman::FMetaHumanAssetVersion(2, 0);
+}
+
+void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
+	const TSet<UObject*>& InDependencies, 
+	const FString& InDependencyRootPath, 
+	TSet<UObject*>& InOutObjectsToReplaceWithin, 
+	TMap<UObject*, UObject*>& OutDuplicatedDependencies)
+{
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	FScopedSlowTask DuplicatingDependenciesSlowTask{ InDependencies.Num() * 2.0f, LOCTEXT("DuplicatingDependenciesTask", "Duplicating Dependencies") };
+	DuplicatingDependenciesSlowTask.MakeDialog();
+
+	// Perform the duplication of each collected dependency
+	for (UObject* DependencyAsset : InDependencies)
+	{
+		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DuplicatingDependency", "Duplicating '{0}'"), FText::FromName(DependencyAsset->GetFName())));
+
+		FString RelativePath;
+		const FString PackageRoot = FPackageName::SplitPackageNameRoot(DependencyAsset->GetPackage()->GetFName(), &RelativePath);
+
+		// Build the path to the destination package
+		const FString AssetPackagePath = InDependencyRootPath / RelativePath;
+
+		UPackage* TargetPackage = UPackageTools::FindOrCreatePackageForAssetType(FName{ AssetPackagePath }, DependencyAsset->GetClass());
+
+		if (UObject* FoundObject = FindObject<UObject>(TargetPackage, *DependencyAsset->GetName()))
+		{
+			OutDuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
+
+			// TODO: Perform a version check to decide if we should override the asset
+			continue;
+		}
+
+		// Duplicate the dependency to the target package so it becomes its new principal asset
+		UObject* DuplicatedDependency = DuplicateObject(DependencyAsset, TargetPackage, NAME_None);
+
+		DuplicatedDependency->MarkPackageDirty();
+
+		AssetRegistry.AssetCreated(DuplicatedDependency);
+
+		OutDuplicatedDependencies.Emplace(DependencyAsset, DuplicatedDependency);
+	}
+
+	TArray<UObject*> DuplicatedDependenciesArray;
+	OutDuplicatedDependencies.GenerateValueArray(DuplicatedDependenciesArray);
+	InOutObjectsToReplaceWithin.Append(DuplicatedDependenciesArray);
+
+	TArray<ObjectTools::FReplaceRequest> ReplaceRequests;
+
+	TArray<TArray<UObject*>> Storage;
+
+	// Perform the actual reference placement
+	for (const TPair<UObject*, UObject*>& DependencyPair : OutDuplicatedDependencies)
+	{
+		UObject* OldObject = DependencyPair.Key;
+		UObject* ObjectToReplaceWith = DependencyPair.Value;
+
+		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UpdatingReferences", "Updating references for '{0}'"), FText::FromName(OldObject->GetFName())));
+
+		TArray<UObject*>& OldObjectArray = Storage.AddDefaulted_GetRef();
+		OldObjectArray.Add(OldObject);
+
+		ReplaceRequests.Emplace(ObjectTools::FReplaceRequest
+			{
+				.New = ObjectToReplaceWith,
+				.Old = MakeArrayView(OldObjectArray)
+			});
+
+		if (UBlueprint* OldBlueprint = Cast<UBlueprint>(OldObject))
+		{
+			UClass* OldClass = OldBlueprint->GeneratedClass;
+			UClass* ClassToReplaceWith = ObjectToReplaceWith ? CastChecked<UBlueprint>(ObjectToReplaceWith)->GeneratedClass : nullptr;
+
+			TArray<UObject*>& OldClassArray = Storage.AddDefaulted_GetRef();
+			OldClassArray.Add(OldClass);
+
+			// Replace any references to the blueprint generated classes
+			ReplaceRequests.Emplace(ObjectTools::FReplaceRequest
+				{
+					.New = ClassToReplaceWith,
+					.Old = MakeArrayView(OldClassArray)
+				});
+		}
+	}
+
+	ObjectTools::ForceReplaceReferences(ReplaceRequests, InOutObjectsToReplaceWithin);
 }
 
 void FMetaHumanCharacterEditorBuild::ReportMessageLogErrors(bool bWasSuccessful, const FText& InSuccessMessageText, const FText& FailureMessageText)
@@ -372,6 +622,18 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	// detect if any errors were logged during this build.
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.GetLogListing(UE::MetaHuman::MessageLogName)->ClearMessages();
+
+	// Check if we can write to the Common folder if needed
+	if (!InParams.CommonFolderPath.IsEmpty())
+	{
+		if (!CanWriteInCommonFolder(InParams.CommonFolderPath))
+		{
+			const FText SuccessMessageText = FText::GetEmpty();
+			const FText FailureMessageText = LOCTEXT("CanWriteInCommonFolderFailed", "Cannot write to the Common folder");
+			ReportMessageLogErrors(false, SuccessMessageText, FailureMessageText);
+			return;
+		}
+	}
 
 	const FString CharacterName = InMetaHumanCharacter->GetName();
 	const FString CharacterPath = InMetaHumanCharacter->GetPathName();
@@ -497,19 +759,11 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		// Make sure that BP doesn't get GC'ed
 		TGCObjectScopeGuard<UBlueprint> GCGuard_Blueprint(GeneratedBlueprint);
 
+		bool bWasSuccessful = false;
 		Collection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
-			[Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, InParams](EMetaHumanCharacterAssetsUnpackResult Result)
+			[&bWasSuccessful, Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, InParams](EMetaHumanCharacterAssetsUnpackResult Result)
 			{
-				const bool bWasSuccessful = Result != EMetaHumanCharacterAssetsUnpackResult::Failed;
-				const FText SuccessMessageText = LOCTEXT("CharacterAssemblySucceeded", "MetaHuman Character assembly succeeded");
-				const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
-
-				ReportMessageLogErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
-
-				if (bWasSuccessful)
-				{
-					UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, InParams.PipelineOverride->GetClass());
-				}
+				bWasSuccessful = Result != EMetaHumanCharacterAssetsUnpackResult::Failed;
 
 				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, GeneratedBlueprint]()
 					{
@@ -518,6 +772,47 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 						Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
 					});
 			}));
+
+		// Copy dependencies from the plugin assets
+		if (!InParams.CommonFolderPath.IsEmpty())
+		{
+			TSet<UObject*> AllAssetDependencies;
+			CollectDependencies(GeneratedBlueprint, AllAssetDependencies);
+
+			TSet<UObject*> PluginDependencies;
+			TSet<UObject*> UnpackedDependencies;
+
+
+			// Select the packages of the objects that are in the plugin content
+			Algo::CopyIf(AllAssetDependencies, PluginDependencies,
+				[](const UObject* Obj) -> bool
+				{
+					const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
+					return PackageRoot == UE_PLUGIN_NAME;
+				});
+
+			// Select the packages of the objects that are in the plugin content
+			// The following is based on the assumption that unpacked assets were create in the project and do not reference any non-assembled assets
+			const FString UnpackFolder = Collection->GetUnpackFolder();
+			Algo::CopyIf(AllAssetDependencies, UnpackedDependencies,
+				[UnpackFolder](const UObject* Obj) -> bool
+				{
+					const FString PackageName = Obj->GetPackage()->GetName();
+					return PackageName.StartsWith(UnpackFolder);
+				});
+
+			TMap<UObject*, UObject*> DuplicatedDependencies;
+			DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies);
+		}
+
+		const FText SuccessMessageText = LOCTEXT("CharacterAssemblySucceeded", "MetaHuman Character assembly succeeded");
+		const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
+		ReportMessageLogErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
+
+		if (bWasSuccessful)
+		{
+			UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, InParams.PipelineOverride->GetClass());
+		}
 	}
 	else
 	{

@@ -140,17 +140,6 @@ UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 	BodySkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Body/SKEL_MetaHuman_Base.SKEL_MetaHuman_Base'"));
 }
 
-void UMetaHumanDefaultEditorPipelineBase::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(InPropertyChangedEvent);
-
-	const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CommonAssetsPath))
-	{
-		ObjectTools::SanitizeInvalidCharsInline(CommonAssetsPath.Path, INVALID_LONGPACKAGE_CHARACTERS);
-	}
-}
-
 void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	TNotNull<const UMetaHumanCollection*> CharacterPalette,
 	TNotNull<UObject*> OuterForGeneratedAssets,
@@ -318,11 +307,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						GeneratedAssets.BodyMesh->SetPostProcessAnimBlueprint(BodyProperties.PostProcessAnimBp.Get());
 					}
 
-					if (bCopyCommonAssets)
-					{
-						UnpackCommonDependencies(GeneratedAssets, CharacterPalette);
-					}
-
 					if (BodyProperties.bUnpackRigLogic)
 					{
 						UAnimBlueprint* BodyPostProcessAnimBP = nullptr;
@@ -405,67 +389,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 bool UMetaHumanDefaultEditorPipelineBase::CanBuild() const
 {
-	using namespace UE::MetaHuman;
-
-	// Check if the pipeline is about to overwrite pre 5.6 MH Common assets
-	if (bCopyCommonAssets)
-	{
-		// Get all MetaHumans installed in the pre 5.6 default folders
-		const TArray<FInstalledMetaHuman> DefaultInstalledMetaHumans = FMetaHumanProjectUtilities::GetInstalledMetaHumans();
-		if (!DefaultInstalledMetaHumans.IsEmpty())
-		{
-			const FName VersionTag("MHAssetVersion");
-			const FMetaHumanAssetVersion CurrentMetaHumanBPVersion = GetActorBlueprintVersion();
-
-			// Find any pre 5.6 MHs
-			TArray<FInstalledMetaHuman> OldMetaHumans;
-			for (const FInstalledMetaHuman& InstalledMH : DefaultInstalledMetaHumans)
-			{
-				if (const UObject* Asset = LoadObject<UObject>(nullptr, *InstalledMH.GetRootAsset()))
-				{
-					if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
-					{
-						if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
-						{
-							FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
-							if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
-							{
-								OldMetaHumans.Add(InstalledMH);
-							}
-
-						}
-					}
-				}
-			}
-
-			if (!OldMetaHumans.IsEmpty())
-			{
-				FString OldMetaHumansList;
-				for (const FInstalledMetaHuman& OldMetaHuman : OldMetaHumans)
-				{
-					if (OldMetaHuman.GetCommonAssetPath() == CommonAssetsPath.Path)
-					{
-						OldMetaHumansList += OldMetaHuman.GetRootPackage().ToString() + TEXT("\n");
-					}
-				}
-
-				if (!OldMetaHumansList.IsEmpty())
-				{
-					FFormatNamedArguments Args;
-					Args.Add(TEXT("OldMetaHumansList"), FText::FromString(OldMetaHumansList));
-					const FText Message = FText::Format(
-						LOCTEXT("OldMetaHumanCommonAssetsWarning", "The assembly is about to write over MetaHuman Common assets which have been imported to the project using Quixel Bridge. "
-							"Continuing may break functionality on these existing MetaHumans. Do you wish to continue?\n\n{OldMetaHumansList}"),
-						Args
-					);
-
-					const EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
-					return Result == EAppReturnType::Ok;
-				}
-			}
-		}
-	}
-
 	return true;
 }
 
@@ -1603,7 +1526,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 			const FName VersionTag("MHAssetVersion");
 			if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
 			{
-				const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanBPVersion = GetActorBlueprintVersion();
+				const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanBPVersion = FMetaHumanCharacterEditorBuild::GetActorBlueprintVersion();
 				UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
 				if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
 				{
@@ -1690,279 +1613,13 @@ TNotNull<USkeleton*> UMetaHumanDefaultEditorPipelineBase::GenerateSkeleton(FMeta
 																		   const FString& InTargetFolderName,
 																		   TNotNull<UObject*> InOuterForGeneratedAssets) const
 {
-	if (IsPluginAsset(InBaseSkeleton))
-	{
-		USkeleton* BaseSkeleton = InBaseSkeleton;
-		USkeleton* NewSkeleton = DuplicateObject<USkeleton>(BaseSkeleton, InOuterForGeneratedAssets);
-
-		const bool bIsAbsolutePath = true;
-		InGeneratedAssets.Metadata.Emplace(NewSkeleton, CommonAssetsPath.Path / InTargetFolderName, InBaseSkeleton->GetName(), bIsAbsolutePath);
-
-		return NewSkeleton;
-	}
-	else
-	{
-		// If not a plugin asset use the base skeleton as is
-		return InBaseSkeleton;
-	}
+	// By default, always return the generated skeleton
+	return InBaseSkeleton;
 }
 
 bool UMetaHumanDefaultEditorPipelineBase::IsAssetSupported(UObject* InObject) const
 {
 	return true;
-}
-
-void UMetaHumanDefaultEditorPipelineBase::OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const
-{
-}
-
-UE::MetaHuman::FMetaHumanAssetVersion UMetaHumanDefaultEditorPipelineBase::GetActorBlueprintVersion() const
-{
-	return UE::MetaHuman::FMetaHumanAssetVersion(2, 0);
-}
-
-void UMetaHumanDefaultEditorPipelineBase::UnpackCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<const UMetaHumanCollection*> InCollection) const
-{
-	// Garbage collection may run while duplicating dependencies (when duplicating blueprints for example),
-	// so prevent assets there were already generated from being GC'ed
-	TArray<UObject*> GeneratedAssetPointers;
-	Algo::Transform(InGeneratedAssets.Metadata, GeneratedAssetPointers, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
-					{
-						return Metadata.Object;
-					});
-
-	const TGCObjectsScopeGuard GCGuard{ GeneratedAssetPointers };
-
-	// Build a list of dependencies to check
-	TSet<UObject*> CollectedDependencies;
-
-	// Assets are generated in memory, which means they won't report dependencies through the asset registry
-	// Do a first pass on all object projects
-	for (const FMetaHumanGeneratedAssetMetadata& Metadata : InGeneratedAssets.Metadata)
-	{
-		UObject* Object = Metadata.Object;
-
-		if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
-		{
-			// Material parameters of generated assets need special treatment since they are not properties
-			// and won't be reported back as dependencies by the asset registry
-			TArray<FMaterialParameterInfo> TextureParams;
-			TArray<FGuid> Guids;
-			Material->GetAllTextureParameterInfo(TextureParams, Guids);
-
-			for (const FMaterialParameterInfo& TextureParam : TextureParams)
-			{
-				UTexture* Texture = nullptr;
-				const bool bOverrideOnly = true;
-				if (Material->GetTextureParameterValue(TextureParam, Texture, bOverrideOnly))
-				{
-					if (FPackageName::GetPackageMountPoint(Texture->GetPackage()->GetName()) == UE_PLUGIN_NAME)
-					{
-						CollectedDependencies.Add(Texture);
-					}
-				}
-			}
-		}
-
-		for (TFieldIterator<FProperty> PropertyIt{ Object->GetClass() }; PropertyIt; ++PropertyIt)
-		{
-			FProperty* Property = *PropertyIt;
-			if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
-			{
-				if (UObject* Dependency = ObjectProperty->GetObjectPropertyValue_InContainer(Object))
-				{
-					UPackage* DependencyPackage = Dependency->GetPackage();
-
-					if (FPackageName::GetPackageMountPoint(DependencyPackage->GetName()) == UE_PLUGIN_NAME)
-					{
-						if (ObjectProperty->IsA<FClassProperty>())
-						{
-							CollectedDependencies.Add(DependencyPackage->FindAssetInPackage());
-						}
-						else
-						{
-							CollectedDependencies.Add(Dependency);
-						}
-					}
-				}
-			}
-			else if (FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
-			{
-				if (UObject* Dependency = SoftObjectProperty->GetObjectPropertyValue_InContainer(Object))
-				{
-					UPackage* DependencyPackage = Dependency->GetPackage();
-
-					if (FPackageName::GetPackageMountPoint(DependencyPackage->GetName()) == UE_PLUGIN_NAME)
-					{
-						if (SoftObjectProperty->IsA(FSoftClassProperty::StaticClass()))
-						{
-							CollectedDependencies.Add(DependencyPackage->FindAssetInPackage());
-						}
-						else
-						{
-							CollectedDependencies.Add(Dependency);
-						}
-					}
-				}
-			}
-			else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
-			{
-				if (UObject* Dependency = WeakObjectProperty->GetObjectPtrPropertyValue_InContainer(Object))
-				{
-					if (FPackageName::GetPackageMountPoint(Dependency->GetPackage()->GetName()) == UE_PLUGIN_NAME)
-					{
-						CollectedDependencies.Add(Dependency);
-					}
-				}
-			}
-		}
-	}
-
-	// Now do a pass checking dependencies as reported by the asset registry
-
-	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-
-	// Collect all dependencies recursively
-	TArray<UObject*> DependenciesStack = CollectedDependencies.Array(); 
-	while (!DependenciesStack.IsEmpty())
-	{
-		UObject* Object = DependenciesStack.Pop();
-
-		TArray<FAssetIdentifier> AssetDependencyIdentifiers;
-		AssetRegistry.GetDependencies(Object->GetPackage()->GetFName(), AssetDependencyIdentifiers, UE::AssetRegistry::EDependencyCategory::Package);
-
-		for (const FAssetIdentifier& AssetDependencyIdentifier : AssetDependencyIdentifiers)
-		{
-			TArray<FAssetData> AssetsInPackage;
-			AssetRegistry.GetAssetsByPackageName(AssetDependencyIdentifier.PackageName, AssetsInPackage);
-
-			if (!AssetsInPackage.IsEmpty())
-			{
-				const FAssetData& PrimaryAssetData = AssetsInPackage[0];
-
-				const FName PackageRoot = FPackageName::GetPackageMountPoint(PrimaryAssetData.PackageName.ToString());
-
-				// Skip dependencies that are not in the plugin
-				if (PackageRoot == UE_PLUGIN_NAME)
-				{
-					if (UObject* DependencyAsset = PrimaryAssetData.GetAsset())
-					{
-						if (DependencyAsset->IsAsset() && !CollectedDependencies.Contains(DependencyAsset))
-						{
-							CollectedDependencies.Add(DependencyAsset);
-							DependenciesStack.Add(DependencyAsset);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	FScopedSlowTask DuplicatingDependenciesSlowTask{ CollectedDependencies.Num() * 2.0f, LOCTEXT("DuplicatingDependenciesTask", "Duplicating Dependencies") };
-	DuplicatingDependenciesSlowTask.MakeDialog();
-
-	// Keep track of dependencies already duplicated
-	TMap<UObject*, UObject*> DuplicatedDependencies;
-
-	// Perform the duplication of each collected dependency
-	for (UObject* DependencyAsset : CollectedDependencies)
-	{
-		if (!IsAssetSupported(DependencyAsset))
-		{
-			// If the asset is not supported by the pipeline, set the duplicated dependency to nullptr so any references to it can be updated in unpacked assets
-			DuplicatedDependencies.Emplace(DependencyAsset, nullptr);
-
-			continue;
-		}
-
-		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DuplicatingDependency", "Duplicating '{0}'"), FText::FromName(DependencyAsset->GetFName())));
-
-		FString RelativePath;
-		const FString PackageRoot = FPackageName::SplitPackageNameRoot(DependencyAsset->GetPackage()->GetFName(), &RelativePath);
-
-		// Build the path to the destination package
-		// TODO: Read CommonDependenciesPath this from the Collection
-		const FString AssetPackagePath = CommonAssetsPath.Path / RelativePath;
-
-		UPackage* TargetPackage = UPackageTools::FindOrCreatePackageForAssetType(FName{ AssetPackagePath }, DependencyAsset->GetClass());
-
-		if (UObject* FoundObject = FindObject<UObject>(TargetPackage, *DependencyAsset->GetName()))
-		{
-			DuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
-
-			// TODO: Perform a version check to decide if we should override the asset
-			continue;
-		}
-
-		// Duplicate the dependency to the target package so it becomes its new principal asset
-		UObject* DuplicatedDependency = DuplicateObject(DependencyAsset, TargetPackage, NAME_None);
-
-		DuplicatedDependency->MarkPackageDirty();
-
-		AssetRegistry.AssetCreated(DuplicatedDependency);
-
-		DuplicatedDependencies.Emplace(DependencyAsset, DuplicatedDependency);
-	}
-
-	// Make a set of all object pointers so we can replace references within the set
-	TSet<UObject*> ObjectsToReplaceWithin;
-	Algo::Transform(InGeneratedAssets.Metadata, ObjectsToReplaceWithin, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
-					{
-						return Metadata.Object;
-					});
-
-	TArray<UObject*> DuplicatedDependenciesArray;
-	DuplicatedDependencies.GenerateValueArray(DuplicatedDependenciesArray);
-	ObjectsToReplaceWithin.Append(DuplicatedDependenciesArray);
-
-	TArray<ObjectTools::FReplaceRequest> ReplaceRequests;
-	
-	TArray<TArray<UObject*>> Storage;
-
-	// Perform the actual reference placement
-	for (const TPair<UObject*, UObject*>& DependencyPair : DuplicatedDependencies)
-	{
-		UObject* OldObject = DependencyPair.Key;
-		UObject* ObjectToReplaceWith = DependencyPair.Value;
-
-		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UpdatingReferences", "Updating references for '{0}'"), FText::FromName(OldObject->GetFName())));
-
-		TArray<UObject*>& OldObjectArray = Storage.AddDefaulted_GetRef();
-		OldObjectArray.Add(OldObject);
-
-		ReplaceRequests.Emplace(ObjectTools::FReplaceRequest
-								{
-									.New = ObjectToReplaceWith,
-									.Old = MakeArrayView(OldObjectArray)
-								});
-
-		if (UBlueprint* OldBlueprint = Cast<UBlueprint>(OldObject))
-		{
-			UClass* OldClass = OldBlueprint->GeneratedClass;
-			UClass* ClassToReplaceWith = ObjectToReplaceWith ? CastChecked<UBlueprint>(ObjectToReplaceWith)->GeneratedClass : nullptr;
-
-			TArray<UObject*>& OldClassArray = Storage.AddDefaulted_GetRef();
-			OldClassArray.Add(OldClass);
-
-			// Replace any references to the blueprint generated classes
-			ReplaceRequests.Emplace(ObjectTools::FReplaceRequest
-									{
-										.New = ClassToReplaceWith,
-										.Old = MakeArrayView(OldClassArray)
-									});
-		}
-	}
-
-	ObjectTools::ForceReplaceReferences(ReplaceRequests, ObjectsToReplaceWithin);
-
-	// Notify the pipeline that the common dependencies have been unpacked for further processing
-	// Convert the map to have const pointers as keys
-	TMap<const UObject*, UObject*> DuplicatedDependenciesParam;
-	for (const TPair<UObject*, UObject*>& It : DuplicatedDependencies)
-	{
-		DuplicatedDependenciesParam.Emplace(It.Key, It.Value);
-	}
-	OnCommonDependenciesUnpacked(DuplicatedDependenciesParam);
 }
 
 void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets) const

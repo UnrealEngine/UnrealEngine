@@ -5,6 +5,9 @@
 #include "Containers/UnrealString.h"
 #include "Misc/NotNull.h"
 #include "UObject/SoftObjectPtr.h"
+#include "Containers/Set.h"
+#include "Containers/Map.h"
+#include "MetaHumanTypesEditor.h"
 
 #include "MetaHumanCharacterBuild.generated.h"
 
@@ -26,6 +29,11 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	 * Optional string to be used instead of the character name for the final unpacking folder.
 	 */
 	FString NameOverride;
+
+	/**
+	 * Optional path to a directory where Common MH assets should be shared or copied if needed.
+	 */
+	FString CommonFolderPath;
 
 	/**
 	 * Specifies the pipeline override to use to build the character.
@@ -92,4 +100,23 @@ struct FMetaHumanCharacterEditorBuild
 		const FText& InSuccessMessageText,
 		const FText& FailureMessageText);
 
+	/**
+	 * Duplicates the dependency objects to input root path and resolves any references as needed.
+	 * If a dependency object already exists in the root folder then it is not duplicated.
+	 * 
+	 * @param InDependencies set of all dependency objects to be duplicated
+	 * @param InDependencyRootPath new root folder for the dependencies to be copied
+	 * @param InOutObjectsToReplaceWithin set with all objects that reference the dependencies and need to resolve their references
+	 * @param OutDuplicatedDependencies map for every dependency to its new referenced object
+	 */
+	METAHUMANCHARACTEREDITOR_API static void DuplicateDepedenciesToNewRoot(
+		const TSet<UObject*>& InDependencies,
+		const FString& InDependencyRootPath,
+		TSet<UObject*>& InOutObjectsToReplaceWithin,
+		TMap<UObject*, UObject*>& OutDuplicatedDependencies);
+
+	/**
+	 * Helper returning the latest Actor BP version used in the plugin
+	 */
+	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetActorBlueprintVersion();
 };

@@ -40,10 +40,17 @@ protected:
 												  TNotNull<USkeleton*> InBaseSkeleton,
 												  const FString& InTargetFolderName,
 												  TNotNull<UObject*> InOuterForGeneratedAssets) const override;
-	virtual void OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const override;
 	//~End UMetaHumanDefaultPipelineLegacy interface
 
 private:
+
+	/**
+	 * Gather dependencies of the generated assets so they can be unpacked in the target folder of the pipeline.
+	 * Dependencies are added as metadata in InGeneratedAssets to be unpacked later
+	 */
+	void UnpackCommonDependencies(const FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<const class UMetaHumanCollection*> InCollection) const;
+
+	void OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const;
 
 	mutable TSharedPtr<class IPlugin> UEFNPlugin;
 

@@ -312,10 +312,6 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineBase : p
 public:
 	UMetaHumanDefaultEditorPipelineBase();
 
-	//~Begin UObject interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
-	//~End UObject interface
-
 	virtual void BuildCollection(
 		TNotNull<const UMetaHumanCollection*> Collection,
 		TNotNull<UObject*> OuterForGeneratedAssets,
@@ -345,19 +341,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Pipeline", meta = (MustImplement = "/Script/MetaHumanCharacterPaletteEditor.MetaHumanCharacterEditorActorInterface"))
 	TSubclassOf<AActor> EditorActorClass;
 
-	/** Whether or not to copy the common dependencies to CommonAssetsFolder */
-	UPROPERTY(EditAnywhere, Category = "Dependencies", meta = (PipelineDisplay = "Advanced"))
-	bool bCopyCommonAssets = true;
-
-	/** Base folder for asset dependencies */
-	UPROPERTY(EditAnywhere, Category = "Dependencies", meta = (ContentDir, PipelineDisplay = "Advanced", EditCondition = "(bCopyCommonAssets == true)"))
-	FDirectoryPath CommonAssetsPath{ TEXT("/Game/MetaHumans/Common") };
-
-	/** Which Face Skeleton to use. If this is the default Face Skeleton, place a copy on Common Assets Path */
+	/** Which Face Skeleton to use.*/
 	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons", meta = (PipelineDisplay = "Advanced"))
 	TSoftObjectPtr<class USkeleton> FaceSkeleton;
 
-	/** Which Body Skeleton to use. If this is the default Body Skeleton, place a copy on Common Assets Path */
+	/** Which Body Skeleton to use.*/
 	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons", meta = (PipelineDisplay = "Advanced"))
 	TSoftObjectPtr<class USkeleton> BodySkeleton;
 
@@ -454,25 +442,10 @@ protected:
 	 */
 	virtual bool IsAssetSupported(UObject* InObject) const;
 
-	/**
-	 * Called at the end of UnpackCommonDependencies to allow further processing on the duplicated dependencies
-	 * InDuplicatedDependencies maps original to duplicated so pipelines have the option to further modify
-	 * the duplicated assets. The key of this map should not be modified
-	 */
-	virtual void OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const;
-
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 
-	UE::MetaHuman::FMetaHumanAssetVersion GetActorBlueprintVersion() const;
-
 private:
-
-	/**
-	 * Gather dependencies of the generated assets so they can be unpacked in the target folder of the pipeline.
-	 * Dependencies are added as metadata in InGeneratedAssets to be unpacked later
-	 */
-	void UnpackCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<const class UMetaHumanCollection*> InCollection) const;
 
 	/**
 	 * Remove LODs if specified by the pipeline
