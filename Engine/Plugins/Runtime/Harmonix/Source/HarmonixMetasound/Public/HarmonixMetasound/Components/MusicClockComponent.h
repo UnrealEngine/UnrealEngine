@@ -466,12 +466,13 @@ public:
 	UE_API const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const;
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
-	UE_API virtual FMusicalTime GetMusicalTime() const override;
-	UE_API virtual int32 GetAbsoluteTickPosition() const override;
-	UE_API virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
-	UE_API virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
+	UE_API virtual float GetPositionSeconds() const override;
+	UE_API virtual FMusicalTime GetPositionMusicalTime() const override;
+	UE_API virtual FMusicalTime GetPositionMusicalTime(const FMusicalTime& SourceSpaceOOffset) const override;
+	UE_API virtual int32 GetPositionAbsoluteTick() const override;
+	UE_API virtual int32 GetPositionAbsoluteTick(const FMusicalTime& SourceSpaceOffset) const override;
 	UE_API virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const;
-	virtual bool CanAuditionInEditor() const override { return false; }
+	UE_API virtual bool CanAuditionInEditor() const override { return false; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 
 public:

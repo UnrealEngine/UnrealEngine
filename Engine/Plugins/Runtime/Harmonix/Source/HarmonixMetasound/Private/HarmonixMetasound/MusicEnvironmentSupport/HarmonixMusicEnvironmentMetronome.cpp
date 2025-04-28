@@ -48,6 +48,7 @@ void UHarmonixMusicEnvironmentMetronome::Start(double FromSeconds)
 	}
 
 	RebuildMidiFile();
+	SecondsWhenStarted = FromSeconds;
 	MusicalTimeWhenStarted = MidiFile->GetSongMaps()->GetMusicalTimeAtSeconds(FromSeconds);
 	FAudioParameter MidiFileParam(TEXT("MIDI File"), MidiFile);
 	FAudioParameter SeekTargetMs(TEXT("SeekTarget"), static_cast<float>(FromSeconds * 1000.0f));
@@ -119,41 +120,51 @@ double UHarmonixMusicEnvironmentMetronome::GetCurrentPositionSeconds() const
 	return 0.0;
 }
 
-FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTime() const
+float UHarmonixMusicEnvironmentMetronome::GetPositionSeconds() const
+{
+	float TimeSeconds = (float)SecondsWhenStarted;
+	if (MusicClockComponent)
+	{
+		return MusicClockComponent->GetPositionSeconds() < TimeSeconds ? TimeSeconds : MusicClockComponent->GetPositionSeconds();
+	}
+	return TimeSeconds;
+}
+
+FMusicalTime UHarmonixMusicEnvironmentMetronome::GetPositionMusicalTime() const
 {
 	FMusicalTime CurrentMusicalTime;
 	if (MusicClockComponent)
 	{
-		CurrentMusicalTime = MusicClockComponent->GetMusicalTime();
+		CurrentMusicalTime = MusicClockComponent->GetPositionMusicalTime();
 		return MusicalTimeWhenStarted > CurrentMusicalTime ? MusicalTimeWhenStarted : CurrentMusicalTime;
 	}
 	return CurrentMusicalTime;
 }
 
-int32 UHarmonixMusicEnvironmentMetronome::GetAbsoluteTickPosition() const
+int32 UHarmonixMusicEnvironmentMetronome::GetPositionAbsoluteTick() const
 {
 	if (MusicClockComponent)
 	{
-		return MusicClockComponent->GetAbsoluteTickPosition();
+		return MusicClockComponent->GetPositionAbsoluteTick();
 	}
 	return 0;
 }
 
-FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const
+FMusicalTime UHarmonixMusicEnvironmentMetronome::GetPositionMusicalTime(const FMusicalTime& SourceSpaceOffset) const
 {
 	FMusicalTime MusicalTime;
 	if (MusicClockComponent)
 	{
-		return MusicClockComponent->GetMusicalTimeWithSourceSpaceOffset(Offset);
+		return MusicClockComponent->GetPositionMusicalTime(SourceSpaceOffset);
 	}
 	return MusicalTime;
 }
 
-int32 UHarmonixMusicEnvironmentMetronome::GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const
+int32 UHarmonixMusicEnvironmentMetronome::GetPositionAbsoluteTick(const FMusicalTime& SourceSpaceOffset) const
 {
 	if (MusicClockComponent)
 	{
-		return MusicClockComponent->GetAbsoluteTickPositionWithSourceSpaceOffset(Offset);
+		return MusicClockComponent->GetPositionAbsoluteTick(SourceSpaceOffset);
 	}
 	return 0;
 }

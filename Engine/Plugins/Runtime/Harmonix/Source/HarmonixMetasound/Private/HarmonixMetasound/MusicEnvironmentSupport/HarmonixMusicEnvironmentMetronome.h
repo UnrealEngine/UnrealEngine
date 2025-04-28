@@ -43,12 +43,13 @@ public:
 	UE_API virtual bool IsMuted() const override;
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
-	UE_API virtual FMusicalTime GetMusicalTime() const override;
-	UE_API virtual int32 GetAbsoluteTickPosition() const override;
-	UE_API virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
-	UE_API virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
+	UE_API virtual float GetPositionSeconds() const override;
+	UE_API virtual FMusicalTime GetPositionMusicalTime() const override;
+	UE_API virtual FMusicalTime GetPositionMusicalTime(const FMusicalTime& SourceSpaceOffset) const override;
+	UE_API virtual int32 GetPositionAbsoluteTick() const override;
+	UE_API virtual int32 GetPositionAbsoluteTick(const FMusicalTime& SourceSpaceOffset) const override;
 	UE_API virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const override;
-	virtual bool CanAuditionInEditor() const override { return true; }
+	UE_API virtual bool CanAuditionInEditor() const override { return true; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 
 	UE_API virtual void BeginDestroy() override;
@@ -83,6 +84,7 @@ private:
 	float CurrentSpeed = 1.0f;
 	bool bIsMuted = false;
 	float CurrentVolume = 1.0f;
+	double SecondsWhenStarted = 0.0;
 	FMusicalTime MusicalTimeWhenStarted;
 	
 	UE_API bool BuildAndStartMetasound(UWorld* InWorld);
