@@ -69,6 +69,7 @@ namespace Audio
 			FDeviceSwapContext(InRequestedDeviceID, InReason)
 		{}
 		
+		bool bUseDefaultDevice = false;
 		IXAudio2* PreviousSystem = nullptr;
 		IXAudio2MasteringVoice* PreviousMasteringVoice = nullptr;
 		IXAudio2SourceVoice* PreviousSourceVoice = nullptr;
@@ -147,6 +148,9 @@ namespace Audio
 	
 	protected:
 		virtual uint32 GetCreateFlags() const { return 0; }
+		virtual bool ShouldUseDefaultDevice() const { return false; }
+
+		static IXAudio2MasteringVoice* CreateMasteringVoice(IXAudio2& InXAudio2System, const FAudioPlatformDeviceInfo& NewDevice, bool bUseDefaultDevice);
 
 		//~ Begin IXAudio2EngineCallback
 		virtual void OnCriticalError(HRESULT Error) override;
