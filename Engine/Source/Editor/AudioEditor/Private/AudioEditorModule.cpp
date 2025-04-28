@@ -459,7 +459,7 @@ private:
 
 	// Whether or not the editor is in restricted mode
 	// (to disable asset actions)
-	bool bIsRestricted;
+	bool bIsRestricted = false;
 };
 
 IMPLEMENT_MODULE( FAudioEditorModule, AudioEditor );
