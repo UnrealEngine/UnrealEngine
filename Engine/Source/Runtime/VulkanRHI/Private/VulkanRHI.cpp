@@ -1297,7 +1297,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 		{
 			FlushProfilerStats();
 
-			if (GRHIGlobals.SupportsTimestampRenderQueries)
+			if (GRHIGlobals.SupportsTimestampRenderQueries && !CurrentParallelRenderPassInfo)
 			{
 				auto& Event = GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
 				FVulkanQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
@@ -1328,7 +1328,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 		{
 			FlushProfilerStats();
 
-			if (GRHIGlobals.SupportsTimestampRenderQueries)
+			if (GRHIGlobals.SupportsTimestampRenderQueries && !CurrentParallelRenderPassInfo)
 			{
 				auto& Event = GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
 				FVulkanQueryPool* CurrentPool = GetCurrentTimestampQueryPool();

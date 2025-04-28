@@ -41,6 +41,7 @@ struct FVulkanParallelRenderPassInfo
 
 class FVulkanContextCommon
 {
+protected:
 	// Phases are used to track where we are at in filling the current payload.
 	// Phases always move forward in the order declared here, never backwards.
 	// Always use GetPayload(EPhase) to fetch the payload for the phase you want,

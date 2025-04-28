@@ -287,6 +287,11 @@ void FVulkanCommandBuffer::Reset()
 
 void FVulkanCommandBuffer::SetSubmitted()
 {
+	for (FVulkanCommandBuffer* SecondaryCommand : ExecutedSecondaryCommandBuffers)
+	{
+		SecondaryCommand->SetSubmitted();
+	}
+
 	FScopeLock Lock(CommandBufferPool.GetCS());
 	State = FVulkanCommandBuffer::EState::Submitted;
 	SubmittedTime = FPlatformTime::Seconds();
