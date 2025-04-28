@@ -16,7 +16,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMassPerfTest, Log, All);
 
-//UE_DISABLE_OPTIMIZATION_SHIP
+UE_DISABLE_OPTIMIZATION_SHIP
 
 void UMassTestProcessorAutoExecuteQueryComparison::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
