@@ -117,8 +117,8 @@ void UMoviePipelineInProcessExecutor::OnMapLoadFinished(UWorld* NewWorld)
 		MoviePipelineClass = UMoviePipeline::StaticClass();
 	}
 
-	// Temporary
-	if (CurrentJob->IsUsingGraphConfiguration())
+	// Force the pipeline to the default graph pipeline if we're using a graph and the pipeline isn't graph-compatible
+	if (CurrentJob->IsUsingGraphConfiguration() && !MoviePipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
 	{
 		MoviePipelineClass = UMovieGraphPipeline::StaticClass();
 	}

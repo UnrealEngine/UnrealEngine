@@ -200,14 +200,6 @@ void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)
 #endif
 			TargetSequence->GetMovieScene()->SetPlaybackRange(CustomPlaybackRange);
 		}
-
-		// Warn about zero length playback ranges, often happens because they set the Start/End frame to the same frame.
-		if (TargetSequence->GetMovieScene()->GetPlaybackRange().IsEmpty())
-		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Playback Range was zero. End Frames are exclusive, did you mean [n, n+1]?"));
-			Shutdown(true);
-			return;
-		}
 	}
 	
 	// Initialize all of our primary config settings. Shot specific ones will be called for their appropriate shot.
@@ -319,12 +311,24 @@ void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)
 		Shot->ShotInfo.VersionNumber = UMoviePipelineBlueprintLibrary::ResolveVersionNumber(Params);
 	}
 
-	// If the shot mask entirely disabled everything we'll transition directly to finish as there is no work to do.
-	if (ActiveShotList.Num() == 0)
+	// Warn about zero length playback ranges, often happens because they set the Start/End frame to the same frame.
+	const bool bIsEmptyPlaybackRange = TargetSequence->GetMovieScene()->GetPlaybackRange().IsEmpty();
+	if (bIsEmptyPlaybackRange)
+	{
+		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Playback Range was zero. End Frames are exclusive, did you mean [n, n+1]?"));
+	}
+
+	// Warn if the shot mask entirely disabled everything.
+	const bool bAllShotsDisabled = ActiveShotList.IsEmpty();
+	if (bAllShotsDisabled)
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%d] No shots detected to render. Either all outside playback range, or disabled via shot mask, bailing."), GFrameCounter);
+	}
+
+	// If there's no work to do, shut down.
+	if (bIsEmptyPlaybackRange || bAllShotsDisabled)
 	{
 		// We have to transition twice as Uninitialized -> n state is a no-op, so the second tick will take us to Finished which shuts down.
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%d] No shots detected to render. Either all outside playback range, or disabled via shot mask, bailing."), GFrameCounter);
-
 		TransitionToState(EMovieRenderPipelineState::Export);
 		TransitionToState(EMovieRenderPipelineState::Finished);
 	}

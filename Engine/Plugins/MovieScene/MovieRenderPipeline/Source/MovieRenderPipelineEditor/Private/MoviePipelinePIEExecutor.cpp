@@ -255,10 +255,18 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 		return;
 	}
 
+	// Ensure the pipeline class we're using is compatible with the job's configuration type
 	const UMoviePipelineExecutorJob* CurrentJob = Queue->GetJobs()[CurrentPipelineIndex];
-	if (CurrentJob->IsUsingGraphConfiguration())
+	const bool bIsUsingGraph = CurrentJob->IsUsingGraphConfiguration();
+	if (bIsUsingGraph && !PipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
 	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Using the default MovieGraphPipeline; the pipeline specified in Project Settings (%s) is not compatible with graphs."), *PipelineClass->GetName());
 		PipelineClass = UMovieGraphPipeline::StaticClass();
+	}
+	else if (!bIsUsingGraph && !PipelineClass->IsChildOf(UMoviePipeline::StaticClass()))
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Using the default MoviePipeline; the pipeline specified in Project Settings (%s) is not compatible with normal (non-graph) presets."), *PipelineClass->GetName());
+		PipelineClass = UMoviePipeline::StaticClass();
 	}
 
 	// This Pipeline belongs to the world being created so that they have context for things they execute.
