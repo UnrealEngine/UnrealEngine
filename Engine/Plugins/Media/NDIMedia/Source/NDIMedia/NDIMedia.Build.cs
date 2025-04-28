@@ -7,7 +7,7 @@ public class NDIMedia : ModuleRules
 	public NDIMedia(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-
+	
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
@@ -22,6 +22,7 @@ public class NDIMedia : ModuleRules
 				"Engine",
 				"MediaIOCore",
 				"MediaUtils",
+				"NDIMediaRendering",
 				"NDISDK",
 				"Projects",
 				"RenderCore",

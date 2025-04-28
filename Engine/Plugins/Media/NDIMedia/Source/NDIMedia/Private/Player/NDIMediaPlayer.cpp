@@ -12,96 +12,15 @@
 #include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
 #include "NDIMediaSourceOptions.h"
+#include "NDIMediaTextureSample.h"
+#include "NDIMediaTextureSampleConverter.h"
 #include "NDIStreamReceiver.h"
 #include "NDIStreamReceiverManager.h"
 
 #define LOCTEXT_NAMESPACE "NDIMediaPlayer"
 
-/**
- * Implements a media texture sample for NDIMedia.
- */
-class FNDIMediaTextureSample : public FMediaIOCoreTextureSampleBase
-{
-	using Super = FMediaIOCoreTextureSampleBase;
-
-public:
-	/**
-	 * Initialize the sample.
-	 * 
-	 * @param InVideoFrame Received Video frame data from NDI.
-	 * @param InColorFormatArgs Color space and encoding settings from the media source.
-	 * @param InTime Current playback time of the sample.
-	 * @return true if the sample was correctly initialized, false otherwise.
-	 */
-	bool Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs, const FTimespan& InTime)
-	{
-		int32 FrameBufferSize;
-		EMediaTextureSampleFormat FrameSampleFormat;
-
-		if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_UYVY)
-		{
-			FrameBufferSize = InVideoFrame.line_stride_in_bytes * InVideoFrame.yres;
-			FrameSampleFormat = EMediaTextureSampleFormat::CharUYVY;
-		}
-		else if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_BGRA)
-		{
-			FrameBufferSize = InVideoFrame.line_stride_in_bytes * InVideoFrame.yres;
-			FrameSampleFormat = EMediaTextureSampleFormat::CharBGRA;
-		}
-		else if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_RGBA
-			|| InVideoFrame.FourCC == NDIlib_FourCC_video_type_RGBX)
-		{
-			FrameBufferSize = InVideoFrame.line_stride_in_bytes * InVideoFrame.yres;
-			FrameSampleFormat = EMediaTextureSampleFormat::CharRGBA;
-		}
-		// else if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_UYVA)
-		// {
-		// 	FrameBufferSize = InVideoFrame.line_stride_in_bytes * InVideoFrame.yres + InVideoFrame.xres*InVideoFrame.yres;
-		// 	FrameSampleFormat = EMediaTextureSampleFormat::CharUYVA; // todo
-		// }
-		else
-		{
-			return false;
-		}
-
-		switch (InVideoFrame.frame_format_type)
-		{
-			case NDIlib_frame_format_type_progressive:
-				return Super::Initialize(InVideoFrame.p_data
-					, FrameBufferSize
-					, InVideoFrame.line_stride_in_bytes
-					, InVideoFrame.xres
-					, InVideoFrame.yres
-					, FrameSampleFormat
-					, InTime
-					, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D)
-					, TOptional<FTimecode>() // todo
-					, InColorFormatArgs);		
-				
-			case NDIlib_frame_format_type_field_0:
-			case NDIlib_frame_format_type_field_1:
-			
-			return Super::InitializeWithEvenOddLine(InVideoFrame.frame_format_type == NDIlib_frame_format_type_field_0
-				, InVideoFrame.p_data
-				, FrameBufferSize
-				, InVideoFrame.line_stride_in_bytes
-				, InVideoFrame.xres
-				, InVideoFrame.yres
-				, FrameSampleFormat
-				, InTime
-				, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D)
-				, TOptional<FTimecode>() // todo
-				, InColorFormatArgs);
-
-			default:
-				return false;
-		}
-	}
-};
-
 class FNDIMediaTextureSamplePool : public TMediaObjectPool<FNDIMediaTextureSample>
 {};
-
 
 /**
  * Implements a media audio sample for NDIMedia
@@ -354,17 +273,27 @@ void FNDIMediaPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, c
 	const UE::MediaIOCore::FColorFormatArgs ColorFormatArgs(
 		bOverrideSourceEncoding ?  static_cast<UE::Color::EEncoding>(OverrideSourceEncoding) : UE::Color::EEncoding::sRGB,
 		bOverrideSourceColorSpace ? static_cast<UE::Color::EColorSpace>(OverrideSourceColorSpace) : UE::Color::EColorSpace::sRGB);
-	
-	if (TextureSample->Initialize(InVideoFrame, ColorFormatArgs, InTime))
+
+	FTimecode SourceTimecode = InReceiver->GetCurrentTimecode();
+
+	if (TextureSample->Initialize(InVideoFrame, ColorFormatArgs, InTime, SourceTimecode))
 	{
+		if (TextureSample->CustomConverter)
+		{
+			TextureSample->CustomConverter->Setup(TextureSample);
+		}
 		TextureSample->SetColorConversionSettings(OCIOSettings);
 
 		if (bEncodeTimecodeInTexel && InVideoFrame.frame_format_type == NDIlib_frame_format_type_progressive)
 		{
 			EMediaIOCoreEncodePixelFormat EncodePixelFormat;
 			bool bEncodeSupported = true;
-			if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_UYVY)
+
+			if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_UYVY
+				|| InVideoFrame.FourCC == NDIlib_FourCC_video_type_UYVA)
 			{
+				// Note: for UYVA, we can write in the UYVY part (even if it ends up being transparent).
+				// todo: add support in FMediaIOCoreEncodeTime for single channel (R) format.
 				EncodePixelFormat = EMediaIOCoreEncodePixelFormat::CharUYVY;
 			}
 			else if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_BGRA
@@ -381,9 +310,8 @@ void FNDIMediaPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, c
 			
 			if (bEncodeSupported)
 			{
-				FTimecode SetTimecode = InReceiver->GetCurrentTimecode();
 				FMediaIOCoreEncodeTime EncodeTime(EncodePixelFormat, const_cast<void*>(TextureSample->GetBuffer()), InVideoFrame.line_stride_in_bytes, InVideoFrame.xres, InVideoFrame.yres);
-				EncodeTime.Render(SetTimecode.Hours, SetTimecode.Minutes, SetTimecode.Seconds, SetTimecode.Frames);
+				EncodeTime.Render(SourceTimecode.Hours, SourceTimecode.Minutes, SourceTimecode.Seconds, SourceTimecode.Frames);
 			}
 		}
 		

@@ -27,6 +27,12 @@
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
 			"PlatformAllowList": [ "Win64" ]
+		},
+		{
+			"Name": "NDIMediaRendering",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit",
+			"PlatformAllowList": [ "Win64" ]
 		}
 	],
 	"Plugins": [
