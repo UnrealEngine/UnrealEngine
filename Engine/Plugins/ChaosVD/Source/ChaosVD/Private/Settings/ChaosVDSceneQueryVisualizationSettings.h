@@ -44,7 +44,7 @@ public:
 	static EChaosVDSceneQueryVisualizationFlags GetDataVisualizationFlags();
 
 	/** If true, any debug draw text available will be drawn */
-	UPROPERTY(EditAnywhere, Category=DebugDraw)
+	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
 	bool bShowText = false;
 
 	/** The depth priority used for while drawing. Can be World or Foreground (with this one the shapes representing the query

@@ -41,7 +41,7 @@ class UChaosVDCharacterConstraintsVisualizationSettings : public UChaosVDVisuali
 public:
 
 	/** If true, any debug draw text available will be drawn */
-	UPROPERTY(EditAnywhere, Category=DebugDraw)
+	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
 	bool bShowDebugText = false;
 	
 	/** Color used for torque vector */

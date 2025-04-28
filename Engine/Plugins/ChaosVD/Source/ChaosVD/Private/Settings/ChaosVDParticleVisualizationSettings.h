@@ -237,7 +237,7 @@ class UChaosVDParticleVisualizationDebugDrawSettings : public UChaosVDVisualizat
 	GENERATED_BODY()
 public:
 
-	UPROPERTY(EditAnywhere, Category=DebugDraw)
+	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
 	bool bShowDebugText = false;
 
 	/** The depth priority used for while drawing contact data. Can be World or Foreground (with this one the shapes will be drawn on top of the geometry and be always visible) */

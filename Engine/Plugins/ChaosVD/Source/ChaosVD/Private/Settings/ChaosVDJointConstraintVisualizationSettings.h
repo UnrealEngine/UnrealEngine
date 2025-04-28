@@ -37,11 +37,11 @@ class UChaosVDJointConstraintsVisualizationSettings : public UChaosVDVisualizati
 public:
 
 	/** If true, any debug draw text available will be drawn */
-	UPROPERTY(EditAnywhere, Category=DebugDraw)
+	UPROPERTY(EditAnywhere, config, Category=DebugDraw)
 	bool bShowDebugText = false;
 
 	/** The depth priority used for while drawing data. Can be World or Foreground (with this one the shapes will be drawn on top of the geometry and be always visible) */
-	UPROPERTY(EditAnywhere, Category=DebugDraw)
+	UPROPERTY(EditAnywhere, config, Category=DebugDraw)
 	TEnumAsByte<ESceneDepthPriorityGroup> DepthPriority = ESceneDepthPriorityGroup::SDPG_Foreground;
 
 	/** Scale to apply to the Linear Impulse vector before draw it. */

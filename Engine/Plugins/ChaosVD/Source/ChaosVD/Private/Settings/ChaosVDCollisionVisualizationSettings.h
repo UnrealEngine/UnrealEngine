@@ -29,7 +29,7 @@ class UChaosVDCollisionDataVisualizationSettings : public UChaosVDVisualizationS
 public:
 
 	/** If true, any available debug text will be drawn */
-	UPROPERTY(EditAnywhere, Category=DebugDraw)
+	UPROPERTY(EditAnywhere, config, Category=DebugDraw)
 	bool bShowDebugText = false;
 
 	/** The depth priority used for while drawing contact data. Can be World or Foreground (with this one the shapes will be drawn on top of the geometry and be always visible) */
