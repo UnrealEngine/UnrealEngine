@@ -47,18 +47,12 @@ public:
 		return Instance;
 	}
 
-	void AddReferencedObjects(FReferenceCollector& Collector)
-	{
-		ConsumePendingPlaceholderTypes();
-		Collector.AddStableReferenceSet(&PlaceholderTypes);
-	}
-
-	void Add(UStruct* Type)
+	void Add(const UStruct* Type)
 	{
 		PendingPlaceholderTypes.Enqueue(Type);
 	}
 
-	void Remove(UStruct* Type)
+	void Remove(const UStruct* Type)
 	{
 		PlaceholderTypes.Remove(Type);
 	}
@@ -85,7 +79,7 @@ protected:
 		{
 			FScopeLock ScopeLock(&CriticalSection);
 
-			TObjectPtr<UStruct> PendingType;
+			TObjectPtr<const UStruct> PendingType;
 			while(PendingPlaceholderTypes.Dequeue(PendingType))
 			{
 				PlaceholderTypes.Add(PendingType);
@@ -97,10 +91,10 @@ private:
 	FCriticalSection CriticalSection;
 
 	// List of types that have been registered.
-	TSet<TObjectPtr<UStruct>> PlaceholderTypes;
+	TSet<TObjectPtr<const UStruct>> PlaceholderTypes;
 
 	// Types that have been added but not yet registered. Utilizes a thread-safe queue so we can avoid race conditions during an async load.
-	TQueue<TObjectPtr<UStruct>> PendingPlaceholderTypes;
+	TQueue<TObjectPtr<const UStruct>> PendingPlaceholderTypes;
 };
 
 class FPropertyBagRepositoryLock
@@ -742,6 +736,13 @@ void FPropertyBagRepository::MarkAsFixedUp(const UObject* Object)
 
 bool FPropertyBagRepository::RemoveAssociationUnsafe(const UObject* Owner)
 {
+	const UStruct* OwnerAsTypeObject = Cast<const UStruct>(Owner);
+	if (OwnerAsTypeObject && IsPropertyBagPlaceholderType(OwnerAsTypeObject))
+	{
+		FPropertyBagPlaceholderTypeRegistry::Get().Remove(OwnerAsTypeObject);
+		return true;
+	}
+
 	FPropertyBagAssociationData OldData;
 	if (AssociatedData.RemoveAndCopyValue(Owner, OldData))
 	{
@@ -812,16 +813,6 @@ const UObject* FPropertyBagRepository::FindInstanceForDataObject(const UObject* 
 	FPropertyBagRepositoryLock LockRepo(this);
 	const UObject* const* Owner = InstanceDataObjectToOwner.Find(InstanceDataObject);
 	return Owner ? *Owner : nullptr;
-}
-
-void FPropertyBagRepository::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	FPropertyBagPlaceholderTypeRegistry::Get().AddReferencedObjects(Collector);
-}
-
-FString FPropertyBagRepository::GetReferencerName() const
-{
-	return TEXT("FPropertyBagRepository");
 }
 
 UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype)
@@ -996,17 +987,11 @@ UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer
 		PlaceholderTypeAsClass->AssembleReferenceTokenStream();
 	}
 
-	// Use the property bag repository for now to manage property bag placeholder types (e.g. object lifetime).
-	// Note: The object lifetime of instances of this type will rely on existing references that are serialized.
+	// Use the property bag repository for now to register property bag placeholder types for query purposes.
+	// Note: Object lifetimes of this type and its instances depend on existing references that are serialized.
 	FPropertyBagPlaceholderTypeRegistry::Get().Add(PlaceholderType);
 
 	return PlaceholderType;
-}
-
-void FPropertyBagRepository::RemovePropertyBagPlaceholderType(UStruct* PlaceholderType)
-{
-	ensure(IsPropertyBagPlaceholderType(PlaceholderType));
-	FPropertyBagPlaceholderTypeRegistry::Get().Remove(PlaceholderType);
 }
 
 #if STATS

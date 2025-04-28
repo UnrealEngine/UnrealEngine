@@ -5,11 +5,12 @@
 #include "CoreTypes.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Containers/Map.h"
-#include "UObject/GCObject.h"
 #include "Templates/FunctionFwd.h"
+#include "UObject/ObjectPtr.h"
 
 class UObject;
 class FMemoryArchive;
+struct FPropertyChangedChainEvent;
 
 namespace UE
 {
@@ -27,7 +28,7 @@ struct FPropertyBagRepositoryStats
 #endif
 
 // Singleton class tracking property bag association with objects
-class FPropertyBagRepository : public FGCObject
+class FPropertyBagRepository
 {
 	struct FPropertyBagAssociationData
 	{
@@ -122,11 +123,6 @@ public:
 	UE_INTERNAL void GatherStats(FPropertyBagRepositoryStats& Stats);
 	#endif
 
-	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
-	// End FGCObject interface
-
 	// query for whether or not the given struct/class is a placeholder type
 	static COREUOBJECT_API bool IsPropertyBagPlaceholderType(const UStruct* Type);
 	// query for whether or not the given object was created as a placeholder type
@@ -153,13 +149,6 @@ public:
 	{
 		return Cast<UClass>(CreatePropertyBagPlaceholderType(Outer, Class, Name, Flags, T::StaticClass()));
 	}
-
-	/**
-	 * Remove a placeholder type object from the internal registry.
-	 * 
-	 * @param PlaceholderType	Placeholder type object to remove.
-	 */
-	static COREUOBJECT_API void RemovePropertyBagPlaceholderType(UStruct* PlaceholderType);
 
 private:
 	void Lock() const { CriticalSection.Lock(); }
