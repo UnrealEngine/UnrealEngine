@@ -334,14 +334,14 @@ public:
 
 	static FLogTemplate* CreateStatic(const Logging::Private::FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount)
 	{
-		return CreateLocalized(Log.TextNamespace, Log.TextKey, Log.Format, {}, Fields, FieldCount);
+		const FText FormatText = FText::AsLocalizable_Advanced(Log.TextNamespace, Log.TextKey, Log.Format);
+		return CreateLocalized(FormatText, Log.Format, {}, Fields, FieldCount);
 	}
 
 	static FLogTemplate* Create(const TCHAR* Format, const FLogTemplateOptions& Options, const FLogField* Fields = nullptr, int32 FieldCount = 0);
 
 	static FLogTemplate* CreateLocalized(
-		const TCHAR* TextNamespace,
-		const TCHAR* TextKey,
+		const FText& FormatText,
 		const TCHAR* Format,
 		const FLogTemplateOptions& Options,
 		const FLogField* Fields = nullptr,
@@ -500,8 +500,7 @@ FLogTemplate* FLogTemplate::Create(const TCHAR* Format, const FLogTemplateOption
 }
 
 FLogTemplate* FLogTemplate::CreateLocalized(
-	const TCHAR* TextNamespace,
-	const TCHAR* TextKey,
+	const FText& FormatText,
 	const TCHAR* Format,
 	const FLogTemplateOptions& Options,
 	const FLogField* Fields,
@@ -611,10 +610,8 @@ FLogTemplate* FLogTemplate::CreateLocalized(
 		TextStart = FieldEnd;
 	}
 
-	FTextFormat TextFormat(FText::AsLocalizable_Advanced(TextNamespace, TextKey, Format));
-
 	const uint32 TotalSize = sizeof(FTextFormat) + sizeof(FLogTemplate) + Algo::TransformAccumulate(Ops, FLogTemplateOp::SaveSize, 0);
-	FTextFormat* const TemplateTextFormat = new(FMemory::Malloc(TotalSize, uint32(FPlatformMath::Max(alignof(FTextFormat), alignof(FLogTemplate))))) FTextFormat(MoveTemp(TextFormat));
+	FTextFormat* const TemplateTextFormat = new(FMemory::Malloc(TotalSize, uint32(FPlatformMath::Max(alignof(FTextFormat), alignof(FLogTemplate))))) FTextFormat(FormatText);
 	FLogTemplate* const Template = new(TemplateTextFormat + 1) FLogTemplate(Format); //-V752
 	uint8* Data = Template->GetOpData();
 	for (const FLogTemplateOp& Op : Ops)
@@ -756,9 +753,15 @@ FLogTemplate* CreateLogTemplate(const TCHAR* Format, const FLogTemplateOptions& 
 	return FLogTemplate::Create(Format, Options);
 }
 
+FLogTemplate* CreateLogTemplate(const FText& Format, const FLogTemplateOptions& Options)
+{
+	return FLogTemplate::CreateLocalized(Format, *Format.ToString(), Options);
+}
+
 FLogTemplate* CreateLogTemplate(const TCHAR* TextNamespace, const TCHAR* TextKey, const TCHAR* Format, const FLogTemplateOptions& Options)
 {
-	return FLogTemplate::CreateLocalized(TextNamespace, TextKey, Format, Options);
+	const FText FormatText = FText::AsLocalizable_Advanced(TextNamespace, TextKey, Format);
+	return FLogTemplate::CreateLocalized(FormatText, Format, Options);
 }
 
 void DestroyLogTemplate(FLogTemplate* Template)
@@ -819,7 +822,7 @@ FORCENOINLINE static void FormatDynamicRecordMessageTo(TStringBuilderBase<CharTy
 		TEXT("Log record must have both or neither of the text namespace and text key. [[%s]]"), Format);
 
 	const FLogTemplateOptions Options;
-	FLogTemplate* LocalTemplate = TextKey ? FLogTemplate::CreateLocalized(TextNamespace, TextKey, Format, Options) : FLogTemplate::Create(Format, Options);
+	FLogTemplate* LocalTemplate = TextKey ? CreateLogTemplate(TextNamespace, TextKey, Format, Options) : CreateLogTemplate(Format, Options);
 	LocalTemplate->FormatTo(Out, Record.GetFields().CreateViewIterator());
 	FLogTemplate::Destroy(LocalTemplate);
 }

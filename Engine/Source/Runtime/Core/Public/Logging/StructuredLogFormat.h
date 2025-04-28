@@ -22,6 +22,7 @@ struct FLogTemplateOptions
 };
 
 UE_API FLogTemplate* CreateLogTemplate(const TCHAR* Format, const FLogTemplateOptions& Options = {});
+UE_API FLogTemplate* CreateLogTemplate(const FText& Format, const FLogTemplateOptions& Options = {});
 UE_API FLogTemplate* CreateLogTemplate(const TCHAR* TextNamespace, const TCHAR* TextKey, const TCHAR* Format, const FLogTemplateOptions& Options = {});
 UE_API void DestroyLogTemplate(FLogTemplate* Template);
 
