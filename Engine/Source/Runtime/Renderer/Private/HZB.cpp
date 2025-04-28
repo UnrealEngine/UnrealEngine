@@ -50,40 +50,45 @@ static FHZBParameters InitHZBCommonParameter(FRDGBuilder& GraphBuilder, const FV
 	return Out;
 }
 
-FHZBParameters GetHZBParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, EHZBType InHZBTypes)
+FHZBParameters GetHZBParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, EHZBType InHZBTypes, FRDGTextureRef InClosestHZB, FRDGTextureRef InFurthestHZB)
 {
 	FIntPoint TextureExtent;
 	if (InHZBTypes & EHZBType::FurthestHZB)
 	{
-		TextureExtent = View.HZB ? View.HZB->Desc.Extent : FIntPoint(1,1);
+		TextureExtent = InFurthestHZB ? InFurthestHZB->Desc.Extent : FIntPoint(1,1);
 	}
 	else
 	{
-		TextureExtent = View.ClosestHZB ? View.ClosestHZB->Desc.Extent : FIntPoint(1,1);
+		TextureExtent = InClosestHZB ? InClosestHZB->Desc.Extent : FIntPoint(1,1);
 	}
 
 	FHZBParameters Out = InitHZBCommonParameter(GraphBuilder, &View, View.ViewRect, TextureExtent);
 
-	if ((InHZBTypes & EHZBType::FurthestHZB) && View.HZB)
+	if ((InHZBTypes & EHZBType::FurthestHZB) && InFurthestHZB)
 	{
 		Out.bIsHZBValid = 1u;
-		Out.HZBTexture = View.HZB;
+		Out.HZBTexture = InFurthestHZB;
 	
-		check(View.HZB && HasBeenProduced(View.HZB));
+		check(InFurthestHZB && HasBeenProduced(InFurthestHZB));
 		Out.bIsFurthestHZBValid = 1u;
-		Out.FurthestHZBTexture = View.HZB;
+		Out.FurthestHZBTexture = InFurthestHZB;
 	}
 
-	if ((InHZBTypes & EHZBType::ClosestHZB) && View.ClosestHZB)
+	if ((InHZBTypes & EHZBType::ClosestHZB) && InClosestHZB)
 	{
-		check(View.ClosestHZB && HasBeenProduced(View.ClosestHZB));
+		check(InClosestHZB && HasBeenProduced(InClosestHZB));
 		Out.bIsClosestHZBValid = 1;
-		Out.ClosestHZBTexture = View.ClosestHZB;
+		Out.ClosestHZBTexture = InClosestHZB;
 	}
 
 	// Sanity check
-	//check(View.ClosestHZB.Desc.Extent == View.HZB.Desc.Extent);
+	//check(ClosestHZB.Desc.Extent == FurthestHZB.Desc.Extent);
 	return Out;
+}
+
+FHZBParameters GetHZBParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, EHZBType InHZBTypes)
+{
+	return GetHZBParameters(GraphBuilder, View, InHZBTypes, View.ClosestHZB, View.HZB);
 }
 
 FHZBParameters GetHZBParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, bool bUsePreviousHZBAsFallback)

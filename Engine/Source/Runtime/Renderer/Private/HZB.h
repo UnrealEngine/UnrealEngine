@@ -49,6 +49,7 @@ enum class EHZBType : uint8
 	All = ClosestHZB | FurthestHZB
 };
 
+FHZBParameters GetHZBParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, EHZBType InHZBTypes, FRDGTextureRef InClosestHZB, FRDGTextureRef InFurthestHZB);
 FHZBParameters GetHZBParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, EHZBType InHZBTypes);
 FHZBParameters GetHZBParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, bool bUsePreviousHZBAsFallback);
 FHZBParameters GetDummyHZBParameters(FRDGBuilder& GraphBuilder);
