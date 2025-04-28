@@ -110,6 +110,28 @@ void FTedsSettingsManager::Shutdown()
 	}
 }
 
+UE::Editor::DataStorage::RowHandle FTedsSettingsManager::FindSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Settings::Private;
+
+	if (bIsInitialized)
+	{
+		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			// Ensure that the SettingsInactiveSectionTable is registered since it is possible for OnDataStorageInterfacesSet to be called
+			// for a delegate bound in another module before it has been called for our bound delegate.
+			RegisterTables(*DataStorage);
+
+			FMapKey SectionIndexKey = GenerateIndexKey(ContainerName, CategoryName, SectionName);
+
+			return DataStorage->LookupMappedRow(SectionIndexKey);
+		}
+	}
+
+	return InvalidRowHandle;
+}
+
 UE::Editor::DataStorage::RowHandle FTedsSettingsManager::FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName)
 {
 	using namespace UE::Editor::DataStorage;

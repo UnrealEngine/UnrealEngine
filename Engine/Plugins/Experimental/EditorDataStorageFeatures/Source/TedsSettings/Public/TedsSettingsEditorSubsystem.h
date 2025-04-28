@@ -23,7 +23,26 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnEnabledChanged)
 	FOnEnabledChanged& OnEnabledChanged();
 
-	/** Finds an existing row (may be active or inactive) or adds a new inactive settings section row if no existing row is found. */
+	/** 
+	 * Finds an existing row (may be active or inactive).
+	 * 
+	 * @param	ContainerName	The ContainerName to search for.
+	 * @param	CategoryName	The CategoryName to search for.
+	 * @param	SectionName		The SectionName to search for.
+	 * 
+	 * @return	The found row or InvalidRowHandle if no existing row is found.
+	 */
+	UE::Editor::DataStorage::RowHandle FindSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
+
+	/**
+	 * Finds an existing row (may be active or inactive) or adds a new inactive settings section row if no existing row is found.
+	 *
+	 * @param	ContainerName	The ContainerName to search for.
+	 * @param	CategoryName	The CategoryName to search for.
+	 * @param	SectionName		The SectionName to search for.
+	 *
+	 * @return	The row that was either found or added, or InvalidRowHandle if data storage is not available.
+	 */
 	UE::Editor::DataStorage::RowHandle FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
 
 	/**

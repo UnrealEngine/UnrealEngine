@@ -31,6 +31,11 @@ UTedsSettingsEditorSubsystem::FOnEnabledChanged& UTedsSettingsEditorSubsystem::O
 	return EnabledChangedDelegate;
 }
 
+UE::Editor::DataStorage::RowHandle UTedsSettingsEditorSubsystem::FindSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName)
+{
+	return SettingsManager->FindSettingsSection(ContainerName, CategoryName, SectionName);
+}
+
 UE::Editor::DataStorage::RowHandle UTedsSettingsEditorSubsystem::FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName)
 {
 	return SettingsManager->FindOrAddSettingsSection(ContainerName, CategoryName, SectionName);
