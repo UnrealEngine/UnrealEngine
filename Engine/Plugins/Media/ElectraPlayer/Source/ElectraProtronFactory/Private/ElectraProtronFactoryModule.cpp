@@ -75,8 +75,8 @@ public:
 		// so we cannot check for this.
 		if (SupportedFileExtensions.Contains(LowerCaseExtension))
 		{
-	// For the time being Protron *MUST* be selected explicitly.
-			return 0;
+			// Low score to select other players instead.
+			return 1;
 		}
 		return 0;
 	}

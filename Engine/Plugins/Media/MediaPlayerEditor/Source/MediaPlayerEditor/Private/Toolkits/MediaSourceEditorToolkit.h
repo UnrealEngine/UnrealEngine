@@ -79,6 +79,11 @@ protected:
 	virtual void PostRedo(bool bSuccess) override;
 
 protected:
+	/**
+	 * Validates that the given player can open the media source with the selected desired player.
+	 * If not, the desired player is reset to fallback to the media source selection.
+	 */
+	static void ValidateDesiredPlayer(UMediaPlayer* InMediaPlayer, UMediaSource* InMediaSource);
 
 	/** Binds the UI commands to delegates. */
 	void BindCommands();

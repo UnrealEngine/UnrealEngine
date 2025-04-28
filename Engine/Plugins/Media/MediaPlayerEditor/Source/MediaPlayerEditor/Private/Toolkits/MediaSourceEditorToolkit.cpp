@@ -6,17 +6,23 @@
 #include "EditorReimportHandler.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IMediaModule.h"
+#include "IMediaPlayerFactory.h"
 #include "MediaPlayer.h"
 #include "MediaPlaylist.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
 #include "Models/MediaPlayerEditorCommands.h"
+#include "Modules/ModuleManager.h"
+#include "PixelShaderUtils.h"
+#include "PostProcess/DrawRectangle.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "ScreenPass.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
 #include "TextureResource.h"
+#include "UObject/Package.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SMediaPlayerEditorDetails.h"
 #include "Widgets/SMediaPlayerEditorMediaDetails.h"
@@ -24,9 +30,6 @@
 #include "Widgets/SMediaPlayerEditorStats.h"
 #include "Widgets/SMediaPlayerEditorViewer.h"
 #include "Widgets/SMediaSourceEditorDetails.h"
-#include "UObject/Package.h"
-#include "PostProcess/DrawRectangle.h"
-#include "PixelShaderUtils.h"
 
 #define LOCTEXT_NAMESPACE "FMediaSourceEditorToolkit"
 
@@ -260,6 +263,26 @@ void FMediaSourceEditorToolkit::PostRedo(bool bSuccess)
 /* FMediaSourceEditorToolkit implementation
  *****************************************************************************/
 
+void FMediaSourceEditorToolkit::ValidateDesiredPlayer(UMediaPlayer* InMediaPlayer, UMediaSource* InMediaSource)
+{
+	// Validate desired player
+	FName DesiredPlayerName = InMediaPlayer->GetDesiredPlayerName();
+	if (DesiredPlayerName != NAME_None)
+	{
+		if (IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media"))
+		{
+			if (IMediaPlayerFactory* PlayerFactory = MediaModule->GetPlayerFactory(DesiredPlayerName))
+			{
+				// Check that the given factory can open the media source, if not, don't use it.
+				if (!PlayerFactory->CanPlayUrl(InMediaSource->GetUrl(), InMediaSource))
+				{
+					InMediaPlayer->SetDesiredPlayerName(NAME_None);
+				}
+			}
+		}
+	}
+}
+
 void FMediaSourceEditorToolkit::BindCommands()
 {
 	const FMediaPlayerEditorCommands& Commands = FMediaPlayerEditorCommands::Get();
@@ -295,6 +318,7 @@ void FMediaSourceEditorToolkit::BindCommands()
 			Options.SetAllAsOptional();
 			Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::Environment(), MediaPlayerOptionValues::Environment_Preview());
 			Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ParseTimecodeInfo(), FVariant());
+			ValidateDesiredPlayer(MediaPlayer, MediaSource);
 			MediaPlayer->OpenSourceWithOptions(MediaSource, Options);
 		}),
 		FCanExecuteAction::CreateLambda([this] { return true; })
