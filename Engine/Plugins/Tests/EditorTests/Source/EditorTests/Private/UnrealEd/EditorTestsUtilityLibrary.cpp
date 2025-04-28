@@ -168,7 +168,7 @@ void UEditorTestsUtilityLibrary::CreateProxyMesh(const TArray<UStaticMeshCompone
 			return;
 		}
 
-		UMaterial* ProxyMaterial = nullptr;
+		UMaterialInterface* ProxyMaterial = nullptr;
 		if (!AssetsToSync.FindItemByClass(&ProxyMaterial))
 		{
 			WaitForTextures(ProxyMaterial);
