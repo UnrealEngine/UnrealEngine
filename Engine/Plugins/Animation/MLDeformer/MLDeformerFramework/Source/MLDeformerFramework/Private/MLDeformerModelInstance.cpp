@@ -21,6 +21,15 @@ CSV_DEFINE_CATEGORY_MODULE(MLDEFORMERFRAMEWORK_API, MLDeformer, false);
 DEFINE_STAT(STAT_MLDeformerInference);
 #endif
 
+namespace UE::MLDeformer
+{
+	static TAutoConsoleVariable<bool> CVarMLDeformerDebugDrawInputPoses(
+		TEXT("MLDeformer.DebugDrawInputPoses"),
+		false,
+		TEXT("Draw the input pose for each active ML Deformer.")
+	);
+}
+
 namespace
 {
 	void CalculateBoneSpaceTransforms(const FReferenceSkeleton& RefSkel, const TArray<FTransform>& ComponentSpaceTransforms, TArray<FTransform>& OutBoneSpaceTransforms)

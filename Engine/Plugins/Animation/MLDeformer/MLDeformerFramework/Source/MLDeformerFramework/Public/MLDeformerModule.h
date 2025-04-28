@@ -13,12 +13,6 @@ MLDEFORMERFRAMEWORK_API DECLARE_LOG_CATEGORY_EXTERN(LogMLDeformer, Log, All);
 
 namespace UE::MLDeformer
 {
-	static TAutoConsoleVariable<bool> CVarMLDeformerDebugDrawInputPoses(
-		TEXT("MLDeformer.DebugDrawInputPoses"),
-		false,
-		TEXT("Draw the input pose for each ML Deformer that is active.")
-	);
-	
 	/**
 	 * The runtime module for the ML Deformer.
 	 */
