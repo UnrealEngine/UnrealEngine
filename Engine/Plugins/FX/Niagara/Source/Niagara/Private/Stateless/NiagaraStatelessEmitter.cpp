@@ -323,7 +323,6 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 	{
 		StatelessEmitterData->bCanEverExecute = false;
 		UE_LOG(LogNiagara, Log, TEXT("Stateless Emitter (%s) can not execute on any available path and will be disabled."), *GetFullName());
-		return;
 	}
 
 	// Build data set
