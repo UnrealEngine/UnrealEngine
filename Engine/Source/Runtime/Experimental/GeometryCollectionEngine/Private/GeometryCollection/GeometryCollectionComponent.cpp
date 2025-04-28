@@ -2958,7 +2958,7 @@ bool UGeometryCollectionComponent::ProcessRepData(const float DeltaTime, const f
 	bool ReturnValue = ::ProcessRepDataCommon(DeltaTime, SimTime, RepData, PhysicsProxy, VersionProcessed, OneOffActivatedProcessed, LastHardsnapTimeInMs, bReplicateMovement);
 
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 	
 	if (bGeometryCollectionDebugDrawRep)
 	{

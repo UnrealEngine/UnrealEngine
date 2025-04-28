@@ -431,7 +431,7 @@ public:
 			}
 			PontoonIndex++;
 		}
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 		if (CVarWaterDebugBuoyancy.GetValueOnAnyThread())
 		{
 			const float NumPoints = CVarWaterBuoyancyDebugPoints.GetValueOnAnyThread();
