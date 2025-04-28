@@ -20,6 +20,9 @@ void UTestReplicatedObjectWithRemoteReference::RemoteRPCWithRemoteReferenceParam
 	LastReceivedRemoteReference = RemoteReference;
 }
 
+// These tests require remote reference support to be compiled in
+#if UE_WITH_REMOTE_OBJECT_REFERENCE
+
 namespace UE::Net::Private
 {
 
@@ -139,3 +142,5 @@ UE_NET_TEST_FIXTURE(FRPCTestFixture, TestRemoteObjectReferencePaths)
 }
 
 }
+
+#endif

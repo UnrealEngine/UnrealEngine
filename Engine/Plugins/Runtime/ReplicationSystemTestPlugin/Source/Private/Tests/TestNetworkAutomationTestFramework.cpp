@@ -242,11 +242,4 @@ UE_NET_TEST(NetworkAutomationTest, TestPushModelEnabled)
 	UE_NET_ASSERT_TRUE(PushModelCVar->GetBool());
 }
 
-UE_NET_TEST(NetworkAutomationTest, TestRemoteObjectHandleEnabled)
-{
-#if !UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_NET_FAIL("Remote object handle support not compiled in.");
-#endif
-}
-
 }
