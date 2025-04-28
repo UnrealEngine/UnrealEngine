@@ -15,6 +15,7 @@
 
 #include "MediaSourceImageViewer.generated.h"
 
+class SHorizontalBox;
 class UMediaSource;
 class UMediaStream;
 
@@ -121,6 +122,7 @@ public:
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const override;
 	virtual TSharedPtr<FStructOnScope> GetCustomSettingsOnScope() const override;
 	virtual TSharedPtr<SWidget> GetOverlayWidget(EMediaImageViewerPosition InPosition) override;
+	virtual void ExtendStatusBar(UE::MediaViewer::FMediaImageStatusBarExtender& InOutStatusBarExtender) override;
 	//~ End FMediaImageViewer
 
 	//~ Begin FGCObject
@@ -132,6 +134,8 @@ protected:
 	FMediaSourceImageViewerSettings MediaSourceSettings;
 	TObjectPtr<UMediaStream> MediaStream;
 	mutable FTextureSampleCache SampleCache;
+
+	void AddPlayerName(const TSharedRef<SHorizontalBox>& InStatusBar);
 
 	//~ Begin FMediaImageViewer
 	virtual void PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry) override;

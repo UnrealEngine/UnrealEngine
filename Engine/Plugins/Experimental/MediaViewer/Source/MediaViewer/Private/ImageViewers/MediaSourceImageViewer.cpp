@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Brushes/SlateImageBrush.h"
+#include "DetailLayoutBuilder.h"
 #include "Engine/Texture2D.h"
 #include "FileMediaSource.h"
 #include "IMediaStreamPlayer.h"
@@ -19,7 +20,10 @@
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/MediaImageStatusBarExtender.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SMediaSourceOverlay.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "MediaSourceImageViewer"
 
@@ -418,6 +422,55 @@ TSharedPtr<SWidget> FMediaSourceImageViewer::GetOverlayWidget(EMediaImageViewerP
 		.Padding(5.f)
 		[
 			SNew(SMediaSourceOverlay, SharedThis(this))
+		];
+}
+
+void FMediaSourceImageViewer::ExtendStatusBar(UE::MediaViewer::FMediaImageStatusBarExtender& InOutStatusBarExtender)
+{
+	InOutStatusBarExtender.AddExtension(
+		UE::MediaViewer::StatusBarSections::StatusBarCenter,
+		EExtensionHook::Before,
+		nullptr,
+		UE::MediaViewer::FMediaImageStatusBarExtension::FDelegate::CreateSP(this, &FMediaSourceImageViewer::AddPlayerName)
+	);
+}
+
+void FMediaSourceImageViewer::AddPlayerName(const TSharedRef<SHorizontalBox>& InStatusBar)
+{
+	if (!MediaStream)
+	{
+		return;
+	}
+
+	IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface();
+
+	if (!MediaStreamPlayer)
+	{
+		return;
+	}
+
+	UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer();
+
+	if (!MediaPlayer)
+	{
+		return;
+	}
+
+	const FName PlayerName = MediaPlayer->GetPlayerName();
+
+	if (PlayerName.IsNone())
+	{
+		return;
+	}
+
+	InStatusBar->AddSlot()
+		.AutoWidth()
+		.Padding(2.f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromName(PlayerName))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 }
 

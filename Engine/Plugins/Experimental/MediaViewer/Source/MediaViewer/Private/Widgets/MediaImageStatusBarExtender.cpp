@@ -16,7 +16,7 @@ void FMediaImageStatusBarExtender::AddExtension(FName InExtensionHook, EExtensio
 }
 
 void FMediaImageStatusBarExtender::Apply(FName InExtensionHook, EExtensionHook::Position InHookPosition,
-	SHorizontalBox& InHorizontalBox) const
+	const TSharedRef<SHorizontalBox>& InHorizontalBox) const
 {
 	for (const FMediaImageStatusBarExtension& Extension : Extensions)
 	{

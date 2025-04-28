@@ -22,7 +22,7 @@ struct FMediaImageStatusBarExtension
 	 * The given @see SHorizontalBox is the layout container that the widget for the extension needs to be added to by calling.
 	 * @see SHorizontalBox::AddSlot().
 	 */
-	DECLARE_DELEGATE_OneParam(FDelegate, SHorizontalBox&);
+	DECLARE_DELEGATE_OneParam(FDelegate, const TSharedRef<SHorizontalBox>&);
 
 	FName Hook;
 	EExtensionHook::Position HookPosition = EExtensionHook::Before;
@@ -44,7 +44,7 @@ public:
 		const TSharedPtr<FUICommandList>& InCommands, const FMediaImageStatusBarExtension::FDelegate& InDelegate);
 
 	/** Used by the viewport to add extensions to the status bar. */
-	void Apply(FName InExtensionHook, EExtensionHook::Position InHookPosition, SHorizontalBox& InHorizontalBox) const;
+	void Apply(FName InExtensionHook, EExtensionHook::Position InHookPosition, const TSharedRef<SHorizontalBox>& InHorizontalBox) const;
 
 private:
 	/** List of extensions that get applied to the viewport status bar. */

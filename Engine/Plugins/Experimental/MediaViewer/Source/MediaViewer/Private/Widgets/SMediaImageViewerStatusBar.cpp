@@ -59,7 +59,7 @@ TSharedRef<SWidget> SMediaImageViewerStatusBar::BuildStatusBar()
 	{
 		if (ExtensionHook != NAME_None)
 		{
-			StatusBarExtender.Apply(ExtensionHook, HookPosition, *HorizontalBox);
+			StatusBarExtender.Apply(ExtensionHook, HookPosition, HorizontalBox);
 		}
 	};
 
