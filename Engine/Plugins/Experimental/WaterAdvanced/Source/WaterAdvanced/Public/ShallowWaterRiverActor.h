@@ -157,6 +157,9 @@ public:
 	UE_API void OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture);
 #endif // WITH_EDITOR
 
+	UFUNCTION(BlueprintCallable, Category = "Shallow Water River")
+	UE_API void SetPaused(bool Pause);
+
 protected:
 	// Asset can be set in Project Settings - Plugins - Water ShallowWaterSimulation
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")

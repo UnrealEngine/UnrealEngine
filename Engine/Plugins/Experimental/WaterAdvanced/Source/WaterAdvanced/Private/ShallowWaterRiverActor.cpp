@@ -976,8 +976,25 @@ void UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated(const UTextureR
 		return;
 	}
 }
-
 #endif
+
+void UShallowWaterRiverComponent::SetPaused(bool Pause)
+{
+	if (RiverSimSystem)
+	{
+		RiverSimSystem->SetPaused(Pause);
+	}
+
+	UFFTOceanPatchSubsystem *OceanPatchSubsystem = GetWorld()->GetSubsystem<UFFTOceanPatchSubsystem>();
+	if (OceanPatchSubsystem != nullptr)
+	{
+		TObjectPtr<UNiagaraComponent> OceanSystem = OceanPatchSubsystem->GetOceanSystem();
+		if (OceanSystem)
+		{
+			OceanSystem->SetPaused(Pause);
+		}
+	}
+}
 
 void UShallowWaterRiverComponent::UpdateRenderState()
 {

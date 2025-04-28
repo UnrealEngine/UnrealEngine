@@ -24,6 +24,7 @@ public:
 	UE_API virtual TStatId GetStatId() const override;
 	
 	UE_API TObjectPtr<UTextureRenderTarget2D> GetOceanNormalRT(UWorld* World);
+	UE_API TObjectPtr<UNiagaraComponent> GetOceanSystem() { return FFTOceanSystem; }
 protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Shallow Water")
 	TObjectPtr<UShallowWaterSettings> Settings;
