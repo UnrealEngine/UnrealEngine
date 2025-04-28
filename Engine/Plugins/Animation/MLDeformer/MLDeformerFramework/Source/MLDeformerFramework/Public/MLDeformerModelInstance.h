@@ -182,6 +182,12 @@ public:
 
 protected:
 	/**
+	 * Draw the input poses that are currently input to this instance.
+	 * This is linked to the "MLDeformer.DebugDrawInputPoses" console command. 
+	 */
+	UE_API void DrawDebugInputPoses();
+	
+	/**
 	 * Update the neural network input values directly inside its input tensor.
 	 * This will copy over the bone transforms (and possibly morph and curve weights) into this flat array.
 	 * @param InputData The buffer of floats to write the input values to.
