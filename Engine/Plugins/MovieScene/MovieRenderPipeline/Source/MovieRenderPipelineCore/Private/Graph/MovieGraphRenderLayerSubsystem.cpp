@@ -411,9 +411,6 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 		}
 
 		InActor->SetActorHiddenInGame(InNewActorState.bIsHidden);
-#if WITH_EDITOR
-		InActor->SetIsTemporarilyHiddenInEditor(InNewActorState.bIsHidden);
-#endif
 	};
 
 	// If the node's state/settings should be applied, generate a singular FComponentState and apply it to all cached components.
