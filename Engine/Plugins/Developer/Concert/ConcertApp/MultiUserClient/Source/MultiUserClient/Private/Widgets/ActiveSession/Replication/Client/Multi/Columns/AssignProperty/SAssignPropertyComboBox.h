@@ -50,8 +50,8 @@ namespace UE::MultiUserClient::Replication::MultiStreamColumns
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs,
-           FAssignPropertyModel& InModel UE_LIFETIMEBOUND,
-           FUnifiedClientView& InClientView UE_LIFETIMEBOUND
+           FAssignPropertyModel& InModel,
+           FUnifiedClientView& InClientView
 		);
 
 	private:

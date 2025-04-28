@@ -326,45 +326,6 @@ namespace UE::Learning
 			}
 		}
 
-
-		/**
-		* Check that an array view does not contain any NaN, Inf, -Inf
-		*/
-		template<uint8 InDimNum, typename InElementType>
-		inline void Check(const TLearningArrayView<InDimNum, const InElementType> View)
-		{
-			for (int64 Idx = 0; Idx < View.Num(); Idx++)
-			{
-				checkf(
-					FMath::IsFinite(View.GetData()[Idx]),
-					TEXT("Invalid value %f found at flat array index %lld"), View.GetData()[Idx], Idx);
-			}
-		}
-
-		/**
-		* Check that an array view does not contain any NaN, Inf, -Inf
-		*/
-		template<uint8 InDimNum, typename InElementType>
-		inline void Check(const TLearningArrayView<InDimNum, const InElementType> View, const FIndexSet Indices)
-		{
-			if constexpr (InDimNum > 1)
-			{
-				for (const int32 Idx : Indices)
-				{
-					Check(View[Idx]);
-				}
-			}
-			else
-			{
-				for (const int32 Idx : Indices)
-				{
-					checkf(
-						FMath::IsFinite(View.GetData()[Idx]) && View.GetData()[Idx],
-						TEXT("Invalid value %f found at flat array index %lld"), View.GetData()[Idx], Idx);
-				}
-			}
-		}
-
 		/**
 		* Check that an array view does not contain any NaN, Inf, -Inf
 		*/
