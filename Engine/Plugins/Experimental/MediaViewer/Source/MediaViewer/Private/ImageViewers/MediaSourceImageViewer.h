@@ -121,7 +121,7 @@ public:
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem() const override;
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const override;
 	virtual TSharedPtr<FStructOnScope> GetCustomSettingsOnScope() const override;
-	virtual TSharedPtr<SWidget> GetOverlayWidget(EMediaImageViewerPosition InPosition) override;
+	virtual TSharedPtr<SWidget> GetOverlayWidget(EMediaImageViewerPosition InPosition, const TSharedPtr<SMediaViewerTab>& InViewerTab) override;
 	virtual void ExtendStatusBar(UE::MediaViewer::FMediaImageStatusBarExtender& InOutStatusBarExtender) override;
 	//~ End FMediaImageViewer
 

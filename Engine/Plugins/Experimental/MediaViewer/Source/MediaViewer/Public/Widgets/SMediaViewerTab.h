@@ -44,6 +44,8 @@ public:
 
 	MEDIAVIEWER_API void SetImageViewer(EMediaImageViewerPosition InPosition, TSharedPtr<FMediaImageViewer> InImageViewer);
 
+	TSharedRef<Private::SMediaViewer> GetViewer() const;
+
 protected:
 	TSharedPtr<Private::SMediaViewer> Viewer;
 };

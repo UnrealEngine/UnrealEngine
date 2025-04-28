@@ -433,7 +433,9 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInComparisonVi
 
 	TSharedRef<SOverlay> Overlay = SNew(SOverlay);
 
-	TSharedPtr<SWidget> ImageViewerOverlay = ImageViewer.IsValid() ? ImageViewer->GetOverlayWidget(Position) : nullptr;
+	TSharedPtr<SWidget> ImageViewerOverlay = ImageViewer.IsValid() 
+		? ImageViewer->GetOverlayWidget(Position, Delegates->GetTab.Execute()) 
+		: nullptr;
 
 	if (bInComparisonView)
 	{

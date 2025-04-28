@@ -19,7 +19,11 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SMediaViewer.h"
+#include "Widgets/SMediaViewerTab.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -28,38 +32,78 @@
 namespace UE::MediaViewer::Private
 {
 
+constexpr double FadeTime = 2.0;
+
 void SMediaSourceOverlay::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitializer&)
 {
 }
 
-void SMediaSourceOverlay::Construct(const FArguments& InArgs, const TSharedRef<FMediaSourceImageViewer>& InImageViewer)
+void SMediaSourceOverlay::Construct(const FArguments& InArgs, const TSharedRef<FMediaSourceImageViewer>& InImageViewer,
+	const TSharedPtr<SMediaViewerTab>& InViewerTab)
 {
 	ImageViewerWeak = InImageViewer;
+
+	if (InViewerTab.IsValid())
+	{
+		Delegates = InViewerTab->GetViewer()->GetDelegates();
+	}
 
 	TrySetFrameRate();
 
 	ChildSlot
 	[
-		SNew(SBorder)
-		.Padding(5.f)
-		.BorderImage(FAppStyle::GetBrush("ToolTip.Background"))
-		.BorderBackgroundColor(FLinearColor(1.f, 1.f, 1.f, 0.75f))
+		SAssignNew(Container, SBox)
 		[
-			SNew(SVerticalBox)		
-			+ SVerticalBox::Slot()
-			.AutoHeight()
+			SNew(SBorder)
+			.Padding(5.f)
+			.BorderImage(FAppStyle::GetBrush("ToolTip.Background"))
+			.BorderBackgroundColor(FLinearColor(1.f, 1.f, 1.f, 0.75f))
 			[
-				CreateSlider()
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.HAlign(HAlign_Fill)
-			.Padding(0.f, 2.f, 0.f, 0.f)
-			[
-				CreateControls()
+				SNew(SVerticalBox)		
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CreateSlider()
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Fill)
+				.Padding(0.f, 2.f, 0.f, 0.f)
+				[
+					CreateControls()
+				]
 			]
 		]
 	];
+}
+
+void SMediaSourceOverlay::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (!Container.IsValid())
+	{
+		return;
+	}
+
+	const bool bMouseOver = Delegates.IsValid() ? Delegates->IsOverViewer.Execute() : true;
+
+	if (LastInteractionTime < 0 || bMouseOver)
+	{
+		LastInteractionTime = InCurrentTime;
+
+		if (Container->GetVisibility() != EVisibility::Visible)
+		{
+			Container->SetVisibility(EVisibility::Visible);
+		}
+	}
+	else if (InCurrentTime > (LastInteractionTime + FadeTime))
+	{
+		if (Container->GetVisibility() != EVisibility::Hidden)
+		{
+			Container->SetVisibility(EVisibility::Hidden);
+		}
+	}
 }
 
 UMediaStream* SMediaSourceOverlay::GetMediaStream() const

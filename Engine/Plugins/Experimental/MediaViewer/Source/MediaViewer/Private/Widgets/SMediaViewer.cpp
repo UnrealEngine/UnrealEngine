@@ -47,10 +47,11 @@ void SMediaViewer::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitial
 {
 }
 
-void SMediaViewer::Construct(const FArguments& InArgs, const FMediaViewerArgs& InMediaViewerArgs,
+void SMediaViewer::Construct(const FArguments& InArgs, const TSharedRef<SMediaViewerTab>& InTab, const FMediaViewerArgs& InMediaViewerArgs,
 	const TSharedRef<FMediaImageViewer>& InImageViewerFirst, const TSharedRef<FMediaImageViewer>& InImageViewerSecond)
 {
 	MediaViewerArgs = InMediaViewerArgs;
+	Tab = InTab;
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)] = InImageViewerFirst;
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)] = InImageViewerSecond;
 	ActiveView = EMediaImageViewerActivePosition::Single;
@@ -518,6 +519,8 @@ void SMediaViewer::CreateDelegates()
 	Delegates->GetLibrary.BindSPLambda(this, [this] { return Library->GetLibrary(); });
 	Delegates->RefreshView.BindSPLambda(this, [this] { InvalidateView(); });
 	Delegates->GetCommandList.BindSPLambda(this, [this] { return CommandList; });
+	Delegates->IsOverViewer.BindSPLambda(this, [this] { return IsHovered(); });
+	Delegates->GetTab.BindSPLambda(this, [this] { return Tab.Pin(); });
 
 	// Per panel delegates
 	Delegates->GetImageViewer.BindSP(this, &SMediaViewer::GetImageViewer);
@@ -690,6 +693,11 @@ EMediaImageViewerPosition SMediaViewer::GetHoveredImageViewer() const
 FVector2D SMediaViewer::GetLocalCursorPosition() const
 {
 	return CursorLocalPosition;
+}
+
+TSharedRef<FMediaViewerDelegates> SMediaViewer::GetDelegates() const
+{
+	return Delegates.ToSharedRef();
 }
 
 void SMediaViewer::InvalidateView()

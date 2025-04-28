@@ -8,14 +8,21 @@
 #include "Misc/Optional.h"
 
 class IMediaStreamPlayer;
+class SBox;
 class UMediaPlayer;
 class UMediaStream;
 struct FSlateBrush;
+
+namespace UE::MediaViewer
+{
+	class SMediaViewerTab;
+}
 
 namespace UE::MediaViewer::Private
 {
 
 class FMediaSourceImageViewer;
+struct FMediaViewerDelegates;
 	
 class SMediaSourceOverlay : public SCompoundWidget
 {
@@ -28,13 +35,23 @@ class SMediaSourceOverlay : public SCompoundWidget
 public:
 	virtual ~SMediaSourceOverlay() override = default;
 
-	void Construct(const FArguments& InArgs, const TSharedRef<FMediaSourceImageViewer>& InImageViewer);
+	void Construct(const FArguments& InArgs, const TSharedRef<FMediaSourceImageViewer>& InImageViewer, 
+		const TSharedPtr<SMediaViewerTab>& InViewerTab);
+
+	//~ Begin SWidget
+	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	//~ End SWidget
 
 protected:
 	TWeakPtr<FMediaSourceImageViewer> ImageViewerWeak;
+	TSharedPtr<FMediaViewerDelegates> Delegates;
+	TSharedPtr<SBox> Container;
 	TOptional<float> FrameRateFloat;
 	mutable TOptional<FText> TotalFrames;
 	mutable TOptional<FText> TotalTime;
+
+	/** The last time the mouse was moved over the widget. */
+	double LastInteractionTime = -1.0;
 
 	UMediaStream* GetMediaStream() const;
 

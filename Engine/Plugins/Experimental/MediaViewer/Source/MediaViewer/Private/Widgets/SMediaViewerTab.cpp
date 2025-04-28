@@ -38,7 +38,7 @@ void SMediaViewerTab::Construct(const FArguments& InArgs, const FMediaViewerArgs
 
 	ChildSlot
 	[
-		SAssignNew(Viewer, Private::SMediaViewer, InMediaViewerArgs, ImageViewerLeft.ToSharedRef(), ImageViewerRight.ToSharedRef())
+		SAssignNew(Viewer, Private::SMediaViewer, SharedThis(this), InMediaViewerArgs, ImageViewerLeft.ToSharedRef(), ImageViewerRight.ToSharedRef())
 	];
 }
 
@@ -65,6 +65,11 @@ void SMediaViewerTab::SetImageViewer(EMediaImageViewerPosition InPosition, TShar
 	}
 
 	Viewer->SetImageViewer(InPosition, InImageViewer.ToSharedRef());
+}
+
+TSharedRef<Private::SMediaViewer> SMediaViewerTab::GetViewer() const
+{
+	return Viewer.ToSharedRef();
 }
 
 } // UE::MediaViewer

@@ -19,6 +19,7 @@ namespace UE::MediaViewer
 {
 	class FMediaImageStatusBarExtender;
 	class FMediaImageViewer;
+	class SMediaViewerTab;
 
 	namespace Private
 	{
@@ -55,7 +56,7 @@ public:
 
 	virtual ~SMediaViewer() override;
 
-	void Construct(const FArguments& InArgs, const FMediaViewerArgs& InMediaViewerArgs,
+	void Construct(const FArguments& InArgs, const TSharedRef<SMediaViewerTab>& InTab, const FMediaViewerArgs& InMediaViewerArgs,
 		const TSharedRef<FMediaImageViewer>& InImageViewerFirst, const TSharedRef<FMediaImageViewer>& InImageViewerSecond);
 
 	const FMediaViewerArgs& GetArgs() const { return MediaViewerArgs; }
@@ -88,6 +89,9 @@ public:
 	/** Triggers a recreation of the view on tick. */
 	void InvalidateView();
 
+	/** Returns the bound delegates of this viewer. */
+	TSharedRef<FMediaViewerDelegates> GetDelegates() const;
+
 	//~ Begin SWidget
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InMyCullingRect, 
@@ -103,6 +107,8 @@ public:
 protected:
 	static const FSlateColorBrush BackgroundColorBrush;
 
+	/** Owner of this viewer. */
+	TWeakPtr<SMediaViewerTab> Tab;
 	/** Construction args (unchangeable) */
 	FMediaViewerArgs MediaViewerArgs;
 	/** Mutable settings */
