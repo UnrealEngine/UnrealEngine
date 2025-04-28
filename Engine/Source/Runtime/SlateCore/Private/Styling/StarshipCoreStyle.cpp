@@ -2226,8 +2226,8 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 
 	// MultiBox
 	{
-		Style->Set("MultiBox.GenericToolBarIcon", new IMAGE_BRUSH("Icons/icon_generic_toolbar", Icon40x40));
-		Style->Set("MultiBox.GenericToolBarIcon.Small", new IMAGE_BRUSH("Icons/icon_generic_toolbar", Icon20x20));
+		Style->Set("MultiBox.GenericToolBarIcon", new IMAGE_BRUSH_SVG("Starship/Common/EditToolbar", Icon40x40));
+		Style->Set("MultiBox.GenericToolBarIcon.Small", new IMAGE_BRUSH_SVG("Starship/Common/EditToolbar", Icon16x16));
 
 		Style->Set("MultiboxHookColor", FLinearColor(0.f, 1.f, 0.f, 1.f));
 	}
