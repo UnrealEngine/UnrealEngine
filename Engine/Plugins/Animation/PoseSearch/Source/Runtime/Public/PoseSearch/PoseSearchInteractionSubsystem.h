@@ -123,10 +123,12 @@ private:
 	static UE_API void OnInteractionContinuing(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
 	static UE_API void OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
 
-	// @todo: use a thread local storage data structure to make publishing availabilities lockless to avoid the need of AvailabilitiesMapMutex
+	// @todo: use a thread local storage data structure to make publishing availabilities lockless to avoid the need of AnimContextsAvailabilitiesMutex
 	// it could contain duplicated availabilities
-	UE::PoseSearch::FAvailabilitiesMap AvailabilitiesMap;
-	FCriticalSection AvailabilitiesMapMutex;
+	UPROPERTY(Transient)
+	TArray<FPoseSearchInteractionAnimContextAvailabilities> AnimContextsAvailabilities;
+
+	FCriticalSection AnimContextsAvailabilitiesMutex;
 
 	// array of groups of characters that needs to be anaylzed together for possible interactions
 	TArray<UE::PoseSearch::FInteractionIsland*> Islands;

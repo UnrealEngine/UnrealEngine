@@ -926,10 +926,9 @@ void FInteractionIsland::LogTickDependencies() const
 
 	for (const TWeakObjectPtr<UActorComponent>& TickActorComponentPtr : TickActorComponents)
 	{
+		const int32 InteractionIslandIndex = InteractionSubsystem->GetInteractionIslands().IndexOfByKey(this);
 		if (UActorComponent* TickActorComponent = TickActorComponentPtr.Get())
 		{
-			const int32 InteractionIslandIndex = InteractionSubsystem->GetInteractionIslands().IndexOfByKey(this);
-
 			UE_LOG(LogPoseSearch, Log, TEXT("============== %s (Island %d) =============="), *TickActorComponent->GetOwner()->GetName(), InteractionIslandIndex);
 			if (IInteractionIslandDependency* IslandDependency = FindCustomDependency(TickActorComponent))
 			{
@@ -948,6 +947,10 @@ void FInteractionIsland::LogTickDependencies() const
 				// SkeletalMeshComponent / AnimInstance case
 				LogTickFunction(TickActorComponent->PrimaryComponentTick, Type, true, 1);
 			}
+		}
+		else
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("============== !!!Missing Actor!!! (Island %d) =============="), InteractionIslandIndex);
 		}
 	}
 

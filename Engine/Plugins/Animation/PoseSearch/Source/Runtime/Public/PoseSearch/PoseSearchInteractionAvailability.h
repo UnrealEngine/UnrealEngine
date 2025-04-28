@@ -59,31 +59,38 @@ struct FPoseSearchInteractionAvailability
 	bool operator==(const FPoseSearchInteractionAvailability& Other) const = default;
 };
 
-namespace UE::PoseSearch
-{
-
 // Experimental, this feature might be removed without warning, not for production use
-struct FInteractionAvailability : public FPoseSearchInteractionAvailability
+USTRUCT(Experimental)
+struct FPoseSearchInteractionAvailabilityEx : public FPoseSearchInteractionAvailability
 {
-	FInteractionAvailability(const FPoseSearchInteractionAvailability& InAvailability, FName InPoseHistoryName, const IPoseHistory* InPoseHistory)
-		: FPoseSearchInteractionAvailability(InAvailability)
-		, PoseHistoryName(InPoseHistoryName)
-		, PoseHistory(InPoseHistory)
+	GENERATED_BODY()
+
+	void Init(const FPoseSearchInteractionAvailability& InAvailability, FName InPoseHistoryName, const UE::PoseSearch::IPoseHistory* InPoseHistory)
 	{
-		check(!PoseHistory || PoseHistory->AsWeak().IsValid());
+		check(!InPoseHistory || InPoseHistory->AsWeak().IsValid());
+
+		static_cast<FPoseSearchInteractionAvailability&>(*this) = InAvailability;
+		PoseHistoryName = InPoseHistoryName;
+		PoseHistory = InPoseHistory;
 	}
 
 	FString GetPoseHistoryName() const;
-	const IPoseHistory* GetPoseHistory(const UObject* AnimContext) const;
+	const UE::PoseSearch::IPoseHistory* GetPoseHistory(const UObject* AnimContext) const;
 
 private:
 	FName PoseHistoryName;
-	const IPoseHistory* PoseHistory = nullptr;
+	const UE::PoseSearch::IPoseHistory* PoseHistory = nullptr;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
-typedef TArray<FInteractionAvailability> FInteractionAvailabilities;
-// Experimental, this feature might be removed without warning, not for production use
-typedef TMap<FObjectKey, FInteractionAvailabilities> FAvailabilitiesMap;
+USTRUCT(Experimental)
+struct FPoseSearchInteractionAnimContextAvailabilities
+{
+	GENERATED_BODY()
 
-} // namespace UE::PoseSearch
+	UPROPERTY(Transient)
+	TObjectPtr<const UObject> AnimContext;
+
+	UPROPERTY(Transient)
+	TArray<FPoseSearchInteractionAvailabilityEx> Availabilities;
+};

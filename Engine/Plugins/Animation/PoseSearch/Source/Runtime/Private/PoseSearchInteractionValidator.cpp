@@ -32,7 +32,7 @@ FInteractionValidator::FInteractionValidator(const UObject* AnimContext)
 	const AActor* MainActor = ValidatingIsland->GetMainActor();
 	if (!MainActor)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FInteractionValidator invalid MainActor! How did he died? Did you rebuild the animation blue print while PIE was running?"));
+		UE_LOG(LogPoseSearch, Error, TEXT("FInteractionValidator invalid MainActor! How did he die? Did you rebuild the animation blue print while PIE was running?"));
 		ValidatingIsland->LogTickDependencies();
 		return;
 	}
