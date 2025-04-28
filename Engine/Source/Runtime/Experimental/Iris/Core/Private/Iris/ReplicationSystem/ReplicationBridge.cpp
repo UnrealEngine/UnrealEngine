@@ -77,6 +77,13 @@ void UReplicationBridge::PostReceiveUpdate()
 	check(bInReceiveUpdate == true);
 	bInReceiveUpdate = false;
 
+	// Now process all StopReplication calls done while inside ReceiveUpdate
+	for (const auto& It : HandlesToStopReplicating)
+	{
+		StopReplicatingNetRefHandle(It.Key, It.Value);
+	}
+	HandlesToStopReplicating.Reset();
+	
 	OnPostReceiveUpdate();
 }
 
@@ -619,6 +626,26 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 
 	if (!IsReplicatedHandle(Handle))
 	{
+		return;
+	}
+
+	// While we are inside ReceiveUpdate, queue stop replication requests instead of immediately stopping replication
+	// This allows us the apply any received updates before we cut off this object
+	if (IsInReceiveUpdate())
+	{
+		UE_LOG(LogIrisBridge, Verbose, TEXT("Delayed request to StopReplicating %s (flags: %s) because it was called while inside ReceiveUpdate"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
+		
+		// Detect if we have diverging EndReplicationFlags for the same netobject
+#if DO_ENSURE
+		{
+			EEndReplicationFlags* PreviousFlags = HandlesToStopReplicating.Find(Handle);
+			const bool bPreviousFlagsMatch = PreviousFlags ? (*PreviousFlags) == EndReplicationFlags : true;
+			ensureMsgf(bPreviousFlagsMatch, TEXT("Received multiple StopReplicating calls for %s with different EndReplicationFlags: Previous: %s | Newest: %s"),
+				*NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(*PreviousFlags), *LexToString(EndReplicationFlags));
+		}
+#endif
+
+		HandlesToStopReplicating.Add(Handle, EndReplicationFlags);
 		return;
 	}
 

@@ -344,6 +344,9 @@ private:
 	/** Tracks if we are in the middle of processing incoming data */
 	bool bInReceiveUpdate = false;
 
+	/** List of replicated objects that requested to stop replicating while we were in ReceiveUpdate */
+	TMap<FNetRefHandle, EEndReplicationFlags> HandlesToStopReplicating;
+
 private:
 
 	// DestructionInfos
