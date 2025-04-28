@@ -270,7 +270,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 		return;
 	}
 
-	FScopedSlowTask MigrateTask(7.0f, FText::Format(LOCTEXT("MigrateTaskMessage", "Migrating MetaHuman {0}"), FText::FromString(InSourceMetaHuman.GetName())));
+	FScopedSlowTask MigrateTask(9.0f, FText::Format(LOCTEXT("MigrateTaskMessage", "Migrating MetaHuman {0}"), FText::FromString(InSourceMetaHuman.GetName())));
 	MigrateTask.MakeDialog();
 
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
@@ -337,7 +337,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 		return;
 	}
 
-	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("SettingBodyType", "Setting Legacy Body Type"));
+	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("SettingBodyType", "Applying Body Type"));
 
 
 	Subsystem->SetMetaHumanBodyType(Character, MigrationInfo.Body.Type,UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
@@ -355,7 +355,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	MetaHumanCharacterSubsystem->FitToFaceDna(Character, DNAReader.ToSharedRef(), FitToTargetOptions);
 	Subsystem->CommitFaceState(Character, MetaHumanCharacterSubsystem->GetFaceState(Character));
 
-	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("SettingParameters", "Setting MetaHuman Parameters"));
+	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("SettingParameters", "Applying MetaHuman Parameters"));
 
 
 	TMap<EMetaHumanMigrationDataAssetType, FMetaHumanPipelineSlotSelection> SlotSelections;
@@ -364,6 +364,8 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	SetMakeup(Character, MigrationInfo);
 	SetEyes(Character, MigrationInfo);
 	SetGrooms(Character, MigrationInfo, SlotSelections);
+
+	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("ApplyingWardrobe", "Applying Wardrobe Paramters"));
 	
 	UMetaHumanCollection* Collection = Character->GetMutableInternalCollection();
 
@@ -375,6 +377,8 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 		Collection->GetDefaultInstance()->ToPinnedSlotSelections());
 
 	UpdateWardrobe(Character, MigrationInfo, SlotSelections);
+
+	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("AssemblingForPreview", "Assembling MetaHuman for Preview"));
 
 	Collection->GetMutableDefaultInstance()->Assemble();
 }
