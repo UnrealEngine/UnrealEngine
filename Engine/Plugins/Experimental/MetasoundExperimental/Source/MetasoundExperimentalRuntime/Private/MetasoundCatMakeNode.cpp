@@ -126,7 +126,10 @@ namespace Metasound
 			using namespace CatMakeNodePrivate;
 
 			const FCatMakeOperatorData* CatMakeData = CastOperatorData<const FCatMakeOperatorData>(InParams.Node.GetOperatorData().Get());
-			check(CatMakeData);
+			if (!CatMakeData)
+			{
+				return TUniquePtr<FNoOpOperator>();
+			}
 			const FName OutputFormat = CatMakeData->GetToType();
 			const FInputVertexInterfaceData& InputData = InParams.InputData;
 			const Audio::FChannelTypeFamily* ConcreteToType = Audio::GetChannelRegistry().FindConcreteChannel(OutputFormat);

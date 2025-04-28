@@ -145,6 +145,7 @@ namespace Audio
 	const FDiscreteChannelTypeFamily& InFromType, const FGetTranscoderParams& InParams) const
 	{
 		// Exact match? We can just memcpy each channel.
+		// TODO. in future these could be shared-ptrs from the main CAT memory block.
 		if (&InFromType == this)
 		{
 			return [NumChannels = InFromType.NumChannels()](TArrayView<const float*> Src, TArrayView<float*> Dst, const int32 NumFrames)
@@ -156,22 +157,47 @@ namespace Audio
 			};
 		}
 
-		// Make a mix matrix and call a mix/up down.
-		if (TArray<float> Gains; Create2DChannelMap(
-			{
-				.NumInputChannels = InFromType.NumChannels(),
-				.NumOutputChannels = NumChannels(),
-				.Order = EChannelMapOrder::OutputMajorOrder,
-				.MonoUpmixMethod = InParams.MixMethod, 
-				.bIsCenterChannelOnly = InFromType.NumChannels() == 1 && InFromType.HasSpeaker(ESpeakerShortNames::FC) 
-			}, Gains))
+		switch (InParams.TranscodeMethod)
 		{
-			return [MixGains = MoveTemp(Gains)](TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames)
+			case EChannelTranscodeMethod::ChannelDrop:
 			{
-				MultiMonoMixUpOrDown(InSrc,InDst,NumFrames,MixGains);
-			};
+				return [&](TArrayView<const float*> SrcChannels, TArrayView<float*> DstChannels, const int32 NumFrames)
+				{
+					// Copy everything destination wants, and nothing else.
+					ensure(Order.Num() == NumChannelsPrivate);
+					const TArray<ESpeakerShortNames> SrcOrder = InFromType.Order;
+					for (int32 i = 0; i < NumChannelsPrivate; ++i)
+					{
+						const ESpeakerShortNames DstSpeaker = Order[i];
+						if (const int32 SrcChannelIndex = SrcOrder.IndexOfByKey(DstSpeaker); SrcChannelIndex != INDEX_NONE)
+						{
+							FMemory::Memcpy(DstChannels[i], SrcChannels[SrcChannelIndex], NumFrames * sizeof(float));	
+						}
+					}
+				};
+			}
+			
+			case EChannelTranscodeMethod::MixUpOrDown:
+			{
+				// Make a mix matrix and call a mix/up down.
+				if (TArray<float> Gains; Create2DChannelMap(
+					{
+						.NumInputChannels = InFromType.NumChannels(),
+						.NumOutputChannels = NumChannels(),
+						.Order = EChannelMapOrder::OutputMajorOrder,
+						.MonoUpmixMethod = InParams.MixMethod,
+						.bIsCenterChannelOnly = InFromType.NumChannels() == 1 && InFromType.HasSpeaker(ESpeakerShortNames::FC)
+					}, Gains))
+				{
+					return [MixGains = MoveTemp(Gains)](TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames)
+					{
+						MultiMonoMixUpOrDown(InSrc, InDst, NumFrames, MixGains);
+					};
+				}
+			}
 		}
 
+		// fail.
 		return {};
 	}
 
@@ -249,6 +275,7 @@ Registry.RegisterType(TEXT(UE_STRINGIZE(NAME)),UE_JOIN(__Type,NAME))
 		REGISTER_CAT(Atmos7Dot1Dot2,	TEXT("Atmos"),			TEXT("Dolby Atmos (7.1.2)"),	(TArray{FL,FR,SL,SR,FC,BL,BR,TFL,TFR,LFE}),			false,		false);
 		REGISTER_CAT(Atmos7Dot1Dot4,	TEXT("Atmos"),			TEXT("Dolby Atmos (7.1.4)"),	(TArray{FL,FR,SL,SR,FC,BL,BR,TFL,TFR,TBL,TBR,LFE}),	true,		false);
 
+#if 0
 		// Channel packs.
 		REGISTER_CAT(ChannelPack,		TEXT("Cat"),				TEXT("Channel Pack"),			{},													false,		true);
 		
@@ -276,11 +303,13 @@ Registry.RegisterType(TEXT(UE_STRINGIZE(NAME)),UE_JOIN(__Type,NAME))
 			}
 			return Types;
 		}();
+#endif 
 					
 #define REGISTER_AMBISONICS(NAME, PARENT_NAME, FRIENDLY_NAME, ORDER, DEFAULT,ABSTRACT)\
 static FAmbisonicsChannelTypeFamily UE_JOIN(__Type,NAME)(UE_STRINGIZE(NAME), ORDER, Registry.FindChannel(PARENT_NAME), FRIENDLY_NAME, DEFAULT, ABSTRACT);\
 ensure(Registry.RegisterType(UE_STRINGIZE(NAME),UE_JOIN(__Type,NAME)))
 
+#if 0
 		// Ambisonics 
 		REGISTER_AMBISONICS(Ambisonics,				 TEXT("Cat"), 		TEXT("Ambisonics"), 							0, false, true);
 		REGISTER_AMBISONICS(AmbisonicsFirstOrder,	 TEXT("Ambisonics"), TEXT("First Order Ambisonics (4 channels)"), 	1, false, false); 
@@ -288,7 +317,7 @@ ensure(Registry.RegisterType(UE_STRINGIZE(NAME),UE_JOIN(__Type,NAME)))
 		REGISTER_AMBISONICS(AmbisonicsThirdOrder,	 TEXT("Ambisonics"), TEXT("Third Ambisonics (16 channels)"), 		3, false, false);
 		REGISTER_AMBISONICS(AmbisonicsFourthOrder,	 TEXT("Ambisonics"), TEXT("Fourth Ambisonics (25 chhanels)"), 		4, false, false); 
 		REGISTER_AMBISONICS(AmbisonicsFirthOrder,	 TEXT("Ambisonics"), TEXT("Firth Ambisonics (36 channels)"), 		5, false, false);  
-
+#endif //
 		// Channel packs.
 		// FPackedChannelTypeFamily MonoPack( TEXT("PackedChannel")
 		

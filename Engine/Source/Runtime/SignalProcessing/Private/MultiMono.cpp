@@ -16,17 +16,6 @@ namespace Audio
 			MixGains);
 	}
 
-	static void MixMono(TArrayView<const float> InSrc, TArrayView<float> InDst, const float InGain)
-	{
-		const float* Src = InSrc.GetData();
-		float* Dst = InDst.GetData();
-		const int32 Num = InSrc.Num();
-		for (int32 i = 0; i < Num; i++,Src++,Dst++)
-		{
-			*Dst += *Src * InGain;
-		}
-	}
-
 	void MultiMonoMixUpOrDown(TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames,TArrayView<const float> MixGains)
 	{
 		const int32 NumSrcChannels = InSrc.Num();
@@ -36,21 +25,14 @@ namespace Audio
 		
 		for (int32 DstCh = 0; DstCh < NumDstChannels; ++DstCh)
 		{
+			const TArrayView<float> Dst = MakeArrayView(InDst[DstCh], NumFrames);
+			FMemory::Memzero(Dst.GetData(), NumFrames * sizeof(float));
 			for (int32 SrcCh = 0; SrcCh < NumSrcChannels; ++SrcCh)
 			{
 				if (const float ChannelGain = MixGains[DstCh + (SrcCh * NumDstChannels)]; !FMath::IsNearlyZero(ChannelGain))
 				{
-					MixMono(
-					MakeArrayView(InSrc[SrcCh], NumFrames),
-					MakeArrayView(InDst[DstCh], NumFrames),
-						ChannelGain);
-					
-					/*
-					ArrayMixIn(
-						MakeArrayView(InSrc[SrcCh], NumFrames),
-						MakeArrayView(InDst[DstCh], NumFrames),
-						ChannelGain);
-						*/
+					const TArrayView<const float> Src = MakeArrayView(InSrc[SrcCh], NumFrames);
+					ArrayMixIn(Src, Dst, ChannelGain);
 				}
 			}
 		}	

@@ -75,6 +75,7 @@ bool FMetasoundAutomatedNodeTest_Bind::RunTest(const FString& InRegistryKeyStrin
 	if (!Operator.IsValid())
 	{
 		AddError(FString::Printf(TEXT("Failed to create operator from node %s - %s."), *InRegistryKeyString, *GetPrettyName(RegistryKey)));
+		return false;
 	}
 
 	// Query the data on the operator

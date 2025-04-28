@@ -14,20 +14,21 @@
 
 namespace Audio
 {
-	constexpr int32 MaxNumTranscodeChannels = 128; // Some relatively high number. These are just pointers on stack.
+	constexpr int32 MaxStackMultiMonoChannels = 128; // Some relatively high number. These are just pointers on stack.
 
 	// Stack array of pointers alias.
-	template<typename T> using TStackArrayOfPointers = TStaticArray<T*,MaxNumTranscodeChannels>;
+	template<typename T> using TStackArrayOfPointers = TArray<T*,TInlineAllocator<MaxStackMultiMonoChannels>>;
 
 	// Helper to create array of pointers from multi-mono.
 	// Warning Array of pointers will be larger than you need, but filled to InNumChannels
 	template<typename T> TStackArrayOfPointers<T> MakeMultiMonoPointersFromView(TArrayView<T> InMultiMono, const int32 InNumFrames, const int32 InNumChannels)
 	{
-		checkSlow(InNumChannels <= MaxNumTranscodeChannels);
+		checkSlow(InNumChannels <= MaxStackMultiMonoChannels);
 		checkSlow(InNumChannels > 0);
 		checkSlow(InMultiMono.GetData());
 		checkSlow(InMultiMono.Num() % InNumFrames == 0 && InMultiMono.Num() >= InNumFrames);
-		TStackArrayOfPointers<T> ArrayOfPointers = {};
+		TStackArrayOfPointers<T> ArrayOfPointers;
+		ArrayOfPointers.SetNum(InNumChannels);
 		for (int32 i = 0; i < InNumChannels; ++i)
 		{
 			ArrayOfPointers[i] = InMultiMono.GetData() + (InNumFrames * i);

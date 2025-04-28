@@ -101,14 +101,16 @@ namespace Audio
 
 		void DoAllocation(const int32 InNum)
 		{
-			check(InNum > 0);
-			check(Allocation.GetData() == nullptr);
-			Allocation = MakeArrayView<ValueType>(
-				static_cast<ValueType*>(Allocator->Malloc(InNum * sizeof(ValueType))),
-				InNum);
-			check(Allocation.GetData() != nullptr);
-			LifetimeToken = Allocator->GetCurrentLifetime();
-			FMemory::Memzero(Allocation.GetData(), Allocation.GetTypeSize() * Allocation.Num());
+			if (InNum > 0)
+			{
+				check(Allocation.GetData() == nullptr);
+				Allocation = MakeArrayView<ValueType>(
+					static_cast<ValueType*>(Allocator->Malloc(InNum * sizeof(ValueType))),
+					InNum);
+				check(Allocation.GetData() != nullptr);
+				LifetimeToken = Allocator->GetCurrentLifetime();
+				FMemory::Memzero(Allocation.GetData(), Allocation.GetTypeSize() * Allocation.Num());
+			}
 		}
 		void FreeAllocation()
 		{

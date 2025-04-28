@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
+#include "MetasoundCatTestingNode.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
@@ -18,53 +19,66 @@ namespace Metasound
 	{
 		METASOUND_PARAM(InputNumChannels, "NumChannels", "Number of cat channels to generate");
 		METASOUND_PARAM(OutputCat, "Output", "Channel Agnostic Output");
+
+		FVertexInterface MakeClassInterface(const FName Format)
+		{
+			const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindConcreteChannel(Format);
+			if (!Found)
+			{
+				return {};
+			}
+			FInputVertexInterface InputInterface;
+			FOutputVertexInterface OutputInterface;
+			OutputInterface.Add(TOutputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputCat)));
+			return{
+				MoveTemp(InputInterface),
+				MoveTemp(OutputInterface)
+			};
+		}
+		
+		class FCatTestingOperatorData final : public TOperatorData<FCatTestingOperatorData>
+		{
+		public:
+			// The OperatorDataTypeName is used when downcasting an IOperatorData to ensure
+			// that the downcast is valid.
+			static const FLazyName OperatorDataTypeName;
+
+			explicit FCatTestingOperatorData(const FName& InToTypeName)
+				: ToTypeName(InToTypeName)
+			{}
+			const FName& GetToType() const
+			{
+				return ToTypeName;
+			}
+		private:
+			FName ToTypeName;
+		};
+
+		// Linkage.
+		const FLazyName FCatTestingOperatorData::OperatorDataTypeName = TEXT("FCatTestingOperatorData");
 	}
 
 	class FCatTestingOperator final : public TExecutableOperator<FCatTestingOperator>
 	{
 	public:
-		FCatTestingOperator(const FBuildOperatorParams& InParams, FInt32ReadRef&& InNumChannels)
-			: NumChannels(MoveTemp(InNumChannels))
-			, SampleRate(InParams.OperatorSettings.GetSampleRate())
+		FCatTestingOperator(const FBuildOperatorParams& InParams, const FName InConcreteFormat)
+			: SampleRate(InParams.OperatorSettings.GetSampleRate())
 			, NumFramesPerBlock(InParams.OperatorSettings.GetNumFramesPerBlock())
-			, Outputs(FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings))	// Default create until we bind.
+			, Outputs(FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, InConcreteFormat))	
 			, Settings(InParams.OperatorSettings)
 		{}
 		virtual ~FCatTestingOperator() override = default;
-
-		static const FVertexInterface& GetDefaultInterface()
-		{
-			using namespace FCatTestingNodePrivate;
-			
-			auto CreateDefaultInterface = []()-> FVertexInterface
-			{
-				// inputs
-				FInputVertexInterface InputInterface;
-
-				InputInterface.Add(TInputConstructorVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputNumChannels)));
-
-				// outputs
-				FOutputVertexInterface OutputInterface;
-				OutputInterface.Add(TOutputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputCat)));
-
-				return FVertexInterface(InputInterface, OutputInterface);
-			}; // end lambda: CreateDefaultInterface()
-
-			static const FVertexInterface DefaultInterface = CreateDefaultInterface();
-			return DefaultInterface;
-		}
 
 		static const FVertexInterface& DeclareVertexInterface()
 		{
 			auto CreateDefaultInterface = []()-> FVertexInterface
 			{
 				using namespace FCatTestingNodePrivate;
-				static constexpr int32 DefaultNumChannels = 1;
-
-				const FInputVertexInterface InputInterface(
-					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputNumChannels), DefaultNumChannels)
-				);
-				const FOutputVertexInterface OutputInterface;
+				const FInputVertexInterface InputInterface;
+				const FOutputVertexInterface OutputInterface
+				{
+					TOutputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputCat))
+				};
 				return FVertexInterface(InputInterface, OutputInterface);
 			};
 
@@ -75,31 +89,30 @@ namespace Metasound
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 		{
 			using namespace FCatTestingNodePrivate;
-			const FInputVertexInterfaceData& InputData = InParams.InputData;
+
+			const FCatTestingOperatorData* TestingOperatorData = CastOperatorData<const FCatTestingOperatorData>(InParams.Node.GetOperatorData().Get());
+			if (!TestingOperatorData)
+			{
+				return TUniquePtr<FNoOpOperator>();
+			}
+			const Audio::FChannelTypeFamily* Concrete = Audio::GetChannelRegistry().FindConcreteChannel(TestingOperatorData->GetToType());
+			if (!Concrete)
+			{
+				return TUniquePtr<FNoOpOperator>();
+			}
+			
 			return MakeUnique<FCatTestingOperator>(
 				InParams,
-				InputData.GetOrCreateDefaultDataReadReference<int32>(FName(METASOUND_GET_PARAM_NAME(InputNumChannels)), InParams.OperatorSettings)
+				Concrete->GetName()
 			);
 		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
-		{
-			using namespace FCatTestingNodePrivate;
-			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InputNumChannels), NumChannels);
-		}
+		{}
 
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
 		{
-			using namespace FCatTestingNodePrivate;
-
-			// Find the matching format in registry. This should really use an FName chooser
-			// TODO: switch this over, in mean time, use channel count to find appropriate format
-			if (const Audio::FChannelTypeFamily* Type = Audio::GetChannelRegistry().FindChannelType(*NumChannels))
-			{
-				Outputs = FChannelAgnosticTypeWriteRef::CreateNew(Settings, Type->GetName().ToString());
-			}
-			
-			InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutputCat), Outputs);
+			InOutVertexData.BindWriteVertex(FCatTestingNodePrivate::OutputCatName, Outputs);
 		}
 
 		void Reset(const FResetParams&)
@@ -124,11 +137,11 @@ namespace Metasound
 		
 		void Execute()
 		{
-			check(*NumChannels == Outputs->NumChannels());
 			check(NumFramesPerBlock == Outputs->NumFrames());
 
 			// Create N channels of increasing frequency tones.
-			for (int32 i = 0, Freq = 110; i < *NumChannels; ++i, Freq *=2)
+			const int32 NumChannels = Outputs->NumChannels();;
+			for (int32 i = 0, Freq = 110; i < NumChannels; ++i, Freq *=2)
 			{
 				MakeTone(Outputs->GetChannel(i),Freq);
 			}
@@ -139,10 +152,10 @@ namespace Metasound
 			// used if NumChannels > 2
 			auto CreateNodeClassMetadataMultiChan = []() -> FNodeClassMetadata
 			{
-				const FName OperatorName = TEXT("Cat Testing Node");
-				const FText NodeDisplayName = METASOUND_LOCTEXT("CatTestingNodeDisplayName", "Cat Testing Node");
-				const FText NodeDescription = METASOUND_LOCTEXT("CatTestingNodeDescriptiong", "Cat Testing Node");
-				const FVertexInterface NodeInterface = GetDefaultInterface();
+				const FName OperatorName = TEXT("CAT Testing Node");
+				const FText NodeDisplayName = METASOUND_LOCTEXT("CatTestingNodeDisplayName", "CAT Testing Node");
+				const FText NodeDescription = METASOUND_LOCTEXT("CatTestingNodeDescription", "CAT Testing Node");
+				const FVertexInterface NodeInterface =  DeclareVertexInterface();
 				return  CreateNodeClassMetadata(OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
 			};
 			static const FNodeClassMetadata Metadata = CreateNodeClassMetadataMultiChan();
@@ -151,7 +164,6 @@ namespace Metasound
 
 
 	private:
-		FInt32ReadRef NumChannels;
 		float SampleRate = 0.f;
 		int32 NumFramesPerBlock = 0;
 		FChannelAgnosticTypeWriteRef Outputs;
@@ -179,8 +191,21 @@ namespace Metasound
 	}; // class FCatMixerOperator
 
 	using FCatTestingNode = TNodeFacade<FCatTestingOperator>;
-	METASOUND_REGISTER_NODE(FCatTestingNode);
+	// Disabled for now.
+	//METASOUND_REGISTER_NODE_AND_CONFIGURATION(FCatTestingNode, FMetaSoundCatTestingNodeConfiguration);
+
 
 } // namespace Metasound
+
+TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatTestingNodeConfiguration::OverrideDefaultInterface(
+	const FMetasoundFrontendClass& InNodeClass) const
+{
+	return  TInstancedStruct<FMetasoundFrontendClassInterface>::Make(FMetasoundFrontendClassInterface::GenerateClassInterface(Metasound::FCatTestingNodePrivate::MakeClassInterface(ToType)));
+}
+
+TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatTestingNodeConfiguration::GetOperatorData() const
+{
+	return MakeShared<Metasound::FCatTestingNodePrivate::FCatTestingOperatorData>(ToType);
+}
 
 #undef LOCTEXT_NAMESPACE // "MetasoundStandardNodes_CatMixerNode"

@@ -80,15 +80,26 @@ namespace Metasound
 			// that the downcast is valid.
 			static const FLazyName OperatorDataTypeName;
 
-			explicit FCatBreakOperatorData(const FName& InToTypeName)
+			explicit FCatBreakOperatorData(const FName& InToTypeName, const Audio::EChannelTranscodeMethod InMethod, const Audio::EChannelMapMonoUpmixMethod InMixMethod)
 				: ToTypeName(InToTypeName)
+				, TranscodeMethod(InMethod)
 			{}
 			const FName& GetToType() const
 			{
 				return ToTypeName;
 			}
+			Audio::EChannelTranscodeMethod GetTranscodeMethod() const
+			{
+				return TranscodeMethod;
+			}
+			Audio::EChannelMapMonoUpmixMethod GetMixMethod() const
+			{
+				return MixMethod;
+			}
 		private:
 			FName ToTypeName;
+			Audio::EChannelTranscodeMethod TranscodeMethod = Audio::EChannelTranscodeMethod::ChannelDrop;
+			Audio::EChannelMapMonoUpmixMethod MixMethod = Audio::EChannelMapMonoUpmixMethod::EqualPower; 
 		};
 
 		// Linkage.
@@ -97,7 +108,8 @@ namespace Metasound
 		// Helper to create array of multi-mono channel pointers from a CAT.
 		Audio::TStackArrayOfPointers<float> MakeMultiMonoPointersFromBufferArray(const TArray<TDataWriteReference<FAudioBuffer>>& InArrayOfCat)
 		{
-			Audio::TStackArrayOfPointers<float> Result {};
+			Audio::TStackArrayOfPointers<float> Result;
+			Result.SetNum(InArrayOfCat.Num());
 			for (int32 i = 0; i < InArrayOfCat.Num(); ++i)
 			{
 				Result[i] = InArrayOfCat[i]->GetData();
@@ -110,7 +122,8 @@ namespace Metasound
 	{
 	public:
 		using FTranscoder = Audio::FChannelTypeFamily::FTranscoder;
-		FCatBreakOperator(const FBuildOperatorParams& InParams, FChannelAgnosticTypeReadRef&& InInputCat, TArray<TDataWriteReference<FAudioBuffer>>&& InOutputVerticies, FTranscoder&& InTranscoder, const FName InFormat)
+		FCatBreakOperator(const FBuildOperatorParams& InParams, FChannelAgnosticTypeReadRef&& InInputCat, TArray<TDataWriteReference<FAudioBuffer>>&& InOutputVerticies,
+			FTranscoder&& InTranscoder, const FName InFormat)
 			: InputCat(MoveTemp(InInputCat))
 			, OutputAudioVertices(MoveTemp(InOutputVerticies))
 			, Settings(InParams.OperatorSettings)
@@ -145,8 +158,7 @@ namespace Metasound
 			const FCatBreakOperatorData* CatBreakData = CastOperatorData<const FCatBreakOperatorData>(InParams.Node.GetOperatorData().Get());
 			if (!CatBreakData)
 			{
-				// Phil, this fires in the node test.
-				return {};
+				return MakeUnique<FNoOpOperator>();
 			}
 			
 			const FName OutputFormat = CatBreakData->GetToType();
@@ -155,7 +167,7 @@ namespace Metasound
 			if (!ConcreteToType)
 			{
 				// Throw editor error, we don't know the format.
-				return {};
+				return MakeUnique<FNoOpOperator>();
 			}
 
 			// Create the input pin.
@@ -172,16 +184,18 @@ namespace Metasound
 			// Always ask for the transcoder 
 			// In the trivial case where we are the same format, this will be just a memcpy.
 			FTranscoder Transcoder = InputPin->GetType().GetTranscoder(
-				{	
-					.ToType = *ConcreteToType
-				});
+				{
+					.ToType = *ConcreteToType,
+					.TranscodeMethod = CatBreakData->GetTranscodeMethod(),
+					.MixMethod = CatBreakData->GetMixMethod(),
+			});
 			
 			return MakeUnique<FCatBreakOperator>(
 				InParams,
 				MoveTemp(InputPin),
 				MoveTemp(OutputAudioVertices),
 				MoveTemp(Transcoder),
-				ConcreteToType->GetName()	
+				ConcreteToType->GetName()
 			);
 		}
 
@@ -212,11 +226,7 @@ namespace Metasound
 			{
 				TStackArrayOfPointers<const float> Src = MakeMultiMonoPointersFromView(InputCat->GetRawMultiMono(), Settings.GetNumFramesPerBlock(), InputCat->NumChannels());
 				TStackArrayOfPointers<float> Dst = MakeMultiMonoPointersFromBufferArray(OutputAudioVertices);
-				Transcoder(
-					MakeArrayView(Src.GetData(),InputCat->NumChannels()),
-					MakeArrayView(Dst.GetData(), OutputAudioVertices.Num()),
-					Settings.GetNumFramesPerBlock()
-					);
+				Transcoder(Src, Dst, Settings.GetNumFramesPerBlock() );
 			}
 		}
 		
@@ -260,7 +270,11 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatBreakNodeConfigu
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatBreakNodeConfiguration::GetOperatorData() const
 {
-	return MakeShared<Metasound::CatBreakNodePrivate::FCatBreakOperatorData>(Format);
+	return MakeShared<Metasound::CatBreakNodePrivate::FCatBreakOperatorData>(
+		Format,
+		static_cast<Audio::EChannelTranscodeMethod>(TranscodeMethod),
+		static_cast<Audio::EChannelMapMonoUpmixMethod>(MixMethod)
+	);
 }
 
 #undef LOCTEXT_NAMESPACE // 

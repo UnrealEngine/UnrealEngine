@@ -29,15 +29,21 @@ namespace Metasound
 			// that the downcast is valid.
 			static const FLazyName OperatorDataTypeName;
 
-			explicit FCatCastingOperatorData(const FName& InToTypeName)
+			explicit FCatCastingOperatorData(const FName& InToTypeName, Audio::EChannelTranscodeMethod InTranscodeMethod, Audio::EChannelMapMonoUpmixMethod InMixMethod)
 				: ToTypeName(InToTypeName)
+				, TranscodeMethod(InTranscodeMethod)
+				, MixMethod(InMixMethod)
 			{}
 			const FName& GetToType() const
 			{
 				return ToTypeName;
 			}
+			Audio::EChannelMapMonoUpmixMethod GetMixMethod() const { return MixMethod; }
+			Audio::EChannelTranscodeMethod GetTranscodeMethod() const { return TranscodeMethod; }
 		private:
 			FName ToTypeName;
+			Audio::EChannelTranscodeMethod TranscodeMethod;
+			Audio::EChannelMapMonoUpmixMethod MixMethod;
 		};
 
 		// Linkage.
@@ -47,13 +53,14 @@ namespace Metasound
 	class FCatCastingOperator final : public TExecutableOperator<FCatCastingOperator>
 	{
 	public:
-		FCatCastingOperator(const FBuildOperatorParams& InParams, FChannelAgnosticTypeReadRef&& InInputCat,const FName InToName)
+		FCatCastingOperator(const FBuildOperatorParams& InParams, FChannelAgnosticTypeReadRef&& InInputCat, const CatCastingPrivate::FCatCastingOperatorData& InData, const FName InConcreteName)
 			: InputFrom(MoveTemp(InInputCat))
-			, ToFormatName(InToName)
-			, OutputCastResult(FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, InToName))
+			, ToFormatName(InConcreteName)
+			, OutputCastResult(FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, InConcreteName))
 			, Settings(InParams.OperatorSettings)
-		{
-		}
+			, TranscodeMethod(InData.GetTranscodeMethod())
+			, MixMethod(InData.GetMixMethod())
+		{}
 		virtual ~FCatCastingOperator() override = default;
 
 		static const FVertexInterface& GetDefaultInterface()
@@ -81,7 +88,10 @@ namespace Metasound
 			using namespace CatCastingPrivate;
 
 			const FCatCastingOperatorData* CatTestingConfigData = CastOperatorData<const FCatCastingOperatorData>(InParams.Node.GetOperatorData().Get());
-			check(CatTestingConfigData);
+			if (!CatTestingConfigData)
+			{
+				return MakeUnique<FNoOpOperator>();
+			}
 			const FName CastToName = CatTestingConfigData->GetToType();
 			
 			const FInputVertexInterfaceData& InputData = InParams.InputData;
@@ -96,6 +106,7 @@ namespace Metasound
 			return MakeUnique<FCatCastingOperator>(
 				InParams,
 				MoveTemp(InputCat),
+				*CatTestingConfigData,
 				CastToNameSane
 			);
 		}
@@ -113,7 +124,11 @@ namespace Metasound
 
 			// Create transcoder 
 			Transcoder = InputFrom->GetType().GetTranscoder(
-				{ .ToType = OutputCastResult->GetType() }
+				{
+					.ToType = OutputCastResult->GetType(),
+					.TranscodeMethod = TranscodeMethod,
+					.MixMethod = MixMethod,
+				}
 			);
 		}
 
@@ -126,13 +141,11 @@ namespace Metasound
 		{
 			if (Transcoder)
 			{
-				auto Src = Audio::MakeMultiMonoPointersFromView(InputFrom->GetRawMultiMono(), Settings.GetNumFramesPerBlock(), InputFrom->NumChannels());
-				auto Dst = Audio::MakeMultiMonoPointersFromView(OutputCastResult->GetRawMultiMono(), Settings.GetNumFramesPerBlock(), OutputCastResult->NumChannels());				
-				Transcoder(
-				 	MakeArrayView(Src.GetData(),InputFrom->NumChannels()),
-				 	MakeArrayView(Dst.GetData(),OutputCastResult->NumChannels()),
-				 	InputFrom->NumFrames()
-				 	);
+				using namespace CatCastingPrivate;
+				using namespace Audio;
+				TStackArrayOfPointers<const float> Src = MakeMultiMonoPointersFromView(InputFrom->GetRawMultiMono(), Settings.GetNumFramesPerBlock(), InputFrom->NumChannels());
+				TStackArrayOfPointers<float> Dst = MakeMultiMonoPointersFromView(OutputCastResult->GetRawMultiMono(), Settings.GetNumFramesPerBlock(), OutputCastResult->NumChannels());
+				Transcoder(Src, Dst,  Settings.GetNumFramesPerBlock());
 			}
 		}
 		static FNodeClassMetadata GetNodeInfo()
@@ -158,6 +171,8 @@ namespace Metasound
 		FChannelAgnosticTypeWriteRef OutputCastResult;
 		FOperatorSettings Settings;
 		FTranscoder Transcoder;
+		Audio::EChannelTranscodeMethod TranscodeMethod;
+		Audio::EChannelMapMonoUpmixMethod MixMethod;
 	}; // class FCatCastingOperator
 		
 	using FCatCastingNode = TNodeFacade<FCatCastingOperator>;
@@ -184,7 +199,11 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatCastingNodeConfi
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatCastingNodeConfiguration::GetOperatorData() const
 {
-	return MakeShared<Metasound::CatCastingPrivate::FCatCastingOperatorData>(ToType);
+	return MakeShared<Metasound::CatCastingPrivate::FCatCastingOperatorData>(
+		ToType,
+		static_cast<Audio::EChannelTranscodeMethod>(TranscodeMethod),
+		static_cast<Audio::EChannelMapMonoUpmixMethod>(MixMethod)
+		);
 }
 
 #undef LOCTEXT_NAMESPACE // 

@@ -70,35 +70,24 @@ namespace Metasound
 			}
 		}
 
-		class FCatWaveWriterOperator : public TExecutableOperator<FCatWaveWriterOperator>
+		class FCatWaveWriterOperator final : public TExecutableOperator<FCatWaveWriterOperator>
 		{
 		public:
-			FCatWaveWriterOperator(const FOperatorSettings& InSettings, FChannelAgnosticTypeReadRef&& InAudioBuffers, FBoolReadRef&& InEnabled, const TSharedPtr<FNumberedFileCache, ESPMode::ThreadSafe>& InNumberedFileCache, FStringReadRef&& InFilenamePrefix)
+			FCatWaveWriterOperator(const FBuildOperatorParams& InParams, FChannelAgnosticTypeReadRef&& InAudioBuffers, FBoolReadRef&& InEnabled, const TSharedPtr<FNumberedFileCache, ESPMode::ThreadSafe>& InNumberedFileCache, FStringReadRef&& InFilenamePrefix)
 				: AudioInputs{MoveTemp(InAudioBuffers)}
 				, Enabled{MoveTemp(InEnabled)}
 				, NumberedFileCacheSP{InNumberedFileCache}
 				, FileNamePrefix{MoveTemp(InFilenamePrefix)}
-				, SampleRate{InSettings.GetSampleRate()}
-				, NumInputFrames(InSettings.GetNumFramesPerBlock())
+				, SampleRate{InParams.OperatorSettings.GetSampleRate()}
+				, NumInputFrames{InParams.OperatorSettings.GetNumFramesPerBlock()}
 			{
-			}
-
-			virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
-			{
-				using namespace WaveWriterVertexNames;
-
-				InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InCatPin), AudioInputs);
-				InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InEnabledPin), Enabled);
-				InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InFilenamePrefixPin), FileNamePrefix);
-
 				// Now we have an input, we can ask how many channel it has.
 				NumInputChannels = AudioInputs->NumChannels();
 				InterleaveBuffer.SetNumZeroed(NumInputChannels * NumInputFrames);
 			}
 
-			virtual void BindOutputs(FOutputVertexInterfaceData&) override
-			{
-			}
+			virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override {}
+			virtual void BindOutputs(FOutputVertexInterfaceData&) override {}
 
 			static const FVertexInterface& DeclareVertexInterface()
 			{
@@ -227,7 +216,7 @@ namespace Metasound
 			const FInputVertexInterfaceData& InputData = InParams.InputData;
 
 			return MakeUnique<FCatWaveWriterOperator>(
-				Settings,
+				InParams,
 				InputData.GetOrCreateDefaultDataReadReference<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME(InCatPin),  Settings),
 				InputData.GetOrCreateDefaultDataReadReference<bool>(METASOUND_GET_PARAM_NAME(InEnabledPin), Settings),
 				GetNameCache(),

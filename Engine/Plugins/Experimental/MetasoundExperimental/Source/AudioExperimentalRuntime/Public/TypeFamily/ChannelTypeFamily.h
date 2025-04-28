@@ -7,8 +7,6 @@
 #include "Templates/Function.h"
 #include "Misc/Optional.h"
 
-//#include "ChannelTypeFamily.generated.h"
-
 /**
  * A Comprehensive Short form Speaker enumeration
  */
@@ -53,6 +51,12 @@ const TCHAR* LexToString(const ESpeakerShortNames InSpeaker);
 
 namespace Audio
 {
+	enum class EChannelTranscodeMethod : uint8
+	{
+		ChannelDrop,
+		MixUpOrDown,
+	};
+
 	// Forward declare these for visitor.
 	class FDiscreteChannelTypeFamily;
 	class FAmbisonicsChannelTypeFamily;
@@ -121,7 +125,6 @@ namespace Audio
 		 */
 		using FTranscoder = TFunction<void(TArrayView<const float*>, TArrayView<float*>, const int32 NumFrames)>;
 		
-		
 		/**
 		* Parameters to pass to GetTranscoder 
 		* To be expanded.
@@ -129,6 +132,7 @@ namespace Audio
 		struct FGetTranscoderParams
 		{
 			const FChannelTypeFamily& ToType;
+			EChannelTranscodeMethod TranscodeMethod = EChannelTranscodeMethod::ChannelDrop;
 			EChannelMapMonoUpmixMethod MixMethod = EChannelMapMonoUpmixMethod::EqualPower;
 		};
 		/**
