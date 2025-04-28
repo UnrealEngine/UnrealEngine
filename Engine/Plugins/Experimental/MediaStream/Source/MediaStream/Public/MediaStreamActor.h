@@ -8,7 +8,7 @@
 
 class UMediaStreamComponent;
 
-UCLASS(BlueprintType, MinimalAPI, ComponentWrapperClass,
+UCLASS(BlueprintType, MinimalAPI, ComponentWrapperClass, NotPlaceable,
 	PrioritizeCategories = (MediaStream, MediaControls, MediaSource, MediaDetails, MediaTexture, MediaCache, MediaPlayer))
 class AMediaStreamActor : public AActor
 {
