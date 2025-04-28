@@ -316,7 +316,7 @@ void PopulateLODMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& LODSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_LOD", LOCTEXT("LODSubmenuLabel", "LOD"));
+	FToolMenuSection& LODSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_LOD", LOCTEXT("LODSubmenuLabel", "Level of Detail"));
 
 	for (EMetaHumanCharacterLOD LODOption : TEnumRange<EMetaHumanCharacterLOD>())
 	{
@@ -356,41 +356,42 @@ void PopulateLODMenu(UToolMenu* InMenu)
 			EUserInterfaceActionType::Button
 		);
 	}
-	FToolMenuSection& AlwaysUseCardsSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_AlwaysUseCards");
-	AlwaysUseCardsSection.AddMenuEntry(
+
+	LODSection.AddSeparator(NAME_None);
+
+	LODSection.AddMenuEntry(
 		NAME_None,
 		LOCTEXT("AlwaysUseCardsLabel", "Always Use Hair Cards"),
 		LOCTEXT("AlwaysUseCardsSubmenuTooltip", "Toggle always use hair cards on groom components"),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
-				{
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						check(MetaHumanCharacter);
-						const bool bUseCards = !MetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards;
-						MetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards = bUseCards;
-						MetaHumanCharacterSubsystem->UpdateAlwaysUseHairCardsOption(MetaHumanCharacter, bUseCards);
-						MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
-					}
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
-				{
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+		{
+			if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+			{
+				UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+				check(MetaHumanCharacter);
+				const bool bUseCards = !MetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards;
+				MetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards = bUseCards;
+				MetaHumanCharacterSubsystem->UpdateAlwaysUseHairCardsOption(MetaHumanCharacter, bUseCards);
+				MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+			}
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+		{
+			if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+			{
+				UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
-						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						check(MetaHumanCharacter);
+				UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+				check(MetaHumanCharacter);
 
-						return MetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards;
-					}
-					return false;
-				})
-
+				return MetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards;
+			}
+			return false;
+		})
 		),
 		EUserInterfaceActionType::Check
 	);
@@ -425,6 +426,7 @@ FToolMenuEntry CreateLODSubmenu()
 						[](UToolMenu* Submenu) -> void
 						{
 							PopulateLODMenu(Submenu);
+							Submenu->bSearchable = false;
 						}
 					),
 					false,
