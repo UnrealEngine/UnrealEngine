@@ -47,6 +47,12 @@ void GetEmitterIndex_{ParameterName}(out int EmitterIndex)
 	return FrameData;
 }
 
+void GetNumInstances_{ParameterName}(in int FrameIndex, out int NumInstances)
+{
+	{ParameterName}_EmitterFrameData FrameData = GetEmitterFrameData_{ParameterName}(FrameIndex, {ParameterName}_EmitterIndex);
+	NumInstances = FrameData.NumInstances;
+}
+
 void GetInstanceInt_{ParameterName}(int FrameIndex, int EmitterIndex, int AttributeIndex, int InstanceIndex, out bool bValid, out int Value)
 {
 	bValid = false;

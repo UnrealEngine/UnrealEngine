@@ -74,6 +74,7 @@ private:
 	void VMGetNumFrames(FVectorVMExternalFunctionContext& Context);
 	void VMGetNumEmitters(FVectorVMExternalFunctionContext& Context);
 	void VMGetEmitterIndex(FVectorVMExternalFunctionContext& Context);
+	void VMGetNumInstances(FVectorVMExternalFunctionContext& Context);
 	void VMGetInstanceInt(FVectorVMExternalFunctionContext& Context, int AttributeIndex);
 	void VMGetInstanceFloat(FVectorVMExternalFunctionContext& Context, int AttributeIndex);
 	void VMGetInstanceVector2(FVectorVMExternalFunctionContext& Context, int AttributeIndex);

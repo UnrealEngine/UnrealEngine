@@ -24,6 +24,7 @@ namespace NDISimCacheReaderLocal
 	static const FName GetNumFrames("GetNumFrames");
 	static const FName GetNumEmitters("GetNumEmitters");
 	static const FName GetEmitterIndex("GetEmitterIndex");
+	static const FName GetNumInstances("GetNumInstances");
 	static const FName GetInstanceInt("GetInstanceInt");
 	static const FName GetInstanceFloat("GetInstanceFloat");
 	static const FName GetInstanceVector2("GetInstanceVector2");
@@ -368,6 +369,13 @@ void UNiagaraDataInterfaceSimCacheReader::GetFunctionsInternal(TArray<FNiagaraFu
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("EmitterIndex"));
 		Sig.SetDescription(LOCTEXT("GetEmitterIndexDesc", "Returns the emitter index the data interface is bound to"));		
 	}
+	{
+		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultSignature);
+		Sig.Name = GetNumInstances;
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("FrameIndex"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("InstanceCount"));
+		Sig.SetDescription(LOCTEXT("GetNumInstancesDesc", "Returns the number of instances for the provided frame."));
+	}
 
 	// Attribute Reading functions
 	FNiagaraFunctionSignature AttributeFunctionSignature = DefaultSignature;
@@ -399,6 +407,14 @@ void UNiagaraDataInterfaceSimCacheReader::GetVMExternalFunction(const FVMExterna
 	else if (BindingInfo.Name == GetNumEmitters)
 	{
 		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceSimCacheReader::VMGetNumEmitters);
+	}
+	else if (BindingInfo.Name == GetEmitterIndex)
+	{
+		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceSimCacheReader::VMGetEmitterIndex);
+	}
+	else if (BindingInfo.Name == GetNumInstances)
+	{
+		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceSimCacheReader::VMGetNumInstances);
 	}
 	else if (BindingInfo.Name == GetInstanceInt)
 	{
@@ -554,6 +570,54 @@ void UNiagaraDataInterfaceSimCacheReader::VMGetNumEmitters(FVectorVMExternalFunc
 	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 	{
 		OutNumEmitters.SetAndAdvance(NumEmitters);
+	}
+}
+
+void UNiagaraDataInterfaceSimCacheReader::VMGetEmitterIndex(FVectorVMExternalFunctionContext& Context)
+{
+	using namespace NDISimCacheReaderLocal;
+
+	VectorVM::FUserPtrHandler<FInstanceData_GameThread> InstanceData_GT(Context);
+	FNDIOutputParam<int32> OutEmitterIndex(Context);
+
+	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+	{
+		OutEmitterIndex.SetAndAdvance(InstanceData_GT->EmitterIndex);
+	}
+}
+
+void UNiagaraDataInterfaceSimCacheReader::VMGetNumInstances(FVectorVMExternalFunctionContext& Context)
+{
+	using namespace NDISimCacheReaderLocal;
+
+	VectorVM::FUserPtrHandler<FInstanceData_GameThread> InstanceData_GT(Context);
+	FNDIInputParam<int32>	InFrameIndex(Context);
+	FNDIOutputParam<int32>	OutNumInstances(Context);
+
+	UNiagaraSimCache* InstanceSimCache = InstanceData_GT->WeakSimCache.Get();
+	int32 LastFrameIndex = INDEX_NONE;
+	int32 LastNumInstances = 0;
+
+	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+	{
+		const int32 FrameIndex = InFrameIndex.GetAndAdvance();
+		if (FrameIndex != LastFrameIndex)
+		{
+			LastFrameIndex = FrameIndex;
+
+			if (InstanceSimCache)
+			{
+				FNiagaraSimCacheAttributeReaderHelper AttributeReader;
+				AttributeReader.Initialize(InstanceData_GT->WeakSimCache.Get(), InstanceData_GT->EmitterIndex, 0, FrameIndex);
+				LastNumInstances = AttributeReader.IsValid() ? AttributeReader.GetNumInstances() : 0;
+			}
+			else
+			{
+				LastNumInstances = 0;
+			}
+		}
+
+		OutNumInstances.SetAndAdvance(LastNumInstances);
 	}
 }
 
