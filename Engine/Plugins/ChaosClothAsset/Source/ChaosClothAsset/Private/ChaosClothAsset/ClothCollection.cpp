@@ -551,7 +551,6 @@ namespace UE::Chaos::ClothAsset
 
 	void FClothCollection::SetNumElements(int32 InNumElements, const FName& GroupName)
 	{
-		check(IsValid());
 		check(InNumElements >= 0);
 		
 		const int32 NumElements = ManagedArrayCollection->NumElements(GroupName);
@@ -571,7 +570,6 @@ namespace UE::Chaos::ClothAsset
 
 	int32 FClothCollection::SetNumElements(int32 InNumElements, const FName& GroupName, TManagedArray<int32>* StartArray, TManagedArray<int32>* EndArray, int32 ArrayIndex)
 	{
-		check(IsValid());
 		check(InNumElements >= 0);
 
 		check(StartArray && StartArray->GetConstArray().IsValidIndex(ArrayIndex));
@@ -642,8 +640,6 @@ namespace UE::Chaos::ClothAsset
 		{
 			return;
 		}
-
-		check(IsValid());
 
 		check(StartArray && StartArray->GetConstArray().IsValidIndex(ArrayIndex));
 		check(EndArray && EndArray->GetConstArray().IsValidIndex(ArrayIndex));

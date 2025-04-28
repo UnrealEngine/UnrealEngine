@@ -13,6 +13,5 @@ FChaosClothAssetSimulationMorphTargetConfigNode::FChaosClothAssetSimulationMorph
 
 void FChaosClothAssetSimulationMorphTargetConfigNode::AddProperties(FPropertyHelper& PropertyHelper) const
 {
-	PropertyHelper.SetPropertyString(FName(TEXT("ActiveMorphTarget")), ActiveMorphTarget.Name);
-	PropertyHelper.SetProperty(FName(TEXT("ActiveMorphTarget")), ActiveMorphTarget.Weight);
+	PropertyHelper.SetPropertyAndString(FName(TEXT("ActiveMorphTarget")), ActiveMorphTarget.Weight, ActiveMorphTarget.Name);
 }

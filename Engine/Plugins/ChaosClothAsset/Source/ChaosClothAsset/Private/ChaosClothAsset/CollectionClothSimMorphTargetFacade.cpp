@@ -65,7 +65,7 @@ namespace UE::Chaos::ClothAsset
 		: ClothCollection(ClothCollection)
 		, MorphTargetIndex(InMorphTargetIndex)
 	{
-		check(ClothCollection->IsValid());
+		check(ClothCollection->IsValid(EClothCollectionOptionalSchemas::CookedOnly | EClothCollectionOptionalSchemas::SimMorphTargets));
 		check(MorphTargetIndex >= 0 && MorphTargetIndex < ClothCollection->GetNumElements(ClothCollectionGroup::SimMorphTargets));
 	}
 
