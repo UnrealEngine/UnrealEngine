@@ -186,7 +186,7 @@ CORE_API bool IsInGameThread()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bool newValue = FTaskTagScope::IsCurrentTag(ETaskTag::EGameThread) || FTaskTagScope::IsRunningDuringStaticInit();
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-		if (!LowLevelTasks::FSchedulerTls::IsBusyWaiting() &&
+		if (
 #if WITH_CPP_COROUTINES
 			!CoroTask_Detail::FCoroLocalState::IsCoroLaunchedTask() &&
 #endif
@@ -216,7 +216,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// If this explicitly is a slate thread, not just the main thread running slate
 	bool newValue = FTaskTagScope::IsCurrentTag(ETaskTag::ESlateThread);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	if (!LowLevelTasks::FSchedulerTls::IsBusyWaiting() &&
+	if (
 #if WITH_CPP_COROUTINES
 		!CoroTask_Detail::FCoroLocalState::IsCoroLaunchedTask() &&
 #endif
@@ -255,11 +255,9 @@ CORE_API bool IsInActualRenderingThread()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool newValue = FTaskTagScope::IsCurrentTag(ETaskTag::ERenderingThread);
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	if (!LowLevelTasks::FSchedulerTls::IsBusyWaiting() 
 #if WITH_CPP_COROUTINES
-		&& !CoroTask_Detail::FCoroLocalState::IsCoroLaunchedTask()
+	if (!CoroTask_Detail::FCoroLocalState::IsCoroLaunchedTask())
 #endif
-		)
 	{
 		bool oldValue = FPlatformTLS::GetCurrentThreadId() == GRenderThreadId;
 		ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::ERenderingThread) as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x)"), oldValue, newValue, FTaskTagScope::GetCurrentTag());
@@ -278,7 +276,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		: FTaskTagScope::IsCurrentTag(ETaskTag::ERenderingThread);
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	if (!LowLevelTasks::FSchedulerTls::IsBusyWaiting() && 
+	if (
 #if WITH_CPP_COROUTINES
 		!CoroTask_Detail::FCoroLocalState::IsCoroLaunchedTask() && 
 #endif
@@ -311,7 +309,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	if (!LowLevelTasks::FSchedulerTls::IsBusyWaiting() &&
+	if (
 #if WITH_CPP_COROUTINES
 		!CoroTask_Detail::FCoroLocalState::IsCoroLaunchedTask() &&
 #endif

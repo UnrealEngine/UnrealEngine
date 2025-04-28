@@ -388,18 +388,10 @@ const TCHAR* LexToString(ELoaderType Type)
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-/** Whether the editor is currently loading a package or not												*/
-FIsEditorLoadingPackage	GIsEditorLoadingPackage;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 /** Whether the cooker is currently loading a package or not												*/
 bool					GIsCookerLoadingPackage			= false;
 /** Whether GWorld points to the play in editor world														*/
 bool					GIsPlayInEditorWorld			= false;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-/** Unique ID for multiple PIE instances running in one process												*/
-FPlayInEditorID			GPlayInEditorID;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 /** Whether or not PIE was attempting to play from PlayerStart												*/
 bool					GIsPIEUsingPlayerStart			= false;
 /** true if the runtime needs textures to be powers of two													*/
@@ -883,19 +875,6 @@ namespace UE
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FPlayInEditorID& FPlayInEditorID::operator= (int32 InOther)
-{
-	UE::SetPlayInEditorID(InOther);
-	return *this;
-}
-
-FPlayInEditorID::operator int32() const
-{
-	return UE::GetPlayInEditorID();
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool PRIVATE_GIsEditorLoadingPackage = false;
 
 namespace UE
@@ -940,19 +919,6 @@ namespace UE
 		}
 	}
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FIsEditorLoadingPackage& FIsEditorLoadingPackage::operator= (bool InValue)
-{
-	UE::SetIsEditorLoadingPackage(InValue);
-	return *this;
-}
-
-FIsEditorLoadingPackage::operator bool() const
-{
-	return UE::GetIsEditorLoadingPackage();
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE
 

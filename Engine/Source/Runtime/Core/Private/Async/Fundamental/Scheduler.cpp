@@ -522,11 +522,6 @@ namespace LowLevelTasks
 		return LocalTlsValues.WorkerType != FSchedulerTls::EWorkerType::None && LocalTlsValues.ActiveScheduler == this;
 	}
 
-	bool FSchedulerTls::IsBusyWaiting()
-	{
-		return false;
-	}
-
 	template<typename QueueType, FTask* (QueueType::*DequeueFunction)(bool), bool bIsStandbyWorker>
 	bool FScheduler::TryExecuteTaskFrom(Private::FWaitEvent* WaitEvent, QueueType* Queue, Private::FOutOfWork& OutOfWork, bool bPermitBackgroundWork)
 	{
@@ -684,17 +679,5 @@ namespace LowLevelTasks
 		LocalTlsValues.SetStandbyWorker(false);
 		LocalTlsValues.WorkerType = FSchedulerTls::EWorkerType::None;
 		FMemory::ClearAndDisableTLSCachesOnCurrentThread();
-	}
-
-	void FScheduler::BusyWaitInternal(const FConditional& Conditional, bool ForceAllowBackgroundWork)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FScheduler::BusyWaitInternal);
-		CSV_SCOPED_TIMING_STAT(Scheduler, BusyWait);
-
-		FOversubscriptionScope _;
-		while (!Conditional())
-		{
-			FPlatformProcess::YieldThread();
-		}
 	}
 }

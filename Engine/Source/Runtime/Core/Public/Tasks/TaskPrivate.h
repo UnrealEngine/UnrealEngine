@@ -168,10 +168,6 @@ namespace UE::Tasks
 				// store debug name, priority and an adaptor for task execution in low-level task. The task body can't be stored as this task
 				// implementation needs to do some accounting before the task is executed (e.g. maintainance of TLS "current task")
 				LowLevelTasks::ETaskFlags LowLevelTaskFlags = LowLevelTasks::ETaskFlags::DefaultFlags;
-				if (Flags == ETaskFlags::DoNotRunInsideBusyWait)
-				{
-					LowLevelTaskFlags &= ~LowLevelTasks::ETaskFlags::AllowBusyWaiting;
-				}
 				LowLevelTask.Init(InDebugName, InPriority,
 					[
 						this,
@@ -460,30 +456,6 @@ public:
 			// mimics the old tasks (TaskGraph) behaviour on named threads: waiting for a task on a named thread pulls other tasks from this
 			// named thread queue and executes them
 			CORE_API void WaitWithNamedThreadsSupport();
-
-			// waits until the task is completed or waiting timed out, while executing other tasks
-			UE_DEPRECATED(5.5, "Use Wait instead")
-			bool BusyWait(FTimeout Timeout)
-			{
-				return Wait(Timeout);
-			}
-
-			// waits until the task is completed or the condition returns true, while executing other tasks
-			template<typename ConditionType>
-			UE_DEPRECATED(5.5, "This method will be removed.")
-			bool BusyWait(ConditionType&& Condition)
-			{
-				TaskTrace::FWaitingScope WaitingScope(GetTraceId());
-				TRACE_CPUPROFILER_EVENT_SCOPE(Tasks::BusyWait);
-
-				// ignore the result as we still have to make sure the task is completed upon returning from this function call
-				TryRetractAndExecute(FTimeout::Never());
-
-				LowLevelTasks::BusyWaitUntil(
-					[this, Condition = Forward<ConditionType>(Condition)]{ return IsCompleted() || Condition(); }
-				);
-				return IsCompleted();
-			}
 
 			TaskTrace::FId GetTraceId() const
 			{

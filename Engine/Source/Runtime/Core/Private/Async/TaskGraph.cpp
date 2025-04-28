@@ -126,8 +126,6 @@ static FAutoConsoleVariableRef CVarTaskDynamicThreadCreation(
 	ECVF_ReadOnly
 );
 
-UE_DEPRECATED(5.5, "This variable is no longer used and will be removed.")
-CORE_API int32 GUseNewTaskBackend = 1;
 CORE_API int32 GNumForegroundWorkers = 2;
 static FAutoConsoleVariableRef CVarNumForegroundWorkers(
 	TEXT("TaskGraph.NumForegroundWorkers"),

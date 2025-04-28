@@ -493,19 +493,6 @@ extern CORE_API void (*SuspendTextureStreamingRenderTasks)();
 /** Resume texture updates caused by completed async IOs. */
 extern CORE_API void (*ResumeTextureStreamingRenderTasks)();
 
-class UE_DEPRECATED(5.5, "This will be removed.") FIsEditorLoadingPackage
-{
-public:
-	CORE_API FIsEditorLoadingPackage& operator= (bool InValue);
-	CORE_API operator bool() const;
-};
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-/** Whether the editor is currently loading a package or not */
-UE_DEPRECATED(5.5, "Use UE::GetIsEditorLoadingPackage() and UE::SetIsEditorLoadingPackage() instead.")
-extern CORE_API FIsEditorLoadingPackage GIsEditorLoadingPackage;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 namespace UE
 {
 	CORE_API bool GetIsEditorLoadingPackage();
@@ -517,19 +504,6 @@ extern CORE_API bool GIsCookerLoadingPackage;
 
 /** Whether GWorld points to the play in editor world */
 extern CORE_API bool GIsPlayInEditorWorld;
-
-class UE_DEPRECATED(5.5, "This will be removed.") FPlayInEditorID
-{
-public:
-	CORE_API FPlayInEditorID& operator= (int32 InOther);
-	CORE_API operator int32() const;
-};
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-/** In the editor, this is set to the specific world context PIEInstance that is being currently processed */
-UE_DEPRECATED(5.5, "Use UE::GetPlayInEditorID() and UE::SetPlayInEditorID() instead.")
-extern CORE_API FPlayInEditorID GPlayInEditorID;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace UE
 {
