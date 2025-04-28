@@ -1416,6 +1416,14 @@ void UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetCaption(TArray<FString>
 	OutCaptions.Add(TEXT("Substrate Simple Clear Coat"));
 }
 
+void UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	OutToolTip.Add(TEXT("Substrate Simple Clear Coat BSDF"));
+	OutToolTip.Add(TEXT("It corresponds to the legacy \"Clear Coat\" shading model (also available using the \"Substrate Shading Models\" node)."));
+	OutToolTip.Add(TEXT("It has the complexity \"Single\"."));
+	OutToolTip.Add(TEXT("Clear coat top layer controls are limited to coverage and roughness. It always has a fixed grey scale transmittance and F0=0.04."));
+}
+
 EMaterialValueType UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
