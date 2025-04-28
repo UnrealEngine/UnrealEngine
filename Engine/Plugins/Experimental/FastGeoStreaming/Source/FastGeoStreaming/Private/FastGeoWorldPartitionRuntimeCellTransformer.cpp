@@ -440,7 +440,7 @@ bool UFastGeoWorldPartitionRuntimeCellTransformer::IsBlueprintActorWithLogic(AAc
 	}
 
 	// Check if no extra functions, other than the user construction script (only AActor and subclasses of AActor have)
-	if ((Blueprint->FunctionGraphs.Num() > 1) || (Blueprint->MacroGraphs.Num() > 0))
+	if (Blueprint->FunctionGraphs.Num() > 1)
 	{
 		return true;
 	}
