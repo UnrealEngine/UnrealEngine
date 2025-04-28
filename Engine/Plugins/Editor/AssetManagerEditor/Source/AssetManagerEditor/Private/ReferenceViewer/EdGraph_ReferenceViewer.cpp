@@ -56,6 +56,7 @@ int32 FReferenceNodeInfo::ProvisionSize(const FAssetIdentifier& InParentId) cons
 
 UEdGraph_ReferenceViewer::UEdGraph_ReferenceViewer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, bShowingContentVersePath(false)
 {
 	if (!IsTemplate())
 	{
@@ -149,6 +150,42 @@ UEdGraphNode_Reference* UEdGraph_ReferenceViewer::RebuildGraph()
 	}
 
 	return NewRootNode;
+}
+
+void UEdGraph_ReferenceViewer::SetShowingContentVersePath(bool bInShowingContentVersePath)
+{
+	if (bShowingContentVersePath != bInShowingContentVersePath)
+	{
+		bShowingContentVersePath = bInShowingContentVersePath;
+
+		UpdatePaths();
+	}
+}
+
+void UEdGraph_ReferenceViewer::UpdatePaths()
+{
+	for (const TObjectPtr<UEdGraphNode>& Node : Nodes)
+	{
+		if (UEdGraphNode_Reference* ReferenceNode = Cast<UEdGraphNode_Reference>(Node))
+		{
+			ReferenceNode->UpdatePath();
+		}
+	}
+}
+
+void UEdGraph_ReferenceViewer::SetIsAssetIdentifierPassingSearchFilterCallback(const TOptional<FIsAssetIdentifierPassingSearchFilterCallback>& InIsAssetIdentifierPassingSearchFilterCallback)
+{
+	if (InIsAssetIdentifierPassingSearchFilterCallback.IsSet())
+	{
+		DoesAssetPassSearchFilterCallback = [IsAssetIdentifierPassingSearchFilterCallback = InIsAssetIdentifierPassingSearchFilterCallback.GetValue()](const FAssetIdentifier& InAssetIdentifier, const FAssetData& InAssetData)
+		{
+			return IsAssetIdentifierPassingSearchFilterCallback(InAssetIdentifier);
+		};
+	}
+	else
+	{
+		DoesAssetPassSearchFilterCallback.Reset();
+	}
 }
 
 FName UEdGraph_ReferenceViewer::GetCurrentCollectionFilter() const
@@ -288,32 +325,6 @@ UEdGraphNode_Reference* UEdGraph_ReferenceViewer::ConstructNodes(const TArray<FA
 		if (!Settings->GetFindPathEnabled())
 		{
 			RecursivelyPopulateNodeInfos(false, GraphRootIdentifiers, NewDependencyNodeInfos, 0, Settings->GetSearchDependencyDepthLimit());
-		}
-
-		TSet<FName> AllPackageNames;
-		auto AddPackage = [](const FAssetIdentifier& AssetId, TSet<FName>& PackageNames)
-		{ 
-			// Only look for asset data if this is a package
-			if (!AssetId.IsValue() && !AssetId.PackageName.IsNone())
-			{
-				PackageNames.Add(AssetId.PackageName);
-			}
-		};
-
-		if (Settings->IsShowReferencers())
-		{
-			for (TPair<FAssetIdentifier, FReferenceNodeInfo>&  InfoPair : NewReferenceNodeInfos)
-			{
-				AddPackage(InfoPair.Key, AllPackageNames);
-			}
-		}
-
-		if (Settings->IsShowDependencies())
-		{
-			for (TPair<FAssetIdentifier, FReferenceNodeInfo>&  InfoPair : NewDependencyNodeInfos)
-			{
-				AddPackage(InfoPair.Key, AllPackageNames);
-			}
 		}
 
 		// Store the AssetData in the NodeInfos if needed, and collect Asset Type UClasses to populate the filters
@@ -913,7 +924,7 @@ void UEdGraph_ReferenceViewer::RecursivelyFilterNodeInfos(const FAssetIdentifier
 	}
 
 	bool PassedAssetTypeFilter = FilterCollection && Settings->GetFiltersEnabled() ? FilterCollection->PassesAllFilters(NodeInfo) : true;
-	bool PassedSearchTextFilter = IsAssetPassingSearchTextFilter(InAssetId);
+	bool PassedSearchTextFilter = DoesAssetPassSearchTextFilter(InAssetId, NodeInfo.AssetData);
 
 	// Don't apply filters in Find Path Mode. Otherwise, check the type and search filters, and also don't include any assets in the central selection (where InCurrentDepth == 0)
 	bool PassedAllFilters = Settings->GetFindPathEnabled() || (PassedAssetTypeFilter && PassedSearchTextFilter && (CurrentDepth == 0 || !CurrentGraphRootIdentifiers.Contains(InAssetId)));
@@ -1121,9 +1132,9 @@ bool UEdGraph_ReferenceViewer::IsPackageIdentifierPassingPluginFilter(const FAss
 	return false;
 }
 
-bool UEdGraph_ReferenceViewer::IsAssetPassingSearchTextFilter(const FAssetIdentifier& InAssetIdentifier) const
+bool UEdGraph_ReferenceViewer::DoesAssetPassSearchTextFilter(const FAssetIdentifier& InAssetIdentifier, const FAssetData& InAssetData) const
 {
-	if (Settings->IsShowFilteredPackagesOnly() && IsAssetIdentifierPassingSearchFilterCallback.IsSet() && !(*IsAssetIdentifierPassingSearchFilterCallback)(InAssetIdentifier))
+	if (Settings->IsShowFilteredPackagesOnly() && DoesAssetPassSearchFilterCallback.IsSet() && !DoesAssetPassSearchFilterCallback(InAssetIdentifier, InAssetData))
 	{
 		return false;
 	}

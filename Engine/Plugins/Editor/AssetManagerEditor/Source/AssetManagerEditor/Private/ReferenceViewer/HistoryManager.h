@@ -11,9 +11,6 @@ class FMenuBuilder;
 /** The history data object, storing all important history data */
 struct FReferenceViewerHistoryData
 {
-	/** History Description */
-	FText HistoryDesc;
-
 	/** The list of package names to serve as the root */
 	TArray<FAssetIdentifier> Identifiers;
 };
@@ -56,19 +53,10 @@ public:
 	bool CanGoBack() const;
 
 	/** Gets the description of the previous history entry */
-	FText GetBackDesc() const;
+	const FReferenceViewerHistoryData* GetBackHistoryData() const;
 
 	/** Gets the description of the next history entry */
-	FText GetForwardDesc() const;
-
-	/**
-	 * Populates a list of menu items that can be added to a context menu
-	 * to allow a user to jump to different history snapshots instead of using the back and forward buttons
-	 *
-	 * @param bGetPrior If true gets history snapshots prior to the current history index(for navigating back). If false get history snapshots after the current history index (for navigating forward).
-	 * @param MenuBuilder The menubuilder to populate with menu items
-	 */
-	void GetAvailableHistoryMenuItems(bool bGetPrior, FMenuBuilder& MenuBuilder);
+	const FReferenceViewerHistoryData* GetForwardHistoryData() const;
 
 private:
 	/** Notifies the owner to update to the state described by the current history data */

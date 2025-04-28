@@ -53,10 +53,12 @@ class ASSETMANAGEREDITOR_API UEdGraphNode_Reference : public UEdGraphNode
 
 	bool IsOverflow() const { return bIsOverflow; }
 
-	FAssetData GetAssetData() const;
+	const FAssetData& GetAssetData() const;
 
 	UEdGraphPin* GetDependencyPin();
 	UEdGraphPin* GetReferencerPin();
+
+	UE_INTERNAL void UpdatePath();
 
 private:
 	void CacheAssetData(const FAssetData& AssetData);

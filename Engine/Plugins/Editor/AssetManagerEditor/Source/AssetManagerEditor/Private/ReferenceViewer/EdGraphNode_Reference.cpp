@@ -4,6 +4,7 @@
 
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
+#include "Containers/VersePath.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "EdGraph/EdGraphPin.h"
 #include "HAL/PlatformFileManager.h"
@@ -108,11 +109,6 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 
 		// append the type so it shows up on the extra line
 		NodeTitle = FText::FromString(FString::Printf(TEXT("%s\n%s"), *MainAssetName, *AssetTypeName));
-
-		if (bIsPackage)
-		{
-			NodeComment = First.PackageName.ToString();
-		}
 	}
 	else
 	{
@@ -120,6 +116,7 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 	}
 	
 	CacheAssetData(InAssetData);
+	UpdatePath();
 	AllocateDefaultPins();
 }
 
@@ -137,6 +134,7 @@ void UEdGraphNode_Reference::SetReferenceNodeCollapsed(const FIntPoint& NodeLoc,
 	NodeTitle = FText::Format( LOCTEXT("ReferenceNodeCollapsedTitle", "{0}"), FText::AsNumber(InNumReferencesExceedingMax));
 
 	CacheAssetData(FAssetData());
+	UpdatePath();
 	AllocateDefaultPins();
 }
 
@@ -210,43 +208,104 @@ FLinearColor UEdGraphNode_Reference::GetNodeTitleColor() const
 
 FText UEdGraphNode_Reference::GetTooltipText() const
 {
+	if (Identifiers.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
 	// Showing up to 15 nodes paths, in order to avoid an extremely long tooltip and huge widget
 	constexpr int32 MaxReferenceNum = 15;
 
 	FString TooltipString;
-	int32 ReferenceCount = 0;
 
 	if (IsCollapsed())
 	{
 		TooltipString.Append(GetNodeTitle(ENodeTitleType::FullTitle).ToString() + " collapsed nodes:\n");
 	}
 
-	for (const FAssetIdentifier& AssetId : Identifiers)
+	const bool bIsShowingContentVersePath = GetReferenceViewerGraph()->IsShowingContentVersePath();
+	const bool bShowCollections = !IsCollapsed() && bIsPackage;
+
+	auto IsPackage = [](const FAssetIdentifier& AssetId)
 	{
-		if (!TooltipString.IsEmpty())
+		return !AssetId.GetPrimaryAssetId().IsValid() && !AssetId.IsValue();
+	};
+
+	// Get the asset data we need once.
+	TArray<FName> PackageNames;
+	if (bIsShowingContentVersePath)
+	{
+		PackageNames.Reserve(FMath::Min(Identifiers.Num(), MaxReferenceNum));
+
+		int32 ReferenceCount = 0;
+		for (const FAssetIdentifier& AssetId : Identifiers)
 		{
-			TooltipString.Append(TEXT("\n"));
+			if (IsPackage(AssetId))
+			{
+				PackageNames.Add(AssetId.PackageName);
+			}
+
+			if (++ReferenceCount > MaxReferenceNum)
+			{
+				// We only need the asset data for the first MaxReferenceNum identifiers since that is all we show.
+				break;
+			}
 		}
-		TooltipString.Append(AssetId.ToString());
 
-		ReferenceCount++;
+		PackageNames.Sort(FNameFastLess());
+		PackageNames.SetNum(Algo::Unique(PackageNames));
+	}
+	else if (bShowCollections)
+	{
+		PackageNames.Add(Identifiers[0].PackageName);
+	}
 
-		// Avoiding an extremely long tooltip
-		if (ReferenceCount > MaxReferenceNum)
+	TMap<FName, FAssetData> Assets;
+	UE::AssetRegistry::GetAssetForPackages(PackageNames, Assets);
+
+	{
+		int32 ReferenceCount = 0;
+		for (const FAssetIdentifier& AssetId : Identifiers)
 		{
-			TooltipString.Append(TEXT("\n..."));
-			break;
+			if (!TooltipString.IsEmpty())
+			{
+				TooltipString.Append(TEXT("\n"));
+			}
+
+			UE::Core::FVersePath VersePath;
+
+			if (bIsShowingContentVersePath && IsPackage(AssetId))
+			{
+				if (const FAssetData* AssetData = Assets.Find(AssetId.PackageName))
+				{
+					VersePath = AssetData->GetVersePath();
+				}
+			}
+
+			if (VersePath.IsValid())
+			{
+				TooltipString.Append(VersePath.ToString());
+			}
+			else
+			{
+				TooltipString.Append(AssetId.ToString());
+			}
+
+			// Avoiding an extremely long tooltip
+			if (++ReferenceCount > MaxReferenceNum)
+			{
+				TooltipString.Append(TEXT("\n..."));
+				break;
+			}
 		}
 	}
 
-	if (!IsCollapsed() && !Identifiers.IsEmpty())
+	if (bShowCollections)
 	{
 		const FAssetIdentifier& AssetId = Identifiers[0];
 
 		// Retrieve Collections information
-		TMap<FName, FAssetData> Assets;
-		UE::AssetRegistry::GetAssetForPackages({AssetId.PackageName}, Assets);
-		if (FAssetData* AssetData = Assets.Find(AssetId.PackageName))
+		if (const FAssetData* AssetData = Assets.Find(AssetId.PackageName))
 		{
 			ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 
@@ -288,7 +347,7 @@ FText UEdGraphNode_Reference::GetTooltipText() const
 		}
 	}
 
-	return FText::FromString(TooltipString);
+	return FText::FromString(MoveTemp(TooltipString));
 }
 
 FSlateIcon UEdGraphNode_Reference::GetIconAndTint(FLinearColor& OutColor) const
@@ -327,6 +386,32 @@ UEdGraphPin* UEdGraphNode_Reference::GetDependencyPin()
 UEdGraphPin* UEdGraphNode_Reference::GetReferencerPin()
 {
 	return ReferencerPin;
+}
+
+void UEdGraphNode_Reference::UpdatePath()
+{
+	if (!IsCollapsed() && Identifiers.Num() == 1)
+	{
+		UE::Core::FVersePath VersePath;
+
+		if (bIsPackage && CachedAssetData.IsValid() && GetReferenceViewerGraph()->IsShowingContentVersePath())
+		{
+			VersePath = CachedAssetData.GetVersePath();
+		}
+
+		if (VersePath.IsValid())
+		{
+			NodeComment = MoveTemp(VersePath).ToString();
+		}
+		else
+		{
+			NodeComment = Identifiers[0].PackageName.ToString();
+		}
+	}
+	else
+	{
+		NodeComment.Reset();
+	}
 }
 
 void UEdGraphNode_Reference::CacheAssetData(const FAssetData& AssetData)
@@ -371,7 +456,7 @@ void UEdGraphNode_Reference::CacheAssetData(const FAssetData& AssetData)
 
 }
 
-FAssetData UEdGraphNode_Reference::GetAssetData() const
+const FAssetData& UEdGraphNode_Reference::GetAssetData() const
 {
 	return CachedAssetData;
 }

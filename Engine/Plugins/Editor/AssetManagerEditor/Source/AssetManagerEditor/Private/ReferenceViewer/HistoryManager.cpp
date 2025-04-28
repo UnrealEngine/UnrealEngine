@@ -2,7 +2,6 @@
 
 #include "HistoryManager.h"
 #include "AssetRegistry/AssetIdentifier.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 
 #define LOCTEXT_NAMESPACE "ReferenceViewer"
 
@@ -115,64 +114,22 @@ bool FReferenceViewerHistoryManager::CanGoBack() const
 	return HistoryData.Num() > 0 && CurrentHistoryIndex > 0;
 }
 
-FText FReferenceViewerHistoryManager::GetBackDesc() const
+const FReferenceViewerHistoryData* FReferenceViewerHistoryManager::GetBackHistoryData() const
 {
 	if ( CanGoBack() )
 	{
-		return HistoryData[CurrentHistoryIndex - 1].HistoryDesc;
+		return &HistoryData[CurrentHistoryIndex - 1];
 	}
-	return FText::GetEmpty();
+	return nullptr;
 }
 
-FText FReferenceViewerHistoryManager::GetForwardDesc() const
+const FReferenceViewerHistoryData* FReferenceViewerHistoryManager::GetForwardHistoryData() const
 {
 	if ( CanGoForward() )
 	{
-		return HistoryData[CurrentHistoryIndex + 1].HistoryDesc;
+		return &HistoryData[CurrentHistoryIndex + 1];
 	}
-	return FText::GetEmpty();
-}
-
-void FReferenceViewerHistoryManager::GetAvailableHistoryMenuItems(bool bGetPrior, FMenuBuilder& MenuBuilder)
-{
-	const FText HistoryHeadingString = (bGetPrior)? LOCTEXT("BackHistory", "Back History") : LOCTEXT("NextHistory", "Next History");
-	MenuBuilder.BeginSection("HistoryBackNext", HistoryHeadingString);
-	{
-		if (HistoryData.Num() > 1)
-		{
-			// if there is at least 2 history items...
-
-			// Start index is the first snapshot we should make a menu item out of
-			int32 StartIndex = 0;
-			// EndIndex is the last snapshot we should make a menu item out of
-			int32 EndIndex = CurrentHistoryIndex;
-
-			if (!bGetPrior)
-			{
-				// Need to return only items on or after the current history index
-				StartIndex = CurrentHistoryIndex;
-				EndIndex = HistoryData.Num() - 1;
-			}
-
-			// Check to make sure the start and end indices are within the bounds of the history list
-			if (StartIndex < HistoryData.Num() && EndIndex != -1)
-			{
-				// Get all menu items between and including the start index and end index
-				for (int32 HistoryIdx = StartIndex; HistoryIdx <= EndIndex; ++HistoryIdx)
-				{
-					MenuBuilder.AddMenuEntry(
-						HistoryData[HistoryIdx].HistoryDesc,
-						FText(),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateRaw( this, &FReferenceViewerHistoryManager::ExecuteJumpToHistory, HistoryIdx )
-							)
-						);
-				}
-			}
-		}
-	}
-	MenuBuilder.EndSection();
+	return nullptr;
 }
 
 void FReferenceViewerHistoryManager::ApplyCurrentHistoryData()

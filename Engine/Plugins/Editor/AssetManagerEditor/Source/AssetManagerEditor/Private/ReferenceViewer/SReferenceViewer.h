@@ -9,6 +9,7 @@
 #include "ReferenceViewer/ReferenceViewerSettings.h"
 
 class ICollectionContainer;
+class IPlugin;
 class FUICommandList;
 class SComboButton;
 class SReferenceViewerFilterBar;
@@ -103,6 +104,12 @@ private:
 	/** Gets the text to be displayed in the address bar */
 	FText GetAddressBarText() const;
 
+	/** Gets the summary text to be displayed for multiple FAssetIdentifiers */
+	FText GetIdentifierSummaryText(const TArray<FAssetIdentifier>& Identifiers) const;
+
+	/** Gets the text to be displayed for a FAssetIdentifier */
+	FText GetIdentifierText(const FAssetIdentifier& Identifier) const;
+
 	/** Gets the text to be displayed for warning/status updates */
 	FText GetStatusText() const;
 	
@@ -141,7 +148,7 @@ private:
 
 	void OnEnablePluginFilterChanged(ECheckBoxState NewState);
 	ECheckBoxState IsEnablePluginFilterChecked() const;
-	void PluginFilterAddMenuEntry(FMenuBuilder& MenuBuilder, const FName& PluginName);
+	void PluginFilterAddMenuEntry(FMenuBuilder& MenuBuilder, const FName& PluginName, const FText& Label, const FText& ToolTip);
 	TSharedRef<SWidget> BuildPluginFilterMenu();
 	FText GetPluginComboButtonText() const;
 
@@ -200,7 +207,6 @@ private:
 	bool CanResolveReferencingProperties() const;
 
 	/** Find Path */
-	void OnFindPathAssetSelected();
 	TSharedRef<SWidget> GenerateFindPathAssetPickerMenu();
 	void OnFindPathAssetSelected( const FAssetData& AssetData );
 	void OnFindPathAssetEnterPressed( const TArray<FAssetData>& AssetData );
@@ -213,8 +219,13 @@ private:
 
 	void ReCenterGraphOnNodes(const TSet<UObject*>& Nodes);
 
-	FString GetReferencedObjectsList() const;
-	FString GetReferencingObjectsList() const;
+	enum class EObjectsListType
+	{
+		Referenced,
+		Referencing,
+	};
+
+	FString GetObjectsList(EObjectsListType ObjectsListType) const;
 
 	UObject* GetObjectFromSingleSelectedNode() const;
 	void GetPackageNamesFromSelectedNodes(TSet<FName>& OutNames) const;
@@ -225,6 +236,8 @@ private:
 
 	void OnAssetRegistryChanged(const FAssetData& AssetData);
 	void OnInitialAssetRegistrySearchComplete();
+	void OnPluginEdited(IPlugin& InPlugin);
+
 	EActiveTimerReturnType TriggerZoomToFit(double InCurrentTime, float InDeltaTime);
 private:
 
@@ -285,6 +298,9 @@ private:
 	bool bDirtyResults;
 	/** Whether to visually show to the user the option of "Compact Mode" */
 	bool bShowCompactMode;
+
+	/** Whether to show Verse paths */
+	bool bShowingContentVersePath;
 
 	/** A recursion check so as to avoid the rebuild of the graph if we are currently rebuilding the filters */
 	bool bRebuildingFilters;
