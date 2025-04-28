@@ -124,6 +124,9 @@ private:
 
 	PROPERTYANIMATORCORE_API void* GetConverterRulePtr(const UScriptStruct* InStruct);
 
+	void CheckEditConditions();
+	void CheckEditMagnitude();
+	void CheckEditTimeOffset();
 	void CheckEditMode();
 	void CheckEditConverterRule();
 	void CheckEditResolver();
@@ -154,33 +157,37 @@ private:
 	UPROPERTY(Transient)
 	bool bEditMagnitude = true;
 
-	/** Magnitude of the effect on this property */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(ClampMin="0.0", ClampMax="1.0", HideEditConditionToggle, EditCondition="bEditMagnitude", EditConditionHides, AllowPrivateAccess="true"))
-	float Magnitude = 1.f;
-
-	/** Time offset to evaluate this property */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Units=Seconds, HideEditConditionToggle, EditCondition="bEditMagnitude", EditConditionHides, AllowPrivateAccess="true"))
-	double TimeOffset = 0;
+	/** Edit condition for TimeOffset */
+	UPROPERTY(Transient)
+	bool bEditTimeOffset = true;
 
 	/** Edit condition for modes */
 	UPROPERTY(Transient)
 	bool bEditMode = true;
 
-	/** Current mode used for this property */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(HideEditConditionToggle, EditCondition="bEditMode", EditConditionHides, AllowPrivateAccess="true"))
-	EPropertyAnimatorCoreMode Mode = EPropertyAnimatorCoreMode::Absolute;
-
 	/** Edit condition for converter rule */
 	UPROPERTY(Transient)
 	bool bEditConverterRule = false;
 
-	/** If a converter is used, rules may be used to convert the property */
-	UPROPERTY(EditInstanceOnly, Category="Animator", NoClear, meta=(HideEditConditionToggle, EditCondition="bEditConverterRule", EditConditionHides, AllowPrivateAccess="true"))
-	TInstancedStruct<FPropertyAnimatorCoreConverterRuleBase> ConverterRule;
-
 	/** Edit condition for property resolver */
 	UPROPERTY(Transient)
 	bool bEditResolver = true;
+
+	/** Magnitude of the effect on this property */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(ClampMin="0.0", ClampMax="1.0", HideEditConditionToggle, EditCondition="bEditMagnitude", EditConditionHides, AllowPrivateAccess="true"))
+	float Magnitude = 1.f;
+
+	/** Time offset to evaluate this property */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(Units=Seconds, HideEditConditionToggle, EditCondition="bEditTimeOffset", EditConditionHides, AllowPrivateAccess="true"))
+	double TimeOffset = 0;
+
+	/** Current mode used for this property */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator", meta=(HideEditConditionToggle, EditCondition="bEditMode", EditConditionHides, AllowPrivateAccess="true"))
+	EPropertyAnimatorCoreMode Mode = EPropertyAnimatorCoreMode::Absolute;
+
+	/** If a converter is used, rules may be used to convert the property */
+	UPROPERTY(EditInstanceOnly, Category="Animator", NoClear, meta=(HideEditConditionToggle, EditCondition="bEditConverterRule", EditConditionHides, AllowPrivateAccess="true"))
+	TInstancedStruct<FPropertyAnimatorCoreConverterRuleBase> ConverterRule;
 
 	/** Custom resolver for the property */
 	UPROPERTY(VisibleInstanceOnly, NoClear, Export, Instanced, DisplayName="Range", Category="Animator", meta=(EditCondition="bEditResolver", EditConditionHides, HideEditConditionToggle, AllowPrivateAccess="true"))

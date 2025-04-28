@@ -122,9 +122,7 @@ void UPropertyAnimatorCoreContext::PostLoad()
 {
 	Super::PostLoad();
 
-	CheckEditMode();
-	CheckEditConverterRule();
-	CheckEditResolver();
+	CheckEditConditions();
 
 	if (UPropertyAnimatorCoreResolver* PropertyResolver = AnimatedProperty.GetPropertyResolver())
 	{
@@ -276,8 +274,6 @@ bool UPropertyAnimatorCoreContext::ExportPreset(const UPropertyAnimatorCorePrese
 
 void UPropertyAnimatorCoreContext::OnAnimatedPropertyLinked()
 {
-	bEditMagnitude = AnimatedProperty.IsResolved();
-
 	if (const UPropertyAnimatorCoreResolver* PropertyResolver = AnimatedProperty.GetPropertyResolver())
 	{
 		if (!PropertyResolver->GetClass()->HasAnyClassFlags(CLASS_Abstract | CLASS_Transient))
@@ -336,9 +332,7 @@ bool UPropertyAnimatorCoreContext::ResolvePropertyOwner(AActor* InNewOwner)
 void UPropertyAnimatorCoreContext::ConstructInternal(const FPropertyAnimatorCoreData& InProperty)
 {
 	AnimatedProperty = InProperty;
-	CheckEditMode();
-	CheckEditConverterRule();
-	CheckEditResolver();
+	CheckEditConditions();
 	SetMode(EPropertyAnimatorCoreMode::Additive);
 	OnAnimatedPropertyLinked();
 }
@@ -388,6 +382,27 @@ void* UPropertyAnimatorCoreContext::GetConverterRulePtr(const UScriptStruct* InS
 	}
 
 	return nullptr;
+}
+
+void UPropertyAnimatorCoreContext::CheckEditConditions()
+{
+	CheckEditMagnitude();
+	CheckEditTimeOffset();
+	CheckEditMode();
+	CheckEditConverterRule();
+	CheckEditResolver();
+}
+
+void UPropertyAnimatorCoreContext::CheckEditMagnitude()
+{
+	bEditMagnitude = AnimatedProperty.IsA<FNumericProperty>()
+		|| AnimatedProperty.HasA<FNumericProperty>()
+		|| AnimatedProperty.IsA<FBoolProperty>();
+}
+
+void UPropertyAnimatorCoreContext::CheckEditTimeOffset()
+{
+	bEditTimeOffset = bEditMagnitude;	
 }
 
 void UPropertyAnimatorCoreContext::Restore()
