@@ -30,6 +30,7 @@ public class NDIMediaEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 		new string[] {
+				"AssetDefinition",
 				"Projects",
 			});
 	}
