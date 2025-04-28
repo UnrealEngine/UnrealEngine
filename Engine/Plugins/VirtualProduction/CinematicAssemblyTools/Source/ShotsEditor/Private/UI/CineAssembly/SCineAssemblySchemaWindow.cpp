@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
 #include "CineAssemblyNamingTokens.h"
+#include "CineAssemblySchemaFactory.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
@@ -13,6 +14,7 @@
 #include "PropertyEditorModule.h"
 #include "ShotsEditorStyle.h"
 #include "Styling/StyleColors.h"
+#include "UObject/Package.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
@@ -28,6 +30,16 @@ namespace UE::CineAssemblyTools::Private
 {
 	auto SortTreeItems = [](const TSharedPtr<FSchemaTreeItem>& A, const TSharedPtr<FSchemaTreeItem>& B) { return A->Path < B->Path; };
 };
+
+void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, const FString& InCreateAssetPath)
+{
+	// Create a new transient CineAssemblySchema to configure in the UI.
+	// If the configuration is successful, this will turn into the persistent object created by the factory.
+	SchemaToConfigure = NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient);
+	CreateAssetPath = InCreateAssetPath;
+
+	Construct(InArgs, SchemaToConfigure, ESchemaConfigMode::CreateNew);
+}
 
 void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssemblySchema* InSchema, ESchemaConfigMode InConfigMode)
 {
@@ -1102,14 +1114,14 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 
 FReply SCineAssemblySchemaWindow::OnCreateAssetClicked()
 {
-	bShouldCreateNewAsset = true;
+	UCineAssemblySchemaFactory::CreateConfiguredSchema(SchemaToConfigure, CreateAssetPath);
+
 	RequestDestroyWindow();
 	return FReply::Handled();
 }
 
 FReply SCineAssemblySchemaWindow::OnCancelClicked()
 {
-	bShouldCreateNewAsset = false;
 	RequestDestroyWindow();
 	return FReply::Handled();
 }

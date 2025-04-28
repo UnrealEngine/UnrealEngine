@@ -3,19 +3,18 @@
 #include "CineAssemblySchemaFactory.h"
 
 #include "AssetToolsModule.h"
+#include "CineAssemblySchema.h"
+#include "ContentBrowserModule.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Interfaces/IMainFrameModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Modules/ModuleManager.h"
 #include "UI/CineAssembly/SCineAssemblySchemaWindow.h"
-#include "UObject/Package.h"
 
 UCineAssemblySchemaFactory::UCineAssemblySchemaFactory()
 {
 	SupportedClass = UCineAssemblySchema::StaticClass();
 	bCreateNew = true;
 	bEditAfterNew = true;
-
-	SchemaToConfigure = nullptr;
 }
 
 bool UCineAssemblySchemaFactory::CanCreateNew() const
@@ -23,53 +22,56 @@ bool UCineAssemblySchemaFactory::CanCreateNew() const
 	return true;
 }
 
-UObject* UCineAssemblySchemaFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
-{
-	if (SchemaToConfigure)
-	{
-		// If the user configured a name for the schema, use that as the name for the new asset. Otherwise, use the input default name
-		const FString NewSchemaName = SchemaToConfigure->SchemaName.IsEmpty() ? Name.ToString() : SchemaToConfigure->SchemaName;
-
-		// Update the name, outer package, and flags of the configuration asset to no longer be transient
-		SchemaToConfigure->Rename(*NewSchemaName, InParent);
-		SchemaToConfigure->SetFlags(Flags);
-		SchemaToConfigure->ClearFlags(RF_Transient);
-
-		// Unregister the temporary default name that we registered earlier for this schema instance
-		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.UnregisterDefaultAssetNameForClass(UCineAssemblySchema::StaticClass());
-	}
-
-	return SchemaToConfigure;
-}
-
 bool UCineAssemblySchemaFactory::ConfigureProperties()
 {
-	// Create a new transient CineAssembly to configure in the UI.
-	// If the configuration is successful, this will turn into the persistent object created by this factory.
-	SchemaToConfigure = NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient);
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+	const FString CurrentPath = ContentBrowser.GetCurrentPath().GetInternalPathString();
 
-	// Spawn a new window to configure the properties of the asset being created
-	IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-	TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
+	TSharedRef<SCineAssemblySchemaWindow> CineAssemblySchemaWindow = SNew(SCineAssemblySchemaWindow, CurrentPath);
+	FSlateApplication::Get().AddWindow(CineAssemblySchemaWindow);
 
-	TSharedRef<SCineAssemblySchemaWindow> CineAssemblySchemaWindow = SNew(SCineAssemblySchemaWindow, SchemaToConfigure, ESchemaConfigMode::CreateNew);
-	FSlateApplication::Get().AddModalWindow(CineAssemblySchemaWindow, ParentWindow);
+	return false;
+}
 
-	if (CineAssemblySchemaWindow->ShouldCreateNewAsset() == false)
+UObject* UCineAssemblySchemaFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	UCineAssemblySchema* NewSchema = NewObject<UCineAssemblySchema>(InParent, Name, Flags);
+	return NewSchema;
+}
+
+void UCineAssemblySchemaFactory::CreateConfiguredSchema(UCineAssemblySchema* ConfiguredSchema, const FString& CreateAssetPath)
+{
+	// The intended use of this function is to take a pre-configured, transient assembly, create a valid package for it, and initialize it.
+	if (ConfiguredSchema->GetPackage() != GetTransientPackage())
 	{
-		return false;
+		return;
 	}
 
-	// One of the properties configured by the user in the schema window is the schema name.
-	// We want the actual asset name to match the value of this property, and we don't want the user to have to retype it.
-	// This workaround allows us to temporarily set a default name for the schema asset. 
-	// After FactoryCreateNew() is finished, we will unregister this default name override. 
-	if (!SchemaToConfigure->SchemaName.IsEmpty())
+	// If the assembly name is empty, assign it a valid default name
+	if (ConfiguredSchema->SchemaName.IsEmpty())
 	{
-		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterDefaultAssetNameForClass(UCineAssemblySchema::StaticClass(), SchemaToConfigure->SchemaName);
+		ConfiguredSchema->SchemaName = TEXT("NewCineAssemblySchema");
 	}
 
-	return true;
+	const FString DesiredPackageName = CreateAssetPath / ConfiguredSchema->SchemaName;
+	const FString DesiredSuffix = TEXT("");
+
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+	FString UniquePackageName;
+	FString UniqueAssetName;
+	AssetTools.CreateUniqueAssetName(DesiredPackageName, DesiredSuffix, UniquePackageName, UniqueAssetName);
+
+	// The input schema object was created in the transient package while its properties were configured.
+	// Now, we can create a real package for it, rename it, and update its object flags.
+	UPackage* Package = CreatePackage(*UniquePackageName);
+	ConfiguredSchema->Rename(*UniqueAssetName, Package);
+
+	const EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional;
+	ConfiguredSchema->SetFlags(Flags);
+	ConfiguredSchema->ClearFlags(RF_Transient);
+
+	// Refresh the content browser to make any new assets and folders are immediately visible
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+	ContentBrowser.SetSelectedPaths({ CreateAssetPath }, true);
 }

@@ -98,9 +98,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UCineAssemblySchema* InSchema, ESchemaConfigMode InConfigMode);
-
-	/** Whether a new asset should be created after closing this window */
-	bool ShouldCreateNewAsset() { return bShouldCreateNewAsset; }
+	void Construct(const FArguments& InArgs, const FString& InCreateAssetPath);
 
 private:
 	/** Creates the panel that displays the tab menu */
@@ -224,14 +222,14 @@ private:
 	/** Switcher that controls which tab widget in the Asset Tab is currently visible */
 	TSharedPtr<SWidgetSwitcher> AssetTabSwitcher;
 
-	/** Whether a new asset should be created after closing this window */
-	bool bShouldCreateNewAsset = false;
-
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the factory */
 	UCineAssemblySchema* SchemaToConfigure = nullptr;
 
 	/** Mode that configures the UI based on the intended user interactions with the Cine Assembly schema asset */
 	ESchemaConfigMode Mode = ESchemaConfigMode::CreateNew;
+
+	/** The root path where the configured schema will be created */
+	FString CreateAssetPath;
 
 	/** Whether the schema asset being configured needs to be renamed */
 	bool bPendingRename = false;

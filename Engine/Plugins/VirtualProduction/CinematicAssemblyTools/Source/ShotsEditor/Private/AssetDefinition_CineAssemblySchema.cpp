@@ -4,8 +4,6 @@
 
 #include "CineAssemblySchema.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Interfaces/IMainFrameModule.h"
-#include "Modules/ModuleManager.h"
 #include "UI/CineAssembly/SCineAssemblySchemaWindow.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
@@ -62,11 +60,8 @@ EAssetCommandResult UAssetDefinition_CineAssemblySchema::OpenAssets(const FAsset
 		const FAssetData& SchemaAssetData = OpenArgs.Assets[0];
 		if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(SchemaAssetData.GetAsset()))
 		{
-			IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-			TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
-
 			TSharedRef<SCineAssemblySchemaWindow> CineAssemblySchemaWindow = SNew(SCineAssemblySchemaWindow, Cast<UCineAssemblySchema>(CineAssemblySchema), ESchemaConfigMode::Edit);
-			FSlateApplication::Get().AddModalWindow(CineAssemblySchemaWindow, ParentWindow);
+			FSlateApplication::Get().AddWindow(CineAssemblySchemaWindow);
 		}
 	}
 

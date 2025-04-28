@@ -3,9 +3,10 @@
 #pragma once
 
 #include "Factories/Factory.h"
-#include "CineAssemblySchema.h"
 
 #include "CineAssemblySchemaFactory.generated.h"
+
+class UCineAssemblySchema;
 
 /**
  * Factory class used to create new UCineAssemblySchema objects
@@ -16,6 +17,10 @@ class UCineAssemblySchemaFactory : public UFactory
 {
 	GENERATED_BODY()
 
+public:
+	/** Takes a pre-configured, transient schema, creates a valid package for it, and initializes it */
+	static void CreateConfiguredSchema(UCineAssemblySchema* ConfiguredSchema, const FString& CreateAssetPath);
+
 protected:
 	UCineAssemblySchemaFactory();
 
@@ -24,8 +29,4 @@ protected:
 	virtual bool CanCreateNew() const override;
 	virtual bool ConfigureProperties() override;
 	// End UFactory Interface
-
-private:
-	/** The schema object that will be created by this factory and configured by the user */
-	UCineAssemblySchema* SchemaToConfigure;
 };
