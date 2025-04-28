@@ -593,6 +593,50 @@ private:
 };
 
 
+UENUM(BlueprintType)
+enum class EDataflowMeshSplitIslandsMethod : uint8
+{
+	NoSplit,
+	ByMeshTopology,
+	ByVertexOverlap
+};
+
+
+/**
+ *
+ * Split a mesh into a connected islands
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSplitMeshIslandsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSplitMeshIslandsDataflowNode, "SplitMeshIslands", "Mesh|Utilities", "")
+
+public:
+
+	FSplitMeshIslandsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	/** Mesh input */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDynamicMesh> Mesh;
+
+	/** Meshes output */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<TObjectPtr<UDynamicMesh>> Meshes;
+
+	/** Whether to consider coincident vertices as connected even if the topology does not connect them */
+	UPROPERTY(EditAnywhere, Category = "General");
+	EDataflowMeshSplitIslandsMethod SplitMethod = EDataflowMeshSplitIslandsMethod::ByMeshTopology;
+
+	/** Vertices closer than this distance are considered to be overlapping */
+	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = 0.0, EditCondition = "SplitMethod == EDataflowMeshSplitIslandsMethod::ByVertexOverlap"));
+	float ConnectVerticesThreshold = 0.001;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 
 /**
  *

@@ -55,6 +55,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeDataflowMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDuplicateMeshUVChannelNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSplitDataflowMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSplitMeshIslandsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshCopyToPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshDataDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyMeshProcessorToMeshDataflowNode);
@@ -475,6 +476,55 @@ void FMakeDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 		SetValue(Context, NewMesh, &Mesh);
 	}
 }
+
+FSplitMeshIslandsDataflowNode::FSplitMeshIslandsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterOutputConnection(&Meshes);
+}
+
+void FSplitMeshIslandsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Meshes))
+	{
+		TArray<TObjectPtr<UDynamicMesh>> OutMeshes;
+		if (const TObjectPtr<UDynamicMesh> InMesh = GetValue(Context, &Mesh))
+		{
+			if (SplitMethod == EDataflowMeshSplitIslandsMethod::NoSplit)
+			{
+				OutMeshes.Add(InMesh);
+			}
+			else
+			{
+				InMesh->ProcessMesh([&OutMeshes, this](const FDynamicMesh3& ToSplit)
+				{
+					TArray<FDynamicMesh3> SplitMeshes;
+					FVertexConnectedComponents Components(ToSplit.MaxVertexID());
+					Components.ConnectTriangles(ToSplit);
+					if (SplitMethod == EDataflowMeshSplitIslandsMethod::ByVertexOverlap)
+					{
+						Components.ConnectCloseVertices(ToSplit, ConnectVerticesThreshold, 2);
+					}
+					FDynamicMeshEditor::SplitMesh(&ToSplit, SplitMeshes, [&Components, &ToSplit](int32 TID)
+					{
+						return Components.GetComponent(ToSplit.GetTriangle(TID).A);
+					});
+					OutMeshes.SetNum(SplitMeshes.Num());
+					for (int32 Idx = 0; Idx < SplitMeshes.Num(); ++Idx)
+					{
+						OutMeshes[Idx] = NewObject<UDynamicMesh>();
+						OutMeshes[Idx]->SetMesh(MoveTemp(SplitMeshes[Idx]));
+					}
+				});
+			}
+		}
+		SetValue(Context, OutMeshes, &Meshes);
+	}
+}
+
 
 FSplitDataflowMeshDataflowNode::FSplitDataflowMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
