@@ -466,7 +466,7 @@ class UParticleModuleTypeDataGpu : public UParticleModuleTypeDataBase
 	UPROPERTY()
 	struct FGPUSpriteResourceData ResourceData;
 
-	/** TEMP: How much to stretch sprites based on camera motion blur. */
+	/** How much to stretch sprites based on camera motion blur. */
 	UPROPERTY(EditAnywhere, Category=ParticleModuleTypeDataGpu)
 	float CameraMotionBlurAmount;
 
