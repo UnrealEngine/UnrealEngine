@@ -18,6 +18,10 @@ class UMassCompositeProcessor;
 struct FMassDebugger;
 struct FMassEntityQuery;
 struct FMassEntityManager;
+namespace UE::Mass
+{
+	struct FQueryExecutor;
+}
 
 enum class EProcessorCompletionStatus : uint8
 {
@@ -192,7 +196,12 @@ protected:
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager);
 
 	UE_API virtual void PostInitProperties() override;
-	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) PURE_VIRTUAL(UMassProcessor::Execute);
+
+	/**
+	 * Called during the processing phase to which this processor is registered.
+	 * Default implementation requires that AutoExecuteQuery is populated with a QueryExecutor.
+	 */
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
 
 protected:
 	/** Configures when this given processor can be executed in relation to other processors and processing groups, within its processing phase. */
@@ -277,6 +286,9 @@ protected:
 
 	/** A query representing elements this processor is accessing in Execute function outside of query execution */
 	FMassSubsystemRequirements ProcessorRequirements;
+
+	/** A QueryExecutor that can optionally be run in lieu of overriding the Execute function. */
+	TSharedPtr<UE::Mass::FQueryExecutor> AutoExecuteQuery;
 
 private:
 	/** Stores processor's queries registered via RegisterQuery. 

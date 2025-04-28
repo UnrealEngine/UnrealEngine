@@ -8,6 +8,7 @@
 #include "MassCommandBuffer.h"
 #include "MassExecutionContext.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "MassQueryExecutor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassProcessor)
 
@@ -195,9 +196,16 @@ void UMassProcessor::InitializeInternal(UObject&, const TSharedRef<FMassEntityMa
 
 void UMassProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&)
 {
-	UE_CVLOG_UELOG(OwnedQueries.Num(), this, LogMass, Warning
-		, TEXT("%s has entity queries registered. Make sure to override ConfigureQueries to configure the queries, and do not call the Super implementation")
-		, *GetProcessorName());
+	if (AutoExecuteQuery.IsValid())
+	{
+		AutoExecuteQuery->ConfigureQuery(ProcessorRequirements);
+	}
+	else
+	{
+		UE_CVLOG_UELOG(OwnedQueries.Num(), this, LogMass, Warning
+			, TEXT("%s has entity queries registered. Make sure to override ConfigureQueries to configure the queries, and do not call the Super implementation")
+			, *GetProcessorName());
+	}
 }
 
 void UMassProcessor::SetShouldAutoRegisterWithGlobalList(const bool bAutoRegister)
@@ -286,6 +294,19 @@ void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecuti
 		{
 			MakeInactive();
 		}
+	}
+}
+
+void UMassProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	if (AutoExecuteQuery.IsValid())
+	{
+		AutoExecuteQuery->CallExecute(Context);
+	}
+	else
+	{
+		static constexpr TCHAR MessageFormat[] = TEXT("UMassProcessor::Execute should never be called without an AutoExecuteQuery set. Override the function or populate AutoExecuteQuery. Processor name: %s");
+		checkf(false, MessageFormat, *GetProcessorName());
 	}
 }
 

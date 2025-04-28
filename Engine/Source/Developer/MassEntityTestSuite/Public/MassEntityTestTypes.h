@@ -327,6 +327,39 @@ public:
 	static UE_API int StaticCounter;
 };
 
+UCLASS()
+class UMassTestProcessorAutoExecuteQuery : public UMassProcessor
+{
+	GENERATED_BODY()
+public:
+	UMassTestProcessorAutoExecuteQuery();
+	void SetAutoExecuteQuery(TSharedPtr<UE::Mass::FQueryExecutor> InAutoExecuteQuery)
+	{
+		AutoExecuteQuery = InAutoExecuteQuery;
+	}
+	FMassEntityQuery EntityQuery{ *this };
+};
+
+UCLASS()
+class UMassTestProcessorAutoExecuteQueryComparison : public UMassTestProcessorBase
+{
+	GENERATED_BODY()
+public:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	FMassEntityQuery EntityQuery{ *this };
+};
+
+UCLASS()
+class UMassTestProcessorAutoExecuteQueryComparison_Parallel : public UMassTestProcessorBase
+{
+	GENERATED_BODY()
+public:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	FMassEntityQuery EntityQuery{ *this };
+};
+
 struct FExecutionTestBase : FAITestBase
 {
 	TSharedPtr<FMassEntityManager> EntityManager;

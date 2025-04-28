@@ -118,6 +118,11 @@ void UMassTestProcessor_FloatsInts::ConfigureQueries(const TSharedRef<FMassEntit
 	 ExecutionFlags = int32(EProcessorExecutionFlags::All);
  }
 
+ UMassTestProcessorAutoExecuteQuery::UMassTestProcessorAutoExecuteQuery()
+ {
+	 bAutoRegisterWithProcessingPhases = false;
+ }
+
 //----------------------------------------------------------------------//
 // UMassTestWorldSubsystem
 //----------------------------------------------------------------------//
