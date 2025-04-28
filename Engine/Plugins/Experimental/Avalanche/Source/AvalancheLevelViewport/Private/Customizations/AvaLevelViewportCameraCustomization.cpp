@@ -42,6 +42,11 @@ void FAvaLevelViewportCameraCustomization::Unregister()
 {
 	using namespace UE::AvalancheLevelViewport::Private;
 
+	if (!UObjectInitialized())
+	{
+		return;
+	}
+
 	UToolMenus* ToolMenus = UToolMenus::Get();
 
 	UToolMenu* Menu = ToolMenus->ExtendMenu(ToolbarMenuName);
