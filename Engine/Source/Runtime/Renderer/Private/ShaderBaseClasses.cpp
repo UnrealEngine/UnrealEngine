@@ -10,9 +10,6 @@
 #include "RendererModule.h"
 #include "ScenePrivate.h"
 #include "ParameterCollection.h"
-#include "VT/VirtualTextureTest.h"
-#include "VT/VirtualTextureSpace.h"
-#include "VT/VirtualTextureSystem.h"
 
 IMPLEMENT_TYPE_LAYOUT(FMaterialShader);
 IMPLEMENT_TYPE_LAYOUT(FMeshMaterialShader);
