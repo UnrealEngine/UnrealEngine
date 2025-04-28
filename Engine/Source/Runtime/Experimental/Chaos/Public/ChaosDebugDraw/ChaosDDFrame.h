@@ -45,10 +45,16 @@ namespace ChaosDD::Private
 				Commands.Reserve(InCommandQueueLength);
 				LatentCommands.Reserve(InCommandQueueLength);
 			}
+			BuildName();
 		}
 
 		virtual ~FChaosDDFrame()
 		{
+		}
+
+		const FString& GetName() const
+		{
+			return Name;
 		}
 
 		FChaosDDTimelinePtr GetTimeline() const
@@ -235,7 +241,11 @@ namespace ChaosDD::Private
 			, Commands(MoveTemp(Other.Commands))
 			, LatentCommands(MoveTemp(Other.LatentCommands))
 		{
+			BuildName();
 		}
+
+		// Implemented in ChaosDDTimeline.h
+		void BuildName();
 
 		FChaosDDTimelineWeakPtr Timeline;
 		int64 FrameIndex;
@@ -244,6 +254,8 @@ namespace ChaosDD::Private
 		FSphere3d DrawRegion;
 		int32 CommandBudget;
 		int32 CommandCost;
+
+		FString Name;
 
 		// Debug draw commands
 		TArray<FChaosDDCommand> Commands;

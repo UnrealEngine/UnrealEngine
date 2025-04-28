@@ -116,6 +116,21 @@ namespace ChaosDD::Private
 		int32 CommandQueueLength;
 		FCriticalSection FramesCS;
 	};
+
+
+	// Here to avoid circular dependency with ChaosDDFrame.h
+	inline void FChaosDDFrame::BuildName()
+	{
+		if (FChaosDDTimelinePtr PinnedTimeline = GetTimeline())
+		{
+			Name = FString::Format(TEXT("{0}: {1}"), { PinnedTimeline->GetName(), GetFrameIndex() });
+		}
+		else
+		{
+			Name = FString::Format(TEXT("<Global>: {0}"), { GetFrameIndex()});
+		}
+	}
+
 }
 
 #endif
