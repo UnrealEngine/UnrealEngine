@@ -65,6 +65,12 @@ private:
 
 		/** Components that have been temporarily flagged as RF_NonPIEDuplicateTransient. This enables them to be copied to the PIE world when they typically would not. */
 		TArray<TWeakObjectPtr<UActorComponent>> TemporarilyNonTransientComponents;
+
+		/** The actor that the viewport is locked to (also referred to as the pilot camera). Nullptr if no actor lock is active. */
+		TWeakObjectPtr<AActor> ViewportActorLock = nullptr;
+
+		/** If the viewport is locked to an actor (see ViewportLockActor), this is the specific camera component that it is locked to. May be nullptr if the viewport is locked to a non-camera actor (like a light). */
+		UCameraComponent* ViewportActorLockCameraComponent = nullptr;
 	};
 	
 	/**
