@@ -581,9 +581,14 @@ public:
 		NetBlobManager.ProcessOOBNetObjectAttachmentSendQueue(ConnectionsPendingPostTickDispatchSend);
 	}
 
-	void PostTickDispatch()
+	void PreReceiveUpdate()
 	{
-		ReplicationSystemInternal.GetReplicationBridge()->OnPostTickDispatch();
+		ReplicationSystemInternal.GetReplicationBridge()->PreReceiveUpdate();
+	}
+
+	void PostReceiveUpdate()
+	{
+		ReplicationSystemInternal.GetReplicationBridge()->PostReceiveUpdate();
 	}
 
 	void ResetNetObjectAttachmentSendQueue()
@@ -832,124 +837,117 @@ const UE::Net::Private::FReplicationSystemInternal* UReplicationSystem::GetRepli
 	return &Impl->ReplicationSystemInternal;
 }
 
-void UReplicationSystem::PreSendUpdate(const FSendUpdateParams& Params)
+void UReplicationSystem::NetUpdate(float DeltaSeconds)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationSystem_PreSendUpdate);
-
-	ensureMsgf(Impl->CurrentSendPass == EReplicationSystemSendPass::Invalid, TEXT("PostSendUpdate was not called after the last PreSendUpdate."));
-	Impl->CurrentSendPass = Params.SendPass;
+	IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationSystem_NetUpdate);
 
 	FReplicationSystemInternal& InternalSys = Impl->ReplicationSystemInternal;
 
-	// Most systems are only updated during the normal TickFlush
-	if (Impl->CurrentSendPass ==  EReplicationSystemSendPass::TickFlush)
+	ElapsedTime += DeltaSeconds;
+
+	ensureMsgf(Impl->CurrentSendPass == EReplicationSystemSendPass::Invalid, TEXT("PostSendUpdate was not called after the last Tick."));
+	Impl->CurrentSendPass = EReplicationSystemSendPass::TickFlush;
+
+	// $IRIS TODO. There may be some throttling of connections to tick that we should take into account.
+	const FNetBitArrayView& ReplicatingConnections = MakeNetBitArrayView(Impl->ReplicationSystemInternal.GetConnections().GetValidConnections());
+
+	#if UE_NET_IRIS_CSV_STATS
 	{
-		ElapsedTime += Params.DeltaSeconds;
-
-		// $IRIS TODO. There may be some throttling of connections to tick that we should take into account.
-		const FNetBitArrayView& ReplicatingConnections = MakeNetBitArrayView(Impl->ReplicationSystemInternal.GetConnections().GetValidConnections());
-
-#if UE_NET_IRIS_CSV_STATS
-		{
-			FNetSendStats& SendStats = InternalSys.GetSendStats();
-			SendStats.Reset();
-			SendStats.SetNumberOfReplicatingConnections(ReplicatingConnections.CountSetBits());
-		}
-#endif
-		InternalSys.GetAccumulatedReplicationStats().Accumulate(InternalSys.GetTickReplicationStats());
-		InternalSys.GetTickReplicationStats() = {};
+		FNetSendStats& SendStats = InternalSys.GetSendStats();
+		SendStats.Reset();
+		SendStats.SetNumberOfReplicatingConnections(ReplicatingConnections.CountSetBits());
+	}
+	#endif
+	InternalSys.GetAccumulatedReplicationStats().Accumulate(InternalSys.GetTickReplicationStats());
+	InternalSys.GetTickReplicationStats() = {};
 	
-		// Force a integrity check of all replicated instances
-		if (bDoCollectGarbage || ReplicationSystemCVars::bForcePruneBeforeUpdate)
+	// Force a integrity check of all replicated instances
+	if (bDoCollectGarbage || ReplicationSystemCVars::bForcePruneBeforeUpdate)
+	{
+		CollectGarbage();
+	}
+
+	// DataStream presend update, this is similar to channel tick()
+	UDataStream::FUpdateParameters DataStreamUpdateParams = { .UpdateType = UDataStream::EUpdateType::PreSendUpdate };
+	Impl->UpdateDataStreams(DataStreamUpdateParams);
+
+	if (bAllowObjectReplication)
+	{
+		UE_NET_TRACE_FRAME_STATSCOUNTER(GetId(), ReplicationSystem.ReplicatedObjectCount, InternalSys.GetNetRefHandleManager().GetActiveObjectCount(), ENetTraceVerbosity::Verbose);
+
+		// Tell systems we are starting PreSendUpdate
+		Impl->StartPreSendUpdate();
+
+		// Refresh the dirty objects we were told about.
+		Impl->UpdateDirtyObjectList();
+
+		// Update world locations. We need this to happen before both filtering and prioritization.
+		Impl->UpdateWorldLocations();
+
+		// Update filters, reduce the top-level scoped object list and set each connection's scope.
+		Impl->UpdateFiltering();
+
+		// Invoke any operations we need to do before copying state data
+		Impl->CallPreSendUpdate(DeltaSeconds);
+
+		// Finalize the dirty list with objects set dirty during the poll phase
+		Impl->UpdateDirtyListPostPoll();
+
+		// Update conditionals
+		Impl->UpdateConditionals();
+
+		// Quantize dirty state data. We need this to happen before both filtering and prioritization
+		Impl->QuantizeDirtyStateData();
+
+		// We must process all attachments to objects going out of scope before we update the scope
+		Impl->ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode::ProcessObjectsGoingOutOfScope);
+
+		// Update scope for all connections
+		Impl->UpdateObjectScopes();
+
+		// Propagate dirty changes to all connections
+		Impl->PropagateDirtyChanges();
+	}
+
+	// Forward attachments to the connections after scope update
+	Impl->ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode::ProcessObjectsInScope);
+	Impl->ResetNetObjectAttachmentSendQueue();
+
+	if (bAllowObjectReplication)
+	{
+		// Update object priorities
+		Impl->UpdatePrioritization(ReplicatingConnections);
+
+		// Delta compression preparations before send
 		{
-			CollectGarbage();
-		}
-
-		// DataStream presend update, this is similar to channel tick()
-		UDataStream::FUpdateParameters DataStreamUpdateParams = { .UpdateType = UDataStream::EUpdateType::PreSendUpdate };
-		Impl->UpdateDataStreams(DataStreamUpdateParams);
-
-		if (bAllowObjectReplication)
-		{
-			UE_NET_TRACE_FRAME_STATSCOUNTER(GetId(), ReplicationSystem.ReplicatedObjectCount, InternalSys.GetNetRefHandleManager().GetActiveObjectCount(), ENetTraceVerbosity::Verbose);
-
-			// Tell systems we are starting PreSendUpdate
-			Impl->StartPreSendUpdate();
-
-			// Refresh the dirty objects we were told about.
-			Impl->UpdateDirtyObjectList();
-
-			// Update world locations. We need this to happen before both filtering and prioritization.
-			Impl->UpdateWorldLocations();
-
-			// Update filters, reduce the top-level scoped object list and set each connection's scope.
-			Impl->UpdateFiltering();
-
-			// Invoke any operations we need to do before copying state data
-			Impl->CallPreSendUpdate(Params.DeltaSeconds);
-
-			// Finalize the dirty list with objects set dirty during the poll phase
-			Impl->UpdateDirtyListPostPoll();
-
-			// Update conditionals
-			Impl->UpdateConditionals();
-
-			// Quantize dirty state data. We need this to happen before both filtering and prioritization
-			Impl->QuantizeDirtyStateData();
-
-			// We must process all attachments to objects going out of scope before we update the scope
-			Impl->ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode::ProcessObjectsGoingOutOfScope);
-
-			// Update scope for all connections
-			Impl->UpdateObjectScopes();
-
-			// Propagate dirty changes to all connections
-			Impl->PropagateDirtyChanges();
-		}
-
-		// Forward attachments to the connections after scope update
-		Impl->ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode::ProcessObjectsInScope);
-		Impl->ResetNetObjectAttachmentSendQueue();
-
-		if (bAllowObjectReplication)
-		{
-			// Update object priorities
-			Impl->UpdatePrioritization(ReplicatingConnections);
-
-			// Delta compression preparations before send
-			{
-				FDeltaCompressionBaselineManagerPreSendUpdateParams UpdateParams;
-				UpdateParams.ChangeMaskCache = &InternalSys.GetChangeMaskCache();
-				InternalSys.GetDeltaCompressionBaselineManager().PreSendUpdate(UpdateParams);
-			}
-		}
-
-		// Destroy objects pending destroy
-		{
-			Impl->UpdateUnresolvableReferenceTracking();
-			InternalSys.GetNetRefHandleManager().DestroyObjectsPendingDestroy();
+			FDeltaCompressionBaselineManagerPreSendUpdateParams UpdateParams;
+			UpdateParams.ChangeMaskCache = &InternalSys.GetChangeMaskCache();
+			InternalSys.GetDeltaCompressionBaselineManager().PreSendUpdate(UpdateParams);
 		}
 	}
-	else if (Impl->CurrentSendPass == EReplicationSystemSendPass::PostTickDispatch)
-	{
-		// Forward attachments scheduled to use the OOBChannel and mark connetions needing immediate send
-		Impl->ProcessOOBNetObjectAttachmentSendQueue();
 
-		Impl->PostTickDispatch();
+	// Destroy objects pending destroy
+	{
+		Impl->UpdateUnresolvableReferenceTracking();
+		InternalSys.GetNetRefHandleManager().DestroyObjectsPendingDestroy();
 	}
 }
 
-void UReplicationSystem::PreSendUpdate(float DeltaSeconds)
+void UReplicationSystem::TickPostReceive()
 {
-	const FSendUpdateParams Params
-	{ 
-		.SendPass = UE::Net::EReplicationSystemSendPass::TickFlush, 
-		.DeltaSeconds = DeltaSeconds 
-	};
-	PreSendUpdate(Params);
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationSystem_TickPostReceive);
+
+	ensureMsgf(Impl->CurrentSendPass == EReplicationSystemSendPass::Invalid, TEXT("PostSendUpdate was not called after the last Tick."));
+	Impl->CurrentSendPass = EReplicationSystemSendPass::PostTickDispatch;
+
+	// Forward attachments scheduled to use the OOBChannel and mark connections needing immediate send
+	Impl->ProcessOOBNetObjectAttachmentSendQueue();
 }
 
 IRISCORE_API void UReplicationSystem::SendUpdate(TFunctionRef<void(TArrayView<uint32>)> SendFunction)
@@ -978,7 +976,10 @@ IRISCORE_API void UReplicationSystem::SendUpdate(TFunctionRef<void(TArrayView<ui
 	{
 		// We only need to send data to connections that has data to send in PostTickDispatch
 
-		FNetBitArray::ForAllSetBits(Impl->ConnectionsPendingPostTickDispatchSend, ReplicatingConnections, FNetBitArray::AndOp, [&ConnectionToUpdate](uint32 ConnId) { ConnectionToUpdate.Add(ConnId);});
+		FNetBitArray::ForAllSetBits(Impl->ConnectionsPendingPostTickDispatchSend, ReplicatingConnections, FNetBitArray::AndOp, [&ConnectionToUpdate](uint32 ConnId)
+		{ 
+			ConnectionToUpdate.Add(ConnId);
+		});
 		Impl->ConnectionsPendingPostTickDispatchSend.ClearAllBits();
 	}
 
@@ -997,7 +998,7 @@ void UReplicationSystem::PostSendUpdate()
 		return;
 	}
 
-	// Most systems are only updated during the normal TickFlush
+	// Most systems are only updated during the normal NetUpdate
 	if (Impl->CurrentSendPass == EReplicationSystemSendPass::TickFlush)
 	{
 		if (bAllowObjectReplication)
@@ -1038,6 +1039,16 @@ void UReplicationSystem::PostSendUpdate()
 	}
 
 	Impl->CurrentSendPass = EReplicationSystemSendPass::Invalid;
+}
+
+void UReplicationSystem::PreReceiveUpdate()
+{
+	Impl->PreReceiveUpdate();
+}
+
+void UReplicationSystem::PostReceiveUpdate()
+{
+	Impl->PostReceiveUpdate();
 }
 
 void UReplicationSystem::PostGarbageCollection()

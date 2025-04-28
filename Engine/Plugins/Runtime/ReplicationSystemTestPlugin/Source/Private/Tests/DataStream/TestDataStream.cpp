@@ -727,7 +727,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicCreateDataStreamFixture, TestDynamicDataStream_C
 	UDataStream* ServerNetTokenStream = ServerReplicationSystem->OpenDataStream(Client->ConnectionIdOnServer, DataStreamName);
 
 	// Put data in flight containing create
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client);
 	Server->PostSendUpdate();
 
@@ -741,7 +741,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicCreateDataStreamFixture, TestDynamicDataStream_C
 	UE_NET_ASSERT_TRUE(GetDataStreamStateOnServer() == UDataStream::EDataStreamState::PendingClose);
 
 	// Put data in flight containing close?
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client);
 	Server->PostSendUpdate();
 
@@ -793,23 +793,23 @@ UE_NET_TEST_FIXTURE(FTestDynamicCreateDataStreamFixture, TestDynamicDataStreamCl
 
 	// Put some data in flight in separate packets
 	FNetToken ServerHelloToken = CreateAndExportTokenToClient(TEXT("Hello"));
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client, TEXT("Hello"));
 	Server->PostSendUpdate();
 
 	FNetToken ServerHello2Token = CreateAndExportTokenToClient(TEXT("Hello2"));
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client, TEXT("Hello2"));
 	Server->PostSendUpdate();
 
 	FNetToken ServerHello3Token = CreateAndExportTokenToClient(TEXT("Hello3"));
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client, TEXT("Hello3"));
 	Server->PostSendUpdate();
 	
 	// Close from server
 	ServerReplicationSystem->CloseDataStream(Client->ConnectionIdOnServer, DataStreamName);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client, TEXT("Close"));
 	Server->PostSendUpdate();
 

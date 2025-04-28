@@ -21,18 +21,18 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Filter out object to cause a PendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Deliver original packet
@@ -44,7 +44,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	// Modify a property on the object and make sure it's replicated as the object should now be confirmed created
 	ServerObject->IntA ^= 1;
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -62,25 +62,25 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Filter out object to cause a PendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Cause packet loss on object creation
 	Server->DeliverTo(Client, DoNotDeliverPacket);
 
 	// Write and send packet and verify object is created
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -96,13 +96,13 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Filter out object to cause a PendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Notify packet loss, which should set state to Invalid/not replicated
@@ -110,11 +110,11 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 
 	// Remove object from filter to cause object to end up in PendingCreate
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Write and send packet and verify object is created
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -130,7 +130,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -139,18 +139,18 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 
 	// Filter out object to cause a PendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Modify a property on the object and make sure it's replicated as the object should still be created
 	ServerObject->IntA ^= 1;
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -168,19 +168,19 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out object and write packet to cause object to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Cause packet loss on the object destroy packet
@@ -192,7 +192,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	// Modify a property on the object and make sure it's replicated as the object should still be created
 	ServerObject->IntA ^= 1;
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -210,13 +210,13 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out object and write packet to cause object to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
@@ -225,7 +225,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Verify that object still exists on client
@@ -234,7 +234,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	// Modify a property on the object and make sure it's replicated as the object should still be created
 	ServerObject->IntA ^= 1;
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -253,14 +253,14 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Introduce latency by not immediately delivering packets.
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client, TEXT("Create object"));
 	Server->PostSendUpdate();
 
 	// Filter out object to cause it to end up being PendingDestroy
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client, TEXT("Destroy object"));
 	Server->PostSendUpdate();
 
@@ -270,7 +270,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	// Modify object.
 	ServerObject->IntA += 1;
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client, TEXT("Update object"));
 	Server->PostSendUpdate();
 
@@ -305,20 +305,20 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out object and write packet to cause object to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy, also modify a property 
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
 	ServerObject->IntA ^= 1;
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Deliver object destroy packet
@@ -328,7 +328,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(ServerObject->NetRefHandle));
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -347,23 +347,23 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Filter out object to cause a PendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy...
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// ... and cancel that thought! We want the object to be destroyed after all.
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	Server->DeliverTo(Client, DeliverPacket);
@@ -372,7 +372,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -389,23 +389,23 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Filter out object to cause a PendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy...
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// ... and cancel that thought! We want the object to be destroyed after all.
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Cause packet loss on object creation
@@ -415,7 +415,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -432,7 +432,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -441,21 +441,21 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 
 	// Filter out object to cause a PendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy...
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// ... and cancel that thought! We want the object to be destroyed after all.
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -472,24 +472,24 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out object and write packet to cause object to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy...
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// ... and cancel that thought! We want the object to be destroyed after all.
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Cause packet loss on the object destroy packet
@@ -499,7 +499,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -516,24 +516,24 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out object and write packet to cause object to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy...
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// ... and cancel that thought! We want the object to be destroyed after all.
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Deliver destroy packet
@@ -543,7 +543,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -563,7 +563,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingSubObject
 	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -572,18 +572,18 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingSubObject
 
 	// Filter out subobject to cause a SubObjectPendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Remove subobject from filter to cause object to end up in CancelPendingDestroy
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Modify a property on the subobject and make sure it's replicated as the subobject should still exist
 	ServerSubObject->IntA ^= 1;
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -611,12 +611,12 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestDestroySubObjectWhenRo
 
 	// Destroy subobject to cause a SubObjectPendingDestroy
 	Server->DestroyObject(ServerSubObject);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Filter out root object and write packet. This causes subobject to go from SubObjectPendingDestroy to PendingDestroy.
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
@@ -645,19 +645,19 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingSubObject
 	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out object and write packet to cause subobject to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Remove subobject from filter to cause object to end up in CancelPendingDestroy
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Cause packet loss on the subobject destroy packet
@@ -669,7 +669,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingSubObject
 	// Modify a property on the subobject and make sure it's replicated as the subobject should still exist
 	ServerSubObject->IntA ^= 1;
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -688,13 +688,13 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingSubObject
 	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out object and write packet to cause subobject to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
@@ -703,7 +703,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingSubObject
 
 	// Remove subobject from filter to cause object to end up in CancelPendingDestroy
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Verify that object still exists on client
@@ -712,7 +712,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingSubObject
 	// Modify a property on the subobject and make sure it's replicated as the subobject should still exist
 	ServerSubObject->IntA ^= 1;
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -732,20 +732,20 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingSubObject
 	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out object and write packet to cause subobject to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy, also modify a property 
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
 	ServerSubObject->IntA ^= 1;
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Deliver subobject destroy packet
@@ -755,7 +755,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingSubObject
 	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -775,7 +775,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -784,21 +784,21 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 
 	// Filter out object to cause a SubObjectPendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause object to end up in CancelPendingDestroy...
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// ... and cancel that thought! We want the subobject to be destroyed after all.
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -818,7 +818,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyFr
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client0, DeliverPacket);
 	Server->SendAndDeliverTo(Client1, DeliverPacket);
 	Server->PostSendUpdate();
@@ -840,14 +840,14 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyFr
 	Server->ReplicationSystem->SetGroupFilterStatus(ExclusionGroupHandle, Client0->ConnectionIdOnServer, ENetFilterStatus::Disallow);
 	Server->ReplicationSystem->SetGroupFilterStatus(ExclusionGroupHandle, Client1->ConnectionIdOnServer, ENetFilterStatus::Allow);
 	
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client0);
 	Server->PostSendUpdate();
 
 	// Mark dirty
 	ServerObject->IntA = 3;
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client1, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -858,7 +858,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyFr
 	Server->DeliverTo(Client0, false);
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client0, DeliverPacket);
 	Server->SendAndDeliverTo(Client1, DeliverPacket);
 	Server->PostSendUpdate();
@@ -884,24 +884,24 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out object and write packet to cause subobject to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Remove object from filter to cause subobject to end up in CancelPendingDestroy...
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// ... and cancel that thought! We want the subobject to be destroyed after all.
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Cause packet loss on the subobject destroy packet
@@ -911,7 +911,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -929,24 +929,24 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
 	// Filter out subobject and write packet to cause subobject to end up in WaitOnDestroyConfirmation
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
 	// Remove subobject from filter to cause subobject to end up in CancelPendingDestroy...
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// ... and cancel that thought! We want the subobject to be destroyed after all.
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Deliver destroy packet
@@ -956,7 +956,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelingCancelPending
 	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -974,7 +974,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelRootObjectDestro
 	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, UTestReplicatedIrisObject::FComponents());
 
 	// Write and send packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -983,21 +983,21 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelRootObjectDestro
 
 	// Filter out subobject to cause a SubObjectPendingDestroy
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerSubObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Filter out root object to cause subobject to move to PendingDestroy instead
 	Server->GetReplicationSystem()->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// ... and cancel that thought! We don't want the object to be destroyed after all.
 	Server->GetReplicationSystem()->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerObject->NetRefHandle);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Write and send a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1032,7 +1032,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 	Server->ReplicationSystem->AddExclusionFilterGroup(ExclusionGroupHandle);
 	Server->ReplicationSystem->SetGroupFilterStatus(ExclusionGroupHandle, Client->ConnectionIdOnServer, ENetFilterStatus::Disallow);
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendUpdate(Client->ConnectionIdOnServer);
 	Server->PostSendUpdate();
 
@@ -1044,7 +1044,7 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDu
 		FEnsureScope EnsureScope;
 
 		Server->ReplicationSystem->SetGroupFilterStatus(ExclusionGroupHandle, Client->ConnectionIdOnServer, ENetFilterStatus::Allow);
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->PostSendUpdate();
 
 		UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);

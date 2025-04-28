@@ -120,7 +120,7 @@ UE_NET_TEST_FIXTURE(FPartialNetBlobTestFixture, TestSplitBlobIsReceivedDespitePa
 
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -135,7 +135,7 @@ UE_NET_TEST_FIXTURE(FPartialNetBlobTestFixture, TestSplitBlobIsReceivedDespitePa
 	}
 
 	// Deliver a packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -144,7 +144,7 @@ UE_NET_TEST_FIXTURE(FPartialNetBlobTestFixture, TestSplitBlobIsReceivedDespitePa
 	// Lose a few packets
 	for (auto It : {0, 1, 2, 3})
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DoNotDeliverPacket);
 		Server->PostSendUpdate();
 	}
@@ -152,7 +152,7 @@ UE_NET_TEST_FIXTURE(FPartialNetBlobTestFixture, TestSplitBlobIsReceivedDespitePa
 	UE_NET_ASSERT_EQ(ClientMockNetObjectAttachmentHandler->GetFunctionCallCounts().OnNetBlobReceived, 0U);
 
 	// Deliver a packet. At this point we expect the entire original blob to have been received properly.
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 

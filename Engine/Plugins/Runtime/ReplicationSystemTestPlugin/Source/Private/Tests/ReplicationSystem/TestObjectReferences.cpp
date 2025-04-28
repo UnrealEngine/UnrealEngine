@@ -166,7 +166,7 @@ public:
 		CollectAllCollector.bCollectAll = true;
 
 		// To trigger copy of data so we have valid data in buffers
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->PostSendUpdate();
 	}
 };
@@ -174,7 +174,7 @@ public:
 UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_NoRef)
 {
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	FNetSerializationContext Context;
@@ -198,7 +198,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_SingleRef
 	TestObject->ObjectRef = TestReferences[0];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -216,7 +216,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_ObjectRef
 	TestObject->ObjectRef = TestReferences[0];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -234,7 +234,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_StructWit
 	TestObject->StructWithRef.ObjectRef = TestReferences[0];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -252,7 +252,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_StructWit
 	TestObject->StructWithRefCArray.Ref_CArray[0] = TestReferences[0];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -272,7 +272,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_StructWit
 	TestObject->StructWithRefCArray.Ref_CArray[2] = TestReferences[2];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -292,7 +292,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_StructWit
 	TestObject->StructWithRefTArray.Ref_TArray.Push(TestReferences[0]);
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -312,7 +312,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_StructWit
 	TestObject->StructWithRefTArray.Ref_TArray.Push(TestReferences[2]);
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -332,7 +332,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_RefCArray
 	TestObject->StructWithRefCArray.Ref_CArray[0] = TestReferences[0];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -352,7 +352,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_RefCArray
 	TestObject->Ref_CArray[2] = TestReferences[2];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -372,7 +372,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_RefTArray
 	TestObject->Ref_TArray.Push(TestReferences[0]);
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -392,7 +392,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_RefTArray
 	TestObject->Ref_TArray.Push(TestReferences[2]);
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -412,7 +412,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_StructWit
 	TestObject->StructWithRef_CArray[0].ObjectRef = TestReferences[0];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -432,7 +432,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_StructWit
 	TestObject->StructWithRef_CArray[2].ObjectRef = TestReferences[2];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -453,7 +453,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_StructWit
 	TestObject->StructWithRef_TArray[0].ObjectRef = TestReferences[0];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -474,7 +474,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestReferenceVisitor_StructWit
 	TestObject->StructWithRef_TArray[2].ObjectRef = TestReferences[2];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -494,7 +494,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestStructWithNestedRefCArray_
 	TestObject->TestStructWithNestedRefCArray_CArray[0].StructWithRef_CArray[0].Ref_CArray[0] = TestReferences[0];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -514,7 +514,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestStructWithNestedRefCArray_
 	TestObject->TestStructWithNestedRefCArray_CArray[1].StructWithRef_CArray[1].Ref_CArray[0] = TestReferences[2];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -537,7 +537,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestStructWithNestedRefTArray_
 	TestObject->TestStructWithNestedRefTArray_TArray[0].StructWithRef_TArray[0].Ref_TArray[0] = TestReferences[0];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -564,7 +564,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestStructWithNestedRefTArray_
 	TestObject->TestStructWithNestedRefTArray_TArray[1].StructWithRef_TArray[1].Ref_TArray[0] = TestReferences[2];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -628,7 +628,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestStructWithNestedRefTArray_
 	TestObject->TestStructWithNestedRefCArray_CArray[1].StructWithRef_CArray[1].Ref_CArray[0] = TestReferences[CurrentReferenceIndex++];
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 	
 	FReferenceCollector& Collector = CollectOnlyValidCollector;
@@ -696,7 +696,7 @@ UE_NET_TEST_FIXTURE(FTestObjectReferencesFixture, TestVisitAllDirty)
 	FNetBitArrayView ChangeMask = MakeNetBitArrayView(ChangeMaskStorage);
 
 	// To trigger copy of data
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 		
 	// Collect with empty changemask
@@ -774,7 +774,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestInlinedSubObj
 	UE_NET_ASSERT_TRUE((Object->CreatedSubObjectRef->HasAnyFlags(RF_DefaultSubObject) || Object->IsDefaultSubobject()));
 
 	// Replicate object
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -789,7 +789,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestInlinedSubObj
 	Object->ObjectRef = Object->CreatedSubObjectRef;
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -815,7 +815,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestExternalSubOb
 	UTestObjectReferences_TestClassWithDefaultSubObject* ExternalSubObject = Server->CreateSubObject<UTestObjectReferences_TestClassWithDefaultSubObject>(Object->NetRefHandle);
 
 	// Replicate object
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -832,7 +832,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestExternalSubOb
 	Object->ObjectRef = ExternalSubObject;
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -866,7 +866,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestPartialResolv
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectC->NetRefHandle);
 	
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -886,7 +886,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestPartialResolv
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -899,7 +899,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestPartialResolv
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectB->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -912,7 +912,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestPartialResolv
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectC->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();	
 
@@ -961,7 +961,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectC->NetRefHandle);
 	
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -983,7 +983,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1000,7 +1000,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectB->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1013,7 +1013,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectC->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();	
 
@@ -1056,7 +1056,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectC->NetRefHandle);
 	
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1078,7 +1078,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1091,7 +1091,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectB->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1104,7 +1104,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectC->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();	
 
@@ -1151,7 +1151,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectC->NetRefHandle);
 	
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1180,7 +1180,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1193,7 +1193,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectB->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1206,7 +1206,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestOutOfOrderRes
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectC->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();	
 
@@ -1232,7 +1232,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovedRefere
 	ServerObject->StructWithRef.ObjectRef = ServerReferencedObjectA;
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1247,7 +1247,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovedRefere
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 
 	// Replicate to make sure object is destroyed on client
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1255,7 +1255,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovedRefere
 	ServerObject->StructWithRef.IntValue ^= 1;
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1266,12 +1266,12 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovedRefere
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
 	// Client will not send anything, but need object reference tracking update.
-	Client->PreSendUpdate();
+	Client->NetUpdate();
 	Client->PostSendUpdate();
 
 	// Verify that we can now resolve the referenced object again
@@ -1295,12 +1295,12 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovedRefere
 	ServerObject->StructWithRef_CArray[0].ObjectRef = ServerReferencedObjectA;
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
 	// Client will not send anything, but need object reference tracking update.
-	Client->PreSendUpdate();
+	Client->NetUpdate();
 	Client->PostSendUpdate();
 
 	// Verify that object has been spawned on client
@@ -1315,7 +1315,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovedRefere
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 
 	// Replicate to make sure object is destroyed on client
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1324,7 +1324,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovedRefere
 	ServerObject->StructWithRef_CArray[0].IntValue ^= 1;
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1336,12 +1336,12 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovedRefere
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectA->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
 	// Client will not send anything, but need object reference tracking update.
-	Client->PreSendUpdate();
+	Client->NetUpdate();
 	Client->PostSendUpdate();
 
 	// Verify that we can now resolve the referenced object again
@@ -1382,7 +1382,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovingRefer
 	ServerTArray.Add(Item);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -1403,12 +1403,12 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovingRefer
 	Server->ReplicationSystem->AddToGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectD->NetRefHandle);
 
 	// Replicate to make sure objects are destroyed on client
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
 	// Client will not send anything, but need object reference tracking update.
-	Client->PreSendUpdate();
+	Client->NetUpdate();
 	Client->PostSendUpdate();
 
 	// Change the int values of the structs to force the object references to be re-resolved (normally GC would null them out).
@@ -1418,12 +1418,12 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovingRefer
 	ServerTArray[3].IntValue ^= 1;
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
 	// Client will not send anything, but need object reference tracking update.
-	Client->PreSendUpdate();
+	Client->NetUpdate();
 	Client->PostSendUpdate();
 
 	// Verify that objects A, B and D can no longer be resolved, while C still can be resolved.
@@ -1438,12 +1438,12 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestRemovingRefer
 	Server->ReplicationSystem->RemoveFromGroup(Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup(), ServerReferencedObjectD->NetRefHandle);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
 	// Client will not send anything, but need object reference tracking update.
-	Client->PreSendUpdate();
+	Client->NetUpdate();
 	Client->PostSendUpdate();
 
 	// Verify that we can now resolve all the referenced objects again
@@ -1469,12 +1469,12 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffDoesIn
 	ServerObject->StructWithRef.ObjectRef = ServerReferencedObjectA;
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
 	// Client will not send anything, but need object reference tracking update.
-	Client->PreSendUpdate();
+	Client->NetUpdate();
 	Client->PostSendUpdate();
 
 	// Verify that object has been spawned on client
@@ -1488,24 +1488,24 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffDoesIn
 	Server->ReplicationBridge->EndReplication(ServerReferencedObjectA, EEndReplicationFlags::TearOff);
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
 	// Client will not send anything, but need object reference tracking update.
-	Client->PreSendUpdate();
+	Client->NetUpdate();
 	Client->PostSendUpdate();
 
 	// Change the int value to force the reference in the struct to be re-resolved
 	ServerObject->StructWithRef.IntValue ^= 1;
 
 	// Replicate
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
 	// Client will not send anything, but need object reference tracking update.
-	Client->PreSendUpdate();
+	Client->NetUpdate();
 	Client->PostSendUpdate();
 
 	// Verify that object cannot be resolved

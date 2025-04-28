@@ -488,25 +488,12 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, EEndPlayReaso
 
 	UE_LOG(LogIrisBridge, Verbose, TEXT("StopReplicatingActor %s. Reason %s "), *PrintObjectFromNetRefHandle(RefHandle), *UEnum::GetValueAsString(TEXT("Engine.EEndPlayReason"), EndPlayReason));
 	ensureMsgf(IsValid(Actor), TEXT("StopReplicatingActor called on invalid actor tied to handle: %s."), *PrintObjectFromNetRefHandle(RefHandle));
-	
-	EEndReplicationFlags Flags = EEndReplicationFlags::None;
-	const bool bShouldDestroyObject = EndPlayReason == EEndPlayReason::Destroyed;		
-	if (bShouldDestroyObject)
-	{ 
-		Flags |= EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId;
-	}
 
-	// If we are shutting down or the actor is a nettemporary we do not need to validate that we are not detaching remote instances by accident.
-	const bool bIsShuttingDown = (EndPlayReason == EEndPlayReason::EndPlayInEditor) || (EndPlayReason == EEndPlayReason::Quit) || NetDriver->GetPendingDestruction();
-	// Streaming out a level can happen prior to all actors in it being destroyed/ending replication through replication so we don't want to validate they're detached by accident.
-	const bool bIsStreamingOutLevel = (EndPlayReason == EEndPlayReason::RemovedFromWorld);
-	if (bIsShuttingDown || bIsStreamingOutLevel || Actor->bNetTemporary)
-	{
-		Flags |= EEndReplicationFlags::SkipPendingEndReplicationValidation;
-	}
+	const bool bIsServer = GetReplicationSystem()->IsServer();
+	const bool bIsObjectDestroyed = EndPlayReason == EEndPlayReason::Destroyed;
 
-	const bool bShouldCreateDestructionInfo = RefHandle.IsStatic() && bShouldDestroyObject && GetReplicationSystem()->IsServer();
-	if (bShouldCreateDestructionInfo)
+	// Store destruction info of static actors so their destruction can be replicated when a client loads their level in the future.
+	if (bIsServer && bIsObjectDestroyed && RefHandle.IsStatic())
 	{
 		const UObjectReplicationBridge::FDestructionParameters EndReplicationParameters
 		{
@@ -515,12 +502,37 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, EEndPlayReaso
 			.bUseDistanceBasedPrioritization = (Actor->bAlwaysRelevant == false),
 			.NetFactoryId = ActorFactoryId,
 		};
-
-		// Store this static actor destruction info so it can be replicated and destroyed when a client loads this level in the future.
 		StoreDestructionInfo(RefHandle, EndReplicationParameters);
 	}
-
+		
+	EEndReplicationFlags Flags = ConvertEndPlayIntoEndReplication(EndPlayReason);
+	if (Actor->bNetTemporary)
+	{
+		Flags |= EEndReplicationFlags::SkipPendingEndReplicationValidation;
+	}
 	StopReplicatingNetRefHandle(RefHandle, Flags);
+}
+
+EEndReplicationFlags UEngineReplicationBridge::ConvertEndPlayIntoEndReplication(EEndPlayReason::Type EndPlayReason) const
+{
+	EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::None;
+	if (EndPlayReason == EEndPlayReason::Destroyed)
+	{
+		EndReplicationFlags |= EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId;
+	}
+
+	// If we are shutting down we do not need to validate that we are not detaching remote instances by accident.
+	const bool bIsShuttingDown = (EndPlayReason == EEndPlayReason::EndPlayInEditor) || (EndPlayReason == EEndPlayReason::Quit) || NetDriver->GetPendingDestruction();
+
+	// Streaming out a level can happen prior to all actors in it being destroyed/ending replication through replication so we don't want to validate they're detached by accident.
+	const bool bIsStreamingOutLevel = (EndPlayReason == EEndPlayReason::RemovedFromWorld);
+
+	if (bIsShuttingDown || bIsStreamingOutLevel)
+	{
+		EndReplicationFlags |= EEndReplicationFlags::SkipPendingEndReplicationValidation;
+	}
+
+	return EndReplicationFlags;
 }
 
 void UEngineReplicationBridge::StopReplicatingComponent(UActorComponent* ActorComponent, EEndReplicationFlags EndReplicationFlags)

@@ -36,7 +36,7 @@ protected:
 
 	void Filter()
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 	}

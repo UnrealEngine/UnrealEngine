@@ -287,7 +287,7 @@ protected:
 	IRISCORE_API virtual void PreSendUpdate() override;	
 	IRISCORE_API virtual void OnStartPreSendUpdate() override;
 	IRISCORE_API virtual void OnPostSendUpdate() override;
-	IRISCORE_API virtual void OnPostTickDispatch() override;
+	IRISCORE_API virtual void OnPostReceiveUpdate() override;
 	IRISCORE_API virtual void UpdateInstancesWorldLocation() override;
 	IRISCORE_API virtual void PruneStaleObjects() override;	
 	IRISCORE_API virtual bool WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle) override;

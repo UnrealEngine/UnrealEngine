@@ -192,7 +192,7 @@ UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocGridFilter)
 	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -248,7 +248,7 @@ UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocGridFilterWithHugeCullDi
 	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 

@@ -353,15 +353,14 @@ void FReplicationSystemTestNode::RemoveConnection(uint32 ConnectionId)
 	}
 }
 
-void FReplicationSystemTestNode::PreSendUpdate(const UReplicationSystem::FSendUpdateParams& Params)
+void FReplicationSystemTestNode::NetUpdate()
 {
-	ReplicationSystem->PreSendUpdate(Params);
-	CurrentSendPass = Params.SendPass;
+	ReplicationSystem->NetUpdate(1.f);
 }
 
-void FReplicationSystemTestNode::PreSendUpdate()
+void FReplicationSystemTestNode::TickPostReceive()
 {
-	PreSendUpdate(UReplicationSystem::FSendUpdateParams {.SendPass = EReplicationSystemSendPass::TickFlush, .DeltaSeconds = 1.f});
+	ReplicationSystem->TickPostReceive();
 }
 
 bool FReplicationSystemTestNode::SendUpdate(uint32 ConnectionId, const TCHAR* Desc)
@@ -501,7 +500,7 @@ bool FReplicationSystemTestClient::UpdateAndSend(FReplicationSystemTestServer* S
 {
 	bool bSuccess = false;
 
-	PreSendUpdate();
+	NetUpdate();
 
 	if (SendUpdate(Desc))
 	{
@@ -553,7 +552,7 @@ bool FReplicationSystemTestServer::UpdateAndSend(const TArrayView<FReplicationSy
 {
 	bool bSuccess = true;
 
-	PreSendUpdate();
+	NetUpdate();
 
 	for (FReplicationSystemTestClient* Client : Clients)
 	{

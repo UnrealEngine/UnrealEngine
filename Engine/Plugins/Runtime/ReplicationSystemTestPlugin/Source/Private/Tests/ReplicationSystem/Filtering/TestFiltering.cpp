@@ -253,7 +253,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, OwnerFilterPreventsObjectFromReplicat
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, ToOwnerFilterHandle);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -274,7 +274,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, OwnerFilterAllowsObjectToReplicateToO
 	Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, Client->ConnectionIdOnServer);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -284,7 +284,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, OwnerFilterAllowsObjectToReplicateToO
 	// Destroy object on server and client
 	Server->DestroyObject(ServerObject);
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 }
@@ -301,7 +301,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, OwnerFilterReplicatesOnlyToOwningConn
 	Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, ClientArray[LastClientIndex]->ConnectionIdOnServer);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	for (FReplicationSystemTestClient* Client : ClientArray)
 	{
 		Server->SendAndDeliverTo(Client, DeliverPacket);
@@ -323,7 +323,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, OwnerFilterReplicatesOnlyToOwningConn
 	}
 
 	Server->DestroyObject(ServerObject);
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	for (FReplicationSystemTestClient* Client : ClientArray)
 	{
 		Server->SendAndDeliverTo(Client, DeliverPacket);
@@ -340,7 +340,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeOwningConnection)
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -351,7 +351,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeOwningConnection)
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, ToOwnerFilterHandle);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -362,7 +362,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeOwningConnection)
 	Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, Client->ConnectionIdOnServer);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -373,7 +373,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeOwningConnection)
 	Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, 0);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -392,7 +392,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeOwnerFilter)
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -403,7 +403,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeOwnerFilter)
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, ToOwnerFilterHandle);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -414,7 +414,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeOwnerFilter)
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, InvalidNetObjectFilterHandle);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -425,7 +425,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeOwnerFilter)
 	Server->DestroyObject(ServerObject);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 }
@@ -449,7 +449,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, LateAddedSubObjectGetsOwnerPropagated
 	}
 
 	// Net update
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Create subobject to arbitrary object
@@ -457,7 +457,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, LateAddedSubObjectGetsOwnerPropagated
 	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ArbitraryServerObject->NetRefHandle, 1, 1);
 
 	// Net update
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Verify subobject owner is as expected
@@ -479,7 +479,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, ConnectionFilterPreventsObjectFromRep
 	UE_NET_ASSERT_TRUE(bFilterWasApplied);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -502,7 +502,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, ConnectionFilterAllowsObjectToReplica
 	Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, AllowedConnections, ENetFilterStatus::Allow);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -521,14 +521,14 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, ConnectionFilterAllowsObjectToReplica
 	Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, NoConnections, ReplicationStatus);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Late join clients
 	FReplicationSystemTestClient* ClientArray[] = {CreateClient(), CreateClient(), CreateClient()};
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	for (FReplicationSystemTestClient* Client : ClientArray)
 	{
 		Server->SendAndDeliverTo(Client, DeliverPacket);
@@ -565,11 +565,11 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, ConnectionFilterAllowsObjectToReplica
 	Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, NoConnections, ReplicationStatus);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -594,7 +594,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, ConnectionFilterPreventsObjectFromRep
 	Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, Connection1, ReplicationStatus);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Late join clients
@@ -665,7 +665,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeConnectionFilter)
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -677,7 +677,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeConnectionFilter)
 	Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, NoConnections, ENetFilterStatus::Allow);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -691,7 +691,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeConnectionFilter)
 	Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, AllowedConnections, ENetFilterStatus::Allow);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -702,7 +702,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanChangeConnectionFilter)
 	Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, NoConnections, ENetFilterStatus::Allow);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -719,7 +719,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanToggleConnectionFilter)
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -731,7 +731,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanToggleConnectionFilter)
 	Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, NoConnections, ENetFilterStatus::Allow);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -742,7 +742,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanToggleConnectionFilter)
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, InvalidNetObjectFilterHandle);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -753,7 +753,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanToggleConnectionFilter)
 	Server->DestroyObject(ServerObject);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 }
@@ -774,7 +774,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanToggleBetweenAllFilters)
 		Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, ToOwnerFilterHandle);
 
 		// Send and deliver packets
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 
@@ -786,7 +786,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanToggleBetweenAllFilters)
 		Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, NoConnections, ENetFilterStatus::Allow);
 
 		// Send and deliver packets
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 
@@ -797,7 +797,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, CanToggleBetweenAllFilters)
 		Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, ToOwnerFilterHandle);
 
 		// Send and deliver packets
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 
@@ -823,7 +823,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, GroupFilterPreventsObjectFromReplicat
 	Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, Client->ConnectionIdOnServer, ENetFilterStatus::Disallow);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -847,7 +847,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, GroupFilterAllowsObjectToReplicate)
 	Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, Client->ConnectionIdOnServer, ENetFilterStatus::Disallow);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -858,7 +858,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, GroupFilterAllowsObjectToReplicate)
 	Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, Client->ConnectionIdOnServer, ENetFilterStatus::Allow);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -960,7 +960,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DynamicFilterAddObjectAndRemoveObject
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, MockFilterHandle);
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	// Filter needs to be set now.
 	{
 		const UMockNetObjectFilter::FFunctionCallStatus& CallStatus = MockNetObjectFilter->GetFunctionCallStatus();
@@ -975,7 +975,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DynamicFilterAddObjectAndRemoveObject
 
 	Server->DestroyObject(ServerObject);
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	// Filter needs to be cleared now.
 	{
 		const UMockNetObjectFilter::FFunctionCallStatus& CallStatus = MockNetObjectFilter->GetFunctionCallStatus();
@@ -1001,7 +1001,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DynamicFilterCanAllowObjectToReplicat
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, MockFilterHandle);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1022,7 +1022,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DynamicFilterCanDisallowObjectToRepli
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, MockFilterHandle);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1040,7 +1040,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, SwitchingFiltersCallsRemoveObjectOnPr
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, MockFilterHandle);
 
 	// Make sure filter is set
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->PostSendUpdate();
 
 	// Check RemoveObject is called when switching filters.
@@ -1050,7 +1050,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, SwitchingFiltersCallsRemoveObjectOnPr
 		const TBitArray<> NoConnections;
 		Server->ReplicationSystem->SetConnectionFilter(ServerObject->NetRefHandle, NoConnections, ENetFilterStatus::Disallow);
 
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->PostSendUpdate();
 
 		const UMockNetObjectFilter::FFunctionCallStatus& FunctionCallStatus = MockNetObjectFilter->GetFunctionCallStatus();
@@ -1074,7 +1074,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, SubObjectsAreReplicatedWhenOwnerDynam
 	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1098,7 +1098,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, SubObjectsAreNotReplicatedWhenOwnerDy
 	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1121,7 +1121,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectIsUnaffectedByDynamicF
 	Server->ReplicationSystem->SetFilter(ServerFutureDependentObject->NetRefHandle, MockFilterHandle);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1134,7 +1134,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectIsUnaffectedByDynamicF
 	UReplicatedTestObject* ServerDependentObject = ServerFutureDependentObject;
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1146,7 +1146,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectIsUnaffectedByDynamicF
 	UReplicatedTestObject* ServerFormerDependentObject = ServerDependentObject;
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1171,7 +1171,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, NestedDependentObjectIsFilteredAsPare
 	Server->ReplicationSystem->SetFilter(ServerFutureNestedDependentObject->NetRefHandle, MockFilterHandle);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1188,7 +1188,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, NestedDependentObjectIsFilteredAsPare
 	UReplicatedTestObject* ServerNestedDependentObject = ServerFutureNestedDependentObject;
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1201,7 +1201,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, NestedDependentObjectIsFilteredAsPare
 	UReplicatedTestObject* ServerFormerDependentObject = ServerDependentObject;
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1215,7 +1215,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, NestedDependentObjectIsFilteredAsPare
 	Server->ReplicationSystem->SetFilter(ServerNestedDependentObject->NetRefHandle, InvalidNetObjectFilterHandle);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1243,7 +1243,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DynamicFilteredOutSubObjectsAreResetW
 	}
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1254,7 +1254,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DynamicFilteredOutSubObjectsAreResetW
 	UReplicatedTestObject* ServerObject2 = Server->CreateObject(0, 0);
 
 	// Send and deliver packets
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -1518,7 +1518,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, InclusionGroupDoesNotOverrideExclusio
 	Server->ReplicationSystem->SetGroupFilterStatus(InclusionGroupHandle, ENetFilterStatus::Allow);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	for (FReplicationSystemTestClient* Client : ClientArray)
 	{
 		Server->SendAndDeliverTo(Client, DeliverPacket);

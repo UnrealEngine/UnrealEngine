@@ -117,7 +117,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, PrioritizerAddObjectSuc
 		ReplicationSystem->SetPrioritizer(NetRefHandle, MockPrioritizerHandle);
 
 		// We don't know if prioritizer changes are batched, but we assume everything is setup correctly in PreSendUpdate at least.
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 		UE_NET_ASSERT_EQ(FunctionCallStatus.CallCounts.AddObject, 1U);
@@ -132,7 +132,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, PrioritizerAddObjectSuc
 		MockNetObjectPrioritizer->ResetFunctionCallStatus();
 
 		ReplicationBridge->EndReplication(TestObject);
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 		UE_NET_ASSERT_EQ(FunctionCallStatus.CallCounts.RemoveObject, 1U);
@@ -163,7 +163,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, PrioritizerAddObjectFai
 		ReplicationSystem->SetPrioritizer(NetRefHandle, MockPrioritizerHandle);
 
 		// We don't know if prioritizer changes are batched, but we assume everything is setup correctly in PreSendUpdate at least.
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 		UE_NET_ASSERT_EQ(FunctionCallStatus.CallCounts.AddObject, 1U);
@@ -178,7 +178,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, PrioritizerAddObjectFai
 		MockNetObjectPrioritizer->ResetFunctionCallStatus();
 
 		ReplicationBridge->EndReplication(TestObject);
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 		UE_NET_ASSERT_EQ(FunctionCallStatus.CallCounts.RemoveObject, 0U);
@@ -207,7 +207,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, SwitchingPrioritizersCa
 		ReplicationSystem->SetPrioritizer(NetRefHandle, MockPrioritizerHandle);
 
 		// We don't know if prioritizer changes are batched, but we assume everything is setup correctly in PreSendUpdate at least.
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 		UE_NET_ASSERT_EQ(FunctionCallStatus.CallCounts.AddObject, 1U);
@@ -222,7 +222,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, SwitchingPrioritizersCa
 
 		ReplicationSystem->SetStaticPriority(TestObject->NetRefHandle, 1.0f);
 
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 		UE_NET_ASSERT_EQ(FunctionCallStatus.CallCounts.RemoveObject, 1U);
@@ -243,7 +243,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, PrioritizeIsNotCalledWh
 		const FNetRefHandle NetRefHandle = ReplicationBridge->BeginReplication(TestObject);
 		ReplicationSystem->SetStaticPriority(NetRefHandle, 1.0f);
 
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 		UE_NET_ASSERT_EQ(FunctionCallStatus.CallCounts.AddObject, 0U);
@@ -271,7 +271,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, PrioritizeIsNotCalledWh
 		const FNetRefHandle NetRefHandle = ReplicationBridge->BeginReplication(TestObject);
 		ReplicationSystem->SetPrioritizer(NetRefHandle, MockPrioritizerHandle);
 
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 		UE_NET_ASSERT_EQ(FunctionCallStatus.SuccessfulCallCounts.AddObject, 1U);
@@ -315,7 +315,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, PrioritizeIsCalledWhenT
 		const FNetRefHandle NetRefHandle2 = ReplicationBridge->BeginReplication(TestObject2);
 		ReplicationSystem->SetPrioritizer(NetRefHandle2, MockPrioritizerHandle);
 
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 		UE_NET_ASSERT_EQ(FunctionCallStatus.CallCounts.Prioritize, 2U);
@@ -348,7 +348,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, UpdateObjectsIsCalledFo
 		const FNetRefHandle NetRefHandle1 = ReplicationBridge->BeginReplication(TestObject1);
 		ReplicationSystem->SetPrioritizer(NetRefHandle1, MockPrioritizerHandle);
 
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 		ReplicationSystem->PostSendUpdate();
 	}
 
@@ -358,7 +358,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, UpdateObjectsIsCalledFo
 
 		TestObject1->IntA ^= 1;
 
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 
@@ -386,7 +386,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, UpdateObjectsIsNotCalle
 		const FNetRefHandle NetRefHandle1 = ReplicationBridge->BeginReplication(TestObject1);
 		ReplicationSystem->SetPrioritizer(NetRefHandle1, MockPrioritizerHandle);
 
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 		ReplicationSystem->PostSendUpdate();
 	}
 
@@ -394,7 +394,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, UpdateObjectsIsNotCalle
 	{
 		MockNetObjectPrioritizer->ResetFunctionCallStatus();
 
-		ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+		ReplicationSystem->NetUpdate(FakeDeltaTime);
 
 		const UMockNetObjectPrioritizer::FFunctionCallStatus& FunctionCallStatus = MockNetObjectPrioritizer->GetFunctionCallStatus();
 
@@ -420,7 +420,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, NativeIrisObjectGetsPri
 	const FNetRefHandle NetRefHandle = ReplicationBridge->BeginReplication(Object);
 	ReplicationSystem->SetPrioritizer(NetRefHandle, MockPrioritizerHandle);
 
-	ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+	ReplicationSystem->NetUpdate(FakeDeltaTime);
 	ReplicationSystem->PostSendUpdate();
 
 	UE::Net::Private::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
@@ -447,7 +447,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, NativeIrisObjectGetsUpd
 	constexpr float UpdatedPriority = 4711;
 	Object->SetPriority(UpdatedPriority);
 
-	ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+	ReplicationSystem->NetUpdate(FakeDeltaTime);
 	ReplicationSystem->PostSendUpdate();
 
 	UE::Net::Private::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
@@ -471,7 +471,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, ObjectGetsPriorityFromS
 	const FNetRefHandle NetRefHandle = ReplicationBridge->BeginReplication(Object);
 	ReplicationSystem->SetPrioritizer(NetRefHandle, MockPrioritizerHandle);
 
-	ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+	ReplicationSystem->NetUpdate(FakeDeltaTime);
 	ReplicationSystem->PostSendUpdate();
 
 	UE::Net::Private::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
@@ -498,7 +498,7 @@ UE_NET_TEST_FIXTURE(FTestNetObjectPrioritizerAPIFixture, ObjectGetsUpdatedPriori
 	constexpr float UpdatedPriority = 4711;
 	Object->SetPriority(UpdatedPriority);
 
-	ReplicationSystem->PreSendUpdate(FakeDeltaTime);
+	ReplicationSystem->NetUpdate(FakeDeltaTime);
 	ReplicationSystem->PostSendUpdate();
 
 	UE::Net::Private::FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);

@@ -146,27 +146,23 @@ public:
 	/** @return Is this system configured to replicate object properties. */
 	bool AllowObjectReplication() { return bAllowObjectReplication; }
 
-	struct FSendUpdateParams
-	{
-		// Type of SendPass we want to do @see EReplicationSystemSendPass
-		UE::Net::EReplicationSystemSendPass SendPass = UE::Net::EReplicationSystemSendPass::TickFlush;
-
-		// DeltaTime, only relevant for EReplicationSystemSendPass::TickFlush
-		float DeltaSeconds = 0.f;		
-	};
+	/**
+	 * Update all internal systems, such as filtering, dirty tracking, prioritization, etc.
+	 * Also copies all replicated data into the internal Iris protocols so they are ready to be sent to clients
+	 */
+	IRISCORE_API void NetUpdate(float DeltaSeconds);
 
 	/**
-	 * PreSendUpdate performs all the necessary work, such as filtering and prioritization of objects,
-	 * so that each connection will be properly updated with all the information needed in order to replicate.
-	 * @param Params, Parameters for the update pass, to @see FSendUpateParams 
+	 * Tick replication system after parsing all received data.
+	 * Used to check if immediate RPCs need to be sent before the rest of the engine is ticked
 	 */
-	IRISCORE_API void PreSendUpdate(const FSendUpdateParams& Params);	
+	IRISCORE_API void TickPostReceive();
 
-	/**
-	 * PreSendUpdate performs all the necessary work, such as filtering and prioritization of objects,
-	 * so that each connection will be properly updated with all the information needed in order to replicate.
-	 */
-	IRISCORE_API void PreSendUpdate(float DeltaSeconds);
+	/** Callback triggered before connections start processing their received data */
+	IRISCORE_API void PreReceiveUpdate();
+
+	/** Callback triggered after the connections processed all received data */
+	IRISCORE_API void PostReceiveUpdate();
 
 	/**
 	 * SendUpdate is currently more of a placeholder for a future where the ReplicationSystem itself is responsible for

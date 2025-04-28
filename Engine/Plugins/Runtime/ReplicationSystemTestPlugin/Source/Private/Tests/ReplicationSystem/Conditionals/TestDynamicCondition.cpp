@@ -28,7 +28,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionIsReplicatedBy
 	ServerObject->DynamicConditionInt ^= 13;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 	
@@ -56,7 +56,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	ServerObject->SetDynamicCondition(COND_Never);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 	
@@ -90,7 +90,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	// Send and deliver packets
 	for (auto Client : SomeClients)
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 	}
@@ -136,7 +136,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	// Send and deliver packets
 	for (auto Client : SomeClients)
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 	}
@@ -182,7 +182,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	// Send and deliver packets
 	for (auto Client : SomeClients)
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 	}
@@ -228,7 +228,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	// Send and deliver packets
 	for (auto Client : SomeClients)
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 	}
@@ -266,7 +266,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	ServerObject->SetDynamicCondition(COND_InitialOnly);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 	
@@ -281,7 +281,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	ServerObject->DynamicConditionInt += 13;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -310,7 +310,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	// Send and deliver packets
 	for (auto Client : SomeClients)
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 	}
@@ -340,7 +340,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	// Send and deliver packets
 	for (auto Client : SomeClients)
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 	}
@@ -378,7 +378,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	ServerObject->SetDynamicCondition(COND_Custom);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 	
@@ -396,7 +396,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	ServerObject->DynamicConditionInt += 13;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -424,7 +424,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	ServerObject->SetDynamicCondition(COND_SimulatedOrPhysics);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 	
@@ -442,7 +442,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	ServerObject->DynamicConditionInt += 13;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -456,7 +456,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupports_COND_
 	ServerObject->DynamicConditionInt += 17;
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -480,7 +480,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupportsGoingF
 	ServerObject->SetDynamicCondition(COND_Never);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 	
@@ -495,7 +495,7 @@ UE_NET_TEST_FIXTURE(FTestDynamicConditionFixture, DynamicConditionSupportsGoingF
 	ServerObject->SetDynamicCondition(COND_None);
 
 	// Send and deliver packet
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 

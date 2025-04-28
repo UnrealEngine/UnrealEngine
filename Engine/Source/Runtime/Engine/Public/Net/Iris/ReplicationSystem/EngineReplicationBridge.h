@@ -78,8 +78,11 @@ public:
 	/** Begin replication of an actor and its registered ActorComponents and SubObjects. */
 	ENGINE_API FNetRefHandle StartReplicatingActor(AActor* Instance, const FActorReplicationParams& Params);
 
-	/** Stop replicating an actor. Will destroy handle for actor and registered subobjects. */
+	/** Stop replicating an actor. This will destroy the handle of the actor and those of his subobjects. */
 	ENGINE_API void StopReplicatingActor(AActor* Actor, EEndPlayReason::Type EndPlayReason);
+
+	/** Convert EndPlayReason types into the proper EndReplicationFlags */
+	ENGINE_API EEndReplicationFlags ConvertEndPlayIntoEndReplication(EEndPlayReason::Type EndPlayReason) const;
 		
 	/**
 	 * Begin replication of an ActorComponent and its registered SubObjects, 

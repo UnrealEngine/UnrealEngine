@@ -532,7 +532,7 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsForObjectsFixture, StaleObjectPoin
 	SerializationContext.SetIsInitState(true);
 
 	// Copy data from test object to buffer
-	ReplicationSystem->PreSendUpdate(0.033f);
+	ReplicationSystem->NetUpdate(0.033f);
 	FReplicationInstanceOperations::Quantize(SerializationContext, StateBuffers1[0], GetChangeMaskWriter(Protocol1->ChangeMaskBitCount), InstanceProtocol1, Protocol1);
 	ReplicationSystem->PostSendUpdate();
 
@@ -542,7 +542,7 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsForObjectsFixture, StaleObjectPoin
 	constexpr bool bPerformFullPurge = false;
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, bPerformFullPurge);
 
-	ReplicationSystem->PreSendUpdate(0.033f);
+	ReplicationSystem->NetUpdate(0.033f);
 	FReplicationInstanceOperations::Quantize(SerializationContext, StateBuffers1[1], GetChangeMaskWriter(Protocol1->ChangeMaskBitCount), InstanceProtocol1, Protocol1);
 	ReplicationSystem->PostSendUpdate();
 

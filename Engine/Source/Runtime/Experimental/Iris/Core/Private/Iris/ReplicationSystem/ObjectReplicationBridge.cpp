@@ -1113,11 +1113,11 @@ void UObjectReplicationBridge::OnPostSendUpdate()
 	bBlockStartRootObjectReplication = false;
 }
 
-void UObjectReplicationBridge::OnPostTickDispatch()
+void UObjectReplicationBridge::OnPostReceiveUpdate()
 {
 	for (UNetObjectFactory* NetFactory : NetObjectFactories)
 	{
-		NetFactory->PostTickDispatch();
+		NetFactory->PostReceiveUpdate();
 	}
 }
 

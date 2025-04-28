@@ -1061,7 +1061,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 		{
 			UpdateIrisReplicationViews();
 			SendClientMoveAdjustments();
-			ReplicationSystem->PreSendUpdate(UReplicationSystem::FSendUpdateParams { .SendPass = UE::Net::EReplicationSystemSendPass::TickFlush, .DeltaSeconds = DeltaSeconds });
+			ReplicationSystem->NetUpdate(DeltaSeconds);
 		}
 		else
 #endif // UE_WITH_IRIS
@@ -1091,7 +1091,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 		if (ReplicationSystem)
 		{
 			UpdateIrisReplicationViews();
-			ReplicationSystem->PreSendUpdate(UReplicationSystem::FSendUpdateParams { .SendPass = UE::Net::EReplicationSystemSendPass::TickFlush, .DeltaSeconds = DeltaSeconds });
+			ReplicationSystem->NetUpdate(DeltaSeconds);
 		}
 	}
 #endif // UE_WITH_IRIS
@@ -2187,7 +2187,22 @@ void UNetDriver::UnregisterTickEvents(class UWorld* InWorld)
 void UNetDriver::InternalTickDispatch(float DeltaSeconds)
 {
 	TGuardValue<bool> GuardInNetTick(bInTick, true);
+
+#if UE_WITH_IRIS
+	if (ReplicationSystem)
+	{
+		ReplicationSystem->PreReceiveUpdate();
+	}
+#endif
+
 	TickDispatch(DeltaSeconds);
+
+#if UE_WITH_IRIS
+	if (ReplicationSystem)
+	{
+		ReplicationSystem->PostReceiveUpdate();
+	}
+#endif
 }
 
 void UNetDriver::InternalTickFlush(float DeltaSeconds)
@@ -7456,40 +7471,36 @@ void UNetDriver::SendClientMoveAdjustments()
 
 void UNetDriver::PostDispatchSendUpdate()
 {
-	if (ReplicationSystem)
+	if (!ReplicationSystem)
 	{
-		if (!IsKnownChannelName(NAME_DataStream))
+		return;
+	}
+	
+	if (!IsKnownChannelName(NAME_DataStream))
+	{
+		return;
+	}
+
+	ReplicationSystem->TickPostReceive();
+
+	ReplicationSystem->SendUpdate([this](TArrayView<uint32> ConnectionsToSend)
+	{
+		const int32 DataStreamChannelIndex = ChannelDefinitionMap[NAME_DataStream].StaticChannelIndex;
+
+		for (uint32 ConnId : ConnectionsToSend)
 		{
-			return;
-		}
-
-		const UReplicationSystem::FSendUpdateParams Params
-		{ 
-			.SendPass = UE::Net::EReplicationSystemSendPass::PostTickDispatch 
-			//no delta time passed for PostTickDispatch
-		};
-
-		ReplicationSystem->PreSendUpdate(Params);
-
-		ReplicationSystem->SendUpdate([this](TArrayView<uint32> ConnectionsToSend)
-		{
-			const int32 DataStreamChannelIndex = ChannelDefinitionMap[NAME_DataStream].StaticChannelIndex;
-
-			for (uint32 ConnId : ConnectionsToSend)
+			UNetConnection* NetConnection = GetConnectionByHandle(UE::Net::FConnectionHandle(ConnId));
+			if (NetConnection && NetConnection->Channels.IsValidIndex(DataStreamChannelIndex))
 			{
-				UNetConnection* NetConnection = GetConnectionByHandle(UE::Net::FConnectionHandle(ConnId));
-				if (NetConnection && NetConnection->Channels.IsValidIndex(DataStreamChannelIndex))
+				if (UDataStreamChannel* DataStreamChannel = Cast<UDataStreamChannel>(NetConnection->Channels[DataStreamChannelIndex]))
 				{
-					if (UDataStreamChannel* DataStreamChannel = Cast<UDataStreamChannel>(NetConnection->Channels[DataStreamChannelIndex]))
-					{
-						DataStreamChannel->PostTickDispatch();
-					}
+					DataStreamChannel->PostTickDispatch();
 				}
 			}
-		});
+		}
+	});
 
-		ReplicationSystem->PostSendUpdate();
-	}
+	ReplicationSystem->PostSendUpdate();
 }
 
 #endif // UE_WITH_IRIS

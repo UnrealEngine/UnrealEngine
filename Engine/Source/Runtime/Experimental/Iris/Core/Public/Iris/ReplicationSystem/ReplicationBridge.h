@@ -127,6 +127,9 @@ public:
 	/** Get the group associated with the level in order to control connection filtering for it. */
 	IRISCORE_API UE::Net::FNetObjectGroupHandle GetLevelGroup(const UObject* Level) const;
 
+	/** Returns true when we are in the middle of processing incoming data. */
+	bool IsInReceiveUpdate() const { return bInReceiveUpdate; }
+
 	/** Print common information about this handle and the object it is mapped to */
 	[[nodiscard]] IRISCORE_API FString PrintObjectFromNetRefHandle(FNetRefHandle RefHandle) const;
 
@@ -138,22 +141,22 @@ protected:
 	IRISCORE_API virtual void Deinitialize();
 
 	/** Invoked before ReplicationSystem copies dirty state data. */
-	IRISCORE_API virtual void PreSendUpdate();
+	virtual void PreSendUpdate() {}
 
 	/** Invoked when the ReplicationSystem starts the PreSendUpdate tick. */
-	IRISCORE_API virtual void OnStartPreSendUpdate();
+	virtual void OnStartPreSendUpdate() {}
 	
 	/** Invoked after we sent data to all connections. */
-	IRISCORE_API virtual void OnPostSendUpdate();
+	virtual void OnPostSendUpdate() {}
 
 	/** Invoked after we processed all incoming data */
-	IRISCORE_API virtual void OnPostTickDispatch();
+	virtual void OnPostReceiveUpdate() {}
 	
 	/** Invoked before ReplicationSystem copies dirty state data for a single replicated object. */
-	IRISCORE_API virtual void PreSendUpdateSingleHandle(FNetRefHandle Handle);
+	virtual void PreSendUpdateSingleHandle(FNetRefHandle Handle) {}
 
 	/** Update world locations in FWorldLocations for objects that support it. */
-	IRISCORE_API virtual void UpdateInstancesWorldLocation();
+	virtual void UpdateInstancesWorldLocation() {}
 
 	// Remote interface, invoked from Replication code during serialization
 	
@@ -281,6 +284,9 @@ private:
 	void CallDetachInstance(FNetRefHandle Handle);
 	void CallDetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags, UE::Net::FNetObjectFactoryId NetFactoryId);
 
+	void PreReceiveUpdate();
+	void PostReceiveUpdate();
+
 private:
 
 	void InternalFlushStateData(UE::Net::FNetSerializationContext& SerializationContext, UE::Net::Private::FChangeMaskCache& ChangeMaskCache, UE::Net::FNetBitStreamWriter& ChangeMaskWriter, uint32 InternalObjectIndex);
@@ -334,6 +340,9 @@ private:
 	UE::Net::Private::FNetObjectGroups* Groups;
 
 	TMap<FObjectKey, UE::Net::FNetObjectGroupHandle> LevelGroups;
+
+	/** Tracks if we are in the middle of processing incoming data */
+	bool bInReceiveUpdate = false;
 
 private:
 

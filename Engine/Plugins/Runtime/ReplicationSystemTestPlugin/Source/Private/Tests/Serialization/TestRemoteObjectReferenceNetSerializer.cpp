@@ -63,7 +63,7 @@ UE_NET_TEST_FIXTURE(FRPCTestFixture, TestRemoteObjectReference)
 	TestObject->RemoteReferenceProperty = FRemoteObjectReference(ReferencedObject);
 	TestObject->RemoteRPCWithRemoteReferenceParam(FRemoteObjectReference(ReferencedObject));
 	
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, true);
 	Server->PostSendUpdate();
 
@@ -107,7 +107,7 @@ UE_NET_TEST_FIXTURE(FRPCTestFixture, TestRemoteObjectReferencePaths)
 	TestObject->RemoteReferenceProperty = FRemoteObjectReference(ServerReferencedObject);
 	TestObject->RemoteRPCWithRemoteReferenceParam(FRemoteObjectReference(ServerReferencedObject));
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendTo(Client);
 	Server->PostSendUpdate();
 

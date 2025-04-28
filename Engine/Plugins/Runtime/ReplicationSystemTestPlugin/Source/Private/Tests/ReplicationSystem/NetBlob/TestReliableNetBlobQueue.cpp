@@ -21,7 +21,7 @@ UE_NET_TEST_FIXTURE(FTestReliableNetBlobQueue, CanSendMoreReliableBlobsThanRelia
 
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -38,7 +38,7 @@ UE_NET_TEST_FIXTURE(FTestReliableNetBlobQueue, CanSendMoreReliableBlobsThanRelia
 	// Deliver the entirety of the attachment.
 	for (SIZE_T TryIt = 0, TryEndIt = BlobPartCount; TryIt != TryEndIt; ++TryIt)
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, DeliverPacket);
 		Server->PostSendUpdate();
 
@@ -58,7 +58,7 @@ UE_NET_TEST_FIXTURE(FTestReliableNetBlobQueue, CanSendMoreReliableBlobsThanRelia
 
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 
-	Server->PreSendUpdate();
+	Server->NetUpdate();
 	Server->SendAndDeliverTo(Client, DeliverPacket);
 	Server->PostSendUpdate();
 
@@ -83,7 +83,7 @@ UE_NET_TEST_FIXTURE(FTestReliableNetBlobQueue, CanSendMoreReliableBlobsThanRelia
 		SIZE_T PacketCount = ConnectionInfo.WrittenPackets.Count();
 		for (SIZE_T TryIt = 0, TryEndIt = BlobPartCount; TryIt != TryEndIt; ++TryIt)
 		{
-			Server->PreSendUpdate();
+			Server->NetUpdate();
 			Server->SendTo(Client);
 			Server->PostSendUpdate();
 
@@ -105,7 +105,7 @@ UE_NET_TEST_FIXTURE(FTestReliableNetBlobQueue, CanSendMoreReliableBlobsThanRelia
 		// Send the rest of the blobs.
 		for (SIZE_T TryIt = 0, TryEndIt = BlobPartCount; TryIt != TryEndIt; ++TryIt)
 		{
-			Server->PreSendUpdate();
+			Server->NetUpdate();
 			Server->SendAndDeliverTo(Client, DeliverPacket);
 			Server->PostSendUpdate();
 

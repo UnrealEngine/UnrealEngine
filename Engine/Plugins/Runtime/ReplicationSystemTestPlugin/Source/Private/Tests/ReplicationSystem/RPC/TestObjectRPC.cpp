@@ -28,7 +28,7 @@ namespace UE::Net::Private
 		Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, 0x01);
 
 		// Send and deliver packet
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, true);
 		Server->PostSendUpdate();
 
@@ -43,7 +43,7 @@ namespace UE::Net::Private
 		ServerObject->ClientRPC();
 
 		// Send and deliver packet
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, true);
 		Server->PostSendUpdate();
 
@@ -55,7 +55,7 @@ namespace UE::Net::Private
 		ServerObject->ClientRPCWithParam(0xBABA);
 
 		// Send and deliver packet
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, true);
 		Server->PostSendUpdate();
 
@@ -102,7 +102,7 @@ namespace UE::Net::Private
 		ServerObject->ReplicationSystem->SetRPCSendPolicyFlags(UTestReplicatedObjectWithRPC::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UTestReplicatedObjectWithRPC, NetMulticast_MultiCastRPCSendImmediate)), ENetObjectAttachmentSendPolicyFlags::SendImmediate);
 
 		// Send and deliver packet
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, true);
 		Server->PostSendUpdate();
 
@@ -121,7 +121,7 @@ namespace UE::Net::Private
 		ServerObject->NetMulticast_MultiCastRPCSendImmediate();
 
 		// Send and deliver packet, simulating a send from PostTickDispatch
-		Server->PreSendUpdate(UReplicationSystem::FSendUpdateParams {.SendPass = UE::Net::EReplicationSystemSendPass::PostTickDispatch});
+		Server->TickPostReceive();
 		Server->SendAndDeliverTo(Client, true);
 		Server->PostSendUpdate();
 
@@ -130,7 +130,7 @@ namespace UE::Net::Private
 		UE_NET_ASSERT_EQ(ClientObject->NetMulticast_MultiCastRPCSendImmediateCallOrder, 1);
 
 		// Send and deliver packet
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, true);
 		Server->PostSendUpdate();
 		
@@ -158,7 +158,7 @@ namespace UE::Net::Private
 		const FNetRefHandle ServerSubObjectHandle = ServerSubObject->NetRefHandle;
 
 		// Send and deliver packet
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 		Server->SendAndDeliverTo(Client, true);
 		Server->PostSendUpdate();
 

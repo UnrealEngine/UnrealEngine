@@ -158,7 +158,7 @@ void FMultiReplicationSystemsTestFixture::FullSendAndDeliverUpdate()
 {
 	for (FReplicationSystemTestServer* Server : Servers)
 	{
-		Server->PreSendUpdate();
+		Server->NetUpdate();
 	}
 
 	for (TMap<FReplicationSystemTestServer*, TArray<FReplicationSystemTestClient*>>::ElementType& ServerWithClients : ServerClients)
@@ -184,7 +184,7 @@ void FMultiReplicationSystemsTestFixture::FullSendAndDeliverUpdateTwoPass()
 		TArray<FReplicationSystemTestClient*>* FoundClients = ServerClients.Find(Server);
 		if (FoundClients && FoundClients->Num() > 0)
 		{
-			Server->PreSendUpdate();
+			Server->NetUpdate();
 
 			for (FReplicationSystemTestClient* Client : *FoundClients)
 			{

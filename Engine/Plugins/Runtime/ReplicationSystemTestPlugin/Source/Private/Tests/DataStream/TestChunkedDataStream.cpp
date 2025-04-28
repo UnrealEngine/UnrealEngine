@@ -77,7 +77,7 @@ protected:
 		for (uint32 It = 0; It <= InFlightCount; ++It)
 		{
 			Server->SetMaxSendPacketSize(FMath::RandRange(PacketMinSize, PacketMaxSize) & ~0x3);
-			Server->PreSendUpdate();
+			Server->NetUpdate();
 
 			SentCount += Server->SendTo(Client) ? 1U : 0U;
 

@@ -31,6 +31,7 @@
 DEFINE_LOG_CATEGORY(LogIrisBridge)
 
 #define UE_LOG_REPLICATIONBRIDGE(Category, Format, ...)  UE_LOG(LogIrisBridge, Category, TEXT("ReplicationBridge(%u)::") Format, ReplicationSystem->GetId(), ##__VA_ARGS__)
+#define UE_LOG_BRIDGEID(Category, Verbosity, Format, ...)  UE_LOG(Category, Verbosity, TEXT("ReplicationBridge(%u)::") Format, ReplicationSystem->GetId(), ##__VA_ARGS__)
 
 static bool bEnableFlushReliableRPCOnDestroy = true;
 static FAutoConsoleVariableRef CVarEnableFlushReliableRPCOnDestroy(
@@ -65,6 +66,20 @@ UReplicationBridge::UReplicationBridge()
 {
 }
 
+void UReplicationBridge::PreReceiveUpdate()
+{
+	check(bInReceiveUpdate == false);
+	bInReceiveUpdate = true;
+}
+
+void UReplicationBridge::PostReceiveUpdate()
+{
+	check(bInReceiveUpdate == true);
+	bInReceiveUpdate = false;
+
+	OnPostReceiveUpdate();
+}
+
 bool UReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
 {
 	return true;
@@ -79,30 +94,6 @@ FReplicationBridgeCreateNetRefHandleResult UReplicationBridge::CreateNetRefHandl
 {
 	return FReplicationBridgeCreateNetRefHandleResult();
 };
-
-void UReplicationBridge::PreSendUpdateSingleHandle(FNetRefHandle Handle)
-{
-}
-
-void UReplicationBridge::PreSendUpdate()
-{
-}
-
-void UReplicationBridge::OnStartPreSendUpdate()
-{
-}
-
-void UReplicationBridge::OnPostSendUpdate()
-{
-}
-
-void UReplicationBridge::OnPostTickDispatch()
-{
-}
-
-void UReplicationBridge::UpdateInstancesWorldLocation()
-{
-}
 
 void UReplicationBridge::SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectRefHandle)
 {

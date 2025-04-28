@@ -168,13 +168,14 @@ public:
 	void RemoveConnection(uint32 ConnectionId);
 
 	// System Update
-	void PreSendUpdate(const UReplicationSystem::FSendUpdateParams& Params);
-	void PreSendUpdate();
-	void PostSendUpdate();
+	void NetUpdate();
+	void TickPostReceive();
 
 	// Update methods for server connections
 	bool SendUpdate(uint32 ConnectionId, const TCHAR* Desc = nullptr);
 	bool SendUpdate(const TCHAR* Desc = nullptr) { return SendUpdate(1, Desc); }
+
+	void PostSendUpdate();
 
 	void DeliverTo(FReplicationSystemTestNode& Dest, uint32 LocalConnectionId, uint32 RemoteConnectionId, bool bDeliver);
 	void RecvUpdate(uint32 ConnectionId, FNetSerializationContext& Context);
