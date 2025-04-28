@@ -14,6 +14,7 @@ namespace uba
 	class StorageServer;
 	struct BinaryReader;
 	struct BinaryWriter;
+	struct CacheBucket;
 	struct CacheEntry;
 	struct CacheEntries;
 	struct ConnectionInfo;
@@ -53,7 +54,7 @@ namespace uba
 		CacheServer(const CacheServerCreateInfo& info);
 		~CacheServer();
 
-		bool Load();
+		bool Load(bool validateBuckets);
 		bool Save();
 
 		void SetForceFullMaintenance();
@@ -63,11 +64,9 @@ namespace uba
 		bool ShouldShutdown();
 
 	private:
-		struct Bucket;
-		struct LoadStats;
+		using Bucket = CacheBucket;
 
 		bool RunMaintenanceInternal(const Function<bool()>& shouldExit, bool allowSave);
-		bool LoadBucket(Bucket& bucket, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats);
 		bool SaveBucket(Bucket& bucket, Vector<u8>& temp);
 		bool SaveNoLock();
 		bool SaveDbNoLock();

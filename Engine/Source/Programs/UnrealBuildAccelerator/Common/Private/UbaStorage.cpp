@@ -1347,7 +1347,7 @@ namespace uba
 		return m_casLookup.try_emplace(casKey, casKey).first->second;
 	}
 
-	bool StorageImpl::LoadCasTable(bool logStats, bool alwaysCheckAllFiles)
+	bool StorageImpl::LoadCasTable(bool logStats, bool alwaysCheckAllFiles, bool* outWasTerminated)
 	{
 		if (!m_writeToDisk)
 			return true;
@@ -1370,6 +1370,10 @@ namespace uba
 		TStrcpy_s(isRunningName, sizeof_array(isRunningName), m_rootDir.data);
 		TStrcat_s(isRunningName, sizeof_array(isRunningName), TC(".isRunning"));
 		bool wasTerminated = FileExists(m_logger, isRunningName);
+
+		if (outWasTerminated)
+			*outWasTerminated = wasTerminated;
+
 		if (!wasTerminated)
 		{
 			FileAccessor isRunningFile(m_logger, isRunningName);

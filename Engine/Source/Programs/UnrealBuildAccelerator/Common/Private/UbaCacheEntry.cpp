@@ -503,7 +503,7 @@ namespace uba
 	void CacheEntries::BuildInputs(CacheEntry& entry, const Set<u32>& inputs)
 	{
 		Vector<u8> temp;
-		BuildInputsT(entry, inputs, entries.empty(), temp);
+		BuildInputsT(entry, inputs, sharedInputCasKeyOffsets.empty(), temp);
 	}
 
 	void CacheEntries::UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3)
@@ -665,6 +665,60 @@ namespace uba
 				}
 			}
 		}
+	}
+
+	bool CacheEntries::Validate(Logger& logger)
+	{
+		Set<u32> sharedOffsets;
+		{
+			BinaryReader sharedReader(sharedInputCasKeyOffsets);
+			while (sharedReader.GetLeft())
+			{
+				u64 offset;
+				if (!sharedReader.TryRead7BitEncoded(offset))
+					return false;
+				if (!sharedOffsets.insert(u32(offset)).second)
+					return false;
+			}
+		}
+
+		for (auto& entry : entries)
+		{
+			Set<u32> entryOffsets;
+
+			u32 rangeCount = 0;
+			BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
+			while (rangeReader.GetLeft())
+			{
+				++rangeCount;
+				u64 begin = rangeReader.Read7BitEncoded();
+				u64 end = rangeReader.Read7BitEncoded();
+				BinaryReader sharedReader(sharedInputCasKeyOffsets.data(), begin, end);
+				while (sharedReader.GetLeft())
+				{
+					u64 offset;
+					if (!sharedReader.TryRead7BitEncoded(offset))
+						return false;
+					if (!entryOffsets.insert(u32(offset)).second)
+						return false;
+				}
+			}
+
+			u32 extraCount = 0;
+			BinaryReader extraReader(entry.extraInputCasKeyOffsets);
+			while (extraReader.GetLeft())
+			{
+				++extraCount;
+				u64 offset;
+				if (!extraReader.TryRead7BitEncoded(offset))
+					return false;
+				if (sharedOffsets.find(u32(offset)) != sharedOffsets.end())
+					return false;
+				if (!entryOffsets.insert(u32(offset)).second)
+					return false;
+			}
+		}
+		return true;
 	}
 
 	void CacheEntries::PopulateInputsThatAreOutputs(const Vector<u8>& inputData, StorageImpl& storage, CompactCasKeyTable& table)

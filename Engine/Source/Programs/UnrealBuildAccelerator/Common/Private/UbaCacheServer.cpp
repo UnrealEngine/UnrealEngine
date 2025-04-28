@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaCacheServer.h"
-#include "UbaCacheEntry.h"
+#include "UbaCacheBucket.h"
 #include "UbaCompactTables.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDirectoryIterator.h"
@@ -131,14 +131,22 @@ namespace uba
 		u32 count = 0;
 	};
 
+	struct CacheBucket::MaintenanceContext
+	{
+		MemoryBlock memoryBlock;
+		BitArray deletedOffsets;
+		bool isInitialized = false;
+		bool shouldTest = false;
+	};
+
 	struct CacheServer::ConnectionBucket
 	{
 		ConnectionBucket(u64 i, u32 version) : pathTable(IsCaseInsensitive(i), 0, 0, version), id(i) {}
 		CompactPathTable pathTable;
 		CompactCasKeyTable casKeyTable;
 
-		Futex cacheEntryLookupLock;
-		UnorderedMap<CasKey, CacheEntry> cacheEntryLookup;
+		Futex deferredCacheEntryLookupLock;
+		UnorderedMap<CasKey, CacheEntry> deferredCacheEntryLookup;
 		u64 id;
 		u32 index = ~0u;
 	};
@@ -152,37 +160,6 @@ namespace uba
 		u64 fetchEntryCount = 0;
 		u64 fetchEntryHitCount = 0;
 		u64 connectTime = 0;
-	};
-
-	struct CacheServer::Bucket
-	{
-		Bucket(u64 id, u32 version) : m_pathTable(IsCaseInsensitive(id), 0, 0, version), m_id(id) {}
-		ReaderWriterLock m_cacheEntryLookupLock;
-		UnorderedMap<CasKey, CacheEntries> m_cacheEntryLookup;
-
-		CompactPathTable m_pathTable;
-		CompactCasKeyTable m_casKeyTable;
-
-		u64 m_id;
-		u64 totalEntryCount;
-		u64 totalEntrySize;
-		Atomic<bool> hasDeletedEntries;
-		Atomic<bool> needsSave;
-
-		// Times are in file time from creation of cache database
-		Atomic<u64> lastSavedTime;
-		Atomic<u64> lastUsedTime;
-		u64 oldestUsedTime = 0; 
-
-		u32 index = ~0u;
-
-		struct MaintenanceContext
-		{
-			MemoryBlock memoryBlock;
-			BitArray deletedOffsets;
-			bool isInitialized = false;
-			bool shouldTest = false;
-		}* m_maintenanceContext = nullptr;
 	};
 
 	StringView ToString(CacheMessageType type)
@@ -243,14 +220,7 @@ namespace uba
 		m_server.UnregisterService(CacheServiceId);
 	}
 
-	struct CacheServer::LoadStats
-	{
-		Atomic<u32> totalPathTableSize;
-		Atomic<u32> totalCasKeyTableSize;
-		Atomic<u64> totalCacheEntryCount;
-	};
-
-	bool CacheServer::Load()
+	bool CacheServer::Load(bool validateBuckets)
 	{
 		u64 startTime = GetTime();
 
@@ -281,7 +251,7 @@ namespace uba
 		if (databaseVersion != CacheFileVersion)
 			m_dbfileDirty = true;
 
-		LoadStats stats;
+		CacheBucket::LoadStats stats;
 
 		if (databaseVersion == 4)
 		{
@@ -289,7 +259,7 @@ namespace uba
 			while (bucketCount--)
 			{
 				Bucket& bucket = GetBucket(reader.ReadU64(), TC("Loading"));
-				LoadBucket(bucket, reader, databaseVersion, stats);
+				bucket.Load(m_logger, reader, databaseVersion, stats, m_storage);
 			}
 		}
 		else
@@ -306,6 +276,9 @@ namespace uba
 					GetBucket(id, TC("Loading"), false);
 				});
 
+			Futex toDeleteLock;
+			Set<u64> toDelete;
+
 			m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&](const WorkContext&, auto& it)
 				{
 					u64 key = it->first;
@@ -321,8 +294,22 @@ namespace uba
 					}
 					BinaryReader reader(bucketFile.GetData(), 0, bucketFile.GetSize());
 					u32 bucketVersion = reader.ReadU32();
-					LoadBucket(bucket, reader, bucketVersion, stats);
+
+					if (bucket.Load(m_logger, reader, bucketVersion, stats, m_storage))
+						if (!validateBuckets || bucket.Validate(m_logger, m_server))
+							return;
+
+					bucketFile.Close();
+					m_logger.Info(TC("Loaded invalid bucket %s. Will be deleted"), bucketFilename.data);
+					DeleteFile(bucketFilename.data);
+					SCOPED_FUTEX(toDeleteLock, lock);
+					toDelete.insert(key);
+
 				}, TCV("LoadBucket"));
+
+			for (auto key : toDelete)
+				m_buckets.erase(key);
+
 		}
 
 		u64 duration = GetTime() - startTime;
@@ -330,20 +317,22 @@ namespace uba
 		return true;
 	}
 
-	bool CacheServer::LoadBucket(Bucket& bucket, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats)
+	CacheBucket::CacheBucket(u64 id, u32 version) : m_pathTable(IsCaseInsensitive(id), 0, 0, version), m_id(id) {}
+
+	bool CacheBucket::Load(Logger& logger, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats, StorageServer& storage)
 	{
 		if (databaseVersion != CacheFileVersion)
-			bucket.needsSave = true;
+			needsSave = true;
 
 		if (databaseVersion > 8)
-			bucket.m_pathTable.AddCommonStringSegments();
+			m_pathTable.AddCommonStringSegments();
 
 		u32 pathTableSize = reader.ReadU32();
 		if (pathTableSize)
 		{
-			u64 skipCommonSegments = bucket.m_pathTable.GetSize();
+			u64 skipCommonSegments = m_pathTable.GetSize();
 			BinaryReader pathTableReader(reader.GetPositionData(), skipCommonSegments, pathTableSize);
-			bucket.m_pathTable.ReadMem(pathTableReader, true);
+			m_pathTable.ReadMem(pathTableReader, true);
 			reader.Skip(pathTableSize);
 		}
 		outStats.totalPathTableSize += pathTableSize;
@@ -352,25 +341,36 @@ namespace uba
 		if (casKeyTableSize)
 		{
 			BinaryReader casKeyTableReader(reader.GetPositionData(), 0, casKeyTableSize);
-			bucket.m_casKeyTable.ReadMem(casKeyTableReader, true);
+			m_casKeyTable.ReadMem(casKeyTableReader, true);
 			reader.Skip(casKeyTableSize);
 
-			bucket.m_casKeyTable.Debug(bucket.m_pathTable);
+			m_casKeyTable.Debug(m_pathTable);
 		}
 		outStats.totalCasKeyTableSize += casKeyTableSize;
 
 		u32 entryLookupCount = reader.ReadU32();
-		bucket.m_cacheEntryLookup.reserve(entryLookupCount);
+		m_cacheEntryLookup.reserve(entryLookupCount);
 
 		while (entryLookupCount--)
 		{
-			auto insres = bucket.m_cacheEntryLookup.try_emplace(reader.ReadCasKey());
+			auto insres = m_cacheEntryLookup.try_emplace(reader.ReadCasKey());
 			UBA_ASSERT(insres.second);
 			auto& cacheEntries = insres.first->second;
-			cacheEntries.ReadFromDisk(m_logger, reader, databaseVersion, m_storage, bucket.m_casKeyTable);
+			cacheEntries.ReadFromDisk(logger, reader, databaseVersion, storage, m_casKeyTable);
 			outStats.totalCacheEntryCount += cacheEntries.entries.size();
 		}
 		return true;
+	}
+
+	bool CacheBucket::Validate(Logger& logger, WorkManager& workManager)
+	{
+		Atomic<bool> success = true;
+		workManager.ParallelFor(16, m_cacheEntryLookup, [&](const WorkContext&, auto& it)
+			{
+				if (!it->second.Validate(logger))
+					success = false;
+			}, TCV("ValidateBucket"));
+		return success;
 	}
 
 	bool CacheServer::Save()
@@ -548,7 +548,7 @@ namespace uba
 					bucket.needsSave = false;
 				else
 					success = false;
-			});
+			}, TCV("SaveNoLock"));
 
 		return success;
 	}
@@ -1517,12 +1517,12 @@ namespace uba
 			if (reader.GetLeft())
 				success = reader.ReadBool();
 
-			SCOPED_FUTEX(connectionBucket.cacheEntryLookupLock, lock2);
-			auto findIt = connectionBucket.cacheEntryLookup.find(cmdKey);
-			if (findIt == connectionBucket.cacheEntryLookup.end())
+			SCOPED_FUTEX(connectionBucket.deferredCacheEntryLookupLock, lock2);
+			auto findIt = connectionBucket.deferredCacheEntryLookup.find(cmdKey);
+			if (findIt == connectionBucket.deferredCacheEntryLookup.end())
 				return true;
 			CacheEntry entry(std::move(findIt->second));
-			connectionBucket.cacheEntryLookup.erase(findIt);
+			connectionBucket.deferredCacheEntryLookup.erase(findIt);
 			lock2.Leave();
 			if (!success)
 				return true;
@@ -1818,8 +1818,8 @@ namespace uba
 		}
 		else
 		{
-			SCOPED_FUTEX(connectionBucket.cacheEntryLookupLock, lock3);
-			bool res = connectionBucket.cacheEntryLookup.try_emplace(cmdKey, std::move(newEntry)).second;
+			SCOPED_FUTEX(connectionBucket.deferredCacheEntryLookupLock, lock3);
+			bool res = connectionBucket.deferredCacheEntryLookup.try_emplace(cmdKey, std::move(newEntry)).second;
 			UBA_ASSERT(res);(void)res;
 		}
 

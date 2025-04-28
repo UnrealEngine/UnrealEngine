@@ -446,7 +446,8 @@ namespace uba
 		storageInfo.allowDeleteVerified = true;
 		StorageServer storageServer(storageInfo);
 
-		if (!storageServer.LoadCasTable(true, true))
+		bool wasTerminated = false;
+		if (!storageServer.LoadCasTable(true, true, &wasTerminated))
 			return false;
 
 		CacheServerCreateInfo cacheInfo(storageServer, g_rootDir.data, logWriter);
@@ -455,7 +456,7 @@ namespace uba
 		cacheInfo.maintenanceReserveSize = maintenanceReserveSizeMb * 1024 * 1024;
 		CacheServer cacheServer(cacheInfo);
 
-		if (!cacheServer.Load())
+		if (!cacheServer.Load(wasTerminated))
 			return false;
 
 		if (fullMaintenance)
