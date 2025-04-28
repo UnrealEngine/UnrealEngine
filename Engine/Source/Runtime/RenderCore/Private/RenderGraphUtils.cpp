@@ -269,7 +269,6 @@ void AddCopyTexturePass(
 
 	const FRDGTextureDesc& InputDesc = InputTexture->Desc;
 	const FRDGTextureDesc& OutputDesc = OutputTexture->Desc;
-	checkf(InputDesc.Format == OutputDesc.Format, TEXT("This method does not support format conversion."));
 
 	FCopyTextureParameters* Parameters = GraphBuilder.AllocParameters<FCopyTextureParameters>();
 	Parameters->Input = InputTexture;
