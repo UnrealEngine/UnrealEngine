@@ -4118,7 +4118,9 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 
 	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
 	{
-		if (Template2MHLODIndex >= TemplateSkeletalMesh->GetImportedModel()->LODModels.Num())
+		FSkeletalMeshModel* ImportedModel = TemplateSkeletalMesh->GetImportedModel();
+
+		if (Template2MHLODIndex >= ImportedModel->LODModels.Num())
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
 			return EImportErrorCode::InvalidInputData;
@@ -4126,10 +4128,8 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 
 		if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader())
 		{
-			FSkeletalMeshModel* ImportedModel = TemplateSkeletalMesh->GetImportedModel();
-			int32 NumSkelMeshLODs = ImportedModel->LODModels.Num();
 			uint16 NumDNALODs = ArchetypeDnaReader.Get()->GetLODCount();
-			if (static_cast<int32>(NumDNALODs != NumSkelMeshLODs))
+			if (Template2MHLODIndex >= static_cast<int32>(NumDNALODs))
 			{
 				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
 				return EImportErrorCode::InvalidInputData;
@@ -4209,7 +4209,9 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TN
 	
 	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
 	{
-		if (Template2MHLODIndex >= TemplateSkeletalMesh->GetImportedModel()->LODModels.Num())
+		FSkeletalMeshModel* ImportedModel = TemplateSkeletalMesh->GetImportedModel();
+
+		if (Template2MHLODIndex >= ImportedModel->LODModels.Num())
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh does not match MH topology"));
 			return EImportErrorCode::InvalidInputData;
@@ -4217,10 +4219,8 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TN
 
 		if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UE::MetaHuman::GetDNAReader(GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman)))
 		{
-			FSkeletalMeshModel* ImportedModel = TemplateSkeletalMesh->GetImportedModel();
-			int32 NumSkelMeshLODs = ImportedModel->LODModels.Num();
 			uint16 NumDNALODs = ArchetypeDnaReader.Get()->GetLODCount();
-			if (static_cast<int32>(NumDNALODs != NumSkelMeshLODs))
+			if (Template2MHLODIndex >= static_cast<int32>(NumDNALODs))
 			{
 				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
 				return EImportErrorCode::InvalidInputData;
