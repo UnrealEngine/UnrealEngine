@@ -117,6 +117,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ChaosClothAssetEditor",
+			"Enabled": true
+		},
+		{
 			"Name": "ChaosOutfitAsset",
 			"Enabled": true
 		},
