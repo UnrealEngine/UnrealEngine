@@ -102,24 +102,7 @@ static bool IsUbaControllerEnabled()
 	}
 
 	// Check if UbaController is enabled via INI configuration in [UbaController] section.
-	FString EnabledState;
-	GConfig->GetString(TEXT("UbaController"), TEXT("Enabled"), EnabledState, GEngineIni);
-
-	// This "Enabled" parameter is a tri-state so we have to parse it as a string.
-	// Those strings can include the comments (starting with ';') from the INI file, so we have to trim that section from the string.
-	const int32 EnabledStateCommentPosition = EnabledState.Find(TEXT(";"));
-	if (EnabledStateCommentPosition != INDEX_NONE)
-	{
-		EnabledState.RemoveAt(EnabledStateCommentPosition, EnabledState.Len() - EnabledStateCommentPosition);
-		EnabledState.RemoveSpacesInline();
-	}
-
-	if (EnabledState.Equals(TEXT("True"), ESearchCase::IgnoreCase) || (EnabledState.Equals(TEXT("BuildMachineOnly"), ESearchCase::IgnoreCase) && GIsBuildMachine))
-	{
-		return true;
-	}
-
-	return false;
+	return FUbaHordeConfig::Get().bIsProviderEnabled;
 }
 
 bool FUbaControllerModule::IsSupported()

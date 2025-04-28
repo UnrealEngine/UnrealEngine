@@ -35,26 +35,20 @@ public:
 	static const TCHAR* ClusterDefault;
 	static const TCHAR* ClusterAuto;
 
+	/* Selected Horde provider, e.g. "Uba.Provider.Horde" by default */
+	FString Provider;
+
+	/** Specifies whether UBA/Horde is enabled for the current session. By default disabled. */
+	bool bIsProviderEnabled = false;
+
+	/** Horde pool name. */
+	FString HordePool;
+
 	/** URI of the Horde server. */
 	FString HordeServer;
 
 	/** Authentication token for the Horde server. */
 	FString HordeToken;
-
-	/** Default Horde pool name. */
-	FString DefaultHordePool;
-
-	/** Overrides the default pool name when no platform specific pool is specified. */
-	FString OverrideHordePool;
-
-	/** Horde pool name for Windows target platform. */
-	FString WindowsHordePool;
-
-	/** Horde pool name for Mac target platform. */
-	FString MacHordePool;
-
-	/** Horde pool name for Linux target platform. */
-	FString LinuxHordePool;
 
 	/** Requirements for the Horde agent to assign. */
 	FString HordeCondition;
@@ -83,24 +77,37 @@ public:
 	/** Specifies transport layer encryption. Currently only AES encryption is supported. */
 	EUbaHordeEncryption HordeEncryption = EUbaHordeEncryption::None;
 
-	/** Specifies whether UBA/Horde is enabled for the current session. By default disabled. */
-	EUbaHordeEnabledMode HordeEnabled = EUbaHordeEnabledMode::Disabled;
-	
 	/** Returns the active Horde pool depending on override settings and current desktop platform. */
 	UBACOORDINATORHORDE_API const FString& GetHordePool() const;
-
-	/** Returns true if UBA/Horde is enabled. This depends on HordeEnabled and whether the process is running on a build machine. */
-	UBACOORDINATORHORDE_API bool IsHordeEnabled() const;
 
 	/** Returns the global UBA/Horde configuration and initializes it from a list of XML files on the first call. */
 	UBACOORDINATORHORDE_API static const FUbaHordeConfig& Get();
 
+	// DEPRECATED
+
+	UE_DEPRECATED(5.7, "Use HordePool instead.")
+	FString DefaultHordePool;
+
+	UE_DEPRECATED(5.7, "Use HordePool instead.")
+	FString OverrideHordePool;
+
+	UE_DEPRECATED(5.7, "Use HordePool instead. Windows specific pool can be set via [Uba.Provider.Horde]:Pool in Config/Win64/BaseEngine.ini")
+	FString WindowsHordePool;
+
+	UE_DEPRECATED(5.7, "Use HordePool instead. Mac specific pool can be set via [Uba.Provider.Horde]:Pool in Config/Mac/BaseEngine.ini")
+	FString MacHordePool;
+
+	UE_DEPRECATED(5.7, "Use HordePool instead. Linux specific pool can be set via [Uba.Provider.Horde]:Pool in Config/Linux/BaseEngine.ini")
+	FString LinuxHordePool;
+
+	UE_DEPRECATED(5.7, "Use bIsProviderEnabled instead")
+	EUbaHordeEnabledMode HordeEnabled = EUbaHordeEnabledMode::Disabled;
+
+	UE_DEPRECATED(5.7, "Use bIsProviderEnabled instead")
+	UBACOORDINATORHORDE_API bool IsHordeEnabled() const;
+
 private:
 	void Initialize();
-
-	bool ParseConfigFromXmlFile(const TCHAR* InBuildConfigFilename);
-	void ParseConfigFromIniFile();
-	void ParseConfigFromCommandline(const TCHAR* CmdLine);
 
 };
 

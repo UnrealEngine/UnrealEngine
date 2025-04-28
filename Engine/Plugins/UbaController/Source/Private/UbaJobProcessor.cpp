@@ -418,7 +418,7 @@ void FUbaJobProcessor::StartUba()
 	}
 
 	// Only request Horde agents if Horde is enabled for UBA
-	if (FUbaHordeConfig::Get().IsHordeEnabled())
+	if (FUbaHordeConfig::Get().bIsProviderEnabled)
 	{
 		SessionServer_UpdateStatus(UbaSessionServer, 0, 1, TC("Horde"), uba::LogEntryType_Info, nullptr);
 		SessionServer_UpdateStatus(UbaSessionServer, 0, 6, TC("Starting"), uba::LogEntryType_Info, nullptr);
