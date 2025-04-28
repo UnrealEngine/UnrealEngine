@@ -80,7 +80,7 @@ const TOptional<FGizmosParameters>& UEditorInteractiveGizmoManager::GetDefaultGi
 	if (const UTransformGizmoEditorSettings* TransformGizmoEditorSettings = GetDefault<UTransformGizmoEditorSettings>())
 	{
 		GizmoManagerLocals::OptDefaultParameters = TransformGizmoEditorSettings->GizmosParameters;
-	}\
+	}
 
 	static const TOptional<FGizmosParameters> Invalid;
 	return GizmoManagerLocals::OptDefaultParameters.IsSet() ? GizmoManagerLocals::OptDefaultParameters : Invalid;
@@ -88,7 +88,7 @@ const TOptional<FGizmosParameters>& UEditorInteractiveGizmoManager::GetDefaultGi
 
 bool UEditorInteractiveGizmoManager::IsExplicitModeEnabled()
 {
-	return GizmoManagerLocals::OptDefaultParameters.IsSet() ? GizmoManagerLocals::OptDefaultParameters->bEnableExplicit : false;
+	return GetDefaultGizmosParameters().IsSet() ? GetDefaultGizmosParameters()->bEnableExplicit : false;
 }
 
 UEditorInteractiveGizmoManager::UEditorInteractiveGizmoManager() :
