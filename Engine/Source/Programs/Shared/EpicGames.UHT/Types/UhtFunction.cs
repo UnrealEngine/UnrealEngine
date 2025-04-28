@@ -597,27 +597,27 @@ namespace EpicGames.UHT.Types
 						}
 					}
 
-					foreach (UhtType type in Children)
+					// The following code is only performed on functions in a class.
+					if (Outer is UhtClass)
 					{
-						if (type is not UhtProperty property)
+						foreach (UhtType type in Children)
 						{
-							continue;
-						}
-						
-						if (property.PropertyFlags.HasExactFlags(EPropertyFlags.OutParm | EPropertyFlags.ReturnParm, EPropertyFlags.OutParm))
-						{
-							FunctionFlags |= EFunctionFlags.HasOutParms;
-						}
-						// The following code is only performed on functions in a class.
-						if (property is UhtStructProperty structProperty && Outer is UhtClass)
-						{
-							if (structProperty.ScriptStruct.HasDefaults)
+							if (type is UhtProperty property)
 							{
-								FunctionFlags |= EFunctionFlags.HasDefaults;
+								if (property.PropertyFlags.HasExactFlags(EPropertyFlags.OutParm | EPropertyFlags.ReturnParm, EPropertyFlags.OutParm))
+								{
+									FunctionFlags |= EFunctionFlags.HasOutParms;
+								}
+								if (property is UhtStructProperty structProperty)
+								{
+									if (structProperty.ScriptStruct.HasDefaults)
+									{
+										FunctionFlags |= EFunctionFlags.HasDefaults;
+									}
+								}
 							}
 						}
 					}
-
 					break;
 			}
 			return results;

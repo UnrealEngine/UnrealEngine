@@ -1200,48 +1200,21 @@ PyObject* PackReturnValues(const void* InBaseParamsAddr, const TArray<FGenerated
 	}
 }
 
-bool UnpackReturnValues(PyObject* InRetVals, const TOptional<FOutParmRec>& ReturnParam, const FOutParmRec* InOutputParms, const TCHAR* InErrorCtxt, const TCHAR* InCallingCtxt)
+bool UnpackReturnValues(PyObject* InRetVals, const FOutParmRec* InOutputParms, const TCHAR* InErrorCtxt, const TCHAR* InCallingCtxt)
 {
 	if (!InOutputParms)
 	{
-		// It is possible for InOutputParms to be null but for the function to still have a return parameter. This is because the UHT flag
-		// EFunctionFlags.HasOutParms is only set on functions having ref parameters. If they do not have ref parameters but have a return parameter,
-		// the flag HasOutParms will not be set and the InOutParms will not be created in UObject::ProcessEvent
-		if (ReturnParam.IsSet())
-		{
-			if (!PyConversion::NativizeProperty_Direct(InRetVals, ReturnParam->Property, ReturnParam->PropAddr))
-			{
-				PyUtil::SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert return property '%s' (%s) when calling %s"), *ReturnParam->Property->GetName(), *ReturnParam->Property->GetClass()->GetName(), InCallingCtxt));
-				return false;
-			}
-		}
 		return true;
 	}
 
 	const FOutParmRec* OutParamRec = InOutputParms;
 
-	int32 NumPropertiesToUnpack = 0;
-	for (const FOutParmRec* Param = OutParamRec; Param; Param = Param->NextOutParm)
-	{
-		// Filter out the const ref properties which are currently part of the OutParms
-		if (PyUtil::IsOutputParameter(Param->Property) || Param->Property->HasAnyPropertyFlags(CPF_ReturnParm) ) 
-		{
-			++NumPropertiesToUnpack;
-		}
-	}
-
-	if (NumPropertiesToUnpack == 0) // If we only had const references
-	{
-		return true;
-	}
-	
 	// If we have multiple return values and the main return value is a bool, we expect None (for false) or the (potentially packed) return value without the bool (for true)
-	bool bSkipReturnValue = false; // If true, we do not read the return value as it was not returned. This variable being true also implies that ReturnParam is set
-	if (NumPropertiesToUnpack > 1 && ReturnParam.IsSet() && ReturnParam->Property->IsA<FBoolProperty>())
+	if (OutParamRec->NextOutParm && OutParamRec->Property->HasAnyPropertyFlags(CPF_ReturnParm) && OutParamRec->Property->IsA<FBoolProperty>())
 	{
-		const FBoolProperty* BoolReturn = CastFieldChecked<const FBoolProperty>(ReturnParam->Property);
+		const FBoolProperty* BoolReturn = CastFieldChecked<const FBoolProperty>(OutParamRec->Property);
 		const bool bReturnValue = InRetVals != Py_None;
-		BoolReturn->SetPropertyValue(ReturnParam->PropAddr, bReturnValue);
+		BoolReturn->SetPropertyValue(OutParamRec->PropAddr, bReturnValue);
 
 		if (!bReturnValue)
 		{
@@ -1249,20 +1222,13 @@ bool UnpackReturnValues(PyObject* InRetVals, const TOptional<FOutParmRec>& Retur
 			return true;
 		}
 
-		bSkipReturnValue = true;
-		NumPropertiesToUnpack -= 1; // make sure we do not try to unpack a tuple if only one value was returned
+		OutParamRec = OutParamRec->NextOutParm; // Start unpacking at the 1st out value
+		check(OutParamRec);
 	}
 
 	// Do we need to expect a packed tuple, or just a single value?
-	if (NumPropertiesToUnpack == 1)
+	if (OutParamRec->NextOutParm == nullptr)
 	{
-		// We ensure we are setting the right parameter, which is either the first ref parameter, or the return parameter unless we skip it
-		while (! (PyUtil::IsOutputParameter(OutParamRec->Property) || (OutParamRec->Property->HasAnyPropertyFlags(CPF_ReturnParm) && !bSkipReturnValue)) )
-		{
-			OutParamRec = OutParamRec->NextOutParm;
-			check(OutParamRec);
-		}
-
 		if (!PyConversion::NativizeProperty_Direct(InRetVals, OutParamRec->Property, OutParamRec->PropAddr))
 		{
 			PyUtil::SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert return property '%s' (%s) when calling %s"), *OutParamRec->Property->GetName(), *OutParamRec->Property->GetClass()->GetName(), InCallingCtxt));
@@ -1277,6 +1243,13 @@ bool UnpackReturnValues(PyObject* InRetVals, const TOptional<FOutParmRec>& Retur
 			return false;
 		}
 
+		check(OutParamRec->NextOutParm);
+		int32 NumPropertiesToUnpack = 2; // We can start from 2 since we know we already have at least 2 output parameters to get to this code
+		for (const FOutParmRec* Tmp = OutParamRec->NextOutParm->NextOutParm; Tmp; Tmp = Tmp->NextOutParm)
+		{
+			++NumPropertiesToUnpack;
+		}
+
 		const int32 RetTupleSize = PyTuple_Size(InRetVals);
 		if (RetTupleSize != NumPropertiesToUnpack)
 		{
@@ -1284,21 +1257,14 @@ bool UnpackReturnValues(PyObject* InRetVals, const TOptional<FOutParmRec>& Retur
 			return false;
 		}
 
-		// The return param is always the first value of the returned tuple so for other out parameters,
-		// start at index 1 if there is a return param and we not need to skip it
-		int32 OutTupleIndex = (ReturnParam.IsSet() && !bSkipReturnValue) ? 1 : 0;
+		int32 RetTupleIndex = 0;
 		do
 		{
-			// We ensure we are setting a valid parameter, which is either a ref parameter, or the return parameter unless we skip it
-			if (PyUtil::IsOutputParameter(OutParamRec->Property) || (OutParamRec->Property->HasAnyPropertyFlags(CPF_ReturnParm) && !bSkipReturnValue))
+			PyObject* RetVal = PyTuple_GetItem(InRetVals, RetTupleIndex++);
+			if (!PyConversion::NativizeProperty_Direct(RetVal, OutParamRec->Property, OutParamRec->PropAddr))
 			{
-				const int32 TupleIndex = OutParamRec->Property->HasAnyPropertyFlags(CPF_ReturnParm) ? 0 : OutTupleIndex++;
-				PyObject* RetVal = PyTuple_GetItem(InRetVals, TupleIndex);
-				if (!PyConversion::NativizeProperty_Direct(RetVal, OutParamRec->Property, OutParamRec->PropAddr))
-				{
-					PyUtil::SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert return property '%s' (%s) when calling %s"), *OutParamRec->Property->GetName(), *OutParamRec->Property->GetClass()->GetName(), InCallingCtxt));
-					return false;
-				}
+				PyUtil::SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert return property '%s' (%s) when calling %s"), *OutParamRec->Property->GetName(), *OutParamRec->Property->GetClass()->GetName(), InCallingCtxt));
+				return false;
 			}
 			OutParamRec = OutParamRec->NextOutParm;
 		}
@@ -1310,41 +1276,52 @@ bool UnpackReturnValues(PyObject* InRetVals, const TOptional<FOutParmRec>& Retur
 
 bool InvokePythonCallableFromUnrealFunctionThunk(FPyObjectPtr InSelf, PyObject* InCallable, const UFunction* InFunc, UObject* Context, FFrame& Stack, RESULT_DECL)
 {
+	// Allocate memory to store our local argument data
+	void* LocalStruct = FMemory_Alloca(FMath::Max<int32>(1, InFunc->GetStructureSize()));
+	InFunc->InitializeStruct(LocalStruct);
+	ON_SCOPE_EXIT
+	{
+		InFunc->DestroyStruct(LocalStruct);
+	};
+
 	// Stores information about inputs and outputs
+	FOutParmRec* OutParms = nullptr;
 	TArray<FPyObjectPtr, TInlineAllocator<4>> PyParams;
 
-	// Stores the potential return parameter which might not always be set in the Stack.OutParms
-	TOptional<FOutParmRec> ReturnParam{};
+	// Add any return property to the output params chain
+	if (FProperty* ReturnProp = InFunc->GetReturnProperty())
+	{
+		FOutParmRec* Out = (FOutParmRec*)FMemory_Alloca(sizeof(FOutParmRec));
+		Out->Property = ReturnProp;
+		Out->PropAddr = (uint8*)RESULT_PARAM;
+
+		// Link it to the head of the list, as UnpackReturnValues expects the return value to be first in the list
+		Out->NextOutParm = OutParms;
+		OutParms = Out;
+	}
 
 	// Get the value of the input params for the Python args, and cache the addresses that return and output data should be unpacked to
 	bool bProcessedInputs = true;
 	{
 		int32 ArgIndex = 0;
-		FOutParmRec** LastOut = &Stack.OutParms; // Stack.OutParms can be null
+		FOutParmRec** LastOut = &OutParms;
 
 		// We iterate the fields directly here as we need to process input and output properties in the 
 		// correct stack order, as we're potentially popping data off the bytecode stack
 		for (TFieldIterator<FProperty> ParamIt(InFunc); ParamIt; ++ParamIt)
 		{
 			FProperty* Param = *ParamIt;
-			// The code below assumes that the Out Properties fields and the Stack.OutParms are in the same order
-			check(!Param->HasAnyPropertyFlags(CPF_OutParm) || !(*LastOut) || (*LastOut)->Property == Param);
 
-			// Skip the return value; it never has data on the bytecode stack
+			// Skip the return value; it never has data on the bytecode stack and was added to the output params chain before this loop
 			if (Param->HasAnyPropertyFlags(CPF_ReturnParm))
 			{
-				ReturnParam = FOutParmRec{Param, (uint8*)RESULT_PARAM, nullptr};
-				if (*LastOut) // Even if we have a return parameter Stack.OutParms might be null
-				{
-					LastOut = &(*LastOut)->NextOutParm;
-				}
 				continue;
 			}
 
 			// Step the property data to populate the local value
 			Stack.MostRecentPropertyAddress = nullptr;
 			Stack.MostRecentPropertyContainer = nullptr;
-			void* LocalValue = Param->ContainerPtrToValuePtr<void>(Stack.Locals);
+			void* LocalValue = Param->ContainerPtrToValuePtr<void>(LocalStruct);
 			Stack.StepCompiledIn(LocalValue, Param->GetClass());
 
 			// Output parameters (even const ones) need to read their data from the property address (if available) rather than the local struct
@@ -1354,14 +1331,25 @@ bool InvokePythonCallableFromUnrealFunctionThunk(FPyObjectPtr InSelf, PyObject* 
 				ValueAddress = Stack.MostRecentPropertyAddress;
 			}
 
+			// Add any output parameters to the output params chain
 			if (PyUtil::IsOutputParameter(Param))
 			{
-				(*LastOut)->PropAddr = (uint8*)ValueAddress;
-				LastOut = &(*LastOut)->NextOutParm;
-			}
-			else if (Param->HasAnyPropertyFlags(CPF_OutParm)) // Const ref parameters will return false for IsOutputParameter but are still part of the OutParms 
-			{
-				LastOut = &(*LastOut)->NextOutParm;
+				CA_SUPPRESS(6263) // using _alloca in a loop
+				FOutParmRec* Out = (FOutParmRec*)FMemory_Alloca(sizeof(FOutParmRec));
+				Out->Property = Param;
+				Out->PropAddr = (uint8*)ValueAddress;
+				Out->NextOutParm = nullptr;
+
+				// Link it to the end of the list
+				if (*LastOut)
+				{
+					(*LastOut)->NextOutParm = Out;
+					LastOut = &(*LastOut)->NextOutParm;
+				}
+				else
+				{
+					*LastOut = Out;
+				}
 			}
 
 			// Convert any input parameters for use with Python
@@ -1418,7 +1406,7 @@ bool InvokePythonCallableFromUnrealFunctionThunk(FPyObjectPtr InSelf, PyObject* 
 	}
 
 	// Unpack any output values
-	if (!UnpackReturnValues(RetVals, ReturnParam, Stack.OutParms, *PyUtil::GetErrorContext(InCallable), *FString::Printf(TEXT("function '%s' on '%s'"), *InFunc->GetName(), *P_THIS_OBJECT->GetName())))
+	if (!UnpackReturnValues(RetVals, OutParms, *PyUtil::GetErrorContext(InCallable), *FString::Printf(TEXT("function '%s' on '%s'"), *InFunc->GetName(), *P_THIS_OBJECT->GetName())))
 	{
 		return false;
 	}
