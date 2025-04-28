@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/ContainersFwd.h"
 #include "HAL/PlatformAtomics.h"
 #include "HAL/PreprocessorHelpers.h"
 #include "Misc/Build.h"
@@ -53,6 +54,25 @@ struct FCpuProfilerTrace
 	FORCENOINLINE CORE_API static uint32 OutputEventType(FNameParam Name, const ANSICHAR* File = nullptr, uint32 Line = 0);
 
 	/*
+	 * Output CPU event metadata spec.
+	 * The trace event emitted by this function is an "important event" (so all events emitted will add to the Trace System's cache).
+	 * It is the responsibility of the caller code to ensure this function is not abused.
+	 * @param SpecId - The SpecId of the event to associate this metadata spec with
+	 * @param StaticName - The static name of the event
+	 * @param NameFormat - The format string for the event
+	 * @param FieldNames - Cbor data representing the serialized field names. These should be descriptive names for the metadata values passed to OutputBeginEventWithMetadata.
+	 */
+	FORCENOINLINE CORE_API static void OutputEventMetadataSpec(uint32 SpecId, const TCHAR* StaticName, const TCHAR* NameFormat, const TArray<uint8>& FieldNames);
+
+	/*
+	 * Output CPU event metadata. This metadata can than be associated with multiple timing events emitted with OutputBeginEventWithMetadata.
+	 * @param SpecId - The SpecId of the event to associate this metadata with.
+	 * @param CborData - The serialized metadata associated with the event.
+	 * @returns A MetadataId that can be used with OutputBeginEventWithMetadata. Returns 0 if the cpu channel is off.
+	 */
+	FORCENOINLINE CORE_API static uint32 OutputMetadata(uint32 SpecId, const TArray<uint8>& CborData);
+
+	/*
 	 * Output CPU event definition (spec) for a dynamic event.
 	 * The Name will be cached and the trace event will only be emitted once (for each unique Name; even if File or Line changes).
 	 * @param Name - The event name
@@ -81,6 +101,18 @@ struct FCpuProfilerTrace
 	 * @param SpecId - The event definition id.
 	 */
 	CORE_API static void OutputBeginEvent(uint32 SpecId);
+
+	/*
+	 * Output begin event marker with metadata for a given spec. Must always be matched with an end event.
+	 * @param SpecId - The event definition id.
+	 * @param MetadataId - The MetadataId returned from OutputMetadata.
+	 */
+	CORE_API static void OutputBeginEventWithMetadata(uint32 SpecId, uint32 MetadataId);
+
+	/*
+	 * Output end event marker for an event traced with OutputBeginEventWithMetadata.
+	 */
+	CORE_API static void OutputEndEventWithMetadata();
 
 	/*
 	 * Output begin event marker for a dynamic event name. This is more expensive than statically known event

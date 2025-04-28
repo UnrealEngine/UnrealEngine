@@ -367,6 +367,15 @@ public:
 	virtual uint32 AddMetadata(uint32 OriginalTimerId, TArray<uint8>&& Metadata) = 0;
 
 	/*
+	* Sets metadata for the specified MetadataTimerId. The MetadataTimerId must be a value returned by AddMetadata. The function is meant to be used to replace the metadata at a MetadataTimerId.
+	*
+	* @param MetadataTimerId	The identity of the metadata to replace.
+	* @param Metadata			The metadata.
+	*
+	*/
+	virtual void SetMetadata(uint32 MetadataTimerId, TArray<uint8>&& Metadata) {}
+
+	/*
 	* Gets metadata by id.
 	*
 	* @param MetadataTimerId	The identity of the metadata.

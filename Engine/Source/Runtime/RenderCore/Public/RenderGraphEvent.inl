@@ -112,7 +112,7 @@ inline void FRDGScope_GPU::EndGPU(FRHIComputeCommandList& RHICmdList)
 		{
 			Node->SetParent(State.CurrentBreadcrumbRef);
 			State.CurrentBreadcrumbRef = Node;
-			Node->BeginCPU();
+			Node->TraceBeginCPU();
 
 			if (!State.ScopeState.bImmediate)
 			{
@@ -127,7 +127,7 @@ inline void FRDGScope_GPU::EndGPU(FRHIComputeCommandList& RHICmdList)
 	#if WITH_RHI_BREADCRUMBS
 		if (Node)
 		{
-			Node->EndCPU();
+			Node->TraceEndCPU();
 			State.CurrentBreadcrumbRef = Node->GetParent();
 		}
 	#endif

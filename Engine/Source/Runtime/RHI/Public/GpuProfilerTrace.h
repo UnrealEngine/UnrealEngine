@@ -142,8 +142,6 @@ private:
 	RHI_API static uint32 InternalBreadcrumbSpec(const TCHAR* StaticName, const TCHAR* NameFormat, const TArray<uint8>& FieldNames);
 
 	static std::atomic<uint32> NextSpecId;
-	static TMap<const void*, uint32> DynamicNamesMap;
-	static FCriticalSection Cs;
 
 public:
 

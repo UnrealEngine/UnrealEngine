@@ -32,6 +32,29 @@ UE_TRACE_EVENT_BEGIN(CpuProfiler, EventSpec, NoSync|Important)
 	#endif
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(CpuProfiler, MetadataSpec, NoSync | Important)
+	UE_TRACE_EVENT_FIELD(uint32, Id)
+	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Name)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, NameFormat)
+	UE_TRACE_EVENT_FIELD(uint8[], FieldNames)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CpuProfiler, Metadata, NoSync)
+	UE_TRACE_EVENT_FIELD(uint32, Id)
+	UE_TRACE_EVENT_FIELD(uint32, SpecId)
+	UE_TRACE_EVENT_FIELD(uint8[], Metadata)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CpuProfiler, BeginMetadataEvent, NoSync)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(uint32, MetadataId)
+	UE_TRACE_EVENT_FIELD(uint32, SpecId)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CpuProfiler, EndMetadataEvent, NoSync)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(CpuProfiler, EventBatchV2, NoSync)
 	UE_TRACE_EVENT_FIELD(uint8[], Data)
 UE_TRACE_EVENT_END()
@@ -110,6 +133,7 @@ struct FCpuProfilerTraceInternal
 	};
 
 	uint32 static GetNextSpecId();
+	uint32 static GetNextMetadataId();
 	FORCENOINLINE static FThreadBuffer* CreateThreadBuffer();
 	FORCENOINLINE static void FlushThreadBuffer(FThreadBuffer* ThreadBuffer);
 
@@ -438,6 +462,12 @@ uint32 FCpuProfilerTraceInternal::GetNextSpecId()
 	return (NextSpecId++) + 1;
 }
 
+uint32 FCpuProfilerTraceInternal::GetNextMetadataId()
+{
+	static TAtomic<uint32> NextMetadataId;
+	return (NextMetadataId++) + 1;
+}
+
 uint32 FCpuProfilerTrace::OutputEventType(const TCHAR* Name, const ANSICHAR* File, uint32 Line)
 {
 	if (AutoRTFM::IsClosed())
@@ -464,6 +494,87 @@ uint32 FCpuProfilerTrace::OutputEventType(const TCHAR* Name, const ANSICHAR* Fil
 #endif
 	;
 	return SpecId;
+}
+
+void FCpuProfilerTrace::OutputEventMetadataSpec(uint32 SpecId, const TCHAR* StaticName, const TCHAR* NameFormat, const TArray<uint8>& FieldNames)
+{
+	if (AutoRTFM::IsClosed())
+	{
+		return AutoRTFM::Open([&]
+			{
+				return OutputEventMetadataSpec(SpecId, StaticName, NameFormat, FieldNames);
+			});
+	}
+
+	uint16 NameLen = uint16(FCString::Strlen(StaticName));
+	uint32 DataSize = NameLen * sizeof(ANSICHAR); // EventSpec.Name is traced as UE::Trace::AnsiString
+	uint16 NameFormatLen = uint16(FCString::Strlen(NameFormat));
+	DataSize += NameFormatLen * sizeof(TCHAR);
+	DataSize += FieldNames.Num() * sizeof(uint8);
+
+	UE_TRACE_LOG(CpuProfiler, MetadataSpec, CpuChannel, DataSize)
+		<< MetadataSpec.Id(SpecId)
+		<< MetadataSpec.Name(StaticName, NameLen)
+		<< MetadataSpec.NameFormat(NameFormat, NameFormatLen)
+		<< MetadataSpec.FieldNames(FieldNames.GetData(), FieldNames.Num());
+}
+
+uint32 FCpuProfilerTrace::OutputMetadata(uint32 SpecId, const TArray<uint8>& InMetadata)
+{
+	if (AutoRTFM::IsClosed())
+	{
+		return AutoRTFM::Open([&]
+			{
+				return OutputMetadata(SpecId, InMetadata);
+			});
+	}
+
+	if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel))
+	{
+		return 0;
+	}
+
+	uint32 MetadataId = FCpuProfilerTraceInternal::GetNextMetadataId();
+
+	UE_TRACE_LOG(CpuProfiler, Metadata, CpuChannel)
+		<< Metadata.Id(MetadataId)
+		<< Metadata.SpecId(SpecId)
+		<< Metadata.Metadata(InMetadata.GetData(), InMetadata.Num());
+
+	return MetadataId;
+}
+
+void FCpuProfilerTrace::OutputBeginEventWithMetadata(uint32 SpecId, uint32 MetadataId)
+{
+	if (AutoRTFM::IsClosed())
+	{
+		AutoRTFM::Open([&]
+			{
+				OutputBeginEventWithMetadata(SpecId, MetadataId);
+			});
+
+		AutoRTFM::PushOnAbortHandler(&FCpuProfilerTrace::OnAbortKey, []
+			{
+				OutputEndEventWithMetadata();
+			});
+
+		return;
+	}
+
+	uint64 Cycle = FPlatformTime::Cycles64();
+
+	UE_TRACE_LOG(CpuProfiler, BeginMetadataEvent, CpuChannel)
+		<< BeginMetadataEvent.Cycle(Cycle)
+		<< BeginMetadataEvent.MetadataId(MetadataId)
+		<< BeginMetadataEvent.SpecId(SpecId);
+}
+
+void FCpuProfilerTrace::OutputEndEventWithMetadata()
+{
+	uint64 Cycle = FPlatformTime::Cycles64();
+
+	UE_TRACE_LOG(CpuProfiler, EndMetadataEvent, CpuChannel)
+		<< EndMetadataEvent.Cycle(Cycle);
 }
 
 uint32 FCpuProfilerTrace::OutputEventType(const ANSICHAR* Name, const ANSICHAR* File, uint32 Line)

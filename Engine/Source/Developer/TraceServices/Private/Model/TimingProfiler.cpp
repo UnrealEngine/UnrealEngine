@@ -155,6 +155,25 @@ TArrayView<const uint8> FTimingProfilerProvider::GetMetadata(uint32 MetadataTime
 	return Metadata.Payload;
 }
 
+void FTimingProfilerProvider::SetMetadata(uint32 MetadataTimerId, TArray<uint8>&& Metadata)
+{
+	Session.WriteAccessCheck();
+
+	if (int32(MetadataTimerId) >= 0)
+	{
+		return;
+	}
+
+	MetadataTimerId = ~MetadataTimerId;
+	if (MetadataTimerId >= uint32(Metadatas.Num()))
+	{
+		return;
+	}
+
+	FMetadata& MetadataToReplace = Metadatas[MetadataTimerId];
+	MetadataToReplace.Payload = Metadata;
+}
+
 TArrayView<uint8> FTimingProfilerProvider::GetEditableMetadata(uint32 MetadataTimerId)
 {
 	Session.WriteAccessCheck();

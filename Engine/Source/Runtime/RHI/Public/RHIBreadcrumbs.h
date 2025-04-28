@@ -6,6 +6,7 @@
 #include "Misc/MemStack.h"
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 
@@ -239,7 +240,8 @@ namespace UE::RHI::GPUProfiler
 
 		FRHIBreadcrumbData const& Data;
 	#if RHI_BREADCRUMBS_EMIT_CPU
-		uint32 const CPUTraceMarkerID = 0;
+		uint32 TraceCpuSpecId = 0;
+		uint32 TraceCpuMetadataId = 0;
 	#endif
 
 		uint32 const ID = 0;
@@ -265,8 +267,8 @@ namespace UE::RHI::GPUProfiler
 		virtual void TraceBeginGPU(uint32 QueueId, uint64 GPUTimestampTOP) const = 0;
 		virtual void TraceEndGPU(uint32 QueueId, uint64 GPUTimestampTOP) const = 0;
 
-		inline void BeginCPU() const;
-		inline void EndCPU() const;
+		inline void TraceBeginCPU() const;
+		inline void TraceEndCPU() const;
 
 		// Calls BeginCPU() on all the breadcrumb nodes between the root and the specified node.
 		// Only valid to call from the bottom-of-pipe, after the dispatch thread has fixed up the breadcrumb tree.
@@ -321,22 +323,6 @@ namespace UE::RHI::GPUProfiler
 		// Constructor for the sentinel value
 		FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data);
 		friend struct FRHIBreadcrumbList;
-
-		void CreateTraceMarkers()
-		{
-		#if RHI_BREADCRUMBS_EMIT_CPU
-			if (TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED())
-			{
-				FRHIBreadcrumbNode::FBuffer Buffer;
-				TCHAR const* Str = GetTCHAR(Buffer);
-				const_cast<uint32&>(CPUTraceMarkerID) = FCpuProfilerTrace::OutputDynamicEventType(Str
-			#if RHI_BREADCRUMBS_EMIT_LOCATION
-					, Data.File, Data.Line
-			#endif
-				);
-			}
-		#endif
-		}
 	};
 
 	// Typedef for backwards compatibility. The FRHIBreadcrumb and FRHIBreadcrumbNode have been merged into one type.
@@ -655,24 +641,37 @@ namespace UE::RHI::GPUProfiler
 		}
 	}
 
-	inline void FRHIBreadcrumbNode::BeginCPU() const
+	inline void FRHIBreadcrumbNode::TraceBeginCPU() const
 	{
-	#if RHI_BREADCRUMBS_EMIT_CPU
-		if (CPUTraceMarkerID)
+#if RHI_BREADCRUMBS_EMIT_CPU
+		if (TraceCpuSpecId)
 		{
-			FCpuProfilerTrace::OutputBeginEvent(CPUTraceMarkerID);
+			if (TraceCpuMetadataId > 0)
+			{
+				FCpuProfilerTrace::OutputBeginEventWithMetadata(TraceCpuSpecId, TraceCpuMetadataId);
+			}
+			else
+			{
+				FCpuProfilerTrace::OutputBeginEvent(TraceCpuSpecId);
+			}
 		}
-	#endif
+#endif
 	}
-
-	inline void FRHIBreadcrumbNode::EndCPU() const
+	inline void FRHIBreadcrumbNode::TraceEndCPU() const
 	{
-	#if RHI_BREADCRUMBS_EMIT_CPU
-		if (CPUTraceMarkerID)
+#if RHI_BREADCRUMBS_EMIT_CPU
+		if (TraceCpuSpecId)
 		{
-			FCpuProfilerTrace::OutputEndEvent();
+			if (TraceCpuMetadataId > 0)
+			{
+				FCpuProfilerTrace::OutputEndEventWithMetadata();
+			}
+			else
+			{
+				FCpuProfilerTrace::OutputEndEvent();
+			}
 		}
-	#endif
+#endif
 	}
 
 	inline void FRHIBreadcrumbNode::WalkIn(FRHIBreadcrumbNode const* Node)
@@ -686,7 +685,7 @@ namespace UE::RHI::GPUProfiler
 					return;
 
 				Recurse(Recurse, Current->GetParent());
-				Current->BeginCPU();
+				Current->TraceBeginCPU();
 			};
 			Recurse(Recurse, Node);
 		}
@@ -707,7 +706,7 @@ namespace UE::RHI::GPUProfiler
 					Recurse(Recurse, Current->GetParent());
 				}
 
-				Current->BeginCPU();
+				Current->TraceBeginCPU();
 			};
 			Recurse(Recurse, Leaf);
 		}
@@ -721,7 +720,7 @@ namespace UE::RHI::GPUProfiler
 		{
 			while (Node && Node != Sentinel)
 			{
-				Node->EndCPU();
+				Node->TraceEndCPU();
 				Node = Node->GetParent();
 			}
 		}
@@ -737,7 +736,7 @@ namespace UE::RHI::GPUProfiler
 		{
 			while (true)
 			{
-				Leaf->EndCPU();
+				Leaf->TraceEndCPU();
 				if (Leaf == Root)
 					break;
 
@@ -1078,6 +1077,8 @@ namespace UE::RHI::GPUProfiler
 		{
 			using TFormatString = TFormatString<FormatStringSize, sizeof...(TValues) != 0>;
 
+			mutable FCriticalSection Cs;
+
 			template <typename TTuple, size_t... Indices>
 			static auto ExtractFieldNames(TTuple&& Tuple, std::index_sequence<Indices...>)
 			{
@@ -1102,8 +1103,11 @@ namespace UE::RHI::GPUProfiler
 			// Array of the string literal field names
 			std::array<TCHAR const*, NumFields> const FieldNames;
 
-			// Id of the spec of the gpu events associated with this breadcrumb.
+			// Id of the spec of the GPU events associated with this breadcrumb.
 			mutable uint32 TraceGpuSpecId = 0;
+			
+			// Id of the spec of the CPU events associated with this breadcrumb.
+			mutable std::atomic<uint32> TraceCpuSpecId = 0;
 
 			template <typename... TInnerValues>
 			TRHIBreadcrumbDesc(FRHIBreadcrumbData&& BaseData, TFormatString FormatString, TInnerValues&&... Values)
@@ -1142,6 +1146,36 @@ namespace UE::RHI::GPUProfiler
 				return TraceGpuSpecId;
 			}
 
+			uint32 GetTraceCpuSpec() const
+			{
+#if CPUPROFILERTRACE_ENABLED
+				if (TraceCpuSpecId == 0 && UE::RHI::GPUProfiler::FGpuProfilerTrace::IsAvailable())
+				{
+					FScopeLock Lock(&Cs);
+
+					if (TraceCpuSpecId == 0)
+					{
+						TraceCpuSpecId = FCpuProfilerTrace::OutputEventType(StaticName
+#if RHI_BREADCRUMBS_EMIT_LOCATION
+							, File, Line
+#endif
+						);
+
+						if constexpr (FormatStringSize > 0)
+						{
+							UE::RHI::GPUProfiler::FMetadataSerializer Serializer;
+							for (const TCHAR* FieldName : FieldNames)
+							{
+								Serializer.AppendValue(FieldName);
+							}
+							FCpuProfilerTrace::OutputEventMetadataSpec(TraceCpuSpecId, StaticName, TFormatString::FormatString, Serializer.GetData());
+						}
+					}
+				}
+#endif
+				return TraceCpuSpecId;
+			}
+
 		private:
 			template<typename T>
 			void SerializeValue(const T& Item, UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const
@@ -1170,7 +1204,18 @@ namespace UE::RHI::GPUProfiler
 				, TDesc::TValuesTuple(Forward<TValues>(Values)...)
 				, Desc(Desc)
 			{
-				CreateTraceMarkers();
+#if RHI_BREADCRUMBS_EMIT_CPU
+				TraceCpuSpecId = Desc.GetTraceCpuSpec();
+				if (TraceCpuSpecId)
+				{
+					if (Desc.NumValues > 0)
+					{
+						UE::RHI::GPUProfiler::FMetadataSerializer Serializer;
+						Desc.SerializeValues(Serializer, *this);
+						TraceCpuMetadataId = FCpuProfilerTrace::OutputMetadata(TraceCpuSpecId, Serializer.GetData());
+					}
+				}
+#endif
 			}
 
 			TCHAR const* GetTCHAR(FBuffer& Buffer) const override

@@ -3389,7 +3389,7 @@ public:
 		if (IsTopOfPipe())
 		{
 			// Recording thread
-			Breadcrumb->BeginCPU();
+			Breadcrumb->TraceBeginCPU();
 			PersistentState.LocalBreadcrumb = Breadcrumb;
 
 			if (bLink)
@@ -3411,7 +3411,7 @@ public:
 			if (bLink)
 			{
 				ExecutingCmdList.CPUBreadcrumbState.Current = Breadcrumb;
-				Breadcrumb->BeginCPU();
+				Breadcrumb->TraceBeginCPU();
 			}
 		});
 	}
@@ -3424,7 +3424,7 @@ public:
 		if (IsTopOfPipe())
 		{
 			// Recording thread
-			Breadcrumb->EndCPU();
+			Breadcrumb->TraceEndCPU();
 			PersistentState.LocalBreadcrumb = Breadcrumb->GetParent();
 
 			if (bLink)
@@ -3444,7 +3444,7 @@ public:
 				ExecutingCmdList.CPUBreadcrumbState.Current = Breadcrumb->GetParent();
 				check(ExecutingCmdList.CPUBreadcrumbState.Current != FRHIBreadcrumbNode::Sentinel);
 
-				Breadcrumb->EndCPU();
+				Breadcrumb->TraceEndCPU();
 			}
 		});
 	}

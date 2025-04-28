@@ -47,6 +47,8 @@ private:
 		IEditableTimeline<FTimingProfilerEvent>* Timeline = nullptr;
 		uint64 LastCycle = 0;
 		bool bShouldIgnorePendingEvents = false; // becomes true when we detect first pending event with incorrect timestamp (i.e < LastCycle)
+		double LastPendingEventTime = 0;
+		int32 MetadataEventsDepth = 0;
 	};
 
 	struct FTimerInfo
@@ -63,6 +65,10 @@ private:
 		RouteId_EventBatch, // backward compatibility
 		RouteId_EndCapture, // backward compatibility
 		RouteId_CpuScope,
+		RouteId_MetadataSpec,
+		RouteId_Metadata,
+		RouteId_BeginMetadataEvent,
+		RouteId_EndMetadataEvent,
 	};
 
 	void ProcessBuffer(const FEventTime& EventTime, FThreadState& ThreadState, const uint8* BufferPtr, uint32 BufferSize);
@@ -72,7 +78,7 @@ private:
 	void EndOpenEvents(FThreadState& ThreadState, double Timestamp);
 	void OnCpuScopeEnter(const FOnEventContext& Context);
 	void OnCpuScopeLeave(const FOnEventContext& Context);
-	uint32 DefineTimer(uint32 SpecId, const TCHAR* TimerName, const TCHAR* File, uint32 Line); // returns the TimerId
+	uint32 DefineTimer(uint32 SpecId, const TCHAR* TimerName, const TCHAR* File, uint32 Line, bool bMergeByName); // returns the TimerId
 	uint32 DefineNewTimerChecked(uint32 SpecId, const TCHAR* TimerName, const TCHAR* File = nullptr, uint32 Line = 0); // returns the TimerId
 	uint32 GetTimerId(uint32 SpecId);
 	FThreadState& GetThreadState(uint32 ThreadId);
@@ -85,6 +91,7 @@ private:
 	TMap<uint32, FThreadState*> ThreadStatesMap;
 	TMap<uint32, uint32> SpecIdToTimerIdMap; // SpecId --> TimerId
 	TMap<uint64, FTimerInfo> ScopeNameToTimerIdMap; // (uint64)Name --> FTimerInfo
+	TMap<uint32, uint32> MetadataIdToTimerIdMap; // MetadataId --> TimerId
 
 	uint32 CoroutineTimerId = ~0;
 	uint32 CoroutineUnknownTimerId = ~0;

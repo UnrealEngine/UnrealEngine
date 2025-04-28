@@ -287,7 +287,7 @@ UE_TRACE_EVENT_END()
 
 #if WITH_RHI_BREADCRUMBS
 
-UE_TRACE_EVENT_BEGIN(GpuProfiler, EventBreadcrumbSpec)
+UE_TRACE_EVENT_BEGIN(GpuProfiler, EventBreadcrumbSpec, NoSync | Important)
 	UE_TRACE_EVENT_FIELD(uint32, SpecId)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, StaticName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, NameFormat)
@@ -428,8 +428,6 @@ void FGpuProfilerTrace::WaitFence(uint32 QueueId, uint64 ResolvedTimestamp, uint
 }
 
 std::atomic<uint32> FGpuProfilerTrace::NextSpecId = 1;
-TMap<const void*, uint32> FGpuProfilerTrace::DynamicNamesMap;
-FCriticalSection FGpuProfilerTrace::Cs;
 
 uint32 FGpuProfilerTrace::InternalBreadcrumbSpec(const TCHAR* StaticName, const TCHAR* NameFormat, const TArray<uint8>& FieldNames)
 {
@@ -440,8 +438,12 @@ uint32 FGpuProfilerTrace::InternalBreadcrumbSpec(const TCHAR* StaticName, const 
 
 	uint32 SpecId = NextSpecId.fetch_add(1);
 
+	uint32 DataSize = FCString::Strlen(StaticName) * sizeof(TCHAR);
+	DataSize += FCString::Strlen(NameFormat) * sizeof(TCHAR);
+	DataSize += FieldNames.Num() * sizeof(uint8);
+
 #if WITH_RHI_BREADCRUMBS
-	UE_TRACE_LOG(GpuProfiler, EventBreadcrumbSpec, GpuChannel)
+	UE_TRACE_LOG(GpuProfiler, EventBreadcrumbSpec, GpuChannel, DataSize)
 		<< EventBreadcrumbSpec.SpecId(SpecId)
 		<< EventBreadcrumbSpec.StaticName(StaticName)
 		<< EventBreadcrumbSpec.NameFormat(NameFormat)
