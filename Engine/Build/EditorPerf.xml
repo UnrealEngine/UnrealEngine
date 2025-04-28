@@ -210,11 +210,12 @@
 	<Property Name="SummarizeArgs" Value=""/>
 
 	<!-- Publish telemetry options -->
+	<Property Name="JobURL" Value="$(HordeDashboardURL)/job/$(UE_HORDE_JOBID)?step=$(UE_HORDE_STEPID)" />
 	<Option Name="TelemetryConfig" DefaultValue="" Description="The configuration to use when publishing telemetry data to a database"/>
 	<Property Name="TelemetryConfig" Value="UETelemetryStaging" If="$(IsBuildMachine) And $(IsPreflight) And '$(TelemetryConfig)' == '' And $(RunTraceSummary)"/>
 	<Property Name="TelemetryConfig" Value="UETelemetry" If="$(IsBuildMachine) And '$(TelemetryConfig)' == '' And $(RunTraceSummary)"/>
 	<Option Name="ExtraTelemetryArgs" DefaultValue="" Description="Extra arguments passed to the publish telemetry command"/>
-	<Property Name="ExtraTelemetryArgs" Value="$(ExtraTelemetryArgs) -JobLink=&quot;$(HordeDashboardURL)/job/$(UE_HORDE_JOBID)?step=$(UE_HORDE_STEPID)&quot;" If="'$(HordeDashboardURL)' != ''"/>
+	<Property Name="ExtraTelemetryArgs" Value="$(ExtraTelemetryArgs) -JobLink=&quot;$(JobURL)&quot;" If="'$(HordeDashboardURL)' != ''"/>
 
 	<!-- The main test running macro logic that is expanded with platform and dependency node names -->
 	<Property Name="TestOutputDir" Value=""/>
@@ -227,6 +228,10 @@
 		<!-- Don't send telemetry for TSAN jobs as the time won't be comparable -->
 		<Property Name="EditorTelemetryArgs" Value=""/>
 		<Property Name="EditorTelemetryArgs" Value="-ST_SendTelemetry=false" If="$(WithTSAN)"/>
+
+		<!-- Don't itemize timers for TSAN jobs as the time won't be comparable -->
+		<Property Name="UploadToPRSEffective" Value="$(UploadToPRS)"/>
+		<Property Name="UploadToPRSEffective" Value="false" If="$(WithTSAN)"/>
 		
 		<Property Name="TestFilterArgs" Value=""/>
 		<Property Name="CombinedEditorArgs" Value=""/>
@@ -266,11 +271,11 @@
 		<!-- Run the Gauntlet EditorPerf Tests -->
 		<Command Name="RunUnreal" Arguments="$(AllGauntletArgs) $(ProfileArgs) $(RunArgs) -sessionlabel=&quot;$(TestName)&quot; -tracefile=&quot;$(TraceFilePath)&quot;"/>
 
-		<Do If="$(UploadToPRS) AND ContainsItem('$(ProjectsToReportToPRS)', '$(Project)', ';')=='true'">
+		<Do If="$(UploadToPRSEffective) AND ContainsItem('$(ProjectsToReportToPRS)', '$(Project)', ';')=='true'">
 			<ForEach Name="TimerRegion" Values="$(TimerRegionsToUpload)">
 				<Property Name="TraceCSVFilePath" Value="$(TraceFilePath).$(TimerRegion).csv" />
-				<Command Name="UnrealInsights" Arguments="-OpenTraceFile=&quot;$(TraceFilePath)&quot; -autoquit -noui -ExecOnAnalysisCompleteCmd=&quot;TimingInsights.ExportTimerStatistics $(TraceCSVFilePath) -region=$(TimerRegion) -maxtimercount=$(NumberOfTopTimers) -sortby=totalinclusivetime -sortorder=descending&quot;"/>
-				<Command Name="UploadUnrealTimersToPRS" Arguments="-BuildVersion=$(BuildName) -Platform=Windows -Config=Development -Branch=$(Branch) -ExtraMetadata=&quot;DDCPhase=$(Phase);AsyncLoad=$(Async);TimerRegion=$(TimerRegion)&quot; -CL=$(Change) -DataSource=Automation.$(ProjectName).EditorPerfTests -CSVFile=$(TraceCSVFilePath)"/>
+				<Command Name="ExportTimerStatisticsFromUtrace" Arguments="-TraceFile=&quot;$(TraceFilePath)&quot; -CSVFile=$(TraceCSVFilePath) -TimerRegion=$(TimerRegion) -MaxTimerCount=$(NumberOfTopTimers)"/>
+				<Command Name="UploadUnrealTimersToPRS" Arguments="-BuildVersion=$(BuildName) -Platform=Windows -Config=Development -Branch=$(Branch) -ExtraMetadata=&quot;DDCPhase=$(Phase);AsyncLoad=$(Async);TimerRegion=$(TimerRegion)&quot; -CL=$(Change) -DataSource=Automation.$(ProjectName).EditorPerfTests -CSVFile=$(TraceCSVFilePath) -JobURL=&quot;$(JobURL)&quot;"/>
 			</ForEach>
 		</Do>
 		<!-- Translate the utrace file into csv data --> 
