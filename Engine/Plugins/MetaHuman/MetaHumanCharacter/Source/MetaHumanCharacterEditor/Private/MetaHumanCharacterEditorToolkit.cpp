@@ -71,14 +71,6 @@ static const TCHAR* MetaHumanCharacterEditorToolkitTransactionContext = TEXT("Me
 
 namespace UE::MetaHuman
 {
-	static TAutoConsoleVariable<bool> CVarMHCEnableEditorDebugMenu
-	{
-		TEXT("mh.Character.EnableEditorDebugMenu"),
-		true,
-		TEXT("Set to true to display the debug menu for the MetaHuman Character Editor"),
-		ECVF_Default
-	};
-
 	static void DuplicateSkeletalMesh(const UMetaHumanCharacter* MetaHumanCharacter, const FString& InNameSuffix, const USkeletalMesh* InSkeletalMeshAsset)
 	{
 		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
@@ -496,7 +488,7 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 			UMetaHumanCharacterAssetEditorContext* Context = InMenu->FindContext<UMetaHumanCharacterAssetEditorContext>();
 			if (Context && Context->MetaHumanCharacterAssetEditor.IsValid())
 			{				
-				FToolMenuSection& Section = InMenu->AddSection(TEXT("MetaHumanCharacterAssetActions"), LOCTEXT("MetaHumanCharacterAssetActionsSection", "MetaHuman Character Actions"));
+				FToolMenuSection& Section = InMenu->AddSection(TEXT("MetaHumanCharacterAssetServicesActions"), LOCTEXT("MetaHumanCharacterAssetServicesActionsSection", "MetaHuman Character Online Services"));
 
 				Section.AddMenuEntry(Commands.DownloadHighResTextures2k);
 				Section.AddMenuEntry(Commands.DownloadHighResTextures4k);
@@ -504,31 +496,30 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 				Section.AddMenuEntry(Commands.AutoRigFaceJointsOnly);
 				Section.AddMenuEntry(Commands.CreateCombinedSkelMesh);
 				
-				// Add the debug menu if enabled
-				if (UE::MetaHuman::CVarMHCEnableEditorDebugMenu.GetValueOnAnyThread())
+				// Add the data menu
 				{
-					FMetaHumanCharacterEditorDebugCommands DebugCommands = FMetaHumanCharacterEditorDebugCommands::Get();
-					FToolMenuSection& DebugSection = InMenu->AddSection(TEXT("MetaHumanCharacterDebugActions"), LOCTEXT("MetaHumanCharacterDebugActionsSection", "MetaHuman Debug"));
+					FMetaHumanCharacterEditorDebugCommands DataCommands = FMetaHumanCharacterEditorDebugCommands::Get();
+					FToolMenuSection& DataSection = InMenu->AddSection(TEXT("MetaHumanCharacterDataActions"), LOCTEXT("MetaHumanCharacterDataActionsSection", "MetaHuman Character Data"));
 
 					// Meshes
-					DebugSection.AddMenuEntry(DebugCommands.DebugExportFaceSkelMesh);
-					DebugSection.AddMenuEntry(DebugCommands.DebugExportBodySkelMesh);
+					DataSection.AddMenuEntry(DataCommands.DebugExportFaceSkelMesh);
+					DataSection.AddMenuEntry(DataCommands.DebugExportBodySkelMesh);
 
 					// Identity state
-					DebugSection.AddMenuEntry(DebugCommands.DebugSaveFaceState);
-					DebugSection.AddMenuEntry(DebugCommands.DebugSaveFaceStateToDNA);
-					DebugSection.AddMenuEntry(DebugCommands.DebugDumpFaceStateDataForAR);
-					DebugSection.AddMenuEntry(DebugCommands.DebugSaveBodyState);
+					//DataSection.AddMenuEntry(DataCommands.DebugSaveFaceState);
+					//DataSection.AddMenuEntry(DataCommands.DebugSaveFaceStateToDNA);
+					//DataSection.AddMenuEntry(DataCommands.DebugDumpFaceStateDataForAR);
+					//DataSection.AddMenuEntry(DataCommands.DebugSaveBodyState);
 
 					// DNA
-					DebugSection.AddMenuEntry(DebugCommands.DebugSaveFaceDNA);
-					DebugSection.AddMenuEntry(DebugCommands.DebugSaveBodyDNA);
+					DataSection.AddMenuEntry(DataCommands.DebugSaveFaceDNA);
+					DataSection.AddMenuEntry(DataCommands.DebugSaveBodyDNA);
 
 					// Textures
-					DebugSection.AddMenuEntry(DebugCommands.DebugSaveFaceTextures);
+					DataSection.AddMenuEntry(DataCommands.DebugSaveFaceTextures);
 
 					// Presets
-					DebugSection.AddMenuEntry(DebugCommands.DebugSaveEyePreset);
+					DataSection.AddMenuEntry(DataCommands.DebugSaveEyePreset);
 				}
 			}
 		}));
@@ -590,7 +581,6 @@ void FMetaHumanCharacterEditorToolkit::BindCommands()
 	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RefreshPreview));
 
 	// Add the debug menu if enabled
-	if (UE::MetaHuman::CVarMHCEnableEditorDebugMenu.GetValueOnAnyThread())
 	{
 		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportFaceSkelMesh,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportFaceSkelMesh),
