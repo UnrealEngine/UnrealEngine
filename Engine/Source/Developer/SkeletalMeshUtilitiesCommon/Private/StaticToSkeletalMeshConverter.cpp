@@ -188,8 +188,8 @@ static void CopyReductionSettings(
 static bool AddLODFromMeshDescription(
 	FMeshDescription&& InMeshDescription,
 	USkeletalMesh* InSkeletalMesh,
-	IMeshUtilities& InMeshUtilities
-	)
+	IMeshUtilities& InMeshUtilities,
+	const bool bCacheOptimize = true)
 {
 	FSkeletalMeshModel* ImportedModels = InSkeletalMesh->GetImportedModel();
 	const int32 LODIndex = ImportedModels->LODModels.Num(); 
@@ -220,6 +220,7 @@ static bool AddLODFromMeshDescription(
 	IMeshUtilities::MeshBuildOptions BuildOptions;
 	BuildOptions.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 	BuildOptions.FillOptions(InSkeletalMesh->GetLODInfo(InSkeletalMesh->GetLODNum() - 1)->BuildSettings);
+	BuildOptions.bCacheOptimize = bCacheOptimize;
 
 	TArray<FText> WarningMessages;
 	if (!InMeshUtilities.BuildSkeletalMesh(SkeletalMeshModel, InSkeletalMesh->GetPathName(), InSkeletalMesh->GetRefSkeleton(), LODInfluences, LODWedges, LODFaces, LODPoints, LODPointToRawMap, BuildOptions, &WarningMessages, nullptr))
@@ -502,7 +503,8 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 	TConstArrayView<FSkeletalMaterial> InMaterials,
 	const FReferenceSkeleton& InReferenceSkeleton,
 	const bool bInRecomputeNormals,
-	const bool bInRecomputeTangents
+	const bool bInRecomputeTangents,
+	const bool bCacheOptimize
 )	
 {
 	if (!ensure(InSkeletalMesh))
@@ -586,7 +588,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 				}
 			}
 			
-			if (!AddLODFromMeshDescription(MoveTemp(ClonedDescription), InSkeletalMesh, MeshUtilities))
+			if (!AddLODFromMeshDescription(MoveTemp(ClonedDescription), InSkeletalMesh, MeshUtilities, bCacheOptimize))
 			{
 				// If we didn't get a model for LOD index 0, we don't have a mesh. Bail out.
 				if (bFirstSourceModel)

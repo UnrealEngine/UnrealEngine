@@ -79,6 +79,7 @@ struct SKELETALMESHUTILITIESCOMMON_API FStaticToSkeletalMeshConverter
 	 *  @param InReferenceSkeleton The reference skeleton to use.
 	 *  @param bInRecomputeNormals Recompute normals when the mesh is generated from the mesh description.
 	 *  @param bInRecomputeTangents Recompute tangents when the mesh is generated from the mesh description.
+	 *  @param bCacheOptimize Enable the cache optimization of the index buffer.
 	 */
 	static bool InitializeSkeletalMeshFromMeshDescriptions(
 		USkeletalMesh* InSkeletalMesh,
@@ -86,7 +87,8 @@ struct SKELETALMESHUTILITIESCOMMON_API FStaticToSkeletalMeshConverter
 		TConstArrayView<FSkeletalMaterial> InMaterials,
 		const FReferenceSkeleton& InReferenceSkeleton,
 		const bool bInRecomputeNormals = false,
-		const bool bInRecomputeTangents = true
+		const bool bInRecomputeTangents = true,
+		const bool bCacheOptimize = true
 		);
 };
 
