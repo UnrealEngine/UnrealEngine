@@ -53,6 +53,7 @@ namespace EpicGames.OIDC
 			{
 				FileName = "security",
 				RedirectStandardOutput = true,
+				RedirectStandardError = true
 			};
 			startInfo.ArgumentList.Add(verb);
 			foreach (string s in args)
