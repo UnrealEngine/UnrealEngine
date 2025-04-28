@@ -904,6 +904,16 @@ public class BlobService : IBlobService
 		return blobStore.GetMultipartLimits(ns);
 	}
 
+	public async Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, BucketId? bucketHint = null)
+	{
+		// we only copy the data in the root store as the cache layers do not really need this copied
+		IBlobStore rootStore = _blobStores.Last();
+		await rootStore.CopyBlobAsync(ns, targetNamespace, blobId);
+
+		await _blobIndex.AddBlobToIndexAsync(targetNamespace, blobId);
+		await _replicationLog.InsertAddBlobEventAsync(ns, blobId, DateTime.UtcNow.ToReplicationBucket(), bucketHint: bucketHint);
+	}
+
 	private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod httpMethod, Uri uri)
 	{
 		string? token = await _serviceCredentials.GetTokenAsync();

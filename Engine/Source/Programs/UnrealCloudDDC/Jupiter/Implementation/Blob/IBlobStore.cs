@@ -38,6 +38,7 @@ namespace Jupiter.Implementation
 		Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId blob);
 		Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId);
 
+		Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId);
 	}
 
 	public interface IMultipartBlobStore

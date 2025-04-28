@@ -91,6 +91,12 @@ namespace Jupiter.Implementation
 			return metadata;
 		}
 
+		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId)
+		{
+			// TODO: Implement support for this on azure
+			throw new NotImplementedException();
+		}
+
 		public async Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier)
 		{
 			Uri? redirectUri = await GetBackend(ns).GetWriteRedirectAsync(GetPath(identifier));

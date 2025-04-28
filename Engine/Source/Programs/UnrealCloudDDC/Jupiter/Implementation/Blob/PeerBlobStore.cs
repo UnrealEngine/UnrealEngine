@@ -176,7 +176,12 @@ namespace Jupiter.Implementation
 			// Do not call into other instances to determine metadata as we lack a endpoint for it
 			throw new BlobNotFoundException(ns, blobId);
 		}
-		
+
+		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId)
+		{
+			throw new NotImplementedException();
+		}
+
 		public Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier)
 		{
 			// not supported

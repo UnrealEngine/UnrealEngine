@@ -69,7 +69,7 @@ namespace Jupiter.Controllers
 			{
 				return result;
 			}
-			await _contentIdStore.PutAsync(ns, contentId, blobIdentifier, contentWeight);
+			await _contentIdStore.PutAsync(ns, contentId, new BlobId[] {blobIdentifier}, contentWeight);
 
 			return Ok();
 		}

@@ -1208,7 +1208,7 @@ namespace Jupiter.FunctionalTests.References
 			BlobId blobHash = BlobId.FromBlob(blobData);
 			ContentId contentId = new ContentId("0000000000000000000000AA0000000000000000");
 
-			await contentIdStore.PutAsync(TestNamespace, contentId, blobHash, blobData.Length);
+			await contentIdStore.PutAsync(TestNamespace, contentId, new BlobId[] {blobHash}, blobData.Length);
 
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();

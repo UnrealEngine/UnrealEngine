@@ -1736,17 +1736,28 @@ namespace Jupiter.Controllers
 
 	public class GetNamespacesResponse
 	{
+		public GetNamespacesResponse()
+		{
+			Namespaces = Array.Empty<NamespaceId>();
+		}
+
 		[JsonConstructor]
 		public GetNamespacesResponse(NamespaceId[] namespaces)
 		{
 			Namespaces = namespaces;
 		}
 
+		[CbField("namespaces")]
 		public NamespaceId[] Namespaces { get; set; }
 	}
 
 	public class GetBucketsResponse
 	{
+		public GetBucketsResponse()
+		{
+			Buckets = Array.Empty<BucketId>();
+		}
+
 		[JsonConstructor]
 		public GetBucketsResponse(BucketId[] buckets)
 		{

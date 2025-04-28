@@ -31,6 +31,7 @@ namespace Jupiter.FunctionalTests.Builds
 		protected BuildTests(string namespaceSuffix)
 		{
 			TestNamespace = new NamespaceId($"test-builds-{namespaceSuffix}");
+			TestNamespaceCopy =  new NamespaceId($"test-builds-copy-{namespaceSuffix}");
 		}
 
 		private static (byte[],byte[]) CreateBlockContents(params byte[][] parameters)
@@ -68,6 +69,7 @@ namespace Jupiter.FunctionalTests.Builds
 		private TestServer? _server;
 		private HttpClient? _httpClient;
 		protected NamespaceId TestNamespace { get; init; }
+		protected NamespaceId TestNamespaceCopy { get; init; }
 		protected BucketId BucketId { get; init; } = new BucketId("project.type.branch.platform");
 		protected BucketId SearchBucketId { get; init; } = new BucketId("searchProject.type.branch.platform");
 
@@ -467,10 +469,10 @@ namespace Jupiter.FunctionalTests.Builds
 			BucketId copyBuildBucketId = new BucketId("project.type.copy-branch.platform");
 			CbObjectId copyBuildId;
 			{
-				CopyBuildRequest copyBuildRequest = new CopyBuildRequest() {BucketId = copyBuildBucketId, BuildId = buildId, NewBranch = "copy-branch"};
+				CopyBuildRequest copyBuildRequest = new CopyBuildRequest() {NewBucket = copyBuildBucketId, NewBranch = "copy-branch"};
 				using HttpContent content = JsonContent.Create(copyBuildRequest);
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
-				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/copyBuild", UriKind.Relative));
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/copyBuild", UriKind.Relative));
 				request.Content = content;
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
@@ -513,6 +515,225 @@ namespace Jupiter.FunctionalTests.Builds
 
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}/parts/{objectId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+		}
+
+		/// <summary>
+		/// uploads and fetches a new build that does not exist and copies it to a new namespace
+		/// </summary>
+		/// <returns></returns>
+		[TestMethod]
+		public async Task GetPutDeleteCopyNewNamespaceBuildAsync()
+		{
+			CbObject sampleBuild = GetSampleBuildObject();
+			CbObject sampleBuildPartObject = GetSampleBuildPartObject();
+			string partName = "samplePart";
+			CbObjectId buildId =  CbObjectId.NewObjectId();
+			
+			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
+			CbObjectId objectId = CbObjectId.Parse("d12ac1ba0000000150aca240");
+
+			// register the build
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuild.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the first build part
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all files should be missing
+				Assert.AreEqual(3, response.Needs.Length);
+			}
+
+			// upload each blob
+			{
+				using HttpContent requestContent = new ByteArrayContent(_looseFileContents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			
+			// upload each blob
+			{
+				using HttpContent requestContent = new ByteArrayContent(_largeFileContents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the block
+			{
+				using HttpContent requestContent = new ByteArrayContent(_block0Contents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the block metadata
+			{
+				using HttpContent requestContent = new ByteArrayContent(_block0Index);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// verify that all files in the part is uploaded
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
+			// finish the build upload
+			{
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// fetch the submitted build
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] response = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(response);
+
+				Assert.AreEqual("windows", o["platform"].AsString());
+				Assert.AreEqual("test-project", o["project"].AsString());
+				Assert.AreEqual("branch", o["branch"].AsString());
+
+				// verify that the parts of the build are listed
+				Assert.AreNotEqual(CbField.Empty, o.Find("parts"), "parts field missing");
+				CbObject parts = o["parts"].AsObject();
+				Assert.AreNotEqual(CbObject.Empty, parts);
+				Assert.AreEqual(1, parts.Count());
+				CbField part = parts.First();
+				Utf8String foundPartName = part.Name;
+				CbObjectId partId = part.AsObjectId();
+
+				Assert.AreEqual("samplePart", foundPartName.ToString());
+				Assert.AreEqual(objectId, partId);
+			}
+
+			// fetch the submitted build part
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] response = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(response);
+
+				CollectionAssert.AreEqual(o.ToList(), sampleBuildPartObject.ToList());
+			}
+
+			// copy the build
+			BucketId copyBuildBucketId = new BucketId("project.type.copy-branch.platform");
+			CbObjectId copyBuildId;
+			{
+				CopyBuildRequest copyBuildRequest = new CopyBuildRequest() {NewBucket = copyBuildBucketId, NewBranch = "copy-branch", NewNamespace = TestNamespaceCopy};
+				using HttpContent content = JsonContent.Create(copyBuildRequest);
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/copyBuild", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				CopyBuildResponse? response = await result.Content.ReadFromJsonAsync<CopyBuildResponse>();
+
+				Assert.IsNotNull(response);
+				copyBuildId = response.BuildId;
+			}
+
+			// delete the original build
+			{
+				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+			}
+
+			// make sure the build and part can not be found
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+			
+			// fetch the copied build
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespaceCopy}/{copyBuildBucketId}/{copyBuildId}.uecb", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] response = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(response);
+
+				Assert.AreEqual("windows", o["platform"].AsString());
+				Assert.AreEqual("test-project", o["project"].AsString());
+				Assert.AreEqual("copy-branch", o["branch"].AsString());
+
+				// verify that the parts of the build are listed
+				Assert.AreNotEqual(CbField.Empty, o.Find("parts"), "parts field missing");
+				CbObject parts = o["parts"].AsObject();
+				Assert.AreNotEqual(CbObject.Empty, parts);
+				Assert.AreEqual(1, parts.Count());
+				CbField part = parts.First();
+				Utf8String foundPartName = part.Name;
+				CbObjectId partId = part.AsObjectId();
+
+				Assert.AreEqual("samplePart", foundPartName.ToString());
+				Assert.AreEqual(objectId, partId);
+			}
+
+			// fetch the copied build part
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespaceCopy}/{copyBuildBucketId}/{copyBuildId}/parts/{objectId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] response = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(response);
+
+				CollectionAssert.AreEqual(o.ToList(), sampleBuildPartObject.ToList());
+			}
+
+			// delete the copied build
+			{
+				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespaceCopy}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+			}
+
+			// make sure the build and part can not be found for the copied build
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespaceCopy}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespaceCopy}/{copyBuildBucketId}/{copyBuildId}/parts/{objectId}", UriKind.Relative));
 				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
 			}
 		}
@@ -661,6 +882,195 @@ namespace Jupiter.FunctionalTests.Builds
 			// fetch the submitted build part
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+		}
+
+		/// <summary>
+		/// upload a build, copies it , verifies that the copied build can be fetched and then deletes it
+		/// </summary>
+		/// <returns></returns>
+		[TestMethod]
+		public async Task PutCopyGetDeleteNewBuildAsync()
+		{
+			CbObject sampleBuild = GetSampleBuildObject();
+			CbObject sampleBuildPartObject = GetSampleBuildPartObject();
+			string partName = "samplePart";
+			CbObjectId buildId =  CbObjectId.NewObjectId();
+			
+			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
+			CbObjectId objectId = CbObjectId.Parse("d12ac1ba1000000150aca240");
+
+			// register the build
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuild.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the first build part
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all files should be missing
+				Assert.AreEqual(3, response.Needs.Length);
+			}
+
+			// upload each blob
+			{
+				using HttpContent requestContent = new ByteArrayContent(_looseFileContents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			
+			// upload each blob
+			{
+				using HttpContent requestContent = new ByteArrayContent(_largeFileContents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the block
+			{
+				using HttpContent requestContent = new ByteArrayContent(_block0Contents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the block metadata
+			{
+				using HttpContent requestContent = new ByteArrayContent(_block0Index);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// verify that all files in the part is uploaded
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
+			// finish the build upload
+			{
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// copy the build upload
+			{
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// fetch the submitted build
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] response = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(response);
+
+				Assert.AreEqual("windows", o["platform"].AsString());
+				Assert.AreEqual("test-project", o["project"].AsString());
+				Assert.AreEqual("branch", o["branch"].AsString());
+
+				// verify that the parts of the build are listed
+				Assert.AreNotEqual(CbField.Empty, o.Find("parts"), "parts field missing");
+				CbObject parts = o["parts"].AsObject();
+				Assert.AreNotEqual(CbObject.Empty, parts);
+				Assert.AreEqual(1, parts.Count());
+				CbField part = parts.First();
+				Utf8String foundPartName = part.Name;
+				CbObjectId partId = part.AsObjectId();
+
+				Assert.AreEqual("samplePart", foundPartName.ToString());
+				Assert.AreEqual(objectId, partId);
+			}
+
+			// fetch the submitted build part
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+
+				byte[] response = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(response);
+
+				CollectionAssert.AreEqual(o.ToList(), sampleBuildPartObject.ToList());
+			}
+
+			// copy the build
+			BucketId copyBuildBucketId = new BucketId("project.type.copy-branch.platform");
+			CbObjectId copyBuildId;
+			{
+				CopyBuildRequest copyBuildRequest = new CopyBuildRequest() {NewBucket = copyBuildBucketId, NewBranch = "copy-branch"};
+				using HttpContent content = JsonContent.Create(copyBuildRequest);
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/copyBuild", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				CopyBuildResponse? response = await result.Content.ReadFromJsonAsync<CopyBuildResponse>();
+
+				Assert.IsNotNull(response);
+				copyBuildId = response.BuildId;
+			}
+
+			// delete the original build
+			{
+				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+			}
+
+			// make sure the build and part can not be found
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+			
+			// delete the copied build
+			{
+				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+			}
+
+			// make sure the build and part can not be found for the copied build
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}/parts/{objectId}", UriKind.Relative));
 				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
 			}
 		}
@@ -1681,6 +2091,142 @@ namespace Jupiter.FunctionalTests.Builds
 			}
 		}
 
+		
+		[TestMethod]
+		public async Task ListNamespacesAsync()
+		{
+			await UploadSampleBuildAsync(CbObjectId.NewObjectId());
+
+			// fetch namespaces as json
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds", UriKind.Relative));
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+				HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				GetNamespacesResponse? response = await result.Content.ReadFromJsonAsync<GetNamespacesResponse>();
+				Assert.IsNotNull(response);
+				Assert.IsTrue(response.Namespaces.Contains(TestNamespace));
+			}
+
+			// fetch namespaces as cb
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds", UriKind.Relative));
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+				GetNamespacesResponse? response = await result.Content.ReadAsCompactBinaryAsync<GetNamespacesResponse>();
+				Assert.IsNotNull(response);
+				Assert.IsTrue(response.Namespaces.Contains(TestNamespace));
+			}
+
+			// fetch buckets as json
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}", UriKind.Relative));
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+				HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				GetBucketsResponse? response = await result.Content.ReadFromJsonAsync<GetBucketsResponse>();
+				Assert.IsNotNull(response);
+				Assert.IsTrue(response.Buckets.Contains(BucketId));
+			}
+
+			// fetch buckets as cb
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}", UriKind.Relative));
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+				GetBucketsResponse? response = await result.Content.ReadAsCompactBinaryAsync<GetBucketsResponse>();
+				Assert.IsNotNull(response);
+				Assert.IsTrue(response.Buckets.Contains(BucketId));
+			}
+		}
+
+		private async Task UploadSampleBuildAsync(CbObjectId buildId)
+		{
+			CbObject sampleBuild = GetSampleBuildObject();
+			CbObject sampleBuildPartObject = GetSampleBuildPartObject();
+			string partName = "samplePart";
+			
+			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
+			CbObjectId objectId = CbObjectId.Parse("d12ac1ba0000000150aca240");
+			
+			// register the build
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuild.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the first build part
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all files should be missing
+				Assert.AreEqual(3, response.Needs.Length);
+			}
+
+			// upload each blob
+			{
+				using HttpContent requestContent = new ByteArrayContent(_looseFileContents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			
+			// upload each blob
+			{
+				using HttpContent requestContent = new ByteArrayContent(_largeFileContents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the block
+			{
+				using HttpContent requestContent = new ByteArrayContent(_block0Contents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// upload the block metadata
+			{
+				using HttpContent requestContent = new ByteArrayContent(_block0Index);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+			}
+
+			// verify that all files in the part is uploaded
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+		}
 		private static CbObject GetBlockBuildObject(string name, string branch)
 		{
 			CbWriter writer = new CbWriter();
@@ -1797,10 +2343,14 @@ namespace Jupiter.FunctionalTests.Builds
 		{
 			return new[]
 			{
-				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Scylla.ToString()),
+				// we use a memory blob index so that its reset each run and thus we forget which blobs exists, meaning we do not have to drop the s3 bucket or other things which makes the test slow
+				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Memory.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ContentIdStoreImplementation", UnrealCloudDDCSettings.ContentIdStoreImplementations.Scylla.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ReferencesDbImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Scylla.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:BuildStoreImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Scylla.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
+				new KeyValuePair<string, string?>("S3:UseBlobIndexForExistsCheck", bool.TrueString),
+				new KeyValuePair<string, string?>("S3:BucketName", TestNamespace.ToString())
 			};
 		}
 

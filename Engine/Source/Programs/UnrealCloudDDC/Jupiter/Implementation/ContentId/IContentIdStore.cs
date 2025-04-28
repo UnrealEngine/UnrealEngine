@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
@@ -20,15 +21,36 @@ namespace Jupiter.Implementation
 		Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId = false, CancellationToken cancellationToken = default);
 
 		/// <summary>
-		/// Add a mapping from contentId to blobIdentifier
+		/// Add a mapping from contentId to a chunked set of blobIdentifiers
 		/// </summary>
 		/// <param name="ns">The namespace to operate in</param>
 		/// <param name="contentId">The contentId</param>
-		/// <param name="blobIdentifier">The blob the content id maps to</param>
+		/// <param name="blobIdentifiers">The blob the content id maps to</param>
 		/// <param name="contentWeight">Weight of this identifier compared to previous mappings, used to determine which is more important, lower weight is considered a better fit</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		Task PutAsync(NamespaceId ns, ContentId contentId, BlobId blobIdentifier, int contentWeight, CancellationToken cancellationToken = default);
+		Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Retrieve the underlying content id mapping structure
+		/// </summary>
+		/// <param name="ns">The namespace to operate in</param>
+		/// <param name="identifier">The content id you wish to fetch the mapping for</param>
+		/// <param name="cancellationToken">Cancellation token</param>
+		/// <returns>All existing mappings for that content id</returns>
+		IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, CancellationToken cancellationToken = default);
+	}
+
+	public class ContentIdMapping
+	{
+		public ContentIdMapping(int weight, BlobId[] referencedBlobs)
+		{
+			Weight = weight;
+			ReferencedBlobs = referencedBlobs;
+		}
+
+		public int Weight { get; set; }
+		public BlobId[] ReferencedBlobs { get; set; }
 	}
 
 	public class InvalidContentIdException : Exception

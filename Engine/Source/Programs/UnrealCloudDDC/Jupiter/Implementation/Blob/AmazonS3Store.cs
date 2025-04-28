@@ -71,7 +71,13 @@ namespace Jupiter.Implementation
 
 			return result;
 		}
-		
+
+		public async Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId)
+		{
+			string targetBucketName = GetBackend(targetNamespace).GetBucketName();
+			await GetBackend(ns).CopyBlobAsync(blobId.AsS3Key(), targetBucketName, blobId.AsS3Key());
+		}
+
 		public async Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier)
 		{
 			Uri? uri = await GetBackend(ns).GetWriteRedirectAsync(identifier.AsS3Key());
@@ -839,18 +845,46 @@ namespace Jupiter.Implementation
 
 		public async Task RenameMultipartBlobAsync(string blobName, string targetBlobName)
 		{
-			GetObjectMetadataResponse metadata = await _amazonS3.GetObjectMetadataAsync(new GetObjectMetadataRequest {BucketName = _bucketName, Key = blobName, PartNumber = 1} );
+			await CopyBlobAsync(blobName, _bucketName, targetBlobName);
+			// delete the old multipart object
+			await _amazonS3.DeleteObjectAsync(_bucketName, blobName);
+		}
 
-			InitiateMultipartUploadResponse startMultipartUpload = await _amazonS3.InitiateMultipartUploadAsync(_bucketName, targetBlobName);
+		internal string GetBucketName()
+		{
+			return _bucketName;
+		}
+
+		public async Task CopyBlobAsync(string path, string targetBucketName, string targetPath)
+		{
+			if (string.Equals(targetBucketName, _bucketName, StringComparison.OrdinalIgnoreCase))
+			{
+				// copy within the bucket
+				if (string.Equals(targetPath, path, StringComparison.OrdinalIgnoreCase))
+				{
+					// copy to the same object, this already exists so no need to do any work
+					return;
+				}
+			}
+
+			GetObjectMetadataResponse metadata = await _amazonS3.GetObjectMetadataAsync(new GetObjectMetadataRequest {BucketName = _bucketName, Key = path, PartNumber = 1} );
+			
+			if (!metadata.PartsCount.HasValue)
+			{
+				// not a multipart object
+				await _amazonS3.CopyObjectAsync(new CopyObjectRequest()
+				{
+					SourceBucket = _bucketName, DestinationBucket = targetBucketName, SourceKey = path, DestinationKey = targetPath,
+				});
+
+				return;
+			}
+
+			InitiateMultipartUploadResponse startMultipartUpload = await _amazonS3.InitiateMultipartUploadAsync(_bucketName, targetPath);
 			string uploadId = startMultipartUpload.UploadId;
 			ConcurrentBag<PartETag> parts = new();
 			long chunkSize = metadata.ContentLength;
 			long objectLength = long.Parse(metadata.ContentRange.Split('/')[1]);
-
-			if (!metadata.PartsCount.HasValue)
-			{
-				throw new Exception($"No parts found on temp S3 multipart object \'{blobName}\', was this actually a multipart object?");
-			}
 
 			await Parallel.ForAsync(1,  metadata.PartsCount.Value + 1, async(int i, CancellationToken token) =>
 			{
@@ -861,10 +895,10 @@ namespace Jupiter.Implementation
 				CopyPartResponse response = await _amazonS3.CopyPartAsync(new CopyPartRequest()
 				{
 					SourceBucket = _bucketName,
-					DestinationBucket = _bucketName,
+					DestinationBucket = targetBucketName,
 					PartNumber = i,
-					SourceKey = blobName,
-					DestinationKey = targetBlobName,
+					SourceKey = path,
+					DestinationKey = targetPath,
 					UploadId = uploadId,
 					FirstByte = startOffset,
 					LastByte = endOffset, 
@@ -872,10 +906,7 @@ namespace Jupiter.Implementation
 				parts.Add(new PartETag(i, response.ETag));
 			});
 
-			await _amazonS3.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest {BucketName = _bucketName, UploadId = uploadId, Key = targetBlobName, PartETags = parts.ToList()});
-
-			// delete the old multipart object
-			await _amazonS3.DeleteObjectAsync(_bucketName, blobName);
+			await _amazonS3.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest {BucketName = _bucketName, UploadId = uploadId, Key = targetPath, PartETags = parts.ToList()});
 		}
 	}
 

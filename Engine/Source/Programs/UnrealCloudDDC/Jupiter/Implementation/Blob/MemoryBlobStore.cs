@@ -59,6 +59,23 @@ namespace Jupiter.Implementation
 			return metadata;
 		}
 
+		public async Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId)
+		{
+			if (await GetBackend(targetNamespace).ExistsAsync(GetPath(blobId)))
+			{
+				// blob already exists, do not copy
+				return;
+			}
+
+			BlobContents? contents = await GetBackend(ns).TryReadAsync(GetPath(blobId));
+			if (contents == null)
+			{
+				throw new BlobNotFoundException(ns, blobId);
+			}
+
+			await PutObjectAsync(targetNamespace, contents.Stream, blobId);
+		}
+
 		public Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier)
 		{
 			// not supported

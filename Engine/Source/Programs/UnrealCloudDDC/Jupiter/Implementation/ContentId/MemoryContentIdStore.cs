@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
@@ -46,7 +47,7 @@ namespace Jupiter.Implementation
 			return null;
 		}
 
-		public Task PutAsync(NamespaceId ns, ContentId contentId, BlobId blobIdentifier, int contentWeight, CancellationToken cancellationToken)
+		public Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken)
 		{
 			_contentIds.AddOrUpdate(ns, (_) =>
 			{
@@ -54,7 +55,7 @@ namespace Jupiter.Implementation
 				{
 					[contentId] = new SortedList<int, BlobId[]>
 					{
-						{contentWeight, new BlobId[] { blobIdentifier } }
+						{contentWeight, blobIdentifiers }
 					}
 				};
 
@@ -65,11 +66,11 @@ namespace Jupiter.Implementation
 				{
 					return new SortedList<int, BlobId[]>
 					{
-						{ contentWeight, new BlobId[] { blobIdentifier } }
+						{ contentWeight, blobIdentifiers }
 					};
 				}, (_, mappings) =>
 				{
-					mappings[contentWeight] = new[] { blobIdentifier };
+					mappings[contentWeight] = blobIdentifiers;
 					return mappings;
 				});
 
@@ -77,6 +78,24 @@ namespace Jupiter.Implementation
 			});
 
 			return Task.CompletedTask;
+		}
+
+		public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			await Task.CompletedTask;
+
+			if (_contentIds.TryGetValue(ns, out ConcurrentDictionary<ContentId, SortedList<int, BlobId[]>>? contentIdsForNamespace))
+			{
+				if (contentIdsForNamespace.TryGetValue(identifier, out SortedList<int, BlobId[]>? contentIdMappings))
+				{
+					// copy the mappings so that it can be updated while this enumerator is running
+					SortedList<int, BlobId[]> mappings = new SortedList<int, BlobId[]>(contentIdMappings);
+					foreach ((int weight, BlobId[] blobs) in mappings)
+					{
+						yield return new ContentIdMapping(weight, blobs);
+					}
+				}
+			}
 		}
 	}
 }

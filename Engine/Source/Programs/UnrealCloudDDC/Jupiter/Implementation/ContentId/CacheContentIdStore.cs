@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -39,12 +40,20 @@ namespace Jupiter.Implementation
 			return resolvedContentId.Blobs;
 		}
 
-		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId blobIdentifier, int contentWeight, CancellationToken cancellationToken)
+		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken)
 		{
-			using HttpRequestMessage putContentIdRequest = await BuildHttpRequestAsync(HttpMethod.Put, new Uri($"api/v1/content-id/{ns}/{contentId}/update/{blobIdentifier}/{contentWeight}", UriKind.Relative));
-			HttpResponseMessage response = await HttpClient.SendAsync(putContentIdRequest, cancellationToken);
+			foreach (BlobId blobIdentifier in blobIdentifiers)
+			{
+				using HttpRequestMessage putContentIdRequest = await BuildHttpRequestAsync(HttpMethod.Put, new Uri($"api/v1/content-id/{ns}/{contentId}/update/{blobIdentifier}/{contentWeight}", UriKind.Relative));
+				HttpResponseMessage response = await HttpClient.SendAsync(putContentIdRequest, cancellationToken);
 
-			response.EnsureSuccessStatusCode();
+				response.EnsureSuccessStatusCode();
+			}
+		}
+
+		public IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, CancellationToken cancellationToken)
+		{
+			throw new NotImplementedException();
 		}
 	}
 }

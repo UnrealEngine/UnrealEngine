@@ -408,10 +408,10 @@ namespace Jupiter.Controllers
 		}
 
 		
-		[HttpPost("{ns}/{bucket}/copyBuild")]
+		[HttpPost("{ns}/{bucket}/{buildId}/copyBuild")]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
 		[ProducesDefaultResponseType]
-		public async Task<IActionResult> CopyBuildAsync(NamespaceId ns, BucketId bucket, [FromBody] CopyBuildRequest request)
+		public async Task<IActionResult> CopyBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, [FromBody] CopyBuildRequest request)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
@@ -419,14 +419,15 @@ namespace Jupiter.Controllers
 				return accessResult;
 			}
 
-			BucketId targetBucket = request.BucketId;
-			ActionResult? accessResultTarget = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, targetBucket), new[] { JupiterAclAction.WriteObject });
+			NamespaceId targetNamespace = request.NewNamespace ?? ns;
+			BucketId targetBucket = request.NewBucket;
+			ActionResult? accessResultTarget = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(targetNamespace, targetBucket), new[] { JupiterAclAction.WriteObject });
 			if (accessResultTarget != null)
 			{
 				return accessResultTarget;
 			}
 
-			BuildRecord? build = await _buildStore.GetBuildAsync(ns, bucket, request.BuildId);
+			BuildRecord? build = await _buildStore.GetBuildAsync(ns, bucket, buildId);
 			if (build == null)
 			{
 				return NotFound($"Build \"{build}\" in bucket {bucket} and namespace {ns}");
@@ -445,12 +446,12 @@ namespace Jupiter.Controllers
 			if (!string.IsNullOrEmpty(request.NewProject))
 			{
 				cbWriter.WriteString("project", request.NewProject);
-				fieldsToNotCopy.Add("branch");
+				fieldsToNotCopy.Add("project");
 			}
 			if (!string.IsNullOrEmpty(request.NewPlatform))
 			{
-				cbWriter.WriteString("branch", request.NewPlatform);
-				fieldsToNotCopy.Add("branch");
+				cbWriter.WriteString("platform", request.NewPlatform);
+				fieldsToNotCopy.Add("platform");
 			}
 
 			foreach (CbField field in originalBuildObject)
@@ -465,29 +466,92 @@ namespace Jupiter.Controllers
 			cbWriter.EndObject();
 
 			CbObject newBuildObject = cbWriter.ToObject();
-			BlobId newBuildObjectHash = BlobId.FromBlob(newBuildObject.GetView().ToArray());
 			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
 			CbObjectId newBuildId = CbObjectId.NewObjectId();
-			await _buildStore.PutBuildAsync(ns, targetBucket, newBuildId, newBuildObject, ttl);
+			await _buildStore.PutBuildAsync(targetNamespace, targetBucket, newBuildId, newBuildObject, ttl);
 
 			BlockContext newBlockContext = BlockContext.FromObject(newBuildObject);
 
-			await foreach ((string partName, CbObjectId partId)  in _buildStore.GetBuildPartsAsync(ns, bucket, request.BuildId))
+			await foreach ((string partName, CbObjectId partId)  in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 			{
-				(RefRecord refRecord, BlobContents? contents)  = await _refService.GetAsync(ns, bucket, RefId.FromName($"{request.BuildId}/{partId}"));
+				(RefRecord refRecord, BlobContents? contents)  = await _refService.GetAsync(ns, bucket, RefId.FromName($"{buildId}/{partId}"));
 				if (contents == null)
 				{
-					throw new Exception("Large blob contents not support when copying build");
+					// large blob that is not inlined, needs to be copied
+					await _blobStore.CopyBlobAsync(ns, targetNamespace, refRecord.BlobIdentifier, bucket);
+					contents = await _blobStore.GetObjectAsync(targetNamespace, refRecord.BlobIdentifier);
 				}
 
 				CbObject payloadObject = new CbObject(await contents.Stream.ReadAllBytesAsync());
-				await _buildStore.PutBuildPartAsync(ns, targetBucket, newBuildId, partId, partName, ttl);
+				BlobId payloadHash = refRecord.BlobIdentifier;
 
-				List<ContentHash> missingHashes = await PutBuildPartRefAsync(ns, targetBucket, newBuildId, partId, newBlockContext, newBuildObject, newBuildObjectHash);
+				ConcurrentDictionary<ContentHash, List<BlobId>> contentIdToBlobs = new ConcurrentDictionary<ContentHash, List<BlobId>>();
 
-				if (missingHashes.Count > 0)
 				{
-					throw new Exception("Hashes missing when copying build, this should not be possible.");
+					// check all attachments for content ids and blocks and copy them
+					IContentIdStore contentIdStore = HttpContext.RequestServices.GetService<IContentIdStore>()!;
+
+					using TelemetrySpan scope = _tracer.StartActiveSpan("copy.attachments").SetAttribute("operation.name", "copy.attachments");
+
+					await foreach (Attachment attachment in _referenceResolver.GetAttachmentsAsync(ns, payloadObject, CancellationToken.None))
+					{
+						BlobId blobId = BlobId.FromIoHash(attachment.AsIoHash());
+
+						// by default the raw hash is also the expected blob
+						List<BlobId> referencedBlobs = new() { blobId };
+						if (attachment is ContentIdAttachment contentIdAttachment)
+						{
+							// we are remapping the blobs so the raw hash is not valid
+							referencedBlobs.Clear();
+
+							IAsyncEnumerable<ContentIdMapping> mappings = contentIdStore.GetContentIdMappingsAsync(ns, contentIdAttachment.Identifier, CancellationToken.None);
+							await foreach (ContentIdMapping mapping in mappings)
+							{
+								// copy the content id
+								await contentIdStore.PutAsync(targetNamespace, contentIdAttachment.Identifier, mapping.ReferencedBlobs, mapping.Weight);
+
+								referencedBlobs.AddRange(mapping.ReferencedBlobs);
+							}
+						}
+
+						BlobId? blockMetadata = await _blockStore.GetBlockMetadataAsync(ns, blobId);
+						if (blockMetadata != null)
+						{
+							await _blobStore.CopyBlobAsync(ns, targetNamespace, blockMetadata, bucket);
+							await _blockStore.PutBlockMetadataAsync(targetNamespace, blobId, blockMetadata);
+						}
+
+						contentIdToBlobs[blobId] = referencedBlobs;
+					}
+				}
+				
+				await _buildStore.PutBuildPartAsync(targetNamespace, targetBucket, newBuildId, partId, partName, ttl);
+
+				List<ContentHash> missingHashes = new List<ContentHash>();
+				const int RetryAttempts = 3;
+				for (int i = 0; i < RetryAttempts; i++)
+				{
+					missingHashes = await PutBuildPartRefAsync(targetNamespace, targetBucket, newBuildId, partId, newBlockContext, payloadObject, payloadHash);
+					if (missingHashes.Count != 0)
+					{
+						using TelemetrySpan scope = _tracer.StartActiveSpan("copy.blobs").SetAttribute("operation.name", "copy.blobs");
+
+						// copy missing blobs and try to finalize again
+						foreach (ContentHash missingHash in missingHashes)
+						{
+							if (contentIdToBlobs.TryGetValue(missingHash, out List<BlobId>? blobs))
+							{
+								foreach (BlobId blobId in blobs)
+								{
+									await _blobStore.CopyBlobAsync(ns, targetNamespace, blobId, bucket);
+								}
+							}
+						}
+					}
+				}
+				if (missingHashes.Count != 0)
+				{
+					throw new Exception($"Hashes missing when copying build after {RetryAttempts} attempts.");
 				}
 			}
 			return Ok(new CopyBuildResponse {BuildId = newBuildId});
@@ -1655,11 +1719,11 @@ namespace Jupiter.Controllers
 
 	public class CopyBuildRequest
 	{
-		[CbField("buildId")]
-		public CbObjectId BuildId { get; set; }
-
 		[CbField("bucketId")]
-		public BucketId BucketId { get; set; }
+		public BucketId NewBucket { get; set; }
+
+		[CbField("newNamespace")] 
+		public NamespaceId? NewNamespace { get; set; } = null;
 
 		[CbField("newBranch")]
 		public string? NewBranch { get; set; }

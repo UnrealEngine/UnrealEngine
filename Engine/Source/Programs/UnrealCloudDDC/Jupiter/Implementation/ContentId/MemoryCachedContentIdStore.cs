@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
@@ -52,10 +53,15 @@ namespace Jupiter.Implementation
 			return referencedBlobs;
 		}
 
-		public Task PutAsync(NamespaceId ns, ContentId contentId, BlobId blobIdentifier, int contentWeight, CancellationToken cancellationToken)
+		public IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, CancellationToken cancellationToken)
 		{
-			Task actualPutTask = _actualContentIdStore.PutAsync(ns, contentId, blobIdentifier, contentWeight, cancellationToken);
-			AddCacheEntry(ns, contentId, new BlobId[] { blobIdentifier });
+			return _actualContentIdStore.GetContentIdMappingsAsync(ns, identifier, cancellationToken);
+		}
+
+		public Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken)
+		{
+			Task actualPutTask = _actualContentIdStore.PutAsync(ns, contentId, blobIdentifiers, contentWeight, cancellationToken);
+			AddCacheEntry(ns, contentId, blobIdentifiers);
 			return actualPutTask;
 		}
 
