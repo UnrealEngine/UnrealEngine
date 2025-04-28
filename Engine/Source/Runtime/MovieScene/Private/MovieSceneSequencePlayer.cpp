@@ -175,7 +175,7 @@ UMovieSceneSequencePlayer::UMovieSceneSequencePlayer(const FObjectInitializer& I
 	, Status(EMovieScenePlayerStatus::Stopped)
 	, bReversePlayback(false)
 	, bPendingOnStartedPlaying(false)
-	, bIsTimeControllerReadyToPlay(true)
+	, TimeControllerState(ETimeControllerState::ReadyToPlay)
 	, bIsAsyncUpdate(false)
 	, bSkipNextUpdate(false)
 	, bUpdateNetSync(false)
@@ -316,7 +316,7 @@ void UMovieSceneSequencePlayer::PlayInternal()
 		return;
 	}
 
-	if (!IsPlaying() && Sequence && CanPlay() && bIsTimeControllerReadyToPlay)
+	if (!IsPlaying() && Sequence && CanPlay() && TimeControllerState == ETimeControllerState::ReadyToPlay)
 	{
 		const FString SequenceName = GetSequenceName(true);
 		UE_LOG(LogMovieScene, Verbose, TEXT("PlayInternal - %s (current status: %s)"), *SequenceName, *UEnum::GetValueAsString(Status));
@@ -352,11 +352,11 @@ void UMovieSceneSequencePlayer::PlayInternal()
 		if (TimeController->IsReadyToPlay())
 		{
 			StartTimeControllerAndBroadcastPlayState();
-			bIsTimeControllerReadyToPlay = true;
+			TimeControllerState = ETimeControllerState::ReadyToPlay;
 		}
 		else
 		{
-			bIsTimeControllerReadyToPlay = false;
+			TimeControllerState = ETimeControllerState::PreparingToPlay;
 		}
 	}
 }
@@ -455,9 +455,9 @@ void UMovieSceneSequencePlayer::StopInternal(FFrameTime TimeToResetTo)
 	UE_LOG(LogMovieScene, Verbose, TEXT("StopInternal - %s (at: %s, current status: %s)"), *SequenceName, *LexToString(TimeToResetTo), *UEnum::GetValueAsString(Status));
 
 	// We may have been waiting for our time controller to tell us it was ready to play,
-	// so bIsTimeControllerReadyToPlay may be false. Here we reset that back to its
-	// initialized state of true.
-	bIsTimeControllerReadyToPlay = true;
+	// so TimeControllerState may be ETimeControllerState::PreparingToPlay. Here we reset that back to its
+	// initialized state of ETimeControllerState::ReadyToPlay.
+	TimeControllerState = ETimeControllerState::ReadyToPlay;
 
 	if (IsPlaying() || IsPaused())
 	{
@@ -1065,13 +1065,13 @@ void UMovieSceneSequencePlayer::Update(const float DeltaSeconds)
 
 	UpdateNetworkSync();
 
-	if (!bIsTimeControllerReadyToPlay && TimeController->IsReadyToPlay())
+	if (TimeControllerState == ETimeControllerState::PreparingToPlay && TimeController->IsReadyToPlay())
 	{
 		StartTimeControllerAndBroadcastPlayState();
-		bIsTimeControllerReadyToPlay = true;
+		TimeControllerState = ETimeControllerState::ReadyToPlay;
 	}
 
-	if (bIsTimeControllerReadyToPlay && IsPlaying())
+	if (TimeControllerState == ETimeControllerState::ReadyToPlay && IsPlaying())
 	{
 		// Delta seconds has already been multiplied by GetEffectiveTimeDilation at this point, so don't pass that through to Tick
 		float PlayRate = bReversePlayback ? -PlaybackSettings.PlayRate : PlaybackSettings.PlayRate;

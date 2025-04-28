@@ -1645,4 +1645,11 @@ private:
 
 	/** Navigation Tool instance for this Sequencer */
 	TSharedPtr<UE::Sequencer::NavigationTool::FNavigationTool> NavigationTool;
+
+	enum class ETimeControllerState
+	{
+		ReadyToPlay,
+		PreparingToPlay
+	};
+	ETimeControllerState TimeControllerState;
 };

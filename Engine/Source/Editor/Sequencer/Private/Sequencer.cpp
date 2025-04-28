@@ -842,6 +842,7 @@ FSequencer::FSequencer()
 	, bUpdatingExternalSelection( false )
 	, bNeedsEvaluate(false)
 	, bNeedsInvalidateCachedData(false)
+	, TimeControllerState(ETimeControllerState::ReadyToPlay)
 {
 	// Exposes the sequencer and curve editor command lists to subscribers from other systems
 	FInputBindingManager::Get().RegisterCommandList(FSequencerCommands::Get().GetContextName(), SequencerCommandBindings);
@@ -1066,6 +1067,12 @@ void FSequencer::Tick(float InDeltaTime)
 	UObject* PlaybackContext = GetPlaybackContext();
 	UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 	float Dilation = World ? World->GetWorldSettings()->CinematicTimeDilation : 1.f;
+
+	if (TimeControllerState == ETimeControllerState::PreparingToPlay && TimeController->IsReadyToPlay())
+	{
+		SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+		TimeControllerState = ETimeControllerState::ReadyToPlay;
+	}
 
 	TimeController->Tick(InDeltaTime, PlaybackSpeed * Dilation);
 
@@ -4502,6 +4509,10 @@ void FSequencer::SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatu
 	}
 	else if (InPlaybackStatus == EMovieScenePlayerStatus::Stopped || InPlaybackStatus == EMovieScenePlayerStatus::Scrubbing || InPlaybackStatus == EMovieScenePlayerStatus::Stepping)
 	{
+		// We may have been waiting for our time controller to tell us it was ready to play,
+		// so TimeControllerState may be ETimeControllerState::PreparingToPlay. Here we reset that back to its
+		// initialized state of true.
+		TimeControllerState = ETimeControllerState::ReadyToPlay;
 		SequencerState = ESS_Paused;
 	}
 	
@@ -5042,7 +5053,16 @@ FReply FSequencer::OnPlay(bool bTogglePlay)
 		SpeedIndexBeforePlay = CurrentSpeedIndex;
 		PlaybackSpeedBeforePlay = PlaybackSpeed;
 
-		SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+		TimeController->PrepareToPlay(GetGlobalTime());
+		if (TimeController->IsReadyToPlay())
+		{
+			SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+			TimeControllerState = ETimeControllerState::ReadyToPlay;
+		}
+		else
+		{
+			TimeControllerState = ETimeControllerState::PreparingToPlay;
+		}
 
 		// Make sure Slate ticks during playback
 		SequencerWidget->RegisterActiveTimerForPlayback();
