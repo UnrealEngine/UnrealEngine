@@ -8,6 +8,7 @@
 #include "AudioMotorSimTypes.h"
 #include "StructUtils/InstancedStruct.h"
 
+struct FInstancedStruct;
 class UAudioMotorModelComponent;
 
 namespace AudioMotorModelDebug
@@ -47,9 +48,10 @@ private:
 	void UpdateDebugContexts();
 	
 	void DrawMotorModelSelection();
-	void DrawParameterSelection(AudioMotorModelDebug::FDebugContext& FDebugContext);
-	
+	void DrawParameterSelection(AudioMotorModelDebug::FDebugContext& DebugContext);
+
 	void InstantiateMotorModelDetails(const UAudioMotorModelComponent* Model);
+	void DrawMotorSimComponentList(const UAudioMotorModelComponent* Model);
 	AudioMotorModelDebug::FDebugContext* CreateMotorModelObjectDebugContext(const UObject* ObjectToTrack);
 	
 	void GenerateParamSelector(const FProperty& ParamProperty, void* PropertyContainer);
@@ -57,6 +59,7 @@ private:
 	void PollParameterGraphs();
 	
 	TSharedPtr<AudioMotorModelDebug::IParamGraph> CreateParamGraph(const FProperty& ParamProperty, void* PropertyContainer);
+	TSharedPtr<AudioMotorModelDebug::IParamGraph> CreateParamGraph(const FName& GraphedPropertyName, const FProperty& ParamProperty, void* PropertyContainer);
 	
 	void RegisterTrackedObject(const AudioMotorModelDebug::FDebugContext& InTrackedObject);
 	void UnregisterTrackedObject(TObjectPtr<UObject> DebuggedObject);
