@@ -47,3 +47,13 @@ struct LIVELINKCAPABILITIES_API FIngestCapability_TakeRemovedEvent : public FIng
 	{
 	}
 };
+
+struct LIVELINKCAPABILITIES_API FIngestCapability_TakeListResetEvent : public UE::CaptureManager::FCaptureEvent
+{
+	static constexpr FStringView Name = TEXT("IngestCapability_TakeListReset");
+
+	explicit FIngestCapability_TakeListResetEvent(FString InName)
+		: FCaptureEvent(MoveTemp(InName))
+	{
+	}
+};

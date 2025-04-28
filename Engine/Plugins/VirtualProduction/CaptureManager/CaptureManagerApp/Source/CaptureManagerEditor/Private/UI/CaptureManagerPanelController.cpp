@@ -177,6 +177,8 @@ void FCaptureManagerPanelController::OnDeviceAdded(FGuid InDeviceId, ULiveLinkDe
 		UConnectionDelegate* Delegate = ILiveLinkDeviceCapability_Connection::Execute_GetConnectionDelegate(InDevice);
 		Delegate->ConnectionChanged.AddSP(AsShared(), &FCaptureManagerPanelController::OnReachableEvent, InDeviceId);
 	}
+
+	TakesView->CaptureDeviceAdded(InDevice);
 }
 
 void FCaptureManagerPanelController::OnDeviceRemoved(FGuid InDeviceId, ULiveLinkDevice* InDevice)
@@ -192,7 +194,7 @@ void FCaptureManagerPanelController::OnDeviceRemoved(FGuid InDeviceId, ULiveLink
 		Delegate->ConnectionChanged.RemoveAll(this);
 	}
 
-	TakesView->CaptureDeviceToBeRemoved(InDeviceId);
+	TakesView->CaptureDeviceToBeRemoved(InDevice);
 }
 
 void FCaptureManagerPanelController::OnReachableEvent(ELiveLinkDeviceConnectionStatus InStatus, FGuid InDeviceId)

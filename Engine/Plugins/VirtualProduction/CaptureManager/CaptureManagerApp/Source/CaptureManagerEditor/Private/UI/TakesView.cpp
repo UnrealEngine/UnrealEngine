@@ -596,82 +596,6 @@ void FTakesView::CaptureDeviceStarted(FGuid InCaptureDeviceId)
 				return;
 			}
 
-			FString PackageName = GetTransientPackage()->GetPathName() / OuterPackageName;
-			UPackage* Package = CreatePackage(*PackageName);
-
-			FString CaptureDeviceName = Device->GetName();
-			FName Name(CaptureDeviceName);
-
-			TScriptInterface<ILiveLinkDeviceCapability_Ingest> CapabilityInterface(Device);
-
-			CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeAddedEvent::Name),
-				FCaptureEventHandler([this, InCaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeAddedEvent)
-					{
-						check(IsInGameThread());
-
-						TSharedPtr<const FIngestCapability_TakeAddedEvent> Event =
-							StaticCastSharedPtr<const FIngestCapability_TakeAddedEvent>(InTakeAddedEvent);
-
-						TArray<FTakeId> TakeIds = { Event->TakeId };
-						TArray<TStrongObjectPtr<UTakeVirtualAsset>> NewTakeObject = MakeTakeObjects(InCaptureDeviceId, { TakeIds });
-
-						if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(InCaptureDeviceId))
-						{
-							TakeObjects->Append(NewTakeObject.GetData(), NewTakeObject.Num());
-
-							RefreshTakesViewDelegate.ExecuteIfBound(true);
-						}
-					}));
-
-			CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeUpdatedEvent::Name),
-				FCaptureEventHandler([this, InCaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeUpdatedEvent)
-					{
-						check(IsInGameThread());
-
-						TSharedPtr<const FIngestCapability_TakeUpdatedEvent> Event =
-							StaticCastSharedPtr<const FIngestCapability_TakeUpdatedEvent>(InTakeUpdatedEvent);
-
-						TArray<FTakeId> TakeIds = { Event->TakeId };
-						TArray<TStrongObjectPtr<UTakeVirtualAsset>> NewTakeObject = MakeTakeObjects(InCaptureDeviceId, { TakeIds });
-						check(NewTakeObject.Num() == 1);
-
-						if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(InCaptureDeviceId))
-						{
-							for (TStrongObjectPtr<UTakeVirtualAsset>& TakeVirtualAsset : *TakeObjects)
-							{
-								if (TakeVirtualAsset->TakeId == Event->TakeId)
-								{
-									TakeVirtualAsset = NewTakeObject[0];
-									break;
-								}
-							}
-
-							RefreshTakesViewDelegate.ExecuteIfBound(true);
-						}
-					}));
-
-			CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeRemovedEvent::Name),
-				FCaptureEventHandler([this, InCaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeRemovedEvent)
-					{
-						check(IsInGameThread());
-
-						TSharedPtr<const FIngestCapability_TakeRemovedEvent> Event =
-							StaticCastSharedPtr<const FIngestCapability_TakeRemovedEvent>(InTakeRemovedEvent);
-
-						if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(InCaptureDeviceId))
-						{
-							int32 NumRemoved = TakeObjects->RemoveAll([this, TakeId = Event->TakeId](const TStrongObjectPtr<UTakeVirtualAsset>& InObject)
-								{
-									return InObject->TakeId == TakeId;
-								});
-
-							if (NumRemoved > 0)
-							{
-								RefreshTakesViewDelegate.ExecuteIfBound(true);
-							}
-						}
-					}));
-
 			ResetTakesCache(InCaptureDeviceId);
 
 			FIngestUpdateTakeListCallback Callback = 
@@ -709,11 +633,117 @@ void FTakesView::CaptureDeviceStopped(FGuid InCaptureDeviceId)
 		});
 }
 
-void FTakesView::CaptureDeviceToBeRemoved(FGuid InCaptureDeviceId)
+void FTakesView::CaptureDeviceAdded(ULiveLinkDevice* InDevice)
 {
-	AsyncTask(ENamedThreads::GameThread, [this, InCaptureDeviceId]()
+	AsyncTask(ENamedThreads::GameThread, [this, Controller = PanelController.Pin(), Device = TStrongObjectPtr<ULiveLinkDevice>(InDevice)]()
+	{
+		if (!Controller)
 		{
-			CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
+			return;
+		}
+
+		using namespace UE::CaptureManager;
+
+		if (!Device)
+		{
+			return;
+		}
+
+		if (!Device->Implements<ULiveLinkDeviceCapability_Ingest>())
+		{
+			return;
+		}
+
+		FString PackageName = GetTransientPackage()->GetPathName() / OuterPackageName;
+		UPackage* Package = FindPackage(nullptr, *PackageName);
+		if (!Package)
+		{
+			Package = CreatePackage(*PackageName);
+		}
+
+		TScriptInterface<ILiveLinkDeviceCapability_Ingest> CapabilityInterface(Device.Get());
+
+		FGuid CaptureDeviceId = Device->GetDeviceId();
+
+		CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeAddedEvent::Name),
+			FCaptureEventHandler([this, CaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeAddedEvent)
+				{
+					check(IsInGameThread());
+
+					TSharedPtr<const FIngestCapability_TakeAddedEvent> Event =
+						StaticCastSharedPtr<const FIngestCapability_TakeAddedEvent>(InTakeAddedEvent);
+
+					TArray<FTakeId> TakeIds = { Event->TakeId };
+					TArray<TStrongObjectPtr<UTakeVirtualAsset>> NewTakeObject = MakeTakeObjects(CaptureDeviceId, { TakeIds });
+
+					if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(CaptureDeviceId))
+					{
+						TakeObjects->Append(NewTakeObject.GetData(), NewTakeObject.Num());
+
+						RefreshTakesViewDelegate.ExecuteIfBound(true);
+					}
+				}));
+
+		CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeUpdatedEvent::Name),
+			FCaptureEventHandler([this, CaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeUpdatedEvent)
+				{
+					check(IsInGameThread());
+
+					TSharedPtr<const FIngestCapability_TakeUpdatedEvent> Event =
+						StaticCastSharedPtr<const FIngestCapability_TakeUpdatedEvent>(InTakeUpdatedEvent);
+
+					TArray<FTakeId> TakeIds = { Event->TakeId };
+					TArray<TStrongObjectPtr<UTakeVirtualAsset>> NewTakeObject = MakeTakeObjects(CaptureDeviceId, { TakeIds });
+					check(NewTakeObject.Num() == 1);
+
+					if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(CaptureDeviceId))
+					{
+						for (TStrongObjectPtr<UTakeVirtualAsset>& TakeVirtualAsset : *TakeObjects)
+						{
+							if (TakeVirtualAsset->TakeId == Event->TakeId)
+							{
+								TakeVirtualAsset = NewTakeObject[0];
+								break;
+							}
+						}
+
+						RefreshTakesViewDelegate.ExecuteIfBound(true);
+					}
+				}));
+
+		CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeRemovedEvent::Name),
+			FCaptureEventHandler([this, CaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeRemovedEvent)
+				{
+					check(IsInGameThread());
+
+					TSharedPtr<const FIngestCapability_TakeRemovedEvent> Event =
+						StaticCastSharedPtr<const FIngestCapability_TakeRemovedEvent>(InTakeRemovedEvent);
+
+					if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(CaptureDeviceId))
+					{
+						int32 NumRemoved = TakeObjects->RemoveAll([this, TakeId = Event->TakeId](const TStrongObjectPtr<UTakeVirtualAsset>& InObject)
+							{
+								return InObject->TakeId == TakeId;
+							});
+
+						if (NumRemoved > 0)
+						{
+							RefreshTakesViewDelegate.ExecuteIfBound(true);
+						}
+					}
+				}));
+	});
+}
+
+void FTakesView::CaptureDeviceToBeRemoved(ULiveLinkDevice* InDevice)
+{
+	AsyncTask(ENamedThreads::GameThread, [this, Controller = PanelController.Pin(), Device = TStrongObjectPtr<ULiveLinkDevice>(InDevice)]()
+		{
+			TScriptInterface<ILiveLinkDeviceCapability_Ingest> CapabilityInterface(Device.Get());
+
+			CapabilityInterface->UnsubscribeAll();
+
+			CaptureDeviceTakesMap.Remove(Device->GetDeviceId());
 			RefreshTakesViewDelegate.ExecuteIfBound(true);
 		});
 }
@@ -757,7 +787,11 @@ TArray<TStrongObjectPtr<UTakeVirtualAsset>> FTakesView::MakeTakeObjects(FGuid In
 	}
 
 	FString PackageName = GetTransientPackage()->GetPathName() / OuterPackageName / CaptureDeviceName;
-	UPackage* Package = CreatePackage(*PackageName);
+	UPackage* Package = FindPackage(nullptr, *PackageName);
+	if (!Package)
+	{
+		Package = CreatePackage(*PackageName);
+	}
 
 	for (const FTakeId& TakeId : TakeIds)
 	{
@@ -827,7 +861,7 @@ FName FTakesView::MakeUniqueTakeName(FTakeMetadata TakeInfo, UPackage* Package)
 	UObject* FoundObject = StaticFindObjectFastInternal(nullptr, Package, UniqueName);
 
 	int32 UniquePartIncrement = 0;
-	while (FoundObject)
+	while (IsValid(FoundObject))
 	{
 		FName MaybeUniqueName(FString::Format(TEXT("{0}_{1}_{2}"), { TakeInfo.Slate, TakeInfo.TakeNumber, ++UniquePartIncrement }));
 		FoundObject = StaticFindObjectFastInternal(nullptr, Package, MaybeUniqueName);

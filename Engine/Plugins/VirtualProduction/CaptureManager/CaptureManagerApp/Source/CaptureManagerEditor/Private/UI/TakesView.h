@@ -83,7 +83,8 @@ public:
 
 	void CaptureDeviceStarted(FGuid InCaptureDeviceId);
 	void CaptureDeviceStopped(FGuid InCaptureDeviceId);
-	void CaptureDeviceToBeRemoved(FGuid InCaptureDeviceId);
+	void CaptureDeviceAdded(ULiveLinkDevice* InDevice);
+	void CaptureDeviceToBeRemoved(ULiveLinkDevice* InDevice);
 
 	TSharedPtr<STakesView> TakesTileView;
 private:

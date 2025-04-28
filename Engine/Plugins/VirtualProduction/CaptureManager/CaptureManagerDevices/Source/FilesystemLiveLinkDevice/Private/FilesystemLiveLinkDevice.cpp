@@ -46,6 +46,8 @@ void UFilesystemLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& In
 
 	if (GET_MEMBER_NAME_CHECKED(UFilesystemLiveLinkDeviceSettings, TakeDirectory) == InPropertyChangedEvent.GetMemberPropertyName())
 	{
+		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
+
 		FString Path = GetSettings()->TakeDirectory.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 		{

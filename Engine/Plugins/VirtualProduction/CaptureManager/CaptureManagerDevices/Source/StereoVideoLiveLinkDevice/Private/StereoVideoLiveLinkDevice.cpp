@@ -89,6 +89,8 @@ void UStereoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& I
 		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, VideoDiscoveryExpression) == PropertyName
 		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, AudioDiscoveryExpression) == PropertyName)
 	{
+		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
+
 		FString Path = GetSettings()->TakeDirectory.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 		{

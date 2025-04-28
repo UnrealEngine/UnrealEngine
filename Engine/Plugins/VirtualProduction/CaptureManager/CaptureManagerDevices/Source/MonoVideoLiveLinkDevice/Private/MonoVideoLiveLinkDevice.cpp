@@ -77,6 +77,8 @@ void UMonoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InP
 	if (GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, TakeDirectory) == PropertyName
 		|| GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, VideoDiscoveryExpression) == PropertyName)
 	{
+		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
+
 		FString Path = GetSettings()->TakeDirectory.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 		{
