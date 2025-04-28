@@ -2143,7 +2143,7 @@ void FD3D12Texture::UpdateTexture2D(FRHICommandListBase& RHICmdList, uint32 MipI
 	}
 	check(StagingMemory);
 
-	const uint8* CopySrc = SourceData + FormatInfo.BlockBytes * SrcXInBlocks + SourcePitch * SrcYInBlocks * FormatInfo.BlockSizeY;
+	const uint8* CopySrc = SourceData + FormatInfo.BlockBytes * SrcXInBlocks + SourcePitch * SrcYInBlocks;
 	uint8* CopyDst = (uint8*)StagingMemory;
 	for (uint32 BlockRow = 0; BlockRow < HeightInBlocks; BlockRow++)
 	{
