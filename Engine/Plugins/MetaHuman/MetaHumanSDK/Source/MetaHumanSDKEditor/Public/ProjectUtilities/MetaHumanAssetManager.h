@@ -199,6 +199,12 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAggregateDetails
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
 	int32 NumMaterials = 0;
+
+	/**
+	 * UE Version asset was packaged with
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	FString EngineVersion;
 };
 
 /**

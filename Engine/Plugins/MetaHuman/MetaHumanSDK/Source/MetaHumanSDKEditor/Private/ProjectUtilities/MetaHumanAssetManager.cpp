@@ -420,6 +420,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 		AddCharacterDetails(Asset);
 	}
 
+	Asset.Details.EngineVersion = FEngineVersion::Current().ToString(EVersionComponent::Minor);
 
 	return Asset;
 }
