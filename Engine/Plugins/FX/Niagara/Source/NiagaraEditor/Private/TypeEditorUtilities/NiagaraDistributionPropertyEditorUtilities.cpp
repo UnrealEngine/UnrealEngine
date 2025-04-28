@@ -64,7 +64,7 @@ bool FNiagaraDistributionPropertyEditorUtilities::TryUpdateClipboardPortableValu
 				}
 				}
 			}
-			else if (Distribution->IsCurve())
+			else if (Distribution->IsCurve() || Distribution->IsGradient())
 			{
 				UScriptStruct* CurveCollectionStruct = FNiagaraClipboardCurveCollection::StaticStruct();
 				FNiagaraClipboardCurveCollection CurveCollectionValue;

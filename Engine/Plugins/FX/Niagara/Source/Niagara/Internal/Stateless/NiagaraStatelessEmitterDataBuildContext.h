@@ -94,6 +94,7 @@ public:
 				case ENiagaraDistributionMode::NonUniformRange:		FNiagaraStatelessBuiltDistribution::SetIsRandom(BuiltDistribution); break;
 				case ENiagaraDistributionMode::UniformCurve:		FNiagaraStatelessBuiltDistribution::SetIsUniform(BuiltDistribution); break;
 				case ENiagaraDistributionMode::NonUniformCurve:		break;
+				case ENiagaraDistributionMode::ColorGradient:		break;
 				default:											checkNoEntry(); break;
 			}
 
@@ -139,7 +140,7 @@ public:
 	FNiagaraStatelessBuiltDistributionType AddDistributionAsCurve(const TDistribution& Distribution, TType DefaultValue) const
 	{
 		FNiagaraStatelessBuiltDistributionType BuiltDistribution = FNiagaraStatelessBuiltDistribution::GetDefault();
-		if (ensure(Distribution.Mode == ENiagaraDistributionMode::UniformCurve || Distribution.Mode == ENiagaraDistributionMode::NonUniformCurve) && Distribution.Values.Num() > 1)
+		if (ensure((Distribution.IsCurve() || Distribution.IsGradient()) && Distribution.Values.Num() > 1))
 		{
 			FNiagaraStatelessBuiltDistribution::SetLookupParameters(BuiltDistribution, AddStaticData(Distribution.Values), Distribution.Values.Num(), Distribution.ValuesTimeRange);
 		}

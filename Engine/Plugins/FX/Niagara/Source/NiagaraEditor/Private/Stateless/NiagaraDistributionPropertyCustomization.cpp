@@ -227,11 +227,9 @@ public:
 			case ENiagaraDistributionMode::NonUniformRange:
 				return ENiagaraDistributionEditorMode::ColorRange;
 			case ENiagaraDistributionMode::NonUniformCurve:
-				if (CurrentMode.IsSet())
-				{
-					return CurrentMode.GetValue() == ENiagaraDistributionEditorMode::NonUniformCurve ? ENiagaraDistributionEditorMode::NonUniformCurve : ENiagaraDistributionEditorMode::ColorGradient;
-				}
-				return AreCurveKeyTimesNormalized() ?  ENiagaraDistributionEditorMode::ColorGradient : ENiagaraDistributionEditorMode::NonUniformCurve;
+				return ENiagaraDistributionEditorMode::NonUniformCurve;
+			case ENiagaraDistributionMode::ColorGradient:
+				return ENiagaraDistributionEditorMode::ColorGradient;
 			default:
 				return ENiagaraDistributionEditorMode::ColorConstant;
 			}
@@ -274,6 +272,8 @@ public:
 				return ENiagaraDistributionEditorMode::UniformCurve;
 			case ENiagaraDistributionMode::NonUniformCurve:
 				return ENiagaraDistributionEditorMode::NonUniformCurve;
+			case ENiagaraDistributionMode::ColorGradient:
+				return ENiagaraDistributionEditorMode::ColorGradient;
 			default:
 				return ENiagaraDistributionEditorMode::UniformConstant;
 			}
@@ -304,8 +304,9 @@ public:
 		case ENiagaraDistributionEditorMode::UniformCurve:
 			return ENiagaraDistributionMode::UniformCurve;
 		case ENiagaraDistributionEditorMode::NonUniformCurve:
-		case ENiagaraDistributionEditorMode::ColorGradient:
 			return ENiagaraDistributionMode::NonUniformCurve;
+		case ENiagaraDistributionEditorMode::ColorGradient:
+			return ENiagaraDistributionMode::ColorGradient;
 		default:
 			return ENiagaraDistributionMode::UniformConstant;
 		}
@@ -330,8 +331,7 @@ public:
 
 		// If the distribution mode is not changing and we are switching to be a color gradient we need to make sure the keys are all normalized (i.e. 0-1 time)
 		// if they are not we need to perform a destructive action and trim the keys to 0-1 time range or the widget will not display the keys correctly.
-		bool bNeedsUpdateForColorGradient = false;
-		if (NewSourceMode == SourceDistribution->Mode && InEditorMode == ENiagaraDistributionEditorMode::ColorGradient && !AreCurveKeyTimesNormalized())
+		if (InEditorMode == ENiagaraDistributionEditorMode::ColorGradient && !AreCurveKeyTimesNormalized())
 		{
 			const EAppReturnType::Type DialogResponse = FMessageDialog::Open(
 				EAppMsgType::OkCancel,
@@ -343,26 +343,18 @@ public:
 			{
 				return;
 			}
-			bNeedsUpdateForColorGradient = true;
 		}
 
 		TGuardValue<bool> UpdateGuard(bUpdatingDistributionModeInternally, true);
 		const int32 NewEditorNumChannels = FNiagaraDistributionEditorUtilities::IsUniform(InEditorMode) ? 1 : SourceNumChannels;
 
-		if (SourceDistribution->Mode != NewSourceMode || bNeedsUpdateForColorGradient)
+		if (SourceDistribution->Mode != NewSourceMode)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("SetDistributionModeTransaction", "Set distribution mode"));
 			OwnerObject->Modify();
 			PropertyHandle->NotifyPreChange();
 
-			if (bNeedsUpdateForColorGradient)
-			{
-				MigrateDataToColorGradient();
-			}
-			else
-			{
-				MigrateDataFromModeChange(NewSourceMode, NewEditorNumChannels);
-			}
+			MigrateDataFromModeChange(NewSourceMode, NewEditorNumChannels);
 			SourceDistribution->Mode = NewSourceMode;
 
 			PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
@@ -712,6 +704,10 @@ private:
 		{
 			MigrateDataToCurves(NewEditorNumChannels);
 		}
+		else if (NewMode == ENiagaraDistributionMode::ColorGradient)
+		{
+			MigrateDataToColorGradient();
+		}
 	}
 
 	void MigrateDataToConstants(int32 NewEditorNumChannels)
@@ -775,6 +771,7 @@ private:
 			break;
 		case ENiagaraDistributionMode::UniformCurve:
 		case ENiagaraDistributionMode::NonUniformCurve:
+		case ENiagaraDistributionMode::ColorGradient:
 			for (int32 ChannelIndex = 0; ChannelIndex < EditorNumChannels; ChannelIndex++)
 			{
 				const FRichCurve* Curve = GetCurveValue(ChannelIndex);
@@ -832,6 +829,7 @@ private:
 			break;
 		case ENiagaraDistributionMode::UniformCurve:
 		case ENiagaraDistributionMode::NonUniformCurve:
+		case ENiagaraDistributionMode::ColorGradient:
 			for (int32 ChannelIndex = 0; ChannelIndex < EditorNumChannels; ChannelIndex++)
 			{
 				const FRichCurve* Curve = GetCurveValue(ChannelIndex);
@@ -863,10 +861,7 @@ private:
 
 	void MigrateDataToColorGradient()
 	{
-		if ( SourceDistribution->Mode != ENiagaraDistributionMode::NonUniformCurve || AreCurveKeyTimesNormalized() )
-		{
-			return;
-		}
+		MigrateDataToCurves(4);
 
 		for (FRichCurve& ChannelCurve : SourceDistribution->ChannelCurves)
 		{

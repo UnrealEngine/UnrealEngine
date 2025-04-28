@@ -19,7 +19,8 @@ enum class ENiagaraDistributionMode
 	UniformRange,
 	NonUniformRange,
 	UniformCurve,
-	NonUniformCurve
+	NonUniformCurve,
+	ColorGradient,
 };
 
 enum class ENiagaraDistributionCurveLUTMode
@@ -49,6 +50,7 @@ struct FNiagaraDistributionBase
 	bool IsConstant() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::NonUniformConstant; }
 	bool IsUniform() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::UniformRange; }
 	bool IsCurve() const { return Mode == ENiagaraDistributionMode::UniformCurve || Mode == ENiagaraDistributionMode::NonUniformCurve; }
+	bool IsGradient() const { return Mode == ENiagaraDistributionMode::ColorGradient; }
 	bool IsRange() const { return Mode == ENiagaraDistributionMode::UniformRange || Mode == ENiagaraDistributionMode::NonUniformRange; }
 
 #if WITH_EDITORONLY_DATA
@@ -109,6 +111,7 @@ struct FNiagaraDistributionRangeInt
 	bool IsConstant() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::NonUniformConstant; }
 	bool IsUniform() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::UniformRange; }
 	bool IsCurve() const { return Mode == ENiagaraDistributionMode::UniformCurve || Mode == ENiagaraDistributionMode::NonUniformCurve; }
+	bool IsGradient() const { return Mode == ENiagaraDistributionMode::ColorGradient; }
 	bool IsRange() const { return Mode == ENiagaraDistributionMode::UniformRange || Mode == ENiagaraDistributionMode::NonUniformRange; }
 
 #if WITH_EDITORONLY_DATA

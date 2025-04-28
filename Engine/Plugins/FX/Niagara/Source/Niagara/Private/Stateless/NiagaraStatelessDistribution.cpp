@@ -280,8 +280,9 @@ namespace NiagaraStatelessDistributionPrivate
 				break;
 			case ENiagaraDistributionMode::UniformCurve:
 			case ENiagaraDistributionMode::NonUniformCurve:
+			case ENiagaraDistributionMode::ColorGradient:
 			{
-				const int32 ExpectedChannels = InMode == ENiagaraDistributionMode::NonUniformCurve ? InChannelCount : 1;
+				const int32 ExpectedChannels = InMode == ENiagaraDistributionMode::UniformCurve ? 1 : InChannelCount;
 				if (InChannelCurves.Num() >= ExpectedChannels)
 				{
 					MaxLutSampleCount = FMath::Max(MaxLutSampleCount, 2);
@@ -293,7 +294,7 @@ namespace NiagaraStatelessDistributionPrivate
 					{
 						for (int32 ChannelIndex=0; ChannelIndex < InChannelCount; ++ChannelIndex)
 						{
-							const int32 LUTChannelIndex = InMode == ENiagaraDistributionMode::NonUniformCurve ? ChannelIndex : 0;
+							const int32 LUTChannelIndex = InMode == ENiagaraDistributionMode::UniformCurve ? 0 : ChannelIndex;
 							InValueAndChannelAccessor(SampleIndex, ChannelIndex) = LUT[(SampleIndex * ExpectedChannels) + LUTChannelIndex];
 						}
 					}
@@ -306,9 +307,9 @@ namespace NiagaraStatelessDistributionPrivate
 	template<typename FValueContainerSetNum, typename FValueAndChannelAccessor>
 	void UpdateDistributionCurveValues(ENiagaraDistributionMode InMode, const TArray<float>& InChannelConstantsAndRanges, const TArray<FRichCurve>& InChannelCurves, int32 InChannelCount, FVector2f& OutTimeRange, FValueContainerSetNum InContainerNum, FValueAndChannelAccessor InValueAndChannelAccessor, int32 MaxLutSampleCount, ENiagaraDistributionCurveLUTMode LUTMode)
 	{
-		check(InMode == ENiagaraDistributionMode::UniformCurve || InMode == ENiagaraDistributionMode::NonUniformCurve);
+		check(InMode == ENiagaraDistributionMode::UniformCurve || InMode == ENiagaraDistributionMode::NonUniformCurve || InMode == ENiagaraDistributionMode::ColorGradient);
 
-		const int32 ExpectedChannels = InMode == ENiagaraDistributionMode::NonUniformCurve ? InChannelCount : 1;
+		const int32 ExpectedChannels = InMode == ENiagaraDistributionMode::UniformCurve ? 1 : InChannelCount;
 		if (InChannelCurves.Num() >= ExpectedChannels)
 		{
 			MaxLutSampleCount = FMath::Max(MaxLutSampleCount, 2);
@@ -320,7 +321,7 @@ namespace NiagaraStatelessDistributionPrivate
 			{
 				for (int32 ChannelIndex=0; ChannelIndex < InChannelCount; ++ChannelIndex)
 				{
-					const int32 LUTChannelIndex = InMode == ENiagaraDistributionMode::NonUniformCurve ? ChannelIndex : 0;
+					const int32 LUTChannelIndex = InMode == ENiagaraDistributionMode::UniformCurve ? 0 : ChannelIndex;
 					InValueAndChannelAccessor(SampleIndex, ChannelIndex) = LUT[(SampleIndex * ExpectedChannels) + LUTChannelIndex];
 				}
 			}
