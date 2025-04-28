@@ -150,9 +150,11 @@ void SAssetGroupNavigation::Construct(const FArguments& InArgs)
 
 	// Add and populate the navigation sections
 	Sections.Reset();
-	AddSection(LOCTEXT("CharactersNavigationSection", "Characters"), EMetaHumanAssetType::MetaHuman);
+	AddSection(LOCTEXT("CharacterAssetNavigationSection", "Characters (Editable)"), EMetaHumanAssetType::Character);
+	AddSection(LOCTEXT("CharacterAssemblyNavigationSection", "Characters (Assembly)"), EMetaHumanAssetType::CharacterAssembly);
+	AddSection(LOCTEXT("SkeletalClothingNavigationSection", "Clothing (Skeletal)"), EMetaHumanAssetType::SkeletalClothing);
+	AddSection(LOCTEXT("OutfitClothingNavigationSection", "Clothing (Outfit)"), EMetaHumanAssetType::OutfitClothing);
 	AddSection(LOCTEXT("GroomsNavigationSection", "Grooms"), EMetaHumanAssetType::Groom);
-	AddSection(LOCTEXT("ClothingNavigationSection", "Clothing"), EMetaHumanAssetType::Clothing);
 }
 
 void SAssetGroupNavigation::AddSection(const FText& Title, EMetaHumanAssetType Type)

@@ -38,9 +38,11 @@ struct METAHUMANSDKEDITOR_API FMetaHumanImportOptions
 UENUM()
 enum class EMetaHumanAssetType : uint8
 {
-	MetaHuman,
-	Groom,
-	Clothing
+	Character,
+	CharacterAssembly,
+	SkeletalClothing,
+	OutfitClothing,
+	Groom
 };
 
 /**
@@ -232,7 +234,7 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
 	 * The asset type, i.e. Groom, Clothing, etc.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	EMetaHumanAssetType AssetType = EMetaHumanAssetType::MetaHuman;
+	EMetaHumanAssetType AssetType = EMetaHumanAssetType::CharacterAssembly;
 
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
@@ -372,4 +374,18 @@ public:
 	 * @return a Future which will complete with the import status when the import is completed
 	 */
 	static TFuture<bool> ImportArchive(const FString& ArchivePath, const FMetaHumanImportOptions& ImportOptions, UMetaHumanAssetReport* Report);
+
+	/**
+	 * Gives the root folder to use for discovering packageable Asset Groups
+	 * @param AssetType The type of asset to get the folder for
+	 * @return The root folder to use for discovering packageable Asset Groups of this type
+	 */
+	static FString GetPackagingFolderForAssetType(const EMetaHumanAssetType AssetType);
+
+	/**
+	 * Gives the UCLass corresponding to the main asset for an AssetGroup
+	 * @param AssetType The type of asset to get the Class for
+	 * @return The UCLass corresponding to the main asset for an AssetGroup of this type
+	 */
+	static FTopLevelAssetPath GetMainAssetClassPathForAssetType(const EMetaHumanAssetType AssetType);
 };

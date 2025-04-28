@@ -440,7 +440,7 @@ public:
 
 		TArray<FString> AssetDestinationPaths;
 		AssetDestinationPaths.Add(ImportDescription.TargetRootAssetPath);
-		Context.CopyFiles(AssetOperations, AssetDestinationPaths, LOCTEXT("GroomImportProgressMessage", "Importing Groom ..."));
+		Context.CopyFiles(AssetOperations, AssetDestinationPaths, LOCTEXT("AssetGroupImportProgressMessage", "Importing MetaHuman Assets ..."));
 
 		return true;
 	}
@@ -829,7 +829,7 @@ TOptional<UObject*> FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDesc
 	return Context.Import();
 }
 
-TOptional<UGroomBindingAsset*> FMetaHumanImport::ImportGroom(const FAssetGroupImportDescription ImportDescription) const
+TOptional<UObject*> FMetaHumanImport::ImportAssetGroup(const FAssetGroupImportDescription ImportDescription) const
 {
 	FAssetGroupImportContext Context(ImportDescription);
 	if (!Context.Import())
@@ -837,18 +837,7 @@ TOptional<UGroomBindingAsset*> FMetaHumanImport::ImportGroom(const FAssetGroupIm
 		return {};
 	}
 	FString RootAsset = ImportDescription.TargetRootAssetPath / FImportPaths::FilenameToAssetName(ImportDescription.Name);
-	return LoadObject<UGroomBindingAsset>(nullptr, *RootAsset);
-}
-
-TOptional<USkeletalMesh*> FMetaHumanImport::ImportLegacyClothing(const FAssetGroupImportDescription ImportDescription) const
-{
-	FAssetGroupImportContext Context(ImportDescription);
-	if (!Context.Import())
-	{
-		return {};
-	}
-	FString RootAsset = ImportDescription.TargetRootAssetPath / FImportPaths::FilenameToAssetName(ImportDescription.Name);
-	return LoadObject<USkeletalMesh>(nullptr, *RootAsset);
+	return LoadObject<UObject>(nullptr, *RootAsset);
 }
 }
 

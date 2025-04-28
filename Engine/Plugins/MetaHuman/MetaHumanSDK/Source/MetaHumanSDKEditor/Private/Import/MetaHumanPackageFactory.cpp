@@ -53,7 +53,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
 
 	UObject* MainObject = nullptr;
-	if (SourceDescription.AssetType == EMetaHumanAssetType::MetaHuman)
+	if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
 		FString SourcePath = FPaths::GetPath(FPaths::GetPath(SourceDescription.DependentPackages[0].ToString()));
 		FMetaHumanImportDescription ImportParams{
@@ -86,20 +86,9 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 			Report.Get()
 		};
 
-		if (SourceDescription.AssetType == EMetaHumanAssetType::Groom)
+		if (TOptional<UObject*> Result = FMetaHumanImport::Get()->ImportAssetGroup(ImportParams))
 		{
-			if (TOptional<UGroomBindingAsset*> Result = FMetaHumanImport::Get()->ImportGroom(ImportParams))
-			{
-				MainObject = Result.GetValue();
-			}
-		}
-
-		if (SourceDescription.AssetType == EMetaHumanAssetType::Clothing)
-		{
-			if (TOptional<USkeletalMesh*> Result = FMetaHumanImport::Get()->ImportLegacyClothing(ImportParams))
-			{
-				MainObject = Result.GetValue();
-			}
+			MainObject = Result.GetValue();
 		}
 	}
 

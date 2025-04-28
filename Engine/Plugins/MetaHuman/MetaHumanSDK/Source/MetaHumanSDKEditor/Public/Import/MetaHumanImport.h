@@ -162,27 +162,18 @@ public:
 	 * user of any asset-version mismatches for assets shared by multiple MetaHumans in the project.
 	 *
 	 * @param ImportDescription the parameters for the import
-	 * @return Whether the export succeeded
+	 * @return The main asset for the imported item
 	 */
 	TOptional<UObject*> ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription) const;
 
 
 	/**
-	 * This method imports a Groom into a project, handling asset unloading and re-loading.
+	 * This method imports an AssetGroup into a project, handling asset unloading and re-loading.
 	 *
 	 * @param ImportDescription the parameters for the import
-	 * @return Whether the export succeeded
+	 * @return The main asset for the imported item
 	 */
-	TOptional<UGroomBindingAsset*> ImportGroom(const FAssetGroupImportDescription ImportDescription) const;
-
-	/**
-	 * This method imports a piece of leacy clothing (a skelmesh bound to a standard MetaHuman skeleton) into a project,
-	 * handling asset unloading and re-loading.
-	 *
-	 * @param ImportDescription the parameters for the import
-	 * @return Whether the export succeeded
-	 */
-	TOptional<USkeletalMesh*> ImportLegacyClothing(const FAssetGroupImportDescription ImportDescription) const;
+	TOptional<UObject*> ImportAssetGroup(const FAssetGroupImportDescription ImportDescription) const;
 
 	/**
 	 *

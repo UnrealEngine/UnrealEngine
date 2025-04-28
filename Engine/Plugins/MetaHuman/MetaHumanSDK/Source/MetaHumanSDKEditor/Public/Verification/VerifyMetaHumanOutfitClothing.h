@@ -3,16 +3,14 @@
 
 #include "MetaHumanVerificationRuleCollection.h"
 
-#include "UVerifyMetaHumanLegacyClothing.generated.h"
+#include "VerifyMetaHumanOutfitClothing.generated.h"
 
 /**
- * Verifies that a piece of clothing confirms to the standard for legacy clothing packages
+ * Verifies that a piece of clothing conforms to the standard for outfit-based clothing packages
  */
 UCLASS()
-class METAHUMANSDKEDITOR_API UUVerifyMetaHumanLegacyClothing : public UMetaHumanVerificationRuleBase
+class METAHUMANSDKEDITOR_API UVerifyMetaHumanOutfitClothing : public UMetaHumanVerificationRuleBase
 {
 	GENERATED_BODY()
-
-public:
 	virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const override;
 };

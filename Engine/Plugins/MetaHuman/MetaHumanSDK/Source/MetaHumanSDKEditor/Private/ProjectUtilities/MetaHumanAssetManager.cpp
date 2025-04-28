@@ -6,6 +6,7 @@
 #include "Import/MetaHumanImport.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKEditor.h"
+#include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "Animation/Skeleton.h"
@@ -22,12 +23,10 @@
 #include "Serialization/PackageStore.h"
 #include "JsonObjectConverter.h"
 #include "K2Node_Variable.h"
-#include "Logging/StructuredLog.h"
 #include "Materials/Material.h"
 #include "Misc/FileHelper.h"
 
 // Skeleton definitions extracted to avoid clutter
-#include "MetaHumanSDKSettings.h"
 #include "MetaHumanSkeletonDefinitions.inl"
 
 using namespace UE::MetaHuman;
@@ -58,7 +57,7 @@ FMetaHumanArchiveEntry WriteToArchive(const FString& Filename, const FString& Ro
 	return {RelativeFilename, Version};
 }
 
-FMetaHumanArchiveEntry WriteUAssetToArchive(const FString& Package, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter)
+void WriteUAssetToArchive(const FString& Package, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter, FMetaHumanArchiveContents& Contents)
 {
 	FString Version = TEXT("0.0");
 	FString MainAssetName = FPaths::GetPath(Package) / FString::Format(TEXT("{0}.{0}"), {FPaths::GetBaseFilename(Package)});
@@ -72,7 +71,13 @@ FMetaHumanArchiveEntry WriteUAssetToArchive(const FString& Package, const FStrin
 			}
 		}
 	}
-	return WriteToArchive(GetFilename(Package), RootPackagePath, ArchiveWriter, Version);
+
+	FString PackageFilename = GetFilename(Package);
+	// Don't add files that don't exist. These will cause crashes.
+	if (IFileManager::Get().FileExists(*PackageFilename))
+	{
+		Contents.Files.Add(WriteToArchive(PackageFilename, RootPackagePath, ArchiveWriter, Version));
+	}
 }
 
 template <typename T>
@@ -111,7 +116,7 @@ FMetaHumanArchiveContents UMetaHumanAssetManager::CreateArchive(const FMetaHuman
 	const FString RootPackage = Asset.AssetData.PackageName.ToString();
 	FString RootPackagePath = GetFilename(RootPackage);
 
-	if (Asset.AssetType == EMetaHumanAssetType::MetaHuman)
+	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
 		// If we are a MetaHuman we need to go up another folder to get the proper root path.
 		RootPackagePath = FPaths::GetPath(RootPackagePath);
@@ -120,11 +125,11 @@ FMetaHumanArchiveContents UMetaHumanAssetManager::CreateArchive(const FMetaHuman
 	FMetaHumanArchiveContents Contents;
 	for (const FName& Dependency : Asset.DependentPackages)
 	{
-		Contents.Files.Add(WriteUAssetToArchive(Dependency.ToString(), RootPackagePath, ArchiveWriter));
+		WriteUAssetToArchive(Dependency.ToString(), RootPackagePath, ArchiveWriter, Contents);
 	}
 
 	// Add in optional extra MetaHuman data files
-	if (Asset.AssetType == EMetaHumanAssetType::MetaHuman)
+	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
 		const FString VersionFile = RootPackagePath / TEXT("VersionInfo.txt");
 		if (IFileManager::Get().FileExists(*VersionFile))
@@ -173,7 +178,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 	TSet<FName> Seen = {Asset.AssetData.PackageName};
 
 	FString RootPath = Asset.AssetData.PackagePath.ToString();
-	if (Asset.AssetType == EMetaHumanAssetType::MetaHuman)
+	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
 		RootPath = FPaths::GetPath(RootPath);
 	}
@@ -382,12 +387,12 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 		AddGroomDetails(Asset);
 	}
 
-	if (Asset.AssetType == EMetaHumanAssetType::Clothing)
+	if (Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::OutfitClothing)
 	{
 		AddClothingDetails(Asset);
 	}
 
-	if (Asset.AssetType == EMetaHumanAssetType::MetaHuman)
+	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly || Asset.AssetType == EMetaHumanAssetType::Character)
 	{
 		AddCharacterDetails(Asset);
 	}
@@ -396,27 +401,58 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 	return Asset;
 }
 
-FString GetFolderForAssetType(const EMetaHumanAssetType AssetType)
+FString UMetaHumanAssetManager::GetPackagingFolderForAssetType(const EMetaHumanAssetType AssetType)
 {
 	const UMetaHumanSDKSettings* ProjectSettings = GetDefault<UMetaHumanSDKSettings>();
 	if (AssetType == EMetaHumanAssetType::Groom)
 	{
 		return ProjectSettings->GroomPackagingPath.Path;
 	}
-	if (AssetType == EMetaHumanAssetType::Clothing)
+	if (AssetType == EMetaHumanAssetType::SkeletalClothing)
 	{
-		return ProjectSettings->ClothingPackagingPath.Path;
+		return ProjectSettings->SkeletalClothingPackagingPath.Path;
 	}
-	return ProjectSettings->CharacterPackagingPath.Path;
+	if (AssetType == EMetaHumanAssetType::OutfitClothing)
+	{
+		return ProjectSettings->OutfitPackagingPath.Path;
+	}
+	if (AssetType == EMetaHumanAssetType::Character)
+	{
+		return ProjectSettings->CharacterAssetPackagingPath.Path;
+	}
+	return ProjectSettings->CharacterAssemblyPackagingPath.Path;
+}
+
+FTopLevelAssetPath UMetaHumanAssetManager::GetMainAssetClassPathForAssetType(const EMetaHumanAssetType AssetType)
+{
+	if (AssetType == EMetaHumanAssetType::Groom)
+	{
+		return UGroomBindingAsset::StaticClass()->GetClassPathName();
+	}
+	if (AssetType == EMetaHumanAssetType::SkeletalClothing)
+	{
+		return USkeletalMesh::StaticClass()->GetClassPathName();
+	}
+	if (AssetType == EMetaHumanAssetType::OutfitClothing)
+	{
+		// Use a string to avoid bringing in a plugin dependency just to check a class type
+		return FTopLevelAssetPath(FName("/Script/ChaosOutfitAssetEngine"), FName("ChaosOutfitAsset")); // UChaosOutfitAsset::StaticClass()->GetClassPathName();
+	}
+	if (AssetType == EMetaHumanAssetType::Character)
+	{
+		// Use a string to avoid bringing in a plugin dependency just to check a class type
+		return FTopLevelAssetPath(FName("/Script/MetaHumanCharacter"), FName("MetaHumanCharacter")); // UMetaHumanCharacter::StaticClass()->GetClassPathName();
+	}
+	return UBlueprint::StaticClass()->GetClassPathName();
 }
 
 TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackaging(EMetaHumanAssetType AssetType)
 {
 	TArray<FMetaHumanAssetDescription> FoundAssets;
-	if (AssetType == EMetaHumanAssetType::MetaHuman)
+	if (AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
 		FString CharactersRoot;;
-		if (FPackageName::TryConvertLongPackageNameToFilename(GetFolderForAssetType(EMetaHumanAssetType::MetaHuman), CharactersRoot))
+		if (FPackageName::TryConvertLongPackageNameToFilename(GetPackagingFolderForAssetType(EMetaHumanAssetType::CharacterAssembly), CharactersRoot))
 		{
 			const FString CharactersRootSearchpath = CharactersRoot / TEXT("*");
 			TArray<FString> DirectoryList;
@@ -427,7 +463,7 @@ TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackagin
 				if (!FoundMetaHumans.IsEmpty())
 				{
 					FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath::ConstructFromStringPath(FoundMetaHumans[0].GetRootAsset()), true);
-					FoundAssets.Emplace(AssetData, EMetaHumanAssetType::MetaHuman, FName(FoundMetaHumans[0].GetName()));
+					FoundAssets.Emplace(AssetData, EMetaHumanAssetType::CharacterAssembly, FName(FoundMetaHumans[0].GetName()));
 				}
 			}
 		}
@@ -435,11 +471,10 @@ TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackagin
 	else
 	{
 		TArray<FAssetData> PotentialAssets;
-		const UClass* TemplateClass = AssetType == EMetaHumanAssetType::Groom ? UGroomBindingAsset::StaticClass() : USkeletalMesh::StaticClass();
-		IAssetRegistry::GetChecked().GetAssetsByClass(TemplateClass->GetClassPathName(), PotentialAssets);
+		IAssetRegistry::GetChecked().GetAssetsByClass(GetMainAssetClassPathForAssetType(AssetType), PotentialAssets);
 		for (const FAssetData& AssetData : PotentialAssets)
 		{
-			if (FPaths::GetPath(FPaths::GetPath(AssetData.PackageName.ToString())) == GetFolderForAssetType(AssetType))
+			if (FPaths::GetPath(FPaths::GetPath(AssetData.PackageName.ToString())) == GetPackagingFolderForAssetType(AssetType))
 			{
 				FoundAssets.Emplace(AssetData, AssetType);
 			}
@@ -452,51 +487,20 @@ TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackagin
 bool UMetaHumanAssetManager::IsAssetOfType(const FName& RootPackage, EMetaHumanAssetType AssetType)
 {
 	// Ensure the assets are in the correct folder.
-	if (!FPaths::IsUnderDirectory(RootPackage.ToString(), GetFolderForAssetType(AssetType)))
+	if (!FPaths::IsUnderDirectory(RootPackage.ToString(), GetPackagingFolderForAssetType(AssetType)))
 	{
 		return false;
 	}
 
-	// Simple asset-type specific tests to check if an asset is worth presenting to the user for verification and packaging.
-	if (AssetType == EMetaHumanAssetType::Groom)
+	// Ensure the assets are the correct type.
+	TArray<FAssetData> PackageAssets;
+	IAssetRegistry::GetChecked().GetAssetsByPackageName(RootPackage, PackageAssets);
+	if (PackageAssets.IsEmpty() || PackageAssets[0].AssetClassPath != GetMainAssetClassPathForAssetType(AssetType))
 	{
-		TArray<FAssetData> PackageAssets;
-		IAssetRegistry::GetChecked().GetAssetsByPackageName(RootPackage, PackageAssets);
-		return PackageAssets.Num() && PackageAssets[0].AssetClassPath == UGroomBindingAsset::StaticClass()->GetClassPathName();
-	}
-
-	if (AssetType == EMetaHumanAssetType::Clothing)
-	{
-		if (RootPackage.ToString().EndsWith(TEXT("body")) || RootPackage.ToString().EndsWith(TEXT("preview")))
-		{
-			return false;
-		}
-
-		TArray<FAssetData> PackageAssets;
-		IAssetRegistry::GetChecked().GetAssetsByPackageName(RootPackage, PackageAssets);
-		if (PackageAssets.Num() && PackageAssets[0].AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName())
-		{
-			USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(PackageAssets[0].GetAsset());
-			if (SkelMesh && SkelMesh->GetSkeleton())
-			{
-				FString SkeletonName = SkelMesh->GetSkeleton()->GetName();
-				if (SkeletonName == "metahuman_base_skel")
-				{
-					return true;
-				}
-			}
-		}
 		return false;
 	}
 
-	if (AssetType == EMetaHumanAssetType::MetaHuman)
-	{
-		FString ContainingFolder = FPackageName::LongPackageNameToFilename(FPaths::GetPath(FPaths::GetPath(RootPackage.ToString())));
-		TArray<FInstalledMetaHuman> FoundMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(ContainingFolder, ContainingFolder / "Common");
-		return !FoundMetaHumans.IsEmpty() && FoundMetaHumans[0].GetRootPackage() == RootPackage;
-	}
-
-	return false;
+	return true;
 }
 
 static bool IsSkeletonCompatible(const USkeleton* ToTest, const TMap<FName, FName>& TestHierarchy)
@@ -570,7 +574,7 @@ TFuture<bool> UMetaHumanAssetManager::ImportArchive(const FString& ArchivePath, 
 	FMetaHumanAssetDescription SourceDescription;
 	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
 
-	if (SourceDescription.AssetType == EMetaHumanAssetType::MetaHuman)
+	if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
 		FString SourcePath = FPaths::GetPath(FPaths::GetPath(SourceDescription.DependentPackages[0].ToString()));
 		FMetaHumanImportDescription ImportParams{

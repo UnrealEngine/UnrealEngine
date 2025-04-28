@@ -270,7 +270,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 					[
 						SNew(STextBlock)
 						.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsTextFont"))
-						.Text(this, &SAssetGroupItemDetails::GetItemAssetType)
+						.Text(this, &SAssetGroupItemDetails::GetItemAssetTypeName)
 					]
 				]
 				+ SVerticalBox::Slot()
@@ -408,7 +408,7 @@ private:
 		return LOCTEXT("NoNameAvailable", "None");
 	}
 
-	FText GetItemAssetType() const
+	FText GetItemAssetTypeName() const
 	{
 		if (CurrentAssetGroup.IsValid())
 		{
@@ -416,13 +416,21 @@ private:
 			{
 				return LOCTEXT("GroomAssetType", "Groom");
 			}
-			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::Clothing)
+			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::SkeletalClothing)
 			{
-				return LOCTEXT("ClothingAssetType", "Clothing");
+				return LOCTEXT("SkeletalClothingAssetType", "Skeletal Clothing");
 			}
-			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::MetaHuman)
+			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::OutfitClothing)
 			{
-				return LOCTEXT("MetaHumanAssetType", "MetaHuman");
+				return LOCTEXT("OutfitClothingAssetType", "Outfit");
+			}
+			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::CharacterAssembly)
+			{
+				return LOCTEXT("CharacterAssemblyAssetType", "MetaHuman Assembly");
+			}
+			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::Character)
+			{
+				return LOCTEXT("CharacterAssetType", "MetaHuman Character");
 			}
 		}
 		return LOCTEXT("UnknownAssetType", "Unknown");
@@ -448,11 +456,11 @@ private:
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.GroomIcon");
 			}
-			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::Clothing)
+			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::SkeletalClothing || CurrentAssetGroup->AssetType == EMetaHumanAssetType::OutfitClothing)
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.ClothingIcon");
 			}
-			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::MetaHuman)
+			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::CharacterAssembly || CurrentAssetGroup->AssetType == EMetaHumanAssetType::Character)
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.CharacterIcon");
 			}

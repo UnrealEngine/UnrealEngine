@@ -8,9 +8,10 @@
 #include "UI/SAssetGroupItemView.h"
 #include "UI/SAssetGroupNavigation.h"
 #include "Verification/MetaHumanVerificationRuleCollection.h"
-#include "Verification/UVerifyMetaHumanLegacyClothing.h"
 #include "Verification/VerifyMetaHumanCharacter.h"
 #include "Verification/VerifyMetaHumanGroom.h"
+#include "Verification/VerifyMetaHumanOutfitClothing.h"
+#include "Verification/VerifyMetaHumanSkeletalClothing.h"
 #include "Verification/VerifyMetaHumanPackageSource.h"
 #include "Verification/VerifyObjectValid.h"
 
@@ -100,18 +101,22 @@ private:
 
 		UMetaHumanVerificationRuleCollection* VerificationCollection = NewObject<UMetaHumanVerificationRuleCollection>();
 
-		// TODO: populate with full set of verification tests
 		// Common verification tests
 		VerificationCollection->AddVerificationRule(NewObject<UVerifyObjectValid>());
 		VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanPackageSource>());
+
 		// AssetType-specific verification tests
-		if (SelectedItem->AssetType == EMetaHumanAssetType::MetaHuman)
+		if (SelectedItem->AssetType == EMetaHumanAssetType::CharacterAssembly)
 		{
 			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanCharacter>());
 		}
-		if (SelectedItem->AssetType == EMetaHumanAssetType::Clothing)
+		if (SelectedItem->AssetType == EMetaHumanAssetType::SkeletalClothing)
 		{
-			VerificationCollection->AddVerificationRule(NewObject<UUVerifyMetaHumanLegacyClothing>());
+			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanSkeletalClothing>());
+		}
+		if (SelectedItem->AssetType == EMetaHumanAssetType::OutfitClothing)
+		{
+			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanOutfitClothing>());
 		}
 		if (SelectedItem->AssetType == EMetaHumanAssetType::Groom)
 		{

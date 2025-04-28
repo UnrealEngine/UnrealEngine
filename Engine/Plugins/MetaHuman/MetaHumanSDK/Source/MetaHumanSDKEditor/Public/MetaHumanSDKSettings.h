@@ -27,13 +27,21 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Import Paths", meta = (ContentDir, DisplayName = "Optimized Characters"))
 	FDirectoryPath OptimizedImportPath{TEXT("/Game/MetaHumans")};
 
-	// The asset path for finding MetaHuman Character Assets for Packaging.
-	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Characters"))
-	FDirectoryPath CharacterPackagingPath{TEXT("/Game/Characters")};
+	// The asset path for finding Editable MetaHuman Character Assets for Packaging.
+	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Editable Characters"))
+	FDirectoryPath CharacterAssetPackagingPath{TEXT("/Game/EditableCharacters")};
 
-	// The asset path for finding MetaHuman Clothing Assets for Packaging.
-	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Clothing"))
-	FDirectoryPath ClothingPackagingPath{TEXT("/Game/Clothing")};
+	// The asset path for finding MetaHuman Character Assemblies for Packaging.
+	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Character Assemblies"))
+	FDirectoryPath CharacterAssemblyPackagingPath{TEXT("/Game/CharacterAssemblies")};
+
+	// The asset path for finding MetaHuman Skeletal Clothing Assets for Packaging.
+	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Skeletal Clothing"))
+	FDirectoryPath SkeletalClothingPackagingPath{TEXT("/Game/SkeletalClothing")};
+
+	// The asset path for finding MetaHuman Outfit-based Clothing Assets for Packaging.
+	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Outfits"))
+	FDirectoryPath OutfitPackagingPath{TEXT("/Game/Outfits")};
 
 	// The asset path for finding MetaHuman Groom Assets for Packaging.
 	UPROPERTY(EditAnywhere, Config, Category = "MetaHuman Packaging Paths", meta = (ContentDir, DisplayName = "Grooms"))

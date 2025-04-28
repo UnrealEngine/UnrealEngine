@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Verification/UVerifyMetaHumanLegacyClothing.h"
+#include "Verification/VerifyMetaHumanSkeletalClothing.h"
 
 #include "MetaHumanAssetReport.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
@@ -14,7 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanClothing"
 
-void UUVerifyMetaHumanLegacyClothing::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
+void UVerifyMetaHumanSkeletalClothing::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
 	if (!ensureAsRuntimeWarning(ToVerify) || !ensureAsRuntimeWarning(Report))
 	{

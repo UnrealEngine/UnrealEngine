@@ -7,14 +7,21 @@
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Queue.h"
+#include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/RuntimeErrors.h"
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanPackageSource"
 
+enum class EDependencyState: int8
+{
+	Allowed,
+	AllowedDoNotFollow,
+	Forbidden
+};
 
-bool IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
+EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
 {
 	static TArray<FString> AllowedPaths = {
 		// Core Engine Assets
@@ -27,7 +34,12 @@ bool IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
 		"/Script/AnimGraphRuntime",
 		"/Script/AnimationCore",
 		"/Script/AnimationData",
+		"/Script/AnimationModifiers"
+		"/Script/BlueprintGraph",
+		"/Script/ChaosClothAssetEngine",
 		"/Script/ClothingSystemRuntimeNv",
+		"/Script/DataflowEditor",
+		"/Script/DataflowEngine",
 		"/Script/IKRig",
 		"/Script/IKRigDeveloper",
 		"/Script/InterchangeEngine",
@@ -36,7 +48,9 @@ bool IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
 		"/Script/LiveLinkGraphNode",
 		"/Script/LiveLinkInterface",
 		"/Script/MeshDescription",
+		"/Script/MetaHumanSDKRuntime",
 		"/Script/MovieScene",
+		"/Script/MovieSceneTracks",
 		"/Script/NavigationSystem",
 		"/Script/PBIK",
 		"/Script/PhysicsCore",
@@ -64,18 +78,23 @@ bool IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
 		"/Script/ControlRigDeveloper",
 		"/Script/ControlRigSpline",
 
-		// UEMHC assembly dependencies
-		"/Script/BlueprintGraph",
-		"/Script/MetaHumanSDKRuntime",
-		"/Script/MovieSceneTracks",
-		"/Script/AnimationModifiers"
+		// MetaHumanCharacter plugin
+		"/MetaHumanCharacter",
+		"/Script/MetaHumanCharacter",
+		"/Script/MetaHumanCharacterPalette",
+		"/Script/MetaHumanDefaultPipeline",
+		"/Script/MetaHumanDefaultEditorPipeline",
+
+		// ChaosOutfitAsset plugin
+		"/ChaosOutfitAsset",
+		"/Script/ChaosOutfitAssetEngine"
 	};
 
 	for (const FString& RootPath : ContentPaths)
 	{
 		if (FPaths::IsUnderDirectory(Dependency, RootPath))
 		{
-			return true;
+			return EDependencyState::Allowed;
 		}
 	}
 
@@ -83,11 +102,11 @@ bool IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
 	{
 		if (FPaths::IsUnderDirectory(Dependency, RootPath))
 		{
-			return true;
+			return EDependencyState::AllowedDoNotFollow;
 		}
 	}
 
-	return false;
+	return EDependencyState::Forbidden;
 }
 
 void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
@@ -107,7 +126,7 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 	FString ExpectedName = FPaths::GetBaseFilename(RootPath); // The expected name of the main asset given the folder name
 	TArray<FString> AllowedDependenciesPaths = {RootPath / AssetGroupName};
 
-	if (UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::MetaHuman))
+	if (UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::CharacterAssembly))
 	{
 		// check we have e.g. Characters/Ada/Ada
 		FString NewRootPath = FPaths::GetPath(RootPath);
@@ -150,12 +169,30 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 			{
 				Seen.Add(Dependency);
 				// Check that all referenced packages are included in the allowed folders
-				if (!IsDependencyAllowed(Dependency.ToString(), AllowedDependenciesPaths))
+				Args.Add(TEXT("SourceName"), FText::FromName(ThisPackage));
+				Args.Add(TEXT("DependencyName"), FText::FromName(Dependency));
+				EDependencyState AllowState = IsDependencyAllowed(Dependency.ToString(), AllowedDependenciesPaths);
+				if (AllowState == EDependencyState::Forbidden)
 				{
-					Args.Add(TEXT("DependencyName"), FText::FromName(Dependency));
-					Report->AddError({FText::Format(LOCTEXT("DependencyOutOfTree", "The Asset {AssetName} is attempting to reference {DependencyName} which is not in the correct folder to be included in the package"), Args), ToVerify});
+					Report->AddError({FText::Format(LOCTEXT("DependencyOutOfTree", "The Asset {SourceName} is attempting to reference {DependencyName} which is not in the correct folder to be included in the package"), Args), ToVerify});
 				}
-				ToProcess.Enqueue(Dependency);
+
+				if (AllowState == EDependencyState::Allowed)
+				{
+					if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+					{
+						// Check that referenced asset files actually exist
+						FString DependencyFilename;
+						FPackageName::TryConvertLongPackageNameToFilename(Dependency.ToString(), DependencyFilename, FPackageName::GetAssetPackageExtension());
+						if (!IFileManager::Get().FileExists(*DependencyFilename))
+						{
+							Args.Add(TEXT("DependencyFileName"), FText::FromString(DependencyFilename));
+							Report->AddWarning({FText::Format(LOCTEXT("DependencyOnMissingAsset", "The Asset {SourceName} is attempting to reference {DependencyName} which does not seem to be a file on disk ({DependencyFileName} is missing)."), Args), ToVerify});
+						}
+					}
+
+					ToProcess.Enqueue(Dependency);
+				}
 			}
 		}
 	}
