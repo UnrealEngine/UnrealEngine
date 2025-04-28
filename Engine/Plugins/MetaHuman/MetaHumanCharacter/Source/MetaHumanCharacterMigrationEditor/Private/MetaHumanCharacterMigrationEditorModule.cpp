@@ -373,7 +373,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	SetEyes(Character, MigrationInfo);
 	SetGrooms(Character, MigrationInfo, SlotSelections);
 
-	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("ApplyingWardrobe", "Applying Wardrobe Paramters"));
+	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("ApplyingWardrobe", "Applying Wardrobe Parameters"));
 	
 	UMetaHumanCollection* Collection = Character->GetMutableInternalCollection();
 
