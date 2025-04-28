@@ -1615,6 +1615,8 @@ FCellMeshes::FCellMeshes(int32 NumUVLayersIn, const FDynamicMesh3& SingleCutter,
 	if (!AugmentedDynamicMesh::IsAugmented(CellMeshes[0].AugMesh))
 	{
 		AugmentedDynamicMesh::Augment(CellMeshes[0].AugMesh, NumUVLayers);
+		// transfer overlay attributes to 'augmented attribute' format
+		AugmentedDynamicMesh::SplitOverlayAttributesToPerVertex(CellMeshes[0].AugMesh);
 	}
 
 	// Make sure color is unset

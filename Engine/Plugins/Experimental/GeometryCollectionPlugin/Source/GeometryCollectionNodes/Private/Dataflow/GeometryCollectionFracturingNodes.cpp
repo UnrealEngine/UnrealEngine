@@ -1044,8 +1044,8 @@ void FMeshCutterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 
 					if (MeshDescription->Vertices().Num() > 0)
 					{
-						FMeshDescriptionToDynamicMesh ConverterToDynamicMesh;
-						ConverterToDynamicMesh.Convert(MeshDescription, LocalMesh);
+						int32 NumUVLayers = GeometryCollection::UV::GetNumUVLayers(InCollection);
+						LocalMesh = ConvertMeshDescriptionToCuttingDynamicMesh(MeshDescription, NumUVLayers);
 						UseMeshes.Add(&LocalMesh);
 					}
 
