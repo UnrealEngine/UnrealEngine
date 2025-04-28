@@ -1369,8 +1369,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 			.VAlign(VAlign_Fill)
 			[
 				SAssignNew(ViewContainer, SBox)
-				.Padding(6.0f)
-
+				.Padding(UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FMargin(6.0f, 0.0f) : 6.0f)
 			]
 
 			+ SOverlay::Slot()

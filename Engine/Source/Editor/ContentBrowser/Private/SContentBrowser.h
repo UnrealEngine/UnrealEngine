@@ -808,10 +808,10 @@ private:
 	bool bPrivateContentFilterEnabled = false;
 
 	/** Starting width of the PathView Box */
-	float PathViewBoxWidth = 150.f;
+	float PathViewBoxWidth = 230.f;
 
 	/** Starting width of the Filter Box */
-	float FilterBoxWidth = 100.f;
+	float FilterBoxWidth = 180.f;
 
 	/** Cached result of CanWriteToPath to avoid recalculating it every frame */
 	mutable bool bCachedCanWriteToCurrentPath = false;

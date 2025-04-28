@@ -1179,6 +1179,7 @@ TSharedRef<SWidget> SContentBrowser::CreatePathView(const FContentBrowserConfig*
 			SourcesSearch,
 			LegacyContentSourceWidgets->PathViewPtr.ToSharedRef())
 			.Label(FText::FromString(FApp::GetProjectName()))
+			.ExpandedByDefault(true) // The path area, unlike the favorites and collection areas, are expanded by default (unless overridden)
 			.OnExpansionChanged(this, &SContentBrowser::SetPathViewExpanded);
 
 	return ViewWidget;
@@ -3443,6 +3444,7 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		constexpr float ToolBarVerticalPadding = 4.0f; // ToolBar total height should be 36.0f
+		constexpr float ToolBarButtonHeight = 24.0f; // Used for buttons that should appear to be part of the ToolBar, but aren't
 		constexpr float PanelInsetPadding = 2.0f;
 		constexpr float SourceTreeSectionPadding = 2.0f;
 
@@ -3586,9 +3588,13 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 									.AutoWidth()
 									.HAlign(HAlign_Right)
 									.VAlign(VAlign_Top)
-									.Padding(5.0f, 4.0f, 0.0f, 0.0f)
+									.Padding(5.0f, 2.0f, 0.0f, 0.0f)
 									[
-										ViewOptions
+										SNew(SBox)
+										.HeightOverride(ToolBarButtonHeight)
+										[
+											ViewOptions
+										]
 									]
 								]
 							]
@@ -3636,8 +3642,13 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 			TArray<FInt16Range>{ FInt16Range(0, 550), FInt16Range(550, 10000) },
 			[this]()
 			{
-				const float Size = this->GetCachedGeometry().GetLocalSize().X;
-				return Size;
+				if (this->LegacyContentSourceWidgets && this->LegacyContentSourceWidgets->AssetViewBorder)
+				{
+					const float Size = this->LegacyContentSourceWidgets->AssetViewBorder->GetCachedGeometry().GetLocalSize().X;
+					return Size;
+				}
+
+				return 0.0f;
 			}
 		);
 
@@ -3823,7 +3834,7 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 		LegacyContentSourceWidgets->SourceTreeSplitterNumFixedSlots = LegacyContentSourceWidgets->PathFavoriteSplitterPtr->GetChildren()->NumSlot();
 	}
 
-LegacyContentSourceWidgets->AssetContextMenu = MakeShared<FAssetContextMenu>(LegacyContentSourceWidgets->AssetViewPtr);
+	LegacyContentSourceWidgets->AssetContextMenu = MakeShared<FAssetContextMenu>(LegacyContentSourceWidgets->AssetViewPtr);
 	LegacyContentSourceWidgets->AssetContextMenu->BindCommands(Commands);
 	LegacyContentSourceWidgets->AssetContextMenu->SetOnShowInPathsViewRequested( FAssetContextMenu::FOnShowInPathsViewRequested::CreateSP(this, &SContentBrowser::OnShowInPathsViewRequested) );
 	LegacyContentSourceWidgets->AssetContextMenu->SetOnRenameRequested( FAssetContextMenu::FOnRenameRequested::CreateSP(this, &SContentBrowser::OnRenameRequested) );
@@ -3864,7 +3875,7 @@ LegacyContentSourceWidgets->AssetContextMenu = MakeShared<FAssetContextMenu>(Leg
 		// Make sure the sources view is initially visible if we were asked to show it
 		SetSourcesViewExpanded(InitConfig.bExpandSourcesView && InitConfig.bUseSourcesView);
 	}
-	//else
+	// else
 	{
 		// in case we do not have a config, see what the global default settings are for the Sources Panel
 		bool bSourcesExpanded = true;

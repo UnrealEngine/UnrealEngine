@@ -372,7 +372,17 @@ namespace UE::ContentBrowser::Private
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
-			ContentBrowserToolBarStyle.SetButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button"));
+			FButtonStyle ButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+
+			constexpr int32 HorizontalButtonPadding = 2;
+
+			FMargin ButtonPadding = ContentBrowserToolBarStyle.ButtonPadding;
+			ButtonPadding.Left = HorizontalButtonPadding;
+			ButtonPadding.Right = HorizontalButtonPadding;
+
+			ContentBrowserToolBarStyle.SetButtonPadding(ButtonPadding);
+
+			ContentBrowserToolBarStyle.SetButtonStyle(ButtonStyle);
 		}
 
 		// Separate style for buttons prior to the search box to get around SToolBarComboButtonBlock referencing the wrong style

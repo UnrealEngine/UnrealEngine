@@ -292,6 +292,7 @@ namespace UE::Editor::ContentBrowser::Private
 
 		Id = InId;
 		bIsEmpty = InArgs._IsEmpty;
+		bExpandedByDefault = InArgs._ExpandedByDefault;
 		OnExpansionChanged = InArgs._OnExpansionChanged;
 		BodyScrollableWidget = InBody;
 
@@ -477,7 +478,7 @@ namespace UE::Editor::ContentBrowser::Private
 	{
 		const FString& IdString = Id.ToString();
 
-		bool bAreaExpanded = false;
+		bool bAreaExpanded = bExpandedByDefault;
 		GConfig->GetBool(*InIniSection, *(InSettingsString + TEXT(".") + IdString + TEXT("AreaExpanded")), bAreaExpanded, InIniFilename);
 		SetExpanded(bAreaExpanded);
 

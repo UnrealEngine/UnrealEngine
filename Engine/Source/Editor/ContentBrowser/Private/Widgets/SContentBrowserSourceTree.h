@@ -148,6 +148,9 @@ namespace UE::Editor::ContentBrowser::Private
 			/** (Optional) label to display in the body area when the body is empty, shown as RichText. */
 			SLATE_ATTRIBUTE(FText, EmptyBodyLabel)
 
+			/** (Optional) default state for area expansion. */
+			SLATE_ARGUMENT(bool, ExpandedByDefault)
+
 			/** Called when the area is expanded or collapsed */
 			SLATE_EVENT(FOnBooleanValueChanged, OnExpansionChanged)
 		SLATE_END_ARGS()
@@ -197,5 +200,7 @@ namespace UE::Editor::ContentBrowser::Private
 		TSharedPtr<SExpandableArea> ExpandableArea;
 
 		FOnBooleanValueChanged OnExpansionChanged;
+
+		bool bExpandedByDefault = false;
 	};
 }
