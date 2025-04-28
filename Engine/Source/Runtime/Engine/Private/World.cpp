@@ -5898,7 +5898,8 @@ void UWorld::BeginPlay()
 	FAssetCompilingManager::Get().ProcessAsyncTasks();
 #endif
 
-	SubsystemCollection.ForEachSubsystem([this](UWorldSubsystem* WorldSubsystem){
+	SubsystemCollection.ForEachSubsystem([this](UWorldSubsystem* WorldSubsystem)
+	{
 		WorldSubsystem->OnWorldBeginPlay(*this);
 	});
 
@@ -5938,6 +5939,11 @@ bool UWorld::EndPlay(EEndPlayReason::Type EndPlayReason)
 	{
 		ActorIt->RouteEndPlay(EndPlayReason);
 	}
+
+	SubsystemCollection.ForEachSubsystem([this](UWorldSubsystem* WorldSubsystem)
+	{
+		WorldSubsystem->OnWorldEndPlay(*this);
+	});
 
 	SetBegunPlay(false);
 

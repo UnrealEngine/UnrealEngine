@@ -35,6 +35,9 @@ public:
 	/** Called when world is ready to start gameplay before the game mode transitions to the correct state and call BeginPlay on all actors */
 	virtual void OnWorldBeginPlay(UWorld& InWorld) {}
 
+	/** Called when world is ready to stop gameplay before the game mode transitions to the correct state and call EndPlay on all actors */
+	virtual void OnWorldEndPlay(UWorld& InWorld) {}
+
 	/** Called after world components (e.g. line batcher and all level components) have been updated */
 	virtual void OnWorldComponentsUpdated(UWorld& World) {}
 
