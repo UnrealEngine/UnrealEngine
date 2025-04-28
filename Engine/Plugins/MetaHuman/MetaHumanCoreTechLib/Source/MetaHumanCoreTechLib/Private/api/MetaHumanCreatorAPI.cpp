@@ -2382,12 +2382,11 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const dna::Reader* reader, const Fi
         RigGeometry<float> rigGeometry;
         TITAN_CHECK_OR_RETURN(rigGeometry.Init(reader, true), false, "cannot load rig geometry");
         std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> vertexMap;
-        vertexMap.insert({0, rigGeometry.GetMesh(0).Vertices()});
-        // TODO: extend to use fitting using all lod0 meshes
-        // for (int meshIndex : rigGeometry.GetMeshIndicesForLOD(0))
-        // {
-        //     vertexMap.insert({meshIndex, rigGeometry.GetMesh(meshIndex).Vertices()});
-        // }
+        for (auto meshIndex : m->mhcApi->m->modelMeshIds)
+        {
+            vertexMap.insert({meshIndex, rigGeometry.GetMesh(meshIndex).Vertices()});
+        }
+
         return FitToTarget(vertexMap, options, result);
     }
     catch (const std::exception& e)
