@@ -6,24 +6,63 @@
 
 #include "AudioMotorModelDebuggerParamGraph.h"
 #include "AudioMotorSimTypes.h"
+#include "StructUtils/InstancedStruct.h"
 
 class UAudioMotorModelComponent;
+
+namespace AudioMotorModelDebug
+{
+	struct FDebugContext
+	{
+		FDebugContext() = default;
+		
+		explicit FDebugContext(const TObjectPtr<const UObject>& InDebuggedObject)
+			: DebuggedObject(InDebuggedObject)
+		{}
+
+		FDebugContext(const TObjectPtr<const UObject>& InDebuggedObject, const TArray<FInstancedStruct>& InDebugData, const TMap<FName, TSharedPtr<IParamGraph>>& InParamGraphs)
+			: DebuggedObject(InDebuggedObject)
+			, DebugData(InDebugData)
+			, ParamGraphs(InParamGraphs)
+		{}
+				
+		bool operator==(const FDebugContext& A) const
+		{
+			return DebuggedObject == A.DebuggedObject;
+		}
+		
+		TObjectPtr<const UObject> DebuggedObject;
+		TArray<FInstancedStruct> DebugData;
+		TMap<FName, TSharedPtr<IParamGraph>> ParamGraphs;
+	};
+}
 
 class FAudioMotorModelDebugWidget
 {
 public:
 	void Draw();
-	void DrawMotorModelParameters(const UAudioMotorModelComponent* Model);
-
 	void RegisterMotorModelComponent(UAudioMotorModelComponent* Component);
 
 private:
+	void UpdateDebugContexts();
+	
+	void DrawMotorModelSelection();
+	void DrawParameterSelection(AudioMotorModelDebug::FDebugContext& FDebugContext);
+	
 	void InstantiateMotorModelDetails(const UAudioMotorModelComponent* Model);
+	AudioMotorModelDebug::FDebugContext* CreateMotorModelObjectDebugContext(const UObject* ObjectToTrack);
+	
+	void GenerateParamSelector(const FProperty& ParamProperty, void* PropertyContainer);
+	void DrawParameterGraphs();
+	void PollParameterGraphs();
+	
+	TSharedPtr<AudioMotorModelDebug::IParamGraph> CreateParamGraph(const FProperty& ParamProperty, void* PropertyContainer);
+	
+	void RegisterTrackedObject(const AudioMotorModelDebug::FDebugContext& InTrackedObject);
+	void UnregisterTrackedObject(TObjectPtr<UObject> DebuggedObject);
 	
 	TArray<TObjectPtr<UAudioMotorModelComponent>> RegisteredMotorModels;
-
-	TMap<FName, TSharedPtr<AudioMotorModelDebug::IParamGraph>> ParamGraphs;
-
+	
 	int32 SelectedMotorModel = 0;
 	
 	float ParamGraphScale = 1.0f;         
@@ -31,12 +70,9 @@ private:
 	
 	float ParamGraphNumFrames = 300.0f;         
 	float ParamGraphNumFramesMax = 1000.0f;        
-
-	template <typename ParamType>
-	void GenerateParamSelector(const FName ParamName, const ParamType& ParamToDraw);
 	
-	FAudioMotorSimRuntimeContext CachedRuntimeInfo;
-	FAudioMotorSimInputContext CachedInputContext;
+	TArray<AudioMotorModelDebug::FDebugContext>	MotorSimDebugContexts;
+	TArray<const FProperty*> PropertiesToGraph;
 	
 };
 

@@ -4,10 +4,18 @@
 
 #include "Containers/RingBuffer.h"
 #include "IAudioMotorModelDebugger.h"
+#include "Misc/TVariant.h"
 #include "SlateIM.h"
 
 namespace AudioMotorModelDebug
 {
+	struct FParamGraphSettings
+	{
+		FDoubleRange GraphRange = FDoubleRange(0, 1);
+		FLinearColor GraphLineColor = FLinearColor::MakeRandomColor();
+		bool bAdaptive = true;
+	};
+	
 	class IParamGraph
 	{
 	public:
@@ -19,98 +27,16 @@ namespace AudioMotorModelDebug
 		virtual void SetNumFrames(const uint32 InNumFrames) = 0;
 	};
 
-	struct FParamGraphSettings
-	{
-		FDoubleRange GraphRange = FDoubleRange(0, 1);
-		FLinearColor GraphLineColor = FLinearColor::MakeRandomColor();
-		bool bAdaptive = true;
-	};
-	
-	template <typename ParamType>
-	class FParamGraph : public IParamGraph
+	template <typename RingBufferType>
+	class TParamGraphRingBuffer : public IParamGraph
 	{
 	public:
-		
-		FParamGraph(const FName& InParamName, const ParamType* InParamToDraw, const FParamGraphSettings& InGraphSettings = FParamGraphSettings())
-			: ParamName(InParamName)
-			, ParamToDraw(InParamToDraw)
-			, GraphRange(InGraphSettings.GraphRange)
-			, GraphLineColor(InGraphSettings.GraphLineColor)
-			, bIsAdaptive(InGraphSettings.bAdaptive)
-		{}
-
-		virtual void Draw() override
-		{
-			if(ParamToDraw == nullptr)
-			{
-				return;
-			}
-	
-			if (GraphValues.Num() >= NumFrames)
-			{
-				GraphValues.PopFront();
-			}
-
-			const double ParamValue = *ParamToDraw;
-	
-			GraphValues.Emplace(ParamValue);
-
-			SlateIM::Padding(FMargin(1, 1));
-
-			SlateIM::BeginVerticalStack();
-			{
-				SlateIM::BeginHorizontalStack();
-				{
-					SlateIM::Text(ParamName.ToString(), GraphLineColor);
-					SlateIM::Text(FString::Printf(TEXT("%0.3lf"), ParamValue), GraphLineColor);
-				}
-				SlateIM::EndHorizontalStack();
-
-
-				SlateIM::BeginHorizontalStack();
-
-				SlateIM::MaxHeight(100.f * Scale);
-				SlateIM::MaxWidth(200.f * Scale);
-
-				
-				SlateIM::BeginGraph();
-
-				if(ParamValue > GraphRange.GetUpperBoundValue())
-				{
-					GraphRange.SetUpperBoundValue(ParamValue);
-				}
-				
-				if(ParamValue < GraphRange.GetLowerBoundValue())
-				{
-					GraphRange.SetLowerBoundValue(ParamValue);
-				}
-				
-				SlateIM::GraphLine(GraphValues.Compact(), GraphLineColor, 3.f, GraphRange);
-				SlateIM::EndGraph();
-				
-				SlateIM::BeginVerticalStack();
-				SlateIM::Padding(FMargin(0, 0));
-				SlateIM::VAlign(VAlign_Top);
-				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), GraphRange.GetUpperBoundValue()), GraphLineColor);
-				SlateIM::Fill();
-				SlateIM::VAlign(VAlign_Bottom);
-				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), GraphRange.GetLowerBoundValue()), GraphLineColor);
-				SlateIM::EndVerticalStack();
-
-				
-				SlateIM::EndHorizontalStack();
-
-				
-			}
-			SlateIM::EndVerticalStack();
-
-		}
-
+		virtual void Draw() override {};
 		virtual void SetScale(const float InScale) override
 		{
 			Scale = InScale;
 		}
-
+		
 		virtual void SetNumFrames(const uint32 InNumFrames) override
 		{
 			int32 ClampedInNumFrames = FMath::Clamp(InNumFrames, 0, NumFramesMax);
@@ -120,25 +46,105 @@ namespace AudioMotorModelDebug
 				int32 FramesToPop = FMath::Abs(NumFrames - ClampedInNumFrames);
 				GraphValues.Pop(FramesToPop);	
 			}
-			
-			NumFrames = ClampedInNumFrames;
-		}
 
-	private:
-		const FName ParamName;
-		const ParamType* ParamToDraw;
-
-		FDoubleRange GraphRange;
-		FLinearColor GraphLineColor;
-
-		bool bIsAdaptive = false;
-		
-		TRingBuffer<double> GraphValues;
-
+			NumFrames = InNumFrames;
+		};
+	
+	protected:
 		float Scale = 1.f;
 		int32 NumFrames = 100;
 		uint32 NumFramesMax = 1000;
 		
+		TRingBuffer<RingBufferType> GraphValues;
+		
+	};
+	
+	class FDoubleRingBufferParamGraph : public TParamGraphRingBuffer<double>
+	{
+	public:
+		FDoubleRingBufferParamGraph(const FName& ParameterName, const FParamGraphSettings& InGraphSettings = FParamGraphSettings());
+
+	protected:
+		void DrawGraph(const double& ParamValue);
+
+		const FName ParamName;
+
+		FDoubleRange GraphRange;
+		FLinearColor GraphLineColor;
+		
+		bool bIsAdaptive = false;
+	};
+
+	
+	//Param Graph that gets its value from a FProperty in the provided container ptr, WHICH IS NOT kept alive by the graph
+	class FPropertyGraph : public FDoubleRingBufferParamGraph
+	{
+	public:
+		FPropertyGraph(const FName& InPropertyName, const FProperty& InParamProperty, const void* PropertyContainerPtr, const FParamGraphSettings& InGraphSettings = FParamGraphSettings());
+
+		virtual void Draw() override;
+
+	private:
+		template <typename OutValue>
+		OutValue GetPropertyValue()
+		{
+			if(!ensureMsgf(PropertyValuePtr, TEXT("Null property value ptr, property will not be graphed")))
+			{
+				return OutValue();
+			}
+			
+			if (const FIntProperty** StoredIntPropPtr = PropertyFieldVariant.TryGet<const FIntProperty*>())
+			{
+				if(const FIntProperty* IntPropPtr = *StoredIntPropPtr)
+				{
+					return static_cast<OutValue>(IntPropPtr->GetPropertyValue(PropertyValuePtr));
+				}
+			}
+			else if (const FFloatProperty** StoredFloatPropPtr = PropertyFieldVariant.TryGet<const FFloatProperty*>())
+			{
+				if(const FFloatProperty* FloatPropPtr = *StoredFloatPropPtr)
+				{
+					return static_cast<OutValue>(FloatPropPtr->GetPropertyValue(PropertyValuePtr));
+				}
+			}
+			else if (const FBoolProperty** StoredBoolPropPtr = PropertyFieldVariant.TryGet<const FBoolProperty*>())
+			{
+				if(const FBoolProperty* BoolPropPtr = *StoredBoolPropPtr)
+				{
+					return static_cast<OutValue>(BoolPropPtr->GetPropertyValue(PropertyValuePtr));
+				}
+			}
+			
+			return OutValue();
+		}
+		
+		const void* PropertyValuePtr;
+		TVariant<FEmptyVariantState, const FIntProperty*, const FFloatProperty*, const FBoolProperty*> PropertyFieldVariant;
+	};
+
+	//Param Graph that gets its value from a ParamType*, WITHOUT keeping it alive
+	template <typename ParamType>
+	class FParamGraph : FDoubleRingBufferParamGraph
+	{
+	public:
+		
+		FParamGraph(const FName& InParamName, const ParamType* InParamToDraw, const FParamGraphSettings& InGraphSettings = FParamGraphSettings())
+			: FDoubleRingBufferParamGraph(InParamName, InGraphSettings)
+			, ParamToDraw(InParamToDraw)
+		{}
+
+		virtual void Draw() override
+		{
+			if(ParamToDraw == nullptr)
+			{
+				return;
+			}
+
+			DrawGraph(*ParamToDraw);
+		}
+			
+	private:
+		ParamType* ParamToDraw;
 	};
 }
 
