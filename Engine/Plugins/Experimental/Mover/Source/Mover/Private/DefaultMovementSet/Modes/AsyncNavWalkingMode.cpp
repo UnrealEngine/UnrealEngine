@@ -300,13 +300,6 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 			const float DownOffset = TotalCapsuleHeight * FMath::Max(0.f, NavMeshProjectionHeightScaleDown);
 			NewFeetLocation = ProjectLocationFromNavMesh(DeltaSeconds, StartingFeetLocation, NewFeetLocation, UpOffset, DownOffset);
 		}
-		else
-		{
-			if (UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable())
-			{
-				SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
-			}
-		}
 
 		FVector AdjustedDelta = NewFeetLocation - StartingFeetLocation;
 
@@ -381,7 +374,7 @@ void UAsyncNavWalkingMode::Activate()
 	{
 		if (UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable())
 		{
-			SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+			SimBlackboard->Invalidate(NavWalkingBlackBoard::ProjectedNavMeshHitResult);
 		}
 	}
 
@@ -449,6 +442,13 @@ void UAsyncNavWalkingMode::FindBestNavMeshLocation(const FVector& TraceStart, co
 		{
 			UPrimitiveComponent* PrimComp = TestHit.GetComponent();
 			// Prefer using primitive component if valid
+			if (IPhysicsBodyInstanceOwner* BodyInstanceOwner = !PrimComp ? IPhysicsBodyInstanceOwner::GetPhysicsBodyInstandeOwnerFromHitResult(TestHit) : nullptr)
+			{
+				const bool bBlockOnWorldStatic = (BodyInstanceOwner->GetCollisionResponseToChannel(ECC_WorldStatic) == ECR_Block);
+				const bool bBlockOnWorldDynamic = (BodyInstanceOwner->GetCollisionResponseToChannel(ECC_WorldDynamic) == ECR_Block);
+				return !bBlockOnWorldStatic && (!bBlockOnWorldDynamic || bCheckOnlyWorldStatic);
+			}
+			else
 			{
 				const bool bBlockOnWorldStatic = PrimComp && (PrimComp->GetCollisionResponseToChannel(ECC_WorldStatic) == ECR_Block);
 				const bool bBlockOnWorldDynamic = PrimComp && (PrimComp->GetCollisionResponseToChannel(ECC_WorldDynamic) == ECR_Block);
@@ -487,10 +487,9 @@ FVector UAsyncNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, con
 	const FVector TraceStart = TargetNavLocation + UpOffset * UpDirection;
 	const FVector TraceEnd = TargetNavLocation + DownOffset * -UpDirection;
 
-	FFloorCheckResult CachedFloorCheckResult;
+	FHitResult CachedProjectedNavMeshHitResult;
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
-	SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, CachedFloorCheckResult);
-	FHitResult CachedProjectedNavMeshHitResult = CachedFloorCheckResult.HitResult;
+	SimBlackboard->TryGet(NavWalkingBlackBoard::ProjectedNavMeshHitResult, CachedProjectedNavMeshHitResult);
 
 	// We can skip this trace if we are checking at the same location as the last trace (ie, we haven't moved).
 	const bool bCachedLocationStillValid = (CachedProjectedNavMeshHitResult.bBlockingHit &&
@@ -511,21 +510,12 @@ FVector UAsyncNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, con
 			if (HitResult.bStartPenetrating || !HitResult.bBlockingHit)
 			{
 				CachedProjectedNavMeshHitResult.Reset();
-				SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+				SimBlackboard->Invalidate(NavWalkingBlackBoard::ProjectedNavMeshHitResult);
 			}
 			else
 			{
 				CachedProjectedNavMeshHitResult = HitResult;
-
-				FFloorCheckResult FloorCheckResult;
-				FloorCheckResult.bBlockingHit = HitResult.bBlockingHit;
-				FloorCheckResult.bLineTrace = true;
-				FloorCheckResult.bWalkableFloor = true;
-				FloorCheckResult.LineDist = FMath::Abs((CurrentFeetLocation - CachedProjectedNavMeshHitResult.ImpactPoint).Dot(UpDirection));
-				FloorCheckResult.FloorDist = FloorCheckResult.LineDist; // This is usually set from a sweep trace but it doesn't really hurt setting it. 
-				FloorCheckResult.HitResult = CachedProjectedNavMeshHitResult;
-
-				SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorCheckResult);
+				SimBlackboard->Set(NavWalkingBlackBoard::ProjectedNavMeshHitResult, CachedProjectedNavMeshHitResult);
 			}
 		}
 		else
