@@ -84,6 +84,7 @@ EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> Content
 		"/Script/MetaHumanCharacterPalette",
 		"/Script/MetaHumanDefaultPipeline",
 		"/Script/MetaHumanDefaultEditorPipeline",
+		"/Script/DataHierarchyEditor",
 
 		// ChaosOutfitAsset plugin
 		"/ChaosOutfitAsset",
