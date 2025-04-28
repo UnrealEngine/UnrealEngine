@@ -1006,10 +1006,10 @@ struct FPakMountOptions
 {
 	enum class EMountFlags : uint32
 	{
-		None = 0,
-		/** Make soft references available */
-		WithSoftReferences = 1 << 0,
+		None					= 0,
+		WithSoftReferences		= 1 << 0,
 		ReportDecryptionFailure = 1 << 1,
+		SkipContainerFile		= 1 << 2,
 	};
 
 	EMountFlags MountFlags = EMountFlags::None;
