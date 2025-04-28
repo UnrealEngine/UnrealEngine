@@ -2324,7 +2324,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 
 namespace
 {
-	const FText UnauthorizedMessage = LOCTEXT("DownloadFailedMessage", "User not logged in, please autorig before downloading high res textures");
+	const FText UnauthorizedMessage = LOCTEXT("DownloadLoginFailedMessage", "User not logged in, please autorig before downloading high res textures");
 }
 
 void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey)
