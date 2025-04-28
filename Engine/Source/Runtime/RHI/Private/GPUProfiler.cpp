@@ -2404,9 +2404,7 @@ namespace UE::RHI::GPUProfiler
 			if (MaxQueueBusyCycles.IsSet())
 			{
 				// Set the total GPU time stat according to the value directly provided by the platform RHI
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				GGPUFrameTime = FPlatformMath::TruncToInt(FPlatformTime::ToSeconds64(*MaxQueueBusyCycles) / FPlatformTime::GetSecondsPerCycle());
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				GRHIGPUFrameTimeHistory.PushFrameCycles(1.0 / FPlatformTime::GetSecondsPerCycle64(), *MaxQueueBusyCycles);
 			}
 			else
 			{
@@ -2418,10 +2416,8 @@ namespace UE::RHI::GPUProfiler
 				}
 				uint64 WholeFrameUnion = FTimestampStream::ComputeUnion(StreamPointers);
 
-				// Update the global GPU frame time stats - need to convert to Cycles32 rather than Cycles64.
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				GGPUFrameTime = FPlatformMath::TruncToInt(FPlatformTime::ToSeconds64(WholeFrameUnion) / FPlatformTime::GetSecondsPerCycle());
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				// Update the global GPU frame time stats
+				GRHIGPUFrameTimeHistory.PushFrameCycles(1.0 / FPlatformTime::GetSecondsPerCycle64(), WholeFrameUnion);
 			}
 
 			// @todo set global csv GPU time
@@ -2491,5 +2487,62 @@ namespace UE::RHI::GPUProfiler
 }
 
 #endif // RHI_NEW_GPU_PROFILER
+
+RHI_API FRHIGPUFrameTimeHistory GRHIGPUFrameTimeHistory;
+
+FRHIGPUFrameTimeHistory::EResult FRHIGPUFrameTimeHistory::FState::PopFrameCycles(uint64& OutCycles64)
+{
+	return GRHIGPUFrameTimeHistory.PopFrameCycles(*this, OutCycles64);
+}
+
+FRHIGPUFrameTimeHistory::EResult FRHIGPUFrameTimeHistory::PopFrameCycles(FState& State, uint64& OutCycles64)
+{
+	FScopeLock Lock(&CS);
+
+	if (State.NextIndex == NextIndex)
+	{
+		OutCycles64 = 0;
+		return EResult::Empty;
+	}
+	else
+	{
+		uint64 MinHistoryIndex = NextIndex >= MaxLength ? NextIndex - MaxLength : 0;
+
+		if (State.NextIndex < MinHistoryIndex)
+		{
+			State.NextIndex = MinHistoryIndex;
+			OutCycles64 = History[State.NextIndex++ % MaxLength];
+			return EResult::Disjoint;
+		}
+		else
+		{
+			OutCycles64 = History[State.NextIndex++ % MaxLength];
+			return EResult::Ok;
+		}
+	}
+}
+
+void FRHIGPUFrameTimeHistory::PushFrameCycles(double GPUFrequency, uint64 GPUCycles)
+{
+	double Seconds = double(GPUCycles) / GPUFrequency;
+	double Cycles32 = Seconds / FPlatformTime::GetSecondsPerCycle();
+	double Cycles64 = Seconds / FPlatformTime::GetSecondsPerCycle64();
+
+	{
+		FScopeLock Lock(&CS);
+		History[NextIndex++ % MaxLength] = uint64(Cycles64);
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPlatformAtomics::InterlockedExchange(reinterpret_cast<volatile int32*>(&GGPUFrameTime), int32(Cycles32));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+RHI_API uint32 RHIGetGPUFrameCycles(uint32 GPUIndex)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return (uint32)FPlatformAtomics::AtomicRead(reinterpret_cast<volatile int32*>(&GGPUFrameTime));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 
 #undef LOCTEXT_NAMESPACE

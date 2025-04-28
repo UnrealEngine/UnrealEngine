@@ -1435,26 +1435,21 @@ void FD3D12DynamicRHI::ProcessTimestamps(FD3D12TimingArray const& TimingPerQueue
 	FD3D12Device* Device = GetAdapter().GetDevice(0);
 	double Frequency = Device->GetTimestampFrequency(ED3D12QueueType::Direct);
 
-	const double Scale32 = 1.0 / (Frequency * FPlatformTime::GetSecondsPerCycle());
 	const double Scale64 = 1.0 / (Frequency * FPlatformTime::GetSecondsPerCycle64());
 
 	// Update the global GPU frame time stats
 	SET_CYCLE_COUNTER(STAT_RHI_GPUTotalTime, FPlatformMath::TruncToInt(double(UnionBusyCycles) * Scale64));
-	 
+
 	double HardwareGPUTime = 0.0;
 	if (GetHardwareGPUFrameTime(HardwareGPUTime) && CVarGPUTimeFromTimestamps.GetValueOnAnyThread() == 0)
 	{
 		SET_CYCLE_COUNTER(STAT_RHI_GPUTotalTimeHW, HardwareGPUTime);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GGPUFrameTime = HardwareGPUTime;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		GRHIGPUFrameTimeHistory.PushFrameCycles(1.0 / FPlatformTime::GetSecondsPerCycle64(), HardwareGPUTime);
 	}
 	else
 	{
 		SET_CYCLE_COUNTER(STAT_RHI_GPUTotalTimeHW, 0);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GGPUFrameTime = FPlatformMath::TruncToInt(double(UnionBusyCycles) * Scale32);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		GRHIGPUFrameTimeHistory.PushFrameCycles(Frequency, UnionBusyCycles);
 	}
 
 	for (auto const& Current : TimingPerQueue)

@@ -1410,12 +1410,7 @@ FORCEINLINE void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport)
 	return GDynamicRHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport);
 }
 
-FORCEINLINE uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GGPUFrameTime;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
+RHI_API uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0);
 
 FORCEINLINE FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
 {

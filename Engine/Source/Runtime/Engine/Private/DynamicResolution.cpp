@@ -43,29 +43,6 @@ static TAutoConsoleVariable<int32> CVarUseGameThreadCriticalPath(
 	TEXT("Whether to use game thread critical path time when determining whether game is CPU bound."),
 	ECVF_RenderThreadSafe | ECVF_Default);
 
-static TAutoConsoleVariable<int32> CVarDynamicFrameTimeEnable(
-	TEXT("r.DynamicRes.DynamicFrameTime"), 0,
-	TEXT("Whether the r.DynamicRes.FrameTimeBudget should automatically increases when frame rate is bound by CPU."),
-	ECVF_RenderThreadSafe | ECVF_Default);
-
-static TAutoConsoleVariable<float> CVarDynamicFrameTimeErrorMarginPercent(
-	TEXT("r.DynamicRes.DynamicFrameTime.ErrorMarginPercent"), 10.0f,
-	TEXT("How much headroom should be left between CPU and GPU."),
-	ECVF_RenderThreadSafe | ECVF_Default);
-
-static TAutoConsoleVariable<int32> CVarDynamicFrameTimeTrack(
-	TEXT("r.DynamicRes.DynamicFrameTime.Track"), 1,
-	TEXT("What to track to control the budget\n")
-	TEXT(" 0: Frametime (but can create feedback loop when GPU bound and VSync);")
-	TEXT(" 1: Threads time (default);"),
-	ECVF_RenderThreadSafe | ECVF_Default);
-
-static TAutoConsoleVariable<float> CVarDynamicFrameTimeRoundUpToVsync(
-	TEXT("r.DynamicRes.DynamicFrameTime.RoundUpToVSyncError"), 10.f,
-	TEXT("Error to use to round up the dynamic frame time to vsync boundaries (default=10%)."),
-	ECVF_RenderThreadSafe | ECVF_Default);
-
-
 static TAutoConsoleVariable<float> CVarTargetedGPUHeadRoomPercentage(
 	TEXT("r.DynamicRes.TargetedGPUHeadRoomPercentage"),
 	10.0f,
@@ -130,7 +107,12 @@ static TAutoConsoleVariable<int32> CVarUpperBoundQuantization(
 	TEXT("Only recommended for use with the transient allocator (on supported platforms) with a large transient texture cache (e.g RHI.TransientAllocator.TextureCacheSize=512)"),
 	ECVF_RenderThreadSafe | ECVF_Default);
 
-
+static TAutoConsoleVariable<bool> CVarUseCPUTimeLogic(
+	TEXT("r.DynamicRes.UseCPUTimeLogic"),
+	false,
+	TEXT("When true, enables legacy logic that checks whether the engine is game or render thread bound, and if so, allows the GPU to consider more frame history.\n")
+	TEXT("When false, dynamic resolution is driven only from GPU time, and multiple over-budget GPU frames will cause a sooner drop in resolution."),
+	ECVF_RenderThreadSafe | ECVF_Default);
 
 DynamicRenderScaling::FHeuristicSettings GetPrimaryDynamicResolutionSettings()
 {
@@ -159,9 +141,6 @@ static float TimeStampQueryResultToMilliSeconds(uint64 TimestampResult)
 FDynamicResolutionHeuristicProxy::FDynamicResolutionHeuristicProxy()
 {
 	check(IsInGameThread());
-
-	FrameCounter = 0;
-
 	ResetInternal();
 }
 
@@ -173,7 +152,6 @@ FDynamicResolutionHeuristicProxy::~FDynamicResolutionHeuristicProxy()
 void FDynamicResolutionHeuristicProxy::Reset_RenderThread()
 {
 	check(IsInRenderingThread());
-
 	ResetInternal();
 }
 
@@ -187,8 +165,6 @@ void FDynamicResolutionHeuristicProxy::ResetInternal()
 	NumberOfFramesSinceScreenPercentageChange = 0;
 	CurrentFrameResolutionFractions.SetAll(1.0f);
 	CurrentFrameMaxResolutionFractions.SetAll(1.0f);
-	DynamicFrameTimeBudgetMs = 0.0f;
-	DynamicFrameTimeVSyncFactor = 0;
 
 	TemporalUpscalerMinResolutionFraction = ISceneViewFamilyScreenPercentage::kMinResolutionFraction;
 	TemporalUpscalerMaxResolutionFraction = ISceneViewFamilyScreenPercentage::kMaxResolutionFraction;
@@ -197,64 +173,44 @@ void FDynamicResolutionHeuristicProxy::ResetInternal()
 	IgnoreFrameRemainingCount = 1;
 }
 
-uint64 FDynamicResolutionHeuristicProxy::CreateNewPreviousFrameTimings_RenderThread(
-	float FrameTimeMs, float GameThreadTimeMs, float RenderThreadTimeMs, float RHIThreadTimeMs)
+void FDynamicResolutionHeuristicProxy::CreateNewPreviousFrameTimings_RenderThread(float GameThreadTimeMs, float RenderThreadTimeMs, float TotalFrameGPUBusyTimeMs)
 {
 	check(IsInRenderingThread());
+	check(TotalFrameGPUBusyTimeMs >= 0.0f);
 
 	// Early return if want to ignore frames.
 	if (IgnoreFrameRemainingCount > 0)
 	{
 		IgnoreFrameRemainingCount--;
-		return FDynamicResolutionHeuristicProxy::kInvalidEntryId;
+		return;
 	}
 
 	ResizeHistoryIfNeeded();
 
 	// Update history state.
+	int32 NewHistoryEntryIndex = (PreviousFrameIndex + 1) % History.Num();
+	FrameHistoryEntry& Entry = History[NewHistoryEntryIndex];
+	PreviousFrameIndex = NewHistoryEntryIndex;
+
+	Entry = FrameHistoryEntry();
+	Entry.ResolutionFractions = CurrentFrameResolutionFractions;
+	Entry.GameThreadTimeMs = GameThreadTimeMs;
+	Entry.RenderThreadTimeMs = RenderThreadTimeMs;
+	Entry.TotalFrameGPUBusyTimeMs = TotalFrameGPUBusyTimeMs;
+		
+	HistorySize = FMath::Min(HistorySize + 1, History.Num());
+
+	const DynamicRenderScaling::TMap<uint64>& LatestTimings = DynamicRenderScaling::GetLatestTimings();
+
+	Entry.BudgetTimingMs[GDynamicPrimaryResolutionFraction] = TotalFrameGPUBusyTimeMs;
+
+	for (const DynamicRenderScaling::FBudget* Budget : *DynamicRenderScaling::FBudget::GetGlobalList())
 	{
-		int32 NewHistoryEntryIndex = (PreviousFrameIndex + 1) % History.Num();
-		History[NewHistoryEntryIndex] = FrameHistoryEntry();
-		History[NewHistoryEntryIndex].ResolutionFractions = CurrentFrameResolutionFractions;
-		History[NewHistoryEntryIndex].FrameTimeMs = FrameTimeMs;
-		History[NewHistoryEntryIndex].GameThreadTimeMs = GameThreadTimeMs;
-		History[NewHistoryEntryIndex].RenderThreadTimeMs = RenderThreadTimeMs;
-		History[NewHistoryEntryIndex].RHIThreadTimeMs = RHIThreadTimeMs;
-		PreviousFrameIndex = NewHistoryEntryIndex;
-		HistorySize = FMath::Min(HistorySize + 1, History.Num());
-
-		for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
-		{
-			const DynamicRenderScaling::FBudget& Budget = **BudgetIt;
-			BudgetHistorySizes[Budget] = FMath::Min(BudgetHistorySizes[Budget] + 1, History.Num());
-		}
+		Entry.BudgetTimingMs[*Budget] = TimeStampQueryResultToMilliSeconds(LatestTimings[*Budget]);
+		BudgetHistorySizes[*Budget] = FMath::Min(BudgetHistorySizes[*Budget] + 1, History.Num());
 	}
-
-	return ++FrameCounter;
 }
 
-void FDynamicResolutionHeuristicProxy::CommitPreviousFrameGPUTimings_RenderThread(
-	uint64 HistoryFrameId,
-	float TotalFrameGPUBusyTimeMs,
-	const DynamicRenderScaling::TMap<float>& BudgetTimingMs)
-{
-	check(TotalFrameGPUBusyTimeMs >= 0.0f);
-
-	// Conveniently early return if invalid history frame id.
-	if (HistoryFrameId == FDynamicResolutionHeuristicProxy::kInvalidEntryId ||
-		HistoryFrameId <= (FrameCounter - HistorySize))
-	{
-		return;
-	}
-
-	int32 EntryId = (History.Num() + PreviousFrameIndex - int32(FrameCounter - HistoryFrameId)) % History.Num();
-
-	// Make sure not overwriting.
-	check(History[EntryId].TotalFrameGPUBusyTimeMs == -1.0f);
-
-	History[EntryId].TotalFrameGPUBusyTimeMs = TotalFrameGPUBusyTimeMs;
-	History[EntryId].BudgetTimingMs = BudgetTimingMs;
-}
 
 void FDynamicResolutionHeuristicProxy::RefreshCurrentFrameResolutionFraction_RenderThread()
 {
@@ -263,95 +219,7 @@ void FDynamicResolutionHeuristicProxy::RefreshCurrentFrameResolutionFraction_Ren
 	const int32 MaxConsecutiveOverBudgetGPUFrameCount = FMath::Max(CVarMaxConsecutiveOverBudgetGPUFrameCount.GetValueOnRenderThread(), 2);
 
 	const bool bCanChangeResolution = NumberOfFramesSinceScreenPercentageChange >= CVarFrameChangePeriod.GetValueOnRenderThread();
-
-	float MinGlobalFrameTime = 0.0f;
-	if (CVarDynamicFrameTimeEnable.GetValueOnRenderThread())
-	{
-		static const IConsoleVariable* VSyncCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
-		check(VSyncCVar);
-
-		const int32 FrameTimeTrack = CVarDynamicFrameTimeTrack.GetValueOnRenderThread();
-
-		// Find out the frame time that should be used.
-		TArray<float, TInlineAllocator<16>> SortedFrameTime;
-		SortedFrameTime.Reserve(History.Num());
-		for (int32 BrowsingFrameId = 0; BrowsingFrameId < History.Num(); BrowsingFrameId++)
-		{
-			const FrameHistoryEntry& FrameEntry = History[(History.Num() + PreviousFrameIndex - BrowsingFrameId) % History.Num()];
-			float FrameTimeMs = 0.0f;
-			if (FrameTimeTrack == 0)
-			{
-				FrameTimeMs = FrameEntry.FrameTimeMs;
-			}
-			else
-			{
-				FrameTimeMs = FMath::Max(FrameTimeMs, FrameEntry.GameThreadTimeMs);
-				FrameTimeMs = FMath::Max(FrameTimeMs, FrameEntry.RenderThreadTimeMs);
-				FrameTimeMs = FMath::Max(FrameTimeMs, FrameEntry.RHIThreadTimeMs);
-			}
-
-
-			// Ignores invalid frame time yet. 
-			if (FrameTimeMs < 0)
-			{
-				continue;
-			}
-
-			SortedFrameTime.Add(FrameTimeMs);
-		}
-
-		if (SortedFrameTime.Num() > 0)
-		{
-			SortedFrameTime.Sort([](const float& A, const float& B) {
-				return  A < B;
-			});
-			float MedianFrameTime = SortedFrameTime[SortedFrameTime.Num() / 2];
-
-			// When CPU bound and vsync is enabled, the GPU may end up underused due to vsync wait, so we can crank up the available GPU time a bit more.
-			const float RoundUpToVSyncError = CVarDynamicFrameTimeRoundUpToVsync.GetValueOnRenderThread();
-			if (RoundUpToVSyncError > 0.0f && VSyncCVar->GetInt())
-			{
-				const float VSyncFrameTime = 1000.0f / float(FPlatformMisc::GetMaxRefreshRate());
-				float VSyncRateChangeMultiplier = 1.0f + RoundUpToVSyncError / 100.f;
-
-				int32 CurrentVSyncFactor = FMath::CeilToInt(MedianFrameTime / VSyncFrameTime);
-
-				float PreviousSyncedFrameTime = DynamicFrameTimeVSyncFactor * VSyncFrameTime;
-
-				if (DynamicFrameTimeVSyncFactor == 0)
-				{
-					DynamicFrameTimeVSyncFactor = CurrentVSyncFactor;
-				}
-				else if (CurrentVSyncFactor > DynamicFrameTimeVSyncFactor)
-				{
-					if (MedianFrameTime > PreviousSyncedFrameTime * VSyncRateChangeMultiplier)
-					{
-						DynamicFrameTimeVSyncFactor = CurrentVSyncFactor;
-					}
-				}
-				else if (CurrentVSyncFactor < DynamicFrameTimeVSyncFactor)
-				{
-					if (MedianFrameTime < PreviousSyncedFrameTime / VSyncRateChangeMultiplier)
-					{
-						DynamicFrameTimeVSyncFactor = CurrentVSyncFactor;
-					}
-				}
-
-				MedianFrameTime = DynamicFrameTimeVSyncFactor * VSyncFrameTime;
-			}
-			else
-			{
-				DynamicFrameTimeVSyncFactor = 0;
-			}
-
-			const float MaxWithFrameFraction = (CVarDynamicFrameTimeErrorMarginPercent.GetValueOnRenderThread() / 100.0f);
-
-			float TargetFrameTime = MedianFrameTime * (1.0f - MaxWithFrameFraction);
-
-			DynamicFrameTimeBudgetMs = FMath::Lerp(TargetFrameTime, DynamicFrameTimeBudgetMs, FrameWeightExponent);
-			MinGlobalFrameTime = DynamicFrameTimeBudgetMs;
-		}
-	}
+	const bool bUseCPUTimeLogic = CVarUseCPUTimeLogic.GetValueOnRenderThread();
 
 	// New ResolutionFraction to use for this frame.
 	DynamicRenderScaling::TMap<float> NewFrameResolutionFractions = CurrentFrameResolutionFractions;
@@ -366,24 +234,13 @@ void FDynamicResolutionHeuristicProxy::RefreshCurrentFrameResolutionFraction_Ren
 
 		const int32 BudgetHistorySize = FMath::Min(HistorySize, BudgetHistorySizes[Budget]);
 
-		bool bEarlyReturn = BudgetHistorySize == 0;
-
-		float BudgetBudgetMs = BudgetSettings.BudgetMs;
-		if (Budget == GDynamicPrimaryResolutionFraction)
-		{
-			BudgetBudgetMs = FMath::Max(BudgetBudgetMs, MinGlobalFrameTime);
-		}
-		else if (!BudgetSettings.IsEnabled())
-		{
-			bEarlyReturn = true;
-		}
-
 		// Early returns if not enough data to work with.
-		if (bEarlyReturn)
+		if (BudgetHistorySize == 0 || (Budget != GDynamicPrimaryResolutionFraction && !BudgetSettings.IsEnabled()))
 		{
 			continue;
 		}
 
+		float BudgetBudgetMs = BudgetSettings.BudgetMs;
 		const float BudgetTargetMs = BudgetSettings.GetTargetedMs(BudgetBudgetMs);
 
 		float NewFrameResolutionFraction = 0.0f;
@@ -402,14 +259,13 @@ void FDynamicResolutionHeuristicProxy::RefreshCurrentFrameResolutionFraction_Ren
 
 		// Number of frame browsed.
 		int32 FrameCount = 0;
-		int32 BrowsingFrameId = 0;
-		for (; BrowsingFrameId < BudgetHistorySize && bCarryOnBrowsingFrameHistory; BrowsingFrameId++)
+		for (int32 BrowsingFrameId = 0; BrowsingFrameId < BudgetHistorySize && bCarryOnBrowsingFrameHistory; BrowsingFrameId++)
 		{
-			const FrameHistoryEntry& NextFrameEntry = GetPreviousFrameEntry(BrowsingFrameId - 1);
-			const FrameHistoryEntry& FrameEntry = GetPreviousFrameEntry(BrowsingFrameId + 0);
-			const FrameHistoryEntry& PreviousFrameEntry = GetPreviousFrameEntry(BrowsingFrameId + 1);
+			const FrameHistoryEntry& FrameEntry = GetPreviousFrameEntry(BrowsingFrameId);
 
-			const float TotalFrameGPUBusyTimeMs = Budget == GDynamicPrimaryResolutionFraction ? FrameEntry.TotalFrameGPUBusyTimeMs : FrameEntry.BudgetTimingMs[Budget];
+			const float TotalFrameGPUBusyTimeMs = Budget == GDynamicPrimaryResolutionFraction
+				? FrameEntry.TotalFrameGPUBusyTimeMs
+				: FrameEntry.BudgetTimingMs[Budget];
 
 			// Ignores frames that does not have any GPU timing yet. 
 			if (TotalFrameGPUBusyTimeMs < 0)
@@ -428,7 +284,7 @@ void FDynamicResolutionHeuristicProxy::RefreshCurrentFrameResolutionFraction_Ren
 			const bool bIsRenderThreadBound = FrameEntry.RenderThreadTimeMs > GDynamicPrimaryResolutionFraction.GetSettings().GetTargetedMs(GDynamicPrimaryResolutionFraction.GetSettings().BudgetMs);
 
 			// Whether the frame is CPU bound.
-			const bool bIsCPUBound = bIsGameThreadBound || bIsRenderThreadBound;
+			const bool bIsCPUBound = bUseCPUTimeLogic && (bIsGameThreadBound || bIsRenderThreadBound);
 
 			// Whether GPU is over budget, when not CPU bound.
 			const bool bHasOverBudgetGPU = !bIsCPUBound && TotalFrameGPUBusyTimeMs > BudgetBudgetMs;
@@ -465,9 +321,7 @@ void FDynamicResolutionHeuristicProxy::RefreshCurrentFrameResolutionFraction_Ren
 				// TODO: If we have RHI guarantee of frame timing association, we could make an estimation of B
 				// At resolution change that happen every N frames, amortized over time and scaled down as the
 				// standard variation of the GPU timing over non resolution changing frames increases.
-				SuggestedResolutionFraction = (
-					BudgetSettings.EstimateResolutionFactor(BudgetTargetMs, TotalFrameGPUBusyTimeMs)
-					* FrameEntry.ResolutionFractions[Budget]);
+				SuggestedResolutionFraction = BudgetSettings.EstimateResolutionFactor(BudgetTargetMs, TotalFrameGPUBusyTimeMs) * FrameEntry.ResolutionFractions[Budget];
 			}
 
 			NewFrameResolutionFraction += SuggestedResolutionFraction * Weight;
@@ -713,7 +567,7 @@ public:
 		Heuristic.Reset_RenderThread();
 	}
 
-	void BeginFrame(FRHICommandList& RHICmdList, float PrevFrameTimeMs, float PrevGameThreadTimeMs)
+	void BeginFrame(float PrevGameThreadTimeMs)
 	{
 		check(IsInRenderingThread());
 		ensure(GRHISupportsFrameCyclesBubblesRemoval);
@@ -734,36 +588,18 @@ public:
 			DynamicRenderScaling::BeginFrame(bIsBudgetEnabled);
 		}
 
-		// Query render thread time Ms.
 		float PrevRenderThreadTimeMs = FPlatformTime::ToMilliseconds(GRenderThreadTime);
-		float PrevRHIThreadTimeMs    = FPlatformTime::ToMilliseconds(GRHIThreadTime);
-		float PrevFrameGPUTimeMs     = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
 
-		uint64 HistoryEntryId = Heuristic.CreateNewPreviousFrameTimings_RenderThread(
-			PrevFrameTimeMs,
-			PrevGameThreadTimeMs,
-			PrevRenderThreadTimeMs,
-			PrevRHIThreadTimeMs
-		);
-
-		const DynamicRenderScaling::TMap<uint64>& LatestTimings = DynamicRenderScaling::GetLatestTimings();
-
-		DynamicRenderScaling::TMap<float> BudgetTimingMs;
-		for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
+		uint64 GPUFrameTimeCycles64;
+		while (GPUFrameTimeState.PopFrameCycles(GPUFrameTimeCycles64) != FRHIGPUFrameTimeHistory::EResult::Empty)
 		{
-			const DynamicRenderScaling::FBudget& Budget = **BudgetIt;
-			BudgetTimingMs[Budget] = TimeStampQueryResultToMilliSeconds(LatestTimings[Budget]);
+			float PrevFrameGPUTimeMs = FPlatformTime::ToMilliseconds64(GPUFrameTimeCycles64);
+			Heuristic.CreateNewPreviousFrameTimings_RenderThread(PrevGameThreadTimeMs, PrevRenderThreadTimeMs, PrevFrameGPUTimeMs);
+			Heuristic.RefreshCurrentFrameResolutionFraction_RenderThread();
 		}
-		BudgetTimingMs[GDynamicPrimaryResolutionFraction] = PrevFrameGPUTimeMs;
-
-		Heuristic.CommitPreviousFrameGPUTimings_RenderThread(HistoryEntryId,
-			/* TotalFrameGPUBusyTimeMs = */ PrevFrameGPUTimeMs,
-			/* BudgetTimingMs = */ BudgetTimingMs);
-
-		Heuristic.RefreshCurrentFrameResolutionFraction_RenderThread();
 	}
 
-	void ProcessEvent(FRHICommandList& RHICmdList, EDynamicResolutionStateEvent Event)
+	void ProcessEvent(EDynamicResolutionStateEvent Event)
 	{
 		check(IsInRenderingThread());
 
@@ -781,6 +617,8 @@ public:
 
 	// Heuristic's proxy.
 	FDynamicResolutionHeuristicProxy Heuristic;
+
+	FRHIGPUFrameTimeHistory::FState GPUFrameTimeState;
 };
 
 
@@ -858,13 +696,12 @@ public:
 		check(IsInGameThread());
 
 		// Deletes the proxy on the rendering thread to make sure we don't delete before a recommand using it has finished.
-		FDefaultDynamicResolutionStateProxy* P = Proxy;
 		ENQUEUE_RENDER_COMMAND(DeleteDynamicResolutionProxy)(
-			[P](class FRHICommandList&)
-			{
-				P->Finalize();
-				delete P;
-			});
+			[P = Proxy](class FRHICommandList&)
+		{
+			P->Finalize();
+			delete P;
+		});
 	}
 
 
@@ -884,12 +721,12 @@ public:
 	virtual void ResetHistory() override
 	{
 		check(IsInGameThread());
-		FDefaultDynamicResolutionStateProxy* P = Proxy;
+
 		ENQUEUE_RENDER_COMMAND(DynamicResolutionResetHistory)(
-			[P](class FRHICommandList&)
-			{
-				P->Reset();
-			});
+			[P = Proxy](class FRHICommandList&)
+		{
+			P->Reset();
+		});
 
 	}
 
@@ -946,8 +783,6 @@ public:
 
 		if (Event == EDynamicResolutionStateEvent::BeginFrame)
 		{
-			// Query game thread time in milliseconds.
-			float PrevFrameTimeMs = (FApp::GetCurrentTime() - FApp::GetLastTime()) * 1000.0f;
 			float PrevGameThreadTimeMs = FPlatformTime::ToMilliseconds(GGameThreadTime);
 
 			if (CVarUseGameThreadCriticalPath.GetValueOnAnyThread())
@@ -955,21 +790,19 @@ public:
 				PrevGameThreadTimeMs = FPlatformTime::ToMilliseconds(GGameThreadTimeCriticalPath);
 			}
 
-			FDefaultDynamicResolutionStateProxy* P = Proxy;
 			ENQUEUE_RENDER_COMMAND(DynamicResolutionBeginFrame)(
-				[PrevFrameTimeMs, PrevGameThreadTimeMs, P](class FRHICommandList& RHICmdList)
+				[P = Proxy, PrevGameThreadTimeMs](FRHICommandList&)
 			{
-				P->BeginFrame(RHICmdList, PrevFrameTimeMs, PrevGameThreadTimeMs);
+				P->BeginFrame(PrevGameThreadTimeMs);
 			});
 		}
 		else
 		{
 			// Forward event to render thread.
-			FDefaultDynamicResolutionStateProxy* P = Proxy;
 			ENQUEUE_RENDER_COMMAND(DynamicResolutionBeginFrame)(
-				[P, Event](class FRHICommandList& RHICmdList)
+				[P = Proxy, Event](FRHICommandList&)
 			{
-				P->ProcessEvent(RHICmdList, Event);
+				P->ProcessEvent(Event);
 			});
 
 			if (Event == EDynamicResolutionStateEvent::EndFrame)

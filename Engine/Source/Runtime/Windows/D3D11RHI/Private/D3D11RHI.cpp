@@ -407,15 +407,11 @@ void FD3DGPUProfiler::EndFrame()
 	{
 		uint64 GPUTiming = FrameTiming.GetTiming();
 		uint64 GPUFreq = FrameTiming.GetTimingFrequency();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GGPUFrameTime = FMath::TruncToInt( double(GPUTiming) / double(GPUFreq) / FPlatformTime::GetSecondsPerCycle() );
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		GRHIGPUFrameTimeHistory.PushFrameCycles(GPUFreq, GPUTiming);
 	}
 	else
 	{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GGPUFrameTime = 0;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		GRHIGPUFrameTimeHistory.PushFrameCycles(1, 0);
 	}
 
 	// if we have a frame open, close it now.

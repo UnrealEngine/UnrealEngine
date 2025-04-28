@@ -15,6 +15,7 @@
 
 #include "Containers/AnsiString.h"
 #include "Containers/SpscQueue.h"
+#include "Containers/StaticArray.h"
 
 #if RHI_NEW_GPU_PROFILER
 
@@ -910,3 +911,55 @@ struct FGPUProfiler
 };
 
 #endif
+
+//
+// Type used to pipe GPU frame timings from the end-of-pipe / RHI threads up to the game / render threads.
+// Stores a history of GPU frame timings, which can be retrieved by engine code via:
+//
+//       static FRHIGPUFrameTimeHistory::FState GPUFrameTimeState;
+//       uint64 GPUFrameTimeCycles64;
+//       while (GPUFrameTimeState.PopFrameCycles(GPUFrameTimeCycles64) != FRHIGPUFrameTimeHistory::EResult::Empty)
+//       {
+//           ...
+//       }
+//
+class FRHIGPUFrameTimeHistory
+{
+public:
+	enum class EResult
+	{
+		// The next frame timing has been retrieved
+		Ok,
+
+		// The next frame timing has been retrieved, but the client has also missed some frames.
+		Disjoint,
+
+		// No new frame timing data available.
+		Empty
+	};
+
+	class FState
+	{
+		friend FRHIGPUFrameTimeHistory;
+		uint64 NextIndex = 0;
+	public:
+		RHI_API EResult PopFrameCycles(uint64& OutCycles64);
+	};
+
+private:
+	// Total number of GPU frame timings to store
+	static constexpr uint32 MaxLength = 16;
+
+	uint64 NextIndex = 0;
+	TStaticArray<uint64, MaxLength> History { InPlace, 0 };
+
+	FCriticalSection CS;
+
+	EResult PopFrameCycles(FState& State, uint64& OutCycles64);
+
+public:
+	// Called by platform RHIs to submit new GPU timing data
+	RHI_API void PushFrameCycles(double GPUFrequency, uint64 GPUCycles);
+};
+
+extern RHI_API FRHIGPUFrameTimeHistory GRHIGPUFrameTimeHistory;

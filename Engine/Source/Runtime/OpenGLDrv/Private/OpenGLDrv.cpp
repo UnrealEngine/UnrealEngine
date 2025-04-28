@@ -61,11 +61,6 @@ void FOpenGLDynamicRHI::RHISetExternalGPUTime(uint64 InExternalGPUTime)
 #if RHI_NEW_GPU_PROFILER
 	Profiler.ExternalGPUTime = InExternalGPUTime;
 #else
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GGPUFrameTime = InExternalGPUTime;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	GPUProfilingData->ExternalGPUTime = InExternalGPUTime;
 #endif
 }
@@ -329,36 +324,37 @@ void FOpenGLGPUProfiler::EndFrame()
 	{
 		uint64 GPUTiming = FrameTiming.GetTiming();
 		uint64 GPUFreq = FrameTiming.GetTimingFrequency();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GGPUFrameTime = FMath::TruncToInt( double(GPUTiming) / double(GPUFreq) / FPlatformTime::GetSecondsPerCycle() );
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		GRHIGPUFrameTimeHistory.PushFrameCycles(GPUFreq, GPUTiming);
 	}
 	else if (FOpenGLDisjointTimeStampQuery::IsSupported())
 	{
-		static uint32 GLastGPUFrameTime = 0;
+		static uint64 GLastGPUTiming = 0;
+		static uint64 GLastGPUFreq = 0;
+
 		uint64 GPUTiming = 0;
 		uint64 GPUFreq = FOpenGLDisjointTimeStampQuery::GetTimingFrequency();
 		int OldestQueryIndex = (CurrentGPUFrameQueryIndex + 1) % MAX_GPUFRAMEQUERIES;
-		if ( DisjointGPUFrameTimeQuery[OldestQueryIndex].IsResultValid() && DisjointGPUFrameTimeQuery[OldestQueryIndex].GetResult(&GPUTiming) )
+		if (DisjointGPUFrameTimeQuery[OldestQueryIndex].IsResultValid() && DisjointGPUFrameTimeQuery[OldestQueryIndex].GetResult(&GPUTiming))
 		{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			GGPUFrameTime = FMath::TruncToInt( double(GPUTiming) / double(GPUFreq) / FPlatformTime::GetSecondsPerCycle() );
-			GLastGPUFrameTime = GGPUFrameTime;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			GRHIGPUFrameTimeHistory.PushFrameCycles(GPUFreq, GPUTiming);
+
+			GLastGPUTiming = GPUTiming;
+			GLastGPUFreq = GPUFreq;
+		}
+		else if (GLastGPUFreq > 0)
+		{
+			// Keep the timing of the last frame if the query was disjoint (e.g. GPU frequency changed and the result is undefined)
+			GRHIGPUFrameTimeHistory.PushFrameCycles(GLastGPUFreq, GLastGPUTiming);
 		}
 		else
 		{
-			// Keep the timing of the last frame if the query was disjoint (e.g. GPU frequency changed and the result is undefined)
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			GGPUFrameTime = GLastGPUFrameTime;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			// No valid timing data
+			GRHIGPUFrameTimeHistory.PushFrameCycles(1, 0);
 		}
 	}
 	else
 	{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GGPUFrameTime = ExternalGPUTime;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		GRHIGPUFrameTimeHistory.PushFrameCycles(1.0 / FPlatformTime::GetSecondsPerCycle64(), ExternalGPUTime);
 	}
 
 	// if we have a frame open, close it now.

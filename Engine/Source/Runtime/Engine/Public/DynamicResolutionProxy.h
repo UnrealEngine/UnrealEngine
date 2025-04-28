@@ -11,26 +11,14 @@
 class FDynamicResolutionHeuristicProxy
 {
 public:
-	static constexpr uint64 kInvalidEntryId = ~uint64(0);
-
 	ENGINE_API FDynamicResolutionHeuristicProxy();
 	ENGINE_API ~FDynamicResolutionHeuristicProxy();
 
 	/** Resets the proxy. */
 	ENGINE_API void Reset_RenderThread();
 
-	/** Create a new previous frame and feeds its timings and returns history's unique id. */
-	ENGINE_API uint64 CreateNewPreviousFrameTimings_RenderThread(float FrameTime, float GameThreadTimeMs, float RenderThreadTimeMs, float RHIThreadTime);
-	FORCEINLINE uint64 CreateNewPreviousFrameTimings_RenderThread(float GameThreadTimeMs, float RenderThreadTimeMs)
-	{
-		return CreateNewPreviousFrameTimings_RenderThread(/* FrameTime = */ 0.0f, GameThreadTimeMs, RenderThreadTimeMs, /* RHIThreadTime = */ 0.0f);
-	}
-
-	/** Commit GPU busy times */
-	ENGINE_API void CommitPreviousFrameGPUTimings_RenderThread(
-		uint64 HistoryFrameId,
-		float TotalFrameGPUBusyTimeMs,
-		const DynamicRenderScaling::TMap<float>& BudgetTimingMs);
+	/** Create a new previous frame and feeds its timings. */
+	void CreateNewPreviousFrameTimings_RenderThread(float GameThreadTimeMs, float RenderThreadTimeMs, float TotalFrameGPUBusyTimeMs);
 
 	/** Refresh resolution fraction's from history. */
 	ENGINE_API void RefreshCurrentFrameResolutionFraction_RenderThread();
@@ -61,11 +49,8 @@ public:
 private:
 	struct FrameHistoryEntry
 	{
-		// Thread timings in milliseconds.
-		float FrameTimeMs = -1.0f;
 		float GameThreadTimeMs = -1.0f;
 		float RenderThreadTimeMs = -1.0f;
-		float RHIThreadTimeMs = -1.0f;
 
 		// Total GPU busy time for the entire frame in milliseconds.
 		float TotalFrameGPUBusyTimeMs = -1.0f;
@@ -76,14 +61,14 @@ private:
 		// The resolution fraction the frame was rendered with.
 		DynamicRenderScaling::TMap<float> ResolutionFractions;
 
-		inline FrameHistoryEntry()
+		FrameHistoryEntry()
 		{
 			ResolutionFractions.SetAll(1.0f);
 			BudgetTimingMs.SetAll(-1.0f);
 		}
 
 		// Returns whether GPU timings have landed.
-		inline bool HasGPUTimings() const
+		bool HasGPUTimings() const
 		{
 			return TotalFrameGPUBusyTimeMs >= 0.0f;
 		}
@@ -94,12 +79,6 @@ private:
 	TArray<FrameHistoryEntry> History;
 	int32 PreviousFrameIndex;
 	int32 HistorySize;
-
-	// Exponential average of the CPU frame time.
-	float DynamicFrameTimeBudgetMs;
-
-	// Multiple of the VSync used.
-	int32 DynamicFrameTimeVSyncFactor = 0.0f;
 
 	// Counts the number of frame since the last screen percentage change.
 	int32 NumberOfFramesSinceScreenPercentageChange;
@@ -112,14 +91,11 @@ private:
 	DynamicRenderScaling::TMap<float> CurrentFrameMaxResolutionFractions;
 	DynamicRenderScaling::TMap<int32> BudgetHistorySizes;
 
-	// Frame counter to allocate unique ID for CommitPreviousFrameGPUTimings_RenderThread().
-	uint64 FrameCounter;
-
 	// Minimum and maximum resolution fractions supported by the main view family's third-party temporal upscaler.
 	float TemporalUpscalerMinResolutionFraction;
 	float TemporalUpscalerMaxResolutionFraction;
 
-	inline const FrameHistoryEntry& GetPreviousFrameEntry(int32 BrowsingFrameId) const
+	const FrameHistoryEntry& GetPreviousFrameEntry(int32 BrowsingFrameId) const
 	{
 		if (BrowsingFrameId < 0 || BrowsingFrameId >= HistorySize)
 		{
@@ -139,4 +115,3 @@ private:
 
 	ENGINE_API void ResizeHistoryIfNeeded();
 };
-
