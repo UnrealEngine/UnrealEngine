@@ -857,6 +857,11 @@ void SMediaImageViewerOverlay::CopyColor()
 
 bool SMediaImageViewerOverlay::CanAddToLibrary() const
 {
+	if (!CachedItem.IsValid())
+	{
+		return false;
+	}
+
 	TSharedRef<FMediaViewerLibrary> Library = Delegates->GetLibrary.Execute();
 
 	return !Library->FindItemByValue(CachedItem->GetItemType(), CachedItem->GetStringValue()).IsValid();
@@ -864,6 +869,11 @@ bool SMediaImageViewerOverlay::CanAddToLibrary() const
 
 void SMediaImageViewerOverlay::AddToLibrary()
 {
+	if (!CachedItem.IsValid())
+	{
+		return;
+	}
+
 	TSharedRef<FMediaViewerLibrary> Library = Delegates->GetLibrary.Execute();
 
 	Library->AddItemToGroup(CachedItem.ToSharedRef());
