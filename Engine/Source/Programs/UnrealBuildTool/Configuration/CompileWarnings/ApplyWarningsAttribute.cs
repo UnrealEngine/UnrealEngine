@@ -7,20 +7,20 @@ using EpicGames.Core;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// 
+	/// Denotes the position of a resolved compile warnings argument relative to other warnings.
 	/// </summary>
 	public enum ArgPosition
 	{
 		/// <summary>
-		/// 
+		/// At the beginning of the argument list.
 		/// </summary>
 		Beginning,
 		/// <summary>
-		/// 
+		/// In the middle of the argument list.
 		/// </summary>
 		Middle,
 		/// <summary>
-		/// 
+		/// At the end of the argument list.
 		/// </summary>
 		End
 	}
