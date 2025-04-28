@@ -317,7 +317,7 @@ FTimecode FApp::GetTimecode()
 {
 	if (CurrentFrameTime.IsSet())
 	{
-		return FTimecode::FromFrameNumber(CurrentFrameTime->Time.GetFrame(), CurrentFrameTime->Rate);
+		return CurrentFrameTime->ToTimecode();
 	}
 	return FTimecode();
 }

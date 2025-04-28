@@ -15,14 +15,12 @@ FQualifiedFrameTime UTimecodeProvider::GetDelayedQualifiedFrameTime() const
 
 FTimecode UTimecodeProvider::GetTimecode() const
 {
-	const FQualifiedFrameTime NewFrameTime = GetQualifiedFrameTime();
-	return FTimecode::FromFrameNumber(NewFrameTime.Time.GetFrame(), NewFrameTime.Rate);
+	return GetQualifiedFrameTime().ToTimecode();
 }
 
 
 FTimecode UTimecodeProvider::GetDelayedTimecode() const
 {
-	const FQualifiedFrameTime NewFrameTime = GetDelayedQualifiedFrameTime();
-	return FTimecode::FromFrameNumber(NewFrameTime.Time.GetFrame(), NewFrameTime.Rate);
+	return GetDelayedQualifiedFrameTime().ToTimecode();
 }
 
