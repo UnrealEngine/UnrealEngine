@@ -193,7 +193,7 @@ void UMetaHumanCharacterEditorMeshEditingTool::OnTick(float InDeltaTime)
 		BeginDragMoveDelta += PendingMoveDelta;
 
 		// Translate the manipulator and Update the Face Mesh
-		const TArray<FVector3f> ManipulatorPositions = TranslateManipulator(SelectedManipulator, PendingMoveDelta);
+		const TArray<FVector3f> ManipulatorPositions = TranslateManipulator(SelectedManipulator, BeginDragMoveDelta * MeshEditingToolProperties->Speed);
 
 		UpdateManipulatorPositions(ManipulatorPositions);
 
@@ -359,6 +359,28 @@ void UMetaHumanCharacterEditorMeshEditingTool::WithSceneView(TFunction<void(FSce
 	InCallback(View);
 }
 
+bool UMetaHumanCharacterEditorMeshEditingTool::IsManipulatorOccluded(const FRay& InRay) const
+{
+	if (SelectedManipulator == INDEX_NONE)
+	{
+		return true;
+	}
+	// check if mesh is occluding the selected manipulator 
+	FVector HitVertex;
+	FVector HitNormal;
+	int32 HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectFaceVertex(MetaHumanCharacter, InRay, HitVertex, HitNormal);
+	if (HitVertexID >= 0)
+	{
+		FVector3f ManipulatorPosition = GetManipulatorPositions()[SelectedManipulator];
+		float Threshold = 1.0f;
+		if ((HitVertex - InRay.Origin).Length() + Threshold < (FVector(ManipulatorPosition.X, ManipulatorPosition.Y, ManipulatorPosition.Z) - InRay.Origin).Length())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 // -----------------------------------------------------
 // Mesh blend tool implementation ----------------------
 // -----------------------------------------------------
@@ -401,18 +423,10 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
 	}
 
 	// check if mesh is occluding the selected manipulator 
-	FVector HitVertex;
-	FVector HitNormal;
-	int32 HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectFaceVertex(MetaHumanCharacter, LastWorldRay, HitVertex, HitNormal);
-	if (HitVertexID >= 0)
+	if (IsManipulatorOccluded(InRay))
 	{
-		FVector3f ManipulatorPosition = GetManipulatorPositions()[SelectedManipulator];
-		float Threshold = 1.0f;
-		if ((HitVertex - InRay.Origin).Length() + Threshold < (FVector(ManipulatorPosition.X, ManipulatorPosition.Y, ManipulatorPosition.Z) - InRay.Origin).Length())
-		{
-			SelectedManipulator = INDEX_NONE;
-			return;
-		}
+		SelectedManipulator = INDEX_NONE;
+		return;
 	}
 
 	// Spawn preset widget components.

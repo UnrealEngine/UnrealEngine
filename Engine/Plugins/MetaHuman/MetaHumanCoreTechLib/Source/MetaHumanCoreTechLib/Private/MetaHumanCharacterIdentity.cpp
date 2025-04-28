@@ -620,26 +620,63 @@ void FMetaHumanCharacterIdentity::FState::BlendPresets(int32 InGizmoIndex, const
 	}
 }
 
-void FMetaHumanCharacterIdentity::FState::TranslateGizmo(int32 InGizmoIndex, const FVector3f& InDelta, bool bInSymmetric)
+void FMetaHumanCharacterIdentity::FState::SetGizmoPosition(int32 InGizmoIndex, const FVector3f& InPosition, bool bInSymmetric, bool bInEnforceBounds)
 {
 	check(Impl->MHCState);
-
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	Eigen::Vector3f Position;
 	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
 	{
-		float DeltaInDNACoord[3] = { InDelta.X, InDelta.Z, InDelta.Y };
-		ensure(NewMHCState->TranslateGizmo(static_cast<int>(InGizmoIndex), DeltaInDNACoord, bInSymmetric));
+		Position = Eigen::Vector3f{ InPosition[0], InPosition[2], InPosition[1] };
 	}
 	else
 	{
-		float DeltaInDNACoord[3] = { InDelta.X, -InDelta.Y, InDelta.Z };
-		ensure(NewMHCState->TranslateGizmo(static_cast<int>(InGizmoIndex), DeltaInDNACoord, bInSymmetric));
+		Position = Eigen::Vector3f{ InPosition[0], -InPosition[1], InPosition[2] };
 	}
+	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::GizmoPositionOptions Options;
+	Options.bEnforceBounds = bInEnforceBounds;
+	Options.bSymmetric = bInSymmetric;
 
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	NewMHCState->SetGizmoPosition(InGizmoIndex, Position.data(), Options);
 	Impl->MHCState = NewMHCState;
 	Impl->CachedEvaluatedState.Reset();
+	
 }
 
+void FMetaHumanCharacterIdentity::FState::GetGizmoPosition(int32 InGizmoIndex, FVector3f& OutPosition) const
+{
+	check(Impl->MHCState);
+	Eigen::Vector3f Position;
+	Impl->MHCState->GetGizmoPosition(InGizmoIndex, Position.data());
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		OutPosition = FVector3f{ Position[0], Position[2], Position[1] };
+	}
+	else
+	{
+		OutPosition = FVector3f{ Position[0], -Position[1], Position[2] };
+	}
+}
+
+void FMetaHumanCharacterIdentity::FState::GetGizmoPositionBounds(int32 InGizmoIndex, FVector3f& OutMinPosition, FVector3f& OutMaxPosition, float InBBoxReduction, bool bInExpandToCurrent) const\
+{
+	check(Impl->MHCState);
+	Eigen::Vector3f MinPosition;
+	Eigen::Vector3f MaxPosition;
+	Impl->MHCState->GetGizmoPositionBounds(InGizmoIndex, MinPosition.data(), MaxPosition.data(), InBBoxReduction, bInExpandToCurrent);
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		OutMinPosition = FVector3f{ MinPosition[0], MinPosition[2], MinPosition[1] };
+		OutMaxPosition = FVector3f{ MaxPosition[0], MaxPosition[2], MaxPosition[1] };
+	}
+	else
+	{
+		OutMinPosition = FVector3f{ MinPosition[0], -MaxPosition[1], MinPosition[2] };
+		OutMaxPosition = FVector3f{ MaxPosition[0], -MinPosition[1], MaxPosition[2] };
+	}
+}
+
+/*
 void FMetaHumanCharacterIdentity::FState::RotateGizmo(int32 InGizmoIndex, const FVector3f& InDelta, bool bInSymmetric)
 {
 	check(Impl->MHCState);
@@ -661,12 +698,72 @@ void FMetaHumanCharacterIdentity::FState::RotateGizmo(int32 InGizmoIndex, const 
 	Impl->MHCState = NewMHCState;
 	Impl->CachedEvaluatedState.Reset();
 }
+*/
 
-void FMetaHumanCharacterIdentity::FState::SetGizmoScale(int32 InGizmoIndex, float InScale, bool bInSymmetric)
+void FMetaHumanCharacterIdentity::FState::SetGizmoRotation(int32 InGizmoIndex, const FVector3f& InRotation, bool bInSymmetric, bool bInEnforceBounds)
+{
+	check(Impl->MHCState);
+	Eigen::Vector3f Rotation;
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		Rotation = Eigen::Vector3f{ InRotation[0], -InRotation[2], InRotation[1] };
+	}
+	else
+	{
+		Rotation = Eigen::Vector3f{ InRotation[0], -InRotation[1], InRotation[2] };
+	}
+	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::GizmoRotationOptions Options;
+	Options.bEnforceBounds = bInEnforceBounds;
+	Options.bSymmetric = bInSymmetric;
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	NewMHCState->SetGizmoRotation(InGizmoIndex, Rotation.data(), Options);
+	Impl->MHCState = NewMHCState;
+	Impl->CachedEvaluatedState.Reset();
+
+}
+
+void FMetaHumanCharacterIdentity::FState::GetGizmoRotation(int32 InGizmoIndex, FVector3f& OutRotation) const
+{
+	check(Impl->MHCState);
+	Eigen::Vector3f Rotation;
+	Impl->MHCState->GetGizmoRotation(InGizmoIndex, Rotation.data());
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		OutRotation = FVector3f{ Rotation[0], Rotation[2], -Rotation[1] };
+	}
+	else
+	{
+		OutRotation = FVector3f{ Rotation[0], -Rotation[1], Rotation[2] };
+	}
+}
+
+void FMetaHumanCharacterIdentity::FState::GetGizmoRotationBounds(int32 InGizmoIndex, FVector3f& OutMinRotation, FVector3f& OutMaxRotation, bool bInExpandToCurrent) const\
+{
+	check(Impl->MHCState);
+	Eigen::Vector3f MinRotation;
+	Eigen::Vector3f MaxRotation;
+	Impl->MHCState->GetGizmoRotationBounds(InGizmoIndex, MinRotation.data(), MaxRotation.data(), bInExpandToCurrent);
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		OutMinRotation = FVector3f{ MinRotation[0], MinRotation[2], -MaxRotation[1] };
+		OutMaxRotation = FVector3f{ MaxRotation[0], MaxRotation[2], -MinRotation[1] };
+	}
+	else
+	{
+		OutMinRotation = FVector3f{ MinRotation[0], -MaxRotation[1], MinRotation[2] };
+		OutMaxRotation = FVector3f{ MaxRotation[0], -MinRotation[1], MaxRotation[2] };
+	}
+}
+
+void FMetaHumanCharacterIdentity::FState::SetGizmoScale(int32 InGizmoIndex, float InScale, bool bInSymmetric, bool bInEnforceBounds)
 {
 	check(Impl->MHCState);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
-	ensure(NewMHCState->SetGizmoScale(static_cast<int>(InGizmoIndex), InScale, bInSymmetric));
+	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::GizmoScalingOptions Options;
+	Options.bSymmetric = bInSymmetric;
+	Options.bEnforceBounds = bInEnforceBounds;
+	ensure(NewMHCState->SetGizmoScale(static_cast<int>(InGizmoIndex), InScale, Options));
 	Impl->MHCState = NewMHCState;
 	Impl->CachedEvaluatedState.Reset();
 }
@@ -675,6 +772,12 @@ void FMetaHumanCharacterIdentity::FState::GetGizmoScale(int32 InGizmoIndex, floa
 {
 	check(Impl->MHCState);
 	ensure(Impl->MHCState->GetGizmoScale(static_cast<int>(InGizmoIndex), OutScale));
+}
+
+void FMetaHumanCharacterIdentity::FState::GetGizmoScaleBounds(int32 InGizmoIndex, float& OutMinScale, float& OutMaxScale, bool bInExpandToCurrent) const
+{
+	check(Impl->MHCState);
+	ensure(Impl->MHCState->GetGizmoScaleBounds(static_cast<int>(InGizmoIndex), OutMinScale, OutMaxScale, bInExpandToCurrent));
 }
 
 void FMetaHumanCharacterIdentity::FState::TranslateLandmark(int32 InLandmarkIndex, const FVector3f& InDelta, bool bInSymmetric)

@@ -45,7 +45,7 @@ public:
 	float Size = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Manipulators", meta = (UIMin = "0.01", UIMax = "1", ClampMin = "0.01", ClampMax = "1"))
-	float Speed = 1.0f;
+	float Speed = 0.2f;
 
 	UPROPERTY(EditAnywhere, Category = "Manipulators")
 	bool bHideWhileDragging = true;
@@ -86,7 +86,7 @@ protected:
 	virtual class UStaticMesh* GetManipulatorMesh() const PURE_VIRTUAL(UMetaHumanCharacterEditorMeshEditingTool::GetManipulatorMesh, return {};);
 	virtual class UMaterialInterface* GetManipulatorMaterial() const PURE_VIRTUAL(UMetaHumanCharacterEditorMeshEditingTool::GetManipulatorMaterial, return {};);
 	virtual float GetManipulatorScale() const PURE_VIRTUAL(UMetaHumanCharacterEditorMeshEditingTool::GetManipulatorScale, return 0.0f;)
-	virtual TArray<FVector3f> GetManipulatorPositions() PURE_VIRTUAL(UMetaHumanCharacterEditorMeshEditingTool::GetManipulatorPositions, return TArray<FVector3f>(););
+	virtual TArray<FVector3f> GetManipulatorPositions() const  PURE_VIRTUAL(UMetaHumanCharacterEditorMeshEditingTool::GetManipulatorPositions, return TArray<FVector3f>(););
 	virtual TArray<FVector3f> TranslateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta)
 		PURE_VIRTUAL(UMetaHumanCharacterEditorFaceEditingTool::TranslateManipulator, return TArray<FVector3f>(););
 	virtual void InitStateChangeTransactor() PURE_VIRTUAL(UMetaHumanCharacterEditorMeshEditingTool::InitStateChangeTransactor,);
@@ -114,6 +114,11 @@ protected:
 	 * in the scoped of the given callback function
 	 */
 	void WithSceneView(TFunction<void(class FSceneView*)> InCallback) const;
+
+	/**
+	 * Checks if the manipulator is occluded by the mesh in ray direction
+	 */
+	bool IsManipulatorOccluded(const FRay& InRay) const;
 
 protected:
 	// Reference to the MetaHumanCharacter being edited

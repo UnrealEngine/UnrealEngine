@@ -265,10 +265,16 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 
 								bResult &= CheckNumVertices(State, ExpectedNumVertices);
 								
-								State->TranslateGizmo(1 /*gizmo index*/, {1.0f, 1.0f, 11.0f}, /*bInSymmetric*/ true); // delta translation
+								FVector3f GizmoPosition;
+								State->GetGizmoPosition(1, GizmoPosition);
+								GizmoPosition += FVector3f{ 1.0f, 1.0f, 11.0f };
+								State->SetGizmoPosition(1 /*gizmo index*/, GizmoPosition, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta translation
 								bResult &= CheckNumVertices(State, ExpectedNumVertices);
 								
-								State->RotateGizmo(2 /*gizmo index*/, { 5.0f, -10.0f, 0.0f }, /*bInSymmetric*/ true); // delta eulers
+								FVector3f GizmoRotation;
+								State->GetGizmoRotation(2, GizmoRotation);
+								GizmoRotation += FVector3f{ 5.0f, -10.0f, 0.0f };
+								State->SetGizmoRotation(2 /*gizmo index*/, GizmoRotation, /*bInSymmetric*/ true, /*bInEnforceBounds*/ true); // delta eulers
 								bResult &= CheckNumVertices(State, ExpectedNumVertices);
 								
 								State->TranslateLandmark(10 /*landmark index*/, { 0.5f, -0.1f, 1.0f }, /*bInSymmetric*/ true); // delta translation

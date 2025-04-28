@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterIdentity.h"
 #include "Engine/HitResult.h"
 #include "RBF/RBFSolver.h"
+#include "InteractiveGizmo.h"
 
 #include "MetaHumanCharacterEditorFaceEditingTools.generated.h"
 
@@ -123,7 +124,27 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Gizmos")
 	EMetaHumanCharacterMoveToolManipulationGizmos GizmoType = EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace;
+};
 
+struct FGizmoBoundaryConstraintFunctions
+{
+	FVector3f BeginDragGizmoPosition;
+	FVector3f MinGizmoPosition;
+	FVector3f MaxGizmoPosition;
+	const float BBoxReduction = 0.2f;
+	const bool bExpandToCurrent = true;
+	const float BBoxSoftBound = 0.2f;
+
+	FVector3f BeginDragGizmoRotation;
+	FVector3f MinGizmoRotation;
+	FVector3f MaxGizmoRotation;
+
+	float BeginDragGizmoScale;
+	float MinGizmoScale;
+	float MaxGizmoScale;
+
+	FVector3f GizmoTranslationFunction(const FVector3f& Delta) const;
+	FVector3f GizmoRotationFunction(const FVector3f& Delta) const;
 };
 
 UCLASS()
@@ -150,12 +171,9 @@ protected:
 	virtual UStaticMesh* GetManipulatorMesh() const override;
 	virtual UMaterialInterface* GetManipulatorMaterial() const override;
 	virtual float GetManipulatorScale() const override;
-	virtual TArray<FVector3f> GetManipulatorPositions() override;
+	virtual TArray<FVector3f> GetManipulatorPositions() const override;
 	virtual TArray<FVector3f> TranslateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta) override;
 	//~End UMetaHumanCharacterEditorMeshEditingTool interface
-
-	TArray<FVector3f> RotateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta);
-	TArray<FVector3f> ScaleManipulator(int32 InManipulatorIndex, float InScale);
 
 	/** Properties of the Move Tool. These are displayed in the details panel when the tool is activated. */
 	UPROPERTY()
@@ -172,11 +190,17 @@ private:
 	// Index of the manipulator that the gizmo is assigned to
 	int32 SelectedGizmoManipulator = INDEX_NONE;
 
-	// Holds the rotation to be applied in the next tick
-	FVector3f PendingRotationDelta = FVector3f::ZeroVector;
+	// Transform at the start of the drag
+	TOptional<FTransform> BeginDragTransform;
 
-	// Holds the scale to be applied in the next tick
-	float PendingScaleDelta{};
+	// Current drag transform
+	TOptional<FTransform> CurrentDragTransform;
+
+	// Gizmo contraints data
+	FGizmoBoundaryConstraintFunctions GizmoConstraints;
+
+	// Records which elements have been modified during drag
+	ETransformGizmoSubElements DraggedGizmoElements;
 };
 
 UCLASS()
@@ -193,7 +217,7 @@ protected:
 	virtual UStaticMesh* GetManipulatorMesh() const override;
 	virtual UMaterialInterface* GetManipulatorMaterial() const override;
 	virtual float GetManipulatorScale() const override;
-	virtual TArray<FVector3f> GetManipulatorPositions() override;
+	virtual TArray<FVector3f> GetManipulatorPositions() const override;
 	virtual TArray<FVector3f> TranslateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta) override;
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
 	virtual bool HitTest(const FRay& InRay, FHitResult& OutHit) override;
@@ -249,7 +273,7 @@ protected:
 	virtual const FText GetDescription() const override;
 	virtual const FText GetCommandChangeDescription() const override;
 	virtual const FText GetCommandChangeIntermediateDescription() const override;
-	virtual TArray<FVector3f> GetManipulatorPositions() override;
+	virtual TArray<FVector3f> GetManipulatorPositions() const override;
 	//~End UMetaHumanCharacterEditorMeshEditingTool interface
 
 	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface

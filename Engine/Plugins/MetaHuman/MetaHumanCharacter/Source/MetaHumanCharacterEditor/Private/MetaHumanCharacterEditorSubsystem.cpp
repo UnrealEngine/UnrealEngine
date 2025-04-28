@@ -1415,41 +1415,20 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::GetFaceGizmos(TNotNull<con
 	return CharacterData->FaceState->EvaluateGizmos(CharacterData->FaceState->Evaluate().Vertices);
 }
 
-TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceGizmo(
+TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::SetFaceGizmoPosition(
 	TNotNull<const UMetaHumanCharacter*> InCharacter,
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState,
 	int32 InGizmoIndex,
-	const FVector3f& InDelta,
-	bool bInTranslateSymmetrically)
+	const FVector3f& InPosition,
+	bool bInSymmetric,
+	bool bInEnforceBounds)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::TranslateFaceGizmo");
-
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-
-	CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InState); 
-	CharacterData->FaceState->TranslateGizmo(InGizmoIndex, InDelta, bInTranslateSymmetrically);
-
-	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
-	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
-
-	CharacterData->OnFaceStateChangedDelegate.Broadcast();
-
-	return CharacterData->FaceState->EvaluateGizmos(FaceVerticesAndVertexNormals.Vertices);
-}
-
-TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::RotateFaceGizmo(
-	TNotNull<const UMetaHumanCharacter*> InCharacter, 
-	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState,
-	int32 InGizmoIndex,
-	const FVector3f& InDelta,
-	bool bInRotateSymmetrically)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::RotateFaceGizmo");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SetFaceGizmoPosition");
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InState);
-	CharacterData->FaceState->RotateGizmo(InGizmoIndex, InDelta, bInRotateSymmetrically);
+	CharacterData->FaceState->SetGizmoPosition(InGizmoIndex, InPosition, bInSymmetric, bInEnforceBounds);
 
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
 	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
@@ -1459,21 +1438,43 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::RotateFaceGizmo(
 	return CharacterData->FaceState->EvaluateGizmos(FaceVerticesAndVertexNormals.Vertices);
 }
 
-TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::ScaleFaceGizmo(
+TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::SetFaceGizmoRotation(
+	TNotNull<const UMetaHumanCharacter*> InCharacter,
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState,
+	int32 InGizmoIndex,
+	const FVector3f& InRotation,
+	bool bInSymmetric,
+	bool bInEnforceBounds)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SetFaceGizmoRotation");
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InState);
+	CharacterData->FaceState->SetGizmoRotation(InGizmoIndex, InRotation, bInSymmetric, bInEnforceBounds);
+
+	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
+	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
+
+	CharacterData->OnFaceStateChangedDelegate.Broadcast();
+
+	return CharacterData->FaceState->EvaluateGizmos(FaceVerticesAndVertexNormals.Vertices);
+}
+
+TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::SetFaceGizmoScale(
 	TNotNull<const UMetaHumanCharacter*> InCharacter,
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState,
 	int32 InGizmoIndex,
 	float InScale,
-	bool bInScaleSymmetrically)
+	bool bInSymmetric,
+	bool bInEnforceBounds)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::RotateFaceGizmo");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SetFaceGizmoScale");
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InState);
-	float GizmoScale = 1.0f;
-	CharacterData->FaceState->GetGizmoScale(InGizmoIndex, GizmoScale);
-	CharacterData->FaceState->SetGizmoScale(InGizmoIndex, GizmoScale * InScale, bInScaleSymmetrically);
+	CharacterData->FaceState->SetGizmoScale(InGizmoIndex, InScale, bInSymmetric, bInEnforceBounds);
 
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
 	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());

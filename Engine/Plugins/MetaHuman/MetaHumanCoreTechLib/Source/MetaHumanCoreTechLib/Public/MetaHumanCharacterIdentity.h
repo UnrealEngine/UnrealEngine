@@ -178,17 +178,32 @@ public:
 	/** Blend region based on preset weights */
 	void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates, EBlendOptions InBlendOptions, bool bInBlendSymmetrically);
 
-	/** Translate the gizmo */
-	void TranslateGizmo(int32 InGizmoIndex, const FVector3f& InDelta, bool bInSymmetric);
+	/** Set the gizmo position */
+	void SetGizmoPosition(int32 InGizmoIndex, const FVector3f& InPosition, bool bInSymmetric, bool bInEnforceBounds);
 
-	/** Rotate the gizmo */
-	void RotateGizmo(int32 InGizmoIndex, const FVector3f& InDelta, bool bInSymmetric);
+	/** Get the gizmo position */
+	void GetGizmoPosition(int32 InGizmoIndex, FVector3f& OutPosition) const;
+
+	/** Get the gizmo position bounds */
+	void GetGizmoPositionBounds(int32 InGizmoIndex, FVector3f& OutMinPosition, FVector3f& OutMaxPosition, float InBBoxReduction, bool bInExpandToCurrent) const;
+
+	/** Set the gizmo rotation */
+	void SetGizmoRotation(int32 InGizmoIndex, const FVector3f& InRotation, bool bInSymmetric, bool bInEnforceBounds);
+
+	/** Get the gizmo rotation */
+	void GetGizmoRotation(int32 InGizmoIndex, FVector3f& OutRotation) const;
+
+	/** Get the gizmo rotation bounds */
+	void GetGizmoRotationBounds(int32 InGizmoIndex, FVector3f& OutMinRotation, FVector3f& OutMaxRotation, bool bInExpandToCurrent) const;
 
 	/** Scale the gizmo */
-	void SetGizmoScale(int32 InGizmoIndex, float InScale, bool bInSymmetric);
+	void SetGizmoScale(int32 InGizmoIndex, float InScale, bool bInSymmetric, bool bInExpandToCurrent);
 
 	/** Get the gizmo scale */
 	void GetGizmoScale(int32 InGizmoIndex, float& OutScale) const;
+
+	/** Get the gizmo scale bounds */
+	void GetGizmoScaleBounds(int32 InGizmoIndex, float& OutMinScale, float& OutMaxScale, bool bInExpandToCurrent) const;
 
 	/** Translate the landmarks */
 	void TranslateLandmark(int32 InLandmarkIndex, const FVector3f& InDelta, bool bInSymmetric);

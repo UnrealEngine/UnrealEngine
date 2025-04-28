@@ -201,7 +201,7 @@ protected:
 	virtual const FText GetCommandChangeDescription() const override;
 	virtual const FText GetCommandChangeIntermediateDescription() const override;
 	virtual float GetManipulatorScale() const override;
-	virtual TArray<FVector3f> GetManipulatorPositions() override;
+	virtual TArray<FVector3f> GetManipulatorPositions() const override;
 	//~End UMetaHumanCharacterEditorMeshEditingTool interface
 
 	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface

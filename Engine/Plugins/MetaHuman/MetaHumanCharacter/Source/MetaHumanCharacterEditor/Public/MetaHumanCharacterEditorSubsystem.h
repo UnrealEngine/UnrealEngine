@@ -870,22 +870,22 @@ public:
 	[[nodiscard]] TArray<FVector3f> GetFaceGizmos(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 	/**
-	 * Translates the given gizmo by a delta.
+	 * Sets the face gizmo to an exact position.
 	 * This function updates the character's Face mesh and returns the list of updated gizmo positions
 	 */
-	[[nodiscard]] TArray<FVector3f> TranslateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, const FVector3f& InDelta, bool bInTranslateSymmetrically);
+	[[nodiscard]] TArray<FVector3f> SetFaceGizmoPosition(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, const FVector3f& InPosition, bool bInSymmetric, bool bInEnforceBounds);
 
 	/**
-	* Rotates the given gizmo by a delta.
-	* This function updates the character's Face mesh and returns the list of updated gizmo positions
-	*/
-	[[nodiscard]] TArray<FVector3f> RotateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, const FVector3f& InDelta, bool bInRotateSymmetrically);
+	 * Sets the face gizmo to an exact rotation.
+	 * This function updates the character's Face mesh and returns the list of updated gizmo positions
+	 */
+	[[nodiscard]] TArray<FVector3f> SetFaceGizmoRotation(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, const FVector3f& InRotation, bool bInSymmetric, bool bInEnforceBounds);
 
 	/**
 	* Scales the given gizmo.
 	* This function updates the character's Face mesh and returns the list of updated gizmo positions
 	*/
-	[[nodiscard]] TArray<FVector3f> ScaleFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, float InScale, bool bInScaleSymmetrically);
+	[[nodiscard]] TArray<FVector3f> SetFaceGizmoScale(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, float InScale, bool bInSymmetric, bool bInEnforceBounds);
 
 
 	/**

@@ -535,7 +535,7 @@ float UMetaHumanCharacterEditorBodyBlendTool::GetAncestryCircleRadius() const
 	return 9.f;
 }
 
-TArray<FVector3f> UMetaHumanCharacterEditorBodyBlendTool::GetManipulatorPositions()
+TArray<FVector3f> UMetaHumanCharacterEditorBodyBlendTool::GetManipulatorPositions() const
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	return MetaHumanCharacterEditorSubsystem->GetBodyGizmos(MetaHumanCharacter);
