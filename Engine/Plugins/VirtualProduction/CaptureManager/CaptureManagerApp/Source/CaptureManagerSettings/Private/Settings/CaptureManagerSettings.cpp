@@ -56,12 +56,12 @@ void UCaptureManagerSettings::InitializeValuesIfNotSet()
 
 	if (DefaultWorkingDirectory.Path.IsEmpty())
 	{
-		DefaultWorkingDirectory.Path = FPaths::Combine(FPlatformProcess::UserTempDir(), Private::DefaultWorkingDirectory);
+		DefaultWorkingDirectory.Path = FPaths::Combine(FPlatformProcess::UserDir(), Private::DefaultWorkingDirectory);
 	}
 
 	if (DownloadDirectory.Path.IsEmpty())
 	{
-		DownloadDirectory.Path = FPaths::Combine(FPlatformProcess::UserTempDir(), Private::DefaultDownloadDirectory);
+		DownloadDirectory.Path = FPaths::Combine(FPlatformProcess::UserDir(), Private::DefaultDownloadDirectory);
 	}
 
 	if (DefaultUploadHostName.IsEmpty())

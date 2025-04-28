@@ -221,7 +221,7 @@ void UCaptureManagerEditorSettings::InitializeValuesIfNotSet()
 
 	if (MediaDirectory.Path.IsEmpty())
 	{
-		MediaDirectory.Path = FPaths::Combine(FPlatformProcess::UserTempDir(), Private::DefaultMediaDirectory);
+		MediaDirectory.Path = FPaths::Combine(FPlatformProcess::UserDir(), Private::DefaultMediaDirectory);
 	}
 
 	if (ImportDirectory.Path.IsEmpty())
