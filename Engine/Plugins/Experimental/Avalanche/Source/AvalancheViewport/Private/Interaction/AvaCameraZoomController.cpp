@@ -68,7 +68,7 @@ namespace UE::AvaViewport::Private
 
 bool FAvaCameraZoomController::IsCameraZoomPossible()
 {
-	return true;
+	return !GEditor->PlayWorld;
 }
 
 FAvaCameraZoomController::FAvaCameraZoomController(TSharedRef<IAvaViewportClient> InAvaViewportClient, float InFallbackFOV)
@@ -83,19 +83,7 @@ FAvaCameraZoomController::FAvaCameraZoomController(TSharedRef<IAvaViewportClient
 
 bool FAvaCameraZoomController::CanZoom() const
 {
-	if (IsCameraZoomPossible())
-	{
-		if (TSharedPtr<IAvaViewportClient> AvaViewportClient = GetViewportClient())
-		{
-			if (UWorld* World = AvaViewportClient->GetViewportWorld())
-			{
-				// Zoom should not be enabled during PIE.
-				return World->WorldType == EWorldType::Editor;
-			}
-		}
-	}
-
-	return false;
+	return IsCameraZoomPossible();
 }
 
 void FAvaCameraZoomController::SetZoomLevel(uint8 InZoomLevel)

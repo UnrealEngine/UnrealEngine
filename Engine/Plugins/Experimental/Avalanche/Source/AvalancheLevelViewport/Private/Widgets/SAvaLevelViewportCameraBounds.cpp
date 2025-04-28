@@ -21,16 +21,10 @@ int32 SAvaLevelViewportCameraBounds::OnPaint(const FPaintArgs& InPaintArgs, cons
 
 	if (UAvaViewportSettings const* AvaViewportSettings = GetDefault<UAvaViewportSettings>())
 	{
-		if (TSharedPtr<FAvaLevelViewportClient> AvaLevelViewportClient = AvaLevelViewportClientWeak.Pin())
+		if (!GEditor->PlayWorld)
 		{
-			UWorld* World = AvaLevelViewportClient->GetViewportWorld();
-
-			// Do not draw camera frames during PIE.
-			if (World && World->WorldType == EWorldType::Editor)
-			{
-				DrawCameraBounds(InPaintArgs, InAllottedGeometry, InMyCullingRect, OutDrawElements, InLayerId,
-					AvaViewportSettings->CameraBoundsShadeColor);
-			}
+			DrawCameraBounds(InPaintArgs, InAllottedGeometry, InMyCullingRect, OutDrawElements, InLayerId,
+				AvaViewportSettings->CameraBoundsShadeColor);
 		}
 	}
 
