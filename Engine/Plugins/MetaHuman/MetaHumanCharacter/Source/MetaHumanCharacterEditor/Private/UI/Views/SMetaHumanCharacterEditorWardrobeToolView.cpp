@@ -554,7 +554,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 	// Items to process sorted by slot
 	TMap<FName, TArray<TSharedRef<FMetaHumanCharacterAssetViewItem>>> ItemsPerSlot;
 
-	for (const TSharedPtr<FMetaHumanCharacterAssetViewItem> Item : Items)
+	for (const TSharedPtr<FMetaHumanCharacterAssetViewItem>& Item : Items)
 	{
 		const UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(Item->AssetData.GetAsset());
 
@@ -591,7 +591,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 	TNotNull<UMetaHumanCharacterInstance*> Instance = Collection->GetMutableDefaultInstance();
 	bool bCollectionUpdated = false;
 
-	for (const TPair<FName, TArray<TSharedRef<FMetaHumanCharacterAssetViewItem>>> Kvp : ItemsPerSlot)
+	for (const TPair<FName, TArray<TSharedRef<FMetaHumanCharacterAssetViewItem>>>& Kvp : ItemsPerSlot)
 	{
 		const FName SlotName = Kvp.Key;
 
