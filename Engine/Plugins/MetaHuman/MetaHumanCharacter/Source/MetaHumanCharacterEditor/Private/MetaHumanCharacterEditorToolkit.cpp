@@ -1305,41 +1305,7 @@ void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 {
 	UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
-
-	if (!ensure(MetaHumanCharacter->GetInternalCollection()))
-	{
-		// This should never be null, but avoid crashing if it is
-		return;
-	}
-
-	if (!MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline())
-	{
-		return;
-	}
-
-	FInstancedStruct BuildInput;
-	{
-		const TObjectPtr<UScriptStruct> BuildInputStruct = MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
-		if (BuildInputStruct
-			&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
-		{
-			// Initialize to the struct that the pipeline is expecting.
-			//
-			// Any properties defined in sub-structs of FMetaHumanBuildInputBase will be left as
-			// their default values.
-			BuildInput.InitializeAs(BuildInputStruct);
-
-			FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
-			TypedBuildInput.EditorPreviewCharacter = MetaHumanCharacter->GetInternalCollectionKey();
-		}
-	}
-
-	MetaHumanCharacter->GetMutableInternalCollection()->Build(
-		BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality::Preview,
-		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollection::FOnBuildComplete(),
-		MetaHumanCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections());
+	UMetaHumanCharacterEditorSubsystem::Get()->RunCharacterEditorPipelineForPreview(MetaHumanCharacter);
 }
 
 #undef LOCTEXT_NAMESPACE

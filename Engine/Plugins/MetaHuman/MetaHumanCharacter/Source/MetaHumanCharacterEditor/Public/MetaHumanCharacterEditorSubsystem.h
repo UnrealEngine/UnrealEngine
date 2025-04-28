@@ -393,6 +393,9 @@ public:
 	/** Updates thumbnail assets for the given character. */
 	void SaveCharacterThumbnails(TNotNull<UMetaHumanCharacter*> InCharacter);
 
+	/** Runs the editor pipeline (Preview quality) for the given character. Use whenever changes are made that should be reflected in the preview */
+	void RunCharacterEditorPipelineForPreview(TNotNull<UMetaHumanCharacter*> InCharacter);
+
 private:
 	/**
 	 * Initializes the editing state for a Character without registering it.

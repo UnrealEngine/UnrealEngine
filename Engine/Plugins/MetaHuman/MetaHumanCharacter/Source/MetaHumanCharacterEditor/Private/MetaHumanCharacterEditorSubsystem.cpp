@@ -292,6 +292,44 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 		InCharacter->GetPackage());
 }
 
+void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	if (!ensure(InCharacter->GetInternalCollection()))
+	{
+		// This should never be null, but avoid crashing if it is
+		return;
+	}
+
+	if (!InCharacter->GetInternalCollection()->GetEditorPipeline())
+	{
+		return;
+	}
+	
+	FInstancedStruct BuildInput;
+	{
+		const TObjectPtr<UScriptStruct> BuildInputStruct = InCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
+		if (BuildInputStruct
+			&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
+		{
+			// Initialize to the struct that the pipeline is expecting.
+			//
+			// Any properties defined in sub-structs of FMetaHumanBuildInputBase will be left as
+			// their default values.
+			BuildInput.InitializeAs(BuildInputStruct);
+
+			FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
+			TypedBuildInput.EditorPreviewCharacter = InCharacter->GetInternalCollectionKey();
+		}
+	}
+
+	InCharacter->GetMutableInternalCollection()->Build(
+		BuildInput,
+		EMetaHumanCharacterPaletteBuildQuality::Preview,
+		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+		UMetaHumanCollection::FOnBuildComplete(),
+		InCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections());
+}
+
 bool UMetaHumanCharacterEditorSubsystem::IsTickable() const
 {
 	// Only tick if we are waiting on texture data from being loaded
@@ -1303,6 +1341,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 
 	if (bDnaApplied)
 	{
+		RunCharacterEditorPipelineForPreview(InCharacter);
 		return Dna;
 	}
 
