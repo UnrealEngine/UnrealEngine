@@ -550,7 +550,7 @@ static void GetOrAllocateCachedGeometry(
 
 	check(RootResource);
 	check(RootResource->IsDataValid(LODIndex));
-	const TArray<uint32>& UniqueSections = RootResource->GetLOD(LODIndex)->BulkData.Header.UniqueSectionIndices;
+	const TArray<uint32>& UniqueSections = RootResource->GetLOD(LODIndex)->GetBulkData().Header.UniqueSectionIndices;
 
 	// Create deformed position buffer (output)
 	FRDGBufferSRVRef DeformedPositionSRV = nullptr;
@@ -1111,6 +1111,7 @@ static void RunHairStrandsDeformation_Guide(
 					InstanceData.Instance->Guides.RestResource->GetCurveCount(),
 					InterpolationFactor,
 					1.f /*MaxHairRadius*/,
+					false /*bAllowAddedControlPoint - Guide can't have an extra control point (see FGroomBuilder::BuildHairDescriptionGroups())*/,
 					CacheResources0,
 					CacheResources1,
 					RegisterAsSRV(GraphBuilder, InstanceData.Instance->Guides.RestResource->PositionBuffer),
@@ -1596,6 +1597,7 @@ static void RunHairStrandsInterpolation_Strands(
 					InstanceData.ActiveCurveCount,
 					InterpolationFactor,
 					InstanceData.Instance->Strands.Modifier.HairWidth * 0.5f /*InMaxHairRadius*/,
+					true /*bAllowAddedControlPoint - Render strands can have an extra control point*/,
 					CacheResources0,
 					CacheResources1,
 					RegisterAsSRV(GraphBuilder, InstanceData.Instance->Strands.RestResource->PositionBuffer),

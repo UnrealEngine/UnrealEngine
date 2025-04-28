@@ -1600,9 +1600,9 @@ void FHairStrandsCullingResource::InternalRelease()
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
-FHairStrandsLODRestRootResource::FHairStrandsLODRestRootResource(FHairStrandsRootBulkData& InBulkData, EHairStrandsResourcesType InCurveType, uint32 InMeshLODIndex, const FHairResourceName& InResourceName, const FName& InOwnerName) :
+FHairStrandsLODRestRootResource::FHairStrandsLODRestRootResource(TArray<FHairStrandsRootBulkData>& InBulkDataArray, int32 InBulkDataIndex, EHairStrandsResourcesType InCurveType, uint32 InMeshLODIndex, const FHairResourceName& InResourceName, const FName& InOwnerName) :
 	FHairCommonResource(EHairStrandsAllocationType::Deferred, InResourceName, InOwnerName),
-	BulkData(InBulkData), CurveType(InCurveType), MeshLODIndex(InMeshLODIndex)
+	BulkDataArray(InBulkDataArray), BulkDataIndex(InBulkDataIndex), CurveType(InCurveType), MeshLODIndex(InMeshLODIndex)
 {
 	// MaxAvailableCurveCount is not set to 0, as we need to track the loaded curve data *per LOD*. 
 	// This is done through callback to InternalIsLODDataLoaded()
@@ -1613,15 +1613,16 @@ FHairStrandsLODRestRootResource::FHairStrandsLODRestRootResource(FHairStrandsRoo
 
 void FHairStrandsLODRestRootResource::Reset()
 {
-	check(MeshLODIndex == BulkData.Header.LODIndex);
+	check(MeshLODIndex == GetBulkData().Header.LODIndex);
 	Status 		= EStatus::Invalid;
-	SampleCount = BulkData.Header.SampleCount;
+	SampleCount = GetBulkData().Header.SampleCount;
 }
 
 bool FHairStrandsLODRestRootResource::InternalGetOrRequestData(uint32 InRequestedCurveCount, uint32 InRequestedPointCount)
 {
 	if (StreamingRequest.IsNone())
 	{
+		FHairStrandsRootBulkData& BulkData = GetBulkData();
 #if !WITH_EDITORONLY_DATA
 		if (BulkData.IsCookedBulkDataLoadedForCPUAccess())
 		{
@@ -1647,7 +1648,7 @@ void FHairStrandsLODRestRootResource::InternalAllocate(FRDGBuilder& GraphBuilder
 	{
 		Reset();
 	}
-
+	FHairStrandsRootBulkData& BulkData = GetBulkData();
 	check(BulkData.Header.PointCount > 0);
 	{
 		// Clamp to the max supported
@@ -1700,7 +1701,13 @@ void FHairStrandsLODRestRootResource::InternalRelease()
 
 void FHairStrandsLODRestRootResource::InternalResetLoadedSize()
 {
-	BulkData.ResetLoadedSize();
+	// Conditionnaly reset loaded size at under certain circumpstances, the bulk data array might having reset 
+	// (due to pending build, while some resource are still in flight/being destroyed). This shouldn't be needed, 
+	// but can't figure out why we end in such a case at the moment.
+	if (IsBulkDataValid())
+	{
+		GetBulkData().ResetLoadedSize();
+	}
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -1708,9 +1715,11 @@ void FHairStrandsLODRestRootResource::InternalResetLoadedSize()
 FHairStrandsRestRootResource::FHairStrandsRestRootResource(TArray<FHairStrandsRootBulkData>& InBulkDatas, EHairStrandsResourcesType InCurveType, const FHairResourceName& InResourceName, const FName& InOwnerName)
 : CurveType(InCurveType)
 {
+	int32 Index = 0;
 	for (FHairStrandsRootBulkData& LODBulkData : InBulkDatas)
 	{
-		LODs.Add(new FHairStrandsLODRestRootResource(LODBulkData, InCurveType, LODBulkData.Header.LODIndex, InResourceName, InOwnerName));
+		LODs.Add(new FHairStrandsLODRestRootResource(InBulkDatas, Index, InCurveType, LODBulkData.Header.LODIndex, InResourceName, InOwnerName));
+		Index++;
 	}
 }
 
@@ -1784,8 +1793,8 @@ FHairStrandsLODDeformedRootResource::FHairStrandsLODDeformedRootResource(FHairSt
 	if (InRestResources->IsDataValid(InMeshLODIndex))
 	{
 		FHairStrandsLODRestRootResource* LODData = InRestResources->GetLOD(InMeshLODIndex);
-		RootCount = LODData->BulkData.Header.RootCount;
-		SampleCount = LODData->BulkData.Header.SampleCount;
+		RootCount = LODData->GetBulkData().Header.RootCount;
+		SampleCount = LODData->GetBulkData().Header.SampleCount;
 	}
 
 	Status = EStatus::Invalid;

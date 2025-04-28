@@ -393,14 +393,14 @@ struct FHairStrandsCullingResource : public FHairCommonResource
 struct FHairStrandsLODRestRootResource : public FHairCommonResource
 {
 	/** Build the hair strands resource */
-	FHairStrandsLODRestRootResource(FHairStrandsRootBulkData& BulkData, EHairStrandsResourcesType CurveType, uint32 InMeshLODIndex, const FHairResourceName& ResourceName, const FName& OwnerName);
+	FHairStrandsLODRestRootResource(TArray<FHairStrandsRootBulkData>& InBulkDataArray, int32 InBulkDataIndex, EHairStrandsResourcesType CurveType, uint32 InMeshLODIndex, const FHairResourceName& ResourceName, const FName& OwnerName);
 
 	/* Init/Release buffers */
 	virtual void InternalAllocate(FRDGBuilder& GraphBuilder, uint32 InCurveCount, uint32 InPointCount) override;
 	virtual void InternalRelease() override;
 	virtual bool InternalGetOrRequestData(uint32 InRequestedCurveCount, uint32 InRequestedPointCount) override;
 	virtual void InternalResetLoadedSize() override;
-	virtual FHairStrandsBulkCommon* InternalGetBulkData() override { return &BulkData; }
+	virtual FHairStrandsBulkCommon* InternalGetBulkData() override { return &GetBulkData(); }
 
 	/* Get the resource name */
 	virtual FString GetFriendlyName() const override { return TEXT("FHairStrandsLODRestRootResource"); }
@@ -409,7 +409,22 @@ struct FHairStrandsLODRestRootResource : public FHairCommonResource
 	void Reset();
 
 	// Accessors
-	uint32 GetRootCount()const { return BulkData.GetRootCount(); }
+	uint32 GetRootCount()const { return GetBulkData().GetRootCount(); }
+
+	/* Accessor to deference bulk data*/
+	FORCEINLINE bool IsBulkDataValid() const { return BulkDataArray.IsValidIndex(BulkDataIndex); }
+
+	FORCEINLINE const FHairStrandsRootBulkData& GetBulkData() const
+	{
+		check(BulkDataArray.IsValidIndex(BulkDataIndex));
+		return BulkDataArray[BulkDataIndex];
+	}
+
+	FORCEINLINE FHairStrandsRootBulkData& GetBulkData()
+	{
+		check(BulkDataArray.IsValidIndex(BulkDataIndex));
+		return BulkDataArray[BulkDataIndex];
+	}
 
 	/* Return the memory size for GPU resources */
 	uint32 GetResourcesSize() const 
@@ -427,7 +442,7 @@ struct FHairStrandsLODRestRootResource : public FHairCommonResource
 
 	enum class EStatus { Invalid, Initialized, Completed };
 
-	const bool IsDataValid() const { return BulkData.Header.RootCount > 0 && BulkData.Header.LODIndex >= 0; }
+	const bool IsDataValid() const { return GetBulkData().Header.RootCount > 0 && GetBulkData().Header.LODIndex >= 0; }
 	const bool IsValid() const { return Status == EStatus::Completed; }
 	EStatus Status = EStatus::Invalid;
 	uint32 AvailableCurveCount = 0;
@@ -450,7 +465,8 @@ struct FHairStrandsLODRestRootResource : public FHairCommonResource
 	FRDGExternalBuffer RestSamplePositionsBuffer;
 
 	/* Store CPU data for root info & root binding */
-	FHairStrandsRootBulkData& BulkData;
+	TArray<FHairStrandsRootBulkData>& BulkDataArray;
+	int32 BulkDataIndex = -1;
 
 	/* Type of curves */
 	const EHairStrandsResourcesType CurveType;

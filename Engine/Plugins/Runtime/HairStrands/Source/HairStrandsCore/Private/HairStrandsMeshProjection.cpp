@@ -352,9 +352,9 @@ void AddHairStrandUpdateMeshTrianglesPass(
 	}
 
 	FHairStrandsLODRestRootResource& RestLODData = *RestResources->GetLOD(MeshLODIndex);
-	check(RestLODData.BulkData.Header.LODIndex == MeshLODIndex);
-	const uint32 UniqueTriangleCount = RestLODData.BulkData.Header.UniqueTriangleCount;
-	const uint32 TotalMeshSectionCount = RestLODData.BulkData.Header.MeshSectionCount;
+	check(RestLODData.GetBulkData().Header.LODIndex == MeshLODIndex);
+	const uint32 UniqueTriangleCount = RestLODData.GetBulkData().Header.UniqueTriangleCount;
+	const uint32 TotalMeshSectionCount = RestLODData.GetBulkData().Header.MeshSectionCount;
 	if (UniqueTriangleCount == 0)
 	{
 		return;
@@ -565,7 +565,7 @@ void AddHairStrandInitMeshSamplesPass(
 	
 	FHairStrandsLODRestRootResource& RestLODData = *RestResources->GetLOD(LODIndex);
 
-	const uint32 TotalSectionCount = RestLODData.BulkData.Header.MeshSectionCount;
+	const uint32 TotalSectionCount = RestLODData.GetBulkData().Header.MeshSectionCount;
 	const uint32 EffectiveSectionCount = MeshData.Sections.Num();
 	if (EffectiveSectionCount == 0 || RestLODData.SampleCount == 0)
 	{
@@ -797,7 +797,7 @@ static void AddFollicleMaskPass(
 	Parameters->RootUVsBuffer = nullptr;
 	Parameters->OutputResolution = OutputResolution;
 	Parameters->MaxRootCount = RootCount;
-	Parameters->MaxUniqueTriangleIndex = LODData.BulkData.Header.UniqueTriangleCount;
+	Parameters->MaxUniqueTriangleIndex = LODData.GetBulkData().Header.UniqueTriangleCount;
 	Parameters->Channel = FMath::Min(Channel, 3u);
 	Parameters->KernelSizeInPixels = FMath::Clamp(KernelSizeInPixels, 2u, 200u);
 	Parameters->RenderTargets[0] = FRenderTargetBinding(OutTexture, bNeedClear ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad, 0);
