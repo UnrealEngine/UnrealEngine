@@ -646,12 +646,19 @@ static bool ShouldEnableSubpixelOffset(uint32 MipLevel)
 static bool IsVarianceTextureRequiredForCurrentDenoiser()
 {
 	bool NeedVarianceTexture = false;
-
-	bool bMatch = true;
 	using UE::Renderer::Private::IPathTracingSpatialTemporalDenoiser;
-	FString DenoiserName = CVarPathTracingDenoiserName.GetValueOnRenderThread();
-	IPathTracingSpatialTemporalDenoiser* ActiveSpatialTemporalDenoiser = FDenoiserManager::Get().GetSpatialTemporalDenoiser(DenoiserName, bMatch);
+	IPathTracingSpatialTemporalDenoiser* ActiveSpatialTemporalDenoiser = nullptr;
 
+	if (GetSpatialDenoiserType() == ESpatialDenoiserType::SPATIAL_TEMPORAL_DENOISER_PLUGIN)
+	{
+		ActiveSpatialTemporalDenoiser = GetActiveSpatialTemporalDenoiser();
+	}
+	else
+	{
+		FString DenoiserName = CVarPathTracingDenoiserName.GetValueOnRenderThread();
+		ActiveSpatialTemporalDenoiser = FDenoiserManager::Get().GetSpatialTemporalDenoiser(DenoiserName, /*bMatch*/true);
+	}
+	
 	if (ActiveSpatialTemporalDenoiser)
 	{
 		NeedVarianceTexture = ActiveSpatialTemporalDenoiser->NeedVarianceTexture();

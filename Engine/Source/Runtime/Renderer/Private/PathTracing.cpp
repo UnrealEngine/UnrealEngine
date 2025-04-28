@@ -3546,7 +3546,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	Config.PathTracingData.MaxSamples = MaxSPP;
 
 	FPathTracingState* PathTracingState = GetPathTracingStateFromView(View);
-	const bool bFirstTime = !PathTracingState->RadianceRT.IsValid(); // we just initialized (or reset) the option state for this view -- don't bother comparing in this case
+	const bool bFirstTime = !PathTracingState->RadianceRT.IsValid() && !PathTracingState->LastRadianceRT.IsValid(); // we just initialized (or reset) the option state for this view -- don't bother comparing in this case
 
 	if (!bFirstTime && Config.UseMISCompensation != PathTracingState->LastConfig.UseMISCompensation)
 	{
