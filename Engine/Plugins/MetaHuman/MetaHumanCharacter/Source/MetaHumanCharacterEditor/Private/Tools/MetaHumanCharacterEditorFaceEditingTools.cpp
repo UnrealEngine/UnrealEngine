@@ -192,20 +192,10 @@ void UFaceStateChangeTransactor::StoreSetupState(UMetaHumanCharacter* InMetaHuma
 
 void UFaceStateChangeTransactor::CommitShutdownState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, EToolShutdownType InShutdownType, const FText& InCommandChangeDescription)
 {
-	// If BeginDragState is valid it means the user has made some changes so we create a transaction
-	// that can be reversed
+	// If BeginDragState is valid it means we are shutting down in the middle of making changes so we create a transaction
+	// this could happen (for example) if we auto-rig
 	if (BeginDragState.IsValid())
 	{
-		UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-		if (InShutdownType == EToolShutdownType::Accept)
-		{
-			Subsystem->CommitFaceState(InMetaHumanCharacter, Subsystem->GetFaceState(InMetaHumanCharacter));
-		}
-		else if (InShutdownType == EToolShutdownType::Cancel)
-		{
-			Subsystem->CommitFaceState(InMetaHumanCharacter, OriginalState.ToSharedRef());
-		}
 
 		const FText CommandChangeDescription = FText::Format(LOCTEXT("FaceEditingCommandChangeTransaction", "{0} {1}"),
 															 UEnum::GetDisplayValueAsText(InShutdownType),
@@ -216,6 +206,20 @@ void UFaceStateChangeTransactor::CommitShutdownState(UInteractiveToolManager* In
 		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
 	}
 
+	// commit the current face state if needed during shutdown
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	if (InShutdownType == EToolShutdownType::Accept)
+	{
+		TSharedPtr<FMetaHumanCharacterIdentity::FState> NewState = Subsystem->CopyFaceState(InMetaHumanCharacter);
+		if (NewState)
+		{
+			Subsystem->CommitFaceState(InMetaHumanCharacter, NewState.ToSharedRef());
+		}
+	}
+	else if (InShutdownType == EToolShutdownType::Cancel)
+	{
+		Subsystem->CommitFaceState(InMetaHumanCharacter, OriginalState.ToSharedRef());
+	}
 }
 	
 void UFaceStateChangeTransactor::StoreBeginDragState(UMetaHumanCharacter* InMetaHumanCharacter)
