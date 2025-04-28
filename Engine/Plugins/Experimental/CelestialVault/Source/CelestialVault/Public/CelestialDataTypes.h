@@ -112,9 +112,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
 	double ApparentMagnitude = 0.0;
 
-	/** indication of the crescent phase. 0 = New, 0.5 = Half, 1 = Full*/ 
+	/** indication of the lunar age. 0 = New Moon, 0.25 = First quarter, 0.5 = Full Moon, 1 = Next New Moon */ 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
-	double Phase = 0.0;
+	double Age = 0.5;
+
+	/** indication of percentage of a full moon illumination */ 
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
+	double IlluminationPercentage = 1.0;
 
 	/** Internal value of the ISM Instance corresponding to this planet */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
@@ -130,6 +134,9 @@ public:
 
 	// Can't use a UFUNCTION inside a struct --> Use the Celestial Maths Blueprint Function Library
 	FString ToString() const;
+
+	
+	void ComputeTranform(double UEDistance, double BodyScale);
 };
 
 /**
@@ -141,11 +148,11 @@ struct FSunInfo
 	GENERATED_BODY()
 public:
 	/** The Sun Right Ascension in the Celestial Frame - In hours! */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(DisplayName="Right Ascension", MakeStructureDefaultValue="0.000000"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Hours", DisplayName="Right Ascension", MakeStructureDefaultValue="0.000000"))
 	double RA = 0.0;
 
 	/** The Sun Declination in the Celestial Frame - In Degrees */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(DisplayName="Declination", MakeStructureDefaultValue="0.000000"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Degrees", DisplayName="Declination", MakeStructureDefaultValue="0.000000"))
 	double DEC = 0.0;
 
 	/** Keep track of the Vault-relative transform, at ToD = 0 for the Sun */
@@ -179,11 +186,11 @@ struct FStarInfo
 
 public:
 	/** The Star Right Ascension in the Celestial Frame - In hours! */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(DisplayName="Right Ascension", MakeStructureDefaultValue="0.000000"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Hours", DisplayName="Right Ascension", MakeStructureDefaultValue="0.000000"))
 	double RA = 0.0;
 
 	/** The Star Declination in the Celestial Frame - In Degrees */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(DisplayName="Declination", MakeStructureDefaultValue="0.000000"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Degrees", DisplayName="Declination", MakeStructureDefaultValue="0.000000"))
 	double DEC = 0.0;
 
 	/** Earth to Star distance (in Parsecs)  */
@@ -238,11 +245,11 @@ struct FStarInputData : public FTableRowBase
 	GENERATED_BODY()
 public:
 	/** The Star Right Ascension in the Celestial Frame - In hours! */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(DisplayName="Right Ascension", MakeStructureDefaultValue="0.000000"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Hours", DisplayName="Right Ascension", MakeStructureDefaultValue="0.000000"))
 	double RA = 0.0;
 
 	/** The Star Declination in the Celestial Frame - In Degrees */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(DisplayName="Declination", MakeStructureDefaultValue="0.000000"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault", meta=(ForceUnits="Degrees", DisplayName="Declination", MakeStructureDefaultValue="0.000000"))
 	double DEC = 0.0;
 
 	/** Earth to Star distance (in Parsecs)  */

@@ -152,7 +152,7 @@ public: // Properties
 
 	/** If true, the Stars information will be kept in memory and queryable at runtime */ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Stars")
-	bool KeepStarsInfo = false;
+	bool bKeepStarsInfo = false;
 	
 	/** Array of the created Stars information - Only populated if KeepStarsInfo is true */ 
 	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Stars")
@@ -172,7 +172,7 @@ public: // Properties
 
 	/** If true, the Stars information will be kept in memory and queryable at runtime */ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Planets")
-	bool KeepPlanetsInfos = false;
+	bool bKeepPlanetsInfos = false;
 	
 	/** Array of the created planetary bodies, with all their computed information - Only populated if KeepPlanetsInfos is true */ 
 	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Planets")
@@ -190,10 +190,47 @@ public: // Properties
 	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Moons")
 	FPlanetaryBodyInfo MoonBodyInfo;
 
+	/** If true, the moon Age (Phase) and location can be overriden */  
+	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons")
+	bool bManualControl = false;
+	
+	/** Lunar age. 0 = New Moon, 0.25 = First quarter, 0.5 = Full Moon, 1 = Next New Mo */  
+	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons", meta = (EditConditionHides, EditCondition = "bManualControl==true", ClampMin = "0", ClampMax = "1"))
+	float MoonAge = 0.1f;
+	
+	/** When faking the moon location, we need to give a location relative to the sun
+	 * This is a way to control this "Horizontally" using an offset in Right Ascension. 
+	 * 
+	 * Ex: if MoonOffset_RA is 4, the moon will set 4 hours after the sun, so will be visible only the 4 first hours of the night.
+	 * Be mindful, it should normally be correlated with the phase.
+	 *   (if HoursBehindSun < 12, we are ~1st quarter, so Age should be < 0.5, and if 12< < 24 age should be > 0.5) 
+	 * Any combination is possible, but manual control can lead to inconsistencies. 
+	 */  
+	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Right Ascension", EditCondition = "bManualControl==true", ForceUnits="Hours", ClampMin = "0", ClampMax = "24"))
+	float MoonOffset_RA = 6.0f;
+
+	/** When faking the moon location, we need to give a location relative to the sun
+	 * This is a way to control this "Vertically" using an offset in Declination. */ 
+	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Declination", EditCondition = "bManualControl==true", ForceUnits="Degrees", ClampMin = "-45", ClampMax = "45"))
+	float MoonOffset_DEC = 15.0f;
+
 	/** Celestial Info for the Sun, at the beginning of the Day */  
 	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Sun")
 	FSunInfo SunInfo; 
 
+	/** Base Sun Intensity
+	 * Typically 120000 Lux
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Lux", ClampMin = "0", ClampMax = "200000"))
+	float SunLightIntensity = 120000.0f;
+	
+	/** Base Moonlight Intensity (for Full Moon)
+	 * Typically 0.1 Lux, up to 0.32 Lux when the moon is at it's perigee (SuperMoon)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Lux", ClampMin = "0", ClampMax = "200000"))
+	float MoonLightIntensity = 0.1f;
+
+	
 #pragma endregion 
 
 protected: // Functions
@@ -216,6 +253,10 @@ public: // Functions
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Queries")
 	FPlanetaryBodyInfo GetMoonInfo(double JulianDate);
 
+	/** Manually set the Moon Age (Phase) */  
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Moons")
+	void SetMoonDiscAge(float InMoonAge);
+	
 // Data Queries
 	
 	/** Return the Celestial Information of the Star closest to a specific direction, within an angle threshold */
@@ -234,6 +275,7 @@ public: // Functions
 	double GetDayCelestialVaultAngle() const;
 
 #if WITH_EDITOR
+	
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 

@@ -31,9 +31,12 @@ FMatrix UCelestialMaths::VSOPToJ2000 = FMatrix(
 		FVector(+0.000000000000, +0.397776982902, +0.917482137087),		 
 		FVector(+0.000000000000, 0.000000000000, +0.000000000000)).GetTransposed();	// No Origin offset
 
-double UCelestialMaths::SpeedOfLightMetersPerSeconds = 299792458;
+double UCelestialMaths::SpeedOfLightMetersPerSeconds = 299792458.0;
 
-double UCelestialMaths::AstronomicalUnitsMeters = 149597870700;
+double UCelestialMaths::AstronomicalUnitsMeters = 149597870700.0;
+
+double UCelestialMaths::NewMoonReferenceJulianDate = 2460705.025196759; // Known new Moon was January 29th, 2025, at 12:36:17 UTC
+double UCelestialMaths::SynodicMonthAverage = 29.530588853;
 
 #pragma endregion
 
@@ -44,12 +47,12 @@ FLinearColor UCelestialMaths::BVtoLinearColor(float BV)
 	// From https://en.wikipedia.org/wiki/Color_index
 
 	// Model valid only between [-0.4, 2.0] 
-	BV = FMath::Clamp(BV, -0.4, 2.0);
+	BV = FMath::Clamp(BV, -0.4f, 2.0f);
 
 	// Compute Effective Temperature
-	const double K1 = 0.92 * BV + 1.7;
-	const double K2 = 0.92 * BV + 0.62;
-	double Temperature = 4600.0 * (1.0 / K1 + 1.0 / K2);
+	const float K1 = 0.92f * BV + 1.7f;
+	const float K2 = 0.92f * BV + 0.62f;
+	float Temperature = 4600.0f * (1.0f / K1 + 1.0f / K2);
 
 	// Convert to Color
 	return FLinearColor::MakeFromColorTemperature( Temperature);;
@@ -75,7 +78,7 @@ FVector UCelestialMaths::GetBodyLocation_FK5J2000_AU(FPlanetaryBodyInputData Pla
 
 	
 	// Get the body coordinates in the inertial frame defined by the dynamical equinox and ecliptic J2000 (JD2451545.0).
-	double BodyXYZ[3] = { 0, 0, 0 }; 
+	double BodyXYZ[3] = { 0.0, 0.0, 0.0 }; 
 	switch (PlanetaryBody.OrbitType)
 	{
 	case EOrbitType::Mercury:
@@ -105,9 +108,9 @@ FVector UCelestialMaths::GetBodyLocation_FK5J2000_AU(FPlanetaryBodyInputData Pla
 	case EOrbitType::Moon:
 		{
 			// Special case for the Moon. VSOP Works by getting the Earth/Moon barycenter, and combine it with the earth XYZ
-			double EarthXYZ[3] = { 0, 0, 0 }; 
+			double EarthXYZ[3] = { 0.0, 0.0, 0.0 }; 
 			vsop87a_full::getEarth(Time, EarthXYZ);
-			double EMBXYZ[3] = { 0, 0, 0 };
+			double EMBXYZ[3] = { 0.0, 0.0, 0.0 };
 			vsop87a_full::getEmb(Time, EMBXYZ); 
 			vsop87a_full::getMoon(EarthXYZ, EMBXYZ, BodyXYZ);	
 		}
@@ -144,9 +147,9 @@ void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, FPlanetar
 	TRACE_CPUPROFILER_EVENT_SCOPE(UCelestialMaths::GetBodyCelestialCoordinatesAU);
 
 	
-	RAHours = 0;
-	DECDegrees = 0;
-	DistanceBodyToEarthAU = 0; 
+	RAHours = 0.0;
+	DECDegrees = 0.0;
+	DistanceBodyToEarthAU = 0.0; 
 	
 	if (PlanetaryBody.OrbitType == EOrbitType::Earth)
 	{
@@ -173,7 +176,7 @@ void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, FPlanetar
 	FVector TopoCentricTargetAU = BodyLocationGeoCentricAU - ObserverLocationGeocentricAU;
 	DistanceEarthToSunAU = (ObserverLocationGeocentricAU-EarthLocationFK5J2000AU).Length();
 	
-	double RADegrees = 0;
+	double RADegrees = 0.0;
 	XYZToRADEC_RH(TopoCentricTargetAU, RADegrees, DECDegrees, DistanceBodyToEarthAU);
 	RAHours = RADegrees / 15.0;
 
@@ -199,21 +202,21 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData Planet
 	//   ΣnCn αn is called the phase function 
 	
 	
-	double DistanceFactor = 5 * FMath::LogX(10, DistanceToEarthAU * DistanceToSunAU);
-	double ApparentMagnitude = 0; 
-	PhaseAngle = FMath::RadiansToDegrees(FMath::Acos( (DistanceToSunAU * DistanceToSunAU + DistanceToEarthAU * DistanceToEarthAU - DistanceEarthToSunAU*DistanceEarthToSunAU) / (2 * DistanceToSunAU * DistanceToEarthAU) ));
+	double DistanceFactor = 5.0 * FMath::LogX(10.0, DistanceToEarthAU * DistanceToSunAU);
+	double ApparentMagnitude = 0.0; 
+	PhaseAngle = FMath::RadiansToDegrees(FMath::Acos( (DistanceToSunAU * DistanceToSunAU + DistanceToEarthAU * DistanceToEarthAU - DistanceEarthToSunAU*DistanceEarthToSunAU) / (2.0 * DistanceToSunAU * DistanceToEarthAU) ));
 	double PhaseAngle2 = PhaseAngle * PhaseAngle;
 	double PhaseAngle3 = PhaseAngle2 * PhaseAngle;
 	double PhaseAngle4 = PhaseAngle3 * PhaseAngle;
 	double PhaseAngle5 = PhaseAngle4 * PhaseAngle;
 	double PhaseAngle6 = PhaseAngle5 * PhaseAngle;
-	double PhaseFunction = 0; 
+	double PhaseFunction = 0.0; 
 	
 	switch (PlanetaryBody.OrbitType)
 	{
 	case EOrbitType::Elliptic:
 		// Fictional Body. Return dummy magnitude
-		return 0;
+		return 0.0;
 		break;
 	
 	case EOrbitType::Mercury:
@@ -237,7 +240,7 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData Planet
 		PhaseFunction = -1.060E-3 * PhaseAngle + 2.054E-4 * PhaseAngle2;
 		break;
 	case EOrbitType::Mars:
-		if ( PhaseAngle < 50)
+		if ( PhaseAngle < 50.0)
 		{
 			ApparentMagnitude = -1.601;
 			PhaseFunction =  0.02267 * PhaseAngle - 0.0001302 * PhaseAngle2;
@@ -249,7 +252,7 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData Planet
 		}
 		break;
 	case EOrbitType::Jupiter:
-		if ( PhaseAngle < 12)
+		if ( PhaseAngle < 12.0)
 		{
 			ApparentMagnitude =  -9.395;
 			PhaseFunction =  -3.7E-04 * PhaseAngle - 6.16E-04 * PhaseAngle2;
@@ -257,18 +260,18 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData Planet
 		else // 12 < α < 130 - The phase curve of Jupiter as seen from Earth cannot exceed α = 12 so we should be good. Add this one just in case...
 		{
 			ApparentMagnitude = -9.428;
-			PhaseFunction = -2.5 * FMath::LogX(10,
+			PhaseFunction = -2.5 * FMath::LogX(10.0,
 				1.0
 				-1.507 * (PhaseAngle/180.0)
-				-0.363 * FMath::Pow(PhaseAngle / 180.0, 2)
-				-0.062 * FMath::Pow(PhaseAngle / 180.0, 3)
-				+2.809 * FMath::Pow(PhaseAngle / 180.0, 4)
-				-1.876 * FMath::Pow(PhaseAngle / 180.0, 5)); 
+				-0.363 * FMath::Pow(PhaseAngle / 180.0, 2.0)
+				-0.062 * FMath::Pow(PhaseAngle / 180.0, 3.0)
+				+2.809 * FMath::Pow(PhaseAngle / 180.0, 4.0)
+				-1.876 * FMath::Pow(PhaseAngle / 180.0, 5.0)); 
 		}
 		break;
 	case EOrbitType::Saturn:
 		// Keep it simple and ignore the ring effects
-		if ( PhaseAngle < 6)
+		if ( PhaseAngle < 6.0)
 		{
 			ApparentMagnitude =  -8.95;
 			PhaseFunction =  - 3.7E-04 * PhaseAngle + 6.16E-04 * PhaseAngle2;
@@ -281,14 +284,13 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData Planet
 		break;
 	case EOrbitType::Uranus:
 		ApparentMagnitude = -7.19;
-		PhaseFunction =  -8.4E-04 * 82;  // PhaseAngle doesn't have any impact, and 82 is the most important planetographic latitude
+		PhaseFunction =  -8.4E-04 * 82.0;  // PhaseAngle doesn't have any impact, and 82 is the most important planetographic latitude
 		break;
 	case EOrbitType::Neptune:
 		ApparentMagnitude = -7.00;
 		PhaseFunction =  7.944E-3 * PhaseAngle + 9.617E-5 * PhaseAngle2;
 		break;
 	case EOrbitType::Moon:
-		// TODO Alban - A verifier
 		ApparentMagnitude = -12.73;
 		PhaseFunction = 0.026 * PhaseAngle + 4E-9 * PhaseAngle4;
 		break;
@@ -297,6 +299,20 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData Planet
 
 	return DistanceFactor + ApparentMagnitude + PhaseFunction;
 }
+
+double UCelestialMaths::GetMoonNormalizedAgeSimple(double JulianDate)
+{
+	double DeltaDays = JulianDate - NewMoonReferenceJulianDate;
+	double MoonAgeDays = ModPositive(DeltaDays, SynodicMonthAverage);
+
+	return MoonAgeDays / SynodicMonthAverage;
+}
+
+double UCelestialMaths::GetIlluminationPercentage(double NormalizedAge)
+{
+	return 0.5 * (1.0-FMath::Cos(2.0*UE_PI * NormalizedAge));
+}
+
 
 #pragma endregion
 
@@ -357,7 +373,7 @@ double UCelestialMaths::UTCDateTimeToJulianDate(FDateTime UTCDateTime)
 	}
 
 	// Compute the Julian Date
-	double JulianDate = FloorForJulianDate(365.25 * (Year + 4716)) + FloorForJulianDate(30.6001 * (Month + 1)) + Day + b - 1524.5;
+	double JulianDate = FloorForJulianDate(365.25 * (Year + 4716.0)) + FloorForJulianDate(30.6001 * (Month + 1)) + Day + b - 1524.5;
 	JulianDate += Hours / 24.0;
 	JulianDate += Minutes / 24.0 / 60.0;
 	JulianDate += Seconds / 24.0 / 60.0 / 60.0;
@@ -378,7 +394,7 @@ FDateTime UCelestialMaths::JulianDateToUTCDateTime(double JulianDate)
 	if (IntegralPart >= 2299161)
 	{
 		int32 Alpha = FloorForJulianDate((IntegralPart - 1867216.25) / 36524.25);
-		A = IntegralPart + 1 + Alpha - FloorForJulianDate(Alpha / 4);
+		A = IntegralPart + 1 + Alpha - FloorForJulianDate(Alpha / 4.0);
 	}
 
 	// Compute ABCDE values
@@ -387,14 +403,16 @@ FDateTime UCelestialMaths::JulianDateToUTCDateTime(double JulianDate)
 	int32 D = FloorForJulianDate(365.25 * C);
 	int32 E = FloorForJulianDate((B - D) / 30.6001);
 
-	int32 day=B-D-static_cast<int32>(30.6001 * E)+FractionalPart;
-	int32 month=E-1;
-	if(E>13){
-		month=E-13;
+	int32 day = B - D - static_cast<int32>(30.6001 * E) + FractionalPart;
+	int32 month = E - 1;
+	if (E > 13)
+	{
+		month = E - 13;
 	}
-	int32 year=C-4716;
-	if(month<3){
-		year=C-4715;
+	int32 year = C - 4716;
+	if (month < 3)
+	{
+		year = C - 4715;
 	}
 
 	// Split in H,M,S,MS
@@ -414,7 +432,7 @@ double UCelestialMaths::DateTimeToGreenwichMeanSiderealTime(FDateTime UTCDateTim
 	double JulianDate = UTCDateTime.GetJulianDay();
 	double JulianCentury = JulianDateToJulianCenturies(JulianDate);
 	double SideralTimeAt0h = 100.46061837 + 36000.770053608 * JulianCentury + 0.000387933 * JulianCentury * JulianCentury + 1.0/38710000.0 * JulianCentury * JulianCentury * JulianCentury;
-	return ModPositive(SideralTimeAt0h, 360);
+	return ModPositive(SideralTimeAt0h, 360.0);
 }
 
 double UCelestialMaths::JulianDateToGreenwichMeanSiderealTime(double JulianDate) {
@@ -453,7 +471,7 @@ double UCelestialMaths::JulianDateToGreenwichApparentSiderealTime(double JulianD
 	const double EE = EquationOfTheEquinoxes(JulianDate);
 	double gast = GMST + EE;
 
-	return ModPositive(gast,360);
+	return ModPositive(gast,360.0);
 }
 
 double UCelestialMaths::JulianDateToJulianCenturies(double JulianDate)
@@ -530,7 +548,7 @@ double UCelestialMaths::JulianDateToInternationalAtomicTime(double JulianDate)
 double UCelestialMaths::ModPositive(double Value, double Modulo)
 {
 	double Result = FMath::Fmod(Value, Modulo);
-	if (Result < 0)
+	if (Result < 0.0)
 	{
 		Result += Modulo;
 	}
@@ -539,13 +557,13 @@ double UCelestialMaths::ModPositive(double Value, double Modulo)
 
 void UCelestialMaths::DegreesToHMS(double DecimalDegrees, int32& Hours, int32& Minutes, double& Seconds)
 {
-	DecimalDegrees = FMath::Fmod(DecimalDegrees, 360);
-	if (DecimalDegrees < 0)
+	DecimalDegrees = FMath::Fmod(DecimalDegrees, 360.0);
+	if (DecimalDegrees < 0.0)
 	{
-		DecimalDegrees += 360;
+		DecimalDegrees += 360.0;
 	}
 
-	double AngleHours = DecimalDegrees/15.0;
+	double AngleHours = DecimalDegrees / 15.0;
 
 	Hours = StaticCast<uint32>(AngleHours);
 	Minutes = StaticCast<uint32>((AngleHours - Hours) * 60.0);
@@ -555,14 +573,14 @@ void UCelestialMaths::DegreesToHMS(double DecimalDegrees, int32& Hours, int32& M
 void UCelestialMaths::DegreesToDMS(double DecimalDegrees, bool& Sign, int32& Degrees, int32& Minutes, double& Seconds)
 {
 	Sign = true;
-	DecimalDegrees = FMath::Fmod(DecimalDegrees, 360);
+	DecimalDegrees = FMath::Fmod(DecimalDegrees, 360.0);
 
-	if (DecimalDegrees < 0)
+	if (DecimalDegrees < 0.0)
 	{
 		Sign = false;
-		DecimalDegrees *= -1;
+		DecimalDegrees *= -1.0;
 	}
-	
+
 	Degrees = StaticCast<uint32>(DecimalDegrees);
 	Minutes = StaticCast<uint32>((DecimalDegrees - Degrees) * 60.0);
 	Seconds = (DecimalDegrees - Degrees) * 3600.0 - Minutes * 60.0;
@@ -586,7 +604,7 @@ double UCelestialMaths::GetEarthRotationAngle(double JulianDate)
 	const double JulianDateFraction = FMath::Fractional(JulianDate);
 	const double Rotations = (0.779057273264 + 0.00273781191135448 * DU + JulianDateFraction);
 
-	return ModPositive(Rotations * 360, 360);
+	return ModPositive(Rotations * 360.0, 360.0);
 }
 
 FVector UCelestialMaths::GeodeticLatLonToECEFXYZAU(double Latitude, double Longitude, double Altitude)
@@ -596,11 +614,11 @@ FVector UCelestialMaths::GeodeticLatLonToECEFXYZAU(double Latitude, double Longi
 	double LongitudeRadians = FMath::DegreesToRadians(Longitude);
 	
 	const double a = MetersToAstronomicalUnits(6378136.6);
-	const double f = 1 / 298.25642;
+	const double f = 1.0 / 298.25642;
 
-	const double C = 1 / FMath::Sqrt(FMath::Cos(LatitudeRadians) * FMath::Cos(LatitudeRadians) + (1.0 - f) * (1.0 - f) * (FMath::Sin(LatitudeRadians) * FMath::Sin(LatitudeRadians)));
+	const double C = 1.0 / FMath::Sqrt(FMath::Cos(LatitudeRadians) * FMath::Cos(LatitudeRadians) + (1.0 - f) * (1.0 - f) * (FMath::Sin(LatitudeRadians) * FMath::Sin(LatitudeRadians)));
 
-	const double S = (1 - f) * (1 - f) * C;
+	const double S = (1.0 - f) * (1.0 - f) * C;
 	const double h = MetersToAstronomicalUnits(Altitude);
 
 	return FVector(
@@ -679,39 +697,39 @@ void UCelestialMaths::Nutation2000BTruncated(double JulianDate, double& DeltaPsi
 
 	//Terms summed from lowest to highest to reduce floating point rounding errors.  See coefficients Page 88.
 	// Constants are first multiplied by 10000000 to reduce errors
-	double DeltaPsiArcseconds = 0;
-	double DeltaEpsilonArcSeconds = 0;
+	double DeltaPsiArcSeconds = 0.0;
+	double DeltaEpsilonArcSeconds = 0.0;
 
 	// FundamentalArgument #6
-	double FundamentalArgument = Lp + 2 * (F - D + Omega);
-	DeltaPsiArcseconds += (-516821 + 1226 * JC) * FMath::Sin(FundamentalArgument) + -524 * FMath::Cos(FundamentalArgument);
-	DeltaEpsilonArcSeconds += (224386 + -677 * JC) * FMath::Cos(FundamentalArgument) + -174 * FMath::Sin(FundamentalArgument);
+	double FundamentalArgument = Lp + 2.0 * (F - D + Omega);
+	DeltaPsiArcSeconds += (-516821.0 + 1226.0 * JC) * FMath::Sin(FundamentalArgument) + -524.0 * FMath::Cos(FundamentalArgument);
+	DeltaEpsilonArcSeconds += (224386.0 + -677.0 * JC) * FMath::Cos(FundamentalArgument) + -174.0 * FMath::Sin(FundamentalArgument);
 
 	// FundamentalArgument #5 - Just Lp
-	DeltaPsiArcseconds += (1475877 + -3633 * JC) * FMath::Sin(Lp) + 11817 * FMath::Cos(Lp);
-	DeltaEpsilonArcSeconds += (73871 + -184 * JC) * FMath::Cos(Lp) + -1924 * FMath::Sin(Lp);
+	DeltaPsiArcSeconds += (1475877.0 + -3633.0 * JC) * FMath::Sin(Lp) + 11817.0 * FMath::Cos(Lp);
+	DeltaEpsilonArcSeconds += (73871.0 + -184.0 * JC) * FMath::Cos(Lp) + -1924.0 * FMath::Sin(Lp);
 
 	// FundamentalArgument #4
-	FundamentalArgument = 2 * Omega;
-	DeltaPsiArcseconds += (2074554 + 207 * JC) * FMath::Sin(FundamentalArgument) + -698 * FMath::Cos(FundamentalArgument);
-	DeltaEpsilonArcSeconds += (-897492 + 470 * JC) * FMath::Cos(FundamentalArgument) + -291 * FMath::Sin(FundamentalArgument);
+	FundamentalArgument = 2.0 * Omega;
+	DeltaPsiArcSeconds += (2074554.0 + 207.0 * JC) * FMath::Sin(FundamentalArgument) + -698.0 * FMath::Cos(FundamentalArgument);
+	DeltaEpsilonArcSeconds += (-897492.0 + 470.0 * JC) * FMath::Cos(FundamentalArgument) + -291.0 * FMath::Sin(FundamentalArgument);
 
 	// FundamentalArgument #3
-	FundamentalArgument = 2 * (F + Omega);
-	DeltaPsiArcseconds += (-2276413 + -234 * JC) * FMath::Sin(FundamentalArgument) + 2796 * FMath::Cos(FundamentalArgument);
-	DeltaEpsilonArcSeconds += (978459 + -485 * JC) * FMath::Cos(FundamentalArgument) + 1374 * FMath::Sin(FundamentalArgument);
+	FundamentalArgument = 2.0 * (F + Omega);
+	DeltaPsiArcSeconds += (-2276413.0 + -234.0 * JC) * FMath::Sin(FundamentalArgument) + 2796.0 * FMath::Cos(FundamentalArgument);
+	DeltaEpsilonArcSeconds += (978459.0 + -485.0 * JC) * FMath::Cos(FundamentalArgument) + 1374.0 * FMath::Sin(FundamentalArgument);
 
 	// FundamentalArgument #2
-	FundamentalArgument = 2 * (F - D + Omega);
-	DeltaPsiArcseconds += (-13170906 + -1675 * JC) * FMath::Sin(FundamentalArgument) + -13696 * FMath::Cos(FundamentalArgument);
-	DeltaEpsilonArcSeconds += (5730336 + -3015 * JC) * FMath::Cos(FundamentalArgument) + -4587 * FMath::Sin(FundamentalArgument);
+	FundamentalArgument = 2.0 * (F - D + Omega);
+	DeltaPsiArcSeconds += (-13170906.0 + -1675.0 * JC) * FMath::Sin(FundamentalArgument) + -13696.0 * FMath::Cos(FundamentalArgument);
+	DeltaEpsilonArcSeconds += (5730336.0 + -3015.0 * JC) * FMath::Cos(FundamentalArgument) + -4587.0 * FMath::Sin(FundamentalArgument);
 
 	// FundamentalArgument #1
-	DeltaPsiArcseconds += (-172064161 + -174666 * JC) * FMath::Sin(Omega) + 33386 * FMath::Cos(Omega);
-	DeltaEpsilonArcSeconds += (92052331 + 9086 * JC) * FMath::Cos(Omega) + 15377 * FMath::Sin(Omega);
+	DeltaPsiArcSeconds += (-172064161.0 + -174666.0 * JC) * FMath::Sin(Omega) + 33386.0 * FMath::Cos(Omega);
+	DeltaEpsilonArcSeconds += (92052331.0 + 9086.0 * JC) * FMath::Cos(Omega) + 15377.0 * FMath::Sin(Omega);
 
-	DeltaPsi = ArcsecondsToDegrees(DeltaPsiArcseconds / 10000000);
-	DeltaEpsilon = ArcsecondsToDegrees(DeltaEpsilonArcSeconds / 10000000);
+	DeltaPsi = ArcsecondsToDegrees(DeltaPsiArcSeconds / 10000000.0);
+	DeltaEpsilon = ArcsecondsToDegrees(DeltaEpsilonArcSeconds / 10000000.0);
 }
 
 FTransform UCelestialMaths::GetPlanetCenterTransform(double Latitude, double Longitude, double Altitude)
@@ -746,7 +764,7 @@ FTransform UCelestialMaths::GetPlanetCenterTransform(double Latitude, double Lon
 	}
 	else
 	{
-		double Tolerance = 1.e-50; // Normalize with a very low threshold, because default is 10-8, too high for double computations
+		double Tolerance = 1.E-50; // Normalize with a very low threshold, because default is 10-8, too high for double computations
 
 		// Compute the ellipsoid normal (Earth...)
 		double SemiMajorMeter = 6378137.0;
@@ -795,27 +813,27 @@ FSunInfo UCelestialMaths::GetSunInformation(double JulianDate, double ObserverLa
 		// 	TimeOffset += 1.0;
 		// }
 
-		double LatitudeRad = FMath::DegreesToRadians(ObserverLatitude);
+	    double LatitudeRad = FMath::DegreesToRadians(ObserverLatitude);
 
-		// Get the julian day (number of days since Jan 1st of the year 4713 BC)
-		double JulianDay = JulianDate;
-		double JulianCentury = JulianDateToJulianCenturies(JulianDate);
+	    // Get the julian day (number of days since Jan 1st of the year 4713 BC)
+	    double JulianDay = JulianDate;
+	    double JulianCentury = JulianDateToJulianCenturies(JulianDate);
 
-		// Get the sun's mean longitude , referred to the mean equinox of julian date
-		double GeomMeanLongSunDeg = FMath::Fmod(280.46646 + JulianCentury*(36000.76983 + JulianCentury*0.0003032), 360.0);
-		double GeomMeanLongSunRad = FMath::DegreesToRadians(GeomMeanLongSunDeg);
+	    // Get the sun's mean longitude , referred to the mean equinox of julian date
+	    double GeomMeanLongSunDeg = FMath::Fmod(280.46646 + JulianCentury * (36000.76983 + JulianCentury * 0.0003032), 360.0);
+	    double GeomMeanLongSunRad = FMath::DegreesToRadians(GeomMeanLongSunDeg);
 
-		// Get the sun's mean anomaly
-		double GeomMeanAnomSunDeg = 357.52911 + JulianCentury*(35999.05029 - 0.0001537*JulianCentury);
-		double GeomMeanAnomSunRad = FMath::DegreesToRadians(GeomMeanAnomSunDeg);
+	    // Get the sun's mean anomaly
+	    double GeomMeanAnomSunDeg = 357.52911 + JulianCentury * (35999.05029 - 0.0001537 * JulianCentury);
+	    double GeomMeanAnomSunRad = FMath::DegreesToRadians(GeomMeanAnomSunDeg);
 
-		// Get the earth's orbit eccentricity
-		double EccentEarthOrbit = 0.016708634 - JulianCentury*(0.000042037 + 0.0000001267*JulianCentury);
-		
-		// Get the sun's equation of the center
-		double SunEqOfCtr = FMath::Sin(GeomMeanAnomSunRad)*(1.914602 - JulianCentury*(0.004817 + 0.000014*JulianCentury))
-						  + FMath::Sin(2.0 * GeomMeanAnomSunRad)*(0.019993 - 0.000101*JulianCentury)
-						  + FMath::Sin(3.0 * GeomMeanAnomSunRad)*0.000289;
+	    // Get the earth's orbit eccentricity
+	    double EccentEarthOrbit = 0.016708634 - JulianCentury * (0.000042037 + 0.0000001267 * JulianCentury);
+
+	    // Get the sun's equation of the center
+	    double SunEqOfCtr = FMath::Sin(GeomMeanAnomSunRad) * (1.914602 - JulianCentury * (0.004817 + 0.000014 * JulianCentury))
+		    + FMath::Sin(2.0 * GeomMeanAnomSunRad) * (0.019993 - 0.000101 * JulianCentury)
+		    + FMath::Sin(3.0 * GeomMeanAnomSunRad) * 0.000289;
 		
 		// Get the sun's true longitude
 		double SunTrueLongDeg = GeomMeanLongSunDeg + SunEqOfCtr;
@@ -930,8 +948,8 @@ void UCelestialMaths::XYZToRADEC_RH(FVector XYZ, double& RADegrees, double& DECD
 	double t = FMath::Acos(XYZ.Z / Radius);
 
 	//Make sure RA is positive, and Dec is in range +/-90
-	if (l < 0) {
-		l += 2 * UE_PI ;
+	if (l < 0.0) {
+		l += 2.0 * UE_PI ;
 	}
 	t = 0.5 * UE_PI - t;
 
@@ -1014,7 +1032,7 @@ FString UCelestialMaths::Conv_DMSToString(bool Sign, int32 Degrees, int32 Minute
 
 int32 UCelestialMaths::FloorForJulianDate(double JulianDate)
 {
-	if (JulianDate > 0)
+	if (JulianDate > 0.0)
 	{
 		return StaticCast<int32>(FMath::Floor(JulianDate));
 	}

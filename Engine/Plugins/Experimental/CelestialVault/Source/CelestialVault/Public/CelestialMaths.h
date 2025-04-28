@@ -79,6 +79,18 @@ public:
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
     static double GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData PlanetaryBody, double DistanceToSunAU, double DistanceToEarthAU, double DistanceEarthToSunAU, double& PhaseAngle);
 
+    /** Returns the Moon Phase for a specific Date
+     * 
+     *  This is an approximate computation using a number of lunar cycles with a synodic month equals to 29.53059 days
+     *  Not very precise over more than 1 centuries before of after 2025
+     */
+    UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
+    static double GetMoonNormalizedAgeSimple(double JulianDate);
+
+	/** return the illumination factor (0..1) of a Body, considering his normalized age and the crescent effects */
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
+	static double GetIlluminationPercentage(double NormalizedAge);
+
 #pragma endregion
 
 #pragma region Time
@@ -315,6 +327,8 @@ public:
     static FString Conv_DMSToString(bool Sign, int32 Degrees, int32 Minutes, double Seconds);
     
 #pragma endregion
+public:
+    static double SynodicMonthAverage;
     
 private:
 
@@ -329,4 +343,6 @@ private:
     static FMatrix VSOPToJ2000;
     static double SpeedOfLightMetersPerSeconds;
     static double AstronomicalUnitsMeters;
+    static double NewMoonReferenceJulianDate;
+    
 };
