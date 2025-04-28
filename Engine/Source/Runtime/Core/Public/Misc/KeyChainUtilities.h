@@ -13,18 +13,6 @@
 #include "Serialization/Archive.h"
 #include "Serialization/JsonSerializer.h"
 
-struct FNamedAESKey
-{
-	FString Name;
-	FGuid Guid;
-	FAES::FAESKey Key;
-
-	bool IsValid() const
-	{
-		return Key.IsValid();
-	}
-};
-
 struct FKeyChain
 {
 public:
