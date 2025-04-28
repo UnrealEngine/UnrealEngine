@@ -600,6 +600,19 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 						}
 
 						WaterZoneViewInfo.bShouldUpdateQuadtree = true;
+						bAnyQuadTreeUpdateRequired = true;
+					}
+
+					{
+						UWaterMeshComponent* WaterMeshComponent = WaterZone->GetWaterMeshComponent();
+						check(WaterMeshComponent != nullptr);
+
+						FWaterMeshSceneProxy* SceneProxy = static_cast<FWaterMeshSceneProxy*>(WaterMeshComponent->GetSceneProxy());
+
+						if (SceneProxy != nullptr)
+						{
+							bAnyQuadTreeUpdateRequired |= (SceneProxy != WaterZoneViewInfo.OldSceneProxy);
+						}
 					}
 
 					WaterZoneViewInfo.bIsDirty = false;
@@ -648,6 +661,11 @@ void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 
 		if (ShouldHaveWaterZoneViewData(*View))
 		{
+			if (!bAnyQuadTreeUpdateRequired)
+			{
+				continue;
+			}
+
 			for (AWaterZone* WaterZone : TActorRange<AWaterZone>(WorldPtr.Get()))
 			{
 				int32 ViewPlayerIndex = GetViewIndex(*View);
@@ -743,6 +761,8 @@ void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 		}
 
 	}
+
+	bAnyQuadTreeUpdateRequired = false;
 }
 
 bool FWaterViewExtension::ShouldHaveWaterZoneViewData(const FSceneView& InView) const

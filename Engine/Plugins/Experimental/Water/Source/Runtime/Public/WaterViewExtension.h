@@ -90,6 +90,9 @@ private:
 	bool bRequestForcedBoundsUpdate = false;
 	bool bForceBoundsUpdate = false;
 
+	// this flag lets us know if we can skip looping through water zones for quadtrees updates, as an optimization
+	bool bAnyQuadTreeUpdateRequired = false;
+
 	// store the locations of every active water mesh scene proxy quad tree based on the key
 	TMap<int32, FVector2D> QuadTreeKeyLocationMap;
 
