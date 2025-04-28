@@ -211,7 +211,7 @@ FString FTraceInsightsModule::GetDefaultStoreDir()
 	}
 
 	const FStoreClient::FStatus* Status = StoreClient->GetStatus();
-	if (!StoreClient)
+	if (!Status)
 	{
 		UE_LOG(TraceInsights, Error, TEXT("Failed to get the status of the store client."));
 		return FString("");
