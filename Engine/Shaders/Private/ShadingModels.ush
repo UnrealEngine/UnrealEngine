@@ -390,8 +390,8 @@ BxDFContext RefractClearCoatContext(BxDFContext Context)
 
 FDirectLighting ClearCoatBxDF( FGBufferData GBuffer, half3 N, half3 V, half3 L, float Falloff, half NoL, FAreaLight AreaLight, FShadowTerms Shadow )
 {
-	const half ClearCoat			= GBuffer.CustomData.x;
-	const half ClearCoatRoughness	= max(GBuffer.CustomData.y, 0.02f);
+	const float ClearCoat			= GBuffer.CustomData.x;
+	const float ClearCoatRoughness	= max(GBuffer.CustomData.y, 0.02f);
 
 	FDirectLighting Lighting = {
 		float3(0.0, 0.0, 0.0),

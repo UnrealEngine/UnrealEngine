@@ -347,7 +347,7 @@ struct FGBufferData
 	// 0..1
 	half Specular;
 	// 0..1
-	half4 CustomData;
+	float4 CustomData;
 	// AO utility value
 	half GenericAO;
 	// Indirect irradiance luma
