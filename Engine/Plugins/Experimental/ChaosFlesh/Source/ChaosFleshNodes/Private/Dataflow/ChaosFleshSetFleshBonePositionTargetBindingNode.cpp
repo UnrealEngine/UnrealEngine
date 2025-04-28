@@ -273,9 +273,33 @@ void FSetFleshBonePositionTargetBindingDataflowNode_v2::Evaluate(UE::Dataflow::F
 						}
 					}
 
+					// Only keep boundary vertices within VertexSelection
+					TArray<int32> SelectedVertices;
+					if (IsConnected(&VertexSelection))
+					{
+						FDataflowVertexSelection InDataflowVertexSelection = GetValue<FDataflowVertexSelection>(Context, &VertexSelection);
+						if (InDataflowVertexSelection.Num() != Vertices->Num())
+						{
+							Context.Error(FString::Printf(
+								TEXT("VertexSelection size [%d] is not equal to the collection's vertex count [%d]"),
+								InDataflowVertexSelection.Num(), Vertices->Num()),
+								this, Out);
+							return;
+						}
+						SelectedVertices = InDataflowVertexSelection.AsArray();
+					}
+					else
+					{
+						SelectedVertices.SetNum(Vertices->Num());
+						for (int32 VertIdx = 0; VertIdx < Vertices->Num(); ++VertIdx)
+						{
+							SelectedVertices[VertIdx] = VertIdx;
+						}
+					}
+
 					//Transfer skin weights
 					TSet<int32> MissingSourceBones;
-					for (int32 VertIdx = 0; VertIdx < Vertices->Num(); ++VertIdx)
+					for (int32 VertIdx : SelectedVertices)
 					{
 						//only work on particles that are not kinematic:
 						if (!VertexBoneWeightsFacade.IsKinematicVertex(VertIdx))
@@ -298,23 +322,24 @@ void FSetFleshBonePositionTargetBindingDataflowNode_v2::Evaluate(UE::Dataflow::F
 										const int32 InfluenceCount = BoneWeights.Num();
 										for (int32 InfluenceIndex = 0; InfluenceIndex < InfluenceCount; ++InfluenceIndex)
 										{
-											const int32 BoneIndex = SKMBoneIndexToCollectionBoneIndex[BoneWeights[InfluenceIndex].GetBoneIndex()];
-											if (SKMBoneIndexToCollectionBoneIndex.Contains(BoneWeights[InfluenceIndex].GetBoneIndex()))
+											const int32 SKMBoneIndex = BoneWeights[InfluenceIndex].GetBoneIndex();
+											if (SKMBoneIndexToCollectionBoneIndex.Contains(SKMBoneIndex))
 											{
+												const int32 CollectionBoneIndex = SKMBoneIndexToCollectionBoneIndex[SKMBoneIndex];
 												const float InterpBoneWeight = TriInterpWeight * BoneWeights[InfluenceIndex].GetWeight();
-												if (BoneWeightBucket.Contains(BoneIndex))
+												if (BoneWeightBucket.Contains(CollectionBoneIndex))
 												{
-													BoneWeightBucket[BoneIndex] += InterpBoneWeight;
+													BoneWeightBucket[CollectionBoneIndex] += InterpBoneWeight;
 												}
 												else
 												{
-													BoneWeightBucket.Add(BoneIndex, InterpBoneWeight);
+													BoneWeightBucket.Add(CollectionBoneIndex, InterpBoneWeight);
 												}
 											}
-											else if (!MissingSourceBones.Contains(BoneIndex))
+											else if (!MissingSourceBones.Contains(SKMBoneIndex))
 											{
-												MissingSourceBones.Add(BoneIndex);
-												UE_LOG(ChaosFleshSetFleshBonePositionTargetBindingNodeLog, Error, TEXT("Collection does not contain bone[%s]."), *BoneSkeletalMesh->GetRefSkeleton().GetBoneName(BoneIndex).ToString());
+												MissingSourceBones.Add(SKMBoneIndex);
+												UE_LOG(ChaosFleshSetFleshBonePositionTargetBindingNodeLog, Error, TEXT("Collection does not contain bone[%s]."), *BoneSkeletalMesh->GetRefSkeleton().GetBoneName(SKMBoneIndex).ToString());
 											}
 										}
 									}

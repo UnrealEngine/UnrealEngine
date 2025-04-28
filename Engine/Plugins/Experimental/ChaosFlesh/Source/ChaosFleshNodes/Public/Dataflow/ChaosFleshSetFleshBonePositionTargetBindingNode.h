@@ -73,6 +73,7 @@ public:
 	{
 		RegisterInputConnection(&Collection);
 		RegisterInputConnection(&SkeletalMeshIn);
+		RegisterInputConnection(&VertexSelection);
 		RegisterOutputConnection(&Collection, &Collection);
 	}
 
@@ -88,6 +89,10 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DataflowInput, DisplayName = "SkeletalMesh"))
 	TObjectPtr<USkeletalMesh> SkeletalMeshIn = nullptr;
+
+	/** (optional) only create kinematic/weak constraints on vertices in the VertexSelection */
+	UPROPERTY(meta = (DataflowInput, DisplayName = "(Optional) VertexSelection"))
+	FDataflowVertexSelection VertexSelection;
 
 	/**
 	* Collection vertices are bound to their closest skeletal mesh vertices within the search radius

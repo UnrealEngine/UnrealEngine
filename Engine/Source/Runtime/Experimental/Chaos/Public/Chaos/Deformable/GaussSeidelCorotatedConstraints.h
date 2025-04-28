@@ -58,7 +58,7 @@ namespace Chaos::Softs
 			{
 				for (int32 r = 0; r < 3; r++) {
 					for (int32 c = 0; c < 3; c++) {
-						DmInverse[(3 * 3) * e + 3 * r + c] *= Base::AlphaJArray[e];
+						DmInverse[(3 * 3) * e + 3 * r + c] /= Base::AlphaJArray[e];
 					}
 				}
 			}

@@ -97,7 +97,7 @@ bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange
 	SimulationResource->RecentDateTimeTicks = &RecentDateTimeTicks;
 	SimulationResource->bCancelled = &bCancelled;
 	
-	NumFrames = FMath::Floor((TimeRange[1] - TimeRange[0] + UE_SMALL_NUMBER) * FrameRate);
+	NumFrames = FMath::Floor((TimeRange[1] - TimeRange[0] + UE_KINDA_SMALL_NUMBER) * FrameRate);
 	if(SimulationTask.IsValid())
 	{
 		SimulationTask->GetTask().SimulationWorld = SimulationWorld;

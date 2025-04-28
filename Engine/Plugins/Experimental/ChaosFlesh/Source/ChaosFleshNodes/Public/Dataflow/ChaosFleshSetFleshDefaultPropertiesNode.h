@@ -29,13 +29,13 @@ public:
 	float VertexDamping = 0.f;
 
 	/*Sets incompressibility on vertex basis. 0.6 is default behavior. 
-	1 means total incompressibility. 0.00001 means almost no incompressibility*/
+	1 means absolutely incompressible. 0 means no incompressibility constraint on the material */
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "0.00001", ClampMax = "1.0", UIMin = "0.00001", UIMax = "1.0"))
 	float VertexIncompressibility = 0.6f;
 
 	/*Sets inflation on vertex basis. 0.5 means no inflation/deflation.
-	1 means total inflation. 0 means the material is deflated.*/
-	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	1 means inflation to 2X volume on each dimension. 0 means the material is deflated to 0 volume.*/
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "0.00001", UIMin = "0.00001"))
 	float VertexInflation = 0.5f;
 
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection"))

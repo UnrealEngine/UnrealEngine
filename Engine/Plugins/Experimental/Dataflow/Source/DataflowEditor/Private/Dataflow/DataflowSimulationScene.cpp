@@ -484,9 +484,8 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 {
 	SimulationScene->ResetSimulationScene();
 	SimulationScene->CreateSimulationScene();
-	const FVector2f& TimeRange = SimulationScene->GetTimeRange();
 	const int32 NumFrames = SimulationScene->GetNumFrames();
-	float Time = TimeRange[0];
+	float Time = 0;
 	TObjectPtr<AActor> GetRootActor = SimulationScene->GetRootActor();
 	TObjectPtr<AActor> PreviewActor = SimulationScene->GetPreviewActor();
 	const bool UseSkeletalMesh = EmbeddedSkeletalMesh != nullptr;
@@ -513,7 +512,7 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 		}
 		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 		{
-			Cast<AChaosCacheManager>(GetRootActor)->SetStartTime(Time);
+			Cast<AChaosCacheManager>(GetRootActor)->SetStartTime(Time); // cache time range is [0, (NumFrames-1)*dt]
 			if (UseSkeletalMesh)
 			{
 				RenderPositions[Frame] = GeometryCachable->GetGeometryCachePositions(EmbeddedSkeletalMesh);
