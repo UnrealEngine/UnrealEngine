@@ -44,9 +44,9 @@ public:
 	bool HasItem(const FGuid& InItemId) const;
 
 protected:
-	UPROPERTY()
+	UPROPERTY(Config)
 	TArray<FMediaViewerLibraryGroup> Groups;
 
-	UPROPERTY()
+	UPROPERTY(Config)
 	TArray<FMediaViewerLibraryItemData> Items;
 };
