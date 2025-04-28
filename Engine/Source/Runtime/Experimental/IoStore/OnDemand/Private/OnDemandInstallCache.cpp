@@ -48,7 +48,7 @@ namespace UE::IoStore
 ///////////////////////////////////////////////////////////////////////////////
 namespace CVars
 {
-	static bool GIoStoreOnDemandEnableDefrag = false;
+	static bool GIoStoreOnDemandEnableDefrag = true;
 	static FAutoConsoleVariableRef CVar_IoStoreOnDemandEnableDefrag(
 		TEXT("iostore.EnableDefrag"),
 		GIoStoreOnDemandEnableDefrag,
