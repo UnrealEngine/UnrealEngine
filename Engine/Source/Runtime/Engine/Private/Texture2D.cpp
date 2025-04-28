@@ -1691,7 +1691,7 @@ void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVir
 			// Create the target texture to composite tiles to.
 			FRDGTextureRef Texture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(
 				FIntPoint(MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels),
-				PixelFormat, FClearValueBinding::Black,	TexCreateFlags), *Name);
+				PixelFormat, FClearValueBinding::Black,	TexCreateFlags), TEXT("VTEditorResource"));
 
 			TRefCountPtr<IPooledRenderTarget> PooledRenderTarget = GraphBuilder.ConvertToExternalTexture(Texture);
 			Texture2DRHI = PooledRenderTarget->GetRHI();
