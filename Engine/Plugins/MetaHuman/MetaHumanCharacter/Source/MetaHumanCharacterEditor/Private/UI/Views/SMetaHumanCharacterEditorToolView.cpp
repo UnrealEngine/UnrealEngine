@@ -245,6 +245,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 
 	return
 		SNew(SVerticalBox)
+		.ToolTipText_Lambda([Property]
+		{
+			return Property->GetToolTipText();
+		})
 
 		+SVerticalBox::Slot()
 		.AutoHeight()

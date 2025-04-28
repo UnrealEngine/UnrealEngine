@@ -446,6 +446,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 	UStruct* Struct = FMetaHumanCharacterEyeScleraProperties::StaticStruct();
 
 	FProperty* RotationProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeScleraProperties, Rotation));
+	FBoolProperty* UseCustomTintProperty = CastFieldChecked<FBoolProperty>(Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeScleraProperties, bUseCustomTint)));
 	FProperty* TintProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeScleraProperties, Tint));
 	FProperty* TransmissionSpreadProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeScleraProperties, TransmissionSpread));
 	FProperty* TransmissionColorProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeScleraProperties, TransmissionColor));
@@ -469,13 +470,29 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 				CreatePropertySpinBoxWidget(RotationProperty->GetDisplayNameText().ToString(), RotationProperty, ScleraProperties)
 			]
 
+			// Use Custom Sclera Tint
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.Padding(2.f, 0.f)
+			.AutoHeight()
+			[
+				CreatePropertyCheckBoxWidget(UseCustomTintProperty->GetDisplayNameText().ToString(), UseCustomTintProperty, ScleraProperties)
+			]
+
 			// Tint color picker
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(TintProperty->GetDisplayNameText().ToString(), TintProperty, ScleraProperties)
+				SNew(SBox)
+				.IsEnabled_Lambda([UseCustomTintProperty, ScleraProperties]
+								  {
+									return UseCustomTintProperty->GetPropertyValue_InContainer(ScleraProperties);
+								  })
+				[
+					CreatePropertyColorPickerWidget(TintProperty->GetDisplayNameText().ToString(), TintProperty, ScleraProperties)
+				]
 			]
 
 			// TransmissionSpread section

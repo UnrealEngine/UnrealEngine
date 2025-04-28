@@ -683,7 +683,13 @@ struct FMetaHumanCharacterEyeScleraProperties
 	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Rotation = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (HideAlphaChannel))
+	
+	// If enabled allows the use of a custom sclera tint value.
+	// If disabled, the Sclera tint will be calculated based on the Skin Tone
+	UPROPERTY(EditAnywhere, Category = "Sclera")
+	bool bUseCustomTint = false;
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (HideAlphaChannel, EditCondition = "bUseCustomTint"))
 	FLinearColor Tint = FLinearColor::White;
 
 	UPROPERTY(EditAnywhere, Category = "Sclera")
