@@ -10,6 +10,8 @@
 
 #include "Outfit.generated.h"
 
+#define UE_API CHAOSOUTFITASSETENGINE_API
+
 class FSkeletalMeshRenderData;
 class UChaosClothAssetBase;
 class UPhysicsAsset;
@@ -20,7 +22,7 @@ struct FManagedArrayCollection;
 struct FSkeletalMaterial;
 
 USTRUCT()
-struct CHAOSOUTFITASSETENGINE_API FChaosOutfitPiece final
+struct FChaosOutfitPiece final
 {
 	GENERATED_BODY()
 
@@ -37,26 +39,26 @@ struct CHAOSOUTFITASSETENGINE_API FChaosOutfitPiece final
 
 	TArray<TSharedRef<const FManagedArrayCollection>> Collections;
 
-	FChaosOutfitPiece();
-	~FChaosOutfitPiece();
-	FChaosOutfitPiece(
+	UE_API FChaosOutfitPiece();
+	UE_API ~FChaosOutfitPiece();
+	UE_API FChaosOutfitPiece(
 		FName InName, 
 		FGuid InAssetGuid, 
 		const UPhysicsAsset* InPhysicsAsset, 
 		const FChaosClothSimulationModel& InClothSimulationModel, 
 		const TArray<TSharedRef<const FManagedArrayCollection>>& InCollections);
 
-	FChaosOutfitPiece(const UChaosClothAssetBase& ClothAssetBase, int32 ModelIndex);
+	UE_API FChaosOutfitPiece(const UChaosClothAssetBase& ClothAssetBase, int32 ModelIndex);
 	FChaosOutfitPiece(const TArray<FChaosOutfitPiece>& Pieces, int32 ModelIndex) : FChaosOutfitPiece(Pieces[ModelIndex]) {}
 
-	FChaosOutfitPiece(const FChaosOutfitPiece& Other);
+	UE_API FChaosOutfitPiece(const FChaosOutfitPiece& Other);
 
-	FChaosOutfitPiece(FChaosOutfitPiece&& Other);
+	UE_API FChaosOutfitPiece(FChaosOutfitPiece&& Other);
 
-	FChaosOutfitPiece& operator=(const FChaosOutfitPiece& Other);
-	FChaosOutfitPiece& operator=(FChaosOutfitPiece&& Other);
+	UE_API FChaosOutfitPiece& operator=(const FChaosOutfitPiece& Other);
+	UE_API FChaosOutfitPiece& operator=(FChaosOutfitPiece&& Other);
 
-	bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 
 private:
 	friend UChaosOutfit;
@@ -78,22 +80,22 @@ struct TStructOpsTypeTraits<FChaosOutfitPiece> : public TStructOpsTypeTraitsBase
 /**
  * Outfit class to handle the assembly of an outfit asset.
  */
-UCLASS(Experimental, BlueprintType)
-class CHAOSOUTFITASSETENGINE_API UChaosOutfit final : public UObject
+UCLASS(Experimental, MinimalAPI, BlueprintType)
+class UChaosOutfit final : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UChaosOutfit(const FObjectInitializer& ObjectInitializer);
-	UChaosOutfit(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
-	virtual ~UChaosOutfit() override;
+	UE_API UChaosOutfit(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosOutfit(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
+	UE_API virtual ~UChaosOutfit() override;
 
-	void Append(const UChaosOutfit& Other, const FString& BodySizeNameFilter = {});
+	UE_API void Append(const UChaosOutfit& Other, const FString& BodySizeNameFilter = {});
 
-	void Add(const UChaosClothAssetBase& ClothAssetBase);
-	void Add(const FChaosSizedOutfitSource& SizedOutfitSource, const FGuid& OutfitGuid = FGuid::NewGuid());
+	UE_API void Add(const UChaosClothAssetBase& ClothAssetBase);
+	UE_API void Add(const FChaosSizedOutfitSource& SizedOutfitSource, const FGuid& OutfitGuid = FGuid::NewGuid());
 
-	void CopyTo(
+	UE_API void CopyTo(
 		TArray<FChaosOutfitPiece>& OutPieces,
 		FReferenceSkeleton& OutReferenceSkeleton,
 		TUniquePtr<FSkeletalMeshRenderData>& OutSkeletalMeshRenderData,
@@ -120,20 +122,20 @@ public:
 	}
 
 	/** Return the number of LODs (max LOD contained in any piece). */
-	int32 GetNumLods() const;
+	UE_API int32 GetNumLods() const;
 
 	/** Return the outfit pieces cloth collections for all LODs. */
-	TArray<TSharedRef<const FManagedArrayCollection>> GetClothCollections(int32 LodIndex) const;
+	UE_API TArray<TSharedRef<const FManagedArrayCollection>> GetClothCollections(int32 LodIndex) const;
 
 	const FReferenceSkeleton& GetReferenceSkeleton() const
 	{
 		return ReferenceSkeleton;
 	}
 
-	bool HasBodySize(const FString& SizeName) const;
+	UE_API bool HasBodySize(const FString& SizeName) const;
 
 	//~ Begin UObject interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject interface
 
 	struct FLODRenderData;
@@ -184,3 +186,5 @@ private:
 
 	TUniquePtr<FRenderData> RenderData;
 };
+
+#undef UE_API

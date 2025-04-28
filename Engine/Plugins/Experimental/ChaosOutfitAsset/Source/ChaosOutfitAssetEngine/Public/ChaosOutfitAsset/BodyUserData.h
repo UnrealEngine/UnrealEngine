@@ -8,8 +8,8 @@
 /**
  * Asset user data attached to the merged body and face skeletal mesh.
  */
-UCLASS()
-class CHAOSOUTFITASSETENGINE_API UChaosOutfitAssetBodyUserData : public UAssetUserData
+UCLASS(MinimalAPI)
+class UChaosOutfitAssetBodyUserData : public UAssetUserData
 {
 	GENERATED_BODY()
 
