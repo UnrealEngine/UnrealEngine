@@ -18,8 +18,15 @@ namespace PCGSplineSamplerConstants
 {
 	const FName SplineLabel = TEXT("Spline");
 	const FName BoundingShapeLabel = TEXT("Bounding Shape");
-	const FName ArriveTangentName = TEXT("ArriveTangent");
-	const FName LeaveTangentName = TEXT("LeaveTangent");
+	const FName NextDirectionDeltaAttributeName = TEXT("NextDirectionDelta");
+	const FName CurvatureAttributeName = TEXT("Curvature");
+	const FName SegmentIndexAttributeName = TEXT("SegmentIndex");
+	const FName SubsegmentIndexAttributeName = TEXT("SubsegmentIndex");
+	const FName ArriveTangentAttributeName = TEXT("ArriveTangent");
+	const FName LeaveTangentAttributeName = TEXT("LeaveTangent");
+	const FName AlphaAttributeName = TEXT("Alpha");
+	const FName DistanceAttributeName = TEXT("Distance");
+	const FName InputKeyAttributeName = TEXT("InputKey");
 }
 
 UENUM()
@@ -140,7 +147,7 @@ struct FPCGSplineSamplerParams
 
 	/** Attribute that will contain the delta angle to the next point on the spline w.r.t to the current's point Up vector. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeDirectionDelta&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName NextDirectionDeltaAttribute = TEXT("NextDirectionDelta");
+	FName NextDirectionDeltaAttribute = PCGSplineSamplerConstants::NextDirectionDeltaAttributeName;
 
 	/** Compute curvature along the spline and write it to an attribute. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
@@ -148,7 +155,7 @@ struct FPCGSplineSamplerParams
 
 	/** Attribute that will contain the curvature. Note that the radius of curvature is defined as 1/Curvature, and might need you to scale to world units. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeCurvature&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName CurvatureAttribute = TEXT("Curvature");
+	FName CurvatureAttribute = PCGSplineSamplerConstants::CurvatureAttributeName;
 
 	/** Compute the spline segment index and write it to an attribute. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
@@ -156,7 +163,7 @@ struct FPCGSplineSamplerParams
 
 	/** Attribute that will contain the spline segment index. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeSegmentIndex&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName SegmentIndexAttribute = TEXT("SegmentIndex");
+	FName SegmentIndexAttribute = PCGSplineSamplerConstants::SegmentIndexAttributeName;
 
 	/** Compute the sub-segment index of a point on the spline and write it to an attribute. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "Mode==EPCGSplineSamplingMode::Subdivision&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
@@ -164,7 +171,7 @@ struct FPCGSplineSamplerParams
 
 	/** Attribute that will contain the sub-segment index of a point on the spline. When the sub-segment index is 0, the point is a control point on the actual spline. Only applies to Subdivision mode. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeSubsegmentIndex&&Mode==EPCGSplineSamplingMode::Subdivision&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName SubsegmentIndexAttribute = TEXT("SubsegmentIndex");
+	FName SubsegmentIndexAttribute = PCGSplineSamplerConstants::SubsegmentIndexAttributeName;
 
 	/** Compute arrive and leave tangents along the spline and write them to attributes. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
@@ -172,11 +179,11 @@ struct FPCGSplineSamplerParams
 
 	/** Attribute that will contain the arrive tangent vector. For control points, this will be the actual arrive tangent. For non-control points, this will only be the normalized tangent at this point. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeTangents&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName ArriveTangentAttribute = PCGSplineSamplerConstants::ArriveTangentName;
+	FName ArriveTangentAttribute = PCGSplineSamplerConstants::ArriveTangentAttributeName;
 
 	/** Attribute that will contain the leave tangent vector. For control points, this will be the actual leave tangent. For non-control points, this will only be the normalized tangent at this point. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeTangents&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName LeaveTangentAttribute = PCGSplineSamplerConstants::LeaveTangentName;
+	FName LeaveTangentAttribute = PCGSplineSamplerConstants::LeaveTangentAttributeName;
 
 	/** Compute an alpha value along the spline and write it to an attribute. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
@@ -187,7 +194,7 @@ struct FPCGSplineSamplerParams
 	 * For example, if there are three segments, each segment will take up 0.333... of the interval.
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeAlpha&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName AlphaAttribute = TEXT("Alpha");
+	FName AlphaAttribute = PCGSplineSamplerConstants::AlphaAttributeName;
 
 	/** Compute distance along the spline and write it to an attribute. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
@@ -195,7 +202,7 @@ struct FPCGSplineSamplerParams
 
 	/** Attribute that will contain the distance along the spline at the sample point. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeDistance&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName DistanceAttribute = TEXT("Distance");
+	FName DistanceAttribute = PCGSplineSamplerConstants::DistanceAttributeName;
 
 	/** Compute an input key for each point along the spline and write the key to an attribute. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
@@ -203,7 +210,7 @@ struct FPCGSplineSamplerParams
 
 	/** Attribute that will contain the spline input key, a float value between [0, N], where N is the number of control points. Each range [i, i+1] represents an interpolation from 0 to 1 across spline segment i. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeInputKey&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName InputKeyAttribute = TEXT("InputKey");
+	FName InputKeyAttribute = PCGSplineSamplerConstants::InputKeyAttributeName;
 
 	/** If no Bounding Shape input is provided, the actor bounds are used to limit the sample generation domain.
 	* This option allows ignoring the actor bounds and generating over the entire spline. Use with caution as this

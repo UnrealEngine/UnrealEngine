@@ -251,14 +251,14 @@ FVector UPCGLandscapeSplineData::GetLocationAtAlpha(float Alpha) const
 {
 	const float InputKey = GetInputKeyAtAlpha(Alpha);
 	const int SegmentIndex = FMath::TruncToInt(InputKey);
-	return GetLocationAtDistance(SegmentIndex, FMath::Frac(Alpha) * GetSegmentLength(SegmentIndex));
+	return GetLocationAtDistance(SegmentIndex, FMath::Frac(InputKey) * GetSegmentLength(SegmentIndex));
 }
 
 FTransform UPCGLandscapeSplineData::GetTransformAtAlpha(float Alpha) const
 {
 	const float InputKey = GetInputKeyAtAlpha(Alpha);
 	const int SegmentIndex = FMath::TruncToInt(InputKey);
-	return GetTransformAtDistance(SegmentIndex, FMath::Frac(Alpha) * GetSegmentLength(SegmentIndex));
+	return GetTransformAtDistance(SegmentIndex, FMath::Frac(InputKey) * GetSegmentLength(SegmentIndex));
 }
 
 const UPCGPointData* UPCGLandscapeSplineData::CreatePointData(FPCGContext* Context) const

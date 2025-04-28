@@ -94,6 +94,8 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
 	virtual void WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const {}
+
+	virtual TConstArrayView<PCGMetadataEntryKey> GetConstVerticesEntryKeys() const { return {}; }
 };
 
 #undef UE_API

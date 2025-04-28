@@ -27,8 +27,8 @@ UPCGCreateSplineSettings::UPCGCreateSplineSettings()
 	// Change the default for Arrive and Leave tangent
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
-		ArriveTangentAttribute = PCGSplineSamplerConstants::ArriveTangentName;
-		LeaveTangentAttribute = PCGSplineSamplerConstants::LeaveTangentName;
+		ArriveTangentAttribute = PCGSplineSamplerConstants::ArriveTangentAttributeName;
+		LeaveTangentAttribute = PCGSplineSamplerConstants::LeaveTangentAttributeName;
 	}
 }
 
