@@ -13,6 +13,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 	{
 		case TypeKind_Void: return TEXT("void");
 		case TypeKind_Primitive: return TEXT("primitive");
+		case TypeKind_Object: return TEXT("object");
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -124,6 +125,7 @@ FStringView FType::GetSpelling() const
 		switch (ObjectType->ObjectKind)
 		{
 			case ObjectKind_Texture2D: return TEXT("Texture2D");
+			case ObjectKind_SubstrateData: return TEXT("SubstrateData");
 		}
 	}
 	UE_MIR_UNREACHABLE();
@@ -393,6 +395,12 @@ const FPrimitiveType* FPrimitiveType::ToVector(int InNumRows) const
 const FType* FObjectType::GetTexture2D()
 {
 	static const FObjectType Instance { { TypeKind_Object }, ObjectKind_Texture2D };
+	return &Instance;
+}
+
+const FType* FObjectType::GetSubstrateData()
+{
+	static const FObjectType Instance{ { TypeKind_Object }, ObjectKind_SubstrateData };
 	return &Instance;
 }
 

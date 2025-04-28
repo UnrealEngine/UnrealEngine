@@ -900,12 +900,6 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 
 	UE_MIR_CHECKPOINT(Em);
 
-	if (TextureValue && GetValueMaterialSamplerType(TextureValue) != SAMPLERTYPE_Color)
-	{
-		Em.Error(TEXT("Input texture sampler type must be color."));
-		return;
-	}
-
 	BuildTextureSampleExpression(Em, this, TextureValue);
 }
 

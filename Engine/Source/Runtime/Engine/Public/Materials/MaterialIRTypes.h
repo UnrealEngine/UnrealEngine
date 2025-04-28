@@ -22,6 +22,7 @@ enum ETypeKind
 enum EObjectKind 
 {
 	ObjectKind_Texture2D,
+	ObjectKind_SubstrateData,
 };
 
 const TCHAR* TypeKindToString(ETypeKind Kind);
@@ -180,6 +181,7 @@ struct FObjectType : FType
 	EObjectKind ObjectKind;
 
 	static const FType* GetTexture2D();
+	static const FType* GetSubstrateData();
 };
 
 } // namespace MIR

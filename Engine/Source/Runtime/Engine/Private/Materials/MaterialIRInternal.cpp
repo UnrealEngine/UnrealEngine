@@ -76,6 +76,8 @@ MIR::FValue* CreateMaterialAttributeDefaultValue(FEmitter& Emitter, const UMater
 		case MCT_UInt:
 		case MCT_UInt4: return Emitter.ConstantInt4({ (TInteger)DefaultValue.X, (TInteger)DefaultValue.Y, (TInteger)DefaultValue.Z, (TInteger)DefaultValue.W });
 
+		case MCT_Substrate: return Emitter.SubstrateParameter();
+
 		default: UE_MIR_UNREACHABLE();
 	}
 }

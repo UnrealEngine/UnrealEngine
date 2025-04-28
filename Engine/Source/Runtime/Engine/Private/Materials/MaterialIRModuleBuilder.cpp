@@ -23,6 +23,7 @@
 #include "Materials/MaterialInsights.h"
 #include "Engine/Texture.h"
 #include "Misc/FileHelper.h"
+#include "RenderUtils.h"
 
 static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	TEXT("r.Material.Translator.DebugDump"),
@@ -64,6 +65,18 @@ struct FAnalysisContext
 	}
 };
 
+static MIR::FValue* FindIRModuleOutputValue(const FMaterialIRModule& Module, MIR::EStage Stage, EMaterialProperty InProperty)
+{
+	for (const MIR::FSetMaterialOutput* Output : Module.GetOutputs(Stage))
+	{
+		if (Output->Property == InProperty)
+		{
+			return Output->Arg;
+		}
+	}
+	return nullptr;
+}
+
 struct FMaterialIRModuleBuilderImpl
 {
 	FMaterialIRModuleBuilder* Builder;
@@ -95,6 +108,12 @@ struct FMaterialIRModuleBuilderImpl
 			{
 				PrepareSingleMaterialAttribute((EMaterialProperty)Index);
 			}
+		}
+
+		if (Substrate::IsSubstrateEnabled())
+		{
+			// Bridge legacy material attributes to Substrate's "FrontMaterial" input last
+			PrepareSingleMaterialAttribute(MP_FrontMaterial);
 		}
 	}
 
@@ -310,6 +329,18 @@ struct FMaterialIRModuleBuilderImpl
 			{
 				FMaterialInputDescription Input;
 				ensure(Builder->Material->GetExpressionInputDescription(Output->Property, Input));
+
+				// Connect output properties with substrate parameter if a FrontMaterial property is provided
+				if (Output->Property == MP_FrontMaterial && Output->Arg)
+				{
+					if (MIR::FSubstrateParameter* SubstrateParameter = Output->Arg->As<MIR::FSubstrateParameter>())
+					{
+						for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
+						{
+							SubstrateParameter->PropertyArgs[PropertyIndex] = FindIRModuleOutputValue(*Module, MIR::EStage::Stage_Pixel, static_cast<EMaterialProperty>(PropertyIndex));
+						}
+					}
+				}
 
 				if (!Output->Arg)
 				{

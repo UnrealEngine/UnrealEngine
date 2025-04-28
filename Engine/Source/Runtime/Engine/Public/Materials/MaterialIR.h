@@ -89,6 +89,7 @@ enum EValueKind
 	VK_ExternalInput,
 	VK_TextureObject,
 	VK_UniformParameter,
+	VK_SubstrateParameter,
 
 	// Instructions
 
@@ -422,6 +423,14 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 	// Index of this parameter in the uniform expression set
 	// Note: This field is automatically set by the builder.
 	uint32 Analysis_UniformParameterIndex;
+};
+
+// Material IR representation of the FSubstrateData shader parameter to transition legacy materials into Substrate.
+struct FSubstrateParameter : TValue<VK_SubstrateParameter>
+{
+	FValue* PropertyArgs[MP_MAX];
+
+	bool bIsUnlit;
 };
 
 /*------------------------------------ Instructions ------------------------------------*/

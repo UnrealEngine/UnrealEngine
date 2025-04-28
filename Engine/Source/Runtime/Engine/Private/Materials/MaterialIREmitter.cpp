@@ -684,6 +684,12 @@ FValueRef FEmitter::CustomPrimitiveData(uint32 PrimitiveDataIndex)
 	return {};
 }
 
+FValueRef FEmitter::SubstrateParameter()
+{
+	MIR::FSubstrateParameter Prototype = MakePrototype<MIR::FSubstrateParameter>(FObjectType::GetSubstrateData());
+	return EmitPrototype(*this, Prototype);
+}
+
 /*------------------------------ Instruction emission ------------------------------*/
 
 FSetMaterialOutput* FEmitter::SetMaterialOutput(EMaterialProperty InProperty, FValue* Arg)

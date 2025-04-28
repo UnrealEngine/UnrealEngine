@@ -271,8 +271,28 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 		LowerBlock(Module->GetRootBlock(CurrentStage));
 
-		Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
-		Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
+		if (Stage == MIR::Stage_Pixel)
+		{
+			Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
+
+			if (Substrate::IsSubstrateEnabled())
+			{
+				Printer << TEXT("// Substrate normal and tangent") << NewLine;
+				Printer << TEXT("Parameters.SharedLocalBases.Normals[0] = Parameters.TangentToWorld[2]") << EndOfStatement;
+				Printer << TEXT("#if MATERIAL_TANGENTSPACENORMAL") << NewLine;
+				Printer << TEXT("Parameters.SharedLocalBases.Normals[0] *= Parameters.TwoSidedSign") << EndOfStatement;
+				Printer << TEXT("#endif") << NewLine;
+				Printer << TEXT("Parameters.SharedLocalBases.Tangents[0] = Parameters.TangentToWorld[0]") << EndOfStatement;
+				Printer << TEXT("#if MATERIAL_TANGENTSPACENORMAL") << NewLine;
+				Printer << TEXT("Parameters.SharedLocalBases.Tangents[0] *= Parameters.TwoSidedSign") << EndOfStatement;
+				Printer << TEXT("#endif") << NewLine;
+				Printer << TEXT("Parameters.SharedLocalBases.Count = 1") << EndOfStatement;
+			}
+			else
+			{
+				Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
+			}
+		}
 
 		EvaluateOtherMaterialAttributesHLSL[CurrentStage] = MoveTemp(Printer.Buffer);
 	}
@@ -356,6 +376,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(InValue)); break;
 			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(InValue)); break;
 			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(InValue)); break;
+			case MIR::VK_SubstrateParameter: LowerSubstrateParameter(static_cast<const MIR::FSubstrateParameter*>(InValue)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -591,6 +612,110 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 
+	struct FSubstrateLegacyArgument
+	{
+		const MIR::FType* ParameterType;
+		const TCHAR* ParameterName;
+		EMaterialProperty MaterialProperty;
+		const TCHAR* DefaultInlineHLSL;
+	};
+
+	static TConstArrayView<FSubstrateLegacyArgument> GetSubstrateLegacyConversionArguments()
+	{
+		static const FSubstrateLegacyArgument LegacyArguments[] =
+		{
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("BaseColor"), MP_BaseColor, nullptr },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("Specular"), MP_SpecularColor, TEXT("0.5f") },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("Metallic"), MP_Metallic, nullptr },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("Roughness"), MP_Roughness, nullptr },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("Anisotropy"), MP_Anisotropy, nullptr },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("SubSurfaceColor"), MP_SubsurfaceColor, TEXT("(float3)1") },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("SubSurfaceProfileId"), MP_MAX, TEXT("0") },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("ClearCoat"), MP_MAX, TEXT("1.0f") },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("ClearCoatRoughness"), MP_MAX, TEXT("0.1f") },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("Emissive"), MP_EmissiveColor, nullptr },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("Opacity"), MP_Opacity, nullptr },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("ThinTranslucentTransmittanceColor"), MP_MAX, TEXT("(float3)0.5f") },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("ThinTranslucentSurfaceCoverage"), MP_MAX, TEXT("1.0f") },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("WaterScatteringCoefficients"), MP_MAX, nullptr },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("WaterAbsorptionCoefficients"), MP_MAX, nullptr },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("WaterPhaseG"), MP_MAX, nullptr },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("ColorScaleBehindWater"), MP_MAX, TEXT("(float3)1.0f") },
+			{ MIR::FPrimitiveType::GetInt(), TEXT("ShadingModel"), MP_MAX, TEXT("1") },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[2]") },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawClearCoatNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawCustomTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[2]") },
+			{ MIR::FPrimitiveType::GetInt(), TEXT("SharedLocalBasisIndex"), MP_MAX, nullptr },
+			{ MIR::FPrimitiveType::GetInt(), TEXT("ClearCoatBottomNormal_SharedLocalBasisIndex"), MP_MAX, nullptr },
+			{ MIR::FPrimitiveType::GetInt(), TEXT("SharedLocalBasisTypes"), MP_MAX, TEXT("Parameters.SharedLocalBases.Types") },
+		};
+		return LegacyArguments;
+	}
+
+	static TConstArrayView<FSubstrateLegacyArgument> GetSubstrateUnlitArguments()
+	{
+		static const FSubstrateLegacyArgument LegacyArguments[] =
+		{
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("Emissive"), MP_EmissiveColor, nullptr },
+			{ MIR::FPrimitiveType::GetFloat(), TEXT("TransmittanceColor"), MP_MAX, TEXT("(float3)0.0f") },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
+		};
+		return LegacyArguments;
+	}
+
+	void LowerSubstrateParameter(const MIR::FSubstrateParameter* SubstrateParameter)
+	{
+		Printer << TEXT("Parameters.SubstrateTree.PromoteParameterBlendedBSDFToOperator") << BeginArgs;
+		Printer.Tabs++;
+		Printer << NewLine << (SubstrateParameter->bIsUnlit ? TEXT("GetSubstrateUnlitBSDF") : TEXT("SubstrateConvertLegacyMaterialStatic")) << BeginArgs;
+		Printer.Tabs++;
+		Printer << ListSeparator << NewLine << TEXT("/*PixelFootprint:*/ Parameters.SubstratePixelFootprint");
+
+		TConstArrayView<FSubstrateLegacyArgument> Arguments = SubstrateParameter->bIsUnlit ? GetSubstrateUnlitArguments() : GetSubstrateLegacyConversionArguments();
+
+		for (const FSubstrateLegacyArgument& Argument : Arguments)
+		{
+			Printer << ListSeparator << NewLine << TEXT("/*") << Argument.ParameterName << TEXT("*/ ");
+
+			if (Argument.MaterialProperty != MP_MAX && SubstrateParameter->PropertyArgs[Argument.MaterialProperty])
+			{
+				LowerValue(SubstrateParameter->PropertyArgs[Argument.MaterialProperty]);
+			}
+			else if (Argument.DefaultInlineHLSL)
+			{
+				Printer << Argument.DefaultInlineHLSL;
+			}
+			else if (const MIR::FPrimitiveType* PrimitiveType = Argument.ParameterType->AsPrimitive())
+			{
+				if (const MIR::FPrimitiveType* ScalarType = Argument.ParameterType->AsScalar())
+				{
+					Printer << TEXT("0.0f");
+				}
+				else
+				{
+					LowerType(Argument.ParameterType);
+					Printer << BeginArgs;
+					for (int32 ComponentIndex = 0; ComponentIndex < PrimitiveType->NumRows; ++ComponentIndex)
+					{
+						Printer << ListSeparator << TEXT("0.0f");
+					}
+					Printer << EndArgs;
+				}
+			}
+			else
+			{
+				UE_MIR_UNREACHABLE();
+			}
+		}
+
+		Printer.Tabs--;
+		Printer << NewLine << EndArgs << ListSeparator;
+		Printer << NewLine << TEXT("0, 0, 0, 1");
+		Printer.Tabs--;
+		Printer << NewLine << EndArgs;
+	}
+
 	void LowerPrimitiveUniformParameter(const MIR::FUniformParameter* UniformParameter)
 	{
 		const MIR::FPrimitiveType* PrimitiveType = UniformParameter->Type->AsPrimitive();
@@ -599,7 +724,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 		if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_Int)
 		{
-			Printer << "asint(";
+			Printer << TEXT("asint(");
 		}
 
 		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
@@ -678,7 +803,35 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			Printer << TEXT("PixelMaterialInputs.") << PropertyName << TEXT(" = ");
 		}
 
-		LowerValue(Output->Arg);
+		if (Substrate::IsSubstrateEnabled())
+		{
+			// Lower to default value when Substrate is enabled
+			switch (Output->Property)
+			{
+				case MP_EmissiveColor:		Printer << TEXT("0"); break;
+				case MP_Opacity:			Printer << TEXT("1.0f"); break;
+				case MP_OpacityMask:		Printer << TEXT("1.0f"); break;
+				case MP_BaseColor:			Printer << TEXT("0"); break;
+				case MP_Metallic:			Printer << TEXT("0"); break;
+				case MP_Specular:			Printer << TEXT("0"); break;
+				case MP_Roughness:			Printer << TEXT("0"); break;
+				case MP_Anisotropy:			Printer << TEXT("0"); break;
+				case MP_Normal:				Printer << TEXT("float3(0.0f, 0.0f, 1.0f)"); break;
+				case MP_Tangent:			Printer << TEXT("0"); break;
+				case MP_SubsurfaceColor:	Printer << TEXT("0"); break;
+				case MP_AmbientOcclusion:	Printer << TEXT("1.0f"); break;
+				case MP_Refraction:			Printer << TEXT("0"); break;
+				case MP_PixelDepthOffset:	Printer << TEXT("0.0f"); break;
+				case MP_ShadingModel:		Printer << TEXT("0"); break;
+				case MP_SurfaceThickness:	Printer << TEXT("0.01f"); break;
+				case MP_Displacement:		Printer << TEXT("-1.0f"); break;
+				default: LowerValue(Output->Arg); break;
+			}
+		}
+		else
+		{
+			LowerValue(Output->Arg);
+		}
 	}
 
 	void LowerOperator(const MIR::FOperator* Operator)
@@ -1051,11 +1204,35 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 		EvaluateMaterialDeclaration.Append(TEXT("\n}\n"));
 		Params.Add(TEXT("evaluate_material_attributes"), MoveTemp(EvaluateMaterialDeclaration));
+
+		FString UniformMaterialExpressions;
+		if (Substrate::IsSubstrateEnabled())
+		{
+			// Adde default Substrate functions
+			UniformMaterialExpressions.Append(
+				TEXT("// Substrate: HiddenMaterialAssetConversion\n")
+				TEXT("#if TEMPLATE_USES_SUBSTRATE\n")
+				TEXT("void FSubstratePixelHeader::PreUpdateAllBSDFWithBottomUpOperatorVisit(float3 V) {}\n")
+				TEXT("void FSubstratePixelHeader::UpdateAllBSDFsOperatorCoverageTransmittance(FSubstrateIntegrationSettings Settings, float3 V)\n")
+				TEXT("{\n")
+				TEXT("#if SUBSTRATE_COMPILER_SUPPORTS_STRUCT_FORWARD_DECLARATION\n")
+				TEXT("\tSubstrateTree.UpdateSingleBSDFOperatorCoverageTransmittance(this, 0, Settings, V);\n")
+				TEXT("#else\n")
+				TEXT("\tUpdateSingleBSDFOperatorCoverageTransmittance(SubstrateTree, this, 0, Settings, V);\n")
+				TEXT("#endif\n")
+				TEXT("}\n")
+				TEXT("void FSubstratePixelHeader::UpdateAllOperatorsCoverageTransmittance() {}\n")
+				TEXT("void FSubstratePixelHeader::UpdateAllBSDFWithBottomUpOperatorVisit() {}\n")
+				TEXT("#endif // TEMPLATE_USES_SUBSTRATE\n")
+				TEXT("\n")
+			);
+		}
+		Params.Add(TEXT("uniform_material_expressions"), MoveTemp(UniformMaterialExpressions));
 	}
 	
 	ENoOp LowerType(const MIR::FType* Type)
 	{
-		if (auto ArithmeticType = Type->AsPrimitive())
+		if (const MIR::FPrimitiveType* ArithmeticType = Type->AsPrimitive())
 		{
 			switch (ArithmeticType->ScalarKind)
 			{
@@ -1072,6 +1249,14 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			if (ArithmeticType->NumColumns > 1)
 			{
 				Printer << TEXT("x") << ArithmeticType->NumColumns;
+			}
+		}
+		else if (const MIR::FObjectType* ObjectType = Type->AsObject())
+		{
+			switch (ObjectType->ObjectKind)
+			{
+				case MIR::ObjectKind_SubstrateData: Printer << TEXT("FSubstrateData"); break;
+				default: UE_MIR_UNREACHABLE(); break;
 			}
 		}
 		else
@@ -1203,9 +1388,17 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			}
 		}
 
-		OutEnvironment.SetDefine(TEXT("MATERIAL_IS_SUBSTRATE"), false);
+		const bool bIsSubstrate = Substrate::IsSubstrateEnabled();
+
+		OutEnvironment.SetDefine(TEXT("MATERIAL_IS_SUBSTRATE"), bIsSubstrate);
 		OutEnvironment.SetDefine(TEXT("DUAL_SOURCE_COLOR_BLENDING_ENABLED"), false);
 		OutEnvironment.SetDefine(TEXT("TEXTURE_SAMPLE_DEBUG"), false);
+
+		if (bIsSubstrate)
+		{
+			OutEnvironment.SetDefine(TEXT("SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL"), false);
+			OutEnvironment.SetDefine(TEXT("SUBSTRATE_CLAMPED_CLOSURE_COUNT"), 1);
+		}
 	}
 };
 

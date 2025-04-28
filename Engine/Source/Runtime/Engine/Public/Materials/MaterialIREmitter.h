@@ -304,6 +304,9 @@ public:
 
 	// Emits a custom primitive data value with given index.
 	FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);
+
+	// Emits a parameter that encodes MCT_Substrate as IR value.
+	FValueRef SubstrateParameter();
 	
 	/*----------------------------- Instructions emission -----------------------------*/
 
