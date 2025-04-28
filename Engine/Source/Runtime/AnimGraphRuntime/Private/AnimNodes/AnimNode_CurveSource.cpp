@@ -3,9 +3,11 @@
 #include "AnimNodes/AnimNode_CurveSource.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimCurveUtils.h"
-#include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimStats.h"
 #include "Animation/AnimTrace.h"
+#include "Components/ActorComponent.h"
+#include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_CurveSource)
 

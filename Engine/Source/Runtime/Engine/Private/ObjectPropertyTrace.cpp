@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ObjectPropertyTrace.h"
-#include "Trace/Trace.h"
-#include "Trace/Trace.inl"
+#include "ObjectTrace.h"
 #include "Containers/Ticker.h"
+#include "UObject/UnrealType.h"
 
 #if WITH_ENGINE
 
@@ -256,9 +256,7 @@ namespace ObjectPropertyTrace
 					<< PropertiesStart2.ObjectId(ObjectId)
 					<< PropertiesStart2.RecordingTime(FObjectTrace::GetWorldElapsedTime(TracedObject->GetWorld()));
 
-				uint64 ClassId = FObjectTrace::GetObjectId(TracedObject->GetClass());
-
-				IterateProperties(TracedObject->GetClass(), TracedObject, [StartCycle, ClassId, ObjectId](const FString& InTypeString, const FString& InValue, int32 InId, int32 InParentId, FStringBuilderBase & InPropertyNameBuilder)
+				IterateProperties(TracedObject->GetClass(), TracedObject, [StartCycle, ObjectId](const FString& InTypeString, const FString& InValue, int32 InId, int32 InParentId, FStringBuilderBase & InPropertyNameBuilder)
 				{
 					const FString NameString = InPropertyNameBuilder.ToString();
 

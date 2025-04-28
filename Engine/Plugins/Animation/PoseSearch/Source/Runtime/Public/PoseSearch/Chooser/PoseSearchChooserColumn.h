@@ -15,6 +15,8 @@
 
 #define UE_API POSESEARCH_API
 
+class UAnimationAsset;
+
 USTRUCT(DisplayName = "Pose History Property Binding")
 struct FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
 {

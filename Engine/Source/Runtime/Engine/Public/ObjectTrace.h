@@ -3,17 +3,12 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Trace/Config.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "ObjectTraceDefines.h"
+#include "Trace/Config.h"
 #include "TraceFilter.h"
 
 #include "ObjectTrace.generated.h"
-
-#if UE_TRACE_ENABLED && !IS_PROGRAM && !UE_BUILD_SHIPPING
-#define OBJECT_TRACE_ENABLED 1
-#else
-#define OBJECT_TRACE_ENABLED 0
-#endif
 
 // World subsystem used to track world info
 UCLASS()

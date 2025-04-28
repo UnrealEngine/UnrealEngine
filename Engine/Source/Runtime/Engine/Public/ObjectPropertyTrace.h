@@ -2,12 +2,12 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "CoreTypes.h"
 #include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 
-#if WITH_ENGINE
-#include "ObjectTrace.h"
-#endif
+#include "ObjectTraceDefines.h"
 
 #if WITH_ENGINE
 #define OBJECT_PROPERTY_TRACE_ENABLED OBJECT_TRACE_ENABLED
@@ -16,6 +16,8 @@
 #endif
 
 #if OBJECT_PROPERTY_TRACE_ENABLED
+
+class UObject;
 
 struct FObjectPropertyTrace
 {

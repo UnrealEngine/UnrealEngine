@@ -6,13 +6,11 @@
 #include "Animation/AnimTrace.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AnimCurveUtils.h"
-#include "HierarchyTable.h"
-#include "MaskProfile/HierarchyTableTypeMask.h"
 #include "Animation/AttributeTypes.h"
 #include "Animation/IAttributeBlendOperator.h"
-#include "SkeletonHierarchyTableType.h"
 #include "HierarchyTableBlendProfile.h"
 #include "BlendProfileStandalone.h"
+#include "Animation/AnimInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_BlendProfileLayeredBlend)
 

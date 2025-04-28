@@ -2,6 +2,7 @@
 
 #include "AnimNodes/AnimNode_RotationOffsetBlendSpace.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimInstance.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimTrace.h"
 

@@ -2,16 +2,13 @@
 
 #include "PoseSearchColumnEditor.h"
 
-#include <ChooserColumnHeader.h>
-
+#include "Animation/AnimationAsset.h"
+#include "ObjectChooserWidgetFactories.h"
 #include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
 #include "SPropertyAccessChainWidget.h"
-#include "ObjectChooserWidgetFactories.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Input/SNumericEntryBox.h"
-#include "ScopedTransaction.h"
+#include "Widgets/SBoxPanel.h"
+#include <ChooserColumnHeader.h>
 
 #define LOCTEXT_NAMESPACE "PoseSearchColumnEditor"
 

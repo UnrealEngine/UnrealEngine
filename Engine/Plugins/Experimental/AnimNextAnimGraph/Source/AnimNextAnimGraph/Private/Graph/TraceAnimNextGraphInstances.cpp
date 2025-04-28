@@ -1,15 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TraceAnimNextGraphInstances.h"
+
+#include "EvaluationVM/EvaluationProgram.h"
+#include "EvaluationVM/SerializableEvaluationProgram.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "ObjectTrace.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IHierarchy.h"
-#include "EvaluationVM/EvaluationProgram.h"
-#include "EvaluationVM/SerializableEvaluationProgram.h"
-#include "Serialization/MemoryWriter.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 
 #if ANIMNEXT_TRACE_ENABLED
 

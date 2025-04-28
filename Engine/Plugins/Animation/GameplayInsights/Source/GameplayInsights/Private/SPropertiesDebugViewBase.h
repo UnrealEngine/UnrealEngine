@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "IRewindDebuggerView.h"
 #include "IRewindDebuggerViewCreator.h"
 #include "SVariantValueView.h"

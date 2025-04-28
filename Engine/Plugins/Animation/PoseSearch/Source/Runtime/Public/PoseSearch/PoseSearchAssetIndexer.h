@@ -4,11 +4,13 @@
 
 #if WITH_EDITOR
 
+#include "Animation/AnimCurveTypes.h"
 #include "BonePose.h"
 #include "PoseSearch/PoseSearchIndex.h"
 #include "PoseSearch/PoseSearchMirrorDataCache.h"
 #include "PoseSearch/PoseSearchSchema.h"
 
+struct FAnimNotifyContext;
 class UAnimNotifyState_PoseSearchBase;
 class UPoseSearchDatabase;
 

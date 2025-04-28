@@ -6,7 +6,6 @@
 #include "AnimationProvider.h"
 #include "GameplayProvider.h"
 #include "IRewindDebugger.h"
-// #include "ObjectTrace.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/Frames.h"
 #include "SPropertyTrackView.h"

@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "BoneIndices.h"
 #include "BonePose.h"
 #include "Containers/RingBuffer.h"
 #include "DrawDebugHelpers.h"
+#include "Animation/AnimCurveTypes.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "PoseSearch/PoseHistoryProvider.h"
 #include "PoseSearch/PoseSearchDefines.h"
@@ -16,6 +18,7 @@
 
 #define UE_API POSESEARCH_API
 
+class UAnimationAsset;
 struct FAnimInstanceProxy;
 class USkeleton;
 class UWorld;

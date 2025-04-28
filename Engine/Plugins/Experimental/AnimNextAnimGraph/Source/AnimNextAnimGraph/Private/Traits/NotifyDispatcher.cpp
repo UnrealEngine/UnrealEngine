@@ -5,6 +5,7 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimTrace.h"
+#include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Graph/AnimNextGraphInstance.h"

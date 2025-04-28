@@ -12,6 +12,7 @@
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Animation/AssetMappingTable.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendProfile.h"
 #include "AnimationUtils.h"

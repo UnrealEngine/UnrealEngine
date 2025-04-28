@@ -4,6 +4,7 @@
 
 #if ANIM_TRACE_ENABLED
 
+#include "ObjectTrace.h"
 #include "Trace/Trace.inl"
 #include "Animation/BlendSpace.h"
 #include "AnimNodes/AnimNode_BlendSpacePlayer.h"

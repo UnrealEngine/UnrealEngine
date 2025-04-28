@@ -2,6 +2,7 @@
 
 #include "Animation/AnimSync.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimStats.h"
 #include "Animation/AnimTrace.h"
 #include "AnimationUtils.h"

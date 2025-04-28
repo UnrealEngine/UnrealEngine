@@ -2,39 +2,44 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "ObjectTrace.h"
-#include "CoreMinimal.h"
-#include "Trace/Trace.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+
+#include "ObjectTraceDefines.h"
 
 #define ANIM_TRACE_ENABLED (OBJECT_TRACE_ENABLED && !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 
 #if ANIM_TRACE_ENABLED
 
-#include "AnimAttributes.h"
+#include "Animation/AnimAttributes.h"
+#include "BoneIndices.h"
+#include "Math/Color.h"
+#include "Math/Vector.h"
 
 UE_TRACE_CHANNEL_EXTERN(AnimationChannel, ENGINE_API);
 
-struct FAnimInstanceProxy;
-struct FAnimTickRecord;
-struct FAnimationBaseContext;
-struct FAnimationUpdateContext;
+class FAutoConsoleVariable;
 class UAnimInstance;
+class UPoseWatchPoseElement;
 class USkeletalMesh;
 class USkeletalMeshComponent;
-struct FAnimationInitializeContext;
-struct FAnimationUpdateContext;
 struct FAnimationBaseContext;
 struct FAnimationCacheBonesContext;
-struct FPoseContext;
-struct FComponentSpacePoseContext;
-class FName;
+struct FAnimationInitializeContext;
+struct FAnimationUpdateContext;
+struct FAnimInstanceProxy;
+struct FAnimMontageInstance;
 struct FAnimNode_SequencePlayerBase;
 struct FAnimNotifyEvent;
-struct FPassedMarker;
 struct FAnimSyncMarker;
-struct FAnimMontageInstance;
-class UPoseWatchPoseElement;
+struct FAnimTickRecord;
+struct FBlendedHeapCurve;
+struct FComponentSpacePoseContext;
+struct FPassedMarker;
+struct FPoseContext;
 
 extern ENGINE_API FAutoConsoleVariable CVarRecordExternalMorphTargets;
 

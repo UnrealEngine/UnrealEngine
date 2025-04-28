@@ -3,6 +3,9 @@
 #include "BoneControllers/AnimNode_HandIKRetargeting.h"
 #include "Animation/AnimStats.h"
 #include "Animation/AnimTrace.h"
+#if ENABLE_ANIM_DEBUG
+#include "HAL/IConsoleManager.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_HandIKRetargeting)
 

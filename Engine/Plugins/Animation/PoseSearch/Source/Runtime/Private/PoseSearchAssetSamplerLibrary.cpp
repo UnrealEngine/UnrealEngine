@@ -2,6 +2,7 @@
 
 #include "PoseSearch/PoseSearchAssetSamplerLibrary.h"
 #include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkinnedAsset.h"
 #include "PoseSearch/PoseSearchDefines.h"

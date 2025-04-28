@@ -2,12 +2,14 @@
 
 #pragma once
 
+#include "Animation/AnimTypes.h"
 #include "PoseSearch/PoseSearchCost.h"
 #include "PoseSearch/PoseSearchRole.h"
 #include "PoseSearchResult.generated.h"
 
 #define UE_API POSESEARCH_API
 
+class UAnimationAsset;
 class UPoseSearchDatabase;
 class UPoseSearchSchema;
 struct FGameplayTag;

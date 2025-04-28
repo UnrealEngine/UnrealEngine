@@ -4,6 +4,8 @@
 
 #if ANIM_TRACE_ENABLED
 
+#include "ObjectTrace.h"
+#include "TraceFilter.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/ExternalMorphSet.h"

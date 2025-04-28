@@ -2,10 +2,15 @@
 
 #pragma once
 
-#include "CoreTypes.h"
-#include "ObjectTrace.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "CoreMinimal.h"
+#include "ObjectTrace.h"
 #include "StructUtils/PropertyBag.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+
+#include "CoreTypes.h"
+#include "Misc/Guid.h"
+#include "ObjectTraceDefines.h"
 #include "Trace/Trace.h"
 
 #define ANIMNEXT_TRACE_ENABLED (OBJECT_TRACE_ENABLED && !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
@@ -14,6 +19,7 @@
 
 UE_TRACE_CHANNEL_EXTERN(AnimNextChannel, ANIMNEXT_API);
 
+class UObject;
 struct FAnimNextModuleInstance;
 struct FAnimNextDataInterfaceInstance;
 struct FAnimNextGraphInstance;

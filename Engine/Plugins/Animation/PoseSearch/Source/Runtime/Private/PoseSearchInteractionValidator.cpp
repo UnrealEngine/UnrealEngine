@@ -3,6 +3,7 @@
 #include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchInteractionSubsystem.h"
+#include "GameFramework/Actor.h"
 
 namespace UE::PoseSearch
 {

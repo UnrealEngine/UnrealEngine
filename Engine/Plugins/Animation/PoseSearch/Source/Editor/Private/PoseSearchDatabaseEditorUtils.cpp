@@ -2,6 +2,7 @@
 
 #include "PoseSearchDatabaseEditorUtils.h"
 
+#include "Animation/AnimationAsset.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchSchema.h"

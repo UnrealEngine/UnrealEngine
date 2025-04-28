@@ -14,9 +14,9 @@
 #include "Animation/BlendSpace.h"
 #include "Animation/NamedValueArray.h"
 #include "BlendedCurveUtils.h"
-#include "BlendStack/AnimNode_BlendStackInput.h"
 #include "BlendStack/BlendStackDefines.h"
 #include "BlendStackAnimEventsFilterScope.h"
+#include "ObjectTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_BlendStack)
 

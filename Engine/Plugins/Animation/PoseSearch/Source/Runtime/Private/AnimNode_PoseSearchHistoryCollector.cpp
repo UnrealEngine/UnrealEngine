@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeMessages.h"
 #include "Animation/AnimStats.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
-#include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearch/PoseSearchHistoryAttribute.h"
+#include "PoseSearch/PoseSearchInteractionValidator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_PoseSearchHistoryCollector)
 

@@ -61,7 +61,7 @@ void FObjectPropertiesTrack::InitTooltip(FTooltipDrawState& Tooltip, const ITimi
 
 		FTimingEventSearchParameters SearchParameters(HoveredTimingEvent.GetStartTime(), HoveredTimingEvent.GetEndTime(), ETimingEventSearchFlags::StopAtFirstMatch);
 
-		FindObjectEvent(SearchParameters, [this, &Tooltip, &HoveredTimingEvent, &GameplayProvider](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const FObjectPropertiesMessage& InMessage)
+		FindObjectEvent(SearchParameters, [this, &Tooltip, &HoveredTimingEvent](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const FObjectPropertiesMessage& InMessage)
 		{
 			Tooltip.ResetContent();
 

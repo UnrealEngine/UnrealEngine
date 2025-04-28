@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/ParallelFor.h"
+#include "BoneIndices.h"
 #include "Logging/LogMacros.h"
 #include "Animation/AnimTrace.h"
 

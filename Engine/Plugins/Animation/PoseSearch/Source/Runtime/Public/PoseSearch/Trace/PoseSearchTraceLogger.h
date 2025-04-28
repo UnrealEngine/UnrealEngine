@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "ObjectTraceDefines.h"
+#if OBJECT_TRACE_ENABLED
+#include "ObjectTrace.h"
+#endif
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 

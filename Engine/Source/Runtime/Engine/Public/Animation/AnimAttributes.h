@@ -2,9 +2,13 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 
-namespace UE { namespace Anim 
+#include "UObject/NameTypes.h"
+
+namespace UE::Anim
 {
 
 // Built-in attributes that most nodes will share
@@ -15,4 +19,4 @@ struct FAttributes
 	static ENGINE_API const FName Attributes;
 };
 
-}}	// namespace UE::Anim
+}	// namespace UE::Anim

@@ -3,6 +3,7 @@
 #include "AnimNode_LiveLinkPose.h"
 
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimTrace.h"
 #include "Features/IModularFeatures.h"
 #include "ILiveLinkClient.h"

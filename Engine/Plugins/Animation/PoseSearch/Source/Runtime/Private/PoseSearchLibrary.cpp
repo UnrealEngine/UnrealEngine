@@ -1,19 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/PoseSearchLibrary.h"
+
+#if UE_POSE_SEARCH_TRACE_ENABLED
+#include "ObjectTrace.h"
+#endif
+#include "Animation/AnimationAsset.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimMontage.h"
-#include "Animation/AnimNode_Inertialization.h"
 #include "Animation/AnimNode_SequencePlayer.h"
-#include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimComposite.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSubsystem_Tag.h"
 #include "Animation/BlendSpace.h"
-#include "Animation/BuiltInAttributeTypes.h"
 #include "Animation/AnimTrace.h"
 #include "GameFramework/Character.h"
-#include "StructUtils/InstancedStruct.h"
 #include "PoseSearch/AnimNode_MotionMatching.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 #include "PoseSearch/MultiAnimAsset.h"
@@ -60,7 +61,7 @@ namespace UE::PoseSearch
 		// no need to check if Database is indexing if found into AssetsToSearchPerDatabaseMap, since it already passed RequestAsyncBuildIndex successfully in a previous AddToSearchForDatabase call
 		if (!AssetsToSearch && (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest)))
 		{
-			// database is still indexing.. moving on
+			// database is still indexing... moving on
 			return true;
 		}
 #endif // WITH_EDITOR
@@ -96,7 +97,7 @@ namespace UE::PoseSearch
 
 	// this function is looking for UPoseSearchDatabase(s) to search for the input AssetToSearch:
 	// if AssetToSearch is a database search it ALL,
-	// if it's a sequence containing UAnimNotifyState_PoseSearchBranchIn, we add to the search of the dabase UAnimNotifyState_PoseSearchBranchIn::Database the asset AssetToSearch
+	// if it's a sequence containing UAnimNotifyState_PoseSearchBranchIn, we add to the search of the database UAnimNotifyState_PoseSearchBranchIn::Database the asset AssetToSearch
 	// returns bAsyncBuildIndexInProgress
 	static bool AddToSearch(FAssetsToSearchPerDatabaseMap& AssetsToSearchPerDatabaseMap, const UObject* AssetToSearch)
 	{
@@ -156,7 +157,7 @@ namespace UE::PoseSearch
 #endif // WITH_EDITOR
 		}
 		
-		// checking if any of the AssetsToSearch (databse) contains PlayingAnimationAsset
+		// checking if any of the AssetsToSearch (database) contains PlayingAnimationAsset
 		for (const UObject* AssetToSearch : AssetsToSearch)
 		{
 			if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(AssetToSearch))
