@@ -657,7 +657,10 @@ FColorCorrectRegionsSceneViewExtension::FColorCorrectRegionsSceneViewExtension(c
 
 void FColorCorrectRegionsSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 {
-	WorldSubsystem->TransferStates();
+	if (IsValid(WorldSubsystem))
+	{
+		WorldSubsystem->TransferStates();
+	}
 }
 
 void FColorCorrectRegionsSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs)
