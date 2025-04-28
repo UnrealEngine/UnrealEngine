@@ -150,6 +150,10 @@ public:
 			InPropertyModule->RegisterCustomClassLayout(Name, InstanceGetter);
 			CustomClassLayoutNames.Add(Name);
 		};
+
+		// Load the module for Audio Extensions so it doesn't rely on AutoDiscoveredSettings which can get unregistered since it is utilized by the following custom classes
+		FModuleManager::Get().LoadModule(TEXT("AudioExtensions"));
+
 		AddCustomClass("EndpointSubmix", FOnGetDetailCustomizationInstance::CreateStatic(&FEndpointSubmixDetailsCustomization::MakeInstance));
 		AddCustomClass("SoundfieldEndpointSubmix", FOnGetDetailCustomizationInstance::CreateStatic(&FSoundfieldEndpointSubmixDetailsCustomization::MakeInstance));
 		AddCustomClass("SoundfieldSubmix", FOnGetDetailCustomizationInstance::CreateStatic(&FSoundfieldSubmixDetailsCustomization::MakeInstance));
