@@ -405,6 +405,34 @@ namespace UE::NNE::RuntimeBasic
 			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
 
 		/**
+		 * Make a new GRU Cell layer.
+		 *
+		 * @param InputNum					Number of inputs to the model.
+		 * @param OutputNum					Number of outputs from the model. Will also be the memory size.
+		 * @param RememberLayer				Layer used for the Remember Gate.
+		 * @param UpdateLayer				Layer used for the Update Gate.
+		 * @param ActivationLayer			Layer used for producing the Activation values.
+		 */
+		UE_API FModelBuilderElement MakeGRUCell(
+			const uint32 InputNum,
+			const uint32 OutputNum,
+			const FModelBuilderElement& RememberLayer,
+			const FModelBuilderElement& UpdateLayer,
+			const FModelBuilderElement& ActivationLayer);
+
+		/**
+		 * Make a new GRU Cell layer with the given linear layer settings.
+		 *
+		 * @param InputNum				Number of inputs to the model.
+		 * @param OutputNum				Number of outputs from the model. Will also be the memory size.
+		 * @param LinearLayerSettings	Settings for the linear layers in the Memory Cell.
+		 */
+		UE_API FModelBuilderElement MakeGRUCellLayer(
+			const uint32 InputNum,
+			const uint32 OutputNum,
+			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
+
+		/**
 		 * Make a new Memory Backbone layer.
 		 *
 		 * @param MemoryNum				The size of the memory vector used by the model

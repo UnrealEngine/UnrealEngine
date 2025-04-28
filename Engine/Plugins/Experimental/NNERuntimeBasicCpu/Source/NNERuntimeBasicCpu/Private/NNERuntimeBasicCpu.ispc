@@ -338,6 +338,55 @@ export void NNERuntimeBasicCPUOperatorMemoryCellUpdateOutput(
 	}
 }
 
+export void NNERuntimeBasicCPUOperatorGRUMaskInput(
+	uniform float Masked[],
+	uniform const float InputMemory[],
+	uniform const float RememberGate[],
+	uniform const int BatchSize,
+	uniform const int OutputSize,
+	uniform const int InputSize,
+	uniform const int MaskedStride,
+	uniform const int InputMemoryStride,
+	uniform const int RememberGateStride)
+{
+	foreach(BatchIdx = 0 ... BatchSize, Idx = 0 ... InputSize)
+	{
+		Masked[BatchIdx * MaskedStride + Idx] = InputMemory[BatchIdx * InputMemoryStride + Idx];
+	}
+
+	foreach(BatchIdx = 0 ... BatchSize, Idx = 0 ... OutputSize)
+	{
+		Masked[BatchIdx * MaskedStride + InputSize + Idx] =
+			NNERuntimeBasicCPUSigmoid(RememberGate[BatchIdx * RememberGateStride + Idx]) *
+			InputMemory[BatchIdx * InputMemoryStride + InputSize + Idx];
+	}
+}
+
+export void NNERuntimeBasicCPUOperatorGRUCellUpdateOutput(
+	uniform float OutputMemory[],
+	uniform const float InputMemory[],
+	uniform const float UpdateGate[],
+	uniform const float ActivationGate[],
+	uniform const int BatchSize,
+	uniform const int OutputSize,
+	uniform const int InputSize,
+	uniform const int OutputMemoryStride,
+	uniform const int InputMemoryStride,
+	uniform const int UpdateGateStride,
+	uniform const int ActivationGateStride)
+{
+	foreach(BatchIdx = 0 ... BatchSize, Idx = 0 ... OutputSize)
+	{
+		const float MemoryValue = InputMemory[BatchIdx * InputMemoryStride + InputSize + Idx];
+		const float UpdateGateValue = NNERuntimeBasicCPUSigmoid(UpdateGate[BatchIdx * UpdateGateStride + Idx]);
+		const float ActivationGateValue = NNERuntimeBasicCPUTanH(ActivationGate[BatchIdx * ActivationGateStride + Idx]);
+		const float OutputValue = (1.0f - UpdateGateValue) * MemoryValue + UpdateGateValue * ActivationGateValue;
+
+		OutputMemory[BatchIdx * OutputMemoryStride + Idx] = OutputValue;
+		OutputMemory[BatchIdx * OutputMemoryStride + OutputSize + Idx] = OutputValue;
+	}
+}
+
 export void NNERuntimeBasicCPUOperatorAggregateGatherElements(
 	uniform float OutputBuffer[],
 	uniform const float InputBuffer[],
