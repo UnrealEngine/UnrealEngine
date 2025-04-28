@@ -202,14 +202,15 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Editor")
 	bool bAddDetailsPanelButton;
 
+protected:
 	/**
 	 * When properties on the preview material are changed, if they are parameter-based then automatically
-	 * also set those values on the source material (in the world or asset).
+	 * also set those values on the source material (in the world or asset). This value is only used when Live Edit
+	 * mode is disabled.
 	 */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Editor")
 	bool bAutomaticallyCopyParametersToSourceMaterial;
 
-protected:
 	/**
 	 * When a structural material change is made, whether to automatically recompile the preview material to show this change.
 	 */
@@ -229,6 +230,17 @@ protected:
 	EDMLiveEditMode LiveEditMode;
 
 public:
+	UFUNCTION(BlueprintPure, Category = "Material Designer")
+	bool ShouldAutomaticallyCopyParametersToSourceMaterial() const
+	{
+		if (ShouldAutomaticallyApplyToSourceOnPreviewCompile())
+		{
+			return true;
+		}
+
+		return bAutomaticallyCopyParametersToSourceMaterial;
+	}
+
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	bool ShouldAutomaticallyCompilePreviewMaterial() const
 	{

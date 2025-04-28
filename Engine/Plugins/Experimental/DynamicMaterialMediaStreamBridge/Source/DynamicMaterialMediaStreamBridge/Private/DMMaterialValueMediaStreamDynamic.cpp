@@ -219,7 +219,37 @@ void UDMMaterialValueMediaStreamDynamic::OnComponentRemoved()
 
 void UDMMaterialValueMediaStreamDynamic::CopyParametersFrom_Implementation(UObject* InOther)
 {
-	// Overridden to do nothing
+	UDMMaterialValueMediaStream* Other = Cast<UDMMaterialValueMediaStream>(InOther);
+
+	UMediaStream* OtherMediaStream = Other->GetMediaStream();
+
+	if (!MediaStream || !OtherMediaStream)
+	{
+		return;
+	}
+
+	IMediaStreamPlayer* OtherPlayer = OtherMediaStream->GetPlayer().GetInterface();
+
+	if (OtherPlayer && !OtherPlayer->IsReadOnly())
+	{
+		if (IMediaStreamPlayer* Player = MediaStream->GetPlayer().GetInterface())
+		{
+			if (OtherPlayer->GetTextureConfig() != Player->GetTextureConfig())
+			{
+				OtherPlayer->SetTextureConfig(Player->GetTextureConfig());
+			}
+
+			if (OtherPlayer->GetPlayerConfig() != Player->GetPlayerConfig())
+			{
+				OtherPlayer->SetPlayerConfig(Player->GetPlayerConfig());
+			}
+		}
+	}
+
+	if (OtherMediaStream->GetSource() != MediaStream->GetSource())
+	{
+		OtherMediaStream->SetSource(MediaStream->GetSource());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

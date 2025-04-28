@@ -259,6 +259,27 @@ FText UDMMaterialStageExpressionTextureSampleBase::GetComponentDescription() con
 	return Super::GetComponentDescription();
 }
 
+FSlateIcon UDMMaterialStageExpressionTextureSampleBase::GetComponentIcon() const
+{
+	if (UDMMaterialStage* Stage = GetStage())
+	{
+		const TArray<UDMMaterialStageInput*>& Inputs = Stage->GetInputs();
+
+		for (UDMMaterialStageInput* StageInput : Inputs)
+		{
+			if (UDMMaterialStageInputValue* InputValue = Cast<UDMMaterialStageInputValue>(StageInput))
+			{
+				if (UDMMaterialValue* Value = Cast<UDMMaterialValueTexture>(InputValue->GetValue()))
+				{
+					return Value->GetComponentIcon();
+				}
+			}
+		}
+	}
+
+	return Super::GetComponentIcon();
+}
+
 void UDMMaterialStageExpressionTextureSampleBase::SetClampTextureEnabled(bool bInValue)
 {
 	if (bClampTexture == bInValue)

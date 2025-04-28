@@ -128,7 +128,7 @@ void SDMMaterialGlobalSettingsEditor::OnComponentUpdated(UDMMaterialComponent* I
 {
 	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
 	{
-		if (Settings->bAutomaticallyCopyParametersToSourceMaterial)
+		if (Settings->ShouldAutomaticallyCopyParametersToSourceMaterial())
 		{
 			if (InComponent)
 			{

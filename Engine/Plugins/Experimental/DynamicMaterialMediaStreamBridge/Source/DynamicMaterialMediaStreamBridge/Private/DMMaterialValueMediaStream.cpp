@@ -173,6 +173,15 @@ void UDMMaterialValueMediaStream::PostEditorDuplicate(UDynamicMaterialModel* InM
 	}
 
 	UpdatePlayer();
+
+	if (MediaStream)
+	{
+		if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
+		{
+			MediaStreamPlayer->ApplyTextureConfig();
+			MediaStreamPlayer->ApplyPlayerConfig();
+		}
+	}
 }
 
 FSlateIcon UDMMaterialValueMediaStream::GetComponentIcon() const
@@ -186,7 +195,7 @@ void UDMMaterialValueMediaStream::PostEditChangeProperty(FPropertyChangedEvent& 
 
 	if (InPropertyChangedEvent.GetMemberPropertyName() == UMediaStream::GetSourcePropertyName())
 	{
-		Update(this, EDMUpdateType::RefreshDetailView);
+		Update(this, EDMUpdateType::Structure | EDMUpdateType::RefreshDetailView);
 	}
 
 	UpdatePlayer();
@@ -260,7 +269,39 @@ void UDMMaterialValueMediaStream::UpdatePlayer()
 
 void UDMMaterialValueMediaStream::CopyParametersFrom_Implementation(UObject* InOther)
 {
-	// Overridden to do nothing
+	UDMMaterialValueMediaStream* Other = Cast<UDMMaterialValueMediaStream>(InOther);
+
+	UMediaStream* OtherMediaStream = Other->GetMediaStream();
+
+	if (!MediaStream || !OtherMediaStream)
+	{
+		return;
+	}
+
+	IMediaStreamPlayer* OtherPlayer = OtherMediaStream->GetPlayer().GetInterface();
+
+	if (OtherPlayer && !OtherPlayer->IsReadOnly())
+	{
+		if (IMediaStreamPlayer* Player = MediaStream->GetPlayer().GetInterface())
+		{
+			if (OtherPlayer->GetTextureConfig() != Player->GetTextureConfig())
+			{
+				OtherPlayer->SetTextureConfig(Player->GetTextureConfig());
+			}
+
+			if (OtherPlayer->GetPlayerConfig() != Player->GetPlayerConfig())
+			{
+				OtherPlayer->SetPlayerConfig(Player->GetPlayerConfig());
+			}
+		}
+	}
+
+	if (OtherMediaStream->GetSource() != MediaStream->GetSource())
+	{
+		OtherMediaStream->SetSource(MediaStream->GetSource());
+	}
+
+	UpdatePlayer();
 }
 
 void UDMMaterialValueMediaStream::OnComponentAdded()

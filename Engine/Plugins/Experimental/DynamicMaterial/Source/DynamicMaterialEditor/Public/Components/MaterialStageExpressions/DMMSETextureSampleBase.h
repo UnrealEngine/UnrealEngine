@@ -40,6 +40,7 @@ public:
 
 	//~ Begin UDMMaterialComponent
 	virtual FText GetComponentDescription() const override;
+	virtual FSlateIcon GetComponentIcon() const override;
 	//~ End UDMMaterialComponent;
 
 	//~ Begin UObject

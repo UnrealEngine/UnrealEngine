@@ -110,7 +110,7 @@ void FMediaStreamPlayerConfig::ApplyConfig(UMediaPlayer& InMediaPlayer) const
 	else if (InMediaPlayer.GetRate() != Rate)
 	{
 		InMediaPlayer.Seek(0.f);
-		InMediaPlayer.PlayOnOpen = false;
+		InMediaPlayer.Play();
 		ApplyRate(InMediaPlayer);
 	}
 
