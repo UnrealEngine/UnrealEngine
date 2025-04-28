@@ -735,7 +735,7 @@ void ULevel::Serialize( FArchive& Ar )
 				}
 			}
 
-			if ((Ar.GetPortFlags() & PPF_DuplicateForPIE) && Actor->bIgnoreInPIE)
+			if ((Ar.GetPortFlags() & PPF_DuplicateForPIE) && !Actor->ShouldDuplicateInPIE())
 			{
 				return false;
 			}
