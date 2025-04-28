@@ -1,30 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
 // HEADER_UNIT_UNSUPPORTED - Includes JsonSerializer.h which is not in Core module
 
+#include "Base64.h"
+#include "CoreDelegates.h"
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
-#include "Misc/AES.h"
-#include "Misc/IEngineCrypto.h"
-#include "Misc/CoreDelegates.h"
-#include "Misc/Base64.h"
+#include "IEngineCrypto.h"
+#include "NamedAESKey.h"
+#include "RSA.h"
 #include "Serialization/Archive.h"
 #include "Serialization/JsonSerializer.h"
-#include "RSA.h"
-
-struct FNamedAESKey
-{
-	FString Name;
-	FGuid Guid;
-	FAES::FAESKey Key;
-
-	bool IsValid() const
-	{
-		return Key.IsValid();
-	}
-};
 
 struct FKeyChain
 {
