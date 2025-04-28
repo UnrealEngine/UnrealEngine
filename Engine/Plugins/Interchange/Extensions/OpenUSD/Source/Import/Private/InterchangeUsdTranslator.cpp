@@ -1129,7 +1129,7 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		// Check for any references of MaterialX
 #if WITH_EDITOR
-		if (RenderContext == UnrealIdentifiers::MaterialXRenderContext)
+		if (RenderContext == UnrealIdentifiers::MaterialXRenderContext && UsdUtils::HasSurfaceOutput(Prim, UnrealIdentifiers::MaterialXRenderContext))
 		{
 			TArray<FString> FilePaths = UsdUtils::GetMaterialXFilePaths(Prim);
 			for (const FString& File : FilePaths)
