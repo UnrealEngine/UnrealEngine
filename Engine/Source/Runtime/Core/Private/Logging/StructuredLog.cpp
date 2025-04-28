@@ -119,9 +119,16 @@ static void LogFieldValue(TStringBuilderBase<CharType>& Out, const FCbFieldView&
 		break;
 	case ECbFieldType::Object:
 	case ECbFieldType::UniformObject:
-		if (FCbFieldView TextField = Accessor.AsObjectView().FindViewIgnoreCase(ANSITEXTVIEW("$text")))
+		if (FCbFieldView TextField = Accessor.AsObjectView().FindViewIgnoreCase(ANSITEXTVIEW("$text")); TextField.IsString())
 		{
 			Out.Append(TextField.AsString());
+		}
+		else if (FCbFieldView FormatField = Accessor.AsObjectView().FindViewIgnoreCase(ANSITEXTVIEW("$format")); FormatField.IsString())
+		{
+			TStringBuilder<128> Format(InPlace, FormatField.AsString());
+			FLogTemplate* Template = CreateLogTemplate(*Format, {.bAllowSubObjectReferences = true});
+			FormatLogTo(Out, Template, Accessor.AsObjectView().CreateViewIterator());
+			DestroyLogTemplate(Template);
 		}
 		else
 		{
