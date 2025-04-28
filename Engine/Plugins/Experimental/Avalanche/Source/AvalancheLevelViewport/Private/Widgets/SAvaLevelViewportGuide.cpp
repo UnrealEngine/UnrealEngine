@@ -594,7 +594,7 @@ float SAvaLevelViewportGuide::GetOffset() const
 	return Offset;
 }
 
-bool SAvaLevelViewportGuide::SetOffset(float Offset)
+bool SAvaLevelViewportGuide::SetOffset(float InOffset)
 {
 	const FAvaLevelViewportGuideFrameAndClient FrameAndClient(ViewportFrameWeak);
 
@@ -611,23 +611,23 @@ bool SAvaLevelViewportGuide::SetOffset(float Offset)
 	switch (Info.Orientation)
 	{
 		case Orient_Horizontal:
-			Offset = FMath::Clamp(
-				Offset,
+			InOffset = FMath::Clamp(
+				InOffset,
 				MinimumViewportEdgeDistance,
 				ViewportSize.Y - MinimumViewportEdgeDistance
 			);
 
-			NewOffsetFraction = Offset / ViewportSize.Y;
+			NewOffsetFraction = InOffset / ViewportSize.Y;
 			break;
 
 		case Orient_Vertical:
-			Offset = FMath::Clamp(
-				Offset,
+			InOffset = FMath::Clamp(
+				InOffset,
 				MinimumViewportEdgeDistance,
 				ViewportSize.X - MinimumViewportEdgeDistance
 			);
 
-			NewOffsetFraction = Offset / ViewportSize.X;
+			NewOffsetFraction = InOffset / ViewportSize.X;
 			break;
 
 		default:
@@ -892,6 +892,27 @@ void SAvaLevelViewportGuide::ToggleEnabled()
 			SetState(EAvaViewportGuideState::Disabled);
 			break;
 	}
+}
+
+void SAvaLevelViewportGuide::SetState(EAvaViewportGuideState InNewState)
+{
+	Info.State = InNewState;
+
+	TSharedPtr<SAvaLevelViewportFrame> ViewportFrame = GetViewportFrame();
+
+	if (!ViewportFrame.IsValid())
+	{
+		return;
+	}
+
+	TSharedPtr<SAvaLevelViewport> ViewportWidget = ViewportFrame->GetViewportWidget();
+
+	if (!ViewportWidget.IsValid())
+	{
+		return;
+	}
+
+	ViewportWidget->SaveGuides();
 }
 
 ECheckBoxState SAvaLevelViewportGuide::GetLockedCheckState() const

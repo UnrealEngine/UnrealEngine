@@ -59,12 +59,12 @@ public:
 	void Construct(const FArguments& InArgs, TSharedPtr<SAvaLevelViewportFrame> InViewportFrame, int32 InIndex);
 
 	const FAvaViewportGuideInfo& GetGuideInfo() const { return Info; }
-	void SetState(EAvaViewportGuideState NewState) { Info.State = NewState; }
+	void SetState(EAvaViewportGuideState InNewState);
 	void SetLocked(bool bInLocked) { Info.bLocked = bInLocked; }
 	bool IsBeingDragged() const { return bBeingDragged; }
 	EVisibility GetGuideVisibility() const;
 	float GetOffset() const;
-	bool SetOffset(float Offset);
+	bool SetOffset(float InOffset);
 	FVector2D GetSize() const;
 	FVector2D GetPosition() const;
 	void SetIndex(int32 InNewIndex) { Index = InNewIndex; }

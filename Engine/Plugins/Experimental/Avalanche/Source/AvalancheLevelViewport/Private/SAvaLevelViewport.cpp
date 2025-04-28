@@ -423,6 +423,8 @@ TSharedPtr<SAvaLevelViewportGuide> SAvaLevelViewport::AddGuide(EOrientation InOr
 
 	Guides.Add(NewGuide);
 
+	SaveGuides();
+
 	GuideCanvas->AddSlot()
 		.Position(NewGuide.Get(), &SAvaLevelViewportGuide::GetPosition)
 		.Size(NewGuide.Get(), &SAvaLevelViewportGuide::GetSize)
