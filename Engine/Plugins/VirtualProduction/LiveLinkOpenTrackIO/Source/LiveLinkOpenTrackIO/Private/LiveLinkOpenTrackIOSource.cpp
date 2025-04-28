@@ -11,6 +11,7 @@
 #include "LiveLinkOpenTrackIOSourceSettings.h"
 #include "LiveLinkOpenTrackIOParser.h"
 #include "LiveLinkOpenTrackIOTranscoder.h"
+#include "LiveLinkOpenTrackIOUdpSocketReceiver.h"
 
 #include "Roles/LiveLinkCameraRole.h"
 #include "LiveLinkLensRole.h"
@@ -19,7 +20,6 @@
 #include "Misc/CoreDelegates.h"
 
 #include "Common/UdpSocketBuilder.h"
-#include "Common/UdpSocketReceiver.h"
 
 #include "Sockets.h"
 #include "SocketSubsystem.h"
@@ -431,15 +431,16 @@ void FLiveLinkOpenTrackIOSource::CloseSockets()
 		UnicastReceiver->Stop();
 	}
 
-	// Close the sockets
+	// Wait until they are confirmed to not be using the sockets.
 
-	if (MulticastSocket)
+	if (MulticastReceiver)
 	{
-		MulticastSocket->Close();
+		MulticastReceiver->WaitForStop();
 	}
-	if (UnicastSocket)
+
+	if (UnicastReceiver)
 	{
-		UnicastSocket->Close();
+		UnicastReceiver->WaitForStop();
 	}
 
 	MulticastReceiver.Reset();
@@ -504,7 +505,7 @@ bool FLiveLinkOpenTrackIOSource::OpenMulticastSocket()
 
 	const FTimespan ThreadWaitTime = FTimespan::FromMilliseconds(100);
 
-	MulticastReceiver = MakeUnique<FUdpSocketReceiver>(MulticastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_MulticastReceiver"));
+	MulticastReceiver = MakeUnique<FLiveLinkOpenTrackIOUdpSocketReceiver>(MulticastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_MulticastReceiver"));
 	MulticastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
 	MulticastReceiver->SetMaxReadBufferSize(2048);
 	MulticastReceiver->Start();
@@ -545,7 +546,7 @@ bool FLiveLinkOpenTrackIOSource::OpenUnicastSocket()
 
 	const FTimespan ThreadWaitTime = FTimespan::FromMilliseconds(100);
 
-	UnicastReceiver = MakeUnique<FUdpSocketReceiver>(UnicastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_UnicastReceiver"));
+	UnicastReceiver = MakeUnique<FLiveLinkOpenTrackIOUdpSocketReceiver>(UnicastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_UnicastReceiver"));
 	UnicastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
 	UnicastReceiver->SetMaxReadBufferSize(2048);
 	UnicastReceiver->Start();

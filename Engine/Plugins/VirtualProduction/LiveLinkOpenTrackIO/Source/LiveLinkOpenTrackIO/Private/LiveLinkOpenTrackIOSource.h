@@ -8,6 +8,7 @@
 
 #include "LiveLinkOpenTrackIOConnectionSettings.h"
 #include "LiveLinkOpenTrackIOSourceSettings.h"
+#include "LiveLinkOpenTrackIOUdpSocketReceiver.h"
 
 #include "Misc/CoreMiscDefines.h"
 
@@ -16,8 +17,6 @@
 #include "Templates/PimplPtr.h"
 
 #include "Roles/LiveLinkTransformTypes.h"
-
-#include "Common/UdpSocketReceiver.h"
 
 #include "Delegates/IDelegateInstance.h"
 #include "MessageEndpoint.h"
@@ -158,10 +157,10 @@ private:
 	FSocket* MulticastSocket = nullptr;
 
 	/** Holds the unicast socket receiver. */
-	TUniquePtr<FUdpSocketReceiver> UnicastReceiver;
+	TUniquePtr<FLiveLinkOpenTrackIOUdpSocketReceiver> UnicastReceiver;
 	
 	/** Holds the multicast socket receiver. */
-	TUniquePtr<FUdpSocketReceiver> MulticastReceiver;
+	TUniquePtr<FLiveLinkOpenTrackIOUdpSocketReceiver> MulticastReceiver;
 
 	/** Holds the unicast socket. */
 	FSocket* UnicastSocket = nullptr;
