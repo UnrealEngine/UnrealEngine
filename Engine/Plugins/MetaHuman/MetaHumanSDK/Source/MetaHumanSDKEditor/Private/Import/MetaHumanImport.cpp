@@ -50,8 +50,9 @@ FFileSource::FFileSource(const FString& FilePath) :
 {
 }
 
-FFileSource::FFileSource(const TSharedPtr<FZipArchiveReader>& Archive) :
-	Root(TInPlaceType<TSharedPtr<FZipArchiveReader>>(), Archive)
+FFileSource::FFileSource(const TSharedPtr<FZipArchiveReader>& Archive, const FString& InSubFolder) :
+	Root(TInPlaceType<TSharedPtr<FZipArchiveReader>>(), Archive),
+	SubFolder(InSubFolder)
 {
 }
 
@@ -61,7 +62,7 @@ FFileSource::ECopyResult FFileSource::CopySingleFile(const FString& SourceFilePa
 	bool bFound = false;
 	if (Root.IsType<TSharedPtr<FZipArchiveReader>>())
 	{
-		bFound = Root.Get<TSharedPtr<FZipArchiveReader>>()->TryReadFile(*SourceFilePath, FileContents);
+		bFound = Root.Get<TSharedPtr<FZipArchiveReader>>()->TryReadFile(SubFolder / *SourceFilePath, FileContents);
 	}
 	else
 	{
@@ -96,7 +97,7 @@ TSharedPtr<FJsonObject> FFileSource::ReadJson(const FString& SourceFilePath) con
 	if (Root.IsType<TSharedPtr<FZipArchiveReader>>())
 	{
 		TArray<uint8> FileBytes;
-		if (!Root.Get<TSharedPtr<FZipArchiveReader>>()->TryReadFile(SourceFilePath, FileBytes))
+		if (!Root.Get<TSharedPtr<FZipArchiveReader>>()->TryReadFile(SubFolder / SourceFilePath, FileBytes))
 		{
 			return {};
 		}

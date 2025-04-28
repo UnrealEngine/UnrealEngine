@@ -57,7 +57,7 @@ public:
 				.VAlign(VAlign_Fill)
 				[
 					SNew(SAssetGroupNavigation)
-					.OnNavigate(FOnNavigate::CreateSP(this, &SMetaHumanManagerWindow::SelectItem))
+					.OnNavigate(FOnNavigate::CreateSP(this, &SMetaHumanManagerWindow::SelectItems))
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -66,79 +66,77 @@ public:
 				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemViewPadding"))
 				[
 					SAssignNew(ItemView, SAssetGroupItemView)
-					.OnVerify(FOnVerify::CreateSP(this, &SMetaHumanManagerWindow::VerifyItem))
-					.OnPackage(FOnPackage::CreateSP(this, &SMetaHumanManagerWindow::PackageItem))
+					.OnVerify(FOnVerify::CreateSP(this, &SMetaHumanManagerWindow::VerifyItems))
+					.OnPackage(FOnPackage::CreateSP(this, &SMetaHumanManagerWindow::PackageItems))
 				]
 			]);
 	}
 
 private:
-	void SelectItem(TSharedPtr<FMetaHumanAssetDescription> SelectedItem) const
+	void SelectItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems) const
 	{
-		if (SelectedItem.IsValid())
+		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : SelectedItems)
 		{
 			FScopedSlowTask LoadingTask(2, LOCTEXT("UpdatingAssetTask", "Updating asset details..."));
 			LoadingTask.MakeDialog();
 			LoadingTask.EnterProgressFrame();
 			// Ensure that all asset info is up to date
-			UMetaHumanAssetManager::UpdateAssetDependencies(*SelectedItem.Get());
+			UMetaHumanAssetManager::UpdateAssetDependencies(SelectedItem.Get());
 			LoadingTask.EnterProgressFrame();
-			UMetaHumanAssetManager::UpdateAssetDetails(*SelectedItem.Get());
+			UMetaHumanAssetManager::UpdateAssetDetails(SelectedItem.Get());
 		}
-		ItemView->SetItem(SelectedItem);
+		ItemView->SetItems(SelectedItems);
 	}
 
-	void VerifyItem(TSharedPtr<FMetaHumanAssetDescription> SelectedItem) const
+	void VerifyItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems) const
 	{
-		if (!SelectedItem.IsValid())
+		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : SelectedItems)
 		{
-			return;
+			FScopedSlowTask VerifyingTask(1, LOCTEXT("VerificationProgressMessage", "Verifying Assets..."));
+			VerifyingTask.MakeDialog();
+			VerifyingTask.EnterProgressFrame();
+
+			UMetaHumanVerificationRuleCollection* VerificationCollection = NewObject<UMetaHumanVerificationRuleCollection>();
+
+			// Common verification tests
+			VerificationCollection->AddVerificationRule(NewObject<UVerifyObjectValid>());
+			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanPackageSource>());
+
+			// AssetType-specific verification tests
+			if (SelectedItem->AssetType == EMetaHumanAssetType::CharacterAssembly)
+			{
+				VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanCharacter>());
+			}
+			if (SelectedItem->AssetType == EMetaHumanAssetType::SkeletalClothing)
+			{
+				VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanSkeletalClothing>());
+			}
+			if (SelectedItem->AssetType == EMetaHumanAssetType::OutfitClothing)
+			{
+				VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanOutfitClothing>());
+			}
+			if (SelectedItem->AssetType == EMetaHumanAssetType::Groom)
+			{
+				VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanGroom>());
+			}
+
+			// TODO: get actual export options from UI
+			FMetaHumansVerificationOptions VerificationOptions{
+				false, // bVerbose
+				false // bTreatWarningsAsErrors
+			};
+
+			SelectedItem->VerificationReport = NewObject<UMetaHumanAssetReport>();
+			VerificationCollection->ApplyAllRules(SelectedItem->AssetData.GetAsset(), SelectedItem->VerificationReport, VerificationOptions);
 		}
-
-		FScopedSlowTask VerifyingTask(1, LOCTEXT("VerificationProgressMessage", "Verifying Assets..."));
-		VerifyingTask.MakeDialog();
-		VerifyingTask.EnterProgressFrame();
-
-		UMetaHumanVerificationRuleCollection* VerificationCollection = NewObject<UMetaHumanVerificationRuleCollection>();
-
-		// Common verification tests
-		VerificationCollection->AddVerificationRule(NewObject<UVerifyObjectValid>());
-		VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanPackageSource>());
-
-		// AssetType-specific verification tests
-		if (SelectedItem->AssetType == EMetaHumanAssetType::CharacterAssembly)
-		{
-			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanCharacter>());
-		}
-		if (SelectedItem->AssetType == EMetaHumanAssetType::SkeletalClothing)
-		{
-			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanSkeletalClothing>());
-		}
-		if (SelectedItem->AssetType == EMetaHumanAssetType::OutfitClothing)
-		{
-			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanOutfitClothing>());
-		}
-		if (SelectedItem->AssetType == EMetaHumanAssetType::Groom)
-		{
-			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanGroom>());
-		}
-
-		// TODO: get actual export options from UI
-		FMetaHumansVerificationOptions VerificationOptions{
-			false, // bVerbose
-			false // bTreatWarningsAsErrors
-		};
-
-		SelectedItem->VerificationReport = NewObject<UMetaHumanAssetReport>();
-		VerificationCollection->ApplyAllRules(SelectedItem->AssetData.GetAsset(), SelectedItem->VerificationReport, VerificationOptions);
 
 		// Refresh the UI
-		ItemView->SetItem(SelectedItem);
+		ItemView->SetItems(SelectedItems);
 	}
 
-	void PackageItem(TSharedPtr<FMetaHumanAssetDescription> SelectedItem)
+	void PackageItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems)
 	{
-		if (!SelectedItem.IsValid())
+		if (SelectedItems.IsEmpty())
 		{
 			return;
 		}
@@ -148,7 +146,7 @@ private:
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
 			TEXT("Save as MetaHuman Package file..."),
 			TEXT(""),
-			SelectedItem->Name.ToString(),
+			SelectedItems[0]->Name.ToString(),
 			TEXT("MetaHuman Package file (*.mhpkg)|*.mhpkg"),
 			EFileDialogFlags::None,
 			SelectedFilenames))
@@ -167,9 +165,15 @@ private:
 		PackagingTask.EnterProgressFrame();
 
 		// Ensure that all asset info is up to date
-		UMetaHumanAssetManager::UpdateAssetDependencies(*SelectedItem.Get());
-		UMetaHumanAssetManager::UpdateAssetDetails(*SelectedItem.Get());
-		UMetaHumanAssetManager::CreateArchive(*SelectedItem.Get(), SelectedFilenames[0]);
+		TArray<FMetaHumanAssetDescription> ToPackage;
+		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : SelectedItems)
+		{
+			FMetaHumanAssetDescription Item = SelectedItem.Get();
+			UMetaHumanAssetManager::UpdateAssetDependencies(Item);
+			UMetaHumanAssetManager::UpdateAssetDetails(Item);
+			ToPackage.Add(Item);
+		}
+		UMetaHumanAssetManager::CreateArchive(ToPackage, SelectedFilenames[0]);
 		FPlatformProcess::ExploreFolder(*SelectedFilenames[0]);
 	}
 

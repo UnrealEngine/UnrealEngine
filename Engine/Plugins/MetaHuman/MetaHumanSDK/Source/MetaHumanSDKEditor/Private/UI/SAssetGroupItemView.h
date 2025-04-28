@@ -11,8 +11,8 @@ namespace UE::MetaHuman
 
 class SAssetGroupItemDetails;
 
-DECLARE_DELEGATE_OneParam(FOnVerify, TSharedPtr<FMetaHumanAssetDescription>);
-DECLARE_DELEGATE_OneParam(FOnPackage, TSharedPtr<FMetaHumanAssetDescription>);
+DECLARE_DELEGATE_OneParam(FOnVerify, const TArray<TSharedRef<FMetaHumanAssetDescription>>&);
+DECLARE_DELEGATE_OneParam(FOnPackage, const TArray<TSharedRef<FMetaHumanAssetDescription>>&);
 
 // Widget to display details of an AssetGroup: name, icon, contents, verification report etc.
 class SAssetGroupItemView final : public SCompoundWidget
@@ -26,7 +26,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	void SetItem(const TSharedPtr<FMetaHumanAssetDescription> AssetDescription);
+	void SetItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& AssetDescriptions);
 
 private:
 	// UI Handlers
@@ -34,10 +34,9 @@ private:
 	FReply OnPackage() const;
 	int32 GetMainSwitcherIndex() const;
 	bool IsPackageButtonEnabled() const;
-	TSharedPtr<FMetaHumanAssetDescription> GetCurrentItem() const;
 
 	// Data
-	TSharedPtr<FMetaHumanAssetDescription> CurrentAssetGroup;
+	TArray<TSharedRef<FMetaHumanAssetDescription>> CurrentAssetGroups;
 	TSharedPtr<SAssetGroupItemDetails> ItemDetails;
 
 	//Callbacks

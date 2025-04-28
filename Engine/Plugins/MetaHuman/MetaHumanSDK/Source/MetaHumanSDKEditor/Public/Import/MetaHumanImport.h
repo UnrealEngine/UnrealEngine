@@ -107,7 +107,7 @@ struct FFileSource
 	 * Constructs a FileSource that is a zip file
 	 * @param Archive The zip archive containing files
 	 */
-	FFileSource(const TSharedPtr<FZipArchiveReader>& Archive);
+	FFileSource(const TSharedPtr<FZipArchiveReader>& Archive, const FString& FilePath=TEXT(""));
 
 	/**
 	 * @param SourceFilePath The relative path to the source file
@@ -125,6 +125,8 @@ struct FFileSource
 
 private:
 	TVariant<FString, TSharedPtr<FZipArchiveReader>> Root;
+
+	FString SubFolder;
 };
 
 /**

@@ -21,6 +21,7 @@ public:
 	};
 
 	SLATE_BEGIN_ARGS(SMetaHumanAssetReportView)
+		: _ReportType(EReportType::Verification)
 		{
 		}
 		SLATE_ARGUMENT(EReportType, ReportType)

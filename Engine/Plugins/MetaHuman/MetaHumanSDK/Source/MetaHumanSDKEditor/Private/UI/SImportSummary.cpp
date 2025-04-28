@@ -3,6 +3,7 @@
 #include "SImportSummary.h"
 
 #include "GroomAsset.h"
+#include "GroomBindingAsset.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanStyleSet.h"
 #include "SMetaHumanAssetReportView.h"
@@ -125,7 +126,7 @@ public:
 	{
 		if (CurrentItem.IsValid() && CurrentItem->Target.IsValid())
 		{
-			if (Cast<UGroomAsset>(CurrentItem->Target.Get()))
+			if (Cast<UGroomBindingAsset>(CurrentItem->Target.Get()))
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.GroomIcon");
 			}
@@ -136,6 +137,16 @@ public:
 			if (Cast<UBlueprint>(CurrentItem->Target.Get()))
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.CharacterIcon");
+			}
+			// Use a string to avoid bringing in a plugin dependency just to check a class type
+			if (CurrentItem->Target.Get()->GetClass()->GetClassPathName() == FTopLevelAssetPath(FName("/Script/MetaHumanCharacter"), FName("MetaHumanCharacter")))
+			{
+				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.CharacterIcon");
+			}
+			// Use a string to avoid bringing in a plugin dependency just to check a class type
+			if (CurrentItem->Target.Get()->GetClass()->GetClassPathName() == FTopLevelAssetPath(FName("/Script/ChaosOutfitAssetEngine"), FName("ChaosOutfitAsset")))
+			{
+				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.ClothingIcon");
 			}
 		}
 		return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.DefaultIcon");

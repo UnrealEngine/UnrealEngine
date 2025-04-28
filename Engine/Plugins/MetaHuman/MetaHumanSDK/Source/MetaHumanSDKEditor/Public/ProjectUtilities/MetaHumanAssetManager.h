@@ -254,6 +254,21 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
 };
 
 /**
+ * Description of the contents of a multi-item archive
+ */
+USTRUCT(BlueprintType)
+struct METAHUMANSDKEDITOR_API FMetaHumanMultiArchiveDescription
+{
+	GENERATED_BODY()
+
+	/**
+	 * A list of all the sub-archives included in the archive
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="ArchiveDescription")
+	TArray<FString> ContainedArchives;
+};
+
+/**
  * A single item in a MetaHuman Archive
  */
 USTRUCT(BlueprintType)
@@ -325,10 +340,10 @@ public:
 	 *
 	 * @param Asset The MetaHuman Asset to be packaged
 	 * @param ArchivePath The file to package up to
-	 * @return A list of the files contained in the archive
+	 * @return Whether the archive was successfully created
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static FMetaHumanArchiveContents CreateArchive(const FMetaHumanAssetDescription& Asset, const FString& ArchivePath);
+	static bool CreateArchive(const TArray<FMetaHumanAssetDescription>& Assets, const FString& ArchivePath);
 
 	/**
 	 * Opens a MetaHuman archive file and reads a description of the contents

@@ -83,6 +83,7 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 			SAssignNew(ItemsList, SListView<TSharedRef<FMetaHumanAssetDescription>>)
 			.ListItemsSource(&SectionItem->GetItems())
 			.OnGenerateRow(this, &SNavigationSection::OnGenerateWidgetForItem)
+			.SelectionMode(ESelectionMode::Multi)
 			.OnSelectionChanged(SListView<TSharedRef<FMetaHumanAssetDescription>>::FOnSelectionChanged::CreateSP(this, &SNavigationSection::OnSelectionChanged))
 		]
 	];
@@ -103,7 +104,7 @@ void SNavigationSection::OnSelectionChanged(TSharedPtr<FMetaHumanAssetDescriptio
 {
 	if (ExpandableArea->IsExpanded())
 	{
-		NavigateCallback.Execute(Item);
+		NavigateCallback.Execute(ItemsList->GetSelectedItems());
 	}
 }
 void SNavigationSection::OnExpansionChanged(bool bIsExpanded) const

@@ -549,36 +549,35 @@ void SAssetGroupItemView::Construct(const FArguments& InArgs)
 
 int32 SAssetGroupItemView::GetMainSwitcherIndex() const
 {
-	return CurrentAssetGroup.IsValid() ? 1 : 0;
+	return CurrentAssetGroups.Num() ? 1 : 0;
 }
 
 bool SAssetGroupItemView::IsPackageButtonEnabled() const
 {
-	return CurrentAssetGroup.IsValid() &&
-		IsValid(CurrentAssetGroup->VerificationReport) &&
-		CurrentAssetGroup->VerificationReport->GetReportResult() == EMetaHumanOperationResult::Success;
+	bool bShouldBeEnabled = CurrentAssetGroups.Num() != 0;
+	for(const TSharedRef<FMetaHumanAssetDescription>& Item : CurrentAssetGroups)
+	{
+		bShouldBeEnabled = bShouldBeEnabled && IsValid(Item->VerificationReport) && Item->VerificationReport->GetReportResult() == EMetaHumanOperationResult::Success;
+	}
+
+	return bShouldBeEnabled;
 }
 
-TSharedPtr<FMetaHumanAssetDescription> SAssetGroupItemView::GetCurrentItem() const
+void SAssetGroupItemView::SetItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& AssetDescriptions)
 {
-	return CurrentAssetGroup;
-}
-
-void SAssetGroupItemView::SetItem(const TSharedPtr<FMetaHumanAssetDescription> AssetDescription)
-{
-	CurrentAssetGroup = AssetDescription;
-	ItemDetails->SetItem(CurrentAssetGroup);
+	CurrentAssetGroups = AssetDescriptions;
+	ItemDetails->SetItem(CurrentAssetGroups.Num() ? CurrentAssetGroups[0].ToSharedPtr() : nullptr);
 }
 
 FReply SAssetGroupItemView::OnVerify() const
 {
-	OnVerifyCallback.ExecuteIfBound(CurrentAssetGroup);
+	OnVerifyCallback.ExecuteIfBound(CurrentAssetGroups);
 	return FReply::Handled();
 }
 
 FReply SAssetGroupItemView::OnPackage() const
 {
-	OnPackageCallback.ExecuteIfBound(CurrentAssetGroup);
+	OnPackageCallback.ExecuteIfBound(CurrentAssetGroups);
 	return FReply::Handled();
 }
 }

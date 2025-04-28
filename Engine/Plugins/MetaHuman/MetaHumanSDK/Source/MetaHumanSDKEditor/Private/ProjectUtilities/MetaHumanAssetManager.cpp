@@ -47,17 +47,17 @@ FString GetFilename(const FString& PackageName)
 	return Filename;
 }
 
-FMetaHumanArchiveEntry WriteToArchive(const FString& Filename, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter, FString Version)
+FMetaHumanArchiveEntry WriteToArchive(const FString& Filename, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter, FString Version, FString ArchiveSubFolder)
 {
 	TArray<uint8> Data;
 	FFileHelper::LoadFileToArray(Data, *Filename);
 	FString RelativeFilename = Filename;
 	FPaths::MakePathRelativeTo(RelativeFilename, *RootPackagePath);
-	ArchiveWriter.AddFile(RelativeFilename, Data, FDateTime::Now());
+	ArchiveWriter.AddFile(ArchiveSubFolder / RelativeFilename, Data, FDateTime::Now());
 	return {RelativeFilename, Version};
 }
 
-void WriteUAssetToArchive(const FString& Package, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter, FMetaHumanArchiveContents& Contents)
+void WriteUAssetToArchive(const FString& Package, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter, FMetaHumanArchiveContents& Contents, FString ArchiveSubFolder)
 {
 	FString Version = TEXT("0.0");
 	FString MainAssetName = FPaths::GetPath(Package) / FString::Format(TEXT("{0}.{0}"), {FPaths::GetBaseFilename(Package)});
@@ -76,7 +76,7 @@ void WriteUAssetToArchive(const FString& Package, const FString& RootPackagePath
 	// Don't add files that don't exist. These will cause crashes.
 	if (IFileManager::Get().FileExists(*PackageFilename))
 	{
-		Contents.Files.Add(WriteToArchive(PackageFilename, RootPackagePath, ArchiveWriter, Version));
+		Contents.Files.Add(WriteToArchive(PackageFilename, RootPackagePath, ArchiveWriter, Version, ArchiveSubFolder));
 	}
 }
 
@@ -107,51 +107,74 @@ void AddJsonToArchive(const T& StructReference, FString Filename, FZipArchiveWri
 	ArchiveWriter.AddFile(Filename, JsonView, FDateTime::Now());
 }
 
-FMetaHumanArchiveContents UMetaHumanAssetManager::CreateArchive(const FMetaHumanAssetDescription& Asset, const FString& ArchivePath)
+bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescription>& Assets, const FString& ArchivePath)
 {
 	// TODO - these zips are uncompressed, use Jarl's zlib support.
 	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*ArchivePath);
+	if (!ArchiveFile)
+	{
+		return false;
+	}
+
 	FZipArchiveWriter ArchiveWriter(ArchiveFile);
 
-	const FString RootPackage = Asset.AssetData.PackageName.ToString();
-	FString RootPackagePath = GetFilename(RootPackage);
+	bool bMultiAssetArchive = Assets.Num() > 1;
+	bool bFirstAsset = true;
+	FMetaHumanMultiArchiveDescription ArchiveDescription;
 
-	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
+	for (const FMetaHumanAssetDescription& Asset : Assets)
 	{
-		// If we are a MetaHuman we need to go up another folder to get the proper root path.
-		RootPackagePath = FPaths::GetPath(RootPackagePath);
+		FMetaHumanArchiveContents Contents;
+		FString ArchiveSubFolder = bMultiAssetArchive ? Asset.Name.ToString() : TEXT("");
+		ArchiveDescription.ContainedArchives.Add(ArchiveSubFolder);
+		const FString RootPackage = Asset.AssetData.PackageName.ToString();
+		FString RootPackagePath = GetFilename(RootPackage);
+
+		if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
+		{
+			// If we are a MetaHuman we need to go up another folder to get the proper root path.
+			RootPackagePath = FPaths::GetPath(RootPackagePath);
+		}
+
+		for (const FName& Dependency : Asset.DependentPackages)
+		{
+			WriteUAssetToArchive(Dependency.ToString(), RootPackagePath, ArchiveWriter, Contents, ArchiveSubFolder);
+		}
+
+		// Add in optional extra MetaHuman data files
+		if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
+		{
+			const FString VersionFile = RootPackagePath / TEXT("VersionInfo.txt");
+			if (IFileManager::Get().FileExists(*VersionFile))
+			{
+				Contents.Files.Add(WriteToArchive(VersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
+			}
+			const FString DnaFile = RootPackagePath / TEXT("SourceAssets") / Asset.Name.ToString() + TEXT(".dna");
+			if (IFileManager::Get().FileExists(*DnaFile))
+			{
+				Contents.Files.Add(WriteToArchive(DnaFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
+			}
+			const FString CommonVersionFile = FPaths::GetPath(RootPackagePath) / TEXT("Common") / TEXT("VersionInfo.txt");
+			if (IFileManager::Get().FileExists(*CommonVersionFile))
+			{
+				Contents.Files.Add(WriteToArchive(CommonVersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
+			}
+		}
+		AddJsonToArchive(Asset, ArchiveSubFolder / TEXT("Manifest.json"), ArchiveWriter);
+		AddJsonToArchive(Contents, ArchiveSubFolder / TEXT("FileList.json"), ArchiveWriter);
+		if (bMultiAssetArchive && bFirstAsset)
+		{
+			AddJsonToArchive(Asset, TEXT("Manifest.json"), ArchiveWriter);
+		}
+		bFirstAsset = false;
 	}
 
-	FMetaHumanArchiveContents Contents;
-	for (const FName& Dependency : Asset.DependentPackages)
+	if (bMultiAssetArchive)
 	{
-		WriteUAssetToArchive(Dependency.ToString(), RootPackagePath, ArchiveWriter, Contents);
+		AddJsonToArchive(ArchiveDescription, TEXT("ArchiveContents.json"), ArchiveWriter);
 	}
 
-	// Add in optional extra MetaHuman data files
-	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
-	{
-		const FString VersionFile = RootPackagePath / TEXT("VersionInfo.txt");
-		if (IFileManager::Get().FileExists(*VersionFile))
-		{
-			Contents.Files.Add(WriteToArchive(VersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0")));
-		}
-		const FString DnaFile = RootPackagePath / TEXT("SourceAssets") / Asset.Name.ToString() + TEXT(".dna");
-		if (IFileManager::Get().FileExists(*DnaFile))
-		{
-			Contents.Files.Add(WriteToArchive(DnaFile, RootPackagePath, ArchiveWriter, TEXT("0.0")));
-		}
-		const FString CommonVersionFile = FPaths::GetPath(RootPackagePath) / TEXT("Common") / TEXT("VersionInfo.txt");
-		if (IFileManager::Get().FileExists(*CommonVersionFile))
-		{
-			Contents.Files.Add(WriteToArchive(CommonVersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0")));
-		}
-	}
-
-	AddJsonToArchive(Asset, TEXT("Manifest.json"), ArchiveWriter);
-	AddJsonToArchive(Contents, TEXT("FileList.json"), ArchiveWriter);
-
-	return Contents;
+	return true;
 }
 
 TArray<FMetaHumanAssetDetailsEntry> UMetaHumanAssetManager::GetAssetDetails(const FMetaHumanAssetDescription& Asset)

@@ -43,7 +43,7 @@ private:
 	TArray<TSharedRef<FMetaHumanAssetDescription>> Items;
 };
 
-DECLARE_DELEGATE_OneParam(FOnNavigate, TSharedPtr<FMetaHumanAssetDescription>);
+DECLARE_DELEGATE_OneParam(FOnNavigate, const TArray<TSharedRef<FMetaHumanAssetDescription>>&);
 DECLARE_DELEGATE_TwoParams(FOnExpansionChanged, TSharedPtr<FSectionItem>, bool);
 
 // Collapsible navigation section expanding to show a list of items
