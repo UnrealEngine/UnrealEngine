@@ -138,6 +138,14 @@ bool FMetaHumanCharacterMigrationEditorModule::OnMetaHumanImportStarted(const UE
 	bHasWarnings = false;
 	bHasErrors = false;
 
+	// If we don't have a migration file, then import is the only option. Skip the dialog
+	const FString MigrationInfoJsonFilePath = InSourceMetaHuman.GetSourceAssetsPath() / TEXT("MigrationInfo.json");
+	if (!FPaths::FileExists(MigrationInfoJsonFilePath))
+	{
+		MigrateActionInternal = EMetaHumanCharacterMigrationAction::Import;
+		return true;
+	}
+
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 
 	if (Settings->MigrationAction == EMetaHumanCharacterMigrationAction::Prompt)
