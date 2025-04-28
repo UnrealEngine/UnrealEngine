@@ -2165,7 +2165,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		// Add metadata tags to enable animation to be played on Fortnite characters
 		if (InExportSettings->bFortniteCompatibility)
 		{
-			for (const FName MetaDataName : { TEXT("is_3L"), TEXT("DisableFaceOverride") })
+			for (const FName MetaDataName : { TEXT("MHFDSVersion"), TEXT("DisableFaceOverride") })
 			{
 				const FAnimationCurveIdentifier MetaDataCurveId(MetaDataName, ERawCurveTrackTypes::RCT_Float);
 				AnimationController.AddCurve(MetaDataCurveId, AACF_Metadata, bShouldTransact);
