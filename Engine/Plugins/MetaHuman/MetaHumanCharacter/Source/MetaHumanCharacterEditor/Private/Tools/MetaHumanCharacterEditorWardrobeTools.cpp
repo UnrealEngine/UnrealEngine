@@ -62,16 +62,6 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorWardrobeToolBuilder:
 	return TypeRequirements;
 }
 
-void UMetaHumanCharacterEditorWardrobeToolProperties::PrepareAssetsAction()
-{
-	GetTypedOuter<UMetaHumanCharacterEditorWardrobeTool>()->PrepareAssets();
-}
-
-void UMetaHumanCharacterEditorWardrobeToolProperties::UnprepareAssetsAction()
-{
-	GetTypedOuter<UMetaHumanCharacterEditorWardrobeTool>()->UnprepareAssets();
-}
-
 void UMetaHumanCharacterEditorWardrobeTool::Setup()
 {
 	Super::Setup();
@@ -81,11 +71,9 @@ void UMetaHumanCharacterEditorWardrobeTool::Setup()
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
-	// Wardrobe selection
 	PropertyObject = NewObject<UMetaHumanCharacterEditorWardrobeToolProperties>(this);
 	PropertyObject->Collection = Character->GetMutableInternalCollection();
 	PropertyObject->Character = Character;
-	PropertyObject->Selection = MakeShared<FMetaHumanCharacterEditorAssetsViewSelection>();
 
 	AddToolPropertySource(PropertyObject);
 
@@ -117,30 +105,6 @@ void UMetaHumanCharacterEditorWardrobeTool::OnWardrobePathsChanged()
 {
 	// Reactivate the same tool, the previous one will shut down
 	GetToolManager()->ActivateTool(EToolSide::Left);
-}
-
-void UMetaHumanCharacterEditorWardrobeTool::PrepareAssets()
-{
-	for (const TPair<FName, TArray<FMetaHumanCharacterEditorAssetsViewSelection::FItem>>& It : PropertyObject->Selection->ItemsPerDir)
-	{
-		for (const FMetaHumanCharacterEditorAssetsViewSelection::FItem& Selected : It.Value)
-		{
-			// TODO: Call SMetaHumanCharacterEditorAssetsViewTileView::PrepareAsset
-			// (or move that function to here and update existing callers to point to the new location)
-		}
-	}
-}
-
-void UMetaHumanCharacterEditorWardrobeTool::UnprepareAssets()
-{
-	for (const TPair<FName, TArray<FMetaHumanCharacterEditorAssetsViewSelection::FItem>>& It : PropertyObject->Selection->ItemsPerDir)
-	{
-		for (const FMetaHumanCharacterEditorAssetsViewSelection::FItem& Selected : It.Value)
-		{
-			// TODO: Call SMetaHumanCharacterEditorAssetsViewTileView::UnprepareAsset
-			// (or move that function to here and update existing callers to point to the new location)
-		}
-	}
 }
 
 #undef LOCTEXT_NAMESPACE 

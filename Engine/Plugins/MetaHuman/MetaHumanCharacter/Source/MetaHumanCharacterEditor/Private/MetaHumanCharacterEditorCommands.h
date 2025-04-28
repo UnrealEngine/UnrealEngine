@@ -109,7 +109,6 @@ public:
 	TSharedPtr<FUICommandInfo> UnprepareAccessory;
 	TSharedPtr<FUICommandInfo> WearAcceessory;
 	TSharedPtr<FUICommandInfo> RemoveAccessory;
-	TSharedPtr<FUICommandInfo> PrepareAllDirty;
 	TSharedPtr<FUICommandInfo> AccessoryProperties;
 
 	// Pipeline tools

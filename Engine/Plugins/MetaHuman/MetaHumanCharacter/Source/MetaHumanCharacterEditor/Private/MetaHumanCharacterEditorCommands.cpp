@@ -125,7 +125,6 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(UnprepareAccessory, "Unprepare", "Unprepare the selected accessories", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(WearAcceessory, "Wear", "Wear the selected accessories", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(RemoveAccessory, "Remove", "Remove the selected accessries", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(PrepareAllDirty, "Prepare All Dirty", "Prepare all accessries dirty", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(AccessoryProperties, "Accessory Properties", "Open accessory properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadPipelineTools, "Assembly", "Assembly Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});

@@ -78,11 +78,21 @@ private:
 	/** Called when to populate asset views with items. */
 	TArray<FMetaHumanCharacterAssetViewItem> OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges);
 
-	/** Called when the asset view item selection has changed. */
-	void OnItemSelectionChanged(TSharedPtr<FMetaHumanCharacterAssetViewItem> InSelectedItem, ESelectInfo::Type InSelectInfo);
-
 	/** Called when the given item has been activated. */
 	void OnWardrobeToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
+	enum class EWearRequest
+	{
+		Wear,
+		Unwear,
+		Toggle
+	};
+
+	/** Tries to apply wear state to the given items. Returns true if collection was updated, false otherwise */
+	bool ApplyWearRequest(const TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>>& Items, EWearRequest WearRequest);
+
+	/** Builds and assembles the collection */
+	void BuildCollection();
 
 	/** Prepares the asset in the given asset item, if valid. */
 	void PrepareAsset(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
@@ -104,9 +114,6 @@ private:
 
 	/** Called when an accessory is removed. */
 	void OnRemoveAccessory();
-
-	/** Called to prepare all accessories dirty. */
-	void OnPrepareAllDirty();
 
 	/** Called to open accessory properties. */
 	void OnOpenAccessoryProperties();

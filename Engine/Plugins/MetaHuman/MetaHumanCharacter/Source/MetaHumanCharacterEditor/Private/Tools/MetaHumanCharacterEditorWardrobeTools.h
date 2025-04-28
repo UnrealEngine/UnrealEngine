@@ -40,27 +40,6 @@ protected:
 };
 
 /**
- * Keeps track of the selected items in the asset viewers.
- */
-struct FMetaHumanCharacterEditorAssetsViewSelection
-{
-	struct FItem
-	{
-		FItem() = default;
-		FItem(const FAssetData& InWardrobeItemAssetData, const FName& InSlotName)
-			: WardrobeItemAssetData(InWardrobeItemAssetData)
-			, SlotName(InSlotName)
-		{
-		}
-
-		FAssetData WardrobeItemAssetData;
-		FName SlotName;
-	};
-
-	TMap<FName, TArray<FItem>> ItemsPerDir;
-};
-
-/**
  * The Detail Customization for this class contains the wardrobe editing UI
  */
 UCLASS(Transient)
@@ -74,23 +53,6 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacter> Character;
-
-	// Used to keep reference to the selected items in the asset viewer widgets
-	TSharedPtr<FMetaHumanCharacterEditorAssetsViewSelection> Selection;
-
-	/**
-	 * Prepares selected assets for the costume.
-	 * TODO: This should be a subtool in the future
-	 */
-	UFUNCTION(CallInEditor, Category = "Asset Processing", meta = (DisplayName = "Prepare Asset"))
-	void PrepareAssetsAction();
-
-	/**
-	 * Unprepares selected assets from the costume.
-	 * TODO: This should be a subtool in the future
-	 */
-	UFUNCTION(CallInEditor, Category = "Asset Processing", meta = (DisplayName = "Unprepare Asset"))
-	void UnprepareAssetsAction();
 };
 
 /**
@@ -113,9 +75,6 @@ public:
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
 	//~End UInteractiveTool interface
-
-	void PrepareAssets();
-	void UnprepareAssets();
 
 protected:
 	void OnWardrobePathsChanged();
