@@ -321,7 +321,7 @@ bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 				LastSender_RunnableThread = Message.Sender;
 
 				AsyncTask(ENamedThreads::GameThread, [this, Sender = Message.Sender]() {
-						SourceMachineName = Sender.ToText();
+						SourceMachineName = Sender.Address.ToText();
 					});
 			}
 
