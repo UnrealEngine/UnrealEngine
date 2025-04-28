@@ -291,7 +291,8 @@ namespace UnrealBuildTool
 		/// Clang -
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-copy-with-user-provided-copy
 		/// </summary>
-		[WarningsClangToolChain(["-Wno-deprecated-copy-with-user-provided-copy"], ["-Wdeprecated-copy-with-user-provided-copy", "-Wno-error=deprecated-copy-with-user-provided-copy"], ["-Wdeprecated-copy-with-user-provided-copy"], [nameof(FilterID.Version16Min)])]
+		/// <remarks><see cref="ArgPosition.End"/> due to it's relation to <see cref="DeprecatedCopyWarningLevel"/>.</remarks>
+		[WarningsClangToolChain(["-Wno-deprecated-copy-with-user-provided-copy"], ["-Wdeprecated-copy-with-user-provided-copy", "-Wno-error=deprecated-copy-with-user-provided-copy"], ["-Wdeprecated-copy-with-user-provided-copy"], [nameof(FilterID.Version16Min)], ArgPosition.End)]
 		[WarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel DeprecatedCopyWithUserProvidedCopyWarningLevel
 		{
@@ -482,8 +483,8 @@ namespace UnrealBuildTool
 		/// unused-private-field: This will prevent the issue of warnings for unused private variables. MultichannelTcpSocket.h triggers this, possibly more.
 		/// </remarks>
 		[WarningsClangToolChain(
-		["-Wno-unused-but-set-variable", "-Wno-unused-but-set-parameter", "-Wno-unused-function", "-Wno-unused-lambda-capture", "-Wno-unused-local-typedef", "-Wno-unused-private-field", "-Wno-unused-variable"], 
-		["-Wunused-but-set-variable","-Wno-error=unused-but-set-variable", "-Wunused-but-set-parameter", "-Wno-error=unused-but-set-parameter", "-Wunused-function", "-Wno-error=unused-function", "-Wunused-lambda-capture", "-Wno-error=unused-lambda-capture", "-Wunused-local-typedef", "-Wno-error=unused-local-typedef", "-Wunused-private-field", "-Wno-error=unused-private-field", "-Wunused-variable", "-Wno-error=unused-variable"], 
+		["-Wno-unused-but-set-variable", "-Wno-unused-but-set-parameter", "-Wno-unused-function", "-Wno-unused-lambda-capture", "-Wno-unused-local-typedef", "-Wno-unused-private-field", "-Wno-unused-variable"],
+		["-Wunused-but-set-variable", "-Wno-error=unused-but-set-variable", "-Wunused-but-set-parameter", "-Wno-error=unused-but-set-parameter", "-Wunused-function", "-Wno-error=unused-function", "-Wunused-lambda-capture", "-Wno-error=unused-lambda-capture", "-Wunused-local-typedef", "-Wno-error=unused-local-typedef", "-Wunused-private-field", "-Wno-error=unused-private-field", "-Wunused-variable", "-Wno-error=unused-variable"],
 		["-Wunused-but-set-variable", "-Wunused-but-set-parameter", "-Wunused-function", "-Wunused-lambda-capture", "-Wunused-local-typedef", "-Wunused-private-field", "-Wunused-variable"])]
 		[WarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel UnusedWarningLevel
@@ -547,7 +548,7 @@ namespace UnrealBuildTool
 		/// Shipping builds will cause -Wno-unused-value to warn with "ensure", so disable only in those case.
 		/// -Wunused-result - we will always re-enable this as it's controlled by the same set. This will be moved out to a separate property. It is on by default, so it only must be re-enabled in the disable context.
 		/// </remarks>
-		[UnusedValueClangToolChain(["-Wno-unused-value", "-Wunused-result"], ["-Wunused-value", "-Wno-error=unused-value",  "-Wunused-result"], ["-Wunused-value"])]
+		[UnusedValueClangToolChain(["-Wno-unused-value", "-Wunused-result"], ["-Wunused-value", "-Wno-error=unused-value", "-Wunused-result"], ["-Wunused-value"])]
 		[WarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel UnusedValueWarningLevel
 		{
@@ -562,7 +563,8 @@ namespace UnrealBuildTool
 		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wshorten-64-to-32
 		/// </summary>
 		/// <remarks>-Wimplicit-int-conversion also controls -Wshorten-64-to-32 as of clang 19.</remarks>
-		[WarningsClangToolChain(["-Wno-shorten-64-to-32"], ["-Wshorten-64-to-32", "-Wno-error=shorten-64-to-32"], ["-Wshorten-64-to-32"], [nameof(FilterID.Version19Min)])]
+		/// <remarks><see cref="ArgPosition.End"/> due to it's relation to <see cref="UnsafeTypeCastWarningLevel"/>.</remarks>
+		[WarningsClangToolChain(["-Wno-shorten-64-to-32"], ["-Wshorten-64-to-32", "-Wno-error=shorten-64-to-32"], ["-Wshorten-64-to-32"], [nameof(FilterID.Version19Min)], ArgPosition.End)]
 		[WarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel Shorten64To32WarningLevel
 		{
@@ -599,10 +601,6 @@ namespace UnrealBuildTool
 			set => _nonTrivialMemAccessWarningLevel = value;
 		}
 		private WarningLevel _nonTrivialMemAccessWarningLevel;
-
-		#endregion
-
-		#region -- Clang VC Compiler Disables --
 
 		/// <summary>
 		/// Indicates what warning/error level to treat warnings associated with Microsoft-specific language extensions and compatibility issues.
@@ -1305,6 +1303,8 @@ namespace UnrealBuildTool
 		#endregion -- Public API --
 
 		private static IEnumerable<MemberInfo>? s_membersWithApplyWarningsAttribute = null;
+		private readonly static List<string> s_warningArgumentsBuffer = [];
+		private readonly static List<ValueTuple<ApplyWarningsAttribute, WarningLevel>> s_warningAttributesBuffer = [];
 
 		/// <summary>
 		/// Generates the compiler warnings command line arguments for the requested <see cref="UEToolChain"/> type, and version.
@@ -1324,11 +1324,12 @@ namespace UnrealBuildTool
 				return [];
 			}
 
-			CompilerWarningsToolChainContext toolChainContext = new(compileEnvironment, BuildContextProvider, toolChainType, toolChainVersion, analyzer); //pull out into request?
-
-			List<string> warningArguments = [];
+			CompilerWarningsToolChainContext toolChainContext = new CompilerWarningsToolChainContext(compileEnvironment, BuildContextProvider, toolChainType, toolChainVersion, analyzer); //pull out into request?
+			s_warningArgumentsBuffer.Clear();
 
 			s_membersWithApplyWarningsAttribute ??= GetMembersWithAttributes(typeof(CppCompileWarnings), typeof(ApplyWarningsAttribute), typeof(WarningLevel));
+			s_warningAttributesBuffer.Clear();
+
 			foreach (MemberInfo memberInfo in s_membersWithApplyWarningsAttribute)
 			{
 				ApplyWarningsAttribute? applyWarningsAttribute = null;
@@ -1345,11 +1346,18 @@ namespace UnrealBuildTool
 				if (applyWarningsAttribute != null)
 				{
 					WarningLevel instanceWarningLevel = GetCurrentWarningLevel(memberInfo, this);
-					applyWarningsAttribute.ApplyWarningsToArguments(instanceWarningLevel, toolChainContext, warningArguments);
+					s_warningAttributesBuffer.Add(new ValueTuple<ApplyWarningsAttribute, WarningLevel>(applyWarningsAttribute, instanceWarningLevel));
 				}
 			}
 
-			return warningArguments;
+			s_warningAttributesBuffer.SortBy(x => x.Item1.Position);
+
+			foreach (ValueTuple<ApplyWarningsAttribute, WarningLevel> activeAttribute in s_warningAttributesBuffer)
+			{
+				activeAttribute.Item1.ApplyWarningsToArguments(activeAttribute.Item2, toolChainContext, s_warningArgumentsBuffer);
+			}
+
+			return s_warningArgumentsBuffer;
 		}
 
 		#region -- Internal API --

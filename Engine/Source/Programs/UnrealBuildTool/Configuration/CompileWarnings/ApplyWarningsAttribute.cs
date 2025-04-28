@@ -7,6 +7,25 @@ using EpicGames.Core;
 namespace UnrealBuildTool
 {
 	/// <summary>
+	/// 
+	/// </summary>
+	public enum ArgPosition
+	{
+		/// <summary>
+		/// 
+		/// </summary>
+		Beginning,
+		/// <summary>
+		/// 
+		/// </summary>
+		Middle,
+		/// <summary>
+		/// 
+		/// </summary>
+		End
+	}
+
+	/// <summary>
 	/// Attribute used to mark fields which describes a set of <see cref="WarningLevel"/> arguments.
 	/// </summary>
 	[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, AllowMultiple = true)]
@@ -16,6 +35,7 @@ namespace UnrealBuildTool
 		private readonly string[]? _warningArgs;
 		private readonly string[]? _errorArgs;
 		protected readonly List<IApplyWarningsFilter> ActiveFilters = [];
+		public readonly ArgPosition Position;
 
 		/// <summary>
 		/// Defines the argument metadata around a <see cref="CppCompileWarnings"/> <see cref="WarningLevel"/> property.
@@ -24,12 +44,14 @@ namespace UnrealBuildTool
 		/// <param name="warningArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Warning"/>.</param>
 		/// <param name="errorArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Error"/>.</param>
 		/// <param name="applicableFilters">The applicable filter criteria.</param>
-		internal ApplyWarningsAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? applicableFilters = null)
+		/// <param name="argPosition">The phase of when to apply the warning.</param>
+		internal ApplyWarningsAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? applicableFilters = null, ArgPosition argPosition = ArgPosition.Middle)
 		{
 			_offArgs = offArgs;
 			_warningArgs = warningArgs;
 			_errorArgs = errorArgs;
 			AppendNewFilters(applicableFilters);
+			Position = argPosition;
 		}
 
 		/// <summary>
@@ -142,7 +164,7 @@ namespace UnrealBuildTool
 #pragma warning restore CA1813
 	{
 		/// <inheritdoc/>
-		internal WarningsVCToolChainAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? filterNames = null) : base(offArgs, warningArgs, errorArgs, filterNames)
+		internal WarningsVCToolChainAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? filterNames = null, ArgPosition argPosition = ArgPosition.Middle) : base(offArgs, warningArgs, errorArgs, filterNames, argPosition)
 		{
 			AppendNewFilters([nameof(FilterID.VCToolChain)]);
 		}
@@ -153,7 +175,7 @@ namespace UnrealBuildTool
 	{
 #pragma warning restore CA1813
 		/// <inheritdoc/>
-		internal WarningsClangToolChainAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? filterNames = null) : base(offArgs, warningArgs, errorArgs, filterNames)
+		internal WarningsClangToolChainAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? filterNames = null, ArgPosition argPosition = ArgPosition.Middle) : base(offArgs, warningArgs, errorArgs, filterNames, argPosition)
 		{
 			AppendNewFilters([nameof(FilterID.ClangToolChain)]);
 		}
@@ -169,7 +191,7 @@ namespace UnrealBuildTool
 	internal sealed class WarningsMSCVAttribute : WarningsVCToolChainAttribute
 	{
 		/// <inheritdoc/>
-		internal WarningsMSCVAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? filterNames = null) : base(offArgs, warningArgs, errorArgs, filterNames)
+		internal WarningsMSCVAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? filterNames = null, ArgPosition argPosition = ArgPosition.Middle) : base(offArgs, warningArgs, errorArgs, filterNames, argPosition)
 		{
 			AppendNewFilters([nameof(StandardFilters.MSVCCompilerFilter)]);
 		}
@@ -181,7 +203,7 @@ namespace UnrealBuildTool
 	internal sealed class WarningsVCClangAttribute : WarningsVCToolChainAttribute
 	{
 		/// <inheritdoc/>
-		internal WarningsVCClangAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null) : base(offArgs, warningArgs, errorArgs)
+		internal WarningsVCClangAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, ArgPosition argPosition = ArgPosition.Middle) : base(offArgs, warningArgs, errorArgs, argPosition: argPosition)
 		{
 			AppendNewFilters([nameof(StandardFilters.VCClangCompilerFilter)]);
 		}
