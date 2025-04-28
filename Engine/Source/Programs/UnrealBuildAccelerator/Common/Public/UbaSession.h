@@ -234,6 +234,7 @@ namespace uba
 		bool m_readIntermediateFilesCompressed;
 		bool m_allowLocalDetour;
 		bool m_extractObjFilesSymbols;
+		bool m_allowLinkDependencyCrawler;
 
 		u64 m_keepOutputFileMemoryMapsThreshold;
 
