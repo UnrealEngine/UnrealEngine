@@ -139,12 +139,14 @@ namespace UE::UMGWidgetPreview::Private
 					{
 						CreatedWidgetPreviewSizeMode = EDesignPreviewSizeMode::Custom;
 						CreatedWidgetPreviewCustomSize = Preview->GetOverriddenWidgetSize();
-						
 					}
-					else
+					else if (!Preview->GetWidgetType().ObjectPath.IsNull())
 					{
-						CreatedWidgetPreviewSizeMode = Preview->GetWidgetCDO()->DesignSizeMode;
-						CreatedWidgetPreviewCustomSize = Preview->GetWidgetCDO()->DesignTimeSize;
+						if (const UUserWidget* WidgetCDO = Preview->GetWidgetCDO())
+						{
+							CreatedWidgetPreviewSizeMode = WidgetCDO->DesignSizeMode;
+							CreatedWidgetPreviewCustomSize = WidgetCDO->DesignTimeSize;
+						}
 					}
 					RebuildContainer();
 				}
@@ -157,6 +159,7 @@ namespace UE::UMGWidgetPreview::Private
 				if (UWidgetPreview* Preview = Toolkit->GetPreview())
 				{
 					UWorld* World = GetWorld();
+					bool bHasValidWidget = true;
 					if (const TSharedPtr<SWidget> PreviewSlateWidget = Preview->GetSlateWidgetInstance())
 					{
 						CreatedSlateWidget = PreviewSlateWidget;
@@ -168,14 +171,18 @@ namespace UE::UMGWidgetPreview::Private
 					else
 					{
 						CreatedSlateWidget = SNullWidget::NullWidget;
+						bHasValidWidget = false;
 					}
 
 					// Override with custom size if set
 					bSizeOverridden = Preview->GetbShouldOverrideWidgetSize();
-					if (!bSizeOverridden)
+					if (bHasValidWidget && !bSizeOverridden)
 					{
-						CreatedWidgetPreviewSizeMode = Preview->GetWidgetCDO()->DesignSizeMode;
-						CreatedWidgetPreviewCustomSize = Preview->GetWidgetCDO()->DesignTimeSize;
+						if (const UUserWidget* WidgetCDO = Preview->GetWidgetCDO())
+						{
+							CreatedWidgetPreviewSizeMode = WidgetCDO->DesignSizeMode;
+							CreatedWidgetPreviewCustomSize = WidgetCDO->DesignTimeSize;
+						}
 					}
 
 					RebuildContainer();

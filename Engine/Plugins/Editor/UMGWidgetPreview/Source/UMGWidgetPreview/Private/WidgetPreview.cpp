@@ -35,8 +35,13 @@ void FPreviewableWidgetVariant::UpdateCachedWidget()
     	if (UWidgetPreview* WidgetPreview = Cast<UWidgetPreview>(ResolvedObject))
     	{
     		CachedWidgetPreview = WidgetPreview;
-    		PreviewUserWidgetCDO = WidgetPreview->GetWidgetCDO();
-    		PreviewUserWidgetTuple.Set(WidgetPreview->GetWidgetCDO());
+
+    		// If we have a widget preview, it may not necessarily have a valid referenced widget type to preview
+    		if (const UUserWidget* WidgetPreviewWidgetCDO = WidgetPreview->GetWidgetCDO())
+    		{
+    			PreviewUserWidgetCDO = WidgetPreviewWidgetCDO;
+    			PreviewUserWidgetTuple.Set(WidgetPreviewWidgetCDO);
+    		}
     	}
 		else if (const UWidgetBlueprint* AsBlueprint = Cast<UWidgetBlueprint>(ResolvedObject))
 		{
@@ -338,6 +343,14 @@ void UWidgetPreview::SetWidgetType(const FPreviewableWidgetVariant& InWidget)
 	{
 		WidgetType = InWidget;
 		ClearWidgetInstance();
+
+		// Check for self-reference
+		if (WidgetType.ObjectPath == this)
+		{
+			UE_LOG(LogWidgetPreview, Warning, TEXT("Tried to reference self as the widget type. This is not allowed."));
+			WidgetType.ObjectPath.Reset();
+		}
+
 		UpdateWidgets();
 
 		OnWidgetChanged().Broadcast(EWidgetPreviewWidgetChangeType::Assignment);
@@ -407,6 +420,14 @@ void UWidgetPreview::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 		|| PropertyName.IsNone()) // None can be an Undo operation
 	{
 		ClearWidgetInstance();
+
+		// Check for self-reference and disallow
+		if (WidgetType.ObjectPath == this)
+		{
+			UE_LOG(LogWidgetPreview, Warning, TEXT("Tried to reference self as the widget type. This is not allowed."));
+			WidgetType.ObjectPath.Reset();
+		}
+
 		UpdateWidgets();
 		OnWidgetChanged().Broadcast(EWidgetPreviewWidgetChangeType::Assignment);
 	}
