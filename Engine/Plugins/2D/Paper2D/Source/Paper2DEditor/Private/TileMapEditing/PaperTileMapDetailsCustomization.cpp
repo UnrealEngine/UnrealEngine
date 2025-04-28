@@ -79,7 +79,7 @@ void FPaperTileMapDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	TileMapComponentPtr = TileComponent;
 
 	// Make sure the Tile Map category is right below the Transform
-	IDetailCategoryBuilder& TileMapCategory = DetailLayout.EditCategory("Tile Map", LOCTEXT("TileMapDetailCategory", "Time Map"), ECategoryPriority::Important);
+	IDetailCategoryBuilder& TileMapCategory = DetailLayout.EditCategory("Tile Map", LOCTEXT("TileMapDetailCategory", "Tile Map"), ECategoryPriority::Important);
 
 	// Add the 'instanced' versus 'asset' indicator to the tile map header
 	TileMapCategory.HeaderContent
