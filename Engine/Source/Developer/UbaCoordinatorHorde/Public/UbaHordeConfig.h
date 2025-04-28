@@ -85,25 +85,25 @@ public:
 
 	// DEPRECATED
 
-	UE_DEPRECATED(5.7, "Use HordePool instead.")
+	UE_DEPRECATED(5.6, "Use HordePool instead.")
 	FString DefaultHordePool;
 
-	UE_DEPRECATED(5.7, "Use HordePool instead.")
+	UE_DEPRECATED(5.6, "Use HordePool instead.")
 	FString OverrideHordePool;
 
-	UE_DEPRECATED(5.7, "Use HordePool instead. Windows specific pool can be set via [Uba.Provider.Horde]:Pool in Config/Win64/BaseEngine.ini")
+	UE_DEPRECATED(5.6, "Use HordePool instead. Windows specific pool can be set via [Uba.Provider.Horde]:Pool in Config/Win64/BaseEngine.ini")
 	FString WindowsHordePool;
 
-	UE_DEPRECATED(5.7, "Use HordePool instead. Mac specific pool can be set via [Uba.Provider.Horde]:Pool in Config/Mac/BaseEngine.ini")
+	UE_DEPRECATED(5.6, "Use HordePool instead. Mac specific pool can be set via [Uba.Provider.Horde]:Pool in Config/Mac/BaseEngine.ini")
 	FString MacHordePool;
 
-	UE_DEPRECATED(5.7, "Use HordePool instead. Linux specific pool can be set via [Uba.Provider.Horde]:Pool in Config/Linux/BaseEngine.ini")
+	UE_DEPRECATED(5.6, "Use HordePool instead. Linux specific pool can be set via [Uba.Provider.Horde]:Pool in Config/Linux/BaseEngine.ini")
 	FString LinuxHordePool;
 
-	UE_DEPRECATED(5.7, "Use bIsProviderEnabled instead")
+	UE_DEPRECATED(5.6, "Use bIsProviderEnabled instead")
 	EUbaHordeEnabledMode HordeEnabled = EUbaHordeEnabledMode::Disabled;
 
-	UE_DEPRECATED(5.7, "Use bIsProviderEnabled instead")
+	UE_DEPRECATED(5.6, "Use bIsProviderEnabled instead")
 	UBACOORDINATORHORDE_API bool IsHordeEnabled() const;
 
 private:

@@ -222,7 +222,7 @@ void FUbaHordeConfigParser::ParseConfigFromIniFile()
 	// Also check [UbaController]:Enabled for compatibility
 	if (GetUbaConfigString(TEXT("UbaController"), TEXT("Enabled"), ProviderEnabled))
 	{
-		UE_LOG(LogUbaHorde, Warning, TEXT("Configuration '[UbaController]:Enabled' is deprecated since UE 5.7; Use '[%s]:Enabled' instead"), *Provider.Value);
+		UE_LOG(LogUbaHorde, Warning, TEXT("Configuration '[UbaController]:Enabled' is deprecated since UE 5.6; Use '[%s]:Enabled' instead"), *Provider.Value);
 	}
 
 	// Read all configurations from provider section
