@@ -22,11 +22,6 @@ class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultPipelineUEFN : public UMetaH
 	GENERATED_BODY()
 
 public:
-
-	//~Begin UObject interface
-	virtual void PostInitProperties() override;
-	//~End UObject interface
-
 	//~Begin UMetaHumanDefaultPipelineLegacy interface
 #if WITH_EDITOR
 	virtual void SetDefaultEditorPipeline() override;

@@ -4,23 +4,9 @@
 
 #include "MetaHumanCollectionEditorPipeline.h"
 
+#if WITH_EDITOR
+
 constexpr FStringView DefaultUEFNPipeline = TEXTVIEW("/Script/MetaHumanDefaultEditorPipeline.MetaHumanDefaultEditorPipelineUEFN");
-
-void UMetaHumanDefaultPipelineUEFN::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-#if WITH_EDITOR
-	// Replace which classes are allowed to be selected for the default Editor UEFN pipeline
-	if (FProperty* EditorPipelineProperty = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ThisClass, EditorPipeline)))
-	{
-		EditorPipelineProperty->SetMetaData(TEXT("AllowedClasses"), FString{ DefaultUEFNPipeline });
-	}
-#endif
-
-}
-
-#if WITH_EDITOR
 
 void UMetaHumanDefaultPipelineUEFN::SetDefaultEditorPipeline()
 {
