@@ -47,6 +47,7 @@
 #include "AssetToolsModule.h"
 #include "ObjectTools.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/EngineVersion.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
@@ -343,7 +344,7 @@ namespace UE::MetaHuman::Build
 		if (!DefaultInstalledMetaHumans.IsEmpty())
 		{
 			const FName VersionTag("MHAssetVersion");
-			const FMetaHumanAssetVersion CurrentMetaHumanBPVersion = FMetaHumanCharacterEditorBuild::GetActorBlueprintVersion();
+			const FMetaHumanAssetVersion CurrentMetaHumanBPVersion = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion();
 
 			// Find any pre 5.6 MHs
 			TArray<FInstalledMetaHuman> OldMetaHumans;
@@ -490,10 +491,19 @@ namespace UE::MetaHuman::Build
 	}
 }
 
-// TODO: Re write to read from BP asset
-UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetActorBlueprintVersion()
+UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion()
 {
-	return UE::MetaHuman::FMetaHumanAssetVersion(2, 0);
+	return UE::MetaHuman::FMetaHumanAssetVersion(FEngineVersion::Current().GetMajor(), FEngineVersion::Current().GetMinor());
+}
+
+void FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(TNotNull<UObject*> InObject)
+{
+	TNotNull<UPackage*> DestPackage = InObject->GetOutermost();
+	FMetaData& DestMetadata = DestPackage->GetMetaData();
+
+	const FName VersionTag("MHAssetVersion");
+	const UE::MetaHuman::FMetaHumanAssetVersion VersionValue = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion();
+	DestMetadata.SetValue(InObject, VersionTag, *(VersionValue.AsString()));
 }
 
 void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
@@ -530,6 +540,8 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 
 		// Duplicate the dependency to the target package so it becomes its new principal asset
 		UObject* DuplicatedDependency = DuplicateObject(DependencyAsset, TargetPackage, NAME_None);
+
+		FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(DuplicatedDependency);
 
 		DuplicatedDependency->MarkPackageDirty();
 

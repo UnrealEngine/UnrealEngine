@@ -53,6 +53,7 @@
 #include "ObjectTools.h"
 #include "Misc/MessageDialog.h"
 #include "GeometryScript/GeometryScriptTypes.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanRigLogicUnpackLibrary.h"
@@ -259,6 +260,11 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				{
 					check(GeneratedAssets.FaceMesh);
 					check(GeneratedAssets.BodyMesh);
+
+					// Set the MH asset version to the assets that will be exported as is
+					FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedAssets.FaceMesh);
+					FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedAssets.BodyMesh);
+					FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedAssets.PhysicsAsset);
 
 					// Allow the meshes to be persistently referenced from other assets
 					// TODO: Is this needed for the other generated assets as well?
@@ -1526,7 +1532,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 			const FName VersionTag("MHAssetVersion");
 			if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
 			{
-				const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanBPVersion = FMetaHumanCharacterEditorBuild::GetActorBlueprintVersion();
+				const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanBPVersion = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion();
 				UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
 				if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
 				{

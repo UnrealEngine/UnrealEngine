@@ -9,6 +9,7 @@
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanDefaultPipelineLegacy.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 
 #include "BlueprintCompilationManager.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -122,7 +123,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineLegacy::WriteActorBlueprint(const FSt
 			// Copy the metadata
 			if (TargetBlueprint)
 			{
-				UE::MetaHuman::FMetaHumanProjectUtilities::CopyVersionMetadata(SourceBlueprint, TargetBlueprint);
+				FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(TargetBlueprint);
 			}
 
 			return TargetBlueprint;

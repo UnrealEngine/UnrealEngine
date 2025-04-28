@@ -118,5 +118,10 @@ struct FMetaHumanCharacterEditorBuild
 	/**
 	 * Helper returning the latest Actor BP version used in the plugin
 	 */
-	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetActorBlueprintVersion();
+	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion();
+
+	/**
+	 * Helper to set the latest MetaHuman Asset Version used in the plugin
+	 */
+	METAHUMANCHARACTEREDITOR_API static void SetMetaHumanVersionMetadata(TNotNull<UObject*> InObject);
 };
