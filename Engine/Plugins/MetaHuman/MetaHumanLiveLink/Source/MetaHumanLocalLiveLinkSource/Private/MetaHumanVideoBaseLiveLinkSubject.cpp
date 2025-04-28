@@ -140,7 +140,7 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 
 	if (!bHeadOrientation)
 	{
-		Animation.Pose = FTransform(FRotator(0, 90, 0));
+		Animation.Pose.SetRotation(FRotator(0, 90, 0).Quaternion());
 	}
 
 	bIsNeutralFrame = InPipelineData->GetData<bool>(NeutralFrame->Name + TEXT(".Neutral Frame Out"));
