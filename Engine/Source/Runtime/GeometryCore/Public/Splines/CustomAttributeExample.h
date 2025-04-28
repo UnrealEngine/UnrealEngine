@@ -189,11 +189,8 @@ void CreatePolyBezierWithFooAttributes()
     TMultiSpline<FPolyBezierSpline3d> Spline;
     Spline.GetSpline() = BaseSpline; // Set the main spline
     
-    // Create attribute channel using type registry by name
-    Spline.CreateAttributeChannel<FFoo>("FooValues", TEXT("BSpline3"));
-
-	// Get direct access to the BSpline implementation
-    TBSpline<FFoo, 3>* FooSpline = Spline.GetAttributeChannelImpl<TBSpline<FFoo, 3>>("FooValues");
+    // Get direct access to the BSpline implementation
+    TBSpline<FFoo, 3>* FooSpline = Spline.CreateAttributeChannel<TBSpline<FFoo, 3>>("FooValues");
     if (FooSpline)
     {
         // Now we can directly add values using the BSpline API

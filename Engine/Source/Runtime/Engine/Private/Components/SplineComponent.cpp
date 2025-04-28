@@ -690,8 +690,7 @@ bool CreatePropertyChannel(const USplineMetadata* Metadata, const FSpline& Splin
 	{
 		if (!Spline.HasAttributeChannel(PropertyName))
 		{
-			Spline.CreateAttributeChannel<T>(PropertyName);
-			return true;
+			return Spline.CreateAttributeChannel<T>(PropertyName);
 		}
 	}
 

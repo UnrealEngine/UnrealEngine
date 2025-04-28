@@ -305,7 +305,7 @@ void FNewSpline::SetAttributeValue(FName Name, const AttrType& Value, int32 Inde
 {
 	using AttrSplineType = TTangentBezierSpline<AttrType>;
 
-	if (AttrSplineType* Channel = GetAttributeChannelImpl<AttrSplineType>(Name))
+	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
 		Channel->SetValue(Index, Value);
 	}
@@ -316,7 +316,7 @@ void FNewSpline::RemoveAttributeValue(FName Name, int32 Index)
 {
 	using AttrSplineType = TTangentBezierSpline<AttrType>;
 
-	if (AttrSplineType* Channel = GetAttributeChannelImpl<AttrSplineType>(Name))
+	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
 		Channel->RemovePoint(Index);
 	}
@@ -327,7 +327,7 @@ AttrType FNewSpline::GetAttributeValue(const FName& Name, int32 Index) const
 {
 	using AttrSplineType = TTangentBezierSpline<AttrType>;
 	
-	if (AttrSplineType* Channel = GetAttributeChannelImpl<AttrSplineType>(Name))
+	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
 		return Channel->GetValue(Index);
 	}
@@ -340,7 +340,7 @@ int32 FNewSpline::NumAttributeValues(FName Name) const
 {
 	using AttrSplineType = TTangentBezierSpline<AttrType>;
 	
-	if (AttrSplineType* Channel = GetAttributeChannelImpl<AttrSplineType>(Name))
+	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
 		return Channel->GetNumPoints();
 	}
@@ -900,7 +900,7 @@ bool FSpline::CreateAttributeChannel(FName AttributeName) const
 {
 	if (NewData)
 	{
-	//	return NewData->CreateAttributeChannel<AttrType>(AttributeName);
+		return NewData->CreateAttributeChannel<TTangentBezierSpline<AttrType>>(AttributeName) != nullptr;
 	}
 	
 	return false;
@@ -924,10 +924,10 @@ template ENGINE_API int32 FSpline::AddAttributeValue<FVector>(float Param, const
 template <typename AttrType>
 void FSpline::RemoveAttributeValue(int32 Index, FName AttributeName)
 {
-	// if (NewData)
-	// {
-	// 	NewData->RemoveAttributeValue(AttributeName, Index);
-	// }
+	if (NewData)
+	{
+		NewData->RemoveAttributeValue<AttrType>(AttributeName, Index);
+	}
 }
 template ENGINE_API void FSpline::RemoveAttributeValue<float>(int32 Index, FName AttributeName);
 template ENGINE_API void FSpline::RemoveAttributeValue<FVector>(int32 Index, FName AttributeName);
@@ -1296,10 +1296,10 @@ void FSpline::OnSplineImplementationChanged()
 
 FNewSpline::FNewSpline()
 {
-	CreateAttributeChannel<FQuat>(RotationAttrName, TTangentBezierSpline<FQuat>::GetSplineTypeName());
-	CreateAttributeChannel<FVector>(ScaleAttrName, TTangentBezierSpline<FVector>::GetSplineTypeName());
-	CreateAttributeChannel<float>(ParamToLengthAttrName, TTangentBezierSpline<float>::GetSplineTypeName());
-	CreateAttributeChannel<float>(LengthToParamAttrName, TTangentBezierSpline<float>::GetSplineTypeName());
+	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(ParamToLengthAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(LengthToParamAttrName);
     
     ResetToDefault();
 }
@@ -1311,10 +1311,10 @@ FNewSpline::FNewSpline(const FNewSpline& Other)
 
 FNewSpline::FNewSpline(const FLegacySpline& Other)
 {
-	CreateAttributeChannel<FQuat>(RotationAttrName, TTangentBezierSpline<FQuat>::GetSplineTypeName());
-	CreateAttributeChannel<FVector>(ScaleAttrName, TTangentBezierSpline<FVector>::GetSplineTypeName());
-	CreateAttributeChannel<float>(ParamToLengthAttrName, TTangentBezierSpline<float>::GetSplineTypeName());
-	CreateAttributeChannel<float>(LengthToParamAttrName, TTangentBezierSpline<float>::GetSplineTypeName());
+	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(ParamToLengthAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(LengthToParamAttrName);
 	
 	TArray<FTangentBezierControlPoint> Points;
     for (int32 Idx = 0; Idx < Other.GetNumControlPoints(); Idx++)
@@ -1345,10 +1345,10 @@ FNewSpline::FNewSpline(const FLegacySpline& Other)
 
 FNewSpline::FNewSpline(const FSplineCurves& Other)
 {
-	CreateAttributeChannel<FQuat>(RotationAttrName, TTangentBezierSpline<FQuat>::GetSplineTypeName());
-	CreateAttributeChannel<FVector>(ScaleAttrName, TTangentBezierSpline<FVector>::GetSplineTypeName());
-	CreateAttributeChannel<float>(ParamToLengthAttrName, TTangentBezierSpline<float>::GetSplineTypeName());
-	CreateAttributeChannel<float>(LengthToParamAttrName, TTangentBezierSpline<float>::GetSplineTypeName());
+	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(ParamToLengthAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(LengthToParamAttrName);
 	
 	TArray<FTangentBezierControlPoint> Points;
     for (int32 Idx = 0; Idx < Other.Position.Points.Num(); Idx++)
