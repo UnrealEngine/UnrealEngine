@@ -300,75 +300,7 @@ void UChaosClothAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 	}
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
-#endif // #if WITH_EDITOR
 
-void UChaosClothAsset::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-{
-	Super::GetResourceSizeEx(CumulativeResourceSize);
-
-	if (GetResourceForRendering())
-	{
-		GetResourceForRendering()->GetResourceSizeEx(CumulativeResourceSize);
-	}
-
-	if (ClothSimulationModel)
-	{
-		ClothSimulationModel->GetResourceSizeEx(CumulativeResourceSize);
-	}
-
-#if !UE_BUILD_SHIPPING
-	FString MemoryReport;
-	MemoryReport.Appendf(TEXT("---- Memory report for Cloth Asset [%s] ----"), *this->GetName());
-
-	FResourceSizeEx RenderDataResourceSize;
-	if (GetResourceForRendering())
-	{
-		for (int32 LodIndex = 0; LodIndex < GetResourceForRendering()->LODRenderData.Num(); ++LodIndex)
-		{
-			FResourceSizeEx LODRenderDataResourceSize;
-			GetResourceForRendering()->LODRenderData[LodIndex].GetResourceSizeEx(LODRenderDataResourceSize);
-			MemoryReport.Appendf(TEXT("\n LODRenderData LOD%d size: %ld bytes"), LodIndex, LODRenderDataResourceSize.GetTotalMemoryBytes());
-		}
-
-		GetResourceForRendering()->GetResourceSizeEx(RenderDataResourceSize);
-	}
-	MemoryReport.Appendf(TEXT("\n Total RenderData size: %ld bytes"), RenderDataResourceSize.GetTotalMemoryBytes());
-
-	FResourceSizeEx ClothSimulationModelResourceSize;
-	if (ClothSimulationModel)
-	{
-		for (int32 LodIndex = 0; LodIndex < ClothSimulationModel->GetNumLods(); ++LodIndex)
-		{
-			FResourceSizeEx ClothSimulationLodModelResourceSize;
-			ClothSimulationModel->ClothSimulationLodModels[LodIndex].GetResourceSizeEx(ClothSimulationLodModelResourceSize);
-
-			const FName Tag(*FString::Printf(TEXT("ClothSimulationLodModel[%d]"), LodIndex));
-			MemoryReport.Appendf(TEXT("\n ClothSimulationLodModel LOD%d size: %ld bytes"), LodIndex, ClothSimulationLodModelResourceSize.GetTotalMemoryBytes());
-		}
-
-		ClothSimulationModel->GetResourceSizeEx(ClothSimulationModelResourceSize);
-	}
-	MemoryReport.Appendf(TEXT("\n Total ClothSimulationModel size: %ld bytes"), ClothSimulationModelResourceSize.GetTotalMemoryBytes());
-
-	const int64 TotalResourceSize = RenderDataResourceSize.GetTotalMemoryBytes() + ClothSimulationModelResourceSize.GetTotalMemoryBytes();
-	MemoryReport.Appendf(
-		TEXT("\n Total resource size for Cloth Asset [%s]: %ld bytes (%.3f MB)"),
-		*this->GetName(),
-		TotalResourceSize,
-		(float)TotalResourceSize / (1024.f * 1024.f));
-
-	const int64 TotalSize = CumulativeResourceSize.GetTotalMemoryBytes();
-	MemoryReport.Appendf(
-		TEXT("\n Total size for Cloth Asset [%s]: %ld bytes (%.3f MB)"),
-		*this->GetName(),
-		TotalSize,
-		(float)TotalSize / (1024.f * 1024.f));
-
-	UE_LOG(LogChaosClothAsset, Display, TEXT("\n%s"), *MemoryReport);
-#endif
-}
-
-#if WITH_EDITOR
 void UChaosClothAsset::ExecuteBuildInternal(FSkinnedAssetBuildContext& Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::ExecuteBuildInternal);

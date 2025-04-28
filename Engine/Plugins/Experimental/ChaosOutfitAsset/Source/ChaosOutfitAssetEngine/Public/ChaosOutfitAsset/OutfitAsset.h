@@ -6,26 +6,28 @@
 #include "ChaosOutfitAsset/Outfit.h"
 #include "OutfitAsset.generated.h"
 
+#define UE_API CHAOSOUTFITASSETENGINE_API
+
 struct FChaosOutfitPiece;
 struct FSkeletalMaterial;
 
 /**
  * Outfit asset for character clothing and simulation.
  */
-UCLASS(Experimental, HideCategories = Object, BlueprintType, PrioritizeCategories = ("Dataflow"))
-class CHAOSOUTFITASSETENGINE_API UChaosOutfitAsset final : public UChaosClothAssetBase
+UCLASS(Experimental, MinimalAPI, HideCategories = Object, BlueprintType, PrioritizeCategories = ("Dataflow"))
+class UChaosOutfitAsset final : public UChaosClothAssetBase
 {
 	GENERATED_BODY()
 public:
-	UChaosOutfitAsset(const FObjectInitializer& ObjectInitializer);
-	UChaosOutfitAsset(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
-	virtual ~UChaosOutfitAsset() override;
+	UE_API UChaosOutfitAsset(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosOutfitAsset(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
+	UE_API virtual ~UChaosOutfitAsset() override;
 
-	void Build(const TObjectPtr<const UChaosOutfit> Outfit);
+	UE_API void Build(const TObjectPtr<const UChaosOutfit> InOutfit);
 
 	//~ Begin UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 
 	const FManagedArrayCollection& GetOutfitCollection() const
@@ -35,16 +37,16 @@ public:
 
 private:
 	//~ Begin UChaosClothAssetBase interface
-	virtual bool HasValidClothSimulationModels() const override;
+	UE_API virtual bool HasValidClothSimulationModels() const override;
 	virtual int32 GetNumClothSimulationModels() const override
 	{
 		return Pieces.Num();
 	}
-	virtual FName GetClothSimulationModelName(int32 ModelIndex) const override;
-	virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const override;
-	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const override;
-	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const override;
-	virtual FGuid GetAssetGuid(int32 ModelIndex) const override;
+	UE_API virtual FName GetClothSimulationModelName(int32 ModelIndex) const override;
+	UE_API virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const override;
+	UE_API virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const override;
+	UE_API virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const override;
+	UE_API virtual FGuid GetAssetGuid(int32 ModelIndex) const override;
 	//~ End UChaosClothAssetBase interface
 
 	//~ Begin USkinnedAsset interface
@@ -62,7 +64,7 @@ private:
 	}
 	virtual void SetSkeleton(USkeleton* InSkeleton) override {}
 #if WITH_EDITOR
-	virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
 	virtual bool IsInitialBuildDone() const override
 	{
 		return true;
@@ -76,7 +78,7 @@ private:
 #endif
 	//~ End USkinnedAsset interface
 
-	void CalculateBounds();
+	UE_API void CalculateBounds();
 
 	UPROPERTY()
 	TArray<FChaosOutfitPiece> Pieces;
@@ -86,4 +88,11 @@ private:
 
 	UPROPERTY()
 	FManagedArrayCollection OutfitCollection;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Instanced)
+	TObjectPtr<UChaosOutfit> Outfit;  // Outfit source model used for generating this outfit asset
+#endif
 };
+
+#undef UE_API

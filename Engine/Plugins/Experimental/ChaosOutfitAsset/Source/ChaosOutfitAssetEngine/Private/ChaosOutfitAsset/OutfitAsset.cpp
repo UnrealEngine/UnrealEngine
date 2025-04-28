@@ -3,12 +3,12 @@
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosOutfitAsset/CollectionOutfitFacade.h"
+#include "ChaosOutfitAsset/OutfitAssetPrivate.h"
 #include "Engine/SkeletalMesh.h"
 #if WITH_EDITOR
 #include "DerivedDataCacheInterface.h"
 #endif
 #include "Rendering/SkeletalMeshRenderData.h"
-
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutfitAsset)
 
@@ -46,7 +46,7 @@ bool UChaosOutfitAsset::HasValidClothSimulationModels() const
 	return false;
 }
 
-void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> Outfit)
+void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit)
 {
 	using namespace UE::Chaos::OutfitAsset;
 
@@ -57,14 +57,22 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> Outfit)
 	TUniquePtr<FSkeletalMeshRenderData> TempSkeletalMeshRenderData = MakeUnique<FSkeletalMeshRenderData>();
 	FReferenceSkeleton TempReferenceSkeleton;
 
-	if (Outfit)
+	if (InOutfit)
 	{
-		Outfit->CopyTo(
+		InOutfit->CopyTo(
 			Pieces,
 			TempReferenceSkeleton,
 			TempSkeletalMeshRenderData,
 			Materials,
 			OutfitCollection);
+
+#if WITH_EDITORONLY_DATA
+		if (Outfit != InOutfit)
+		{
+			const FName UniqueOutfitName = MakeUniqueObjectName(this, UChaosOutfit::StaticClass());
+			Outfit = DuplicateObject<UChaosOutfit>(InOutfit, this, UniqueOutfitName);
+		}
+#endif
 	}
 	else
 	{
@@ -74,6 +82,10 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> Outfit)
 			TempSkeletalMeshRenderData,
 			Materials,
 			OutfitCollection);
+
+#if WITH_EDITORONLY_DATA
+		Outfit = nullptr;
+#endif
 	}
 
 	// Populate the body sizes
@@ -120,6 +132,24 @@ void UChaosOutfitAsset::Serialize(FArchive& Ar)
 {
 	LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
 	Super::Serialize(Ar);
+
+#if WITH_EDITORONLY_DATA
+	if (Outfit)
+#endif
+	{
+		bool bCooked = Ar.IsCooking();
+		Ar << bCooked;
+
+		if (bCooked && !IsTemplate() && !Ar.IsCountingMemory())  // Counting of these resources are done in GetResourceSizeEx, so skip these when counting memory
+		{
+			LLM_SCOPE_BYNAME(TEXT("Physics/ClothRendering"));
+			if (Ar.IsLoading())
+			{
+				SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+			}
+			GetResourceForRendering()->Serialize(Ar, this);
+		}
+	}
 }
 
 void UChaosOutfitAsset::PostLoad()
@@ -127,8 +157,23 @@ void UChaosOutfitAsset::PostLoad()
 	LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
 	Super::PostLoad();
 
-	// Re-evaluate the Dataflow
-	GetDataflowInstance().UpdateOwnerAsset();  // TODO: Serialize the render data to DDC instead
+#if WITH_EDITORONLY_DATA
+	if (Outfit)
+	{
+		// Rebuild the outfit
+		Build(Outfit);
+	}
+	else
+	{
+		// Re-evaluate the Dataflow (legacy PostLoad behavior from before the Outfit object was saved)
+		GetDataflowInstance().UpdateOwnerAsset();
+		if (UPackage* const Package = GetOutermost())
+		{
+			Package->SetDirtyFlag(true);
+		}
+		UE_LOG(LogChaosOutfitAsset, Warning, TEXT("Outfit Asset [%s] needs to be re-saved."), *GetName());
+	}
+#endif
 
 	if (FApp::CanEverRender())
 	{

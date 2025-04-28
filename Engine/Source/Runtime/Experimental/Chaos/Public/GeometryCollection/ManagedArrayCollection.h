@@ -68,6 +68,8 @@ public:
 	CHAOS_API FManagedArrayCollection(FManagedArrayCollection&&);
 	CHAOS_API FManagedArrayCollection& operator=(FManagedArrayCollection&&);
 
+	CHAOS_API bool operator==(const FManagedArrayCollection& Other) const;  // Slow, required for comparing to a default collection during UPROPERTY serialization
+
 	static CHAOS_API int8 Invalid;
 	typedef EManagedArrayType EArrayType;
 	/**
@@ -854,6 +856,7 @@ template<> struct TStructOpsTypeTraits<FManagedArrayCollection> : public TStruct
 	enum
 	{
 		WithSerializer = true,
+		WithIdenticalViaEquality = true  // Required for usage as a UPROPERTY, otherwise the reflection system won't see a difference with a default collection when serializing
 	};
 };
 

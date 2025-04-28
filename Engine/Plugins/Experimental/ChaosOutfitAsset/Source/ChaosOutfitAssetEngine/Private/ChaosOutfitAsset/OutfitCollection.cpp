@@ -22,7 +22,7 @@ namespace UE::Chaos::OutfitAsset
 			// Outfits group
 			namespace Outfits
 			{
-				const FName Guid(TEXT("Guid"));  // FGuid
+				const FName Guid(TEXT("OutfitGuid"));  // FGuid, cannot simply be called Guid or it would get stripped from the ManagedArrayCollection serialization
 				const FName BodySize(TEXT("BodySize"));  // int32 -> BodySizes
 				const FName Name(TEXT("Name"));  // FString
 				const FName PiecesStart(TEXT("PiecesStart"));  // int32 -> OutfitPieces
@@ -31,7 +31,7 @@ namespace UE::Chaos::OutfitAsset
 			// Pieces group
 			namespace Pieces
 			{
-				const FName Guid(TEXT("Guid"));  // FGuid
+				const FName Guid(TEXT("PieceGuid"));  // FGuid, cannot simply be called Guid or it would get stripped from the ManagedArrayCollection serialization
 				const FName Name(TEXT("Name"));  // FString
 			}
 			// BodySizes group

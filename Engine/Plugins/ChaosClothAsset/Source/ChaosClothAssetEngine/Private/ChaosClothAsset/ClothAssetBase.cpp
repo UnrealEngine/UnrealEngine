@@ -6,6 +6,7 @@
 #endif
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothComponent.h"
+#include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/SkeletalMeshConverterClassProvider.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
@@ -16,7 +17,6 @@
 #endif
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
-
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetBase)
 namespace UE::Chaos::ClothAsset::Private
@@ -221,6 +221,75 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif // #if WITH_EDITOR
 
+void UChaosClothAssetBase::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	if (GetResourceForRendering())
+	{
+		GetResourceForRendering()->GetResourceSizeEx(CumulativeResourceSize);
+	}
+
+	for (int32 ModelIndex = 0; ModelIndex < GetNumClothSimulationModels(); ++ModelIndex)
+	{
+		if (const TSharedPtr<FChaosClothSimulationModel> ClothSimulationModel = ConstCastSharedPtr<FChaosClothSimulationModel>(GetClothSimulationModel(ModelIndex)))
+		{
+			ClothSimulationModel->GetResourceSizeEx(CumulativeResourceSize);
+		}
+	}
+
+#if !UE_BUILD_SHIPPING
+	FString MemoryReport;
+	MemoryReport.Appendf(TEXT("---- Memory report for [%s] [%s] ----"), *StaticClass()->GetName(), *this->GetName());
+
+	FResourceSizeEx RenderDataResourceSize;
+	if (GetResourceForRendering())
+	{
+		for (int32 LodIndex = 0; LodIndex < GetResourceForRendering()->LODRenderData.Num(); ++LodIndex)
+		{
+			FResourceSizeEx LODRenderDataResourceSize;
+			GetResourceForRendering()->LODRenderData[LodIndex].GetResourceSizeEx(LODRenderDataResourceSize);
+			MemoryReport.Appendf(TEXT("\n LODRenderData LOD%d size: %ld bytes"), LodIndex, LODRenderDataResourceSize.GetTotalMemoryBytes());
+		}
+
+		GetResourceForRendering()->GetResourceSizeEx(RenderDataResourceSize);
+	}
+	MemoryReport.Appendf(TEXT("\n Total RenderData size: %ld bytes"), RenderDataResourceSize.GetTotalMemoryBytes());
+
+	FResourceSizeEx ClothSimulationModelsResourceSize;
+	for (int32 ModelIndex = 0; ModelIndex < GetNumClothSimulationModels(); ++ModelIndex)
+	{
+		if (const TSharedPtr<FChaosClothSimulationModel> ClothSimulationModel = ConstCastSharedPtr<FChaosClothSimulationModel>(GetClothSimulationModel(ModelIndex)))
+		{
+			for (int32 LodIndex = 0; LodIndex < ClothSimulationModel->GetNumLods(); ++LodIndex)
+			{
+				FResourceSizeEx ClothSimulationLodModelResourceSize;
+				ClothSimulationModel->ClothSimulationLodModels[LodIndex].GetResourceSizeEx(ClothSimulationLodModelResourceSize);
+				MemoryReport.Appendf(TEXT("\n ClothSimulationModel%d LOD%d size: %ld bytes"), ModelIndex, LodIndex, ClothSimulationLodModelResourceSize.GetTotalMemoryBytes());
+			}
+
+			ClothSimulationModel->GetResourceSizeEx(ClothSimulationModelsResourceSize);
+		}
+	}
+	MemoryReport.Appendf(TEXT("\n Total ClothSimulationModel(s) size: %ld bytes"), ClothSimulationModelsResourceSize.GetTotalMemoryBytes());
+
+	const int64 TotalResourceSize = RenderDataResourceSize.GetTotalMemoryBytes() + ClothSimulationModelsResourceSize.GetTotalMemoryBytes();
+	MemoryReport.Appendf(
+		TEXT("\n Total resource size for Cloth Asset [%s]: %ld bytes (%.3f MB)"),
+		*this->GetName(),
+		TotalResourceSize,
+		(float)TotalResourceSize / (1024.f * 1024.f));
+
+	const int64 TotalSize = CumulativeResourceSize.GetTotalMemoryBytes();
+	MemoryReport.Appendf(
+		TEXT("\n Total size for Cloth Asset [%s]: %ld bytes (%.3f MB)"),
+		*this->GetName(),
+		TotalSize,
+		(float)TotalSize / (1024.f * 1024.f));
+
+	UE_LOG(LogChaosClothAsset, Display, TEXT("\n%s"), *MemoryReport);
+#endif
+}
 
 FSkeletalMeshLODInfo* UChaosClothAssetBase::GetLODInfo(int32 Index)
 {

@@ -4,6 +4,7 @@
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 #include "Templates/UnrealTemplate.h"
 #include "Chaos/ChaosArchive.h"
+#include "Serialization/MemoryWriter.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ManagedArrayCollection)
@@ -25,6 +26,40 @@ FManagedArrayCollection::FManagedArrayCollection(const FManagedArrayCollection& 
 FManagedArrayCollection& FManagedArrayCollection::operator=(const FManagedArrayCollection& In) { Reset(); In.CopyTo(this); return *this; }
 FManagedArrayCollection::FManagedArrayCollection(FManagedArrayCollection&&) = default;
 FManagedArrayCollection& FManagedArrayCollection::operator=(FManagedArrayCollection&&)= default;
+
+bool FManagedArrayCollection::operator==(const FManagedArrayCollection& Other) const
+{
+	if (&Other == this || (Other.Map.IsEmpty() && Map.IsEmpty()))
+	{
+		return true;
+	}
+	if (Other.Map.Num() != Map.Num())
+	{
+		return false;
+	}
+	for (const TTuple<FKeyType, FValueType>& Entry : Map)
+	{
+		const FName& AttributeName = Entry.Key.Get<0>();
+		const FName& GroupName = Entry.Key.Get<1>();
+		if (!Other.HasAttribute(AttributeName, GroupName))
+		{
+			return false;
+		}
+		if (Other.NumElements(GroupName) != NumElements(GroupName))
+		{
+			return false;
+		}
+	}
+	auto GetSerializedData = [](const FManagedArrayCollection& ManagedArrayCollection) -> TArray<uint8>
+		{
+			TArray<uint8> SerializedData;
+			FMemoryWriter Ar(SerializedData);
+			const_cast<FManagedArrayCollection&>(ManagedArrayCollection).Serialize(Ar);
+			Ar.Close();
+			return SerializedData;
+		};
+	return GetSerializedData(*this) == GetSerializedData(Other);
+}
 
 void FManagedArrayCollection::AddGroup(FName Group)
 {
