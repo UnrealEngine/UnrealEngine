@@ -37,7 +37,7 @@ FRoleToIndex MakeRoleToIndex(const UMultiAnimAsset* MultiAnimAsset)
 	return RoleToIndex;
 }
 
-void CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& CurrentResult, bool bWarpUsingRootBone, TArrayView<FTransform> OutFullAlignedTransforms)
+void CalculateFullAlignedTransformsAtTime(const FPoseSearchBlueprintResult& CurrentResult, float Time, bool bWarpUsingRootBone, TArrayView<FTransform> OutFullAlignedTransforms)
 {
 	const UMultiAnimAsset* MultiAnimAsset = CastChecked<UMultiAnimAsset>(CurrentResult.SelectedAnim);
 	const int32 NumRoles = MultiAnimAsset->GetNumRoles();
@@ -81,7 +81,12 @@ void CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& CurrentRes
 	{
 		RelevantRoleIndexes[Index] = CurrentResult.AnimContexts[Index] != nullptr;
 	}
-	MultiAnimAsset->CalculateWarpTransforms(CurrentResult.SelectedTime, ActorTransforms, OutFullAlignedTransforms, MirrorDataTables, RelevantRoleIndexes);
+	MultiAnimAsset->CalculateWarpTransforms(Time, ActorTransforms, OutFullAlignedTransforms, MirrorDataTables, RelevantRoleIndexes);
+}
+
+void CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& CurrentResult, bool bWarpUsingRootBone, TArrayView<FTransform> OutFullAlignedTransforms)
+{
+	CalculateFullAlignedTransformsAtTime(CurrentResult, CurrentResult.SelectedTime, bWarpUsingRootBone, OutFullAlignedTransforms);
 }
 
 FTransform CalculateDeltaAlignment(const FTransform& MeshWithoutOffset, const FTransform& MeshWithOffset, const FTransform& FullAlignedTransform, float WarpingRotationRatio, float WarpingTranslationRatio)

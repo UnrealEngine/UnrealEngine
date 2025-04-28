@@ -15,6 +15,9 @@ POSESEARCH_API int32 GetRoleIndex(const UMultiAnimAsset* MultiAnimAsset, const F
 
 // Experimental, this feature might be removed without warning, not for production use
 FRoleToIndex MakeRoleToIndex(const UMultiAnimAsset* MultiAnimAsset);
+	
+// Experimental, this feature might be removed without warning, not for production use
+POSESEARCH_API void CalculateFullAlignedTransformsAtTime(const FPoseSearchBlueprintResult& CurrentResult, float Time, bool bWarpUsingRootBone, TArrayView<FTransform> OutFullAlignedTransforms);
 
 // Experimental, this feature might be removed without warning, not for production use
 POSESEARCH_API void CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& CurrentResult, bool bWarpUsingRootBone, TArrayView<FTransform> OutFullAlignedTransforms);

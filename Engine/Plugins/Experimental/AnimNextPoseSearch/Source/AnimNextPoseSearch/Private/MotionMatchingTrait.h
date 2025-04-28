@@ -83,6 +83,9 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	// If set, the motion matching result will be written to this variable
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FName MotionMatchingResultVariableName = NAME_None;
+	
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FName AlignmentTransformVariableName;
 
 	// If set along with result variable name, the motion matching result will be written to the variable in this module, otherwise the variable will be written in the module containing the MotionMatchingTrait
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -130,6 +133,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(SyncMode) \
 		GeneratorMacro(NextUpdateInterruptMode) \
 		GeneratorMacro(MotionMatchingResultVariableName) \
+		GeneratorMacro(AlignmentTransformVariableName) \
 		GeneratorMacro(MotionMatchingResultModuleHandle) \
 		GeneratorMacro(Availabilities) \
 		GeneratorMacro(bValidateResultAgainstAvailabilities) \

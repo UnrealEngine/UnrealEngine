@@ -259,6 +259,9 @@ namespace UE::AnimNext
 #endif // ENABLE_ANIM_DEBUG
 
 				FChooserEvaluationContext EvaluationContext(const_cast<UObject*>(AnimContext));
+				const FAnimNextDataInterfaceInstance& Instance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+                EvaluationContext.AddStructViewParam(	FStructView::Make(const_cast<FAnimNextDataInterfaceInstance&>(Instance)));
+                
 				UPoseSearchLibrary::UpdateMotionMatchingState(
 					&EvaluationContext,
 					PoseHistory,
@@ -406,6 +409,26 @@ namespace UE::AnimNext
 		}
 
 		PublishResults(Binding);
+
+		if (bIsInteraction)
+		{
+			if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(MotionMatchingState.SearchResult.SelectedAnim))
+			{
+				const int32 CurrentResultRoleIndex = GetRoleIndex(MultiAnimAsset, MotionMatchingState.SearchResult.Role);
+				if (CurrentResultRoleIndex != INDEX_NONE)
+				{
+					const int32 NumRoles = MultiAnimAsset->GetNumRoles();
+					TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedTransforms;
+					FullAlignedTransforms.SetNum(NumRoles);
+
+					CalculateFullAlignedTransformsAtTime(MotionMatchingState.SearchResult, MultiAnimAsset->GetPlayLength(FVector::ZeroVector), SharedData->GetbWarpUsingRootBone(Binding), FullAlignedTransforms);
+					
+					FAnimNextDataInterfaceInstance& DataInterfaceInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+					FName AlignmentTransformName = SharedData->GetAlignmentTransformVariableName(Binding);
+					DataInterfaceInstance.SetVariable(AlignmentTransformName, FullAlignedTransforms[CurrentResultRoleIndex]);
+				}
+			}
+		}
 
 		// Motion Matching must finish updating before smoothers, otherwise we may request a blend after the smoother is done normalizing weights.
 		IUpdate::PreUpdate(Context, Binding, TraitState);
