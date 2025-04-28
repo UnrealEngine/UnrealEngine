@@ -635,7 +635,6 @@ void FGeometryCacheTrackStreamableRenderResource::ReleaseRHI()
 bool FGeometryCacheTrackStreamableRenderResource::UpdateMeshData(float Time, bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData& OutMeshData)
 {
 	int32 InMeshIndex = InOutMeshSampleIndex;
-	float TimeNonLooping = (bLooping) ? GeometyCacheHelpers::WrapAnimationTime(Time, Track->Duration) : Time;
 	int32 SampleIndexToDecode = Track->FindSampleIndexFromTime(Time, bLooping);
 	if (SampleIndexToDecode == InOutMeshSampleIndex)
 	{

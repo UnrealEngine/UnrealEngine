@@ -102,20 +102,6 @@ struct FGeometryCacheMeshData
 	: BoundingBox(EForceInit::ForceInitToZero)
 	, Hash(0)
 	{}
-
-	~FGeometryCacheMeshData()
-	{
-		Positions.Empty();
-		TextureCoordinates.Empty();
-		TangentsX.Empty();
-		TangentsZ.Empty();
-		Colors.Empty();
-		ImportedVertexNumbers.Empty();
-
-		MotionVectors.Empty();
-		BatchesInfo.Empty();
-		BoundingBox.Init();
-	}
 	
 	/** Draw-able vertex data */
 	TArray<FVector3f> Positions;
@@ -137,6 +123,9 @@ struct FGeometryCacheMeshData
 	TArray<uint32> Indices;	
 	/** Info on the vertex attributes */
 	FGeometryCacheVertexInfo VertexInfo;
+
+	/** A reusable array of bytes used to decode frame data. */
+	TArray<uint8> TempBytes;
 		
 	/** Serialization for FVertexAnimationSample. */
 	friend GEOMETRYCACHE_API FArchive& operator<<(FArchive& Ar, FGeometryCacheMeshData& Mesh);
