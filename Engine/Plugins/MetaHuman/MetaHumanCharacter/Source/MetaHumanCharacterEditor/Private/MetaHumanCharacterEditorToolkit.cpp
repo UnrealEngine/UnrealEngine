@@ -207,6 +207,9 @@ FMetaHumanCharacterEditorToolkit::FMetaHumanCharacterEditorToolkit(UMetaHumanCha
 
 	// Create the invisible driving actor used for animation preview. This will act as the retargeting source for the preview actor.
 	MetaHumanCharacterSubsystem->CreateMetaHumanInvisibleDrivingActor(MetaHumanCharacter, PreviewActor, PreviewWorld);
+
+	// Build the collection and assemble the character wardrobe items
+	MetaHumanCharacterSubsystem->RunCharacterEditorPipelineForPreview(MetaHumanCharacter);
 }
 
 FMetaHumanCharacterEditorToolkit::~FMetaHumanCharacterEditorToolkit()
