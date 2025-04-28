@@ -442,8 +442,14 @@ FRHITexture* FAllocatedVirtualTexture::GetPhysicalTexture(uint32 InLayerIndex) c
 {
 	if (InLayerIndex < Description.NumTextureLayers)
 	{
-		const FVirtualTexturePhysicalSpace* PhysicalSpace = UniquePageTableLayers[TextureLayers[InLayerIndex].UniquePageTableLayerIndex].PhysicalSpace;
-		return PhysicalSpace ? PhysicalSpace->GetPhysicalTexture(TextureLayers[InLayerIndex].PhysicalTextureIndex) : nullptr;
+		if (const FVirtualTexturePhysicalSpace* PhysicalSpace = UniquePageTableLayers[TextureLayers[InLayerIndex].UniquePageTableLayerIndex].PhysicalSpace)
+		{
+			TRefCountPtr<IPooledRenderTarget> PooledRenderTarget = PhysicalSpace->GetPhysicalTexture(TextureLayers[InLayerIndex].PhysicalTextureIndex);
+			if (PooledRenderTarget.IsValid())
+			{
+				return PooledRenderTarget->GetRHI();
+			}
+		}
 	}
 	return nullptr;
 }

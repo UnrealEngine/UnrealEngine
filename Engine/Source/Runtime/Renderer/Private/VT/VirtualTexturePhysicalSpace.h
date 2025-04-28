@@ -123,23 +123,17 @@ public:
 	inline uint32 ReleaseResourceRef() { check(NumResourceRefs > 0u); return --NumResourceRefs; }
 	inline uint32 GetResourceRefCount() const { return NumResourceRefs; }
 
-	FRHITexture* GetPhysicalTexture(int32 Layer) const
+	inline TRefCountPtr<IPooledRenderTarget> GetPhysicalTexture(int32 Layer) const
 	{
-		check(PooledRenderTarget[Layer].IsValid());
-		return PooledRenderTarget[Layer]->GetRHI();
+		return PooledRenderTarget[Layer];
 	}
 
-	FRHIShaderResourceView* GetPhysicalTextureSRV(int32 Layer, bool bSRGB) const
+	inline FRHIShaderResourceView* GetPhysicalTextureSRV(int32 Layer, bool bSRGB) const
 	{
 		return bSRGB ? TextureSRV_SRGB[Layer] : TextureSRV[Layer];
 	}
 
-	TRefCountPtr<IPooledRenderTarget> GetPhysicalTexturePooledRenderTarget(int32 Layer) const
-	{
-		check(PooledRenderTarget[Layer].IsValid());
-		return PooledRenderTarget[Layer];
-	}
-
+	/** Gather the necessary physical texture transitions back to SRVMask after the producer Finalize() point in the frame. */
 	void FinalizeTextures(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue);
 
 	/** Update internal tracking of residency. This is used to update stats and to calculate a mip bias to keep within the pool budget. */
