@@ -304,6 +304,7 @@ class FCopyCapturedCardPageCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCopyCapturedCardPageCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER(uint32, DilationTileDataOffset)
 		SHADER_PARAMETER(FVector2f, OneOverSourceAtlasSize)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceAlbedoAtlas)
@@ -445,6 +446,7 @@ void FDeferredShadingSceneRenderer::DilateCardPageOneTexel(
 		}
 
 		FCopyCapturedCardPageCS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyCapturedCardPageCS::FParameters>();
+		Parameters->View = View.ViewUniformBuffer;
 		Parameters->DilationTileDataOffset = CopyTileCount;
 		Parameters->OneOverSourceAtlasSize = FVector2f(1.f / CardCaptureAtlas.Size.X, 1.f / CardCaptureAtlas.Size.Y);
 		Parameters->SourceAlbedoAtlas = CardCaptureAtlas.Albedo;
