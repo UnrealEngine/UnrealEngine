@@ -564,7 +564,7 @@ bool FLiveLinkOpenTrackIOSource::OpenSockets()
 
 	switch (ConnectionSettings.Protocol)
 	{
-	case ELiveLinkOpenTrackIOProtocol::Unicast:
+	case ELiveLinkOpenTrackIONetworkProtocol::Unicast:
 	{
 		if (!OpenUnicastSocket())
 		{
@@ -573,7 +573,7 @@ bool FLiveLinkOpenTrackIOSource::OpenSockets()
 
 		break;
 	}
-	case ELiveLinkOpenTrackIOProtocol::Multicast:
+	case ELiveLinkOpenTrackIONetworkProtocol::Multicast:
 	{
 		if (!OpenMulticastSocket())
 		{

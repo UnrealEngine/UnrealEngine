@@ -17,7 +17,7 @@ public:
 
 	/** Protocol being used for the connection. */
 	UPROPERTY()
-	ELiveLinkOpenTrackIOProtocol Protocol = ELiveLinkOpenTrackIOProtocol::Multicast;
+	ELiveLinkOpenTrackIONetworkProtocol Protocol = ELiveLinkOpenTrackIONetworkProtocol::Multicast;
 
 	/**
 	 * The Multicast port to receive packets on.
@@ -25,7 +25,7 @@ public:
 	 * The default value 55555 per OpenTrackIO specifications.
 	 */
 	UPROPERTY(EditAnywhere, Category = Transport, meta = (
-		EditCondition = "Protocol == ELiveLinkOpenTrackIOProtocol::Multicast",
+		EditCondition = "Protocol == ELiveLinkOpenTrackIONetworkProtocol::Multicast",
 		EditConditionHides
 	))
 	uint16 MulticastPort = 55555;
@@ -52,7 +52,7 @@ public:
 	 *
 	 */
 	UPROPERTY(VisibleAnywhere, Category=Transport, meta = (
-		EditCondition = "Protocol == ELiveLinkOpenTrackIOProtocol::Unicast",
+		EditCondition = "Protocol == ELiveLinkOpenTrackIONetworkProtocol::Unicast",
 		EditConditionHides
 		))
 	FString AssignedUnicastEndpoint = TEXT("");
