@@ -54,7 +54,7 @@ void SMediaSourceOverlay::Construct(const FArguments& InArgs, const TSharedRef<F
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.HAlign(HAlign_Fill)
-			.Padding(0.f, 0.f, 0.f, 0.f)
+			.Padding(0.f, 2.f, 0.f, 0.f)
 			[
 				CreateControls()
 			]
@@ -233,8 +233,8 @@ TSharedRef<SWidget> SMediaSourceOverlay::CreateControls()
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Animation.Backward").GetIcon())
-				.ToolTipText(LOCTEXT("Reverse", "Play media in reverse.\n\nNot widely supported by media decoders."))
+				.Image(this, &SMediaSourceOverlay::Reverse_GetBrush)
+				.ToolTipText(this, &SMediaSourceOverlay::Reverse_GetToolTip)
 				.DesiredSizeOverride(FVector2D(20.f))
 			]
 		]
@@ -247,36 +247,14 @@ TSharedRef<SWidget> SMediaSourceOverlay::CreateControls()
 			SNew(SButton)
 			.VAlign(VAlign_Center)
 			.IsEnabled(this, &SMediaSourceOverlay::Play_IsEnabled)
-			.Visibility(this, &SMediaSourceOverlay::Play_GetVisibility)
 			.OnClicked(this, &SMediaSourceOverlay::Play_OnClicked)
 			.ButtonStyle(FMediaViewerStyle::Get(), "MediaButtons")
 			.ContentPadding(2.f)
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Animation.Forward").GetIcon())
-				.ToolTipText(LOCTEXT("Play", "Start media playback"))
-				.DesiredSizeOverride(FVector2D(20.f))
-			]
-		]
-
-		// Pause button.
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.IsEnabled(this, &SMediaSourceOverlay::Pause_IsEnabled)
-			.Visibility(this, &SMediaSourceOverlay::Pause_GetVisibility)
-			.OnClicked(this, &SMediaSourceOverlay::Pause_OnClicked)
-			.ButtonStyle(FMediaViewerStyle::Get(), "MediaButtons")
-			.ContentPadding(2.f)
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Animation.Pause").GetIcon())
-				.ToolTipText(LOCTEXT("Pause", "Pause media playback"))
+				.Image(this, &SMediaSourceOverlay::Play_GetBrush)
+				.ToolTipText(this, &SMediaSourceOverlay::Play_GetToolTip)
 				.DesiredSizeOverride(FVector2D(20.f))
 			]
 		]
@@ -479,12 +457,40 @@ bool SMediaSourceOverlay::Reverse_IsEnabled() const
 {
 	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
-		const float Rate = FMath::Abs(MediaPlayer->GetRate());
-
-		return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(Rate > 0 ? -Rate : -1.f, /* Unthinned */ true);
+		return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(-1.f, /* Unthinned */ true);
 	}
 
 	return false;
+}
+
+const FSlateBrush* SMediaSourceOverlay::Reverse_GetBrush() const
+{
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
+	{
+		const float Rate = FMath::Abs(MediaPlayer->GetRate());
+
+		if (Rate < 0 && !FMath::IsNearlyZero(Rate))
+		{
+			return FAppStyle::Get().GetBrush("Animation.Pause");
+		}
+	}
+
+	return FAppStyle::Get().GetBrush("Animation.Backward");
+}
+
+FText SMediaSourceOverlay::Reverse_GetToolTip() const
+{
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
+	{
+		const float Rate = FMath::Abs(MediaPlayer->GetRate());
+
+		if (Rate < 0 && !FMath::IsNearlyZero(Rate))
+		{
+			return LOCTEXT("Pause", "Pause media playback");
+		}
+	}
+
+	return LOCTEXT("Reverse", "Play media in reverse.\n\nNot widely supported by media decoders.");
 }
 
 FReply SMediaSourceOverlay::Reverse_OnClicked()
@@ -493,7 +499,14 @@ FReply SMediaSourceOverlay::Reverse_OnClicked()
 	{
 		const float Rate = FMath::Abs(MediaPlayer->GetRate());
 
-		MediaPlayer->SetRate(Rate > 0 ? -Rate : -1.f);
+		if (FMath::IsNearlyZero(Rate))
+		{
+			MediaPlayer->SetRate(-1.f);
+		}
+		else
+		{
+			MediaPlayer->Pause();
+		}
 	}
 
 	return FReply::Handled();
@@ -530,64 +543,56 @@ bool SMediaSourceOverlay::Play_IsEnabled() const
 {
 	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
-		return MediaPlayer->IsReady()
-			&& (!MediaPlayer->IsPlaying() || (MediaPlayer->GetRate() != 1.0f));
+		return MediaPlayer->IsReady();
 	}
 
 	return false;
 }
 
-EVisibility SMediaSourceOverlay::Play_GetVisibility() const
+const FSlateBrush* SMediaSourceOverlay::Play_GetBrush() const
 {
 	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
-		return MediaPlayer->IsPlaying() 
-			? EVisibility::Collapsed 
-			: EVisibility::Visible;
+		const float Rate = FMath::Abs(MediaPlayer->GetRate());
+
+		if (Rate > 0 && !FMath::IsNearlyZero(Rate))
+		{
+			return FAppStyle::Get().GetBrush("Animation.Pause");
+		}
 	}
 
-	return EVisibility::Visible;
+	return FAppStyle::Get().GetBrush("Animation.Forward");
+}
+
+FText SMediaSourceOverlay::Play_GetToolTip() const
+{
+	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
+	{
+		const float Rate = FMath::Abs(MediaPlayer->GetRate());
+
+		if (Rate > 0 && !FMath::IsNearlyZero(Rate))
+		{
+			return LOCTEXT("Pause", "Pause media playback");
+		}
+	}
+
+	return LOCTEXT("Play", "Play media forward");
 }
 
 FReply SMediaSourceOverlay::Play_OnClicked()
 {
 	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
 	{
-		MediaPlayer->Play();
-	}
+		const float Rate = FMath::Abs(MediaPlayer->GetRate());
 
-	return FReply::Handled();
-}
-
-bool SMediaSourceOverlay::Pause_IsEnabled() const
-{
-	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
-	{
-		return MediaPlayer->CanPause() && !MediaPlayer->IsPaused();
-	}
-
-	return false;
-}
-
-EVisibility SMediaSourceOverlay::Pause_GetVisibility() const
-{
-	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
-	{
-		const bool bIsVisible = MediaPlayer->CanPause() && !MediaPlayer->IsPaused();
-		
-		return bIsVisible 
-			? EVisibility::Visible 
-			: EVisibility::Collapsed;
-	}
-
-	return EVisibility::Visible;
-}
-
-FReply SMediaSourceOverlay::Pause_OnClicked()
-{
-	if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
-	{
-		MediaPlayer->Pause();
+		if (FMath::IsNearlyZero(Rate))
+		{
+			MediaPlayer->Play();
+		}
+		else
+		{
+			MediaPlayer->Pause();
+		}
 	}
 
 	return FReply::Handled();

@@ -10,6 +10,7 @@
 class IMediaStreamPlayer;
 class UMediaPlayer;
 class UMediaStream;
+struct FSlateBrush;
 
 namespace UE::MediaViewer::Private
 {
@@ -57,18 +58,17 @@ protected:
 	FReply Rewind_OnClicked();
 
 	bool Reverse_IsEnabled() const;
+	const FSlateBrush* Reverse_GetBrush() const;
+	FText Reverse_GetToolTip() const;
 	FReply Reverse_OnClicked();
 
 	bool StepBack_IsEnabled() const;
 	FReply StepBack_OnClicked();
 
 	bool Play_IsEnabled() const;
-	EVisibility Play_GetVisibility() const;
+	const FSlateBrush* Play_GetBrush() const;
+	FText Play_GetToolTip() const;
 	FReply Play_OnClicked();
-
-	bool Pause_IsEnabled() const;
-	EVisibility Pause_GetVisibility() const;
-	FReply Pause_OnClicked();
 
 	bool StepForward_IsEnabled() const;
 	FReply StepForward_OnClicked();
