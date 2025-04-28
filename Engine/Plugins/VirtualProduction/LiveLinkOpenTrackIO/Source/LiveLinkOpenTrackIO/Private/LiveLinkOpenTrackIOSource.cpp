@@ -221,6 +221,10 @@ void FLiveLinkOpenTrackIOSource::ParseEndpointFromSourceSettings()
 	if (TOptional<FIPv4Endpoint> InUniEndpoint = ParseEndpoint(SavedSourceSettings->UnicastEndpoint))
 	{
 		UnicastEndpoint = *InUniEndpoint;
+
+		// Note: The Unicast port number is not used when using multicast, only the address (which is used as an interface address to bind to).
+		UnicastEndpoint.Port = ConnectionSettings.UnicastPort;
+
 		MulticastEndpoint = MakeMulticastAddressFromSourceNumber(ConnectionSettings.SourceNumber, SavedSourceSettings->MulticastPort);
 		ConnectionState = ELiveLinkOpenTrackIOState::EndpointsReady;
 	}
@@ -232,6 +236,9 @@ void FLiveLinkOpenTrackIOSource::InitializeSettings(ULiveLinkSourceSettings* Set
 
 	if (ULiveLinkOpenTrackIOSourceSettings* OpenTrackIOSettings = Cast<ULiveLinkOpenTrackIOSourceSettings>(Settings))
 	{
+		// Cache this for details to properties with the right context.
+		OpenTrackIOSettings->Protocol = ConnectionSettings.Protocol;
+
 		SavedSourceSettings = OpenTrackIOSettings;
 
 		ParseEndpointFromSourceSettings();
@@ -270,7 +277,7 @@ void FLiveLinkOpenTrackIOSource::OnSettingsChanged(ULiveLinkSourceSettings* Sett
 			if (PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkOpenTrackIOSourceSettings, UnicastEndpoint)
 				|| PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkOpenTrackIOSourceSettings, MulticastPort))
 			{
-				/** Start the reset process. */
+				// Start the reset process.
 				ResetSockets();
 			}
 		}
@@ -369,7 +376,7 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 	// Detect if the new OpenTrackIO data changes the Subject Name
 	bool bSubjectNameChanged = false;
 	{
-		const FName SubjectName = Cache->GetSubjectNameFromData(InData);
+		const FName SubjectName = Cache->GetSubjectNameFromData(ConnectionSettings.SubjectName, InData);
 
 		if (Cache->SubjectName != SubjectName)
 		{
@@ -406,6 +413,8 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 
 void FLiveLinkOpenTrackIOSource::CloseSockets()
 {
+	// Stop the receivers
+
 	if (MulticastReceiver)
 	{
 		MulticastReceiver->Stop();
@@ -416,8 +425,21 @@ void FLiveLinkOpenTrackIOSource::CloseSockets()
 		UnicastReceiver->Stop();
 	}
 
+	// Close the sockets
+
+	if (MulticastSocket)
+	{
+		MulticastSocket->Close();
+	}
+	if (UnicastSocket)
+	{
+		UnicastSocket->Close();
+	}
+
 	MulticastReceiver.Reset();
 	UnicastReceiver.Reset();
+
+	// Destroy the sockets
 
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	check(SocketSubsystem);
@@ -436,43 +458,12 @@ void FLiveLinkOpenTrackIOSource::CloseSockets()
 	OpenTrackIOCacheMap.Reset();
 }
 
-bool FLiveLinkOpenTrackIOSource::OpenSockets()
+bool FLiveLinkOpenTrackIOSource::OpenMulticastSocket()
 {
-	if (ConnectionState != ELiveLinkOpenTrackIOState::EndpointsReady)
-	{
-		return false;
-	}
-
 	// Create an IPv4 TCP Socket
 	const uint32 ReceiveBufferSize = 2 * 1024 * 1024;
 
-	UnicastSocket = FUdpSocketBuilder(TEXT("UdpOpenTrackIO_UnicastSocket"))
-		.AsNonBlocking()
-		.BoundToEndpoint(UnicastEndpoint)
-		.WithMulticastLoopback()
-		.WithReceiveBufferSize(ReceiveBufferSize);
-
-	if (UnicastSocket == nullptr)
-	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Failed to create OpenTrackIO socket on %s"), *UnicastEndpoint.ToString());
-		return false;
-	}
-	else
-	{
-		const int32 PortNo = UnicastSocket->GetPortNo();
-		FString IpPortStr = FString::Format(TEXT("{0}:{1}"), {UnicastEndpoint.Address.ToString(), PortNo});
-		UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("OpenTrackIO unicast socket socket bound to '%s'."), *IpPortStr);
-
-		AsyncTask(ENamedThreads::GameThread, [IpPortStr, this]() {
-
-			if (IsValid(SavedSourceSettings))
-			{
-				SavedSourceSettings->AssignedUnicastEndpoint = IpPortStr;
-			}
-		});
-	}
-
-	/** Create a multicast socket.  This */
+	/** Create a multicast socket. */
 	MulticastSocket = FUdpSocketBuilder(TEXT("UdpOpenTrackIO_MulticastSocket"))
 		.AsNonBlocking()
 		.AsReusable()
@@ -482,7 +473,7 @@ bool FLiveLinkOpenTrackIOSource::OpenSockets()
 		 * If multiple bus instances bind the same unicast ip:port combination (allowed as the socket is marked as reusable), then for each packet
 		 * sent to that ip:port combination, only one of the instances (at the discretion of the OS) will receive it. The instance that receives the
 		 * packet may vary over time, seemingly based on the congestion of its socket. This isn't the intended usage.
-		 * 
+		 *
 		 * To allow traffic to be sent directly to unicast for discovery, set the interface and port for the unicast endpoint
 		 * However for legacy reason, keep binding this as well, although it might be unreliable in some cases
 		 */
@@ -495,33 +486,99 @@ bool FLiveLinkOpenTrackIOSource::OpenSockets()
 #endif
 		.WithReceiveBufferSize(ReceiveBufferSize);
 
-
-	if (MulticastSocket != nullptr)
-	{
-		UE::LiveLinkOpenTrackIO::Private::JoinedToGroup(UnicastEndpoint, MulticastEndpoint, MulticastSocket);
-	}
-	else
+	if (!MulticastSocket)
 	{
 		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("StartTransport failed to create multicast socket on %s, joined to %s"), *UnicastEndpoint.ToString(), *MulticastEndpoint.ToString());
 		return false;
 	}
 
-	/** Create receivers for sockets above */
+	UE::LiveLinkOpenTrackIO::Private::JoinedToGroup(UnicastEndpoint, MulticastEndpoint, MulticastSocket);
+
+	// Create receiver for socket above
+
 	const FTimespan ThreadWaitTime = FTimespan::FromMilliseconds(100);
-	if (MulticastSocket != nullptr)
+
+	MulticastReceiver = MakeUnique<FUdpSocketReceiver>(MulticastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_MulticastReceiver"));
+	MulticastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
+	MulticastReceiver->SetMaxReadBufferSize(2048);
+	MulticastReceiver->Start();
+
+	return true;
+}
+
+bool FLiveLinkOpenTrackIOSource::OpenUnicastSocket()
+{
+	// Create an IPv4 TCP Socket
+	const uint32 ReceiveBufferSize = 2 * 1024 * 1024;
+
+	UnicastSocket = FUdpSocketBuilder(TEXT("UdpOpenTrackIO_UnicastSocket"))
+		.AsNonBlocking()
+		.BoundToEndpoint(UnicastEndpoint)
+		.WithMulticastLoopback()
+		.WithReceiveBufferSize(ReceiveBufferSize);
+
+	if (!UnicastSocket)
 	{
-		MulticastReceiver = MakeUnique<FUdpSocketReceiver>(MulticastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_MulticastReceiver"));
-		MulticastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
-		MulticastReceiver->SetMaxReadBufferSize(2048);
-		MulticastReceiver->Start();
+		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Failed to create OpenTrackIO socket on %s"), *UnicastEndpoint.ToString());
+		return false;
 	}
 
-	if (UnicastSocket)
+	const int32 PortNo = UnicastSocket->GetPortNo();
+	FString IpPortStr = FString::Format(TEXT("{0}:{1}"), { UnicastEndpoint.Address.ToString(), PortNo });
+	UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("OpenTrackIO unicast socket socket bound to '%s'."), *IpPortStr);
+
+	AsyncTask(ENamedThreads::GameThread, [IpPortStr, this]() {
+
+		if (IsValid(SavedSourceSettings))
+		{
+			SavedSourceSettings->AssignedUnicastEndpoint = IpPortStr;
+		}
+		});
+
+	// Create receiver for socket above
+
+	const FTimespan ThreadWaitTime = FTimespan::FromMilliseconds(100);
+
+	UnicastReceiver = MakeUnique<FUdpSocketReceiver>(UnicastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_UnicastReceiver"));
+	UnicastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
+	UnicastReceiver->SetMaxReadBufferSize(2048);
+	UnicastReceiver->Start();
+
+	return true;
+}
+
+
+bool FLiveLinkOpenTrackIOSource::OpenSockets()
+{
+	if (ConnectionState != ELiveLinkOpenTrackIOState::EndpointsReady)
 	{
-		UnicastReceiver = MakeUnique<FUdpSocketReceiver>(UnicastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_UnicastReceiver"));
-		UnicastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
-		UnicastReceiver->SetMaxReadBufferSize(2048);
-		UnicastReceiver->Start();
+		return false;
+	}
+
+	switch (ConnectionSettings.Protocol)
+	{
+	case ELiveLinkOpenTrackIOProtocol::Unicast:
+	{
+		if (!OpenUnicastSocket())
+		{
+			return false;
+		}
+
+		break;
+	}
+	case ELiveLinkOpenTrackIOProtocol::Multicast:
+	{
+		if (!OpenMulticastSocket())
+		{
+			return false;
+		}
+
+		break;
+	}
+	default:
+	{
+		return false;
+	}
 	}
 
 	ConnectionState = ELiveLinkOpenTrackIOState::Receiving;

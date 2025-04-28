@@ -3,6 +3,9 @@
 #pragma once
 
 #include "LiveLinkSourceSettings.h"
+
+#include "LiveLinkOpenTrackIOConnectionSettings.h"
+
 #include "LiveLinkOpenTrackIOSourceSettings.generated.h"
 
 UCLASS()
@@ -11,12 +14,20 @@ class LIVELINKOPENTRACKIO_API ULiveLinkOpenTrackIOSourceSettings : public ULiveL
 	GENERATED_BODY()
 
 public:
+
+	/** Protocol being used for the connection. */
+	UPROPERTY()
+	ELiveLinkOpenTrackIOProtocol Protocol = ELiveLinkOpenTrackIOProtocol::Multicast;
+
 	/**
 	 * The Multicast port to receive packets on.
 	 *
 	 * The default value 55555 per OpenTrackIO specifications.
 	 */
-	UPROPERTY(EditAnywhere, Category=Transport)
+	UPROPERTY(EditAnywhere, Category = Transport, meta = (
+		EditCondition = "Protocol == ELiveLinkOpenTrackIOProtocol::Multicast",
+		EditConditionHides
+	))
 	uint16 MulticastPort = 55555;
 
 	/**
@@ -40,6 +51,9 @@ public:
 	 * If no receiver is setup then this value will be an empty string. 
 	 *
 	 */
-	UPROPERTY(VisibleAnywhere, Category=Transport, meta = (DisplayName = "Assigned Endpoint") )
+	UPROPERTY(VisibleAnywhere, Category=Transport, meta = (
+		EditCondition = "Protocol == ELiveLinkOpenTrackIOProtocol::Unicast",
+		EditConditionHides
+		))
 	FString AssignedUnicastEndpoint = TEXT("");
 };

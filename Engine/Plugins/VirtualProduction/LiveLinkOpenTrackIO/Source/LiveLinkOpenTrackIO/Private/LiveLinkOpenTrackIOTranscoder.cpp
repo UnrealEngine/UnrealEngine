@@ -3,6 +3,7 @@
 #include "LiveLinkOpenTrackIOTranscoder.h"
 
 #include "LiveLinkLensTypes.h"
+#include "LiveLinkOpenTrackIOConnectionSettings.h"
 #include "LiveLinkOpenTrackIOConversions.h"
 #include "Misc/App.h"
 #include "Misc/QualifiedFrameTime.h"
@@ -30,18 +31,35 @@ bool FLiveLinkOpenTrackIOCache::IsPacketInSequence(uint16 SequenceNumber, const 
 	return true;
 }
 
-FName FLiveLinkOpenTrackIOCache::GetSubjectNameFromData(const FLiveLinkOpenTrackIOData& InData)
+FName FLiveLinkOpenTrackIOCache::GetSubjectNameFromData(const FString& InSubjectName, const FLiveLinkOpenTrackIOData& InData)
 {	
-	if (StaticCamera.IsSet())
+	// If no InSubjectName hint is provided, fallback names will be automatically generated based on the data.
+
+	if (!InSubjectName.IsEmpty() && (InSubjectName != FLiveLinkOpenTrackIOConnectionSettings::AutoSubjectName))
 	{
-		return UE::OpenTrackIO::ConvertTypeToFName(StaticCamera.GetValue(), FString::FromInt(InData.SourceNumber));
+		return FName(InSubjectName);
 	}
 
-	constexpr int32 NumCharsToTake = 6;
-	const int32 SourceIdLen = InData.SourceId.Len();
-	const FString SourceIdTail = InData.SourceId.Right(FMath::Min(NumCharsToTake, SourceIdLen));
+	// First fallback: Static camera
+	if (StaticCamera.IsSet())
+	{
+		const FString Postfix = FString::Printf(TEXT("%03lld"), InData.SourceNumber);
+		return UE::OpenTrackIO::ConvertTypeToFName(StaticCamera.GetValue(), Postfix);
+	}
 
-	return FName(FString::Printf(TEXT("OTrIO_%s_%03u"), *SourceIdTail, InData.SourceNumber));
+	// Next fallback: Static lens
+	if (StaticLens.IsSet())
+	{
+		const FString Postfix = FString::Printf(TEXT("%03lld"), InData.SourceNumber);
+		return UE::OpenTrackIO::ConvertTypeToFName(StaticLens.GetValue(), Postfix);
+	}
+
+	// Last fallback: Use the SourceId and Source Number of this OTrIO stream.
+
+	constexpr int32 NumLastSourceIdCharsToTake = 6;
+	const FString LastOfSourceId = InData.SourceId.Right(FMath::Min(NumLastSourceIdCharsToTake, InData.SourceId.Len()));
+
+	return FName(FString::Printf(TEXT("OTrIO_%s_%03lld"), *LastOfSourceId, InData.SourceNumber));
 }
 
 FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveLinkOpenTrackIOData& Data)

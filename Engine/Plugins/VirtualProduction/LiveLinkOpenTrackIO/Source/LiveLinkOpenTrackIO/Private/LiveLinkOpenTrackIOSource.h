@@ -91,6 +91,12 @@ private:
 	/** Create listening sockets for OpenTrack channels. Returns true if socket handles were successfully opened and receivers started. */
 	bool OpenSockets();
 
+	/** Create Multicast socket (called by OpenSockets) */
+	bool OpenMulticastSocket();
+
+	/** Create Uniicast socket (called by OpenSockets) */
+	bool OpenUnicastSocket();
+
 	/** Close any open sockets. */
 	void CloseSockets();
 

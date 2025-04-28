@@ -44,7 +44,7 @@ struct FLiveLinkOpenTrackIOCache
 	}
 	
 	/** Constructs a subject name from the given data. */
-	FName GetSubjectNameFromData(const FLiveLinkOpenTrackIOData& Data);
+	FName GetSubjectNameFromData(const FString& Prefix, const FLiveLinkOpenTrackIOData& Data);
 	
 	/** Create Live Link static data from the OpenTrackIO data */
 	FLiveLinkStaticDataStruct MakeStaticData(const FLiveLinkOpenTrackIOData& StaticData);

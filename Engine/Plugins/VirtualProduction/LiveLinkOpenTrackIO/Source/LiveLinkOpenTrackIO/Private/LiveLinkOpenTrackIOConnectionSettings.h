@@ -5,12 +5,50 @@
 
 #include "LiveLinkOpenTrackIOConnectionSettings.generated.h"
 
+
+// Pick between Multicast or Unicast for this connection
+UENUM(BlueprintType)
+enum class ELiveLinkOpenTrackIOProtocol : uint8
+{
+	Multicast UMETA(DisplayName = "Multicast"),
+	Unicast   UMETA(DisplayName = "Unicast")
+};
+
+
 USTRUCT()
 struct LIVELINKOPENTRACKIO_API FLiveLinkOpenTrackIOConnectionSettings
 {
 	GENERATED_BODY()
 
-	/** The Source Number is a user-configurable 8-bit value that determines the multicast IP address for a specific Source from a Producer. */
-	UPROPERTY(EditAnywhere, meta = (ClampMin = "1", ClampMax = "200", UIMin = "1", UIMax = "200"), Category = "Settings")
+	/** Using this is equivalent to leaving the SubjectName empty. */
+	static constexpr TCHAR AutoSubjectName[] = TEXT("Auto");
+
+	/** If empty or "Auto", one will be automatically generated. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString SubjectName = AutoSubjectName;
+
+	/** Protocol selection: Multicast (default) or Unicast. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	ELiveLinkOpenTrackIOProtocol Protocol = ELiveLinkOpenTrackIOProtocol::Multicast;
+
+	/**
+	 * The Source Number will be used as the last octet of the multicast address 235.135.1.[SourceNumber], per the opentrackio.org spec.
+	 * Use values in the range [1,200].
+	 */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (
+		EditCondition = "Protocol == ELiveLinkOpenTrackIOProtocol::Multicast",
+		EditConditionHides,
+		ClampMin = "1", ClampMax = "200",
+		UIMin = "1", UIMax = "200"
+		))
 	uint8 SourceNumber = 1;
+
+	/** Unicast port number. 0 will self assign, so it is suggested to pick a port that can be used in your system. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (
+		EditCondition = "Protocol == ELiveLinkOpenTrackIOProtocol::Unicast",
+		EditConditionHides,
+		ClampMin = "1", ClampMax = "65535",
+		UIMin = "1", UIMax = "65535"
+		))
+	uint16 UnicastPort = 0;
 };
