@@ -602,6 +602,11 @@ void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHuman
 	const EMetaHumanCharacterEyesIrisPattern LeftIrisPattern = static_cast<EMetaHumanCharacterEyesIrisPattern>(StaticEnum<EMetaHumanCharacterEyesIrisPattern>()->GetValueByNameString(LeftIrisPatternName));
 	const EMetaHumanCharacterEyesIrisPattern RightIrisPattern = static_cast<EMetaHumanCharacterEyesIrisPattern>(StaticEnum<EMetaHumanCharacterEyesIrisPattern>()->GetValueByNameString(RightIrisPatternName));
 
+	auto GetCorneaSize = [](float IrisSize)
+	{
+		return FMath::Lerp(0.145f, 0.185f, IrisSize);
+	};
+
 	// Mapping Cloud MetaHuman material properties to new VFI material parameters
 	const FMetaHumanCharacterEyesSettings EyeSettings =
 	{
@@ -622,13 +627,14 @@ void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHuman
 
 			.Cornea =
 			{
-				.Size = LeftEye.Iris.Size,
+				.Size = GetCorneaSize(LeftEye.Iris.Size),
 				.LimbusColor = FLinearColor{ LeftEye.Iris.LimbusDarkAmount, LeftEye.Iris.LimbusDarkAmount, LeftEye.Iris.LimbusDarkAmount },
 			},
 
 			.Sclera =
 			{
 				.Rotation = LeftEye.Sclera.Rotation,
+				.bUseCustomTint = true,
 				.Tint = LeftEye.Sclera.Tint,
 				.VascularityIntensity = LeftEye.Sclera.Vascularity,
 			}
@@ -650,13 +656,14 @@ void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHuman
 
 			.Cornea =
 			{
-				.Size = RightEye.Iris.Size,
+				.Size = GetCorneaSize(RightEye.Iris.Size),
 				.LimbusColor = FLinearColor{ RightEye.Iris.LimbusDarkAmount, RightEye.Iris.LimbusDarkAmount, RightEye.Iris.LimbusDarkAmount },
 			},
 
 			.Sclera =
 			{
 				.Rotation = RightEye.Sclera.Rotation,
+				.bUseCustomTint = true,
 				.Tint = RightEye.Sclera.Tint,
 				.VascularityIntensity = RightEye.Sclera.Vascularity,
 			}
