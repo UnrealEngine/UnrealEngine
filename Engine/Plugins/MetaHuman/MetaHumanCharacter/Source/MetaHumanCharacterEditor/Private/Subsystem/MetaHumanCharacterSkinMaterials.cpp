@@ -11,6 +11,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/Package.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/CoreMiscDefines.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
@@ -199,6 +200,75 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadMate
 	}
 
 	return FaceMaterialSet;
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplySkinParameterOverrides(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMID, const FMetaHumanCharacterSkinProperties& InSkinProperties)
+{
+	UDataTable* OverridesDataTable = LoadObject<UDataTable>(nullptr, TEXT("/Script/Engine.DataTable'/" UE_PLUGIN_NAME "/Materials/DT_SkinMaterialParameterOverrides.DT_SkinMaterialParameterOverrides'"));
+	check(OverridesDataTable);
+
+	const FString ContextString = TEXT("FMetaHumanCharacterSkinMaterials::ApplySkinParameterOverrides");
+
+	// List of all parameter names to reset the values of the skin materials
+	static TSet<FName> AllParameterNames;
+
+	if (AllParameterNames.IsEmpty())
+	{
+		TArray<FMetaHumanCharacterSkinMaterialOverrideRow*> Rows;
+		OverridesDataTable->GetAllRows(ContextString, Rows);
+
+		for (const FMetaHumanCharacterSkinMaterialOverrideRow* Row : Rows)
+		{
+			for (const TPair<FName, float>& ParameterPair : Row->ScalarParameterValues)
+			{
+				AllParameterNames.Add(ParameterPair.Key);
+			}
+		}
+	}
+
+	auto ResetParameterValues = [](UMaterialInstanceDynamic* SkinMaterial)
+	{
+		for (FName ParameterName : AllParameterNames)
+		{
+			float Value = 0.0f;
+			if (SkinMaterial->Parent->GetScalarParameterValue(ParameterName, Value))
+			{
+				SkinMaterial->SetScalarParameterValue(ParameterName, Value);
+			}
+		}
+	};
+
+	// Restore the material parameter values from the defaults defined in the parents
+	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[&ResetParameterValues](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* SkinMaterial)
+		{
+			ResetParameterValues(SkinMaterial);
+		}
+	);
+
+	ResetParameterValues(InBodyMID);
+
+	// Apply the overrides if found in the table
+	const FName FaceTextureId{ FString::FromInt(InSkinProperties.FaceTextureIndex) };	
+	if (const FMetaHumanCharacterSkinMaterialOverrideRow* Overrides = OverridesDataTable->FindRow<FMetaHumanCharacterSkinMaterialOverrideRow>(FaceTextureId, ContextString))
+	{
+		auto ApplyScalarParameterOverrides = [](UMaterialInstanceDynamic* SkinMaterial, const TMap<FName, float>& ScalarOverrides)
+		{
+			for (const TPair<FName, float>& ParameterPair : ScalarOverrides)
+			{
+				SkinMaterial->SetScalarParameterValue(ParameterPair.Key, ParameterPair.Value);
+			}
+		};
+
+		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+			[Overrides, &ApplyScalarParameterOverrides](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* SkinMaterial)
+			{
+				ApplyScalarParameterOverrides(SkinMaterial, Overrides->ScalarParameterValues);
+			}
+		);
+
+		ApplyScalarParameterOverrides(InBodyMID, Overrides->ScalarParameterValues);
+	}
 }
 
 void FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings)

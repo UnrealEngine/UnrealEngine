@@ -4,6 +4,7 @@
 #include "Misc/EnumRange.h"
 #include "Misc/NotNull.h"
 #include "MetaHumanCharacter.h"
+#include "Engine/DataTable.h"
 
 #include "MetaHumanCharacterSkinMaterials.generated.h"
 
@@ -47,6 +48,15 @@ enum class EMetaHumanCharacterFrecklesParameter : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterFrecklesParameter, EMetaHumanCharacterFrecklesParameter::Count);
 
+USTRUCT()
+struct FMetaHumanCharacterSkinMaterialOverrideRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Scalar Parameters")
+	TMap<FName, float> ScalarParameterValues;
+};
+
 
 struct FMetaHumanCharacterSkinMaterials
 {
@@ -85,6 +95,10 @@ struct FMetaHumanCharacterSkinMaterials
 	METAHUMANCHARACTEREDITOR_API static FMetaHumanCharacterFaceMaterialSet GetHeadMaterialsFromMesh(TNotNull<class USkeletalMesh*> InFaceMesh);
 
 	static void ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+	/**
+	 * Apply skin material parameter overrides based on the face texture index for better visuals
+	 */
+	static void ApplySkinParameterOverrides(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMID, const FMetaHumanCharacterSkinProperties& InSkinProperties);
 
 	/**
 	 * Update the preview material parameter value of the given accent region.

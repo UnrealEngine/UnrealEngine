@@ -2752,6 +2752,8 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 
 	// Set the texture override parameter in face and body materials based on the skin settings
 	FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
+	// Apply the skin material parameter overrides based on the face texture id
+	FMetaHumanCharacterSkinMaterials::ApplySkinParameterOverrides(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings.Skin);
 
 	InCharacterData->SkinSettings = InSkinSettings;
 }
