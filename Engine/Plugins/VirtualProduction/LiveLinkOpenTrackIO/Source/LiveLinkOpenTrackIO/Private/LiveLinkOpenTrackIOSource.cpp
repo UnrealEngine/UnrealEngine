@@ -121,13 +121,8 @@ FLiveLinkOpenTrackIOSource::FLiveLinkOpenTrackIOSource(FLiveLinkOpenTrackIOConne
 	: ConnectionSettings(MoveTemp(InConnectionSettings))
 {
 	SourceType = LOCTEXT("SourceType_OpenTrackIO", "OpenTrack I/O");
-
-	SourceMachineName = FText::Format(
-		LOCTEXT("SourceNumber", "Source # {0}"),
-		ConnectionSettings.SourceNumber
-	);
-
 	SourceStatus = LOCTEXT("Startup", "Waiting for startup...");
+
 	DeferredStartDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveLinkOpenTrackIOSource::Start);
 }
 
@@ -317,8 +312,19 @@ bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 
 		TArrayView<uint8> MessageData(Message.Data->GetData(), Message.Data->Num());
 		TOptional<FOpenTrackIOHeaderWithData> ParsedData = UE::OpenTrackIO::Private::ParseOpenTrackIOPacket(MessageData);
+
 		if (ParsedData)
 		{
+			// Update Source Machine so the user can identify the sending machine.
+			if (LastSender_RunnableThread != Message.Sender)
+			{
+				LastSender_RunnableThread = Message.Sender;
+
+				AsyncTask(ENamedThreads::GameThread, [this, Sender = Message.Sender]() {
+						SourceMachineName = Sender.ToText();
+					});
+			}
+
 			bProcessedData = true;
 			OpenTrackIOPacketCount++;
 

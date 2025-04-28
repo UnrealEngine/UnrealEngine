@@ -198,4 +198,7 @@ private:
 
 	/** Counter to track the number of inbound OpenTrackIO packets received. */
 	std::atomic<uint64> OpenTrackIOPacketCount = 0;
+
+	/** Cached sender ip address, used to update the UI */
+	FIPv4Endpoint LastSender_RunnableThread;
 };
