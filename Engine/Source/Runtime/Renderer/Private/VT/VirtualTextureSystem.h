@@ -34,8 +34,6 @@ struct FGatherRequestsParameters;
 struct FPageUpdateBuffer;
 class ISceneRenderer;
 
-extern uint32 GetTypeHash(const FAllocatedVTDescription& Description);
-
 struct FVirtualTextureUpdateSettings
 {
 	FVirtualTextureUpdateSettings();
