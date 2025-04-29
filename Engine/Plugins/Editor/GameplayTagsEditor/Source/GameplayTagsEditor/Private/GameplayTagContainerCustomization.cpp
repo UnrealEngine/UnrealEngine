@@ -2,14 +2,16 @@
 
 #include "GameplayTagContainerCustomization.h"
 #include "DetailWidgetRow.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "GameplayTagsEditorModule.h"
 #include "GameplayTagsManager.h"
-#include "Widgets/Input/SHyperlink.h"
 #include "SGameplayTagContainerCombo.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ScopedTransaction.h"
 #include "GameplayTagEditorUtilities.h"
+#include "IDetailChildrenBuilder.h"
 #include "SGameplayTagPicker.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 
 #define LOCTEXT_NAMESPACE "GameplayTagContainerCustomization"
 
@@ -25,17 +27,48 @@ TSharedRef<IPropertyTypeCustomization> FGameplayTagContainerCustomizationPublic:
 }
 
 FGameplayTagContainerCustomization::FGameplayTagContainerCustomization()
+	: CreatorBP(nullptr)
 {
 }
 
 void FGameplayTagContainerCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
 	StructPropertyHandle = InStructPropertyHandle;
+	FString CurrentValue;
+	StructPropertyHandle->GetValueAsFormattedString(CurrentValue);
+
+	if (StructPropertyHandle->HasMetaData("Categories"))
+	{
+		TArray<FString> CategoriesStringList;
+		const FString CategoriesString = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(StructPropertyHandle);
+
+		if (CategoriesString.ParseIntoArray(CategoriesStringList, TEXT(","), true) > 0)
+		{
+			UGameplayTagsManager::Get().RequestGameplayTagContainer(CategoriesStringList, MetaDataCategories);
+		}
+	}
+	
+	FGameplayTagContainer CurrentTagContainer;
+	CurrentTagContainer.FromExportString(CurrentValue);
+	bool bHasValidCategories = CurrentTagContainer.HasAll(MetaDataCategories);
 
 	HeaderRow
 		.NameContent()
 		[
-			StructPropertyHandle->CreatePropertyNameWidget()
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(FMargin(0,2,0,1))
+			.AutoWidth()
+			[
+				SNew(SImage)
+				.Visibility(bHasValidCategories ? EVisibility::Collapsed : EVisibility::Visible)
+				.Image(FAppStyle::GetBrush("Icons.WarningWithColor"))
+				.ToolTipText(FText::FromString("Current tag values do not match the Gameplay Tag Roots filter."))
+			]
+			+ SHorizontalBox::Slot()
+			[
+				StructPropertyHandle->CreatePropertyNameWidget()
+			]
 		]
 		.ValueContent()
 		.VAlign(VAlign_Center)
@@ -50,6 +83,69 @@ void FGameplayTagContainerCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 	.PasteAction(FUIAction(
 	FExecuteAction::CreateSP(this, &FGameplayTagContainerCustomization::OnPasteTag),
 		FCanExecuteAction::CreateSP(this, &FGameplayTagContainerCustomization::CanPasteTag)));
+}
+
+void FGameplayTagContainerCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& ChildBuilder,
+	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	if (StructPropertyHandle->GetProperty()->IsNative())
+	{
+		return;
+	}
+
+	if (const UBlueprintGeneratedClass* GeneratedClass = Cast<UBlueprintGeneratedClass>(StructPropertyHandle->GetOuterBaseClass()))
+	{
+		CreatorBP = Cast<UBlueprint>(GeneratedClass->ClassGeneratedBy);
+		if (!FBlueprintEditorUtils::IsVariableCreatedByBlueprint(CreatorBP.Get(), StructPropertyHandle->GetProperty()))
+		{
+			return;
+		}
+	}
+
+	ChildBuilder.AddCustomRow(LOCTEXT("Gameplay Tag Roots", "Categories"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(FText::FromString("Gameplay Tag Roots"))
+					.ToolTipText(FText::FromString("Selects the allowed root tags this variable can inherit from"))
+					.Font(StructCustomizationUtils.GetRegularFont())
+			]
+			.ValueContent()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SGameplayTagContainerCombo)
+					.TagContainer(this, &FGameplayTagContainerCustomization::GetMetaDataCategories)
+					.ToolTipText(FText::FromString("Selects the allowed root tags this variable can inherit from"))
+					.OnTagContainerChanged_Lambda([this](const FGameplayTagContainer& NewTagContainer)
+					{
+						MetaDataCategories = NewTagContainer;
+					})
+					.OnTagCleared(this, &FGameplayTagContainerCustomization::OnTagCleared)
+					.OnTagContainerComboClosed(this, &FGameplayTagContainerCustomization::OnGameplayTagContainerComboClosed)
+					
+			];
+}
+
+void FGameplayTagContainerCustomization::OnGameplayTagContainerComboClosed(const FGameplayTagContainer& NewTagContainer)
+{
+	MetaDataCategories = NewTagContainer;
+	if (!MetaDataCategories.IsEmpty())
+	{
+		FString CurrentTag;
+		FString ContainerString = MetaDataCategories.ToStringSimple();
+		ContainerString.ReplaceInline(TEXT(" "), TEXT(""));
+		StructPropertyHandle->GetProperty()->SetMetaData(TEXT("Categories"), *ContainerString);
+		FBlueprintEditorUtils::SetBlueprintVariableMetaData(CreatorBP.Get(), StructPropertyHandle->GetProperty()->GetFName(), StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"), ContainerString);
+	}
+	else
+	{
+		FBlueprintEditorUtils::RemoveBlueprintVariableMetaData(CreatorBP.Get(), StructPropertyHandle->GetProperty()->GetFName(), StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"));
+	}
+}
+
+void FGameplayTagContainerCustomization::OnTagCleared()
+{
+	OnGameplayTagContainerComboClosed(MetaDataCategories);
 }
 
 void FGameplayTagContainerCustomization::OnPasteTag() const

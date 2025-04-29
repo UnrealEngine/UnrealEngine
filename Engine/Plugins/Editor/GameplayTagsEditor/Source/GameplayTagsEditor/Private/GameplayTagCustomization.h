@@ -21,17 +21,27 @@ public:
 
 	/** Overridden to show an edit button to launch the gameplay tag editor */
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	
+
 	/** Overridden to do nothing */
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override {}
+	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 private:
-
+	
 	/** Cached property handle */
 	TSharedPtr<IPropertyHandle> StructPropertyHandle;
 
+	FGameplayTagContainer GetMetaDataCategories() const
+	{
+			return MetaDataCategories;
+	}
+
+	void OnGameplayTagContainerComboClosed(const FGameplayTagContainer& NewTagContainer);
+	void OnTagCleared();
+
 	/** Edited Tag */
 	FGameplayTag Tag;
+	FGameplayTagContainer MetaDataCategories;
+	TWeakObjectPtr<UBlueprint> CreatorBP;
 };
 
 /** Customization for FGameplayTagCreationWidgetHelper showing an add tag button */

@@ -40,6 +40,8 @@ void SGameplayTagContainerCombo::Construct(const FArguments& InArgs)
 	Filter = InArgs._Filter;
 	SettingsName = InArgs._SettingsName;
 	bIsReadOnly = InArgs._ReadOnly;
+	OnTagCleared = InArgs._OnTagCleared;
+	OnTagContainerComboClosed = InArgs._OnTagContainerComboClosed;
 	OnTagContainerChanged = InArgs._OnTagContainerChanged;
 	PropertyHandle = InArgs._PropertyHandle;
 
@@ -193,6 +195,10 @@ void SGameplayTagContainerCombo::OnMenuOpenChanged(const bool bOpen)
 			TagToHilight = TagsToEdit[0]->Tag;
 		}
 		TagPicker->RequestScrollToView(TagToHilight);
+	}
+	else
+	{
+		OnTagContainerComboClosed.ExecuteIfBound(CachedTagContainers[0]);
 	}
 	// Reset tag to hilight
 	TagToHilight = FGameplayTag();
@@ -536,6 +542,7 @@ FReply SGameplayTagContainerCombo::OnClearTagClicked(const FGameplayTag TagToCle
 	}
 
 	RefreshTagContainers();
+	OnTagCleared.ExecuteIfBound();
 
 	return FReply::Handled();
 }

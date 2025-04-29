@@ -26,6 +26,8 @@ class SGameplayTagContainerCombo : public SCompoundWidget
 	
 public:
 
+	DECLARE_DELEGATE(FOnTagCleared)
+	DECLARE_DELEGATE_OneParam(FOnTagContainerComboClosed, const FGameplayTagContainer& /*TagContainer*/)
 	DECLARE_DELEGATE_OneParam(FOnTagContainerChanged, const FGameplayTagContainer& /*TagContainer*/)
 
 	SLATE_BEGIN_ARGS(SGameplayTagContainerCombo)
@@ -57,6 +59,12 @@ public:
 
 		// Callback for when button body is pressed with RMB
 		SLATE_EVENT(SGameplayTagChip::FOnMenu, OnMenu)
+
+		// Called when the tag container combo selection is closed
+		SLATE_EVENT(FOnTagCleared, OnTagCleared)
+
+		// Called when the tag container combo selection is closed
+		SLATE_EVENT(FOnTagContainerComboClosed, OnTagContainerComboClosed)
 
 		// Called when a tag container changes
 		SLATE_EVENT(FOnTagContainerChanged, OnTagContainerChanged)
@@ -111,6 +119,8 @@ private:
 	FString Filter;
 	FString SettingsName;
 	bool bIsReadOnly = false;
+	FOnTagCleared OnTagCleared;
+	FOnTagContainerComboClosed OnTagContainerComboClosed;
 	FOnTagContainerChanged OnTagContainerChanged;
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	TSharedPtr<SMenuAnchor> MenuAnchor;
