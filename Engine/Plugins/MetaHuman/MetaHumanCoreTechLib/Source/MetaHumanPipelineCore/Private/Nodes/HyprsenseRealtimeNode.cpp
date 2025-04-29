@@ -1163,7 +1163,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperR"] = 1;
 
 			AnimOut.AnimationQuality = EFrameAnimationQuality::PostFiltered;
-			check(AnimOut.AnimationData.Num() == 263);
+			check(AnimOut.AnimationData.Num() == 251);
 
 			// An arbitrary indicator of subject being too far away is if head occupies <10% of image
 			const double AnchorDist = FVector2D::Distance(AnchorPt1, AnchorPt2);
