@@ -16,7 +16,7 @@ namespace uba
 	
 	static constexpr u32 SystemNetworkVersion = 1339;
 	static constexpr u32 StorageNetworkVersion = 4;
-	static constexpr u32 SessionNetworkVersion = 45;
+	static constexpr u32 SessionNetworkVersion = 46;
 	static constexpr u32 CacheNetworkVersion = 5;
 	static constexpr u32 CacheBucketVersion = 3;
 
@@ -38,6 +38,7 @@ namespace uba
 		UBA_STORAGE_MESSAGE(Connect) \
 		UBA_STORAGE_MESSAGE(ProxyFetchBegin) \
 		UBA_STORAGE_MESSAGE(ProxyFetchEnd) \
+		UBA_STORAGE_MESSAGE(ReportBadProxy) \
 
 	#define UBA_SESSION_MESSAGES \
 		UBA_SESSION_MESSAGE(Connect) \

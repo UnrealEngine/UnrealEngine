@@ -169,8 +169,12 @@ namespace uba
 				Sleep(1);
 			}
 
-			if (!m_disconnectCallbackCalled.IsSet(60000)) // This should never time out!
-				m_server.m_logger.Warning(TC("This should never happen!! Unknown consequences"));
+			if (!m_disconnectCallbackCalled.IsSet(30*1000)) // This should never time out!
+			{
+				m_server.m_logger.Warning(TC("Disconnect callback event timed out. This should never happen!!"));
+				PrintAllCallstacks(m_server.m_logger);
+			}
+
 			return true;
 		}
 

@@ -312,6 +312,74 @@ namespace uba
 		return true;
 	}
 
+	bool StorageServer::GetProxy(BinaryWriter& writer, u32 clientId)
+	{
+		SCOPED_READ_LOCK(m_connectionInfoLock, lock);
+		auto findIt = m_connectionInfo.find(clientId);
+		UBA_ASSERT(findIt != m_connectionInfo.end());
+		Info& info = findIt->second;
+		lock.Leave();
+
+		if (info.zone.empty())
+			return false;
+
+		// Zone logic is a bit special to be able to handle AWS setups.
+		// AWS has zones named a,b,c etc in the end. us-east-1a, us-east-1b etc.
+		// If host is also in AWS, then we want different proxies per zone but if host is not in AWS, we want one proxy for all zones in a region
+
+		StringBuffer<256> proxyName;
+
+		if (!m_zone.empty() && info.zone.size() == m_zone.size() && Equals(m_zone.c_str(), info.zone.c_str(), u64(m_zone.size() - 1)))
+		{
+			// Host is inside AWS and same region.... if aws availability zone is different than host, then we use proxy
+			if (m_zone != info.zone)
+				proxyName.Append(info.zone.c_str());
+		}
+		else if (m_zone != info.zone)
+		{
+			// We remove last character from zone to make sure all AWS availability zones in the same region use same proxy if host zone is outside AWS
+			proxyName.Append(info.zone.c_str(), info.zone.size() - 1);
+		}
+
+		if (proxyName.IsEmpty())
+			return false;
+
+		writer.WriteU16(u16(~0));
+		writer.Write7BitEncoded(0);
+		writer.WriteByte(1 << 2);
+
+		auto proxyKey = ToStringKeyNoCheck(proxyName.data, proxyName.count);
+		SCOPED_WRITE_LOCK(m_proxiesLock, proxiesLock);
+		ProxyEntry& proxy = m_proxies[proxyKey];
+		if (proxy.clientId == ~0u)
+		{
+			proxy.clientId = clientId;
+			proxy.host = info.internalAddress;
+			proxy.port = info.proxyPort;
+			proxy.zone = proxyName.data;
+
+			m_logger.Detail(TC("%s:%u (client %u) is assigned as proxy for zone %s"), proxy.host.c_str(), proxy.port, clientId, proxy.zone.c_str());
+
+			writer.WriteBool(true);
+			writer.WriteU16(info.proxyPort);
+			if (m_trace)
+				m_trace->ProxyCreated(proxy.clientId, proxyName.data);
+		}
+		else
+		{
+			const tchar* proxyHost = proxy.host.c_str();
+			if (clientId == proxy.clientId)
+				proxyHost = TC("inprocess");
+
+			writer.WriteBool(false);
+			writer.WriteString(proxyHost);
+			writer.WriteU16(proxy.port);
+			if (m_trace)
+				m_trace->ProxyUsed(clientId, proxyName.data);
+		}
+		return true;
+	}
+
 	bool StorageServer::HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
 	{
 		ActiveStore* firstStore = nullptr;
@@ -362,70 +430,8 @@ namespace uba
 				if (wantsProxy) // Wants proxy
 				{
 					todoRemoveMe = 1;
-					SCOPED_READ_LOCK(m_connectionInfoLock, lock);
-					auto findIt = m_connectionInfo.find(connectionInfo.GetId());
-					UBA_ASSERT(findIt != m_connectionInfo.end());
-					Info& info = findIt->second;
-					lock.Leave();
-
-					if (!info.zone.empty())
-					{
-						// Zone logic is a bit special to be able to handle AWS setups.
-						// AWS has zones named a,b,c etc in the end. us-east-1a, us-east-1b etc.
-						// If host is also in AWS, then we want different proxies per zone but if host is not in AWS, we want one proxy for all zones in a region
-
-						StringBuffer<256> proxyName;
-
-						if (!m_zone.empty() && info.zone.size() == m_zone.size() && Equals(m_zone.c_str(), info.zone.c_str(), u64(m_zone.size() - 1)))
-						{
-							// Host is inside AWS and same region.... if aws availability zone is different than host, then we use proxy
-							if (m_zone != info.zone)
-								proxyName.Append(info.zone.c_str());
-						}
-						else if (m_zone != info.zone)
-						{
-							// We remove last character from zone to make sure all AWS availability zones in the same region use same proxy if host zone is outside AWS
-							proxyName.Append(info.zone.c_str(), info.zone.size() - 1);
-						}
-
-						if (!proxyName.IsEmpty())
-						{
-							writer.WriteU16(u16(~0));
-							writer.Write7BitEncoded(0);
-							writer.WriteByte(1 << 2);
-
-							auto proxyKey = ToStringKeyNoCheck(proxyName.data, proxyName.count);
-							SCOPED_WRITE_LOCK(m_proxiesLock, proxiesLock);
-							ProxyEntry& proxy = m_proxies[proxyKey];
-							if (proxy.clientId == ~0u)
-							{
-								proxy.clientId = connectionInfo.GetId();
-								proxy.host = info.internalAddress;
-								proxy.port = info.proxyPort;
-								proxy.zone = proxyName.data;
-
-								m_logger.Detail(TC("%s:%u (%s) is assigned as proxy for zone %s"), proxy.host.c_str(), proxy.port, GuidToString(connectionInfo.GetUid()).str, proxy.zone.c_str());
-
-								writer.WriteBool(true);
-								writer.WriteU16(info.proxyPort);
-								if (m_trace)
-									m_trace->ProxyCreated(proxy.clientId, proxyName.data);
-							}
-							else
-							{
-								const tchar* proxyHost = proxy.host.c_str();
-								if (connectionInfo.GetId() == proxy.clientId)
-									proxyHost = TC("inprocess");
-
-								writer.WriteBool(false);
-								writer.WriteString(proxyHost);
-								writer.WriteU16(proxy.port);
-								if (m_trace)
-									m_trace->ProxyUsed(connectionInfo.GetId(), proxyName.data);
-							}
-							return true;
-						}
-					}
+					if (GetProxy(writer, connectionInfo.GetId()))
+						return true;
 				}
 
 				todoRemoveMe = 2;
@@ -1052,6 +1058,27 @@ namespace uba
 				CasKey casKey = reader.ReadCasKey();
 				if (m_trace)
 					m_trace->FileFetchEnd(connectionInfo.GetId(), casKey);
+				return true;
+			}
+			case StorageMessageType_ReportBadProxy:
+			{
+				StringBuffer<> proxyHost;
+				reader.ReadString(proxyHost);
+				u16 proxyPort = reader.ReadU16();
+
+				SCOPED_WRITE_LOCK(m_proxiesLock, lock);
+				for (auto it=m_proxies.begin(); it!=m_proxies.end(); ++it)
+				{
+					ProxyEntry& e = it->second;
+					if (e.host != proxyHost.data || e.port != proxyPort)
+						continue;
+					m_logger.Detail(TC("Proxy %s:%u for zone %s removed (bad proxy reported)"), e.host.c_str(), e.port, e.zone.c_str());
+					m_proxies.erase(it);
+					break;
+				}
+				lock.Leave();
+
+				GetProxy(writer, connectionInfo.GetId());
 				return true;
 			}
 		}

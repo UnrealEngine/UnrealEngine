@@ -300,7 +300,8 @@ namespace uba
 							return;
 
 					bucketFile.Close();
-					m_logger.Info(TC("Loaded invalid bucket %s. Will be deleted"), bucketFilename.data);
+
+					m_logger.Info(TC("Found invalid bucket %s. Deleting"), bucketFilename.data);
 					DeleteFileW(bucketFilename.data);
 					SCOPED_FUTEX(toDeleteLock, lock);
 					toDelete.insert(key);

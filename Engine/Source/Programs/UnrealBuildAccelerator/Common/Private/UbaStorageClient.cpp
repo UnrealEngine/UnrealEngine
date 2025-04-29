@@ -412,57 +412,102 @@ namespace uba
 					if (m_proxyClient)
 						continue;
 
-					NetworkClientCreateInfo ncci(m_logger.m_writer);
-					ncci.workerCount = 0;
-					bool ctorSuccess = true;
-					proxy = new ProxyClient(ctorSuccess, ncci);
-					m_proxyClient = proxy;
+					auto createProxyClient = [&]()
+						{
+							NetworkClientCreateInfo ncci(m_logger.m_writer);
+							ncci.workerCount = 0;
+							bool ctorSuccess = true;
+							proxy = new ProxyClient(ctorSuccess, ncci);
+							m_proxyClient = proxy;
 
-					auto disallowProxy = MakeGuard([&]() { m_proxyClient->client.Disconnect(); proxy = nullptr; allowProxy = false; });
+							auto disallowProxy = MakeGuard([&]() { m_proxyClient->client.Disconnect(); proxy = nullptr; allowProxy = false; });
 
-					if (!ctorSuccess)
+							if (!ctorSuccess)
+								return false;
+
+							NetworkBackend& proxyBackend = m_getProxyBackendCallback(m_getProxyBackendUserData, proxyHost.data);
+
+							u64 startTime = GetTime();
+							if (!proxy->client.Connect(proxyBackend, proxyHost.data, proxyPort))
+							{
+								m_logger.Detail(TC("Connecting to proxy %s:%u for cas %s download failed! (%s) (%s)"), proxyHost.data, proxyPort, casFile.data, hint, TimeToText(GetTime() - startTime).str);
+								return false;
+							}
+					
+							u64 connectTime = GetTime() - startTime;
+							if (connectTime > MsToTime(2000))
+								m_logger.Info(TC("Took %s to connect to proxy %s:%u"), TimeToText(connectTime).str, proxyHost.data, proxyPort);
+
+							// Send a message to the proxy just to validate that this is still part of this build
+							{
+								NetworkMessage proxyMsg(proxy->client, ServiceId, StorageMessageType_Connect, writer.Reset());
+
+								writer.WriteString(TC("ProxyClient"));
+								writer.WriteU32(StorageNetworkVersion);
+								writer.WriteBool(isInProcessClient);
+								StackBinaryReader<256> proxyReader;
+								if (!proxyMsg.Send(proxyReader))
+								{
+									m_logger.Info(TC("Failed to send connect message to proxy %s:%u. Will ask storage server for new proxy"), proxyHost.data, proxyPort);
+									return false;
+								}
+								if (proxyReader.ReadGuid() != m_storageServerUid)
+								{
+									m_logger.Info(TC("Proxy %s:%u is not the correct proxy anymore. Will ask storage server for new proxy"), proxyHost.data, proxyPort);
+									return false;
+								}
+							}
+
+							for (u32 i=1;i<m_proxyConnectionCount;++i)
+								proxy->client.Connect(proxyBackend, proxyHost.data, proxyPort);
+
+							disallowProxy.Cancel();
+							++proxy->refCount;
+							proxy->client.SetWorkTracker(m_client.GetWorkTracker());
+							return true;
+						};
+
+					if (createProxyClient())
 						continue;
 
-					NetworkBackend& proxyBackend = m_getProxyBackendCallback(m_getProxyBackendUserData, proxyHost.data);
+					UBA_ASSERT(!isInProcessClient); // Should never fail to connect to itself
+					
+					
+					// If failing to connect to proxy we report it as bad and hopefully get a new one from the server
+					m_logger.Detail(TC("Reporting bad proxy %s:%u"), proxyHost.data, proxyPort);
+					NetworkMessage reportMsg(m_client, ServiceId, StorageMessageType_ReportBadProxy, writer.Reset());
+					writer.WriteString(proxyHost);
+					writer.WriteU16(proxyPort);
 
-					u64 startTime = GetTime();
-					if (!proxy->client.Connect(proxyBackend, proxyHost.data, proxyPort))
+					StackBinaryReader<256> badProxyReader;
+					if (!reportMsg.Send(badProxyReader))
+						continue;
+
+					if (!badProxyReader.GetLeft())
+						continue; 
+
+					if (badProxyReader.ReadBool()) // This will be true for only one message.. no need to guard it
 					{
-						m_logger.Detail(TC("Connecting to proxy %s:%u for cas %s download failed! (%s) (%s)"), proxyHost.data, proxyPort, casFile.data, hint, TimeToText(GetTime() - startTime).str);
-						continue;
+						proxyPort = badProxyReader.ReadU16();
+						if (!m_startProxyCallback(m_startProxyUserData, proxyPort, m_storageServerUid))
+						{
+							// TODO: Tell server we failed
+							m_logger.Warning(TC("Failed to create proxy server. This should never happen!"));
+							continue;
+						}
+						proxyHost.Append(TCV("inprocess"));
+						isInProcessClient = true;
+					}
+					else
+					{
+						badProxyReader.ReadString(proxyHost);
+						proxyPort = badProxyReader.ReadU16();
 					}
 					
-					u64 connectTime = GetTime() - startTime;
-					if (connectTime > MsToTime(2000))
-						m_logger.Info(TC("Took %s to connect to proxy %s:%u"), TimeToText(connectTime).str, proxyHost.data, proxyPort);
-
-					// Send a message to the proxy just to validate that this is still part of this build
-					{
-						StackBinaryWriter<256> proxyWriter;
-						NetworkMessage proxyMsg(proxy->client, ServiceId, StorageMessageType_Connect, proxyWriter);
-
-						proxyWriter.WriteString(TC("ProxyClient"));
-						proxyWriter.WriteU32(StorageNetworkVersion);
-						proxyWriter.WriteBool(isInProcessClient);
-						StackBinaryReader<256> proxyReader;
-						if (!proxyMsg.Send(proxyReader))
-						{
-							m_logger.Info(TC("Failed to send connect message to proxy %s:%u. Will ask storage server for new proxy"), proxyHost.data, proxyPort);
-							continue;
-						}
-						if (proxyReader.ReadGuid() != m_storageServerUid)
-						{
-							m_logger.Info(TC("Proxy %s:%u is not the correct proxy anymore. Will ask storage server for new proxy"), proxyHost.data, proxyPort);
-							continue;
-						}
-					}
-
-					for (u32 i=1;i<m_proxyConnectionCount;++i)
-						proxy->client.Connect(proxyBackend, proxyHost.data, proxyPort);
-
-					disallowProxy.Cancel();
-					++proxy->refCount;
-					proxy->client.SetWorkTracker(m_client.GetWorkTracker());
+					// Destroy the 'old' new proxy client since we are creating another one in createProxyClient
+					UBA_ASSERT(m_proxyClient->refCount == 0);
+					delete m_proxyClient;
+					createProxyClient();
 
 					continue;
 				}
