@@ -123,12 +123,28 @@ public:
 	UE_INTERNAL void GatherStats(FPropertyBagRepositoryStats& Stats);
 	#endif
 
+	// Placeholder object feature flags; external callers can query a particular subfeature to see if it's enabled.
+	// Note: These have CVar counterparts defined in the .cpp file. Add an entry there to also create a toggle switch.
+	enum class EPlaceholderObjectFeature : uint8
+	{
+		/** Replace missing type imports with a placeholder type on load so that exports of the missing type can be serialized */
+		ReplaceMissingTypeImportsOnLoad,
+		/** Serialize references to placeholder exports on load so that they remain persistent and become visible to referencers */
+		SerializeExportReferencesOnLoad,
+		/** Replace missing types after reinstancing with a placeholder type so that data is not lost after rebuilding scripts */
+		ReplaceMissingReinstancedTypes,
+		/** Replace dead class types after a script compile with a placeholder type so that data is not lost after a script build failure */
+		ReplaceDeadClassInstanceTypes,
+	};
+
 	// query for whether or not the given struct/class is a placeholder type
 	static COREUOBJECT_API bool IsPropertyBagPlaceholderType(const UStruct* Type);
 	// query for whether or not the given object was created as a placeholder type
 	static COREUOBJECT_API bool IsPropertyBagPlaceholderObject(const UObject* Object);
 	// query for whether or not creating property bag placeholder objects should be allowed
 	static COREUOBJECT_API bool IsPropertyBagPlaceholderObjectSupportEnabled();
+	// query for whether or not a specific property bag placeholder object feature is enabled
+	static COREUOBJECT_API bool IsPropertyBagPlaceholderObjectFeatureEnabled(EPlaceholderObjectFeature Feature);
 
 	/**
 	 * Create a new placeholder type object to swap in for a missing class/struct. An object of

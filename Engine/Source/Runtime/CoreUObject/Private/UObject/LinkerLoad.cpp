@@ -4303,7 +4303,7 @@ UClass* FLinkerLoad::GetExportLoadClass(int32 Index)
 #if WITH_EDITOR
 UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 {
-	const bool bAllowPlaceholderImportTypes = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled();
+	const bool bAllowPlaceholderImportTypes = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::ReplaceMissingTypeImportsOnLoad);
 	if (!bAllowPlaceholderImportTypes)
 	{
 		return nullptr;
@@ -6274,13 +6274,20 @@ FArchive& FLinkerLoad::operator<<( UObject*& Object )
 #if WITH_EDITOR
 	if (Object && UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
 	{
-		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(GetSerializedProperty());
-		if (!ObjectProperty || !Object->GetClass()->IsChildOf(ObjectProperty->PropertyClass))
+		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::SerializeExportReferencesOnLoad))
 		{
-			// This is needed because the pointer's type is checked only at compile time, which may not match the property
-			// bag placeholder object's type at runtime, and so we can't allow it to be dereferenced as the wrong base type.
-			// Note: These currently won't be discovered for replacement at reinstancing time, so it will remain set to NULL.
-			UE_LOG(LogLinker, Warning, TEXT("Serializing reference to \"%s\" as NULL to ensure type safety."), *Object->GetPathName());
+			const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(GetSerializedProperty());
+			if (!ObjectProperty || !Object->GetClass()->IsChildOf(ObjectProperty->PropertyClass))
+			{
+				// This is needed because the pointer's type is checked only at compile time, which may not match the property
+				// bag placeholder object's type at runtime, and so we can't allow it to be dereferenced as the wrong base type.
+				// Note: These currently won't be discovered for replacement at reinstancing time, so it will remain set to NULL.
+				UE_LOG(LogLinker, Warning, TEXT("Serializing reference to \"%s\" as NULL to ensure type safety."), *Object->GetPathName());
+				Object = nullptr;
+			}
+		}
+		else
+		{
 			Object = nullptr;
 		}
 	}
@@ -6301,20 +6308,27 @@ FArchive& FLinkerLoad::operator<<(FObjectPtr& ObjectPtr)
 		// Note: References to placeholder objects cannot resolve to it if the underlying pointer type is unsafe.
 		if (ResolvedObject && UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ResolvedObject))
 		{
-			const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(GetSerializedProperty());
-			if (!ObjectProperty || !ResolvedObject->GetClass()->IsChildOf(ObjectProperty->PropertyClass))
+			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::SerializeExportReferencesOnLoad))
 			{
+				const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(GetSerializedProperty());
+				if (!ObjectProperty || !ResolvedObject->GetClass()->IsChildOf(ObjectProperty->PropertyClass))
+				{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE && UE_WITH_OBJECT_HANDLE_TYPE_SAFETY
-				// If type safety features are enabled, create a packed reference mapping for the placeholder-typed object.
-				// This resolves to NULL on access since the reference can't be cast to a pointer bound to its original type.
-				// However, the underlying value (when serialized) will always resolve to the placeholder object (e.g. for GC).
-				return FObjectPtr({ UE::CoreUObject::Private::MakePackedObjectRef(ResolvedObject).EncodedRef });
+					// If type safety features are enabled, create a packed reference mapping for the placeholder-typed object.
+					// This resolves to NULL on access since the reference can't be cast to a pointer bound to its original type.
+					// However, the underlying value (when serialized) will always resolve to the placeholder object (e.g. for GC).
+					return FObjectPtr({ UE::CoreUObject::Private::MakePackedObjectRef(ResolvedObject).EncodedRef });
 #else
-				// If type safety features are disabled, serialize it as an unsafe reference to a placeholder-typed object.
-				// Note: Similar to hard references above, this means we won't find it for replacement at reinstancing time.
-				UE_LOG(LogLinker, Warning, TEXT("Serializing reference to \"%s\" as NULL to ensure type safety. This will lead to data loss if the referencing object is saved."), *ResolvedObject->GetPathName());
-				ResolvedObject = nullptr;
+					// If type safety features are disabled, serialize it as an unsafe reference to a placeholder-typed object.
+					// Note: Similar to hard references above, this means we won't find it for replacement at reinstancing time.
+					UE_LOG(LogLinker, Warning, TEXT("Serializing reference to \"%s\" as NULL to ensure type safety. This will lead to data loss if the referencing object is saved."), *ResolvedObject->GetPathName());
+					ResolvedObject = nullptr;
 #endif
+				}
+			}
+			else
+			{
+				ResolvedObject = nullptr;
 			}
 		}
 #endif
@@ -6395,11 +6409,11 @@ void FLinkerLoad::BadNameIndexError(int32 NameIndex)
  */
 void FLinkerLoad::MarkScriptSerializationStart( const UObject* Obj )
 {
+#if WITH_EDITOR
+	bIsSerializingScriptProperties = true;
+#endif
 	if (Obj && Obj->GetLinker() == this)
 	{
-#if WITH_EDITOR
-		bIsSerializingScriptProperties = true;
-#endif
 		int32 Index = Obj->GetLinkerIndex();
 		if (ExportMap.IsValidIndex(Index))
 		{
@@ -6424,11 +6438,11 @@ void FLinkerLoad::MarkScriptSerializationStart( const UObject* Obj )
  */
 void FLinkerLoad::MarkScriptSerializationEnd( const UObject* Obj )
 {
+#if WITH_EDITOR
+	bIsSerializingScriptProperties = false;
+#endif
 	if (Obj && Obj->GetLinker() == this)
 	{
-#if WITH_EDITOR
-		bIsSerializingScriptProperties = false;
-#endif
 		int32 Index = Obj->GetLinkerIndex();
 		if (ExportMap.IsValidIndex(Index))
 		{

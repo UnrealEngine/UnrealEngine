@@ -940,6 +940,40 @@ namespace Private
 		TEXT("If true, allows placeholder types to be created in place of missing types in order to redirect serialization into a property bag."),
 		ECVF_Default
 	);
+
+	using EPlaceholderObjectFeature = UE::FPropertyBagRepository::EPlaceholderObjectFeature;
+	constexpr uint32 PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature Feature)
+	{
+		return 1 << static_cast<std::underlying_type_t<EPlaceholderObjectFeature>>(Feature);
+	}
+
+	static uint32 PropertyBagPlaceholderObjectEnabledFeaturesMask =
+		PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::ReplaceMissingTypeImportsOnLoad);
+
+	#define DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(FEATURE) \
+		static bool bEnablePropertyBagPlaceholderObjectFeature_##FEATURE = !!(PropertyBagPlaceholderObjectEnabledFeaturesMask & PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::FEATURE)); \
+		static FAutoConsoleVariableRef CVarEnablePropertyBagPlaceholderObjectFeature_##FEATURE( \
+			TEXT("IDO.Placeholder.Feature."#FEATURE), \
+			bEnablePropertyBagPlaceholderObjectFeature_##FEATURE, \
+			TEXT("Enable/disable IDO placeholder feature: "#FEATURE), \
+			FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) \
+			{ \
+				if (bEnablePropertyBagPlaceholderObjectFeature_##FEATURE) \
+				{ \
+					PropertyBagPlaceholderObjectEnabledFeaturesMask |= PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::FEATURE); \
+				} \
+				else \
+				{ \
+					PropertyBagPlaceholderObjectEnabledFeaturesMask &= ~PropertyBagPlaceholderObjectFeatureFlag(EPlaceholderObjectFeature::FEATURE); \
+				} \
+			}), \
+			ECVF_Default \
+		)
+
+	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(ReplaceMissingTypeImportsOnLoad);
+	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(SerializeExportReferencesOnLoad);
+	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(ReplaceMissingReinstancedTypes);
+	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(ReplaceDeadClassInstanceTypes);
 #endif
 }
 
@@ -947,7 +981,7 @@ bool FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled()
 {
 #if WITH_EDITOR && UE_WITH_OBJECT_HANDLE_TYPE_SAFETY
 	static bool bIsInitialized = false;
-	static bool bForceDisabled = true;
+	static bool bForceDisabled = false;
 	if (!bIsInitialized)
 	{
 		Private::bEnablePropertyBagPlaceholderObjectSupport |= FParse::Param(FCommandLine::Get(), TEXT("WithPropertyBagPlaceholderObjects"));
@@ -960,6 +994,20 @@ bool FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled()
 	}
 	
 	return Private::bEnablePropertyBagPlaceholderObjectSupport || (IsInstanceDataObjectSupportEnabled() && !bForceDisabled);
+#else
+	return false;
+#endif
+}
+
+bool FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(EPlaceholderObjectFeature Feature)
+{
+#if WITH_EDITOR
+	if (!IsPropertyBagPlaceholderObjectSupportEnabled())
+	{
+		return false;
+	}
+
+	return !!(Private::PropertyBagPlaceholderObjectEnabledFeaturesMask & Private::PropertyBagPlaceholderObjectFeatureFlag(Feature));
 #else
 	return false;
 #endif
