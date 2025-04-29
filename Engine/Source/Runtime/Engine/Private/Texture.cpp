@@ -1634,7 +1634,7 @@ bool UTexture::IsCookPlatformTilingDisabled(const ITargetPlatformSettings* Targe
 	{
 		if (!MipProvider->ShouldAllowPlatformTiling(this))
 		{
-			return false;
+			return true;
 		}
 	}
 
