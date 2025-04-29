@@ -95,7 +95,11 @@ class SMetaHumanCharacterEditorBlendToolPanel : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorBlendToolPanel)
+		: _VirtualFolderSlotName(NAME_None)
 		{}
+
+		/** Name identifier used for handling operations with virtual assets. */
+		SLATE_ARGUMENT(FName, VirtualFolderSlotName)
 
 		/** Called when an item is dropped in one of this panel's thumbnails. */
 		SLATE_EVENT(FMetaHumanCharacterOnItemDropped, OnItemDropped)
@@ -124,11 +128,20 @@ public:
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideItemThumbnailDelegate;
 
 private:
+	/** Gets and array of items containing the stored Character individual assets. */
+	TArray<FMetaHumanCharacterAssetViewItem> GetCharacterIndividualAssets() const;
+
 	/** Gets the sections array for the wardrobe asset views panel. */
 	TArray<FMetaHumanCharacterAssetsSection> GetAssetViewsSections() const;
 
 	/** Called when to populate asset views with items. */
 	TArray<FMetaHumanCharacterAssetViewItem> OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges);
+
+	/** Called when the given item has been deleted. */
+	void OnBlendToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
+	/** Called when the given item has been moved in a virtual folder. */
+	void OnHandleBlendVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
 
 	/** Called when the Project Settings selected directory paths have been changed. */
 	void OnPresetsDirectoriesChanged();
@@ -138,4 +151,10 @@ private:
 
 	/** Reference to this Asset Views panel. */
 	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel;
+
+	/** Reference to the Character this panel is based on. */
+	TWeakObjectPtr<UMetaHumanCharacter> CharacterWeakPtr;
+
+	/** Slate arguments. */
+	FName VirtualFolderSlotName;
 };

@@ -3,11 +3,13 @@
 #include "SMetaHumanCharacterEditorBlendToolView.h"
 
 #include "AssetThumbnail.h"
+#include "ClassIconFinder.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Engine/Texture2D.h"
 #include "ImageCoreUtils.h"
 #include "ImageUtils.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
@@ -22,6 +24,9 @@
 #include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
+
+FName SMetaHumanCharacterEditorHeadBlendToolView::HeadBlendAssetsSlotName = FName(TEXT("Head Blend"));
+FName SMetaHumanCharacterEditorBodyBlendToolView::BodyBlendAssetsSlotName = FName(TEXT("Body Blend"));
 
 void SMetaHumanCharacterEditorBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool)
 {
@@ -124,10 +129,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 			.AutoHeight()
 			[
 				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character)
+				.VirtualFolderSlotName(HeadBlendAssetsSlotName)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
 				.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
-				.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush, Character)
+				.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush)
 			]
 
 			// Blend symmetrically check box section
@@ -161,14 +167,31 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 	return BlendToolSectionWidget;
 }
 
-void SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const
+void SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
-	if (!Item.IsValid() || !Character)
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (!Item.IsValid() || !Subsystem)
 	{
 		return;
 	}
 
-	const FObjectThumbnail* ThumbnailObject = Character->GetFaceThumbnail();
+	const bool bIsLoaded = Item->AssetData.IsAssetLoaded();
+	if (!bIsLoaded)
+	{
+		const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(Item->AssetData);
+		const FSlateBrush* ClassThumbBrush = FClassIconFinder::FindThumbnailForClass(AssetClass);
+		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(*ClassThumbBrush);
+		return;
+	}
+
+	UObject* AssetObject = Item->AssetData.GetAsset();
+	FObjectThumbnail* ThumbnailObject = nullptr;
+	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetObject))
+	{
+		Subsystem->SaveCharacterThumbnails(Character);
+		ThumbnailObject = Character->GetFaceThumbnail();
+	}
+
 	if (ThumbnailObject)
 	{
 		UTexture2D* Texture = UTexture2D::CreateTransient(
@@ -219,10 +242,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 				.AutoHeight()
 				[
 					SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character)
+					.VirtualFolderSlotName(BodyBlendAssetsSlotName)
 					.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 					.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
 					.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
-					.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush, Character)
+					.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush)
 				]
 
 				// Blend type
@@ -239,10 +263,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 		.AutoHeight()
 		[
 			SNew(SWarningOrErrorBox)
-				.AutoWrapText(false)
-				.Visibility(this,  &SMetaHumanCharacterEditorBodyBlendToolView::GetFixedBodyWarningVisibility)
-				.MessageStyle(EMessageStyle::Warning)
-				.Message(LOCTEXT("MetaHumanBodyBlendFixedWarning", "This Asset uses a Fixed Body type, Fixed Body types can't\n"
+			.AutoWrapText(false)
+			.Visibility(this,  &SMetaHumanCharacterEditorBodyBlendToolView::GetFixedBodyWarningVisibility)
+			.MessageStyle(EMessageStyle::Warning)
+			.Message(LOCTEXT("MetaHumanBodyBlendFixedWarning", "This Asset uses a Fixed Body type, Fixed Body types can't\n"
 															"be modified or used for blending without fitting them first to\n"
 															"the Parametric Model. This is an approximation and can\n"
 															"result in some visual differences."))
@@ -275,14 +299,31 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 	return BlendToolSectionWidget;
 }
 
-void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const
+void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
-	if (!Item.IsValid() || !Character)
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (!Item.IsValid() || !Subsystem)
 	{
 		return;
 	}
 
-	const FObjectThumbnail* ThumbnailObject = Character->GetBodyThumbnail();
+	const bool bIsLoaded = Item->AssetData.IsAssetLoaded();
+	if (!bIsLoaded)
+	{
+		const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(Item->AssetData);
+		const FSlateBrush* ClassThumbBrush = FClassIconFinder::FindThumbnailForClass(AssetClass);
+		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(*ClassThumbBrush);
+		return;
+	}
+
+	UObject* AssetObject = Item->AssetData.GetAsset();
+	FObjectThumbnail* ThumbnailObject = nullptr;
+	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetObject))
+	{
+		Subsystem->SaveCharacterThumbnails(Character);
+		ThumbnailObject = Character->GetBodyThumbnail();
+	}
+
 	if (ThumbnailObject)
 	{
 		UTexture2D* Texture = UTexture2D::CreateTransient(

@@ -46,9 +46,8 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterAssetsSection
 	UPROPERTY(EditAnywhere, Category = "Section")
 	TArray<TSubclassOf<UObject>> ClassesToFilter;
 
-	/** True if asset dropping is allowed in the pointed folder path */
-	UPROPERTY(EditAnywhere, Category = "Section")
-	bool bAllowAssetDropping = true;
+	/** True if this section should be considered a pure virtual folder */
+	bool bPureVirtual = false;
 
 	bool operator==(const FMetaHumanCharacterAssetsSection& Other) const
 	{
@@ -66,6 +65,15 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeIndividualAssets
 
 	UPROPERTY(EditAnywhere, Category = "Section")
 	TArray<TSoftObjectPtr<class UMetaHumanWardrobeItem>> Items;
+};
+
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterIndividualAssets
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Section")
+	TArray<TSoftObjectPtr<UMetaHumanCharacter>> Characters;
 };
 
 UENUM()
@@ -1328,6 +1336,10 @@ public:
 	/** Wardrobe individual assets per slot name */
 	UPROPERTY(VisibleAnywhere, Category = "Wardrobe")
 	TMap<FName, FMetaHumanCharacterWardrobeIndividualAssets> WardrobeIndividualAssets;
+
+	/** Character individual assets for blend tool and presets library */
+	UPROPERTY(VisibleAnywhere, Category = "Pipeline")
+	TMap<FName, FMetaHumanCharacterIndividualAssets> CharacterIndividualAssets;
 
 	/** 
 	 * A list of Collection pipelines that have been instanced for this character, used to track pipeline properties.

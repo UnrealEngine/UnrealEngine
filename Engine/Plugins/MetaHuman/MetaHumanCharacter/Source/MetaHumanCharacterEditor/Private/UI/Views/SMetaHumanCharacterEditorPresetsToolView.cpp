@@ -25,6 +25,8 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorPresetsToolView"
 
+FName SMetaHumanCharacterEditorPresetsToolView::PresetsLibraryAssetsSlotName = FName(TEXT("Presets Library"));
+
 void SMetaHumanCharacterEditorPresetsToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorPresetsTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
@@ -135,7 +137,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 			.Padding(0.f, 2.f)
 			[
 				SAssignNew(AssetViewsPanel, SMetaHumanCharacterEditorAssetViewsPanel)
-				.AllowDragging(true)
+				.AllowDragging(false)
 				.AllowSlots(false)
 				.AllowMultiSelection(false)
 				.AllowSlotMultiSelection(false)
@@ -143,6 +145,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 				.ExcludedObjects({ Character.Get() })
 				.VirtualFolderClassesToFilter({ UMetaHumanCharacter::StaticClass() })
 				.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorPresetsToolView::OnPopulateAssetViewsItems)
+				.OnItemDeleted(this, &SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolVirtualItemDeleted)
+				.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorPresetsToolView::OnHandlePresetsVirtualItem)
 			]
 		];
 
@@ -447,6 +451,44 @@ void SMetaHumanCharacterEditorPresetsToolView::ApplyPreset()
 	}
 }
 
+TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorPresetsToolView::GetCharacterIndividualAssets() const
+{
+	TArray<FMetaHumanCharacterAssetViewItem> Items;
+
+	UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);
+	const UMetaHumanCharacter* Character = PresetsTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(PresetsTool->GetTarget()) : nullptr;
+	if (!Character)
+	{
+		return Items;
+	}
+
+	const FMetaHumanCharacterIndividualAssets* IndividualAssets = Character->CharacterIndividualAssets.Find(PresetsLibraryAssetsSlotName);
+	if (!IndividualAssets)
+	{
+		return Items;
+	}
+
+	for (TSoftObjectPtr<UMetaHumanCharacter> Item : IndividualAssets->Characters)
+	{
+		if (!Item.IsValid())
+		{
+			continue;
+		}
+
+		const FAssetData AssetData = FAssetData(Item.Get());
+		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, NAME_None, FMetaHumanPaletteItemKey(), nullptr);
+		Items.Add(AssetItem);
+	}
+
+	// Sort assets by name
+	Items.Sort([](const FMetaHumanCharacterAssetViewItem& ItemA, const FMetaHumanCharacterAssetViewItem& ItemB)
+		{
+			return ItemA.AssetData.AssetName.Compare(ItemB.AssetData.AssetName) < 0;
+		});
+
+	return Items;
+}
+
 TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorPresetsToolView::GetAssetViewsSections() const
 {
 	TArray<FMetaHumanCharacterAssetsSection> Sections;
@@ -460,7 +502,6 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorPresetsToolVie
 		Section.ClassesToFilter = ClassesToFiler;
 		Section.ContentDirectoryToMonitor = Path;
 		Section.SlotName = NAME_None;
-		Section.bAllowAssetDropping = false;
 		Sections.AddUnique(Section);
 	}
 
@@ -468,7 +509,6 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorPresetsToolVie
 	ProjectContentSection.ClassesToFilter = ClassesToFiler;
 	ProjectContentSection.ContentDirectoryToMonitor = FDirectoryPath(TEXT("/Game"));
 	ProjectContentSection.SlotName = NAME_None;
-	ProjectContentSection.bAllowAssetDropping = false;
 	Sections.AddUnique(ProjectContentSection);
 
 	// Filter valid section settings
@@ -497,6 +537,12 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorPresetsToolVie
 {
 	TArray<FMetaHumanCharacterAssetViewItem> Items;
 
+	if (InSection.ContentDirectoryToMonitor.Path == TEXT("Individual Assets"))
+	{
+		Items.Append(GetCharacterIndividualAssets());
+		return Items;
+	}
+
 	TArray<FAssetData> FoundAssets;
 	FMetaHumanCharacterAssetObserver::Get().GetAssets(
 		FName(InSection.ContentDirectoryToMonitor.Path),
@@ -515,6 +561,52 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorPresetsToolVie
 	}
 
 	return Items;
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
+{
+	UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);
+	UMetaHumanCharacter* Character = PresetsTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(PresetsTool->GetTarget()) : nullptr;
+	if (!Character || !Item.IsValid())
+	{
+		return;
+	}
+
+	UMetaHumanCharacter* CharacterItem = Cast<UMetaHumanCharacter>(Item->AssetData.GetAsset());
+	FMetaHumanCharacterIndividualAssets* IndividualAssets = Character->CharacterIndividualAssets.Find(PresetsLibraryAssetsSlotName);
+	if (!CharacterItem || !IndividualAssets)
+	{
+		return;
+	}
+
+	if (IndividualAssets->Characters.Contains(CharacterItem))
+	{
+		Character->Modify();
+		IndividualAssets->Characters.Remove(TNotNull<UMetaHumanCharacter*>(CharacterItem));
+	}
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::OnHandlePresetsVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
+{
+	UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);
+	UMetaHumanCharacter* Character = PresetsTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(PresetsTool->GetTarget()) : nullptr;
+	if (!Character || !Item.IsValid())
+	{
+		return;
+	}
+
+	UMetaHumanCharacter* CharacterItem = Cast<UMetaHumanCharacter>(Item->AssetData.GetAsset());
+	if (!CharacterItem)
+	{
+		return;
+	}
+
+	FMetaHumanCharacterIndividualAssets& IndividualAssets = Character->CharacterIndividualAssets.FindOrAdd(PresetsLibraryAssetsSlotName);
+	if (!IndividualAssets.Characters.Contains(CharacterItem))
+	{
+		Character->Modify();
+		IndividualAssets.Characters.Add(TNotNull<UMetaHumanCharacter*>(CharacterItem));
+	}
 }
 
 void SMetaHumanCharacterEditorPresetsToolView::OnPresetsDirectoriesChanged()

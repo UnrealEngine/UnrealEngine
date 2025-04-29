@@ -48,8 +48,14 @@ private:
 	/** Creates the section widget for showing the main toolbar. */
 	TSharedRef<SWidget> CreateWardrobeToolViewToolbarSection();
 
+	/** Creates Wardrobe items for all compatible assets in the given section. */
+	void CreateWardrobeItemsForCompatibleAssets(const FMetaHumanCharacterAssetsSection& Section);
+
 	/** Registers the toolbar command actions. */
 	void RegisterToolbarCommands();
+
+	/** Gets and array of items containing the stored Wardrobe individual assets. */
+	TArray<FMetaHumanCharacterAssetViewItem> GetWardrobeIndividualAssets(const FName& SlotName) const;
 
 	/** Gets the sections array for the wardrobe asset views panel. */
 	TArray<FMetaHumanCharacterAssetsSection> GetWardrobeAssetViewsSections(const UMetaHumanCharacter* InCharacter, const UMetaHumanCharacterPipelineSpecification* InSpec) const;
@@ -59,9 +65,6 @@ private:
 
 	/** True is the item asset is checked. */
 	bool IsItemChecked(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
-
-	/** True is the item asset is available. */
-	bool IsItemAvailable(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
 
 	/** True is the item asset is active. */
 	bool IsItemActive(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
@@ -80,6 +83,12 @@ private:
 
 	/** Called when the given item has been activated. */
 	void OnWardrobeToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
+	/** Called when the given item has been deleted. */
+	void OnWardrobeToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
+	/** Called when the given item has been moved in a virtual folder. */
+	void OnHandleWardrobeVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
 
 	enum class EWearRequest
 	{
@@ -123,4 +132,10 @@ private:
 
 	/** Reference to this Asset Views panel. */
 	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel;
+
+	/** Name identifier for the virtual folder path. */
+	static FName VirtualFolderName;
+
+	/** Name identifier for the slot where virtual assets from skeletal mesh clothing are stored. */
+	static FName SkeletalMeshSlotName;
 };

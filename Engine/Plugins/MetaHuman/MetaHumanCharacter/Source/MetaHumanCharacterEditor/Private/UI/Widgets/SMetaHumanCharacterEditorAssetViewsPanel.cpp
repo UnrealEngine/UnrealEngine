@@ -7,6 +7,9 @@
 #include "AssetThumbnail.h"
 #include "AssetToolsModule.h"
 #include "AssetToolsModule.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "ContentBrowserDataDragDropOp.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
 #include "Engine/TimerHandle.h"
@@ -18,6 +21,7 @@
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "Modules/ModuleManager.h"
+#include "ScopedTransaction.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
 #include "Styling/StyleColors.h"
 #include "ToolMenu.h"
@@ -35,6 +39,9 @@
 
 namespace UE::MetaHuman::Private
 {
+	static const FName GenericSlotName = FName(TEXT("Others"));
+	static const FName VirtualFolderName = FName(TEXT("Individual Assets"));
+
 	static constexpr float TileSize = 128.f;
 	static constexpr float ThumbnailSize = 112.f;
 	static constexpr float TileThumbnailPadding = 1.8f;
@@ -518,17 +525,19 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 
 	Sections = InArgs._Sections;
 	SelectionMode = InArgs._SelectionMode;
+	ExcludedObjects = InArgs._ExcludedObjects;
+	SlotName = InArgs._SlotName;
+
 	bAllowDragging = InArgs._AllowDragging;
 	bAllowDropping = InArgs._AllowDropping;
 	bHasVirtualFolder = InArgs._HasVirtualFolder;
-	SelectionMode = InArgs._SelectionMode;
-	ExcludedObjects = InArgs._ExcludedObjects;
 
 	OnOverrideThumbnailDelegate = InArgs._OnOverrideThumbnail;
 	OnProcessDroppedItemDelegate = InArgs._OnProcessDroppedItem;
 	OnPopulateItemsDelegate = InArgs._OnPopulateItems;
 	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
 	OnItemActivatedDelegate = InArgs._OnItemActivated;
+	OnHandleVirtualItemDelegate = InArgs._OnHadleVirtualItem;
 
 	IsItemCompatible = InArgs._IsItemCompatible;
 	IsItemChecked = InArgs._IsItemChecked;
@@ -554,30 +563,41 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 			SNew(SVerticalBox)
 
 			+SVerticalBox::Slot()
+			.MinHeight(40.f)
 			.MaxHeight(320.f)
-			.AutoHeight()
 			[
-				SAssignNew(TileView, STileView<TSharedPtr<FMetaHumanCharacterAssetViewItem>>)
-				.Visibility(InArgs._Visibility)
-				.SelectionMode(SelectionMode)
-				.ListItemsSource(ListItems)
-				.ItemWidth(TileSize)
-				.ItemHeight(TileSize + TileTextSize)
-				.ItemAlignment(EListItemAlignment::LeftAligned)
-				.OnGenerateTile(this, &SMetaHumanCharacterEditorAssetsView::OnGenerateTile)
-				.OnMouseButtonDoubleClick(OnItemActivatedDelegate)
-				.OnSelectionChanged(OnSelectionChangedDelegate)
+				SNew(SBox)
+				[
+					SAssignNew(TileView, STileView<TSharedPtr<FMetaHumanCharacterAssetViewItem>>)
+					.SelectionMode(SelectionMode)
+					.ListItemsSource(ListItems)
+					.ItemWidth(TileSize)
+					.ItemHeight(TileSize + TileTextSize)
+					.ItemAlignment(EListItemAlignment::LeftAligned)
+					.OnGenerateTile(this, &SMetaHumanCharacterEditorAssetsView::OnGenerateTile)
+					.OnMouseButtonDoubleClick(OnItemActivatedDelegate)
+					.OnSelectionChanged(OnSelectionChangedDelegate)
+					.Visibility_Lambda([this, InArgs]()
+						{
+							const bool bIsVisible =
+								InArgs._Visibility.IsBound() &&
+								InArgs._Visibility.Get() == EVisibility::Visible &&
+								!ListItems.Get().IsEmpty();
+
+							return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+				]
 			]
 
 			+ SVerticalBox::Slot()
 			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
 			.Padding(4.f)
 			.AutoHeight()
 			[
 				SNew(SBox)
 				.MinDesiredHeight(40.f)
 				.Visibility(this, &SMetaHumanCharacterEditorAssetsView::GetDroppingAreaVisibility)
+				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
 					.AutoWrapText(true)
@@ -603,15 +623,18 @@ void SMetaHumanCharacterEditorAssetsView::PopulateListItems(const FMetaHumanObse
 		}
 	}
 
-	if (!VirtualFolderItems.IsEmpty())
-	{
-		Items.Append(VirtualFolderItems);
-	}
-
 	ListItems->Reset(Items.Num());
 	for (const FMetaHumanCharacterAssetViewItem& Item : Items)
 	{
-		if (IsAssetFiltered(Item.AssetData))
+		// Avoid item duplication
+		const UObject* AssetObject = Item.AssetData.GetAsset();
+		const bool bIsAlreadyContained = ListItems->ContainsByPredicate(
+			[AssetObject](const TSharedPtr<FMetaHumanCharacterAssetViewItem>& ItemPtr)
+			{
+				return ItemPtr.IsValid() && ItemPtr->AssetData.GetAsset() == AssetObject;
+			}) > 0;
+
+		if (IsAssetFiltered(Item.AssetData) && !bIsAlreadyContained)
 		{
 			ListItems->Add(MakeShared<FMetaHumanCharacterAssetViewItem>(Item.AssetData, Item.SlotName, Item.PaletteItemKey, AssetThumbnailPool));
 		}
@@ -678,14 +701,37 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDragOver(const FGeometry& MyGeomet
 FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	bDraggedOver = false;
-
-	TSharedPtr<FAssetDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-	if (!AssetDragDropOperation.IsValid() || !bAllowDragging)
+	if (!bAllowDropping || DragDropEvent.GetOperationAs<FMetaHumanCharacterAssetViewItemDragDropOp>().IsValid())
 	{
 		return FReply::Handled();
 	}
 
-	const TArray<FAssetData>& AssetDataArray = AssetDragDropOperation->GetAssets();
+	TArray<FAssetData> AssetDataArray;
+	const TSharedPtr<FContentBrowserDataDragDropOp> ContentBrowserDragDropOperation = DragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>();
+	if (ContentBrowserDragDropOperation.IsValid())
+	{
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		const TArray<FContentBrowserItem>& DroppedFolders = ContentBrowserDragDropOperation->GetDraggedFolders();
+		for (const FContentBrowserItem& FolderItem : DroppedFolders)
+		{
+			constexpr bool bRecursive = false;
+			AssetRegistry.GetAssetsByPath(FolderItem.GetInternalPath(), AssetDataArray, bRecursive);
+		}
+
+		AssetDataArray.Append(ContentBrowserDragDropOperation->GetAssets());
+	}
+	else
+	{
+		return FReply::Handled();
+	}
+
+	if (AssetDataArray.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	// Create transaction for items added in the virtual folder
+	TUniquePtr<FScopedTransaction> Transaction;
 	for (const FAssetData& AssetData : AssetDataArray)
 	{
 		if (!AssetData.IsValid() || Sections.IsEmpty())
@@ -693,6 +739,7 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, 
 			continue;
 		}
 
+		const FString AssetPath = AssetData.PackagePath.ToString();
 		UObject* AssetObject = AssetData.GetAsset();
 		FAssetData ProcessedAssetData = AssetData;
 		if (OnProcessDroppedItemDelegate.IsBound())
@@ -706,14 +753,24 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, 
 			continue;
 		}
 
-		const bool bIsOfFilteredClass = Algo::AnyOf(Sections, [AssetObject](const FMetaHumanCharacterAssetsSection& Section)
-			{
-				return Section.ClassesToFilter.Contains(AssetObject->GetClass());
-			});
+		bool bIsCompatible = false;
+		if (IsItemCompatible.IsBound())
+		{
+			bIsCompatible = Algo::AnyOf(Sections, [this, ProcessedAssetData](const FMetaHumanCharacterAssetsSection& Section)
+				{
+					const TSharedRef<FMetaHumanCharacterAssetViewItem> NewAssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(ProcessedAssetData, Section.SlotName, FMetaHumanPaletteItemKey(), AssetThumbnailPool);
+					return IsItemCompatible.Execute(NewAssetItem, Section);
+				});
+		}
+		else
+		{
+			bIsCompatible = Algo::AnyOf(Sections, [AssetObject](const FMetaHumanCharacterAssetsSection& Section)
+				{
+					return Section.ClassesToFilter.Contains(AssetObject->GetClass());
+				});
+		}
 
-		const TSharedRef<FMetaHumanCharacterAssetViewItem> NewAssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(ProcessedAssetData, Sections[0].SlotName, FMetaHumanPaletteItemKey(), AssetThumbnailPool);
-		const bool bIsCompatible = IsItemCompatible.IsBound() && IsItemCompatible.Execute(NewAssetItem, Sections[0]);
-		if (!bIsOfFilteredClass && !bIsCompatible)
+		if (!bIsCompatible)
 		{
 			continue;
 		}
@@ -736,11 +793,17 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, 
 
 		if (bHasVirtualFolder)
 		{
-			VirtualFolderItems.Add(NewAssetItem.Get());
+			if (!Transaction.IsValid())
+			{
+				Transaction = MakeUnique<FScopedTransaction>(LOCTEXT("MetaHumanCharacter_AddAssetViewItems", "Add Items"));
+			}
+			SaveAssetToSectionFolder(ProcessedAssetData, AssetPath);
+			HandleVirtualFolderAsset(ProcessedAssetData);
 		}
-		else
+		else if (Sections.Num() == 1)
 		{
-			MoveAssetToSectionFolder(ProcessedAssetData, Sections[0]);
+			constexpr bool bAllowMoving = true;
+			SaveAssetToSectionFolder(ProcessedAssetData, Sections[0].ContentDirectoryToMonitor.Path, bAllowMoving);
 		}
 	}
 
@@ -821,13 +884,36 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDraggingAssetItem(const FGeometry&
 
 EVisibility SMetaHumanCharacterEditorAssetsView::GetDroppingAreaVisibility() const
 {
-	return bAllowDropping && bDraggedOver ? EVisibility::Visible : EVisibility::Collapsed;
+	return bAllowDropping ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-void SMetaHumanCharacterEditorAssetsView::MoveAssetToSectionFolder(const FAssetData& AssetData, const FMetaHumanCharacterAssetsSection& Section)
+void SMetaHumanCharacterEditorAssetsView::HandleVirtualFolderAsset(const FAssetData& AssetData)
+{
+	using namespace UE::MetaHuman::Private;
+
+	const UObject* AssetObject = AssetData.IsValid() ? AssetData.GetAsset() : nullptr;
+	if (!IsValid(AssetObject))
+	{
+		return;
+	}
+
+	if (VirtualFolderItems.ContainsByPredicate([AssetObject](const FMetaHumanCharacterAssetViewItem& Item)
+		{
+			return Item.AssetData.GetAsset() == AssetObject;
+		}))
+	{
+		return;
+	}
+
+	const TSharedRef<FMetaHumanCharacterAssetViewItem> NewAssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(AssetData, SlotName, FMetaHumanPaletteItemKey(), AssetThumbnailPool);
+	OnHandleVirtualItemDelegate.ExecuteIfBound(NewAssetItem);
+
+	VirtualFolderItems.Add(NewAssetItem.Get());
+}
+
+void SMetaHumanCharacterEditorAssetsView::SaveAssetToSectionFolder(const FAssetData& AssetData, const FString& FolderPath, bool bAllowMoving)
 {
 	UObject* AssetObject = AssetData.GetAsset();
-	const FString& FolderPath = Section.ContentDirectoryToMonitor.Path;
 	FString LocalFolderPath;
 	if (!AssetObject || !FPackageName::TryConvertGameRelativePackagePathToLocalPath(FolderPath, LocalFolderPath))
 	{
@@ -848,7 +934,7 @@ void SMetaHumanCharacterEditorAssetsView::MoveAssetToSectionFolder(const FAssetD
 		AssetObject->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
 		UObject* NewSaved = AssetTools.DuplicateAsset(AssetName, FolderPath, AssetObject);
 	}
-	else
+	else if (bAllowMoving)
 	{
 		const FAssetRenameData RenameData(AssetObject, FolderPath, AssetName);
 		AssetTools.RenameAssets({ RenameData });
@@ -883,6 +969,8 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 	OnPopulateAssetViewsItemsDelegate = InArgs._OnPopulateAssetViewsItems;
 	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
 	OnItemActivatedDelegate = InArgs._OnItemActivated;
+	OnItemDeletedDelegate = InArgs._OnItemDeleted;
+	OnHandleVirtualItemDelegate = InArgs._OnHadleVirtualItem;
 
 	IsItemCompatible = InArgs._IsItemCompatible;
 	IsItemChecked = InArgs._IsItemChecked;
@@ -985,6 +1073,42 @@ void SMetaHumanCharacterEditorAssetViewsPanel::RequestRefresh()
 	}
 }
 
+FReply SMetaHumanCharacterEditorAssetViewsPanel::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() != EKeys::Delete)
+	{
+		return FReply::Handled();
+	}
+
+	const TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> SelectedItems = GetSelectedItems();
+	if (SelectedItems.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("MetaHumanCharacter_DeleteAssetViewItems", "Delete Items"));
+	for (const TSharedPtr<FMetaHumanCharacterAssetViewItem>& SelectedItem : SelectedItems)
+	{
+		if (SelectedItem.IsValid())
+		{
+			OnItemDeletedDelegate.ExecuteIfBound(SelectedItem);
+		}
+	}
+
+	RequestRefresh();
+	return FReply::Handled();
+}
+
+void SMetaHumanCharacterEditorAssetViewsPanel::PostUndo(bool bSuccess)
+{
+	RequestRefresh();
+}
+
+void SMetaHumanCharacterEditorAssetViewsPanel::PostRedo(bool bSuccess)
+{
+	RequestRefresh();
+}
+
 void SMetaHumanCharacterEditorAssetViewsPanel::MakeAssetViewsPanel()
 {
 	if (!AssetViewSlotsBox.IsValid())
@@ -1009,16 +1133,18 @@ void SMetaHumanCharacterEditorAssetViewsPanel::MakeAssetViewsPanel()
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViewsSlot(const FName& SlotName)
 {
-	const FName GenericSlotName = FName(TEXT("Others"));
-	const FName FullSlotName = OnOverrideSlotNameDelegate.IsBound() ? OnOverrideSlotNameDelegate.Execute(SlotName) : SlotName;
+	using namespace UE::MetaHuman::Private;
+
+	const FName FullSlotName = OnOverrideSlotNameDelegate.IsBound() ? OnOverrideSlotNameDelegate.Execute(SlotName) : GenericSlotName;
 	TArray<FMetaHumanCharacterAssetsSection> Sections = GetSectionsBySlotName(SlotName);
 
 	// Add individual assets section
 	FMetaHumanCharacterAssetsSection IndividualAssetsSection;
 	IndividualAssetsSection.SlotName = SlotName;
-	IndividualAssetsSection.ContentDirectoryToMonitor.Path = TEXT("Individual Assets");
+	IndividualAssetsSection.ContentDirectoryToMonitor.Path = VirtualFolderName.ToString();
 	IndividualAssetsSection.ClassesToFilter = VirtualFolderClassesToFilter;
-	IndividualAssetsSection.bAllowAssetDropping = true;
+	IndividualAssetsSection.bPureVirtual = true;
+	Sections.Add(IndividualAssetsSection);
 
 	const TSharedRef<SVerticalBox> AssetViewsBox = SNew(SVerticalBox);
 	TSharedPtr<SWidget> AssetViewsSlotWidget = AssetViewsBox;
@@ -1039,8 +1165,16 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 			];
 	}
 
+	const bool bShowSingleFolder =
+		!bShowFolders ||
+		Algo::AllOf(Sections, 
+			[](const FMetaHumanCharacterAssetsSection& Section)
+			{
+				return Section.bPureVirtual;
+			});
+
 	bool bHasVirtualFolder = true;
-	if (bSingleFolder)
+	if (bShowSingleFolder)
 	{
 		// Add a single asset view for all sections
 		AssetViewsBox->AddSlot()
@@ -1058,39 +1192,18 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 				]
 				.Content()
 				[
-					GenerateAssetView(Sections, bHasVirtualFolder)
-				]
-			];
-
-		// Add the individual asset folder as separated
-		AssetViewsBox->AddSlot()
-			.Padding(-6.f, -4.f)
-			.AutoHeight()
-			[
-				SNew(SMetaHumanCharacterEditorToolPanel)
-				.HierarchyLevel(EMetaHumanCharacterEditorPanelHierarchyLevel::Middle)
-				.Label(FText::FromString(IndividualAssetsSection.ContentDirectoryToMonitor.Path))
-				.RoundedBorders(!bAllowSlots)
-				.Padding(8.f)
-				.HeaderContent()
-				[
-					GenerateSectionToolbar()
-				]
-				.Content()
-				[
-					GenerateAssetView({ IndividualAssetsSection }, bHasVirtualFolder)
+					GenerateAssetView(Sections, SlotName, bHasVirtualFolder)
 				]
 			];
 	}
 	else
 	{
 		// Gather all sections before iterating
-		Sections.Add(IndividualAssetsSection);
 		for (const FMetaHumanCharacterAssetsSection& Section : Sections)
 		{
 			const FString FolderName = Section.ContentDirectoryToMonitor.Path;
-			const FSlateBrush* FolderIcon = FolderName != TEXT("Individual Assets") ? FAppStyle::Get().GetBrush(TEXT("Icons.FolderClosed")) : nullptr;
-			bHasVirtualFolder = FolderName == TEXT("Individual Assets");
+			const FSlateBrush* FolderIcon = FolderName != VirtualFolderName ? FAppStyle::Get().GetBrush(TEXT("Icons.FolderClosed")) : nullptr;
+			bHasVirtualFolder = FolderName == VirtualFolderName;
 
 			AssetViewsBox->AddSlot()
 				.Padding(-6.f, -4.f)
@@ -1108,7 +1221,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 					]
 					.Content()
 					[
-						GenerateAssetView({ Section }, bHasVirtualFolder)
+						GenerateAssetView({ Section }, SlotName, bHasVirtualFolder)
 					]
 				];
 		}
@@ -1117,21 +1230,17 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 	return AssetViewsSlotWidget.ToSharedRef();
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(const TArray<FMetaHumanCharacterAssetsSection>& Sections, bool bHasVirtualFolder)
+TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(const TArray<FMetaHumanCharacterAssetsSection>& Sections, const FName& SlotName, bool bHasVirtualFolder)
 {
-	const bool bAllowDropping = Algo::AllOf(Sections, [](const FMetaHumanCharacterAssetsSection& Section)
-		{
-			return Section.bAllowAssetDropping;
-		});
-
 	const TSharedRef<SMetaHumanCharacterEditorArrowButton> ArrowButton = SNew(SMetaHumanCharacterEditorArrowButton);
 	const TSharedRef<SMetaHumanCharacterEditorAssetsView> NewAssetView =
 		SNew(SMetaHumanCharacterEditorAssetsView)
+		.SlotName(SlotName)
 		.Sections(Sections)
 		.ExcludedObjects(ExcludedObjects)
 		.SelectionMode(bAllowMultiSelection ? ESelectionMode::Multi : ESelectionMode::Single)
 		.AllowDragging(bAllowDragging)
-		.AllowDropping(bAllowDropping)
+		.AllowDropping(bHasVirtualFolder)
 		.HasVirtualFolder(bHasVirtualFolder)
 		.OnOverrideThumbnail(OnOverrideThumbnailDelegate)
 		.OnProcessDroppedItem(OnProcessDroppedItemDelegate)
@@ -1142,6 +1251,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 		.OnPopulateItems(OnPopulateAssetViewsItemsDelegate)
 		.OnSelectionChanged(this, &SMetaHumanCharacterEditorAssetViewsPanel::OnItemSelectionChanged)
 		.OnItemActivated(OnItemActivatedDelegate)
+		.OnHadleVirtualItem(OnHandleVirtualItemDelegate)
 		.Visibility_Lambda([ArrowButton]()
 			{
 				return ArrowButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -1183,15 +1293,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateSettingsMe
 
 		Section.AddMenuEntry
 		(
-			TEXT("Single Folder"),
-			LOCTEXT("AssetViewsPanel_SingleFolderOption_Label", "Single Folder"),
-			LOCTEXT("AssetViewsPanel_SingleFolderOption_Tooltip", "Show/Hide assets under a single folder"),
+			TEXT("Show Folders"),
+			LOCTEXT("AssetViewsPanel_ShowFoldersOption_Label", "Show Folders"),
+			LOCTEXT("AssetViewsPanel_ShowFolders_Tooltip", "Show/Hide assets folders"),
 			FSlateIcon(),
 			FUIAction
 			(
-				FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorAssetViewsPanel::ToggleSingleFolder),
+				FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorAssetViewsPanel::ToggleShowFolders),
 				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([this]() { return bSingleFolder; })
+				FIsActionChecked::CreateLambda([this]() { return bShowFolders; })
 			),
 			EUserInterfaceActionType::ToggleButton
 		);
@@ -1318,9 +1428,9 @@ void SMetaHumanCharacterEditorAssetViewsPanel::OpenProjectSettings()
 	}
 }
 
-void SMetaHumanCharacterEditorAssetViewsPanel::ToggleSingleFolder()
+void SMetaHumanCharacterEditorAssetViewsPanel::ToggleShowFolders()
 {
-	bSingleFolder = !bSingleFolder;
+	bShowFolders = !bShowFolders;
 
 	RequestRefresh();
 }

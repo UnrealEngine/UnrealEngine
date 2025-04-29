@@ -41,7 +41,7 @@ protected:
 	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() = 0;
 
 	/** Called to override the item thumbnail brush. */
-	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const = 0;
+	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const = 0;
 
 	/** Reference to the Blend Tool panel, used for handling preset blending. */
 	TSharedPtr<SMetaHumanCharacterEditorBlendToolPanel> BlendToolPanel;
@@ -64,7 +64,10 @@ protected:
 	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() override;
 
 	/** Called to override the item thumbnail brush. */
-	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const override;
+	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const override;
+
+	/** Name identifier for the slot where virtual assets from the head blend tool are stored. */
+	static FName HeadBlendAssetsSlotName;
 };
 
 class SMetaHumanCharacterEditorBodyBlendToolView
@@ -84,7 +87,7 @@ protected:
 	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() override;
 
 	/** Called to override the item thumbnail brush. */
-	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const override;
+	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const override;
 
 private:
 	/** Gets the visibility for the fixed body warning. */
@@ -95,4 +98,7 @@ private:
 
 	/* Perform parameteric fit for fixed body types */
 	FReply OnPerformParametricFitButtonClicked() const;
+
+	/** Name identifier for the slot where virtual assets from the body blend tool are stored. */
+	static FName BodyBlendAssetsSlotName;
 };

@@ -252,8 +252,10 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDeleteButtonClicked()
 
 void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter)
 {
+	VirtualFolderSlotName = InArgs._VirtualFolderSlotName;
 	OnItemActivatedDelegate = InArgs._OnItemActivated;
 	OnOverrideItemThumbnailDelegate = InArgs._OnOverrideItemThumbnail;
+	CharacterWeakPtr = InCharacter;
 
 	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
 	if (!MetaHumanEditorSettings->GetOnPresetsDirectoriesChanged().IsBoundToObject(this))
@@ -353,8 +355,11 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 				.ExcludedObjects({ InCharacter })
 				.VirtualFolderClassesToFilter({ UMetaHumanCharacter::StaticClass() })
 				.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorBlendToolPanel::OnPopulateAssetViewsItems)
+				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted)
+				.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorBlendToolPanel::OnHandleBlendVirtualItem)
 				.OnItemActivated(OnItemActivatedDelegate)
 				.OnOverrideThumbnail(OnOverrideItemThumbnailDelegate)
+
 			]
 		];
 }
@@ -379,6 +384,42 @@ TArray<FAssetData> SMetaHumanCharacterEditorBlendToolPanel::GetBlendableItems() 
 	return ItemsData;
 }
 
+TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel::GetCharacterIndividualAssets() const
+{
+	TArray<FMetaHumanCharacterAssetViewItem> Items;
+
+	UMetaHumanCharacter* Character = CharacterWeakPtr.IsValid() ? CharacterWeakPtr.Get() : nullptr;
+	if (!Character)
+	{
+		return Items;
+	}
+
+	const FMetaHumanCharacterIndividualAssets* IndividualAssets = Character->CharacterIndividualAssets.Find(VirtualFolderSlotName);
+	if (!IndividualAssets)
+	{
+		return Items;
+	}
+
+	for (TSoftObjectPtr<UMetaHumanCharacter> Item : IndividualAssets->Characters)
+	{
+		if (!Item.IsValid())
+		{
+			continue;
+		}
+
+		const FAssetData AssetData = FAssetData(Item.Get());
+		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, NAME_None, FMetaHumanPaletteItemKey(), nullptr);
+		Items.Add(AssetItem);
+	}
+
+	// Sort assets by name
+	Items.Sort([](const FMetaHumanCharacterAssetViewItem& ItemA, const FMetaHumanCharacterAssetViewItem& ItemB)
+		{
+			return ItemA.AssetData.AssetName.Compare(ItemB.AssetData.AssetName) < 0;
+		});
+
+	return Items;
+}
 
 TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorBlendToolPanel::GetAssetViewsSections() const
 {
@@ -393,7 +434,6 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorBlendToolPanel
 		Section.ClassesToFilter = ClassesToFiler;
 		Section.ContentDirectoryToMonitor = Path;
 		Section.SlotName = NAME_None;
-		Section.bAllowAssetDropping = false;
 		Sections.AddUnique(Section);
 	}
 
@@ -401,7 +441,6 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorBlendToolPanel
 	ProjectContentSection.ClassesToFilter = ClassesToFiler;
 	ProjectContentSection.ContentDirectoryToMonitor = FDirectoryPath(TEXT("/Game"));
 	ProjectContentSection.SlotName = NAME_None;
-	ProjectContentSection.bAllowAssetDropping = false;
 	Sections.AddUnique(ProjectContentSection);
 
 	// Filter valid section settings
@@ -430,6 +469,12 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel
 {
 	TArray<FMetaHumanCharacterAssetViewItem> Items;
 
+	if (InSection.ContentDirectoryToMonitor.Path == TEXT("Individual Assets"))
+	{
+		Items.Append(GetCharacterIndividualAssets());
+		return Items;
+	}
+
 	TArray<FAssetData> FoundAssets;
 	FMetaHumanCharacterAssetObserver::Get().GetAssets(
 		FName(InSection.ContentDirectoryToMonitor.Path),
@@ -448,6 +493,50 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel
 	}
 
 	return Items;
+}
+
+void SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
+{
+	UMetaHumanCharacter* Character = CharacterWeakPtr.IsValid() ? CharacterWeakPtr.Get() : nullptr;
+	if (!Character || !Item.IsValid())
+	{
+		return;
+	}
+
+	UMetaHumanCharacter* CharacterItem = Cast<UMetaHumanCharacter>(Item->AssetData.GetAsset());
+	FMetaHumanCharacterIndividualAssets* IndividualAssets = Character->CharacterIndividualAssets.Find(VirtualFolderSlotName);
+	if (!CharacterItem || !IndividualAssets)
+	{
+		return;
+	}
+
+	if (IndividualAssets->Characters.Contains(CharacterItem))
+	{
+		Character->Modify();
+		IndividualAssets->Characters.Remove(TNotNull<UMetaHumanCharacter*>(CharacterItem));
+	}
+}
+
+void SMetaHumanCharacterEditorBlendToolPanel::OnHandleBlendVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
+{
+	UMetaHumanCharacter* Character = CharacterWeakPtr.IsValid() ? CharacterWeakPtr.Get() : nullptr;
+	if (!Character || !Item.IsValid())
+	{
+		return;
+	}
+
+	UMetaHumanCharacter* CharacterItem = Cast<UMetaHumanCharacter>(Item->AssetData.GetAsset());
+	if (!CharacterItem)
+	{
+		return;
+	}
+
+	FMetaHumanCharacterIndividualAssets& IndividualAssets = Character->CharacterIndividualAssets.FindOrAdd(VirtualFolderSlotName);
+	if (!IndividualAssets.Characters.Contains(CharacterItem))
+	{
+		Character->Modify();
+		IndividualAssets.Characters.Add(TNotNull<UMetaHumanCharacter*>(CharacterItem));
+	}
 }
 
 void SMetaHumanCharacterEditorBlendToolPanel::OnPresetsDirectoriesChanged()

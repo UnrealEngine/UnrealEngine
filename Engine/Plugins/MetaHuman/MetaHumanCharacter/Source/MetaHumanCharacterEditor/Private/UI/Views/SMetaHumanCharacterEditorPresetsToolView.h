@@ -73,11 +73,20 @@ private:
 	/** Applies the preset properties values. */
 	void ApplyPreset();
 
+	/** Gets and array of items containing the stored Character individual assets. */
+	TArray<FMetaHumanCharacterAssetViewItem> GetCharacterIndividualAssets() const;
+
 	/** Gets the sections array for the wardrobe asset views panel. */
 	TArray<FMetaHumanCharacterAssetsSection> GetAssetViewsSections() const;
 
 	/** Called when to populate asset views with items. */
 	TArray<FMetaHumanCharacterAssetViewItem> OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges);
+
+	/** Called when the given item has been deleted. */
+	void OnPresetsToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
+	/** Called when the given item has been moved in a virtual folder. */
+	void OnHandlePresetsVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
 
 	/** Called when the Project Settings selected directory paths have been changed. */
 	void OnPresetsDirectoriesChanged();
@@ -90,4 +99,7 @@ private:
 
 	/** Reference to the window which displays the Presets properties. */
 	TSharedPtr<SWindow> PresetsPropertiesWindow;
+
+	/** Name identifier for the slot where virtual assets from the presets library are stored. */
+	static FName PresetsLibraryAssetsSlotName;
 };

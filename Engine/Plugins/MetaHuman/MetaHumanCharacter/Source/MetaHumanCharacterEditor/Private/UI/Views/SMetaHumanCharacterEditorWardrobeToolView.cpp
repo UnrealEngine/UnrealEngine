@@ -5,10 +5,14 @@
 #include "Algo/Find.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetToolsModule.h"
 #include "ClassIconFinder.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
+#include "HAL/FileManager.h"
+#include "IAssetTools.h"
 #include "IDetailsView.h"
 #include "ImageCoreUtils.h"
 #include "ImageUtils.h"
@@ -24,6 +28,7 @@
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanWardrobeItem.h"
+#include "MetaHumanWardrobeItemFactory.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "PropertyEditorModule.h"
@@ -42,6 +47,9 @@
 extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorWardrobeToolView"
+
+FName SMetaHumanCharacterEditorWardrobeToolView::VirtualFolderName = FName(TEXT("Individual Assets"));
+FName SMetaHumanCharacterEditorWardrobeToolView::SkeletalMeshSlotName = FName(TEXT("SkeletalMesh"));
 
 void SMetaHumanCharacterEditorWardrobeToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorWardrobeTool* InTool)
 {
@@ -122,19 +130,20 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeToo
 			SAssignNew(AssetViewsPanel, SMetaHumanCharacterEditorAssetViewsPanel)
 			.AssetViewSections(this, &SMetaHumanCharacterEditorWardrobeToolView::GetWardrobeAssetViewsSections, Character, Specification)
 			.VirtualFolderClassesToFilter({ UMetaHumanWardrobeItem::StaticClass() })
-			.AllowDragging(true)
+			.AllowDragging(false)
 			.AllowSlots(true)
 			.AllowMultiSelection(true)
 			.AllowSlotMultiSelection(true)
 			.IsItemCompatible(this, &SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible)
 			.IsItemChecked(this, &SMetaHumanCharacterEditorWardrobeToolView::IsItemChecked)
-			.IsItemAvailable(this, &SMetaHumanCharacterEditorWardrobeToolView::IsItemAvailable)
 			.IsItemActive(this, &SMetaHumanCharacterEditorWardrobeToolView::IsItemActive)
 			.OnOverrideSlotName(this, &SMetaHumanCharacterEditorWardrobeToolView::OnOverrideSlotName)
 			.OnOverrideThumbnail(this, &SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush)
 			.OnProcessDroppedItem(this, &SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedItem)
 			.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorWardrobeToolView::OnPopulateAssetViewsItems)
 			.OnItemActivated(this, &SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolItemActivated)
+			.OnItemDeleted(this, &SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolVirtualItemDeleted)
+			.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorWardrobeToolView::OnHandleWardrobeVirtualItem)
 		];
 
 	return AssetsViewSectionWidget;
@@ -195,6 +204,88 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeToo
 	return ToolbarSectionWidget;
 }
 
+void SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeItemsForCompatibleAssets(const FMetaHumanCharacterAssetsSection& Section)
+{
+	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	if (!IsValid(Collection))
+	{
+		return;
+	}
+
+	FString LocalFolderPath;
+	if (!FPackageName::TryConvertGameRelativePackagePathToLocalPath(Section.ContentDirectoryToMonitor.Path, LocalFolderPath))
+	{
+		return;
+	}
+
+	if (!IFileManager::Get().DirectoryExists(*LocalFolderPath))
+	{
+		return;
+	}
+
+	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(Section.SlotName);
+	if (!PipelineSlot)
+	{
+		return;
+	}
+
+	TArray<FAssetData> FoundWardrobeItemAssets;
+	FMetaHumanCharacterAssetObserver::Get().GetWardrobeAssets(
+		FName(Section.ContentDirectoryToMonitor.Path),
+		TSet(Section.ClassesToFilter),
+		FoundWardrobeItemAssets);
+
+	UMetaHumanWardrobeItemFactory* WardrobeItemFactory = NewObject<UMetaHumanWardrobeItemFactory>();
+	for (const TSoftClassPtr<UObject>& SupportedType : PipelineSlot->SupportedPrincipalAssetTypes)
+	{
+		if (!SupportedType.IsValid())
+		{
+			continue;
+		}
+
+		TArray<FAssetData> FoundAssets;
+		FMetaHumanCharacterAssetObserver::Get().GetAssets(
+			FName(Section.ContentDirectoryToMonitor.Path),
+			{ SupportedType.Get() },
+			FoundAssets);
+
+		for (const FAssetData& AssetData : FoundAssets)
+		{
+			if (!AssetData.IsValid())
+			{
+				continue;
+			}
+
+			const bool bItemAlreadyExists = FoundWardrobeItemAssets.ContainsByPredicate(
+				[AssetData](const FAssetData& ItemData)
+				{
+					const UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(ItemData.GetAsset());
+					if (WardrobeItem)
+					{
+						return WardrobeItem->PrincipalAsset.ToSoftObjectPath() == AssetData.ToSoftObjectPath();
+					}
+
+					return false;
+				});
+
+			if (bItemAlreadyExists)
+			{
+				continue;
+			}
+
+			FString NewName = FString::Printf(TEXT("WI_%s"), *AssetData.AssetName.ToString());
+
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+			UObject* NewWardrobeItemObject = AssetTools.CreateAsset(NewName, Section.ContentDirectoryToMonitor.Path, UMetaHumanWardrobeItem::StaticClass(), WardrobeItemFactory);
+			if (UMetaHumanWardrobeItem* NewWardrobeItem = Cast<UMetaHumanWardrobeItem>(NewWardrobeItemObject))
+			{
+				NewWardrobeItem->PrincipalAsset = AssetData.GetSoftObjectPath();
+			}
+		}
+	}
+}
+
 void SMetaHumanCharacterEditorWardrobeToolView::RegisterToolbarCommands()
 {
 	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
@@ -231,6 +322,44 @@ void SMetaHumanCharacterEditorWardrobeToolView::RegisterToolbarCommands()
 	);
 }
 
+TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolView::GetWardrobeIndividualAssets(const FName& SlotName) const
+{
+	TArray<FMetaHumanCharacterAssetViewItem> Items;
+
+	UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool);
+	const UMetaHumanCharacter* Character = WardrobeTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(WardrobeTool->GetTarget()) : nullptr;
+	if (!Character)
+	{
+		return Items;
+	}
+
+	const FMetaHumanCharacterWardrobeIndividualAssets* IndividualAssets = Character->WardrobeIndividualAssets.Find(SlotName);
+	if (!IndividualAssets)
+	{
+		return Items;
+	}
+
+	for (TSoftObjectPtr<UMetaHumanWardrobeItem> Item : IndividualAssets->Items)
+	{
+		if (!Item.IsValid())
+		{
+			continue;
+		}
+
+		const FAssetData AssetData = FAssetData(Item.Get());
+		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, SlotName, FMetaHumanPaletteItemKey(), nullptr);
+		Items.Add(AssetItem);
+	}
+
+	// Sort assets by name
+	Items.Sort([](const FMetaHumanCharacterAssetViewItem& ItemA, const FMetaHumanCharacterAssetViewItem& ItemB)
+		{
+			return ItemA.AssetData.AssetName.Compare(ItemB.AssetData.AssetName) < 0;
+		});
+	
+	return Items;
+}
+
 TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolView::GetWardrobeAssetViewsSections(const UMetaHumanCharacter* InCharacter, const UMetaHumanCharacterPipelineSpecification* InSpec) const
 {
 	// TODO: Sort this by targeted filter, if possible.
@@ -252,11 +381,17 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 
 	// Append user sections from project settings
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-
 	for (const FMetaHumanCharacterAssetsSection& InSection : Settings->WardrobePaths)
 	{
 		Sections.AddUnique(InSection);
 	}
+
+	FMetaHumanCharacterAssetsSection SkelMeshClothingSection;
+	SkelMeshClothingSection.ClassesToFilter = { USkeletalMesh::StaticClass() };
+	SkelMeshClothingSection.ContentDirectoryToMonitor.Path = VirtualFolderName.ToString();
+	SkelMeshClothingSection.SlotName = SkeletalMeshSlotName;
+	SkelMeshClothingSection.bPureVirtual = true;
+	Sections.AddUnique(SkelMeshClothingSection);
 
 	// Filter valid section settings
 	TArray<FName> SpecificationSlotNames;
@@ -269,8 +404,9 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 			}
 
 			FString LongPackageName;
-			// Check if we provided the long package name
-			if (!FPackageName::TryConvertLongPackageNameToFilename(
+			// Check if the section is pure virtual or if we provided the long package name
+			if (!Section.bPureVirtual && 
+				!FPackageName::TryConvertLongPackageNameToFilename(
 				Section.ContentDirectoryToMonitor.Path,
 				LongPackageName))
 			{
@@ -309,8 +445,10 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& Section) const
 {
 	bool bIsCompatible = false;
+	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
 	const UObject* AssetObject = Item.IsValid() ? Item->AssetData.GetAsset() : nullptr;
-	if (!IsValid(AssetObject))
+	if (!IsValid(Collection) || !IsValid(AssetObject))
 	{
 		return bIsCompatible;
 	}
@@ -321,8 +459,14 @@ bool SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible(TSharedPtr<FMet
 		return bIsCompatible;
 	}
 
-	if (Section.ClassesToFilter.Contains(WardrobeItem->StaticClass()) ||
-		Section.ClassesToFilter.Contains(WardrobeItem->PrincipalAsset->GetClass()))
+	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(Item->SlotName);
+	if (PipelineSlot && WardrobeItem->PrincipalAsset.IsValid())
+	{
+		const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		const FAssetData PrincipalAssetData = AssetRegistry.GetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath());
+		bIsCompatible = PipelineSlot->SupportsAsset(PrincipalAssetData);
+	}
+	else if (Item->SlotName == NAME_None)
 	{
 		bIsCompatible = true;
 	}
@@ -332,17 +476,26 @@ bool SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible(TSharedPtr<FMet
 
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemChecked(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
-	return false;
-}
-
-bool SMetaHumanCharacterEditorWardrobeToolView::IsItemAvailable(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
-{
-	return true;
+	return Item.IsValid() && !Item->PaletteItemKey.IsNull();
 }
 
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemActive(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
-	return false;
+	bool bIsItemActive = false;
+	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	if (!Collection || !Item.IsValid())
+	{
+		return bIsItemActive;
+	}
+
+	FMetaHumanPaletteItemKey CurrentSelectionItemKey;
+	if (Collection->GetMutableDefaultInstance()->TryGetAnySlotSelection(Item->SlotName, CurrentSelectionItemKey))
+	{
+		bIsItemActive = CurrentSelectionItemKey == Item->PaletteItemKey;
+	}
+
+	return bIsItemActive;
 }
 
 FName SMetaHumanCharacterEditorWardrobeToolView::OnOverrideSlotName(const FName& SlotName)
@@ -350,7 +503,7 @@ FName SMetaHumanCharacterEditorWardrobeToolView::OnOverrideSlotName(const FName&
 	const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
 	if (WardrobeSettings)
 	{
-		return *WardrobeSettings->SlotNameToCategoryName(SlotName).ToString();
+		return *WardrobeSettings->SlotNameToCategoryName(SlotName, FText::FromName(SlotName)).ToString();
 	}
 
 	return SlotName;
@@ -470,6 +623,13 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 		return Items;
 	}
 
+	if (InSection.ContentDirectoryToMonitor.Path == VirtualFolderName.ToString())
+	{
+		Items.Append(GetWardrobeIndividualAssets(SlotName));
+		return Items;
+	}
+
+	CreateWardrobeItemsForCompatibleAssets(InSection);
 	TArray<FAssetData> FoundAssets;
 	if (SlotName == NAME_None)
 	{
@@ -525,6 +685,52 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolItemActivated(TSha
 		{
 			AssetViewsPanel->RequestRefresh();
 		}
+	}
+}
+
+void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
+{
+	UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool);
+	UMetaHumanCharacter* Character = WardrobeTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(WardrobeTool->GetTarget()) : nullptr;
+	if (!Character || !Item.IsValid())
+	{
+		return;
+	}
+
+	UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(Item->AssetData.GetAsset());
+	FMetaHumanCharacterWardrobeIndividualAssets* IndividualAssets = Character->WardrobeIndividualAssets.Find(Item->SlotName);
+	if (!WardrobeItem || !IndividualAssets)
+	{
+		return;
+	}
+
+	if (IndividualAssets->Items.Contains(WardrobeItem))
+	{
+		Character->Modify();
+		IndividualAssets->Items.Remove(TNotNull<UMetaHumanWardrobeItem*>(WardrobeItem));
+	}
+}
+
+void SMetaHumanCharacterEditorWardrobeToolView::OnHandleWardrobeVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
+{
+	UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool);
+	UMetaHumanCharacter* Character = WardrobeTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(WardrobeTool->GetTarget()) : nullptr;
+	if (!Character || !Item.IsValid())
+	{
+		return;
+	}
+
+	UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(Item->AssetData.GetAsset());
+	if (!WardrobeItem)
+	{
+		return;
+	}
+
+	FMetaHumanCharacterWardrobeIndividualAssets& IndividualAssets = Character->WardrobeIndividualAssets.FindOrAdd(Item->SlotName);
+	if (!IndividualAssets.Items.Contains(WardrobeItem))
+	{
+		Character->Modify();
+		IndividualAssets.Items.Add(TNotNull<UMetaHumanWardrobeItem*>(WardrobeItem));
 	}
 }
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditorUndoClient.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "MetaHumanCharacter.h"
 #include "Widgets/SCompoundWidget.h"
@@ -168,6 +169,7 @@ class SMetaHumanCharacterEditorAssetsView : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorAssetsView)
 		: _SelectionMode(ESelectionMode::Single)
+		, _SlotName(NAME_None)
 		, _AllowDragging(true)
 		, _AllowDropping(false)
 		{}
@@ -180,6 +182,9 @@ public:
 
 		/** The selection mode of the items in the view. */
 		SLATE_ARGUMENT(ESelectionMode::Type, SelectionMode)
+
+		/** The slot name associated to the view sections, or NAME_None if slots are not allowed. */
+		SLATE_ARGUMENT(FName, SlotName)
 
 		/** True if asset dragging is allowed. */
 		SLATE_ARGUMENT(bool, AllowDragging)
@@ -204,6 +209,9 @@ public:
 
 		/** Called when an item is activated. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemActivated)
+
+		/** Called when an item is added to the virtual assets folder. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnHadleVirtualItem);
 
 		/** Called to get whether the item is compatible with a section. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnGetSectionState, IsItemCompatible)
@@ -263,7 +271,11 @@ private:
 	/** Gets the visibility of the dropping area widgets. */
 	EVisibility GetDroppingAreaVisibility() const;
 
-	void MoveAssetToSectionFolder(const FAssetData& AssetData, const FMetaHumanCharacterAssetsSection& Section);
+	/** Handles the assets in the VirtualFolderItems array. */
+	void HandleVirtualFolderAsset(const FAssetData& AssetData);
+
+	/** Saves an asset in the given folder path, if valid. */
+	void SaveAssetToSectionFolder(const FAssetData& AssetData, const FString& FolderPath, bool bAllowMoving = false);
 
 	/** The delegate to execute to get thumbnail brushes overrides. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideThumbnailDelegate;
@@ -279,6 +291,9 @@ private:
 
 	/** The delegate to execute when an item is activated. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemActivatedDelegate;
+
+	/** The delegate to execute when an item is added to the virtual assets folder. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnHandleVirtualItemDelegate;
 
 	/** The delegate to execute to get whether the item is compatible with a section. */
 	FMetaHumanCharacterEditorOnGetSectionState IsItemCompatible;
@@ -317,13 +332,16 @@ private:
 	TArray<FMetaHumanCharacterAssetsSection> Sections;
 	TArray<TWeakObjectPtr<UObject>> ExcludedObjects;
 	ESelectionMode::Type SelectionMode = ESelectionMode::Type::Single;
+	FName SlotName;
 	bool bAllowDragging = true;
 	bool bAllowDropping = false;
 	bool bHasVirtualFolder = false;
 };
 
 /** Displays a selection of assets from specified folders into sorted into editor asset views. */
-class SMetaHumanCharacterEditorAssetViewsPanel : public SCompoundWidget
+class SMetaHumanCharacterEditorAssetViewsPanel 
+	: public SCompoundWidget
+	, public FSelfRegisteringEditorUndoClient
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorAssetViewsPanel)
@@ -372,6 +390,12 @@ public:
 		/** Called when an item is activated. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemActivated)
 
+		/** Called when an item is deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemDeleted)
+
+		/** Called when an item is added to the virtual assets folder. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnHadleVirtualItem);
+
 		/** Called to get whether the item is compatible with a section. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnGetSectionState, IsItemCompatible)
 
@@ -402,6 +426,16 @@ public:
 	/** Requests the refreshing of the panel. */
 	void RequestRefresh();
 
+	//~ Begin SWidget interface
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget interface
+
+protected:
+	//~ Begin FSelfRegisteringEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	//~ End FSelfRegisteringEditorUndoClient interface
+
 private:
 	/** Makes the asset views panel, using the stored parameters. */
 	void MakeAssetViewsPanel();
@@ -410,7 +444,7 @@ private:
 	TSharedRef<SWidget> GenerateAssetViewsSlot(const FName& SlotName);
 
 	/** Generates an asset view slot with the given slot name. */
-	TSharedRef<SWidget> GenerateAssetView(const TArray<FMetaHumanCharacterAssetsSection>& Sections, bool bHasVirtualFolder = false);
+	TSharedRef<SWidget> GenerateAssetView(const TArray<FMetaHumanCharacterAssetsSection>& Sections, const FName& SlotName, bool bHasVirtualFolder = false);
 
 	/** Generates the toolbar for an asset view section. */
 	TSharedRef<SWidget> GenerateSectionToolbar() const;
@@ -436,8 +470,8 @@ private:
 	/** Opens the project settings menu. */
 	void OpenProjectSettings();
 
-	/** Toggles the single folder option state. */
-	void ToggleSingleFolder();
+	/** Toggles the show folders option state. */
+	void ToggleShowFolders();
 
 	/** Refreshes the panel asset views widgets. */
 	void Refresh();
@@ -459,6 +493,12 @@ private:
 
 	/** The delegate to execute when an item is activated. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemActivatedDelegate;
+
+	/** The delegate to execute when an item is deleted. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemDeletedDelegate;
+
+	/** The delegate to execute when an item is added to the virtual assets folder. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnHandleVirtualItemDelegate;
 
 	/** The delegate to execute to get whether the item is compatible with a section. */
 	FMetaHumanCharacterEditorOnGetSectionState IsItemCompatible;
@@ -487,8 +527,8 @@ private:
 	/** The array of slot names used for creating slots. */
 	TArray<FName> AssetViewsSlotNames;
 
-	/** True to show all sections in a slot under a single folder. */
-	bool bSingleFolder = false;
+	/** True to show sections as single folders. */
+	bool bShowFolders = false;
 
 	/** Slate arguments. */
 	TAttribute<TArray<FMetaHumanCharacterAssetsSection>> AssetViewSections;
