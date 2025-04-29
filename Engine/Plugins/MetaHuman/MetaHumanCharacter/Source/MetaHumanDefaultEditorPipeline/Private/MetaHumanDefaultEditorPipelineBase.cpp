@@ -1233,9 +1233,28 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 		NewEntry.MaterialInstance = NewInstance;
 		NewEntry.AdditionalMaterialSlotNames = BakedMaterial.AdditionalMaterialSlotNames;
 
-		// Remove metadata for the material we are replacing so it doesn't get unpacked
 		if (const FSkeletalMaterial* FoundMaterial = Algo::FindBy(InOutSkelMeshMaterials, BakedMaterial.PrimaryMaterialSlotName, &FSkeletalMaterial::MaterialSlotName))
 		{
+			for (FName ParameterToCopy : BakedMaterial.ParametersToCopy)
+			{
+				float ScalarParam;
+				FLinearColor VectorParam;
+				UTexture* TextureParam;
+				if (FoundMaterial->MaterialInterface->GetScalarParameterValue(ParameterToCopy, ScalarParam))
+				{
+					NewInstance->SetScalarParameterValueEditorOnly(ParameterToCopy, ScalarParam);
+				}
+				else if (FoundMaterial->MaterialInterface->GetVectorParameterValue(ParameterToCopy, VectorParam))
+				{
+					NewInstance->SetVectorParameterValueEditorOnly(ParameterToCopy, VectorParam);
+				}
+				else if (FoundMaterial->MaterialInterface->GetTextureParameterValue(ParameterToCopy, TextureParam))
+				{
+					NewInstance->SetTextureParameterValueEditorOnly(ParameterToCopy, TextureParam);
+				}
+			}
+
+			// Remove metadata for the material we are replacing so it doesn't get unpacked
 			InOutGeneratedAssets.RemoveAssetMetadata(FoundMaterial->MaterialInterface);
 		}
 

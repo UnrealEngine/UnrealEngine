@@ -130,6 +130,10 @@ public:
 	/** The name that the generated material instance should be given */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName OutputMaterialName;
+
+	/** List of parameters to copy from the input material defined in PrimaryMaterialSlotName */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	TArray<FName> ParametersToCopy;
 };
 
 USTRUCT()
