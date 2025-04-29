@@ -25,6 +25,7 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryValue.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/VarInt.h"
 #include "String/Split.h"
 #include "Templates/Function.h"
@@ -119,19 +120,42 @@ static void LogFieldValue(TStringBuilderBase<CharType>& Out, const FCbFieldView&
 		break;
 	case ECbFieldType::Object:
 	case ECbFieldType::UniformObject:
-		if (FCbFieldView TextField = Accessor.AsObjectView().FindViewIgnoreCase(ANSITEXTVIEW("$text")); TextField.IsString())
 		{
-			Out.Append(TextField.AsString());
-		}
-		else if (FCbFieldView FormatField = Accessor.AsObjectView().FindViewIgnoreCase(ANSITEXTVIEW("$format")); FormatField.IsString())
-		{
-			TStringBuilder<128> Format(InPlace, FormatField.AsString());
-			FLogTemplate* Template = CreateLogTemplate(*Format, {.bAllowSubObjectReferences = true});
-			FormatLogTo(Out, Template, Accessor.AsObjectView().CreateViewIterator());
-			DestroyLogTemplate(Template);
-		}
-		else
-		{
+			FCbObjectView Object = Accessor.AsObjectView();
+
+			// Use $text if present.
+			if (FCbFieldView TextField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$text")); TextField.IsString())
+			{
+				Out.Append(TextField.AsString());
+				break;
+			}
+
+			// Use $format for formatting if present.
+			if (FCbFieldView FormatField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$format")); FormatField.IsString())
+			{
+				TStringBuilder<128> Format(InPlace, FormatField.AsString());
+				FLogTemplate* Template = CreateLogTemplate(*Format, {.bAllowSubObjectReferences = true});
+				FormatLogTo(Out, Template, Object.CreateViewIterator());
+				DestroyLogTemplate(Template);
+				break;
+			}
+
+			// Use $locformat/$locns/$loctext for localized formatting if present.
+			FCbFieldView LocFormatField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$locformat"));
+			FCbFieldView LocNamespaceField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$locns"));
+			FCbFieldView LocKeyField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$lockey"));
+			if (LocFormatField.IsString() && LocNamespaceField.IsString() && LocKeyField.IsString())
+			{
+				TStringBuilder<32> Namespace(InPlace, LocNamespaceField.AsString());
+				TStringBuilder<32> Key(InPlace, LocKeyField.AsString());
+				TStringBuilder<128> Format(InPlace, LocFormatField.AsString());
+				FLogTemplate* Template = CreateLogTemplate(*Namespace, *Key, *Format, {.bAllowSubObjectReferences = true});
+				FormatLogTo(Out, Template, Object.CreateViewIterator());
+				DestroyLogTemplate(Template);
+				break;
+			}
+
+			// Write as JSON as a fallback.
 			Out.AppendChar('{');
 			bool bNeedsComma = false;
 			for (FCbFieldView It : Field)
@@ -789,6 +813,17 @@ void FormatLogTo(FWideStringBuilderBase& Out, const FLogTemplate* Template, cons
 FText FormatLogToText(const FLogTemplate* Template, const FCbFieldViewIterator& Fields)
 {
 	return Template->FormatToText(Fields);
+}
+
+void SerializeLogFormat(FCbWriter& Writer, const FText& Format)
+{
+	const TOptional<FString> Namespace = FTextInspector::GetNamespace(Format);
+	const TOptional<FString> Key = FTextInspector::GetKey(Format);
+	const FString* Source = FTextInspector::GetSourceString(Format);
+	checkf(Namespace && Key && Source, TEXT("Serializing a localized format string requires a namespace, key, and source string. [[%s]]"), *Format.ToString());
+	Writer.AddString(ANSITEXTVIEW("$locformat"), *Source);
+	Writer.AddString(ANSITEXTVIEW("$locns"), *Namespace);
+	Writer.AddString(ANSITEXTVIEW("$lockey"), *Key);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

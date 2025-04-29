@@ -13,6 +13,8 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Tests/TestHarnessAdapter.h"
 
+#define LOCTEXT_NAMESPACE "StructuredLogFormatTest"
+
 namespace UE
 {
 
@@ -133,6 +135,38 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		Fields.EndObject();
 		Fields.EndArray();
 
+		Fields.BeginObject(ANSITEXTVIEW("ObjectLocFormat"));
+		Fields.AddInteger(ANSITEXTVIEW("X"), 1);
+		Fields.AddInteger(ANSITEXTVIEW("Y"), 2);
+		Fields.AddInteger(ANSITEXTVIEW("Z"), 3);
+		SerializeLogFormat(Fields, LOCTEXT("ObjectLocFormat", "X={X};Y={Y};Z={Z}"));
+		Fields.EndObject();
+
+		Fields.BeginObject(ANSITEXTVIEW("ObjectWithNestedLocFormat"));
+		Fields.BeginObject(ANSITEXTVIEW("Point"));
+		Fields.AddInteger(ANSITEXTVIEW("X"), 1);
+		Fields.AddInteger(ANSITEXTVIEW("Y"), 2);
+		Fields.AddInteger(ANSITEXTVIEW("Z"), 3);
+		SerializeLogFormat(Fields, LOCTEXT("ObjectWithNestedLocFormatPoint", "X={X};Y={Y};Z={Z}"));
+		Fields.EndObject();
+		SerializeLogFormat(Fields, LOCTEXT("ObjectWithNestedLocFormat", "Target=({Point}); X={Point/X}"));
+		Fields.EndObject();
+
+		Fields.BeginArray(ANSITEXTVIEW("ArrayWithNestedLocFormat"));
+		Fields.BeginObject();
+		Fields.AddInteger(ANSITEXTVIEW("X"), 1);
+		Fields.AddString(ANSITEXTVIEW("$format"), ANSITEXTVIEW("X={X}"));
+		Fields.EndObject();
+		Fields.BeginObject();
+		Fields.AddInteger(ANSITEXTVIEW("Y"), 2);
+		Fields.AddString(ANSITEXTVIEW("$format"), ANSITEXTVIEW("Y={Y}"));
+		Fields.EndObject();
+		Fields.BeginObject();
+		Fields.AddInteger(ANSITEXTVIEW("Z"), 3);
+		Fields.AddString(ANSITEXTVIEW("$format"), ANSITEXTVIEW("Z={Z}"));
+		Fields.EndObject();
+		Fields.EndArray();
+
 		return Fields.Save();
 	};
 
@@ -188,6 +222,11 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	Test(TEXT("{ObjectWithNestedFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
 	Test(TEXT("{ArrayWithNestedFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
 
+	// Test $locformat fields.
+	Test(TEXT("{ObjectLocFormat}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
+	Test(TEXT("{ObjectWithNestedLocFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
+	Test(TEXT("{ArrayWithNestedLocFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
+
 	// Test accessing sub-object fields.
 	Test(TEXT("{{{Object/X}, {Object/Y}, {Object/Z}}}"), ANSITEXTVIEW("{1, 2, 3}"), {.bAllowSubObjectReferences = true});
 	Test(TEXT("{ObjectText/X}"), ANSITEXTVIEW("1"), {.bAllowSubObjectReferences = true});
@@ -206,8 +245,6 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		//CAPTURE(Format, Expected, Message);
 		CHECK(Message.ToView().Equals(Expected));
 	};
-
-#define LOCTEXT_NAMESPACE "StructuredLogFormatTest"
 
 	// Invalid
 	//TestLoc(LOCTEXT("Invalid1", "Text ` Text"), ANSITEXTVIEW(""));
@@ -247,10 +284,15 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	TestLoc(LOCTEXT("ObjectWithNestedText", "{ObjectWithNestedText}"), ANSITEXTVIEW(R"({"X": 0001, "Y": 0002, "Z": 0003})"));
 	TestLoc(LOCTEXT("ArrayWithNestedText", "{ArrayWithNestedText}"), ANSITEXTVIEW(R"([0001, 0002, 0003])"));
 
-	// Test an object with a $format field.
+	// Test $format fields.
 	TestLoc(LOCTEXT("ObjectWithFormat", "{ObjectFormat}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
 	TestLoc(LOCTEXT("ObjectWithNestedFormat", "{ObjectWithNestedFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
 	TestLoc(LOCTEXT("ArrayWithNestedFormat", "{ArrayWithNestedFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
+
+	// Test $locformat fields.
+	TestLoc(LOCTEXT("ObjectWithLocFormatFmt", "{ObjectLocFormat}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
+	TestLoc(LOCTEXT("ObjectWithNestedLocFormatFmt", "{ObjectWithNestedLocFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
+	TestLoc(LOCTEXT("ArrayWithNestedLocFormatFmt", "{ArrayWithNestedLocFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
 
 	// Test accessing sub-object fields.
 	TestLoc(LOCTEXT("ObjectX", "`{{Object/X}, {Object/Y}, {Object/Z}`}"), ANSITEXTVIEW("{1, 2, 3}"), {.bAllowSubObjectReferences = true});
@@ -265,10 +307,10 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		DestroyLogTemplate(Template);
 		CHECK(Message.ToView().Equals(ANSITEXTVIEW(R"(FText bWorks=true)")));
 	}
-
-#undef LOCTEXT_NAMESPACE
 }
 
 } // UE
+
+#undef LOCTEXT_NAMESPACE
 
 #endif // WITH_TESTS
