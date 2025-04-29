@@ -3,6 +3,7 @@
 #include "Engine/AssetManager.h"
 
 #include "Algo/Compare.h"
+#include "Algo/Transform.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetBundleData.h"
@@ -1512,7 +1513,6 @@ void UAssetManager::SetPrimaryAssetRulesExplicitly(FPrimaryAssetId PrimaryAssetI
 
 		AssetRuleOverrides.Add(PrimaryAssetId, ExplicitRules);
 	}
-
 	bIsManagementDatabaseCurrent = false;
 }
 
@@ -3705,7 +3705,7 @@ void UAssetManager::PostInitialAssetScan()
 	if (bUpdateManagementDatabaseAfterScan)
 	{
 		bUpdateManagementDatabaseAfterScan = false;
-		UpdateManagementDatabase(true);
+		UpdateManagementDatabase(EUpdateManagementDatabaseFlags::BuildChunkMap | EUpdateManagementDatabaseFlags::ForceRefresh);
 	}
 #endif
 }
@@ -4048,6 +4048,16 @@ void UAssetManager::OnAssetRegistryFilesLoaded()
 
 void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
 {
+	EUpdateManagementDatabaseFlags UpdateFlags = EUpdateManagementDatabaseFlags::BuildChunkMap;
+	if (bForceRefresh)
+	{
+		UpdateFlags |= EUpdateManagementDatabaseFlags::ForceRefresh;
+	}
+	UpdateManagementDatabase(UpdateFlags);
+}
+
+void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFlags)
+{
 	if (!GIsEditor)
 	{
 		// Doesn't work in standalone game because we haven't scanned all the paths
@@ -4063,6 +4073,7 @@ void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
 		return;
 	}
 
+	const bool bForceRefresh = EnumHasAnyFlags(InFlags, EUpdateManagementDatabaseFlags::ForceRefresh);
 	if (bIsManagementDatabaseCurrent && !bForceRefresh)
 	{
 		return;
@@ -4081,6 +4092,8 @@ void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
 	TMultiMap<FAssetIdentifier, FAssetIdentifier> NoReferenceManagementMap;
 
 	// List of packages that need to have their chunks updated
+	const UProjectPackagingSettings* ProjectPackagingSettings = GetDefault<UProjectPackagingSettings>();
+	const bool bWillBuildChunkMap = ProjectPackagingSettings && ProjectPackagingSettings->bGenerateChunks && EnumHasAnyFlags(InFlags, EUpdateManagementDatabaseFlags::BuildChunkMap);
 	TSet<FName> PackagesToUpdateChunksFor;
 	TArray<FName> AssetPackagesReferenced;
 
@@ -4111,7 +4124,10 @@ void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
 				else
 				{
 					AssetPackagesReferenced.Add(PackageName);
-					PackagesToUpdateChunksFor.Add(PackageName);
+					if (bWillBuildChunkMap)
+					{
+						PackagesToUpdateChunksFor.Add(PackageName);
+					}
 				}
 			}
 
@@ -4132,7 +4148,10 @@ void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
 						else
 						{
 							AssetPackagesReferenced.Add(PackageName);
-							PackagesToUpdateChunksFor.Add(PackageName);
+							if (bWillBuildChunkMap)
+							{
+								PackagesToUpdateChunksFor.Add(PackageName);
+							}
 						}
 					}
 				}
@@ -4160,10 +4179,10 @@ void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
 	const bool bAllowInPIE = true;
 	SlowTask.MakeDialog(bShowCancelButton, bAllowInPIE);
 
-	auto SetManagerPredicate = [this, &PackagesToUpdateChunksFor](UE::AssetRegistry::FShouldSetManagerContext& Context)
+	auto SetManagerPredicate = [this, bWillBuildChunkMap, &PackagesToUpdateChunksFor](UE::AssetRegistry::FShouldSetManagerContext& Context)
 		{
 			EAssetSetManagerResult::Type Result = this->ShouldSetManager(Context);
-			if (Result != EAssetSetManagerResult::DoNotSet && Context.Target.IsPackage())
+			if (bWillBuildChunkMap, Result != EAssetSetManagerResult::DoNotSet && Context.Target.IsPackage())
 			{
 				PackagesToUpdateChunksFor.Add(Context.Target.PackageName);
 			}
@@ -4256,13 +4275,11 @@ void UAssetManager::UpdateManagementDatabase(bool bForceRefresh)
 		SetManageContext.ManagerMap = &PrimaryAssetIdManagementMap;
 		AssetRegistry.SetManageReferences(SetManageContext);
 	}
-
-	UProjectPackagingSettings* ProjectPackagingSettings = GetMutableDefault<UProjectPackagingSettings>();
-	if (ProjectPackagingSettings && ProjectPackagingSettings->bGenerateChunks)
+	
+	if (bWillBuildChunkMap)
 	{
-		CachedChunkMap = BuildChunkMap(PackagesToUpdateChunksFor);
-	}
-
+		CachedChunkMap = BuildChunkMap(PackagesToUpdateChunksFor, {}, {});
+	}	
 	bIsManagementDatabaseCurrent = true;
 }
 
@@ -4746,6 +4763,11 @@ bool UAssetManager::GetPackageChunkIds(FName PackageName, const ITargetPlatform*
 	return GetPrimaryAssetSetChunkIds(Managers, TargetPlatform, ExistingChunkList, OutChunkList);
 }
 
+void UAssetManager::UpdateCachedChunkMapAfterCook(const TSet<FName>& AllCookedPackages, const TSet<FName>& StartupPackages)
+{
+	CachedChunkMap = BuildChunkMap(AllCookedPackages, StartupPackages, AllCookedPackages);
+}
+
 bool UAssetManager::GetPrimaryAssetSetChunkIds(const TSet<FPrimaryAssetId>& PrimaryAssetSet, const class ITargetPlatform* TargetPlatform, TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList) const
 {
 	bool bFoundAny = false;
@@ -4830,6 +4852,11 @@ void UAssetManager::EndPIE(bool bStartSimulate)
 }
 
 TMap<int32, FAssetManagerChunkInfo> UAssetManager::BuildChunkMap(const TSet<FName>& PackagesToUpdateChunksFor) const
+{
+	return BuildChunkMap(PackagesToUpdateChunksFor, {}, {});
+}
+
+TMap<int32, FAssetManagerChunkInfo> UAssetManager::BuildChunkMap(const TSet<FName>& PackagesToUpdateChunksFor, const TSet<FName>& StartupPackages, const TSet<FName>& PackageThatWereCooked) const
 {
 	TMap<int32, FAssetManagerChunkInfo> ReturnChunkMap;
 

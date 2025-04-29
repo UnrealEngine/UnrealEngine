@@ -2187,7 +2187,7 @@ void FAssetManagerEditorModule::SetCurrentRegistrySource(const FString& SourceNa
 
 void FAssetManagerEditorModule::RefreshRegistryData()
 {
-	UAssetManager::Get().UpdateManagementDatabase(true);
+	UAssetManager::Get().UpdateManagementDatabase(EUpdateManagementDatabaseFlags::BuildChunkMap | EUpdateManagementDatabaseFlags::ForceRefresh);
 
 	// Rescan registry sources, try to restore the current one
 	const FString OldSourceName = CurrentRegistrySource ? CurrentRegistrySource->SourceName : FString();

@@ -1750,6 +1750,11 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& InCookedPackag
 		}
 	});
 
+	if (bGenerateChunks)
+	{
+		// Build the chunk map with only the packages that have been cooked.
+		UAssetManager::Get().UpdateCachedChunkMapAfterCook(CookedPackages, StartupPackages);
+	}
 	// add all the packages to the unassigned package list
 	for (FName CookedPackage : CookedPackages)
 	{

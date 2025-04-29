@@ -67,6 +67,14 @@ struct FAssetManagerLoadParams
 	TOptional<FAssetManagerDownloadParams> DownloadParams;
 };
 
+enum class EUpdateManagementDatabaseFlags : uint32
+{
+	None = 0,							// No flags
+	BuildChunkMap = (1 << 0),			// if the CachedChunkMap should be built or not.
+	ForceRefresh = (1 << 1),			// When set the database will be forcibly refreshed.
+};
+ENUM_CLASS_FLAGS(EUpdateManagementDatabaseFlags);
+
 /** 
  * A singleton UObject that is responsible for loading and unloading PrimaryAssets, and maintaining game-specific asset references
  * Games should override this class and change the class reference
@@ -845,7 +853,6 @@ public:
 	 */
 	virtual FGuid GetChunkEncryptionKeyGuid(int32 InChunkId) const { return FGuid(); }
 
-
 	/** Get the encrypted chunk assignments for a give package. Only valid between PreSaveAssetRegistry and PostSaveAssetRegistry */
 	virtual TSet<int32> GetEncryptedChunkIDsForPackage(FName InPackageName) const { return TSet<int32>(); }
 
@@ -868,10 +875,20 @@ public:
 	ENGINE_API virtual void ReinitializeFromConfig();
 
 	/** Updates the asset management database if needed */
-	ENGINE_API virtual void UpdateManagementDatabase(bool bForceRefresh = false);
+	UE_DEPRECATED(5.6, "UpdateManagementDatabase as been updated to take InFlags instead.")
+	ENGINE_API virtual void UpdateManagementDatabase(bool bForceRefresh);
+	ENGINE_API virtual void UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFlags = EUpdateManagementDatabaseFlags::BuildChunkMap);
 
 	/** Returns the chunk information map computed during UpdateManagementDatabase */
 	ENGINE_API const TMap<int32, FAssetManagerChunkInfo>& GetChunkManagementMap() const;
+
+	/**
+	 * Called post cook to build the chunk map only with the packages which have been cooked.
+	 * Provides the StartupPackages which will go into chunk 0.
+	 *
+	 * It's expected this function will set the value of CachedChunkMap which can be used for package chunk assignment.
+	 */
+	UE_INTERNAL ENGINE_API void UpdateCachedChunkMapAfterCook(const TSet<FName>& AllCookedPackages, const TSet<FName>& StartupPackages);
 
 	/** Handles applying Asset Labels and should be overridden to do any game-specific labelling */
 	ENGINE_API virtual void ApplyPrimaryAssetLabels();
@@ -1061,7 +1078,19 @@ protected:
 	 * @param PackagesToUpdateChunksFor - the packages needing chunk assignment as part of the management database update.
 	 * @return a new CachedChunkMap to be used.
 	 */
+	UE_DEPRECATED(5.6, "BuildChunkMap now takes 2 additional arguments")
 	ENGINE_API virtual TMap<int32, FAssetManagerChunkInfo> BuildChunkMap(const TSet<FName>& PackagesToUpdateChunksFor) const;
+
+	/**
+	 * Used by UpdateManagementDatabase and at the end of the cook to build the CachedChunkMap.
+	 * Should return a new cachedChunkMap.
+	 *
+	 * @param PackagesToUpdateChunksFor - the packages needing chunk assignment as part of the management database update.
+	 * @param StartupPackages - All the known startup packages. When called from UpdateManagementDatabase, this will be empty.
+	 * @param PackageThatWereCooked - All the known packages that were cooked. When called from UpdateManagementDatabase, this will be empty.
+	 * @return a new CachedChunkMap to be used.
+	 */
+	ENGINE_API virtual TMap<int32, FAssetManagerChunkInfo> BuildChunkMap(const TSet<FName>& PackagesToUpdateChunksFor, const TSet<FName>& StartupPackages, const TSet<FName>& PackageThatWereCooked) const;
 
 	/** Copy of the asset state before PIE was entered, return to that when PIE completes */
 	TMap<FPrimaryAssetId, TArray<FName>> PrimaryAssetStateBeforePIE;
