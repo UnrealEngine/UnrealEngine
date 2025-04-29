@@ -20,9 +20,19 @@ void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatName
 
 	if (!SourceGroomingMesh)
 	{
-		// 3003 Source grooming mesh missing - find mesh in Sources folder
+		// 3003 Source grooming mesh missing
 		Report->AddError({
-			FText::Format(LOCTEXT("MissingSourceMesh", "{AssetName} does not have an associated source mesh. Expected to find a SkelMesh in {SourceMeshesFolder}"), Args),
+			FText::Format(LOCTEXT("MissingSourceMesh", "Groom Binding {AssetName} does not have an associated source mesh."), Args),
+			GroomBindingAsset
+		});
+		return;
+	}
+
+	if (!GroomBindingAsset->GetTargetSkeletalMesh())
+	{
+		// 3020 Target grooming mesh missing
+		Report->AddError({
+			FText::Format(LOCTEXT("MissingTargetMesh", "Groom Binding {AssetName} does not have an associated target mesh."), Args),
 			GroomBindingAsset
 		});
 		return;
@@ -104,7 +114,7 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 	const FBox& StrandsBounds = GroomAsset->GetHairGroupsPlatformData()[GroupInfo.GroupIndex].Strands.GetBounds();
 	if (!GroomMeshBounds.Intersect(StrandsBounds))
 	{
-		Report->AddWarning({
+		Report->AddError({
 			FText::Format(LOCTEXT("StrandsNotAlignedToSourceMesh", "Group {GroupIndex} on UGroomAsset {AssetName} does not have strands aligned with the source mesh"), Args),
 			GroomAsset
 		});
