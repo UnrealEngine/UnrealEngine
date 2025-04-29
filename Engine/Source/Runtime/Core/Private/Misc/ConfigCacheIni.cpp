@@ -488,6 +488,104 @@ bool FConfigSection::HandleArrayOfKeyedStructsCommand(FName Key, FString&& Value
 	return bHandledWithKey;
 }
 
+bool FConfigSection::GetString(const TCHAR* Key, FString& Value) const
+{
+	if (const FConfigValue* ConfigValue = Find(FName(Key)))
+	{
+		Value = ConfigValue->GetValue();
+		return true;
+	}
+
+	return false;
+}
+
+bool FConfigSection::GetText(const TCHAR* Section, const TCHAR* Key, FText& Value) const
+{
+	if (const FConfigValue* ConfigValue = Find(FName(Key)))
+	{
+		return FTextStringHelper::ReadFromBuffer(*ConfigValue->GetValue(), Value, Section) != nullptr;
+	}
+
+	return false;
+}
+
+bool FConfigSection::GetInt(const TCHAR* Key, int32& Value) const
+{
+	FString Text;
+	if (GetString(Key, Text))
+	{
+		Value = FCString::Atoi(*Text);
+		return true;
+	}
+	return false;
+}
+
+bool FConfigSection::GetUInt(const TCHAR* Key, uint32& Value) const
+{
+	FString Text;
+	if (GetString(Key, Text))
+	{
+		Value = static_cast<uint32>(FCString::Atoi(*Text));
+		return true;
+	}
+	return false;
+}
+
+bool FConfigSection::GetFloat(const TCHAR* Key, float& Value) const
+{
+	FString Text;
+	if (GetString(Key, Text))
+	{
+		Value = FCString::Atof(*Text);
+		return true;
+	}
+	return false;
+}
+
+bool FConfigSection::GetDouble(const TCHAR* Key, double& Value) const
+{
+	FString Text;
+	if (GetString(Key, Text))
+	{
+		Value = FCString::Atof(*Text);
+		return true;
+	}
+	return false;
+}
+
+bool FConfigSection::GetInt64(const TCHAR* Key, int64& Value) const
+{
+	FString Text;
+	if (GetString(Key, Text))
+	{
+		Value = FCString::Atoi64(*Text);
+		return true;
+	}
+	return false;
+}
+
+bool FConfigSection::GetBool(const TCHAR* Key, bool& Value) const
+{
+	FString Text;
+	if (GetString(Key, Text))
+	{
+		Value = FCString::ToBool(*Text);
+		return true;
+	}
+	return false;
+}
+
+int32 FConfigSection::GetArray(const TCHAR* Key, TArray<FString>& Value) const
+{
+	const FName KeyName(Key);
+	Value.Empty();
+
+	MultiFind(KeyName, Value, true);
+
+	// if we have values, or we were initialized to empty
+	return Value.Num() || EmptyInitializedKeys.Contains(KeyName);
+}
+
 // Look through the file's per object config ArrayOfStruct keys and see if this section matches
 template<typename SectionType>
 void FixupArrayOfStructKeysForSection(SectionType* Section, const FString& SectionName, const TMap<FString, TMap<FName, FString> >& PerObjectConfigKeys)
@@ -1111,11 +1209,6 @@ bool FConfigFile::operator==( const FConfigFile& Other ) const
 bool FConfigFile::operator!=( const FConfigFile& Other ) const
 {
 	return ! (FConfigFile::operator==(Other));
-}
-
-FConfigSection* FConfigFile::FindOrAddSection(const FString& SectionName)
-{
-	return FindOrAddSectionInternal(SectionName);
 }
 
 FConfigSection* FConfigFile::FindOrAddSectionInternal(const FString& SectionName)
@@ -2545,101 +2638,11 @@ void FConfigFile::Dump(FOutputDevice& Ar)
 	}
 }
 
-bool FConfigFile::GetString( const TCHAR* Section, const TCHAR* Key, FString& Value ) const
-{
-	const FConfigSection* Sec = FindSection( Section );
-	if( Sec == nullptr )
-	{
-		return false;
-	}
-	const FConfigValue* PairString = Sec->Find( Key );
-	if( PairString == nullptr )
-	{
-		return false;
-	}
-	Value = PairString->GetValue();
-	return true;
-}
-
-bool FConfigFile::GetText( const TCHAR* Section, const TCHAR* Key, FText& Value ) const
-{
-	const FConfigSection* Sec = FindSection( Section );
-	if( Sec == nullptr )
-	{
-		return false;
-	}
-	const FConfigValue* PairString = Sec->Find( Key );
-	if( PairString == nullptr )
-	{
-		return false;
-	}
-	return FTextStringHelper::ReadFromBuffer( *PairString->GetValue(), Value, Section ) != nullptr;
-}
-
-bool FConfigFile::GetInt(const TCHAR* Section, const TCHAR* Key, int32& Value) const
-{
-	FString Text;
-	if (GetString(Section, Key, Text))
-	{
-		Value = FCString::Atoi(*Text);
-		return true;
-	}
-	return false;
-}
-
-bool FConfigFile::GetFloat(const TCHAR* Section, const TCHAR* Key, float& Value) const
-{
-	FString Text;
-	if (GetString(Section, Key, Text))
-	{
-		Value = FCString::Atof(*Text);
-		return true;
-	}
-	return false;
-}
-
-bool FConfigFile::GetDouble(const TCHAR* Section, const TCHAR* Key, double& Value) const
-{
-	FString Text;
-	if (GetString(Section, Key, Text))
-	{
-		Value = FCString::Atod(*Text);
-		return true;
-	}
-	return false;
-}
-
-bool FConfigFile::GetInt64( const TCHAR* Section, const TCHAR* Key, int64& Value ) const
-{
-	FString Text; 
-	if( GetString( Section, Key, Text ) )
-	{
-		Value = FCString::Atoi64(*Text);
-		return true;
-	}
-	return false;
-}
-bool FConfigFile::GetBool(const TCHAR* Section, const TCHAR* Key, bool& Value ) const
-{
-	FString Text;
-	if ( GetString(Section, Key, Text ))
-	{
-		Value = FCString::ToBool(*Text);
-		return 1;
-	}
-	return 0;
-}
-
 int32 FConfigFile::GetArray(const TCHAR* Section, const TCHAR* Key, TArray<FString>& Value) const
 {
-	Value.Empty();
-	const FConfigSection* Sec = FindSection(Section);
-	FName KeyName(Key);
-	if (Sec != nullptr)
+	if (const FConfigSection* ConfigSection = FindSection(Section))
 	{
-		Sec->MultiFind(KeyName, Value, true);
-		// if we have values, or we were initialized to empty
-		return Value.Num() || Sec->EmptyInitializedKeys.Contains(KeyName);
+		return ConfigSection->GetArray(Key, Value);
 	}
 #if !UE_BUILD_SHIPPING
 	CheckLongSectionNames(Section, this);
@@ -4323,20 +4326,6 @@ bool FConfigCacheIni::GetSection( const TCHAR* Section, TArray<FString>& Result,
 	FCoreDelegates::TSOnConfigSectionRead().Broadcast(*Filename, Section);
 
 	return true;
-}
-
-FConfigSection* FConfigCacheIni::GetSectionPrivate( const TCHAR* Section, const bool Force, const bool Const, const FString& Filename )
-{
-	FConfigSection* Sec = const_cast<FConfigSection*>(GetSection(Section, Force, Filename));
-	
-	// handle the non-const case
-	if ((!Const || Force) && Sec != nullptr)
-	{
-		FConfigFile* File = Find(Filename);
-		File->Dirty = true;
-	}
-
-	return Sec;
 }
 
 const FConfigSection* FConfigCacheIni::GetSection( const TCHAR* Section, const bool Force, const FString& Filename )
