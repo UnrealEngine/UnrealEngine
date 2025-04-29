@@ -39,7 +39,7 @@ void UEdGraphNode_PluginReference::SetupPluginReferenceNode(const FIntPoint& InN
 
 	if (InPlugin.IsValid())
 	{
-		NodeTitle = FText::FromString(InPlugin->GetName());
+		NodeTitle = FText::FromString(InPlugin->GetFriendlyName());
 		bIsEnginePlugin = (InPlugin->GetType() == EPluginType::Engine) ? true : false;
 	}
 	else
