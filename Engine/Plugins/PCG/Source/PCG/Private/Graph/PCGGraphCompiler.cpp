@@ -1214,8 +1214,6 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 
 TArray<FPCGGraphTask> FPCGGraphCompiler::GetCompiledTasks(UPCGGraph* InGraph, uint32 GenerationGridSize, FPCGStackContext& OutStackContext, bool bIsTopGraph)
 {
-	TArray<FPCGGraphTask> CompiledTasks;
-
 #if !WITH_EDITOR
 	// In standalone builds, try using cooked tasks first.
 	if (InGraph)
@@ -1238,6 +1236,8 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::GetCompiledTasks(UPCGGraph* InGraph, ui
 		}
 	}
 #endif
+
+	TArray<FPCGGraphTask> CompiledTasks;
 
 	if (bIsTopGraph)
 	{

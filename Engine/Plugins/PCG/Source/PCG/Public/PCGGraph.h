@@ -454,6 +454,8 @@ protected:
 
 	UE_API bool ForEachNodeRecursively_Internal(TFunctionRef<bool(UPCGNode*)> Action, TSet<const UPCGGraph*>& VisitedGraphs) const;
 
+	void CacheGridSizesInternalNoLock() const;
+
 	/** Calculates node grid size. Not thread safe, must be called within write lock. */
 	UE_API uint32 CalculateNodeGridSizeRecursive_Unsafe(const UPCGNode* InNode, uint32 InDefaultGridSize) const;
 
@@ -506,6 +508,16 @@ protected:
 	/** Execution grid size for nodes. */
 	mutable TMap<const UPCGNode*, uint32> NodeToGridSize;
 	mutable FRWLock NodeToGridSizeLock;
+
+	struct FGridInfo
+	{
+		PCGHiGenGrid::FSizeArray GridSizes;
+		bool bHasUnbounded = false;
+	};
+
+	/** Cached information about higen grids present in graph. */
+	mutable TOptional<FGridInfo> CachedGridInfo;
+	mutable FCriticalSection CachedGridInfoLock;
 
 	/** Sets whether this graph is marked as editor-only; note that the IsEditorOnly call depends on the local graph value and the value in all subgraphs, recursively. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Cooking)

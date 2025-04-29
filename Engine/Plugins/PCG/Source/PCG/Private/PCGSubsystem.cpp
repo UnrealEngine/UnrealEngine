@@ -301,6 +301,7 @@ bool UPCGSubsystem::RemoveAndCopyConstructionScriptSourceComponent(AActor* InCom
 void UPCGSubsystem::Tick(float DeltaSeconds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::Tick);
+
 	Super::Tick(DeltaSeconds);
 
 	ExecuteBeginTickActions();

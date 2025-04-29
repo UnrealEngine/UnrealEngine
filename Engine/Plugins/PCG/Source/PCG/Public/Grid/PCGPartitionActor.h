@@ -105,6 +105,9 @@ public:
 	/** [Game thread only] Return if the actor is safe for deletion, meaning no generation is currently running on all original components. */
 	UE_API bool IsSafeForDeletion() const;
 
+	/** Whether there are any local PCGCompnents on this actor. */
+	UE_API bool HasLocalPCGComponents() const;
+
 	/** Return an array of all the PCGComponents on this actor */
 	UE_API TSet<TObjectPtr<UPCGComponent>> GetAllLocalPCGComponents() const;
 

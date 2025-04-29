@@ -152,7 +152,7 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 
 	TickCVars(InPCGWorldActor);
 
-	TSet<IPCGGenSourceBase*> GenSources;
+	GenSources.Empty(GenSources.Num());
 
 	if (bAnyRuntimeGenComponentsExist)
 	{
@@ -197,10 +197,18 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 	// 1. Queue nearby components for generation.
 	
 	// Mapping of component + coordinates to priorities - needed to compute max priority over all gen sources.
-	TMap<FGridGenerationKey, double> ComponentsToGenerate;
+	ComponentsToGenerate.Empty(128);
+
 	if (!GenSources.IsEmpty())
 	{
-		TickQueueComponentsForGeneration(GenSources, InPCGWorldActor, ComponentsToGenerate);
+		FTickQueueComponentsForGenerationInputs Inputs;
+		Inputs.GenSources = &GenSources;
+		Inputs.PCGWorldActor = InPCGWorldActor;
+		Inputs.AllPartitionedComponents = ActorAndComponentMapping->GetAllRegisteredPartitionedComponents();
+		Inputs.AllNonPartitionedComponents = ActorAndComponentMapping->GetAllRegisteredNonPartitionedComponents();
+		Inputs.GeneratedComponents = GeneratedComponents;
+
+		TickQueueComponentsForGeneration(Inputs, ComponentsToGenerate);
 	}
 
 	// 2. Schedule cleanup on components that become out of range.
@@ -284,13 +292,12 @@ bool FPCGRuntimeGenScheduler::ShouldTick()
 }
 
 void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
-	const TSet<IPCGGenSourceBase*>& InGenSources,
-	APCGWorldActor* InPCGWorldActor,
+	const FTickQueueComponentsForGenerationInputs& Inputs,
 	TMap<FGridGenerationKey, double>& OutComponentsToGenerate)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration);
 
-	check(ActorAndComponentMapping && InPCGWorldActor);
+	check(Inputs.PCGWorldActor && Inputs.GenSources);
 
 	// TODO: Thought - it would be possible to maintain a global maximum generation distance across all components
 	// perhaps in the actor&comp mapping system, and then do a spatial query to get the components here.
@@ -325,7 +332,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 	StreamingQuerySources.Reserve(1);
 	
 	bool bCheckStreaming = PCGRuntimeGenSchedulerHelpers::CVarCheckWorldStreamedIn.GetValueOnGameThread();
-	const UWorldPartitionSubsystem* WorldPartitionSubsystem = (bCheckStreaming && InPCGWorldActor) ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(InPCGWorldActor->GetWorld()) : nullptr;
+	const UWorldPartitionSubsystem* WorldPartitionSubsystem = bCheckStreaming ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(Inputs.PCGWorldActor->GetWorld()) : nullptr;
 
 	if (WorldPartitionSubsystem)
 	{
@@ -365,7 +372,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 	};
 
 	// Collect local components from all partitioned components.
-	for (UPCGComponent* OriginalComponent : ActorAndComponentMapping->PartitionedOctree.GetAllComponents())
+	for (UPCGComponent* OriginalComponent : Inputs.AllPartitionedComponents)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::CollectLocalComponents);
 
@@ -382,7 +389,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 			ensure(Policy);
 			bool bHasUnbounded = false;
 			PCGHiGenGrid::FSizeArray GridSizes;
-			ensure(PCGHelpers::GetGenerationGridSizes(OriginalComponent->GetGraph(), InPCGWorldActor, GridSizes, bHasUnbounded));
+			ensure(PCGHelpers::GetGenerationGridSizes(OriginalComponent->GetGraph(), Inputs.PCGWorldActor, GridSizes, bHasUnbounded));
 
 			if (GridSizes.IsEmpty() && !bHasUnbounded)
 			{
@@ -392,7 +399,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 			const EPCGHiGenGrid MaxGrid = bHasUnbounded ? EPCGHiGenGrid::Unbounded : PCGHiGenGrid::GridSizeToGrid(GridSizes[0]);
 			const double MaxGenerationRadius = OriginalComponent->GetGenerationRadiusFromGrid(MaxGrid);
 
-			for (const IPCGGenSourceBase* GenSource : InGenSources)
+			for (const IPCGGenSourceBase* GenSource : *Inputs.GenSources)
 			{
 				const TOptional<FVector> GenSourcePositionOptional = GenSource->GetPosition();
 				if (!GenSourcePositionOptional.IsSet())
@@ -424,7 +431,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 					
 					// Ignore components that have already been generated or marked for generation. Unbounded grid size means not-partitioned.
 					FGridGenerationKey Key(PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent);
-					if (!GeneratedComponents.Contains(Key) && 
+					if (!Inputs.GeneratedComponents.Contains(Key) &&
 						(!Policy || Policy->ShouldGenerate(GenSource, OriginalComponentBounds, bIs2DGrid)))
 					{
 						check(Key.GetGridDescriptor().Is2DGrid() == bIs2DGrid);
@@ -465,7 +472,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 								FGridGenerationKey Key(GridSize, GridCoords, OriginalComponent);
 
 								// Ignore components that have already been generated or marked for generation.
-								if (GeneratedComponents.Find({ GridSize, GridCoords, OriginalComponent }))
+								if (Inputs.GeneratedComponents.Find({ GridSize, GridCoords, OriginalComponent }))
 								{
 									continue;
 								}
@@ -530,7 +537,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 	}
 
 	// Collect all non-partitioned components.
-	for (UPCGComponent* OriginalComponent : ActorAndComponentMapping->NonPartitionedOctree.GetAllComponents())
+	for (UPCGComponent* OriginalComponent : Inputs.AllNonPartitionedComponents)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::CollectNonPartitionedComponents);
 
@@ -540,7 +547,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		}
 
 		// The generation key for a non-partitioned component should always have unbounded grid size and 0,0,0 cell coord.
-		if (GeneratedComponents.Contains({ PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent }))
+		if (Inputs.GeneratedComponents.Contains({ PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent }))
 		{
 			continue;
 		}
@@ -554,7 +561,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 			// Unbounded will grab the base GenerationRadius used for non-partitioned and unbounded.
 			const double MaxGenerationRadius = OriginalComponent->GetGenerationRadiusFromGrid(EPCGHiGenGrid::Unbounded);
 
-			for (const IPCGGenSourceBase* GenSource : InGenSources)
+			for (const IPCGGenSourceBase* GenSource : *Inputs.GenSources)
 			{
 				const TOptional<FVector> GenSourcePositionOptional = GenSource->GetPosition();
 				if (!GenSourcePositionOptional.IsSet())
@@ -637,7 +644,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 
 	// Generated Entry Key, Local/Generated Component
 	using PCGComponentToClean = TTuple<FGridGenerationKey, UPCGComponent*>;
-	TArray<PCGComponentToClean, TInlineAllocator<128>> ComponentsToClean;
+	TArray<PCGComponentToClean, TInlineAllocator<256>> ComponentsToClean;
 	TArray<FGridGenerationKey, TInlineAllocator<16>> InvalidKeys;
 
 	ComponentsToClean.SetNumUninitialized(NumGeneratedComponents);
@@ -694,7 +701,12 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 		// Otherwise, we have a local component.
 		else
 		{
-			UPCGComponent* LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
+			UPCGComponent* LocalComponent = GenerationKey.GetCachedLocalComponent();
+			if (!LocalComponent)
+			{
+				LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
+			}
+
 			APCGPartitionActor* PartitionActor = LocalComponent ? Cast<APCGPartitionActor>(LocalComponent->GetOwner()) : nullptr;
 			if (!PartitionActor || !OriginalComponent->bActivated)
 			{
@@ -737,7 +749,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 	}
 }
 
-void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, double>& ComponentsToGenerate)
+void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, double>& InComponentsToGenerate)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::TickScheduleGeneration);
 
@@ -755,11 +767,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 				continue;
 			}
 
-			UPCGComponent* Component = Key.GetOriginalComponent();
-			if (Key.GetGridDescriptor().GetHiGenGrid() != EPCGHiGenGrid::Unbounded)
-			{
-				Component = ActorAndComponentMapping->GetLocalComponent(Key.GetGridDescriptor(), Key.GetGridCoords(), Component);
-			}
+			UPCGComponent* Component = (Key.GetGridDescriptor().GetHiGenGrid() == EPCGHiGenGrid::Unbounded) ? Key.GetOriginalComponent() : Key.GetCachedLocalComponent();
 
 			if (Component && Component->IsGenerating())
 			{
@@ -770,14 +778,16 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 
 	const int MaxNumGenerating = FMath::Max(1, PCGRuntimeGenSchedulerHelpers::CVarNumGeneratingComponentsAtSameTime.GetValueOnAnyThread());
 
-	for (const TPair<FGridGenerationKey, double>& GenerateEntry : ComponentsToGenerate)
+	GeneratedComponents.Reserve(GeneratedComponents.Num() + InComponentsToGenerate.Num());
+
+	for (TPair<FGridGenerationKey, double>& GenerateEntry : InComponentsToGenerate)
 	{
 		if (NumGenerating >= MaxNumGenerating)
 		{
 			break;
 		}
 
-		const FGridGenerationKey& Key = GenerateEntry.Key;
+		FGridGenerationKey& Key = GenerateEntry.Key;
 		const double Priority = GenerateEntry.Value;
 
 		const FPCGGridDescriptor GridDescriptor = Key.GetGridDescriptor();
@@ -868,7 +878,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 					PartitionActorsPtr->Add(PartitionActor);
 				}
 
-				// Generate local component.
+				// Create local component.
 				LocalComponent = PartitionActor->GetLocalComponent(OriginalComponent);
 			}
 
@@ -894,6 +904,8 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 
 				// Force to refresh if the component is already generated.
 				LocalComponent->GenerateLocal(EPCGComponentGenerationTrigger::GenerateAtRuntime, /*bForce=*/true, LocalComponent->GetGenerationGrid(), Dependencies);
+
+				Key.SetCachedLocalComponent(LocalComponent);
 			}
 		}
 
@@ -913,8 +925,8 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GatherOriginalComponents);
 
-		TSet<UPCGComponent*> PartitionedComponents = ActorAndComponentMapping->PartitionedOctree.GetAllComponents();
-		TSet<UPCGComponent*> NonPartitionedComponents = ActorAndComponentMapping->NonPartitionedOctree.GetAllComponents();
+		TSet<UPCGComponent*> PartitionedComponents = ActorAndComponentMapping->GetAllRegisteredPartitionedComponents();
+		TSet<UPCGComponent*> NonPartitionedComponents = ActorAndComponentMapping->GetAllRegisteredNonPartitionedComponents();
 
 		OriginalComponents.Reserve(PartitionedComponents.Num() + NonPartitionedComponents.Num());
 
@@ -1304,7 +1316,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalComponent(APCGPartitionActor* Partitio
 	}
 
 	// Cleanup the PA if it no longer has any components (return to pool or destroy).
-	if (PartitionActor->GetAllLocalPCGComponents().IsEmpty())
+	if (PartitionActor->HasLocalPCGComponents())
 	{
 		PartitionActor->UnregisterPCG();
 
@@ -1471,7 +1483,7 @@ void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool 
 				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] SHALLOW REFRESH LOCAL COMPONENT: '%s'"), *PartitionActor->GetActorNameOrLabel());
 			}
 
-			GeneratedComponentsToRemove.Emplace({ PartitionActor->GetPCGGridSize(), PartitionActor->GetGridCoord(), OriginalComponent });
+			GeneratedComponentsToRemove.Emplace({ PartitionActor->GetPCGGridSize(), PartitionActor->GetGridCoord(), OriginalComponent, bIsLocalComponent ? InComponent : nullptr });
 			InComponent->CleanupLocalImmediate(/*bRemoveComponents=*/false);
 		}
 		else
@@ -1529,7 +1541,7 @@ void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool 
 			APCGPartitionActor* PartitionActor = CastChecked<APCGPartitionActor>(LocalComponent->GetOwner());
 
 			// Find the specific generation key for this component, if it exists, cleanup and generate.
-			FGridGenerationKey LocalComponentKey(PartitionActor->GetPCGGridSize(), PartitionActor->GetGridCoord(), OriginalComponent);
+			FGridGenerationKey LocalComponentKey(PartitionActor->GetPCGGridSize(), PartitionActor->GetGridCoord(), OriginalComponent, LocalComponent);
 
 			if (GeneratedComponents.Find(LocalComponentKey))
 			{

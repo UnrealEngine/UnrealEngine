@@ -75,27 +75,70 @@ public:
 	void FlushAllGeneratedActors() { bActorFlushRequested = true; }
 
 protected:
-	struct FGridGenerationKey : TTuple<uint32, FIntVector, TWeakObjectPtr<UPCGComponent>>
+	// Grid size, grid coords, original component, local componnent
+	struct FGridGenerationKey
 	{
 		FGridGenerationKey(uint32 InGridSize, const FIntVector& InGridCoords, UPCGComponent* InOriginalComponent)
-			: TTuple<uint32, FIntVector, TWeakObjectPtr<UPCGComponent>>(InGridSize, InGridCoords, InOriginalComponent) {}
+			: GridSize(InGridSize)
+			, GridCoords(InGridCoords)
+			, OriginalComponent(InOriginalComponent)
+			, CachedLocalComponent(nullptr)
+		{}
 
-		bool IsValid() const { return Get<2>().IsValid(); }
+		FGridGenerationKey(uint32 InGridSize, const FIntVector& InGridCoords, UPCGComponent* InOriginalComponent, UPCGComponent* InLocalComponent)
+			: GridSize(InGridSize)
+			, GridCoords(InGridCoords)
+			, OriginalComponent(InOriginalComponent)
+			, CachedLocalComponent(InLocalComponent)
+		{}
 
-		uint32 GetGridSize() const { return Get<0>(); }
-		FIntVector GetGridCoords() const { return Get<1>(); }
-		UPCGComponent* GetOriginalComponent() const { return Get<2>().Get(); }
+		bool operator==(const FGridGenerationKey& Other) const
+		{
+			return GridSize == Other.GridSize
+				&& GridCoords == Other.GridCoords
+				&& OriginalComponent == Other.OriginalComponent;
+		}
+
+		bool IsValid() const { return OriginalComponent.IsValid(); }
+
+		uint32 GetGridSize() const { return GridSize; }
+		FIntVector GetGridCoords() const { return GridCoords; }
+		UPCGComponent* GetOriginalComponent() const { return OriginalComponent.Get(); }
+
+		UPCGComponent* GetCachedLocalComponent() const { return CachedLocalComponent.Get(); }
+		void SetCachedLocalComponent(UPCGComponent* InComponent) { CachedLocalComponent = InComponent; }
 
 		FPCGGridDescriptor GetGridDescriptor() const;
+
+		uint32 GridSize = 0;
+		FIntVector GridCoords = FIntVector(0);
+		TWeakObjectPtr<UPCGComponent> OriginalComponent;
+
+		// Optional/opportunistic cached local component if one has been created.
+		TWeakObjectPtr<UPCGComponent> CachedLocalComponent;
+
+		friend uint32 GetTypeHash(const FGridGenerationKey& In)
+		{
+			return HashCombine(GetTypeHash(In.GridCoords), GetTypeHash(In.GridSize), GetTypeHash(In.OriginalComponent));
+		}
 	};
 
 	/** Returns true if the scheduler should tick this frame. */
 	bool ShouldTick();
 
+	// Add constructor, get moves for the sets
+	struct FTickQueueComponentsForGenerationInputs
+	{
+		const TSet<IPCGGenSourceBase*>* GenSources;
+		const APCGWorldActor* PCGWorldActor;
+		TSet<UPCGComponent*> AllPartitionedComponents;
+		TSet<UPCGComponent*> AllNonPartitionedComponents;
+		TSet<FGridGenerationKey> GeneratedComponents;
+	};
+
 	/** Queue nearby components for generation. */
 	void TickQueueComponentsForGeneration(
-		const TSet<IPCGGenSourceBase*>& GenSources,
-		APCGWorldActor* InPCGWorldActor,
+		const FTickQueueComponentsForGenerationInputs& Inputs,
 		TMap<FGridGenerationKey, double>& OutComponentsToGenerate);
 
 	/** Perform immediate cleanup on components that become out of range. */
@@ -156,6 +199,10 @@ private:
 	* will leak Partition Actors.
 	*/
 	TSet<FGridGenerationKey> GeneratedComponentsToRemove;
+
+	// Local to member functions but hoisted for efficiency.
+	TSet<IPCGGenSourceBase*> GenSources;
+	TMap<FGridGenerationKey, double> ComponentsToGenerate;
 
 	/** Pool of RuntimeGen PartitionActors used for hierarchical generation. */
 	TArray<TObjectPtr<APCGPartitionActor>> PartitionActorPool;

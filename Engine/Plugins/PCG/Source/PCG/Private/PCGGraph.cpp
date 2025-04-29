@@ -793,8 +793,14 @@ void UPCGGraph::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 
 uint32 UPCGGraph::GetDefaultGridSize() const
 {
-	ensure(IsHierarchicalGenerationEnabled());
-	return PCGHiGenGrid::IsValidGrid(HiGenGridSize) ? (PCGHiGenGrid::GridToGridSize(HiGenGridSize) * (1 << HiGenExponential)) : PCGHiGenGrid::UnboundedGridSize();
+	if (IsHierarchicalGenerationEnabled() && PCGHiGenGrid::IsValidGrid(HiGenGridSize))
+	{
+		return PCGHiGenGrid::GridToGridSize(HiGenGridSize) * (1 << HiGenExponential);
+	}
+	else
+	{
+		return PCGHiGenGrid::UnboundedGridSize();
+	}
 }
 
 TSharedPtr<FComputeGraphInstance> UPCGGraph::RetrieveComputeGraphInstanceFromPool(const FComputeGraphInstanceKey& InKey, bool& bOutNewInstance) const
@@ -1358,50 +1364,66 @@ void UPCGGraph::PostNodeUndo(UPCGNode* InPCGNode)
 
 void UPCGGraph::GetGridSizes(PCGHiGenGrid::FSizeArray& OutGridSizes, bool& bOutHasUnbounded) const
 {
-	bOutHasUnbounded = HiGenGridSize == EPCGHiGenGrid::Unbounded;
+	FScopeLock Lock(&CachedGridInfoLock);
+
+	if (!CachedGridInfo)
+	{
+		CacheGridSizesInternalNoLock();
+	}
+
+	OutGridSizes = CachedGridInfo->GridSizes;
+	bOutHasUnbounded = CachedGridInfo->bHasUnbounded;
+}
+
+void UPCGGraph::CacheGridSizesInternalNoLock() const
+{
+	FGridInfo GridInfo;
+
+	GridInfo.bHasUnbounded = HiGenGridSize == EPCGHiGenGrid::Unbounded;
 
 	const uint32 GraphDefaultGridSize = GetDefaultGridSize();
 	if (!IsHierarchicalGenerationEnabled())
 	{
 		if (PCGHiGenGrid::IsValidGridSize(GetDefaultGridSize()))
 		{
-			OutGridSizes.Add(GraphDefaultGridSize);
+			GridInfo.GridSizes.Add(GraphDefaultGridSize);
 		}
-		return;
 	}
-
-	bool bHasUninitialized = false;
-	for (const UPCGNode* Node : Nodes)
+	else
 	{
-		const uint32 GridSize = GetNodeGenerationGridSize(Node, GraphDefaultGridSize);
-		if (PCGHiGenGrid::IsValidGridSize(GridSize))
+		bool bHasUninitialized = false;
+		for (const UPCGNode* Node : Nodes)
 		{
-			if (!OutGridSizes.Contains(GridSize))
+			const uint32 GridSize = GetNodeGenerationGridSize(Node, GraphDefaultGridSize);
+			if (PCGHiGenGrid::IsValidGridSize(GridSize))
 			{
-				OutGridSizes.Add(GridSize);
+				if (!GridInfo.GridSizes.Contains(GridSize))
+				{
+					GridInfo.GridSizes.Add(GridSize);
+				}
+			}
+			else if (GridSize == PCGHiGenGrid::UnboundedGridSize())
+			{
+				GridInfo.bHasUnbounded = true;
+			}
+			else if (GridSize == PCGHiGenGrid::UninitializedGridSize())
+			{
+				// Outside nodes will not have a concrete grid set
+				bHasUninitialized = true;
 			}
 		}
-		else if (GridSize == PCGHiGenGrid::UnboundedGridSize())
+
+		if (bHasUninitialized)
 		{
-			bOutHasUnbounded = true;
+			// Nodes outside grid ranges will execute at graph default
+			GridInfo.GridSizes.Add(GraphDefaultGridSize);
 		}
-		else if (GridSize == PCGHiGenGrid::UninitializedGridSize())
-		{
-			// Outside nodes will not have a concrete grid set
-			bHasUninitialized = true;
-		}
+
+		// Descending
+		GridInfo.GridSizes.Sort([](const uint32& A, const uint32& B) { return A > B; });
 	}
 
-	if (bHasUninitialized)
-	{
-		// Nodes outside grid ranges will execute at graph default
-		OutGridSizes.Add(GraphDefaultGridSize);
-	}
-
-	// Descending
-	OutGridSizes.Sort([](const uint32& A, const uint32& B) { return A > B; });
-
-	return;
+	CachedGridInfo = MoveTemp(GridInfo);
 }
 
 double UPCGGraph::GetGridGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
@@ -1629,6 +1651,12 @@ void UPCGGraph::NotifyGraphStructureChanged(EPCGChangeType ChangeType, bool bFor
 void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGGraph::NotifyGraphChanged);
+
+	if (!!(ChangeType & EPCGChangeType::Structural))
+	{
+		FScopeLock Lock(&CachedGridInfoLock);
+		CachedGridInfo.Reset();
+	}
 
 	if (GraphChangeNotificationsDisableCounter > 0)
 	{

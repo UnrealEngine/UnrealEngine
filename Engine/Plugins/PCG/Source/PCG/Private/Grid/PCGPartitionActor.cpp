@@ -695,6 +695,11 @@ bool APCGPartitionActor::IsSafeForDeletion() const
 	return true;
 }
 
+bool APCGPartitionActor::HasLocalPCGComponents() const
+{
+	return !LocalToOriginal.IsEmpty();
+}
+
 TSet<TObjectPtr<UPCGComponent>> APCGPartitionActor::GetAllLocalPCGComponents() const
 {
 	TSet<TObjectPtr<UPCGComponent>> ResultComponents;
