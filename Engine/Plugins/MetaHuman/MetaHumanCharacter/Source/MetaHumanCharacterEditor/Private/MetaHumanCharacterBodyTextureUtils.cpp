@@ -14,9 +14,9 @@ namespace UE::MetaHuman
 {
 	static int32 GetMappedBodyTextureId(int32 InBodyTextureParam)
 	{
-		constexpr TStaticArray<int32, 8> BodyTextureMapping =
+		constexpr TStaticArray<int32, 9> BodyTextureMapping =
 		{
-			5, 18, 23, 12, 13, 15, 11, 21 
+			5, 18, 23, 12, 13, 15, 35, 11, 21 
 		};
 
 		const int32 MappedBodyTextureId = BodyTextureMapping[InBodyTextureParam];
