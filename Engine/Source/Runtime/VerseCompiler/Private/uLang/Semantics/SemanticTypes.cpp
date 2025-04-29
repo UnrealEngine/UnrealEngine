@@ -3440,19 +3440,11 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             return &Program.GetOrCreateCastableType(*Meet(&CastableType1->SuperType(), &CastableType2->SuperType()));
         }
         const CTypeBase* MeetType = Meet(&CastableType1->SuperType(), &NormalType2);
-        if (MeetType->GetNormalType().IsExplicitlyCastable())
-        {
-            return MeetType;
-        }
         return &Program.GetOrCreateCastableType(*MeetType);
     }
     else if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
     {
         const CTypeBase* MeetType = Meet(&NormalType1, &CastableType2->SuperType());
-        if (MeetType->GetNormalType().IsExplicitlyCastable())
-        {
-            return MeetType;
-        }
         return &Program.GetOrCreateCastableType(*MeetType);
     }
     // If either type is any, the result is the other type.
