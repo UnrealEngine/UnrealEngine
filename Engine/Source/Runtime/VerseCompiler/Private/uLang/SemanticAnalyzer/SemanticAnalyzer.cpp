@@ -6402,12 +6402,12 @@ private:
         TArray<CInterface*> InheritedInterfaces;
 
         // Do the explicit interfaces
-        VisitAllInheritedInterfaces(true, Class->_SuperInterfaces, Class->_SuperInterfaces, InheritedInterfaces, OutRedundantInterfaces);
+        VisitAllInheritedInterfaces(true, Class->_SuperInterfaces, InheritedInterfaces, OutRedundantInterfaces);
 
         // Follow the class inheritence
         for (const CClass* SuperClass = Class->_Superclass; SuperClass; SuperClass = SuperClass->_Superclass)
         {
-            VisitAllInheritedInterfaces(false, Class->_SuperInterfaces, SuperClass->_SuperInterfaces, InheritedInterfaces, OutRedundantInterfaces);
+            VisitAllInheritedInterfaces(false, SuperClass->_SuperInterfaces, InheritedInterfaces, OutRedundantInterfaces);
         }
         return InheritedInterfaces;
     }
@@ -6418,7 +6418,7 @@ private:
         TArray<CInterface*> InheritedInterfaces;
 
         // Do the explicit interfaces
-        VisitAllInheritedInterfaces(true, Interface->_SuperInterfaces, Interface->_SuperInterfaces, InheritedInterfaces, OutRedundantInterfaces);
+        VisitAllInheritedInterfaces(true, Interface->_SuperInterfaces, InheritedInterfaces, OutRedundantInterfaces);
 
         bHasCycle = InheritedInterfaces.Contains(Interface);
         if (!bHasCycle)
@@ -6430,9 +6430,8 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    // VisitAllInheritedInterfaces assumes that the first call is with the same interfaces in FirstLevelInterfaces and InSuperInterfaces.
-    // It's possible to do more calls keeping the same value for FirstLevelInterfaces but changing InSuperInterfaces. This will extend VisitedInterfaces and OutRedundantInterfaces with newly visited and redundant interfaces. 
-    void VisitAllInheritedInterfaces(bool bIsFirstLevel, const TArray<CInterface*>& FirstLevelInterfaces, const TArray<CInterface*>& InSuperInterfaces, TArray<CInterface*>& VisitedInterfaces, TArray<CInterface*>& OutRedundantInterfaces)
+    // VisitAllInheritedInterfaces collects all unique inherited interfaces, and if bIsFirstLevel is true also redundant interfaces. 
+    void VisitAllInheritedInterfaces(bool bIsFirstLevel, const TArray<CInterface*>& InSuperInterfaces, TArray<CInterface*>& VisitedInterfaces, TArray<CInterface*>& OutRedundantInterfaces)
     {
         TArray<CInterface*> PendingInterfaces;
         // If bIsFirstLevel then check for duplicated interfaces, e.g., t := interface(interface_a, interface_a) and add those to OutRedundatInterfaces
@@ -6458,16 +6457,11 @@ private:
         }
 
         // Process all non top level interfaces. 
-        // Check if any of the FirstLevelInterfaces are visited, if they are then they are redundant (or part of a cycle). 
         while (PendingInterfaces.Num())
         {
             CInterface* VisitInterface = PendingInterfaces.Pop();
 
-            if (FirstLevelInterfaces.Contains(VisitInterface)) // No need to add if already done as first level interface
-            {
-                OutRedundantInterfaces.AddUnique(VisitInterface); // ... but add that this first level interface is redundant.
-            }
-            else if (!VisitedInterfaces.Contains(VisitInterface))
+            if (!VisitedInterfaces.Contains(VisitInterface))
             {
                 VisitedInterfaces.Add(VisitInterface);
                 PendingInterfaces.Append(VisitInterface->_SuperInterfaces);
