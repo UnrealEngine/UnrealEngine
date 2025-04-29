@@ -26,6 +26,11 @@ void UBlendProfileStandalone::UpdateHierarchy()
 	 *		5. Reconstruct the curves and attributes hierarchy.
 	 */
 
+	if (!Table)
+	{
+		return;
+	}
+
 	const FHierarchyTable_TableType_Skeleton& Metadata = Table->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
 	Skeleton = Metadata.Skeleton;
 
