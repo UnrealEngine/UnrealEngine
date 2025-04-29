@@ -1690,12 +1690,6 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 			? MetaDataProperty->GetBoolMetaData(UE::StructUtils::Metadata::AllowContainersName)
 			: true;
 
-		// Don't show the header if ShowOnlyInnerProperties is set
-		if (MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::ShowOnlyInnerPropertiesName))
-		{
-			return;
-		}
-
 		if (MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::DefaultTypeName))
 		{
 			if (UEnum* Enum = StaticEnum<EPropertyBagPropertyType>())
@@ -1720,6 +1714,12 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 					ChildRowFeatures = static_cast<EPropertyBagChildRowFeatures>(Enum->GetValueByIndex(EnumIndex));
 				}
 			}
+		}
+
+		// Don't show the header if ShowOnlyInnerProperties is set
+		if (MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::ShowOnlyInnerPropertiesName))
+		{
+			return;
 		}
 	}
 
@@ -1751,7 +1751,9 @@ void FPropertyBagDetails::CustomizeChildren(TSharedRef<IPropertyHandle> StructPr
 		.BagStructProperty = StructProperty,
 		.PropUtils = PropUtils,
 		.bAllowContainers = bAllowContainers,
-		.ChildRowFeatures = ChildRowFeatures,
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		.ChildRowFeatures = bFixedLayout ? EPropertyBagChildRowFeatures::Fixed : ChildRowFeatures
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	// Show the Value (FInstancedStruct) as child rows.
