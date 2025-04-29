@@ -32,7 +32,6 @@
 #include "Insights/TimingProfiler/ViewModels/FrameStatsHelper.h"
 #include "Insights/TimingProfiler/ViewModels/FrameTrackHelper.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
-#include "Insights/TimingProfiler/Widgets/STimersView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/Widgets/SLogView.h"
@@ -77,25 +76,22 @@ SFrameTrack::~SFrameTrack()
 		}
 	}
 
-	TSharedPtr<STimersView> TimersView;
 	if (ProfilerWindow.IsValid())
 	{
-		TimersView = ProfilerWindow->GetTimersView();
-	}
-	if (TimersView)
-	{
-		for (const TSharedPtr<FFrameTrackSeries>& Series : AllSeries)
+		TArray<TSharedPtr<FTimerFrameStatsTrackSeries>> TimerSeries;
+		for (TSharedPtr<FFrameTrackSeries>& Series : AllSeries)
 		{
-			if (Series.IsValid() && Series->Type == EFrameTrackSeriesType::TimerFrameStats)
+			if (Series.IsValid() &&
+				Series->Type == EFrameTrackSeriesType::TimerFrameStats)
 			{
-				const TSharedPtr<FTimerFrameStatsTrackSeries> TimerSeries = StaticCastSharedPtr<FTimerFrameStatsTrackSeries>(Series);
-				FTimerNodePtr TimerNode = TimersView->GetTimerNode(TimerSeries->TimerId);
-				if (TimerNode)
-				{
-					TimerNode->OnRemovedFromGraph();
-				}
+				TimerSeries.Add(StaticCastSharedPtr<FTimerFrameStatsTrackSeries>(Series));
 			}
-		};
+		}
+		AllSeries.Reset();
+		for (TSharedPtr<FTimerFrameStatsTrackSeries>& Series : TimerSeries)
+		{
+			ProfilerWindow->OnTimerAddedToGraphsChanged(Series->TimerId);
+		}
 	}
 }
 
@@ -2139,9 +2135,9 @@ void SFrameTrack::UpdateHorizontalScrollBar()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::HasFrameStatSeries(ETraceFrameType FrameType, uint32 TimerId)
+bool SFrameTrack::HasFrameStatSeries(ETraceFrameType FrameType, uint32 TimerId) const
 {
-	TSharedPtr<FFrameTrackSeries>* ExistingSeries = AllSeries.FindByPredicate([FrameType, TimerId](TSharedPtr<FFrameTrackSeries> Series)
+	const TSharedPtr<FFrameTrackSeries>* ExistingSeries = AllSeries.FindByPredicate([FrameType, TimerId](TSharedPtr<FFrameTrackSeries> Series)
 		{
 			return Series->Type == EFrameTrackSeriesType::TimerFrameStats &&
 				Series->FrameType == FrameType &&
@@ -2193,7 +2189,26 @@ bool SFrameTrack::RemoveTimerFrameStatSeries(ETraceFrameType FrameType, uint32 T
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint32 SFrameTrack::GetNumSeriesForTimer(uint32 TimerId)
+bool SFrameTrack::HasAnySeriesForTimer(uint32 TimerId) const
+{
+	for (const TSharedPtr<FFrameTrackSeries>& Series : AllSeries)
+	{
+		if (Series->Type == EFrameTrackSeriesType::TimerFrameStats)
+		{
+			const TSharedPtr<FTimerFrameStatsTrackSeries> TimerSeries = StaticCastSharedPtr<FTimerFrameStatsTrackSeries>(Series);
+			if (TimerSeries->TimerId == TimerId)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 SFrameTrack::GetNumSeriesForTimer(uint32 TimerId) const
 {
 	uint32 NumSeries = 0;
 
@@ -2207,7 +2222,7 @@ uint32 SFrameTrack::GetNumSeriesForTimer(uint32 TimerId)
 				++NumSeries;
 			}
 		}
-	};
+	}
 
 	return NumSeries;
 }

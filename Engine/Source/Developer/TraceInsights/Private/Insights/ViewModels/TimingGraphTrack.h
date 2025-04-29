@@ -98,7 +98,8 @@ public:
 	TSharedPtr<FTimingGraphSeries> AddStatsCounterSeries(uint32 CounterId, FLinearColor Color);
 	void RemoveStatsCounterSeries(uint32 CounterId);
 
-	uint32 GetNumSeriesForTimer(uint32 TimerId);
+	bool HasAnySeriesForTimer(uint32 TimerId) const;
+	uint32 GetNumSeriesForTimer(uint32 TimerId) const;
 
 protected:
 	void UpdateFrameSeries(FTimingGraphSeries& Series, const FTimingTrackViewport& Viewport);

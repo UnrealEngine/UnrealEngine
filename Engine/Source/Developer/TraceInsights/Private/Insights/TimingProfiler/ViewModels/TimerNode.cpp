@@ -33,8 +33,6 @@ FTimerNode::FTimerNode(uint32 InTimerId, const TCHAR* InName, ETimerNodeType InT
 					InType == ETimerNodeType::CpuScope ? CpuGroup :
 					NAME_None)
 	, Type(InType)
-	, NumGraphs(0)
-	, bIsHotPath(false)
 {
 	uint32 Color32 = FTimingEvent::ComputeEventColor(InName);
 	Color.R = ((Color32 >> 16) & 0xFF) / 255.0f;
@@ -52,9 +50,7 @@ FTimerNode::FTimerNode(const FName InGroupName)
 	: FBaseTreeNode(InGroupName, true)
 	, TimerId(InvalidTimerId)
 	, Type(ETimerNodeType::Group)
-	, Color(0.0, 0.0, 0.0, 1.0)
-	, NumGraphs(0)
-	, bIsHotPath(false)
+	, Color(0.0f, 0.0f, 0.0f, 1.0f)
 {
 	ResetAggregatedStats();
 }

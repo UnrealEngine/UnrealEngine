@@ -19,7 +19,6 @@
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/FrameStatsHelper.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
-#include "Insights/TimingProfiler/Widgets/STimersView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/ViewModels/AxisViewportDouble.h"
 #include "Insights/ViewModels/GraphTrackBuilder.h"
@@ -189,31 +188,28 @@ FTimingGraphTrack::~FTimingGraphTrack()
 
 	using namespace UE::Insights::TimingProfiler;
 
-	TSharedPtr<STimersView> TimersView;
 	if (bNotifyTimersOnDestruction)
 	{
 		TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
 		if (ProfilerWindow.IsValid())
 		{
-			TimersView = ProfilerWindow->GetTimersView();
-		}
-	}
-
-	if (TimersView)
-	{
-		for (const TSharedPtr<FGraphSeries>& Series : AllSeries)
-		{
-			const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-			if (TimingSeries.IsValid() &&
-				(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer || TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer))
+			TArray<TSharedPtr<FTimingGraphSeries>> TimerSeries;
+			for (TSharedPtr<FGraphSeries>& Series : AllSeries)
 			{
-				FTimerNodePtr TimerNode = TimersView->GetTimerNode(TimingSeries->TimerId);
-				if (TimerNode)
+				TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
+				if (TimingSeries.IsValid() &&
+					(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer ||
+					 TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer))
 				{
-					TimerNode->OnRemovedFromGraph();
+					TimerSeries.Add(TimingSeries);
 				}
 			}
-		};
+			AllSeries.Reset();
+			for (TSharedPtr<FTimingGraphSeries>& TimingSeries : TimerSeries)
+			{
+				ProfilerWindow->OnTimerAddedToGraphsChanged(TimingSeries->TimerId);
+			}
+		}
 	}
 }
 
@@ -558,7 +554,9 @@ TSharedPtr<FTimingGraphSeries> FTimingGraphTrack::GetFrameStatsTimerSeries(uint3
 	TSharedPtr<FGraphSeries>* Ptr = AllSeries.FindByPredicate([TimerId, FrameType](const TSharedPtr<FGraphSeries>& Series)
 		{
 			const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-			return TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer && TimingSeries->TimerId == TimerId && TimingSeries->FrameType == FrameType;
+			return TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer &&
+				   TimingSeries->TimerId == TimerId &&
+				   TimingSeries->FrameType == FrameType;
 		});
 	return (Ptr != nullptr) ? StaticCastSharedPtr<FTimingGraphSeries>(*Ptr) : nullptr;
 }
@@ -596,7 +594,9 @@ void FTimingGraphTrack::RemoveFrameStatsTimerSeries(uint32 TimerId, ETraceFrameT
 	AllSeries.RemoveAll([TimerId, FrameType](const TSharedPtr<FGraphSeries>& Series)
 		{
 			const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-			return TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer && TimingSeries->TimerId == TimerId && TimingSeries->FrameType == FrameType;
+			return TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer &&
+				   TimingSeries->TimerId == TimerId &&
+				   TimingSeries->FrameType == FrameType;
 		});
 }
 
@@ -1021,20 +1021,40 @@ void FTimingGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint32 FTimingGraphTrack::GetNumSeriesForTimer(uint32 TimerId)
+bool FTimingGraphTrack::HasAnySeriesForTimer(uint32 TimerId) const
 {
-	uint32 NumSeries = 0;
-
-	for(const TSharedPtr<FGraphSeries>& Series : AllSeries)
+	for (const TSharedPtr<FGraphSeries>& Series : AllSeries)
 	{
 		const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
 		if (TimingSeries.IsValid() &&
-			(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer || TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer) &&
+			(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer ||
+			 TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer) &&
+			TimingSeries->TimerId == TimerId)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 FTimingGraphTrack::GetNumSeriesForTimer(uint32 TimerId) const
+{
+	uint32 NumSeries = 0;
+
+	for (const TSharedPtr<FGraphSeries>& Series : AllSeries)
+	{
+		const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
+		if (TimingSeries.IsValid() &&
+			(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer ||
+			 TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer) &&
 			TimingSeries->TimerId == TimerId)
 		{
 			++NumSeries;
 		}
-	};
+	}
 
 	return NumSeries;
 }

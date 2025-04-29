@@ -137,11 +137,12 @@ public:
 
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 
-	bool HasFrameStatSeries(ETraceFrameType FrameType, uint32 TimerId);
+	bool HasFrameStatSeries(ETraceFrameType FrameType, uint32 TimerId) const;
 	TSharedPtr<FTimerFrameStatsTrackSeries> AddTimerFrameStatSeries(ETraceFrameType FrameType, uint32 TimerId, FLinearColor Color, FText Name);
 	bool RemoveTimerFrameStatSeries(ETraceFrameType FrameType, uint32 TimerId);
 
-	uint32 GetNumSeriesForTimer(uint32 TimerId);
+	bool HasAnySeriesForTimer(uint32 TimerId) const;
+	uint32 GetNumSeriesForTimer(uint32 TimerId) const;
 
 protected:
 	TSharedRef<FFrameTrackSeries> FindOrAddSeries(ETraceFrameType FrameType);

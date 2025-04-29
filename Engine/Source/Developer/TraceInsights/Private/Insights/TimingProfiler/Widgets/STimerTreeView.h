@@ -62,7 +62,10 @@ public:
 	void Construct(const FArguments& InArgs, const FText& InViewName);
 
 	void Reset();
+
 	void SetTree(const TraceServices::FTimingProfilerButterflyNode& Root);
+
+	FTimerNodePtr GetTimerNode(uint32 TimerId) const;
 
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
@@ -237,6 +240,8 @@ private:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	TSharedPtr<STimingView> GetTimingView() const;
+
+	FTimerNodePtr GetTimerNodeRec(uint32 TimerId, const FTimerNodePtr TimerNode) const;
 
 private:
 	/** Table view model. */

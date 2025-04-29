@@ -45,6 +45,9 @@ public:
 	TSharedPtr<SLogView> GetLogView() const { return LogView; }
 	TSharedPtr<SFrameTrack> GetFrameView() const { return FrameTrack; }
 
+	bool IsTimerAddedToGraphs(uint32 TimerId) const;
+	void OnTimerAddedToGraphsChanged(uint32 TimerId);
+
 protected:
 	virtual const TCHAR* GetAnalyticsEventName() const override;
 	virtual TSharedRef<FWorkspaceItem> CreateWorkspaceMenuGroup() override;

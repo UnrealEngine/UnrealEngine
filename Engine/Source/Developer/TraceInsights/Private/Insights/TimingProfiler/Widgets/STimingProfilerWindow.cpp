@@ -17,6 +17,7 @@
 #include "Insights/TimingProfiler/Widgets/STimersView.h"
 #include "Insights/TimingProfiler/Widgets/STimerTreeView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerToolbar.h"
+#include "Insights/ViewModels/TimingGraphTrack.h"
 #include "Insights/Widgets/SLogView.h"
 #include "Insights/Widgets/STimingView.h"
 
@@ -511,6 +512,63 @@ void STimingProfilerWindow::OnTimeSelectionChanged(Timing::ETimeChangedFlags InF
 	if (InFlags != Timing::ETimeChangedFlags::Interactive)
 	{
 		FTimingProfilerManager::Get()->SetSelectedTimeRange(InStartTime, InEndTime);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingProfilerWindow::IsTimerAddedToGraphs(uint32 TimerId) const
+{
+	if (FrameTrack.IsValid() &&
+		FrameTrack->HasAnySeriesForTimer(TimerId))
+	{
+		return true;
+	}
+
+	if (TimingView.IsValid())
+	{
+		TSharedPtr<FTimingGraphTrack> GraphTrack = TimingView->GetMainTimingGraphTrack();
+		if (GraphTrack.IsValid() &&
+			GraphTrack->HasAnySeriesForTimer(TimerId))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingProfilerWindow::OnTimerAddedToGraphsChanged(uint32 TimerId)
+{
+	const bool bIsAddedToGraphs = IsTimerAddedToGraphs(TimerId);
+
+	if (TimersView.IsValid())
+	{
+		FTimerNodePtr TimerNode = TimersView->GetTimerNode(TimerId);
+		if (TimerNode.IsValid())
+		{
+			TimerNode->SetAddedToGraphsFlag(bIsAddedToGraphs);
+		}
+	}
+
+	if (CallersTreeView.IsValid())
+	{
+		FTimerNodePtr TimerNode = CallersTreeView->GetTimerNode(TimerId);
+		if (TimerNode.IsValid())
+		{
+			TimerNode->SetAddedToGraphsFlag(bIsAddedToGraphs);
+		}
+	}
+
+	if (CalleesTreeView.IsValid())
+	{
+		FTimerNodePtr TimerNode = CalleesTreeView->GetTimerNode(TimerId);
+		if (TimerNode.IsValid())
+		{
+			TimerNode->SetAddedToGraphsFlag(bIsAddedToGraphs);
+		}
 	}
 }
 

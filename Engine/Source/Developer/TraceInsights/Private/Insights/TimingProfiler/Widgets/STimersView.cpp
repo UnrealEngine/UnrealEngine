@@ -1347,7 +1347,8 @@ void STimersView::ApplyFiltering()
 		int32 NumVisibleChildren = 0;
 		for (const FBaseTreeNodePtr& ChildPtr : GroupChildren)
 		{
-			const FTimerNodePtr& NodePtr = StaticCastSharedPtr<FTimerNode, FBaseTreeNode>(ChildPtr);
+			check(ChildPtr->Is<FTimerNode>());
+			const FTimerNodePtr& NodePtr = StaticCastSharedPtr<FTimerNode>(ChildPtr);
 
 			const bool bIsChildVisible = (!bFilterOutZeroCountTimers || NodePtr->GetAggregatedStats().InstanceCount > 0)
 									  && bTimerTypeIsVisible[static_cast<int>(NodePtr->GetType())]
@@ -1418,7 +1419,8 @@ void STimersView::ApplyFiltering()
 		const TArray<FBaseTreeNodePtr>& GroupChildren = GroupPtr->GetFilteredChildren();
 		for (const FBaseTreeNodePtr& ChildPtr : GroupChildren)
 		{
-			const FTimerNodePtr& NodePtr = StaticCastSharedPtr<FTimerNode, FBaseTreeNode>(ChildPtr);
+			check(ChildPtr->Is<FTimerNode>());
+			const FTimerNodePtr& NodePtr = StaticCastSharedPtr<FTimerNode>(ChildPtr);
 			const TraceServices::FTimingProfilerAggregatedStats& NodeAggregatedStats = NodePtr->GetAggregatedStats();
 
 			if (NodeAggregatedStats.InstanceCount > 0)
@@ -1565,7 +1567,8 @@ void STimersView::TreeView_OnGetChildren(FTimerNodePtr InParent, TArray<FTimerNo
 	OutChildren.Reset(Children.Num());
 	for (const FBaseTreeNodePtr& Child : Children)
 	{
-		OutChildren.Add(StaticCastSharedPtr<FTimerNode, FBaseTreeNode>(Child));
+		check(Child->Is<FTimerNode>());
+		OutChildren.Add(StaticCastSharedPtr<FTimerNode>(Child));
 	}
 }
 
@@ -2069,6 +2072,7 @@ void STimersView::SortTreeNodesRec(FTimerNode& Node, const ITableCellValueSorter
 	{
 		if (ChildPtr->GetChildrenCount() > 0)
 		{
+			check(ChildPtr->Is<FTimerNode>());
 			SortTreeNodesRec(*StaticCastSharedPtr<FTimerNode>(ChildPtr), Sorter);
 		}
 	}
@@ -2471,8 +2475,8 @@ void STimersView::RebuildTree(bool bResync)
 			check(TimerCount > PreviousNodeCount);
 			TimerNodes.Reserve(TimerCount);
 
-			TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
 			TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
+			TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
 
 			// Add nodes only for new timers.
 			for (uint32 TimerIndex = PreviousNodeCount; TimerIndex < TimerCount; ++TimerIndex)
@@ -2485,25 +2489,10 @@ void STimersView::RebuildTree(bool bResync)
 				FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, Timer.Name, Type, false);
 				TimerNodePtr->SetDefaultSortOrder(TimerIndex + 1);
 
-				if (GraphTrack.IsValid())
-				{
-					uint32 NumSeries = GraphTrack->GetNumSeriesForTimer(Timer.Id);
-					while (NumSeries > 0)
-					{
-						TimerNodePtr->OnAddedToGraph();
-						--NumSeries;
-					}
-				}
-
-				if (FrameTrack.IsValid())
-				{
-					uint32 NumSeries = FrameTrack->GetNumSeriesForTimer(Timer.Id);
-					while (NumSeries > 0)
-					{
-						TimerNodePtr->OnAddedToGraph();
-						--NumSeries;
-					}
-				}
+				const bool bIsTimerAddedToGraphs =
+					(FrameTrack.IsValid() && FrameTrack->HasAnySeriesForTimer(Timer.Id)) ||
+					(GraphTrack.IsValid() && GraphTrack->HasAnySeriesForTimer(Timer.Id));
+				TimerNodePtr->SetAddedToGraphsFlag(bIsTimerAddedToGraphs);
 
 				TimerNodes.Add(TimerNodePtr);
 			}
@@ -2710,12 +2699,12 @@ void STimersView::ToggleTimingViewMainGraphEventSeries(FTimerNodePtr TimerNode) 
 void STimersView::ToggleGraphInstanceSeries(TSharedRef<FTimingGraphTrack> GraphTrack, FTimerNodeRef NodePtr) const
 {
 	const uint32 TimerId = NodePtr->GetTimerId();
+
 	TSharedPtr<FTimingGraphSeries> Series = GraphTrack->GetTimerSeries(TimerId);
 	if (Series.IsValid())
 	{
 		GraphTrack->RemoveTimerSeries(TimerId);
 		GraphTrack->SetDirtyFlag();
-		NodePtr->OnRemovedFromGraph();
 	}
 	else
 	{
@@ -2723,7 +2712,12 @@ void STimersView::ToggleGraphInstanceSeries(TSharedRef<FTimingGraphTrack> GraphT
 		Series = GraphTrack->AddTimerSeries(TimerId, NodePtr->GetColor());
 		Series->SetName(FText::FromName(NodePtr->GetName()));
 		GraphTrack->SetDirtyFlag();
-		NodePtr->OnAddedToGraph();
+	}
+
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	if (ProfilerWindow.IsValid())
+	{
+		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
 	}
 }
 
@@ -2760,12 +2754,12 @@ void STimersView::ToggleTimingViewMainGraphEventInstanceSeries(FTimerNodePtr Tim
 void STimersView::ToggleGraphFrameStatsSeries(TSharedRef<FTimingGraphTrack> GraphTrack, FTimerNodeRef NodePtr, ETraceFrameType FrameType) const
 {
 	const uint32 TimerId = NodePtr->GetTimerId();
+
 	TSharedPtr<FTimingGraphSeries> Series = GraphTrack->GetFrameStatsTimerSeries(TimerId, FrameType);
 	if (Series.IsValid())
 	{
 		GraphTrack->RemoveFrameStatsTimerSeries(TimerId, FrameType);
 		GraphTrack->SetDirtyFlag();
-		NodePtr->OnRemovedFromGraph();
 	}
 	else
 	{
@@ -2776,7 +2770,12 @@ void STimersView::ToggleGraphFrameStatsSeries(TSharedRef<FTimingGraphTrack> Grap
 			FFrameTrackDrawHelper::FrameTypeToText(FrameType));
 		Series->SetName(SeriesName);
 		GraphTrack->SetDirtyFlag();
-		NodePtr->OnAddedToGraph();
+	}
+
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	if (ProfilerWindow.IsValid())
+	{
+		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
 	}
 }
 
@@ -2833,18 +2832,24 @@ void STimersView::ToggleFrameTrackSeries(FTimerNodePtr TimerNode, ETraceFrameTyp
 		return;
 	}
 
-	if (FrameTrack->HasFrameStatSeries(FrameType, TimerNode->GetTimerId()))
+	const uint32 TimerId = TimerNode->GetTimerId();
+
+	if (FrameTrack->HasFrameStatSeries(FrameType, TimerId))
 	{
-		FrameTrack->RemoveTimerFrameStatSeries(FrameType, TimerNode->GetTimerId());
-		TimerNode->OnRemovedFromGraph();
+		FrameTrack->RemoveTimerFrameStatSeries(FrameType, TimerId);
 	}
 	else
 	{
 		FText SeriesName = FText::Format(LOCTEXT("FrameStatsTimerSeriesName_Fmt", "{0} ({1})"),
 			TimerNode->GetDisplayName(),
 			FFrameTrackDrawHelper::FrameTypeToText(FrameType));
-		TSharedPtr<FTimerFrameStatsTrackSeries> Series = FrameTrack->AddTimerFrameStatSeries(FrameType, TimerNode->GetTimerId(), TimerNode->GetColor(), SeriesName);
-		TimerNode->OnAddedToGraph();
+		FrameTrack->AddTimerFrameStatSeries(FrameType, TimerId, TimerNode->GetColor(), SeriesName);
+	}
+
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	if (ProfilerWindow.IsValid())
+	{
+		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
 	}
 }
 
@@ -3048,6 +3053,7 @@ void STimersView::AddTimerNodeRecursive(FTimerNodePtr InNode, TSet<uint32>& InOu
 	{
 		for (FBaseTreeNodePtr ChildNode : InNode->GetFilteredChildren())
 		{
+			check(ChildNode->Is<FTimerNode>());
 			AddTimerNodeRecursive(StaticCastSharedPtr<FTimerNode>(ChildNode), InOutIncludedTimers);
 		}
 	}
