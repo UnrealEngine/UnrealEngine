@@ -303,6 +303,7 @@ bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 
 	bool bProcessedData = false;
 	FInboundMessage Message;
+
 	while (Inbound.Dequeue(Message))
 	{
 		if (!Message.Data.IsValid())
@@ -310,28 +311,37 @@ bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 			continue;
 		}
 
-		TArrayView<uint8> MessageData(Message.Data->GetData(), Message.Data->Num());
-		TOptional<FOpenTrackIOHeaderWithData> ParsedData = UE::OpenTrackIO::Private::ParseOpenTrackIOPacket(MessageData);
+		TArrayView<const uint8> MessageData(Message.Data->GetData(), Message.Data->Num());
 
-		if (ParsedData)
+		FOpenTrackIOHeaderWithPayload& PayloadContainer = WorkingPayloads.FindOrAdd(Message.Sender);
+		if (UE::OpenTrackIO::Private::GetHeaderAndPayloadFromBytes(MessageData, PayloadContainer))
 		{
 			// Update Source Machine so the user can identify the sending machine.
 			if (LastSender_RunnableThread != Message.Sender)
 			{
 				LastSender_RunnableThread = Message.Sender;
-
 				AsyncTask(ENamedThreads::GameThread, [this, Sender = Message.Sender]() {
 						SourceMachineName = Sender.Address.ToText();
-					});
+				});
 			}
 
 			bProcessedData = true;
 			OpenTrackIOPacketCount++;
 
-			const FLiveLinkOpenTrackIODatagramHeader& Header = ParsedData->Get<0>();
-			FLiveLinkOpenTrackIOData& Data = ParsedData->Get<1>();
-
-			PushDataToLiveLink_AnyThread(Header, Data);
+			if (PayloadContainer.GetHeader().IsLastSegment())
+			{
+				{
+					// Scoped because want to prevent access to const & Header beyond this use.
+					const FLiveLinkOpenTrackIODatagramHeader& Header = PayloadContainer.GetHeader();
+					TOptional<FLiveLinkOpenTrackIOData> Data = UE::OpenTrackIO::Private::ParsePayload(PayloadContainer);
+					if (Data)
+					{
+						PushDataToLiveLink_AnyThread(Header, *Data);
+					}
+				}
+				// Remove the working payload from our table. This must happen 
+				WorkingPayloads.Remove(Message.Sender);
+			}
 		}
 		else
 		{

@@ -10,17 +10,13 @@
 #include "LiveLinkOpenTrackIOSourceSettings.h"
 #include "LiveLinkOpenTrackIOUdpSocketReceiver.h"
 
-#include "Misc/CoreMiscDefines.h"
+#include "LiveLinkOpenTrackIOParser.h"
 
 #include "Containers/MpscQueue.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/PimplPtr.h"
 
-#include "Roles/LiveLinkTransformTypes.h"
-
 #include "Delegates/IDelegateInstance.h"
-#include "MessageEndpoint.h"
-#include "IMessageContext.h"
 #include "HAL/ThreadSafeBool.h"
 #include "HAL/Runnable.h"
 
@@ -129,6 +125,9 @@ private:
 
 	/** Pointer to implementation of our OpenTrackIO cache so that we can track camera and lens information. */
 	using FOpenTrackIOCachePtr = TPimplPtr<FLiveLinkOpenTrackIOCache>;
+
+	/** Keep track of payloads per endpoint. This is used to keep track of segmented data per endpoint.  */
+	TMap<FIPv4Endpoint, FOpenTrackIOHeaderWithPayload> WorkingPayloads;
 
 	/** Cache of data relevant to open track protocol. It is keyed by the sourceId. We can support multiple source ids */
 	TMap<FString, FOpenTrackIOCachePtr> OpenTrackIOCacheMap;

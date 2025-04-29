@@ -2,6 +2,7 @@
  
 #include "LiveLinkOpenTrackIOParser.h"
 
+#include "HAL/UnrealMemory.h"
 #include "LiveLinkOpenTrackIO.h"
 
 #include "LiveLinkOpenTrackIODatagram.h"
@@ -20,6 +21,74 @@
 
 #include "StructSerializer.h"
 #include "StructDeserializer.h"
+
+#include "HAL/IConsoleManager.h"
+
+// Payload size limiter to make sure senders don't endlessly send us data without a last segment. 
+static float PayloadSizeLimitInMb = 64;
+static FAutoConsoleVariableRef  CVarPayloadSizeLimitInMb(TEXT("OpenTrackIO.PayloadSizeLimit"), PayloadSizeLimitInMb, TEXT("Limits sizes of payloads that we will accept. The value is in megabytes."));
+
+void FLiveLinkOpenTrackIOPayload::AddBytes(uint32 InOffset, TArrayView<const uint8> InBytes)
+{
+	const float PayloadSizeLimitInFloatBytes = PayloadSizeLimitInMb * 1024 * 1024;
+	const uint32 PayloadLimitBytes = static_cast<uint32>(PayloadSizeLimitInFloatBytes);
+
+	if ((PayloadBytes.Num() + InOffset + InBytes.Num()) > PayloadLimitBytes)
+	{
+		bValidPayload = false;
+		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Payload size limit exceeded %f MB. Use OpenTrackIO.PayloadSizeLimit to adjust this limit."), PayloadSizeLimitInMb);
+		return;
+	}
+	Sections.Add(FSegmentSection{ InOffset, InBytes.Num() });
+
+	// Preallocate and set the number to the new offset and size.
+	PayloadBytes.SetNum(InOffset + InBytes.Num());
+	
+	FMemory::Memcpy(PayloadBytes.GetData()+InOffset, InBytes.GetData(), InBytes.Num());
+}
+
+bool FLiveLinkOpenTrackIOPayload::IsComplete() const
+{
+	if (!bValidPayload)
+	{
+		return false;
+	}
+	
+	int32 TotalBytes = 0;
+
+	for (const FSegmentSection& Section : Sections)
+	{
+		TotalBytes += Section.Size;
+	}
+	
+	if (TotalBytes != PayloadBytes.Num())
+	{
+		// No possible way it is complete because TotalBytes should match our byte array size.
+		return false;
+	}
+
+	// If the size is equal then we need to make sure there are no overlaps between the received segments. If we did
+	// find an overlap then we can't consider it complete.
+	Algo::Sort(
+		Sections,
+		[](const FSegmentSection& A, const FSegmentSection& B)
+		{
+			return A.Offset < B.Offset;
+		}
+	);
+
+	bool bOverlaps = false;
+	// Check for overlaps
+	for (int32 Index = 1; !bOverlaps && Index < Sections.Num(); Index++)
+	{
+		if ((Sections[Index - 1].Offset + Sections[Index - 1].Size) < Sections[Index].Offset)
+		{
+			bOverlaps = true;
+			break;
+		}
+	}
+	return !bOverlaps;
+}
 
 namespace UE::OpenTrackIO::Private
 {
@@ -134,7 +203,7 @@ TOptional<FLiveLinkOpenTrackIOData> ParseJsonBlob(const FString& JsonBlob)
 	return OutData;
 }
 
-TOptional<FLiveLinkOpenTrackIOData> ParseCborBlob(TArrayView<uint8> InBytes)
+TOptional<FLiveLinkOpenTrackIOData> ParseCborBlob(TArrayView<const uint8> InBytes)
 {
 	TOptional<FLiveLinkOpenTrackIOData> OutData;
 	if (InBytes.IsEmpty())
@@ -162,7 +231,7 @@ TOptional<FLiveLinkOpenTrackIOData> ParseCborBlob(TArrayView<uint8> InBytes)
  * OpenTrackIO specifies using Fletcher-16 algorithm for checksum. 
  * Optimized version from: https://en.wikipedia.org/wiki/Fletcher%27s_checksum
  */
-uint16_t CalculateChecksum(TArrayView<uint8> HeaderBytes, TArrayView<uint8> PayloadBytes)
+uint16_t CalculateChecksum(TArrayView<const uint8> HeaderBytes, TArrayView<const uint8> PayloadBytes)
 {
 	uint32_t C0 = 0;
 	uint32_t C1 = 0;
@@ -246,18 +315,13 @@ inline FArchive& operator<<(FArchive& Ar, FLiveLinkOpenTrackIODatagramHeader& He
 	return Ar;
 }
 
-TOptional<FOpenTrackIOHeaderWithData> ParseOpenTrackIOPacket(TArrayView<uint8> Bytes)
+bool IsHeaderValid(TArrayView<const uint8> Bytes)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::ParseOpenTrackIOPacket);
-
 	const uint32 HeaderSize = sizeof(FLiveLinkOpenTrackIODatagramHeader);
-
-	TOptional<FOpenTrackIOHeaderWithData> OutData;
-
 	/** No way this is a valid datagram if we can't fit it in our header. */
 	if (Bytes.Num() < HeaderSize)
 	{
-		return OutData;
+		return false;
 	}
 
 	/** Check the header for validity first before trying to read the rest of the packet. */
@@ -273,35 +337,14 @@ TOptional<FOpenTrackIOHeaderWithData> ParseOpenTrackIOPacket(TArrayView<uint8> B
 				Identifier, OpenTrackIOHeaderId
 			);
 
-			return OutData;
+			return false;
 		}
 	}
+	return true;
+}
 
-	/** Now read in the header to prepare parsing the payload. */
-	FMemoryReaderView Reader(Bytes);
-	FLiveLinkOpenTrackIODatagramHeader Header;
-	Reader << Header;
-
-	/** Confirm that the payload size is within the number of bytes given to us. */
-	uint16 PayloadSize = Header.GetPayloadSize();
-	if (PayloadSize > Bytes.Num())
-	{
-		/** The header does not match the inbound data. Abort! */
-		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Payload size does not match provided OpenTrackIO packet header."));
-		return OutData;
-	}
-
-	TArrayView<uint8> HeaderMinusChecksum = Bytes.Slice(0, HeaderSize-2);
-	TArrayView<uint8> Payload = Bytes.Slice(HeaderSize, PayloadSize);
-
-	/** Use a fletcher-16 algorithm to calculate the checksum of the data. */
-	uint16_t Checksum = CalculateChecksum(HeaderMinusChecksum, Payload);
-	if (Checksum != Header.Checksum)
-	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Failed to verify packet checksum."));
-		return OutData;
-	}
-
+TOptional<FLiveLinkOpenTrackIOData> ConvertPayloadToData(const FLiveLinkOpenTrackIODatagramHeader& Header, TArrayView<const uint8> Payload)
+{
 	/** Now attempt to parse the payload using either JSON or CBOR. */
 	TOptional<FLiveLinkOpenTrackIOData> Data;
 	if (Header.Encoding == JSON_Encoding)
@@ -317,32 +360,95 @@ TOptional<FOpenTrackIOHeaderWithData> ParseOpenTrackIOPacket(TArrayView<uint8> B
 	else
 	{
 		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Unsupported encoding."));
-		return OutData;
 	}
 
-	if (Data)
+	return Data;
+}
+
+/**
+ * Helper function that takes header and payload data and converts it into a FLiveLinkOpenTrackIOData data struct.
+ *
+ * If this fails then the optional will be unset. 
+ */
+TOptional<FLiveLinkOpenTrackIOData> TryEmitOpenTrackData(FLiveLinkOpenTrackIODatagramHeader Header, TArrayView<const uint8> Payload)
+{
+	TOptional<FLiveLinkOpenTrackIOData> Data = ConvertPayloadToData(Header, Payload);
+	if (Data && Data->Protocol.IsSupported())
 	{
-		if (Data->Protocol.IsSupported())
+		// Manually compensate for OpenTrackIO not explicitly stating the number of frames per frame.
 		{
-			// Manually compensate for OpenTrackIO not explicitly stating the number of frames per frame.
-			{
-				// Calculate from sampleRate / timecodeRate, because it tells us how many samples there are per timecode frame.
-				const int32 RatioNum = Data->Timing.SampleRate.Num * Data->Timing.Timecode.FrameRate.Denom;
-				const int32 RatioDen = FMath::Max(1, Data->Timing.SampleRate.Denom * Data->Timing.Timecode.FrameRate.Num);
-
-				// Enforce a minium of 1 SubframesPerFrame, which is equivalent to no frame subdivision.
-				Data->Timing.Timecode.SubframesPerFrame = FMath::Max(1, FMath::DivideAndRoundNearest(RatioNum, RatioDen));
-			}
-
-			OutData.Emplace(FOpenTrackIOHeaderWithData{Header, *Data});
-		}
-		else
-		{
-			UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Unsupported OpenTrackIO protocol."));
+			// Calculate from sampleRate / timecodeRate, because it tells us how many samples there are per timecode frame.
+			const int32 RatioNum = Data->Timing.SampleRate.Num * Data->Timing.Timecode.FrameRate.Denom;
+			const int32 RatioDen = FMath::Max(1, Data->Timing.SampleRate.Denom * Data->Timing.Timecode.FrameRate.Num);
+			
+			// Enforce a minium of 1 SubframesPerFrame, which is equivalent to no frame subdivision.
+			Data->Timing.Timecode.SubframesPerFrame = FMath::Max(1, FMath::DivideAndRoundNearest(RatioNum, RatioDen));
 		}
 	}
+	else if (Data)
+	{
+		// We successfully parsed a data packet but we were unable to support the protocol.
+		//
+		Data.Reset();
+		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Unsupported OpenTrackIO protocol."));
+	}
 
-	return OutData;
+	return Data;
+}
+
+bool GetHeaderAndPayloadFromBytes(TArrayView<const uint8> Bytes, FOpenTrackIOHeaderWithPayload& OutPayloadContainer)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::GetHeaderAndPayloadFromBytes);
+
+	const uint32 HeaderSize = sizeof(FLiveLinkOpenTrackIODatagramHeader);
+	if (!IsHeaderValid(Bytes))
+	{
+		return false;		
+	}
+
+	/** Now read in the header to prepare parsing the payload. */
+	FMemoryReaderView Reader(Bytes);
+	FLiveLinkOpenTrackIODatagramHeader& Header = OutPayloadContainer.GetMutableHeader();
+	Reader << Header;
+
+	/** Confirm that the payload size is within the number of bytes given to us. */
+	uint16 PayloadSize = Header.GetPayloadSize();
+	if (PayloadSize > Bytes.Num())
+	{
+		/** The header does not match the inbound data. Abort! */
+		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Payload size does not match provided OpenTrackIO packet header."));
+		return false;
+	}
+
+	TArrayView<const uint8> HeaderMinusChecksum = Bytes.Slice(0, HeaderSize-2);
+	TArrayView<const uint8> Payload = Bytes.Slice(HeaderSize, PayloadSize);
+
+	/** Use a fletcher-16 algorithm to calculate the checksum of the data. */
+	uint16_t Checksum = CalculateChecksum(HeaderMinusChecksum, Payload);
+	if (Checksum != Header.Checksum)
+	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Failed to verify packet checksum."));
+		return false;
+	}
+
+	OutPayloadContainer.GetMutablePayload().AddBytes(Header.SegmentOffset, Payload);
+
+	return true;
+}
+
+TOptional<FLiveLinkOpenTrackIOData> ParsePayload(const FOpenTrackIOHeaderWithPayload& HeaderAndPayload)
+{
+	const FLiveLinkOpenTrackIODatagramHeader& Header = HeaderAndPayload.GetHeader(); 
+	check(HeaderAndPayload.GetHeader().IsLastSegment());
+	
+	const FLiveLinkOpenTrackIOPayload& Payload = HeaderAndPayload.GetPayload();
+	if (!Payload.IsComplete())
+	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Discarding a partial payload because of missing segments."));
+		return {};
+	}
+
+	return TryEmitOpenTrackData(Header, Payload.GetBytes());
 }
 
 }

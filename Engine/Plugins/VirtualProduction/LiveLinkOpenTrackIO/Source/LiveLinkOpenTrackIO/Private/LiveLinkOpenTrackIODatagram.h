@@ -68,6 +68,13 @@ struct FLiveLinkOpenTrackIODatagramHeader
 	UPROPERTY()
 	uint16 Checksum = 0;
 
+	/**
+	 * Returns true if the payload is complete and can be parsed.  If the payload is segmented then this will return false. 
+	 */
+	bool IsLastSegment() const
+	{
+		return LastSegmentFlagAndPayloadLength & 0x8000;
+	}
 
 	/** Helper function to return the size of the payload by and-ing the last 15 bits. */
 	uint16 GetPayloadSize() const

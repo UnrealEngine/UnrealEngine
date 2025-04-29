@@ -121,16 +121,19 @@ void FOpenTrackIOReaderTests::Define()
 			uint64 Index = 0;
 			for (const FOTIO_DataValidation& Item : CborValidationData)
 			{
-				TArrayView<uint8> PacketView = AllPacketsView.Slice(Index, AllPacketsView.Num()-Index);
-				
-				TOptional<FOpenTrackIOHeaderWithData> ParsedPayload = UE::OpenTrackIO::Private::ParseOpenTrackIOPacket(PacketView);
-				FString ParsedPacket = TEXT("Cbor Parsed Packet No ") + FString::FromInt(Item.SequenceNumber); 
-				TestTrue(ParsedPacket, ParsedPayload.IsSet());
+				TArrayView<const uint8> PacketView = AllPacketsView.Slice(Index, AllPacketsView.Num()-Index);
 
-				if (ParsedPayload)
+				FOpenTrackIOHeaderWithPayload PayloadContainer;
+				const bool bPayloadIsGood =
+					UE::OpenTrackIO::Private::GetHeaderAndPayloadFromBytes(PacketView, PayloadContainer);
+
+				FString ParsedPacket = TEXT("Cbor Parsed Packet No ") + FString::FromInt(Item.SequenceNumber);
+				TestTrue(ParsedPacket, bPayloadIsGood);
+
+				if (TOptional<FLiveLinkOpenTrackIOData> ParsedPayload = UE::OpenTrackIO::Private::ParsePayload(PayloadContainer))
 				{
-					const FLiveLinkOpenTrackIODatagramHeader& Header = ParsedPayload->Get<0>();
-					const FLiveLinkOpenTrackIOData& Data = ParsedPayload->Get<1>();
+					const FLiveLinkOpenTrackIODatagramHeader& Header = PayloadContainer.GetHeader();
+					const FLiveLinkOpenTrackIOData& Data = *ParsedPayload;
 
 					TestTrue(ParsedPacket + " Has Payload", Header.GetPayloadSize() > 0);
 					TestTrue(ParsedPacket + " Matches Checksum", Item.Checksum == Header.Checksum);
@@ -155,16 +158,19 @@ void FOpenTrackIOReaderTests::Define()
 			uint64 Index = 0;
 			for (const FOTIO_DataValidation& Item : JsonValidationData)
 			{
-				TArrayView<uint8> PacketView = AllPacketsView.Slice(Index, AllPacketsView.Num()-Index);
-				
-				TOptional<FOpenTrackIOHeaderWithData> ParsedPayload = UE::OpenTrackIO::Private::ParseOpenTrackIOPacket(PacketView);
-				FString ParsedPacket = TEXT("JSON Parsed Packet No ") + FString::FromInt(Item.SequenceNumber); 
-				TestTrue(ParsedPacket, ParsedPayload.IsSet());
+				TArrayView<const uint8> PacketView = AllPacketsView.Slice(Index, AllPacketsView.Num()-Index);
 
-				if (ParsedPayload)
+				FOpenTrackIOHeaderWithPayload PayloadContainer;
+				const bool bPayloadIsGood =
+					UE::OpenTrackIO::Private::GetHeaderAndPayloadFromBytes(PacketView, PayloadContainer);
+
+				FString ParsedPacket = TEXT("Json Parsed Packet No ") + FString::FromInt(Item.SequenceNumber);
+				TestTrue(ParsedPacket, bPayloadIsGood);
+
+				if (TOptional<FLiveLinkOpenTrackIOData> ParsedPayload = UE::OpenTrackIO::Private::ParsePayload(PayloadContainer))
 				{
-					const FLiveLinkOpenTrackIODatagramHeader& Header = ParsedPayload->Get<0>();
-					const FLiveLinkOpenTrackIOData& Data = ParsedPayload->Get<1>();
+					const FLiveLinkOpenTrackIODatagramHeader& Header = PayloadContainer.GetHeader();
+					const FLiveLinkOpenTrackIOData& Data = *ParsedPayload;
 
 					TestTrue(ParsedPacket + " Has Payload", Header.GetPayloadSize() > 0);
 					TestTrue(ParsedPacket + " Matches Checksum", Item.Checksum == Header.Checksum);
