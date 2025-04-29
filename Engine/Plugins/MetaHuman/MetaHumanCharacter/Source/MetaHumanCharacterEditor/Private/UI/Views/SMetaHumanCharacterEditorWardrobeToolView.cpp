@@ -25,6 +25,7 @@
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
+#include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanWardrobeItem.h"
@@ -365,12 +366,15 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 	// TODO: Sort this by targeted filter, if possible.
 	TArray<FMetaHumanCharacterAssetsSection> Sections;
 
-	const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
-
-	// Add editor predefined paths
-	for (const FMetaHumanCharacterAssetsSection& InSection : WardrobeSettings->Sections)
+	if (FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
 	{
-		Sections.AddUnique(InSection);
+		const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
+
+		// Add editor predefined paths
+		for (const FMetaHumanCharacterAssetsSection& InSection : WardrobeSettings->WardrobeSections)
+		{
+			Sections.AddUnique(InSection);
+		}
 	}
 
 	// Add sections from the character

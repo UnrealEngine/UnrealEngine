@@ -21,7 +21,7 @@ class METAHUMANCHARACTEREDITOR_API UMetaHumanCharacterEditorWardrobeSettings : p
 public:
 	/** List of predefined sections to display assets from */
 	UPROPERTY(Config, EditAnywhere, Category = "Wardrobe")
-	TArray<FMetaHumanCharacterAssetsSection> Sections;
+	TArray<FMetaHumanCharacterAssetsSection> WardrobeSections;
 
 	/** Mapping between slot name (e.g. Hair, Beard) and the display name for the category */
 	UPROPERTY(Config, EditAnywhere, Category = "Wardrobe")
@@ -30,6 +30,10 @@ public:
 	/** Mapping between Eyelashes type and corresponding groom wardrobe asset. */
 	UPROPERTY(Config, EditAnywhere, Category = "Wardrobe")
 	TMap<EMetaHumanCharacterEyelashesType, FSoftObjectPath> EyelashesTypeToAssetPath;
+
+	/** List of predefined preset directories to show by default */
+	UPROPERTY(Config, EditAnywhere, Category = "Preset")
+	TArray<FDirectoryPath> PresetDirectories;
 
 	FText SlotNameToCategoryName(const FName& InSlotName, const FText& InTextFallback = FText::GetEmpty()) const;
 };

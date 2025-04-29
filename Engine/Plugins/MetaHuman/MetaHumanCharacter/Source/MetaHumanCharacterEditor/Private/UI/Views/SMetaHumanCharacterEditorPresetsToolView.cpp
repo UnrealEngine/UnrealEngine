@@ -12,7 +12,9 @@
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterAssetObserver.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterEditorStyle.h"
+#include "MetaHumanCharacterEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SPrimaryButton.h"
@@ -493,23 +495,39 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorPresetsToolVie
 {
 	TArray<FMetaHumanCharacterAssetsSection> Sections;
 
-	// Append user sections from project settings
-	TArray<TSubclassOf<UObject>> ClassesToFiler = { UMetaHumanCharacter::StaticClass() };
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	for (const FDirectoryPath& Path : Settings->PresetsDirectories)
+	auto MakeSection = [](const FDirectoryPath& PathToMonitor)
 	{
+		const TArray<TSubclassOf<UObject>> ClassesToFiler = { UMetaHumanCharacter::StaticClass() };
+
 		FMetaHumanCharacterAssetsSection Section;
 		Section.ClassesToFilter = ClassesToFiler;
-		Section.ContentDirectoryToMonitor = Path;
+		Section.ContentDirectoryToMonitor = PathToMonitor;
 		Section.SlotName = NAME_None;
-		Sections.AddUnique(Section);
+
+		return Section;
+	};
+
+	// Append preset directories from the wardrobe settings
+	if (FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
+	{
+		const UMetaHumanCharacterEditorWardrobeSettings* Settings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
+		for (const FDirectoryPath& Path : Settings->PresetDirectories)
+		{
+			Sections.AddUnique(MakeSection(Path));
+		}
 	}
 
-	FMetaHumanCharacterAssetsSection ProjectContentSection;
-	ProjectContentSection.ClassesToFilter = ClassesToFiler;
-	ProjectContentSection.ContentDirectoryToMonitor = FDirectoryPath(TEXT("/Game"));
-	ProjectContentSection.SlotName = NAME_None;
-	Sections.AddUnique(ProjectContentSection);
+	// Append preset directories from the project settings
+	{
+		const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+		for (const FDirectoryPath& Path : Settings->PresetsDirectories)
+		{
+			Sections.AddUnique(MakeSection(Path));
+		}
+	}
+
+	// Add game directory
+	Sections.AddUnique(MakeSection(FDirectoryPath(TEXT("/Game"))));
 
 	// Filter valid section settings
 	return Sections.FilterByPredicate([](const FMetaHumanCharacterAssetsSection& Section)
