@@ -1371,14 +1371,14 @@ void UActorComponent::ConsolidatedPostEditChange(const FPropertyChangedEvent& Pr
 	{
 		if (Datum != nullptr)
 		{
-			Datum->PostEditChangeOwner();
+			Datum->PostEditChangeOwner(PropertyChangedEvent);
 		}
 	}
 	for (UAssetUserData* Datum : AssetUserDataEditorOnly)
 	{
 		if (Datum != nullptr)
 		{
-			Datum->PostEditChangeOwner();
+			Datum->PostEditChangeOwner(PropertyChangedEvent);
 		}
 	}
 }

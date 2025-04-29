@@ -868,7 +868,7 @@ void AWorldSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 	{
 		if (Datum != nullptr)
 		{
-			Datum->PostEditChangeOwner();
+			Datum->PostEditChangeOwner(PropertyChangedEvent);
 		}
 	}
 
@@ -876,7 +876,7 @@ void AWorldSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 	{
 		if (Datum != nullptr)
 		{
-			Datum->PostEditChangeOwner();
+			Datum->PostEditChangeOwner(PropertyChangedEvent);
 		}
 	}
 

@@ -91,12 +91,18 @@ void UAnimationModifiersAssetUserData::PostEditChangeProperty(struct FPropertyCh
 }
 
 #if WITH_EDITOR
-void UAnimationModifiersAssetUserData::PostEditChangeOwner()
+void UAnimationModifiersAssetUserData::PostEditChangeOwner(const FPropertyChangedEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeOwner();
+	Super::PostEditChangeOwner(PropertyChangedEvent);
 
 	// We cant call blueprint implemented functions while routing post load
 	if (FUObjectThreadContext::Get().IsRoutingPostLoad)
+	{
+		return;
+	}
+
+	// Skip interactive changes
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
 	{
 		return;
 	}

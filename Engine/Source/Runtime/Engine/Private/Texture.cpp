@@ -1004,7 +1004,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (Datum != nullptr)
 		{
-			Datum->PostEditChangeOwner();
+			Datum->PostEditChangeOwner(PropertyChangedEvent);
 		}
 	}
 }

@@ -20,6 +20,6 @@ public:
 	FOnPostEditChangeOwner OnPostEditChangeOwner;
 	
 	//~ Begin UAssetUserData
-	virtual void PostEditChangeOwner() override;
+	virtual void PostEditChangeOwner(const FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UAssetUserData
 };

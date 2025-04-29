@@ -25,5 +25,9 @@ class UAssetUserData
 	virtual void DrawCanvas(class FCanvas& Canvas, class FSceneView& View) const {}
 	
 	/** Called when the owner object is modified */
+
+	UE_DEPRECATED(5.6, "PostEditChangeOwner has been deprecated, please override signature with FPropertyChangedEvent parameter instead" )
 	virtual void PostEditChangeOwner() {}
+
+	virtual void PostEditChangeOwner(const FPropertyChangedEvent& PropertyChangedEvent) { PRAGMA_DISABLE_DEPRECATION_WARNINGS PostEditChangeOwner(); PRAGMA_ENABLE_DEPRECATION_WARNINGS }
 };

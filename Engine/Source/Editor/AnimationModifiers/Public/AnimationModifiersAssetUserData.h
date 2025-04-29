@@ -39,7 +39,7 @@ protected:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;	
 	virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	virtual void PostEditChangeOwner() override;
+	virtual void PostEditChangeOwner(const FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	/** End UAssetUserData overrides */
 

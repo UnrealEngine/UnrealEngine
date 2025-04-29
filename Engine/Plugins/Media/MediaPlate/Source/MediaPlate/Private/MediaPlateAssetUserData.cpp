@@ -4,7 +4,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MediaPlateAssetUserData)
 
-void UMediaPlateAssetUserData::PostEditChangeOwner()
+void UMediaPlateAssetUserData::PostEditChangeOwner(const FPropertyChangedEvent& PropertyChangedEvent)
 {
 	OnPostEditChangeOwner.ExecuteIfBound();
 }
