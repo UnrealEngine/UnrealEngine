@@ -453,6 +453,12 @@ void FCustomizableObjectPopulationEditor::TestPopulation()
 		{
 			for (int32 i = 0; i < ViewportInstances.Num(); ++i)
 			{
+				const UCustomizableObject* CustomizableObject = ViewportInstances[i]->GetCustomizableObject();	
+				if (!CustomizableObject)
+				{
+					continue;
+				}
+
 				// Creating the Customizable Skeletal Component
 				UCustomizableSkeletalComponent* PreviewCustomizableSkeletalComponent = nullptr;
 				PreviewCustomizableSkeletalComponent = NewObject<UCustomizableSkeletalComponent>(UCustomizableSkeletalComponent::StaticClass());
@@ -472,6 +478,8 @@ void FCustomizableObjectPopulationEditor::TestPopulation()
 					ViewportInstances[i]->UpdateSkeletalMeshAsync(true, true);
 
 					PreviewCustomizableSkeletalComponent->CustomizableObjectInstance = ViewportInstances[i];
+					// TODO: UE-274335. We want this code to be able to operate with multiple components, not just the first one
+					PreviewCustomizableSkeletalComponent->SetComponentName(CustomizableObject->GetComponentName(0));
 					PreviewCustomizableSkeletalComponent->AttachToComponent(PreviewSkeletalMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
 
 					ColliderComponent->AttachToComponent(PreviewSkeletalMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);

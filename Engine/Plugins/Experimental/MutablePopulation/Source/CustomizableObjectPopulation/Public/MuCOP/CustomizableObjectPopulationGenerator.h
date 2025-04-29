@@ -76,7 +76,7 @@ public:
 #if WITH_EDITOR
 	void Init(TArray<UCustomizableObject*> _PopulationObjects, TSharedPtr<FCustomizableObjectPopulationGeneratorPrivate> _Private);
 
-	bool IsCompiledForCook();
+	bool IsCompiledForCook() const;
 #endif
 
 private:

@@ -201,7 +201,7 @@ void UCustomizableObjectPopulationGenerator::Init(TArray<UCustomizableObject*> _
 	}
 }
 
-bool UCustomizableObjectPopulationGenerator::IsCompiledForCook()
+bool UCustomizableObjectPopulationGenerator::IsCompiledForCook() const
 {
 	return Private.IsValid() && Private->bPopulationCompiledForCook;
 }
@@ -239,10 +239,10 @@ void UCustomizableObjectPopulationGenerator::Generate(
 		}
 	}
 
-	// Needed to keep the index of the eddited instance in the inner loops
+	// Needed to keep the index of the edited instance in the inner loops
 	int InstanceIndex = 0;
 
-	// Set Intances Objects.
+	// Set Instance Objects.
 	for (int32 I = 0; I < NumClasses; ++I)
 	{
 		UCustomizableObject* ClassObject = PopulationObjects[I];
@@ -253,14 +253,14 @@ void UCustomizableObjectPopulationGenerator::Generate(
 			OutPopulationInstances[C + InstanceIndex]->SetObject(ClassObject);
 		}
 
-		InstanceIndex = NumClassInstances;
+		InstanceIndex += NumClassInstances;
 	}
 
 	FRandomStream ParamRand(Seed);
 
 	InstanceIndex = 0;
 
-	// Generate Intances Parameters.
+	// Generate Instance Parameters.
 	for (int32 I = 0; I < NumClasses; ++I)
 	{
 		FCustomizableObjectPopulationClassGenerator& ClassGenerator = Private->ClassGenerators[I];
@@ -271,6 +271,6 @@ void UCustomizableObjectPopulationGenerator::Generate(
 			ClassGenerator.GenerateParameters(ParamRand, OutPopulationInstances[C + InstanceIndex]);
 		}
 
-		InstanceIndex = NumClassInstances;
+		InstanceIndex += NumClassInstances;
 	}
 }
