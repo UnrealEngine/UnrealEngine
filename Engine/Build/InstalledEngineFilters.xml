@@ -668,7 +668,7 @@
 	</Property>
 
 	<Property Name="CopyIOSFilterWin64" Value="$(CopyIOSFilter)">
-		Engine/Binaries/DotNET/IOS/openssl.exe
+		Engine/Binaries/DotNET/IOS/...
 		Engine/Binaries/Mac/DsymExporter*
 		Engine/Binaries/ThirdParty/ICU/icu4c-53_1/Mac/...
 		Engine/Binaries/ThirdParty/IOS/*
