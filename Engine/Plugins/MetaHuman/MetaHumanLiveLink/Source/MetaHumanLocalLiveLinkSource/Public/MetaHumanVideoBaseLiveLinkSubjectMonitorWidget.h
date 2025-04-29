@@ -9,6 +9,7 @@
 #include "Pipeline/PipelineData.h"
 
 #include "Widgets/SCompoundWidget.h"
+#include "Engine/TimerHandle.h"
 
 
 
@@ -18,6 +19,8 @@ public:
 
 	SLATE_BEGIN_ARGS(SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget) {}
 	SLATE_END_ARGS()
+
+	virtual ~SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget();
 
 	void Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings, TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> InLocalLiveLinkSubjectMonitorWidget);
 
@@ -44,4 +47,6 @@ private:
 
 	void FillTexture(const UE::MetaHuman::Pipeline::FUEImageDataType& InImage);
 	void ClearTexture();
+
+	FTimerHandle EditorTimerHandle;
 };

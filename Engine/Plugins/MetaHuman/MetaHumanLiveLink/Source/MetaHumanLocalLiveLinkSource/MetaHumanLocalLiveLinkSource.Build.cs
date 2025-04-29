@@ -30,5 +30,10 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 			"MetaHumanImageViewer",
 			"MetaHumanCoreTech"
 		});
+
+		if (Target.Type == TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
 	}
 }

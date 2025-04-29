@@ -10,9 +10,23 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "MetaHumanVideoBaseLiveLinkSubjectMonitorWidget"
 
 
+
+SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::~SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget()
+{
+	if (EditorTimerHandle.IsValid())
+	{
+#if WITH_EDITOR
+		GEditor->GetTimerManager()->ClearTimer(EditorTimerHandle);
+#endif
+	}
+}
 
 void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings, TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> InLocalLiveLinkSubjectMonitorWidget)
 {
@@ -143,22 +157,36 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::FillTexture(const UE::Meta
 {
 	if (InImage.Width > 0 && InImage.Height > 0)
 	{
-		if (!ImageTexture || ImageTexture->GetSizeX() != InImage.Width || ImageTexture->GetSizeY() != InImage.Height)
+		if (!EditorTimerHandle.IsValid())
 		{
-			ImageTexture = UTexture2D::CreateTransient(InImage.Width, InImage.Height);
-			ImageViewerBrush.SetResourceObject(ImageTexture);
-			ImageViewerBrush.SetImageSize(FVector2f(ImageTexture->GetSizeX(), ImageTexture->GetSizeY()));
-			ImageViewer->ResetView();
-		}
+#if WITH_EDITOR
+			EditorTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick([this, InImage]()
+			{
+#endif
+				check(IsInGameThread());
 
-		FTexture2DMipMap& Mip0 = ImageTexture->GetPlatformData()->Mips[0];
-		if (FColor* TextureData = (FColor*)Mip0.BulkData.Lock(LOCK_READ_WRITE))
-		{
-			FMemory::Memcpy(TextureData, InImage.Data.GetData(), InImage.Width * InImage.Height * 4);
-		}
+				if (!ImageTexture || ImageTexture->GetSizeX() != InImage.Width || ImageTexture->GetSizeY() != InImage.Height)
+				{
+					ImageTexture = UTexture2D::CreateTransient(InImage.Width, InImage.Height);
+					ImageViewerBrush.SetResourceObject(ImageTexture);
+					ImageViewerBrush.SetImageSize(FVector2f(ImageTexture->GetSizeX(), ImageTexture->GetSizeY()));
+					ImageViewer->ResetView();
+				}
 
-		Mip0.BulkData.Unlock();
-		ImageTexture->UpdateResource();
+				FTexture2DMipMap& Mip0 = ImageTexture->GetPlatformData()->Mips[0];
+				if (FColor* TextureData = (FColor*)Mip0.BulkData.Lock(LOCK_READ_WRITE))
+				{
+					FMemory::Memcpy(TextureData, InImage.Data.GetData(), InImage.Width * InImage.Height * 4);
+				}
+
+				Mip0.BulkData.Unlock();
+				ImageTexture->UpdateResource();
+
+				EditorTimerHandle.Invalidate();
+#if WITH_EDITOR
+			});
+#endif
+		}
 	}
 	else
 	{
