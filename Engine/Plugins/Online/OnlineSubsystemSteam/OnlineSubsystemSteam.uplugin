@@ -2,8 +2,8 @@
 	"FileVersion" : 3,
 	
 	"FriendlyName" : "Online Subsystem Steam",
-	"Version" : 1.1,
-	"VersionName" : "1.1",
+	"Version" : 1.2,
+	"VersionName" : "1.2",
 	"Description" : "Access to Steam platform",
 	"Category" : "Online Platform",
 	"CreatedBy" : "Epic Games, Inc.",
