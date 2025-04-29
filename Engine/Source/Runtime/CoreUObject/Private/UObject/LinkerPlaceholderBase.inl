@@ -141,10 +141,17 @@ void TLinkerImportPlaceholder<PlaceholderType>::AddReferencingScriptExpr(Placeho
 template<class PlaceholderType>
 int32 TLinkerImportPlaceholder<PlaceholderType>::ResolvePropertyReferences(PlaceholderType* ReplacementObj)
 {
+	if constexpr (std::is_same_v<PlaceholderType, UClass> || std::is_same_v<PlaceholderType, UFunction>)
+	{
+		return SpecializedResolvePropertyReferences(ReplacementObj);
+	}
+	else
+	{
 #if !CHECK_PUREVIRTUALS
-	// requires template specialization (technically not "pure virtual"):
-	PURE_VIRTUAL(TLinkerImportPlaceholder<PlaceholderType>::ResolvePropertyReferences, return 0;)
+		// requires template specialization (technically not "pure virtual"):
+		PURE_VIRTUAL(TLinkerImportPlaceholder<PlaceholderType>::ResolvePropertyReferences, return 0;)
 #endif
+	}
 }
 
 //------------------------------------------------------------------------------

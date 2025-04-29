@@ -599,7 +599,7 @@ int32 FLinkerPlaceholderBase::ResolvePlaceholderPropertyValues(UObject* NewObjec
 
 //------------------------------------------------------------------------------
 template<>
-int32 TLinkerImportPlaceholder<UClass>::ResolvePropertyReferences(UClass* ReplacementClass)
+int32 TLinkerImportPlaceholder<UClass>::SpecializedResolvePropertyReferences(UClass* ReplacementClass)
 {
 	int32 ReplacementCount = 0;
 	UClass* PlaceholderClass = CastChecked<UClass>(GetPlaceholderAsUObject());
@@ -720,7 +720,7 @@ int32 TLinkerImportPlaceholder<UClass>::ResolvePropertyReferences(UClass* Replac
 
 //------------------------------------------------------------------------------
 template<>
-int32 TLinkerImportPlaceholder<UFunction>::ResolvePropertyReferences(UFunction* ReplacementFunc)
+int32 TLinkerImportPlaceholder<UFunction>::SpecializedResolvePropertyReferences(UFunction* ReplacementFunc)
 {
 	int32 ReplacementCount = 0;
 	UFunction* PlaceholderFunc = CastChecked<UFunction>(GetPlaceholderAsUObject());

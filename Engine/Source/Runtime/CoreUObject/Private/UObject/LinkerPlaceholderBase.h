@@ -342,6 +342,11 @@ private:
 	int32 ResolvePropertyReferences(PlaceholderType* ReplacementObj);
 
 	/**
+	 * Specialization stored in source file
+	 */
+	int32 SpecializedResolvePropertyReferences(PlaceholderType* ReplacementObj);
+
+	/**
 	 * Iterates through all known ReferencingScriptExpressions and replaces 
 	 * references to this placeholder with the specified replacement object.
 	 * 
@@ -368,15 +373,3 @@ private:
 
 // Templatized implementation
 #include "UObject/LinkerPlaceholderBase.inl" // IWYU pragma: export
-
-/*******************************************************************************
- * TLinkerImportPlaceholder<> Specializations
- ******************************************************************************/
- 
-/**  */
-template<>
-int32 TLinkerImportPlaceholder<UClass>::ResolvePropertyReferences(UClass* ReplacementClass);
-
-/**  */
-template<>
-int32 TLinkerImportPlaceholder<UFunction>::ResolvePropertyReferences(UFunction* ReplacementFunc);
