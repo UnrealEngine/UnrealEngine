@@ -135,7 +135,7 @@ void SampleLight(
 	inout FLightSampler LightSampler,
 	inout FShaderPrintContext DebugContext)
 {
-	const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);	
+	const FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);	
 	checkSlow(UnpackIsHandledByMegaLights(LocalLightData));
 
 	const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
@@ -159,7 +159,7 @@ void SampleDirectionalLight(
 	inout FShaderPrintContext DebugContext)
 {
 	uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
-	FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightIndex);
+	FForwardLightData ForwardLightData = GetForwardLightData(LightIndex, 0);
 	checkSlow(UnpackIsHandledByMegaLights(ForwardLightData));
 
 	FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
@@ -310,16 +310,16 @@ void VolumeGenerateLightSamplesCS(
 
 			const uint EyeIndex = 0;
 			const uint GridIndex = ComputeLightGridCellIndex(VolumeCoord.xy * MegaLightsVolumePixelSize, SceneDepth, EyeIndex);
-			const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
-			const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell(EyeIndex));
+			const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
+			const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell());
 
 			const uint ScalarGridIndex = WaveReadLaneFirst(GridIndex);
 			const bool bScalarGridCell = WaveActiveAllTrue(ScalarGridIndex == GridIndex);
 
 			if (bScalarGridCell)
 			{
-				const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(ScalarGridIndex, EyeIndex);
-				const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell(EyeIndex));
+				const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(ScalarGridIndex);
+				const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell());
 
 				uint GridLightIndex = 0;
 				while(GridLightIndex < NumLightsInGridCell)
@@ -389,7 +389,7 @@ void VolumeGenerateLightSamplesCS(
 					{
 						const uint3 SampleCoord = GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex);
 
-						const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
+						const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 						const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 						const float2 LightSampleUV = BlueNoiseVec2(VolumeCoordToNoiseCoord(SampleCoord), MegaLightsStateFrameIndex);
@@ -406,7 +406,7 @@ void VolumeGenerateLightSamplesCS(
 
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
-					const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
+					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 					const bool bCastVolumetricShadow = UnpackCastVolumetricShadow(ForwardLightData);
 
 					// Temporarily reuse bGuidedAsVisible as bCompleted since it's not currently used for volumes

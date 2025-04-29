@@ -38,13 +38,13 @@ void MainCS(
 	const uint GridX = DispatchThreadId.x % GroupSize.x;
 	const uint GridY = DispatchThreadId.x / GroupSize.x;
 	const uint EyeIndex = 0;
-	const FLightGridData GridData = GetLightGridData(EyeIndex);
+	const FLightGridData GridData = GetLightGridData();
 	uint NumLightsInGridCell = 0;
 	LOOP
 	for (int SliceIt = 0; SliceIt < GridData.CulledGridSize.z; SliceIt++)
 	{
 		const uint GridIndex = ComputeLightGridCellIndex(uint3(GridX, GridY, SliceIt), EyeIndex);
-		const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+		const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 		
 		NumLightsInGridCell = CulledLightsGridHeader.NumLights;
 
@@ -107,8 +107,8 @@ void Main(float4 SvPosition : SV_POSITION
 	float3 TranslatedWorldPosition = mul(float4(ScreenPosition * SceneDepth, SceneDepth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
 	float3 CameraVector = normalize(TranslatedWorldPosition);
 
-	uint GridIndex = ComputeLightGridCellIndex(uint2(PixelPos.x, PixelPos.y), SceneDepth);
-	const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+	uint GridIndex = ComputeLightGridCellIndex(uint2(PixelPos.x, PixelPos.y), SceneDepth, EyeIndex);
+	const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 
 	float3 MergedLightColor = uint3(0.f, 0.f , 0.f);
 	float3 MergedLightL = float3(0,0,0);

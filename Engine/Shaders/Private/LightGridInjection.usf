@@ -41,6 +41,8 @@ uint3 CulledGridSize;
 float3 LightGridZParams;
 uint LightGridZSliceScale;
 uint LightGridPixelSizeShift;
+uint ViewGridCellOffset;
+uint ViewCulledDataOffset;
 
 uint LightGridCullMarginXY;
 uint LightGridCullMarginZ;
@@ -456,6 +458,8 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 	WaveInterlockedAdd_(RWCulledLightDataAllocator[0], NumVisibleLights, CulledLightDataStart);
 	#endif
 
+	CulledLightDataStart += ViewCulledDataOffset;
+
 	// Mega Lights are order dependent
 	OutputReversedLinkedList(LinkOffset, NumVisibleLights, CulledLightDataStart, APPLY_INDIRECTION);
 #else
@@ -509,6 +513,8 @@ void CullReflectionCaptures_SingleThread(uint GridIndex, FCellBounds CellBounds,
 #if USE_LINKED_CULL_LIST
 	uint CulledReflectionCaptureDataStart;
 	WaveInterlockedAdd_(RWCulledLightDataAllocator[0], NumVisibleCaptures, CulledReflectionCaptureDataStart);
+
+	CulledReflectionCaptureDataStart += ViewCulledDataOffset;
 
 	// Reflection captures are order dependent
 	OutputReversedLinkedList(LinkOffset, NumVisibleCaptures, CulledReflectionCaptureDataStart, false);
@@ -710,7 +716,7 @@ void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBo
 	if (ThreadIndex == 0)
 	{
 		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0] = PackCulledLightsGridHeader0(CellNumVisibleLights, CellNumVisibleMegaLights);
-		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = PackCulledLightsGridHeader1(CulledLightDataStart, bCellHasRectLights, bCellHasTexturedLights);
+		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = PackCulledLightsGridHeader1(CulledLightDataStart + ViewCulledDataOffset, bCellHasRectLights, bCellHasTexturedLights);
 	}
 }
 
@@ -781,7 +787,7 @@ void CullReflectionCaptures_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellB
 	if (ThreadIndex == 0)
 	{
 		RWNumCulledLightsGrid[(NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE + 0] = CellNumVisibleReflectionCaptures;
-		RWNumCulledLightsGrid[(NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = CulledLightDataStart;
+		RWNumCulledLightsGrid[(NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = CulledLightDataStart + ViewCulledDataOffset;
 	}
 }
 
@@ -800,7 +806,7 @@ void LightGridInjectionCS(
 
 	if (all(GridCoordinate < (uint3)CulledGridSize))
 	{
-		const uint GridIndex = (GridCoordinate.z * CulledGridSize.y + GridCoordinate.y) * CulledGridSize.x + GridCoordinate.x;
+		const uint GridIndex = (GridCoordinate.z * CulledGridSize.y + GridCoordinate.y) * CulledGridSize.x + GridCoordinate.x + ViewGridCellOffset;
 
 // Disable to pass all lights through for debugging, will hit limits quickly though
 #define CULL_LIGHTS 1
@@ -932,7 +938,7 @@ void DebugLightGridPS(
 		return;
 	}
 
-	const FLightGridData GridData = GetLightGridData(EyeIndex);
+	const FLightGridData GridData = GetLightGridData();
 	uint DebugNumLightsInGridCell = 0;
 
 	uint2 StartPos = uint2(50, 100);
@@ -953,7 +959,7 @@ void DebugLightGridPS(
 		const float SceneDepth = ConvertFromDeviceZ(DepthTexture.Load(int3(PixelPosDynRes, 0)).r);
 
 		const uint GridIndex = ComputeLightGridCellIndex(LocalPixelPosDynRes, SceneDepth, EyeIndex);
-		const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+		const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 
 		DebugNumLightsInGridCell = bIsolateMegaLights ? CulledLightsGridHeader.NumMegaLights : (CulledLightsGridHeader.NumLights - (bExcludeMegaLights ? CulledLightsGridHeader.NumMegaLights : 0));
 	}
@@ -967,7 +973,7 @@ void DebugLightGridPS(
 		for (int SliceIt = StartGridIndexZ; SliceIt < EndGridIndexZ; SliceIt++)
 		{
 			const uint GridIndex = ComputeLightGridCellIndex(uint3(LocalPixelPosDynRes >> GridData.LightGridPixelSizeShift, SliceIt), EyeIndex);
-			const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+			const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 		
 			const uint NumLightsInSlice = DebugNumLightsInGridCell = bIsolateMegaLights ? CulledLightsGridHeader.NumMegaLights : (CulledLightsGridHeader.NumLights - (bExcludeMegaLights ? CulledLightsGridHeader.NumMegaLights : 0));
 			DebugNumLightsInGridCell = max(DebugNumLightsInGridCell, NumLightsInSlice);

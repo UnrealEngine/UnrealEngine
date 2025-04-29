@@ -323,6 +323,10 @@ public:
 		SHADER_PARAMETER(FIntVector, ParentGridSize)
 		SHADER_PARAMETER(uint32, NumParentGridCells)
 		SHADER_PARAMETER(uint32, ParentGridSizeFactor)
+
+		SHADER_PARAMETER(uint32, ViewCulledDataOffset)
+		SHADER_PARAMETER(uint32, ViewGridCellOffset)
+
 		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -621,33 +625,71 @@ FLightGrid LightGridInjection(
 	FRDGBufferRef CulledLightDataAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("CulledLightDataAllocator"));
 	FRDGBufferUAVRef CulledLightDataAllocatorUAV = GraphBuilder.CreateUAV(CulledLightDataAllocatorBuffer);
 
-	FRDGBufferRef NumCulledLightsGrid = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxNumCells * NumCulledLightsGridStride), TEXT("NumCulledLightsGrid"));
-	FRDGBufferUAVRef NumCulledLightsGridUAV = GraphBuilder.CreateUAV(NumCulledLightsGrid);
+	const FViewInfo* AssociatedSecondaryView = nullptr;
+	const FViewInfo* AssociatedPrimaryView = nullptr;
+	if (View.bIsSinglePassStereo)
+	{
+		if (View.StereoPass == EStereoscopicPass::eSSP_PRIMARY)
+		{
+			AssociatedSecondaryView = View.GetInstancedView();
+		}
+		else if (View.StereoPass == EStereoscopicPass::eSSP_SECONDARY)
+		{
+			AssociatedPrimaryView = View.GetPrimaryView();
+		}
+	}
 
+	FRDGBufferSRVRef NumCulledLightsGridSRV;
+	FRDGBufferUAVRef NumCulledLightsGridUAV;
 	FRDGBufferSRVRef CulledLightDataGridSRV;
 	FRDGBufferUAVRef CulledLightDataGridUAV;
-	if (bUse16BitBuffers)
+	if (AssociatedPrimaryView)
 	{
-		const SIZE_T LightIndexTypeSize = sizeof(FLightIndexType);
-		const EPixelFormat CulledLightDataGridFormat = PF_R16_UINT;
-		FRDGBufferRef CulledLightDataGrid = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(LightIndexTypeSize, NumCulledLightEntries), TEXT("CulledLightDataGrid"));
-		CulledLightDataGridSRV = GraphBuilder.CreateSRV(CulledLightDataGrid, CulledLightDataGridFormat);
-		CulledLightDataGridUAV = GraphBuilder.CreateUAV(CulledLightDataGrid, CulledLightDataGridFormat);
+		// 32 bit and 16 bit have the same buffer, so it doesn't matter which one we copy.
+		CulledLightDataGridSRV = AssociatedPrimaryView->ForwardLightingResources.CulledLightDataGridSRV;
+		CulledLightDataGridUAV = AssociatedPrimaryView->ForwardLightingResources.CulledLightDataGridUAV;
+		NumCulledLightsGridSRV = AssociatedPrimaryView->ForwardLightingResources.NumCulledLightsGridSRV;
+		NumCulledLightsGridUAV = AssociatedPrimaryView->ForwardLightingResources.NumCulledLightsGridUAV;
 	}
 	else
 	{
-		const SIZE_T LightIndexTypeSize = sizeof(FLightIndexType32);
-		const EPixelFormat CulledLightDataGridFormat = PF_R32_UINT;
-		FRDGBufferRef CulledLightDataGrid = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(LightIndexTypeSize, NumCulledLightEntries), TEXT("CulledLightDataGrid"));
-		CulledLightDataGridSRV = GraphBuilder.CreateSRV(CulledLightDataGrid);
-		CulledLightDataGridUAV = GraphBuilder.CreateUAV(CulledLightDataGrid);
+		// Allocate cells for both primary and secondary views in one buffer
+		int32 StereoMultiplier = AssociatedSecondaryView ? 2 : 1;
+
+		FRDGBufferRef NumCulledLightsGrid = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxNumCells * StereoMultiplier * NumCulledLightsGridStride), TEXT("NumCulledLightsGrid"));
+		NumCulledLightsGridUAV = GraphBuilder.CreateUAV(NumCulledLightsGrid);
+		NumCulledLightsGridSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(NumCulledLightsGrid));
+
+		if (bUse16BitBuffers)
+		{
+			const SIZE_T LightIndexTypeSize = sizeof(FLightIndexType);
+			const EPixelFormat CulledLightDataGridFormat = PF_R16_UINT;
+			FRDGBufferRef CulledLightDataGrid = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(LightIndexTypeSize, NumCulledLightEntries * StereoMultiplier), TEXT("CulledLightDataGrid"));
+			CulledLightDataGridSRV = GraphBuilder.CreateSRV(CulledLightDataGrid, CulledLightDataGridFormat);
+			CulledLightDataGridUAV = GraphBuilder.CreateUAV(CulledLightDataGrid, CulledLightDataGridFormat);
+		}
+		else
+		{
+			const SIZE_T LightIndexTypeSize = sizeof(FLightIndexType32);
+			const EPixelFormat CulledLightDataGridFormat = PF_R32_UINT;
+			FRDGBufferRef CulledLightDataGrid = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(LightIndexTypeSize, NumCulledLightEntries * StereoMultiplier), TEXT("CulledLightDataGrid"));
+			CulledLightDataGridSRV = GraphBuilder.CreateSRV(CulledLightDataGrid);
+			CulledLightDataGridUAV = GraphBuilder.CreateUAV(CulledLightDataGrid);
+		}
 	}
+	View.ForwardLightingResources.CulledLightDataGridSRV = CulledLightDataGridSRV;
+	View.ForwardLightingResources.CulledLightDataGridUAV = CulledLightDataGridUAV;
+	View.ForwardLightingResources.NumCulledLightsGridSRV = NumCulledLightsGridSRV;
+	View.ForwardLightingResources.NumCulledLightsGridUAV = NumCulledLightsGridUAV;
 
 	const bool bUseAsyncCompute = CVarLightGridAsyncCompute.GetValueOnRenderThread();
 	const ERDGPassFlags RDGPassFlags = bUseAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 	AddClearUAVPass(GraphBuilder, CulledLightLinkAllocatorUAV, 0, RDGPassFlags);
 	AddClearUAVPass(GraphBuilder, CulledLightDataAllocatorUAV, 0, RDGPassFlags);
-	AddClearUAVPass(GraphBuilder, NumCulledLightsGridUAV, 0, RDGPassFlags);
+	if (!AssociatedPrimaryView)
+	{
+		AddClearUAVPass(GraphBuilder, NumCulledLightsGridUAV, 0, RDGPassFlags);
+	}
 
 	FLightGridInjectionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLightGridInjectionCS::FParameters>();
 
@@ -682,6 +724,8 @@ FLightGrid LightGridInjection(
 	PassParameters->LightGridCullMarginZParams = LightGridCullMarginZParams;
 	PassParameters->LightGridCullMaxZ = LightGridCullMaxZ;
 	PassParameters->MegaLightsSupportedStartIndex = MegaLightsSupportedStartIndex;
+	PassParameters->ViewCulledDataOffset = AssociatedPrimaryView ? MaxNumCells * GMaxCulledLightsPerCell : 0;
+	PassParameters->ViewGridCellOffset = AssociatedPrimaryView ? MaxNumCells : 0;
 
 	PassParameters->ParentNumCulledLightsGrid = ParentNumCulledLightsGridSRV;
 	PassParameters->ParentCulledLightDataGrid32Bit = ParentCulledLightDataGridSRV;
@@ -737,7 +781,7 @@ FLightGrid LightGridInjection(
 
 	FLightGrid Output;
 	Output.CulledLightDataGridSRV = CulledLightDataGridSRV;
-	Output.NumCulledLightsGridSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(NumCulledLightsGrid));
+	Output.NumCulledLightsGridSRV = NumCulledLightsGridSRV;
 
 	if (LightGridViewState != nullptr)
 	{
@@ -771,17 +815,17 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		FViewInfo& View = Views[ViewIndex];
 
 		// Get the associated secondary view if this is an instanced primary view, or vice/versa
-		const FViewInfo* SecondaryView = nullptr;
-		const FViewInfo* PrimaryView = nullptr;
-		if (View.bIsMobileMultiViewEnabled || View.bIsInstancedStereoEnabled)
+		const FViewInfo* AssociatedSecondaryView = nullptr;
+		const FViewInfo* AssociatedPrimaryView = nullptr;
+		if (View.bIsSinglePassStereo)
 		{
 			if (View.StereoPass == EStereoscopicPass::eSSP_PRIMARY)
 			{
-				SecondaryView = View.GetInstancedView();
+				AssociatedSecondaryView = View.GetInstancedView();
 			}
 			else if (View.StereoPass == EStereoscopicPass::eSSP_SECONDARY)
 			{
-				PrimaryView = View.GetPrimaryView();
+				AssociatedPrimaryView = View.GetPrimaryView();
 			}
 		}
 
@@ -851,8 +895,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				const FLightSceneProxy* LightProxy = LightSceneInfo->Proxy;
 
 				if (LightSceneInfo->ShouldRenderLight(View) ||
-					(SecondaryView && LightSceneInfo->ShouldRenderLight(*SecondaryView)) ||
-					(PrimaryView && LightSceneInfo->ShouldRenderLight(*PrimaryView)))
+					(AssociatedSecondaryView && LightSceneInfo->ShouldRenderLight(*AssociatedSecondaryView)) ||
+					(AssociatedPrimaryView && LightSceneInfo->ShouldRenderLight(*AssociatedPrimaryView)))
 				{
 					FLightRenderParameters LightParameters;
 					LightProxy->GetLightShaderParameters(LightParameters, LightShaderParameterFlags);
@@ -1155,21 +1199,33 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		View.bLightGridHasTexturedLights = bHasTexturedLights;
 
 		const FIntPoint LightGridSizeXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), GLightGridPixelSize);
-
-		if (PrimaryView)
+		if (AssociatedPrimaryView)
 		{
 			// The visibility lists should be exactly the same
 			//checkSlow(PrimaryView->ForwardLightingResources.LocalLightVisibleLightInfosIndex == LocalLightVisibleLightInfosIndex);
 			check(PerViewForwardLightUniformParameters[View.PrimaryViewIndex]->NumLocalLights == NumLightsFinal);
 			ForwardLightUniformParameters->ForwardLightBuffer = PerViewForwardLightUniformParameters[View.PrimaryViewIndex]->ForwardLightBuffer;
-			ForwardLightUniformParameters->PreViewTranslationOffsetISR = FVector4f(FVector3f(View.ViewMatrices.GetPreViewTranslation() - PrimaryView->ViewMatrices.GetPreViewTranslation()), 0.0f);
 		}
 		else
 		{
-			FRDGBufferRef ForwardLightBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("ForwardLocalLightBuffer"),
+			FRDGBufferRef ForwardLightBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("ForwardLightBuffer"),
 				TConstArrayView<FVector4f>(reinterpret_cast<const FVector4f*>(ForwardLightData.GetData()), ForwardLightDataSizeNumFloat4));
 			ForwardLightUniformParameters->ForwardLightBuffer = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ForwardLightBuffer));
-			ForwardLightUniformParameters->PreViewTranslationOffsetISR = FVector4f(0.0f, 0.0f, 0.0f, 0.0f); // Light positions are stored relative to the primary view
+		}
+
+		if (AssociatedSecondaryView)
+		{
+			// Light positions are stored relative to the primary view, applying this offset allows finding their positions relative to the secondary view
+			ForwardLightUniformParameters->PreViewTranslationOffsetISR = FVector4f(FVector3f(AssociatedSecondaryView->ViewMatrices.GetPreViewTranslation() - View.ViewMatrices.GetPreViewTranslation()), 0.0f);
+		}
+		else if (AssociatedPrimaryView)
+		{
+			// Secondary views must store this as well so that it can be used by VSMs, which access secondary instanced view buffers
+			ForwardLightUniformParameters->PreViewTranslationOffsetISR = FVector4f(FVector3f(View.ViewMatrices.GetPreViewTranslation() - AssociatedPrimaryView->ViewMatrices.GetPreViewTranslation()), 0.0f);
+		}
+		else
+		{
+			ForwardLightUniformParameters->PreViewTranslationOffsetISR = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		}
 
 		ForwardLightUniformParameters->DirectionalLightIndices = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(DirectionalLightIndicesBuffer));
@@ -1239,6 +1295,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			LightGridCullMarginZParams = VolumetricFogParamaters.GridZParams;
 			LightGridCullMaxZ = VolumetricFogParamaters.ViewGridSize.Z;
 		}
+
+		ForwardLightUniformParameters->CulledBufferOffsetISR = MaxNumCells;
 
 		RDG_EVENT_SCOPE(GraphBuilder, "CullLights %ux%ux%u NumLights %u NumCaptures %u",
 			ForwardLightUniformParameters->CulledGridSize.X,

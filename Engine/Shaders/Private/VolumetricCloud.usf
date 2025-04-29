@@ -1256,13 +1256,13 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 				const float SceneDepth = ConvertFromDeviceZ(ClipPos.z);
 				 
 				uint GridIndex = ComputeLightGridCellIndex(PixelPos, SceneDepth, 0);
-				const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, 0);
+				const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 
 				// This loop will process all unshadowed lights only.
 				LOOP
 				for (uint GridLightListIndex = 0; GridLightListIndex < CulledLightsGridHeader.NumLights; GridLightListIndex++)
 				{
-					const FLocalLightData LocalLight = GetLocalLightData(CulledLightsGridHeader.DataStartIndex + GridLightListIndex, 0);
+					const FLocalLightData LocalLight = GetLocalLightDataFromGrid(CulledLightsGridHeader.DataStartIndex + GridLightListIndex, 0);
 			
 					const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLight);
 

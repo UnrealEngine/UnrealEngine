@@ -428,7 +428,7 @@ void InjectBatchMainCS(
 			uint LocalLightIndex = 32U * UintIndex + BitIndex;
 			
 			{
-				FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
+				FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);
 				FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
 				float3 LightVector = LightData.TranslatedWorldPosition - TranslatedWorldPosition;

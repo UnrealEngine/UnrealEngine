@@ -165,7 +165,7 @@ float3 GatherRadiance(float3 RayDirection, float Roughness, uint2 PixelPosition,
 	const uint EyeIndex = 0;
 	const uint GridIndex = ComputeLightGridCellIndex(PixelPosition, PixelSceneDepth, EyeIndex);
 
-	FCulledReflectionCapturesGridHeader CulledReflectionCapturesGridHeader = GetCulledReflectionCapturesGridHeader(GridIndex, EyeIndex);
+	FCulledReflectionCapturesGridHeader CulledReflectionCapturesGridHeader = GetCulledReflectionCapturesGridHeader(GridIndex);
 
 	const bool bCompositeSkylight = true;
 	return CompositeReflectionCapturesAndSkylightTWS(
@@ -179,8 +179,7 @@ float3 GatherRadiance(float3 RayDirection, float Roughness, uint2 PixelPosition,
 		CulledReflectionCapturesGridHeader.NumReflectionCaptures,
 		CulledReflectionCapturesGridHeader.DataStartIndex,
 		SingleCaptureIndex,
-		bCompositeSkylight,
-		EyeIndex);
+		bCompositeSkylight);
 #endif // PERMUTATION_LUMEN
 }
 

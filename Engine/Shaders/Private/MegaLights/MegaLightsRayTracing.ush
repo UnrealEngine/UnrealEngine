@@ -112,7 +112,7 @@ FLightSampleTrace GetLightSampleTrace(float3 TranslatedWorldPosition, uint Local
 
 	if (LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 	{
-		const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LocalLightIndex);
+		const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
 		const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 		const FLightShaderParameters LightParameters = ConvertToLightShaderParameters(LightData);
 

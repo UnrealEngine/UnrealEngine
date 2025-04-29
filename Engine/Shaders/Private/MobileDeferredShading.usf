@@ -162,8 +162,10 @@ void MobileDirectionalLightPS(
 	ResolvedView = ResolveView(EyeIndex);
 #elif MOBILE_MULTI_VIEW
 	ResolvedView = ResolveView(ViewId);
+	const uint EyeIndex = ViewId;
 #else
 	ResolvedView = ResolveView();
+	const uint EyeIndex = 0;
 #endif
 
 	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(UVAndScreenPos.xy, UVAndScreenPos.zw);
@@ -194,12 +196,11 @@ void MobileDirectionalLightPS(
 	DirectLighting.TotalLight *= ComputeLightFunctionMultiplier(TranslatedWorldPosition);
 
 	float2 LocalPosition = SvPosition.xy - View.ViewRectMin.xy;
-	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth);
+	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth, EyeIndex);
 	// Local lights
 #if ENABLE_CLUSTERED_LIGHTS
 	{
-		const uint EyeIndex = 0;
-		const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+		const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex);
 		half4 LocalLightDynamicShadowFactors = 1.0f;
 		AccumulateLightGridLocalLighting(CulledLightGridHeader, GBuffer, TranslatedWorldPosition, CameraVector, EyeIndex, 0, LocalLightDynamicShadowFactors, DirectLighting);
 	}
@@ -385,8 +386,9 @@ void MobileReflectionEnvironmentSkyLightingPS(
 	half NoV = max(0, dot(GBuffer.WorldNormal, V));
 	half3 ReflectionVector = GBuffer.WorldNormal * (NoV * 2.0) - V;
 
+	const uint EyeIndex = 0;
 	float2 LocalPosition = SvPosition.xy - View.ViewRectMin.xy;
-	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth);
+	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth, EyeIndex);
 
 	half GatheredAmbientOcclusion = 1;
 #if ENABLE_AMBIENT_OCCLUSION

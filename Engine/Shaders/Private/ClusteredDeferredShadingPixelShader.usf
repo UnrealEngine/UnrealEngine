@@ -140,7 +140,7 @@ float4 GetLightGridLocalLighting(
 
 	// Limit max to ForwardLightStruct.NumLocalLights.
 	// This prevents GPU hangs when the PS tries to read from uninitialized NumCulledLightsGrid buffer
-	const uint NumLightsInGridCell = min(InLightGridHeader.NumLights, GetMaxLightsPerCell(EyeIndex));
+	const uint NumLightsInGridCell = min(InLightGridHeader.NumLights, GetMaxLightsPerCell());
 
 	int2 PixelPos = int2( ScreenUV.xy * View.BufferSizeAndInvSize.xy );
 	uint4 ShadowMask = ShadowMaskBits[ PixelPos ];
@@ -157,7 +157,7 @@ float4 GetLightGridLocalLighting(
 	LOOP
 	for (uint GridLightListIndex = 0; GridLightListIndex < NumLightsInGridCell; GridLightListIndex++)
 	{
-		const FLocalLightData LocalLight = GetLocalLightData(InLightGridHeader.DataStartIndex + GridLightListIndex, EyeIndex);
+		const FLocalLightData LocalLight = GetLocalLightDataFromGrid(InLightGridHeader.DataStartIndex + GridLightListIndex, EyeIndex);
 
 		// The lights are sorted such that all that support clustered deferred are at the beginning, there might be others
 		// (e.g., lights with dynamic shadows) so we break out when the condition fails.
@@ -330,8 +330,8 @@ void ClusteredShadingPixelShader(
 	const float SceneDepth = CalcSceneDepth(ScreenUV);		
 	const float2 LocalPosition = SvPosition.xy - View.ViewRectMin.xy;
 
-	const uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), SceneDepth);
-	const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+	const uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), SceneDepth, EyeIndex);
+	const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex);
 
 	// Debug output
 	#if GRID_DEBUG_ENABLE
@@ -393,8 +393,8 @@ void ClusteredShadingPixelShader(
 
 	float SceneDepth = CalcSceneDepth(ScreenUV);
 	float2 LocalPosition = SvPosition.xy - View.ViewRectMin.xy;
-	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), SceneDepth);
-	const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), SceneDepth, EyeIndex);
+	const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex);
 
 	// Debug output
 	#if GRID_DEBUG_ENABLE
@@ -472,8 +472,8 @@ void ClusteredShadingPixelShader(
 
 	const float Dither = InterleavedGradientNoise(SvPosition.xy, View.StateFrameIndexMod8);
 
-	const uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), SceneDepth);
-	const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+	const uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), SceneDepth, EyeIndex);
+	const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex);
 	// NOTE: this early out helps with the case where there are no lights in the grid cell.
 	if (CulledLightGridHeader.NumLights == 0)
 	{		

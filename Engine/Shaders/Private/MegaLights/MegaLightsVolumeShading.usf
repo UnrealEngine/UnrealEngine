@@ -181,7 +181,7 @@ void VolumeShadeLightSamplesCS(
 					AccumulateLightSample(PackedLightSamples0, LocalLightIndex, 1.0f, NextLocalLightIndex, SampleWeight);
 #endif
 
-					const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LocalLightIndex);
+					const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
 					const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 					if (DebugContext.bIsActive)

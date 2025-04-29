@@ -298,7 +298,7 @@ void ShadeLightSamplesCS(
 						AccumulateLightSample(PackedLightSamples, LocalLightIndex, NextLocalLightIndex, SampleWeight, WeightRatioSum, ValidSampleMask);
 						SampleWeight = min(SampleWeight, MaxShadingWeight);
 
-						const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LocalLightIndex);
+						const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
 						FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 						if ((Material.LightingChannelMask & UnpackLightingChannelMask(ForwardLightData)) != 0)

@@ -680,6 +680,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParame
 	SHADER_PARAMETER(FVector4f, DirectionalLightStaticShadowBufferSize)
 	SHADER_PARAMETER(FMatrix44f, DirectionalLightTranslatedWorldToStaticShadow)
 	SHADER_PARAMETER(uint32, DirectLightingShowFlag)
+	SHADER_PARAMETER(uint32, CulledBufferOffsetISR)
 	SHADER_PARAMETER(uint32, LightFunctionAtlasLightIndex)
 	SHADER_PARAMETER(uint32, bAffectsTranslucentLighting)
 	SHADER_PARAMETER(FVector4f, PreViewTranslationOffsetISR)
@@ -712,6 +713,12 @@ public:
 	TRDGUniformBufferRef<FForwardLightUniformParameters> ForwardLightUniformBuffer = nullptr;
 
 	const FLightSceneProxy* SelectedForwardDirectionalLightProxy = nullptr;
+
+	// Buffers shared between primary and secondary view in single-pass stereo
+	FRDGBufferSRVRef CulledLightDataGridSRV;
+	FRDGBufferUAVRef CulledLightDataGridUAV;
+	FRDGBufferSRVRef NumCulledLightsGridSRV;
+	FRDGBufferUAVRef NumCulledLightsGridUAV;
 };
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FVolumetricFogGlobalData,) 

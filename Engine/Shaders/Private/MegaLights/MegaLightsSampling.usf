@@ -333,7 +333,7 @@ void SampleLight(
 
 void SampleLight(uint2 ScreenCoord, float3 TranslatedWorldPosition, const FMegaLightsMaterial Material, uint LightingChannelMask, uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], bool bHasValidHistory, uint LocalLightIndex, inout FLightSampler LightSampler, inout FShaderPrintContext DebugContext)
 {
-	const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
+	const FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);
 	FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
 	SampleLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory,
@@ -344,7 +344,7 @@ void SampleLight(uint2 ScreenCoord, float3 TranslatedWorldPosition, const FMegaL
 void SampleDirectionalLight(uint DirectionalLightIndex, uint2 ScreenCoord, float3 TranslatedWorldPosition, const FMegaLightsMaterial Material, uint LightingChannelMask, uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], bool bHasValidHistory, inout FLightSampler LightSampler, inout FShaderPrintContext DebugContext)
 {
 	uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
-	FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightIndex);
+	FForwardLightData ForwardLightData = GetForwardLightData(LightIndex, 0);
 
 	FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 	LightData.bRadialLight = false;
@@ -389,9 +389,9 @@ void GenerateLightSamplesCS(
 
 				const uint EyeIndex = 0; // TODO
 				const uint GridIndex = ComputeLightGridCellIndex(ScreenCoord - View.ViewRectMin.xy, SceneDepth, EyeIndex);
-				const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
-				const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell(EyeIndex));
-				const uint NumLocalLights = GetNumLocalLights(EyeIndex);
+				const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
+				const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell());
+				const uint NumLocalLights = GetNumLocalLights();
 
 				const uint LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
 
@@ -531,8 +531,8 @@ void GenerateLightSamplesCS(
 
 				if (bScalarGridCell)
 				{
-					FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(ScalarGridIndex, EyeIndex);
-					uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell(EyeIndex));
+					FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(ScalarGridIndex);
+					uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell());
 
 					uint GridLightIndex = 0;
 					while(GridLightIndex < NumLightsInGridCell)
@@ -603,7 +603,7 @@ void GenerateLightSamplesCS(
 					LightSample.LocalLightIndex = CandidateLightSample.LocalLightIndex;
 					LightSample.Weight = CandidateLightSample.Weight;
 
-					const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
+					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 					FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 					uint2 SampleCoord = GetSampleCoord(DownsampledScreenCoord, LightSampleIndex);

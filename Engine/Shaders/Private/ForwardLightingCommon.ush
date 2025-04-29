@@ -148,7 +148,7 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 
 	uint LightingChannelMask = GetPrimitive_LightingChannelMask(PrimitiveId);
 
-	const FDirectionalLightData DirectionalLightData = GetDirectionalLightData(EyeIndex);
+	const FDirectionalLightData DirectionalLightData = GetDirectionalLightData();
 
 	BRANCH
 	if (DirectionalLightData.HasDirectionalLight
@@ -259,19 +259,19 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 
 #if !DISABLE_FORWARD_LOCAL_LIGHTS
 
-	const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+	const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 
 	
 	// Limit max to ForwardLightStruct.NumLocalLights.
 	// This prevents GPU hangs when the PS tries to read from uninitialized NumCulledLightsGrid buffer
-	const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell(EyeIndex));
+	const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell());
 
 	LOOP
 	for (uint GridLightListIndex = 0; GridLightListIndex < NumLightsInGridCell; GridLightListIndex++)
 	{
 		half4 PreviewShadowMapChannelMask = 1;
 		uint  LocalLightingChannelMask = LIGHTING_CHANNEL_MASK;
-		const FLocalLightData LocalLight = GetLocalLightData(CulledLightsGridHeader.DataStartIndex + GridLightListIndex, EyeIndex);
+		const FLocalLightData LocalLight = GetLocalLightDataFromGrid(CulledLightsGridHeader.DataStartIndex + GridLightListIndex, EyeIndex);
 		
 	#if MATERIALBLENDING_ANY_TRANSLUCENT
 		if(UnpackAffectsTranslucentLighting(LocalLight) == 0)
@@ -364,7 +364,7 @@ float3 GetForwardDirectLightingForVertexLighting(uint GridIndex, float3 Translat
 	// Using white for diffuse color, real diffuse color will be incorporated per-pixel
 	float3 DiffuseColor = 1.0f;
 
-	const FDirectionalLightData DirectionalLightData = GetDirectionalLightData(EyeIndex);
+	const FDirectionalLightData DirectionalLightData = GetDirectionalLightData();
 
 	BRANCH
 	if (DirectionalLightData.HasDirectionalLight)
@@ -392,16 +392,16 @@ float3 GetForwardDirectLightingForVertexLighting(uint GridIndex, float3 Translat
 		DirectLighting += LightColor * (NoL * ShadowFactor) * DiffuseLighting;
 	}
 	
-	const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
+	const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 
 	// Limit max to ForwardLightStruct.NumLocalLights.
 	// This prevents GPU hangs when the PS tries to read from uninitialized NumCulledLightsGrid buffer
-	const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell(EyeIndex));
+	const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell());
 
 	LOOP
 	for (uint GridLightListIndex = 0; GridLightListIndex < NumLightsInGridCell; GridLightListIndex++)
 	{
-		const FLocalLightData LocalLight = GetLocalLightData(CulledLightsGridHeader.DataStartIndex + GridLightListIndex, EyeIndex);
+		const FLocalLightData LocalLight = GetLocalLightDataFromGrid(CulledLightsGridHeader.DataStartIndex + GridLightListIndex, EyeIndex);
 		const FSimpleDeferredLightData LightData = ConvertToSimpleLight(LocalLight);
 
 		// No specular for vertex lighting
@@ -440,7 +440,7 @@ uint MortonCode( uint x )
 #define REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES 1
 #include "ReflectionEnvironmentComposite.ush"
 
-half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameters, float3 RayDirection, half Roughness, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex, uint EyeIndex)
+half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameters, float3 RayDirection, half Roughness, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex)
 {
 	float3 SpecularIBL;
 	bool bUseLumenFrontLayerReflection = false;
@@ -475,7 +475,7 @@ half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameter
 	else
 #endif
 	{
-		FCulledReflectionCapturesGridHeader CulledReflectionCapturesGridHeader = GetCulledReflectionCapturesGridHeader(GridIndex, EyeIndex);
+		FCulledReflectionCapturesGridHeader CulledReflectionCapturesGridHeader = GetCulledReflectionCapturesGridHeader(GridIndex);
 
 		const bool bCompositeSkylight = true;
 		SpecularIBL = CompositeReflectionCapturesAndSkylightTWS(
@@ -489,8 +489,7 @@ half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameter
 			CulledReflectionCapturesGridHeader.NumReflectionCaptures, 
 			CulledReflectionCapturesGridHeader.DataStartIndex, 
 			SingleCaptureIndex,
-			bCompositeSkylight,
-			EyeIndex);
+			bCompositeSkylight);
 	}
 
 #if MATERIAL_SSR && !FORWARD_SHADING
@@ -553,7 +552,7 @@ half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameter
 	return SpecularLighting;
 }
 
-half3 GetImageBasedReflectionLighting(FMaterialPixelParameters MaterialParameters, half Roughness, half3 SpecularColor, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex, uint EyeIndex)
+half3 GetImageBasedReflectionLighting(FMaterialPixelParameters MaterialParameters, half Roughness, half3 SpecularColor, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex)
 {
 	float3 N = MaterialParameters.WorldNormal;
 	float3 V = MaterialParameters.CameraVector;
@@ -561,7 +560,7 @@ half3 GetImageBasedReflectionLighting(FMaterialPixelParameters MaterialParameter
 	float3 RayDirection = 2 * dot(V, N) * N - V;
 	half NoV = saturate(dot(N, V));
 
-	const float3 SpecularLighting = GetImageBasedReflectionSpecular(MaterialParameters, RayDirection, Roughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, EyeIndex);
+	const float3 SpecularLighting = GetImageBasedReflectionSpecular(MaterialParameters, RayDirection, Roughness, IndirectIrradiance, GridIndex, SingleCaptureIndex);
 		
 #if MATERIAL_USE_PREINTEGRATED_GF
 	SpecularColor = EnvBRDF(SpecularColor, Roughness, NoV);
@@ -569,9 +568,4 @@ half3 GetImageBasedReflectionLighting(FMaterialPixelParameters MaterialParameter
 	SpecularColor = EnvBRDFApprox(SpecularColor, Roughness, NoV);
 #endif
 	return SpecularLighting * SpecularColor;
-}
-
-half3 GetImageBasedReflectionLighting(FMaterialPixelParameters MaterialParameters, half Roughness, half3 SpecularColor, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex)
-{
-	return GetImageBasedReflectionLighting(MaterialParameters, Roughness, SpecularColor, IndirectIrradiance, GridIndex, SingleCaptureIndex, 0);
 }

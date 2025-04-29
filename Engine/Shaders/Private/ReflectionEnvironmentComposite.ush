@@ -20,8 +20,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 	uint NumCapturesAffectingTile,
 	uint CaptureDataStartIndex, 
 	int SingleCaptureIndex,
-	bool bCompositeSkylight,
-	uint EyeIndex)
+	bool bCompositeSkylight)
 {
 	float Mip = ComputeReflectionCaptureMipFromRoughness(Roughness, View.ReflectionCubemapMaxMip);
 	float4 ImageBasedReflections = float4(0, 0, 0, CompositeAlpha);
@@ -42,21 +41,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 #ifdef REFLECTION_COMPOSITE_NO_CULLING_DATA
 		CaptureIndex = TileCaptureIndex;	// Go from 0 to NumCapturesAffectingTile as absolute index in capture array
 #else
-	#if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
-		BRANCH
-		if (EyeIndex == 0)
-		{
-	#endif
-	
-			CaptureIndex = GetCulledLightDataGrid(CaptureDataStartIndex + TileCaptureIndex);
-	
-	#if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
-		}
-		else
-		{
-			CaptureIndex = GetCulledLightDataGridISR(CaptureDataStartIndex + TileCaptureIndex);
-		}
-	#endif
+		CaptureIndex = GetCulledLightDataGrid(CaptureDataStartIndex + TileCaptureIndex);
 #endif
 
 		FDFVector3 CaptureWorldPosition = MakeDFVector3(GetReflectionPositionAndRadius(CaptureIndex).xyz, GetReflectionPositionLow(CaptureIndex).xyz);
@@ -200,89 +185,4 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 	ImageBasedReflections.rgb += ImageBasedReflections.a * ExtraIndirectSpecular;
 
 	return ImageBasedReflections.rgb;
-}
-
-float3 CompositeReflectionCapturesAndSkylightTWS(
-	float CompositeAlpha, 
-	float3 TranslatedWorldPosition, 
-	float3 RayDirection, 
-	float Roughness, 
-	float IndirectIrradiance, 
-	float IndirectSpecularOcclusion,
-	float3 ExtraIndirectSpecular,
-	uint NumCapturesAffectingTile,
-	uint CaptureDataStartIndex,
-	int SingleCaptureIndex,
-	bool bCompositeSkylight)
-{
-	return CompositeReflectionCapturesAndSkylightTWS(
-		CompositeAlpha, 
-		TranslatedWorldPosition, 
-		RayDirection, 
-		Roughness, 
-		IndirectIrradiance, 
-		IndirectSpecularOcclusion, 
-		ExtraIndirectSpecular, 
-		NumCapturesAffectingTile, 
-		CaptureDataStartIndex,
-		SingleCaptureIndex,
-		bCompositeSkylight,
-		0);
-}
-
-float3 CompositeReflectionCapturesAndSkylight(
-	float CompositeAlpha, 
-	float3 TranslatedWorldPosition, 
-	float3 RayDirection, 
-	float Roughness, 
-	float IndirectIrradiance, 
-	float IndirectSpecularOcclusion,
-	float3 ExtraIndirectSpecular,
-	uint NumCapturesAffectingTile,
-	uint CaptureDataStartIndex,
-	int SingleCaptureIndex,
-	bool bCompositeSkylight)
-{
-	return CompositeReflectionCapturesAndSkylightTWS(
-		CompositeAlpha, 
-		TranslatedWorldPosition,
-		RayDirection, 
-		Roughness, 
-		IndirectIrradiance, 
-		IndirectSpecularOcclusion, 
-		ExtraIndirectSpecular, 
-		NumCapturesAffectingTile, 
-		CaptureDataStartIndex,
-		SingleCaptureIndex,
-		bCompositeSkylight,
-		0);
-}
-
-float3 CompositeReflectionCapturesAndSkylight(
-	float CompositeAlpha, 
-	float3 TranslatedWorldPosition,
-	float3 RayDirection, 
-	float Roughness, 
-	float IndirectIrradiance, 
-	float IndirectSpecularOcclusion,
-	float3 ExtraIndirectSpecular,
-	uint NumCapturesAffectingTile,
-	uint CaptureDataStartIndex,
-	int SingleCaptureIndex,
-	bool bCompositeSkylight,
-	uint EyeIndex)
-{
-	return CompositeReflectionCapturesAndSkylightTWS(
-		CompositeAlpha, 
-		TranslatedWorldPosition,
-		RayDirection, 
-		Roughness, 
-		IndirectIrradiance, 
-		IndirectSpecularOcclusion, 
-		ExtraIndirectSpecular, 
-		NumCapturesAffectingTile, 
-		CaptureDataStartIndex,
-		SingleCaptureIndex,
-		bCompositeSkylight,
-		EyeIndex);
 }

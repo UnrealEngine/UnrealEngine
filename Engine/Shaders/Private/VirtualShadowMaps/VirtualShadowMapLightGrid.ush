@@ -8,14 +8,12 @@ VirtualShadowMapLightGrid.ush:
 #include "../Common.ush"
 #include "../LightGridCommon.ush"
 
-FCulledLightsGridHeader VirtualShadowMapGetLightsGrid(uint2 PixelPos, float SceneDepth)
+FCulledLightsGridHeader VirtualShadowMapGetLightsGridHeader(uint2 PixelPos, float SceneDepth)
 {
-	// Has no effect unless INSTANCED_STEREO is enabled. Used in GetLightGridData to select ForwardLightData or ForwardLightDataISR, but then only uses redundant parameters anyway.
-	uint EyeIndex = 0U;
+	uint EyeIndex = View.StereoPassIndex;
 
-	// Index 0 is always going to a valid index and the NumCulledLightsGrid is initialized to zero making acess safe.
 	uint GridLinearIndex = min(VirtualShadowMap.MaxLightGridEntryIndex, ComputeLightGridCellIndex(PixelPos, SceneDepth, EyeIndex));
-	FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridLinearIndex, EyeIndex);
+	FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridLinearIndex);
 
 	// Replace light count with our pruned count
 	checkStructuredBufferAccessSlow(VirtualShadowMap.NumCulledLightsGrid, GridLinearIndex);
@@ -25,8 +23,10 @@ FCulledLightsGridHeader VirtualShadowMapGetLightsGrid(uint2 PixelPos, float Scen
 
 FLocalLightData VirtualShadowMapGetLocalLightData(FCulledLightsGridHeader GridHeader, uint Index)
 {
+	uint EyeIndex = View.StereoPassIndex;
+
 	const uint ListIndex = GridHeader.DataStartIndex + Index;
 	checkStructuredBufferAccessSlow(VirtualShadowMap.LightGridData, ListIndex);
 	const uint LightGridLightIndex = VirtualShadowMap.LightGridData[ListIndex];
-	return GetLocalLightDataNonStereo(LightGridLightIndex);
+	return GetLocalLightData(LightGridLightIndex, EyeIndex);
 }

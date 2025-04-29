@@ -37,7 +37,7 @@ void VirtualShadowMapTraceLightSamplesCS(
 		FLightSample LightSample = UnpackLightSample(RWLightSamples[SampleCoord]);
 
 		// Get VSM from LocalLightIndex
-		const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
+		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 		const int VirtualShadowMapId = ForwardLightData.VirtualShadowMapId;
 
 		// Should we select for this separately in the tile classification instead?

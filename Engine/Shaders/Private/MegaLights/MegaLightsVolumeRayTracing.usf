@@ -178,7 +178,7 @@ void VolumeSoftwareRayTraceLightSamplesCS(
 
 		if (DebugContext.bIsActive && VolumeDebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 		{
-			const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
+			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 			float3 RayStart = TraceInput.TranslatedWorldRayStart + TraceInput.WorldRayDirection * TraceInput.MinTraceDistance;

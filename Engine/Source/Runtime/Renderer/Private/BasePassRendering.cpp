@@ -793,19 +793,10 @@ void SetupSharedBasePassParameters(
 	if (View.IsInstancedStereoPass())
 	{
 		const FViewInfo& InstancedView = *View.GetInstancedView();
-		SharedParameters.ForwardISR = *InstancedView.ForwardLightingResources.ForwardLightUniformParameters;
 		SetupFogUniformParameters(GraphBuilder, (FViewInfo&)InstancedView, SharedParameters.FogISR, bForRealtimeSkyCapture);
 	}
 	else
 	{
-		if (View.ForwardLightingResources.ForwardLightUniformParameters)
-		{
-			SharedParameters.ForwardISR = *View.ForwardLightingResources.ForwardLightUniformParameters;
-		}
-		else
-		{
-			SharedParameters.ForwardISR = SharedParameters.Forward;
-		}
 		SharedParameters.FogISR = SharedParameters.Fog;
 	}
 

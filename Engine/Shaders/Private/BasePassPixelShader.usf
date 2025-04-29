@@ -1353,7 +1353,7 @@ void FPixelShaderInOut_MainPS(
 				{
 					int SingleCaptureIndex = GetPrimitiveData(MaterialParameters).SingleCaptureIndex;
 
-					half3 ReflectionColor = GetImageBasedReflectionLighting(MaterialParameters, GBuffer.Roughness, GBuffer.SpecularColor, IndirectIrradiance, GridIndex, SingleCaptureIndex, EyeIndex) 
+					half3 ReflectionColor = GetImageBasedReflectionLighting(MaterialParameters, GBuffer.Roughness, GBuffer.SpecularColor, IndirectIrradiance, GridIndex, SingleCaptureIndex)
 						* IndirectOcclusion
 						* AOMultiBounce(GBuffer.SpecularColor, ShadingOcclusion.SpecOcclusion);
 
@@ -1591,7 +1591,7 @@ void FPixelShaderInOut_MainPS(
 			CameraIsUnderWater, WaterVisibility, EyeIndex,
 			bSeparateWaterMainDirLightLuminance, SeparatedWaterMainDirLightLuminance
 		#if USE_LIGHT_FUNCTION_ATLAS
-			, GetLocalLightFunctionCommon(SvPositionToResolvedTranslatedWorld(In.SvPosition), GetDirectionalLightData(EyeIndex).LightFunctionAtlasLightIndex)
+			, GetLocalLightFunctionCommon(SvPositionToResolvedTranslatedWorld(In.SvPosition), GetDirectionalLightData().LightFunctionAtlasLightIndex)
 		#endif
 			).Luminance;
 #endif
