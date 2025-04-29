@@ -825,8 +825,10 @@ public:
 	/**
 	 * Updates the face editing state and SkelMesh with the given DNA. Returns a ptr to the updated DNA if succeeds, nullptr otherwise
 	 * InLodUpdateOption allows you choose which lods in the SkelMesh are updated.
+	 * bInResettingToArchetypeDNA allows you to pass a special flag which indicates if we are resetting to the archetype placeholder DNA, in which case, we do not need
+	 * the face state to match the DNA
 	 */
-	TSharedPtr<IDNAReader> ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All);
+	TSharedPtr<IDNAReader> ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All, bool bInResettingToArchetypeDNA = false);
 
 	/**
 	 * Create a face skeletal mesh from the imported DNA.

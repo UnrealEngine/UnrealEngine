@@ -1274,7 +1274,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceState(TNotNull<UMetaHumanChar
 	ApplyFaceState(InCharacter, InState);
 }
 
-TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption)
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA)
 {
 	bool bDnaApplied = false;
 
@@ -1308,7 +1308,9 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 			const FMetaHumanRigEvaluatedState VerticesAndNormals = CharacterData->FaceState->Evaluate();
 
 			// Check that DNA vertices are at the same position as current face state.
-			if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(Dna, VerticesAndNormals.Vertices, CharacterData->FaceState))
+			// we do not perform this test if we are resetting to the placeholder archetype DNA, as we are not updating the base mesh, and 
+			// the state vertices will not match in this case; this does not matter
+			if (!bInResettingToArchetypeDNA && !FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(Dna, VerticesAndNormals.Vertices, CharacterData->FaceState))
 			{
 				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "DNA vertices mismatch with the State vertices");
 				//return?
@@ -1652,7 +1654,7 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharac
 	// set the face mesh DNA back to the archetype
 	UDNAAsset* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
 	check(FaceArchetypeDNA);
-	ApplyFaceDNA(InCharacter, GetDnaReaderFromAsset(FaceArchetypeDNA), ELodUpdateOption::All);
+	ApplyFaceDNA(InCharacter, GetDnaReaderFromAsset(FaceArchetypeDNA), ELodUpdateOption::All, /*bInResettingToArchetypeDNA*/ true);
 
 
 	CharacterData->FaceMesh->PostEditChange();
