@@ -421,6 +421,7 @@ namespace uba
 							bool ctorSuccess = true;
 							proxy = new ProxyClient(ctorSuccess, ncci);
 							m_proxyClient = proxy;
+							allowProxy = true;
 
 							auto disallowProxy = MakeGuard([&]() { m_proxyClient->client.Disconnect(); proxy = nullptr; allowProxy = false; });
 

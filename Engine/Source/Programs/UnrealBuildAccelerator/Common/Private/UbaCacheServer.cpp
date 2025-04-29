@@ -1510,36 +1510,8 @@ namespace uba
 			return HandleStoreEntry(bucket, reader, writer, clientVersion, connectionInfo.GetId());
 		}
 		case CacheMessageType_StoreEntryDone:
-		{
-			auto& connectionBucket = GetConnectionBucket(connectionInfo, reader);
-			CasKey cmdKey = reader.ReadCasKey();
+			return HandleStoreEntryDone(connectionInfo, reader);
 
-			bool success = true;
-			if (reader.GetLeft())
-				success = reader.ReadBool();
-
-			SCOPED_FUTEX(connectionBucket.deferredCacheEntryLookupLock, lock2);
-			auto findIt = connectionBucket.deferredCacheEntryLookup.find(cmdKey);
-			if (findIt == connectionBucket.deferredCacheEntryLookup.end())
-				return true;
-			CacheEntry entry(std::move(findIt->second));
-			connectionBucket.deferredCacheEntryLookup.erase(findIt);
-			lock2.Leave();
-			if (!success)
-				return true;
-
-			u64 id = connectionBucket.id;
-			Bucket& bucket = GetBucket(id, TC("StoreEntryDone"));
-
-			SCOPED_WRITE_LOCK(bucket.m_cacheEntryLookupLock, lock3);
-			auto insres = bucket.m_cacheEntryLookup.try_emplace(cmdKey);
-			auto& cacheEntries = insres.first->second;
-			lock3.Leave();
-			
-			SCOPED_WRITE_LOCK(cacheEntries.lock, lock4);
-			cacheEntries.entries.emplace_front(std::move(entry));
-			return true;
-		}
 		case CacheMessageType_FetchPathTable:
 			return HandleFetchPathTable(reader, writer);
 
@@ -1829,6 +1801,44 @@ namespace uba
 
 		++m_addsSinceMaintenance;
 
+		return true;
+	}
+
+	bool CacheServer::HandleStoreEntryDone(const ConnectionInfo& connectionInfo, BinaryReader& reader)
+	{
+		auto& connectionBucket = GetConnectionBucket(connectionInfo, reader);
+		CasKey cmdKey = reader.ReadCasKey();
+
+		bool success = true;
+		if (reader.GetLeft())
+			success = reader.ReadBool();
+
+		SCOPED_FUTEX(connectionBucket.deferredCacheEntryLookupLock, lock2);
+		auto findIt = connectionBucket.deferredCacheEntryLookup.find(cmdKey);
+		if (findIt == connectionBucket.deferredCacheEntryLookup.end())
+			return true;
+		CacheEntry entry(std::move(findIt->second));
+		connectionBucket.deferredCacheEntryLookup.erase(findIt);
+		lock2.Leave();
+		if (!success)
+			return true;
+
+		u64 id = connectionBucket.id;
+		Bucket& bucket = GetBucket(id, TC("StoreEntryDone"));
+
+		SCOPED_WRITE_LOCK(bucket.m_cacheEntryLookupLock, lock3);
+		auto insres = bucket.m_cacheEntryLookup.try_emplace(cmdKey);
+		auto& cacheEntries = insres.first->second;
+		lock3.Leave();
+			
+		SCOPED_WRITE_LOCK(cacheEntries.lock, lock4);
+
+		// Check again because another connection might have added the same entry while cas files were transferred
+		for (auto i=cacheEntries.entries.begin(), e=cacheEntries.entries.end(); i!=e; ++i)
+			if (i->sharedInputCasKeyOffsetRanges == entry.sharedInputCasKeyOffsetRanges && i->extraInputCasKeyOffsets == entry.extraInputCasKeyOffsets)
+				return true;
+
+		cacheEntries.entries.emplace_front(std::move(entry));
 		return true;
 	}
 

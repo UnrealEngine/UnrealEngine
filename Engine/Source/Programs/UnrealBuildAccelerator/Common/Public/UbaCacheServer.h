@@ -83,6 +83,7 @@ namespace uba
 
 		bool HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool HandleStoreEntry(ConnectionBucket& bucket, BinaryReader& reader, BinaryWriter& writer, u32 clientVersion, u32 clientId);
+		bool HandleStoreEntryDone(const ConnectionInfo& connectionInfo, BinaryReader& reader);
 		bool HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleFetchCasTable(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleFetchPathTable2(BinaryReader& reader, BinaryWriter& writer);
