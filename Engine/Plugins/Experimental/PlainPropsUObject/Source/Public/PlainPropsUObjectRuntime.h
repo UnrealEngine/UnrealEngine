@@ -44,7 +44,7 @@ private:
 
 struct FCommonScopeIds
 {
-	explicit FCommonScopeIds(TIdIndexer<FName>& Names);
+	explicit FCommonScopeIds(TIdIndexer<FSensitiveName>& Names);
 	
 	FScopeId					Core;
 	FScopeId					CoreUObject;
@@ -52,7 +52,7 @@ struct FCommonScopeIds
 
 struct FCommonTypenameIds
 {
-	explicit FCommonTypenameIds(TIdIndexer<FName>& Names);
+	explicit FCommonTypenameIds(TIdIndexer<FSensitiveName>& Names);
 	
 	FConcreteTypenameId			Optional;
 	FConcreteTypenameId			Map;
@@ -73,7 +73,7 @@ struct FCommonTypenameIds
 
 struct FCommonStructIds
 {
-	explicit FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FName>& Names);
+	explicit FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
 	
 	FDualStructId			Name;
 	FDualStructId			Text;
@@ -97,7 +97,7 @@ struct FCommonStructIds
 
 struct FCommonMemberIds
 {
-	explicit FCommonMemberIds(TIdIndexer<FName>& Names);
+	explicit FCommonMemberIds(TIdIndexer<FSensitiveName>& Names);
 	
 	FMemberId					Key;
 	FMemberId					Value;
@@ -116,7 +116,7 @@ struct FGlobals
 {
 	FGlobals();
 
-	TIdIndexer<FName>			Names;
+	TIdIndexer<FSensitiveName>	Names;
 	FDeclarations				Types;
 	FSchemaBindings				Schemas;
 	FCustomBindingsBottom		Customs;

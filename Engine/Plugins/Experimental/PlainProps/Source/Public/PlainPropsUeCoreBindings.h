@@ -38,16 +38,108 @@ struct TIsContiguousContainer<PlainProps::TRangeView<T>>
 namespace PlainProps::UE
 {
 
+class FSensitiveName
+{
+public:
+#if UE_FNAME_OUTLINE_NUMBER
+	using IntType = uint32;
+#else
+	using IntType = uint64;
+#endif
+	inline explicit FSensitiveName(FName Name);
+	inline FName ToName() const { return FName(GetComparisonId(), GetDisplayId(), GetNumber()); }
+	inline void AppendString(FUtf8StringBuilderBase& Out) const { ToName().AppendString(Out); }
+	inline IntType ToUnstableInt() const;
+	inline static FSensitiveName FromUnstableInt(IntType UnstableInt) { return FSensitiveName(UnstableInt); }
+	[[nodiscard]] inline bool operator==(FSensitiveName Other) const { return ToUnstableInt() == Other.ToUnstableInt(); }
+	[[nodiscard]] inline bool operator!=(FSensitiveName Other) const { return !(*this == Other); }
+	[[nodiscard]] friend inline uint32 GetTypeHash(FSensitiveName Name) { return GetTypeHash(Name.ToUnstableInt()); }
+
+private:
+	inline explicit FSensitiveName(IntType);
+
+#if WITH_CASE_PRESERVING_NAME
+	static constexpr uint32 DifferentIdsFlag = 1u << 31;
+	static constexpr uint32 DisplayIdMask = ~DifferentIdsFlag;
+ 	uint32 Value; // DisplayId + DifferentIdsFlag
+	inline bool SameIds() const { return (Value & DifferentIdsFlag) == 0; }
+	inline FNameEntryId GetDisplayId() const { return FNameEntryId::FromUnstableInt(Value & DisplayIdMask); }
+	inline FNameEntryId GetComparisonId() const { return SameIds() ? GetDisplayId() : FName::GetComparisonIdFromDisplayId(GetDisplayId()); }
+	inline uint32 GetUnstableValue() const { return Value; }						// ToUnstableInt() helper
+#else
+	FNameEntryId DisplayId;
+	inline FNameEntryId GetDisplayId() const { return DisplayId; }					// ToName() helper
+	inline FNameEntryId GetComparisonId() const { return DisplayId; }				// ToName() helper
+	inline uint32 GetUnstableValue() const { return DisplayId.ToUnstableInt(); }	// ToUnstableInt() helper
+#endif
+
+#if UE_FNAME_OUTLINE_NUMBER
+	inline uint32 GetNumber() const { return NAME_NO_NUMBER_INTERNAL; }				// ToName() helper
+	PLAINPROPS_API static uint32 InitValue(FName Name);								// Constructor helper for WITH_CASE_PRESERVING_NAME
+	PLAINPROPS_API static FNameEntryId InitDisplayId(FName Name);					// Constructor helper for !WITH_CASE_PRESERVING_NAME
+#else
+	int32 Number;
+	inline uint32 GetNumber() const { return Number; }								// ToName() helper
+	inline static uint32 InitValue(FName Name);										// Constructor helper for WITH_CASE_PRESERVING_NAME
+	inline static FNameEntryId InitDisplayId(FName Name);							// Constructor helper for !WITH_CASE_PRESERVING_NAME
+#endif
+};
+
+FSensitiveName::FSensitiveName(FName Name)
+#if WITH_CASE_PRESERVING_NAME
+	: Value(InitValue(Name))
+#else
+	: DisplayId(InitDisplayId(Name))
+#endif
+#if !UE_FNAME_OUTLINE_NUMBER
+	, Number(Name.GetNumber())
+#endif
+{}
+
+FSensitiveName::FSensitiveName(IntType UnstableInt)
+#if WITH_CASE_PRESERVING_NAME
+	: Value(static_cast<uint32>(UnstableInt))
+#else
+	: DisplayId(FNameEntryId::FromUnstableInt(static_cast<uint32>(UnstableInt)))
+#endif
+#if !UE_FNAME_OUTLINE_NUMBER
+	, Number(static_cast<uint32>(UnstableInt >> 32))
+#endif
+{}
+
+FSensitiveName::IntType FSensitiveName::ToUnstableInt() const
+{
+#if UE_FNAME_OUTLINE_NUMBER
+	return GetUnstableValue();
+#else
+	return (uint64(Number) << 32) | GetUnstableValue();
+#endif
+}
+
+#if !UE_FNAME_OUTLINE_NUMBER // inline FSensitiveName::InitXXX functions that rely only on the public FName API
+#if WITH_CASE_PRESERVING_NAME
+uint32 FSensitiveName::InitValue(FName Name)
+{
+	return Name.GetDisplayIndex().ToUnstableInt() | (Name.GetDisplayIndex() != Name.GetComparisonIndex()) * DifferentIdsFlag;
+}
+#else
+FNameEntryId FSensitiveName::InitDisplayId(FName Name)
+{
+	return Name.GetComparisonIndex();
+}
+#endif
+#endif
+
 // Temporary implementation for numeral structs
 class FNumeralGenerator
 {
-	TIdIndexer<FName>&			Indexer;
+	TIdIndexer<FSensitiveName>&	Indexer;
 	TArray<FMemberId>			Cache; // 0, 1, 2, ..
 
 	PLAINPROPS_API FMemberId	Grow(int32 Max);
 
 public:
-	FNumeralGenerator(TIdIndexer<FName>& InIndexer) : Indexer(InIndexer) { }
+	FNumeralGenerator(TIdIndexer<FSensitiveName>& InIndexer) : Indexer(InIndexer) { }
 
 	inline FMemberId			Make(uint16 Numeral)
 	{
@@ -1108,7 +1200,7 @@ struct TTypename<TMap<K, V, SetAllocator, KeyFuncs>>
 };
 
 template<>
-PLAINPROPS_API void AppendString(FUtf8StringBuilderBase& Out, const FName& Name);
+PLAINPROPS_API void AppendString(FUtf8StringBuilderBase& Out, const UE::FSensitiveName& Name);
 
 template<typename T, typename Allocator>
 struct TRangeBind<TArray<T, Allocator>>

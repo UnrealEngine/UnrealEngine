@@ -5,9 +5,32 @@
 #include "PlainPropsDiff.h"
 #include "PlainPropsSave.h"
 #include "Math/Transform.h"
+#include "Misc/DefinePrivateMemberPtr.h"
+
+#if UE_FNAME_OUTLINE_NUMBER
+#if WITH_CASE_PRESERVING_NAME
+UE_DEFINE_PRIVATE_MEMBER_PTR(FNameEntryId, GDisplayIndexInternal, FName, DisplayIndex);
+#endif
+UE_DEFINE_PRIVATE_MEMBER_PTR(FNameEntryId, GComparisonIndexInternal, FName, ComparisonIndex);
+#endif
 
 namespace PlainProps::UE
 {
+
+#if UE_FNAME_OUTLINE_NUMBER // dll exported FSensitiveName::InitXXX functions that rely on accessing private members of FName
+#if WITH_CASE_PRESERVING_NAME
+uint32 FSensitiveName::InitValue(FName Name)
+{
+	FNameEntryId DisplayId = Name.*GDisplayIndexInternal;
+	return DisplayId.ToUnstableInt() | (DisplayId != Name.*GComparisonIndexInternal) * DifferentIdsFlag;
+}
+#else
+FNameEntryId FSensitiveName::InitDisplayId(FName Name)
+{
+	return Name.*GComparisonIndexInternal;
+}
+#endif
+#endif
 
 FMemberId FNumeralGenerator::Grow(int32 Max)
 {
@@ -202,7 +225,7 @@ namespace PlainProps
 {
 	
 template<>
-void AppendString(FUtf8StringBuilderBase& Out, const FName& Name)
+void AppendString(FUtf8StringBuilderBase& Out, const UE::FSensitiveName& Name)
 {
 	Name.AppendString(Out);
 }

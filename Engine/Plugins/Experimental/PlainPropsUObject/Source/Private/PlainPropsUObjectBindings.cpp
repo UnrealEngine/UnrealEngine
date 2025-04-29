@@ -256,12 +256,12 @@ const void* FDefaultStructs::Get(FBindId Id)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FCommonScopeIds::FCommonScopeIds(TIdIndexer<FName>& Names)
+FCommonScopeIds::FCommonScopeIds(TIdIndexer<FSensitiveName>& Names)
 : Core(						Names.MakeScope("/Script/Core"))
 , CoreUObject(				Names.MakeScope("/Script/CoreUObject"))
 {}
 
-FCommonTypenameIds::FCommonTypenameIds(TIdIndexer<FName>& Names)
+FCommonTypenameIds::FCommonTypenameIds(TIdIndexer<FSensitiveName>& Names)
 : Optional(					Names.NameType("Optional"))
 , Map(						Names.NameType("Map"))
 , Set(						Names.NameType("Set"))
@@ -279,7 +279,7 @@ FCommonTypenameIds::FCommonTypenameIds(TIdIndexer<FName>& Names)
 , VerseString(				Names.NameType("VerseString"))
 {}
 
-FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FName>& Names)
+FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
 : Name(						Names.IndexStruct({Scopes.Core, Names.MakeTypename("Name")}))
 , Text(						Names.IndexStruct({Scopes.Core, Names.MakeTypename("Text")}))
 , Guid(						Names.IndexStruct({Scopes.Core, Names.MakeTypename("Guid")}))
@@ -300,7 +300,7 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FNa
 , ReferencePropertyValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue")}))
 {}
 
-FCommonMemberIds::FCommonMemberIds(TIdIndexer<FName>& Names)
+FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
 : Key(						Names.NameMember("Key"))
 , Value(					Names.NameMember("Value"))
 , Assign(					Names.NameMember("Assign"))
@@ -3402,38 +3402,18 @@ static void InitBatchedProperties()
 	GUE.Defaults.BindZeroes(GUE.Structs.LazyObjectPtr, sizeof(FLazyObjectPtr), alignof(FLazyObjectPtr));
 }
 
-#if UE_FNAME_OUTLINE_NUMBER
-static uint32 ToInt(FName In)
-{
-	return In.GetDisplayIndex().ToUnstableInt();
-}
-static FName FromInt(uint32 In)
-{
-	return FName::CreateFromDisplayId(FNameEntryId::FromUnstableInt(In), NAME_NO_NUMBER_INTERNAL);
-}
-#else
-static uint64 ToInt(FName In)
-{
-	return (uint64(In.GetNumber()) << 32) | In.GetDisplayIndex().ToUnstableInt();
-}
-static FName FromInt(uint64 In)
-{
-	return FName::CreateFromDisplayId(FNameEntryId::FromUnstableInt(static_cast<uint32>(In)), static_cast<uint32>(In >> 32));
-}
-#endif
-
 struct FMemoryPropertyBatch
 {
 	TArray<FText> Texts; // Tricky to serialize intrusively
 
 	static void Save(FMemberBuilder& Out, FName In, const FSaveContext&)
 	{
-		Out.Add(GUE.Members.Id, ToInt(In));
+		Out.Add(GUE.Members.Id, FSensitiveName(In).ToUnstableInt());
 	}
 
 	static void Load(FName& Out, FStructLoadView In)
 	{
-		Out = FromInt(LoadSole<uint64>(In));
+		Out = FSensitiveName::FromUnstableInt(LoadSole<FSensitiveName::IntType>(In)).ToName();
 	}
 
 	void Save(FMemberBuilder& Out, const FText& In, const FSaveContext&)
@@ -3619,7 +3599,7 @@ public:
 		// Write out FNames when using StableNames
 		if (!OutRuntimeIds)
 		{
-			TArray<FName> UsedNames;
+			TArray<FSensitiveName> UsedNames;
 			UsedNames.Reserve(Writer.GetUsedNames().Num());
 			for (FNameId Name : Writer.GetUsedNames())
 			{
@@ -3627,7 +3607,7 @@ public:
 			}
 
 			WriteInt(Out, Magics[0]);
-			WriteNumAndArray(Out, TArrayView<const FName, int32>(UsedNames));
+			WriteNumAndArray(Out, TArrayView<const FSensitiveName, int32>(UsedNames));
 		}
 
 		// Write schemas
@@ -3782,7 +3762,7 @@ public:
 		}
 		return WriteValue(Idx);
 	}
-	virtual FArchive& operator<<(FName& Value) override				{ return WriteValue(ToInt(Value));}
+	virtual FArchive& operator<<(FName& Value) override				{ return WriteValue(FSensitiveName(Value).ToUnstableInt());}
 	virtual FArchive& operator<<(UObject*& Value) override			{ return WriteValue(reinterpret_cast<uint64&>(Value)); }
 	virtual FArchive& operator<<(FObjectPtr& Value) override		{ return WriteValue(reinterpret_cast<uint64&>(Value)); }
 	virtual FArchive& operator<<(FWeakObjectPtr& Value) override	{ return WriteValue(reinterpret_cast<uint64&>(Value)); }
@@ -3822,7 +3802,12 @@ public:
 		return *this;
 	}
 
-	virtual FArchive& operator<<(FName& Value) override				{ Value = FromInt(ReadValue<decltype(ToInt(FName()))>()); return *this; }
+	virtual FArchive& operator<<(FName& Value) override
+	{
+		Value = FSensitiveName::FromUnstableInt(ReadValue<FSensitiveName::IntType>()).ToName();
+		return *this;
+	}
+
 	virtual FArchive& operator<<(UObject*& Value) override			{ reinterpret_cast<uint64&>(Value) = ReadValue<uint64>(); return *this; }
 	virtual FArchive& operator<<(FObjectPtr& Value) override		{ reinterpret_cast<uint64&>(Value) = ReadValue<uint64>(); return *this; }
 	virtual FArchive& operator<<(FWeakObjectPtr& Value) override	{ reinterpret_cast<uint64&>(Value) = ReadValue<uint64>(); return *this; }
@@ -3951,9 +3936,9 @@ FORCENOINLINE void LoadArchive(FPropertyReader& Archive, TConstArrayView<FInstan
 
 class FStableNameBatchIds final : public FStableBatchIds
 {
-	TConstArrayView<FName> Names;
+	TConstArrayView<FSensitiveName> Names;
 public:
-	FStableNameBatchIds(FSchemaBatchId Batch, TConstArrayView<FName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
+	FStableNameBatchIds(FSchemaBatchId Batch, TConstArrayView<FSensitiveName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
 	using FStableBatchIds::AppendString;
 
 	virtual uint32				NumNames() const override							{ return static_cast<uint32>(Names.Num()); }
@@ -4059,11 +4044,11 @@ public:
 		FByteReader It(Data);
 
 		// Read FNames when using Stable Names
-		TConstArrayView<FName> Names;
+		TConstArrayView<FSensitiveName> Names;
 		if (Format == ESchemaFormat::StableNames)
 		{
 			verify(It.Grab<uint32>() == Magics[0]);
-			Names = GrabNumAndArray<FName>(It);
+			Names = GrabNumAndArray<FSensitiveName>(It);
 		}
 		
 		// Read and mount schemas

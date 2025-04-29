@@ -33,13 +33,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogPlainPropsUeCoreTests, Log, All);
 namespace PlainProps::UE::Test
 {
 
-static TIdIndexer<FName>		GNames;
-static FDebugIds				GDebug(GNames);
-static FDeclarations			GTypes(GDebug);
-static FSchemaBindings			GSchemas(GDebug);
-static FCustomBindingsBottom	GCustoms(GDebug);
-static FCustomBindingsOverlay	GDeltaCustoms(GCustoms);
-static FNumeralGenerator		GNumeralGenerator(GNames);
+static TIdIndexer<FSensitiveName>	GNames;
+static FDebugIds					GDebug(GNames);
+static FDeclarations				GTypes(GDebug);
+static FSchemaBindings				GSchemas(GDebug);
+static FCustomBindingsBottom		GCustoms(GDebug);
+static FCustomBindingsOverlay		GDeltaCustoms(GCustoms);
+static FNumeralGenerator			GNumeralGenerator(GNames);
 
 struct FRuntimeIds
 {
@@ -218,7 +218,7 @@ TArray64<uint8> FBatchSaver::Write(TArray<FStructId>* OutMemoryIds) const
 
 	// Filter out declared but unused names and ids
 	FWriter Writer(GNames, BindIds, Schemas, Format);
-	TArray<FName> UsedNames;
+	TArray<FSensitiveName> UsedNames;
 	UsedNames.Reserve(Writer.GetUsedNames().Num());
 	for (FNameId Name : Writer.GetUsedNames())
 	{
@@ -228,7 +228,7 @@ TArray64<uint8> FBatchSaver::Write(TArray<FStructId>* OutMemoryIds) const
 	// Write ids. Just copying in-memory FNames, a stable format might use SaveNameBatch().
 	TArray64<uint8> Out;
 	WriteInt(Out, Magics[0]);
-	WriteNumAndArray(Out, TArrayView<const FName, int32>(UsedNames));
+	WriteNumAndArray(Out, TArrayView<const FSensitiveName, int32>(UsedNames));
 
 	// Write schemas
 	WriteInt(Out, Magics[1]);
@@ -264,9 +264,9 @@ TArray64<uint8> FBatchSaver::Write(TArray<FStructId>* OutMemoryIds) const
 
 class FStableNameBatchIds final : public FStableBatchIds
 {
-	TConstArrayView<FName> Names;
+	TConstArrayView<FSensitiveName> Names;
 public:
-	FStableNameBatchIds(FSchemaBatchId Batch, TConstArrayView<FName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
+	FStableNameBatchIds(FSchemaBatchId Batch, TConstArrayView<FSensitiveName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
 	using FStableBatchIds::AppendString;
 
 	virtual uint32				NumNames() const override							{ return static_cast<uint32>(Names.Num()); }
@@ -362,7 +362,7 @@ public:
 		// Read ids
 		FByteReader It(Data);
 		CHECK(It.Grab<uint32>() == Magics[0]);
-		Names = GrabNumAndArray<FName>(It);
+		Names = GrabNumAndArray<FSensitiveName>(It);
 		CHECK(Names.IsEmpty() != InRuntimeIds.IsEmpty());
 		
 		// Read schemas
@@ -483,19 +483,19 @@ public:
 		++LoadIdx;
 	}
 
-	const FBatchIds&			GetBatchIds() { return *LoadBatchIds; }
+	const FBatchIds&				GetBatchIds() { return *LoadBatchIds; }
 
 private:
-	const FSchemaBatch*			SavedSchemas;
-	const FSchemaBatch*			TranslatedSchemas = nullptr;
-	TConstArrayView<FName>		Names;
-	FNameBinding				NameBinding;
-	TUniquePtr<FBatchIds>		LoadBatchIds;
-	FCustomBindingsOverlay		Customs;
-	FLoadBatchPtr				Plans;
-	TArray<FStructView>			Objects;
-	int32						LoadIdx = 0;
-	ESchemaFormat				Format;
+	const FSchemaBatch*				SavedSchemas;
+	const FSchemaBatch*				TranslatedSchemas = nullptr;
+	TConstArrayView<FSensitiveName>	Names;
+	FNameBinding					NameBinding;
+	TUniquePtr<FBatchIds>			LoadBatchIds;
+	FCustomBindingsOverlay			Customs;
+	FLoadBatchPtr					Plans;
+	TArray<FStructView>				Objects;
+	int32							LoadIdx = 0;
+	ESchemaFormat					Format;
 };
 
 static void Run(void (*Save)(FBatchSaver&), void (*Load)(FBatchLoader&), const FCustomBindings& Customs = GCustoms)
@@ -607,6 +607,30 @@ struct FNames
 	bool operator==(const FNames&) const = default;
 };
 PP_REFLECT_STRUCT(PlainProps::UE::Test, FNames, void, Name, Names);
+
+struct FSensitive
+{
+	int32 X;
+	int32 X_0;
+	int32 X_1;
+	int32 x;
+	int32 x_0;
+	int32 x_1;
+	bool operator==(const FSensitive&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::UE::Test, FSensitive, void, X, X_0, X_1, x, x_0, x_1);
+
+struct FSensitiveReversed
+{
+	int32 x_1;
+	int32 x_0;
+	int32 x;
+	int32 X_1;
+	int32 X_0;
+	int32 X;
+	bool operator==(const FSensitiveReversed&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::UE::Test, FSensitiveReversed, void, x_1, x_0, x, X_1, X_0, X);
 
 struct FStr
 {
@@ -1062,13 +1086,31 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 		Run([](FBatchSaver& Batch)
 			{
 				Batch.Save(FNames{ FName("A"), {FName("Y"), FName("A")} });
+				Batch.Save(FNames{ FName("B"), {FName("B_0"), FName("B_1")} });
 			}, 
 			[](FBatchLoader& Batch)
 			{
 				CHECK(Batch.Load<FNames>() == FNames{ FName("A"), {FName("Y"), FName("A")}});
+				CHECK(Batch.Load<FNames>() == FNames{ FName("B"), {FName("B_0"), FName("B_1")}});
 			});
 	}
 
+	SECTION("FSensitiveName")
+	{
+		TScopedDefaultStructBinding<FSensitive> Sensitive;
+		TScopedDefaultStructBinding<FSensitiveReversed> Sensitive2;
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FSensitive{1, 2, 3, 4, 5, 6});
+				Batch.Save(FSensitiveReversed{-1, -2, -3, -4, -5, -6});
+			}, 
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FSensitive>() == FSensitive{1, 2, 3, 4, 5, 6});
+				CHECK(Batch.Load<FSensitiveReversed>() == FSensitiveReversed{-1, -2, -3, -4, -5, -6});
+			});
+	}
+	
 	SECTION("FString")
 	{
 		TScopedDefaultStructBinding<FStr> Str;

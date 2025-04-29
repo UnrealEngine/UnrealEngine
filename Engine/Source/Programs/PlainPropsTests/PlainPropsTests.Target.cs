@@ -12,6 +12,11 @@ public class PlainPropsTestsTarget : TestTargetRules
 		bCompileWithPluginSupport = true;
 		bCompileAgainstCoreUObject = false;
 
+		// Build tests with different permuations of FName case preserving and number outlining
+		// BuildEnvironment = TargetBuildEnvironment.Unique;
+		// bFNameOutlineNumber = true;
+		// GlobalDefinitions.Add("WITH_CASE_PRESERVING_NAME=0");
+
 		bBuildWithEditorOnlyData = Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop)
 			&& (Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.Development);
 	}
