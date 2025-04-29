@@ -702,6 +702,9 @@ public:
 #if !UE_BUILD_SHIPPING
 	UE_API virtual void GetDebugText(TArray<FString>& Output) override;
 #endif
+
+	virtual bool HasEverUpdatedContent() const { return bHasEverUpdatedContent; }
+
 protected:
 	//Special version of these to wrap our calls to PersistentStats
 	UE_API void StartBundlePersistentStatTracking(TSharedRef<FContentRequest> ContentRequest, const FString& ExpectedAnalyticsID = FString(), bool bForceResetStatData = false);
@@ -799,6 +802,8 @@ protected:
 	//Not included in INSTALL_BUNDLE_ALLOW_ERROR_SIMULATION as we want to provide
 	//this functionality even on ship builds
 	bool bOverrideCommand_SkipPatchCheck = false;
+
+	bool bHasEverUpdatedContent = false;
 
 protected:
 	// Analytics

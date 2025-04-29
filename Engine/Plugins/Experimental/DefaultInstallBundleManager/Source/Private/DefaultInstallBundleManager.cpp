@@ -3463,6 +3463,12 @@ TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> FDefaultInstallBu
 				RequestSharedContext = MakeShared<InstallBundleUtil::FContentRequestSharedContext>();
 			}
 			NewRequest->RequestSharedContext = RequestSharedContext;
+
+			const EBundleState BundleState = GetBundleStatus(*BundleInfo);
+			if (BundleState == EBundleState::NeedsUpdate || BundleState == EBundleState::NotInstalled)
+			{
+				bHasEverUpdatedContent = true;
+			}
 		}
 
 		RetInfo.InfoFlags |= EInstallBundleRequestInfoFlags::EnqueuedBundles;

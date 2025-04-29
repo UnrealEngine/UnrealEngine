@@ -228,5 +228,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if !UE_BUILD_SHIPPING
 	virtual void GetDebugText(TArray<FString>& Output) {}
 #endif
+
+	virtual bool HasEverUpdatedContent() const { return true; }
 };
 
