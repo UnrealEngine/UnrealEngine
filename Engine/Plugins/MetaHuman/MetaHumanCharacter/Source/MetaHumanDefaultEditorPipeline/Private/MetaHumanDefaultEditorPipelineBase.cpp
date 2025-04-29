@@ -1433,7 +1433,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 		const bool bOverwriteTextures = true;
 		const bool bSave = false;
 		const bool bExportAll = false;
-		const bool bDisableCache = false; /// Change this to true to fix the memory bug 
+		const bool bDisableCache = true; // Disable the TG cache since we only need to run the TG instances once
+										 // Works around issues with memory allocated for the cache not getting released in the editor
 		UTG_AsyncExportTask* Task = UTG_AsyncExportTask::TG_AsyncExportTask(TextureGraphInstance, bOverwriteTextures, bSave, bExportAll, bDisableCache);
 		Task->ActivateBlocking(nullptr);
 		Task->MarkAsGarbage();
