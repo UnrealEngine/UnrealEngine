@@ -276,7 +276,7 @@ const CTypeBase* CSemanticProgram::InstantiateTaskType(const CTypeBase* TypeArgu
     const CFunctionType* InstTaskType = SemanticTypeUtils::Instantiate(TaskFunction->_Signature.GetFunctionType());
     // `task` does not make use of the negative part of the type argument.  Any
     // type at or above `TypeArgument` will do.
-    bool bConstrained = SemanticTypeUtils::Constrain(&GetOrCreateTypeType(&_anyType, TypeArgument, ERequiresCastable::No), &InstTaskType->GetParamsType());
+    bool bConstrained = SemanticTypeUtils::Constrain(&GetOrCreateTypeType(&_anyType, TypeArgument), &InstTaskType->GetParamsType());
     ULANG_ASSERTF(bConstrained, "Expected %s <= t for task(t)", TypeArgument->AsCode(ETypeSyntaxPrecedence::Comparison).AsCString());
     const CTypeType& ParamTypeType = InstTaskType->GetParamsType().GetNormalType().AsChecked<CTypeType>();
     const CFlowType* ParamNegativeFlowType = ParamTypeType.NegativeType()->AsFlowType();
@@ -408,15 +408,15 @@ COptionType& CSemanticProgram::GetOrCreateOptionType(const CTypeBase* ValueType)
     return *OptionType;
 }
 
-CTypeType& CSemanticProgram::GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType, const ERequiresCastable RequiresCastable)
+CTypeType& CSemanticProgram::GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType)
 {
     ULANG_ASSERTF(NegativeType, "Unexpected null value type for negative type");
     ULANG_ASSERTF(PositiveType, "Unexpected null value type for negative type");
 
-    CTypeType* TypeType = _TypeTypes.Find({NegativeType, PositiveType, RequiresCastable });
+    CTypeType* TypeType = _TypeTypes.Find({NegativeType, PositiveType});
     if (!TypeType)
     {
-        TURef<CTypeType> NewTypeType = TURef<CTypeType>::New(*this, NegativeType, PositiveType, RequiresCastable);
+        TURef<CTypeType> NewTypeType = TURef<CTypeType>::New(*this, NegativeType, PositiveType);
         TypeType = NewTypeType;
         _TypeTypes.Add(Move(NewTypeType));
     }
@@ -428,9 +428,18 @@ CTypeType& CSemanticProgram::GetOrCreateSubtypeType(const CTypeBase* NegativeTyp
     return GetOrCreateTypeType(&_falseType, NegativeType);
 }
 
-CTypeType& CSemanticProgram::GetOrCreateCastableSubtypeType(const CTypeBase* NegativeType)
+CCastableType& CSemanticProgram::GetOrCreateCastableType(const CTypeBase& SuperType)
 {
-    return GetOrCreateTypeType(&_falseType, NegativeType, ERequiresCastable::Yes);
+    ULANG_ASSERT(!SuperType.AsFlowType());
+    ULANG_ASSERT(!SuperType.GetNormalType().IsA<CCastableType>());
+    CCastableType* CastableType = _CastableTypes.Find({&SuperType});
+    if (!CastableType)
+    {
+        TURef<CCastableType> NewCastableType = TURef<CCastableType>::New(*this, SuperType);
+        CastableType = NewCastableType;
+        _CastableTypes.Add(Move(NewCastableType));
+    }
+    return *CastableType;
 }
 
 CTupleType& CSemanticProgram::GetOrCreateTupleType(CTupleType::ElementArray&& Elements)
@@ -579,14 +588,14 @@ CSemanticProgram::SExplicitTypeParam CSemanticProgram::CreateExplicitTypeParam(
     // parameters.
     TSRef<CTypeVariable> TypeVariable = Function->CreateTypeVariable(
         TypeName,
+        Type,
         Type);
-    TypeVariable->_NegativeType = Type;
 
     CTypeType& NegativeTypeVariableType = GetOrCreateTypeType(&_falseType, TypeVariable.Get());
     TSRef<CTypeVariable> NegativeTypeVariable = Function->CreateTypeVariable(
         NegativeTypeName,
+        &NegativeTypeVariableType,
         &NegativeTypeVariableType);
-    NegativeTypeVariable->_NegativeType = &NegativeTypeVariableType;
 
     CTypeType& DataDefinitionType = GetOrCreateTypeType(
         NegativeTypeVariable.Get(),
@@ -683,7 +692,7 @@ void CSemanticProgram::PopulateCoreAPI()
     _PersistenceCompatConstraintRoot->AddUsingScope(_VerseModule);
     _PersistenceSoftCompatConstraintRoot->AddUsingScope(_VerseModule);
 
-    _typeType = &GetOrCreateTypeType(&_falseType, &_anyType, ERequiresCastable::No);
+    _typeType = &GetOrCreateTypeType(&_falseType, &_anyType);
 
     _intType = &GetOrCreateConstrainedIntType(FIntOrNegativeInfinity::Infinity(), FIntOrPositiveInfinity::Infinity());
     _floatType = &GetOrCreateConstrainedFloatType(-INFINITY, NAN);
@@ -1115,8 +1124,8 @@ void CSemanticProgram::PopulateCoreAPI()
         TSRef<CFunction> NewFunction = VerseModuleBuiltInPart.CreateFunction(FunctionName);
         TSRef<CTypeVariable> Type = NewFunction->CreateTypeVariable(
             _Symbols->AddChecked("t"),
-            &GetOrCreateTypeType(&_falseType, &_comparableType, ERequiresCastable::No));
-        Type->_NegativeType = &GetOrCreateTypeType(&_falseType, &_comparableType, ERequiresCastable::No);
+            &GetOrCreateTypeType(&_falseType, &_comparableType),
+            &GetOrCreateTypeType(&_falseType, &_comparableType));
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({Type.Get(), &_comparableType}),
             *Type,
@@ -1243,8 +1252,8 @@ void CSemanticProgram::PopulateCoreAPI()
         _ArrayAddOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameAdd);
         TSRef<CTypeVariable> ElementType = _ArrayAddOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            _typeType,
             _typeType);
-        ElementType->_NegativeType = _typeType;
         CArrayType& ArrayType = GetOrCreateArrayType(ElementType.Get());
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&ArrayType, &ArrayType}),
@@ -1264,8 +1273,8 @@ void CSemanticProgram::PopulateCoreAPI()
         _ArrayAddAssignOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameAddRMW);
         TSRef<CTypeVariable> ElementType = _ArrayAddAssignOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            _typeType,
             _typeType);
-        ElementType->_NegativeType = _typeType;
         CArrayType& ArrayType = GetOrCreateArrayType(ElementType.Get());
         CReferenceType& ArrayReferenceType = GetOrCreateReferenceType(&ArrayType, &ArrayType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
@@ -1295,8 +1304,8 @@ void CSemanticProgram::PopulateCoreAPI()
         _ArrayCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> ElementType = _ArrayCallOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            _typeType,
             _typeType);
-        ElementType->_NegativeType = _typeType;
         CArrayType& ArrayType = GetOrCreateArrayType(ElementType.Get());
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&ArrayType, _intType}),
@@ -1316,8 +1325,8 @@ void CSemanticProgram::PopulateCoreAPI()
         _ArrayRefCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> ElementType = _ArrayRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            _typeType,
             _typeType);
-        ElementType->_NegativeType = _typeType;
         CArrayType& ArrayType = GetOrCreateArrayType(ElementType.Get());
         CReferenceType& ArrayReferenceType = GetOrCreateReferenceType(&ArrayType, &ArrayType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
@@ -1334,7 +1343,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _ArrayRefCallOp->AddAttributeClass(_intrinsicClass);
     }
 
-    CTypeType& ComparableSubtypeType = GetOrCreateTypeType(&_falseType, &_comparableType, ERequiresCastable::No);
+    CTypeType& ComparableSubtypeType = GetOrCreateTypeType(&_falseType, &_comparableType);
 
     //
     // Map generics
@@ -1343,12 +1352,12 @@ void CSemanticProgram::PopulateCoreAPI()
         _MapRefCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> KeyType = _MapRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            &ComparableSubtypeType,
             &ComparableSubtypeType);
-        KeyType->_NegativeType = &ComparableSubtypeType;
         TSRef<CTypeVariable> ValueType = _MapRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("u"),
+            _typeType,
             _typeType);
-        ValueType->_NegativeType = _typeType;
         CMapType& MapType = GetOrCreateMapType(KeyType.Get(), ValueType.Get());
         CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapType, &MapType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
@@ -1379,12 +1388,12 @@ void CSemanticProgram::PopulateCoreAPI()
         _MapConcatenateMaps = VerseModuleBuiltInPart.CreateFunction(_Symbols->AddChecked("ConcatenateMaps"));
         TSRef<CTypeVariable> KeyType = _MapConcatenateMaps->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            &ComparableSubtypeType,
             &ComparableSubtypeType);
-        KeyType->_NegativeType = &ComparableSubtypeType;
         TSRef<CTypeVariable> ValueType = _MapConcatenateMaps->CreateTypeVariable(
             _Symbols->AddChecked("u"),
+            _typeType,
             _typeType);
-        ValueType->_NegativeType = _typeType;
         CMapType& MapType = GetOrCreateMapType(KeyType.Get(), ValueType.Get());
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&MapType, &MapType}),
@@ -1407,12 +1416,12 @@ void CSemanticProgram::PopulateCoreAPI()
         _WeakMapCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> KeyType = _WeakMapCallOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            &ComparableSubtypeType,
             &ComparableSubtypeType);
-        KeyType->_NegativeType = &ComparableSubtypeType;
         TSRef<CTypeVariable> ValueType = _WeakMapCallOp->CreateTypeVariable(
             _Symbols->AddChecked("u"),
+            _typeType,
             _typeType);
-        ValueType->_NegativeType = _typeType;
         CMapType& MapType = GetOrCreateWeakMapType(*KeyType, *ValueType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&MapType, KeyType.Get()}),
@@ -1432,12 +1441,12 @@ void CSemanticProgram::PopulateCoreAPI()
         _WeakMapRefCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> KeyType = _WeakMapRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            &ComparableSubtypeType,
             &ComparableSubtypeType);
-        KeyType->_NegativeType = &ComparableSubtypeType;
         TSRef<CTypeVariable> ValueType = _WeakMapRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("u"),
+            _typeType,
             _typeType);
-        ValueType->_NegativeType = _typeType;
         CMapType& MapType = GetOrCreateWeakMapType(*KeyType, *ValueType);
         CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapType, &MapType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
@@ -1480,7 +1489,7 @@ void CSemanticProgram::PopulateCoreAPI()
 
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({ExplicitKeyType->GetType(), ExplicitValueType->GetType()}),
-            GetOrCreateTypeType(&MapType, &NegativeMapType, ERequiresCastable::No),
+            GetOrCreateTypeType(&MapType, &NegativeMapType),
             ConvergesEffectSet,
             {KeyType, NegativeKeyType, ValueType, NegativeValueType},
             true);
@@ -1501,8 +1510,8 @@ void CSemanticProgram::PopulateCoreAPI()
         _OptionQueryOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameQuery);
         TSRef<CTypeVariable> ValueType = _OptionQueryOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            _typeType,
             _typeType);
-        ValueType->_NegativeType = _typeType;
         COptionType& OptionType = GetOrCreateOptionType(ValueType.Get());
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             OptionType,
@@ -1522,12 +1531,12 @@ void CSemanticProgram::PopulateCoreAPI()
     // `FitsInPlayer`
     //
     {
-        const CTypeType& PersistableSubtypeType = GetOrCreateTypeType(&_falseType, &_persistableType, ERequiresCastable::No);
+        const CTypeType& PersistableSubtypeType = GetOrCreateTypeType(&_falseType, &_persistableType);
         _FitsInPlayerMap = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._FuncNameFitsInPlayerMap);
         TSRef<CTypeVariable> ValType = _FitsInPlayerMap->CreateTypeVariable(
             _Symbols->AddChecked("t"),
+            &PersistableSubtypeType,
             &PersistableSubtypeType);
-        ValType->_NegativeType = &PersistableSubtypeType;
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             *ValType,
             *ValType,

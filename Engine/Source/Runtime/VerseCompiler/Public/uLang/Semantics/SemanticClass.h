@@ -139,7 +139,7 @@ public:
     UE_API const CNominalType* FindExplicitlyCastableBase() const;
 
     /// Is this class castable either by having a castable attribute or inheriting one
-    bool IsExplicitlyCastable() const { return FindExplicitlyCastableBase() != nullptr; }
+    bool IsExplicitlyCastable() const override { return FindExplicitlyCastableBase() != nullptr; }
 
     /// Does this class hold a <final_super_base> attribute?
     UE_API bool HasFinalSuperBaseAttribute() const;
@@ -247,16 +247,6 @@ public:
     }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; };
-
-    virtual bool RequiresCastable() const override 
-    {
-        bool bRequiresCastable = false;
-        for (const STypeVariableSubstitution& Substitution : GetSubstitutions())
-        {
-            bRequiresCastable = bRequiresCastable || Substitution._TypeVariable->RequiresCastable();
-        }
-        return bRequiresCastable; 
-    }
 
 protected:
     UE_API virtual const CNormalType& CreateNormalType() const override;

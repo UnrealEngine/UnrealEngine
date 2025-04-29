@@ -2653,7 +2653,7 @@ public:
             else
             {
                 CFlowType& RemappedFlowType = _Program->CreateFlowType(FlowType->Polarity(), nullptr);
-                RemappedFlowTypes.Add(SFlowTypeMapping{ FlowType, &RemappedFlowType });
+                RemappedFlowTypes.Add(SFlowTypeMapping{FlowType, &RemappedFlowType});
                 RemappedFlowType.SetChild(RemapTypeFromCompatConstraintRoot(FlowType->GetChild(), RemappedFlowTypes));
                 for (const CFlowType* FlowEdgeType : FlowType->FlowEdges())
                 {
@@ -2740,6 +2740,14 @@ public:
             return RemappedNegativeType == TypeType.NegativeType() && RemappedPositiveType == TypeType.PositiveType()
                 ? &TypeType
                 : &_Program->GetOrCreateTypeType(RemappedNegativeType, RemappedPositiveType);
+        }
+        case ETypeKind::Castable:
+        {
+            const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
+            const CTypeBase* RemappedSuperType = RemapTypeFromCompatConstraintRoot(&CastableType.SuperType(), RemappedFlowTypes);
+            return RemappedSuperType == &CastableType.SuperType()
+                ? &CastableType
+                : &_Program->GetOrCreateCastableType(*RemappedSuperType);
         }
         case ETypeKind::Tuple:
         {
@@ -6908,10 +6916,35 @@ private:
         return GenerateUniqueName("__unnamed_parameter", Function);
     }
 
+    struct STypePair
+    {
+        const CTypeBase* Negative;
+        const CTypeBase* Positive;
+    };
+
+    STypePair CreateFlowTypes()
+    {
+        const CFlowType& NegativeFlowType = _Program->CreateNegativeFlowType();
+        const CFlowType& PositiveFlowType = _Program->CreatePositiveFlowType();
+        NegativeFlowType.AddFlowEdge(&PositiveFlowType);
+        PositiveFlowType.AddFlowEdge(&NegativeFlowType);
+        return {&NegativeFlowType, &PositiveFlowType};
+    }
+
+    STypePair CreateFlowTypeTypes()
+    {
+        STypePair First = CreateFlowTypes();
+        STypePair Second = CreateFlowTypes();
+        return {
+            &_Program->GetOrCreateTypeType(First.Positive, Second.Negative),
+            &_Program->GetOrCreateTypeType(First.Negative, Second.Positive)};
+    }
+
     TSPtr<CTypeVariable> CreateImplicitParamTypeVariable(CFunction* Function, CExprDefinition& ParamAst)
     {
-        // Note this is similar to `CreateExplicitParamDataDefinition`
+        auto [NegativeType, PositiveType] = CreateFlowTypeTypes();
 
+        // Note, the following is similar to `CreateExplicitParamDataDefinition`
         if (!ParamAst.Element())
         {
             // Unnamed
@@ -6919,7 +6952,10 @@ private:
             {
                 return nullptr;
             }
-            return Function->CreateTypeVariable(GenerateUnnamedParamName(*Function), nullptr);
+            return Function->CreateTypeVariable(
+                GenerateUnnamedParamName(*Function),
+                NegativeType,
+                PositiveType);
         }
 
         SDefinitionElementAnalysis ParamAnalysis = TryAnalyzeDefinitionLhs(ParamAst, /*bNameCanHaveAttributes=*/false);
@@ -6931,7 +6967,10 @@ private:
             {
                 return nullptr;
             }
-            return Function->CreateTypeVariable(GenerateUnnamedParamName(*Function), nullptr);
+            return Function->CreateTypeVariable(
+                GenerateUnnamedParamName(*Function),
+                NegativeType,
+                PositiveType);
         }
 
         const CExprIdentifierUnresolved* IdentifierAst = ParamAnalysis.IdentifierAst;
@@ -6969,7 +7008,10 @@ private:
         }
 
         ValidateDefinitionIdentifier(*ParamAnalysis.IdentifierAst, *Function);
-        TSRef<CTypeVariable> TypeVariable = Function->CreateTypeVariable(ParamAnalysis.IdentifierAst->_Symbol, nullptr);
+        TSRef<CTypeVariable> TypeVariable = Function->CreateTypeVariable(
+            ParamAnalysis.IdentifierAst->_Symbol,
+            NegativeType,
+            PositiveType);
         TypeVariable->SetAstNode(&ParamAst);
         RequireUnambiguousDefinition(*TypeVariable, "implicit parameter type variable");
 
@@ -7283,8 +7325,26 @@ private:
         ParamAst.SetResultType(PositiveParamType);
         if (const TSPtr<CTypeVariable>& TypeVariable = Params[ParamOffset].TypeVariable)
         {
-            TypeVariable->_NegativeType = NegativeParamType;
-            TypeVariable->SetType(PositiveParamType);
+            if (!Constrain(TypeVariable->GetPositiveType(), NegativeParamType))
+            {
+                AppendGlitch(
+                    ParamAst,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    CUTF8String(
+                        "Implicit type parameter use requires type %s, but is known to only be %s.",
+                        TypeVariable->GetPositiveType()->AsCode().AsCString(),
+                        NegativeParamType->AsCode().AsCString()));
+            }
+            else if (!Constrain(PositiveParamType, TypeVariable->GetNegativeType()))
+            {
+                AppendGlitch(
+                    ParamAst,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    CUTF8String(
+                        "Implicit type parameter use requires type %s, but is known to only be %s.",
+                        TypeVariable->GetNegativeType()->AsCode().AsCString(),
+                        PositiveParamType->AsCode().AsCString()));
+            }
         }
         ++ParamOffset;
     }
@@ -7448,11 +7508,11 @@ private:
                 // manually substituting in `F` (instead, doing such
                 // substitution in instantiation).  Note the reference to `t` in
                 // `type` is a negative use.
-                AssertConstrain(&_Program->GetOrCreateTypeType(&_Program->_anyType, &_Program->_falseType, ERequiresCastable::No), NegativeParamType);
+                AssertConstrain(&_Program->GetOrCreateTypeType(&_Program->_anyType, &_Program->_falseType), NegativeParamType);
                 AssertConstrain(PositiveParamType, _Program->_typeType);
 
                 const CTypeType& TypeVariableNegativeType = NegativeNormalType.AsChecked<CTypeType>();
-                const CTypeType& TypeVariableType = PositiveNormalType.AsChecked<CTypeType>();
+                const CTypeType& TypeVariablePositiveType = PositiveNormalType.AsChecked<CTypeType>();
 
                 // `t` is bounded below by `u`, above by the original upper
                 // bound.  However, this trips up the recursive type check.
@@ -7460,22 +7520,22 @@ private:
                 // constraint `u <= t`.
                 TSRef<CTypeVariable> TypeVariable = ParamsInfo._Function->CreateTypeVariable(
                     DataDefinition->GetName(),
-                    &TypeVariableType);
-                TypeVariable->_NegativeType = &TypeVariableNegativeType;
+                    &TypeVariableNegativeType,
+                    &TypeVariablePositiveType);
                 TypeVariable->SetAstNode(ParamAst.Get());
                 ParamsInfo._ImplicitParams.Add({ TypeVariable });
 
                 // `u` is bounded below by the original lower bound, above by `t`.
                 const CTypeType& NegativeTypeVariableNegativeType = _Program->GetOrCreateTypeType(
-                    TypeVariableType.NegativeType(),
+                    TypeVariablePositiveType.NegativeType(),
                     TypeVariable);
-                const CTypeType& NegativeTypeVariableType = _Program->GetOrCreateTypeType(
+                const CTypeType& NegativeTypeVariablePositiveType = _Program->GetOrCreateTypeType(
                     TypeVariableNegativeType.NegativeType(),
                     TypeVariable);
                 TSRef<CTypeVariable> NegativeTypeVariable = ParamsInfo._Function->CreateTypeVariable(
                     GenerateUnnamedParamName(*ParamsInfo._Function),
-                    &NegativeTypeVariableType);
-                NegativeTypeVariable->_NegativeType = &NegativeTypeVariableNegativeType;
+                    &NegativeTypeVariableNegativeType,
+                    &NegativeTypeVariablePositiveType);
                 NegativeTypeVariable->SetAstNode(ParamAst.Get());
                 ParamsInfo._ImplicitParams.Add({NegativeTypeVariable});
 
@@ -10805,7 +10865,7 @@ private:
 
             MaybeAppendAttributesNotAllowedError(Identifier);
 
-            const CTypeType& TypeType = _Program->GetOrCreateTypeType(Enumeration, Enumeration, ERequiresCastable::No);
+            const CTypeType& TypeType = _Program->GetOrCreateTypeType(Enumeration, Enumeration);
             return ReplaceMapping(Identifier, TSRef<CExprEnumerationType>::New(&TypeType, Move(Context), Move(Qualifier)));
         }
         case CDefinition::EKind::Enumerator:
@@ -10824,7 +10884,7 @@ private:
 
             MaybeAppendAttributesNotAllowedError(Identifier);
 
-            const CTypeType& TypeType = _Program->GetOrCreateTypeType(Interface->_NegativeInterface, Interface, ERequiresCastable::No);
+            const CTypeType& TypeType = _Program->GetOrCreateTypeType(Interface->_NegativeInterface, Interface);
             return ReplaceMapping(Identifier, TSRef<CExprInterfaceType>::New(&TypeType, Move(Context), Move(Qualifier)));
         }
         case CDefinition::EKind::Function:
@@ -11460,29 +11520,13 @@ private:
             // punch through reference for this analysis
 
             const CNormalType& ContextNormalType = ContextResultType->GetNormalType();
-            const CReferenceType* ContextReferenceType = ContextNormalType.AsNullable<CReferenceType>();
-            const CNormalType* ContextNormalValueType;
+            const CNormalType* ContextNormalValueType = &ContextNormalType;
+            const CReferenceType* ContextReferenceType = ContextNormalValueType->AsNullable<CReferenceType>();
             if (ContextReferenceType)
             {
                 ContextNormalValueType = &ContextReferenceType->PositiveValueType()->GetNormalType();
             }
-            else
-            {
-                ContextNormalValueType = &ContextNormalType;
-            }
-            // `GetNormalType` will return `CFlowType`'s child.  The result
-            // corresponds to a lower bound of a corresponding type variable.
-            // This is made to also be the upper bound via `AssertConstrain`.
-            // However, `CTypeVariable` needs to be explicitly handled here.
-            // Because `CTypeVariable` cannot be constrained, only the upper
-            // bound is queried.
-            if (const CTypeVariable* ContextTypeVariable = ContextNormalValueType->AsNullable<CTypeVariable>())
-            {
-                if (const CTypeType* ContextTypeType = ContextTypeVariable->GetType()->GetNormalType().AsNullable<CTypeType>())
-                {
-                    ContextNormalValueType = &ContextTypeType->PositiveType()->GetNormalType();
-                }
-            }
+            ContextNormalValueType = &SemanticTypeUtils::RemoveVariableAndCastable(*ContextNormalValueType);
 
             if (bIsExplicitlySuperQualified)
             {
@@ -12010,7 +12054,7 @@ private:
         ValidateNonAttributeType(ValueTypes._PositiveType, ValueExpr->GetMappedVstNode());
         const COptionType& NegativeOptionType = _Program->GetOrCreateOptionType(ValueTypes._NegativeType);
         const COptionType& PositiveOptionType = _Program->GetOrCreateOptionType(ValueTypes._PositiveType);
-        OptionTypeFormer._TypeType = &_Program->GetOrCreateTypeType(&NegativeOptionType, &PositiveOptionType, ERequiresCastable::No);
+        OptionTypeFormer._TypeType = &_Program->GetOrCreateTypeType(&NegativeOptionType, &PositiveOptionType);
 
         return nullptr;
     }
@@ -12029,7 +12073,7 @@ private:
         ValidateNonAttributeType(ElementTypes._PositiveType, ArrayTypeFormer.GetInnerTypeAst()->GetMappedVstNode());
         const CArrayType& NegativeArrayType = _Program->GetOrCreateArrayType(ElementTypes._NegativeType);
         const CArrayType& PositiveArrayType = _Program->GetOrCreateArrayType(ElementTypes._PositiveType);
-        ArrayTypeFormer._TypeType = &_Program->GetOrCreateTypeType(&NegativeArrayType, &PositiveArrayType, ERequiresCastable::No);
+        ArrayTypeFormer._TypeType = &_Program->GetOrCreateTypeType(&NegativeArrayType, &PositiveArrayType);
 
         return nullptr;
     }
@@ -12064,7 +12108,7 @@ private:
         ValidateNonAttributeType(ElementTypes._PositiveType, GeneratorAst.GetInnerTypeAst()->GetMappedVstNode());
         const CGeneratorType& NegativeGeneratorType = _Program->GetOrCreateGeneratorType(ElementTypes._NegativeType);
         const CGeneratorType& PositiveGeneratorType = _Program->GetOrCreateGeneratorType(ElementTypes._PositiveType);
-        GeneratorAst._TypeType = &_Program->GetOrCreateTypeType(&NegativeGeneratorType, &PositiveGeneratorType, ERequiresCastable::No);
+        GeneratorAst._TypeType = &_Program->GetOrCreateTypeType(&NegativeGeneratorType, &PositiveGeneratorType);
 
         return GeneratorAstRef;
     }
@@ -12163,7 +12207,7 @@ private:
         // Create the map type.
         const CMapType& NegativeMapType = _Program->GetOrCreateMapType(KeyTypes._NegativeType, ValueTypes._NegativeType);
         const CMapType& PositiveMapType = _Program->GetOrCreateMapType(KeyTypes._PositiveType, ValueTypes._PositiveType);
-        MapTypeFormer._TypeType = &_Program->GetOrCreateTypeType(&NegativeMapType, &PositiveMapType, ERequiresCastable::No);
+        MapTypeFormer._TypeType = &_Program->GetOrCreateTypeType(&NegativeMapType, &PositiveMapType);
 
         return nullptr;
     }
@@ -12233,7 +12277,7 @@ private:
 
         const CTupleType& NegativeTupleType = _Program->GetOrCreateTupleType(Move(NegativeTypes));
         const CTupleType& PositiveTupleType = _Program->GetOrCreateTupleType(Move(PositiveTypes));
-        TupleTypeExpr->_TypeType = &_Program->GetOrCreateTypeType(&NegativeTupleType, &PositiveTupleType, ERequiresCastable::No);
+        TupleTypeExpr->_TypeType = &_Program->GetOrCreateTypeType(&NegativeTupleType, &PositiveTupleType);
 
         // Replace Invocation with TupleType
         return TupleTypeExprPtr;
@@ -12268,7 +12312,7 @@ private:
             *DomainTypes._NegativeType,
             *RangeTypes._PositiveType,
             EffectSets::FunctionDefault);
-        Arrow._TypeType = &_Program->GetOrCreateTypeType(&NegativeFunctionType, &PositiveFunctionType, ERequiresCastable::No);
+        Arrow._TypeType = &_Program->GetOrCreateTypeType(&NegativeFunctionType, &PositiveFunctionType);
 
         return nullptr;
     }
@@ -12287,7 +12331,7 @@ private:
                 bool bValid = false;
                 if (const CTypeVariable* TypeVar = NormalType.AsNullable<CTypeVariable>())
                 {
-                    if (const CTypeBase* TypeVarType = TypeVar->GetType())
+                    if (const CTypeBase* TypeVarType = TypeVar->GetPositiveType())
                     {
                         const CTypeType& TypeType = TypeVarType->GetNormalType().AsChecked<CTypeType>();
                         bValid = ValidateCastableTypeIsClassOrInterface(TypeType.PositiveType()->GetNormalType());
@@ -12363,17 +12407,23 @@ private:
             }
         }
 
+        const CTypeBase* NegativeUpperBound = InnerTypes._NegativeType;
+        const CTypeBase* PositiveUpperBound = InnerTypes._PositiveType;
+        if (bCastableSubtype)
+        {
+            NegativeUpperBound = &_Program->GetOrCreateCastableType(*NegativeUpperBound);
+            PositiveUpperBound = &_Program->GetOrCreateCastableType(*PositiveUpperBound);
+        }
+
         const CTypeBase& NegativeSubtypeType = _Program->GetOrCreateTypeType(
             &_Program->_falseType,
-            InnerTypes._NegativeType, 
-            bCastableSubtype ? ERequiresCastable::Yes : ERequiresCastable::No);
+            NegativeUpperBound);
         const CTypeBase& PositiveSubtypeType = _Program->GetOrCreateTypeType(
             &_Program->_falseType,
-            InnerTypes._PositiveType,
-            bCastableSubtype ? ERequiresCastable::Yes : ERequiresCastable::No);
+            PositiveUpperBound);
 
         SubtypeAst._TypeType = &_Program->GetOrCreateTypeType(&NegativeSubtypeType, &PositiveSubtypeType);
-        SubtypeAst._bRequiresCastable = bCastableSubtype;
+        SubtypeAst._bCastableSubtype = bCastableSubtype;
 
         return SubtypeAstRef;
     }
@@ -12568,26 +12618,30 @@ private:
             // Unwrap CTypeVariables
             if (const CTypeVariable* ContextTypeVariable = PositiveType->GetNormalType().AsNullable<CTypeVariable>())
             {
-                if (const CTypeType* ContextTypeType = ContextTypeVariable->GetType()->GetNormalType().AsNullable<CTypeType>())
+                if (const CTypeType* ContextTypeType = ContextTypeVariable->GetPositiveType()->GetNormalType().AsNullable<CTypeType>())
                 {
                     PositiveType = ContextTypeType->PositiveType();
                 }
             }
 
-            const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
-            const CClass* PositiveNormalClassType = PositiveNormalType.AsNullable<CClass>();
-            const CInterface* PositiveNormalInterfaceType = PositiveNormalType.AsNullable<CInterface>();
-            if (PositiveNormalClassType || PositiveNormalInterfaceType)
+            const CNormalType* PositiveNormalType = &PositiveType->GetNormalType();
+            if (const CCastableType* PositiveCastableType = PositiveNormalType->AsNullable<CCastableType>())
             {
-                if (PositiveNormalClassType)
+                PositiveNormalType = &PositiveCastableType->SuperType().GetNormalType();
+            }
+            const CClass* PositiveClassType = PositiveNormalType->AsNullable<CClass>();
+            const CInterface* PositiveInterfaceType = PositiveNormalType->AsNullable<CInterface>();
+            if (PositiveClassType || PositiveInterfaceType)
+            {
+                if (PositiveClassType)
                 {
-                    AssertConstrain(PositiveType, PositiveNormalClassType->_NegativeClass);
-                    InvokeTypeNegativeType = PositiveNormalClassType->_NegativeClass;
+                    AssertConstrain(PositiveType, PositiveClassType->_NegativeClass);
+                    InvokeTypeNegativeType = PositiveClassType->_NegativeClass;
                 }
-                else if (PositiveNormalInterfaceType)
+                else if (PositiveInterfaceType)
                 {
-                    AssertConstrain(PositiveType, PositiveNormalInterfaceType->_NegativeInterface);
-                    InvokeTypeNegativeType = PositiveNormalInterfaceType->_NegativeInterface;
+                    AssertConstrain(PositiveType, PositiveInterfaceType->_NegativeInterface);
+                    InvokeTypeNegativeType = PositiveInterfaceType->_NegativeInterface;
                 }
 
                 // Check that the argument is a non-attribute class instance.
@@ -12605,10 +12659,10 @@ private:
                 }
 
                 // Check that the cast type is either an interface or a non-attribute-derived class.
-                if ((!PositiveNormalType.IsA<CClass>()
-                        || PositiveNormalType.AsChecked<CClass>().IsStruct()
-                        || SemanticTypeUtils::IsAttributeType(&PositiveNormalType))
-                    && !PositiveNormalType.IsA<CInterface>())
+                if ((!PositiveClassType
+                        || PositiveClassType->IsStruct()
+                        || SemanticTypeUtils::IsAttributeType(PositiveNormalType))
+                    && !PositiveInterfaceType)
                 {
                     AppendGlitch(
                         *Argument,
@@ -12616,10 +12670,7 @@ private:
                         CUTF8String("Cast target `%s` must be an interface or a class.", PositiveType->AsCode().AsCString()));
                 }
 
-                bool bIsParametric = PositiveNormalType.IsA<CClass>() ?
-                    PositiveNormalType.AsChecked<CClass>().IsParametric()
-                    : PositiveNormalType.AsChecked<CInterface>().IsParametric();
-
+                bool bIsParametric = PositiveClassType ? PositiveClassType->IsParametric() : PositiveInterfaceType->IsParametric();
                 if (bIsParametric)
                 {
                     AppendGlitch(
@@ -12629,7 +12680,7 @@ private:
                 }
 
             }
-            else if (PositiveNormalType.IsA<CIntType>())
+            else if (PositiveNormalType->IsA<CIntType>())
             {
                 if (!ArgNormalType.IsA<CIntType>())
                 {
@@ -12638,7 +12689,7 @@ private:
                         CUTF8String("Dynamic cast to `%s` takes an int as its parameter, instead got %s", NegativeType->AsCode().AsCString(), ArgType->AsCode().AsCString()));
                 }
             }
-            else if (PositiveNormalType.IsA<CFloatType>())
+            else if (PositiveNormalType->IsA<CFloatType>())
             {
                 if (!ArgNormalType.IsA<CFloatType>())
                 {
@@ -14517,7 +14568,7 @@ private:
                         MoveIfPossible(DefinitionAst.TakeValue()));
 
                     const CFunctionType& IterationPairType = GetOrCreatePairType(*IterationKeyType, *IterationValueType);
-                    ArrowAst._TypeType = &_Program->GetOrCreateTypeType(&IterationPairType, &IterationPairType, ERequiresCastable::No);
+                    ArrowAst._TypeType = &_Program->GetOrCreateTypeType(&IterationPairType, &IterationPairType);
                     PairDefinition->SetResultType(&IterationPairType);
 
                     return ReplaceMapping(DefinitionAst, Move(PairDefinition));
@@ -16668,7 +16719,6 @@ private:
                 {
                     DataDefAst->SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
                 }
-
                 const TSPtr<CExpressionBase>& TypeAst = DataDefAst->ValueDomain();
                 STypeTypes DataTypes = GetTypeTypes(*TypeAst);
                 const CTypeBase* NegativeDataType = DataTypes._NegativeType;
@@ -17272,6 +17322,13 @@ private:
             break;
         }
 
+        case ETypeKind::Castable:
+            if (!RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, &NormalType.AsChecked<CCastableType>().SuperType(), AstNode))
+            {
+                return false;
+            }
+            break;
+
         case ETypeKind::Tuple:
         {
             const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
@@ -17302,11 +17359,11 @@ private:
         case ETypeKind::Variable:
         {
             const CTypeVariable& TypeVariable = NormalType.AsChecked<CTypeVariable>();
-            if (!RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, TypeVariable._NegativeType, AstNode))
+            if (!RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, TypeVariable.GetNegativeType(), AstNode))
             {
                 return false;
             }
-            if (!RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, TypeVariable.GetType(), AstNode))
+            if (!RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, TypeVariable.GetPositiveType(), AstNode))
             {
                 return false;
             }
@@ -18498,117 +18555,6 @@ private:
                         TypeOrFunctorDomain.GetNormalType().IsA<COptionType>() ? " Did you mean `option`?" : ""));
             }
         }
-        else if (!ConstrainCastable(ExpressionType, &TypeOrFunctorDomain))
-        {
-            if (!SemanticTypeUtils::IsUnknownType(&TypeOrFunctorDomain)
-                && !SemanticTypeUtils::IsUnknownType(ExpressionType))
-            {
-                SCodePair CodePair = QualifyIfUnqualifiedAreEqual(&TypeOrFunctorDomain, ExpressionType);
-
-                AppendGlitch(
-                    FindMappedVstNode(*Expression),
-                    TypeError,
-                    CUTF8String("%s a value of type %s, but %s is a non-castable value of type %s.",
-                        TypeOrFunctorDescription,
-                        CodePair.Expected.AsCString(),
-                        ArgumentDescription,
-                        CodePair.Given.AsCString()));
-            }
-        }
-    }
-
-    // ConstrainCastable assumes that we've already passed Constrain and so the source and target types
-    //  are known to be compatible. This allows us to focus on the the castability constraint only.
-    bool ConstrainCastable(const CTypeBase* SourceType, const CTypeBase* TargetType)
-    {
-        const CNormalType& SourceNormalType = SourceType->GetNormalType();
-        const CNormalType& TargetNormalType = TargetType->GetNormalType();
-
-        if (const CTupleType* TargetTupleType = TargetNormalType.AsNullable<CTupleType>())
-        {
-            if (const CTupleType* SourceTupleType = SourceNormalType.AsNullable<CTupleType>())
-            {
-                bool Result = true;
-                const int32_t MaxIndex = CMath::Min(SourceTupleType->Num(), TargetTupleType->Num());
-                for (int Index = 0; Index < MaxIndex; ++Index)
-                {
-                    Result = Result && ConstrainCastable((*SourceTupleType)[Index], (*TargetTupleType)[Index]);
-                }
-                return Result;
-            }
-        }
-        else if (const CArrayType* TargetArrayType = TargetNormalType.AsNullable<CArrayType>())
-        {
-            if (const CArrayType* SourceArrayType = SourceNormalType.AsNullable<CArrayType>())
-            {
-                return ConstrainCastable(SourceArrayType->GetElementType(), TargetArrayType->GetElementType());
-            }
-            else if (const CTupleType* SourceTupleType = SourceNormalType.AsNullable<CTupleType>())
-            {
-                // passing a tuple into an array is allowed
-                bool Result = true;
-                const int32_t MaxIndex = SourceTupleType->Num();
-                for (int Index = 0; Index < MaxIndex; ++Index)
-                {
-                    Result = Result && ConstrainCastable((*SourceTupleType)[Index], TargetArrayType->GetElementType());
-                }
-
-                return Result;
-            }
-        }
-        else if (const COptionType* TargetOptionType = TargetNormalType.AsNullable<COptionType>())
-        {
-            if (const COptionType* SourceOptionType = SourceNormalType.AsNullable<COptionType>())
-            {
-                return ConstrainCastable(SourceOptionType->GetValueType(), TargetOptionType->GetValueType());
-            }
-        }
-        else if (const CTypeVariable* TargetTypeVariable = TargetNormalType.AsNullable<CTypeVariable>())
-        {
-            if (const CTypeVariable* SourceTypeVariable = SourceNormalType.AsNullable<CTypeVariable>())
-            {
-                return ConstrainCastable(SourceTypeVariable->GetType(), TargetTypeVariable->GetType());
-            }
-        }
-        else if (const CMapType* TargetMapType = TargetNormalType.AsNullable<CMapType>())
-        {
-            if (const CMapType* SourceMapType = SourceNormalType.AsNullable<CMapType>())
-            {
-                return ConstrainCastable(SourceMapType->GetKeyType(), TargetMapType->GetKeyType())
-                    && ConstrainCastable(SourceMapType->GetValueType(), TargetMapType->GetValueType());
-            }
-        }
-        else if (TargetType->RequiresCastable())
-        {
-            bool bIsExplicitlyCastable = SourceNormalType.RequiresCastable();
-            if (!bIsExplicitlyCastable)
-            {
-                if (const CTypeType* SourceTypeType = SourceNormalType.AsNullable<CTypeType>())
-                {
-                    if (const CClass* SourceClassType = SourceTypeType->PositiveType()->GetNormalType().AsNullable<CClass>())
-                    {
-                        bIsExplicitlyCastable = SourceClassType->IsExplicitlyCastable();
-                    }
-                    else if (const CInterface* SourceInterfaceType = SourceTypeType->PositiveType()->GetNormalType().AsNullable<CInterface>())
-                    {
-                        bIsExplicitlyCastable = SourceInterfaceType->IsExplicitlyCastable();
-                    }
-                }
-                else if (const CClass* SourceClassType = SourceNormalType.AsNullable<CClass>())
-                {
-                    bIsExplicitlyCastable = SourceClassType->IsExplicitlyCastable();
-                }
-                else if (const CInterface* SourceInterfaceType = SourceNormalType.AsNullable<CInterface>())
-                {
-                    bIsExplicitlyCastable = SourceInterfaceType->IsExplicitlyCastable();
-                }
-            }
-
-            return bIsExplicitlyCastable;
-        }
-
-        // Unhandled cases are not subject to castable contraints
-        return true;
     }
 
     // Applies a "type" to an expression as an infallible call: i.e. type(<expr>)
@@ -19059,6 +19005,16 @@ private:
                 Visited);
             break;
         }
+        case ETypeKind::Castable:
+        {
+            const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
+            FillTypeVariablePolaritiesImpl(
+                &CastableType.SuperType(),
+                Polarity,
+                TypeVariablePolarities,
+                Visited);
+            break;
+        }
         case ETypeKind::Interface:
         {
             const CInterface& Interface = NormalType.AsChecked<CInterface>();
@@ -19113,7 +19069,7 @@ private:
             const CTypeVariable& TypeVariable = NormalType.AsChecked<CTypeVariable>();
             TypeVariablePolarities.Add({&TypeVariable, Polarity});
             // Use the same type that instantiation uses (and not `GetType()`).
-            const CTypeBase* NegativeType = TypeVariable._NegativeType;
+            const CTypeBase* NegativeType = TypeVariable.GetNegativeType();
             if (!NegativeType)
             {
                 break;

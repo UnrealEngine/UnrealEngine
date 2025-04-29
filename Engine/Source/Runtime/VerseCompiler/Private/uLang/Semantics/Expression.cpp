@@ -1466,7 +1466,7 @@ CExprInterfaceDefinition::CExprInterfaceDefinition(CInterface& Interface, TArray
         ULANG_ASSERTF(_Interface.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
         _Interface.SetAstNode(this);
     }
-    SetResultType(&Interface.GetProgram().GetOrCreateTypeType(Interface._NegativeInterface, &Interface, ERequiresCastable::No));
+    SetResultType(&Interface.GetProgram().GetOrCreateTypeType(Interface._NegativeInterface, &Interface));
 }
 
 //---------------------------------------------------------------------------------------
@@ -1513,7 +1513,7 @@ CExprClassDefinition::CExprClassDefinition(CClass& Class, TArray<TSRef<CExpressi
         ULANG_ASSERTF(_Class._Definition->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
         _Class._Definition->SetAstNode(this);
     }
-    SetResultType(&Class.GetProgram().GetOrCreateTypeType(Class._NegativeClass, &Class, ERequiresCastable::No));
+    SetResultType(&Class.GetProgram().GetOrCreateTypeType(Class._NegativeClass, &Class));
 }
 
 //---------------------------------------------------------------------------------------

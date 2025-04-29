@@ -105,7 +105,7 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
         {
             return "type";
         }
-        const char* const KeywordString = RequiresCastable() ? "castable_subtype" : "subtype";
+        const char* const KeywordString = PositiveType.IsA<CCastableType>() ? "castable_subtype" : "subtype";
         return CUTF8String("%s(%s)", KeywordString, PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag).AsCString());
     }
     if (_PositiveType == &GetProgram()._anyType)
@@ -444,6 +444,7 @@ const CTypeBase* CFlowType::GetChild() const
 
 void CFlowType::SetChild(const CTypeBase* Child) const
 {
+    ULANG_ASSERT(!Child || !Child->AsFlowType())
     _Child = Child;
 }
 
@@ -466,20 +467,40 @@ void CFlowType::EmptyFlowEdges() const
 }
 
 namespace {
+    void Merge(const CFlowType& Dest, const CFlowType& Src, ETypePolarity);
+
     void MergeChild(const CFlowType& Dest, const CTypeBase* Src, ETypePolarity Polarity)
     {
         ULANG_ASSERTF(Dest.Polarity() == Polarity, "`Dest`'s polarity must match `Polarity`");
         const CTypeBase* DestChild = Dest.GetChild();
+        const CTypeBase* NewType;
         switch (Polarity)
         {
         case ETypePolarity::Negative:
-            Dest.SetChild(SemanticTypeUtils::Meet(DestChild, Src));
+            NewType = SemanticTypeUtils::Meet(DestChild, Src);
             break;
         case ETypePolarity::Positive:
-            Dest.SetChild(SemanticTypeUtils::Join(DestChild, Src));
+            NewType = SemanticTypeUtils::Join(DestChild, Src);
             break;
         default:
             ULANG_UNREACHABLE();
+        }
+        if (const CFlowType* NewSrc = NewType->AsFlowType())
+        {
+            Merge(Dest, *NewSrc, Polarity);
+        }
+        else
+        {
+            Dest.SetChild(NewType);
+        }
+    }
+
+    void MergeFlowEdges(const CFlowType& Dest, const CFlowType& Src)
+    {
+        for (const CFlowType* FlowType : Src.FlowEdges())
+        {
+            Dest.AddFlowEdge(FlowType);
+            FlowType->AddFlowEdge(&Dest);
         }
     }
 
@@ -487,12 +508,12 @@ namespace {
     {
         ULANG_ASSERTF(Dest.Polarity() == Polarity, "`Dest`'s polarity must match `Polarity`");
         ULANG_ASSERTF(Src.Polarity() == Polarity, "`Src`'s polarity must match `Polarity`");
-        MergeChild(Dest, Src.GetChild(), Polarity);
-        for (const CFlowType* FlowType : Src.FlowEdges())
+        if (&Dest == &Src)
         {
-            Dest.AddFlowEdge(FlowType);
-            FlowType->AddFlowEdge(&Dest);
+            return;
         }
+        MergeChild(Dest, Src.GetChild(), Polarity);
+        MergeFlowEdges(Dest, Src);
     }
 
     void MergeNegativeChild(const CFlowType& Dest, const CTypeBase* Src)
@@ -723,7 +744,29 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         const CTypeBase* InstPositiveType = Substitute(*PositiveType, Polarity, InstTypeVariables);
         return NegativeType == InstNegativeType && PositiveType == InstPositiveType
             ? &TypeType
-            : &Program.GetOrCreateTypeType(InstNegativeType, InstPositiveType, TypeType.GetRequiresCastableSetting());
+            : &Program.GetOrCreateTypeType(InstNegativeType, InstPositiveType);
+    }
+    case ETypeKind::Castable:
+    {
+        const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
+        const CTypeBase& SuperType = CastableType.SuperType();
+        const CTypeBase* InstSuperType = Substitute(SuperType, Polarity, InstTypeVariables);
+        if (&SuperType == InstSuperType)
+        {
+            return &CastableType;
+        }
+        const CFlowType* InstSuperFlowType = InstSuperType->AsFlowType();
+        if (!InstSuperFlowType)
+        {
+            return &Program.GetOrCreateCastableType(*InstSuperType);
+        }
+        if (InstSuperFlowType->GetChild()->GetNormalType().IsA<CCastableType>())
+        {
+            return InstSuperFlowType;
+        }
+        CFlowType& Result = Program.CreateFlowType(Polarity, Program.GetOrCreateCastableType(*InstSuperFlowType->GetChild()));
+        MergeFlowEdges(Result, *InstSuperFlowType);
+        return &Result;
     }
     case ETypeKind::Class:
         return &Program.CreateInstantiatedClass(
@@ -883,14 +926,15 @@ static TArray<STypeVariableSubstitution> FlowTypeVariableSubsitutions(const TArr
         auto PositiveFlowType = PositiveType->AsFlowType();
         ULANG_ASSERT(PositiveFlowType);
 
-        const CTypeType* NegativeTypeType = TypeVariable->_NegativeType->GetNormalType().AsNullable<CTypeType>();
+        const CTypeType* NegativeTypeType = TypeVariable->GetNegativeType()->GetNormalType().AsNullable<CTypeType>();
         if (!NegativeTypeType)
         {
             continue;
         }
 
+        const CTypeBase* NegativeChildType = NegativeTypeType->PositiveType();
         const CTypeBase* InstNegativeType = SemanticTypeUtils::Substitute(
-            *NegativeTypeType->PositiveType(),
+            *NegativeChildType,
             ETypePolarity::Negative,
             Result);
         if (const CFlowType* InstNegativeFlowType = InstNegativeType->AsFlowType())
@@ -903,8 +947,9 @@ static TArray<STypeVariableSubstitution> FlowTypeVariableSubsitutions(const TArr
             NegativeFlowType->SetChild(InstNegativeType);
         }
 
+        const CTypeBase* PositiveChildType = NegativeTypeType->NegativeType();
         const CTypeBase* InstPositiveType = SemanticTypeUtils::Substitute(
-            *NegativeTypeType->NegativeType(),
+            *PositiveChildType,
             ETypePolarity::Positive,
             Result);
         if (const CFlowType* InstPositiveFlowType = InstPositiveType->AsFlowType())
@@ -1129,6 +1174,16 @@ namespace {
             }
             return &TypeType.GetProgram().GetOrCreateTypeType(Result->_NegativeType, Result->_PositiveType);
         }
+        case ETypeKind::Castable:
+        {
+            const CCastableType& CastableType = Type.AsChecked<CCastableType>();
+            const CTypeBase* NewSuperType = uLang::Invoke(F, CastableType.SuperType());
+            if (!NewSuperType)
+            {
+                return nullptr;
+            }
+            return &CastableType.GetProgram().GetOrCreateCastableType(*NewSuperType);
+        }
         case ETypeKind::Tuple:
             return TransformTuple(Type.AsChecked<CTupleType>(), F);
         case ETypeKind::Function:
@@ -1237,7 +1292,7 @@ namespace {
             // with the same name and bound (and thus the same mangled name) do
             // not collide when generating `UStruct`s for tuples containing such
             // type variables.
-            if (const CTypeType* TypeType = TypeVariable->GetType()->GetNormalType().AsNullable<CTypeType>())
+            if (const CTypeType* TypeType = TypeVariable->GetPositiveType()->GetNormalType().AsNullable<CTypeType>())
             {
                 return &SemanticTypeUtils::Canonicalize(*TypeType->PositiveType());
             }
@@ -1246,6 +1301,10 @@ namespace {
         if (NormalType.GetKind() == ETypeKind::Comparable)
         {
             return &NormalType.GetProgram()._anyType;
+        }
+        if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
+        {
+            return &SemanticTypeUtils::Canonicalize(CastableType->SuperType());
         }
         if (const CClass* Class = NormalType.AsNullable<CClass>())
         {
@@ -1643,7 +1702,7 @@ namespace {
         for (const CInterface* Interface1 : SuperInterfaces1)
         {
             if (Visited.Contains(Interface1))
-    {
+            {
                 continue;
             }
             Visited.Insert(Interface1);
@@ -1666,15 +1725,15 @@ namespace {
                 return false;
             }
         }
-                    return true;
-                }
+        return true;
+    }
 
     template <typename TSuperInterfaces, typename TFunction>
     bool MatchAncestorInterfaces(const TSuperInterfaces& SuperInterfaces1, const CInterface& Interface2, TFunction F, bool& Matched)
     {
         TSet<const CInterface*> Visited;
         return MatchAncestorInterfaces(SuperInterfaces1, Interface2, F, Matched, Visited);
-            }
+    }
 
     template <typename TSuperInterfaces, typename TFunction>
     bool MatchAncestorInterfaces(const TSuperInterfaces& SuperInterfaces1, const CInterface& Interface2, TFunction F)
@@ -1871,6 +1930,52 @@ namespace {
         {
             return true;
         }
+        if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
+        {
+            if (const CDataDefinition* ExplicitParam = TypeVariable1->_ExplicitParam)
+            {
+                TypeVariable1 = ExplicitParam->_ImplicitParam;
+            }
+            const CTypeBase* Type2 = &NormalType2;
+            if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
+            {
+                if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
+                {
+                    Type2 = ExplicitParam->_ImplicitParam;
+                    if (TypeVariable1 == Type2)
+                    {
+                        return true;
+                    }
+                }
+            }
+            const CTypeType* TypeType1;
+            if (Type1Polarity == ETypePolarity::Negative)
+            {
+                TypeType1 = &TypeVariable1->GetNegativeType()->GetNormalType().AsChecked<CTypeType>();
+            }
+            else
+            {
+                TypeType1 = &TypeVariable1->GetPositiveType()->GetNormalType().AsChecked<CTypeType>();
+            }
+            return uLang::Invoke(F, TypeType1->PositiveType(), Type2);
+        }
+        if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
+        {
+            if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
+            {
+                TypeVariable2 = ExplicitParam->_ImplicitParam;
+            }
+            const CTypeType* TypeType2;
+            if (Type2Polarity == ETypePolarity::Negative)
+            {
+                TypeType2 = &TypeVariable2->GetPositiveType()->GetNormalType().AsChecked<CTypeType>();
+            }
+            else
+            {
+                TypeType2 = &TypeVariable2->GetNegativeType()->GetNormalType().AsChecked<CTypeType>();
+            }
+            return uLang::Invoke(F, &NormalType1, TypeType2->NegativeType());
+        }
         if (NormalType1.IsA<CUnknownType>())
         {
             return true;
@@ -1884,7 +1989,7 @@ namespace {
             return true;
         }
         // `void` in the negative position is equivalent to `any`
-        if (Type1Polarity == ETypePolarity::Negative && NormalType2.IsA<CVoidType>() && NormalType2.IsA<CAnyType>())
+        if (Type1Polarity == ETypePolarity::Negative && NormalType1.IsA<CVoidType>() && NormalType2.IsA<CAnyType>())
         {
             return true;
         }
@@ -1957,59 +2062,21 @@ namespace {
                 NormalType1.AsChecked<CClass>(),
                 NormalType2.AsChecked<CInterface>(), F);
         }
-        if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
+        if (auto CastableType1 = NormalType1.AsNullable<CCastableType>())
         {
-            if (const CDataDefinition* ExplicitParam = TypeVariable1->_ExplicitParam)
+            if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
             {
-                TypeVariable1 = ExplicitParam->_ImplicitParam;
+                return uLang::Invoke(F, &CastableType1->SuperType(), &CastableType2->SuperType());
             }
-            const CTypeBase* Type2 = &NormalType2;
-            if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
-            {
-                if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
-                {
-                    Type2 = ExplicitParam->_ImplicitParam;
-                    if (TypeVariable1 == Type2)
-                    {
-                        return true;
-                    }
-                }
-            }
-            const CTypeType* TypeType1;
-            if (Type1Polarity == ETypePolarity::Negative)
-            {
-                TypeType1 = TypeVariable1->_NegativeType->GetNormalType().AsNullable<CTypeType>();
-            }
-            else
-            {
-                TypeType1 = TypeVariable1->GetType()->GetNormalType().AsNullable<CTypeType>();
-            }
-            if (!TypeType1)
-            {
-                return false;
-            }
-            return uLang::Invoke(F, TypeType1->PositiveType(), Type2);
+            return uLang::Invoke(F, &CastableType1->SuperType(), &NormalType2);
         }
-        if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
+        if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
         {
-            if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
-            {
-                TypeVariable2 = ExplicitParam->_ImplicitParam;
-            }
-            const CTypeType* TypeType2;
-            if (Type2Polarity == ETypePolarity::Negative)
-            {
-                TypeType2 = TypeVariable2->GetType()->GetNormalType().AsNullable<CTypeType>();
-            }
-            else
-            {
-                TypeType2 = TypeVariable2->_NegativeType->GetNormalType().AsNullable<CTypeType>();
-            }
-            if (!TypeType2)
+            if (!NormalType1.IsExplicitlyCastable())
             {
                 return false;
             }
-            return uLang::Invoke(F, &NormalType1, TypeType2->NegativeType());
+            return uLang::Invoke(F, &NormalType1, &CastableType2->SuperType());
         }
         const ETypeKind Kind = NormalType1.GetKind();
         if (Kind != NormalType2.GetKind())
@@ -2183,6 +2250,7 @@ namespace {
         case ETypeKind::Any:
         case ETypeKind::Comparable:
         case ETypeKind::Persistable:
+        case ETypeKind::Castable:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Char8:
@@ -2809,7 +2877,7 @@ const CTypeBase* JoinTypeVariable(const CTypeVariable* Type1, const CTypeBase* T
     {
         Type1 = ExplicitParam->_ImplicitParam;
     }
-    const CTypeType* PositiveTypeType1 = Type1->GetType()->GetNormalType().AsNullable<CTypeType>();
+    const CTypeType* PositiveTypeType1 = Type1->GetPositiveType()->GetNormalType().AsNullable<CTypeType>();
     if (!PositiveTypeType1)
     {
         PositiveTypeType1 = Type1->GetProgram()._typeType;
@@ -2827,7 +2895,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         Type1->AsCode().AsCString(),
         Type2->AsCode().AsCString());
     CSemanticProgram& Program = Type1->GetProgram();
-    
+
     if (const CFlowType* FlowType1 = Type1->AsFlowType())
     {
         const ETypePolarity Polarity = FlowType1->Polarity();
@@ -2946,6 +3014,36 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     }
     else if (const CIntType* IntType1 = NormalType1.AsNullable<CIntType>()) { return &JoinInt(Program, *IntType1, NormalType2); }
     else if (const CIntType* IntType2 = NormalType2.AsNullable<CIntType>()) { return &JoinInt(Program, *IntType2, NormalType1); }
+    else if (auto CastableType1 = NormalType1.AsNullable<CCastableType>())
+    {
+        if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
+        {
+            return &Program.GetOrCreateCastableType(*Join(&CastableType1->SuperType(), &CastableType2->SuperType()));
+        }
+        const CTypeBase* JoinType = Join(&CastableType1->SuperType(), &NormalType2);
+        if (JoinType->GetNormalType().IsExplicitlyCastable())
+        {
+            return JoinType;
+        }
+        if (!NormalType2.IsExplicitlyCastable())
+        {
+            return JoinType;
+        }
+        return &Program.GetOrCreateCastableType(*JoinType);
+    }
+    else if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
+    {
+        const CTypeBase* JoinType = Join(&NormalType1, &CastableType2->SuperType());
+        if (JoinType->GetNormalType().IsExplicitlyCastable())
+        {
+            return JoinType;
+        }
+        if (!NormalType1.IsExplicitlyCastable())
+        {
+            return JoinType;
+        }
+        return &Program.GetOrCreateCastableType(*JoinType);
+    }
     else if (NormalType1.GetKind() != NormalType2.GetKind())
     {
         if (NormalType1.GetComparability() != EComparability::Incomparable && NormalType2.GetComparability() != EComparability::Incomparable)
@@ -3010,9 +3108,9 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         {
             const CTypeType& TypeType1 = NormalType1.AsChecked<CTypeType>();
             const CTypeType& TypeType2 = NormalType2.AsChecked<CTypeType>();
-            const CTypeBase* MeetNegativeType = Meet(TypeType1.NegativeType(), TypeType2.NegativeType());
-            const CTypeBase* JoinPositiveType = Join(TypeType1.PositiveType(), TypeType2.PositiveType());
-            return &Program.GetOrCreateTypeType(MeetNegativeType, JoinPositiveType);
+            const CTypeBase* NegativeType = Meet(TypeType1.NegativeType(), TypeType2.NegativeType());
+            const CTypeBase* PositiveType = Join(TypeType1.PositiveType(), TypeType2.PositiveType());
+            return &Program.GetOrCreateTypeType(NegativeType, PositiveType);
         }
         case ETypeKind::Interface:
         {
@@ -3102,6 +3200,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         case ETypeKind::Any:
         case ETypeKind::Comparable:
         case ETypeKind::Persistable:
+        case ETypeKind::Castable:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Char8:
@@ -3280,7 +3379,7 @@ const CTypeBase* MeetTypeVariable(const CTypeVariable* Type1, const CTypeBase* T
     {
         Type1 = ExplicitParam->_ImplicitParam;
     }
-    const CTypeType* PositiveTypeType1 = Type1->GetType()->GetNormalType().AsNullable<CTypeType>();
+    const CTypeType* PositiveTypeType1 = Type1->GetPositiveType()->GetNormalType().AsNullable<CTypeType>();
     if (!PositiveTypeType1)
     {
         PositiveTypeType1 = Type1->GetProgram()._typeType;
@@ -3334,6 +3433,28 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     else if (NormalType2.IsA<CComparableType>() && NormalType1.GetComparability() != EComparability::Incomparable) { return Type1; }
     else if (NormalType1.IsA<CPersistableType>() && NormalType2.IsPersistable()) { return Type2; }
     else if (NormalType2.IsA<CPersistableType>() && NormalType1.IsPersistable()) { return Type1; }
+    else if (auto CastableType1 = NormalType1.AsNullable<CCastableType>())
+    {
+        if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
+        {
+            return &Program.GetOrCreateCastableType(*Meet(&CastableType1->SuperType(), &CastableType2->SuperType()));
+        }
+        const CTypeBase* MeetType = Meet(&CastableType1->SuperType(), &NormalType2);
+        if (MeetType->GetNormalType().IsExplicitlyCastable())
+        {
+            return MeetType;
+        }
+        return &Program.GetOrCreateCastableType(*MeetType);
+    }
+    else if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
+    {
+        const CTypeBase* MeetType = Meet(&NormalType1, &CastableType2->SuperType());
+        if (MeetType->GetNormalType().IsExplicitlyCastable())
+        {
+            return MeetType;
+        }
+        return &Program.GetOrCreateCastableType(*MeetType);
+    }
     // If either type is any, the result is the other type.
     else if (NormalType1.IsA<CAnyType>()) { return Type2; }
     else if (NormalType2.IsA<CAnyType>()) { return Type1; }
@@ -3490,9 +3611,9 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         {
             const CTypeType& TypeType1 = NormalType1.AsChecked<CTypeType>();
             const CTypeType& TypeType2 = NormalType2.AsChecked<CTypeType>();
-            const CTypeBase* JoinNegativeType = Join(TypeType1.NegativeType(), TypeType2.NegativeType());
-            const CTypeBase* MeetPositiveType = Meet(TypeType1.PositiveType(), TypeType2.PositiveType());
-            return &Program.GetOrCreateTypeType(JoinNegativeType, MeetPositiveType);
+            const CTypeBase* NegativeType = Join(TypeType1.NegativeType(), TypeType2.NegativeType());
+            const CTypeBase* PositiveType = Meet(TypeType1.PositiveType(), TypeType2.PositiveType());
+            return &Program.GetOrCreateTypeType(NegativeType, PositiveType);
         }
         case ETypeKind::Array:
         {
@@ -3574,6 +3695,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         case ETypeKind::Any:
         case ETypeKind::Comparable:
         case ETypeKind::Persistable:
+        case ETypeKind::Castable:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Char8:
@@ -4218,7 +4340,7 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
         {
             return;
         }
-        VisitAllDefinitions(TypeVariable.GetType(), Functor);
+        VisitAllDefinitions(TypeVariable.GetPositiveType(), Functor);
         return;
     }
 
@@ -4282,6 +4404,10 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
         }
         return;
     }
+
+    case ETypeKind::Castable:
+        VisitAllDefinitions(&NormalType.AsChecked<CCastableType>().SuperType(), Functor);
+        return;
 
     case ETypeKind::Tuple:
     {
@@ -4401,6 +4527,10 @@ void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<v
         F(NormalType.AsChecked<COptionType>().GetValueType());
         return;
 
+    case ETypeKind::Castable:
+        F(&NormalType.AsChecked<CCastableType>().SuperType());
+        return;
+
     case ETypeKind::Tuple:
     {
         const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
@@ -4478,16 +4608,14 @@ bool SemanticTypeUtils::IsMessageType(const CNormalType& NormalType)
 
 SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CTypeBase* Type, const CAstPackage* ContextPackage)
 {
-    using namespace uLang;
+    const CNormalType& NormalType = Type->GetNormalType();
 
     // SOL-7338 - We can't support @editable for castable_subtypes until we can enforce the castability
     // constraint in either the UnrealEd chooser or the content cooker.
-    if (Type->RequiresCastable())
+    if (const CTypeType* TypeType = NormalType.AsNullable<CTypeType>(); TypeType && TypeType->PositiveType()->GetNormalType().IsA<CCastableType>())
     {
         return EIsEditable::CastableTypesNotEditable;
     }
-
-    const CNormalType& NormalType = Type->GetNormalType();
     if (NormalType.GetKind() == Cases<
         ETypeKind::Logic,
         //		ETypeKind::Char8,   Not supported since it would show up as unsigned 8-bit integer
@@ -4550,7 +4678,7 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
     }
     else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
-        return IsEditableType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType(), ContextPackage);
+        return IsEditableType(TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>().PositiveType(), ContextPackage);
     }
     else if (const CTupleType* Tuple = NormalType.AsNullable<CTupleType>())
     {
@@ -4591,7 +4719,7 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
     }
     else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
-        return IsEditableClassType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType());
+        return IsEditableClassType(TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>().PositiveType());
     }
 
     return EIsEditable::NotEditableType;
@@ -4625,6 +4753,41 @@ const CTypeBase* SemanticTypeUtils::RemoveReference(const CTypeBase* Type, EType
             ? RefType->NegativeValueType() : RefType->PositiveValueType();
     }
     return Type;
+}
+
+const CNormalType& SemanticTypeUtils::RemoveVariableAndCastable(const CNormalType& Type)
+{
+    bool bCastable = false;
+    return RemoveVariableAndCastable(Type, bCastable);
+}
+
+const CNormalType& SemanticTypeUtils::RemoveVariableAndCastable(const CNormalType& Type, bool& bCastable)
+{
+    const CNormalType* I = &Type;
+    TSet<const CTypeVariable*> VisitedTypeVariables;
+    for (;;)
+    {
+        if (const CTypeVariable* TypeVariable = I->AsNullable<CTypeVariable>())
+        {
+            if (VisitedTypeVariables.Contains(TypeVariable))
+            {
+                return Type.GetProgram()._anyType;
+            }
+            VisitedTypeVariables.Insert(TypeVariable);
+            const CTypeType& TypeType = TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>();
+            I = &TypeType.PositiveType()->GetNormalType();
+        }
+        else if (const CCastableType* CastableType = I->AsNullable<CCastableType>())
+        {
+            I = &CastableType->SuperType().GetNormalType();
+            bCastable = true;
+        }
+        else
+        {
+            break;
+        }
+    }
+    return *I;
 }
 
 CClassDefinition* SemanticTypeUtils::EnclosingClassOfDataDefinition(const CDataDefinition* Def)

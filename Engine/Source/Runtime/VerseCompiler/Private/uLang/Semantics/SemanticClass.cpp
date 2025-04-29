@@ -65,7 +65,7 @@ CClass::CClass(CClass* PositiveClass)
 
 const CTypeType* CClass::GetTypeType() const
 {
-    return &GetProgram().GetOrCreateTypeType(this->_NegativeClass, this, ERequiresCastable::No);
+    return &GetProgram().GetOrCreateTypeType(this->_NegativeClass, this);
 }
 
 bool CClass::IsAbstract() const

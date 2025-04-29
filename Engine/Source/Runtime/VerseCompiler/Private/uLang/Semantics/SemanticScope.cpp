@@ -354,9 +354,9 @@ TSRef<CTypeAlias> CScope::CreateTypeAlias(const CSymbol Name)
     return NewTypeAlias;
 }
 
-TSRef<CTypeVariable> CScope::CreateTypeVariable(const CSymbol Name, const CTypeBase* Type)
+TSRef<CTypeVariable> CScope::CreateTypeVariable(const CSymbol Name, const CTypeBase* NegativeType, const CTypeBase* PositiveType)
 {
-    TSRef<CTypeVariable> NewTypeVariable = TSRef<CTypeVariable>::New(Name, Type, *this);
+    TSRef<CTypeVariable> NewTypeVariable = TSRef<CTypeVariable>::New(Name, NegativeType, PositiveType, *this);
     GetLogicalScope()._Definitions.Add(NewTypeVariable);
     return NewTypeVariable;
 }

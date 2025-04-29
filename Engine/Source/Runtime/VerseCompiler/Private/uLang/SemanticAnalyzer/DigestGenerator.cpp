@@ -795,7 +795,10 @@ private:
             {
                 continue;
             }
-            TypeVariableDefinition.Add(TSRef<TypeSpec>::New(NullWhence(), GenerateDefinitionIdentifier(*TypeVariable->Definition()), GenerateForType(TypeVariable->GetType())));
+            TypeVariableDefinition.Add(TSRef<TypeSpec>::New(
+                NullWhence(),
+                GenerateDefinitionIdentifier(*TypeVariable->Definition()),
+                GenerateForType(TypeVariable->GetPositiveType())));
         }
         return AsClause(TypeVariableDefinition.IsEmpty()?
             Move(Parameter) :
@@ -841,7 +844,7 @@ private:
             if (const CTypeVariable* ImplicitParam = ParamDefinition->_ImplicitParam)
             {
                 IdentifierNode = GenerateDefinitionIdentifier(*ImplicitParam, bNeverQualify);
-                Type = ImplicitParam->GetType();
+                Type = ImplicitParam->GetPositiveType();
             }
             else
             {
@@ -963,9 +966,9 @@ private:
                 Clause::EForm::NoSemicolonOrNewline));
     }
 
-    TSRef<Verse::Vst::Node> GenerateForSubtypeType(const CTypeBase* NegativeType, bool bRequiresCastable) const
+    TSRef<Verse::Vst::Node> GenerateForSubtypeType(const CTypeBase* NegativeType, bool bCastableSubtype) const
     {
-        return GenerateForIntrinsicTypeInvocation(bRequiresCastable ? "castable_subtype" : "subtype", NegativeType);
+        return GenerateForIntrinsicTypeInvocation(bCastableSubtype ? "castable_subtype" : "subtype", NegativeType);
     }
 
     TSRef<Verse::Vst::Node> GenerateForSupertypeType(const CTypeBase* PositiveType) const
@@ -1086,7 +1089,14 @@ private:
                 {
                     return GenerateUseOfIntrinsic("type");
                 }
-                return GenerateForSubtypeType(TypeType.PositiveType(), TypeType.RequiresCastable());
+                const CTypeBase* SuperType = &PositiveType;
+                bool bCastableSubtype = false;
+                if (const CCastableType* CastablePositiveType = PositiveType.AsNullable<CCastableType>())
+                {
+                    SuperType = &CastablePositiveType->SuperType();
+                    bCastableSubtype = true;
+                }
+                return GenerateForSubtypeType(SuperType, bCastableSubtype);
             }
             if (PositiveType.IsA<CAnyType>())
             {
@@ -1154,6 +1164,7 @@ private:
         case ETypeKind::Reference:
         case ETypeKind::Named:
         case ETypeKind::Persistable:
+        case ETypeKind::Castable:
         default:
             ULANG_ERRORF("Digest generation for %s '%s' is unimplemented.", TypeKindAsCString(Type.GetKind()), Type.AsCode().AsCString());
         };

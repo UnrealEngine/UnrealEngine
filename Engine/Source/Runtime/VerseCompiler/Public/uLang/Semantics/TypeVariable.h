@@ -44,22 +44,23 @@ public:
     // `_ExplicitParam->_ImplicitParam` can be used to access `Z`.
     const CTypeVariable* _NegativeTypeVariable = nullptr;
 
-    const CTypeBase* _NegativeType = nullptr;
+    CTypeVariable(const CSymbol& Name, const CTypeBase* NegativeType, const CTypeBase* PositiveType, CScope& EnclosingScope)
+        : CDefinition{StaticDefinitionKind, EnclosingScope, Name}
+        , CNominalType{StaticTypeKind, EnclosingScope.GetProgram()}
+        , _NegativeType{NegativeType}
+        , _PositiveType{PositiveType}
+    {
+    }
 
-    CTypeVariable(const CSymbol& Name, const CTypeBase* Type, CScope& EnclosingScope)
-        : CDefinition(StaticDefinitionKind, EnclosingScope, Name)
-        , CNominalType(StaticTypeKind, EnclosingScope.GetProgram())
-        , _Type(Type)
-    {}
+    const CTypeBase* GetNegativeType() const { return _NegativeType; }
+    void SetNegativeType(const CTypeBase* NegativeType) { _NegativeType = NegativeType; }
 
-    const CTypeBase* GetType() const { return _Type; }
-    void SetType(const CTypeBase* Type) { _Type = Type; }
-
-    virtual bool RequiresCastable() const override { return _Type->RequiresCastable(); }
+    const CTypeBase* GetPositiveType() const { return _PositiveType; }
+    void SetPositiveType(const CTypeBase* PositiveType) { _PositiveType = PositiveType; }
 
     virtual EComparability GetComparability() const override
     {
-        const CTypeType* TypeType = GetType() ? GetType()->GetNormalType().AsNullable<CTypeType>() : nullptr;
+        const CTypeType* TypeType = GetPositiveType() ? GetPositiveType()->GetNormalType().AsNullable<CTypeType>() : nullptr;
         return TypeType ? TypeType->PositiveType()->GetNormalType().GetComparability() : EComparability::Incomparable;
     }
 
@@ -82,7 +83,28 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return false; }
 
+    virtual bool IsPersistable() const override { return false; }
+
+    virtual bool IsExplicitlyCastable() const
+    {
+        if (!_PositiveType)
+        {
+            return false;
+        }
+        const CTypeType* TypeType = _PositiveType->GetNormalType().AsNullable<CTypeType>();
+        if (!TypeType)
+        {
+            return false;
+        }
+        if (TypeType->IsCastableSubtype())
+        {
+            return true;
+        }
+        return false;
+    }
+
 private:
-    const CTypeBase* _Type = nullptr;
+    const CTypeBase* _NegativeType = nullptr;
+    const CTypeBase* _PositiveType = nullptr;
 };
 }

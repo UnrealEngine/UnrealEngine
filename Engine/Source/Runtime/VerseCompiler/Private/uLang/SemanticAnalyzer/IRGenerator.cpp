@@ -1935,7 +1935,7 @@ private:
     {
         TSRef<CExprSubtype> IrNode = NewIrNode<CExprSubtype>(GenNode(*AstNode.GetInnerTypeAst()));
         IrNode->_TypeType = AstNode._TypeType;
-        IrNode->_bRequiresCastable = AstNode._bRequiresCastable;
+        IrNode->_bCastableSubtype = AstNode._bCastableSubtype;
         return IrNode;
     }
 

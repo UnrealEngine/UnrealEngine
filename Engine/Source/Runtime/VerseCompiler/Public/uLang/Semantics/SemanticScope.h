@@ -155,7 +155,7 @@ public:
     UE_API TSRef<CDataDefinition> CreateDataDefinition(const CSymbol VarName, const CTypeBase* Type);
     virtual void CreateNegativeDataDefinition(const CDataDefinition& PositiveDataDefinition) const {}
     UE_API TSRef<CTypeAlias> CreateTypeAlias(const CSymbol Name);
-    UE_API TSRef<CTypeVariable> CreateTypeVariable(const CSymbol Name, const CTypeBase* Type);
+    UE_API TSRef<CTypeVariable> CreateTypeVariable(const CSymbol Name, const CTypeBase* NegativeType, const CTypeBase* PositiveType);
     UE_API TSRef<CModuleAlias> CreateModuleAlias(const CSymbol Name);
     UE_API TSRef<CScopedAccessLevelDefinition> CreateAccessLevelDefinition(TOptional<CSymbol> ClassName);
 

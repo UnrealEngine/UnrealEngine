@@ -28,6 +28,10 @@ public:
 
     virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence /*OuterPrecedence*/, TArray<const CFlowType*>& /*VisitedFlowTypes*/, bool bLinkable, ETypeStringFlag Flag) const override { return "$unknown"; }
 
+    virtual bool IsPersistable() const override { return true; }
+
+    virtual bool IsExplicitlyCastable() const override { return true; }
+
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
     /// The name of the unknown type.

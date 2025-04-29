@@ -115,6 +115,8 @@ public:
 
     // CTypeBase interface.
     UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    virtual bool IsPersistable() const override { return false; }
+    virtual bool IsExplicitlyCastable() const override { return false; }
     virtual bool CanBeCustomAccessorDataType() const override { return false; };
 
     // CNominalType interface.
@@ -292,7 +294,7 @@ public:
     CChar32Type         _char32Type        {*this};
     CPathType           _pathType          {*this};
     CRangeType          _rangeType         {*this};
-    CTupleType _EmptyTupleType{ *this, {}, 0 };
+    CTupleType          _EmptyTupleType    {*this, {}, 0};
 
     // Non-globalTypes that have an alias
     const CTypeType* _typeType{nullptr};
@@ -533,20 +535,29 @@ public:
     UE_API CSnippet* FindSnippet(const CUTF8StringView& NameStr) const;
 
     UE_API CArrayType& GetOrCreateArrayType(const CTypeBase* ElementType);
+    
     UE_API CGeneratorType& GetOrCreateGeneratorType(const CTypeBase* ElementType);
+    
     UE_API CMapType& GetOrCreateMapType(const CTypeBase* KeyType, const CTypeBase* ValueType);
     UE_API CMapType& GetOrCreateWeakMapType(const CTypeBase& KeyType, const CTypeBase& ValueType);
     UE_API CMapType& GetOrCreateMapType(const CTypeBase& KeyType, const CTypeBase& ValueType, bool bWeak);
+    
     UE_API CPointerType& GetOrCreatePointerType(const CTypeBase* NegativeValueType, const CTypeBase* PositiveValueType);
+    
     UE_API CReferenceType& GetOrCreateReferenceType(const CTypeBase* NegativeValueType, const CTypeBase* PositiveValueType);
+    
     UE_API COptionType& GetOrCreateOptionType(const CTypeBase* ValueType);
-    UE_API CTypeType& GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType, const ERequiresCastable RequiresCastable = ERequiresCastable::Positive);
+    
+    UE_API CTypeType& GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType);
     UE_API CTypeType& GetOrCreateSubtypeType(const CTypeBase* PositiveType);
-    UE_API CTypeType& GetOrCreateCastableSubtypeType(const CTypeBase* PositiveType);
+
+    CCastableType& GetOrCreateCastableType(const CTypeBase& SuperType);
+
     UE_API CTupleType& GetOrCreateTupleType(CTupleType::ElementArray&& Elements);
     UE_API CTupleType& GetOrCreateTupleType(
         CTupleType::ElementArray&& Elements,
         int32_t FirstNamedIndex);
+    
     UE_API CNamedType& GetOrCreateNamedType(
         CSymbol Name,
         const CTypeBase* ValueType,
@@ -563,9 +574,7 @@ public:
 
     UE_API CFlowType& CreateFlowType(ETypePolarity);
     UE_API CFlowType& CreateFlowType(ETypePolarity, const CTypeBase*);
-
     CFlowType& CreateNegativeFlowType() { return CreateFlowType(ETypePolarity::Negative, &_anyType); }
-
     CFlowType& CreatePositiveFlowType() { return CreateFlowType(ETypePolarity::Positive, &_falseType); }
 
     UE_API CInstantiatedClass& CreateInstantiatedClass(const CClass&, ETypePolarity, TArray<STypeVariableSubstitution>);
@@ -658,6 +667,9 @@ private:
 
     // Type types
     TURefSet<CTypeType, CTypeType::Key> _TypeTypes;
+
+    // Castable types
+    TURefSet<CCastableType, const CTypeBase*> _CastableTypes;
 
     // Named argument types
     TURefSet<CNamedType, CNamedType::Key> _NamedTypes;
