@@ -271,7 +271,7 @@ void UAssetGuideline::BeginDestroy()
 
 bool UAssetGuideline::TryDetectIniBranchFromFilename(const FString& Filename, FString& OutIniBranch)
 {
-	const FRegexPattern DefaultPathPattern(TEXT("^/Config/Default(\\w+)\\.ini$"), ERegexPatternFlags::CaseInsensitive);
+	const FRegexPattern DefaultPathPattern(TEXT("^/?Config/Default(\\w+)\\.ini$"), ERegexPatternFlags::CaseInsensitive);
 	FRegexMatcher Matcher(DefaultPathPattern, Filename);
 	if (Matcher.FindNext())
 	{
