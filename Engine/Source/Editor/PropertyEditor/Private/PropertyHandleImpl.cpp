@@ -5335,7 +5335,7 @@ FPropertyHandleItemAddResult FPropertyHandleArray::AddItem()
 	int32 Index = INDEX_NONE;
 	if( IsEditable() )
 	{
-		Implementation->AddChild();
+		Index = Implementation->AddChild();
 		Result = FPropertyAccess::Success;
 		return FPropertyHandleItemAddResult(Index, Result);
 	}
