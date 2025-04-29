@@ -207,3 +207,27 @@ FMD5Hash FCamera::GetHash()
 	Hash.Set(MD5);
 	return Hash;
 }
+
+bool FViewportCamera::Update(FExportContext& InContext)
+{
+	SUCameraRef camera_ref = SU_INVALID;
+	if (SUModelGetCamera(InContext.ModelRef, &camera_ref) == SU_ERROR_NONE && SUIsValid(camera_ref))
+	{
+		TSharedPtr<FCamera> MainCamera = FCamera::Create(InContext, camera_ref, TEXT("viewport_camera"));
+		
+		FMD5Hash CurrentHash = MainCamera->GetHash();
+		
+		if(Hash != CurrentHash)
+		{
+			Hash = CurrentHash;
+			MainCamera->Update(InContext);
+			return true;
+		}
+
+		return false;
+	}
+
+	DatasmithSketchUpUtils::ToRuby::LogWarn(TEXT("Cannot find viewport camera."));
+	
+	return false;
+}

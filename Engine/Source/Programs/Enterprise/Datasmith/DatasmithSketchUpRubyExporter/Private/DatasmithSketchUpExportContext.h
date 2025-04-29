@@ -371,6 +371,7 @@ namespace DatasmithSketchUp
 		FLayerCollection Layers;
 		FImageCollection Images;
 		FImageFileCollection ImageFiles;
+		FViewportCamera ViewportCamera;
 
 		bool bColorByLayer = false;
 		bool bColorByLayerInvaliated = true;

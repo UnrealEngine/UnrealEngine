@@ -97,8 +97,9 @@ void FExportContext::Populate()
 	// Parse/convert Model
 	Layers.PopulateFromModel(ModelRef);
 	Scenes.Update();
+	ViewportCamera.Update(*this);
+	
 	ComponentDefinitions.PopulateFromModel(ModelRef);
-
 	ModelDefinition->ParseNode(*this, *RootNode); // Create node hierarchy
 }
 
@@ -166,6 +167,8 @@ bool FExportContext::Update(bool bModifiedHint)
 	bModified |= PreUpdateColorByLayer();
 
 	bModified |= Scenes.Update();
+
+	bModified |= ViewportCamera.Update(*this);
 
 	bModified |= ModelDefinition->UpdateModel(*this);
 

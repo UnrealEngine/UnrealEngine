@@ -39,4 +39,16 @@ namespace DatasmithSketchUp
 		bool bIsActive;
 	};
 
+
+	// camera that associates with the current viewport in Sketchup
+	class FViewportCamera : FNoncopyable
+	{
+	public:
+		FViewportCamera() {}
+
+		bool Update(FExportContext& InContext);
+		
+	private:
+		FMD5Hash Hash;
+	};
 }
