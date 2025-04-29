@@ -765,6 +765,35 @@ struct FPendingReleaseSkeletalMeshInfo
 };
 
 
+#if WITH_EDITORONLY_DATA
+
+UENUM()
+enum class ECustomizableObjectDDCPolicy : uint8
+{
+	None = 0,
+	Local,
+	Default
+};
+
+
+// Struct used to keep a copy of the EditorSettings needed to compile Customizable Objects.
+struct FEditorCompileSettings
+{
+	// General case
+	bool bIsMutableEnabled = true;
+
+	// Auto Compile 
+	bool bEnableAutomaticCompilation = true;
+	bool bCompileObjectsSynchronously = true;
+	bool bCompileRootObjectsOnStartPIE = false;
+
+	// DDC settings
+	ECustomizableObjectDDCPolicy EditorDerivedDataCachePolicy = ECustomizableObjectDDCPolicy::Default;
+	ECustomizableObjectDDCPolicy CookDerivedDataCachePolicy = ECustomizableObjectDDCPolicy::Default;
+};
+
+#endif
+
 /** Private part, hidden from outside the plugin.
  *
  * UE STREAMING:
@@ -994,6 +1023,11 @@ public:
 	TArray<TObjectPtr<UTexture2D>> ProtectedCachedTextures;
 	
 	TSharedRef<FMutableStreamableManager> StreamableManager = MakeShared<FMutableStreamableManager>();
+
+#if WITH_EDITOR
+	// Copy of the Mutable Editor Settings tied to CO compilation. They are updated whenever changed
+	FEditorCompileSettings EditorSettings;
+#endif
 
 #if WITH_EDITORONLY_DATA
 	// Array to keep track of cached objects

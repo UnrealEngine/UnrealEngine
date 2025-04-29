@@ -2096,7 +2096,7 @@ namespace mu
 
 		
 			const uint32 RomId = RomIndex;
-			RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, &Callback);
+			RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, EDataType::Mesh, &Callback);
 			if (RomLoadOp.m_streamID < 0)
 			{
 				bOutFailed = true;
@@ -2266,7 +2266,7 @@ namespace mu
 			};
 			
 			const uint32 RomId = RomIndex;
-			RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, &Callback);
+			RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, EDataType::Image, &Callback);
 			if (RomLoadOp.m_streamID < 0)
 			{
 				bOutFailed = true;

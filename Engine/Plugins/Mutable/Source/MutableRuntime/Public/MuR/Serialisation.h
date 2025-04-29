@@ -22,6 +22,7 @@ namespace mu
 {    
     class FImage;
 	class FModel;
+	enum class EDataType : uint8;
 
 #define MUTABLE_DEFINE_POD_SERIALISABLE(Type)									\
 	void DLLEXPORT operator<<(mu::FOutputArchive& Arch, const Type& T);			\
@@ -105,7 +106,7 @@ namespace mu
 		//! \return a previously unused identifier, now used for this operation, that can be used in
 		//! calls to the other methods of this interface. If the return value is negative it indicates
 		//! an unrecoverable error.
-		virtual FOperationID BeginReadBlock(const FModel*, uint32 BlockKey, void* Buffer, uint64 Size, TFunction<void(bool bSuccess)>* CompletionCallback = nullptr) = 0;
+		virtual FOperationID BeginReadBlock(const FModel*, uint32 BlockKey, void* Buffer, uint64 Size, EDataType DataType, TFunction<void(bool bSuccess)>* CompletionCallback = nullptr) = 0;
 
         //! Check if a data request operation has been completed.
         //! This is a weak check than *may* return true if the given operation has completed, but

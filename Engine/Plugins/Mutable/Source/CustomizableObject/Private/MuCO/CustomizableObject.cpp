@@ -76,16 +76,6 @@ TAutoConsoleVariable<bool> CVarMutableUseBulkData(
 	TEXT("False - Use Mut files to store streamable data\n"));
 
 
-TAutoConsoleVariable<int32> CVarMutableDerivedDataCacheUsage(
-	TEXT("mutable.DerivedDataCacheUsage"),
-	2,
-	TEXT("Derived data cache access for cooked data.")
-	TEXT("0 - None. Disables access to the cache.")
-	TEXT("1 - Local. Allow cache requests to query and store records and values in local caches.")
-	TEXT("2 - Default. Allow cache requests to query and store records and values in any caches."),
-	ECVF_Default);
-
-
 TAutoConsoleVariable<bool> CVarMutableAsyncCook(
 	TEXT("Mutable.CookAsync"),
 	false,
@@ -3131,7 +3121,7 @@ UE::DerivedData::FCacheKey UCustomizableObjectPrivate::GetDerivedDataCacheKeyFor
 }
 
 
-void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Options, UE::DerivedData::ECachePolicy DefaultPolicy, UE::DerivedData::FCacheKey* DDCKey)
+bool UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Options, UE::DerivedData::ECachePolicy DefaultPolicy, UE::DerivedData::FCacheKey* DDCKey, MutablePrivate::FMutableCachedPlatformData& PlatformData)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableObjectPrivate::LoadCompiledDataFromDDC);
 
@@ -3195,28 +3185,26 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 	// Check if all the requested buffers were found.
 	if (!ModelBytesDDC.IsNull() && !ModelResourcesBytesDDC.IsNull() && !BulkDataFilesBytesDDC.IsNull()  && !ModelStreamablesBytesDDC.IsNull())
 	{
-		MutablePrivate::FMutableCachedPlatformData CachedData;
-
 		// Load the compiled data to validate it.
 		FMemoryReaderView ModelResourcesReader(ModelResourcesBytesDDC.GetView());
 
 		if (TObjectPtr<UModelResources> LocalModelResources = LoadModelResources_Internal(ModelResourcesReader, Options.TargetPlatform, Options.bIsCooking))
 		{
-			CachedData.ModelResources = TStrongObjectPtr<UModelResources>(LocalModelResources);
-			CachedData.ModelResources->bIsStoredInDDC = true;
-			CachedData.ModelResources->DDCKey = CacheKey;
-			CachedData.ModelResources->DDCDefaultPolicy = ECachePolicy::Default;
+			PlatformData.ModelResources = TStrongObjectPtr<UModelResources>(LocalModelResources);
 
 			FMemoryReaderView ModelStreamablesReader(ModelStreamablesBytesDDC.GetView());
-			CachedData.ModelStreamableBulkData = LoadModelStreamableBulk_Internal(ModelStreamablesReader);
+			PlatformData.ModelStreamableBulkData = LoadModelStreamableBulk_Internal(ModelStreamablesReader);
+			PlatformData.ModelStreamableBulkData->bIsStoredInDDC = true;
+			PlatformData.ModelStreamableBulkData->DDCKey = CacheKey;
+			PlatformData.ModelStreamableBulkData->DDCDefaultPolicy = ECachePolicy::Default;
 
 			FMemoryReaderView ModelReader(ModelBytesDDC.GetView());
-			CachedData.Model = LoadModel_Internal(ModelReader);
+			PlatformData.Model = LoadModel_Internal(ModelReader);
 		}
 
-		if (!CachedData.Model || !CachedData.ModelResources || !CachedData.ModelStreamableBulkData)
+		if (!PlatformData.Model || !PlatformData.ModelResources || !PlatformData.ModelStreamableBulkData)
 		{
-			return;
+			return false;
 		}
 
 		// Cache CookedPlatfomData. 
@@ -3226,7 +3214,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 			// TODO UE-220138: Sync -> Async
 			MUTABLE_CPUPROFILER_SCOPE(CacheCookedPlatformData);
 
-			CachedData.ModelResources->InitCookData(*GetPublic());
+			PlatformData.ModelResources->InitCookData(*GetPublic());
 
 			// Value Id to file mapping to reconstruct the cached data
 			TMap<FValueId, MutablePrivate::FFile> ValueIdToFile;
@@ -3239,20 +3227,13 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 
 				ValueIdToFile.Reserve(BulkDataFiles.Num());
 
-				FValueId::ByteArray ValueIdBytes = {};
+				uint32 FileIndex = 0;
 				for (MutablePrivate::FFile& File : BulkDataFiles)
 				{
-					int8 ValueIdOffset = 0;
-					FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &File.DataType, sizeof(File.DataType));
-					ValueIdOffset += sizeof(File.DataType);
-					FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &File.Id, sizeof(File.Id));
-					ValueIdOffset += sizeof(File.Id);
-					FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &File.ResourceType, sizeof(File.ResourceType));
-					ValueIdOffset += sizeof(File.ResourceType);
-					FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &File.Flags, sizeof(File.Flags));
-
-					MutablePrivate::FFile& DestFile = ValueIdToFile.Add(FValueId(ValueIdBytes));
+					MutablePrivate::FFile& DestFile = ValueIdToFile.Add(GetDerivedDataValueIdForResource(File.DataType, FileIndex, File.ResourceType, File.Flags));
 					DestFile = MoveTemp(File);
+
+					++FileIndex;
 				}
 				BulkDataFiles.Empty();
 			}
@@ -3265,7 +3246,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 
 			FRequestOwner RequestOwner(EPriority::Blocking);
 			GetCache().Get(MakeArrayView(&Request, 1), RequestOwner,
-				[&CachedData, &ValueIdToFile](FCacheGetResponse&& Response)
+				[&PlatformData, &ValueIdToFile](FCacheGetResponse&& Response)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(CacheBulkDataFromDDC);
 
@@ -3299,7 +3280,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 							{
 								for (const MutablePrivate::FBlock& Block : File->Blocks)
 								{
-									CachedData.ModelStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
+									PlatformData.ModelStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
 								}
 								break;
 							}
@@ -3307,7 +3288,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 							{
 								for (const MutablePrivate::FBlock& Block : File->Blocks)
 								{
-									CachedData.MorphStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
+									PlatformData.MorphStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
 								}
 								break;
 							}
@@ -3315,7 +3296,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 							{
 								for (const MutablePrivate::FBlock& Block : File->Blocks)
 								{
-									CachedData.ClothingStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
+									PlatformData.ClothingStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
 								}
 								break;
 							}
@@ -3333,25 +3314,38 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 			if (CVarMutableUseBulkData.GetValueOnAnyThread())
 			{
 				const uint32 NumBulkDataFilesPerBucket = MAX_uint8;
-				MutablePrivate::GenerateBulkDataFilesListWithFileLimit(CachedData.Model, *CachedData.ModelStreamableBulkData.Get(), NumBulkDataFilesPerBucket, CachedData.BulkDataFiles);
+				MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData.Model, *PlatformData.ModelStreamableBulkData.Get(), NumBulkDataFilesPerBucket, PlatformData.BulkDataFiles);
 			}
 			else
 			{
-				MutablePrivate::GenerateBulkDataFilesListWithSizeLimit(CachedData.Model, *CachedData.ModelStreamableBulkData.Get(), Options.TargetPlatform, Options.PackagedDataBytesLimit, CachedData.BulkDataFiles);
+				MutablePrivate::GenerateBulkDataFilesListWithSizeLimit(PlatformData.Model, *PlatformData.ModelStreamableBulkData.Get(), Options.TargetPlatform, Options.PackagedDataBytesLimit, PlatformData.BulkDataFiles);
 			}
+		}
 
-			MutablePrivate::FMutableCachedPlatformData& CachedPlatformData = CachedPlatformsData.Add(Options.TargetPlatform->PlatformName(), {});
-			CachedPlatformData = MoveTemp(CachedData);
-		}
-		else // Editor DDC
-		{
-			SetModel(CachedData.Model, GenerateIdentifier(*GetPublic()));
-			SetModelResources(CachedData.ModelResources.Get(), Options.bIsCooking);
-			SetModelStreamableBulkData(CachedData.ModelStreamableBulkData, Options.bIsCooking);
-		}
+		return true;
 	}
 
-	return;
+	return false;
+}
+
+
+UE::DerivedData::FValueId GetDerivedDataValueIdForResource(MutablePrivate::EStreamableDataType StreamableDataType, uint32 FileId, uint16 ResourceType, uint16 Flags)
+{
+	UE::DerivedData::FValueId::ByteArray ValueIdBytes = {};
+	
+	static_assert(sizeof(UE::DerivedData::FValueId::ByteArray) >= sizeof(MutablePrivate::EStreamableDataType) + sizeof(uint32) + sizeof(uint16) + sizeof(uint16));
+
+	int8 ValueIdOffset = 0;
+	FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &StreamableDataType, sizeof(StreamableDataType));
+	ValueIdOffset += sizeof(StreamableDataType);
+	FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &FileId, sizeof(FileId));
+	ValueIdOffset += sizeof(FileId);
+	uint16 DataType = (uint16)ResourceType;
+	FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &DataType, sizeof(DataType));
+	ValueIdOffset += sizeof(DataType);
+	FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &Flags, sizeof(Flags));
+	UE::DerivedData::FValueId ResourceId = UE::DerivedData::FValueId(ValueIdBytes);
+	return ResourceId;
 }
 
 

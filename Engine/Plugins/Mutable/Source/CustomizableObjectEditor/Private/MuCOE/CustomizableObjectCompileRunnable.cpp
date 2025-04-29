@@ -380,7 +380,7 @@ uint32 FCustomizableObjectSaveDDRunnable::Run()
 		bool bStoredSuccessfully = false;
 
 		// TODO UE-222775: Allow using DDC in editor builds, not just for cooking.
-		if (Options.bIsCooking && Options.bStoreCompiledDataInDDC && !DDCKey.Hash.IsZero())
+		if (Options.bStoreCompiledDataInDDC && !DDCKey.Hash.IsZero())
 		{
 			StoreCachedPlatformDataInDDC(bStoredSuccessfully);
 		}
@@ -460,14 +460,15 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 	FCacheRecordBuilder RecordBuilder(DDCKey);
 
 	// Store streamable resources info as FValues
+	FModelStreamableBulkData ModelStreamablesDDC = *PlatformData->ModelStreamableBulkData.Get();
 	{
 		MUTABLE_CPUPROFILER_SCOPE(SerializeModelStreamables);
 
 		// ModelStreamable  will be modified for the DDC record. Modify a copy
-		FModelStreamableBulkData ModelStreamablesDDC = *PlatformData->ModelStreamableBulkData.Get();
 
 		// Generate list of files and update streamable blocks ids and offsets
-		MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, ModelStreamablesDDC, MAX_int16, BulkDataFilesDDC);
+		constexpr int32 MaxDDCFiles = 1 << 13;
+		MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, ModelStreamablesDDC, MaxDDCFiles, BulkDataFilesDDC);
 
 		TArray64<uint8> ModelStreamablesBytesDDC;
 		FMemoryWriter64 MemoryWriterDDC(ModelStreamablesBytesDDC);
@@ -481,24 +482,9 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 	{
 		MUTABLE_CPUPROFILER_SCOPE(SerializeBulkDataForDDC);
 	
-		{
-			MutablePrivate::FFile File;
-			check(sizeof(FValueId::ByteArray) >= sizeof(File.DataType) + sizeof(File.Id) + sizeof(File.ResourceType) + sizeof(File.Flags));
-		}
-
-		FValueId::ByteArray ValueIdBytes = {};
-		const auto WriteBulkDataDDC = [&RecordBuilder, &ValueIdBytes](MutablePrivate::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
+		const auto WriteBulkDataDDC = [&RecordBuilder](MutablePrivate::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
 			{
-				int8 ValueIdOffset = 0;
-				FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &File.DataType, sizeof(File.DataType));
-				ValueIdOffset += sizeof(File.DataType);
-				FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &File.Id, sizeof(File.Id));
-				ValueIdOffset += sizeof(File.Id);
-				FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &File.ResourceType, sizeof(File.ResourceType));
-				ValueIdOffset += sizeof(File.ResourceType);
-				FMemory::Memcpy(&ValueIdBytes[ValueIdOffset], &File.Flags, sizeof(File.Flags));
-
-				const FValueId ValueId(ValueIdBytes);
+				const FValueId ValueId = GetDerivedDataValueIdForResource(File.DataType, FileIndex, File.ResourceType, File.Flags);
 				const FValue Value = FValue::Compress(FSharedBuffer::MakeView(FileBulkData.GetData(), FileBulkData.Num()));
 
 				RecordBuilder.AddValue(ValueId, Value);
@@ -554,6 +540,18 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 			});
 
 		RequestOwner.Wait();
+
+		if (bStoredSuccessfully)
+		{
+			if (!Options.bIsCooking)
+			{
+				*PlatformData->ModelStreamableBulkData.Get() = ModelStreamablesDDC;
+			}
+
+			PlatformData->ModelStreamableBulkData->bIsStoredInDDC = true;
+			PlatformData->ModelStreamableBulkData->DDCKey = DDCKey;
+			PlatformData->ModelStreamableBulkData->DDCDefaultPolicy = DefaultDDCPolicy;
+		}
 	}
 }
 

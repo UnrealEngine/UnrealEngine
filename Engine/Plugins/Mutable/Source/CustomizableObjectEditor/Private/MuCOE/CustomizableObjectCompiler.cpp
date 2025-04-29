@@ -1284,14 +1284,19 @@ bool FCustomizableObjectCompiler::TryLoadCompiledDataFromDDC(UCustomizableObject
 	CurrentRequest->BuildDerivedDataCacheKey();
 
 	FCacheKey CacheKey = CurrentRequest->GetDerivedDataCacheKey();
-	CustomizableObject.GetPrivate()->LoadCompiledDataFromDDC(CurrentOptions, DefaultPolicy, &CacheKey);
-	
-	if (CurrentOptions.bIsCooking)
+
+	if (CustomizableObject.GetPrivate()->LoadCompiledDataFromDDC(CurrentOptions, DefaultPolicy, &CacheKey, *PlatformData.Get()))
 	{
-		return CustomizableObject.GetPrivate()->CachedPlatformsData.Find(CurrentOptions.TargetPlatform->PlatformName()) != nullptr;
+		if (CurrentOptions.bIsCooking)
+		{
+			MutablePrivate::FMutableCachedPlatformData& CachedPlatformData = CurrentObject->GetPrivate()->CachedPlatformsData.Add(CurrentOptions.TargetPlatform->PlatformName(), {});
+			CachedPlatformData = MoveTemp(*PlatformData.Get());
+		}
+
+		return true;
 	}
 
-	return CustomizableObject.IsCompiled();
+	return false;
 }
 
 
@@ -1384,18 +1389,11 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		TMap<uint32, FMutableStreamableBlock>& ModelStreamables = PlatformData->ModelStreamableBulkData->ModelStreamables;
 		ModelStreamables.Empty(NumStreamingFiles);
 
-		// TODO: Temp. Remove after unifying generated output files code between editor an package. UE-222777
-		const bool bRequiresCookedData = CurrentOptions.TargetPlatform->RequiresCookedData();
-
 		uint64 Offset = 0;
 		for (int32 FileIndex = 0; FileIndex < NumStreamingFiles; ++FileIndex)
 		{
 			const uint32 ResourceSize = Model->GetRomSize(FileIndex);
-			EMutableFileFlags Flags = EMutableFileFlags::None;
-			if (bRequiresCookedData)
-			{
-				Flags = Model->IsRomHighRes(FileIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
-			}
+			EMutableFileFlags Flags = Model->IsRomHighRes(FileIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 			ModelStreamables.Add(FileIndex, FMutableStreamableBlock{ .FileId = 0, .Flags = uint16(Flags), .Offset = Offset });
 			Offset += ResourceSize;
 		}

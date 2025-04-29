@@ -7,6 +7,9 @@ struct FBlockReadInfo;
 struct FMutableStreamableBlock;
 struct FModelStreamableBulkData;
 
+#if WITH_EDITOR
+#include "DerivedDataRequestOwner.h"
+#endif
 
 constexpr int32 BulkDataFileOffset =
 #if WITH_EDITOR
@@ -27,7 +30,7 @@ public:
 	const TSharedPtr<FModelStreamableBulkData>& GetModelStreamableBulkData() const;
 
 	/** Add a block to stream. */
-	void AddBlock(const FMutableStreamableBlock& Block, MutablePrivate::EStreamableDataType DataType, TArrayView<uint8> AllocatedMemoryView);
+	void AddBlock(const FMutableStreamableBlock& Block, MutablePrivate::EStreamableDataType DataType, uint16 InResourceType, TArrayView<uint8> AllocatedMemoryView);
 
 	/** Stream the previously requested data. */
 	UE::Tasks::FTask Stream();
@@ -39,12 +42,16 @@ private:
 	struct FBlockReadInfo
 	{
 		FBlockReadInfo() = default;
-		FBlockReadInfo(uint64 InOffset, IAsyncReadFileHandle* InFileHandle, TArrayView<uint8>& InAllocatedMemoryView, uint32 InFileId);
+		FBlockReadInfo(uint64 InOffset, IAsyncReadFileHandle* InFileHandle, TArrayView<uint8>& InAllocatedMemoryView, uint32 InFileId, MutablePrivate::EStreamableDataType InDataType, uint16 InResourceType, uint16 InResourceFlags);
 
 		uint64 Offset;
 		IAsyncReadFileHandle* FileHandle;
 		TArrayView<uint8> AllocatedMemoryView;
 		uint32 FileId;
+		uint16 ResourceType;
+		uint16 ResourceFlags;
+
+		MutablePrivate::EStreamableDataType DataType;
 	};
 	
 	const TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
@@ -57,6 +64,10 @@ private:
 		TArray<UE::Tasks::FTaskEvent> CompletionEvents;
 		TArray<TSharedPtr<IAsyncReadRequest>> ReadRequests;
 		TArray<TSharedPtr<IBulkDataIORequest>> BulkReadRequests;
+
+#if WITH_EDITORONLY_DATA
+		TArray<TSharedPtr<UE::DerivedData::FRequestOwner>> DDCReadRequest;
+#endif
 
 		bool bIsCancelled = false;
 		FCriticalSection ReadRequestLock;

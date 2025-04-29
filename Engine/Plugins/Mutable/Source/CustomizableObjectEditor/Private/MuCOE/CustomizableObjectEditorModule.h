@@ -19,6 +19,11 @@ class ICustomizableObjectInstanceEditor;
 class FBakeOperationCompletedDelegate;
 class FName;
 
+namespace UE::DerivedData
+{
+	enum class ECachePolicy : uint32;
+}
+
 /** Get a list of packages that are used by the compilation but are not directly referenced.
   * List includes:
   * - Child UCustomizableObjects: Have inverted references.
@@ -30,6 +35,7 @@ int32 ConvertOptimizationLevel(ECustomizableObjectOptimizationLevel Optimization
 
 TMap<FString, FString> GetCompileOnlySelectedParameters(const UCustomizableObjectInstance& Instance);
 
+UE::DerivedData::ECachePolicy GetDerivedDataCachePolicyForEditor();
 
 /**
  * StaticMesh editor module

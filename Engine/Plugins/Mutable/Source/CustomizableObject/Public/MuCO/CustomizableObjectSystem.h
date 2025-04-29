@@ -28,6 +28,7 @@ class UCustomizableObjectSystemPrivate; // This is used to hide Mutable SDK memb
 class FUpdateContextPrivate;
 struct FFrame;
 struct FGuid;
+struct FEditorCompileSettings;
 
 
 extern TAutoConsoleVariable<bool> CVarClearWorkingMemoryOnUpdateEnd;
@@ -80,22 +81,6 @@ enum class ECustomizableObjectNumBoneInfluences : uint8
 	Twelve = 12 // This is essentially the same as "Unlimited", but UE ultimately limits to 12
 };
 
-
-#if WITH_EDITOR
-
-// Struct used to keep a copy of the EditorSettings needed to compile Customizable Objects.
-struct FEditorCompileSettings 
-{
-	// General case
-	bool bIsMutableEnabled = true;
-
-	// Auto Compile 
-	bool bEnableAutomaticCompilation = true;
-	bool bCompileObjectsSynchronously = true;
-	bool bCompileRootObjectsOnStartPIE = false;
-};
-
-#endif
 
 namespace EMutableProfileMetric
 {
@@ -402,12 +387,6 @@ public:
 	 * @return True if mutable will try to reuse them, false otherwise.
 	 */
 	static UE_API bool ShouldReuseTexturesBetweenInstances();
-
-
-#if WITH_EDITOR
-	// Copy of the Mutable Editor Settings tied to CO compilation. They are updated whenever changed
-	FEditorCompileSettings EditorSettings;
-#endif
 	
 private:
 	UPROPERTY(Transient)

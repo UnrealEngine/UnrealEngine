@@ -14,7 +14,10 @@ class IAsyncReadFileHandle;
 class IAsyncReadRequest;
 class IBulkDataIORequest;
 class UCustomizableObject;
-namespace mu { class FModel; }
+namespace mu {
+	class FModel;
+	enum class EDataType : uint8;
+}
 struct FMutableStreamableBlock;
 
 class FUnrealMutableInputStream : public mu::FInputStream
@@ -61,7 +64,7 @@ public:
 
 	// mu::ModelReader interface
 	CUSTOMIZABLEOBJECT_API bool DoesBlockExist(const mu::FModel*, uint32 BlockKey) override;
-	CUSTOMIZABLEOBJECT_API FOperationID BeginReadBlock(const mu::FModel*, uint32 BlockKey, void* pBuffer, uint64 size, TFunction<void(bool bSuccess)>* CompletionCallback) override;
+	CUSTOMIZABLEOBJECT_API FOperationID BeginReadBlock(const mu::FModel*, uint32 BlockKey, void* pBuffer, uint64 size, mu::EDataType ResourceType, TFunction<void(bool bSuccess)>* CompletionCallback) override;
 	CUSTOMIZABLEOBJECT_API bool IsReadCompleted(FOperationID) override;
 	CUSTOMIZABLEOBJECT_API bool EndRead(FOperationID) override;
 
@@ -88,13 +91,6 @@ protected:
 		TMap<uint32, TSharedPtr<IAsyncReadFileHandle>> ReadFileHandles;
 
 		TWeakPtr<FModelStreamableBulkData> ModelStreamableBulkData;
-
-#if WITH_EDITORONLY_DATA
-		// DDC files streaming
-		bool bIsStoredInDDC = false;
-		UE::DerivedData::FCacheKey DDCKey;
-		UE::DerivedData::FCacheRecordPolicy DDCPolicy;
-#endif
 	};
 
 	TArray<FObjectData> Objects;

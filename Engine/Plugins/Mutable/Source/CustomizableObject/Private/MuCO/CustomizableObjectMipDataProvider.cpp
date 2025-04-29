@@ -7,6 +7,7 @@
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/MutableStreamRequest.h"
 #include "MuR/Model.h"
+#include "MuR/Operations.h"
 #include "TextureResource.h"
 #include "UnrealMutableImageProvider.h"
 
@@ -471,6 +472,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 				PrefetchRequest->AddBlock(
 					ModelStreamableBulkData->ModelStreamables[RomId],
 					MutablePrivate::EStreamableDataType::Model,
+					(uint16)mu::EDataType::Image,
 					TArrayView<uint8>(AllocatedMemory, Model->GetRomSize(RomId)));
 			}
 		}

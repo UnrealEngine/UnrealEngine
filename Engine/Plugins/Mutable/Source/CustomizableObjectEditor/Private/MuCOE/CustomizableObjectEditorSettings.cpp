@@ -2,8 +2,11 @@
 
 #include "MuCOE/CustomizableObjectEditorSettings.h"
 
+#include "MuCO/CustomizableObjectSystemPrivate.h"
 
 UCustomizableObjectEditorSettings::UCustomizableObjectEditorSettings()
+	: EditorDerivedDataCachePolicy(ECustomizableObjectDDCPolicy::Default)
+	, CookDerivedDataCachePolicy(ECustomizableObjectDDCPolicy::Default)
 {
 
 }

@@ -126,6 +126,12 @@ const FName CustomizableObjectMacroLibraryEditorAppIdentifier = FName(TEXT("Cust
 /** Max timespan in days before a Saved/MutableStreamedDataEditor file is deleted. */
 constexpr int32 MaxAccessTimespan = 30;
 
+TAutoConsoleVariable<bool> CVarMutableDerivedDataCacheUsage(
+	TEXT("mutable.DerivedDataCacheUsage"),
+	true,
+	TEXT("Derived data cache access for compiled data.")
+	TEXT("true - Allows DDC access according to the DDC policies specified in the plugin settings."),
+	ECVF_Default);
 
 IMPLEMENT_MODULE( FCustomizableObjectEditorModule, CustomizableObjectEditor );
 
@@ -203,6 +209,29 @@ TMap<FString, FString> GetCompileOnlySelectedParameters(const UCustomizableObjec
 	}
 
 	return Parameters;
+}
+
+
+UE::DerivedData::ECachePolicy ConvertDerivedDataCachePolicy(ECustomizableObjectDDCPolicy InPolicy)
+{
+	switch (InPolicy)
+	{
+	case ECustomizableObjectDDCPolicy::Default: return UE::DerivedData::ECachePolicy::Default;
+	case ECustomizableObjectDDCPolicy::Local: return UE::DerivedData::ECachePolicy::Local;
+	default: return UE::DerivedData::ECachePolicy::None;
+	}
+}
+
+
+UE::DerivedData::ECachePolicy GetDerivedDataCachePolicyForEditor()
+{
+	if (UCustomizableObjectSystem::IsCreated() && CVarMutableDerivedDataCacheUsage.GetValueOnAnyThread())
+	{
+		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+		return ConvertDerivedDataCachePolicy(System->GetPrivate()->EditorSettings.EditorDerivedDataCachePolicy);
+	}
+
+	return UE::DerivedData::ECachePolicy::None;
 }
 
 
@@ -338,7 +367,9 @@ bool FCustomizableObjectEditorModule::HandleSettingsSaved()
 		CompileSettings.bEnableAutomaticCompilation = CustomizableObjectSettings->bEnableAutomaticCompilation;
 		CompileSettings.bCompileObjectsSynchronously = CustomizableObjectSettings->bCompileObjectsSynchronously;
 		CompileSettings.bCompileRootObjectsOnStartPIE = CustomizableObjectSettings->bCompileRootObjectsOnStartPIE;
-		
+		CompileSettings.EditorDerivedDataCachePolicy = CustomizableObjectSettings->EditorDerivedDataCachePolicy;
+		CompileSettings.CookDerivedDataCachePolicy = CustomizableObjectSettings->CookDerivedDataCachePolicy;
+
 		UCustomizableObjectSystem::GetInstance()->EditorSettingsChanged(CompileSettings);
 	}
 
@@ -373,7 +404,9 @@ void FCustomizableObjectEditorModule::RegisterSettings()
 				CompileSettings.bEnableAutomaticCompilation = CustomizableObjectSettings->bEnableAutomaticCompilation;
 				CompileSettings.bCompileObjectsSynchronously = CustomizableObjectSettings->bCompileObjectsSynchronously;
 				CompileSettings.bCompileRootObjectsOnStartPIE = CustomizableObjectSettings->bCompileRootObjectsOnStartPIE;
-				
+				CompileSettings.EditorDerivedDataCachePolicy = CustomizableObjectSettings->EditorDerivedDataCachePolicy;
+				CompileSettings.CookDerivedDataCachePolicy = CustomizableObjectSettings->CookDerivedDataCachePolicy;
+
 				UCustomizableObjectSystem::GetInstance()->EditorSettingsChanged(CompileSettings);
 			}
 		}
@@ -1094,7 +1127,7 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 		CompileRequest->Options.bGatherReferences = Params->bGatherReferneces;
 		CompileRequest->Callback = Params->Callback;
 		CompileRequest->CallbackNative = Params->CallbackNative;
-		
+
 		// Override the optimization level provided in the request with the one set in the CO
 		if (Params->OptimizationLevel == ECustomizableObjectOptimizationLevel::FromCustomizableObject)
 		{
@@ -1111,6 +1144,8 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 		}
 	}
 
+	
+	CompileRequest->SetDerivedDataCachePolicy(GetDerivedDataCachePolicyForEditor());
 	CompileRequest->bSilentCompilation = bSilent;
 	
 	EnqueueCompileRequest(CompileRequest, bForce);
@@ -1159,17 +1194,11 @@ void FCustomizableObjectEditorModule::BeginCacheForCookedPlatformData(UCustomiza
 	CompileRequest->Options.bUseBulkData = CVarMutableUseBulkData.GetValueOnAnyThread();
 	CompileRequest->Options.TargetPlatform = TargetPlatform;
 
-	const int32 DDCUsage = CVarMutableDerivedDataCacheUsage.GetValueOnAnyThread();
-	UE::DerivedData::ECachePolicy DefaultCachePolicy = UE::DerivedData::ECachePolicy::None;
-	if (DDCUsage == 1)
+	if (CVarMutableDerivedDataCacheUsage.GetValueOnAnyThread())
 	{
-		DefaultCachePolicy = UE::DerivedData::ECachePolicy::Local;
+		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
+		CompileRequest->SetDerivedDataCachePolicy(ConvertDerivedDataCachePolicy(System->GetPrivate()->EditorSettings.CookDerivedDataCachePolicy));
 	}
-	else if (DDCUsage == 2)
-	{
-		DefaultCachePolicy = UE::DerivedData::ECachePolicy::Default;
-	}
-	CompileRequest->SetDerivedDataCachePolicy(DefaultCachePolicy);
 
 	ObjectCompileRequests.Add(CompileRequest);
 
@@ -1231,7 +1260,7 @@ void FCustomizableObjectEditorModule::OnPreBeginPIE(const bool bIsSimulatingInEd
 	}
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
-	if (!System->EditorSettings.bCompileRootObjectsOnStartPIE)
+	if (!System->GetPrivate()->EditorSettings.bCompileRootObjectsOnStartPIE)
 	{
 		return;
 	}
@@ -1262,6 +1291,7 @@ void FCustomizableObjectEditorModule::OnPreBeginPIE(const bool bIsSimulatingInEd
 
 		// Add uncompiled objects to the objects to cook list
 		TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object);
+		NewRequest->SetDerivedDataCachePolicy(GetDerivedDataCachePolicyForEditor());
 		NewRequest->bSilentCompilation = true;
 
 		Requests.Add(NewRequest);

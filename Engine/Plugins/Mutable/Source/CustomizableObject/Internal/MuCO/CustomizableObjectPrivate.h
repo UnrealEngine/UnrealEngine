@@ -1097,6 +1097,13 @@ struct FModelStreamableBulkData
 
 	TArray<FByteBulkData> StreamableBulkData;
 
+#if WITH_EDITORONLY_DATA
+	// Used to know if roms and other resources must be streamed from the DDC.
+	bool bIsStoredInDDC = false;
+	UE::DerivedData::FCacheKey DDCKey = UE::DerivedData::FCacheKey::Empty;
+	UE::DerivedData::ECachePolicy DDCDefaultPolicy = UE::DerivedData::ECachePolicy::Default;
+#endif
+
 	// File path to stream resources from when not using FByteBulkData or DDC.
 	FString FullFilePath;
 
@@ -1279,11 +1286,6 @@ public:
 	  * Updated each time the CO is compiled and saved in the Derived Data. */
 	UPROPERTY()
 	TMap<FName, FGuid> ParticipatingObjects;
-
-	// Used to know if roms and other resources must be streamed from the DDC.
-	bool bIsStoredInDDC = false;
-	UE::DerivedData::FCacheKey DDCKey = UE::DerivedData::FCacheKey::Empty;
-	UE::DerivedData::ECachePolicy DDCDefaultPolicy = UE::DerivedData::ECachePolicy::Default;
 
 	UPROPERTY()
 	TArray<FCustomizableObjectResourceData> StreamedResourceDataEditor;
@@ -1706,7 +1708,7 @@ public:
 	CUSTOMIZABLEOBJECT_API UE::DerivedData::FCacheKey GetDerivedDataCacheKeyForOptions(FCompilationOptions InOptions);
 
 	/** Attempts to load the compiled data from DDC. Builds key if not supplied. */
-	CUSTOMIZABLEOBJECT_API void LoadCompiledDataFromDDC(FCompilationOptions Options, UE::DerivedData::ECachePolicy DefaultPolicy, UE::DerivedData::FCacheKey* DDCKey);
+	CUSTOMIZABLEOBJECT_API bool LoadCompiledDataFromDDC(FCompilationOptions Options, UE::DerivedData::ECachePolicy DefaultPolicy, UE::DerivedData::FCacheKey* DDCKey, MutablePrivate::FMutableCachedPlatformData& InOutPlatformData);
 
 	/** Log data for debugging purposes */
 	CUSTOMIZABLEOBJECT_API void LogMemory();
@@ -1888,6 +1890,15 @@ public:
 
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x46799a1c;
+	static constexpr int32 DerivedDataVersion = 0x34789a1c;
 };
 
+#if WITH_EDITOR
+
+/** Returns the DDC ValueId of the file owning a streamable resource.
+	* @ param StreamableDataType - UE level data type
+	* @ param ResourceType - mu::EDataType
+	*/
+CUSTOMIZABLEOBJECT_API UE::DerivedData::FValueId GetDerivedDataValueIdForResource(MutablePrivate::EStreamableDataType StreamableDataType, uint32 FileId, uint16 ResourceType, uint16 Flags);
+
+#endif

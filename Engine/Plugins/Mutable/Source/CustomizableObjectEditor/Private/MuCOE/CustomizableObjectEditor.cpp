@@ -1760,7 +1760,8 @@ void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableO
 			TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
 			CompileRequest->bSkipIfOutOfDate = true;
 			CompileRequest->bSilentCompilation = false;
-			
+			CompileRequest->SetDerivedDataCachePolicy(GetDerivedDataCachePolicyForEditor());
+
 			ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 		}
 	}

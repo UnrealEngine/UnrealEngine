@@ -5,6 +5,8 @@
 
 #include "CustomizableObjectEditorSettings.generated.h"
 
+enum class ECustomizableObjectDDCPolicy : uint8;
+
 UCLASS(config = Engine)
 class UCustomizableObjectEditorSettings : public UObject
 {
@@ -30,4 +32,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = AutomaticCompilation)
 	bool bCompileRootObjectsOnStartPIE = false;
 
+	UPROPERTY(config, EditAnywhere, Category = DerivedDataCache, DisplayName = "DDC policy for editor compilations")
+	ECustomizableObjectDDCPolicy EditorDerivedDataCachePolicy;
+	
+	UPROPERTY(config, EditAnywhere, Category = DerivedDataCache, DisplayName = "DDC policy for cook compilations")
+	ECustomizableObjectDDCPolicy CookDerivedDataCachePolicy;
 };

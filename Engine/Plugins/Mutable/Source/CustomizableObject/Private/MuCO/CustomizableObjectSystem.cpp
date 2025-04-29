@@ -2020,14 +2020,14 @@ bool UCustomizableObjectSystem::CheckIfDiskOrMipUpdateOperationsPending(const UC
 
 void UCustomizableObjectSystem::EditorSettingsChanged(const FEditorCompileSettings& InEditorSettings)
 {
-	EditorSettings = InEditorSettings;
+	GetPrivate()->EditorSettings = InEditorSettings;
 
 	CVarMutableEnabled->Set(InEditorSettings.bIsMutableEnabled);
 }
 
 bool UCustomizableObjectSystem::IsAutoCompileEnabled() const
 {
-	return EditorSettings.bEnableAutomaticCompilation;
+	return GetPrivate()->EditorSettings.bEnableAutomaticCompilation;
 }
 
 
@@ -2045,7 +2045,7 @@ void UCustomizableObjectSystem::SetAutoCompileCommandletEnabled(bool bValue)
 
 bool UCustomizableObjectSystem::IsAutoCompilationSync() const
 {
-	return EditorSettings.bCompileObjectsSynchronously;
+	return GetPrivate()->EditorSettings.bCompileObjectsSynchronously;
 }
 
 #endif
@@ -4923,6 +4923,7 @@ void LoadMorphTargetsData(FMutableStreamRequest& MutableDataStreamer, const TSha
 		MutableDataStreamer.AddBlock(
 			Block,
 			MutablePrivate::EStreamableDataType::RealTimeMorph,
+			0,
 			MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num() * sizeof(FMorphTargetVertexData)));
 	}
 }
@@ -5017,6 +5018,7 @@ void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<c
 		MutableDataStreamer.AddBlock(
 			Block,
 			MutablePrivate::EStreamableDataType::Clothing,
+			0,
 			MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num() * sizeof(FCustomizableObjectMeshToMeshVertData)));
 	}
 }
