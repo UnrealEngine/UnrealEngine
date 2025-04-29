@@ -79,7 +79,15 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AppleARKit",
+			"Enabled": true
+		},
+		{
 			"Name": "LiveLink",
+			"Enabled": true
+		},
+		{
+			"Name": "LiveLinkControlRig",
 			"Enabled": true
 		},
 		{
