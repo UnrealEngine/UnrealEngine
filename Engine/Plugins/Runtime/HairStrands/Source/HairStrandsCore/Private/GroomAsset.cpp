@@ -800,6 +800,20 @@ void UGroomAsset::Serialize(FArchive& Ar)
 	uint8 ClassDataStripFlags = GenerateClassStripFlags(Ar);
 	ApplyStripFlags(ClassDataStripFlags, Ar.CookingTarget());
 
+	TObjectPtr<UDataflow> StrippedDataflowAsset = nullptr;
+	bool bStrippedDataflowData = false;
+		
+	bool bIsCookedOrCooking = Ar.IsCooking();
+	if ((bIsCookedOrCooking && Ar.IsSaving()) || (Ar.IsCountingMemory() && Ar.IsFilterEditorOnly()))
+	{
+#if WITH_EDITOR
+		// The dataflow asset is only needed for the editor, so we just remove it when cooking 
+		StrippedDataflowAsset = DataflowSettings.GetDataflowAsset();
+		DataflowSettings.SetDataflowAsset(nullptr);
+		bStrippedDataflowData = true;
+#endif
+	}
+
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FPhysicsObjectVersion::GUID);
@@ -857,6 +871,14 @@ void UGroomAsset::Serialize(FArchive& Ar)
 			}
 		}
 #endif // WITH_EDITORONLY_DATA
+
+		// Important : this needs to remain after the call to Super::Serialize
+		if (bStrippedDataflowData)
+		{
+#if WITH_EDITORONLY_DATA
+			DataflowSettings.SetDataflowAsset(StrippedDataflowAsset);
+#endif
+		}
 	}
 	else
 	{
