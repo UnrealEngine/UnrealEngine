@@ -185,6 +185,7 @@ EObjectFlags Tex::Flags = (RF_Public | RF_MarkAsNative | RF_Standalone);
 
 Tex::Tex(int32 Width, int32 Height, EPixelFormat PixelFormat)
 	: Desc(Width, Height, PixelFormat)
+	, bNoCache(TextureGraphEngine::GetBlobber() && !TextureGraphEngine::GetBlobber()->IsCacheEnabled())
 {
 	Free();
 	InitRT();
@@ -192,11 +193,13 @@ Tex::Tex(int32 Width, int32 Height, EPixelFormat PixelFormat)
 
 Tex::Tex(const TexDescriptor& InDesc)
 	: Desc(InDesc)
+	, bNoCache(TextureGraphEngine::GetBlobber() && !TextureGraphEngine::GetBlobber()->IsCacheEnabled())
 {
 }
 
 Tex::Tex(RawBufferPtr RawObj)
 	: Desc(RawObj->GetDescriptor())
+	, bNoCache(TextureGraphEngine::GetBlobber() && !TextureGraphEngine::GetBlobber()->IsCacheEnabled())
 {
 	LoadRaw(RawObj);
 }
@@ -204,16 +207,18 @@ Tex::Tex(RawBufferPtr RawObj)
 Tex::Tex(UTexture2D* Texture) 
 	: Texture(Texture)
 	, Desc(Texture)
+	, bNoCache(TextureGraphEngine::GetBlobber() && !TextureGraphEngine::GetBlobber()->IsCacheEnabled())
 {
 }
 
 Tex::Tex(UTextureRenderTarget2D* RT)
 	: RT(RT)
 	, Desc(RT)
+	, bNoCache(TextureGraphEngine::GetBlobber() && !TextureGraphEngine::GetBlobber()->IsCacheEnabled())
 {
 }
 
-Tex::Tex() 
+Tex::Tex() : bNoCache(TextureGraphEngine::GetBlobber() && !TextureGraphEngine::GetBlobber()->IsCacheEnabled())
 {
 }
 
@@ -401,6 +406,10 @@ FString Tex::GetReferencerName() const
 
 void Tex::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	/// Don't do anything if caching is disabled
+	if (!TextureGraphEngine::GetBlobber()->IsCacheEnabled() || bNoCache)
+		return;
+
 	if (RT)
 		Collector.AddReferencedObject(RT);
 

@@ -126,15 +126,14 @@ private:
 																/// that we don't have that mapped BlobObj in the cache or within the system
 																/// as it may have garbage collected
 
+	bool							bEnableCache = true;		/// Enable and disable caching within the TextureGraph system
+
 #if UE_BUILD_DEBUG
 	bool							EnableGC = true;			/// This is for debugging purposes only. Never turn it off otherwise
-	bool							EnableCache = true;			/// This is for debugging purposes only. Never turn it off otherwise
 public:
 	FORCEINLINE void				SetEnableGC(bool InEnableGC) { EnableGC = InEnableGC; }
 	FORCEINLINE bool				IsGCEnabled() const { return EnableGC; }
 
-	FORCEINLINE void				SetEnableCache(bool InEnableCache) { EnableCache = InEnableCache; }
-	FORCEINLINE bool				IsCacheEnabled() const { return EnableCache; }
 #endif /// UE_BUILD_DEBUG
 
 #if DEBUG_BLOB_REF_KEEPING == 1
@@ -246,6 +245,9 @@ public:
 		FScopeLock lock(&HashMutex);
 		return AddGloballyUniqueHashInternal(Hash);
 	}
+
+	FORCEINLINE void				SetEnableCache(bool InEnableCache) { bEnableCache = InEnableCache; }
+	FORCEINLINE bool				IsCacheEnabled() const { return bEnableCache; }
 
 	FORCEINLINE BlobberObserverSourcePtr GetObserverSource() const { return ObserverSource; }
 

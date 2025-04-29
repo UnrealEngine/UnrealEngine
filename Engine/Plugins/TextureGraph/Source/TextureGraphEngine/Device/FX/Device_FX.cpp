@@ -83,7 +83,6 @@ void Device_FX::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		Collector.AddReferencedObject(RT);
 	}
-
 }
 
 FString Device_FX::GetReferencerName() const
@@ -617,7 +616,8 @@ TexPtr Device_FX::AllocateRenderTarget(const BufferDescriptor& Desc)
 		if (RT->GetResource())
 		{
 			check(IsInGameThread());
-			RTUsed.push_back(RT);
+			if (TextureGraphEngine::GetBlobber()->IsCacheEnabled())
+				RTUsed.push_back(RT);
 
 			TexPtr TextureObj = std::make_shared<Tex>(RT);
 			return TextureObj;
@@ -632,7 +632,8 @@ TexPtr Device_FX::AllocateRenderTarget(const BufferDescriptor& Desc)
 
 	check(TextureObj->GetRenderTarget());
 
-	RTUsed.push_back(TextureObj->GetRenderTarget());
+	if (TextureGraphEngine::GetBlobber()->IsCacheEnabled())
+		RTUsed.push_back(TextureObj->GetRenderTarget());
 
 	DeviceNativeTask_Lambda_Func allocateFunction = [this, TextureObj]() { return AllocateRTResource(TextureObj); };
 	auto Task = DeviceNativeTask_Lambda::Create(this, (int32)E_Priority::kSystem, TEXT("AllocateRenderTarget"), allocateFunction);

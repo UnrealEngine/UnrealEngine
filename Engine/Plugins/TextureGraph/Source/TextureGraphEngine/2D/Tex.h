@@ -101,6 +101,7 @@ protected:
 	TextureFilter					Filter = TextureFilter::TF_Bilinear;/// The filtering of the Texture/RT
 	RenderMaterial_FXPtr			CopyMat;						/// Copy material
 	CHashPtr						HashObj;						/// The hash for this Texture. This is totally optional
+	bool							bNoCache = false;				/// Is this not supposed to be cached
 
 	void							InitTexture(const uint8* Pixels, size_t Length);
 	UTexture2D*						CreateTexture(uint32 Width, uint32 Height, EPixelFormat PixelFormat, bool sRGB, UObject* Package);

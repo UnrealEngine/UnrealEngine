@@ -1433,7 +1433,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 		const bool bOverwriteTextures = true;
 		const bool bSave = false;
 		const bool bExportAll = false;
-		UTG_AsyncExportTask* Task = UTG_AsyncExportTask::TG_AsyncExportTask(TextureGraphInstance, bOverwriteTextures, bSave, bExportAll);
+		const bool bDisableCache = false; /// Change this to true to fix the memory bug 
+		UTG_AsyncExportTask* Task = UTG_AsyncExportTask::TG_AsyncExportTask(TextureGraphInstance, bOverwriteTextures, bSave, bExportAll, bDisableCache);
 		Task->ActivateBlocking(nullptr);
 		Task->MarkAsGarbage();
 	}

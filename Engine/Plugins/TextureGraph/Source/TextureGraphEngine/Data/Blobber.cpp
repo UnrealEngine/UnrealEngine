@@ -29,13 +29,11 @@ Blobber::~Blobber()
 
 Blobber::BlobCacheEntryPtr Blobber::FindInternal(HashType Hash)
 {
-#if UE_BUILD_DEBUG
-	if (!EnableCache)
+	if (!bEnableCache)
 	{
-		UE_LOG(LogBlob, Warning, TEXT("CACHING DISABLED!"));
+		UE_LOG(LogBlob, VeryVerbose, TEXT("CACHING DISABLED!"));
 		return nullptr;
 	}
-#endif /// UE_BUILD_DEBUG
 
 	if (TextureGraphEngine::IsDestroying())
 		return nullptr;
@@ -841,12 +839,18 @@ BlobPtr Blobber::Remove(HashType Hash)
 
 void Blobber::AddBlobEntryThreadSafe(HashType Hash, BlobPtr BlobObj, BlobCacheOptions Options)
 {
+	if (!bEnableCache)
+		return;
+
 	FScopeLock Lock(&BlobLookupLock);
 	AddBlobEntry(Hash, BlobObj, Options);
 }
 
 void Blobber::AddBlobEntry(HashType Hash, BlobPtr BlobObj, BlobCacheOptions Options)
 {
+	if (!bEnableCache)
+		return;
+
 #if DEBUG_BLOB_REF_KEEPING == 1
 	AddReferencedBlob(BlobObj.get(), nullptr);
 #endif 

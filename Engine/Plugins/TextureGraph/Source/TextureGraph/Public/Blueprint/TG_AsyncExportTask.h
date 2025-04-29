@@ -22,7 +22,7 @@ class TEXTUREGRAPH_API UTG_AsyncExportTask : public UTG_AsyncRenderTaskBase
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "TextureGraph" , meta=(DisplayName="Texture Graph Export (Async)", BlueprintInternalUseOnly = "true"))
-	static UTG_AsyncExportTask* TG_AsyncExportTask(UTextureGraphBase* TextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll);
+	static UTG_AsyncExportTask* TG_AsyncExportTask(UTextureGraphBase* TextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll, const bool bDisableCache = false);
 
 	virtual void Activate() override;
 	virtual const TArray<UTextureRenderTarget2D*>& ActivateBlocking(JobBatchPtr Batch);
@@ -34,6 +34,7 @@ public:
 
 private:
 
+	bool bBlobberCachingState;
 	UFUNCTION()
 	void OnExportDone();
 	bool bOverwriteTextures = true;

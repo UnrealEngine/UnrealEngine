@@ -13,13 +13,17 @@ UTG_AsyncExportTask::UTG_AsyncExportTask(const FObjectInitializer& ObjectInitial
 {
 }
 
-UTG_AsyncExportTask* UTG_AsyncExportTask::TG_AsyncExportTask( UTextureGraphBase* InTextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll)
+UTG_AsyncExportTask* UTG_AsyncExportTask::TG_AsyncExportTask( UTextureGraphBase* InTextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll, const bool bDisableCache)
 {
 	UTG_AsyncExportTask* Task = NewObject<UTG_AsyncExportTask>();
 	Task->SetFlags(RF_Standalone);
 	Task->bOverwriteTextures = OverwriteTextures;
 	Task->bSave = bSave;
 	Task->bExportAll = bExportAll;
+
+	Task->bBlobberCachingState = TextureGraphEngine::GetBlobber()->IsCacheEnabled();
+	if (bDisableCache)
+		TextureGraphEngine::GetBlobber()->SetEnableCache(false);
 
 	if (InTextureGraph != nullptr)
 	{
@@ -87,6 +91,8 @@ void UTG_AsyncExportTask::OnExportDone()
 	TextureGraphPtr->FlushInvalidations();
 	ClearFlags(RF_Standalone);
 	SetReadyToDestroy();
+
+	TextureGraphEngine::GetBlobber()->SetEnableCache(bBlobberCachingState);
 }
 
 void UTG_AsyncExportTask::FinishDestroy()

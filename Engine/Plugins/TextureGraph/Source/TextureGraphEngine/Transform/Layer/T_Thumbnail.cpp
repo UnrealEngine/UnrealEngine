@@ -25,6 +25,9 @@ JobBatchPtr AddThumbJobToCycle(TiledBlobPtr InBlobToBind, JobUPtr JobPtr, UObjec
 
 TiledBlobRef T_Thumbnail::Bind(UMixInterface* Mix, UObject* Model, TiledBlobPtr InBlobToBind, int32 InTargetId)
 {
+	if (TextureGraphEngine::GetBlobber()->IsCacheEnabled())
+		return TextureHelper::GetBlack();
+
 	if (InBlobToBind.get() == nullptr)
 		return TextureHelper::GetBlack();
 

@@ -156,7 +156,7 @@ void Scheduler::Update(float dt)
 		CurrentBatch = BatchToRun;
 		CurrentBatchStartTime = Util::Time();
 
-		UE_LOG(LogBatch, Log, TEXT("Next Batch: %llu [Prev: %llu]"), CurrentBatch->GetBatchId(), PreviousBatch ? PreviousBatch->GetBatchId() : 0);
+		//UE_LOG(LogBatch, Log, TEXT("Next Batch: %llu [Prev: %llu]"), CurrentBatch->GetBatchId(), PreviousBatch ? PreviousBatch->GetBatchId() : 0);
 
 		if (!CurrentBatch->WasGeneratedFromIdleService())
 			TimeSinceIdle = Util::Time();
@@ -187,6 +187,7 @@ void Scheduler::Update(float dt)
 				PreviousBatch->GetCycle()->GetDetails().BroadcastOnDone();
 
 				UE_LOG(LogBatch, Verbose, TEXT("Scheduler Observer::BatchJobsDone finished for Batch: %llu"), PreviousBatch ? PreviousBatch->GetBatchId() : -1);
+				PreviousBatch = nullptr;
 			})
 			.then([this]()
 				{

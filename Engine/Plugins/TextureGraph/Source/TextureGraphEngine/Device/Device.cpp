@@ -293,7 +293,8 @@ DeviceBufferRef Device::AddInternal(DeviceBufferRef& Buffer)
 		//ObserverSource->AddBuffer(Buffer.get(), Hash->Value(), Buffer->Descriptor()); /// notify the creation of a new DeviceBuffer
 
 		DeviceBufferPtr BufferRef = Buffer; ///!owningRef ? std::shared_ptr<DeviceBuffer>(Buffer, Device::CollectBuffer) : owningRef;
-		Cache.Insert(Hash->Value(), BufferRef);
+		if (TextureGraphEngine::GetBlobber()->IsCacheEnabled())
+			Cache.Insert(Hash->Value(), BufferRef);
 		UE_LOG(LogDevice, VeryVerbose, TEXT("Device count: %d"), Cache.GetCache().Num());
 	}
 
