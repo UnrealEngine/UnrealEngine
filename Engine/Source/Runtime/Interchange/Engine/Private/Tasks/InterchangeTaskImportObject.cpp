@@ -25,6 +25,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "InterchangeHelper.h"
 
 namespace UE::Interchange::Private
 {
@@ -40,7 +41,14 @@ namespace UE::Interchange::Private
 		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(OutAssetName, ESanitizeNameTypeFlags::ObjectName | ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage);
 		FString SubPath;
 		FactoryNode->GetCustomSubPath(SubPath);
-		OutPackageName = FPaths::Combine(*PackageBasePath, *SubPath, *OutAssetName);
+
+		FString PackagePath = FPaths::Combine(*PackageBasePath, *SubPath);
+		int32 MaxPath = GetAssetNameMaxCharCount(*PackagePath);
+
+		// We don't want to take into account the '/Game' length, hence number 5
+		OutAssetName = DesiredAssetName(OutAssetName, PackagePath.Len() - 5, MaxPath);
+
+		OutPackageName = FPaths::Combine(*PackagePath, *OutAssetName);
 		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(OutPackageName, ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage);
 	}
 
