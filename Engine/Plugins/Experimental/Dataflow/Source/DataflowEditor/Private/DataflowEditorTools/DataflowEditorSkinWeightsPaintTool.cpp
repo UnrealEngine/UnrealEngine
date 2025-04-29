@@ -268,6 +268,9 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 			}
 			SkinWeightNode->ReportVertexWeights(SetupIndices, SetupWeights, CurrentIndices, CurrentWeights);
 			SkinWeightNode->Invalidate();
+
+			// Avoid rebuilding the skeletal mesh after updating the skin weights
+			SkinWeightNode->ValidateSkeletalMesh();
 		}
 	}
 }

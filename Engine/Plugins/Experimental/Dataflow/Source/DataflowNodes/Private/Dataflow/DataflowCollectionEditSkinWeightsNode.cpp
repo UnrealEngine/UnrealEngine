@@ -66,9 +66,13 @@ static bool CreateSkeletalMesh(USkeletalMesh* SkeletalMesh, const TArray<UE::Geo
 		Materials.Add(FSkeletalMaterial());
 		MaterialView = Materials;
 	}
+
+	static constexpr bool bRecomputeTangents = false;
+	static constexpr bool bRecomputeNormals = false;
+	static constexpr bool bCacheOptimize = false;
 	
 	if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-		SkeletalMesh, MeshDescriptions, MaterialView, ReferenceSkeleton,true, true))
+		SkeletalMesh, MeshDescriptions, MaterialView, ReferenceSkeleton, bRecomputeNormals, bRecomputeTangents, bCacheOptimize))
 	{
 		return false;
 	}
@@ -187,6 +191,7 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(const TShare
 {
 	if(RootActor)
 	{
+		const bool bNeedsConstruction = (SkeletalMesh == nullptr) || !bValidSkeletalMesh;
 		if(!SkeletalMesh)
 		{
 			//Create transient skeletal mesh
@@ -194,12 +199,20 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(const TShare
 			SkeletalMeshName = MakeUniqueObjectName(NodeOwner, USkeletalMesh::StaticClass(), *SkeletalMeshName, EUniqueObjectNameOptions::GloballyUnique).ToString();
 			SkeletalMesh = NewObject<USkeletalMesh>(NodeOwner, FName(*SkeletalMeshName), RF_Transient);
 		}
-		USkeletalMeshComponent* SkeletalMeshComponent = NewObject<USkeletalMeshComponent>(RootActor, FName("Dataflow_SkeletalMesh"));
-		if(UE::Dataflow::Private::BuildSkeletalMesh(SkeletalMesh, RenderCollection, ObjectSkeleton))
+		if(bNeedsConstruction)
 		{
-			SkeletalMeshComponent->SetSkeletalMesh(SkeletalMesh);
+			bValidSkeletalMesh = UE::Dataflow::Private::BuildSkeletalMesh(SkeletalMesh, RenderCollection, ObjectSkeleton);
+			if(!bValidSkeletalMesh)
+			{
+				SkeletalMesh = nullptr;
+			}
 		}
-		PrimitiveComponents.Add(SkeletalMeshComponent);
+		if(SkeletalMesh)
+		{
+			USkeletalMeshComponent* SkeletalMeshComponent = NewObject<USkeletalMeshComponent>(RootActor, FName("Dataflow_SkeletalMesh"));
+			SkeletalMeshComponent->SetSkeletalMesh(SkeletalMesh);
+			PrimitiveComponents.Add(SkeletalMeshComponent);
+		}
 	}
 }
 
@@ -328,6 +341,11 @@ FCollectionAttributeKey FDataflowCollectionEditSkinWeightsNode::GetBoneWeightsKe
 		Key.Attribute = BoneWeightsName;
 	}
 	return Key;
+}
+
+void FDataflowCollectionEditSkinWeightsNode::OnInvalidate()
+{
+	bValidSkeletalMesh = false;
 }
 
 #if WITH_EDITOR

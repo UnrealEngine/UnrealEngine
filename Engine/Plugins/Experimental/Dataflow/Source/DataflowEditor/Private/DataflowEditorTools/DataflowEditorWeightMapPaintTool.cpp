@@ -1790,17 +1790,11 @@ void UDataflowEditorWeightMapPaintTool::UpdateSelectedNode()
 
 	if (bHaveDynamicMeshToWeightConversion)
 	{
-		TArray<float> FinalWeights;
-		FinalWeights.Init(0.f, WeightToDynamicMesh.Num());
-		for (int32 DynamicMeshIdx = 0; DynamicMeshIdx < CurrentWeights.Num(); ++DynamicMeshIdx)
-		{
-			FinalWeights[DynamicMeshToWeight[DynamicMeshIdx]] = CurrentWeights[DynamicMeshIdx];
-		}
-		WeightMapNodeToUpdate->ReportVertexWeights(SetupWeights, FinalWeights);
+		WeightMapNodeToUpdate->ReportVertexWeights(SetupWeights, CurrentWeights, DynamicMeshToWeight);
 	}
 	else
 	{
-		WeightMapNodeToUpdate->ReportVertexWeights(SetupWeights, CurrentWeights);
+		WeightMapNodeToUpdate->ReportVertexWeights(SetupWeights, CurrentWeights, {});
 	}
 	
 	WeightMapNodeToUpdate->Name = UpdateWeightMapProperties->Name;

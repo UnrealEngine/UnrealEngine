@@ -85,6 +85,9 @@ public:
 
 	/** Get the weights attribute key to retrieve/set the weight values*/
     FCollectionAttributeKey GetBoneWeightsKey(UE::Dataflow::FContext& Context) const;
+
+	/** Validate the skeletal mesh construction */
+	void ValidateSkeletalMesh() {bValidSkeletalMesh = true;}
 private:
 
 	//~ Begin FDataflowPrimitiveNode interface
@@ -92,6 +95,7 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual void AddPrimitiveComponents(const TSharedPtr<const FManagedArrayCollection> RenderCollection,
 		TObjectPtr<UObject> NodeOwner, TObjectPtr<AActor> RootActor, TArray<TObjectPtr<UPrimitiveComponent>>& PrimitiveComponents) override;
+	virtual void OnInvalidate() override;
 #if WITH_EDITOR
 	virtual bool CanDebugDraw() const override { return true; }
 	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
@@ -104,4 +108,7 @@ private:
 	/** Transient skeletal mesh built from dataflow render collection */
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
+
+	/** Valid skeletal mesh boolean to trigger the construction */
+	bool bValidSkeletalMesh = false;
 };

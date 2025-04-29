@@ -228,22 +228,24 @@ FCollectionAttributeKey FDataflowCollectionAddScalarVertexPropertyNode::GetWeigh
 	return Key;
 }
 
-void FDataflowCollectionAddScalarVertexPropertyNode::ReportVertexWeights(const TArray<float>& SetupWeights, const TArray<float>& FinalWeights)
+void FDataflowCollectionAddScalarVertexPropertyNode::ReportVertexWeights(const TArray<float>& SetupWeights, const TArray<float>& FinalWeights,
+		const TArray<int32>& WeightIndices)
 {
-	check(SetupWeights.Num() == FinalWeights.Num());
-	VertexWeights.SetNumZeroed(FinalWeights.Num());
+	check((WeightIndices.Num() == FinalWeights.Num()) || (WeightIndices.IsEmpty() && (SetupWeights.Num() == FinalWeights.Num())));
+	VertexWeights.SetNumZeroed(SetupWeights.Num());
 	for (int32 WeightIndex = 0, NumWeights = FinalWeights.Num(); WeightIndex <NumWeights; ++WeightIndex)
 	{
+		const int32 VertexIndex = WeightIndices.IsEmpty() ? WeightIndex : WeightIndices[WeightIndex];
 		switch (OverrideType)
 		{
 			case EDataflowWeightMapOverrideType::ReplaceAll:
-				VertexWeights[WeightIndex] = FinalWeights[WeightIndex];
+				VertexWeights[VertexIndex] = FinalWeights[WeightIndex];
 				break;
 			case EDataflowWeightMapOverrideType::ReplaceChanged:
-				VertexWeights[WeightIndex] = (SetupWeights[WeightIndex] == FinalWeights[WeightIndex]) ? ReplaceChangedPassthroughValue : FinalWeights[WeightIndex];
+				VertexWeights[VertexIndex] = (SetupWeights[VertexIndex] == FinalWeights[WeightIndex]) ? ReplaceChangedPassthroughValue : FinalWeights[WeightIndex];
 				break;
 			case EDataflowWeightMapOverrideType::AddDifference:
-				VertexWeights[WeightIndex] = FinalWeights[WeightIndex] - SetupWeights[WeightIndex];
+				VertexWeights[VertexIndex] = FinalWeights[WeightIndex] - SetupWeights[VertexIndex];
 				break;
 			default: unimplemented();
 		}
