@@ -57,6 +57,18 @@ EMediaCaptureConversionOperation UNDIMediaOutput::GetConversionOperation(EMediaC
 	}
 }
 
+#if WITH_EDITOR
+FString UNDIMediaOutput::GetDescriptionString() const
+{
+	const FIntPoint Size = GetRequestedSize();
+	return FString::Format(TEXT("{0}x{1} {2} fps {3}"), {
+		Size.X,
+		Size.Y,
+		FString::SanitizeFloat(FrameRate.AsDecimal()),
+		StaticEnum<ENDIMediaOutputPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(DesiredPixelFormat)).ToString() });
+}
+#endif //WITH_EDITOR
+
 UMediaCapture* UNDIMediaOutput::CreateMediaCaptureImpl()
 {
 	UMediaCapture* Result = NewObject<UNDIMediaCapture>();

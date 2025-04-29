@@ -164,3 +164,13 @@ bool URivermaxMediaSource::Validate() const
 	return true;
 }
 
+#if WITH_EDITOR
+FString URivermaxMediaSource::GetDescriptionString() const
+{
+	return FString::Format(TEXT("{0}x{1} {2} fps {3}"), {
+		Resolution.X,
+		Resolution.Y,
+		FString::SanitizeFloat(FrameRate.AsDecimal()),
+		StaticEnum<ERivermaxMediaSourcePixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(PixelFormat)).ToString() });
+}
+#endif //WITH_EDITOR

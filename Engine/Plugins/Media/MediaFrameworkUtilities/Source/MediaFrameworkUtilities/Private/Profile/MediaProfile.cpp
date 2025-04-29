@@ -58,6 +58,35 @@ int32 UMediaProfile::NumMediaSources() const
 	return MediaSources.Num();
 }
 
+void UMediaProfile::AddMediaSource(UMediaSource* MediaSource)
+{
+	MediaSources.Add(MediaSource);
+}
+
+bool UMediaProfile::RemoveMediaSource(int32 Index)
+{
+	if (!MediaSources.IsValidIndex(Index))
+	{
+		return false;
+	}
+	
+	MediaSources.RemoveAt(Index, EAllowShrinking::No);
+	return true;
+}
+
+bool UMediaProfile::MoveMediaSource(int32 CurrentIndex, int32 DestIndex)
+{
+	if (!MediaSources.IsValidIndex(CurrentIndex) || !MediaSources.IsValidIndex(DestIndex))
+	{
+		return false;
+	}
+
+	TObjectPtr<UMediaSource> MediaSource = MediaSources[CurrentIndex];
+	MediaSources.RemoveAt(CurrentIndex, EAllowShrinking::No);
+	MediaSources.Insert(MediaSource, DestIndex);
+	
+	return true;
+}
 
 UMediaOutput* UMediaProfile::GetMediaOutput(int32 Index) const
 {
@@ -74,6 +103,35 @@ int32 UMediaProfile::NumMediaOutputs() const
 	return MediaOutputs.Num();
 }
 
+void UMediaProfile::AddMediaOutput(UMediaOutput* MediaOutput)
+{
+	MediaOutputs.Add(MediaOutput);
+}
+
+bool UMediaProfile::RemoveMediaOutput(int32 Index)
+{
+	if (!MediaOutputs.IsValidIndex(Index))
+	{
+		return false;
+	}
+
+	MediaOutputs.RemoveAt(Index, EAllowShrinking::No);
+	return true;
+}
+
+bool UMediaProfile::MoveMediaOutput(int32 CurrentIndex, int32 DestIndex)
+{
+	if (!MediaOutputs.IsValidIndex(CurrentIndex) || !MediaOutputs.IsValidIndex(DestIndex))
+	{
+		return false;
+	}
+
+	TObjectPtr<UMediaOutput> MediaOutput = MediaOutputs[CurrentIndex];
+	MediaOutputs.RemoveAt(CurrentIndex, EAllowShrinking::No);
+	MediaOutputs.Insert(MediaOutput, DestIndex);
+	
+	return true;
+}
 
 UTimecodeProvider* UMediaProfile::GetTimecodeProvider() const
 {
@@ -291,16 +349,33 @@ void UMediaProfile::SendAnalytics() const
 void UMediaProfile::FixNumSourcesAndOutputs()
 {
 	const int32 NumSourceProxies = IMediaProfileManager::Get().GetAllMediaSourceProxy().Num();
-	if (MediaSources.Num() != NumSourceProxies)
+	const int32 NumOutputProxies = IMediaProfileManager::Get().GetAllMediaOutputProxy().Num();
+
+	const bool bResizeMediaSources = MediaSources.Num() != NumSourceProxies;
+	const bool bResizeMediaOutputs = MediaOutputs.Num() != NumOutputProxies;
+
+	if (bResizeMediaSources || bResizeMediaOutputs)
 	{
-		MediaSources.SetNumZeroed(NumSourceProxies);
 		Modify();
 	}
-
-	const int32 NumOutputProxies = IMediaProfileManager::Get().GetAllMediaOutputProxy().Num();
-	if (MediaOutputs.Num() != NumOutputProxies)
+	
+	if (bResizeMediaSources)
 	{
-		Modify();
+		MediaSources.SetNumZeroed(NumSourceProxies);
+
+#if WITH_EDITOR
+		FPropertyChangedEvent PropertyChangedEvent(StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMediaProfile, MediaSources)), EPropertyChangeType::ArrayAdd);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+#endif // WITH_EDITOR
+	}
+
+	if (bResizeMediaOutputs)
+	{
 		MediaOutputs.SetNumZeroed(NumOutputProxies);
+
+#if WITH_EDITOR
+		FPropertyChangedEvent PropertyChangedEvent(StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMediaProfile, MediaOutputs)), EPropertyChangeType::ArrayAdd);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+#endif // WITH_EDITOR
 	}
 }

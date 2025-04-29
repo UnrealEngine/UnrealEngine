@@ -145,6 +145,10 @@ public:
 	virtual EPixelFormat GetRequestedPixelFormat() const override;
 	virtual EMediaCaptureConversionOperation GetConversionOperation(EMediaCaptureSourceType InSourceType) const override;
 
+#if WITH_EDITOR
+	virtual FString GetDescriptionString() const override;
+#endif //WITH_EDITOR
+	
 protected:
 	virtual UMediaCapture* CreateMediaCaptureImpl() override;
 

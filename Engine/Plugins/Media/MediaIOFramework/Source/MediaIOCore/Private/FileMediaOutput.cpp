@@ -103,6 +103,12 @@ EMediaCaptureConversionOperation UFileMediaOutput::GetConversionOperation(EMedia
 	}
 }
 
+#if WITH_EDITOR
+FString UFileMediaOutput::GetDescriptionString() const
+{
+	return FilePath.Path;
+}
+#endif //WITH_EDITOR
 
 UMediaCapture* UFileMediaOutput::CreateMediaCaptureImpl()
 {

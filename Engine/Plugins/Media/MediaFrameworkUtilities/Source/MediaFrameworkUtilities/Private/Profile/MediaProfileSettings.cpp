@@ -7,6 +7,12 @@
 #include "MediaAssets/ProxyMediaOutput.h"
 #include "Profile/MediaProfile.h"
 
+namespace MediaProfileSettings
+{
+	const FString DefaultProxiesPath = TEXT("/MediaFrameworkUtilities/DefaultProxies");
+	const FString DefaultMediaProxySourceName = TEXT("DefaultMediaProxySource");
+	const FString DefaultMediaProxyOutputName = TEXT("DefaultMediaProxyOutput");
+}
 
 TArray<UProxyMediaSource*> UMediaProfileSettings::LoadMediaSourceProxies() const
 {
@@ -51,6 +57,24 @@ void UMediaProfileSettings::SetMediaSourceProxy(const TArray<UProxyMediaSource*>
 	OnMediaProxiesChanged.Broadcast();
 }
 
+void UMediaProfileSettings::FillDefaultMediaSourceProxies(int32 NumSources, bool bSilent)
+{
+	MediaSourceProxy.Reset(NumSources);
+	for (int32 Index = 1; Index <= NumSources; ++Index)
+	{
+		FString IndexStr = Index > 9 ? FString::FromInt(Index) : TEXT("0") + FString::FromInt(Index);
+		FSoftObjectPath ProxyPath(FString::Format(TEXT("{0}/{1}_{2}"), { MediaProfileSettings::DefaultProxiesPath, MediaProfileSettings::DefaultMediaProxySourceName, IndexStr }));
+		UProxyMediaSource* DefaultProxySource = Cast<UProxyMediaSource>(ProxyPath.TryLoad());
+		check(DefaultProxySource);
+
+		MediaSourceProxy.Add(DefaultProxySource);
+	}
+
+	if (!bSilent)
+	{
+		OnMediaProxiesChanged.Broadcast();
+	}
+}
 
 void UMediaProfileSettings::SetMediaOutputProxy(const TArray<UProxyMediaOutput*>& InProxies)
 {
@@ -62,6 +86,24 @@ void UMediaProfileSettings::SetMediaOutputProxy(const TArray<UProxyMediaOutput*>
 	OnMediaProxiesChanged.Broadcast();
 }
 
+void UMediaProfileSettings::FillDefaultMediaOutputProxies(int32 NumOutputs, bool bSilent)
+{
+	MediaOutputProxy.Reset(NumOutputs);
+	for (int32 Index = 1; Index <= NumOutputs; ++Index)
+	{
+		FString IndexStr = Index > 9 ? FString::FromInt(Index) : TEXT("0") + FString::FromInt(Index);
+		FSoftObjectPath ProxyPath(FString::Format(TEXT("{0}/{1}_{2}"), { MediaProfileSettings::DefaultProxiesPath, MediaProfileSettings::DefaultMediaProxyOutputName, IndexStr }));
+		UProxyMediaOutput* DefaultProxyOutput = Cast<UProxyMediaOutput>(ProxyPath.TryLoad());
+		check(DefaultProxyOutput);
+
+		MediaOutputProxy.Add(DefaultProxyOutput);
+	}
+
+	if (!bSilent)
+	{
+		OnMediaProxiesChanged.Broadcast();
+	}
+}
 
 void UMediaProfileSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {

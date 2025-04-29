@@ -75,6 +75,10 @@ public:
 	virtual FString GetUrl() const override;
 	virtual bool Validate() const override;
 
+#if WITH_EDITOR
+	virtual FString GetDescriptionString() const override;
+#endif //WITH_EDITOR
+	
 public:
 
 	//~ IMediaOptions interface
@@ -91,6 +95,7 @@ private:
 
 	mutable bool bUrlGuard;
 	mutable bool bValidateGuard;
+	mutable bool bConfigurationTextGuard;
 	mutable bool bLeafMediaSource;
 	mutable bool bMediaOptionGuard;
 

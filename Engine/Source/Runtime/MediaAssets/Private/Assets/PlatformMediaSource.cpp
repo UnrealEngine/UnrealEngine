@@ -187,6 +187,22 @@ bool UPlatformMediaSource::Validate() const
 #endif
 }
 
+#if WITH_EDITOR
+FString UPlatformMediaSource::GetDescriptionString() const
+{
+	// Guard against reentrant calls.
+	static bool bIsGettingConfigText = false;
+	if (bIsGettingConfigText)
+	{
+		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetConfigurationDisplayText - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		return FString();
+	}
+	TGuardValue<bool> Guard(bIsGettingConfigText, true);
+
+	UMediaSource* PlatformMediaSource = GetMediaSource();
+	return (PlatformMediaSource != nullptr) ? PlatformMediaSource->GetDescriptionString() : FString();
+}
+#endif //WITH_EDITOR
 
 /* UPlatformMediaSource implementation
  *****************************************************************************/

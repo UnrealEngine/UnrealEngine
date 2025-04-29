@@ -5,6 +5,7 @@
 #include "Aja/Aja.h"
 #include "AjaDeviceProvider.h"
 #include "AjaMediaPrivate.h"
+#include "IMediaIOCoreModule.h"
 #include "MediaIOCorePlayerBase.h"
 
 UAjaMediaSource::UAjaMediaSource()
@@ -280,6 +281,19 @@ bool UAjaMediaSource::Validate() const
 
 	return true;
 }
+
+#if WITH_EDITOR
+FString UAjaMediaSource::GetDescriptionString() const
+{
+	IMediaIOCoreDeviceProvider* DeviceProviderPtr = IMediaIOCoreModule::Get().GetDeviceProvider(FAjaDeviceProvider::GetProviderName());
+	if (DeviceProviderPtr)
+	{
+		return DeviceProviderPtr->ToText(MediaConfiguration, bAutoDetectInput).ToString(); 
+	}
+
+	return Super::GetDescriptionString();
+}
+#endif //WITH_EDITOR
 
 #if WITH_EDITOR
 bool UAjaMediaSource::CanEditChange(const FProperty* InProperty) const

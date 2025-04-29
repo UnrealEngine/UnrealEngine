@@ -2,9 +2,12 @@
 
 #include "BlackmagicMediaOutput.h"
 
+#include "BlackmagicDeviceProvider.h"
 #include "BlackmagicLib.h"
 #include "BlackmagicMediaCapture.h"
 #include "IBlackmagicMediaModule.h"
+#include "IMediaIOCoreDeviceProvider.h"
+#include "IMediaIOCoreModule.h"
 #include "Modules/ModuleManager.h"
 
 
@@ -134,6 +137,19 @@ EMediaCaptureConversionOperation UBlackmagicMediaOutput::GetConversionOperation(
 	}
 	return Result;
 }
+
+#if WITH_EDITOR
+FString UBlackmagicMediaOutput::GetDescriptionString() const
+{
+	IMediaIOCoreDeviceProvider* DeviceProviderPtr = IMediaIOCoreModule::Get().GetDeviceProvider(FBlackmagicDeviceProvider::GetProviderName());
+	if (DeviceProviderPtr)
+	{
+		return DeviceProviderPtr->ToText(OutputConfiguration).ToString(); 
+	}
+
+	return Super::GetDescriptionString();
+}
+#endif //WITH_EDITOR
 
 UMediaCapture* UBlackmagicMediaOutput::CreateMediaCaptureImpl()
 {

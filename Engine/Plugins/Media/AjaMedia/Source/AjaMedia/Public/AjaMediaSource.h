@@ -137,6 +137,10 @@ public:
 
 	virtual FString GetUrl() const override;
 	virtual bool Validate() const override;
+	
+#if WITH_EDITOR
+	virtual FString GetDescriptionString() const override;
+#endif //WITH_EDITOR
 
 
 public:

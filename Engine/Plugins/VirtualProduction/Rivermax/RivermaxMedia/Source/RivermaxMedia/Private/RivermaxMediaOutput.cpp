@@ -57,6 +57,18 @@ EMediaCaptureConversionOperation URivermaxMediaOutput::GetConversionOperation(EM
 	return Result;
 }
 
+#if WITH_EDITOR
+FString URivermaxMediaOutput::GetDescriptionString() const
+{
+	const FIntPoint Size = GetRequestedSize();
+	return FString::Format(TEXT("{0}x{1} {2} fps {3}"), {
+		Size.X,
+		Size.Y,
+		FString::SanitizeFloat(VideoStream.FrameRate.AsDecimal()),
+		StaticEnum<ERivermaxMediaOutputPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(VideoStream.PixelFormat)).ToString() });
+}
+#endif //WITH_EDITOR
+
 void URivermaxMediaOutput::ExportSDP(const FString& InPath)
 {
 	TArray<char> SDP;

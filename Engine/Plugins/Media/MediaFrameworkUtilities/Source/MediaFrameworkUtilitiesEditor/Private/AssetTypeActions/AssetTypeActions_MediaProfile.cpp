@@ -2,10 +2,18 @@
 
 #include "AssetTypeActions/AssetTypeActions_MediaProfile.h"
 
+#include "AssetEditor/MediaProfileEditor.h"
 #include "AssetEditor/MediaProfileEditorToolkit.h"
 #include "Profile/MediaProfile.h"
 
 #define LOCTEXT_NAMESPACE "MediaProfileEditor"
+
+/** Feature flag for the new media profile editor */
+static TAutoConsoleVariable<bool> CVarUseNewMediaProfileEditor(
+	TEXT("MediaProfile.UseNewMediaProfileEditor"), false,
+	TEXT("(Experimental) If true, the new media profile editor will be used when opening media profile assets.")
+	TEXT("If false (default), the existing media profile editor will be used."),
+	ECVF_Default);
 
 FText FAssetTypeActions_MediaProfile::GetName() const
 {
@@ -23,7 +31,15 @@ void FAssetTypeActions_MediaProfile::OpenAssetEditor(const TArray<UObject*>& InO
 	{
 		if (UMediaProfile* Asset = Cast<UMediaProfile>(Obj))
 		{
-			FMediaProfileEditorToolkit::CreateEditor(EToolkitMode::Standalone, EditWithinLevelEditor, Asset);
+			const bool bUseNewMediaProfileEditor = CVarUseNewMediaProfileEditor.GetValueOnAnyThread();
+			if (bUseNewMediaProfileEditor)
+			{
+				FMediaProfileEditor::CreateMediaProfileEditor(EToolkitMode::Standalone, EditWithinLevelEditor, Asset);
+			}
+			else
+			{
+				FMediaProfileEditorToolkit::CreateEditor(EToolkitMode::Standalone, EditWithinLevelEditor, Asset);
+			}
 		}
 	}
 }

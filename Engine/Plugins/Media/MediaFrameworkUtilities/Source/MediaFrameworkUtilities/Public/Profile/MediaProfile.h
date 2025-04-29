@@ -71,6 +71,27 @@ public:
 	int32 NumMediaSources() const;
 
 	/**
+	 * Adds the specified media source to the profile's list of media sources
+	 * @param MediaSource The media source to add
+	 */
+	void AddMediaSource(UMediaSource* MediaSource);
+	
+	/**
+	 * Removes the specified media source from the profile's list of sources
+	 * @param Index The index of the media source to remove
+	 * @return true if the media source was removed
+	 */
+	bool RemoveMediaSource(int32 Index);
+
+	/**
+	 * Moves the media source at the specified index to the destination index, shifting other media sources down to accommodate
+	 * @param CurrentIndex The current index of the media source to move
+	 * @param DestIndex The index to put the media source at
+	 * @return true if the move occurred, otherwise false
+	 */
+	bool MoveMediaSource(int32 CurrentIndex, int32 DestIndex);
+	
+	/**
 	 * Get the media output for the selected proxy.
 	 *
 	 * @return The media output, or nullptr if not set.
@@ -82,6 +103,27 @@ public:
 	 */
 	int32 NumMediaOutputs() const;
 
+	/**
+	 * Adds the specified media output to the profile's list of media outputs
+	 * @param MediaOutput The media output to add
+	 */
+	void AddMediaOutput(UMediaOutput* MediaOutput);
+	
+	/**
+	 * Removes the specified media output from the profile's list of outputs
+	 * @param Index The index of the media output to remove
+	 * @return true if the media output was removed
+	 */
+	bool RemoveMediaOutput(int32 Index);
+
+	/**
+	 * Moves the media output at the specified index to the destination index, shifting other media outputs down to accommodate
+	 * @param CurrentIndex The current index of the media output to move
+	 * @param DestIndex The index to put the media output at
+	 * @return true if the move occurred, otherwise false
+	 */
+	bool MoveMediaOutput(int32 CurrentIndex, int32 DestIndex);
+	
 	/**
 	 * Get the timecode provider.
 	 *

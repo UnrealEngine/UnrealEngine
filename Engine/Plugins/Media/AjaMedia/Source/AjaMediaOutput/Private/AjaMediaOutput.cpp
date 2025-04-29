@@ -2,10 +2,12 @@
 
 #include "AjaMediaOutput.h"
 
+#include "AjaDeviceProvider.h"
 #include "AJALib.h"
 #include "AjaMediaCapture.h"
 #include "AjaMediaSettings.h"
 #include "IAjaMediaModule.h"
+#include "IMediaIOCoreModule.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/EnterpriseObjectVersion.h"
 
@@ -202,6 +204,19 @@ EMediaCaptureConversionOperation UAjaMediaOutput::GetConversionOperation(EMediaC
 	}
 	return Result;
 }
+
+#if WITH_EDITOR
+FString UAjaMediaOutput::GetDescriptionString() const
+{
+	IMediaIOCoreDeviceProvider* DeviceProviderPtr = IMediaIOCoreModule::Get().GetDeviceProvider(FAjaDeviceProvider::GetProviderName());
+	if (DeviceProviderPtr)
+	{
+		return DeviceProviderPtr->ToText(OutputConfiguration).ToString(); 
+	}
+
+	return Super::GetDescriptionString();
+}
+#endif // WITH_EDITOR
 
 UMediaCapture* UAjaMediaOutput::CreateMediaCaptureImpl()
 {

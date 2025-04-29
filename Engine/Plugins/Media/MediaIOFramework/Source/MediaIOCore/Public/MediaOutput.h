@@ -87,6 +87,9 @@ public:
 	virtual EMediaCaptureConversionOperation GetConversionOperation(EMediaCaptureSourceType InSourceType) const { return EMediaCaptureConversionOperation::NONE; }
 	
 #if WITH_EDITOR
+	/** Gets a string that sums up the media output's description for UI purposes */
+	virtual FString GetDescriptionString() const { return FString(); }
+	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOutputModified, UMediaOutput*);
 	FOnOutputModified& OnOutputModified() { return OnOutputModifiedDelegate; }
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;

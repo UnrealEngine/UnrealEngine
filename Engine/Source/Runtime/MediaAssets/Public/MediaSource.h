@@ -81,6 +81,9 @@ public:
 	 */
 	void SetThumbnail(UTexture* InTexture) { ThumbnailImage = InTexture; }
 
+	/** Gets a string that sums up the media source's description for UI purposes */
+	MEDIAASSETS_API virtual FString GetDescriptionString() const { return GetUrl(); }
+	
 #endif // WITH_EDITOR
 
 	/**

@@ -49,6 +49,21 @@ bool UProxyMediaSource::Validate() const
 	return (CurrentProxy != nullptr) ? CurrentProxy->Validate() : false;
 }
 
+#if WITH_EDITOR
+FString UProxyMediaSource::GetDescriptionString() const
+{
+	// Guard against reentrant calls.
+	if (bConfigurationTextGuard)
+	{
+		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetConfigurationDisplayText - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		return FString();
+	}
+	TGuardValue<bool> Guard(bConfigurationTextGuard, true);
+
+	UMediaSource* CurrentProxy = GetMediaSource();
+	return (CurrentProxy != nullptr) ? CurrentProxy->GetDescriptionString() : FString();
+}
+#endif //WITH_EDITOR
 
 /* UMediaSourceProxy implementation
  *****************************************************************************/

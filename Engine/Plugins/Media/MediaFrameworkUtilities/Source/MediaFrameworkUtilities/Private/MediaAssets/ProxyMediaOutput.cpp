@@ -87,6 +87,21 @@ EMediaCaptureConversionOperation UProxyMediaOutput::GetConversionOperation(EMedi
 	return (CurrentProxy != nullptr) ? CurrentProxy->GetConversionOperation(InSourceType) : EMediaCaptureConversionOperation::NONE;
 }
 
+#if WITH_EDITOR
+FString UProxyMediaOutput::GetDescriptionString() const
+{
+	// Guard against reentrant calls.
+	if (bConfigurationTextGuard)
+	{
+		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UProxyMediaOutput::GetConfigurationDisplayText - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		return FString();
+	}
+	TGuardValue<bool> Guard(bConfigurationTextGuard, true);
+
+	UMediaOutput* CurrentProxy = GetMediaOutput();
+	return (CurrentProxy != nullptr) ? CurrentProxy->GetDescriptionString() : FString();
+}
+#endif //WITH_EDITOR
 
 UMediaCapture* UProxyMediaOutput::CreateMediaCaptureImpl()
 {

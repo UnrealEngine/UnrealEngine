@@ -5,6 +5,7 @@
 #include "BlackmagicDeviceProvider.h"
 #include "BlackmagicMediaPrivate.h"
 #include "IBlackmagicMediaModule.h"
+#include "IMediaIOCoreModule.h"
 
 #include "MediaIOCorePlayerBase.h"
 
@@ -172,6 +173,19 @@ bool UBlackmagicMediaSource::Validate() const
 
 	return true;
 }
+
+#if WITH_EDITOR
+FString UBlackmagicMediaSource::GetDescriptionString() const
+{
+	IMediaIOCoreDeviceProvider* DeviceProviderPtr = IMediaIOCoreModule::Get().GetDeviceProvider(FBlackmagicDeviceProvider::GetProviderName());
+	if (DeviceProviderPtr)
+	{
+		return DeviceProviderPtr->ToText(MediaConfiguration, bAutoDetectInput).ToString(); 
+	}
+
+	return Super::GetDescriptionString();
+}
+#endif //WITH_EDITOR
 
 void UBlackmagicMediaSource::AssignDefaultConfiguration()
 {
