@@ -1074,11 +1074,11 @@ void FStatsThreadState::AddToHistoryAndEmpty(FStatPacketArray& NewData)
 		}
 	}
 
-	check(History.Num() <= HistoryFrames * 4 + 5);
-	check(CondensedStackHistory.Num() <= HistoryFrames * 4 + 5);
-	check(GoodFrames.Num() <= HistoryFrames * 4 + 5);
+	check(History.Num() <= HistoryFrames * 2 + 5);
+	check(CondensedStackHistory.Num() <= HistoryFrames * 2 + 5);
+	check(GoodFrames.Num() <= HistoryFrames * 2 + 5);
 #if DO_CHECK
-	if (BadFrames.Num() > HistoryFrames * 4 + 5)
+	if (BadFrames.Num() > HistoryFrames * 2 + 5)
 	{
 		UE_LOG(LogStats, Display, TEXT("BadFrames.Num(): %d, History.Num(): %d, HistoryFrames: %d"), BadFrames.Num(), History.Num(), HistoryFrames);
 		UE_LOG(LogStats, Display, TEXT("CurrentGameFrame: %lld, CurrentRenderFrame: %lld, CurrentEndOfPipeFrame: %lld, LastFullFrameMetaAndNonFrame: %lld"), CurrentGameFrame, CurrentRenderFrame, CurrentEndOfPipeFrame, LastFullFrameMetaAndNonFrame);
@@ -1093,7 +1093,7 @@ void FStatsThreadState::AddToHistoryAndEmpty(FStatPacketArray& NewData)
 		}
 	}
 #endif
-	check(BadFrames.Num() <= HistoryFrames * 4 + 5);
+	check(BadFrames.Num() <= HistoryFrames * 2 + 5);
 }
 
 
