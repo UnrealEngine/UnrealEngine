@@ -249,8 +249,9 @@ void FMetaHumanCharacterSkinMaterials::ApplySkinParameterOverrides(const FMetaHu
 	ResetParameterValues(InBodyMID);
 
 	// Apply the overrides if found in the table
-	const FName FaceTextureId{ FString::FromInt(InSkinProperties.FaceTextureIndex) };	
-	if (const FMetaHumanCharacterSkinMaterialOverrideRow* Overrides = OverridesDataTable->FindRow<FMetaHumanCharacterSkinMaterialOverrideRow>(FaceTextureId, ContextString))
+	const FName FaceTextureId{ FString::FromInt(InSkinProperties.FaceTextureIndex) };
+	const bool bWarnIfMissing = false;
+	if (const FMetaHumanCharacterSkinMaterialOverrideRow* Overrides = OverridesDataTable->FindRow<FMetaHumanCharacterSkinMaterialOverrideRow>(FaceTextureId, ContextString, bWarnIfMissing))
 	{
 		auto ApplyScalarParameterOverrides = [](UMaterialInstanceDynamic* SkinMaterial, const TMap<FName, float>& ScalarOverrides)
 		{
