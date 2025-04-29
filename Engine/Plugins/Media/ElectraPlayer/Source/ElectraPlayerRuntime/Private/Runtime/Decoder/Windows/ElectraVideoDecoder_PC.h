@@ -45,6 +45,7 @@ class FElectraPlayerVideoDecoderOutputPC : public FVideoDecoderOutputPC
 public:
 	FElectraPlayerVideoDecoderOutputPC() : SampleDim(0, 0)
 	{ }
+	~FElectraPlayerVideoDecoderOutputPC();
 
 	// Hardware decode to buffer (Win7/DX12)
 	void InitializeWithBuffer(const void* InBuffer, uint32 InSize, uint32 InStride, FIntPoint Dim, TSharedPtr<Electra::FParamDict, ESPMode::ThreadSafe> InParamDict);

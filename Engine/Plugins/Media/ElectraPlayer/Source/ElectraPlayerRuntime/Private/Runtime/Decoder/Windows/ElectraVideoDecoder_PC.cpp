@@ -24,7 +24,32 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
+#include "Async/Async.h"
+
 // ------------------------------------------------------------------------------------
+
+FElectraPlayerVideoDecoderOutputPC::~FElectraPlayerVideoDecoderOutputPC()
+{
+	// Release DX11 resources asynchronously. There is some internal synchronization going on that takes a while
+	// to finish that would block the game thread.
+	if (GIsRunning && (Texture.IsValid() || SharedTexture.IsValid() || D3D11Device.IsValid()))
+	{
+		struct FRefCountedObjs
+		{
+			TRefCountPtr<ID3D11Texture2D> Texture;
+			TRefCountPtr<ID3D11Texture2D> SharedTexture;
+			TRefCountPtr<ID3D11Device> D3D11Device;
+		};
+		FRefCountedObjs* rco = new FRefCountedObjs;
+		rco->Texture = MoveTemp(Texture);
+		rco->SharedTexture = MoveTemp(SharedTexture);
+		rco->D3D11Device = MoveTemp(D3D11Device);
+		Async(EAsyncExecution::TaskGraph, [rco]()
+		{
+			delete rco;
+		});
+	}
+}
 
 void FElectraPlayerVideoDecoderOutputPC::SetOwner(const TSharedPtr<IDecoderOutputOwner, ESPMode::ThreadSafe>& InOwningRenderer)
 {
