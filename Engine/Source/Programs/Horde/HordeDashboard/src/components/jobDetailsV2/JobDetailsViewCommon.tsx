@@ -5,7 +5,7 @@ import moment from "moment";
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import backend from "../../backend";
-import { BatchData, GetArtifactResponse, GetJobTimingResponse, GetLabelStateResponse, GetTemplateRefResponse, JobData, JobState, LabelState, ReportPlacement, StepData, StreamData } from "../../backend/Api";
+import { BatchData, GetArtifactResponse, GetJobTimingResponse, GetLabelStateResponse, GetReportResponse, GetTemplateRefResponse, JobData, JobState, LabelState, ReportPlacement, StepData, StreamData } from "../../backend/Api";
 import { JobLabel } from "../../backend/JobDetails";
 import { PollBase } from "../../backend/PollBase";
 import { projectStore } from "../../backend/ProjectStore";
@@ -517,7 +517,9 @@ export class JobDetailsV2 extends PollBase {
    }
 
 
-   getReportData(placement: ReportPlacement, stepId?: string): string | undefined {
+   getSummaryReport(stepId?: string): string | undefined {
+
+      let reports: GetReportResponse[] = [];
 
       if (stepId) {
 
@@ -527,12 +529,25 @@ export class JobDetailsV2 extends PollBase {
             return undefined;
          }
 
-         return step.reports?.find(r => r.placement === placement)?.content;
+         reports = step.reports?.filter(r => r.placement === ReportPlacement.Summary) ?? [];
 
       } else {
 
-         return this.jobData?.reports?.find(r => r.placement === placement)?.content;
+         reports = this.jobData?.reports?.filter(r => r.placement === ReportPlacement.Summary) ?? [];         
       }
+
+      if (!reports.length) {
+         return undefined;
+      }      
+      return reports.map(r => {
+
+         if (r.content) {
+            return `**${r.name}**:  \n` + `${r.content}  \n  \n`            
+         }  else {
+            return "";
+         }
+
+      }).filter(r => !!r).join("");
    }
 
    syncTiming() {

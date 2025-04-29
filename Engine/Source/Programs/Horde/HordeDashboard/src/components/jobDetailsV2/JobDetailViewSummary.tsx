@@ -117,7 +117,7 @@ export const SummaryPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ 
 
    const summary = text.join(".  ");
 
-   const reportData = jobDetails.getReportData(ReportPlacement.Summary);
+   const reportData = jobDetails.getSummaryReport();
    
    const parentJobUrl = jobData.parentJobId && jobData.parentJobId ? `/job/${jobData.parentJobId}?step=${jobData.parentJobStepId}` : undefined;
 
