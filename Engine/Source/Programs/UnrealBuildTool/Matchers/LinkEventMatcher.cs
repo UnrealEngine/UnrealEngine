@@ -13,13 +13,16 @@ namespace UnrealBuildTool.Matchers
 	class LinkEventMatcher : ILogEventMatcher
 	{
 		static readonly Regex s_undefinedReferencePattern = new Regex(
-			@": undefined reference to |undefined symbol|^\s*(ld|ld.lld|(.*clang)):|^[^:]*[^a-zA-Z][a-z]?ld: |^\s*>>>");
+			@": undefined reference to |undefined symbol|^\s*(ld|ld.lld|lld-link|(.*clang)):|^[^:]*[^a-zA-Z][a-z]?ld: |^\s*>>>");
 
 		static readonly Regex s_undefinedSymbolsForArchPattern = new Regex(
 			@"^(\s*)Undefined symbols for architecture");
 
 		static readonly Regex s_ldClangPattern = new Regex(
 			@"^\s*(ld|ld.lld|lld-link|clang):");
+
+		static readonly Regex s_ldClangErrorPattern = new Regex(
+			@"^\s*(ld|ld.lld|lld-link):\s+error:\s+(?<error>.+)$");
 
 		static readonly Regex s_ldMultiplyDefinedPattern = new Regex(
 			@"(?<severity>error): L\d+: symbol `(?<symbol>[^`]+)' multiply defined$");
@@ -150,6 +153,13 @@ namespace UnrealBuildTool.Matchers
 				}
 
 				return builder.ToMatch(LogEventPriority.Highest, LogLevel.Error, KnownLogEvents.Linker_DuplicateSymbol);
+			}
+			if (cursor.TryMatch(s_ldClangErrorPattern, out match))
+			{
+				LogEventBuilder builder = new LogEventBuilder(cursor);
+				builder.Annotate(match.Groups["error"], LogEventMarkup.Message);
+
+				return builder.ToMatch(LogEventPriority.Highest, LogLevel.Error, KnownLogEvents.Linker);
 			}
 
 			return null;

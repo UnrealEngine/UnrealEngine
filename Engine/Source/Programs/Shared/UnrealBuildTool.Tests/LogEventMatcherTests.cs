@@ -715,6 +715,19 @@ namespace UnrealBuildTool.Tests
 		}
 
 		[TestMethod]
+		public void LinkEventMatcher5()
+		{
+			string[] lines =
+			[
+				@"  lld-link: error: Malformed block",
+			];
+
+			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
+			Assert.AreEqual(1, logEvents.Count);
+			CheckEventGroup(logEvents, 0, 1, LogLevel.Error, KnownLogEvents.Linker);
+		}
+
+		[TestMethod]
 		public void MacLinkErrorMatcher()
 		{
 			string[] lines =
