@@ -107,6 +107,7 @@ namespace JSON500
 		Config->bExitOnEsc = CfgJson.Misc.bExitOnEsc;
 		Config->bOverrideViewportsFromExternalConfig = CfgJson.Misc.bOverrideViewportsFromExternalConfig;
 		Config->bOverrideTransformsFromExternalConfig = CfgJson.Misc.bOverrideTransformsFromExternalConfig;
+		Config->RenderFrameSettings.ClusterICVFXOuterViewportBufferRatioMult = CfgJson.Misc.ClusterOuterViewportsBufferRatio;
 
 		// Scene
 		{
@@ -314,6 +315,7 @@ namespace JSON500
 		Json.Misc.bExitOnEsc = Config->bExitOnEsc;
 		Json.Misc.bOverrideViewportsFromExternalConfig = Config->bOverrideViewportsFromExternalConfig;
 		Json.Misc.bOverrideTransformsFromExternalConfig = Config->bOverrideTransformsFromExternalConfig;
+		Json.Misc.ClusterOuterViewportsBufferRatio = Config->RenderFrameSettings.ClusterICVFXOuterViewportBufferRatioMult;
 
 		// Scene
 		{

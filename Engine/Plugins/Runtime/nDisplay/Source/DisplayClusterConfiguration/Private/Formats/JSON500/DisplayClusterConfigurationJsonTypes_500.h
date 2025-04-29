@@ -216,6 +216,7 @@ public:
 		, bExitOnEsc(true)
 		, bOverrideViewportsFromExternalConfig(false)
 		, bOverrideTransformsFromExternalConfig(false)
+		, ClusterOuterViewportsBufferRatio(0.66f)
 	{ }
 
 public:
@@ -230,6 +231,9 @@ public:
 
 	UPROPERTY()
 	bool bOverrideTransformsFromExternalConfig;
+
+	UPROPERTY()
+	float ClusterOuterViewportsBufferRatio;
 };
 
 
