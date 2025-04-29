@@ -53,7 +53,9 @@ void SGraphEditorActionMenu::RefreshAllActions()
 {
 	if (GraphActionMenu)
 	{
-		GraphActionMenu->RefreshAllActions(true, false);
+		constexpr bool bPreserveExpansion = true;
+		constexpr bool bHandleOnSelectionEvent = false;
+		GraphActionMenu->RefreshAllActions(bPreserveExpansion, bHandleOnSelectionEvent);
 	}
 }
 
