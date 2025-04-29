@@ -63,6 +63,8 @@ void FVulkanContextCommon::EndPayload()
 // payloads to the given array. Resets the context so new commands can be recorded.
 void FVulkanContextCommon::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 {
+	FlushProfilerStats();
+
 	FlushPendingSyncPoints();
 
 	if (ContextSyncPoint.IsValid())
@@ -188,6 +190,7 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ER
 	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(InPipeline), EVulkanCommandBufferType::Primary)
 	, Immediate(InImmediate)
 	, RHIPipeline(InPipeline)
+	, bSupportsBreadcrumbs(GRHIGlobals.SupportsTimestampRenderQueries)
 #if (RHI_NEW_GPU_PROFILER == 0)
 	, GpuProfiler(this, &InDevice)
 #endif
@@ -208,6 +211,7 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FV
 	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(ERHIPipeline::Graphics), EVulkanCommandBufferType::Secondary)
 	, Immediate(InImmediate)
 	, RHIPipeline(ERHIPipeline::Graphics)
+	, bSupportsBreadcrumbs(false)
 	, CurrentParallelRenderPassInfo(InParallelRenderPassInfo)
 #if (RHI_NEW_GPU_PROFILER == 0)
 	, GpuProfiler(this, &InDevice)

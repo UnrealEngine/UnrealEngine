@@ -196,6 +196,8 @@ public:
 		return nullptr;
 	}
 
+	virtual void FlushProfilerStats() { /* do nothing */ }
+
 private:
 	FVulkanQueryPool* GetCurrentTimestampQueryPool(FVulkanPayload& Payload);
 	void PrepareNewCommandBuffer(FVulkanPayload& Payload);
@@ -302,10 +304,10 @@ public:
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 
 #if RHI_NEW_GPU_PROFILER
-	void FlushProfilerStats()
+	virtual void FlushProfilerStats() override
 	{
-		// Flush accumulated draw stats
-		if (StatEvent)
+		// Flush accumulated draw stats (if breadcrumbs are available to attach them to)
+		if (StatEvent && bSupportsBreadcrumbs)
 		{
 			GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FStats>() = StatEvent;
 			StatEvent = {};
@@ -402,6 +404,7 @@ public:
 protected:
 	FVulkanCommandListContext* Immediate;
 	const ERHIPipeline RHIPipeline;
+	const bool bSupportsBreadcrumbs;
 
 	void BeginOcclusionQueryBatch(uint32 NumQueriesInBatch);
 

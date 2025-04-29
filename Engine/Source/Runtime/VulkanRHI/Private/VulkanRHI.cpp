@@ -1294,7 +1294,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 		}
 		
 #if RHI_NEW_GPU_PROFILER
-		if (GRHIGlobals.SupportsTimestampRenderQueries && !CurrentParallelRenderPassInfo)
+		if (bSupportsBreadcrumbs)
 		{
 			FlushProfilerStats();
 
@@ -1323,7 +1323,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 	void FVulkanCommandListContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
 #if RHI_NEW_GPU_PROFILER
-		if (GRHIGlobals.SupportsTimestampRenderQueries && !CurrentParallelRenderPassInfo)
+		if (bSupportsBreadcrumbs)
 		{
 			FlushProfilerStats();
 
