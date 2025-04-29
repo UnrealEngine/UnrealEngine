@@ -86,6 +86,8 @@ DEFINE_LOG_CATEGORY(LogClass);
 
 UE_IMPLEMENT_STRUCT("/Script/CoreUObject", TestUninitializedScriptStructMembersTest);
 
+LLM_DEFINE_TAG(UObject_UClass);
+
 #if defined(_MSC_VER) && _MSC_VER == 1900
 	#ifdef PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS
 		PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS
@@ -6902,6 +6904,7 @@ void UClass::ClearFunctionMapsCaches()
 UFunction* UClass::FindFunctionByName(FName InName, EIncludeSuperFlag::Type IncludeSuper) const
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UClass);
 
 	UFunction* Result = nullptr;
 

@@ -22,6 +22,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogUObjectArray, Log, All);
 
 DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("CreateStatId"), CreateStatId, STATGROUP_Object, EStatFlags::Verbose);
 
+LLM_DEFINE_TAG(UObject_UObjectArray);
+
 FUObjectClusterContainer GUObjectClusters;
 
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
@@ -229,9 +231,12 @@ void FUObjectArray::DisableDisregardForGC()
 void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFlags InitialFlags, int32 AlreadyAllocatedIndex, int32 SerialNumber, FRemoteObjectId RemoteId)
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectArray);
 	// Clear asset scopes
+#if LLM_ALLOW_ASSETS_TAGS
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+#endif // LLM_ALLOW_ASSETS_TAGS
 	UE_TRACE_METADATA_CLEAR_SCOPE();
 
 	int32 Index = INDEX_NONE;
@@ -359,6 +364,7 @@ void FUObjectArray::RemoveObjectFromDeleteListeners(UObjectBase* Object)
 void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectArray);
 
 	// This should only be happening on the game thread (GC runs only on game thread when it's freeing objects)
 	check(IsInGameThread());

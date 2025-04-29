@@ -373,8 +373,10 @@ FStreamingManagerCollection& IStreamingManager::Get()
 	if (StreamingManagerCollection == nullptr)
 	{
 		LLM_SCOPE(ELLMTag::StreamingManager);
+#if LLM_ALLOW_ASSETS_TAGS
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+#endif // LLM_ALLOW_ASSETS_TAGS
 		UE_TRACE_METADATA_CLEAR_SCOPE();
 		// Since this is a lazily created static global variable we create it
 		// in the open.

@@ -335,7 +335,9 @@ private:
 template <>
 inline typename TDeferredRegistry<FClassRegistrationInfo>::TType* TDeferredRegistry<FClassRegistrationInfo>::InnerRegister(const TDeferredRegistry<FClassRegistrationInfo>::FRegistrant& Registrant)
 {
+	LLM_DEFINE_STATIC_TAG(UObject_TDeferredRegistry);
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_TDeferredRegistry);
 	return Registrant.InnerRegisterFn();
 }
 

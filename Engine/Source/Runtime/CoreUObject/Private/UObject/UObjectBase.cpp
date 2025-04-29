@@ -36,6 +36,8 @@ DECLARE_CYCLE_STAT(TEXT("CreateStatID"), STAT_CreateStatID, STATGROUP_StatSystem
 
 DEFINE_LOG_CATEGORY_STATIC(LogUObjectBootstrap, Display, Display);
 
+LLM_DEFINE_TAG(UObject_UObjectBase);
+
 #if CSV_PROFILER_STATS && CSV_TRACK_UOBJECT_COUNT
 namespace UObjectStats
 {
@@ -535,6 +537,7 @@ void UObjectBase::Register(const TCHAR* PackageName, const TCHAR* InName)
 void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* PackageName, const TCHAR* InName)
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 
 	FPendingRegistrant* PendingRegistration = new FPendingRegistrant(this);
@@ -624,6 +627,7 @@ static void UObjectProcessRegistrants()
 void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 
 	FPendingRegistrantInfo* Info = PendingRegistrants.Find(Object);
@@ -731,6 +735,7 @@ void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(), const TCHAR* InPacka
 void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompiledInInfo* ClassInfo, size_t NumClassInfo, const FStructRegisterCompiledInInfo* StructInfo, size_t NumStructInfo, const FEnumRegisterCompiledInInfo* EnumInfo, size_t NumEnumInfo)
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 
 	for (size_t Index = 0; Index < NumClassInfo; ++Index)
 	{
@@ -763,6 +768,7 @@ void UClassRegisterAllCompiledInClasses()
 #endif
 	SCOPED_BOOT_TIMING("UClassRegisterAllCompiledInClasses");
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 
 	FClassDeferredRegistry& Registry = FClassDeferredRegistry::Get();
 
@@ -981,6 +987,7 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		return;
 	}
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ProcessNewlyLoadedUObjects"), STAT_ProcessNewlyLoadedUObjects, STATGROUP_ObjectVerbose);
 
 	FPackageDeferredRegistry& PackageRegistry = FPackageDeferredRegistry::Get();
@@ -1060,6 +1067,7 @@ static UPackage* GetScriptPackageFromModuleName (FName InModuleName )
 static void RemoveObjectsInModules(TConstArrayView<FName> InModuleNames)
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveObjectsInModules"), STAT_RemoveObjectsInModules, STATGROUP_ObjectVerbose);
 
 	FPermanentObjectPoolExtents PermanentPool;
@@ -1131,6 +1139,7 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
 static void RemoveLoadedUObjects(TConstArrayView<FName> InModuleNames)
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveLoadedUObjects"), STAT_RemoveLoadedUObjects, STATGROUP_ObjectVerbose);
 
 	FlushAsyncLoading();

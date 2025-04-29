@@ -83,6 +83,8 @@
 
 DEFINE_LOG_CATEGORY(LogObj);
 
+LLM_DEFINE_TAG(UObject_UObjectInternals);
+
 namespace
 {
 	static int32 GPrematureConfigLoadErrorLevel = 0;
@@ -1307,6 +1309,7 @@ bool UObject::ConditionalFinishDestroy()
 void UObject::ConditionalPostLoad()
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_UObjectInternals);
 
 	ensureAlwaysMsgf((GetLoaderType() != ELoaderType::ZenLoader) || !HasAnyFlags(RF_NeedLoad), TEXT("Object '%s' does not have RF_NeedLoad cleared in PostLoad!"), *GetFullName());
 

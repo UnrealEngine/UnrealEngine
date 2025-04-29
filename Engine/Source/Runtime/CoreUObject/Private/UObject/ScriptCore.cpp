@@ -1117,6 +1117,7 @@ void UObject::CallFunction( FFrame& Stack, RESULT_DECL, UFunction* Function )
 
 	SCOPE_CYCLE_UOBJECT(ContextScope, GVerboseScriptStats ? this : nullptr);
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYNAME(TEXT("UObject/UObjectInternals"));
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetClass(), ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET(this, GetClass());
@@ -1324,6 +1325,7 @@ void ProcessLocalFunction(UObject* Context, UFunction* Fn, FFrame& Stack, RESULT
 	if (Context && FLowLevelMemTracker::IsEnabled())
 	{
 		LLM_SCOPE(ELLMTag::UObject);
+		LLM_SCOPE_BYNAME(TEXT("UObject/UObjectInternals"));
 		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Context->GetPackage(), ELLMTagSet::Assets);
 		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Context->GetClass(), ELLMTagSet::AssetClasses);
 		UE_TRACE_METADATA_SCOPE_ASSET(Context, Context->GetClass());
@@ -2084,6 +2086,7 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 	SCOPE_CYCLE_UOBJECT(ContextScope, GVerboseScriptStats ? this : nullptr);
 
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYNAME(TEXT("UObject/UObjectInternals"));
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetClass(), ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET(this, GetClass());

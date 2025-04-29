@@ -8,20 +8,34 @@
 
 bool FMemoryUsageInfoProviderLLM::IsProviderAvailable() const
 {
+	// if !LLM_ALLOW_ASSETS_TAGS there will never be assets tags in any trackers
+	// meaning that we can return false in this case
+#if !LLM_ALLOW_ASSETS_TAGS
+
+	return false;
+
+#else // LLM_ALLOW_ASSETS_TAGS
+
 	return FLowLevelMemTracker::IsEnabled();
+
+#endif // LLM_ALLOW_ASSETS_TAGS
 }
 
 uint64 FMemoryUsageInfoProviderLLM::GetAssetMemoryUsage(FName Asset) const
 {
+#if LLM_ALLOW_ASSETS_TAGS
 	if (FLowLevelMemTracker::IsEnabled())
 	{
 		return FLowLevelMemTracker::Get().GetTagAmountForTracker(ELLMTracker::Default, Asset, ELLMTagSet::Assets, UE::LLM::ESizeParams::Default);
 	}
+#endif // LLM_ALLOW_ASSETS_TAGS
+
 	return 0U;
 }
 
 uint64 FMemoryUsageInfoProviderLLM::GetAssetsMemoryUsage(const TSet<FName>& Assets) const
 {
+#if LLM_ALLOW_ASSETS_TAGS
 	if (FLowLevelMemTracker::IsEnabled())
 	{
 		uint64 TotalSize = 0;
@@ -31,11 +45,14 @@ uint64 FMemoryUsageInfoProviderLLM::GetAssetsMemoryUsage(const TSet<FName>& Asse
 		}
 		return TotalSize;
 	}
+#endif // LLM_ALLOW_ASSETS_TAGS
+
 	return 0U;
 }
 
 uint64 FMemoryUsageInfoProviderLLM::GetAssetsMemoryUsageWithSize(const TSet<FName>& Assets, TMap<FName, uint64>& OutSizes) const
 {
+#if LLM_ALLOW_ASSETS_TAGS
 	if (FLowLevelMemTracker::IsEnabled())
 	{
 		uint64 TotalSize = 0;
@@ -47,16 +64,22 @@ uint64 FMemoryUsageInfoProviderLLM::GetAssetsMemoryUsageWithSize(const TSet<FNam
 		}
 		return TotalSize;
 	}
+#endif // LLM_ALLOW_ASSETS_TAGS
+
 	return 0U;
 }
 
 void FMemoryUsageInfoProviderLLM::GetAllAssetsWithSize(TMap<FName, uint64>& OutAssets) const
 {
+#if LLM_ALLOW_ASSETS_TAGS
+
 	OutAssets.Reset();
 	if (FLowLevelMemTracker::IsEnabled())
 	{
 		FLowLevelMemTracker::Get().GetTrackedTagsNamesWithAmount(OutAssets, ELLMTracker::Default, ELLMTagSet::Assets);
 	}
+	
+#endif // LLM_ALLOW_ASSETS_TAGS
 }
 
 void FMemoryUsageInfoProviderLLM::GetFilteredTagsWithSize(TMap<FName, uint64>& OutTags, ELLMTracker Tracker, ELLMTagSet TagSet, TArray<FLLMTagSetAllocationFilter>& Filters) const
@@ -84,6 +107,12 @@ IMemoryUsageInfoProvider* GetCurrentMemoryUsageInfoProvider()
 
 bool GetFilteredPackagesWithSize(TMap<FName, uint64>& OutPackagesWithSize, FName GroupName /* = NAME_None */, FString AssetSubstring /* = FString() */, FName ClassName /* = NAME_None */, FOutputDevice* ErrorOutput /*= GLog*/)
 {
+#if !LLM_ALLOW_ASSETS_TAGS
+
+	return false;
+
+#else // LLM_ALLOW_ASSETS_TAGS
+
 	TArray<FLLMTagSetAllocationFilter> Filters;
 
 	FName LongName = NAME_None;
@@ -117,10 +146,18 @@ bool GetFilteredPackagesWithSize(TMap<FName, uint64>& OutPackagesWithSize, FName
 	OutPackagesWithSize.ValueSort(TGreater<uint64>());
 
 	return true;
+	
+#endif // LLM_ALLOW_ASSETS_TAGS
 }
 
 bool GetFilteredPackagesCategorizedWithSize(TMap<FName, uint64>& OutPackagesWithSize, FName GroupName /*= NAME_None*/, FString AssetSubstring /*= FString()*/, FName ClassName /*= NAME_None*/, FName CategoryName /*= NAME_None*/, FOutputDevice* ErrorOutput /*= GLog*/)
 {
+#if !LLM_ALLOW_ASSETS_TAGS
+
+	return false;
+
+#else // LLM_ALLOW_ASSETS_TAGS
+
 	TArray<FLLMTagSetAllocationFilter> Filters;
 
 	FName LongName = NAME_None;
@@ -164,10 +201,18 @@ bool GetFilteredPackagesCategorizedWithSize(TMap<FName, uint64>& OutPackagesWith
 	OutPackagesWithSize.ValueSort(TGreater<uint64>());
 
 	return true;
+
+#endif // LLM_ALLOW_ASSETS_TAGS
 }
 
 bool GetFilteredClassesWithSize(TMap<FName, uint64>& OutClassesWithSize, FName GroupName /* = NAME_None */, FString AssetName /* = FString() */, FOutputDevice* ErrorOutput /* = GLog */)
 {
+#if !LLM_ALLOW_ASSETS_TAGS
+
+	return false;
+
+#else // LLM_ALLOW_ASSETS_TAGS
+
 	TArray<FLLMTagSetAllocationFilter> Filters;
 
 	FName LongName = NAME_None;
@@ -187,14 +232,21 @@ bool GetFilteredClassesWithSize(TMap<FName, uint64>& OutClassesWithSize, FName G
 	}
 
 	Internal::GMemoryUsageInfoProviderLLM.GetFilteredTagsWithSize(OutClassesWithSize, ELLMTracker::Default, ELLMTagSet::AssetClasses, Filters);
-
+	
 	OutClassesWithSize.ValueSort(TGreater<uint64>());
 
 	return true;
+#endif // LLM_ALLOW_ASSETS_TAGS
 }
 
 bool GetFilteredGroupsWithSize(TMap<FName, uint64>& OutGroupsWithSize, FString AssetName /* = FString() */, FName ClassName /* = NAME_None */, FOutputDevice* ErrorOutput /* = GLog */)
 {
+#if !LLM_ALLOW_ASSETS_TAGS
+
+	return false;
+
+#else // LLM_ALLOW_ASSETS_TAGS
+
 	TArray<FLLMTagSetAllocationFilter> Filters;
 
 	FName LongName = NAME_None;
@@ -218,6 +270,8 @@ bool GetFilteredGroupsWithSize(TMap<FName, uint64>& OutGroupsWithSize, FString A
 	OutGroupsWithSize.ValueSort(TGreater<uint64>());
 
 	return true;
+
+#endif // LLM_ALLOW_ASSETS_TAGS
 }
 
 } // namespace MemoryUsageQueries

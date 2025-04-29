@@ -34,6 +34,12 @@
 	#define LLM_ALLOW_ASSETS_TAGS 0
 #endif
 
+// LLM_ALLOW_UOBJECTCLASSES_TAGS will be enabled when LLM_ALLOW_ASSETS_TAGS is not
+// The intent is to avoid the amount of memory overhead by having 3 active TagSet at once.
+#ifndef LLM_ALLOW_UOBJECTCLASSES_TAGS
+	#define LLM_ALLOW_UOBJECTCLASSES_TAGS !LLM_ALLOW_ASSETS_TAGS
+#endif
+
 // LLM_ALLOW_STATS: Set to 1 to allow stats to be used as tags, 0 to disable.
 // When enabled LLM_SCOPED_TAG_WITH_STAT macros are enabled and create an LLM tag per stat at the cost of more LLM
 // memory usage per allocation. Turning this on uses the same amount of memory per allocation as LLM_ALLOW_NAMES_TAGS.
@@ -125,8 +131,12 @@ enum class ELLMTracker : uint8
 enum class ELLMTagSet : uint8
 {
 	None,
+#if LLM_ALLOW_ASSETS_TAGS
 	Assets,
 	AssetClasses,
+#elif LLM_ALLOW_UOBJECTCLASSES_TAGS
+	UObjectClasses,
+#endif // LLM_ALLOW_UOBJECTCLASSES_TAGS
 	
 	Max, // note: see FLowLevelMemTracker::ShouldReduceThreads and IsAssetTagForAssets if you add any asset-style tagsets
 };
@@ -410,6 +420,21 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
  *        data each frame, or NAME_None if no stat group should be added to.
  */
 #define LLM_DEFINE_TAG(UniqueNameWithUnderscores, ...) FLLMTagDeclaration PREPROCESSOR_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)(TEXT(#UniqueNameWithUnderscores), ##__VA_ARGS__)
+
+/**
+ * Statically define a tag which can be used in LLM_SCOPE_BYTAG or referenced by name in other LLM_SCOPEs.
+ * @param UniqueNameWithUnderscores - Modified version of the name of the tag. Used for looking up by name,
+ *        must be unique across all tags passed to LLM_DEFINE_TAG, LLM_SCOPE, or ELLMTag.
+ *        The modification: the usual separator / for parents must be replaced with _ in LLM_DEFINE_TAGs.
+ * @param DisplayName - (Optional) - The name to display when tracing the tag; joined with "/" to the name of its
+ *        parent if it has a parent, or NAME_None to use the UniqueName.
+ * @param ParentTagName - (Optional) - The unique name of the parent tag, or NAME_None if it has no parent.
+ * @param StatName - (Optional) - The name of the stat to populate with this tag's amount when publishing LLM data each
+ *        frame, or NAME_None if no stat should be populated.
+ * @param SummaryStatName - (Optional) - The name of the stat group to add on this tag's amount when publishing LLM
+ *        data each frame, or NAME_None if no stat group should be added to.
+ */
+#define LLM_DEFINE_STATIC_TAG(UniqueNameWithUnderscores, ...) static FLLMTagDeclaration PREPROCESSOR_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)(TEXT(#UniqueNameWithUnderscores), ##__VA_ARGS__)
 
  /**
   * Declare a tag defined by LLM_DEFINE_TAG. It is used in LLM_SCOPE_BYTAG or referenced by name in other LLM_SCOPEs.
@@ -1059,6 +1084,14 @@ inline bool FLowLevelMemTracker::IsEnabled()
 
 #else
 
+#ifndef LLM_ALLOW_ASSETS_TAGS
+	#define LLM_ALLOW_ASSETS_TAGS 0
+#endif
+
+#ifndef LLM_ALLOW_UOBJECTCLASSES_TAGS
+	#define LLM_ALLOW_UOBJECTCLASSES_TAGS 0
+#endif
+
 #define LLM(...)
 #define LLM_IF_ENABLED(...)
 #define LLM_IS_ENABLED() false
@@ -1082,6 +1115,7 @@ inline bool FLowLevelMemTracker::IsEnabled()
 #define LLM_DUMP_TAG()
 #define LLM_DUMP_PLATFORM_TAG()
 #define LLM_DEFINE_TAG(...)
+#define LLM_DEFINE_STATIC_TAG(...)
 #define LLM_DECLARE_TAG(...)
 #define LLM_DECLARE_TAG_API(...)
 #define LLM_DEFINE_BOOTSTRAP_TAG(...)

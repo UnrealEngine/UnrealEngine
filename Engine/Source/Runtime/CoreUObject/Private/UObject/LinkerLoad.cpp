@@ -92,6 +92,7 @@ DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("Fixup editor-only flags time"), STAT_Editor
 FName FLinkerLoad::NAME_LoadErrors("LoadErrors");
 
 LLM_DEFINE_TAG(UObject_Linker);
+LLM_DEFINE_TAG(UObject_FLinkerLoad);
 
 /**
 * Helper function to determine and trace the most important asset class.
@@ -1686,6 +1687,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializePackageFileSummary()
 {
 	DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "FLinkerLoad::SerializePackageFileSummary" ), STAT_LinkerLoad_SerializePackageFileSummary, STATGROUP_LinkerLoad );
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_FLinkerLoad);
 
 	if (bHasSerializedPackageFileSummary == false)
 	{
@@ -3672,6 +3674,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 	auto LoadImportPackage = [this, ImportIndex](FObjectImport& Import, TOptional<FScopedSlowTask>& SlowTask) -> UPackage*
 	{
 		LLM_SCOPE(ELLMTag::UObject);
+		LLM_SCOPE_BYTAG(UObject_FLinkerLoad);
 
 		// Either this import is a UPackage or it has PackageName set.
 		check(Import.ClassName == NAME_Package || Import.HasPackageName());

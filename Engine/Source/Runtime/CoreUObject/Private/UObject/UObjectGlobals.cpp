@@ -161,6 +161,9 @@ DECLARE_CYCLE_STAT(TEXT("PostReinitProperties"), STAT_PostReinitProperties, STAT
 
 CSV_DEFINE_CATEGORY(UObject, false);
 
+LLM_DEFINE_TAG(UObject_StaticConstructObjectInternal);
+LLM_DEFINE_TAG(UObject_StaticAllocateObject);
+
 #if ENABLE_COOK_STATS
 #include "ProfilingDebugging/ScopedTimers.h"
 
@@ -2791,8 +2794,10 @@ namespace NameReuse
 			return FName();
 		}
 
+#if LLM_ALLOW_ASSETS_TAGS
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+#endif // LLM_ALLOW_ASSETS_TAGS
 		UE_TRACE_METADATA_CLEAR_SCOPE();
 		LLM_SCOPE(ELLMTag::FName);
 
@@ -3553,6 +3558,15 @@ UObject* StaticAllocateObject
 	FGCReconstructionGuard* GCGuard)
 {
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_StaticAllocateObject);
+	
+	// report detailed UObject classes allocations
+#if ENABLE_LOW_LEVEL_MEM_TRACKER && LLM_ALLOW_UOBJECTCLASSES_TAGS
+	FString ClassNameString = FString::Printf(TEXT("UObject/%s"), *InClass->GetName());
+	FName LLMScope_Name(*ClassNameString);
+
+	LLM_SCOPE_DYNAMIC(LLMScope_Name, ELLMTracker::Default, ELLMTagSet::UObjectClasses, FLLMDynamicTagConstructorStatString(ClassNameString));
+#endif // ENABLE_LOW_LEVEL_MEM_TRACKER
 
 	SCOPE_CYCLE_COUNTER(STAT_AllocateObject);
 	checkSlow(InOuter != INVALID_OBJECT); // not legal
@@ -4904,6 +4918,7 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteSubObjectOverrides = nullptr;
 
 	LLM_SCOPE(ELLMTag::UObject);
+	LLM_SCOPE_BYTAG(UObject_StaticConstructObjectInternal);
 
 	SCOPE_CYCLE_COUNTER(STAT_ConstructObject);
 	UObject* Result = NULL;
