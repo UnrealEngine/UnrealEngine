@@ -834,8 +834,9 @@ public:
 			ASTCSuffix << TEXT("RDO_") << InBuildSettings.OodleRDO;
 		}
 
-		// only add in the version if we aren't the first version (4.2.0)
-		if (InBuildSettings.AstcEncVersion != NAME_None)
+		// only add in the version if we aren't the first version (4.2.0). None defaults to first version.
+		if (InBuildSettings.AstcEncVersion != NAME_None &&
+			InBuildSettings.AstcEncVersion != SupportedAstcEncVersions[0])
 		{
 			ASTCSuffix << TEXT("V_") << InBuildSettings.AstcEncVersion;
 		}
