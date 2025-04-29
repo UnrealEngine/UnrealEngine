@@ -221,6 +221,11 @@ public:
 				IsParallelRenderCommandEncoderActive();
 	}
 	
+	inline bool IsParallelEncoding()
+	{
+		return bIsParallelEncoding;
+	}
+	
 #if METAL_RHI_RAYTRACING
 	/** @returns True if and only if there is an active acceleration structure command encoder, otherwise false. */
 	bool IsAccelerationStructureCommandEncoderActive(void) const;
