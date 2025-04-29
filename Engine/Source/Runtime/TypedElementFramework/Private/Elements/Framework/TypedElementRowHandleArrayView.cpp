@@ -70,6 +70,11 @@ namespace UE::Editor::DataStorage
 		return RowCount * sizeof(RowHandle);
 	}
 
+	FRowHandleArrayView::operator TConstArrayView<RowHandle>() const
+	{
+		return TConstArrayView<RowHandle>(Rows, RowCount);
+	}
+
 	bool FRowHandleArrayView::IsSorted() const
 	{
 		return bIsSorted;

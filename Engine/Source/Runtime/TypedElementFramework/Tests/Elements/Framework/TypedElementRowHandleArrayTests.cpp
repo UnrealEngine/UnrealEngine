@@ -477,7 +477,7 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 	}
 
 
-	SECTION("Make v for array with several double and unique values at the start and end.")
+	SECTION("Reduce to duplicates for array with several double and unique values at the start and end.")
 	{
 		RowHandle ArrayData[] = { 1, 1, 2, 3, 3, 4, 5, 5 };
 		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted));
@@ -727,6 +727,63 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		
 		TestRange.Sort();
 		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, TestRange));
+	}
+
+	SECTION("Invert order")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		Array.InvertOrder();
+
+		FRowHandleArrayView View = Array.GetRows();
+		CHECK_MESSAGE(TEXT("First row doesn't have the expected value."),  View[0] == 5);
+		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1] == 4);
+		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2] == 3);
+		CHECK_MESSAGE(TEXT("Fourth row doesn't have the expected value."), View[3] == 2);
+		CHECK_MESSAGE(TEXT("Fifth row doesn't have the expected value."),  View[4] == 1);
+		CHECK_MESSAGE(TEXT("Array still marked as sorted."), !Array.IsSorted());
+	}
+
+	SECTION("Invert order with even count")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3, 4, 5, 6 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		Array.InvertOrder();
+
+		FRowHandleArrayView View = Array.GetRows();
+		CHECK_MESSAGE(TEXT("First row doesn't have the expected value."),  View[0] == 6);
+		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1] == 5);
+		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2] == 4);
+		CHECK_MESSAGE(TEXT("Fourth row doesn't have the expected value."), View[3] == 3);
+		CHECK_MESSAGE(TEXT("Fifth row doesn't have the expected value."),  View[4] == 2);
+		CHECK_MESSAGE(TEXT("Sixth row doesn't have the expected value."),  View[5] == 1);
+		CHECK_MESSAGE(TEXT("Array still marked as sorted."), !Array.IsSorted());
+	}
+
+	SECTION("Invert order, empty array")
+	{
+		FRowHandleArray Array;
+
+		Array.InvertOrder();
+
+		CHECK_MESSAGE(TEXT("Empty array should remain sorted."), Array.IsSorted());
+	}
+
+	SECTION("Invert order, called twice")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		Array.InvertOrder();
+		Array.InvertOrder();
+
+		FRowHandleArrayView View = Array.GetRows();
+		CHECK_MESSAGE(TEXT("First row doesn't have the expected value."),  View[0] == 1);
+		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1] == 2);
+		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2] == 3);
+		CHECK_MESSAGE(TEXT("Array still marked as sorted."), !Array.IsSorted()); // Array should still be unsorted.
 	}
 }
 #endif // #if WITH_TESTS

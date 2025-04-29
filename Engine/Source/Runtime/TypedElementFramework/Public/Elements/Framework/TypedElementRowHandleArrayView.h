@@ -64,6 +64,9 @@ namespace UE::Editor::DataStorage
 		 */
 		TYPEDELEMENTFRAMEWORK_API int32 NumBytes() const;
 
+		/** Conversion operator to allow the view to be transparently used in places where a immutable array view of row handles is required. */
+		TYPEDELEMENTFRAMEWORK_API operator TConstArrayView<RowHandle>() const;
+
 		/** Whether or not the contained rows are numerically ordered from smallest to largest. */
 		TYPEDELEMENTFRAMEWORK_API bool IsSorted() const;
 		/** Whether or all rows in the view only appear once. */

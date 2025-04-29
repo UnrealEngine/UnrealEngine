@@ -15,6 +15,8 @@ namespace UE::Editor::DataStorage
 	class FRowHandleArray
 	{
 	public:
+		using EFlags = FRowHandleArrayView::EFlags;
+
 		FRowHandleArray() = default;
 		TYPEDELEMENTFRAMEWORK_API explicit FRowHandleArray(FRowHandleArrayView InRows);
 
@@ -30,11 +32,21 @@ namespace UE::Editor::DataStorage
 		/** Reduces the amount of memory used by the array to exactly fit the current number or elements. */
 		TYPEDELEMENTFRAMEWORK_API void Shrink();
 
-		/** Appends the provided row handle at the end of the array. This may result in the array becoming unsorted and/or no longer unique. */
-		TYPEDELEMENTFRAMEWORK_API void Add(RowHandle Row);
+		/** 
+		 * Appends the provided row handle at the end of the array. This may result in the array becoming unsorted and/or no longer unique.
+		 * If Guarantee is set to IsUnique the user takes responsibility to guaranteed that the new row is not already present. If array
+		 * is sorted, the IsUnique hint is ignored and the array will determine if the values are unique. The IsSorted guarantee is always
+		 * ignored. If the arrays was already not unique setting the Guarantee flags has no effect.
+		 */
+		TYPEDELEMENTFRAMEWORK_API void Add(RowHandle Row, EFlags Guarantee = EFlags::None);
 
-		/** Append the provided list of rows to the end of the array. This will make the array unsorted and not unique. */
-		TYPEDELEMENTFRAMEWORK_API void Append(TConstArrayView<RowHandle> AdditionalRows);
+		/** 
+		 * Append the provided list of rows to the end of the array. If Guarantee is set to IsSorted and/or IsUnique the user guarantees
+		 * that the provided row handle array view is sorted by row handle and/or only contains unique values. In this case this function
+		 * will try to append the additional rows and maintain the sorted status and if applicable the uniqueness state, otherwise the array 
+		 * will be marked as unsorted and no longer unique.
+		 */
+		TYPEDELEMENTFRAMEWORK_API void Append(TConstArrayView<RowHandle> AdditionalRows, EFlags Guarantee = EFlags::None);
 
 		/**
 		 * Append the provided list of rows to the end of the array. If the current array and the additional rows are both sorted then
@@ -104,8 +116,22 @@ namespace UE::Editor::DataStorage
 		/** Merges the provided array into the array while remaining sorted. */
 		TYPEDELEMENTFRAMEWORK_API void SortedMerge(FRowHandleArray&& AddedRows);
 
+		/**
+		 * Reverses the order in which the rows are stored, making the first element the last and vice versa. If the array
+		 * was marked as sorted it will no longer be considered sorted. Another call to InvertOrder will not restore the
+		 * sorted state.
+		 */
+		TYPEDELEMENTFRAMEWORK_API void InvertOrder();
+
 		/** Constructs a view of the array to provide access to its rows. */
 		TYPEDELEMENTFRAMEWORK_API FRowHandleArrayView GetRows() const;
+		/** 
+		 * Returns a mutable view of the array of rows. This will invalidate sorted and uniqueness status of the array.
+		 * If Guarantee is set to IsSorted and/or IsUnique the user takes responsibility to guaranteed that the rows remain sorted in
+		 * numeric order and/or all values remain unique after the new rows are modified. If the arrays was already not sorted and/or not unique
+		 * setting the Guarantee flags has no effect.
+		 */
+		TYPEDELEMENTFRAMEWORK_API TArrayView<RowHandle> GetMutableRows(EFlags Guarantee = EFlags::None);
 		/** Whether or not the contained rows are numerically ordered from smallest to largest. */
 		TYPEDELEMENTFRAMEWORK_API bool IsSorted() const;
 		/** Whether or all rows in the view only appear once. */
