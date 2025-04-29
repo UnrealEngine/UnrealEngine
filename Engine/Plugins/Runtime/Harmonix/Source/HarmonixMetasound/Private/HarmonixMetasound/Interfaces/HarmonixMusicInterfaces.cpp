@@ -22,15 +22,15 @@ namespace HarmonixMetasound
 			return Version;
 		}
 
-		static const FMetasoundFrontendVersion FrontendVersion{ AUDIO_PARAMETER_INTERFACE_NAMESPACE, { 1, 0 } };
-		static const FLazyName PlayIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Play"));
-		static const FLazyName PauseIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Pause"));
-		static const FLazyName ContinueIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Continue"));
-		static const FLazyName StopIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Stop"));
-		static const FLazyName KillIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Kill"));
-		static const FLazyName SeekIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Seek"));
-		static const FLazyName SeekTargetIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("SeekTargetSeconds"));
-		static const FLazyName MidiClockOut(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("MIDI Clock"));
+		const FMetasoundFrontendVersion FrontendVersion{ AUDIO_PARAMETER_INTERFACE_NAMESPACE, { 1, 0 } };
+		const FLazyName PlayIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Play"));
+		const FLazyName PauseIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Pause"));
+		const FLazyName ContinueIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Continue"));
+		const FLazyName StopIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Stop"));
+		const FLazyName KillIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Kill"));
+		const FLazyName SeekIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Seek"));
+		const FLazyName SeekTargetSecondsIn(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("SeekTargetSeconds"));
+		const FLazyName MidiClockOut(AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("MIDI Clock"));
 
 		Audio::FParameterInterfacePtr CreateInterface()
 		{
@@ -100,7 +100,7 @@ namespace HarmonixMetasound
 							LOCTEXT("HarmonixMusicAssetInterfaceSeekTarget", "SeekTargetSeconds"),
 							LOCTEXT("HarmonixMusicAssetInterfaceSeekTarget_Description", "The position the music should seek to."),
 							GetMetasoundDataTypeName<float>(),
-							SeekTargetIn.Resolve(),
+							SeekTargetSecondsIn.Resolve(),
 							FText(),
 							6
 						});
