@@ -20,7 +20,7 @@
 		{
 			"Name": "AnimationModifierLibrary",
 			"Type": "UncookedOnly",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "PreDefault"
 		}
 	]
 }
