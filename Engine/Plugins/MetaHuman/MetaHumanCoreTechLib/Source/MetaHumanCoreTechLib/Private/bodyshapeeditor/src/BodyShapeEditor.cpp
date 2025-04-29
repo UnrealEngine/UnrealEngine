@@ -355,6 +355,7 @@ struct BodyShapeEditor::Private
     std::vector<Eigen::VectorX<std::uint16_t>> jointGroupInputIndices;
     std::vector<Eigen::VectorX<std::uint16_t>> jointGroupOutputIndices;
     std::vector<BodyMeasurement> Constraints;
+    std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>> solveSteps;
     std::vector<int> localIndices;
     std::vector<int> globalIndices;
     std::vector<int> poseIndices;
@@ -1204,6 +1205,11 @@ void BodyShapeEditor::Init(const dna::Reader* reader,
         }
     }
 
+    if (pcaModelJson.Contains("solve_hierarchy"))
+    {
+        m->solveSteps = pcaModelJson["solve_hierarchy"].Get<std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>>>();
+    }
+
     std::map<std::string, VertexWeights<float>> partWeights;
     if (pcaModelJson.Contains("part_weights"))
     {
@@ -1505,7 +1511,6 @@ std::vector<int> GetUsedVertexIndices(int numVertices, const std::vector<BodyMea
 void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterations*/) const
 {
     const int numVertices = m->rigGeometry->GetMesh(0).NumVertices();
-    const int numIterationsInit = 1;
 
     // list of vertices that's being controlled
     const std::vector<int> indices = GetUsedVertexIndices(numVertices, State.m->Constraints);
@@ -1519,92 +1524,10 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
 
     Eigen::MatrixXf AtA(symControls.size(), symControls.size());
     Eigen::VectorXf Atb(symControls.size());
-    for (int iter = 0; iter < numIterationsInit; ++iter)
-    {
-        Eigen::VectorXf guiControls = symToGuiMat * symControls;
-        Eigen::VectorXf rawControls = guiToRawMat * guiControls;
 
-        AtA.setZero();
-        Atb.setZero();
-
-        // prior cost
-        if (priorWeight > 0)
-        {
-            if (State.m->GuiControlsPrior.size() != guiControls.size())
-            {
-                State.m->GuiControlsPrior = Eigen::VectorXf::Zero(guiControls.size());
-            }
-            Eigen::SparseMatrix<float, Eigen::RowMajor> gwmFullMat = m->gwm * symToGuiMat;
-            AtA += priorWeight * (gwmFullMat.transpose() * gwmFullMat);
-            Atb += priorWeight * (gwmFullMat.transpose() * m->gwm * (State.m->GuiControlsPrior - symToGuiMat * symControls));
-        }
-
-        // regularization
-        for (int i = 0; i < AtA.cols(); ++i)
-        {
-            AtA(i, i) += 1e-2f;
-        }
-
-        for (int vID : indices)
-        {
-            currVertices(0, vID) = m->rigGeometry->GetMesh(0).Vertices()(0, vID) + symEvalMat.row(3 * vID + 0) * symControls;
-            currVertices(1, vID) = m->rigGeometry->GetMesh(0).Vertices()(1, vID) + symEvalMat.row(3 * vID + 1) * symControls;
-            currVertices(2, vID) = m->rigGeometry->GetMesh(0).Vertices()(2, vID) + symEvalMat.row(3 * vID + 2) * symControls;
-        }
-
-        for (const auto& keyValuePair : State.m->TargetMeasurements)
-        {
-            int ConstraintIndex = keyValuePair.first;
-            float ConstraintWeight = keyValuePair.second;
-            if (State.m->Constraints[ConstraintIndex].GetType() == BodyMeasurement::Axis)
-            {
-                // axis costs
-                auto [dist, jacobian] = EvaluateDistance<float>(currVertices,
-                                                                symEvalMat,
-                                                                State.m->Constraints[ConstraintIndex].GetVertexIDs()[0],
-                                                                State.m->Constraints[ConstraintIndex].GetVertexIDs()[1]);
-                AtA.template triangularView<Eigen::Lower>() += jacobian.transpose() * jacobian;
-                Atb += jacobian.transpose() * (ConstraintWeight - dist);
-            }
-            else if (State.m->Constraints[ConstraintIndex].GetType() == BodyMeasurement::Semantic)
-            {
-                // semantic costs
-                auto [value, jacobian] = EvaluateSemantic<float>(rawControls, State.m->Constraints[ConstraintIndex].GetWeights());
-                // jacobian of raw controls, convert to sym
-                Eigen::RowVectorXf symJacobian = jacobian * guiToRawMat * symToGuiMat;
-                float diff = ConstraintWeight - value;
-                AtA.template triangularView<Eigen::Lower>() += State.m->SemanticWeight * (symJacobian.transpose() * symJacobian);
-                Atb += State.m->SemanticWeight * (symJacobian.transpose() * diff);
-            }
-            // else
-            // {
-            //// length costs
-            // auto [value, jacobian] = EvaluateLength(currVertices, symEvalMat, State.m->Constraints[ConstraintIndex].GetBarycentricCoordinates());
-            // float diff = ConstraintWeight - value;
-            // AtA.template triangularView<Eigen::Lower>() += (jacobian.transpose() * jacobian);
-            // Atb += (jacobian.transpose() * diff);
-            // }
-        }
-
-        // solve
-        const Eigen::VectorXf dx = AtA.template selfadjointView<Eigen::Lower>().llt().solve(Atb);
-        symControls += dx;
-    }
-
-    // hierarchical solves on top of "Axis" and "Semantic" controls (which are fixed after the initial solve)
-    std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>> solveSteps = {
-        { { "Inseam", "Waist", "Hip", "High Hip", "Rise" }, { "pelvis", "spine_03", "joint_pelvis", "joint_spine_03", } },
-        { { "Bust", "Underbust", "Bust Span", "Neck to Waist", "Shoulder to Apex", "Across Shoulder", "Front Interscye Length" },
-            { "spine_04", "joint_spine_04" } },
-        // {{"Across Shoulder", "Front Interscye Length"}, {}},
-        { { "Lower Arm Length", "Upper Arm Length", "Bicep", "Elbow", "Wrist" },
-            { "lowerarm_l", "lowerarm_r", "upperarm_l", "upperarm_l", "joint_lowerarm_l", "joint_lowerarm_r", "joint_upperarm_l", "joint_upperarm_r" } },
-        { { "Calf", "Thigh", "Knee" }, { "thigh_l", "thigh_r", "calf_l", "calf_r" } },
-        { { "Neck Base", "Neck" }, { "neck_01" } }
-    };
     const int numIterationsSteps = 2;
     std::set<std::string> involvedConstraintNames = {};
-    for (const auto& [constraintNames, affectedRegions] : solveSteps)
+    for (const auto& [constraintNames, affectedRegions] : m->solveSteps)
     {
         involvedConstraintNames.insert(constraintNames.begin(), constraintNames.end());
         std::vector<bool> usedSymmetricControls(symControls.size(), false);
@@ -1642,7 +1565,14 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
             }
             if (!found)
             {
-                CARBON_CRITICAL("no region {}", regionName);
+                for (int guiControl = 0; guiControl < symToGuiMat.outerSize(); ++guiControl)
+                {
+                    for (Eigen::SparseMatrix<float, Eigen::RowMajor>::InnerIterator itMat(symToGuiMat, guiControl); itMat; ++itMat)
+                    {
+                        usedSymmetricControls[itMat.col()] = true;
+                        affected++;
+                    }
+                }
             }
         }
 
@@ -1677,33 +1607,36 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
             {
                 int ConstraintIndex = keyValuePair.first;
                 float ConstraintWeight = keyValuePair.second;
-                if (State.m->Constraints[ConstraintIndex].GetType() == BodyMeasurement::Axis)
+                if (involvedConstraintNames.count(State.m->Constraints[ConstraintIndex].GetName()) > 0)
                 {
-                    // axis costs
-                    auto [dist, jacobian] = EvaluateDistance<float>(currVertices,
-                                                                    symEvalMat,
-                                                                    State.m->Constraints[ConstraintIndex].GetVertexIDs()[0],
-                                                                    State.m->Constraints[ConstraintIndex].GetVertexIDs()[1]);
-                    AtA.template triangularView<Eigen::Lower>() += jacobian.transpose() * jacobian;
-                    Atb += jacobian.transpose() * (ConstraintWeight - dist);
-                }
-                else if (State.m->Constraints[ConstraintIndex].GetType() == BodyMeasurement::Semantic)
-                {
-                    // semantic costs
-                    auto [value, jacobian] = EvaluateSemantic<float>(rawControls, State.m->Constraints[ConstraintIndex].GetWeights());
-                    // jacobian of raw controls, convert to sym
-                    Eigen::RowVectorXf symJacobian = jacobian * guiToRawMat * symToGuiMat;
-                    float diff = ConstraintWeight - value;
-                    AtA.template triangularView<Eigen::Lower>() += State.m->SemanticWeight * (symJacobian.transpose() * symJacobian);
-                    Atb += State.m->SemanticWeight * (symJacobian.transpose() * diff);
-                }
-                else if (involvedConstraintNames.count(State.m->Constraints[ConstraintIndex].GetName()) > 0)
-                {
-                    // length costs
-                    auto [value, jacobian] = EvaluateLength(currVertices, symEvalMat, State.m->Constraints[ConstraintIndex].GetBarycentricCoordinates());
-                    float diff = ConstraintWeight - value;
-                    AtA.template triangularView<Eigen::Lower>() += (jacobian.transpose() * jacobian);
-                    Atb += (jacobian.transpose() * diff);
+                    if (State.m->Constraints[ConstraintIndex].GetType() == BodyMeasurement::Axis)
+                    {
+                        // axis costs
+                        auto [dist, jacobian] = EvaluateDistance<float>(currVertices,
+                                                                        symEvalMat,
+                                                                        State.m->Constraints[ConstraintIndex].GetVertexIDs()[0],
+                                                                        State.m->Constraints[ConstraintIndex].GetVertexIDs()[1]);
+                        AtA.template triangularView<Eigen::Lower>() += jacobian.transpose() * jacobian;
+                        Atb += jacobian.transpose() * (ConstraintWeight - dist);
+                    }
+                    else if (State.m->Constraints[ConstraintIndex].GetType() == BodyMeasurement::Semantic)
+                    {
+                        // semantic costs
+                        auto [value, jacobian] = EvaluateSemantic<float>(rawControls, State.m->Constraints[ConstraintIndex].GetWeights());
+                        // jacobian of raw controls, convert to sym
+                        Eigen::RowVectorXf symJacobian = jacobian * guiToRawMat * symToGuiMat;
+                        float diff = ConstraintWeight - value;
+                        AtA.template triangularView<Eigen::Lower>() += State.m->SemanticWeight * (symJacobian.transpose() * symJacobian);
+                        Atb += State.m->SemanticWeight * (symJacobian.transpose() * diff);
+                    }
+                    else
+                    {
+                        // length costs
+                        auto [value, jacobian] = EvaluateLength(currVertices, symEvalMat, State.m->Constraints[ConstraintIndex].GetBarycentricCoordinates());
+                        float diff = ConstraintWeight - value;
+                        AtA.template triangularView<Eigen::Lower>() += (jacobian.transpose() * jacobian);
+                        Atb += (jacobian.transpose() * diff);
+                    }
                 }
             }
 
