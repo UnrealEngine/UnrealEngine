@@ -1772,7 +1772,7 @@ public:
 
 		if (FMath::Frac((float)Value) == 0.0f)
 		{
-			StrLen = FCStringAnsi::Snprintf(StringBuffer, 256, "%d", int(Value));
+			StrLen = FCStringAnsi::Snprintf(StringBuffer, 256, "%.0f", Value);
 		}
 		else if (FMath::Abs(Value) < 0.1)
 		{
