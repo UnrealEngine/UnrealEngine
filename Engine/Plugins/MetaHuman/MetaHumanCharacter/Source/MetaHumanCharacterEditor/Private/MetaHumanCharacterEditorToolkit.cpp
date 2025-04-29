@@ -465,9 +465,6 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 
 					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig));
 					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RefreshPreview));
-					
-					CharacterToolsSection.AddSeparator(TEXT("MetaHumanCharacterToolbarSeparator"));
-					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh));
 				}
 			}));
 		}
@@ -496,7 +493,6 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 				Section.AddMenuEntry(Commands.DownloadHighResTextures8k);
 				Section.AddMenuEntry(Commands.AutoRigFaceJointsOnly);
 				Section.AddMenuEntry(Commands.AutoRigFaceBlendShapes);
-				//Section.AddMenuEntry(Commands.CreateCombinedSkelMesh);
 				
 				// Add the data menu
 				{
@@ -506,6 +502,7 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 					// Meshes
 					DataSection.AddMenuEntry(DataCommands.ExportFaceSkelMesh);
 					DataSection.AddMenuEntry(DataCommands.ExportBodySkelMesh);
+					DataSection.AddMenuEntry(DataCommands.ExportCombinedSkelMesh);
 
 					// Identity state
 					//DataSection.AddMenuEntry(DataCommands.DebugSaveFaceState);
@@ -575,10 +572,6 @@ void FMetaHumanCharacterEditorToolkit::BindCommands()
 	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RemoveFaceRig),
 	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRemoveFaceRig));
 		
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh,
-	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateCombinedSkelMesh),
-	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateCombinedSkelMesh));
-
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RefreshPreview,
 	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RefreshPreview));
 
@@ -591,7 +584,11 @@ void FMetaHumanCharacterEditorToolkit::BindCommands()
 		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().ExportBodySkelMesh,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportBodySkelMesh),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes));
-		
+	
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().ExportCombinedSkelMesh,
+								   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportCombinedSkelMesh),
+								   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportCombinedSkelMesh));
+
 		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveFaceDNA,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceDNA),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveFaceDNA));
@@ -826,7 +823,7 @@ void FMetaHumanCharacterEditorToolkit::AutoRigFace(const UE::MetaHuman::ERigType
 	MetaHumanCharacterSubsystem->AutoRigFace(MetaHumanCharacter, InRigType);
 }
 
-bool FMetaHumanCharacterEditorToolkit::CanCreateCombinedSkelMesh() const
+bool FMetaHumanCharacterEditorToolkit::CanExportCombinedSkelMesh() const
 {
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	if (MetaHumanCharacter->IsCharacterValid())
@@ -837,7 +834,7 @@ bool FMetaHumanCharacterEditorToolkit::CanCreateCombinedSkelMesh() const
 	return false;
 }
 
-void FMetaHumanCharacterEditorToolkit::CreateCombinedSkelMesh()
+void FMetaHumanCharacterEditorToolkit::ExportCombinedSkelMesh()
 {
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	

@@ -35,7 +35,6 @@ void FMetaHumanCharacterEditorCommands::RegisterCommands()
 	UI_COMMAND(AutoRigFaceJointsOnly, "Auto-Rig (Joints Only)", "Calls Auto-Rigging service and retrieves joints-only DNA.", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(AutoRigFaceBlendShapes, "Auto-Rig (With Blend Shapes)", "Calls Auto-Rigging service and retrieves full DNA (blend shapes included).", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(RemoveFaceRig, "Remove Face Rig", "Remove rig from the character allowing it to be edited", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(CreateCombinedSkelMesh, "Create combined Skel Mesh", "Creates combined face and body skeletal mesh skinned to the body skeleton.\nDoes not support facial animation.\nCan be used as a source body for resizing Chaos Outfits.", EUserInterfaceActionType::Button, FInputChord{});
 
 	UI_COMMAND(RefreshPreview, "Refresh Preview", "Rebuild the preview actor", EUserInterfaceActionType::Button, FInputChord{});
 }
@@ -54,6 +53,7 @@ void FMetaHumanCharacterEditorDebugCommands::RegisterCommands()
 {
 	UI_COMMAND(ExportFaceSkelMesh, "Export Face Skeletal Mesh", "Exports the preview actor face to the project as a skeletal mesh", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(ExportBodySkelMesh, "Export Body Skeletal Mesh", "Exports the preview actor body to the project as a skeletal mesh", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(ExportCombinedSkelMesh, "Export Combined Skel Mesh", "Exports a combined face and body skeletal mesh skinned to the body skeleton.\nDoes not support facial animation.\nCan be used as a source body for resizing Chaos Outfits.", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(SaveFaceState, "Save Face State", "Saves the internal state of the edited face to a file", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(SaveFaceStateToDNA, "Save Face State to DNA", "Saves the internal state of the edited face to a DNA file", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(DumpFaceStateDataForAR, "Dump Face Data for AR", "Dumps Auto Rigging debug data for the face state to a folder", EUserInterfaceActionType::Button, FInputChord{});

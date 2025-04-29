@@ -21,7 +21,6 @@ public:
 	TSharedPtr<FUICommandInfo> AutoRigFaceJointsOnly;
 	TSharedPtr<FUICommandInfo> AutoRigFaceBlendShapes;
 	TSharedPtr<FUICommandInfo> RemoveFaceRig;
-	TSharedPtr<FUICommandInfo> CreateCombinedSkelMesh;
 	TSharedPtr<FUICommandInfo> RefreshPreview;
 };
 
@@ -37,6 +36,7 @@ public:
 
 	TSharedPtr<FUICommandInfo> ExportFaceSkelMesh;
 	TSharedPtr<FUICommandInfo> ExportBodySkelMesh;
+	TSharedPtr<FUICommandInfo> ExportCombinedSkelMesh;
 	TSharedPtr<FUICommandInfo> SaveFaceState;
 	TSharedPtr<FUICommandInfo> SaveFaceStateToDNA;
 	TSharedPtr<FUICommandInfo> DumpFaceStateDataForAR;

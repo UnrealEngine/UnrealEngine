@@ -91,10 +91,10 @@ private:
 	void RemoveFaceRig();
 
 	/** Check if editor can create combined skel mesh for the given character */
-	bool CanCreateCombinedSkelMesh() const;
+	bool CanExportCombinedSkelMesh() const;
 	
 	/** Entry point for creating combined skel mesh */
-	void CreateCombinedSkelMesh();
+	void ExportCombinedSkelMesh();
 
 	/** Generic function for loading a level*/
 	class ULevelStreaming* LoadLevelInWorld(const FSoftObjectPath& LevelPath);
