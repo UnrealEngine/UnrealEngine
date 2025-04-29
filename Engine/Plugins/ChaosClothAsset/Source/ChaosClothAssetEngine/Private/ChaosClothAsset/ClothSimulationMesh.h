@@ -68,6 +68,6 @@ namespace UE::Chaos::ClothAsset
 		const FChaosClothSimulationModel& ClothSimulationModel;
 		const FClothSimulationContext& ClothSimulationContext;
 		const TArray<TSharedRef<const FManagedArrayCollection>>& ManagedArrayCollections;
-		TArray<FCollectionClothConstFacade> ClothFacades;
+		TArray<TSharedRef<FCollectionClothConstFacade>> ClothFacades;
 	};
 }
