@@ -68,8 +68,8 @@
 
 	"MinimumVisualStudio2022Version": "17.8",
 
-	"//05.1": "X64 -- 0x601 = Win7",
+	"//05.1": "X64 -- 0xA00 = Win10",
 	"//05.2": "Arm64 -- 0xA00 = Win10",
-	"MinimumWindowsX64TargetVersion": "0x601",
+	"MinimumWindowsX64TargetVersion": "0xA00",
 	"MinimumWindowsArm64TargetVersion": "0xA00"
 }

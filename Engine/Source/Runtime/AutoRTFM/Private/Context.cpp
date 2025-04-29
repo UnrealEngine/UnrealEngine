@@ -17,7 +17,7 @@
 #include "Utils.h"
 
 #if AUTORTFM_PLATFORM_WINDOWS
-extern "C" __declspec(dllimport) void __stdcall GetCurrentThreadStackLimits(void**, void**);
+#include "WindowsHeader.h"
 #endif
 
 namespace
@@ -389,7 +389,7 @@ AutoRTFM::FStackRange FContext::GetThreadStackRange()
 		FStackRange Stack;
 
 #if AUTORTFM_PLATFORM_WINDOWS
-		GetCurrentThreadStackLimits(&Stack.Low, &Stack.High);
+		GetCurrentThreadStackLimits(reinterpret_cast<PULONG_PTR>(&Stack.Low), reinterpret_cast<PULONG_PTR>(&Stack.High));
 #elif defined(__APPLE__)         
 		Stack.High = pthread_get_stackaddr_np(pthread_self());
 		size_t StackSize = pthread_get_stacksize_np(pthread_self());

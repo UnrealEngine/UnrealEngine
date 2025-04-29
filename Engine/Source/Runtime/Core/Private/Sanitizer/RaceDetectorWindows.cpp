@@ -20,8 +20,6 @@ THIRD_PARTY_INCLUDES_START
 #include <process.h>  // for _beginthreadex
 THIRD_PARTY_INCLUDES_END
 
-extern "C" __declspec(dllimport) void __stdcall GetCurrentThreadStackLimits(void**, void**);
-
 using namespace UE::Sanitizer;
 using namespace UE::Sanitizer::RaceDetector;
 
@@ -123,9 +121,9 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentEndThread()
 	}
 	
 	// Clean the stack to avoid false positives when it gets reused for another thread.
-	void* LowLimit; void* HighLimit;
+	ULONG_PTR LowLimit, HighLimit;
 	GetCurrentThreadStackLimits(&LowLimit, &HighLimit);
-	UE::Sanitizer::RaceDetector::FreeMemoryRange(LowLimit, (UPTRINT)HighLimit - (UPTRINT)LowLimit);
+	UE::Sanitizer::RaceDetector::FreeMemoryRange(reinterpret_cast<void*>(LowLimit), HighLimit - LowLimit);
 
 	ReleaseCurrentContext();
 
@@ -884,7 +882,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 	
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void GetCurrentThreadStackLimits(void** LowLimit, void** HighLimit)
 	{
-		::GetCurrentThreadStackLimits(LowLimit, HighLimit);
+		::GetCurrentThreadStackLimits(reinterpret_cast<PULONG_PTR>(LowLimit), reinterpret_cast<PULONG_PTR>(HighLimit));
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool IsThreadAlive(uint32 ThreadId)

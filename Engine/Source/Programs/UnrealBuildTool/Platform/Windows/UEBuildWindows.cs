@@ -441,7 +441,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "TargetWindowsMinorVersion")]
-		public int? TargetWindowsMinorVersion = null;
+		public int TargetWindowsMinorVersion
+		{
+			get => TargetWindowsMinorVersionPrivate ?? (TargetWindowsVersion << 16);
+			set => TargetWindowsMinorVersionPrivate = value;
+		}
+		private int? TargetWindowsMinorVersionPrivate = null;
 
 		/// <summary>
 		/// Enable PIX debugging (automatically disabled in Shipping and Test configs)
@@ -969,7 +974,7 @@ namespace UnrealBuildTool
 
 		public int TargetWindowsVersion => Inner.TargetWindowsVersion;
 
-		public int? TargetWindowsMinorVersion => Inner.TargetWindowsMinorVersion;
+		public int TargetWindowsMinorVersion => Inner.TargetWindowsMinorVersion;
 
 		public bool bPixProfilingEnabled => Inner.bPixProfilingEnabled;
 
@@ -1939,11 +1944,7 @@ namespace UnrealBuildTool
 
 			CompileEnvironment.Definitions.Add(String.Format("_WIN32_WINNT=0x{0:X4}", Target.WindowsPlatform.TargetWindowsVersion));
 			CompileEnvironment.Definitions.Add(String.Format("WINVER=0x{0:X4}", Target.WindowsPlatform.TargetWindowsVersion));
-
-			if (Target.WindowsPlatform.TargetWindowsMinorVersion != null)
-			{
-				CompileEnvironment.Definitions.Add(String.Format("NTDDI_VERSION=0x{0:X8}", Target.WindowsPlatform.TargetWindowsMinorVersion));
-			}
+			CompileEnvironment.Definitions.Add(String.Format("NTDDI_VERSION=0x{0:X8}", Target.WindowsPlatform.TargetWindowsMinorVersion));
 
 			CompileEnvironment.Definitions.Add("PLATFORM_WINDOWS=1");
 			CompileEnvironment.Definitions.Add("PLATFORM_MICROSOFT=1");
