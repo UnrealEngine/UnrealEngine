@@ -55,10 +55,7 @@ public:
 		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(RenderTargetTexture->Desc.Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
 		FRDGTextureRef Output = GraphBuilder.CreateTexture(TextureDesc, TEXT("CompositeCoreProcessedTexture"));
 
-		if (Inputs.DilationSize > 0)
-		{
-			UE::CompositeCore::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewFeatureLevel, Inputs);
-		}
+		UE::CompositeCore::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewFeatureLevel, Inputs);
 
 		ParentExtension->CollectCustomRenderTarget(ViewId, GraphBuilder.ConvertToExternalTexture(Output));
 	}
@@ -74,7 +71,6 @@ private:
 FCompositeCoreSceneViewExtension::FCompositeCoreSceneViewExtension(const FAutoRegister& AutoReg, UWorld* InWorld)
 	: FWorldSceneViewExtension(AutoReg, InWorld)
 {
-	BuiltInRenderPassOptions = UE::CompositeCore::FBuiltInRenderPassOptions{};
 }
 
 FCompositeCoreSceneViewExtension::~FCompositeCoreSceneViewExtension() = default;
@@ -173,6 +169,11 @@ void FCompositeCoreSceneViewExtension::SetBuiltInRenderPassOptions_GameThread(co
 	BuiltInRenderPassOptions = InOptions;
 }
 
+void FCompositeCoreSceneViewExtension::ResetBuiltInRenderPassOptions_GameThread()
+{
+	BuiltInRenderPassOptions.Reset();
+}
+
 /* Called by the custom render pass to store its view render target for this frame. */
 
 void FCompositeCoreSceneViewExtension::CollectCustomRenderTarget(uint32 InViewId, const TRefCountPtr<IPooledRenderTarget>& InRenderTarget)
@@ -269,24 +270,26 @@ void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& I
 			return;
 		}
 
+		UE::CompositeCore::FBuiltInRenderPassOptions RenderPassOptions = BuiltInRenderPassOptions.IsSet() ? *BuiltInRenderPassOptions : UE::CompositeCore::FBuiltInRenderPassOptions{};
+
 		// Create a new custom render pass to render the composite primitive(s)
 		FCompositeCoreCustomRenderPass* CustomRenderPass = new FCompositeCoreCustomRenderPass(
 			InView.UnscaledViewRect.Size(),
 			this,
 			InView,
-			BuiltInRenderPassOptions
+			RenderPassOptions
 		);
 
 		FSceneInterface::FCustomRenderPassRendererInput PassInput{};
 		PassInput.EngineShowFlags = InViewFamily.EngineShowFlags;
 		PassInput.EngineShowFlags.DisableFeaturesForUnlit();
 		PassInput.EngineShowFlags.SetTranslucency(true);
-		PassInput.EngineShowFlags.SetUnlitViewmode(BuiltInRenderPassOptions.bEnableUnlitViewmode);
+		PassInput.EngineShowFlags.SetUnlitViewmode(RenderPassOptions.bEnableUnlitViewmode);
 		PassInput.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
-		if (BuiltInRenderPassOptions.ViewUserFlagsOverride.IsSet())
+		if (RenderPassOptions.ViewUserFlagsOverride.IsSet())
 		{
 			PassInput.bOverridesPostVolumeUserFlags = true;
-			PassInput.PostVolumeUserFlags = BuiltInRenderPassOptions.ViewUserFlagsOverride.GetValue();
+			PassInput.PostVolumeUserFlags = RenderPassOptions.ViewUserFlagsOverride.GetValue();
 		}
 		// Note: Incoming view location is invalid for scene captures
 		PassInput.ViewLocation = InView.ViewMatrices.GetViewOrigin();

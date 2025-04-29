@@ -10,6 +10,12 @@
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
+static TAutoConsoleVariable<int32> CVarCompositeCoreDebugDilationSize(
+	TEXT("CompositeCore.Debug.DilationSize"),
+	1,
+	TEXT("Size of the pixel dilation applied onto the composite custom render pass. 0, 1 & 2 are supported."),
+	ECVF_Default);
+
 namespace UE
 {
 	namespace CompositeCore
@@ -23,7 +29,7 @@ namespace UE
 		FBuiltInRenderPassOptions::FBuiltInRenderPassOptions()
 			: ViewUserFlagsOverride{}
 			, bEnableUnlitViewmode{true}
-			, DilationSize{1}
+			, DilationSize{ CVarCompositeCoreDebugDilationSize.GetValueOnGameThread() }
 			, bOpacifyOutput{true}
 		{
 		}

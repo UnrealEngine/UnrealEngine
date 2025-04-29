@@ -14,6 +14,9 @@ class FCompositeCoreDilateShader : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FCompositeCoreDilateShader);
 	SHADER_USE_PARAMETER_STRUCT(FCompositeCoreDilateShader, FGlobalShader);
 
+	class FDilationSize : SHADER_PERMUTATION_INT("DILATION_SIZE", 3);
+	using FPermutationDomain = TShaderPermutationDomain<FDilationSize>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
@@ -52,7 +55,10 @@ namespace UE
 				PassParameters->Dimensions = TextureSize;
 				PassParameters->bOpacifyOutput = PassInputs.bOpacifyOutput;
 
-				TShaderMapRef<FCompositeCoreDilateShader> ComputeShader(GlobalShaderMap);
+				FCompositeCoreDilateShader::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FCompositeCoreDilateShader::FDilationSize>(FMath::Clamp(PassInputs.DilationSize, 0, 2));
+
+				TShaderMapRef<FCompositeCoreDilateShader> ComputeShader(GlobalShaderMap, PermutationVector);
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("CompositeCore.Dilate (%dx%d)", TextureSize.X, TextureSize.Y),

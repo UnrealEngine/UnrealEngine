@@ -132,7 +132,7 @@ void UCompositeCoreSubsystem::ResetBuiltInRenderPassOptions()
 {
 	if (CompositeCoreViewExtension.IsValid())
 	{
-		CompositeCoreViewExtension->SetBuiltInRenderPassOptions_GameThread(UE::CompositeCore::FBuiltInRenderPassOptions{});
+		CompositeCoreViewExtension->ResetBuiltInRenderPassOptions_GameThread();
 	}
 }
 

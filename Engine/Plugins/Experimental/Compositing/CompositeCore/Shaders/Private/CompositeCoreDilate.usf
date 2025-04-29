@@ -6,11 +6,11 @@
     #error TILE_SIZE must be defined
 #endif
 
-#define KERNEL_COUNT 8
+#define KERNEL_COUNT ((1 + 2 * DILATION_SIZE) * (1 + 2 * DILATION_SIZE) - 1)
 #define NEARLY_TRANSLUCENT_ALPHA 0.9999999f // Alpha is inverted opacity
 
 // Number of texels arround the group tile for scene color.
-#define LDS_TILE_BORDER_SIZE (1)
+#define LDS_TILE_BORDER_SIZE DILATION_SIZE
 
 // Width in texels of the depth tile cached into LDS.
 #define LDS_TILE_WIDTH (TILE_SIZE + 2 * LDS_TILE_BORDER_SIZE)
@@ -25,6 +25,7 @@ RWTexture2D<float4> RWOutputTexture;
 uint2 Dimensions;
 uint bOpacifyOutput;
 
+#if DILATION_SIZE == 1
 static const int2 kOffsets[KERNEL_COUNT] = {
     int2(-1,  0),
     int2( 1,  0),
@@ -35,6 +36,34 @@ static const int2 kOffsets[KERNEL_COUNT] = {
     int2( 1, -1),
     int2(-1, -1),
 };
+#elif DILATION_SIZE == 2
+static const int2 kOffsets[24] = {
+    int2(-2,  0),
+    int2(-1,  0),
+    int2( 1,  0),
+    int2( 2,  0),
+    int2( 0, -2),
+    int2( 0, -1),
+    int2( 0,  1),
+    int2( 0,  2),
+    int2(-2, -1),
+    int2(-1, -2),
+    int2( 1, -2),
+    int2( 2, -1),
+    int2( 2,  1),
+    int2( 1,  2),
+    int2(-1,  2),
+    int2(-2,  1),
+    int2(-1, -1),
+    int2( 1, -1),
+    int2( 1,  1),
+    int2(-1,  1),
+    int2(-2, -2),
+    int2( 2, -2),
+    int2( 2,  2),
+    int2(-2,  2),
+};
+#endif
 
 groupshared float4 SharedColor[LDS_ARRAY_SIZE];
 
@@ -110,6 +139,7 @@ void MainCS(
 
     float4 TexelColor = SampleCachedColors(GroupThreadId);
     
+#if DILATION_SIZE > 0
 	// Apply (gather) dilation on any translucent or nearly translucent texel
     BRANCH
     if(TexelColor.a > NEARLY_TRANSLUCENT_ALPHA)
@@ -125,6 +155,7 @@ void MainCS(
             }
         }
     }
+#endif
 
 	// Condtionally & fully opacify non-translucent colors for the over blend.
 	if (bOpacifyOutput && TexelColor.a < NEARLY_TRANSLUCENT_ALPHA)

@@ -51,8 +51,11 @@ public:
 	/** Reset post-processing render work. */
 	void ResetPostRenderWork_GameThread();
 
-	/** Set an optional view user flags override. */
+	/** Set options for built-in composite custom render pass. */
 	void SetBuiltInRenderPassOptions_GameThread(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions);
+	
+	/** Reset default options for built-in composite custom render pass. */
+	void ResetBuiltInRenderPassOptions_GameThread();
 
 	/** Called by the custom render pass to store its view render target for this frame. */
 	void CollectCustomRenderTarget(uint32 InViewId, const TRefCountPtr<IPooledRenderTarget>& InRenderTarget);
@@ -116,9 +119,6 @@ private:
 	/** Collection of primitives to render as a custom render pass and composite after post-processing. .*/
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> CompositePrimitives;
 
-	/** Built-in composite render pass options. .*/
-	UE::CompositeCore::FBuiltInRenderPassOptions BuiltInRenderPassOptions;
-
 	/** Array of external texture inputs. */
 	TMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FExternalRenderTarget> ExternalInputs_RenderThread;
 
@@ -127,5 +127,8 @@ private:
 
 	/** Custom render work. */
 	TOptional<UE::CompositeCore::FPostRenderWork> PostRenderWork_RenderThread;
+
+	/** Built-in composite render pass options. .*/
+	TOptional<UE::CompositeCore::FBuiltInRenderPassOptions> BuiltInRenderPassOptions;
 };
 
