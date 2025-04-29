@@ -3606,6 +3606,12 @@ FOnStudioLightRotationChanged& UMetaHumanCharacterEditorSubsystem::OnLightRotati
 	return CharacterDataMap[InCharacter]->EnvironmentLightRotationChangedDelegate;
 }
 
+FOnStudioBackgroundColorChanged& UMetaHumanCharacterEditorSubsystem::OnBackgroundColorChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	return CharacterDataMap[InCharacter]->EnvironmentBackgroundColorChangedDelegate;
+}
+
 FOnStudioTonemapperOptionChanged& UMetaHumanCharacterEditorSubsystem::OnLightTonemapperChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
 	check(CharacterDataMap.Contains(InCharacter));
@@ -3637,6 +3643,15 @@ void UMetaHumanCharacterEditorSubsystem::UpdateLightRotation(TNotNull<UMetaHuman
 	InCharacter->ViewportSettings.LightRotation = InRotation;
 	InCharacter->MarkPackageDirty();
 	CharacterDataMap[InCharacter]->EnvironmentLightRotationChangedDelegate.ExecuteIfBound(InRotation);
+}
+
+void UMetaHumanCharacterEditorSubsystem::UpdateBackgroundColor(TNotNull<UMetaHumanCharacter*> InCharacter, const FLinearColor& InBackgroundColor) const
+{
+	check(CharacterDataMap.Contains(InCharacter));
+
+	InCharacter->ViewportSettings.BackgroundColor = InBackgroundColor;
+	InCharacter->MarkPackageDirty();
+	CharacterDataMap[InCharacter]->EnvironmentBackgroundColorChangedDelegate.ExecuteIfBound(InBackgroundColor);
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateCharacterLOD(TNotNull<UMetaHumanCharacter*> InCharacter, const EMetaHumanCharacterLOD NewLODValue) const

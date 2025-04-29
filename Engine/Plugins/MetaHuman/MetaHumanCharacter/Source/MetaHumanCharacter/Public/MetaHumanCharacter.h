@@ -958,6 +958,9 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
 	EMetaHumanCharacterEnvironment CharacterEnvironment = EMetaHumanCharacterEnvironment::Studio;
 
+	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	FLinearColor BackgroundColor = FLinearColor::White;
+
 	UPROPERTY(VisibleAnywhere, Category = "Viewport", meta = (UIMin = "-270", UIMax = "270", ClampMin = "-270", ClampMax = "270"))
 	float LightRotation = 0.0f;
 

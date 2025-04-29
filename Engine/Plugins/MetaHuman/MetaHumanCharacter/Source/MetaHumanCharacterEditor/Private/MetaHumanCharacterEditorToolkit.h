@@ -111,6 +111,9 @@ private:
 	/** Called when the light rotation changes so the world can be updated */
 	void OnLightRotationChanged(float InRotation);
 
+	/** Called when the background color changes */
+	void OnBackgroundColorChanged(const FLinearColor& InBackgroundColor);
+
 	/** Called when PostProcess volume option changes*/
 	void OnTonemapperEnvironmentChanged(const bool InTonemapperEnabled);
 

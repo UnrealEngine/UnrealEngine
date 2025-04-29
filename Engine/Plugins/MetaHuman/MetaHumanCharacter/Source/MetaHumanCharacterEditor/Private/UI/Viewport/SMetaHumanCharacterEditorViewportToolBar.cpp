@@ -6,6 +6,8 @@
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Colors/SColorPicker.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
@@ -33,6 +35,9 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 	FProperty* LightRotationProperty = FMetaHumanCharacterViewportSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterViewportSettings, LightRotation));
 	const float MinValue = LightRotationProperty->GetFloatMetaData(TEXT("ClampMin"));
 	const float MaxValue = LightRotationProperty->GetFloatMetaData(TEXT("ClampMax"));
+
+	FProperty* BackgroundColorProperty = FMetaHumanCharacterViewportSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterViewportSettings, BackgroundColor));
+	check(BackgroundColorProperty);
 
 	TWeakPtr<SMetaHumanCharacterEditorViewport> WeakMetaHumanCharacterEditorViewport = MetaHumanCharacterEditorViewport;
 
@@ -74,6 +79,69 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 									MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
 								}
 							})
+				]
+		]
+		+ SVerticalBox::Slot()
+		.Padding(5.0f, 5.0f)
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.Padding(5.0f, 5.0f)
+				[
+					SNew(STextBlock)
+						.Text(BackgroundColorProperty->GetDisplayNameText())
+				]
+
+				+ SHorizontalBox::Slot()
+				[
+					SNew(SColorBlock)
+						.Color_Lambda([WeakMetaHumanCharacterEditorViewport]
+						{
+							if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+							{
+								TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+								return MetaHumanCharacter->ViewportSettings.BackgroundColor;
+							}
+
+							return FLinearColor::White;
+						})
+						.OnMouseButtonDown_Lambda([WeakMetaHumanCharacterEditorViewport](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+						{
+							if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+							{
+								TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+
+								if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+								{
+									return FReply::Unhandled();
+								}
+
+								FColorPickerArgs Args;
+								Args.bIsModal = false;
+								Args.bOnlyRefreshOnMouseUp = false;
+								Args.bOnlyRefreshOnOk = false;
+								Args.bUseAlpha = false;
+								Args.bOpenAsMenu = true;
+								Args.InitialColor = MetaHumanCharacter->ViewportSettings.BackgroundColor;
+								Args.OnColorCommitted = FOnLinearColorValueChanged::CreateLambda(
+									[MetaHumanCharacter, MetaHumanCharacterEditorViewport](const FLinearColor& NewColor)
+									{
+										UMetaHumanCharacterEditorSubsystem::Get()->UpdateBackgroundColor(MetaHumanCharacter, NewColor);
+										MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+									});
+								OpenColorPicker(Args);
+							}
+
+							return FReply::Handled();
+						})
+						.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
+						.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
+						.ShowBackgroundForAlpha(true)
+						.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
 				]
 		]
 		+ SVerticalBox::Slot()

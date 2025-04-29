@@ -28,3 +28,19 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Lighting")
 	void SetRotation(float InRotation);
 };
+
+UINTERFACE(Blueprintable)
+class UMetaHumanCharacterEnvironmentBackground : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IMetaHumanCharacterEnvironmentBackground
+{
+	GENERATED_BODY()
+
+public:
+
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Background")
+	void SetBackgroundColor(const FLinearColor& BackgroundColor);
+};

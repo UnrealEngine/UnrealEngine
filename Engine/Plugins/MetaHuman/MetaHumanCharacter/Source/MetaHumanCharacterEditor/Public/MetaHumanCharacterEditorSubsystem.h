@@ -127,6 +127,7 @@ namespace UE::MetaHuman
 
 DECLARE_DELEGATE_OneParam(FOnStudioEnvironmentChanged, EMetaHumanCharacterEnvironment InEnvironment);
 DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
+DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& InBackgroundColor)
 DECLARE_DELEGATE_OneParam(FOnStudioTonemapperOptionChanged, bool bInTonemapperEnabled);
 
 /**
@@ -215,6 +216,7 @@ struct FMetaHumanCharacterEditorData
 	// Delegate used for Environment Lighting studio update.
 	FOnStudioEnvironmentChanged EnvironmentUpdateDelegate;
 	FOnStudioLightRotationChanged EnvironmentLightRotationChangedDelegate;
+	FOnStudioBackgroundColorChanged EnvironmentBackgroundColorChangedDelegate;
 	FOnStudioTonemapperOptionChanged EnvironmentTonemapperOptionChangedDelegate;
 };
 
@@ -1263,6 +1265,8 @@ public:
 
 	FOnStudioLightRotationChanged& OnLightRotationChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
+	FOnStudioBackgroundColorChanged& OnBackgroundColorChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
 	FOnStudioTonemapperOptionChanged& OnLightTonemapperChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/*
@@ -1285,6 +1289,11 @@ public:
 	 *
 	 */
 	void UpdateLightRotation(TNotNull<UMetaHumanCharacter*> InCharacter, float InRotation) const;
+
+	/**
+	 * Updates the background color of the lighting environment
+	 */
+	void UpdateBackgroundColor(TNotNull<UMetaHumanCharacter*> InCharacter, const FLinearColor& InBackgroundColor) const;
 
 	/*
 	* Updates the Character Level of detail shown in Editor.

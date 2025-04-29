@@ -380,6 +380,7 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	MetaHumanCharacterSubsystem->OnLightEnvironmentChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged);
 	MetaHumanCharacterSubsystem->OnLightRotationChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnLightRotationChanged);
 	MetaHumanCharacterSubsystem->OnLightTonemapperChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnTonemapperEnvironmentChanged);
+	MetaHumanCharacterSubsystem->OnBackgroundColorChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnBackgroundColorChanged);
 
 	// Set widget of viewport client
 	TSharedRef<FMetaHumanCharacterViewportClient> MHCViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(ViewportClient).ToSharedRef();
@@ -699,9 +700,32 @@ void FMetaHumanCharacterEditorToolkit::OnLightRotationChanged(float InRotation)
 	for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
 	{
 		AActor* Actor = *It;
+
+		for (UActorComponent* Comp : Actor->GetComponents())
+		{
+			if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(Comp))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Actor: %s Comp: %s bAffectDynamicIndirectLighting: %d"), *Actor->GetName(), *Prim->GetName(), Prim->bAffectDynamicIndirectLighting);
+			}
+		}
+
 		if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
 		{
 			IMetaHumanCharacterEnvironmentLightRig::Execute_SetRotation(Actor, InRotation);
+		}
+	}
+}
+
+void FMetaHumanCharacterEditorToolkit::OnBackgroundColorChanged(const FLinearColor& InBackgroundColor)
+{
+	check(PreviewScene->GetWorld());
+
+	for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentBackground::StaticClass()))
+		{
+			IMetaHumanCharacterEnvironmentBackground::Execute_SetBackgroundColor(Actor, InBackgroundColor);
 		}
 	}
 }
