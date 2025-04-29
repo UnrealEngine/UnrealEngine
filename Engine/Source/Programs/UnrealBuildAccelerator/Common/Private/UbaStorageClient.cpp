@@ -408,6 +408,8 @@ namespace uba
 						proxyPort = reader.ReadU16();
 					}
 
+					u32 proxyClientId = reader.ReadU32();
+
 					SCOPED_WRITE_LOCK(m_proxyClientLock, proxyLock2);
 					if (m_proxyClient)
 						continue;
@@ -476,8 +478,7 @@ namespace uba
 					// If failing to connect to proxy we report it as bad and hopefully get a new one from the server
 					m_logger.Detail(TC("Reporting bad proxy %s:%u"), proxyHost.data, proxyPort);
 					NetworkMessage reportMsg(m_client, ServiceId, StorageMessageType_ReportBadProxy, writer.Reset());
-					writer.WriteString(proxyHost);
-					writer.WriteU16(proxyPort);
+					writer.WriteU32(proxyClientId);
 
 					StackBinaryReader<256> badProxyReader;
 					if (!reportMsg.Send(badProxyReader))
@@ -485,6 +486,8 @@ namespace uba
 
 					if (!badProxyReader.GetLeft())
 						continue; 
+
+					proxyHost.Clear();
 
 					if (badProxyReader.ReadBool()) // This will be true for only one message.. no need to guard it
 					{

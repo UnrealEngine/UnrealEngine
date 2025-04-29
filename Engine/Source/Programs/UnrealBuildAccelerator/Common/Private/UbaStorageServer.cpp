@@ -361,7 +361,6 @@ namespace uba
 			m_logger.Detail(TC("%s:%u (client %u) is assigned as proxy for zone %s"), proxy.host.c_str(), proxy.port, clientId, proxy.zone.c_str());
 
 			writer.WriteBool(true);
-			writer.WriteU16(info.proxyPort);
 			if (m_trace)
 				m_trace->ProxyCreated(proxy.clientId, proxyName.data);
 		}
@@ -373,10 +372,12 @@ namespace uba
 
 			writer.WriteBool(false);
 			writer.WriteString(proxyHost);
-			writer.WriteU16(proxy.port);
 			if (m_trace)
 				m_trace->ProxyUsed(clientId, proxyName.data);
 		}
+
+		writer.WriteU16(proxy.port);
+		writer.WriteU32(proxy.clientId);
 		return true;
 	}
 
@@ -1062,17 +1063,15 @@ namespace uba
 			}
 			case StorageMessageType_ReportBadProxy:
 			{
-				StringBuffer<> proxyHost;
-				reader.ReadString(proxyHost);
-				u16 proxyPort = reader.ReadU16();
+				u32 proxyClientId = reader.ReadU32();
 
 				SCOPED_WRITE_LOCK(m_proxiesLock, lock);
 				for (auto it=m_proxies.begin(); it!=m_proxies.end(); ++it)
 				{
 					ProxyEntry& e = it->second;
-					if (e.host != proxyHost.data || e.port != proxyPort)
+					if (e.clientId != proxyClientId)
 						continue;
-					m_logger.Detail(TC("Proxy %s:%u for zone %s removed (bad proxy reported)"), e.host.c_str(), e.port, e.zone.c_str());
+					m_logger.Detail(TC("Proxy %u (%s:%u) for zone %s removed (bad proxy reported by client %u)"), proxyClientId, e.host.c_str(), e.port, e.zone.c_str(), connectionInfo.GetId());
 					m_proxies.erase(it);
 					break;
 				}
