@@ -70,7 +70,7 @@ public:
 public:
 
 	/** Selected type of pipeline to run the assembly */
-	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly", InvalidEnumValues = "UEFN"))	// Disable UEFN assembly for preview
+	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly"))
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
 
 	/** Quality setting for the pipeline */
