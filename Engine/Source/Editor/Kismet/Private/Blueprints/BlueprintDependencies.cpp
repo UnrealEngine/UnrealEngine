@@ -280,6 +280,10 @@ static void UE::Private::GetAllDependencies(
 		{
 			AddStructDependencyImpl(AsStruct, ReferencedStructs);
 		}
+		else if(const UFunction* AsFunction = Cast<UFunction>(Object))
+		{
+			AddClassDependencyImpl(AsFunction->GetOwnerClass(), ReferencedClasses);
+		}
 		else if (!Package->HasAnyPackageFlags(PKG_CompiledIn))
 		{
 			ReferencedAssets.Add(Package);
