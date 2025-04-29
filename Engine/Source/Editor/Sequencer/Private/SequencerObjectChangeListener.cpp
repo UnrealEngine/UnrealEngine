@@ -219,6 +219,15 @@ const FOnAnimatablePropertyChanged* FSequencerObjectChangeListener::FindProperty
 			return nullptr;
 		}
 
+		if (bCanApplyFunction)
+		{
+			// If the function is hidden, we cannot use it
+			if (IsHiddenFunction(PropertyStructure, FAnimatedPropertyKey::FromProperty(&Property), Property.GetName()))
+			{
+				return nullptr;
+			}
+		}
+
 		// Interp properties are always keyable
 		if (PropertyOrContainer->HasAnyPropertyFlags(CPF_Interp))
 		{
@@ -227,12 +236,6 @@ const FOnAnimatablePropertyChanged* FSequencerObjectChangeListener::FindProperty
 
 		if (bCanApplyFunction)
 		{
-			// If the function is hidden, we cannot use it
-			if (IsHiddenFunction(PropertyStructure, FAnimatedPropertyKey::FromProperty(&Property), Property.GetName()))
-			{
-				return nullptr;
-			}
-
 			// If there is a native setter we can always animate the property
 			if (Property.HasSetter())
 			{
