@@ -18,7 +18,7 @@ namespace UE::Editor::DataStorage
 	 */
 	class ICoreProvider;
 
-	struct FSortPrefixResult
+	struct FPrefixInfo
 	{
 		uint64 Prefix = TNumericLimits<uint64>::Max();
 		bool bHasRemainingBytes = false;
@@ -83,7 +83,7 @@ namespace UE::Editor::DataStorage
 		 * Note that using a prefix is limited to only one value that has a variable length (e.g. strings) and has to be the last value
 		 * to be sorted.
 		 */
-		virtual FSortPrefixResult SortPrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const = 0;
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const = 0;
 	};
 
 	namespace Private
@@ -188,7 +188,7 @@ namespace UE::Editor::DataStorage
 
 		uint32 GetByteSize() const;
 		constexpr static uint32 GetElementSize();
-		FSortPrefixResult CalculatePrefix(int32 CurrentIndex, int32 ByteIndex) const;
+		FPrefixInfo CalculatePrefix(int32 CurrentIndex, int32 ByteIndex) const;
 
 		int32 Compare(const TSortNameView& Rhs) const;
 		bool operator==(const TSortNameView& Rhs) const;
@@ -210,7 +210,7 @@ namespace UE::Editor::DataStorage
 	TSortNameView(By, const FName&) -> TSortNameView<By>;
 
 	template<typename... ValueTypes>
-	FSortPrefixResult CreateSortPrefix(uint32 ByteIndex, ValueTypes&&... Values);
+	FPrefixInfo CreateSortPrefix(uint32 ByteIndex, ValueTypes&&... Values);
 
 	/**
 	 * @section Sort type information
@@ -246,11 +246,11 @@ namespace UE::Editor::DataStorage
 		static constexpr bool bIsFixedSize = true;
 		constexpr static uint32 GetByteSize(NumericType Value) { return sizeof(NumericType); }
 		constexpr static uint32 GetElementSize() { return sizeof(NumericType); }
-		constexpr static FSortPrefixResult CalculatePrefix(int32 CurrentIndex, int32 ByteIndex, NumericType Value)
+		constexpr static FPrefixInfo CalculatePrefix(int32 CurrentIndex, int32 ByteIndex, NumericType Value)
 		{
 			// Due to an issue with MSVC resolving forward declared partially specialized templates that use concepts, this 
 			// can't be moved to the .inl file.
-			return FSortPrefixResult
+			return FPrefixInfo
 			{
 				.Prefix = Private::MoveToLocation(CurrentIndex - ByteIndex, Private::Rebase(Value)),
 				.bHasRemainingBytes = false
@@ -265,7 +265,7 @@ namespace UE::Editor::DataStorage
 		static constexpr bool bIsFixedSize = false;
 		constexpr static uint32 GetByteSize(TSortStringView<Casing, T> Value);
 		constexpr static uint32 GetElementSize();
-		constexpr static FSortPrefixResult CalculatePrefix(
+		constexpr static FPrefixInfo CalculatePrefix(
 			int32 CurrentIndex, int32 ByteIndex, TSortStringView<Casing, T> Value);
 	};
 
@@ -284,7 +284,7 @@ namespace UE::Editor::DataStorage
 		static constexpr bool bIsFixedSize = TSortNameView<By>::bIsFixedSize;
 		static uint32 GetByteSize(const TSortNameView<By>& Value) { return Value.GetByteSize(); };
 		constexpr static uint32 GetElementSize() { return TSortNameView<By>::GetElementSize(); };
-		static FSortPrefixResult CalculatePrefix(
+		static FPrefixInfo CalculatePrefix(
 			int32 CurrentIndex, int32 ByteIndex, TSortNameView<By> Value) { return Value.CalculatePrefix(CurrentIndex, ByteIndex); };
 	};
 

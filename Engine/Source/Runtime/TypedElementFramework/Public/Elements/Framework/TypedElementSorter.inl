@@ -60,11 +60,11 @@ namespace UE::Editor::DataStorage
 		}
 
 		template<typename ValueType>
-		void CalculatePrefix(FSortPrefixResult& Result, int32 CurrentIndex, int32 ByteIndex, const ValueType& Value)
+		void CalculatePrefix(FPrefixInfo& Result, int32 CurrentIndex, int32 ByteIndex, const ValueType& Value)
 		{
 			if constexpr (TSortTypeInfo<ValueType>::bIsSupportedType)
 			{
-				constexpr int32 ResultSize = sizeof(FSortPrefixResult::Prefix);
+				constexpr int32 ResultSize = sizeof(FPrefixInfo::Prefix);
 				int32 Size = static_cast<int32>(TSortTypeInfo<ValueType>::GetByteSize(Value));
 
 				if constexpr (TSortTypeInfo<ValueType>::bIsFixedSize)
@@ -73,7 +73,7 @@ namespace UE::Editor::DataStorage
 					if (Position < ResultSize)
 					{
 						Result.Prefix |= TSortTypeInfo<ValueType>::CalculatePrefix(CurrentIndex, ByteIndex, Value).Prefix;
-						Result.bHasRemainingBytes = (Position + Size) > sizeof(FSortPrefixResult::Prefix);
+						Result.bHasRemainingBytes = (Position + Size) > sizeof(FPrefixInfo::Prefix);
 					}
 				}
 				else
@@ -83,7 +83,7 @@ namespace UE::Editor::DataStorage
 					int32 Index = CurrentIndex - ByteIndex;
 					if (ResultSize - (Index & (ResultSize - 1)) >= static_cast<int32>(ElementSize))
 					{
-						FSortPrefixResult Intermediate =
+						FPrefixInfo Intermediate =
 							TSortTypeInfo<ValueType>::CalculatePrefix(CurrentIndex, ByteIndex, Value);
 						Result.Prefix |= Intermediate.Prefix;
 						Result.bHasRemainingBytes = Intermediate.bHasRemainingBytes;
@@ -93,12 +93,12 @@ namespace UE::Editor::DataStorage
 		}
 
 		template<typename ValueType, typename... ValueTypes>
-		void CalculatePrefix(FSortPrefixResult& Result, int32 CurrentIndex, int32 ByteIndex,
+		void CalculatePrefix(FPrefixInfo& Result, int32 CurrentIndex, int32 ByteIndex,
 			const ValueType& Value, ValueTypes&&... Values)
 		{
 			if constexpr (TSortTypeInfo<ValueType>::bIsSupportedType)
 			{
-				constexpr int32 ResultSize = sizeof(FSortPrefixResult::Prefix);
+				constexpr int32 ResultSize = sizeof(FPrefixInfo::Prefix);
 				int32 Size = static_cast<int32>(TSortTypeInfo<ValueType>::GetByteSize(Value));
 				// Skip over bytes that fall out of the requested range.
 				if (CurrentIndex + Size <= ByteIndex)
@@ -164,7 +164,7 @@ namespace UE::Editor::DataStorage
 	}
 
 	template<SortBy By>
-	FSortPrefixResult TSortNameView<By>::CalculatePrefix(int32 CurrentIndex, int32 ByteIndex) const
+	FPrefixInfo TSortNameView<By>::CalculatePrefix(int32 CurrentIndex, int32 ByteIndex) const
 	{
 		CacheCompareType();
 		if constexpr (bIsById)
@@ -269,7 +269,7 @@ namespace UE::Editor::DataStorage
 	}
 
 	template<SortCase Casing, typename T>
-	constexpr FSortPrefixResult TSortTypeInfo<TSortStringView<Casing, T>>::CalculatePrefix(
+	constexpr FPrefixInfo TSortTypeInfo<TSortStringView<Casing, T>>::CalculatePrefix(
 		int32 CurrentIndex, int32 ByteIndex, TSortStringView<Casing, T> Value)
 	{
 		constexpr bool bIsCaseSensitive = TSortStringView<Casing, T>::bIsCaseSensitive;
@@ -326,7 +326,7 @@ namespace UE::Editor::DataStorage
 			bHasRemainingCharacters = StringIndex + Min < Value.View.Len();
 		}
 
-		return FSortPrefixResult
+		return FPrefixInfo
 		{
 			.Prefix = Result,
 			.bHasRemainingBytes = bHasRemainingCharacters
@@ -334,9 +334,9 @@ namespace UE::Editor::DataStorage
 	}
 
 	template<typename... ValueTypes>
-	FSortPrefixResult CreateSortPrefix(uint32 ByteIndex, ValueTypes&&... Values)
+	FPrefixInfo CreateSortPrefix(uint32 ByteIndex, ValueTypes&&... Values)
 	{
-		FSortPrefixResult Result
+		FPrefixInfo Result
 		{
 			.Prefix = 0,
 			.bHasRemainingBytes = true
