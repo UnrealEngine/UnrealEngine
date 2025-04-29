@@ -34,7 +34,8 @@ enum class EIoErrorCode
 	PendingEncryptionKey,
 	Disabled,
 	NotInstalled,
-	PendingHostGroup
+	PendingHostGroup,
+	Last
 };
 
 /** Get I/O error code description. */
