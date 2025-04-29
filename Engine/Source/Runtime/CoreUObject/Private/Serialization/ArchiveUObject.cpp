@@ -8,6 +8,7 @@
 #include "UObject/UnrealType.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
+#include "Misc/EditorPathHelper.h"
 #include "Misc/PackageName.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogArchiveUObject, Log, All);
@@ -115,7 +116,11 @@ FArchive& FArchiveUObject::SerializeSoftObjectPtr(FArchive& Ar, FSoftObjectPtr& 
 
 		if (Ar.IsLoading() || (Object && Ar.IsModifyingWeakAndStrongReferences()))
 		{
+#if WITH_EDITOR
+			Value = FEditorPathHelper::GetEditorPath(Object);
+#else
 			Value = Object;
+#endif
 		}
 	}
 
