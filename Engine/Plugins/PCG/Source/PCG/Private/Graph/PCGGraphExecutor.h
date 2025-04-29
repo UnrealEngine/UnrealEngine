@@ -134,6 +134,7 @@ public:
 
 	/** "Tick" of the graph executor. This call is NOT THREADSAFE */
 	void Execute();
+	void Execute(double& InOutEndTime);
 
 	/** Expose cache so it can be dirtied */
 	FPCGGraphCache& GetCache() { return GraphCache; }
@@ -183,7 +184,7 @@ private:
 	void SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { SetExecutionCacheData(InGraphExecutionTaskId, EExecutionCacheDataType::LandscapeHeightData, InData); }
 	void SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { SetExecutionCacheData(InGraphExecutionTaskId, EExecutionCacheDataType::OriginalActorData, InData); }
 
-	double GetTickBudgetInSeconds() const;
+	static double GetTickBudgetInSeconds();
 		
 	struct FCachedResult
 	{

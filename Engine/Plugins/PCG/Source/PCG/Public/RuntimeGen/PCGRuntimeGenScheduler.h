@@ -66,7 +66,7 @@ public:
 	FPCGRuntimeGenScheduler& operator=(const FPCGRuntimeGenScheduler& other) = delete;
 	FPCGRuntimeGenScheduler& operator=(FPCGRuntimeGenScheduler&& other) = delete; 
 
-	void Tick(APCGWorldActor* InPCGWorldActor);
+	void Tick(APCGWorldActor* InPCGWorldActor, double InEndTime);
 
 	void OnOriginalComponentRegistered(UPCGComponent* InOriginalComponent);
 	void OnOriginalComponentUnregistered(UPCGComponent* InOriginalComponent);
@@ -99,7 +99,7 @@ protected:
 		TMap<FGridGenerationKey, double>& OutComponentsToGenerate);
 
 	/** Perform immediate cleanup on components that become out of range. */
-	void TickCleanup(const TSet<IPCGGenSourceBase*>& GenSources, const APCGWorldActor* InPCGWorldActor);
+	void TickCleanup(const TSet<IPCGGenSourceBase*>& GenSources, const APCGWorldActor* InPCGWorldActor, double InEndTime);
 
 	/** Schedule generation on components in priority order. */
 	void TickScheduleGeneration(TMap<FGridGenerationKey, double>& ComponentsToGenerate);

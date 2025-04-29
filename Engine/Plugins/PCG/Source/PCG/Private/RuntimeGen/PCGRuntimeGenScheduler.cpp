@@ -138,7 +138,7 @@ FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 	FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
 }
 
-void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor)
+void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEndTime)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::Tick);
 	check(InPCGWorldActor && GenSourceManager);
@@ -207,7 +207,7 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor)
 
 	if (!GeneratedComponents.IsEmpty())
 	{
-		TickCleanup(GenSources, InPCGWorldActor);
+		TickCleanup(GenSources, InPCGWorldActor, InEndTime);
 	}
 
 	// 3. Schedule generation on components in priority order.
@@ -216,6 +216,8 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor)
 		// Sort components by priority (will be generated in descending order).
 		ComponentsToGenerate.ValueSort([](double PrioA, double PrioB)->bool { return PrioA > PrioB; });
 
+		// Only apply time budget to cleanup currently. Currently too easy to introduce latency issues so don't hold back generation new components
+		// (and we already have CVarNumGeneratingComponentsAtSameTime to throttle new generations).
 		TickScheduleGeneration(ComponentsToGenerate);
 	}
 }
@@ -584,7 +586,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 	}
 }
 
-void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenSources, const APCGWorldActor* InPCGWorldActor)
+void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenSources, const APCGWorldActor* InPCGWorldActor, double InEndTime)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::TickCleanup);
 
@@ -726,6 +728,12 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 	{
 		const PCGComponentToClean& ComponentToClean = ComponentsToClean[I];
 		CleanupComponent(ComponentToClean.Get<0>(), ComponentToClean.Get<1>());
+
+		if (FPlatformTime::Seconds() >= InEndTime)
+		{
+			UE_LOG(LogPCG, Verbose, TEXT("FPCGRuntimeGenScheduler: Time budget exceeded, aborted after cleaning up %d / %d components"), (I + 1), NumComponentsToClean);
+			break;
+		}
 	}
 }
 

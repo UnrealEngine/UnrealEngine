@@ -1460,7 +1460,7 @@ void FPCGGraphExecutor::DebugDisplayTask(TWeakPtr<FPCGGraphExecutor::FGameThread
 }
 #endif // WITH_EDITOR
 
-double FPCGGraphExecutor::GetTickBudgetInSeconds() const
+double FPCGGraphExecutor::GetTickBudgetInSeconds()
 {
 #if WITH_EDITOR
 	if (GEditor && !GEditor->IsPlaySessionInProgress())
@@ -1736,6 +1736,30 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
 	return bStateChanged;
 }
 
+void FPCGGraphExecutor::Execute()
+{
+	double EndTime = FPlatformTime::Seconds() + FPCGGraphExecutor::GetTickBudgetInSeconds();
+	Execute(EndTime);
+}
+
+struct FPCGExcludeScopeFromTickBudget
+{
+	FPCGExcludeScopeFromTickBudget(double& InEndTime)
+		: EndTime(InEndTime)
+	{
+		StartTime = FPlatformTime::Seconds();
+	}
+
+	~FPCGExcludeScopeFromTickBudget()
+	{
+		EndTime += FPlatformTime::Seconds() - StartTime;
+	}
+
+private:
+	double& EndTime;
+	double StartTime;
+};
+
 /**
  * Graph Execution Pipeline:
  * 
@@ -1779,47 +1803,50 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
  *   pcg.Async.OutOfTickBudgetInMilliseconds : Timeslicing budget for UE::Tasks launched by [FPCGGraphExecutor::ExecuteScheduling]
  *   pcg.DisableAsyncTimeSlicingOnGameThread : Disables timeslicing on GameThread execution
  */
-void FPCGGraphExecutor::Execute()
+void FPCGGraphExecutor::Execute(double& InOutEndTime)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute);
 
 #if WITH_EDITOR
-	const bool bIsEditorWorld = !World || !World->IsGameWorld();
 
-	if (PCGSystemSwitches::CVarPausePCGExecution.GetValueOnAnyThread() || (bIsEditorWorld && GEditor && GEditor->IsTransactionActive() && PCGGraphExecutor::CVarPausePCGExecutionWhileTransactionActive.GetValueOnAnyThread()))
 	{
-		UpdateGenerationNotification();
-		return;
+		FPCGExcludeScopeFromTickBudget Exclusion(InOutEndTime);
+
+		const bool bIsEditorWorld = !World || !World->IsGameWorld();
+
+		if (PCGSystemSwitches::CVarPausePCGExecution.GetValueOnAnyThread() || (bIsEditorWorld && GEditor && GEditor->IsTransactionActive() && PCGGraphExecutor::CVarPausePCGExecutionWhileTransactionActive.GetValueOnAnyThread()))
+		{
+			UpdateGenerationNotification();
+			return;
+		}
 	}
 #endif // WITH_EDITOR
 
 	const double StartTime = FPlatformTime::Seconds();
+	const double Budget = FMath::Max(0.0, InOutEndTime - StartTime);
 
 	const double ProcessScheduledTasksBudgetPercentage = 0.3;
-	const double ProcessScheduledTasksEndTime = StartTime + GetTickBudgetInSeconds() * ProcessScheduledTasksBudgetPercentage;
+	const double ProcessScheduledTasksEndTime = StartTime + Budget * ProcessScheduledTasksBudgetPercentage;
 
 	ProcessScheduledTasks(ProcessScheduledTasksEndTime);
 
 	const double ProcessScheduledTasksTime = FPlatformTime::Seconds() - StartTime;
 	
-	double NotificationTime = 0.0;
 #if WITH_EDITOR
-	// Update Notifications before capturing StartTime so that this call doesn't eat up task budget
-	UpdateGenerationNotification();
+	{
+		FPCGExcludeScopeFromTickBudget Exclusion(InOutEndTime);
 
-	// Remove notifications from budget
-	NotificationTime = FPlatformTime::Seconds() - StartTime - ProcessScheduledTasksTime;
+		UpdateGenerationNotification();
+	}
 #endif // WITH_EDITOR
 				
 	bool bContinueExecute = GetNonScheduledRemainingTaskCount() > 0;
 	bool bFirstLoop = true;
 
-	const double EndTime = StartTime + NotificationTime + GetTickBudgetInSeconds() - ProcessScheduledTasksTime;
-
-	while ((bFirstLoop || (FPlatformTime::Seconds() < EndTime)) && bContinueExecute)
+	while ((bFirstLoop || (FPlatformTime::Seconds() < InOutEndTime)) && bContinueExecute)
 	{
 		TSharedPtr<FPCGGraphActiveTask> MainThreadTask;
-		bContinueExecute = ExecuteScheduling(EndTime, &MainThreadTask, /*bForceCheckPausedTasks=*/bFirstLoop);
+		bContinueExecute = ExecuteScheduling(InOutEndTime, &MainThreadTask, /*bForceCheckPausedTasks=*/bFirstLoop);
 		bFirstLoop = false;
 
 		if (MainThreadTask)

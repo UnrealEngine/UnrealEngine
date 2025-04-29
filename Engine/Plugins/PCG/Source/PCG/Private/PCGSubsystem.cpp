@@ -300,6 +300,7 @@ bool UPCGSubsystem::RemoveAndCopyConstructionScriptSourceComponent(AActor* InCom
 
 void UPCGSubsystem::Tick(float DeltaSeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::Tick);
 	Super::Tick(DeltaSeconds);
 
 	ExecuteBeginTickActions();
@@ -327,14 +328,16 @@ void UPCGSubsystem::Tick(float DeltaSeconds)
 		GetLandscapeCache()->Tick(DeltaSeconds);
 	}
 	
+	double EndTime = FPlatformTime::Seconds() + FPCGGraphExecutor::GetTickBudgetInSeconds();
+
 	// If we have any tasks to execute, schedule some
-	GraphExecutor->Execute();
+	GraphExecutor->Execute(EndTime);
 
 	ActorAndComponentMapping.Tick();
 
 	if (PCGWorldActor)
 	{
-		RuntimeGenScheduler->Tick(PCGWorldActor);
+		RuntimeGenScheduler->Tick(PCGWorldActor, EndTime);
 	}
 }
 
