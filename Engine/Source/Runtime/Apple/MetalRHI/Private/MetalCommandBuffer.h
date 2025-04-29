@@ -49,7 +49,7 @@ public:
 	void BeginBreadcrumb(FRHIBreadcrumbNode* Node)
 	{
 		FMetalBreadcrumbTrackerObject TrackerObject;
-		TrackerObject.Type = EMetalBreadcrumbTrackerType_Begin;
+		TrackerObject.Type = EMetalBreadcrumbTrackerType::Begin;
 		TrackerObject.CmdBuffer = this;
 		TrackerObject.Node = Node;
 		BreadcrumbTrackerStream.Add(TrackerObject);
@@ -58,7 +58,7 @@ public:
 	void EndBreadcrumb(FRHIBreadcrumbNode* Node)
 	{
 		FMetalBreadcrumbTrackerObject TrackerObject;
-		TrackerObject.Type = EMetalBreadcrumbTrackerType_End;
+		TrackerObject.Type = EMetalBreadcrumbTrackerType::End;
 		TrackerObject.CmdBuffer = this;
 		TrackerObject.Node = Node;
 		BreadcrumbTrackerStream.Add(TrackerObject);
@@ -82,7 +82,7 @@ public:
 		}
 #elif WITH_RHI_BREADCRUMBS
 		FMetalBreadcrumbTrackerObject TrackerObject;
-		TrackerObject.Type = EMetalBreadcrumbTrackerType_Encode;
+		TrackerObject.Type = EMetalBreadcrumbTrackerType::Encode;
 		TrackerObject.CmdBuffer = this;
 		TrackerObject.CounterSample = CounterSample;
 		BreadcrumbTrackerStream.Add(TrackerObject);

@@ -918,17 +918,17 @@ void FMetalBreadcrumbProfiler::ResolveBreadcrumbTrackerStream(TArray<FMetalBread
 	{
 		switch(Tracker.Type)
 		{
-			case EMetalBreadcrumbTrackerType_Begin:
+			case EMetalBreadcrumbTrackerType::Begin:
 			{
 				OnBreadcrumbBegin(Tracker.Node);
 				break;
 			}
-			case EMetalBreadcrumbTrackerType_End:
+			case EMetalBreadcrumbTrackerType::End:
 			{	
 				OnBreadcrumbEnd(Tracker.Node);
 				break;
 			}
-			case EMetalBreadcrumbTrackerType_Encode:
+			case EMetalBreadcrumbTrackerType::Encode:
 			{
 				AddSample(Tracker.CounterSample);
 				break;
