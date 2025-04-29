@@ -176,14 +176,6 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 		TickRequestVirtualTexturePriming(GenSources);
 	}
 
-	// Allow virtual texture priming to tick even when generation has not begun. This helps alleviate issues where we
-	// generate before the virtual textures have finished streaming in, which is particularly problematic on load.
-	if (FramesUntilGeneration > 0)
-	{
-		--FramesUntilGeneration;
-		return;
-	}
-
 	// Initialize RuntimeGen PA pool if necessary. If PoolSize is 0, then we have not initialized the pool yet.
 	if (!GenSources.IsEmpty() || !GeneratedComponents.IsEmpty())
 	{
@@ -191,6 +183,14 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 		{
 			AddPartitionActorPoolCount(PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationBasePoolSize.GetValueOnAnyThread());
 		}
+	}
+
+	// Allow virtual texture priming to tick even when generation has not begun. This helps alleviate issues where we
+	// generate before the virtual textures have finished streaming in, which is particularly problematic on load.
+	if (FramesUntilGeneration > 0)
+	{
+		--FramesUntilGeneration;
+		return;
 	}
 
 	CleanupDelayedRefreshComponents();
