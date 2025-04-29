@@ -14,11 +14,6 @@
 
 float DefaultAnimationMinScreenSize;
 
-// TODO: move to some shared util
-float UnpackUintToNorm(uint Packed, uint MaxNumBits)
-{
-	return float(Packed) / float((1u << MaxNumBits) - 1u);
-}
 
 [numthreads(THREAD_GROUP_SIZE, 1, 1)]
 void NaniteSkinningUpdateViewDataCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
@@ -39,17 +34,16 @@ void NaniteSkinningUpdateViewDataCS(uint3 GroupId : SV_GroupID, uint GroupThread
 		// SceneUbExNaniteSkinning.Whatever
 		// * The magic is that the shader compiler in BuildShaderFileToUniformBufferMap looks at the verbatim source file to figure out what UBs to inject, and this happens before macros are expanded or comments stripped.
 
-		FNaniteSkinningHeader NaniteSkinningHeader = LoadNaniteSkinningHeader(InstanceSceneData.PrimitiveId);
-
-		if (!NaniteSkinningHeader.bHasLODScreenSize)
+		FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceSceneData.PrimitiveId);
+		if (PrimitiveData.AnimationMinScreenSize < 0.0f)
 		{
 			// infinite range, mark all views
 			MarkInstanceAsDeformingWithViewMask(InstanceId, (1u << NumSceneRendererPrimaryViews) - 1u);
 			return;
 		}
 
-		float AnimationMinScreenSize = NaniteSkinningHeader.AnimationMinScreenSize != 0u 
-			? BitFieldExtractFloat(NaniteSkinningHeader.AnimationMinScreenSize, SKINNING_LOD_SCREEN_SIZE_BITS, 0u)
+		float AnimationMinScreenSize = PrimitiveData.AnimationMinScreenSize != 0.0f 
+			? PrimitiveData.AnimationMinScreenSize 
 			: DefaultAnimationMinScreenSize;
 
 		const float RadiusSq = length2( InstanceSceneData.LocalBoundsExtent * InstanceSceneData.NonUniformScale.xyz );

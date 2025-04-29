@@ -991,6 +991,11 @@ public:
 		ImposterIndex = INDEX_NONE;
 	}
 
+	/**
+	 * return < 0.0f to indicate no cutoff, 0.0f to use the global default and any value > 0.0f to indicate the relative screen space footprint size below which to stop animations.
+	 */
+	virtual float GetAnimationMinScreenSize() const  { return -1.0f; }
+
 	virtual FRenderCurveResourceData* GetRenderCurveResourceData()
 	{
 		return nullptr;

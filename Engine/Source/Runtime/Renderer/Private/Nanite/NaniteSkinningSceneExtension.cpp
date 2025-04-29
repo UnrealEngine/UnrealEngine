@@ -652,7 +652,6 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					NewHeader.MaxInfluenceCount = SkinnedProxy->GetMaxBoneInfluenceCount();
 					NewHeader.UniqueAnimationCount = SkinnedProxy->GetUniqueAnimationCount();
 					NewHeader.bHasScale = SkinnedProxy->HasScale();
-					NewHeader.AnimationMinScreenSize = FMath::Clamp(SkinnedProxy->GetAnimationMinScreenSize(), -1.0f, 1.0f); 
 
 					SceneData->LoadBalancer.AddReservedInstances(NewHeader.NumInstanceSceneDataEntries);
 					SceneData->HeaderData.EmplaceAt(PersistentIndex, NewHeader);

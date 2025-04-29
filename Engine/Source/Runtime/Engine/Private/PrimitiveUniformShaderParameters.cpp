@@ -177,7 +177,8 @@ void FPrimitiveSceneShaderData::Setup(const FPrimitiveUniformShaderParameters& P
 		PrimitiveUniformShaderParameters.MeshPaintTextureDescriptor.X,
 		PrimitiveUniformShaderParameters.MeshPaintTextureDescriptor.Y,
 		PrimitiveUniformShaderParameters.NaniteAssemblyTransformOffset,
-		0u);
+		// Note: AnimationMinScreenSize could be packed to fewer bits as it needs to represent values in the range 0-1, and special case -1.
+		PrimitiveUniformShaderParameters.AnimationMinScreenSize);
 
 	Store4(OutData, 34,
 		PrimitiveUniformShaderParameters.MaterialCacheTextureDescriptor.X,

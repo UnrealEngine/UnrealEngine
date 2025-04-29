@@ -545,8 +545,6 @@ struct FNanitePickingFeedback
 #define SKINNING_BUFFER_OFFSET_BITS 20
 #define SKINNING_BUFFER_OFFSET_MAX (1 << SKINNING_BUFFER_OFFSET_BITS)
 
-#define SKINNING_LOD_SCREEN_SIZE_BITS 7u
-
 #if defined(__cplusplus) || COMPILER_SUPPORTS_HLSL2021
 struct FNaniteSkinningHeader
 {
@@ -557,9 +555,7 @@ struct FNaniteSkinningHeader
 	UINT_TYPE MaxInfluenceCount			: 8;
 	UINT_TYPE UniqueAnimationCount		: 7;
 	UINT_TYPE bHasScale					: 1;
-	UINT_TYPE bHasLODScreenSize			: 1;
-	UINT_TYPE AnimationMinScreenSize	: SKINNING_LOD_SCREEN_SIZE_BITS;
-	UINT_TYPE Padding					: 28;
+	UINT_TYPE Padding					: 4;
 };
 #endif
 

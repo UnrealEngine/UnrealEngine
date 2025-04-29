@@ -178,7 +178,6 @@ public:
 		bOutValid = (AnimBankIds.Num() == UniqueAnimationCount);
 		return AnimBankIds;
 	}
-	virtual float GetAnimationMinScreenSize() const  override { return AnimationMinScreenSize; }
 
 	virtual bool GetInstanceDrawDistanceMinMax(FVector2f& OutCullRange) const override
 	{
@@ -212,6 +211,8 @@ public:
 		static size_t UniquePointer;
 		return reinterpret_cast<size_t>(&UniquePointer);
 	}
+
+	virtual float GetAnimationMinScreenSize() const  override { return AnimationMinScreenSize; }
 
 private:
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy; 

@@ -160,6 +160,7 @@ public:
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(float,				MaterialDisplacementFadeOutSize);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(FUintVector2,		MeshPaintTextureDescriptor);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(FUintVector2,		MaterialCacheTextureDescriptor);
+	PRIMITIVE_UNIFORM_BUILDER_METHOD(float,				AnimationMinScreenSize);
 
 #undef PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD
 #undef PRIMITIVE_UNIFORM_BUILDER_METHOD

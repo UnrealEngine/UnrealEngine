@@ -913,7 +913,8 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 			.RayTracingHasGroupId(GetRayTracingGroupId() != FPrimitiveSceneProxy::InvalidRayTracingGroupId)
 			.MeshPaintTextureDescriptor(GetMeshPaintTextureDescriptor())
 			.MaterialCacheTextureDescriptor(GetMaterialCacheTextureDescriptor())
-			.IsFirstPerson(IsFirstPerson());
+			.IsFirstPerson(IsFirstPerson())
+			.AnimationMinScreenSize(GetAnimationMinScreenSize());
 
 	if (PrimitiveSceneInfo != nullptr)
 	{
