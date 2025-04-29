@@ -563,7 +563,7 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 			USkeletalMesh* FaceArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Face/SKM_Face.SKM_Face'"));
 			OutFaceMesh = DuplicateObject(FaceArchetypeMesh, InParams.OuterForGeneratedAssets, FaceMeshName);
 		}
-		
+
 		USkeletalMesh* BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
 		OutBodyMesh = DuplicateObject(BodyArchetypeMesh, InParams.OuterForGeneratedAssets, BodyMeshName);
 	}
@@ -2922,6 +2922,8 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 {
 	FMetaHumanCharacterIdentityModels& IdentityModels = CharacterIdentities.FindOrAdd(InTemplateType);
 
+	const FString BodyModelPath = GetBodyIdentityModelPath();
+
 	if (!IdentityModels.Face.IsValid())
 	{
 		const FString ModelPath = GetFaceIdentityTemplateModelPath(InTemplateType);
@@ -2931,13 +2933,12 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 		const EMetaHumanCharacterOrientation HeadOrientation = EMetaHumanCharacterOrientation::Y_UP;
 
 		IdentityModels.Face = MakeShared<FMetaHumanCharacterIdentity>();
-		const bool bIsInitialized = IdentityModels.Face->Init(ModelPath, FaceArchetypeDNA, HeadOrientation);
+		const bool bIsInitialized = IdentityModels.Face->Init(ModelPath, BodyModelPath, FaceArchetypeDNA, HeadOrientation);
 		check(bIsInitialized);
 	}
 
 	if (!IdentityModels.Body.IsValid())
 	{
-		const FString BodyModelPath = GetBodyIdentityModelPath();
 		const FString LegacyBodiesPath = GetLegacyBodiesPath();
 
 		IdentityModels.Body = MakeShared<FMetaHumanCharacterBodyIdentity>();
@@ -3070,7 +3071,7 @@ FString UMetaHumanCharacterEditorSubsystem::GetLegacyBodiesPath()
 	check(Plugin.IsValid());
 	const FString PluginContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
 
-	return PluginContentDir / TEXT("Body/LegacyBodies");
+	return PluginContentDir / TEXT("Optional/Body/FixedCompatibility");
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(

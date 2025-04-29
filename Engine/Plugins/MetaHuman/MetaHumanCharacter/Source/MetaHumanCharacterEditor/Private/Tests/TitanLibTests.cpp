@@ -115,6 +115,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 		// load a Skel Mesh with an embedded DNA
 		FString ExampleSkelMeshPath{};
 		FString MHCDataRelativePath{};
+		FString MHCBodyDataRelativePath{};
 		int32 ExpectedNumberOfPresets{};
 		int32 ExpectedNumVertices{};
 		int32 ExpectedNumGizmos{};
@@ -124,6 +125,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 		{
 			ExampleSkelMeshPath = TEXT("/MetaHumanCharacter/Face/IdentityTemplate/SKM_Face.dna");
 			MHCDataRelativePath = TEXT("/Content/Face/IdentityTemplate/");
+			MHCBodyDataRelativePath = TEXT("/Content/Body/IdentityTemplate/");
 			ExpectedNumberOfPresets = 0;
 			ExpectedNumVertices = 69614;
 			ExpectedNumGizmos = 22;
@@ -133,6 +135,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 		{
 			ExampleSkelMeshPath = TEXT("/MetaHumanCharacter/Face/SKM_FN_Face.SKM_FN_Face");
 			MHCDataRelativePath = TEXT("/Content/Face/IdentityTemplate/FN/");
+			MHCBodyDataRelativePath = TEXT("/Content/Body/IdentityTemplate/FN/");
 			ExpectedNumberOfPresets = 122;
 			ExpectedNumVertices = 3153;
 			ExpectedNumGizmos = 19;
@@ -163,14 +166,16 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 					const auto HeadOrientation = EMetaHumanCharacterOrientation::Y_UP; 
 					FMetaHumanCharacterIdentity MetaHumanCharacterIdentity;
 					FString MHCDataPath;
+					FString MHCBodyDataPath;
 					FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());				
 
 					if (!PluginDir.IsEmpty())
 					{
 						MHCDataPath = PluginDir + MHCDataRelativePath;
+						MHCBodyDataPath = PluginDir + MHCBodyDataRelativePath;
 						TArray<FVector3f> OrigHeadMeshVertices = GetHeadMeshVertices(DNAAsset);
 
-						bool bInitializedAPI = MetaHumanCharacterIdentity.Init(MHCDataPath, DNAAsset, HeadOrientation);
+						bool bInitializedAPI = MetaHumanCharacterIdentity.Init(MHCDataPath, MHCBodyDataPath, DNAAsset, HeadOrientation);
 
 						if (bInitializedAPI)
 						{

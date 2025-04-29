@@ -44,11 +44,14 @@ private:
 	/** Makes the parametric subtool view. */
 	void MakeParametricSubToolView();
 
-	/** Makes the parametric subtool view. */
+	/** Makes the parametric subtool warning view. */
 	void MakeParametricFixedWarningView();
 
 	/** Makes the fixed compatibility subtool view. */
 	void MakeFixedCompatibilitySubToolView();
+
+	/** Makes the fixed compatibility subtool warning view. */
+	void MakeFixedCompatibilityWarningView();
 
 	/** Called when the property set of this tool has been modified. */
 	void OnPropertySetsModified();
@@ -80,6 +83,9 @@ private:
 	/** Gets the visibility for the fixed compatibility subtool view. */
 	EVisibility GetFixedCompatibilitySubToolViewVisibility() const;
 
+	/** Gets the visibility for the fixed compatibility warning about no optional content. */
+	EVisibility GetFixedCompatibilitySubToolWarningVisibility() const;
+
 	/** Reference to the parametric subtool view. */
 	TSharedPtr<SVerticalBox> ParametricSubToolView;
 
@@ -88,6 +94,9 @@ private:
 
 	/** Reference to the fixed compatibility subtool view. */
 	TSharedPtr<SVerticalBox> FixedCompatibilitySubToolView;
+
+	/** Reference to the fixed compatibilit warning view. */
+	TSharedPtr<SVerticalBox> FixedCompatibilityWarningView;
 
 	/** Reference to the fixed compatibility panel. */
 	TSharedPtr<SMetaHumanCharacterEditorFixedCompatibilityPanel> FixedCompatibilityPanel;

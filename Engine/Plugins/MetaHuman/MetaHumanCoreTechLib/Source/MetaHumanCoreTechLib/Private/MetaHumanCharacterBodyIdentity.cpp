@@ -54,7 +54,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 
 	FString BodyPCAModelPath = InModelPath + TEXT("/body_model.dna");
 	TSharedPtr<IDNAReader> PCAModelReader = ReadDNAFromFile(BodyPCAModelPath);
-	FString CombinedBodyArchetypeFilename = InLegacyBodiesPath + TEXT("/f_med_nrw.dna");
+	FString CombinedBodyArchetypeFilename = InModelPath + TEXT("/body_head_combined.dna");
 	TSharedPtr<IDNAReader> CombinedBodyArchetypeReader = ReadDNAFromFile(CombinedBodyArchetypeFilename);
 
 	FString PhysicsBodiesConfigPath = InModelPath + TEXT("/physics_bodies.json");
@@ -92,24 +92,26 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	}
 
 	// Add legacy bodies
-	for (uint8 BodyTypeIndex = 0; BodyTypeIndex < uint8(EMetaHumanBodyType::BlendableBody); BodyTypeIndex++)
+	if (FPaths::DirectoryExists(InLegacyBodiesPath))
 	{
-		EMetaHumanBodyType BodyType = EMetaHumanBodyType(BodyTypeIndex);
-		FString BodyTypeName;
-		UEnum::GetValueAsString(BodyType).Split("::", nullptr, &BodyTypeName);
-		FString LegacyCombinedDNAPath = InLegacyBodiesPath + TEXT("/") + BodyTypeName + TEXT(".dna");
-
-		TSharedPtr<IDNAReader> LegacyCombinedDNAReader = ReadDNAFromFile(LegacyCombinedDNAPath, EDNADataLayer::Geometry);
-
-		std::string StdStringBodyTypeName(TCHAR_TO_UTF8(*BodyTypeName));
-		if (LegacyCombinedDNAReader)
+		for (uint8 BodyTypeIndex = 0; BodyTypeIndex < uint8(EMetaHumanBodyType::BlendableBody); BodyTypeIndex++)
 		{
-			MHCBodyAPI->AddLegacyBody(LegacyCombinedDNAReader->Unwrap(), StdStringBodyTypeName);
-			BodyTypeLegacyIndexMap.Add(BodyType, MHCBodyAPI->NumLegacyBodies() - 1);
-		}
-		else
-		{
-			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("failed to initialize MHC legacy body type %s"), *BodyTypeName);
+			EMetaHumanBodyType BodyType = EMetaHumanBodyType(BodyTypeIndex);
+			FString BodyTypeName = StaticEnum<EMetaHumanBodyType>()->GetAuthoredNameStringByValue(static_cast<int64>(BodyTypeIndex));
+			FString LegacyCombinedDNAPath = InLegacyBodiesPath / BodyTypeName + TEXT(".dna");
+
+			TSharedPtr<IDNAReader> LegacyCombinedDNAReader = ReadDNAFromFile(LegacyCombinedDNAPath, EDNADataLayer::Geometry);
+
+			std::string StdStringBodyTypeName(TCHAR_TO_UTF8(*BodyTypeName));
+			if (LegacyCombinedDNAReader)
+			{
+				MHCBodyAPI->AddLegacyBody(LegacyCombinedDNAReader->Unwrap(), StdStringBodyTypeName);
+				BodyTypeLegacyIndexMap.Add(BodyType, MHCBodyAPI->NumLegacyBodies() - 1);
+			}
+			else
+			{
+				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC legacy body type %s"), *BodyTypeName);
+			}
 		}
 	}
 
@@ -469,7 +471,7 @@ void FMetaHumanCharacterBodyIdentity::FState::SetMetaHumanBodyType(EMetaHumanBod
 		{
 			FString BodyTypeName;
 			UEnum::GetValueAsString(InMetaHumanBodyType).Split("::", nullptr, &BodyTypeName);
-			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("failed to set legacy combined dna body type %s"), *BodyTypeName);
+			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("failed to find legacy dna body type %s"), *BodyTypeName);
 		}
 	}
 	else if (InMetaHumanBodyType == EMetaHumanBodyType::BlendableBody && bFitFromLegacy)

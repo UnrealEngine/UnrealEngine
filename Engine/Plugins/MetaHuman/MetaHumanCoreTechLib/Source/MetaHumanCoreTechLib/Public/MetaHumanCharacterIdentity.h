@@ -57,7 +57,7 @@ public:
 	FMetaHumanCharacterIdentity();
 	~FMetaHumanCharacterIdentity();
 
-	bool Init(const FString& InMHCDataPath, class UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient);
+	bool Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, class UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient);
 
 	class FState;
 

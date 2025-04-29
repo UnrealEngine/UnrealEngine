@@ -57,7 +57,7 @@ FMetaHumanCharacterIdentity::FMetaHumanCharacterIdentity()
 
 }
 
-bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
+bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
 #if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
 	Impl = MakePimpl<FImpl>();
@@ -69,7 +69,7 @@ bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, UDNAAsset* 
 	Impl->InternalDnaReader = BinaryDnaReader;	
 
 	// Load combined head and body dna
-	const FString CombinedDnaPath = InMHCDataPath + TEXT("/body_face_combined.dna");
+	const FString CombinedDnaPath = InBodyMHCDataPath + TEXT("/body_head_combined.dna");
 	TSharedPtr<IDNAReader> CombinedDnaReader = ReadDNAFromFile(CombinedDnaPath, EDNADataLayer::Geometry);
 
 	int MaxThreads = -1;

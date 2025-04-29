@@ -3,6 +3,7 @@
 #include "SMetaHumanCharacterEditorBodyModelToolView.h"
 
 #include "Tools/MetahumanCharacterEditorBodyEditingTools.h"
+#include "MetaHumanCharacterEditorModule.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorParametricView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorFixedCompatibilityPanel.h"
@@ -67,11 +68,19 @@ void SMetaHumanCharacterEditorBodyModelToolView::MakeToolView()
 					SAssignNew(FixedCompatibilitySubToolView, SVerticalBox)
 					.Visibility(this, &SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolViewVisibility)
 				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SAssignNew(FixedCompatibilityWarningView, SVerticalBox)
+					.Visibility(this, &SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolWarningVisibility)
+				]
 			];
 
 		MakeParametricSubToolView();
 		MakeParametricFixedWarningView();
 		MakeFixedCompatibilitySubToolView();
+		MakeFixedCompatibilityWarningView();
 
 		Tool.Pin()->OnPropertySetsModified.AddSP(this, &SMetaHumanCharacterEditorBodyModelToolView::OnPropertySetsModified);
 	}
@@ -197,6 +206,31 @@ void SMetaHumanCharacterEditorBodyModelToolView::MakeFixedCompatibilitySubToolVi
 			];
 	}
 }
+
+void SMetaHumanCharacterEditorBodyModelToolView::MakeFixedCompatibilityWarningView()
+{
+	if (FixedCompatibilityWarningView.IsValid())
+	{
+		FixedCompatibilityWarningView->AddSlot()
+			.AutoHeight()
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					SNew(SWarningOrErrorBox)
+					.AutoWrapText(false)
+					.MessageStyle(EMessageStyle::Warning)
+					.Message(LOCTEXT("MetaHumanBodyFixedCompatibilityWarning", "Fixed (Compatibility) body types require\n"
+																"MetaHuman: Optional Content to be installed. Please install Optional\n"
+																"Content to use Fixed (Compatibility) bodies."))
+				]
+			];
+	}
+}
+
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametricSubToolViewSection()
 {
@@ -441,7 +475,17 @@ EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetParametricSubToolFixe
 EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolViewVisibility() const
 {
 	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));
-	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+	const bool bMetaHumanContentAvailable = FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled();
+	
+	return (bIsVisible && bMetaHumanContentAvailable) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolWarningVisibility() const
+{
+	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));
+	const bool bMetaHumanContentAvailable = FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled();
+	
+	return (bIsVisible && !bMetaHumanContentAvailable) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE
