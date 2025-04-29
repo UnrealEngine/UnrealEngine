@@ -51,6 +51,9 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Movie Pipeline")
 	FImageTolerance CustomImageTolerance;
+	
+	UPROPERTY(EditAnywhere, Category = "Movie Pipeline")
+	bool bPerformDiff;
 
 protected:
 	UPROPERTY(Transient)

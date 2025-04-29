@@ -25,6 +25,7 @@
 AMoviePipelineFunctionalTestBase::AMoviePipelineFunctionalTestBase()
 {
 	ImageToleranceLevel = EImageTolerancePreset::IgnoreLess;
+	bPerformDiff = true;
 }
 
 
@@ -91,7 +92,10 @@ void AMoviePipelineFunctionalTestBase::OnMoviePipelineFinished(FMoviePipelineOut
 	}
 	else
 	{
-		CompareRenderOutputToGroundTruth(InOutputData);
+		if (bPerformDiff)
+		{
+			CompareRenderOutputToGroundTruth(InOutputData);
+		}
 	}
 }
 
