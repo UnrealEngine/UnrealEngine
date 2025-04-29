@@ -530,9 +530,9 @@ public:
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				TSharedPtr<SWidget> AssetSpecificThumbnailOverlay = AssetTypeActions->GetThumbnailOverlay(AssetData);
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				AssetSpecificThumbnailOverlay->SetVisibility(AllowAssetSpecificThumbnailOverlay.Get() ? EVisibility::Visible : EVisibility::Collapsed);
-				if( AssetSpecificThumbnailOverlay.IsValid() )
+				if (AssetSpecificThumbnailOverlay.IsValid())
 				{
+					AssetSpecificThumbnailOverlay->SetVisibility(AllowAssetSpecificThumbnailOverlay.Get() ? EVisibility::Visible : EVisibility::Collapsed);
 					OverlayWidget->AddSlot()
 					[
 						AssetSpecificThumbnailOverlay.ToSharedRef()
