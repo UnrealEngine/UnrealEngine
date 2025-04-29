@@ -195,6 +195,8 @@ void UBlendProfileStandalone::PostLoad()
 void UBlendProfileStandalone::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	UpdateCachedData();
+	
+	Super::PreSave(ObjectSaveContext);
 }
 
 void UBlendProfileStandalone::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
