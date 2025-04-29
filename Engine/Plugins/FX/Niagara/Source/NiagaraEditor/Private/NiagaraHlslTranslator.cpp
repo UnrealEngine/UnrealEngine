@@ -2161,7 +2161,10 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		bool bIsEventSpawn = IsEventSpawnScript();
 		if (IsSpawnScript() || TranslationStages[0].bShouldUpdateInitialAttributeValues)
 		{
+			// be sure to reset the usage as it might have changed during the above Compile and BuildMissingDefaults does a traversal
+			ActiveHistoryForFunctionCalls.BeginUsage(TranslationStages[0].ScriptUsage, IterSource);
 			BuildMissingDefaults();
+			ActiveHistoryForFunctionCalls.EndUsage();
 		}
 
 		if (UNiagaraScript::IsParticleEventScript(TranslationStages[0].ScriptUsage))
