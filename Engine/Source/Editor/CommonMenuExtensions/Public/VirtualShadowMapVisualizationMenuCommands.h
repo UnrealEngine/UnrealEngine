@@ -66,6 +66,7 @@ private:
 
 private:
 	TVirtualShadowMapVisualizationModeCommandMap CommandMap;
+	TSharedPtr<FUICommandInfo> ShowStatsCommand;
 	TSharedPtr<FUICommandInfo> VisualizeNextLightCommand;
 	TSharedPtr<FUICommandInfo> VisualizePrevLightCommand;
 };
