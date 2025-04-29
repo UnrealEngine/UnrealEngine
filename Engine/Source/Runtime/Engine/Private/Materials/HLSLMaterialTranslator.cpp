@@ -8167,6 +8167,11 @@ int32 FHLSLMaterialTranslator::TextureStreamingInfo(int32 TextureReferenceIndex,
 		return INDEX_NONE;
 	}
 
+	if (CoordinateIndex == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
 	return AddCodeChunk(MCT_Float, TEXT("MaterialStoreTexCoordScale(Parameters, %s, %d)"), *CoerceParameter(CoordinateIndex, MCT_Float2), TextureReferenceIndex);
 }
 
