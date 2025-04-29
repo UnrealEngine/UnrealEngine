@@ -67,7 +67,6 @@ CMAKE_ARGS=(
     -DCMAKE_INSTALL_LIBDIR="$INSTALL_LIB_DIR"
     -DCMAKE_OSX_DEPLOYMENT_TARGET="14.0"
     -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-    -DCMAKE_XCODE_ATTRIBUTE_OTHER_CODE_SIGN_FLAGS="-o linker-signed"
     -DCMAKE_DEBUG_POSTFIX=_d
     -DBUILD_TESTING=OFF
     -DEMBREE_ZIP_MODE=OFF
@@ -92,6 +91,17 @@ echo Installing $LIBRARY_NAME for Release...
 cmake --install . --config Release
 
 popd > /dev/null
+
+echo Checking for invalid code signatures in generated libraries...
+for DYLIB in `find $INSTALL_LOCATION/$INSTALL_LIB_DIR -type f -name '*.dylib'`
+do
+    if ! codesign -v $DYLIB
+    then
+        echo Invalid code signature detected in library: $DYLIB
+        echo Replacing with ad-hoc signature...
+        codesign -f -s - $DYLIB
+    fi
+done
 
 echo Converting installed $LIBRARY_NAME library symlinks to files...
 pushd $INSTALL_LOCATION/$INSTALL_LIB_DIR > /dev/null
