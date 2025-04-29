@@ -87,6 +87,7 @@ public:
 	SLATE_API TSharedPtr<SWidget> GetPointerCaptor(uint32 PointerIndex) const;
 
 	SLATE_API void SetCursorVisibility(bool bDrawCursor);
+	SLATE_API bool IsCursorVisible() const;
 
 	SLATE_API void SetCursorPosition(int32 PosX, int32 PosY);
 	SLATE_API void SetCursorPosition(const UE::Slate::FDeprecateVector2DParameter& NewCursorPos);

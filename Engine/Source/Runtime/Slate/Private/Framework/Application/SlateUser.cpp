@@ -392,6 +392,12 @@ void FSlateUser::SetCursorVisibility(bool bDrawCursor)
 	}
 }
 
+bool FSlateUser::IsCursorVisible() const
+{
+	// Consider the cursor valid so long as we can draw it and it is not the "None" type
+	return bCanDrawCursor && Cursor.IsValid() && Cursor->GetType() != EMouseCursor::None;
+}
+
 void FSlateUser::SetCursorPosition(int32 PosX, int32 PosY)
 {
 	SetPointerPosition(FSlateApplication::CursorPointerIndex, PosX, PosY);
