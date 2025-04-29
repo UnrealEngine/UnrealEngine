@@ -376,8 +376,3 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		ensure(bSuccess);
 	}
 }
-
-void OutputVulkanDebugData(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, const FShaderCompilerOutput& Output)
-{
-	UE::ShaderCompilerCommon::DumpExtendedDebugShaderData(Input, PreprocessOutput, Output);
-}

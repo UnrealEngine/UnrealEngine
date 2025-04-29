@@ -20,11 +20,6 @@ extern bool CompileVectorVMShader(
 	FShaderCompilerOutput& Output,
 	const FString& WorkingDirectory);
 
-extern void OutputVectorVMDebugData(
-	const FShaderCompilerInput& Input,
-	const FShaderPreprocessOutput& PreprocessOutput,
-	const FShaderCompilerOutput& Output);
-
 static FName NAME_VVM_1_0(TEXT("VVM_1_0"));
 
 class FShaderFormatVectorVM : public UE::ShaderCompilerCommon::FBaseShaderFormat
@@ -78,11 +73,6 @@ public:
 	{
 		CheckFormat(Input.ShaderFormat);
 		CompileVectorVMShader(Input, PreprocessOutput, Output, WorkingDirectory);
-	}
-
-	virtual void OutputDebugData(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, const FShaderCompilerOutput& Output) const override
-	{
-		OutputVectorVMDebugData(Input, PreprocessOutput, Output);
 	}
 
 	virtual const TCHAR* GetPlatformIncludeDirectory() const

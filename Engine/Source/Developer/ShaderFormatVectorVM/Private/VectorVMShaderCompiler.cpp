@@ -135,14 +135,6 @@ bool CompileVectorVMShader(const FShaderCompilerInput& Input, const FShaderPrepr
 	return bResult;
 }
 
-void OutputVectorVMDebugData(
-	const FShaderCompilerInput& Input,
-	const FShaderPreprocessOutput& PreprocessOutput,
-	const FShaderCompilerOutput& Output)
-{
-	UE::ShaderCompilerCommon::DumpExtendedDebugShaderData(Input, PreprocessOutput, Output);
-}
-
 bool TestCompileVectorVMShader(
 	const FShaderCompilerInput& Input,
 	const FString& WorkingDirectory,

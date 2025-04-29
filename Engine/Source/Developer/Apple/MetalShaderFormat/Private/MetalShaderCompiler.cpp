@@ -1102,11 +1102,6 @@ void CompileMetalShader(const FShaderCompilerInput& Input, const FShaderPreproce
 	ShaderParameterParser.ValidateShaderParameterTypes(Input, bIsMobile, Output);
 }
 
-void OutputMetalDebugData(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, const FShaderCompilerOutput& Output)
-{
-	UE::ShaderCompilerCommon::DumpExtendedDebugShaderData(Input, PreprocessOutput, Output);
-}
-
 bool StripShader_Metal(TArray<uint8>& Code, class FString const& DebugPath, bool const bNative)
 {
 	bool bSuccess = false;

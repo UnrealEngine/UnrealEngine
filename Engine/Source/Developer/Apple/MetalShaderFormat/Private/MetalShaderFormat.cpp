@@ -47,7 +47,7 @@ extern bool FinalizeLibrary_Metal(class FName const& Format, class FString const
 /** Version for shader format, this becomes part of the DDC key. */
 static const FGuid UE_SHADER_METAL_VER = FGuid("B0DC25EF-C34D-437A-94E5-5E5146AF1B9A");
 
-class FMetalShaderFormat : public IShaderFormat
+class FMetalShaderFormat : public UE::ShaderCompilerCommon::FBaseShaderFormat 
 {
 public:
 	FMetalShaderFormat()
@@ -142,14 +142,6 @@ public:
 	{
 		CheckShaderFormat(Input.ShaderFormat);
 		CompileMetalShader(Input, PreprocessOutput, Output);
-	}
-
-	virtual void OutputDebugData(
-		const FShaderCompilerInput& Input,
-		const FShaderPreprocessOutput& PreprocessOutput,
-		const FShaderCompilerOutput& Output) const override final
-	{
-		OutputMetalDebugData(Input, PreprocessOutput, Output);
 	}
 
 	virtual bool CanStripShaderCode(bool const bNativeFormat) const override final
