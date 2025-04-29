@@ -29,8 +29,4 @@ public:
 	/** Name of movement mode to transition to when landing on ground */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
 	FName TransitionToGroundMode;
-
-	/** Name of movement mode to transition to when landing on water */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
-	FName TransitionToWaterMode;
 };

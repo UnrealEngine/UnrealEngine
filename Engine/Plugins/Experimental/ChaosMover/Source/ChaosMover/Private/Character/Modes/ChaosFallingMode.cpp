@@ -6,6 +6,7 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/Character/Transitions/ChaosCharacterLandingCheck.h"
+#include "ChaosMover/Character/Transitions/ChaosCharacterWaterCheck.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "MoveLibrary/AirMovementUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
@@ -36,6 +37,7 @@ UChaosFallingMode::UChaosFallingMode(const FObjectInitializer& ObjectInitializer
 	TwistTorqueLimit = 0.0f;
 
 	Transitions.Add(CreateDefaultSubobject<UChaosCharacterLandingCheck>(TEXT("DefaultLandingCheck")));
+	Transitions.Add(CreateDefaultSubobject<UChaosCharacterWaterCheck>(TEXT("DefaultWaterCheck")));
 }
 
 void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const

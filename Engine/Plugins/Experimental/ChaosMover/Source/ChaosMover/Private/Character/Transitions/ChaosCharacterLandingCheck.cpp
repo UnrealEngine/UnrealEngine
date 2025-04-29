@@ -18,7 +18,6 @@ UChaosCharacterLandingCheck::UChaosCharacterLandingCheck(const FObjectInitialize
 	bSupportsAsync = true;
 
 	TransitionToGroundMode = DefaultModeNames::Walking;
-	TransitionToWaterMode = NAME_None;
 }
 
 FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
@@ -48,31 +47,6 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 			const float VerticalVelocity = SimInputs->UpDir.Dot(LinearVelocity);
 			const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpJustPressed;
 			const bool bIsMovingUp = bJumping || (VerticalVelocity > 0.0f);
-
-			// Check for water landing
-			if (!TransitionToWaterMode.IsNone())
-			{
-				FWaterCheckResult WaterResult;
-				if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, WaterResult) && WaterResult.IsSwimmableVolume())
-				{
-					const float ProjectedImmersionDepth = WaterResult.WaterSplineData.ImmersionDepth - VerticalVelocity * DeltaSeconds;
-					const bool bStartSwimming = ProjectedImmersionDepth > SwimmingStartImmersionDepth;
-
-					if (bStartSwimming && !bIsMovingUp)
-					{
-						if (Simulation->FindMovementModeByName(TransitionToWaterMode))
-						{
-							EvalResult.NextMode = TransitionToWaterMode;
-						}
-						else
-						{
-							UE_LOG(LogChaosMover, Warning, TEXT("Invalid water mode name %s in ChaosCharacterLandingCheck. Cannot make transition"), *TransitionToWaterMode.ToString());
-						}
-
-						return EvalResult;
-					}
-				}
-			}
 
 			// Check for ground landing
 			if (!TransitionToGroundMode.IsNone())
