@@ -8,6 +8,7 @@
 #include "UObject/CoreRedirects.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/Interface.h"
+#include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/VerseValueProperty.h"
@@ -330,6 +331,8 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
 {
 	V_DIE_IF(IsStruct());
 
+	UClass* ObjectUClass = GetOrCreateUEType<UClass>(Context);
+
 	UObject* Outer = FInstantiationScope::Context.Outer;
 	// TODO: Should this use FContentScope's GetInstantiationOuter before falling back to the transient package?
 	if (!Outer)
@@ -337,18 +340,27 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
 		Outer = GetTransientPackage();
 	}
 
-	UClass* ObjectUClass = GetOrCreateUEType<UClass>(Context);
-	FStaticConstructObjectParameters Parameters(ObjectUClass);
-	// Note: Object will get a default name based on class name
 	// TODO: Set instancing graph properly
-	Parameters.Outer = Outer;
+
 	// We are using RF_BeingRegenerated to signal to UVerseClass::PostInitInstance that we don't want the root constructor to run on this object
 	// It is safe to repurpose this flag since it is otherwise just used for UClasses, and this object is guaranteed to not be a UClass
 	checkSlow(!ObjectUClass->IsChildOf(UClass::StaticClass()));
-	Parameters.SetFlags = FInstantiationScope::Context.Flags | RF_BeingRegenerated;
-	UObject* NewObject = StaticConstructObject_Internal(Parameters);
-	V_DIE_UNLESS(NewObject);
-	NewObject->ClearFlags(RF_BeingRegenerated); // No longer needed once the object has been created
+	EObjectFlags SetFlags = FInstantiationScope::Context.Flags | RF_BeingRegenerated;
+
+	// Do not initialize object properties as StaticConstuctObject_Internal would. The caller (typically the Verse program) will do this.
+	//
+	// Verse class CDO properties are only initialized in the first place for compatibility with BPVM packages.
+	// Ideally we could go back to uninitialized CDO properties and calling StaticConstructObject_Internal here.
+	//
+	// TODO: Either way, this also affects non-Verse base classes. When/how should their properties be initialized?
+	// First, via StaticConstructObject_Internal? Or last, via the Verse constructor?
+	EObjectInitializerOptions Options = EObjectInitializerOptions::None;
+
+	UObject* NewObject = StaticAllocateObject(ObjectUClass, Outer, NAME_None, SetFlags);
+	(*ObjectUClass->ClassConstructor)(FObjectInitializer(NewObject, /*InObjectArchetype*/ nullptr, Options));
+
+	// No longer needed once the object has been created
+	NewObject->ClearFlags(RF_BeingRegenerated);
 
 	return VNativeConstructorWrapper::New(Context, *NewObject);
 }
@@ -986,6 +998,9 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 			{
 				ChildrenBuilder.AppendNoTerminate(*Function);
 				UeClass->AddFunctionToFunctionMap(Function, Function->GetFName());
+
+				FName DisplayName(Names::RemoveQualifier(Entry.Name->AsStringView()));
+				UeClass->DisplayNameToUENameFunctionMap.Add(DisplayName, Function->GetFName());
 			}
 			return Function;
 		};
@@ -1058,6 +1073,8 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(RunningContext, *CDO);
 				FOpResult InitResult = GetConstructor().InvokeWithSelf(RunningContext, VValue(Wrapper), {/*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()});
 				V_DIE_UNLESS(InitResult.IsReturn());
+
+				FOverridableManager::Get().Disable(CDO, /*bPropagateToSubObjects*/ true);
 
 				UVerseClass::RenameDefaultSubobjects(CDO);
 			}

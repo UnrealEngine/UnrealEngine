@@ -10336,8 +10336,8 @@ void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePack
 	PackageRef.SetPackage(Package);
 	Package->SetCanBeImportedFlag(true);
 	Package->SetPackageId(PackageId);
-	PackageRef.SetAllPublicExportsLoaded(true);
 #endif
+	PackageRef.SetAllPublicExportsLoaded(true);
 	Package->SetInternalFlags(EInternalObjectFlags::LoaderImport);
 
 	ForEachObjectWithOuter(Package, [this, PackageId](UObject* Object)

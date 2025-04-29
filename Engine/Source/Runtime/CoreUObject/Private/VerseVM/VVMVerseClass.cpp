@@ -202,7 +202,6 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 #endif
 	}
 
-#if WITH_VERSE_BPVM
 	// Manually build token stream for Solaris classes but only when linking cooked classes or
 	// when linking a duplicated class during class reinstancing.
 	// However, when classes are first created (from script source) this happens in
@@ -211,7 +210,6 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	{
 		AssembleReferenceTokenStream(bPropertiesChanged || bRelinkExistingProperties);
 	}
-#endif
 
 	// If a class is compiled w/ support for dynamic references, but dynamic subobject instancing is disabled
 	// for Verse types at runtime, fall back to forcing explicit instancing flags on all reference properties.
@@ -887,6 +885,36 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 			TraverseSubobjectsInternal(InObject, ValueAddress, ValueProp, NewPrefix, Operation, Flags);
 		}
 	}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	else if (FVRestValueProperty* ValueProp = CastField<FVRestValueProperty>(RefProperty))
+	{
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+
+		for (int32 Index = 0; Index < ValueProp->ArrayDim; ++Index)
+		{
+			void* Address = ValueProp->ContainerPtrToValuePtr<void>(ContainerPtr, Index);
+			Verse::VRestValue RestValue = ValueProp->GetPropertyValue(Address);
+			Verse::VValue Value = RestValue.Get(Context);
+			if (Verse::VVar* Var = Value.DynamicCast<Verse::VVar>())
+			{
+				Value = Var->Get(Context).Follow();
+			}
+
+			UObject* Subobject = Value.ExtractUObject();
+			if (Subobject && Subobject->GetOuter() == InObject)
+			{
+				FString CanonicalSubobjectName;
+
+				if (bShouldGenerateSubobjectName)
+				{
+					GenerateSubobjectName(CanonicalSubobjectName, Prefix, ValueProp, Index);
+				}
+
+				Operation(Subobject, CanonicalSubobjectName);
+			}
+		}
+	}
+#endif
 }
 
 void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* Struct, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags)
