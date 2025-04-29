@@ -98,7 +98,6 @@ private:
 		UploadHeaderDataTask,
 		UploadHierarchyDataTask,
 		UploadTransformDataTask,
-		FillLoadBalancerDataTask,
 
 		NumTasks
 	};
@@ -190,23 +189,6 @@ private:
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
-
-	struct
-	{
-		TInstanceCullingLoadBalancer<SceneRenderingAllocator>* LoadBalancer = nullptr;
-		int32 NumReservedItems = 0;
-
-		void AddReservedInstances(int32 NumInstances)
-		{
-			NumReservedItems += FMath::DivideAndRoundUp<int32>(NumInstances, TInstanceCullingLoadBalancer<SceneRenderingAllocator>::ThreadGroupSize) + 1;
-		}
-
-		void SubReservedInstances(int32 NumInstances)
-		{
-			NumReservedItems -= FMath::DivideAndRoundUp<int32>(NumInstances, TInstanceCullingLoadBalancer<SceneRenderingAllocator>::ThreadGroupSize) + 1;
-		}
-
-	} LoadBalancer;
 
 	bool Tick(float DeltaTime);
 

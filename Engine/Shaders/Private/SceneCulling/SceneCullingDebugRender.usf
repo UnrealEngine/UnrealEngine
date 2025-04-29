@@ -82,7 +82,7 @@ void DebugRender(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 					{
 						FSceneHiearchyCellData CellData = GetSceneHiearchyCellData(ExplicitChunkCellIds[ChunkId]);
 						float3 Offset = DFDemote(CellData.BlockData.WorldPos);
-						FInstanceChunkAttributes ChunkAttributes = UnpackInstanceChunkAttributes(ExplicitChunkBounds[ChunkId], CellData.BlockData.LevelCellSize * 2.0f, CellData.BlockData.LevelCellSize * 0.5f);
+						FInstanceChunkAttributes ChunkAttributes = LoadInstanceChunkAttributes(ChunkId, CellData.BlockData.LevelCellSize * 2.0f, CellData.BlockData.LevelCellSize * 0.5f);
 						float3 ImplicitBoundsMin = float3(CellData.LocalCellCoord) * CellData.BlockData.LevelCellSize - (CellData.BlockData.LevelCellSize * 0.5f).xxx;
 
 

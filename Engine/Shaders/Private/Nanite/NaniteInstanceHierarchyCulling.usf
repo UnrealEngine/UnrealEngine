@@ -97,7 +97,6 @@ void UpdateChunkPreCullStat(uint NumChunks, bool bShouldUpdate)
 Buffer<uint> InOccludedChunkArgs;
 StructuredBuffer<FOccludedChunkDraw> InOccludedChunkDraws;
 #else
-uint NumAllocatedChunks;
 StructuredBuffer<FCellChunkDraw> ParentInfoBuffer;
 StructuredBuffer<uint> InGroupIds;
 uint NumGroupIds;
@@ -112,7 +111,7 @@ void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
 	FSceneHiearchyCellData CellData = GetSceneHiearchyCellData(CellId);
 
 	const float LevelCellSize = CellData.BlockData.LevelCellSize;
-	FInstanceChunkAttributes ChunkAttributes = UnpackInstanceChunkAttributes(ExplicitChunkBounds[ChunkId], LevelCellSize * 2.0f, LevelCellSize * 0.5f);
+	FInstanceChunkAttributes ChunkAttributes = LoadInstanceChunkAttributes(ChunkId, LevelCellSize * 2.0f, LevelCellSize * 0.5f);
 
 
 	FCellHeader CellHeader = GetCellHeader(CellId);

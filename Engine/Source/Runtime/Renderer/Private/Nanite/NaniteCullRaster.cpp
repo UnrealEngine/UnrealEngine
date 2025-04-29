@@ -783,7 +783,6 @@ class FInstanceHierarchyChunkCull_CS : public FInstanceHierarchyCullShader
 	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyCullShader::FCommonParameters, CommonParameters )
 		SHADER_PARAMETER(uint32, NumGroupIds)
-		SHADER_PARAMETER(uint32, NumAllocatedChunks)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, InGroupIds)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FOccludedChunkDraw>, InOccludedChunkDraws)
 	END_SHADER_PARAMETER_STRUCT()
@@ -7131,7 +7130,6 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 							check(DeferredSetupContext->NumAllocatedChunks < ~0u);
 							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->GetMaxInstanceWorkGroups();
 							PassParameters->NumGroupIds = DeferredSetupContext->NumChunkViewGroups;
-							PassParameters->NumAllocatedChunks = DeferredSetupContext->NumAllocatedChunks;
 					
 							//return FComputeShaderUtils::GetGroupCountWrapped(DeferredSetupContext->NumChunkViewGroups, 64);
 							// TODO: we'll run into the dispatch dimension issue here possibly.

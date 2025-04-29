@@ -339,7 +339,7 @@ private:
 	TPersistentStructuredBuffer<uint32> InstanceIdsBuffer;
 	TPersistentStructuredBuffer<FCellBlockData> CellBlockDataBuffer;
 	// explicit chunk bounds, packed and quantized
-	TPersistentStructuredBuffer<FPackedChunkAttributes> ExplicitChunkBoundsBuffer;
+	TPersistentByteAddressBuffer<FPackedChunkAttributes> ExplicitChunkBoundsBuffer;
 	// parallel to the chunk bounds, stores ID of the cell they belong to.
 	TPersistentStructuredBuffer<uint32> ExplicitChunkCellIdsBuffer;
 	TRefCountPtr<FRDGPooledBuffer> UsedChunkIdMaskBuffer;

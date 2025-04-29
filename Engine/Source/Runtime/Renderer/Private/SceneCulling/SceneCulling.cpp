@@ -27,6 +27,8 @@
 
 #endif
 
+static_assert(sizeof(FPackedChunkAttributes) == SIZEOF_PACKED_CHUNK_ATTRIBUTES, "FPackedChunkAttributes has changed without update to SIZEOF_PACKED_CHUNK_ATTRIBUTES.");
+
 #define OLA_TODO 0
 
 #define SC_ENABLE_DETAILED_LOGGING 0 //(UE_BUILD_DEBUG)
@@ -660,7 +662,7 @@ class FComputeExplicitChunkBounds_CS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceHierarchyItemChunks)
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceIds)
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< int2 >, DirtyChunkBoundsData)
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer<FPackedChunkAttributes>, OutExplicitChunkBoundsBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV( RWByteAddressBuffer, OutExplicitChunkBoundsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer<uint>, OutExplicitChunkCellIdsBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 };

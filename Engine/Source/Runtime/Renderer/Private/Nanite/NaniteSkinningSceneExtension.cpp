@@ -7,6 +7,7 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
 #include "ViewData.h"
+#include "SceneCulling/SceneCullingRenderer.h"
 
 // TODO: these are prototype macros for how we might expose SceneUB for direct binding. 
 //       If this becomes the way we want to expose this, then we should move this to shared headers.
@@ -99,8 +100,6 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FNaniteSkinningParameters, RENDERER_API)
 END_UNIFORM_BUFFER_STRUCT()
 
 DECLARE_SCENE_UB_STRUCT(FNaniteSkinningParameters, NaniteSkinning, RENDERER_API)
-
-using FLoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
 
 // Reference pose transform provider
 struct FTransformBlockHeader
@@ -568,7 +567,6 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 				if (SceneData->HeaderData.IsValidIndex(PersistentIndex.Index))
 				{
 					FSkinningSceneExtension::FHeaderData& Data = SceneData->HeaderData[PersistentIndex.Index];
-					SceneData->LoadBalancer.SubReservedInstances(Data.NumInstanceSceneDataEntries);
 
 					if (Data.ObjectSpaceBufferOffset != INDEX_NONE)
 					{
@@ -653,7 +651,6 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					NewHeader.UniqueAnimationCount = SkinnedProxy->GetUniqueAnimationCount();
 					NewHeader.bHasScale = SkinnedProxy->HasScale();
 
-					SceneData->LoadBalancer.AddReservedInstances(NewHeader.NumInstanceSceneDataEntries);
 					SceneData->HeaderData.EmplaceAt(PersistentIndex, NewHeader);
 
 					if (!bForceFullUpload)
@@ -667,48 +664,6 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			bEnableAsync
 		);
 	}
-
-	SceneData->LoadBalancer.LoadBalancer = GraphBuilder.AllocObject<FLoadBalancer>();
-
-	SceneData->TaskHandles[FillLoadBalancerDataTask] = GraphBuilder.AddSetupTask(
-		[this, &PrimitiveUpdates = ChangeSet.PrimitiveUpdates]
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PostSceneUpdate::FillLoadBalancerData);
-
-			PrimitiveUpdates.ForEachUpdateCommand(ESceneUpdateCommandFilter::Updated, EPrimitiveUpdateDirtyFlags::InstanceData, [&](const FPrimitiveUpdateCommand& Cmd)
-			{
-				FPrimitiveSceneInfo* PrimitiveSceneInfo = Cmd.GetSceneInfo();
-
-				if (!PrimitiveSceneInfo->Proxy->IsNaniteMesh())
-				{
-					return;
-				}
-
-				auto* NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(PrimitiveSceneInfo->Proxy);
-				if (!NaniteProxy->IsSkinnedMesh())
-				{
-					return;
-				}
-
-				FHeaderData& UpdateHeader = SceneData->HeaderData[PrimitiveSceneInfo->GetPersistentIndex().Index];
-
-				SceneData->LoadBalancer.SubReservedInstances(UpdateHeader.NumInstanceSceneDataEntries);
-				UpdateHeader.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
-				UpdateHeader.NumInstanceSceneDataEntries = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
-				SceneData->LoadBalancer.AddReservedInstances(UpdateHeader.NumInstanceSceneDataEntries);
-			});
-
-			SceneData->LoadBalancer.LoadBalancer->ReserveStorage(SceneData->LoadBalancer.NumReservedItems, SceneData->LoadBalancer.NumReservedItems);
-
-			for (FHeaderData& HeaderDataItem : SceneData->HeaderData)
-			{
-				SceneData->LoadBalancer.LoadBalancer->Add(HeaderDataItem.InstanceSceneDataOffset, HeaderDataItem.NumInstanceSceneDataEntries, 0);
-			}
-		},
-		MakeArrayView({ SceneData->TaskHandles[InitHeaderDataTask], SceneData->TaskHandles[FreeBufferSpaceTask] }),
-		UE::Tasks::ETaskPriority::Normal,
-		bEnableAsync
-	);
 }
 
 static bool IsValidSkinnedSceneInfo(const FPrimitiveSceneInfo* SceneInfo)
@@ -1053,13 +1008,14 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteSkinningParameters, Scene_NaniteSkinning)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLoadBalancer::FShaderParameters, LoadBalancerParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(RendererViewData::FWriterParameters, ViewDataParametersWriter)
+		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyParameters, InstanceHierarchyParameters )
+		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FUintVector2 >, InstanceWorkGroups )
 		SHADER_PARAMETER(float, DefaultAnimationMinScreenSize)		
+		RDG_BUFFER_ACCESS( IndirectArgs,	ERHIAccess::IndirectArgs )
 	END_SHADER_PARAMETER_STRUCT()
 
-	// This is probably fine even in instance list mode
-	static constexpr int ThreadGroupSize = FLoadBalancer::ThreadGroupSize;
+	static constexpr int ThreadGroupSize = 64;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1077,24 +1033,74 @@ public:
 		OutEnvironment.SetDefine(TEXT("USE_EXPLICIT_SCENE_UB_MODULES"), 1);
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
-
-		FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FNaniteSkinningUpdateViewDataCS, "/Engine/Private/Nanite/NaniteSkinningUpdateViewData.usf", "NaniteSkinningUpdateViewDataCS", SF_Compute);
 
+class FNaniteSkinningUpdateChunkCullCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FNaniteSkinningUpdateChunkCullCS);
+	SHADER_USE_PARAMETER_STRUCT(FNaniteSkinningUpdateChunkCullCS, FGlobalShader)
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(RendererViewData::FWriterParameters, ViewDataParametersWriter)
+		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyParameters, InstanceHierarchyParameters )
+		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< FUintVector2 >, OutInstanceWorkGroups )
+		SHADER_PARAMETER_RDG_BUFFER_UAV( RWBuffer< uint >, OutInstanceWorkArgs )
+
+		SHADER_PARAMETER(float, DefaultAnimationMinScreenSize)		
+	END_SHADER_PARAMETER_STRUCT()
+
+	static constexpr int ThreadGroupSize = 64;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportNanite(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("VIEW_DATA_ACCESS_MODE"), VIEW_DATA_ACCESS_RW);
+		// Don't access the global Scene uniform buffer but map to indivdual UBs for each used module.
+		OutEnvironment.SetDefine(TEXT("USE_EXPLICIT_SCENE_UB_MODULES"), 1);
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FNaniteSkinningUpdateChunkCullCS, "/Engine/Private/Nanite/NaniteSkinningUpdateViewData.usf", "NaniteSkinningUpdateChunkCullCS", SF_Compute);
+
 
 void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager)
 {
-	if (!SceneData->LoadBalancer.LoadBalancer)
+	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
+	FSceneCullingRenderer& SceneCullingRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRenderer<FSceneCullingRenderer>();
+	FInstanceHierarchyParameters InstanceHierarchyParameters = SceneCullingRenderer.GetShaderParameters(GraphBuilder);
+	int32 NumAllocatedChunks = InstanceHierarchyParameters.NumAllocatedChunks;
+	// Create a buffer with enough space for all chunks
+	FRDGBufferRef InstanceWorkGroupsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumAllocatedChunks), TEXT("NaniteSkinning.UpdateViewData.WorkGroups"));
+	ERHIFeatureLevel::Type FeatureLevel = SceneData->Scene.GetFeatureLevel();
+	FRDGBufferRef InstanceWorkArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, FeatureLevel, TEXT("NaniteSkinning.UpdateViewData.IndirectArgs"));
 	{
-		return;
+		FNaniteSkinningUpdateChunkCullCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FNaniteSkinningUpdateChunkCullCS::FParameters >();
+		PassParameters->InstanceHierarchyParameters = InstanceHierarchyParameters;
+		PassParameters->DefaultAnimationMinScreenSize = CVarNaniteSkinningDefaultAnimationMinScreenSize.GetValueOnRenderThread();
+
+		PassParameters->OutInstanceWorkGroups = GraphBuilder.CreateUAV(InstanceWorkGroupsRDG);
+		PassParameters->OutInstanceWorkArgs = GraphBuilder.CreateUAV(InstanceWorkArgsRDG);
+		PassParameters->ViewDataParametersWriter = ViewDataManager.GetWriterShaderParameters(GraphBuilder);
+
+		auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FNaniteSkinningUpdateChunkCullCS>();
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME( "NaniteSkinningUpdateViewDataChunks" ),
+			ComputeShader,
+			PassParameters,
+			FComputeShaderUtils::GetGroupCount(NumAllocatedChunks, 64)
+		);
 	}
-
-	SceneData->TaskHandles[FillLoadBalancerDataTask].Wait();
-
-	FLoadBalancer::FGPUData LoadBalancerGpuData = SceneData->LoadBalancer.LoadBalancer->Upload(GraphBuilder);
-	SceneData->LoadBalancer.LoadBalancer = nullptr;
 
 	{
 		FNaniteSkinningUpdateViewDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteSkinningUpdateViewDataCS::FParameters>();
@@ -1105,17 +1111,21 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 		SceneData->FinishSkinningBufferUpload(GraphBuilder, NaniteSkinningParameters);
 		PassParameters->Scene_NaniteSkinning = GraphBuilder.CreateUniformBuffer(NaniteSkinningParameters);
 		PassParameters->ViewDataParametersWriter = ViewDataManager.GetWriterShaderParameters(GraphBuilder);
+		PassParameters->InstanceHierarchyParameters = InstanceHierarchyParameters;
 		PassParameters->DefaultAnimationMinScreenSize = CVarNaniteSkinningDefaultAnimationMinScreenSize.GetValueOnRenderThread();
+		PassParameters->IndirectArgs = InstanceWorkArgsRDG;
+		PassParameters->InstanceWorkGroups = GraphBuilder.CreateSRV(InstanceWorkGroupsRDG);
 
 		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene.GetFeatureLevel())->GetShader<FNaniteSkinningUpdateViewDataCS>();
 
-		LoadBalancerGpuData.AddPass(
-			GraphBuilder, 
-			RDG_EVENT_NAME("NaniteSkinningUpdateViewData (%d batches)", LoadBalancerGpuData.NumBatches),
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME( "NaniteSkinningUpdateViewData" ),
 			ComputeShader,
-			PassParameters
+			PassParameters,
+			PassParameters->IndirectArgs,
+			0
 		);
-
 	}
 }
 

@@ -76,12 +76,15 @@ struct FInstanceCullingGroupWork
 	uint ActiveViewMask; // Up to 32 active views in the group (NOTE: this may overflow for example if all mip levels were mapped at the same time on a point light, 48 mips)
 };
 
+
+#define SIZEOF_PACKED_CHUNK_ATTRIBUTES 20u
 /**
  */
 struct FPackedChunkAttributes
 {
 	uint2 Aabb;
 	float2 InstanceDrawDistanceMinMaxSquared;
+	float MinAnimationMinScreenSize;
 };
 
 /**

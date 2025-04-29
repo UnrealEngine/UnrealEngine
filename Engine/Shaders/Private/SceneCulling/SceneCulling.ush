@@ -6,6 +6,7 @@
 
 #include "/Engine/Shared/SceneCullingDefinitions.h"
 #include "../BitPacking.ush"
+#include "../ByteBuffer.ush"
 
 
 #define SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT (8u) // 2x3 components a K bits each
@@ -30,6 +31,7 @@ uint LocalCellCoordMask;
 uint CellBlockDimLog2;
 int FirstLevel;
 uint MaxCells;
+uint NumAllocatedChunks;
 
 StructuredBuffer<uint> InstanceIds;
 StructuredBuffer<FCellBlockData> InstanceHierarchyCellBlockData;
@@ -80,8 +82,19 @@ uint IsChunkUsed(uint ChunkId)
 }
 
 uint bCullChunkViewDistance;
-StructuredBuffer<FPackedChunkAttributes> ExplicitChunkBounds;
+ByteAddressBuffer ExplicitChunkBounds;
 StructuredBuffer<uint> ExplicitChunkCellIds;
+
+FPackedChunkAttributes LoadPackedExplicitChunkBounds(uint ChunkId)
+{
+	FPackedChunkAttributes Result;
+	uint ReadOffset = ChunkId * SIZEOF_PACKED_CHUNK_ATTRIBUTES;
+	LoadAndIncrementOffset(Result.Aabb, ExplicitChunkBounds, ReadOffset);
+	LoadAndIncrementOffset(Result.InstanceDrawDistanceMinMaxSquared, ExplicitChunkBounds, ReadOffset);
+	LoadAndIncrementOffset(Result.MinAnimationMinScreenSize, ExplicitChunkBounds, ReadOffset);
+
+	return Result;
+}
 
 struct FAabb
 {
@@ -98,12 +111,14 @@ FAabb UnpackAabb(uint2 Packed, uint BitsPerElement, float SizeScale = 1.0f)
 }
 
 #define PCAF_ANY_CAST_SHADOW	(1u << 0u)
+#define PCAF_ANY_SKINNED_MESH	(1u << 1u)
 
 struct FInstanceChunkAttributes
 {
 	FAabb Aabb;
 	float2 InstanceDrawDistanceMinMaxSquared;
-
+	float MinAnimationMinScreenSize;
+	float MaxInstanceRadius;
 	uint AnyFlags; // Flags that are true if _any_ of the instances/primitive meet the criteria
 };
 
@@ -112,10 +127,19 @@ FInstanceChunkAttributes UnpackInstanceChunkAttributes(FPackedChunkAttributes Pa
 	FInstanceChunkAttributes Result;
 	Result.Aabb = UnpackAabb(Packed.Aabb, SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT, AabbSizeScale);	
 	Result.InstanceDrawDistanceMinMaxSquared = Packed.InstanceDrawDistanceMinMaxSquared;
+	Result.MinAnimationMinScreenSize = Packed.MinAnimationMinScreenSize;
+	Result.MaxInstanceRadius = BitFieldExtractFloat(Packed.Aabb.y, 8u, 24u) * RadiusScale;
 	// The top 8 bits are flags
 	Result.AnyFlags = Packed.Aabb.x >> 24u;
 	return Result;
 }
+
+
+FInstanceChunkAttributes LoadInstanceChunkAttributes(uint ChunkId, float AabbSizeScale = 1.0f, float RadiusScale = 1.0f)
+{
+	return UnpackInstanceChunkAttributes(LoadPackedExplicitChunkBounds(ChunkId), AabbSizeScale, RadiusScale);
+}
+
 
 FSceneHiearchyCellData GetSceneHiearchyCellData(uint CellId)
 {
